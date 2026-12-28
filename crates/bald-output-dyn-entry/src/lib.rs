@@ -59,18 +59,7 @@ pub fn marker_sections(resolution: &Resolution<'_>, outsecs: &[OutputSection]) -
     sections
 }
 
-/// Which allocated output section an address falls in, as ld and lld
-/// place a script symbol: inside one first, then the one ending there
-/// (`_end` after `.bss`), then one starting there. TLS sections hold
-/// offsets, not places.
-pub fn section_at(by_addr: &[(u64, u64, u16)], value: u64) -> Option<u16> {
-    let below = &by_addr[..by_addr.partition_point(|&(addr, _, _)| addr <= value)];
-    (below.iter().rev())
-        .find(|&&(addr, end, _)| addr <= value && value < end)
-        .or_else(|| (below.iter().rev()).find(|&&(addr, end, _)| end == value && addr < end))
-        .or_else(|| below.last().filter(|&&(addr, _, _)| addr == value))
-        .map(|&(_, _, shndx)| shndx)
-}
+bald_layout_symbol_range::define_section_lookup!(section_at, u16);
 
 impl Records<'_, '_> {
     fn section_of_value(&self, value: u64) -> Option<u16> {

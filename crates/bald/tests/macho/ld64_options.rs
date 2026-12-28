@@ -1199,21 +1199,26 @@ fn no_op_options_are_byte_identical_and_unsupported_ones_fail() {
         let (_, output) = ld64_link(&t, "arm64", "accepted.out", &[&main, &stub], option);
         assert_success(&output, &format!("bald {option:?}"));
     }
+    for (flags, expected) in [
+        (&["--bp-startup-sort=function"][..], "must be used with --irpgo-profile"),
+        (&["--bp-startup-sort=function", "--irpgo-profile=missing.profdata"], "missing.profdata"),
+        (&["--irpgo-profile-sort=missing.profdata"], "missing.profdata"),
+        (&["--bp-compression-sort=both", "--call-graph-profile-sort"], "incompatible"),
+        (&["--bp-compression-sort-section=*=-1"], "layout_priority"),
+        (&["--bp-compression-sort-section=*==bad"], "match_priority"),
+        (&["--bp-compression-sort-section=*=1=2=3"], "too many"),
+        (&["--bp-compression-sort-startup-functions"], "must be used with --bp-startup-sort=function"),
+        (&["--no-compression-sort-startup-functions", "--compression-sort-startup-functions"], "must be used with"),
+    ] {
+        let error = ld64_link_err(&t, &[&main, &stub], flags);
+        assert!(error.contains(expected), "{flags:?}: {error}");
+    }
     for option in [
         &["-interposable"][..],
         &["-multi_module"],
         &["-objc_category_merging"],
-        &["--tail-merge-strings"],
-        &["--no-tail-merge-strings", "--tail-merge-strings"],
         &["-no_objc_relative_method_lists", "-objc_relative_method_lists"],
         &["--check-category-conflicts"],
-        &["--compression-sort=both"],
-        &["--bp-compression-sort=function"],
-        &["--bp-compression-sort=none", "--bp-compression-sort=data"],
-        &["--bp-startup-sort=function", "--irpgo-profile=missing.profdata"],
-        &["--irpgo-profile-sort=missing.profdata"],
-        &["--bp-compression-sort-startup-functions"],
-        &["--no-compression-sort-startup-functions", "--compression-sort-startup-functions"],
         &["-save-temps"],
     ] {
         let error = ld64_link_err(&t, &[&main, &stub], option);

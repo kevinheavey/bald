@@ -1,6 +1,7 @@
 //! Host-side MSVC code generation and lazy input indexing. Both share
 //! the same version checks, validated companion selection and Wine setup.
 pub mod batches;
+pub mod profile;
 mod protocol;
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::resolver::{Generated, Resolver};

@@ -3,7 +3,9 @@ use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_REL_I386_REL32, IMAGE_SCN_MEM_EXECUTE, SymbolId};
 use bald_pe_guard_counts::Target;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
-use bald_pe_incr_synthetic::{COUNT_NAMES, FLAGS_NAME, FLAGS_OWNED, Guard, Policies, TABLE_NAMES, mangle};
+use bald_pe_incr_synthetic::{
+    COUNT_NAMES, ENCLAVE_NAME, FLAGS_NAME, FLAGS_OWNED, Guard, Policies, TABLE_NAMES, mangle,
+};
 use bald_pe_warning::{GuardField, LoadConfig, Warning};
 use bald_pe_write_plan::{Def, NO_RVA, PeOptions};
 use bald_pe_write_prepare::Prepared;
@@ -30,7 +32,7 @@ pub struct Security {
     pending: Vec<(Vec<u8>, u32)>,
     origins: [Option<(u32, u32, u32)>; 5],
 }
-const SAFE_SEH: usize = 4;
+const SAFE_SEH: usize = Policies::SAFESEH;
 
 pub fn reserve(
     par: &bald_par::Par,
@@ -361,7 +363,7 @@ impl Security {
                 symbols.absolutes.remove(mangle(COUNT_NAMES[SAFE_SEH], false));
             }
         }
-        symbols.absolutes.entry(mangle(b"___enclave_config", prepared.i386)).or_insert(0);
+        symbols.absolutes.entry(mangle(ENCLAVE_NAME, prepared.i386)).or_insert(0);
         symbols.absolutes.insert(mangle(FLAGS_NAME, prepared.i386), self.flags);
         Ok(())
     }

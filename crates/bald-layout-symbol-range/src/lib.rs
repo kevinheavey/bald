@@ -96,23 +96,29 @@ pub fn drops_data_skew(outputs: &[bald_layout_merge_types::OutputSection], start
         && (starts.iter().any(|(name, _)| matches!(name.as_str(), ".data" | ".bss")) || !sized().any(zeros))
 }
 
-/// Existing numeric fallback for symbols without typed ownership.
-#[inline]
-pub fn section_of_value(by_addr: &[(u64, u64, u32)], value: u64) -> Option<u32> {
-    let at = by_addr.partition_point(|&(addr, _, _)| addr <= value);
-    let below = &by_addr[..at];
-    // Inside one, first. Then the one that ENDS here — `_end` is the
-    // byte after `.bss` and ld still calls it a `.bss` symbol, even when
-    // another (empty) section starts at that address. Only then the one
-    // that starts here.
-    below
-        .iter()
-        .rev()
-        .find(|&&(addr, end, _)| addr <= value && value < end)
-        .or_else(|| below.iter().rev().find(|&&(addr, end, _)| end == value && addr < end))
-        .or_else(|| below.iter().rev().find(|&&(addr, _, _)| addr == value))
-        .map(|&(_, _, shndx)| shndx)
+/// The static and dynamic tables use different section index widths.
+/// Keep the concrete u16 function and its closures visible to the
+/// PlacedSection proof, which unfolds them in the dynamic writer.
+#[macro_export]
+macro_rules! define_section_lookup {
+    ($name:ident, $index:ty) => {
+        /// Which allocated output section an address falls in, as ld and lld
+        /// place a script symbol: inside one first, then the one ending there
+        /// (`_end` after `.bss`), then one starting there. TLS sections hold
+        /// offsets, not places. The table must be sorted by start address.
+        #[inline]
+        pub fn $name(by_addr: &[(u64, u64, $index)], value: u64) -> Option<$index> {
+            let below = &by_addr[..by_addr.partition_point(|&(addr, _, _)| addr <= value)];
+            (below.iter().rev())
+                .find(|&&(addr, end, _)| addr <= value && value < end)
+                .or_else(|| (below.iter().rev()).find(|&&(addr, end, _)| end == value && addr < end))
+                .or_else(|| below.last().filter(|&&(addr, _, _)| addr == value))
+                .map(|&(_, _, shndx)| shndx)
+        }
+    };
 }
+
+define_section_lookup!(section_of_value, u32);
 
 /// Auto-generated start/stop bounds carry section identity in their suffix.
 #[inline]

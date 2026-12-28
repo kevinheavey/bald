@@ -6,14 +6,13 @@ use anyhow::{Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
 use bald_wasm_got_module::GotModule;
-use bald_wasm_import_names::synthetic::synthetic_global;
+use bald_wasm_import_names::synthetic::{Globals, synthetic_global};
 use bald_wasm_import_names::{
     check_tls_signature, import_names_from_libraries, reached_absolutely, signature_conflicts, spelling,
     undefined_function_traits,
 };
 use bald_wasm_metadata::metadata::display_name;
-use bald_wasm_object::object::Object;
-use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
+use bald_wasm_options::SyntheticGlobal;
 use bald_wasm_resolution::link::{function_type_index, import_mismatch, symbol_ref};
 use bald_wasm_select::select::add_export;
 use bald_wasm_signature_stubs::function_signature_is;
@@ -173,8 +172,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     };
     let absolute = std::cell::OnceCell::new();
     let mut values = crate::values::SymbolValues::for_sorted_keys(objects.len(), &symbols);
-    let mut synthetic_globals = Vec::new();
-    let mut synthetic_global_ids = HashMap::new();
+    let mut globals = Globals::default();
     let mut weak_functions = Vec::new();
     let mut init_tls = false;
     // References that share an import but not its type, reported after
@@ -378,17 +376,10 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     "{file}: invalid {name} type: {:#x}",
                     o.globals[s.index as usize].ty
                 );
-                let next = synthetic_globals.len() as u32;
-                let id = *synthetic_global_ids.entry(global).or_insert_with(|| {
-                    synthetic_globals.push((global, mutable && !constant_base));
-                    next
-                });
+                let (id, first_mutable) = globals.intern(global, mutable && !constant_base);
                 ensure!(name != "__stack_pointer" || mutable, "{file}: stack pointer must be mutable");
                 ensure!(name != "__init_stack_pointer" || !mutable, "{file}: __init_stack_pointer must be immutable");
-                ensure!(
-                    constant_base || synthetic_globals[id as usize].1 == mutable,
-                    "{file}: global type mismatch for {name}"
-                );
+                ensure!(constant_base || first_mutable == mutable, "{file}: global type mismatch for {name}");
                 synthetic_refs.push((*r, id));
             }
             // An undefined table is an import the object spells out, whether
@@ -788,129 +779,31 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             }
         }
     }
-    // An export or a stub library can name the non-PIC stack pointer when no
-    // code uses it. Without garbage collection wasm-ld keeps it anyway.
-    let named = |name| {
-        opts.module.entry.as_deref() == Some(name)
-            || (opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == name)
-    };
-    let runtime = &selection.runtime_exports;
-    let exported = |g: SyntheticGlobal| named(g.name()) || runtime.contains(&RuntimeExport::Global(g));
-    let stack_pointer = opts.stack_pointer();
-    if !opts.pic()
-        && !opts.relocatable()
-        && (exported(stack_pointer) || opts.export_all || opts.export_dynamic || !opts.module.gc.enabled())
-        && !defs.contains_key(stack_pointer.name())
-        && !synthetic_global_ids.contains_key(&stack_pointer)
-    {
-        synthetic_global_ids.insert(stack_pointer, synthetic_globals.len() as u32);
-        synthetic_globals.push((stack_pointer, !opts.cooperative_threading()));
-    }
-    // wasm-ld 23's non-PIC __memory_base and __table_base, which it defines
-    // after its stack pointer for --export-all or an export naming them.
-    for base in [SyntheticGlobal::MemoryBase, SyntheticGlobal::TableBase] {
-        if !opts.pic()
-            && !opts.relocatable()
-            && (opts.export_all || exported(base))
-            && !defs.contains_key(base.name())
-            && !synthetic_global_ids.contains_key(&base)
-        {
-            synthetic_global_ids.insert(base, synthetic_globals.len() as u32);
-            synthetic_globals.push((base, false));
-        }
-    }
-    // Without garbage collection wasm-ld keeps a __tls_base an input leaves undefined (if only in debug info).
-    let (tls_base, gc) = (SyntheticGlobal::TlsBase, opts.module.gc.enabled());
-    let wants = |o: &Object<'_>| o.symbols.iter().any(|s| s.kind == 2 && s.undefined() && s.name == tls_base.name());
-    let unswept = || objects.iter().zip(active).any(|(o, &a)| a && wants(o));
-    if (opts.export_all || named(tls_base.name()) || !gc && unswept())
-        && !opts.relocatable()
-        && !opts.multithreaded()
-        && !defs.contains_key(tls_base.name())
-        && !synthetic_global_ids.contains_key(&tls_base)
-    {
-        synthetic_global_ids.insert(tls_base, synthetic_globals.len() as u32);
-        synthetic_globals.push((tls_base, false));
-    }
-    // Without shared memory wasm-ld's __tls_base is an immutable constant.
-    // PIC TLS lives in the module's own data, though, so there it is
-    // __memory_base plus the TLS block's offset, set at startup in a
-    // mutable global (see Options::startup_tls_base). wasm-ld 23 leaves out
-    // __memory_base (PARITY.md); an --export-all __tls_base that nothing
-    // uses stays its constant.
-    if !opts.multithreaded() && !opts.relocatable() && !defs.contains_key(tls_base.name()) {
-        let startup = opts.pic()
-            && (synthetic_refs.iter().any(|&(_, id)| synthetic_globals[id as usize].0 == tls_base)
-                || symbols.iter().any(|r| objects[r.0].symbols[r.1].flags & 0x100 != 0)
-                || live_data.iter().any(|(oi, di)| objects[oi].data[di].tls));
-        let next = synthetic_globals.len() as u32;
-        let id = match synthetic_global_ids.get(&tls_base) {
-            Some(&id) => Some(id),
-            None if startup => {
-                synthetic_global_ids.insert(tls_base, next);
-                synthetic_globals.push((tls_base, true));
-                Some(next)
-            }
-            None => None,
-        };
-        if let Some(id) = id {
-            synthetic_globals[id as usize].1 = startup;
-        }
-    }
-    // As in wasm-ld, garbage collection drops shared memory's TLS
-    // synthetics that nothing uses or exports. wasm-ld still keeps
-    // __tls_base for __wasm_init_memory, when there is one, although
-    // --print-gc-sections lists it.
     let mut collected_tls = bald_wasm_options::CollectedTls::default();
-    if opts.multithreaded() && !opts.relocatable() {
-        // Cooperative threading keeps its TLS globals for the embedder.
-        let kept = |name| {
-            !opts.module.gc.enabled()
-                || opts.export_all
-                || named(name)
-                || opts.module.entry.as_deref() == Some(name)
-                || (opts.cooperative_threading() && name != "__wasm_init_tls")
-        };
-        init_tls |= kept("__wasm_init_tls");
-        if !init_tls {
-            collected_tls.init_tls = true;
-        }
-        let init_memory = live_data.iter().any(|(oi, di)| !objects[oi].runtime_data(di))
-            || (symbols.iter()).any(|r| objects[r.0].symbols[r.1].common());
-        for (global, mutable) in
-            [(opts.tls_base(), true), (SyntheticGlobal::TlsSize, false), (SyntheticGlobal::TlsAlign, false)]
-        {
-            if synthetic_global_ids.contains_key(&global) {
-                continue;
-            }
-            if !kept(global.name()) {
-                collected_tls.globals.push(global);
-                if !(global == opts.tls_base() && init_memory) {
-                    continue;
-                }
-            }
-            synthetic_global_ids.insert(global, synthetic_globals.len() as u32);
-            synthetic_globals.push((global, mutable));
+    if !opts.relocatable() {
+        globals.add_exports(opts, &selection.runtime_exports, |name| defs.contains_key(name));
+        if opts.multithreaded() {
+            let init_memory = live_data.iter().any(|(oi, di)| !objects[oi].runtime_data(di))
+                || symbols.iter().any(|r| objects[r.0].symbols[r.1].common());
+            collected_tls = globals.thread_tls(opts, &mut init_tls, init_memory);
+        } else if !defs.contains_key(SyntheticGlobal::TlsBase.name()) {
+            let unswept = || {
+                objects.iter().zip(active).any(|(o, &a)| {
+                    a && o
+                        .symbols
+                        .iter()
+                        .any(|s| s.kind == 2 && s.undefined() && s.name == SyntheticGlobal::TlsBase.name())
+                })
+            };
+            let uses_tls = || {
+                symbols.iter().any(|r| objects[r.0].symbols[r.1].flags & 0x100 != 0)
+                    || live_data.iter().any(|(oi, di)| objects[oi].data[di].tls)
+            };
+            globals.single_tls(opts, unswept, uses_tls);
         }
     }
-    // Synthetic globals follow creation order, regardless of the first
-    // input reference. The tiny list is usually already ordered.
-    let rank = |global: SyntheticGlobal| match global {
-        SyntheticGlobal::StackPointer | SyntheticGlobal::InitStackPointer => 0,
-        SyntheticGlobal::TlsBase | SyntheticGlobal::InitTlsBase if opts.multithreaded() => 1,
-        SyntheticGlobal::TlsSize => 2,
-        SyntheticGlobal::TlsAlign => 3,
-        SyntheticGlobal::MemoryBase => 4,
-        SyntheticGlobal::TableBase => 5,
-        SyntheticGlobal::TlsBase | SyntheticGlobal::InitTlsBase => 6,
-    };
-    let reordered_globals = !synthetic_globals.is_sorted_by_key(|&(global, _)| rank(global));
-    if reordered_globals {
-        synthetic_globals.sort_by_key(|&(global, _)| rank(global));
-        for (index, (global, _)) in synthetic_globals.iter().enumerate() {
-            *synthetic_global_ids.get_mut(global).unwrap() = index as u32;
-        }
-    }
+    let reordered_globals = globals.order(opts.multithreaded());
+    let Globals { ids: synthetic_global_ids, entries: synthetic_globals } = globals;
     for (r, index) in synthetic_refs {
         let index = if reordered_globals {
             let name = objects[r.0].symbols[r.1].name;

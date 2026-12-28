@@ -12,7 +12,7 @@ pub fn fingerprint() -> String {
         bytes.extend_from_slice(text.as_bytes());
         bytes.push(0);
     }
-    bald_sha256::sha256(&bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    bald_sha256::sha256_hex(&bytes)
 }
 
 pub(crate) fn write(directory: &Path) -> std::io::Result<()> {

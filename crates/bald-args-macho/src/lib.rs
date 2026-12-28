@@ -110,8 +110,8 @@ pub struct MachoArgs {
     pub filelist_inputs: Vec<std::ops::Range<usize>>,
     pub dead_strip: bool,
     pub no_call_graph_profile_sort: bool,
-    /// Balanced-partitioning ordering requests, refused if one is left.
-    pub balanced_order: option_policy::BalancedOrder,
+    /// Temporal startup and compression ordering for Mach-O atoms.
+    pub balanced_order: bald_balanced_order_types::BalancedOrder,
     /// Refused options with a negation, refused if the last asks for them.
     pub negatable_refusals: option_policy::NegatableRefusals,
     pub warn_unused_dylibs: bool,
@@ -274,6 +274,7 @@ pub struct MachoArgs {
     pub export_dynamic: bool,
     /// `--deduplicate-strings` / `--no-deduplicate-strings`, when given.
     pub deduplicate_strings: Option<bool>,
+    pub tail_merge_strings: bool,
     /// Keep Objective-C literal namespaces separate rather than merge into __cstring.
     pub separate_cstring_literals: bool,
     /// `-image_base` / `-seg1addr`: the preferred load address.
@@ -295,9 +296,6 @@ pub struct MachoArgs {
     /// ld.lld's LTO options and ld64's LTO cache pruning, in order: each
     /// as given, with the LLVM gold plugin options it stands for.
     pub lld_lto: Vec<(String, Vec<String>)>,
-    /// `--cs-profile-generate` or `--cs-profile-path`, which Mach-O LTO
-    /// refuses. As in ld64.lld, neither matters without bitcode.
-    pub cs_profile: Option<&'static str>,
     /// `--lto-CGO<level>` in an ld64 command line: LTO's code-generation
     /// optimization level.
     pub lto_cgo: Option<u8>,

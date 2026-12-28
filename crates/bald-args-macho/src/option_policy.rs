@@ -13,7 +13,6 @@ pub fn unsupported(name: &str) -> Option<(&'static str, &'static str)> {
         "dead-strip-duplicates" => {
             ("--dead-strip-duplicates", "duplicate definitions are rejected before dead stripping")
         }
-        "tail-merge-strings" => ("--tail-merge-strings", "C strings are not tail merged"),
         "no-deduplicate-symbol-strings" => ("-no-deduplicate-symbol-strings", "symbol-table strings are always shared"),
         "codegen-data-generate-path" => ("--codegen-data-generate-path", "no codegen data is generated"),
         _ => return None,
@@ -22,10 +21,9 @@ pub fn unsupported(name: &str) -> Option<(&'static str, &'static str)> {
 
 /// Refused options that ld64.lld pairs with a negation, the last of each
 /// pair winning: each with its negation.
-const NEGATABLE: [(&str, &str); 3] = [
+const NEGATABLE: [(&str, &str); 2] = [
     ("-objc_category_merging", "-no_objc_category_merging"),
     ("-objc_relative_method_lists", "-no_objc_relative_method_lists"),
-    ("--tail-merge-strings", "--no-tail-merge-strings"),
 ];
 
 /// Which negatable refused options are left on by the last of their pair:
@@ -120,72 +118,48 @@ pub fn already(arg: &str) -> bool {
     )
 }
 
-/// ld64.lld's balanced-partitioning section ordering, which Bald does not
-/// implement: each request that would reorder sections, by the spelling
-/// last given for it. As in ld64.lld the deprecated spellings are aliases,
-/// and the last of each wins, so `=none` or a later `--no-` form undoes it.
-#[derive(Debug, Default, Clone)]
-pub struct BalancedOrder {
-    compression: Option<&'static str>,
-    startup: Option<&'static str>,
-    startup_compression: Option<&'static str>,
-}
-
-impl BalancedOrder {
-    /// Claims a balanced-ordering option, `name` split from any joined
-    /// value. `value` reads `--irpgo-profile`'s separate value.
-    pub fn take(
-        &mut self,
-        name: &str,
-        joined: Option<&str>,
-        value: impl FnOnce() -> anyhow::Result<String>,
-    ) -> anyhow::Result<bool> {
-        match (name, joined) {
-            ("--bp-compression-sort" | "--compression-sort", Some(kind)) => {
-                if !matches!(kind, "none" | "function" | "data" | "both") {
-                    anyhow::bail!("unknown value `{kind}` for --bp-compression-sort=");
-                }
-                self.compression = (kind != "none").then(|| spelling(name));
-            }
-            ("--bp-startup-sort", Some(kind)) => {
-                if !matches!(kind, "none" | "function") {
-                    anyhow::bail!("unknown value `{kind}` for --bp-startup-sort=");
-                }
-                self.startup = (kind == "function").then_some("--bp-startup-sort");
-            }
-            // Also names the profile, which only startup ordering reads.
-            ("--irpgo-profile-sort", _) => {
-                if joined.is_none() {
-                    value()?;
-                }
-                self.startup = Some("--irpgo-profile-sort");
-            }
-            ("--irpgo-profile", None) => drop(value()?),
-            ("--irpgo-profile", Some(_)) => {}
-            ("--bp-compression-sort-startup-functions" | "--compression-sort-startup-functions", None) => {
-                self.startup_compression = Some(spelling(name));
-            }
-            ("--no-bp-compression-sort-startup-functions" | "--no-compression-sort-startup-functions", None) => {
-                self.startup_compression = None;
-            }
-            // Reports on an ordering that is never done.
-            ("--verbose-bp-section-orderer", None) => {}
-            _ => return Ok(false),
+/// Apply ld64's balanced ordering options and their legacy aliases in order.
+/// Keep the path until the final startup setting determines whether to open it.
+pub fn take_balanced(
+    options: &mut bald_balanced_order_types::BalancedOrder,
+    profile: &mut Option<String>,
+    name: &str,
+    joined: Option<&str>,
+    value: impl FnOnce() -> anyhow::Result<String>,
+) -> anyhow::Result<bool> {
+    use bald_balanced_order_types::Compression;
+    match (name, joined) {
+        ("--bp-compression-sort" | "--compression-sort", Some(kind)) => {
+            options.compression = match kind {
+                "none" => Compression::None,
+                "function" => Compression::Function,
+                "data" => Compression::Data,
+                "both" => Compression::Both,
+                _ => anyhow::bail!("unknown value `{kind}` for --bp-compression-sort="),
+            };
         }
-        Ok(true)
+        ("--bp-compression-sort-section", Some(spec)) => options.add_section(spec)?,
+        ("--bp-startup-sort", Some(kind)) => {
+            options.startup = match kind {
+                "none" => false,
+                "function" => true,
+                _ => anyhow::bail!("unknown value `{kind}` for --bp-startup-sort="),
+            };
+        }
+        ("--irpgo-profile-sort" | "--irpgo-profile", _) => {
+            *profile = Some(value()?);
+            if name == "--irpgo-profile-sort" {
+                options.startup = true;
+            }
+        }
+        ("--bp-compression-sort-startup-functions" | "--compression-sort-startup-functions", None) => {
+            options.startup_compression = true;
+        }
+        ("--no-bp-compression-sort-startup-functions" | "--no-compression-sort-startup-functions", None) => {
+            options.startup_compression = false;
+        }
+        ("--verbose-bp-section-orderer", None) => options.verbose = true,
+        _ => return Ok(false),
     }
-
-    /// The option of a request that would reorder sections, if any.
-    pub fn refused(&self) -> Option<&'static str> {
-        self.compression.or(self.startup).or(self.startup_compression)
-    }
-}
-
-fn spelling(name: &str) -> &'static str {
-    match name {
-        "--compression-sort" => "--compression-sort",
-        "--compression-sort-startup-functions" => "--compression-sort-startup-functions",
-        "--bp-compression-sort-startup-functions" => "--bp-compression-sort-startup-functions",
-        _ => "--bp-compression-sort",
-    }
+    Ok(true)
 }

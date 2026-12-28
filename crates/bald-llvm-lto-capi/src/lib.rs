@@ -437,7 +437,7 @@ fn cache_path(lib: &Lib, directory: &std::path::Path, options: CompileOptions<'_
         key.push(0);
         key.extend_from_slice(option.as_bytes());
     }
-    let digest: String = bald_sha256::sha256(&key).iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest = bald_sha256::sha256_hex(&key);
     let path = directory.join(format!("bald-liblto-{digest}"));
     std::fs::create_dir_all(&path).with_context(|| format!("creating ThinLTO cache {}", path.display()))?;
     Ok(path)

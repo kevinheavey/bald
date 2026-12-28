@@ -2,6 +2,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
 use bald_macho_name_map::{NameMap, NameSet};
 mod atoms;
+mod tails;
 use bald_macho_section_merge as sections;
 use bald_macho_symbol_plan as symbols;
 
@@ -56,8 +57,12 @@ pub fn prepare<'link>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Prepared<'link>> {
     let args = opts.args;
-    let profiled = opts.header.call_graph_profile_sort && bald_macho_profile_chain::present(&objects);
-    let splits_atoms = opts.icf.folds_code() || opts.dead_strip || opts.order_file.is_some() || profiled;
+    let balanced = &args.balanced_order;
+    let profiled =
+        !balanced.enabled() && opts.header.call_graph_profile_sort && bald_macho_profile_chain::present(&objects);
+    let ordered = opts.order_file.is_some() || profiled || balanced.enabled();
+    let tails = args.tail_merge_strings && opts.header.deduplicate_strings != Some(false);
+    let splits_atoms = opts.icf.folds_code() || opts.dead_strip || ordered || tails;
     let total_sections = objects.iter().try_fold(0usize, |total, object| {
         u32::try_from(object.sections.len()).map_err(|e| int_context(e, "Mach-O object section count exceeds u32"))?;
         let section_bound = if splits_atoms {
@@ -111,9 +116,9 @@ pub fn prepare<'link>(
         undefined: opts.undefined,
         exported: opts.exported_symbols,
         unexported: opts.unexported_symbols,
-        ordered: opts.order_file.is_some() || profiled,
+        ordered,
         incremental: opts.header.incremental,
-        deduplicate_strings: opts.header.deduplicate_strings,
+        deduplicate_strings: if tails { Some(true) } else { opts.header.deduplicate_strings },
         separate_cstring_literals: opts.header.separate_cstring_literals,
         routing: &routing,
     };
@@ -152,7 +157,7 @@ pub fn prepare<'link>(
         opts.previous_dylibs,
     );
 
-    let atoms::Plan { folds, offsets, live } = atoms::plan(
+    let mut plan = atoms::plan(
         par,
         atom_options,
         &mut objects,
@@ -162,6 +167,10 @@ pub fn prepare<'link>(
         &names,
         &object_names,
     );
+    if tails {
+        tails::merge(&mut objects, &mut plan, opts.header.separate_cstring_literals, &routing);
+    }
+    let atoms::Plan { folds, offsets, live } = plan;
     phase("macho-icf");
     // Only dyld runs __init_offsets, even when -init_offsets is explicit. An
     // incremental image keeps `__mod_init_func`, which dyld runs too: patches
@@ -196,7 +205,12 @@ pub fn prepare<'link>(
         |par| {
             sections::merge(
                 par,
-                (opts.order_file, profiled, opts.print_symbol_order && opts.header.call_graph_profile_sort),
+                sections::Ordering {
+                    order_file: opts.order_file,
+                    profiled,
+                    print_order: opts.print_symbol_order && (opts.header.call_graph_profile_sort || balanced.enabled()),
+                    balanced: balanced.enabled().then_some(balanced),
+                },
                 &objects,
                 (&folds, &offsets),
                 live.as_ref(),

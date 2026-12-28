@@ -57,8 +57,7 @@ theorem summaries :
     caller.demands = #[⟨"f",2,true,true⟩] ∧
     caller.offers = #[⟨"_start",1,.regular false⟩] ∧
     provider.offers = #[⟨"f",1,.regular false⟩] := by
-  dsimp only
-  exact ⟨by cbv,by cbv,by cbv⟩
+  cbv
 
 /-- Only for the ordinary pair. Inserting a later row would mask a
 collision, so uniqueness below is checked on the inputs themselves. -/
@@ -154,15 +153,20 @@ private theorem boundAt {k f : Nat}
   exact ⟨win,strong,by rw [eq]; exact strong.file,by rw [eq]; exact strong.row,
     by rw [eq],by rw [eq],by rw [eq]; exact path,by rw [eq]; exact label⟩
 
+theorem pairUnits : Chosen.units program = #[("a.o",0),("b.o",0)] := by
+  have paths : (program.link.source.files.map (·.path)).toList = ["a.o","b.o"] := by kernel_rfl
+  rw [Chosen.units,paths]
+  simp [Chosen.numbered,Std.HashMap.getD_insert]
+
 theorem boundEntry : Bound program binding entry := by
   refine boundAt (k := entry) (f := 0) (by kernel_rfl) (by kernel_rfl) (by cbv) ?_ (by decide +kernel)
-    (by cbv)
+    (by rw [Chosen.called,pairUnits]; rfl)
   exact ⟨by decide +kernel,by decide +kernel,by kernel_rfl,rfl,.inl ⟨1,rfl⟩⟩
 
 theorem boundTarget : Bound program binding target := by
   obtain ⟨_,_,_,name,owner,win⟩ := lookup
   refine boundAt (k := target) (f := 1) (by kernel_rfl) owner (by rw [name]; exact win)
-    ?_ (by decide +kernel) (by cbv)
+    ?_ (by decide +kernel) (by rw [Chosen.called,pairUnits]; rfl)
   exact ⟨by decide +kernel,by decide +kernel,by kernel_rfl,rfl,.inl ⟨1,rfl⟩⟩
 
 #print axioms summaries

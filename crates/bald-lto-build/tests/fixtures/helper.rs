@@ -18,6 +18,9 @@ macro_rules! exports {
 }
 
 exports!(
+    LLVMContextCreate,
+    lto_get_version,
+    bald_lto_abi_version,
     bald_lto_runtime_identity,
     bald_lto_run_configured,
     bald_lto_inputs_create,

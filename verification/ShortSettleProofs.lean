@@ -214,7 +214,6 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
     unfold reserved
     rw [← this]
     rfl
-  cases finish_
   -- No option changes a name.
   unfold Resolved.adjust at one
   dsimp only at one
@@ -228,6 +227,8 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
   rw [simple.versions] at two
   simp only [Bool.not_false,ite_true] at two
   cases two
+  -- Keep the collected globals out of the preceding case splits.
+  obtain ⟨rfl,rfl⟩ := Prod.mk.inj finish_
   have collect_ : ((SystemLink.request o).collect c).files = c.files ∧ ((SystemLink.request o).collect c).dropped = c.dropped := by
     obtain ⟨_,noted,_⟩ := (SystemLink.request o).collect_noted c
     exact ⟨noted.same.1,noted.same.2.1⟩
@@ -539,7 +540,7 @@ theorem joined {o : Options} {ch : Choosing} {sections : HashSet String} {r : Re
       have plain := (same f hf).plain i wide
       obtain ⟨spelt,_⟩ := (same f hf).symbols i x[f]!.symbols[i]! (by rw [getElem!_pos x[f]!.symbols i hi]; exact Array.getElem?_eq_getElem hi) ne
       rw [name,← spelt]
-      congr 1
+      refine congrArg letters ?_
       split
       · rw [SystemLink.referenceName,SystemLink.splitVersion,plain]; rfl
       · rw [SystemLink.definedNames,plain]; rfl

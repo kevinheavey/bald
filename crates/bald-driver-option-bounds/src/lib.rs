@@ -30,5 +30,9 @@ pub fn link_exe_option(arg: &str) -> bool {
         || name.eq_ignore_ascii_case("assemblymodule")
         || name.eq_ignore_ascii_case("keyfile")
         || name.eq_ignore_ascii_case("keycontainer")
+        || name.eq_ignore_ascii_case("genprofile")
+        || name.eq_ignore_ascii_case("fastgenprofile")
+        || name.eq_ignore_ascii_case("useprofile")
+        || name.eq_ignore_ascii_case("pgd")
         || name.eq_ignore_ascii_case("winmd") && value.eq_ignore_ascii_case("no")
 }

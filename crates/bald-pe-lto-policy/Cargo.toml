@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-incr-synthetic.workspace = true
 bald-pe-locations.workspace = true
 bald-pe-names.workspace = true
 bald-pe-warning.workspace = true

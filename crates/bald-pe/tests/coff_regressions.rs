@@ -121,6 +121,31 @@ fn entry(dir: &Path) -> PathBuf {
 }
 
 #[test]
+fn i386_local_imports_of_load_config_symbols() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("imports.obj");
+    let names = [
+        "__imp____guard_flags",
+        "__imp____guard_fids_count",
+        "__imp____enclave_config",
+        "__imp____safe_se_handler_table",
+    ];
+    let mut symbols = vec![symbol("_entry", 0, 1)];
+    symbols.extend(names.iter().map(|name| symbol(name, 0, 0)));
+    // IMAGE_REL_I386_DIR32 references to the local import slots.
+    let relocations = (0..names.len() as u32).map(|i| (4 * i, i + 1, 6)).collect();
+    object(&path, 0x14c, &[Section(".text", vec![0; 4 * names.len()], 0x60000020, relocations)], &symbols);
+    let image = link(dir.path(), &[&path], &["/fixed"], false);
+    let (rva, slots) = section(&image, b".rdata");
+    let (_, text) = section(&image, b".text");
+    let base = get32(&image, get32(&image, 60) as usize + 24 + 28);
+    for (i, name) in names.iter().enumerate() {
+        let at = (get32(text, 4 * i) - base - rva) as usize;
+        assert_eq!(get32(slots, at), 0, "{name}");
+    }
+}
+
+#[test]
 fn strong_definitions_override_references_to_external_absolute_symbols() {
     let dir = tempfile::tempdir().unwrap();
     let main = entry(dir.path());

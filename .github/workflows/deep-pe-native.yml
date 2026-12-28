@@ -48,7 +48,7 @@ jobs:
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_INCREMENTAL: '0'
-      SCCACHE_CACHE_SIZE: 1G
+      SCCACHE_CACHE_SIZE: 512M
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
@@ -69,11 +69,11 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/pe-native-fuzz-sccache
-          key: pe-native-fuzz-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          key: pe-native-fuzz-sccache-v2-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            pe-native-fuzz-sccache-v1-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            pe-native-fuzz-sccache-v2-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - name: Build debug linker while installing LLVM 22 and fetching reference lld-link
-        # Neither fuzzer links LTO objects: no LLVM build for the LTO feature.
+        # Neither fuzzer links LTO or non-PE objects: build standalone bald-pe without LTO.
         shell: pwsh
         env:
           SCCACHE_DIR: ${{ runner.temp }}/pe-native-fuzz-sccache
@@ -102,7 +102,7 @@ jobs:
             uv run --managed-python --script scripts/reference_lld.py lld-link
             if ($LASTEXITCODE) { throw "reference_lld failed ($LASTEXITCODE)" }
           }
-          cargo build --locked -p bald --no-default-features
+          cargo build --locked --no-default-features -p bald-pe
           if ($LASTEXITCODE) { throw "cargo build failed ($LASTEXITCODE)" }
           foreach ($job in @($llvmJob, $lldJob)) {
             Wait-Job $job | Out-Null
@@ -120,7 +120,7 @@ jobs:
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           cargo run --locked --profile ci-test -p bald-test-support-fuzz --example ${{ matrix.example }} -- $env:FUZZ_SECONDS `
-            --native --arch x64 --bald target\debug\bald.exe --work "$env:RUNNER_TEMP\fuzz"
+            --native --arch x64 --bald target\debug\bald-pe.exe --work "$env:RUNNER_TEMP\fuzz"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Stop compiler cache and report statistics
         id: compiler-stats

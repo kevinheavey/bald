@@ -1,6 +1,8 @@
 //! Bounded native data bodies whose exact copy may supply an input digest.
 
 use bald_binary_read::endian::{Be, ByteOrder};
+use bald_binary_read::read_u32_le as word;
+use bald_binary_read::read_u64_le as wide;
 use bald_macho_types::{
     CPU_TYPE_ARM64, LC_BUILD_VERSION, LC_DYSYMTAB, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC_64, MH_OBJECT,
 };
@@ -188,12 +190,6 @@ fn bsd_index(data: &[u8], references: &mut Vec<usize>) -> Option<()> {
         references.push(word(row, 4)? as usize);
     }
     Some(())
-}
-fn word(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
-}
-fn wide(data: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(data.get(at..at.checked_add(8)?)?.try_into().ok()?))
 }
 fn name(bytes: &[u8]) -> &[u8] {
     &bytes[..bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len())]

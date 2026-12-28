@@ -45,6 +45,11 @@ theorem rows : ∀ k ∈ required program, Regular program k := by
   · subst k
     exact start
 
+private theorem keepsCaller (c : Chosen) :
+    (DriverRegularKeep.observed pair c).keeps program (0,1) = true :=
+  (Pair.exactPair.rows c 0 1 (by decide +kernel)).mpr
+    ((Pair.exactPair.sections _).mp Pair.controls.2.1)
+
 theorem positive :
     ¬ Excused program ∧
     Chose (meaning Pair.meaning) files (argv true ["a.o","b.o"]) program [] (mask pair) pair ∧
@@ -59,10 +64,8 @@ theorem positive :
   have ok := chose linked run rows
   have same := (witnesses run ok).2.2
   have caller := Pair.controls.2.1
-  have mem := (Pair.exactPair.sections _).mp caller
-  have yes : (seen pair).keeps program (0,1) = true :=
-    (Pair.exactPair.rows (base pair) 0 1 (by decide +kernel)).mpr mem
   have used : (seen pair).used program = [DriverHomePair.entry,target] := by
+    have yes : (seen pair).keeps program (0,1) = true := keepsCaller (base pair)
     rw [DriverHomePair.used,ite_eq_left yes]
   refine ⟨bfd.2.2,ok,used,?_,caller,Pair.controls.2.2.1⟩
   have fit : (seen pair).Fits (program.grown []) := ok.knows.2.1
@@ -80,8 +83,8 @@ theorem rejectsMissing :
     mask missing = mask pair ∧ target ∈ (seen missing).moved program ∧
     ¬ (seen missing).Fits program := by
   have used : target ∈ (seen missing).used program := by
-    change target ∈ (seen pair).used program
-    rw [positive.2.2.1]
+    have yes : (seen missing).keeps program (0,1) = true := keepsCaller (base missing)
+    rw [DriverHomePair.used,ite_eq_left yes]
     simp
   have name : "f" ∈ spellings missing := by
     change "f" ∈ (DriverTwicePair.rows [DriverPositiveExample.PC.a,SystemExample.b]).flatten.map

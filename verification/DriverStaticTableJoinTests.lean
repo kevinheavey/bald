@@ -19,12 +19,32 @@ def image (info third : Nat) : ByteArray :=
     segment 1 5 0 368 368 4096 ++ segment 1 6 4096 0 8 4096 ++ segment third 4 0 0 0 1 ++
     [0xb8,0xa1,0,0x40,0,0xc3,0,0] ++ digits 8 0x401000 ++ digits 8 info ++ digits 8 0x400150).toArray⟩
 
-def places : Places :=
-  let w := DriverCtorOrder.Tests.places false false
+private def withStartup (w : Places) : Places :=
   { w with startup := some (0x400158,0x400170)
            edge := w.edge.insert "__rela_iplt_start" 0x400158 |>.insert "__rela_iplt_end" 0x400170 }
 
+def places : Places := withStartup (DriverCtorOrder.Tests.places false false)
+
 def sample (f : File) : Case := ⟨DriverCtorOrder.Tests.program,places,f⟩
+
+-- The added symbols do not affect the constructor bases. Keep the old maps
+-- abstract so the kernel need not evaluate the fixture's hash lookups.
+private theorem parts (c : Case) (f : File) (keep : Contribution → Bool) :
+    ({ c with file := f, places := withStartup c.places } : Case).parts keep = c.parts keep := rfl
+
+private theorem coveredWithStartup (f : File) {c : Case} (name : String)
+    (h : Covered c name)
+    (start : s!"__{name}_start" ≠ "__rela_iplt_start")
+    (stop : s!"__{name}_end" ≠ "__rela_iplt_end")
+    (left : s!"__{name}_start" ≠ "__rela_iplt_end")
+    (right : s!"__{name}_end" ≠ "__rela_iplt_start") :
+    Covered { c with file := f, places := withStartup c.places } name := by
+  obtain ⟨xs,a,z,p,order⟩ := h
+  refine ⟨xs,a,z,⟨?_,?_,p.covers,p.bases,p.slots,p.aligned,p.positions,p.stop⟩,order⟩
+  · simp only [withStartup,Std.HashMap.getElem?_insert,beq_iff_eq,Ne.symm start,Ne.symm left,ite_false]
+    exact p.first
+  · simp only [withStartup,Std.HashMap.getElem?_insert,beq_iff_eq,Ne.symm stop,Ne.symm right,ite_false]
+    exact p.last
 
 private theorem covered (f : File) (name : String)
     (h : Covered (DriverCtorOrder.Tests.sample false false) name)
@@ -32,12 +52,7 @@ private theorem covered (f : File) (name : String)
     (stop : s!"__{name}_end" ≠ "__rela_iplt_end")
     (left : s!"__{name}_start" ≠ "__rela_iplt_end")
     (right : s!"__{name}_end" ≠ "__rela_iplt_start") : Covered (sample f) name := by
-  obtain ⟨xs,a,z,p,order⟩ := h
-  refine ⟨xs,a,z,⟨?_,?_,p.covers,p.bases,p.slots,p.aligned,p.positions,p.stop⟩,order⟩
-  · simp only [sample,places,Std.HashMap.getElem?_insert,beq_iff_eq,Ne.symm start,Ne.symm left,ite_false]
-    exact p.first
-  · simp only [sample,places,Std.HashMap.getElem?_insert,beq_iff_eq,Ne.symm stop,Ne.symm right,ite_false]
-    exact p.last
+  exact coveredWithStartup f name h start stop left right
 
 theorem arrays (f : File) : Arrays (sample f) := by
   have h := DriverCtorOrder.Tests.placed
@@ -57,7 +72,31 @@ private theorem success {r : Except String File} (ok : r.toOption.isSome = true)
   | error => contradiction
   | ok f => exact ⟨f,rfl⟩
 
-def good : Case := sample ((result 37 0).toOption.get (by decide +kernel))
+-- Inspect the successful result once, before projecting the file out of it.
+private theorem inspected :
+    if h : (result 37 0).toOption.isSome then
+      let c := sample ((result 37 0).toOption.get h)
+      c.view.entries = [⟨0x401000,37,0,0x400150⟩] ∧
+        c.view.segments.filter (·.kind == 2) = []
+    else False := by decide +kernel
+
+private theorem readable : (result 37 0).toOption.isSome = true := by
+  have h := inspected
+  split at h
+  · assumption
+  · contradiction
+
+def good : Case := sample ((result 37 0).toOption.get readable)
+
+private theorem writable (c : Case) (r : Short.Reads (image 37 0) c.view)
+    (entries : c.view.entries = [⟨0x401000,37,0,0x400150⟩]) : c.fillable = true := by
+  rw [Case.fillable,entries]
+  apply Bool.or_eq_true_iff.mpr
+  right
+  rw [List.all_cons,List.all_nil,Bool.and_true,View.written,r.machine]
+  change c.view.allows 2 0x401000 8 = true
+  rw [View.allows,r.access]
+  decide +kernel
 
 theorem witness : File.open (image 37 0) good.places.startup = .ok good.file ∧
     good.view.entries = [⟨0x401000,37,0,0x400150⟩] ∧
@@ -69,15 +108,32 @@ theorem witness : File.open (image 37 0) good.places.startup = .ok good.file ∧
     | error => cases h
     | ok => rfl
   have opened : File.open (image 37 0) good.places.startup = .ok good.file :=
-    eq (result 37 0) (by decide +kernel)
-  refine ⟨opened,by decide +kernel,DriverCtorOrder.Tests.initSlots.parts_eq,?_,by decide +kernel,
-    delivers rfl opened (by decide +kernel) (by decide +kernel) ?_ rfl (arrays _) (by decide +kernel)⟩
-  · simp only [Case.applied,good,sample,places,Std.HashMap.getElem?_insert]
-    decide +kernel
-  · intro i hi
-    change i < 3 at hi
-    have : i = 0 ∨ i = 1 ∨ i = 2 := by omega
-    rcases this with rfl | rfl | rfl <;> decide +kernel
+    eq (result 37 0) readable
+  have view := inspected
+  rw [dite_eq_left readable] at view
+  change good.view.entries = [⟨0x401000,37,0,0x400150⟩] ∧
+    good.view.segments.filter (·.kind == 2) = [] at view
+  have reader := reads (c := good) (a := 0x400158) (z := 0x400170) opened
+  refine ⟨opened,view.1,?_,?_,writable good reader.1 view.1,
+    delivers rfl opened view.2 (by decide +kernel) ?_ rfl (arrays _) ?_⟩
+  · exact (parts (DriverCtorOrder.Tests.sample false false) good.file _).trans
+      DriverCtorOrder.Tests.initSlots.parts_eq
+  · rw [Case.applied,Bool.and_eq_true]
+    constructor
+    · simp only [good,sample,places,withStartup,Std.HashMap.getElem?_insert]
+      decide +kernel
+    · apply Bool.or_eq_true_iff.mpr
+      right
+      rw [view.1,reader.1.machine]
+      decide +kernel
+  · have kinds : ∀ i : Fin 3, number (image 37 0)
+        (number (image 37 0) 32 8 + 56*i.val) 4 ≠ 3 := by decide +kernel
+    exact fun i hi => kinds ⟨i,hi⟩
+  · apply reader.2.mp
+    rw [view.1]
+    intro e he
+    obtain rfl := List.mem_singleton.mp he
+    exact ⟨.inr rfl,rfl⟩
 
 theorem populated : StaticNoDynamic.Resolvers good := by
   obtain ⟨opened,_,_,applied,_,tables⟩ := witness

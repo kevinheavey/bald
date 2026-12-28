@@ -107,6 +107,8 @@ fn compression_order_groups_similar_data_and_is_deterministic() {
     t.link_ok(&["--bp-compression-sort=data", "--threads=1", "-o", sorted.to_str().unwrap()]);
     let parallel = t.link_ok(&["--bp-compression-sort=data", "--threads=4"]);
     assert_eq!(std::fs::read(&sorted).unwrap(), std::fs::read(&parallel).unwrap());
+    let by_name = t.link_ok(&["--bp-compression-sort-section=.rodata.chunk_*", "--threads=4"]);
+    assert_eq!(std::fs::read(&sorted).unwrap(), std::fs::read(&by_name).unwrap());
     assert_eq!(run(&sorted).status.code(), Some(0));
     let check = python_check(
         r"
@@ -388,5 +390,122 @@ fn incomplete_profile_diagnostic_reaches_the_command_line() {
         {
             assert!(error.contains(expected), "missing {expected}: {error}");
         }
+    }
+}
+
+#[test]
+fn compression_section_priorities_match_input_names_before_merging() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "groups.s",
+        r#"
+.section .text._start,"ax"
+.globl _start
+_start: xor %edi,%edi
+mov $60,%eax
+syscall
+.section .rodata.other,"a"
+.globl other
+other: .byte 1
+.section .rodata.a,"a"
+.globl item_a
+item_a: .byte 2
+.section .rodata.b,"a"
+.globl item_b
+item_b: .byte 3
+.section .rodata.c,"a"
+.globl item_c
+item_c: .byte 4
+"#,
+    );
+    // All four inputs end up in .rodata. The unmatched input stays after
+    // the groups, even though it came first in the object.
+    for flavor in ["ld.lld", "ld.bfd"] {
+        for (rule, expected) in [
+            ("--bp-compression-sort-section=.rodata.b=9", ["item_a", "item_b", "item_c", "other"]),
+            ("--bp-compression-sort-section=.rodata.b=0x10=1", ["item_a", "item_c", "item_b", "other"]),
+            ("--bp-compression-sort-section=.rodata.b=1=2", ["item_b", "item_a", "item_c", "other"]),
+        ] {
+            let exe = t.link_ok(&[
+                "-flavor",
+                flavor,
+                rule,
+                "--bp-compression-sort-section=.rodata.c=05",
+                "--bp-compression-sort-section=.rodata.[ab]=0b10",
+            ]);
+            let addresses = expected.map(|name| sym_addr(&exe, name));
+            assert!(addresses.is_sorted(), "{flavor} {rule} {addresses:?}");
+            assert_eq!(run(&exe).status.code(), Some(0));
+        }
+    }
+}
+
+#[test]
+fn compression_section_conflicts_and_invalid_priorities_fail_early() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("tiny.s", ".text\n.globl _start\n_start: ret\n");
+    for (option, expected) in [
+        ("--bp-compression-sort-section=*=+1", "layout_priority"),
+        ("--bp-compression-sort-section=*==4294967296", "match_priority"),
+        ("--bp-compression-sort-section=*=1=2=3", "too many"),
+    ] {
+        let (_, result) = t.link(&["-flavor", "ld.lld", option]);
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && error.contains(expected), "{option}: {error}");
+    }
+    let (_, result) = t.link(&[
+        "-flavor",
+        "ld.lld",
+        "--bp-compression-sort-section=.text*",
+        "--no-call-graph-profile-sort",
+        "--call-graph-ordering-file=missing",
+    ]);
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success() && error.contains("incompatible with --call-graph-ordering-file"), "{error}");
+}
+
+#[test]
+fn startup_only_patches_fixed_size_code_and_reloads_the_profile() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("fixed.s", ".section .text.a,\"ax\"\n.globl a\na: ret\n.section .text.b,\"ax\"\n.globl b\nb: ret\n.text\n.globl _start\n_start: mov $17,%edi\nmov $60,%eax\nsyscall\n");
+    let trace = |order| format!(":ir\n:temporal_prof_traces\n1\n1\n1\n{order}\n\na\n0\n1\n1\n\nb\n0\n1\n1\n");
+    let profile = t.write("trace", trace("b, a"));
+    let options = ["--no-fork", "--stats", "--bp-startup-sort=function", "--irpgo-profile", profile.to_str().unwrap()];
+    let exe = t.link_ok(&options);
+    assert!(sym_addr(&exe, "b") < sym_addr(&exe, "a"));
+    assert_verdict(&t.link(&options).1, Verdict::Null);
+    let object = t.path("fixed.o");
+    let mut bytes = std::fs::read(&object).unwrap();
+    let offset = bytes.windows(5).position(|s| s == [0xbf, 17, 0, 0, 0]).unwrap();
+    bytes[offset + 1] = 42;
+    std::fs::write(&object, bytes).unwrap();
+    touch_future(&object);
+    assert_verdict(&t.link(&options).1, Verdict::Patch);
+    assert_eq!(run(&exe).status.code(), Some(42));
+    let fresh = t.path("fresh");
+    t.link_ok(&[options[2], options[3], options[4], "-o", fresh.to_str().unwrap()]);
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(fresh).unwrap());
+    std::fs::write(&profile, trace("a, b")).unwrap();
+    touch_future(&profile);
+    assert_verdict(&t.link(&options).1, Verdict::Full);
+    assert!(sym_addr(&exe, "a") < sym_addr(&exe, "b"));
+}
+
+#[test]
+fn data_compression_can_patch_code_without_repartitioning() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("edit.s", ".text\n.globl _start\n_start: mov $17,%edi\nmov $60,%eax\nsyscall\n.section .rodata.sample,\"a\"\n.globl datum\ndatum: .long 100\n");
+    for option in ["--bp-compression-sort=data", "--bp-compression-sort-section=.rodata.*"] {
+        let opts = ["--no-fork", "--stats", option];
+        let exe = t.link_ok(&opts);
+        let object = t.path("edit.o");
+        let mut bytes = std::fs::read(&object).unwrap();
+        let offset = bytes.windows(5).position(|s| s == [0xbf, 17, 0, 0, 0] || s == [0xbf, 42, 0, 0, 0]).unwrap();
+        bytes[offset + 1] ^= 17 ^ 42;
+        let status = i32::from(bytes[offset + 1]);
+        std::fs::write(&object, bytes).unwrap();
+        touch_future(&object);
+        assert_verdict(&t.link(&opts).1, Verdict::Patch);
+        assert_eq!(run(&exe).status.code(), Some(status));
     }
 }

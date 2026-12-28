@@ -43,34 +43,6 @@ fn targets(name: &[u8], arm64ec: bool) -> Vec<std::borrow::Cow<'_, [u8]>> {
     targets
 }
 
-/// Names the linker defines.
-fn is_synthetic(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b"__ImageBase"
-            | b"___ImageBase"
-            | b"__image_base__"
-            | b"__CTOR_LIST__"
-            | b"___CTOR_LIST__"
-            | b"__DTOR_LIST__"
-            | b"___DTOR_LIST__"
-            | b"__RUNTIME_PSEUDO_RELOC_LIST__"
-            | b"___RUNTIME_PSEUDO_RELOC_LIST__"
-            | b"__RUNTIME_PSEUDO_RELOC_LIST_END__"
-            | b"___RUNTIME_PSEUDO_RELOC_LIST_END__"
-            | b"__guard_flags"
-            | b"__guard_fids_table"
-            | b"__guard_fids_count"
-            | b"__guard_iat_table"
-            | b"__guard_iat_count"
-            | b"__guard_longjmp_table"
-            | b"__guard_longjmp_count"
-            | b"__guard_eh_cont_table"
-            | b"__guard_eh_cont_count"
-            | b"__enclave_config"
-    )
-}
-
 /// Each undefined `__imp_X` an `/INCLUDE` or an input's symbol table names,
 /// that no import, alias or definition supplies while the link defines X
 /// (or X is an alias). lld-link makes such a pointer for every one, before
@@ -87,6 +59,7 @@ fn local_imports<'a>(
         (imports.iter().map(|import| import.name.as_slice())).chain(slots.keys().map(|s| s.as_slice())).collect();
     let (weak, alternate) = (&prepared.coff_weak_by_source, &prepared.alternate_by_source);
     // An alias to another import, a weak external or the linker's own name.
+    let is_synthetic = |name: &[u8]| bald_pe_incr_synthetic::is_synthetic(name, prepared.i386);
     let supplied = |name: &[u8]| {
         weak.contains_key(name) || imported.contains(name) || name.starts_with(b"__imp_") || is_synthetic(name)
     };

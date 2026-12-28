@@ -5,6 +5,7 @@
 //! of the dylib being built (`markSubDylibsReexported`), so linking an
 //! umbrella framework against its sub-frameworks republishes them.
 
+use bald_binary_read::read_u32_le as word;
 use bald_macho_types::{CPU_TYPE_ARM, CPU_TYPE_ARM64, CPU_TYPE_X86_64, LC_SUB_FRAMEWORK, MH_MAGIC, MH_MAGIC_64};
 
 const CPU_TYPE_X86: i32 = 7;
@@ -19,10 +20,6 @@ pub fn parent_umbrella<'a>(name: &str, data: &'a [u8], cputype: i32) -> Option<&
         Some(MH_MAGIC) => binary(data, 28),
         _ => text(std::str::from_utf8(data).ok()?, cputype),
     }
-}
-
-fn word(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
 fn binary(data: &[u8], mut at: usize) -> Option<&str> {

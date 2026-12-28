@@ -34,9 +34,6 @@ pub fn run_lto<'link>(
     if state.bitcode.is_empty() && state.bitcode_members.is_empty() {
         return Ok(());
     }
-    if let Some(option) = request.options.cs_profile {
-        anyhow::bail!("{option} is not supported for Mach-O LTO by bald: PGO is not driven by the linker");
-    }
     Session::require_support()?;
     let mut settings = bald_macho_lto_settings::settings(request.options)?;
     let index_only = settings.adapter.index_only.enabled();
@@ -159,6 +156,16 @@ pub fn run_lto<'link>(
         let native_count = state.objects.len();
         if state.bitcode.is_empty() {
             return Ok(());
+        }
+        // An archive may contain bitcode without the link selecting any of it.
+        if let Some(profile) = settings.adapter.profiles.as_deref_mut()
+            && profile.fingerprint.is_none()
+        {
+            bald_lto_profile::prepare(
+                profile,
+                |path| input_context.resolve(&input_context.remap_path(path)).into_owned(),
+                |path| mmap_input(par, input_context, path),
+            )?;
         }
         if index_only && let Some(order) = &state.input_order {
             state

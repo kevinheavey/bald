@@ -173,7 +173,10 @@ pub fn undefined_with_weak(
             if defined.contains(name)
                 || weak_undefined.contains(name)
                 || name.strip_prefix(b"__imp_").is_some_and(|local| defined.contains(local))
-                || synthetic(name)
+                || bald_pe_incr_synthetic::is_synthetic(
+                    name.strip_prefix(b"__imp_").unwrap_or(name),
+                    object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386,
+                )
                 || !seen.insert(name)
             {
                 continue;
@@ -228,42 +231,6 @@ pub fn undefined_after_codegen(
         .map(|(name, object)| undefined_symbol(name, &format!("\n>>> referenced by {object}"), spelling))
         .collect();
     Err(bald_pe_locations::failure(messages, unresolved.error_limit))
-}
-fn synthetic(name: &[u8]) -> bool {
-    let name = name.strip_prefix(b"__imp_").unwrap_or(name);
-    // i386 spells the load configuration's symbols with one more underscore.
-    if let Some(plain) = name.strip_prefix(b"_")
-        && (plain.starts_with(b"__guard_") || plain == b"__enclave_config")
-        && synthetic(plain)
-    {
-        return true;
-    }
-    matches!(
-        name,
-        b"__ImageBase"
-            | b"___ImageBase"
-            | b"__image_base__"
-            | b"__guard_fids_count"
-            | b"__guard_fids_table"
-            | b"__guard_flags"
-            | b"__guard_iat_count"
-            | b"__guard_iat_table"
-            | b"__guard_longjmp_count"
-            | b"__guard_longjmp_table"
-            | b"__guard_eh_cont_table"
-            | b"__guard_eh_cont_count"
-            | b"__enclave_config"
-            | b"___safe_se_handler_table"
-            | b"___safe_se_handler_count"
-            | b"__CTOR_LIST__"
-            | b"___CTOR_LIST__"
-            | b"__DTOR_LIST__"
-            | b"___DTOR_LIST__"
-            | b"__RUNTIME_PSEUDO_RELOC_LIST__"
-            | b"___RUNTIME_PSEUDO_RELOC_LIST__"
-            | b"__RUNTIME_PSEUDO_RELOC_LIST_END__"
-            | b"___RUNTIME_PSEUDO_RELOC_LIST_END__"
-    )
 }
 
 #[cfg(test)]

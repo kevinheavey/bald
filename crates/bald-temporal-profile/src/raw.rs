@@ -92,30 +92,36 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
         let f = Format::detect(rest).context("invalid raw profile magic")?;
         let version = f.u64(rest, 8)?;
         let version_number = version & 0xffff_ffff;
-        ensure!((8..=10).contains(&version_number), "unsupported LLVM raw profile version {version_number}");
+        // Word indices from InstrProfData.inc. V11 adds uniform counters
+        // between the bitmap and names, and another pointer in each record.
+        let (header_words, names_word, pointers) = match version_number {
+            8 => (11, 7, 3),
+            9 => (14, 9, 4),
+            10 => (16, 9, 4),
+            11 => (19, 12, 5),
+            _ => anyhow::bail!("unsupported LLVM raw profile version {version_number}"),
+        };
         ensure!(version & (1 << 63) != 0, "LLVM profile contains no temporal traces");
         ensure!(version & (1 << 59) == 0, "{CORRELATION_REQUIRED}");
         let bitmap = version_number >= 9;
         let vtables = version_number >= 10;
-        let header_words = if vtables {
-            16
-        } else if bitmap {
-            14
-        } else {
-            11
-        };
         let header = |i| f.u64(rest, i * 8);
         let value_kinds =
             size(header(header_words - 1)?)?.checked_add(1).context("raw profile value-kind count overflow")?;
         ensure!(value_kinds == if vtables { 3 } else { 2 }, "unsupported raw profile value kinds");
         let records = size(header(3)?)?;
         let counter_count = size(header(5)?)?;
-        let name_size = size(header(if bitmap { 9 } else { 7 })?)?;
+        let name_size = size(header(names_word)?)?;
         // Binary correlation can omit records/names without setting the debug
         // correlation bit. Never mistake those counters for an empty trace.
         ensure!(counter_count == 0 || (records != 0 && name_size != 0), "{CORRELATION_REQUIRED}");
-        let num_counters_offset = 16 + (if bitmap { 4 } else { 3 }) * f.pointer;
-        let record_size = padded(num_counters_offset + 4 + value_kinds * 2 + if bitmap { 4 } else { 0 })?;
+        let num_counters_offset = 16 + pointers * f.pointer;
+        let tail = match version_number {
+            8 => 0,
+            11 => 6, // OffloadDeviceWaveSize and NumBitmapBytes
+            _ => 4,  // NumBitmapBytes
+        };
+        let record_size = padded(num_counters_offset + 4 + value_kinds * 2 + tail)?;
         let mut at = header_words * 8;
         let binary_ids = size(header(2)?)?;
         ensure!(binary_ids.is_multiple_of(8), "unaligned raw profile binary IDs");
@@ -129,14 +135,18 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
             take(rest, &mut at, size(header(7)?)?)?;
             take(rest, &mut at, size(header(8)?)?)?;
         }
+        if version_number >= 11 {
+            take(rest, &mut at, product(size(header(9)?)?, 8)?)?;
+            take(rest, &mut at, size(header(10)?)?)?;
+        }
         names(take(rest, &mut at, name_size)?, &mut symbols)?;
         take(rest, &mut at, padded(name_size)? - name_size)?;
         if vtables {
-            let table_size = product(size(header(13)?)?, if f.pointer == 8 { 24 } else { 16 })?;
+            let table_size = product(size(header(header_words - 3)?)?, if f.pointer == 8 { 24 } else { 16 })?;
             take(rest, &mut at, padded(table_size)?)?;
-            take(rest, &mut at, padded(size(header(14)?)?)?)?;
+            take(rest, &mut at, padded(size(header(header_words - 2)?)?)?)?;
         }
-        let delta = header(if bitmap { 10 } else { 8 })?;
+        let delta = header(names_word + 1)?;
         for (i, record) in data.chunks_exact(record_size).enumerate() {
             let pointer = if f.pointer == 8 { f.u64(record, 16)? } else { u64::from(f.u32(record, 16)?) };
             let offset = pointer.wrapping_sub(delta.wrapping_sub((i * record_size) as u64));

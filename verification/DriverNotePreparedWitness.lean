@@ -11,20 +11,21 @@ set_option maxHeartbeats 4000000
 private def zeros (n : Nat) : List UInt8 := List.replicate n 0
 
 /-- ELF64 ET_EXEC, one RX LOAD, entry 0x40008c. The section table at
-184 lists the null section, the allocated note and the name table. -/
-private def own : ByteArray := ⟨List.toArray (
-  [127,69,76,70,2,1,1] ++ zeros 9 ++
-  [2,0,62,0,1,0,0,0,140,0,64] ++ zeros 5 ++ [64] ++ zeros 7 ++ [184] ++ zeros 11 ++
-  [64,0,56,0,1,0,64,0,3,0,2,0] ++
-  [1,0,0,0,5] ++ zeros 11 ++ [0,0,64] ++ zeros 5 ++ [0,0,64] ++ zeros 5 ++
-  [149] ++ zeros 7 ++ [149] ++ zeros 7 ++ [0,16] ++ zeros 6 ++
-  [4,0,0,0,4,0,0,0,3,0,0,0,71,78,85,0,1,2,3,4] ++
-  [0xb8,60,0,0,0,0x31,0xff,0x0f,5] ++
+184 lists the null section, the allocated note and the name table.
+Flatten chunks once so kernel reduction avoids repeated prefix appends. -/
+private def own : ByteArray := ⟨(List.flatten [
+  [127,69,76,70,2,1,1], zeros 9,
+  [2,0,62,0,1,0,0,0,140,0,64], zeros 5, [64], zeros 7, [184], zeros 11,
+  [64,0,56,0,1,0,64,0,3,0,2,0],
+  [1,0,0,0,5], zeros 11, [0,0,64], zeros 5, [0,0,64], zeros 5,
+  [149], zeros 7, [149], zeros 7, [0,16], zeros 6,
+  [4,0,0,0,4,0,0,0,3,0,0,0,71,78,85,0,1,2,3,4],
+  [0xb8,60,0,0,0,0x31,0xff,0x0f,5],
   [0,46,110,111,116,101,46,103,110,117,46,98,117,105,108,100,45,105,100,0,
-   46,115,104,115,116,114,116,97,98,0] ++ zeros (5+64) ++
-  [1,0,0,0,7,0,0,0,2] ++ zeros 7 ++ [120,0,64] ++ zeros 5 ++ [120] ++ zeros 7 ++
-  [20] ++ zeros 15 ++ [4] ++ zeros 15 ++
-  [20,0,0,0,3] ++ zeros 19 ++ [149] ++ zeros 7 ++ [30] ++ zeros 15 ++ [1] ++ zeros 15)⟩
+   46,115,104,115,116,114,116,97,98,0], zeros (5+64),
+  [1,0,0,0,7,0,0,0,2], zeros 7, [120,0,64], zeros 5, [120], zeros 7,
+  [20], zeros 15, [4], zeros 15,
+  [20,0,0,0,3], zeros 19, [149], zeros 7, [30], zeros 15, [1], zeros 15]).toArray⟩
 
 private def hex : Note := ⟨120,0,⟨#[0xde,0xad,0xbe,0xef]⟩⟩
 

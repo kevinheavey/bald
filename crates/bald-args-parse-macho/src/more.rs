@@ -56,7 +56,23 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
     };
     let macho = &mut *state.macho;
-    if macho.ld64_syntax && macho.balanced_order.take(name, joined, || value(name))? {
+    let orders = &mut state.common.orders;
+    if (macho.ld64_syntax
+        || matches!(
+            name,
+            "--irpgo-profile-sort"
+                | "--compression-sort"
+                | "--compression-sort-startup-functions"
+                | "--no-compression-sort-startup-functions"
+        ))
+        && bald_args_macho::option_policy::take_balanced(
+            &mut orders.balanced,
+            &mut orders.temporal_profile,
+            name,
+            joined,
+            || value(name),
+        )?
+    {
         return Ok(true);
     }
     match name {
@@ -94,15 +110,14 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--separate-cstring-literal-sections" => macho.separate_cstring_literals = true,
         "--no-separate-cstring-literal-sections" => macho.separate_cstring_literals = false,
-        "--disable_verify"
-        | "--pgo-warn-mismatch"
-        | "--no-pgo-warn-mismatch"
-        | "--warn-thin-archive-missing-members" => {}
-        "--cs-profile-generate" => macho.cs_profile = Some("--cs-profile-generate"),
+        "--disable_verify" | "--warn-thin-archive-missing-members" => {}
+        "--cs-profile-generate" => macho.lld_lto.push((name.to_owned(), vec!["cs-profile-generate".into()])),
         "--cs-profile-path" => {
-            value(name)?;
-            macho.cs_profile = Some("--cs-profile-path");
+            let path = value(name)?;
+            macho.lld_lto.push((arg.to_owned(), vec![format!("cs-profile-path={path}")]));
         }
+        "--pgo-warn-mismatch" => macho.lld_lto.push((name.to_owned(), Vec::new())),
+        "--no-pgo-warn-mismatch" => macho.lld_lto.push((name.to_owned(), vec!["-no-pgo-warn-mismatch".into()])),
         // ld64 ignores -no_pie for arm64, warning; see the Mach-O driver.
         "-no_pie" => {
             // ld64.lld takes the last of -pie and -no_pie.
@@ -235,6 +250,9 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--warn-dylib-install-name" => macho.warn_dylib_install_name = true,
         "--no-warn-dylib-install-name" => macho.warn_dylib_install_name = false,
         "--print-dylib-search" => macho.print_dylib_search = true,
+        "--tail-merge-strings" | "--no-tail-merge-strings" if joined.is_none() => {
+            macho.tail_merge_strings = name == "--tail-merge-strings";
+        }
         "--deduplicate-strings" => macho.deduplicate_strings = Some(true),
         "--no-deduplicate-strings" => macho.deduplicate_strings = Some(false),
         // How many threads preload inputs: Bald reads them in parallel and

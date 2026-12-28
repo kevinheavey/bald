@@ -592,7 +592,8 @@ fn text_layout(contributions: &[Contribution], size: u64, thunks: &mut [Thunk], 
 
 /// Where an input section lies: its output section (a merge's target) and
 /// offset there.
-fn position(prepared: &Prepared<'_>, input: InputSectionRef) -> (OutputSectionId, u64) {
+#[inline]
+pub fn position(prepared: &Prepared<'_>, input: InputSectionRef) -> (OutputSectionId, u64) {
     let placement = &prepared.placements[input.object().index()][input.section().index()];
     let merged = prepared.merged.get(placement.out.index()).copied().flatten();
     let (out, base) = merged.map_or((placement.out, 0), |merged| (merged.target, merged.offset));

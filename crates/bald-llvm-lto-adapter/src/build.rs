@@ -27,7 +27,7 @@ pub(crate) fn helper(library: &Path, runtime: &Runtime) -> Result<std::result::R
         key.push(0);
         key.extend_from_slice(text.as_bytes());
     }
-    let hash: String = bald_sha256::sha256(&key)[..8].iter().map(|byte| format!("{byte:02x}")).collect();
+    let hash = bald_sha256::hex(&bald_sha256::sha256(&key)[..8]);
     let name = format!("{}bald-lto-{major}{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
     // Defer cache errors until an SDK is available: Mach-O can use libLTO
     // without a helper when neither a cached helper nor an SDK is available.

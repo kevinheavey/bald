@@ -112,7 +112,9 @@ fn shared_runtime_sessions_are_stable_and_mismatches_fail() {
     let source = temp.path().join("calls.c");
     let bitcode = source.with_extension("bc");
     std::fs::write(&source, "int far(void); int used(void){return far();} int answer(void){return used()+1;}").unwrap();
-    clang(&clang_path, &["-emit-llvm", "-O2", "-c"], &source, &bitcode);
+    // The PE resolution requests below use undecorated names. A Darwin
+    // host would otherwise emit _answer and _used instead.
+    clang(&clang_path, &["--target=x86_64-pc-windows-msvc", "-emit-llvm", "-O2", "-c"], &source, &bitcode);
     let bytes = std::fs::read(bitcode).unwrap();
     let input = NativeInput::new(&bytes);
     let inputs = [&input];

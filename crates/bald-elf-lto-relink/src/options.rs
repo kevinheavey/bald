@@ -87,7 +87,7 @@ pub fn cache_namespace(directory: PathBuf, options: &[String]) -> Option<PathBuf
     if key.is_empty() {
         return Some(directory);
     }
-    let digest: String = bald_sha256::sha256(&key).iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest = bald_sha256::sha256_hex(&key);
     let directory = directory.join(format!("bald-options-{digest}"));
     std::fs::create_dir_all(&directory).ok()?;
     Some(directory)

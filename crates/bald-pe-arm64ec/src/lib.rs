@@ -6,6 +6,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
+use bald_pe_arm64ec_import_layout::position;
 use bald_pe_arm64ec_order::{Range, chunk_machine, is_code_section};
 use bald_pe_image_layout::symbols::Symbols;
 use bald_pe_write_plan::{Def, OutSec};
@@ -564,15 +565,6 @@ fn entry_thunks(
     let mut functions: Vec<_> = padded.into_iter().collect();
     functions.sort_unstable();
     Ok(functions)
-}
-
-/// Where an input section lies: its output section (a merge's target) and
-/// offset there.
-fn position(prepared: &Prepared<'_>, input: InputSectionRef) -> (OutputSectionId, u64) {
-    let placement = &prepared.placements[input.object().index()][input.section().index()];
-    let merged = prepared.merged.get(placement.out.index()).copied().flatten();
-    let (out, base) = merged.map_or((placement.out, 0), |merged| (merged.target, merged.offset));
-    (out, base + placement.off)
 }
 
 /// The export table's key of export thunk `at`, no symbol's name.

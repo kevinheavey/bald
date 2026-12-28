@@ -46,6 +46,7 @@ macro_rules! call {
 mod coff;
 mod convert;
 mod loader;
+mod profile;
 
 // One owning reference, distinct from the borrowed ABI pointer used
 // while calling C2. Early returns must release enumerators before their
@@ -493,7 +494,7 @@ pub(super) fn generate(
     if object.is_null() || inputs.mode == Mode::Select {
         return Ok(super::Generated { selection, object: None, owners: Vec::new() });
     }
-    if job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {
+    if inputs.profile.is_none() && job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {
         phase("pe-c2-reuse");
         println!("Bald reused the unchanged MSVC LTCG object");
         return Ok(super::Generated { selection, object: None, owners: Vec::new() });
@@ -511,10 +512,15 @@ pub(super) fn generate(
     // The CRT's selected operator new carries /ThrowingNew. A user
     // replacement or nothrownew.obj must not inherit this assumption.
     let throwing = wide("-ThrowingNew")?;
-    let args = [arg.as_ptr(), throwing.as_ptr()];
+    let mut args = vec![arg.as_ptr()];
+    if graph.throwing_new {
+        args.push(throwing.as_ptr());
+    }
+    let profile = profile::options(inputs.profile.as_ref())?;
+    args.extend(profile.iter().map(|option| option.as_ptr()));
     let (mut code, mut data, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
     phase("pe-c2-load");
-    call!(*generator,15,1+u32::from(graph.throwing_new)=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,
+    call!(*generator,15,args.len() as u32=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,
         &imports=>&Handles,&discarded=>&Handles,&mut code=>&mut Ptr,&mut data=>&mut Ptr,
         &mut 0=>&mut u32,&mut metadata=>&mut Ptr);
     let (code, data) = (Interface(code), Interface(data));

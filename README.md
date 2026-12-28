@@ -64,7 +64,8 @@ cargo install --locked --git https://github.com/kevinheavey/bald bald
 ```
 
 The full `bald` build needs a shared LLVM development SDK and a
-compatible C++17 compiler for LTO.
+compatible C++17 compiler for LTO. To [cross-compile Bald with LTO](clanker-docs/LTO.md#cross-compiling-bald-with-lto),
+select a target LLVM SDK and a cross C++ compiler.
 
 On GNU/Linux the default `bald` and `bald-elf` builds also use a C
 compiler for two bundled libraries. The `native-zlib` feature decodes

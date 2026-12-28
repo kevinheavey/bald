@@ -78,6 +78,7 @@ pub struct Inputs {
     pub dll: bool,
     pub gc: bool,
     pub incremental: bool,
+    pub profile: Option<(u8, String)>,
     pub omit_types: bool,
     pub debug: bool,
     pub units: Vec<Unit>,
@@ -128,6 +129,7 @@ impl Inputs {
             dll,
             gc: header[7] & 1 != 0,
             incremental,
+            profile: None,
             omit_types,
             debug: full_debug || (incremental && !omit_types),
             units: Vec::new(),
@@ -164,6 +166,13 @@ impl Inputs {
                         size,
                         ..Unit::default()
                     });
+                }
+                b'Q' if current && matches!(mode, Mode::Link | Mode::Status) && !incremental => {
+                    let end = data.iter().position(|&b| b == 0).context("unterminated C2 profile path")?;
+                    ensure!(end > 1 && inputs.profile.is_none() && inputs.units.is_empty(), "invalid profile record");
+                    ensure!(matches!(data[0], b'i' | b'f' | b'o'), "invalid C2 profile mode");
+                    inputs.profile = Some((data[0], std::str::from_utf8(&data[1..end])?.into()));
+                    data = &data[end + 1..];
                 }
                 b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' | b'O' | b'B' | b'Z' => {
                     let end = data.iter().position(|&b| b == 0).context("unterminated symbol")?;

@@ -23,8 +23,22 @@ theorem Form.bits_fit (k : Form) (x : Int) : k.bits x < 256 ^ k.width := by
 
 theorem Form.extend_bits (k : Form) (x : Int) (ok : k.admit x) :
     k.decode (k.negative x) (k.bits x) % modulus = x % modulus := by
-  cases k <;> simp [decode, negative, mixed, extend, bits, width, admit, signed64, modulus] at *
-  all_goals omega
+  -- Narrowing the signed representative preserves the low bytes.
+  have eq : signed64 x % modulus = x % modulus := by
+    rw [signed64]
+    split <;> simp
+  have low : k.bits x = k.bits (signed64 x) := by
+    have div : (256 ^ k.width : Int) ∣ modulus := by cases k <;> decide
+    unfold bits
+    rw [← Int.emod_emod_of_dvd x div, ← Int.emod_emod_of_dvd (signed64 x) div, eq]
+  cases k
+  case byte | unsigned | wide =>
+    simp [extend, bits, width, admit, modulus] at ok ⊢ <;> omega
+  all_goals
+    rw [low, ← eq]
+    apply congrArg (· % modulus)
+    simp [decode, negative, mixed, extend, bits, width, admit] at ok ⊢
+    omega
 
 theorem signed_exact (x : Int) :
     Form.signed.admit x ↔

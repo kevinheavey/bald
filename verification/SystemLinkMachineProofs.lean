@@ -12,19 +12,72 @@ def Rule.tidy (r : Rule) : Bool :=
   r.parts.all (fun p => p.to+p.count ≤ 8*r.width && 0 < p.count) &&
     (r.parts.zipIdx.all fun (p,i) => (r.parts.drop (i+1)).all fun q => p.to+p.count ≤ q.to || q.to+q.count ≤ p.to)
 
+-- A literal pattern in a rule table tests the code and transports the
+-- selected rule along the equality. Check that rule once, then the tail.
+private theorem tidy_case {code k : Nat} {r : Option Rule} {rest : code ≠ k → Option Rule}
+    (h : r.all Rule.tidy = true) (t : ∀ e, (rest e).all Rule.tidy = true) :
+    (dite (code = k) (Eq.ndrec_symm (motive := fun _ => Option Rule) r)
+      rest).all Rule.tidy = true := by
+  by_cases e : code = k
+  · rw [dite_eq_left e]
+    subst code
+    exact h
+  · rw [dite_eq_right e]
+    exact t e
+
 set_option maxRecDepth 100000 in
 /-- Every rule of the tables is like that. -/
 theorem rules_tidy : ∀ m ∈ Machine.all, ∀ code ∈ List.range 640,
-    (m.rule code).all Rule.tidy = true := by decide +kernel
+    (m.rule code).all Rule.tidy = true := by
+  have small : ∀ code ∈ List.range 640, ¬code ≥ 0x20000000 := by decide +kernel
+  intro m _ code hc
+  delta Machine.rule
+  rw [ite_eq_right (small code hc)]
+  cases m
+  -- These tables also compute rules from the code. Check their full domain.
+  case sparc =>
+    exact (show ∀ c ∈ List.range 640, (Sparc.rule c).all Rule.tidy = true by decide +kernel) code hc
+  case m68k =>
+    exact (show ∀ c ∈ List.range 640, (M68k.rule c).all Rule.tidy = true by decide +kernel) code hc
+  case ppc32 =>
+    exact (show ∀ c ∈ List.range 640, (Ppc32.rule c).all Rule.tidy = true by decide +kernel) code hc
+  case riscv =>
+    exact (show ∀ c ∈ List.range 640, (RiscV.rule c).all Rule.tidy = true by decide +kernel) code hc
+  all_goals
+    dsimp only
+    delta X86.rule AArch64.rule LoongArch.rule Power.rule I386.rule Arm.rule S390.rule Sh.rule
+    delta X86.rule.match_1 AArch64.rule.match_1 LoongArch.rule.match_1 Power.rule.match_1
+      I386.rule.match_1 Arm.rule.match_1 S390.rule.match_1 Sh.rule.match_1
+    repeat refine tidy_case rfl (fun _ => ?_)
+    rfl
 
 /-- A field gives back the addend of a branch that was stored in it. -/
 theorem swap_twice (v : Int) : swapSigns (swapSigns v) = v := by
-  have bit (w : Int) (n : Nat) : w/2^n%2 = 0 ∨ w/2^n%2 = 1 := by omega
+  let new (i : Nat) := (1 + v / 2^i % 2 + v / 2^24 % 2) % 2
   obtain ⟨w,def_⟩ : ∃ w, w = swapSigns v := ⟨_,rfl⟩
   rw [← def_]
   simp only [swapSigns] at def_ ⊢
-  rcases bit v 22 with a | a <;> rcases bit v 23 with b | b <;> rcases bit v 24 with c | c <;> rw [a,b,c] at def_ <;>
-    rcases bit w 22 with d | d <;> rcases bit w 23 with e | e <;> rcases bit w 24 with f | f <;> rw [d,e,f] <;> omega
+  -- Read the two changed bits together, keeping the higher bits intact.
+  have bits : w / 2^22 = v / 2^24 * 4 + new 23 * 2 + new 22 := by
+    rw [def_, Int.add_mul_ediv_right _ _ (by decide), show (2:Int)^23 = 2 * 2^22 by decide,
+      ← Int.mul_assoc, Int.add_mul_ediv_right _ _ (by decide)]
+    unfold new
+    omega
+  have read (x a b : Int) (ha : 0 ≤ a ∧ a < 2) (hb : 0 ≤ b ∧ b < 2)
+      (h : w / 2^22 = x * 4 + a * 2 + b) :
+      w / 2^22 % 2 = b ∧ w / 2^23 % 2 = a ∧ w / 2^24 = x := by
+    clear def_ bits
+    refine ⟨?_,?_,?_⟩ <;> omega
+  have bound (i : Nat) : 0 ≤ new i ∧ new i < 2 := by
+    unfold new
+    constructor <;> omega
+  obtain ⟨lo, mid, hi⟩ := read _ _ _ (bound 23) (bound 22) bits
+  have restore (i : Nat) : (1 + new i + v / 2^24 % 2) % 2 = v / 2^i % 2 := by
+    unfold new
+    omega
+  rw [lo, mid, hi, restore, restore]
+  unfold new
+  omega
 
 /-- A part reads back as the bits that were stored in it. -/
 theorem Part.read_store (p : Part) (word : Nat) (v : Int) :

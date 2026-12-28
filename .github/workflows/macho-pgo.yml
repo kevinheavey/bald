@@ -1,0 +1,123 @@
+name: Mach-O profile-guided LTO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [macho-cs-pgo, link-profile-and-strings]
+  pull_request:
+    paths:
+      - '.github/workflows/macho-pgo.yml'
+      - 'crates/bald-balanced-*/**'
+      - 'crates/bald-temporal-profile/**'
+      - 'crates/bald-macho-section-merge/**'
+      - 'crates/bald-macho-prepare/**'
+      - 'crates/bald-macho-patch-snapshot/**'
+      - 'crates/bald-macho-driver-lto/**'
+      - 'crates/bald-macho-lto-settings/**'
+      - 'crates/bald-lto-profile/**'
+      - 'crates/bald-llvm-lto-adapter*/**'
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-macos
+      - name: Build the Mach-O linker with Homebrew LLVM
+        run: |
+          llvm=$(brew --prefix llvm@18)
+          echo "$llvm/bin" >> "$GITHUB_PATH"
+          LLVM_CONFIG="$llvm/bin/llvm-config" CXX="$llvm/bin/clang++" cargo build --locked -p bald-macho
+      - name: Instrument, run and optimize an arm64 executable
+        run: |
+          set -euo pipefail
+          bald="$PWD/target/debug/bald-macho"
+          cd "$RUNNER_TEMP"
+          runtime="$(clang -print-resource-dir)/lib/darwin/libclang_rt.profile_osx.a"
+          test -f "$runtime"
+          link=("$bald" -arch arm64 -platform_version macos 13 13 -syslibroot "$(xcrun --show-sdk-path)"
+                --lto-library="$(llvm-config --libdir)/libLTO.dylib")
+          echo 'int main(int argc, char **argv) { return argc != 1; }' > main.c
+          for mode in full thin; do
+            compile=(clang -mmacosx-version-min=13 -O2 -flto="$mode" -c main.c)
+            # Clang supplies the CSIR version flags used by compiler-rt.
+            "${compile[@]}" -fcs-profile-generate -o "$mode-train.bc"
+            "${link[@]}" "$mode-train.bc" --cs-profile-generate "--cs-profile-path=$mode.profraw" \
+              "$runtime" -lSystem -o "$mode-train"
+            LLVM_PROFILE_FILE="$mode.profraw" "./$mode-train"
+            llvm-profdata merge "$mode.profraw" -o "$mode.profdata"
+            llvm-profdata show --showcs --all-functions --counts "$mode.profdata"
+            "${compile[@]}" -o "$mode.bc"
+            use=("${link[@]}" "$mode.bc" "--cs-profile-path=$mode.profdata" -lSystem)
+            "${use[@]}" -o "$mode-opt"
+            "./$mode-opt"
+            "${use[@]}" --lto-emit-llvm -o "$mode-opt.bc"
+            llvm-dis "$mode-opt.bc" -o - | grep -F '!"function_entry_count", i64 1}'
+          done
+      - name: Train and run arm64 executables with both startup orders
+        run: |
+          set -euo pipefail
+          bald="$PWD/target/debug/bald-macho"
+          cd "$RUNNER_TEMP"
+          cat > order.c <<'EOF'
+          static volatile int state;
+          __attribute__((noinline, used)) void hot_a(void) { state = state * 10 + 1; }
+          __attribute__((noinline, used)) void hot_b(void) { state = state * 10 + 2; }
+          int main(int argc, char **argv) {
+            if (argc == 1) { hot_a(); hot_b(); return state != 12; }
+            hot_b(); hot_a(); return state != 21;
+          }
+          EOF
+          cc=(clang -mmacosx-version-min=13 -O2)
+          "${cc[@]}" -fprofile-generate -mllvm -pgo-temporal-instrumentation order.c -o collect
+          LLVM_PROFILE_FILE=ab.profraw ./collect
+          LLVM_PROFILE_FILE=ba.profraw ./collect reverse
+          for order in ab ba; do
+            llvm-profdata merge "$order.profraw" -o "$order.profdata"
+          done
+          for mode in full thin; do
+            "${cc[@]}" -flto="$mode" -c order.c -o order.bc
+            for profile in {ab,ba}.{profraw,profdata}; do
+              "$bald" -arch arm64 -platform_version macos 13 13 -syslibroot "$(xcrun --show-sdk-path)" \
+                --lto-library="$(llvm-config --libdir)/libLTO.dylib" order.bc -lSystem \
+                --bp-startup-sort=function --irpgo-profile="$profile" \
+                --bp-compression-sort-section=__TEXT__text -o ordered
+              ./ordered
+              ./ordered reverse
+              actual=$(llvm-nm -n ordered | awk '$3 ~ /^_hot_[ab]$/ { printf "%s", substr($3, 6) }')
+              echo "$mode $profile placed hot functions in order $actual"
+              test "$actual" = "${profile%%.*}"
+            done
+          done
+      - name: Run a signed image containing a pointer into a shared string
+        run: |
+          set -euo pipefail
+          bald="$PWD/target/debug/bald-macho"
+          cd "$RUNNER_TEMP"
+          cat > suffix.s <<'EOF'
+          .cstring
+          .globl _base, _suffix
+          _base: .asciz "linker"
+          _suffix: .asciz "ker"
+          .data
+          .globl _ptr
+          _ptr: .quad _suffix+1
+          .subsections_via_symbols
+          EOF
+          cat > check.c <<'EOF'
+          extern char base[], suffix[], *ptr;
+          int main(void) {
+            return suffix != base+3 || ptr != base+4 || ptr[0]!='e' || ptr[1]!='r' || ptr[2];
+          }
+          EOF
+          clang -mmacosx-version-min=13 -c suffix.s check.c
+          "$bald" -arch arm64 -platform_version macos 13 13 -syslibroot "$(xcrun --show-sdk-path)" \
+            --tail-merge-strings -dead_strip suffix.o check.o -lSystem -o check
+          ./check

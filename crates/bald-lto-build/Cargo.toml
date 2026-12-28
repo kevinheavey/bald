@@ -10,10 +10,14 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-bald-lto-build-lib.workspace = true
+bald-lto-build-lib = { workspace = true, features = ["cross"] }
+target-lexicon = "0.13.3"
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
+serde_json = "1"
 
 [lints]
 workspace = true

@@ -41,3 +41,14 @@ fn gnu_end_uses_the_target_word_and_preserves_wrapping() {
     assert_eq!(end_value(9, Arch::X86_64, false), 9);
     assert_eq!(end_value(u64::MAX, Arch::X86_64, true), 0);
 }
+
+#[test]
+fn section_lookup_prefers_interior_then_end_then_empty() {
+    let rows = [(1, 4, 1), (4, 4, 2), (4, 6, 3), (4, 5, 4), (8, 8, 5), (8, 8, 6)];
+    assert_eq!(section_of_value(&[], 0), None);
+    assert_eq!(section_of_value(&rows[..2], 4), Some(1));
+    assert_eq!(section_of_value(&rows, 4), Some(4));
+    assert_eq!(section_of_value(&rows, 5), Some(3));
+    assert_eq!(section_of_value(&rows, 7), None);
+    assert_eq!(section_of_value(&rows, 8), Some(6));
+}

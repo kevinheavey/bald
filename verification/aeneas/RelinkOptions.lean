@@ -88,7 +88,10 @@ private theorem partial_eq (k) : bald_args_elf.OutputKind.is_relocatable k = ok 
 /-- What an edit in place cannot follow, and what must not have changed with these options. -/
 theorem declined_known {args plan} (run : declined args plan = ok none) :
     args.elf.layout.android_packed_relocs = false ∧ args.elf.diagnostics.debug_names = false ∧
-    bald_balanced_order_types.BalancedOrder.enabled args.elf.optimization.balanced_order = ok false ∧
+    (bald_balanced_order_types.BalancedOrder.enabled args.elf.optimization.balanced_order = ok true →
+      bald_input_cache_patch.PatchPlan.resizes plan.output = ok false ∧
+      ∃ rest, IteratorSliceIter.any declined.closure.Insts.CoreOpsFunctionFnMutTupleShared4PatchFileBool
+        ⟨alloc.vec.Vec.deref plan.output.files, 0⟩ args.elf.optimization.balanced_order = ok (false, rest)) ∧
     args.elf.layout.content.zero_to_bss = false ∧ args.elf.layout.content.apply_dynamic_relocs ≠ some false ∧
     (args.elf.output_kind = .Relocatable ∨ args.elf.optimization.emit_relocs = true →
       bald_input_cache_patch.PatchPlan.resizes plan.output = ok false) ∧
@@ -103,90 +106,112 @@ theorem declined_known {args plan} (run : declined args plan = ok none) :
   · simp at run
   simp only [Bool.not_eq_true] at no
   subst no
-  peel run with b order
-  obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
-  · simp at run
-  simp only [Bool.not_eq_true] at no
-  subst no
-  peel run with b threads
-  obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
-  · simp at run
-  simp only [Bool.not_eq_true] at no
-  subst no
-  peel run with b folds
-  obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
-  · simp at run
-  simp only [Bool.not_eq_true] at no
-  subst no
-  peel run with b compressed
-  obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
-  · simp at run
-  simp only [Bool.not_eq_true] at no
-  subst no
-  peel run with b index
-  obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
-  · simp at run
-  simp only [Bool.not_eq_true] at no
-  subst no
-  peel run with b fields
-  obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
-  · simp at run
-  simp only [Bool.not_eq_true] at no
-  subst no
-  have applied : args.elf.layout.content.zero_to_bss = false ∧ args.elf.layout.content.apply_dynamic_relocs ≠ some false ∧
-      (args.elf.optimization.emit_relocs = true → bald_input_cache_patch.PatchPlan.resizes plan.output = ok false) := by
-    unfold stale_fields at fields
-    cases h : args.elf.layout.content.apply_dynamic_relocs with
-    | none =>
-      simp [h,core.option.PartialEqOption.eq] at fields ⊢
-      repeat' (split at fields)
-      all_goals simp_all
-    | some b =>
-      cases b <;> simp [h,core.option.PartialEqOption.eq,core.cmp.impls.PartialEqBool.eq] at fields ⊢
-      repeat' (split at fields)
-      all_goals simp_all
-  have packed : args.elf.layout.android_packed_relocs = false ∧ args.elf.diagnostics.debug_names = false ∧
-      (args.elf.output_kind = .Relocatable → bald_input_cache_patch.PatchPlan.resizes plan.output = ok false) := by
-    unfold unpatched_tables at tables
-    simp [partial_eq] at tables
-    repeat' (split at tables) <;> simp_all
-  refine ⟨packed.1,packed.2.1,order,applied.1,applied.2.1,fun h => h.elim packed.2.2 applied.2.2,?_,?_,?_,?_⟩
-  · intro on file mem
-    unfold rethreads at threads
-    simp only [on,ite_true] at threads
-    peel threads with i start
+  -- Both paths reach the same remaining guards. Active ordering also
+  -- requires fixed sizes and a negative scan for changed layout inputs.
+  peel run with enabled order
+  cases enabled
+  case' false =>
+    have stable : (bald_balanced_order_types.BalancedOrder.enabled args.elf.optimization.balanced_order = ok true →
+      bald_input_cache_patch.PatchPlan.resizes plan.output = ok false ∧
+      ∃ rest, IteratorSliceIter.any declined.closure.Insts.CoreOpsFunctionFnMutTupleShared4PatchFileBool
+        ⟨alloc.vec.Vec.deref plan.output.files, 0⟩ args.elf.optimization.balanced_order = ok (false, rest)) := by simp [order]
+  case' true =>
+    peel run with resize sizes
+    obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
+    · simp at run
+    simp only [Bool.not_eq_true] at no
+    subst no
+    peel run with i start
     cases ParseRun.same start
-    obtain ⟨⟨b,rest⟩,any,threads⟩ := ParseRun.bind_ok.mp threads
-    cases ParseRun.same threads
-    have all := any_false (fun _ _ _ _ => rfl) any file (by simpa [alloc.vec.Vec.deref] using mem)
-    simpa [rethreads.closure.Insts.CoreOpsFunctionFnMutTupleShared2PatchFileBool,
-      rethreads.closure.Insts.CoreOpsFunctionFnMutTupleShared2PatchFileBool.call_mut] using all
-  · intro on
-    unfold refolds at folds
-    simp only [ne_of (eq := bald_args_common.IcfArg.Insts.CoreCmpPartialEqIcfArg) (icf_eq _ _)] at folds
-    simp [on] at folds
-    obtain ⟨b,same,folds⟩ := ParseRun.bind_ok.mp folds
-    simp_all
-  · intro on
-    unfold recompresses at compressed
-    simp only [empty,partial_eq,
-      ne_of (eq := bald_args_elf.DebugCompress.Insts.CoreCmpPartialEqDebugCompress) (compress_eq _ _)] at compressed
-    have last (h : (if args.elf.output_kind = .Relocatable then ok true
-        else bald_input_cache_patch.PatchPlan.changes_debug_sections plan.output) = ok false) :
-        args.elf.output_kind ≠ .Relocatable ∧
-        bald_input_cache_patch.PatchPlan.changes_debug_sections plan.output = ok false := by
-      split at h <;> simp_all
-    simp [on] at compressed
-    split at compressed
-    · exact last compressed
-    · peel compressed with i start
-      obtain ⟨⟨b,rest⟩,_,compressed⟩ := ParseRun.bind_ok.mp compressed
-      obtain ⟨_,compressed⟩ | ⟨_,compressed⟩ := tested compressed
-      · simp at compressed
+    obtain ⟨⟨b,rest⟩,scan,run⟩ := ParseRun.bind_ok.mp run
+    obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
+    · simp at run
+    simp only [Bool.not_eq_true] at no
+    subst no
+    have stable : (bald_balanced_order_types.BalancedOrder.enabled args.elf.optimization.balanced_order = ok true →
+      bald_input_cache_patch.PatchPlan.resizes plan.output = ok false ∧
+      ∃ rest, IteratorSliceIter.any declined.closure.Insts.CoreOpsFunctionFnMutTupleShared4PatchFileBool
+        ⟨alloc.vec.Vec.deref plan.output.files, 0⟩ args.elf.optimization.balanced_order = ok (false, rest)) := fun _ => ⟨sizes,rest,scan⟩
+  all_goals
+    peel run with b threads
+    obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
+    · simp at run
+    simp only [Bool.not_eq_true] at no
+    subst no
+    peel run with b folds
+    obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
+    · simp at run
+    simp only [Bool.not_eq_true] at no
+    subst no
+    peel run with b compressed
+    obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
+    · simp at run
+    simp only [Bool.not_eq_true] at no
+    subst no
+    peel run with b index
+    obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
+    · simp at run
+    simp only [Bool.not_eq_true] at no
+    subst no
+    peel run with b fields
+    obtain ⟨_,run⟩ | ⟨no,run⟩ := tested run
+    · simp at run
+    simp only [Bool.not_eq_true] at no
+    subst no
+    have applied : args.elf.layout.content.zero_to_bss = false ∧ args.elf.layout.content.apply_dynamic_relocs ≠ some false ∧
+        (args.elf.optimization.emit_relocs = true → bald_input_cache_patch.PatchPlan.resizes plan.output = ok false) := by
+      unfold stale_fields at fields
+      cases h : args.elf.layout.content.apply_dynamic_relocs with
+      | none =>
+        simp [h,core.option.PartialEqOption.eq] at fields ⊢
+        repeat' (split at fields)
+        all_goals simp_all
+      | some b =>
+        cases b <;> simp [h,core.option.PartialEqOption.eq,core.cmp.impls.PartialEqBool.eq] at fields ⊢
+        repeat' (split at fields)
+        all_goals simp_all
+    have packed : args.elf.layout.android_packed_relocs = false ∧ args.elf.diagnostics.debug_names = false ∧
+        (args.elf.output_kind = .Relocatable → bald_input_cache_patch.PatchPlan.resizes plan.output = ok false) := by
+      unfold unpatched_tables at tables
+      simp [partial_eq] at tables
+      repeat' (split at tables) <;> simp_all
+    refine ⟨packed.1,packed.2.1,stable,applied.1,applied.2.1,fun h => h.elim packed.2.2 applied.2.2,?_,?_,?_,?_⟩
+    · intro on file mem
+      unfold rethreads at threads
+      simp only [on,ite_true] at threads
+      peel threads with i start
+      cases ParseRun.same start
+      obtain ⟨⟨b,rest⟩,any,threads⟩ := ParseRun.bind_ok.mp threads
+      cases ParseRun.same threads
+      have all := any_false (fun _ _ _ _ => rfl) any file (by simpa [alloc.vec.Vec.deref] using mem)
+      simpa [rethreads.closure.Insts.CoreOpsFunctionFnMutTupleShared2PatchFileBool,
+        rethreads.closure.Insts.CoreOpsFunctionFnMutTupleShared2PatchFileBool.call_mut] using all
+    · intro on
+      unfold refolds at folds
+      simp only [ne_of (eq := bald_args_common.IcfArg.Insts.CoreCmpPartialEqIcfArg) (icf_eq _ _)] at folds
+      simp [on] at folds
+      obtain ⟨b,same,folds⟩ := ParseRun.bind_ok.mp folds
+      simp_all
+    · intro on
+      unfold recompresses at compressed
+      simp only [empty,partial_eq,
+        ne_of (eq := bald_args_elf.DebugCompress.Insts.CoreCmpPartialEqDebugCompress) (compress_eq _ _)] at compressed
+      have last (h : (if args.elf.output_kind = .Relocatable then ok true
+          else bald_input_cache_patch.PatchPlan.changes_debug_sections plan.output) = ok false) :
+          args.elf.output_kind ≠ .Relocatable ∧
+          bald_input_cache_patch.PatchPlan.changes_debug_sections plan.output = ok false := by
+        split at h <;> simp_all
+      simp [on] at compressed
+      split at compressed
       · exact last compressed
-  · intro on
-    unfold reindexes at index
-    simpa [on] using index
+      · peel compressed with i start
+        obtain ⟨⟨b,rest⟩,_,compressed⟩ := ParseRun.bind_ok.mp compressed
+        obtain ⟨_,compressed⟩ | ⟨_,compressed⟩ := tested compressed
+        · simp at compressed
+        · exact last compressed
+    · intro on
+      unfold reindexes at index
+      simpa [on] using index
 
 /-- A codegen unit is an object by its name. -/
 def IsUnit (path : Str) : Prop :=

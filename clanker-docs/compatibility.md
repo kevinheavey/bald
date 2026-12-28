@@ -634,6 +634,21 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 
 ### Identical code folding and ordering
 
+- Repeat `--bp-compression-sort-section=GLOB[=LAYOUT[=MATCH]]` to group
+  ELF input sections independently for compression. For example,
+  `--bp-compression-sort-section=.rodata.strings.*` matches input names
+  before the linker combines them into `.rodata`. The lowest explicit match
+  priority wins, with ties going to the last flag. Groups follow startup
+  code in increasing layout priority (default zero), then glob order.
+  `--bp-compression-sort` applies to remaining code or data. Linker script
+  boundaries and fixed sections such as `.init` still constrain placement.
+  Combining a section pattern with `--call-graph-ordering-file` is an error.
+- A startup profile permits in-place edits when the section sizes, symbol
+  identities and other layout inputs remain stable. Editing a section used
+  for compression requires new placement. For example, a code change can
+  still patch a link with `--bp-compression-sort=data`. Changing the profile
+  itself invalidates the layout, even when the path stays the same.
+
 - ICF keeps 32-bit ARM functions apart when their `.ARM.exidx` entries differ
   or name an `.ARM.extab` record, as it does for `.eh_frame` and LSDAs
   elsewhere. LLD 23 compares only the code, so an exception through the
@@ -1688,15 +1703,36 @@ prefix and takes three bytes when replaced by a NOP.
     stays, as with ld64 and ld64.lld. LTO merges bitcode members by their place in the
     archive and keeps the first copy in that order, as ld64 does. ld64.lld keeps the
     first one read there too.
-- Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
-  other than `none`, `--bp-startup-sort=function`,
-  `--bp-compression-sort-startup-functions` and their deprecated
-  `--compression-sort*`/`--irpgo-profile-sort` spellings are refused if the
-  last of each still asks for it. `--irpgo-profile` alone and
-  `--verbose-bp-section-orderer` are accepted, as they change nothing.
-  Likewise `-objc_category_merging`, `-objc_relative_method_lists` and
-  `--tail-merge-strings` are refused only if a later `-no_`/`--no-` form
-  does not undo them.
+- To place functions used at startup together, pass
+  `--bp-startup-sort=function --irpgo-profile=PATH` with an LLVM temporal
+  profile. Bald accepts text, raw and indexed profiles. A profile without
+  temporal traces produces an error. The linker reads only the last path
+  and only if startup ordering is enabled.
+- `--bp-compression-sort=function|data|both` groups similar code and regular
+  data by content. Add `--bp-compression-sort-startup-functions` to include
+  compression in the startup ordering. `--irpgo-profile-sort=PATH` and
+  `--compression-sort*` are aliases. The last setting wins, including
+  `=none` and the `--no-` forms.
+- Repeat `--bp-compression-sort-section=GLOB[=LAYOUT[=MATCH]]` to group
+  atoms by segment and section name together, for example `__TEXT__text`.
+  The lowest explicit match priority wins, with the last flag breaking
+  ties. Groups follow startup code in increasing layout priority (default
+  zero), then glob order. Code and data settings apply to unmatched atoms.
+- An explicit `-order_file` takes priority. Balanced partitioning replaces
+  default call-graph sorting for the remaining atoms. Requesting both
+  explicitly is an error. `--print-symbol-order`
+  lists the symbols it placed and `--verbose-bp-section-orderer` reports
+  section counts. An unchanged link can reuse the image. A fixed-size
+  edit can patch it when the profile, symbols and layout stay valid and
+  compression ordering does not use the changed bytes. Changes to the
+  profile or a compression input require a fresh layout.
+- `--tail-merge-strings` shares aligned suffixes of live NUL-terminated
+  strings within their output section. Symbols and references into the
+  suffix keep their byte offsets. The last tail-merge switch wins.
+  `--no-deduplicate-strings` disables sharing. Tail merging requires
+  a full link.
+- `-objc_category_merging` and `-objc_relative_method_lists` are refused
+  only if a later `-no_` form does not undo them.
 - The last `-sectalign` for a section wins, as in ld64.lld, but never lowers
   the section below its inputs' own alignment (ld64.lld then misaligns them).
 - `-upward_library`, `-upward-l`, `-upward_framework` write
@@ -2124,7 +2160,9 @@ on Windows 11 on Arm. It does not exercise this specific relocation case.
   as for ELF (see [LTO](#lto)). A GNU-style bitcode-only PE link needs
   `-m i386pep` (or `i386pe`, `arm64pe`).
 - Mach-O refuses `--lto-emit-asm`, `--lto-obj-path`, `--thinlto-cache-dir`,
-  `--lto-whole-program-visibility` and the PGO and remarks options.
+  `--lto-whole-program-visibility` and the remarks options.
+- Mach-O Full LTO and ThinLTO support [context-sensitive and sample
+  PGO](LTO.md#profile-guided-mach-o-links) with a matching LLVM helper.
 - Mach-O `--lto-emit-llvm` and lld-link's `/lldemit:llvm|asm|obj` write the
   last task's bitcode only.
 - Mach-O weak definitions stay exported when any copy is visible, native or

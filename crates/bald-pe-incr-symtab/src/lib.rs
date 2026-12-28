@@ -2,6 +2,7 @@
 //! preserve the table for fixed geometry and rebuild after section repairs.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_binary_read::read_u32_le as u32_at;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC};
 use bald_pe_incr_image::image::Image;
@@ -15,9 +16,6 @@ use bald_pe_incr_tables::headers::Headers;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
-}
 fn string(bytes: &[u8], at: usize) -> Option<&[u8]> {
     Some(std::ffi::CStr::from_bytes_until_nul(bytes.get(at..)?).ok()?.to_bytes())
 }

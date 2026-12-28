@@ -95,7 +95,9 @@ jobs:
         env:
           UPSTREAM_TEST_BALD: target/debug/bald-elf
         run: python3 -m unittest discover -s scripts/upstream-elf -v
-      - uses: actions/cache@v5
+      - name: Restore upstream source cache
+        id: upstream-sources
+        uses: actions/cache/restore@v5
         with:
           path: target/upstream-sources
           key: upstream-sources-shard-${{ matrix.shard }}-${{ hashFiles('scripts/upstream-elf/sources.sha256') }}
@@ -110,14 +112,21 @@ jobs:
           --jobs 2 --shard ${{ matrix.shard }}/2
           ${{ inputs.full && '--full' || '' }}
           ${{ (github.event_name == 'schedule' || inputs.extended) && '--extended' || '' }}
+      - name: Save upstream source cache
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.upstream-sources.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: target/upstream-sources
+          key: ${{ steps.upstream-sources.outputs.cache-primary-key }}
       - name: Set up uv for LLVM test tools
-        if: ${{ !cancelled() && matrix.shard == '2' && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
+        if: ${{ !cancelled() && matrix.shard == '1' && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
           enable-cache: false
       - name: Capture and test LLVM MultiSource applications
-        if: ${{ !cancelled() && matrix.shard == '2' && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
+        if: ${{ !cancelled() && matrix.shard == '1' && steps.packages.outcome != 'skipped' && (github.event_name == 'schedule' || inputs.extended) }}
         env:
           UPSTREAM_MUTATIONS: '1'
         run: bash scripts/upstream-elf/llvm-applications.sh target/debug/bald-elf

@@ -8,13 +8,12 @@ open Relr.Elf
 
 /-- ELF64 x86-64 ET_REL with the null section, a one-byte section name table and no symbols. -/
 def input (offset alignment : UInt8) : ByteArray :=
-  ⟨(Array.range 193).map fun i => match i with
-    | 0 => 127 | 1 => 69 | 2 => 76 | 3 => 70
-    | 4 => 2 | 5 | 6 | 16 | 20 | 62 | 160 => 1
-    | 18 => 62 | 40 | 52 | 58 => 64
-    | 60 => 2 | 132 => 3 | 152 => 192
-    | 88 => offset | 112 => alignment
-    | _ => 0⟩
+  -- Emit the header and two section rows in order so kernel checks avoid a match at every byte.
+  let zeros := fun n => List.replicate n (0 : UInt8)
+  ⟨Array.mk ([127,69,76,70,2,1,1] ++ zeros 9 ++ [1,0,62,0,1] ++ zeros 19 ++
+    [64] ++ zeros 11 ++ [64] ++ zeros 5 ++ [64,0,2,0,1,0] ++
+    zeros 24 ++ [offset] ++ zeros 23 ++ [alignment] ++ zeros 19 ++
+    [3] ++ zeros 19 ++ [192] ++ zeros 7 ++ [1] ++ zeros 32)⟩
 
 def systemReads (b : ByteArray) : Bool := (Format.readInfo {} 1 62 b).isOk
 def olderReads (b : ByteArray) : Bool := (Objects.readInfoAs 8 1 b).isOk
@@ -71,20 +70,28 @@ private theorem lookup_eq (m : Std.HashMap Nat (Array Objects.Section)) (i : Nat
 
 set_option maxHeartbeats 12000000
 
+-- Rewrite the function before applying it. Checking the rewrite on a
+-- concrete object would make the kernel decode it a second time.
 theorem companion : olderReads (withTable 3 0 0) = true ∧ observes (withTable 3 0 0) 3 false [] = true := by
-  delta observes SystemLink.ObjectFile.decode SystemLink.readSection
-  simp only [lookup_eq]
+  conv =>
+    enter [2, 1, 0]
+    delta observes SystemLink.ObjectFile.decode SystemLink.readSection
+    simp only [lookup_eq]
   decide +kernel
 
 theorem ordinary : olderReads (withTable 4 0 0) = true ∧ observes (withTable 4 0 0) 4 true [42] = true := by
-  delta observes SystemLink.ObjectFile.decode SystemLink.readSection
-  simp only [lookup_eq]
+  conv =>
+    enter [2, 1, 0]
+    delta observes SystemLink.ObjectFile.decode SystemLink.readSection
+    simp only [lookup_eq]
   decide +kernel
 
 theorem allocated : olderReads (withTable 3 2 0) = false ∧
     observes (withTable 3 2 0) 3 true (List.replicate 8 0) = true := by
-  delta observes SystemLink.ObjectFile.decode SystemLink.readSection
-  simp only [lookup_eq]
+  conv =>
+    enter [2, 1, 0]
+    delta observes SystemLink.ObjectFile.decode SystemLink.readSection
+    simp only [lookup_eq]
   decide +kernel
 
 theorem strayWord : olderReads (withTable 4 0 1) = false ∧ systemReads (withTable 4 0 1) = false := by
@@ -135,17 +142,23 @@ end ReaderExample
 namespace ReaderExample
 open Relr.Elf.Objects SystemLink LinkReference.StaticRelocations
 
+private def sizeAfterExpansion (b : ByteArray) : Except String Nat := do
+  let f ← readInfoAs 8 1 b
+  let (out,_) ← expand b f
+  return out.size
+
 /-- The other successful computation on precisely the same ELF bytes.
 Replace the membership lookup by its list theorem for kernel evaluation. -/
-def expandedSize : Except String Nat := do
-  let f ← readInfoAs 8 1 compactObject
-  let (out,_) ← expand compactObject f
-  return out.size
+def expandedSize : Except String Nat := sizeAfterExpansion compactObject
 
 set_option maxHeartbeats 20000000 in
 theorem expands : expandedSize.toOption = some 592 := by
-  delta expandedSize expand LinkReference.Edited.moved LinkReference.Edited.movedBy LinkReference.Edited.sectionsBy
-  simp only [Std.HashSet.contains_ofList]
+  unfold expandedSize
+  conv =>
+    enter [1, 1, 0]
+    delta sizeAfterExpansion expand LinkReference.Edited.moved
+      LinkReference.Edited.movedBy LinkReference.Edited.sectionsBy
+    simp only [Std.HashSet.contains_ofList]
   decide +kernel
 
 /-- A RELA row before the compact table. It has a different code and

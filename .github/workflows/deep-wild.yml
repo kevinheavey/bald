@@ -7,7 +7,7 @@ name: Wild upstream suite
 # a test passes with Wild only and bald-known-failures.tsv does not explain it.
 on:
   schedule:
-    - cron: '53 1 * * *' # 05:53 in Asia/Dubai, after the cross-link checks start
+    - cron: '17 2 * * *' # 06:17 in Asia/Dubai, after cross-link finishes uploading release-binaries-universal
   workflow_dispatch:
 
 permissions:

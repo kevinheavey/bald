@@ -236,7 +236,8 @@ pub fn write(
                     heads.clone().any(|(flag, _)| {
                         matches!(
                             flag,
-                            "--lto-cs-profile-generate"
+                            "--cs-profile-generate"
+                                | "--lto-cs-profile-generate"
                                 | "--plugin-opt=cs-profile-generate"
                                 | "-plugin-opt=cs-profile-generate"
                         )

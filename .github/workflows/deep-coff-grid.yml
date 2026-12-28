@@ -47,21 +47,21 @@ jobs:
     timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: '0'
-      SCCACHE_CACHE_SIZE: 512M
+      SCCACHE_CACHE_SIZE: 384M
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         with:
-          packages: clang llvm llvm-dev sccache
+          packages: sccache
       - name: Restore compiler cache
         id: compiler-cache
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/coff-grid-sccache
-          key: coff-grid-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          key: coff-grid-sccache-v2-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            coff-grid-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            coff-grid-sccache-v2-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - name: Start compiler cache
         id: start-cache
         run: |
@@ -70,7 +70,8 @@ jobs:
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           sccache --start-server
       - name: Build the debug linker
-        run: cargo build --locked -p bald
+        # The relocation grid links PE/COFF objects only: no ELF/Mach-O/Wasm or LLVM LTO.
+        run: cargo build --locked --no-default-features -p bald-pe
       - name: Stop compiler cache and report statistics
         id: compiler-stats
         if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
@@ -95,7 +96,7 @@ jobs:
           sysroot=$(rustc --print sysroot)
           tar -C "$sysroot" -cf "$RUNNER_TEMP/rust-lld.tar" lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld \
             $(cd "$sysroot" && ls lib/libLLVM*)
-          tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/coff-grid-bald.tar.zst" -C target/debug bald \
+          tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/coff-grid-bald.tar.zst" -C target/debug bald-pe \
             -C "$RUNNER_TEMP" rust-lld.tar
       - uses: actions/upload-artifact@v7
         with:
@@ -160,6 +161,7 @@ jobs:
           echo "COFF_GRID_LLD=$RUNNER_TEMP/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" >> "$GITHUB_ENV"
       - name: Relocation grid
         env:
+          BALD: target/debug/bald-pe
           COFF_GRID_WORK: ${{ runner.temp }}/coff-grid
           GRID_PART: ${{ matrix.part }}
         run: |

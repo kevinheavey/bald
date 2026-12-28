@@ -180,6 +180,9 @@ dependencies = [
 [[package]]
 name = "bald-aarch64-pauth"
 version = "1.0.0"
+dependencies = [
+ "bald-indexed-names",
+]
 
 [[package]]
 name = "bald-aarch64-pauth-got"
@@ -559,6 +562,7 @@ name = "bald-args-macho"
 version = "15.0.0"
 dependencies = [
  "anyhow",
+ "bald-balanced-order-types",
  "bald-macho-types",
  "bald-par",
  "bald-symbol-pattern",
@@ -1078,6 +1082,7 @@ dependencies = [
  "bald-args-spelling",
  "bald-args-threads",
  "bald-args-unresolved",
+ "bald-balanced-order-types",
  "bald-call-graph-types",
  "bald-input-script",
  "bald-layout-control",
@@ -1407,24 +1412,30 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-par",
- "bald-rayon",
  "bald-resolve-types",
- "bald-test-support-par",
  "rustc-hash",
 ]
 
 [[package]]
 name = "bald-balanced-order-types"
 version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-spelling",
+ "bald-symbol-pattern",
+]
 
 [[package]]
 name = "bald-balanced-partition"
 version = "2.0.0"
 dependencies = [
+ "anyhow",
+ "bald-balanced-order-types",
  "bald-libm",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -1590,6 +1601,7 @@ dependencies = [
  "bald-c2-toolset",
  "bald-input-name",
  "bald-par",
+ "bald-pdb-msf",
  "bald-process-lifetime",
  "bald-rayon",
  "bald-test-support-par",
@@ -3968,6 +3980,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-balanced-partition",
  "bald-chroot",
  "bald-elf-abi",
  "bald-elf-ctf",
@@ -6553,7 +6566,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-gcc-lto-route"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-env",
@@ -12466,6 +12479,8 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-lto-build-lib",
+ "serde_json",
+ "target-lexicon",
  "tempfile",
 ]
 
@@ -12477,6 +12492,7 @@ dependencies = [
  "bald-dynamic-library",
  "bald-llvm-lto-adapter-sources",
  "bald-sha256",
+ "object",
  "serde_json",
  "shlex",
  "tempfile",
@@ -13262,6 +13278,7 @@ dependencies = [
  "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-cache-dir",
+ "bald-lto-profile",
  "bald-macho-driver-archive",
  "bald-macho-driver-paths",
  "bald-macho-input",
@@ -13615,6 +13632,7 @@ dependencies = [
 name = "bald-macho-flat-imports"
 version = "4.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-macho-fat",
  "bald-macho-input",
  "bald-macho-types",
@@ -14489,6 +14507,7 @@ version = "3.0.1"
 dependencies = [
  "anyhow",
  "bald-args-macho",
+ "bald-balanced-partition",
  "bald-error",
  "bald-macho-aliases",
  "bald-macho-arm-interwork",
@@ -14866,6 +14885,7 @@ dependencies = [
 name = "bald-macho-parent-umbrella"
 version = "1.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-macho-fat",
  "bald-macho-types",
  "serde_json",
@@ -15315,6 +15335,8 @@ name = "bald-macho-section-merge"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-balanced-order-types",
+ "bald-balanced-partition",
  "bald-incremental-slots",
  "bald-macho-atoms",
  "bald-macho-call-graph-order",
@@ -19986,7 +20008,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export"
-version = "2.3.0"
+version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-error",
@@ -21723,6 +21745,7 @@ dependencies = [
 name = "bald-pe-incr-root-record"
 version = "1.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-coff",
  "bald-coff-types",
  "bald-par",
@@ -22221,6 +22244,7 @@ dependencies = [
  "bald-pe-arm64ec-names",
  "bald-pe-fast-reloc",
  "bald-pe-image-layout",
+ "bald-pe-incr-synthetic",
  "bald-pe-local-rvas",
  "bald-pe-names",
  "bald-pe-placements",
@@ -22269,6 +22293,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-pe-comdat",
+ "bald-pe-incr-synthetic",
  "bald-pe-locations",
  "bald-pe-names",
  "bald-pe-warning",
@@ -22305,7 +22330,6 @@ dependencies = [
  "bald-lto-profile",
  "bald-par",
  "bald-pe-command-symbols",
- "bald-sha256",
  "rustc-hash",
 ]
 
@@ -28511,6 +28535,7 @@ dependencies = [
  "bald-wasm-got-module",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "bald-wasm-resolution",
  "bald-wasm-value-types",
  "bald-wasm-wrap",
@@ -30397,6 +30422,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "target-lexicon"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "tempfile"

@@ -70,6 +70,11 @@ impl Manifest {
         };
     }
 
+    pub fn profile(&mut self, mode: u8, path: &std::path::Path) -> Result<()> {
+        let path = path.to_str().context("non-UTF-8 profile path")?;
+        self.symbol(b'Q', &[&[mode][..], path.as_bytes()].concat())
+    }
+
     pub fn root(&mut self, name: &[u8]) -> Result<()> {
         self.symbol(b'R', name)
     }

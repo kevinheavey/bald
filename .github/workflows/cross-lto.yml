@@ -1,0 +1,155 @@
+name: Cross-compile the LLVM adapter
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cross-lto.yml'
+      - 'scripts/ci/test-cross-lto.sh'
+      - 'crates/bald-lto-build*/**'
+      - 'crates/bald-lto-built/**'
+      - 'crates/bald-llvm-lto-adapter*/**'
+      - 'crates/bald-lto-request/**'
+      - 'crates/bald-dynamic-library/**'
+  workflow_dispatch:
+  push:
+    branches: ['ci-cross-lto/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: aarch64, deb: arm64, rust: aarch64 }
+          - { arch: riscv64, deb: riscv64, rust: riscv64gc }
+          - { arch: s390x, deb: s390x, rust: s390x }
+    name: ${{ matrix.rust }}-unknown-linux-gnu
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEB_ARCH: ${{ matrix.deb }}
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.rust }}-unknown-linux-gnu
+    steps:
+      - name: Install the cross compiler and target runtime
+        run: |
+          dpkg --add-architecture "$DEB_ARCH"
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git nodejs \
+            gcc libc6-dev clang-19 "g++-$ARCH-linux-gnu" qemu-user "libllvm19:$DEB_ARCH" "libstdc++6:$DEB_ARCH"
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+      - name: Stage target LLVM and run its llvm-config with QEMU
+        run: |
+          sdk="$RUNNER_TEMP/$DEB_ARCH"
+          mkdir -p "$sdk"
+          cd "$sdk"
+          apt-get download "llvm-19:$DEB_ARCH" "llvm-19-dev:$DEB_ARCH" "llvm-19-linker-tools:$DEB_ARCH"
+          for package in *.deb; do dpkg-deb -x "$package" .; done
+          ln -s "/usr/lib/$ARCH-linux-gnu" "usr/lib/$ARCH-linux-gnu"
+          printf '#!/bin/sh\nexec qemu-%s "%s/usr/lib/llvm-19/bin/llvm-config" "$@"\n' "$ARCH" "$sdk" > config
+          printf '#!/bin/sh\nexec clang++-19 --target=%s-linux-gnu "$@"\n' "$ARCH" > compiler
+          chmod +x config compiler
+          key=${TARGET//-/_}
+          {
+            echo "LLVM_CONFIG_$key=$sdk/config"
+            echo "CXX_$key=$sdk/compiler"
+            echo "CARGO_TARGET_${key^^}_LINKER=$ARCH-linux-gnu-gcc"
+            echo "CARGO_TARGET_${key^^}_RUNNER=qemu-$ARCH"
+            echo "BALD_TEST_LTO_LIBRARY=$sdk/usr/lib/llvm-19/lib/libLTO.so"
+          } >> "$GITHUB_ENV"
+      - name: Run the target helper and linker under QEMU
+        run: bash scripts/ci/test-cross-lto.sh "$TARGET" clang-19
+
+  musl:
+    name: x86_64-unknown-linux-musl
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stage Alpine's shared LLVM for the glibc host
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld patchelf
+          sdk="$RUNNER_TEMP/alpine"
+          mkdir -p "$sdk/etc"
+          docker run --rm alpine:3.22 sh -ec '
+            apk add --no-cache build-base llvm20-dev llvm20-linker-tools >&2
+            tar cf - lib usr
+          ' | tar -xf - -C "$sdk"
+
+          # Keep the staged loader and library search path private to musl.
+          # Executing the loader directly breaks /proc/self/exe discovery.
+          loader="$sdk/lib/ld-musl-x86_64.so.1"
+          llvm="$sdk/usr/lib/llvm20"
+          echo "$sdk/lib:$sdk/usr/lib:$llvm/lib" > "$sdk/etc/ld-musl-x86_64.path"
+          patchelf --set-interpreter "$loader" "$llvm/bin/llvm-config"
+          for compiler in clang clang++; do
+            printf '#!/bin/sh\nexec %s --target=x86_64-alpine-linux-musl --sysroot="%s" -fuse-ld=lld "$@"\n' \
+              "$compiler" "$sdk" > "$sdk/$compiler"
+            chmod +x "$sdk/$compiler"
+          done
+          # Rust defaults to static musl, which cannot load LLVM with dlopen.
+          {
+            echo "LLVM_CONFIG_x86_64_unknown_linux_musl=$llvm/bin/llvm-config"
+            echo "CXX_x86_64_unknown_linux_musl=$sdk/clang++"
+            echo "CC_x86_64_unknown_linux_musl=$sdk/clang"
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=$sdk/clang"
+            echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS=-C target-feature=-crt-static -C link-self-contained=no -C link-arg=-Wl,--dynamic-linker=$loader"
+            echo "BALD_TEST_LTO_LIBRARY=$llvm/lib/libLTO.so"
+          } >> "$GITHUB_ENV"
+      - name: Build with glibc Rust and run against Alpine LLVM
+        run: bash scripts/ci/test-cross-lto.sh x86_64-unknown-linux-musl clang
+
+  # The x64 Rust compiler runs under the OS's x64 emulation. The LLVM SDK,
+  # C++ compiler, resulting helper and test programs are all native ARM64.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with x64 Rust and run against ARM64 Homebrew LLVM
+        run: |
+          sdk=$(brew --prefix llvm@18)
+          export LLVM_CONFIG_aarch64_apple_darwin="$sdk/bin/llvm-config"
+          export CXX_aarch64_apple_darwin="$sdk/bin/clang++"
+          export BALD_TEST_LTO_LIBRARY="$sdk/lib/libLTO.dylib"
+          bash scripts/ci/test-cross-lto.sh aarch64-apple-darwin "$sdk/bin/clang"
+
+  windows:
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
+        with:
+          msystem: CLANGARM64
+          update: true
+          cache: false
+          install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-llvm
+      - name: Locate ARM64 LLVM
+        shell: msys2 {0}
+        run: |
+          prefix=$(cygpath -m /clangarm64)
+          echo "SDK_BIN=$prefix/bin" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Build with x64 Rust and run against ARM64 MSYS2 LLVM
+        shell: bash
+        run: |
+          export LLVM_CONFIG_aarch64_pc_windows_msvc="$SDK_BIN/llvm-config.exe"
+          export CXX_aarch64_pc_windows_msvc="$SDK_BIN/clang++.exe"
+          export BALD_TEST_LTO_LIBRARY="$SDK_BIN/libLTO.dll"
+          bash scripts/ci/test-cross-lto.sh aarch64-pc-windows-msvc "$SDK_BIN/clang.exe"

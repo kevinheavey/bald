@@ -48,9 +48,13 @@ fn find_from(candidates: Vec<OsString>) -> Result<OsString> {
 }
 
 pub fn library(program: &OsString) -> Result<PathBuf> {
-    let (directory, names): (_, &[&str]) = if cfg!(windows) {
+    library_for(program, std::env::consts::OS)
+}
+
+pub fn library_for(program: &OsString, os: &str) -> Result<PathBuf> {
+    let (directory, names): (_, &[&str]) = if os == "windows" {
         ("--bindir", &["LTO.dll", "libLTO.dll"])
-    } else if cfg!(target_os = "macos") {
+    } else if os == "macos" {
         ("--libdir", &["libLTO.dylib"])
     } else {
         ("--libdir", &["libLTO.so"])

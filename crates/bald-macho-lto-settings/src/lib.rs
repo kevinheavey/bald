@@ -29,6 +29,7 @@ impl LtoSettings {
             || options.suffix_replace.is_some()
             || options.debug_pass_manager
             || options.save_temps
+            || options.profiles.is_some()
             || options.emit_llvm
     }
 }
@@ -39,6 +40,10 @@ pub fn settings(args: &MachoArgs) -> Result<LtoSettings> {
     settings.adapter.codegen_level = args.lto_cgo;
     let mut policies = Vec::new();
     for (given, options) in &args.lld_lto {
+        // The positive spelling restores LLVM's default and has no plugin option.
+        if matches!(given.as_str(), "--pgo-warn-mismatch" | "--lto-pgo-warn-mismatch") {
+            settings.backend.retain(|arg| arg != "-no-pgo-warn-mismatch");
+        }
         for option in bald_lto_control::native::options(options.iter().map(String::as_str)) {
             let key = option.name;
             let value = option.value.unwrap_or("");
@@ -59,6 +64,11 @@ pub fn settings(args: &MachoArgs) -> Result<LtoSettings> {
                     settings.backend.push(option.spelling.to_owned());
                 }
                 "lto-partitions" => adapter.partitions = value.parse().ok(),
+                "cs-profile-generate" => adapter.profiles.get_or_insert_with(Default::default).generate_cs = true,
+                "cs-profile-path" => {
+                    adapter.profiles.get_or_insert_with(Default::default).cs_profile = Some(value.into())
+                }
+                "sample-profile" => adapter.profiles.get_or_insert_with(Default::default).sample = Some(value.into()),
                 "cache-policy" => policies.push(value),
                 "jobs" if value == "all" => {
                     settings.threads = std::thread::available_parallelism().ok().map(Into::into)
@@ -91,8 +101,17 @@ fn unsupported(key: &str) -> &'static str {
         "emit-asm" => "ld64.lld does not take it either",
         "cache-dir" => "ld64 names the cache directory with -cache_path_lto",
         "obj-path" => "ld64 names the object file with -object_path_lto",
-        "sample-profile" | "cs-profile-path" | "cs-profile-generate" => "PGO is not driven by the linker",
         "whole-program-visibility" => "LTO keeps the bitcode's own visibility",
         _ => "the LTO helper does not take it",
+    }
+}
+
+#[test]
+fn profiles_require_the_resolution_helper() {
+    let mut args = MachoArgs::default();
+    assert!(!settings(&args).unwrap().need_helper());
+    for option in ["cs-profile-generate", "cs-profile-path=run.profdata", "sample-profile=sample.txt"] {
+        args.lld_lto = vec![(option.into(), vec![option.into()])];
+        assert!(settings(&args).unwrap().need_helper(), "{option}");
     }
 }

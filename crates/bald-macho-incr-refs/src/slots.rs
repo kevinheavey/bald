@@ -221,6 +221,7 @@ pub fn imports(
 fn selectors_follow_their_source_and_only_require_architecture_when_present() {
     use bald_macho_patch_snapshot::record::PatchSource;
     let mut source = PatchSource {
+        order_inputs: Vec::new(),
         objects: vec![],
         placements: bald_macho_core::MachoPlacements::new([]),
         folds: Default::default(),

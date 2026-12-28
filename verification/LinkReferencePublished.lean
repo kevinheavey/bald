@@ -34,7 +34,8 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
   · rcases List.mem_append.mp m with m | constant
     · obtain ⟨t,mem,label⟩ := List.mem_flatMap.mp m
       obtain ⟨sym,atSym,eq⟩ := List.mem_filterMap.mp label
-      split at eq <;> try contradiction
+      split at eq
+      case isFalse => cases eq
       rename_i matched
       cases eq
       change sym.binding ≠ 0 at global
@@ -66,8 +67,7 @@ theorem published_label (ok : prepare r = .ok j) (file : Executable j out)
       · change t.base.address + sym.value = _
         rw [target,id,address file.2.placed mem,value]
     obtain ⟨c,mem,eq⟩ := List.mem_filterMap.mp constant
-    split at eq <;> try contradiction
-    cases eq
+    split at eq <;> cases eq
     change c.symbol.binding ≠ 0 at global
     obtain ⟨⟨ms,archive,idx,b,f,i,slot,read,row,abs,_,defn⟩,win,addr,size⟩ := absolute_target ok model mem
     obtain ⟨_,loaded,_,_,_,_,files⟩ := input_declarations ok
@@ -131,7 +131,9 @@ theorem row_binding {i : Nat} {sym : Objects.Symbol}
     simp [outputTables] at atRow
     subst s
     rfl
-  | succ n => exact label_other ((output_labels j).mp (List.mem_of_getElem? (i := n) atRow))
+  | succ n =>
+    rw [← List.getElem?_tail] at atRow
+    exact label_other ((output_labels j).mp (List.mem_of_getElem? atRow))
 
 theorem published_global (ok : prepare r = .ok j) (file : Executable j out)
     {i : Nat} {sym : Objects.Symbol} (row : (outputTables j).decoded.symbols[i]? = some sym)
