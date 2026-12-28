@@ -133,23 +133,31 @@ theorem pushed {γ : Type} {f : Contribution → Array Contribution × γ → Re
       simp only [Array.size_push]
       omega
 
+-- Only the selected result matters. Avoid simplifying the rest of the machine-specific
+-- passes each time we consider one of them.
+private theorem branch_ok {α : Type} {p : Prop} [Decidable p] {x y z : α}
+    (h : (if p then x else y) = z) : x = z ∨ y = z := by
+  split at h
+  · exact .inl h
+  · exact .inr h
+
 theorem tidy_placed {g h : ObjectFile} (ok : Tidy.run g = .ok h) (placed : Placed g.sections) : Placed h.sections := by
   have ok := label_ok ok
   dsimp only at ok
-  split at ok
+  rcases branch_ok ok with ok | ok
   · cases ok; exact placed.map fun _ => rfl
-  split at ok
+  rcases branch_ok ok with ok | ok
   · cases ok; exact close_placed placed
-  split at ok
+  rcases branch_ok ok with ok | ok
   · cases ok; exact placed.map fun _ => rfl
-  split at ok
+  rcases branch_ok ok with ok | ok
   · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
     cases ok
     refine placed.of fun i y hy => ?_
     rw [Array.getElem?_mapIdx] at hy
     obtain ⟨x,hx,rfl⟩ := Option.map_eq_some_iff.mp hy
     exact ⟨x,hx,rfl⟩
-  split at ok
+  rcases branch_ok ok with ok | ok
   · cases ok; exact placed
   obtain ⟨work,_,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨sections,cut,ok⟩ := CoreLink.bind_ok.mp ok

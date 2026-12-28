@@ -11,10 +11,18 @@ structure Holds (c : Case) (a width : Nat) (x : Int) : Prop where
   number : c.number a width = some (CoreLink.Patch.word width x)
   still : c.file.still a width = true
 
+private theorem twice_half {w : Nat} (pos : 0 < w) : (2 : Int)^(8*w) = 2 * 2^(8*w-1) := by
+  rw [← Int.pow_succ', Nat.sub_add_cancel (by omega)]
+
 /-- Reading a signed number back. -/
 theorem signed_back {w : Nat} {x : Int} (small : w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) (low : -2^(8*w-1) ≤ x) (high : x < 2^(8*w-1)) : Case.signed w (CoreLink.Patch.word w x) = x := by
+  have twice := twice_half (w := w) (by omega)
   unfold Case.signed CoreLink.Patch.word
-  rcases small with rfl | rfl | rfl | rfl <;> simp only [Nat.reduceMul,Nat.reduceSub,Nat.reducePow,Int.reducePow] at * <;> split <;> omega
+  simp only [← Int.ofNat_lt, Int.natCast_pow, show ((2 : Nat) : Int) = 2 from rfl]
+  by_cases h : 0 ≤ x
+  · rw [Int.emod_eq_of_lt h (by omega), ite_eq_left (by omega), Int.toNat_of_nonneg h]
+  · rw [Int.emod_eq_add_self_emod, Int.emod_eq_of_lt (by omega) (by omega), ite_eq_right (by omega)]
+    omega
 
 theorem target_back {a : Nat} {A y : Int} (small : S < 2^64) (same : y % 2^64 = ((S : Int)+A-a) % 2^64) : (((a : Int)+y-A) % 2^64).toNat = S := by omega
 
@@ -84,8 +92,8 @@ theorem address {w : Nat} (width : w = 1 ∨ w = 2 ∨ w = 4) {x : Int} (small :
   have back {y : Int} (h : y % 2^64 = x % 2^64) : ((y-r.addend) % 2^64).toNat = S := by omega
   have way : (fit != .signed) = true ∧ (((CoreLink.Patch.word w x : Nat) : Int)) = x ∨ (fit != .unsigned) = true ∧ Case.signed w (CoreLink.Patch.word w x) = x := by
     have pos (h : 0 ≤ x) (h' : x < 2^(8*w)) : ((CoreLink.Patch.word w x : Nat) : Int) = x := by
-      unfold CoreLink.Patch.word
-      rcases width with rfl | rfl | rfl <;> simp only [Nat.reduceMul,Nat.reducePow,Int.reducePow] at * <;> omega
+      change ((x % (2 : Int)^(8*w)).toNat : Int) = x
+      rw [Int.emod_eq_of_lt h h', Int.toNat_of_nonneg h]
     have neg (h : -2^(8*w-1) ≤ x) (h' : x < 2^(8*w-1)) := signed_back (by omega) h h'
     rcases range with ⟨rfl,l,h⟩ | ⟨rfl,l,h⟩ | ⟨rfl,l,h⟩
     · exact .inr ⟨rfl,neg l h⟩
@@ -148,8 +156,9 @@ def Meant (c : Case) (base file : Nat) (d : Contribution) (r : Reloc) (m : Syste
 
 /-- Values that are equal modulo 2^64 have the same bytes. -/
 theorem word_same {w : Nat} (width : w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) {x y : Int} (same : y % 2^64 = x % 2^64) : CoreLink.Patch.word w x = CoreLink.Patch.word w y := by
-  unfold CoreLink.Patch.word
-  rcases width with rfl | rfl | rfl | rfl <;> simp only [Nat.reduceMul,Nat.reducePow] <;> omega
+  have dvd : (2 : Int)^(8*w) ∣ 2^64 := Int.ofNat_dvd.mpr (Nat.pow_dvd_pow 2 (by omega))
+  exact congrArg Int.toNat ((Int.emod_emod_of_dvd x dvd).symm.trans
+    ((congrArg (· % (2 : Int)^(8*w)) same.symm).trans (Int.emod_emod_of_dvd y dvd)))
 
 /-- A distance that fits, as the instruction sees it. -/
 theorem ranged {w : Nat} (width : w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) {value : Value} {fit : Fit} {v : Int} (kind : fit = .signed ∨ w = 8)
@@ -160,7 +169,8 @@ theorem ranged {w : Nat} (width : w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) {value : 
     dsimp only at fits
     simp only [Bool.and_eq_true,decide_eq_true_eq] at fits
     replace fits := fits.1
-    rcases width with rfl | rfl | rfl | rfl <;> simp only [Nat.reduceMul,Nat.reduceSub,Int.reducePow] at * <;> omega
+    rw [twice_half (w := w) (by omega)] at fits
+    omega
   · simp only [reduce,Nat.reduceMul,Nat.reduceSub,Int.reducePow]
     omega
 
@@ -173,12 +183,11 @@ theorem address_range {w : Nat} {fit : Fit} {v : Int} (width : w = 1 ∨ w = 2 �
     dsimp only at fits
     simp only [Bool.and_eq_true,decide_eq_true_eq] at fits
     replace fits := fits.1
-  · refine .inl ⟨rfl,?_⟩
-    rcases width with rfl | rfl | rfl <;> simp only [Nat.reduceMul,Nat.reduceSub,Int.reducePow] at * <;> omega
-  · refine .inr (.inl ⟨rfl,?_⟩)
-    rcases width with rfl | rfl | rfl <;> simp only [Nat.reduceMul,Int.reducePow] at * <;> omega
-  · refine .inr (.inr ⟨rfl,?_⟩)
-    rcases width with rfl | rfl | rfl <;> simp only [Nat.reduceMul,Nat.reduceSub,Int.reducePow] at * <;> omega
+  · rw [twice_half (w := w) (by omega)] at fits
+    exact .inl ⟨rfl,by omega⟩
+  · exact .inr (.inl ⟨rfl,by simpa using fits⟩)
+  · have twice := twice_half (w := w) (by omega)
+    exact .inr (.inr ⟨rfl,by omega⟩)
 
 /-- The rules by what they compute: an address, a distance, or something about thread-local variables or sizes. -/
 theorem kinds {n : Nat} {rule : Rule} (known : X86.rule n = some rule) : rule = .whole .address 8 .wrap ∨
