@@ -33,7 +33,9 @@ struct Translate {
     out: PathBuf,
     refused: usize,
     /// Whether every refusal is in a benchmark.
+    /// Whether everything refused is in benchmarks, but for functions without a caller.
     benches_only: bool,
+    uncalled: bool,
 }
 
 struct Test {
@@ -65,9 +67,10 @@ impl Callbacks for Translate {
         let mut benches: Vec<_> = benches.into_iter().map(|(path, id)| (path, tr.root(id))).collect();
         tr.public_roots();
         tr.run();
+        let known = tr.errors.len();
+        self.uncalled = tr.report_uncalled() > 0;
         self.refused = tr.errors.len();
-        self.benches_only = tr
-            .errors
+        self.benches_only = tr.errors[..known]
             .iter()
             .all(|(span, _)| tcx.sess.source_map().span_to_diagnostic_string(*span).contains("/benches/"));
         benches.retain(|b| !tr.failed.contains(&b.1));
@@ -222,11 +225,17 @@ fn main() {
             self.0.after_analysis(c, tcx)
         }
     }
-    let mut driver =
-        Driver(Translate { package, out, refused: 0, benches_only: false }, Some(Files { root: input, text: root }));
+    let mut driver = Driver(
+        Translate { package, out, refused: 0, benches_only: false, uncalled: false },
+        Some(Files { root: input, text: root }),
+    );
     rustc_driver::run_compiler(&rustc, &mut driver);
     if driver.0.refused != 0 {
         eprintln!("refused {} constructs", driver.0.refused);
-        std::process::exit(if driver.0.benches_only { 3 } else { 1 });
+        std::process::exit(match (driver.0.benches_only, driver.0.uncalled) {
+            (false, _) => 1,
+            (true, false) => 3,
+            (true, true) => 4,
+        });
     }
 }

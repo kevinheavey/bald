@@ -84,10 +84,9 @@ pub enum Src<'tcx> {
         inner: Box<Pipe<'tcx>>,
         slot: String,
     },
-    /// A translated type with a `next` of its own.
+    /// A call that gives the next item, if there is one.
     Local {
-        place: String,
-        next: String,
+        call: String,
     },
 }
 
@@ -291,7 +290,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let place = self.place(inner)?;
                     let ty::Adt(_, args) = t.peel_refs().kind() else { unreachable!() };
                     let item = args.type_at(0);
-                    let src = Src::Local { place, next: "rs.IntoIter.next".into() };
+                    let src = Src::Local { call: format!("rs.IntoIter.next(mut {place})") };
                     return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
                 }
                 return no(span, format!("an iterator of type `{t}` here"));
@@ -476,7 +475,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         let next = self.tr.instance(def, args);
         self.calls.insert(next.clone());
-        Ok(Pipe { src: Src::Local { place, next }, stages: Vec::new(), item, from: item, live: true })
+        Ok(Pipe {
+            src: Src::Local { call: format!("{next}(mut {place})") },
+            stages: Vec::new(),
+            item,
+            from: item,
+            live: true,
+        })
+    }
+
+    /// The pieces between what a closure finds.
+    fn pieces(&mut self, next: &str, base: &str, limit: &str, clo: &str, item: Ty<'tcx>) -> Pipe<'tcx> {
+        let state = self.temp("pieces", "rs.Pieces", &format!("rs.Pieces {{ from: 0, left: {limit} }}"));
+        let call = format!("rs.{next}(mut {state}, {base}, {clo})");
+        Pipe { src: Src::Local { call }, stages: Vec::new(), item, from: item, live: true }
     }
 
     fn mut_place_or_place(&mut self, e: ExprId) -> R<String> {
@@ -636,14 +648,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let limited = kind.ends_with('n');
                 let limit = if limited { Some(self.val(args[1])?) } else { None };
                 let pattern = args[if limited { 2 } else { 1 }];
+                if self.is_function(pattern) {
+                    // The closure runs only as far as the pieces are asked for.
+                    if !matches!(kind, "split" | "splitn") {
+                        return no(span, format!("`{kind}` by a closure"));
+                    }
+                    let limit = limit.map_or("std.u64.MAX".into(), |l| unsuffixed(&l));
+                    let clo = self.closure_arg_text(pattern)?;
+                    return Ok(Some(self.pieces("text_piece", &base, &limit, &clo, item)));
+                }
                 let text = self.split_text(kind, &base, limit, pattern, span)?;
                 slice(self.temp("parts", "Vec<view str>", &text))
             }
             "slice::split" => {
                 let base = self.steady(args[0])?;
                 let clo = self.closure_arg_text(args[1])?;
-                let shown = self.tr.ty(item, span)?;
-                slice(self.temp("parts", &format!("Vec<{shown}>"), &format!("rs.slice_split({base}, {clo})")))
+                return Ok(Some(self.pieces("slice_piece", &base, "std.u64.MAX", &clo, item)));
             }
             "iter::once" => {
                 let value = self.val(args[0])?;
@@ -1343,9 +1363,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let text = self.apply(step, Vec::new(), span)?;
                 self.taken(&text, done, span)
             }
-            Src::Local { place, next } if !from_back => {
-                let text = format!("{next}(mut {place})");
-                self.taken(&text, done, span)
+            Src::Local { call } if !from_back => {
+                let call = call.clone();
+                self.taken(&call, done, span)
             }
             Src::Peek { inner, slot } if !from_back => {
                 let shown = self.tr.ty(t, span)?;
@@ -1427,8 +1447,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.pull(&pipe, from_back, span);
         }
         let shown = self.tr.ty(pipe.item, span)?;
-        if let (Src::Local { place, next }, true) = (&pipe.src, pipe.stages.is_empty() && !from_back) {
-            return Ok(format!("{next}(mut {place})"));
+        if let (Src::Local { call }, true) = (&pipe.src, pipe.stages.is_empty() && !from_back) {
+            return Ok(call.clone());
         }
         let (done, skip) = (self.made(), self.made());
         let given = pipe.item;

@@ -109,11 +109,13 @@ def check(crate, binaries, libraries):
     (out / "externs.txt").write_text(" ".join(libraries))
     result = {"crate": crate, "tests": 0, "agree": 0, "refused": 0, "stage": "translate", "detail": ""}
     done = run([HERE / "target/release/rust-to-blood", source, out, *libraries], env=ENV)
-    # Exit 3: only benchmarks are refused, which are no tests.
-    refusals = done.stderr[-6000:] if done.returncode == 1 else ""
+    # Exit 3: only benchmarks are refused, which are no tests. Exit 4: besides,
+    # some functions can only be translated with a caller, and this crate has none.
+    refusals = done.stderr[-6000:] if done.returncode in (1, 4) else ""
     result["detail"] = refusals or done.stderr[-6000:]
-    result["benches_refused"] = done.returncode == 3
-    if done.returncode not in (0, 1, 3):
+    status = done.returncode
+    result["benches_refused"] = status == 3
+    if done.returncode not in (0, 1, 3, 4):
         return result
     result["lines"] = len((out / "src/lib.blood").read_text().splitlines())
     result["stage"] = "build"
@@ -143,7 +145,7 @@ def check(crate, binaries, libraries):
             problems.append(f"{name}: Rust {rust.get(name)}, Blood {mine}: {why}")
     result["detail"] = "\n".join(filter(None, [*problems, refusals]))
     if not problems:
-        result["stage"] = "partial" if refusals else "pass"
+        result["stage"] = {1: "partial", 4: "uncalled"}.get(status, "pass")
     return result
 
 
@@ -169,6 +171,8 @@ def main():
     tests = sum(r["tests"] for r in passed)
     part = [r for r in results if r["stage"] == "partial"]
     print(f"{len(part)} are partial: {sum(r['agree'] for r in part)} of their {sum(r['tests'] for r in part)} tests agree, the rest are refused")
+    lonely = [r for r in results if r["stage"] == "uncalled"]
+    print(f"{len(lonely)} have functions without a caller to translate them for; their {sum(r['tests'] for r in lonely)} tests agree")
     print(f"{len(passed)} of {len(results)} crates pass; their {tests} tests agree")
     if args.json:
         args.json.write_text(json.dumps(results, indent=1) + "\n")

@@ -93,7 +93,8 @@ pub struct Cx<'a, 'tcx> {
     pub items: HashSet<String>,
 }
 
-pub fn thir_of<'tcx>(tr: &Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
+pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
+    tr.translated.insert(def);
     match tr.tcx.thir_body(def) {
         Ok((thir, expr)) => Ok((Rc::new(thir.borrow().clone()), expr)),
         Err(_) => no(tr.tcx.def_span(def), "a body with errors"),

@@ -209,19 +209,38 @@ pub fn drain<T>(mut v: Vec<T>, from: u64, to: u64) -> Vec<T> {
     out
 }
 
-pub fn slice_split<T>(xs: [T], separator: T -> bool) -> Vec<[T]> {
-    let out: Vec<[T]> = []
-    let start: u64 = 0
-    for i in 0..xs.len() {
+/// The state of a `split` by a closure, which finds one piece at a time.
+pub struct Pieces {
+    from: u64
+    /// How many pieces are still allowed.
+    left: u64
+}
+
+pub fn slice_piece<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<[T]> {
+    if p.left == 0 { return .None }
+    let start = p.from
+    for i in start..xs.len() {
         if separator(xs[i]) {
-            let part: [T] = xs[start..i]
-            out.push(part)
-            start = i + 1
+            p.from = i + 1
+            return .Some(xs[start..i])
         }
     }
-    let part: [T] = xs[start..xs.len()]
-    out.push(part)
-    out
+    p.left = 0
+    .Some(xs[start..xs.len()])
+}
+
+pub fn text_piece(mut p: Pieces, s: view str, separator: u32 -> bool) -> Option<view str> {
+    if p.left == 0 { return .None }
+    p.left -= 1
+    let start = p.from
+    if p.left > 0 {
+        if find_char(s, start, separator) is .Some(at) {
+            p.from = at + char_len(std.text.scalar_at(s, at))
+            return .Some(s[start..at])
+        }
+        p.left = 0
+    }
+    .Some(s[start..s.len()])
 }
 
 /// The checks of `v[low..high]`.
@@ -274,6 +293,11 @@ pub fn is_whitespace(c: u32) -> bool {
 /// The first place in `s` at or after `from` where `needle` starts.
 pub fn find(s: str, needle: str, from: u64) -> Option<u64> {
     (try std.text.find_from(s, needle, from)).ok()
+}
+
+/// `starts_with` a char that a closure accepts: it sees the first one only.
+pub fn starts_with_char(s: str, wanted: u32 -> bool) -> bool {
+    s.len() > 0 && wanted(std.text.scalar_at(s, 0))
 }
 
 pub fn find_char(s: str, from: u64, wanted: u32 -> bool) -> Option<u64> {

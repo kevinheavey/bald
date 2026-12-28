@@ -1401,7 +1401,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ("contains", Needle::Test(n)) => format!("rs.find_char({s}, 0, {n}) is .Some(_)"),
             ("starts_with", Needle::Text(n)) => format!("std.text.starts_with({s}, {n})"),
             ("ends_with", Needle::Text(n)) => format!("std.text.ends_with({s}, {n})"),
-            ("starts_with", Needle::Test(n)) => format!("rs.find_char({s}, 0, {n}) == .Some(0)"),
+            ("starts_with", Needle::Test(n)) => format!("rs.starts_with_char({s}, {n})"),
             ("strip_prefix", Needle::Text(n)) => {
                 let n = held(self, &n);
                 self.temp(
@@ -1883,7 +1883,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     // Everything else
 
-    fn is_function(&self, e: ExprId) -> bool {
+    pub fn is_function(&self, e: ExprId) -> bool {
         matches!(self.et(e).peel_refs().kind(), ty::Closure(..) | ty::FnDef(..))
     }
 

@@ -108,6 +108,8 @@ pub struct Tr<'tcx> {
     pub tcx: TyCtxt<'tcx>,
     pub package: String,
     pub errors: Vec<(Span, String)>,
+    /// Functions and closures whose body was translated at least once.
+    pub translated: HashSet<LocalDefId>,
     /// Functions refused, and those that call them.
     pub failed: BTreeSet<String>,
     /// Names of the crate's plain functions.
@@ -134,6 +136,7 @@ impl<'tcx> Tr<'tcx> {
             tcx,
             package,
             errors: Vec::new(),
+            translated: HashSet::new(),
             failed: BTreeSet::new(),
             functions: HashSet::new(),
             base: HashMap::new(),
@@ -794,6 +797,29 @@ impl<'tcx> Tr<'tcx> {
             self.failed.extend(failed);
             self.fns.retain(|f| !self.failed.contains(&f.name));
         }
+    }
+
+    /// Refuse the functions that nothing translated, and count them: a generic
+    /// one, or one that is written out where it is called, needs a call.
+    pub fn report_uncalled(&mut self) -> usize {
+        let before = self.errors.len();
+        for id in self.tcx.hir_crate_items(()).definitions() {
+            if !matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
+                || self.translated.contains(&id)
+                || !self.tcx.is_mir_available(id.to_def_id())
+                || self.tcx.is_automatically_derived(self.tcx.local_parent(id).to_def_id())
+                || self.generated_main(id)
+            {
+                continue;
+            }
+            // The compiler has run a private `const fn` that no translated function calls.
+            if self.tcx.is_const_fn(id.to_def_id()) && !self.tcx.effective_visibilities(()).is_reachable(id) {
+                continue;
+            }
+            let message = "a function that depends on its call, and that nothing in this crate calls";
+            self.errors.push((self.tcx.def_span(id), message.into()));
+        }
+        self.errors.len() - before
     }
 
     /// The value of a constant as a Blood literal.
