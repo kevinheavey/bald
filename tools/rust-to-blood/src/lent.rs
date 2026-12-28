@@ -480,9 +480,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         let open = self.refills.len();
         if let Some((cond, place)) = self.mut_lookup(args[0])? {
             let clo = self.closure_of(args[1])?;
-            let (mut lines, text) = self.buffer(|cx| cx.apply(&clo, vec![(place, by_mut)], span))?;
             let holds = self.temp("holds", "bool", "false");
-            lines.push(format!("{holds} = {text}"));
+            let (lines, ()) = self.buffer(|cx| {
+                let open = cx.refills.len();
+                let text = cx.apply(&clo, vec![(place, by_mut)], span)?;
+                cx.push(format!("{holds} = {text}"));
+                cx.put_back(open);
+                Ok(())
+            })?;
             self.push(format!("if {cond} {}", braces(&lines)));
             self.put_back(open);
             return Ok(Some(holds));
@@ -509,8 +514,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             let lent = cx.temp("lent", &shown, &given);
             let back = format!("{place} = .Some({})", cx.passed(&lent, item));
             cx.with_refill(back.clone(), |cx| {
+                let open = cx.refills.len();
                 let text = cx.apply(&clo, vec![(lent, by_mut)], span)?;
                 cx.push(format!("{holds} = {text}"));
+                cx.put_back(open);
                 Ok(())
             })?;
             cx.push(back);

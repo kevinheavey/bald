@@ -93,7 +93,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let ty::Adt(_, args) = self.et(e).kind() else { return false };
         self.tr.adt_is(self.et(e), "Option")
             && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
-            && matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut"))
+            && (self.is_split_off(e)
+                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut")))
     }
 
     /// The condition under which a lookup finds something, and its place.
@@ -102,6 +103,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return if self.is_local_lookup(e) { self.local_lookup(e).map(Some) } else { Ok(None) };
         }
         let span = self.span(e);
+        if self.is_split_off(e) {
+            return self.split_off(e, span).map(Some);
+        }
         let (name, args) = self.lookup_call(e).unwrap();
         let base = self.mut_place(args[0])?;
         let base = self.settled_place(&base)?;
@@ -179,6 +183,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let Some((def, generic, name)) = self.fn_path(fun) else { return Ok(None) };
         if let Some(place) = self.command_step(&name, args, span)? {
             return Ok(Some(place));
+        }
+        if name == "Atomic::get_mut" {
+            return self.atomic_place(args[0], span).map(Some);
         }
         if let Some(place) = self.entry_place(&name, args, span)? {
             return Ok(Some(place));

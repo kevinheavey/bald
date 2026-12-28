@@ -665,6 +665,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let (base, ..) = split_slice(&place).unwrap();
                         let new = self.mut_place(*rhs)?;
                         let (of, low, high) = self.window(&new)?;
+                        if of == place {
+                            // A part of itself.
+                            self.push(format!("{to} = {from} + {high}"));
+                            if low != "0" {
+                                self.push(format!("{from} += {low}"));
+                            }
+                            return Ok(());
+                        }
                         if of != base {
                             return no(span, "pointing a `&mut` variable at another place");
                         }
@@ -691,7 +699,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     value
                 };
                 let (more, place) = self.buffer(|cx| cx.place(*lhs))?;
-                let value = if more.is_empty() && !(place.contains('[') && self.effects(*rhs)) {
+                let boxed = place.contains(".view()") && !is_literal(&value);
+                let value = if more.is_empty() && !boxed && !(place.contains('[') && self.effects(*rhs)) {
                     value
                 } else {
                     let t = self.et(*rhs);
@@ -700,6 +709,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if self.tr.is_copy(self.et(*rhs)) { name } else { format!("move {name}") }
                 };
                 self.out.extend(more);
+                let place = self.out_of_box(*lhs, place, span)?;
                 let place = self.flat(place);
                 if place.ends_with(']') && place.rsplit('[').next().unwrap().contains("..") {
                     // An array inside a longer slice.
@@ -1230,6 +1240,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let lent = t.builtin_deref(true).is_some_and(|t| t.is_ref());
                     let place = if lent && self.windows.contains_key(text) {
                         text.to_owned()
+                    } else if !by_ref_mut
+                        && mode.1.is_mut()
+                        && t.peel_refs().is_slice()
+                        && self.is_path(&split_slice(text).map_or(text.to_owned(), |s| s.0))
+                    {
+                        self.moving_window(text)?
                     } else if split_slice(text).is_some_and(|(base, ..)| self.is_path(&base)) {
                         // The bounds are checked here, whatever is used later.
                         let (base, low, high) = self.window(text)?;
@@ -2324,9 +2340,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let value = self.val(rhs)?;
         let (more, place) = self.buffer(|cx| {
             let place = cx.place(lhs)?;
+            let place = cx.out_of_box(lhs, place, span)?;
             Ok(cx.flat(place))
         })?;
-        let value = if more.is_empty() {
+        let value = if more.is_empty() || is_literal(&value) {
             value
         } else {
             let shown = self.tr.ty(r, span)?;
@@ -2727,9 +2744,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 if self.is_overloaded_place(arg) {
                     let place = self.place(arg)?;
-                    if place.contains(".view()") {
-                        return no(span, "a `&mut` into a `Box`");
-                    }
+                    let place = self.out_of_box(arg, place, span)?;
                     return Ok(self.flat(place));
                 }
                 let value = self.val(arg)?;
