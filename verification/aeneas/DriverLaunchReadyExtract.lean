@@ -4,7 +4,7 @@ import DynRust
 For both dev overflow/debug profiles use verification/proof_mir.py
 bald-N DIR/N.mir for args-pe, args-last-wins, symbol-list, pe-write-types,
 llvm-lto-types. Run this file with lean --run FILE DIR after building
-DynRust. Compile DIR/DriverLaunchReadyMir.lean before DriverLaunchReady.
+DynRust. Compile DIR/DriverLaunchReadyMir.lean before DriverLaunchReadyConstructors.
 
 Trust rustc's MIR printer and normal paths, DynRust, the dictionaries
 below, standard defaults (including Arc, Vec, tuples and Option), string
@@ -100,13 +100,16 @@ def lower (pe write tuning symbols deferred : String) : Option String := do
   guard (lto.map Prod.snd == ["Option<usize>", "Option<u8>", "Option<usize>", "Option<String>",
     "Vec<String>", "bool", "bool", "Option<PathBuf>", "Option<SaveTemps>", "bool",
     "Option<Box<ThinLto>>", "Option<Box<Profiles>>"])
-  let fields ← aggregate pe "PeArgs" 127
+  let fields ← aggregate pe "PeArgs" 129
   let allowed := ["Option<u64>", "Tuning", "Option<u16>", "HeaderArgs", "bool", "Option<bool>",
     "Selection", "Vec<(String, PathBuf)>", "Option<NonZero<u16>>", "Vec<BString>", "ManifestUac",
     "Vec<String>", "Option<&str>", "u8", "Option<Subsystem>", "ExtendedCharacteristics", "u32",
     "EmulationOptions", "Vec<PathBuf>", "FunctionPadding", "Option<PathBuf>", "(Option<bool>, Option<bool>)",
     "Vec<NamedCallGraphEdge>", "StdcallExports", "Option<String>", "Option<u32>"]
-  guard (fields.all fun f => allowed.contains f.2)
+  -- Both new MSVC options default to None, without constructing a profile.
+  let profile := ("msvc_profile", "Option<Result<Options, &str>>")
+  guard (fields[15]? == some profile && fields[16]? == some ("msvc_pgd", "Option<PathBuf>"))
+  guard (fields.all fun f => f == profile || allowed.contains f.2)
   let names := fields.map Prod.fst
   guard (names.count "lld_link" == 1)
   let idx := names.idxOf "lld_link"
@@ -130,25 +133,30 @@ def check (dir : System.FilePath) : IO Unit := do
   let run := fun (xs : List String) => lower xs[0]! xs[1]! xs[2]! xs[3]! xs[4]!
   let some src := run files | throw (IO.userError "unsupported default")
   let edits : List (Nat × String × String) := [
-    (0,"lld_link: move _103","lld_link: move _104"),
-    (0,"_103 = <bool as Default>","_103 = <u8 as Default>"),
-    (0,"_103 = <bool as Default>::default() -> [return: bb103","_103 = <bool as Default>::default() -> [return: bb104"),
+    (0,"_16 = <Option<Result<Options, &str>> as Default>", "_16 = <Option<bool> as Default>"),
+    (0,"msvc_pgd: move _17","msvc_pgd: move _16"),
+    (0,"lld_link: move _105","lld_link: move _106"),
+    (0,"_105 = <bool as Default>","_105 = <u8 as Default>"),
+    (0,"_105 = <bool as Default>::default() -> [return: bb105","_105 = <bool as Default>::default() -> [return: bb106"),
     (0,"_0 = entry::Request::Enabled","_0 = entry::Request::Omitted"),
     (1,"ExtendedCharacteristics(move _1)","ExtendedCharacteristics(const 1_u32)"),
     (2,"backend: move _5","backend: move _6"),
     (3,"names: move _3","names: move _2"),
     (4,"_0 = Deferred(move _1)","_0 = Deferred(move _2)"),
     (4,"<Vec<(Owner, anyhow::Error)> as Default>::default()","filled()")]
+  let mut witnessed := false
   for (i,a,b) in edits do
     let changed := files.modify i (·.replace a b)
     if let some generated := run changed then
       if generated == src then throw (IO.userError s!"accepted {a}")
       -- A well-formed replacement can still fail the kernel proof.
-      if i != 0 || b != "_103 = <u8 as Default>" then throw (IO.userError s!"unexpected lowering {b}")
+      if i != 0 || b != "_105 = <u8 as Default>" then throw (IO.userError s!"unexpected lowering {b}")
+      witnessed := true
       IO.FS.createDirAll (dir / "changed")
       IO.FS.writeFile (dir / "changed" / "DriverLaunchReadyMir.lean") generated
+  unless witnessed do throw (IO.userError "missing changed bool control")
   IO.FS.writeFile (dir / "DriverLaunchReadyMir.lean") src
-  IO.println "Four defaults, 127 PE fields, eight MIR rejections and one changed bool for Lean"
+  IO.println "Four defaults, 129 PE fields, ten MIR rejections and one changed bool for Lean"
 
 end LaunchExtract
 
