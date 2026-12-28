@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Change crates at random and compare what their unit tests say in both languages.
+"""Change crates at random and compare what their tests say in both languages.
 
     mutants.py [--count N] [--seed N] CRATE...
 
 Each mutant changes one operator or number of the Rust source. Its tests may
 pass or fail, but Rust and Blood must agree on every one. This finds wrong
-translations that the unchanged crates' tests do not reach. Use it on crates
-that pass check.py.
+translations that the unchanged crates' tests do not reach. Of a crate that
+check.py calls partial, it compares the tests that are not refused.
 """
 import argparse
 import concurrent.futures
@@ -57,16 +57,27 @@ def mutate(rng, crate, spots):
     return crate, path, at, old, new
 
 
-def verdicts(root, done_codes=(0, 3, 4), rust=(), tool=()):
+def verdicts(root, done_codes=(0, 3, 4), rust=(), tool=(), env=ENV):
     """Test the crate in `root` in both languages: what happened, and why.
 
-    `rust` and `tool` are more arguments for rustc and for the translator.
+    `rust` and `tool` are more arguments for rustc and for the translator, `env` is rustc's.
     """
     name = root.name.replace("-", "_")
     flags = ["--edition=2024", "-Copt-level=1", "-Coverflow-checks=off", "-Cdebug-assertions=off", "-Awarnings"]
-    done = run(["rustc", "--test", *flags, f"--crate-name={name}", root / "src/lib.rs", "-o", root / "rust", *rust], env=ENV, cwd=HERE)
-    if done.returncode:
-        return "invalid", done.stderr[:300]
+    library = root / f"lib{name}.rlib"
+    # What each program puts before its tests' names, and how it is compiled.
+    programs = {"": ["--test", f"--crate-name={name}", root / "src/lib.rs", "-o", root / "rust"]}
+    builds = [programs[""]]
+    if tests := sorted((root / "tests").glob("*.rs")):
+        builds.append(["--crate-type=rlib", f"--crate-name={name}", root / "src/lib.rs", "-o", library])
+    for test in tests:
+        stem = test.stem.replace("-", "_")
+        programs[f"it_{stem}::"] = ["--test", f"--crate-name={stem}", "--extern", f"{name}={library}", test, "-o", root / f"rust_{stem}"]
+        builds.append(programs[f"it_{stem}::"])
+    for build in builds:
+        done = run(["rustc", *flags, *build, *rust], env=env, cwd=HERE)
+        if done.returncode:
+            return "invalid", done.stderr[:300]
     out = root / "out"
     done = run([HERE / "target/release/rust-to-blood", root, out, *tool], env=ENV)
     if done.returncode not in done_codes:
@@ -74,10 +85,13 @@ def verdicts(root, done_codes=(0, 3, 4), rust=(), tool=()):
     done = run(["blood", "build", f"{name}.main", "--release", "-o", out / "program"], env=ENV, cwd=out)
     if done.returncode:
         return "refused", (done.stdout + done.stderr)[:300]
-    done = run([root / "rust", "--test-threads=1"], 10, cwd=root, preexec_fn=limits)
-    outcomes = dict(re.findall(r"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED)", done.stdout, re.M))
-    if done.returncode not in (0, 101):
-        return "stopped", f"Rust ended with {done.returncode}"
+    outcomes = {}
+    for prefix, build in programs.items():
+        done = run([build[-1], "--test-threads=1"], 10, cwd=root, preexec_fn=limits)
+        if done.returncode not in (0, 101):
+            return "stopped", f"Rust ended with {done.returncode}"
+        found = re.findall(r"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED)", done.stdout, re.M)
+        outcomes |= {prefix + test: outcome for test, outcome in found}
     problems, failed = [], False
     for line in (out / "tests.tsv").read_text().splitlines():
         test, state, expected = line.split("\t")
@@ -92,21 +106,20 @@ def verdicts(root, done_codes=(0, 3, 4), rust=(), tool=()):
     return "both fail" if failed else "both pass", ""
 
 
-def packages(arguments):
-    """What of a crate's arguments names packages that aren't Bald's."""
-    pairs = zip(arguments, arguments[1:])
-    return [a for flag, value in pairs if flag in ("--extern", "-L") for a in (flag, value)]
-
-
-def compare(mutant, libraries):
+def compare(mutant, tool, rust):
     crate, path, at, old, new = mutant
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory) / crate
+        # Tests can include files of the crates beside theirs.
+        for other in (BALD / "crates").iterdir():
+            (Path(directory) / other.name).symlink_to(other)
+        root.unlink()
         shutil.copytree(BALD / "crates" / crate, root)
         text = (root / path).read_text()
         (root / path).write_text(text[:at] + new + text[at + len(old) :])
         where = f"{crate}/{path}:{text.count(chr(10), 0, at) + 1}: {old.strip()!r} to {new.strip()!r}"
-        verdict, why = verdicts(root, rust=libraries[crate], tool=libraries[crate])
+        given, env = rust[crate]
+        verdict, why = verdicts(root, (0, 1, 3, 4), given, tool[crate], ENV | env)
         return verdict, where, why
 
 
@@ -119,10 +132,10 @@ def main():
     rng = random.Random(args.seed)
     spots = {c: s for c in args.crates if (s := places(c))}
     mutants = [mutate(rng, c, spots[c]) for c in (rng.choice(sorted(spots)) for _ in range(args.count))]
-    libraries = {crate: packages(given) for crate, given in rust_binaries(args.crates)[1].items()}
+    _, tool, rust = rust_binaries(args.crates)
     counts = {}
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
-        for verdict, where, why in pool.map(lambda m: compare(m, libraries), mutants):
+        for verdict, where, why in pool.map(lambda m: compare(m, tool, rust), mutants):
             counts[verdict] = counts.get(verdict, 0) + 1
             if verdict in ("DIFFERS", "stopped", "refused"):
                 print(f"{verdict}: {where}\n    " + why.replace("\n", "\n    "), flush=True)

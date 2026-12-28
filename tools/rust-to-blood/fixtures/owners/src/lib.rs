@@ -98,3 +98,12 @@ fn one_owner() {
     holder.job.off.store(true, Ordering::Relaxed);
     assert!(read(&holder));
 }
+/// Reading a tree copies what it holds.
+pub fn lent_tree<'a>(j: &'a Job, n: &str) -> Option<&'a Job> {
+    std::collections::BTreeMap::from([(1u8, j)]).get(&(n.len() as u8)).copied()
+}
+pub fn owned_tree(n: u8) -> u8 {
+    let tree = std::collections::BTreeMap::from([(n, std::cell::Cell::new(n))]);
+    tree.values().for_each(|c| c.set(7));
+    tree[&n].get()
+}

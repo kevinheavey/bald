@@ -18,7 +18,13 @@ pub struct Tested<'tcx> {
     pub text: String,
     pub conds: Vec<String>,
     /// Bindings in order: variable, Blood name, type, and whether Rust can change it.
-    binds: Vec<(HirId, String, Ty<'tcx>, bool)>,
+    pub binds: Vec<(HirId, String, Ty<'tcx>, bool)>,
+}
+
+impl Tested<'_> {
+    pub fn names(&self) -> Vec<String> {
+        self.binds.iter().map(|b| b.1.clone()).collect()
+    }
 }
 
 /// What a `match` looks at.
@@ -32,7 +38,7 @@ pub fn is_mut_ref(t: Ty<'_>) -> bool {
     t.ref_mutability() == Some(ty::Mutability::Mut)
 }
 
-fn irrefutable(pat: &Pat<'_>) -> bool {
+pub fn irrefutable(pat: &Pat<'_>) -> bool {
     match &pat.kind {
         PatKind::Wild | PatKind::Binding { subpattern: None, .. } => true,
         PatKind::Leaf { subpatterns } => subpatterns.iter().all(|p| irrefutable(&p.pattern)),
@@ -42,7 +48,7 @@ fn irrefutable(pat: &Pat<'_>) -> bool {
     }
 }
 
-fn binds(pat: &Pat<'_>) -> bool {
+pub fn binds(pat: &Pat<'_>) -> bool {
     let mut found = false;
     pat.walk_always(|p| found |= matches!(p.kind, PatKind::Binding { .. }));
     found
@@ -60,7 +66,7 @@ fn header(text: &str) -> String {
     if text.contains('{') && !text.starts_with('(') { format!("({text})") } else { text.to_owned() }
 }
 
-fn arm(pattern: &str, lines: Vec<String>, value: bool) -> String {
+pub fn arm(pattern: &str, lines: Vec<String>, value: bool) -> String {
     let statement =
         |l: &str| ["return", "break", "continue", "let ", "while ", "for ", "loop "].iter().any(|k| l.starts_with(k));
     if value && lines.len() == 1 && !lines[0].contains('\n') && !statement(&lines[0]) {
@@ -136,6 +142,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     format!("{name} {{ {} }}", parts.join(", "))
                 }
+                ty::Adt(..) if self.tr.adt_is(t, "Reverse") => {
+                    let Some(sub) = subpatterns.first() else { return Ok("_".into()) };
+                    let (field, of) = self.field(t, 0, span)?;
+                    format!("std.Reverse {{ {field}: {} }}", self.pattern_text(&sub.pattern, of, out)?)
+                }
                 _ => return no(span, format!("a pattern for `{t}`")),
             },
             PatKind::Variant { adt_def, args, variant_index, subpatterns } => {
@@ -207,13 +218,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Bind the whole value and test it in the guard.
     fn guarded(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<String> {
         let name = self.fresh(if matches!(t.kind(), ty::Slice(_) | ty::Array(..)) { "items" } else { "n" });
+        let before = out.binds.len();
         let conds = self.probe(pat, &name, t, out)?;
+        if out.binds[before..]
+            .iter()
+            .any(|b| !b.1.strip_prefix(&name).is_some_and(|r| !r.starts_with(char::is_alphanumeric)))
+        {
+            // The arm doesn't see what a test in its guard binds.
+            return no(pat.span.source_callsite(), "a binding inside an enum in a slice pattern");
+        }
         out.conds.extend(conds);
         Ok(name)
     }
 
     /// Conditions under which the place `text` matches. Variables become names of its parts.
-    fn probe(&mut self, pat: &Pat<'tcx>, text: &str, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<Vec<String>> {
+    pub fn probe(&mut self, pat: &Pat<'tcx>, text: &str, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<Vec<String>> {
         let span = pat.span.source_callsite();
         let mut conds = Vec::new();
         match &pat.kind {
@@ -345,10 +364,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match &self.thir[self.peel(cond)].kind {
             ExprKind::LogicalOp { lhs, rhs, .. } => self.takes_out(*lhs) || self.takes_out(*rhs),
             ExprKind::Let { expr, pat } => {
-                self.subject_is_mut(pat, *expr)
-                    && !self.is_mut_lookup(*expr)
-                    && !self.is_local_lookup(*expr)
-                    && !irrefutable(deref(pat, self.et(*expr)).0)
+                self.nested_lookup(pat, *expr)
+                    || self.subject_is_mut(pat, *expr)
+                        && !self.is_mut_lookup(*expr)
+                        && !self.is_local_lookup(*expr)
+                        && !irrefutable(deref(pat, self.et(*expr)).0)
                     || self.moves(pat) && self.is_place(self.peel(*expr))
             }
             _ => false,
@@ -388,7 +408,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// An arm of a `match` that changes its subject: pattern, the statement that
     /// puts the value back, and the statements that make names changeable.
-    fn taking(
+    pub fn taking(
         &mut self,
         pat: &Pat<'tcx>,
         place: &str,
@@ -505,7 +525,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The lines of an arm that took its subject out.
-    fn taken_arm(
+    pub fn taken_arm(
         &mut self,
         back: String,
         lets: Vec<String>,
@@ -590,6 +610,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     found
                 }));
         let moves = arms.iter().any(|&a| self.moves(&thir[a].pattern));
+        if !mutable && self.wants_steps(scrutinee, arms, moves) {
+            return self.stepped_match(e, scrutinee, arms, moves, discard);
+        }
         let subject = if !mutable && is_mut_ref(t) {
             Subject::Value(self.mut_place(scrutinee)?)
         } else {
@@ -678,6 +701,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             self.vars = vars;
+            let mut lines = lines;
+            if value {
+                self.say_slice(&mut lines, a.body);
+            }
             guarded |= !conds.is_empty();
             let shown = if conds.is_empty() { text } else { format!("{text} if {}", conds.join(" && ")) };
             texts.push(arm(&shown, lines, value));
@@ -731,7 +758,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Whether an expression calls a function. Blood takes no such guard.
-    fn calls_in(&self, e: ExprId) -> bool {
+    pub fn calls_in(&self, e: ExprId) -> bool {
         match &self.thir[self.peel(e)].kind {
             ExprKind::Call { .. } => true,
             ExprKind::LogicalOp { lhs, rhs, .. } | ExprKind::Binary { lhs, rhs, .. } => {
@@ -781,7 +808,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Copies of the bindings that Rust declares `mut`.
-    fn changeable(&mut self, binds: &[(HirId, String, Ty<'tcx>, bool)], span: Span) -> R<Vec<String>> {
+    pub fn changeable(&mut self, binds: &[(HirId, String, Ty<'tcx>, bool)], span: Span) -> R<Vec<String>> {
         let mut lines = Vec::new();
         for (var, name, t, mutable) in binds {
             if *mutable {
@@ -886,7 +913,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(if conds.is_empty() { "true".into() } else { conds.join(" && ") })
     }
 
-    fn keep(&mut self, out: &Tested<'tcx>) {
+    pub fn keep(&mut self, out: &Tested<'tcx>) {
         for (var, name, ..) in &out.binds {
             self.vars.insert(*var, Var::Text(name.clone()));
         }
@@ -911,6 +938,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(None);
         }
         let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind else { return Ok(None) };
+        if self.nested_lookup(pat, *expr) {
+            return Ok(None);
+        }
         let value = !discard;
         let text = self.take_let(
             pat,
@@ -1089,7 +1119,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let same = option && self.tr.adt_is(output, "Option")
             || !option && self.tr.adt_is(output, "Result") && args.type_at(1) == out.type_at(1);
         let result = if same && self.plain_question() {
-            format!("{}?", atom(&text))
+            crate::gaps::asked(&text)
         } else {
             let name = self.fresh("value");
             let good = if option { "Some" } else { "Ok" };
@@ -1136,6 +1166,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let method = tcx.associated_items(trait_id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
         let args = tcx.mk_args(&[to.into(), from.into()]);
         let (def, args) = self.resolve(method, args, span)?;
+        if !def.is_local() && self.tr.adt_is(to, "String") {
+            let text = self.passed(text, from);
+            return self.converted(from, to, &text, span);
+        }
         if !def.is_local() {
             return no(span, format!("converting `{from}` to `{to}`"));
         }

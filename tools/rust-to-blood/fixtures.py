@@ -14,8 +14,8 @@ from check import ENV, HERE, run, rust_binaries
 from mutants import verdicts
 
 # Each would give a value that can change a second owner, or miss a `Clone` written by hand.
-OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed derived derived_list derived_unwrapped".split()
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "processes": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
+OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed derived derived_list derived_unwrapped lent_tree owned_tree".split()
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "processes": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last"], "collections": []}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -52,7 +52,7 @@ def main():
                 given = rust_binaries(["bald-file-ranges"])[1]["bald-file-ranges"]
                 wanted = [a for a in given if a.startswith(("tempfile=", "dependency="))]
                 more = [[x for a in wanted for x in ("--extern" if a.startswith("tempfile") else "-L", a)]] * 2
-            verdict, why = verdicts(root, (1,) if name == "owners" else (4,) if expected else (0,), *more)
+            verdict, why = verdicts(root, (1,) if name in ("owners", "gaps") else (4,) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"
             lines = re.findall(r"lib\.rs:(\d+):", refused.read_text()) if refused.exists() else []

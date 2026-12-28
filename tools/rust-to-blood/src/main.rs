@@ -15,9 +15,11 @@ extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
 
+mod collections;
 mod errors;
 mod exprs;
 mod fmt;
+mod gaps;
 mod host;
 mod ints;
 mod iters;
