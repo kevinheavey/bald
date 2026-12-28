@@ -10,8 +10,28 @@ noncomputable def flag (i : Nat) : ScriptSource.Flags := (((ScriptSource.filesOf
 theorem named : src.files = [.file "a.o" (flag 0),.file "b.o" (flag 1)] := by kernel_rfl
 theorem disk_a : go (Disk.read "a.o") files = .ok first := by rw [go_is]; kernel_rfl
 theorem disk_b : go (Disk.read "b.o") files = .ok second := by rw [go_is]; kernel_rfl
-theorem comp_a : go (Command.compiled "a.o" first) files = .ok () := by rw [go_is]; kernel_rfl
-theorem comp_b : go (Command.compiled "b.o" second) files = .ok () := by rw [go_is]; kernel_rfl
+-- Use the packed digits directly so checking the LTO markers does not
+-- traverse an object's byte array afresh for every character.
+section
+reach digit digits from LinkSharedFiles in LinkShared.Run
+private theorem packedBytes (b : ByteArray) (n : Nat) (h : digits b.data.toList = n) :
+    bytes b = fun p => n >>> (8*p) % 256 := by
+  funext p
+  rw [← h,← digit,Array.getElem?_toList]
+  unfold bytes
+  by_cases lt : p < b.size
+  · rw [dite_eq_left lt,Array.getElem?_eq_getElem (show p < b.data.size from lt)]; rfl
+  · rw [dite_eq_right lt,Array.getElem?_eq_none (show b.data.size ≤ p from Nat.le_of_not_lt lt)]; rfl
+
+theorem comp_a : go (Command.compiled "a.o" first) files = .ok () := by
+  rw [go_is]
+  simp only [Command.compiled,Command.isBitcode,Command.slim,number,packedBytes first oneNumber (by kernel_rfl)]
+  kernel_rfl
+theorem comp_b : go (Command.compiled "b.o" second) files = .ok () := by
+  rw [go_is]
+  simp only [Command.compiled,Command.isBitcode,Command.slim,number,packedBytes second twoNumber (by kernel_rfl)]
+  kernel_rfl
+end
 theorem elf_a : SystemLink.isElf first = true := by decide +kernel
 theorem elf_b : SystemLink.isElf second = true := by decide +kernel
 theorem kind_a : ((Relr.Elf.Format.of first).number first 16 2 == 3) = false := by decide +kernel

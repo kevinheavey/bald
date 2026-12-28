@@ -36,19 +36,22 @@ theorem within : System.beyond inputs program = none := by
   have r : System.excluded program = false := by
     unfold System.excluded
     rw [← Array.any_toList,show program.link.source.files.toList = chosen from chosen_is]
-    decide_cbv
+    kernel_rfl
   unfold System.beyond
   rw [p,q,r]; rfl
 abbrev words : List String := args
 theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok words := by kernel_rfl
 theorem plugged : plugins words := by
-  have no : words.all (fun w => !(w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt")) = true := by decide_cbv
+  have no : words.all (fun w => !(w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt")) = true := by decide +kernel
   intro w hw o
   have := List.all_eq_true.mp no w hw
   rcases o with o | o <;> simp [o] at this
 noncomputable def stateOf : Command.State := match parsed with | .ok s => s | .error _ => {job := {inputs := [],output := ""}}
-theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := by kernel_rfl
-theorem job_ : stateOf.job = j1 := by kernel_rfl
+theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := by
+  have same : disk = files := by unfold disk files; rw [one_is,two_is]
+  rw [← same,parsed_is]
+  kernel_rfl
+theorem job_ : stateOf.job = j1 := by rw [← j1_is]; rfl
 theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
   have none_ : stateOf.job.given.all (fun o => !unshared.contains o) = true := by decide +kernel
   intro o mem no
