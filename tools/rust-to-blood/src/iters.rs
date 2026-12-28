@@ -306,6 +306,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return self.pipeline(e);
         }
+        if let Some(pipe) = self.stored_texts(e, span)? {
+            return Ok(pipe);
+        }
         let of = t.peel_refs();
         let tcx = self.tr.tcx;
         let slice = |item, base| Pipe {

@@ -653,6 +653,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.splice(args, span)
             }
             ExprKind::Call { args, .. } if self.fills_tree(e) => self.fill_tree(args, span),
+            ExprKind::Call { fun, args, .. }
+                if self.lookup_call(e).is_some_and(|(name, _)| name.starts_with("Entry::or_")) =>
+            {
+                self.mut_call(*fun, args, span).map(|_| ())
+            }
             ExprKind::Assign { lhs, rhs } => {
                 if self.et(*lhs).is_ref() && self.et(*lhs).ref_mutability() == Some(ty::Mutability::Mut) {
                     let place = self.place(*lhs)?;
@@ -3164,7 +3169,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && self.output.is_some_and(|t| views(t, self))
         {
             // Blood ties what comes out of the temporary to it, and it ends here.
-            return no(span, "views from a temporary that a call changes");
+            if self.tr.recurs(def) {
+                return no(span, "views from a temporary that a call changes");
+            }
+            return self.expand_call(def, generic, args, span, |cx, body| {
+                let returns = has_return(&cx.thir);
+                cx.expanded(body, returns, sig.output(), span)
+            });
         }
         let stores = self.tr.stores_views(&inputs);
         for (text, &t) in texts.iter_mut().zip(&inputs) {

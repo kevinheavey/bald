@@ -34,7 +34,7 @@ impl<'tcx> Tr<'tcx> {
         matches!(self.collection(t), Some("BTreeMap" | "BTreeSet"))
     }
 
-    fn refers(&self, t: Ty<'tcx>) -> bool {
+    pub fn refers(&self, t: Ty<'tcx>) -> bool {
         t.is_ref() || self.holds_view(t)
     }
 
@@ -147,7 +147,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// The type that a tree has for its keys or values of type `t`.
-    fn kept(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+    pub fn kept(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         if !self.refers(t) {
             return self.ty(t, span);
         }
@@ -314,7 +314,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// A key or value to keep in a collection.
-    fn to_keep(&mut self, tree: bool, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+    pub fn to_keep(&mut self, tree: bool, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
         if tree { self.own(x, t, span) } else { self.table_item(x, t, span) }
     }
 

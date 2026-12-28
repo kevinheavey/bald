@@ -180,6 +180,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(place) = self.command_step(&name, args, span)? {
             return Ok(Some(place));
         }
+        if let Some(place) = self.entry_place(&name, args, span)? {
+            return Ok(Some(place));
+        }
         let (found, found_args) = self.resolve(def, generic, span)?;
         if found.is_local() {
             // A function that only names a part of its argument.

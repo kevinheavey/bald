@@ -1,0 +1,127 @@
+//! `map.entry(k).or_insert(v)` and its kind: a `&mut` to a value in a map.
+//!
+//! A hash map lends the list of its values, so the value is changed where it
+//! is. A tree lends nothing to change, and nor does a map whose keys are
+//! references: the value is taken out, and goes back when the `&mut` ends.
+use crate::exprs::{Clo, Cx, braces};
+use crate::iters::{Pipe, Src, Stage};
+use crate::tr::{FnOut, R, no, unsuffixed};
+use rustc_middle::thir::{ExprId, ExprKind};
+use rustc_middle::ty;
+use rustc_middle::ty::consts::ConstExt;
+use rustc_span::Span;
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// The place that `or_insert`, `or_insert_with` or `or_default` refers to.
+    pub fn entry_place(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
+        let Some(how) = name.strip_prefix("Entry::") else { return Ok(None) };
+        let ("or_insert" | "or_insert_with" | "or_default", Some((made, of))) = (how, self.lookup_call(args[0])) else {
+            return Ok(None);
+        };
+        if made != "HashMap::entry" && made != "BTreeMap::entry" {
+            return no(span, "an entry that is not used where it is made");
+        }
+        let map = self.et(of[0]).peel_refs();
+        let ty::Adt(_, kinds) = map.kind() else { return Ok(None) };
+        let (key, value) = (kinds.type_at(0), kinds.type_at(1));
+        let tree = self.tr.is_tree(map);
+        let in_place = !tree && !self.tr.refers(key);
+        let owner = if tree { "std.BTreeMap" } else { "std.Map" };
+        if self.tr.refers(value) {
+            return no(span, format!("an entry of `{map}`"));
+        }
+        let shown = self.tr.ty(value, span)?;
+        let texts = self.operands(&of, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
+        let place = self.settled_place(&texts[0])?;
+        let given = self.to_keep(tree, &texts[1], key, span)?;
+        let key_type = if tree { self.tr.kept(key, span)? } else { self.tr.ty(key, span)? };
+        let name = self.temp("key", &key_type, &given);
+        let key = if tree && self.tr.refers(key) { format!("move {name}") } else { self.passed(&name, key) };
+        let (lines, new) = match how {
+            "or_insert" => {
+                // Rust makes it even if there is a value.
+                let new = self.val(args[1])?;
+                let new = self.hold(&new, value, "value", span)?;
+                (Vec::new(), self.passed(&new, value))
+            }
+            "or_insert_with" => {
+                let clo = self.closure_of(args[1])?;
+                self.buffer(|cx| cx.apply(&clo, Vec::new(), span))?
+            }
+            _ => self.buffer(|cx| cx.default_of(value, span))?,
+        };
+        let new = unsuffixed(&new);
+        let made = |found: &str, new: String| {
+            let mut lines = lines.clone();
+            lines.push(new);
+            let new = if lines.len() == 1 { lines[0].clone() } else { braces(&lines) };
+            format!("match {found} {{\n.Some(v) => v\n.None => {new}\n}}")
+        };
+        if in_place {
+            let at = if how == "or_insert" {
+                format!("std.Map.ensure(mut {place}, {key}, {new})")
+            } else {
+                let found = format!("std.Map.index_of_opt({place}, {name})");
+                made(&found, format!("std.Map.put(mut {place}, {key}, {new})"))
+            };
+            let at = self.temp("at", "u64", &at);
+            self.fixed.insert(at.clone());
+            let values = self.fresh("values");
+            self.push(format!("let {values} = std.Map.values_view_mut(mut {place})"));
+            return Ok(Some(format!("{values}[{at}]")));
+        }
+        let take = if self.tr.is_copy(value) {
+            format!("{owner}.get_cloned({place}, {name})")
+        } else {
+            format!("{owner}.remove(mut {place}, {name})")
+        };
+        let entry = self.temp("entry", &shown, &made(&take, new));
+        let back = format!("{owner}.insert(mut {place}, {key}, {})", self.passed(&entry, value));
+        self.found_in.insert(back.clone(), vec![place]);
+        self.refills.push((self.loops.len(), back));
+        Ok(Some(entry))
+    }
+    /// The items of a constant list of texts, in a function that can store them in what it was lent.
+    /// Blood takes a text from the list for a part of it, but not one that a function returns.
+    pub fn stored_texts(&mut self, e: ExprId, span: Span) -> R<Option<Pipe<'tcx>>> {
+        let tcx = self.tr.tcx;
+        let ExprKind::NamedConst { def_id, args, .. } = self.thir[self.peel(e)].kind else { return Ok(None) };
+        let ty::Array(item, _) = *self.et(e).kind() else { return Ok(None) };
+        let params: Vec<_> = self.thir.params.iter().map(|p| self.mono(p.ty)).collect();
+        if !(item.is_ref() && item.peel_refs().is_str()) || !self.tr.stores_views(&params) {
+            return Ok(None);
+        }
+        let args = tcx.erase_and_anonymize_regions(self.mono(args));
+        let Ok(Some(instance)) = ty::Instance::try_resolve(tcx, self.tr.env(), def_id, args) else { return Ok(None) };
+        let id = rustc_middle::mir::interpret::GlobalId { instance, promoted: None };
+        let Ok(Ok(valtree)) = tcx.const_eval_global_id_for_typeck(self.tr.env(), id, span) else { return Ok(None) };
+        let list = ty::Value { ty: self.et(e), valtree };
+        let texts = list.to_branch().iter().map(|c| self.tr.valtree(c.to_value(), span)).collect::<R<Vec<_>>>()?;
+        let Some((last, others)) = texts.split_last() else { return Ok(None) };
+        let mut arms: Vec<_> = others.iter().enumerate().map(|(i, text)| format!("{i} => {text}")).collect();
+        arms.push(format!("_ => {last}"));
+        let title = format!("{}_text", tcx.item_name(def_id).as_str().to_lowercase());
+        let name = self.tr.helper(format!("texts {list:?}"), title, |_, name| {
+            Ok(FnOut {
+                name: name.to_owned(),
+                head: format!("fn {name}(i: u64)"),
+                result: " -> view str".into(),
+                body: format!("{{\nmatch i {{\n{}\n}}\n}}", arms.join("\n")),
+                calls: Default::default(),
+                needs: Default::default(),
+            })
+        })?;
+        self.calls.insert(name.clone());
+        let index = tcx.types.usize;
+        let text = Clo::Param { name, inputs: vec![index], output: item };
+        let src = Src::Range {
+            lo: "0".into(),
+            hi: texts.len().to_string(),
+            inclusive: false,
+            t: "u64".into(),
+            back: false,
+            open: String::new(),
+        };
+        Ok(Some(Pipe { src, stages: vec![Stage::Map(text, item)], item, from: index, live: false }))
+    }
+}
