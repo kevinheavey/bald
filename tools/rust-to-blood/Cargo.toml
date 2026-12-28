@@ -1,0 +1,20 @@
+[package]
+name = "rust-to-blood"
+description = "Translate Bald's Rust crates to Blood."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Kept out of Bald's workspace, release build and lock file.
+[workspace]
+
+[package.metadata.rust-analyzer]
+rustc_private = true
+
+[lints.clippy]
+# Texts and types of several parts are clearer here than names for them.
+type_complexity = "allow"
+too_many_arguments = "allow"
+# `to_int` and `into_pipe` are about Rust's conversions, not about `self`.
+wrong_self_convention = "allow"

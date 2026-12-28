@@ -1,0 +1,919 @@
+//! Items, types, names and constants: everything that belongs to the crate
+//! rather than to one function body.
+use rustc_hir::def::{CtorKind, DefKind};
+use rustc_middle::ty::consts::ConstExt;
+use rustc_middle::ty::{self, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt};
+use rustc_span::def_id::{DefId, LocalDefId};
+use rustc_span::{DUMMY_SP, Span};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+
+pub type R<T> = Result<T, (Span, String)>;
+
+pub fn no<T>(span: Span, message: impl Into<String>) -> R<T> {
+    Err((span, message.into()))
+}
+
+/// Blood's keywords, and names that a local must not hide.
+const RESERVED: &[&str] = &[
+    "all",
+    "as",
+    "assert",
+    "break",
+    "bundle",
+    "catch",
+    "clone",
+    "const",
+    "continue",
+    "copy",
+    "defer",
+    "dyn",
+    "else",
+    "ensures",
+    "enum",
+    "errdefer",
+    "extern",
+    "fail",
+    "fails",
+    "false",
+    "fn",
+    "for",
+    "fork",
+    "from",
+    "if",
+    "impl",
+    "in",
+    "is",
+    "layer",
+    "let",
+    "linear",
+    "loop",
+    "match",
+    "move",
+    "mut",
+    "namespace",
+    "needs",
+    "priv",
+    "provide",
+    "pub",
+    "quote",
+    "race",
+    "race_ok",
+    "recur",
+    "region",
+    "requires",
+    "return",
+    "rs",
+    "scope",
+    "self",
+    "service",
+    "std",
+    "struct",
+    "test",
+    "trait",
+    "true",
+    "try",
+    "type",
+    "unsafe",
+    "view",
+    "where",
+    "while",
+    "with",
+    "cli",
+    "bind",
+    "ws",
+    "dbg",
+    "unordered",
+];
+
+pub fn safe(name: &str) -> String {
+    let name = name.trim_start_matches("r#").trim_start_matches('_');
+    let name = if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
+        format!("x{name}")
+    } else {
+        name.to_owned()
+    };
+    if RESERVED.contains(&name.as_str()) { format!("{name}_") } else { name }
+}
+
+pub struct FnOut {
+    pub name: String,
+    pub head: String,
+    pub result: String,
+    pub body: String,
+    pub calls: BTreeSet<String>,
+    pub needs: BTreeSet<&'static str>,
+}
+
+pub struct Tr<'tcx> {
+    pub tcx: TyCtxt<'tcx>,
+    pub package: String,
+    pub errors: Vec<(Span, String)>,
+    base: HashMap<DefId, String>,
+    taken: HashSet<String>,
+    instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
+    queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
+    types: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
+    type_text: BTreeMap<String, String>,
+    constants: BTreeMap<String, String>,
+    constant_names: HashMap<DefId, Option<String>>,
+    helpers: HashMap<String, String>,
+    pub fns: Vec<FnOut>,
+}
+
+impl<'tcx> Tr<'tcx> {
+    pub fn new(tcx: TyCtxt<'tcx>, package: String) -> Self {
+        let mut tr = Tr {
+            tcx,
+            package,
+            errors: Vec::new(),
+            base: HashMap::new(),
+            taken: HashSet::new(),
+            instances: HashMap::new(),
+            queue: VecDeque::new(),
+            types: HashMap::new(),
+            type_text: BTreeMap::new(),
+            constants: BTreeMap::new(),
+            constant_names: HashMap::new(),
+            helpers: HashMap::new(),
+            fns: Vec::new(),
+        };
+        tr.name_items();
+        tr
+    }
+
+    pub fn env(&self) -> ty::TypingEnv<'tcx> {
+        ty::TypingEnv::fully_monomorphized()
+    }
+
+    /// An item keeps its own name unless another one has it; then both get
+    /// their module's name in front.
+    fn name_items(&mut self) {
+        let mut by_name: BTreeMap<String, Vec<DefId>> = BTreeMap::new();
+        for id in self.tcx.hir_crate_items(()).definitions() {
+            let named = matches!(
+                self.tcx.def_kind(id),
+                DefKind::Fn | DefKind::Struct | DefKind::Enum | DefKind::Const | DefKind::Static { .. }
+            );
+            // `#[test]` adds a constant with the name of its function.
+            let marker = rustc_attr_ir::find_attr!(self.tcx, id, rustc_attr_ir::AttributeKind::RustcTestMarker(_));
+            if let (true, Some(name)) = (named && !marker, self.tcx.opt_item_name(id.to_def_id())) {
+                by_name.entry(name.to_string()).or_default().push(id.to_def_id());
+            }
+        }
+        for (name, ids) in by_name {
+            let shared = ids.len() > 1;
+            for id in ids {
+                let mut full = safe(&name);
+                let path = self.tcx.def_path_str(id);
+                if shared && path.contains("::") {
+                    let modules: Vec<_> =
+                        path.split("::").filter(|p| !p.starts_with('{') && !p.contains('<')).collect();
+                    let modules = modules[..modules.len() - 1].join("_");
+                    let upper = name.starts_with(|c: char| c.is_ascii_uppercase());
+                    full = match self.tcx.def_kind(id) {
+                        DefKind::Struct | DefKind::Enum => format!("{}{full}", camel(&modules)),
+                        _ if upper => format!("{}_{full}", modules.to_uppercase()),
+                        _ => format!("{}_{full}", safe(&modules)),
+                    };
+                }
+                let full = self.unique(full);
+                self.base.insert(id, full);
+            }
+        }
+    }
+
+    pub fn unique(&mut self, name: String) -> String {
+        let mut full = name.clone();
+        let mut n = 2;
+        while !self.taken.insert(full.clone()) {
+            full = format!("{name}_{n}");
+            n += 1;
+        }
+        full
+    }
+
+    pub fn root(&mut self, id: LocalDefId) -> String {
+        self.instance(id.to_def_id(), ty::List::empty())
+    }
+
+    /// Every function without type or const parameters is translated, used or not.
+    pub fn public_roots(&mut self) {
+        for id in self.tcx.hir_crate_items(()).definitions() {
+            if !matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
+                || !self.tcx.is_mir_available(id.to_def_id())
+            {
+                continue;
+            }
+            let generics = self.tcx.generics_of(id);
+            if generics.requires_monomorphization(self.tcx) {
+                continue;
+            }
+            if self.tcx.def_kind(id) == DefKind::AssocFn {
+                let parent = self.tcx.local_parent(id);
+                if !matches!(self.tcx.def_kind(parent), DefKind::Impl { .. })
+                    || self.tcx.is_automatically_derived(parent.to_def_id())
+                {
+                    continue;
+                }
+            }
+            if self.generated_main(id) {
+                continue;
+            }
+            let args = ty::GenericArgs::for_item(self.tcx, id.to_def_id(), |_, _| self.tcx.lifetimes.re_erased.into());
+            // One that takes or returns an iterator exists only where it is called.
+            let sig = self.signature(id.to_def_id(), args);
+            if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) {
+                continue;
+            }
+            self.instance(id.to_def_id(), args);
+        }
+    }
+
+    fn generated_main(&self, id: LocalDefId) -> bool {
+        self.tcx.def_path_str(id.to_def_id()) == "main"
+    }
+
+    pub fn signature(&self, def: DefId, args: GenericArgsRef<'tcx>) -> ty::FnSig<'tcx> {
+        let sig = self.tcx.fn_sig(def).instantiate(self.tcx, args).skip_norm_wip();
+        let sig = self.tcx.instantiate_bound_regions_with_erased(sig);
+        self.tcx.normalize_erasing_regions(self.env(), ty::Unnormalized::new_wip(sig))
+    }
+
+    pub fn instance(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> String {
+        let args = self.tcx.erase_and_anonymize_regions(args);
+        if let Some(name) = self.instances.get(&(def, args)) {
+            return name.clone();
+        }
+        let name = self.instance_name(def, args);
+        let name = self.unique(name);
+        self.instances.insert((def, args), name.clone());
+        self.queue.push_back((def.expect_local(), args, name.clone()));
+        name
+    }
+
+    fn instance_name(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> String {
+        let tcx = self.tcx;
+        let mut own = 0;
+        let mut name = if let Some(base) = self.base.get(&def) {
+            // The base name itself is reserved for the one instance of a plain function.
+            if !tcx.generics_of(def).requires_monomorphization(tcx) {
+                let base = base.clone();
+                self.taken.remove(&base);
+                return base;
+            }
+            base.clone()
+        } else {
+            let method = safe(tcx.item_name(def).as_str());
+            let parent = tcx.parent(def);
+            own = tcx.generics_of(def).parent_count;
+            let self_ty = match tcx.def_kind(parent) {
+                DefKind::Impl { .. } => tcx.type_of(parent).instantiate(tcx, args).skip_norm_wip(),
+                _ => args.type_at(0),
+            };
+            let self_ty = tcx.normalize_erasing_regions(self.env(), ty::Unnormalized::new_wip(self_ty));
+            match self.adt_name(self_ty) {
+                Some(name) => format!("{name}.{method}"),
+                None => format!("{}_{method}", self.short(self_ty)),
+            }
+        };
+        for arg in args.iter().skip(own) {
+            if let Some(t) = arg.as_type() {
+                name.push('_');
+                name.push_str(&self.short(t));
+            } else if let Some(c) = arg.as_const() {
+                name.push_str(&format!("_{}", self.const_word(c)));
+            }
+        }
+        if name.len() > 60 { name[..name.floor_char_boundary(60)].trim_end_matches('_').to_owned() } else { name }
+    }
+
+    fn const_word(&self, c: ty::Const<'tcx>) -> String {
+        c.try_to_leaf().map_or("c".to_owned(), |v| v.to_bits_unchecked().to_string())
+    }
+
+    fn adt_name(&mut self, t: Ty<'tcx>) -> Option<String> {
+        match t.kind() {
+            ty::Adt(def, _) if def.did().is_local() => self.ty(t, DUMMY_SP).ok(),
+            ty::Ref(_, t, _) => self.adt_name(*t),
+            _ => None,
+        }
+    }
+
+    /// A type as part of a name.
+    pub fn short(&mut self, t: Ty<'tcx>) -> String {
+        match t.kind() {
+            ty::Ref(_, t, _) => self.short(*t),
+            ty::Slice(t) => format!("{}s", self.short(*t)),
+            ty::Array(t, n) => format!("{}x{}", self.short(*t), self.const_word(*n)),
+            ty::Adt(def, args) => {
+                let name = self.adt_name(t).unwrap_or_else(|| self.tcx.item_name(def.did()).to_string()).to_lowercase();
+                match args.types().next() {
+                    Some(arg) if !def.did().is_local() => format!("{name}_{}", self.short(arg)),
+                    _ => name,
+                }
+            }
+            ty::Closure(..) | ty::FnDef(..) => "f".to_owned(),
+            ty::Tuple(ts) if ts.is_empty() => "unit".to_owned(),
+            ty::Tuple(ts) => ts.iter().map(|t| self.short(t)).collect::<Vec<_>>().join("_"),
+            _ => t.to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect(),
+        }
+    }
+
+    pub fn is_copy(&self, t: Ty<'tcx>) -> bool {
+        self.tcx.type_is_copy_modulo_regions(self.env(), t)
+    }
+
+    /// Whether `&t` is passed and stored as `t` itself.
+    pub fn by_value(&self, t: Ty<'tcx>) -> bool {
+        if matches!(t.kind(), ty::Str | ty::Slice(_) | ty::Dynamic(..))
+            || !self.is_copy(t)
+            || !t.is_freeze(self.tcx, self.env())
+        {
+            return false;
+        }
+        self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= 32)
+    }
+
+    pub fn adt_is(&self, t: Ty<'tcx>, name: &str) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if !def.did().is_local() && self.tcx.item_name(def.did()).as_str() == name)
+    }
+
+    /// A type that is an iterator and has no Blood value of its own.
+    pub fn is_iterator(&self, t: Ty<'tcx>) -> bool {
+        let t = if let ty::Ref(_, inner, ty::Mutability::Mut) = t.kind() { *inner } else { t };
+        match t.kind() {
+            ty::Adt(def, _) if !def.did().is_local() => {
+                let path = self.tcx.def_path_str(def.did());
+                let known = path.contains("::iter::")
+                    || path.starts_with("std::slice::")
+                    || path.starts_with("std::str::")
+                    || path.starts_with("std::vec::") && !path.ends_with("::Vec")
+                    || path.starts_with("std::array::")
+                    || path.contains("::hash_map::")
+                    || path.contains("::btree_map::")
+                    || path.contains("::btree_set::")
+                    || path.contains("::hash_set::")
+                    || path.contains("::vec_deque::")
+                    || path.starts_with("std::option::") && !path.ends_with("::Option")
+                    || path == "std::ops::RangeFrom";
+                known
+                    && !path.ends_with("Map")
+                    && !path.ends_with("Set")
+                    && !path.ends_with("Entry")
+                    && !path.ends_with("Utf8Error")
+                    && !path.ends_with("VecDeque")
+                    && !path.ends_with("TryFromSliceError")
+                    && !path.ends_with("ParseBoolError")
+                    || path.ends_with("::iter::Map")
+            }
+            _ => false,
+        }
+    }
+
+    pub fn ty(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        Ok(match t.kind() {
+            ty::Bool => "bool".into(),
+            ty::Char => "u32".into(),
+            ty::Int(ty::IntTy::Isize) => "i64".into(),
+            ty::Uint(ty::UintTy::Usize) => "u64".into(),
+            ty::Uint(ty::UintTy::U128) => "rs.U128".into(),
+            ty::Int(ty::IntTy::I128) => return no(span, "i128"),
+            ty::Int(_) | ty::Uint(_) => t.to_string(),
+            ty::Float(ty::FloatTy::F32 | ty::FloatTy::F64) => t.to_string(),
+            ty::Str => "str".into(),
+            ty::Never => "()".into(),
+            ty::Tuple(ts) => {
+                let ts = ts.iter().map(|t| self.ty(t, span)).collect::<R<Vec<_>>>()?;
+                if ts.len() == 1 {
+                    return no(span, "a tuple of one element");
+                }
+                format!("({})", ts.join(", "))
+            }
+            ty::Array(t, n) => {
+                let Some(n) = n.try_to_target_usize(self.tcx) else { return no(span, "array length") };
+                format!("[{}; {n}]", self.ty(*t, span)?)
+            }
+            ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
+            ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
+                ty::Str => "view str".into(),
+                ty::Slice(_) => self.ty(*t, span)?,
+                ty::Ref(_, _, ty::Mutability::Not) => self.ty(*t, span)?,
+                _ if self.by_value(*t) => self.ty(*t, span)?,
+                _ => format!("view {}", self.ty(*t, span)?),
+            },
+            ty::Ref(_, t, ty::Mutability::Mut) => return no(span, format!("`&mut {t}` as a value")),
+            ty::Adt(def, args) if def.did().is_local() => self.local_adt(*def, args)?,
+            ty::Adt(def, args) => self.std_adt(t, *def, args, span)?,
+            _ => return no(span, format!("type `{t}`")),
+        })
+    }
+
+    fn std_adt(&mut self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>, span: Span) -> R<String> {
+        let path = self.tcx.def_path_str(def.did());
+        let one = |tr: &mut Self| tr.ty(args.type_at(0), span);
+        Ok(match path.as_str() {
+            "std::option::Option" => format!("Option<{}>", one(self)?),
+            "std::result::Result" => format!("Result<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
+            "std::string::String" => "str".into(),
+            "std::vec::Vec" => format!("Vec<{}>", one(self)?),
+            "std::collections::VecDeque" => format!("std.VecDeque<{}>", one(self)?),
+            "std::boxed::Box" => match args.type_at(0).kind() {
+                ty::Str => "str".into(),
+                ty::Slice(t) => format!("Vec<{}>", self.ty(*t, span)?),
+                _ => format!("Box<{}>", one(self)?),
+            },
+            "std::ops::Range" => format!("rs.Range<{}>", one(self)?),
+            "std::ops::RangeInclusive" => format!("rs.RangeInclusive<{}>", one(self)?),
+            "std::cmp::Ordering" => "Ordering".into(),
+            "std::cell::Cell" => format!("std.cell.Cell<{}>", one(self)?),
+            "std::num::NonZero" => one(self)?,
+            "std::marker::PhantomData" => "()".into(),
+            "std::fmt::Error" => "rs.FmtError".into(),
+            "std::fmt::Formatter" => "rs.Formatter".into(),
+            "std::num::ParseIntError" => "rs.ParseIntError".into(),
+            "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
+            "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
+            "std::time::Instant" | "std::time::Duration" => "u64".into(),
+            "std::borrow::Cow" if matches!(args.type_at(0).kind(), ty::Str) => "rs.CowStr".into(),
+            "std::convert::Infallible" => "rs.Infallible".into(),
+            "std::collections::BTreeMap" => format!("rs.BTreeMap<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
+            "std::collections::BTreeSet" => format!("rs.BTreeMap<{}, ()>", one(self)?),
+            _ => return no(span, format!("type `{t}`")),
+        })
+    }
+
+    fn local_adt(&mut self, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>) -> R<String> {
+        let args = self.tcx.erase_and_anonymize_regions(args);
+        if let Some(name) = self.types.get(&(def.did(), args)) {
+            return Ok(name.clone());
+        }
+        let tcx = self.tcx;
+        if def.is_union() {
+            return no(tcx.def_span(def.did()), "a union");
+        }
+        if def.destructor(tcx).is_some() {
+            return no(tcx.def_span(def.did()), "a `Drop` implementation");
+        }
+        let mut name = self.base[&def.did()].clone();
+        let mut suffix = String::new();
+        for arg in args.iter() {
+            if let Some(t) = arg.as_type() {
+                suffix.push_str(&format!("_{}", self.short(t)));
+            } else if let Some(c) = arg.as_const() {
+                suffix.push_str(&format!("_{}", self.const_word(c)));
+            }
+        }
+        if !suffix.is_empty() {
+            name = self.unique(format!("{name}{suffix}"));
+        }
+        self.types.insert((def.did(), args), name.clone());
+        let item_span = tcx.def_span(def.did());
+        let mut derives = Vec::new();
+        let this = Ty::new_adt(tcx, def, args);
+        if self.is_copy(this) {
+            derives.push("Copy");
+        }
+        if self.derived_eq(this) {
+            derives.push("Eq");
+            if self.derived_ord(this) {
+                derives.push("Ord");
+            }
+        }
+        let mut text = String::new();
+        if !derives.is_empty() {
+            text.push_str(&format!("@derive({})\n", derives.join(", ")));
+        }
+        let fields = |tr: &mut Self, variant: &ty::VariantDef, sep: &str| -> R<String> {
+            let mut out = Vec::new();
+            for field in &variant.fields {
+                let t = field.ty(tcx, args);
+                let t = tcx.normalize_erasing_regions(tr.env(), t);
+                out.push(format!("{}: {}", field_name(field), tr.ty(t, tcx.def_span(field.did))?));
+            }
+            Ok(out.join(sep))
+        };
+        if def.is_enum() {
+            text.push_str(&format!("pub enum {name} {{\n"));
+            for variant in def.variants() {
+                let variant_name = variant_name(variant);
+                match variant.ctor_kind() {
+                    Some(CtorKind::Const) => text.push_str(&format!("{variant_name}\n")),
+                    Some(CtorKind::Fn) => {
+                        let list = fields(self, variant, "\u{1}")?;
+                        let types: Vec<_> =
+                            list.split('\u{1}').map(|f| f.split_once(": ").unwrap().1.to_owned()).collect();
+                        text.push_str(&format!("{variant_name}({})\n", types.join(", ")));
+                    }
+                    None => text.push_str(&format!("{variant_name} {{ {} }}\n", fields(self, variant, ", ")?)),
+                }
+            }
+            if def.variants().is_empty() {
+                return no(item_span, "an enum without variants");
+            }
+        } else {
+            text.push_str(&format!("pub struct {name} {{\n"));
+            let list = fields(self, def.non_enum_variant(), "\n")?;
+            text.push_str(&list);
+            if !list.is_empty() {
+                text.push('\n');
+            }
+        }
+        text.push_str("}\n");
+        self.type_text.insert(name.clone(), text);
+        Ok(name)
+    }
+
+    /// The local implementation of a trait for `t`, if there is one.
+    pub fn trait_impl(&self, t: Ty<'tcx>, lang: Option<DefId>, other: Option<Ty<'tcx>>) -> Option<DefId> {
+        let trait_id = lang?;
+        let tcx = self.tcx;
+        let method = tcx.associated_items(trait_id).in_definition_order().find(|i| i.is_fn())?.def_id;
+        let mut list: Vec<ty::GenericArg<'tcx>> = vec![t.into()];
+        list.extend(other.map(ty::GenericArg::from));
+        let args = tcx.mk_args(&list);
+        let found = ty::Instance::try_resolve(tcx, self.env(), method, args).ok()??;
+        let parent = tcx.opt_parent(found.def_id())?;
+        matches!(tcx.def_kind(parent), DefKind::Impl { .. }).then_some(parent)
+    }
+
+    /// Whether Blood's `==` on this type means what Rust's does.
+    pub fn derived_eq(&self, t: Ty<'tcx>) -> bool {
+        self.structural(t, self.tcx.lang_items().eq_trait(), true)
+    }
+
+    pub fn derived_ord(&self, t: Ty<'tcx>) -> bool {
+        self.structural(t, self.tcx.get_diagnostic_item(rustc_span::sym::Ord), false)
+    }
+
+    fn structural(&self, t: Ty<'tcx>, tr: Option<DefId>, two: bool) -> bool {
+        match t.kind() {
+            ty::Bool | ty::Char | ty::Str | ty::Uint(_) | ty::Int(_) => true,
+            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.structural(*t, tr, two),
+            ty::Tuple(ts) => ts.iter().all(|t| self.structural(t, tr, two)),
+            ty::Adt(def, args) if def.did().is_local() => {
+                let Some(found) = self.trait_impl(t, tr, two.then_some(t)) else { return false };
+                self.tcx.is_automatically_derived(found)
+                    && def.all_fields().all(|f| {
+                        let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                        // A type that holds itself is as good as the rest of it.
+                        !self.holds(field, *def) && self.structural(field, tr, two)
+                    })
+            }
+            ty::Adt(def, args) => {
+                let path = self.tcx.def_path_str(def.did());
+                match path.as_str() {
+                    "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
+                    "std::option::Option"
+                    | "std::result::Result"
+                    | "std::vec::Vec"
+                    | "std::boxed::Box"
+                    | "std::num::NonZero"
+                    | "std::ops::Range" => {
+                        args.types().filter(|t| !self.adt_is(*t, "Global")).all(|t| self.structural(t, tr, two))
+                    }
+                    "std::marker::PhantomData" | "std::num::ParseIntError" => true,
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn holds(&self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>) -> bool {
+        t.walk().any(|a| a.as_type().is_some_and(|t| matches!(t.kind(), ty::Adt(d, _) if *d == def)))
+    }
+
+    /// A generated function, made once for each key.
+    pub fn helper(&mut self, key: String, name: String, make: impl FnOnce(&mut Self, &str) -> R<FnOut>) -> R<String> {
+        if let Some(name) = self.helpers.get(&key) {
+            return Ok(name.clone());
+        }
+        let name = self.unique(name);
+        self.helpers.insert(key, name.clone());
+        let made = make(self, &name)?;
+        self.fns.push(made);
+        Ok(name)
+    }
+
+    pub fn known_helper(&self, key: &str) -> Option<String> {
+        self.helpers.get(key).cloned()
+    }
+
+    /// Name a helper before its body is written, so that it can call itself.
+    pub fn reserve_helper(&mut self, key: String, name: String) -> String {
+        let name = self.unique(name);
+        self.helpers.insert(key, name.clone());
+        name
+    }
+
+    pub fn run(&mut self) {
+        while let Some((def, args, name)) = self.queue.pop_front() {
+            match crate::exprs::function(self, def, args, &name) {
+                Ok(done) => self.fns.push(done),
+                Err(error) => self.errors.push(error),
+            }
+        }
+    }
+
+    /// The value of a constant as a Blood literal.
+    pub fn valtree(&mut self, value: ty::Value<'tcx>, span: Span) -> R<String> {
+        let t = value.ty;
+        match t.kind() {
+            ty::Bool | ty::Char | ty::Int(_) | ty::Uint(_) => {
+                let bits = value.valtree.to_leaf().to_bits_unchecked();
+                return Ok(self.scalar(t, bits));
+            }
+            ty::Str => {
+                let bytes: Vec<u8> = value.to_branch().iter().map(|b| b.to_leaf().to_u8()).collect();
+                return Ok(quote(std::str::from_utf8(&bytes).map_err(|_| (span, "string constant".to_owned()))?));
+            }
+            ty::Ref(_, inner, _) => {
+                return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
+            }
+            _ => {}
+        }
+        let parts: Vec<ty::Value<'tcx>> = value.to_branch().iter().map(|c| c.to_value()).collect();
+        Ok(match t.kind() {
+            ty::Array(..) | ty::Slice(_) => {
+                format!("[{}]", parts.into_iter().map(|p| self.valtree(p, span)).collect::<R<Vec<_>>>()?.join(", "))
+            }
+            ty::Tuple(ts) if ts.is_empty() => "()".into(),
+            ty::Tuple(_) => {
+                format!("({})", parts.into_iter().map(|p| self.valtree(p, span)).collect::<R<Vec<_>>>()?.join(", "))
+            }
+            ty::Adt(def, _) => {
+                let (index, parts) = if def.is_enum() {
+                    (parts[0].valtree.to_leaf().to_u32() as usize, &parts[1..])
+                } else {
+                    (0, &parts[..])
+                };
+                let texts = parts.iter().map(|p| self.valtree(*p, span)).collect::<R<Vec<_>>>()?;
+                self.construct(
+                    t,
+                    rustc_abi::VariantIdx::from_usize(index),
+                    texts.into_iter().enumerate().collect(),
+                    span,
+                )?
+            }
+            _ => return no(span, format!("constant of type `{t}`")),
+        })
+    }
+
+    pub fn scalar(&self, t: Ty<'tcx>, bits: u128) -> String {
+        match t.kind() {
+            ty::Bool => (bits != 0).to_string(),
+            ty::Char => format!("{bits}u32"),
+            ty::Uint(ty::UintTy::Usize) => format!("{bits}u64"),
+            ty::Uint(ty::UintTy::U128) => format!("rs.U128 {{ hi: {}, lo: {} }}", bits >> 64, bits as u64),
+            ty::Uint(_) => format!("{bits}{t}"),
+            ty::Int(int) => {
+                let width = int.bit_width().unwrap_or(64);
+                let value = ((bits << (128 - width)) as i128) >> (128 - width);
+                let t = if width == 64 { "i64".to_owned() } else { t.to_string() };
+                // The least value has no positive counterpart to negate.
+                if value == -(1i128 << (width - 1)) { format!("std.{t}.MIN") } else { format!("{value}{t}") }
+            }
+            _ => bits.to_string(),
+        }
+    }
+
+    /// A struct, tuple struct or enum value from the texts of its fields.
+    pub fn construct(
+        &mut self,
+        t: Ty<'tcx>,
+        index: rustc_abi::VariantIdx,
+        fields: Vec<(usize, String)>,
+        span: Span,
+    ) -> R<String> {
+        let ty::Adt(def, _) = t.kind() else { return no(span, "constructor") };
+        let path = self.tcx.def_path_str(def.did());
+        let variant = def.variant(index);
+        let mut values = fields.clone();
+        values.sort_by_key(|f| f.0);
+        if path == "std::num::NonZero" {
+            return Ok(values.remove(0).1);
+        }
+        if path == "std::marker::PhantomData" {
+            return Ok("()".into());
+        }
+        let name = self.ty(t, span)?;
+        if def.is_enum() {
+            let name =
+                if path == "std::option::Option" || path == "std::result::Result" { String::new() } else { name };
+            let head = format!("{name}.{}", variant_name(variant));
+            return Ok(match variant.ctor_kind() {
+                Some(CtorKind::Const) => head,
+                Some(CtorKind::Fn) => {
+                    format!("{head}({})", values.into_iter().map(|v| v.1).collect::<Vec<_>>().join(", "))
+                }
+                None => format!("{head} {{ {} }}", self.fields(variant, fields)),
+            });
+        }
+        if !def.did().is_local()
+            && !path.starts_with("std::ops::Range")
+            && !matches!(path.as_str(), "std::fmt::Error" | "std::string::String")
+        {
+            return no(span, format!("a constructor of `{path}`"));
+        }
+        if fields.is_empty() {
+            Ok(format!("{name} {{}}"))
+        } else {
+            Ok(format!("{name} {{ {} }}", self.fields(variant, fields)))
+        }
+    }
+
+    fn fields(&self, variant: &ty::VariantDef, fields: Vec<(usize, String)>) -> String {
+        fields
+            .into_iter()
+            .map(|(i, v)| format!("{}: {v}", field_name(&variant.fields[rustc_abi::FieldIdx::from_usize(i)])))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// A named constant: a Blood `const` for a plain item, a literal otherwise.
+    /// `None` if its type has no constant form, so that its body is used instead.
+    pub fn constant(&mut self, def: DefId, args: GenericArgsRef<'tcx>, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let plain = def.is_local() && !args.has_non_region_param() && self.base.contains_key(&def);
+        if plain && let Some(known) = self.constant_names.get(&def) {
+            return Ok(known.clone());
+        }
+        let tcx = self.tcx;
+        let args = tcx.erase_and_anonymize_regions(args);
+        let instance = match ty::Instance::try_resolve(tcx, self.env(), def, args) {
+            Ok(Some(instance)) => instance,
+            _ => return no(span, "an unresolved constant"),
+        };
+        let id = rustc_middle::mir::interpret::GlobalId { instance, promoted: None };
+        let value = match tcx.const_eval_global_id_for_typeck(self.env(), id, span) {
+            Ok(Ok(tree)) => Some(ty::Value { ty: t, valtree: tree }),
+            _ => None,
+        };
+        let text = match value {
+            Some(value) => self.valtree(value, span)?,
+            None => {
+                if plain {
+                    self.constant_names.insert(def, None);
+                }
+                return Ok(None);
+            }
+        };
+        if !plain {
+            return Ok(Some(text));
+        }
+        let name = self.base[&def].clone();
+        let shown = match t.kind() {
+            // A slice constant needs its length to be stored as an array.
+            ty::Ref(_, inner, _) if inner.is_slice() => {
+                let ty::Slice(item) = inner.kind() else { unreachable!() };
+                let len = value.unwrap().to_branch().len();
+                format!("[{}; {len}]", self.ty(*item, span)?)
+            }
+            _ => self.ty(t, span)?,
+        };
+        self.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&text)));
+        self.constant_names.insert(def, Some(name.clone()));
+        Ok(Some(name))
+    }
+
+    /// Who needs a service: a function that uses one, and its callers.
+    fn spread_needs(&mut self) {
+        let index: HashMap<String, usize> = self.fns.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
+        loop {
+            let mut changed = false;
+            for i in 0..self.fns.len() {
+                let more: BTreeSet<_> = self.fns[i]
+                    .calls
+                    .iter()
+                    .filter_map(|c| index.get(c))
+                    .flat_map(|&j| self.fns[j].needs.iter().copied())
+                    .collect();
+                for need in more {
+                    changed |= self.fns[i].needs.insert(need);
+                }
+            }
+            if !changed {
+                return;
+            }
+        }
+    }
+
+    pub fn finish(&mut self) -> String {
+        self.spread_needs();
+        let mut text =
+            format!("// Translated from Rust by tools/rust-to-blood. Do not edit.\nnamespace {}\n\n", self.package);
+        for constant in self.constants.values() {
+            text.push_str(constant);
+        }
+        for def in self.type_text.values() {
+            text.push('\n');
+            text.push_str(def);
+        }
+        for f in &self.fns {
+            let needs = needs(&f.needs);
+            text.push_str(&format!("\n{}{}{needs} {}\n", f.head, f.result, f.body));
+        }
+        indent(&text)
+    }
+
+    pub fn main(&self, tests: &[(String, String)], benches: &[(String, String)]) -> String {
+        let mut text =
+            format!("// Runs one test or benchmark by name.\nnamespace {}\n\npub fn main() -> u8 {{\n", self.package);
+        text.push_str(
+            "provide { std.sys.Host } {\nlet args = std.os.args()\nif args.len() == 0 { return 2 }\nmatch args[0] {\n",
+        );
+        for (path, function) in tests.iter().chain(benches) {
+            text.push_str(&format!("{} => {function}()\n", quote(path)));
+        }
+        text.push_str("_ => { return 2 }\n}\n}\n0\n}\n");
+        indent(&text)
+    }
+}
+
+pub fn needs(needs: &BTreeSet<&'static str>) -> String {
+    if needs.is_empty() {
+        String::new()
+    } else {
+        format!(" needs {{ {} }}", needs.iter().copied().collect::<Vec<_>>().join(", "))
+    }
+}
+
+fn camel(path: &str) -> String {
+    path.split('_').map(|p| p[..1].to_uppercase() + &p[1..]).collect()
+}
+
+pub fn field_name(field: &ty::FieldDef) -> String {
+    let name = field.name.to_string();
+    if name.starts_with(|c: char| c.is_ascii_digit()) { format!("f{name}") } else { safe(&name) }
+}
+
+pub fn variant_name(variant: &ty::VariantDef) -> String {
+    variant.name.to_string()
+}
+
+/// A Blood string literal.
+pub fn quote(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '$' => out.push_str("$$"),
+            '\0' => out.push_str("\\0"),
+            c if (c as u32) < 32 || c as u32 == 127 => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A number without its type, where the place already gives one.
+pub fn unsuffixed(text: &str) -> String {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
+    let suffix = &digits[end..];
+    let int = matches!(suffix, "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64");
+    if end > 0 && int { text[..text.len() - suffix.len()].to_owned() } else { text.to_owned() }
+}
+
+/// Indent by bracket depth. String literals never span lines.
+fn indent(text: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            out.push('\n');
+            continue;
+        }
+        let (mut low, mut level) = (0isize, 0isize);
+        let mut quoted = false;
+        let mut chars = line.chars();
+        let mut previous = ' ';
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' if quoted => {
+                    chars.next();
+                }
+                '"' => quoted = !quoted,
+                '/' if !quoted && previous == '/' => break,
+                '{' | '(' | '[' if !quoted => level += 1,
+                '}' | ')' | ']' if !quoted => {
+                    level -= 1;
+                    low = low.min(level);
+                }
+                _ => {}
+            }
+            previous = c;
+        }
+        let shown = depth.saturating_add_signed(low);
+        out.push_str(&"    ".repeat(shown));
+        out.push_str(line);
+        out.push('\n');
+        depth = depth.saturating_add_signed(level);
+    }
+    out
+}

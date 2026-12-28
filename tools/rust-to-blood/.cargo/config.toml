@@ -1,0 +1,6 @@
+[env]
+# rustc_private on the stable release that Bald pins.
+RUSTC_BOOTSTRAP = "1"
+
+[build]
+rustflags = ["-Cprefer-dynamic"]

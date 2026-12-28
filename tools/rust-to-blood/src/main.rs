@@ -1,0 +1,204 @@
+//! Translate one Bald crate to a Blood package. See DESIGN.md.
+//!
+//! `rust-to-blood CRATE_DIR OUT_DIR`
+#![feature(rustc_private)]
+
+extern crate rustc_abi;
+extern crate rustc_ast;
+extern crate rustc_attr_ir;
+extern crate rustc_driver;
+extern crate rustc_hir;
+extern crate rustc_interface;
+extern crate rustc_middle;
+extern crate rustc_span;
+
+mod exprs;
+mod fmt;
+mod ints;
+mod iters;
+mod models;
+mod pats;
+mod tr;
+
+use rustc_attr_ir::AttributeKind;
+use rustc_driver::{Callbacks, Compilation};
+use rustc_hir::def::DefKind;
+use rustc_middle::ty::TyCtxt;
+use std::path::{Path, PathBuf};
+
+const RUNTIME: &str = include_str!("../runtime/rs.blood");
+
+struct Translate {
+    package: String,
+    out: PathBuf,
+    refused: usize,
+}
+
+struct Test {
+    path: String,
+    function: String,
+    expected: Option<Option<String>>,
+    ignored: bool,
+}
+
+impl Callbacks for Translate {
+    fn after_analysis<'tcx>(&mut self, _: &rustc_interface::interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
+        let mut tr = tr::Tr::new(tcx, self.package.clone());
+        let mut tests = Vec::new();
+        let mut benches = Vec::new();
+        for id in tcx.hir_crate_items(()).definitions() {
+            if tcx.def_kind(id) != DefKind::Fn {
+                continue;
+            }
+            let path = tcx.def_path_str(id.to_def_id());
+            if path.starts_with("bench_") && path.ends_with("::main") {
+                benches.push((path, id));
+            }
+        }
+        for (path, id) in test_functions(tcx) {
+            let expected = rustc_attr_ir::find_attr!(tcx, id, AttributeKind::ShouldPanic { reason, .. } => reason.map(|r| r.to_string()));
+            let ignored = rustc_attr_ir::find_attr!(tcx, id, AttributeKind::Ignore { .. });
+            tests.push(Test { path, function: tr.root(id), expected, ignored });
+        }
+        let benches: Vec<_> = benches.into_iter().map(|(path, id)| (path, tr.root(id))).collect();
+        tr.public_roots();
+        tr.run();
+        self.refused = tr.errors.len();
+        let mut seen = std::collections::BTreeSet::new();
+        for (span, message) in &tr.errors {
+            let at = tcx.sess.source_map().span_to_diagnostic_string(*span);
+            if seen.insert(format!("{at}: unsupported: {message}")) {
+                eprintln!("{at}: unsupported: {message}");
+            }
+        }
+        let library = tr.finish();
+        let src = self.out.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let name = self.package.clone();
+        write(&self.out.join("package.blood"), &format!("Package {{ name: \"{name}\", entry: \"{name}.main\" }}\n"));
+        write(&src.join("rs.blood"), RUNTIME);
+        write(&src.join("lib.blood"), &library);
+        write(
+            &src.join("main.blood"),
+            &tr.main(&tests.iter().map(|t| (t.path.clone(), t.function.clone())).collect::<Vec<_>>(), &benches),
+        );
+        let list: String = tests
+            .iter()
+            .map(|t| {
+                let expected = match &t.expected {
+                    None => "-".to_owned(),
+                    Some(reason) => format!("panic:{}", reason.clone().unwrap_or_default()),
+                };
+                format!("{}\t{}\t{}\n", t.path, if t.ignored { "ignored" } else { "run" }, expected)
+            })
+            .collect();
+        write(&self.out.join("tests.tsv"), &list);
+        write(&self.out.join("refused.txt"), &seen.into_iter().map(|line| line + "\n").collect::<String>());
+        Compilation::Stop
+    }
+}
+
+/// The functions that the test harness was given, in source order.
+fn test_functions(tcx: TyCtxt<'_>) -> Vec<(String, rustc_span::def_id::LocalDefId)> {
+    let mut markers = std::collections::BTreeSet::new();
+    for id in tcx.hir_crate_items(()).definitions() {
+        if let Some(name) = rustc_attr_ir::find_attr!(tcx, id, AttributeKind::RustcTestMarker(name) => *name) {
+            markers.insert(name.to_string());
+        }
+    }
+    let mut found = Vec::new();
+    for id in tcx.hir_crate_items(()).definitions() {
+        if tcx.def_kind(id) == DefKind::Fn {
+            let path = tcx.def_path_str(id.to_def_id());
+            if markers.contains(&path) {
+                found.push((path, id));
+            }
+        }
+    }
+    found
+}
+
+fn write(path: &Path, text: &str) {
+    std::fs::write(path, text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
+fn rust_files(directory: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "rs"))
+        .collect();
+    files.sort();
+    files
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let [_, krate, out, extra @ ..] = &args[..] else {
+        eprintln!("usage: rust-to-blood CRATE_DIR OUT_DIR [RUSTC_ARG...]");
+        std::process::exit(2);
+    };
+    let krate = std::fs::canonicalize(krate).unwrap();
+    let out = PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let package = krate.file_name().unwrap().to_str().unwrap().replace('-', "_");
+
+    // One root for the library, its integration tests and its benchmarks.
+    let library = krate.join("src/lib.rs");
+    let source = std::fs::read_to_string(&library).unwrap();
+    let mut root = source;
+    root.push_str(&format!("\nextern crate self as {package};\n"));
+    for (kind, directory) in [("it", "tests"), ("bench", "benches")] {
+        for file in rust_files(&krate.join(directory)) {
+            let stem = file.file_stem().unwrap().to_str().unwrap().replace('-', "_");
+            root.push_str(&format!("#[path = {:?}] #[allow(warnings)] mod {kind}_{stem};\n", file.to_str().unwrap()));
+        }
+    }
+    let input = krate.join("src/lib.rs");
+    let mut rustc: Vec<String> =
+        ["rust-to-blood", "--edition=2024", "--test", "--cap-lints=allow", "-Zno-steal-thir", "-Copt-level=3"]
+            .map(str::to_owned)
+            .to_vec();
+    rustc.extend(["--crate-name".to_owned(), package.clone(), input.to_str().unwrap().to_owned()]);
+    rustc.push("-Zcrate-attr=allow(warnings)".to_owned());
+    rustc.extend(extra.iter().cloned());
+    // SAFETY: no other thread runs yet.
+    unsafe {
+        std::env::set_var("CARGO_MANIFEST_DIR", &krate);
+        std::env::set_var("CARGO_PKG_NAME", krate.file_name().unwrap());
+    }
+    struct Files {
+        root: PathBuf,
+        text: String,
+    }
+    impl rustc_span::source_map::FileLoader for Files {
+        fn file_exists(&self, path: &Path) -> bool {
+            path.exists()
+        }
+        fn read_file(&self, path: &Path) -> std::io::Result<String> {
+            if path == self.root { Ok(self.text.clone()) } else { std::fs::read_to_string(path) }
+        }
+        fn read_binary_file(&self, path: &Path) -> std::io::Result<std::sync::Arc<[u8]>> {
+            std::fs::read(path).map(Into::into)
+        }
+        fn current_directory(&self) -> std::io::Result<PathBuf> {
+            std::env::current_dir()
+        }
+    }
+    struct Driver(Translate, Option<Files>);
+    impl Callbacks for Driver {
+        fn config(&mut self, config: &mut rustc_interface::interface::Config) {
+            config.file_loader = self.1.take().map(|files| Box::new(files) as _);
+        }
+        fn after_analysis<'tcx>(&mut self, c: &rustc_interface::interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
+            self.0.after_analysis(c, tcx)
+        }
+    }
+    let mut driver = Driver(Translate { package, out, refused: 0 }, Some(Files { root: input, text: root }));
+    rustc_driver::run_compiler(&rustc, &mut driver);
+    if driver.0.refused != 0 {
+        eprintln!("refused {} constructs", driver.0.refused);
+        std::process::exit(1);
+    }
+}

@@ -1,0 +1,5 @@
+[toolchain]
+# Bald's own version, plus the compiler's libraries.
+channel = "1.100.0"
+profile = "minimal"
+components = ["clippy", "rustfmt", "rustc-dev", "rust-src", "llvm-tools"]

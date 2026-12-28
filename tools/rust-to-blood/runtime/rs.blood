@@ -1,0 +1,948 @@
+// What translated programs need beside Blood's std. Written for
+// tools/rust-to-blood under Bald's MIT licence.
+namespace rs
+
+/// End the process as a Rust panic does, with its message on stderr.
+@cold
+pub fn panic<T>(message: str) -> T {
+    provide { std.test.RecordAsserts } {
+        assert message == "\0"
+    }
+    panic<T>(message)
+}
+
+/// Stands where Rust has a value that control never reaches.
+@cold
+pub fn unreachable<T>() -> T {
+    panic<T>("reached a place that Rust never reaches")
+}
+
+pub struct FmtError {}
+
+@derive(Copy, Eq)
+pub enum ParseIntError {
+    Empty
+    InvalidDigit
+    PosOverflow
+    NegOverflow
+    Zero
+}
+
+@derive(Copy, Eq)
+pub struct TryFromIntError {}
+
+@derive(Copy, Eq)
+pub struct TryFromSliceError {}
+
+@derive(Copy, Eq)
+pub struct Range<T> {
+    start: T
+    end: T
+}
+
+@derive(Copy, Eq)
+pub struct RangeInclusive<T> {
+    start: T
+    end: T
+    open: bool
+}
+
+@inline
+pub fn min_u64(a: u64, b: u64) -> u64 {
+    if b < a { b } else { a }
+}
+
+@inline
+pub fn max_u64(a: u64, b: u64) -> u64 {
+    if a > b { a } else { b }
+}
+
+/// One past an inclusive end.
+@inline
+pub fn after(end: u64) -> u64 {
+    if end == std.u64.MAX { panic<()>("attempted to index slice up to maximum usize") }
+    end + 1
+}
+
+@inline
+pub fn chunk_count(len: u64, size: u64) -> u64 {
+    if len == 0 { 0 } else { (len - 1) / size + 1 }
+}
+
+@inline
+pub fn window_count(len: u64, size: u64) -> u64 {
+    if len < size { 0 } else { len - size + 1 }
+}
+
+@inline
+pub fn bit(b: bool) -> u8 {
+    if b { 1 } else { 0 }
+}
+
+// The operators `&`, `|` and `^` on bool evaluate both sides.
+
+@inline
+pub fn and(a: bool, b: bool) -> bool {
+    if a { b } else { false }
+}
+
+@inline
+pub fn or(a: bool, b: bool) -> bool {
+    if a { true } else { b }
+}
+
+@inline
+pub fn xor(a: bool, b: bool) -> bool {
+    a != b
+}
+
+@inline
+pub fn taken<T>(move value: Option<T>) -> T {
+    match move value {
+        .Some(v) => v
+        .None => { unreachable<T>() }
+    }
+}
+
+@inline
+pub fn unwrap<T>(move value: Option<T>) -> T {
+    match move value {
+        .Some(v) => v
+        .None => { panic<T>("called `Option::unwrap()` on a `None` value") }
+    }
+}
+
+@inline
+pub fn expect<T>(move value: Option<T>, message: str) -> T {
+    match move value {
+        .Some(v) => v
+        .None => { panic<T>(message) }
+    }
+}
+
+// Slices and vectors
+
+@inline
+pub fn extend<T: std.Clone>(mut v: Vec<T>, xs: [T]) {
+    v.reserve(xs.len())
+    for x in xs {
+        v.push(x.clone())
+    }
+}
+
+@inline
+pub fn extend_copy<T: std.Copy + std.Clone>(mut v: Vec<T>, xs: [T]) {
+    v.reserve(xs.len())
+    for x in xs {
+        v.push(x.clone())
+    }
+}
+
+pub fn copy_from<T: std.Copy>(mut to: [T], from: [T]) {
+    if to.len() != from.len() {
+        panic<()>("copy_from_slice: source slice length (${from.len()}) does not match destination slice length (${to.len()})")
+    }
+    for i in 0..from.len() {
+        to[i] = from[i]
+    }
+}
+
+pub fn resize<T: std.Copy>(mut v: Vec<T>, len: u64, x: T) {
+    if len <= v.len() {
+        v.truncate(len)
+    } else {
+        v.reserve(len - v.len())
+        while v.len() < len {
+            v.push(x)
+        }
+    }
+}
+
+pub fn repeated<T: std.Clone>(x: T, n: u64) -> Vec<T> {
+    let v: Vec<T> = Vec.with_capacity(n)
+    for _i in 0..n {
+        v.push(x.clone())
+    }
+    v
+}
+
+pub fn reverse<T>(mut xs: [T]) {
+    let i: u64 = 0
+    let n = xs.len()
+    while i < n / 2 {
+        std.slice.swap(mut xs, i, n - 1 - i)
+        i += 1
+    }
+}
+
+pub fn contains<T: std.Eq>(xs: [T], x: T) -> bool {
+    for y in xs {
+        if y == x { return true }
+    }
+    false
+}
+
+pub fn starts_with<T: std.Eq>(xs: [T], ys: [T]) -> bool {
+    ys.len() <= xs.len() && xs[0..ys.len()] == ys
+}
+
+pub fn ends_with<T: std.Eq>(xs: [T], ys: [T]) -> bool {
+    ys.len() <= xs.len() && xs[xs.len() - ys.len()..xs.len()] == ys
+}
+
+pub fn remove<T>(mut v: Vec<T>, i: u64) -> T {
+    if i >= v.len() { panic<()>("removal index (is $i) should be < len (is ${v.len()})") }
+    taken(v.try_remove(i))
+}
+
+pub fn swap_remove<T>(mut v: Vec<T>, i: u64) -> T {
+    if i >= v.len() { panic<()>("swap_remove index (is $i) should be < len (is ${v.len()})") }
+    taken((try v.swap_remove(i)).ok())
+}
+
+pub fn insert<T>(mut v: Vec<T>, i: u64, move x: T) {
+    if i > v.len() { panic<()>("insertion index (is $i) should be <= len (is ${v.len()})") }
+    let _ = (try v.insert(i, move x)).ok()
+}
+
+/// Remove `v[from..to]` and return it.
+pub fn drain<T>(mut v: Vec<T>, from: u64, to: u64) -> Vec<T> {
+    if from > to { panic<()>("slice index starts at $from but ends at $to") }
+    if to > v.len() { panic<()>("range end index $to out of range for slice of length ${v.len()}") }
+    let kept: Vec<T> = Vec.with_capacity(v.len() - (to - from))
+    let out: Vec<T> = Vec.with_capacity(to - from)
+    let i: u64 = 0
+    for x in move v {
+        if i >= from && i < to { out.push(x) } else { kept.push(x) }
+        i += 1
+    }
+    v = move kept
+    out
+}
+
+pub fn slice_split<T>(xs: [T], separator: T -> bool) -> Vec<[T]> {
+    let out: Vec<[T]> = []
+    let start: u64 = 0
+    for i in 0..xs.len() {
+        if separator(xs[i]) {
+            let part: [T] = xs[start..i]
+            out.push(part)
+            start = i + 1
+        }
+    }
+    let part: [T] = xs[start..xs.len()]
+    out.push(part)
+    out
+}
+
+// An ordered map: sorted keys beside their values.
+
+pub struct BTreeMap<K, V> {
+    keys: Vec<K>
+    values: Vec<V>
+}
+
+pub fn BTreeMap.new<K, V>() -> BTreeMap<K, V> {
+    BTreeMap { keys: [], values: [] }
+}
+
+pub fn BTreeMap.at<K: std.Ord, V>(m: BTreeMap<K, V>, k: K) -> (u64, bool) {
+    let low: u64 = 0
+    let high: u64 = m.keys.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if m.keys[middle] < k { low = middle + 1 } else { high = middle }
+    }
+    (low, low < m.keys.len() && m.keys[low] == k)
+}
+
+pub fn BTreeMap.insert<K: std.Ord + std.Storable, V: std.Storable>(mut m: BTreeMap<K, V>, move k: K, move v: V) -> Option<V> {
+    let (i, found) = BTreeMap.at(m, k)
+    if found {
+        return .Some(std.mem.replace(mut m.values[i], move v))
+    }
+    insert(mut m.keys, i, move k)
+    insert(mut m.values, i, move v)
+    .None
+}
+
+// Text. A Rust char is its code point in a u32.
+
+@inline
+pub fn char_len(c: u32) -> u64 {
+    if c < 0x80 { 1 } else if c < 0x800 { 2 } else if c < 0x10000 { 3 } else { 4 }
+}
+
+@inline
+pub fn bytes(s: str) -> [u8] {
+    s
+}
+
+pub fn bool_text(b: bool) -> str {
+    if b { "true" } else { "false" }
+}
+
+pub fn ordering_text(o: Ordering) -> str {
+    match o {
+        .Less => "Less"
+        .Equal => "Equal"
+        .Greater => "Greater"
+    }
+}
+
+/// The `White_Space` property.
+pub fn is_whitespace(c: u32) -> bool {
+    c == 32 || (c >= 9 && c <= 13) || (c > 127 && (c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000))
+}
+
+/// The first place in `s` at or after `from` where `needle` starts.
+pub fn find(s: str, needle: str, from: u64) -> Option<u64> {
+    (try std.text.find_from(s, needle, from)).ok()
+}
+
+pub fn find_char(s: str, from: u64, wanted: u32 -> bool) -> Option<u64> {
+    let at = from
+    while at < s.len() {
+        let c = std.text.scalar_at(s, at)
+        if wanted(c) { return .Some(at) }
+        at += char_len(c)
+    }
+    .None
+}
+
+pub fn rfind_char(s: str, wanted: u32 -> bool) -> Option<u64> {
+    let at = s.len()
+    while at > 0 {
+        at = std.text.char_start_before(s, at)
+        if wanted(std.text.scalar_at(s, at)) { return .Some(at) }
+    }
+    .None
+}
+
+pub fn trim_start_at(s: str, cut: u32 -> bool) -> u64 {
+    let at: u64 = 0
+    while at < s.len() {
+        let c = std.text.scalar_at(s, at)
+        if !cut(c) { return at }
+        at += char_len(c)
+    }
+    at
+}
+
+pub fn trim_end_at(s: str, from: u64, cut: u32 -> bool) -> u64 {
+    let at = s.len()
+    while at > from {
+        let before = std.text.char_start_before(s, at)
+        if !cut(std.text.scalar_at(s, before)) { return at }
+        at = before
+    }
+    at
+}
+
+pub fn lines(s: view str) -> Vec<view str> {
+    let out: Vec<view str> = []
+    let from: u64 = 0
+    while from < s.len() {
+        let end = s.len()
+        let next = s.len()
+        if find(s, "\n", from) is .Some(at) {
+            end = at
+            next = at + 1
+            if end > from && s[end - 1] == 13 { end -= 1 }
+        }
+        let part: view str = s[from..end]
+        out.push(part)
+        from = next
+    }
+    out
+}
+
+pub fn words(s: view str) -> Vec<view str> {
+    let out: Vec<view str> = []
+    let from: u64 = 0
+    while from < s.len() {
+        let end = find_char(s, from, { (c: u32) -> bool => is_whitespace(c) }) ?? s.len()
+        if end > from {
+            let part: view str = s[from..end]
+            out.push(part)
+        }
+        from = if end < s.len() { end + char_len(std.text.scalar_at(s, end)) } else { end }
+    }
+    out
+}
+
+pub fn ascii_words(s: view str) -> Vec<view str> {
+    let out: Vec<view str> = []
+    let from: u64 = 0
+    while from < s.len() {
+        let end = find_char(s, from, { (c: u32) -> bool => c == 32 || c == 9 || c == 10 || c == 12 || c == 13 }) ?? s.len()
+        if end > from {
+            let part: view str = s[from..end]
+            out.push(part)
+        }
+        from = end + 1
+    }
+    out
+}
+
+/// `split` by a text that is not empty.
+pub fn split(s: view str, separator: str, limit: u64) -> Vec<view str> {
+    if separator.len() == 0 { panic<()>("splitting by an empty text is not translated") }
+    let out: Vec<view str> = []
+    if limit == 0 { return out }
+    let from: u64 = 0
+    while out.len() + 1 < limit {
+        let .Some(at) = find(s, separator, from) else { break }
+        let part: view str = s[from..at]
+        out.push(part)
+        from = at + separator.len()
+    }
+    let part: view str = s[from..s.len()]
+    out.push(part)
+    out
+}
+
+/// `split` by a test on chars.
+pub fn split_by(s: view str, separator: u32 -> bool, limit: u64) -> Vec<view str> {
+    let out: Vec<view str> = []
+    if limit == 0 { return out }
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < s.len() && out.len() + 1 < limit {
+        let c = std.text.scalar_at(s, at)
+        if separator(c) {
+            let part: view str = s[from..at]
+            out.push(part)
+            from = at + char_len(c)
+        }
+        at += char_len(c)
+    }
+    let part: view str = s[from..s.len()]
+    out.push(part)
+    out
+}
+
+@derive(Eq)
+pub enum CowStr {
+    Borrowed(str)
+    Owned(str)
+}
+
+pub fn CowStr.view(c: CowStr) -> view str {
+    match c {
+        .Borrowed(s) => s
+        .Owned(s) => s
+    }
+}
+
+// Numbers as text
+
+fn digit(c: u8) -> u64 {
+    if c >= 48 && c <= 57 { (c - 48).to_u64() } else if c >= 97 && c <= 122 { (c - 87).to_u64() } else if c >= 65 && c <= 90 { (c - 55).to_u64() } else { 99 }
+}
+
+/// Sign and magnitude, by Rust's rules. `limit` is the greatest value.
+@overflow(wrap)
+fn parse(s: str, radix: u64, limit: u64, signed: bool) -> (Option<ParseIntError>, bool, u64) {
+    let b: [u8] = s
+    if b.len() == 0 { return (.Some(.Empty), false, 0) }
+    let at: u64 = 0
+    let minus = false
+    if b[0] == 43 || (b[0] == 45 && signed) {
+        if b.len() == 1 { return (.Some(.InvalidDigit), false, 0) }
+        minus = b[0] == 45
+        at = 1
+    }
+    let most = if minus { limit + 1 } else { limit }
+    let n: u64 = 0
+    while at < b.len() {
+        let d = digit(b[at])
+        if d >= radix { return (.Some(.InvalidDigit), minus, 0) }
+        if n > (most - d) / radix || (d > most) {
+            let kind: ParseIntError = if minus { .NegOverflow } else { .PosOverflow }
+            return (.Some(kind), minus, 0)
+        }
+        n = n * radix + d
+        at += 1
+    }
+    (.None, minus, n)
+}
+
+pub fn parse_digits(s: str, radix: u64, limit: u64, signed: bool) -> Result<(bool, u64), ParseIntError> {
+    let (error, minus, n) = parse(s, radix, limit, signed)
+    if error is .Some(e) { .Err(e) } else { .Ok((minus, n)) }
+}
+
+pub fn parse_error(s: str, radix: u64, limit: u64, signed: bool) -> ParseIntError {
+    parse(s, radix, limit, signed).0 ?? .Empty
+}
+
+pub fn ParseIntError.text(e: ParseIntError) -> str {
+    match e {
+        .Empty => "cannot parse integer from empty string"
+        .InvalidDigit => "invalid digit found in string"
+        .PosOverflow => "number too large to fit in target type"
+        .NegOverflow => "number too small to fit in target type"
+        .Zero => "number would be zero for non-zero type"
+    }
+}
+
+pub fn ParseIntError.debug(mut out: str, e: ParseIntError) {
+    let kind = match e {
+        .Empty => "Empty"
+        .InvalidDigit => "InvalidDigit"
+        .PosOverflow => "PosOverflow"
+        .NegOverflow => "NegOverflow"
+        .Zero => "Zero"
+    }
+    std.text.push(mut out, "ParseIntError { kind: ")
+    std.text.push(mut out, kind)
+    std.text.push(mut out, " }")
+}
+
+@overflow(wrap)
+pub fn magnitude(x: i64) -> u64 {
+    if x < 0 { (-x).to_u64() } else { x.to_u64() }
+}
+
+pub fn digits(x: u64, radix: u64, upper: bool) -> str {
+    let reversed: Vec<u8> = []
+    let left = x
+    loop {
+        let d = (left % radix).to_u8()
+        reversed.push(if d < 10 { 48 + d } else if upper { 55 + d } else { 87 + d })
+        left /= radix
+        if left == 0 { break }
+    }
+    let out: str = ""
+    let i = reversed.len()
+    while i > 0 {
+        i -= 1
+        std.text.push_byte(mut out, reversed[i])
+    }
+    out
+}
+
+// Format specifications
+
+@derive(Copy)
+pub struct Spec {
+    fill: u32
+    align: u8
+    plus: bool
+    alternate: bool
+    zero: bool
+    width: u64
+    precision: Option<u64>
+}
+
+pub struct Formatter {
+    out: str
+    spec: Spec
+}
+
+pub fn Formatter.new(spec: Spec) -> Formatter {
+    Formatter { out: "", spec: spec }
+}
+
+fn push_fill(mut out: str, fill: u32, n: u64) {
+    for _i in 0..n {
+        std.text.push_scalar(mut out, fill)
+    }
+}
+
+/// Append `s` with the padding that is left of `width`. Align 3 means `missing`.
+fn push_aligned(mut out: str, s: str, spec: Spec, missing: u8) {
+    let count = std.text.char_count(s)
+    if count >= spec.width {
+        std.text.push(mut out, s)
+        return
+    }
+    let room = spec.width - count
+    let align = if spec.align == 3 { missing } else { spec.align }
+    let before = if align == 0 { 0 } else if align == 1 { room } else { room / 2 }
+    push_fill(mut out, spec.fill, before)
+    std.text.push(mut out, s)
+    push_fill(mut out, spec.fill, room - before)
+}
+
+/// A text: the precision cuts it, and it stands on the left.
+pub fn push_padded(mut out: str, s: str, spec: Spec) {
+    if spec.precision is .Some(most) && std.text.char_count(s) > most {
+        let at: u64 = 0
+        for _i in 0..most {
+            at += char_len(std.text.scalar_at(s, at))
+        }
+        push_aligned(mut out, s[0..at], spec, 0)
+        return
+    }
+    push_aligned(mut out, s, spec, 0)
+}
+
+pub fn push_number(mut out: str, minus: bool, digits: str, prefix: str, spec: Spec) {
+    let head: str = if minus { "-" } else if spec.plus { "+" } else { "" }
+    if spec.alternate { std.text.push(mut head, prefix) }
+    if spec.zero {
+        std.text.push(mut out, head)
+        let used = head.len() + digits.len()
+        if used < spec.width { push_fill(mut out, 48, spec.width - used) }
+        std.text.push(mut out, digits)
+        return
+    }
+    std.text.push(mut head, digits)
+    push_aligned(mut out, head, spec, 1)
+}
+
+fn push_escaped(mut out: str, c: u32, quote: u32) {
+    if c == 9 {
+        std.text.push(mut out, "\\t")
+    } else if c == 13 {
+        std.text.push(mut out, "\\r")
+    } else if c == 10 {
+        std.text.push(mut out, "\\n")
+    } else if c == 0 {
+        std.text.push(mut out, "\\0")
+    } else if c == 92 || c == quote {
+        std.text.push(mut out, "\\")
+        std.text.push_scalar(mut out, c)
+    } else if c < 32 || c == 127 {
+        std.text.push(mut out, "\\u{")
+        std.text.push(mut out, digits(c.to_u64(), 16, false))
+        std.text.push(mut out, "}")
+    } else if c < 127 {
+        std.text.push_scalar(mut out, c)
+    } else {
+        // Rust decides by Unicode tables whether to escape these.
+        panic<()>("Debug of a text that is not ASCII is not translated")
+    }
+}
+
+pub fn push_debug(mut out: str, s: str) {
+    std.text.push(mut out, "\"")
+    let at: u64 = 0
+    while at < s.len() {
+        let c = std.text.scalar_at(s, at)
+        push_escaped(mut out, c, 34)
+        at += char_len(c)
+    }
+    std.text.push(mut out, "\"")
+}
+
+pub fn push_debug_char(mut out: str, c: u32) {
+    std.text.push(mut out, "'")
+    push_escaped(mut out, c, 39)
+    std.text.push(mut out, "'")
+}
+
+/// A field of `{:#?}`: every line one step to the right, and a comma.
+pub fn push_indented(mut out: str, label: str, part: str) {
+    std.text.push(mut out, "    ")
+    std.text.push(mut out, label)
+    let from: u64 = 0
+    while find(part, "\n", from) is .Some(at) {
+        std.text.push(mut out, part[from..at + 1])
+        std.text.push(mut out, "    ")
+        from = at + 1
+    }
+    std.text.push(mut out, part[from..part.len()])
+    std.text.push(mut out, ",\n")
+}
+
+pub fn print(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(s) catch { _ => () }
+}
+
+pub fn eprint(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_err_bytes(s) catch { _ => () }
+}
+
+// 128 bits
+
+@derive(Copy, Eq, Ord)
+pub struct U128 {
+    hi: u64
+    lo: u64
+}
+
+@inline
+pub fn U128.from(x: u64) -> U128 {
+    U128 { hi: 0, lo: x }
+}
+
+@inline
+@overflow(wrap)
+pub fn U128.add(a: U128, b: U128) -> U128 {
+    let lo = a.lo + b.lo
+    U128 { hi: a.hi + b.hi + bit(lo < a.lo).to_u64(), lo: lo }
+}
+
+@inline
+@overflow(wrap)
+pub fn U128.sub(a: U128, b: U128) -> U128 {
+    U128 { hi: a.hi - b.hi - bit(a.lo < b.lo).to_u64(), lo: a.lo - b.lo }
+}
+
+@inline
+@overflow(wrap)
+pub fn U128.mul(a: U128, b: U128) -> U128 {
+    let low = std.u64.mul_wide(a.lo, b.lo)
+    U128 { hi: low.hi + a.hi * b.lo + a.lo * b.hi, lo: low.lo }
+}
+
+@inline
+pub fn U128.and(a: U128, b: U128) -> U128 {
+    U128 { hi: a.hi & b.hi, lo: a.lo & b.lo }
+}
+
+@inline
+pub fn U128.or(a: U128, b: U128) -> U128 {
+    U128 { hi: a.hi | b.hi, lo: a.lo | b.lo }
+}
+
+@inline
+pub fn U128.xor(a: U128, b: U128) -> U128 {
+    U128 { hi: a.hi ^ b.hi, lo: a.lo ^ b.lo }
+}
+
+@inline
+pub fn U128.not(a: U128) -> U128 {
+    U128 { hi: ~a.hi, lo: ~a.lo }
+}
+
+@overflow(wrap)
+pub fn U128.shl(a: U128, count: u64) -> U128 {
+    let n = count & 127
+    if n == 0 { return a }
+    if n >= 64 { return U128 { hi: a.lo << (n - 64), lo: 0 } }
+    U128 { hi: (a.hi << n) | (a.lo >> (64 - n)), lo: a.lo << n }
+}
+
+@overflow(wrap)
+pub fn U128.shr(a: U128, count: u64) -> U128 {
+    let n = count & 127
+    if n == 0 { return a }
+    if n >= 64 { return U128 { hi: 0, lo: a.hi >> (n - 64) } }
+    U128 { hi: a.hi >> n, lo: (a.lo >> n) | (a.hi << (64 - n)) }
+}
+
+/// Long division, one bit at a time.
+@overflow(wrap)
+pub fn U128.div_rem(a: U128, b: U128) -> (U128, U128) {
+    if b.hi == 0 && b.lo == 0 { panic<()>("attempt to divide by zero") }
+    if a.hi == 0 && b.hi == 0 { return (U128.from(a.lo / b.lo), U128.from(a.lo % b.lo)) }
+    let quotient = U128.from(0)
+    let rest = U128.from(0)
+    let i: u64 = 128
+    while i > 0 {
+        i -= 1
+        let carry = rest.hi >> 63
+        rest = U128.shl(rest, 1)
+        rest.lo |= U128.shr(a, i).lo & 1
+        quotient = U128.shl(quotient, 1)
+        if carry == 1 || !(rest < b) {
+            rest = U128.sub(rest, b)
+            quotient.lo |= 1
+        }
+    }
+    (quotient, rest)
+}
+
+pub fn U128.div(a: U128, b: U128) -> U128 {
+    U128.div_rem(a, b).0
+}
+
+pub fn U128.rem(a: U128, b: U128) -> U128 {
+    U128.div_rem(a, b).1
+}
+
+pub fn U128.digits(x: U128, radix: u64, upper: bool) -> str {
+    if x.hi == 0 { return digits(x.lo, radix, upper) }
+    let (rest, last) = U128.div_rem(x, U128.from(radix))
+    let out = U128.digits(rest, radix, upper)
+    std.text.push(mut out, digits(last.lo, radix, upper))
+    out
+}
+
+// Order
+
+pub fn Order.reverse(o: Ordering) -> Ordering {
+    match o {
+        .Less => .Greater
+        .Equal => .Equal
+        .Greater => .Less
+    }
+}
+
+pub fn Order.then(o: Ordering, next: Ordering) -> Ordering {
+    if o == .Equal { next } else { o }
+}
+
+/// The first place where `before` is false.
+@inline
+pub fn partition_point<T>(xs: [T], before: T -> bool) -> u64 {
+    let low: u64 = 0
+    let high: u64 = xs.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if before(xs[middle]) { low = middle + 1 } else { high = middle }
+    }
+    low
+}
+
+/// Rust's own search, so that of several equal items the same one is found.
+@overflow(wrap)
+@inline
+pub fn binary_search<T>(xs: [T], order: T -> Ordering) -> Result<u64, u64> {
+    let size = xs.len()
+    if size == 0 { return .Err(0) }
+    let base: u64 = 0
+    while size > 1 {
+        let half = size / 2
+        let middle = base + half
+        if order(xs[middle]) != .Greater { base = middle }
+        size -= half
+    }
+    match order(xs[base]) {
+        .Equal => .Ok(base)
+        .Less => .Err(base + 1)
+        .Greater => .Err(base)
+    }
+}
+
+pub fn is_sorted_by<T>(xs: [T], ordered: (T, T) -> bool) -> bool {
+    let i: u64 = 1
+    while i < xs.len() {
+        if !ordered(xs[i - 1], xs[i]) { return false }
+        i += 1
+    }
+    true
+}
+
+pub fn repeat<T: std.Copy>(xs: [T], n: u64) -> Vec<T> {
+    let out: Vec<T> = Vec.with_capacity(xs.len() * n)
+    for _i in 0..n {
+        for x in xs { out.push(x) }
+    }
+    out
+}
+
+pub fn reversed(move parts: Vec<view str>) -> Vec<view str> {
+    parts.reverse()
+    parts
+}
+
+/// `split_terminator` drops an empty last piece.
+pub fn without_empty_end(move parts: Vec<view str>) -> Vec<view str> {
+    if parts.len() > 0 && parts[parts.len() - 1].len() == 0 { parts.truncate(parts.len() - 1) }
+    parts
+}
+
+pub fn trim(s: str) -> view str {
+    let from = trim_start_at(s, { (c: u32) -> bool => is_whitespace(c) })
+    s[from..trim_end_at(s, from, { (c: u32) -> bool => is_whitespace(c) })]
+}
+
+pub fn trim_start(s: str) -> view str {
+    s[trim_start_at(s, { (c: u32) -> bool => is_whitespace(c) })..s.len()]
+}
+
+pub fn trim_end(s: str) -> view str {
+    s[0..trim_end_at(s, 0, { (c: u32) -> bool => is_whitespace(c) })]
+}
+
+pub fn trim_matches(s: str, cut: u32 -> bool) -> view str {
+    let from = trim_start_at(s, cut)
+    s[from..trim_end_at(s, from, cut)]
+}
+
+pub fn trim_start_matches(s: str, cut: u32 -> bool) -> view str {
+    s[trim_start_at(s, cut)..s.len()]
+}
+
+pub fn trim_end_matches(s: str, cut: u32 -> bool) -> view str {
+    s[0..trim_end_at(s, 0, cut)]
+}
+
+pub fn truncate_text(mut s: str, len: u64) {
+    if len < s.len() { s = s[0..len].to_owned() }
+}
+
+pub fn pop_char(mut s: str) -> Option<u32> {
+    if s.len() == 0 { return .None }
+    let at = std.text.char_start_before(s, s.len())
+    let c = std.text.scalar_at(s, at)
+    truncate_text(mut s, at)
+    .Some(c)
+}
+
+// Chars
+
+pub fn is_ascii(c: u32) -> bool { c < 128 }
+pub fn is_ascii_digit(c: u32) -> bool { c >= 48 && c <= 57 }
+pub fn is_ascii_uppercase(c: u32) -> bool { c >= 65 && c <= 90 }
+pub fn is_ascii_lowercase(c: u32) -> bool { c >= 97 && c <= 122 }
+pub fn is_ascii_alphabetic(c: u32) -> bool { is_ascii_uppercase(c) || is_ascii_lowercase(c) }
+pub fn is_ascii_alphanumeric(c: u32) -> bool { is_ascii_alphabetic(c) || is_ascii_digit(c) }
+pub fn is_ascii_hexdigit(c: u32) -> bool { is_ascii_digit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102) }
+pub fn is_ascii_whitespace(c: u32) -> bool { c == 32 || c == 9 || c == 10 || c == 12 || c == 13 }
+pub fn is_ascii_graphic(c: u32) -> bool { c >= 33 && c <= 126 }
+pub fn is_ascii_punctuation(c: u32) -> bool { is_ascii_graphic(c) && !is_ascii_alphanumeric(c) }
+pub fn is_ascii_control(c: u32) -> bool { c < 32 || c == 127 }
+pub fn is_control(c: u32) -> bool { c < 32 || (c >= 127 && c < 160) }
+pub fn to_ascii_lowercase(c: u32) -> u32 { if is_ascii_uppercase(c) { c + 32 } else { c } }
+pub fn to_ascii_uppercase(c: u32) -> u32 { if is_ascii_lowercase(c) { c - 32 } else { c } }
+
+pub fn to_digit(c: u32, radix: u32) -> Option<u32> {
+    if radix < 2 || radix > 36 { panic<()>("to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive") }
+    if c > 127 { return .None }
+    let d = digit(c.to_u8())
+    if d < radix.to_u64() { .Some(d.to_u32()) } else { .None }
+}
+
+pub fn from_digit(d: u32, radix: u32) -> Option<u32> {
+    if radix > 36 { panic<()>("from_digit: radix is too high (maximum 36)") }
+    if d >= radix { .None } else if d < 10 { .Some(48 + d) } else { .Some(87 + d) }
+}
+
+pub fn char_from(c: u32) -> Option<u32> {
+    if c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) { .None } else { .Some(c) }
+}
+
+@inline
+pub fn span_u64(a: u64, b: u64) -> u64 { if a < b { b - a } else { 0 } }
+@inline
+pub fn span_u32(a: u32, b: u32) -> u64 { if a < b { (b - a).to_u64() } else { 0 } }
+@inline
+pub fn span_u16(a: u16, b: u16) -> u64 { if a < b { (b - a).to_u64() } else { 0 } }
+@inline
+pub fn span_u8(a: u8, b: u8) -> u64 { if a < b { (b - a).to_u64() } else { 0 } }
+@inline
+pub fn span_i64(a: i64, b: i64) -> u64 { if a < b { b.to_u64().wrapping_sub(a.to_u64()) } else { 0 } }
+@inline
+pub fn span_i32(a: i32, b: i32) -> u64 { if a < b { (b.to_i64() - a.to_i64()).to_u64() } else { 0 } }
+
+/// The arguments, after the name of the test or benchmark in the place of the program's.
+pub fn args() -> Vec<str> needs { std.sys.Env } {
+    std.os.args()
+}
+
+/// Rust's sort first looks for one run that covers everything. Blood's takes
+/// longer to see it, so the same check stands in front.
+pub fn sort_unstable<T: std.Ord>(mut xs: [T]) {
+    if one_run(mut xs) { return }
+    std.slice.sort_unstable(mut xs)
+}
+
+@inline
+fn one_run<T: std.Ord>(mut xs: [T]) -> bool {
+    let n = xs.len()
+    if n < 2 { return true }
+    let i: u64 = 1
+    if xs[1] < xs[0] {
+        while i < n && xs[i] < xs[i - 1] { i += 1 }
+        if i == n { reverse(mut xs) }
+        return i == n
+    }
+    while i < n && !(xs[i] < xs[i - 1]) { i += 1 }
+    i == n
+}

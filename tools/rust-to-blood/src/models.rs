@@ -1,0 +1,2292 @@
+//! Calls into Rust's std, by name. One without a model here is refused.
+use crate::exprs::{Clo, Cx, Env, atom, braces, is_literal};
+use crate::iters::negated;
+use crate::tr::{FnOut, R, no, quote, unsuffixed};
+use rustc_hir::def::DefKind;
+use rustc_middle::mir::BinOp;
+use rustc_middle::thir::{ExprId, ExprKind};
+use rustc_middle::ty::consts::ConstExt;
+use rustc_middle::ty::{self, GenericArgsRef, Ty};
+use rustc_span::def_id::DefId;
+use rustc_span::{Span, sym};
+use std::collections::BTreeSet;
+
+/// What a `str` method searches for.
+enum Needle {
+    Text(String),
+    Test(String),
+}
+
+fn is_mut(t: Ty<'_>) -> bool {
+    t.ref_mutability() == Some(ty::Mutability::Mut)
+}
+
+/// The header of a `match` on this text.
+fn on(text: &str) -> String {
+    if text.contains('{') && !text.starts_with('(') { format!("({text})") } else { text.to_owned() }
+}
+
+impl<'a, 'tcx> Cx<'a, 'tcx> {
+    /// `Type::method`, `Trait::method` or `module::function`.
+    pub fn std_name(&self, def: DefId) -> String {
+        let tcx = self.tr.tcx;
+        let item = tcx.item_name(def);
+        let Some(parent) = tcx.opt_parent(def) else { return item.to_string() };
+        let owner = match tcx.def_kind(parent) {
+            DefKind::Impl { of_trait: true } => {
+                tcx.item_name(tcx.impl_trait_ref(parent).skip_binder().def_id).to_string()
+            }
+            DefKind::Impl { .. } => match tcx.type_of(parent).instantiate_identity().skip_norm_wip().kind() {
+                ty::Adt(def, _) => tcx.item_name(def.did()).to_string(),
+                ty::Slice(_) => "slice".into(),
+                ty::Array(..) => "array".into(),
+                ty::Str => "str".into(),
+                ty::Int(_) | ty::Uint(_) => "int".into(),
+                ty::Float(_) => "float".into(),
+                ty::Char => "char".into(),
+                ty::Bool => "bool".into(),
+                other => format!("{other:?}"),
+            },
+            // `iter::repeat_n` is defined in a private module of its own.
+            _ if tcx.def_path_str(def).contains("::iter::") && tcx.def_kind(parent) == DefKind::Mod => "iter".into(),
+            _ => tcx.opt_item_name(parent).map_or(String::new(), |n| n.to_string()),
+        };
+        format!("{owner}::{item}")
+    }
+
+    fn fn_path(&self, fun: ExprId) -> Option<(DefId, GenericArgsRef<'tcx>, String)> {
+        let ty::FnDef(def, args) = *self.et(fun).kind() else { return None };
+        Some((def, args.no_bound_vars().unwrap(), self.std_name(def)))
+    }
+
+    pub fn std_const(&mut self, def: DefId, _: GenericArgsRef<'tcx>, t: Ty<'tcx>) -> Option<String> {
+        if def.is_local() || self.is_wide(t) {
+            return None;
+        }
+        let name = self.std_name(def);
+        let int = matches!(t.kind(), ty::Int(_) | ty::Uint(_)).then(|| self.int_name(t)).flatten()?;
+        match name.as_str() {
+            "int::MAX" => Some(format!("std.{int}.MAX")),
+            "int::MIN" if int.starts_with('i') => Some(format!("std.{int}.MIN")),
+            _ => None,
+        }
+    }
+
+    // `&mut` into containers
+
+    fn lookup_call(&self, e: ExprId) -> Option<(String, Vec<ExprId>)> {
+        let inner = self.peel(e);
+        let ExprKind::Call { fun, args, .. } = &self.thir[inner].kind else { return None };
+        let (_, _, name) = self.fn_path(*fun)?;
+        Some((name, args.to_vec()))
+    }
+
+    /// Whether this makes an `Option<&mut T>` from a container.
+    pub fn is_mut_lookup(&self, e: ExprId) -> bool {
+        let ty::Adt(_, args) = self.et(e).kind() else { return false };
+        self.tr.adt_is(self.et(e), "Option")
+            && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
+            && matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "BTreeMap::get_mut"))
+    }
+
+    /// The condition under which a lookup finds something, and its place.
+    pub fn mut_lookup(&mut self, e: ExprId) -> R<Option<(String, String)>> {
+        if !self.is_mut_lookup(e) {
+            return Ok(None);
+        }
+        let span = self.span(e);
+        let (name, args) = self.lookup_call(e).unwrap();
+        let base = self.mut_place(args[0])?;
+        let base = self.settled_place(&base)?;
+        Ok(Some(match name.as_str() {
+            "slice::get_mut" => {
+                if !self.et(args[1]).is_usize() {
+                    return no(span, "`get_mut` of a range");
+                }
+                let index = self.val(args[1])?;
+                let index = if is_literal(&index) || self.is_path(&index) && !index.contains(['.', '[']) {
+                    unsuffixed(&index)
+                } else {
+                    self.temp("at", "u64", &index)
+                };
+                (format!("{index} < {base}.len()"), format!("{base}[{index}]"))
+            }
+            "slice::first_mut" => (format!("{base}.len() > 0"), format!("{base}[0]")),
+            "slice::last_mut" => (format!("{base}.len() > 0"), format!("{base}[{base}.len() - 1]")),
+            _ => {
+                let key = self.view(args[1])?;
+                let found = self.temp("found", "(u64, bool)", &format!("rs.BTreeMap.at({base}, {key})"));
+                (format!("{found}.1"), format!("{base}.values[{found}.0]"))
+            }
+        }))
+    }
+
+    /// `x` in `x.as_mut()`.
+    pub fn as_mut_arg(&self, e: ExprId) -> Option<ExprId> {
+        match self.lookup_call(e) {
+            Some((name, args)) if name == "Option::as_mut" || name == "Result::as_mut" => Some(args[0]),
+            _ => None,
+        }
+    }
+
+    /// The place that a call returning `&mut` refers to.
+    pub fn mut_call(&mut self, fun: ExprId, args: &[ExprId], span: Span) -> R<Option<String>> {
+        let Some((def, generic, name)) = self.fn_path(fun) else { return Ok(None) };
+        let (found, found_args) = self.resolve(def, generic, span)?;
+        if found.is_local() {
+            // A function that only names a part of its argument.
+            return self
+                .expand_call(found, found_args, args, span, |cx, body| {
+                    if crate::exprs::has_return(&cx.thir) {
+                        return no(span, "a `&mut` that a function returns early");
+                    }
+                    cx.mut_place(body)
+                })
+                .map(Some);
+        }
+        Ok(match name.as_str() {
+            "Option::unwrap" | "Option::expect" => {
+                let Some((cond, place)) = self.mut_lookup(args[0])? else {
+                    return no(span, "a `&mut` from an `Option`");
+                };
+                let message = if name.ends_with("expect") {
+                    self.view(args[1])?
+                } else {
+                    "\"called `Option::unwrap()` on a `None` value\"".into()
+                };
+                self.push(format!("if !({cond}) {{ rs.panic<()>({message}) }}"));
+                Some(place)
+            }
+            "Vec::as_mut_slice"
+            | "AsMut::as_mut"
+            | "DerefMut::deref_mut"
+            | "BorrowMut::borrow_mut"
+            | "array::as_mut_slice" => {
+                let t = self.et(args[0]).peel_refs();
+                let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..))
+                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n));
+                if !plain {
+                    return no(span, format!("`{name}` on `{t}`"));
+                }
+                Some(self.mut_place(args[0])?)
+            }
+            "IndexMut::index_mut" => None,
+            "hint::black_box" => Some(self.mut_place(args[0])?),
+            _ => None,
+        })
+    }
+
+    // Values
+
+    pub fn clone_text(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        if self.tr.is_copy(t) {
+            return Ok(x.to_owned());
+        }
+        match t.kind() {
+            ty::Str => Ok(format!("{}.to_owned()", atom(x))),
+            ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
+            _ => {
+                self.cloneable(t, span)?;
+                Ok(format!("{}.clone()", atom(x)))
+            }
+        }
+    }
+
+    /// Blood clones by structure, so a `Clone` written by hand must be called.
+    fn cloneable(&self, t: Ty<'tcx>, span: Span) -> R<()> {
+        for arg in t.walk() {
+            let Some(t) = arg.as_type() else { continue };
+            if let ty::Adt(def, _) = t.kind()
+                && def.did().is_local()
+                && let Some(found) = self.tr.trait_impl(t, self.tr.tcx.lang_items().clone_trait(), None)
+                && !self.tr.tcx.is_automatically_derived(found)
+            {
+                return no(span, format!("a `Clone` written by hand inside another: `{t}`"));
+            }
+        }
+        Ok(())
+    }
+
+    /// `a == b`
+    pub fn equal(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
+        let (ta, tb) = (ta.peel_refs(), tb.peel_refs());
+        if ta.is_unit() {
+            return Ok("true".into());
+        }
+        if self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
+            let side = |t: &str| if t.ends_with('}') { format!("({t})") } else { atom(t) };
+            let (a, b) = if is_literal(a) && !is_literal(b) {
+                (unsuffixed(a), b.to_owned())
+            } else {
+                (a.to_owned(), unsuffixed(b))
+            };
+            if a.starts_with('.') && !b.starts_with('.') {
+                return Ok(format!("{} == {}", side(&b), side(&a)));
+            }
+            return Ok(format!("{} == {}", side(&a), side(&b)));
+        }
+        let tcx = self.tr.tcx;
+        let method = tcx
+            .associated_items(tcx.lang_items().eq_trait().unwrap())
+            .in_definition_order()
+            .find(|i| i.is_fn())
+            .unwrap()
+            .def_id;
+        let (def, args) = self.resolve(method, tcx.mk_args(&[ta.into(), tb.into()]), span)?;
+        if def.is_local() {
+            let name = self.tr.instance(def, args);
+            self.calls.insert(name.clone());
+            return Ok(format!("{name}({a}, {b})"));
+        }
+        no(span, format!("`==` between `{ta}` and `{tb}`"))
+    }
+
+    /// `a < b`
+    pub fn less(&mut self, t: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
+        let t = t.peel_refs();
+        if self.tr.derived_ord(t) && !matches!(t.kind(), ty::Array(..) | ty::Slice(_)) && !self.holds_array(t) {
+            return Ok(format!("{} < {}", atom(a), atom(b)));
+        }
+        let order = self.order(t, a, b, span)?;
+        Ok(format!("{order} == .Less"))
+    }
+
+    fn holds_array(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Tuple(ts) if ts.iter().any(|t| matches!(t.peel_refs().kind(), ty::Array(..) | ty::Slice(_)) || self.holds_array(t.peel_refs())))
+    }
+
+    /// `a.cmp(b)`
+    pub fn order(&mut self, t: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
+        let t = t.peel_refs();
+        if self.tr.adt_is(t, "Reverse") {
+            return no(span, "`Reverse`");
+        }
+        if !self.tr.derived_ord(t) {
+            let tcx = self.tr.tcx;
+            let ord = tcx.get_diagnostic_item(sym::Ord).unwrap();
+            let method = tcx.associated_items(ord).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
+            let (def, args) = self.resolve(method, tcx.mk_args(&[t.into()]), span)?;
+            if def.is_local() {
+                let name = self.tr.instance(def, args);
+                self.calls.insert(name.clone());
+                return Ok(format!("{name}({a}, {b})"));
+            }
+            if !matches!(t.kind(), ty::Tuple(_)) {
+                return no(span, format!("ordering `{t}`"));
+            }
+        }
+        match t.kind() {
+            ty::Array(..) | ty::Slice(_) => Ok(format!("std.slice.cmp({a}, {b})")),
+            ty::Tuple(ts) => {
+                let shown = self.tr.ty(t, span)?;
+                let ts: Vec<_> = ts.iter().collect();
+                let key = format!("order {shown}");
+                let name = match self.tr.known_helper(&key) {
+                    Some(name) => name,
+                    None => {
+                        let short = self.tr.short(t);
+                        let name = self.tr.reserve_helper(key, format!("order_{short}"));
+                        let mut lines = Vec::new();
+                        for (i, t) in ts.iter().enumerate() {
+                            let part = self.order(*t, &format!("a.{i}"), &format!("b.{i}"), span)?;
+                            lines.push(if i + 1 == ts.len() {
+                                part
+                            } else {
+                                format!("let o{i} = {part}\nif o{i} != .Equal {{ return o{i} }}")
+                            });
+                        }
+                        self.tr.fns.push(FnOut {
+                            name: name.clone(),
+                            head: format!("@inline\npub fn {name}(a: {shown}, b: {shown})"),
+                            result: " -> Ordering".into(),
+                            body: braces(&lines),
+                            calls: BTreeSet::new(),
+                            needs: BTreeSet::new(),
+                        });
+                        name
+                    }
+                };
+                Ok(format!("{name}({a}, {b})"))
+            }
+            _ => Ok(format!("{}.cmp({b})", atom(a))),
+        }
+    }
+
+    /// Bind a closure's parameters and run `f` on its body.
+    pub fn apply_with<T>(
+        &mut self,
+        clo: &Clo<'tcx>,
+        args: Vec<(String, Ty<'tcx>)>,
+        span: Span,
+        f: impl FnOnce(&mut Self, ExprId) -> R<T>,
+    ) -> R<T> {
+        let Clo::Inline { def, args: generic, env } = clo else { return no(span, "a function value here") };
+        let Ok((thir, body)) = self.tr.tcx.thir_body(*def) else { return no(span, "a closure") };
+        let thir = std::rc::Rc::new(thir.borrow().clone());
+        let vars: Env<'tcx> = (**env).clone();
+        self.inside(thir, generic, vars, |cx| {
+            let params: Vec<_> = cx.thir.params.iter().skip(1).map(|p| p.pat.clone()).collect();
+            for (pat, (text, t)) in params.iter().zip(&args) {
+                if let Some(pat) = pat {
+                    cx.bind(pat, text, *t)?;
+                }
+            }
+            f(cx, body)
+        })
+    }
+
+    /// Call a function that was passed by name.
+    pub fn apply_item(
+        &mut self,
+        def: DefId,
+        generic: GenericArgsRef<'tcx>,
+        args: Vec<(String, Ty<'tcx>)>,
+        span: Span,
+    ) -> R<String> {
+        let output = self.tr.signature(def, generic).output();
+        if self.tr.tcx.is_constructor(def) {
+            let ty::Adt(adt, _) = output.kind() else { return no(span, "a constructor") };
+            let index = match self.tr.tcx.def_kind(self.tr.tcx.parent(def)) {
+                DefKind::Variant => adt.variant_index_with_id(self.tr.tcx.parent(def)),
+                _ => rustc_abi::VariantIdx::from_usize(0),
+            };
+            let fields = args.iter().enumerate().map(|(i, (a, t))| (i, self.passed(a, *t))).collect();
+            return self.tr.construct(output, index, fields, span);
+        }
+        let (found, found_args) = self.resolve(def, generic, span)?;
+        if found.is_local() {
+            if self.tr.tcx.opt_parent(found).is_some_and(|p| self.tr.tcx.is_automatically_derived(p)) {
+                return no(span, "a derived method as a value");
+            }
+            let sig = self.tr.signature(found, found_args);
+            if self.expands(&sig) {
+                return no(span, "a function over iterators as a value");
+            }
+            let name = self.tr.instance(found, found_args);
+            self.calls.insert(name.clone());
+            let texts: Vec<_> = args.iter().map(|(a, t)| self.passed(a, *t)).collect();
+            return Ok(format!("{name}({})", texts.join(", ")));
+        }
+        let name = self.std_name(def);
+        let texts: Vec<_> = args.iter().map(|a| a.0.clone()).collect();
+        let types: Vec<_> = args.iter().map(|a| a.1).collect();
+        self.simple(&name, generic, &texts, &types, output, span)
+    }
+
+    /// A model that needs only the texts of its arguments.
+    fn simple(
+        &mut self,
+        name: &str,
+        generic: GenericArgsRef<'tcx>,
+        a: &[String],
+        ts: &[Ty<'tcx>],
+        output: Ty<'tcx>,
+        span: Span,
+    ) -> R<String> {
+        let first = ts.first().map(|t| t.peel_refs());
+        if let Some(method) = name.strip_prefix("int::") {
+            return self.int_call(method, generic, a, ts, output, span);
+        }
+        if let Some(method) = name.strip_prefix("NonZero::") {
+            let t = self.int_name(first.unwrap());
+            return Ok(match method {
+                "get" => a[0].clone(),
+                "new" => {
+                    let shown = self.tr.ty(output, span)?;
+                    let x = if self.is_path(&a[0]) {
+                        a[0].clone()
+                    } else {
+                        let t = self.tr.ty(ts[0], span)?;
+                        self.temp("x", &t, &a[0])
+                    };
+                    self.temp("nonzero", &shown, &format!("if {x} == 0 {{ .None }} else {{ .Some({x}) }}"))
+                }
+                "trailing_zeros" | "leading_zeros" | "ilog2" | "checked_add" | "is_power_of_two" if t.is_some() => {
+                    return self.int_call(method, generic, a, ts, output, span);
+                }
+                _ => return no(span, format!("`{name}`")),
+            });
+        }
+        if let Some(method) = name.strip_prefix("char::") {
+            return self.char_call(method, a, ts, output, span);
+        }
+        Ok(match name {
+            "Clone::clone" => self.clone_text(&a[0], first.unwrap(), span)?,
+            "ToOwned::to_owned" | "slice::to_vec" | "slice::into_vec" => {
+                self.clone_text(&a[0], first.unwrap(), span)?
+            }
+            "ToString::to_string" => {
+                let t = first.unwrap();
+                if t.is_str() || self.tr.adt_is(t, "String") {
+                    format!("{}.to_owned()", atom(&a[0]))
+                } else {
+                    let text = self.temp("text", "str", "\"\"");
+                    self.show_plain("display", &a[0], t, &text, span)?;
+                    format!("move {text}")
+                }
+            }
+            "From::from" | "Into::into" => {
+                let (from, to) = (ts[0], output);
+                self.converted(from, to, &a[0], span)?
+            }
+            "TryFrom::try_from" | "TryInto::try_into" => {
+                let ty::Adt(_, args) = output.kind() else { return no(span, name.to_owned()) };
+                let (from, to) = (ts[0], args.type_at(0));
+                if self.is_wide(from) {
+                    let to = self.int_name(to).ok_or((span, format!("`{name}` to `{to}`")))?;
+                    let shown = self.tr.ty(output, span)?;
+                    let x = self.temp("wide", "rs.U128", &a[0]);
+                    let f = if to == "u64" {
+                        format!(".Ok({x}.lo)")
+                    } else {
+                        format!("{}({x}.lo)", self.int_try_from("u64", &to)?)
+                    };
+                    return Ok(self.temp(
+                        "narrow",
+                        &shown,
+                        &format!("if {x}.hi != 0 {{ .Err(rs.TryFromIntError {{}}) }} else {{ {f} }}"),
+                    ));
+                }
+                if let (Some(from), Some(to)) = (self.int_name(from), self.int_name(to)) {
+                    let f = self.int_try_from(&from, &to)?;
+                    return Ok(format!("{f}({})", a[0]));
+                }
+                if let (ty::Slice(item), ty::Array(_, n)) = (from.peel_refs().kind(), to.kind())
+                    && self.tr.is_copy(*item)
+                    && let Some(n) = n.try_to_target_usize(self.tr.tcx)
+                    && n <= 64
+                {
+                    let shown = self.tr.ty(output, span)?;
+                    let xs = self.hold(&a[0], from, "part", span)?;
+                    let list: Vec<_> = (0..n).map(|i| format!("{xs}[{i}]")).collect();
+                    return Ok(self.temp(
+                        "array",
+                        &shown,
+                        &format!(
+                            "if {xs}.len() == {n} {{ .Ok([{}]) }} else {{ .Err(rs.TryFromSliceError {{}}) }}",
+                            list.join(", ")
+                        ),
+                    ));
+                }
+                return no(span, format!("converting `{from}` to `{to}`"));
+            }
+            "PartialEq::eq" => self.equal(ts[0], ts[1], &a[0], &a[1], span)?,
+            "PartialEq::ne" => negated(&self.equal(ts[0], ts[1], &a[0], &a[1], span)?),
+            "PartialOrd::lt" => self.less(ts[0], &a[0], &a[1], span)?,
+            "PartialOrd::gt" => self.less(ts[0], &a[1], &a[0], span)?,
+            "PartialOrd::ge" => format!("!({})", self.less(ts[0], &a[0], &a[1], span)?),
+            "PartialOrd::le" => format!("!({})", self.less(ts[0], &a[1], &a[0], span)?),
+            "Ord::cmp" => self.order(ts[0], &a[0], &a[1], span)?,
+            "PartialOrd::partial_cmp" => {
+                let order = self.order(ts[0], &a[0], &a[1], span)?;
+                format!("Option<Ordering>.Some({order})")
+            }
+            "Ord::max" | "Ord::min" | "cmp::max" | "cmp::min" | "Ord::clamp" => {
+                let method = name.split("::").nth(1).unwrap();
+                if let Some(t) = self.int_name(ts[0]) {
+                    let f = self.int_method(method, &t)?.unwrap();
+                    let list: Vec<_> = a.iter().map(|x| unsuffixed(x)).collect();
+                    return Ok(format!("{f}({})", list.join(", ")));
+                }
+                if !self.tr.is_copy(ts[0]) || method == "clamp" {
+                    return no(span, format!("`{name}` of `{}`", ts[0]));
+                }
+                let shown = self.tr.ty(ts[0], span)?;
+                let (x, y) = (self.temp("a", &shown, &a[0]), self.temp("b", &shown, &a[1]));
+                // Of equals, `max` gives the second and `min` the first.
+                let less = self.less(ts[0], &y, &x, span)?;
+                if method == "max" {
+                    format!("if {less} {{ {x} }} else {{ {y} }}")
+                } else {
+                    format!("if {less} {{ {y} }} else {{ {x} }}")
+                }
+            }
+            "mem::drop" => {
+                if self.tr.is_copy(ts[0]) {
+                    "()".into()
+                } else {
+                    self.push(format!("let _ = {}", a[0]));
+                    "()".into()
+                }
+            }
+            "hint::black_box" => {
+                if self.int_name(ts[0]).is_some() || ts[0].is_bool() {
+                    format!("{}.black_box()", atom(&a[0]))
+                } else {
+                    // Blood hides only scalars from its optimiser.
+                    self.hidden(&a[0], ts[0], span)?
+                }
+            }
+            "convert::identity" => a[0].clone(),
+            "Deref::deref" | "AsRef::as_ref" | "Borrow::borrow" | "String::as_str" | "Vec::as_slice"
+            | "str::as_ref" | "array::as_slice" => {
+                let t = first.unwrap();
+                let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
+                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n));
+                let out = output.peel_refs();
+                if self.tr.adt_is(t, "Cow") {
+                    return Ok(format!("rs.CowStr.view({})", a[0]));
+                }
+                let textual = |t: Ty<'tcx>| t.is_str() || self.tr.adt_is(t, "String");
+                if !plain || textual(t) != textual(out) && !matches!(out.kind(), ty::Slice(_)) {
+                    return no(span, format!("`{name}` on `{t}`"));
+                }
+                if textual(t) && !textual(out) { format!("rs.bytes({})", a[0]) } else { a[0].clone() }
+            }
+            "Default::default" => self.default_of(output, span)?,
+            "slice::len" | "Vec::len" | "str::len" | "String::len" | "VecDeque::len" => {
+                format!("{}.len()", atom(&a[0]))
+            }
+            "slice::is_empty" | "Vec::is_empty" | "str::is_empty" | "String::is_empty" | "VecDeque::is_empty" => {
+                format!("{}.len() == 0", atom(&a[0]))
+            }
+            "str::as_bytes" | "String::as_bytes" => format!("rs.bytes({})", a[0]),
+            "Vec::new" | "Vec::from" if name == "Vec::new" => self.empty(output, span)?,
+            "String::new" => "\"\"".into(),
+            "Option::is_some" => format!("{} is .Some(_)", atom(&a[0])),
+            "Option::is_none" => format!("{} is .None", atom(&a[0])),
+            "Result::is_ok" => format!("{} is .Ok(_)", atom(&a[0])),
+            "Result::is_err" => format!("{} is .Err(_)", atom(&a[0])),
+            "str::trim" | "str::trim_start" | "str::trim_end" => {
+                format!("rs.{}({})", name.strip_prefix("str::").unwrap(), a[0])
+            }
+            "str::to_string" | "str::to_owned" | "str::into_string" => format!("{}.to_owned()", atom(&a[0])),
+            "str::parse" => {
+                let ty::Adt(_, args) = output.kind() else { return no(span, "parse") };
+                let to = args.type_at(0);
+                let Some(t) = self.int_name(to).filter(|_| matches!(to.kind(), ty::Int(_) | ty::Uint(_))) else {
+                    // `FromStr` of a type of the crate.
+                    let tcx = self.tr.tcx;
+                    let id =
+                        tcx.all_local_trait_impls(()).keys().copied().find(|d| tcx.item_name(*d).as_str() == "FromStr");
+                    if let Some(id) = id {
+                        let method = tcx.associated_items(id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
+                        let (def, args) = self.resolve(method, tcx.mk_args(&[to.into()]), span)?;
+                        if def.is_local() {
+                            let name = self.tr.instance(def, args);
+                            self.calls.insert(name.clone());
+                            return Ok(format!("{name}({})", a[0]));
+                        }
+                    }
+                    return no(span, format!("parsing `{to}`"));
+                };
+                let f = self.int_method("parse", &t)?.unwrap();
+                format!("{f}({})", a[0])
+            }
+            "Range::is_empty" => {
+                let x = self.hold(&a[0], first.unwrap(), "range", span)?;
+                format!("{x}.start >= {x}.end")
+            }
+            "Range::len" | "ExactSizeIterator::len" if first.is_some_and(|t| self.tr.adt_is(t, "Range")) => {
+                let x = self.hold(&a[0], first.unwrap(), "range", span)?;
+                let t = self.int_name(generic_first(first.unwrap())).unwrap_or("u64".into());
+                format!("rs.span_{t}({x}.start, {x}.end)")
+            }
+            "Range::contains" => {
+                let x = self.hold(&a[0], first.unwrap(), "range", span)?;
+                let y = self.hold(&a[1], ts[1].peel_refs(), "item", span)?;
+                format!("{y} >= {x}.start && {y} < {x}.end")
+            }
+            "Cell::new" => format!("std.cell.Cell.new({})", a[0]),
+            "Cell::get" => format!("{}.get()", atom(&a[0])),
+            "Cell::set" => format!("{}.set({})", atom(&a[0]), a[1]),
+            "Cell::replace" => format!("{}.replace({})", atom(&a[0]), a[1]),
+            "bool::then_some" => {
+                let shown = self.tr.ty(output, span)?;
+                let x = self.hold(&a[1], ts[1], "value", span)?;
+                let x = self.passed(&x, ts[1]);
+                self.temp("chosen", &shown, &format!("if {} {{ .Some({x}) }} else {{ .None }}", a[0]))
+            }
+            "Not::not" => {
+                if ts[0].is_bool() {
+                    negated(&a[0])
+                } else {
+                    format!("~{}", atom(&a[0]))
+                }
+            }
+            "Neg::neg" => format!("-{}", atom(&a[0])),
+            "Box::new" => format!("Box.new({})", a[0]),
+            "Ordering::reverse" => format!("rs.Order.reverse({})", a[0]),
+            "Ordering::then" => format!("rs.Order.then({}, {})", a[0], a[1]),
+            "Ordering::is_eq" => format!("{} == .Equal", atom(&a[0])),
+            "Ordering::is_ne" => format!("{} != .Equal", atom(&a[0])),
+            "Ordering::is_lt" => format!("{} == .Less", atom(&a[0])),
+            "Ordering::is_gt" => format!("{} == .Greater", atom(&a[0])),
+            "Ordering::is_le" => format!("{} != .Greater", atom(&a[0])),
+            "Ordering::is_ge" => format!("{} != .Less", atom(&a[0])),
+            _ => {
+                let op = match name {
+                    "Add::add" => BinOp::Add,
+                    "Sub::sub" => BinOp::Sub,
+                    "Mul::mul" => BinOp::Mul,
+                    "Div::div" => BinOp::Div,
+                    "Rem::rem" => BinOp::Rem,
+                    "BitAnd::bitand" => BinOp::BitAnd,
+                    "BitOr::bitor" => BinOp::BitOr,
+                    "BitXor::bitxor" => BinOp::BitXor,
+                    "Shl::shl" => BinOp::Shl,
+                    "Shr::shr" => BinOp::Shr,
+                    _ => return no(span, format!("`{name}`")),
+                };
+                let (l, r) = (ts[0].peel_refs(), ts[1].peel_refs());
+                if self.tr.adt_is(l, "String") {
+                    let text = self.temp("text", "str", &a[0]);
+                    self.push(format!("std.text.push(mut {text}, {})", a[1]));
+                    return Ok(format!("move {text}"));
+                }
+                if self.tr.adt_is(l, "Duration") || self.tr.adt_is(l, "Instant") {
+                    return no(span, format!("`{name}` on time"));
+                }
+                self.binary(op, l, r, &a[0], &a[1], span)?
+            }
+        })
+    }
+
+    pub fn show_plain(&mut self, kind: &str, x: &str, t: Ty<'tcx>, out: &str, span: Span) -> R<()> {
+        self.show(kind, x, t, &crate::fmt::Spec::plain_spec(), out, span)
+    }
+
+    /// Keep a value from being computed at compile time or dropped.
+    fn hidden(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        let of = t.peel_refs();
+        let sequence = matches!(of.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
+            || ["Vec", "String"].iter().any(|n| self.tr.adt_is(of, n));
+        if sequence {
+            let held = if self.is_path(x.trim_start_matches("move ")) {
+                x.to_owned()
+            } else {
+                let shown = self.tr.ty(t, span)?;
+                let name = self.temp("kept", &shown, x);
+                if t.is_ref() { name } else { format!("move {name}") }
+            };
+            let place = held.trim_start_matches("move ").to_owned();
+            self.push(format!("let _ = {place}.len().black_box()"));
+            // The items are used too, so that they are written.
+            let bytes = matches!(of.kind(), ty::Str) || self.tr.adt_is(of, "String");
+            let last = if bytes { format!("rs.bytes({place})") } else { place.clone() };
+            let item = of.builtin_index().or_else(|| match of.kind() {
+                ty::Adt(_, args) if !bytes => Some(args.type_at(0)),
+                _ => None,
+            });
+            if bytes || item.is_some_and(|t| self.int_name(t).is_some()) {
+                self.push(format!("if {place}.len() > 0 {{ let _ = {last}[{place}.len() - 1].black_box() }}"));
+            }
+            return Ok(held);
+        }
+        if let ty::Adt(def, _) = of.kind()
+            && def.is_enum()
+            && self.tr.is_copy(of)
+            && def.variants().iter().all(|v| v.fields.is_empty())
+        {
+            let x = self.hold(x, of, "kept", span)?;
+            let f = self.discriminant(of, *def, span)?;
+            self.push(format!("let _ = {f}({x}).black_box()"));
+            return Ok(x);
+        }
+        no(span, format!("`black_box` of `{t}`"))
+    }
+
+    fn empty(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        // `[]` takes its type from its place, which a method call lacks.
+        let _ = (t, span);
+        Ok("[]".into())
+    }
+
+    fn converted(&mut self, from: Ty<'tcx>, to: Ty<'tcx>, x: &str, span: Span) -> R<String> {
+        if from == to {
+            return Ok(x.to_owned());
+        }
+        if (self.int_name(from).is_some() || from.is_bool()) && (self.int_name(to).is_some() || self.is_wide(to)) {
+            return self.cast(from, to, x, span);
+        }
+        let of = from.peel_refs();
+        if self.tr.adt_is(to, "String") {
+            return match of.kind() {
+                ty::Str => Ok(format!("{}.to_owned()", atom(x))),
+                ty::Char => Ok(format!("std.text.from_scalar({x})")),
+                _ if self.tr.adt_is(of, "String") => Ok(format!("{}.to_owned()", atom(x))),
+                _ if self.tr.adt_is(of, "Box") => Ok(x.to_owned()),
+                _ => no(span, format!("converting `{from}` to `{to}`")),
+            };
+        }
+        if self.tr.adt_is(to, "Option") {
+            return Ok(format!(".Some({x})"));
+        }
+        if self.tr.adt_is(to, "Vec") || self.tr.adt_is(to, "Box") {
+            return match of.kind() {
+                ty::Array(..) if !from.is_ref() => Ok(x.to_owned()),
+                ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
+                ty::Array(..) => Ok(format!("std.slice.to_vec({x})")),
+                ty::Str => Ok(format!("{}.to_owned()", atom(x))),
+                _ if self.tr.adt_is(of, "Vec")
+                    || self.tr.adt_is(of, "String") && self.tr.adt_is(to, "Box")
+                    || self.tr.adt_is(of, "Box") =>
+                {
+                    Ok(x.to_owned())
+                }
+                _ => no(span, format!("converting `{from}` to `{to}`")),
+            };
+        }
+        if self.tr.adt_is(to, "NonZero") || self.tr.adt_is(from, "NonZero") {
+            return Ok(x.to_owned());
+        }
+        self.convert(x, from, to, span)
+    }
+
+    fn default_of(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        Ok(match t.kind() {
+            ty::Bool => "false".into(),
+            ty::Int(_) | ty::Uint(_) | ty::Char => self.tr.scalar(t, 0),
+            ty::Tuple(ts) if !ts.is_empty() => {
+                format!("({})", ts.iter().map(|t| self.default_of(t, span)).collect::<R<Vec<_>>>()?.join(", "))
+            }
+            ty::Tuple(_) => "()".into(),
+            ty::Ref(_, i, _) if i.is_str() => "\"\"".into(),
+            ty::Ref(_, i, _) if i.is_slice() => "[]".into(),
+            ty::Array(item, n) => {
+                let Some(n) = n.try_to_target_usize(self.tr.tcx) else { return no(span, "an array length") };
+                format!("[{}; {n}]", self.default_of(*item, span)?)
+            }
+            ty::Adt(def, args) => {
+                if def.did().is_local() {
+                    let tcx = self.tr.tcx;
+                    let id = tcx.get_diagnostic_item(sym::Default).unwrap();
+                    let method = tcx.associated_items(id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
+                    let (def, args) = self.resolve(method, tcx.mk_args(&[t.into()]), span)?;
+                    let name = self.tr.instance(def, args);
+                    self.calls.insert(name.clone());
+                    return Ok(format!("{name}()"));
+                }
+                match self.tr.tcx.item_name(def.did()).as_str() {
+                    "Vec" => "[]".into(),
+                    "String" => "\"\"".into(),
+                    "Option" => ".None".into(),
+                    "VecDeque" => "std.VecDeque.new()".into(),
+                    "BTreeMap" | "BTreeSet" => "rs.BTreeMap.new()".into(),
+                    "Cell" => format!("std.cell.Cell.new({})", self.default_of(args.type_at(0), span)?),
+                    "PhantomData" => "()".into(),
+                    "Box" if args.type_at(0).is_slice() => "[]".into(),
+                    _ => return no(span, format!("the default of `{t}`")),
+                }
+            }
+            _ => return no(span, format!("the default of `{t}`")),
+        })
+    }
+
+    fn int_call(
+        &mut self,
+        method: &str,
+        generic: GenericArgsRef<'tcx>,
+        a: &[String],
+        ts: &[Ty<'tcx>],
+        output: Ty<'tcx>,
+        span: Span,
+    ) -> R<String> {
+        let _ = generic;
+        // `from_*` functions have the type only in their result.
+        let own = match method {
+            "from_le_bytes" | "from_be_bytes" | "from_ne_bytes" => output,
+            "from_str_radix" => match output.kind() {
+                ty::Adt(_, args) => args.type_at(0),
+                _ => output,
+            },
+            _ => ts[0].peel_refs(),
+        };
+        if self.is_wide(own) {
+            return match method {
+                "wrapping_add" => self.binary(BinOp::Add, own, own, &a[0], &a[1], span),
+                "wrapping_sub" => self.binary(BinOp::Sub, own, own, &a[0], &a[1], span),
+                "wrapping_mul" => self.binary(BinOp::Mul, own, own, &a[0], &a[1], span),
+                "leading_zeros" | "trailing_zeros" | "count_ones" | "to_le_bytes" | "from_le_bytes" => {
+                    Ok(format!("rs.U128.{method}({})", a[0]))
+                }
+                _ => no(span, format!("`u128::{method}`")),
+            };
+        }
+        let Some(t) = self.int_name(own) else { return no(span, format!("`{own}::{method}`")) };
+        let x = atom(&a[0]);
+        let count = |cx: &mut Self| cx.to_int(ts[1], &t, &a[1], span);
+        let small = |text: String| if t == "u32" { text } else { format!("{text}.to_u32()") };
+        // Methods of a bare literal need its type.
+        let x = if is_literal(&a[0]) { a[0].clone() } else { x };
+        Ok(match method {
+            "wrapping_add" => self.binary(BinOp::Add, own, own, &a[0], &a[1], span)?,
+            "wrapping_sub" => self.binary(BinOp::Sub, own, own, &a[0], &a[1], span)?,
+            "wrapping_mul" => self.binary(BinOp::Mul, own, own, &a[0], &a[1], span)?,
+            "wrapping_div" | "wrapping_rem" if t.starts_with('u') => self.binary(
+                if method == "wrapping_div" { BinOp::Div } else { BinOp::Rem },
+                own,
+                own,
+                &a[0],
+                &a[1],
+                span,
+            )?,
+            "wrapping_neg" => {
+                if t.starts_with('u') {
+                    format!("0{t} - {x}")
+                } else {
+                    format!("-{x}")
+                }
+            }
+            "wrapping_shl" => self.binary(BinOp::Shl, own, ts[1], &a[0], &a[1], span)?,
+            "wrapping_shr" => self.binary(BinOp::Shr, own, ts[1], &a[0], &a[1], span)?,
+            "wrapping_add_signed" | "wrapping_add_unsigned" => {
+                format!("{x} + {}", atom(&self.to_int(ts[1], &t, &a[1], span)?))
+            }
+            "wrapping_sub_unsigned" => format!("{x} - {}", atom(&self.to_int(ts[1], &t, &a[1], span)?)),
+            "rotate_left" => {
+                let n = count(self)?;
+                format!("{x}.rotate_left({})", unsuffixed(&n))
+            }
+            "rotate_right" => {
+                let n = count(self)?;
+                format!("{x}.rotate_right({})", unsuffixed(&n))
+            }
+            "trailing_zeros" => small(format!("{x}.trailing_zeros()")),
+            "leading_zeros" => small(format!("{x}.leading_zeros()")),
+            "count_ones" => small(format!("{x}.popcount()")),
+            "count_zeros" => small(format!("(~{x}).popcount()")),
+            "trailing_ones" => small(format!("(~{x}).trailing_zeros()")),
+            "leading_ones" => small(format!("(~{x}).leading_zeros()")),
+            "swap_bytes" => format!("{x}.swap_bytes()"),
+            "to_be" | "from_be" => format!("{x}.swap_bytes()"),
+            "to_le" | "from_le" => a[0].clone(),
+            "reverse_bits" => format!("{x}.reverse_bits()"),
+            "isqrt" => format!("{x}.isqrt()"),
+            "cast_signed" | "cast_unsigned" => {
+                let to = self.int_name(output).unwrap();
+                self.to_int(own, &to, &a[0], span)?
+            }
+            "is_positive" => format!("{x} > 0"),
+            "is_negative" => format!("{x} < 0"),
+            _ if method.starts_with("is_ascii") || method.contains("ascii_") => {
+                self.ascii(method, &a[0], a.get(1), &t, output, span)?
+            }
+            _ => match self.int_method(method, &t)? {
+                Some(f) => {
+                    let list: Vec<_> = a.iter().map(|x| unsuffixed(x)).collect();
+                    format!("{f}({})", list.join(", "))
+                }
+                None => return no(span, format!("`{t}::{method}`")),
+            },
+        })
+    }
+
+    fn ascii(
+        &mut self,
+        method: &str,
+        x: &str,
+        other: Option<&String>,
+        t: &str,
+        output: Ty<'tcx>,
+        span: Span,
+    ) -> R<String> {
+        let _ = output;
+        let known = [
+            "is_ascii",
+            "is_ascii_digit",
+            "is_ascii_alphabetic",
+            "is_ascii_alphanumeric",
+            "is_ascii_uppercase",
+            "is_ascii_lowercase",
+            "is_ascii_hexdigit",
+            "is_ascii_whitespace",
+            "is_ascii_punctuation",
+            "is_ascii_graphic",
+            "is_ascii_control",
+            "to_ascii_lowercase",
+            "to_ascii_uppercase",
+            "eq_ignore_ascii_case",
+        ];
+        if !known.contains(&method) || !matches!(t, "u8" | "u32") {
+            return no(span, format!("`{t}::{method}`"));
+        }
+        let wide = |x: &str| {
+            if t == "u8" {
+                if is_literal(x) { format!("{}u32", unsuffixed(x)) } else { format!("{}.to_u32()", atom(x)) }
+            } else {
+                x.to_owned()
+            }
+        };
+        Ok(match (method, other) {
+            ("eq_ignore_ascii_case", Some(y)) => {
+                format!("rs.to_ascii_lowercase({}) == rs.to_ascii_lowercase({})", wide(x), wide(y))
+            }
+            _ if method.starts_with("to_") && t == "u8" => format!("rs.{method}({}).to_u8()", wide(x)),
+            _ => format!("rs.{method}({})", wide(x)),
+        })
+    }
+
+    fn char_call(&mut self, method: &str, a: &[String], ts: &[Ty<'tcx>], output: Ty<'tcx>, span: Span) -> R<String> {
+        let _ = ts;
+        Ok(match method {
+            "is_whitespace" => format!("rs.is_whitespace({})", a[0]),
+            "len_utf8" => format!("rs.char_len({})", a[0]),
+            "is_digit" => format!("rs.to_digit({}, {}) is .Some(_)", a[0], a[1]),
+            "to_digit" => format!("rs.to_digit({}, {})", a[0], a[1]),
+            "is_control" => format!("rs.is_control({})", a[0]),
+            "from_digit" => format!("rs.from_digit({}, {})", a[0], a[1]),
+            "from_u32" => format!("rs.char_from({})", a[0]),
+            _ => self.ascii(method, &a[0], a.get(1), "u32", output, span)?,
+        })
+    }
+
+    pub fn closure_arg_text(&mut self, e: ExprId) -> R<String> {
+        let clo = self.closure_of(e)?;
+        self.closure_text(&clo, self.span(e))
+    }
+
+    // Text searches
+
+    fn needle(&mut self, e: ExprId, span: Span) -> R<Needle> {
+        let t = self.et(e);
+        let of = t.peel_refs();
+        Ok(match of.kind() {
+            ty::Char => {
+                let c = self.val(e)?;
+                match unsuffixed(&c).parse::<u32>().ok().and_then(char::from_u32) {
+                    Some(c) => Needle::Text(quote(&c.to_string())),
+                    None => Needle::Text(format!("std.text.from_scalar({c})")),
+                }
+            }
+            ty::Str => Needle::Text(self.view(e)?),
+            ty::Adt(..) if self.tr.adt_is(of, "String") => Needle::Text(self.view(e)?),
+            ty::Closure(..) | ty::FnDef(..) => Needle::Test(self.closure_arg_text(e)?),
+            ty::Array(c, _) | ty::Slice(c) if c.is_char() => {
+                let list = self.view(e)?;
+                let list = if self.is_path(&list) {
+                    list
+                } else {
+                    let shown = self.tr.ty(of, span)?;
+                    self.temp("set", &shown, &list)
+                };
+                Needle::Test(format!("{{ (c: u32) -> bool => rs.contains({list}, c) }}"))
+            }
+            _ => return no(span, format!("searching text for `{t}`")),
+        })
+    }
+
+    pub fn split_text(
+        &mut self,
+        kind: &str,
+        base: &str,
+        limit: Option<String>,
+        pattern: ExprId,
+        span: Span,
+    ) -> R<String> {
+        let needle = self.needle(pattern, span)?;
+        let limit = limit.map_or("std.u64.MAX".into(), |l| unsuffixed(&l));
+        let text = match (kind, &needle) {
+            ("split" | "splitn" | "rsplit" | "split_terminator", Needle::Text(n)) => {
+                format!("rs.split({base}, {n}, {limit})")
+            }
+            ("split" | "splitn" | "rsplit" | "split_terminator", Needle::Test(n)) => {
+                format!("rs.split_by({base}, {n}, {limit})")
+            }
+            _ => return no(span, format!("`str::{kind}`")),
+        };
+        Ok(match kind {
+            "rsplit" => format!("rs.reversed({text})"),
+            "split_terminator" => format!("rs.without_empty_end({text})"),
+            _ => text,
+        })
+    }
+
+    fn str_call(&mut self, method: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let known = [
+            "find",
+            "rfind",
+            "contains",
+            "starts_with",
+            "ends_with",
+            "strip_prefix",
+            "strip_suffix",
+            "split_once",
+            "rsplit_once",
+            "trim_matches",
+            "trim_start_matches",
+            "trim_end_matches",
+            "replace",
+            "matches",
+        ];
+        if !known.contains(&method) {
+            return Ok(None);
+        }
+        let s = self.val(args[0])?;
+        let s = if self.is_path(&s) || is_literal(&s) { s } else { self.temp("s", "view str", &s) };
+        let needle = self.needle(args[1], span)?;
+        let shown = self.tr.ty(output, span)?;
+        let held = |cx: &mut Self, n: &str| {
+            if is_literal(n) || cx.is_path(n) {
+                n.to_owned()
+            } else {
+                cx.temp("needle", if n.starts_with("std.text.from") { "str" } else { "view str" }, n)
+            }
+        };
+        Ok(Some(match (method, needle) {
+            ("find", Needle::Text(n)) => format!("rs.find({s}, {n}, 0)"),
+            ("find", Needle::Test(n)) => format!("rs.find_char({s}, 0, {n})"),
+            ("rfind", Needle::Text(n)) => format!("(try std.text.rfind({s}, {n})).ok()"),
+            ("rfind", Needle::Test(n)) => format!("rs.rfind_char({s}, {n})"),
+            ("contains", Needle::Text(n)) => format!("std.text.contains({s}, {n})"),
+            ("contains", Needle::Test(n)) => format!("rs.find_char({s}, 0, {n}) is .Some(_)"),
+            ("starts_with", Needle::Text(n)) => format!("std.text.starts_with({s}, {n})"),
+            ("ends_with", Needle::Text(n)) => format!("std.text.ends_with({s}, {n})"),
+            ("starts_with", Needle::Test(n)) => format!("rs.find_char({s}, 0, {n}) == .Some(0)"),
+            ("strip_prefix", Needle::Text(n)) => {
+                let n = held(self, &n);
+                self.temp(
+                    "rest",
+                    &shown,
+                    &format!(
+                        "if std.text.starts_with({s}, {n}) {{ .Some({s}[{n}.len()..{s}.len()]) }} else {{ .None }}"
+                    ),
+                )
+            }
+            ("strip_suffix", Needle::Text(n)) => {
+                let n = held(self, &n);
+                self.temp(
+                    "rest",
+                    &shown,
+                    &format!(
+                        "if std.text.ends_with({s}, {n}) {{ .Some({s}[0..{s}.len() - {n}.len()]) }} else {{ .None }}"
+                    ),
+                )
+            }
+            ("split_once" | "rsplit_once", Needle::Text(n)) => {
+                let n = held(self, &n);
+                let find = if method == "split_once" {
+                    format!("rs.find({s}, {n}, 0)")
+                } else {
+                    format!("(try std.text.rfind({s}, {n})).ok()")
+                };
+                let at = self.fresh("at");
+                self.temp("parts", &shown, &format!("match {find} {{\n.Some({at}) => .Some(({s}[0..{at}], {s}[{at} + {n}.len()..{s}.len()]))\n.None => .None\n}}"))
+            }
+            ("trim_matches" | "trim_start_matches" | "trim_end_matches", n) => {
+                let test = match n {
+                    Needle::Test(n) => n,
+                    Needle::Text(n) if n.len() == 3 || n.starts_with("\"\\") && n.len() == 4 => {
+                        format!("{{ (c: u32) -> bool => c == std.text.scalar_at({n}, 0) }}")
+                    }
+                    Needle::Text(_) => return no(span, format!("`{method}` with a text")),
+                };
+                format!("rs.{method}({s}, {test})")
+            }
+            ("replace", Needle::Text(n)) => {
+                let to = self.view(args[2])?;
+                format!("std.text.replace({s}, {n}, {to})")
+            }
+            _ => return no(span, format!("`str::{method}` with this pattern")),
+        }))
+    }
+
+    // Option and Result
+
+    /// `match` on an `Option` or `Result`: the text of each arm's value.
+    fn fork(
+        &mut self,
+        subject: &str,
+        good: (&str, &str),
+        yes: impl FnOnce(&mut Self, &str) -> R<String>,
+        bad: (&str, &str),
+        other: impl FnOnce(&mut Self, &str) -> R<String>,
+    ) -> R<String> {
+        let one = |cx: &mut Self,
+                   (variant, hint): (&str, &str),
+                   f: Box<dyn FnOnce(&mut Self, &str) -> R<String> + '_>|
+         -> R<String> {
+            let name = if hint.is_empty() { String::new() } else { cx.fresh(hint) };
+            if !name.is_empty() {
+                cx.items.insert(name.clone());
+            }
+            let (mut lines, value) = cx.buffer(|cx| f(cx, &name))?;
+            let pattern = if name.is_empty() { format!(".{variant}") } else { format!(".{variant}({name})") };
+            if lines.is_empty() && !value.contains('\n') {
+                return Ok(format!(
+                    "{pattern} => {}",
+                    if value.starts_with("return") || value.starts_with("rs.panic") {
+                        format!("{{ {value} }}")
+                    } else {
+                        value
+                    }
+                ));
+            }
+            lines.push(value);
+            Ok(format!("{pattern} => {}", braces(&lines)))
+        };
+        let first = one(self, good, Box::new(yes))?;
+        let second = one(self, bad, Box::new(other))?;
+        Ok(format!("match {} {{\n{first}\n{second}\n}}", on(subject)))
+    }
+
+    fn option_call(&mut self, method: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let of = self.et(args[0]);
+        let whole = of.peel_refs();
+        let ty::Adt(_, generic) = whole.kind() else { return Ok(None) };
+        let item = generic.type_at(0);
+        let result = self.tr.adt_is(whole, "Result");
+        let good = if result { "Ok" } else { "Some" };
+        let error = if result { Some(generic.type_at(1)) } else { None };
+        let shown = if is_mut(output) || self.has_mut(output) { String::new() } else { self.tr.ty(output, span)? };
+        let wants_mut = self.has_mut(output);
+        // Methods on the place itself.
+        match method {
+            "take" | "replace" | "insert" | "as_mut" | "get_or_insert" | "get_or_insert_with" => {
+                if method == "as_mut" || method.starts_with("get_or") || method == "insert" {
+                    return no(span, format!("`Option::{method}` here"));
+                }
+                let place = self.mut_place(args[0])?;
+                let new = if method == "take" { ".None".to_owned() } else { format!(".Some({})", self.val(args[1])?) };
+                return Ok(Some(format!("std.mem.replace(mut {place}, {new})")));
+            }
+            "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
+                let text = self.val(args[0])?;
+                if method == "as_slice" {
+                    return no(span, "`Option::as_slice`");
+                }
+                let same = match method {
+                    "as_ref" => {
+                        // `&Option<T>` is a view of the whole, `Option<&T>` a value that holds one.
+                        self.tr.by_value(item) || item.is_ref()
+                    }
+                    "copied" => self.tr.by_value(item.peel_refs()),
+                    "cloned" => self.tr.by_value(item.peel_refs()),
+                    _ => item.is_ref(),
+                };
+                if same {
+                    return Ok(Some(text));
+                }
+                let copied = matches!(method, "copied" | "cloned");
+                let inner = item.peel_refs();
+                let text = self.fork(
+                    &text,
+                    (good, "v"),
+                    |cx, v| {
+                        Ok(format!(".{good}({})", if copied { cx.clone_text(v, inner, span)? } else { v.to_owned() }))
+                    },
+                    if result { ("Err", "e") } else { ("None", "") },
+                    |_, e| Ok(if result { format!(".Err({e})") } else { ".None".into() }),
+                )?;
+                return Ok(Some(self.kept("found", &shown, &text, output)));
+            }
+            _ => {}
+        }
+        if wants_mut || self.has_mut(whole) {
+            return no(span, format!("`{method}` on `{whole}`"));
+        }
+        let bad: (&str, &str) = if result { ("Err", "e") } else { ("None", "") };
+        let failure = move |e: &str| if result { format!(".Err({e})") } else { ".None".to_owned() };
+        let subject = self.val(args[0])?;
+        let simple = matches!(method, "is_some" | "is_none" | "is_ok" | "is_err");
+        if simple {
+            return Ok(None);
+        }
+        let give = |cx: &Self, v: &str, t: Ty<'tcx>| cx.passed(v, t);
+        Ok(Some(match method {
+            "unwrap" | "expect" if !result => {
+                let message = if method == "expect" { Some(self.view(args[1])?) } else { None };
+                if !item.is_ref() {
+                    return Ok(Some(match message {
+                        Some(m) => format!("rs.expect({subject}, {m})"),
+                        None => format!("rs.unwrap({subject})"),
+                    }));
+                }
+                let message = message.unwrap_or("\"called `Option::unwrap()` on a `None` value\"".into());
+                self.fork(
+                    &subject,
+                    ("Some", "v"),
+                    |_, v| Ok(v.to_owned()),
+                    bad,
+                    |_, _| Ok(format!("rs.panic<{shown}>({message})")),
+                )?
+            }
+            "unwrap" | "expect" | "expect_err" | "unwrap_err" => {
+                let message = if method.starts_with("expect") {
+                    self.view(args[1])?
+                } else {
+                    quote(&format!(
+                        "called `Result::{method}()` on an `{}` value",
+                        if method == "unwrap" { "Err" } else { "Ok" }
+                    ))
+                };
+                let error = error.unwrap();
+                let (yes, no_) =
+                    if method.ends_with("_err") { (("Err", "e"), ("Ok", "v")) } else { (("Ok", "v"), ("Err", "e")) };
+                let shown_t = if method.ends_with("_err") { item } else { error };
+                self.fork(
+                    &subject,
+                    yes,
+                    |cx, v| Ok(give(cx, v, output)),
+                    no_,
+                    |cx, e| {
+                        let text = cx.temp("message", "str", &message);
+                        cx.push(format!("std.text.push(mut {text}, \": \")"));
+                        cx.show_plain("debug", e, shown_t, &text, span)?;
+                        Ok(format!("rs.panic<{shown}>({text})"))
+                    },
+                )?
+            }
+            "unwrap_or" => {
+                let other = self.val(args[1])?;
+                if is_literal(&other) || self.is_path(&other) {
+                    self.fork(
+                        &subject,
+                        (good, "v"),
+                        |cx, v| Ok(give(cx, v, output)),
+                        (bad.0, if result { "_" } else { "" }),
+                        |_, _| Ok(unsuffixed(&other)),
+                    )?
+                } else {
+                    // Rust evaluates it either way.
+                    let other = self.hold(&other, output, "other", span)?;
+                    self.fork(
+                        &subject,
+                        (good, "v"),
+                        |cx, v| Ok(give(cx, v, output)),
+                        (bad.0, if result { "_" } else { "" }),
+                        |cx, _| Ok(give(cx, &other, output)),
+                    )?
+                }
+            }
+            "unwrap_or_default" => self.fork(
+                &subject,
+                (good, "v"),
+                |cx, v| Ok(give(cx, v, output)),
+                (bad.0, if result { "_" } else { "" }),
+                |cx, _| cx.default_of(output, span),
+            )?,
+            "unwrap_or_else" => {
+                let clo = self.closure_of(args[1])?;
+                self.fork(
+                    &subject,
+                    (good, "v"),
+                    |cx, v| Ok(give(cx, v, output)),
+                    bad,
+                    |cx, e| {
+                        let given = if result { vec![(e.to_owned(), error.unwrap())] } else { Vec::new() };
+                        cx.apply(&clo, given, span)
+                    },
+                )?
+            }
+            "map" | "and_then" | "is_some_and" | "is_ok_and" | "is_none_or" | "inspect" => {
+                let clo = self.closure_of(args[1])?;
+                let missing = match method {
+                    "is_some_and" | "is_ok_and" => Some("false"),
+                    "is_none_or" => Some("true"),
+                    _ => None,
+                };
+                let text = self.fork(
+                    &subject,
+                    (good, "v"),
+                    |cx, v| {
+                        if method == "inspect" {
+                            let by_ref = Ty::new_imm_ref(cx.tr.tcx, cx.tr.tcx.lifetimes.re_erased, item);
+                            let text = cx.apply(&clo, vec![(v.to_owned(), by_ref)], span)?;
+                            if text != "()" {
+                                cx.push(text);
+                            }
+                            return Ok(format!(".{good}({})", give(cx, v, item)));
+                        }
+                        let text = cx.apply(&clo, vec![(v.to_owned(), item)], span)?;
+                        Ok(if method == "map" { format!(".{good}({})", unsuffixed(&text)) } else { text })
+                    },
+                    (bad.0, if result && missing.is_some() { "_" } else { bad.1 }),
+                    |_, e| Ok(missing.map_or_else(|| failure(e), str::to_owned)),
+                )?;
+                self.kept(if missing.is_some() { "holds" } else { "mapped" }, &shown, &text, output)
+            }
+            "map_or" | "map_or_else" => {
+                let other = if method == "map_or" {
+                    let other = self.val(args[1])?;
+                    Ok(if is_literal(&other) || self.is_path(&other) {
+                        unsuffixed(&other)
+                    } else {
+                        self.hold(&other, output, "other", span)?
+                    })
+                } else {
+                    Err(self.closure_of(args[1])?)
+                };
+                let clo = self.closure_of(args[2])?;
+                let text = self.fork(
+                    &subject,
+                    (good, "v"),
+                    |cx, v| cx.apply(&clo, vec![(v.to_owned(), item)], span).map(|t| unsuffixed(&t)),
+                    bad,
+                    |cx, e| match &other {
+                        Ok(text) => Ok(text.clone()),
+                        Err(clo) => {
+                            let given = if result { vec![(e.to_owned(), error.unwrap())] } else { Vec::new() };
+                            cx.apply(clo, given, span)
+                        }
+                    },
+                )?;
+                self.kept("mapped", &shown, &text, output)
+            }
+            "filter" => {
+                let clo = self.closure_of(args[1])?;
+                let by_ref = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, item);
+                let text = self.fork(
+                    &subject,
+                    ("Some", "v"),
+                    |cx, v| {
+                        let test = cx.apply(&clo, vec![(v.to_owned(), by_ref)], span)?;
+                        Ok(format!("if {} {{ .Some({}) }} else {{ .None }}", on(&test), give(cx, v, item)))
+                    },
+                    bad,
+                    |_, _| Ok(".None".into()),
+                )?;
+                self.kept("kept", &shown, &text, output)
+            }
+            "or" => {
+                let other = self.val(args[1])?;
+                let other = self.kept("other", &shown, &other, output);
+                let text = self.fork(
+                    &subject,
+                    (good, "v"),
+                    |cx, v| Ok(format!(".{good}({})", give(cx, v, item))),
+                    (bad.0, if result { "_" } else { "" }),
+                    |_, _| Ok(other),
+                )?;
+                self.kept("either", &shown, &text, output)
+            }
+            "or_else" => {
+                let clo = self.closure_of(args[1])?;
+                let text = self.fork(
+                    &subject,
+                    (good, "v"),
+                    |cx, v| Ok(format!(".{good}({})", give(cx, v, item))),
+                    bad,
+                    |cx, e| {
+                        let given = if result { vec![(e.to_owned(), error.unwrap())] } else { Vec::new() };
+                        cx.apply(&clo, given, span)
+                    },
+                )?;
+                self.kept("either", &shown, &text, output)
+            }
+            "ok_or" => {
+                let other = self.val(args[1])?;
+                let t = self.et(args[1]);
+                let other = self.hold(&other, t, "error", span)?;
+                let text = self.fork(
+                    &subject,
+                    ("Some", "v"),
+                    |cx, v| Ok(format!(".Ok({})", give(cx, v, item))),
+                    bad,
+                    |cx, _| Ok(format!(".Err({})", give(cx, &other, t))),
+                )?;
+                self.kept("checked", &shown, &text, output)
+            }
+            "ok_or_else" => {
+                let clo = self.closure_of(args[1])?;
+                let text = self.fork(
+                    &subject,
+                    ("Some", "v"),
+                    |cx, v| Ok(format!(".Ok({})", give(cx, v, item))),
+                    bad,
+                    |cx, _| Ok(format!(".Err({})", cx.apply(&clo, Vec::new(), span)?)),
+                )?;
+                self.kept("checked", &shown, &text, output)
+            }
+            "map_err" => {
+                let clo = self.closure_of(args[1])?;
+                let text = self.fork(
+                    &subject,
+                    ("Ok", "v"),
+                    |cx, v| Ok(format!(".Ok({})", give(cx, v, item))),
+                    bad,
+                    |cx, e| Ok(format!(".Err({})", cx.apply(&clo, vec![(e.to_owned(), error.unwrap())], span)?)),
+                )?;
+                self.kept("checked", &shown, &text, output)
+            }
+            "ok" => {
+                let text = self.fork(
+                    &subject,
+                    ("Ok", "v"),
+                    |cx, v| Ok(format!(".Some({})", give(cx, v, item))),
+                    ("Err", "_"),
+                    |_, _| Ok(".None".into()),
+                )?;
+                self.kept("found", &shown, &text, output)
+            }
+            "err" => {
+                let text = self.fork(
+                    &subject,
+                    ("Err", "e"),
+                    |cx, v| Ok(format!(".Some({})", give(cx, v, error.unwrap()))),
+                    ("Ok", "_"),
+                    |_, _| Ok(".None".into()),
+                )?;
+                self.kept("found", &shown, &text, output)
+            }
+            "zip" => {
+                let other = self.val(args[1])?;
+                let t = self.et(args[1]);
+                let (ty::Adt(_, o), true) = (t.kind(), self.tr.is_copy(t) && self.tr.is_copy(whole)) else {
+                    return no(span, "`Option::zip`");
+                };
+                let _ = o;
+                let shown_t = self.tr.ty(t, span)?;
+                let other = self.temp("other", &shown_t, &other);
+                let w = self.fresh("w");
+                let text = self.fork(
+                    &subject,
+                    ("Some", "v"),
+                    |_, v| Ok(format!("if {other} is .Some({w}) {{ .Some(({v}, {w})) }} else {{ .None }}")),
+                    bad,
+                    |_, _| Ok(".None".into()),
+                )?;
+                self.kept("pair", &shown, &text, output)
+            }
+            "flatten" => {
+                let text =
+                    self.fork(&subject, ("Some", "v"), |cx, v| Ok(give(cx, v, item)), bad, |_, _| Ok(".None".into()))?;
+                self.kept("flat", &shown, &text, output)
+            }
+            _ => return no(span, format!("`{}::{method}`", if result { "Result" } else { "Option" })),
+        }))
+    }
+
+    /// Name a value whose arms take their type from its place.
+    fn kept(&mut self, base: &str, shown: &str, text: &str, t: Ty<'tcx>) -> String {
+        if shown == "()" {
+            self.push(text.to_owned());
+            return "()".into();
+        }
+        let name = self.temp(base, shown, text);
+        if self.tr.is_copy(t) || t.is_ref() { name } else { format!("move {name}") }
+    }
+
+    fn has_mut(&self, t: Ty<'tcx>) -> bool {
+        t.walk().any(|a| a.as_type().is_some_and(is_mut))
+    }
+
+    // Everything else
+
+    fn is_function(&self, e: ExprId) -> bool {
+        matches!(self.et(e).peel_refs().kind(), ty::Closure(..) | ty::FnDef(..))
+    }
+
+    /// Text for a slot that keeps it: a slice needs a name first.
+    fn stored(&mut self, text: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        if t.is_ref() && !self.is_path(text) && !is_literal(text) || t.is_ref() && text.contains('[') {
+            let shown = self.tr.ty(t, span)?;
+            return Ok(self.temp("part", &shown, text));
+        }
+        Ok(unsuffixed(text))
+    }
+
+    pub fn std_call(&mut self, e: ExprId, def: DefId, generic: GenericArgsRef<'tcx>, args: &[ExprId]) -> R<String> {
+        let span = self.span(e);
+        let t = self.et(e);
+        let name = self.std_name(def);
+        let (owner, method) = name.split_once("::").unwrap_or(("", &name));
+        let method = method.to_owned();
+        match owner {
+            "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator"
+                if self.tr.is_iterator(self.et(args[0])) || !matches!(method.as_str(), "len" | "is_empty") =>
+            {
+                if self.tr.is_iterator(t) {
+                    return no(span, "an iterator as a value");
+                }
+                let method = if method == "nth_back" { return no(span, "`nth_back`") } else { method };
+                if let Some(text) = self.consume(&method, e, args, span)? {
+                    return Ok(text);
+                }
+            }
+            "Peekable" => {
+                if let Some(text) = self.consume(&method, e, args, span)? {
+                    return Ok(text);
+                }
+            }
+            "Extend" | "FromIterator" => {
+                if owner == "FromIterator" {
+                    return no(span, "`from_iter`");
+                }
+                let place = self.mut_place(args[0])?;
+                let into = self.et(args[0]).peel_refs();
+                let source = self.et(args[1]);
+                // A whole slice or vector goes in at once.
+                let of = source.peel_refs();
+                if self.tr.adt_is(into, "Vec")
+                    && !self.tr.is_iterator(source)
+                    && (matches!(of.kind(), ty::Slice(_) | ty::Array(..)) || self.tr.adt_is(of, "Vec"))
+                {
+                    let item = generic_first(into);
+                    if self.tr.is_copy(item) {
+                        let text = if source.is_ref() { self.val(args[1])? } else { self.place(args[1])? };
+                        return Ok(format!("rs.extend_copy(mut {place}, {text})"));
+                    }
+                }
+                let pipe = self.into_pipe_any(args[1])?;
+                let item = pipe.item;
+                self.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| cx.put(into, &place, &x, item, span))?;
+                return Ok("()".into());
+            }
+            "Option" | "Result" => {
+                if let Some(text) = self.option_call(&method, args, t, span)? {
+                    return Ok(text);
+                }
+            }
+            "str" => {
+                if let Some(text) = self.str_call(&method, args, t, span)? {
+                    return Ok(text);
+                }
+            }
+            "panicking" | "rt" => return self.panicking(&method, args, span),
+            "Drop" => return no(span, "`Drop`"),
+            _ => {}
+        }
+        if let Some(text) = self.effect(&name, e, args, generic, span)? {
+            return Ok(text);
+        }
+        let texts = self.operands(args, |cx, _, e| if cx.is_function(e) { Ok(String::new()) } else { cx.val(e) })?;
+        let types: Vec<_> = args.iter().map(|e| self.et(*e)).collect();
+        self.simple(&name, generic, &texts, &types, t, span)
+    }
+
+    /// Models that change a place, take a closure, or read their arguments in their own way.
+    fn effect(
+        &mut self,
+        name: &str,
+        e: ExprId,
+        args: &[ExprId],
+        generic: GenericArgsRef<'tcx>,
+        span: Span,
+    ) -> R<Option<String>> {
+        let t = self.et(e);
+        let _ = generic;
+        let item = |cx: &Self, e: ExprId| {
+            let of = cx.et(e).peel_refs();
+            of.builtin_index().unwrap_or_else(|| generic_first(of))
+        };
+        // Texts of all arguments; a `&mut` is the text of its place.
+        macro_rules! texts {
+            () => {
+                self.operands(args, |cx, _, e| if cx.is_function(e) { Ok(String::new()) } else { cx.val(e) })?
+            };
+        }
+        let unit = |cx: &mut Self, line: String| {
+            cx.push(line);
+            Ok(Some("()".to_owned()))
+        };
+        Ok(Some(match name {
+            "Vec::push" => {
+                let a = texts!();
+                let of = self.et(args[1]);
+                let x = self.stored(&a[1], of, span)?;
+                return unit(self, format!("{}.push({x})", a[0]));
+            }
+            "Vec::pop" => {
+                let v = self.mut_place(args[0])?;
+                format!("{v}.try_pop()")
+            }
+            "Vec::clear" | "String::clear" => {
+                let v = self.mut_place(args[0])?;
+                return unit(
+                    self,
+                    if name == "Vec::clear" { format!("{v}.clear()") } else { format!("std.text.clear(mut {v})") },
+                );
+            }
+            "Vec::truncate" => {
+                let a = texts!();
+                return unit(self, format!("{}.truncate({})", a[0], unsuffixed(&a[1])));
+            }
+            "Vec::reserve" | "Vec::reserve_exact" => {
+                let a = texts!();
+                return unit(self, format!("{}.reserve({})", a[0], unsuffixed(&a[1])));
+            }
+            "Vec::shrink_to_fit" | "String::reserve" | "String::shrink_to_fit" => {
+                let _ = texts!();
+                "()".into()
+            }
+            "Vec::insert" | "Vec::remove" | "Vec::swap_remove" => {
+                let a = texts!();
+                let method = name.strip_prefix("Vec::").unwrap();
+                let list = a[1..].iter().map(|x| unsuffixed(x)).collect::<Vec<_>>().join(", ");
+                let text = format!("rs.{method}(mut {}, {list})", a[0]);
+                if method == "insert" { return unit(self, text) } else { text }
+            }
+            "Vec::append" => {
+                let a = texts!();
+                return unit(self, format!("{}.append_move(std.mem.replace(mut {}, []))", a[0], a[1]));
+            }
+            "Vec::extend_from_slice" => {
+                let a = texts!();
+                let copy = self.tr.is_copy(item(self, args[0]));
+                return unit(
+                    self,
+                    format!("rs.{}(mut {}, {})", if copy { "extend_copy" } else { "extend" }, a[0], a[1]),
+                );
+            }
+            "Vec::resize" => {
+                let a = texts!();
+                if !self.tr.is_copy(item(self, args[0])) {
+                    return no(span, "`resize` with values that are not `Copy`");
+                }
+                return unit(self, format!("rs.resize(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2])));
+            }
+            "Vec::with_capacity" => {
+                let a = texts!();
+                let shown = self.tr.ty(t, span)?;
+                let inner = shown.strip_prefix("Vec").unwrap_or("").to_owned();
+                format!("Vec.with_capacity{inner}({})", unsuffixed(&a[0]))
+            }
+            "String::with_capacity" => {
+                let _ = texts!();
+                "\"\"".into()
+            }
+            "Vec::dedup" => {
+                let v = self.mut_place(args[0])?;
+                if !self.tr.derived_eq(item(self, args[0])) {
+                    return no(span, "`dedup` with an `==` written by hand");
+                }
+                return unit(self, format!("{v}.dedup()"));
+            }
+            "Vec::dedup_by_key" | "Vec::dedup_by" => {
+                let v = self.mut_place(args[0])?;
+                let clo = self.closure_of(args[1])?;
+                let of = item(self, args[0]);
+                let shown = self.tr.ty(of, span)?;
+                let (x, y) = (self.fresh("a"), self.fresh("b"));
+                let sig = self.closure_sig(&clo, span)?;
+                let key = name.ends_with("key");
+                let (mut lines, text) = self.buffer(|cx| {
+                    if key {
+                        let l = cx.apply(&clo, vec![(x.clone(), sig.0[0])], span)?;
+                        let r = cx.apply(&clo, vec![(y.clone(), sig.0[0])], span)?;
+                        return cx.equal(sig.1, sig.1, &l, &r, span);
+                    }
+                    // Rust passes the later item first.
+                    cx.apply(&clo, vec![(y.clone(), sig.0[0]), (x.clone(), sig.0[1])], span)
+                })?;
+                lines.push(text);
+                return unit(
+                    self,
+                    format!("{v}.dedup_by({{ ({x}: {shown}, {y}: {shown}) -> bool => {} }})", braces(&lines)),
+                );
+            }
+            "Vec::retain" => {
+                let v = self.mut_place(args[0])?;
+                let clo = self.closure_arg_text(args[1])?;
+                return unit(self, format!("{v}.retain({clo})"));
+            }
+            "slice::sort" | "slice::sort_unstable" => {
+                let v = self.mut_place(args[0])?;
+                let of = item(self, args[0]);
+                if !self.tr.derived_ord(of) || matches!(of.kind(), ty::Tuple(_) | ty::Array(..)) {
+                    let shown = self.tr.ty(of, span)?;
+                    let order = self.order(of, "a", "b", span)?;
+                    let sort = if name.ends_with("unstable") { "sort_unstable_by" } else { "sort_by" };
+                    return unit(
+                        self,
+                        format!("std.slice.{sort}(mut {v}, {{ (a: {shown}, b: {shown}) -> Ordering => {order} }})"),
+                    );
+                }
+                let sort = if name.ends_with("unstable") { "rs.sort_unstable" } else { "std.slice.sort" };
+                return unit(self, format!("{sort}(mut {v})"));
+            }
+            "slice::sort_by"
+            | "slice::sort_unstable_by"
+            | "slice::sort_by_key"
+            | "slice::sort_unstable_by_key"
+            | "slice::sort_by_cached_key" => {
+                let v = self.mut_place(args[0])?;
+                let clo = self.closure_of(args[1])?;
+                let sort = if name.contains("unstable") { "sort_unstable_by" } else { "sort_by" };
+                let of = item(self, args[0]);
+                let shown = self.tr.ty(of, span)?;
+                let (x, y) = (self.fresh("a"), self.fresh("b"));
+                let sig = self.closure_sig(&clo, span)?;
+                let (mut lines, text) = self.buffer(|cx| {
+                    if name.ends_with("key") {
+                        let l = cx.apply(&clo, vec![(x.clone(), sig.0[0])], span)?;
+                        let r = cx.apply(&clo, vec![(y.clone(), sig.0[0])], span)?;
+                        return cx.order(sig.1, &l, &r, span);
+                    }
+                    cx.apply(&clo, vec![(x.clone(), sig.0[0]), (y.clone(), sig.0[1])], span)
+                })?;
+                lines.push(text);
+                let body = if lines.len() == 1 { lines[0].clone() } else { braces(&lines) };
+                return unit(
+                    self,
+                    format!("std.slice.{sort}(mut {v}, {{ ({x}: {shown}, {y}: {shown}) -> Ordering => {body} }})"),
+                );
+            }
+            "slice::reverse" => {
+                let v = self.mut_place(args[0])?;
+                return unit(self, format!("rs.reverse(mut {v})"));
+            }
+            "slice::swap" => {
+                let a = texts!();
+                return unit(
+                    self,
+                    format!("std.slice.swap(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2])),
+                );
+            }
+            "slice::fill" => {
+                let a = texts!();
+                return unit(self, format!("std.slice.fill(mut {}, {})", a[0], unsuffixed(&a[1])));
+            }
+            "slice::copy_from_slice" | "slice::clone_from_slice" => {
+                let a = texts!();
+                if !self.tr.is_copy(item(self, args[0])) {
+                    return no(span, format!("`{name}` of values that are not `Copy`"));
+                }
+                return unit(self, format!("rs.copy_from(mut {}, {})", a[0], a[1]));
+            }
+            "slice::contains" => {
+                let a = texts!();
+                format!("rs.contains({}, {})", a[0], unsuffixed(&a[1]))
+            }
+            "slice::starts_with" | "slice::ends_with" => {
+                let a = texts!();
+                format!("rs.{}({}, {})", name.strip_prefix("slice::").unwrap(), a[0], a[1])
+            }
+            "slice::get" => {
+                let base = self.place(args[0])?;
+                let base = if self.is_path(&base) {
+                    base
+                } else {
+                    let t = self.et(args[0]);
+                    self.hold(&base, t, "items", span)?
+                };
+                let shown = self.tr.ty(t, span)?;
+                if self.et(args[1]).is_usize() {
+                    let index = self.val(args[1])?;
+                    let index = if is_literal(&index) || self.is_path(&index) && !index.contains('[') {
+                        unsuffixed(&index)
+                    } else {
+                        self.temp("at", "u64", &index)
+                    };
+                    return Ok(Some(format!(
+                        "(if {index} < {base}.len() {{ {shown}.Some({base}[{index}]) }} else {{ {shown}.None }})"
+                    )));
+                }
+                let (low, high) = self.bounds(args[1], span)?;
+                let low = if low.is_empty() {
+                    "0".to_owned()
+                } else if is_literal(&low) {
+                    low
+                } else {
+                    self.temp("low", "u64", &low)
+                };
+                let high = if high.is_empty() {
+                    format!("{base}.len()")
+                } else if is_literal(&high) {
+                    high
+                } else {
+                    self.temp("high", "u64", &high)
+                };
+                self.temp("range", &shown, &format!("if {low} <= {high} && {high} <= {base}.len() {{ .Some({base}[{low}..{high}]) }} else {{ .None }}"))
+            }
+            "slice::first" | "slice::last" => {
+                let base = self.place(args[0])?;
+                let base = if self.is_path(&base) {
+                    base
+                } else {
+                    let t = self.et(args[0]);
+                    self.hold(&base, t, "items", span)?
+                };
+                let shown = self.tr.ty(t, span)?;
+                let index = if name == "slice::first" { "0".to_owned() } else { format!("{base}.len() - 1") };
+                format!("(if {base}.len() > 0 {{ {shown}.Some({base}[{index}]) }} else {{ {shown}.None }})")
+            }
+            "slice::split_first" | "slice::split_last" => {
+                let base = self.place(args[0])?;
+                let base = if self.is_path(&base) {
+                    base
+                } else {
+                    let t = self.et(args[0]);
+                    self.hold(&base, t, "items", span)?
+                };
+                let shown = self.tr.ty(t, span)?;
+                let pair = if name == "slice::split_first" {
+                    format!("({base}[0], {base}[1..{base}.len()])")
+                } else {
+                    format!("({base}[{base}.len() - 1], {base}[0..{base}.len() - 1])")
+                };
+                self.temp("parts", &shown, &format!("if {base}.len() > 0 {{ .Some({pair}) }} else {{ .None }}"))
+            }
+            "slice::split_at" | "str::split_at" => {
+                let base = self.place(args[0])?;
+                let base = if self.is_path(&base) {
+                    base
+                } else {
+                    let t = self.et(args[0]);
+                    self.hold(&base, t, "items", span)?
+                };
+                let at = self.val(args[1])?;
+                let at = if is_literal(&at) { at } else { self.temp("at", "u64", &at) };
+                let shown = self.tr.ty(t, span)?;
+                self.temp("parts", &shown, &format!("({base}[0..{at}], {base}[{at}..{base}.len()])"))
+            }
+            "slice::partition_point"
+            | "slice::binary_search_by"
+            | "slice::binary_search_by_key"
+            | "slice::binary_search" => {
+                let base = self.place(args[0])?;
+                let of = item(self, args[0]);
+                let shown = self.tr.ty(of, span)?;
+                let x = self.fresh("probe");
+                let by_ref = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, of);
+                let wanted = match name {
+                    "slice::binary_search" | "slice::binary_search_by_key" => {
+                        let w = self.view(args[1])?;
+                        let of = self.et(args[1]).peel_refs();
+                        let by_ref = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, of);
+                        Some(if is_literal(&w) || self.is_path(&w) {
+                            w
+                        } else {
+                            let shown = self.tr.ty(by_ref, span)?;
+                            self.temp("wanted", &shown, &w)
+                        })
+                    }
+                    _ => None,
+                };
+                let clo = match args.last() {
+                    Some(&last) if self.is_function(last) => Some(self.closure_of(last)?),
+                    _ => None,
+                };
+                let (mut lines, text) = self.buffer(|cx| match (&wanted, &clo) {
+                    (None, Some(clo)) => cx.apply(clo, vec![(x.clone(), by_ref)], span),
+                    (Some(w), Some(clo)) => {
+                        let key = cx.apply(clo, vec![(x.clone(), by_ref)], span)?;
+                        let k = cx.closure_sig(clo, span)?.1;
+                        cx.order(k, &key, w, span)
+                    }
+                    (Some(w), None) => cx.order(of, &x, w, span),
+                    _ => no(span, "a search"),
+                })?;
+                lines.push(text);
+                let body = if lines.len() == 1 { lines[0].clone() } else { braces(&lines) };
+                if name == "slice::partition_point" {
+                    format!("rs.partition_point({base}, {{ ({x}: {shown}) -> bool => {body} }})")
+                } else {
+                    format!("rs.binary_search({base}, {{ ({x}: {shown}) -> Ordering => {body} }})")
+                }
+            }
+            "slice::is_sorted" => {
+                let base = self.place(args[0])?;
+                let of = item(self, args[0]);
+                let shown = self.tr.ty(of, span)?;
+                let less = self.less(of, "b", "a", span)?;
+                format!("rs.is_sorted_by({base}, {{ (a: {shown}, b: {shown}) -> bool => !({less}) }})")
+            }
+            "slice::is_sorted_by_key" | "slice::is_sorted_by" => {
+                let base = self.place(args[0])?;
+                let of = item(self, args[0]);
+                let shown = self.tr.ty(of, span)?;
+                let clo = self.closure_of(args[1])?;
+                let sig = self.closure_sig(&clo, span)?;
+                let (x, y) = (self.fresh("a"), self.fresh("b"));
+                let (mut lines, text) = self.buffer(|cx| {
+                    if name.ends_with("key") {
+                        let l = cx.apply(&clo, vec![(x.clone(), sig.0[0])], span)?;
+                        let r = cx.apply(&clo, vec![(y.clone(), sig.0[0])], span)?;
+                        return Ok(format!("!({})", cx.less(sig.1, &r, &l, span)?));
+                    }
+                    cx.apply(&clo, vec![(x.clone(), sig.0[0]), (y.clone(), sig.0[1])], span)
+                })?;
+                lines.push(text);
+                format!(
+                    "rs.is_sorted_by({base}, {{ ({x}: {shown}, {y}: {shown}) -> bool => {} }})",
+                    if lines.len() == 1 { lines[0].clone() } else { braces(&lines) }
+                )
+            }
+            "slice::concat" => {
+                let base = self.place(args[0])?;
+                let of = item(self, args[0]).peel_refs();
+                if of.is_str() || self.tr.adt_is(of, "String") {
+                    let out = self.temp("text", "str", "\"\"");
+                    self.push(format!("for part in {base} {{ std.text.push(mut {out}, part) }}"));
+                    return Ok(Some(format!("move {out}")));
+                }
+                let shown = self.tr.ty(t, span)?;
+                let copy = self.tr.is_copy(generic_first(t));
+                let out = self.temp("list", &shown, "[]");
+                self.push(format!(
+                    "for part in {base} {{ rs.{}(mut {out}, part) }}",
+                    if copy { "extend_copy" } else { "extend" }
+                ));
+                format!("move {out}")
+            }
+            "slice::join" => {
+                let base = self.place(args[0])?;
+                let of = item(self, args[0]).peel_refs();
+                if !(of.is_str() || self.tr.adt_is(of, "String")) {
+                    return no(span, "`join` of slices");
+                }
+                let separator = self.val(args[1])?;
+                let out = self.temp("text", "str", "\"\"");
+                let first = self.temp("first", "bool", "true");
+                self.push(format!("for part in {base} {{\nif !{first} {{ std.text.push(mut {out}, {separator}) }}\n{first} = false\nstd.text.push(mut {out}, part)\n}}"));
+                format!("move {out}")
+            }
+            "slice::repeat" => {
+                let a = texts!();
+                format!("rs.repeat({}, {})", a[0], a[1])
+            }
+            "str::repeat" => {
+                let a = texts!();
+                format!("std.text.repeat({}, {})", a[0], a[1])
+            }
+            "vec::from_elem" => {
+                let a = texts!();
+                format!("rs.repeated({}, {})", a[0], unsuffixed(&a[1]))
+            }
+            "boxed::box_assume_init_into_vec_unsafe" | "slice::into_vec" => {
+                let value = self.vec_items(args[0], span)?;
+                self.val(value)?
+            }
+            "array::map" => {
+                let xs = self.val(args[0])?;
+                let of = self.et(args[0]);
+                let (ty::Array(item, n), ty::Array(to, _)) = (of.kind(), t.kind()) else {
+                    return no(span, "`map` on an array");
+                };
+                let Some(n) = n.try_to_target_usize(self.tr.tcx).filter(|n| *n <= 64) else {
+                    return no(span, "`map` on a long array");
+                };
+                if !self.tr.is_copy(*item) {
+                    return no(span, "`map` on an array of values that are not `Copy`");
+                }
+                let xs = self.hold(&xs, of, "items", span)?;
+                let clo = self.closure_of(args[1])?;
+                let mut list = Vec::new();
+                for i in 0..n {
+                    let text = self.apply(&clo, vec![(format!("{xs}[{i}]"), *item)], span)?;
+                    let held = self.hold(&text, *to, "x", span)?;
+                    list.push(self.passed(&held, *to));
+                }
+                format!("[{}]", list.join(", "))
+            }
+            "bool::then" => {
+                let cond = self.val(args[0])?;
+                let clo = self.closure_of(args[1])?;
+                let shown = self.tr.ty(t, span)?;
+                let (mut lines, text) = self.buffer(|cx| cx.apply(&clo, Vec::new(), span))?;
+                lines.push(format!(".Some({})", unsuffixed(&text)));
+                let body = if lines.len() == 1 && !lines[0].contains('\n') {
+                    format!("{{ {} }}", lines[0])
+                } else {
+                    braces(&lines)
+                };
+                self.kept("chosen", &shown, &format!("if {} {body} else {{ .None }}", on(&cond)), t)
+            }
+            "Ordering::then_with" => {
+                let first = self.val(args[0])?;
+                let first = self.temp("order", "Ordering", &first);
+                let clo = self.closure_of(args[1])?;
+                let (mut lines, text) = self.buffer(|cx| cx.apply(&clo, Vec::new(), span))?;
+                lines.push(format!("{first} = {text}"));
+                self.push(format!("if {first} == .Equal {}", braces(&lines)));
+                first
+            }
+            "mem::swap" => {
+                let a = texts!();
+                return unit(self, format!("std.mem.swap(mut {}, mut {})", a[0], a[1]));
+            }
+            "mem::replace" => {
+                let a = texts!();
+                format!("std.mem.replace(mut {}, {})", a[0], unsuffixed(&a[1]))
+            }
+            "mem::take" => {
+                let place = self.mut_place(args[0])?;
+                let of = self.et(args[0]).peel_refs();
+                let empty = self.default_of(of, span)?;
+                format!("std.mem.replace(mut {place}, {})", unsuffixed(&empty))
+            }
+            "mem::size_of" => {
+                let of = generic.type_at(0);
+                let size = self
+                    .tr
+                    .tcx
+                    .layout_of(self.tr.env().as_query_input(of))
+                    .map_err(|_| (span, "a size".to_owned()))?
+                    .size
+                    .bytes();
+                format!("{size}u64")
+            }
+            "RangeInclusive::new" => {
+                let a = texts!();
+                let shown = self.tr.ty(t, span)?;
+                format!("{shown} {{ start: {}, end: {}, open: true }}", unsuffixed(&a[0]), unsuffixed(&a[1]))
+            }
+            "RangeInclusive::contains"
+            | "RangeFrom::contains"
+            | "RangeTo::contains"
+            | "RangeToInclusive::contains"
+            | "Range::contains"
+                if !self.is_place(self.borrowed_arg(args[0])) =>
+            {
+                let range = self.borrowed_arg(args[0]);
+                let inner = self.peel(range);
+                let ids: Vec<_> = match &self.thir.clone()[inner].kind {
+                    ExprKind::Adt(adt) => adt.fields.iter().map(|f| f.expr).collect(),
+                    ExprKind::Call { args, .. } => args.to_vec(),
+                    _ => return no(span, format!("`{name}`")),
+                };
+                let ends = self.operands(&ids, |cx, _, e| cx.val(e))?;
+                let x = self.view(args[1])?;
+                let of = self.et(args[1]).peel_refs();
+                let x = self.hold(&x, of, "x", span)?;
+                let side = |t: &str| atom(&unsuffixed(t));
+                if self.int_name(of).is_none() {
+                    return no(span, format!("`{name}` of `{of}`"));
+                }
+                match name.split("::").next().unwrap() {
+                    "RangeInclusive" => format!("({x} >= {} && {x} <= {})", side(&ends[0]), side(&ends[1])),
+                    "Range" => format!("({x} >= {} && {x} < {})", side(&ends[0]), side(&ends[1])),
+                    "RangeFrom" => format!("{x} >= {}", side(&ends[0])),
+                    "RangeTo" => format!("{x} < {}", side(&ends[0])),
+                    _ => format!("{x} <= {}", side(&ends[0])),
+                }
+            }
+            "RangeInclusive::start" | "RangeInclusive::end" => {
+                let place = self.place(args[0])?;
+                format!("{place}.{}", name.strip_prefix("RangeInclusive::").unwrap())
+            }
+            // Text
+            "String::push_str" | "Write::write_str" | "Formatter::write_str" => {
+                let out = self.formatter_place(args[0])?;
+                let text = self.val(args[1])?;
+                let of = self.et(args[0]).peel_refs();
+                if !self.tr.adt_is(of, "String") && !self.tr.adt_is(of, "Formatter") {
+                    return no(span, format!("`{name}` on `{of}`"));
+                }
+                self.push(format!("std.text.push(mut {out}, {text})"));
+                if name.starts_with("String") { "()".into() } else { ".Ok(())".into() }
+            }
+            "String::push" | "Write::write_char" | "Formatter::write_char" => {
+                let out = self.formatter_place(args[0])?;
+                let c = self.val(args[1])?;
+                self.push(format!("std.text.push_scalar(mut {out}, {c})"));
+                if name.starts_with("String") { "()".into() } else { ".Ok(())".into() }
+            }
+            "Write::write_fmt" | "Formatter::write_fmt" => {
+                let of = self.et(args[0]).peel_refs();
+                if !self.tr.adt_is(of, "String") && !self.tr.adt_is(of, "Formatter") {
+                    return no(span, format!("`{name}` on `{of}`"));
+                }
+                let out = self.formatter_place(args[0])?;
+                self.format_onto(args[1], &out)?;
+                ".Ok(())".into()
+            }
+            "Formatter::pad" => {
+                let place = self.mut_place(args[0])?;
+                let text = self.val(args[1])?;
+                self.push(format!("rs.push_padded(mut {place}.out, {text}, {place}.spec)"));
+                ".Ok(())".into()
+            }
+            "Formatter::alternate" => format!("{}.spec.alternate", self.place(args[0])?),
+            "Display::fmt" | "Debug::fmt" => {
+                let of = self.et(args[0]).peel_refs();
+                let place = self.mut_place(args[1])?;
+                let x = self.val(args[0])?;
+                // The callee sees the caller's width and flags.
+                if (of.is_str() || self.tr.adt_is(of, "String")) && name == "Display::fmt" {
+                    self.push(format!("rs.push_padded(mut {place}.out, {x}, {place}.spec)"));
+                    return Ok(Some(".Ok(())".into()));
+                }
+                if self.int_name(of).is_some() && !of.is_char() {
+                    let signed = matches!(of.kind(), ty::Int(_));
+                    let wide = self.to_int(of, if signed { "i64" } else { "u64" }, &x, span)?;
+                    let (minus, value) = if signed {
+                        (format!("{} < 0", atom(&x)), format!("rs.magnitude({wide})"))
+                    } else {
+                        ("false".into(), wide)
+                    };
+                    self.push(format!(
+                        "rs.push_number(mut {place}.out, {minus}, rs.digits({value}, 10, false), \"\", {place}.spec)"
+                    ));
+                    return Ok(Some(".Ok(())".into()));
+                }
+                return no(span, format!("`{name}` of `{of}`"));
+            }
+            "fmt::format" => {
+                let text = self.format_text(args[0])?;
+                if is_literal(&text) || !self.is_path(&text) { text } else { format!("move {text}") }
+            }
+            "String::pop" => {
+                let place = self.mut_place(args[0])?;
+                format!("rs.pop_char(mut {place})")
+            }
+            "String::truncate" => {
+                let a = texts!();
+                return unit(self, format!("rs.truncate_text(mut {}, {})", a[0], unsuffixed(&a[1])));
+            }
+            "String::into_boxed_str" | "Vec::into_boxed_slice" | "str::into_string" | "String::into_bytes" => {
+                let text = self.val(args[0])?;
+                if name.ends_with("bytes") {
+                    format!("std.slice.to_vec(rs.bytes({}))", text.trim_start_matches("move "))
+                } else {
+                    text
+                }
+            }
+            "String::from_utf8_lossy" => return no(span, "`from_utf8_lossy`"),
+            "io::_print" | "io::_eprint" | "stdio::_print" | "stdio::_eprint" => {
+                let text = self.format_text(args[0])?;
+                self.needs.insert("std.sys.Stdio");
+                return unit(self, format!("rs.{}({text})", if name.ends_with("eprint") { "eprint" } else { "print" }));
+            }
+            "Instant::now" | "time::now" => "std.perf.now_ns()".into(),
+            "Instant::elapsed" => format!("std.perf.now_ns() - {}", atom(&self.val(args[0])?)),
+            "Duration::as_nanos" => format!("rs.U128.from({})", self.val(args[0])?),
+            "env::args" => return no(span, "`env::args` here"),
+            // Maps and queues
+            "BTreeMap::new" | "BTreeSet::new" => "rs.BTreeMap.new()".into(),
+            "BTreeMap::insert" => {
+                let a = texts!();
+                format!("rs.BTreeMap.insert(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2]))
+            }
+            "BTreeSet::insert" => {
+                let a = texts!();
+                format!("rs.BTreeMap.insert(mut {}, {}, ()) is .None", a[0], unsuffixed(&a[1]))
+            }
+            "BTreeMap::len" | "BTreeSet::len" => format!("{}.keys.len()", self.place(args[0])?),
+            "BTreeMap::is_empty" | "BTreeSet::is_empty" => format!("{}.keys.len() == 0", self.place(args[0])?),
+            "BTreeMap::contains_key" | "BTreeSet::contains" => {
+                let a = texts!();
+                format!("rs.BTreeMap.at({}, {}).1", a[0], unsuffixed(&a[1]))
+            }
+            "BTreeMap::get" => {
+                let a = texts!();
+                let shown = self.tr.ty(t, span)?;
+                let at = self.temp("at", "(u64, bool)", &format!("rs.BTreeMap.at({}, {})", a[0], unsuffixed(&a[1])));
+                self.temp("found", &shown, &format!("if {at}.1 {{ .Some({}.values[{at}.0]) }} else {{ .None }}", a[0]))
+            }
+            "VecDeque::new" => "std.VecDeque.new()".into(),
+            "VecDeque::push_back" | "VecDeque::push_front" => {
+                let a = texts!();
+                return unit(
+                    self,
+                    format!("{}.{}({})", a[0], name.strip_prefix("VecDeque::").unwrap(), unsuffixed(&a[1])),
+                );
+            }
+            "VecDeque::pop_front" | "VecDeque::pop_back" => {
+                let a = texts!();
+                format!("{}.{}()", a[0], name.strip_prefix("VecDeque::").unwrap())
+            }
+            "AddAssign::add_assign"
+            | "SubAssign::sub_assign"
+            | "BitOrAssign::bitor_assign"
+            | "BitAndAssign::bitand_assign"
+            | "BitXorAssign::bitxor_assign"
+            | "MulAssign::mul_assign" => {
+                let op = match name.split("::").next().unwrap() {
+                    "AddAssign" => BinOp::Add,
+                    "SubAssign" => BinOp::Sub,
+                    "MulAssign" => BinOp::Mul,
+                    "BitOrAssign" => BinOp::BitOr,
+                    "BitAndAssign" => BinOp::BitAnd,
+                    _ => BinOp::BitXor,
+                };
+                let value = self.val(args[1])?;
+                let place = self.mut_place(args[0])?;
+                let (l, r) = (self.et(args[0]).peel_refs(), self.et(args[1]).peel_refs());
+                if self.tr.adt_is(l, "String") {
+                    return unit(self, format!("std.text.push(mut {place}, {value})"));
+                }
+                let text = self.binary(op, l, r, &place, &value, span)?;
+                return unit(self, format!("{place} = {text}"));
+            }
+            "PartialEq::eq" | "PartialEq::ne" => {
+                let texts = self.operands(args, |cx, _, e| cx.view(cx.borrowed_arg(e)))?;
+                let (l, r) = (self.et(args[0]), self.et(args[1]));
+                let text = self.equal(l, r, &texts[0], &texts[1], span)?;
+                if name.ends_with("ne") { negated(&text) } else { text }
+            }
+            "cmp::max_by_key" | "cmp::min_by_key" => return no(span, format!("`{name}`")),
+            _ => return Ok(None),
+        }))
+    }
+
+    /// The array inside the expansion of `vec![..]`.
+    fn vec_items(&self, e: ExprId, span: Span) -> R<ExprId> {
+        let mut e = self.peel(e);
+        loop {
+            match &self.thir[e].kind {
+                ExprKind::Call { args, .. } => {
+                    let Some(&last) = args.last() else { return no(span, "`vec!`") };
+                    e = self.peel(last);
+                }
+                ExprKind::Array { .. } | ExprKind::Repeat { .. } => return Ok(e),
+                ExprKind::PointerCoercion { source, .. } => e = self.peel(*source),
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => e = self.peel(*arg),
+                _ => return no(span, "`vec!` of this form"),
+            }
+        }
+    }
+
+    pub fn borrowed_arg(&self, e: ExprId) -> ExprId {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Borrow { arg, .. } => self.peel(*arg),
+            _ => self.peel(e),
+        }
+    }
+
+    fn panicking(&mut self, method: &str, args: &[ExprId], span: Span) -> R<String> {
+        let message = match method {
+            "panic" | "panic_explicit" | "panic_str" | "panic_display" | "panic_str_2015" | "unreachable_display" => {
+                match args.first() {
+                    Some(&arg) => {
+                        let text = self.view(self.borrowed_arg(arg))?;
+                        if method == "unreachable_display" {
+                            format!("\"internal error: entered unreachable code: ${{{text}}}\"")
+                        } else {
+                            text
+                        }
+                    }
+                    None => "\"explicit panic\"".into(),
+                }
+            }
+            "panic_fmt" | "begin_panic" | "panic_nounwind_fmt" => self.format_text(args[0])?,
+            "assert_failed" => {
+                // assert_failed(kind, &left, &right, Option<Arguments>)
+                let sign = match self.val(args[0])?.trim_start_matches("move ") {
+                    "Eq" => "==",
+                    "Ne" => "!=",
+                    _ => return no(span, "this assertion"),
+                };
+                let given = match &self.thir.clone()[self.peel(args[3])].kind {
+                    ExprKind::Adt(adt) => match adt.fields.first() {
+                        Some(f) => Some(self.format_text(f.expr)?),
+                        None => None,
+                    },
+                    ExprKind::Call { args, .. } => match args.first() {
+                        Some(&a) => Some(self.format_text(a)?),
+                        None => None,
+                    },
+                    _ => None,
+                };
+                let text = self.temp("message", "str", &format!("\"assertion `left {sign} right` failed\""));
+                if let Some(given) = given {
+                    self.push(format!("std.text.push(mut {text}, \": \")"));
+                    self.push(format!("std.text.push(mut {text}, {given})"));
+                }
+                for (label, arg) in [("left", args[1]), ("right", args[2])] {
+                    let of = self.et(arg);
+                    let x = self.view(self.borrowed_arg(arg))?;
+                    self.push(format!(
+                        "std.text.push(mut {text}, \"\\n{}{label}: \")",
+                        if label == "left" { "  " } else { " " }
+                    ));
+                    self.show_plain("debug", &x, of, &text, span)?;
+                }
+                text
+            }
+            _ => return no(span, format!("`panicking::{method}`")),
+        };
+        let line = self.panic(&message);
+        self.push(line);
+        Ok("()".into())
+    }
+}
+
+pub fn generic_first(t: Ty<'_>) -> Ty<'_> {
+    match t.kind() {
+        ty::Adt(_, args) => args.types().next().unwrap_or(t),
+        _ => t,
+    }
+}
