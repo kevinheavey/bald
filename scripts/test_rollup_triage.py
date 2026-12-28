@@ -1,6 +1,8 @@
 """Exercise rollup-triage.py against a real, disposable Git graph."""
 
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,8 +45,8 @@ class Triage(unittest.TestCase):
         commit("join", "base", "main")
         commit("unrelated")
 
-    def run_cli(self, *args, success=True):
-        run = subprocess.run([sys.executable, SCRIPT, *args], cwd=self.repo, text=True, capture_output=True)
+    def run_cli(self, *args, success=True, env=None):
+        run = subprocess.run([sys.executable, SCRIPT, *args], cwd=self.repo, text=True, capture_output=True, env=env)
         if success:
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("verification unchecked", run.stdout)
@@ -52,6 +54,55 @@ class Triage(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertEqual(run.stdout, "")
         return run.stderr
+
+    def legacy_env(self):
+        # Simulate 2.43 even when the host Git supports --no-lazy-fetch.
+        wrapper = self.repo / "git"
+        wrapper.write_text("""#!/bin/sh
+test "${GIT_ALLOW_PROTOCOL-unset}" = "" || exit 90
+case " $* " in
+    *" --no-lazy-fetch "*) echo "unknown option: --no-lazy-fetch" >&2; exit 129 ;;
+    *" config "*) test -z "$FAIL_CONFIG" || exit 128 ;;
+esac
+exec "$REAL_GIT" "$@"
+""")
+        wrapper.chmod(0o755)
+        return {**os.environ, "PATH": f"{self.repo}{os.pathsep}{os.environ['PATH']}", "REAL_GIT": shutil.which("git")}
+
+    def test_legacy_complete_checkout(self):
+        args = ("--main", "main", "--blocked", "bad", "later", "fast")
+        self.assertEqual(self.run_cli(*args, env=self.legacy_env()), [
+            f"independent fast {self.ids['fast']}",
+            f"blocked later {self.ids['later']} blocked=bad@{self.ids['bad']}",
+        ])
+
+    def test_legacy_requires_known_complete_config(self):
+        env = self.legacy_env()
+        for key, value in [("extensions.partialClone", "origin"), ("remote.team.one.promisor", "true"),
+                           ("remote.other.partialCloneFilter", "blob:none")]:
+            with self.subTest(key=key):
+                config = dict(env, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=key, GIT_CONFIG_VALUE_0=value)
+                error = self.run_cli("--main", "main", "fast", success=False, env=config)
+                self.assertIn("requires Git with --no-lazy-fetch", error)
+        error = self.run_cli("--main", "main", "fast", success=False, env=dict(env, FAIL_CONFIG="1"))
+        self.assertIn("cannot rule out", error)
+
+    def test_native_promisor_never_fetches_missing_object(self):
+        self.git("config", "remote.origin.promisor", "true")
+        self.git("config", "remote.origin.url", self.repo.as_uri())
+        trace = self.repo / "trace"
+        env = dict(os.environ, GIT_TRACE=str(trace))
+        missing = "a" * len(self.ids["main"])
+        error = self.run_cli("--main", "main", missing, success=False, env=env)
+        self.assertNotIn(" fetch ", trace.read_text())
+        probe = subprocess.run(["git", "--no-lazy-fetch", "--version"], capture_output=True)
+        if probe.returncode == 0:
+            self.assertIn("cannot resolve", error)
+            rows = self.run_cli("--main", "main", "fast")
+            self.assertEqual(rows, [f"independent fast {self.ids['fast']}"])
+        else:
+            self.assertIn("requires Git with --no-lazy-fetch", error)
+            self.assertNotIn("rev-parse", trace.read_text())
 
     def test_transitive_and_priority(self):
         before = self.git("show-ref", "--head")
