@@ -100,5 +100,6 @@ the same result in both languages. A crate whose tests are missing or all ignore
 is not counted. [T]
 
 A function that depends on its caller, and has none in its crate, must be
-translated as part of another crate whose package builds. Whether a test runs it
-there is not checked.
+translated as part of another crate whose package builds, and that crate's own
+translated code must lead to it: one whose caller is refused does not count.
+Whether a test runs it there is not checked.
