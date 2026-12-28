@@ -445,7 +445,15 @@ impl<'tcx> Tr<'tcx> {
         let output = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder().output();
         let text = output.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str()));
         let part = |t: Ty<'tcx>| t.peel_refs().builtin_index().unwrap_or(t.peel_refs());
-        let lent: Vec<Ty<'tcx>> = (output.walk())
+        let fields = output.walk().filter_map(|a| a.as_type()).filter_map(|t| match t.kind() {
+            ty::Adt(def, args) if def.did().is_local() && args.regions().next().is_some() => Some((*def, *args)),
+            _ => None,
+        });
+        let tcx = self.tcx;
+        let fields: Vec<_> = (fields.flat_map(|(def, args)| def.all_fields().map(move |f| f.ty(tcx, args))))
+            .map(|t| ty::GenericArg::from(t.skip_norm_wip()))
+            .collect();
+        let lent: Vec<Ty<'tcx>> = (output.walk().chain(fields))
             .filter_map(|a| a.as_type().filter(|t| t.is_ref() && !t.peel_refs().is_str()).map(part))
             .collect();
         if !text && lent.is_empty() {

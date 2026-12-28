@@ -28,7 +28,7 @@ impl Tested<'_> {
 }
 
 /// What a `match` looks at.
-enum Subject<'tcx> {
+pub enum Subject<'tcx> {
     Value(String),
     /// A place whose value the arms change.
     Mut(String, Ty<'tcx>),
@@ -105,9 +105,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             PatKind::Wild => "_".into(),
             PatKind::Binding { name, mode, var, ty, subpattern, .. } => {
                 let ty = self.mono(*ty);
-                if is_mut_ref(ty) {
+                if is_mut_ref(ty) && !self.reading && !self.only_read(var.0) {
                     return no(span, "a `&mut` binding here");
                 }
+                let ty = if is_mut_ref(ty) {
+                    let tcx = self.tr.tcx;
+                    Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, ty.builtin_deref(true).unwrap())
+                } else {
+                    ty
+                };
                 let shown = self.pattern_name(var.0, name.as_str(), ty, mode.1.is_mut(), out);
                 if let Some(sub) = subpattern {
                     let conds = self.probe(sub, &shown, t, out)?;
@@ -117,6 +123,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             PatKind::Deref { subpattern, .. } => {
                 let Some(inner) = t.builtin_deref(true) else { return no(span, "a box pattern") };
+                if let (PatKind::Leaf { .. }, ty::Tuple(_)) = (&subpattern.kind, inner.kind())
+                    && !self.tr.is_copy(inner)
+                    && binds(subpattern)
+                {
+                    // Blood does not take a lent tuple apart.
+                    return self.guarded(subpattern, inner, out);
+                }
                 self.pattern_text(subpattern, inner, out)?
             }
             PatKind::Leaf { subpatterns } => match t.kind() {
@@ -349,15 +362,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Whether matching this binds `&mut` into a value that has to be taken out.
-    fn subject_is_mut(&self, pat: &Pat<'tcx>, scrutinee: ExprId) -> bool {
-        let t = self.et(scrutinee);
-        let mut found = is_mut_ref(t);
-        pat.walk_always(|p| {
-            if let PatKind::Binding { mode, ty, .. } = &p.kind {
-                found |= matches!(mode.0, ByRef::Yes(_, ty::Mutability::Mut)) || is_mut_ref(self.mono(*ty));
-            }
-        });
-        found
+    pub fn subject_is_mut(&self, pat: &Pat<'tcx>, scrutinee: ExprId) -> bool {
+        !self.reading && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
     }
 
     /// Whether a condition needs the form of `match` that `if_let` writes.
@@ -601,17 +607,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let mutable = arms.iter().any(|&a| self.subject_is_mut(&thir[a].pattern, scrutinee));
         // A `&mut` that no arm keeps is only read.
-        let mutable = mutable
-            && (!is_mut_ref(t)
-                || arms.iter().any(|&a| {
-                    let mut found = false;
-                    thir[a].pattern.walk_always(|p| {
-                        if let PatKind::Binding { mode, ty, .. } = &p.kind {
-                            found |= matches!(mode.0, ByRef::Yes(_, ty::Mutability::Mut)) || is_mut_ref(self.mono(*ty));
-                        }
-                    });
-                    found
-                }));
+        let mutable = mutable && (!is_mut_ref(t) || arms.iter().any(|&a| self.lends_mut(&thir[a].pattern)));
         let moves = arms.iter().any(|&a| self.moves(&thir[a].pattern));
         if !mutable && self.wants_steps(scrutinee, arms, moves) {
             return self.stepped_match(e, scrutinee, arms, moves, discard);
@@ -715,8 +711,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         texts.extend(nested_text);
         let head = match &subject {
             Subject::Value(text) => header(text),
-            Subject::Mut(place, t) if self.tr.is_copy(*t) => place.clone(),
-            Subject::Mut(place, _) => format!("move {place}"),
+            Subject::Mut(place, t) => self.taken_whole(place, *t, span)?,
         };
         Ok(format!("match {head} {{\n{}\n}}", texts.join("\n")))
     }
@@ -1003,7 +998,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let mut lines = vec![format!("{place} = {}", self.passed(&rest, t))];
                 lines.extend(no_(self)?);
                 second = arm(&rest, lines, value);
-                head = if self.tr.is_copy(t) { place } else { format!("move {place}") };
+                head = self.taken_whole(&place, t, pat.span)?;
             }
         }
         Ok(format!("match {head} {{\n{first}\n{second}\n}}"))

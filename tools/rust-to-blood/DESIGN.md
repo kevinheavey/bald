@@ -45,6 +45,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `fn(&mut T)` is Blood's `fn(mut T)`; one that is known where it is called is called directly | Blood takes the result of a call through a pointer for a view of its arguments | B, P |
 | A `&mut` field is left out of its struct and passed beside it as a `mut` parameter. A function that returns such a struct is written out | Writes go straight to the original, so no way out can lose one. Moving the value in and back fails if it holds a view | P |
 | Such a struct whose `&mut` could refer to one of two places is refused, and so is exchanging two of them | The place is known only when the program runs | T |
+| An `Option<&mut T>` into an enum, for a `Copy` value, is a copy that the same lookup puts back. For another value the payload is taken out. A lookup that changes anything is refused | A part of an enum is no place in Blood. Rust lets nothing else touch the value meanwhile, so a second lookup finds the same place | P |
+| What a `let` took out goes back after the last statement that can refer to it | Rust's loans end there | R |
+| A `&mut` binding that is only read is a view | Nothing has to be taken out and put back | P |
 | A `&'static str` in a `Copy` type is a `str` of its own | Blood takes a copy of such a value for a view of what it was copied from | P |
 | Iterator chains become loops | Blood cannot store a closure that captures | B, P |
 | `lines`, a `split` by a text and iteration over a tree collect their items first; a `split` by a closure doesn't | Blood's own versions collect too. A closure can have effects, so it must not run early | B, P |

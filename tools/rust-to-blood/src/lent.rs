@@ -273,12 +273,13 @@ pub fn refilled(line: &str) -> Vec<&str> {
 /// An `Option<&mut T>` from a function: whether there is one, and its place.
 /// The parts of the place that the function works out are in variables.
 #[derive(Default)]
-struct Sought {
-    found: String,
-    place: Option<String>,
-    slots: Vec<String>,
-    known: HashSet<String>,
-    refills: usize,
+pub struct Sought {
+    pub found: String,
+    pub how: crate::found::How,
+    pub place: Option<String>,
+    pub slots: Vec<String>,
+    pub known: HashSet<String>,
+    pub refills: usize,
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
@@ -303,9 +304,17 @@ impl<'tcx> Cx<'_, 'tcx> {
         let ty::FnDef(def, generic) = *self.et(*fun).kind() else { unreachable!() };
         let (def, generic) = self.resolve(def, generic.no_bound_vars().unwrap(), span)?;
         self.expand_call(def, generic, args, span, |cx, body| {
-            if crate::exprs::has_return(&cx.thir) {
-                return no(span, "an `Option<&mut T>` that a function returns early");
+            if let Err(e) = cx.trial(|cx| cx.found_place(body, span)) {
+                let of = generic_first(cx.et(body)).builtin_deref(true).unwrap();
+                return if cx.tr.is_copy(of) { cx.found_value(def, body, span) } else { Err(e) };
             }
+            cx.found_place(body, span)
+        })
+    }
+
+    /// The place that the lookup in `body` finds, with the indices in variables.
+    fn found_place(&mut self, body: ExprId, span: Span) -> R<(String, String)> {
+        self.looking(body, |cx, body| {
             let mut sought = Sought { known: cx.names(), refills: cx.refills.len(), ..Sought::default() };
             sought.found = cx.fresh("found");
             let (lines, ()) = cx.buffer(|cx| cx.seek(body, &mut sought))?;
@@ -319,7 +328,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         })
     }
 
-    fn seek(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
+    pub fn seek(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
+        let open = self.refills.len();
+        self.seek_(e, sought)?;
+        self.put_back(open);
+        Ok(())
+    }
+
+    fn seek_(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
         let e = self.peel(e);
         let span = self.span(e);
         if let Some((cond, place)) = self.mut_lookup(e)? {
@@ -346,6 +362,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.push(format!("if {cond} {}{other}", braces(&yes)));
                 Ok(())
             }
+            ExprKind::Match { match_source: rustc_hir::MatchSource::Normal, .. } => self.seek_match(e, sought),
+            ExprKind::Call { args, .. } if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::filter") => {
+                self.seek_filter(args, sought, span)
+            }
             ExprKind::Adt(adt) if adt.fields.is_empty() => Ok(()),
             ExprKind::Adt(adt) => {
                 let place = self.mut_place(adt.fields[0].expr)?;
@@ -360,7 +380,10 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Keep where the place is that was found.
-    fn sought(&mut self, place: &str, sought: &mut Sought, span: Span) -> R<()> {
+    pub fn sought(&mut self, place: &str, sought: &mut Sought, span: Span) -> R<()> {
+        if self.found_here(place, sought) {
+            return Ok(());
+        }
         let mut lines = Vec::new();
         let mut shape = String::new();
         let mut rest = place;
@@ -454,12 +477,14 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(None);
         }
         let by_mut = generic_first(self.et(args[0]));
+        let open = self.refills.len();
         if let Some((cond, place)) = self.mut_lookup(args[0])? {
             let clo = self.closure_of(args[1])?;
             let (mut lines, text) = self.buffer(|cx| cx.apply(&clo, vec![(place, by_mut)], span))?;
             let holds = self.temp("holds", "bool", "false");
             lines.push(format!("{holds} = {text}"));
             self.push(format!("if {cond} {}", braces(&lines)));
+            self.put_back(open);
             return Ok(Some(holds));
         }
         let Some(arg) = self.as_mut_arg(args[0]) else { return Ok(None) };

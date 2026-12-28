@@ -209,14 +209,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let none = vec![format!("rs.panic<{shown}>({message})")];
                     return self.lend(&place, generic_first(of), none, span).map(Some);
                 }
+                let message = |cx: &mut Self| {
+                    if name.ends_with("expect") {
+                        return cx.view(args[1]);
+                    }
+                    Ok("\"called `Option::unwrap()` on a `None` value\"".into())
+                };
+                let none = |cx: &mut Self, shown: &str| Ok(vec![format!("rs.panic<{shown}>({})", message(cx)?)]);
+                if let Some(place) = self.found_payload(args[0], &none)? {
+                    return Ok(Some(place));
+                }
                 let Some((cond, place)) = self.mut_lookup(args[0])? else {
                     return no(span, "a `&mut` from an `Option`");
                 };
-                let message = if name.ends_with("expect") {
-                    self.view(args[1])?
-                } else {
-                    "\"called `Option::unwrap()` on a `None` value\"".into()
-                };
+                let message = message(self)?;
                 self.push(format!("if !({cond}) {{ rs.panic<()>({message}) }}"));
                 Some(place)
             }
@@ -1622,6 +1628,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let error = if result { Some(generic.type_at(1)) } else { None };
         let shown = if is_mut(output) || self.has_mut(output) { String::new() } else { self.tr.ty(output, span)? };
         let wants_mut = self.has_mut(output);
+        if matches!(method, "is_some" | "is_none")
+            && let Some(found) = self.is_found(self.borrowed_arg(args[0]))?
+        {
+            return Ok(Some(if method == "is_some" { found } else { format!("!{found}") }));
+        }
         if matches!(method, "is_some" | "is_none")
             && let lookup = self.borrowed_arg(args[0])
             && (self.is_mut_lookup(lookup) || self.is_local_lookup(lookup))

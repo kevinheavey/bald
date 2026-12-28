@@ -73,21 +73,25 @@ pub struct Cx<'a, 'tcx> {
     tables: HashMap<String, String>,
     tops: Vec<String>,
     /// Parameters and variables that never change.
-    fixed: HashSet<String>,
+    pub fixed: HashSet<String>,
     pub loops: Vec<Loop>,
     /// Statements that refill a place emptied by `match move`.
     pub refills: Vec<(usize, String)>,
     /// Places that a `borrow_mut` of this statement holds.
     pub held: Vec<String>,
     /// Set while a closure or function is expanded in place.
-    returns: Option<u32>,
-    in_closure: bool,
-    made: u32,
+    pub returns: Option<u32>,
+    pub in_closure: bool,
+    pub made: u32,
+    /// Whether a `&mut` in a pattern is only read here, whatever Rust does with it.
+    pub reading: bool,
+    /// The places that a refill of `found_value` looks in.
+    pub found_in: HashMap<String, Vec<String>>,
     pub never: String,
     pub calls: BTreeSet<String>,
     pub needs: BTreeSet<&'static str>,
     pub expanding: Vec<DefId>,
-    output: Option<Ty<'tcx>>,
+    pub output: Option<Ty<'tcx>>,
     /// `mut` bindings of a condition; its body starts with copies of them.
     pub pending_copies: Vec<(rustc_hir::HirId, String, Ty<'tcx>)>,
     /// Variables that hold a `&mut [T]`, by their text `base[from..to]`: `from` and `to` are variables.
@@ -352,6 +356,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             held: Vec::new(),
             returns: None,
             in_closure: false,
+            reading: false,
+            found_in: HashMap::new(),
             made: 0,
             never: "()".into(),
             calls: BTreeSet::new(),
@@ -469,6 +475,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             held: self.held.clone(),
             returns: self.returns,
             in_closure: self.in_closure,
+            reading: self.reading,
+            found_in: self.found_in.clone(),
             made: self.made,
             never: self.never.clone(),
             calls: self.calls.clone(),
@@ -746,6 +754,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn return_(&mut self, value: Option<String>, span: Span) -> R<()> {
+        // A lookup only says what it finds.
+        let value = value.filter(|v| v != ".None" || !self.output.is_some_and(|t| t.is_unit()));
         if let Some(n) = self.returns {
             return self.leave(Target::Return(n), false, value, span);
         }
@@ -917,6 +927,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let (open, held) = (self.refills.len(), self.held.len());
         let never = std::mem::replace(&mut self.never, "()".into());
+        let mut loans = Vec::new();
         for (i, stmt) in block.stmts.iter().enumerate() {
             if i + 1 == block.stmts.len() && block.expr.is_none() {
                 self.never = never.clone();
@@ -934,8 +945,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return no(block.span, "a `borrow_mut` that is kept");
                     }
                     self.end_let(open);
+                    self.end_lent(pattern, open);
+                    self.note_loan(&mut loans, pattern, open);
                 }
             }
+            self.end_loans(&mut loans, block, i + 1);
         }
         self.never = never;
         let value = match block.expr {
@@ -979,6 +993,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// goes back at the end of the statement or block. `none` ends the other arm.
     pub fn lend(&mut self, place: &str, item: Ty<'tcx>, none: Vec<String>, span: Span) -> R<String> {
         let place = self.settled_place(place)?;
+        if self.reading {
+            let v = self.fresh("v");
+            self.push(format!("let .Some({v}) = {place} else {}", braces(&none)));
+            return Ok(v);
+        }
         let copy = self.tr.is_copy(item);
         let shown = self.tr.ty(item, span)?;
         let whole = match copy {
@@ -1047,7 +1066,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Any value of the type.
-    fn zero(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+    pub fn zero(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         Ok(match t.kind() {
             ty::Bool => "false".into(),
             ty::Int(_) | ty::Uint(_) | ty::Char => self.tr.scalar(t, 0),
@@ -2368,7 +2387,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn place(&mut self, e: ExprId) -> R<String> {
         let (open, held) = (self.refills.len(), self.held.len());
         let text = self.place_(e)?;
-        let refills = self.refills[..open.min(self.refills.len())].iter().flat_map(|r| crate::lent::refilled(&r.1));
+        let refills = self.refills[..open.min(self.refills.len())].iter().flat_map(|r| match self.found_in.get(&r.1) {
+            Some(places) => places.iter().map(String::as_str).collect(),
+            None => crate::lent::refilled(&r.1),
+        });
         for taken in refills.chain(self.held[..held].iter().map(String::as_str)) {
             let within =
                 |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.is_empty() || r.starts_with(['.', '[']));
@@ -2519,7 +2541,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// `v[i]` for a place `v[a..b][i - a]`, as Blood changes no item of a slice.
-    fn flat(&mut self, place: String) -> String {
+    pub fn flat(&mut self, place: String) -> String {
         let Some((of, at, rest)) = (0..place.len())
             .filter(|&i| place.as_bytes()[i] == b'[')
             .find_map(|i| split_slice(&place[..i]).map(|of| (of, i, bracket(&place, i))))
@@ -2588,7 +2610,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         })
     }
 
-    fn some_place(&mut self, e: ExprId) -> R<String> {
+    pub fn some_place(&mut self, e: ExprId) -> R<String> {
         let span = self.span(e);
         let thir = self.thir.clone();
         let inner = self.peel(e);
@@ -2721,7 +2743,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let ExprKind::Call { args, .. } = &self.thir.clone()[self.peel(*scrutinee)].kind else {
                     return no(span, "`?`");
                 };
-                let lines = self.buffer(|cx| cx.return_(Some(".None".into()), span))?.0;
+                let none = |cx: &mut Self, _: &str| cx.buffer(|cx| cx.return_(Some(".None".into()), span)).map(|b| b.0);
+                let lines = none(self, "()")?;
+                if let Some(place) = self.found_payload(args[0], &none)? {
+                    return Ok(place);
+                }
                 if let Some((cond, place)) = self.mut_lookup(args[0])? {
                     self.push(format!("if !({cond}) {}", braces(&lines)));
                     return Ok(place);
