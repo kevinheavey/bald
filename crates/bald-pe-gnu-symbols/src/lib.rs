@@ -100,9 +100,9 @@ fn mingw_bounds<'a>(
             range = widen(range, span);
         }
         if section == b".bss"
-            && let Some(out) = prepared.common_out
+            && let Some(out) = prepared.symbols.common_out
         {
-            for &(offset, size) in &prepared.common_spans {
+            for &(offset, size) in &prepared.symbols.common_spans {
                 let rva = prepared.outsecs[out.index()].rva + offset;
                 range =
                     Some(range.map_or((rva, rva + size, out), |(lo, hi, id)| (lo.min(rva), hi.max(rva + size), id)));
@@ -196,7 +196,7 @@ fn define<'a>(
             .get(b".CRT".as_slice())
             .map(|id| prepared.outsecs[id.index()].rva)
             .or_else(|| {
-                prepared.dtor_list_out.map(|id| {
+                prepared.symbols.dtor_list_out.map(|id| {
                     // GNU's constructor lists live in .text. Empty CRT
                     // bounds in .rdata must use their own section's cursor.
                     let id = if prepared.canonical(id) == crt { id } else { crt };

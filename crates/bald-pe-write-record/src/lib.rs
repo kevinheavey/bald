@@ -87,7 +87,7 @@ pub fn record_inputs<'a>(
                     .filter(|_| opts.build_id.fixed_guid().is_none()),
             },
         );
-        (prepared.local_weak.is_empty() || state.binding_root != [0; 16]).then_some(state)
+        (prepared.symbols.local_weak.is_empty() || state.binding_root != [0; 16]).then_some(state)
     };
     (archives, state, digests)
 }
@@ -106,7 +106,7 @@ pub fn snapshot<'a>(
     // full-link behavior rather than introducing an unproved in-slot snapshot.
     let recorded = recorded.filter(|(_, state, _)| {
         state.is_some()
-            || prepared.local_weak.iter().all(|alias| {
+            || prepared.symbols.local_weak.iter().all(|alias| {
                 objects[alias.object].symbols.at(alias.target.index()).section_number
                     == bald_coff_types::IMAGE_SYM_ABSOLUTE
             })

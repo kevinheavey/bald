@@ -255,7 +255,8 @@ fn repack_native(
                 })
         })
         .collect();
-    if prepared.common_out == Some(source) {
+    let symbols = &mut prepared.symbols;
+    if symbols.common_out == Some(source) {
         let mut alignments = rustc_hash::FxHashMap::<u64, u64>::default();
         for object in objects {
             for value in object.directive_values(bald_coff_directive_option::DirectiveOption::AlignComm) {
@@ -264,7 +265,7 @@ fn repack_native(
                 };
                 let name =
                     value[..comma].strip_prefix(b"\"").and_then(|s| s.strip_suffix(b"\"")).unwrap_or(&value[..comma]);
-                let Some(&old) = prepared.common_place.get(name) else {
+                let Some(&old) = symbols.common_place.get(name) else {
                     continue;
                 };
                 if let Some(log) = std::str::from_utf8(&value[comma + 1..])
@@ -277,7 +278,7 @@ fn repack_native(
                 }
             }
         }
-        for &(old, size) in &prepared.common_spans {
+        for &(old, size) in &symbols.common_spans {
             let alignment = common_alignment.for_size(size).max(alignments.get(&old).copied().unwrap_or(1));
             chunks.push(Chunk { old, align: alignment, size, raw: false, input: None });
         }
@@ -319,18 +320,18 @@ fn repack_native(
             }
         });
     });
-    if prepared.common_out == Some(source) {
-        for offset in prepared.common_place.values_mut() {
+    if symbols.common_out == Some(source) {
+        for offset in symbols.common_place.values_mut() {
             if let Some(&new) = offsets.get(offset) {
                 *offset = new;
             }
         }
-        for (offset, _) in &mut prepared.common_spans {
+        for (offset, _) in &mut symbols.common_spans {
             if let Some(&new) = offsets.get(offset) {
                 *offset = new;
             }
         }
-        prepared.common_out = Some(destination);
+        symbols.common_out = Some(destination);
     }
     let target = &mut prepared.outsecs[destination.index()];
     target.size = cursor;
@@ -454,14 +455,14 @@ pub fn zero_storage(par: &Par, file: &mut [u8], objects: &[CoffObject<'_>], prep
             file[range].fill(0);
         }
     }
-    if let Some(out) = prepared.common_out {
+    if let Some(out) = prepared.symbols.common_out {
         let section = &prepared.outsecs[out.index()];
         if prepared.outsecs[prepared.canonical(out).index()].has_raw {
             let root = &prepared.outsecs[prepared.canonical(out).index()];
             let raw = bald_pe_write_plan::aligned_size(root.raw_size(), prepared.file_align)?
                 .saturating_sub(section.file_off.saturating_sub(root.file_off));
             // Those past the initialized data are not in the file.
-            for &(offset, size) in prepared.common_spans.iter().filter(|&&(offset, _)| offset < raw) {
+            for &(offset, size) in prepared.symbols.common_spans.iter().filter(|&&(offset, _)| offset < raw) {
                 if !overlaps(&trapped, section.file_off + offset, size.min(raw - offset)) {
                     continue;
                 }

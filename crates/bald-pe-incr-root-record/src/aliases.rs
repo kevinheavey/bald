@@ -16,8 +16,7 @@ fn direct(inputs: &Inputs<'_, '_>, name: &[u8]) -> Option<Direct> {
     }
     if let Some(def) = inputs.definitions.get(name) {
         if inputs.weak.is_some()
-            && (inputs.prepared.coff_weak_by_source.contains_key(name)
-                || inputs.prepared.alternate_by_source.contains_key(name))
+            && inputs.prepared.symbols.alias_target(name).is_some()
             && def
                 .source()
                 .is_some_and(|(oi, si)| inputs.objects[oi].symbol_name(&inputs.objects[oi].symbols.at(si)) != name)
@@ -45,8 +44,7 @@ fn direct(inputs: &Inputs<'_, '_>, name: &[u8]) -> Option<Direct> {
             let key = name_key(name);
             if !weak.absolutes.contains(&key)
                 && !weak.managed.contains(&key)
-                && (inputs.prepared.coff_weak_by_source.contains_key(name)
-                    || inputs.prepared.alternate_by_source.contains_key(name))
+                && inputs.prepared.symbols.alias_target(name).is_some()
             {
                 return None;
             }
@@ -69,10 +67,7 @@ pub fn action<'a>(inputs: &Inputs<'_, 'a>, from: &'a [u8], ends: &mut FxHashMap<
     let p = inputs.prepared;
     let end = bald_pe_names::chains::end(ends, from, Direct::Unknown, |name| match direct(inputs, name) {
         Some(direct) => Err(direct),
-        None => {
-            let next = p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name));
-            next.copied().ok_or(Direct::Undefined)
-        }
+        None => p.symbols.alias_target(name).ok_or(Direct::Undefined),
     });
     match end {
         Direct::Provider(key) if key != name_key(from) => Action::Alias(key),

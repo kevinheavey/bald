@@ -23483,7 +23483,6 @@ dependencies = [
  "bald-pe-section-placement",
  "bald-pe-section-plan",
  "bald-pe-warning",
- "bald-pe-weak",
  "bald-pe-write-exports",
  "bald-pe-write-plan",
  "bald-pe-write-sections",

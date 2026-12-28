@@ -46,7 +46,7 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
                 && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             {
                 let name = object.symbol_name(symbol);
-                if prepared.alternate_by_source.contains_key(name) {
+                if prepared.symbols.alternate_by_source.contains_key(name) {
                     others.push((inputs.len(), Definition::Alias(name)));
                 }
             }
@@ -121,7 +121,7 @@ pub fn events<'a>(
     collect_aliases: bool,
 ) -> Events<'a> {
     let wide = !absolute_values.is_empty() && index == 0 && bald_coff_types::SyntheticObject::Defsym.is(&o.name);
-    match (wide, collect_aliases && !p.directive_aliases.is_empty()) {
+    match (wide, collect_aliases && !p.symbols.directive_aliases.is_empty()) {
         (true, false) => fresh::<true, false>(index, o, p, absolute_values),
         (false, false) => fresh::<false, false>(index, o, p, &[]),
         (true, true) => fresh::<true, true>(index, o, p, absolute_values),

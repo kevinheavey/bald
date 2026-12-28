@@ -72,7 +72,7 @@ fn fill_code_padding(par: &bald_par::Par, file: &mut [u8], prepared: &Prepared<'
 }
 
 fn write_list_sentinels(file: &mut [u8], prepared: &Prepared<'_>) -> Result<()> {
-    for out in [prepared.ctor_list_out, prepared.dtor_list_out].into_iter().flatten() {
+    for out in [prepared.symbols.ctor_list_out, prepared.symbols.dtor_list_out].into_iter().flatten() {
         let section =
             prepared.outsecs.get(out.index()).context("PE constructor list references a missing output section")?;
         // A pointer of all ones: 4 bytes in a 32-bit x86 image.

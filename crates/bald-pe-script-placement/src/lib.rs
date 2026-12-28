@@ -18,8 +18,8 @@ pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeO
         return Ok(());
     }
     // A script can put data after the commons it does not name.
-    let commons = prepared.script_commons.iter().filter_map(|common| Some(common.elsewhere?.0));
-    for out in commons.chain(prepared.common_out).filter(|&out| prepared.script_outputs.contains(&Some(out))) {
+    let commons = prepared.symbols.script_commons.iter().filter_map(|common| Some(common.elsewhere?.0));
+    for out in commons.chain(prepared.symbols.common_out).filter(|&out| prepared.script_outputs.contains(&Some(out))) {
         prepared.outsecs[out.index()].initialized_size = None;
     }
     let mut membership = vec![0u8; prepared.outsecs.len()];
@@ -150,21 +150,21 @@ pub fn layout<'a>(
             changed |= std::mem::replace(&mut prepared.placements[oi][si].off, off) != off;
         }
         if program.commons.iter().any(Option::is_some) {
-            prepared.common_spans.clear();
+            prepared.symbols.common_spans.clear();
             // An output section that the script does not describe keeps its commons as they are.
-            let named = prepared.common_out.is_some_and(|out| prepared.script_outputs.contains(&Some(out)));
-            for (common, off) in prepared.script_commons.iter_mut().zip(program.commons) {
+            let named = prepared.symbols.common_out.is_some_and(|out| prepared.script_outputs.contains(&Some(out)));
+            for (common, off) in prepared.symbols.script_commons.iter_mut().zip(program.commons) {
                 if let Some((_, old)) = &mut common.elsewhere {
                     let off = off.unwrap_or(*old);
                     changed |= std::mem::replace(old, off) != off;
                     continue;
                 }
-                let unnamed = prepared.common_place.get(common.name).copied().filter(|_| !named);
+                let unnamed = prepared.symbols.common_place.get(common.name).copied().filter(|_| !named);
                 let off = off.or(unnamed).context("PE script left a common symbol unplaced")?;
-                changed |= prepared.common_place.insert(common.name, off) != Some(off);
-                prepared.common_spans.push((off, common.size));
+                changed |= prepared.symbols.common_place.insert(common.name, off) != Some(off);
+                prepared.symbols.common_spans.push((off, common.size));
             }
-            prepared.common_spans.sort_unstable();
+            prepared.symbols.common_spans.sort_unstable();
         }
         let thunks: rustc_hash::FxHashMap<_, _> = program.thunks.into_iter().collect();
         for thunk in prepared.arm64_range_thunks.values_mut() {

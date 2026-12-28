@@ -427,9 +427,10 @@ fn import_publics(
             Some((name, section, offset, function))
         })
         .collect();
-    if let Some(out) = prepared.common_out {
+    let planned = &prepared.symbols;
+    if let Some(out) = planned.common_out {
         let base = prepared.outsecs[out.index()].rva;
-        publics.extend(prepared.common_place.iter().filter_map(|(&name, &offset)| {
+        publics.extend(planned.common_place.iter().filter_map(|(&name, &offset)| {
             let definition = symbols.definitions.get(name)?;
             if definition.source().is_some() || base.checked_add(offset)? != definition.rva {
                 return None;
@@ -438,7 +439,7 @@ fn import_publics(
             Some((name.to_vec(), section, offset, false))
         }));
     }
-    publics.extend(prepared.script_commons.iter().filter(|common| common.elsewhere.is_some()).filter_map(|common| {
+    publics.extend(planned.script_commons.iter().filter(|common| common.elsewhere.is_some()).filter_map(|common| {
         let definition = symbols.definitions.get(common.name).filter(|definition| definition.source().is_none())?;
         let (section, offset) = place(definition.rva)?;
         Some((common.name.to_vec(), section, offset, false))
@@ -452,7 +453,7 @@ fn import_publics(
     // Resolve them with the same policy as CodeView/runtime references.
     let context = symbols.name_context(prepared, imports);
     let thunk_addresses = std::cell::OnceCell::<rustc_hash::FxHashSet<u64>>::new();
-    for &name in prepared.coff_weak_by_source.keys().chain(symbols.alias_publics.iter()) {
+    for &name in planned.coff_weak_by_source.keys().chain(symbols.alias_publics.iter()) {
         let source = symbols
             .definitions
             .get(name)

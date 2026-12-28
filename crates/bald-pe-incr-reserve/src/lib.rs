@@ -113,7 +113,7 @@ pub fn reserve(
         );
     {
         prepared.reserves = vec![(0, 0); prepared.outsecs.len()];
-        let common_output = prepared.common_out.map(|id| prepared.canonical(id).index());
+        let common_output = prepared.symbols.common_out.map(|id| prepared.canonical(id).index());
         for (index, outsec) in prepared.outsecs.iter_mut().enumerate() {
             // Every reservable section gets room: a new section may need it.
             // Uninitialized data reserves address space only.
@@ -152,10 +152,10 @@ pub fn reserve(
                     });
                 });
                 if common_output == Some(index) {
-                    for offset in prepared.common_place.values_mut() {
+                    for offset in prepared.symbols.common_place.values_mut() {
                         shift_offset(offset, prefix, shift);
                     }
-                    for (offset, _) in &mut prepared.common_spans {
+                    for (offset, _) in &mut prepared.symbols.common_spans {
                         shift_offset(offset, prefix, shift);
                     }
                 }

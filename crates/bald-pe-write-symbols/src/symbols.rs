@@ -15,6 +15,13 @@ use rustc_hash::{FxHashMap, FxHashSet};
 pub struct SymbolPlan<'a> {
     pub defined: NameMap<'a, ()>,
     pub absolute_names: FxHashSet<&'a [u8]>,
+    pub symbols: OutputSymbols<'a>,
+}
+
+/// Symbols needed after section planning. The definition and absolute-name
+/// indexes in `SymbolPlan` are only needed while preparing the image.
+#[derive(Default)]
+pub struct OutputSymbols<'a> {
     pub directive_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub alternate_by_source: FxHashMap<&'a [u8], &'a [u8]>,
     pub weak_aliases: Vec<(&'a [u8], &'a [u8])>,
@@ -27,7 +34,28 @@ pub struct SymbolPlan<'a> {
     pub common_out: Option<OutputSectionId>,
     /// Each common symbol's (offset, size) in `common_out`.
     pub common_spans: Vec<(u64, u64)>,
+    /// The same symbols, for a script to place.
     pub script_commons: Vec<ScriptCommon<'a>>,
+}
+
+impl<'a> OutputSymbols<'a> {
+    /// A COFF weak external takes precedence over an alternate name.
+    #[inline]
+    pub fn alias_target(&self, name: &[u8]) -> Option<&'a [u8]> {
+        self.coff_weak_by_source.get(name).or_else(|| self.alternate_by_source.get(name)).copied()
+    }
+
+    /// Maximum number of alias edges to follow before a name must repeat.
+    #[inline]
+    pub fn alias_limit(&self) -> usize {
+        self.coff_weak_by_source.len() + self.alternate_by_source.len()
+    }
+
+    /// Follow fallback targets in order, taking at most one step per alias.
+    #[inline]
+    pub fn alias_targets(&self, name: &[u8]) -> impl Iterator<Item = &'a [u8]> {
+        std::iter::successors(self.alias_target(name), |name| self.alias_target(name)).take(self.alias_limit())
+    }
 }
 
 pub fn plan<'a>(
@@ -180,18 +208,20 @@ pub fn plan<'a>(
     Ok(SymbolPlan {
         defined,
         absolute_names,
-        directive_aliases,
-        alternate_by_source,
-        weak_aliases,
-        blocked_anti_aliases,
-        local_weak,
-        coff_weak_by_source,
-        ctor_list_out,
-        dtor_list_out,
-        common_place,
-        common_out,
-        common_spans,
-        script_commons,
+        symbols: OutputSymbols {
+            directive_aliases,
+            alternate_by_source,
+            weak_aliases,
+            blocked_anti_aliases,
+            local_weak,
+            coff_weak_by_source,
+            ctor_list_out,
+            dtor_list_out,
+            common_place,
+            common_out,
+            common_spans,
+            script_commons,
+        },
     })
 }
 /// An IMPORT_OBJECT_CONST member (a `.def` file's `CONSTANT` export)
@@ -471,7 +501,7 @@ pub fn export_roots<'a>(exports: &'a [bald_pe_export_request::ExportRequest], en
 pub fn check_duplicate_weak(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
-    symbols: &SymbolPlan<'_>,
+    symbols: &OutputSymbols<'_>,
     placements: &[bald_pe_placements::Placements],
     warn: bool,
     msvc_weak: bool,
