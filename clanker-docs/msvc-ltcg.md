@@ -568,9 +568,10 @@ or `pe-c2-profile-reuse` when it reuses the existing profile.
 For each version 20 count file, Bald checks the database signature and
 compares the embedded run time and GUID with the merge records in PGD
 stream 12 since the last `pgomgr /clear`. Replacing a file with fresh counts
-under the same name still triggers a merge. Unknown formats, read errors
-and scans exceeding 256 directory entries, 64 count files or 1 MiB of
-history fall back to `pgomgr.exe`. Bald still rejects an untrained database.
+under the same name still triggers a merge. Bald streams the directory,
+opening one count file at a time regardless of the number of unrelated
+files. Unknown formats, read errors and histories larger than 1 MiB or
+split across more than 64 extents fall back to `pgomgr.exe`. Bald still rejects an untrained database.
 
 Bald reads the MSF directory and the 288-byte profile header in stream 6.
 Training always runs C2 and reads the stream 9 counter table directly

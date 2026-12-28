@@ -117,6 +117,18 @@ def check(bald, arch, tools, env, work):
             first, = work.glob("*.pgc")
             check_count(pgd, 1)
 
+            # Neither a large build directory nor retained copies of a
+            # known run should launch pgomgr. Keep the objects around for
+            # the fresh-count check below.
+            for i in range(300):
+                (work / f"unused-{i}.obj").touch()
+            copies = [work / f"retained!{i}.pgc" for i in range(70)]
+            for copy in copies:
+                shutil.copyfile(first, copy)
+            optimize(driver, use, "reuse", hit=True)
+            for copy in copies:
+                copy.unlink()
+
             # Replace the old count file with a fresh training run, keeping
             # its name, size and filesystem timestamps identical.
             original = first.stat()

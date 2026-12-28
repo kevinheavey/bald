@@ -63,8 +63,8 @@ fn history(file: &FileRanges, reader: &Reader<'_, FileRanges>) -> Option<HashSet
     merged_runs(&bytes)
 }
 
-/// Keep both the directory scan and count file opens bounded. Load history
-/// lazily so links without PGCs still read just the directory and header.
+/// Stream the directory and keep only one count file open at a time.
+/// Load the bounded history lazily, only if there are counts to check.
 pub(super) fn all_merged(
     dir: &Path,
     file: &FileRanges,
@@ -72,19 +72,14 @@ pub(super) fn all_merged(
     info: &[u8; INFO_SIZE],
 ) -> Option<()> {
     let mut merged = None;
-    let mut count = 0;
-    for (index, entry) in fs::read_dir(dir).ok()?.enumerate() {
+    for entry in fs::read_dir(dir).ok()? {
         let entry = entry.ok()?;
-        if index >= 256 {
-            return None;
-        }
         if !Path::new(&entry.file_name()).extension().is_some_and(|e| e.eq_ignore_ascii_case("pgc")) {
             continue;
         }
-        if info[19] & 0x10 != 0 || count >= 64 {
+        if info[19] & 0x10 != 0 {
             return None;
         }
-        count += 1;
         if merged.is_none() {
             merged = Some(history(file, reader)?);
         }
@@ -160,7 +155,13 @@ mod tests {
         pgc[12..16].copy_from_slice(&128u32.to_le_bytes());
         pgc[16..24].fill(1);
         pgc[64..80].fill(2);
-        fs::write(dir.path().join("app!3.PGC"), pgc).unwrap();
+        for i in 0..300 {
+            fs::write(dir.path().join(format!("input{i}.obj")), []).unwrap();
+        }
+        assert!(confirmed(&info));
+        for i in 0..70 {
+            fs::write(dir.path().join(format!("old!{i}.PGC")), pgc).unwrap();
+        }
         assert!(confirmed(&info));
         let other = dir.path().join("app!4.pgc");
         // Changing the embedded time alone or the GUID alone is a new run.
