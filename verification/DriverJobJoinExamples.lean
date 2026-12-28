@@ -25,8 +25,8 @@ example (b : ByteArray) :
     visible b events =
       write (write (write (write (write b content.inputs) [(2,4)]) content.notes) [(3,5)]) [(4,6)] :=
   static_file content [(2,4)] [(3,5)] [(4,6)] b accepted (by
-    simp [Apart, content]
-    grind)
+    unfold Apart
+    decide)
 
 -- Every store is visible but the last completion is missing.
 example : joined (jobs writers) events.dropLast = false := by decide

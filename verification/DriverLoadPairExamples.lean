@@ -35,20 +35,33 @@ evaluated result : LayoutResult := project case.program image.layout rows
 
 theorem laid : Laid case keepAll input result [] := by
   refine ⟨?_,?_,?_,by simp,?_,?_⟩
-  · unfold LayoutResult.Serves
-    decide_cbv
+  · -- Check the room and image conditions separately, keeping the named lookup intact.
+    refine List.all_eq_true.mp (show (result.conditions input).all Prod.snd = true from ?_)
+    simp only [LayoutResult.conditions,List.all_cons,List.all_append,Bool.and_eq_true]
+    refine ⟨⟨⟨?_,?_⟩,?_,?_,?_⟩,?_⟩
+    · exact beq_iff_eq.mpr (by kernel_rfl)
+    · kernel_rfl
+    · kernel_rfl
+    · kernel_rfl
+    · kernel_rfl
+    · have separate : result.image.separate result.rooms = true := by decide_cbv
+      have files : result.image.files result.rooms = true := by decide_cbv
+      simp only [LayoutImage.parts,List.all_cons,List.all_nil,Bool.and_eq_true,and_true]
+      rw [separate,files]
+      repeat' apply And.intro
+      all_goals kernel_rfl
   · exact congrArg LayoutInput.parts input_is.symm
   · kernel_rfl
   · kernel_rfl
-  · decide_cbv
+  · decide +kernel
 
 theorem ranges : DriverLayoutBundle.Ranges case keepAll result [] := by
-  have all : placed case.program keepAll = List.range case.program.atoms.size := by cbv
+  have all : placed case.program keepAll = List.range case.program.atoms.size := by kernel_rfl
   have ordered : ∀ i ∈ List.range case.program.atoms.size,
       ∀ j ∈ List.range case.program.atoms.size,
       case.program.atoms[i]!.file = case.program.atoms[j]!.file →
       (i < j ↔ case.program.atoms[i]!.data.index < case.program.atoms[j]!.data.index) := by
-    decide_cbv
+    decide +kernel
   have empty : result.names = [] := rfl
   refine ⟨by simp [empty],?_,by simp [empty],?_⟩
   · exact fun i j hi hj => ordered i (List.mem_range.mpr hi) j (List.mem_range.mpr hj)
@@ -81,7 +94,7 @@ theorem layout : DriverOwesJoin.Layout case := by
     startup_tables laid ranges.legacy,headers shown laid.image ?_,
     DriverLoadAlign.stepped laid.serves shown.heads ?_ ?_,pages shown laid.image⟩
   · have same : case.program.atoms.all (fun a =>
-        SystemLink.Stages.whole (Slots.source case.program a) == SystemLink.Stages.whole a.data) = true := by decide_cbv
+        SystemLink.Stages.whole (Slots.source case.program a) == SystemLink.Stages.whole a.data) = true := by kernel_rfl
     exact fun a m => beq_iff_eq.mp (Array.all_eq_true_iff_forall_mem.mp same a m)
   · decide_cbv
   · simp [show result.lead input = [] from rfl]
@@ -123,7 +136,10 @@ theorem displacement :
     (by unfold s; decide) (by unfold s; decide) (by unfold s; decide)
   have at_ : result.image.places[s.room]? = some ⟨0x401000,4096,8⟩ := rfl
   cases Option.some.inj (seat.symm.trans at_)
-  exact ⟨near,by decide_cbv,by decide_cbv,by decide_cbv⟩
+  refine ⟨near,by decide_cbv,by rw [file_size]; decide,?_⟩
+  unfold Case.near SystemLink.View.offset
+  rw [show case.bytes.size = length from file_size]
+  kernel_rfl
 
 #print axioms displacement
 end PC.LoadPair
