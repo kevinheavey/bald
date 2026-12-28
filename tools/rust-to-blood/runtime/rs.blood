@@ -130,21 +130,11 @@ pub fn extend<T: std.Clone>(mut v: Vec<T>, xs: [T]) {
     }
 }
 
-@inline
-pub fn extend_copy<T: std.Copy + std.Clone>(mut v: Vec<T>, xs: [T]) {
-    v.reserve(xs.len())
-    for x in xs {
-        v.push(x.clone())
-    }
-}
-
 pub fn copy_from<T: std.Copy>(mut to: [T], from: [T]) {
     if to.len() != from.len() {
         panic<()>("copy_from_slice: source slice length (${from.len()}) does not match destination slice length (${to.len()})")
     }
-    for i in 0..from.len() {
-        to[i] = from[i]
-    }
+    let _ = std.slice.copy_from(mut to, from)
 }
 
 pub fn resize<T: std.Copy>(mut v: Vec<T>, len: u64, x: T) {
@@ -153,33 +143,20 @@ pub fn resize<T: std.Copy>(mut v: Vec<T>, len: u64, x: T) {
     } else {
         v.reserve(len - v.len())
         while v.len() < len {
-            v.push(x)
+            v.push(x.clone())
         }
     }
 }
 
-pub fn repeated<T: std.Clone>(x: T, n: u64) -> Vec<T> {
-    let v: Vec<T> = Vec.with_capacity(n)
-    for _i in 0..n {
-        v.push(x.clone())
-    }
-    v
-}
-
+/// Blood can reverse a `Vec`, but no slice.
 pub fn reverse<T>(mut xs: [T]) {
-    let i: u64 = 0
-    let n = xs.len()
-    while i < n / 2 {
-        std.slice.swap(mut xs, i, n - 1 - i)
-        i += 1
+    for i in 0..xs.len() / 2 {
+        std.slice.swap(mut xs, i, xs.len() - 1 - i)
     }
 }
 
 pub fn contains<T: std.Eq>(xs: [T], x: T) -> bool {
-    for y in xs {
-        if y == x { return true }
-    }
-    false
+    std.slice.any(xs, { (y: T) -> bool => y == x })
 }
 
 pub fn starts_with<T: std.Eq>(xs: [T], ys: [T]) -> bool {
@@ -235,35 +212,22 @@ pub fn slice_split<T>(xs: [T], separator: T -> bool) -> Vec<[T]> {
     out
 }
 
-// An ordered map: sorted keys beside their values.
-
-pub struct BTreeMap<K, V> {
-    keys: Vec<K>
-    values: Vec<V>
+/// The checks of `v[low..high]`.
+pub fn check_range(low: u64, high: u64, len: u64) {
+    if low > high { panic<()>("slice index starts at ${low} but ends at ${high}") }
+    if high > len { panic<()>("range end index ${high} out of range for slice of length ${len}") }
 }
 
-pub fn BTreeMap.new<K, V>() -> BTreeMap<K, V> {
-    BTreeMap { keys: [], values: [] }
+pub fn check_index(at: u64, len: u64) {
+    if at >= len { panic<()>("index out of bounds: the len is ${len} but the index is ${at}") }
 }
 
-pub fn BTreeMap.at<K: std.Ord, V>(m: BTreeMap<K, V>, k: K) -> (u64, bool) {
-    let low: u64 = 0
-    let high: u64 = m.keys.len()
-    while low < high {
-        let middle = low + (high - low) / 2
-        if m.keys[middle] < k { low = middle + 1 } else { high = middle }
-    }
-    (low, low < m.keys.len() && m.keys[low] == k)
-}
-
-pub fn BTreeMap.insert<K: std.Ord + std.Storable, V: std.Storable>(mut m: BTreeMap<K, V>, move k: K, move v: V) -> Option<V> {
-    let (i, found) = BTreeMap.at(m, k)
-    if found {
-        return .Some(std.mem.replace(mut m.values[i], move v))
-    }
-    insert(mut m.keys, i, move k)
-    insert(mut m.values, i, move v)
-    .None
+pub fn split_off<T>(mut v: Vec<T>, at: u64) -> Vec<T> {
+    if at > v.len() { panic<()>("`at` split index (is ${at}) should be <= len (is ${v.len()})") }
+    let out: Vec<T> = []
+    while v.len() > at { out.push(taken(v.try_pop())) }
+    out.reverse()
+    out
 }
 
 // Text. A Rust char is its code point in a u32.
@@ -292,7 +256,7 @@ pub fn ordering_text(o: Ordering) -> str {
 
 /// The `White_Space` property.
 pub fn is_whitespace(c: u32) -> bool {
-    c == 32 || (c >= 9 && c <= 13) || (c > 127 && (c == 0x85 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000))
+    std.text.is_whitespace(std.text.Char(c))
 }
 
 /// The first place in `s` at or after `from` where `needle` starts.
@@ -339,6 +303,9 @@ pub fn trim_end_at(s: str, from: u64, cut: u32 -> bool) -> u64 {
     at
 }
 
+// Blood's `lines_views` and `split_views` lend from their argument, so a piece
+// could not leave the caller. A piece that these return may.
+
 pub fn lines(s: view str) -> Vec<view str> {
     let out: Vec<view str> = []
     let from: u64 = 0
@@ -348,7 +315,7 @@ pub fn lines(s: view str) -> Vec<view str> {
         if find(s, "\n", from) is .Some(at) {
             end = at
             next = at + 1
-            if end > from && s[end - 1] == 13 { end -= 1 }
+            if end > from && s.byte(end - 1) == 13 { end -= 1 }
         }
         let part: view str = s[from..end]
         out.push(part)
@@ -357,6 +324,7 @@ pub fn lines(s: view str) -> Vec<view str> {
     out
 }
 
+/// Blood's `split_whitespace` knows only ASCII.
 pub fn words(s: view str) -> Vec<view str> {
     let out: Vec<view str> = []
     let from: u64 = 0
@@ -612,8 +580,21 @@ fn push_escaped(mut out: str, c: u32, quote: u32) {
     } else if c < 127 {
         std.text.push_scalar(mut out, c)
     } else {
-        // Rust decides by Unicode tables whether to escape these.
-        panic<()>("Debug of a text that is not ASCII is not translated")
+        // An odd number of bounds at or below `c` puts it inside a range.
+        let low: u64 = 0
+        let high: u64 = ESCAPED.len()
+        while low < high {
+            let middle = (low + high) / 2
+            let bound = ESCAPED[middle] + (middle % 2).to_u32()
+            if bound <= c { low = middle + 1 } else { high = middle }
+        }
+        if low % 2 == 1 {
+            std.text.push(mut out, "\\u{")
+            std.text.push(mut out, digits(c.to_u64(), 16, false))
+            std.text.push(mut out, "}")
+        } else {
+            std.text.push_scalar(mut out, c)
+        }
     }
 }
 
@@ -752,6 +733,7 @@ pub fn U128.div(a: U128, b: U128) -> U128 {
 }
 
 pub fn U128.rem(a: U128, b: U128) -> U128 {
+    if b.hi == 0 && b.lo == 0 { panic<()>("attempt to calculate the remainder with a divisor of zero") }
     U128.div_rem(a, b).1
 }
 
@@ -777,21 +759,8 @@ pub fn Order.then(o: Ordering, next: Ordering) -> Ordering {
     if o == .Equal { next } else { o }
 }
 
-/// The first place where `before` is false.
-@inline
-pub fn partition_point<T>(xs: [T], before: T -> bool) -> u64 {
-    let low: u64 = 0
-    let high: u64 = xs.len()
-    while low < high {
-        let middle = low + (high - low) / 2
-        if before(xs[middle]) { low = middle + 1 } else { high = middle }
-    }
-    low
-}
-
-/// Rust's own search, so that of several equal items the same one is found.
+/// Blood's search doesn't say where a missing item would go, and may find another of several equal ones.
 @overflow(wrap)
-@inline
 pub fn binary_search<T>(xs: [T], order: T -> Ordering) -> Result<u64, u64> {
     let size = xs.len()
     if size == 0 { return .Err(0) }
@@ -926,23 +895,473 @@ pub fn args() -> Vec<str> needs { std.sys.Env } {
     std.os.args()
 }
 
-/// Rust's sort first looks for one run that covers everything. Blood's takes
-/// longer to see it, so the same check stands in front.
-pub fn sort_unstable<T: std.Ord>(mut xs: [T]) {
-    if one_run(mut xs) { return }
-    std.slice.sort_unstable(mut xs)
+// Text from bytes
+
+@derive(Copy, Eq)
+pub struct Utf8Error {
+    valid: u64
+    /// How many bytes are wrong; 0 if the text only stops too early.
+    len: u64
+}
+
+@derive(Eq)
+pub struct FromUtf8Error {
+    bytes: Vec<u8>
+    error: Utf8Error
+}
+
+/// The first `n` bytes at `at` that some char starts with, and whether they are a whole char.
+fn utf8_step(b: [u8], at: u64) -> (u64, bool) {
+    let first = b[at]
+    if first < 128 { return (1, true) }
+    let size: u64 = if first >= 0xc2 && first <= 0xdf { 2 } else if first >= 0xe0 && first <= 0xef { 3 } else if first >= 0xf0 && first <= 0xf4 { 4 } else { return (1, false) }
+    let low: u8 = if first == 0xe0 { 0xa0 } else if first == 0xf0 { 0x90 } else { 0x80 }
+    let high: u8 = if first == 0xed { 0x9f } else if first == 0xf4 { 0x8f } else { 0xbf }
+    let n: u64 = 1
+    while n < size {
+        if at + n >= b.len() { return (n, false) }
+        let next = b[at + n]
+        let good = if n == 1 { next >= low && next <= high } else { next >= 0x80 && next <= 0xbf }
+        if !good { return (n, false) }
+        n += 1
+    }
+    (size, true)
+}
+
+fn utf8_error(b: [u8]) -> Utf8Error {
+    let at: u64 = 0
+    while at < b.len() {
+        let (n, whole) = utf8_step(b, at)
+        if !whole {
+            let cut = at + n == b.len() && b[at] >= 0xc2 && b[at] <= 0xf4
+            return Utf8Error { valid: at, len: if cut { 0 } else { n } }
+        }
+        at += n
+    }
+    Utf8Error { valid: at, len: 0 }
+}
+
+/// Blood has no view of bytes as text, so this copies them.
+pub fn from_utf8(b: [u8]) -> Result<str, Utf8Error> {
+    let text: Result<str, std.Malformed> = try std.text.from_utf8_slice(b)
+    match move text {
+        .Ok(s) => .Ok(s)
+        .Err(_) => .Err(utf8_error(b))
+    }
+}
+
+pub fn utf8_view(text: Result<str, Utf8Error>) -> Result<view str, Utf8Error> {
+    match text {
+        .Ok(s) => .Ok(s)
+        .Err(e) => .Err(e)
+    }
+}
+
+pub fn string_from_utf8(b: Vec<u8>) -> Result<str, FromUtf8Error> {
+    let text: Result<str, std.Malformed> = try std.text.from_utf8_slice(b)
+    match move text {
+        .Ok(s) => .Ok(s)
+        .Err(_) => .Err(FromUtf8Error { bytes: b.clone(), error: utf8_error(b) })
+    }
+}
+
+/// Bytes that are known to be UTF-8.
+fn push_bytes(mut out: str, b: [u8]) {
+    let text: Result<str, std.Malformed> = try std.text.from_utf8_slice(b)
+    match text {
+        .Ok(s) => std.text.push(mut out, s)
+        .Err(_) => panic<()>("bytes that are not UTF-8")
+    }
+}
+
+pub fn from_utf8_lossy(b: [u8]) -> CowStr {
+    let text: Result<str, std.Malformed> = try std.text.from_utf8_slice(b)
+    if move text is .Ok(s) { return .Borrowed(s) }
+    let out: str = ""
+    let at: u64 = 0
+    let from: u64 = 0
+    while at < b.len() {
+        let (n, whole) = utf8_step(b, at)
+        if !whole {
+            push_bytes(mut out, b[from..at])
+            std.text.push_scalar(mut out, 0xfffd)
+            from = at + n
+        }
+        at += n
+    }
+    push_bytes(mut out, b[from..b.len()])
+    .Owned(move out)
+}
+
+pub fn Utf8Error.text(e: Utf8Error) -> str {
+    if e.len == 0 { return "incomplete utf-8 byte sequence from index ${e.valid}" }
+    "invalid utf-8 sequence of ${e.len} bytes from index ${e.valid}"
+}
+
+pub fn Utf8Error.debug(e: Utf8Error) -> str {
+    let len = if e.len == 0 { "None" } else { "Some(${e.len})" }
+    "Utf8Error { valid_up_to: ${e.valid}, error_len: ${len} }"
+}
+
+pub fn CowStr.into_owned(c: CowStr) -> str {
+    match move c {
+        .Borrowed(s) => s
+        .Owned(s) => s
+    }
+}
+
+pub fn eq_ignore_case(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if to_ascii_lowercase(a[i].to_u32()) != to_ascii_lowercase(b[i].to_u32()) { return false }
+    }
+    true
+}
+
+/// Where `needle` is found, one match after the other.
+pub fn match_indices(s: view str, needle: str) -> Vec<(u64, view str)> {
+    if needle.len() == 0 { panic<()>("searching for an empty text is not translated") }
+    let out: Vec<(u64, view str)> = []
+    let from: u64 = 0
+    loop {
+        let .Some(at) = find(s, needle, from) else { break }
+        let part: view str = s[at..at + needle.len()]
+        out.push((at, part))
+        from = at + needle.len()
+    }
+    out
+}
+
+// `vec::IntoIter`
+
+/// The items that are left, last first.
+pub struct IntoIter<T> {
+    items: Vec<T>
+}
+
+pub fn IntoIter.new<T>(move items: Vec<T>) -> IntoIter<T> {
+    reverse(mut items)
+    IntoIter { items: move items }
 }
 
 @inline
-fn one_run<T: std.Ord>(mut xs: [T]) -> bool {
-    let n = xs.len()
-    if n < 2 { return true }
-    let i: u64 = 1
-    if xs[1] < xs[0] {
-        while i < n && xs[i] < xs[i - 1] { i += 1 }
-        if i == n { reverse(mut xs) }
-        return i == n
-    }
-    while i < n && !(xs[i] < xs[i - 1]) { i += 1 }
-    i == n
+pub fn IntoIter.next<T>(mut it: IntoIter<T>) -> Option<T> {
+    it.items.try_pop()
 }
+
+pub fn IntoIter.rest<T>(move it: IntoIter<T>) -> Vec<T> {
+    let items: Vec<T> = move it.items
+    reverse(mut items)
+    items
+}
+
+/// A type without values.
+@derive(Copy, Eq, Ord)
+pub enum Infallible {
+    Never
+}
+
+// More of `u128`
+
+@inline
+@overflow(wrap)
+pub fn U128.bits(hi: i64, lo: u64) -> U128 {
+    U128 { hi: hi.to_u64(), lo: lo }
+}
+
+@inline
+@overflow(wrap)
+pub fn U128.signed(x: i64) -> U128 {
+    U128 { hi: (x >> 63).to_u64(), lo: x.to_u64() }
+}
+
+pub fn U128.leading_zeros(x: U128) -> u32 {
+    if x.hi != 0 { x.hi.leading_zeros().to_u32() } else { 64 + x.lo.leading_zeros().to_u32() }
+}
+
+pub fn U128.trailing_zeros(x: U128) -> u32 {
+    if x.lo != 0 { x.lo.trailing_zeros().to_u32() } else { 64 + x.hi.trailing_zeros().to_u32() }
+}
+
+pub fn U128.count_ones(x: U128) -> u32 {
+    x.hi.popcount().to_u32() + x.lo.popcount().to_u32()
+}
+
+@overflow(wrap)
+fn read_u64(b: [u8], at: u64) -> u64 {
+    let x: u64 = 0
+    for i in 0..8 {
+        x |= b[at + i].to_u64() << (8 * i)
+    }
+    x
+}
+
+pub fn U128.from_le_bytes(b: [u8; 16]) -> U128 {
+    U128 { hi: read_u64(b, 8), lo: read_u64(b, 0) }
+}
+
+@overflow(wrap)
+pub fn U128.to_le_bytes(x: U128) -> [u8; 16] {
+    let out: [u8; 16] = [0; 16]
+    for i in 0..8 {
+        out[i] = (x.lo >> (8 * i)).to_u8()
+        out[i + 8] = (x.hi >> (8 * i)).to_u8()
+    }
+    out
+}
+
+// i128, in two's complement
+
+@derive(Copy, Eq, Ord)
+pub struct I128 {
+    hi: i64
+    lo: u64
+}
+
+@inline
+@overflow(wrap)
+pub fn I128.bits(hi: u64, lo: u64) -> I128 {
+    I128 { hi: hi.to_i64(), lo: lo }
+}
+
+@inline
+pub fn I128.from(x: u64) -> I128 {
+    I128 { hi: 0, lo: x }
+}
+
+@inline
+@overflow(wrap)
+pub fn I128.signed(x: i64) -> I128 {
+    I128 { hi: x >> 63, lo: x.to_u64() }
+}
+
+@inline
+fn I128.raw(x: I128) -> U128 {
+    U128.bits(x.hi, x.lo)
+}
+
+@inline
+fn I128.of(x: U128) -> I128 {
+    I128.bits(x.hi, x.lo)
+}
+
+@inline
+pub fn I128.add(a: I128, b: I128) -> I128 {
+    I128.of(U128.add(I128.raw(a), I128.raw(b)))
+}
+
+@inline
+pub fn I128.sub(a: I128, b: I128) -> I128 {
+    I128.of(U128.sub(I128.raw(a), I128.raw(b)))
+}
+
+@inline
+pub fn I128.mul(a: I128, b: I128) -> I128 {
+    I128.of(U128.mul(I128.raw(a), I128.raw(b)))
+}
+
+@inline
+pub fn I128.neg(a: I128) -> I128 {
+    I128.sub(I128.from(0), a)
+}
+
+@inline
+pub fn I128.and(a: I128, b: I128) -> I128 {
+    I128 { hi: a.hi & b.hi, lo: a.lo & b.lo }
+}
+
+@inline
+pub fn I128.or(a: I128, b: I128) -> I128 {
+    I128 { hi: a.hi | b.hi, lo: a.lo | b.lo }
+}
+
+@inline
+pub fn I128.xor(a: I128, b: I128) -> I128 {
+    I128 { hi: a.hi ^ b.hi, lo: a.lo ^ b.lo }
+}
+
+@inline
+pub fn I128.not(a: I128) -> I128 {
+    I128 { hi: ~a.hi, lo: ~a.lo }
+}
+
+pub fn I128.shl(a: I128, count: u64) -> I128 {
+    I128.of(U128.shl(I128.raw(a), count))
+}
+
+@overflow(wrap)
+pub fn I128.shr(a: I128, count: u64) -> I128 {
+    let n = count & 127
+    if n == 0 { return a }
+    if n >= 64 { return I128 { hi: a.hi >> 63, lo: (a.hi >> (n - 64).to_i64()).to_u64() } }
+    I128 { hi: a.hi >> n.to_i64(), lo: (a.lo >> n) | (a.hi.to_u64() << (64 - n)) }
+}
+
+/// The value without its sign.
+pub fn I128.magnitude(a: I128) -> U128 {
+    I128.raw(if a.hi < 0 { I128.neg(a) } else { a })
+}
+
+fn I128.check(a: I128, b: I128, what: str) {
+    if b.hi == 0 && b.lo == 0 { panic<()>(what) }
+    if b.hi == -1 && b.lo == std.u64.MAX && a.hi == std.i64.MIN && a.lo == 0 {
+        panic<()>(if what == "attempt to divide by zero" { "attempt to divide with overflow" } else { "attempt to calculate the remainder with overflow" })
+    }
+}
+
+pub fn I128.div(a: I128, b: I128) -> I128 {
+    I128.check(a, b, "attempt to divide by zero")
+    let q = I128.of(U128.div(I128.magnitude(a), I128.magnitude(b)))
+    if (a.hi < 0) != (b.hi < 0) { I128.neg(q) } else { q }
+}
+
+pub fn I128.rem(a: I128, b: I128) -> I128 {
+    I128.check(a, b, "attempt to calculate the remainder with a divisor of zero")
+    let r = I128.of(U128.rem(I128.magnitude(a), I128.magnitude(b)))
+    if a.hi < 0 { I128.neg(r) } else { r }
+}
+
+pub fn FromUtf8Error.debug(mut out: str, e: FromUtf8Error, alternate: bool) {
+    if alternate { panic<()>("a pretty `FromUtf8Error` is not translated") }
+    std.text.push(mut out, "FromUtf8Error { bytes: [")
+    for i in 0..e.bytes.len() {
+        if i > 0 { std.text.push(mut out, ", ") }
+        std.text.push_u64(mut out, e.bytes[i].to_u64())
+    }
+    std.text.push(mut out, "], error: ")
+    std.text.push(mut out, Utf8Error.debug(e.error))
+    std.text.push(mut out, " }")
+}
+
+/// `Vec::splice` whose removed items are dropped.
+pub fn splice<T: std.Copy>(mut v: Vec<T>, low: u64, high: u64, new: [T]) {
+    if low > high { panic<()>("slice index starts at ${low} but ends at ${high}") }
+    if high > v.len() { panic<()>("range end index ${high} out of range for slice of length ${v.len()}") }
+    let tail = std.slice.to_vec(v[high..v.len()])
+    v.truncate(low)
+    extend(mut v, new)
+    extend(mut v, tail)
+}
+
+/// First and last chars above 127 that `Debug` escapes, printed by Rust 1.100.0.
+const ESCAPED: [u32; 1826] = [
+    128, 160, 173, 173, 768, 879, 888, 889, 896, 899, 907, 907, 909, 909, 930, 930, 1155, 1161, 1328, 1328, 1367,
+    1367, 1424, 1469, 1471, 1471, 1473, 1474, 1476, 1477, 1479, 1487, 1515, 1518, 1525, 1541, 1552, 1562, 1564,
+    1564, 1611, 1631, 1648, 1648, 1750, 1757, 1759, 1764, 1767, 1768, 1770, 1773, 1806, 1807, 1809, 1809, 1840,
+    1868, 1958, 1968, 1970, 1983, 2027, 2035, 2043, 2045, 2070, 2073, 2075, 2083, 2085, 2087, 2089, 2095, 2111,
+    2111, 2137, 2141, 2143, 2143, 2155, 2159, 2192, 2207, 2250, 2306, 2362, 2362, 2364, 2364, 2369, 2376, 2381,
+    2381, 2385, 2391, 2402, 2403, 2433, 2433, 2436, 2436, 2445, 2446, 2449, 2450, 2473, 2473, 2481, 2481, 2483,
+    2485, 2490, 2492, 2494, 2494, 2497, 2502, 2505, 2506, 2509, 2509, 2511, 2523, 2526, 2526, 2530, 2533, 2558,
+    2562, 2564, 2564, 2571, 2574, 2577, 2578, 2601, 2601, 2609, 2609, 2612, 2612, 2615, 2615, 2618, 2621, 2625,
+    2648, 2653, 2653, 2655, 2661, 2672, 2673, 2677, 2677, 2679, 2690, 2692, 2692, 2702, 2702, 2706, 2706, 2729,
+    2729, 2737, 2737, 2740, 2740, 2746, 2748, 2753, 2760, 2762, 2762, 2765, 2767, 2769, 2783, 2786, 2789, 2802,
+    2808, 2810, 2817, 2820, 2820, 2829, 2830, 2833, 2834, 2857, 2857, 2865, 2865, 2868, 2868, 2874, 2876, 2878,
+    2879, 2881, 2886, 2889, 2890, 2893, 2907, 2910, 2910, 2914, 2917, 2936, 2946, 2948, 2948, 2955, 2957, 2961,
+    2961, 2966, 2968, 2971, 2971, 2973, 2973, 2976, 2978, 2981, 2983, 2987, 2989, 3002, 3006, 3008, 3008, 3011,
+    3013, 3017, 3017, 3021, 3023, 3025, 3045, 3067, 3072, 3076, 3076, 3085, 3085, 3089, 3089, 3113, 3113, 3130,
+    3132, 3134, 3136, 3141, 3159, 3163, 3163, 3166, 3167, 3170, 3173, 3184, 3190, 3201, 3201, 3213, 3213, 3217,
+    3217, 3241, 3241, 3252, 3252, 3258, 3260, 3263, 3264, 3266, 3266, 3269, 3291, 3295, 3295, 3298, 3301, 3312,
+    3312, 3316, 3329, 3341, 3341, 3345, 3345, 3387, 3388, 3390, 3390, 3393, 3397, 3401, 3401, 3405, 3405, 3408,
+    3411, 3415, 3415, 3426, 3429, 3456, 3457, 3460, 3460, 3479, 3481, 3506, 3506, 3516, 3516, 3518, 3519, 3527,
+    3535, 3538, 3543, 3551, 3557, 3568, 3569, 3573, 3584, 3633, 3633, 3636, 3646, 3655, 3662, 3676, 3712, 3715,
+    3715, 3717, 3717, 3723, 3723, 3748, 3748, 3750, 3750, 3761, 3761, 3764, 3772, 3774, 3775, 3781, 3781, 3783,
+    3791, 3802, 3803, 3808, 3839, 3864, 3865, 3893, 3893, 3895, 3895, 3897, 3897, 3912, 3912, 3949, 3966, 3968,
+    3972, 3974, 3975, 3981, 4029, 4038, 4038, 4045, 4045, 4059, 4095, 4141, 4144, 4146, 4151, 4153, 4154, 4157,
+    4158, 4184, 4185, 4190, 4192, 4209, 4212, 4226, 4226, 4229, 4230, 4237, 4237, 4253, 4253, 4294, 4294, 4296,
+    4300, 4302, 4303, 4447, 4448, 4681, 4681, 4686, 4687, 4695, 4695, 4697, 4697, 4702, 4703, 4745, 4745, 4750,
+    4751, 4785, 4785, 4790, 4791, 4799, 4799, 4801, 4801, 4806, 4807, 4823, 4823, 4881, 4881, 4886, 4887, 4955,
+    4959, 4989, 4991, 5018, 5023, 5110, 5111, 5118, 5119, 5760, 5760, 5789, 5791, 5881, 5887, 5906, 5918, 5938,
+    5940, 5943, 5951, 5970, 5983, 5997, 5997, 6001, 6015, 6068, 6069, 6071, 6077, 6086, 6086, 6089, 6099, 6109,
+    6111, 6122, 6127, 6138, 6143, 6155, 6159, 6170, 6175, 6265, 6271, 6277, 6278, 6313, 6313, 6315, 6319, 6390,
+    6399, 6431, 6434, 6439, 6440, 6444, 6447, 6450, 6450, 6457, 6463, 6465, 6467, 6510, 6511, 6517, 6527, 6572,
+    6575, 6602, 6607, 6619, 6621, 6679, 6680, 6683, 6685, 6742, 6742, 6744, 6752, 6754, 6754, 6757, 6764, 6771,
+    6783, 6794, 6799, 6810, 6815, 6830, 6915, 6964, 6973, 6978, 6980, 6989, 6989, 7019, 7027, 7040, 7041, 7074,
+    7077, 7080, 7085, 7142, 7142, 7144, 7145, 7149, 7149, 7151, 7163, 7212, 7219, 7222, 7226, 7242, 7244, 7307,
+    7311, 7355, 7356, 7368, 7378, 7380, 7392, 7394, 7400, 7405, 7405, 7412, 7412, 7416, 7417, 7419, 7423, 7616,
+    7679, 7958, 7959, 7966, 7967, 8006, 8007, 8014, 8015, 8024, 8024, 8026, 8026, 8028, 8028, 8030, 8030, 8062,
+    8063, 8117, 8117, 8133, 8133, 8148, 8149, 8156, 8156, 8176, 8177, 8181, 8181, 8191, 8207, 8232, 8239, 8287,
+    8303, 8306, 8307, 8389, 8447, 8588, 8591, 9258, 9279, 9291, 9311, 11124, 11125, 11503, 11505, 11508, 11512,
+    11558, 11558, 11560, 11564, 11566, 11567, 11624, 11630, 11633, 11647, 11671, 11679, 11687, 11687, 11695,
+    11695, 11703, 11703, 11711, 11711, 11719, 11719, 11727, 11727, 11735, 11735, 11743, 11775, 11870, 11871,
+    11876, 11903, 11930, 11930, 12020, 12031, 12246, 12271, 12288, 12288, 12330, 12335, 12352, 12352, 12439,
+    12442, 12544, 12548, 12592, 12592, 12644, 12644, 12687, 12687, 12774, 12782, 12831, 12831, 42125, 42127,
+    42183, 42191, 42540, 42559, 42607, 42610, 42612, 42621, 42654, 42655, 42736, 42737, 42744, 42751, 42974,
+    42977, 42979, 42992, 43010, 43010, 43014, 43014, 43019, 43019, 43045, 43046, 43052, 43055, 43066, 43071,
+    43128, 43135, 43204, 43213, 43226, 43249, 43263, 43263, 43302, 43309, 43335, 43345, 43347, 43358, 43389,
+    43394, 43443, 43443, 43446, 43449, 43452, 43453, 43456, 43456, 43470, 43470, 43482, 43485, 43493, 43493,
+    43519, 43519, 43561, 43566, 43569, 43570, 43573, 43583, 43587, 43587, 43596, 43596, 43598, 43599, 43610,
+    43611, 43644, 43644, 43696, 43696, 43698, 43700, 43703, 43704, 43710, 43711, 43713, 43713, 43715, 43738,
+    43756, 43757, 43766, 43776, 43783, 43784, 43791, 43792, 43799, 43807, 43815, 43815, 43823, 43823, 43886,
+    43887, 44005, 44005, 44008, 44008, 44013, 44015, 44026, 44031, 55204, 55215, 55239, 55242, 55292, 63743,
+    64110, 64111, 64218, 64255, 64263, 64274, 64280, 64284, 64286, 64286, 64311, 64311, 64317, 64317, 64319,
+    64319, 64322, 64322, 64325, 64325, 64976, 65007, 65024, 65039, 65050, 65071, 65107, 65107, 65127, 65127,
+    65132, 65135, 65141, 65141, 65277, 65280, 65440, 65440, 65471, 65473, 65480, 65481, 65488, 65489, 65496,
+    65497, 65501, 65503, 65511, 65511, 65519, 65531, 65534, 65535, 65548, 65548, 65575, 65575, 65595, 65595,
+    65598, 65598, 65614, 65615, 65630, 65663, 65787, 65791, 65795, 65798, 65844, 65846, 65935, 65935, 65949,
+    65951, 65953, 65999, 66045, 66175, 66205, 66207, 66257, 66272, 66300, 66303, 66340, 66348, 66379, 66383,
+    66422, 66431, 66462, 66462, 66500, 66503, 66518, 66559, 66718, 66719, 66730, 66735, 66772, 66775, 66812,
+    66815, 66856, 66863, 66916, 66926, 66939, 66939, 66955, 66955, 66963, 66963, 66966, 66966, 66978, 66978,
+    66994, 66994, 67002, 67002, 67005, 67007, 67060, 67071, 67383, 67391, 67414, 67423, 67432, 67455, 67462,
+    67462, 67505, 67505, 67520, 67583, 67590, 67591, 67593, 67593, 67638, 67638, 67641, 67643, 67645, 67646,
+    67670, 67670, 67743, 67750, 67760, 67807, 67827, 67827, 67830, 67834, 67868, 67870, 67898, 67902, 67930,
+    67967, 68024, 68027, 68048, 68049, 68097, 68111, 68116, 68116, 68120, 68120, 68150, 68159, 68169, 68175,
+    68185, 68191, 68256, 68287, 68325, 68330, 68343, 68351, 68406, 68408, 68438, 68439, 68467, 68471, 68498,
+    68504, 68509, 68520, 68528, 68607, 68681, 68735, 68787, 68799, 68851, 68857, 68900, 68911, 68922, 68927,
+    68966, 68973, 68998, 69005, 69008, 69215, 69247, 69247, 69290, 69292, 69294, 69295, 69298, 69313, 69320,
+    69320, 69323, 69327, 69359, 69375, 69416, 69423, 69446, 69456, 69466, 69487, 69506, 69509, 69514, 69551,
+    69580, 69599, 69623, 69631, 69633, 69633, 69688, 69702, 69710, 69713, 69744, 69744, 69747, 69748, 69750,
+    69761, 69811, 69814, 69817, 69818, 69821, 69821, 69826, 69839, 69865, 69871, 69882, 69890, 69927, 69931,
+    69933, 69941, 69960, 69967, 70003, 70003, 70007, 70017, 70070, 70078, 70080, 70080, 70089, 70092, 70095,
+    70095, 70112, 70112, 70133, 70143, 70162, 70162, 70191, 70193, 70196, 70199, 70206, 70206, 70209, 70271,
+    70279, 70279, 70281, 70281, 70286, 70286, 70302, 70302, 70314, 70319, 70367, 70367, 70371, 70383, 70394,
+    70401, 70404, 70404, 70413, 70414, 70417, 70418, 70441, 70441, 70449, 70449, 70452, 70452, 70458, 70460,
+    70462, 70462, 70464, 70464, 70469, 70470, 70473, 70474, 70477, 70479, 70481, 70492, 70500, 70527, 70538,
+    70538, 70540, 70541, 70543, 70543, 70582, 70582, 70584, 70584, 70587, 70601, 70603, 70603, 70606, 70608,
+    70610, 70610, 70614, 70614, 70617, 70655, 70712, 70719, 70722, 70724, 70726, 70726, 70748, 70748, 70750,
+    70750, 70754, 70783, 70832, 70832, 70835, 70840, 70842, 70842, 70845, 70845, 70847, 70848, 70850, 70851,
+    70856, 70863, 70874, 71039, 71087, 71087, 71090, 71095, 71100, 71101, 71103, 71104, 71132, 71167, 71219,
+    71226, 71229, 71229, 71231, 71232, 71237, 71247, 71258, 71263, 71277, 71295, 71339, 71339, 71341, 71341,
+    71344, 71351, 71354, 71359, 71370, 71375, 71396, 71423, 71451, 71453, 71455, 71455, 71458, 71461, 71463,
+    71471, 71495, 71679, 71727, 71735, 71737, 71738, 71740, 71839, 71923, 71934, 71943, 71944, 71946, 71947,
+    71956, 71956, 71959, 71959, 71984, 71984, 71990, 71990, 71993, 71998, 72003, 72003, 72007, 72015, 72026,
+    72095, 72104, 72105, 72148, 72155, 72160, 72160, 72165, 72191, 72193, 72202, 72243, 72248, 72251, 72254,
+    72263, 72271, 72273, 72278, 72281, 72283, 72330, 72342, 72344, 72345, 72355, 72367, 72441, 72447, 72459,
+    72544, 72546, 72548, 72550, 72550, 72552, 72639, 72674, 72687, 72698, 72703, 72713, 72713, 72752, 72765,
+    72767, 72767, 72774, 72783, 72813, 72815, 72848, 72872, 72874, 72880, 72882, 72883, 72885, 72959, 72967,
+    72967, 72970, 72970, 73009, 73029, 73031, 73039, 73050, 73055, 73062, 73062, 73065, 73065, 73103, 73106,
+    73109, 73109, 73111, 73111, 73113, 73119, 73130, 73135, 73180, 73183, 73194, 73200, 73202, 73439, 73459,
+    73460, 73465, 73473, 73489, 73489, 73526, 73533, 73536, 73538, 73562, 73647, 73649, 73663, 73714, 73726,
+    74650, 74751, 75076, 75087, 75399, 77711, 77811, 77823, 78896, 78912, 78919, 78943, 82939, 82943, 83527,
+    90367, 90398, 90409, 90413, 90415, 90426, 92159, 92729, 92735, 92767, 92767, 92778, 92781, 92863, 92863,
+    92874, 92879, 92910, 92916, 92918, 92927, 92976, 92982, 92998, 93007, 93018, 93018, 93026, 93026, 93048,
+    93052, 93072, 93503, 93562, 93759, 93851, 93855, 93881, 93882, 93908, 93951, 94027, 94031, 94088, 94098,
+    94112, 94175, 94180, 94193, 94199, 94207, 101595, 101630, 101665, 101759, 101875, 101887, 102802, 102815,
+    102867, 110575, 110580, 110580, 110588, 110588, 110591, 110591, 110889, 110897, 110899, 110927, 110931,
+    110932, 110934, 110947, 110953, 110959, 111356, 113663, 113771, 113775, 113789, 113791, 113801, 113807,
+    113818, 113819, 113821, 113822, 113824, 117759, 118013, 118015, 118452, 118457, 118481, 118481, 118485,
+    118492, 118526, 118607, 118724, 118783, 119030, 119039, 119079, 119080, 119141, 119145, 119149, 119170,
+    119173, 119179, 119210, 119213, 119362, 119364, 119366, 119378, 119387, 119388, 119391, 119391, 119424,
+    119487, 119508, 119519, 119540, 119551, 119639, 119647, 119673, 119807, 119893, 119893, 119965, 119965,
+    119968, 119969, 119971, 119972, 119975, 119976, 119981, 119981, 119994, 119994, 119996, 119996, 120004,
+    120004, 120070, 120070, 120075, 120076, 120085, 120085, 120093, 120093, 120122, 120122, 120127, 120127,
+    120133, 120133, 120135, 120137, 120145, 120145, 120487, 120487, 120780, 120781, 121344, 121398, 121403,
+    121452, 121461, 121461, 121476, 121476, 121484, 121599, 121629, 122623, 122754, 122767, 122775, 122828,
+    122880, 122927, 122990, 123135, 123181, 123190, 123198, 123199, 123210, 123213, 123216, 123535, 123566,
+    123583, 123628, 123631, 123642, 123646, 123648, 124111, 124140, 124143, 124154, 124367, 124398, 124399,
+    124411, 124414, 124416, 124607, 124639, 124639, 124643, 124643, 124646, 124646, 124654, 124655, 124661,
+    124669, 124672, 124895, 124903, 124903, 124908, 124908, 124911, 124911, 124927, 124927, 125125, 125126,
+    125136, 125183, 125252, 125258, 125260, 125263, 125274, 125277, 125280, 126064, 126133, 126208, 126270,
+    126463, 126468, 126468, 126496, 126496, 126499, 126499, 126501, 126502, 126504, 126504, 126515, 126515,
+    126520, 126520, 126522, 126522, 126524, 126529, 126531, 126534, 126536, 126536, 126538, 126538, 126540,
+    126540, 126544, 126544, 126547, 126547, 126549, 126550, 126552, 126552, 126554, 126554, 126556, 126556,
+    126558, 126558, 126560, 126560, 126563, 126563, 126565, 126566, 126571, 126571, 126579, 126579, 126584,
+    126584, 126589, 126589, 126591, 126591, 126602, 126602, 126620, 126624, 126628, 126628, 126634, 126634,
+    126652, 126703, 126706, 126975, 127020, 127023, 127124, 127135, 127151, 127152, 127168, 127168, 127184,
+    127184, 127222, 127231, 127407, 127461, 127491, 127503, 127548, 127551, 127561, 127567, 127570, 127583,
+    127590, 127743, 128730, 128731, 128749, 128751, 128765, 128767, 128988, 128991, 129004, 129007, 129036,
+    129039, 129096, 129103, 129114, 129119, 129160, 129167, 129198, 129199, 129212, 129215, 129218, 129231,
+    129241, 129279, 129624, 129631, 129646, 129647, 129661, 129663, 129735, 129735, 129737, 129739, 129758,
+    129758, 129772, 129774, 129787, 129791, 129939, 129939, 130043, 131071, 173792, 173823, 178207, 178207,
+    183982, 183983, 191457, 191471, 192094, 194559, 195102, 196607, 201547, 201551, 210042, 249855, 261184,
+    1114111
+]

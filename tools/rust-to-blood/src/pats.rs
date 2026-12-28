@@ -70,6 +70,8 @@ fn arm(pattern: &str, lines: Vec<String>, value: bool) -> String {
     }
 }
 
+type Arm<'a, 'tcx> = (&'a Pat<'tcx>, Option<ExprId>, ExprId);
+
 impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Translate a pattern. Its variables become Blood names in `vars`.
     pub fn pattern(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>) -> R<Tested<'tcx>> {
@@ -391,6 +393,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         place: &str,
         t: Ty<'tcx>,
     ) -> R<(String, Vec<String>, String, Vec<String>, bool)> {
+        let mut pat = pat;
+        // The place is already behind the reference.
+        while let (PatKind::Deref { subpattern, .. }, false) = (&pat.kind, t.is_ref()) {
+            pat = subpattern;
+        }
         let (pat, t) = deref(pat, t);
         let copy = self.tr.is_copy(t);
         let mut changed = false;
@@ -583,6 +590,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         } else {
             self.subject(scrutinee, mutable, moves)?
         };
+        if let (Subject::Value(_), false) = (&subject, self.effects(scrutinee))
+            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g)))
+        {
+            let arms: Vec<_> = arms.iter().map(|&a| (&*thir[a].pattern, thir[a].guard, thir[a].body)).collect();
+            let of = self.et(e);
+            let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
+            return self.chain(scrutinee, &arms, discard, &shown, span);
+        }
         // Alternatives that need a guard and bind get an arm each.
         let mut list: Vec<(&Pat<'tcx>, &thir::Arm<'tcx>)> = Vec::new();
         for &a in arms {
@@ -645,6 +660,48 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Subject::Mut(place, _) => format!("move {place}"),
         };
         Ok(format!("match {head} {{\n{}\n}}", texts.join("\n")))
+    }
+
+    /// Whether an expression calls a function. Blood takes no such guard.
+    fn calls_in(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Call { .. } => true,
+            ExprKind::LogicalOp { lhs, rhs, .. } | ExprKind::Binary { lhs, rhs, .. } => {
+                self.calls_in(*lhs) || self.calls_in(*rhs)
+            }
+            ExprKind::Unary { arg, .. } | ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => self.calls_in(*arg),
+            ExprKind::Let { expr, .. } => self.calls_in(*expr),
+            _ => false,
+        }
+    }
+
+    /// The arms of a `match`, one `if` after the other.
+    fn chain(&mut self, e: ExprId, arms: &[Arm<'_, 'tcx>], discard: bool, shown: &str, span: Span) -> R<String> {
+        let Some(((pat, guard, body), rest)) = arms.split_first() else {
+            return Ok(format!("rs.panic<{shown}>(\"unreachable\")"));
+        };
+        let vars = self.vars.clone();
+        if guard.is_none() && irrefutable(pat) {
+            self.bind_expr(pat, e)?;
+            let lines = self.body(*body, discard)?;
+            self.vars = vars;
+            return Ok(lines.join("\n"));
+        }
+        let mut cond = self.test(pat, e)?;
+        if let Some(guard) = guard {
+            let guard = self.guard(*guard)?;
+            cond = if cond == "true" { guard } else { format!("{cond} && {guard}") };
+        }
+        let starts = self.copies(span)?;
+        let mut lines = self.body(*body, discard)?;
+        lines.splice(0..0, starts);
+        self.vars = vars;
+        let (mut other, last) = self.buffer(|cx| cx.chain(e, rest, discard, shown, span))?;
+        if !last.is_empty() {
+            other.push(last);
+        }
+        let other = if other.is_empty() { String::new() } else { format!(" else {}", braces(&other)) };
+        Ok(format!("if {cond} {}{other}", braces(&lines)))
     }
 
     fn guard(&mut self, guard: ExprId) -> R<String> {
@@ -727,8 +784,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || matches!(&pat.kind, PatKind::Or { pats } if pats.iter().all(|p| matches!(p.kind, PatKind::Variant { .. })));
         let (shown, conds, binds) = if direct {
             let tested = self.pattern(pat, t)?;
-            let subject = if text.starts_with("if ") || text.starts_with("match ") {
-                format!("({text})")
+            let subject = if text.starts_with("if ") || text.starts_with("(if ") || text.starts_with("match ") {
+                let shown = self.tr.ty(self.et(e), span)?;
+                self.temp("whole", &shown, &text)
             } else {
                 atom(&header(&text))
             };

@@ -32,6 +32,8 @@ struct Translate {
     package: String,
     out: PathBuf,
     refused: usize,
+    /// Whether every refusal is in a benchmark.
+    benches_only: bool,
 }
 
 struct Test {
@@ -60,10 +62,15 @@ impl Callbacks for Translate {
             let ignored = rustc_attr_ir::find_attr!(tcx, id, AttributeKind::Ignore { .. });
             tests.push(Test { path, function: tr.root(id), expected, ignored });
         }
-        let benches: Vec<_> = benches.into_iter().map(|(path, id)| (path, tr.root(id))).collect();
+        let mut benches: Vec<_> = benches.into_iter().map(|(path, id)| (path, tr.root(id))).collect();
         tr.public_roots();
         tr.run();
         self.refused = tr.errors.len();
+        self.benches_only = tr
+            .errors
+            .iter()
+            .all(|(span, _)| tcx.sess.source_map().span_to_diagnostic_string(*span).contains("/benches/"));
+        benches.retain(|b| !tr.failed.contains(&b.1));
         let mut seen = std::collections::BTreeSet::new();
         for (span, message) in &tr.errors {
             let at = tcx.sess.source_map().span_to_diagnostic_string(*span);
@@ -80,7 +87,14 @@ impl Callbacks for Translate {
         write(&src.join("lib.blood"), &library);
         write(
             &src.join("main.blood"),
-            &tr.main(&tests.iter().map(|t| (t.path.clone(), t.function.clone())).collect::<Vec<_>>(), &benches),
+            &tr.main(
+                &tests
+                    .iter()
+                    .filter(|t| !tr.failed.contains(&t.function))
+                    .map(|t| (t.path.clone(), t.function.clone()))
+                    .collect::<Vec<_>>(),
+                &benches,
+            ),
         );
         let list: String = tests
             .iter()
@@ -89,7 +103,12 @@ impl Callbacks for Translate {
                     None => "-".to_owned(),
                     Some(reason) => format!("panic:{}", reason.clone().unwrap_or_default()),
                 };
-                format!("{}\t{}\t{}\n", t.path, if t.ignored { "ignored" } else { "run" }, expected)
+                let state = match t.ignored {
+                    true => "ignored",
+                    false if tr.failed.contains(&t.function) => "refused",
+                    false => "run",
+                };
+                format!("{}\t{state}\t{expected}\n", t.path)
             })
             .collect();
         write(&self.out.join("tests.tsv"), &list);
@@ -127,6 +146,7 @@ fn rust_files(directory: &Path) -> Vec<PathBuf> {
         .into_iter()
         .flatten()
         .map(|entry| entry.unwrap().path())
+        .map(|path| if path.join("main.rs").exists() { path.join("main.rs") } else { path })
         .filter(|path| path.extension().is_some_and(|e| e == "rs"))
         .collect();
     files.sort();
@@ -147,11 +167,14 @@ fn main() {
     // One root for the library, its integration tests and its benchmarks.
     let library = krate.join("src/lib.rs");
     let source = std::fs::read_to_string(&library).unwrap();
-    let mut root = source;
+    // The harness and the tests need `std`, which adds only names to such a crate.
+    let mut root = source.replacen("#![no_std]", "//![no_std]", 1);
     root.push_str(&format!("\nextern crate self as {package};\n"));
     for (kind, directory) in [("it", "tests"), ("bench", "benches")] {
         for file in rust_files(&krate.join(directory)) {
-            let stem = file.file_stem().unwrap().to_str().unwrap().replace('-', "_");
+            // `tests/NAME.rs` or `tests/NAME/main.rs`
+            let named = if file.ends_with("main.rs") { file.parent().unwrap() } else { &file };
+            let stem = named.file_stem().unwrap().to_str().unwrap().replace('-', "_");
             root.push_str(&format!("#[path = {:?}] #[allow(warnings)] mod {kind}_{stem};\n", file.to_str().unwrap()));
         }
     }
@@ -195,10 +218,11 @@ fn main() {
             self.0.after_analysis(c, tcx)
         }
     }
-    let mut driver = Driver(Translate { package, out, refused: 0 }, Some(Files { root: input, text: root }));
+    let mut driver =
+        Driver(Translate { package, out, refused: 0, benches_only: false }, Some(Files { root: input, text: root }));
     rustc_driver::run_compiler(&rustc, &mut driver);
     if driver.0.refused != 0 {
         eprintln!("refused {} constructs", driver.0.refused);
-        std::process::exit(1);
+        std::process::exit(if driver.0.benches_only { 3 } else { 1 });
     }
 }

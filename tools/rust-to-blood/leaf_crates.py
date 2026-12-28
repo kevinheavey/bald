@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print Bald's plain leaf crates, with the number of tests in each.
 
-A plain leaf crate is a library without dependencies whose code, comments
+A plain leaf crate is a library without dependencies on any target whose code, comments
 aside, matches none of the patterns below and has no `&mut` in a struct.
 """
 import re
@@ -20,7 +20,8 @@ def leaf_crates():
     for crate in sorted((BALD / "crates").iterdir()):
         if not (crate / "src/lib.rs").exists():
             continue
-        if tomllib.loads((crate / "Cargo.toml").read_text()).get("dependencies"):
+        manifest = tomllib.loads((crate / "Cargo.toml").read_text())
+        if any(table.get("dependencies") for table in [manifest, *manifest.get("target", {}).values()]):
             continue
         sources = [f.read_text() for f in sorted((crate / "src").rglob("*.rs"))]
         code = re.sub(r"//.*|(forbid|deny)\(unsafe_code\)", "", "\n".join(sources))

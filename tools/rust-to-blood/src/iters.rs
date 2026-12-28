@@ -7,6 +7,7 @@
 use crate::exprs::{Clo, Cx, Target, Var, atom, braces, is_literal, split_tuple};
 use crate::tr::{R, no, unsuffixed};
 use rustc_middle::thir::{self, ExprId, ExprKind, PatKind};
+use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
@@ -93,6 +94,8 @@ pub enum Src<'tcx> {
 #[derive(Clone)]
 pub enum Stage<'tcx> {
     Map(Clo<'tcx>, Ty<'tcx>),
+    /// A slice of this many items as an array.
+    Array(u64, Ty<'tcx>),
     Filter(Clo<'tcx>),
     FilterMap(Clo<'tcx>, Ty<'tcx>),
     /// Counts from the variable, or down to it.
@@ -131,7 +134,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(pipe);
                 }
             }
-            ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } if self.tr.is_iterator(t) => {
+            ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } if self.tr.is_iterator(t.peel_refs()) => {
                 return self.pipeline(*arg);
             }
             ExprKind::Block { block } => {
@@ -148,8 +151,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return self.pipeline(tail);
             }
             ExprKind::Call { fun, args, .. } => {
+                if self.tr.is_iterator(t)
+                    && let Some((clo, given)) = self.called(*fun, args, span)?
+                {
+                    return self.apply_with(&clo, given, span, |cx, body| cx.pipeline(body));
+                }
                 if let Some(pipe) = self.pipe_call(*fun, args, t, span)? {
                     return Ok(pipe);
+                }
+                if self.tr.stored_iterator(t) && !t.is_ref() {
+                    let value = self.val(inner)?;
+                    let item = self.item_of(t);
+                    let shown = self.tr.ty(item, span)?;
+                    let vec = self.temp("items", &format!("Vec<{shown}>"), &format!("rs.IntoIter.rest({value})"));
+                    return Ok(Pipe { src: Src::Owned { vec }, stages: Vec::new(), item, from: item, live: false });
                 }
                 if self.tr.is_iterator(t) {
                     let name = match self.et(*fun).kind() {
@@ -162,6 +177,77 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             _ => {}
         }
         self.into_pipe(e)
+    }
+
+    /// The call and `N` of `x.as_chunks::<N>().0`.
+    fn chunk_groups(&self, e: ExprId) -> Option<(ExprId, u64)> {
+        let mut e = self.peel(e);
+        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[e].kind {
+            e = self.peel(*arg);
+        }
+        let ExprKind::Field { lhs, name, .. } = &self.thir[e].kind else { return None };
+        if name.as_usize() != 0 { None } else { self.chunk_call(*lhs) }
+    }
+
+    /// `x.as_chunks::<N>()`: the slice and `N`.
+    pub fn chunk_call(&self, e: ExprId) -> Option<(ExprId, u64)> {
+        let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind else { return None };
+        let ty::FnDef(def, generic) = *self.et(*fun).kind() else { return None };
+        let name = self.std_name(def);
+        if name != "slice::as_chunks" && name != "slice::as_chunks_mut" {
+            return None;
+        }
+        let n = generic.no_bound_vars()?.iter().find_map(|a| a.as_const())?;
+        Some((args[0], n.try_to_target_usize(self.tr.tcx)?))
+    }
+
+    /// The groups of `as_chunks`, which are arrays.
+    pub fn chunks(&mut self, slice: ExprId, size: u64, span: Span) -> R<Pipe<'tcx>> {
+        let tcx = self.tr.tcx;
+        let t = self.et(slice);
+        let Some(item) = t.peel_refs().builtin_index() else { return no(span, "`as_chunks`") };
+        let mutable = is_mut(t);
+        let base = if mutable {
+            let place = self.mut_place(slice)?;
+            self.settled_place(&place)?
+        } else {
+            self.steady(slice)?
+        };
+        Ok(self.chunk_pipe(base, item, size, mutable, tcx))
+    }
+
+    /// The items of a place, to be changed. Blood changes no item of a slice of a slice.
+    fn mut_items(&mut self, place: &str) -> R<Src<'tcx>> {
+        let base = self.settled_place(place)?;
+        let (base, lo, hi) = match crate::exprs::split_slice(&base) {
+            Some((base, lo, hi)) => {
+                let lo = if lo.is_empty() { "0".to_owned() } else { lo };
+                let hi = if hi.is_empty() { self.temp("end", "u64", &format!("{base}.len()")) } else { hi };
+                self.push(format!("rs.check_range({lo}, {hi}, {base}.len())"));
+                (base, lo, hi)
+            }
+            None => (base, String::new(), String::new()),
+        };
+        Ok(Src::Slice { base, lo, hi, back: false })
+    }
+
+    pub fn chunk_pipe(
+        &self,
+        base: String,
+        item: Ty<'tcx>,
+        size: u64,
+        mutable: bool,
+        tcx: rustc_middle::ty::TyCtxt<'tcx>,
+    ) -> Pipe<'tcx> {
+        let group = Ty::new_array(tcx, item, size);
+        let part = Ty::new_slice(tcx, item);
+        let mutability = if mutable { ty::Mutability::Mut } else { ty::Mutability::Not };
+        let of = |t| Ty::new_ref(tcx, tcx.lifetimes.re_erased, t, mutability);
+        let src =
+            Src::Pieces { base, size: size.to_string(), windows: false, exact: true, back: false, at: String::new() };
+        // A piece of a slice that is only read becomes an array of its own.
+        let stages = if mutable { Vec::new() } else { vec![Stage::Array(size, of(group))] };
+        Pipe { src, stages, item: of(group), from: of(part), live: false }
     }
 
     /// The live iterator in a variable.
@@ -182,6 +268,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn into_pipe(&mut self, e: ExprId) -> R<Pipe<'tcx>> {
         let span = self.span(e);
         let t = self.et(e);
+        if let Some((call, size)) = self.chunk_groups(e) {
+            return self.chunks(call, size, span);
+        }
+        if let Some(pipe) = self.pipe_place(e) {
+            return Ok(pipe);
+        }
         if self.tr.is_iterator(t) {
             let inner = self.peel(e);
             if !matches!(
@@ -195,6 +287,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ) || matches!(self.thir[inner].kind, ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. })
                 && self.pipe_place(inner).is_none()
             {
+                if self.tr.stored_iterator(t.peel_refs()) {
+                    let place = self.place(inner)?;
+                    let ty::Adt(_, args) = t.peel_refs().kind() else { unreachable!() };
+                    let item = args.type_at(0);
+                    let src = Src::Local { place, next: "rs.IntoIter.next".into() };
+                    return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
+                }
                 return no(span, format!("an iterator of type `{t}` here"));
             }
             return self.pipeline(e);
@@ -212,7 +311,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let item = *item;
             if is_mut(t) {
                 let place = self.mut_place(e)?;
-                return Ok(slice(Ty::new_mut_ref(tcx, tcx.lifetimes.re_erased, item), place));
+                let mut pipe = slice(Ty::new_mut_ref(tcx, tcx.lifetimes.re_erased, item), String::new());
+                pipe.src = self.mut_items(&place)?;
+                return Ok(pipe);
             }
             if t.is_ref() {
                 let place = self.steady(e)?;
@@ -229,7 +330,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(Pipe { src: Src::Owned { vec }, stages: Vec::new(), item, from: item, live: false });
         }
         let ty::Adt(def, args) = of.kind() else { return no(span, format!("iterating over `{t}`")) };
-        let path = tcx.def_path_str(def.did());
+        let path = self.tr.path(def.did());
         let with = |src, item| Pipe { src, stages: Vec::new(), item, from: item, live: false };
         match path.as_str() {
             "std::vec::Vec" | "std::boxed::Box" => {
@@ -256,9 +357,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let shown = self.int_name(item).ok_or((span, format!("a range of `{item}`")))?;
                 let inclusive = path.ends_with("Inclusive");
                 let inner = self.peel(e);
-                if self.is_place(inner) {
+                if is_mut(t) || self.is_place(inner) {
                     // A range in a variable is its own state.
-                    let place = self.place(inner)?;
+                    let place = if is_mut(t) { self.mut_place(e)? } else { self.place(inner)? };
                     let open = format!("{place}.open");
                     let src = Src::Range {
                         lo: format!("{place}.start"),
@@ -305,19 +406,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "std::collections::BTreeMap" if t.is_ref() && !is_mut(t) => {
                 let place = self.place(e)?;
                 let of = |t| Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, t);
-                let keys = slice(of(args.type_at(0)), format!("{place}.keys"));
-                let values = slice(of(args.type_at(1)), format!("{place}.values"));
-                let item = Ty::new_tup(tcx, &[keys.item, values.item]);
-                Ok(with(Src::Zip(Box::new(keys), Box::new(values)), item))
+                let entry = Ty::new_tup(tcx, &[args.type_at(0), args.type_at(1)]);
+                let shown = self.tr.ty(entry, span)?;
+                let all = format!("std.BTreeMap.entries_cloned({place})");
+                let entries = self.temp("entries", &format!("Vec<{shown}>"), &all);
+                Ok(slice(Ty::new_tup(tcx, &[of(args.type_at(0)), of(args.type_at(1))]), entries))
             }
             "std::collections::BTreeSet" => {
                 let item = args.type_at(0);
-                let item = if t.is_ref() { Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, item) } else { item };
-                if !t.is_ref() && !self.tr.is_copy(item) {
-                    return no(span, "taking the items of a `BTreeSet`");
-                }
                 let place = self.steady(e)?;
-                Ok(slice(item, format!("{place}.keys")))
+                let shown = self.tr.ty(item, span)?;
+                let all = format!("std.BTreeSet.to_vec_cloned({place})");
+                let items = self.temp("items", &format!("Vec<{shown}>"), &all);
+                if !t.is_ref() {
+                    return Ok(with(Src::Owned { vec: items }, item));
+                }
+                Ok(slice(Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, item), items))
             }
             _ if def.did().is_local() => self.local_iterator(e, span),
             _ => no(span, format!("iterating over `{t}`")),
@@ -325,7 +429,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// A place for an expression that is read more than once.
-    fn steady(&mut self, e: ExprId) -> R<String> {
+    pub fn steady(&mut self, e: ExprId) -> R<String> {
         let span = self.span(e);
         let text = self.place(e)?;
         if self.is_path(&text) || text.ends_with("..]") {
@@ -404,7 +508,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let generic = generic.no_bound_vars().unwrap();
         let (found, found_args) = self.resolve(def, generic, span)?;
         if found.is_local() {
-            if !self.tr.is_iterator(t) {
+            if !self.tr.is_iterator(t) || self.tr.stored_iterator(t) {
                 return Ok(None);
             }
             return self.expand_call(found, found_args, args, span, |cx, body| cx.pipeline(body)).map(Some);
@@ -416,14 +520,35 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let slice = |base| with(Src::Slice { base, lo: String::new(), hi: String::new(), back: false });
         Ok(Some(match name.as_str() {
             "IntoIterator::into_iter" | "Iterator::by_ref" => self.into_pipe(args[0])?,
+            "slice::iter" | "slice::iter_mut" if self.chunk_groups(args[0]).is_some() => {
+                let (call, size) = self.chunk_groups(args[0]).unwrap();
+                self.chunks(call, size, span)?
+            }
             "slice::iter" | "Vec::iter" => slice(self.steady(args[0])?),
             "slice::iter_mut" => {
                 let place = self.mut_place(args[0])?;
-                slice(self.settled_place(&place)?)
+                with(self.mut_items(&place)?)
             }
             "str::bytes" | "slice::escape_ascii" if name == "str::bytes" => {
                 let text = self.steady(args[0])?;
                 slice(format!("rs.bytes({text})"))
+            }
+            "str::match_indices" => {
+                let ty::Tuple(_) = item.kind() else { return no(span, "`match_indices`") };
+                let text = self.steady(args[0])?;
+                let needle = self.et(args[1]).peel_refs();
+                if !needle.is_str() && !self.tr.adt_is(needle, "String") {
+                    return no(span, format!("`match_indices` of `{needle}`"));
+                }
+                let needle = self.view(args[1])?;
+                let vec = self.temp("found", "Vec<(u64, view str)>", &format!("rs.match_indices({text}, {needle})"));
+                with(Src::Owned { vec })
+            }
+            "BTreeMap::into_keys" => {
+                let map = self.steady(args[0])?;
+                let shown = self.tr.ty(item, span)?;
+                let all = format!("std.BTreeMap.keys_cloned({map})");
+                with(Src::Owned { vec: self.temp("keys", &format!("Vec<{shown}>"), &all) })
             }
             "VecDeque::iter" => {
                 let place = self.steady(args[0])?;
@@ -433,11 +558,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "BTreeSet::iter" => self.into_pipe(args[0])?,
             "BTreeMap::keys" => {
                 let place = self.steady(args[0])?;
-                slice(format!("{place}.keys"))
-            }
-            "BTreeMap::values" => {
-                let place = self.steady(args[0])?;
-                slice(format!("{place}.values"))
+                let shown = self.tr.ty(item.peel_refs(), span)?;
+                let all = format!("std.BTreeMap.keys_cloned({place})");
+                slice(self.temp("keys", &format!("Vec<{shown}>"), &all))
             }
             "slice::chunks" | "slice::chunks_exact" | "slice::windows" | "slice::rchunks" => {
                 if name == "slice::rchunks" {
@@ -496,11 +619,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "str::lines" | "str::split_whitespace" | "str::split_ascii_whitespace" => {
                 let base = self.steady(args[0])?;
                 let make = match name.as_str() {
-                    "str::lines" => "lines",
-                    "str::split_whitespace" => "words",
-                    _ => "ascii_words",
+                    "str::lines" => "rs.lines",
+                    "str::split_whitespace" => "rs.words",
+                    _ => "rs.ascii_words",
                 };
-                slice(self.temp("parts", "Vec<view str>", &format!("rs.{make}({base})")))
+                slice(self.temp("parts", "Vec<view str>", &format!("{make}({base})")))
             }
             "str::split"
             | "str::splitn"
@@ -757,7 +880,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if pipe.live || *down || !var.is_empty() {
                 return no(span, "reversing a running `enumerate`");
             }
-            if !pipe.stages[..at].iter().all(|s| matches!(s, Stage::Map(..) | Stage::Cloned)) {
+            if !pipe.stages[..at].iter().all(|s| matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Cloned)) {
                 return no(span, "reversing an `enumerate` without a length");
             }
             let bare = Pipe { stages: Vec::new(), ..pipe.clone() };
@@ -769,6 +892,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             matches!(
                 s,
                 Stage::Map(..)
+                    | Stage::Array(..)
                     | Stage::Filter(_)
                     | Stage::FilterMap(..)
                     | Stage::Cloned
@@ -790,7 +914,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             Src::Owned { vec } => {
                 let vec = vec.clone();
-                self.push(format!("rs.reverse(mut {vec})"));
+                self.push(format!("{vec}.reverse()"));
             }
             Src::Zip(a, b) => {
                 let (x, y) = (self.length(a)?, self.length(b)?);
@@ -810,11 +934,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// The number of items, if it is known without running anything.
     pub fn length(&mut self, pipe: &Pipe<'tcx>) -> R<Option<String>> {
-        if !pipe
-            .stages
-            .iter()
-            .all(|s| matches!(s, Stage::Map(..) | Stage::Cloned | Stage::Enumerate(..) | Stage::Inspect(_)))
-        {
+        if !pipe.stages.iter().all(|s| {
+            matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Cloned | Stage::Enumerate(..) | Stage::Inspect(_))
+        }) {
             return Ok(None);
         }
         Ok(match &pipe.src {
@@ -903,7 +1025,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 Src::Owned { vec } => {
                     let vec = vec.clone();
-                    self.push(format!("rs.reverse(mut {vec})"));
+                    self.push(format!("{vec}.reverse()"));
                 }
                 Src::Chars { base, lo, hi, .. } => {
                     *lo = self.temp("at", "u64", "0");
@@ -974,6 +1096,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let text = self.apply(clo, vec![(item, t)], span)?;
                     t = *to;
                     item = self.hold(&text, t, hint, span)?;
+                }
+                Stage::Array(n, to) => {
+                    let piece = self.hold(&item, t, "piece", span)?;
+                    let list: Vec<_> = (0..*n).map(|i| format!("{piece}[{i}]")).collect();
+                    t = *to;
+                    item = format!("[{}]", list.join(", "));
                 }
                 Stage::Filter(clo) => {
                     item = self.hold(&item, t, hint, span)?;
@@ -1211,6 +1339,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let found = self.fresh("found");
                 self.push(format!("let {found}: Option<{shown}> = .None"));
                 lines.push(format!("{found} = {text}"));
+                if self.tr.is_copy(t) {
+                    // A generic function takes no views.
+                    let kept = self.temp("kept", &format!("Option<Option<{shown}>>"), slot);
+                    self.push(format!("{slot} = .None"));
+                    self.push(format!(
+                        "match {kept} {{\n.Some(x) => {{ {found} = x }}\n.None => {}\n}}",
+                        braces(&lines)
+                    ));
+                    return self.taken(&found, done, span);
+                }
                 self.push(format!(
                     "match std.mem.replace(mut {slot}, .None) {{\n.Some(kept) => {{ {found} = {} }}\n.None => {}\n}}",
                     self.passed("kept", self.option_of(t)),
@@ -1252,11 +1390,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     fn live_item(&mut self, pipe: &Pipe<'tcx>, done: Target, span: Span) -> R<String> {
-        if pipe
-            .stages
-            .iter()
-            .all(|s| matches!(s, Stage::Map(..) | Stage::Enumerate(..) | Stage::Cloned | Stage::Inspect(_)))
-        {
+        if pipe.stages.iter().all(|s| {
+            matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Enumerate(..) | Stage::Cloned | Stage::Inspect(_))
+        }) {
             let item = self.step(pipe, done, false, span)?;
             let t = self.source_item(pipe);
             return Ok(self.through(pipe, item, t, done, done, "x", span)?.0);
@@ -1482,7 +1618,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let name = self.fresh(hint_);
                 self.items.insert(name.clone());
                 let value = value.clone();
-                let text = self.enclosed("loop", breaks, Some(skip), None, |cx| {
+                // There is no next turn, so going on is leaving.
+                breaks.push(skip);
+                let text = self.enclosed("loop", breaks, None, None, |cx| {
                     let value = if value == ".None" {
                         let shown = cx.tr.ty(t, span)?;
                         format!("Option<{shown}>.None")
@@ -1557,7 +1695,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The iterator that a `flat_map` closure returns.
     fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         let output = self.closure_sig(clo, span)?.1;
-        if let Clo::Inline { .. } = clo {
+        let whole = self.tr.is_iterator(output) && !self.tr.stored_iterator(output);
+        if matches!(clo, Clo::Inline { .. }) || whole && matches!(clo, Clo::Item { .. }) {
             return self.apply_with(clo, vec![(item, t)], span, |cx, body| cx.into_pipe_any(body));
         }
         let text = self.apply(clo, vec![(item, t)], span)?;
@@ -1738,7 +1877,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             },
             "size_hint" => match self.length(&pipe)? {
                 Some(n) => format!("({n}, Option<u64>.Some({n}))"),
-                None => return no(span, "`size_hint` of this iterator"),
+                None => {
+                    // Stages that may drop items leave only the upper bound.
+                    let mut most = pipe.clone();
+                    let drops = most.stages.len();
+                    most.stages.retain(|s| {
+                        !matches!(
+                            s,
+                            Stage::Filter(_) | Stage::FilterMap(..) | Stage::TakeWhile(..) | Stage::SkipWhile(..)
+                        )
+                    });
+                    match self.length(&most)? {
+                        Some(n) if most.stages.len() < drops => format!("(0, Option<u64>.Some({n}))"),
+                        _ => return no(span, "`size_hint` of this iterator"),
+                    }
+                }
             },
             "count" => {
                 if !pipe.live
@@ -2129,7 +2282,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Vec" | "Box" if shown.starts_with("Vec") => "[]",
             "String" => "\"\"",
             "VecDeque" => "std.VecDeque.new()",
-            "BTreeMap" | "BTreeSet" => "rs.BTreeMap.new()",
+            "BTreeMap" => "std.BTreeMap.new()",
+            "BTreeSet" => "std.BTreeSet.new()",
             _ => return no(span, format!("collecting into `{t}`")),
         };
         Ok(self.temp(if shown == "str" { "text" } else { "list" }, &shown, empty))
@@ -2141,7 +2295,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(());
         }
         let ty::Adt(def, args) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
-        let given = self.passed(x, item);
+        let given = if item.is_ref() && item.peel_refs().is_slice() && self.is_path(x) {
+            // An item of a loop is only lent, and a variable is not.
+            let shown = self.tr.ty(item, span)?;
+            self.temp("part", &shown, x)
+        } else {
+            self.passed(x, item)
+        };
         let line = match self.tr.tcx.item_name(def.did()).as_str() {
             "Vec" | "Box" => {
                 // `Vec<T>` can be extended with `&T`.
@@ -2152,14 +2312,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => format!("std.text.push(mut {place}, {x})"),
             },
             "VecDeque" => format!("{place}.push_back({given})"),
-            "BTreeSet" => format!("let _ = rs.BTreeMap.insert(mut {place}, {given}, ())"),
+            "BTreeSet" => format!("let _ = std.BTreeSet.insert(mut {place}, {given})"),
             "BTreeMap" => {
                 let ty::Tuple(ts) = item.kind() else { return no(span, "collecting into a map") };
                 let x = self.hold(x, item, "entry", span)?;
                 let parts = split_tuple(&x).unwrap_or_else(|| vec![format!("{x}.0"), format!("{x}.1")]);
                 let (k, v) = (self.passed(&parts[0], ts[0]), self.passed(&parts[1], ts[1]));
                 let _ = args;
-                format!("let _ = rs.BTreeMap.insert(mut {place}, {k}, {v})")
+                format!("std.BTreeMap.insert(mut {place}, {k}, {v})")
             }
             _ => return no(span, format!("collecting into `{t}`")),
         };

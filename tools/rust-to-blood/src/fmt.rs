@@ -4,6 +4,7 @@
 use crate::exprs::{Cx, atom, is_literal};
 use crate::tr::{FnOut, R, field_name, no, quote, unsuffixed};
 use rustc_hir::def::CtorKind;
+use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{ExprId, ExprKind};
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
@@ -326,7 +327,17 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(());
         }
         if radix != 10 {
-            return no(span, format!("`{t}` in base {radix}"));
+            let id = match kind {
+                "lower_hex" => "LowerHex",
+                "upper_hex" => "UpperHex",
+                _ => return no(span, format!("`{t}` in base {radix}")),
+            };
+            let tcx = self.tr.tcx;
+            let found = tcx.all_local_trait_impls(()).keys().copied().find(|d| tcx.item_name(*d).as_str() == id);
+            if self.tr.trait_impl(t, found, None).is_none_or(|d| !d.is_local()) {
+                return no(span, format!("`{t}` in base {radix}"));
+            }
+            return self.show_by_hand(found.unwrap(), x, t, &spec.text(), out, span);
         }
         if kind == "display" {
             let text = match t.kind() {
@@ -361,21 +372,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let trait_id = self.tr.tcx.get_diagnostic_item(id);
         if let Some(found) = self.tr.trait_impl(t, trait_id, None).filter(|d| d.is_local()) {
             if !self.tr.tcx.is_automatically_derived(found) {
-                let method = self
-                    .tr
-                    .tcx
-                    .associated_items(trait_id.unwrap())
-                    .in_definition_order()
-                    .find(|i| i.is_fn())
-                    .unwrap()
-                    .def_id;
-                let (def, args) = self.resolve(method, self.tr.tcx.mk_args(&[t.into()]), span)?;
-                let name = self.tr.instance(def, args);
-                self.calls.insert(name.clone());
-                let f = self.temp("f", "rs.Formatter", &format!("rs.Formatter.new({})", spec.text()));
-                self.push(format!("if {name}({x}, mut {f}) is .Err(_) {{ rs.panic<()>(\"a Display implementation returned an error unexpectedly: Error\") }}"));
-                self.push(format!("std.text.push(mut {out}, {f}.out)"));
-                return Ok(());
+                return self.show_by_hand(trait_id.unwrap(), x, t, &spec.text(), out, span);
             }
         } else if kind == "display" {
             return no(span, format!("`Display` of `{t}`"));
@@ -391,6 +388,113 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(());
         }
         self.debug_onto(x, t, if spec.alternate() { "true" } else { "false" }, out, span)
+    }
+
+    /// Append what an implementation in the crate writes.
+    fn show_by_hand(&mut self, id: DefId, x: &str, t: Ty<'tcx>, spec: &str, out: &str, span: Span) -> R<()> {
+        let tcx = self.tr.tcx;
+        let method = tcx.associated_items(id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
+        let (def, args) = self.resolve(method, tcx.mk_args(&[t.into()]), span)?;
+        let name = self.tr.instance(def, args);
+        self.calls.insert(name.clone());
+        let f = self.temp("f", "rs.Formatter", &format!("rs.Formatter.new({spec})"));
+        self.push(format!("if {name}({x}, mut {f}) is .Err(_) {{ rs.panic<()>(\"a Display implementation returned an error unexpectedly: Error\") }}"));
+        self.push(format!("std.text.push(mut {out}, {f}.out)"));
+        Ok(())
+    }
+
+    /// `f.debug_struct(name).field(..).finish()` and its relatives.
+    pub fn debug_chain(&mut self, e: ExprId, span: Span) -> R<()> {
+        let mut steps = Vec::new();
+        let mut at = e;
+        let (kind, place, title) = loop {
+            let inner = self.borrowed_arg(at);
+            let inner = match &self.thir[inner].kind {
+                ExprKind::Deref { arg } => self.borrowed_arg(*arg),
+                _ => inner,
+            };
+            let ExprKind::Call { fun, args, .. } = &self.thir.clone()[inner].kind else {
+                return no(span, "a debug builder that is kept");
+            };
+            let ty::FnDef(def, _) = *self.et(*fun).kind() else { return no(span, "a debug builder") };
+            let method = self.tr.tcx.item_name(def).to_string();
+            match method.as_str() {
+                "debug_list" | "debug_tuple" | "debug_struct" => {
+                    let title = args.get(1).map(|&a| self.val(a)).transpose()?.unwrap_or_default();
+                    break (method, self.mut_place(args[0])?, title);
+                }
+                "field" | "entries" | "entry" => {
+                    steps.push((method, args.to_vec()));
+                    at = args[0];
+                }
+                _ => return no(span, format!("`{method}` on a debug builder")),
+            }
+        };
+        steps.reverse();
+        let mut fields = Vec::new();
+        for (method, args) in steps {
+            match (kind.as_str(), method.as_str()) {
+                ("debug_tuple", "field") => fields.push((String::new(), args[1])),
+                ("debug_struct", "field") => fields.push((self.val(args[1])?.trim_matches('"').to_owned(), args[2])),
+                ("debug_list", "entries") if fields.is_empty() => fields.push((String::new(), args[1])),
+                _ => return no(span, format!("`{method}` on this debug builder")),
+            }
+        }
+        if kind == "debug_list" {
+            let [(_, items)] = &fields[..] else { return no(span, "a debug list of this form") };
+            let pipe = self.into_pipe_any(*items)?;
+            let item = pipe.item;
+            let shown = self.tr.ty(item, span)?;
+            let list = self.temp("entries", &format!("Vec<{shown}>"), "[]");
+            self.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| {
+                let x = cx.passed(&x, item);
+                cx.push(format!("{list}.push({x})"));
+                Ok(())
+            })?;
+            let of = Ty::new_slice(self.tr.tcx, item);
+            return self.debug_onto(&list, of, &format!("{place}.spec.alternate"), &format!("{place}.out"), span);
+        }
+        if !title.starts_with('"') {
+            return no(span, "a debug builder with a computed name");
+        }
+        // The parts go to a function of their own, as a derived `Debug` does.
+        let mut params = Vec::new();
+        let mut given = Vec::new();
+        let mut parts = Vec::new();
+        for (i, (label, e)) in fields.iter().enumerate() {
+            let t = self.et(*e);
+            // `&dyn Debug` hides the type under a coercion.
+            let mut from = self.peel(*e);
+            while let ExprKind::PointerCoercion { source, .. } = &self.thir[from].kind {
+                from = self.peel(*source);
+            }
+            let t = if t.peel_refs().is_trait() { self.et(from) } else { t };
+            given.push(self.view(self.borrowed_arg(from))?);
+            params.push(format!("x{i}: {}", self.tr.ty(t.peel_refs(), span)?));
+            parts.push((label.clone(), format!("x{i}"), t));
+        }
+        let title = title.trim_matches('"');
+        let (open, close) = match (kind.as_str(), parts.is_empty()) {
+            (_, true) => (title.to_owned(), ""),
+            ("debug_tuple", _) => (format!("{title}("), ")"),
+            _ => (format!("{title} {{"), "}"),
+        };
+        let saved = std::mem::take(&mut self.calls);
+        let lines = self.debug_fields(&open, close, parts, span);
+        let calls = std::mem::replace(&mut self.calls, saved);
+        let lines = lines?;
+        let name = self.tr.unique(format!("debug_parts_{}", title.to_lowercase()));
+        self.tr.fns.push(FnOut {
+            name: name.clone(),
+            head: format!("fn {name}(mut out: str, {}, alternate: bool)", params.join(", ")),
+            result: String::new(),
+            body: crate::exprs::braces(&lines),
+            calls,
+            needs: BTreeSet::new(),
+        });
+        self.calls.insert(name.clone());
+        self.push(format!("{name}(mut {place}.out, {}, {place}.spec.alternate)", given.join(", ")));
+        Ok(())
     }
 
     fn debug_onto(&mut self, x: &str, t: Ty<'tcx>, alternate: &str, out: &str, span: Span) -> R<()> {
@@ -424,6 +528,21 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => format!("rs.ParseIntError.debug(mut {out}, {x})"),
             ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                 format!("std.text.push(mut {out}, \"TryFromIntError(())\")")
+            }
+            ty::Adt(..) if self.tr.adt_is(t, "TryFromSliceError") => {
+                format!("std.text.push(mut {out}, \"TryFromSliceError(())\")")
+            }
+            ty::Adt(def, _) if self.tr.path(def.did()) == "std::fmt::Error" => {
+                format!("std.text.push(mut {out}, \"Error\")")
+            }
+            ty::Adt(..) if self.tr.adt_is(t, "Utf8Error") => {
+                format!("std.text.push(mut {out}, rs.Utf8Error.debug({x}))")
+            }
+            ty::Adt(..) if self.tr.adt_is(t, "FromUtf8Error") => {
+                format!("rs.FromUtf8Error.debug(mut {out}, {x}, {alternate})")
+            }
+            ty::Adt(..) if self.tr.adt_is(t, "RefCell") => {
+                return no(span, "`Debug` of a `RefCell`");
             }
             ty::Adt(..) if self.tr.adt_is(t, "Ordering") => format!("std.text.push(mut {out}, rs.ordering_text({x}))"),
             ty::Adt(..) if self.tr.adt_is(t, "Cow") => format!("rs.push_debug(mut {out}, rs.CowStr.view({x}))"),
@@ -504,6 +623,11 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     fn debug_body(&mut self, t: Ty<'tcx>, span: Span) -> R<()> {
         let tcx = self.tr.tcx;
+        if self.by_hand(t) {
+            let id = tcx.get_diagnostic_item(rustc_span::sym::Debug).unwrap();
+            let spec = Spec::plain_spec().text().replace("alternate: false", "alternate: alternate");
+            return self.show_by_hand(id, "x", t, &spec, "out", span);
+        }
         let item = match t.kind() {
             ty::Slice(item) | ty::Array(item, _) => Some(*item),
             ty::Adt(_, args) if self.tr.adt_is(t, "Vec") || self.tr.adt_is(t, "Box") && args.type_at(0).is_slice() => {
@@ -574,18 +698,24 @@ impl<'tcx> Cx<'_, 'tcx> {
                         return Ok(());
                     }
                     if self.tr.adt_is(t, "BTreeSet") || self.tr.adt_is(t, "BTreeMap") {
-                        let key = self.debug_line("x.keys[i]", args.type_at(0), "false", "out", span)?;
+                        let key = self.debug_line("k", args.type_at(0), "false", "out", span)?;
                         let value = if self.tr.adt_is(t, "BTreeMap") {
                             format!(
                                 "\nstd.text.push(mut out, \": \")\n{}",
-                                self.debug_line("x.values[i]", args.type_at(1), "false", "out", span)?
+                                self.debug_line("v", args.type_at(1), "false", "out", span)?
                             )
                         } else {
                             String::new()
                         };
                         self.push("if alternate { rs.panic<()>(\"pretty maps are not translated\") }");
                         self.push("std.text.push(mut out, \"{\")");
-                        self.push(format!("for i in 0..x.keys.len() {{\nif i > 0 {{ std.text.push(mut out, \", \") }}\n{key}{value}\n}}"));
+                        let items = if value.is_empty() {
+                            "k in std.BTreeSet.to_vec_cloned(x)"
+                        } else {
+                            "(k, v) in std.BTreeMap.entries_cloned(x)"
+                        };
+                        self.push("let first = true");
+                        self.push(format!("for {items} {{\nif !first {{ std.text.push(mut out, \", \") }}\nfirst = false\n{key}{value}\n}}"));
                         self.push("std.text.push(mut out, \"}\")");
                         return Ok(());
                     }
@@ -616,7 +746,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(())
     }
 
-    /// A `Debug` written by hand has its own function.
+    /// Whether `Debug` for this type is written by hand in the crate.
+    fn by_hand(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(def, _) = t.kind() else { return false };
+        let trait_id = self.tr.tcx.get_diagnostic_item(rustc_span::sym::Debug);
+        def.did().is_local()
+            && self.tr.trait_impl(t, trait_id, None).is_some_and(|found| !self.tr.tcx.is_automatically_derived(found))
+    }
+
+    /// Only a derived `Debug` follows from the fields.
     fn derived_debug(&self, t: Ty<'tcx>, span: Span) -> R<()> {
         let ty::Adt(def, _) = t.kind() else { return Ok(()) };
         if !def.did().is_local() {

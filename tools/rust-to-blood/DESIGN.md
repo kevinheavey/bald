@@ -45,7 +45,14 @@ and output; **P** a probe program compiled and run with Blood 0.0.25;
 | A pattern that binds `&mut` into an enum moves the value out and puts it back on every exit | Blood's `match` cannot change its scrutinee. If an exit is missed, Blood's checker refuses the program | B, P |
 | Iterator chains become loops where they are consumed; an iterator that is stored keeps its position in locals | Blood cannot store a capturing closure. A closure in a loop can still change its captures | B, P |
 | A panic is a failed `assert` under `RecordAsserts` | It ends the process with a failure and prints the message, in release builds too, without a `needs` clause on every caller | B, P |
-| `u128` is a pair of `u64` in the runtime | Blood has no 128-bit integers | P |
+| `u128` and `i128` are pairs of `u64` in the runtime | Blood has no 128-bit integers | P |
+| A function that takes or returns an iterator or closure, returns `&mut`, or returns a view of a constant or of text made from bytes is written out where it is called. `lib.blood` lists them at the top | Blood has no type for the first two, and lets no view of a constant, of `[]` or of a copy leave a function. It turns no `[u8]` into a `str` without a copy | P |
+| A constant with text inside is a function, called once at the start of each function that uses it | Blood's constants hold numbers, not texts | P |
+| A Rust standard function becomes Blood's equivalent, and the crate's own code is translated line by line. Nothing is replaced to make it faster. `rs.blood` holds only what Blood lacks or does differently | The result should read as Blood, and its speed should be Blood's | asked for by Bald's author |
+| `BTreeMap`, `BTreeSet`, `HashMap` and `HashSet` are Blood's. Iterating over a tree goes through `entries_cloned`, `keys_cloned` or `to_vec_cloned`; over a hash table it is refused | Blood's trees have no iterator that lends. The order of a `HashMap` is random in Rust, so nothing can agree with it | B, P |
+| `RefCell<T>` is `T`; `Arc<[T]>` is a copied `Vec` | Blood refuses a change through a view. A program that would panic on a second borrow is refused where the translator can see both borrows | B, P |
+| `Debug` of a `char` above 127 uses a table printed by Rust 1.100.0 | Which chars are escaped follows Rust's Unicode tables | R |
+| `no_std` is dropped | The tests in the same package need `std`, which only adds names | R |
 
 ## Refusals
 
@@ -79,7 +86,14 @@ translator is a build failure, not a wrong program.
 
 ## What counts as done
 
-A crate is done when nothing was refused, its Blood package builds, and every
+A crate is done when nothing but a benchmark was refused, its Blood package builds, and every
 Rust test gives the same result in both languages. `#[should_panic]` tests must
 also fail with the expected message. The share of functions translated is not
 reported as progress.
+
+A crate with refusals is `partial`. What does not reach a refused function is
+still built and tested, because that finds wrong translations early.
+
+The crates' own tests only show what they reach, so `mutants.py` changes
+operators and numbers in the Rust source and compares every test's verdict
+again. The changed crates also show that the comparison can fail.

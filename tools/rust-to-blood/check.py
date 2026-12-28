@@ -4,7 +4,9 @@
     check.py [--json FILE] CRATE...
 
 A crate passes when it translates without a refusal, Blood builds it, both
-sides have the same tests, and every test has the same outcome. Each Blood
+sides have the same tests, and every test has the same outcome. A crate with
+refusals can only be `partial`: what does not reach them is built and tested
+too, to find wrong translations early, but the crate does not count. Each Blood
 test runs in a process of its own. Nothing here is taken as equal because it
 could not be run.
 """
@@ -15,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,15 +50,32 @@ def rust_binaries(crates):
     done = run(command + [f"-p={c}" for c in crates], 3600, cwd=BALD)
     if done.returncode:
         sys.exit(done.stderr[-4000:])
-    found = {}
+    found, libraries = {}, {}
     for line in done.stdout.splitlines():
         message = json.loads(line)
+        if message.get("reason") == "compiler-artifact" and not message.get("executable"):
+            for file in message["filenames"]:
+                if file.endswith((".rlib", ".so")):
+                    libraries[message["target"]["name"].replace("-", "_")] = file
         if message.get("executable") and message.get("profile", {}).get("test"):
             crate = Path(message["manifest_path"]).parent.name
             kind = message["target"]["kind"]
             stem = message["target"]["name"].replace("-", "_")
             found.setdefault(crate, []).append(("" if "test" not in kind else f"it_{stem}::", message["executable"]))
-    return found
+    return found, {c: externs(c, libraries) for c in crates}
+
+
+def externs(crate, libraries):
+    """The `--extern` arguments for the crates that the tests name.
+
+    None of them is translated. rustc needs them to say which use is refused.
+    """
+    manifest = tomllib.loads((BALD / "crates" / crate / "Cargo.toml").read_text())
+    tables = [manifest, *manifest.get("target", {}).values()]
+    names = {n.replace("-", "_") for t in tables for k in ("dependencies", "dev-dependencies") for n in t.get(k, {})}
+    known = sorted(n for n in names if n in libraries)
+    given = [a for n in known for a in ("--extern", f"{n}={libraries[n]}")]
+    return given + [a for d in sorted({str(Path(f).parent) for f in libraries.values()} if known else ()) for a in ("-L", f"dependency={d}")]
 
 
 def rust_outcomes(crate, binaries):
@@ -83,13 +103,17 @@ def blood_outcome(program, name, expected, directory):
     return "FAILED", f"wanted a panic with {wanted!r}, got exit {done.returncode}: {done.stderr[-600:]}"
 
 
-def check(crate, binaries):
+def check(crate, binaries, libraries):
     source, out = BALD / "crates" / crate, OUT / crate
     out.mkdir(parents=True, exist_ok=True)
-    result = {"crate": crate, "tests": 0, "agree": 0, "stage": "translate", "detail": ""}
-    done = run([HERE / "target/release/rust-to-blood", source, out], env=ENV)
-    if done.returncode:
-        result["detail"] = done.stderr[-6000:]
+    (out / "externs.txt").write_text(" ".join(libraries))
+    result = {"crate": crate, "tests": 0, "agree": 0, "refused": 0, "stage": "translate", "detail": ""}
+    done = run([HERE / "target/release/rust-to-blood", source, out, *libraries], env=ENV)
+    # Exit 3: only benchmarks are refused, which are no tests.
+    refusals = done.stderr[-6000:] if done.returncode == 1 else ""
+    result["detail"] = refusals or done.stderr[-6000:]
+    result["benches_refused"] = done.returncode == 3
+    if done.returncode not in (0, 1, 3):
         return result
     result["lines"] = len((out / "src/lib.blood").read_text().splitlines())
     result["stage"] = "build"
@@ -98,7 +122,8 @@ def check(crate, binaries):
     program.unlink(missing_ok=True)
     done = run(["blood", "build", f"{package}.main", "--release", "-o", program], env=ENV, cwd=out)
     if done.returncode or not program.exists():
-        result["detail"] = (done.stdout + done.stderr)[:6000]
+        if not refusals:
+            result["detail"] = (done.stdout + done.stderr)[:6000]
         return result
     result["stage"] = "test"
     rust = rust_outcomes(crate, binaries)
@@ -108,14 +133,17 @@ def check(crate, binaries):
     if {name for name, *_ in listed} != set(rust):
         problems.append(f"different tests: {sorted({n for n, *_ in listed} ^ set(rust))}")
     for name, state, expected in listed:
+        if state == "refused":
+            result["refused"] += 1
+            continue
         mine, why = ("ignored", "") if state == "ignored" else blood_outcome(program, name, expected, source)
         if mine == rust.get(name):
             result["agree"] += 1
         else:
             problems.append(f"{name}: Rust {rust.get(name)}, Blood {mine}: {why}")
-    result["detail"] = "\n".join(problems)
+    result["detail"] = "\n".join(filter(None, [*problems, refusals]))
     if not problems:
-        result["stage"] = "pass"
+        result["stage"] = "partial" if refusals else "pass"
     return result
 
 
@@ -130,15 +158,17 @@ def main():
     built = run(["cargo", "build", "--release"], 1200, cwd=HERE)
     if built.returncode:
         sys.exit(built.stderr)
-    binaries = rust_binaries(args.crates)
+    binaries, libraries = rust_binaries(args.crates)
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
-        results = list(pool.map(lambda c: check(c, binaries.get(c, [])), args.crates))
+        results = list(pool.map(lambda c: check(c, binaries.get(c, []), libraries[c]), args.crates))
     for r in results:
         print(f"{r['stage']:9} {r['agree']:3}/{r['tests']:<3} {r['crate']}")
         if r["stage"] != "pass":
             print("    " + r["detail"][:1500].replace("\n", "\n    "))
     passed = [r for r in results if r["stage"] == "pass"]
     tests = sum(r["tests"] for r in passed)
+    part = [r for r in results if r["stage"] == "partial"]
+    print(f"{len(part)} are partial: {sum(r['agree'] for r in part)} of their {sum(r['tests'] for r in part)} tests agree, the rest are refused")
     print(f"{len(passed)} of {len(results)} crates pass; their {tests} tests agree")
     if args.json:
         args.json.write_text(json.dumps(results, indent=1) + "\n")

@@ -108,14 +108,22 @@ pub struct Tr<'tcx> {
     pub tcx: TyCtxt<'tcx>,
     pub package: String,
     pub errors: Vec<(Span, String)>,
+    /// Functions refused, and those that call them.
+    pub failed: BTreeSet<String>,
+    /// Names of the crate's plain functions.
+    pub functions: HashSet<String>,
     base: HashMap<DefId, String>,
+    /// Functions that exist only where they are called.
+    expanded: Vec<String>,
+    copies: HashMap<DefId, bool>,
     taken: HashSet<String>,
     instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
-    types: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
+    types: HashMap<(DefId, GenericArgsRef<'tcx>), R<String>>,
     type_text: BTreeMap<String, String>,
     constants: BTreeMap<String, String>,
     constant_names: HashMap<DefId, Option<String>>,
+    pub constant_types: HashMap<String, String>,
     helpers: HashMap<String, String>,
     pub fns: Vec<FnOut>,
 }
@@ -126,7 +134,11 @@ impl<'tcx> Tr<'tcx> {
             tcx,
             package,
             errors: Vec::new(),
+            failed: BTreeSet::new(),
+            functions: HashSet::new(),
             base: HashMap::new(),
+            expanded: Vec::new(),
+            copies: HashMap::new(),
             taken: HashSet::new(),
             instances: HashMap::new(),
             queue: VecDeque::new(),
@@ -134,11 +146,26 @@ impl<'tcx> Tr<'tcx> {
             type_text: BTreeMap::new(),
             constants: BTreeMap::new(),
             constant_names: HashMap::new(),
+            constant_types: HashMap::new(),
             helpers: HashMap::new(),
             fns: Vec::new(),
         };
+        for id in tcx.hir_crate_items(()).definitions() {
+            if tcx.def_kind(id) == DefKind::Fn {
+                tr.functions.insert(tcx.item_name(id.to_def_id()).to_string());
+            }
+        }
         tr.name_items();
         tr
+    }
+
+    /// The path of an item, the same with and without `no_std`.
+    pub fn path(&self, id: DefId) -> String {
+        let path = self.tcx.def_path_str(id);
+        match path.split_once("::") {
+            Some(("core" | "alloc", rest)) if !id.is_local() => format!("std::{rest}"),
+            _ => path,
+        }
     }
 
     pub fn env(&self) -> ty::TypingEnv<'tcx> {
@@ -164,7 +191,7 @@ impl<'tcx> Tr<'tcx> {
             let shared = ids.len() > 1;
             for id in ids {
                 let mut full = safe(&name);
-                let path = self.tcx.def_path_str(id);
+                let path = self.path(id);
                 if shared && path.contains("::") {
                     let modules: Vec<_> =
                         path.split("::").filter(|p| !p.starts_with('{') && !p.contains('<')).collect();
@@ -220,9 +247,12 @@ impl<'tcx> Tr<'tcx> {
                 continue;
             }
             let args = ty::GenericArgs::for_item(self.tcx, id.to_def_id(), |_, _| self.tcx.lifetimes.re_erased.into());
-            // One that takes or returns an iterator exists only where it is called.
+            // One with such a type has no Blood form of its own. It is written
+            // out where it is called.
             let sig = self.signature(id.to_def_id(), args);
-            if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) {
+            if self.expands(&sig) || self.lends(sig.output()) || self.copies_text(id.to_def_id()) {
+                let path = self.path(id.to_def_id());
+                self.expanded.push(path);
                 continue;
             }
             self.instance(id.to_def_id(), args);
@@ -230,7 +260,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     fn generated_main(&self, id: LocalDefId) -> bool {
-        self.tcx.def_path_str(id.to_def_id()) == "main"
+        self.path(id.to_def_id()) == "main"
     }
 
     pub fn signature(&self, def: DefId, args: GenericArgsRef<'tcx>) -> ty::FnSig<'tcx> {
@@ -339,11 +369,87 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// A type that is an iterator and has no Blood value of its own.
+    /// Whether a function takes or returns an iterator, or returns a closure.
+    pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
+            || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
+    }
+
+    /// Whether a function returns text that it got from bytes. Blood has to copy
+    /// that text, and a view of the copy can't leave the function.
+    pub fn copies_text(&mut self, def: DefId) -> bool {
+        let Some(id) = def.as_local() else { return false };
+        if let Some(&known) = self.copies.get(&def) {
+            return known;
+        }
+        self.copies.insert(def, false);
+        if !matches!(self.tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn) {
+            return false;
+        }
+        let output = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder().output();
+        let text = output.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str()));
+        let part = |t: Ty<'tcx>| t.peel_refs().builtin_index().unwrap_or(t.peel_refs());
+        let lent: Vec<Ty<'tcx>> = (output.walk())
+            .filter_map(|a| a.as_type().filter(|t| t.is_ref() && !t.peel_refs().is_str()).map(part))
+            .collect();
+        if !text && lent.is_empty() {
+            return false;
+        }
+        let Ok((thir, _)) = self.tcx.thir_body(id) else { return false };
+        // Blood lets no view of a constant leave a function, nor one of `&[]`.
+        let constant = thir.borrow().exprs.iter().any(|e| match &e.kind {
+            rustc_middle::thir::ExprKind::NamedConst { .. } | rustc_middle::thir::ExprKind::StaticRef { .. } => {
+                let t = e.ty.builtin_deref(true).unwrap_or(e.ty);
+                !t.is_scalar() && lent.contains(&part(t))
+            }
+            rustc_middle::thir::ExprKind::Array { fields } => fields.is_empty() && lent.contains(&part(e.ty)),
+            _ => false,
+        });
+        if constant {
+            self.copies.insert(def, true);
+            return true;
+        }
+        let called: Vec<DefId> = thir
+            .borrow()
+            .exprs
+            .iter()
+            .filter_map(|e| match &e.kind {
+                rustc_middle::thir::ExprKind::Call { ty, .. } => match ty.kind() {
+                    ty::FnDef(def, _) => Some(*def),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        let copies = called
+            .into_iter()
+            .any(|d| if d.is_local() { self.copies_text(d) } else { text && self.path(d) == "std::str::from_utf8" });
+        self.copies.insert(def, copies);
+        copies
+    }
+
+    /// Whether a function can put the views in its arguments into something of its caller's.
+    pub fn stores_views(&self, inputs: &[Ty<'tcx>]) -> bool {
+        inputs.iter().any(|t| match t.kind() {
+            ty::Ref(_, of, ty::Mutability::Mut) => self.holds_view(*of),
+            _ => false,
+        })
+    }
+
+    /// `vec::IntoIter` has a Blood type, for the crates that keep one in an enum.
+    pub fn stored_iterator(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if self.path(def.did()) == "std::vec::IntoIter")
+    }
+
+    pub fn lends(&self, t: Ty<'tcx>) -> bool {
+        t.walk().any(|a| a.as_type().is_some_and(|t| t.ref_mutability() == Some(ty::Mutability::Mut)))
+    }
+
     pub fn is_iterator(&self, t: Ty<'tcx>) -> bool {
         let t = if let ty::Ref(_, inner, ty::Mutability::Mut) = t.kind() { *inner } else { t };
         match t.kind() {
             ty::Adt(def, _) if !def.did().is_local() => {
-                let path = self.tcx.def_path_str(def.did());
+                let path = self.path(def.did());
                 let known = path.contains("::iter::")
                     || path.starts_with("std::slice::")
                     || path.starts_with("std::str::")
@@ -356,15 +462,15 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
                     || path == "std::ops::RangeFrom";
-                known
-                    && !path.ends_with("Map")
-                    && !path.ends_with("Set")
-                    && !path.ends_with("Entry")
-                    && !path.ends_with("Utf8Error")
-                    && !path.ends_with("VecDeque")
-                    && !path.ends_with("TryFromSliceError")
-                    && !path.ends_with("ParseBoolError")
-                    || path.ends_with("::iter::Map")
+                path.contains("::iter::")
+                    || known
+                        && !path.ends_with("Map")
+                        && !path.ends_with("Set")
+                        && !path.ends_with("Entry")
+                        && !path.ends_with("Utf8Error")
+                        && !path.ends_with("VecDeque")
+                        && !path.ends_with("TryFromSliceError")
+                        && !path.ends_with("ParseBoolError")
             }
             _ => false,
         }
@@ -377,7 +483,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Int(ty::IntTy::Isize) => "i64".into(),
             ty::Uint(ty::UintTy::Usize) => "u64".into(),
             ty::Uint(ty::UintTy::U128) => "rs.U128".into(),
-            ty::Int(ty::IntTy::I128) => return no(span, "i128"),
+            ty::Int(ty::IntTy::I128) => "rs.I128".into(),
             ty::Int(_) | ty::Uint(_) => t.to_string(),
             ty::Float(ty::FloatTy::F32 | ty::FloatTy::F64) => t.to_string(),
             ty::Str => "str".into(),
@@ -409,7 +515,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     fn std_adt(&mut self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>, span: Span) -> R<String> {
-        let path = self.tcx.def_path_str(def.did());
+        let path = self.path(def.did());
         let one = |tr: &mut Self| tr.ty(args.type_at(0), span);
         Ok(match path.as_str() {
             "std::option::Option" => format!("Option<{}>", one(self)?),
@@ -432,12 +538,30 @@ impl<'tcx> Tr<'tcx> {
             "std::fmt::Formatter" => "rs.Formatter".into(),
             "std::num::ParseIntError" => "rs.ParseIntError".into(),
             "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
+            "std::str::Utf8Error" => "rs.Utf8Error".into(),
+            "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
+            "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
+            "std::cell::RefCell" => one(self)?,
+            "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_str() => "str".into(),
+            // Shared items never change, so a copy means the same.
+            "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
+                format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
+            }
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
             "std::time::Instant" | "std::time::Duration" => "u64".into(),
-            "std::borrow::Cow" if matches!(args.type_at(0).kind(), ty::Str) => "rs.CowStr".into(),
+            "std::borrow::Cow" if args.types().next().is_some_and(|t| t.is_str()) => "rs.CowStr".into(),
             "std::convert::Infallible" => "rs.Infallible".into(),
-            "std::collections::BTreeMap" => format!("rs.BTreeMap<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
-            "std::collections::BTreeSet" => format!("rs.BTreeMap<{}, ()>", one(self)?),
+            "std::collections::BTreeMap" | "std::collections::BTreeSet"
+                if args.types().any(|t| t.is_ref() || self.holds_view(t)) =>
+            {
+                return no(span, format!("a tree that holds references: `{t}`"));
+            }
+            "std::collections::BTreeMap" => {
+                format!("std.BTreeMap<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?)
+            }
+            "std::collections::HashMap" => format!("std.Map<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
+            "std::collections::HashSet" => format!("std.Set<{}>", one(self)?),
+            "std::collections::BTreeSet" => format!("std.BTreeSet<{}>", one(self)?),
             _ => return no(span, format!("type `{t}`")),
         })
     }
@@ -445,8 +569,16 @@ impl<'tcx> Tr<'tcx> {
     fn local_adt(&mut self, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>) -> R<String> {
         let args = self.tcx.erase_and_anonymize_regions(args);
         if let Some(name) = self.types.get(&(def.did(), args)) {
-            return Ok(name.clone());
+            return name.clone();
         }
+        let made = self.new_adt(def, args);
+        if made.is_err() {
+            self.types.insert((def.did(), args), made.clone());
+        }
+        made
+    }
+
+    fn new_adt(&mut self, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>) -> R<String> {
         let tcx = self.tcx;
         if def.is_union() {
             return no(tcx.def_span(def.did()), "a union");
@@ -466,7 +598,7 @@ impl<'tcx> Tr<'tcx> {
         if !suffix.is_empty() {
             name = self.unique(format!("{name}{suffix}"));
         }
-        self.types.insert((def.did(), args), name.clone());
+        self.types.insert((def.did(), args), Ok(name.clone()));
         let item_span = tcx.def_span(def.did());
         let mut derives = Vec::new();
         let this = Ty::new_adt(tcx, def, args);
@@ -538,11 +670,42 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether Blood's `==` on this type means what Rust's does.
     pub fn derived_eq(&self, t: Ty<'tcx>) -> bool {
-        self.structural(t, self.tcx.lang_items().eq_trait(), true)
+        self.structural(t, self.tcx.lang_items().eq_trait(), true) && !self.keeps_text(t)
     }
 
     pub fn derived_ord(&self, t: Ty<'tcx>) -> bool {
-        self.structural(t, self.tcx.get_diagnostic_item(rustc_span::sym::Ord), false)
+        self.structural(t, self.tcx.get_diagnostic_item(rustc_span::sym::Ord), false) && !self.keeps_text(t)
+    }
+
+    /// Whether a value of this type, itself no reference, has a `&str` or `&[T]` in it.
+    pub fn holds_view(&self, t: Ty<'tcx>) -> bool {
+        !t.is_ref()
+            && match t.kind() {
+                ty::Tuple(ts) => ts.iter().any(|t| t.is_ref() || self.holds_view(t)),
+                ty::Array(t, _) => t.is_ref() || self.holds_view(*t),
+                ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                    let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                    !self.holds(field, *def) && (field.is_ref() || self.holds_view(field))
+                }),
+                ty::Adt(_, args) => args.types().any(|t| t.is_ref() || self.holds_view(t)),
+                _ => false,
+            }
+    }
+
+    /// Whether a type of the crate in `t` has a `&str` in it. Blood can't derive `==` for that.
+    fn keeps_text(&self, t: Ty<'tcx>) -> bool {
+        match t.kind() {
+            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.keeps_text(*t),
+            ty::Tuple(ts) => ts.iter().any(|t| self.keeps_text(t)),
+            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                !self.holds(field, *def)
+                    && (self.keeps_text(field)
+                        || field.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str())))
+            }),
+            ty::Adt(_, args) => args.types().any(|t| self.keeps_text(t)),
+            _ => false,
+        }
     }
 
     fn structural(&self, t: Ty<'tcx>, tr: Option<DefId>, two: bool) -> bool {
@@ -560,7 +723,7 @@ impl<'tcx> Tr<'tcx> {
                     })
             }
             ty::Adt(def, args) => {
-                let path = self.tcx.def_path_str(def.did());
+                let path = self.path(def.did());
                 match path.as_str() {
                     "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
                     "std::option::Option"
@@ -570,6 +733,9 @@ impl<'tcx> Tr<'tcx> {
                     | "std::num::NonZero"
                     | "std::ops::Range" => {
                         args.types().filter(|t| !self.adt_is(*t, "Global")).all(|t| self.structural(t, tr, two))
+                    }
+                    "std::collections::BTreeMap" | "std::collections::BTreeSet" => {
+                        two && args.types().filter(|t| !self.adt_is(*t, "Global")).all(|t| self.structural(t, tr, two))
                     }
                     "std::marker::PhantomData" | "std::num::ParseIntError" => true,
                     _ => false,
@@ -610,8 +776,23 @@ impl<'tcx> Tr<'tcx> {
         while let Some((def, args, name)) = self.queue.pop_front() {
             match crate::exprs::function(self, def, args, &name) {
                 Ok(done) => self.fns.push(done),
-                Err(error) => self.errors.push(error),
+                Err(error) => {
+                    self.errors.push(error);
+                    self.failed.insert(name);
+                }
             }
+        }
+        // What calls a refused function goes too, so that the rest still builds.
+        loop {
+            let failed: Vec<String> = (self.fns.iter())
+                .filter(|f| f.calls.iter().any(|c| self.failed.contains(c)))
+                .map(|f| f.name.clone())
+                .collect();
+            if failed.is_empty() {
+                break;
+            }
+            self.failed.extend(failed);
+            self.fns.retain(|f| !self.failed.contains(&f.name));
         }
     }
 
@@ -665,6 +846,14 @@ impl<'tcx> Tr<'tcx> {
             ty::Char => format!("{bits}u32"),
             ty::Uint(ty::UintTy::Usize) => format!("{bits}u64"),
             ty::Uint(ty::UintTy::U128) => format!("rs.U128 {{ hi: {}, lo: {} }}", bits >> 64, bits as u64),
+            ty::Int(ty::IntTy::I128) => {
+                let hi = (bits >> 64) as i64;
+                format!(
+                    "rs.I128 {{ hi: {}, lo: {} }}",
+                    if hi == i64::MIN { "std.i64.MIN".into() } else { hi.to_string() },
+                    bits as u64
+                )
+            }
             ty::Uint(_) => format!("{bits}{t}"),
             ty::Int(int) => {
                 let width = int.bit_width().unwrap_or(64);
@@ -686,7 +875,7 @@ impl<'tcx> Tr<'tcx> {
         span: Span,
     ) -> R<String> {
         let ty::Adt(def, _) = t.kind() else { return no(span, "constructor") };
-        let path = self.tcx.def_path_str(def.did());
+        let path = self.path(def.did());
         let variant = def.variant(index);
         let mut values = fields.clone();
         values.sort_by_key(|f| f.0);
@@ -757,7 +946,8 @@ impl<'tcx> Tr<'tcx> {
                 return Ok(None);
             }
         };
-        if !plain {
+        // A text of its own: Blood lets no view of a constant one leave a function.
+        if !plain || t.is_ref() && t.peel_refs().is_str() {
             return Ok(Some(text));
         }
         let name = self.base[&def].clone();
@@ -770,8 +960,20 @@ impl<'tcx> Tr<'tcx> {
             }
             _ => self.ty(t, span)?,
         };
-        self.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&text)));
-        self.constant_names.insert(def, Some(name.clone()));
+        let texts =
+            t.peel_refs().walk().any(|a| a.as_type().is_some_and(|t| t.is_ref())) || self.holds_view(t.peel_refs());
+        let made = if texts {
+            // Blood has no constant with texts inside.
+            let name = self.unique(safe(&name.to_lowercase()));
+            self.constants.insert(name.clone(), format!("\nfn {name}() -> {shown} {{\n{}\n}}\n", unsuffixed(&text)));
+            format!("{name}()")
+        } else {
+            self.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&text)));
+            name
+        };
+        self.constant_names.insert(def, Some(made.clone()));
+        self.constant_types.insert(made.clone(), shown);
+        let name = made;
         Ok(Some(name))
     }
 
@@ -801,6 +1003,13 @@ impl<'tcx> Tr<'tcx> {
         self.spread_needs();
         let mut text =
             format!("// Translated from Rust by tools/rust-to-blood. Do not edit.\nnamespace {}\n\n", self.package);
+        if !self.expanded.is_empty() {
+            text.push_str("// Written out where they are called, as Blood has no type for a parameter or result:\n");
+            for path in &self.expanded {
+                text.push_str(&format!("// {path}\n"));
+            }
+            text.push('\n');
+        }
         for constant in self.constants.values() {
             text.push_str(constant);
         }

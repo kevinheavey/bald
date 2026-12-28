@@ -26,6 +26,20 @@ fn on(text: &str) -> String {
     if text.contains('{') && !text.starts_with('(') { format!("({text})") } else { text.to_owned() }
 }
 
+/// Blood's collection for the owner of this method.
+fn tree_or_table(name: &str) -> &'static str {
+    match name.split("::").next() {
+        Some("HashMap") => "std.Map",
+        Some("HashSet") => "std.Set",
+        Some("BTreeMap") => "std.BTreeMap",
+        _ => "std.BTreeSet",
+    }
+}
+
+fn extend(bytes: bool, to: &str, items: &str) -> String {
+    if bytes { format!("{to}.push_bytes({items})") } else { format!("rs.extend(mut {to}, {items})") }
+}
+
 impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// `Type::method`, `Trait::method` or `module::function`.
     pub fn std_name(&self, def: DefId) -> String {
@@ -48,7 +62,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 other => format!("{other:?}"),
             },
             // `iter::repeat_n` is defined in a private module of its own.
-            _ if tcx.def_path_str(def).contains("::iter::") && tcx.def_kind(parent) == DefKind::Mod => "iter".into(),
+            _ if self.tr.path(def).contains("::iter::") && tcx.def_kind(parent) == DefKind::Mod => "iter".into(),
             _ => tcx.opt_item_name(parent).map_or(String::new(), |n| n.to_string()),
         };
         format!("{owner}::{item}")
@@ -86,7 +100,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let ty::Adt(_, args) = self.et(e).kind() else { return false };
         self.tr.adt_is(self.et(e), "Option")
             && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
-            && matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "BTreeMap::get_mut"))
+            && matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut"))
     }
 
     /// The condition under which a lookup finds something, and its place.
@@ -101,7 +115,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Some(match name.as_str() {
             "slice::get_mut" => {
                 if !self.et(args[1]).is_usize() {
-                    return no(span, "`get_mut` of a range");
+                    let (low, high) = self.bounds(args[1], span)?;
+                    let low = if is_literal(&low) || low.is_empty() { low } else { self.temp("low", "u64", &low) };
+                    let high = if high.is_empty() {
+                        format!("{base}.len()")
+                    } else if is_literal(&high) {
+                        high
+                    } else {
+                        self.temp("high", "u64", &high)
+                    };
+                    let low = if low.is_empty() { "0".to_owned() } else { low };
+                    return Ok(Some((in_range(&low, &high, &base), format!("{base}[{low}..{high}]"))));
                 }
                 let index = self.val(args[1])?;
                 let index = if is_literal(&index) || self.is_path(&index) && !index.contains(['.', '[']) {
@@ -113,11 +137,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "slice::first_mut" => (format!("{base}.len() > 0"), format!("{base}[0]")),
             "slice::last_mut" => (format!("{base}.len() > 0"), format!("{base}[{base}.len() - 1]")),
-            _ => {
-                let key = self.view(args[1])?;
-                let found = self.temp("found", "(u64, bool)", &format!("rs.BTreeMap.at({base}, {key})"));
-                (format!("{found}.1"), format!("{base}.values[{found}.0]"))
-            }
+            _ => unreachable!(),
         }))
     }
 
@@ -146,6 +166,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         Ok(match name.as_str() {
             "Option::unwrap" | "Option::expect" => {
+                if let Some(arg) = self.as_mut_arg(args[0]) {
+                    let of = self.et(arg).peel_refs();
+                    if !self.tr.adt_is(of, "Option") {
+                        return no(span, "a `&mut` into a `Result`");
+                    }
+                    let message = if name.ends_with("expect") {
+                        self.view(args[1])?
+                    } else {
+                        "\"called `Option::unwrap()` on a `None` value\"".into()
+                    };
+                    let place = self.mut_place(arg)?;
+                    let shown = self.tr.ty(generic_first(of), span)?;
+                    let none = vec![format!("rs.panic<{shown}>({message})")];
+                    return self.lend(&place, generic_first(of), none, span).map(Some);
+                }
                 let Some((cond, place)) = self.mut_lookup(args[0])? else {
                     return no(span, "a `&mut` from an `Option`");
                 };
@@ -157,11 +192,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("if !({cond}) {{ rs.panic<()>({message}) }}"));
                 Some(place)
             }
+            "Option::get_or_insert" | "Option::get_or_insert_with" | "Option::insert" => {
+                let place = self.fill(&name, args, span)?;
+                let item = generic_first(self.et(args[0]).peel_refs());
+                let shown = self.tr.ty(item, span)?;
+                Some(self.lend(&place, item, vec![format!("rs.panic<{shown}>(\"unreachable\")")], span)?)
+            }
             "Vec::as_mut_slice"
             | "AsMut::as_mut"
             | "DerefMut::deref_mut"
             | "BorrowMut::borrow_mut"
             | "array::as_mut_slice" => {
+                if let Some(cell) = self.cell_of(args[0]) {
+                    let place = self.place(cell)?;
+                    self.held.push(place.clone());
+                    return Ok(Some(place));
+                }
                 let t = self.et(args[0]).peel_refs();
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..))
                     || ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n));
@@ -176,6 +222,63 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         })
     }
 
+    /// `x` in `x.borrow_mut()` or `x.borrow()` on a `RefCell`. A borrow lasts
+    /// for its statement only: one that is kept has a type without a Blood form.
+    fn cell_of(&self, e: ExprId) -> Option<ExprId> {
+        let inner = self.borrowed_arg(e);
+        match self.lookup_call(inner) {
+            Some((name, args)) if name == "RefCell::borrow_mut" || name == "RefCell::borrow" => Some(args[0]),
+            _ => None,
+        }
+    }
+
+    /// Put a value into an empty `Option`; its place.
+    fn fill(&mut self, name: &str, args: &[ExprId], span: Span) -> R<String> {
+        let place = self.mut_place(args[0])?;
+        let place = self.settled_place(&place)?;
+        match name {
+            "Option::get_or_insert_with" => {
+                let clo = self.closure_of(args[1])?;
+                let (mut lines, value) = self.buffer(|cx| cx.apply(&clo, Vec::new(), span))?;
+                lines.push(format!("{place} = .Some({})", unsuffixed(&value)));
+                self.push(format!("if {place} is .None {}", braces(&lines)));
+            }
+            _ => {
+                let of = self.et(args[1]);
+                let value = self.val(args[1])?;
+                let value = self.hold(&value, of, "value", span)?;
+                let value = self.passed(&value, of);
+                self.push(if name == "Option::insert" {
+                    format!("{place} = .Some({value})")
+                } else {
+                    format!("if {place} is .None {{ {place} = .Some({value}) }}")
+                });
+            }
+        }
+        Ok(place)
+    }
+
+    /// `v.splice(range, new)` whose result is dropped at once, which is when the items change.
+    pub fn splice(&mut self, args: &[ExprId], span: Span) -> R<()> {
+        let v = self.mut_place(args[0])?;
+        let into = self.et(args[0]).peel_refs();
+        let of = generic_first(into);
+        if !self.tr.is_copy(of) {
+            return no(span, "`splice` of values that are not `Copy`");
+        }
+        let (low, high) = self.bounds(args[1], span)?;
+        let low = self.temp("low", "u64", if low.is_empty() { "0" } else { &low });
+        let high = if high.is_empty() { format!("{v}.len()") } else { high };
+        let high = self.temp("high", "u64", &high);
+        let shown = self.tr.ty(of, span)?;
+        let new = self.temp("new", &format!("Vec<{shown}>"), "[]");
+        let pipe = self.into_pipe_any(args[2])?;
+        let from = pipe.item;
+        self.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| cx.put(into, &new, &x, from, span))?;
+        self.push(format!("rs.splice(mut {v}, {low}, {high}, {new})"));
+        Ok(())
+    }
+
     // Values
 
     pub fn clone_text(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
@@ -183,6 +286,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(x.to_owned());
         }
         match t.kind() {
+            ty::Str if x.starts_with('"') => Ok(x.to_owned()),
             ty::Str => Ok(format!("{}.to_owned()", atom(x))),
             ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
             _ => {
@@ -207,11 +311,63 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(())
     }
 
+    /// `==` of values that hold a type for which Blood can't derive it.
+    fn equal_parts(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<Option<String>> {
+        if self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
+            return Ok(None);
+        }
+        if let (true, ty::Tuple(ts), ty::Tuple(us)) = (self.is_path(a) && self.is_path(b), ta.kind(), tb.kind()) {
+            let mut out = Vec::new();
+            for (i, (t, u)) in ts.iter().zip(us.iter()).enumerate() {
+                out.push(self.equal(t, u, &format!("{a}.{i}"), &format!("{b}.{i}"), span)?);
+            }
+            return Ok(Some(out.join(" && ")));
+        }
+        if !(self.tr.adt_is(ta, "Option") && self.tr.adt_is(tb, "Option")) {
+            return Ok(None);
+        }
+        let (sa, sb) = (self.tr.ty(ta, span)?, self.tr.ty(tb, span)?);
+        let (ia, ib) = (generic_first(ta), generic_first(tb));
+        let key = format!("equal {sa} {sb}");
+        let name = match self.tr.known_helper(&key) {
+            Some(name) => name,
+            None => {
+                let short = self.tr.short(ta);
+                let name = self.tr.reserve_helper(key, format!("equal_{short}"));
+                let saved = std::mem::take(&mut self.calls);
+                let made = self.buffer(|cx| cx.equal(ia, ib, "x", "y", span));
+                let calls = std::mem::replace(&mut self.calls, saved);
+                let (mut lines, test) = made?;
+                lines.push(test);
+                self.tr.fns.push(FnOut {
+                    name: name.clone(),
+                    head: format!("fn {name}(a: {sa}, b: {sb})"),
+                    result: " -> bool".into(),
+                    body: format!(
+                        "{{\nmatch (a, b) {{\n(.Some(x), .Some(y)) => {}\n(.None, .None) => true\n_ => false\n}}\n}}",
+                        braces(&lines)
+                    ),
+                    calls,
+                    needs: BTreeSet::new(),
+                });
+                name
+            }
+        };
+        self.calls.insert(name.clone());
+        Ok(Some(format!("{name}({a}, {b})")))
+    }
+
     /// `a == b`
     pub fn equal(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
         let (ta, tb) = (ta.peel_refs(), tb.peel_refs());
         if ta.is_unit() {
             return Ok("true".into());
+        }
+        if let Some(text) = self.equal_items(ta, tb, a, b, span)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.equal_parts(ta, tb, a, b, span)? {
+            return Ok(text);
         }
         if self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
             let side = |t: &str| if t.ends_with('}') { format!("({t})") } else { atom(t) };
@@ -255,6 +411,83 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         matches!(t.kind(), ty::Tuple(ts) if ts.iter().any(|t| matches!(t.peel_refs().kind(), ty::Array(..) | ty::Slice(_)) || self.holds_array(t.peel_refs())))
     }
 
+    /// `None` is the least.
+    fn option_order(&mut self, t: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
+        let shown = self.tr.ty(t, span)?;
+        let key = format!("order {shown}");
+        let name = match self.tr.known_helper(&key) {
+            Some(name) => name,
+            None => {
+                let short = self.tr.short(t);
+                let name = self.tr.reserve_helper(key, format!("order_{short}"));
+                let saved = std::mem::take(&mut self.calls);
+                let made = self.buffer(|cx| cx.order(generic_first(t), "x", "y", span));
+                let calls = std::mem::replace(&mut self.calls, saved);
+                let (mut lines, last) = made?;
+                lines.push(last);
+                self.tr.fns.push(FnOut {
+                    name: name.clone(),
+                    head: format!("fn {name}(a: {shown}, b: {shown})"),
+                    result: " -> Ordering".into(),
+                    body: format!(
+                        "{{\nmatch (a, b) {{\n(.Some(x), .Some(y)) => {}\n(.None, .None) => .Equal\n(.None, _) => .Less\n_ => .Greater\n}}\n}}",
+                        braces(&lines)
+                    ),
+                    calls,
+                    needs: BTreeSet::new(),
+                });
+                name
+            }
+        };
+        self.calls.insert(name.clone());
+        Ok(format!("{name}({a}, {b})"))
+    }
+
+    /// Items of two sequences whose Blood types differ, one by one.
+    fn equal_items(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<Option<String>> {
+        let item = |cx: &Self, t: Ty<'tcx>| match t.kind() {
+            ty::Slice(item) | ty::Array(item, _) => Some(*item),
+            ty::Adt(_, args) if cx.tr.adt_is(t, "Vec") => Some(args.type_at(0)),
+            _ => None,
+        };
+        let (Some(ia), Some(ib)) = (item(self, ta), item(self, tb)) else { return Ok(None) };
+        let (sa, sb) = (self.tr.ty(ia, span)?, self.tr.ty(ib, span)?);
+        if sa == sb && self.tr.derived_eq(ia) && self.tr.derived_eq(ib) {
+            return Ok(None);
+        }
+        let key = format!("equal {sa} {sb}");
+        let name = match self.tr.known_helper(&key) {
+            Some(name) => name,
+            None => {
+                let short = self.tr.short(ia);
+                let name = self.tr.reserve_helper(key, format!("equal_items_{short}"));
+                let saved = std::mem::take(&mut self.calls);
+                let made = self.buffer(|cx| cx.equal(ia, ib, "a[i]", "b[i]", span));
+                let calls = std::mem::replace(&mut self.calls, saved);
+                let (mut lines, test) = made?;
+                lines.push(format!("if {} {{ return false }}", negated(&test)));
+                self.tr.fns.push(FnOut {
+                    name: name.clone(),
+                    head: format!("fn {name}(a: [{sa}], b: [{sb}])"),
+                    result: " -> bool".into(),
+                    body: format!(
+                        "{{\nif a.len() != b.len() {{ return false }}\nfor i in 0..a.len() {}\ntrue\n}}",
+                        braces(&lines)
+                    ),
+                    calls,
+                    needs: BTreeSet::new(),
+                });
+                name
+            }
+        };
+        self.calls.insert(name.clone());
+        let whole = |cx: &Self, t: Ty<'tcx>, x: &str| {
+            if cx.tr.adt_is(t, "Vec") && cx.is_path(x) { format!("{x}[..]") } else { x.to_owned() }
+        };
+        let (a, b) = (whole(self, ta, a), whole(self, tb, b));
+        Ok(Some(format!("{name}({a}, {b})")))
+    }
+
     /// `a.cmp(b)`
     pub fn order(&mut self, t: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
         let t = t.peel_refs();
@@ -270,6 +503,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let name = self.tr.instance(def, args);
                 self.calls.insert(name.clone());
                 return Ok(format!("{name}({a}, {b})"));
+            }
+            if self.tr.adt_is(t, "Option") {
+                return self.option_order(t, a, b, span);
             }
             if !matches!(t.kind(), ty::Tuple(_)) {
                 return no(span, format!("ordering `{t}`"));
@@ -320,6 +556,28 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         span: Span,
         f: impl FnOnce(&mut Self, ExprId) -> R<T>,
     ) -> R<T> {
+        if let Clo::Item { def, args: generic } = clo {
+            let (found, found_args) = self.resolve(*def, generic, span)?;
+            if !found.is_local() || self.tr.tcx.is_constructor(found) {
+                return no(span, "a function value here");
+            }
+            if self.expanding.contains(&found) {
+                return no(span, "a recursive function that takes an iterator");
+            }
+            let (thir, body) = crate::exprs::thir_of(self.tr, found.expect_local())?;
+            self.expanding.push(found);
+            let done = self.inside(thir, found_args, Env::default(), |cx| {
+                let params: Vec<_> = cx.thir.params.iter().map(|p| p.pat.clone()).collect();
+                for (pat, (text, t)) in params.iter().zip(&args) {
+                    if let Some(pat) = pat {
+                        cx.bind(pat, text, *t)?;
+                    }
+                }
+                f(cx, body)
+            });
+            self.expanding.pop();
+            return done;
+        }
         let Clo::Inline { def, args: generic, env } = clo else { return no(span, "a function value here") };
         let Ok((thir, body)) = self.tr.tcx.thir_body(*def) else { return no(span, "a closure") };
         let thir = std::rc::Rc::new(thir.borrow().clone());
@@ -359,8 +617,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return no(span, "a derived method as a value");
             }
             let sig = self.tr.signature(found, found_args);
-            if self.expands(&sig) {
-                return no(span, "a function over iterators as a value");
+            if self.expands(&sig) || self.tr.copies_text(found) {
+                if self.tr.is_iterator(sig.output()) {
+                    return no(span, "a function over iterators as a value");
+                }
+                let clo = Clo::Item { def: found, args: found_args };
+                let output = sig.output();
+                return self.apply_with(&clo, args, span, |cx, body| {
+                    let returns = crate::exprs::has_return(&cx.thir);
+                    cx.expanded(body, returns, output, span)
+                });
             }
             let name = self.tr.instance(found, found_args);
             self.calls.insert(name.clone());
@@ -415,6 +681,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "ToOwned::to_owned" | "slice::to_vec" | "slice::into_vec" => {
                 self.clone_text(&a[0], first.unwrap(), span)?
             }
+            "ToString::to_string" | "str::to_string" | "str::to_owned" | "str::into_string"
+                if a[0].starts_with('"') =>
+            {
+                a[0].clone()
+            }
             "ToString::to_string" => {
                 let t = first.unwrap();
                 if t.is_str() || self.tr.adt_is(t, "String") {
@@ -433,18 +704,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let ty::Adt(_, args) = output.kind() else { return no(span, name.to_owned()) };
                 let (from, to) = (ts[0], args.type_at(0));
                 if self.is_wide(from) {
-                    let to = self.int_name(to).ok_or((span, format!("`{name}` to `{to}`")))?;
+                    let own = crate::exprs::wide(from);
+                    let to_text = self.int_name(to).ok_or((span, format!("`{name}` to `{to}`")))?;
                     let shown = self.tr.ty(output, span)?;
-                    let x = self.temp("wide", "rs.U128", &a[0]);
-                    let f = if to == "u64" {
-                        format!(".Ok({x}.lo)")
+                    let x = self.temp("wide", own, &a[0]);
+                    let low = self.to_int(from, &to_text, &x, span)?;
+                    let low = self.temp("low", &to_text, &low);
+                    // It fits if its low bits mean the same number.
+                    let back = self.cast(to, from, &low, span)?;
+                    let same = if matches!(from.kind(), ty::Uint(_)) && matches!(to.kind(), ty::Int(_)) {
+                        format!("({back}) == {x} && {low} >= 0")
                     } else {
-                        format!("{}({x}.lo)", self.int_try_from("u64", &to)?)
+                        format!("({back}) == {x}")
                     };
                     return Ok(self.temp(
                         "narrow",
                         &shown,
-                        &format!("if {x}.hi != 0 {{ .Err(rs.TryFromIntError {{}}) }} else {{ {f} }}"),
+                        &format!("if {same} {{ .Ok({low}) }} else {{ .Err(rs.TryFromIntError {{}}) }}"),
                     ));
                 }
                 if let (Some(from), Some(to)) = (self.int_name(from), self.int_name(to)) {
@@ -518,11 +794,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             "convert::identity" => a[0].clone(),
+            "intrinsics::unreachable" => self.panic("\"entered unreachable code\""),
+            "intrinsics::discriminant_value" => {
+                let of = first.unwrap();
+                let ty::Adt(def, _) = of.kind() else { return no(span, "a discriminant") };
+                let f = self.discriminant(of, *def, span)?;
+                format!("{f}({})", a[0])
+            }
             "Deref::deref" | "AsRef::as_ref" | "Borrow::borrow" | "String::as_str" | "Vec::as_slice"
             | "str::as_ref" | "array::as_slice" => {
                 let t = first.unwrap();
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
-                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n));
+                    || ["Vec", "String", "Box", "Arc", "Rc"].iter().any(|n| self.tr.adt_is(t, n));
                 let out = output.peel_refs();
                 if self.tr.adt_is(t, "Cow") {
                     return Ok(format!("rs.CowStr.view({})", a[0]));
@@ -587,6 +870,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let y = self.hold(&a[1], ts[1].peel_refs(), "item", span)?;
                 format!("{y} >= {x}.start && {y} < {x}.end")
             }
+            // A `RefCell` is its value: Blood refuses a change through a view.
+            "RefCell::new" | "RefCell::into_inner" => a[0].clone(),
+            "String::from_utf8" => format!("rs.string_from_utf8({})", a[0]),
+            "String::from_utf8_lossy" => format!("rs.from_utf8_lossy({})", a[0]),
+            "Cow::into_owned" if output.is_adt() && self.tr.adt_is(output, "String") => {
+                format!("rs.CowStr.into_owned({})", a[0])
+            }
+            "slice::is_ascii" => format!("std.slice.all({}, {{ (x: u8) -> bool => x < 128 }})", a[0]),
+            "str::is_ascii" => format!("std.text.is_ascii({})", a[0]),
+            "str::eq_ignore_ascii_case" => format!("std.text.eq_ignore_ascii_case({}, {})", a[0], a[1]),
+            "slice::eq_ignore_ascii_case" => format!("rs.eq_ignore_case({}, {})", a[0], a[1]),
             "Cell::new" => format!("std.cell.Cell.new({})", a[0]),
             "Cell::get" => format!("{}.get()", atom(&a[0])),
             "Cell::set" => format!("{}.set({})", atom(&a[0]), a[1]),
@@ -598,7 +892,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.temp("chosen", &shown, &format!("if {} {{ .Some({x}) }} else {{ .None }}", a[0]))
             }
             "Not::not" => {
-                if ts[0].is_bool() {
+                if ts[0].peel_refs().is_bool() {
                     negated(&a[0])
                 } else {
                     format!("~{}", atom(&a[0]))
@@ -683,7 +977,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.push(format!("let _ = {f}({x}).black_box()"));
             return Ok(x);
         }
-        no(span, format!("`black_box` of `{t}`"))
+        // Blood hides only scalars. The rest is a plain value, which changes no result.
+        Ok(x.to_owned())
     }
 
     fn empty(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
@@ -702,6 +997,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let of = from.peel_refs();
         if self.tr.adt_is(to, "String") {
             return match of.kind() {
+                ty::Str if x.starts_with('"') => Ok(x.to_owned()),
                 ty::Str => Ok(format!("{}.to_owned()", atom(x))),
                 ty::Char => Ok(format!("std.text.from_scalar({x})")),
                 _ if self.tr.adt_is(of, "String") => Ok(format!("{}.to_owned()", atom(x))),
@@ -712,12 +1008,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(to, "Option") {
             return Ok(format!(".Some({x})"));
         }
-        if self.tr.adt_is(to, "Vec") || self.tr.adt_is(to, "Box") {
+        if ["BTreeMap", "BTreeSet"].iter().any(|n| self.tr.adt_is(to, n))
+            && let ty::Array(item, _) = from.kind()
+        {
+            let shown = self.tr.ty(to, span)?;
+            let list = self.tr.ty(*item, span)?;
+            let given = self.temp("items", &format!("Vec<{list}>"), x);
+            let empty = if self.tr.adt_is(to, "BTreeMap") { "std.BTreeMap.new()" } else { "std.BTreeSet.new()" };
+            let made = self.temp("made", &shown, empty);
+            let name = self.fresh("x");
+            let (lines, ()) = self.buffer(|cx| cx.put(to, &made, &name, *item, span))?;
+            self.push(format!("for {name} in move {given} {}", braces(&lines)));
+            return Ok(format!("move {made}"));
+        }
+        if ["Vec", "Box", "Arc", "Rc"].iter().any(|n| self.tr.adt_is(to, n)) {
             return match of.kind() {
-                ty::Array(..) if !from.is_ref() => Ok(x.to_owned()),
+                ty::Array(..) if !from.is_ref() && x.starts_with('[') => Ok(x.to_owned()),
+                ty::Str if self.tr.adt_is(to, "Vec") => Ok(format!("std.slice.to_vec(rs.bytes({x}))")),
                 ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
                 ty::Array(..) => Ok(format!("std.slice.to_vec({x})")),
                 ty::Str => Ok(format!("{}.to_owned()", atom(x))),
+                _ if self.tr.adt_is(of, "String") && self.tr.adt_is(to, "Vec") => {
+                    Ok(format!("std.slice.to_vec(rs.bytes({x}))"))
+                }
                 _ if self.tr.adt_is(of, "Vec")
                     || self.tr.adt_is(of, "String") && self.tr.adt_is(to, "Box")
                     || self.tr.adt_is(of, "Box") =>
@@ -762,10 +1075,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "String" => "\"\"".into(),
                     "Option" => ".None".into(),
                     "VecDeque" => "std.VecDeque.new()".into(),
-                    "BTreeMap" | "BTreeSet" => "rs.BTreeMap.new()".into(),
+                    "BTreeMap" => "std.BTreeMap.new()".into(),
+                    "BTreeSet" => "std.BTreeSet.new()".into(),
                     "Cell" => format!("std.cell.Cell.new({})", self.default_of(args.type_at(0), span)?),
                     "PhantomData" => "()".into(),
-                    "Box" if args.type_at(0).is_slice() => "[]".into(),
+                    "Box" | "Arc" | "Rc" if args.type_at(0).is_slice() => "[]".into(),
+                    "Box" | "Arc" | "Rc" if args.type_at(0).is_str() => "\"\"".into(),
                     _ => return no(span, format!("the default of `{t}`")),
                 }
             }
@@ -798,6 +1113,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 "wrapping_sub" => self.binary(BinOp::Sub, own, own, &a[0], &a[1], span),
                 "wrapping_mul" => self.binary(BinOp::Mul, own, own, &a[0], &a[1], span),
                 "leading_zeros" | "trailing_zeros" | "count_ones" | "to_le_bytes" | "from_le_bytes" => {
+                    if matches!(own.kind(), ty::Int(_)) {
+                        return no(span, format!("`i128::{method}`"));
+                    }
                     Ok(format!("rs.U128.{method}({})", a[0]))
                 }
                 _ => no(span, format!("`u128::{method}`")),
@@ -1013,7 +1331,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(None);
         }
         let s = self.val(args[0])?;
-        let s = if self.is_path(&s) || is_literal(&s) { s } else { self.temp("s", "view str", &s) };
+        let s = if self.is_path(&s) || is_literal(&s) {
+            s
+        } else {
+            let mut of = self.borrowed_arg(args[0]);
+            loop {
+                of = match &self.thir[of].kind {
+                    ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => self.peel(*arg),
+                    ExprKind::Call { args, .. } if self.lookup_call(of).is_some_and(|c| c.0 == "Deref::deref") => {
+                        self.peel(args[0])
+                    }
+                    _ => break,
+                };
+            }
+            // A text that nobody else owns lives in the variable.
+            let owned = self.tr.adt_is(self.et(of), "String") && !self.is_place(of);
+            self.temp("s", if owned { "str" } else { "view str" }, &s)
+        };
         let needle = self.needle(args[1], span)?;
         let shown = self.tr.ty(output, span)?;
         let held = |cx: &mut Self, n: &str| {
@@ -1132,12 +1466,50 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let wants_mut = self.has_mut(output);
         // Methods on the place itself.
         match method {
+            "take_if" => {
+                let place = self.mut_place(args[0])?;
+                let place = self.settled_place(&place)?;
+                let of = self.et(args[0]).peel_refs();
+                if !self.tr.is_copy(of) && self.tr.holds_view(of) {
+                    return no(span, "`take_if` of a value that holds a reference");
+                }
+                let shown = self.tr.ty(of, span)?;
+                let clo = self.closure_of(args[1])?;
+                let given = self.closure_sig(&clo, span)?.0[0];
+                let taken = self.temp("taken", &shown, ".None");
+                let item = self.fresh("item");
+                let keep = if self.tr.is_copy(of) { item.clone() } else { format!("move {item}") };
+                let (lines, ()) = self.buffer(|cx| {
+                    let test = cx.apply(&clo, vec![(item.clone(), given)], span)?;
+                    let test = cx.temp("takes", "bool", &test);
+                    cx.push(format!("if {test} {{ {taken} = .Some({keep}) }} else {{ {place} = .Some({keep}) }}"));
+                    Ok(())
+                })?;
+                self.push(format!(
+                    "match move std.mem.replace(mut {place}, .None) {{\n.Some({item}) => {}\n.None => {{}}\n}}",
+                    braces(&lines)
+                ));
+                return Ok(Some(taken));
+            }
             "take" | "replace" | "insert" | "as_mut" | "get_or_insert" | "get_or_insert_with" => {
-                if method == "as_mut" || method.starts_with("get_or") || method == "insert" {
+                if method == "as_mut" {
                     return no(span, format!("`Option::{method}` here"));
+                }
+                if method.starts_with("get_or") || method == "insert" {
+                    // The `&mut` itself is not used here.
+                    let _ = self.fill(&format!("Option::{method}"), args, span)?;
+                    return Ok(Some("()".into()));
                 }
                 let place = self.mut_place(args[0])?;
                 let new = if method == "take" { ".None".to_owned() } else { format!(".Some({})", self.val(args[1])?) };
+                let of = self.et(args[0]).peel_refs();
+                if generic_first(of).is_ref() {
+                    // A generic function takes no views.
+                    let shown = self.tr.ty(of, span)?;
+                    let old = self.temp("old", &shown, &place);
+                    self.push(format!("{place} = {new}"));
+                    return Ok(Some(old));
+                }
                 return Ok(Some(format!("std.mem.replace(mut {place}, {new})")));
             }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
@@ -1150,20 +1522,32 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         // `&Option<T>` is a view of the whole, `Option<&T>` a value that holds one.
                         self.tr.by_value(item) || item.is_ref()
                     }
-                    "copied" => self.tr.by_value(item.peel_refs()),
-                    "cloned" => self.tr.by_value(item.peel_refs()),
+                    "copied" | "cloned" => self.tr.by_value(item.peel_refs()),
                     _ => item.is_ref(),
                 };
                 if same {
                     return Ok(Some(text));
                 }
                 let copied = matches!(method, "copied" | "cloned");
-                let inner = item.peel_refs();
+                let inner = item.builtin_deref(true).unwrap_or(item);
                 let text = self.fork(
                     &text,
                     (good, "v"),
                     |cx, v| {
-                        Ok(format!(".{good}({})", if copied { cx.clone_text(v, inner, span)? } else { v.to_owned() }))
+                        let owned = match inner.kind() {
+                            // Blood copies no array out of a view of it.
+                            ty::Array(_, n) if copied => {
+                                let n = n.try_to_target_usize(cx.tr.tcx).filter(|&n| n <= 64);
+                                let n = n.ok_or((span, "copying an array of more than 64 items".to_owned()))?;
+                                let list: Vec<_> = (0..n).map(|i| format!("{v}[{i}]")).collect();
+                                format!("[{}]", list.join(", "))
+                            }
+                            ty::Ref(..) if copied => v.to_owned(),
+                            _ if copied && cx.tr.is_copy(inner) => format!("{v}.clone()"),
+                            _ if copied => cx.clone_text(v, inner, span)?,
+                            _ => v.to_owned(),
+                        };
+                        Ok(format!(".{good}({owned})"))
                     },
                     if result { ("Err", "e") } else { ("None", "") },
                     |_, e| Ok(if result { format!(".Err({e})") } else { ".None".into() }),
@@ -1399,6 +1783,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 )?;
                 self.kept("checked", &shown, &text, output)
             }
+            "ok" if subject.starts_with(".Ok(") => format!("{shown}.Some({}", &subject[4..]),
             "ok" => {
                 let text = self.fork(
                     &subject,
@@ -1515,7 +1900,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let item = generic_first(into);
                     if self.tr.is_copy(item) {
                         let text = if source.is_ref() { self.val(args[1])? } else { self.place(args[1])? };
-                        return Ok(format!("rs.extend_copy(mut {place}, {text})"));
+                        return Ok(extend(item == self.tr.tcx.types.u8, &place, &text));
                     }
                 }
                 let pipe = self.into_pipe_any(args[1])?;
@@ -1571,11 +1956,116 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Ok(Some("()".to_owned()))
         };
         Ok(Some(match name {
+            "hint::must_use" => self.val(args[0])?,
+            "IntoIterator::into_iter" if self.tr.stored_iterator(t) => {
+                let of = self.et(args[0]);
+                if self.tr.stored_iterator(of) {
+                    return self.val(args[0]).map(Some);
+                }
+                if of.is_ref() || !self.tr.adt_is(of, "Vec") {
+                    return no(span, format!("keeping an iterator over `{of}`"));
+                }
+                format!("rs.IntoIter.new({})", self.val(args[0])?)
+            }
+            "converts::from_utf8" => {
+                let bytes = self.val(args[0])?;
+                let text = self.temp("checked", "Result<str, rs.Utf8Error>", &format!("rs.from_utf8({bytes})"));
+                format!("rs.utf8_view({text})")
+            }
+            "RefCell::borrow" | "RefCell::borrow_mut" => return no(span, "a borrow of a `RefCell` that is kept"),
+            "Deref::deref" if self.cell_of(args[0]).is_some() => {
+                let cell = self.cell_of(args[0]).unwrap();
+                self.place(cell)?
+            }
+            "Vec::resize_with" => {
+                let v = self.mut_place(args[0])?;
+                let of = item(self, args[0]);
+                let count = self.val(args[1])?;
+                let count = if is_literal(&count) { count } else { self.temp("count", "u64", &count) };
+                let clo = self.closure_of(args[2])?;
+                let (mut lines, text) = self.buffer(|cx| cx.apply(&clo, Vec::new(), span))?;
+                let text = self.passed(&text, of);
+                lines.push(format!("{v}.push({})", unsuffixed(&text)));
+                let count = unsuffixed(&count);
+                self.push(format!("{v}.truncate({count})"));
+                return unit(self, format!("while {v}.len() < {count} {}", braces(&lines)));
+            }
+            "String::extend_from_within" => {
+                let v = self.mut_place(args[0])?;
+                let (low, high) = self.bounds(args[1], span)?;
+                let low = if low.is_empty() { "0".to_owned() } else { low };
+                let high = if high.is_empty() { format!("{v}.len()") } else { high };
+                let part = self.temp("part", "str", &format!("{v}[{low}..{high}].to_owned()"));
+                return unit(self, format!("std.text.push(mut {v}, {part})"));
+            }
+            "str::get" => {
+                let s = self.val(args[0])?;
+                let s = if self.is_path(&s) || is_literal(&s) { s } else { self.temp("s", "view str", &s) };
+                if self.et(args[1]).is_usize() {
+                    return no(span, "`str::get` of an index");
+                }
+                let (low, high) = self.bounds(args[1], span)?;
+                let low = if low.is_empty() { "0".to_owned() } else { unsuffixed(&low) };
+                let high = if high.is_empty() { format!("{s}.len()") } else { unsuffixed(&high) };
+                format!("std.text.get_view({s}, {low}, {high})")
+            }
+            "slice::strip_prefix" | "slice::strip_suffix" => {
+                let base = self.steady(args[0])?;
+                let end = self.steady(args[1])?;
+                let shown = self.tr.ty(t, span)?;
+                let (test, part) = if name.ends_with("prefix") {
+                    ("starts_with", format!("{base}[{end}.len()..{base}.len()]"))
+                } else {
+                    ("ends_with", format!("{base}[0..{base}.len() - {end}.len()]"))
+                };
+                self.temp("rest", &shown, &format!("if rs.{test}({base}, {end}) {{ .Some({part}) }} else {{ .None }}"))
+            }
+            "array::from_fn" => {
+                let ty::Array(of, n) = t.kind() else { return no(span, "`from_fn`") };
+                let Some(n) = n.try_to_target_usize(self.tr.tcx) else { return no(span, "an array length") };
+                let clo = self.closure_of(args[0])?;
+                let usize_ = self.tr.tcx.types.usize;
+                if n <= 16 {
+                    let mut list = Vec::new();
+                    for i in 0..n {
+                        let text = self.apply(&clo, vec![(format!("{i}u64"), usize_)], span)?;
+                        let held = self.hold(&text, *of, "x", span)?;
+                        list.push(self.passed(&held, *of));
+                    }
+                    format!("[{}]", list.join(", "))
+                } else {
+                    if self.int_name(*of).is_none() && !of.is_bool() {
+                        return no(span, format!("a long array of `{of}`"));
+                    }
+                    let shown = self.tr.ty(t, span)?;
+                    let zero = self.default_of(*of, span)?;
+                    let made = self.temp("array", &shown, &format!("[{zero}; {n}]"));
+                    let i = self.fresh("i");
+                    let (mut lines, text) = self.buffer(|cx| cx.apply(&clo, vec![(i.clone(), usize_)], span))?;
+                    lines.push(format!("{made}[{i}] = {text}"));
+                    self.push(format!("for {i} in 0..{n} {}", braces(&lines)));
+                    made
+                }
+            }
+            "Formatter::debug_list"
+            | "Formatter::debug_tuple"
+            | "Formatter::debug_struct"
+            | "Formatter::debug_set"
+            | "Formatter::debug_map" => return no(span, format!("`{name}` that is kept")),
+            "DebugList::finish" | "DebugTuple::finish" | "DebugStruct::finish" | "DebugInner::finish" => {
+                self.debug_chain(args[0], span)?;
+                ".Ok(())".into()
+            }
             "Vec::push" => {
                 let a = texts!();
                 let of = self.et(args[1]);
                 let x = self.stored(&a[1], of, span)?;
+                let x = self.passed(&x, of);
                 return unit(self, format!("{}.push({x})", a[0]));
+            }
+            "Vec::split_off" => {
+                let a = texts!();
+                format!("rs.split_off(mut {}, {})", a[0], unsuffixed(&a[1]))
             }
             "Vec::pop" => {
                 let v = self.mut_place(args[0])?;
@@ -1613,11 +2103,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "Vec::extend_from_slice" => {
                 let a = texts!();
-                let copy = self.tr.is_copy(item(self, args[0]));
-                return unit(
-                    self,
-                    format!("rs.{}(mut {}, {})", if copy { "extend_copy" } else { "extend" }, a[0], a[1]),
-                );
+                let bytes = item(self, args[0]) == self.tr.tcx.types.u8;
+                return unit(self, extend(bytes, &a[0], &a[1]));
             }
             "Vec::resize" => {
                 let a = texts!();
@@ -1648,6 +2135,32 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let clo = self.closure_of(args[1])?;
                 let of = item(self, args[0]);
                 let shown = self.tr.ty(of, span)?;
+                if name == "Vec::dedup_by" {
+                    if !self.tr.is_copy(of) {
+                        return no(span, "`dedup_by` of values that are not `Copy`");
+                    }
+                    // The closure may change both items.
+                    let sig = self.closure_sig(&clo, span)?;
+                    let kept = self.temp("kept", "u64", "0");
+                    let i = self.fresh("i");
+                    let (lines, ()) = self.buffer(|cx| {
+                        let x = cx.temp("x", &shown, &format!("{v}[{i}]"));
+                        let (lines, ()) = cx.buffer(|cx| {
+                            let last = cx.temp("last", &shown, &format!("{v}[{kept} - 1]"));
+                            let same = cx.apply(&clo, vec![(x.clone(), sig.0[0]), (last.clone(), sig.0[1])], span)?;
+                            let same = cx.temp("same", "bool", &same);
+                            cx.push(format!("{v}[{kept} - 1] = {last}"));
+                            cx.push(format!("if {same} {{ continue }}"));
+                            Ok(())
+                        })?;
+                        cx.push(format!("if {kept} > 0 {}", braces(&lines)));
+                        cx.push(format!("{v}[{kept}] = {x}"));
+                        cx.push(format!("{kept} += 1"));
+                        Ok(())
+                    })?;
+                    self.push(format!("for {i} in 0..{v}.len() {}", braces(&lines)));
+                    return unit(self, format!("{v}.truncate({kept})"));
+                }
                 let (x, y) = (self.fresh("a"), self.fresh("b"));
                 let sig = self.closure_sig(&clo, span)?;
                 let key = name.ends_with("key");
@@ -1683,7 +2196,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         format!("std.slice.{sort}(mut {v}, {{ (a: {shown}, b: {shown}) -> Ordering => {order} }})"),
                     );
                 }
-                let sort = if name.ends_with("unstable") { "rs.sort_unstable" } else { "std.slice.sort" };
+                let sort = if name.ends_with("unstable") { "std.slice.sort_unstable" } else { "std.slice.sort" };
                 return unit(self, format!("{sort}(mut {v})"));
             }
             "slice::sort_by"
@@ -1778,7 +2291,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     self.temp("high", "u64", &high)
                 };
-                self.temp("range", &shown, &format!("if {low} <= {high} && {high} <= {base}.len() {{ .Some({base}[{low}..{high}]) }} else {{ .None }}"))
+                let test = in_range(&low, &high, &base);
+                self.temp("range", &shown, &format!("if {test} {{ .Some({base}[{low}..{high}]) }} else {{ .None }}"))
+            }
+            "slice::first_chunk" => {
+                let shown = self.tr.ty(t, span)?;
+                let of = generic_first(t).peel_refs();
+                let ty::Array(_, n) = of.kind() else { return no(span, "`first_chunk`") };
+                let n = n.try_to_target_usize(self.tr.tcx).ok_or((span, "`first_chunk`".to_owned()))?;
+                let of_base = self.et(args[0]);
+                let base = self.place(args[0])?;
+                let base = if self.is_path(&base) { base } else { self.hold(&base, of_base, "items", span)? };
+                if n > 64 {
+                    return no(span, "`first_chunk` of more than 64 items");
+                }
+                let list: Vec<_> = (0..n).map(|i| format!("{base}[{i}]")).collect();
+                let value = format!("[{}]", list.join(", "));
+                self.temp("chunk", &shown, &format!("if {base}.len() >= {n} {{ .Some({value}) }} else {{ .None }}"))
             }
             "slice::first" | "slice::last" => {
                 let base = self.place(args[0])?;
@@ -1861,7 +2390,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 lines.push(text);
                 let body = if lines.len() == 1 { lines[0].clone() } else { braces(&lines) };
                 if name == "slice::partition_point" {
-                    format!("rs.partition_point({base}, {{ ({x}: {shown}) -> bool => {body} }})")
+                    format!("std.slice.partition_point({base}, {{ ({x}: {shown}) -> bool => {body} }})")
                 } else {
                     format!("rs.binary_search({base}, {{ ({x}: {shown}) -> Ordering => {body} }})")
                 }
@@ -1903,12 +2432,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(Some(format!("move {out}")));
                 }
                 let shown = self.tr.ty(t, span)?;
-                let copy = self.tr.is_copy(generic_first(t));
+                let base = if base.starts_with('[') {
+                    let part = self.tr.ty(generic_first(t), span)?;
+                    self.temp("parts", &format!("Vec<[{part}]>"), &base)
+                } else {
+                    base
+                };
+                let bytes = generic_first(t) == self.tr.tcx.types.u8;
                 let out = self.temp("list", &shown, "[]");
-                self.push(format!(
-                    "for part in {base} {{ rs.{}(mut {out}, part) }}",
-                    if copy { "extend_copy" } else { "extend" }
-                ));
+                self.push(format!("for part in {base} {{ {} }}", extend(bytes, &out, "part")));
                 format!("move {out}")
             }
             "slice::join" => {
@@ -1933,7 +2465,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "vec::from_elem" => {
                 let a = texts!();
-                format!("rs.repeated({}, {})", a[0], unsuffixed(&a[1]))
+                format!("Vec.filled({}, {})", unsuffixed(&a[1]), a[0])
             }
             "boxed::box_assume_init_into_vec_unsafe" | "slice::into_vec" => {
                 let value = self.vec_items(args[0], span)?;
@@ -2032,7 +2564,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let of = self.et(args[1]).peel_refs();
                 let x = self.hold(&x, of, "x", span)?;
                 let side = |t: &str| atom(&unsuffixed(t));
-                if self.int_name(of).is_none() {
+                if self.int_name(of).is_none() && !self.is_wide(of) {
                     return no(span, format!("`{name}` of `{of}`"));
                 }
                 match name.split("::").next().unwrap() {
@@ -2080,7 +2612,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 ".Ok(())".into()
             }
             "Formatter::alternate" => format!("{}.spec.alternate", self.place(args[0])?),
-            "Display::fmt" | "Debug::fmt" => {
+            "Display::fmt" | "Debug::fmt" | "LowerHex::fmt" | "UpperHex::fmt" => {
                 let of = self.et(args[0]).peel_refs();
                 let place = self.mut_place(args[1])?;
                 let x = self.val(args[0])?;
@@ -2089,7 +2621,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.push(format!("rs.push_padded(mut {place}.out, {x}, {place}.spec)"));
                     return Ok(Some(".Ok(())".into()));
                 }
-                if self.int_name(of).is_some() && !of.is_char() {
+                if (of.is_str() || self.tr.adt_is(of, "String")) && name == "Debug::fmt" {
+                    self.push(format!("rs.push_debug(mut {place}.out, {x})"));
+                    return Ok(Some(".Ok(())".into()));
+                }
+                if self.int_name(of).is_some() && matches!(of.kind(), ty::Uint(_)) && name.ends_with("Hex::fmt") {
+                    let value = self.to_int(of, "u64", &x, span)?;
+                    let upper = name == "UpperHex::fmt";
+                    self.push(format!(
+                        "rs.push_number(mut {place}.out, false, rs.digits({value}, 16, {upper}), \"0x\", {place}.spec)"
+                    ));
+                    return Ok(Some(".Ok(())".into()));
+                }
+                if self.int_name(of).is_some() && !of.is_char() && !name.ends_with("Hex::fmt") {
                     let signed = matches!(of.kind(), ty::Int(_));
                     let wide = self.to_int(of, if signed { "i64" } else { "u64" }, &x, span)?;
                     let (minus, value) = if signed {
@@ -2124,7 +2668,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     text
                 }
             }
-            "String::from_utf8_lossy" => return no(span, "`from_utf8_lossy`"),
             "io::_print" | "io::_eprint" | "stdio::_print" | "stdio::_eprint" => {
                 let text = self.format_text(args[0])?;
                 self.needs.insert("std.sys.Stdio");
@@ -2135,26 +2678,58 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Duration::as_nanos" => format!("rs.U128.from({})", self.val(args[0])?),
             "env::args" => return no(span, "`env::args` here"),
             // Maps and queues
-            "BTreeMap::new" | "BTreeSet::new" => "rs.BTreeMap.new()".into(),
+            "BTreeMap::new" => "std.BTreeMap.new()".into(),
+            "BTreeSet::new" => "std.BTreeSet.new()".into(),
             "BTreeMap::insert" => {
                 let a = texts!();
-                format!("rs.BTreeMap.insert(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2]))
+                format!("std.BTreeMap.replace(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2]))
             }
             "BTreeSet::insert" => {
                 let a = texts!();
-                format!("rs.BTreeMap.insert(mut {}, {}, ()) is .None", a[0], unsuffixed(&a[1]))
+                format!("std.BTreeSet.insert(mut {}, {})", a[0], unsuffixed(&a[1]))
             }
-            "BTreeMap::len" | "BTreeSet::len" => format!("{}.keys.len()", self.place(args[0])?),
-            "BTreeMap::is_empty" | "BTreeSet::is_empty" => format!("{}.keys.len() == 0", self.place(args[0])?),
+            "BTreeMap::remove" => {
+                let a = texts!();
+                format!("std.BTreeMap.remove(mut {}, {})", a[0], unsuffixed(&a[1]))
+            }
+            "BTreeSet::remove" => {
+                let a = texts!();
+                format!("std.BTreeSet.remove(mut {}, {})", a[0], unsuffixed(&a[1]))
+            }
+            "HashMap::new" | "HashMap::default" => "std.Map.new()".into(),
+            "HashSet::new" | "HashSet::default" => "std.Set.new()".into(),
+            "HashMap::insert" => {
+                let a = texts!();
+                format!("std.Map.replace(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2]))
+            }
+            "HashSet::insert" => {
+                let a = texts!();
+                format!("std.Set.insert(mut {}, {})", a[0], unsuffixed(&a[1]))
+            }
+            "HashMap::len" | "HashSet::len" | "BTreeMap::len" | "BTreeSet::len" => {
+                format!("{}.len({})", tree_or_table(name), self.place(args[0])?)
+            }
+            "HashMap::is_empty" | "HashSet::is_empty" | "BTreeMap::is_empty" | "BTreeSet::is_empty" => {
+                format!("{}.is_empty({})", tree_or_table(name), self.place(args[0])?)
+            }
+            "HashMap::contains_key" | "HashSet::contains" => {
+                let ty::Adt(_, of) = self.et(args[0]).peel_refs().kind() else { return no(span, "a hash table") };
+                let (key, given) = (of.type_at(0), self.et(args[1]).peel_refs());
+                if key != given && !(self.tr.adt_is(key, "String") && given.is_str()) {
+                    return no(span, format!("finding a `{key}` by a `{given}`"));
+                }
+                let a = texts!();
+                format!("{}.contains({}, {})", tree_or_table(name), a[0], unsuffixed(&a[1]))
+            }
             "BTreeMap::contains_key" | "BTreeSet::contains" => {
                 let a = texts!();
-                format!("rs.BTreeMap.at({}, {}).1", a[0], unsuffixed(&a[1]))
+                format!("{}.contains({}, {})", tree_or_table(name), a[0], unsuffixed(&a[1]))
             }
             "BTreeMap::get" => {
                 let a = texts!();
                 let shown = self.tr.ty(t, span)?;
-                let at = self.temp("at", "(u64, bool)", &format!("rs.BTreeMap.at({}, {})", a[0], unsuffixed(&a[1])));
-                self.temp("found", &shown, &format!("if {at}.1 {{ .Some({}.values[{at}.0]) }} else {{ .None }}", a[0]))
+                let get = if shown.starts_with("Option<view ") { "get_view" } else { "get_cloned" };
+                self.temp("found", &shown, &format!("std.BTreeMap.{get}({}, {})", a[0], unsuffixed(&a[1])))
             }
             "VecDeque::new" => "std.VecDeque.new()".into(),
             "VecDeque::push_back" | "VecDeque::push_front" => {
@@ -2288,5 +2863,14 @@ pub fn generic_first(t: Ty<'_>) -> Ty<'_> {
     match t.kind() {
         ty::Adt(_, args) => args.types().next().unwrap_or(t),
         _ => t,
+    }
+}
+
+/// Whether `base[low..high]` is there. Two literals have no type to compare in.
+fn in_range(low: &str, high: &str, base: &str) -> String {
+    match (low.parse::<u64>(), high.parse::<u64>()) {
+        (Ok(low), Ok(high)) if low <= high => format!("{high} <= {base}.len()"),
+        (Ok(_), Ok(_)) => "false".to_owned(),
+        _ => format!("{low} <= {high} && {high} <= {base}.len()"),
     }
 }
