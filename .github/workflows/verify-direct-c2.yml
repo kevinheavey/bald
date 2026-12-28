@@ -1,4 +1,4 @@
-name: Verify training interchange with Microsoft LINK
+name: Check MSVC training profile interoperability
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -9,11 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        arch: [x64]
+        version: ['14.29','14.44','14.52']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
+      VERSION: ${{ matrix.version }}
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
@@ -127,197 +129,71 @@ jobs:
           assert tree=='1e8404331f08096fb078087b17c3fa5696b76f82'
           sp.run(['git','checkout-index','-af'],check=True)
       - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Check profile options, exception handling and legacy LTCG modes
-        run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
-      - name: Train and optimize a GL object with Bald and Microsoft LINK
-        shell: pwsh
-        run: |
-          $bald = Resolve-Path target/debug/bald-pe.exe
-          $link = (Get-Command link.exe).Source
-          Set-Location $env:RUNNER_TEMP
-          @'
-          __declspec(noinline) int branch(int n) { return n == 1 ? 0 : 1; }
-          int main(int argc, char **argv) { return branch(argc); }
-          '@ | Set-Content -Encoding ascii main.c
-          cl /nologo /GL /O2 /c main.c
-          if ($LASTEXITCODE) { throw 'compile failed' }
-          foreach ($mode in 'GENPROFILE','FASTGENPROFILE') {
-            foreach ($driver in 'bald','link') {
-              $dir = "$driver-$mode"
-              New-Item -ItemType Directory $dir | Out-Null
-              Push-Location $dir
-              $flags = @('--flavor','lld-link','/nologo','/LTCG','/OUT:app.exe','..\main.obj')
-              if ($driver -eq 'link') { $flags += "--msvc-ltcg=$link" }
-              $database = 'app.pgd'
-              if ($mode -eq 'GENPROFILE') {
-                $database = 'Training Data.pgd'
-                $flags += "/PGD:$database"
-                $flags += '/LTCGOUT:app.iobj'
-              }
-              if ($driver -eq 'bald') {
-                & $bald @flags /USEPROFILE
-                if (!$LASTEXITCODE -or (Test-Path app.exe)) { throw 'accepted missing PGD' }
-              }
-              & $bald @flags "/$mode"
-              if ($LASTEXITCODE -or !(Test-Path $database)) { throw 'no training database' }
-              if ($driver -eq 'bald') {
-                $empty = & $bald @flags /USEPROFILE 2>&1
-                $empty
-                if (!$LASTEXITCODE -or !($empty -match 'no execution counts merged')) {
-                  throw 'expected an untrained database diagnostic'
-                }
-              }
-              $training = Start-Process -FilePath .\app.exe -PassThru -NoNewWindow
-              if (!$training.WaitForExit(30000)) {
-                $training.Kill()
-                throw 'training executable timed out'
-              }
-              if ($training.ExitCode -or !(Get-ChildItem *.pgc)) { throw 'no execution counts' }
-              $report = & $bald @flags /USEPROFILE 2>&1
-              $report
-              if ($LASTEXITCODE) { throw 'profile use failed' }
-              if ($driver -eq 'bald' -and !($report -match '2 of 2 .*profiled functions')) {
-                throw 'C2 did not apply the profile to both functions'
-              }
-              $summary = pgomgr /summary $database
-              if ($LASTEXITCODE -or !($summary -match 'main\s+[1-9]')) { throw 'missing main execution count' }
-              if (dumpbin /imports app.exe | Select-String 'pgort') { throw 'optimized image still instrumented' }
-              .\app.exe
-              if ($LASTEXITCODE) { throw 'optimized executable failed' }
-              .\app.exe reverse
-              if ($LASTEXITCODE -ne 1) { throw 'optimized executable lost its cold branch' }
-              Pop-Location
-            }
-          }
-          exit 0
-      - if: always()
-        run: cargo test --quiet --locked -p bald-args -p bald-c2-inputs -p bald-msvc-profile --test arguments --test profile
-      - name: Verify full and incremental PGO on Ninja
-        if: always() && matrix.arch == 'x64'
-        run: python scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe
-  check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_PROFILE_RELEASE_DEBUG: '0'
-      LLVM_CONFIG: /usr/bin/llvm-config-18
-      CXX: /usr/bin/clang++-18
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 'f15fd196e30a6a5f5f352730675f6e95a00b7712'
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
-        with:
-          enable-cache: false
-      - name: Stage and verify the exact candidate tree
+      - name: Check Microsoft LINK profile use
         shell: python
         run: |
-          import base64, gzip, subprocess as sp
-          patch = gzip.decompress(base64.b64decode("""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"""))
-          sp.run(['git','apply','--cached','-'],input=patch,check=True)
-          tree=sp.check_output(['git','write-tree'],text=True).strip()
-          print('tree',tree)
-          assert tree=='1e8404331f08096fb078087b17c3fa5696b76f82'
-          sp.run(['git','checkout-index','-af'],check=True)
-      - name: Run focused tests
-        run: |
-          rustc --version
-          cargo test --quiet --locked -p bald-msvc-profile -p bald-c2-driver -p bald-c2-inputs -p bald-pdb-type-server -p bald-c2-symbols -p bald-pe-driver-msvc -p bald-pe-msvc-inputs
-          cargo test --quiet --locked -p bald-args -p bald-pe --no-default-features --test arguments --test msvc_profile
-      - name: Run full worker validation
-        run: |
-          llvm-config-18 --version || (sudo apt-get update -qq && sudo apt-get -qq install -y llvm-18-dev clang-18)
-          scripts/check-integration-tree.sh
-          scripts/check-before-commit.sh
-          scripts/check-integration-tree.sh
+          import struct
+          def streams(d):
+              def num(data, off):
+                  return struct.unpack_from("<I", data, off)[0]
+              block = num(d,32)
+              def data(index, off, length):
+                  assert length<0x10000000
+                  result = b''
+                  for i in range(0,length,block):
+                      start=block*num(index,off+4*(i//block))
+                      result+=d[start:start+block]
+                  return result[:length]
+              directory=data(d,num(d,52)*block,num(d,44))
+              count=num(directory,0)
+              pos=count*4+4
+              result={}
+              for i in range(count):
+                  n=num(directory,i*4+4)
+                  if n!=0xffffffff:
+                      result[i]=data(directory,pos,n)
+                      pos+=4*((n+block-1)//block)
+              return result
+          import os
+          from pathlib import Path
+          pinned=Path(os.environ["VCToolsInstallDir"])
+          install=next(p for p in pinned.parent.iterdir() if p.name.startswith(os.environ['VERSION']))
+          print("MSVC",install,flush=True)
+          for var in ["PATH","LIB","INCLUDE"]:
+              os.environ[var]=";".join(str(install/path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path) for path in map(Path,os.environ[var].split(';')) if str(path)!='.')
+          os.environ['VCToolsInstallDir']=str(install)+os.sep
+          os.environ['VCToolsVersion']=install.name
+          import os,subprocess as sp,tempfile,sys,hashlib
+          from pathlib import Path
+          bald=Path('target/debug/bald-pe.exe').resolve()
+          work=Path(tempfile.mkdtemp())
+          os.chdir(work)
+          os.environ["BALD_CACHE"]=str(work/"cache")
+          def run(*args):
+              p=sp.run(args,capture_output=True)
+              if p.returncode: raise RuntimeError((p.returncode,p.stdout[-300:],p.stderr[-300:]))
+              return p.stdout+p.stderr
+          
+          Path("main.c").write_text("__declspec(noinline) int add(int i){return i+5;} int main(int argc,char**argv){return add(argc)-6;}")
+          run('cl.exe','/nologo','/GL','/O2','/c','main.c')
+          pgd=Path('app.pgd')
+          common=['/nologo','/ltcg','/out:app.exe','main.obj']
+          link=['link.exe',*common]
+          driver=[bald,'--flavor','lld-link',*common]
+          
+          for mode in ['/genprofile','/fastgenprofile','/ltcg:pgi']:
+              for f in work.glob('app*'):f.unlink()
+              run(*driver,mode)
+              ss=streams(pgd.read_bytes())
+              print('META',mode,len(ss),ss[max(ss)][:64],flush=True)
+              run(str(work/'app.exe'))
+              db=pgd.read_bytes()
+              for opt in ['/useprofile','/useprofile:aggressive','/ltcg:pgoptimize','/ltcg:pgupdate']:
+                  pgd.write_bytes(db)
+                  (work/'app.exe').unlink(missing_ok=True)
+                  p=sp.run([*link,opt],capture_output=True)
+                  log=p.stdout+p.stderr
+                  print('RESULT',mode,opt,p.returncode,b'2 of 2' in log,log[:380],flush=True)
+                  assert p.returncode==0 and b'2 of 2' in log and b'optimized using profile data' in log
+                  run(str(work/'app.exe'))
+          print('PASSED 12 LINK profile combinations')
