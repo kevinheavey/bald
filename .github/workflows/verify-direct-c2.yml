@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.29','14.44','14.52']
+        version: ['14.44']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -31,8 +31,7 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Check Microsoft LINK profile use
+      - name: Measure training metadata
         shell: python
         run: |
           import struct
@@ -84,17 +83,11 @@ jobs:
           link=['link.exe',*common]
           driver=[bald,'--flavor','lld-link',*common]
           
-          for name,cmd in [('bald',driver),('link',link)]:
+          for i,extra in enumerate([[],['/fastgenprofile'],['/debug:full'],['/opt:noref','/opt:noicf'],['/opt:icf','/opt:ref']]):
               for p in work.glob('app*'):p.unlink()
-              run(*cmd,'/genprofile')
+              run(*link,*extra,*([] if i==1 else ['/genprofile']))
               ss=streams(pgd.read_bytes())
-              print("DB",name,[(i,len(v)) for i,v in ss.items() if len(v)])
-              print("INFO",name,ss[1][28:180])
-              if name=='bald': bs=ss
-              else:
-                  for i,v in ss.items():
-                      if v!=bs.get(i) and i:
-                          print('CHANGE',i,len(v),len(bs.get(i,b'')),v[:150],v[-60:])
-              run(str(work/'app.exe'))
-              p=sp.run([*link,'/useprofile'],capture_output=True)
-              print("USE",name,p.returncode,(p.stdout+p.stderr)[:900])
+              print("DIR",extra,[(k,len(v)) for k,v in ss.items() if v])
+              for k,v in ss.items():
+                  if k and v and (not i or k in [1,6,12] or k>15):
+                      print("DATA",i,k,len(v),v[:150].hex(),v[:120])
