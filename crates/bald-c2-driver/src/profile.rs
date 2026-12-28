@@ -1,5 +1,7 @@
 //! The MSVC instrumentation runtime reads two external symbols supplied
 //! by the linker. Keep them in a separate contribution, outside the iobj.
+mod history;
+
 use anyhow::{Context, Result, ensure};
 use bald_file_ranges::{FileRanges, Ranges};
 use bald_pdb_msf::msf::Reader;
@@ -31,30 +33,30 @@ fn header(file: &FileRanges, reader: &Reader<'_, FileRanges>, machine: u16) -> R
     Ok((start, info))
 }
 
-// Only skip pgomgr when we can establish there are no count files.
-// Limit the search in large build directories and defer matching to MSVC.
-fn may_have_counts(dir: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else { return true };
-    for (index, entry) in entries.enumerate() {
-        let Ok(entry) = entry else { return true };
-        if index >= 256 || Path::new(&entry.file_name()).extension().is_some_and(|e| e.eq_ignore_ascii_case("pgc")) {
-            return true;
-        }
-    }
-    false
-}
-
 // Check for merged data before C2 can open the database exclusively.
 pub fn merge(database: &Path, machine: u16) -> Result<()> {
+    merge_if_needed(database, machine).map(|_| ())
+}
+
+/// Validate the profile and report whether we invoked pgomgr.
+pub fn merge_if_needed(database: &Path, machine: u16) -> Result<bool> {
     ensure!(database.is_file(), "missing MSVC profile database {}", database.display());
     let dir = database.parent().context("missing MSVC profile directory")?;
-    if may_have_counts(dir) {
+    let open = || FileRanges::open(database).with_context(|| format!("reading {}", database.display()));
+    let file = open()?;
+    let reader = Reader::from_ranges(&file)?;
+    let (_, mut info) = header(&file, &reader, machine)?;
+    let needs_merge = history::all_merged(dir, &file, &reader, &info).is_none();
+    if needs_merge {
+        // pgomgr needs exclusive access and may rewrite the MSF directory.
+        drop(reader);
+        drop(file);
         merge_counts(dir, database, machine)?;
+        let file = open()?;
+        (_, info) = header(&file, &Reader::from_ranges(&file)?, machine)?;
     }
-    let file = FileRanges::open(database).with_context(|| format!("reading {}", database.display()))?;
-    let (_, info) = header(&file, &Reader::from_ranges(&file)?, machine)?;
     ensure!(info[19] & 0x10 == 0, "no execution counts merged into {}", database.display());
-    Ok(())
+    Ok(needs_merge)
 }
 
 fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
