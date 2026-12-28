@@ -31,14 +31,23 @@ theorem apart : Apart [stores inputs,[],[],[],stores (tail.pieces 144),
 example : (∃ v, (144,v) ∈ writers .tables) ∧ ∃ v, (192,v) ∈ writers .tables :=
   tail.nonempty (base := 144) (by decide) (by decide)
 
-example : (271,0) ∈ writers .tables := by decide
-example : (119,0) ∈ writers .headers := by decide
-example : (120,0) ∈ writers .inputs := by decide
+private theorem tableLast : (271,0) ∈ writers .tables := by
+  change (271,0) ∈ stores (tail.pieces 144)
+  exact List.mem_flatMap.mpr ⟨(208,tail.sections),
+    .tail _ (.tail _ (.tail _ List.mem_cons_self)),by decide⟩
+
+private theorem headerLast : (119,0) ∈ writers .headers := by
+  change (119,0) ∈ stores [(0,zeros 64),(64,zeros 56)]
+  exact List.mem_flatMap.mpr ⟨(64,zeros 56),.tail _ List.mem_cons_self,by decide⟩
+
+example : (271,0) ∈ writers .tables := tableLast
+example : (119,0) ∈ writers .headers := headerLast
+example : (120,0) ∈ writers .inputs := List.mem_cons_self
 
 /-- Dropping the last byte loses a real store, even though it is zero. -/
 theorem short : ¬ ({plan with size := 271} : Plan).Facts writers := by
   intro h
-  have bad := h.fits .tables (271,0) (by decide)
+  have bad := h.fits .tables (271,0) tableLast
   exact (Nat.lt_irrefl 271) bad
 
 /-- Moving symtab onto the final loaded text byte breaks Apart itself. -/
@@ -50,7 +59,7 @@ theorem collision : ¬ Apart [writers .inputs,stores (tail.pieces 127)] := by
 theorem headerCollision : ¬ Apart [stores (tail.pieces 119),writers .headers] := by
   intro h
   obtain ⟨v,m⟩ := (tail.nonempty (base := 119) (by decide) (by decide)).1
-  exact (List.pairwise_cons.mp h).1 _ List.mem_cons_self (119,v) m (119,0) (by decide) rfl
+  exact (List.pairwise_cons.mp h).1 _ List.mem_cons_self (119,v) m (119,0) headerLast rfl
 
 #print axioms apart
 #print axioms short
