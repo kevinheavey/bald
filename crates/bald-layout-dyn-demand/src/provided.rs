@@ -11,6 +11,9 @@ use rayon::iter::ParallelIterator;
 #[derive(Default)]
 pub struct Provided<'link> {
     names: Option<KeyedSet<&'link [u8]>>,
+    /// Created on the first empty indirect library. Until we gather the
+    /// names, only these kept libraries need a probe for each demand.
+    search: Option<Vec<DsoId>>,
     asked: usize,
 }
 
@@ -22,12 +25,19 @@ impl<'link> DemandState<'link> {
     /// Keep library `index`, which answers the demands for what it defines.
     pub fn keep_library(&mut self, par: &bald_par::Par, dsos: &[SharedObject<'link>], index: usize) -> bool {
         let dso = &dsos[index];
-        let new = self.used_dsos.insert(DsoId::from_usize_unchecked(index));
+        let id = DsoId::from_usize_unchecked(index);
+        let new = self.used_dsos.insert(id);
         if new {
-            self.kept.push(DsoId::from_usize_unchecked(index));
-        }
-        if new && let Some(names) = &mut self.provided.names {
-            names.extend(dso.defs.keys());
+            // An indirect library can keep its imports and dependencies
+            // even when filtering for weak definitions left it no exports.
+            if let Some(names) = &mut self.provided.names {
+                names.extend(dso.defs.keys());
+            } else if dso.indirect && dso.defs.is_empty() {
+                self.provided.search.get_or_insert_with(|| self.kept.clone());
+            } else if let Some(search) = &mut self.provided.search {
+                search.push(id);
+            }
+            self.kept.push(id);
         }
         let unresolved = &self.unresolved;
         let answers = |name: &[u8], symbol: &DsoSym<'_>| {
@@ -81,7 +91,11 @@ impl<'link> DemandState<'link> {
         self.provided.names.as_ref().map_or_else(
             || {
                 let defines = Definitions::provides(name);
-                self.used_dsos.iter().any(|id| defines(&dsos[id.index()].defs))
+                let hit = |id: &DsoId| defines(&dsos[id.index()].defs);
+                match &self.provided.search {
+                    Some(search) => search.iter().any(hit),
+                    None => self.used_dsos.iter().any(hit),
+                }
             },
             |names| names.contains(name),
         )
