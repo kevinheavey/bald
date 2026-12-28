@@ -5,7 +5,7 @@ use bald_elf_types::Arch;
 use bald_input_load::{InputContext, mmap_input};
 use bald_layout_dyn_common::needed::{Found, NeededLibraries};
 use bald_par::ParIteratorExt;
-use rayon::iter::ParallelIterator;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 use std::io::Write as _;
@@ -587,10 +587,26 @@ fn weak_providers<'link>(
     let wanted = |name: &[u8]| lengths.get(name.len()).copied().unwrap_or(false) && weak.contains(name);
     par.iter(libraries)
         .map_par(|par, &(library, _)| {
-            let defs: Vec<_> = (library.defs.par_iter(par))
-                .filter(|(name, _)| wanted(name))
-                .map(|(&name, &symbol)| (name, symbol))
-                .collect();
+            let defs: Vec<_> = if let Some(keys) = library.defs.key_slice() {
+                // In an exact, unedited library the keys are in walk order.
+                // Read the owning symbol only for a wanted key. A hash lookup
+                // could miss a listed key in a stale table.
+                par.iter(keys)
+                    .enumerate()
+                    .filter_map(|(at, &name)| {
+                        wanted(name).then(|| {
+                            let (_, index) = library.defs.key_at(at).expect("key in the same list");
+                            let symbol = *library.defs.record(index).expect("symbol of a listed key");
+                            (name, symbol)
+                        })
+                    })
+                    .collect()
+            } else {
+                (library.defs.par_iter(par))
+                    .filter(|(name, _)| wanted(name))
+                    .map(|(&name, &symbol)| (name, symbol))
+                    .collect()
+            };
             let mut provider = library.with_defs(defs.into_iter().collect());
             provider.indirect = true;
             provider.as_needed = true;
