@@ -411,7 +411,19 @@ impl Server {
 }
 
 /// The stream a PDB info stream (`info`) names `name`, if any.
-pub fn named_stream(info: &[u8], name: &[u8]) -> Result<Option<usize>> {
+pub fn named_stream(mut info: &[u8], name: &[u8]) -> Result<Option<usize>> {
+    for entry in read_named_streams(&mut info)? {
+        let (key, stream) = entry?;
+        if key == name {
+            return Ok(Some(stream as usize));
+        }
+    }
+    Ok(None)
+}
+
+/// Iterate the named-stream map and leave the format-specific feature words in the slice.
+pub fn read_named_streams<'a>(input: &mut &'a [u8]) -> Result<impl Iterator<Item = Result<(&'a [u8], u32)>>> {
+    let info = *input;
     let size = u32_at(info, 28)? as usize;
     let end = 32usize.checked_add(size).context("PDB named-stream strings size overflow")?;
     let strings = info.get(32..end).context("truncated PDB named-stream strings")?;
@@ -439,16 +451,13 @@ pub fn named_stream(info: &[u8], name: &[u8]) -> Result<Option<usize>> {
     );
     at += deleted * 4;
     ensure!(entries <= info.len().saturating_sub(at) / 8, "truncated PDB named-stream entries");
-    for _ in 0..entries {
-        let offset = u32_at(info, at)? as usize;
-        let stream = u32_at(info, at + 4)? as usize;
+    let (rows, rest) = info[at..].split_at(entries * 8);
+    *input = rest;
+    Ok(rows.as_chunks::<8>().0.iter().map(|row| {
+        let offset = u32_at(row, 0)? as usize;
         let end = cstring_end(strings, offset)?;
-        if &strings[offset..end - 1] == name {
-            return Ok(Some(stream));
-        }
-        at += 8;
-    }
-    Ok(None)
+        Ok((&strings[offset..end - 1], u32_at(row, 4)?))
+    }))
 }
 
 /// A TPI/IPI header's index range cannot size the record table beyond what

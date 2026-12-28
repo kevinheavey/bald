@@ -131,3 +131,32 @@ impl Options {
         Ok(options)
     }
 }
+
+/// The version 2 record has a byte size and offsets in UTF-16 code units.
+/// LINK compares the quoted training options and input spellings. It does
+/// not need the working directory or the list of resolved CRT libraries.
+pub fn link_info<'a>(
+    command_line: &'a [&'a str],
+    inputs: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<u8>, &'static str> {
+    // Keep explicit MSVC switches, omitting Bald's double-dash process
+    // controls. Supply the input spellings separately from the parsed link.
+    let options = command_line.iter().copied().filter(|arg| {
+        let Some(option) = arg.strip_prefix(['/', '-']) else { return false };
+        let key = option.split(':').next().unwrap_or_default();
+        !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+    let mut bytes = vec![0; 24];
+    bytes.extend("\0\"bald-pe.exe\"".encode_utf16().flat_map(u16::to_le_bytes));
+    for arg in options.chain(inputs) {
+        bytes.extend(b" \0\"\0");
+        bytes.extend(arg.encode_utf16().flat_map(u16::to_le_bytes));
+        bytes.extend(b"\"\0");
+    }
+    bytes.extend([0; 4]); // End of command and empty library list.
+    let size = u32::try_from(bytes.len()).map_err(|_| "MSVC training command too long")?;
+    for (slot, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip([size, 2, 12, 13, 0, size / 2 - 1]) {
+        *slot = word.to_le_bytes();
+    }
+    Ok(bytes)
+}

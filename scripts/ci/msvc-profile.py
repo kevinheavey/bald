@@ -95,6 +95,18 @@ def check(bald, arch, tools, env, work):
         training = work / "training.exe"
         if not pgd.isascii():
             shutil.copyfile(image, training)
+        # Give LINK the original Bald PGD and unmerged counts. Restore the
+        # training database so Bald has to perform its own merge below.
+        image.unlink()
+        report = run(tools / "link.exe", *flags, use)
+        if b"profiled functions" not in report or b"pgort" in image.read_bytes().lower():
+            raise RuntimeError(f"LINK did not optimize the Bald training profile: {report!r}")
+        check_count(pgd, 1)
+        run(image)
+        run(image, "cold", expected=1)
+        run(image, "a", "b", "c", expected=4)
+        image.unlink()
+        database.write_bytes(data)
         optimize(driver, use, "merge")
         image.unlink()
         optimize(driver, use, "reuse", hit=True)

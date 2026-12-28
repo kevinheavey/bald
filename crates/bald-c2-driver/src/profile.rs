@@ -2,6 +2,7 @@
 //! by the linker. Keep them in a separate contribution, outside the iobj.
 pub mod cache;
 mod history;
+mod linkinfo;
 
 use anyhow::{Context, Result, ensure};
 use bald_file_ranges::{FileRanges, Ranges};
@@ -23,7 +24,7 @@ pub fn check_path(database: &Path, other: &Path) -> Result<()> {
     Ok(())
 }
 
-fn header(file: &FileRanges, reader: &Reader<'_, FileRanges>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
+fn header<T: Ranges + ?Sized>(file: &T, reader: &Reader<'_, T>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
     let runs = reader.stream_runs(6).context("missing MSVC PGD info")?;
     let &[(start, INFO_SIZE)] = runs.as_slice() else { anyhow::bail!("invalid MSVC PGD info size") };
     let info = file.array::<INFO_SIZE>(start).context("truncated MSVC PGD info")?;
@@ -76,28 +77,45 @@ fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
     Ok(())
 }
 
-pub fn contribution(database: &Path, machine: u16, memory: [Option<u32>; 2]) -> Result<Vec<u8>> {
+pub fn contribution<'a>(
+    par: &bald_par::Par,
+    database: &Path,
+    machine: u16,
+    memory: [Option<u32>; 2],
+    command_line: Option<&'a [&'a str]>,
+    inputs: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<u8>> {
     let name = database.file_stem().and_then(|s| s.to_str()).context("missing MSVC profile name")?;
-    let patch = memory != [None, None];
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(patch)
-        .open(database)
-        .with_context(|| format!("opening {}", database.display()))?;
-    let file = FileRanges::new(file)?;
-    let reader = Reader::from_ranges(&file)?;
-    let (start, mut info) = header(&file, &reader, machine)?;
-    let counts = reader.stream_runs(9).context("missing MSVC PGD counter table")?;
-    if patch {
-        reader.unaliased().context("aliased MSVC PGD pages")?;
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        options.share_mode(1); // FILE_SHARE_READ
     }
+    let mut file =
+        options.read(true).write(true).open(database).with_context(|| format!("opening {}", database.display()))?;
+    // SAFETY: C2 has finished writing this training output. We own the
+    // PGD until publication and drop its mapping before any writes.
+    let map = unsafe { memmap2::Mmap::map(&file) }?;
+    let reader = Reader::new(&map)?;
+    let (start, mut info) = header(&map[..], &reader, machine)?;
+    let counts = reader.stream_runs(9).context("missing MSVC PGD counter table")?;
+    reader.unaliased().context("aliased MSVC PGD pages")?;
     // LINK stores MEMMIN and MEMMAX in both the database and the runtime record.
     let fields = [80, 284].into_iter().zip(memory).filter_map(|(offset, size)| size.map(|n| (offset, n.to_le_bytes())));
     for (offset, field) in fields.clone() {
         info[offset..offset + 4].copy_from_slice(&field);
     }
-    let mut file = file.into_inner();
     let bytes = object(info, &mut file, &counts, name, machine)?;
+    let update = linkinfo::plan(par, &reader, command_line.unwrap_or_default(), inputs)?;
+    drop(map);
+    if let Some((patch, size)) = update {
+        file.set_len(size as u64)?;
+        for (at, data) in patch.writes {
+            file.seek(SeekFrom::Start(at as u64))?;
+            file.write_all(&data)?;
+        }
+    }
     for (offset, field) in fields {
         file.seek(SeekFrom::Start((start + offset) as u64))?;
         file.write_all(&field)?;

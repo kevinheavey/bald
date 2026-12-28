@@ -1,12 +1,16 @@
 use bald_c2_driver::profile::{contribution, merge};
 use bald_pdb_msf::msf::Reader;
 use bald_pdb_msf_file::write::build_msf_with_block_size;
+use bald_pdb_type_server::type_server::named_stream;
 use std::fs;
 
 const X64: u16 = 0x8664;
 
 fn database(counts: usize) -> Vec<u8> {
     let mut streams = vec![Vec::new(); 10];
+    streams[0] = vec![0; 32]; // C2 leaves its previous MSF directory here.
+    streams[1] = bald_pdb_model::info_stream([8; 16], &[("/pogo/header".into(), 6)]).unwrap();
+    streams[1].extend_from_slice(&12345u32.to_le_bytes()); // Preserve unknown feature words.
     let mut info = vec![0; 288];
     info[..8].copy_from_slice(b"POGO,\0\0\0");
     info[12..14].copy_from_slice(&X64.to_le_bytes());
@@ -23,12 +27,78 @@ fn training_patches_only_requested_fields_and_keeps_the_utf8_stem() {
     let mut expected = database(640);
     fs::write(&path, &expected).unwrap();
     let start = Reader::new(&expected).unwrap().stream_runs(6).unwrap()[0].0;
-    let object = contribution(&path, X64, [None, Some(987654)]).unwrap();
+    let object = bald_test_support_par::par(|par| {
+        contribution(
+            par,
+            &path,
+            X64,
+            [None, Some(987654)],
+            Some(&["--flavor", "lld-link", "/opt:ref", "a b🍋.obj"]),
+            ["a b🍋.obj"],
+        )
+    })
+    .unwrap();
     expected[start + 284..start + 288].copy_from_slice(&987654u32.to_le_bytes());
-    assert_eq!(fs::read(path).unwrap(), expected);
+    let actual = fs::read(path).unwrap();
+    let reader = Reader::new(&actual).unwrap();
+    bald_test_support_par::par(|par| {
+        let original = Reader::new(&expected).unwrap();
+        let stream = |i| reader.stream(par, i).unwrap().unwrap();
+        assert!(stream(0).is_empty());
+        let old_directory_page = original.stream_runs(0).unwrap()[0].0 / 512;
+        for map in [512, 1024] {
+            assert_ne!(actual[map + old_directory_page / 8] & (1 << (old_directory_page % 8)), 0);
+        }
+        let info = stream(1);
+        assert_eq!(&info[..28], &original.stream(par, 1).unwrap().unwrap()[..28]);
+        assert!(info.ends_with(&12345u32.to_le_bytes()));
+        assert_eq!(named_stream(&info, b"/pogo/header").unwrap(), Some(6));
+        let link = stream(named_stream(&info, b"/pogo/linkinfo").unwrap().unwrap());
+        assert_eq!(u32::from_le_bytes(link[..4].try_into().unwrap()) as usize, link.len());
+        assert_eq!(link[4..8], 2u32.to_le_bytes());
+        let words = link[..24].as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect::<Vec<_>>();
+        assert_eq!(&words[2..6], &[12, 13, 0, words[0] / 2 - 1]);
+        assert_eq!(
+            link[24..],
+            "\0\"bald-pe.exe\" \"/opt:ref\" \"a b🍋.obj\"\0\0"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>()
+        );
+        for index in [6, 9] {
+            assert_eq!(reader.stream(par, index).unwrap(), original.stream(par, index).unwrap());
+        }
+    });
     assert_eq!(&object[60 + 284..60 + 288], &987654u32.to_le_bytes());
     assert_eq!(&object[60 + 296..60 + 936], &[7; 640]);
     assert!(object[60 + 936..].starts_with("café 東京🍋\0".as_bytes()));
+}
+
+#[test]
+fn linkinfo_does_not_grow_on_repeated_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.pgd");
+    fs::write(&path, database(640)).unwrap();
+    bald_test_support_par::par(|par| {
+        contribution(par, &path, X64, [None; 2], None, []).unwrap();
+        let before = fs::read(&path).unwrap();
+        contribution(par, &path, X64, [None; 2], None, []).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+    });
+}
+
+#[test]
+fn malformed_named_stream_map_does_not_publish_partial_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.pgd");
+    let mut data = database(640);
+    let start = Reader::new(&data).unwrap().stream_runs(1).unwrap()[0].0;
+    data[start + 28..start + 32].copy_from_slice(&u32::MAX.to_le_bytes());
+    fs::write(&path, &data).unwrap();
+    bald_test_support_par::par(|par| {
+        assert!(contribution(par, &path, X64, [Some(4096), None], None, []).is_err());
+    });
+    assert_eq!(fs::read(&path).unwrap(), data);
 }
 
 #[test]
@@ -52,14 +122,16 @@ fn invalid_or_aliased_tables_do_not_modify_the_database() {
     for counts in [512, 640] {
         let mut data = database(counts);
         if counts == 640 {
-            // Two nonempty streams. Alias the first counter page to the info page.
+            // Skip the old directory and name map, then alias the counters to the header.
             let word = |i| u32::from_le_bytes(data[i..i + 4].try_into().unwrap()) as usize;
             let directory = word(word(52) * 512) * 512;
-            let first = directory + 4 + 10 * 4;
+            let first = directory + 4 + 10 * 4 + 8;
             data.copy_within(first..first + 4, first + 4);
         }
         fs::write(&path, &data).unwrap();
-        let error = contribution(&path, X64, [Some(1234), None]).unwrap_err().to_string();
+        let error = bald_test_support_par::par(|par| contribution(par, &path, X64, [Some(1234), None], None, []))
+            .unwrap_err()
+            .to_string();
         assert!(error.contains(if counts == 640 { "aliased" } else { "counter table" }), "{error}");
         assert_eq!(fs::read(&path).unwrap(), data);
     }

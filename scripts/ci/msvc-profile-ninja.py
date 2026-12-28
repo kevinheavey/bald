@@ -35,6 +35,15 @@ def check(root, bald, tools, runtime, env):
         return log
 
     link("/ltcg", "/genprofile")
+    # Exercise LINK on a real C++ training database before Bald uses it.
+    pgd = ninja / "ninja.pgd"
+    original_pgd = pgd.read_bytes()
+    image.unlink()
+    report = run(ninja, [tools / "link.exe", *driver[3:], "/ltcg", "/useprofile"], env)
+    if b"profiled functions" not in report:
+        raise RuntimeError(f"LINK did not apply the Ninja profile: {report!r}")
+    verify(image)
+    pgd.write_bytes(original_pgd)
     reused = b"Bald reused the unchanged MSVC LTCG object"
     for ltcg in ("/ltcg", "/ltcg:incremental"):
         log = link(ltcg, "/useprofile")
