@@ -151,6 +151,7 @@ fn generate<'a>(
     // BC25 and LINK need the IPDB to identify compilands. Automatic full
     // codegen supplies section owners directly, including for /DEBUG.
     let incremental = pe.msvc_incremental_codegen || (pe.debug && link.is_some());
+    let direct_profile = pe.direct_profile(request.output());
     let (mut manifest, mut command) = if direct {
         let mut graph =
             Manifest::new(machine, request.common.shared, request.gc_sections && !pe.msvc_ltcg_off, incremental);
@@ -158,9 +159,9 @@ fn generate<'a>(
             // Keep explicit /LTCGOUT objects usable for later debug links.
             let omit_types = !pe.debug && pe.msvc_ltcg_out.is_none();
             graph.automatic(!pe.no_default_libraries, omit_types);
-            if let Some((profile, database)) = pe.direct_profile(request.output()) {
+            if let Some((profile, database)) = &direct_profile {
                 ensure!(matches!(machine, X64 | X86 | ARM64), "unsupported MSVC PGO machine");
-                let path = std::path::absolute(&database)?;
+                let path = std::path::absolute(database)?;
                 let check = |other: &Path| bald_c2_driver::profile::check_path(&path, other);
                 check(request.output())?;
                 for out in [&pe.msvc_ltcg_out, &pe.pdb, &pe.out_implib, &pe.map].into_iter().flatten() {
@@ -170,7 +171,7 @@ fn generate<'a>(
                     check(context.resolve(input).as_ref())?;
                 }
                 if !profile.mode.training() {
-                    bald_c2_driver::profile::merge(par, &path, machine)?;
+                    bald_c2_driver::profile::merge(&path, machine)?;
                 }
                 graph.profile(profile.mode.tag(), &path)?;
             }
@@ -463,10 +464,10 @@ fn generate<'a>(
     paths.truncate(slot);
     datas.truncate(slot);
     modes.truncate(slot);
-    if let Some((profile, db)) = pe.direct_profile(request.output())
+    if let Some((profile, db)) = direct_profile
         && profile.mode.training()
     {
-        let runtime = bald_c2_driver::profile::contribution(par, &db, machine, profile.memory)?;
+        let runtime = bald_c2_driver::profile::contribution(&db, machine, profile.memory)?;
         paths.push(request.output().with_extension("pgort.obj"));
         datas.push(context.storage().retain(runtime).as_slice());
         modes.push(InputMode::default());

@@ -512,12 +512,16 @@ pub(super) fn generate(
     // The CRT's selected operator new carries /ThrowingNew. A user
     // replacement or nothrownew.obj must not inherit this assumption.
     let throwing = wide("-ThrowingNew")?;
-    let mut args = vec![arg.as_ptr()];
-    if graph.throwing_new {
-        args.push(throwing.as_ptr());
-    }
     let profile = profile::options(inputs.profile.as_ref())?;
-    args.extend(profile.iter().map(|option| option.as_ptr()));
+    // Two standard arguments, the PGD path and up to four probe switches.
+    let mut args = [std::ptr::null(); 7];
+    args[0] = arg.as_ptr();
+    args[1] = throwing.as_ptr();
+    let start = 1 + usize::from(graph.throwing_new);
+    let args = &mut args[..start + profile.len()];
+    for (slot, option) in args[start..].iter_mut().zip(&profile) {
+        *slot = option.as_ptr();
+    }
     let (mut code, mut data, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
     phase("pe-c2-load");
     call!(*generator,15,args.len() as u32=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,
