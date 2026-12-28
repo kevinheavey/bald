@@ -16,14 +16,17 @@ set_option maxRecDepth 10000
 set_option maxHeartbeats 2000000
 
 private theorem inputs : Regular sample (2^21) (2^20) := by
-  unfold sample a b
-  rw [one_is, two_is]
-  constructor <;> decide +kernel
+  constructor
+  · rw [← Array.all_toList]
+    change [a, b].all (regular · (2^21) (2^20)) = true
+    simp only [List.all_cons, regular, a, b, one_size, two_size]
+    decide +kernel
+  · decide +kernel
+  · decide +kernel
 
 private theorem size : bytes sample = 1104 := by
-  unfold sample a b
-  rw [one_is, two_is]
-  decide +kernel
+  change one.size + (two.size + 0) = 1104
+  rw [one_size, two_size]
 
 /-- The three one-byte sections each have alignment one. -/
 theorem plain :
@@ -46,13 +49,11 @@ example : within {sample with atoms := #[⟨0,{a.sections[1]! with size := 2}⟩
 
 -- File bytes alone cannot protect against either of these two changes.
 example : regular {a with sections := #[{a.sections[3]! with size := 2^21 + 1}]} (2^21) (2^20) = false := by
-  unfold a
-  rw [one_is]
+  simp only [regular, a, one_size]
   decide +kernel
 
 example : regular {b with sections := #[{b.sections[2]! with align := 2^21}]} (2^21) (2^20) = false := by
-  unfold b
-  rw [two_is]
+  simp only [regular, b, two_size]
   decide +kernel
 
 example : ¬ Regular {sample with atoms := #[sample.atoms[0]!,sample.atoms[0]!]} (2^21) (2^20) := by

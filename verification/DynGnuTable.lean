@@ -54,7 +54,7 @@ theorem below_zero : below buckets hashes 0 = 0 := by cases hashes <;> simp [bel
 
 theorem below_all (some_ : 0 < buckets) : below buckets hashes buckets = hashes.length := by
   unfold below
-  congr 1
+  apply congrArg List.length
   induction hashes with
   | nil => rfl
   | cons x xs ih => simp only [List.takeWhile_cons,Nat.mod_lt x some_,decide_true,ite_true,ih]
@@ -287,7 +287,7 @@ theorem read {b : ByteArray} {ss : List Segment} {p off buckets first filters : 
   have mask : filters &&& (filters-1) = 0 := by rw [pow,Nat.and_two_pow_sub_one_eq_mod,Nat.mod_self]
   have m16 := shorter (m := 16) mapped (by omega)
   have mhead := shorter (m := 16+8*filters+4*buckets) mapped (by omega)
-  have same (n : Nat) : Elf.number b (off+16+8*filters+4*n) 4 = Elf.number b (off+(16+8*filters+4*n)) 4 := by congr 1; omega
+  have same (n : Nat) : Elf.number b (off+16+8*filters+4*n) 4 = Elf.number b (off+(16+8*filters+4*n)) 4 := by simp only [Nat.add_assoc]
   let heads := ((List.range buckets).map fun i => Elf.number b (off+16+8*filters+4*i) 4).toArray
   let bloom := ((List.range filters).map fun i => Elf.number b (off+16+8*i) 8).toArray
   have heads_ (i : Nat) (lt : i < buckets) : heads.getD i 0 = Elf.number b (off+(16+8*filters+4*i)) 4 := by rw [← same]; exact entry _ _ _ lt

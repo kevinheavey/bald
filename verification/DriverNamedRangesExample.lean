@@ -72,7 +72,7 @@ theorem ordinary (base start stop : Nat) : Ordinary (result base start stop) min
     obtain ⟨_,rfl⟩ := only a
     change s ∈ [first,last] at m
     simp only [List.mem_cons,List.not_mem_nil,or_false] at m
-    rcases m with rfl|rfl <;> decide_cbv
+    rcases m with rfl|rfl <;> decide +kernel
   · intro k r a _ s m
     obtain ⟨rfl,rfl⟩ := only a
     change s ∈ [first,last] at m
@@ -98,6 +98,11 @@ def matchesFile (o : Readback) : Bool :=
   let l := result o.base o.start o.stop
   o.size == room.size && l.ranges && l.named input && o.lowWord == o.start && o.highWord == o.stop
 
+private theorem named_iff (base start stop : Nat) :
+    (result base start stop).named input = true ↔ start = base ∧ stop = base + 12 :=
+  paired (ordinary base start stop) (k := 0) (r := room) (p := place base)
+    rfl rfl (by change 12 ≠ 0; decide) rfl rfl
+
 /-- Derive the observed endpoints from the actual name check. No comparison
 against an expected absolute symbol address is built into matchesFile. -/
 theorem endpoints (o : Readback) (ok : matchesFile o = true) :
@@ -108,10 +113,7 @@ theorem endpoints (o : Readback) (ok : matchesFile o = true) :
   simp only [matchesFile,Bool.and_eq_true,beq_iff_eq] at ok
   obtain ⟨⟨⟨⟨size,_⟩,names⟩,lo⟩,hi⟩ := ok
   have h := ordinary o.base o.start o.stop
-  obtain ⟨start,stop⟩ := (paired h (x := input) (k := 0) (r := room) (p := place o.base)
-    rfl rfl (by change 12 ≠ 0; decide) (start := o.start) (stop := o.stop) rfl rfl).mp names
-  change o.start = o.base at start
-  change o.stop = o.base + 12 at stop
+  obtain ⟨start,stop⟩ := (named_iff ..).mp names
   refine ⟨((bounds h (k := 0) (r := room) (p := place o.base) rfl (by decide) rfl
     (by change 12 ≠ 0; decide) _ _).1).mpr ⟨start,stop⟩,start,?_,lo.trans start,?_⟩
   · change o.stop = o.base + 8 + 4
@@ -119,14 +121,18 @@ theorem endpoints (o : Readback) (ok : matchesFile o = true) :
   · rw [size]; exact hi.trans stop
 
 theorem nonempty : (result 0x202000 0x202000 0x20200c).ranges = true ∧
-    matchesFile ⟨0x202000,12,0x202000,0x20200c,0x202000,0x20200c⟩ = true :=
-  ⟨ranges (ordinary ..),by decide_cbv⟩
+    matchesFile ⟨0x202000,12,0x202000,0x20200c,0x202000,0x20200c⟩ = true := by
+  have h := ranges (ordinary 0x202000 0x202000 0x20200c)
+  exact ⟨h, by simp only [matchesFile, Bool.and_eq_true, h, named_iff]; decide⟩
 
 -- A stop computed without alignment, an incorrect base, a stale relocated
 -- pointer and a misplaced second piece each fail independently.
-example : (result 100 100 107).named input = false := by decide_cbv
-example : (result 100 101 112).named input = false := by decide_cbv
-example : matchesFile ⟨100,12,100,112,100,111⟩ = false := by decide_cbv
+example : (result 100 100 107).named input = false := by
+  rw [Bool.eq_false_iff, ne_eq, named_iff]; decide
+example : (result 100 101 112).named input = false := by
+  rw [Bool.eq_false_iff, ne_eq, named_iff]; decide
+example : matchesFile ⟨100,12,100,112,100,111⟩ = false := by
+  unfold matchesFile; exact Bool.and_eq_false_iff.mpr (.inr (by decide))
 example : { result 100 100 112 with pieces := [first,{last with offset := 7}] }.ranges = false := by decide_cbv
 
 def observe (b : ByteArray) : Except String Readback := do

@@ -8,14 +8,12 @@ open Relr.Elf Relr.Elf.Objects LinkObjects
 /-- The sections of a file are numbered from 0, and their contents lie in it. -/
 theorem read_shape {b : ByteArray} {f : FileInfo} (ok : readInfoAs 8 1 b = .ok f) : (∀ (i : Nat) (s : Section), f.sections[i]? = some s → s.index = i) ∧
     ∀ s ∈ f.sections.toList, s.index ≠ 0 → s.kind ≠ 8 → s.start + s.size ≤ b.size := by
-  unfold readInfoAs readInfoFor at ok
-  dsimp only at ok
   obtain ⟨_,_,ok⟩ := bind_read ok
   obtain ⟨_,_,ok⟩ := bind_read ok
-  generalize all : Array.map _ (Array.mk (List.range _)) = sections at ok
+  generalize all : Array.map _ (List.toArray (List.range _)) = sections at ok
   have same : f.sections = sections ∧ ∀ s ∈ sections.toList, s.index ≠ 0 → s.kind ≠ 8 → s.start + s.size ≤ b.size := by
     clear all
-    simp only [beq_self_eq_true,ite_true,pure,Except.pure] at ok
+    rw [ite_eq_left (show ((1 : Nat) == 1) = true from rfl)] at ok
     obtain ⟨_,extents,ok⟩ := bind_read ok
     refine ⟨?_,fun s ms some_ loaded => ?_⟩
     · split at ok
@@ -168,13 +166,20 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     · split at ran
       · exact .inl (Except.ok.inj ran).symm
       · cases ran
+  -- Only the selected edit matters. Keep the continuations opaque when splitting.
+  have branch {p : Prop} [Decidable p] {x y : LinkFinish.Edit (Option ByteArray)} {u : LinkFinish.Inputs}
+      (ran : (if p then x else y).run u = .ok (new,t)) :
+      x.run u = .ok (new,t) ∨ y.run u = .ok (new,t) := by
+    split at ran
+    · exact .inl ran
+    · exact .inr ran
   unfold LinkFinish.Options.object at ok
-  split at ok
+  rcases branch ok with ok | ok
   · obtain ⟨r,_,first,ok⟩ := step ok
     obtain ⟨_,_,_,ok⟩ := step ok
     rw [← last ok]
     exact plain (lift first)
-  split at ok
+  rcases branch ok with ok | ok
   · exact .inl (last ok).symm
   obtain ⟨_,_,_,ok⟩ := step ok
   split at ok
@@ -183,8 +188,8 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
   obtain ⟨_,_,_,ok⟩ := step ok
   obtain ⟨_,_,_,ok⟩ := step ok
   dsimp only at ok
-  split at ok
-  · split at ok
+  rcases branch ok with ok | ok
+  · rcases branch ok with ok | ok
     · exact .inl (last ok).symm
     · exact .inr (one (lift ok))
   · obtain ⟨_,_,_,ok⟩ := step ok

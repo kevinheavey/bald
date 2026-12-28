@@ -11,16 +11,17 @@ set_option cbv.maxSteps 100000000
 
 open SystemExample (step)
 theorem no_frames : image.layout.parts[".eh_frame"]? = none := by cbv
-theorem no_entries : (image.entries ++ image.jumps).toList = [] := by decide_cbv
-theorem no_row_of : image.tables.rowOf = {} := by cbv
+theorem no_entries : (image.entries ++ image.jumps).toList = [] := by kernel_rfl
+theorem no_row_of : image.tables.rowOf = {} := by rfl
 theorem no_rows : image.tables.rowOf.toList = [] := by rw [no_row_of]; exact Std.HashMap.toList_empty
 theorem no_sites : view.sites.size = 0 := by
   unfold view; exact Std.HashMap.size_emptyWithCapacity
-theorem no_sites_of : view.entries.length = 0 := by decide_cbv
-theorem no_relocs : image.entries.size + image.jumps.size = 0 := by decide_cbv
-theorem no_spans : view.spans file = #[] := by cbv
-theorem no_exports : SystemLink.exported image.plan.options image.plan.link = [] := by cbv
-theorem no_defined : ∀ row ∈ image.tables.rows.toList, row.defined = false := by decide_cbv
+theorem no_sites_of : view.entries.length = 0 := by rfl
+theorem no_relocs : image.entries.size + image.jumps.size = 0 := by
+  simpa using congrArg List.length no_entries
+theorem no_spans : view.spans file = #[] := by kernel_rfl
+theorem no_exports : SystemLink.exported image.plan.options image.plan.link = [] := by rfl
+theorem no_defined : ∀ row ∈ image.tables.rows.toList, row.defined = false := by decide +kernel
 theorem nothing_near (a n : Nat) : SystemLink.Compare.beside (view.spans file) a n = [] := by
   rw [no_spans]; unfold SystemLink.Compare.beside; simp
 /-- The bytes of each section are in the file. -/
@@ -34,7 +35,7 @@ noncomputable def kept (i : Nat) : Bool :=
 theorem all_kept : ∀ i ∈ List.range image.plan.atoms.size, kept i = true := by decide_cbv
 evaluated fields : List SystemLink.Image.Field := image.fields.toList
 theorem audited : (image.audit file).toOption.isSome = true := by
-  have m : image.machine = .x86 := by decide_cbv
+  have m : image.machine = .x86 := by rfl
   unfold SystemLink.Image.audit
   split
   · rename_i e h; rw [m] at h; cases views.symm.trans h
@@ -42,19 +43,20 @@ theorem audited : (image.audit file).toOption.isSome = true := by
     have same : v = view := by rw [m] at h; exact Except.ok.inj (h.symm.trans views)
     subst same
     repeat refine step (by first
-      | decide_cbv
-      | rw [fields_is]; unfold fields; simp <;> first
-        | decide_cbv
-        | exact ⟨by decide_cbv,4099,by decide_cbv,by decide_cbv⟩
-        | exact fun h => absurd h (by decide_cbv)
+      | decide +kernel
+      | exact ⟨no_sites_of.trans no_relocs.symm,no_sites.trans no_sites_of.symm⟩
       | exact fun f mem => absurd mem (by rw [no_frames]; simp)
       | exact fun e mem => absurd mem (by rw [no_entries]; simp)
       | exact fun r mem => absurd mem (by rw [no_rows]; simp)
       | exact fun s _ w mem => absurd mem (by rw [nothing_near]; simp)
       | exact fun s _ _ w mem => absurd mem (by rw [nothing_near]; simp)
       | exact ⟨fun k mem => absurd mem (by rw [no_exports]; simp),fun row mem d => absurd d (by rw [no_defined row mem]; simp)⟩
+      | decide_cbv
+      | rw [fields_is]; unfold fields; simp <;> first
+        | decide_cbv
+        | exact ⟨by decide_cbv,4099,by decide_cbv,by decide_cbv⟩
+        | exact fun h => absurd h (by decide_cbv)
       | exact fun h => absurd h (by decide_cbv)
-      | exact ⟨no_sites_of.trans no_relocs.symm,no_sites.trans no_sites_of.symm⟩
       | exact fun i mem => by
           have k := all_kept i mem
           unfold kept at k

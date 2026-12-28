@@ -173,107 +173,107 @@ theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : 
       simp only [Option.all_some,beq_iff_eq] at one ⊢
       rw [number_,one]
   refine known hs' (known ha' ?_)
-  cases hdef : c.link.definition k
-  all_goals
-    simp only [shown,hdef] at name binding kind size_ moves value stands ⊢
-    refine step ?_ (step versioned (step ?_ (known hp' (step ?_ ?_))))
-    · rw [defined,name,tag]; simp
-    · rw [binding,look]; simp
-    · rw [← kind] at moves
-      revert moves
-      rw [show (c.view.kind != 2) = !(c.view.kind == 2) from rfl,show (place != 65521) = !(place == 65521) from rfl]
-      generalize (c.view.kind == 2) = x
-      generalize (info % 16 == 6) = y
-      generalize (place == 65521) = z
-      cases c.place k <;> dsimp only <;> revert x y z <;> decide
-    have kinds : c.indirect k = true → entered = false → info % 16 = 10 := by
-      intro indirect no
-      obtain ⟨g,n,off,at_,-,-⟩ := code indirect
-      simp only [Case.indirect,Bool.and_eq_true,beq_iff_eq] at indirect
-      have := indirect.1
-      simp only [Plan.kind,Plan.libraryRow,show c.plan.place k = .inside g n off from at_,show c.plan.link.definition k = _ from hdef] at this
-      simp only [kind,no,Bool.false_eq_true,ite_false]
-      first | exact this | cases this
-    split
-    · rename_i resolver
-      simp only [Bool.and_eq_true,beq_iff_eq] at resolver
-      obtain ⟨g,n,off,at_,thread,whole⟩ := code resolver.1
-      have no : entered = false := by
-        cases entered with
+  -- Keep the projections of shown intact until the indirect symbol case.
+  dsimp only at name binding kind size_ moves value stands ⊢
+  refine step ?_ (step versioned (step ?_ (known hp' (step ?_ ?_))))
+  · rw [defined,name,tag]; simp; rfl
+  · rw [binding,look]; simp; rfl
+  · rw [← kind] at moves
+    revert moves
+    rw [show (c.view.kind != 2) = !(c.view.kind == 2) from rfl,show (place != 65521) = !(place == 65521) from rfl]
+    generalize (c.view.kind == 2) = x
+    generalize (info % 16 == 6) = y
+    generalize (place == 65521) = z
+    cases c.place k <;> dsimp only <;> revert x y z <;> decide
+  have kinds : c.indirect k = true → entered = false → info % 16 = 10 := by
+    intro indirect no
+    obtain ⟨g,n,off,at_,-,-⟩ := code indirect
+    simp only [Case.indirect,Bool.and_eq_true,beq_iff_eq] at indirect
+    have := indirect.1
+    cases hdef : c.link.definition k <;>
+      simp only [Plan.kind,Plan.libraryRow,show c.plan.place k = .inside g n off from at_,
+        show c.plan.link.definition k = _ from hdef] at this
+    all_goals simp only [kind,no,Bool.false_eq_true,ite_false,shown,hdef]
+    all_goals first | exact this | cases this
+  split
+  · rename_i resolver
+    simp only [Bool.and_eq_true,beq_iff_eq] at resolver
+    obtain ⟨g,n,off,at_,thread,whole⟩ := code resolver.1
+    have no : entered = false := by
+      cases entered with
+      | false => rfl
+      | true => rw [resolver.2] at kind; cases kind
+    subst no
+    simp only [worth,threadLocal,at_,thread,home?,whole,Bool.false_eq_true,ite_false] at worth_
+    simp only [at_,worth_,value,pure,Option.getD_some,beq_self_eq_true]
+  rename_i plain
+  refine step (Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨size_,?_⟩))) ?_
+  · cases entered with
+    | true => simp [kind,own rfl]
+    | false => simp [kind]; exact .inl rfl
+  · have plain' : entered = true ∨ c.indirect k = false := by
+      cases e : entered with
+      | true => exact .inl rfl
+      | false =>
+        right
+        cases indirect : c.indirect k with
         | false => rfl
-        | true => rw [resolver.2] at kind; cases kind
-      subst no
-      simp only [worth,threadLocal,at_,thread,home?,whole,Bool.false_eq_true,ite_false] at worth_
-      simp only [at_,worth_,value,pure,Option.getD_some,beq_self_eq_true]
-    rename_i plain
-    refine step (Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨size_,?_⟩))) ?_
-    · cases entered with
-      | true => simp [kind,own rfl]
-      | false => simp [kind]
-    · have plain' : entered = true ∨ c.indirect k = false := by
+        | true => simp [indirect,kinds indirect e] at plain
+    cases at_ : c.place k with
+    | missing => simp [worth,threadLocal,home?,at_] at worth_
+    | shared l i => simp [worth,threadLocal,home?,at_] at worth_
+    | absolute a =>
+      have no : entered = false := by
         cases e : entered with
-        | true => exact .inl rfl
-        | false =>
-          right
-          cases indirect : c.indirect k with
-          | false => rfl
-          | true => simp [indirect,kinds indirect e] at plain
-      cases at_ : c.place k with
-      | missing => simp [worth,threadLocal,home?,at_] at worth_
-      | shared l i => simp [worth,threadLocal,home?,at_] at worth_
-      | absolute a =>
+        | false => rfl
+        | true => obtain ⟨g,n,off,no,-⟩ := code (own e); rw [no] at at_; cases at_
+      simp only [worth,threadLocal,home?,at_,no,Bool.false_eq_true,ite_false,Option.some.injEq] at worth_
+      simp [value,worth_]
+    | layout m =>
+      have no : entered = false := by
+        cases e : entered with
+        | false => rfl
+        | true => obtain ⟨g,n,off,no,-⟩ := code (own e); rw [no] at at_; cases at_
+      simp only [worth,threadLocal,home?,at_,no,Bool.false_eq_true,ite_false] at worth_
+      simp [value,worth_]
+    | inside g n off =>
+      dsimp only
+      cases thread : c.link.source.files[g]!.sections[n]!.tls with
+      | true =>
         have no : entered = false := by
           cases e : entered with
           | false => rfl
-          | true => obtain ⟨g,n,off,no,-⟩ := code (own e); rw [no] at at_; cases at_
-        simp only [worth,threadLocal,home?,at_,no,Bool.false_eq_true,ite_false,Option.some.injEq] at worth_
-        simp [value,worth_]
-      | layout m =>
-        have no : entered = false := by
-          cases e : entered with
-          | false => rfl
-          | true => obtain ⟨g,n,off,no,-⟩ := code (own e); rw [no] at at_; cases at_
-        simp only [worth,threadLocal,home?,at_,no,Bool.false_eq_true,ite_false] at worth_
-        simp [value,worth_]
-      | inside g n off =>
-        dsimp only
-        cases thread : c.link.source.files[g]!.sections[n]!.tls with
-        | true =>
-          have no : entered = false := by
-            cases e : entered with
-            | false => rfl
-            | true => obtain ⟨g',n',off',at',no,-⟩ := code (own e); rw [at_] at at'; cases at'; rw [thread] at no; cases no
-          simp only [worth,threadLocal,at_,thread,no,Bool.false_eq_true,ite_false,ite_true] at worth_
-          obtain ⟨a,there,inside_⟩ := Option.bind_eq_some_iff.mp worth_
-          obtain ⟨t,block,inside_⟩ := Option.bind_eq_some_iff.mp inside_
-          split at inside_
-          case isFalse => cases inside_
-          rename_i after
-          cases inside_
-          have whole : mergeable c.link.source.files[g]!.sections[n]! = false := threads k g n off at_ thread
-          simp only [home?,at_,whole,Bool.false_eq_true,ite_false] at there
-          simp only [ite_true,pure,Option.getD_some,block,Option.any_some,there,value,beq_iff_eq,Option.some.injEq]
-          omega
-        | false =>
-          simp only [Bool.false_eq_true,ite_false]
-          by_cases either : entered = true ∨ c.merged k = true
-          · have : (mergeable c.link.source.files[g]!.sections[n]! || c.indirect k) = true := by
-              rcases either with e | e
-              · rw [own e,Bool.or_true]
-              · simp only [merged,at_,thread,Bool.not_false,Bool.true_and] at e
-                rw [e,Bool.true_or]
-            rw [this]
-            simp only [ite_true,pure,Option.getD_some]
-            rw [value]
-            exact stands either
-          · have no : entered = false := by simpa using fun e => either (.inl e)
-            have whole : mergeable c.link.source.files[g]!.sections[n]! = false := by
-              have := fun e => either (.inr e)
-              simpa [merged,at_,thread] using this
-            have direct : c.indirect k = false := plain'.resolve_left (by simp [no])
-            simp only [worth,threadLocal,home?,at_,thread,no,whole,Bool.false_eq_true,ite_false] at worth_
-            simp [whole,direct,worth_,value]
-
+          | true => obtain ⟨g',n',off',at',no,-⟩ := code (own e); rw [at_] at at'; cases at'; rw [thread] at no; cases no
+        simp only [worth,threadLocal,at_,thread,no,Bool.false_eq_true,ite_false,ite_true] at worth_
+        obtain ⟨a,there,inside_⟩ := Option.bind_eq_some_iff.mp worth_
+        obtain ⟨t,block,inside_⟩ := Option.bind_eq_some_iff.mp inside_
+        split at inside_
+        case isFalse => cases inside_
+        rename_i after
+        cases inside_
+        have whole : mergeable c.link.source.files[g]!.sections[n]! = false := threads k g n off at_ thread
+        simp only [home?,at_,whole,Bool.false_eq_true,ite_false] at there
+        simp only [ite_true,pure,Option.getD_some,block,Option.any_some,there,value,beq_iff_eq,Option.some.injEq]
+        omega
+      | false =>
+        simp only [Bool.false_eq_true,ite_false]
+        by_cases either : entered = true ∨ c.merged k = true
+        · have : (mergeable c.link.source.files[g]!.sections[n]! || c.indirect k) = true := by
+            rcases either with e | e
+            · rw [own e,Bool.or_true]
+            · simp only [merged,at_,thread,Bool.not_false,Bool.true_and] at e
+              rw [e,Bool.true_or]
+          rw [this]
+          simp only [ite_true,pure,Option.getD_some]
+          rw [value]
+          exact stands either
+        · have no : entered = false := by simpa using fun e => either (.inl e)
+          have whole : mergeable c.link.source.files[g]!.sections[n]! = false := by
+            have := fun e => either (.inr e)
+            simpa [merged,at_,thread] using this
+          have direct : c.indirect k = false := plain'.resolve_left (by simp [no])
+          simp only [worth,threadLocal,home?,at_,thread,no,whole,Bool.false_eq_true,ite_false] at worth_
+          simp [whole,direct,worth_,value]
 /-- The stage gets each exported name from the selection, with a value from the layout. -/
 structure Exported (c : Case) (w : Wanted) (r : Rows) : Prop where
   each : ∀ k ∈ exported c.options c.link, ∃ (i : Nat) (o : Offer) (row : Nat) (entered : Bool), w.offers[i]? = some o ∧ r.offers[i]? = some row ∧ c.places.row[k]? = some row ∧
@@ -526,8 +526,7 @@ theorem requests_of (says : w.Says r c.tables) (count : r.count = c.places.count
   unfold requests
   cases loaded : c.loaded with
   | false =>
-    simp only [Bool.not_false,ite_true,List.all_eq_true]
-    intro e mem
+    refine List.all_eq_true.mpr fun e mem => ?_
     split
     · rename_i h
       simp only [beq_iff_eq]
@@ -538,9 +537,9 @@ theorem requests_of (says : w.Says r c.tables) (count : r.count = c.places.count
       rw [hq]
       simp [no]
   | true =>
-  simp only [Bool.not_true,Bool.false_eq_true,ite_false,Bool.and_eq_true,List.all_eq_true]
-  refine ⟨fun e mem => ?_,fun i lt => ?_⟩
-  · cases h : [some LoaderRequest.relative,some .indirect].contains (c.view.machine.request e.code) with
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun e mem => ?_,List.all_eq_true.mpr fun i lt => ?_⟩
+  · dsimp only
+    cases h : [some LoaderRequest.relative,some .indirect].contains (c.view.machine.request e.code) with
     | false => rfl
     | true => simp only [(asked.entries e mem).1 h,beq_self_eq_true,Bool.or_true]
   rw [List.mem_range] at lt
@@ -552,6 +551,7 @@ theorem requests_of (says : w.Says r c.tables) (count : r.count = c.places.count
   rename_i s hs
   have hs : c.view.symbol c.bytes (i+1) = some s := hs
   obtain ⟨⟨info,other,size⟩,ha⟩ := has_attributes hs
+  dsimp only
   rw [hs,ha]
   dsimp only
   cases defined : s.defined with
@@ -692,23 +692,25 @@ structure Given (c : Case) (w : Wanted) (r : Rows) : Prop where
   /-- 125 puts constructors and destructors in order, and gives the places and sizes of their lists. -/
   constructors : (∀ n ∈ Stages.foreign, c.view.tags.lookup n = w.settings.lookup n) → c.startsAndStops = true
 
-open LinkReference.Equivalence (Stage Delivers) in
+open LinkReference.Equivalence (Stage Delivers owner owners every_condition) in
 /-- The tables deliver what the join asks of them. -/
 theorem delivers (says : w.Says r c.tables) (given : Given c w r) : Delivers Stage.tables c := by
   intro x mem own
-  simp only [conditions,List.mem_cons,List.not_mem_nil,or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl
-  all_goals first
-    | (exfalso; dsimp only at own; revert own; decide)
-    | exact given.constructors (settings_of says)
-    | exact given.loader.trans (named_of says given.names)
-    | exact spelled_of says
-    | (dsimp only; rw [manners_of says given.flags,understood_of says given.names given.flags,given.anchored]; rfl)
-    | exact exports_of says given.exports
-    | (dsimp only; rw [requests_of says given.count given.requests,versioned_of says given.count given.supplied]; rfl)
-    | exact aliases_of says given.count given.moved
-    | exact hashed_of says given.count
+  -- Check the closed list of owners separately from the symbolic condition values.
+  have stages : (owners.map Prod.fst).map owner = owners.map Prod.snd := by decide +kernel
+  have pair : (Stage.tables,x.2) ∈ (owners.map Prod.snd).zip (c.conditions.map Prod.snd) := by
+    rw [← stages,← every_condition c,List.zip_map_left,← List.zip_of_prod (xs := c.conditions) rfl rfl,← own]
+    exact List.mem_map_of_mem (f := Prod.map owner id) mem
+  have selected := (List.mem_filter (p := fun y : Stage × Bool => decide (y.1 = Stage.tables))).mpr
+    ⟨pair,decide_eq_true rfl⟩
+  have checks : x.2 ∈ [c.startsAndStops,c.directory,c.spelled,c.manners && c.understood && c.anchored,
+      c.exports,c.requests && c.versioned,c.aliases,c.hashed] :=
+    List.mem_map_of_mem (f := Prod.snd) selected
+  rw [given.constructors (settings_of says),given.loader,named_of says given.names,spelled_of says,
+    manners_of says given.flags,understood_of says given.names given.flags,given.anchored,exports_of says given.exports,
+    requests_of says given.count given.requests,versioned_of says given.count given.supplied,
+    aliases_of says given.count given.moved,hashed_of says given.count] at checks
+  simpa using checks
 
 /-- If the claim can read the file, the stage reads the same tables from it. -/
 theorem read_of_open {b : ByteArray} {f : File} (opened : File.open b none = .ok f) : ∃ s t, f.view.segments.filter (·.kind == 2) = [s] ∧

@@ -78,14 +78,25 @@ theorem warm :
     branch {files with read := fun path => if path = "/cache/out" then some first else files.read path}
       cold Witness.j1 .caller = .leave .repair := by kernel_rfl
 
+-- Keep the first object abstract so the kernel uses its checked classification
+-- without reducing the ELF reader again while checking the branch.
+private theorem bitcodeInputs {fs : Files} {a : ByteArray}
+    (ha : fs.read "a.o" = some a) (ea : plain a)
+    (hb : fs.read "b.o" = some ⟨#[66,67,192,222]⟩) :
+    inputs fs cold Witness.j1 = some [.object 0 false,.ir] := by
+  have paths : Witness.j1.inputs.mapM operand = some ["a.o","b.o"] := by kernel_rfl
+  unfold plain at ea
+  unfold inputs
+  rw [paths]
+  simp [ha,hb,ea]
+  kernel_rfl
+
 theorem bitcode :
     branch (changed ⟨#[66,67,192,222]⟩) cold Witness.j1 .bootstrap = .leave .bitcode := by
-  have paths : Witness.j1.inputs.mapM operand = some ["a.o","b.o"] := by kernel_rfl
   have noRepair : repair (loaded (changed ⟨#[66,67,192,222]⟩) cold)
       (incremental Witness.j1 (request argv) cold.eligible) (cold.probes .bootstrap) = none := by kernel_rfl
-  unfold branch inputs
-  rw [noRepair,paths]
-  simp [changed,files,left]
+  unfold branch
+  rw [noRepair,bitcodeInputs (a := first) (by kernel_rfl) left (by kernel_rfl)]
   kernel_rfl
 
 -- In the first string table, replace the start of .text with a GCC
