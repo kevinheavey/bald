@@ -62,10 +62,48 @@ pub fn boxed(v: &[Arc<Job>]) -> Box<[Arc<Job>]> {
     v.into()
 }
 
+/// Its clone differs from it, which a copy of the parts would miss.
+pub struct Counted(pub u32, pub Vec<u8>);
+impl Clone for Counted {
+    fn clone(&self) -> Self {
+        Counted(self.0 + 1, Vec::new())
+    }
+}
+#[derive(Clone)]
+pub struct Outer {
+    pub inner: Option<Counted>,
+}
+pub fn derived(o: &Outer) -> Outer {
+    o.clone()
+}
+pub fn derived_list(o: &[Outer]) -> Vec<Outer> {
+    o.to_vec()
+}
+pub fn derived_unwrapped(o: Arc<Outer>) -> Outer {
+    Arc::unwrap_or_clone(o)
+}
+pub fn by_hand(c: &Counted) -> Counted {
+    c.clone()
+}
+
+#[test]
+fn cloned_by_hand() {
+    assert_eq!(by_hand(&Counted(1, Vec::new())).0, 2);
+}
+
 #[test]
 fn one_owner() {
     let holder = Holder { job: Arc::new(Job { off: AtomicBool::new(false) }) };
     assert!(!read(&holder));
     holder.job.off.store(true, Ordering::Relaxed);
     assert!(read(&holder));
+}
+/// Reading a tree copies what it holds.
+pub fn lent_tree<'a>(j: &'a Job, n: &str) -> Option<&'a Job> {
+    std::collections::BTreeMap::from([(1u8, j)]).get(&(n.len() as u8)).copied()
+}
+pub fn owned_tree(n: u8) -> u8 {
+    let tree = std::collections::BTreeMap::from([(n, std::cell::Cell::new(n))]);
+    tree.values().for_each(|c| c.set(7));
+    tree[&n].get()
 }

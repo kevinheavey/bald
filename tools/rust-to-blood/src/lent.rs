@@ -16,6 +16,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 /// The `&mut` that a `match` or `if` chooses, while that is translated.
+#[derive(Clone)]
 pub struct Choice<'tcx> {
     thir: Rc<Thir<'tcx>>,
     /// The type of what is chosen, in Rust and with numbers in Blood.

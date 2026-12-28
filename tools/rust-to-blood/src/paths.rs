@@ -263,7 +263,7 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// `Option<str>` in a variable, seen as `Option<&str>`.
     fn text_if_valid(&mut self, bytes: &str) -> String {
-        let text = self.temp("checked", "Option<str>", &format!("rs.valid_text({bytes})"));
+        let text = self.checked_text("Option<str>", ".None", &format!("rs.valid_text({bytes})"));
         format!("rs.text_view({text})")
     }
 

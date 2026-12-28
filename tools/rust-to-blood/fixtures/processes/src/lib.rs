@@ -170,6 +170,19 @@ mod tests {
     }
 
     #[test]
+    fn output_becomes_an_array_or_comes_back() {
+        let bytes = || shell("printf abcd", "").unwrap().stdout;
+        assert_eq!(<[u8; 4]>::try_from(bytes()).unwrap(), *b"abcd");
+        let long: Result<[u8; 3], Vec<u8>> = bytes().try_into();
+        assert_eq!(long.unwrap_err(), b"abcd");
+        assert!(<[u8; 5]>::try_from(bytes()).is_err());
+        let output = shell("printf 'a b'", "").unwrap();
+        let mut text = String::from_utf8(output.stdout).unwrap();
+        std::fmt::Write::write_fmt(&mut text, format_args!(" {}", 1)).unwrap();
+        assert_eq!(text, "a b 1");
+    }
+
+    #[test]
     fn output_need_not_be_text() {
         assert_eq!(shell("printf '\\377\\000\\376'", "").unwrap().stdout, [255, 0, 254]);
     }

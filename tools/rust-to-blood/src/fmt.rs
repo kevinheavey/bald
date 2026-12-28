@@ -295,7 +295,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         let kind = match hex {
             0 => kind,
             _ if kind != "debug" => kind,
-            _ if !matches!(t.kind(), ty::Int(_) | ty::Uint(_)) => return no(span, "`{:x?}` of other than an integer"),
+            _ if !matches!(t.kind(), ty::Int(_) | ty::Uint(_)) => {
+                let mut rest = spec.clone();
+                rest.flags &= !(3 << 25);
+                let saved = self.hex.replace(hex == 2);
+                let done = self.show(kind, x, t, &rest, out, span);
+                self.hex = saved;
+                return done;
+            }
             1 => "lower_hex",
             _ => "upper_hex",
         };
@@ -384,6 +391,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if self.file_text(x, t).is_some() => self.file_text(x, t),
                 ty::Adt(..) if self.tr.cow_of(t).is_some_and(|t| t.is_str()) => Some(format!("rs.CowStr.view({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => Some(format!("rs.ParseIntError.text({x})")),
+                ty::Adt(..) if self.tr.adt_is(t, "Utf8Error") => Some(format!("rs.Utf8Error.text({x})")),
+                ty::Adt(..) if self.tr.adt_is(t, "TryFromSliceError") => {
+                    Some("\"could not convert slice to array\"".into())
+                }
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                     Some("\"out of range integral type conversion attempted\"".into())
                 }
@@ -538,6 +549,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The call that appends the `Debug` form of a value.
     pub fn debug_line(&mut self, x: &str, t: Ty<'tcx>, alternate: &str, out: &str, span: Span) -> R<String> {
         let t = t.peel_refs();
+        if let Some(line) = self.hex_line(x, t, alternate, out, span)? {
+            return Ok(line);
+        }
         if let Some((x, t)) = self.shared_content(x, t) {
             return self.debug_line(&x, t, alternate, out, span);
         }
@@ -592,12 +606,13 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     fn debug_helper(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let shown = self.tr.ty(t, span)?;
-        let key = format!("debug {shown}");
+        let mark = self.hex_mark();
+        let key = format!("debug{mark} {shown}");
         let short = self.tr.short(t);
         if let Some(known) = self.tr.known_helper(&key) {
             return Ok(known);
         }
-        let name = self.tr.reserve_helper(key, format!("debug_{short}"));
+        let name = self.tr.reserve_helper(key, format!("debug{mark}_{short}"));
         let saved = std::mem::take(&mut self.calls);
         let made = self.buffer(|cx| cx.debug_body(t, span));
         let calls = std::mem::replace(&mut self.calls, saved);
@@ -737,11 +752,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                         return Ok(());
                     }
                     if self.tr.adt_is(t, "BTreeSet") || self.tr.adt_is(t, "BTreeMap") {
-                        let key = self.debug_line("k", args.type_at(0), "false", "out", span)?;
+                        let k = self.lent("k", args.type_at(0));
+                        let key = self.debug_line(&k, args.type_at(0), "false", "out", span)?;
                         let value = if self.tr.adt_is(t, "BTreeMap") {
+                            let v = self.lent("v", args.type_at(1));
                             format!(
                                 "\nstd.text.push(mut out, \": \")\n{}",
-                                self.debug_line("v", args.type_at(1), "false", "out", span)?
+                                self.debug_line(&v, args.type_at(1), "false", "out", span)?
                             )
                         } else {
                             String::new()
@@ -786,7 +803,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Whether `Debug` for this type is written by hand in the crate.
-    fn by_hand(&self, t: Ty<'tcx>) -> bool {
+    pub fn by_hand(&self, t: Ty<'tcx>) -> bool {
         let ty::Adt(def, _) = t.kind() else { return false };
         let trait_id = self.tr.tcx.get_diagnostic_item(rustc_span::sym::Debug);
         def.did().is_local()
