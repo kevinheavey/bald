@@ -30,6 +30,7 @@ local instance : DecidableEq (Result (List String))
 theorem swapped :
     ((Invocation.driver "ld.bfd").expand ["@objects.rsp"] : Snapshot _).run (disk quoted) ≠
       .ok ["z dir/z.o", "c\\d.o", "a\"b.o", "z dir/z.o"] := by
+  rw [repeated]
   decide +kernel
 
 -- With single quotes GNU retains the backslash. LLVM would drop it.

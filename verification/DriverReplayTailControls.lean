@@ -38,7 +38,7 @@ def events := (emitJob 3 sample.tables).take 24 ++ [(1,none)] ++
 set_option maxRecDepth 8192
 set_option maxHeartbeats 1000000
 
-theorem complete : joined (DriverJobJoin.jobs sample.queue) events = true := by decide
+theorem complete : joined (DriverJobJoin.jobs sample.queue) events = true := by decide +kernel
 
 theorem result : sample.Result (zeros 240) events :=
   sample.survives checked (mapped_eq (capacity := 256) (touches := [144,239,255])
@@ -70,7 +70,7 @@ theorem changedChecked : changed.Checked :=
   ⟨checked.layout,checked.files,by decide,by decide,checked.inputs,checked.frames,checked.notes,
     rfl,rfl,by decide,by decide⟩
 
-theorem mismatch : joined (DriverJobJoin.jobs changed.queue) events = false := by decide
+theorem mismatch : joined (DriverJobJoin.jobs changed.queue) events = false := by decide +kernel
 
 theorem short : ¬ ({sample with plan := {sample.plan with size := 239}} : Static).Checked := by
   intro h
