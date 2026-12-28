@@ -156,11 +156,11 @@ theorem letters_same {m : Machine} : ∀ (cs : List Nat) (i enc : Nat), lettersF
           · simp only; omega
           · have := pointers_from _ _ f mem; omega
         simp only [← here,size]
-        rw [show p'+i+1+k = p'+(i+1+k) by omega,show p+i+1+k = p+(i+1+k) by omega]
-        refine letters_same cs (i+1+k) enc (by rw [show p+(i+1+k) = p+i+1+k by omega]; exact fit.2) fun j a c free => same j (by omega) c fun f mem => ?_
+        rw [show p'+i+1+k = p'+(i+1+k) from Nat.add_assoc p' (i+1) k,show p+i+1+k = p+(i+1+k) from Nat.add_assoc p (i+1) k]
+        refine letters_same cs (i+1+k) enc (by rw [← Nat.add_assoc p (i+1) k]; exact fit.2) fun j a c free => same j (by omega) c fun f mem => ?_
         rcases List.mem_cons.mp mem with rfl | mem
         · simp only; omega
-        · exact free f (by rw [show p+(i+1+k) = p+i+1+k by omega]; exact mem)
+        · exact free f (by rw [← Nat.add_assoc p (i+1) k]; exact mem)
     · exact letters_same cs i enc fit fun j a c free => same j a c free
     · exact letters_same cs i enc fit fun j a c free => same j a c free
 
@@ -219,9 +219,9 @@ theorem encoding_same {m : Machine} (fit : readable b m p (p+n) = true) (room : 
         · cases d
       · exact past_grows _ _ _ d
     have g4 := past_grows _ _ _ e
-    have start : p+9+cs.length+2 = p+(9+cs.length+2) := by omega
-    have start' : p'+9+cs.length+2 = p'+(9+cs.length+2) := by omega
-    have a : past b (p+n) 9 (p+(9+cs.length+2)) = some q1 := by rw [← a]; congr 1; omega
+    have start : p+9+cs.length+2 = p+(9+cs.length+2) := by simp only [Nat.add_assoc]
+    have start' : p'+9+cs.length+2 = p'+(9+cs.length+2) := by simp only [Nat.add_assoc]
+    have a : past b (p+n) 9 (p+(9+cs.length+2)) = some q1 := by simpa only [Nat.add_assoc] using a
     have l1 := past_leb room _ _ _ a
     have l2 := past_leb room _ _ _ c
     have l4 := past_leb room _ _ _ e
@@ -238,23 +238,37 @@ theorem encoding_same {m : Machine} (fit : readable b m p (p+n) = true) (room : 
     have skip : personality b p m = pointers b m cs q4 := by
       unfold personality
       simp only [letters,List.tail_cons,start,l1,l2,third,l4]
-    have early : ∀ i < n, 8 ≤ i → p+i < q4 → bytes b (p+i) = bytes b' (p'+i) := fun i lt le h => same i lt le fun f mem => by
-      rw [skip] at mem; have := pointers_from _ _ f mem; omega
-    have text_ := text_same (b := b) (b' := b') (p := p) (p' := p') (n := n) (cs.length+1) 9 (by rw [letters]; rfl) (by omega) room room' fun j _ lt => early j (by omega) (by omega) (by omega)
-    obtain ⟨e1,rfl,_,_,_,m1⟩ := leb_same _ _ _ a room room' fun j _ lt => early j (by omega) (by omega) (by omega)
-    obtain ⟨e2,rfl,_,_,_,m2⟩ := leb_same _ _ _ c room room' fun j _ lt => early j (by omega) (by omega) (by omega)
+    have bound := Nat.le_trans (Nat.le_add_right q4 _) fit.1
+    have early (i : Nat) (le : 8 ≤ i) (h : p+i < q4) : bytes b (p+i) = bytes b' (p'+i) :=
+      same i (Nat.lt_of_add_lt_add_left (Nat.lt_of_lt_of_le h bound)) le fun f mem overlap => by
+        rw [skip] at mem
+        exact Nat.not_le_of_lt h (Nat.le_trans (pointers_from _ _ f mem) overlap.1)
+    -- All four reads end before the first possible personality pointer.
+    have readLeb {i q : Nat} (read : past b (p+n) 9 (p+i) = some q) (lo : p+8 ≤ p+i) (hi : q ≤ q4) :=
+      leb_same _ _ _ read room room' fun j hj lt =>
+        early j (Nat.le_of_add_le_add_left (Nat.le_trans lo (Nat.add_le_add_left hj p))) (Nat.lt_of_lt_of_le lt hi)
+    have lo : p+8 ≤ p+(9+cs.length+2) := by omega
+    have lo1 := Nat.le_trans lo (Nat.le_of_lt (past_grows _ _ _ a))
+    have lo2 := Nat.le_trans lo1 (Nat.le_of_lt g2)
+    have lo3 := Nat.le_trans lo2 (Nat.le_of_lt g3)
+    have hi2 := Nat.le_trans (Nat.le_of_lt g3) (Nat.le_of_lt g4)
+    have text_ := text_same (b := b) (b' := b') (p := p) (p' := p') (n := n) (cs.length+1) 9 (by rw [letters]; rfl) (by omega) room room'
+      fun j hj _ => early j (Nat.le_trans (by decide : 8 ≤ 9) hj) (by omega)
+    obtain ⟨e1,rfl,_,_,_,m1⟩ := readLeb a lo (Nat.le_trans (Nat.le_of_lt g2) hi2)
+    obtain ⟨e2,rfl,_,_,_,m2⟩ := readLeb c lo1 hi2
     obtain ⟨e3,rfl,le3,third'⟩ : ∃ e3, q3 = p+e3 ∧ e3 ≤ n ∧ (if (bytes b (p+8) == 1) = true then p'+e2+1 else (leb b' (p'+e2)).2) = p'+e3 := by
       split
-      · have := register ‹_›; exact ⟨e2+1,by omega,by omega,by omega⟩
-      · obtain ⟨e3,is,_,le,_,m3⟩ := leb_same _ _ _ (version ‹_›) room room' fun j _ lt => early j (by omega) (by omega) (by omega)
+      · have h := register ‹_›
+        exact ⟨e2+1,h.symm,Nat.le_of_add_le_add_left (h.symm ▸ Nat.le_trans (Nat.le_of_lt g4) bound : p+e2+1 ≤ p+n),rfl⟩
+      · obtain ⟨e3,is,_,le,_,m3⟩ := readLeb (version ‹_›) lo2 (Nat.le_of_lt g4)
         exact ⟨e3,is,le,by rw [m3]⟩
-    obtain ⟨e4,rfl,_,_,_,m4⟩ := leb_same _ _ _ e room room' fun j _ lt => early j (by omega) (by omega) (by omega)
+    obtain ⟨e4,rfl,_,_,_,m4⟩ := readLeb e lo3 (Nat.le_refl _)
     rw [letters] at text_
     unfold encoding
-    simp only [← early 8 (by omega) (by omega) (by omega),text_,letters,start,start',l1,l2,third,l4,m1,m2,third',m4]
-    have stop : p+e4+(leb b (p+e3)).1 = p+(e4+(leb b (p+e3)).1) := by omega
+    simp only [← early 8 (Nat.le_refl _) (Nat.lt_of_le_of_lt lo3 g4),text_,letters,start,start',l1,l2,third,l4,m1,m2,third',m4]
+    have stop := Nat.add_assoc p e4 (leb b (p+e3)).1
     rw [stop] at fit
-    rw [letters_same cs e4 0 fit.2 fun j le lt free => same j (by omega) (by omega) fun f mem => free f (by rw [skip] at mem; exact mem)]
+    rw [letters_same cs e4 0 fit.2 fun j le lt free => same j (Nat.lt_of_lt_of_le lt (Nat.le_of_add_le_add_left fit.1)) (by omega) fun f mem => free f (by rw [skip] at mem; exact mem)]
 
 #print axioms encoding_same
 end SystemLink.Frames
@@ -344,7 +358,7 @@ theorem laid_from {b : ByteArray} {off addr : Nat} : ∀ (ys zs : List Piece) (p
           exact ⟨not,by omega,enc,x,by rw [← y]; congr 1; omega,z⟩
     simpa [total] using same zs p (Nat.le_refl _) h
   | y :: ys, zs, p, le, h => by
-    have := laid_from ys zs (p+y.size) (by omega) h.2.2.2
+    have := laid_from ys zs (p+y.size) (Nat.le_trans le (Nat.le_add_right _ _)) h.2.2.2
     simpa only [total,List.map_cons,List.sum_cons,Nat.add_assoc] using this
 
 /-- The records in front of a place start before it. -/
@@ -352,7 +366,7 @@ theorem laid_before {b : ByteArray} {off addr : Nat} : ∀ (ys zs : List Piece) 
     ∀ s ∈ spans ys, s.record < addr+(p+total ys-off)
   | [], _, _, _, _, s, m => by simp [spans] at m
   | y :: ys, zs, p, le, h, s, m => by
-    have later := laid_before ys zs (p+y.size) (by omega) h.2.2.2
+    have later := laid_before ys zs (p+y.size) (Nat.le_trans le (Nat.le_add_right _ _)) h.2.2.2
     have big := h.1
     have sum : total (y :: ys) = y.size+total ys := by simp [total]
     rw [sum]
@@ -437,7 +451,7 @@ theorem Filled.follows {c : Case} {base p : Nat} {xs : List Piece} {ds : List (D
   obtain ⟨ys,zs,room,rfl,rfl,segment,near,fits,whole,after⟩ := starts
   have laid := laid_from ys zs p (Nat.le_refl _) h.laid
   have before := laid_before ys zs p (Nat.le_refl _) h.laid
-  rw [show p+total ys-p = total ys by omega] at laid before
+  rw [Nat.add_sub_cancel_left] at laid before
   refine ⟨room,_,zs,segment,near,laid,fits,whole,?_,fun x m => ?_⟩
   · have := h.disjoint
     rw [spans_append] at this
@@ -458,19 +472,18 @@ theorem Filled.subject (h : Filled c base p xs ds) {s : Span} (m : s ∈ spans x
   obtain ⟨q,enc,low,high,record,back,zero,encodes,reads⟩ := laid_row xs p (Nat.le_refl _) h.laid h.backs s m
   have near (k n : Nat) (some_ : 0 < n) (fits : p ≤ k) (room : k+n ≤ p+total xs+4) : c.near (base+(k-p)) n = some k := by
     have := h.held.near (k-p) n some_ (by omega)
-    rwa [show p+(k-p) = k by omega] at this
+    rwa [Nat.add_sub_of_le fits] at this
   have word : c.number (s.record+4) 4 = some (Elf.number c.bytes (q+4) 4) := by
-    have := near (q+4) 4 (by omega) (by omega) (by omega)
+    have := near (q+4) 4 (by decide) (by omega) (by omega)
     rw [show base+(q+4-p) = s.record+4 by omega] at this
     simp only [Case.number,this,Option.map_some]
-  have code := near (q+8) 8 (by omega) (by omega) (by omega)
-  rw [show base+(q+8-p) = s.record+8 by omega] at code
+  have code := near (q+8) 8 (by decide) (Nat.le_trans low (Nat.le_add_right _ _)) (Nat.le_trans high (Nat.le_add_right _ _))
+  rw [show base+(q+8-p) = s.record+8 by omega] at code reads
   generalize Elf.number c.bytes (q+4) 4 = n at *
-  have first := near (q+4-n) 4 (by omega) (by omega) (by omega)
+  have first := near (q+4-n) 4 (by decide) (by omega) (by omega)
   rw [show base+(q+4-n-p) = s.record+4-n by omega] at first
-  have second := near (q+4-n+4) 4 (by omega) (by omega) (by omega)
+  have second := near (q+4-n+4) 4 (by decide) (by omega) (by omega)
   rw [show base+(q+4-n+4-p) = s.record+4-n+4 by omega] at second
-  rw [show base+(q+8-p) = s.record+8 by omega] at reads
   have le : n ≤ s.record+4 := by omega
   constructor
   · unfold Case.subject
@@ -514,7 +527,7 @@ theorem lists_of_filled {l : Listing} {ds : List Described} (length : l.length =
     refine .inr fun x mem => (Bool.eq_false_or_eq_true (Frames.named (c.data x.1))).symm.imp id fun named => ?_
     obtain ⟨ys,zs,room,rfl,start,segment,near,fits,whole,_⟩ := starts static x mem named
     have laid := laid_from ys zs p (Nat.le_refl _) filled.laid
-    rw [show p+total ys-p = total ys by omega,← start] at laid
+    rw [Nat.add_sub_cancel_left,← start] at laid
     have disjoint : Disjoint (spans zs) := by
       have := filled.disjoint
       rw [spans_append] at this

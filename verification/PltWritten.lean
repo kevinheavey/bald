@@ -111,7 +111,9 @@ theorem entry_exact {c : Case} {a site : Nat} {front rest : List Nat} {seen : Bo
   have jumps : c.jump (a+front.length) = some site := by
     refine code.jump front.length site size ?_ ?_ reach
     · simp [through]
-    · rcases landing with rfl | rfl <;> simp [through,distance,four,Case.endbr]
+    · rw [← List.drop_drop]
+      simp only [through,List.append_assoc,List.drop_left]
+      rfl
   have bare : c.has (a+front.length) [0xf2] = false := by
     rw [code.has front.length _ (by decide) (by simp; omega)]
     simp [through]
@@ -149,36 +151,31 @@ theorem lazily_exact {c : Case} {site a i resolver table sizes relocations : Nat
     c.lazily site = true := by
   have long : front.length+10 ≤ (late front a i resolver rest).length := by simp [late,distance,four]
   have skip := (Code.skip (l := four i ++ [0xe9] ++ distance (a+front.length+10) resolver ++ rest) (by simpa [late] using code) landing (by simp [distance,four]) (by decide)).2
-  have drop (l : List Nat) : (front ++ l).drop front.length = l := by simp
-  have push : c.has (a+front.length) [0x68] = true := by
-    rw [code.has _ _ (by decide) (by simp; omega)]; simp [late]
+  have body := code.drop front.length
+  simp only [late,List.append_assoc,List.drop_left] at body
+  have fits : 10 ≤ ([0x68] ++ (four i ++ ([0xe9] ++ (distance (a+front.length+10) resolver ++ rest)))).length := by
+    simpa only [late,List.append_assoc,List.length_append,Nat.add_le_add_iff_left] using long
+  have push : c.has (a+front.length) [0x68] = true :=
+    (body.has 0 [0x68] (by decide) (Nat.le_trans (by decide) fits)).trans rfl
   have index : c.number (a+front.length+1) 4 = some i := by
-    rw [Nat.add_assoc,code.number _ _ (by decide) (by omega)]
-    rw [← List.drop_drop]
-    simp only [late,List.append_assoc,drop]
-    have (l : List Nat) : (([0x68] ++ (four i ++ l)).drop 1).take 4 = four i := rfl
-    rw [this,value_four small]
-  have bare : c.has (a+front.length+5) [0xf2] = false := by
-    rw [Nat.add_assoc,code.has _ _ (by decide) (by simp; omega),← List.drop_drop]
-    simp [late,four]
-  have goes : c.has (a+front.length+5) [0xe9] = true := by
-    rw [Nat.add_assoc,code.has _ _ (by decide) (by simp; omega),← List.drop_drop]
-    simp [late,four]
-  have to_ : c.leads (a+front.length+6) = some resolver := by
-    rw [Nat.add_assoc]
-    refine code.leads _ _ (by omega) ?_ near
-    rw [← List.drop_drop]
-    simp [late,four,distance,Nat.add_assoc]
+    rw [body.number 1 4 (by decide) (Nat.le_trans (by decide) fits)]
+    exact congrArg some (value_four small)
+  have bare : c.has (a+front.length+5) [0xf2] = false :=
+    (body.has 5 [0xf2] (by decide) (Nat.le_trans (by decide) fits)).trans rfl
+  have goes : c.has (a+front.length+5) [0xe9] = true :=
+    (body.has 5 [0xe9] (by decide) (Nat.le_trans (by decide) fits)).trans rfl
+  have to_ : c.leads (a+front.length+6) = some resolver :=
+    body.leads 6 _ fits rfl near
   have sizeHead : 12 ≤ (head resolver table rest').length := by
     simp only [head,distance,four,List.length_append,List.length_cons,List.length_nil]
     omega
   have opens : c.has resolver [0xff,0x35] = true := by
-    have := start.has 0 [0xff,0x35] (by decide) (by simp; omega)
+    have := start.has 0 [0xff,0x35] (by decide) (Nat.le_trans (by decide) sizeHead)
     simpa [head] using this
-  have one : c.leads (resolver+2) = some (table+8) := start.leads 2 _ (by omega) (head_first ..) second
-  have two : c.jump (resolver+6) = some (table+16) := start.jump 6 _ (by omega) rfl (head_second ..) third
+  have one : c.leads (resolver+2) = some (table+8) := start.leads 2 _ (Nat.le_trans (by decide) sizeHead) (head_first ..) second
+  have two : c.jump (resolver+6) = some (table+16) := start.jump 6 _ sizeHead rfl (head_second ..) third
   have fixed := code.fixed front.length 10 (by decide) long
-  have fixed' : c.constant resolver 12 5 = true := start.fixed 0 12 (by decide) (by omega)
+  have fixed' : c.constant resolver 12 5 = true := start.fixed 0 12 (by decide) sizeHead
   have holds : (c.view.segments.any fun s => s.kind == 2 && c.number table 8 == some s.vaddr) = true :=
     List.any_eq_true.mpr ⟨s,own,by simp [dynamic,first]⟩
   have ten : a+front.length+5+5-(a+front.length) = 10 := by omega
