@@ -18,7 +18,7 @@ variable {σ : Type} [Foreign σ]
 instance policyTypes : bald_dso_selection_policy.Foreign (Policy σ) := by
   constructor
   case type0 => exact bald_args_diagnostics.Diagnostics (σ := σ)
-  case type17 => exact Resolution (σ := σ)
+  case type18 => exact Resolution (σ := σ)
   all_goals exact Unit
 
 /-- Keep every other diagnostic call, including undefined_errors. -/
