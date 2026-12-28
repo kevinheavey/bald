@@ -3,13 +3,13 @@ import DriverRouteReadyControls
 
 namespace LinkReference.Equivalence.DriverExitPair
 open LinkRoutes LinkSchedule DriverRouteEvidence
-open DriverRouteFresh (Materialized machines DirectOrder)
+open DriverRouteFresh (machines)
 open DriverFreshExits (argv branch)
-open DriverFreshExits.Cases (cold pick)
+open DriverFreshExits.Cases (cold)
 open DriverPositiveExample.PC (files program first)
 open DriverRouteEvidence.Witness (j1)
-open DriverRouteReady.Controls (model types play input meaning)
-open DriverWitness (passes mix follow_within)
+open DriverRouteReady.Controls (model types input meaning)
+open DriverWitness (passes mix)
 set_option maxRecDepth 100000
 set_option maxHeartbeats 2000000
 
@@ -27,38 +27,30 @@ theorem positive :
       LinkReference.Equivalence.Ready (driven (model 1)) meaning files argv program extra
         kept input t ((model 1).sections f,a) := by
   obtain ⟨guards,early,_,risks,done⟩ := DriverExitPair.exits cold (by decide) (by decide)
-  have actual : ∃ s, play (model 1) = some s ∧ s.objects = some [first,LinkShared.second] ∧
-      s.out = some ByteArray.empty := by
-    refine ⟨(play (model 1)).getD (start (model 1)),?_,?_,?_⟩ <;> kernel_rfl
-  obtain ⟨s,run,objs,out⟩ := actual
-  have material : Materialized (i := types) files id s := by
-    refine ⟨⟨first,LinkShared.second,objs,rfl,rfl⟩,?_⟩
-    intro path mem b read
-    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
-    rcases mem with rfl | rfl <;> simp [DriverPositiveExample.PC.files] at read <;>
-      subst b <;> kernel_rfl
-  have obs : ∀ pool, DriverRouteFresh.observed files j1 program cold pool checks
-      (machines (i := types) id s) passes := by
-    intro pool
-    have ms : machines (i := types) id s = targets := by rw [machines,objs]; rfl
-    unfold DriverRouteFresh.observed
-    rw [early,ms,risks,done]
-    exact ⟨40,follow_within (pick := pick) (by decide +kernel)⟩
-  have enough : ∀ extra kept p t, Chose meaning files argv program extra kept p →
-      (driven (model 1)).scan p = some t →
-      (meaning.slots t).Enough (program.grown extra) (meaning.changes p) kept := by
-    intro extra kept p t chosen _
-    rw [chosen.knows.2.1,chosen.knows.2.2]
-    exact DriverNoSlotPC.Examples.accepted.2.2.2.2
-  have extracted : DirectOrder checks.extracted := by unfold DirectOrder; decide
-  have visits : DirectOrder checks.visits := by unfold DirectOrder; decide
-  obtain ⟨valid,exec,pure_,no,result,p,t,f,a,extra,kept,same,hp,_,ready⟩ :=
-    DriverRouteReady.ready rfl DriverRouteReady.Controls.linked hands DriverRouteFresh.Cases.fresh
-      material extracted visits got (obs .caller) run out DriverRouteReady.Controls.faithful
-      DriverWitness.together.2.2.1 DriverRouteReady.Controls.policy DriverRouteReady.Controls.fits
-      DriverRouteReady.Controls.choose enough
-  cases Option.some.inj (hp.symm.trans DriverRouteReady.Controls.selected)
-  exact ⟨guards,early,s,extra,kept,t,f,a,obs,valid,exec,pure_,no,result,same,ready⟩
+  obtain ⟨s,extra,kept,run,out,same,_,_,_,ready⟩ := DriverRouteReady.Controls.success
+  -- The retained program identifies the objects of this very replay.
+  have objs : s.objects = some [first,LinkShared.second] := by
+    simp only [DriverRouteReady.retained,Option.bind_eq_bind,Option.bind_eq_some_iff,
+      Option.pure_def,Option.some.injEq] at same
+    obtain ⟨_,_,_,h,_,_,_,_,eq⟩ := same
+    exact h.trans (congrArg (fun p => some p.files) eq)
+  obtain ⟨_,_,_,_,schedule,valid,_,pure_,_⟩ := DriverRouteFresh.Cases.positive
+  refine ⟨guards,early,s,extra,kept,(1 : Nat),(8 : Nat),DriverLastHint.Examples.base+8,?_,valid,
+    replay_sound run,pure_,by decide +kernel,out,same,ready⟩
+  intro pool
+  have ms : machines (i := types) id s = targets := by rw [machines,objs]; rfl
+  rw [ms]
+  -- Rewrite the branch before specializing to the concrete file reads.
+  suffices ∀ fs j (p : SystemLink.Meaning.Selection) st d ts,
+      branch fs st j pool = .proceed false →
+      DriverRouteFresh.risk j d ts = DriverRouteFresh.clear →
+      next (DriverRouteFresh.layout j p.options d) = .settled →
+      DriverRouteFresh.observed fs j p st pool d ts passes from
+    this _ _ _ _ _ _ (early pool) risks done
+  intro fs j p st d ts proceed safe settled
+  unfold DriverRouteFresh.observed
+  rw [proceed,safe,settled]
+  exact schedule
 
 /-- Alias the resolved cache with an existing file. With this permissive
 decoder even the stripped job now takes the repair exit in every pool. -/
@@ -80,7 +72,9 @@ theorem fallback :
 
 theorem gotRetry :
     next { DriverRouteFresh.layout j1 program.options checks with
-      relaxableGot := [mayRelax [2,9],false] } = .check "extend_far_targets" := by kernel_rfl
+      relaxableGot := [mayRelax [2,9],false] } = .check "extend_far_targets" := by
+
+  kernel_rfl
 
 #print axioms positive
 #print axioms aliasRepair

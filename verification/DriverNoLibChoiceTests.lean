@@ -48,9 +48,14 @@ theorem spurious (c : Chosen) (name : String) :
 /-- Exercise the other branch of the probe with GNU ld's actual DSO. -/
 theorem realLibrary :
     probe SystemImport.files (.file "l.so" {}) = some SystemImport.shared.soname := by
-  simp only [probe,show SystemImport.files.read "l.so" = some SystemImport.library from rfl,
-    Option.bind_eq_bind,Option.bind_some,show SystemLink.named "l.so" = "l.so" from rfl,
-    SystemImport.reads_library]
+  -- Reduce the binds before instantiating the reader with the real DSO.
+  suffices ∀ (disk : CoreLink.Files) (b : ByteArray) (lib : SystemLink.SharedFile),
+      disk.read "l.so" = some b → SystemLink.SharedFile.read "l.so" "l.so" b = .ok lib →
+      probe disk (.file "l.so" {}) = some lib.soname from
+    this _ _ _ rfl SystemImport.reads_library
+  intro disk b lib read decoded
+  simp only [probe,read,Option.bind_eq_bind,Option.bind_some,
+    show SystemLink.named "l.so" = "l.so" from rfl,decoded]
   rfl
 
 #print axioms selected
