@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.29', '14.52']
+        version: ['14.44']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -46,6 +46,8 @@ jobs:
                           if mode.split(',').any(|name|name == n) {continue}
                           if mode.starts_with('!') && n!=mode[1..] {continue}
                           if mode!="none" {lists.imported.push(key);}''')
+          patch("bald-c2/src/windows/mod.rs",'phase("pe-c2-codegen");','phase("pe-c2-codegen");eprintln!("generated");')
+          patch("bald-c2/src/windows/mod.rs",'phase("pe-c2-coff");','phase("pe-c2-coff");eprintln!("serialized");')
       - run: cargo build -q --locked -p bald-pe --no-default-features
       - name: Compare full and incremental code generation
         shell: python
@@ -112,8 +114,8 @@ jobs:
                   try:
                       out=run(ninja,[*flags,kind,'/useprofile'],mode)
                       verify_ninja(exe)
-                      print("OK",kind,opt,out[-280:],flush=True)
-                  except Exception as e:print('FAIL',kind,opt,str(e)[:84],flush=True)
+                      print("OK",kind,opt,out[-160:],flush=True)
+                  except Exception as e:print('FAIL',kind,opt,str(e)[-345:],flush=True)
               return names
           names=test('all')
           print('NAMES',names,flush=True)
