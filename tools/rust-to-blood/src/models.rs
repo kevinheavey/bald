@@ -827,21 +827,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let f = self.int_try_from(&from, &to)?;
                     return Ok(format!("{f}({})", a[0]));
                 }
-                if let (ty::Slice(item), ty::Array(_, n)) = (from.peel_refs().kind(), to.kind())
-                    && self.tr.is_copy(*item)
+                // A vector that does not fit comes back as the error.
+                let vector = self.tr.adt_is(from, "Vec");
+                let item = if vector { Some(generic_first(from)) } else { from.peel_refs().builtin_index() };
+                if let (Some(item), ty::Array(_, n)) = (item, to.kind())
+                    && (vector || from.peel_refs().is_slice())
+                    && self.tr.is_copy(item)
                     && let Some(n) = n.try_to_target_usize(self.tr.tcx)
                     && n <= 64
                 {
                     let shown = self.tr.ty(output, span)?;
                     let xs = self.hold(&a[0], from, "part", span)?;
                     let list: Vec<_> = (0..n).map(|i| format!("{xs}[{i}]")).collect();
+                    let error = if vector { format!("move {xs}") } else { "rs.TryFromSliceError {}".into() };
                     return Ok(self.temp(
                         "array",
                         &shown,
-                        &format!(
-                            "if {xs}.len() == {n} {{ .Ok([{}]) }} else {{ .Err(rs.TryFromSliceError {{}}) }}",
-                            list.join(", ")
-                        ),
+                        &format!("if {xs}.len() == {n} {{ .Ok([{}]) }} else {{ .Err({error}) }}", list.join(", ")),
                     ));
                 }
                 return no(span, format!("converting `{from}` to `{to}`"));
@@ -973,7 +975,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             // A `RefCell` is its value: Blood refuses a change through a view.
             "RefCell::new" | "RefCell::into_inner" => a[0].clone(),
-            "String::from_utf8" => format!("rs.string_from_utf8({})", a[0]),
+            "String::from_utf8" => {
+                format!("rs.string_from_utf8({})", a[0].strip_prefix("move ").unwrap_or(&a[0]))
+            }
             "String::from_utf8_lossy" => format!("rs.from_utf8_lossy({})", a[0]),
             "Cow::into_owned" if output.is_adt() && self.tr.adt_is(output, "String") => {
                 format!("rs.CowStr.into_owned({})", self.passed(&a[0], ts[0]))
@@ -1721,7 +1725,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if matches!(method, "is_some" | "is_none" | "is_ok" | "is_err") {
             return Ok(None);
         }
-        let subject = self.val(args[0])?;
+        let mut subject = self.val(args[0])?;
+        if subject.starts_with('.') {
+            subject = format!("{}{subject}", self.tr.ty(whole, span)?);
+        }
         let give = |cx: &Self, v: &str, t: Ty<'tcx>| cx.passed(v, t);
         Ok(Some(match method {
             "unwrap" | "expect" if !result => {
