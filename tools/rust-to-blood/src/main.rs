@@ -21,6 +21,7 @@ mod fmt;
 mod host;
 mod ints;
 mod iters;
+mod lent;
 mod merge;
 mod models;
 mod paths;
