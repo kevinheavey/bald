@@ -388,6 +388,18 @@ impl<'tcx> Tr<'tcx> {
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
+            || sig.inputs().iter().any(|&t| self.closure_lends(t))
+    }
+
+    /// Whether this is a closure or function that returns a `&mut`.
+    fn closure_lends(&self, t: Ty<'tcx>) -> bool {
+        match t.peel_refs().kind() {
+            ty::Closure(_, args) => self.lends(args.as_closure().sig().output().skip_binder()),
+            ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
+                self.lends(self.signature(*def, args.no_bound_vars().unwrap()).output())
+            }
+            _ => false,
+        }
     }
 
     /// Whether a function returns text that it got from bytes. Blood has to copy
@@ -534,6 +546,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Adt(..) if self.is_anyhow(t) => format!("rs.Error<{}>", self.cause()),
             ty::Adt(def, args) if def.did().is_local() => self.local_adt(*def, args)?,
             ty::Adt(def, args) => self.std_adt(t, *def, args, span)?,
+            ty::FnPtr(..) => self.fn_pointer_type(t, span)?,
             _ => return no(span, format!("type `{t}`")),
         })
     }
@@ -799,6 +812,36 @@ impl<'tcx> Tr<'tcx> {
         let made = make(self, &name)?;
         self.fns.push(made);
         Ok(name)
+    }
+
+    /// How a parameter is passed, and its type.
+    pub fn param_type(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
+        Ok(match t.kind() {
+            // Blood refuses a change of such a parameter, so none is lost.
+            ty::Ref(_, inner, ty::Mutability::Mut) if inner.ref_mutability() == Some(ty::Mutability::Not) => {
+                return self.param_type(*inner, span);
+            }
+            ty::Ref(_, inner, ty::Mutability::Mut) => ("mut ", self.ty(*inner, span)?),
+            ty::Ref(..) => {
+                let text = self.ty(t, span)?;
+                let text =
+                    if text == "view str" { text } else { text.strip_prefix("view ").unwrap_or(&text).to_owned() };
+                ("", text)
+            }
+            _ if self.is_copy(t) => ("", self.ty(t, span)?),
+            _ => ("move ", self.ty(t, span)?),
+        })
+    }
+
+    fn fn_pointer_type(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        let sig = self.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tcx));
+        if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) {
+            return no(span, format!("type `{t}`"));
+        }
+        let inputs: Vec<String> = (sig.inputs().iter())
+            .map(|&t| self.param_type(t, span).map(|(mode, shown)| format!("{mode}{shown}")))
+            .collect::<R<_>>()?;
+        Ok(format!("fn({}) -> {}", inputs.join(", "), self.ty(sig.output(), span)?))
     }
 
     pub fn known_helper(&self, key: &str) -> Option<String> {

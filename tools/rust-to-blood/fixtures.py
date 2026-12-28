@@ -15,7 +15,7 @@ from mutants import verdicts
 
 # Each would give a value that can change a second owner.
 OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed".split()
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 

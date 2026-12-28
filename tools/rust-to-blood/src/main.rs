@@ -20,6 +20,7 @@ mod exprs;
 mod fmt;
 mod ints;
 mod iters;
+mod lent;
 mod merge;
 mod models;
 mod paths;

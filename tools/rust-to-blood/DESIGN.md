@@ -39,6 +39,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A shared reference to a small `Copy` value is the value | Only its address differs | R |
 | Other shared references are views; `&mut` is a `mut` parameter or a name for a place | Blood has no `mut` reference values | B, P |
 | A pattern that binds `&mut` into an enum moves the value out and puts it back on every exit | Blood's `match` cannot change its scrutinee | B, P |
+| A `&mut` that a `match` or `if` chooses is a number. A `Copy` value is in a variable and goes back on every exit; another one is swapped into the first place and back | Blood cannot move out of a place that is known only when it runs | P |
+| An `Option<&mut T>` from a function is whether there is one, and the indices that lead to it | They can leave the function's code, where a reference cannot | P |
+| `take_if(f).map(g)` on a value that holds a reference gives `g` copies before the value is emptied | Blood lets no part of such a value outlive its place. `g` cannot reach the place, so it cannot tell | P |
+| `fn(&mut T)` is Blood's `fn(mut T)`; one that is known where it is called is called directly | Blood takes the result of a call through a pointer for a view of its arguments | B, P |
 | Iterator chains become loops | Blood cannot store a closure that captures | B, P |
 | `lines`, a `split` by a text and iteration over a tree collect their items first; a `split` by a closure doesn't | Blood's own versions collect too. A closure can have effects, so it must not run early | B, P |
 | A panic is a failed `assert` under `RecordAsserts` | It needs no `needs` clause on every caller | B, P |
