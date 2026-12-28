@@ -290,6 +290,16 @@ pub fn write_tail(
                     } else {
                         batch.write::<false>(strings, start);
                     }
+                    if layout.arch == bald_elf_types::Arch::Sparc64 {
+                        // STT_SPARC_REGISTER uses index zero for #scratch. Keep the
+                        // allocated NUL in .strtab so later names retain their offsets.
+                        let written: &mut [Sym] = bytemuck::cast_slice_mut(symbols);
+                        for (symbol, (_, name)) in written.iter_mut().zip(entries) {
+                            if symbol.sym_type() == 13 && name.is_empty() {
+                                symbol.st_name = 0;
+                            }
+                        }
+                    }
                     continue;
                 }
                 let symbols: &mut [Sym32] = bytemuck::cast_slice_mut(symbols);
