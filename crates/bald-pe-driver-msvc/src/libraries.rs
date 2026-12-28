@@ -22,6 +22,7 @@ pub(super) struct Search<'v, 'a> {
     pub work: &'v Path,
     pub thin: &'v mut thin::Catalog<'a>,
     pub state: Option<&'v mut super::state::Outputs>,
+    pub profile_cache: Option<Box<bald_c2_driver::profile::cache::Cache>>,
     pub command: &'v [String],
     pub directives: Vec<u8>,
     pub index: Index<'a>,
@@ -94,6 +95,9 @@ impl Resolver for Search<'_, '_> {
         manifest.automatic(true, false);
         let (&tag, records) = directives.split_first().context("missing C2 library query")?;
         if tag == b'K' {
+            if let Some(cache) = &mut self.profile_cache {
+                return cache.lookup(records);
+            }
             return self.state.as_mut().context("unexpected LTCG fingerprint")?.unchanged(self.work, records);
         }
         if tag == b'P' {

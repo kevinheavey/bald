@@ -1601,6 +1601,8 @@ dependencies = [
  "bald-c2",
  "bald-c2-inputs",
  "bald-c2-toolset",
+ "bald-default-cache",
+ "bald-env",
  "bald-file-ranges",
  "bald-input-name",
  "bald-par",
@@ -1610,6 +1612,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "tempfile",
+ "twox-hash",
 ]
 
 [[package]]

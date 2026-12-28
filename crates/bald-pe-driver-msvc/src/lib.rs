@@ -139,11 +139,8 @@ fn generate<'a>(
     );
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
     let mut state = state::Outputs::new(request, machine, paths)?;
-    let inlinees = if direct
-        && pe.msvc_profile.is_none()
-        && link.is_none()
-        && let Some(state) = &mut state
-    {
+    let restore = direct && pe.msvc_profile.is_none() && link.is_none();
+    let inlinees = if restore && let Some(state) = &mut state {
         state.restore(work.path(), pe.debug || pe.msvc_ltcg_out.is_some())?
     } else {
         None
@@ -152,6 +149,7 @@ fn generate<'a>(
     // codegen supplies section owners directly, including for /DEBUG.
     let incremental = pe.msvc_incremental_codegen || (pe.debug && link.is_some());
     let direct_profile = pe.direct_profile(request.output());
+    let mut profile_cache = None;
     let (mut manifest, mut command) = if direct {
         let mut graph =
             Manifest::new(machine, request.common.shared, request.gc_sections && !pe.msvc_ltcg_off, incremental);
@@ -164,17 +162,18 @@ fn generate<'a>(
                 let path = std::path::absolute(database)?;
                 let check = |other: &Path| bald_c2_driver::profile::check_path(&path, other);
                 check(request.output())?;
-                for out in [&pe.msvc_ltcg_out, &pe.pdb, &pe.out_implib, &pe.map].into_iter().flatten() {
-                    check(out)?;
-                }
-                for input in paths.iter() {
-                    check(context.resolve(input).as_ref())?;
-                }
+                let outputs = [&pe.msvc_ltcg_out, &pe.pdb, &pe.out_implib, &pe.map];
+                outputs.into_iter().flatten().try_for_each(|out| check(out))?;
+                paths.iter().try_for_each(|input| check(context.resolve(input).as_ref()))?;
                 if !profile.mode.training() {
                     let merged = bald_c2_driver::profile::merge_if_needed(&path, machine)?;
                     phase(if merged { "pe-c2-profile-merge" } else { "pe-c2-profile-reuse" });
                 }
                 graph.profile(profile.mode.tag(), &path)?;
+                if omit_types && !profile.mode.training() {
+                    let option = pe.msvc_cache_disabled.then_some("0");
+                    profile_cache = Some(bald_c2_driver::profile::cache::Cache::new(request.output(), path, option));
+                }
             }
             if pe.debug && !incremental && !pe.msvc_ltcg_off {
                 graph.full_debug();
@@ -335,6 +334,7 @@ fn generate<'a>(
             work: work.path(),
             thin: &mut thin,
             state: state.as_mut(),
+            profile_cache,
             command: &pe.directives,
             directives: Vec::new(),
             index: Default::default(),
@@ -350,7 +350,10 @@ fn generate<'a>(
         } else if pe.msvc_ltcg_status && link.is_none() {
             Mode::Status.apply(&mut manifest)?;
         }
-        let result = bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut resolver, phase)?;
+        let mut result = bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut resolver, phase)?;
+        if let Some(cache) = resolver.profile_cache {
+            cache.finish(&mut result.object)?;
+        }
         let mut selected = promote(&result.selection, datas, &mut kinds)?;
         if pe.msvc_ltcg_off {
             ensure!(result.object.is_none(), "unexpected combined /LTCG:OFF output");
