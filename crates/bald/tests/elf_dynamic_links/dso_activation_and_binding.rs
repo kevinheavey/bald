@@ -207,3 +207,57 @@ fn gnu_earlier_archive_definition_prevents_later_dso_activation() {
         assert!(!dynamic.contains("Shared library: [libd.so]"));
     }
 }
+
+#[test]
+fn gnu_dependency_resolution_only_suppresses_earlier_archive_references() {
+    for versioned in [false, true] {
+        let t = Case::new();
+        // Exercise the name filter even when there is just one strong import.
+        let mut front = String::new();
+        for n in 0..128 {
+            front.push_str(&format!("extern void w{n}(void) __attribute__((weak)); void (*p{n})(void) = w{n};\n"));
+        }
+        if versioned {
+            std::fs::write(t.dir.join("versions.map"), "OLD {}; CURRENT {} OLD;\n").unwrap();
+            t.shared(
+                "provider",
+                r#"int old(void){return 11;} int current(void){return 12;}
+                __asm__(".symver old,child@OLD,remove");
+                __asm__(".symver current,child@@CURRENT,remove");"#,
+                &["-Wl,--version-script=versions.map"],
+            );
+            front.push_str(r#"int old(void); __asm__(".symver old,child@OLD"); int front(void){return old();}"#);
+            t.shared("front", &front, &["-lprovider"]);
+            t.cc("member", r#"int local_child(void){return 31;} __asm__(".symver local_child,child@@OLD,remove");"#);
+        } else {
+            t.shared("provider", "int child(void){return 11;}", &[]);
+            t.shared("bridge", "int bridge(void){return 7;}", &["-lprovider"]);
+            front.push_str("int child(void); int front(void){return child();}");
+            t.shared("front", &front, &["-lbridge"]);
+            t.cc("member", "int child(void){return 31;}");
+        }
+        t.archive("liblocal.a", &["member.o"]);
+        t.cc("main", "#include <stdio.h>\nint front(void); int main(void){printf(\"%d\\n\",front());}");
+        // An earlier archive stays closed when a dependency already resolves
+        // the import. The same archive is eligible later or in the same group.
+        for (i, (order, expected)) in [
+            (vec!["liblocal.a", "-lfront"], "11\n"),
+            (vec!["-lfront", "liblocal.a"], "31\n"),
+            (vec!["-Wl,--start-group", "liblocal.a", "-lfront", "-Wl,--end-group"], "31\n"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut args = vec!["main.o", "-Wl,-rpath-link,.,--as-needed,--no-allow-shlib-undefined"];
+            args.extend(order);
+            for (arm, linker) in [
+                ("reference", PathBuf::from(system_ld().expect("GNU reference required"))),
+                ("bald", bald_bfd_executable()),
+            ] {
+                let label = format!("{arm}-{versioned}-{i}");
+                let (out, _, _) = t.link(&linker, false, &label, &args);
+                assert_eq!(out, expected, "{label}");
+            }
+        }
+    }
+}
