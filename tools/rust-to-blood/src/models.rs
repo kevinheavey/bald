@@ -717,7 +717,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             let sig = self.tr.signature(found, found_args);
-            if self.expands(&sig) || self.tr.copies_text(found) {
+            if self.expands(&sig) || self.tr.copies_text(found) || self.tr.carries(sig.output()) {
                 if self.tr.is_iterator(sig.output()) {
                     return no(span, "a function over iterators as a value");
                 }
@@ -728,9 +728,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     cx.expanded(body, returns, output, span)
                 });
             }
-            let name = self.tr.lone_instance(found, found_args, span)?;
+            let name = self.tr.instance(found, found_args);
             self.calls.insert(name.clone());
+            let types: Vec<_> = args.iter().map(|a| a.1).collect();
             let texts: Vec<_> = args.iter().map(|(a, t)| self.passed(a, *t)).collect();
+            let texts = self.beside_args(texts, &types, span)?;
             return Ok(format!("{name}({})", texts.join(", ")));
         }
         let name = self.std_name(def);

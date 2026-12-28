@@ -1764,6 +1764,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | ExprKind::Field { .. }
             | ExprKind::Index { .. }
             | ExprKind::Deref { .. } => {
+                if let Some(text) = self.known_pointer(e)? {
+                    return Ok(text);
+                }
                 let text = self.place(e)?;
                 if let Some(text) = self.moved_out(&text, t, span)? {
                     return Ok(text);

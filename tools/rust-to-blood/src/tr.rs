@@ -398,7 +398,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
-            || sig.inputs().iter().any(|&t| self.closure_lends(t))
+            || sig.inputs().iter().any(|&t| self.closure_lends(t) || self.closure_takes_lent(t))
     }
 
     /// Whether this is a closure or function that returns a `&mut`.
@@ -886,12 +886,18 @@ impl<'tcx> Tr<'tcx> {
 
     fn fn_pointer_type(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let sig = self.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tcx));
-        if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) || self.carries(t)) {
+        if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) || self.carries(sig.output()) {
             return no(span, format!("type `{t}`"));
         }
-        let inputs: Vec<String> = (sig.inputs().iter())
-            .map(|&t| self.param_type(t, span).map(|(mode, shown)| format!("{mode}{shown}")))
-            .collect::<R<_>>()?;
+        let mut inputs = Vec::new();
+        for &t in sig.inputs() {
+            let (mode, shown) = self.param_type(t, span)?;
+            inputs.push(format!("{mode}{shown}"));
+            for (_, _, of) in self.lent_fields(t) {
+                let (mode, shown) = self.beside_type(t, of, span)?;
+                inputs.push(format!("{mode}{shown}"));
+            }
+        }
         Ok(format!("fn({}) -> {}", inputs.join(", "), self.ty(sig.output(), span)?))
     }
 

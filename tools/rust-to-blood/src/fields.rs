@@ -115,6 +115,22 @@ impl<'tcx> Tr<'tcx> {
         false
     }
 
+    /// Whether this is a closure or function that takes such a struct. With the closure written
+    /// out too, the places are known in it.
+    pub fn closure_takes_lent(&self, t: Ty<'tcx>) -> bool {
+        match t.peel_refs().kind() {
+            ty::Closure(_, args) => {
+                let inputs = args.as_closure().sig().inputs().skip_binder()[0];
+                inputs.tuple_fields().iter().any(|t| self.carries(t))
+            }
+            ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
+                let sig = self.signature(*def, args.no_bound_vars().unwrap());
+                sig.inputs().iter().any(|&t| self.carries(t))
+            }
+            _ => false,
+        }
+    }
+
     /// The Blood name of a function that is not called with arguments beside its own.
     pub fn lone_instance(&mut self, def: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<String> {
         if self.signature(def, args).inputs().iter().any(|&t| self.carries(t)) {
@@ -124,7 +140,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// The type of the parameter beside a `t`, for a field that refers to `of`.
-    fn beside_type(&mut self, t: Ty<'tcx>, of: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
+    pub fn beside_type(&mut self, t: Ty<'tcx>, of: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
         let how = t.ref_mutability().unwrap_or(ty::Mutability::Mut);
         let lent = Ty::new_ref(self.tcx, self.tcx.lifetimes.re_erased, of, how);
         self.param_type(lent, span)

@@ -560,19 +560,35 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// `f as fn(A) -> B`
     pub fn fn_pointer(&mut self, source: ExprId, span: Span) -> R<String> {
         let clo = self.closure_of(source)?;
-        let (inputs, output) = self.closure_sig(&clo, span)?;
+        self.pointer_text(&clo, span)
+    }
+
+    fn pointer_text(&mut self, clo: &Clo<'tcx>, span: Span) -> R<String> {
+        let (inputs, output) = self.closure_sig(clo, span)?;
         if inputs.iter().chain([&output]).any(|t| self.tr.is_iterator(*t)) || self.tr.lends(output) {
             return no(span, "a pointer to a function without a Blood type");
         }
-        if let Clo::Item { def, args } = &clo {
+        if let Clo::Item { def, args } = clo {
             let (found, args) = self.resolve(*def, args, span)?;
             if found.is_local() && !self.tr.tcx.is_constructor(found) && !self.tr.copies_text(found) {
-                let name = self.tr.lone_instance(found, args, span)?;
+                let name = self.tr.instance(found, args);
                 self.calls.insert(name.clone());
                 return Ok(name);
             }
         }
-        self.closure_text(&clo, span)
+        if inputs.iter().any(|&t| self.tr.carries(t)) {
+            return no(span, "a closure that takes a struct with a `&mut` field");
+        }
+        self.closure_text(clo, span)
+    }
+
+    /// The function that a variable stands for, as a value.
+    pub fn known_pointer(&mut self, e: ExprId) -> R<Option<String>> {
+        let ExprKind::VarRef { id } = &self.thir[e].kind else { return Ok(None) };
+        match self.vars.get(&id.0).cloned() {
+            Some(Var::Closure(clo)) if self.et(e).is_fn_ptr() => self.pointer_text(&clo, self.span(e)).map(Some),
+            _ => Ok(None),
+        }
     }
 
     /// A variable that never holds another function than this one stands for it.
@@ -605,6 +621,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         // The pointer is read before the arguments change what holds it.
         let run = self.temp("run", &shown, &text);
         let texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        let texts = self.beside_args(texts, &inputs, span)?;
         Ok(format!("{run}({})", texts.join(", ")))
     }
 }

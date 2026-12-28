@@ -195,3 +195,39 @@ fn static_texts() {
     let many = [last; 3];
     assert_eq!(many[2], last);
 }
+
+struct Steps<'a> {
+    list: &'a mut Vec<u32>,
+    step: fn(&mut Steps<'a>, u32),
+    made: u32,
+}
+impl<'a> Steps<'a> {
+    fn new(list: &'a mut Vec<u32>, step: fn(&mut Steps<'a>, u32)) -> Self {
+        Steps { list, step, made: 0 }
+    }
+    /// Set a part aside while `f` runs.
+    fn apart<T>(&mut self, f: impl FnOnce(&mut Steps<'a>) -> T) -> (T, u32) {
+        let made = std::mem::take(&mut self.made);
+        let value = f(self);
+        (value, std::mem::replace(&mut self.made, made))
+    }
+}
+fn down(s: &mut Steps<'_>, n: u32) {
+    s.list.push(n);
+    s.made += 1;
+    if n > 0 {
+        (s.step)(s, n - 1);
+    }
+}
+#[test]
+fn function_pointers() {
+    let mut list = vec![];
+    let mut s = Steps::new(&mut list, down);
+    (s.step)(&mut s, 2);
+    let inner = s.apart(|s| {
+        down(s, 1);
+        s.list.len()
+    });
+    assert_eq!((inner, s.made), ((5, 2), 3));
+    assert_eq!(list, [2, 1, 0, 1, 0]);
+}
