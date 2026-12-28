@@ -1,5 +1,6 @@
 """Compare the runtime record with LINK, then train and optimize entirely through Bald."""
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,6 +22,7 @@ CASES = [
     ("/GENPROFILE:PGD=Test Run.pgd,exact,counter32,path,trackeh,memmin=1234567,memmax=3456789",
      "/USEPROFILE:PGD=Test Run.pgd,aggressive", "Test Run.pgd"),
     ("/FASTGENPROFILE:counter64,noexact,nopath,notrackeh", "/USEPROFILE", "test.pgd"),
+    ("/GENPROFILE:PGD=café 東京🍋.pgd", "/USEPROFILE:PGD=café 東京🍋.pgd", "café 東京🍋.pgd"),
     ("/FASTGENPROFILE", "/USEPROFILE", "test.pgd"),
     ("/LTCG:PGI", "/LTCG:PGU", "test.pgd"),
     ("/LTCG:PGINSTRUMENT", "/LTCG:PGOPTIMIZE", "test.pgd"),
@@ -63,7 +65,7 @@ def check(bald, arch, tools, env, work):
         if any(data[info + i:info + i + 4] != value for i, value in zip((80, 284), actual[1:])):
             raise RuntimeError("PGD memory reservations differ from the runtime record")
         run(image)
-        if not list(work.glob("*.pgc")):
+        if not list(work.glob(database.stem + "!*.pgc")):
             raise RuntimeError("no counts from training")
         report = run(*driver, use)
         if b"profiled functions" not in report:
@@ -73,23 +75,58 @@ def check(bald, arch, tools, env, work):
         run(image, "a", "b", "c", expected=4)
         for path in work.glob("*.pgc"):
             path.unlink()
+        if not pgd.isascii():
+            # An already trained database must work without the raw counts.
+            if b"profiled functions" not in run(*driver, use):
+                raise RuntimeError("lost merged profile")
+            summary = run(tools / "pgomgr.exe", "/summary", pgd)
+            if not re.search(rb"\b_?main\s+[1-9]", summary):
+                raise RuntimeError(f"no execution count for main in {summary!r}")
         database.unlink()
+
+
+def toolsets(pinned, host, native):
+    architectures = [native, "x86"] if native == "x64" else [native]
+    for arch in architectures:
+        yield pinned, arch
+    # Also test each complete installation alongside the pinned toolset.
+    for root in sorted(pinned.parent.iterdir()):
+        if root == pinned or not (root / "include/vector").is_file():
+            continue
+        for arch in architectures:
+            tools = root / "bin" / host / arch
+            lib = root / "lib" / arch
+            runtime = root / "bin" / "Hostx86" / arch if arch == "x86" else tools
+            if (all((tools / name).is_file() for name in ("cl.exe", "link.exe", "c2.dll", "pgomgr.exe"))
+                    and (lib / "libcmt.lib").is_file() and (lib / "pgort.lib").is_file()
+                    and (runtime / "pgort140.dll").is_file()):
+                yield root, arch
 
 
 def main():
     bald = Path(sys.argv[1]).resolve()
-    host = Path(shutil.which("cl.exe")).parent.parent
+    sys.stdout.reconfigure(encoding="utf-8")
+    pinned = Path(os.environ["VCToolsInstallDir"])
     native = os.environ["VSCMD_ARG_TGT_ARCH"]
-    for arch in ([native, "x86"] if native == "x64" else [native]):
+    host = Path(shutil.which("cl.exe")).parent.parent.name
+    for root, arch in toolsets(pinned, host, native):
+        print("Testing MSVC", root.name, arch, flush=True)
+        tools = root / "bin" / host / arch
         env = os.environ.copy()
+        env["VCToolsInstallDir"] = str(root) + os.sep
+        env["VCToolsVersion"] = root.name
+        for key in ("PATH", "LIB", "INCLUDE"):
+            env[key] = ";".join(str(root / path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path)
+                                for path in map(Path, env[key].split(";")) if str(path) != ".")
+        env["PATH"] = str(tools) + ";" + env["PATH"]
         if arch == "x86":
             env["LIB"] = ";".join(str(Path(p).with_name(arch)) if Path(p).name.lower() == "x64" else p
                                   for p in env["LIB"].split(";"))
         with tempfile.TemporaryDirectory() as directory:
             if arch == "x86":
                 # The x64 developer environment puts the host runtime on PATH.
-                shutil.copy(host.parent / "Hostx86" / arch / "pgort140.dll", directory)
-            check(bald, arch, host / arch, env, Path(directory))
+                shutil.copy(root / "bin" / "Hostx86" / arch / "pgort140.dll", directory)
+            check(bald, arch, tools, env, Path(directory))
 
 
 if __name__ == "__main__":

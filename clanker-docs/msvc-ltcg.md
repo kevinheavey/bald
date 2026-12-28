@@ -538,12 +538,17 @@ bald-pe @flags /USEPROFILE
 
 Run representative workloads on the instrumented image to create
 `.pgc` files. `/FASTGENPROFILE` is also available. By default the database
-uses the output path with a `.pgd` extension. Use an ASCII database stem
-and keep the matching counts beside the database for `/USEPROFILE`.
-Bald merges the counts with the selected toolset's `pgomgr.exe` before
-invoking C2. The training link reads streams 6 and 9 of the MSVC version 44
-database to supply the runtime records. Bald rejects an untrained
-database on profile use. Profile links always rerun C2,
+uses the output path with a `.pgd` extension. The runtime receives the
+database stem in UTF-8, including spaces and Unicode characters. Keep
+matching counts beside the database for `/USEPROFILE`. Bald merges them
+with the selected toolset's `pgomgr.exe` before invoking C2. When a bounded
+directory scan finds no count files, Bald skips launching the merger.
+It still rejects an untrained database.
+
+Bald reads the MSF directory and the 288-byte profile header in stream 6.
+Training also reads the stream 9 counter table directly into the COFF
+object. Both paths check the version 44 format and target machine.
+Profile links always rerun C2,
 including with `/LTCGOUT`. An older BC26 companion may reject the profile
 record. Update it together with Bald.
 

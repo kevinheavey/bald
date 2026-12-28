@@ -2,12 +2,14 @@ name: MSVC profile-guided LTCG
 on:
   workflow_dispatch:
   push:
-    branches: [link-profile-and-strings, msvc-direct-pgo, msvc-pgo-options]
+    branches: [link-profile-and-strings, msvc-direct-pgo, msvc-pgo-options, msvc-pgo-perf]
   pull_request:
     paths:
       - '.github/workflows/msvc-pgo.yml'
       - 'scripts/ci/msvc-profile.py'
       - 'crates/bald-msvc-profile/**'
+      - 'crates/bald-pdb-msf/**'
+      - 'crates/bald-file-ranges/**'
       - 'crates/bald-c2*/**'
       - 'crates/bald-pe-driver-msvc/**'
       - 'crates/bald-pe-msvc-inputs/**'

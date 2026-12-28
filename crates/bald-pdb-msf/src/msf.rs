@@ -10,13 +10,11 @@ use rayon::prelude::*;
 use bald_pdb_msf_file::write::write_msf;
 use bald_pdb_msf_write::write::{BLOCK_SIZES, SIGNATURE, allocate_blocks, block_width, choose_block_size};
 
-/// Checked MSF reader for compiler type-server PDBs. A stream is gathered only
-/// when requested; absent streams remain distinct from present empty streams.
-pub struct Reader<'a> {
-    bytes: &'a [u8],
+/// Checked MSF directory for PDBs and PGDs. Streams are gathered on demand.
+pub struct Reader<'a, T: ?Sized = [u8]> {
+    bytes: &'a T,
     block_size: BlockSize,
     streams: Streams,
-    /// The file `bytes` maps, which large streams are read from instead.
     source: Option<crate::source::Source<'a>>,
 }
 
@@ -505,8 +503,10 @@ impl<'a> Reader<'a> {
         writes.push((0, header));
         Ok(Some((PagePatch { writes }, blocks * bs)))
     }
+}
 
-    pub fn new(bytes: &'a [u8]) -> Result<Self> {
+impl<'a, T: Ranges + ?Sized> Reader<'a, T> {
+    pub fn from_ranges(bytes: &'a T) -> Result<Self> {
         let (block_size, streams) = streams(bytes)?;
         Ok(Self { bytes, block_size, streams, source: None })
     }
@@ -558,42 +558,42 @@ impl<'a> Reader<'a> {
 
     /// Patching requires exclusive page ownership, including MSF metadata.
     pub fn unaliased(&self) -> Option<()> {
-        {
-            let mut used = vec![false; self.bytes.len() / self.block_size.0];
-            for (page, mark) in used.iter_mut().enumerate() {
-                *mark = page == 0 || matches!(page % self.block_size.0, 1 | 2);
+        let blocks = self.bytes.size() / self.block_size.0;
+        let mut used = owned_pages(blocks, self.block_size, 0, &[], std::iter::empty());
+        let mut claim = |page: usize| -> Option<()> {
+            let mark = used.get_mut(page)?;
+            if *mark {
+                return None;
             }
-            let mut claim = |page: usize| -> Option<()> {
-                let mark = used.get_mut(page)?;
-                if *mark {
-                    return None;
-                }
-                *mark = true;
-                Some(())
-            };
-            let map = u32_at(self.bytes, 52).ok()? as usize;
-            claim(map)?;
-            let size = u32_at(self.bytes, 44).ok()? as usize;
-            for i in 0..size.div_ceil(self.block_size.0) {
-                claim(u32_at(self.bytes, map * self.block_size.0 + i * 4).ok()? as usize)?;
-            }
-            for stream in &self.streams {
-                let Some((_, pages)) = stream else { continue };
-                for &page in pages {
-                    claim(page as usize)?;
-                }
-            }
+            *mark = true;
             Some(())
+        };
+        let head = self.bytes.range(0, 56)?;
+        let map = u32_at(&head, 52).ok()? as usize;
+        claim(map)?;
+        let size = u32_at(&head, 44).ok()? as usize;
+        let count = size.div_ceil(self.block_size.0);
+        let directory = self.bytes.range(map.checked_mul(self.block_size.0)?, count * 4)?;
+        for i in 0..count {
+            claim(u32_at(&directory, i * 4).ok()? as usize)?;
         }
+        for &page in self.streams.iter().flatten().flat_map(|(_, pages)| pages) {
+            claim(page as usize)?;
+        }
+        Some(())
+    }
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(bytes: &'a [u8]) -> Result<Self> {
+        Self::from_ranges(bytes)
     }
 
     pub fn stream(&self, par: &Par, index: usize) -> Result<Option<Vec<u8>>> {
         self.stream_reserving(par, index, |_| 0)
     }
 
-    /// Like [`Self::stream`], with room to append `spare(size)` bytes without copying.
-    /// Read large streams from `file`, which `bytes` maps, rather than
-    /// through the map (see `crate::source`).
+    /// Read large streams directly from the mapped file (see `crate::source`).
     pub fn with_file(mut self, file: &'a std::fs::File) -> Self {
         self.source = Some(crate::source::Source::new(file, self.bytes.len() / self.block_size.0));
         self
