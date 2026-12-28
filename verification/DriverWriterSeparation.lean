@@ -29,6 +29,13 @@ theorem absolute (i : LayoutImage) (u : Nat) :
     let base := DriverExtent.base i (t.extra u)
     base + t.shoff = (base + t.symbols.size + t.strings.size + t.names.size + 7) / 8 * 8 := by
   unfold DriverExtent.base shoff
+  dsimp only
+  simp only [Nat.add_assoc]
+  rw [Nat.mul_comm _ 8, Nat.mul_add_div (by decide), Nat.add_mul, Nat.mul_comm 8]
+
+private theorem before_headers :
+    t.symbols.size + t.strings.size + t.names.size ≤ t.shoff := by
+  simp only [shoff]
   omega
 
 def pieces (base : Nat) : Pieces :=
@@ -39,8 +46,17 @@ theorem inside {base n unloaded : Nat} (size : n = base + (t.extra unloaded).tai
     Plan.Inside base n (t.pieces base) := by
   intro q m
   simp only [pieces,List.mem_cons,List.not_mem_nil,or_false] at m
-  simp only [extra,shoff] at size
-  rcases m with rfl | rfl | rfl | rfl <;> simp only [shoff] <;> omega
+  simp only [extra] at size
+  have headers := Nat.add_le_add_left t.before_headers base
+  rw [← Nat.add_assoc, ← Nat.add_assoc] at headers
+  have last : base + t.shoff + t.sections.size = n := by rw [Nat.add_assoc]; exact size.symm
+  have names := Nat.le_trans headers (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_of_eq last))
+  have strings := Nat.le_trans (Nat.le_add_right _ _) names
+  rcases m with rfl | rfl | rfl | rfl
+  · exact ⟨Nat.le_refl _, Nat.le_trans (Nat.le_add_right _ _) strings⟩
+  · exact ⟨Nat.le_add_right _ _,strings⟩
+  · exact ⟨Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _),names⟩
+  · exact ⟨Nat.le_add_right _ _,Nat.le_of_eq last⟩
 
 theorem nonempty {base : Nat} (sym : 0 < t.symbols.size) (str : 0 < t.strings.size) :
     (∃ v, (base,v) ∈ stores (t.pieces base)) ∧
@@ -69,15 +85,11 @@ theorem unloaded {i : LayoutImage} {rooms : Array LayoutRoom} {u n : Nat} {x}
     ∀ r a off len, (r,a) ∈ i.solid rooms → i.filed r a = some (off,len) → off + len ≤ x.1 := by
   have b := DriverExtent.bounds layout size
   obtain ⟨lo,hi⟩ := (t.inside (unloaded := u) b.exactSize).bounds mem
-  have pad := b.sorted.2.1
-  have front := layout.front
-  refine ⟨hi,by omega,?_,?_⟩
-  · intro h m pos
-    have := DriverExtent.load layout.paged m pos
-    omega
-  · intro r a off len m span
-    have := layout.filed m span
-    omega
+  have after : i.finish ≤ x.1 :=
+    Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans b.sorted.2.1 lo)
+  exact ⟨hi,Nat.le_trans layout.front after,
+    fun _ m pos => Nat.le_trans (DriverExtent.load layout.paged m pos) after,
+    fun _ _ _ _ m span => Nat.le_trans (layout.filed m span) after⟩
 
 open CoreLink
 
@@ -108,8 +120,12 @@ theorem written {i : LayoutImage} {rooms : Array LayoutRoom} {u : Nat} {b : Byte
   have bound := t.inside (unloaded := u) (DriverExtent.bounds layout size).exactSize
   obtain ⟨c,ok⟩ := run bound
   have ordered : (t.pieces base).Pairwise fun x y => x.1 + x.2.size ≤ y.1 ∨ y.1 + y.2.size ≤ x.1 := by
-    simp [pieces,shoff,List.pairwise_cons]
-    <;> omega
+    have names := t.before_headers
+    have strings := Nat.le_trans (Nat.le_add_right _ _) names
+    have symbols := Nat.le_trans (Nat.le_add_right _ _) strings
+    simp [pieces,List.pairwise_cons,symbols]
+    rw [Nat.add_assoc base t.symbols.size t.strings.size]
+    exact ⟨.inl (Nat.add_le_add_left strings _), .inl (by rw [Nat.add_assoc]; exact Nat.add_le_add_left names _)⟩
   obtain ⟨_,arrival,same⟩ := Patch.puts_exact ok ordered
   dsimp only
   rw [(puts ok).1]
@@ -131,8 +147,8 @@ theorem Placed.byte {g ps x} (h : Placed p u g ps) (m : x ∈ stores ps) :
     p.Room g x.1 ∨ g = .inputs ∧ p.image.finish ≤ x.1 ∧ x.1 < p.image.finish + u := by
   obtain ⟨q,mem,lo,hi⟩ := range m
   rcases h q mem with ⟨r,a,mr,z,w,l,b⟩ | ⟨e,l,b⟩
-  · exact .inl ⟨r,a,mr,z,w,by omega,by omega⟩
-  · exact .inr ⟨e,by omega,by omega⟩
+  · exact .inl ⟨r,a,mr,z,w,Nat.le_trans l lo,Nat.lt_of_lt_of_le hi b⟩
+  · exact .inr ⟨e,Nat.le_trans l lo,Nat.lt_of_lt_of_le hi b⟩
 
 /-- The four room writers, the unloaded tail and the two front headers
 in exactly the grouping of Faithful.apart. -/
@@ -152,7 +168,8 @@ theorem facts {inputs dynamic frames notes : Pieces} {elf phdr : ByteArray}
   have b := DriverExtent.bounds layout size
   have pad : p.image.finish + u ≤ p.base := split.symm ▸ b.sorted.2.1
   have sorted : p.front ≤ p.image.finish ∧ p.image.finish ≤ p.base ∧ p.base ≤ p.size :=
-    ⟨layout.front,by omega,split.symm ▸ b.sorted.2.2⟩
+    ⟨layout.front,Nat.le_trans (Nat.le_add_right _ _) pad,split.symm ▸ b.sorted.2.2⟩
+  have fitsBase := Nat.le_trans sorted.2.1 sorted.2.2
   have ok : p.Checked := ⟨files,b.roomsFit,sorted⟩
   have tail := t.inside (base := p.base) (n := p.size) (unloaded := u) (by rw [split]; exact b.exactSize)
   have head : Plan.Inside 0 p.front [(0,elf),(64,phdr)] := by
@@ -162,9 +179,8 @@ theorem facts {inputs dynamic frames notes : Pieces} {elf phdr : ByteArray}
   have fits {g ps} (h : Placed p u g ps) : ∀ x ∈ stores ps, x.1 < p.size := by
     intro x m
     rcases h.byte m with room | other
-    · have := Plan.bounds ok room
-      omega
-    · omega
+    · exact Nat.lt_of_lt_of_le (Plan.bounds ok room).2 fitsBase
+    · exact Nat.lt_of_lt_of_le other.2.2 (Nat.le_trans pad sorted.2.2)
   have loaded {g ps} (h : Placed p u g ps) (ne : g ≠ .inputs) :
       ∀ x ∈ stores ps, p.Room g x.1 :=
     fun _ m => (h.byte m).resolve_right fun bad => ne bad.1
@@ -178,15 +194,13 @@ theorem facts {inputs dynamic frames notes : Pieces} {elf phdr : ByteArray}
     | frames => exact fits unwind
     | notes => exact fits note
     | tables => exact fun _ m => (tail.bounds m).2
-    | headers =>
-      intro x m
-      have := head.bounds (x := x) m
-      omega
+    | headers => exact fun _ m =>
+        Nat.lt_of_lt_of_le (head.bounds m).2 (Nat.le_trans sorted.1 fitsBase)
   · apply preserves_of_mem
     intro x m
     rcases contents.byte m with r | h
     · exact .inl r
-    · exact .inr ⟨h.2.1,by omega⟩
+    · exact .inr ⟨h.2.1,Nat.lt_of_lt_of_le h.2.2 pad⟩
   · apply preserves_of_mem
     intro x m
     rcases List.mem_append.mp m with left | hdr

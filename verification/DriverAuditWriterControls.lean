@@ -13,10 +13,13 @@ def premature : List Event := prefixLog 1 ++ [(0,none), (0,some (0,1))]
 def lost : List Event := prefixLog 1 ++ [(0,none)]
 
 theorem accepted (i : Nat) : joined (jobs (writers i)) (complete i) = true := by
-  simp [writers, complete, prefixLog, jobs, joined]
+  simp only [writers, complete, prefixLog]
+  change (((some (i,2) : Action) == some (i,2)) && true) = true
+  simp
 
 theorem separate : Apart (writers 1) := by
-  simp [writers, Apart, List.pairwise_cons]
+  unfold Apart
+  decide +kernel
 
 theorem positive :
     Execution 2 (writers 1) (complete 1) (zeros 2) ∧
