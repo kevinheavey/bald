@@ -148,6 +148,19 @@ fn question_marks() {
     assert_eq!(converts("4").unwrap(), 4);
 }
 
+fn fits(x: u8) -> std::result::Result<u8, &'static str> {
+    if x > 9 { Err("too big") } else { Ok(x) }
+}
+
+#[test]
+fn messages_from_a_function() {
+    let e = fits(10).map_err(anyhow::Error::msg).unwrap_err();
+    assert_eq!((e.to_string(), e.is::<&str>(), e.is::<String>()), ("too big".to_owned(), true, false));
+    let e = fits(12).map_err(|e| format!("{e}!")).map_err(anyhow::Error::msg).unwrap_err();
+    assert_eq!((e.to_string(), e.is::<&str>(), e.is::<String>()), ("too big!".to_owned(), false, true));
+    assert_eq!(fits(9).map_err(anyhow::Error::msg).unwrap(), 9);
+}
+
 #[test]
 #[should_panic(expected = "called `Result::unwrap()` on an `Err` value: top\n\nCaused by:\n    small 0")]
 fn unwraps() {

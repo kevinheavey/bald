@@ -52,6 +52,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
 | Iterating over a hash table is refused | Its order differs between the languages, and the translator doesn't check whether that matters | B |
 | `Debug` of a `char` uses a table printed by Rust 1.100.0 | It follows Rust's Unicode tables | R |
+| A `match` whose guard takes statements, or whose arm moves what its guard calls on, is a loop of one turn with an `if` for each arm | Blood's guards are pure expressions | B, P |
+| A function is written out where it is called if a list of references made there is lent to it and it returns references | Blood takes the result for the list's, whatever the lifetimes say | P |
+| `to_uppercase` uses a table printed by Rust 1.100.0 for the 103 chars that become several, and Blood's own for the rest | Blood gives one char for one; on the others it agrees with Rust | R, P |
+| `ptr::eq` is refused, and so is a range of `char` around the surrogates | Small values are passed as copies, so addresses differ; Rust skips the surrogates and a range of numbers doesn't | R, P |
 
 ## Rejected alternatives
 

@@ -47,15 +47,18 @@ pub enum Target {
     Return(u32),
 }
 
-struct Loop {
+#[derive(Clone)]
+pub struct Loop {
     breaks: Vec<Target>,
     continues: Option<Target>,
     /// Where `break v` puts its value, if the loop is not left directly.
     slot: Option<String>,
     /// Whether the loop has values.
     valued: bool,
+    /// Where the one turn puts its value, if a jump can go through it.
+    pub kept: Option<String>,
     /// Jumps through this loop: flag, target and whether it continues.
-    through: Vec<(String, Target, bool)>,
+    pub through: Vec<(String, Target, bool)>,
 }
 
 pub struct Cx<'a, 'tcx> {
@@ -71,7 +74,7 @@ pub struct Cx<'a, 'tcx> {
     tops: Vec<String>,
     /// Parameters and variables that never change.
     fixed: HashSet<String>,
-    loops: Vec<Loop>,
+    pub loops: Vec<Loop>,
     /// Statements that refill a place emptied by `match move`.
     pub refills: Vec<(usize, String)>,
     /// Places that a `borrow_mut` of this statement holds.
@@ -92,7 +95,9 @@ pub struct Cx<'a, 'tcx> {
     /// Names made for the items of a loop, which patterns may take over.
     pub items: HashSet<String>,
     /// Variables that are views of a value.
-    views: HashSet<String>,
+    pub views: HashSet<String>,
+    /// Set while `{:x?}` or `{:X?}` shows a value: whether in capitals.
+    pub hex: Option<bool>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -332,11 +337,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             windows: HashMap::new(),
             items: HashSet::new(),
             views: HashSet::new(),
+            hex: None,
         }
     }
 
     /// `x` in `&*x`.
-    fn referent(&self, e: ExprId) -> ExprId {
+    pub fn referent(&self, e: ExprId) -> ExprId {
         let e = self.peel(e);
         match &self.thir[e].kind {
             ExprKind::Borrow { arg, .. } => self.referent(*arg),
@@ -397,6 +403,25 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let result = f(self);
         let lines = std::mem::replace(&mut self.out, saved);
         Ok((lines, result?))
+    }
+
+    /// Run `f` to learn what it finds, and leave no trace of it here.
+    pub fn trial<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let names = (self.vars.clone(), self.used.clone(), self.fixed.clone(), self.items.clone(), self.views.clone());
+        let places = (self.loops.clone(), self.refills.clone(), self.held.clone(), self.windows.clone());
+        let tables = (self.tables.clone(), self.tops.clone());
+        let uses = (self.calls.clone(), self.needs.clone(), self.pending_copies.clone(), self.made);
+        let done = self.buffer(f);
+        (self.vars, self.used, self.fixed, self.items, self.views) = names;
+        (self.loops, self.refills, self.held, self.windows) = places;
+        (self.tables, self.tops) = tables;
+        (self.calls, self.needs, self.pending_copies, self.made) = uses;
+        done.map(|(_, found)| found)
+    }
+
+    pub fn made_target(&mut self) -> Target {
+        self.made += 1;
+        Target::Made(self.made)
     }
 
     /// How a parameter of this type is written: mode and type.
@@ -722,6 +747,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             continues,
             slot: None,
             valued: value.is_some(),
+            kept: None,
             through: Vec::new(),
         });
         let filled = self.buffer(f);
@@ -1282,11 +1308,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let t = if t.is_never() { other.map_or(t, |o| self.et(o)) } else { t };
         let value = !discard && !t.is_unit() && !t.is_never();
         let shown = if value { Some(self.tr.ty(t, self.span(cond))?) } else { None };
-        self.made += 1;
-        let target = Target::Made(self.made);
         let mut parts = Vec::new();
         self.conjuncts(cond, &mut parts);
-        let text = self.enclosed("loop", vec![target], None, shown.as_deref(), |cx| {
+        self.one_turn(shown.as_deref(), t, |cx| {
             cx.steps(&parts, then, value)?;
             let lines = match other {
                 Some(e) => cx.body(e, !value)?,
@@ -1294,35 +1318,32 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             };
             cx.finish_turn(lines, value);
             Ok(())
-        })?;
-        if value {
-            let name = self.fresh("chosen");
-            self.push(format!("let {name}: {} = {text}", shown.unwrap()));
-            Ok(Some(if self.tr.is_copy(t) { name } else { format!("move {name}") }))
-        } else {
-            self.push(text);
-            Ok(None)
-        }
+        })
     }
 
-    fn finish_turn(&mut self, mut lines: Vec<String>, value: bool) {
+    pub fn finish_turn(&mut self, mut lines: Vec<String>, value: bool) {
         let ends = |l: &String| {
             let last = l.lines().last().unwrap_or("");
             last.starts_with("return") || last.starts_with("break") || last.starts_with("continue")
         };
-        if value {
-            if !lines.last().is_some_and(ends)
-                && let Some(last) = lines.pop()
-            {
-                lines.push(format!("break {last}"));
-            }
-        } else if !lines.last().is_some_and(ends) {
-            lines.push("break".into());
-        }
+        let last = match lines.last().is_some_and(ends) {
+            true => None,
+            false if value => lines.pop(),
+            false => Some(String::new()),
+        };
         self.out.extend(lines);
+        let Some(last) = last else { return };
+        let kept = self.loops.last().and_then(|l| l.kept.clone());
+        // What was taken out of its place goes back before the turn ends.
+        let done = self.refill_to(self.loops.len(), value.then_some(last), |v| match (v, kept) {
+            (None, _) => "break".into(),
+            (Some(v), None) => format!("break {v}"),
+            (Some(v), Some(kept)) => format!("{kept} = .Some({v})\nbreak"),
+        });
+        done.unwrap();
     }
 
-    fn steps(&mut self, parts: &[ExprId], then: ExprId, value: bool) -> R<()> {
+    pub fn steps(&mut self, parts: &[ExprId], then: ExprId, value: bool) -> R<()> {
         let Some((first, rest)) = parts.split_first() else {
             let lines = self.body(then, !value)?;
             self.finish_turn(lines, value);
@@ -1332,6 +1353,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(*first)].kind else {
                 return no(self.span(*first), "this condition");
             };
+            if self.nested_lookup(pat, *expr) {
+                let text = self.take_nested(pat, *expr, |cx| Ok(cx.buffer(|cx| cx.steps(rest, then, value))?.0))?;
+                self.push(text);
+                return Ok(());
+            }
             // Leaving the turn has a value only on the way through the last part.
             let text = self.take_let(
                 pat,
@@ -1354,7 +1380,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(())
     }
 
-    fn conjuncts(&self, e: ExprId, parts: &mut Vec<ExprId>) {
+    pub fn conjuncts(&self, e: ExprId, parts: &mut Vec<ExprId>) {
         match &self.thir[self.peel(e)].kind {
             ExprKind::LogicalOp { op: LogicalOp::And, lhs, rhs } => {
                 self.conjuncts(*lhs, parts);
@@ -2197,6 +2223,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ExprKind::Index { lhs, index } => {
                 let base = self.place_(*lhs)?;
+                let base = self.held_list(base, *lhs)?;
                 let index = self.val(*index)?;
                 Ok(format!("{}[{}]", atom(&base), unsuffixed(&index)))
             }
@@ -2509,6 +2536,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.closure_arg(e);
         }
         let text = self.val(e)?;
+        let text = self.whole_list(text, t);
         Ok(unsuffixed(&text))
     }
 
@@ -2809,7 +2837,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.lends(sig.output()) {
             return no(span, "a `&mut` inside a returned value");
         }
-        if self.expands(&sig) || self.tr.copies_text(def) {
+        if self.expands(&sig) || self.tr.copies_text(def) || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");
             }

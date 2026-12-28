@@ -2276,3 +2276,111 @@ const ESCAPED: [u32; 1826] = [
     183982, 183983, 191457, 191471, 192094, 194559, 195102, 196607, 201547, 201551, 210042, 249855, 261184,
     1114111
 ]
+
+// Gaps: more of text, bytes and `u128`
+
+@derive(Copy, Eq)
+pub struct FromBytesUntilNulError {}
+
+pub fn ends_with_char(s: str, wanted: u32 -> bool) -> bool {
+    if s.len() == 0 { return false }
+    wanted(std.text.scalar_at(s, last_char(s)))
+}
+
+/// Where the last char of a text that is not empty starts.
+fn last_char(s: str) -> u64 {
+    let at = s.len() - 1
+    while bytes(s)[at] & 0xc0 == 0x80 { at -= 1 }
+    at
+}
+
+pub fn strip_prefix_char(s: view str, wanted: u32 -> bool) -> Option<view str> {
+    if s.len() == 0 { return .None }
+    let c = std.text.scalar_at(s, 0)
+    if wanted(c) { .Some(s[char_len(c)..s.len()]) } else { .None }
+}
+
+pub fn strip_suffix_char(s: view str, wanted: u32 -> bool) -> Option<view str> {
+    if s.len() == 0 { return .None }
+    let at = last_char(s)
+    if wanted(std.text.scalar_at(s, at)) { .Some(s[0..at]) } else { .None }
+}
+
+pub fn is_boundary(s: str, at: u64) -> bool {
+    at == s.len() || at < s.len() && bytes(s)[at] & 0xc0 != 0x80
+}
+
+/// `std.bytes.trim_ascii_end` also takes vertical tabs away.
+pub fn trim_ascii_end(b: [u8]) -> [u8] {
+    let end = b.len()
+    while end > 0 && std.text.is_ascii_space(b[end - 1]) { end -= 1 }
+    b[0..end]
+}
+
+/// The next place at or after `at` that has one of two bytes.
+pub fn next_byte2(mut at: u64, b: [u8], x: u8, y: u8) -> Option<u64> {
+    let found = std.bytes.find_byte2(b, at, b.len(), x, y)
+    if found == b.len() {
+        at = found
+        return .None
+    }
+    at = found + 1
+    .Some(found)
+}
+
+/// A `CStr` is its bytes without the NUL.
+pub fn until_nul(b: [u8]) -> Result<[u8], FromBytesUntilNulError> {
+    match std.bytes.find_byte_opt(b, 0) {
+        .Some(at) => .Ok(b[0..at])
+        .None => .Err(FromBytesUntilNulError {})
+    }
+}
+
+pub fn push_hex(mut out: str, digits: str, alternate: bool) {
+    if alternate { std.text.push(mut out, "0x") }
+    std.text.push(mut out, digits)
+}
+
+pub fn U128.div_ceil(a: U128, b: U128) -> U128 {
+    let (q, r) = U128.div_rem(a, b)
+    if r == U128.from(0) { q } else { U128.add(q, U128.from(1)) }
+}
+
+/// Chars whose capitals are several, and those, printed by Rust 1.100.0. Zeros fill the rows.
+const UPPER: [u32; 412] = [
+    223, 83, 83, 0, 329, 700, 78, 0, 496, 74, 780, 0, 912, 921, 776, 769, 944, 933, 776, 769, 1415, 1333, 1362, 0,
+    7830, 72, 817, 0, 7831, 84, 776, 0, 7832, 87, 778, 0, 7833, 89, 778, 0, 7834, 65, 702, 0, 8016, 933, 787, 0,
+    8018, 933, 787, 768, 8020, 933, 787, 769, 8022, 933, 787, 834, 8064, 7944, 921, 0, 8065, 7945, 921, 0, 8066,
+    7946, 921, 0, 8067, 7947, 921, 0, 8068, 7948, 921, 0, 8069, 7949, 921, 0, 8070, 7950, 921, 0, 8071, 7951, 921,
+    0, 8072, 7944, 921, 0, 8073, 7945, 921, 0, 8074, 7946, 921, 0, 8075, 7947, 921, 0, 8076, 7948, 921, 0, 8077,
+    7949, 921, 0, 8078, 7950, 921, 0, 8079, 7951, 921, 0, 8080, 7976, 921, 0, 8081, 7977, 921, 0, 8082, 7978, 921,
+    0, 8083, 7979, 921, 0, 8084, 7980, 921, 0, 8085, 7981, 921, 0, 8086, 7982, 921, 0, 8087, 7983, 921, 0, 8088,
+    7976, 921, 0, 8089, 7977, 921, 0, 8090, 7978, 921, 0, 8091, 7979, 921, 0, 8092, 7980, 921, 0, 8093, 7981, 921,
+    0, 8094, 7982, 921, 0, 8095, 7983, 921, 0, 8096, 8040, 921, 0, 8097, 8041, 921, 0, 8098, 8042, 921, 0, 8099,
+    8043, 921, 0, 8100, 8044, 921, 0, 8101, 8045, 921, 0, 8102, 8046, 921, 0, 8103, 8047, 921, 0, 8104, 8040, 921,
+    0, 8105, 8041, 921, 0, 8106, 8042, 921, 0, 8107, 8043, 921, 0, 8108, 8044, 921, 0, 8109, 8045, 921, 0, 8110,
+    8046, 921, 0, 8111, 8047, 921, 0, 8114, 8122, 921, 0, 8115, 913, 921, 0, 8116, 902, 921, 0, 8118, 913, 834, 0,
+    8119, 913, 834, 921, 8124, 913, 921, 0, 8130, 8138, 921, 0, 8131, 919, 921, 0, 8132, 905, 921, 0, 8134, 919,
+    834, 0, 8135, 919, 834, 921, 8140, 919, 921, 0, 8146, 921, 776, 768, 8147, 921, 776, 769, 8150, 921, 834, 0,
+    8151, 921, 776, 834, 8162, 933, 776, 768, 8163, 933, 776, 769, 8164, 929, 787, 0, 8166, 933, 834, 0, 8167, 933,
+    776, 834, 8178, 8186, 921, 0, 8179, 937, 921, 0, 8180, 911, 921, 0, 8182, 937, 834, 0, 8183, 937, 834, 921,
+    8188, 937, 921, 0, 64256, 70, 70, 0, 64257, 70, 73, 0, 64258, 70, 76, 0, 64259, 70, 70, 73, 64260, 70, 70, 76,
+    64261, 83, 84, 0, 64262, 83, 84, 0, 64275, 1348, 1350, 0, 64276, 1348, 1333, 0, 64277, 1348, 1339, 0, 64278,
+    1358, 1350, 0, 64279, 1348, 1341, 0, 122773, 83, 83, 0
+]
+
+/// Blood gives one char for each. For the rest it agrees with Rust 1.100.0 on every char.
+pub fn to_uppercase(c: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let row: u64 = 0
+    while row < UPPER.len() && UPPER[row] < c { row += 4 }
+    if row == UPPER.len() || UPPER[row] != c {
+        let one: u32 = std.text.upper_char(std.text.Char(c))
+        out.push(one)
+        return out
+    }
+    for i in row + 1..row + 4 {
+        if UPPER[i] != 0 { out.push(UPPER[i]) }
+    }
+    out
+}

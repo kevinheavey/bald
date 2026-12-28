@@ -361,7 +361,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let shown = self.int_name(item).ok_or((span, format!("a range of `{item}`")))?;
                 let inclusive = path.ends_with("Inclusive");
                 let inner = self.peel(e);
+                let gap = "a range of `char` that may include the surrogates, which Rust leaves out";
                 if is_mut(t) || self.is_place(inner) {
+                    if item.is_char() {
+                        return no(span, gap);
+                    }
                     // A range in a variable is its own state.
                     let place = if is_mut(t) { self.mut_place(e)? } else { self.place(inner)? };
                     let open = format!("{place}.open");
@@ -376,6 +380,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
                 }
                 let (lo, hi) = self.range_ends(e, span)?;
+                if item.is_char() && !crate::gaps::same_side(&lo, &hi) {
+                    return no(span, gap);
+                }
                 Ok(with(Src::Range { lo, hi, inclusive, t: shown, back: false, open: String::new() }, item))
             }
             "std::ops::RangeFrom" => {
@@ -533,6 +540,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.std_name(def);
         let tcx = self.tr.tcx;
         let item = self.item_of(t);
+        if let Some(pipe) = self.gap_pipe(&name, args, item)? {
+            return Ok(Some(pipe));
+        }
         let with = |src| Pipe { src, stages: Vec::new(), item, from: item, live: false };
         let slice = |base| with(Src::Slice { base, lo: String::new(), hi: String::new(), back: false });
         Ok(Some(match name.as_str() {
@@ -1671,17 +1681,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     } else {
                         value
                     };
-                    cx.push(format!("let .Some({name}) = {value} else {{ break }}"));
+                    match value.strip_prefix(".Some(").and_then(|v| v.strip_suffix(')')).filter(|v| is_literal(v)) {
+                        Some(v) => {
+                            let shown = cx.tr.ty(t, span)?;
+                            cx.push(format!("let {name}: {shown} = {v}"));
+                        }
+                        None => cx.push(format!("let .Some({name}) = {value} else {{ break }}")),
+                    }
                     cx.heads(&pipe, done, span)?;
                     let (lines, ()) = cx.buffer(|cx| {
                         let (item, _) = cx.through(&pipe, name, t, skip, done, hint, span)?;
                         body(cx, item)
                     })?;
                     for line in lines {
-                        if line.lines().any(|l| l.contains("continue")) {
-                            return no(span, "`continue` in a loop over an `Option`");
-                        }
-                        cx.push(line);
+                        cx.push(crate::gaps::single_turn_only(&line));
                     }
                     cx.push("break");
                     Ok(())

@@ -88,6 +88,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok((format!("move {text}"), format!("{cause}.{variant}({})", self.passed(&x, t))))
     }
 
+    /// `Error::msg` as a value.
+    pub fn message_error(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        self.error_from(x, t, Link::Message, span)
+    }
+
     /// An `anyhow::Error` made from a value.
     fn error_from(&mut self, x: &str, t: Ty<'tcx>, how: Link, span: Span) -> R<String> {
         if self.tr.is_anyhow(t) {

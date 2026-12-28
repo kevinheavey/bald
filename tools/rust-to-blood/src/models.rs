@@ -78,6 +78,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return None;
         }
         let name = self.std_name(def);
+        if self.tr.adt_is(t, "NonZero") && matches!(generic_first(t).kind(), ty::Uint(_)) && name == "NonZero::MIN" {
+            return Some(self.tr.scalar(generic_first(t), 1));
+        }
         let int = matches!(t.kind(), ty::Int(_) | ty::Uint(_)).then(|| self.int_name(t)).flatten()?;
         match name.as_str() {
             "int::MAX" => Some(format!("std.{int}.MAX")),
@@ -322,7 +325,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         match t.kind() {
             ty::Str if x.starts_with('"') => Ok(x.to_owned()),
-            ty::Str => Ok(format!("{}.to_owned()", atom(x))),
+            ty::Str => Ok(crate::gaps::owned_text(x)),
             ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
             _ => {
                 self.cloneable(t, span)?;
@@ -358,7 +361,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return Ok(Some(out.join(" && ")));
         }
-        if !(self.tr.adt_is(ta, "Option") && self.tr.adt_is(tb, "Option")) {
+        let results = self.tr.adt_is(ta, "Result") && self.tr.adt_is(tb, "Result");
+        if !results && !(self.tr.adt_is(ta, "Option") && self.tr.adt_is(tb, "Option")) {
             return Ok(None);
         }
         let (sa, sb) = (self.tr.ty(ta, span)?, self.tr.ty(tb, span)?);
@@ -371,15 +375,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let name = self.tr.reserve_helper(key, format!("equal_{short}"));
                 let saved = std::mem::take(&mut self.calls);
                 let made = self.buffer(|cx| cx.equal(ia, ib, "x", "y", span));
+                let errors = match (ta.kind(), tb.kind()) {
+                    (ty::Adt(_, a), ty::Adt(_, b)) if results => {
+                        Some(self.buffer(|cx| cx.equal(a.type_at(1), b.type_at(1), "x", "y", span)))
+                    }
+                    _ => None,
+                };
                 let calls = std::mem::replace(&mut self.calls, saved);
                 let (mut lines, test) = made?;
                 lines.push(test);
+                let (good, other) = match errors {
+                    Some(made) => {
+                        let (mut lines, test) = made?;
+                        lines.push(test);
+                        (".Ok", format!("(.Err(x), .Err(y)) => {}", braces(&lines)))
+                    }
+                    None => (".Some", "(.None, .None) => true".to_owned()),
+                };
                 self.tr.fns.push(FnOut {
                     name: name.clone(),
                     head: format!("fn {name}(a: {sa}, b: {sb})"),
                     result: " -> bool".into(),
                     body: format!(
-                        "{{\nmatch (a, b) {{\n(.Some(x), .Some(y)) => {}\n(.None, .None) => true\n_ => false\n}}\n}}",
+                        "{{\nmatch (a, b) {{\n({good}(x), {good}(y)) => {}\n{other}\n_ => false\n}}\n}}",
                         braces(&lines)
                     ),
                     calls,
@@ -660,7 +678,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (found, found_args) = self.resolve(def, generic, span)?;
         if found.is_local() {
             if self.tr.tcx.opt_parent(found).is_some_and(|p| self.tr.tcx.is_automatically_derived(p)) {
-                return no(span, "a derived method as a value");
+                let name = self.std_name(found);
+                if name != "Default::default" {
+                    let (texts, types): (Vec<_>, Vec<_>) = args.into_iter().unzip();
+                    return self.simple(&name, generic, &texts, &types, output, span);
+                }
             }
             let sig = self.tr.signature(found, found_args);
             if self.expands(&sig) || self.tr.copies_text(found) {
@@ -681,6 +703,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let name = self.std_name(def);
         if let Some(text) = self.name_item(&name, &args, span)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.gap_item(&name, &args, output, span)? {
             return Ok(text);
         }
         let texts: Vec<_> = args.iter().map(|a| a.0.clone()).collect();
@@ -738,7 +763,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "ToString::to_string" => {
                 let t = first.unwrap();
                 if t.is_str() || self.tr.adt_is(t, "String") {
-                    format!("{}.to_owned()", atom(&a[0]))
+                    crate::gaps::owned_text(&a[0])
                 } else {
                     let text = self.temp("text", "str", "\"\"");
                     self.show_plain("display", &a[0], t, &text, span)?;
@@ -922,7 +947,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             // A `RefCell` is its value: Blood refuses a change through a view.
             "RefCell::new" | "RefCell::into_inner" => a[0].clone(),
-            "String::from_utf8" => format!("rs.string_from_utf8({})", a[0]),
+            "String::from_utf8" => format!("rs.string_from_utf8({})", a[0].trim_start_matches("move ")),
             "String::from_utf8_lossy" => format!("rs.from_utf8_lossy({})", a[0]),
             "Cow::into_owned" if output.is_adt() && self.tr.adt_is(output, "String") => {
                 format!("rs.CowStr.into_owned({})", self.passed(&a[0], ts[0]))
@@ -1044,7 +1069,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok("[]".into())
     }
 
-    fn converted(&mut self, from: Ty<'tcx>, to: Ty<'tcx>, x: &str, span: Span) -> R<String> {
+    pub fn converted(&mut self, from: Ty<'tcx>, to: Ty<'tcx>, x: &str, span: Span) -> R<String> {
         if from == to {
             return Ok(x.to_owned());
         }
@@ -1112,7 +1137,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.convert(x, from, to, span)
     }
 
-    fn default_of(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+    pub fn default_of(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         Ok(match t.kind() {
             ty::Bool => "false".into(),
             ty::Int(_) | ty::Uint(_) | ty::Char => self.tr.scalar(t, 0),
@@ -1338,6 +1363,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ty::Closure(..) | ty::FnDef(..) => Needle::Test(self.closure_arg_text(e)?),
             ty::Array(c, _) | ty::Slice(c) if c.is_char() => {
                 let list = self.view(e)?;
+                if let Some(test) = crate::gaps::one_of(&list) {
+                    return Ok(Needle::Test(test));
+                }
                 let list = if self.is_path(&list) {
                     list
                 } else {
@@ -1452,6 +1480,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         "if std.text.ends_with({s}, {n}) {{ .Some({s}[0..{s}.len() - {n}.len()]) }} else {{ .None }}"
                     ),
                 )
+            }
+            ("ends_with", Needle::Test(n)) => format!("rs.ends_with_char({s}, {n})"),
+            ("strip_prefix" | "strip_suffix", Needle::Test(n)) => {
+                self.temp("rest", &shown, &format!("rs.{method}_char({s}, {n})"))
             }
             ("split_once" | "rsplit_once", Needle::Text(n)) => {
                 let n = held(self, &n);
@@ -1907,7 +1939,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Name a value whose arms take their type from its place.
-    fn kept(&mut self, base: &str, shown: &str, text: &str, t: Ty<'tcx>) -> String {
+    pub fn kept(&mut self, base: &str, shown: &str, text: &str, t: Ty<'tcx>) -> String {
         if shown == "()" {
             self.push(text.to_owned());
             return "()".into();
@@ -1956,6 +1988,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
             return Ok(text);
         }
         match owner {

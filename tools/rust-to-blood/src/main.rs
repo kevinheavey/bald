@@ -18,6 +18,7 @@ extern crate rustc_span;
 mod errors;
 mod exprs;
 mod fmt;
+mod gaps;
 mod ints;
 mod iters;
 mod merge;

@@ -481,7 +481,8 @@ impl<'tcx> Tr<'tcx> {
                     || matches!(
                         path.as_str(),
                         "anyhow::Chain" | "std::path::Components" | "std::path::Ancestors" | "std::fs::ReadDir"
-                    );
+                    )
+                    || matches!(path.as_str(), "std::char::ToUppercase" | "memchr::Memchr" | "memchr::Memchr2");
                 path.contains("::iter::")
                     || known
                         && !path.ends_with("Map")
@@ -524,7 +525,7 @@ impl<'tcx> Tr<'tcx> {
                 ty::Str => "view str".into(),
                 ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
                 ty::Slice(_) => self.ty(*t, span)?,
-                ty::Adt(..) if self.is_unsized_name(*t) => "[u8]".into(),
+                ty::Adt(..) if self.is_unsized_name(*t) || self.adt_is(*t, "CStr") => "[u8]".into(),
                 ty::Ref(_, _, ty::Mutability::Not) => self.ty(*t, span)?,
                 _ if self.by_value(*t) => self.ty(*t, span)?,
                 _ => format!("view {}", self.ty(*t, span)?),
@@ -571,6 +572,7 @@ impl<'tcx> Tr<'tcx> {
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
                 format!("Vec<{}>", self.ty(args.type_at(0).builtin_index().unwrap(), span)?)
             }
+            "std::ffi::FromBytesUntilNulError" => "rs.FromBytesUntilNulError".into(),
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
             "std::time::Instant" | "std::time::Duration" => "u64".into(),
             "std::borrow::Cow" => match args.types().next().unwrap() {
