@@ -171,7 +171,8 @@ fn generate<'a>(
                     check(context.resolve(input).as_ref())?;
                 }
                 if !profile.mode.training() {
-                    bald_c2_driver::profile::merge(&path, machine)?;
+                    let merged = bald_c2_driver::profile::merge_if_needed(&path, machine)?;
+                    phase(if merged { "pe-c2-profile-merge" } else { "pe-c2-profile-reuse" });
                 }
                 graph.profile(profile.mode.tag(), &path)?;
             }

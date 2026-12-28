@@ -541,9 +541,18 @@ Run representative workloads on the instrumented image to create
 uses the output path with a `.pgd` extension. The runtime receives the
 database stem in UTF-8, including spaces and Unicode characters. Keep
 matching counts beside the database for `/USEPROFILE`. Bald merges them
-with the selected toolset's `pgomgr.exe` before invoking C2. When a bounded
-directory scan finds no count files, Bald skips launching the merger.
-It still rejects an untrained database.
+with the selected toolset's `pgomgr.exe` before invoking C2. You can leave
+the count files in place between links. Bald skips launching the merger
+when it finds no count files or can confirm every run was already merged.
+Use `/time` to see `pe-c2-profile-merge` when Bald launches the merger
+or `pe-c2-profile-reuse` when it reuses the existing profile.
+
+For each version 20 count file, Bald checks the database signature and
+compares the embedded run time and GUID with the merge records in PGD
+stream 12 since the last `pgomgr /clear`. Replacing a file with fresh counts
+under the same name still triggers a merge. Unknown formats, read errors
+and scans exceeding 256 directory entries, 64 count files or 1 MiB of
+history fall back to `pgomgr.exe`. Bald still rejects an untrained database.
 
 Bald reads the MSF directory and the 288-byte profile header in stream 6.
 Training also reads the stream 9 counter table directly into the COFF

@@ -2,7 +2,7 @@ name: MSVC profile-guided LTCG
 on:
   workflow_dispatch:
   push:
-    branches: [link-profile-and-strings, msvc-direct-pgo, msvc-pgo-options, msvc-pgo-perf]
+    branches: [link-profile-and-strings, msvc-direct-pgo, msvc-pgo-options, msvc-pgo-perf, msvc-pgo-reuse]
   pull_request:
     paths:
       - '.github/workflows/msvc-pgo.yml'

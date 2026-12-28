@@ -44,6 +44,17 @@ def check(bald, arch, tools, env, work):
             raise RuntimeError(f"{args} exited {result.returncode}: {output!r}")
         return output
 
+    def check_count(pgd, expected):
+        summary = run(tools / "pgomgr.exe", "/summary", pgd)
+        match = re.search(rb"\b_?main\s+([0-9]+)", summary)
+        if not match or int(match[1]) != expected:
+            raise RuntimeError(f"expected {expected} calls to main in {summary!r}")
+
+    def optimize(driver, use, expected):
+        report = run(*driver, use, "/time")
+        if b"profiled functions" not in report or f"pe-c2-profile-{expected}:".encode() not in report:
+            raise RuntimeError(f"expected profile {expected} with C2 code generation: {report!r}")
+
     (work / "main.cpp").write_text(SOURCE, encoding="ascii")
     run(tools / "cl.exe", "/nologo", "/O2", "/EHsc", "/GL", "/c", "main.cpp")
     for gen, use, pgd in CASES:
@@ -67,21 +78,42 @@ def check(bald, arch, tools, env, work):
         run(image)
         if not list(work.glob(database.stem + "!*.pgc")):
             raise RuntimeError("no counts from training")
-        report = run(*driver, use)
-        if b"profiled functions" not in report:
-            raise RuntimeError(f"C2 did not report profile use: {report!r}")
+        training = work / "training.exe"
+        if not pgd.isascii():
+            shutil.copyfile(image, training)
+        optimize(driver, use, "merge")
         run(image)
         run(image, "cold", expected=1)
         run(image, "a", "b", "c", expected=4)
+        if not pgd.isascii():
+            first, = work.glob("*.pgc")
+            check_count(pgd, 1)
+            optimize(driver, use, "reuse")
+
+            # Replace the old count file with a fresh training run, keeping
+            # its name, size and filesystem timestamps identical.
+            original = first.stat()
+            run(training)
+            second, = (path for path in work.glob("*.pgc") if path != first)
+            if second.stat().st_size != original.st_size:
+                raise RuntimeError("expected same-size PGCs for identical workloads")
+            second.replace(first)
+            os.utime(first, ns=(original.st_atime_ns, original.st_mtime_ns))
+            optimize(driver, use, "merge")
+            check_count(pgd, 2)
+            optimize(driver, use, "reuse")
+
+            # /clear leaves the old identities in the history stream.
+            run(tools / "pgomgr.exe", "/clear", pgd)
+            optimize(driver, use, "merge")
+            check_count(pgd, 1)
+            optimize(driver, use, "reuse")
         for path in work.glob("*.pgc"):
             path.unlink()
         if not pgd.isascii():
             # An already trained database must work without the raw counts.
-            if b"profiled functions" not in run(*driver, use):
-                raise RuntimeError("lost merged profile")
-            summary = run(tools / "pgomgr.exe", "/summary", pgd)
-            if not re.search(rb"\b_?main\s+[1-9]", summary):
-                raise RuntimeError(f"no execution count for main in {summary!r}")
+            optimize(driver, use, "reuse")
+            check_count(pgd, 1)
         database.unlink()
 
 
