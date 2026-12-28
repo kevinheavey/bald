@@ -18,16 +18,7 @@ jobs:
           ref: 'db6b84647d692a08be3696dca8ca5f58c2d6f7bf'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
-      - name: Build test compiler with additional PGO options
-        shell: python
-        run: |
-          from pathlib import Path
-          import subprocess as sp
-          p=Path("crates/bald-c2/src/windows/profile.rs")
-          p.write_text(p.read_text().replace("    Ok(options)",'''    for arg in std::env::var("PROBE").unwrap().split_whitespace() { options.push(wide(arg)?); }
-              Ok(options)'''))
-          sp.run(['cargo','build','-q','--locked','-p','bald-pe','--no-default-features'],check=True)
-      - name: Compare C2 code generation for LINK options
+      - name: Compare LINK training options with LTCG enabled
         shell: python
         run: |
           from pathlib import Path
@@ -57,22 +48,15 @@ jobs:
                   else:
                       changes=[(j,b) for j,b in enumerate(val) if j not in [8,9,10,11] and not 64<=j<72 and b!=baseline[key][j]]
                       if changes: print('delta',key,mode,changes[:26])
-              if mode in ['genprofile','fastgenprofile','genprofile:memmin=16777216,memmax=33554432']:
+              if mode in ['genprofile','fastgenprofile','genprofile:memmin=1234567,memmax=3456789']:
                   print('header',mode,exe[pos:pos+80].hex(),exe[pos+288:pos+312].hex())
-                  print('reserves',[(n,exe.find(struct.pack('<I',n))) for n in [16777216,33554432,16777219,33554439]])
+                  print('reserves',[(n,exe.find(struct.pack('<I',n))) for n in [16777216,33554432,16777219,33554439,1234567,3456789]])
           os.chdir(tempfile.mkdtemp())
           Path('test.cpp').write_text('__declspec(noinline) int foo(int x){if(x>3) throw x; return x+x;} int main(int argc,char**){try{return foo(argc)==2?0:1;}catch(int x){return x;}}')
           assert not run('cl','/nologo','/GL','/O2','/EHsc','/c','test.cpp')
           baseline={};unique=[]
-          for mode in ['genprofile','fastgenprofile','ltcg:pgi']+['genprofile:'+opt for opt in ['counter32','counter64','exact','noexact','path','nopath','trackeh','notrackeh','memmin=16777216,memmax=33554432','memmin=16777219,memmax=33554439','memmin=42','pgd=test.pgd','exact,notrackeh,nopath,counter32']]:
+          for mode in ['genprofile','fastgenprofile','ltcg:pgi']+['genprofile:'+opt for opt in ['memmin=1234567,memmax=3456789','counter32','counter64','exact','noexact','path','nopath','trackeh','notrackeh','memmin=16777216,memmax=33554432','memmin=16777219,memmax=33554439','memmin=42','pgd=test.pgd','exact,notrackeh,nopath,counter32']]:
               for ext in ['exe','pgd','iobj']: Path("test."+ext).unlink(missing_ok=True)
-              if run('link','/nologo','/ltcgout:test.iobj','/out:test.exe','test.obj','/'+mode):continue
+              if run('link','/nologo','/ltcg','/ltcgout:test.iobj','/out:test.exe','test.obj','/'+mode):continue
               inspect(mode)
-          
-          bald=Path(os.environ['GITHUB_WORKSPACE'])/'target/debug/bald-pe.exe'
-          for option in ['', '-PogoNoMDS','-PogoProbeCalls-','-PogoNoShare','-PogoSafeMode','-PogoDwordProbe','-PogoNoMDS -PogoProbeCalls- -PogoDwordProbe']:
-              for ext in ['exe','pgd','iobj']: Path("test."+ext).unlink(missing_ok=True)
-              os.environ["PROBE"]=option
-              if run(bald,'--flavor','lld-link','/ltcgout:test.iobj','/out:test.exe','test.obj','/genprofile'):continue
-              inspect('Bald'+option)
-          for i,item in enumerate(unique):print('data',i,str(item)[:270])
+          for i,item in enumerate(unique):print('data',i,str(item)[:570])
