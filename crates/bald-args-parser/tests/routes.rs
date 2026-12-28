@@ -532,7 +532,9 @@ fn both_routes_read_files_and_directories_after_r_alike() {
     std::fs::create_dir_all(&scratch).unwrap();
     let file = scratch.join("symbols.o");
     std::fs::write(&file, "").unwrap();
-    let paths = [&file, &scratch].map(|path| path.to_str().unwrap().to_owned());
+    let archive = scratch.join("lib.a");
+    std::fs::write(&archive, b"!<arch>\n").unwrap();
+    let paths = [&file, &scratch, &archive].map(|path| path.to_str().unwrap().to_owned());
     let mut options = vec![vec!["b.o".to_owned()], vec!["-rpath=x".to_owned()]];
     for path in &paths {
         for option in ["-R", "-just-symbols", "--just-symbols"] {
@@ -547,6 +549,7 @@ fn both_routes_read_files_and_directories_after_r_alike() {
             assert_eq!(outcome(&line), outcome(&general), "{line:?}");
         }
     }
+    assert_eq!(outcome(&["-R", &paths[2], "a.o"]), outcome(&[&format!("-R{}", paths[2]), "a.o"]));
     // The first `-R` is a value.
     for value in [&["-o", "-R", &paths[0], "a.o"][..], &["-o", "-R", "-R", &paths[0], "a.o"]] {
         assert_eq!(outcome(value), outcome(&[&["-qmagic"], value].concat()));

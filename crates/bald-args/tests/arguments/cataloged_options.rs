@@ -95,6 +95,36 @@ fn x8_11_lld_r_is_always_an_rpath_even_for_existing_files() {
 }
 
 #[test]
+fn gnu_r_preserves_archive_position_and_input_state_in_both_spellings() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("lib=a.a");
+    let path = archive.to_str().unwrap();
+    let joined = format!("-R{path}");
+    let long = format!("--just-symbols={path}");
+    for magic in [b"!<arch>\n", b"!<thin>\n"] {
+        std::fs::write(&archive, magic).unwrap();
+        for words in [&["-R", path][..], &[&joined]] {
+            assert_eq!(parse("ld.lld", words).common.rpath, [path]);
+            assert_eq!(parse("ld.gold", words).elf.linking.just_symbols, [path]);
+        }
+        for words in [&["-R", path][..], &[&joined], &["--just-symbols", path], &[&long]] {
+            let mut options = vec!["first.o", "--whole-archive", "-b", "binary"];
+            options.extend_from_slice(words);
+            options.push("--no-whole-archive");
+            let args = parse("ld.bfd", &options);
+            assert!(args.common.rpath.is_empty());
+            assert!(args.elf.linking.just_symbols.is_empty(), "{words:?}");
+            assert!(args.elf.linking.just_symbol_positions.is_empty());
+            let [first, input, last] = args.common.inputs.as_slice() else { panic!("{words:?}") };
+            assert_eq!(input.kind.file_path(), Some(path));
+            assert!(input.whole_archive && !input.binary);
+            assert!(!first.whole_archive && !last.whole_archive);
+            assert!(!first.binary && last.binary);
+        }
+    }
+}
+
+#[test]
 fn x8_12_lld_requires_versioned_symbols_unless_overridden() {
     assert!(parse("ld.lld", &[]).elf.dynamic.no_undefined_version);
     assert!(!parse("ld.bfd", &[]).elf.dynamic.no_undefined_version);

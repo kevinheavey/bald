@@ -1,4 +1,4 @@
-use super::{CommonState, Input, InputKind, PathBuf, Result, State, bail, check_input_format};
+use super::{CommonState, Input, InputKind, Result, State, bail, check_input_format};
 use bald_args_plain::{Grammar, Refusal, Step};
 use bald_args_state::ParseAction;
 use bald_args_threads::Request;
@@ -62,15 +62,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.args.thumb_entry = Some(symbol.into());
             state.elf_link.args.target_options.push(bald_args_targets::TargetOption::ThumbEntry);
         }
-        "-R" | "--just-symbols" => separate_symbols_or_rpath(arg, next(arg)?.to_string(), state),
-        value if value.starts_with("--just-symbols=") => {
-            just_symbols_or_rpath(value["--just-symbols=".len()..].to_string(), false, state);
+        s if s.starts_with("-R") => {
+            let path = if s == "-R" { next(s)? } else { &s[2..] };
+            symbols_or_rpath(path, true, state);
         }
-        "-F" => {
-            let value = next("-F")?;
-            state.macho.framework_dirs.push(PathBuf::from(value));
-            state.elf_dynamic.push_filter(value, state.common.mode.lld());
-        }
+        "--just-symbols" => symbols_or_rpath(next(arg)?, false, state),
+        s if s.starts_with("--just-symbols=") => symbols_or_rpath(&s["--just-symbols=".len()..], false, state),
         "-framework" | "-weak_framework" if macho => {
             let kind = InputKind::Framework(next(arg)?.to_string());
             state.input.inputs.push(Input { weak: arg == "-weak_framework", ..state.input.input::<false>(kind) });
@@ -225,29 +222,25 @@ fn set_threads(common: &mut CommonState<'_>, request: Request<'_>) -> Result<()>
         anyhow::anyhow!("--threads: expected a count in 1..={}, got {value}", bald_pool_policy::MAX_THREADS)
     })
 }
-// Gold checks files for -R even though it otherwise follows LLD.
-#[inline(always)]
-pub(super) fn separate_symbols_or_rpath(arg: &str, value: String, state: &mut State<'_, '_>) {
-    let root = state.common.args.chroot.as_deref();
-    let rpath = state.common.mode.lld()
-        && arg == "-R"
-        && (!state.common.gold
-            || !bald_args_script_files::symbols::r_is_just_symbols(root, &value, &mut state.common.aux_hash));
-    just_symbols_or_rpath(value, rpath, state);
-}
-
 #[cold]
-fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) {
+fn symbols_or_rpath(path: &str, is_short: bool, state: &mut State<'_, '_>) {
     let root = state.common.args.chroot.as_deref();
     let lld = state.common.mode.lld();
-    if rpath || !lld && !bald_args_script_files::symbols::r_is_just_symbols(root, &value, &mut state.common.aux_hash) {
-        state.common.args.rpath.push(value);
-    } else if !lld && bald_args_script::r_is_archive(root, &value, &mut state.common.aux_hash) {
-        let mut input = state.input.input::<true>(InputKind::File(value.into()));
+    // GNU ld checks the filesystem for both spellings. Gold does so only
+    // for -R, while LLD always treats -R as a search path.
+    let rpath = if !lld || (is_short && state.common.gold) {
+        !bald_args_script_files::symbols::r_is_just_symbols(root, path, &mut state.common.aux_hash)
+    } else {
+        is_short
+    };
+    if rpath {
+        state.common.args.rpath.push(path.to_owned());
+    } else if !lld && bald_args_script::r_is_archive(root, path, &mut state.common.aux_hash) {
+        let mut input = state.input.input::<true>(InputKind::File(path.to_owned().into()));
         input.binary = false;
         state.input.inputs.push(input);
     } else {
-        state.elf_link.args.just_symbols.push(value);
+        state.elf_link.args.just_symbols.push(path.to_owned());
         state.elf_link.args.just_symbol_positions.push(state.input.inputs.len());
     }
 }
