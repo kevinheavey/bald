@@ -5,6 +5,11 @@ modules are then kept there by the content of their source and of all that it im
 For executable dependencies the same cache keeps generated C alongside the module.
 Only use this where something else checks the same modules without it.
 
+On Linux the scheduler checks available memory before dispatching more Lean
+processes. Set BALD_LEAN_MEMORY_MIB to reserve only part of the machine for
+this build on any platform. This is an estimate, not a hard limit. A single
+module always gets a turn even if its estimated cost exceeds the budget.
+
 If BALD_LEAN_OBJECTS names a directory, the object files of the executables are kept
 there by the content of their C code, which seldom changes.
 
@@ -30,6 +35,8 @@ import time
 # A concurrent Cargo build ends first, so use its CPU as well. More workers than
 # this could run out of memory.
 WORKERS = min(os.cpu_count() or 4, 4)
+LEAN_BASE_MIB = 768
+LEAN_LIBRARY_MIB = 1024
 # These read whole files byte by byte, 20 times slower without optimization.
 OPTIMIZED = {"CoreLinkSha"}
 
@@ -43,6 +50,27 @@ NATIVE_OPTIONS = [*OPTIONS, "-j1"]
 # Lean uses multiple threads itself. Let a longer path get CPU first when
 # several compilers contend, without leaving spare cores idle.
 NICE = shutil.which("nice") if sys.platform == "linux" else None
+
+
+def memory_budget(limit, meminfo=Path("/proc/meminfo"), cgroup=Path("/sys/fs/cgroup")):
+    """Available MiB, allowing for other builds sharing a Linux container."""
+    try:
+        available = re.search(r"^MemAvailable:\s+(\d+)", meminfo.read_text(), re.M)
+        if available:
+            limit = min(limit, int(available[1]) // 1024)
+    except OSError:
+        pass
+    # A container can see the host's MemAvailable. Discount reclaimable
+    # file cache so reading the checkout does not throttle subsequent builds.
+    try:
+        bounds = [(cgroup / name).read_text().strip() for name in ("memory.max", "memory.high")]
+        if finite := [int(value) for value in bounds if value != "max"]:
+            current = int((cgroup / "memory.current").read_text())
+            stats = dict(line.split() for line in (cgroup / "memory.stat").read_text().splitlines())
+            limit = min(limit, (min(finite) - current + int(stats["inactive_file"])) // (1 << 20))
+    except (OSError, ValueError, KeyError):
+        pass
+    return limit
 
 
 def compile_module(name, out, native, background):
@@ -219,9 +247,12 @@ def build(modules, executables, dependencies=False, level=0):
     pending = list(dict.fromkeys(modules + executables))
     names = set(pending)
     imports = {}
+    library = set()
     while pending:
         name = pending.pop()
         found = compiled.imports(name)
+        if "Lean" in found:
+            library.add(name)
         if dependencies:
             for dep in sorted(found - names):
                 if Path(f"{dep}.lean").is_file():
@@ -251,6 +282,20 @@ def build(modules, executables, dependencies=False, level=0):
         cost = 1 + Path(f"{name}.lean").stat().st_size // 8192
         return cost + max(map(priority, users[name]), default=0)
 
+    limit = int(os.environ.get("BALD_LEAN_MEMORY_MIB", sys.maxsize))
+
+    largest = LEAN_BASE_MIB + len(imports) + (LEAN_LIBRARY_MIB if library else 0)
+
+    def memory(name):
+        # ELF args + reloc-scan: about 768 MiB RSS at startup and
+        # 900-1000 MiB with ~200 local imports. Count shared imports
+        # just once per process, including on diamond-shaped paths.
+        # Importing Lean itself adds about 1 GiB for LinkEvaluate
+        # and each downstream LinkArchive proof.
+        local = closure(name)
+        extra = 0 if library.isdisjoint(local) else LEAN_LIBRARY_MIB
+        return LEAN_BASE_MIB + len(local) - 1 + extra
+
     def link_executable(name):
         # Without its own main, leanc can pull in Lake's entry point and
         # exit successfully without running the checker.
@@ -276,9 +321,24 @@ def build(modules, executables, dependencies=False, level=0):
             if graph.is_active():
                 for name in graph.get_ready():
                     heappush(ready, (-priority(name), next(arrival), name))
+            # Reserve for simultaneous starts before their RSS is visible.
+            # Reconsider deferred work on completion, never by polling.
+            budget = memory_budget(limit) if ready else 0
+            # Avoid materializing transitive sets on unconstrained proof builds.
+            constrained = budget < WORKERS * largest
+            reserved = sum(memory(n) for n in running.values() if n) if constrained else 0
+            deferred = []
             while (ready or sources) and len(running) < WORKERS:
                 if ready:
-                    _, _, name = heappop(ready)
+                    if running and budget - reserved < LEAN_BASE_MIB:
+                        break
+                    entry = heappop(ready)
+                    name = entry[2]
+                    cost = memory(name) if constrained else 0
+                    if running and reserved + cost > budget:
+                        deferred.append(entry)
+                        continue
+                    reserved += cost
                     key = compiled.key(name, native) if compiled.directory else None
                     background = any(n and priority(n) > priority(name) for n in running.values())
                     task = pool.submit(compiled.compile, name, out, name in native, key, background)
@@ -288,6 +348,9 @@ def build(modules, executables, dependencies=False, level=0):
                     task = pool.submit(objects.compile, name, out, level)
                     object_tasks[task] = name
                     running[task] = None
+
+            for entry in deferred:
+                heappush(ready, entry)
 
             # Fill spare slots during long proof chains. graph.done only guarantees
             # the .olean, so wait for every object in the executable's closure.
