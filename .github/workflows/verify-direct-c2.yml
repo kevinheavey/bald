@@ -1,4 +1,4 @@
-name: Check edited Ninja C++ PGO function counts
+name: Check incremental profiles with static and dynamic runtimes
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -169,8 +169,64 @@ jobs:
           print('tree',tree)
           assert tree=='8449e51615d411b3f87ab8b5be06962332c67c2f'
           sp.run(['git','checkout-index','-af'],check=True)
+      - name: Isolate symbol selection for diagnostics
+        shell: python
+        run: |
+          from pathlib import Path
+          def patch(file, before, after):
+              p = Path('crates') / file
+              text = p.read_text(encoding='utf8')
+              assert before in text
+              p.write_text(text.replace(before, after),encoding='utf8')
+          patch('bald-c2/src/windows/mod.rs','let lists = job.symbols.resolve(&graph.external, inputs.gc);','''if std::env::var_os("CHECK_GC").is_some(){job.symbols.disable_gc();}
+              let mut lists = job.symbols.resolve(&graph.external, inputs.gc);
+              if std::env::var_os("CHECK_IMPORTS").is_some(){lists.imported.clear();}''')
       - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Test instrumentation options and section collection on Ninja
+      - name: Check zlib compression and edit under PGO
+        shell: python
+        run: |
+          import os,subprocess as sp,sys,re,tempfile,shutil
+          from pathlib import Path
+          sys.path.insert(0,str(Path('scripts').resolve()))
+          from msvc_ltcg_bench import fetch_zlib
+          bald=Path("target/debug/bald-pe.exe").resolve()
+          work=fetch_zlib(Path(tempfile.mkdtemp()))
+          os.chdir(work)
+          def run(*args):
+              res=sp.run(args,capture_output=True,timeout=120)
+              if res.returncode: raise RuntimeError(f"{args[0]} {res.returncode} {(res.stdout+res.stderr)[:410]!r}")
+              return res.stdout+res.stderr
+          for crt in ['/MD','/MT']:
+              for p in [*work.glob('demo.*'),*work.glob('demo!*.pgc')]: p.unlink()
+              c=['cl.exe','/c','/nologo','/O2','/GL',crt,'/DNDEBUG','/I.']
+              files=sorted(work.glob("*.c"))
+              run(*c,'test/example.c',*(p.name for p in files))
+              run('lib','/nologo','/out:zlib.lib',*(p.stem+'.obj' for p in files))
+              flags=[bald,'--flavor','lld-link','/nologo','/out:demo.exe','/opt:ref','example.obj','zlib.lib']
+              exe=work/'demo.exe'
+              def test():
+                  out=run(exe,'test.gz')
+                  assert b'large_inflate(): OK' in out
+                  return out
+              try:
+                  run(*flags,'/ltcg','/genprofile')
+                  first=test()
+                  print('TRAIN',crt,flush=True)
+                  original=(work/'test/example.c').read_bytes()
+                  for i in range(4):
+                      if i==2:
+                          assert b'large_inflate(): OK' in original
+                          (work/'test/example.c').write_bytes(original.replace(b'large_inflate(): OK',b'large_inflate(): OK EDIT'))
+                          run(*c,'test/example.c')
+                      exe.unlink()
+                      log=run(*flags,'/ltcg:incremental','/useprofile')
+                      data=test()
+                      print('OK',crt,i,log[-580:],flush=True)
+                      assert (b'large_inflate(): OK EDIT' in data)==(i>=2)
+              except Exception as e: print('FAIL',crt,str(e)[:380],flush=True)
+              finally:
+                  if 'original' in globals(): (work/'test/example.c').write_bytes(original)
+      - name: Compare symbol selection and runtime libraries in Ninja
         shell: python
         run: |
           import re, os, sys, tempfile, subprocess as sp
@@ -208,17 +264,22 @@ jobs:
               run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
           exe=ninja/'ninja.exe'
           flags=[bald,'--flavor','lld-link','/nologo','/out:ninja.exe','/incremental:no','/opt:ref','/opt:icf',*inputs]
-          for args in [('/genprofile', '/opt:ref'),('/fastgenprofile','/opt:ref'),('/genprofile:notrackeh','/opt:ref'),('/genprofile:nopath','/opt:ref'),('/genprofile','/opt:noref')]:
-              for f in ninja.glob('ninja*.pg*'): f.unlink()
-              for f in ninja.glob('ninja*.i*'): f.unlink()
-              mode,gc=args
-              cmd=[gc if arg=='/opt:ref' else arg for arg in flags]
-              try:
-                  run(ninja,[*cmd,'/ltcg',mode],env)
-                  verify_ninja(exe)
-                  print('TRAIN',mode,gc,flush=True)
-                  exe.unlink()
-                  out=run(ninja,[*cmd,'/ltcg:incremental','/useprofile'],env)
-                  verify_ninja(exe)
-                  print('OK',mode,gc,out[-340:],flush=True)
-              except Exception as e: print('FAIL',mode,gc,str(e)[:255],flush=True)
+          for crt in ['/MD','/MT']:
+              if crt=='/MT':
+                  build=['/MT' if a=='/MD' else a for a in build]
+                  run(ninja,build,env)
+              for opt in ('CHECK_GC','CHECK_IMPORTS','both','neither'):
+                  altered=env.copy()
+                  for key in ['CHECK_GC','CHECK_IMPORTS']:
+                      if opt in (key,'both'):altered[key]='1'
+                  if opt=='neither' and crt=='/MD':continue
+                  for f in ninja.glob('ninja*.pg*'): f.unlink()
+                  for f in ninja.glob('ninja*.i*'): f.unlink()
+                  try:
+                      run(ninja,[*flags,'/ltcg','/genprofile'],altered)
+                      verify_ninja(exe)
+                      exe.unlink()
+                      out=run(ninja,[*flags,'/ltcg:incremental','/useprofile'],altered)
+                      verify_ninja(exe)
+                      print('OK',crt,opt,out[-350:],flush=True)
+                  except Exception as e: print('FAIL',crt,opt,str(e)[:275],flush=True)
