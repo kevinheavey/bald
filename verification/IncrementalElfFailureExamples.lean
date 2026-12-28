@@ -24,8 +24,10 @@ theorem refused_ok (v : UInt8) {s : Stop} (bad : s ≠ .success) :
     Legal model (some (rev v)) (refused s) := by
   refine ⟨?_,?_,fun yes => absurd yes bad⟩
   · cases s <;> first | contradiction |
-      simp [Stable,refused,LinkRollback.Good,LinkRollback.Stable,request,exchange,
-        LinkRollback.Mir.swap,LinkRollback.installed,Stop.ok]
+      simp only [refused,exchange] <;>
+      dsimp only [Stable,LinkRollback.Good,request,LinkRollback.Stable] <;>
+      exact ⟨⟨by decide,⟨by decide,fun h => absurd h (by decide),fun _ => rfl⟩,
+        by decide⟩,fun h => absurd h (Option.some_ne_none _),by decide,by decide⟩
   · cases s <;> rfl
 
 theorem patch_ok (u v : UInt8) (loc : Location) :
@@ -36,8 +38,10 @@ theorem patch_ok (u v : UInt8) (loc : Location) :
 
 theorem rebuild_ok (v : UInt8) : Legal model none (rebuild v) := by
   refine ⟨?_,rfl,fun _ => ⟨spec v,saved v,?_⟩⟩
-  · simp [Stable,rebuild,LinkRollback.Good,LinkRollback.Stable,LinkRollback.initial,
-      request,LinkRollback.Mir.swap,vacant,LinkRollback.installed,Stop.ok]
+  · simp only [rebuild]
+    dsimp only [Stable,LinkRollback.Good,request,LinkRollback.Stable]
+    exact ⟨⟨by decide,⟨by decide,fun _ _ => rfl,fun _ => rfl⟩,fun _ => rfl⟩,
+      fun _ => by decide,by decide,by decide⟩
   · exact ⟨rfl,placed v,(full_ready v).sound⟩
 
 def failures := [refused .dependency,refused .sibling,refused .commit]

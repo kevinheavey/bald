@@ -19,13 +19,15 @@ def header : List UInt8 :=
 
 def exe (v : UInt8) : ByteArray := ⟨(header ++ [v,0,0,0,15,5]).toArray⟩
 
+private theorem header_length : header.length = 126 := by decide
+
 theorem size (v : UInt8) : (exe v).size = 132 := by
   change (header ++ [v,0,0,0,15,5]).toArray.size = 132
-  simp [show header.length = 126 by decide]
+  simp [header_length]
 
 theorem immediate (v : UInt8) : bytes (exe v) 126 = some v := by
   simp only [bytes,exe,List.toList_toArray]
-  rw [List.getElem?_append_right (by decide : header.length ≤ 126)]
+  rw [List.getElem?_append_right (Nat.le_of_eq header_length),header_length]
   rfl
 
 theorem outside (v w : UInt8) (j : Nat) (away : j ≠ 126) :
@@ -34,8 +36,8 @@ theorem outside (v w : UInt8) (j : Nat) (away : j ≠ 126) :
   by_cases h : j < header.length
   · rw [List.getElem?_append_left h,List.getElem?_append_left h]
   rw [List.getElem?_append_right (by omega),List.getElem?_append_right (by omega)]
-  have : header.length = 126 := by decide
-  generalize e : j - header.length = i
+  rw [header_length] at h ⊢
+  generalize e : j - 126 = i
   cases i with
   | zero => omega
   | succ => rfl
@@ -133,11 +135,21 @@ theorem patch (u v : UInt8) : Step model (rev u) (rev v) .patch := by
     (copied := False) (linked := False) rfl ?_ ?_ ?_ ?_
   · refine ⟨?_,?_,?_,fun _ => rfl,fun _ => rfl,fun _ => rfl,fun _ _ => rfl⟩
     · intro _ _ _ _ a b
-      rcases seen a with rfl | rfl <;> rcases seen b with rfl | rfl <;> simp <;> grind
+      rcases seen a with rfl | rfl <;> rcases seen b with rfl | rfl
+      · exact fun _ _ _ => rfl
+      · simp
+      · simp
+      · intro _ eq _
+        exact congrArg single (UInt8.toNat_inj.mp (Nat.succ.inj (congrArg Times.stamp eq)))
     · intro _ _ b
       rcases seen b with rfl | rfl <;> simp
     · intro _ _ _ _ a b
-      rcases seen a with rfl | rfl <;> rcases seen b with rfl | rfl <;> simp [model,single] <;> grind
+      rcases seen a with rfl | rfl <;> rcases seen b with rfl | rfl
+      · exact fun _ _ => rfl
+      · simp
+      · simp
+      · simp only [model,single]
+        exact fun _ eq => congrArg single (UInt8.toNat_inj.mp eq)
   · refine ⟨.inl ⟨rfl,rfl⟩,⟨.inr ⟨size u,rfl,rfl,rfl,.inl rfl⟩,by simp [cache]⟩,?_,
       by simp [cache],by simp,by simp [cache],trivial⟩
     intro n mem same
