@@ -82,12 +82,21 @@ private def orderCheck (s : State Unit) : Bool :=
     run (project defaults pending) none == some (.next (project defaults moved)) &&
     eligible cleared && run (project defaults installed) none == some (.next (project defaults cleared))
 
+/-- With the same GNU state and dash output, only the lld_link
+observation changes. It decides whether bb200 skips the rewrite. -/
+private def dashCheck (s : State Unit) : Bool :=
+  let dash := { s with common.args.output := (toStr "-").val }
+  let gnu := project defaults dash
+  let lld := project { defaults with lldLink := fun _ => true } dash
+  run gnu none == some (.next { gnu with output := [46,47,45] }) &&
+    run lld none == some (.next lld) && lld.output == [45]
+
 private def check (strip : Bool) : Bool :=
   match pair strip with
   | none => false
   | some s =>
     let c := project defaults s
-    eligible s && orderCheck s && s.common.args.strip_all == strip && s.elf_layout.static_mode &&
+    eligible s && orderCheck s && dashCheck s && s.common.args.strip_all == strip && s.elf_layout.static_mode &&
       s.input.inputs.val.length == 2 && run c none == some (.next c) &&
       run c (some [50]) == some (.error .incremental) &&
       run (project {defaults with empty := fun _ => false} s) none == some (.error .deferred)

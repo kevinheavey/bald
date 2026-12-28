@@ -8,7 +8,7 @@ variable {σ : Type} [Foreign σ]
 
 abbrev State (σ : Type) [Foreign σ] := bald_args_state.ParseState (σ := σ)
 
-/-- The ELF catalog erases PeArgs and Deferred. Measure exactly field 104
+/-- The ELF catalog erases PeArgs and Deferred. Measure PeArgs.105 (lld_link)
 and whether Deferred.0 is empty at this call, independently of all the
 other arguments. The latter is the Vec observation at deferred bb0. -/
 structure Observe (σ : Type) [Foreign σ] where
