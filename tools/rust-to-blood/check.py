@@ -214,6 +214,8 @@ def check(crate, binaries, libraries):
         mine, why = ("ignored", "") if state == "ignored" else blood_outcome(program, name, expected, source)
         if mine == rust.get(name):
             result["agree"] += 1
+            if mine == "FAILED":
+                result.setdefault("fail", []).append(name)
         else:
             problems.append(f"{name}: Rust {rust.get(name)}, Blood {mine}: {why}")
     result["detail"] = "\n".join(filter(None, [*problems, refusals]))
@@ -259,6 +261,9 @@ def main():
     lonely = [r for r in results if r["stage"] == "uncalled"]
     print(f"{len(lonely)} have functions without a caller to translate them for; their {sum(r['tests'] for r in lonely)} tests agree")
     print(f"{len(passed)} of {len(results)} crates pass; their {tests} tests agree")
+    for r in results:
+        if r.get("fail"):
+            print(f"{r['crate']}: these agree because they fail in Rust too: {', '.join(r['fail'])}")
     if args.json:
         args.json.write_text(json.dumps(results, indent=1) + "\n")
     sys.exit(len(passed) != len(results))
