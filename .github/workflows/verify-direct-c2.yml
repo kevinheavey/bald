@@ -172,6 +172,10 @@ jobs:
           assert q==make(wd,cmd,libs,hd[4])
           
           x=rebuild(s[1],[(n,v) for n,v in fields(s[1]) if v<23])
-          for i,q in enumerate(['"main.obj"','"/genprofile" "main.obj"','"/ltcg" "main.obj" "/genprofile"','"/ltcg" "/out:app.exe" "main.obj" "/genprofile"',cmd.split('link.exe" ')[1],'"'+str(work/'main.obj')+'"']):
-              for j,(w,l,n) in enumerate([('','',0),(wd,'',0),(wd,libs,0),(wd,libs,hd[4])]):
-                  test(patch(patch(db,1,x),22,make(w,'"bald-pe.exe" '+q,l,n)),f'cmd{i}-{j}')
+          d=patch(patch(db,1,x),22,make('','"bald-pe.exe" "main.obj"','',0))
+          old=link
+          for extra in [['/opt:ref','/opt:icf'],['/debug:full'],['/subsystem:console'],['/entry:mainCRTStartup'],['/machine:x64'],['/libpath:.'],['/include:main'],['/guard:cf'],['/dynamicbase'],['/nodefaultlib:fake.lib'],['/defaultlib:kernel32.lib'],['/incremental:no'],['/map'],['/stack:4194304'],['/ltcgout:test.iobj']]:
+              link=old+extra
+              test(d,extra[0])
+          link=old+['/opt:ref','/opt:icf']
+          test(patch(d,22,make('','"bald-pe.exe" "/opt:ref" "/opt:icf" "main.obj"','',0)),'matched')
