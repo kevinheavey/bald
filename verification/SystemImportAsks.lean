@@ -36,24 +36,25 @@ theorem within : System.beyond inputs program = none := by
   have r : System.excluded program = false := by
     unfold System.excluded
     rw [← Array.any_toList,show program.link.source.files.toList = chosen from chosen_is]
-    decide_cbv
+    decide +kernel
   unfold System.beyond
   rw [p,q,r]; rfl
 abbrev words : List String := args
 theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok words := by kernel_rfl
 theorem plugged : plugins words := by
-  have no : words.all (fun w => !(w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt")) = true := by decide_cbv
+  have no : words.all (fun w => !(w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt")) = true := by decide +kernel
   intro w hw o
   have := List.all_eq_true.mp no w hw
   rcases o with o | o <;> simp [o] at this
 noncomputable def stateOf : Command.State := match parsed with | .ok s => s | .error _ => {job := {inputs := [],output := ""}}
-theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := by kernel_rfl
+theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := parsed_is
 theorem job_ : stateOf.job = j1 := by kernel_rfl
+-- Scan the long exclusion list once, testing membership in the short command history.
 theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
-  have none_ : stateOf.job.given.all (fun o => !unshared.contains o) = true := by decide +kernel
+  have none_ : unshared.all (fun o => !stateOf.job.given.contains o) = true := by kernel_rfl
   intro o mem no
-  have := List.all_eq_true.mp none_ o mem
-  simp [no] at this
+  have := List.all_eq_true.mp none_ o no
+  simp [mem] at this
 theorem hands : Hands files args j1 := by
   have h : Hands files args stateOf.job := .intro words_ plugged interprets given (by kernel_rfl) (by change stateOf.job.options.flavor ≠ some .lld; rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
     (.inl (by rw [show stateOf.job.kind = .pie from by kernel_rfl]; decide))

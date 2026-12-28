@@ -94,7 +94,8 @@ theorem more_is : program.grown [(0,4)] = more := by
   have a : (program.grown [(0,4)]).atoms = moreAtoms := moreAtoms_is
   unfold more; rw [← a]; rfl
 theorem served : lacking all slots (fun _ _ => false) (fun _ => true) = [] := by cbv
-theorem more_served : lacking more slots (fun _ _ => false) (fun _ => true) = [] := by cbv
+-- Keeping d adds no relocations, so the same list of missing slots suffices.
+theorem more_served : lacking more slots (fun _ _ => false) (fun _ => true) = [] := by rw [← served]; kernel_rfl
 /-- Neither can be left out, if no instruction is changed. -/
 theorem all_needed : ((lacking all {slots with words := .emptyWithCapacity} (fun _ _ => false) fun _ => true).isEmpty ||
     (lacking all {slots with filled := .emptyWithCapacity} (fun _ _ => false) fun _ => true).isEmpty) = false := by cbv
