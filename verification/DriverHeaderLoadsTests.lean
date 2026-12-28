@@ -24,6 +24,12 @@ private def cells : List Cell :=
 
 private def good : ByteArray := ⟨(cells.flatMap fun c => digits c.width c.val).toArray⟩
 
+-- Compare decoded rows in the same kernel reduction as the other file facts.
+private local instance : DecidableEq Program
+  | ⟨s,f,a,p⟩, ⟨t,g,b,q⟩ =>
+    decidable_of_iff (s = t ∧ f = g ∧ a = b ∧ p = q)
+      ⟨fun ⟨rfl,rfl,rfl,rfl⟩ => rfl,Program.mk.inj⟩
+
 set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000
 
@@ -34,10 +40,18 @@ theorem witness : ∃ f, File.open good places.startup = .ok f ∧ f.bytes = goo
     (Case.mk selection places f).stepped = true ∧ (Case.mk selection places f).pages = true := by
   apply opened selection places (a := 0) (base := 0x400000) (flags := 4)
     (xs := []) (gs := [code]) (l := ro) (ls := [rx]) rfl
-  · refine ⟨rfl,rfl,rfl,rfl,rfl,.inl rfl,by decide +kernel,rfl,by decide,?_,?_⟩
-    · intro x m
+  · have facts : number good 0 8 % 2^56 = 0x00010102464c457f ∧ number good 18 2 = 62 ∧
+        number good 16 2 = 2 ∧ number good 32 8 = 64 ∧ number good 54 2 = 56 ∧
+        number good 40 8 = 0 ∧ good.size = 289 ∧
+        LinkReference.loads good = table 0x400000 selection.options.execStack [ro,rx] := by
+      decide +kernel
+    obtain ⟨magic,machine,fixed,start,stride,sections,size,rows⟩ := facts
+    refine ⟨magic,machine,fixed,start,stride,.inl sections,?_,rows,by decide,?_,?_⟩
+    · rw [size]; decide
+    · rw [size]
+      intro x m
       simp only [List.mem_cons,List.not_mem_nil,or_false] at m
-      rcases m with rfl | rfl <;> decide +kernel
+      rcases m with rfl | rfl <;> decide
     · simp [ro,rx]
   · decide +kernel
   · simp [DriverLoadPages.Ordinary,code]

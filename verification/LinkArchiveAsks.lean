@@ -7,17 +7,15 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 
+attribute [local cbv_eval] first_is second_is
 def inputOf (r : ResultOf (LinkResolve.Input × List Part × List Absolute)) : LinkResolve.Input × List Part × List Absolute := match r with | .ok x => x | .error _ => (⟨[],[],.lazy⟩,[],[])
 evaluated decoding : ResultOf (LinkResolve.Input × List Part × List Absolute) := decodeWith [obj] [memb] j1.options .reference
 evaluated decoded : LinkResolve.Input × List Part × List Absolute := inputOf decoding
 theorem decodes : decodeWith [obj] [memb] j1.options .reference = .ok decoded := by rw [decoding_is,← decoded_is]; rfl
-theorem members {ms} (h : archiveGroup 1 [.regular lib] .reference = .ok ms) : ms = [memb] := by
-  have k : archiveGroup 1 [.regular lib] .reference = .ok [memb] := by cbv
-  exact (Except.ok.inj (k.symm.trans h)).symm
-evaluated chosen : List LinkResolve.Object := LinkResolve.select decoded.1
-evaluated first : ResultOf Objects.FileInfo := Objects.readInfoAs 8 1 obj
-evaluated second : ResultOf Objects.FileInfo := Objects.readInfoAs 8 1 memb
 
+theorem members {ms} (h : archiveGroup 1 [.regular lib] .reference = .ok ms) : ms = [memb] := by
+  exact (Except.ok.inj (group_ok.symm.trans h)).symm
+evaluated chosen : List LinkResolve.Object := LinkResolve.select decoded.1
 /-- The file has one section in memory, `.text`. -/
 def Plain (b : ByteArray) : Bool := match Objects.readInfoAs 8 1 b with
   | .error _ => false

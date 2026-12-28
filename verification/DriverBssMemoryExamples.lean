@@ -30,8 +30,9 @@ private theorem opened : ∃ f, File.open image (some (0,0)) = .ok f := by
   have ok : (match File.open image (some (0,0)) with
     | .ok _ => true | .error _ => false) = true := by decide +kernel
   split at ok
-  · exact ⟨_,by assumption⟩
-  · contradiction
+  · rename_i f h
+    exact ⟨f,h⟩
+  · exact nomatch ok
 
 private theorem rows : Short.headers image = [load] := by rfl
 private theorem loads : Short.loads image = [load] := by rw [Short.loads,rows]; rfl
@@ -114,7 +115,7 @@ theorem touched : ∃ f, File.open relocated (some (65656,65680)) = .ok f ∧
   · rename_i f openedFile
     exact ⟨f,openedFile,written (kept f 65687 8 (65656,65680)) (of_decide_eq_true ok)
       (x := 65687) (by rw [data]; decide) (by decide)⟩
-  · contradiction
+  · exact nomatch ok
 
 private def startup (a : Nat) : Option Bool :=
   match File.open relocated (some (65656,65680)) with

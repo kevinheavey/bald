@@ -29,6 +29,9 @@ theorem directory :
     header PC.own 2 = some (CoreLink.letters ".data",1,3) ∧
     header PC.own 3 = some (CoreLink.letters ".bss",8,3) := by
   rw [← PC.file_is]
+  -- Project the requested fields before evaluating the section table.
+  simp only [header,Short.readSections,Array.getElem?_map,Array.getElem?_range,
+    Option.map_map,Function.comp_def,Short.readSection]
   decide_cbv
 
 /-- The layout numbers start at zero. The ELF table starts with SHT_NULL. -/

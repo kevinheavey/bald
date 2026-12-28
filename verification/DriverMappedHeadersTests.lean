@@ -26,21 +26,28 @@ private def code : Relr.Dynamic.Place.Group :=
 private def second : Relr.Dynamic.Place.Load :=
   ⟨0x401120,288,0x401120,5,1,1,[⟨0x401120,288,0x401120⟩]⟩
 
+-- Compare decoded rows in the same kernel reduction as the other file facts.
+private local instance : DecidableEq Program
+  | ⟨s,f,a,p⟩, ⟨t,g,b,q⟩ =>
+    decidable_of_iff (s = t ∧ f = g ∧ a = b ∧ p = q)
+      ⟨fun ⟨rfl,rfl,rfl,rfl⟩ => rfl,Program.mk.inj⟩
+
 set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000
 
 theorem witness : ∃ f, File.open good (some (0,0)) = .ok f ∧
     (sample f).headers = true ∧ (sample f).near 0x400040 224 = some 64 := by
-  have read : loads good = [.linear ⟨6,64,0x400040,224,224⟩ 4 8,
+  have facts : number good 32 8 = 64 ∧ loads good = [.linear ⟨6,64,0x400040,224,224⟩ 4 8,
       .linear ⟨1,0,0x400000,288,288⟩ 4 4096, .linear ⟨1,288,0x401120,1,1⟩ 5 4096,
-      .linear ⟨0x6474e551,0,0,0,0⟩ 6 16] := by rfl
+      .linear ⟨0x6474e551,0,0,0,0⟩ 6 16] := by decide +kernel
+  obtain ⟨start,read⟩ := facts
   have h : DriverOpenStatic.Headers good := by
     refine ⟨⟨?_,?_,?_,.inl ?_,?_,?_,?_⟩,?_⟩
     all_goals try rw [read]
     all_goals decide +kernel
   have p : Placement good first 0x400000 4 := by
     refine Placement.ofLayout (page := 4096) (features := features) (gs := [code])
-      (flags := 4) (xs := []) (ls := [second]) (by decide +kernel) (fun _ => rfl) ?_ ?_ (by rfl)
+      (flags := 4) (xs := []) (ls := [second]) (by decide +kernel) (fun _ => rfl) ?_ ?_ start
     · rw [read]; rfl
     · unfold segments
       rw [read]

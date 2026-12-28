@@ -22,13 +22,23 @@ private def placed (f : File) (a : Nat) (enabled : Bool) : Case :=
   ⟨{options := {fixed := true, relro := enabled}, link := default, atoms := #[⟨0,variableData⟩]},
     {base := ({} : Std.HashMap Section Nat).insert (0,1) a, startup := some (0,0)},f⟩
 
+private local instance : DecidableEq Short.Header
+  | ⟨k,f,o,a,n,s,l⟩, ⟨k',f',o',a',n',s',l'⟩ =>
+    decidable_of_iff (k = k' ∧ f = f' ∧ o = o' ∧ a = a' ∧ n = n' ∧ s = s' ∧ l = l')
+      ⟨fun ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ => rfl,Short.Header.mk.inj⟩
+
+private theorem opens {r : Except String File} (ok : r.toOption.isSome) : ∃ f, r = .ok f := by
+  cases r with
+  | ok f => exact ⟨f,rfl⟩
+  | error => contradiction
+
 set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000
 
 private theorem placement (f : File) : Placement (placed f 69632 true) variableData 69632 :=
   ⟨⟨0,rfl,by simp [placed,variableData]⟩,rfl,rfl,rfl,by decide,by decide⟩
 
-private theorem rows : Short.headers bytes = [load,relroRow] := by rfl
+private theorem rows : Short.headers bytes = [load,relroRow] := by decide +kernel
 private theorem loads : Short.loads bytes = [load] := by rw [Short.loads,rows]; rfl
 
 private theorem kernelLoads : Short.Loads false bytes := by
@@ -54,39 +64,32 @@ theorem boundary : ∃ f, File.open bytes (some (0,0)) = .ok f ∧
     ∀ j < 8, Short.access bytes (69632+j) = 6 ∧
       Relr.Mapping.offsetOf f.view.segments (69632+j) = none ∧
       (Short.Image.fixed bytes (Short.choicesOf f.view)).memory (69632+j) = some (.byte 0) := by
-  have ok : (match File.open bytes (some (0,0)) with
-    | .ok _ => true | .error _ => false) = true := by decide +kernel
-  split at ok
-  · rename_i f opened
-    have p := placement f
-    refine ⟨f,opened,p.facts.1,congrArg Contribution.size p.facts.2.1,?_⟩
-    apply image (c := placed f 69632 true) (h := load) (start := 0) opened rfl kernelLoads p
-      (by simp [loads]) rfl (by decide) (by decide)
-    apply afterRelro
-    rw [rows]
-    simp [load,relroRow,Case.options,placed]
-  · contradiction
+  obtain ⟨f,opened⟩ := opens (r := File.open bytes (some (0,0))) (by decide +kernel)
+  have p := placement f
+  refine ⟨f,opened,p.facts.1,congrArg Contribution.size p.facts.2.1,?_⟩
+  apply image (c := placed f 69632 true) (h := load) (start := 0) opened rfl kernelLoads p
+    (by simp [loads]) rfl (by decide) (by decide)
+  apply afterRelro
+  rw [rows]
+  simp [load,relroRow,Case.options,placed]
 
 /-- With the same load and placement, sealing the second page alone
 breaks protection, even though the complete sections check still passes. -/
 theorem sealedPage : ∃ f, File.open (elf 6 176 8192 8192) (some (0,0)) = .ok f ∧
     (placed f 69632 true).sections = true ∧ (placed f 69632 true).guarded = false := by
-  have ok : (match File.open (elf 6 176 8192 8192) (some (0,0)) with
-    | .ok _ => true | .error _ => false) = true := by decide +kernel
-  split at ok
-  · rename_i f opened
-    have p := placement f
-    have headers : Short.headers (elf 6 176 8192 8192) =
-        [load,{relroRow with size := 8192}] := by rfl
-    refine ⟨f,opened,DriverBssMemory.sections opened p.facts.2.2.1 (h := load) ?_ ?_,?_⟩
-    · rw [p.facts.2.1]
-      exact ⟨by rw [Short.loads,headers]; simp [load],rfl,by decide,by decide⟩
-    · simp [p.facts.1]
-    · apply Bool.eq_false_iff.mpr
-      intro bad
-      rw [guarded_iff opened p,Permitted,headers] at bad
-      simp [load,relroRow,variableData] at bad
-  · contradiction
+  have facts : (File.open (elf 6 176 8192 8192) (some (0,0))).toOption.isSome = true ∧
+      Short.headers (elf 6 176 8192 8192) = [load,{relroRow with size := 8192}] := by decide +kernel
+  obtain ⟨ok,headers⟩ := facts
+  obtain ⟨f,opened⟩ := opens ok
+  have p := placement f
+  refine ⟨f,opened,DriverBssMemory.sections opened p.facts.2.2.1 (h := load) ?_ ?_,?_⟩
+  · rw [p.facts.2.1]
+    exact ⟨by rw [Short.loads,headers]; simp [load],rfl,by decide,by decide⟩
+  · simp [p.facts.1]
+  · apply Bool.eq_false_iff.mpr
+    intro bad
+    rw [guarded_iff opened p,Permitted,headers] at bad
+    simp [load,relroRow,variableData] at bad
 
 private def check (b : ByteArray) (a : Nat) (enabled : Bool) : Option (Bool × Bool) := do
   let c := placed (← (File.open b (some (0,0))).toOption) a enabled

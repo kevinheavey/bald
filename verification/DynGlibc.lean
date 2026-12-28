@@ -39,33 +39,36 @@ private theorem cond (ok : check b) {s : State} {P : State → Prop} (p : Nat)
     ∃ t, Steps b h s t ∧ P t := by
   refine next ok p _ hp live lo hi instr ?_
   simp only [Insn.next,branch,simple,hp,hz] at rest ⊢
-  split <;> simp_all
+  split <;> rename_i test <;> simpa only [test, Bool.false_eq_true, ↓reduceIte] using rest
+
+macro "issue " ok:ident p:num i:term : tactic =>
+  `(tactic| refine next $ok $p $i rfl rfl (by decide) (by decide) rfl ?_)
 
 def bindingGate (s : State) := peek 4 s.mem 0x35af0 % 2^32
 
 def writeBack (s : State) :=
   if bindingGate s == 0 then s.save (s.reg 13 % modulus) 8 (s.reg ax) else s
 
+attribute [local irreducible] peek wordWrite in
 theorem publish (ok : check b) {s : State} (pc : s.pc = 0x1124d) (live : s.done = false) :
     ∃ u, Steps b h s u ∧ u.pc = 0x1125b ∧ u.done = false ∧ u.mem = (writeBack s).mem ∧
       u.events = (writeBack s).events ∧ u.reg ax = s.reg ax ∧ u.reg sp = s.reg sp := by
   obtain ⟨r,m,p,z,tp,mt,f,d,es⟩ := s
   simp only at pc live
   subst p d
-  let v := peek 4 m 0x35af0 % 2^32
-  refine next ok 0x1124d (load dx (.rip 0x2489d) 4) rfl rfl (by decide) (by decide) rfl ?_
-  refine next ok 0x11253 (test dx false) rfl rfl (by decide) (by decide) rfl ?_
-  cases hz : v == 0
+  issue ok 0x1124d (load dx (.rip 0x2489d) 4)
+  issue ok 0x11253 (test dx false)
+  cases hz : peek 4 m 0x35af0 % 2^32 == 0
   · refine cond ok 0x11255 false true 4 false rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp only [Insn.next, simple, test, load, State.put, Address.ptr, beq_self_eq_true, ite_true]; exact hz
-    simp only [writeBack,bindingGate]
-    erw [ite_eq_right (show ¬(v == 0) = true by simp [hz])]
+    · simp only [Insn.next, simple, test, load, State.put, Address.ptr, beq_self_eq_true, ite_true]
+      exact hz
+    simp only [writeBack,bindingGate,hz,Bool.false_eq_true,ite_false]
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
   · refine cond ok 0x11255 false true 4 true rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp only [Insn.next, simple, test, load, State.put, Address.ptr, beq_self_eq_true, ite_true]; exact hz
-    refine next ok 0x11257 (store (.base 13 0) ax) rfl rfl (by decide) (by decide) rfl ?_
-    simp only [writeBack,bindingGate]
-    erw [ite_eq_left hz]
+    · simp only [Insn.next, simple, test, load, State.put, Address.ptr, beq_self_eq_true, ite_true]
+      exact hz
+    simp only [writeBack,bindingGate,hz,ite_true]
+    issue ok 0x11257 (store (.base 13 0) ax)
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 /-- The observed store is exactly the one used by concurrent
@@ -90,9 +93,6 @@ theorem publication (ok : check b) {s : State} (pc : s.pc = 0x1124d)
       exact unchanged _ _ _ (by simpa only [word_size] using outside)
     · rfl
 
-macro "issue " ok:ident p:num i:term : tactic =>
-  `(tactic| refine next $ok $p $i rfl rfl (by decide) (by decide) rfl ?_)
-
 /-- Start of the lookup critical section. Bit 2 of the flags informs
 the lookup routine that the scope lock is held (bit value 4). -/
 theorem acquire (ok : check b) {s : State} (pc : s.pc = 0x1118f)
@@ -107,15 +107,13 @@ theorem acquire (ok : check b) {s : State} (pc : s.pc = 0x1118f)
   issue ok 0x1118f (multi cx)
   issue ok 0x11197 (constant dx 1)
   issue ok 0x1119c (test cx false)
-  have same : mt % 2^32 = mt := Nat.mod_eq_of_lt single
+  have same := congrArg (fun n => n == 0) (Nat.mod_eq_of_lt single)
   cases hz : mt == 0
-  · refine cond ok 0x1119e true true 0x11 false rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp [Insn.next,test,simple,constant,multi,State.put,cx,dx,same,hz]
+  · refine cond ok 0x1119e true true 0x11 false rfl rfl (by decide) (by decide) rfl (same.trans hz) ?_
     issue ok 0x111a0 enter
     issue ok 0x111ac (constant dx 5)
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl⟩
-  · refine cond ok 0x1119e true true 0x11 true rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp [Insn.next,test,simple,constant,multi,State.put,cx,dx,same,hz]
+  · refine cond ok 0x1119e true true 0x11 true rfl rfl (by decide) (by decide) rfl (same.trans hz) ?_
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl⟩
 
 /-- The release path executes a locked exchange, then exactly one
@@ -135,13 +133,12 @@ theorem release (ok : check b) {s : State} (pc : s.pc = 0x11270)
   issue ok 0x11270 (clear ax)
   issue ok 0x11272 exchange
   issue ok 0x1127a (compareReg ax 2)
+  have same := congrArg (fun n => n == 2) (Nat.mod_eq_of_lt fits)
   cases hz : f == 2
-  · refine cond ok 0x1127d false false (-0x98) false rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp [Insn.next,clear,simple,compareReg,exchange,State.put,State.log,Nat.mod_eq_of_lt fits,hz]
+  · refine cond ok 0x1127d false false (-0x98) false rfl rfl (by decide) (by decide) rfl (same.trans hz) ?_
     simp only [Bool.false_eq_true,ite_false]
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
-  · refine cond ok 0x1127d false false (-0x98) true rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp [Insn.next,clear,simple,compareReg,exchange,State.put,State.log,Nat.mod_eq_of_lt fits,hz]
+  · refine cond ok 0x1127d false false (-0x98) true rfl rfl (by decide) (by decide) rfl (same.trans hz) ?_
     issue ok 0x11283 (clear 10)
     issue ok 0x11286 (constant dx 1)
     issue ok 0x1128b (constant si 0x81)
@@ -170,18 +167,14 @@ theorem dispatch (ok : check b) {s : State} (pc : s.pc = 0x11218)
   issue ok 0x11218 (load ax (.base ax 4) 1)
   issue ok 0x1121c (mask ax 15)
   issue ok 0x1121f (cmpAL 10)
+  have same := congrArg (fun n => n == 10) (nibble info)
   cases hz : info &&& 15 == 10
-  · refine cond ok 0x11221 true false 0x131 false rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp only [Insn.next,load,cmpAL,simple,alu,mask,State.put,Address.ptr,
-        beq_self_eq_true,ite_true,nibble]
-      exact hz
+  · refine cond ok 0x11221 true false 0x131 false rfl rfl (by decide) (by decide) rfl (same.trans hz) ?_
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
-  · refine cond ok 0x11221 true false 0x131 true rfl rfl (by decide) (by decide) rfl ?_ ?_
-    · simp only [Insn.next,load,cmpAL,simple,alu,mask,State.put,Address.ptr,
-        beq_self_eq_true,ite_true,nibble]
-      exact hz
+  · refine cond ok 0x11221 true false 0x131 true rfl rfl (by decide) (by decide) rfl (same.trans hz) ?_
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
+attribute [local irreducible] wordWrite in
 theorem resolved (ok : check b) {s : State} (pc : s.pc = 0x11358)
     (live : s.done = false) :
     ∃ u, Steps b h s u ∧ u.pc = 0x1135f ∧ u.done = false ∧
@@ -194,6 +187,7 @@ theorem resolved (ok : check b) {s : State} (pc : s.pc = 0x11358)
   issue ok 0x1135a (store (.base sp 0x8) ax)
   exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl⟩
 
+attribute [local irreducible] peek in
 /-- RIP-relative rebasing, selection of the RELA entry by PLT ordinal
 and multiplication of the high 32-bit r_info index by sizeof(Elf64_Sym).
 This proof includes the actual zero-extension of the incoming argument. -/
@@ -313,6 +307,7 @@ theorem group_slot (ok : check b) {s : State} (pc : s.pc = 0x1124d)
     rw [← i]
     simp only [readback,read_at,Nat.add_sub_of_le lo]
 
+attribute [local irreducible] peek in
 /-- The lookup version is null for an absent VERSYM or zero hash. The
 hidden bit is cleared before selecting the 24-byte l_versions entry. -/
 def lookupVersion (s : State) :=
@@ -364,6 +359,7 @@ theorem version (ok : check b) {s : State} (pc : s.pc = 0x11155)
   · refine cond ok 0x11162 true true 0x2b true rfl rfl (by decide) (by decide) rfl tg ?_
     exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
+attribute [local irreducible] wordWrite in
 /-- The audit target is passed by reference through R8. RCX is the
 resolved symbol pointer and must not be substituted for the target. -/
 theorem audited (ok : check b) {s : State} (pc : s.pc = 0x1130c)
