@@ -121,12 +121,26 @@ def lower(post, timing):
 def extract(work, packages, flag):
     dest = work / flag
     dest.mkdir()
-    env = dict(os.environ, BALD_MIR_DIR=str(dest), BALD_MIR_PACKAGES=" ".join(packages),
-               RUSTC_WRAPPER=str(ROOT / "scripts/emit-proof-mir.sh"), CARGO_TARGET_DIR=str(dest / "target"),
+    # Plain cargo check omits optimized dependency MIR needed by the
+    # caller (e.g. bald-timing uses nix::getrusage). Ask for MIR too,
+    # after Cargo resolves its own flags. The usual proof wrapper still
+    # selects the inspected libraries and sets their output paths last.
+    wrapper = dest / "emit.sh"
+    wrapper.write_text(
+        '#!/bin/sh\n'
+        'if [ -n "${CARGO_CRATE_NAME:-}" ]; then set -- "$@" --emit=mir; fi\n'
+        'exec "$BALD_PROOF_WRAPPER" "$@"\n')
+    wrapper.chmod(0o700)
+    # Keep even Cargo's separately configurable intermediate artifacts private.
+    # A fresh target forces the wrapper to run for every selected package.
+    env = dict(os.environ, CARGO_BUILD_BUILD_DIR=str(dest / "target"),
+               BALD_MIR_DIR=str(dest), BALD_MIR_PACKAGES=" ".join(packages),
+               RUSTC_WRAPPER=str(wrapper), BALD_PROOF_WRAPPER=str(ROOT / "scripts/emit-proof-mir.sh"),
+               CARGO_TARGET_DIR=str(dest / "target"),
                CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=flag, CARGO_PROFILE_DEV_OVERFLOW_CHECKS=flag,
                CARGO_PROFILE_DEV_DEBUG="0", CARGO_INCREMENTAL="0")
     args = [arg for package in packages for arg in ("-p", package)]
-    subprocess.run(["cargo", "build", "--quiet", "--locked", "--lib", "--no-default-features", *args],
+    subprocess.run(["cargo", "check", "--quiet", "--locked", "--lib", "--no-default-features", *args],
                    cwd=ROOT, env=env, check=True)
     return read_mir(dest, packages)
 
