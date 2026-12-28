@@ -4,6 +4,36 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## When weak references already have a required provider (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows outstanding names. [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+uses a list of demands in `platforms/elf/core_select.ren`. In Bald
+the early GNU library selection often repeated a full walk to
+answer one question. Will a weak import lose its provider?
+
+When all those imports share one library, look for a strong
+reference from an earlier regular object that forces that library
+to stay. The reference must reach it before an earlier library
+or a regular definition can answer. Require the same answer from
+hash probes and enumerated keys, and preserve walks that may switch
+a stale table to an eager map. The prefix check stops after 131,072
+keys. On uncertainty, run the usual early selection. The final
+selection still determines loader order, metadata and diagnostics.
+
+Moving the library ahead of the object can leave the import
+unresolved. With an absolute function address, removing the order
+check in a test build let a spurious PLT entry defeat a null check.
+A group rescan can keep that same library. Test both outcomes
+against GNU ld and execute the images.
+
+On x86-64 Linux, 148 paired runs per case on CPUs 0–5 replayed
+the GCC and G++ link commands with prebuilt inputs, a fresh output
+file and an empty cache per link. Against the parent, this saved
+7.5% for FFmpeg, 6.9% for FeatherPad and 5.8% for Xarchiver in
+GNU mode. Git changed by less than 1%. The LLD intervals for all
+four included zero.
+
 ## Versioned imports in shared libraries (2026-12-28)
 
 [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)

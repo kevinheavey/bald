@@ -1,4 +1,5 @@
 //! Settle weak references after --as-needed has chosen their providers.
+mod witness;
 use bald_input_types::GlobalId;
 use bald_layout_dyn_select::DynamicSelection;
 use bald_reloc_scan::GF_UNDEFINED_WEAK;
@@ -91,6 +92,9 @@ pub fn settle_dropped<'link>(
         })
         .collect();
     if bald_layout_dyn_select::settled_without_selection(dsos, resolution, &candidates, (options, dynamic_weak)) {
+        return Ok(());
+    }
+    if !waive_regular && witness::kept(dsos, resolution, &candidates, options) {
         return Ok(());
     }
     // Report warned references before demotion hides their discarded provider.
