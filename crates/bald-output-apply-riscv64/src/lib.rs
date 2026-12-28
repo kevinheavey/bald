@@ -660,7 +660,9 @@ pub fn apply_section<'link, const BE: bool>(
                         match reg {
                             RebaseKind::RiscvGp => 3,
                             RebaseKind::RiscvTp => 4,
-                            RebaseKind::LoongArchGotToAddi => return Err(err("has a foreign rebase")),
+                            RebaseKind::LoongArchGotToAddi | RebaseKind::LoongArchTp => {
+                                return Err(err("has a foreign rebase"));
+                            }
                         },
                     );
                 }

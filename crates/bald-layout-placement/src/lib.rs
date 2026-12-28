@@ -192,6 +192,7 @@ pub enum RebaseKind {
     RiscvGp = 3,
     RiscvTp = 4,
     LoongArchGotToAddi = 0xf0,
+    LoongArchTp = 0xf1,
 }
 
 #[repr(transparent)]
@@ -320,8 +321,7 @@ impl SectionDels {
         !self.erased(off) || self.rebased(off) == Some(RebaseKind::RiscvTp)
     }
 
-    /// The base register the low part at input offset `off` now reads from,
-    /// if relaxation rebased it.
+    /// The planned instruction rewrite at input offset `off`, if any.
     #[inline]
     pub fn rebased(&self, off: u64) -> Option<RebaseKind> {
         if self.rebase.0.is_empty() {

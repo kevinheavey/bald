@@ -41,7 +41,7 @@ use rayon::prelude::*;
 use bald_elf_loongarch::{
     R_LARCH_ALIGN, R_LARCH_CALL30, R_LARCH_CALL36, R_LARCH_GOT_PC_HI20, R_LARCH_PCALA_HI20, R_LARCH_TLS_DESC_LD,
     R_LARCH_TLS_DESC_PC_HI20, R_LARCH_TLS_DESC_PC_LO12, R_LARCH_TLS_LE_ADD_R, R_LARCH_TLS_LE_HI20_R,
-    R_LARCH_TLS_LE_LO12_R, rd,
+    R_LARCH_TLS_LE_LO12_R, rd, rj,
 };
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolId, SymbolValue};
@@ -270,39 +270,152 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
     }
 }
 
-/// Whether the code around an `add.d` with `R_LARCH_TLS_LE_ADD_R` may shrink.
-///
-/// GNU as 2.42 marks that `add.d` with `R_LARCH_RELAX` even under
-/// `-mno-relax`, where it has already resolved the branches, unwind ranges
-/// and line numbers that cross it. It marks the `lu12i.w` and the access of
-/// the same sequence only when relaxing, so they tell. (GNU ld and LLD
-/// delete the `add.d` anyway, and the program crashes.) An `ld -r` can put
-/// both kinds of code in one section, hence the nearest parts either side.
-#[derive(Default)]
-struct TlsLeParts {
-    /// The first relocation not yet passed.
-    next: usize,
-    /// Whether the last such part passed is relaxable.
-    before: Option<bool>,
+/// A low can use an ADD in another section, even after a partial link.
+/// Match the defining symbol and the ADD's destination register, not the
+/// low addend: one base can serve several fields of the same object.
+type TlsKey = ((usize, usize), u32);
+type SectionKey = (usize, usize);
+
+struct TlsSite {
+    section: SectionKey,
+    index: usize,
+    part: TlsPart,
 }
 
-impl TlsLeParts {
-    /// For the `add.d` of relocation `i`; calls come in ascending order.
-    #[cold]
-    fn movable(&mut self, relas: &Relocations<'_>, i: usize) -> bool {
-        let after = loop {
-            let Some(r) = relas.get(self.next) else { break None };
-            if matches!(r.rtype(), R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_LO12_R) {
-                let part = Some(relaxable(relas, self.next));
-                if self.next > i {
-                    break part;
-                }
-                self.before = part;
-            }
-            self.next += 1;
+#[derive(Clone, Copy)]
+enum TlsPart {
+    /// A high or an ADD starts a new base, even when its companion is
+    /// absent. Only a removable high records its paired ADD index.
+    Base(Option<usize>),
+    Low(bool),
+}
+
+type TlsEdits = std::collections::BTreeMap<SectionKey, Vec<usize>>;
+
+/// GNU as can mark just the ADD after resolving branches across it.
+/// Only remove a marked high and ADD together. Require the matching
+/// register as well as the expression, so an unrelated high from an
+/// adjacent input of an ld -r cannot authorize a deletion.
+fn tls_sites(
+    cx: &Section<'_, '_, '_>,
+    shndx: usize,
+    relas: Relocations<'_>,
+    bytes: &[u8],
+    out: &mut Vec<(TlsKey, TlsSite)>,
+) {
+    let mut sorted = Vec::new();
+    let relas = relas.in_offset_order(&mut sorted);
+    let word = |off: u64| {
+        let start = usize::try_from(off).ok()?;
+        Some(u32::from_le_bytes(bytes.get(start..)?.get(..4)?.try_into().ok()?))
+    };
+    let mut paired = None;
+    for (i, r) in relas.iter().enumerate() {
+        let kind = r.rtype();
+        if paired == Some(i) || !matches!(kind, R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R | R_LARCH_TLS_LE_LO12_R) {
+            continue;
+        }
+        let Some(w) = word(r.r_offset) else { continue };
+        let sym = SymbolId::from_u32(r.sym());
+        let Some(def) = cx.defining_symbol(sym) else { continue };
+        let (reg, part) = if kind == R_LARCH_TLS_LE_LO12_R {
+            (rj(w), TlsPart::Low(r.r_offset <= u64::from(u32::MAX) && relaxable(&relas, i)))
+        } else {
+            paired = (kind == R_LARCH_TLS_LE_HI20_R && relaxable(&relas, i)).then_some(i + 2).filter(|&j| {
+                let Some(add) = relas.get(j) else { return false };
+                add.rtype() == R_LARCH_TLS_LE_ADD_R
+                    && add.r_offset <= u64::from(u32::MAX)
+                    && r.r_offset.checked_add(4) == Some(add.r_offset)
+                    && r.sym() == add.sym()
+                    && r.r_addend == add.r_addend
+                    && relaxable(&relas, j)
+                    && word(add.r_offset).is_some_and(|a| rd(w) == rj(a) && rd(w) == rd(a))
+                    && cx
+                        .tp_offset(sym, r.r_addend)
+                        .is_some_and(|v| reaches(v, cx.inputs.drift.tls_margin(), -2048, 2048))
+            });
+            (rd(w), TlsPart::Base(paired))
         };
-        matches!((self.before, after), (Some(true), Some(true) | None) | (None, Some(true)))
+        out.push(((def, reg), TlsSite { section: (cx.file.index(), shndx), index: i, part }));
     }
+}
+
+/// Each group is in input section and instruction order. A low before the
+/// first ADD in its section can use any producer of this base. If they
+/// disagree, keep them all: section placement isn't control flow.
+fn tls_edits(sites: &[TlsSite], edits: &mut TlsEdits) {
+    let groups = || sites.chunk_by(|a, b| a.section == b.section && matches!(b.part, TlsPart::Low(_)));
+    let mut split = false;
+    let mut shared = false;
+    let mut retained = false;
+    let mut candidate = false;
+    for group in groups() {
+        // ld -r can put a different sequence between two uses of the
+        // same ADD. A later use need not belong to the nearest ADD.
+        shared |= group.len() > 2;
+        retained |= group.iter().any(|s| matches!(s.part, TlsPart::Low(false)));
+        match group[0].part {
+            TlsPart::Base(Some(_)) => candidate = true,
+            TlsPart::Base(None) => retained = true,
+            TlsPart::Low(_) => split = true,
+        }
+    }
+    if !candidate || (split || shared) && retained {
+        return;
+    }
+    for group in groups() {
+        if !split && (group.len() == 1 || group.iter().any(|s| matches!(s.part, TlsPart::Low(false)))) {
+            continue;
+        }
+        let first = &group[0];
+        match first.part {
+            TlsPart::Base(None) => continue,
+            TlsPart::Base(Some(add)) => edits.entry(first.section).or_default().push(add),
+            TlsPart::Low(_) => {}
+        }
+        edits.entry(first.section).or_default().extend(group.iter().map(|s| s.index));
+    }
+}
+
+fn local_exec(par: &bald_par::Par, inputs: &RelaxInputs<'_, '_>) -> Result<TlsEdits> {
+    let mut edits = TlsEdits::new();
+    if !inputs.relax {
+        return Ok(edits);
+    }
+    let files: Vec<Result<_>> =
+        par.iter(inputs.files)
+            .enumerate()
+            .map(|(fi, obj)| {
+                let cx = Section::for_file(inputs, FileId::from_usize_unchecked(fi));
+                let mut sites = Vec::new();
+                for (shndx, placement) in inputs.placements[fi].iter().enumerate() {
+                    let Some(output) = placement.out_sec.output_section() else { continue };
+                    if inputs.outsecs[output.index()].flags & SHF_EXECINSTR == 0 {
+                        continue;
+                    }
+                    let relas = obj.relas_for(shndx)?;
+                    if relas.iter().any(|r| {
+                        matches!(r.rtype(), R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R | R_LARCH_TLS_LE_LO12_R)
+                    }) {
+                        tls_sites(&cx, shndx, *relas, obj.section_bytes(shndx)?, &mut sites);
+                    }
+                }
+                Ok(sites)
+            })
+            .collect();
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for file in files {
+        for (key, site) in file? {
+            groups.entry(key).or_default().push(site);
+        }
+    }
+    for sites in groups.values() {
+        tls_edits(sites, &mut edits);
+    }
+    for indices in edits.values_mut() {
+        indices.sort_unstable();
+    }
+    Ok(edits)
 }
 
 /// Plan one executable section, in output section `osec` at the unrelaxed
@@ -313,6 +426,7 @@ fn plan_section(
     relas: &Relocations<'_>,
     bytes: &[u8],
     (osec, base): (usize, u64),
+    tls: &[usize],
 ) -> Result<Option<SectionDels>> {
     let inputs = cx.inputs;
     let mut sorted = Vec::new();
@@ -326,7 +440,7 @@ fn plan_section(
     let mut rebase: Vec<(u32, RebaseKind)> = Vec::new();
     let mut deleted = 0u64;
     let mut padding_end = 0u64;
-    let mut tls_le = TlsLeParts::default();
+
     for (i, r) in relas.iter().enumerate() {
         let off = r.r_offset;
         let addend = r.r_addend;
@@ -388,6 +502,16 @@ fn plan_section(
             }
             continue;
         }
+        if matches!(rtype, R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R | R_LARCH_TLS_LE_LO12_R) {
+            if tls.binary_search(&i).is_ok() {
+                if rtype == R_LARCH_TLS_LE_LO12_R {
+                    rebase.push((off as u32, RebaseKind::LoongArchTp));
+                } else {
+                    remove(4, &mut deleted);
+                }
+            }
+            continue;
+        }
         if !inputs.relax || off > u64::from(u32::MAX) || !relaxable(relas, i) {
             continue;
         }
@@ -411,15 +535,6 @@ fn plan_section(
         };
         let dist = |cx: &Section| measure(cx.address(sym)?.wrapping_add_signed(addend), Some(sym));
         match rtype {
-            R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R
-                if (rtype == R_LARCH_TLS_LE_HI20_R || tls_le.movable(relas, i))
-                    && !matches!(cx.global(sym), Some(Definition::LinkerDefined))
-                    && cx
-                        .tp_offset(sym, addend)
-                        .is_some_and(|v| reaches(v, inputs.drift.tls_margin(), -2048, 2048)) =>
-            {
-                remove(4, &mut deleted);
-            }
             R_LARCH_PCALA_HI20
                 if relaxable_pcala(relas, i, bytes)
                     && dist(cx).is_some_and(|(d, m)| d & 3 == 0 && reaches(d, m, -(1 << 21), 1 << 21)) =>
@@ -510,6 +625,7 @@ pub fn plan_layout<'link>(
 
 /// Plan every executable section of the link, once, on the unrelaxed layout.
 fn plan(par: &bald_par::Par, inputs: RelaxInputs<'_, '_>) -> Result<Deletions> {
+    let tls = local_exec(par, &inputs)?;
     let per_file: Vec<Result<Vec<(InputSectionId, SectionDels)>>> = par
         .iter(inputs.files)
         .enumerate()
@@ -531,7 +647,9 @@ fn plan(par: &bald_par::Par, inputs: RelaxInputs<'_, '_>) -> Result<Deletions> {
                 }
                 let bytes = obj.section_bytes(shndx)?;
                 let at = (placement.out_sec.output_index(), osec.addr + placement.offset);
-                if let Some(d) = plan_section(&cx, shndx, relas, bytes, at)? {
+                if let Some(d) =
+                    plan_section(&cx, shndx, relas, bytes, at, tls.get(&(fi, shndx)).map_or(&[], Vec::as_slice))?
+                {
                     out.push((InputSectionId::from_usize_unchecked(fi, shndx), d));
                 }
             }
