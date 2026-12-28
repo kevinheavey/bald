@@ -18,45 +18,36 @@ jobs:
           ref: 'db6b84647d692a08be3696dca8ca5f58c2d6f7bf'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
-      - name: Compare LINK training options with LTCG enabled
+      - name: Check MSVC PGD headers on three Windows targets
         shell: python
         run: |
+          import os,tempfile,shutil,struct,subprocess as sp
           from pathlib import Path
-          import os, tempfile, subprocess as sp, struct
-          def run(*args):
-              p=sp.run(args,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=25)
-              if p.returncode or b'warning' in p.stdout: print('diag',args[-1],p.stdout[-480:])
-              return p.returncode
-          def inspect(mode):
-              data=Path("test.pgd").read_bytes()
-              i=next(i for i in range(0,len(data),4096) if data[i:i+4]==b'POGO')
-              hdr=data[i:i+288]
-              exe=Path("test.exe").read_bytes()
-              pos=exe.find(hdr[:16])
-              raw=Path("test.iobj").read_bytes()
-              text=[]
-              for ix in range(int.from_bytes(raw[2:4],"little")):
-                  s=20+ix*40
-                  if raw[s:s+5]==b'.text':
-                      length,off=struct.unpack_from("<II",raw,s+16)
-                      text.append(raw[off:off+length].hex())
-              for key,val in [('obj',text),('db',hdr),('pe',exe[pos:pos+424])]:
-                  if key not in baseline: baseline[key]=val
-                  if key=='obj':
-                      if val not in unique: unique.append(val)
-                      print('code',mode,unique.index(val),[len(s) for s in val])
-                  else:
-                      changes=[(j,b) for j,b in enumerate(val) if j not in [8,9,10,11] and not 64<=j<72 and b!=baseline[key][j]]
-                      if changes: print('delta',key,mode,changes[:26])
-              if mode in ['genprofile','fastgenprofile','genprofile:memmin=1234567,memmax=3456789']:
-                  print('header',mode,exe[pos:pos+80].hex(),exe[pos+288:pos+312].hex())
-                  print('reserves',[(n,exe.find(struct.pack('<I',n))) for n in [16777216,33554432,16777219,33554439,1234567,3456789]])
-          os.chdir(tempfile.mkdtemp())
-          Path('test.cpp').write_text('__declspec(noinline) int foo(int x){if(x>3) throw x; return x+x;} int main(int argc,char**){try{return foo(argc)==2?0:1;}catch(int x){return x;}}')
-          assert not run('cl','/nologo','/GL','/O2','/EHsc','/c','test.cpp')
-          baseline={};unique=[]
-          for mode in ['genprofile','fastgenprofile','ltcg:pgi']+['genprofile:'+opt for opt in ['memmin=1234567,memmax=3456789','counter32','counter64','exact','noexact','path','nopath','trackeh','notrackeh','memmin=16777216,memmax=33554432','memmin=16777219,memmax=33554439','memmin=42','pgd=test.pgd','exact,notrackeh,nopath,counter32']]:
-              for ext in ['exe','pgd','iobj']: Path("test."+ext).unlink(missing_ok=True)
-              if run('link','/nologo','/ltcg','/ltcgout:test.iobj','/out:test.exe','test.obj','/'+mode):continue
-              inspect(mode)
-          for i,item in enumerate(unique):print('data',i,str(item)[:570])
+          base=Path(shutil.which("cl.exe")).parent.parent
+          for arch in ['x86','arm64','x64']:
+              os.chdir(tempfile.mkdtemp())
+              env=dict(os.environ)
+              env['LIB']=';'.join(str(Path(p).with_name(arch)) if Path(p).name.lower()=='x64' else p for p in env['LIB'].split(';'))
+              def run(tool,*args):
+                  prog=base/arch/(tool+'.exe')
+                  if not prog.exists():
+                      print("missing",prog)
+                      return 1
+                  r=sp.run([prog,*args],stdout=sp.PIPE,stderr=sp.STDOUT,env=env,timeout=30)
+                  print('result',arch,tool,r.returncode,r.stdout[:500])
+                  return r.returncode
+              Path('main.c').write_text('__declspec(noinline) int branch(int n) {return n==1?0:1;} int main(int argc,char **argv){return branch(argc);}')
+              if run('cl','/nologo','/O2','/GL','/c','main.c'):continue
+              if run('link','/nologo','/ltcg','/genprofile:memmin=1234567,memmax=3456789','/map','/out:test.exe','main.obj'): continue
+              exe=Path('test.exe').read_bytes()
+              pgd=Path('test.pgd').read_bytes()
+              print('symbols',arch,[l for l in Path("test.map").read_text().splitlines() if "PogoBaseFilename" in l or "PogoPGDInfo" in l])
+              for i in range(0,len(pgd),4096):
+                  if pgd[i:i+4]!=b'POGO':continue
+                  j=exe.find(pgd[i:i+16])
+                  print('data',arch,j,pgd[i:i+72].hex(),exe[j+288:j+336].hex())
+                  print('mem',[(n,exe.find(struct.pack('<I',n))-j,pgd.find(struct.pack('<I',n))-i) for n in [1234567,3456789]])
+              if arch!='arm64':
+                  r=sp.run(['test.exe'],timeout=20)
+                  print('trained',arch,r.returncode,list(Path().glob('*.pgc')))
+              print("pgomgr",arch,(base/arch/"pgomgr.exe").is_file())
