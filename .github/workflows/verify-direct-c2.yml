@@ -119,13 +119,15 @@ jobs:
           
           run(*link,'/genprofile')
           run(str(work/'app.exe'))
-          run('pgomgr.exe','/merge','app.pgd')
           db=pgd.read_bytes()
-          s=info(db)
-          for i,v in enumerate([entry('','','',''),entry(str(work),'app.exe','/genprofile',''),entry(str(work),str(Path(os.environ['VCToolsInstallDir'])/'bin/Hostx64/x64/link.exe'),'/ltcg /genprofile','')]):
-              test(patch(db,22,v),'minimal'+str(i))
-          names=s[1].split(b'/pogo/')[1:]
-          for i,x in enumerate(names,6):
-              if i>=21:
-                  z=x.split(b'\0')[0]
-                  if z: test(patch(db,1,s[1].replace(b'/pogo/'+z,b'/xogo/'+z)),z)
+          s=streams(db)
+          q=s[22]
+          hd=struct.unpack('<6I',q[:24]); print('HD',hd,flush=True)
+          wd,cmd,libs,_=q[24:].decode('utf16').split('\0')
+          print('C',wd,cmd,libs[:180],len(cmd),len(cmd.split('link.exe" ')[1]))
+          def make(wd,cmd,libs,n):
+              blob=(wd+'\0'+cmd+'\0'+libs+'\0').encode('utf-16le')
+              return struct.pack('<6I',len(blob)+24,2,12,13+len(wd),n,14+len(wd)+len(cmd))+blob
+          assert q==make(wd,cmd,libs,hd[4])
+          for i,(w,c,l,n) in enumerate([(wd,cmd,libs,hd[4]),(wd,cmd,'',hd[4]),(wd,cmd,' ',hd[4]),(wd,cmd,libs,0),(wd,cmd,libs,1),(wd,cmd,libs,2),(wd,'link.exe','',0),(wd,'link.exe /ltcg /genprofile','',0),(wd,'"link.exe" "/genprofile"','',len('"/genprofile"')*2),(wd,'link.exe /genprofile','',22),(wd,'link.exe /ltcg /genprofile',libs,34),('','','',0)]):
+              test(patch(db,22,make(w,c,l,n)),i)
