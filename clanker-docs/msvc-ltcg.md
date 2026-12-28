@@ -537,6 +537,23 @@ bald-pe @flags /GENPROFILE
 bald-pe @flags /USEPROFILE
 ```
 
+To optimize a Bald-trained application with Microsoft LINK, use the same
+toolset and supply the original inputs and link options explicitly. In
+the example above, you can replace the last command with the following.
+
+```powershell
+link.exe /LTCG /USEPROFILE /PGD:app.pgd /OUT:app.exe main.obj
+```
+
+Direct C2 training adds a compact `/pogo/linkinfo` record to the PGD.
+It identifies Bald and records the command-line input names and MSVC
+switches. Keep their spelling consistent across links. LINK checks options
+such as `/OPT:REF`, and legacy `/LTCG:PGOPTIMIZE` also checks input names.
+Bald updates the name map and MSF directory, releasing the old directory
+pages so LINK can merge counts. The profile and counter streams stay in
+place. For an older Bald database missing this record, repeat the
+training link and collect fresh counts.
+
 Run representative workloads on the instrumented image to create
 `.pgc` files. `/FASTGENPROFILE` is also available. By default the database
 uses the output path with a `.pgd` extension. The runtime receives the
@@ -614,9 +631,6 @@ with `/MD` and `/MT` on each complete x64 toolset on the runner. It runs
 full and incremental profile use, checks reuse on unchanged links, then
 edits a C++ function and checks partial recompilation and the new program
 output. This covers MSVC 14.29, 14.44 and 14.52.
-
-LINK expects a `linkinfo` stream that direct C2 training does not produce.
-Keep the same backend across the two steps.
 
 #### Profile options
 

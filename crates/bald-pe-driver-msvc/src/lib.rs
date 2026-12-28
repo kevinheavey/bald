@@ -474,7 +474,9 @@ fn generate<'a>(
     if let Some((profile, db)) = direct_profile
         && profile.mode.training()
     {
-        let runtime = bald_c2_driver::profile::contribution(&db, machine, profile.memory)?;
+        let inputs = request.common.inputs.iter().filter_map(|input| input.kind.file_path());
+        let runtime =
+            bald_c2_driver::profile::contribution(par, &db, machine, profile.memory, request.command_line, inputs)?;
         paths.push(request.output().with_extension("pgort.obj"));
         datas.push(context.storage().retain(runtime).as_slice());
         modes.push(InputMode::default());
