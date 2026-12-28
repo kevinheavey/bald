@@ -99,3 +99,77 @@ fn consumer() -> Vec<u8> {
     bytes[292] = 0x12;
     bytes
 }
+
+/// A DT_NEEDED name or version file can suggest where to look. It never
+/// extends the GNU provider scope, and it can point at the wrong export.
+#[test]
+fn shared_library_hints_preserve_scope_and_fallback() {
+    use bald_dynamic::SharedObject;
+    let storage = LinkStorage::new();
+    let r = Resolution {
+        shards: bald_resolve_types::NameIndex::new(
+            (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),
+            None,
+        ),
+        ..empty_resolution(storage.name_hash().keys(), Vec::new())
+    };
+    let bytes = consumer();
+    let mut definition = consumer();
+    Le::put_at(&mut definition, 294, 0xfff1u16); // SHN_ABS
+    bald_test_support_par::par(|par| {
+        let base = SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &definition, false).unwrap();
+        let symbol = **base.defs.get(b"cb").unwrap();
+        let mut current = symbol;
+        current.version = Some(b"V1");
+        let mut wrong = symbol;
+        wrong.version = Some(b"V2");
+        for versioned in [false, true] {
+            for exact in [false, true] {
+                for duplicate in [false, true] {
+                    let mut caller =
+                        SharedObject::parse(par, &storage, "use.so".into(), "use.so", &bytes, false).unwrap();
+                    caller.needed = vec![b"lib.so"];
+                    caller.strong_undefs[0].1 =
+                        versioned.then_some(bald_dso_tables::NeededVersion { name: b"V1", file: b"lib.so" });
+                    let key = if versioned && exact { b"cb@V1".as_slice() } else { b"cb" };
+                    let mut valid = base.with_defs([(key, &current)].into_iter().collect());
+                    valid.soname = if duplicate { b"lib.so".to_vec() } else { b"other.so".to_vec() };
+                    let mut miss = if versioned {
+                        base.with_defs([(b"cb".as_slice(), &wrong)].into_iter().collect())
+                    } else {
+                        base.with_defs(Default::default())
+                    };
+                    miss.soname = b"lib.so".to_vec();
+                    let mut dsos = [caller, valid, miss];
+                    for first in [true, false] {
+                        let good = if first { 1 } else { 2 };
+                        for keep in [false, true] {
+                            for lld in [false, true] {
+                                let kept: Vec<_> = dsos
+                                    .iter()
+                                    .enumerate()
+                                    .filter_map(|(i, dso)| (keep || i != good).then_some(dso))
+                                    .collect();
+                                let answer = bald_elf_driver_inputs::check_shlib_undefined(
+                                    par,
+                                    &bald_args_diagnostics::Diagnostics::default(),
+                                    "",
+                                    (&dsos, &kept, lld),
+                                    &r,
+                                    (false, false, &[], &[]),
+                                    false,
+                                );
+                                assert_eq!(
+                                    answer.is_ok(),
+                                    lld || keep,
+                                    "versioned={versioned} exact={exact} duplicate={duplicate} first={first} keep={keep} lld={lld}"
+                                );
+                            }
+                        }
+                        dsos.swap(1, 2);
+                    }
+                }
+            }
+        }
+    });
+}
