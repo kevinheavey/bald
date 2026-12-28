@@ -1,4 +1,4 @@
-name: Check full and incremental PGO symbol selection
+name: Check Ninja after GL edits with both runtimes
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -10,12 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.29','14.44','14.52']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
-      VERSION: ${{ matrix.version }}
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
@@ -88,94 +86,20 @@ jobs:
           print('tree',tree)
           assert tree=='db42aeadcdca63f4bd71ca9624569896bbd6f583'
           sp.run(['git','checkout-index','-af'],check=True)
-      - name: Isolate generation controls
-        shell: python
-        run: |
-          from pathlib import Path
-          def patch(file, before, after):
-              p = Path('crates') / file
-              text = p.read_text(encoding='utf8')
-              assert before in text
-              p.write_text(text.replace(before, after),encoding='utf8')
-          
-          patch('bald-c2/src/windows/mod.rs','let lists = job.symbols.resolve(&graph.external, inputs.gc);','''let mode=std::env::var("CHECK_MODE").unwrap_or_default();
-              if mode=="gc" || mode=="all" {job.symbols.disable_gc();}
-              let mut lists = job.symbols.resolve(&graph.external, inputs.gc);
-              if mode=="noImports" || mode=="all"{lists.imported.clear();}''')
-          patch('bald-c2/src/windows/mod.rs','usize::from(graph.throwing_new)','usize::from(graph.throwing_new && mode!="noThrow" && mode!="all")')
       - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Compare full and incremental generation on Ninja
+      - name: Compare incremental edits on Ninja
         shell: python
         run: |
-          import os
+          import sys,runpy,subprocess,os
           from pathlib import Path
-          pinned=Path(os.environ["VCToolsInstallDir"])
-          install=next(p for p in pinned.parent.iterdir() if p.name.startswith(os.environ['VERSION']))
-          print("MSVC",install,flush=True)
-          for var in ["PATH","LIB","INCLUDE"]:
-              os.environ[var]=";".join(str(install/path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path) for path in map(Path,os.environ[var].split(';')) if str(path)!='.')
-          os.environ['VCToolsInstallDir']=str(install)+os.sep
-          os.environ['VCToolsVersion']=install.name
-          import re, os, sys, tempfile, subprocess as sp
-          from pathlib import Path
-          sys.path.insert(0,str(Path('scripts').resolve()))
-          from msvc_ltcg_bench import fetch
-          bald=Path('target/debug/bald-pe.exe').resolve()
-          root=Path(tempfile.mkdtemp())
-          def run(cwd,args,env,diagnostic=None):
-              result=sp.run(args,cwd=cwd,env=env,capture_output=True,timeout=160)
-              out=result.stdout+result.stderr
-              if result.returncode or (diagnostic and diagnostic not in out):
-                  raise RuntimeError(f"{args[0]} {result.returncode}: {out[:1200]!r} {out[-900:]!r}")
-              return out
-          env=dict(os.environ,VSLANG='1033')
-          compile_args=['cl.exe','/nologo','/c','/O2','/GL','/MD','/DNDEBUG']
-          ninja = fetch(root, "ninja-build/ninja", "1.12.1",
-                        "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a")
-          # Windows sources from libninja and the CLI, using the shipped re2c output.
-          units = """build_log build clean clparser dyndep dyndep_parser debug_flags deps_log
-                     disk_interface edit_distance eval_env graph graphviz json line_printer
-                     manifest_parser metrics missing_deps parser state status string_piece_util
-                     util version subprocess-win32 includes_normalize-win32 msvc_helper-win32
-                     msvc_helper_main-win32 minidump-win32 ninja lexer depfile_parser""".split()
-          compiler = [*compile_args, "/std:c++14", "/TP", "/EHsc", "/utf-8", "/D_WIN32_WINNT=0x0601",
-                      "/D_CRT_SECURE_NO_WARNINGS"]
-          build = [*compiler, *(f"src/{u}.cc" for u in units), "src/getopt.c"]
-          run(ninja, build, env)
-          inputs = [*(u + ".obj" for u in units), "getopt.obj", "kernel32.lib", "dbghelp.lib",
-                    "advapi32.lib", "user32.lib", "shell32.lib"]
-          (ninja / "build.ninja").write_text("rule test\n  command = echo checked\nbuild out: test\n", encoding="ascii")
-          
-          def verify_ninja(exe, version=b"1.12.1"):
-              run(ninja, [exe, "--version"], env, diagnostic=version)
-              run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
-          exe=ninja/'ninja.exe'
-          flags=[bald,'--flavor','lld-link','/nologo','/out:ninja.exe','/incremental:no','/opt:ref','/opt:icf',*inputs]
-          
-          
-          for crt in ['/MD','/MT']:
-              if crt=='/MT':
-                  build=['/MT' if a=='/MD' else a for a in build]
-                  run(ninja,build,env)
-              for key in ['base','gc','noref','noThrow','noImports','fast','all']:
-                  cmd=[('/opt:noref' if key in ('noref','all') and a=='/opt:ref' else a) for a in flags]
-                  for f in ninja.glob("ninja*.pg*"): f.unlink()
-                  for f in ninja.glob("ninja*.i*"): f.unlink()
-                  mode=dict(env,CHECK_MODE=key)
-                  try:
-                      tr=run(ninja,[*cmd,'/ltcg','/fastgenprofile' if key=='fast' else '/genprofile'],mode)
-                      verify_ninja(exe)
-                      run(ninja,['pgomgr','/merge','ninja.pgd'],mode)
-                  except Exception as e:
-                      print('TRAINFAIL',crt,key,str(e)[:160],flush=True)
-                      continue
-                  pgd=ninja/'ninja.pgd'
-                  data=pgd.read_bytes()
-                  for kind in ('/ltcg:incremental','/ltcg'):
-                      pgd.write_bytes(data)
-                      exe.unlink(missing_ok=True)
-                      try:
-                          out=run(ninja,[*cmd,kind,'/useprofile'],mode)
-                          verify_ninja(exe)
-                          print("OK",crt,key,kind,out[-160:],flush=True)
-                      except Exception as e:print('FAIL',crt,key,kind,str(e)[:365],flush=True)
+          file=Path('scripts/ci/msvc-profile-ninja.py')
+          content=file.read_text(encoding="utf8").replace('("/ltcg", "/ltcg:incremental")','("/ltcg:incremental",)')
+          sys.argv=[str(file),'target/debug/bald-pe.exe']
+          def check(s):
+              exec(compile(s, str(file), "exec"),{'__file__':str(file),'__name__':'__main__'})
+          try:
+              check(content)
+          except Exception as e:print('FAIL /MD',str(e)[-460:],flush=True)
+          else:print('PASS /MD',flush=True)
+          check(content.replace('"/MD"','"/MT"'))
+          print('PASS /MT',flush=True)
