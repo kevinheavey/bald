@@ -7,6 +7,7 @@ use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::PluginRescan;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::definers::{self, Settled, lookahead};
+use bald_resolve_extract_demand_interest::groups::FixedInputs;
 use bald_resolve_extract_demand_interest::{History, Interest};
 use bald_resolve_extract_types::demand::{DemandSlot, Hit, every_library, group_limit, library_at, settled_shared};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -234,34 +235,34 @@ impl DemandScan {
         live: &[bool],
         cache: &mut Option<Self>,
     ) -> Box<Option<Self>> {
+        Self::group_scan(par, keys, files, live, cache, None)
+    }
+    /// Supply the roots and wrap mappings only for a final selection with
+    /// no glob expansion or handoff to a later selection. Previously
+    /// allocated slots must keep their identity across every query.
+    #[cold]
+    pub fn group_scan<'link, T: ExtractionInput<'link>>(
+        par: &bald_par::Par,
+        keys: &NameHashKeys,
+        files: &[T],
+        live: &[bool],
+        cache: &mut Option<Self>,
+        fixed: Option<FixedInputs<'_>>,
+    ) -> Box<Option<Self>> {
         let demand = Demand::new(keys, files, live, &None, false);
         let libraries: Vec<_> =
             demand.shared.iter().filter_map(|&i| demand.dso(i).filter(|d| d.as_needed).map(|dso| (i, dso))).collect();
+        let fixed = fixed.filter(|_| cache.is_none() && !demand.track_weak);
         let scan = cache.get_or_insert_with(|| Self::new(par, &demand, Vec::new(), &[], FxHashMap::default(), None));
-        let total = libraries.iter().map(|(_, dso)| dso.defs.len()).sum::<usize>();
-        let largest = libraries.iter().map(|(_, dso)| dso.defs.len()).max().unwrap_or(0);
-        scan.interest.hits = Arc::default();
-        let names = Arc::make_mut(&mut scan.interest.names);
-        names.track_weak |= demand.track_weak;
-        names.resize_for(total, largest);
-        let mut old = Arc::unwrap_or_clone(std::mem::take(&mut scan.libraries)).into_iter().peekable();
-        let mut old_slots = Arc::unwrap_or_clone(std::mem::take(&mut scan.slots)).into_iter();
-        scan.libraries = Arc::new(libraries.iter().map(|&(library, _)| library).collect());
-        // Hash and enter new libraries' names in parallel.
-        let reused: Vec<bool> = libraries.iter().map(|&(library, _)| old.next_if_eq(&library).is_some()).collect();
-        let fresh: Vec<_> = libraries.iter().zip(&reused).filter(|pair| !*pair.1).map(|(pair, _)| pair.1).collect();
-        let mut entered = names.insert_all(par, &preparation::hashes(par, keys, &fresh)).into_iter();
-        scan.slots = Arc::new(
-            reused
-                .iter()
-                .map(|&reused| match reused {
-                    true => old_slots.next().unwrap(),
-                    false => entered.next().unwrap(),
-                })
-                .collect(),
+        scan.interest.extend_groups(
+            par,
+            keys,
+            &libraries,
+            demand.track_weak,
+            (&mut scan.libraries, &mut scan.slots),
+            (files, fixed),
         );
-        debug_assert!(old.next().is_none());
-        let count = names.slot_count();
+        let count = scan.interest.names.slot_count();
         scan.seen = Arc::new(History::new(count));
         scan.scanned.resize(group_limit(files, *scan.libraries.last().unwrap_or(&0)), false);
         let mut group = scan.restarted_with(scan.seen.clone());
