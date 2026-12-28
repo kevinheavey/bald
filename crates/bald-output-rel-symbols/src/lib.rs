@@ -239,6 +239,8 @@ pub fn locals<'link, const LLD: bool>(
     Ok(maps)
 }
 
+pub const R_ARM_TARGET2: u32 = 41;
+
 /// One file's locals. Its map holds their indices here, plus one.
 fn file_locals<'link, const LLD: bool>(
     Inputs { files, bin, options, deletions, shndx_of, groups, .. }: Inputs<'_, 'link>,
@@ -258,6 +260,21 @@ fn file_locals<'link, const LLD: bool>(
             let signature = obj.sections[group.index()].sh_info as usize;
             if signature < obj.first_global {
                 bits[signature / 64] |= 1u64 << (signature % 64);
+            }
+        }
+    }
+    // The final link can read TARGET2 as GOT_PREL regardless of the -r
+    // options. The contribution's offset belongs in the pointer stored in
+    // the GOT, while the REL addend adjusts the address of the slot itself.
+    let mut target2 = FxHashSet::default();
+    if obj.e_machine == bald_elf_types::EM_ARM {
+        for (section, holder) in placements[fi].iter().enumerate() {
+            if holder.out_sec.output_section().is_some() {
+                for rela in obj.relas_for(section)? {
+                    if rela.rtype() == R_ARM_TARGET2 {
+                        target2.insert(rela.sym() as usize);
+                    }
+                }
             }
         }
     }
@@ -286,8 +303,8 @@ fn file_locals<'link, const LLD: bool>(
         if dead_signatures.contains(&i) {
             continue;
         }
-        if ty == STT_SECTION || sym.is_undef() {
-            continue; // section refs remap via section_sym at reloc rewrite
+        if sym.is_undef() || (ty == STT_SECTION && (!target2.contains(&i) || sym.is_abs() || map[i] != 0)) {
+            continue;
         }
         if LLD && !options.keep_merge_temps && bald_output_rel_metadata::merge_temporary(obj, i) {
             if referenced.is_none() {
@@ -361,6 +378,14 @@ fn file_locals<'link, const LLD: bool>(
                 )?,
             )
         };
+        if ty == STT_SECTION {
+            // Only TARGET2 uses this local. Ordinary references to the same
+            // input symbol still use the output section symbol and an addend.
+            if !in_group {
+                map[i] = symbols.push(b"", (bald_elf_types::STT_NOTYPE, 0, shndx, value, 0))? + 1;
+            }
+            continue;
+        }
         if file_name_needed {
             let (path, member) = obj.source().encoded_parts();
             let name = member.unwrap_or(path);

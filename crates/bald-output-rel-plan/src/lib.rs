@@ -412,6 +412,12 @@ fn plan_for<'link, const LLD: bool, const MARKERS: bool>(
                         Some((0, 0))
                     } else if si < obj.first_global {
                         if sym.sym_type() == STT_SECTION {
+                            if obj.e_machine == bald_elf_types::EM_ARM
+                                && rela.rtype() == bald_output_rel_symbols::R_ARM_TARGET2
+                                && local_map[fi][si] != 0
+                            {
+                                break 'target Some((local_map[fi][si], 0));
+                            }
                             // Redirect to the output section's symbol; the input
                             // section's position inside it moves into the addend.
                             let Some(teff) = obj.sym_real_section(si) else {
