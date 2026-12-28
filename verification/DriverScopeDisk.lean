@@ -101,13 +101,26 @@ theorem Reads.front (h : Reads d k) : Front d := by
     · exact ⟨h.knownA,h.readA.trans (original k).readA.symm,rfl⟩
     · exact ⟨h.knownB,h.readB.trans (original k).readB.symm,rfl⟩
   have transfer {α} {x : Snapshot α} {v}
-      (ok : (fun name => x.run (record name)) = fun _ => .ok v) : go x d = .ok v :=
-    (go_is _ _).trans (x.steady within (congrFun ok d.canonical))
-  constructor <;> apply transfer <;> unfold record <;> cases k <;> kernel_rfl
+      (ok : (fun name => x.run (record name)) = fun _ => .ok v) : x.run d = .ok v :=
+    x.steady within (congrFun ok d.canonical)
+  have read : (j1.read : Snapshot _).run d = .ok (src,none) := by
+    apply transfer; unfold record; cases k <;> kernel_rfl
+  have arch : (System.target src : Snapshot _).run d = .ok .x86 := by
+    apply transfer; unfold record; cases k <;> kernel_rfl
+  have settings : (System.settings (System.yielding j1) .x86 none : Snapshot _).run =
+      fun _ => .ok o1 := by kernel_rfl
+  refine ⟨?_,(go_is _ _).trans read,(go_is _ _).trans arch,(go_is _ _).trans (congrFun settings d)⟩
+  rw [go_is]
+  unfold System.takes
+  split
+  · exact System.snap_ok.mpr ⟨_,read,System.snap_ok.mpr ⟨_,arch,rfl⟩⟩
+  · rename_i no
+    exact absurd rfl no
 
 theorem parsed (fs : Files) : (inv.interpret args : Snapshot _).run fs = .ok stateOf := by
-  have eq : (inv.interpret args : Snapshot _).run = fun _ => .ok stateOf := by kernel_rfl
-  exact congrFun eq fs
+  have parse := DriverStripParity.parsed (strip := true) (paths := ["a.o","b.o"]) pc
+  rw [show args = argv true ["a.o","b.o"] from rfl,parse]
+  rfl
 
 theorem Reads.hands (h : Reads d k) : HandsFor inv d args j1 := by
   rw [← job_]
