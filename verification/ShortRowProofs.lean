@@ -252,11 +252,11 @@ theorem family_member {name : String} (hf : name ∈ [".init_array",".fini_array
       (name == ".init_array" && isNamed n ".ctors" || name == ".fini_array" && isNamed n ".dtors") := by
     simp only [List.mem_cons,List.not_mem_nil,or_false] at hf
     rcases hf with rfl | rfl | rfl
-    · rw [show older (ascii ".init_array") = some (ascii ".ctors") by decide]
+    · rw [show older (ascii ".init_array") = some (ascii ".ctors") by rfl]
       simp [isNamed_ascii]
-    · rw [show older (ascii ".fini_array") = some (ascii ".dtors") by decide]
+    · rw [show older (ascii ".fini_array") = some (ascii ".dtors") by rfl]
       simp [isNamed_ascii]
-    · rw [show older (ascii ".preinit_array") = none by decide]
+    · rw [show older (ascii ".preinit_array") = none by rfl]
       simp
   rw [old,← isNamed_ascii]
   constructor
@@ -371,8 +371,8 @@ theorem family_row {common : Nat × Nat → Option Name} (ad : Addressed x l c c
     | some n =>
       rw [same.storage i lt n own]
       simp only [reduceCtorEq,false_and,iff_false]
-      exact (by decide : ∀ name ∈ [".init_array",".fini_array",".preinit_array"], ¬(ascii ".bss" == ascii name || (ascii name ++ [46]).isPrefixOf (ascii ".bss") ||
-        (older (ascii name)).any fun m => ascii ".bss" == m || (m ++ [46]).isPrefixOf (ascii ".bss")) = true) name hf
+      rw [← family_member hf]
+      exact (by decide : ∀ name ∈ [".init_array",".fini_array",".preinit_array"], SystemLink.outputName ".bss" ≠ name) name hf
     | none =>
       obtain ⟨_,_,_,k,loaded,taken⟩ := same.own i lt own
       have size : (x.at_ (from_ c i)).size ≠ 0 := fun e => some_ (k.size.trans e)
@@ -418,13 +418,11 @@ theorem family_row {common : Nat × Nat → Option Name} (ad : Addressed x l c c
 
 /-! ## `.init` and `.fini` -/
 
-theorem idle_same : ∀ (fuel : Nat) (code : List Nat), Case.idle fuel code = idle fuel code
-  | _, [] => by unfold Case.idle idle; rfl
-  | 0, _ :: _ => rfl
-  | fuel+1, a :: code => by
-    unfold Case.idle idle
-    rw [show Case.idle fuel = idle fuel from funext (idle_same fuel)]
-    rfl
+theorem idle_same : ∀ (fuel : Nat) (code : List Nat), Case.idle fuel code = idle fuel code := by
+  intro fuel code
+  -- Both definitions use the same recursion on fuel, including the idle instruction patterns.
+  delta Case.idle idle
+  rfl
 
 /-- What `Case.routines` says about neighbours. -/
 def Follow (c : Case) (p q : Nat × Nat) : Prop :=

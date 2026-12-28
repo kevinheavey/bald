@@ -280,7 +280,13 @@ theorem empty_sound {q : Nat × Nat} {i : Nat} {l : Layout} (w : Whole x l c q i
   omega
 
 theorem base_purpose : (purpose x (ascii Case.moduleBase)).isSome = true := by
-  have : purposes.find? (ascii ·.1 == ascii Case.moduleBase) = some ("_TLS_MODULE_BASE_",.threads) := by decide
+  have same : (fun p : String × Purpose => ascii p.1 == ascii Case.moduleBase) = (fun p => p.1 == Case.moduleBase) := by
+    funext p
+    rw [Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq]
+    exact ⟨ascii_inj,congrArg ascii⟩
+  have : purposes.find? (ascii ·.1 == ascii Case.moduleBase) = some ("_TLS_MODULE_BASE_",.threads) := by
+    rw [same]
+    decide
   unfold purpose
   rw [this]
   rfl

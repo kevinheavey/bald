@@ -107,13 +107,13 @@ theorem serves_all (src : Sources x c common) (k : Checked c) (fit : Fit c β) (
     obtain ⟨m,p⟩ := q
     dsimp only at named ⊢
     subst named
-    rw [show purposes = [("__ehdr_start",.header),("__executable_start",.header),("etext",.codeEnd),("_etext",.codeEnd),("__etext",.codeEnd),
+    change (m,p) ∈ [("__ehdr_start",.header),("__executable_start",.header),("etext",.codeEnd),("_etext",.codeEnd),("__etext",.codeEnd),
       ("edata",.dataEnd),("_edata",.dataEnd),("__bss_start",.dataEnd),("end",.end_),("_end",.end_),
       ("_GLOBAL_OFFSET_TABLE_",.table),("_TLS_MODULE_BASE_",.threads),("_DYNAMIC",.dynamic),
       ("__rela_iplt_start",.choices false),("__rela_iplt_end",.choices true),
       ("__preinit_array_start",.row (ascii ".preinit_array") false),("__preinit_array_end",.row (ascii ".preinit_array") true),
       ("__init_array_start",.row (ascii ".init_array") false),("__init_array_end",.row (ascii ".init_array") true),
-      ("__fini_array_start",.row (ascii ".fini_array") false),("__fini_array_end",.row (ascii ".fini_array") true)] by decide] at mem
+      ("__fini_array_start",.row (ascii ".fini_array") false),("__fini_array_end",.row (ascii ".fini_array") true)] at mem
     have header : m = "__ehdr_start" ∨ m = "__executable_start" → Serves x (image c β) (layoutOf x c common changed) (some a) .header := by
       intro which
       have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp k.untouched).2 m (by simpa using which)
@@ -155,7 +155,7 @@ theorem serves_all (src : Sources x c common) (k : Checked c) (fit : Fit c β) (
       rw [Bool.eq_false_iff]
       intro yes
       simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at yes
-      rcases yes with rfl | rfl | rfl <;> exact absurd found (by decide)
+      rcases yes with rfl | rfl | rfl <;> exact absurd found (by decide +kernel)
     -- The name is `__start_` or `__stop_` with the name of a section.
     obtain ⟨end_,s,rfl,bound,rfl⟩ : ∃ (end_ : Bool) (s : String), n = (if end_ then "__stop_" else "__start_")++s ∧
         SystemLink.Live.Graph.bounds n = some s ∧ p = .row (ascii s) end_ := by
@@ -249,7 +249,7 @@ theorem has_of (src : Sources x c common) (def_ : Defined x c common) (k : Check
       exact here
   | @common g n name own =>
     dsimp only at ok
-    rw [show Case.mergeable c.link.source.files[g]!.sections[n]! = false from src.unmerged _ _ own,ite_eq_right Bool.false_ne_true,Bool.and_eq_true] at ok
+    rw [show Case.mergeable c.link.source.files[g]!.sections[n]! = false from src.unmerged (g,n) _ own,ite_eq_right Bool.false_ne_true,Bool.and_eq_true] at ok
     obtain ⟨b,at_⟩ := Option.isSome_iff_exists.mp (Std.HashMap.isSome_getElem?_eq_contains.trans ok.1)
     exact (common_at (changed := changed) src k.complete k.listed own at_).2
   | number => exact True.intro

@@ -52,20 +52,22 @@ theorem packed : ∃ stop ≤ room.size, Chain 0 (layout.pieces.filter (·.room 
   change Chain 0 [piece 0 0,piece 1 8,piece 2 16,piece 3 24,piece 4 32,piece 5 40,piece 6 56,piece 7 56] 64
   exact .cons rfl (.cons rfl (.cons rfl (.cons rfl (.cons rfl (.cons rfl (.cons rfl (.cons rfl (.nil _))))))))
 
+private theorem placedIndices : placed program keep = [0,1,2,3,4,5,6,7] := by decide +kernel
+
 theorem addresses (f : File) : Addresses (exampleCase f) layout keep := by
   refine ⟨rfl,?_⟩
   change ((layout.rows program keep).map fun (i,a) =>
     (((program.atoms[i]!.file,program.atoms[i]!.data.index) : Section),a)).Pairwise fun a b => (a.1 == b.1) = false
+  rw [LayoutResult.rows,placedIndices]
   decide +kernel
 
 theorem positive (f : File) : (exampleCase f).walked = true := by
   have pairs : layout.pairs (exampleCase f).program keep =
       [(0,piece 0 0),(1,piece 1 8),(2,piece 2 16),(3,piece 3 24),
        (4,piece 4 32),(5,piece 5 40),(6,piece 6 56),(7,piece 7 56)] := by
-    have nums : placed program keep = [0,1,2,3,4,5,6,7] := by decide +kernel
     change layout.pairs program keep = _
     unfold LayoutResult.pairs
-    rw [nums]
+    rw [placedIndices]
     rfl
   apply walked (addresses f)
   intro name mem
@@ -106,10 +108,12 @@ theorem witness : ∃ f, File.open image places.startup = .ok f ∧
   have ok : opens = true := by decide +kernel
   unfold opens at ok
   split at ok
-  case h_2 => contradiction
+  case h_2 => exact False.elim (Bool.false_ne_true ok)
   rename_i f opened
   simp only [Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at ok
-  refine ⟨f,opened,ok.1,ok.2,positive f,?_,?_,?_,?_⟩ <;> decide_cbv
+  refine ⟨f,opened,ok.1,ok.2,positive f,?_⟩
+  simp only [exampleCase,swapped,missing,gap,places,LayoutResult.rows,placedIndices]
+  decide_cbv
 
 #print axioms positive
 #print axioms witness

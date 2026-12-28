@@ -66,7 +66,7 @@ theorem positive : ∃ f, File.open image (places first).startup = .ok f ∧
   have ok : checked first = true := by decide +kernel
   unfold checked at ok
   split at ok
-  case h_1 => contradiction
+  case h_1 => exact Bool.noConfusion ok
   rename_i f opened
   exact ⟨f,opened,(startup_iff [] ordinary (w := places first) (first := first) (last := first) rfl opened).mpr
     (by simp [NoResolverRows])⟩
@@ -81,7 +81,7 @@ theorem control : ∃ f, File.open image (places target).startup = .ok f ∧
   have ok : checked target = true := by decide +kernel
   unfold checked at ok
   split at ok
-  case h_1 => contradiction
+  case h_1 => exact Bool.noConfusion ok
   rename_i f opened
   simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Case.view,
     show (target == first) = false by decide,Bool.false_eq_true,ite_false] at ok

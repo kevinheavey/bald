@@ -60,19 +60,19 @@ theorem witness : ∃ s o f, command = .ok s ∧ s.job.kind = .executable ∧
   have chosen : configured = true := by decide +kernel
   unfold configured at chosen
   split at chosen
-  · contradiction
+  · exact Bool.noConfusion chosen
   rename_i s cmd
   obtain ⟨kind,ok⟩ := Bool.and_eq_true_iff.mp chosen
   have k := eq_of_beq kind
   generalize hp : (LinkReference.System.settings s.job .x86 none : Snapshot _).run disk = result at ok
   cases result with
-  | error => contradiction
+  | error => exact Bool.noConfusion ok
   | ok o =>
     have read : reads 0 = true := by decide +kernel
     unfold reads at read
     generalize hf : File.open (image 0) (some (0,0)) = file at read
     cases file with
-    | error => contradiction
+    | error => exact Bool.noConfusion read
     | ok f =>
       refine ⟨s,o,f,cmd,k,hp,rfl,launch (settings_static (o := o) k hp) hf (by decide +kernel) ?_⟩
       intro i hi
@@ -90,7 +90,7 @@ theorem interpreter (p : Selection) (exec : p.options.kind = .exec) :
     | .ok f => f.view.interp == some (("/lib/ld".toUTF8.push 0).toList.map UInt8.toNat)
     | .error _ => false) = true := by decide +kernel
   split at seen
-  case h_2 => contradiction
+  case h_2 => exact Bool.noConfusion seen
   rename_i f read
   have path := eq_of_beq seen
   refine ⟨f,read,path,anchored ?_,?_,?_⟩

@@ -42,6 +42,12 @@ theorem wrongSection :
     SystemImport.callerWords[35]? = some 0x40000002a ∧
     regularForShared (LinkShared.bytesOf (SystemImport.callerWords.set 35 0x400000001)) = false := by
   rw [← changedEq]
+  refine ⟨by decide_cbv, Bool.eq_false_iff.mpr ?_⟩
+  intro ok
+  simp only [regularForShared, Bool.and_eq_true] at ok
+  -- Row 2 is .rela.text. Only this row is needed to refute the universal check.
+  have row := List.all_eq_true.mp ok.2 2 (by decide_cbv)
+  revert row
   decide_cbv
 
 end
@@ -87,9 +93,15 @@ theorem library (fs : CoreLink.Files) (read : fs.read "b.o" = some SystemImport.
     rw [read] at disk
     have bad : regularForShared SystemImport.library = false := by
       rw [← SystemImport.so_is]
+      apply Bool.eq_false_iff.mpr
+      intro ok
+      simp only [regularForShared, header, Bool.and_eq_true, beq_iff_eq, and_assoc] at ok
+      -- A shared library has e_type = ET_DYN, but the header requires ET_REL.
+      obtain ⟨_,_,_,_,_,_,_,_,rel,_⟩ := ok
+      revert rel
       decide_cbv
-    rw [← Option.some.inj disk,bad] at small
-    contradiction
+    rw [← Option.some.inj disk] at small
+    exact Bool.noConfusion (bad.symm.trans small)
 
 /-- Removing -z defs leaves the files intact but loses raw membership. -/
 theorem loose (fs : CoreLink.Files) (ps : List String) :

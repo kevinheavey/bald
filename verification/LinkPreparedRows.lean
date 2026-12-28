@@ -1,5 +1,6 @@
 import LinkMovedRows
 import LinkTlsRows
+import LinkReferenceGroupRows
 import LinkReferenceMoved
 import LinkReferencePartSites
 
@@ -28,61 +29,34 @@ theorem Alike.after {v w : View} (h : Alike v w) : v.after = w.after := by
 
 theorem pair_alike {gap : Option Nat} {v w : View} (h : Alike v w) {x y x' y' : Row} (one : Twin v w x.record x'.record) (two : Twin v w y.record y'.record)
     {c : Change} (made : pair gap v x y = some c) : ∃ c', pair gap w x' y' = some c' := by
-  have calls : v.symbol y.record resolver = true := by
-    cases no : v.symbol y.record resolver with
-    | true => rfl
-    | false =>
-      unfold pair at made
-      simp only [no,Bool.and_false,Bool.false_and,Bool.false_eq_true,ite_false,guard,bind,failure] at made
-      repeat' split at made
-      all_goals simp at made
-  have calls' := two.calls calls
   unfold pair at made ⊢
-  simp only [h.before,h.after,h.size,one.offset,one.code,one.addend,two.offset,two.code,two.addend,calls,calls'] at made ⊢
-  generalize ok : (x.record.addend == minusFour) = low at made ⊢
-  cases low with
-  | false => simp [guard,bind,failure] at made
-  | true =>
+  simp only [h.before,h.after,h.size,one.offset,one.code,one.addend,two.offset,two.code,two.addend,
+    bind,Option.bind_eq_some_iff] at made ⊢
+  obtain ⟨u,low,made⟩ := made
   split at made
+  case h_3 => cases made
   all_goals
-    rename_i e
-    try dsimp only
-  · generalize (gdForm (w.before x.record.offset 4) (w.after x.record.offset 15)).or (gdForm (w.before x.record.offset 3) (w.after x.record.offset 15)) = form at made ⊢
-    cases form with
-    | none => simp [guard,bind,pure] at made
-    | some form =>
-      simp only [guard,bind,pure,ite_true,Option.bind_some] at made ⊢
-      split at made
-      · rename_i fits; exact ⟨_,by rw [ite_eq_left fits]; rfl⟩
-      · simp [failure] at made
-  · generalize (gap.elim ldForm subForm) (w.before x.record.offset 3) (w.after x.record.offset 15) = form at made ⊢
-    cases form with
-    | none => simp [guard,bind,pure] at made
-    | some form =>
-      simp only [guard,bind,pure,ite_true,Option.bind_some] at made ⊢
-      split at made
-      · rename_i fits; exact ⟨_,by rw [ite_eq_left fits]; rfl⟩
-      · simp [failure] at made
-  · simp [guard,bind,pure] at made
+    simp only [Option.bind_eq_some_iff] at made ⊢
+    obtain ⟨⟨f,callee⟩,form,u',ok,_⟩ := made
+    refine ⟨_,u,low,(f,callee),form,u',?_,rfl⟩
+    simp only [guard] at ok ⊢
+    split at ok
+    · rename_i pass
+      simp only [Bool.and_eq_true] at pass
+      rw [ite_eq_left (by simp only [Bool.and_eq_true]; exact ⟨⟨pass.1.1,two.calls pass.1.2⟩,pass.2⟩)]
+      exact ok
+    · cases ok
 
 theorem single_alike {gap : Option Nat} {v w : View} (h : Alike v w) {x x' : Row} (one : Twin v w x.record x'.record)
     {c : Change} (made : single gap v x = some c) : ∃ c', single gap w x' = some c' := by
-  unfold single at made ⊢
-  simp only [h.before,h.read,h.size,one.offset,one.code,one.addend] at made ⊢
-  split at made
-  all_goals try (rename_i e; simp only [e])
-  iterate 3 (
-    simp only [guard,bind,pure] at made ⊢
-    split at made
-    · rename_i fits; exact ⟨_,by rw [ite_eq_left fits]; rfl⟩
-    · simp [failure] at made)
-  · simp only [guard,bind,pure] at made ⊢
-    split at made
-    · rename_i fits
-      simp only [fits,ite_true,Option.bind_some,Functor.map,Option.map_eq_some_iff] at made ⊢
-      obtain ⟨f,form,_⟩ := made
-      exact ⟨_,f,form,rfl⟩
-    · simp [failure] at made
+  -- Only success matters here. The two conversions may produce different rows.
+  have found := Option.isSome_iff_exists.mpr ⟨c,made⟩
+  apply Option.isSome_iff_exists.mp
+  unfold single at found ⊢
+  simp only [h.before,h.read,h.size,one.offset,one.code,one.addend] at found ⊢
+  split at found
+  all_goals simp only [bind,Option.isSome_bind,pure,Option.isSome_some,
+    Functor.map,Option.isSome_map] at found ⊢ <;> exact found
 
 /-- `new` gives the relocation of the first file for one of the second. -/
 theorem handled_alike {gap : Option Nat} {v w : View} (h : Alike v w) {good : Nat → Prop} (new : Record → Record) {rs : List Row} (all : Handled gap v good rs) :
@@ -141,8 +115,13 @@ structure Safe (v : View) (r : Record) : Prop where
   call : r.code = 19 ∨ r.code = 20 → r.offset + 4 ≤ v.text.size
   thread : r.code ∈ alone → v.file.symbols[r.symbol]?.any (fun s => s.kind == 6 || s.sect == 0 && !s.name.isEmpty) = true
 
+private theorem safe_plain {v : View} {r : Record} (inside : r.offset ≤ v.text.size)
+    (code : r.code ∉ 19 :: 20 :: alone) : Safe v r :=
+  ⟨inside,fun c => absurd (by rcases c with c | c <;> simp [c]) code,
+    fun c => absurd (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ c)) code⟩
+
 theorem fine_safe {v : View} {r : Record} (h : Fine v r) : Safe v r :=
-  ⟨h.inside,fun c => absurd (by rcases c with c | c <;> simp [c]) h.code,fun c => absurd (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ c)) h.code⟩
+  safe_plain h.inside h.code
 
 private theorem moved_field {f : Form} : (∀ {l}, ieForm l = some f → f.imm.isSome) ∧ (∀ {l}, descForm l = some f → f.imm.isSome) ∧
     (∀ {o l}, apxForm o l = some f → f.imm.isSome) ∧ ∀ {l}, evexForm l = some f → f.imm.isSome := by
@@ -186,58 +165,48 @@ private theorem symbol_named {v : View} {r : Record} {n : List Nat} (some_ : n �
   | cons => simp
 
 private theorem single_safe {v : View} {x : Row} {c : Change} (made : single none v x = some c) (fine : ∀ r ∈ c.rows, Fine v r.record) : Safe v x.record := by
-  have needs := single_needs made
-  have thread : x.record.code ∈ alone → v.file.symbols[x.record.symbol]?.any (fun s => s.kind == 6 || s.sect == 0 && !s.name.isEmpty) = true := by
-    intro code
-    unfold single at made
-    dsimp only at made
+  unfold single at made
+  dsimp only at made
+  split at made
+  · rename_i e
+    cases made
+    exact safe_plain (fine _ List.mem_cons_self).inside (by rw [e]; decide)
+  · rename_i e
+    cases made
+    exact safe_plain (fine _ List.mem_cons_self).inside (by rw [e]; decide)
+  · rename_i e
+    refine safe_plain ?_ (by rw [e]; decide)
+    unfold View.read at made
     split at made
-    · rename_i e; rw [e] at code; exact absurd code (by decide)
-    · rename_i e; rw [e] at code; exact absurd code (by decide)
-    · rename_i e; rw [e] at code; exact absurd code (by decide)
-    · simp only [bind,Option.bind_eq_some_iff,Functor.map,Option.map_eq_some_iff] at made
-      obtain ⟨_,_,f,form,rfl⟩ := made
-      have field : f.imm.isSome := by
-        split at form
-        · exact moved_field.1 form
-        · exact moved_field.2.1 form
-        · exact moved_field.2.2.1 form
-        · exact moved_field.2.2.1 form
-        · exact moved_field.2.2.2 form
-        · cases form
-      obtain ⟨i,is⟩ := Option.isSome_iff_exists.mp field
-      rw [is] at fine
-      dsimp only at fine
-      split at fine
-      · rename_i base; exact symbol_named (by decide) base
-      · have := (fine _ List.mem_cons_self).thread (.inl rfl)
-        change v.file.symbols[x.record.symbol]?.any (·.kind == 6) = true at this
-        rw [Option.any_eq_true] at this ⊢
-        obtain ⟨s,at_,h⟩ := this
-        exact ⟨s,at_,by rw [h]; rfl⟩
-  rcases needs with e | e | ⟨e,bytes⟩ | ⟨_,fits,forms⟩
-  · have : c.rows = [{x with record := {x.record with code := 23}}] := by
-      unfold single at made
-      dsimp only at made
-      rw [e] at made
-      simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at made
-      obtain ⟨_,_,rfl⟩ := made; rfl
-    rw [this] at fine
-    exact ⟨(fine _ List.mem_cons_self).inside,fun no => by omega,thread⟩
-  · have : c.rows = [{x with record := {x.record with code := 18}}] := by
-      unfold single at made
-      dsimp only at made
-      rw [e] at made
-      simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at made
-      obtain ⟨_,_,rfl⟩ := made; rfl
-    rw [this] at fine
-    exact ⟨(fine _ List.mem_cons_self).inside,fun no => by omega,thread⟩
-  · refine ⟨?_,fun no => by omega,thread⟩
-    unfold View.read at bytes
-    split at bytes
-    · omega
-    · cases bytes
-  · exact ⟨by omega,fun no => by omega,thread⟩
+    · exact Nat.le_trans (Nat.le_add_right _ _) ‹_›
+    · cases made
+  · simp only [bind,Option.bind_eq_some_iff,Functor.map,Option.map_eq_some_iff] at made
+    obtain ⟨_,ok,f,form,rfl⟩ := made
+    simp only [guard] at ok
+    split at ok
+    case isFalse => cases ok
+    rename_i pass
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at pass
+    have fits := pass.2
+    refine ⟨Nat.le_trans (Nat.le_add_right _ _) fits,fun _ => fits,fun _ => ?_⟩
+    have field : f.imm.isSome := by
+      split at form
+      · exact moved_field.1 form
+      · exact moved_field.2.1 form
+      · exact moved_field.2.2.1 form
+      · exact moved_field.2.2.1 form
+      · exact moved_field.2.2.2 form
+      · cases form
+    obtain ⟨i,is⟩ := Option.isSome_iff_exists.mp field
+    rw [is] at fine
+    dsimp only at fine
+    split at fine
+    · rename_i base; exact symbol_named (by decide) base
+    · have := (fine _ List.mem_cons_self).thread (.inl rfl)
+      change v.file.symbols[x.record.symbol]?.any (·.kind == 6) = true at this
+      rw [Option.any_eq_true] at this ⊢
+      obtain ⟨s,at_,h⟩ := this
+      exact ⟨s,at_,by rw [h]; rfl⟩
 
 private theorem pair_safe {v : View} {x y : Row} {c : Change} (made : pair none v x y = some c) : Safe v x.record ∧ Safe v y.record := by
   obtain ⟨f,c',form,at_,code,_,_,fits⟩ := pair_needs made
@@ -246,24 +215,22 @@ private theorem pair_safe {v : View} {x y : Row} {c : Change} (made : pair none 
       rcases form with ⟨_,form⟩ | ⟨_,form⟩
       · rcases Option.or_eq_some_iff.mp form with form | ⟨_,form⟩ <;> exact gd_length form
       · exact ld_length form
-    split at this <;> omega
-  have callee : y.record.code ∉ 19 :: 20 :: alone := by
-    have : c'.codes = [2,4] ∨ c'.codes = [9,41] ∨ c'.codes = [31] := by
-      have gd {b a} (h : gdForm b a = some (f,c')) : c'.codes = [2,4] ∨ c'.codes = [9,41] ∨ c'.codes = [31] := by
-        unfold gdForm at h
-        dsimp only at h
-        repeat' split at h
-        all_goals first | (cases h; first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl)) | cases h
-      rcases form with ⟨_,form⟩ | ⟨_,form⟩
-      · rcases Option.or_eq_some_iff.mp form with form | ⟨_,form⟩ <;> exact gd form
-      · unfold ldForm at form
-        repeat' split at form
-        all_goals first | (cases form; first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl)) | cases form
-    intro no
-    rcases this with h | h | h <;> rw [h] at code <;> revert no <;> simp only [List.mem_cons,List.not_mem_nil,or_false] at code <;>
-      first | (rcases code with e | e <;> rw [e] <;> decide) | (rw [code]; decide)
-  refine ⟨⟨by omega,fun _ => by omega,fun no => ?_⟩,⟨by omega,fun no => absurd (by rcases no with e | e <;> simp [e]) callee,
-    fun no => absurd (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ no)) callee⟩⟩
+    have width : 4 ≤ (if c' = largeCallee then 13 else 4) := by split <;> decide
+    omega
+  have callee : ∀ k ∈ c'.codes, k ∉ 19 :: 20 :: alone := by
+    have gd {b a} (h : gdForm b a = some (f,c')) : ∀ k ∈ c'.codes, k ∉ 19 :: 20 :: alone := by
+      unfold gdForm at h
+      dsimp only at h
+      repeat' split at h
+      all_goals cases h <;> decide
+    rcases form with ⟨_,form⟩ | ⟨_,form⟩
+    · rcases Option.or_eq_some_iff.mp form with form | ⟨_,form⟩ <;> exact gd form
+    · unfold ldForm at form
+      repeat' split at form
+      all_goals cases form <;> decide
+  have fits := Nat.le_trans (Nat.add_le_add_right (Nat.le_add_right _ _) 4) long
+  refine ⟨⟨Nat.le_trans (Nat.le_add_right _ _) fits,fun _ => fits,fun no => ?_⟩,
+    safe_plain (by rw [at_]; exact Nat.le_trans (Nat.le_add_right _ _) long) (callee _ code)⟩
   rcases form with ⟨e,_⟩ | ⟨e,_⟩ <;> rw [e] at no <;> exact absurd no (by decide)
 
 /-- **What the reader checks after the TLS stage also bounds the rows before it.** -/
@@ -667,27 +634,7 @@ private theorem rewrite_back {vs : List StaticVersion.Alias} {b : ByteArray} {f 
 
 /-- The first section is empty. -/
 private theorem read_null {b : ByteArray} {f : FileInfo} (ok : readInfoAs 8 1 b = .ok f) {s : Section} (ms : s ∈ f.sections.toList) (zero : s.index = 0) : s.kind = 0 := by
-  unfold readInfoAs readInfoFor at ok
-  dsimp only at ok
-  obtain ⟨_,_,ok⟩ := bind_read ok
-  obtain ⟨_,_,ok⟩ := bind_read ok
-  generalize Array.map _ (Array.mk (List.range _)) = sections at ok
-  simp only [beq_self_eq_true,ite_true,pure,Except.pure] at ok
-  obtain ⟨_,extents,ok⟩ := bind_read ok
-  have same : f.sections = sections := by
-    split at ok
-    · obtain ⟨_,_,ok⟩ := bind_read ok
-      exact (congrArg FileInfo.sections (Except.ok.inj ok)).symm
-    split at ok
-    · split at ok
-      · obtain ⟨_,_,ok⟩ := bind_read ok
-        obtain ⟨_,_,ok⟩ := bind_read ok
-        exact (congrArg FileInfo.sections (Except.ok.inj ok)).symm
-      · cases ok
-    · cases ok
-  rw [same] at ms
-  have := List.all_eq_true.mp (checked extents) s ms
-  simpa [zero] using this
+  exact Targets.read_null ok s ms zero
 
 private theorem numbers_own (f g : FileInfo) (same : g.sections = f.sections) (n : Nat) : (numbers f g).getD n 0 = 0 ∨ (numbers f g).getD n 0 = n := by
   unfold numbers

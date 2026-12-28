@@ -66,13 +66,19 @@ private theorem providerOnly {f j : Nat} (s : Strong p.link.source.files (p.link
 
 private theorem bound : Bound p b 0 := by
   refine ⟨rfl,⟨1,2,rfl,strong⟩,⟨1,2,?_⟩,?_⟩
-  · exact ⟨by cbv,strong,by decide,by decide +kernel,rfl,rfl,by decide +kernel,by cbv⟩
+  · exact ⟨by simp [b,Std.HashMap.singleton_eq_insert,show p.link.name 0 = "f" from rfl],
+      strong,by decide,by decide +kernel,rfl,rfl,by decide +kernel,by cbv⟩
   · intro f j g s a d
     obtain ⟨rfl,rfl⟩ := providerOnly a
     obtain ⟨rfl,rfl⟩ := providerOnly d
     exact ⟨rfl,rfl⟩
 
-private theorem used : chosen.used p = [0] := by cbv
+private theorem uses : chosen.uses p = [(0,call)] := by cbv
+
+private theorem used : chosen.used p = [0] := by
+  unfold Chosen.used
+  rw [uses]
+  cbv
 
 theorem passes : chosen.moved p = [] := by
   apply moved (b := b) rfl
@@ -85,7 +91,7 @@ theorem remote :
     ∃ g j, g ≠ 0 ∧ p.link.definition 0 = some (g,p.link.source.files[g]!.symbols[j]!) ∧
       b.winners[p.link.name 0]? = some (g,j) ∧
       chosen.homes[p.link.name 0]? = some (b.read (g,j)) := by
-  refine crossFile (r := call) (by cbv; exact .head _) (by decide) (by decide +kernel) rfl rfl ?_ rfl bound rfl
+  refine crossFile (r := call) (by rw [uses]; exact .head _) (by decide) (by decide +kernel) rfl rfl ?_ rfl bound rfl
   intro j hj bind _
   change j < 2 at hj
   by_cases zero : j = 0
@@ -94,18 +100,37 @@ theorem remote :
   change j = 1
   omega
 
-example : chosen.homes["f"]? = some (.inside ("provider.o",0) 1 2) := by cbv
+private theorem providerHome : chosen.homes["f"]? = some (.inside ("provider.o",0) 1 2) := by
+  simp [chosen,b,Binding.homes,Std.HashMap.singleton_eq_insert]
+  rfl
+
+example : chosen.homes["f"]? = some (.inside ("provider.o",0) 1 2) := providerHome
+
+-- Changing only the reported homes leaves the relocation and its key unchanged.
+private theorem movedWith (homes : Std.HashMap String Home)
+    (wrong : (homes["f"]? != some (.inside ("provider.o",0) 1 2)) = true) :
+    {chosen with homes}.moved p = [0] := by
+  have keys : {chosen with homes}.used p = [0] := used
+  have home : Chosen.homeIn p (Chosen.units p) 0 = .inside ("provider.o",0) 1 2 :=
+    Option.some.inj (bound.homeIn.symm.trans providerHome)
+  unfold Chosen.moved
+  simp only [keys,List.filter_cons,home,show p.link.name 0 = "f" from rfl,wrong,
+    ite_true,List.filter_nil]
 
 -- Follow the caller's undefined row instead of the provider's definition.
-example : {chosen with homes := {b with winners := {("f",(0,1))}}.homes}.moved p = [0] := by cbv
+example : {chosen with homes := {b with winners := {("f",(0,1))}}.homes}.moved p = [0] :=
+  movedWith _ (by simp [Binding.homes,Std.HashMap.singleton_eq_insert]; decide +kernel)
 
 -- The right section and offset in the wrong file still fail.
-example : {chosen with homes := {("f",Home.inside ("caller.o",0) 1 2)}}.moved p = [0] := by cbv
+example : {chosen with homes := {("f",Home.inside ("caller.o",0) 1 2)}}.moved p = [0] :=
+  movedWith _ (by simp [Std.HashMap.singleton_eq_insert])
 
-example : {chosen with homes := {("f",Home.inside ("provider.o",0) 1 0)}}.moved p = [0] := by cbv
+example : {chosen with homes := {("f",Home.inside ("provider.o",0) 1 0)}}.moved p = [0] :=
+  movedWith _ (by simp [Std.HashMap.singleton_eq_insert])
 
 -- Removing the winner entirely cannot hide the relocation.
-example : {chosen with homes := {}}.moved p = [0] := by cbv
+example : {chosen with homes := {}}.moved p = [0] :=
+  movedWith _ (by simp)
 
 -- A second definition at the same offset defeats positional uniqueness.
 example : ¬ (∀ f j g s, Strong #[provider,provider] "f" f j →

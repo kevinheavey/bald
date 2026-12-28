@@ -30,11 +30,22 @@ theorem request_known (code : Nat) : SystemLink.Machine.x86.request code =
       intro r _
       cases r <;> simp [SystemLink.Machine.number] <;> omega
 
+private theorem request_code {code : Nat} {r : SystemLink.LoaderRequest} (req : SystemLink.Machine.x86.request code = some r) :
+    code = SystemLink.Machine.x86.number r := by
+  unfold SystemLink.Machine.request at req
+  split at req
+  · cases req
+  · have hit := List.find?_some req
+    exact (eq_of_beq hit).symm
+
 private theorem request_other {code : Nat} (copy : code ≠ 5) (two : code ≠ 36) : SystemLink.Machine.x86.request code = none ∨
     ∃ r, SystemLink.Machine.x86.request code = some r ∧ r ≠ .copy ∧ SystemLink.Machine.x86.written r = 8 := by
-  rw [request_known]
-  repeat' split
-  all_goals first | contradiction | exact .inl rfl | exact .inr ⟨_,rfl,by decide,by decide⟩
+  cases req : SystemLink.Machine.x86.request code with
+  | none => exact .inl rfl
+  | some r =>
+    have number := request_code req
+    refine .inr ⟨r,rfl,?_⟩
+    cases r <;> first | exact absurd number copy | exact absurd number two | exact ⟨by decide,rfl⟩
 
 private theorem bit_three (x : Nat) : x &&& 8 = if x.testBit 3 then 8 else 0 := by
   apply Nat.eq_of_testBit_eq
@@ -134,7 +145,13 @@ theorem cells_number {M : Memory} {a n : Nat} (all : ∀ i < 8, M (a+i) = some (
   unfold Memory.number
   simp only [List.range,List.range.loop,List.foldr_cons,List.foldr_nil,all 0 (by decide),all 1 (by decide),all 2 (by decide),all 3 (by decide),all 4 (by decide),
     all 5 (by decide),all 6 (by decide),all 7 (by decide),Word.cell,Option.map_some,Option.some.injEq,Word.number.injEq]
-  omega
+  rw [show 2^64 = 256^8 by decide]
+  -- Peel off the low byte at each step, in the order used by Memory.number.
+  have byte (x d : Nat) : x % (256*d) = x % 256 + 256*(x / 256 % d) := by
+    rw [Nat.mod_def x (256*d),← Nat.div_div_eq_div_mul,Nat.mul_assoc,
+      Nat.mod_def (x / 256) d,Nat.mul_sub,
+      ← Nat.add_sub_assoc (Nat.mul_le_mul_left 256 (Nat.mul_div_le _ _)),Nat.mod_add_div]
+  simp only [Nat.pow_succ',Nat.pow_zero,Nat.mul_one,byte,Nat.div_div_eq_div_mul,Nat.div_one,Nat.mul_zero,Nat.add_zero]
 
 omit here in
 theorem cells_chosen {M : Memory} {a f : Nat} (all : ∀ i < 8, M (a+i) = some ((Word.chosen f).cell i)) : M.word a = some (.chosen f) := by
@@ -397,9 +414,8 @@ theorem thread_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) 
 theorem indirect_word (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (rowed : Rowed b v) {e : SystemLink.Entry} (mem : e ∈ v.entries)
     (kind : v.machine.request e.code = some .indirect) : (m.memory find).word (m.bias+e.site) = some (.chosen ((m.bias+e.addend) % 2^64)) := by
   have code : e.code = 37 := by
-    rw [(linked_reads ok).machine,request_known] at kind
-    repeat' split at kind
-    all_goals first | assumption | cases kind
+    rw [(linked_reads ok).machine] at kind
+    exact request_code kind
   exact filled_word here (linked_apart k ok rowed) (e := asFixup e) ((linked_entries k ok).mem_iff.mp (List.mem_map_of_mem mem)) (by simp [Fixup.width,asFixup,code])
     (w := .chosen ((m.bias+e.addend) % 2^64)) (by simp [Module.filled,asFixup,code])
 

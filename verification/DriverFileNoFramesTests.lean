@@ -44,8 +44,16 @@ theorem witness : ∃ f, File.open (image 0 0) (places false).startup = .ok f �
   have headers : DriverOpenStatic.Headers (image 0 0) := by
     refine ⟨⟨?_,?_,?_,.inl ?_,?_,?_,?_⟩,?_⟩ <;> decide +kernel
   obtain ⟨f,ok,_,_⟩ := headers.opened 0
-  have decoded : (File.open (image 0 0) (some (0,0))).toOption.bind
-      (fun g => g.view.unwind g.bytes) = some (base+200,#[]) := by decide +kernel
+  -- Check the lookup and its underlying mapping in one kernel reduction.
+  have facts :
+      (File.open (image 0 0) (some (0,0))).toOption.bind
+        (fun g => g.view.unwind g.bytes) = some (base+200,#[]) ∧
+      (LinkReference.segments (image 0 0)).find? (·.kind == 0x6474e550) =
+        some ⟨0x6474e550,176,base+176,20,20⟩ ∧
+      Relr.Mapping.mapRange (LinkReference.segments (image 0 0)) (image 0 0).size
+        (base+176) 20 = some 176 ∧
+      number (image 0 0) (176+8) 4 = 0 := by decide +kernel
+  obtain ⟨decoded,segment,pos,count⟩ := facts
   rw [ok] at decoded
   refine ⟨f,ok,decoded,opened ?_ headers ⟨0,rfl⟩ ?_ ok⟩
   · intro i lt
@@ -53,14 +61,10 @@ theorem witness : ∃ f, File.open (image 0 0) (places false).startup = .ok f �
     rw [show i = 0 by omega]
     rfl
   · intro _ s found off mapped
-    have segment : (LinkReference.segments (image 0 0)).find? (·.kind == 0x6474e550) =
-        some ⟨0x6474e550,176,base+176,20,20⟩ := by decide +kernel
     rw [segment] at found
     cases found
-    have pos : Relr.Mapping.mapRange (LinkReference.segments (image 0 0)) (image 0 0).size
-        (base+176) 20 = some 176 := by decide +kernel
     cases Option.some.inj (pos.symm.trans mapped)
-    decide +kernel
+    exact count
 
 /-- Changing only the row count exposes the stray record. Both settings
 use the very same successfully opened file. -/
@@ -71,10 +75,10 @@ theorem stray : ∃ f, File.open (image 1 0) (places false).startup = .ok f ∧
   have test : (File.open (image 1 0) (places false).startup).toOption.map (fun f =>
       (f.view.unwind f.bytes, Case.unwinds ⟨program true false,places false,f⟩)) =
       some (some (base+200,#[(base+196,base+240)]),false) := by decide +kernel
-  cases read : File.open (image 1 0) (places false).startup with
-  | error => rw [read] at test; contradiction
+  generalize File.open (image 1 0) (places false).startup = result at test ⊢
+  cases result with
+  | error => cases test
   | ok f =>
-    rw [read] at test
     obtain ⟨table,bad⟩ := Prod.mk.inj (Option.some.inj test)
     refine ⟨f,rfl,table,?_,?_⟩
     · have h : Absent (program false false) := by

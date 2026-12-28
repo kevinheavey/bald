@@ -58,13 +58,29 @@ theorem positive : ∃ f, File.open image (some (0,0)) = .ok f ∧
       rw [data]
       exact ⟨by simp [loads],rfl,rfl,by decide,by decide⟩
     have patch : CoreLink.Patch.puts (image.set! 159 89) [(152,input.data)] = .ok image := by
-      rfl
+      -- The damaged byte is outside the prefix copied unchanged.
+      have prefixEq : (image.set! 159 89).extract 0 152 = image.extract 0 152 := by
+        apply ByteArray.ext_getElem (by simp [ByteArray.size_extract])
+        intro i h h'
+        rw [ByteArray.getElem_extract,ByteArray.getElem_extract]
+        apply ByteArray.getElem_set!_ne
+        rw [ByteArray.size_extract] at h'
+        omega
+      have tailEq : image.extract 152 160 = input.data := by decide +kernel
+      change CoreLink.Patch.put (image.set! 159 89) 152 input.data = _
+      unfold CoreLink.Patch.put
+      rw [ite_eq_left (by rw [ByteArray.size_set!]; decide),ByteArray.copySlice_eq_append,prefixEq]
+      change Except.ok (image.extract 0 152 ++ input.data.extract 0 input.data.size ++
+        (image.set! 159 89).extract 160 (image.set! 159 89).size) = _
+      rw [ByteArray.size_set!,show image.size = 160 by rfl,ByteArray.extract_same,
+        ByteArray.append_empty,ByteArray.extract_zero_size,← tailEq,ByteArray.extract_append_extract]
+      exact congrArg Except.ok ByteArray.extract_zero_size
     have yes := holds_of_puts (c := c) opened mapped kept stored (by rw [data]; rfl)
       patch (.cons (by simp) .nil) (by rw [data]; exact List.mem_cons_self)
     refine ⟨f,opened,yes,?_⟩
     change c.sections = true
     simp [Case.sections,present,yes]
-  · contradiction
+  · exact False.elim (Bool.false_ne_true ok)
 
 private def check (b : ByteArray) (a := 65688) (range := (0,0)) : Option Bool :=
   match File.open b (some range) with
