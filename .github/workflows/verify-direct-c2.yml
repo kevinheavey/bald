@@ -40,22 +40,21 @@ jobs:
               text = p.read_text(encoding='utf8')
               assert before in text
               p.write_text(text.replace(before, after),encoding='utf8')
-          import subprocess as sp,os
-          Path('diag.c').write_text("#include <windows.h>\n#include <dbghelp.h>\n#include <stdio.h>\n#pragma comment(lib, \"dbghelp.lib\")\nLONG CALLBACK track(EXCEPTION_POINTERS* p) {\n    if (p->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;\n    static long n;\n    if (InterlockedIncrement(&n)>3) return EXCEPTION_CONTINUE_SEARCH;\n    fprintf(stderr,\"FAULT op %llu near-null %d\\n\", p->ExceptionRecord->ExceptionInformation[0],p->ExceptionRecord->ExceptionInformation[1]<65536);\n    HANDLE h=GetCurrentProcess();\n    SymSetOptions(SYMOPT_UNDNAME|SYMOPT_DEFERRED_LOADS|SYMOPT_FAIL_CRITICAL_ERRORS);\n    SymInitialize(h, \"srv*D:\\\\syms*https://msdl.microsoft.com/download/symbols\", TRUE);\n    CONTEXT c=*p->ContextRecord;\n    STACKFRAME64 f={0};\n    f.AddrPC.Offset=c.Rip;f.AddrStack.Offset=c.Rsp;f.AddrFrame.Offset=c.Rbp;\n    f.AddrPC.Mode=f.AddrStack.Mode=f.AddrFrame.Mode=AddrModeFlat;\n    for(int i=0;i<22;i++) {\n        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64,h,GetCurrentThread(),&f,&c,0,SymFunctionTableAccess64,SymGetModuleBase64,0)) break;\n        DWORD64 pc=f.AddrPC.Offset, off=0;\n        HMODULE m=NULL;char name[1024]={0};\n        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)pc,&m)) GetModuleFileNameA(m,name,sizeof(name));\n        char space[sizeof(SYMBOL_INFO)+512]={0};\n        SYMBOL_INFO* s=(SYMBOL_INFO*)space;s->SizeOfStruct=sizeof(*s);s->MaxNameLen=512;\n        SymFromAddr(h,pc,&off,s);\n        fprintf(stderr,\"FRAME %s +%llx %s +%llx\\n\",strrchr(name,'\\\\')?strrchr(name,'\\\\')+1:name,pc-(DWORD64)m,s->Name,off);fflush(stderr);\n    }\n    SymCleanup(h);\n    return EXCEPTION_CONTINUE_SEARCH;\n}\nvoid observe(void) { AddVectoredExceptionHandler(1,track); }\n")
-          sp.run(['cl','/c','/nologo','/MD','diag.c'],check=True)
-          sp.run(['lib','/nologo','/out:diag.lib','diag.obj'],check=True)
-          with open(os.environ["GITHUB_ENV"],'a') as f: print("RUSTFLAGS=-Lnative="+str(Path.cwd()),file=f)
-          patch("bald-c2/src/windows/mod.rs","    let (handler, version) = loader::load",'''    #[link(name="diag",kind="static")] unsafe extern "C" { fn observe(); }
-              unsafe { observe(); }
-              let (handler, version) = loader::load''')
-          patch("bald-c2/src/windows/mod.rs","    if *id == PROGRESS_ID {",'''    eprintln!("ASK {:?}", id.0);
-              if *id == PROGRESS_ID {''')
-          patch("bald-c2/src/windows/mod.rs","    0x80004001u32 as i32",'''    eprintln!("REPORT");
-              0x80004001u32 as i32''')
-          patch("bald-c2/src/windows/mod.rs","    phase(\"pe-c2-codegen\");",'''    eprintln!("generated");
-              phase("pe-c2-codegen");''')
+          patch("bald-c2-symbols/src/lib.rs","        let mut lists = Lists::default();",'''        let mut lists = Lists::default();
+                  let test = std::env::var("CASE").unwrap_or_default();
+                  let all = test=="all" || test=="all2";
+                  if all || test=="minimal" || test=="roots" { self.disable_gc(); }
+                  if test=="all2" || test=="minimal" {self.imports.clear();}''')
+          patch("bald-c2-symbols/src/lib.rs","} else if external.contains(name) {",''' } else if all || (external.contains(name) && test!="minimal") || (test=="minimal" && name.as_ref()==b"main") || (test=="roots" && name.starts_with(b"?")) {
+                          if test=="dump" { eprintln!("ROOT {}",String::from_utf8_lossy(name)); }''')
+          patch("bald-c2/src/windows/mod.rs","    let roots = Handles",'''    eprintln!("Counts {} {} {}",lists.external.len(), lists.imported.len(), lists.discarded.len());
+              let roots = Handles''')
+          patch("bald-c2/src/windows/mod.rs","    let arg = wide(if inputs.dll {","    let arg = wide(if inputs.dll || std::env::var(\"CASE\").as_deref()==Ok(\"dll\") {")
+          patch("bald-c2/src/windows/mod.rs","    let mut args = [std::ptr::null(); 7];","    let mut args = [std::ptr::null(); 12];")
+          patch("bald-c2/src/windows/mod.rs","    let profile = profile::options(inputs.profile.as_ref())?;",'''    let mut profile = profile::options(inputs.profile.as_ref())?;
+              if let Ok(extra) = std::env::var("EXTRA") { profile.push(wide(extra)?); }''')
       - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Collect C2 call stacks on profile use
+      - name: Compare active roots, compiler settings and training runs
         shell: python
         run: |
           import os
@@ -104,15 +103,30 @@ jobs:
           flags=[bald,'--flavor','lld-link','/nologo','/out:ninja.exe','/incremental:no','/opt:ref','/opt:icf',*inputs]
           
           
-          run(ninja,[*flags,"/ltcg","/genprofile"],env)
-          verify_ninja(exe)
-          run(ninja,['pgomgr','/merge','ninja.pgd'],env)
-          pgd=ninja/'ninja.pgd'
-          db=pgd.read_bytes()
-          for kind in ['/ltcg','/ltcg:incremental']:
-              pgd.write_bytes(db)
-              exe.unlink(missing_ok=True)
-              p=sp.run([*flags,kind,'/useprofile'],cwd=ninja,env=env,capture_output=True,timeout=240)
-              print('RUN',kind,p.returncode,p.stdout[:500],flush=True)
-              print(p.stderr.decode(errors="replace")[:5200],flush=True)
-              if p.returncode==0: verify_ninja(exe)
+          for key in ['dump','minimal','all','all2','roots','dll','reverse','many','single','forced','aggressive','pgupdate','null']:
+              mode=dict(env,CASE=key,BALD_CACHE="0")
+              if key=='single':mode['EXTRA']='-cgthreads1'
+              if key=='many':mode['EXTRA']='-cgthreads4'
+              if key=='null':mode['EXTRA']='-PogoNoMDS'
+              cmd=flags if key!='reverse' else [*flags[:-len(inputs)],*reversed(inputs)]
+              use={'aggressive':'/useprofile:aggressive','pgupdate':'/ltcg:pgupdate'}.get(key,'/useprofile')
+              for f in ninja.glob("ninja*.pg*"):f.unlink()
+              for f in ninja.glob("ninja*.i*"):f.unlink()
+              try:
+                  out=run(ninja,[*cmd,"/ltcg","/genprofile"],mode)
+                  if key=='dump': print('DUMP',out[:550],flush=True)
+                  if key=='forced':
+                      run(ninja,[exe,"-t","list"],mode)
+                  else:verify_ninja(exe)
+                  run(ninja,['pgomgr','/merge','ninja.pgd'],mode)
+              except Exception as e:print("TRAINERR",key,str(e)[:175],flush=True);continue
+              pgd=ninja/'ninja.pgd'
+              db=pgd.read_bytes()
+              for kind in ['/ltcg','/ltcg:incremental']:
+                  pgd.write_bytes(db)
+                  exe.unlink(missing_ok=True)
+                  p=sp.run([*cmd,kind,use],cwd=ninja,env=mode,capture_output=True,timeout=160)
+                  print('RUN',key,kind,p.returncode,p.stdout[-195:],p.stderr[-90:],flush=True)
+                  if p.returncode==0:
+                      try:verify_ninja(exe)
+                      except Exception as e: print("BAD",key,str(e)[:130],flush=True)
