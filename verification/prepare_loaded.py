@@ -112,7 +112,7 @@ IR = "std::option::Option<std::boxed::Box<std::vec::Vec<usize>>>"
 PAIR = f"({LOADED}, {IR})"
 PREP = "bald_elf_driver_state::PreparedLink<'_>"
 BREAK = "std::result::Result<!, anyhow::Error>"
-CLOSURE = "{closure@crates/bald-elf-prepare/src/lib.rs:541:63: 541:73}"
+CLOSURE = "{closure@crates/bald-elf-prepare/src/lib.rs:547:63: 547:73}"
 
 
 def locals_of(fn, local, checked):
@@ -121,36 +121,36 @@ def locals_of(fn, local, checked):
                         "_8: Option<LayoutPrepopulate>) -> Result<PreparedLink<'_>, anyhow::Error> {"), "signature")
     for i, name in {
         1: "par", 2: "input_context", 4: "output_transaction", 5: "args", 6: "timer",
-        8: "layout_prepopulate", 17: "cross_ref_original", 295: "raw", 296: "lto",
-        297: "excluded_lto_symbols", 627: "archive_options", 783: "raw_members", 784: "has_lto",
-        788: "iter", 792: "unit", 795: "cross_ref_origins", 800: "prepared", 818: "loaded",
-        819: "unclaimed_ir", 832: "prepared",
+        8: "layout_prepopulate", 17: "cross_ref_original", 300: "raw", 301: "lto",
+        302: "excluded_lto_symbols", 632: "archive_options", 788: "raw_members", 789: "has_lto",
+        793: "iter", 797: "unit", 800: "cross_ref_origins", 805: "prepared", 823: "loaded",
+        824: "unclaimed_ir", 837: "prepared",
     }.items():
         check(fn.count(f"debug {name} => _{local(i)};") == 1, name)
     types = {int(i): ty for i, ty in re.findall(r"let (?:mut )?_(\d+): (.*?);\n", fn)}
     expected = {
         17: "std::option::Option<std::vec::Vec<(u8, usize, u32, usize)>>",
-        295: RAW, 296: "std::option::Option<bald_link_lto_plugin::Plugins<'_>>",
-        297: "std::collections::HashSet<std::vec::Vec<u8>, rustc_hash::FxBuildHasher>",
-        627: "bald_elf_archive_prepare::PreparationOptions<'_>",
-        783: "usize", 784: "bool", 785: "(usize, bool)", 786: ITER, 787: "&" + RAW,
-        788: ITER, 789: "std::option::Option<&bald_input_types::RawInput<'_>>",
-        790: "&mut " + ITER, 791: "isize", 792: "&bald_input_types::RawInput<'_>", 793: "isize",
-        795: "std::option::Option<std::vec::Vec<usize>>",
-        796: "std::option::Option<&[(u8, usize, u32, usize)]>", 798: CLOSURE, 799: "&" + RAW,
-        800: PREP, 801: "bool", 802: "usize", 803: "bool", 818: LOADED, 819: IR,
-        820: f"std::ops::ControlFlow<{BREAK}, {PAIR}>", 821: f"std::result::Result<{PAIR}, anyhow::Error>",
-        822: "&bald_input_storage::LinkStorage", 823: RAW, 824: "bool", 825: "bool",
-        826: "bald_args_elf::OutputKind", 827: "isize", 828: BREAK, 829: PAIR, 830: "()", 831: "&str",
-        832: PREP, 833: f"std::ops::ControlFlow<{BREAK}, {PREP}>",
-        834: f"std::result::Result<{PREP}, anyhow::Error>", 836: "bald_input_cache_state::CacheRecorder<'_>",
-        838: LOADED, 841: "std::option::Option<bald_output_prepopulate::LayoutPrepopulate>",
-        842: "isize", 843: BREAK, 844: PREP, 845: IR, 989: "&bald_args_elf::ElfArgs",
+        300: RAW, 301: "std::option::Option<bald_link_lto_plugin::Plugins<'_>>",
+        302: "std::collections::HashSet<std::vec::Vec<u8>, rustc_hash::FxBuildHasher>",
+        632: "bald_elf_archive_prepare::PreparationOptions<'_>",
+        788: "usize", 789: "bool", 790: "(usize, bool)", 791: ITER, 792: "&" + RAW,
+        793: ITER, 794: "std::option::Option<&bald_input_types::RawInput<'_>>",
+        795: "&mut " + ITER, 796: "isize", 797: "&bald_input_types::RawInput<'_>", 798: "isize",
+        800: "std::option::Option<std::vec::Vec<usize>>",
+        801: "std::option::Option<&[(u8, usize, u32, usize)]>", 803: CLOSURE, 804: "&" + RAW,
+        805: PREP, 806: "bool", 807: "usize", 808: "bool", 823: LOADED, 824: IR,
+        825: f"std::ops::ControlFlow<{BREAK}, {PAIR}>", 826: f"std::result::Result<{PAIR}, anyhow::Error>",
+        827: "&bald_input_storage::LinkStorage", 828: RAW, 829: "bool", 830: "bool",
+        831: "bald_args_elf::OutputKind", 832: "isize", 833: BREAK, 834: PAIR, 835: "()", 836: "&str",
+        837: PREP, 838: f"std::ops::ControlFlow<{BREAK}, {PREP}>",
+        839: f"std::result::Result<{PREP}, anyhow::Error>", 841: "bald_input_cache_state::CacheRecorder<'_>",
+        843: LOADED, 846: "std::option::Option<bald_output_prepopulate::LayoutPrepopulate>",
+        847: "isize", 848: BREAK, 849: PREP, 850: IR, 994: "&bald_args_elf::ElfArgs",
     }
     if checked:
-        expected[794] = "(usize, bool)"
-    expected[797] = "&" + expected[17]
-    for dest, src in [(835, 822), (837, 627), (839, 296), (840, 297), (990, 989)]:
+        expected[799] = "(usize, bool)"
+    expected[802] = "&" + expected[17]
+    for dest, src in [(840, 827), (842, 632), (844, 301), (845, 302), (995, 994)]:
         expected[dest] = expected[src]
     for i, ty in expected.items():
         check(types.get(local(i)) == ty, f"local _{local(i)} expected {ty}")
@@ -162,14 +162,14 @@ def caller(mir, checked):
               re.findall(r"^    bb(\d+): \{\n(.*?)^    \}", fn, re.S | re.M)}
 
     # Translate the expected block numbers only. Without overflow checks
-    # rustc omits _794 and bb506 and shares more of the cleanup ladders.
+    # rustc omits _799 and bb509 and shares more of the cleanup ladders.
     def local(i):
-        return i if checked or i < 795 else i - 1
+        return i if checked or i < 800 else i - 1
 
     def bb(i):
-        if i == 847 and not checked:
-            return 831
-        return i if checked or i < 507 else i - 1
+        if i == 851 and not checked:
+            return 835
+        return i if checked or i < 510 else i - 1
 
     def exact(i, pattern):
         expected = re.sub(r"\b_(\d+)\b", lambda m: f"_{local(int(m[1]))}", compact(pattern))
@@ -180,106 +180,106 @@ def caller(mir, checked):
 
     locals_of(fn, local, checked)
     exact(13, "unreachable;")
-    exact(498, """
-        _785 = (const 0_usize, const false);
-        _783 = copy (_785.0: usize); _784 = copy (_785.1: bool);
-        _787 = &_295;
-        _786 = <&Vec<RawInput<'_>> as IntoIterator>::into_iter(move _787) -> [return: bb499, unwind: bb757];
+    exact(501, """
+        _790 = (const 0_usize, const false);
+        _788 = copy (_790.0: usize); _789 = copy (_790.1: bool);
+        _792 = &_300;
+        _791 = <&Vec<RawInput<'_>> as IntoIterator>::into_iter(move _792) -> [return: bb502, unwind: bb760];
     """)
-    exact(499, "_788 = move _786; goto -> bb500;")
-    exact(500, "_790 = &mut _788; _789 = <std::slice::Iter<'_, RawInput<'_>> as Iterator>::next(copy _790) "
-               "-> [return: bb501, unwind: bb757];")
-    exact(501, "_791 = discriminant(_789); switchInt(move _791) -> [0: bb503, 1: bb502, otherwise: bb13];")
-    tags = exact(502, """
-        _792 = copy ((_789 as Some).0: &bald_input_types::RawInput<'_>);
-        _793 = discriminant((*_792));
-        switchInt(move _793) -> [0: bb500, 1: bb504, 2: bb505, 3: bb500, otherwise: bb13];
+    exact(502, "_793 = move _791; goto -> bb503;")
+    exact(503, "_795 = &mut _793; _794 = <std::slice::Iter<'_, RawInput<'_>> as Iterator>::next(copy _795) "
+               "-> [return: bb504, unwind: bb760];")
+    exact(504, "_796 = discriminant(_794); switchInt(move _796) -> [0: bb506, 1: bb505, otherwise: bb13];")
+    tags = exact(505, """
+        _797 = copy ((_794 as Some).0: &bald_input_types::RawInput<'_>);
+        _798 = discriminant((*_797));
+        switchInt(move _798) -> [0: bb503, 1: bb507, 2: bb508, 3: bb503, otherwise: bb13];
     """)
-    exact(503, "_797 = &_17; _796 = Option::<Vec<(u8, usize, u32, usize)>>::as_deref(move _797) "
-               "-> [return: bb507, unwind: bb757];")
-    exact(504, "_784 = const true; goto -> bb500;")
+    exact(506, "_802 = &_17; _801 = Option::<Vec<(u8, usize, u32, usize)>>::as_deref(move _802) "
+               "-> [return: bb510, unwind: bb760];")
+    exact(507, "_789 = const true; goto -> bb503;")
     if checked:
-        exact(505, """
-            _794 = AddWithOverflow(copy _783, const 1_usize);
-            assert(!move (_794.1: bool), "attempt to compute `{} + {}`, which would overflow",
-                   copy _783, const 1_usize) -> [success: bb506, unwind: bb757];
+        exact(508, """
+            _799 = AddWithOverflow(copy _788, const 1_usize);
+            assert(!move (_799.1: bool), "attempt to compute `{} + {}`, which would overflow",
+                   copy _788, const 1_usize) -> [success: bb509, unwind: bb760];
         """)
-        exact(506, "_783 = move (_794.0: usize); goto -> bb500;")
+        exact(509, "_788 = move (_799.0: usize); goto -> bb503;")
         add = "if s.1 + 1 < 2^64 then some (s.1 + 1, s.2) else none"
     else:
-        exact(505, "_783 = Add(copy _783, const 1_usize); goto -> bb500;")
+        exact(508, "_788 = Add(copy _788, const 1_usize); goto -> bb503;")
         add = "some ((s.1 + 1) % 2^64, s.2)"
-    effects = {"500": "some s", "504": "some (s.1, true)", "505": add}
+    effects = {"503": "some s", "507": "some (s.1, true)", "508": add}
     variants = ["Object", "Lto", "Member", "Dso"]
     arms = "\n".join(f"    | .{variants[int(tag)]} _ => {effects[target]}"
                      for tag, target in re.findall(r"(\d+): bb(\d+)", tags))
-    exact(507, "_799 = &_295; _798 = " + CLOSURE + " { raw: move _799 }; "
-          "_795 = Option::<&[(u8, usize, u32, usize)]>::map::<Vec<usize>, " + CLOSURE +
-          ">(move _796, move _798) -> [return: bb508, unwind: bb757];")
-    exact(508, """
-        _1034 = const true; _802 = copy _783; _803 = copy _784;
-        _801 = ExtractionPolicy::direct_raw_members(const bald_performance_policy::extraction::PRODUCTION,
-          move _802, move _803) -> [return: bb509, unwind: bb755];
+    exact(510, "_804 = &_300; _803 = " + CLOSURE + " { raw: move _804 }; "
+          "_800 = Option::<&[(u8, usize, u32, usize)]>::map::<Vec<usize>, " + CLOSURE +
+          ">(move _801, move _803) -> [return: bb511, unwind: bb760];")
+    exact(511, """
+        _1039 = const true; _807 = copy _788; _808 = copy _789;
+        _806 = ExtractionPolicy::direct_raw_members(const bald_performance_policy::extraction::PRODUCTION,
+          move _807, move _808) -> [return: bb512, unwind: bb758];
     """)
-    exact(509, "switchInt(move _801) -> [0: bb518, otherwise: bb510];")
-    exact(510, '_805 = const "parse"; _804 = Timer::phase(copy _6, move _805) -> [return: bb511, unwind: bb755];')
-    exact(511, "_808 = InputContext::<'_>::storage(copy _2) -> [return: bb512, unwind: bb755];")
-    exact(512, "_809 = InputContext::<'_>::cache_recorder(copy _2) -> [return: bb513, unwind: bb755];")
-    exact(513, """
-        _996 = const false; _810 = move _627; _1042 = const false; _811 = move _295;
-        _998 = const false; _812 = move _296; _997 = const false; _813 = move _297;
-        _1008 = const false; _814 = move _8;
-        _807 = prepare_raw(copy _1, copy _808, move _809, copy _4, move _810, copy _6,
-                           move _811, move _812, move _813, move _814) -> [return: bb514, unwind: bb755];
+    exact(512, "switchInt(move _806) -> [0: bb521, otherwise: bb513];")
+    exact(513, '_810 = const "parse"; _809 = Timer::phase(copy _6, move _810) -> [return: bb514, unwind: bb758];')
+    exact(514, "_813 = InputContext::<'_>::storage(copy _2) -> [return: bb515, unwind: bb758];")
+    exact(515, "_814 = InputContext::<'_>::cache_recorder(copy _2) -> [return: bb516, unwind: bb758];")
+    exact(516, """
+        _1001 = const false; _815 = move _632; _1047 = const false; _816 = move _300;
+        _1003 = const false; _817 = move _301; _1002 = const false; _818 = move _302;
+        _1013 = const false; _819 = move _8;
+        _812 = prepare_raw(copy _1, copy _813, move _814, copy _4, move _815, copy _6,
+                           move _816, move _817, move _818, move _819) -> [return: bb517, unwind: bb758];
     """)
-    exact(518, "_822 = InputContext::<'_>::storage(copy _2) -> [return: bb519, unwind: bb755];")
-    exact(519, """
-        _1042 = const false; _1033 = const true; _823 = move _295;
-        _989 = no_retag copy ((*_5).1: &bald_args_elf::ElfArgs);
-        _824 = copy (((*_989).2: bald_args_elf::LinkingArgs).21: bool);
-        _990 = no_retag copy ((*_5).1: &bald_args_elf::ElfArgs);
-        _826 = copy ((*_990).0: bald_args_elf::OutputKind);
-        _825 = bald_args_elf::OutputKind::is_relocatable(move _826) -> [return: bb520, unwind: bb753];
+    exact(521, "_827 = InputContext::<'_>::storage(copy _2) -> [return: bb522, unwind: bb758];")
+    exact(522, """
+        _1047 = const false; _1038 = const true; _828 = move _300;
+        _994 = no_retag copy ((*_5).1: &bald_args_elf::ElfArgs);
+        _829 = copy (((*_994).2: bald_args_elf::LinkingArgs).21: bool);
+        _995 = no_retag copy ((*_5).1: &bald_args_elf::ElfArgs);
+        _831 = copy ((*_995).0: bald_args_elf::OutputKind);
+        _830 = bald_args_elf::OutputKind::is_relocatable(move _831) -> [return: bb523, unwind: bb756];
     """)
-    partial = exact(520, "_1033 = const false; _821 = materialize_partial(copy _1, copy _822, move _823, "
-                    "move _824, move _825) -> [return: bb521, unwind: bb753];")
-    exact(521, "_1033 = const false; _820 = <Result<(Vec<LoadedFile<'_>>, Option<Box<Vec<usize>>>), "
-               "anyhow::Error> as Try>::branch(move _821) -> [return: bb522, unwind: bb755];")
-    exact(522, "_827 = discriminant(_820); switchInt(move _827) -> [0: bb523, 1: bb524, otherwise: bb13];")
-    exact(523, f"""
-        _829 = move ((_820 as Continue).0: {PAIR}); _1032 = const true;
-        _818 = copy (_829.0: {LOADED}); _1031 = const true; _819 = copy (_829.1: {IR});
-        _831 = const "parse"; _830 = Timer::phase(copy _6, move _831) -> [return: bb525, unwind: bb750];
+    partial = exact(523, "_1038 = const false; _826 = materialize_partial(copy _1, copy _827, move _828, "
+                    "move _829, move _830) -> [return: bb524, unwind: bb756];")
+    exact(524, "_1038 = const false; _825 = <Result<(Vec<LoadedFile<'_>>, Option<Box<Vec<usize>>>), "
+               "anyhow::Error> as Try>::branch(move _826) -> [return: bb525, unwind: bb758];")
+    exact(525, "_832 = discriminant(_825); switchInt(move _832) -> [0: bb526, 1: bb527, otherwise: bb13];")
+    exact(526, f"""
+        _834 = move ((_825 as Continue).0: {PAIR}); _1037 = const true;
+        _823 = copy (_834.0: {LOADED}); _1036 = const true; _824 = copy (_834.1: {IR});
+        _836 = const "parse"; _835 = Timer::phase(copy _6, move _836) -> [return: bb528, unwind: bb753];
     """)
     residual = "_0 = <Result<PreparedLink<'_>, anyhow::Error> as FromResidual<Result<!, anyhow::Error>>>::from_residual"
-    exact(524, f"_828 = move ((_820 as Break).0: {BREAK}); {residual}(copy _828) -> [return: bb847, unwind: bb755];")
-    exact(525, "_835 = InputContext::<'_>::storage(copy _2) -> [return: bb526, unwind: bb750];")
-    exact(526, "_836 = InputContext::<'_>::cache_recorder(copy _2) -> [return: bb527, unwind: bb750];")
-    loaded = exact(527, """
-        _996 = const false; _837 = move _627; _1032 = const false; _838 = move _818;
-        _998 = const false; _839 = move _296; _997 = const false; _840 = move _297;
-        _1008 = const false; _841 = move _8;
-        _834 = prepare_loaded(copy _1, copy _835, move _836, copy _4, move _837, copy _6,
-                              move _838, move _839, move _840, move _841) -> [return: bb528, unwind: bb750];
+    exact(527, f"_833 = move ((_825 as Break).0: {BREAK}); {residual}(copy _833) -> [return: bb851, unwind: bb758];")
+    exact(528, "_840 = InputContext::<'_>::storage(copy _2) -> [return: bb529, unwind: bb753];")
+    exact(529, "_841 = InputContext::<'_>::cache_recorder(copy _2) -> [return: bb530, unwind: bb753];")
+    loaded = exact(530, """
+        _1001 = const false; _842 = move _632; _1037 = const false; _843 = move _823;
+        _1003 = const false; _844 = move _301; _1002 = const false; _845 = move _302;
+        _1013 = const false; _846 = move _8;
+        _839 = prepare_loaded(copy _1, copy _840, move _841, copy _4, move _842, copy _6,
+                              move _843, move _844, move _845, move _846) -> [return: bb531, unwind: bb753];
     """)
-    exact(528, "_833 = <Result<PreparedLink<'_>, anyhow::Error> as Try>::branch(move _834) "
-               "-> [return: bb529, unwind: bb750];")
-    exact(529, "_842 = discriminant(_833); switchInt(move _842) -> [0: bb530, 1: bb531, otherwise: bb13];")
-    exact(530, f"_844 = move ((_833 as Continue).0: {PREP}); _832 = move _844; _1031 = const false; "
-          f"_845 = move _819; drop((_832.12: {IR})) -> [return: bb533, unwind: bb534];")
-    exact(531, f"_843 = move ((_833 as Break).0: {BREAK}); {residual}(copy _843) -> [return: bb532, unwind: bb750];")
-    exact(532, "drop(_819) -> [return: bb577, unwind: bb619];")
-    flags = " ".join(f"_{i} = const true;" for i in range(1011, 1031))
-    exact(533, f"(_832.12: {IR}) = move _845; {flags} _800 = move _832; "
-          "_1031 = const false; _1032 = const false; goto -> bb535;")
+    exact(531, "_838 = <Result<PreparedLink<'_>, anyhow::Error> as Try>::branch(move _839) "
+               "-> [return: bb532, unwind: bb753];")
+    exact(532, "_847 = discriminant(_838); switchInt(move _847) -> [0: bb533, 1: bb534, otherwise: bb13];")
+    exact(533, f"_849 = move ((_838 as Continue).0: {PREP}); _837 = move _849; _1036 = const false; "
+          f"_850 = move _824; drop((_837.12: {IR})) -> [return: bb536, unwind: bb537];")
+    exact(534, f"_848 = move ((_838 as Break).0: {BREAK}); {residual}(copy _848) -> [return: bb535, unwind: bb753];")
+    exact(535, "drop(_824) -> [return: bb580, unwind: bb622];")
+    flags = " ".join(f"_{i} = const true;" for i in range(1016, 1036))
+    exact(536, f"(_837.12: {IR}) = move _850; {flags} _805 = move _837; "
+          "_1036 = const false; _1037 = const false; goto -> bb538;")
 
     # Confirm the outer prepared is the one used at the join.
-    exact(535, """
-        _1034 = const false; _847 = move _795;
-        _848 = &mut (_800.19: std::option::Option<std::vec::Vec<usize>>);
-        _994 = const true; _846 = (move _847, move _848);
-        _850 = discriminant((_846.0: std::option::Option<std::vec::Vec<usize>>));
-        switchInt(move _850) -> [1: bb536, 0: bb656, otherwise: bb13];
+    exact(538, """
+        _1039 = const false; _852 = move _800;
+        _853 = &mut (_805.19: std::option::Option<std::vec::Vec<usize>>);
+        _999 = const true; _851 = (move _852, move _853);
+        _855 = discriminant((_851.0: std::option::Option<std::vec::Vec<usize>>));
+        switchInt(move _855) -> [1: bb539, 0: bb659, otherwise: bb13];
     """)
 
     def arguments(code, callee, bindings):
@@ -288,13 +288,13 @@ def caller(mir, checked):
         return " ".join(names[int(arg)] for arg in re.findall(r"_(\d+)", operands))
 
     mat = arguments(partial, "materialize_partial", {
-        1: "f.par", 822: "(.storage f.input_context)", 823: "raw", 824: "f.ld_lld",
-        825: "(is_relocatable f.output_kind)",
+        1: "f.par", 827: "(.storage f.input_context)", 828: "raw", 829: "f.ld_lld",
+        830: "(is_relocatable f.output_kind)",
     })
     prep = arguments(loaded, "prepare_loaded", {
-        1: "f.par", 835: "(.storage f.input_context)", 836: "(.cache_recorder f.input_context)",
-        4: "f.output_transaction", 837: "f.archive_options", 6: "f.timer", 838: "pair.1",
-        839: "f.lto", 840: "f.excluded_lto_symbols", 841: "f.layout_prepopulate",
+        1: "f.par", 840: "(.storage f.input_context)", 841: "(.cache_recorder f.input_context)",
+        4: "f.output_transaction", 842: "f.archive_options", 6: "f.timer", 843: "pair.1",
+        844: "f.lto", 845: "f.excluded_lto_symbols", 846: "f.layout_prepopulate",
     })
     return f"""
 variable {{A B H P : Type}}
@@ -349,33 +349,33 @@ def controls(fn, extraction, args, checked):
         def mode(s):
             if checked:
                 return s
-            return re.sub(r"\b_(\d+)\b", lambda m: f"_{int(m[1]) - (int(m[1]) > 794)}", s)
+            return re.sub(r"\b_(\d+)\b", lambda m: f"_{int(m[1]) - (int(m[1]) > 799)}", s)
         reject(read, fn, mode(old), mode(new))
 
-    change("_785 = (const 0_usize, const false)", "_785 = (const 1_usize, const false)")
-    change("_787 = &_295;", "_787 = &_148;")
-    change("0: bb500, 1: bb504", "0: bb504, 1: bb500")
-    change("_784 = const true;", "_784 = const false;")
-    change("_802 = copy _783;", "_802 = const 0_usize;")
-    change("extraction::PRODUCTION, move _802", "extraction::TEST, move _802")
-    raw, partial = (510, 518) if checked else (509, 517)
+    change("_790 = (const 0_usize, const false)", "_790 = (const 1_usize, const false)")
+    change("_792 = &_300;", "_792 = &_148;")
+    change("0: bb503, 1: bb507", "0: bb507, 1: bb503")
+    change("_789 = const true;", "_789 = const false;")
+    change("_807 = copy _788;", "_807 = const 0_usize;")
+    change("extraction::PRODUCTION, move _807", "extraction::TEST, move _807")
+    raw, partial = (513, 521) if checked else (512, 520)
     change(f"0: bb{partial}, otherwise: bb{raw}", f"0: bb{raw}, otherwise: bb{partial}")
-    change("_823 = move _295;", "_823 = move _148;")
-    change("_824 = copy (((*_989).2: bald_args_elf::LinkingArgs).21: bool);", "_824 = const false;")
-    change("move _823, move _824, move _825)", "move _823, move _825, move _824)")
-    change("is_relocatable(move _826)", "is_shared(move _826)")
-    change("let mut _825: bool;", "let mut _825: u8;")
-    change("as Try>::branch(move _821)", "as Try>::branch(move _820)")
-    change("_818 = copy (_829.0:", "_818 = copy (_829.1:")
-    change('_831 = const "parse";', '_831 = const "lto";')
-    change("_835 = InputContext::<'_>::storage(copy _2)", "_835 = InputContext::<'_>::storage(copy _3)")
-    change("_838 = move _818;", "_838 = move _823;")
-    change("move _839, move _840, move _841)", "move _840, move _839, move _841)")
-    change("as Try>::branch(move _834)", "as Try>::branch(move _807)")
-    change("_845 = move _819;", "_845 = const None;")
-    change(f"(_832.12: {IR}) = move _845;\n        _1011", "_1011")
-    change("_800 = move _832;", "_800 = move _817;")
-    change("_848 = &mut (_800.19:", "_848 = &mut (_832.19:")
+    change("_828 = move _300;", "_828 = move _148;")
+    change("_829 = copy (((*_994).2: bald_args_elf::LinkingArgs).21: bool);", "_829 = const false;")
+    change("move _828, move _829, move _830)", "move _828, move _830, move _829)")
+    change("is_relocatable(move _831)", "is_shared(move _831)")
+    change("let mut _830: bool;", "let mut _830: u8;")
+    change("as Try>::branch(move _826)", "as Try>::branch(move _825)")
+    change("_823 = copy (_834.0:", "_823 = copy (_834.1:")
+    change('_836 = const "parse";', '_836 = const "lto";')
+    change("_840 = InputContext::<'_>::storage(copy _2)", "_840 = InputContext::<'_>::storage(copy _3)")
+    change("_843 = move _823;", "_843 = move _828;")
+    change("move _844, move _845, move _846)", "move _845, move _844, move _846)")
+    change("as Try>::branch(move _839)", "as Try>::branch(move _812)")
+    change("_850 = move _824;", "_850 = const None;")
+    change(f"(_837.12: {IR}) = move _850;\n        _1016", "_1016")
+    change("_805 = move _837;", "_805 = move _822;")
+    change("_853 = &mut (_805.19:", "_853 = &mut (_837.19:")
 
 
 def verify(directory, generated):
