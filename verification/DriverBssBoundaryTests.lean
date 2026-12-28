@@ -78,8 +78,11 @@ private def shifted (f : File) : Case :=
   {c with places := {c.places with edge := c.places.edge.insert "__bss_start" 65721}}
 
 private theorem shiftedPlacement (f : File) : Placement (shifted f) variableData 65720 := by
-  have p := shape.placement bytes f
-  exact ⟨p.single,p.name,p.kind,p.flags,p.positive,p.aligned⟩
+  -- Check preservation on an arbitrary case, before reducing the fixture's layout.
+  have keep (c : Case) (p : Placement c variableData 65720) :
+      Placement {c with places := {c.places with edge := c.places.edge.insert "__bss_start" 65721}} variableData 65720 :=
+    ⟨p.single,p.name,p.kind,p.flags,p.positive,p.aligned⟩
+  exact keep _ (shape.placement bytes f)
 
 theorem rejected (f : File) : (shifted f).edges = false := by
   have hit : (shifted f).places.edge["__bss_start"]? = some 65721 := by simp [shifted]
@@ -117,7 +120,7 @@ theorem control : ∃ f, File.open bytes x.startup = .ok f ∧
     intro a lo hi
     have byte := tail (a-65720) (by change a-65720 < 8; omega)
     rwa [Nat.add_sub_of_le lo] at byte
-  · contradiction
+  · exact nomatch ok
 
 #print axioms rejected
 #print axioms control
