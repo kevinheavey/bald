@@ -38,3 +38,26 @@ pub(super) fn plan<'a>(
     let changes = [(0, Vec::new()), (1, updated), (index, record)].into();
     reader.grow_streams(par, &changes, None)
 }
+
+pub(super) fn check<'a>(
+    file: &bald_file_ranges::FileRanges,
+    reader: &Reader<'_, bald_file_ranges::FileRanges>,
+    args: &[&str],
+    inputs: impl IntoIterator<Item = &'a str>,
+) -> Result<()> {
+    use bald_file_ranges::Ranges;
+    use bald_pdb_type_server::type_server::named_stream;
+    let stream = |index| -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for (offset, len) in reader.stream_runs(index).context("missing MSVC profile metadata")? {
+            ensure!(len <= (16 << 20) - bytes.len(), "oversized MSVC profile metadata");
+            bytes.extend_from_slice(&file.range(offset, len).context("truncated MSVC profile metadata")?);
+        }
+        Ok(bytes)
+    };
+    // Older Bald databases lack the optional LINK record.
+    if let Some(index) = named_stream(&stream(1)?, NAME.as_bytes())? {
+        bald_msvc_profile::validate_link_info(&stream(index)?, args, inputs).map_err(anyhow::Error::msg)?;
+    }
+    Ok(())
+}

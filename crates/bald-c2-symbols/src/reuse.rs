@@ -1,4 +1,4 @@
-//! Reuse an untouched release IOBJ only after selecting the current
+//! Reuse a verified C2 object only after selecting the current
 //! modules. The compiler, command line, library walk and /GL contents can
 //! all change independently of the names in the previous symbol table.
 use anyhow::{Context, Result, ensure};
@@ -23,7 +23,60 @@ fn compatible_header(header: &[u8; 24], version: [u16; 4]) -> bool {
 }
 
 #[derive(Default)]
-pub struct Fingerprint(Option<Box<XxHash3_128>>);
+pub struct Fingerprint {
+    hash: Option<Box<XxHash3_128>>,
+    servers: rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
+}
+
+// Hash a shared compiler PDB only once per link. Restrict the cache to
+// absolute, local PDBs in the build tree. Keep the read guard through
+// code generation so a writer cannot change the bytes behind this key.
+fn pin_server(
+    servers: &mut rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
+    hash: &mut XxHash3_128,
+    data: &[u8],
+) -> Option<()> {
+    use std::io::Read;
+    let path = Path::new(bald_c2_inputs::producer::compiler_pdb(data)?);
+    if servers.contains_key(path) {
+        return Some(());
+    }
+    if !path.is_absolute() || !path.extension()?.eq_ignore_ascii_case("pdb") {
+        return None;
+    }
+    #[cfg(windows)]
+    if !matches!(path.components().next(), Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_)))
+    {
+        return None;
+    }
+    let cwd = std::env::current_dir().ok()?;
+    if !path.canonicalize().ok()?.starts_with(cwd.canonicalize().ok()?) {
+        return None;
+    }
+    let mut options = std::fs::File::options();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        options.share_mode(1);
+    }
+    let mut file = options.read(true).open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() == 0 {
+        return None;
+    }
+    hash.write(b"P");
+    hash.write(&meta.len().to_le_bytes());
+    let mut block = vec![0; 256 * 1024];
+    let mut left = meta.len();
+    while left != 0 {
+        let len = left.min(block.len() as u64) as usize;
+        file.read_exact(&mut block[..len]).ok()?;
+        hash.write(&block[..len]);
+        left -= len as u64;
+    }
+    servers.insert(path.to_owned(), file);
+    Some(())
+}
 
 fn field(hash: &mut XxHash3_128, tag: u8, bytes: &[u8]) {
     hash.write(&[tag]);
@@ -36,7 +89,7 @@ impl Fingerprint {
         // Profile use has a separate object cache. Training must always
         // generate instrumentation and write the requested database.
         let profile_use = inputs.profile.as_ref().is_some_and(|(mode, _)| !mode.training());
-        if !(inputs.incremental || profile_use) || !inputs.omit_types || inputs.debug {
+        if !(inputs.incremental || profile_use) {
             return Self::default();
         }
         let mut hash = Box::new(XxHash3_128::new());
@@ -62,19 +115,20 @@ impl Fingerprint {
         } else {
             field(&mut hash, b'M', manifest);
         }
-        Self(Some(hash))
+        Self { hash: Some(hash), ..Self::default() }
     }
 
     /// Hash the selected payload, not the enclosing archive. A type server
     /// or unknown producer introduces dependencies outside the IR file.
     pub fn module(&mut self, unit: &Unit, input: &[u8], type_server: bool) -> Result<()> {
-        let Some(hash) = &mut self.0 else { return Ok(()) };
-        if type_server {
-            self.0 = None;
-            return Ok(());
-        }
+        let Some(hash) = &mut self.hash else { return Ok(()) };
         let data =
             input.get(unit.offset as usize..).and_then(|s| s.get(..unit.size as usize)).context("invalid IR range")?;
+        if type_server && pin_server(&mut self.servers, hash, data).is_none() {
+            self.hash = None;
+            self.servers.clear();
+            return Ok(());
+        }
         hash.write(b"G");
         hash.write(&unit.input.to_le_bytes());
         hash.write(&unit.offset.to_le_bytes());
@@ -83,14 +137,14 @@ impl Fingerprint {
     }
 
     pub fn library(&mut self, request: &[u8], response: &[u8]) {
-        if let Some(hash) = &mut self.0 {
+        if let Some(hash) = &mut self.hash {
             field(hash, b'Q', request);
             field(hash, b'A', response);
         }
     }
 
-    pub fn lookup(self, resolver: &mut dyn Resolver, graph: &Graph, gc: bool, selection: &[u8]) -> Result<bool> {
-        let Some(mut hash) = self.0 else { return Ok(false) };
+    pub fn lookup(&mut self, resolver: &mut dyn Resolver, graph: &Graph, gc: bool, selection: &[u8]) -> Result<bool> {
+        let Some(mut hash) = self.hash.take() else { return Ok(false) };
         hash.write(&[b'F', u8::from(gc), u8::from(graph.throwing_new)]);
         for name in &graph.external {
             field(&mut hash, b'E', name);

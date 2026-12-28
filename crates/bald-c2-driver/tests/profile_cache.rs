@@ -139,3 +139,27 @@ fn incremental_state_requires_the_same_mode_path_and_contents() {
     fs::write(&a, database(b"edited")).unwrap();
     assert_ne!(key, incremental_digest(b'o', &a).unwrap());
 }
+
+#[test]
+fn debug_owners_are_bound_to_the_cached_object() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("app.pgd"), database(b"counts")).unwrap();
+    let mut entry = cache(dir);
+    assert_eq!(entry.lookup(&[4; 16]).unwrap(), [0]);
+    entry.finish_with_owners(&mut Some(vec![1, 2, 3]), &mut vec![4, 5]).unwrap();
+    let mut entry = cache(dir);
+    assert_eq!(entry.lookup(&[4; 16]).unwrap(), [1]);
+    let (mut object, mut owners) = (None, Vec::new());
+    entry.finish_with_owners(&mut object, &mut owners).unwrap();
+    assert_eq!(object, Some(vec![1, 2, 3]));
+    assert_eq!(owners, [4, 5]);
+    let path = dir.join("state.pgo");
+    let original = fs::read(&path).unwrap();
+    for at in [56, original.len() - 1] {
+        let mut data = original.clone();
+        data[at] ^= 1;
+        fs::write(&path, data).unwrap();
+        assert_eq!(cache(dir).lookup(&[4; 16]).unwrap(), [0]);
+    }
+}

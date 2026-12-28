@@ -252,8 +252,9 @@ impl Compilation {
         };
         let bytes = source.staged.as_deref().or_else(|| originals?.bytes.get(unit.input as usize).copied());
         let bytes = bytes.context("missing /GL input")?;
-        self.type_server |= unit.check_producer(bytes, self.version)?;
-        self.fingerprint.module(unit, bytes, self.type_server)?;
+        let external = unit.check_producer(bytes, self.version)?;
+        self.type_server |= external;
+        self.fingerprint.module(unit, bytes, external)?;
         let path = source.path.as_ptr();
         let token = ptr::from_ref(unit.token.as_deref().context("missing IR token")?).cast::<c_void>();
         if self.debug {

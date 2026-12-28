@@ -50,21 +50,28 @@ pub fn type_source(object: &[u8]) -> TypeSource {
     if embedded_types(data) {
         return TypeSource::Embedded;
     }
-    let [12, 0 | 1, 10, 0, 3, 4, 4, 0, 0, 0, 11, rest @ ..] = data else { return TypeSource::Unknown };
-    // Length of the first CodeView record, excluding the CIL prefix.
+    match server(data) {
+        Some(bytes) => TypeSource::Server(bytes[..16].try_into().unwrap()),
+        None => TypeSource::Unknown,
+    }
+}
+
+/// Only a recognized producer can identify an external cache dependency.
+pub fn compiler_pdb(object: &[u8]) -> Option<&str> {
+    producer(object)?;
+    let name = &server(section(object, b".cil$db\0")?)?[20..];
+    std::str::from_utf8(&name[..name.iter().position(|&b| b == 0)?]).ok()
+}
+
+fn server(data: &[u8]) -> Option<&[u8]> {
+    let [12, 0 | 1, 10, 0, 3, 4, 4, 0, 0, 0, 11, rest @ ..] = data else { return None };
     let (size, rest) = match rest {
         [n @ 0..=127, tail @ ..] => (usize::from(*n), tail),
         [0x80, lo, hi, tail @ ..] => (usize::from(u16::from_le_bytes([*lo, *hi])), tail),
-        _ => return TypeSource::Unknown,
+        _ => return None,
     };
-    if let Some([0x15, 0x15, record @ ..]) = rest.get(..size)
-        && record.len() >= 21
-        && record[20..].contains(&0)
-        && let Ok(guid) = record[..16].try_into()
-    {
-        return TypeSource::Server(guid);
-    }
-    TypeSource::Unknown
+    let [0x15, 0x15, record @ ..] = rest.get(..size)? else { return None };
+    record.get(20..)?.contains(&0).then_some(record)
 }
 
 impl Unit {

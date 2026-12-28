@@ -910,6 +910,28 @@ def incompatible_link(directory, tools, driver, env, compiler):
     print("Incompatible /GL inputs rejected by LINK and direct C2")
 
 
+def profile(directory, tools, bald, env):
+    """Exercise the automatic backend, including the Linux to Wine boundary."""
+    env = dict(env, BALD_CACHE=str(directory / "profile-cache"))
+    (directory / "main.c").write_text("int main(int argc, char **argv) { return argc-1; }", encoding="ascii")
+    run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "main.c"], env)
+    image = directory / "app.exe"
+    driver = [bald, "--flavor", "lld-link", "/nologo", "/ltcg", "/out:app.exe", "/pgd:Training Data.pgd", "main.obj"]
+    run(directory, [*driver, "/genprofile"], env)
+    run(directory, [image], env)
+    if not list(directory.glob("*.pgc")):
+        raise RuntimeError("Missing execution counts")
+    for phase, expected in [("merge", b"profiled functions"), ("reuse", b"Bald reused the unchanged MSVC LTCG object")]:
+        image.unlink()
+        log = bytearray()
+        run(directory, [*driver, "/useprofile", "/time"], env, capture=log)
+        if f"pe-c2-profile-{phase}:".encode() not in log or expected not in log:
+            raise RuntimeError(f"Unexpected profile {phase} result: {log!r}")
+        run(directory, [image], env)
+        run(directory, [image, "cold"], env, 1)
+        print(f"Profile {phase} verified")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bald", default="bald.exe")
@@ -919,6 +941,8 @@ def main():
     parser.add_argument("--backend", type=Path, help="also exercise --msvc-ltcg with LINK or a Wine launcher")
     parser.add_argument("--direct-c2", action="store_true",
                         help="test automatic /LTCG or use --backend to test a specific C2 companion")
+    parser.add_argument("--profile", action="store_true",
+                        help="only test direct x64 PGO training, count merging and object reuse")
     parser.add_argument("--incompatible-cl", type=Path, help="also test a known-incompatible x64 CL against direct C2")
     parser.add_argument("--rounds", type=int, default=0, help="compare integrated links to LINK /LTCG")
     parser.add_argument("--benchmark-projects", action="store_true",
@@ -954,6 +978,8 @@ def main():
         tools = Path(cl).resolve().parent
     if tools.name.lower() not in ("x64", "arm64", "x86") or not (tools / "cl.exe").is_file():
         parser.error("Select the x64, x86 or ARM64 MSVC target tools")
+    if args.profile and (not args.direct_c2 or args.backend or tools.name.lower() != "x64"):
+        parser.error("--profile requires automatic x64 --direct-c2")
     if args.incompatible_cl and (not args.direct_c2 or tools.name.lower() != "x64"):
         parser.error("--incompatible-cl requires x64 and --direct-c2")
     if args.bigobj and (tools.name.lower() != "x64" or not args.pdbutil):
@@ -991,6 +1017,9 @@ def main():
             run(root, [bald, "--flavor", "lld-link", "/ltcg", *FLAGS, "/out:auto.exe", "f.obj"], native)
             run(root, [root / "auto.exe"], native, 42)
             print("Native Tools C2 discovery passed")
+    if args.profile:
+        profile(root, tools, bald, env)
+        return 0
     if args.cross_runtime:
         cross_runtime(root, tools, bald, env, args.pdbutil, args.cross_runtime.resolve())
         return 0
