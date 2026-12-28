@@ -135,6 +135,8 @@ pub struct Tr<'tcx> {
     pub constant_types: HashMap<String, String>,
     helpers: HashMap<String, String>,
     pub fns: Vec<FnOut>,
+    /// Calls inside a `catch_unwind`, and where that is.
+    pub trapped: Vec<(Span, BTreeSet<String>)>,
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -163,6 +165,7 @@ impl<'tcx> Tr<'tcx> {
             constant_types: HashMap::new(),
             helpers: HashMap::new(),
             fns: Vec::new(),
+            trapped: Vec::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
             if tcx.def_kind(id) == DefKind::Fn {
@@ -489,6 +492,7 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::hash_set::")
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
+                    || crate::host::is_host_iterator(&path)
                     || path == "std::ops::RangeFrom"
                     || matches!(
                         path.as_str(),
@@ -610,7 +614,7 @@ impl<'tcx> Tr<'tcx> {
             "std::collections::HashMap" => format!("std.Map<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::collections::HashSet" => format!("std.Set<{}>", one(self)?),
             "std::collections::BTreeSet" => format!("std.BTreeSet<{}>", one(self)?),
-            _ => match self.file_type(&path) {
+            _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
             },
@@ -790,7 +794,7 @@ impl<'tcx> Tr<'tcx> {
                     "std::collections::BTreeMap" | "std::collections::BTreeSet" => {
                         two && args.types().filter(|t| !self.adt_is(*t, "Global")).all(|t| self.structural(t, tr, two))
                     }
-                    "std::marker::PhantomData" | "std::num::ParseIntError" => true,
+                    "std::marker::PhantomData" | "std::num::ParseIntError" | "std::time::SystemTime" => true,
                     _ => false,
                 }
             }
@@ -809,7 +813,9 @@ impl<'tcx> Tr<'tcx> {
         }
         let name = self.unique(name);
         self.helpers.insert(key, name.clone());
-        let made = make(self, &name)?;
+        let made = make(self, &name).inspect_err(|_| {
+            self.failed.insert(name.clone());
+        })?;
         self.fns.push(made);
         Ok(name)
     }
@@ -870,7 +876,11 @@ impl<'tcx> Tr<'tcx> {
                 }
             }
         }
-        // What calls a refused function goes too, so that the rest still builds.
+        self.drop_failed();
+    }
+
+    /// What calls a refused function goes too, so that the rest still builds.
+    pub fn drop_failed(&mut self) {
         loop {
             let failed: Vec<String> = (self.fns.iter())
                 .filter(|f| f.calls.iter().any(|c| self.failed.contains(c)))
@@ -1176,8 +1186,9 @@ impl<'tcx> Tr<'tcx> {
         let mut text =
             format!("// Runs one test or benchmark by name.\nnamespace {}\n\npub fn main() -> u8 {{\n", self.package);
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
+        let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{child} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

@@ -601,7 +601,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         let saved = std::mem::take(&mut self.calls);
         let made = self.buffer(|cx| cx.debug_body(t, span));
         let calls = std::mem::replace(&mut self.calls, saved);
-        let (lines, ()) = made?;
+        // The next function that asks for it finds only its name.
+        let (lines, ()) = made.inspect_err(|_| {
+            self.tr.failed.insert(name.clone());
+        })?;
         self.tr.fns.push(FnOut {
             name: name.clone(),
             head: format!("pub fn {name}(mut out: str, x: {shown}, alternate: bool)"),

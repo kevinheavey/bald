@@ -465,6 +465,17 @@ pub fn Cow.items<T>(c: Cow<Vec<T>>) -> [T] {
     }
 }
 
+/// `as_deref` of an `Option<Cow<[T]>>`
+pub fn Cow.lent<T>(o: Option<Cow<Vec<T>>>) -> Option<[T]> {
+    match o {
+        .Some(c) => match c {
+            .Borrowed(x) => .Some(x[..])
+            .Owned(x) => .Some(x[..])
+        }
+        .None => .None
+    }
+}
+
 pub fn Cow.path(c: Cow<PathBuf>) -> [u8] {
     let p: view PathBuf = match c {
         .Borrowed(x) => x
@@ -653,7 +664,31 @@ pub enum IoError {
     Kind(ErrorKind)
     /// An error that `std` makes, with its own text.
     Message(ErrorKind, str)
-    Custom(ErrorKind, str)
+    /// An error made with a value: that as `{:?}`, and it and its sources.
+    Custom(ErrorKind, str, Vec<Link<Payload>>)
+}
+
+/// Stands for the package's `Cause`, which the translator writes here if the package makes such an error.
+pub struct Payload {}
+
+/// `io::Error::new`
+pub fn IoError.new(kind: ErrorKind, move debug: str, move text: str, move cause: Payload, move sources: Vec<Link<Payload>>) -> IoError {
+    let e = Error.new(move text, move cause, move sources)
+    .Custom(kind, move debug, move e.links)
+}
+
+pub fn IoError.get_ref(e: IoError) -> Option<[Link<Payload>]> {
+    match e {
+        .Custom(_, _, links) => .Some(links[0..links.len()])
+        _ => .None
+    }
+}
+
+pub fn IoError.source(e: IoError) -> Option<[Link<Payload>]> {
+    match e {
+        .Custom(_, _, links) => source(links[0..links.len()])
+        _ => .None
+    }
 }
 
 fn io_code(kind: std.sys.IoKind) -> i32 {
@@ -690,7 +725,7 @@ pub fn IoError.kind(e: IoError) -> ErrorKind {
         .Os(code) => kind_of_code(code)
         .Kind(k) => k
         .Message(k, _) => k
-        .Custom(k, _) => k
+        .Custom(k, _, _) => k
     }
 }
 
@@ -706,7 +741,7 @@ pub fn IoError.text(e: IoError) -> str {
         .Os(code) => "${code_text(code)} (os error ${code})"
         .Kind(k) => if k is .NotFound { "entity not found" } else { panic<str>("the text of an error kind is not translated") }
         .Message(_, s) => s.clone()
-        .Custom(_, s) => s.clone()
+        .Custom(_, _, links) => links[0].text.clone()
     }
 }
 
@@ -724,9 +759,9 @@ pub fn IoError.debug(mut out: str, e: IoError, alternate: bool) {
             push_debug(mut out, s)
             std.text.push(mut out, " }")
         }
-        .Custom(k, s) => {
+        .Custom(k, s, _) => {
             std.text.push(mut out, "Custom { kind: ${ErrorKind.name(k)}, error: ")
-            push_debug(mut out, s)
+            std.text.push(mut out, s)
             std.text.push(mut out, " }")
         }
     }
@@ -754,14 +789,20 @@ fn file_kind(p: [u8], follow: bool) -> Result<std.sys.FileKind, i32> needs { std
 pub struct Metadata {
     kind: std.sys.FileKind
     size: u64
+    modified: i64
+    mode: u32
+}
+
+fn metadata_of(move r: Result<std.sys.Stat, std.sys.IoError>) -> Result<Metadata, IoError> {
+    match r {
+        .Ok(s) => .Ok(Metadata { kind: s.kind, size: s.len, modified: s.modified.ns, mode: s.mode.to_u32() })
+        .Err(e) => .Err(io_error(e))
+    }
 }
 
 pub fn metadata(p: [u8]) -> Result<Metadata, IoError> needs { std.sys.Fs } {
     let r: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat_follow_os(os_path(p))
-    match r {
-        .Ok(s) => .Ok(Metadata { kind: s.kind, size: s.len })
-        .Err(e) => .Err(io_error(e))
-    }
+    metadata_of(move r)
 }
 
 pub fn Metadata.is_file(m: Metadata) -> bool { m.kind is .File }
@@ -1006,6 +1047,525 @@ pub fn Error.debug<C>(mut out: str, e: Error<C>, alternate: bool) {
         std.text.push(mut out, std.text.replace(e.links[i].text, "\n", "\n${space}"))
     }
 }
+
+// Open files, processes and temporary files
+
+/// An open file. Blood's own `Fd` must be closed on every path by name, so this
+/// holds its number, and -1 once it has moved away or is closed.
+pub struct File { fd: i32 }
+
+/// Move a file out of a variable that is dropped later.
+pub fn File.take(mut f: File) -> File {
+    let fd = f.fd
+    f.fd = -1
+    File { fd: fd }
+}
+
+pub fn File.drop(mut f: File) needs { std.sys.Fs } {
+    if f.fd < 0 { return }
+    std.sys.Fs.close_quiet(std.os.from_raw(f.fd))
+    f.fd = -1
+}
+
+/// Only a failed `unwrap_err` asks for this in Bald.
+pub fn File.debug(mut _out: str, _f: File) { panic<()>("the text of an open file is not translated") }
+
+fn has_nul(b: [u8]) -> bool {
+    for x in b { if x == 0u8 { return true } }
+    false
+}
+
+fn nul_in_name<T>() -> Result<T, IoError> {
+    .Err(.Message(.InvalidInput, "file name contained an unexpected NUL byte"))
+}
+
+fn open(p: [u8], how: std.sys.OpenHow, mode: u32) -> Result<File, IoError> needs { std.sys.Fs } {
+    if has_nul(p) { return nul_in_name<File>() }
+    let r: Result<std.os.Fd, std.sys.IoError> = try std.sys.Fs.open_mode_os(os_path(p), how, mode)
+    match move r {
+        .Ok(fd) => .Ok(File { fd: std.os.into_raw(move fd) })
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+pub fn File.open(p: [u8]) -> Result<File, IoError> needs { std.sys.Fs } { open(p, .Read, 438) }
+
+pub fn File.create(p: [u8]) -> Result<File, IoError> needs { std.sys.Fs } { open(p, .Truncate, 438) }
+
+pub fn File.create_new(p: [u8]) -> Result<File, IoError> needs { std.sys.Fs } { open(p, .CreateNew, 438) }
+
+pub fn File.metadata(f: File) -> Result<Metadata, IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat_fd(fd)
+    let _ = std.os.into_raw(move fd)
+    metadata_of(move r)
+}
+
+pub fn File.set_len(f: File, len: u64) -> Result<(), IoError> needs { std.sys.Fs } {
+    if len > 9223372036854775807 { return .Err(.Message(.InvalidInput, "out of range integral type conversion attempted")) }
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.truncate(fd, len)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+pub fn File.lock(f: File) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.lock(fd, .Exclusive)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+pub fn File.write_all(f: File, bytes: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.write_all(fd, bytes)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+pub fn File.write_all_at(f: File, bytes: [u8], at: u64) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let done = 0
+    let result: Result<(), IoError> = .Ok(())
+    while done < bytes.len() {
+        let r: Result<u64, std.sys.IoError> = try std.sys.Fs.write_at(fd, at.wrapping_add(done), bytes[done..bytes.len()])
+        match r {
+            .Ok(n) => {
+                if n == 0 {
+                    result = .Err(.Message(.WriteZero, "failed to write whole buffer"))
+                    break
+                }
+                done += n
+            }
+            .Err(e) => {
+                result = .Err(io_error(e))
+                break
+            }
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+    result
+}
+
+pub fn File.read_exact_at(f: File, mut out: [u8], at: u64) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let done = 0
+    let result: Result<(), IoError> = .Ok(())
+    while done < out.len() {
+        let some = std.bytes.Bytes.new()
+        let r: Result<u64, std.sys.IoError> = try std.sys.Fs.read_at(fd, at.wrapping_add(done), out.len() - done, mut some)
+        match r {
+            .Ok(n) => {
+                if n == 0 {
+                    result = .Err(.Message(.UnexpectedEof, "failed to fill whole buffer"))
+                    break
+                }
+                let got = std.bytes.Bytes.into_vec(move some)
+                for i in 0..n { out[done + i] = got[i] }
+                done += n
+            }
+            .Err(e) => {
+                result = .Err(io_error(e))
+                break
+            }
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+    result
+}
+
+/// Read from the cursor to the end, or up to `limit` bytes.
+pub fn File.read_to_end(f: File, mut out: Vec<u8>, limit: u64) -> Result<u64, IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let some = std.bytes.Bytes.new()
+    let result: Result<u64, IoError> = .Ok(0)
+    while some.len() < limit {
+        let r: Result<u64, std.sys.IoError> = try std.sys.Fs.read_some_max(fd, mut some, limit - some.len())
+        match r {
+            .Ok(n) => { if n == 0 { break } }
+            .Err(e) => {
+                result = .Err(io_error(e))
+                break
+            }
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+    // What came before an error stays read.
+    let got = std.bytes.Bytes.into_vec(move some)
+    out.push_bytes(got)
+    if result is .Ok(_) { .Ok(got.len()) } else { result }
+}
+
+pub enum SeekFrom { Start(u64), End(i64), Current(i64) }
+
+pub fn File.seek(f: File, to: SeekFrom) -> Result<u64, IoError> needs { std.os.Libc } {
+    if to is .Start(n) && n > 9223372036854775807 { return .Err(.Os(22)) }
+    let (by, from): (i64, i32) = match to {
+        .Start(n) => (n.to_i64(), 0)
+        .End(n) => (n, 2)
+        .Current(n) => (n, 1)
+    }
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<u64, std.os.Errno> = try std.os.Fd.lseek(fd, by, from)
+    let _ = std.os.into_raw(move fd)
+    match r {
+        .Ok(at) => .Ok(at)
+        .Err(e) => .Err(.Os(e.code))
+    }
+}
+
+pub fn Metadata.modified(m: Metadata) -> Result<i64, IoError> { .Ok(m.modified) }
+
+pub fn DirEntry.metadata(e: DirEntry) -> Result<Metadata, IoError> needs { std.sys.Fs } {
+    let p = DirEntry.path(e)
+    let r: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat_os(os_path(PathBuf.view(p)))
+    metadata_of(move r)
+}
+
+pub fn rename(from: [u8], to: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    if has_nul(from) || has_nul(to) { return nul_in_name<()>() }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.rename_os(os_path(from), os_path(to))
+    io_result(move r)
+}
+
+pub fn symlink(target: [u8], link: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    if has_nul(target) || has_nul(link) { return nul_in_name<()>() }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.symlink(path_text(target), path_text(link))
+    io_result(move r)
+}
+
+pub fn Path.canonicalize(p: [u8]) -> Result<PathBuf, IoError> needs { std.sys.Fs } {
+    if has_nul(p) { return nul_in_name<PathBuf>() }
+    // Blood gives a path for a file that is missing.
+    if metadata(p) is .Err(e) { return .Err(e.clone()) }
+    let r: Result<str, std.sys.IoError> = try std.sys.Fs.resolve(path_text(p))
+    match r {
+        .Ok(s) => .Ok(PathBuf.new(bytes(s)))
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+pub fn current_exe() -> Result<PathBuf, IoError> needs { std.sys.Process } {
+    let r: Result<str, std.sys.IoError> = try std.sys.Process.self_path()
+    match r {
+        .Ok(s) => .Ok(PathBuf.new(bytes(s)))
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+/// `args_os`, the program first.
+pub fn args_os() -> Vec<Vec<u8>> needs { std.sys.Env } {
+    let out: Vec<Vec<u8>> = []
+    if std.os.argv0_bytes() is .Some(b) { out.push(std.slice.to_vec(b)) }
+    for b in std.os.args_bytes() { out.push(std.slice.to_vec(b)) }
+    out
+}
+
+pub fn vars_os() -> Vec<(Vec<u8>, Vec<u8>)> needs { std.sys.Env } {
+    let out: Vec<(Vec<u8>, Vec<u8>)> = []
+    for e in std.sys.Env.vars_bytes() { out.push((std.slice.to_vec(e.key), std.slice.to_vec(e.value))) }
+    out
+}
+
+pub fn split_paths(b: [u8]) -> Vec<PathBuf> {
+    let out: Vec<PathBuf> = []
+    let from = 0
+    for i in 0..b.len() {
+        if b[i] == ':' {
+            out.push(PathBuf.new(b[from..i]))
+            from = i + 1
+        }
+    }
+    out.push(PathBuf.new(b[from..b.len()]))
+    out
+}
+
+pub struct JoinPathsError {}
+
+pub fn JoinPathsError.debug(mut out: str, _e: JoinPathsError) {
+    std.text.push(mut out, "JoinPathsError { inner: JoinPathsError }")
+}
+
+pub fn join_paths(parts: [Vec<u8>]) -> Result<Vec<u8>, JoinPathsError> {
+    let out: Vec<u8> = []
+    for i in 0..parts.len() {
+        if i > 0 { out.push(':') }
+        for b in parts[i] { if b == ':' { return .Err(JoinPathsError {}) } }
+        out.push_bytes(parts[i][..])
+    }
+    .Ok(move out)
+}
+
+pub struct Stderr {}
+
+pub fn Stderr.write_all(bytes: [u8]) -> Result<(), IoError> needs { std.sys.Stdio } {
+    let r: Result<(), std.sys.IoError> = try std.sys.Stdio.write_err_bytes(bytes)
+    io_result(move r)
+}
+
+@derive(Copy)
+pub enum Stdio { Null, Inherit, Piped }
+
+pub struct Command {
+    argv: Vec<Vec<u8>>
+    /// A variable without a value is removed.
+    vars: Vec<(Vec<u8>, Option<Vec<u8>>)>
+    clear: bool
+    dir: Option<PathBuf>
+    stdin: Option<Stdio>
+    stdout: Option<Stdio>
+    stderr: Option<Stdio>
+}
+
+@derive(Copy, Eq)
+pub enum ExitStatus { Code(i32), Signal(i32) }
+
+pub struct Output {
+    status: ExitStatus
+    stdout: Vec<u8>
+    stderr: Vec<u8>
+}
+
+pub fn Command.new(program: [u8]) -> Command {
+    Command { argv: [std.slice.to_vec(program)], vars: [], clear: false, dir: .None, stdin: .None, stdout: .None, stderr: .None }
+}
+
+pub fn Command.arg(mut c: Command, a: [u8]) { c.argv.push(std.slice.to_vec(a)) }
+
+pub fn Command.env(mut c: Command, key: [u8], value: [u8]) { c.vars.push((std.slice.to_vec(key), .Some(std.slice.to_vec(value)))) }
+
+pub fn Command.env_remove(mut c: Command, key: [u8]) { c.vars.push((std.slice.to_vec(key), .None)) }
+
+pub fn Command.env_clear(mut c: Command) {
+    c.vars = []
+    c.clear = true
+}
+
+pub fn Command.current_dir(mut c: Command, dir: [u8]) { c.dir = .Some(PathBuf.new(dir)) }
+
+/// Blood looks for a program in this process's `PATH`, Rust in the child's.
+fn Command.raw(c: Command) -> Result<std.sys.RawCommand, IoError> needs { std.sys.Env } {
+    let bad = false
+    let argv: Vec<std.bytes.Bytes> = []
+    for a in c.argv {
+        bad = bad || has_nul(a)
+        argv.push(std.bytes.Bytes.from_vec(a.clone()))
+    }
+    for (key, value) in c.vars {
+        bad = bad || has_nul(key)
+        if value is .Some(v) { bad = bad || has_nul(v) }
+    }
+    if c.dir is .Some(d) { bad = bad || has_nul(PathBuf.view(d)) }
+    if bad { return .Err(.Message(.InvalidInput, "nul byte found in provided data")) }
+    let raw = std.sys.RawCommand.new(move argv)
+    if c.dir is .Some(d) { std.sys.RawCommand.in_dir(mut raw, path_text(PathBuf.view(d))) }
+    if !c.clear && c.vars.len() == 0 { return .Ok(raw) }
+    let all: std.BTreeMap<Vec<u8>, Vec<u8>> = std.BTreeMap.new()
+    if !c.clear { for (key, value) in vars_os() { let _ = all.insert(key.clone(), value.clone()) } }
+    let path = c.clear
+    for (key, value) in c.vars {
+        path = path || key == b"PATH"
+        match value {
+            .Some(v) => { let _ = all.insert(key.clone(), v.clone()) }
+            .None => { let _ = all.remove(key) }
+        }
+    }
+    let slash = false
+    for x in c.argv[0] { slash = slash || x == '/' }
+    if path && !slash { panic<()>("looking for a program in a changed `PATH` is not translated") }
+    let entries: Vec<std.sys.EnvEntryBytes> = []
+    for (key, value) in all.entries_cloned() {
+        entries.push(std.sys.EnvEntryBytes { key: std.bytes.Bytes.from_vec(key.clone()), value: std.bytes.Bytes.from_vec(value.clone()) })
+    }
+    let env: Result<std.sys.EnvMap, std.Malformed> = try std.sys.EnvMap.from_entries_in(.Exact, move entries)
+    match move env {
+        .Ok(m) => { raw.env = .Some(move m) }
+        .Err(_) => panic<()>("this name of a variable is not translated")
+    }
+    .Ok(raw)
+}
+
+fn exit_status(e: std.sys.Exit) -> ExitStatus {
+    match e {
+        .Code { code } => .Code(code.to_i32())
+        .Signal { number } => .Signal(number.to_i32())
+        .Unknown => panic<ExitStatus>("a process ended in an unknown way")
+    }
+}
+
+pub fn Command.output(c: Command) -> Result<Output, IoError> needs { std.sys.Process, std.sys.Env } {
+    if c.stdin is .Some(.Inherit | .Piped) || c.stdout is .Some(.Inherit) || c.stderr is .Some(.Inherit) {
+        panic<()>("`output` with these streams is not translated")
+    }
+    let raw = Command.raw(c)
+    let cmd = match move raw {
+        .Ok(x) => move x
+        .Err(e) => { return .Err(move e) }
+    }
+    let r: Result<Vec<std.sys.BytesOutput>, std.sys.IoError> = try std.sys.run_bytes_batch([move cmd], 1)
+    match r {
+        .Ok(all) => {
+            if all[0].spawn is .Some(e) { return .Err(io_error(e)) }
+            .Ok(Output {
+                status: exit_status(all[0].status),
+                stdout: if c.stdout is .Some(_) && !(c.stdout is .Some(.Piped)) { [] } else { all[0].stdout.clone() },
+                stderr: if c.stderr is .Some(_) && !(c.stderr is .Some(.Piped)) { [] } else { all[0].stderr.clone() },
+            })
+        }
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+pub fn Command.status(c: Command) -> Result<ExitStatus, IoError> needs { std.sys.Process, std.sys.Env } {
+    if c.stdin is .Some(.Piped) || c.stdout is .Some(.Piped) || c.stderr is .Some(.Piped) {
+        panic<()>("`status` with these streams is not translated")
+    }
+    let raw = Command.raw(c)
+    let cmd = match move raw {
+        .Ok(x) => move x
+        .Err(e) => { return .Err(move e) }
+    }
+    let options = std.sys.SpawnOptions {
+        stdin: if c.stdin is .Some(.Null) { .Null } else { .Inherit },
+        stdout: if c.stdout is .Some(.Null) { .Null } else { .Inherit },
+        stderr: if c.stderr is .Some(.Null) { .Null } else { .Inherit },
+        own_group: false,
+        reset_sigpipe: true,
+    }
+    let r: Result<std.sys.Exit, std.sys.IoError> = try std.sys.run_raw_inherit(cmd, options)
+    match r {
+        .Ok(e) => .Ok(exit_status(e))
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+pub fn ExitStatus.success(s: ExitStatus) -> bool { s is .Code(0) }
+
+pub fn ExitStatus.code(s: ExitStatus) -> Option<i32> {
+    match s {
+        .Code(n) => .Some(n)
+        .Signal(_) => .None
+    }
+}
+
+pub fn ExitStatus.signal(s: ExitStatus) -> Option<i32> {
+    match s {
+        .Code(_) => .None
+        .Signal(n) => .Some(n)
+    }
+}
+
+pub fn ExitStatus.text(s: ExitStatus) -> str {
+    match s {
+        .Code(n) => "exit status: $n"
+        .Signal(_) => panic<str>("the text of a signal is not translated")
+    }
+}
+
+/// Blood does not say whether a signal left a core, which Rust shows here.
+pub fn ExitStatus.debug(mut out: str, s: ExitStatus) {
+    match s {
+        .Code(n) => { std.text.push(mut out, "ExitStatus(unix_wait_status(${n * 256}))") }
+        .Signal(_) => panic<()>("the text of a signal is not translated")
+    }
+}
+
+fn push_debug_stream(mut out: str, b: [u8]) {
+    if valid_text(b) is .Some(s) { return push_debug(mut out, s) }
+    std.text.push(mut out, "[")
+    for i in 0..b.len() {
+        if i > 0 { std.text.push(mut out, ", ") }
+        std.text.push_u64(mut out, b[i].to_u64())
+    }
+    std.text.push(mut out, "]")
+}
+
+pub fn Output.debug(mut out: str, o: Output) {
+    std.text.push(mut out, "Output { status: ")
+    ExitStatus.debug(mut out, o.status)
+    std.text.push(mut out, ", stdout: ")
+    push_debug_stream(mut out, o.stdout)
+    std.text.push(mut out, ", stderr: ")
+    push_debug_stream(mut out, o.stderr)
+    std.text.push(mut out, " }")
+}
+
+/// `tempfile::TempDir`, or no path once it has moved away or is gone.
+pub struct TempDir { path: PathBuf }
+
+pub struct NamedTempFile { path: PathBuf, file: File }
+
+/// The next name to try, as `tempfile` makes them: `.tmp` and six letters or digits.
+fn temp_name(dir: [u8], seed: u64) -> PathBuf {
+    let name = std.slice.to_vec(b".tmp")
+    let left = seed
+    for _i in 0..6 {
+        let d = (left % 62).to_u8()
+        name.push(if d < 10 { d + 48 } else if d < 36 { d + 55 } else { d + 61 })
+        left = left / 62
+    }
+    Path.join(dir, name[..])
+}
+
+fn temp_place(dir: [u8]) -> PathBuf needs { std.sys.Fs } {
+    if Path.has_root(dir) { return PathBuf.new(dir) }
+    match current_dir() {
+        .Ok(here) => Path.join(PathBuf.view(here), dir)
+        .Err(_) => panic<PathBuf>("no current directory")
+    }
+}
+
+pub fn TempDir.new_in(dir: [u8]) -> Result<TempDir, IoError> needs { std.sys.Fs } {
+    let place = temp_place(dir)
+    let (_, seed) = std.sys.Fs.temp_seed("tmp")
+    for i in 0..65536 {
+        let p = temp_name(PathBuf.view(place), seed.wrapping_add(i))
+        let r: Result<(), std.sys.IoError> = try std.sys.Fs.create_dir_mode_os(os_path(PathBuf.view(p)), 448)
+        match r {
+            .Ok(_) => { return .Ok(TempDir { path: move p }) }
+            .Err(e) => { if !(e.kind is .Exists) { panic<()>("no temporary directory: ${e.kind.message()}") } }
+        }
+    }
+    panic<Result<TempDir, IoError>>("too many temporary directories exist")
+}
+
+pub fn NamedTempFile.new_in(dir: [u8]) -> Result<NamedTempFile, IoError> needs { std.sys.Fs } {
+    let place = temp_place(dir)
+    let (_, seed) = std.sys.Fs.temp_seed("tmp")
+    for i in 0..65536 {
+        let p = temp_name(PathBuf.view(place), seed.wrapping_add(i))
+        match move open(PathBuf.view(p), .ReadWriteCreateNew, 384) {
+            .Ok(f) => { return .Ok(NamedTempFile { path: move p, file: move f }) }
+            .Err(e) => { if !(IoError.kind(e) is .AlreadyExists) { panic<()>("no temporary file: ${IoError.text(e)}") } }
+        }
+    }
+    panic<Result<NamedTempFile, IoError>>("too many temporary files exist")
+}
+
+pub fn TempDir.new() -> Result<TempDir, IoError> needs { std.sys.Fs, std.sys.Env } { TempDir.new_in(PathBuf.view(temp_dir())) }
+
+pub fn NamedTempFile.new() -> Result<NamedTempFile, IoError> needs { std.sys.Fs, std.sys.Env } { NamedTempFile.new_in(PathBuf.view(temp_dir())) }
+
+pub fn TempDir.take(mut t: TempDir) -> TempDir { TempDir { path: std.mem.replace(mut t.path, PathBuf.new([])) } }
+
+pub fn NamedTempFile.take(mut t: NamedTempFile) -> NamedTempFile {
+    NamedTempFile { path: std.mem.replace(mut t.path, PathBuf.new([])), file: File.take(mut t.file) }
+}
+
+pub fn TempDir.drop(mut t: TempDir) needs { std.sys.Fs } {
+    if PathBuf.view(t.path).len() == 0 { return }
+    let _ = remove_dir_all(PathBuf.view(t.path))
+    t.path = PathBuf.new([])
+}
+
+pub fn NamedTempFile.drop(mut t: NamedTempFile) needs { std.sys.Fs } {
+    if PathBuf.view(t.path).len() > 0 { let _ = remove_file(PathBuf.view(t.path)) }
+    t.path = PathBuf.new([])
+    File.drop(mut t.file)
+}
+
+/// `TempDir::close`, which says whether the directory could be removed.
+pub fn TempDir.close(move t: TempDir) -> Result<(), IoError> needs { std.sys.Fs } { remove_dir_all(PathBuf.view(t.path)) }
 
 // Slices and vectors
 
