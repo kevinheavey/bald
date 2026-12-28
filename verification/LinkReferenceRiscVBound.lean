@@ -14,8 +14,8 @@ theorem needed_exact (address k : Nat) (pos : 0 < k) :
   have lt := Nat.mod_lt address pos
   by_cases z : address % k = 0
   · simp [z]
-  rw [Nat.mod_eq_of_lt (show k - address % k < k by omega)]
-  rw [Nat.add_sub_of_le (by omega),Nat.mod_self]
+  rw [Nat.mod_eq_of_lt (Nat.sub_lt pos (Nat.pos_of_ne_zero z))]
+  rw [Nat.add_sub_of_le (Nat.le_of_lt lt),Nat.mod_self]
 
 private theorem rounded {x y k : Nat} (le : x ≤ y) (pos : 0 < k) :
     x + needed x k ≤ y + needed y k := by
@@ -24,7 +24,7 @@ private theorem rounded {x y k : Nat} (le : x ≤ y) (pos : 0 < k) :
   apply Nat.le_of_not_gt
   intro gt
   have dvd := Nat.dvd_sub (Nat.dvd_of_mod_eq_zero a) (Nat.dvd_of_mod_eq_zero b)
-  have := Nat.le_of_dvd (by omega) dvd
+  have := Nat.le_of_dvd (Nat.sub_pos_of_lt gt) dvd
   omega
 
 /-- Limited padding also ends no earlier when it starts later. Past the
@@ -41,14 +41,22 @@ private theorem reserved_mono (r : Fixup) {x y : Nat} (width : Nat) (le : x ≤ 
     have zero : needed (x + needed x (boundary width)) (boundary width) = 0 := by
       have exact := (needed_exact x (boundary width) pos).2
       rw [needed,exact,Nat.sub_zero,Nat.mod_self]
-    omega
+    rwa [zero,Nat.add_zero] at h
   simp only [reserved,Bool.and_eq_true,bne_iff_ne,decide_eq_true_eq]
-  split <;> split <;> omega
+  split
+  · exact Nat.le_trans le (Nat.le_add_right ..)
+  split
+  · rename_i unlimited limited
+    by_cases within : y ≤ x + needed x (boundary width)
+    · have smaller := Nat.le_of_add_le_add_left (Nat.le_trans (Nat.add_le_add_right le _) (back within))
+      exact False.elim (unlimited ⟨limited.1,Nat.lt_of_lt_of_le limited.2 smaller⟩)
+    exact Nat.le_of_not_ge within
+  exact next
 
 private theorem pad_mono (r : Fixup) {x y : Nat} (le : x ≤ y) :
     x + (r.width - reserved r (r.offset - x) r.width) ≤
     y + (r.width - reserved r (r.offset - y) r.width) := by
-  have := reserved_mono r r.width (show r.offset - y ≤ r.offset - x by omega)
+  have := reserved_mono r r.width (Nat.sub_le_sub_left le r.offset)
   omega
 
 private def earlier (r t : Fixup) :=
@@ -76,8 +84,7 @@ private theorem split_weight (keep : Fixup → Bool) (r : Fixup) (es : List Edit
     simp only [weight_cons,ih]
     by_cases h : earlier r e.site
     · simp [h,all _ h,Nat.add_assoc]
-    simp [h]
-    omega
+    simp [h,Nat.add_left_comm]
 
 private theorem advance {previous xs ys} (le : Ahead previous xs ys) (r : Fixup)
     (after : ∀ t ∈ previous, separate t r) :
@@ -89,7 +96,7 @@ private theorem advance {previous xs ys} (le : Ahead previous xs ys) (r : Fixup)
   · have pre : Closed previous (earlier r) := by
       intro q _ qyes t tyes
       simp only [earlier,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at *
-      exact ⟨tyes.1.trans qyes.1,by omega⟩
+      exact ⟨tyes.1.trans qyes.1,Nat.le_trans tyes.2 (Nat.le_trans (Nat.le_add_right ..) qyes.2)⟩
     have rest : Closed previous (fun t => keep t && !earlier r t) := by
       intro q mem qyes t tyes
       have apart := after q mem
@@ -104,7 +111,8 @@ private theorem advance {previous xs ys} (le : Ahead previous xs ys) (r : Fixup)
     have restLe := le _ rest
     change r.width - reserved r (r.offset - weight (earlier r) xs) r.width + _ ≤
       r.width - reserved r (r.offset - weight (earlier r) ys) r.width + _
-    omega
+    rw [Nat.add_left_comm,Nat.add_left_comm _ (weight (earlier r) ys),← Nat.add_assoc,← Nat.add_assoc]
+    exact Nat.add_le_add beforeLe restLe
   simp only [ite_eq_right h,Nat.zero_add]
   exact le keep old
 
@@ -136,17 +144,33 @@ private theorem ordered_pads {rows : List Fixup} (sorted : rows.Pairwise separat
 private theorem at_site {e : Edit} {o : Option Edit} (mem : o ∈ e.alternatives)
     (keep : Fixup → Bool) (acc : List Edit) :
     weight keep (add o acc) ≤ weight keep (e::acc) := by
+  have longer (a : Edit) (site : a.site = e.site) (le : e.kept ≤ a.kept) :
+      weight keep (a::acc) ≤ weight keep (e::acc) := by
+    rw [weight_cons,weight_cons,Edit.saving,Edit.saving,site]
+    split
+    · exact Nat.add_le_add_right (Nat.sub_le_sub_left le _) _
+    exact Nat.le_refl _
+  have skip : weight keep acc ≤ weight keep (e::acc) := by
+    rw [weight_cons]; exact Nat.le_add_left ..
   unfold Edit.alternatives at mem
   split at mem
   · rename_i chosen
     simp at chosen mem
-    rcases mem with rfl|rfl|rfl <;> simp [add,weight_cons,Edit.saving] <;> split <;> omega
+    rcases mem with rfl|rfl|rfl
+    · exact Nat.le_refl _
+    · exact longer _ rfl (by rw [chosen.1]; exact (by decide : 2 ≤ 4))
+    · exact skip
   split at mem
   · rename_i chosen
     simp at chosen mem
-    rcases mem with rfl|rfl|rfl <;> simp [add,weight_cons,Edit.saving] <;> split <;> omega
+    rcases mem with rfl|rfl|rfl
+    · exact Nat.le_refl _
+    · exact longer _ rfl (by rw [chosen.1.1]; exact Nat.zero_le _)
+    · exact skip
   simp at mem
-  rcases mem with rfl|rfl <;> simp [add,weight_cons]
+  rcases mem with rfl|rfl
+  · exact Nat.le_refl _
+  · exact skip
 
 private theorem choices_le {remaining acc es} (plan : Plan Edit.alternatives remaining acc es)
     (keep : Fixup → Bool) : weight keep es ≤ weight keep (remaining ++ acc) := by
@@ -159,7 +183,8 @@ private theorem choices_le {remaining acc es} (plan : Plan Edit.alternatives rem
     rw [cat,List.cons_append,weight_cons,cat]
     have h := at_site mem keep acc
     rw [weight_cons] at h
-    omega
+    rw [Nat.add_left_comm]
+    exact Nat.add_le_add_left h _
 
 /-- The same monotonicity holds for every prefix of a contribution.
 All completions move a fixed site between these two offsets, even
@@ -172,7 +197,7 @@ theorem forecast_shift {rows : List Fixup} (order : rows.Pairwise separate)
   have closed : ∀ r, keep r → ∀ t, earlier r t → keep t := by
     intro r h t k
     simp only [keep,earlier,Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at *
-    exact ⟨k.1.trans h.1,by omega⟩
+    exact ⟨k.1.trans h.1,Nat.le_trans k.2 (Nat.le_trans (Nat.le_add_right ..) h.2)⟩
   have lo : Ahead [] acc es := by
     intro f _
     induction plan with
@@ -181,13 +206,13 @@ theorem forecast_shift {rows : List Fixup} (order : rows.Pairwise separate)
       refine Nat.le_trans ?_ ih
       cases o with
       | none => exact Nat.le_refl _
-      | some a => rw [add,weight_cons]; omega
+      | some a => rw [add,weight_cons]; exact Nat.le_add_left ..
   have hi : Ahead [] es (remaining ++ acc) := fun f _ => choices_le plan f
   have lower := ordered_weight order lo (by simp) keep closed
   have upper := ordered_weight order hi (by simp) keep closed
   change x - weight keep (forecast rows (remaining ++ acc)) ≤ x - weight keep (forecast rows es) ∧
     x - weight keep (forecast rows es) ≤ x - weight keep (forecast rows acc)
-  omega
+  exact ⟨Nat.sub_le_sub_left upper x,Nat.sub_le_sub_left lower x⟩
 
 theorem Window.between_fits {w : Window} {base : Nat} {dest : Int} {edits : List Edit}
     (placed : w.early ≤ base ∧ base ≤ w.late) (target : w.first ≤ dest ∧ dest ≤ w.last)
@@ -210,7 +235,7 @@ private theorem split_saving (w : Window) (es : List Edit) :
     have eq : w.outside e.site = !before w.owner w.offset e := rfl
     rw [weight_cons,eq,List.filter_cons]
     have cat (xs : List Edit) : saving (e::xs) = e.saving + saving xs := by simp [saving]
-    by_cases test : before w.owner w.offset e <;> simp [test,cat] <;> omega
+    by_cases test : before w.owner w.offset e <;> simp [test,cat,ih,Nat.add_assoc,Nat.add_left_comm]
 
 private theorem outside_pads (w : Window) (rows : List Fixup) (es : List Edit) :
     weight w.outside (forecast rows es) ≤ weight w.outside es +
@@ -247,8 +272,7 @@ private theorem saved_plan {remaining acc es} (plan : Plan Edit.alternatives rem
       split
       · rw [Nat.zero_add]
       · rename_i inside
-        have := h.resolve_left inside
-        omega
+        rw [Nat.add_mod,h.resolve_left inside,Nat.zero_add,Nat.mod_mod]
 
 private theorem saved_pads (w : Window) (rows : List Fixup) (es : List Edit)
     (ok : rows.all w.outside) : w.saved (forecast rows es) = w.saved es := by
@@ -265,15 +289,17 @@ theorem Window.cap_bound {w : Window} {remaining acc es} {rows : List Fixup}
     (legal : w.fits (forecast rows es)) : w.saved (forecast rows es) ≤ w.cap rows remaining acc := by
   have h := (of_decide_eq_true legal).1
   change w.low ≤ ↑(w.offset - w.saved (forecast rows es)) at h
+  have budget : w.saved (forecast rows es) ≤ w.offset - w.low.toNat := by omega
   unfold cap
   dsimp only
   split
   · rename_i onlyWords
     obtain ⟨pads,steps⟩ := Bool.and_eq_true_iff.mp onlyWords
     have modulus := saved_plan plan steps
-    rw [saved_pads w rows es pads] at h ⊢
+    rw [saved_pads w rows es pads] at budget ⊢
+    clear h positive
     omega
-  · omega
+  · exact budget
 
 theorem Window.limit_bound {remaining acc es} (plan : Plan Edit.alternatives remaining acc es)
     {ws : List Window} {rows : List Fixup} (fits : ws.all (·.fits (forecast rows es)))
@@ -296,7 +322,9 @@ theorem Window.limit_bound {remaining acc es} (plan : Plan Edit.alternatives rem
     have split := split_saving w (forecast rows es)
     change saving (forecast rows es) ≤ min upper (w.cap rows remaining acc +
       weight w.outside (remaining ++ acc) + ((rows.filter w.outside).map Fixup.width).sum)
-    omega
+    refine Nat.le_min.mpr ⟨bound,?_⟩
+    rw [split,Nat.add_assoc]
+    exact Nat.add_le_add cap (Nat.le_trans extra (Nat.add_le_add_right suffix _))
 
 theorem forecast_saves (rows : List Fixup) (es : List Edit) :
     saving es ≤ saving (forecast rows es) := by
@@ -325,7 +353,7 @@ theorem Window.possible_of_fits {rows : List Fixup} (order : rows.Pairwise separ
     obtain ⟨lo,hi⟩ := forecast_shift order plan w.owner w.offset
     have inRange := List.all_eq_true.mp fits w mem
     simp only [Window.fits,decide_eq_true_eq] at inRange ⊢
-    omega
+    exact ⟨Int.le_trans inRange.1 (Int.ofNat_le.mpr hi),Int.le_trans (Int.ofNat_le.mpr lo) inRange.2⟩
   split
   · have bound := Window.limit_bound plan fits (forecast_bound order plan).1
     apply List.all_eq_true.mpr

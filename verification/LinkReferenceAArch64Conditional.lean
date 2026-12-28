@@ -59,6 +59,9 @@ def Guard (j : Job) (b : ByteArray) (owner : Nat) (a : Island) : Prop :=
   let w := number b ((atId (layout j) owner).file + a.first) 4
   a.first < a.offset ∧ w / 67108864 = 5 ∧ (a.first : Int) + branchDelta w = a.stop
 
+private theorem reach (pc dest : Int) : pc + (dest - pc) = dest := by
+  rw [Int.add_comm,Int.sub_add_cancel]
+
 theorem guard_read {arch j b owner a}
     (file : (image arch j).encode = some b)
     (shape : ∃ size, a = island size true a.jump)
@@ -76,16 +79,14 @@ theorem guard_read {arch j b owner a}
   have row := live (word owner a.first (0x14000000 + (a.stop-a.first)/4))
     (by simp [Island.guards,Island.guardWord,hasGuard])
   have step : branch 5 ((a.stop : Int) - a.first) =
-      .ok (0x14000000 + (a.stop-a.first)/4) := by
-    rw [branch_exact]
-    omega
-  obtain ⟨op,delta⟩ := branch_read step
-  have fits : 0x14000000 + (a.stop-a.first)/4 < 2^32 := by omega
-  have read := word_read file row fits
+      .ok (0x14000000 + (a.stop-a.first)/4) ∧ 0x14000000 + (a.stop-a.first)/4 < 2^32 := by
+    rcases geom.2 with h|h|h <;>
+      rw [h,Nat.add_sub_cancel_left,Int.natCast_add,Int.add_comm,Int.add_sub_cancel] <;> exact ⟨rfl,by decide⟩
+  obtain ⟨op,delta⟩ := branch_read step.1
+  have read := word_read file row step.2
   refine ⟨geom.1,?_,?_⟩
   · rw [read,op]
-  · rw [read,delta]
-    omega
+  · rw [read,delta,reach]
 
 /-- Each guarded ordinary transfer reaches the callee directly or
 lands on a body with a branch around it in the published image. -/
@@ -114,7 +115,7 @@ theorem guarded_image {initial rs j b r}
     obtain ⟨_,br,done⟩ := bind_read step
     cases done
     have read := (branch_site file br (live _ (by simp))).2
-    exact .inl (by rw [read]; omega)
+    exact .inl (by rw [read,reach])
   | some v =>
     rw [found] at step
     obtain ⟨_,_,step⟩ := bind_read step
@@ -127,7 +128,7 @@ theorem guarded_image {initial rs j b r}
     have shape := settled_shape pass (by simp [Shaped]) v (List.mem_of_find?_eq_some found)
     rw [guarded] at shape
     exact .inr ⟨v.toIsland,guard_read file shape (fun _ mem => live _ (by simp [mem])),
-      by rw [read]; omega⟩
+      by rw [read,reach,Int.natCast_add]⟩
 
 private theorem small_read {r : Fixup} {w delta}
     (kind : r.code = 279 ∨ r.code = 280) (fits : r.original < 2^32)
@@ -142,7 +143,14 @@ private theorem small_read {r : Fixup} {w delta}
   have read := scaled_read len enc
   refine ⟨?_,read⟩
   have op := read.2.1
-  rcases len with h|h <;> rw [h] at op <;> simp only [Nat.reducePow,Nat.reduceMul] at op <;> omega
+  -- The mask divides the word range, so the high field alone bounds w.
+  have bound {mask : Nat} (high : w / mask = r.original / mask)
+      (pos : 0 < mask) (count : Nat) (size : 2^32 = count * mask) : w < 2^32 := by
+    rw [size,← Nat.div_lt_iff_lt_mul pos,high,Nat.div_lt_iff_lt_mul pos,← size]
+    exact fits
+  rcases len with h|h <;> rw [h] at op
+  · exact bound op (by decide) (2^13) rfl
+  · exact bound op (by decide) (2^8) rfl
 
 def ConditionalReaches (j : Job) (b : ByteArray) (r : Fixup) : Prop :=
   let w := number b (r.file j) 4
@@ -177,7 +185,7 @@ private theorem conditional_read {arch j b r vs ws}
     cases done
     obtain ⟨lt,lo,hi,d⟩ := small_read kind fits ok
     rw [Fixup.file,word_read file (live _ (by simp)) lt]
-    exact ⟨lo,hi,.inl (by rw [d]; omega)⟩
+    exact ⟨lo,hi,.inl (by rw [d,reach])⟩
   | some v =>
     rw [h] at next
     obtain ⟨_,enabled,more⟩ := bind_read next
@@ -193,22 +201,21 @@ private theorem conditional_read {arch j b r vs ws}
       obtain ⟨opcode,delta⟩ := branch_read br
       have fitsOp : op < 2^32 := by omega
       rw [Fixup.file,word_read file (live _ (by simp)) lt]
-      refine ⟨lo,hi,.inr ⟨ext,v.toIsland,by rw [d]; omega,?_,?_⟩⟩
+      refine ⟨lo,hi,.inr ⟨ext,v.toIsland,by rw [d,reach,Int.natCast_add],?_,?_⟩⟩
       · exact guard_read file spec (fun _ mem => live _ (by simp [mem]))
       rw [ite_eq_left jump,word_read file (live _ (by simp)) fitsOp]
-      exact ⟨opcode,by rw [d,delta]; omega⟩
+      exact ⟨opcode,by rw [d,delta,reach,reach]⟩
     rw [ite_eq_right jump] at path
     obtain ⟨_,ip,done⟩ := bind_read path
     cases done
     rw [Fixup.file,word_read file (live _ (by simp)) lt]
-    refine ⟨lo,hi,.inr ⟨ext,v.toIsland,by rw [d]; omega,?_,?_⟩⟩
+    refine ⟨lo,hi,.inr ⟨ext,v.toIsland,by rw [d,reach,Int.natCast_add],?_,?_⟩⟩
     · exact guard_read file spec (fun _ mem => live _ (by simp [mem]))
     rw [ite_eq_right jump]
     refine ⟨checked ip,?_,?_,?_⟩
     · exact word_read file (live _ (by simp [veneerWords])) (by decide)
     · exact word_read file (live _ (by simp [veneerWords])) (by decide)
-    · rw [literal64_read file (live _ (by simp [veneerWords])) valid]
-      omega
+    · rw [literal64_read file (live _ (by simp [veneerWords])) valid,Int.toNat_of_nonneg valid.1]
 
 private theorem from_fields {arch out b k rs placed vs r ws}
     (file : (image arch out).encode = some b)
