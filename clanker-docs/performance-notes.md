@@ -4,6 +4,34 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Checking the dependencies named by a shared library (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows an object's imports as it selects definitions. One place Bald
+can narrow a search is the check for unanswered library references.
+It needs to know whether any provider can answer. A positive answer
+here has no effect on which library wins a binding.
+
+For a versioned import, try the default definition in the library
+named by `vn_file`. In a Qt test this answered 11,029 of 11,060
+versioned imports. Keep the full search for misses, including exact
+non-default versions and definitions supplied by a different library.
+Use the normal rules for literal version syntax and for LLD's handling
+of a missing dependency.
+
+For a plain import, try libraries named in the first eight `DT_NEEDED`
+entries. The limit bounds extra work on misses even with repeated
+entries. Skip these probes when the group has a name index. Its keys
+can disagree with a stale hash table. Both shortcuts use only libraries
+already in the diagnostic search, including the interpreter when eligible.
+
+On x86-64 Linux, 176 paired links per application on CPUs 0–5
+replayed the GCC and G++ commands with prebuilt inputs, a fresh output
+and an empty cache per link. Relative to the parent, the geometric mean
+of paired times fell 3.3% for FeatherPad and 2.5% for Xarchiver in GNU
+mode. In LLD mode FeatherPad fell 1.5% and Xarchiver was flat. Git and
+FFmpeg changed by less than 1% in both modes.
+
 ## When weak references already have a required provider (2026-12-28)
 
 [Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
