@@ -66,6 +66,14 @@ impl Symbols {
         Ok(())
     }
 
+    /// C2 can crash reading a profile if this compiler-generated termination
+    /// helper is promoted to an indirect import. Keep the native thunk for
+    /// both training and use. Ordinary imports still receive the hint.
+    pub fn profile_imports(&mut self, machine: u16) {
+        let terminate: &[u8] = if machine == 0x14c { b"___std_terminate" } else { b"__std_terminate" };
+        self.imports.remove(terminate);
+    }
+
     pub fn reference(&mut self, name: Name, key: Key) {
         self.references.push((name, key));
     }
@@ -335,6 +343,21 @@ mod tests {
         let roots = Set::default();
         assert!(s.resolve(&roots, true).discarded.is_empty());
         assert!(graph().resolve(&roots, false).discarded.is_empty());
+    }
+
+    #[test]
+    fn profiles_keep_other_imports_and_only_exclude_the_target_termination_thunk() {
+        for (machine, terminate) in
+            [(0x14c, "___std_terminate"), (0x8664, "__std_terminate"), (0xaa64, "__std_terminate")]
+        {
+            let mut s = Symbols::default();
+            for (i, symbol) in [terminate, "__std_exception_copy", "puts"].into_iter().enumerate() {
+                s.reference(name(symbol), key(i + 1));
+                s.import(name(symbol)).unwrap();
+            }
+            s.profile_imports(machine);
+            assert_eq!(s.resolve(&Set::default(), true).imported, [key(2), key(3)]);
+        }
     }
 
     #[test]

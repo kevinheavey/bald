@@ -43,6 +43,7 @@ fn digest(database: &Path) -> Option<Digest> {
 /// selection change. Match the profile, mode and path before staging any IPDB.
 pub fn incremental_digest(mode: u8, path: &Path) -> Result<Digest> {
     let mut hash = XxHash3_128::new();
+    hash.write(b"PGO imports v2");
     hash.write(&[mode]);
     hash.write(&digest(path).context("reading incremental MSVC profile database")?);
     hash.write(path.as_os_str().as_encoded_bytes());

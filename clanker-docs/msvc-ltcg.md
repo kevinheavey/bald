@@ -578,6 +578,12 @@ trusted directory. Missing or damaged entries fall back to generation.
 Debug links, explicit `/LTCGOUT`, external type servers and unknown
 producer or type records always require fresh generation.
 
+With the DLL runtime, C2 can crash during profile use when the compiler
+helper `__std_terminate` is in its imported function list. In a Ninja
+1.12.1 build with MSVC 14.44, that hint alone reproduced the failure.
+Bald keeps the native import thunk for this helper during both training
+and optimization. It passes the other import hints through unchanged.
+
 #### Incremental profile use
 
 For repeated builds with edits, request incremental generation on the
@@ -598,6 +604,18 @@ Bald merges pending counts before considering either kind of reuse.
 It binds the pair to the optimization mode, absolute database path and
 complete PGD left by C2. A change to any of these starts a fresh build.
 Training with `/LTCG:INCREMENTAL` is unsupported.
+
+The [Ninja test](../scripts/ci/msvc-profile-ninja.py) exercises a C++
+edit on x64 MSVC 14.44 with both `/MD` and `/MT`. It runs each executable,
+checks the compiler's function counts and checks whole-object reuse on
+the next link. It also checks full profile use with `/MT`.
+
+Known limits on Ninja 1.12.1 with `/MD` include a C2 crash on full
+profile use with 14.44 and on both full and incremental profile use
+with 14.29 and 14.52. These failures occur without any prior IOBJ.
+For affected builds, use the explicit Microsoft backend for both training
+and optimization. LINK expects a `linkinfo` stream that direct C2 training
+does not produce. Keep the same backend across the two steps.
 
 #### Profile options
 

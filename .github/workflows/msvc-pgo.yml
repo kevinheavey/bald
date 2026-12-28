@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/workflows/msvc-pgo.yml'
       - 'scripts/ci/msvc-profile.py'
+      - 'scripts/ci/msvc-profile-ninja.py'
+      - 'scripts/msvc_ltcg_bench.py'
       - 'crates/bald-msvc-profile/**'
       - 'crates/bald-pdb-msf/**'
       - 'crates/bald-file-ranges/**'
@@ -46,6 +48,9 @@ jobs:
       - run: cargo build --locked -p bald-pe --no-default-features
       - name: Check profile options, exception handling and legacy LTCG modes
         run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
+      - name: Check full and incremental PGO on Ninja
+        if: matrix.arch == 'x64'
+        run: python scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe
       - name: Train and optimize a GL object with Bald and Microsoft LINK
         shell: pwsh
         run: |

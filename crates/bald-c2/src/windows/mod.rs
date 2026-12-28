@@ -504,6 +504,9 @@ pub(super) fn generate(
     if minor < 50 && job.type_server {
         init_pdb(*generator, &pdb).context("initializing mspdbcore.dll beside c2.dll")?;
     }
+    if inputs.profile.is_some() {
+        job.symbols.profile_imports(machine);
+    }
     let lists = job.symbols.resolve(&graph.external, inputs.gc);
     let roots = Handles { vtable: &TABLE, values: &lists.external };
     let imports = Handles { vtable: &TABLE, values: &lists.imported };
