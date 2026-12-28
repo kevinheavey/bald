@@ -70,6 +70,8 @@ theorem exercised :
     ∃ t, (driven calls).scan input = some t ∧ observed.slots t = {} ∧
       Slots.Enough (program.grown []) {} (observed.changes input) (fun _ => true) := by
   obtain ⟨t,_,run⟩ := placed choice
+  have same : (driven calls).select = LinkRoutes.Stage.inputs (model 1) := by rfl
+  rw [same]
   exact ⟨selected,rfl,bfd.2.2,rfl,rfl,t,run.scanned,rfl,claim.sound _ _ _ _ _ _ t choice run.scanned⟩
 
 /-- Change the same relocation in both views: Plan.scan visits atom

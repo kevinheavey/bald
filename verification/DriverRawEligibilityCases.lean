@@ -15,25 +15,29 @@ set_option maxHeartbeats 2000000
 
 abbrev pairPaths := ["a.o","b.o"]
 
+private theorem unmarkedInputs :
+    Unmarked PC.first ∧ Unmarked LinkShared.second ∧ Unmarked MissingPair.first := by
+  unfold Unmarked
+  rw [← PC.one_is, ← LinkShared.Run.two_is, ← MissingPair.one_is]
+  simp only [PC.one_bytes, LinkShared.Run.two_bytes, MissingPair.one_bytes]
+  decide +kernel
+
 theorem ordinaryScope {fs : Files} {xs : List String} (h : Scope fs xs) :
     xs = argv true pairPaths ∧ Ordinary fs pairPaths ∧ Extra fs pairPaths := by
   obtain ⟨words,raw,_⟩ := unified h
   refine ⟨words,⟨raw.domain,?_⟩,?_⟩
   · intro p mem b read
     simp only [pairPaths,List.mem_cons,List.not_mem_nil,or_false] at mem
-    have good : Unmarked PC.first ∧ Unmarked LinkShared.second ∧ Unmarked MissingPair.first := by
-      unfold Unmarked
-      decide +kernel
     obtain ⟨_,a,ha,rfl⟩ := h
     simp only [List.mem_cons,List.not_mem_nil,or_false] at ha
     rcases mem with rfl | rfl
     · cases Option.some.inj (show some a = some b from read)
       rcases ha with rfl | rfl | rfl
-      · exact good.1
-      · exact good.2.1
-      · exact good.2.2
+      · exact unmarkedInputs.1
+      · exact unmarkedInputs.2.1
+      · exact unmarkedInputs.2.2
     · cases Option.some.inj (show some LinkShared.second = some b from read)
-      exact good.2.1
+      exact unmarkedInputs.2.1
   · intro p other b read
     obtain ⟨_,a,_,rfl⟩ := h
     simp [pairPaths] at other
@@ -96,8 +100,7 @@ theorem repeatedInputs (n : Nat) (pos : 0 < n) (few : n ≤ 64) :
   · intro p mem b read
     rw [List.eq_of_mem_replicate mem] at read
     cases Option.some.inj (show some PC.first = some b from read)
-    unfold Unmarked
-    decide +kernel
+    exact unmarkedInputs.1
   · rw [images,List.map_replicate]; rfl
 
 #print axioms ordinaryScope
