@@ -29,6 +29,8 @@ pub struct PluginOptions<'a> {
     /// Whether plugin discovery may remember the installed compiler's
     /// answer: the link's cache setting (`--cache`, `BALD_CACHE`) is on.
     pub remember_discovery: bool,
+    /// Where a process started for one request reports ([`bald_env::isolated`]).
+    pub outcome: Option<&'a Path>,
 }
 pub struct PluginSetup<'link> {
     pub plugin: Host<'link>,
@@ -39,13 +41,13 @@ pub struct PluginSetup<'link> {
     pub gcc_wrapper: Option<GccLtoWrapper>,
 }
 /// Finish an assembly-only link when no IR survived archive selection.
-pub fn finish_empty_assembly(arguments: &[String]) -> Result<()> {
+pub fn finish_empty_assembly(arguments: &[String], outcome: Option<&Path>) -> Result<()> {
     if arguments.iter().any(|option| Control::is(option, &[Kind::EmitAsm])) {
         anyhow::ensure!(
             !bald_execution::embedded(),
             "LTO assembly output requires LinkOptions::with_isolated_linker for embedded linking"
         );
-        bald_env::isolated::complete()?;
+        bald_env::isolated::complete(outcome)?;
         std::process::exit(0);
     }
     Ok(())
@@ -205,8 +207,8 @@ fn load_plugin<'link>(
     }
     if config.lld
         && !gcc
-        && bald_lto_index::skipped::enabled(&options)
-        && bald_lto_index::skipped::empty_object_suffix(&options)
+        && bald_lto_assembly::skipped::enabled(&options)
+        && bald_lto_assembly::skipped::empty_object_suffix(&options)
     {
         // The host rewrites archive member names. With an empty OLD, LLVMgold
         // would also append NEW after their closing parenthesis; rewrite plain
@@ -221,9 +223,9 @@ fn load_plugin<'link>(
     if config.lld && !gcc && options.iter().any(|option| option == "emit-llvm") {
         options.push(Control::EmitLlvm.to_string());
     }
-    let output = direct_assembly_output(&mut options, raw, config.output, config.save_temps);
+    let output = direct_assembly_output(&mut options, raw, config);
     let mut index = if !gcc {
-        bald_lto_index::Plan::take(&plugin_path, &mut options, config.output, config.kind, wrap)
+        bald_lto_index::Plan::take(&plugin_path, &mut options, config.output, config.kind, wrap, config.outcome)
     } else {
         options.retain(|s| !Control::is(s, &[Kind::EmitIndexFiles, Kind::NativePrefix]));
         None
@@ -231,9 +233,18 @@ fn load_plugin<'link>(
     let assembly_output = index.as_mut().map(|plan| plan.prepare_assembly()).transpose()?.flatten();
     let output = assembly_output.as_deref().unwrap_or(output.as_ref());
     let fd_policy = if gcc { InputFdPolicy::ReleaseAfterClaim } else { InputFdPolicy::RetainThroughFinish };
-    let completes_on_exit = !gcc && index.is_none() && bald_lto_index::reports_on_exit(&options);
+    let completes_on_exit =
+        if !gcc && index.is_none() { bald_lto_index::reports_on_exit(&options, config.outcome) } else { None };
     let loaded = if index.as_ref().is_some_and(|plan| plan.compilation) {
-        Host::isolated(&plugin_path, &options, &output.display().to_string(), config.kind, wrap, session)
+        Host::isolated(
+            &plugin_path,
+            &options,
+            &output.display().to_string(),
+            config.kind,
+            wrap,
+            session,
+            config.outcome,
+        )
     } else {
         LtoPlugin::load(
             &plugin_path,
@@ -270,10 +281,9 @@ fn limit_jobs(options: &mut Vec<String>, threads: Option<usize>) {
 fn direct_assembly_output<'a>(
     options: &mut Vec<String>,
     raw: &[RawInput<'_>],
-    output: &'a Path,
-    save_temps: bool,
+    config: PluginOptions<'a>,
 ) -> std::borrow::Cow<'a, Path> {
-    bald_lto_assembly::direct_output(options, output, save_temps, || {
+    bald_lto_assembly::direct_output(options, config.output, config.save_temps, config.outcome.is_some(), || {
         raw.iter().all(|input| match input {
             RawInput::Lto(unit) => bald_llvm_irsymtab::bitstream::is_thin(unit.data).is_ok_and(|thin| !thin),
             RawInput::Object(_) | RawInput::Member(_) | RawInput::Dso(_) => true,

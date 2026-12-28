@@ -48,7 +48,7 @@ pub fn select_archive_ir<'link>(
         &raw,
         roots,
         plugin_path,
-        report.0 || roots.ld_lld && bald_lto_index::skipped::enabled(index_options),
+        report.0 || roots.ld_lld && bald_lto_assembly::skipped::enabled(index_options),
         globs,
     )?
     else {
@@ -76,15 +76,16 @@ pub fn select_archive_ir<'link>(
     for (order, &member) in selection.order.iter().enumerate() {
         extracted[member] = order as u32 + 1;
     }
-    let index_order = (!selection.order.is_empty() || roots.ld_lld && bald_lto_index::skipped::enabled(index_options))
-        .then(|| {
-            bald_link_lto_generated::index_order::ranks(
-                &raw,
-                &selection.load_at,
-                &extracted,
-                selection.load_order.as_deref(),
-            )
-        });
+    let index_order = (!selection.order.is_empty()
+        || roots.ld_lld && bald_lto_assembly::skipped::enabled(index_options))
+    .then(|| {
+        bald_link_lto_generated::index_order::ranks(
+            &raw,
+            &selection.load_at,
+            &extracted,
+            selection.load_order.as_deref(),
+        )
+    });
     let mut kept = Vec::with_capacity(raw.len());
     let mut kept_selection = ArchiveSelection {
         index_order: index_order.as_ref().map(|_| Vec::new()),
@@ -142,10 +143,10 @@ pub fn select_archive_ir<'link>(
         {
             pending_fat.push(bald_link_lto_fat::Pending { position: kept.len(), unit });
         } else {
-            if bald_lto_index::skipped::enabled(index_options)
+            if bald_lto_assembly::skipped::enabled(index_options)
                 && let RawInput::Lto(unit) = unit
             {
-                bald_lto_index::skipped::emit(
+                bald_lto_assembly::skipped::emit(
                     &module_name(unit.name, unit.archive_name_len, unit.archive_offset, roots.ld_lld),
                     index_options,
                     roots.ld_lld && unit.archive_name_len != 0,

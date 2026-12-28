@@ -2471,7 +2471,6 @@ dependencies = [
 name = "bald-env"
 version = "2.14.0"
 dependencies = [
- "bald-par",
  "windows-sys",
 ]
 

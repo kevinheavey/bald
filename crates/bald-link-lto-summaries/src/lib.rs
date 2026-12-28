@@ -50,8 +50,8 @@ pub fn claim<'link>(
     let storage = context.storage();
     let mut claims = Box::<Claims>::default();
     let mut names: FxHashMap<std::borrow::Cow<'_, str>, usize> = FxHashMap::default();
-    let index_options = (lld && bald_lto_index::skipped::enabled(index_options))
-        .then(|| (index_options, bald_lto_index::skipped::empty_object_suffix(index_options)));
+    let index_options = (lld && bald_lto_assembly::skipped::enabled(index_options))
+        .then(|| (index_options, bald_lto_assembly::skipped::empty_object_suffix(index_options)));
     for input in raw {
         let RawInput::Lto(unit) = input else { continue };
         let name = bald_link_lto_generated::index_order::next_claim_name(unit, &mut names, lld, index_options);

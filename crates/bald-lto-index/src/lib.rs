@@ -6,7 +6,6 @@ mod compile;
 pub mod host;
 #[cfg(unix)]
 mod remote;
-pub mod skipped;
 use anyhow::{Context, Result, bail, ensure};
 use bald_error::implementation::{integer_context as int_context, io_context as io_lit};
 use bald_llvm_irsymtab::bitstream::is_thin;
@@ -33,6 +32,8 @@ pub struct Plan<'link> {
     artifact: Artifact,
     completion: std::cell::RefCell<Option<bald_lto_assembly::Registration>>,
     staging: Option<tempfile::TempDir>,
+    /// Where a process started for one request reports ([`bald_env::isolated`]).
+    pub outcome: Option<PathBuf>,
     native: Option<(String, String)>,
     list: Option<PathBuf>,
     pub inputs: Vec<(usize, String, &'link [u8])>,
@@ -54,10 +55,10 @@ fn raw_output(option: &str) -> bool {
     matches!(option, "emit-asm" | "emit-llvm")
 }
 
-pub fn reports_on_exit(options: &[String]) -> bool {
-    bald_lto_assembly::STATUS_HOOK
-        && bald_env::isolated::active()
-        && options.iter().any(|option| index_only(option) || raw_output(option))
+/// The `outcome` that a plugin's exit reports to under these options.
+pub fn reports_on_exit(options: &[String], outcome: Option<&Path>) -> Option<PathBuf> {
+    let exits = bald_lto_assembly::STATUS_HOOK && options.iter().any(|option| index_only(option) || raw_output(option));
+    outcome.filter(|_| exits).map(Into::into)
 }
 
 impl<'link> Plan<'link> {
@@ -68,12 +69,13 @@ impl<'link> Plan<'link> {
         output: &Path,
         kind: OutputKind,
         wrap: &[String],
+        outcome: Option<&Path>,
     ) -> Option<Self> {
         let emit = options.iter().any(|s| Control::is(s, &[bald_lto_control::ControlKind::EmitIndexFiles]));
         let only = options.iter().any(|s| index_only(s));
         let artifact = Artifact::requested(options, only);
         let assembly = artifact.standalone();
-        let needs_worker = !bald_lto_assembly::STATUS_HOOK && bald_env::isolated::active();
+        let needs_worker = !bald_lto_assembly::STATUS_HOOK && outcome.is_some();
         let direct = artifact == Artifact::Default && options.iter().any(|s| raw_output(s));
         if direct && !needs_worker {
             options.retain(|s| !host_side(s));
@@ -125,6 +127,7 @@ impl<'link> Plan<'link> {
             artifact,
             completion: Default::default(),
             staging: None,
+            outcome: outcome.map(Into::into),
             native,
             list,
             inputs: Vec::new(),
@@ -170,14 +173,19 @@ impl<'link> Plan<'link> {
         if let Some(directory) = &self.staging {
             let prefix = directory.path().join("assembly");
             let completion = if self.artifact == Artifact::IndexedBitcode {
-                self.indexed()?.register(directory.path().to_owned(), prefix, self.output.clone().into())?
+                self.indexed()?.register(
+                    directory.path().to_owned(),
+                    prefix,
+                    self.output.clone().into(),
+                    self.outcome.clone(),
+                )?
             } else {
                 let publication = bald_lto_assembly::Publication {
                     directory: directory.path().to_owned(),
                     files: self.assembly_files(&prefix)?,
                     sidecars: self.saved_stages(&prefix),
                 };
-                bald_lto_assembly::register(publication)?
+                bald_lto_assembly::register(publication, self.outcome.clone())?
             };
             if let Some(completion) = completion {
                 *self.completion.borrow_mut() = Some(completion);

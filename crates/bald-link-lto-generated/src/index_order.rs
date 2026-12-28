@@ -163,7 +163,7 @@ pub fn next_claim_name<'link>(
     let mut base = bald_link_lto_plugin::module_name(unit.name, unit.archive_name_len, unit.archive_offset, lld);
     if let Some((options, plain)) = index_options
         && (plain || unit.archive_name_len != 0)
-        && let Some(replaced) = bald_lto_index::skipped::replace_object_suffix(&base, options)
+        && let Some(replaced) = bald_lto_assembly::skipped::replace_object_suffix(&base, options)
     {
         base = std::borrow::Cow::Owned(replaced);
     }

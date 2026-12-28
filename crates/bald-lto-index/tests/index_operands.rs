@@ -11,7 +11,7 @@ fn elf_preserves_index_list_operands_in_order_for_the_gold_plugin() {
         for second in lists {
             for kind in [OutputKind::Relocatable, OutputKind::Executable] {
                 let mut options = vec![first.into(), "bald-thinlto-emit-index-files".into(), second.into()];
-                let plan = Plan::take("LLVMgold.so", &mut options, Path::new("out"), kind, &[]);
+                let plan = Plan::take("LLVMgold.so", &mut options, Path::new("out"), kind, &[], None);
                 assert!(plan.is_none(), "ordinary index-only links delegate directly to the plugin");
                 assert_eq!(options, [first, second]);
             }

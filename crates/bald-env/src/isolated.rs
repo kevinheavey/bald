@@ -3,14 +3,13 @@ use crate::Var;
 use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 // Keeping the marker outside the linker arguments also makes an older child
 // reject the request instead of silently ignoring its format or worker limit.
 pub const HEADER: &str = "--bald-internal-link-v3";
 pub const RESULT_HEADER: &[u8] = b"bald-link-result\0";
-static RESULT_PATH: bald_par::Once<PathBuf> = bald_par::Once::new();
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -69,39 +68,29 @@ impl Request {
         if !result.is_absolute() {
             return None;
         }
-        let request = Self {
+        Some(Self {
             target,
             maximum: NonZeroUsize::new(maximum.parse().ok()?),
             program: crate::get(Var::InternalLinkProgram),
             result,
-        };
-        let _ = RESULT_PATH.set(request.result.clone());
-        Some(request)
+        })
     }
 }
 
-pub fn active() -> bool {
-    RESULT_PATH.get().is_some()
+/// The file that takes this process's outcome, if a request started it. A
+/// child of such a process inherits the variables, but not the header.
+pub fn outcome() -> Option<PathBuf> {
+    let request = Request::receive()?;
+    std::env::args_os().nth(1).is_some_and(|argument| argument == HEADER).then_some(request.result)
 }
 
-/// Recover the result destination for a startup failure before argv was loaded.
-#[cold]
-pub fn recover_for_error() {
-    if !active() && std::env::args_os().nth(1).is_some_and(|argument| argument == HEADER) {
-        let _ = Request::receive();
-    }
+/// Report success to `outcome`, if this process has one.
+pub fn complete(outcome: Option<&Path>) -> io::Result<()> {
+    outcome.map_or(Ok(()), |outcome| record(outcome, "ok", &[]))
 }
 
-pub fn complete() -> io::Result<()> {
-    if active() {
-        record("ok", &[])?;
-    }
-    Ok(())
-}
-
-pub fn record(kind: &str, message: &[u8]) -> io::Result<()> {
-    let path = RESULT_PATH.get().ok_or_else(|| io::Error::other("missing isolated link result destination"))?;
+pub fn record(outcome: &Path, kind: &str, message: &[u8]) -> io::Result<()> {
     let length = (message.len() as u64).to_le_bytes();
     let record = [RESULT_HEADER, kind.as_bytes(), b"\0", &length, message].concat();
-    std::fs::File::create_new(path)?.write_all(&record)
+    std::fs::File::create_new(outcome)?.write_all(&record)
 }

@@ -175,13 +175,13 @@ pub fn display_bytes(error: &Error) -> Option<Vec<u8>> {
 }
 
 /// Print a CLI failure, restoring native path bytes and preserving silent failures.
+/// A process started for one request writes it to its `outcome` instead.
 #[cold]
-pub fn report_as(name: &str, color: bool, error: &Error) {
+pub fn report_as(name: &str, color: bool, error: &Error, outcome: Option<&std::path::Path>) {
     use std::io::Write;
-    bald_env::isolated::recover_for_error();
-    if bald_env::isolated::active() {
+    if let Some(outcome) = outcome {
         let bytes = display_bytes(error).unwrap_or_else(|| format!("{error:#}").into_bytes());
-        if bald_env::isolated::record(error.kind().code(), &bald_input_file_name::restore(&bytes)).is_ok() {
+        if bald_env::isolated::record(outcome, error.kind().code(), &bald_input_file_name::restore(&bytes)).is_ok() {
             return;
         }
     }

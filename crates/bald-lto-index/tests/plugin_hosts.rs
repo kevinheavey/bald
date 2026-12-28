@@ -87,12 +87,13 @@ fn main() -> anyhow::Result<()> {
     }
     // There is one session at a time in this single-threaded driver.
     static SESSION: bald_par::Turnstile = bald_par::Turnstile::new();
-    let isolated =
-        |opts: &[String]| Host::isolated(plugin, opts, output, OutputKind::Executable, &[], Rc::new(SESSION.enter()));
+    let isolated = |opts: &[String]| {
+        Host::isolated(plugin, opts, output, OutputKind::Executable, &[], Rc::new(SESSION.enter()), None)
+    };
     let remote = compile(isolated(&[])?, &inputs)?;
     let local =
         LtoPlugin::load(plugin, &[], output, OutputKind::Executable, InputFdPolicy::RetainThroughFinish, &[], None)?;
-    assert!(compile(Host::local(plugin, local, false), &inputs)? == remote, "host code generation differs");
+    assert!(compile(Host::local(plugin, local, None), &inputs)? == remote, "host code generation differs");
     // Equality alone would miss the same wrong code from both hosts.
     let caller = dir.path().join("caller.c");
     fs::write(&caller, "int alpha(void), beta(void); int main(void) { return alpha() != 17 || beta() != 29; }")?;

@@ -12,7 +12,8 @@ pub fn configure_static_loader_guard() {
     });
 }
 
-pub type WasmLink = fn(&bald_par::Par, &[&str]) -> anyhow::Result<()>;
+/// The flag says whether the process was started for one request.
+pub type WasmLink = fn(&bald_par::Par, &[&str], bool) -> anyhow::Result<()>;
 
 pub fn main_with_version<const PE_FRONTEND: bool>(
     par: &bald_par::Par,
@@ -21,6 +22,8 @@ pub fn main_with_version<const PE_FRONTEND: bool>(
     wasm: Option<WasmLink>,
 ) {
     bald_args_spelling::program::set_cli_version(version);
+    let outcome = bald_env::isolated::outcome();
+    let outcome = outcome.as_deref();
     // Defaults with CLI equivalents are checked after parsing.
     let checked = bald_env::check_always()
         .map_err(|error| CliFailure::new(bald_error::message(ErrorKind::InvalidInvocation, error.to_string())));
@@ -30,8 +33,9 @@ pub fn main_with_version<const PE_FRONTEND: bool>(
     {
         verify::link_then_verify(&verifier);
     }
-    let result = checked.and_then(|()| run::<PE_FRONTEND>(par, link, wasm)).and_then(|completion| {
-        bald_env::isolated::complete().map_err(|error| CliFailure::categorized(ErrorKind::Environment, error))?;
+    let result = checked.and_then(|()| run::<PE_FRONTEND>(par, link, wasm, outcome)).and_then(|completion| {
+        bald_env::isolated::complete(outcome)
+            .map_err(|error| CliFailure::categorized(ErrorKind::Environment, error))?;
         Ok(completion)
     });
     let completion = match result {
@@ -49,7 +53,7 @@ pub fn main_with_version<const PE_FRONTEND: bool>(
             } else {
                 "bald"
             };
-            failure.report_as(name);
+            failure.report_as(name, outcome);
             std::process::exit(i32::from(failure.exit_code().get()));
         }
     };
@@ -70,6 +74,7 @@ fn run<const PE_FRONTEND: bool>(
     par: &bald_par::Par,
     link: impl Fn(&[&str], Invocation) -> Result<Completion, CliFailure>,
     wasm: Option<WasmLink>,
+    outcome: Option<&std::path::Path>,
 ) -> Result<Completion, CliFailure> {
     // Read while this process has one thread: see `umask`. Linux reads it
     // from /proc, when first needed.
@@ -142,7 +147,7 @@ fn run<const PE_FRONTEND: bool>(
                 anyhow::anyhow!("use bald-wasm to link WebAssembly inputs"),
             )
         })?;
-        let result = wasm(par, &argv);
+        let result = wasm(par, &argv, outcome.is_some());
         bald_output_stage::cleanup::wait_for_active_interrupt();
         result.map_err(|error| {
             CliFailure::categorized(ErrorKind::InvalidInvocation, error).with_frontend(
@@ -155,7 +160,8 @@ fn run<const PE_FRONTEND: bool>(
     }
     let invocation = Invocation::one_shot_process(timing_start)
         .with_program(arguments.program())
-        .with_target(isolated.map(|request| request.target));
+        .with_target(isolated.map(|request| request.target))
+        .with_outcome(outcome);
     let result = link(&argv, invocation);
     // An interrupted worker may still be unlinking staged outputs. Do not
     // report completion or discard its cleanup paths before it terminates us.

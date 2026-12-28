@@ -59,7 +59,9 @@ impl NativeBackend for Universal {
         Some(
             parsed
                 .and_then(|parsed| match parsed {
-                    Some(parsed) => bald_wasm_frontend::run_impl(par, argv, process, Some(parsed)),
+                    Some(parsed) => {
+                        bald_wasm_frontend::run_impl(par, argv, process, invocation.outcome().is_some(), Some(parsed))
+                    }
                     None => Ok(()),
                 })
                 .map(|()| Completion::default())

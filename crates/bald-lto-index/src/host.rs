@@ -5,7 +5,11 @@ use anyhow::Result;
 use bald_lto::{GeneratedInputs, LtoPlugin};
 use bald_lto_abi::{LocalHandle, OutputKind, PluginSym};
 use bald_lto_input_fd::module::Module;
-use std::{ffi::c_int, rc::Rc};
+use std::{
+    ffi::c_int,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 enum Kind<'a> {
     Local(Box<LtoPlugin<'a>>),
@@ -16,10 +20,11 @@ enum Kind<'a> {
 pub struct Host<'a> {
     kind: Kind<'a>,
     path: String,
-    completes_on_exit: bool,
+    /// Where to report if the plugin ends the process in success.
+    completes_on_exit: Option<PathBuf>,
 }
 impl<'a> Host<'a> {
-    pub fn local(path: &str, plugin: LtoPlugin<'a>, completes_on_exit: bool) -> Self {
+    pub fn local(path: &str, plugin: LtoPlugin<'a>, completes_on_exit: Option<PathBuf>) -> Self {
         Self { kind: Kind::Local(Box::new(plugin)), path: path.to_owned(), completes_on_exit }
     }
     pub fn path(&self) -> &str {
@@ -32,15 +37,16 @@ impl<'a> Host<'a> {
         kind: OutputKind,
         wrap: &[String],
         session: Rc<bald_par::Turn<'static>>,
+        outcome: Option<&Path>,
     ) -> Result<Self> {
         #[cfg(unix)]
         {
-            let remote = Remote::load(path, options, output, kind, wrap, session)?;
-            Ok(Self { kind: Kind::Isolated(Box::new(remote)), path: path.to_owned(), completes_on_exit: false })
+            let remote = Remote::load(path, options, output, kind, wrap, session, outcome)?;
+            Ok(Self { kind: Kind::Isolated(Box::new(remote)), path: path.to_owned(), completes_on_exit: None })
         }
         #[cfg(not(unix))]
         {
-            let _ = (path, options, output, kind, wrap, session);
+            let _ = (path, options, output, kind, wrap, session, outcome);
             anyhow::bail!("isolated GNU LTO plugins require Unix")
         }
     }
@@ -114,7 +120,7 @@ impl<'a> Host<'a> {
         }
     }
     pub fn finish(&mut self, resolutions: Vec<(usize, Vec<c_int>)>) -> Result<GeneratedInputs> {
-        let _completion = self.completes_on_exit.then(bald_lto_assembly::register_completion).transpose()?;
+        let _completion = self.completes_on_exit.clone().map(bald_lto_assembly::register_completion).transpose()?;
         match &mut self.kind {
             Kind::Local(plugin) => plugin.finish(resolutions),
             #[cfg(unix)]

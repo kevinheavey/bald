@@ -16,9 +16,6 @@ test-hooks = []
 # Parses the store selector for the mapped-commit fault injector.
 mapped-crash-test = []
 
-[dependencies]
-bald-par.workspace = true
-
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_Environment"] }
 

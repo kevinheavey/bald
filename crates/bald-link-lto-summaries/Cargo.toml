@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-lto-assembly.workspace = true
 bald-input-load.workspace = true
 bald-lto-input-fd.workspace = true
 anyhow.workspace = true
@@ -20,7 +21,6 @@ bald-link-lto-generated.workspace = true
 bald-link-lto-plugin.workspace = true
 bald-llvm-irsymtab.workspace = true
 bald-lto-abi.workspace = true
-bald-lto-index.workspace = true
 bald-lto-symbols.workspace = true
 
 [lints]

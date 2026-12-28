@@ -149,8 +149,8 @@ fn claim_inputs<'link: 'names, 'names>(
         }
     }
     let mut claim_names: FxHashMap<std::borrow::Cow<'_, str>, usize> = FxHashMap::default();
-    let index_options = (symbol_options.extraction.ld_lld && bald_lto_index::skipped::enabled(index_options))
-        .then(|| (index_options, bald_lto_index::skipped::empty_object_suffix(index_options)));
+    let index_options = (symbol_options.extraction.ld_lld && bald_lto_assembly::skipped::enabled(index_options))
+        .then(|| (index_options, bald_lto_assembly::skipped::empty_object_suffix(index_options)));
     let index_order = selection.and_then(|selection| selection.index_order.as_deref());
     let batch = plugins.len() == 1 && reconstructed.is_none() && plugins[0].plugin.is_isolated();
     let mut prepared = std::collections::VecDeque::new();
@@ -488,7 +488,7 @@ pub fn run<'link: 'options, 'options>(
         for setup in plugins {
             setup.plugin.cleanup()?;
         }
-        bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
+        bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments, options.plugin.outcome)?;
         reports::without_codegen(
             par,
             input_context,
@@ -762,7 +762,7 @@ pub fn run<'link: 'options, 'options>(
             && index.emit(&values)?
             && index.only
         {
-            bald_env::isolated::complete()?;
+            bald_env::isolated::complete(options.plugin.outcome)?;
             std::process::exit(0);
         }
         let shape = BackendShape { claimed_units: values.len(), claimed_bytes, has_regular };
@@ -773,7 +773,7 @@ pub fn run<'link: 'options, 'options>(
         if let Some(index) = &setup.index
             && index.finish_direct_output()?
         {
-            bald_env::isolated::complete()?;
+            bald_env::isolated::complete(options.plugin.outcome)?;
             std::process::exit(0);
         }
         if options.plugin.lld

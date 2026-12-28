@@ -27,6 +27,7 @@ pub fn prepare_link_expanded<'link>(
     timer: &mut Timer,
     (raw, input_positions): (Vec<input_types::RawInput<'link>>, &[u32]),
     layout_prepopulate: Option<LayoutPrepopulate>,
+    outcome: Option<&std::path::Path>,
 ) -> Result<PreparedLink<'link>> {
     if !args.elf.linking.ld_lld
         && args.elf.script.script_sections.as_ref().is_some_and(|script| {
@@ -262,6 +263,7 @@ pub fn prepare_link_expanded<'link>(
                             bald_env::cache(args.common.cache.as_deref(), false),
                             bald_env::CacheMode::Disabled
                         ),
+                        outcome,
                     },
                     symbols: lto::SymbolOptions {
                         duplicate_warnings: args.elf.linking.noinhibit_exec.then_some(diagnostics),
@@ -352,7 +354,7 @@ pub fn prepare_link_expanded<'link>(
             break result;
         }
     } else {
-        bald_link_lto_plugin::finish_empty_assembly(&args.elf.linking.plugin_opts)?;
+        bald_link_lto_plugin::finish_empty_assembly(&args.elf.linking.plugin_opts, outcome)?;
         lto::RunOutput {
             provenance: None,
             raw_inputs: raw,

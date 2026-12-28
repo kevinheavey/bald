@@ -3,6 +3,7 @@ use bald_error_core::ErrorKind;
 use bald_input_format::InputFormat;
 use bald_pool_policy::AutomaticRoute;
 use std::num::NonZeroU8;
+use std::path::Path;
 
 /// A failed link: the error to report and the status to exit with.
 pub struct CliFailure {
@@ -57,16 +58,16 @@ impl CliFailure {
     }
 
     /// Print the error to stderr, as the command line reports it.
-    pub fn report(&self) {
-        self.report_as("bald");
+    pub fn report(&self, outcome: Option<&Path>) {
+        self.report_as("bald", outcome);
     }
 
     /// Print each error of the failure (a blank line separates them) as a
     /// line starting `NAME: error: `; false if this process does not print.
     #[cold]
-    fn report_untagged(&self, name: &str, color: bool) -> bool {
+    fn report_untagged(&self, name: &str, color: bool, outcome: Option<&Path>) -> bool {
         use std::io::Write as _;
-        if bald_env::isolated::active() || bald_error::already_reported(&self.error) {
+        if outcome.is_some() || bald_error::already_reported(&self.error) {
             return false;
         }
         let bytes = bald_error::display_bytes(&self.error).unwrap_or_else(|| format!("{:#}", self.error).into_bytes());
@@ -89,11 +90,12 @@ impl CliFailure {
         true
     }
 
-    /// Print a cold CLI failure under the selected frontend's name.
-    pub fn report_as(&self, name: &str) {
+    /// Print a cold CLI failure under the selected frontend's name, or write it
+    /// to the `outcome` of a process started for one request.
+    pub fn report_as(&self, name: &str, outcome: Option<&Path>) {
         let color = self.color.unwrap_or(false);
-        if self.tagged || !self.report_untagged(name, color) {
-            bald_error::report_as(name, color, &self.error);
+        if self.tagged || !self.report_untagged(name, color, outcome) {
+            bald_error::report_as(name, color, &self.error, outcome);
         }
         if let Some(note) = self.note {
             if color {
@@ -119,6 +121,7 @@ pub struct Invocation<'program> {
     start: std::time::Instant,
     program: Option<&'program std::ffi::OsStr>,
     target: Option<InputFormat>,
+    outcome: Option<&'program Path>,
 }
 
 impl<'program> Invocation<'program> {
@@ -154,6 +157,15 @@ impl<'program> Invocation<'program> {
         self.target
     }
 
+    /// Where a process started for one request reports ([`bald_env::isolated`]).
+    pub fn with_outcome(self, outcome: Option<&'program Path>) -> Self {
+        Self { outcome, ..self }
+    }
+
+    pub fn outcome(self) -> Option<&'program Path> {
+        self.outcome
+    }
+
     pub fn is_one_shot(self) -> bool {
         self.one_shot
     }
@@ -167,7 +179,7 @@ impl<'program> Invocation<'program> {
     /// and CPU placement policy, leave its storage and worker pools to
     /// process exit, and end with a quick exit (`Completion`).
     pub fn one_shot_process(start: std::time::Instant) -> Self {
-        Self { one_shot: true, maximum: None, start, program: None, target: None }
+        Self { one_shot: true, maximum: None, start, program: None, target: None, outcome: None }
     }
 
     /// One of any number of links in this process, concurrent or in turn:
@@ -175,7 +187,14 @@ impl<'program> Invocation<'program> {
     /// and releases link-owned resources before returning. LLVM runtime images
     /// and their immutable backend-option registries may remain process-owned.
     pub fn embedded() -> Self {
-        Self { one_shot: false, maximum: None, start: std::time::Instant::now(), program: None, target: None }
+        Self {
+            one_shot: false,
+            maximum: None,
+            start: std::time::Instant::now(),
+            program: None,
+            target: None,
+            outcome: None,
+        }
     }
 }
 
@@ -219,6 +238,8 @@ pub struct LinkExecution<'a> {
     pub defer_pool: bool,
     pub input_estimate: Option<InputEstimate>,
     pub automatic_route: Option<AutomaticRoute>,
+    /// The [`Invocation::outcome`], for a plugin that ends the process.
+    pub outcome: Option<&'a Path>,
 }
 
 /// Formats handled after the WebAssembly handoff.

@@ -64,6 +64,8 @@ fn run(
 ) -> Result<Completion, CliFailure> {
     let one_shot = invocation.is_one_shot();
     let timing_start = invocation.start();
+    let outcome = invocation.outcome();
+    let reporter = bald_link_outcome::Reporter { color, outcome };
     let diagnostics = Diagnostics::default();
     let program = invocation.program();
     let llvm_elf_driver = program.is_some_and(bald_args_spelling::names_ld_lld);
@@ -289,7 +291,7 @@ fn run(
     let worth = parsed.common.inputs.len() >= 256
         || parsed.elf.linking.incremental
         || priced.is_some_and(|bytes| bytes >= WORKER_INPUT_BYTES);
-    let done = if parsed.common.fork && !bald_env::isolated::active() {
+    let done = if parsed.common.fork && outcome.is_none() {
         // On a quiet split-cache host, let the child inherit the parent's L3.
         #[cfg(target_os = "linux")]
         if tiny && bald_env::jobserver_auth().is_none() {
@@ -738,6 +740,7 @@ fn run(
             defer_pool,
             input_estimate,
             automatic_route,
+            outcome,
         };
         // GNU PE --noinhibit-exec permits output despite fatal warnings.
         // Normalize once before the backend borrows the shared command.
@@ -835,7 +838,7 @@ fn run(
                 let (committed, snapshot) = match committed {
                     Ok(committed) => committed,
                     Err((error, transaction)) => {
-                        bald_link_outcome::rollback_output_reporting(color, transaction);
+                        reporter.rollback_output(transaction);
                         bald_link_outcome::disown_failed_commit(cache_handles.commit());
                         return Err(error.into());
                     }
@@ -869,7 +872,7 @@ fn run(
                     !forked,
                     retain,
                 ) {
-                    bald_link_outcome::report_boundary_error(color, ErrorKind::InternalInvariant, error);
+                    reporter.boundary_error(ErrorKind::InternalInvariant, error);
                 } else if let (bald_env::CacheMode::Default, Some(bytes)) = (&cache_mode, measured_bytes)
                     && cache_handles.recorder().is_enabled()
                     && cache_handles.commit().read().loaded().is_none()
@@ -907,7 +910,7 @@ fn run(
                     !bald_special_output::input_is_output(&error)
                         && output_transaction.paths().iter().any(|path| path == &parsed.common.output)
                 });
-                bald_link_outcome::rollback_output_reporting(color, output_transaction);
+                reporter.rollback_output(output_transaction);
                 bald_link_outcome::disown_failed_commit(cache_handles.commit());
                 let dependencies = input_context.dependencies();
                 let report_transaction =
@@ -927,13 +930,11 @@ fn run(
                     if bald_special_output::input_is_output(side.as_ref()) {
                         return Err(bald_error::categorize(ErrorKind::InvalidInvocation, side).into());
                     }
-                    bald_link_outcome::report_boundary_error(color, ErrorKind::Environment, side);
-                    bald_link_outcome::rollback_output_reporting(color, report_transaction);
+                    reporter.boundary_error(ErrorKind::Environment, side);
+                    reporter.rollback_output(report_transaction);
                 } else {
                     match report_transaction.commit(par) {
-                        Err(failure) => {
-                            bald_link_outcome::report_boundary_error(color, ErrorKind::Environment, failure.error)
-                        }
+                        Err(failure) => reporter.boundary_error(ErrorKind::Environment, failure.error),
                         Ok(committed) => {
                             for path in committed.take_superseded() {
                                 bald_link_outcome::remove_file_after_success(&path);

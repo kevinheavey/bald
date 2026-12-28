@@ -16,7 +16,7 @@ fn link(dir: &Path, objects: &[PathBuf], args: &[&str]) -> PathBuf {
     args.extend(objects.iter().map(|path| path.to_str().unwrap().to_owned()));
     args.extend(["-o".into(), output.to_str().unwrap().into()]);
     bald_test_support_par::par(|par| {
-        bald_wasm_frontend::run_impl(par, &args.iter().map(String::as_str).collect::<Vec<_>>(), false, None)
+        bald_wasm_frontend::run_impl(par, &args.iter().map(String::as_str).collect::<Vec<_>>(), false, false, None)
     })
     .unwrap();
     output

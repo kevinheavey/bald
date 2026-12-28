@@ -24,22 +24,22 @@ pub fn fuzz_input(bytes: &[u8]) {
 }
 
 /// Link once, leaving LLVM graphs and worker pools to process exit.
-pub fn run_one_shot(par: &bald_par::Par, args: &[&str]) -> Result<()> {
-    run_impl(par, args, true, None)
+pub fn run_one_shot(par: &bald_par::Par, args: &[&str], isolated: bool) -> Result<()> {
+    run_impl(par, args, true, isolated, None)
 }
 
+/// `process` is a process of its own for this link, and `isolated` one that a
+/// caller started and waits for: it does not fork.
 pub fn run_impl(
     par: &bald_par::Par,
     args: &[&str],
     process: bool,
+    isolated: bool,
     parsed: Option<(bald_wasm_options::Options, bald_args_diagnostics::Diagnostics)>,
 ) -> Result<()> {
     bald_env::check_always().with_kind(ErrorKind::InvalidInvocation)?;
-    let parsed = match parsed {
-        Some(parsed) => Some(parsed),
-        None => bald_wasm_args::parse_link(args, process).with_kind(ErrorKind::InvalidInvocation)?,
-    };
-    let Some((mut opts, diagnostics)) = parsed else { return Ok(()) };
+    let parsed = parsed.map_or_else(|| bald_wasm_args::parse_link(args, process), |parsed| Ok(Some(parsed)));
+    let Some((mut opts, diagnostics)) = parsed.with_kind(ErrorKind::InvalidInvocation)? else { return Ok(()) };
     let workers =
         bald_env::link_workers(opts.cache.is_some(), opts.threads.is_some(), opts.lto_adapter.helper.is_some())
             .with_kind(ErrorKind::InvalidInvocation)?;
@@ -52,7 +52,7 @@ pub fn run_impl(
     let mut lock = recording.then(|| bald_wasm_cache_policy::recording_lock(&opts.module.output)).flatten();
     let early =
         process && bald_subprocess::early_exit_worth(&opts.module.output, opts.inputs.iter().map(|(p, _)| p.as_path()));
-    let done = ((recording || early) && !opts.no_fork && !bald_env::isolated::active())
+    let done = ((recording || early) && !opts.no_fork && !isolated)
         .then(|| bald_subprocess::fork_early_exit_closing(&opts.module.output, &mut lock))
         .flatten();
     // In a build, workers past the recipe's own slot wait for capacity.

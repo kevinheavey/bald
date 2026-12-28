@@ -6122,7 +6122,6 @@ dependencies = [
 name = "bald-env"
 version = "2.14.0"
 dependencies = [
- "bald-par",
  "windows-sys",
 ]
 
@@ -11971,7 +11970,6 @@ dependencies = [
  "bald-lto-assembly",
  "bald-lto-comdat",
  "bald-lto-extraction-history",
- "bald-lto-index",
  "bald-lto-initial-bindings",
  "bald-lto-input-fd",
  "bald-lto-rescan",
@@ -12025,7 +12023,7 @@ dependencies = [
  "bald-llvm-irsymtab",
  "bald-lto",
  "bald-lto-abi",
- "bald-lto-index",
+ "bald-lto-assembly",
  "bald-lto-resolution",
  "bald-lto-wrap",
  "bald-par",
@@ -12098,9 +12096,9 @@ dependencies = [
  "bald-link-lto-generated",
  "bald-link-lto-plugin",
  "bald-lto-abi",
+ "bald-lto-assembly",
  "bald-lto-comdat",
  "bald-lto-extraction-history",
- "bald-lto-index",
  "bald-lto-resolution",
  "bald-lto-symbols",
  "bald-par",
@@ -12123,7 +12121,7 @@ dependencies = [
  "bald-link-lto-plugin",
  "bald-llvm-irsymtab",
  "bald-lto-abi",
- "bald-lto-index",
+ "bald-lto-assembly",
  "bald-lto-input-fd",
  "bald-lto-symbols",
  "rustc-hash",

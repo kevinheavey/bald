@@ -102,7 +102,7 @@ fn link(dir: &Path, args: &[&str], option: Option<&str>) -> anyhow::Result<Vec<u
     let options: Vec<String> = option.into_iter().flat_map(each).collect();
     let mut args = [args, &["--no-warnings", "-o", output.to_str().unwrap()]].concat();
     args.extend(options.iter().map(String::as_str));
-    bald_test_support_par::par(|par| bald_wasm_frontend::run_impl(par, &args, false, None))?;
+    bald_test_support_par::par(|par| bald_wasm_frontend::run_impl(par, &args, false, false, None))?;
     Ok(std::fs::read(&output)?)
 }
 

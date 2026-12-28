@@ -29,6 +29,7 @@ pub struct Remote {
     pub preserve: bool,
     pub section_policy: bool,
     offers: usize,
+    outcome: Option<std::path::PathBuf>,
     _session: Rc<bald_par::Turn<'static>>,
 }
 impl Remote {
@@ -39,6 +40,7 @@ impl Remote {
         kind: OutputKind,
         wrap: &[String],
         session: Rc<bald_par::Turn<'static>>,
+        outcome: Option<&std::path::Path>,
     ) -> Result<Self> {
         // A private socket on stdin leaves plugin stdout/stderr untouched.
         let (child, input) = bald_lto_process::spawn(WORKER)?;
@@ -52,6 +54,7 @@ impl Remote {
             preserve: false,
             section_policy: false,
             offers: 0,
+            outcome: outcome.map(Into::into),
             _session: session,
         };
         let io = remote.channel.as_mut().unwrap();
@@ -85,7 +88,7 @@ impl Remote {
         match self.child.wait() {
             Ok(status) if status.success() => {
                 // The plugin ended the link (LLVMgold under `disable-output`), as it would end GNU ld.
-                let _ = bald_env::isolated::complete();
+                let _ = bald_env::isolated::complete(self.outcome.as_deref());
                 std::process::exit(0)
             }
             Ok(status) => error.context(format!("the LTO plugin host exited ({status}) before answering")),

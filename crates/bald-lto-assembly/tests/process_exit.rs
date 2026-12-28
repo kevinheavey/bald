@@ -11,13 +11,12 @@ fn exit_hook_child() {
     let case = std::env::var("BALD_ASM_TEST_CASE").unwrap();
     let files =
         vec![(root.join("staging/new.s"), root.join("old.s")), (root.join("staging/second.s"), root.join("second.s"))];
-    let completion = register(Publication {
+    let publication = Publication {
         directory: root.join("staging"),
         files,
         sidecars: Some((root.join("staging/stages"), root.join("output"))),
-    })
-    .unwrap()
-    .unwrap();
+    };
+    let completion = register(publication, None).unwrap().unwrap();
     if case == "cancel" {
         drop(completion);
     }

@@ -406,6 +406,7 @@ fn link_expanded<'link>(
             timer,
             inputs,
             layout_prepopulate,
+            driver.execution.outcome,
         )?;
         prepared.debug_inputs = debug_inputs;
         prepared.write_workers = write_workers;

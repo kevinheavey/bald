@@ -1,6 +1,7 @@
 //! Publish LLVMgold's assembly after its successful, process-ending callback.
 pub mod combined;
 pub mod saved;
+pub mod skipped;
 use anyhow::{Context, Result};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use bald_error::implementation::io_context as io_lit;
@@ -183,8 +184,14 @@ pub enum IndexedBitcode {
 }
 
 impl IndexedBitcode {
-    pub fn register(self, directory: PathBuf, prefix: PathBuf, target: PathBuf) -> Result<Option<Registration>> {
-        register_exit(Some((directory, Output::Indexed(self, prefix, target))))
+    pub fn register(
+        self,
+        directory: PathBuf,
+        prefix: PathBuf,
+        target: PathBuf,
+        outcome: Option<PathBuf>,
+    ) -> Result<Option<Registration>> {
+        register_exit(Some((directory, Output::Indexed(self, prefix, target))), outcome)
     }
 
     pub fn publish(self, prefix: PathBuf, target: PathBuf) -> Result<()> {
@@ -228,24 +235,26 @@ impl Output {
     }
 }
 
-/// Publish staged files before reporting a successful one-shot LLVMgold exit.
-pub fn register(mut publication: Publication) -> Result<Option<Registration>> {
-    register_exit(Some((std::mem::take(&mut publication.directory), Output::Files(publication))))
+/// Publish staged files before reporting a successful one-shot LLVMgold exit
+/// to `outcome` ([`bald_env::isolated`]).
+pub fn register(mut publication: Publication, outcome: Option<PathBuf>) -> Result<Option<Registration>> {
+    register_exit(Some((std::mem::take(&mut publication.directory), Output::Files(publication))), outcome)
 }
 
 /// Report a successful one-shot LLVMgold exit that publishes its own files.
-pub fn register_completion() -> Result<Option<Registration>> {
-    register_exit(None)
+pub fn register_completion(outcome: PathBuf) -> Result<Option<Registration>> {
+    register_exit(None, Some(outcome))
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn register_exit(publication: Option<(PathBuf, Output)>) -> Result<Option<Registration>> {
+fn register_exit(publication: Option<(PathBuf, Output)>, outcome: Option<PathBuf>) -> Result<Option<Registration>> {
     use std::ffi::{c_int, c_void};
     unsafe extern "C" {
         fn on_exit(callback: unsafe extern "C" fn(c_int, *mut c_void), argument: *mut c_void) -> c_int;
     }
     struct Completion {
         publication: Option<(PathBuf, Output)>,
+        outcome: Option<PathBuf>,
         active: Arc<AtomicBool>,
     }
     unsafe extern "C" fn complete(status: c_int, argument: *mut c_void) {
@@ -259,7 +268,7 @@ fn register_exit(publication: Option<(PathBuf, Output)>) -> Result<Option<Regist
                 result?;
             }
             if finished {
-                bald_env::isolated::complete()?;
+                bald_env::isolated::complete(completion.outcome.as_deref())?;
             }
             Ok::<_, anyhow::Error>(())
         });
@@ -279,7 +288,7 @@ fn register_exit(publication: Option<(PathBuf, Output)>) -> Result<Option<Regist
         bald_process_lifetime::unix::stage_directory(directory.clone());
     }
     let active = Arc::new(AtomicBool::new(true));
-    let argument = Box::into_raw(Box::new(Completion { publication, active: active.clone() }));
+    let argument = Box::into_raw(Box::new(Completion { publication, outcome, active: active.clone() }));
     // SAFETY: glibc retains the owned context until complete receives it once.
     let status = unsafe { on_exit(complete, argument.cast()) };
     if status != 0 {
@@ -294,7 +303,7 @@ fn register_exit(publication: Option<(PathBuf, Output)>) -> Result<Option<Regist
 
 /// Other hosts retain the isolated worker compatibility path.
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
-fn register_exit(_publication: Option<(PathBuf, Output)>) -> Result<Option<Registration>> {
+fn register_exit(_publication: Option<(PathBuf, Output)>, _outcome: Option<PathBuf>) -> Result<Option<Registration>> {
     Ok(None)
 }
 
@@ -303,10 +312,11 @@ pub fn direct_output<'a>(
     options: &mut Vec<String>,
     output: &'a std::path::Path,
     save_temps: bool,
+    isolated: bool,
     full_lto: impl FnOnce() -> bool,
 ) -> std::borrow::Cow<'a, std::path::Path> {
     if options.iter().any(|option| Control::is(option, &[bald_lto_control::ControlKind::EmitAsm]))
-        && (STATUS_HOOK || !bald_env::isolated::active())
+        && (STATUS_HOOK || !isolated)
         && !save_temps
         && !options.iter().any(|option| {
             option.starts_with("thinlto-index-only")
@@ -338,7 +348,7 @@ mod tests {
         if std::env::args_os().next().is_some_and(|arg| arg == CHILD) {
             let directory = tempfile::tempdir().unwrap().keep();
             let empty = Publication { directory, files: Vec::new(), sidecars: None };
-            let _active = super::register(empty).unwrap().unwrap();
+            let _active = super::register(empty, None).unwrap().unwrap();
             // Model a plugin calling exit while the registration is live.
             std::process::exit(0);
         }
@@ -359,7 +369,7 @@ mod tests {
         const CHILD: &str = "BALD_TEST_ABANDONED_DIRECTORY";
         if let Some(directory) = std::env::var_os(CHILD) {
             let staged = Publication { directory: directory.into(), files: Vec::new(), sidecars: None };
-            let _active = super::register(staged).unwrap().unwrap();
+            let _active = super::register(staged, None).unwrap().unwrap();
             bald_process_lifetime::unix::abandon(3);
         }
         let directory = tempfile::tempdir().unwrap();

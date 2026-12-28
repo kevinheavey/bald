@@ -107,7 +107,15 @@ impl OwnCache {
         // Its objects and its memory go before the next one fills.
         let _ = host.cleanup();
         let options: Vec<_> = plan.options.iter().filter(|option| cached || !names_cache(option)).cloned().collect();
-        *host = Host::isolated(&plan.plugin, &options, &plan.output, plan.kind, &plan.wrap, self.session.clone())?;
+        *host = Host::isolated(
+            &plan.plugin,
+            &options,
+            &plan.output,
+            plan.kind,
+            &plan.wrap,
+            self.session.clone(),
+            plan.outcome.as_deref(),
+        )?;
         let inputs: Vec<_> = plan.inputs.iter().map(|(_, name, data)| (name.as_str(), *data)).collect();
         let claimed = host.claim_many(&inputs)?;
         let handles: FxHashMap<_, _> =

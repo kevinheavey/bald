@@ -162,9 +162,23 @@ pub enum Retention {
     Deferred(Box<Deferred>),
 }
 
-pub fn rollback_output_reporting(color: bool, transaction: OutputTransaction) {
-    if let Err(error) = transaction.rollback() {
-        report_boundary_error(color, ErrorKind::Environment, error.context("cannot clean up failed output"));
+/// Prints what fails beside the link, or writes it to the `outcome` of a
+/// process started for one request.
+#[derive(Clone, Copy)]
+pub struct Reporter<'a> {
+    pub color: bool,
+    pub outcome: Option<&'a std::path::Path>,
+}
+
+impl Reporter<'_> {
+    pub fn rollback_output(self, transaction: OutputTransaction) {
+        if let Err(error) = transaction.rollback() {
+            self.boundary_error(ErrorKind::Environment, error.context("cannot clean up failed output"));
+        }
+    }
+
+    pub fn boundary_error(self, default_kind: ErrorKind, error: impl Into<anyhow::Error>) {
+        CliFailure::categorized(default_kind, error).with_color(self.color).report(self.outcome);
     }
 }
 
@@ -174,10 +188,6 @@ pub fn disown_failed_commit(cache: bald_input_cache_state::CacheCommit<'_>) {
     if bald_input_cache_state::fast_relink_committed(cache.read()) {
         bald_input_cache_store::disown_output_best_effort(cache);
     }
-}
-
-pub fn report_boundary_error(color: bool, default_kind: ErrorKind, error: impl Into<anyhow::Error>) {
-    CliFailure::categorized(default_kind, error).with_color(color).report();
 }
 
 /// Successful forked links reach this point after stdout/stderr and the

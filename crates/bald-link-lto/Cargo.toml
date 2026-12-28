@@ -26,7 +26,6 @@ bald-link-lto-generated.workspace = true
 bald-resolve-extract-globs.workspace = true
 bald-args-diagnostics.workspace = true
 bald-lto-extraction-history.workspace = true
-bald-lto-index.workspace = true
 bald-input-file-name.workspace = true
 bald-script-name.workspace = true
 bald-lto-comdat.workspace = true
