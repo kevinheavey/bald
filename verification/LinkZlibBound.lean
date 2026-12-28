@@ -18,8 +18,9 @@ def Within {α : Type} (b : ByteArray) (n : Nat) (m : Read α) (w : α → Nat) 
 
 variable {α β : Type} {b : ByteArray} {n : Nat}
 
-theorem Within.bind {m : Read α} {f : α → Read β} {w : α → Nat} {u : β → Nat} (first : Within b n m w)
-    (rest : ∀ v, Within b (w v) (f v) u) : Within b n (m >>= f) u := by
+/-- The same as `bind`, for a rest that needs to know where its value came from. -/
+theorem Within.next {m : Read α} {f : α → Read β} {w : α → Nat} {u : β → Nat} (first : Within b n m w)
+    (rest : ∀ v, (∃ s s', m s = .ok (v,s')) → Within b (w v) (f v) u) : Within b n (m >>= f) u := by
   intro s v s' good run
   change (m s >>= fun p => f p.1 p.2) = _ at run
   cases step : m s with
@@ -28,13 +29,17 @@ theorem Within.bind {m : Read α} {f : α → Read β} {w : α → Nat} {u : β 
     obtain ⟨a,t⟩ := p
     rw [step] at run
     obtain ⟨mid,one⟩ := first _ _ _ good step
-    obtain ⟨last,two⟩ := rest a _ _ _ mid run
+    obtain ⟨last,two⟩ := rest a ⟨_,_,step⟩ _ _ _ mid run
     exact ⟨last,by omega⟩
+
+theorem Within.bind {m : Read α} {f : α → Read β} {w : α → Nat} {u : β → Nat} (first : Within b n m w)
+    (rest : ∀ v, Within b (w v) (f v) u) : Within b n (m >>= f) u := by
+  exact first.next fun v _ => rest v
 
 theorem Within.pure {v : α} {w : α → Nat} (h : w v ≤ n) : Within b n (pure v) w := by
   intro s v' s' good run
   cases run
-  exact ⟨good,by omega⟩
+  exact ⟨good,Nat.add_le_add_right h _⟩
 
 theorem Within.throw {e : String} {w : α → Nat} : Within b n (throw e) w := by
   intro s v' s' good run
@@ -49,12 +54,12 @@ theorem Within.lift {m : ResultOf α} {w : α → Nat} (h : ∀ v, m = .ok v →
   change (m >>= fun a => Except.ok (a,s)) = _ at run
   cases m with
   | error e => cases run
-  | ok a => cases run; exact ⟨good,by have := h _ rfl; omega⟩
+  | ok a => cases run; exact ⟨good,Nat.add_le_add_right (h _ rfl) _⟩
 
 theorem Within.less {m : Read α} {w u : α → Nat} (h : Within b n m w) (le : ∀ v, u v ≤ w v) : Within b n m u := by
   intro s v s' good run
   obtain ⟨good',cost⟩ := h _ _ _ good run
-  exact ⟨good',by have := le v; omega⟩
+  exact ⟨good',Nat.le_trans (Nat.add_le_add_right (le v) _) cost⟩
 
 /-- The end of one round. -/
 def after (w : β → Nat) : ForInStep β → Nat
@@ -103,26 +108,30 @@ theorem refilled {k : UInt64} (small : k.toNat ≤ 16) (l : List Nat) {s t : Bit
       by_cases more : s.pos < b.size
       · rw [dite_eq_left more] at run
         have less := UInt64.lt_iff_toNat_lt.mp less
+        have count := Nat.lt_of_lt_of_le less small
         have sum : (s.count + 8).toNat = s.count.toNat + 8 := by
           rw [UInt64.toNat_add]
-          exact Nat.mod_eq_of_lt (by simp; omega)
-        obtain ⟨inside,held,few⟩ := good
-        obtain ⟨same_,good,all,grow,enough⟩ := ih (s := ⟨s.pos+1,_,s.count+8⟩) ⟨more,by dsimp only; omega,by dsimp only; omega⟩ run
-        dsimp only at grow
-        refine ⟨same_,good,?_,by omega,?_⟩
+          exact Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_right count 8) (by decide))
+        have held : (s.count + 8).toNat ≤ 8*(s.pos+1) := by
+          rw [sum, Nat.mul_succ]
+          exact Nat.add_le_add_right good.held _
+        have few : (s.count + 8).toNat ≤ 40 := by rw [sum]; omega
+        obtain ⟨same_,good,all,grow,enough⟩ := ih (s := ⟨s.pos+1,_,s.count+8⟩) ⟨more,held,few⟩ run
+        dsimp only at grow enough
+        rw [sum] at grow enough
+        refine ⟨same_,good,?_,Nat.le_trans (Nat.le_add_right _ _) grow,?_⟩
         · rw [all]
           unfold used
           dsimp only
-          omega
-        · dsimp only at enough
-          rw [List.length_cons]
-          omega
+          rw [sum, Nat.mul_succ, Nat.add_sub_add_right]
+        · rw [List.length_cons, Nat.mul_succ, Nat.add_comm (8*l.length), ← Nat.add_assoc]
+          exact enough
       · rw [dite_eq_right more] at run
         cases run
     · rw [ite_eq_right less] at run
       obtain ⟨same_,good,all,grow,_⟩ := ih good run
       have enough : k.toNat ≤ s.count.toNat := by simpa [UInt64.lt_iff_toNat_lt] using less
-      exact ⟨same_,good,all,grow,.inl (by omega)⟩
+      exact ⟨same_,good,all,grow,.inl (Nat.le_trans enough grow)⟩
 
 theorem bits_within {k : UInt64} (small : k.toNat ≤ 16) :
     Within b n (bits b k) fun _ => n + 129*k.toNat := by
@@ -134,9 +143,14 @@ theorem bits_within {k : UInt64} (small : k.toNat ≤ 16) :
     subst e
     have sub : (t.count - k).toNat = t.count.toNat - k.toNat := UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr enough)
     obtain ⟨inside,held,few⟩ := good
-    refine ⟨⟨inside,by dsimp only; omega,by dsimp only; omega⟩,?_⟩
-    unfold used at *
+    have le : (t.count - k).toNat ≤ t.count.toNat := sub ▸ Nat.sub_le _ _
+    refine ⟨⟨inside,Nat.le_trans le held,Nat.le_trans le few⟩,?_⟩
+    rw [← all, Nat.add_assoc, ← Nat.mul_add]
+    apply Nat.add_le_add_left
+    apply Nat.mul_le_mul_left
+    unfold used
     dsimp only
+    rw [sub]
     omega
   change (if s.count < k then _ else _ : Read UInt64) s = _ at run
   by_cases less : s.count < k
@@ -167,13 +181,13 @@ theorem bit_within : Within b n (bits b 1) fun _ => n + 129 := bits_within (k :=
 /-- The number has as many bits as were asked for. -/
 theorem bits_small {k : UInt64} (small : k.toNat ≤ 16) {s v s'} (run : bits b k s = .ok (v,s')) : v.toNat < 2^k.toNat := by
   have mask (x : UInt64) : (x &&& ((1 <<< k)-1)).toNat < 2^k.toNat := by
-    have pow : 2^k.toNat ≤ 2^16 := Nat.pow_le_pow_right (by omega) small
+    have pow : 2^k.toNat ≤ 2^16 := Nat.pow_le_pow_right (by decide) small
     have pos : 0 < 2^k.toNat := Nat.two_pow_pos _
     have one : (1 <<< k : UInt64).toNat = 2^k.toNat := by
-      rw [UInt64.toNat_shiftLeft,Nat.mod_eq_of_lt (a := k.toNat) (by omega),UInt64.toNat_one,Nat.one_shiftLeft]
-      exact Nat.mod_eq_of_lt (by omega)
-    rw [UInt64.toNat_and,UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [one]; simp; omega)),one]
-    exact Nat.lt_of_le_of_lt Nat.and_le_right (by simp; omega)
+      rw [UInt64.toNat_shiftLeft,Nat.mod_eq_of_lt (a := k.toNat) (Nat.lt_of_le_of_lt small (by decide)),UInt64.toNat_one,Nat.one_shiftLeft]
+      exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt pow (by decide))
+    rw [UInt64.toNat_and,UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [one,UInt64.toNat_one]; exact pos)),one]
+    exact Nat.lt_of_le_of_lt Nat.and_le_right (Nat.sub_lt pos (by decide))
   unfold bits at run
   change (if s.count < k then _ else _ : Read UInt64) s = _ at run
   by_cases less : s.count < k
@@ -186,20 +200,6 @@ theorem bits_small {k : UInt64} (small : k.toNat ≤ 16) {s v s'} (run : bits b 
   · rw [ite_eq_right less] at run
     cases run
     exact mask _
-
-/-- The same as `bind`, for a rest that needs to know where its value came from. -/
-theorem Within.next {m : Read α} {f : α → Read β} {w : α → Nat} {u : β → Nat} (first : Within b n m w)
-    (rest : ∀ v, (∃ s s', m s = .ok (v,s')) → Within b (w v) (f v) u) : Within b n (m >>= f) u := by
-  intro s v s' good run
-  change (m s >>= fun p => f p.1 p.2) = _ at run
-  cases step : m s with
-  | error e => rw [step] at run; cases run
-  | ok p =>
-    obtain ⟨a,t⟩ := p
-    rw [step] at run
-    obtain ⟨mid,one⟩ := first _ _ _ good step
-    obtain ⟨last,two⟩ := rest a ⟨_,_,step⟩ _ _ _ mid run
-    exact ⟨last,by omega⟩
 
 theorem Within.first {l : List α} {a : α} {init : β} {f : α → β → Read (ForInStep β)} {w : β → Nat} (one : Within b n (f a init) (after w))
     (h : ∀ a v, Within b (w v) (f a v) (after w)) : Within b n (forIn (a :: l) init f) w := by
@@ -223,14 +223,17 @@ theorem symbol_within {c : Code} : Within b n (symbol b c) fun _ => n + 129 := b
 /-- The longest match has 258 bytes. -/
 theorem lengths_small {i base : Nat} (h : lengthBase[i]? = some base) : lengthBits[i]!.toUInt64.toNat ≤ 5 ∧ base + 2^lengthBits[i]!.toUInt64.toNat ≤ 259 := by
   obtain ⟨lt,rfl⟩ := Array.getElem?_eq_some_iff.mp h
-  have all : ∀ i : Fin 29, lengthBits[i.val]!.toUInt64.toNat ≤ 5 ∧ lengthBase[i.val]! + 2^lengthBits[i.val]!.toUInt64.toNat ≤ 259 := by decide
-  have := all ⟨i,lt⟩
+  have all : ∀ j : Fin 29, lengthBits[j.val]! ≤ 5 ∧ lengthBase[j.val]! + 2^lengthBits[j.val]! ≤ 259 := by decide
+  have this := all ⟨i,lt⟩
+  have e : lengthBits[i]!.toUInt64.toNat = lengthBits[i]! :=
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt this.1 (by decide))
+  rw [e]
   rwa [getElem!_pos lengthBase i lt] at this
 
 theorem distances_small {i base : Nat} (h : distanceBase[i]? = some base) : distanceBits[i]!.toUInt64.toNat ≤ 16 := by
   obtain ⟨lt,_⟩ := Array.getElem?_eq_some_iff.mp h
-  have all : ∀ i : Fin 30, distanceBits[i.val]!.toUInt64.toNat ≤ 16 := by decide
-  exact all ⟨i,lt⟩
+  have all : ∀ j : Fin 30, distanceBits[j.val]! ≤ 16 := by decide
+  exact Nat.le_trans (Nat.mod_le _ _) (all ⟨i,lt⟩)
 
 /-- A loop that only pushes bytes. -/
 theorem push_within {l : List Nat} {out : ByteArray} {g : ByteArray → UInt8} :
@@ -359,8 +362,8 @@ theorem blocks_within {limit} : Within b 0 (blocks b limit) ByteArray.size := by
     · rename_i e; exact .pure (by unfold output; rw [e,Option.getD_some]; omega)
     · exact .throw
 
-/-- A stream that expands to `size` bytes has at least one byte for every 1032 of them. -/
-theorem inflate_bound {size : Nat} {out : ByteArray} (h : inflate b size = .ok out) : size ≤ 1032*b.size := by
+private theorem inflate_spec {size : Nat} {out : ByteArray} (h : inflate b size = .ok out) :
+    out.size = size ∧ size ≤ 1032*b.size := by
   unfold inflate at h
   cases head : need _ "unsupported zlib header" with
   | error e => rw [head] at h; cases h
@@ -381,30 +384,6 @@ theorem inflate_bound {size : Nat} {out : ByteArray} (h : inflate b size = .ok o
       cases same_ : need (o.size == size && decide (s.pos-(s.count/8).toNat+4 ≤ b.size)) "wrong decompressed size" with
       | error e => rw [same_] at h; cases h
       | ok u =>
-        have is : o.size = size := by
-          refine Decidable.byContradiction fun no => ?_
-          simp [need,no] at same_
-        unfold used at cost
-        simp at cost
-        omega
-
-/-- The stream expands to as many bytes as it should. -/
-theorem inflate_size {size : Nat} {out : ByteArray} (h : inflate b size = .ok out) : out.size = size := by
-  unfold inflate at h
-  cases head : need _ "unsupported zlib header" with
-  | error e => rw [head] at h; cases h
-  | ok u =>
-    rw [head] at h
-    change (blocks b size ⟨2,0,0⟩ >>= _) = _ at h
-    cases run : blocks b size ⟨2,0,0⟩ with
-    | error e => rw [run] at h; cases h
-    | ok p =>
-      obtain ⟨o,s⟩ := p
-      rw [run] at h
-      change (need _ "wrong decompressed size" >>= _) = _ at h
-      cases same_ : need (o.size == size && decide (s.pos-(s.count/8).toNat+4 ≤ b.size)) "wrong decompressed size" with
-      | error e => rw [same_] at h; cases h
-      | ok u =>
         rw [same_] at h
         change (need _ "wrong Adler-32 checksum" >>= _) = _ at h
         cases sum : need _ "wrong Adler-32 checksum" with
@@ -412,8 +391,18 @@ theorem inflate_size {size : Nat} {out : ByteArray} (h : inflate b size = .ok ou
         | ok u =>
           rw [sum] at h
           cases h
-          refine Decidable.byContradiction fun no => ?_
-          simp [need,no] at same_
+          simp [need] at same_
+          refine ⟨same_.1,?_⟩
+          simp [used] at cost
+          omega
+
+/-- A stream that expands to `size` bytes has at least one byte for every 1032 of them. -/
+theorem inflate_bound {size : Nat} {out : ByteArray} (h : inflate b size = .ok out) : size ≤ 1032*b.size := by
+  exact (inflate_spec h).2
+
+/-- The stream expands to as many bytes as it should. -/
+theorem inflate_size {size : Nat} {out : ByteArray} (h : inflate b size = .ok out) : out.size = size := by
+  exact (inflate_spec h).1
 
 #print axioms inflate_bound
 #print axioms inflate_size

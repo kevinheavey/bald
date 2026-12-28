@@ -341,6 +341,16 @@ def getUnsigned (bits : Nat) : Get Nat := do
   else if h : bits ≤ 7 then .fail "number too long"
   else return c-128 + 128*(← getUnsigned (bits-7))
 
+private theorem continuation_byte (n : Nat) (h : n < 128) :
+    (UInt8.ofNat (n+128)).toNat = n+128 :=
+  Nat.mod_eq_of_lt (Nat.add_lt_add_right h 128)
+
+private theorem tail_bound {bits n : Nat} (long : ¬bits ≤ 7) (fits : n < 2^bits) :
+    n/128 < 2^(bits-7) := by
+  apply (Nat.div_lt_iff_lt_mul (by decide)).2
+  rw [show (128 : Nat) = 2^7 from rfl, ← Nat.pow_add, Nat.sub_add_cancel (Nat.le_of_not_ge long)]
+  exact fits
+
 theorem reads_unsigned (bits n : Nat) (h : n < 2^bits) :
     Reads (getUnsigned bits) (putUnsigned n) n := by
   induction n using Nat.strongRecOn generalizing bits with
@@ -349,20 +359,17 @@ theorem reads_unsigned (bits n : Nat) (h : n < 2^bits) :
     by_cases small : n < 128
     · rw [ite_eq_left small]
       refine (Reads.byte _).bind' ?_
-      have e : (UInt8.ofNat n).toNat = n := by simp; omega
+      have e : (UInt8.ofNat n).toNat = n := Nat.mod_eq_of_lt (Nat.lt_trans small (by decide))
       simp only [e, small, ite_true]
       exact .skip (by simpa using h) (.pure _)
     · rw [ite_eq_right small]
-      have e : (UInt8.ofNat (n%128+128)).toNat = n%128+128 := by simp; omega
-      have long : ¬bits ≤ 7 := fun le => by
-        have := Nat.pow_le_pow_right (n := 2) (by omega) le
-        omega
-      have split : 2^bits = 128*2^(bits-7) := by
-        rw [show (128 : Nat) = 2^7 from rfl, ← Nat.pow_add]; congr 1; omega
+      have e := continuation_byte _ (Nat.mod_lt n (by decide : 0 < 128))
+      have long : ¬bits ≤ 7 := fun le =>
+        small (Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) le))
       refine (Reads.byte _).bind ?_
-      simp only [e, show ¬n%128+128 < 128 by omega, ite_false, long, dite_false]
-      refine (ih (n/128) (by omega) (bits-7) (by omega)).bind' ?_
-      simpa [show n%128+128*(n/128) = n by omega] using Reads.pure n
+      simp only [e, Nat.not_lt.mpr (Nat.le_add_left 128 (n%128)), ite_false, long, dite_false]
+      refine (ih (n/128) (Nat.div_lt_self (by omega) (by decide)) (bits-7) (tail_bound long h)).bind' ?_
+      simpa [Nat.mod_add_div n 128] using Reads.pure n
 
 /-- Signed LEB128, in as few bytes as possible. -/
 def putSigned (n : Int) : ByteArray :=
@@ -387,16 +394,17 @@ theorem reads_signed (bits : Nat) (n : Int) (h : -2^(bits-1) ≤ n ∧ n < 2^(bi
   induction m using Nat.strongRecOn generalizing bits n with
   | ind m ih =>
     unfold putSigned getSigned
+    have low : (n%128).toNat < 128 := by omega
     by_cases small : -64 ≤ n ∧ n < 64
     · rw [ite_eq_left small]
       refine (Reads.byte _).bind' ?_
-      have e : (UInt8.ofNat (n%128).toNat).toNat = (n%128).toNat := by simp; omega
+      have e : (UInt8.ofNat (n%128).toNat).toNat = (n%128).toNat := Nat.mod_eq_of_lt (Nat.lt_trans low (by decide))
       have v : (if (n%128).toNat < 64 then ((n%128).toNat : Int) else (n%128).toNat-128) = n := by
         split <;> omega
-      simp only [e, show (n%128).toNat < 128 by omega, ite_true, v]
+      simp only [e, low, ite_true, v]
       exact .skip (by simpa using h) (.pure _)
     · rw [ite_eq_right small]
-      have e : (UInt8.ofNat ((n%128).toNat+128)).toNat = (n%128).toNat+128 := by simp; omega
+      have e := continuation_byte _ low
       have long : ¬bits ≤ 7 := fun le => by
         have := Nat.pow_le_pow_right (n := 2) (by omega) (show bits-1 ≤ 6 by omega)
         have : (2:Int)^(bits-1) ≤ 64 := by exact_mod_cast this
@@ -404,9 +412,9 @@ theorem reads_signed (bits : Nat) (n : Int) (h : -2^(bits-1) ≤ n ∧ n < 2^(bi
       have split : (2:Int)^(bits-1) = 128*2^(bits-7-1) := by
         rw [show (128 : Int) = 2^7 from rfl, ← Int.pow_add]; congr 1; omega
       refine (Reads.byte _).bind ?_
-      simp only [e, show ¬(n%128).toNat+128 < 128 by omega, ite_false, long, dite_false]
+      simp only [e, Nat.not_lt.mpr (Nat.le_add_left 128 (n%128).toNat), ite_false, long, dite_false]
       refine (ih (n/128).natAbs (by omega) (bits-7) (n/128) (by omega) rfl).bind' ?_
-      simpa [show max (n%128) 0 + 128*(n/128) = n by omega] using Reads.pure n
+      simpa [Int.max_eq_left (Int.emod_nonneg n (by decide : (128 : Int) ≠ 0)), Int.emod_add_mul_ediv] using Reads.pure n
 
 /-- A little-endian number of `n` bytes. -/
 def putFixed : Nat → Nat → ByteArray
@@ -425,9 +433,9 @@ theorem reads_fixed (n v : Nat) (h : v < 2^(8*n)) : Reads (getFixed n) (putFixed
             subst this; exact .pure 0
   | succ n ih =>
     have split : 2^(8*(n+1)) = 256*2^(8*n) := by
-      rw [show (256 : Nat) = 2^8 from rfl, ← Nat.pow_add]; congr 1; omega
+      rw [Nat.mul_succ, Nat.pow_add, Nat.mul_comm]
     refine (Reads.byte _).bind ((ih (v/256) (by omega)).bind' ?_)
-    simpa [show v%256+256*(v/256) = v by omega] using Reads.pure v
+    simpa [Nat.mod_add_div v 256] using Reads.pure v
 
 namespace Codec
 
@@ -524,7 +532,7 @@ theorem getUnsigned_iff (bits : Nat) (pos : 0 < bits) (b : ByteArray) (p v q : N
           split at h
           · simp only [Except.ok.injEq, Prod.mk.injEq] at h
             obtain ⟨rfl, rfl⟩ := h
-            exact ⟨‹_›, 1, by omega, by omega, rfl, by simpa using small, by simp [padded, Spelled, inside]⟩
+            exact ⟨‹_›, 1, Nat.zero_lt_succ _, by omega, rfl, by simpa using small, by simp [padded, Spelled, inside]⟩
           · simp at h
         · rename_i large
           split at h
@@ -538,8 +546,8 @@ theorem getUnsigned_iff (bits : Nat) (pos : 0 < bits) (b : ByteArray) (p v q : N
               have byteBound : b[p].toNat < 256 := b[p].toNat_lt
               have power : 2^bits = 128*2^(bits-7) := by
                 rw [show (128 : Nat) = 2^7 from rfl, ← Nat.pow_add]; congr 1; omega
-              obtain ⟨k, rfl⟩ : ∃ j, k = j+1 := ⟨k-1, by omega⟩
-              refine ⟨by omega, k+2, by omega, by omega, by omega, by rw [Nat.pow_succ]; omega, ?_⟩
+              obtain ⟨k, rfl⟩ : ∃ j, k = j+1 := ⟨k-1, (Nat.sub_add_cancel pos').symm⟩
+              refine ⟨by omega, k+2, Nat.zero_lt_succ _, by omega, by rw [Nat.add_assoc, Nat.one_add], by rw [Nat.pow_succ]; omega, ?_⟩
               rw [padded, show (b[p].toNat-128+128*w)%128+128 = b[p].toNat by omega,
                 show (b[p].toNat-128+128*w)/128 = w by omega]
               exact ⟨⟨inside, by simp⟩, spelled⟩
@@ -550,19 +558,18 @@ theorem getUnsigned_iff (bits : Nat) (pos : 0 < bits) (b : ByteArray) (p v q : N
       | 1, _ =>
         obtain ⟨⟨inside, same⟩, _⟩ := spelled
         have small : v < 128 := by simpa using bound
-        have value : b[p].toNat = v := by rw [same]; simp; omega
+        have value : b[p].toNat = v := by rw [same]; exact Nat.mod_eq_of_lt (Nat.lt_trans small (by decide))
         simp [inside, value, small, fits]
       | k+2, _ =>
         rw [padded] at spelled
         obtain ⟨⟨inside, same⟩, rest⟩ := spelled
-        have value : b[p].toNat = v%128+128 := by rw [same]; simp; omega
-        have power : 2^bits = 128*2^(bits-7) := by
-          rw [show (128 : Nat) = 2^7 from rfl, ← Nat.pow_add]; congr 1; omega
+        have value : b[p].toNat = v%128+128 := by rw [same]; exact continuation_byte _ (Nat.mod_lt _ (by decide))
+        have long : ¬bits ≤ 7 := by omega
         have tail := (ih (bits-7) (by omega) (by omega) (p+1) (v/128) (p+1+(k+1))).2
-          ⟨by omega, k+1, by omega, by omega, rfl, by rw [Nat.pow_succ] at bound; omega, rest⟩
-        simp only [inside, dite_true, value, tail, show ¬ v%128+128 < 128 by omega,
-          show ¬ bits ≤ 7 by omega, ite_false, Except.ok.injEq, Prod.mk.injEq]
-        omega
+          ⟨tail_bound long fits, k+1, Nat.zero_lt_succ _, by omega, rfl,
+            (Nat.div_lt_iff_lt_mul (by decide)).2 (by rwa [Nat.pow_succ] at bound), rest⟩
+        simp only [inside, dite_true, value, tail, Nat.not_lt.mpr (Nat.le_add_left 128 (v%128)),
+          long, ite_false, Nat.add_sub_cancel, Nat.mod_add_div, Nat.add_assoc, Nat.one_add]
 
 /-! ### Names -/
 
