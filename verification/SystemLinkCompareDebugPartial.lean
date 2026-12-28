@@ -590,17 +590,47 @@ def Pair.notes (c : Pair) (linker : Linker) (flavor : Option Flavor) : Check Uni
       | _ => none
     must ((c.target x.out).order == want) "section headers" s!"{text s.name} follows another section"
 
-/-- GNU ld 2.44's default -r script places the stack marker at the
-location counter after the read-only sections. A RELA table for the
-preceding section occupies a header slot but does not advance it. -/
+/-- A RELA table for the preceding section occupies a header slot but
+does not advance the location counter in the GNU ld 2.44 -r script. -/
+private def beforeNote (rows : Array Row) (i : Nat) : Option Row := do
+  let prev ← rows[i-1]?
+  let attached := prev.kind == 4 && prev.flags == 0x40 && prev.info == i-2 && prev.size > 0
+  rows[if attached then i-2 else i-1]?
+
+/-- The stack marker follows the read-only sections. -/
 private def stackAddress (rows : Array Row) (i : Nat) (r : Row) : Bool := Id.run do
   if r.name != ascii ".note.GNU-stack" || r.kind != 1 || r.size != 0 ||
       (r.flags != 0 && r.flags != 4) || r.link != 0 || r.info != 0 || r.align != 1 || r.stride != 0 then
     return false
-  let some prev := rows[i-1]? | return false
-  let attached := prev.kind == 4 && prev.flags == 0x40 && prev.info == i-2 && prev.size > 0
-  let some base := rows[if attached then i-2 else i-1]? | return false
+  let some base := beforeNote rows i | return false
   return base.kind == 1 && base.allocated && base.flags &&& 1 == 0 && r.addr == base.addr + base.size
+
+/-- GNU ld 2.44 places .note.ABI-tag at the aligned location counter.
+In the libc link the orphan .note.gnu.property starts at zero just
+before it. Without that property we also see .text, sometimes with its
+RELA table and an empty stack marker. Check only these placements.
+Pair.notes still decodes the property and Held checks the ABI bytes. -/
+private def abiTag (f : File) (i : Nat) (r : Row) : Check Unit := do
+  let part := "section headers"
+  must (r.kind == 7 && r.flags == 2 && r.align == 4 && r.start % 4 == 0 &&
+    r.size == 32 && r.stride == 0 && r.link == 0 && r.info == 0) part "invalid .note.ABI-tag header"
+  let u := fun k => number f.bytes (r.start+k) 4
+  must (u 0 == 4 && u 4 == 16 && u 8 == 1 && u 12 == 0x00554e47 && u 16 == 0)
+    part "expected a GNU Linux ABI tag"
+  must (!f.rows.any fun t => t.kind == 4 && t.info == i) part "relocations on .note.ABI-tag"
+  let error := "invalid .note.ABI-tag placement"
+  let some prev := f.rows[i-1]? | wrong part error
+  if prev.name == ascii ".note.gnu.property" then
+    must (prev.kind == 7 && prev.flags == 2 && prev.addr == 0 && prev.align == 8 && prev.start % 8 == 0 &&
+      prev.link == 0 && prev.info == 0 && prev.stride == 0 && prev.size % 8 == 0 &&
+      r.addr == prev.size && r.start == prev.start+prev.size) part error
+  else
+    let stack := prev.name == ascii ".note.GNU-stack"
+    let some base := beforeNote f.rows (if stack then i-1 else i) | wrong part error
+    must (base.name == ascii ".text" && base.kind == 1 && base.flags == 6 && base.addr == 0 &&
+      (!stack || prev.addr == base.size && prev.start == base.start+base.size) &&
+      r.addr == CoreLink.Layout.alignUp base.size 4 &&
+      r.start == CoreLink.Layout.alignUp (base.start+base.size) 4) part error
 
 def headers (f : File) (inputs : Array Object) (linker : Linker) : Check Unit := do
   let b := f.bytes
@@ -617,8 +647,11 @@ def headers (f : File) (inputs : Array Object) (linker : Linker) : Check Unit :=
   for (r,i) in f.rows.toList.zipIdx.drop 1 do
     let name := text r.name
     let linked := fun (kind : Nat) => (f.rows[r.link]?).any (·.kind == kind)
-    let address := r.addr == 0 || linker == .gnu && stackAddress f.rows i r
-    must (address && r.align &&& (r.align-1) == 0) part s!"{name} has an address or an invalid alignment"
+    if r.addr != 0 && linker == .gnu && r.name == ascii ".note.ABI-tag" then
+      abiTag f i r
+    else
+      let address := r.addr == 0 || linker == .gnu && stackAddress f.rows i r
+      must (address && r.align &&& (r.align-1) == 0) part s!"{name} has an address or an invalid alignment"
     let ok := match r.kind with
       | 2 => r.name == ascii ".symtab" && linked 3 && r.stride == 24 && r.flags == 0 && r.info == locals && r.align == 8
       | 3 => r.link == 0 && r.info == 0 && r.flags &&& (2^64-1-0x30) == 0 && r.size > 0 && f.bytes.get! r.start == 0 &&
