@@ -4,6 +4,32 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Filter library names for section bounds (2026-12-28)
+
+[Kova's runtime index](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/runtime_index.kova#L191-L293)
+and the demand list in [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+(`platforms/elf/core_select.ren`) suggested asking which names could
+possibly survive an export scan. In Bald, shared libraries can cause
+the linker to define section bounds even if no object has used them.
+
+- `__start_` and `__stop_` require a C identifier. A completed section
+  summary with no identifier groups rules out every such name. An
+  unknown summary keeps the search.
+- The eight standard names and valid section markers all exclude `@`.
+  For exact, unedited definitions, stop before the generated version
+  keys. Keep the references and their order. The ordinary export
+  enumeration still visits every key.
+- Clamp the length filter at 63. A long C++ name used to wrap around
+  and sometimes trigger the comparisons for a short standard name.
+- Preserve the eager map walk for non-exact libraries. Building that
+  map can affect subsequent lookups on a stale GNU hash table.
+
+On x86-64 Linux, 156 paired runs per case through GCC or G++ on
+CPUs 0–5 used prebuilt inputs, a fresh output and an empty cache
+per link. A C++ link against libclang-cpp and LLVM took 3.7% less
+time in GNU mode and 4.6% less in LLD mode. A C link against libclang
+saved 2.4% in GNU mode. Its LLD interval included zero.
+
 ## Versioned imports in shared libraries (2026-12-28)
 
 [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)

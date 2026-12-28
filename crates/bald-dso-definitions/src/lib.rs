@@ -523,8 +523,7 @@ impl<'link> Definitions<'link> {
         self.source.as_deref().filter(|source| source.exact())
     }
 
-    /// The eager map, built on first use. Walks should use [`Definitions::iter`]
-    /// and friends, which an exact library answers without it.
+    /// The eager map. Prefer [`Self::iter`] to avoid building it on exact libraries.
     #[track_caller]
     pub fn map(&self) -> &Map<'link> {
         if bald_env::defs_trace() && self.source.is_some() && self.map.get().is_none() {
@@ -668,6 +667,12 @@ impl<'link> Definitions<'link> {
         }
     }
 
+    /// The prefix of [`Self::key_slice`] before the generated `name@version` keys.
+    pub fn base_key_slice(&self) -> Option<&[&'link [u8]]> {
+        let list = &self.exact().filter(|_| !self.edited)?.list;
+        Some(&list.keys[..list.plain])
+    }
+
     /// An exact, unedited library's keys, in [`Definitions::iter`]'s order.
     pub fn key_slice(&self) -> Option<&[&'link [u8]]> {
         self.exact().filter(|_| !self.edited).map(|source| &source.list.keys[..])
@@ -688,9 +693,8 @@ impl<'link> Definitions<'link> {
         self.iter(par).map(|(_, value)| value)
     }
 
-    /// For an exact, unedited library: keys `range` of its key list (see
-    /// [`Definitions::key_count`]), each with the index of the symbol that
-    /// owns it, without records. False (nothing visited) otherwise.
+    /// Visit [`Self::key_slice`] over `range` with symbol indices, without records.
+    /// Returns false without visiting if the slice is unavailable.
     pub fn for_each_key(&self, range: std::ops::Range<usize>, mut visit: impl FnMut(&'link [u8], usize)) -> bool {
         let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
         let list = &source.list;
@@ -700,21 +704,18 @@ impl<'link> Definitions<'link> {
         true
     }
 
-    /// Key `at` of an exact, unedited library's key list, with the index of
-    /// the symbol that owns it.
+    /// Key `at` in [`Self::key_slice`] with the owning symbol's index.
     pub fn key_at(&self, at: usize) -> Option<(&'link [u8], usize)> {
         let list = &self.exact().filter(|_| !self.edited)?.list;
         Some((list.keys.get(at)?, *list.symbols.get(at)? as usize))
     }
 
-    /// The number of keys of an exact, unedited library, for
-    /// [`Definitions::for_each_key`]; zero otherwise.
+    /// Length of [`Self::key_slice`], or zero if unavailable.
     pub fn key_count(&self) -> usize {
         self.exact().filter(|_| !self.edited).map_or(0, |source| source.list.keys.len())
     }
 
-    /// Keys of an exact, unedited library with their raw `.dynsym` entries.
-    /// No records are materialized. Returns false if the walk is unavailable.
+    /// Like [`Self::for_each_key`] over all keys, including raw `.dynsym` entries.
     pub fn for_each_raw_key(&self, mut visit: impl FnMut(&'link [u8], usize, &'link Sym)) -> bool {
         let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
         let list = &source.list;
@@ -731,8 +732,7 @@ impl<'link> Definitions<'link> {
         self.exact().map(|source| source.record(index))
     }
 
-    /// [`Definitions::iter`] in parallel, in the same order where it matters
-    /// (indexed for an exact library).
+    /// Parallel [`Self::iter`], preserving symbol order for exact libraries.
     #[track_caller]
     pub fn par_iter<'a>(
         &'a self,
