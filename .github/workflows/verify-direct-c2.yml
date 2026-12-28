@@ -1,4 +1,4 @@
-name: Check LINK counter table sizes
+name: Check LINK profile table sizes with branches
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -29,7 +29,7 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Check PGD stream 9 against linked runtime data
+      - name: Check PGD stream 9 for branch-heavy programs
         shell: python
         run: |
           from pathlib import Path
@@ -53,12 +53,12 @@ jobs:
                   length=u(index,4+s*4)
                   d,i=gather(index,i,0 if length==0xffffffff else length)
                   if s==6: info=d
-              print("RECORD",label, list(struct.unpack_from('<19I',info,12)),len(d),d[:24].hex(), len(d.rstrip(b'\0')),xx.find(d) if d else 0,flush=True)
+              print("RECORD",label, list(struct.unpack_from('<19I',info,12)),len(d),d[:24].hex(), len(d.rstrip(b'\0')),xx[288:312].hex(),xx[296:296+len(d)]==d,flush=True)
           work=Path(tempfile.mkdtemp())
           os.chdir(work)
           def run(*a):sp.run(a,check=True,capture_output=True)
-          for n in (0,1,2,7,13,14,15,16,23,31,32,34,49,50,62,63,64,65,100,191,255,256,1023):
-              Path('main.c').write_text(''.join(f'__declspec(noinline) int fn{i}(int x) {{return x+{i};}}\n' for i in range(n))+'int main(int argc,char **argv){return argc'+''.join(f'+fn{i}(argc)-{i+1}' for i in range(n))+';}')
+          for n in (1,2,10,14,15,16,17,32,50,63,64,65,100,192,255,256,1024):
+              Path('main.c').write_text(''.join(f'__declspec(noinline) int fn{i}(int x) {{return x>{i}? x+{i} : x-{i};}}\n' for i in range(n))+'int main(int argc,char **argv){return argc'+''.join(f'+fn{i}(argc)-{i+1}' for i in range(n))+';}')
               run('cl','/nologo','/GL','/O2','/c','main.c')
               run('link','/nologo','/ltcg','/GENPROFILE','/out:a.exe','main.obj')
               x=Path('a.exe').read_bytes()
