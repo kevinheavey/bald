@@ -235,3 +235,36 @@ theorem one_slot_lld (files : Slice (bald_input_types.ObjectFile (σ := σ))) (r
 #print axioms one_slot_lld
 #print axioms none_passes
 end IfuncSlots
+
+namespace IfuncSlots
+open MapLooks
+open bald_got_key (GotTarget)
+open bald_iplt_table (IpltTable)
+variable {σ : Type} [Foreign σ]
+
+/-- On a table ranked with one key per name the LLD pass compares the names
+themselves. Missing origins never join distinct names. The early return is
+excluded by the size and alias lists, independently of slot contents. -/
+theorem ranked (r : bald_resolve_types.Resolution (σ := σ)) (o : origins.Origins (σ := σ))
+    (t : IpltTable) (h : Stubs Eq t) (size : 2 ≤ t.keys.val.length)
+    (aliases : r.defsym_aliases.val ≠ [] ∨ r.script_symbols.val ≠ []) :
+    Every (lld.unify r o t) fun u =>
+      (∀ k, look u.slots k = none ↔ look t.slots k = none) ∧
+      (∀ k s, look u.slots k = some s → ∃ j, u.keys.val[s.val]? = some j ∧ Alike (source o) k j) ∧
+      ∀ a b, look t.slots a ≠ none → look t.slots b ≠ none →
+        (look u.slots a = look u.slots b ↔ Alike (source o) a b) := by
+  refine (unified r o t h).imp fun u run => ?_
+  rcases run with ⟨_,small | ⟨d,s⟩⟩ | joined
+  · omega
+  · exact False.elim (aliases.elim (· d) (· s))
+  refine ⟨joined.names,fun k s m => ?_,fun a b x y => ?_⟩
+  · obtain ⟨j,at_,_,rfl,same⟩ := joined.stubs.right k s m
+    exact ⟨j,at_,same⟩
+  · obtain ⟨i,hi⟩ := Option.ne_none_iff_exists'.mp x
+    obtain ⟨j,hj⟩ := Option.ne_none_iff_exists'.mp y
+    obtain ⟨_,ki,rfl⟩ := h.right a i hi
+    obtain ⟨_,kj,rfl⟩ := h.right b j hj
+    exact joined.one _ _ _ _ _ _ hi hj ki kj
+
+#print axioms ranked
+end IfuncSlots

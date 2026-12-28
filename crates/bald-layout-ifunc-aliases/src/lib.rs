@@ -5,7 +5,7 @@ pub mod origins;
 pub mod stubs;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, SectionId};
 use bald_iplt_table::{IpltSlotId, IpltTable};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::{Definition, Resolution, ScriptSection};
 use origins::Origins;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn canonicalize(
@@ -29,9 +29,7 @@ pub fn canonicalize(
                 aliased_canonical |= !lld && !owns_definition(files, resolution, id, origin);
             }
         }
-        // Ordinary canonical definitions already own their slot. Only a second
-        // spelling of a definition needs an origin index. If a directly used
-        // spelling is itself an alias, retain the full slot-unification walk.
+        // Build the index lazily unless a directly used alias requires full unification.
         let mut definitions =
             aliased_canonical.then(|| definition_slots(files, resolution, iplt, canonical_globals, lld));
         for (index, global) in resolution.globals.iter().enumerate() {
@@ -51,10 +49,7 @@ pub fn canonicalize(
             let definitions =
                 definitions.get_or_insert_with(|| definition_slots(files, resolution, iplt, canonical_globals, lld));
             if let Some(&slot) = definitions.get(&origin) {
-                let target = bald_got_key::GotTarget::global(id);
-                iplt.canonical.insert(target);
-                iplt.slots.insert(target, slot);
-                global_flags[index] &= !bald_reloc_scan::GF_IFUNC;
+                assign(iplt, global_flags, id, slot, true);
             }
         }
         let mut aliases: FxHashMap<GlobalId, Vec<GlobalId>> = FxHashMap::default();
@@ -63,8 +58,8 @@ pub fn canonicalize(
                 continue;
             }
             let base = symbol.alias.or(match symbol.section {
-                bald_resolve_types::ScriptSection::RelativeTo(id) => Some(id),
-                bald_resolve_types::ScriptSection::Absolute | bald_resolve_types::ScriptSection::Evaluated => None,
+                ScriptSection::RelativeTo(id) => Some(id),
+                ScriptSection::Absolute | ScriptSection::Evaluated => None,
             });
             if let Some(base) = base {
                 aliases.entry(base).or_default().push(symbol.global);
@@ -87,15 +82,24 @@ pub fn canonicalize(
             };
             let slot = iplt.slots[&bald_got_key::GotTarget::global(base)];
             for id in children {
-                let target = bald_got_key::GotTarget::global(id);
-                if iplt.canonical.insert(target) {
-                    iplt.slots.insert(target, slot);
-                    global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
+                if assign(iplt, global_flags, id, slot, false) {
                     pending.push(id);
                 }
             }
         }
     }
+}
+
+/// Definitions can replace a slot. Script edges only assign newly canonical names.
+#[inline]
+fn assign(iplt: &mut IpltTable, flags: &mut [u8], id: GlobalId, slot: IpltSlotId, replace: bool) -> bool {
+    let target = bald_got_key::GotTarget::global(id);
+    let fresh = iplt.canonical.insert(target);
+    if fresh || replace {
+        iplt.slots.insert(target, slot);
+        flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
+    }
+    fresh
 }
 
 #[inline]

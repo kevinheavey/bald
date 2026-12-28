@@ -610,6 +610,13 @@ The suite replaced 379 Kani harnesses:
     their old slots have one origin (`united`). [LldStubs](../verification/aeneas/LldStubs.lean) says what this means for its two callers: `unify` joins the names that stand for
     one input symbol (`unified`), and `share_places` joins the names of one resolver if `places` has it, that is, if the stub of one of them is its address (`shared_lld`,
     `one_slot_lld`). That `slot_at` finds each entry of the sorted `places` isn't proved.
+    `Joined.first` bounds the rank of each representative by that of every key mapped to it. For a ranked input with one slot per
+    name, `ranked` characterizes sharing by equal input symbols or the same name. Different names with no origin stay separate.
+  - [IfuncWords](../verification/aeneas/IfuncWords.lean) proves the exact set added by `exported::mark_words` on return. This is
+    every allocated name at an exported file, real section and offset. It includes non-key aliases and preserves earlier marks and
+    the entire allocation. Map keys are visited in entry order. As in `shared_once`, the origin cache must agree with the lookup.
+    [IfuncAssign](../verification/aeneas/IfuncAssign.lean) proves the overwrite and fresh-only paths of `canonicalize`'s assignment
+    with a bounded flags index. [Stream 123](lean-linker-roadmap.md#stream-123-slots) describes the remaining caller boundary.
   - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
     This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
     A new section has the type and the flags (write, load, execute and thread-local) that the caller asks for. An old one gets only flags that Bald asks for.
