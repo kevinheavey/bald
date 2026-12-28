@@ -961,11 +961,18 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
-    /// Where the functions of dependencies are that are in the package now.
+    /// Where the functions of dependencies are that this crate's own functions
+    /// lead to. One whose only caller is refused is not among them.
     pub fn reached(&self) -> std::collections::BTreeSet<String> {
-        (self.bodies.iter())
-            .filter(|(name, _)| !self.failed.contains(*name))
-            .flat_map(|(_, ids)| ids)
+        let calls: HashMap<&str, _> = self.fns.iter().map(|f| (f.name.as_str(), &f.calls)).collect();
+        let own = |name: &str| self.bodies.get(name).is_some_and(|ids| ids.iter().any(|&id| !self.is_merged(id)));
+        let mut left: Vec<&str> = calls.keys().copied().filter(|name| own(name)).collect();
+        let mut led: HashSet<&str> = left.iter().copied().collect();
+        while let Some(name) = left.pop() {
+            let next = calls[name].iter().map(String::as_str);
+            left.extend(next.filter(|&n| calls.contains_key(n) && led.insert(n)));
+        }
+        (led.into_iter().filter_map(|name| self.bodies.get(name)).flatten())
             .filter(|&&id| self.is_merged(id) && matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn))
             .map(|&id| self.tcx.sess.source_map().span_to_diagnostic_string(self.tcx.def_span(id).shrink_to_lo()))
             .map(|at| at.rsplitn(4, ':').last().unwrap().to_owned())

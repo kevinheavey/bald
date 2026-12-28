@@ -68,9 +68,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
 | `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if the content must be closed or owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
 | An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
-| `OnceCell` and `OnceLock` are a `Cell` of an `Option`, for small `Copy` values only | Blood changes nothing else through a view | B, P |
+| `OnceCell` and `OnceLock` are a `Cell` of an `Option`, for small `Copy` values only | Blood's cells take nothing else. A `std.hot` box would hold a larger value without references, but lends it only to a callback: each read would copy it, or stop the program when nested | B, P |
+| A second owner of a value that can change is refused | Blood's `Shared` lends its value only to a callback, and must be released by hand | B, P |
 | A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
-| A `static` that can change is refused | Blood has no globals. Its nearest thing, a service, would have to be named by every caller | B |
+| A `static` that can change is refused | Blood has no globals. A service can hold one, but every caller must name it, and it would complete no crate by itself | B, P |
+| `env::remove_var` is refused | Blood's library cannot remove a variable. Bald does so only on Windows, in a function that other platforms' builds do not have | B, C |
 | Iterating over a hash table is refused, and so is a heap's `into_vec` | Its order differs between the languages, and the translator doesn't check whether that matters | B |
 | A tree of references holds copies of what they refer to, so a tree with a cell is refused; a hash table holds the views | Blood's trees refuse views, and its hash tables take them | P |
 | A range of a tree that Rust refuses stops with Rust's text; on an empty tree it stops with its own | Rust refuses it only if the tree has held something | R |
@@ -105,5 +107,6 @@ the same result in both languages. A crate whose tests are missing or all ignore
 is not counted. [T]
 
 A function that depends on its caller, and has none in its crate, must be
-translated as part of another crate whose package builds. Whether a test runs it
-there is not checked.
+translated as part of another crate whose package builds, and that crate's own
+translated code must lead to it: one whose caller is refused does not count.
+Whether a test runs it there is not checked.
