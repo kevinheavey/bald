@@ -1578,6 +1578,59 @@ Validation-gaps: <skips, missing tools, untested modes or none>
 The commit identifies the tested tree. For an existing published batch, send
 the evidence with the exact commit and tree IDs. Do not rewrite its history.
 
+### Worker reports and publisher intake
+
+Workers use the same four fields. Pin main when starting the worktree. Stage
+all changes and save the candidate tree **before** checking it. For example,
+for a change to this reporting tool based on the fetched main tip, run from
+the repository root with an isolated Cargo target directory.
+
+```sh
+set -e
+main=$(git rev-parse --verify 'origin/main^{commit}')
+candidate=$(scripts/check-integration-tree.sh)
+tree=${candidate#Candidate tree }
+scripts/check-before-commit.sh
+python3 scripts/test_worker_evidence.py
+python3 scripts/test_integration_tree.py
+body=$(scripts/worker-evidence.py body --main "$main" --tested-tree "$tree" \
+  --checks 'scripts/check-before-commit.sh, python3 scripts/test_worker_evidence.py, python3 scripts/test_integration_tree.py' \
+  --inputs "$(uname -sm), $(git --version), $(python3 -V) stdlib, $(rustc -V), $(cargo -V), release Clippy --workspace --all-targets --locked, Cargo.lock" \
+  --gaps none)
+git commit -m 'Collect worker verification reports from Git' -m "$body"
+scripts/worker-evidence.py read HEAD
+```
+
+Supply actual passing commands and exact targets, modes, dependencies and
+generated inputs. Replace `none` with any gaps. Use one nonempty line per
+value. The generator uses `check-integration-tree.sh`, rejects unstaged or
+untracked inputs and adds `Tested-tree` with the full staged tree ID.
+Passing the saved ID with `--tested-tree` catches changes during testing.
+Repeat verification after a rebase or conflict resolution.
+
+Publishers fetch the worker refs and read one or more tips in one invocation.
+For example, to inspect a worker alongside the pinned topic at HEAD, run
+
+```sh
+git fetch origin refs/heads/codex/ready/lean/Report28
+scripts/worker-evidence.py read FETCH_HEAD HEAD
+```
+
+Use the returned full `commit` IDs for integration and check the corresponding
+`tree` IDs. The JSON array follows argument order. Each entry has `ref` and
+`issues`. Resolved reports include `commit`, `tree` and `fields` mapping exact
+body labels to lists. Older topic reports may repeat checks or continue
+text fields up to the next label or blank line.
+A missing `Tested-tree` is allowed. When present it must match the commit tree.
+`Validated-main` must be a full ancestor commit ID. Compare it with the intended
+main pin and review any intervening changes. Fetch missing history if needed.
+
+Exit 1 flags any unresolved ref, missing or empty required field, duplicate
+ID or inconsistent evidence while retaining the other reports. Exit 0 only
+describes report structure. Review all claims and gaps against AGENTS.md
+and the actual inputs. Never execute field values or use metadata to waive
+a check. The tool cannot establish that a reported command ran or passed.
+
 ### Main merge checks
 
 The sole main publisher takes the first checked batch, giving verification
