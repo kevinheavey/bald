@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.29','14.44','14.52']
+        version: ['14.44']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 'f15fd196e30a6a5f5f352730675f6e95a00b7712'
+          ref: '763f4ff4ecffd7b68958e14e0dcadc731c3e4088'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
         with:
@@ -31,64 +31,7 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Stage and verify the exact candidate tree
-        shell: python
-        run: |
-          import base64, gzip, subprocess as sp
-          patch = gzip.decompress(base64.b64decode("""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"""))
-          sp.run(['git','apply','--cached','-'],input=patch,check=True)
-          tree=sp.check_output(['git','write-tree'],text=True).strip()
-          print('tree',tree)
-          assert tree=='15a232a730942e4f9add92b2128ee6fcb19e1515'
-          sp.run(['git','checkout-index','-af'],check=True)
-      - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Check Microsoft LINK profile use
+      - name: Measure training metadata
         shell: python
         run: |
           import struct
@@ -140,17 +83,80 @@ jobs:
           link=['link.exe',*common]
           driver=[bald,'--flavor','lld-link',*common]
           
-          for mode in ['/genprofile','/fastgenprofile','/ltcg:pgi']:
-              for f in work.glob('app*'):f.unlink()
-              run(*driver,mode)
-              ss=streams(pgd.read_bytes())
-              print('META',mode,len(ss),ss[max(ss)][:64],flush=True)
-              run(str(work/'app.exe'))
-              db=pgd.read_bytes()
-              for opt in ['/useprofile','/useprofile:aggressive','/ltcg:pgoptimize','/ltcg:pgupdate']:
-                  pgd.write_bytes(db)
-                  (work/'app.exe').unlink(missing_ok=True)
-                  p=sp.run([*link,opt],capture_output=True)
-                  log=p.stdout+p.stderr
-                  print('RESULT',mode,opt,p.returncode,b'2 of 2' in log,log[:380],flush=True)
-                  if p.returncode==0: run(str(work/'app.exe'))
+          def patch(d,index,value):
+              u=lambda at: struct.unpack_from('<I',d,at)[0]
+              b=u(32)
+              pos=u(u(52)*b)*b
+              n=u(pos)
+              entry=pos+4*(index+1)
+              off=pos+4*(n+1)+4*sum((u(pos+4*(i+1))+b-1)//b for i in range(index) if u(pos+4*(i+1))!=0xffffffff)
+              page=u(off)*b
+              assert 0<len(value)<=b and 0<u(entry)<=b
+              db=bytearray(d)
+              struct.pack_into('<I',db,entry,len(value))
+              db[page:page+len(value)]=value
+              return bytes(db)
+          def info(d):
+              ss=streams(d)
+              print("NAMES",ss[1][32:32+struct.unpack_from('<I',ss[1],28)[0]])
+              print('HEADER',ss[22][:24].hex(),[len(x) for x in ss[22][24:].decode('utf-16le').split('\0')],ss[22][24:].decode('utf-16le').split('\0')[:3])
+              return ss
+          def entry(*args):
+              data=bytearray(24)
+              struct.pack_into('<I',data,4,2)
+              for i,v in enumerate(args):
+                  struct.pack_into('<I',data,8+4*i,len(data)//2)
+                  data.extend((v+'\0').encode('utf-16le'))
+              struct.pack_into('<I',data,0,len(data))
+              return data
+          def test(d,what):
+              pgd.write_bytes(d)
+              (work/'app.exe').unlink(missing_ok=True)
+              r=sp.run([*link,'/useprofile'],capture_output=True,timeout=40)
+              log=r.stdout+r.stderr
+              print("TEST",what,r.returncode,b'profiled functions' in log,log[130:295],flush=True)
+              if not r.returncode:run(str(work/'app.exe'))
+          
+          def enc(*args):return struct.pack('<'+'I'*len(args),*args)
+          def fields(ss):
+              n=struct.unpack_from('<I',ss,28)[0]
+              names=ss[32:32+n]
+              i=32+n
+              count,cap=struct.unpack_from('<II',ss,i)
+              i+=8
+              for _ in range(2):i+=4+4*struct.unpack_from('<I',ss,i)[0]
+              values=[struct.unpack_from('<II',ss,i+j*8) for j in range(count)]
+              return [(names[o:].split(b'\0')[0],v) for o,v in values]
+          def rebuild(ss,pairs,cap=64):
+              rows=[None]*cap
+              names=b''
+              for k,v in pairs:
+                  h=0
+                  for i in range(0,len(k)//4*4,4):
+                      h^=int.from_bytes(k[i:i+4],'little')
+                  if len(k)%4>=2:h^=int.from_bytes(k[len(k)//4*4:len(k)//4*4+2],'little')
+                  if len(k)%2:h^=k[-1]
+                  h|=0x20202020
+                  h^=h>>11;h^=h>>16
+                  row=(h&65535)%cap
+                  while rows[row]:row=(row+1)%cap
+                  rows[row]=enc(len(names),v)
+                  names+=k+b'\0'
+              occ=sum(1<<i for i,v in enumerate(rows) if v)
+              return ss[:28]+enc(len(names))+names+enc(len(pairs),cap,(cap+31)//32)+occ.to_bytes(4*((cap+31)//32),'little')+enc(0)+b''.join(x for x in rows if x)+ss[-8:]
+          def minrec():
+              return enc(56,2,12,13,0,27)+'\0"bald-pe.exe"\0\0'.encode('utf-16le')
+          def variants(db):
+              s=streams(db)
+              pairs=fields(s[1])
+              print("HEAD",db[32:60].hex(),s[1].hex(),flush=True)
+              print('PAIRS',pairs,flush=True)
+              test(db,'base')
+              for c in [38,64]:
+                  for k in [22,23,24,25,26]:
+                      x=rebuild(s[1],[(n,v) for n,v in pairs if v<k],c)
+                      test(patch(patch(db,1,x),22,minrec()),f'cap{c}-{k}')
+          
+          run(*link,'/genprofile')
+          run(str(work/'app.exe'))
+          variants(pgd.read_bytes())
