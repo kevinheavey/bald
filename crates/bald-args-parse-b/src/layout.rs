@@ -1,30 +1,17 @@
-use super::{
-    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, OptimizationState, Result,
-    apply_section_start, parse_hash_style, parse_unresolved,
-};
+use super::{Result, State, apply_section_start, parse_hash_style, parse_unresolved};
 use bald_args_elf::ElfOnlyOption;
 use bald_error::implementation::{literal, message};
-pub(super) struct State<'state, 'arg> {
-    pub input_position: usize,
-    pub common: &'state mut CommonState<'arg>,
-    pub diagnostics: &'state mut DiagnosticsState,
-    pub elf_dynamic: &'state mut ElfDynamicState,
-    pub elf_layout: &'state mut ElfLayoutState,
-    pub elf_link: &'state mut ElfLinkState,
-    pub optimization: &'state mut OptimizationState,
-    /// ld.lld's MinGW driver, which reads `--error-limit` into an int.
-    pub lld_mingw: bool,
-}
+
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     arg: &str,
     argv: &mut I,
-    state: State<'_, '_>,
+    state: &mut State<'_, '_>,
 ) -> Result<bool> {
     let layout = &mut state.elf_layout.args;
     let linking = &mut state.elf_link.args;
     let optimization = &mut state.optimization.args;
-    let position = if state.common.mode.lld() { 0 } else { state.input_position };
+    let position = if state.common.mode.lld() { 0 } else { state.input.inputs.len() };
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
         s if s.starts_with("--unique=") => {
@@ -91,11 +78,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_dynamic.args.undefined_glob.push(s["--undefined-glob=".len()..].to_string())
         }
         "--error-limit" => {
-            bald_args_values::set_error_limit(next(arg)?, state.lld_mingw, state.diagnostics, diagnostics)?
+            bald_args_values::set_error_limit(next(arg)?, state.pe.lld_mingw, state.diagnostics, diagnostics)?
         }
         s if s.starts_with("--error-limit=") => bald_args_values::set_error_limit(
             &s["--error-limit=".len()..],
-            state.lld_mingw,
+            state.pe.lld_mingw,
             state.diagnostics,
             diagnostics,
         )?,

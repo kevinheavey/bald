@@ -28,6 +28,7 @@ pub struct State<'state, 'arg> {
     pub macho: &'state mut MachoArgs,
     pub optimization: &'state mut OptimizationState,
     pub dylib_versions: &'state mut bald_args_parse_macho::dylib_versions::DylibVersions<'arg>,
+    /// GNU ld runs a PE emulation (`-m i386pep`, a MinGW linker's name).
     pub pe_gnu: bool,
 }
 
@@ -68,19 +69,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     if !matches!(action, ParseAction::Unrecognized) {
         return Ok(action);
     }
-    if elf::handle(
-        arg,
-        argv,
-        elf::State {
-            common: &mut *state.common,
-            lib_dirs: &state.input.lib_dirs,
-            diagnostics: &mut *state.diagnostics,
-            elf_dynamic: &mut *state.elf_dynamic,
-            elf_layout: &mut *state.elf_layout,
-            elf_link: &mut *state.elf_link,
-            pe_gnu: state.pe_gnu,
-        },
-    )? {
+    if elf::handle(arg, argv, &mut state)? {
         return Ok(ParseAction::Handled);
     }
     Ok(
