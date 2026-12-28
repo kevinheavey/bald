@@ -38,6 +38,11 @@ impl<'tcx> Tr<'tcx> {
         t.is_ref() || self.holds_view(t)
     }
 
+    /// Whether a cell is in a value or in what it refers to.
+    fn changes(&self, t: Ty<'tcx>) -> bool {
+        t.walk().filter_map(|part| part.as_type()).any(|t| self.holds_cell(t, &mut Default::default()))
+    }
+
     pub fn collection_type(&mut self, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let (Some(name), ty::Adt(_, args)) = (self.collection(t), t.kind()) else { return Ok(None) };
         let first = args.type_at(0);
@@ -45,6 +50,10 @@ impl<'tcx> Tr<'tcx> {
             "BTreeMap" | "BTreeSet" => {
                 if !self.has_order(first) {
                     return no(span, format!("a tree ordered by `{first}`"));
+                }
+                if self.changes(t) {
+                    // Reading a tree copies what it holds.
+                    return no(span, format!("a tree that holds a cell: `{t}`"));
                 }
                 let key = self.kept(first, span)?;
                 if name == "BTreeSet" {
@@ -248,7 +257,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// A key to look for in a collection of `key`s.
-    fn sought(&mut self, x: String, given: Ty<'tcx>, key: Ty<'tcx>, tree: bool, span: Span) -> R<String> {
+    fn sought_key(&mut self, x: String, given: Ty<'tcx>, key: Ty<'tcx>, tree: bool, span: Span) -> R<String> {
         let (given, key) = (given.peel_refs(), key.peel_refs());
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
         let x = x.trim_start_matches("move ").to_owned();
@@ -686,7 +695,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             for (x, &e) in texts.iter_mut().zip(args).skip(1) {
                 let given = cx.et(e);
                 *x = if look {
-                    cx.sought(std::mem::take(x), given, key, tree, span)?
+                    cx.sought_key(std::mem::take(x), given, key, tree, span)?
                 } else {
                     cx.to_keep(tree, x, given, span)?
                 };
@@ -988,6 +997,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         if self.output().is_some_and(|t| t.is_ref() || self.tr.holds_view(t)) {
             // The groups are copies, which no view may leave with.
             return no(span, "the groups of `as_chunks` where they could be returned");
+        }
+        if self.tr.changes(pipe.item) {
+            return no(span, "the groups of `as_chunks` with a cell in them");
         }
         let group = self.tr.ty(pipe.item, span)?;
         let list = self.temp("groups", &format!("Vec<{group}>"), "[]");

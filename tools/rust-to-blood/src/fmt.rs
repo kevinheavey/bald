@@ -277,6 +277,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Append one value.
     pub fn show(&mut self, kind: &str, x: &str, t: Ty<'tcx>, spec: &Spec, out: &str, span: Span) -> R<()> {
         let t = t.peel_refs();
+        if let Some((x, t)) = self.shared_content(x, t) {
+            return self.show(kind, &x, t, spec, out, span);
+        }
         if self.tr.is_anyhow(t) {
             // It ignores a width.
             return self.show_error(kind, x, spec.alternate(), out, span);
@@ -535,6 +538,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The call that appends the `Debug` form of a value.
     pub fn debug_line(&mut self, x: &str, t: Ty<'tcx>, alternate: &str, out: &str, span: Span) -> R<String> {
         let t = t.peel_refs();
+        if let Some((x, t)) = self.shared_content(x, t) {
+            return self.debug_line(&x, t, alternate, out, span);
+        }
         Ok(match t.kind() {
             ty::Bool => format!("std.text.push(mut {out}, rs.bool_text({x}))"),
             ty::Str => format!("rs.push_debug(mut {out}, {x})"),
@@ -595,7 +601,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         let saved = std::mem::take(&mut self.calls);
         let made = self.buffer(|cx| cx.debug_body(t, span));
         let calls = std::mem::replace(&mut self.calls, saved);
-        let (lines, ()) = made?;
+        // The next function that asks for it finds only its name.
+        let (lines, ()) = made.inspect_err(|_| {
+            self.tr.failed.insert(name.clone());
+        })?;
         self.tr.fns.push(FnOut {
             name: name.clone(),
             head: format!("pub fn {name}(mut out: str, x: {shown}, alternate: bool)"),

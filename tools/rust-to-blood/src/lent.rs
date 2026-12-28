@@ -1,0 +1,734 @@
+//! `&mut` as a value: one that `let else` takes out of an enum, and one that a
+//! `match` or `if` chooses.
+//!
+//! Blood has no such reference. The value is in a variable for as long as Rust
+//! lends it, and every exit puts it back. `place` refuses a use of the original
+//! before that, so no write can be missed.
+use crate::exprs::{Clo, Cx, Var, atom, braces, is_literal};
+use crate::models::generic_first;
+use crate::pats::{deref, is_mut_ref};
+use crate::tr::{R, no, unsuffixed};
+use rustc_ast::ByRef;
+use rustc_middle::thir::{self, ExprId, ExprKind, Pat, PatKind, Thir};
+use rustc_middle::ty::{self, Ty};
+use rustc_span::Span;
+use std::collections::HashSet;
+use std::rc::Rc;
+
+/// The `&mut` that a `match` or `if` chooses, while that is translated.
+pub struct Choice<'tcx> {
+    thir: Rc<Thir<'tcx>>,
+    /// The type of what is chosen, in Rust and with numbers in Blood.
+    of: (Ty<'tcx>, String),
+    /// Each `&mut` that can be chosen.
+    options: HashSet<ExprId>,
+    /// What those refer to. The number of one stands for the reference.
+    places: Vec<String>,
+    /// The names that are there before the choice.
+    known: HashSet<String>,
+    refills: usize,
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// `let Variant(x) = place else { … }` for an `x` that is `&mut`.
+    pub fn let_else_mut(&mut self, pat: &Pat<'tcx>, init: ExprId, other: thir::BlockId) -> R<()> {
+        let span = pat.span.source_callsite();
+        let (place, t) = self.mut_subject(init)?;
+        let mut pat = pat;
+        // The place is already behind the reference.
+        while let (PatKind::Deref { subpattern, .. }, false) = (&pat.kind, t.is_ref()) {
+            pat = subpattern;
+        }
+        let (pat, t) = deref(pat, t);
+        let PatKind::Variant { adt_def, args, variant_index, subpatterns } = &pat.kind else {
+            return no(span, "`let else` with a `&mut` binding in this pattern");
+        };
+        let variant = adt_def.variant(*variant_index);
+        let [sub] = &subpatterns[..] else {
+            return no(span, "`let else` with a `&mut` binding beside others");
+        };
+        let PatKind::Binding { name, mode, var, ty, subpattern: None, .. } = &sub.pattern.kind else {
+            return no(span, "`let else` with a `&mut` binding deeper inside");
+        };
+        let by_mut = matches!(mode.0, ByRef::Yes(_, ty::Mutability::Mut)) || is_mut_ref(self.mono(*ty));
+        if !by_mut || variant.fields.len() != 1 {
+            return no(span, "`let else` with a `&mut` binding beside others");
+        }
+        let field = variant.fields[sub.field].ty(self.tr.tcx, self.mono(*args));
+        let item = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field);
+        if item.is_ref() {
+            return no(span, "`let else` with a `&mut` to a reference");
+        }
+        let shown = self.tr.ty(item, span)?;
+        let never = std::mem::replace(&mut self.never, shown.clone());
+        let left = self.buffer(|cx| cx.block(other, true));
+        self.never = never;
+        let (mut lines, _) = left?;
+        if self.tr.adt_is(t, "Option") {
+            let lent = self.lend(&place, generic_first(t), lines, span)?;
+            self.vars.insert(var.0, Var::Text(lent));
+            return Ok(());
+        }
+        let place = self.settled_place(&place)?;
+        let copy = self.tr.is_copy(t);
+        if !copy && place.contains('[') {
+            return no(span, "`let else` with a `&mut` binding into an item of a list");
+        }
+        let (head, rest) = if copy {
+            (place.clone(), "_".to_owned())
+        } else {
+            let rest = self.fresh("rest");
+            lines.insert(0, format!("{place} = move {rest}"));
+            (format!("move {place}"), rest)
+        };
+        let part = self.fresh("part");
+        let taken = self.passed(&part, item);
+        let found = format!(
+            "match {head} {{\n.{}({part}) => {taken}\n{rest} => {}\n}}",
+            crate::tr::variant_name(variant),
+            braces(&lines)
+        );
+        let lent = self.temp(name.as_str(), &shown, &found);
+        let back = self.passed(&lent, item);
+        let back = self.tr.construct(t, *variant_index, vec![(sub.field.as_usize(), back)], span)?;
+        self.keep_lent(format!("{place} = {back}"));
+        self.vars.insert(var.0, Var::Text(lent));
+        Ok(())
+    }
+
+    /// Bind a `&mut`, or a tuple with some, that a `match` or `if` chooses.
+    /// `false` if `init` is something else.
+    pub fn bind_choice(&mut self, pat: &Pat<'tcx>, init: ExprId) -> R<bool> {
+        let span = pat.span.source_callsite();
+        let t = self.et(init);
+        let inner = self.peel(init);
+        let chooses = match &self.thir[inner].kind {
+            ExprKind::Match { match_source, .. } => matches!(match_source, rustc_hir::MatchSource::Normal),
+            ExprKind::If { .. } => true,
+            _ => false,
+        };
+        let parts: Vec<Ty<'tcx>> = match t.kind() {
+            ty::Tuple(ts) => ts.iter().collect(),
+            _ => vec![t],
+        };
+        if !chooses || !parts.iter().any(|t| is_mut_ref(*t)) {
+            return Ok(false);
+        }
+        let whole = matches!(t.kind(), ty::Tuple(_));
+        let subs: Vec<(usize, &Pat<'tcx>)> = match &pat.kind {
+            PatKind::Leaf { subpatterns } if whole => {
+                subpatterns.iter().map(|s| (s.field.as_usize(), &s.pattern)).collect()
+            }
+            _ if !whole => vec![(0, pat)],
+            _ => return no(span, "a tuple with a `&mut` in a variable"),
+        };
+        let mut options = HashSet::new();
+        self.options(inner, whole, &mut options)?;
+        let byte = self.tr.tcx.types.u8;
+        let kept: Vec<Ty<'tcx>> = parts.iter().map(|t| if is_mut_ref(*t) { byte } else { *t }).collect();
+        let shown = match whole {
+            true => self.tr.ty(Ty::new_tup(self.tr.tcx, &kept), span)?,
+            false => "u8".to_owned(),
+        };
+        let choice = Choice {
+            thir: self.thir.clone(),
+            of: (t, shown.clone()),
+            options,
+            places: Vec::new(),
+            known: self.names(),
+            refills: self.refills.len(),
+        };
+        let outer = self.choice.replace(choice);
+        let done = self.val(init);
+        let choice = std::mem::replace(&mut self.choice, outer).unwrap();
+        let text = done?;
+        let chosen = self.temp("chosen", &shown, &text);
+        for (i, sub) in subs {
+            let part = if whole { format!("{chosen}.{i}") } else { chosen.clone() };
+            if !is_mut_ref(parts[i]) {
+                let owned = !self.tr.is_copy(parts[i]) && self.moves(sub);
+                let part = if owned { format!("move {part}") } else { part };
+                self.bind(sub, &part, parts[i])?;
+                continue;
+            }
+            let (name, var) = match &sub.kind {
+                PatKind::Wild => continue,
+                PatKind::Binding { name, var, subpattern: None, .. } => (*name, var.0),
+                _ => return no(span, "this pattern for a chosen `&mut`"),
+            };
+            let item = parts[i].builtin_deref(true).unwrap();
+            if item.is_ref() || self.tr.holds_view(item) || !item.is_sized(self.tr.tcx, self.tr.env()) {
+                return no(span, format!("a choice between places of type `{item}`"));
+            }
+            let shown = self.tr.ty(item, span)?;
+            if !self.tr.is_copy(item) {
+                // The chosen value is brought to the first place, and moved out of there.
+                let first = choice.places[0].clone();
+                if choice.places.iter().any(|p| p.contains('[')) {
+                    return no(span, "a choice between items of a list");
+                }
+                for (n, place) in choice.places.iter().enumerate().skip(1) {
+                    let swap = format!("if {part} == {n} {{ std.mem.swap(mut {first}, mut {place}) }}");
+                    self.push(swap.clone());
+                    self.keep_lent(swap);
+                }
+                let lent = self.temp(name.as_str(), &shown, &format!("move {first}"));
+                self.keep_lent(format!("{first} = move {lent}"));
+                self.vars.insert(var, Var::Text(lent));
+                continue;
+            }
+            let last = choice.places.len() - 1;
+            let arms: Vec<_> = (choice.places.iter().enumerate())
+                .map(|(n, place)| if n == last { format!("_ => {place}") } else { format!("{n} => {place}") })
+                .collect();
+            let lent = self.temp(name.as_str(), &shown, &format!("match {part} {{\n{}\n}}", arms.join("\n")));
+            for (n, place) in choice.places.iter().enumerate() {
+                self.keep_lent(format!("if {part} == {n} {{ {place} = {} }}", atom(&lent)));
+            }
+            self.vars.insert(var, Var::Text(lent));
+        }
+        Ok(true)
+    }
+
+    /// The `&mut` that this may give.
+    fn options(&self, e: ExprId, whole: bool, found: &mut HashSet<ExprId>) -> R<()> {
+        let e = self.peel(e);
+        if self.et(e).is_never() {
+            return Ok(());
+        }
+        match &self.thir[e].kind {
+            ExprKind::NeverToAny { .. } => Ok(()),
+            ExprKind::Match { arms, match_source: rustc_hir::MatchSource::Normal, .. } => {
+                arms.iter().try_for_each(|a| self.options(self.thir[*a].body, whole, found))
+            }
+            ExprKind::If { then, else_opt: Some(other), .. } => {
+                self.options(*then, whole, found)?;
+                self.options(*other, whole, found)
+            }
+            ExprKind::Block { block } if self.thir[*block].expr.is_some() => {
+                self.options(self.thir[*block].expr.unwrap(), whole, found)
+            }
+            ExprKind::Tuple { fields } if whole => {
+                found.extend(fields.iter().filter(|f| is_mut_ref(self.et(**f))));
+                Ok(())
+            }
+            ExprKind::Borrow { .. } | ExprKind::VarRef { .. } | ExprKind::Deref { .. } if !whole => {
+                found.insert(e);
+                Ok(())
+            }
+            _ => no(self.span(e), "this way to choose a `&mut`"),
+        }
+    }
+
+    /// The Blood type for an arm of type `t` that gives no value.
+    pub fn never_type(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        match self.choice_type(t) {
+            Some(shown) => Ok(shown),
+            None if t.is_unit() || t.is_never() => Ok("()".into()),
+            None => self.tr.ty(t, span),
+        }
+    }
+
+    /// The Blood type of what is chosen, if `t` is that.
+    fn choice_type(&self, t: Ty<'tcx>) -> Option<String> {
+        self.choice.as_ref().filter(|c| c.of.0 == t).map(|c| c.of.1.clone())
+    }
+
+    /// The number of a `&mut` that is chosen here, if this is one.
+    pub fn chosen(&mut self, e: ExprId) -> R<Option<String>> {
+        if !self.choice.as_ref().is_some_and(|c| Rc::ptr_eq(&c.thir, &self.thir) && c.options.contains(&e)) {
+            return Ok(None);
+        }
+        let span = self.span(e);
+        let mut choice = self.choice.take().unwrap();
+        let place = self.mut_place(e);
+        let made = place.and_then(|place| {
+            let root = place.split(['.', '[']).next().unwrap_or("");
+            let steady = place.split('[').skip(1).all(|p| p.split(']').next().is_some_and(is_literal));
+            if !self.is_path(&place) || !steady || !choice.known.contains(root) || self.refills.len() != choice.refills
+            {
+                return no(span, "a choice of a `&mut` that is made here");
+            }
+            let n = choice.places.iter().position(|p| *p == place).unwrap_or_else(|| {
+                choice.places.push(place);
+                choice.places.len() - 1
+            });
+            Ok(Some(unsuffixed(&format!("{n}u8"))))
+        });
+        self.choice = Some(choice);
+        made
+    }
+}
+
+/// The places that a statement puts a value back into.
+pub fn refilled(line: &str) -> Vec<&str> {
+    let line = line.split_once("{ ").filter(|_| line.starts_with("if ")).map_or(line, |l| l.1);
+    match line.strip_prefix("std.mem.swap(mut ").and_then(|l| l.strip_suffix(") }")) {
+        Some(both) => both.split(", mut ").collect(),
+        None => vec![line.split(" = ").next().unwrap()],
+    }
+}
+
+/// An `Option<&mut T>` from a function: whether there is one, and its place.
+/// The parts of the place that the function works out are in variables.
+#[derive(Default)]
+struct Sought {
+    found: String,
+    place: Option<String>,
+    slots: Vec<String>,
+    known: HashSet<String>,
+    refills: usize,
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether this calls a function of the crate that gives an `Option<&mut T>`.
+    pub fn is_local_lookup(&self, e: ExprId) -> bool {
+        let t = self.et(e);
+        let ExprKind::Call { fun, .. } = &self.thir[self.peel(e)].kind else { return false };
+        let ty::FnDef(def, generic) = *self.et(*fun).kind() else { return false };
+        self.tr.adt_is(t, "Option")
+            && is_mut_ref(generic_first(t))
+            && generic
+                .no_bound_vars()
+                .and_then(|generic| self.resolve(def, generic, self.span(e)).ok())
+                .is_some_and(|(def, _)| def.is_local() && !self.tr.tcx.is_constructor(def))
+    }
+
+    /// What `mut_lookup` says, for a function of the crate.
+    pub fn local_lookup(&mut self, e: ExprId) -> R<(String, String)> {
+        let span = self.span(e);
+        let inner = self.peel(e);
+        let ExprKind::Call { fun, args, .. } = &self.thir.clone()[inner].kind else { unreachable!() };
+        let ty::FnDef(def, generic) = *self.et(*fun).kind() else { unreachable!() };
+        let (def, generic) = self.resolve(def, generic.no_bound_vars().unwrap(), span)?;
+        self.expand_call(def, generic, args, span, |cx, body| {
+            if crate::exprs::has_return(&cx.thir) {
+                return no(span, "an `Option<&mut T>` that a function returns early");
+            }
+            let mut sought = Sought { known: cx.names(), refills: cx.refills.len(), ..Sought::default() };
+            sought.found = cx.fresh("found");
+            let (lines, ()) = cx.buffer(|cx| cx.seek(body, &mut sought))?;
+            let Some(place) = sought.place else { return no(span, "an `Option<&mut T>` that is never there") };
+            cx.push(format!("let {} = false", sought.found));
+            for slot in &sought.slots {
+                cx.push(format!("let {slot}: u64 = 0"));
+            }
+            cx.out.extend(lines);
+            Ok((sought.found, place))
+        })
+    }
+
+    fn seek(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
+        let e = self.peel(e);
+        let span = self.span(e);
+        if let Some((cond, place)) = self.mut_lookup(e)? {
+            let (lines, ()) = self.buffer(|cx| cx.sought(&place, sought, span))?;
+            self.push(format!("if {cond} {}", braces(&lines)));
+            return Ok(());
+        }
+        match &self.thir.clone()[e].kind {
+            ExprKind::Block { block } => {
+                let block = &self.thir.clone()[*block];
+                self.statements(&block.stmts)?;
+                match block.expr {
+                    Some(e) => self.seek(e, sought),
+                    None => no(span, "a block without a value"),
+                }
+            }
+            ExprKind::If { cond, then, else_opt: Some(other), .. } => {
+                let vars = self.vars.clone();
+                let Some(cond) = self.cond(*cond)? else { return no(span, "a condition that takes steps") };
+                let (yes, ()) = self.buffer(|cx| cx.seek(*then, sought))?;
+                self.vars = vars;
+                let (other, ()) = self.buffer(|cx| cx.seek(*other, sought))?;
+                let other = if other.is_empty() { String::new() } else { format!(" else {}", braces(&other)) };
+                self.push(format!("if {cond} {}{other}", braces(&yes)));
+                Ok(())
+            }
+            ExprKind::Adt(adt) if adt.fields.is_empty() => Ok(()),
+            ExprKind::Adt(adt) => {
+                let place = self.mut_place(adt.fields[0].expr)?;
+                self.sought(&place, sought, span)
+            }
+            ExprKind::Call { args, .. } if args.len() == 1 && self.is_some(e) => {
+                let place = self.mut_place(args[0])?;
+                self.sought(&place, sought, span)
+            }
+            _ => no(span, "this way to make an `Option<&mut T>`"),
+        }
+    }
+
+    /// Keep where the place is that was found.
+    fn sought(&mut self, place: &str, sought: &mut Sought, span: Span) -> R<()> {
+        let mut lines = Vec::new();
+        let mut shape = String::new();
+        let mut rest = place;
+        let mut used = 0;
+        while let Some(open) = rest.find('[') {
+            let close = crate::exprs::bracket(rest, open);
+            shape.push_str(&rest[..=open]);
+            let ends: Vec<&str> = rest[open + 1..close].split("..").collect();
+            let range = ends.len() == 2;
+            let mut texts = Vec::new();
+            for end in ends {
+                if is_literal(end) {
+                    texts.push(end.to_owned());
+                    continue;
+                }
+                let end = match end {
+                    "" if texts.is_empty() => "0".to_owned(),
+                    "" => format!("{}{}.len()", &place[..place.len() - rest.len()], &rest[..open]),
+                    end => end.to_owned(),
+                };
+                if sought.slots.len() == used {
+                    let slot = self.fresh("place");
+                    sought.slots.push(slot);
+                }
+                let slot = &sought.slots[used];
+                used += 1;
+                lines.push(format!("{slot} = {end}"));
+                texts.push(slot.clone());
+            }
+            if range {
+                // Rust checks the range where it is taken.
+                let base = format!("{}{}", &place[..place.len() - rest.len()], &rest[..open]);
+                let [low, high] = &texts[..] else { unreachable!() };
+                lines.push(format!("rs.check_range({low}, {high}, {base}.len())"));
+            }
+            shape.push_str(&texts.join(".."));
+            rest = &rest[close..];
+        }
+        shape.push_str(rest);
+        let root = place.split(['.', '[']).next().unwrap_or("");
+        let same = sought.place.as_ref().is_none_or(|p| *p == shape);
+        if !same || !sought.known.contains(root) || self.refills.len() != sought.refills {
+            return no(span, "an `Option<&mut T>` to a place made in a function");
+        }
+        sought.place = Some(shape);
+        self.out.extend(lines);
+        self.push(format!("{} = true", sought.found));
+        Ok(())
+    }
+
+    /// `lookup.ok_or_else(error)?` for a `&mut`: the place.
+    pub fn mut_or_error(&mut self, e: ExprId, span: Span) -> R<Option<String>> {
+        let Some((name, args)) = self.lookup_call(e) else { return Ok(None) };
+        if name != "Option::ok_or_else" && name != "Option::ok_or" || !is_mut_ref(generic_first(self.et(args[0]))) {
+            return Ok(None);
+        }
+        let from = match self.et(e).kind() {
+            ty::Adt(_, args) => args.type_at(1),
+            _ => return Ok(None),
+        };
+        let Some(ty::Adt(_, output)) = self.output().map(|t| t.kind()) else { return Ok(None) };
+        let to = output.type_at(1);
+        let Some((cond, place)) = self.mut_lookup(args[0])? else { return Ok(None) };
+        // `ok_or` makes its error in any case.
+        let ready = match name == "Option::ok_or" {
+            true => {
+                let (text, shown) = (self.val(args[1])?, self.tr.ty(from, span)?);
+                let name = self.temp("error", &shown, &text);
+                Some(self.passed(&name, from))
+            }
+            false => None,
+        };
+        let (lines, ()) = self.buffer(|cx| {
+            let error = match ready {
+                Some(error) => error,
+                None => {
+                    let clo = cx.closure_of(args[1])?;
+                    cx.apply(&clo, Vec::new(), span)?
+                }
+            };
+            let error = if from == to { error } else { cx.convert(&error, from, to, span)? };
+            cx.return_(Some(format!(".Err({error})")), span)
+        })?;
+        self.push(format!("if !({cond}) {}", braces(&lines)));
+        Ok(Some(place))
+    }
+
+    /// `x.as_mut().is_some_and(f)`, or that on a lookup.
+    pub fn mut_is_some_and(&mut self, args: &[ExprId], span: Span) -> R<Option<String>> {
+        if !is_mut_ref(generic_first(self.et(args[0]))) || !self.tr.adt_is(self.et(args[0]), "Option") {
+            return Ok(None);
+        }
+        let by_mut = generic_first(self.et(args[0]));
+        if let Some((cond, place)) = self.mut_lookup(args[0])? {
+            let clo = self.closure_of(args[1])?;
+            let (mut lines, text) = self.buffer(|cx| cx.apply(&clo, vec![(place, by_mut)], span))?;
+            let holds = self.temp("holds", "bool", "false");
+            lines.push(format!("{holds} = {text}"));
+            self.push(format!("if {cond} {}", braces(&lines)));
+            return Ok(Some(holds));
+        }
+        let Some(arg) = self.as_mut_arg(args[0]) else { return Ok(None) };
+        let of = self.et(arg).peel_refs();
+        let item = generic_first(of);
+        if item.is_ref() || self.tr.holds_view(item) {
+            return no(span, format!("`is_some_and` with a `&mut {item}`"));
+        }
+        let place = self.mut_place(arg)?;
+        let place = self.settled_place(&place)?;
+        let whole = match () {
+            () if self.tr.is_copy(of) => place.clone(),
+            () if place.contains('[') => format!("move std.mem.replace(mut {place}, .None)"),
+            () => format!("move {place}"),
+        };
+        let clo = self.closure_of(args[1])?;
+        let shown = self.tr.ty(item, span)?;
+        let holds = self.temp("holds", "bool", "false");
+        let part = self.fresh("part");
+        let (lines, ()) = self.buffer(|cx| {
+            let given = cx.passed(&part, item);
+            let lent = cx.temp("lent", &shown, &given);
+            let back = format!("{place} = .Some({})", cx.passed(&lent, item));
+            cx.with_refill(back.clone(), |cx| {
+                let text = cx.apply(&clo, vec![(lent, by_mut)], span)?;
+                cx.push(format!("{holds} = {text}"));
+                Ok(())
+            })?;
+            cx.push(back);
+            Ok(())
+        })?;
+        self.push(format!("match {whole} {{\n.Some({part}) => {}\n.None => {{ {place} = .None }}\n}}", braces(&lines)));
+        Ok(Some(holds))
+    }
+
+    /// `let (a, b) = f(x)` for a function or closure whose tuple has a `&mut` in it.
+    pub fn bind_lent_tuple(&mut self, pat: &Pat<'tcx>, init: ExprId) -> R<bool> {
+        let ty::Tuple(ts) = self.et(init).kind() else { return Ok(false) };
+        let PatKind::Leaf { subpatterns } = &pat.kind else { return Ok(false) };
+        let ExprKind::Call { fun, args, .. } = &self.thir.clone()[self.peel(init)].kind else { return Ok(false) };
+        if !ts.iter().any(is_mut_ref) {
+            return Ok(false);
+        }
+        let span = self.span(init);
+        let parts = if let Some((clo, given)) = self.called(*fun, args, span)? {
+            self.apply_with(&clo, given, span, |cx, body| cx.lent_parts(body))?
+        } else {
+            let ty::FnDef(def, generic) = *self.et(*fun).kind() else { return Ok(false) };
+            let (def, generic) = self.resolve(def, generic.no_bound_vars().unwrap(), span)?;
+            if !def.is_local() {
+                return Ok(false);
+            }
+            self.expand_call(def, generic, args, span, |cx, body| cx.lent_parts(body))?
+        };
+        for sub in subpatterns {
+            let i = sub.field.as_usize();
+            self.bind(&sub.pattern, &parts[i], ts[i])?;
+        }
+        Ok(true)
+    }
+
+    /// The parts of the tuple at the end of a body. Each is a place, or in a variable.
+    fn lent_parts(&mut self, body: ExprId) -> R<Vec<String>> {
+        let e = self.peel(body);
+        let span = self.span(e);
+        if crate::exprs::has_return(&self.thir) {
+            return no(span, "a `&mut` that a function returns early");
+        }
+        match &self.thir.clone()[e].kind {
+            ExprKind::Block { block } => {
+                let block = &self.thir.clone()[*block];
+                self.statements(&block.stmts)?;
+                match block.expr {
+                    Some(e) => self.lent_parts(e),
+                    None => no(span, "a block without a value"),
+                }
+            }
+            ExprKind::Tuple { fields } => {
+                let mut parts = Vec::new();
+                for &field in fields {
+                    let t = self.et(field);
+                    if is_mut_ref(t) {
+                        let place = self.mut_place(field)?;
+                        parts.push(self.settled_place(&place)?);
+                    } else {
+                        let text = self.val(field)?;
+                        let shown = self.tr.ty(t, span)?;
+                        let name = self.temp("part", &shown, &text);
+                        parts.push(self.passed(&name, t));
+                    }
+                }
+                Ok(parts)
+            }
+            _ => no(span, "a `&mut` inside a returned value"),
+        }
+    }
+
+    /// `f as fn(A) -> B`
+    pub fn fn_pointer(&mut self, source: ExprId, span: Span) -> R<String> {
+        let clo = self.closure_of(source)?;
+        let (inputs, output) = self.closure_sig(&clo, span)?;
+        if inputs.iter().chain([&output]).any(|t| self.tr.is_iterator(*t)) || self.tr.lends(output) {
+            return no(span, "a pointer to a function without a Blood type");
+        }
+        if let Clo::Item { def, args } = &clo {
+            let (found, args) = self.resolve(*def, args, span)?;
+            if found.is_local() && !self.tr.tcx.is_constructor(found) && !self.tr.copies_text(found) {
+                let name = self.tr.instance(found, args);
+                self.calls.insert(name.clone());
+                return Ok(name);
+            }
+        }
+        self.closure_text(&clo, span)
+    }
+
+    /// A variable that never holds another function than this one stands for it.
+    pub fn bind_pointer(&mut self, pat: &Pat<'tcx>, init: ExprId) -> R<bool> {
+        let PatKind::Binding { mode, var, subpattern: None, .. } = &pat.kind else { return Ok(false) };
+        let ExprKind::PointerCoercion { source, .. } = self.thir[self.peel(init)].kind else { return Ok(false) };
+        if !self.et(init).is_fn_ptr() || !mode.1.is_not() || !matches!(mode.0, ByRef::No) {
+            return Ok(false);
+        }
+        let clo = self.closure_of(source)?;
+        self.vars.insert(var.0, Var::Closure(clo));
+        Ok(true)
+    }
+
+    /// `(x.f)(a)` through a function pointer.
+    pub fn call_pointer(&mut self, fun: ExprId, args: &[ExprId], span: Span) -> R<String> {
+        let t = self.et(fun);
+        let ty::FnPtr(..) = t.kind() else { return no(span, "a call through this value") };
+        let sig = self.tr.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tr.tcx));
+        let inputs = sig.inputs().to_vec();
+        if let ExprKind::VarRef { id } = &self.thir[self.peel(fun)].kind
+            && let Some(Var::Closure(clo)) = self.vars.get(&id.0).cloned()
+        {
+            let texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+            let texts = texts.into_iter().map(|t| t.strip_prefix("mut ").map(str::to_owned).unwrap_or(t));
+            return self.apply(&clo, texts.zip(inputs).collect(), span);
+        }
+        let shown = self.tr.ty(t, span)?;
+        let text = self.val(fun)?;
+        // The pointer is read before the arguments change what holds it.
+        let run = self.temp("run", &shown, &text);
+        let texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        Ok(format!("{run}({})", texts.join(", ")))
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// `match` on an `Option<&mut T>` from a container: the lookup is made once, and then one `if` follows the other.
+    pub fn match_lookup(
+        &mut self,
+        scrutinee: ExprId,
+        arms: &[crate::pats::Arm<'_, 'tcx>],
+        discard: bool,
+        e: ExprId,
+    ) -> R<String> {
+        let span = self.span(e);
+        let of = self.et(e);
+        let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
+        let Some((cond, place)) = self.mut_lookup(scrutinee)? else { return no(span, "this lookup") };
+        let there = if self.is_path(&cond) { cond } else { self.temp("there", "bool", &cond) };
+        let item = generic_first(self.et(scrutinee));
+        let place = match crate::exprs::split_slice(&place) {
+            None => place,
+            Some((base, low, high)) => {
+                let low = if low.is_empty() { "0".to_owned() } else { low };
+                let high = if high.is_empty() { format!("{base}.len()") } else { high };
+                let low = self.temp("low", "u64", &format!("if {there} {{ {low} }} else {{ 0 }}"));
+                let high = self.temp("high", "u64", &format!("if {there} {{ {high} }} else {{ 0 }}"));
+                format!("{base}[{low}..{high}]")
+            }
+        };
+        self.lookup_arms(&there, &place, item, arms, discard, &shown)
+    }
+
+    fn lookup_arms(
+        &mut self,
+        there: &str,
+        place: &str,
+        item: Ty<'tcx>,
+        arms: &[crate::pats::Arm<'_, 'tcx>],
+        discard: bool,
+        shown: &str,
+    ) -> R<String> {
+        let Some(((pat, guard, body), rest)) = arms.split_first() else {
+            return Ok(format!("rs.panic<{shown}>(\"unreachable\")"));
+        };
+        let vars = self.vars.clone();
+        let mut conds = Vec::new();
+        match &pat.kind {
+            PatKind::Wild => {}
+            PatKind::Variant { subpatterns, .. } => match subpatterns.first() {
+                None => conds.push(format!("!{there}")),
+                Some(sub) => {
+                    conds.push(there.to_owned());
+                    match &sub.pattern.kind {
+                        PatKind::Wild | PatKind::Binding { subpattern: None, .. } => {
+                            // Without the item, its place has bounds that hold, and is not used.
+                            self.bind(&sub.pattern, place, item)?;
+                        }
+                        _ => return no(pat.span.source_callsite(), "a pattern inside a `&mut` that was looked up"),
+                    }
+                }
+            },
+            _ => return no(pat.span.source_callsite(), "this pattern on a lookup"),
+        }
+        if let Some(guard) = guard {
+            conds.push(self.guard(*guard)?);
+        }
+        let mut lines = self.body(*body, discard)?;
+        self.vars = vars;
+        if conds.is_empty() {
+            return Ok(lines.join("\n"));
+        }
+        // Rust has shown that the last arm matches.
+        if rest.is_empty() && guard.is_none() {
+            return Ok(lines.join("\n"));
+        }
+        let (mut other, last) = self.buffer(|cx| cx.lookup_arms(there, place, item, rest, discard, shown))?;
+        if !last.is_empty() {
+            other.push(last);
+        }
+        if lines.is_empty() && discard {
+            lines.push("()".into());
+        }
+        let other = if other.is_empty() { String::new() } else { format!(" else {}", braces(&other)) };
+        Ok(format!("if {} {}{other}", conds.join(" && "), braces(&lines)))
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// `x.take_if(test).map(f)` for an `x` that holds a reference. Blood keeps no
+    /// part of it, so `f` gets a copy before `x` is emptied. It cannot tell.
+    /// Blood refuses a `test` that changes the item.
+    pub fn map_taken(&mut self, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let Some((name, taken)) = self.lookup_call(args[0]) else { return Ok(None) };
+        let of = self.et(args[0]);
+        if name != "Option::take_if" || self.tr.is_copy(of) || !self.tr.holds_view(of) {
+            return Ok(None);
+        }
+        let place = self.mut_place(taken[0])?;
+        let place = self.settled_place(&place)?;
+        let test = self.closure_of(taken[1])?;
+        let given = self.closure_sig(&test, span)?.0[0];
+        let item = self.fresh("item");
+        let (mut lines, holds) = self.buffer(|cx| cx.apply(&test, vec![(item.clone(), given)], span))?;
+        lines.push(holds);
+        let found = format!("match {place} {{\n.Some({item}) => {}\n.None => false\n}}", braces(&lines));
+        let takes = self.temp("takes", "bool", &found);
+        let shown = self.tr.ty(output, span)?;
+        let mapped = self.temp("mapped", &shown, ".None");
+        let f = self.closure_of(args[1])?;
+        let (item, whole) = (self.fresh("item"), generic_first(of));
+        let ty::Tuple(parts) = whole.kind() else {
+            return no(span, "`take_if` of a value that holds a reference");
+        };
+        let parts: Vec<String> = (parts.iter().enumerate())
+            .map(|(i, t)| if self.tr.is_copy(t) { format!("{item}.{i}") } else { format!("{item}.{i}.clone()") })
+            .collect();
+        let (lines, ()) = self.buffer(|cx| {
+            let made = cx.apply(&f, vec![(format!("({})", parts.join(", ")), whole)], span)?;
+            cx.push(format!("{mapped} = .Some({})", unsuffixed(&made)));
+            Ok(())
+        })?;
+        self.push(format!(
+            "if {takes} {{\nmatch {place} {{\n.Some({item}) => {}\n.None => {{}}\n}}\n{place} = .None\n}}",
+            braces(&lines)
+        ));
+        Ok(Some(format!("move {mapped}")))
+    }
+}

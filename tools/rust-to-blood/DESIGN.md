@@ -39,6 +39,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A shared reference to a small `Copy` value is the value | Only its address differs | R |
 | Other shared references are views; `&mut` is a `mut` parameter or a name for a place | Blood has no `mut` reference values | B, P |
 | A pattern that binds `&mut` into an enum moves the value out and puts it back on every exit | Blood's `match` cannot change its scrutinee | B, P |
+| A `&mut` that a `match` or `if` chooses is a number. A `Copy` value is in a variable and goes back on every exit; another one is swapped into the first place and back | Blood cannot move out of a place that is known only when it runs | P |
+| An `Option<&mut T>` from a function is whether there is one, and the indices that lead to it | They can leave the function's code, where a reference cannot | P |
+| `take_if(f).map(g)` on a value that holds a reference gives `g` copies before the value is emptied | Blood lets no part of such a value outlive its place. `g` cannot reach the place, so it cannot tell | P |
+| `fn(&mut T)` is Blood's `fn(mut T)`; one that is known where it is called is called directly | Blood takes the result of a call through a pointer for a view of its arguments | B, P |
 | Iterator chains become loops | Blood cannot store a closure that captures | B, P |
 | `lines`, a `split` by a text and iteration over a tree collect their items first; a `split` by a closure doesn't | Blood's own versions collect too. A closure can have effects, so it must not run early | B, P |
 | A panic is a failed `assert` under `RecordAsserts` | It needs no `needs` clause on every caller | B, P |
@@ -49,9 +53,19 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | The text of an error is made with the error, not when it is shown | A link can then be shown without knowing its type. It differs only if a `Display` changes its answer | P |
 | `PathBuf` holds Blood's `OsPath`; `&Path` and `&OsStr` are `[u8]`, and `OsString` is `Vec<u8>` | A name need not be UTF-8. Rust compares paths by component and skips a last `/.`, and `OsPath` does neither, so those parts are written here. They agree with Rust on every path of up to 5 of the characters `/`, `.` and `a`, and every pair of up to 4 | B, P |
 | Files use `std.sys.Fs` and give `io::Error` with the code | Where Blood's answer differs, the file is looked at first: a missing tree, a directory removed as a file, a file listed or used as a directory. An error text that Blood does not know stops the program | B, P |
+| An open file or temporary directory is dropped by a call at the end of its block and before each jump out of it. Moving it leaves an empty one, whose drop does nothing | Blood has no `Drop`. Its `defer` runs at the end of the Blood block, into which nested Rust blocks and closures are flattened | B, P |
+| A value like that in a list, an `Option` variable, a pattern or a closure is refused | No call after the block could name it | T |
+| A panic leaves temporary files behind, and `catch_unwind` of a function that makes some is refused | A trap ends the process without unwinding | B, P |
+| `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
+| An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
+| `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if the content must be closed or owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
+| An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
+| `OnceCell` and `OnceLock` are a `Cell` of an `Option`, for small `Copy` values only | Blood changes nothing else through a view | B, P |
+| A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
+| A `static` that can change is refused | Blood has no globals. Its nearest thing, a service, would have to be named by every caller | B |
 | Iterating over a hash table is refused, and so is a heap's `into_vec` | Its order differs between the languages, and the translator doesn't check whether that matters | B |
-| A tree of references holds copies of what they refer to; a hash table holds the views | Blood's trees refuse views, and its hash tables take them | P |
+| A tree of references holds copies of what they refer to, so a tree with a cell is refused; a hash table holds the views | Blood's trees refuse views, and its hash tables take them | P |
 | A range of a tree that Rust refuses stops with Rust's text; on an empty tree it stops with its own | Rust refuses it only if the tree has held something | R |
 | `rs.text_at` reads a text for a kept iterator | Blood ties a view of `words[at]` to the turn of a loop that made it, and not one that a function returns | P |
 | `Debug` of a `char` uses a table printed by Rust 1.100.0 | It follows Rust's Unicode tables | R |

@@ -683,6 +683,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let pipe = self.pipeline(args[0])?;
                 self.reversed(pipe, span)?
             }
+            "env::args_os" | "env::vars_os" | "env::split_paths" => self.host_items(&name, args, item, span)?,
             "env::args" => {
                 self.needs.insert("std.sys.Env");
                 let vec = self.temp("args", "Vec<str>", "rs.args()");
@@ -694,7 +695,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     None => return Ok(None),
                 },
                 None => {
-                    if self.tr.is_iterator(t) {
+                    if self.tr.is_iterator(t) && !self.tr.stored_iterator(t) {
                         return no(span, format!("the iterator `{name}`"));
                     }
                     let _ = tcx;
