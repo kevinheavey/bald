@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+from msvc_profile_tools import environments
+
 SOURCE = """
 __declspec(noinline) int branch(int x) {
     if (x > 3) throw x;
@@ -246,43 +248,11 @@ def incremental(bald, tools, env, work):
         link(mode, "warm", 3 + i)
 
 
-def toolsets(pinned, host, native):
-    architectures = [native, "x86"] if native == "x64" else [native]
-    for arch in architectures:
-        yield pinned, arch
-    # Also test each complete installation alongside the pinned toolset.
-    for root in sorted(pinned.parent.iterdir()):
-        if root == pinned or not (root / "include/vector").is_file():
-            continue
-        for arch in architectures:
-            tools = root / "bin" / host / arch
-            lib = root / "lib" / arch
-            runtime = root / "bin" / "Hostx86" / arch if arch == "x86" else tools
-            if (all((tools / name).is_file() for name in ("cl.exe", "link.exe", "c2.dll", "pgomgr.exe"))
-                    and (lib / "libcmt.lib").is_file() and (lib / "pgort.lib").is_file()
-                    and (runtime / "pgort140.dll").is_file()):
-                yield root, arch
-
-
 def main():
     bald = Path(sys.argv[1]).resolve()
     sys.stdout.reconfigure(encoding="utf-8")
-    pinned = Path(os.environ["VCToolsInstallDir"])
-    native = os.environ["VSCMD_ARG_TGT_ARCH"]
-    host = Path(shutil.which("cl.exe")).parent.parent.name
-    for root, arch in toolsets(pinned, host, native):
+    for root, arch, tools, env in environments():
         print("Testing MSVC", root.name, arch, flush=True)
-        tools = root / "bin" / host / arch
-        env = os.environ.copy()
-        env["VCToolsInstallDir"] = str(root) + os.sep
-        env["VCToolsVersion"] = root.name
-        for key in ("PATH", "LIB", "INCLUDE"):
-            env[key] = ";".join(str(root / path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path)
-                                for path in map(Path, env[key].split(";")) if str(path) != ".")
-        env["PATH"] = str(tools) + ";" + env["PATH"]
-        if arch == "x86":
-            env["LIB"] = ";".join(str(Path(p).with_name(arch)) if Path(p).name.lower() == "x64" else p
-                                  for p in env["LIB"].split(";"))
         with tempfile.TemporaryDirectory() as directory:
             if arch == "x86":
                 # The x64 developer environment puts the host runtime on PATH.

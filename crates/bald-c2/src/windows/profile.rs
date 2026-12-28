@@ -1,29 +1,32 @@
-//! MSVC consumes the PGD path as the operand of -pgi, -pgo or -pgu.
+//! Profile options for C2 initialization.
 use anyhow::{Result, ensure};
 use bald_c2_toolset::verify::wide;
 use bald_msvc_profile::Mode;
 use std::path::Path;
 
-pub(super) fn options(request: Option<&(Mode, String)>) -> Result<Vec<Vec<u16>>> {
-    let Some((mode, database)) = request else { return Ok(Vec::new()) };
+pub(super) fn append(args: &mut Vec<Vec<u16>>, mode: Mode, database: &str) -> Result<()> {
     ensure!(Path::new(database).is_absolute(), "expected an absolute MSVC profile path");
     match mode {
         Mode::Train(t) => {
-            let mut args = vec![wide(format!("-pgi{database}"))?];
+            args.push(wide(format!("-pgi{database}"))?);
             for (enabled, flag) in [
+                (!t.path, "-PogoNoMDS"),
                 (t.counter32, "-PogoDwordProbe"),
                 (t.exact, "-PogoSafeMode"),
-                (!t.path, "-PogoNoMDS"),
                 (!t.track_eh, "-PogoProbeCalls-"),
             ] {
                 if enabled {
                     args.push(wide(flag)?);
                 }
             }
-            Ok(args)
         }
-        Mode::Optimize => Ok(vec![wide(format!("-pgo{database}"))?]),
-        Mode::Aggressive => Ok(vec![wide(format!("-pgo{database}"))?, wide("-PogoAggressive")?]),
-        Mode::Update => Ok(vec![wide(format!("-pgu{database}"))?]),
+        // LINK uses -pgu for /USEPROFILE and both legacy optimization modes.
+        Mode::Optimize | Mode::Aggressive | Mode::Update => {
+            args.push(wide(format!("-pgu{database}"))?);
+            if mode == Mode::Aggressive {
+                args.push(wide("-PogoAggressive")?);
+            }
+        }
     }
+    Ok(())
 }

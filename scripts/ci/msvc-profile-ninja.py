@@ -1,10 +1,11 @@
 """Verify C2 work counters after a C++ edit using both MSVC runtimes."""
-import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+
+from msvc_profile_tools import environments
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from msvc_ltcg_bench import build_ninja
@@ -18,9 +19,11 @@ def run(directory, args, env, diagnostic=None):
     return log
 
 
-def check(root, bald, runtime):
-    env = dict(os.environ, VSLANG="1033")
-    compile_args = ["cl.exe", "/nologo", "/c", "/O2", "/GL", runtime, "/DNDEBUG"]
+def check(root, bald, tools, runtime, env):
+    env = dict(env, VSLANG="1033", BALD_INTERNAL_USER_CACHE=str(root / "cache"))
+    env.pop("BALD_CACHE", None)
+    # Windows resolves a bare executable using the parent process's PATH.
+    compile_args = [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", runtime, "/DNDEBUG"]
     ninja, compiler, _, inputs, verify = build_ninja(root, compile_args, env, run)
     driver = [bald, "--flavor", "lld-link", "/nologo", "/out:ninja.exe", "/opt:ref", "/opt:icf", *inputs]
     image = ninja / "ninja.exe"
@@ -32,15 +35,16 @@ def check(root, bald, runtime):
         return log
 
     link("/ltcg", "/genprofile")
-    # Full /MD profile use still fails inside C2 on this project. Exercise
-    # that path with the static CRT and incremental generation with both.
-    modes = ["/ltcg:incremental"]
-    if runtime == "/MT":
-        modes.insert(0, "/ltcg")
-    for ltcg in modes:
+    reused = b"Bald reused the unchanged MSVC LTCG object"
+    for ltcg in ("/ltcg", "/ltcg:incremental"):
         log = link(ltcg, "/useprofile")
         if b"profiled functions" not in log:
             raise RuntimeError(f"Ninja did not use the profile: {log!r}")
+        # Initializing C2 on a cache hit must leave the next link reusable.
+        for _ in range(2):
+            log = link(ltcg, "/useprofile")
+            if reused not in log:
+                raise RuntimeError(f"expected complete Ninja object reuse for {ltcg}: {log!r}")
 
     source = ninja / "src/ninja.cc"
     original = rb'printf("%s\n", kNinjaVersion);'
@@ -56,11 +60,16 @@ def check(root, bald, runtime):
         raise RuntimeError(f"expected partial Ninja recompilation: {log!r}")
     print("Ninja", runtime, "compiled", int(stats[1]), "of", int(stats[2]), "functions")
     log = link("/ltcg:incremental", "/useprofile", b"1.12.1-edited")
-    if b"Bald reused the unchanged MSVC LTCG object" not in log:
+    if reused not in log:
         raise RuntimeError(f"expected complete Ninja object reuse: {log!r}")
 
 
 if __name__ == "__main__":
-    for crt in ("/MD", "/MT"):
-        with tempfile.TemporaryDirectory() as directory:
-            check(Path(directory), Path(sys.argv[1]).resolve(), crt)
+    bald = Path(sys.argv[1]).resolve()
+    for root, arch, tools, env in environments():
+        if arch != "x64":
+            continue
+        print("Testing Ninja with MSVC", root.name, arch, flush=True)
+        for crt in ("/MD", "/MT"):
+            with tempfile.TemporaryDirectory() as directory:
+                check(Path(directory), bald, tools, crt, env)

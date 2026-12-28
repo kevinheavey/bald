@@ -8,6 +8,7 @@ on:
       - '.github/workflows/msvc-pgo.yml'
       - 'scripts/ci/msvc-profile.py'
       - 'scripts/ci/msvc-profile-ninja.py'
+      - 'scripts/ci/msvc_profile_tools.py'
       - 'scripts/msvc_ltcg_bench.py'
       - 'crates/bald-msvc-profile/**'
       - 'crates/bald-pdb-msf/**'

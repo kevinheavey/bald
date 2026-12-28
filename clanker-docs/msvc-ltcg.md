@@ -565,10 +565,14 @@ On an automatic release link using an existing profile, Bald can reuse
 the generated object after selecting the current inputs. The selection
 fingerprint covers the compiler, mode, database path, selected IR and
 library resolution. C2 updates the database during optimization, so Bald
-also records a checksum of the complete PGD after generation. A later
-link checks that checksum after processing any new counts. The PGD is
-read in bounded chunks. Changes to the contents invalidate reuse even
-if the size and filesystem timestamps match.
+also records a checksum of the PGD streams after generation. A later
+link computes the checksum after merging new counts and before C2 can
+lock the database. Bald skips this read when there is no cached object.
+
+C2 can move pages and increment the database age even on a cache hit.
+Bald reads the current streams in bounded chunks, ignoring the old MSF
+directory, physical layout and age. Changes to profile contents invalidate
+reuse even if the file size and timestamps match.
 
 Use `/time` to distinguish `pe-c2-reuse` from `pe-c2-codegen`. The native
 link still runs, including after edits to ordinary COFF objects. The
@@ -578,11 +582,11 @@ trusted directory. Missing or damaged entries fall back to generation.
 Debug links, explicit `/LTCGOUT`, external type servers and unknown
 producer or type records always require fresh generation.
 
-With the DLL runtime, C2 can crash during profile use when the compiler
-helper `__std_terminate` is in its imported function list. In a Ninja
-1.12.1 build with MSVC 14.44, that hint alone reproduced the failure.
-Bald keeps the native import thunk for this helper during both training
-and optimization. It passes the other import hints through unchanged.
+Bald passes the database and probe options during C2 initialization,
+before C2 reads any IR. Like LINK, it uses `-pgi` for training and `-pgu`
+for profile use, including both legacy optimization modes. Waiting until
+`CodeGen6` can crash C2 during profile use on C++ applications such as
+Ninja with `/MD`.
 
 #### Incremental profile use
 
@@ -602,20 +606,17 @@ can skip code generation entirely. The native link still runs.
 
 Bald merges pending counts before considering either kind of reuse.
 It binds the pair to the optimization mode, absolute database path and
-complete PGD left by C2. A change to any of these starts a fresh build.
+PGD stream contents left by C2. A change to any of these starts a fresh build.
 Training with `/LTCG:INCREMENTAL` is unsupported.
 
-The [Ninja test](../scripts/ci/msvc-profile-ninja.py) exercises a C++
-edit on x64 MSVC 14.44 with both `/MD` and `/MT`. It runs each executable,
-checks the compiler's function counts and checks whole-object reuse on
-the next link. It also checks full profile use with `/MT`.
+The [Ninja test](../scripts/ci/msvc-profile-ninja.py) builds Ninja 1.12.1
+with `/MD` and `/MT` on each complete x64 toolset on the runner. It runs
+full and incremental profile use, checks reuse on unchanged links, then
+edits a C++ function and checks partial recompilation and the new program
+output. This covers MSVC 14.29, 14.44 and 14.52.
 
-Known limits on Ninja 1.12.1 with `/MD` include a C2 crash on full
-profile use with 14.44 and on both full and incremental profile use
-with 14.29 and 14.52. These failures occur without any prior IOBJ.
-For affected builds, use the explicit Microsoft backend for both training
-and optimization. LINK expects a `linkinfo` stream that direct C2 training
-does not produce. Keep the same backend across the two steps.
+LINK expects a `linkinfo` stream that direct C2 training does not produce.
+Keep the same backend across the two steps.
 
 #### Profile options
 

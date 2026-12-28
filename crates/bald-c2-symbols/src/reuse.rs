@@ -43,7 +43,7 @@ impl Fingerprint {
         // Bump when the lowering of a given selection or the ABI changes.
         hash.write(b"Bald C2 release v2");
         if profile_use {
-            hash.write(b"PGO imports v2");
+            hash.write(b"PGO initialization v3");
         }
         for word in version {
             hash.write(&word.to_le_bytes());
