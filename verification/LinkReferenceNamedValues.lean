@@ -114,6 +114,9 @@ private theorem load_given (g : Regiven v old new) {units} (ok : loadUnits reg a
   rw [this,give_slots]
   exact second
 
+private theorem append_eq {α : Type} {xs ys xs' ys' : List α} (left : xs = xs') (right : ys = ys') :
+    xs ++ ys = xs' ++ ys' := by rw [left,right]
+
 /-- **Decoding does not depend on the values.** -/
 theorem decode_given (g : Regiven v old new) (ok : decodeWith reg arc old .reference = .ok (i,ps,xs)) :
     decodeWith reg arc new .reference = .ok (i.give v,ps.map (givePart v),xs) ∧
@@ -139,7 +142,7 @@ theorem decode_given (g : Regiven v old new) (ok : decodeWith reg arc old .refer
     simp only [need,here,Bool.true_or,ite_true,Bind.bind,Except.bind,pure,Except.pure,Except.ok.injEq,Prod.mk.injEq,true_and]
     constructor
     · rw [← parts,List.map_append,List.map_map]
-      congr 1
+      refine append_eq ?_ ?_
       · conv => lhs; rw [← List.map_id (List.flatMap _ _)]
         refine List.map_congr_left fun p mem => ?_
         obtain ⟨u,m,here⟩ := List.mem_flatMap.mp mem
@@ -153,8 +156,7 @@ theorem decode_given (g : Regiven v old new) (ok : decodeWith reg arc old .refer
       refine List.filter_congr fun a mem => ?_
       obtain ⟨u,m,here⟩ := List.mem_flatMap.mp mem
       have placed := (known u m).2.2 a here
-      congr 1
-      refine propext ⟨fun h => ?_,fun h => by rw [h,Option.map_some,Defn.give_placed placed]⟩
+      refine decide_eq_decide.mpr ⟨fun h => ?_,fun h => by rw [h,Option.map_some,Defn.give_placed placed]⟩
       obtain ⟨d,found,eq⟩ := Option.map_eq_some_iff.mp h
       have : d.sectionId ≠ 0 := by rw [← Defn.give_section (v := v) d,eq]; exact placed
       rw [Defn.give_placed this] at eq
@@ -216,35 +218,50 @@ structure Alike (v : Nat → Nat) (old : LinkOptions) (s s' : Source) : Prop whe
 private theorem belongs_given (a : Alike v old s s') {b : Block} (known : Known v old b.object) : belongs s' (giveBlock v b) = belongs s b := by
   unfold belongs
   rw [a.input,a.excluded,discarded_give a.fixed.rows]
-  congr 1
-  exact propext (and_congr (chosen_given a.fixed known) Iff.rfl)
+  exact decide_eq_decide.mpr (and_congr (chosen_given a.fixed known) Iff.rfl)
 
 private theorem selected_given (a : Alike v old s s') : selected s' = (selected s).map (giveBlock v) := by
   unfold selected
   rw [a.blocks,List.filter_map]
   exact congrArg _ (List.filter_congr fun b m => belongs_given a (a.known b m))
 
-private theorem edges_given (a : Alike v old s s') : edges s' (lookup s'.input) = edges s (lookup s.input) := by
-  have look (k : Nat) : lookup s'.input k = (lookup s.input k).map (Defn.give v) := by rw [a.input]; exact lookup_give a.fixed.rows k
-  unfold edges referenceEdges markerEdges groupEdges orderedEdges
-  rw [selected_given a]
-  simp only [List.flatMap_map,List.filterMap_map]
-  congr 1
-  · refine congrArg (List.flatMap · (selected s)) (funext fun b => ?_)
+private theorem flatMap_given {α : Type} {bs bs' : List Block} {f g : Block → List α}
+    (sel : bs' = bs.map (giveBlock v)) (same : ∀ b, f (giveBlock v b) = g b) :
+    bs'.flatMap f = bs.flatMap g := by
+  rw [sel,List.flatMap_map]
+  exact congrArg (List.flatMap · bs) (funext same)
+
+-- Keep resolution abstract while comparing each kind of edge. Otherwise the
+-- kernel reduces the entire symbol lookup under the nested list operations.
+private theorem edges_map (sel : selected s' = (selected s).map (giveBlock v))
+    {r r' : Resolve} (look : ∀ k, r' k = (r k).map (Defn.give v)) :
+    edges s' r' = edges s r := by
+  refine append_eq ?_ (append_eq ?_ (append_eq ?_ ?_))
+  · unfold referenceEdges
+    refine flatMap_given sel (fun b => ?_)
     refine congrArg (List.filterMap · b.sites) (funext fun x => ?_)
     cases h : x.key with
     | none => rfl
     | some k =>
       simp only [Option.bind_some,look]
-      cases lookup s.input k with
+      cases r k with
       | none => rfl
       | some d => simp [Block.edge,giveBlock]
-  · congr 1
-    refine congrArg (List.flatMap · (selected s)) (funext fun b => ?_)
+  · unfold markerEdges
+    refine flatMap_given sel (fun b => ?_)
     refine congrArg (List.filterMap · b.markers) (funext fun m => ?_)
     rw [look,Option.map_map]
     simp only [Function.comp_def,Defn.give_section]
     rfl
+  · unfold groupEdges
+    exact flatMap_given sel (fun _ => rfl)
+  · unfold orderedEdges
+    rw [sel,List.filterMap_map]
+    rfl
+
+private theorem edges_given (a : Alike v old s s') : edges s' (lookup s'.input) = edges s (lookup s.input) := by
+  have look (k : Nat) : lookup s'.input k = (lookup s.input k).map (Defn.give v) := by rw [a.input]; exact lookup_give a.fixed.rows k
+  exact edges_map (selected_given a) look
 
 private theorem reachable_given (a : Alike v old s s') (b : Block) :
     reachable s' (lookup s'.input) (giveBlock v b) = reachable s (lookup s.input) b := by
@@ -430,7 +447,7 @@ private theorem definitions_sections (leaves : Leaves v r c) : ((c.give v place)
         c.bounds.map SectionBounds.Binding.assignment := by
     simp [Choice.sections,SectionBounds.supply,WeakDynamic.supply]
   rw [parts,before,List.map_append,kept_names leaves]
-  congr 1
+  refine append_eq rfl ?_
   simp only [Choice.give,List.map_map]
   rfl
 

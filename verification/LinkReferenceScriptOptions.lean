@@ -19,27 +19,46 @@ private theorem handler : valued "script" = some record := by rfl
 def consume (s : State) (x : String) (tail : List String) : ResultOf State :=
   apply s "script" (record · x) >>= (parse · tail)
 
-theorem shortSeparate (s : State) (x : String) (tail : List String) :
-    parse s ("-T"::x::tail) = consume s x tail := by
-  rewrite [parse]
+-- In each spelling proof reduce only the outer list match of parse. Its third
+-- arm handles non-terminators. Generating the full recursive equation here
+-- would expand every option arm before we can simplify the selected one.
+private theorem shortOperand (s : State) (rest : List String) :
+    parse s ("-T"::rest) = List.casesOn (motive := fun _ => ResultOf State) rest
+      (invalid "missing argument to -T") (consume s) := by
+  conv => lhs; delta parse; dsimp only [List.brecOn,List.brecOn.go,parse._f]
+  rewrite [parse.match_7.eq_3]
   · simp only [show longName "-T" = none by decide +kernel,
       show ("-T".startsWith "-") = true by decide +kernel, show ("-T" == "-") = false by decide +kernel,
       show shortNullary.lookup "-T" = none by decide +kernel,
       show "-T".startsWith "-O" = false by decide +kernel,
       show ("-T".toList[1]?).bind (short.lookup ·) = some "script" by decide +kernel,
       handler,show ¬ "-T".length > 2 by decide]
-    simp [consume]
+    cases rest with
+    | nil => rfl
+    | cons => simp [consume]; delta parse; rfl
   · decide
 
-theorem longSeparate (s : State) (x : String) (tail : List String) :
-    parse s ("--script"::x::tail) = consume s x tail := by
-  rewrite [parse]
+theorem shortSeparate (s : State) (x : String) (tail : List String) :
+    parse s ("-T"::x::tail) = consume s x tail :=
+  shortOperand s (x::tail)
+
+private theorem longOperand (s : State) (rest : List String) :
+    parse s ("--script"::rest) = List.casesOn (motive := fun _ => ResultOf State) rest
+      (invalid "missing argument to --script") (consume s) := by
+  conv => lhs; delta parse; dsimp only [List.brecOn,List.brecOn.go,parse._f]
+  rewrite [parse.match_7.eq_3]
   · simp only [show longName "--script" = some "script" by decide +kernel,
       show cut "script" = ("script",none) by decide +kernel,
       show ¬ "script".length < 2 by decide +kernel,handler,
       show optionalValue.contains "script" = false by decide +kernel]
-    simp [consume]
+    cases rest with
+    | nil => rfl
+    | cons => simp [consume]; delta parse; rfl
   · decide
+
+theorem longSeparate (s : State) (x : String) (tail : List String) :
+    parse s ("--script"::x::tail) = consume s x tail :=
+  longOperand s (x::tail)
 
 theorem longJoined (s : State) (x : String) (tail : List String) :
     parse s (("--script=" ++ x)::tail) = consume s x tail := by
@@ -56,9 +75,12 @@ theorem longJoined (s : State) (x : String) (tail : List String) :
     rw [String.toList_append,show "script=".toList = ['s','c','r','i','p','t','='] from rfl]
     change (String.ofList "script".toList,some (String.ofList x.toList)) = _
     simp
-  rewrite [parse]
+  conv => lhs; delta parse; dsimp only [List.brecOn,List.brecOn.go,parse._f]
+  rewrite [parse.match_7.eq_3]
   · simp only [name,parts,show ¬ "script".length < 2 by decide +kernel,handler]
     simp [consume]
+    delta parse
+    rfl
   · intro e
     have := congrArg String.length e
     simp only [String.length_append,show "--script=".length = 9 from rfl,show "--".length = 2 from rfl] at this
@@ -82,31 +104,20 @@ theorem shortJoined (s : State) (x : String) (tail : List String) (nonempty : x 
   have opt : ("-T" ++ x).startsWith "-O" = false := by simp [letters,show "-O".toList = ['-','O'] from rfl]
   have ne : "-T" ++ x ≠ "-" := by intro e; rw [e] at size; exact absurd size (by decide)
   have path : (("-T" ++ x).drop 2).toString = x := String.toList_inj.mp (by simp [letters])
-  rewrite [parse]
+  conv => lhs; delta parse; dsimp only [List.brecOn,List.brecOn.go,parse._f]
+  rewrite [parse.match_7.eq_3]
   · simp only [name,dash,beq_eq_false_iff_ne.mpr ne,absent,opt,String.toList_append,letters,
       List.cons_append,List.getElem?_cons_succ,List.getElem?_cons_zero,Option.bind_some,
       show short.lookup 'T' = some "script" by decide +kernel,handler,size,full,path]
     simp [consume]
+    delta parse
+    rfl
   · intro e; rw [e] at size; exact absurd size (by decide)
 
 theorem missing (s : State) :
     parse s ["-T"] = invalid "missing argument to -T" ∧
-    parse s ["--script"] = invalid "missing argument to --script" := by
-  constructor <;> rewrite [parse]
-  · simp only [show longName "-T" = none by decide +kernel,
-      show ("-T".startsWith "-") = true by decide +kernel, show ("-T" == "-") = false by decide +kernel,
-      show shortNullary.lookup "-T" = none by decide +kernel,
-      show "-T".startsWith "-O" = false by decide +kernel,
-      show ("-T".toList[1]?).bind (short.lookup ·) = some "script" by decide +kernel,
-      handler,show ¬ "-T".length > 2 by decide]
-    rfl
-  · decide
-  · simp only [show longName "--script" = some "script" by decide +kernel,
-      show cut "script" = ("script",none) by decide +kernel,
-      show ¬ "script".length < 2 by decide +kernel,handler,
-      show optionalValue.contains "script" = false by decide +kernel]
-    rfl
-  · decide
+    parse s ["--script"] = invalid "missing argument to --script" :=
+  ⟨shortOperand s [],longOperand s []⟩
 
 /-- Calls at the GNU command boundary. A separate operand is consumed even
 when it looks like an option. An equals sign in a short operand is literal. -/
@@ -154,8 +165,12 @@ private theorem single {ws : List String} {r : Request} (step : Spells ws r) (s 
       simp only [String.startsWith_string_eq_false_iff] at first ⊢
       exact fun h => first (.trans (by decide) h)
     have name : longName x = none := by simp [longName,two,first]
-    rw [List.singleton_append,parse]
+    rw [List.singleton_append]
+    conv => lhs; delta parse; dsimp only [List.brecOn,List.brecOn.go,parse._f]
+    rewrite [parse.match_7.eq_3]
     · simp [name,first,State.add,State.addInput,outside,append,Request.names,Request.item,State.link]
+      delta parse
+      rfl
     · rintro rfl; exact absurd first (by decide +kernel)
 
 /-- Read a prefix in call order. Each script must be new when it is
