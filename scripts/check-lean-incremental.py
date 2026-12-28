@@ -90,23 +90,90 @@ def imports(names, env):
     return graph
 
 
+# The driver verifiers own these sources and their mode-specific audits.
+# In particular CommandInitTypes also needs ArgsPeGnu and NativeArgv from
+# the pinned Aeneas translation. An ambient .lean or .olean is insufficient.
+COMMAND_INIT = {"DriverCommandInit" + suffix for suffix in
+                ("Mir", "ChrootMir", "SlashMir", "EmulationMir")} | {"ArgsPeGnu", "NativeArgv"}
+EAGER = {"DriverEagerPopulationMir"}
+GENERATED = COMMAND_INIT | EAGER
+
+
+def generated_error(missing, fresh, order, graph):
+    lines = ["Generated imports cannot be checked incrementally:"]
+    for name, dep in sorted(missing):
+        lines.append(f"  {name} needs {dep}")
+    modules = {dep for _, dep in missing}
+    lines.extend([
+        "Use a clean checkout of the printed staged tree on a native 64-bit host.",
+        "Run from the repository root with pinned tools and fresh outputs.",
+        "The driver verifiers run both dev overflow/debug modes (true and false).",
+        "unset BALD_MIR_DIR BALD_LEAN_MODULES BALD_LEAN_OBJECTS LEAN_PATH CARGO_BUILD_TARGET",
+        "set -e",
+        "scripts/check-lean-version.sh",
+    ])
+    covered = set()
+    if modules & COMMAND_INIT:
+        lines.append('scripts/setup-aeneas.sh "$HOME/aeneas"  # if not already built at the pin')
+    lines.extend(['CARGO_TARGET_DIR="$(mktemp -d)"', 'export CARGO_TARGET_DIR'])
+    if modules & COMMAND_INIT:
+        lines.append('python3 verification/driver_command_init.py "$HOME/aeneas"')
+        covered.update("DriverCommandInit" + suffix for suffix in
+                       ("", "Controls", "Types", "Chroot", "Slash", "Emulation", "Words"))
+    if modules & EAGER:
+        lines.append("python3 verification/driver_eager_population.py")
+        covered.update("DriverEagerPopulation" + suffix for suffix in ("", "Controls", "Intake", "Types"))
+
+    # Only standalone leaves need naming with --deps. Never imply that
+    # a new consumer of generated code is covered by an existing replay.
+    blocked = modules.copy()
+    standalone = fresh.copy()
+    for name in order:
+        if graph[name] & blocked:
+            blocked.add(name)
+            standalone.discard(name)
+    leaves = standalone.copy()
+    for name in standalone:
+        leaves.difference_update(graph[name])
+    if leaves:
+        lines.append('(cd verification && LEAN_PATH="$(mktemp -d)" python3 ../scripts/compile-lean.py --deps '
+                     + " ".join(sorted(leaves)) + ")")
+    extra = (blocked & fresh) - covered
+    if extra:
+        lines.append("Also verify these consumers against both fresh generated outputs: " + " ".join(sorted(extra)))
+    lines.append("Separate gates and all other relevant replays still apply")
+    return ValueError("\n".join(lines))
+
+
 def plan(changed, graph, library):
     # Removing an edge edits its importer, which is itself a fresh root.
     # Deletions and renames were rejected, so the candidate graph suffices.
+    if graph.keys() & GENERATED:
+        raise ValueError("do not stage generated sources: " + " ".join(sorted(graph.keys() & GENERATED)))
     local = {name: deps & graph.keys() for name, deps in graph.items()}
     order = list(TopologicalSorter(local).static_order())
     fresh = changed.copy()
     for name in order:
         if local[name] & fresh:
             fresh.add(name)
+    # These reverse edges cross untracked generated sources.
+    missing = set()
+    for driver in ("DriverCommandInit", "DriverEagerPopulation"):
+        if driver + "Types" in fresh:
+            missing.add((driver, driver + "Mir"))
     needed = fresh.copy()
     for name in reversed(order):
         if name in needed:
             needed.update(local[name])
             for dep in graph[name] - local[name]:
+                if dep in GENERATED:
+                    missing.add((name, dep))
+                    continue
                 if not (re.fullmatch(rf"(Init|Lean|Std)(\.{MODULE})*", dep)
                         and library.joinpath(*dep.split(".")).with_suffix(".olean").is_file()):
                     raise ValueError(f"{name} needs missing or external module {dep}")
+    if missing:
+        raise generated_error(missing, fresh, order, graph)
     return needed - fresh, fresh
 
 

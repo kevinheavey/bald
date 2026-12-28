@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,7 @@ exec "$REAL_LEAN" "$@"
         self.log.write_text("")
         result = subprocess.run([sys.executable, COMMAND], cwd=self.root, env=self.env, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.output = result.stdout
         if error is None:
             self.assertEqual(result.returncode, 0, result.stdout)
         else:
@@ -135,6 +137,50 @@ exec "$REAL_LEAN" "$@"
         self.git("add", ".")
         self.env.update(REPO=str(self.root), RESTAGE=str(self.sources / "Extra.lean"))
         self.check("staged inputs changed")
+
+    def test_generated_imports(self):
+        self.write("DriverEagerPopulation", "import Tip\nimport DriverEagerPopulationMir")
+        self.commit()
+        self.write("Left", "import Base\ndef x := n + 0")
+        self.git("add", ".")
+        stale = Path(self.env["LEAN_PATH"])
+        stale.mkdir()
+        (stale / "DriverEagerPopulationMir.olean").touch()
+        self.env.update(BALD_MIR_DIR=str(stale), CARGO_PROFILE_DEV_OVERFLOW_CHECKS="unsupported")
+        self.assertEqual(self.check("python3 verification/driver_eager_population.py"), [])
+        self.write("DriverEagerPopulationMir", "def stale := 0")
+        self.check("Untracked")
+        self.git("add", ".")
+        self.check("do not stage generated sources")
+
+    def test_generated_reverse_edge_and_unknown_consumer(self):
+        self.write("DriverEagerPopulationTypes", "def nTypes := 0")
+        self.git("add", ".")
+        self.assertEqual(self.check("DriverEagerPopulation needs DriverEagerPopulationMir"), [])
+        self.write("NewConsumer", "import DriverCommandInitSlashMir")
+        self.git("add", ".")
+        self.assertEqual(self.check("both fresh generated outputs: NewConsumer"), [])
+        self.write("NewConsumer", "import UnknownMir")
+        self.git("add", ".")
+        self.check("missing or external module UnknownMir")
+
+    def test_system_link_generated_closure(self):
+        # Stage the actual roots as additions, leaving their bytes unchanged.
+        roots = {"SystemLink" + part + "Proofs" for part in ("Prepare", "Live", "Select")}
+        runpy.run_path(str(SCRIPTS.parent / COMMAND))["snapshot"]("HEAD", self.sources)
+        for name in roots:
+            (self.sources / f"{name}.lean").rename(self.root.parent / name)
+        self.commit()
+        for name in roots:
+            (self.root.parent / name).rename(self.sources / f"{name}.lean")
+        self.git("add", ".")
+        self.assertEqual(self.check("DriverCommandInit needs DriverCommandInitMir"), [])
+        self.assertIn("DriverEagerPopulation needs DriverEagerPopulationMir", self.output)
+        self.assertIn('python3 verification/driver_command_init.py "$HOME/aeneas"', self.output)
+        self.assertIn("python3 verification/driver_eager_population.py", self.output)
+        self.assertIn("both dev overflow/debug modes (true and false)", self.output)
+        self.assertIn("compile-lean.py --deps ArgumentStageMain", self.output)
+        self.assertNotIn("Also verify these consumers", self.output)
 
     def test_real_elf_graph(self):
         names = ["PresentDefinitions", "PresentDefinitionImages", "PresentDefinitionJumps"]
