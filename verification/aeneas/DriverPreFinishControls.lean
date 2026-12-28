@@ -61,12 +61,33 @@ theorem witness {s : State Unit} (ok : eligible s) : Direct defaults s ∧ plain
 
 #print axioms witness
 
+/-- Change only the ordering inputs on a translated pair. A temporal
+profile would require a read. Pending compression is transferred even
+with no section names, and replaces any previous optimization setting. -/
+private def orderCheck (s : State Unit) : Bool :=
+  let profile := { s with common.orders.temporal_profile := some "profile" }
+  let pending := { s with common.orders.balanced.compression := .Function }
+  let installed := { s with optimization.args.balanced_order.compression := .Function }
+  let sections := { s with common.orders.balanced.sections := .from [⟨(),7#u32,some 2#u32⟩] (by simp; scalar_tac) }
+  let graph := { sections with common.orders.elf := some (.CallGraph (toStr "graph")) }
+  let moved := updated pending s.common.args.output
+  let cleared := updated installed s.common.args.output
+  run (project defaults profile) none == none &&
+    run (project defaults graph) none == some (.error .elf) &&
+    run (project defaults sections) none ==
+      some (.next (project defaults (updated sections s.common.args.output))) &&
+    !(eligible pending) && !(eligible installed) &&
+    (project defaults moved).installed == ⟨true,false⟩ &&
+    (project defaults moved).pending == unbalanced &&
+    run (project defaults pending) none == some (.next (project defaults moved)) &&
+    eligible cleared && run (project defaults installed) none == some (.next (project defaults cleared))
+
 private def check (strip : Bool) : Bool :=
   match pair strip with
   | none => false
   | some s =>
     let c := project defaults s
-    eligible s && s.common.args.strip_all == strip && s.elf_layout.static_mode &&
+    eligible s && orderCheck s && s.common.args.strip_all == strip && s.elf_layout.static_mode &&
       s.input.inputs.val.length == 2 && run c none == some (.next c) &&
       run c (some [50]) == some (.error .incremental) &&
       run (project {defaults with empty := fun _ => false} s) none == some (.error .deferred)
