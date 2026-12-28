@@ -1,4 +1,4 @@
-name: Check compiler options by MSVC profile mode
+name: Verify VS 2026 profile options
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.29','14.44','14.52']
+        version: ['14.52']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -31,7 +31,7 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Record initialization for modern and legacy modes
+      - name: Check compiler startup on VS 2026
         shell: python
         run: |
           import os
@@ -58,7 +58,7 @@ jobs:
           commands=r'''sxe ld:c2
           g
           .reload /f c2.dll
-          bm c2!CC2::XObjHandler10::Init ".echo INIT; r r8,r9; .if (@r9<0x20) { .for (r @$t0=0; @$t0<@r9; r @$t0=@$t0+1) {du poi(poi(@rsp+28)+8*@$t0)} }; .echo DONE; g"
+          bm c2!CC2::XObjHandler10::Init ".echo INIT; r r8,r9; .if (dwo(@rsp+28)<0x20) { .for (r @$t0=0; @$t0<dwo(@rsp+28); r @$t0=@$t0+1) {du poi(poi(@rsp+30)+8*@$t0)} }; .echo DONE; g"
           bu c2!CC2::XObjHandler10::CodeGen6 ".echo GEN; r rdx; .for (r @$t0=0; @$t0<@rdx; r @$t0=@$t0+1) {du poi(@r8+8*@$t0)}; .echo END; g"
           g'''
           Path('check.txt').write_text(commands+'\n')
