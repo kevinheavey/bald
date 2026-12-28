@@ -69,11 +69,12 @@ impl Libraries {
                 scan.share_referrers(group);
             }
         }
-        for (input, _) in seeds.iter().enumerate().filter(|(_, seed)| seed.as_needed) {
+        for (input, seed) in seeds.iter().enumerate().filter(|(_, seed)| seed.as_needed) {
             views[input].visible = true;
             let scan = result.scan.as_deref_mut().unwrap();
             let needed = at_read_with_kept(par, keys, &views, input, live, scan, &kept)
-                && needed_past_archives(par, keys, (&views, input, live), lazy, scan, &kept);
+                && (seed.no_earlier_provider
+                    || needed_past_archives(par, keys, (&views, input, live), lazy, scan, &kept));
             result.passes[input] = needed.then_some(0);
             kept.extend((needed && !common).then_some(input));
             views[input].visible = needed;

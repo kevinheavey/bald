@@ -78,6 +78,8 @@ pub struct FileSeed<'link, 'table> {
     /// The input is a shared library linked --as-needed: its references
     /// extract members only once something before it needs the library.
     pub as_needed: bool,
+    /// The initial DSO probe found no matching earlier archive member.
+    pub no_earlier_provider: bool,
     /// Commons after their first provider, settled once all inputs are known.
     pub late_commons: Vec<(EntryRef<'table>, &'link [u8])>,
     /// Archive upgrades raised after earlier references queue their lookups.

@@ -115,14 +115,14 @@ def Hashed (keys : Keys) (obj : ObjectFile (σ := σ)) (fg : Std.Usize) (metadat
 theorem scan_loop {t : LazyTable} {keys : Keys} {obj : ObjectFile (σ := σ)} {file fg : Std.Usize} {metadata : Slice GsymMeta} (hashed : Hashed keys obj fg metadata)
     (plain : ∀ s ∈ obj.symbols.val, s.st_shndx.val ≠ 0xfff2) {it : core.ops.range.Range Std.Usize} {is : List Std.Usize} (gives : Gives ServeStep.range it is)
     (inside : ∀ i ∈ is, fg.val + i.val < obj.symbols.val.length) :
-    ∀ {v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r}, bald_resolve_extract_seed_inputs.scan_symbols_loop (σ := σ) false obj it keys file obj.cache_record obj.e_machine
+    ∀ {v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r}, bald_resolve_extract_seed_inputs.scan_symbols_loop (σ := σ) false obj it keys file obj.cache_record obj.e_machine
       obj.elf32 obj.big_endian obj.e_flags obj.origin obj.name_flags obj.section_features obj.common_storage obj.has_deplibs obj.attributes_section obj.first_global
       obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes obj.versioned_globals obj.symbol_features obj.has_merge_symbol obj.may_have_link_order
-      obj.unknown_alloc_type obj.nonalloc_relocations obj.decompressed t v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 fg metadata = ok r →
+      obj.unknown_alloc_type obj.nonalloc_relocations obj.decompressed t v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 fg metadata = ok r →
       r.2.2.2.2.2.1 = b1 ∧ ∃ qss, r.2.2.2.2.2.2.1.val = v3.val ++ qss.flatten ∧ List.Forall₂ (Global t keys obj file fg.val) (is.map (·.val)) qss := by
   induction gives with
   | none stop =>
-    intro v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r run
+    intro v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r run
     unfold bald_resolve_extract_seed_inputs.scan_symbols_loop at run
     obtain ⟨c, one, rest⟩ := AppendRows.loop_ok run
     dsimp only at one
@@ -133,7 +133,7 @@ theorem scan_loop {t : LazyTable} {keys : Keys} {obj : ObjectFile (σ := σ)} {f
     subst rest
     exact ⟨rfl, [], by simp, .nil⟩
   | @some it it' i is step _ ih =>
-    intro v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r run
+    intro v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r run
     unfold bald_resolve_extract_seed_inputs.scan_symbols_loop at run
     obtain ⟨c, one, rest⟩ := AppendRows.loop_ok run
     dsimp only at one

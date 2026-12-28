@@ -741,3 +741,58 @@ fn embedded_native_reference_keeps_default_alias_as_native() {
         assert!(shadows.hides(&reference, 0, table.order(), true));
     }
 }
+
+#[test]
+fn first_read_remembers_earlier_providers_before_ir_filters_shadows() {
+    use bald_resolve_extract_seeds::{collect_eager_seeds, original};
+    use bald_resolve_extract_shadows::common_names::Names;
+    use bald_resolve_lazy_table::build_lazy_table;
+
+    struct Grouped<'a>(Input<'a>);
+    impl<'a> ExtractionInput<'a> for Grouped<'a> {
+        fn grouped(&self) -> bool {
+            true
+        }
+        fn extraction_view(&self) -> ExtractionView<'_, 'a> {
+            self.0.extraction_view()
+        }
+    }
+
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let image = library_image(None);
+    let library = parse_dso(&storage, "provider.so", &image, true);
+    for name in [b"hook".as_slice(), b"unrelated", b"hook@@V"] {
+        let definitions = [LazySym::StrongDef(name)];
+        let metadata = [GsymMeta {
+            len: name.len() as u32,
+            flags: if name == b"hook@@V" { GsymMeta::DEFAULT_VERSION } else { 0 },
+            h: name_hash(name),
+            c: name_confirm(keys, name),
+        }];
+        for earlier in [true, false] {
+            let member =
+                Grouped(Input { library: None, symbols: &definitions, metadata: &metadata, plugin: false, lazy: true });
+            let dso =
+                Grouped(Input { library: Some(&library), symbols: &[], metadata: &[], plugin: false, lazy: false });
+            let (files, rows, index) = if earlier {
+                ([member, dso], [(&metadata[..], 1), (&[][..], 0)], 1)
+            } else {
+                ([dso, member], [(&[][..], 0), (&metadata[..], 1)], 0)
+            };
+            bald_test_support_par::par(|par| {
+                let table = build_lazy_table(par, keys, &files, &rows);
+                let mut seeds =
+                    collect_eager_seeds(par, keys, &files, &table, &|_| None, false, false, (None, &Names::default()));
+                let prior = library.defs.keys().any(|key| {
+                    table.entry_by_name(keys, key).is_some_and(|entry| entry.first_member(&table).index() < index)
+                });
+                assert_eq!(prior, earlier && name != b"unrelated", "{name:?} earlier={earlier}");
+                assert_eq!(seeds[index].no_earlier_provider, !prior);
+                original::reopen(keys, &table, &files, &mut seeds, &[(b"hook".to_vec(), library.name.clone())]);
+                assert!(seeds[index].codegen_shadows.is_empty());
+                assert_eq!(seeds[index].no_earlier_provider, !prior);
+            });
+        }
+    }
+}
