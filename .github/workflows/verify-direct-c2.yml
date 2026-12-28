@@ -83,11 +83,49 @@ jobs:
           link=['link.exe',*common]
           driver=[bald,'--flavor','lld-link',*common]
           
-          for i,extra in enumerate([[],['/fastgenprofile'],['/debug:full'],['/opt:noref','/opt:noicf'],['/opt:icf','/opt:ref']]):
-              for p in work.glob('app*'):p.unlink()
-              run(*link,*extra,*([] if i==1 else ['/genprofile']))
-              ss=streams(pgd.read_bytes())
-              print("DIR",extra,[(k,len(v)) for k,v in ss.items() if v])
-              for k,v in ss.items():
-                  if k and v and (not i or k in [1,6,12] or k>15):
-                      print("DATA",i,k,len(v),v[:150].hex(),v[:120])
+          def patch(d,index,value):
+              u=lambda at: struct.unpack_from('<I',d,at)[0]
+              b=u(32)
+              pos=u(u(52)*b)*b
+              n=u(pos)
+              entry=pos+4*(index+1)
+              off=pos+4*(n+1)+4*sum((u(pos+4*(i+1))+b-1)//b for i in range(index) if u(pos+4*(i+1))!=0xffffffff)
+              page=u(off)*b
+              assert 0<len(value)<=b and 0<u(entry)<=b
+              db=bytearray(d)
+              struct.pack_into('<I',db,entry,len(value))
+              db[page:page+len(value)]=value
+              return bytes(db)
+          def info(d):
+              ss=streams(d)
+              print("NAMES",ss[1][32:32+struct.unpack_from('<I',ss[1],28)[0]])
+              print('HEADER',ss[22][:24].hex(),[len(x) for x in ss[22][24:].decode('utf-16le').split('\0')],ss[22][24:].decode('utf-16le').split('\0')[:3])
+              return ss
+          def entry(*args):
+              data=bytearray(24)
+              struct.pack_into('<I',data,4,2)
+              for i,v in enumerate(args):
+                  struct.pack_into('<I',data,8+4*i,len(data)//2)
+                  data.extend((v+'\0').encode('utf-16le'))
+              struct.pack_into('<I',data,0,len(data))
+              return data
+          def test(d,what):
+              pgd.write_bytes(d)
+              (work/'app.exe').unlink(missing_ok=True)
+              r=sp.run([*link,'/useprofile'],capture_output=True,timeout=40)
+              log=r.stdout+r.stderr
+              print("TEST",what,r.returncode,b'profiled functions' in log,log[:210],flush=True)
+              if not r.returncode:run(str(work/'app.exe'))
+          
+          run(*link,'/genprofile')
+          run(str(work/'app.exe'))
+          run('pgomgr.exe','/merge','app.pgd')
+          db=pgd.read_bytes()
+          s=info(db)
+          for i,v in enumerate([entry('','','',''),entry(str(work),'app.exe','/genprofile',''),entry(str(work),str(Path(os.environ['VCToolsInstallDir'])/'bin/Hostx64/x64/link.exe'),'/ltcg /genprofile','')]):
+              test(patch(db,22,v),'minimal'+str(i))
+          names=s[1].split(b'/pogo/')[1:]
+          for i,x in enumerate(names,6):
+              if i>=21:
+                  z=x.split(b'\0')[0]
+                  if z: test(patch(db,1,s[1].replace(b'/pogo/'+z,b'/xogo/'+z)),z)
