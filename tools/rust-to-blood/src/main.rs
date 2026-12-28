@@ -15,6 +15,7 @@ extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
 
+mod errors;
 mod exprs;
 mod fmt;
 mod ints;
@@ -113,7 +114,10 @@ impl Callbacks for Translate {
             .map(|t| {
                 let expected = match &t.expected {
                     None => "-".to_owned(),
-                    Some(reason) => format!("panic:{}", reason.clone().unwrap_or_default()),
+                    Some(reason) => {
+                        let reason = reason.clone().unwrap_or_default();
+                        format!("panic:{}", reason.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t"))
+                    }
                 };
                 let state = match t.ignored {
                     true => "ignored",

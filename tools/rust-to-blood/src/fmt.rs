@@ -251,6 +251,18 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// Whether `format_args!` is one literal, which `anyhow` keeps as a `&str`.
+    pub fn is_format_str(&self, e: ExprId) -> bool {
+        let mut e = self.literal_of(e);
+        while let ExprKind::Block { block } = &self.thir[e].kind {
+            let Some(tail) = self.thir[*block].expr else { return false };
+            e = self.literal_of(tail);
+        }
+        matches!(&self.thir[e].kind, ExprKind::Call { fun, .. }
+            if matches!(self.et(*fun).kind(), ty::FnDef(def, _)
+                if self.tr.tcx.item_name(*def).as_str().starts_with("from_str")))
+    }
+
     fn literal_of(&self, e: ExprId) -> ExprId {
         let mut e = self.peel(e);
         while let ExprKind::Borrow { arg, .. }
@@ -265,6 +277,17 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Append one value.
     pub fn show(&mut self, kind: &str, x: &str, t: Ty<'tcx>, spec: &Spec, out: &str, span: Span) -> R<()> {
         let t = t.peel_refs();
+        if self.tr.is_anyhow(t) {
+            // It ignores a width.
+            return self.show_error(kind, x, spec.alternate(), out, span);
+        }
+        if self.tr.is_dyn_error(t) {
+            if kind != "display" || !spec.plain() {
+                return no(span, "this format of a `dyn Error`");
+            }
+            self.push(format!("std.text.push(mut {out}, {}[0].text)", atom(x)));
+            return Ok(());
+        }
         let hex = spec.flags >> 25 & 3;
         let kind = match hex {
             0 => kind,
@@ -525,6 +548,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 if self.int_name(t).as_deref() == Some("u64") { x.to_owned() } else { format!("{}.to_u64()", atom(x)) }
             ),
             ty::Tuple(ts) if ts.is_empty() => format!("std.text.push(mut {out}, \"()\")"),
+            ty::Adt(..) if self.tr.is_anyhow(t) => format!("rs.Error.debug(mut {out}, {x}, {alternate})"),
             ty::Adt(..) if self.tr.adt_is(t, "String") => format!("rs.push_debug(mut {out}, {x})"),
             ty::Adt(_, args) if self.tr.adt_is(t, "NonZero") => {
                 return self.debug_line(x, args.type_at(0), alternate, out, span);

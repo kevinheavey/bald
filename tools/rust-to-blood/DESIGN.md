@@ -45,6 +45,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `catch_unwind(f).is_err()` runs `f` with `std.test.run_child` | A trap ends the process | B, P |
 | `u128` and `i128` are pairs of `u64` | Blood has no 128-bit integers | P |
 | A constant with text inside is a function | Blood's constants hold no texts | P |
+| `anyhow::Error` is a list of links, each with its text and its typed value; `&dyn Error` is the rest of that list | Blood has failure types, but nothing that holds any error with its contexts. Bald finds typed markers in a chain, so text alone is not enough. What it shows and finds was learnt by running it | B, P, C |
+| The text of an error is made with the error, not when it is shown | A link can then be shown without knowing its type. It differs only if a `Display` changes its answer | P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
 | Iterating over a hash table is refused | Its order differs between the languages, and the translator doesn't check whether that matters | B |
 | `Debug` of a `char` uses a table printed by Rust 1.100.0 | It follows Rust's Unicode tables | R |
@@ -63,10 +65,14 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
   implementation.
 - **Translating `std`:** its collections rest on raw memory.
 
+- **`anyhow` as `fails { … }`:** each function would list every error below it, and
+  Bald passes errors as values, adds contexts and looks inside them.
+
 ## What counts as done
 
 Nothing but a benchmark is refused, the package builds, and every Rust test gives
-the same result in both languages. A crate without tests is not counted. [T]
+the same result in both languages. A crate whose tests are missing or all ignored
+is not counted. [T]
 
 A function that depends on its caller, and has none in its crate, must be
 translated as part of another crate whose package builds. Whether a test runs it

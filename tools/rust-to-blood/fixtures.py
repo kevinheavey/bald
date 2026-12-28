@@ -10,10 +10,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-from check import ENV, HERE, run
+from check import ENV, HERE, run, rust_binaries
 from mutants import verdicts
 
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -40,7 +40,12 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / name
             shutil.copytree(HERE / "fixtures" / name, root)
-            more = dependency(directory, "merged_dep") if name == "merged" else ((), ())
+            more = (), ()
+            if name == "merged":
+                more = dependency(directory, "merged_dep")
+            if name == "errors":
+                anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
+                more = [["--extern", anyhow]] * 2
             verdict, why = verdicts(root, (4,) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"

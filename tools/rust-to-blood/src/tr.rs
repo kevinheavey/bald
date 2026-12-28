@@ -114,6 +114,9 @@ pub struct Tr<'tcx> {
     bodies: HashMap<String, Vec<LocalDefId>>,
     /// The dependencies that are modules here.
     merged: Vec<String>,
+    /// The enum of what errors hold, once it is used, and its variants.
+    pub cause_name: String,
+    pub causes: BTreeMap<String, String>,
     /// Functions refused, and those that call them.
     pub failed: BTreeSet<String>,
     /// Names of the crate's plain functions.
@@ -143,6 +146,8 @@ impl<'tcx> Tr<'tcx> {
             translated: HashSet::new(),
             bodies: HashMap::new(),
             merged,
+            cause_name: String::new(),
+            causes: BTreeMap::new(),
             failed: BTreeSet::new(),
             functions: HashSet::new(),
             base: HashMap::new(),
@@ -471,7 +476,8 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::hash_set::")
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
-                    || path == "std::ops::RangeFrom";
+                    || path == "std::ops::RangeFrom"
+                    || path == "anyhow::Chain";
                 path.contains("::iter::")
                     || known
                         && !path.ends_with("Map")
@@ -512,12 +518,15 @@ impl<'tcx> Tr<'tcx> {
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
+                ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
                 ty::Slice(_) => self.ty(*t, span)?,
                 ty::Ref(_, _, ty::Mutability::Not) => self.ty(*t, span)?,
                 _ if self.by_value(*t) => self.ty(*t, span)?,
                 _ => format!("view {}", self.ty(*t, span)?),
             },
             ty::Ref(_, t, ty::Mutability::Mut) => return no(span, format!("`&mut {t}` as a value")),
+            ty::Dynamic(..) if self.is_dyn_error(t) => format!("[rs.Link<{}>]", self.cause()),
+            ty::Adt(..) if self.is_anyhow(t) => format!("rs.Error<{}>", self.cause()),
             ty::Adt(def, args) if def.did().is_local() => self.local_adt(*def, args)?,
             ty::Adt(def, args) => self.std_adt(t, *def, args, span)?,
             _ => return no(span, format!("type `{t}`")),
@@ -1073,6 +1082,10 @@ impl<'tcx> Tr<'tcx> {
         }
         for constant in self.constants.values() {
             text.push_str(constant);
+        }
+        if let Some(def) = self.cause_text() {
+            text.push('\n');
+            text.push_str(&def);
         }
         for def in self.type_text.values() {
             text.push('\n');

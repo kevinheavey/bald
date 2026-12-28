@@ -142,7 +142,7 @@ def blood_outcome(program, name, expected, directory):
     done = run([program, name], 120, cwd=directory)
     if expected == "-":
         return ("ok", "") if done.returncode == 0 else ("FAILED", done.stderr[-600:] or f"exit {done.returncode}")
-    wanted = expected.removeprefix("panic:")
+    wanted = re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m[1], m[1]), expected.removeprefix("panic:"))
     if done.returncode in (1, 101) and wanted in panic_text(done.stderr) and "that Rust never reaches" not in done.stderr:
         return "ok", ""
     return "FAILED", f"wanted a panic with {wanted!r}, got exit {done.returncode}: {done.stderr[-600:]}"
@@ -174,13 +174,16 @@ def check(crate, binaries, libraries):
     result["stage"] = "test"
     rust = rust_outcomes(crate, binaries)
     listed = [line.split("\t") for line in (out / "tests.tsv").read_text().splitlines()]
-    result["tests"] = len(rust)
+    # A test that Rust ignores shows nothing, so it does not count.
+    result["tests"] = sum(outcome != "ignored" for outcome in rust.values())
     problems = []
     if {name for name, *_ in listed} != set(rust):
         problems.append(f"different tests: {sorted({n for n, *_ in listed} ^ set(rust))}")
     for name, state, expected in listed:
         if state == "refused":
             result["refused"] += 1
+            continue
+        if state == "ignored" and rust.get(name) == "ignored":
             continue
         mine, why = ("ignored", "") if state == "ignored" else blood_outcome(program, name, expected, source)
         if mine == rust.get(name):
@@ -190,7 +193,7 @@ def check(crate, binaries, libraries):
     result["detail"] = "\n".join(filter(None, [*problems, refusals]))
     if not problems:
         result["reached"] = (out / "reached.txt").read_text().splitlines()
-        result["stage"] = {1: "partial", 4: "uncalled"}.get(status, "pass" if listed else "untested")
+        result["stage"] = {1: "partial", 4: "uncalled"}.get(status, "pass" if result["tests"] else "untested")
     return result
 
 

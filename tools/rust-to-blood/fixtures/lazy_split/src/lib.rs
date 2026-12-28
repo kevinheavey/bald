@@ -1,4 +1,4 @@
-//! A `split` by a closure runs it only as far as the pieces are asked for.
+//! Closures run as often as in Rust: a `split` only as far as its pieces are asked for.
 
 fn count(kind: u8) -> (Vec<String>, u32) {
     let mut calls = 0;
@@ -95,4 +95,20 @@ fn slices() {
     assert_eq!(calls, 2);
     let all: Vec<usize> = [1u8, 0, 2, 2, 0].split(|&x| x == 0).map(|p| p.len()).collect();
     assert_eq!(all, [1, 2, 0]);
+}
+
+#[test]
+fn a_search_runs_once() {
+    let mut calls = 0;
+    let mut find = |wanted: u8| {
+        [1u8, 2, 3]
+            .iter()
+            .find(|&&x| {
+                calls += 1;
+                x == wanted
+            })
+            .is_some()
+    };
+    assert!(find(2) && !find(9));
+    assert_eq!(calls, 5);
 }

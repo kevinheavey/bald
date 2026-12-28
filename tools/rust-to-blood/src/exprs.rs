@@ -91,6 +91,8 @@ pub struct Cx<'a, 'tcx> {
     pub windows: HashMap<String, (String, String)>,
     /// Names made for the items of a loop, which patterns may take over.
     pub items: HashSet<String>,
+    /// Variables that are views of a value.
+    views: HashSet<String>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -267,6 +269,28 @@ pub fn atom(text: &str) -> String {
     text.to_owned()
 }
 
+/// What is between two parentheses that belong together: not `(a) + (b)`.
+pub fn in_parentheses(text: &str) -> Option<&str> {
+    let inner = text.strip_prefix('(')?.strip_suffix(')')?;
+    let (mut depth, mut quoted) = (0i32, false);
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if quoted => {
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+    }
+    Some(inner)
+}
+
 fn is_name(text: &str) -> bool {
     !text.is_empty()
         && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -307,6 +331,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             pending_copies: Vec::new(),
             windows: HashMap::new(),
             items: HashSet::new(),
+            views: HashSet::new(),
         }
     }
 
@@ -350,7 +375,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn push(&mut self, line: impl Into<String>) {
-        self.out.push(line.into());
+        let line = line.into();
+        if let Some((name, _)) = line.strip_prefix("let ").and_then(|l| l.split_once(": view "))
+            && is_name(name)
+        {
+            self.views.insert(name.to_owned());
+        }
+        self.out.push(line);
     }
 
     /// `let name: type = value`, returning the name.
@@ -1158,7 +1189,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 .map(|(i, _)| i + open + 1)
                 .unwrap_or(rest.len());
             let index = &rest[open + 1..close];
-            if is_literal(index) {
+            let indexes = rest[..open].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | ']' | ')'));
+            if !indexes && index.contains('(') {
+                return no(rustc_span::DUMMY_SP, "a list with calls in it as a place");
+            }
+            if is_literal(index) || !indexes {
                 out.push_str(index);
             } else {
                 let parts: Vec<_> = index.split("..").map(str::to_owned).collect();
@@ -1544,7 +1579,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     // `[]` takes its type from its place, which may not have one.
                     let shown = self.tr.ty(*item, span)?;
-                    return Ok(self.temp("none", &format!("[{shown}; 0]"), "[]"));
+                    let key = format!("[] of {shown}");
+                    if let Some(name) = self.tables.get(&key) {
+                        return Ok(name.clone());
+                    }
+                    // It is lent for as long as anything can keep it.
+                    let name = self.fresh("none");
+                    self.tops.push(format!("let {name}: [{shown}; 0] = []"));
+                    self.tables.insert(key, name.clone());
+                    return Ok(name);
                 }
                 // A borrowed value stays where it is.
                 Ok(text.strip_prefix("move ").map(str::to_owned).unwrap_or(text))
@@ -1641,6 +1684,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         }
                         self.val(*source)
                     }
+                    // To `dyn Error` without `Send` and `Sync`.
+                    Unsize if self.tr.is_dyn_error(self.et(*source).peel_refs()) => self.val(*source),
                     _ => no(span, "this pointer coercion"),
                 }
             }
@@ -2032,11 +2077,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let text = self.binary(op, l, r, "0", &value, span)?;
         let mut parts = text.splitn(3, ' ');
         let (_, sign, value) = (parts.next(), parts.next().unwrap(), parts.next().unwrap());
-        let value = value
-            .strip_prefix('(')
-            .and_then(|v| v.strip_suffix(')'))
-            .filter(|v| atom(&format!("({v})")) == format!("({v})"))
-            .unwrap_or(value);
+        let value = in_parentheses(value).unwrap_or(value);
         self.push(format!("{place} {sign}= {}", unsuffixed(value)));
         Ok(())
     }
@@ -2195,6 +2236,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let t = self.et(args[0]).peel_refs();
                 if ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n)) {
                     return if path.ends_with("mut") { self.mut_place(args[0]) } else { self.place(args[0]) }.map(Some);
+                }
+                if self.tr.is_anyhow(t) {
+                    return Ok(Some(format!("{}.links[..]", atom(&self.place(args[0])?))));
                 }
                 if self.tr.adt_is(t, "Cow") {
                     let place = self.place(args[0])?;
@@ -2690,6 +2734,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         done
     }
 
+    /// A copy of a variable, which may be a view of the value.
+    pub fn copy_of(&self, text: &str) -> String {
+        format!("{}.{}()", atom(text), if self.views.contains(text) { "to_owned" } else { "clone" })
+    }
+
     /// An argument text with the mode that its type asks for.
     pub fn passed(&self, text: &str, t: Ty<'tcx>) -> String {
         if t.ref_mutability() == Some(ty::Mutability::Mut) {
@@ -2701,7 +2750,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             format!("move {text}")
         } else if (!t.is_ref() && self.tr.holds_view(t) || t.is_ref() && t.peel_refs().is_str()) && self.is_path(text) {
             // Blood lets a function keep only what the caller owns.
-            format!("{text}.clone()")
+            if t.is_ref() { format!("{text}.clone()") } else { self.copy_of(text) }
         } else {
             text.to_owned()
         }
@@ -2871,7 +2920,7 @@ fn range_end(text: &str) -> String {
 
 /// The parts of a tuple that is written out.
 pub fn split_tuple(text: &str) -> Option<Vec<String>> {
-    let inner = text.strip_prefix('(')?.strip_suffix(')')?;
+    let inner = in_parentheses(text)?;
     let (mut parts, mut start, mut depth, mut quoted) = (Vec::new(), 0, 0i32, false);
     let mut chars = inner.char_indices();
     while let Some((i, c)) = chars.next() {

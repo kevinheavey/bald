@@ -132,6 +132,94 @@ pub fn expect<T>(move value: Option<T>, message: str) -> T {
     }
 }
 
+// Errors, as `anyhow` has them
+
+pub struct Error<C> {
+    /// The outermost first. There is always one.
+    links: Vec<Link<C>>
+}
+
+pub struct Link<C> {
+    text: str
+    cause: C
+    /// It is a context or the error itself, not a source of that error.
+    whole: bool
+    /// It is an error by itself, not a message.
+    error: bool
+}
+
+/// An error that is only a message.
+pub fn Error.msg<C>(move text: str, move cause: C) -> Error<C> {
+    Error { links: [Link { text: move text, cause: move cause, whole: true, error: false }] }
+}
+
+/// An error value with what its `source` gave.
+pub fn Error.new<C>(move text: str, move cause: C, move sources: Vec<Link<C>>) -> Error<C> {
+    sources.insert(0, Link { text: move text, cause: move cause, whole: true, error: true }) ?? ()
+    Error { links: move sources }
+}
+
+pub fn Error.context<C>(move e: Error<C>, move text: str, move cause: C) -> Error<C> {
+    e.links.insert(0, Link { text: move text, cause: move cause, whole: true, error: false }) ?? ()
+    e
+}
+
+pub fn sources<C: std.Clone>(source: Option<[Link<C>]>) -> Vec<Link<C>> {
+    let out: Vec<Link<C>> = []
+    if source is .Some(links) {
+        for x in links {
+            out.push(x.clone())
+            out[out.len() - 1].whole = false
+        }
+    }
+    out
+}
+
+pub fn source<C>(links: [Link<C>]) -> Option<[Link<C>]> {
+    if links.len() > 1 { .Some(links[1..links.len()]) } else { .None }
+}
+
+pub fn next_link<C>(mut at: u64, links: [Link<C>]) -> Option<[Link<C>]> {
+    if at >= links.len() { return .None }
+    at += 1
+    .Some(links[at - 1..links.len()])
+}
+
+pub fn Error.root<C>(e: Error<C>) -> [Link<C>] {
+    e.links[e.links.len() - 1..e.links.len()]
+}
+
+/// `{}`, or the whole chain for `{:#}`.
+pub fn Error.display<C>(mut out: str, e: Error<C>, alternate: bool) {
+    let shown = if alternate { e.links.len() } else { 1 }
+    for i in 0..shown {
+        if i > 0 { std.text.push(mut out, ": ") }
+        std.text.push(mut out, e.links[i].text)
+    }
+}
+
+/// `{:?}`
+pub fn Error.debug<C>(mut out: str, e: Error<C>, alternate: bool) {
+    if alternate { panic<()>("pretty errors are not translated") }
+    std.text.push(mut out, e.links[0].text)
+    if e.links.len() == 1 { return }
+    std.text.push(mut out, "\n\nCaused by:")
+    for i in 1..e.links.len() {
+        std.text.push(mut out, "\n")
+        let space = "    "
+        if e.links.len() > 2 {
+            let number = "${i - 1}"
+            for _n in number.len()..5 { std.text.push(mut out, " ") }
+            std.text.push(mut out, number)
+            std.text.push(mut out, ": ")
+            space = "       "
+        } else {
+            std.text.push(mut out, space)
+        }
+        std.text.push(mut out, std.text.replace(e.links[i].text, "\n", "\n${space}"))
+    }
+}
+
 // Slices and vectors
 
 @inline

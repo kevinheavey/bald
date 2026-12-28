@@ -531,6 +531,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let with = |src| Pipe { src, stages: Vec::new(), item, from: item, live: false };
         let slice = |base| with(Src::Slice { base, lo: String::new(), hi: String::new(), back: false });
         Ok(Some(match name.as_str() {
+            "Error::chain" => self.error_chain(args[0], item)?,
             "IntoIterator::into_iter" | "Iterator::by_ref" => self.into_pipe(args[0])?,
             "slice::iter" | "slice::iter_mut" if self.chunk_groups(args[0]).is_some() => {
                 let (call, size) = self.chunk_groups(args[0]).unwrap();
@@ -2295,7 +2296,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Some(n) if !pipe.live && !is_literal(&n) => self.temp(
                 "list",
                 &shown,
-                &format!("Vec.with_capacity({})", n.strip_prefix('(').and_then(|n| n.strip_suffix(')')).unwrap_or(&n)),
+                &format!("Vec.with_capacity({})", crate::exprs::in_parentheses(&n).unwrap_or(&n)),
             ),
             _ => self.sink(t, span)?,
         };

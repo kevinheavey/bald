@@ -995,7 +995,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let _ = cond;
             return no(span, "`?` on an `Option<&mut T>`");
         }
-        let text = self.val(e)?;
+        let mut text = self.val(e)?;
+        if text.starts_with('.') {
+            text = format!("{}{text}", self.tr.ty(t, span)?);
+        }
         let ty::Adt(_, args) = t.kind() else { return no(span, "`?` on this type") };
         let option = self.tr.adt_is(t, "Option");
         if !option && !self.tr.adt_is(t, "Result") {
@@ -1017,8 +1020,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             } else {
                 let error = self.fresh("error");
                 let (from, to) = (args.type_at(1), out.type_at(1));
-                let made = if from == to { self.passed(&error, from) } else { self.convert(&error, from, to, span)? };
-                let lines = self.buffer(|cx| cx.return_(Some(format!(".Err({made})")), span))?.0;
+                let lines = self
+                    .buffer(|cx| {
+                        let made = match from == to {
+                            true => cx.passed(&error, from),
+                            false => cx.convert(&error, from, to, span)?,
+                        };
+                        cx.return_(Some(format!(".Err({made})")), span)
+                    })?
+                    .0;
                 (format!(".Err({error})"), lines)
             };
             let item = args.type_at(0);
@@ -1033,6 +1043,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// `<to as From<from>>::from`
     pub fn convert(&mut self, text: &str, from: Ty<'tcx>, to: Ty<'tcx>, span: Span) -> R<String> {
+        if self.tr.is_anyhow(to) {
+            let text = self.passed(text, from);
+            return self.error_converted(&text, from, span);
+        }
         let tcx = self.tr.tcx;
         let Some(trait_id) = tcx.get_diagnostic_item(rustc_span::sym::From) else { return no(span, "`From`") };
         let method = tcx.associated_items(trait_id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;

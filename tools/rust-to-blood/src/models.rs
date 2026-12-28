@@ -326,7 +326,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
             _ => {
                 self.cloneable(t, span)?;
-                Ok(format!("{}.clone()", atom(x)))
+                Ok(self.copy_of(x))
             }
         }
     }
@@ -1032,6 +1032,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if (self.int_name(from).is_some() || from.is_bool()) && (self.int_name(to).is_some() || self.is_wide(to)) {
             return self.cast(from, to, x, span);
         }
+        if self.tr.is_anyhow(to) {
+            return self.error_converted(x, from, span);
+        }
         let of = from.peel_refs();
         if self.tr.adt_is(to, "String") {
             return match of.kind() {
@@ -1456,7 +1459,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Option and Result
 
     /// `match` on an `Option` or `Result`: the text of each arm's value.
-    fn fork(
+    pub fn fork(
         &mut self,
         subject: &str,
         good: (&str, &str),
@@ -1581,7 +1584,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                                 format!("[{}]", list.join(", "))
                             }
                             ty::Ref(..) if copied => v.to_owned(),
-                            _ if copied && cx.tr.is_copy(inner) => format!("{v}.clone()"),
+                            _ if copied && cx.tr.is_copy(inner) => cx.copy_of(v),
                             _ if copied => cx.clone_text(v, inner, span)?,
                             _ => v.to_owned(),
                         };
@@ -1599,11 +1602,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let bad: (&str, &str) = if result { ("Err", "e") } else { ("None", "") };
         let failure = move |e: &str| if result { format!(".Err({e})") } else { ".None".to_owned() };
-        let subject = self.val(args[0])?;
-        let simple = matches!(method, "is_some" | "is_none" | "is_ok" | "is_err");
-        if simple {
+        if matches!(method, "is_some" | "is_none" | "is_ok" | "is_err") {
             return Ok(None);
         }
+        let subject = self.val(args[0])?;
         let give = |cx: &Self, v: &str, t: Ty<'tcx>| cx.passed(v, t);
         Ok(Some(match method {
             "unwrap" | "expect" if !result => {
@@ -1899,12 +1901,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(unsuffixed(text))
     }
 
+    /// A model that may have nothing to say. Then it must have written nothing,
+    /// or the arguments would run twice.
+    fn tried(&mut self, span: Span, model: impl FnOnce(&mut Self) -> R<Option<String>>) -> R<Option<String>> {
+        let before = self.out.len();
+        let text = model(self)?;
+        if text.is_none() && self.out.len() != before {
+            return no(span, "a call that was half translated");
+        }
+        Ok(text)
+    }
+
     pub fn std_call(&mut self, e: ExprId, def: DefId, generic: GenericArgsRef<'tcx>, args: &[ExprId]) -> R<String> {
         let span = self.span(e);
         let t = self.et(e);
         let name = self.std_name(def);
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
+        if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
+            return Ok(text);
+        }
         match owner {
             "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator"
                 if self.tr.is_iterator(self.et(args[0])) || !matches!(method.as_str(), "len" | "is_empty") =>
@@ -1913,12 +1929,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return no(span, "an iterator as a value");
                 }
                 let method = if method == "nth_back" { return no(span, "`nth_back`") } else { method };
-                if let Some(text) = self.consume(&method, e, args, span)? {
+                if let Some(text) = self.tried(span, |cx| cx.consume(&method, e, args, span))? {
                     return Ok(text);
                 }
             }
             "Peekable" => {
-                if let Some(text) = self.consume(&method, e, args, span)? {
+                if let Some(text) = self.tried(span, |cx| cx.consume(&method, e, args, span))? {
                     return Ok(text);
                 }
             }
@@ -1951,12 +1967,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return Ok(if method == "is_ok" { format!("!{text}") } else { text });
             }
             "Option" | "Result" => {
-                if let Some(text) = self.option_call(&method, args, t, span)? {
+                if let Some(text) = self.tried(span, |cx| cx.option_call(&method, args, t, span))? {
                     return Ok(text);
                 }
             }
             "str" => {
-                if let Some(text) = self.str_call(&method, args, t, span)? {
+                if let Some(text) = self.tried(span, |cx| cx.str_call(&method, args, t, span))? {
                     return Ok(text);
                 }
             }
@@ -1964,7 +1980,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Drop" => return no(span, "`Drop`"),
             _ => {}
         }
-        if let Some(text) = self.effect(&name, e, args, generic, span)? {
+        if let Some(text) = self.tried(span, |cx| cx.effect(&name, e, args, generic, span))? {
             return Ok(text);
         }
         let texts = self.operands(args, |cx, _, e| if cx.is_function(e) { Ok(String::new()) } else { cx.val(e) })?;
@@ -2658,6 +2674,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let of = self.et(args[0]).peel_refs();
                 let place = self.mut_place(args[1])?;
                 let x = self.val(args[0])?;
+                if self.tr.is_anyhow(of) && name.starts_with("Display") {
+                    self.push(format!("rs.Error.display(mut {place}.out, {x}, {place}.spec.alternate)"));
+                    return Ok(Some(".Ok(())".into()));
+                }
+                if self.tr.is_anyhow(of) && name == "Debug::fmt" {
+                    self.push(format!("rs.Error.debug(mut {place}.out, {x}, {place}.spec.alternate)"));
+                    return Ok(Some(".Ok(())".into()));
+                }
                 // The callee sees the caller's width and flags.
                 if (of.is_str() || self.tr.adt_is(of, "String")) && name == "Display::fmt" {
                     self.push(format!("rs.push_padded(mut {place}.out, {x}, {place}.spec)"));
