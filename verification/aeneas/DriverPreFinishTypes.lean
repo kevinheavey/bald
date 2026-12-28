@@ -6,6 +6,15 @@ namespace DriverPreFinish
 abbrev Bytes := List UInt8
 abbrev Env := Option Bytes
 
+/-- The ELF branch tests the sections vector and moves the entire value.
+Keep enough information to recognize the default on both sides of the move. -/
+structure Balance where
+  sectionsEmpty : Bool
+  restDefault : Bool
+  deriving DecidableEq, Repr
+
+def unbalanced : Balance := ⟨true,true⟩
+
 /-- Live observations at the Ok edge of finish_options, specialized to GNU
 Executable(false) with linking enabled. Error payloads are projected to
 presence, order requests to tags (see takeElf). -/
@@ -27,6 +36,9 @@ structure Columns where
   deferredEmpty : Bool
   order : Nat
   machEmpty : Bool
+  pending : Balance
+  installed : Balance
+  profile : Bool
   deriving DecidableEq, Repr
 
 inductive Failure where
