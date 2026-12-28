@@ -60,7 +60,7 @@ private theorem symbol : DriverEntrySymbol.Input program 0 1 1 0 := by
   exact ⟨rfl,by omega⟩
 
 private theorem bound : Bound program 0 :=
-  ⟨by cbv,rfl,rfl,0,1,rfl,strong⟩
+  ⟨by simp [program,Std.HashMap.singleton_eq_insert],rfl,rfl,0,1,rfl,strong⟩
 
 private theorem fits : chosen.Fits program := by
   apply List.all_eq_true.mp
@@ -75,7 +75,8 @@ private theorem fits : chosen.Fits program := by
 private theorem laid (f : File) : Laid ⟨program,places,f⟩ (chosen.keeps program) input layout [] := by
   refine ⟨?_,rfl,rfl,by simp,rfl,?_⟩
   · unfold LayoutResult.Serves
-    decide_cbv
+    apply List.all_eq_true.mp
+    cbv
   · dsimp only
     decide +kernel
 
@@ -97,7 +98,7 @@ private theorem header : WritesEntry (stores 125) 0x40007d := by
   intro i h
   have lt : i < 8 := h
   have cases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
-  rcases cases with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> simp [stores,Relr.octets]
+  rcases cases with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> simp [stores] <;> rfl
 
 private theorem opens {b : ByteArray}
     (read : (View.read b .x86 places.startup).toOption.isSome = true) :
@@ -109,13 +110,24 @@ private theorem opens {b : ByteArray}
     rw [h] at read
     contradiction
 
-private theorem good : (View.read (write old (stores 125)) .x86 places.startup).toOption.isSome = true := by cbv
-private theorem bad : (View.read (write old (stores 124)) .x86 places.startup).toOption.isSome = true := by cbv
+private theorem good : (View.read (write old (stores 125)) .x86 places.startup).toOption.isSome = true := by decide +kernel
+private theorem bad : (View.read (write old (stores 124)) .x86 places.startup).toOption.isSome = true := by decide +kernel
+
+private theorem textBase (f : File) : places.base[(0,1)]? = some 0x40007c := by
+  have h := laid f
+  obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp (binding symbol bound fits).2.2
+  have lt := (List.getElem?_eq_some_iff.mp at_).1
+  rw [← h.length] at lt
+  change i < 1 at lt
+  obtain rfl : i = 0 := by omega
+  exact h.found (h.rowed at_ (s := ⟨.of program 0,0,4⟩) rfl)
 
 theorem positive : ∃ f, File.open (write old (stores 125)) places.startup = .ok f ∧
     f.view.start = 0x40007d ∧ (Case.mk program places f).enters = true := by
   obtain ⟨f,ok⟩ := opens good
-  have found : resolve program chosen places 0 = some 0x40007d := by cbv
+  have found : resolve program chosen places 0 = some 0x40007d := by
+    simp [resolve,symbol.static,guard,(binding symbol bound fits).2.1,textBase f]
+    rfl
   obtain ⟨⟨addr,lookup,_,start⟩,yes⟩ := DriverEntrySymbol.entry_point (c := ⟨program,places,f⟩) symbol bound fits (laid f)
     (old := old) (ws := stores 125)
     (fun addr h => by rw [found] at h; cases h; exact header) ok
@@ -126,12 +138,12 @@ theorem wrongOffset : ∃ f, File.open (write old (stores 124)) places.startup =
   obtain ⟨f,ok⟩ := opens bad
   refine ⟨f,ok,?_⟩
   have start := (opened ok).2
-  have num : Relr.Elf.number (write old (stores 124)) 24 8 = 0x40007c := by cbv
+  have num : Relr.Elf.number (write old (stores 124)) 24 8 = 0x40007c := by decide +kernel
   have loc := (binding symbol bound fits).1
   unfold Case.enters
   simp only [Case.link,Case.options,symbol.entry,bound.lookup,Option.map_some,Case.place,loc,
-    Case.begins,Case.home,Case.view,start,num]
-  cbv
+    Case.begins,Case.home,Case.view,start,num,textBase f]
+  rfl
 
 #print axioms positive
 #print axioms wrongOffset
