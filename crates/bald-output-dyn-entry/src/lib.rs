@@ -14,8 +14,8 @@ use bald_layout_ifunc_aliases::origins::Origins;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placement};
 use bald_layout_types::{CopyAlias, DynStringOffset, DynamicMetadata, Layout};
-use bald_resolve_types::{Definition, Global, Resolution, ScriptSection};
-use rustc_hash::FxHashMap;
+use bald_resolve_types::{Definition, Global, GlobalValues, Resolution, ScriptSection, ScriptSymbol};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// The type and binding, the section, the size and the value of a symbol.
 type Fields = (u8, u16, u64, u64);
@@ -156,7 +156,19 @@ impl Records<'_, '_> {
         if self.layout.synthetic.iplt.canonical.contains(&GotTarget::global(gidx)) {
             return 0;
         }
-        let Definition::Section(r) = g.def else {
+        let origin = if !self.dynamic.lld && matches!(g.def, Definition::LinkerDefined) {
+            let resolution = self.resolution;
+            Self::local_entry_origin(
+                &resolution.script_symbols,
+                &resolution.globals,
+                &resolution.values,
+                &self.layout.synthetic.iplt.canonical,
+                gidx,
+            )
+        } else {
+            g.def.section()
+        };
+        let Some(r) = origin else {
             return self
                 .dynamic
                 .dynsym_undef_overrides
@@ -164,6 +176,30 @@ impl Records<'_, '_> {
                 .map_or(0, |&(attributes, _)| (attributes >> 8) as u8);
         };
         self.files[r.file.index()].symbols[r.sym.index()].st_other & 0xe0
+    }
+
+    /// GNU script aliases inherit the entry of the function they name.
+    fn local_entry_origin(
+        scripts: &[ScriptSymbol],
+        globals: &[Global<'_>],
+        values: &GlobalValues,
+        canonical: &FxHashSet<GotTarget>,
+        mut id: GlobalId,
+    ) -> Option<InputSymbolId> {
+        let value = values.get(id).resolved_value();
+        // Bound cycles and stop if an intermediate name was reassigned.
+        for _ in 0..scripts.len() {
+            let index = scripts.binary_search_by_key(&id, |symbol| symbol.global).ok()?;
+            id = scripts[index].alias?;
+            if values.get(id).resolved_value() != value || canonical.contains(&GotTarget::global(id)) {
+                return None;
+            }
+            let def = globals[id.index()].def;
+            if !matches!(def, Definition::LinkerDefined) {
+                return def.section();
+            }
+        }
+        None
     }
 
     /// Whether an alias of an IFUNC exports the resolver, and the resolver behind a symbol of the linker.
