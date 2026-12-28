@@ -104,7 +104,6 @@ theorem common : (oracle decoded.1 (key joint)).map (·.sectionId) = some 863288
   exact Option.map_eq_some_iff.mpr ⟨d,found,congrArg Prod.fst is⟩
 theorem unlost : discarded decoded.1 = [] := congrArg Facts.lost decoded_facts.2
 theorem chosen : reached decoded = true := congrArg Facts.reached decoded_facts.2
-theorem inspected : (Sequence.inspectAll (Packing.ScriptLayout.rules demand.request.options) [first,second]).isOk = true := by decide +kernel
 theorem files_ : (select decoded.1).map (·.fileSlot) = [none,some 0,some 1] := congrArg Facts.files decoded_facts.2
 
 theorem decodes : decodeWith [first,second] [] demand.request.options .reference = .ok (decoded.1,decoded.2.1,decoded.2.2) := decoded_facts.1
@@ -146,8 +145,14 @@ def spelt (f : Relr.Elf.Objects.FileInfo) := f.symbols.toList.map fun s => (s.na
 def headers (size : Nat) : List (Option Header) :=
   [some ⟨1,true,6,1,false,LinkReserved.ascii ".text"⟩,some ⟨2,true,3,1,false,LinkReserved.ascii ".data"⟩,some ⟨3,true,3,size,true,LinkReserved.ascii ".bss"⟩]
 
+-- Check the headers and inspection together for each object. The kernel can
+-- reuse readInfoAs without retaining both files’ reductions at once.
+private theorem checked₁ :
+    (Relr.Elf.Objects.readInfoAs 8 1 first).toOption.map (fun x => (rowsOf first x,spelt x,closed first x)) =
+      some (headers 1,[([],0),(LinkReserved.ascii "_start",1),(joint,1)],true) ∧
+    (inspect first (Packing.ScriptLayout.rules demand.request.options)).isOk = true := by decide +kernel
 
-theorem reading₁ : ∃ x, Relr.Elf.Objects.readInfoAs 8 1 first = .ok x ∧ (rowsOf first x,spelt x,closed first x) = (headers 1,[([],0),(LinkReserved.ascii "_start",1),(joint,1)],true) := run_ok (f := fun x => (rowsOf first x,spelt x,closed first x)) (by decide +kernel)
+theorem reading₁ : ∃ x, Relr.Elf.Objects.readInfoAs 8 1 first = .ok x ∧ (rowsOf first x,spelt x,closed first x) = (headers 1,[([],0),(LinkReserved.ascii "_start",1),(joint,1)],true) := run_ok (f := fun x => (rowsOf first x,spelt x,closed first x)) checked₁.1
 noncomputable def info₁ : Relr.Elf.Objects.FileInfo := reading₁.choose
 theorem both₁ : Relr.Elf.Objects.readInfoAs 8 1 first = .ok info₁ ∧ (rowsOf first info₁,spelt info₁,closed first info₁) = (headers 1,[([],0),(LinkReserved.ascii "_start",1),(joint,1)],true) := reading₁.choose_spec
 
@@ -155,13 +160,28 @@ theorem read₁ : Relr.Elf.Objects.readInfoAs 8 1 first = .ok info₁ ∧ rowsOf
 theorem symbols₁ : spelt info₁ = [([],0),(LinkReserved.ascii "_start",1),(joint,1)] := congrArg (·.2.1) both₁.2
 theorem closed₁ : closed first info₁ = true := congrArg (·.2.2) both₁.2
 
-theorem reading₂ : ∃ x, Relr.Elf.Objects.readInfoAs 8 1 second = .ok x ∧ (rowsOf second x,spelt x,closed second x) = (headers 0,[([],0),(LinkReserved.ascii "f",1)],true) := run_ok (f := fun x => (rowsOf second x,spelt x,closed second x)) (by decide +kernel)
+private theorem checked₂ :
+    (Relr.Elf.Objects.readInfoAs 8 1 second).toOption.map (fun x => (rowsOf second x,spelt x,closed second x)) =
+      some (headers 0,[([],0),(LinkReserved.ascii "f",1)],true) ∧
+    (inspect second (Packing.ScriptLayout.rules demand.request.options)).isOk = true := by decide +kernel
+
+theorem reading₂ : ∃ x, Relr.Elf.Objects.readInfoAs 8 1 second = .ok x ∧ (rowsOf second x,spelt x,closed second x) = (headers 0,[([],0),(LinkReserved.ascii "f",1)],true) := run_ok (f := fun x => (rowsOf second x,spelt x,closed second x)) checked₂.1
 noncomputable def info₂ : Relr.Elf.Objects.FileInfo := reading₂.choose
 theorem both₂ : Relr.Elf.Objects.readInfoAs 8 1 second = .ok info₂ ∧ (rowsOf second info₂,spelt info₂,closed second info₂) = (headers 0,[([],0),(LinkReserved.ascii "f",1)],true) := reading₂.choose_spec
 
 theorem read₂ : Relr.Elf.Objects.readInfoAs 8 1 second = .ok info₂ ∧ rowsOf second info₂ = headers 0 := ⟨both₂.1,congrArg Prod.fst both₂.2⟩
 theorem symbols₂ : spelt info₂ = [([],0),(LinkReserved.ascii "f",1)] := congrArg (·.2.1) both₂.2
 theorem closed₂ : closed second info₂ = true := congrArg (·.2.2) both₂.2
+
+private theorem inspectPair {rs : Packing.ScriptLayout.Rules} {a b : ByteArray}
+    (ha : (inspect a rs).isOk = true) (hb : (inspect b rs).isOk = true) :
+    (Sequence.inspectAll rs [a,b]).isOk = true := by
+  cases ea : inspect a rs <;> cases eb : inspect b rs <;>
+    simp only [Sequence.inspectAll,ea,eb,Bind.bind,Except.bind] at ha hb ⊢ <;>
+    first | rfl | exact ha | exact hb
+
+theorem inspected : (Sequence.inspectAll (Packing.ScriptLayout.rules demand.request.options) [first,second]).isOk = true :=
+  inspectPair checked₁.2 checked₂.2
 
 /-- The finishing stage changes neither file. -/
 def still (b : ByteArray) : Bool := match (({} : LinkFinish.Options).object "" false b).run {} with | .ok (none,_) => true | _ => false
