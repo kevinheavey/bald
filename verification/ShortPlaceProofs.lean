@@ -67,14 +67,14 @@ theorem recordWith_of {o : Object} {s i : Nat} {d : SystemLink.Contribution} {rs
   | none =>
     have := List.find?_eq_none.mp e r (Array.mem_toList_iff.mpr mr)
     simp only [Bool.and_eq_true,decide_eq_true_eq] at this
-    omega
+    exact (this ⟨Nat.le_add_right _ _,Nat.add_lt_add_left lt _⟩).elim
   | some r' =>
     have here := List.find?_some e
     simp only [Bool.and_eq_true,decide_eq_true_eq] at here
     rcases same.apart r mr r' (Array.mem_toList_iff.mp (List.mem_of_find?_eq_some e)) with e | e | e
     · rw [e]
-    · omega
-    · omega
+    · exact (Nat.not_lt_of_ge (Nat.le_trans e here.1) (Nat.add_lt_add_left lt _)).elim
+    · exact (Nat.not_lt_of_ge (Nat.le_trans e (Nat.le_add_right _ _)) here.2).elim
 
 theorem recordWith_none {i j : Nat} {rs : Array SystemLink.Frames.Record} (read : recordsOf c i = some rs) (behind : ∀ r ∈ rs, r.start+r.size ≤ j) :
     recordWith c i j = none := by
@@ -83,7 +83,7 @@ theorem recordWith_none {i j : Nat} {rs : Array SystemLink.Frames.Record} (read 
   intro r mr
   have := behind r (Array.mem_toList_iff.mp mr)
   simp only [Bool.and_eq_true,decide_eq_true_eq]
-  omega
+  exact fun h => Nat.not_lt_of_ge this h.2
 
 theorem named_frames (src : Sources x c common) {q : Nat × Nat} (h1 : q.1 < x.size) (h2 : q.2 < x[q.1]!.sections.size) :
     (x.at_ q).frames = SystemLink.Frames.named (origin_ c q) := by
@@ -147,7 +147,8 @@ theorem laid (src : Sources x c common) (once : Once c) (tidy : c.tidy = true) (
       intro r mr
       have := like.long r mr
       rw [plain,empty.1] at this
-      omega
+      have small := Nat.le_trans (Nat.le_add_left _ _) this.2
+      exact Nat.not_le_of_gt (by decide : 0 < 8) (Nat.le_trans this.1 small)
     exact {
       file := rfl, alike := like, good := fine
       place := fun r mr => (gone r mr).elim, omits := fun r mr => (gone r mr).elim
@@ -243,7 +244,7 @@ theorem joins_of (src : Sources x c common) (stems : c.stems = true) {i : Nat} (
     have small : g < x.size := by
       apply Classical.byContradiction
       intro no
-      have := src.others g lg (by omega)
+      have := src.others g lg (Nat.le_of_not_lt no)
       rw [getElem!_pos _ g lg] at this
       rw [this] at real
       cases real
@@ -288,7 +289,7 @@ theorem places (src : Sources x c common) (ok : c.complete = true) (listed : c.l
       exact no n hn hm
     · intro p r mp mr lt n hn hm
       have := atom_once ok (mem_present.mp mp).1 (mem_present.mp mr).1 (src.distinct _ _ n hn hm)
-      omega
+      exact Nat.ne_of_lt lt this
   section_ := by
     intro q mq merges frames
     obtain ⟨i,mem,rfl,w,one⟩ := whole_at (common := common) (changed := changed) src ok listed sections stems mq merges frames
@@ -305,8 +306,10 @@ theorem entries_at {q : Nat × Nat} (merges : (x.at_ q).merges = true) : Entries
   place := fun i lt => by rw [(place_constant merges i).1,ite_eq_left lt]; rfl
   omits := fun i lt => by rw [(place_constant merges i).2,ite_eq_left lt]; rfl
   last := fun i e => by
-    rw [(place_constant merges (i+1)).1,(place_constant merges (i+1)).2,ite_eq_right (by omega),ite_eq_right (by omega),(place_constant merges i).1,(place_constant merges i).2,
-      ite_eq_left (by omega),ite_eq_left (by omega)]
+    have last : ¬ i+1 < (origin_ c q).data.size := Nat.not_lt_of_ge (Nat.le_of_eq e.symm)
+    have inside : i < (origin_ c q).data.size := e ▸ Nat.lt_succ_self i
+    rw [(place_constant merges (i+1)).1,(place_constant merges (i+1)).2,ite_eq_right last,ite_eq_right last,(place_constant merges i).1,(place_constant merges i).2,
+      ite_eq_left inside,ite_eq_left inside]
     exact ⟨rfl,rfl⟩
 
 end Short

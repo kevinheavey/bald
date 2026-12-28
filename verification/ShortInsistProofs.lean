@@ -26,7 +26,7 @@ theorem ordered_file {base : CoreLink.Summary SystemLink.Claim} {needs : List Co
   cases i with
   | zero => rw [h.start] at at_; cases at_
   | succ i =>
-    have li : i < es.length := by have := h.length; omega
+    have li : i < es.length := by rw [h.length] at lt; exact Nat.lt_of_succ_lt_succ lt
     have entered := h.order i es[i] (List.getElem?_eq_getElem li)
     cases e : es[i] with
     | object a b d =>
@@ -80,7 +80,7 @@ theorem needs_from {x : Inputs} {ch : Choosing} (same : RequestObjects x ch) {n 
   have row : (plainObjects x)[f]!.symbols[i]? = some (plainObjects x)[f]!.symbols[i]! := by rw [getElem!_pos _ i li]; exact Array.getElem?_eq_getElem li
   have mo : (plainObjects x)[f]! ∈ plainObjects x := by rw [getElem!_pos _ f lt]; exact Array.getElem_mem lt
   have ms : (plainObjects x)[f]!.symbols[i]! ∈ (plainObjects x)[f]!.symbols := Array.mem_of_getElem? row
-  obtain ⟨bind,_,tentative,ref,def_⟩ := o.symbols i _ row (by have := there.symbol.1; omega)
+  obtain ⟨bind,_,tentative,ref,def_⟩ := o.symbols i _ row (Nat.ne_of_gt there.symbol.1)
   have global := there.global
   rw [bind] at global
   have found : (plainObjects x)[f]!.symbols[i]!.name = letters n ∧ (plainObjects x)[f]!.symbols[i]!.bind ≠ 2 := by
@@ -115,7 +115,7 @@ theorem insists_from {x : Inputs} {ch : Choosing} (same : RequestObjects x ch) {
   have ne : i ≠ 0 := by rintro rfl; exact global (o.first _ row)
   have lf : i < ch.files[f]!.symbols.size := by rw [o.count]; exact li
   obtain ⟨bind,un,common,ref,def_⟩ := o.symbols i _ row ne
-  refine ⟨f,i,⟨same.listed f (same.size ▸ lt),⟨by omega,lf⟩,by rw [bind]; exact global⟩,?_⟩
+  refine ⟨f,i,⟨same.listed f (same.size ▸ lt),⟨Nat.pos_of_ne_zero ne,lf⟩,by rw [bind]; exact global⟩,?_⟩
   rcases only with z | z
   · exact .inl ⟨un.mpr z,by rw [bind]; exact firm,SystemLink.letters_injective ((ref (un.mpr z)).trans name)⟩
   · exact .inr ⟨common.mpr z,SystemLink.letters_injective ((def_ (common.mpr z)).trans name)⟩
@@ -250,12 +250,11 @@ theorem late_idle {x : Inputs} {r : Request} {b : ByteArray} {e : Fixup} (progra
     exact .inr ⟨program,kind,late,version,value,has,o,mo,q,mq,place,global,strong,name ▸ there⟩
 
 theorem jump_kind {code : Nat} (h : SystemLink.Machine.x86.request code = some .jump) : code = 7 := by
-  rw [request_known] at h
-  by_cases seven : code = 7
-  · exact seven
-  · rw [ite_eq_right seven] at h
-    repeat' split at h
-    all_goals cases h
+  unfold SystemLink.Machine.request at h
+  split at h
+  · cases h
+  have found := List.find?_some h
+  exact (beq_iff_eq.mp found).symm
 
 /-- What a search has to do with the names of the detailed description, for `names_row`: where a firm name, a wanted one and the numbers come from. -/
 structure Names (x : Inputs) (r : Request) (c : Case) : Prop where

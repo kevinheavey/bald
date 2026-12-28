@@ -72,7 +72,7 @@ omit [Tag] in
 theorem common_strength {s : Symbol} {p : Nat} (two : strength x p s = 2) : s.common = true ∧ s.same = none := by
   unfold strength at two
   repeat' split at two
-  all_goals first | omega | (rename_i a b d; exact ⟨d,by simpa using a⟩)
+  all_goals first | contradiction | (rename_i a _ d; exact ⟨d,by simpa using a⟩)
 
 /-- **A reference leads to the same definition for both.** -/
 theorem meets (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} {needs : List CoreLink.Demand} {ch : Choosing} (h : ch.History base needs es) (script : base.offers = #[])
@@ -174,9 +174,9 @@ theorem meets (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} {nee
         · rw [place,row]
           unfold Symbol.target
           have : x[p]!.symbols[j]!.absolute = false := by
-            unfold Symbol.common at is_
+            simp only [Symbol.common, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at is_
             unfold Symbol.absolute
-            cases x[p]!.symbols[j]!.extended <;> simp_all <;> omega
+            rcases is_.2 with e | e <;> rw [e, is_.1] <;> rfl
           rw [same_,this,is_,called]
           exact .common storage
         · rw [kind_ def_,row,use.data p wins.1 j wins.2.1 (fun e => wins.2.2.1 (by unfold strength; rw [same_,e]; simp)) is_]
