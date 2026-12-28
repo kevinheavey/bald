@@ -1,4 +1,5 @@
 //! GNU/LLD version scripts and symbol matching, including demangled C++ names.
+mod decision;
 mod exact;
 mod names;
 use bald_error::message;
@@ -556,7 +557,7 @@ impl VersionScript {
         }
         let demangled = self.demangle(name);
         // Wildcard-only scripts need none of the exact precedence work.
-        if self.has_exact {
+        let (anonymous_local, winner) = if self.has_exact {
             let raw_global = self.exact_global.get(&self.nodes, List { cpp: false, local: false }, name);
             let raw_local = self.exact_local_node(name);
             let cpp_global = demangled
@@ -565,10 +566,9 @@ impl VersionScript {
             let cpp_local = demangled
                 .as_deref()
                 .and_then(|name| self.exact_cpp_local.get(&self.nodes, List { cpp: true, local: true }, name));
-            if self.lld && [raw_local, cpp_local].into_iter().flatten().any(|i| self.nodes[i].name.is_none()) {
-                return None;
-            }
-            if let Some((node, local)) = [
+            let anonymous =
+                self.lld && [raw_local, cpp_local].into_iter().flatten().any(|i| self.nodes[i].name.is_none());
+            let best = [
                 raw_global.map(|node| (node, false)),
                 raw_local.map(|node| (node, true)),
                 cpp_global.map(|node| (node, false)),
@@ -576,13 +576,16 @@ impl VersionScript {
             ]
             .into_iter()
             .flatten()
-            .min_by_key(|&(node, local)| (self.lld && self.nodes[node].name.is_some(), node, local))
-            {
-                return (!local).then_some(ExportVersion::Node(node));
-            }
-        }
-        if at.is_some() {
-            return Some(ExportVersion::Base);
+            .min_by_key(|&(node, local)| (self.lld && self.nodes[node].name.is_some(), node, local));
+            (anonymous, best)
+        } else {
+            (false, None)
+        };
+        match decision::exact(self.lld, anonymous_local, winner.map(|(_, local)| local), at.is_some()) {
+            decision::Exact::Global => return winner.map(|(node, _)| ExportVersion::Node(node)),
+            decision::Exact::Local => return None,
+            decision::Exact::Base => return Some(ExportVersion::Base),
+            decision::Exact::Patterns => {}
         }
         // GNU treats bare `*` as a deferred catch-all. Any other matching
         // global wildcard beats any matching local wildcard; if only the two
@@ -622,18 +625,11 @@ impl VersionScript {
                 }
             }
         }
-        // LLD applies specific wildcards in node order, with globals winning
-        // within a node. Bare stars retain their lower-priority fallback.
-        if self.lld && global.zip(local).is_some_and(|(g, l)| rank(l) > rank(g)) {
-            return None;
-        }
-        // So do their bare stars: the last node's wins.
-        let lld_star_local = |g| self.lld && star_local.is_some_and(|l| rank(l) > rank(g));
-        if let Some(i) = global.or(star_global.filter(|&g| local.is_none() && !lld_star_local(g))) {
-            return Some(ExportVersion::Node(i));
-        }
-        if local.is_some() || star_local.is_some() {
-            return None;
+        for (g, l) in [(global, local), (star_global, star_local)] {
+            let later = self.lld && g.zip(l).is_some_and(|(g, l)| rank(l) > rank(g));
+            if let Some(export) = decision::plain(self.lld, g.is_some(), l.is_some(), later) {
+                return g.filter(|_| export).map(ExportVersion::Node);
+            }
         }
         if matches!(policy, MatchPolicy::Explicit) {
             return None;
@@ -662,22 +658,20 @@ impl VersionScript {
                 || demangled.is_some_and(|name| self.node_lists(index, List { cpp: true, local }, name))
         };
         let node_version = Some(ExportVersion::Node(index));
-        if self.lld && default {
-            // LLD files `base@@version` under `base`, which only an exact
-            // `local:` of any node takes; versions in names beat `global:`.
-            let hidden = self.exact_local_node(base).is_some()
+        // LLD files base@@version under base. Only an exact local
+        // of any node can take it. Otherwise probe this node alone.
+        let any_node = self.lld && default;
+        let global = !any_node && named(false);
+        let local = if any_node {
+            self.exact_local_node(base).is_some()
                 || demangled.is_some_and(|name| {
                     self.exact_cpp_local.get(&self.nodes, List { cpp: true, local: true }, name).is_some()
-                });
-            return Some(node_version.filter(|_| !hidden));
-        }
-        // An exact name outranks a wildcard (GNU ld PR 34268): `global: *;
-        // local: foo;` hides foo@V.
-        if named(false) {
-            return Some(node_version);
-        }
-        if named(true) {
-            return Some(None);
+                })
+        } else {
+            !global && named(true)
+        };
+        if let Some(export) = decision::literal(self.lld, default, global, local) {
+            return Some(node_version.filter(|_| export));
         }
         // Whether a wildcard matches, and whether a bare `*` is there.
         let wildcard = |local| {
@@ -689,12 +683,12 @@ impl VersionScript {
             (plain.0 || cpp.0, plain.1 || cpp.1)
         };
         let (global, star_global) = wildcard(false);
-        if global || (star_global && !self.lld) {
+        if decision::global_wins(self.lld, global, star_global) {
             return Some(node_version);
         }
         let (local, star_local) = wildcard(true);
         // LLD tries a bare `*` last, in either scope.
-        let hidden = local || (star_local && !star_global);
+        let hidden = decision::hidden(star_global, local, star_local);
         Some(node_version.filter(|_| !hidden))
     }
     /// Whether node `index` itself lists `name` as an exact pattern of `list`.
