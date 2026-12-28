@@ -25,6 +25,25 @@ private theorem links {inv : Invocation} {files : Files} {args : List String} {s
   simp only [go_bind,asked,ok_bind,kept,prepared,go_lift,built,go_pure]
   rfl
 
+-- The arguments expand without disk reads and the parsed state has no
+-- separate inputs. Transfer the witness parse to either file snapshot.
+private theorem interpreted (fs : Files) : go (Invocation.gnu.interpret args) fs = .ok stateOf := by
+  have expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _) = pure words := by kernel_rfl
+  have h := DriverRouteEvidence.Witness.interprets
+  rw [← go_is] at h
+  change go (Command.interpret args) fs = _
+  simp only [Command.interpret,go_bind,expanded,ok_bind,go_lift,go_pure] at h ⊢
+  generalize (Command.parse Command.defaults words >>= Command.State.finish) = result at h ⊢
+  cases result with
+  | error => cases h
+  | ok s =>
+    rw [ok_bind] at h ⊢
+    cases e : go (Command.absent s.separate) LinkShared.Run.files <;> rw [e] at h
+    · cases h
+    · rw [ok_bind] at h
+      cases Except.ok.inj h
+      rw [show stateOf.separate = [] from by kernel_rfl,Command.absent,go_pure,ok_bind]
+
 both_examples
 open SystemExample (emit_ok emits_fine no_failures prepare_ok)
 theorem prepares : SystemLink.prepare o1 inputs = .ok image := prepare_ok settles trims earlies plans builds (by kernel_rfl)
@@ -81,7 +100,7 @@ theorem referenceOf {inv : Invocation}
   have made : SystemLink.Meaning.emit image n.named = .ok own := by rw [named]; exact emits_means
   exact (links asked kept ready made run).trans (congrArg some same)
 
-theorem refers : referenceFor .gnu files args = some own := referenceOf (by rw [go_is]; kernel_rfl)
+theorem refers : referenceFor .gnu files args = some own := referenceOf (interpreted files)
 end_examples
 
 end LinkReference.Equivalence.DriverPositiveExample
