@@ -18,7 +18,16 @@ jobs:
           ref: 'db6b84647d692a08be3696dca8ca5f58c2d6f7bf'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
-      - name: Compare LINK training options on the same GL fixture
+      - name: Build test compiler with additional PGO options
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess as sp
+          p=Path("crates/bald-c2/src/windows/profile.rs")
+          p.write_text(p.read_text().replace("    Ok(options)",'''    for arg in std::env::var("PROBE").unwrap().split_whitespace() { options.push(wide(arg)?); }
+              Ok(options)'''))
+          sp.run(['cargo','build','-q','--locked','-p','bald-pe','--no-default-features'],check=True)
+      - name: Compare C2 code generation for LINK options
         shell: python
         run: |
           from pathlib import Path
@@ -59,4 +68,11 @@ jobs:
               for ext in ['exe','pgd','iobj']: Path("test."+ext).unlink(missing_ok=True)
               if run('link','/nologo','/ltcgout:test.iobj','/out:test.exe','test.obj','/'+mode):continue
               inspect(mode)
-          for i,item in enumerate(unique):print('data',i,str(item)[:570])
+          
+          bald=Path(os.environ['GITHUB_WORKSPACE'])/'target/debug/bald-pe.exe'
+          for option in ['', '-PogoNoMDS','-PogoProbeCalls-','-PogoNoShare','-PogoSafeMode','-PogoDwordProbe','-PogoNoMDS -PogoProbeCalls- -PogoDwordProbe']:
+              for ext in ['exe','pgd','iobj']: Path("test."+ext).unlink(missing_ok=True)
+              os.environ["PROBE"]=option
+              if run(bald,'--flavor','lld-link','/ltcgout:test.iobj','/out:test.exe','test.obj','/genprofile'):continue
+              inspect('Bald'+option)
+          for i,item in enumerate(unique):print('data',i,str(item)[:270])
