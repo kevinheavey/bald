@@ -1,41 +1,10 @@
-import BaldElfRelr.Funs
-import RelrInput
+import RelrReads
 
 /-! Fixed-width little-endian fields in the ELF64 header, program headers
 and dynamic rows. The bounds are on the file, before conversion to usize. -/
 open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Reader
 open decode
-
-theorem read16 (s : Slice Std.U8) (pos : Std.Usize)
-    (fits : pos.val + 2 ≤ s.val.length) :
-    ∃ a, u16_at s pos = ok (some a) ∧ a.val = field s pos.val 2 := by
-  obtain ⟨stop, b, a, add, get, conv, bytes⟩ := getField s pos 2#usize (by simpa using fits)
-  refine ⟨core.num.U16.from_le_bytes a, ?_, ?_⟩
-  · simp [u16_at, lift, core.option.Try.branch, add, get, conv, core.result.Result.ok]
-  · change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp)).toNat = _
-    rw [BitVec.toNat_cast]
-    exact bytes
-
-theorem read32 (s : Slice Std.U8) (pos : Std.Usize)
-    (fits : pos.val + 4 ≤ s.val.length) :
-    ∃ a, u32_at s pos = ok (some a) ∧ a.val = field s pos.val 4 := by
-  obtain ⟨stop, b, a, add, get, conv, bytes⟩ := getField s pos 4#usize (by simpa using fits)
-  refine ⟨core.num.U32.from_le_bytes a, ?_, ?_⟩
-  · simp [u32_at, lift, core.option.Try.branch, add, get, conv, core.result.Result.ok]
-  · change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp)).toNat = _
-    rw [BitVec.toNat_cast]
-    exact bytes
-
-theorem read64 (s : Slice Std.U8) (pos : Std.Usize)
-    (fits : pos.val + 8 ≤ s.val.length) :
-    ∃ a, u64_at s pos = ok (some a) ∧ a.val = field s pos.val 8 := by
-  obtain ⟨stop, b, a, add, get, conv, bytes⟩ := getField s pos 8#usize (by simpa using fits)
-  refine ⟨core.num.U64.from_le_bytes a, ?_, ?_⟩
-  · simp [u64_at, lift, core.option.Try.branch, add, get, conv, core.result.Result.ok]
-  · change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp)).toNat = _
-    rw [BitVec.toNat_cast]
-    exact bytes
 
 def segment (s : Slice Std.U8) (p : Nat) : Segment :=
   ⟨scalar (field s p 4), scalar (field s (p+4) 4), scalar (field s (p+8) 8),

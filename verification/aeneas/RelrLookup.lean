@@ -1,5 +1,4 @@
-import BaldElfRelr.Funs
-import RelrInput
+import RelrReads
 
 /-! First-match semantics of the two slice searches used to locate an ELF64 RELR table. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_elf_relr
@@ -156,10 +155,10 @@ theorem offsetOf (elf : Elf) (addr : Std.U64) (fits : FileOffsets elf) :
     elf.offset_of addr ⦃ r => r.map UScalar.val = fileOffset elf addr ⦄ := by
   exact offsetOfAt elf addr (roomOfBounds _ addr fits)
 
-theorem spanSpec (s : Slice Std.U8) (start size : Std.U64) :
-    decode.span s start size ⦃ r => r = window s start.val size.val ⦄ := by
+theorem sliceU64Spec (s : Slice Std.U8) (start size : Std.U64) :
+    slice_u64 s start size ⦃ r => r = window s start.val size.val ⦄ := by
   have max := s.property
-  unfold decode.span window
+  unfold slice_u64 window
   apply WP.spec_bind (core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from.step_spec start)
   rintro r ⟨good, bad⟩
   by_cases off : start.val ≤ Std.Usize.max
@@ -175,25 +174,13 @@ theorem spanSpec (s : Slice Std.U8) (start size : Std.U64) :
     rw [badLen (by omega), dite_eq_right (by omega)]
     simp [core.option.FromResidual.from_residual]
   obtain ⟨n, rfl, hn⟩ := okLen len
-  simp only [bind_ok, lift]
-  have endOk := Std.Usize.checked_add_bv_spec o n
-  cases e : Std.Usize.checked_add o n with
-  | none =>
-    rw [e] at endOk
-    change Std.Usize.max < o.val + n.val at endOk
-    rw [dite_eq_right (by omega)]
-    simp [core.option.FromResidual.from_residual]
-  | some stop =>
-    rw [e] at endOk
-    simp [core.slice.Slice.get, core.slice.index.SliceIndexRangeUsizeSlice.get]
-    have val : stop.val = o.val + n.val := endOk.2.1
-    split_ifs
-    · rw [WP.spec_ok, Option.some.injEq]
-      apply Slice.ext
-      simp [List.slice, val, ho, hn]
-    · omega
-    · omega
-    · simp
+  simp only [bind_ok]
+  rw [sliceEq, WP.spec_ok, ho, hn]
+  rfl
+
+theorem spanSpec (s : Slice Std.U8) (start size : Std.U64) :
+    decode.span s start size ⦃ r => r = window s start.val size.val ⦄ := by
+  simp only [decode.span, sliceU64Spec]
 
 #print axioms offsetOfAt
 #print axioms dynamicGet

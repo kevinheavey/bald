@@ -47,68 +47,65 @@ theorem value64 (a : Array Std.U8 8#usize) : (UScalar.hcast .I64 (core.num.U64.f
   rw [BitVec.toInt_eq_toNat_bmod,BitVec.toNat_setWidth,Nat.mod_eq_of_lt (show _ < 2^64 from (core.num.U64.from_le_bytes a).bv.isLt)]; rfl
 
 /-- The bytes at an offset, as the three readers of `bald-elf-replace-elf` take them. -/
-theorem taken (s : Slice Std.U8) (at_ n : Std.Usize) :
-    (Usize.checked_add at_ n = none ∧ ¬at_.val + n.val ≤ s.val.length) ∨
-    ∃ e, Usize.checked_add at_ n = some e ∧
-      ((¬at_.val + n.val ≤ s.val.length ∧
-        core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) s ⟨at_,e⟩ = ok none) ∨
-       (at_.val + n.val ≤ s.val.length ∧ ∃ (r : Slice Std.U8) (a : Array Std.U8 n),
-        core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) s ⟨at_,e⟩ = ok (some r) ∧
-        core.array.TryFromArrayCopySlice.try_from n core.marker.CopyU8 r = ok (.Ok a) ∧
-        a.val = (s.val.drop at_.val).take n.val)) := by
-  have most := s.property
-  have spec := Std.Usize.checked_add_bv_spec at_ n
-  cases h : Usize.checked_add at_ n with
+theorem taken (s : Slice Std.U8) (i n : Std.Usize) :
+    (¬i.val + n.val ≤ s.val.length ∧ bald_binary_read.slice s i n = ok none) ∨
+    (i.val + n.val ≤ s.val.length ∧ ∃ (r : Slice Std.U8) (a : Array Std.U8 n),
+      bald_binary_read.slice s i n = ok (some r) ∧
+      core.array.TryFromArrayCopySlice.try_from n core.marker.CopyU8 r = ok (.Ok a) ∧
+      a.val = (s.val.drop i.val).take n.val) := by
+  have mx := s.property
+  have add := Std.Usize.checked_add_bv_spec i n
+  cases h : Usize.checked_add i n with
   | none =>
-    rw [h] at spec
-    refine .inl ⟨rfl,?_⟩
-    simp only at spec
-    scalar_tac
-  | some e =>
-    rw [h] at spec
-    have eq : e.val = at_.val + n.val := spec.2.1
-    refine .inr ⟨e,rfl,?_⟩
-    by_cases fit : at_.val + n.val ≤ s.val.length
-    · refine .inr ⟨fit,?_⟩
-      let r : Slice Std.U8 := .from (s.val.slice at_.val e.val) (by have := s.property; simp [List.slice]; omega)
-      have val : r.val = (s.val.drop at_.val).take n.val := by simp [r,List.slice,eq]
-      obtain ⟨a,made,is⟩ := Stub.array (n := n) r (by rw [val]; simp; omega)
-      refine ⟨r,a,?_,made,is.trans val⟩
-      simp [core.slice.Slice.get,core.slice.index.SliceIndexRangeUsizeSlice.get,eq,fit,r]
+    rw [h] at add
+    simp at add
+    refine .inl ⟨by omega,?_⟩
+    simp [bald_binary_read.slice,bald_binary_read.range_end,lift,h,core.option.Option.filter,
+      core.option.Try.branch,core.option.FromResidual.from_residual]
+  | some j =>
+    rw [h] at add
+    have eq : j.val = i.val + n.val := add.2.1
+    by_cases fit : i.val + n.val ≤ s.val.length
+    · let r : Slice Std.U8 := .from ((s.val.drop i.val).take n.val) (by simp; omega)
+      obtain ⟨a,made,is⟩ := Stub.array (n := n) r (by simp [r]; omega)
+      refine .inr ⟨fit,r,a,?_,made,by simpa [r] using is⟩
+      simp [bald_binary_read.slice,bald_binary_read.range_end,lift,h,core.option.Option.filter,
+        bald_binary_read.range_end.closure.Insts.CoreOpsFunctionFnOnceTupleShared2UsizeBool.call_once,
+        core.option.Try.branch,eq,fit,r,core.slice.index.Slice.index,
+        core.slice.index.SliceIndexRangeUsizeSlice.index,List.slice]
     · refine .inl ⟨fit,?_⟩
-      simp [core.slice.Slice.get,core.slice.index.SliceIndexRangeUsizeSlice.get,eq,fit]
+      simp [bald_binary_read.slice,bald_binary_read.range_end,lift,h,core.option.Option.filter,
+        bald_binary_read.range_end.closure.Insts.CoreOpsFunctionFnOnceTupleShared2UsizeBool.call_once,
+        core.option.Try.branch,core.option.FromResidual.from_residual,eq,fit]
 
 theorem at16 (s : Slice Std.U8) (i : Std.Usize) : ∃ o, bald_elf_replace_elf.u16_at s i = ok o ∧
     if i.val + 2 ≤ s.val.length then ∃ a : Array Std.U8 2#usize, o = some (core.num.U16.from_le_bytes a) ∧
       a.val = (s.val.drop i.val).take 2 else o = none := by
-  rcases taken s i 2#usize with ⟨h,no⟩ | ⟨e,h,⟨no,get⟩ | ⟨fit,r,a,get,made,is⟩⟩
-  · exact ⟨none,by simp [bald_elf_replace_elf.u16_at,lift,h,core.option.Try.branch,core.option.FromResidual.from_residual],
-      by simpa using no⟩
-  · exact ⟨none,by simp [bald_elf_replace_elf.u16_at,lift,h,get,core.option.Try.branch,core.option.FromResidual.from_residual],
-      by simpa using no⟩
-  · exact ⟨some (core.num.U16.from_le_bytes a),by simp only [bald_elf_replace_elf.u16_at,lift,h,get,made,bind_ok,core.option.Try.branch,core.result.Result.ok],
+  rcases taken s i 2#usize with ⟨no,get⟩ | ⟨fit,r,a,get,made,is⟩
+  · exact ⟨none,by simp [bald_elf_replace_elf.u16_at,bald_binary_read.read_u16_le,get,
+      core.option.Try.branch,core.option.FromResidual.from_residual],by simpa using no⟩
+  · exact ⟨some (core.num.U16.from_le_bytes a),by simp only [bald_elf_replace_elf.u16_at,
+      bald_binary_read.read_u16_le,lift,get,made,bind_ok,core.option.Try.branch,core.result.Result.ok],
       by rw [ite_eq_left (by simpa using fit)]; exact ⟨a,rfl,is⟩⟩
 
 theorem at32 (s : Slice Std.U8) (i : Std.Usize) : ∃ o, bald_elf_replace_elf.u32_at s i = ok o ∧
     if i.val + 4 ≤ s.val.length then ∃ a : Array Std.U8 4#usize, o = some (core.num.U32.from_le_bytes a) ∧
       a.val = (s.val.drop i.val).take 4 else o = none := by
-  rcases taken s i 4#usize with ⟨h,no⟩ | ⟨e,h,⟨no,get⟩ | ⟨fit,r,a,get,made,is⟩⟩
-  · exact ⟨none,by simp [bald_elf_replace_elf.u32_at,lift,h,core.option.Try.branch,core.option.FromResidual.from_residual],
-      by simpa using no⟩
-  · exact ⟨none,by simp [bald_elf_replace_elf.u32_at,lift,h,get,core.option.Try.branch,core.option.FromResidual.from_residual],
-      by simpa using no⟩
-  · exact ⟨some (core.num.U32.from_le_bytes a),by simp only [bald_elf_replace_elf.u32_at,lift,h,get,made,bind_ok,core.option.Try.branch,core.result.Result.ok],
+  rcases taken s i 4#usize with ⟨no,get⟩ | ⟨fit,r,a,get,made,is⟩
+  · exact ⟨none,by simp [bald_elf_replace_elf.u32_at,bald_binary_read.read_u32_le,get,
+      core.option.Try.branch,core.option.FromResidual.from_residual],by simpa using no⟩
+  · exact ⟨some (core.num.U32.from_le_bytes a),by simp only [bald_elf_replace_elf.u32_at,
+      bald_binary_read.read_u32_le,lift,get,made,bind_ok,core.option.Try.branch,core.result.Result.ok],
       by rw [ite_eq_left (by simpa using fit)]; exact ⟨a,rfl,is⟩⟩
 
 theorem at64 (s : Slice Std.U8) (i : Std.Usize) : ∃ o, bald_elf_replace_elf.u64_at s i = ok o ∧
     if i.val + 8 ≤ s.val.length then ∃ a : Array Std.U8 8#usize, o = some (core.num.U64.from_le_bytes a) ∧
       a.val = (s.val.drop i.val).take 8 else o = none := by
-  rcases taken s i 8#usize with ⟨h,no⟩ | ⟨e,h,⟨no,get⟩ | ⟨fit,r,a,get,made,is⟩⟩
-  · exact ⟨none,by simp [bald_elf_replace_elf.u64_at,lift,h,core.option.Try.branch,core.option.FromResidual.from_residual],
-      by simpa using no⟩
-  · exact ⟨none,by simp [bald_elf_replace_elf.u64_at,lift,h,get,core.option.Try.branch,core.option.FromResidual.from_residual],
-      by simpa using no⟩
-  · exact ⟨some (core.num.U64.from_le_bytes a),by simp only [bald_elf_replace_elf.u64_at,lift,h,get,made,bind_ok,core.option.Try.branch,core.result.Result.ok],
+  rcases taken s i 8#usize with ⟨no,get⟩ | ⟨fit,r,a,get,made,is⟩
+  · exact ⟨none,by simp [bald_elf_replace_elf.u64_at,bald_binary_read.read_u64_le,get,
+      core.option.Try.branch,core.option.FromResidual.from_residual],by simpa using no⟩
+  · exact ⟨some (core.num.U64.from_le_bytes a),by simp only [bald_elf_replace_elf.u64_at,
+      bald_binary_read.read_u64_le,lift,get,made,bind_ok,core.option.Try.branch,core.result.Result.ok],
       by rw [ite_eq_left (by simpa using fit)]; exact ⟨a,rfl,is⟩⟩
 
 theorem no_form {e k : Std.U8} (low : k.val = e.val % 16) (a : k = 2#uscalar → False) (b : k = 10#uscalar → False)

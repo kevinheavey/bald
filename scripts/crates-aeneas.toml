@@ -257,7 +257,7 @@ modules = { Straight = [], SpanLast = ["found"], SpanUnion = ["join_exact", "com
 
 [elf-replace-index]
 roots = ["crate::key", "crate::matching", "crate::indexed", "crate::Global::name"]
-include = ["bald_elf_replace_elf::_", "bald_elf_types::SHN_UNDEF", "bald_elf_types::STB_LOCAL", "bald_elf_types::STB_WEAK", "rustc_hash::{impl core::hash::BuildHasher for rustc_hash::FxBuildHasher}::build_hasher"]
+include = ["bald_elf_replace_elf::_", "bald_binary_read::_", "bald_elf_types::SHN_UNDEF", "bald_elf_types::STB_LOCAL", "bald_elf_types::STB_WEAK", "rustc_hash::{impl core::hash::BuildHasher for rustc_hash::FxBuildHasher}::build_hasher"]
 types = ["rustc_hash.FxHasher"]
 functions = ["rustc_hash.FxHasher.Insts.CoreHashHasher.write", "rustc_hash.FxHasher.Insts.CoreHashHasher.finish", "rustc_hash.FxHasher.default"]
 cases = "IndexCases"

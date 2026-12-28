@@ -112,29 +112,10 @@ private theorem rawEq (s : Bytes) (len : s.val.length = 24) :
       readRow, Nat.zero_add, ← ho, ← ha, asScalar]
     simp [UScalar.hcast]
 
-private theorem sliceEq (s : Bytes) (p : Std.Usize) :
-    decode.slice s p 24#usize = ok (Reader.window s p.val 24) := by
-  have mx := s.property
-  have add := Std.Usize.checked_add_bv_spec p 24#usize
-  cases h : Std.Usize.checked_add p 24#usize with
-  | none =>
-    rw [h] at add
-    simp at add
-    simp [decode.slice, range_end, lift, h, core.option.Option.filter, core.option.Try.branch,
-      core.option.FromResidual.from_residual, Reader.window, show ¬p.val + 24 ≤ s.val.length by omega]
-  | some x =>
-    rw [h] at add
-    have e : x.val = p.val + 24 := by simpa using add.2.1
-    simp [decode.slice, range_end, lift, h, core.option.Option.filter,
-      range_end.closure.Insts.CoreOpsFunctionFnOnceTupleShared2UsizeBool.call_once,
-      core.option.Try.branch, core.option.FromResidual.from_residual, Reader.window, e,
-      core.slice.index.Slice.index, core.slice.index.SliceIndexRangeUsizeSlice.index, List.slice]
-    split_ifs <;> simp_all
-
 /-- Any byte offset, including unaligned, truncated and overflowing ranges. -/
 theorem readAt (s : Bytes) (p : Std.Usize) :
     Rela.read s p = ok (if p.val + 24 ≤ s.val.length then some (readRow s p.val) else none) := by
-  simp only [Rela.read, pod, RELA_SIZE, sliceEq, bind_ok, Reader.window]
+  simp only [Rela.read, pod, RELA_SIZE, relaSlice, bind_ok, Reader.window]
   split
   · rename_i h
     let part := (s.val.drop p.val).take 24
@@ -180,7 +161,7 @@ private theorem chunksEq (s : Bytes) (is : List Nat) (fits : ∀ i ∈ is, i < s
     have idx := InPlace.idxVal (i*24) (by omega)
     have part : ∃ t, decode.slice s (InPlace.idx (i*24)) 24#usize = ok (some t) ∧
         t.val = (s.val.drop (i*24)).take 24 := by
-      rw [sliceEq, Reader.window, idx, dite_eq_left (by omega)]
+      rw [relaSlice, Reader.window, idx, dite_eq_left (by omega)]
       exact ⟨_, rfl, by simp⟩
     obtain ⟨data, read, eq⟩ := part
     have len : data.val.length = 24 := by simp [eq]; omega

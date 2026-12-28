@@ -29,9 +29,7 @@ def entry (rows names : List Std.U8) (i : Nat) : Option Row :=
   else (text names (field row 0 4)).map fun term => ⟨i,term,decide (field row 6 2 ≠ 0),decide (binding = 2)⟩
 
 private theorem part (d : Slice Std.U8) (i n : Std.Usize) (fit : i.val + n.val ≤ d.val.length) :
-    ∃ j, ∃ v : Slice Std.U8, Usize.checked_add i n = some j ∧
-      core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) d ⟨i,j⟩ = ok (some v) ∧
-      v.val = (d.val.drop i.val).take n.val := by
+    ∃ v, bald_binary_read.slice d i n = ok (some v) ∧ v.val = (d.val.drop i.val).take n.val := by
   have mx := d.property
   have add := Std.Usize.checked_add_bv_spec i n
   cases h : Std.Usize.checked_add i n with
@@ -39,9 +37,10 @@ private theorem part (d : Slice Std.U8) (i n : Std.Usize) (fit : i.val + n.val �
   | some j =>
     rw [h] at add
     have eq : j.val = i.val + n.val := add.2.1
-    refine ⟨j,.from (d.val.slice i.val j.val) (by scalar_tac),rfl,?_,by simp [List.slice,eq]⟩
-    have le : i ≤ j ∧ j ≤ d.length := ⟨by change i.val ≤ j.val; omega,by change j.val ≤ d.val.length; omega⟩
-    simp only [core.slice.Slice.get,core.slice.index.SliceIndexRangeUsizeSlice.get,le,and_self,ite_true]
+    simp [bald_binary_read.slice, bald_binary_read.range_end, lift, h, core.option.Option.filter,
+      bald_binary_read.range_end.closure.Insts.CoreOpsFunctionFnOnceTupleShared2UsizeBool.call_once,
+      core.option.Try.branch, eq, fit, core.slice.index.Slice.index,
+      core.slice.index.SliceIndexRangeUsizeSlice.index, List.slice]
 
 private theorem word16 (a : Std.Array Std.U8 2#usize) : (core.num.U16.from_le_bytes a).val = unsigned a.val := by
   rw [← little]
@@ -49,26 +48,26 @@ private theorem word16 (a : Std.Array Std.U8 2#usize) : (core.num.U16.from_le_by
 
 private theorem at16 (d : Slice Std.U8) (i : Std.Usize) (fit : i.val + 2 ≤ d.val.length) :
     ∃ v, bald_elf_replace_elf.u16_at d i = ok (some v) ∧ v.val = field d.val i.val 2 := by
-  obtain ⟨j,v,add,got,val⟩ := part d i 2#usize fit
+  obtain ⟨v,got,val⟩ := part d i 2#usize fit
   have len : v.length = (2#usize : Std.Usize).val := by rw [Slice.length,val]; simp; omega
   have more : 2 ≤ d.val.length - i.val := by omega
-  simp [bald_elf_replace_elf.u16_at,lift,add,got,core.option.Try.branch,core.array.TryFromArrayCopySlice.try_from,len,more,
+  simp [bald_elf_replace_elf.u16_at,bald_binary_read.read_u16_le,lift,got,core.option.Try.branch,core.array.TryFromArrayCopySlice.try_from,len,more,
     core.result.Result.ok,word16,val,field]
 
 private theorem at32 (d : Slice Std.U8) (i : Std.Usize) (fit : i.val + 4 ≤ d.val.length) :
     ∃ v, bald_elf_replace_elf.u32_at d i = ok (some v) ∧ v.val = field d.val i.val 4 := by
-  obtain ⟨j,v,add,got,val⟩ := part d i 4#usize fit
+  obtain ⟨v,got,val⟩ := part d i 4#usize fit
   have len : v.length = (4#usize : Std.Usize).val := by rw [Slice.length,val]; simp; omega
   have more : 4 ≤ d.val.length - i.val := by omega
-  simp [bald_elf_replace_elf.u32_at,lift,add,got,core.option.Try.branch,core.array.TryFromArrayCopySlice.try_from,len,more,
+  simp [bald_elf_replace_elf.u32_at,bald_binary_read.read_u32_le,lift,got,core.option.Try.branch,core.array.TryFromArrayCopySlice.try_from,len,more,
     core.result.Result.ok,word32,val,field]
 
 private theorem at64 (d : Slice Std.U8) (i : Std.Usize) (fit : i.val + 8 ≤ d.val.length) :
     ∃ v, bald_elf_replace_elf.u64_at d i = ok (some v) := by
-  obtain ⟨j,v,add,got,val⟩ := part d i 8#usize fit
+  obtain ⟨v,got,val⟩ := part d i 8#usize fit
   have len : v.length = (8#usize : Std.Usize).val := by rw [Slice.length,val]; simp; omega
   have more : 8 ≤ d.val.length - i.val := by omega
-  simp [bald_elf_replace_elf.u64_at,lift,add,got,core.option.Try.branch,core.array.TryFromArrayCopySlice.try_from,len,more,
+  simp [bald_elf_replace_elf.u64_at,bald_binary_read.read_u64_le,lift,got,core.option.Try.branch,core.array.TryFromArrayCopySlice.try_from,len,more,
     core.result.Result.ok]
 
 private theorem at8 (d : Slice Std.U8) (i : Std.Usize) (fit : i.val < d.val.length) :

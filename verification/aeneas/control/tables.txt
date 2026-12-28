@@ -40,3 +40,10 @@ elf-replace-elf at offset_of::{impl * for *::{closure#1}<*>}::call_once
 elf-replace-elf headers Elf<*>}::parse
 elf-replace-elf header parse::{impl * for *::{closure}<*>}::call_mut
 elf-replace-elf segment Segment}::read
+binary-read read16 bald_binary_read::read_u16_le
+binary-read read32 bald_binary_read::read_u32_le
+binary-read read64 bald_binary_read::read_u64_le
+binary-read slice64 bald_binary_read::slice_u64
+binary-read slice bald_binary_read::slice
+binary-read endOfRange bald_binary_read::range_end
+binary-read inBounds range_end::*::call_once

@@ -1,5 +1,4 @@
-import RelrInput
-import SymbolInput.Funs
+import RelrReads
 import LinkTarget
 
 /-! Translate Symbol::read from the replacement linker. Recover all six
@@ -10,36 +9,6 @@ namespace LinkReference.Binding
 open bald_elf_replace_elf
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
-
-private theorem read16 (s : Slice Std.U8) (pos : Std.Usize)
-    (fits : pos.val + 2 ≤ s.val.length) :
-    ∃ a, u16_at s pos = ok (some a) ∧ a.val = field s pos.val 2 := by
-  obtain ⟨stop, b, a, add, get, conv, bytes⟩ := getField s pos 2#usize (by simpa using fits)
-  refine ⟨core.num.U16.from_le_bytes a, ?_, ?_⟩
-  · simp [u16_at, lift, core.option.Try.branch, add, get, conv, core.result.Result.ok]
-  · change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp)).toNat = _
-    rw [BitVec.toNat_cast]
-    exact bytes
-
-private theorem read32 (s : Slice Std.U8) (pos : Std.Usize)
-    (fits : pos.val + 4 ≤ s.val.length) :
-    ∃ a, u32_at s pos = ok (some a) ∧ a.val = field s pos.val 4 := by
-  obtain ⟨stop, b, a, add, get, conv, bytes⟩ := getField s pos 4#usize (by simpa using fits)
-  refine ⟨core.num.U32.from_le_bytes a, ?_, ?_⟩
-  · simp [u32_at, lift, core.option.Try.branch, add, get, conv, core.result.Result.ok]
-  · change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp)).toNat = _
-    rw [BitVec.toNat_cast]
-    exact bytes
-
-private theorem read64 (s : Slice Std.U8) (pos : Std.Usize)
-    (fits : pos.val + 8 ≤ s.val.length) :
-    ∃ a, u64_at s pos = ok (some a) ∧ a.val = field s pos.val 8 := by
-  obtain ⟨stop, b, a, add, get, conv, bytes⟩ := getField s pos 8#usize (by simpa using fits)
-  refine ⟨core.num.U64.from_le_bytes a, ?_, ?_⟩
-  · simp [u64_at, lift, core.option.Try.branch, add, get, conv, core.result.Result.ok]
-  · change ((BitVec.fromLEBytes (a.val.map Std.U8.bv)).cast (by simp)).toNat = _
-    rw [BitVec.toNat_cast]
-    exact bytes
 
 private theorem read8 (s : Slice Std.U8) (pos : Std.Usize) (fits : pos.val < s.val.length) :
     ∃ a, core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8)
