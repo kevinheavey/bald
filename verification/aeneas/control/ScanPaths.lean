@@ -136,6 +136,36 @@ def scans : List (Site String) :=
    (21,"ppc64::<V1>"),(23,"sparc64"),(25,"m68k"),(27,"ppc32"),(29,"ppc64::<V2Be>")].map
     fun (pc,n) => (pc,"::scan_file_" ++ ((n.splitOn "::").headD "") ++ "<",n)
 
+-- After the slot merge, the section predicate is an external result of
+-- Iterator::any. Only the size field of the returned GOT may be cleared.
+def tocInputs (t : Table) := writes t [
+  (533,"_824",.use (.copy "_61" .other)),
+  (533,"_823",.call "bald_elf_types::{bald_elf_types::Arch}::is_ppc64" [.move "_824" .other]),
+  (535,"_825",.use (.copy "_56" .bool)), (536,"_826",.use (.copy "_79" .bool)),
+  (537,"_828",.other "&(*_3) with_metadata(read _3.metadata)"),
+  (537,"_827",.call "core::slice::{[T]}::is_empty" [.move "_828" .other]),
+  (539,"_829",.use (.copy "_529" .bool)), (540,"_831",.other "&_54.2"),
+  (540,"_830",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_831" .other]),
+  (542,"_837",.other "&(*_5).secs"), (544,"_833",.other "&two-phase-mut _834"),
+  (546,"_54.3",.use (.int .u64 0))]
+
+theorem tocOperands : tocInputs data_fn_gather := by decide +kernel
+
+def tocReservation : IO Unit := do
+  require fn_gather [(542,"::deref"),(543,"::iter"),(544,"::any"),(544,"::collect::{closure#26}")]
+  -- PPC64, LLD, PIC, no DSOs, short reach, no slots, section at risk.
+  sequences "PPC64 GOT size" fn_gather 7
+    (fun b => [(534,bit (b 0)),(535,bit (b 1)),(536,bit (b 2)),(538,bit (b 3)),
+      (539,bit (b 4)),(541,bit (b 5)),(545,bit (b 6))])
+    (fun b => if b 0 && !b 1 && !b 2 && b 3 && b 4 && b 5 && b 6 then ["clear"] else [])
+    [(546,"_54.3 = const 0u64","clear")]
+    {entry := 533,stop := [551]} [534,535,536,538,539,541,545]
+  rejectChanges data_fn_gather tocInputs [
+    (533,"_824",.use (.copy "_56" .bool)),(535,"_825",.use (.bool false)),
+    (536,"_826",.use (.bool false)),(537,"_828",.other "&(*_2)"),
+    (539,"_829",.use (.bool true)),(540,"_831",.other "&_54.3"),
+    (542,"_837",.other "&(*_5)"),(546,"_54.3",.use (.int .u64 8))]
+
 def dispatch : IO Unit := do
   require fn_dispatch [(5,", false>("),(9,", true>("),(19,", bald_elf_ppc64::V2>"),
     (21,", bald_elf_ppc64::V1>"),(29,", bald_elf_ppc64::V2Be>")]
@@ -387,6 +417,7 @@ end ScanPaths
 
 def main : IO Unit := do
   ScanPaths.dispatch
+  ScanPaths.tocReservation
   ScanPaths.sections
   ScanPaths.collect
   ScanPaths.direct

@@ -118,8 +118,8 @@ theorem inputs :
       .assign "_127" "&(*_128)"
       else .assign "_126" "&(*_127)") ∧
     site (index fn_collect) 115 2 = some (if checked then
-      .call "_126" "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref<'4578, bald_reloc_scan::ScanResult, alloc::alloc::Global>(move _127)"
-      else .call "_125" "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref<'4578, bald_reloc_scan::ScanResult, alloc::alloc::Global>(move _126)") ∧
+      .call "_126" "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref<'4614, bald_reloc_scan::ScanResult, alloc::alloc::Global>(move _127)"
+      else .call "_125" "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref<'4614, bald_reloc_scan::ScanResult, alloc::alloc::Global>(move _126)") ∧
     site (index fn_collect) 116 0 = some (if checked then
       .assign "_125" "&(*_126) with_metadata(read _126.metadata)"
       else .assign "_124" "&(*_125) with_metadata(read _125.metadata)") ∧
@@ -139,8 +139,8 @@ theorem inputs :
       .assign "_140" "&two-phase-mut (*_141)"
       else .assign "_139" "&two-phase-mut (*_140)") ∧
     site (index fn_collect) 117 5 = some (if checked then
-      .call "_124" "bald_layout_ifunc_aliases::stubs::gather<'4621, '4622, '4623, '4624, '4625, '4626, '4627, '4628, '4629>(move _125, move _129, move _133, move _134, move _138, move _140)"
-      else .call "_123" "bald_layout_ifunc_aliases::stubs::gather<'4621, '4622, '4623, '4624, '4625, '4626, '4627, '4628, '4629>(move _124, move _128, move _132, move _133, move _137, move _139)") ∧
+      .call "_124" "bald_layout_ifunc_aliases::stubs::gather<'4657, '4658, '4659, '4660, '4661, '4662, '4663, '4664, '4665>(move _125, move _129, move _133, move _134, move _138, move _140)"
+      else .call "_123" "bald_layout_ifunc_aliases::stubs::gather<'4657, '4658, '4659, '4660, '4661, '4662, '4663, '4664, '4665>(move _124, move _128, move _132, move _133, move _137, move _139)") ∧
     site (index fn_collect) 120 1 = some (if checked then
       .assign "_151" "&mut _119"
       else .assign "_150" "&mut _118") ∧
@@ -148,8 +148,8 @@ theorem inputs :
       .assign "_150" "&two-phase-mut (*_151)"
       else .assign "_149" "&two-phase-mut (*_150)") ∧
     site (index fn_collect) 120 3 = some (if checked then
-      .call "_142" "bald_layout_ifunc_aliases::exported::mark_words<'4689, '4690, '4691, '4692, '4693, '4694, '4695>(move _143, move _144, move _146, move _150)"
-      else .call "_141" "bald_layout_ifunc_aliases::exported::mark_words<'4689, '4690, '4691, '4692, '4693, '4694, '4695>(move _142, move _143, move _145, move _149)") :=
+      .call "_142" "bald_layout_ifunc_aliases::exported::mark_words<'4725, '4726, '4727, '4728, '4729, '4730, '4731>(move _143, move _144, move _146, move _150)"
+      else .call "_141" "bald_layout_ifunc_aliases::exported::mark_words<'4725, '4726, '4727, '4728, '4729, '4730, '4731>(move _142, move _143, move _145, move _149)") :=
   by
     simp only [checked,fn_collect,append]
     exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
@@ -169,14 +169,14 @@ theorem retained :
       .assign "_306" "&_119.canonical"
       else .assign "_305" "&_118.canonical") ∧
     site (index fn_collect) 217 1 = some (if checked then
-      .call "_305" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8294, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _306)"
-      else .call "_304" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8294, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _305)") ∧
+      .call "_305" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8330, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _306)"
+      else .call "_304" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8330, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _305)") ∧
     site (index fn_collect) 268 0 = some (if checked then
       .assign "_378" "&_119.canonical"
       else .assign "_377" "&_118.canonical") ∧
     site (index fn_collect) 268 1 = some (if checked then
-      .call "_377" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8297, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _378)"
-      else .call "_376" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8297, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _377)") ∧
+      .call "_377" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8333, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _378)"
+      else .call "_376" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8333, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _377)") ∧
     site (index fn_collect) 280 0 = some (if checked then
       .assign "_400" "copy _101"
       else .assign "_399" "copy _100") ∧
@@ -187,8 +187,8 @@ theorem retained :
       .assign "_403" "&_120"
       else .assign "_402" "&_119") ∧
     site (index fn_collect) 282 1 = some (if checked then
-      .call "_402" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8383, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _403)"
-      else .call "_401" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8383, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _402)") ∧
+      .call "_402" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8419, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _403)"
+      else .call "_401" "std::collections::hash::set::{std::collections::hash::set::HashSet<T, S, A>}::is_empty<'8419, bald_got_key::GotTarget, rustc_hash::FxBuildHasher, alloc::alloc::Global>(move _402)") ∧
     site (index fn_collect) 292 0 = some (if checked then
       .assign "_438" "&mut _119"
       else .assign "_437" "&mut _118") ∧
@@ -199,17 +199,17 @@ theorem retained :
       .assign "_439" "move _120"
       else .assign "_438" "move _119") ∧
     site (index fn_collect) 292 3 = some (if checked then
-      .call "_436" "bald_layout_ifunc_aliases::retain_direct<'8410>(move _437, move _439)"
-      else .call "_435" "bald_layout_ifunc_aliases::retain_direct<'8410>(move _436, move _438)") ∧
-    site (index fn_collect) 533 11 = some (if checked then
-      .assign "_835" "move _119"
-      else .assign "_834" "move _118") ∧
-    site (index fn_collect) 533 20 = some (if checked then
-      .assign "_823" "bald_layout_dyn_inputs::inputs::DynamicInputs { gnu_hidden_calls: move _824, direct_sites: move _825, exports: move _826, dso_name_globals: move _827, library_exports: move _828, export_node: move _829, explicit_ver: move _830, preemptible: move _831, global_flags: move _832, got: move _833, gnu_relaxed_got: move _834, iplt: move _835, import_flags: move _836, import_order: move _837, naked_dynamic_imports: move _838, abs64_sites: move _839, auth_data_sites: move _840, has_pc_relative_imports: move _841, notoc_plt: move _842, toc_base: move _843 }"
-      else .assign "_822" "bald_layout_dyn_inputs::inputs::DynamicInputs { gnu_hidden_calls: move _823, direct_sites: move _824, exports: move _825, dso_name_globals: move _826, library_exports: move _827, export_node: move _828, explicit_ver: move _829, preemptible: move _830, global_flags: move _831, got: move _832, gnu_relaxed_got: move _833, iplt: move _834, import_flags: move _835, import_order: move _836, naked_dynamic_imports: move _837, abs64_sites: move _838, auth_data_sites: move _839, has_pc_relative_imports: move _840, notoc_plt: move _841, toc_base: move _842 }") ∧
-    site (index fn_collect) 549 0 = some (if checked then
-      .assign "_0" "core::result::Result::Ok { _0: move _823 }"
-      else .assign "_0" "core::result::Result::Ok { _0: move _822 }") :=
+      .call "_436" "bald_layout_ifunc_aliases::retain_direct<'8446>(move _437, move _439)"
+      else .call "_435" "bald_layout_ifunc_aliases::retain_direct<'8446>(move _436, move _438)") ∧
+    site (index fn_collect) 551 11 = some (if checked then
+      .assign "_851" "move _119"
+      else .assign "_850" "move _118") ∧
+    site (index fn_collect) 551 20 = some (if checked then
+      .assign "_839" "bald_layout_dyn_inputs::inputs::DynamicInputs { gnu_hidden_calls: move _840, direct_sites: move _841, exports: move _842, dso_name_globals: move _843, library_exports: move _844, export_node: move _845, explicit_ver: move _846, preemptible: move _847, global_flags: move _848, got: move _849, gnu_relaxed_got: move _850, iplt: move _851, import_flags: move _852, import_order: move _853, naked_dynamic_imports: move _854, abs64_sites: move _855, auth_data_sites: move _856, has_pc_relative_imports: move _857, notoc_plt: move _858, toc_base: move _859 }"
+      else .assign "_838" "bald_layout_dyn_inputs::inputs::DynamicInputs { gnu_hidden_calls: move _839, direct_sites: move _840, exports: move _841, dso_name_globals: move _842, library_exports: move _843, export_node: move _844, explicit_ver: move _845, preemptible: move _846, global_flags: move _847, got: move _848, gnu_relaxed_got: move _849, iplt: move _850, import_flags: move _851, import_order: move _852, naked_dynamic_imports: move _853, abs64_sites: move _854, auth_data_sites: move _855, has_pc_relative_imports: move _856, notoc_plt: move _857, toc_base: move _858 }") ∧
+    site (index fn_collect) 567 0 = some (if checked then
+      .assign "_0" "core::result::Result::Ok { _0: move _839 }"
+      else .assign "_0" "core::result::Result::Ok { _0: move _838 }") :=
   by
     simp only [checked,fn_collect,append]
     exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩

@@ -12,29 +12,64 @@ set_option maxRecDepth 16384
 set_option maxHeartbeats 4000000
 
 def insertTree := project bool_fn_collect {
-  entry := 616
+  entry := 634
   inputs := [(localName "_541.has_auth_data" "_540.has_auth_data", .input "auth")]
   stop := fun pc => match pc with
-    | 617 => some (.value true)
-    | 629 => some (.value false)
+    | 635 => some (.value true)
+    | 647 => some (.value false)
     | _ => none }
 
 def insertSites (b : Bool) := observed insertTree (fun _ => b)
 
 theorem insertion (b : Bool) : insertSites b = some b := by cases b <;> decide +kernel
 
+/-- On normal returns of the four predicates, project the late header
+decision up to the size write or the unchanged DynamicInputs constructor. -/
+def clearHeader := project bool_fn_collect {
+  entry := 533
+  inputs := [("_56", .input "lld"), (localName "_79" "_78", .input "pic"),
+    (localName "_529" "_528", .input "narrow")]
+  external := fun _ w => match w.value with
+    | .call "bald_elf_types::{bald_elf_types::Arch}::is_ppc64" _ => some (.input "power")
+    | .call "core::slice::{[T]}::is_empty" _ => some (.input "noDsos")
+    | .call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" _ => some (.input "noSlots")
+    | .call "core::slice::iter::{impl core::iter::traits::iterator::Iterator<&'a T> for core::slice::iter::Iter<'a, T>}::any" _ =>
+      some (.input "risk")
+    | _ => none
+  stop := fun pc => match pc with
+    | 546 => some (.value true)
+    | 551 => some (.value false)
+    | _ => none }
+
+theorem headerDecision :
+    clearHeader = some (.branch (.input "power")
+      (.branch (.input "lld") (.const false)
+        (.branch (.input "pic") (.const false)
+          (.branch (.input "noDsos")
+            (.branch (.input "narrow")
+              (.branch (.input "noSlots")
+                (.branch (.input "risk") (.const true) (.const false))
+                (.const false))
+              (.const false))
+            (.const false))))
+      (.const false)) ∧
+    data_fn_collect.row? 546 = some [⟨"_54.3", .use (.int .u64 0)⟩] ∧
+    bool_fn_collect.edge? 546 = some (.jump 551) := by decide +kernel
+
+#print axioms headerDecision
+
 def coldIndex : Bool :=
   let index := localName "_267" "_266"
-  let sites := localName "_840" "_839"
-  let output := localName "_823" "_822"
-  let got := localName "_833" "_832"
+  let sites := localName "_856" "_855"
+  let output := localName "_839" "_838"
+  let got := localName "_849" "_848"
   let initial := at? data_fn_collect 197 index
   (match initial with | some (.construct _ (some 0) []) => true | _ => false) &&
-  at? data_fn_collect 619 (localName "_563" "_562") == some (.other ("&two-phase-mut " ++ index)) &&
-  moved data_fn_collect 533 sites index &&
-  field data_fn_collect 533 output 16 == some (.move sites .other) &&
-  moved data_fn_collect 533 got "_54" &&
-  field data_fn_collect 533 output 9 == some (.move got .other) &&
+  at? data_fn_collect 637 (localName "_563" "_562") == some (.other ("&two-phase-mut " ++ index)) &&
+  moved data_fn_collect 551 sites index &&
+  field data_fn_collect 551 output 16 == some (.move sites .other) &&
+  moved data_fn_collect 551 got "_54" &&
+  field data_fn_collect 551 output 9 == some (.move got .other) &&
   moved data_fn_shape 18 "_46" "_50.auth_data_sites" &&
   moved data_fn_shape 18 "_39" "_50.got" &&
   moved data_fn_shape 18 "_37" "_50.preemptible" &&

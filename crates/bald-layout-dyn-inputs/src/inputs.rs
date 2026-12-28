@@ -405,6 +405,19 @@ pub fn collect(
     if scan_options.arch == bald_elf_types::Arch::Ppc32 && !lld {
         got.arrange_ppc32();
     }
+    // GNU ld's static TOC can use the full 64 KiB when there are no GOT slots.
+    // Keep the usual .got anchor unless its word (including padding to .toc
+    // and rounding the TOC base down to 256 bytes) can force a TOC switch.
+    if arch.is_ppc64()
+        && !lld
+        && !pic
+        && dsos.is_empty()
+        && narrow_got
+        && got.entries.is_empty()
+        && outsecs.secs.iter().any(|s| s.name.as_ref() == b".toc" && s.size.saturating_add(s.align.max(256)) > 0x10000)
+    {
+        got.size = 0;
+    }
     Ok(DynamicInputs {
         gnu_hidden_calls,
         direct_sites,
