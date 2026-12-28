@@ -129,5 +129,10 @@ jobs:
               blob=(wd+'\0'+cmd+'\0'+libs+'\0').encode('utf-16le')
               return struct.pack('<6I',len(blob)+24,2,12,13+len(wd),n,14+len(wd)+len(cmd))+blob
           assert q==make(wd,cmd,libs,hd[4])
-          for i,(w,c,l,n) in enumerate([(wd,cmd,libs,hd[4]),(wd,cmd,'',hd[4]),(wd,cmd,' ',hd[4]),(wd,cmd,libs,0),(wd,cmd,libs,1),(wd,cmd,libs,2),(wd,'link.exe','',0),(wd,'link.exe /ltcg /genprofile','',0),(wd,'"link.exe" "/genprofile"','',len('"/genprofile"')*2),(wd,'link.exe /genprofile','',22),(wd,'link.exe /ltcg /genprofile',libs,34),('','','',0)]):
-              test(patch(db,22,make(w,c,l,n)),i)
+          
+          print('INFO',s[1][28:].hex())
+          for i,v in enumerate(['"bald-pe" "/GENPROFILE"','"link.exe" "/genprofile"','"bald-pe.exe" "/ltcg" "/genprofile"','"bald-pe.exe" "/genprofile"','"bald-pe.exe" "/fastgenprofile"','"bald-pe.exe"','"link.exe" ""','"link.exe" "/ltcg" "/genprofile"']):
+              test(patch(db,22,make('.',v,'',0)),str(i)+' normal')
+              bare=s[1]
+              for k in [b'object',b'globalstrings/',b'globals/',b'datadiff/']:bare=bare.replace(b'/pogo/'+k,b'/xogo/'+k)
+              test(patch(patch(db,1,bare),22,make('',v,'',0)),str(i)+' bare')
