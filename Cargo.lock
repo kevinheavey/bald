@@ -3121,6 +3121,7 @@ name = "bald-elf-extraction-dependencies"
 version = "33.0.0"
 dependencies = [
  "bald-dynamic",
+ "bald-input-name",
  "bald-input-types",
  "bald-layout-dyn-common",
  "bald-par",

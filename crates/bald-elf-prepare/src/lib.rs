@@ -145,9 +145,6 @@ pub fn prepare_link_expanded<'link>(
     };
     let mut needed = bald_elf_needed::load(par, input_context, args, &line)?;
     drop(line);
-    if !needed.line.is_empty() {
-        bald_elf_extraction_dependencies::annotate(par, &mut raw, &needed);
-    }
     // Pre-plugin archive selection needs every root of the final native scan.
     if linking.fat_lto_objects
         || !linking.ld_lld
@@ -159,6 +156,15 @@ pub fn prepare_link_expanded<'link>(
     {
         bald_link_lto_fat::extract(par, input_context.storage(), &mut raw)?;
         has_original_ir = raw.iter().any(|unit| matches!(unit, input_types::RawInput::Lto(_)));
+    }
+    if !needed.line.is_empty() {
+        // Fat objects can introduce IR. Plugins can add providers and also
+        // consult the dependencies independently of archive search order.
+        if has_original_ir {
+            bald_elf_extraction_dependencies::annotate(par, &mut raw, &needed);
+        } else {
+            bald_elf_extraction_dependencies::annotate_native(par, &mut raw, &needed);
+        }
     }
     // Without IR no plugin is loaded. Compiler drivers pass their own on
     // every link, so only another plugin is reported, by its name alone.

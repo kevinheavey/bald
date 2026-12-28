@@ -4,6 +4,52 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Limit dependency searches to possible earlier archives (2026-12-28)
+
+[Kova's runtime index](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/runtime_index.kova#L191-L293)
+and [Rat's archive selection](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L44-L81)
+suggested asking which providers a lookup could actually affect.
+
+In a native GNU link, a resolution through `DT_NEEDED` can suppress
+extraction for a shared library's reference only when its first archive
+provider has a lower scan rank. Skip the walk for libraries up to the
+first member. They still participate as providers for other libraries.
+
+When an archive precedes a library with at least 128 imports, use up to
+8,192 metadata rows to mark possible archive names in an 8 KiB bitmap.
+Keep the full search for hits. Stop using negative answers beyond the
+rank of any member that could have aliases, lacks complete native
+metadata or exceeds the budget. This uses ranks even when the input
+slice is out of order. Unassigned ranks cannot exclude a provider.
+Discover embedded IR first. Plugin links need the complete answers.
+
+On x86-64 Linux, 144 interleaved pairs through GCC in GNU mode used
+prebuilt objects, CPUs 0–5, automatic workers, warm inputs, a fresh
+output and a new private cache for every command. Times are medians to
+driver return. Changes use paired ratios with 95% intervals.
+
+| Program | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| C using GTK, SQLite and Cairo | 22.48 | 19.70 | −12.3% [−13.0, −11.7] |
+| Qt 6 | 47.66 | 42.79 | −10.1% [−10.6, −9.6] |
+| C querying three FFmpeg libraries | 24.96 | 23.22 | −6.8% [−7.5, −6.1] |
+| C calling libcurl | 13.89 | 13.35 | −3.6% [−4.5, −2.7] |
+| C++ calling Clang and LLVM | 49.49 | 47.63 | −4.2% [−5.0, −3.3] |
+| C hello world | 7.39 | 7.40 | +0.5% [−0.3, +1.2] |
+| C++ hello world | 9.60 | 9.62 | −0.2% [−1.1, +0.7] |
+
+In 142 standalone pairs with an archive before GTK, the command took
+12.6% less time. Raising the budget to 32,768 rows gave little further
+benefit. LLD mode usually bypasses this search. All 13 LLD-mode
+intervals through GCC included zero.
+
+The two Bald builds agreed on 1,440 dependency cases and 720 cases
+around the cutoffs. The tests cover regular and thin archives, versioned
+symbols, indirect dependencies, linker scripts and both modes. A subset
+of 144 commands compared against GNU ld 2.42 had 12 existing differences
+in archive selection and unresolved references. Both Bald builds gave
+the same answers on those commands.
+
 ## Reuse the archive probe for shared library order (2026-12-28)
 
 [Kova's runtime index](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/runtime_index.kova#L191-L293)
