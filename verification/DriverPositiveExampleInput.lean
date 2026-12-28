@@ -84,8 +84,22 @@ abbrev a0 : SystemLink.ObjectFile :=
     [],[],0,[],false,.empty,#[],false⟩
 
 noncomputable def a : SystemLink.ObjectFile := {a0 with bytes := one}
+
+-- As in EvaluateMatch.info_match, expose the singleton test on a list.
+-- cbv cannot generate equations for the reader's singleton array pattern.
+private theorem info_match {β : Type} (xs : Array Objects.Section) (f : Objects.Section → β)
+    (g : Array Objects.Section → β) :
+    Format.readInfo.match_6 (motive := fun _ => β) xs f g =
+      match xs.toList with | [x] => f x | _ => g xs := by
+  rcases xs with ⟨_ | ⟨x,_ | ⟨y,ys⟩⟩⟩ <;> rfl
+
 theorem read_a : SystemLink.ObjectFile.read "a.o" first = .ok a :=
-  (plain_is "a.o" first).trans (by unfold a; rw [one_is]; kernel_rfl)
+  (plain_is "a.o" first).trans (by
+    rw [← one_is]
+    unfold SystemExample.plain
+    delta Relr.Elf.Format.readInfo
+    simp -iota only [info_match]
+    cbv)
 
 theorem a0_is : obj (plain "a.o" first) = a0 := by
   rw [← plain_is,read_a]
