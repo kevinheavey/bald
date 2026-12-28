@@ -87,7 +87,12 @@ private theorem fits : chosen.Fits program := by
 private theorem laid (f : File) : Laid ⟨program,places,f⟩ (chosen.keeps program) input layout [] := by
   refine ⟨?_,rfl,rfl,by simp,rfl,?_⟩
   · unfold LayoutResult.Serves
-    decide_cbv
+    -- Reduce each check separately so the kernel handles the closed numeric checks.
+    simp only [LayoutResult.conditions,LayoutRooms.parts,LayoutImage.parts,List.cons_append,
+      List.nil_append,List.forall_mem_cons,List.not_mem_nil]
+    repeat' apply And.intro
+    all_goals first | decide +kernel | cbv
+    exact fun _ h => h.elim
   · dsimp only
     decide +kernel
 
@@ -136,11 +141,7 @@ private theorem header : WritesEntry stores 0x401131 := by
 private def output : ByteArray := write old stores
 
 private theorem image : DriverHeaderLoads.Image output 0x400000 false [ro,rx] := by
-  refine ⟨rfl,rfl,rfl,rfl,rfl,.inl rfl,by decide +kernel,rfl,by decide,?_,?_⟩
-  · intro x m
-    simp only [List.mem_cons,List.not_mem_nil,or_false] at m
-    rcases m with rfl | rfl <;> decide +kernel
-  · simp [ro,rx]
+  refine ⟨?_,?_,?_,?_,?_,.inl ?_,?_,?_,by decide,?_,?_⟩ <;> decide +kernel
 
 private def reversed : Meaning.Places :=
   {places with base := (places.base.insert (0,2) 0x400128).insert (0,3) 0x400120}

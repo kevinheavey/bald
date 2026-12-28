@@ -53,23 +53,25 @@ private theorem serves : result.Serves input := by
 theorem multiLoad : ∃ f, File.open (bytes 0x4010b8 4096) (some (0,0)) = .ok f ∧
     f.view.access = result.image.headers ∧ f.view.segments.length = 2 ∧
     ∀ p w, (Case.mk p w f).stepped = true ∧ (Case.mk p w f).pages = true := by
-  have ok : succeeds (bytes 0x4010b8 4096) = true := by decide +kernel
+  obtain ⟨ok,fixed,rows⟩ : succeeds (bytes 0x4010b8 4096) = true ∧
+      number (bytes 0x4010b8 4096) 16 2 = 2 ∧
+      DriverLoadAlign.rows (bytes 0x4010b8 4096) = result.image.headers := by decide +kernel
   unfold succeeds at ok
   split at ok
   · rename_i f h
     have placed : loads 4096 ⟨0x400000,0⟩ groups = some placedLoads := by decide +kernel
     have written : Written (bytes 0x4010b8 4096) result.image placedLoads (fun _ => 4096) :=
-      ⟨rfl,rfl⟩
+      ⟨rows,rfl⟩
     have ordinary : DriverLoadPages.Ordinary true groups := by simp [DriverLoadPages.Ordinary,groups]
     have small : 0x400000 + (groups.map DriverLoadPages.cost).sum ≤ 2^47 := by decide +kernel
     refine ⟨f,h,(DriverLoadAlign.opened h).1.trans written.rows,?_,fun p w => ?_⟩
-    · rw [(DriverLoadPages.opened h).1]
+    · rw [(DriverLoadPages.opened h).1,DriverLoadPages.decoded,rows]
       rfl
-    · have plain := ofOpen ordinary placed small h (by rfl) written (by simp [result]) p w
-      have packed := ofOpenPacked serves ordinary placed small h (by rfl) written
+    · have plain := ofOpen ordinary placed small h fixed written (by simp [result]) p w
+      have packed := ofOpenPacked serves ordinary placed small h fixed written
         (p := p) (by simp [DriverLoadAlign.Packed,result]) w
       exact ⟨packed.1,plain.2⟩
-  · contradiction
+  · exact Bool.noConfusion ok
 
 -- Even an unchanged, accepted image cannot witness the opposite LOAD order.
 theorem reversed (align : Load → Nat) :
@@ -103,15 +105,18 @@ private theorem control (b : ByteArray) (addr align : Nat) (step page : Bool)
       apply Bool.eq_iff_iff.mpr
       simp only [Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq,beq_iff_eq]
       simp
-  · contradiction
+  · exact Bool.noConfusion ok
 
+-- Bundle the three reader premises so the kernel can share reductions of the same bytes.
 theorem overAligned : ∃ f, File.open (bytes 0x4010b8 8192) (some (0,0)) = .ok f ∧
     ∀ p w, (Case.mk p w f).stepped = false ∧ (Case.mk p w f).pages = true :=
-  control (bytes 0x4010b8 8192) 0x4010b8 8192 false true (by decide +kernel) rfl rfl (by decide) (by decide)
+  And.elim (And.elim (control (bytes 0x4010b8 8192) 0x4010b8 8192 false true))
+    (by decide +kernel) (by decide) (by decide)
 
 theorem sharedPage : ∃ f, File.open (bytes 0x4000b8 4096) (some (0,0)) = .ok f ∧
     ∀ p w, (Case.mk p w f).stepped = true ∧ (Case.mk p w f).pages = false :=
-  control (bytes 0x4000b8 4096) 0x4000b8 4096 true false (by decide +kernel) rfl rfl (by decide) (by decide)
+  And.elim (And.elim (control (bytes 0x4000b8 4096) 0x4000b8 4096 true false))
+    (by decide +kernel) (by decide) (by decide)
 
 #print axioms reversed
 #print axioms serves

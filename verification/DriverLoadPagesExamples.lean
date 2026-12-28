@@ -35,17 +35,19 @@ set_option maxHeartbeats 1500000
 theorem multiLoad : ∃ f, File.open (image 0x4010b8) (some (0,0)) = .ok f ∧
     f.view.kind = 2 ∧ f.view.segments.length = 2 ∧
     ∀ p w, (Case.mk p w f).pages = true := by
-  have ok : succeeds (image 0x4010b8) = true := by decide +kernel
+  obtain ⟨ok,fixed,rows⟩ : succeeds (image 0x4010b8) = true ∧
+      number (image 0x4010b8) 16 2 = 2 ∧ decoded (image 0x4010b8) = layout.map segment :=
+    by decide +kernel
   unfold succeeds at ok
   split at ok
   · rename_i f h
     have placed : loads 4096 ⟨0x400000,0⟩ groups = some layout := by decide +kernel
-    refine ⟨f,h,(DriverLoadAlign.opened h).2.trans (by rfl),?_,
-      ofOpen (by simp [Ordinary,groups]) placed (by decide +kernel) h (by rfl)
-        (by unfold uniqueExtras; decide +kernel)⟩
-    rw [(opened h).1]
+    refine ⟨f,h,(DriverLoadAlign.opened h).2.trans fixed,?_,
+      ofOpen (by simp [Ordinary,groups]) placed (by decide +kernel) h (by rw [rows]; rfl)
+        (by rw [rows]; unfold uniqueExtras; decide +kernel)⟩
+    rw [(opened h).1,rows]
     rfl
-  · contradiction
+  · exact Bool.noConfusion ok
 
 private theorem fails {b : ByteArray} (ok : succeeds b = true)
     (fixed : number b 16 2 = 2)
@@ -80,17 +82,18 @@ private theorem fails {b : ByteArray} (ok : succeeds b = true)
       simp only [Case.pages,Case.view,(opened h).1,all,Bool.and_eq_true,List.all_eq_true] at good
       exact Bool.noConfusion (bad.symm.trans (Bool.and_eq_true_iff.mpr
         ⟨List.all_eq_true.mpr fun s m => (good.1.1 s m).2,List.all_eq_true.mpr good.1.2⟩))
-  · contradiction
+  · exact Bool.noConfusion ok
 
+-- Bundle all four premises of fails so the kernel can share reductions of the same image.
 -- The code ends exactly where data starts, inside the same virtual page.
 theorem overlap : ∃ f, File.open (image 0x4000b8) (some (0,0)) = .ok f ∧
     ∀ p w, (Case.mk p w f).stepped = true ∧ (Case.mk p w f).pages = false :=
-  fails (by decide +kernel) (by rfl) (by decide +kernel) (by decide +kernel)
+  And.elim (And.elim (And.elim fails)) (by decide +kernel)
 
 -- Only the BSS tail crosses the address ceiling.
 theorem tooHigh : ∃ f, File.open (image (2^47-4096+184)) (some (0,0)) = .ok f ∧
     ∀ p w, (Case.mk p w f).stepped = true ∧ (Case.mk p w f).pages = false :=
-  fails (by decide +kernel) (by rfl) (by decide +kernel) (by decide +kernel)
+  And.elim (And.elim (And.elim fails)) (by decide +kernel)
 
 #print axioms multiLoad
 #print axioms overlap
