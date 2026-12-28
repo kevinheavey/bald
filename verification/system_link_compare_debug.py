@@ -993,8 +993,95 @@ def objects(check, where):
             bad(written(data, marks[0][10]+8, "<Q", 4), "stack note", both)
 
 
+def abi_tags(check, where):
+    """The GNU -r script can leave the location counter on .note.ABI-tag."""
+    style = check.style("gnu")
+    path = where/"abi.out"
+    text = ".text; .globl entry; entry: .space 5\n"
+    stack = '.section .note.GNU-stack,"",@progbits\n'
+    tag = """
+.section .note.ABI-tag,"a",@note
+.balign 4
+.long 4,16,1
+.asciz "GNU"
+.long 0,3,2,0
+"""
+    placement = "invalid .note.ABI-tag placement"
+
+    def properties(extra=""):
+        return f"""
+.section .note.gnu.property,"a",@note
+.balign 8
+.long 4,{32 if extra else 16},5
+.asciz "GNU"
+{extra}
+.long 0xc0008002,4,1,0
+"""
+
+    for prop, size in ((properties(), 32), (properties(".long 0xc0000002,4,1,0"), 48)):
+        args = ["-r", assembled(where, "abi", text+prop+tag)]
+        data = link(check, "gnu", path, *args)
+        check(path, args, style)
+        note = section(data, ".note.gnu.property")
+        abi = section(data, ".note.ABI-tag")
+        end, at = note[5], abi[10]
+        require(end == size and abi[3] in (0, end), (note, abi))
+        # Exercise both GNU placements even with only one version installed.
+        for address in (0, end):
+            path.write_bytes(written(data, at+16, "<Q", address))
+            check(path, args, style)
+        placed = path.read_bytes()
+
+        def bad(pos, form, value, wrong):
+            check.damaged(written(placed, pos, form, value), args, style, wrong=wrong)
+
+        for address in (end-1, end+4, abi[4]):
+            bad(at+16, "<Q", address, placement)
+        bad(note[10]+48, "<Q", 4, placement)
+        unrelated = placed.replace(b".note.gnu.property\0", b".note.xyz.property\0")
+        check.damaged(unrelated, args, style, wrong=placement)
+        for offset, form, value in ((4, "<I", 1), (8, "<Q", 3), (8, "<Q", 6),
+                                    (32, "<Q", 28), (44, "<I", 1), (48, "<Q", 8), (56, "<Q", 4)):
+            bad(at+offset, form, value, "invalid .note.ABI-tag header")
+        for offset in (0, 4, 8, 12, 15, 16):
+            check.damaged(flipped(placed, abi[4]+offset), args, style, wrong="expected a GNU Linux ABI tag")
+        bad(abi[4]+20, "<I", 4, "changed bytes in .note.ABI-tag")
+        bad(note[4]+8, "<I", 1, "property note")
+        for who in ("bald", "lld"):
+            check.damaged(placed, args, check.style(who), wrong=".note.ABI-tag has an address")
+
+    # Identical note bytes under another name never inherit the address.
+    prop, end = properties(), 32
+    args = ["-r", assembled(where, "other", text+prop+tag.replace("ABI-tag", "ABC-xyz"))]
+    data = link(check, "gnu", path, *args)
+    check(path, args, style)
+    at = section(data, ".note.ABC-xyz")[10]
+    check.damaged(written(data, at+16, "<Q", end), args, style, wrong=".note.ABC-xyz has an address")
+
+    # Even a no-op relocation disqualifies a nonzero tag.
+    args = ["-r", assembled(where, "relabi", text+prop+tag+".reloc .-4, R_X86_64_NONE, entry\n")]
+    data = link(check, "gnu", path, *args)
+    at = section(data, ".note.ABI-tag")[10]
+    check.damaged(written(data, at+16, "<Q", end), args, style, wrong="relocations on .note.ABI-tag")
+
+    # Without a property, 2.44 rounds the end of .text up to four.
+    # Older scripts can put the tag first, where only zero is possible.
+    for code in ("", ".quad other\n"+stack):
+        args = ["-r", assembled(where, "plain", text+code+tag)]
+        data = link(check, "gnu", path, *args)
+        check(path, args, style)
+        base = section(data, ".text")
+        abi = section(data, ".note.ABI-tag")
+        end = (base[5]+3) & ~3
+        first = abi[10] < base[10]
+        require(abi[3] == 0 or (not first and abi[3] == end), abi)
+        for address in (base[5], end if first else end+4):
+            check.damaged(written(data, abi[10]+16, "<Q", address), args, style, wrong=placement)
+
+
 def orders(check, where):
     """Which archive members `-r` combines, and in what order, for random references."""
+    abi_tags(check, where)
     (where/"bin").mkdir()
     for name in ("ld.bfd", "ld.lld"):
         (where/"bin"/name).symlink_to(Path(check.bench.linkers["bald"]).resolve())
