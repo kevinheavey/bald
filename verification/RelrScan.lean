@@ -57,9 +57,9 @@ private theorem skip_spec (x : Nat) (xs : List Nat) (hs : (x :: xs).Pairwise (·
     · subst y
       obtain ⟨a,b,c,d⟩ := ih hys
       rw [skip, ite_eq_left rfl]
-      exact ⟨a, by simp; omega, c, fun z => by rw [d]; simp⟩
+      exact ⟨a, Nat.le_succ_of_le b, c, fun z => by rw [d]; simp⟩
     rw [skip, ite_eq_right e]
-    have xy : x < y := by have := hx y (by simp); omega
+    have xy : x < y := Nat.lt_of_le_of_ne (hx y List.mem_cons_self) e
     refine ⟨hys, Nat.le_refl _, ?_, fun _ => Iff.rfl⟩
     intro z hz
     rcases List.mem_cons.mp hz with rfl | h
@@ -92,22 +92,25 @@ def scanWindow (w n c : Nat) : List Nat → Nat × List Nat
 private theorem mark_next (w : Nat) (hw : w = 4 ∨ w = 8) (n c x : Nat) (hx : x ≠ c) :
     mark w (n+1) c x = (mark w n (c+w) x).map (2 * ·) := by
   unfold mark
-  have e : (c ≤ x ∧ (x - c) % w = 0 ∧ (x - c) / w < n + 1) ↔
-      (c + w ≤ x ∧ (x - (c + w)) % w = 0 ∧ (x - (c + w)) / w < n) := by
-    rcases hw with rfl | rfl <;> omega
-  simp only [e]
-  split
-  · have d : (x - c) / w = (x - (c + w)) / w + 1 := by
-      rcases hw with rfl | rfl <;> omega
-    simp [d, Nat.pow_succ, Nat.mul_comm]
-  · rfl
+  have pos : 0 < w := by rcases hw with rfl | rfl <;> decide
+  rcases Classical.em (c + w ≤ x) with h | h
+  · have le := Nat.le_trans (Nat.le_add_right c w) h
+    have d : x - c = x - (c + w) + w := by
+      rw [Nat.sub_add_eq, Nat.sub_add_cancel (Nat.le_sub_of_add_le (Nat.add_comm c w ▸ h))]
+    simp only [le, h, true_and, d, Nat.add_mod_right, Nat.add_div_right _ pos,
+      Nat.succ_lt_succ_iff]
+    split <;> simp [Nat.pow_succ, Nat.mul_comm]
+  · have miss : ¬ (c ≤ x ∧ (x - c) % w = 0 ∧ (x - c) / w < n + 1) := by
+      rintro ⟨le, aligned, _⟩
+      have small := Nat.sub_lt_left_of_lt_add le (Nat.lt_of_not_ge h)
+      rw [Nat.mod_eq_of_lt small] at aligned
+      exact hx (Nat.le_antisymm (Nat.le_of_sub_eq_zero aligned) le)
+    rw [ite_eq_right miss, ite_eq_right (fun ok => h ok.1)]
+    rfl
 
 private theorem or_shift (a b : Nat) : 2 * (a ||| b) = (2 * a ||| 2 * b) := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  cases i with
-  | zero => simp
-  | succ i => simp [Nat.testBit_succ, Nat.or_div_two]
+  simpa only [Nat.shiftLeft_eq, Nat.mul_comm _ (2 ^ 1)] using
+    (Nat.shiftLeft_or_distrib (a := a) (b := b) (i := 1))
 
 private theorem empty_window (w n c : Nat) : window w n c [] = (0, []) := by
   cases n <;> rfl
@@ -136,11 +139,8 @@ private theorem window_step (w : Nat) (hw : w = 4 ∨ w = 8) (n c x : Nat)
       rw [advance w n c xs h]
       have lo : ∀ a : Nat, 2 * a + 1 = (1 ||| 2 * a) := by
         intro a
-        apply Nat.eq_of_testBit_eq
-        intro i
-        cases i with
-        | zero => simp <;> omega
-        | succ i => simp [Nat.testBit_succ, Nat.or_div_two, show (2 * a + 1) / 2 = a by omega]
+        rw [Nat.or_comm]
+        exact Nat.two_pow_add_eq_or_of_lt (i := 1) (b := 1) (by decide) a
       simp [window, mark, lo]
     rw [mark_next w hw n c x e, window, ite_eq_right (by simp [e]), ih]
     cases hm : mark w n (c+w) x with
@@ -152,15 +152,13 @@ private theorem window_step (w : Nat) (hw : w = 4 ∨ w = 8) (n c x : Nat)
         · rename_i hm'
           exact hm'.1
         · contradiction
-      have hc : ∀ y ∈ xs, c < y := by intro y hy; have := h y hy; omega
+      have hc : ∀ y ∈ xs, c < y :=
+        fun y hy => Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right c w) lb) (h y hy)
       rw [advance w n c xs hc]
       simp [or_shift, e]
 
 private theorem mark_twice (a b : Nat) : (a ||| (a ||| b)) = (a ||| b) := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  simp only [Nat.testBit_or]
-  cases a.testBit i <;> simp
+  rw [← Nat.or_assoc, Nat.or_self]
 
 /-- Equality includes the first refused address and the entire canonical
 remainder. Repeated sites within the accepted prefix set the same bit. -/
@@ -228,14 +226,13 @@ private theorem window_progress (w n c : Nat) (xs : List Nat) :
     cases xs with
     | nil => simp [empty_window]
     | cons x xs =>
-      by_cases e : x = c
+      rcases Classical.em (x = c) with e | e
       · have a := (ih (c+w) xs).1
-        simp [window, e]
-        omega
+        simp only [window, e, beq_self_eq_true, ite_true, List.length_cons]
+        exact ⟨Nat.le_succ_of_le a, fun _ => Nat.lt_succ_of_le a⟩
       · obtain ⟨a,b⟩ := ih (c+w) (x :: xs)
-        simp only [List.length_cons] at a b
-        simp [window, e]
-        omega
+        simp only [window, beq_eq_false_iff_ne.mpr e, Bool.false_eq_true, ite_false, Nat.add_zero]
+        exact ⟨a, fun nz => b (fun h => nz (by rw [h, Nat.mul_zero]))⟩
 
 /-- The two attempts share a pending mask. A refusal returns the first
 unconsumed address even when the first attempt succeeded. -/
@@ -254,9 +251,7 @@ def pairScan (pick : Nat → Option Nat) : Nat → List Nat → Nat × List Nat
       | some b => pairScan pick (mask ||| a ||| b) xs
 
 private theorem or_assoc (a b c : Nat) : (a ||| b ||| c) = (a ||| (b ||| c)) := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  simp only [Nat.testBit_or, Bool.or_assoc]
+  exact Nat.or_assoc a b c
 
 /-- The paired accumulator and single-site specification agree even in
 a partially filled window and at a final unpaired site. -/
@@ -286,10 +281,7 @@ private abbrev modulus64 : Nat := 2 ^ 64
 private theorem or_split (k lo hi : Nat) (small : lo < 2 ^ k) :
     (lo ||| (hi * 2^k)) = lo + hi * 2^k := by
   rw [Nat.mul_comm hi, Nat.add_comm lo]
-  first | rw [Nat.two_pow_add_eq_or_of_lt small] | rw [Nat.two_pow_add_eq_or_of_lt small]
-  apply Nat.eq_of_testBit_eq
-  intro i
-  simp [Bool.or_comm]
+  rw [Nat.two_pow_add_eq_or_of_lt small, Nat.or_comm]
 
 private theorem rotateRight_index (d : BitVec 64) (n : Nat) (hn : n < 64) :
     (d.rotateRight n).toNat = d.toNat / (2^n) + d.toNat % (2^n) * 2^(64-n) := by
@@ -314,11 +306,16 @@ theorem rotateIndex_eq (w : Nat) (hw : w = 4 ∨ w = 8) (c x : Nat) (hx : x < mo
   have rest : 2^(64-k) = modulus64 / w := by rcases hw with rfl | rfl <;> rfl
   rw [rotateRight_index _ k hk, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt hx, width, rest]
-  have eq : 2^64 - c % 2^64 + x = x + modulus64 - c % modulus64 := by
-    have := Nat.mod_lt c (Nat.two_pow_pos 64)
-    unfold modulus64
-    omega
-  rw [eq]
+  rw [Nat.add_comm _ x, ← Nat.add_sub_assoc (Nat.le_of_lt (Nat.mod_lt c (Nat.two_pow_pos 64)))]
+
+-- A nonzero residue alone puts the rotated index beyond the last slot.
+private theorem rotated_lt (w : Nat) (hw : w = 4 ∨ w = 8) (d : Nat) :
+    d / w + d % w * (modulus64 / w) < slots w ↔ d % w = 0 ∧ d / w < slots w := by
+  by_cases h : d % w = 0
+  · simp [h]
+  · have bound : slots w ≤ modulus64 / w := by rcases hw with rfl | rfl <;> decide
+    have large := Nat.le_trans bound (Nat.le_mul_of_pos_left _ (Nat.pos_of_ne_zero h))
+    exact iff_of_false (Nat.not_lt.mpr (Nat.le_add_left_of_le large)) (fun a => h a.1)
 
 /-- Rust subtracts in 64 bits and rotates by two or three positions.
 A wrong residue moves to the top and fails the slot comparison. -/
@@ -336,16 +333,24 @@ theorem rotateMark_eq (w : Nat) (hw : w = 4 ∨ w = 8) (c x : Nat)
   unfold rotateMark mark
   dsimp only
   rw [rotateIndex_eq w hw _ x hf, Nat.mod_mod]
-  split
-  · rename_i ok
-    have valid : c ≤ x ∧ (x - c) % w = 0 ∧ (x - c) / w < slots w := by
-      rcases hw with rfl | rfl <;> simp [slots, modulus64] at * <;> omega
-    rw [ite_eq_left valid]
-    have csmall := Nat.lt_of_le_of_lt valid.1 hf
-    rw [Nat.mod_eq_of_lt csmall, show x + modulus64 - c = x - c + modulus64 by omega,
-      Nat.add_mod_right, Nat.mod_eq_of_lt (show x - c < modulus64 by omega), valid.2.1]
-    simp
-  · rw [ite_eq_right (by rcases hw with rfl | rfl <;> simp [slots, modulus64] at * <;> omega)]
+  simp only [rotated_lt w hw]
+  rcases Classical.em (c ≤ x) with le | le
+  · have small := Nat.lt_of_le_of_lt le hf
+    rw [Nat.mod_eq_of_lt small, Nat.add_comm x, Nat.add_sub_assoc le,
+      Nat.add_mod_left, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le x c) hf)]
+    simp only [le, true_and]
+    split
+    · rename_i ok
+      rw [ok.1, Nat.zero_mul, Nat.add_zero]
+    · rfl
+  · -- A backwards distance wraps to at least a full window.
+    have span : slots w * w ≤ 504 := by rcases hw with rfl | rfl <;> decide
+    have pos : 0 < w := by rcases hw with rfl | rfl <;> decide
+    have far : ¬ (x + modulus64 - c % modulus64) % modulus64 / w < slots w := by
+      rw [Nat.div_lt_iff_lt_mul pos]
+      unfold modulus64 at *
+      omega
+    simp [far, le]
 
 /-- Carry the mask between attempts, the cursor between words and the
 reversed output prefix between encoder steps. The two implementations
@@ -392,7 +397,7 @@ theorem scanPack_eq (w : Nat) (hw : w = 4 ∨ w = 8) (wrap : Nat → Nat)
       acc.reverse ++ pack w j cur (canonical xs) := by
   induction k generalizing j cur xs acc with
   | zero =>
-    have e : xs = [] := List.eq_nil_of_length_eq_zero (by omega)
+    have e : xs = [] := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero hk)
     subst xs
     cases j <;> simp [canonical, scanPack, pack]
   | succ k ih =>
@@ -402,16 +407,14 @@ theorem scanPack_eq (w : Nat) (hw : w = 4 ∨ w = 8) (wrap : Nat → Nat)
       have head := canonical_head x xs hs
       rw [head, List.length_cons] at hj
       cases j with
-      | zero => omega
+      | zero => exact False.elim (Nat.not_succ_le_zero _ hj)
       | succ j =>
         obtain ⟨sorted, len, gt, mem⟩ := skip_spec x xs hs
         have direct := ih j (some (x+w)) _ (x :: acc) sorted
-          (Nat.le_trans len (by simpa using hk)) (by omega) (by
+          (Nat.le_trans len (Nat.le_of_succ_le_succ hk)) (Nat.le_of_succ_le_succ hj) (by
             intro y hy
-            have := gt y hy
             have span : w ≤ slots w * w := by rcases hw with rfl | rfl <;> decide
-            simp only [Option.getD_some]
-            omega)
+            exact Nat.add_le_add (Nat.le_of_lt (gt y hy)) span)
           (fun y hy => hp y ((mem y).mp (by simp [hy])))
         simp only [Option.map_some, List.reverse_cons, List.append_assoc, List.singleton_append] at direct
         rw [head]
@@ -437,7 +440,7 @@ theorem scanPack_eq (w : Nat) (hw : w = 4 ∨ w = 8) (wrap : Nat → Nat)
             have reached := head_reached w (slots w) c x xs nz
             have moved := ih j (some (c + slots w * w)) r.2 ((2*r.1 + 1) :: acc)
               (hs.sublist sub) (Nat.le_of_lt_succ raw)
-              (Nat.le_trans (Nat.le_of_lt_succ norm) (by omega)) (by
+              (Nat.le_trans (Nat.le_of_lt_succ norm) (Nat.le_of_succ_le_succ hj)) (by
                 intro y hy
                 have xy : x ≤ y := by
                   rcases List.mem_cons.mp (sub.subset hy) with e | tail
@@ -489,8 +492,12 @@ private theorem evenMark (w : Nat) (hw : w = 4 ∨ w = 8) (c x b : Nat)
   rw [rotateIndex_eq w hw c x hx] at ok
   split at ok
   · rename_i accepted
-    change (x + 2^64 - c % 2^64) % 2^64 / w + (x + 2^64 - c % 2^64) % 2^64 % w * (2^64 / w) < slots w at accepted
-    rcases hw with rfl | rfl <;> simp [slots] at accepted <;> omega
+    have aligned := ((rotated_lt w hw _).mp accepted).1
+    have even : 2 ∣ w := by rcases hw with rfl | rfl <;> decide
+    have parity := congrArg (· % 2) aligned
+    rw [Nat.mod_mod_of_dvd _ even, Nat.mod_mod_of_dvd _ (show 2 ∣ modulus64 by decide)] at parity
+    unfold modulus64 at parity
+    omega
   · contradiction
 
 /-- The parity check lives only on literals. Show separately that
