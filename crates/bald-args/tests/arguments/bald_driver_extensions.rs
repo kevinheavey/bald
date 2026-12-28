@@ -253,7 +253,8 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
 
 #[cfg(windows)]
 #[test]
-fn automatic_msvc_profiles_require_fresh_codegen() {
+fn automatic_msvc_profiles_disable_image_replay_and_preserve_explicit_cache_opt_out() {
+    assert!(parse("lld-link", &["/USEPROFILE", "--cache=0"]).pe.msvc_cache_disabled);
     for (option, mode) in [
         ("/GENPROFILE", b'i'),
         ("/fastgenprofile", b'f'),
@@ -269,6 +270,7 @@ fn automatic_msvc_profiles_require_fresh_codegen() {
         let args = parse("lld-link", &[option, "/PGD:Training Data.pgd"]);
         assert_eq!(args.common.cache.as_deref(), Some("0"));
         assert!(args.pe.msvc_c2);
+        assert!(!args.pe.msvc_cache_disabled);
         assert_eq!(
             args.pe.direct_profile(Path::new("demo.exe")).map(|(opt, path)| (opt.mode.tag(), path)),
             Some((mode, "Training Data.pgd".into()))

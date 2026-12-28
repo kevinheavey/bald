@@ -41,7 +41,9 @@ fn merged_runs(mut bytes: &[u8]) -> Option<HashSet<Run>> {
             1 => {
                 runs.insert((head[8..16].try_into().ok()?, head[16..32].try_into().ok()?));
             }
-            3 if head[8..32] == [0; 24] => {} // input object
+            // Input objects (3) and PGUPDATE optimization reports (4)
+            // carry no run identity and leave previously merged counts intact.
+            3 | 4 if head[8..32] == [0; 24] => {}
             _ => return None,
         }
     }
@@ -115,10 +117,17 @@ mod tests {
         bytes.extend(record(1, first, "app!1.pgc /weight 3"));
         bytes.extend(record(0, Run::default(), ""));
         bytes.extend(record(1, second, "東京!2.pgc /weight 1"));
+        bytes.extend(record(4, Run::default(), "2 of 2 functions optimized"));
         assert_eq!(merged_runs(&bytes), Some(HashSet::from([second])));
         bytes.extend(record(1, first, "renamed.pgc /weight 1"));
         assert_eq!(merged_runs(&bytes), Some(HashSet::from([first, second])));
         bytes.extend(record(9, Run::default(), ""));
+        assert!(merged_runs(&bytes).is_none());
+    }
+
+    #[test]
+    fn unknown_report_with_a_run_identity_requires_the_merger() {
+        let bytes = record(4, ([1; 8], [2; 16]), "unexpected");
         assert!(merged_runs(&bytes).is_none());
     }
 

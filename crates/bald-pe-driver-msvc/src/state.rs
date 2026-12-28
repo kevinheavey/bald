@@ -17,6 +17,7 @@ pub(super) fn database(dir: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
+#[derive(Default)]
 pub(super) struct Outputs {
     object: PathBuf,
     database: Option<PathBuf>,
@@ -40,7 +41,7 @@ impl Outputs {
             // Keep private IPDBs separate even for identical ARM64 target versions.
             | u8::from(cfg!(all(windows, target_arch = "aarch64"))) << 4;
         let key = [b'B', b'L', b'T', b'C', 2, lo, hi, flags];
-        Ok(Some(Self { object, database, key, previous: None, selected: None, verified: None }))
+        Ok(Some(Self { object, database, key, ..Self::default() }))
     }
 
     // C2 asks only after selecting its live inputs. An older companion
@@ -188,14 +189,8 @@ mod tests {
         fs::write(&object, [bytes.as_slice(), pair.bytes()].concat()).unwrap();
         fs::write(&database, data).unwrap();
         let restore = || {
-            let mut state = Outputs {
-                object: object.clone(),
-                database: Some(database.clone()),
-                key,
-                previous: None,
-                selected: None,
-                verified: None,
-            };
+            let mut state =
+                Outputs { object: object.clone(), database: Some(database.clone()), key, ..Outputs::default() };
             state.restore(dir.path(), false).unwrap();
             state
         };

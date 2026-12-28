@@ -262,9 +262,10 @@ timestamps are unchanged.
 The automatic BC26 backend asks the driver to compare this fingerprint
 with a single `K` request. A hit reuses the driver's checked bytes and
 reports `Bald reused the unchanged MSVC LTCG object`. No object transfer
-back from the companion is needed. Full generation, `/DEBUG`, explicit
-`/LTCGOUT`, external type servers and unrecognized producer or type
-records skip this shortcut. The version 2 IOBJ trailer covers the
+back from the companion is needed. Ordinary full generation, `/DEBUG`,
+explicit `/LTCGOUT`, external type servers and unrecognized producer or
+type records skip this shortcut. [Profile use](#profile-guided-ltcg)
+has a separate object cache. The version 2 IOBJ trailer covers the
 fingerprint and both files. Older pairs get a fresh build.
 
 When the selection changes, C2 decides which functions to regenerate.
@@ -555,11 +556,27 @@ and scans exceeding 256 directory entries, 64 count files or 1 MiB of
 history fall back to `pgomgr.exe`. Bald still rejects an untrained database.
 
 Bald reads the MSF directory and the 288-byte profile header in stream 6.
-Training also reads the stream 9 counter table directly into the COFF
-object. Both paths check the version 44 format and target machine.
-Profile links always rerun C2,
-including with `/LTCGOUT`. An older BC26 companion may reject the profile
-record. Update it together with Bald.
+Training always runs C2 and reads the stream 9 counter table directly
+into the COFF object. Both paths check the version 44 format and target
+machine. An older BC26 companion may reject the profile record. Update
+it together with Bald.
+
+On an automatic release link using an existing profile, Bald can reuse
+the generated object after selecting the current inputs. The selection
+fingerprint covers the compiler, mode, database path, selected IR and
+library resolution. C2 updates the database during optimization, so Bald
+also records a checksum of the complete PGD after generation. A later
+link checks that checksum after processing any new counts. The PGD is
+read in bounded chunks. Changes to the contents invalidate reuse even
+if the size and filesystem timestamps match.
+
+Use `/time` to distinguish `pe-c2-reuse` from `pe-c2-codegen`. The native
+link still runs, including after edits to ordinary COFF objects. The
+private cache holds one object with the `.pgo` suffix under the usual
+Bald cache path. Set `BALD_CACHE=0` or pass `--cache=0` to disable it. Keep the cache in a
+trusted directory. Missing or damaged entries fall back to generation.
+Debug links, explicit `/LTCGOUT`, external type servers and unknown
+producer or type records always require fresh generation.
 
 The training options take a comma-separated list. `/GENPROFILE` defaults
 to `COUNTER64,NOEXACT,PATH,TRACKEH`. `/FASTGENPROFILE` defaults to
@@ -588,7 +605,7 @@ Microsoft LINK then owns the entire final link, including the PE image,
 PDB and profile database. Bald passes the expanded MSVC arguments in
 order, leaving toolset-specific profile extensions to LINK.
 Use native LINK paths and options. Bald rejects additional double-dash
-options and `/LTCG:INCREMENTAL`. Profile links bypass the relink cache.
+options and `/LTCG:INCREMENTAL`. Profile links bypass the final image cache.
 The explicit `--msvc-c2` helper and `/LTCG:OFF` cannot be used for PGO.
 
 ### Libraries and debug information

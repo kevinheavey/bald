@@ -16,16 +16,19 @@ anyhow.workspace = true
 bald-c2.workspace = true
 bald-c2-inputs.workspace = true
 bald-c2-toolset.workspace = true
+bald-default-cache.workspace = true
+bald-env.workspace = true
 bald-file-ranges.workspace = true
 bald-par.workspace = true
 bald-pdb-msf.workspace = true
 bald-process-lifetime.workspace = true
 rayon.workspace = true
+tempfile.workspace = true
+twox-hash = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 bald-pdb-msf-file.workspace = true
 bald-test-support-par.workspace = true
-tempfile.workspace = true
 
 [target.'cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
 bald-input-name.workspace = true

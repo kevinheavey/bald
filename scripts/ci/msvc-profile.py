@@ -37,6 +37,11 @@ def runtime(image):
 
 
 def check(bald, arch, tools, env, work):
+    # Keep each toolset's default cache isolated, including on CI hosts
+    # with no local application data directory.
+    env["BALD_INTERNAL_USER_CACHE"] = str(work / "cache")
+    env.pop("BALD_CACHE", None)
+
     def run(*args, expected=0):
         result = subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=45)
         output = result.stdout + result.stderr
@@ -45,15 +50,22 @@ def check(bald, arch, tools, env, work):
         return output
 
     def check_count(pgd, expected):
-        summary = run(tools / "pgomgr.exe", "/summary", pgd)
+        # Even /summary can rewrite the MSF container. Inspect a copy so
+        # checking the counts does not invalidate an otherwise warm link.
+        copy = work / "summary.pgd"
+        shutil.copyfile(work / pgd, copy)
+        summary = run(tools / "pgomgr.exe", "/summary", copy)
+        copy.unlink()
         match = re.search(rb"\b_?main\s+([0-9]+)", summary)
         if not match or int(match[1]) != expected:
             raise RuntimeError(f"expected {expected} calls to main in {summary!r}")
 
-    def optimize(driver, use, expected):
+    def optimize(driver, use, expected, hit=False):
         report = run(*driver, use, "/time")
-        if b"profiled functions" not in report or f"pe-c2-profile-{expected}:".encode() not in report:
-            raise RuntimeError(f"expected profile {expected} with C2 code generation: {report!r}")
+        reuse = b"pe-c2-reuse:" in report
+        generated = b"pe-c2-codegen:" in report and b"profiled functions" in report
+        if reuse != hit or generated == hit or f"pe-c2-profile-{expected}:".encode() not in report:
+            raise RuntimeError(f"expected profile {expected}, object reuse {hit}: {report!r}")
 
     (work / "main.cpp").write_text(SOURCE, encoding="ascii")
     run(tools / "cl.exe", "/nologo", "/O2", "/EHsc", "/GL", "/c", "main.cpp")
@@ -82,13 +94,14 @@ def check(bald, arch, tools, env, work):
         if not pgd.isascii():
             shutil.copyfile(image, training)
         optimize(driver, use, "merge")
+        image.unlink()
+        optimize(driver, use, "reuse", hit=True)
         run(image)
         run(image, "cold", expected=1)
         run(image, "a", "b", "c", expected=4)
         if not pgd.isascii():
             first, = work.glob("*.pgc")
             check_count(pgd, 1)
-            optimize(driver, use, "reuse")
 
             # Replace the old count file with a fresh training run, keeping
             # its name, size and filesystem timestamps identical.
@@ -101,20 +114,69 @@ def check(bald, arch, tools, env, work):
             os.utime(first, ns=(original.st_atime_ns, original.st_mtime_ns))
             optimize(driver, use, "merge")
             check_count(pgd, 2)
-            optimize(driver, use, "reuse")
+            optimize(driver, use, "reuse", hit=True)
 
             # /clear leaves the old identities in the history stream.
             run(tools / "pgomgr.exe", "/clear", pgd)
             optimize(driver, use, "merge")
             check_count(pgd, 1)
-            optimize(driver, use, "reuse")
+            optimize(driver, use, "reuse", hit=True)
         for path in work.glob("*.pgc"):
             path.unlink()
         if not pgd.isascii():
             # An already trained database must work without the raw counts.
-            optimize(driver, use, "reuse")
+            optimize(driver, use, "reuse", hit=True)
             check_count(pgd, 1)
         database.unlink()
+
+    if arch == "x64" and env["VCToolsVersion"].startswith("14.44."):
+        print("Checking C2 invalidation and native relinking", flush=True)
+        # Change native code without changing the symbols seen by C2.
+        def native(value):
+            (work / "native.c").write_text(f"int native(void) {{return {value};}}", encoding="ascii")
+            run(tools / "cl.exe", "/nologo", "/O2", "/c", "native.c")
+
+        def compile_ir(value):
+            source = SOURCE.replace("return x + x;", f"return x + x + {value};")
+            source = 'extern "C" int native();\n' + source.replace("? 0 : 1", "? native() : 1")
+            (work / "main.cpp").write_text(source, encoding="ascii")
+            run(tools / "cl.exe", "/nologo", "/O2", "/EHsc", "/GL", "/c", "main.cpp")
+
+        native(7)
+        compile_ir(0)
+        driver = [bald, "--flavor", "lld-link", "/nologo", "/ltcg", "/out:test.exe", "main.obj", "native.obj"]
+        env["BALD_CACHE"] = str(work / "state")
+        run(*driver, "/GENPROFILE")
+        run(image, expected=7)
+        optimize(driver, "/USEPROFILE", "merge")
+        native(8)
+        optimize(driver, "/USEPROFILE", "reuse", hit=True)
+        run(image, expected=8)
+
+        # An external PGD edit must invalidate the cached object even
+        # though pgomgr still recognizes all of the retained count files.
+        run(tools / "pgomgr.exe", "/clear", database)
+        retained, = work.glob("*.pgc")
+        run(tools / "pgomgr.exe", "/merge:3", retained, database)
+        check_count(database, 3)
+        optimize(driver, "/USEPROFILE", "reuse")
+        optimize(driver, "/USEPROFILE", "reuse", hit=True)
+
+        # Corrupt an existing cache entry, then switch code generation modes.
+        cache = work / "state.pgo"
+        data = bytearray(cache.read_bytes())
+        data[-1] ^= 1
+        cache.write_bytes(data)
+        optimize(driver, "/USEPROFILE", "reuse")
+        optimize(driver, "/USEPROFILE:AGGRESSIVE", "reuse")
+        optimize(driver, "/USEPROFILE:AGGRESSIVE", "reuse", hit=True)
+        compile_ir(1)
+        optimize(driver, "/USEPROFILE:AGGRESSIVE", "reuse")
+        run(image, expected=1)
+        optimize(driver, "/USEPROFILE:AGGRESSIVE", "reuse", hit=True)
+        optimize([*driver, "--cache=0"], "/USEPROFILE:AGGRESSIVE", "reuse")
+        env["BALD_CACHE"] = "0"
+        optimize(driver, "/USEPROFILE:AGGRESSIVE", "reuse")
 
 
 def toolsets(pinned, host, native):

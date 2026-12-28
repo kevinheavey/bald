@@ -494,7 +494,7 @@ pub(super) fn generate(
     if object.is_null() || inputs.mode == Mode::Select {
         return Ok(super::Generated { selection, object: None, owners: Vec::new() });
     }
-    if inputs.profile.is_none() && job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {
+    if job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {
         phase("pe-c2-reuse");
         println!("Bald reused the unchanged MSVC LTCG object");
         return Ok(super::Generated { selection, object: None, owners: Vec::new() });

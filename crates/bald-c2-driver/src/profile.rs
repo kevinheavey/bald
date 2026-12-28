@@ -1,5 +1,6 @@
 //! The MSVC instrumentation runtime reads two external symbols supplied
 //! by the linker. Keep them in a separate contribution, outside the iobj.
+pub mod cache;
 mod history;
 
 use anyhow::{Context, Result, ensure};
