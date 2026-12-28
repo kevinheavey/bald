@@ -74,3 +74,19 @@ fn no_selection_or_no_object_cannot_publish() {
     miss.finish(&mut None).unwrap();
     assert!(!dir.join("state.pgo").exists());
 }
+
+#[test]
+fn incremental_state_requires_the_same_mode_path_and_contents() {
+    use bald_c2_driver::profile::cache::incremental_digest;
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.pgd");
+    let b = dir.path().join("b.pgd");
+    fs::write(&a, b"counts").unwrap();
+    fs::copy(&a, &b).unwrap();
+    let key = incremental_digest(b'o', &a).unwrap();
+    assert_eq!(key, incremental_digest(b'o', &a).unwrap());
+    assert_ne!(key, incremental_digest(b'a', &a).unwrap());
+    assert_ne!(key, incremental_digest(b'o', &b).unwrap());
+    fs::write(&a, b"edited").unwrap();
+    assert_ne!(key, incremental_digest(b'o', &a).unwrap());
+}

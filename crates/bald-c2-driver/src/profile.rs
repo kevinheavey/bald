@@ -114,9 +114,11 @@ fn object(
 ) -> Result<Vec<u8>> {
     // Stream 9 has eight-byte entries padded in groups of sixteen.
     // A truncated table can leave pgort waiting indefinitely at startup.
-    let functions = u32::from_le_bytes(info[60..64].try_into()?) as usize;
+    // Offset 60 counts functions. Straight-line functions can share
+    // counters, so only the table count at offset 20 bounds stream 9.
+    let counters = u32::from_le_bytes(info[20..24].try_into()?) as usize;
     let size: usize = counts.iter().map(|&(_, len)| len).sum();
-    ensure!(size != 0 && size.is_multiple_of(128) && size / 8 >= functions, "invalid MSVC PGD counter table");
+    ensure!(size != 0 && size.is_multiple_of(128) && size / 8 >= counters, "invalid MSVC PGD counter table");
     info[56..60].copy_from_slice(&1u32.to_le_bytes());
     let info_size = INFO_SIZE + 8 + size;
     let end = u32::try_from(60 + info_size + name.len() + 1)?;
@@ -173,7 +175,10 @@ fn runtime_record_retains_the_entire_counter_table() {
     let mut data = [7; 640];
     data[512..].fill(9);
     let mut file = std::io::Cursor::new(data);
-    info[60] = 66;
+    info[60..64].copy_from_slice(&1024u32.to_le_bytes());
+    info[20] = 1;
+    assert!(object(info, &mut file, &[(0, 128)], "test", 0x8664).is_ok());
+    info[20] = 66;
     for size in [0, 128, 512, 639] {
         assert!(object(info, &mut file, &[(0, size)], "test", 0x8664).is_err());
     }

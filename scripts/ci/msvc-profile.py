@@ -179,6 +179,73 @@ def check(bald, arch, tools, env, work):
         optimize(driver, "/USEPROFILE:AGGRESSIVE", "reuse")
 
 
+def incremental(bald, tools, env, work):
+    """Check the compiler's work counters on a real edit, independent of link time."""
+    work.mkdir()
+    runtime = work.parent / "pgort140.dll"
+    if runtime.is_file():
+        shutil.copy(runtime, work)
+    env = dict(env, VSLANG="1033")
+    image = work / "edit.exe"
+    driver = [bald, "--flavor", "lld-link", "/nologo", "/out:edit.exe", "main.obj", "add.obj"]
+
+    def run(*args, expected=0):
+        result = subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=60)
+        log = result.stdout + result.stderr
+        if result.returncode != expected:
+            raise RuntimeError(f"{args} exited {result.returncode}: {log!r}")
+        return log
+
+    def compile_part(name, body):
+        (work / name).write_text(body, encoding="ascii")
+        run(tools / "cl.exe", "/nologo", "/O2", "/GL", "/c", name)
+
+    def edit(delta):
+        compile_part("add.c", f"__declspec(noinline) int add(int x) {{ return x + {delta}; }}")
+
+    # The 52 straight-line functions need only one block of profile counters.
+    compile_part("main.c", "int add(int);\n" + "".join(
+        f"__declspec(noinline) int fn{i}(int x) {{ return x + {i}; }}\n" for i in range(50))
+        + "int main(int argc, char **argv) { return add(argc)"
+        + "".join(f" + fn{i}(argc) - {i + 1}" for i in range(50)) + "; }")
+    edit(1)
+    run(*driver, "/ltcg", "/GENPROFILE")
+    trainer = work / "train.exe"
+    image.rename(trainer)
+    run(trainer, expected=2)
+
+    def link(mode, state, expected):
+        image.unlink(missing_ok=True)
+        log = run(*driver, "/ltcg:incremental", mode)
+        run(image, expected=expected)
+        reused = b"Bald reused the unchanged MSVC LTCG object" in log
+        match = re.search(rb"(\d+) of (\d+) functions [^\n]*were compiled", log)
+        if not reused and b"profiled functions" not in log:
+            raise RuntimeError(f"profile was not applied: {log!r}")
+        if state == "cold":
+            valid = not reused and (not match or int(match[1]) == int(match[2]))
+        elif state == "edit":
+            valid = not reused and match and 0 < int(match[1]) < int(match[2])
+        else:
+            valid = reused
+        if not valid or not all((work / f"edit.{ext}").is_file() for ext in ("ipdb", "iobj")):
+            raise RuntimeError(f"expected {state} for {mode}: {log!r}")
+        if state == "edit":
+            print(mode, "compiled", int(match[1]), "of", int(match[2]), "functions", flush=True)
+
+    for i, mode in enumerate(("/USEPROFILE", "/USEPROFILE:AGGRESSIVE", "/LTCG:PGUPDATE")):
+        link(mode, "cold", 2 + i)
+        link(mode, "warm", 2 + i)
+        if i == 0:
+            # The extra argument increments add and all 50 fn calls by one.
+            run(trainer, "new-counts", expected=53)
+            link(mode, "cold", 2)
+            link(mode, "warm", 2)
+        edit(i + 2)
+        link(mode, "edit", 3 + i)
+        link(mode, "warm", 3 + i)
+
+
 def toolsets(pinned, host, native):
     architectures = [native, "x86"] if native == "x64" else [native]
     for arch in architectures:
@@ -221,6 +288,7 @@ def main():
                 # The x64 developer environment puts the host runtime on PATH.
                 shutil.copy(root / "bin" / "Hostx86" / arch / "pgort140.dll", directory)
             check(bald, arch, tools, env, Path(directory))
+            incremental(bald, tools, env, Path(directory) / "incremental")
 
 
 if __name__ == "__main__":

@@ -98,7 +98,7 @@ impl Resolver for Search<'_, '_> {
             if let Some(cache) = &mut self.profile_cache {
                 return cache.lookup(records);
             }
-            return self.state.as_mut().context("unexpected LTCG fingerprint")?.unchanged(self.work, records);
+            return self.state.as_mut().context("unexpected LTCG fingerprint")?.candidate.unchanged(self.work, records);
         }
         if tag == b'P' {
             // Only selected native members need parsing. Batch all requests

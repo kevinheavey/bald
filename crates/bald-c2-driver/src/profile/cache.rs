@@ -39,6 +39,16 @@ fn digest(database: &Path) -> Option<Digest> {
     }
 }
 
+/// Unlike whole-object reuse, incremental C2 may copy functions after a
+/// selection change. Match the profile, mode and path before staging any IPDB.
+pub fn incremental_digest(mode: u8, path: &Path) -> Result<Digest> {
+    let mut hash = XxHash3_128::new();
+    hash.write(&[mode]);
+    hash.write(&digest(path).context("reading incremental MSVC profile database")?);
+    hash.write(path.as_os_str().as_encoded_bytes());
+    Ok(hash.finish_128().to_le_bytes())
+}
+
 fn checksum(selection: Digest, profile: Digest, object: &[u8]) -> Digest {
     let mut hash = XxHash3_128::new();
     hash.write(MAGIC);

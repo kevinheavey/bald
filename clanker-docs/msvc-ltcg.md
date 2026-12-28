@@ -578,6 +578,29 @@ trusted directory. Missing or damaged entries fall back to generation.
 Debug links, explicit `/LTCGOUT`, external type servers and unknown
 producer or type records always require fresh generation.
 
+#### Incremental profile use
+
+For repeated builds with edits, request incremental generation on the
+optimized link. Keep the training link at full LTCG.
+
+```powershell
+bald-pe --flavor lld-link /LTCG:INCREMENTAL /USEPROFILE /OUT:app.exe main.obj
+```
+
+This also works with `/USEPROFILE:AGGRESSIVE`, `/LTCG:PGOPTIMIZE` and
+`/LTCG:PGUPDATE`. The [incremental pair](#incremental-code-generation)
+takes the place of the private profile object cache. After a code edit C2
+can copy unaffected functions from the IOBJ. Inspect the compiler's
+function counts to see how many it regenerated. A matching release link
+can skip code generation entirely. The native link still runs.
+
+Bald merges pending counts before considering either kind of reuse.
+It binds the pair to the optimization mode, absolute database path and
+complete PGD left by C2. A change to any of these starts a fresh build.
+Training with `/LTCG:INCREMENTAL` is unsupported.
+
+#### Profile options
+
 The training options take a comma-separated list. `/GENPROFILE` defaults
 to `COUNTER64,NOEXACT,PATH,TRACKEH`. `/FASTGENPROFILE` defaults to
 `COUNTER32,NOEXACT,NOPATH,NOTRACKEH`. Choose one counter width, `EXACT`
@@ -605,7 +628,8 @@ Microsoft LINK then owns the entire final link, including the PE image,
 PDB and profile database. Bald passes the expanded MSVC arguments in
 order, leaving toolset-specific profile extensions to LINK.
 Use native LINK paths and options. Bald rejects additional double-dash
-options and `/LTCG:INCREMENTAL`. Profile links bypass the final image cache.
+options. LINK manages its own incremental state for profile use.
+Profile links bypass the final image cache.
 The explicit `--msvc-c2` helper and `/LTCG:OFF` cannot be used for PGO.
 
 ### Libraries and debug information
