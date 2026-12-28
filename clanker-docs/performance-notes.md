@@ -61,6 +61,47 @@ release builds matched on 48,000 generated GNU group commands and 64,000
 other generated commands covering library order, versions, exports,
 section GC and ICF.
 
+## Versioned imports in shared libraries (2026-12-28)
+
+[BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares import and export tables during relocation.
+[Rat](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
+keeps one demand table as it visits providers. Following a single
+versioned import through Bald exposed two separate allocation costs.
+
+- The parser stores `name@version` for later resolution. Build that
+  spelling once in the link arena. An unversioned reference still
+  borrows the original bytes.
+- The check for undefined references from shared libraries also sees
+  the base name and version separately. Without an index, try the default
+  version in each library first, sharing the GNU hash of the base name.
+  Build the explicit key only if that search fails. With an index, keep
+  looking up the exact spelling first. In either case a default match in
+  a later library still counts. A literal `@@` still takes the library's
+  full definition path. Keep the two object-file spellings and the
+  original diagnostic when neither library lookup succeeds.
+
+On a Ryzen 9 7950X3D, CPUs 0–7, release Bald in GNU mode, 192 interleaved
+pairs through GCC with prebuilt objects, warm inputs, fresh output and
+automatic worker selection. Medians include GCC startup. Percent changes
+use paired times with 95% intervals.
+
+| Program | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| C querying three FFmpeg libraries | 19.78 | 19.28 | −2.5% [−2.9, −2.2] |
+| C querying libcurl | 11.05 | 10.80 | −2.0% [−2.4, −1.7] |
+| C using GTK, SQLite and Cairo | 16.44 | 16.33 | −0.7% [−1.3, −0.2] |
+| C calling libclang | 16.12 | 15.97 | −0.9% [−1.3, −0.5] |
+| C++ hello world | 7.44 | 7.43 | −0.5% [−1.0, +0.0] |
+
+In the same LLD-mode experiment all nine intervals included zero.
+A separate 194-round direct GNU comparison isolated the lookup change.
+For the FFmpeg and libcurl calls it saved 1.8% and 2.5% respectively.
+Adding the arena change brought those to 3.3% and 3.4%. With 16,384
+synthetic versioned imports, lookup alone saved 2.1%, both together 4.2%.
+A trial that only changed storage sometimes slowed down the subsequent
+version check on long names. Prefetching names gave mixed results.
+
 ## Ruling out library names in their destination shard (2026-12-28)
 
 [Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)

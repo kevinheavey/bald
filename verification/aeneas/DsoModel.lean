@@ -125,10 +125,6 @@ theorem cast_returns {tag : String} {A T : Type} (s : Slice A) : ∃ r, castOf (
   unfold castOf
   split <;> exact ⟨_,rfl⟩
 
-/-- The bytes of an array of slices behind each other. -/
-noncomputable def concatOf {T V : Type} (borrow : core.borrow.Borrow V (Slice T)) (s : Slice V) : Result (alloc.vec.Vec T) :=
-  pick fun v => ∃ parts : List (Slice T), List.Forall₂ (fun x y => borrow.borrow x = ok y) s.val parts ∧ v.val = parts.flatMap (·.val)
-
 /-- What `join_runs` makes of the runs. -/
 def Joined {K T : Type} (f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) K)
     (runs : alloc.vec.Vec (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) (spell : T)
@@ -169,7 +165,7 @@ noncomputable instance : Calls World := by
     | exact fun c => ok c
     | exact fun once c make => match c with | some m => ok m | none => once.call_once make ()
     | exact fun _ pattern s => castOf pattern.zeroableZeroableInst.tag s
-    | exact fun _ borrow s => concatOf borrow s
+    | exact fun _ _ n x => ok (replicateOf n x)
     | exact fun _ f _ runs spell => pick (Joined f runs spell)
     | exact fun f _ c => do let r ← f.call_once c none; ok r.1
     | exact fun _ _ v => ok v
@@ -266,18 +262,8 @@ theorem allocates : Allocates World held_ where
 
 theorem joins : Joins World where
   keep _ _ := rfl
+  fill h := by rw [← same h]; exact Slice.from_val _ _
   join {_ _ _ f _ runs spell _} h := pick_ok (P := Joined f runs spell) h
-
-theorem concats : Concats World := by
-  intro s v h
-  obtain ⟨parts,are,all⟩ := pick_ok h
-  have : parts = s.val := by
-    clear all h
-    generalize s.val = xs at are
-    induction are with
-    | nil => rfl
-    | cons one _ ih => rw [ih,← same one]
-  rw [all,this]
 
 theorem arena : Arena World where
   within {_ _ f st c r} h := by
@@ -469,26 +455,17 @@ theorem most (wide : System.Platform.numBits = 64) : 2^63 ≤ Std.Usize.max := b
   have : Std.Usize.numBits = 64 := by rw [Std.Usize.numBits_def]; exact wide
   rw [Std.Usize.max,this]; decide
 
-theorem symbol_calls (wide : System.Platform.numBits = 64) : SymbolCalls World where
+theorem symbol_calls : SymbolCalls World where
   scans s := by
     have : ∃ n : Std.Usize, n.val = s.val.findIdx (· == 0#u8) :=
       ⟨.ofNatCore (s.val.findIdx (· == 0#u8)) (by have := s.property; have := List.findIdx_le_length (xs := s.val) (p := (· == 0#u8)); scalar_tac),rfl⟩
     obtain ⟨n,run,_⟩ := pick_some this
     exact ⟨n,run⟩
   owner s := ⟨s,rfl⟩
-  concat s few := by
-    have few : (s.val.flatMap (·.val)).length ≤ Std.Usize.max := Nat.le_trans (Nat.le_of_lt few) (Nat.le_trans (by decide) (most wide))
-    have : ∃ v : alloc.vec.Vec Std.U8, ∃ parts : List (Slice Std.U8),
-        List.Forall₂ (fun x y => (Shared0T.Insts.CoreBorrowBorrow (Slice Std.U8)).borrow x = ok y) s.val parts ∧ v.val = parts.flatMap (·.val) := by
-      refine ⟨.from _ few,s.val,?_,by simp⟩
-      induction s.val with
-      | nil => exact .nil
-      | cons x xs ih => exact .cons rfl ih
-    obtain ⟨v,run,_⟩ := pick_some this
-    exact ⟨v,run⟩
+  slices _ _ _ := ⟨_,rfl⟩
 
 theorem scan_calls (wide : System.Platform.numBits = 64) : ScanCalls World where
-  toSymbolCalls := symbol_calls wide
+  toSymbolCalls := symbol_calls
   length r := by
     have : ∃ n : Std.Usize, ∀ h : core.ops.range.Range Std.Usize = core.ops.range.Range Std.Usize, n.val = (cast h r).end.val - (cast h r).start.val :=
       ⟨.ofNatCore (r.end.val - r.start.val) (by scalar_tac),fun _ => rfl⟩
@@ -545,17 +522,17 @@ theorem returning (wide : System.Platform.numBits = 64) (d : List Std.U8) : Retu
   defined_ := {
     verdef := casts_at recVerdef (by simp [fileRecords]) _ d
     verdaux := casts_at recVerdaux (by simp [fileRecords]) _ d
-    scans := (symbol_calls wide).scans }
+    scans := symbol_calls.scans }
   needed := {
     verneed := casts_at recVerneed (by simp [fileRecords]) _ d
     vernaux := casts_at recVernaux (by simp [fileRecords]) _ d
-    scans := (symbol_calls wide).scans }
+    scans := symbol_calls.scans }
   raw := ⟨raw_bytes.size,fun s t h => ⟨(raw_bytes.tried s t h).1,fun _ _ _ => trivial⟩⟩
 
 /-- **The assumptions of `claim` hold together** in this world, so they don't contradict each other, and the claim follows without them. -/
 theorem claim_holds (wide : System.Platform.numBits = 64) (par storage) :
     SystemLink.Stages.LibraryClaim (libraryOf (σ := World) par storage) (Tables (σ := World) par storage) :=
-  claim (content := held_) (fun d => assumed wide d.val) (fun d => returning wide d.val) joins concats arena layouts allocates
+  claim (content := held_) (fun d => assumed wide d.val) (fun d => returning wide d.val) joins arena layouts allocates
     (fun h => by rw [← same h]; exact Slice.from_val _ _) par storage
 
 #print axioms claim_holds

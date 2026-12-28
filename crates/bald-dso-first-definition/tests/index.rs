@@ -63,6 +63,17 @@ fn an_index_answers_as_the_walk_does() {
                 assert_eq!(place(index.get(name)), expected);
                 let has = dsos.iter().any(|dso| dso.defs.contains_key(name));
                 assert_eq!((walk.has_key(name), index.has_key(name)), (has, has));
+                // A reference can bind to a default version in any provider
+                // or to an explicit key, even when a different version comes first.
+                for version in [b"V1".as_slice(), b"V2", b"missing", b"", b"\x80"] {
+                    let key = [name, b"@", version].concat();
+                    let found = dsos.iter().any(|dso| {
+                        dso.defs.contains_key(&key) || dso.definition(name).is_some_and(|s| s.version == Some(version))
+                    });
+                    let missing = (!found).then_some(key);
+                    assert_eq!(walk.missing_version(name, version), missing);
+                    assert_eq!(index.missing_version(name, version), missing);
+                }
             }
         }
     });

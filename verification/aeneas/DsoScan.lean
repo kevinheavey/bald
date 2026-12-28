@@ -34,7 +34,7 @@ theorem new_ok {n total bytes : Std.Usize} {versioned : Bool} {keys : KeyListBui
   cases same made
   exact ⟨⟨rfl,fun _ h => by cases h⟩,rfl,rfl,rfl,rfl,rfl⟩
 
-theorem read_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) {i : Std.Usize} (here : i.val < d.syms.val.length)
+theorem read_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) {i : Std.Usize} (here : i.val < d.syms.val.length)
     (small : i.val < 2^32) {part part' : DynsymPart} (sound : part.keys.Sound)
     (run : Dynsyms.Insts.Bald_dynamicReadSymbol.read d i part = ok (.Ok (),part')) : Adds l i.val d.syms.val[i.val] part.keys part'.keys ∧
       (d.library.lld = false → Kept d part → Refs (needsOf d.library) (asksOf l (needsOf d.library).val i.val d.syms.val[i.val]) part part' ∧
@@ -44,9 +44,9 @@ theorem read_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) {d : 
   peel run with y got
   obtain ⟨y',at_,isY⟩ := Straight.result (Slice.index_usize_spec d.syms i here)
   rw [← isY,← same (got.symm.trans at_)]
-  exact ⟨symbol_ok host tables run small sound,fun gnu kept => refs_ok host joins concats tables gnu (fun _ => needsOf_ok) run kept⟩
+  exact ⟨symbol_ok host tables run small sound,fun gnu kept => refs_ok host joins tables gnu (fun _ => needsOf_ok) run kept⟩
 
-theorem scan_into_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) (syms : l.syms = d.syms)
+theorem scan_into_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) (syms : l.syms = d.syms)
     (small : d.syms.val.length < 2^32) {range : core.ops.range.Range Std.Usize} (inside : range.end.val ≤ d.syms.val.length)
     {part part' : DynsymPart} (sound : part.keys.Sound)
     (run : scan_into Dynsyms.Insts.Bald_dynamicReadSymbol range d part = ok (.Ok (),part')) :
@@ -85,7 +85,7 @@ theorem scan_into_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) 
       obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp branch
       · cases same step
         have here : a.val < d.syms.val.length := by rw [ends] at more; omega
-        obtain ⟨⟨b1,b2,b3,b4⟩,b5⟩ := read_ok host joins concats tables here (by omega) ok_ read
+        obtain ⟨⟨b1,b2,b3,b4⟩,b5⟩ := read_ok host joins tables here (by omega) ok_ read
         have split : spanned ⟨a,z⟩ = a.val :: spanned ⟨n,z⟩ := by
           unfold spanned
           dsimp only
@@ -141,7 +141,7 @@ theorem scan_into_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) 
       rw [all]; exact have_
 
 /-- What one run of symbols gives. -/
-theorem scan_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) (syms : l.syms = d.syms)
+theorem scan_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) (syms : l.syms = d.syms)
     (small : d.syms.val.length < 2^32) {range : core.ops.range.Range Std.Usize} (inside : range.end.val ≤ d.syms.val.length)
     {part : DynsymPart} (run : scan range d = ok (.Ok part)) :
     Collected d l (spanned range) part := by
@@ -158,7 +158,7 @@ theorem scan_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) {d : 
   obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp branch
   · cases same run
     obtain ⟨a,b,c,e,f,g⟩ := new_ok alloc made
-    obtain ⟨a',b',c',e',f'⟩ := scan_into_ok host joins concats tables syms small inside a into
+    obtain ⟨a',b',c',e',f'⟩ := scan_into_ok host joins tables syms small inside a into
     have runs : p.keys.runs = [p.keys.alone] := by
       unfold KeyListBuilder.runs; rw [b',e]
     refine ⟨?_,?_,?_,fun gnu => f' gnu (.inl g) f⟩

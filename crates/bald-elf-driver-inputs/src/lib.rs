@@ -221,16 +221,8 @@ pub fn check_shlib_undefined_with_action<'link>(
     };
     let defined = |name: &[u8]| resolution.lookup(name).is_some_and(|g| regular(&g.def));
     let versioned = |name: &[u8], version: &[u8]| -> Option<Vec<u8>> {
-        let default = |dso: &bald_dynamic::SharedObject| match name.windows(2).any(|pair| pair == b"@@") {
-            true => (dso.definition(name)).is_some_and(|symbol| symbol.version == Some(version)),
-            false => dso.defs.version_of(name).matches(version),
-        };
-        let key = [name, b"@", version].concat();
-        let found = provided.is_indexed() && provided.has_key(&key)
-            || provided.libraries().any(default)
-            || provided.has_key(&key)
-            || defined(&key)
-            || defined(&[name, b"@@", version].concat());
+        let key = provided.missing_version(name, version)?;
+        let found = defined(&key) || defined(&[name, b"@@", version].concat());
         (!found).then_some(key)
     };
     let wraps = |name: &[u8]| wrap.iter().any(|wrapped| wrapped.as_bytes() == name);

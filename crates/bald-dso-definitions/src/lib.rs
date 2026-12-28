@@ -562,10 +562,14 @@ impl<'link> Definitions<'link> {
 
     /// Resolve without materializing a record when GNU hash lookup is available.
     pub fn version_of(&self, name: &[u8]) -> Version<'link> {
+        self.version_of_with(name, || name_hash(name))
+    }
+    /// Like [`Self::version_of`], sharing [`name_hash`] across providers.
+    pub fn version_of_with(&self, name: &[u8], hash: impl FnOnce() -> u32) -> Version<'link> {
         let version = match self.source.as_deref() {
             Some(source) if self.map.get().is_none() && source.lookup.hashed() => {
-                let Some(index) = source.lookup.find(name) else { return Version::Missing };
-                let vndx = source.lookup.versym(index) & !VERSYM_HIDDEN;
+                let Some(i) = source.lookup.find_hashed(name, hash()) else { return Version::Missing };
+                let vndx = source.lookup.versym(i) & !VERSYM_HIDDEN;
                 (vndx > VER_NDX_GLOBAL).then(|| source.lookup.version_name(vndx)).flatten()
             }
             _ => {
@@ -575,8 +579,7 @@ impl<'link> Definitions<'link> {
         };
         version.map_or(Version::Unversioned, Version::Named)
     }
-    /// The symbol index the library's `.gnu.hash` resolves `name` to, or
-    /// None when there is no covering table.
+    /// Symbol index for `name` in the library's `.gnu.hash`, or None without a covering table.
     pub fn hashed(&self, name: &[u8]) -> Option<Option<usize>> {
         let source = self.source.as_deref().filter(|source| source.lookup.hashed())?;
         Some(source.lookup.find(name))

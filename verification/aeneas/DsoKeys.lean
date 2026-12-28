@@ -176,10 +176,12 @@ theorem append_ok {b l b' : KeyListBuilder} (run : b.append l = ok b') : b'.alon
   rw [two,one]
   simp; rfl
 
-/-- What the proofs assume of the two functions that a finished list goes through. `retain` keeps bytes for the
+/-- What the proofs assume of storage and the final join. A fresh slice has the requested fill byte. `retain` keeps bytes for the
 length of the link, and `join_runs` copies the parts of all runs into two arrays, some of them on other threads. -/
 structure Joins (σ : Type) [Foreign σ] [Calls σ] : Prop where
   keep : ∀ {T : Type} (o : bald_arena_core.StorageOwner (σ := σ)) (x : T), bald_arena_core.StorageOwner.retain o x = ok x
+  fill : ∀ {st n s}, bald_input_storage.LinkStorage.slice (σ := σ) core.marker.CopyU8 st n 64#u8 = ok s →
+    s.val = List.replicate n.val 64#u8
   join : ∀ {K T : Type} {copy : core.marker.Copy K} {f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) K} {par}
     {runs : alloc.vec.Vec (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))} {spell : T} {out},
     join_runs (σ := σ) copy f par runs spell = ok out →
