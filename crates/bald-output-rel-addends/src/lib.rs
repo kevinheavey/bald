@@ -11,6 +11,7 @@
 use anyhow::{Context, Result, bail};
 use bald_elf_abi::Rela;
 use bald_elf_i386::i386_rel_addend_width;
+use bald_elf_sh4::{R_SH_DIR8WPL, R_SH_DIR8WPN, R_SH_DIR8WPZ};
 use bald_elf_types::Arch;
 use bald_layout_merge_types::OutputSection;
 
@@ -18,7 +19,10 @@ fn field_width(arch: Arch, rtype: u32) -> Option<usize> {
     if arch.is_arm() {
         bald_elf_arm::relocatable_field(rtype).map(bald_elf_arm::Field::width).filter(|&width| width != 0)
     } else if arch.is_sh4() {
-        bald_elf_sh4::addend_in_place(rtype).then_some(4)
+        match rtype {
+            R_SH_DIR8WPL | R_SH_DIR8WPN | R_SH_DIR8WPZ => Some(2),
+            _ => bald_elf_sh4::addend_in_place(rtype).then_some(4),
+        }
     } else {
         i386_rel_addend_width(rtype)
     }
@@ -31,6 +35,7 @@ pub fn write_rel_addends(
     lld: bool,
     outsecs: &[OutputSection],
     out_relas: &[Vec<Rela>],
+    section_symbol: impl Fn(usize) -> Option<u32>,
     section_offsets: &[u64],
     out: &mut [u8],
 ) -> Result<()> {
@@ -94,6 +99,26 @@ pub fn write_rel_addends(
                         bald_elf_arm::names::rtype_name(rtype),
                         name()
                     );
+                }
+            } else if arch.is_sh4() && width == 2 {
+                // GAS resolved same-section displacements. For a separate
+                // section, the planner supplied only its placement in bytes.
+                if addend != 0 && Some(relocation.sym()) != section_symbol(section_index) {
+                    let rtype = relocation.rtype();
+                    let disp = &mut field[usize::from(arch.big_endian())];
+                    let scale = if rtype == R_SH_DIR8WPL { 4 } else { 2 };
+                    let signed = rtype == R_SH_DIR8WPN;
+                    let old = if signed { i64::from(*disp as i8) } else { i64::from(*disp) };
+                    let new = old + addend / scale;
+                    let fits = if signed { i8::try_from(new).is_ok() } else { u8::try_from(new).is_ok() };
+                    if addend % scale != 0 || !fits {
+                        bail!(
+                            "{} at {offset:#x} in section {}: out-of-range or unaligned displacement",
+                            bald_elf_sh4::rtype_name(rtype),
+                            name()
+                        );
+                    }
+                    *disp = new as u8;
                 }
             } else {
                 if width < 4 && lld {

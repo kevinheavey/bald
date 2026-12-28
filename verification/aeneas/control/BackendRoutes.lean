@@ -26,14 +26,14 @@ def packing (t : Table) := writes t [
     [.move "_27" .other,.move "_28" .u64,.move "_29" .u64])]
 
 def wide (t : Table) := writes t [
-  (191,"_293",.other "&two-phase-mut _14.symbolic"),
-  (191,"_295",.use (.copy "_155" .u64)),
-  (191,"_297",.use (.copy "_189" .u64)),
-  (191,"_296",.cast .i64 (.move "_297" .u64)),
-  (191,"_294",.construct "()<u64, u32, u32, i64>" none [
-    .move "_295" .u64, .read "core::num::{u32}::MAX" .u32,
-    .read "bald_elf_types::R_X86_64_RELATIVE64" .u32, .move "_296" .i64]),
-  (191,"_26",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_293" .other,.move "_294" .other])]
+  (200,"_305",.other "&two-phase-mut _14.symbolic"),
+  (200,"_307",.use (.copy "_167" .u64)),
+  (200,"_309",.use (.copy "_201" .u64)),
+  (200,"_308",.cast .i64 (.move "_309" .u64)),
+  (200,"_306",.construct "()<u64, u32, u32, i64>" none [
+    .move "_307" .u64, .read "core::num::{u32}::MAX" .u32,
+    .read "bald_elf_types::R_X86_64_RELATIVE64" .u32, .move "_308" .i64]),
+  (200,"_26",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_305" .other,.move "_306" .other])]
 
 theorem wideRecord :
     writes data_fn_routeX32 [(0,"_1",.construct "bald_elf_types::Arch" (some 22) [])] &&
@@ -69,16 +69,16 @@ def eligible (a : Wire.Arch) : IO Unit := do
   let extra := match a with
     | .Sparc64 => "Sparc64" | .Ppc32 => "Ppc32" | _ => "*"
   check "other PIE targets" fn_pie [[extra != "*"]]
-    [(259,"const true",true),(260,"const false",false)] []
-    {entry := 258, stop := [261], choices := [[(258,extra)]]}
+    [(268,"const true",true),(269,"const false",false)] []
+    {entry := 267, stop := [270], choices := [[(267,extra)]]}
   decisions "PIE site" fn_pie 5
-    (fun b => [(96,bit (b 0)),(219,bit (b 1)),(228,arm (b 2) "Some" "*"),(236,bit (b 3)),
-      (244,u),(247,v),(250,w),(253,x),(256,x86),(258,extra),(261,bit (extra != "*")),(263,arm (b 4) "Some" "*")])
+    (fun b => [(105,bit (b 0)),(228,bit (b 1)),(237,arm (b 2) "Some" "*"),(245,bit (b 3)),
+      (253,u),(256,v),(259,w),(262,x),(265,x86),(267,extra),(270,bit (extra != "*")),(272,arm (b 4) "Some" "*")])
     (fun b => Mir.piePath (b 0) (b 1) (b 2) (b 3) (Mir.eligible a) (b 4))
-    [(97,".sym",.base),(220,"::sym",.localTLS),(229,"::Some",.symbolic),
-     (237,"::sym",.tp),(264,"::Some",.irel),(16,"::next",.skip)]
-    {entry := 96, stop := [97,220,229,237,264,16]}
-    ([96,219,228,236] ++ if Mir.eligible a then [263] else [])
+    [(106,".sym",.base),(229,"::sym",.localTLS),(238,"::Some",.symbolic),
+     (246,"::sym",.tp),(273,"::Some",.irel),(16,"::next",.skip)]
+    {entry := 105, stop := [106,229,238,246,273,16]}
+    ([105,228,237,245] ++ if Mir.eligible a then [272] else [])
 
 def select : IO Unit := do
   require fn_route [(0,"::typed_relative_site"),(2,"::eq"),(4,"::Wide"),
@@ -89,16 +89,16 @@ def select : IO Unit := do
     (fun b => (b 0 && b 1, Mir.route (b 0) (b 2) (b 3) (b 4) (b 5)))
     [(4,"::Wide",(true,.typed)),(5,"::Typed",(false,.typed)),(9,"::Unaligned",(false,.unaligned)),
      (15,"::Packed",(false,.packed)),(18,"::Ordinary",(false,.ordinary))] {} [1,3,8,10,12,14]
-  let outputs := [(188,"::rtype",false),(191,"R_X86_64_RELATIVE64",true)]
+  let outputs := [(197,"::rtype",false),(200,"R_X86_64_RELATIVE64",true)]
   for isWide in [false,true] do
-    rejectExchange fn_pie 187 "Wide" "Typed" [[isWide]] outputs
-      {entry := 187, stop := [188,191], choices := [[(187,arm isWide "Wide" "Typed")]]}
-  rejectChanges data_fn_pie wide [(191,"_295",.use (.copy "_189" .u64))]
+    rejectExchange fn_pie 196 "Wide" "Typed" [[isWide]] outputs
+      {entry := 196, stop := [197,200], choices := [[(196,arm isWide "Wide" "Typed")]]}
+  rejectChanges data_fn_pie wide [(200,"_307",.use (.copy "_201" .u64))]
   rejectChanges data_fn_route packing [
     (13,"_29",.binary .and (.move "_30" .u64) (.move "_31" .u64)),
     (13,"_28",.use (.copy "_9" .u64))]
-  require fn_pie [(95,"::base_relative_site"),(218,"::module_tls_word"),(227,"::symbolic_word_gidx"),
-    (235,"::tp_word"),(255,"::is_x86_family"),(262,"::irelative_site")]
+  require fn_pie [(104,"::base_relative_site"),(227,"::module_tls_word"),(236,"::symbolic_word_gidx"),
+    (244,"::tp_word"),(264,"::is_x86_family"),(271,"::irelative_site")]
   for a in Wire.all do
     eligible a
   decisions "fixed executable" fn_fixed 7

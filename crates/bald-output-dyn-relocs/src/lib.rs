@@ -535,7 +535,12 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                     ) as i64,
                 )
             };
-            found.symbolic.push((layout.outsecs[output].addr + offset, global, kind, addend));
+            let address = layout.outsecs[output].addr + offset;
+            if layout.arch.is_sh4() && global == u32::MAX {
+                found.relative.push(Rela { r_offset: address, r_info: u64::from(kind), r_addend: addend });
+            } else {
+                found.symbolic.push((address, global, kind, addend));
+            }
             continue;
         }
         let output_section = &layout.outsecs[placement.out_sec.output_index()];

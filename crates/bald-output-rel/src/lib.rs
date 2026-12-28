@@ -796,6 +796,7 @@ pub fn write<'link>(
             options.lld,
             &bin.outsecs.secs,
             &plan.out_relas,
+            |i| plan.shndx_of[i].checked_sub(plan.n_groups as u32),
             &layout.payload.sections,
             &mut output,
         )?;

@@ -70,7 +70,34 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
                     let placement = &placed.1[file_idx][section.index()];
                     let relas = object.relas_for(section.index())?;
                     if placement.out_sec == bald_layout_placement::EH_FRAME_SEC {
-                        counts.symbolic += run.len() as u64;
+                        // SH glibc applies the load bias to local frame words
+                        // through the DT_RELACOUNT prefix. These remapped
+                        // sites do not participate in RELR packing.
+                        let mut relatives = 0;
+                        if pic && arch.is_sh4() {
+                            let file = FileId::from_usize_unchecked(file_idx);
+                            for site in run {
+                                let sym = relas.at(site.relocation().index()).sym();
+                                let target = InputSymbolId::new(file, SymbolId::from_u32(sym));
+                                if symbolic_word_gidx(
+                                    object,
+                                    resolution,
+                                    (preemptible, global_flags),
+                                    section.index(),
+                                    target,
+                                    true,
+                                )
+                                .is_none()
+                                {
+                                    relatives += 1;
+                                }
+                            }
+                        }
+                        counts.relative += relatives;
+                        if pack_relr {
+                            counts.relative_unpackable += relatives;
+                        }
+                        counts.symbolic += run.len() as u64 - relatives;
                         counts.first_textrel.get_or_insert((file_idx, run[0]));
                         continue;
                     }
