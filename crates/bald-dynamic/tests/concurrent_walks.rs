@@ -4,7 +4,8 @@
 //! another walk of the same library, which waited on the lock that worker
 //! held, and the link hung at 0% CPU (linking against libstdc++).
 use bald_dynamic::{
-    DsoRef, DsoRefKind, SharedObject, export_candidate_names, export_candidates_where, map_export_names,
+    DsoRef, DsoRefKind, SharedObject, export_bounds_where, export_candidate_names, export_candidates_where,
+    map_export_names,
 };
 use bald_input_storage::LinkStorage;
 use std::path::PathBuf;
@@ -74,12 +75,15 @@ fn parallel_export_ranges_preserve_the_order_of_every_nomination() {
         let keep = |name: &[u8]| name.len().is_multiple_of(3) || name == b"last";
         let expected: Vec<_> = names.iter().copied().map(|name| keep(name).then_some(name)).collect();
         let filtered: Vec<_> = expected.iter().copied().flatten().collect();
+        let plain = |name: &[u8]| !name.contains(&b'@') && keep(name);
+        let bounds: Vec<_> = names.iter().copied().filter(|name| plain(name)).collect();
         for workers in [1, 4] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
             bald_test_support_par::install(&pool, |par| {
                 let results = map_export_names(par, (&direct, &needed), |name| keep(name).then_some(name));
                 assert_eq!(results, expected);
                 assert_eq!(export_candidates_where(par, (&direct, &needed), keep), filtered);
+                assert_eq!(export_bounds_where(par, (&direct, &needed), plain), bounds);
             });
         }
     }

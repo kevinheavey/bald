@@ -185,17 +185,36 @@ pub fn map_export_names<'link, T: Send + Copy>(
 /// The [`export_candidate_names`] that `keep` accepts, in the same order.
 pub fn export_candidates_where<'link>(
     par: &Par,
+    libraries: (&[SharedObject<'link>], &[SharedObject<'link>]),
+    keep: impl Fn(&[u8]) -> bool + Sync,
+) -> Vec<&'link [u8]> {
+    filter_exports::<false>(par, libraries, keep)
+}
+
+/// [`export_candidates_where`] for bounds. `keep` must reject names containing `@`.
+pub fn export_bounds_where<'link>(
+    par: &Par,
+    libraries: (&[SharedObject<'link>], &[SharedObject<'link>]),
+    keep: impl Fn(&[u8]) -> bool + Sync,
+) -> Vec<&'link [u8]> {
+    filter_exports::<true>(par, libraries, keep)
+}
+
+fn filter_exports<'link, const BOUNDS: bool>(
+    par: &Par,
     (dsos, needed): (&[SharedObject<'link>], &[SharedObject<'link>]),
     keep: impl Fn(&[u8]) -> bool + Sync,
 ) -> Vec<&'link [u8]> {
     par.iter(dsos)
         .chain(par.iter(needed))
         .flat_map_iter_par(|par, dso| {
-            let mut names: Vec<_> = match dso.defs.key_slice() {
+            let keys = if BOUNDS { dso.defs.base_key_slice() } else { dso.defs.key_slice() };
+            let mut names: Vec<_> = match keys {
                 Some(keys) if keys.len() >= 8192 => {
                     par.iter(keys).with_min_len(1024).copied().filter(|name| keep(name)).collect()
                 }
-                _ => dso.defs.keys().copied().filter(|name| keep(name)).collect(),
+                Some(keys) => keys.iter().copied().filter(|name| keep(name)).collect(),
+                None => dso.defs.keys().copied().filter(|name| keep(name)).collect(),
             };
             let refs = dso.refs.iter().filter(|r| r.kind != DsoRefKind::Needed);
             names.extend(refs.map(|r| r.name).filter(|name| keep(name)));

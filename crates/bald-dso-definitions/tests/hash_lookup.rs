@@ -42,7 +42,9 @@ fn hashed_and_plain_keys_agree_before_and_after_an_edit() {
                 assert!(rows.next().is_none());
             });
         });
+        assert_eq!(defs.base_key_slice().is_some(), table.is_some());
         defs.map_mut().remove(b"live".as_slice());
+        assert!(defs.base_key_slice().is_none());
         assert!(!defs.contains_key(b"live"));
         assert!(!defs.contains_key_hashed(b"live", name_hash(b"live")));
         assert!(matches!(defs.version_of_with(b"live", || unreachable!()), Version::Missing));
@@ -96,6 +98,7 @@ fn growing_version_storage_preserves_names_and_owners_in_one_or_more_runs() {
                 assert!(matches!(version(b"gamma"), Version::Unversioned));
                 assert!(matches!(version(b"gone"), Version::Missing));
                 assert_eq!(defs.key_count(), want.len());
+                assert_eq!(defs.base_key_slice().unwrap(), [b"alpha".as_slice(), b"gamma"]);
                 for (i, &pair) in want.iter().enumerate() {
                     assert_eq!(defs.key_at(i), Some(pair));
                 }
