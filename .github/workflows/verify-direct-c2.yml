@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['pgo','pgu']
+        version: ['14.29','14.44','14.52']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -128,18 +128,41 @@ jobs:
           print('tree',tree)
           assert tree=='73c0fd56b7f739a663ee29241f30e83eb09ab3f1'
           sp.run(['git','checkout-index','-af'],check=True)
-      - name: Compare compiler database behavior
-        shell: python
-        run: |
-          from pathlib import Path
-          import os
-          p=Path('crates/bald-c2/src/windows/profile.rs')
-          if os.environ['VERSION']=='pgo':
-              p.write_text(p.read_text().replace('-pgu{database}','-pgo{database}'))
       - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Check database changes on unchanged links
+      - name: Identify logical PGD changes on unchanged links
         shell: python
         run: |
+          import struct
+          def streams(d):
+              def num(data, off):
+                  return struct.unpack_from("<I", data, off)[0]
+              block = num(d,32)
+              def data(index, off, length):
+                  assert length<0x10000000
+                  result = b''
+                  for i in range(0,length,block):
+                      start=block*num(index,off+4*(i//block))
+                      result+=d[start:start+block]
+                  return result[:length]
+              directory=data(d,num(d,52)*block,num(d,44))
+              count=num(directory,0)
+              pos=count*4+4
+              result={}
+              for i in range(count):
+                  n=num(directory,i*4+4)
+                  if n!=0xffffffff:
+                      result[i]=data(directory,pos,n)
+                      pos+=4*((n+block-1)//block)
+              return result
+          import os
+          from pathlib import Path
+          pinned=Path(os.environ["VCToolsInstallDir"])
+          install=next(p for p in pinned.parent.iterdir() if p.name.startswith(os.environ['VERSION']))
+          print("MSVC",install,flush=True)
+          for var in ["PATH","LIB","INCLUDE"]:
+              os.environ[var]=";".join(str(install/path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path) for path in map(Path,os.environ[var].split(';')) if str(path)!='.')
+          os.environ['VCToolsInstallDir']=str(install)+os.sep
+          os.environ['VCToolsVersion']=install.name
           import os,subprocess as sp,tempfile,sys,hashlib
           from pathlib import Path
           bald=Path('target/debug/bald-pe.exe').resolve()
@@ -162,6 +185,7 @@ jobs:
               for i in range(5):
                   p=run(*args,kind,'/useprofile')
                   after=pgd.read_bytes()
-                  delta=[(i,a,b) for i,(a,b) in enumerate(zip(db,after)) if a!=b]
+                  left,right=streams(db),streams(after)
+                  delta=[(i,len(left.get(i,b'')),len(right.get(i,b'')),[(x,a,b) for x,(a,b) in enumerate(zip(left.get(i,b''),right.get(i,b''))) if a!=b][:6]) for i in sorted(left.keys()|right.keys()) if left.get(i)!=right.get(i)]
                   print('PROBE',kind,i,'hit' if b'Bald reused' in p else 'miss',len(after),hashlib.sha256(after).hexdigest()[:8],len(delta),delta[:14],flush=True)
                   db=after
