@@ -36,8 +36,7 @@ copy did not. It takes a second. The nightly proof run finds the same. It can mi
 or of a derived function.
 
 This reads names, and no compiler, so the second list is longer than need be. It ignores comments,
-version numbers and tests. It leaves out the Kani harnesses, for which there is kani-changes.py, and
-the programs that compare finished links. One of these edits the source of some crates to watch a link.
+version numbers and tests. It leaves out the programs that compare finished links. One of these edits the source of some crates to watch a link.
 If such a crate changed, a list names it, and says whether the edit still applies. The last list has the
 Rust programs in verification/ that name a declaration that changed, and so may no longer compile.
 """

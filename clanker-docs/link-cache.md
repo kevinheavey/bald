@@ -692,25 +692,12 @@ already released the build. By the code, a link with `--no-fork` waits for it; n
 Not explained: one link of two small objects with `--no-incremental --no-fork -static --build-id` took more than 180 seconds on a loaded machine with such a cache. By the code, it never
 sweeps itself. It may have waited for the disk while another process did, but that is a guess. About 253,000 repeats finished normally.
 
-## The deleted Kani checks
+## Historical cache admission checks
 
-> **Deleted (2026-12-19):** the driver and its proof crates spliced extracted
-> production items together with `include!` and were removed with the other
-> include-based Kani proofs, along with the `cache-admission` CI job. This page
-> records what they established; the files remain in the history before that date.
-
-Run `python3 verification/link_cache.py` on Linux x86-64 with Rust 1.100
-and standalone Kani 0.68.0. Use `--harness NAME` for a single Kani check.
-The driver takes the Rust items from the
-current checkout and compiles them in a temporary proof crate. There are
-no added release instructions. The source list in `generate` identifies
-the exact production bodies used.
-
-The full run uses four Kani workers after the native graph check. On
-four local CPUs the serial runs took 35.6 and 38.2 seconds. With four
-workers they took 18.5 and 18.1 seconds. Both modes verified the same
-six harnesses with matching property counts. The driver requires the
-complete success summary even when Kani exits with status zero.
+The following sections record what the six bounded harnesses checked.
+The harnesses extracted production Rust through `include!`. They and
+the `cache-admission` CI job retired on 2026-12-19. See the
+[wire tests](cache-wire.md) for coverage through the production serializer.
 
 ## What the decisions establish
 
@@ -785,7 +772,7 @@ validation, zero, one or two sweep candidates, no warnings, and an
 inspection summary with at most one changed file. The retry check starts
 with an issued capability. It models reinspection and the final stat
 independently. The environment check starts at decoded probe outcomes.
-Kani treats the rename-veto atomic load sequentially. The input check
+The model treats the rename-veto atomic load sequentially. The input check
 uses the ELF serial path with the stable-read, rename-unit and geometry
 decisions supplied by the model. It bypasses the bulk inspection routes.
 Timestamp precision, restored-output authentication, spare-note validation,

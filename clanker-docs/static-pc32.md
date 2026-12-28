@@ -61,6 +61,6 @@ schedules are outside the end-to-end claim.
 During verification, advancing the place passed by the production relocation
 loop by four bytes made the executable checker reject the first default-layout
 link. The checker expected a displacement of 3965 for that case. Independently,
-subtracting four inside the PC32 calculation made the earlier Kani proof reject both its range
+subtracting four inside the PC32 calculation made the original bounded proof reject both its range
 and field-value assertions. Changing just the published address of `beta`, or
 removing execute permission from the text load, also failed image validation.

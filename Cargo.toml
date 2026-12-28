@@ -1805,7 +1805,7 @@ incremental = true
 wasmparser = { path = "third-party/wasmparser" }
 
 [workspace.lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)', 'cfg(loom)'] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
 warnings = "deny"
 
 [workspace.lints.clippy]

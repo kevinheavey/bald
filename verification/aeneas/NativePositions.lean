@@ -209,7 +209,7 @@ private def plainWord (rd : Bool) : Position :=
 private def lastWord (rd : Bool) : Position :=
   ⟨toStr "--bald-internal-native-file=2d80",0#usize,rd,[45#u8,128#u8],true⟩
 
-/-- The former Kani input, with the two independent native obligations. -/
+/-- Of these four arguments, exactly two must be read as native paths. -/
 theorem original (a b c d : Bool) :
     let xs := [{decoy with read := a},twin b,plainWord c,lastWord d]
     ∃ p q r, prepare initial xs = ok (xs.map shown,p) ∧

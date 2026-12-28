@@ -39,7 +39,7 @@ Of the 21 deferrals, 15 now have implementations, four have partial changes and 
 
 ### Second review verification
 
-The optimized test run selected all 40 crates changed in this round and two additional downstream crates, with the LTO feature enabled. On Linux x86-64, 275 tests passed, 0 were ignored and none failed. Release Clippy passed for all workspace targets. All seven repository policy checks passed. Windows GNU Clippy cross-compiled the mapping and clone crates and their tests. Native Windows and macOS execution, Kani proofs, full-link throughput and peak memory remain unverified.
+The optimized test run selected all 40 crates changed in this round and two additional downstream crates, with the LTO feature enabled. On Linux x86-64, 275 tests passed, 0 were ignored and none failed. Release Clippy passed for all workspace targets. All seven repository policy checks passed. Windows GNU Clippy cross-compiled the mapping and clone crates and their tests. Native Windows and macOS execution, bounded proofs, full-link throughput and peak memory remain unverified.
 
 Several Rust callers now need typed inputs or explicit error handling. The combined patch updates the workspace callers. The additional tests cover claim and finish callbacks through a compiled C plugin, report rollback and late writes, out-of-order Wasm parsing, cleanup after file replacement and bounds on the packed reference representation.
 
@@ -90,7 +90,7 @@ The PE export parser and Mach-O export trie were compiled with `rustc -O`. Each 
 | Mach-O prefix | 61.617 | 58.804 | 0.954 |
 | Mach-O reexports | 5.183 | 4.915 | 0.948 |
 
-These are microbenchmarks on a shared host. They do not establish the throughput or peak memory of full links. Kani proofs and native Windows and macOS runs remain outstanding.
+These are microbenchmarks on a shared host. They do not establish the throughput or peak memory of full links. Bounded proofs and native Windows and macOS runs remain outstanding.
 
 ## Original first batch
 
@@ -107,7 +107,7 @@ These are microbenchmarks on a shared host. They do not establish the throughput
 
 ## How to read the inventory
 
-A source scan covered 2,903 Rust files under first-party crate src directories after excluding paths containing test, proof or kani. I looked for coupled fields, numeric encodings, unchecked assumptions, repeated validation and phase transitions, then reviewed the listed locations. The links pin the source snapshot. The separate relocation-format and sorting changes in the working tree are outside this count.
+A source scan covered 2,903 Rust files under first-party crate src directories after excluding paths associated with tests and proofs. I looked for coupled fields, numeric encodings, unchecked assumptions, repeated validation and phase transitions, then reviewed the listed locations. The links pin the source snapshot. The separate relocation-format and sorting changes in the working tree are outside this count.
 
 These are design opportunities. A reachable defect, a performance improvement and a need for a public API change each require separate evidence. Some entries concern a private helper whose callers already uphold the rule. IDs identify individual boundaries and related IDs can share a patch.
 

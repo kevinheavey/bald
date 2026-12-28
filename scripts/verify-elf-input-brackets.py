@@ -39,7 +39,7 @@ def outcome(work, driver, flags, count):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="run complete links only with this bald-elf binary")
+    parser.add_argument("--linker", type=Path, help="use this existing bald-elf binary")
     args = parser.parse_args()
     reference = shutil.which("ld.lld")
     require(reference, "ld.lld must be on PATH")

@@ -94,9 +94,8 @@ same execution. Statistics alone cannot recover internal call results.
   checked 65 pulls in 31 diagnostic reruns, including the order of
   extraction callbacks, triggering symbol, referrer and provider. The
   five incremental archive images also passed for those inputs.
-* [Cache admission](link-cache.md) has six Kani harnesses using extracted
-  production Rust bodies. They check the fast-link gates, input verdict,
-  restoration and retry conditions with explicit external service models.
+* [Cache admission](link-cache.md) records the fast-link gates, input
+  verdict, restoration and retry conditions.
   The exhaustive native rename check covers 289,000 ordered input graphs.
   [Wire tests](cache-wire.md) exercise the production serializer, mapped
   records, retained output and refusal paths. The Linux stamp proof
@@ -123,7 +122,7 @@ same execution. Statistics alone cannot recover internal call results.
 * Existing [Rust movement proofs](static-relink-closure.md) cover
   publication, dependency lookup and field writing. They use specific
   cache and ELF contracts. There is no automated transfer of arbitrary
-  Kani conclusions into Lean.
+  bounded results into Lean.
 * [COMDAT selection](link-comdat.md), [binding](link-binding-mir.md)
   and [field repair](link-repair-mir.md) use Aeneas translations.
   [LinkComdat.step_eq](../verification/LinkComdat.lean) proves agreement
@@ -239,8 +238,8 @@ The general script evaluator, compiler, library contracts and OS remain
 outside the proof. The two ELF subsets have different placement and loader rules.
 Combining their evidence does not establish a general dynamic linker.
 
-Run these commands on Linux x86-64 with the pinned Rust compiler, Kani
-0.68, Lean 4.36.0, GNU binutils, libxxhash.so.0 and a temporary filesystem supporting
+Run these commands on Linux x86-64 with the pinned Rust compiler,
+Lean 4.36.0, GNU binutils, libxxhash.so.0 and a temporary filesystem supporting
 execution and write leases. See [the native run](link-history.md) for
 the optional exhaustive triples and [the image suite](relr-files.md)
 for tool prerequisites.
@@ -248,9 +247,6 @@ for tool prerequisites.
 ```sh
 scripts/check-relr-proof.sh --images
 ```
-
-The cache admission proofs (`verification/link_cache.py`) were deleted on
-2026-12-19 with the other include-based Kani proofs; see [link-cache.md](link-cache.md).
 
 The checks run in verification tools and test targets. No release code,
 cache format or linker flags change.

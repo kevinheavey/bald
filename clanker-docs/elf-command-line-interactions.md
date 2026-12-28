@@ -3,6 +3,11 @@
 For operand ownership and library search across GNU ELF and WebAssembly, see
 [CLI argument consumption and input selection](cli-input-selection.md).
 
+The counterexamples below describe earlier bounded checks. The executable
+checks use the Rust toolchain and the indicated native linkers. Follow the
+[CLI evidence index](cli-proof-coverage.md) for current Lean theorems and
+the native checks that exercise each family.
+
 ## Mixed ELF options from a library request to an output file
 
 For an entry object that calls `choice`, both `libchoice.a` and `libchoice.so`
@@ -76,13 +81,9 @@ for linker scripts. With different copies of `select.ld` in `ghost` and
 script in `ghost`. LLVM LLD's returned 19 from the script in `real`. With no
 real search path, LLD diagnosed a missing script and Bald wrote an executable.
 
-At `23cc9920d2` the failing proof gives Kani the choice of `-L` or `-o` as
+At `23cc9920d2` the failing proof gives the model a choice of `-L` or `-o` as
 the owner of the following `-Lghost` word. It selects `-o` and fails the
-search-directory assertion. Replay it at that commit with:
-
-```sh
-cargo kani --tests -p bald-args-spelling --harness lld_search_path_operand_role -Z concrete-playback --concrete-playback print
-```
+search-directory assertion.
 
 The fixed lookahead uses the driver's existing option-arity scanner.
 [LibraryPathScan](../verification/aeneas/LibraryPathScan.lean) proves that it finds
@@ -115,18 +116,14 @@ end. Push/pop saves the positional library-search setting. The output kind
 and GNU's history of having seen `-shared` survive a pop.
 [GNU ld option handling](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/lexsup.c#L1242-L1381) · [GNU library search](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/ldfile.c#L594-L598) · [LLD option handling](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp)
 
-### A Kani counterexample
+### An output-mode counterexample
 
-At `87859aa0be`, Kani selected GNU `-r -no-pie`. Bald correctly switched
+At `87859aa0be`, the model selected GNU `-r -no-pie`. Bald correctly switched
 back to executable output but searched for the next library dynamically.
 With both providers on disk, GNU ld linked in the archive and its executable
 returned 23. Bald recorded a dependency on `libchoice.so` and returned 37.
 The fix switches subsequent operands to archive search at GNU `-r`; a
-later `-Bdynamic` can still change that setting. To replay at that commit:
-
-```sh
-cargo kani --tests -p bald-args-parse-a --harness gnu_library_search_after_mode_sequence -Z concrete-playback --concrete-playback print
-```
+later `-Bdynamic` can still change that setting.
 
 ### Coverage and reproduction
 
@@ -159,8 +156,7 @@ leading dashes. The spelling checks cover selection of output kind or library
 provider. They do not exercise target-specific meanings such as constructor
 handling under GNU `-Ur`.
 
-On x86-64 Linux with GNU binutils, LLD, the glibc interpreter and Kani
-0.68.0, run:
+On x86-64 Linux with GNU binutils, LLD and the glibc interpreter, run the following.
 
 ```sh
 python3 scripts/verify-elf-link-modes.py
@@ -168,7 +164,7 @@ python3 scripts/verify-elf-unresolved-options.py
 python3 scripts/verify-elf-input-scopes.py
 ```
 
-Each runner accepts `--linker PATH` for complete links only. The mode runner's
+Each runner accepts `--linker PATH` to use an existing binary. The mode runner's
 2,616 links cover every sequence of up to three canonical switches, operand
 placement around `-r` and nested scopes, the spellings above, and the GNU
 restriction on a selected DSO after a leading static request. It checks ELF
@@ -183,7 +179,7 @@ files, general linker scripts and other object formats are outside this family.
 
 The same x86-64 PIE request has different loader-visible results under GNU ld and LLD. With two `PT_LOAD` segments starting at zero and 4096, both emit `ET_DYN`. With both loads moved up by `0x400000`, GNU ld emits `ET_EXEC` and pinned LLD still emits `ET_DYN`. A shared object remains `ET_DYN` at either base. Cancelling PIE yields `ET_EXEC` at either base. The link survey reads the addresses as well as the file type and exercises both orders of PIE selection. The named and explicitly selected Bald drivers use the same expectations as their respective references. Automatic selection uses the LLD expectations.
 
-The production header-writer test also supplies zero-address non-load records and a zero-address load *after* a nonzero load. It covers nine ordered pairs of records, four output-mode and driver combinations, and four target encodings (x86, x86-64, big-endian Arm and s390x). Replacing the minimum load address with the first load address in a disposable build failed this test. The Kani output-mode proof covers the parser transition. These 144 writer cases and 56 fixed-address links check the emitted file type.
+The production header-writer test also supplies zero-address non-load records and a zero-address load *after* a nonzero load. It covers nine ordered pairs of records, four output-mode and driver combinations, and four target encodings (x86, x86-64, big-endian Arm and s390x). Replacing the minimum load address with the first load address in a disposable build failed this test. The original output-mode proof covered the parser transition. These 144 writer cases and 56 fixed-address links check the emitted file type.
 
 ```sh
 cargo test --locked -p bald-output-patch --test output_machine
@@ -217,10 +213,10 @@ an error for a missing symbol in an input shared library. Reversing the two
 options also requires an error for a missing symbol in a regular object.
 
 Run `python3 scripts/verify-elf-unresolved-options.py` on x86-64 Linux
-with the repository Rust toolchain, Kani 0.68.0, GNU `as`, `ld.bfd` and
-`ld.lld` on PATH. Use `--linker PATH` to run only the complete links.
+with the repository Rust toolchain, GNU `as`, `ld.bfd` and
+`ld.lld` on PATH. Use `--linker PATH` to use an existing binary.
 
-Kani checks the production default, then chooses an arbitrary typed object
+The original model checks the production default, then chooses an arbitrary typed object
 policy, shared-library preference and next option. Each transition must
 preserve the other source's preference or update both as the table specifies.
 It also checks the effective `-z defs` bit and the mode passed to symbol binding.
@@ -254,7 +250,7 @@ The same missing symbol in an input shared library is permitted. Bald formerly
 rejected both. The policy-setter proof passed on that implementation because
 the discrepancy arose when the parser finalized the settings.
 
-Kani checks finalization after leaving shared mode for both executable and
+The original model checks finalization after leaving shared mode for both executable and
 PIE output. A second finalization proof checks both production diagnostic
 predicates for all four output kinds, including relocatable links, which
 defer these references. A cover exercises the case with an explicit object
@@ -288,7 +284,7 @@ line order. LLD rejects this option at argument parsing.
 For example, suppose `both.so` exports `a` and `b`, and `entry.o` needs
 neither. Under `--as-needed` GNU drops the library. With
 `--require-defined=a --require-defined=b`, GNU reports first `b`, then `a`.
-Kani selected these two different missing names at commit `ecbca49080`.
+the model selected these two different missing names at commit `ecbca49080`.
 Bald's dependency checker reported only `a`.
 
 Native testing found a separate publication error. Adding `--noinhibit-exec`
@@ -314,7 +310,7 @@ Native checks also exercise the ELF header anchor. GNU can emit an automatic
 An explicit script assignment or `--defsym` can satisfy it. The checker
 examines the symbol in the forced output both with and without mapped headers.
 
-On x86-64 Linux with Kani, GNU binutils, ELF LLD and glibc, run
+On x86-64 Linux with GNU binutils, ELF LLD and glibc, run
 
 ```sh
 python3 scripts/verify-elf-required-symbols.py
@@ -359,15 +355,10 @@ an explicit `--noinhibit-exec` keeps that output (GNU ld 2.44:
 `-w --fatal-warnings --noinhibit-exec` exit 0).
 [GNU ld option handling](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/blob/binutils-2_44/ld/lexsup.c#L1135-L1180) · [LLD recoverable errors](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L83-L90) · [LLD warning controls](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L656-L661)
 
-At `aa9b687a7b` Kani chose the first row from nine ordered pairs. The original
+At `aa9b687a7b` the model chose the first row from nine ordered pairs. The original
 Bald executable printed an error on the same input for which GNU ld printed a
 warning. Checking the second row also exposed an output difference: Bald in LLD
 mode exited 1 and left no file, while LLVM LLD exited 0 and wrote the image.
-To replay the original failing assertion at that commit:
-
-```sh
-cargo kani --tests -p bald-args-parse-a --harness gnu_unresolved_severity_pair -Z concrete-playback --concrete-playback print
-```
 
 [LinkContract](../verification/aeneas/LinkContract.lean) covers any run of the six switches
 in both drivers, through ordinary-reference diagnostic classification and the
@@ -456,15 +447,11 @@ A [plain test](../crates/bald-args-z-switches/tests/pairs.rs) checks the stored 
 
 It holds for any earlier options and any number of keywords. Each keyword changes exactly its own setting, and the last one of a pair counts. Either RELRO spelling also records an explicit RELRO request. The [paired-option inventory](cli-backend-contracts.md#elf-loader-flags-and-paired--z-requests) identifies which upstream switches the common keyword handler owns. The executable check below follows the COPY pair into an actual relocation.
 
-**Counterexample before the fix.** Kani chose pair 1 (zero-based), positive
+**Counterexample before the fix.** the model chose pair 1 (zero-based), positive
 spelling, with the prior COPY setting disabled. It failed the state assertion.
 A second counterexample failed the recognition assertion for the same keyword.
 The failing proof is committed at `48c77af783` with the original production
-code. This command prints the solver's inputs at that revision. The harness has since been replaced by the Lean proof.
-
-```sh
-cargo kani --tests -p bald-args-values --harness lld_z_pair_transition -Z concrete-playback --concrete-playback print
-```
+code. The harness has since been replaced by the Lean proof.
 
 A regular object reads a variable in a DSO using x86-64 RIP-relative
 addressing. With `-z nocopyreloc -z copyreloc`, LLD emits a COPY relocation
@@ -472,25 +459,19 @@ in the executable. Bald used to warn about the second keyword, retain the
 first setting, and reject the link. With the fix, Linux runs the executable
 and reads the DSO's initial value through the copy.
 
-Run `python3 scripts/verify-elf-z-pairs.py` on x86-64 Linux with the same
-Kani toolchain, GNU `as` and `readelf`, GNU ld, LLD, and the glibc
-interpreter at `/lib64/ld-linux-x86-64.so.2`. It runs both proofs and
-checks every sequence of zero, one, or two COPY keywords on Bald and LLVM
+Run `python3 scripts/verify-elf-z-pairs.py` on x86-64 Linux with GNU `as` and `readelf`, GNU ld, LLD, and the glibc
+interpreter at `/lib64/ld-linux-x86-64.so.2`. It checks every sequence of zero, one, or two COPY keywords on Bald and LLVM
 LLD. It also checks that GNU ld and Bald's GNU mode diagnose the LLD-only
-positive spelling. The reference LLD is selected by the repository’s toolchain. `--linker PATH` runs only the executable cases.
+positive spelling. The reference LLD is selected by the repository’s toolchain. `--linker PATH` uses an existing binary.
 
 A further 192 links cross the REL/RELA, dynamic weak-symbol and start/stop GC pairs. Each driver sees all eight final policies in all six orders, both directly and after an opposite request for each policy. Live code references a linker set, one of its members, an undefined weak symbol and a pointer with an addend. The image checks cover the retained set bytes, the weak import and its GOT relocation, and the local pointer’s relocation location and addend. Pinned LLD writes both x86-64 encodings. Bald writes RELA and diagnoses an explicit final REL request as unsupported. All 48 such Bald invocations must produce that single diagnostic and leave no image. A superseding RELA request must succeed. A scratch wrapper that reversed the final start/stop collection switch failed the retained-byte assertion.
 
 ## LLD dynamic relocation packing
 
 With `--pack-dyn-relocs=unknown --pack-dyn-relocs=none`, LLD links a shared
-object using ordinary relocations. Bald used to stop at `unknown`. Kani chose
-this pair from 49 ordered pairs before it was tried on either linker. Replay
-the failing acceptance assertion at commit `ce033f041d` with:
-
-```sh
-cargo kani --lib -p bald-args-parse-b --harness lld_relocation_packing_acceptance -Z concrete-playback --concrete-playback print
-```
+object using ordinary relocations. Bald used to stop at `unknown`. The model chose
+this pair from 49 ordered pairs before it was tried on either linker. The failing
+assertion was recorded in `ce033f041d`.
 
 Two independent choices determine what LLD emits. The last
 `-z pack-relative-relocs` or `-z nopack-relative-relocs` selects whether the
@@ -501,7 +482,7 @@ in that position fails the link. Turning the override off can therefore
 expose a previously masked error. See
 [LLD 22.1.8 Driver.cpp](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L1914-L1921).
 
-The Kani base and transition harnesses call Bald's production format setter,
+The original base and transition harnesses call Bald's production format setter,
 `-z` keyword handler and packing resolver. They check the stored choice even
 while masked, including which invalid value is reported, and all three output
 settings (RELR, Android, glibc). The initial state and one step from every
@@ -510,7 +491,7 @@ the four supported modes, two representative invalid strings and both
 switches. Argument tokenization and relocation encoding are outside the proof.
 
 Run `python3 scripts/verify-elf-relocation-packing.py` on x86-64 Linux with
-Kani, GNU as and LLVM LLD on PATH. It runs the proofs and links a shared object
+GNU as and LLVM LLD on PATH. It links a shared object
 with both a local pointer and a preemptible symbol reference. For each driver
 it checks all 400 sequences of up to three choices (four modes, one invalid
 value and both switches), exercising both long-option spellings and a missing
@@ -525,14 +506,9 @@ last of `--allow-multiple-definition` and `--no-allow-multiple-definition`
 allows them. The default rejects duplicate strong definitions.
 [LLD 22.1.8 readConfigs](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L1357-L1360)
 
-At `57945af61f`, the nine ordered pairs of these options were presented to
-Kani. It chose `-z muldefs --no-allow-multiple-definition`. On a real link
+At `57945af61f`, the nine ordered pairs of these options were tested and the model selected `-z muldefs --no-allow-multiple-definition`. On a real link
 Bald reported `duplicate symbol: selected`. LLD accepted the same objects
-and ran the first definition. To reproduce the failing assertion at that commit:
-
-```sh
-cargo kani --tests -p bald-args-common --harness lld_multiple_definitions_pairs -Z concrete-playback --concrete-playback print
-```
+and ran the first definition.
 
 The default and transition proofs now check the production option state, its
 effective permission, and whether a future long option can revoke that
@@ -544,8 +520,7 @@ symbol index and whether a duplicate needs reporting. The CLI-to-resolver
 wiring and the emitted executable are exercised by complete links.
 
 Run `python3 scripts/verify-elf-multiple-definitions.py` on x86-64 Linux with
-Kani, GNU as, LLVM LLD and an executable temporary directory. It runs the two
-option harnesses and 640 links: 40 option sequences of length zero through three,
+GNU as, LLVM LLD and an executable temporary directory. It checks 640 links across 40 option sequences of length zero through three,
 four pairs of strong/weak providers, both input orders, on Bald and LLD.
 Each accepted image must execute the correct provider. Rejections must name
 both providers and leave the output path absent. Use `--linker PATH` for just
@@ -559,7 +534,7 @@ extraction. Either opener enters a group. Closing a group can leave extraction
 lazy. For example, `--start-lib a.o --end-group b.o --end-lib c.o` makes both
 `a.o` and `b.o` lazy. Only `a.o` belongs to the group, and `c.o` is eager.
 At `c452e3a6b6`, Bald rejected the first `--end-group`. LLVM LLD 22 accepted
-the same link. Given a symbolic choice between the two openers, Kani selected
+the same link. Given a symbolic choice between the two openers, the model selected
 `--start-lib` as the counterexample for the old group-close check. GNU ld
 permits nested explicit groups and rejects a close outside a group.
 [LLVM ELF Driver.cpp, createFiles](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp#L2173-L2208)
@@ -572,8 +547,8 @@ including the first-error rule and exhaustion of either 32-bit counter.
 The ordinal and depth checks cover one step from any representable reachable
 state, which extends the result to finite histories starting at the defaults.
 
-Run `python3 scripts/verify-elf-input-brackets.py` on x86-64 Linux with Kani,
-GNU as and LLVM LLD on PATH. It runs the three proofs and compares 341 command
+Run `python3 scripts/verify-elf-input-brackets.py` on x86-64 Linux with
+GNU as and LLVM LLD on PATH. It compares 341 command
 lines of up to four bracket options with LLVM LLD, including the short group
 spellings `-(` and `-)`. A distinct unreferenced object after each option
 makes lazy extraction visible in the output symbol table. Rejected commands
@@ -599,7 +574,7 @@ and the short addresses retained for linker scripts.
 A second property supplies two bad short operands, then a named override
 and an optional short repair. It checks the first surviving error for every
 ordered pair of sections. Clearing all pending errors
-on a repair made this assertion fail in Kani.
+on a repair made the bounded check fail.
 
 GNU ld also saturates hexadecimal magnitudes above 64 bits to `UINT64_MAX`,
 including with a minus sign. An in-range negative magnitude wraps modulo
@@ -607,9 +582,9 @@ including with a minus sign. An in-range negative magnitude wraps modulo
 and LLD's unsigned, range-checked grammar. It checks six boundary spellings
 across both frontends, including a padded maximum, a negative maximum and
 trailing junk after overflow. The old parser
-fails the Kani assertion for `10000000000000000` in GNU mode.
+fails the original assertion for `10000000000000000` in GNU mode.
 
-Run `python3 scripts/verify-elf-section-starts.py` on x86-64 Linux with Kani,
+Run `python3 scripts/verify-elf-section-starts.py` on x86-64 Linux with
 GNU as, GNU ld and LLVM LLD on PATH. The executable links compare the emitted
 addresses of `.text`, `.data`, `.bss` and `.extra`, or the first offending
 operand and absence of output. Relocatable links exercise boundary addresses
@@ -636,9 +611,9 @@ explicit jobs. Full links exercise both option orders and verify that a later
 worker selection replaces the fallback. These checks cover option resolution;
 actual ThinLTO execution is outside their scope.
 
-Run `python3 scripts/verify-elf-cli-selections.py` with Kani, GNU as, GNU ld
+Run `python3 scripts/verify-elf-cli-selections.py` with GNU as, GNU ld
 and LLVM LLD on PATH. It reads the build-ID note in linked ELF files and
-compares exit status and diagnostics against each frontend. Pass `--linker PATH` to run only the executable checks.
+compares exit status and diagnostics against each frontend. Pass `--linker PATH` to use an existing binary.
 
 ## Extending coverage
 

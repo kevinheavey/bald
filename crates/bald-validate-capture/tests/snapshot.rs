@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", not(kani)))]
+#![cfg(target_os = "linux")]
 #![forbid(unsafe_code)]
 
 use bald_validate_capture::{Record, replay};

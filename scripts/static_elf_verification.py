@@ -1,12 +1,8 @@
 """Shared setup and ELF image checks for the static x86-64 verification families."""
 
-from contextlib import nullcontext
 import json
-import os
 from pathlib import Path
-import re
 import subprocess
-from tempfile import TemporaryDirectory
 
 from elf_facts import Elf
 from elf_verify import Checker
@@ -72,69 +68,6 @@ def static_image(path, layout):
         load = checks.load_of(s)
         require(load is not None and load["flags"] == flags, f"wrong load permissions for {s['name']}")
     return elf, text, data
-
-
-def kani_environment(env=None):
-    # Kani 0.68 expands assert! with a trailing semicolon in const expressions.
-    # Keep that warning visible in crates with warnings = "deny".
-    env = dict(os.environ if env is None else env)
-    flag = "--force-warn=semicolon-in-expressions-from-non-local-macros"
-    key, separator = ("CARGO_ENCODED_RUSTFLAGS", "\x1f") if "CARGO_ENCODED_RUSTFLAGS" in env else ("RUSTFLAGS", " ")
-    existing = env.get(key, "")
-    if flag not in existing.split(separator):
-        env[key] = separator.join(filter(None, (existing, flag)))
-    return env
-
-
-def check_named_covers(report, count, covers):
-    verification = report["verification_results"]
-    summary = verification["summary"]
-    results = verification["results"]
-    names = {result["harness_id"] for result in results}
-    require(summary["status"] == "completed" and summary["failed"] == 0
-            and summary["total_harnesses"] == summary["executed"] == summary["successful"] == count
-            and len(names) == len(results) == count
-            and all(result["status"] == "Success" and result["checks"] for result in results),
-            "incomplete Kani result export")
-    satisfied = [check["description"] for result in results for check in result["checks"]
-                 if check["category"] == "cover" and check["status"] == "Satisfied"]
-    for cover in covers:
-        require(any(cover in description for description in satisfied),
-                f"Kani did not establish reachability for {cover}")
-
-
-def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target="--tests", extra_args=(),
-                            cbmc_args=(), env=None, jobs=None):
-    args = ["cargo", "kani", *extra_args, target, "-p", package]
-    for harness in harnesses:
-        args.extend(("--harness", harness))
-    if cbmc_args or jobs:
-        args.extend(("-Z", "unstable-options"))
-    with TemporaryDirectory() if jobs else nullcontext() as directory:
-        if jobs:
-            # Kani requires terse output for parallel checks. The JSON export
-            # retains the individual witness descriptions omitted from stdout.
-            path = Path(directory) / "results.json"
-            args.extend(("--jobs", str(jobs), "--output-format=terse", "--export-json", str(path)))
-        if cbmc_args:
-            args.extend(("--cbmc-args", *cbmc_args))
-        proof = subprocess.run(args, cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, env=kani_environment(env))
-        print(proof.stdout, end="", flush=True)
-        proof.check_returncode()
-        if jobs:
-            require(path.is_file(), "missing Kani result export")
-            report = json.loads(path.read_text())
-    # Kani 0.68 can print a success summary from a partial CBMC result after resource exhaustion.
-    summary = re.search(r"Complete - (\d+) successfully verified harnesses, 0 failures, (\d+) total", proof.stdout)
-    require("out of memory" not in proof.stdout.lower() and summary and int(summary[1]) > 0
-            and summary[1] == summary[2] and (not harnesses or int(summary[1]) == len(harnesses)),
-            "incomplete Kani verification")
-    if jobs:
-        return check_named_covers(report, int(summary[1]), covers)
-    for cover in covers:
-        require(any(cover in check and "Status: SATISFIED" in check for check in proof.stdout.split("\nCheck ")),
-                f"Kani did not establish reachability for {cover}")
 
 
 def build_linker(package="bald-elf"):

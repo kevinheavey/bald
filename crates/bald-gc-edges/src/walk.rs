@@ -84,27 +84,3 @@ fn expand<N, S: Stack<N>, M>(work: &mut Work<S, M>, edges: &mut impl Edges<N, Wo
     }
     Some(())
 }
-
-#[cfg(kani)]
-pub mod bounded {
-    use super::Stack;
-    // This instance has exactly three nodes. Indexing the bounded stack
-    // also checks that at most three pending sections can coexist.
-    #[derive(Default)]
-    pub struct Three {
-        nodes: [usize; 3],
-        len: usize,
-    }
-
-    impl Stack<usize> for Three {
-        fn push(&mut self, node: usize) {
-            self.nodes[self.len] = node;
-            self.len += 1;
-        }
-
-        fn pop(&mut self) -> Option<usize> {
-            self.len = self.len.checked_sub(1)?;
-            Some(self.nodes[self.len])
-        }
-    }
-}

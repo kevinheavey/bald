@@ -1,6 +1,6 @@
 # Relative prefix and stable order in the replacement linker
 
-[The Rust checks](relr-mixed-kani.md) exercise the count predicate on
+[The Rust checks](relr-mixed-replay.md) exercise the count predicate on
 a single row and replay a multi-row sort. The [general theorem](../verification/RelrOrderMirProof.lean)
 covers the entire ordered table, including duplicate records and empty
 inputs. It uses the documented stable-sort contract and proves the split

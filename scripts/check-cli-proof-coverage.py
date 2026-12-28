@@ -13,8 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "clanker-docs/cli-proof-coverage.md"
 NATIVE = ROOT / "crates/bald-driver-options/tests/data"
 LINK = re.compile(r"\[([\w.-]+)\]\(\.\./([\w./-]+)\)")
-# Allow an explanatory line comment between the proof and its unwind attribute.
-PROOF = re.compile(r"^\s*#\[kani::proof\]\s*(?:(?:#\[[^\n]+\]|//[^\n]*)\s*)*fn\s+(\w+)\s*\(", re.MULTILINE)
 
 
 def inventories():
@@ -25,9 +23,7 @@ def inventories():
 
 
 @cache
-def functions(path, proof):
-    if proof:
-        return set(PROOF.findall(path.read_text()))
+def survey_functions(path):
     return {node.name for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef)}
 
 
@@ -95,14 +91,13 @@ def check_link(cell, proof):
         raise ValueError(f"expected a linked function, got {cell!r}")
     name, relative = match.groups()
     path = (ROOT / relative).resolve()
-    if proof and path.suffix == ".lean":
+    if proof:
         check_lean(path, name)
         return
-    directory = ROOT / ("crates" if proof else "scripts")
-    if not path.is_relative_to(directory) or path.suffix != (".rs" if proof else ".py"):
-        raise ValueError(f"unexpected evidence path {relative}")
-    if name not in functions(path, proof):
-        raise ValueError(f"missing {'Kani proof' if proof else 'survey function'} {name} in {relative}")
+    if not path.is_relative_to(ROOT / "scripts") or path.suffix != ".py":
+        raise ValueError(f"unexpected survey path {relative}")
+    if name not in survey_functions(path):
+        raise ValueError(f"missing survey function {name} in {relative}")
 
 
 def audit():

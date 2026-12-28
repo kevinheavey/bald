@@ -97,13 +97,12 @@ timing differences measure run-to-run variation.
 
 ## Reproduction
 
-Use the pinned Rust toolchain, Kani 0.68.0 and a built checkout of the [Aeneas
+Use the pinned Rust toolchain and a built checkout of the [Aeneas
 fork](aeneas.md) in `$AENEAS`. The executable check requires
 x86-64 Linux, GCC and an executable temporary directory.
 
 ```sh
 python3 scripts/check-crates-aeneas.py "$AENEAS" input-patch-compare
-python3 scripts/kani.py bald-fast-relink-commit
 cargo test --locked -p bald-fast-relink-commit --lib every_transition
 cargo test --locked -p bald --test incremental_relinks fixed_layout_edits_match_fresh_links
 ```

@@ -1,7 +1,6 @@
 //! Compare every loader visit and every payload byte to a fresh map.
 //! The incremental path reopens the actual bytes committed by the prior
 //! edit. Only the full-link path supports ELF32 and big-endian output.
-#![cfg(not(kani))]
 
 pub mod support;
 

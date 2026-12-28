@@ -7,7 +7,6 @@ filesystem that supports in-place executable edits.
 """
 
 import argparse
-import csv
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -117,11 +116,8 @@ CASES = (
 )
 
 
-# The original native checks still run for both deleted Kani cases and
-# the RELR properties now checked in Lean.
-DELETED = {"X03", "X06", "X07", "X08", "X09", "X12", "X14", "X15", "X16", "X18", "X19"}
-MIGRATED = {"X01", "X02", "X04", "X05", "X10", "X11", "X13", "X17", "X20", "X21"}
-OUTLIVED = {
+# Keep the original native package coverage even if every case for a package is accidentally dropped.
+EXPECTED_PACKAGES = {
     "bald-output-dyn-relocs", "bald-layout-settle", "bald-pauth-relr",
     "bald-dynamic", "bald-elf-incr-endbr", "bald-relr-collect", "bald-elf-replace-relr",
     "bald-veneer-islands", "bald-gc-closure", "bald-output-patch",
@@ -129,33 +125,10 @@ OUTLIVED = {
 }
 
 
-def original_packages(root):
-    # A proof can exercise production code in a different package (e.g. X07).
-    # The historical timing table is not the source of catalog membership.
-    # These were deleted with Kani proofs that used include! or that kept
-    # their crates over the size limit; their native replays remain
-    # (X14–X16's closure replay moved to bald-gc-closure).
-    required = {f"X{i:02}" for i in range(1, 22)} - DELETED - MIGRATED
-    packages = set()
-    with (root / "scripts/kani-compositions.tsv").open(newline="") as stream:
-        for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE):
-            name = row.get("case")
-            if name in required:
-                match = re.match(r"crates/(bald-[\w-]+)/", row.get("proof") or "")
-                if not match:
-                    raise ValueError(f"{name}: missing proof package")
-                packages.add(match[1])
-                required.remove(name)
-    if required:
-        raise ValueError(f"Missing original compositions: {sorted(required)}")
-    return packages
-
-
 def validate(root, cases=CASES):
-    packages = original_packages(root) | OUTLIVED
     catalog = {case.package for case in CASES}
-    if packages != catalog:
-        raise ValueError(f"Native packages differ from X01–X21: {sorted(packages ^ catalog)}")
+    if catalog != EXPECTED_PACKAGES:
+        raise ValueError(f"Native packages differ from X01–X21: {sorted(EXPECTED_PACKAGES ^ catalog)}")
     for case in cases:
         package = case.package
         witness = (root / case.witness if case.witness.endswith(".py")

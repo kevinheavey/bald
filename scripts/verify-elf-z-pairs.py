@@ -121,7 +121,7 @@ def check_interactions(work, driver, reference):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="check complete links only, using this bald-elf binary")
+    parser.add_argument("--linker", type=Path, help="use this existing bald-elf binary")
     supplied = parser.parse_args().linker
     references = {"ld.lld": reference_lld("ld.lld"), "ld.bfd": shutil.which("ld.bfd")}
     require(references["ld.bfd"], "ld.bfd must be on PATH")

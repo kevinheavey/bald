@@ -393,5 +393,5 @@ mod tests {
     }
 }
 
-#[cfg(all(test, not(kani)))]
+#[cfg(test)]
 mod lookup;

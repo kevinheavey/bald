@@ -14,7 +14,7 @@ enum Category {
     Irelative,
 }
 
-#[cfg(any(test, kani))]
+#[cfg(test)]
 const CATEGORIES: [Category; 4] = [Category::Relative, Category::Ordinary, Category::Ifunc, Category::Irelative];
 
 struct Order<'a> {

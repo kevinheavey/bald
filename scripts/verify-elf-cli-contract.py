@@ -262,7 +262,7 @@ def check_script_search(root, driver, name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="run the complete links only with this bald-elf")
+    parser.add_argument("--linker", type=Path, help="use this existing bald-elf binary")
     linker = parser.parse_args().linker
     if linker is None:
         linker = build_linker()

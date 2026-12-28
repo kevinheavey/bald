@@ -21,7 +21,7 @@ class Candidate(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / "candidate.json"
-        env = patch.dict(os.environ, GITHUB_SHA="sha", GITHUB_RUN_ID="12", GITHUB_RUN_ATTEMPT="1", VALIDATION_JOB="success")
+        env = patch.dict(os.environ, GITHUB_REPOSITORY="owner/project", GITHUB_SHA="sha", GITHUB_RUN_ID="12", GITHUB_RUN_ATTEMPT="1", VALIDATION_JOB="success")
         env.start()
         self.addCleanup(env.stop)
         self.manifest = dict(revision="sha", binaries={"bald-elf": "abc"}, attempt="1", run="12")
@@ -79,9 +79,9 @@ class Candidate(unittest.TestCase):
             self.assertFalse(self.record(proof=status)[0])
 
     def test_collect_one_attempt_and_reject_incomplete_pages(self):
-        run = dict(head_sha="sha", path=".github/workflows/kani.yml", event="schedule",
-                   run_attempt=3, status="completed", conclusion="cancelled")
-        page = dict(jobs=[dict(name="plan", conclusion="success")], total_count=1)
+        run = dict(head_sha="sha", path=".github/workflows/lean-proofs.yml", event="schedule",
+                   head_repository=dict(full_name="owner/project"), run_attempt=3, status="completed", conclusion="cancelled")
+        page = dict(jobs=[dict(name="audit", conclusion="success")], total_count=1)
         with patch.dict(os.environ, GITHUB_REPOSITORY="owner/project"):
             with patch.object(candidate, "output", side_effect=map(json.dumps, [run, page])) as command:
                 self.assertEqual(candidate.proofs("42", "sha")["result"], "cancelled")
@@ -93,26 +93,30 @@ class Candidate(unittest.TestCase):
 
     def test_reject_carried_over_jobs(self):
         run = dict(run_attempt=2, run_started_at="2026-01-01T02:00:00Z", conclusion="success")
-        page = dict(jobs=[dict(name="plan", conclusion="success", started_at="2026-01-01T01:00:00Z")], total_count=1)
+        page = dict(jobs=[dict(name="audit", conclusion="success", started_at="2026-01-01T01:00:00Z")], total_count=1)
         with patch.dict(os.environ, GITHUB_REPOSITORY="owner/project"), \
                 patch.object(candidate, "output", side_effect=map(json.dumps, [run, page])):
             with self.assertRaisesRegex(ValueError, "partial rerun"):
                 candidate.run_jobs("42")
 
-    def test_proof_scope_and_shards(self):
-        run = dict(head_sha="sha", path=".github/workflows/kani.yml", event="workflow_dispatch",
-                   status="completed", conclusion="success")
-        jobs = {"plan": "success", "crates (1)": "success"}
-        for change in (dict(head_sha="stale"), dict(path="smoke.yml"), dict(event="push")):
+    def test_require_each_lean_suite_on_the_same_revision(self):
+        run = dict(head_sha="sha", path=".github/workflows/lean-proofs.yml", event="workflow_dispatch",
+                   head_repository=dict(full_name="owner/project"), status="completed", conclusion="success")
+        jobs = dict.fromkeys(candidate.THEOREM_JOBS, "success")
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertEqual(candidate.proof_result("sha", run | dict(event=event), jobs), "success")
+        for change in (dict(head_sha="stale"), dict(path="smoke.yml"), dict(event="push"),
+                       dict(event="pull_request"), dict(head_repository=dict(full_name="other/project"))):
             self.assertEqual(candidate.proof_result("sha", run | change, jobs), "ineligible")
         for status in ("cancelled", "failure"):
             self.assertEqual(candidate.proof_result("sha", run | dict(conclusion=status), jobs), status)
-        plan = dict(include=[dict(kind="crates", index=index) for index in (1, 2)])
-        with patch.object(candidate, "output", return_value=json.dumps(plan)):
-            self.assertEqual(candidate.proof_result("sha", run, jobs), "missing")
-            for status in ("skipped", "cancelled", "success"):
-                jobs["crates (2)"] = status
-                self.assertEqual(candidate.proof_result("sha", run, jobs), status)
+        self.assertEqual(candidate.proof_result("sha", run | dict(status="in_progress"), jobs), "pending")
+        for name in jobs:
+            incomplete = jobs.copy()
+            del incomplete[name]
+            self.assertEqual(candidate.proof_result("sha", run, incomplete), "missing")
+            for status in ("skipped", "cancelled", "failure"):
+                self.assertEqual(candidate.proof_result("sha", run, jobs | {name: status}), status)
 
 
 class StandaloneAcceptance(unittest.TestCase):
@@ -124,9 +128,9 @@ class StandaloneAcceptance(unittest.TestCase):
         self.linux = dict(id=12, run_attempt=2, head_sha="tested", path=".github/workflows/deep-validation.yml",
                           head_repository=dict(full_name="owner/project"), head_branch="main", event="workflow_dispatch",
                           status="completed", conclusion="success")
-        self.kani = self.linux | dict(id=22, path=".github/workflows/kani.yml")
+        self.lean = self.linux | dict(id=22, path=".github/workflows/lean-proofs.yml")
         self.jobs = dict.fromkeys(acceptance.LINUX_JOBS, "success")
-        self.shards = dict.fromkeys(("plan", *acceptance.THEOREM_JOBS, "crates (1)"), "success")
+        self.proof_jobs = dict.fromkeys(candidate.THEOREM_JOBS, "success")
         identity = dict(revision="tested", run="12", attempt="2")
         self.manifest = identity | dict(binaries=dict.fromkeys(candidate.BINARIES, "a"*64),
                                         lto_helper="b"*64, tools=dict.fromkeys(candidate.TOOLS, "version"))
@@ -140,11 +144,10 @@ class StandaloneAcceptance(unittest.TestCase):
         self.report["manifest_sha256"] = hashlib.sha256(raw).hexdigest()
 
     def join(self):
-        lookups = [(self.linux, self.jobs), (self.kani, self.shards)]
+        lookups = [(self.linux, self.jobs), (self.lean, self.proof_jobs)]
         with patch.object(acceptance.candidate, "run_jobs", side_effect=lookups), \
-                patch.object(acceptance, "linux_report", return_value=(self.report, dict(id=123))), \
-                patch.object(acceptance.candidate, "output", return_value='{"include":[{"kind":"crates","index":1}]}'):
-            return acceptance.accept("12", "22", "tested")
+                patch.object(acceptance, "linux_report", return_value=(self.report, dict(id=123))):
+            return acceptance.accept("12", "22")
 
     def test_accepted_revision_is_the_tested_revision(self):
         result = self.join()
@@ -152,13 +155,14 @@ class StandaloneAcceptance(unittest.TestCase):
         self.assertEqual(result["revision"], "tested")
         self.assertEqual(result["verification"]["revision"], "verifier")
         self.assertEqual(result["proofs"]["run"], "22")
+        self.assertEqual(result["proofs"]["revision"], "tested")
         self.assertEqual(result["linux_artifact"]["id"], 123)
 
     def test_required_theorem_jobs_exist(self):
-        workflow = (Path(__file__).parents[1] / ".github/workflows/kani.yml").read_text()
+        workflow = (Path(__file__).parents[1] / ".github/workflows/lean-proofs.yml").read_text()
         job = workflow.split("\n  relr-theorem:\n", 1)[1]
         suites = re.search(r"^        suite: \[(.*)\]$", job, re.M)[1].split(", ")
-        self.assertEqual(acceptance.THEOREM_JOBS, tuple(f"relr-theorem ({suite})" for suite in suites))
+        self.assertEqual(candidate.THEOREM_JOBS, tuple(f"relr-theorem ({suite})" for suite in suites))
 
     def test_required_linux_jobs_exist(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/deep-validation.yml").read_text()
@@ -170,8 +174,8 @@ class StandaloneAcceptance(unittest.TestCase):
             (self.linux, [dict(head_sha="other"), dict(path="other"), dict(head_branch="other"),
                           dict(run_attempt=3), dict(id=33), dict(conclusion="failure")]),
             (self.jobs, [{"histories-pe": "skipped"}]),
-            (self.kani, [dict(event="push"), dict(head_sha="other"), dict(status="in_progress")]),
-            (self.shards, [{"crates (1)": "skipped"}, *({name: "failure"} for name in acceptance.THEOREM_JOBS)]),
+            (self.lean, [dict(event="push"), dict(head_sha="other"), dict(status="in_progress")]),
+            (self.proof_jobs, [{name: "failure"} for name in candidate.THEOREM_JOBS]),
             (self.report, [dict(validation_job="failure"), dict(candidate="missing"), dict(manifest_sha256="wrong")]),
             (self.report["profiles"], [dict(hosted="skipped")]),
             (self.manifest, [dict(attempt="1"), dict(revision="other")]),

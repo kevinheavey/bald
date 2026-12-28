@@ -368,8 +368,7 @@ pub struct CpuMask(CpuSet);
 #[cfg(target_os = "linux")]
 #[inline(always)]
 fn mask_cpus() -> std::ops::Range<usize> {
-    let width = if cfg!(all(kani, test)) { 6 } else { CpuSet::count() };
-    0..width
+    0..CpuSet::count()
 }
 
 /// The CPUs this process was started with, captured before bald first
@@ -469,8 +468,7 @@ impl CpuMask {
 
     fn count(&self) -> usize {
         // A fixed-size inner loop lets LLVM reuse each mask word across bit tests.
-        // Proofs can substitute a smaller, unaligned window of CPUs.
-        const WIDTH: usize = if cfg!(all(kani, test)) { 1 } else { std::ffi::c_ulong::BITS as usize };
+        const WIDTH: usize = std::ffi::c_ulong::BITS as usize;
         mask_cpus().step_by(WIDTH).map(|base| (0..WIDTH).filter(|&bit| self.contains(base + bit)).count()).sum()
     }
 

@@ -196,7 +196,7 @@ def fixed_load_base(work, driver, lld):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     binaries = parser.add_mutually_exclusive_group()
-    binaries.add_argument("--linker", type=Path, help="run complete links only, with this bald-elf")
+    binaries.add_argument("--linker", type=Path, help="use this existing bald-elf binary")
     binaries.add_argument("--bald", type=Path, help="also check explicit and automatic dispatch using the unified linker")
     args = parser.parse_args()
     supplied = args.bald or args.linker

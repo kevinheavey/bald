@@ -1,7 +1,6 @@
 //! Differential input to verification/RelrFileReplay.lean. Retain the
 //! complete image across attempts and expose the actual ordered queue
 //! before executing it. Every snapshot includes the obsolete tables.
-#![cfg(not(kani))]
 
 pub mod support;
 

@@ -2,7 +2,7 @@ name: PE/COFF relocation grid
 
 on:
   schedule:
-    - cron: '17 0 * * *' # 04:17 in Asia/Dubai, after the Kani harnesses start
+    - cron: '17 0 * * *' # 04:17 in Asia/Dubai, after the Lean image proofs start
   workflow_dispatch:
     inputs:
       arch:

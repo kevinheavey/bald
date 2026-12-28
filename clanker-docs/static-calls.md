@@ -52,7 +52,7 @@ replacement writer puts into a caller what the loader needs to reach the selecte
 Bald's symbol and RELA readers, definition selector and writer, for any number of definitions. The
 first strong definition wins, or else the first weak one, and two strong ones collide.
 [patch_slot](../verification/aeneas/LinkTargetPatch.lean) covers the lookup in a target table by symbol
-index. Until 2026-12 a Kani harness checked this for two providers and one caller in a small image.
+index.
 
 The native run exercises the cold linker. The proof is about the replacement writer. It does not
 prove the cold driver, its parser, its scheduling or equality of the two writers.
