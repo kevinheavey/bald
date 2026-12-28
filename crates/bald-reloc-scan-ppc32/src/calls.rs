@@ -12,12 +12,17 @@ use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashMap;
 
 /// The addend a branch relocation adds to its callee, or `None` for a
-/// relocation that is not a `bl`/`b`. PLTREL24's addend is r30's offset into
-/// `.got2`, not part of the destination.
+/// relocation that is not a `bl`/`b`.
 #[inline]
-pub fn branch_addend(rela: &Rela) -> Option<i64> {
+pub fn branch_addend(rela: &Rela, obj: &ObjectFile, lld: bool) -> Option<i64> {
     match rela.rtype() {
         R_PPC_REL24 | R_PPC_LOCAL24PC | R_PPC_REL14 | R_PPC_REL14_BRTAKEN | R_PPC_REL14_BRNTAKEN => Some(rela.r_addend),
+        // LLVM MC folds local labels into section addends. LLD clears
+        // only the .got2 selector there. For named symbols even the low
+        // bits can describe a .got2 offset after a partial link.
+        R_PPC_PLTREL24 if lld && obj.symbols.get(rela.sym() as usize)?.sym_type() == bald_elf_types::STT_SECTION => {
+            Some(rela.r_addend & !0x8000)
+        }
         R_PPC_PLTREL24 => Some(0),
         _ => None,
     }

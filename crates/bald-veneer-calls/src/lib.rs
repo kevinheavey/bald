@@ -290,7 +290,7 @@ pub fn file_calls(
                         {
                             continue;
                         }
-                        let Some(addend) = bald_reloc_scan_ppc32::calls::branch_addend(rela) else {
+                        let Some(addend) = bald_reloc_scan_ppc32::calls::branch_addend(rela, obj, layout.lld) else {
                             continue;
                         };
                         let sym = SymbolId::from_u32(rela.sym()).index();

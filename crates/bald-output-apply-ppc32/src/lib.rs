@@ -314,7 +314,7 @@ pub fn apply_section<'link>(
                 branch14(dst, off, rtype, v, distance < 0);
             }
             R_PPC_REL24 | R_PPC_LOCAL24PC | R_PPC_PLTREL24 => {
-                let a = branch_addend(rela).unwrap_or(a);
+                let a = branch_addend(rela, obj, layout.lld).unwrap_or(a);
                 // A weak function nobody defined has no destination: the
                 // call is guarded and never runs, so it branches to itself.
                 let target = calls.callee(file, obj, rela, s as u64);
