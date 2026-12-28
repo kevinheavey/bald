@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
 
-      - name: Compare initial, repeated and new count merges
+      - name: Check MSVC count identity, history and invalidation rules
         shell: python
         run: |
           import os, sys, subprocess as sp, struct, tempfile, ctypes
@@ -86,15 +86,44 @@ jobs:
               Path("main.c").write_text('__declspec(noinline) int branch(int n) {return n==1?0:1;} int main(int argc,char **argv){return branch(argc);}')
               if run('cl.exe','/nologo','/O2','/GL','/c','main.c'):continue
           
-              if run('link.exe','/nologo','/ltcg','/genprofile','/out:app.exe','main.obj'):continue
-              ss=None
-              pgcs={}
-              show('initial')
-              for i in range(4):
-                  if i in (0,2):
-                      run(str(Path('app.exe').absolute()))
-                      show('training')
-                  for command in (['/merge'],['/summary']):
-                      r=sp.run([tools/'pgomgr.exe',*command,'app.pgd'],env=env,stdout=sp.PIPE,stderr=sp.STDOUT)
-                      print('mgr',r.returncode,r.stdout[-500:])
-                      if command[0]=='/merge': show('merge'+str(i))
+          
+              if root!=old: continue
+              def cmd(*args):
+                  p=sp.run([tools/'pgomgr.exe',*args,'app.pgd'],env=env,stdout=sp.PIPE,stderr=sp.STDOUT)
+                  print("cmd",args,p.returncode,p.stdout.split(b'reserved.')[-1][:500])
+                  s=streams('app.pgd')
+                  print("history",len(s[12]),s[12][offset:].hex())
+              print('help',sp.check_output([tools/'pgomgr.exe','/?'],env=env,stderr=sp.STDOUT)[:2800]) if False else print('help',sp.run([tools/'pgomgr.exe','/?'],env=env,stdout=sp.PIPE,stderr=sp.STDOUT).stdout[:2800])
+              for name in ['app','ab', 'a','café 東京🍋.0123']:
+                  for p in Path('.').glob('*.pgc'):p.unlink()
+                  if run('link.exe','/nologo','/ltcg','/genprofile','/out:app.exe','/pgd:'+name+'.pgd','main.obj'):continue
+                  if name!='app':
+                      Path(name+'.pgd').replace('app.pgd')
+                  offset=len(streams('app.pgd')[12])
+                  print('starting',name,offset,streams('app.pgd')[12].hex())
+                  run(str(Path('app.exe').absolute()))
+                  f=next(Path('.').glob('*.pgc'))
+                  print("pgc",f.name,f.read_bytes()[:88].hex())
+                  cmd('/merge',f.name)
+                  if name!='app':continue
+                  orig=f.read_bytes()
+                  saved=Path('app.pgd').read_bytes()
+                  for i in [None,16,64,8,0]:
+                      Path('app.pgd').write_bytes(saved)
+                      d=bytearray(orig)
+                      if i!=None:d[i]^=0x11
+                      g=Path('app!7.pgc')
+                      g.write_bytes(d)
+                      print("mutate",i)
+                      cmd('/merge',g.name)
+                      g.unlink()
+                  Path('app.pgd').write_bytes(saved)
+                  cmd('/subtract',f.name)
+                  cmd('/merge',f.name)
+                  cmd('/clear')
+                  cmd('/merge:3',f.name)
+                  cmd('/merge',f.name)
+                  run(str(Path('app.exe').absolute()))
+                  cmd('/merge')
+                  cmd('/subtract',f.name)
+                  cmd('/merge')
