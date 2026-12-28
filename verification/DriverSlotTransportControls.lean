@@ -123,8 +123,8 @@ theorem rejected :
     have row : 0 < (Slots.source resolver (getElem resolver.atoms 0 bound)).relocs.size := by decide +kernel
     have bad : Slots.serves resolver {} (model.changes (report program)) (getElem resolver.atoms 0 bound) 0 =
         false := by
-      simp only [Slots.serves,Slots.addressed,Slots.reached,Slots.stands,
-        Std.HashSet.contains_empty,Std.HashMap.getElem?_empty]
+      change Slots.addressed resolver {} (resolver.link.key 0 2) = false
+      simp only [Slots.addressed,Slots.stands,Std.HashSet.contains_empty,Std.HashMap.getElem?_empty]
       kernel_rfl
     exact Bool.noConfusion (bad.symm.trans (ok _ (Array.getElem_mem bound) kept 0 row))
 

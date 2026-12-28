@@ -16,12 +16,11 @@ theorem live :
     word PC.first 1 = 6 ∧ word LinkShared.second 1 = 6 ∧
     header PC.own 1 = some (CoreLink.letters ".text",1,6) := by
   refine ⟨PC.crossFile.2.1,by kernel_rfl,PC.patched.1,?_,?_,?_,directory.2.1⟩
-  · rw [← PC.file_is]
-    decide_cbv
-  · rw [← PC.one_is]
-    decide_cbv
-  · rw [← LinkShared.Run.two_is]
-    decide_cbv
+  · have patched := PC.patched.2
+    rw [PC.refers] at patched
+    exact congrArg (fun t => t.2.2) (Option.some.inj patched)
+  · kernel_rfl
+  · kernel_rfl
 
 private noncomputable def edit (j : Nat) (v : UInt8) := PC.file.set! j v
 
@@ -53,6 +52,9 @@ theorem mutations :
     header (PC.own.set! 8367 1) 2 = some (CoreLink.letters ".data",1,0x100000000000003) := by
   rw [← PC.file_is]
   change header (edit 8296 3) 1 = _ ∧ header (edit 8367 1) 2 = _
+  -- Project the requested fields before evaluating the section table.
+  simp only [header,Short.readSections,Array.getElem?_map,Array.getElem?_range,
+    Option.map_map,Function.comp_def,Short.readSection]
   decide_cbv
 
 #print axioms live
