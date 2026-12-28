@@ -41,7 +41,18 @@ example : Trace defaults ((LinkReference.Invocation.words "ld.bfd" mixed).getD [
   rw [show LinkReference.Invocation.words "ld.bfd" mixed = some mixed by decide +kernel]
   simp only [Option.getD_some,mixed]
   refine .next (.file (by decide +kernel)) trivial ?_
-  refine .next (.attached (x := "a=b.ld") (by decide) (by decide +kernel) (by decide +kernel)) ?_ ?_
+  -- The attached operand is cut at the first '=' for long-option lookup.
+  -- Check the two option tables independently.
+  have noFlag : (nullary "Ta").isSome = false := by decide +kernel
+  have noValue : (valued "Ta").isSome = false := by decide +kernel
+
+  have noLongName : longName ("-T" ++ "a=b.ld") = none := by
+    have name : (cut (("-T" ++ "a=b.ld").drop 1).toString).1 = "Ta" := by decide +kernel
+    simp only [longName, name, noFlag, noValue]
+    decide +kernel
+
+  have noAbbreviation : abbreviates ("-T" ++ "a=b.ld") = false := by decide +kernel
+  refine .next (.attached (x := "a=b.ld") (by decide) noLongName noAbbreviation) ?_ ?_
   · rfl
   refine .next (.file (by decide +kernel)) trivial ?_
   refine .next (.equals (x := "é=c.ld")) ?_ ?_
