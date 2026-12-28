@@ -1,6 +1,7 @@
 //! Tables, trees, heaps and iterators that are kept, with keys that are views.
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet};
+use std::path::Path;
 
 type Names<'a> = HashMap<(&'a str, &'a str), (&'a str, &'a str)>;
 
@@ -76,8 +77,9 @@ fn trees_of_views() {
     assert_eq!(map.iter().map(|(k, v)| format!("{k}{v}")).collect::<Vec<_>>(), ["a2", "b3"]);
     assert_eq!(map.insert("a", "4"), Some("2"));
     assert_eq!(map.first_key_value(), Some((&"a", &"4")));
-    let owned: BTreeMap<String, &str> = map.iter().map(|(k, v)| (k.to_uppercase(), *v)).collect();
-    assert_eq!(owned.get("B"), Some(&"3"));
+    let owned: BTreeMap<String, &str> = map.iter().map(|(k, v)| (format!("{k}{k}"), *v)).collect();
+    assert_eq!(owned.get("bb"), Some(&"3"));
+    assert_eq!(format!("{map:?} {:?}", owned.keys().collect::<BTreeSet<_>>()), r#"{"a": "4", "b": "3"} {"aa", "bb"}"#);
 }
 #[test]
 fn ranges() {
@@ -128,8 +130,119 @@ fn slices() {
 #[test]
 #[should_panic(expected = "chunk size must be non-zero")]
 fn no_chunks() {
-    let size = Vec::<u8>::new().len();
+    let none: Vec<u8> = Vec::new();
+    let size = none.len();
     for part in [1u8].chunks_mut(size) {
         part[0] = 0;
     }
+}
+fn reports(first: Option<u8>, last: Option<String>) -> impl Iterator<Item = String> {
+    [first.map(|n| n.to_string()), None, last].into_iter().flatten()
+}
+#[test]
+fn options() {
+    let mut found = reports(Some(1), Some("b".into()));
+    assert_eq!((found.next(), found.next(), found.next()), (Some("1".into()), Some("b".into()), None));
+    assert_eq!(reports(None, None).count(), 0);
+    let kept = [[1, 2], [3, 4]].into_iter().flatten().chain([5]);
+    assert_eq!(kept.map(|n| n * 2).sum::<i32>(), 30);
+}
+#[test]
+fn copied_positions() {
+    let words = ["a", "b", "c", "d"];
+    let mut all = words.iter().enumerate().skip(1).peekable();
+    assert_eq!(all.peek(), Some(&(1, &"b")));
+    let mut other = all.clone();
+    assert_eq!((other.next(), other.next()), (Some((1, &"b")), Some((2, &"c"))));
+    assert_eq!(all.next(), Some((1, &"b")));
+    all = other;
+    assert_eq!((all.next(), all.next()), (Some((3, &"d")), None));
+    let mut chars = "xéz".chars();
+    let copy = chars.clone();
+    assert_eq!((chars.next_back(), copy.rev().collect::<String>()), (Some('z'), "zéx".into()));
+    assert_eq!((1..=3).clone().map(|n| n + 1).collect::<Vec<u8>>(), [2, 3, 4]);
+}
+fn last_long<'a>(mut words: std::vec::IntoIter<&'a str>) -> (Option<usize>, Option<&'a str>) {
+    words.next();
+    (words.clone().rposition(|word| word.len() > 1), words.next())
+}
+#[test]
+fn copies_of_owned_items() {
+    assert_eq!(last_long(vec!["aa", "b", "cc", "d"].into_iter()), (Some(1), Some("b")));
+    assert_eq!(last_long(vec!["aa"].into_iter()), (None, None));
+    let names: Vec<&str> = ["a b", "", "c"].into_iter().flat_map(str::split_whitespace).chain(["d"]).collect();
+    assert_eq!(names, ["a", "b", "c", "d"]);
+}
+#[test]
+fn equal_paths() {
+    // `a//b` and `a/b` are one path. A tree that is collected keeps the last, and `insert` the first.
+    let (one, two) = (Path::new("a//b"), Path::new("a/b"));
+    let bytes = (vec![1u8], vec![2u8, 3]);
+    let mut files: BTreeMap<&Path, &Vec<u8>> = [(one, &bytes.0), (two, &bytes.1)].into_iter().collect();
+    let shown = |files: &BTreeMap<&Path, &Vec<u8>>| {
+        files.iter().map(|(k, v)| format!("{}={}", k.display(), v.len())).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&files), ["a/b=2"]);
+    assert_eq!(format!("{files:?}"), r#"{"a/b": [2, 3]}"#);
+    files.insert(one, &bytes.0);
+    assert_eq!(shown(&files), ["a/b=1"]);
+    assert_eq!((files.get(one).map(|v| v.to_vec()), files.contains_key(Path::new("a"))), (Some(vec![1]), false));
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Kind {
+    Plain,
+    Numbered(u8),
+}
+#[test]
+fn tables() {
+    let mut map: HashMap<String, Vec<u8>> = HashMap::with_capacity(4);
+    assert_eq!(map.insert("a".into(), vec![1]), None);
+    assert_eq!(map.insert("a".into(), vec![2]), Some(vec![1]));
+    assert_eq!((map.get("a").map(Vec::len), map.contains_key("b"), map["a"][0]), (Some(1), false, 2));
+    assert_eq!((map.remove("a"), map.remove("a"), map.is_empty()), (Some(vec![2]), None, true));
+    let mut kinds = HashSet::from([Kind::Plain, Kind::Numbered(1)]);
+    assert_eq!((kinds.insert(Kind::Numbered(1)), kinds.insert(Kind::Numbered(2))), (false, true));
+    assert_eq!((kinds.contains(&Kind::Plain), kinds.remove(&Kind::Plain), kinds.len()), (true, true, 2));
+}
+#[test]
+#[should_panic(expected = "no entry found for key")]
+fn no_entry() {
+    let map: HashMap<&str, u8> = HashMap::from([("a", 1)]);
+    assert_eq!(map["a"], 1);
+    let _ = map["b"] + 1;
+}
+#[test]
+fn bounds() {
+    use std::ops::Bound::{Excluded, Included, Unbounded};
+    let mut tree: BTreeSet<u8> = (1..6).collect();
+    assert_eq!(tree.range((Excluded(1), Included(3))).copied().collect::<Vec<_>>(), [2, 3]);
+    assert_eq!(tree.range((Excluded(3), Unbounded)).copied().collect::<Vec<_>>(), [4, 5]);
+    assert_eq!(tree.range(3..).take(2).copied().collect::<Vec<_>>(), [3, 4]);
+    assert_eq!((tree.pop_first(), tree.pop_last(), tree.first(), tree.last()), (Some(1), Some(5), Some(&2), Some(&4)));
+    tree.extend([9, 2]);
+    assert_eq!((tree.len(), tree.range(5..).next(), tree.range(10..).next()), (4, Some(&9), None));
+}
+#[test]
+#[should_panic(expected = "range start and end are equal and excluded in BTreeSet")]
+fn excluded_bounds() {
+    use std::ops::Bound::Excluded;
+    let _ = BTreeSet::from([1]).range((Excluded(1), Excluded(1))).count();
+}
+#[test]
+fn heap_order() {
+    let mut heap = BinaryHeap::from(vec![3, 1, 2]);
+    heap.push(5);
+    assert_eq!((heap.peek(), heap.len()), (Some(&5), 4));
+    assert_eq!((heap.pop(), heap.into_sorted_vec()), (Some(5), vec![1, 2, 3]));
+    let mut words: BinaryHeap<(u8, String)> = [(1, "b".into()), (1, "a".into()), (0, "z".into())].into_iter().collect();
+    assert_eq!(words.pop().unwrap().1, "b");
+    words.clear();
+    assert!(words.is_empty() && words.pop().is_none());
+}
+#[test]
+fn ends_of_slices() {
+    let bytes = [1u8, 2, 3];
+    assert_eq!(bytes.split_last_chunk::<2>(), Some((&[1][..], &[2, 3])));
+    assert_eq!(bytes.split_first_chunk::<3>(), Some((&[1, 2, 3], &[][..])));
+    assert_eq!((bytes.split_first_chunk::<4>(), bytes.last_chunk::<0>()), (None, Some(&[])));
 }

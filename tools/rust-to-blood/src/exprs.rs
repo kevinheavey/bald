@@ -93,6 +93,8 @@ pub struct Cx<'a, 'tcx> {
     pub items: HashSet<String>,
     /// Variables that are views of a value.
     views: HashSet<String>,
+    /// Collections that `collect` or `from` is filling.
+    pub gathered: HashSet<String>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -162,7 +164,8 @@ fn written<'tcx>(
         }
         let shown = cx.fresh(&hint);
         let (mode, text) = cx.param(t, span)?;
-        let mode = if mode.is_empty() && stores && cx.tr.holds_view(t) { "move " } else { mode };
+        let given = stores && cx.tr.holds_view(t) || cx.tr.gives_back(t, sig.output());
+        let mode = if mode.is_empty() && given { "move " } else { mode };
         if mode.is_empty() {
             cx.fixed.insert(shown.clone());
         }
@@ -332,6 +335,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             windows: HashMap::new(),
             items: HashSet::new(),
             views: HashSet::new(),
+            gathered: HashSet::new(),
         }
     }
 
@@ -374,12 +378,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         name
     }
 
+    pub fn see_view(&mut self, name: &str) {
+        self.views.insert(name.to_owned());
+    }
+
+    pub fn is_view(&self, name: &str) -> bool {
+        self.views.contains(name)
+    }
+
     pub fn push(&mut self, line: impl Into<String>) {
         let line = line.into();
         if let Some((name, _)) = line.strip_prefix("let ").and_then(|l| l.split_once(": view "))
             && is_name(name)
         {
             self.views.insert(name.to_owned());
+        }
+        // What an arm finds in such an `Option` is a view too.
+        if let Some((name, _)) = line.strip_prefix("let ").and_then(|l| l.split_once(": Option<view "))
+            && is_name(name)
+        {
+            self.views.insert(format!("{name}?"));
         }
         self.out.push(line);
     }
@@ -548,6 +566,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Call { fun, args, .. } if matches!(self.et(*fun).kind(), ty::FnDef(def, _) if self.std_name(*def) == "Vec::splice") => {
                 self.splice(args, span)
             }
+            ExprKind::Call { args, .. } if self.fills_tree(e) => self.fill_tree(args, span),
             ExprKind::Assign { lhs, rhs } => {
                 if self.et(*lhs).is_ref() && self.et(*lhs).ref_mutability() == Some(ty::Mutability::Mut) {
                     let place = self.place(*lhs)?;
@@ -565,8 +584,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return no(span, "assigning to a `&mut` variable");
                 }
                 if let Some(pipe) = self.pipe_place(*lhs) {
-                    let _ = pipe;
-                    return no(span, "assigning to an iterator variable");
+                    return self.assign_pipe(&pipe, *rhs, span);
                 }
                 let value = self.val(*rhs)?;
                 let (more, place) = self.buffer(|cx| cx.place(*lhs))?;
@@ -993,7 +1011,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some((_, _, var)) = binding {
             if self.tr.is_iterator(t) {
                 let mut pipe = self.pipeline(init)?;
-                self.settle(&mut pipe)?;
+                self.keep_pipe(&mut pipe, self.is_mutable(var))?;
                 self.vars.insert(var, Var::Pipe(pipe));
                 return Ok(());
             }
@@ -1219,6 +1237,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ty::Tuple(ts) => Ok((index.to_string(), ts[index])),
             ty::Adt(def, args) if def.is_struct() => {
                 let path = self.tr.path(def.did());
+                if path == "std::cmp::Reverse" {
+                    return Ok(("value".into(), args.type_at(0)));
+                }
                 if !def.did().is_local() && !path.starts_with("std::ops::Range") {
                     return no(span, format!("a field of `{path}`"));
                 }
@@ -2110,7 +2131,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match self.vars.get(&id) {
             Some(Var::Text(text)) => Ok(text.clone()),
             Some(Var::Closure(_)) => no(span, "a closure as a value"),
-            Some(Var::Pipe(_)) => no(span, "an iterator as a value"),
+            Some(Var::Pipe(pipe)) => {
+                let pipe = pipe.clone();
+                self.gather_chunks(pipe, span)
+            }
             None => no(span, "a variable out of reach"),
         }
     }
@@ -2235,7 +2259,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "std::ops::Deref::deref" | "std::ops::DerefMut::deref_mut" => {
                 let t = self.et(args[0]).peel_refs();
                 if ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n)) {
-                    return if path.ends_with("mut") { self.mut_place(args[0]) } else { self.place(args[0]) }.map(Some);
+                    if path.ends_with("mut") {
+                        return self.mut_place(args[0]).map(Some);
+                    }
+                    let place = self.place(args[0])?;
+                    // Blood takes no `view Vec` where it wants a slice.
+                    let vector = self.is_view(&place) && self.tr.adt_is(t, "Vec");
+                    return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
                 if self.tr.is_anyhow(t) {
                     return Ok(Some(format!("{}.links[..]", atom(&self.place(args[0])?))));
@@ -2509,6 +2539,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.closure_arg(e);
         }
         let text = self.val(e)?;
+        if t.is_ref() && t.peel_refs().is_str() && text.starts_with("if ") && text.contains('"') {
+            // The arms may be a literal and a view, which only a variable takes.
+            return Ok(self.temp("text", "view str", &text));
+        }
         Ok(unsuffixed(&text))
     }
 
@@ -2809,7 +2843,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.lends(sig.output()) {
             return no(span, "a `&mut` inside a returned value");
         }
-        if self.expands(&sig) || self.tr.copies_text(def) {
+        let bound = !self.loops.is_empty() && self.tr.binds_view(&sig);
+        if self.expands(&sig) || self.tr.copies_text(def) || bound {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");
             }
@@ -2823,11 +2858,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.calls.insert(name.clone());
         let inputs = sig.inputs().to_vec();
         let mut texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
-        if self.tr.stores_views(&inputs) {
-            for (text, &t) in texts.iter_mut().zip(&inputs) {
-                if self.tr.is_copy(t) && self.tr.holds_view(t) {
-                    *text = self.passed(text, t);
-                }
+        let views = |t: Ty<'tcx>, cx: &Self| t.is_ref() || cx.tr.holds_view(t);
+        if texts.iter().any(|t| t.starts_with("mut lent"))
+            && views(sig.output(), self)
+            && self.output.is_some_and(|t| views(t, self))
+        {
+            // Blood ties what comes out of the temporary to it, and it ends here.
+            return no(span, "views from a temporary that a call changes");
+        }
+        let stores = self.tr.stores_views(&inputs);
+        for (text, &t) in texts.iter_mut().zip(&inputs) {
+            if stores && self.tr.is_copy(t) && self.tr.holds_view(t) || self.tr.gives_back(t, sig.output()) {
+                *text = self.passed(text, t);
             }
         }
         Ok(format!("{name}({})", texts.join(", ")))

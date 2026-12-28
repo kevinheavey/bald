@@ -2276,3 +2276,111 @@ const ESCAPED: [u32; 1826] = [
     183982, 183983, 191457, 191471, 192094, 194559, 195102, 196607, 201547, 201551, 210042, 249855, 261184,
     1114111
 ]
+
+// Trees and slices of arrays
+
+/// Text for a tree to keep.
+@inline
+pub fn own_text(s: view str) -> str {
+    s.to_owned()
+}
+
+pub fn option_list<T>(move value: Option<T>) -> Vec<T> {
+    let list: Vec<T> = []
+    if move value is .Some(v) { list.push(move v) }
+    list
+}
+
+pub fn tree_values<K, V: std.Clone>(m: std.BTreeMap<K, V>) -> Vec<V> {
+    let values: Vec<V> = []
+    std.BTreeMap.for_each(m) { _, v => values.push(v.clone()) }
+    values
+}
+
+/// Rust refuses such a range, but an empty tree only if it once held something.
+fn check_bounds<K: std.Ord>(low: std.Bound<K>, high: std.Bound<K>, empty: bool, name: str) {
+    let (order, open): (Ordering, bool) = match (low, high) {
+        (.Included(a), .Included(b)) => (a.cmp(b), false)
+        (.Included(a), .Excluded(b)) => (a.cmp(b), false)
+        (.Excluded(a), .Included(b)) => (a.cmp(b), false)
+        (.Excluded(a), .Excluded(b)) => (a.cmp(b), true)
+        _ => (.Less, false)
+    }
+    if order == .Greater || open && order == .Equal {
+        if empty { panic<()>("a range of an empty tree that Rust may refuse") }
+        if order == .Greater { panic<()>("range start is greater than range end in ${name}") }
+        panic<()>("range start and end are equal and excluded in ${name}")
+    }
+}
+
+struct Enough {}
+
+/// The first items of a range, at most so many.
+pub fn tree_range<K: std.Ord + std.Clone, V: std.Clone>(
+    m: std.BTreeMap<K, V>, low: std.Bound<K>, high: std.Bound<K>, most: u64
+) -> Vec<(K, V)> {
+    check_bounds(low, high, m.is_empty(), "BTreeMap")
+    let found: Vec<(K, V)> = []
+    if most == 0 { return found }
+    try {
+        std.BTreeMap.for_each_range(m, low, high) { k, v =>
+            found.push((k.clone(), v.clone()))
+            if found.len() == most { fail Enough {} }
+        }
+    } catch { Enough { .. } => {} }
+    found
+}
+
+pub fn tree_range_first<K: std.Ord + std.Clone, V: std.Clone>(
+    m: std.BTreeMap<K, V>, low: std.Bound<K>, high: std.Bound<K>
+) -> Option<(K, V)> {
+    let found: Vec<(K, V)> = tree_range(m, low, high, 1)
+    found.try_pop()
+}
+
+pub fn set_range<K: std.Ord + std.Clone>(
+    s: std.BTreeSet<K>, low: std.Bound<K>, high: std.Bound<K>, most: u64
+) -> Vec<K> {
+    check_bounds(low, high, s.is_empty(), "BTreeSet")
+    let found: Vec<K> = []
+    if most == 0 { return found }
+    try {
+        std.BTreeSet.for_each_range(s, low, high) { k =>
+            found.push(k.clone())
+            if found.len() == most { fail Enough {} }
+        }
+    } catch { Enough { .. } => {} }
+    found
+}
+
+pub fn set_range_first<K: std.Ord + std.Clone>(
+    s: std.BTreeSet<K>, low: std.Bound<K>, high: std.Bound<K>
+) -> Option<K> {
+    let found: Vec<K> = set_range(s, low, high, 1)
+    found.try_pop()
+}
+
+pub fn tree_difference<K: std.Ord + std.Clone>(a: std.BTreeSet<K>, b: std.BTreeSet<K>) -> Vec<K> {
+    let found: Vec<K> = []
+    std.BTreeSet.for_each(a) { k => if !std.BTreeSet.contains(b, k) { found.push(k.clone()) } }
+    found
+}
+
+pub fn tree_intersection<K: std.Ord + std.Clone>(a: std.BTreeSet<K>, b: std.BTreeSet<K>) -> Vec<K> {
+    let found: Vec<K> = []
+    std.BTreeSet.for_each(a) { k => if std.BTreeSet.contains(b, k) { found.push(k.clone()) } }
+    found
+}
+
+/// `words[at]`, as a view of what holds the words.
+@inline
+pub fn text_at(words: [str], at: u64) -> view str {
+    words[at]
+}
+
+/// What `IntoIter::clone` still has to give.
+pub fn IntoIter.left<T: std.Clone>(it: IntoIter<T>) -> Vec<T> {
+    let items: Vec<T> = it.items.clone()
+    reverse(mut items)
+    items
+}

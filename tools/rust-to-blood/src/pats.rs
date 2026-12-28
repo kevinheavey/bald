@@ -136,6 +136,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     format!("{name} {{ {} }}", parts.join(", "))
                 }
+                ty::Adt(..) if self.tr.adt_is(t, "Reverse") => {
+                    let Some(sub) = subpatterns.first() else { return Ok("_".into()) };
+                    let (field, of) = self.field(t, 0, span)?;
+                    format!("std.Reverse {{ {field}: {} }}", self.pattern_text(&sub.pattern, of, out)?)
+                }
                 _ => return no(span, format!("a pattern for `{t}`")),
             },
             PatKind::Variant { adt_def, args, variant_index, subpatterns } => {
@@ -673,6 +678,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             self.vars = vars;
+            let mut lines = lines;
+            // Arrays of different lengths are slices only when they are said to be.
+            if value
+                && self.et(e).is_ref()
+                && let Some(last) = lines.last_mut()
+                && self.is_path(last)
+                && self.et(e).peel_refs().is_slice()
+                && (matches!(thir[self.peel(a.body)].kind, ExprKind::PointerCoercion { .. })
+                    || self.tr.constant_types.contains_key(last.as_str()))
+            {
+                last.push_str("[..]");
+            }
             guarded |= !conds.is_empty();
             let shown = if conds.is_empty() { text } else { format!("{text} if {}", conds.join(" && ")) };
             texts.push(arm(&shown, lines, value));
