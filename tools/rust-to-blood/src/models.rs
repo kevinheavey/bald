@@ -398,6 +398,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if ta.is_unit() {
             return Ok("true".into());
         }
+        if let Some(text) = self.equal_names(ta, tb, a, b, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.equal_items(ta, tb, a, b, span)? {
             return Ok(text);
         }
@@ -529,6 +532,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(t, "Reverse") {
             return no(span, "`Reverse`");
         }
+        if let Some(named) = self.tr.named(t) {
+            let (a, b) = (self.name_bytes(a, t, span)?, self.name_bytes(b, t, span)?);
+            let path = matches!(named, crate::paths::Named::Path | crate::paths::Named::PathBuf);
+            return Ok(format!("{}({a}, {b})", if path { "rs.Path.cmp" } else { "std.slice.cmp" }));
+        }
         if !self.tr.derived_ord(t) {
             let tcx = self.tr.tcx;
             let ord = tcx.get_diagnostic_item(sym::Ord).unwrap();
@@ -541,6 +549,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             if self.tr.adt_is(t, "Option") {
                 return self.option_order(t, a, b, span);
+            }
+            if t.is_str() || self.tr.adt_is(t, "String") {
+                return Ok(format!("std.slice.cmp(rs.bytes({a}), rs.bytes({b}))"));
             }
             if !matches!(t.kind(), ty::Tuple(_)) {
                 return no(span, format!("ordering `{t}`"));
@@ -669,6 +680,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(format!("{name}({})", texts.join(", ")));
         }
         let name = self.std_name(def);
+        if let Some(text) = self.name_item(&name, &args, span)? {
+            return Ok(text);
+        }
         let texts: Vec<_> = args.iter().map(|a| a.0.clone()).collect();
         let types: Vec<_> = args.iter().map(|a| a.1).collect();
         self.simple(&name, generic, &texts, &types, output, span)
@@ -842,8 +856,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
                     || ["Vec", "String", "Box", "Arc", "Rc"].iter().any(|n| self.tr.adt_is(t, n));
                 let out = output.peel_refs();
-                if self.tr.adt_is(t, "Cow") {
-                    return Ok(format!("rs.CowStr.view({})", a[0]));
+                if let Some(inner) = self.tr.cow_of(t) {
+                    let x = self.hold(&a[0], t, "cow", span)?;
+                    return Ok(self.cow_view(inner, &x));
                 }
                 let textual = |t: Ty<'tcx>| t.is_str() || self.tr.adt_is(t, "String");
                 if !plain || textual(t) != textual(out) && !matches!(out.kind(), ty::Slice(_)) {
@@ -910,12 +925,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "String::from_utf8" => format!("rs.string_from_utf8({})", a[0]),
             "String::from_utf8_lossy" => format!("rs.from_utf8_lossy({})", a[0]),
             "Cow::into_owned" if output.is_adt() && self.tr.adt_is(output, "String") => {
-                format!("rs.CowStr.into_owned({})", a[0])
+                format!("rs.CowStr.into_owned({})", self.passed(&a[0], ts[0]))
             }
+            "Cow::into_owned" => format!("rs.Cow.into_owned({})", self.passed(&a[0], ts[0])),
             "slice::is_ascii" => format!("std.slice.all({}, {{ (x: u8) -> bool => x < 128 }})", a[0]),
             "str::is_ascii" => format!("std.text.is_ascii({})", a[0]),
             "str::eq_ignore_ascii_case" => format!("std.text.eq_ignore_ascii_case({}, {})", a[0], a[1]),
             "slice::eq_ignore_ascii_case" => format!("rs.eq_ignore_case({}, {})", a[0], a[1]),
+            "Duration::from_micros" => format!("rs.nanoseconds({}, 1000)", a[0]),
+            "Duration::from_millis" => format!("rs.nanoseconds({}, 1000000)", a[0]),
+            "Duration::from_secs" => format!("rs.nanoseconds({}, 1000000000)", a[0]),
             "Cell::new" => format!("std.cell.Cell.new({})", a[0]),
             "Cell::get" => format!("{}.get()", atom(&a[0])),
             "Cell::set" => format!("{}.set({})", atom(&a[0]), a[1]),
@@ -1045,6 +1064,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ if self.tr.adt_is(of, "Box") => Ok(x.to_owned()),
                 _ => no(span, format!("converting `{from}` to `{to}`")),
             };
+        }
+        if self.tr.named(to).is_some() {
+            return self.name_from(x, from, to, span);
+        }
+        if self.tr.cow_of(to).is_some() {
+            return self.cow_from(x, from, to, span);
         }
         if self.tr.adt_is(to, "Option") {
             return Ok(format!(".Some({x})"));
@@ -1553,6 +1578,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 return Ok(Some(format!("std.mem.replace(mut {place}, {new})")));
             }
+            "as_deref" if self.tr.named(item) == Some(crate::paths::Named::PathBuf) => {
+                return Ok(Some(format!("rs.PathBuf.lent({})", self.steady(args[0])?)));
+            }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
                 if method == "as_slice" {
@@ -1586,6 +1614,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             ty::Ref(..) if copied => v.to_owned(),
                             _ if copied && cx.tr.is_copy(inner) => cx.copy_of(v),
                             _ if copied => cx.clone_text(v, inner, span)?,
+                            _ if method == "as_deref" && cx.tr.named(inner).is_some() => {
+                                cx.name_bytes(v, inner, span)?
+                            }
+                            _ if method == "as_deref" && cx.tr.cow_of(inner).is_some() => {
+                                cx.cow_view(cx.tr.cow_of(inner).unwrap(), v)
+                            }
                             _ => v.to_owned(),
                         };
                         Ok(format!(".{good}({owned})"))
@@ -1659,7 +1693,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         (good, "v"),
                         |cx, v| Ok(give(cx, v, output)),
                         (bad.0, if result { "_" } else { "" }),
-                        |_, _| Ok(unsuffixed(&other)),
+                        |cx, _| Ok(if is_literal(&other) { unsuffixed(&other) } else { give(cx, &other, output) }),
                     )?
                 } else {
                     // Rust evaluates it either way.
@@ -1919,6 +1953,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
         if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {
             return Ok(text);
         }
         match owner {

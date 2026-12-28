@@ -288,8 +288,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             {
                 if self.tr.stored_iterator(t.peel_refs()) {
                     let place = self.place(inner)?;
-                    let ty::Adt(_, args) = t.peel_refs().kind() else { unreachable!() };
-                    let item = args.type_at(0);
+                    let place = if self.is_path(&place) {
+                        place
+                    } else {
+                        let shown = self.tr.ty(t.peel_refs(), span)?;
+                        self.temp("iter", &shown, &place)
+                    };
+                    let item = self.item_of(t);
                     let src = Src::Local { call: format!("rs.IntoIter.next(mut {place})") };
                     return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
                 }
@@ -532,6 +537,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let slice = |base| with(Src::Slice { base, lo: String::new(), hi: String::new(), back: false });
         Ok(Some(match name.as_str() {
             "Error::chain" => self.error_chain(args[0], item)?,
+            "Path::components" | "Path::ancestors" => self.path_parts(&name, args, item)?.unwrap(),
             "IntoIterator::into_iter" | "Iterator::by_ref" => self.into_pipe(args[0])?,
             "slice::iter" | "slice::iter_mut" if self.chunk_groups(args[0]).is_some() => {
                 let (call, size) = self.chunk_groups(args[0]).unwrap();
@@ -550,10 +556,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let ty::Tuple(_) = item.kind() else { return no(span, "`match_indices`") };
                 let text = self.steady(args[0])?;
                 let needle = self.et(args[1]).peel_refs();
-                if !needle.is_str() && !self.tr.adt_is(needle, "String") {
+                if !needle.is_str() && !needle.is_char() && !self.tr.adt_is(needle, "String") {
                     return no(span, format!("`match_indices` of `{needle}`"));
                 }
+                let is_char = needle.is_char();
                 let needle = self.view(args[1])?;
+                let needle = if is_char { format!("std.text.from_scalar({needle})") } else { needle };
                 let vec = self.temp("found", "Vec<(u64, view str)>", &format!("rs.match_indices({text}, {needle})"));
                 with(Src::Owned { vec })
             }
@@ -2312,6 +2320,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok("()".into());
         }
         let ty::Adt(def, _) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
+        // Rust keeps the last of two paths that are equal but not the same, and `insert` the first.
+        if (self.tr.adt_is(t, "BTreeMap") || self.tr.adt_is(t, "BTreeSet"))
+            && crate::pats::option_item(t).walk().any(|a| a.as_type().is_some_and(|t| self.tr.named(t).is_some()))
+        {
+            return no(span, format!("collecting into `{t}`"));
+        }
         let empty = match self.tr.tcx.item_name(def.did()).as_str() {
             "Vec" | "Box" if shown.starts_with("Vec") => "[]",
             "String" => "\"\"",

@@ -2240,9 +2240,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.is_anyhow(t) {
                     return Ok(Some(format!("{}.links[..]", atom(&self.place(args[0])?))));
                 }
-                if self.tr.adt_is(t, "Cow") {
-                    let place = self.place(args[0])?;
-                    return Ok(Some(format!("rs.CowStr.view({place})")));
+                if let Some(inner) = self.tr.cow_of(t) {
+                    let place = self.steady(args[0])?;
+                    return Ok(Some(self.cow_view(inner, &place)));
+                }
+                if self.tr.named(t).is_some() && !path.ends_with("mut") {
+                    let place = self.steady(args[0])?;
+                    return self.name_bytes(&place, t, span).map(Some);
                 }
                 Ok(None)
             }

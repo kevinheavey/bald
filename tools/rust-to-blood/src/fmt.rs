@@ -378,7 +378,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                 {
                     Some(x.to_owned())
                 }
-                ty::Adt(..) if self.tr.adt_is(t, "Cow") => Some(format!("rs.CowStr.view({x})")),
+                ty::Adt(..) if self.file_text(x, t).is_some() => self.file_text(x, t),
+                ty::Adt(..) if self.tr.cow_of(t).is_some_and(|t| t.is_str()) => Some(format!("rs.CowStr.view({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => Some(format!("rs.ParseIntError.text({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                     Some("\"out of range integral type conversion attempted\"".into())
@@ -532,7 +533,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The call that appends the `Debug` form of a value.
-    fn debug_line(&mut self, x: &str, t: Ty<'tcx>, alternate: &str, out: &str, span: Span) -> R<String> {
+    pub fn debug_line(&mut self, x: &str, t: Ty<'tcx>, alternate: &str, out: &str, span: Span) -> R<String> {
         let t = t.peel_refs();
         Ok(match t.kind() {
             ty::Bool => format!("std.text.push(mut {out}, rs.bool_text({x}))"),
@@ -553,6 +554,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(_, args) if self.tr.adt_is(t, "NonZero") => {
                 return self.debug_line(x, args.type_at(0), alternate, out, span);
             }
+            _ if self.shows_as_file(t) => return self.show_file(x, t, alternate, out, span),
             ty::Adt(..) if self.tr.adt_is(t, "PhantomData") => format!("std.text.push(mut {out}, \"PhantomData\")"),
             ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => format!("rs.ParseIntError.debug(mut {out}, {x})"),
             ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
@@ -574,7 +576,6 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return no(span, "`Debug` of a `RefCell`");
             }
             ty::Adt(..) if self.tr.adt_is(t, "Ordering") => format!("std.text.push(mut {out}, rs.ordering_text({x}))"),
-            ty::Adt(..) if self.tr.adt_is(t, "Cow") => format!("rs.push_debug(mut {out}, rs.CowStr.view({x}))"),
             _ => {
                 let name = self.debug_helper(t, span)?;
                 self.calls.insert(name.clone());

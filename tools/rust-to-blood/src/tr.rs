@@ -453,7 +453,8 @@ impl<'tcx> Tr<'tcx> {
 
     /// `vec::IntoIter` has a Blood type, for the crates that keep one in an enum.
     pub fn stored_iterator(&self, t: Ty<'tcx>) -> bool {
-        matches!(t.kind(), ty::Adt(def, _) if self.path(def.did()) == "std::vec::IntoIter")
+        matches!(t.kind(), ty::Adt(def, _)
+            if matches!(self.path(def.did()).as_str(), "std::vec::IntoIter" | "std::fs::ReadDir"))
     }
 
     pub fn lends(&self, t: Ty<'tcx>) -> bool {
@@ -477,7 +478,10 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
                     || path == "std::ops::RangeFrom"
-                    || path == "anyhow::Chain";
+                    || matches!(
+                        path.as_str(),
+                        "anyhow::Chain" | "std::path::Components" | "std::path::Ancestors" | "std::fs::ReadDir"
+                    );
                 path.contains("::iter::")
                     || known
                         && !path.ends_with("Map")
@@ -520,6 +524,7 @@ impl<'tcx> Tr<'tcx> {
                 ty::Str => "view str".into(),
                 ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
                 ty::Slice(_) => self.ty(*t, span)?,
+                ty::Adt(..) if self.is_unsized_name(*t) => "[u8]".into(),
                 ty::Ref(_, _, ty::Mutability::Not) => self.ty(*t, span)?,
                 _ if self.by_value(*t) => self.ty(*t, span)?,
                 _ => format!("view {}", self.ty(*t, span)?),
@@ -568,7 +573,15 @@ impl<'tcx> Tr<'tcx> {
             }
             "std::array::TryFromSliceError" => "rs.TryFromSliceError".into(),
             "std::time::Instant" | "std::time::Duration" => "u64".into(),
-            "std::borrow::Cow" if args.types().next().is_some_and(|t| t.is_str()) => "rs.CowStr".into(),
+            "std::borrow::Cow" => match args.types().next().unwrap() {
+                inner if inner.is_str() => "rs.CowStr".into(),
+                inner if self.named(inner) == Some(crate::paths::Named::Path) => "rs.Cow<rs.PathBuf>".into(),
+                inner if self.is_unsized_name(inner) => "rs.Cow<Vec<u8>>".into(),
+                inner => match inner.builtin_index() {
+                    Some(item) if inner.is_slice() => format!("rs.Cow<Vec<{}>>", self.ty(item, span)?),
+                    _ => return no(span, format!("type `{t}`")),
+                },
+            },
             "std::convert::Infallible" => "rs.Infallible".into(),
             "std::collections::BTreeMap" | "std::collections::BTreeSet"
                 if args.types().any(|t| t.is_ref() || self.holds_view(t)) =>
@@ -581,7 +594,10 @@ impl<'tcx> Tr<'tcx> {
             "std::collections::HashMap" => format!("std.Map<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::collections::HashSet" => format!("std.Set<{}>", one(self)?),
             "std::collections::BTreeSet" => format!("std.BTreeSet<{}>", one(self)?),
-            _ => return no(span, format!("type `{t}`")),
+            _ => match self.file_type(&path) {
+                Some(name) => name.into(),
+                None => return no(span, format!("type `{t}`")),
+            },
         })
     }
 
@@ -745,6 +761,7 @@ impl<'tcx> Tr<'tcx> {
                 let path = self.path(def.did());
                 match path.as_str() {
                     "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
+                    "std::path::PathBuf" | "std::ffi::OsString" | "std::ffi::OsStr" | "std::io::ErrorKind" => two,
                     "std::option::Option"
                     | "std::result::Result"
                     | "std::vec::Vec"
@@ -955,6 +972,11 @@ impl<'tcx> Tr<'tcx> {
         if path == "std::marker::PhantomData" {
             return Ok("()".into());
         }
+        if let Some(inner) = self.cow_of(t)
+            && variant.name.as_str() == "Borrowed"
+        {
+            values[0].1 = self.lent_copy(inner, &values[0].1);
+        }
         let name = self.ty(t, span)?;
         if def.is_enum() {
             let name =
@@ -1111,7 +1133,11 @@ impl<'tcx> Tr<'tcx> {
             "provide {{ std.sys.Host{child} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
-            text.push_str(&format!("{} => {function}()\n", quote(path)));
+            // A test that returns an error fails, as with a panic.
+            let gives = self.fns.iter().any(|f| f.name == *function && f.result.contains("Result<"));
+            let call =
+                if gives { format!("if {function}() is .Err(_) {{ return 1 }}") } else { format!("{function}()") };
+            text.push_str(&format!("{} => {call}\n", quote(path)));
         }
         text.push_str("_ => { return 2 }\n}\n}\n0\n}\n");
         indent(&text)

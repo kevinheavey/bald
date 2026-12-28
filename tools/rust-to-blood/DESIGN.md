@@ -47,6 +47,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A constant with text inside is a function | Blood's constants hold no texts | P |
 | `anyhow::Error` is a list of links, each with its text and its typed value; `&dyn Error` is the rest of that list | Blood has failure types, but nothing that holds any error with its contexts. Bald finds typed markers in a chain, so text alone is not enough. What it shows and finds was learnt by running it | B, P, C |
 | The text of an error is made with the error, not when it is shown | A link can then be shown without knowing its type. It differs only if a `Display` changes its answer | P |
+| `PathBuf` holds Blood's `OsPath`; `&Path` and `&OsStr` are `[u8]`, and `OsString` is `Vec<u8>` | A name need not be UTF-8. Rust compares paths by component and skips a last `/.`, and `OsPath` does neither, so those parts are written here. They agree with Rust on every path of up to 5 of the characters `/`, `.` and `a`, and every pair of up to 4 | B, P |
+| Files use `std.sys.Fs` and give `io::Error` with the code | Where Blood's answer differs, the file is looked at first: a missing tree, a directory removed as a file, a file listed or used as a directory. An error text that Blood does not know stops the program | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
 | Iterating over a hash table is refused | Its order differs between the languages, and the translator doesn't check whether that matters | B |
 | `Debug` of a `char` uses a table printed by Rust 1.100.0 | It follows Rust's Unicode tables | R |

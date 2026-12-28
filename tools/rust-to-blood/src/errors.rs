@@ -113,6 +113,10 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// `Error::source` of a value, unless its type leaves out that method.
     fn source_of(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        // The errors of an `io::Error` here have no source.
+        if self.tr.is_io_error(t) {
+            return Ok(None);
+        }
         let tcx = self.tr.tcx;
         let Some(trait_id) = tcx.get_diagnostic_item(rustc_span::Symbol::intern("Error")) else {
             return no(span, "`Error`");

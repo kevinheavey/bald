@@ -22,6 +22,7 @@ mod ints;
 mod iters;
 mod merge;
 mod models;
+mod paths;
 mod pats;
 mod tr;
 

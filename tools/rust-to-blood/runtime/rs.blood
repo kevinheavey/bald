@@ -132,6 +132,774 @@ pub fn expect<T>(move value: Option<T>, message: str) -> T {
     }
 }
 
+// Paths, as Rust has them on Unix. A `&Path` or `&OsStr` is its bytes.
+
+/// Paths compare by component: `a//b/.` is `a/b`.
+pub struct PathBuf {
+    p: std.path.OsPath
+}
+
+/// Only Windows paths have one, so none is ever made.
+@derive(Copy)
+pub struct PrefixComponent {
+    kind: Prefix
+}
+
+@derive(Copy)
+pub enum Prefix {
+    Verbatim([u8])
+    VerbatimUNC([u8], [u8])
+    VerbatimDisk(u8)
+    DeviceNS([u8])
+    UNC([u8], [u8])
+    Disk(u8)
+}
+
+@derive(Copy)
+pub enum Component {
+    Prefix(PrefixComponent)
+    RootDir
+    CurDir
+    ParentDir
+    Normal([u8])
+}
+
+fn Component.rank(c: Component) -> u8 {
+    match c {
+        .Prefix(_) => 0
+        .RootDir => 0
+        .CurDir => 1
+        .ParentDir => 2
+        .Normal(_) => 3
+    }
+}
+
+pub fn Component.view(c: Component) -> [u8] {
+    match c {
+        .Prefix(_) => b""
+        .RootDir => b"/"
+        .CurDir => b"."
+        .ParentDir => b".."
+        .Normal(x) => x
+    }
+}
+
+fn byte_order(a: [u8], b: [u8]) -> Ordering {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    for i in 0..n {
+        if a[i] != b[i] { return if a[i] < b[i] { .Less } else { .Greater } }
+    }
+    if a.len() == b.len() { .Equal } else if a.len() < b.len() { .Less } else { .Greater }
+}
+
+pub fn Component.cmp(a: Component, b: Component) -> Ordering {
+    let (i, j) = (Component.rank(a), Component.rank(b))
+    if i != j { return if i < j { .Less } else { .Greater } }
+    byte_order(Component.view(a), Component.view(b))
+}
+
+/// Where the component at or after `at` begins, past any `/` and `.`.
+fn path_skip(p: [u8], at: u64) -> u64 {
+    let i = at
+    loop {
+        while i < p.len() && p[i] == 47 { i += 1 }
+        if i < p.len() && p[i] == 46 && (i + 1 == p.len() || p[i + 1] == 47) { i += 1 } else { return i }
+    }
+}
+
+pub fn Path.next(mut at: u64, p: [u8]) -> Option<Component> {
+    if at == 0 && p.len() > 0 {
+        if p[0] == 47 {
+            at = 1
+            return .Some(.RootDir)
+        }
+        if p[0] == 46 && (p.len() == 1 || p[1] == 47) {
+            at = 1
+            return .Some(.CurDir)
+        }
+    }
+    let from = path_skip(p, at)
+    if from == p.len() {
+        at = from
+        return .None
+    }
+    let to = from
+    while to < p.len() && p[to] != 47 { to += 1 }
+    at = to
+    if to == from + 2 && p[from] == 46 && p[from + 1] == 46 { return .Some(.ParentDir) }
+    .Some(.Normal(p[from..to]))
+}
+
+pub fn Path.components(p: [u8]) -> Vec<Component> {
+    let out: Vec<Component> = []
+    let at: u64 = 0
+    while Path.next(mut at, p) is .Some(c) { out.push(c) }
+    out
+}
+
+/// Without a `/` or `/.` at the end.
+fn path_trim(p: [u8]) -> [u8] {
+    let root: u64 = if p.len() > 0 && p[0] == 47 { 1 } else { 0 }
+    let end = p.len()
+    loop {
+        while end > root && p[end - 1] == 47 { end -= 1 }
+        if end >= 2 && p[end - 1] == 46 && p[end - 2] == 47 { end -= 1 } else { break }
+    }
+    p[0..end]
+}
+
+/// Where the last component begins, if there is one besides the root.
+fn path_last(p: [u8]) -> Option<u64> {
+    let p = path_trim(p)
+    if p.len() == 0 || p.len() == 1 && p[0] == 47 { return .None }
+    let from = p.len()
+    while from > 0 && p[from - 1] != 47 { from -= 1 }
+    .Some(from)
+}
+
+pub fn Path.parent(p: [u8]) -> Option<[u8]> {
+    if path_last(p) is .Some(at) { .Some(path_trim(p[0..at])) } else { .None }
+}
+
+pub fn Path.file_name(p: [u8]) -> Option<[u8]> {
+    if path_last(p) is .Some(at) {
+        let name = path_trim(p)
+        let name = name[at..name.len()]
+        if name != b"." && name != b".." { return .Some(name) }
+    }
+    .None
+}
+
+/// Where the last `.` of a name is that begins an extension.
+fn name_dot(name: [u8]) -> Option<u64> {
+    let i = name.len()
+    while i > 1 {
+        i -= 1
+        if name[i] == 46 { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Path.extension(p: [u8]) -> Option<[u8]> {
+    if Path.file_name(p) is .Some(name) {
+        if name_dot(name) is .Some(at) { return .Some(name[at + 1..name.len()]) }
+    }
+    .None
+}
+
+pub fn Path.file_stem(p: [u8]) -> Option<[u8]> {
+    if Path.file_name(p) is .Some(name) {
+        if name_dot(name) is .Some(at) { return .Some(name[0..at]) }
+        return .Some(name)
+    }
+    .None
+}
+
+pub fn Path.has_root(p: [u8]) -> bool {
+    p.len() > 0 && p[0] == 47
+}
+
+pub fn Path.cmp(a: [u8], b: [u8]) -> Ordering {
+    let i: u64 = 0
+    let j: u64 = 0
+    loop {
+        let x = Path.next(mut i, a)
+        let y = Path.next(mut j, b)
+        match (x, y) {
+            (.Some(x), .Some(y)) => {
+                let order = Component.cmp(x, y)
+                if order != .Equal { return order }
+            }
+            (.None, .None) => { return .Equal }
+            (.None, _) => { return .Less }
+            _ => { return .Greater }
+        }
+    }
+}
+
+pub fn Path.eq(a: [u8], b: [u8]) -> bool {
+    Path.cmp(a, b) == .Equal
+}
+
+/// Where the components of `base` end in `p`, if it begins with them.
+fn path_past(p: [u8], base: [u8]) -> Option<u64> {
+    let i: u64 = 0
+    let j: u64 = 0
+    while Path.next(mut j, base) is .Some(y) {
+        if Path.next(mut i, p) is .Some(x) {
+            if Component.cmp(x, y) != .Equal { return .None }
+        } else {
+            return .None
+        }
+    }
+    .Some(i)
+}
+
+pub fn Path.starts_with(p: [u8], base: [u8]) -> bool {
+    path_past(p, base) is .Some(_)
+}
+
+pub fn Path.ends_with(p: [u8], end: [u8]) -> bool {
+    let all = Path.components(p)
+    let last = Path.components(end)
+    if last.len() > all.len() { return false }
+    let skip = all.len() - last.len()
+    for i in 0..last.len() {
+        if Component.cmp(all[skip + i], last[i]) != .Equal { return false }
+    }
+    true
+}
+
+pub fn Path.strip_prefix(p: [u8], base: [u8]) -> Result<[u8], StripPrefixError> {
+    if path_past(p, base) is .Some(at) {
+        let whole = path_trim(p)
+        if at == 0 { return .Ok(whole) }
+        let from = path_skip(p, at)
+        return .Ok(if from < whole.len() { whole[from..whole.len()] } else { b"" })
+    }
+    .Err(StripPrefixError {})
+}
+
+@derive(Copy, Eq)
+pub struct StripPrefixError {}
+
+/// The path itself, then each parent: `at` is the length of the next one.
+pub fn Path.next_ancestor(mut left: Option<u64>, p: [u8]) -> Option<[u8]> {
+    if left is .Some(n) {
+        let it = p[0..n]
+        left = if Path.parent(it) is .Some(up) { .Some(up.len()) } else { .None }
+        return .Some(it)
+    }
+    .None
+}
+
+pub fn PathBuf.new(p: [u8]) -> PathBuf {
+    PathBuf { p: std.path.OsPath.from_bytes(p) }
+}
+
+pub fn PathBuf.view(p: PathBuf) -> [u8] {
+    std.path.OsPath.view_of(p.p)
+}
+
+pub fn PathBuf.lent(p: Option<PathBuf>) -> Option<[u8]> {
+    if p is .Some(x) {
+        let x: view PathBuf = x
+        return .Some(PathBuf.view(x))
+    }
+    .None
+}
+
+pub fn PathBuf.push(mut p: PathBuf, x: [u8]) {
+    p.p.push(x)
+    let all = PathBuf.view(p)
+    // Rust ends the path with a `/` then.
+    if x.len() == 0 && all.len() > 0 && all[all.len() - 1] != 47 {
+        let bytes = std.slice.to_vec(all)
+        bytes.push(47)
+        p.p = std.path.OsPath.from_bytes(bytes)
+    }
+}
+
+pub fn Path.join(p: [u8], x: [u8]) -> PathBuf {
+    let out = PathBuf.new(p)
+    PathBuf.push(mut out, x)
+    out
+}
+
+pub fn PathBuf.pop(mut p: PathBuf) -> bool {
+    let up: Option<PathBuf> = if Path.parent(PathBuf.view(p)) is .Some(up) { .Some(PathBuf.new(up)) } else { .None }
+    if move up is .Some(up) {
+        p = move up
+        return true
+    }
+    false
+}
+
+pub fn Path.with_extension(p: [u8], ext: [u8]) -> PathBuf {
+    if Path.file_name(p) is .None { return PathBuf.new(p) }
+    let whole = path_trim(p)
+    // Rust takes the old extension off first, and a name `..` gets none.
+    if p.len() == whole.len() && Path.file_stem(p) is .Some(stem) && stem == b"." && Path.extension(p) is .Some(old) {
+        return PathBuf.new(whole[0..whole.len() - old.len()])
+    }
+    let trimmed = std.path.OsPath.from_bytes(whole)
+    if move trimmed.with_extension(ext) is .Some(q) { PathBuf { p: move q } } else { PathBuf.new(p) }
+}
+
+impl std.Eq for PathBuf {
+    fn eq(a: PathBuf, b: PathBuf) -> bool { Path.eq(PathBuf.view(a), PathBuf.view(b)) }
+}
+
+impl std.Ord for PathBuf {
+    fn cmp(a: PathBuf, b: PathBuf) -> Ordering { Path.cmp(PathBuf.view(a), PathBuf.view(b)) }
+    fn unordered(_v: PathBuf) -> bool { false }
+}
+
+impl std.Hash for PathBuf {
+    fn hash(v: PathBuf) -> u64 {
+        let same: Vec<u8> = []
+        let at: u64 = 0
+        while Path.next(mut at, PathBuf.view(v)) is .Some(c) {
+            same.push_bytes(Component.view(c))
+            same.push(47)
+        }
+        std.Hash.hash(same)
+    }
+}
+
+pub fn Path.with_file_name(p: [u8], name: [u8]) -> PathBuf {
+    if Path.file_name(p) is .None { return Path.join(p, name) }
+    if Path.parent(p) is .Some(up) { Path.join(up, name) } else { PathBuf.new(name) }
+}
+
+/// A `Cow` other than of text. It owns what it borrows.
+pub enum Cow<T> {
+    Borrowed(T)
+    Owned(T)
+}
+
+pub fn Cow.items<T>(c: Cow<Vec<T>>) -> [T] {
+    match c {
+        .Borrowed(x) => x[..]
+        .Owned(x) => x[..]
+    }
+}
+
+pub fn Cow.path(c: Cow<PathBuf>) -> [u8] {
+    let p: view PathBuf = match c {
+        .Borrowed(x) => x
+        .Owned(x) => x
+    }
+    PathBuf.view(p)
+}
+
+pub fn Cow.into_owned<T>(move c: Cow<T>) -> T {
+    match move c {
+        .Borrowed(x) => x
+        .Owned(x) => x
+    }
+}
+
+pub fn valid_text(b: [u8]) -> Option<str> {
+    let text: Result<str, std.Malformed> = try std.text.from_utf8_slice(b)
+    match move text {
+        .Ok(s) => .Some(s)
+        .Err(_) => .None
+    }
+}
+
+pub fn text_view(text: Option<str>) -> Option<view str> {
+    if text is .Some(s) { .Some(s) } else { .None }
+}
+
+pub fn into_text(move b: Vec<u8>) -> Result<str, Vec<u8>> {
+    if valid_text(b) is .Some(s) { .Ok(s.clone()) } else { .Err(move b) }
+}
+
+pub fn lossy(b: [u8]) -> str {
+    CowStr.into_owned(from_utf8_lossy(b))
+}
+
+pub fn push_debug_name(mut out: str, b: [u8]) {
+    if valid_text(b) is .Some(s) { push_debug(mut out, s) } else { panic<()>("`Debug` of a name outside UTF-8 is not translated") }
+}
+
+// Files and `io::Error`, on Blood's own `std.sys`
+
+@derive(Copy, Eq)
+pub enum ErrorKind {
+    AddrInUse
+    AddrNotAvailable
+    AlreadyExists
+    ArgumentListTooLong
+    BrokenPipe
+    ConnectionAborted
+    ConnectionRefused
+    ConnectionReset
+    CrossesDevices
+    Deadlock
+    DirectoryNotEmpty
+    ExecutableFileBusy
+    FileTooLarge
+    FilesystemLoop
+    HostUnreachable
+    InProgress
+    InputOutputError
+    Interrupted
+    InvalidFilename
+    InvalidInput
+    IsADirectory
+    NetworkDown
+    NetworkUnreachable
+    NotADirectory
+    NotConnected
+    NotFound
+    NotSeekable
+    OutOfMemory
+    PermissionDenied
+    QuotaExceeded
+    ReadOnlyFilesystem
+    ResourceBusy
+    StaleNetworkFileHandle
+    StorageFull
+    TimedOut
+    TooManyLinks
+    TooManyOpenFiles
+    Unsupported
+    WouldBlock
+    InvalidData
+    WriteZero
+    UnexpectedEof
+    Other
+    Uncategorized
+}
+
+pub fn ErrorKind.name(k: ErrorKind) -> view str {
+    match k {
+        .AddrInUse => "AddrInUse"
+        .AddrNotAvailable => "AddrNotAvailable"
+        .AlreadyExists => "AlreadyExists"
+        .ArgumentListTooLong => "ArgumentListTooLong"
+        .BrokenPipe => "BrokenPipe"
+        .ConnectionAborted => "ConnectionAborted"
+        .ConnectionRefused => "ConnectionRefused"
+        .ConnectionReset => "ConnectionReset"
+        .CrossesDevices => "CrossesDevices"
+        .Deadlock => "Deadlock"
+        .DirectoryNotEmpty => "DirectoryNotEmpty"
+        .ExecutableFileBusy => "ExecutableFileBusy"
+        .FileTooLarge => "FileTooLarge"
+        .FilesystemLoop => "FilesystemLoop"
+        .HostUnreachable => "HostUnreachable"
+        .InProgress => "InProgress"
+        .InputOutputError => "InputOutputError"
+        .Interrupted => "Interrupted"
+        .InvalidFilename => "InvalidFilename"
+        .InvalidInput => "InvalidInput"
+        .IsADirectory => "IsADirectory"
+        .NetworkDown => "NetworkDown"
+        .NetworkUnreachable => "NetworkUnreachable"
+        .NotADirectory => "NotADirectory"
+        .NotConnected => "NotConnected"
+        .NotFound => "NotFound"
+        .NotSeekable => "NotSeekable"
+        .OutOfMemory => "OutOfMemory"
+        .PermissionDenied => "PermissionDenied"
+        .QuotaExceeded => "QuotaExceeded"
+        .ReadOnlyFilesystem => "ReadOnlyFilesystem"
+        .ResourceBusy => "ResourceBusy"
+        .StaleNetworkFileHandle => "StaleNetworkFileHandle"
+        .StorageFull => "StorageFull"
+        .TimedOut => "TimedOut"
+        .TooManyLinks => "TooManyLinks"
+        .TooManyOpenFiles => "TooManyOpenFiles"
+        .Unsupported => "Unsupported"
+        .WouldBlock => "WouldBlock"
+        .InvalidData => "InvalidData"
+        .WriteZero => "WriteZero"
+        .UnexpectedEof => "UnexpectedEof"
+        .Other => "Other"
+        .Uncategorized => "Uncategorized"
+    }
+}
+
+fn kind_of_code(code: i32) -> ErrorKind {
+    match code {
+        98 => .AddrInUse
+        99 => .AddrNotAvailable
+        17 => .AlreadyExists
+        7 => .ArgumentListTooLong
+        32 => .BrokenPipe
+        103 => .ConnectionAborted
+        111 => .ConnectionRefused
+        104 => .ConnectionReset
+        18 => .CrossesDevices
+        35 => .Deadlock
+        39 => .DirectoryNotEmpty
+        26 => .ExecutableFileBusy
+        27 => .FileTooLarge
+        40 => .FilesystemLoop
+        113 => .HostUnreachable
+        115 => .InProgress
+        5 => .InputOutputError
+        4 => .Interrupted
+        36 => .InvalidFilename
+        22 => .InvalidInput
+        21 => .IsADirectory
+        100 => .NetworkDown
+        101 => .NetworkUnreachable
+        20 => .NotADirectory
+        107 => .NotConnected
+        2 => .NotFound
+        29 => .NotSeekable
+        12 => .OutOfMemory
+        1 | 13 => .PermissionDenied
+        122 => .QuotaExceeded
+        30 => .ReadOnlyFilesystem
+        16 => .ResourceBusy
+        116 => .StaleNetworkFileHandle
+        28 => .StorageFull
+        110 => .TimedOut
+        31 => .TooManyLinks
+        23 | 24 => .TooManyOpenFiles
+        38 | 95 => .Unsupported
+        11 => .WouldBlock
+        _ => .Uncategorized
+    }
+}
+
+pub enum IoError {
+    Os(i32)
+    Kind(ErrorKind)
+    /// An error that `std` makes, with its own text.
+    Message(ErrorKind, str)
+    Custom(ErrorKind, str)
+}
+
+fn io_code(kind: std.sys.IoKind) -> i32 {
+    match kind {
+        .NotFound => 2
+        .Denied => 13
+        .Exists => 17
+        .NotDir => 20
+        .IsDir => 21
+        .Invalid => 22
+        .Other { code } => code
+        .NotEmpty => 39
+        .TimedOut => 110
+        .BrokenPipe => 32
+        .UnexpectedEof => panic<i32>("an error of a file without a code")
+        .WouldBlock => 11
+        .NotPermitted => 1
+    }
+}
+
+fn io_error(e: std.sys.IoError) -> IoError {
+    .Os(io_code(e.kind))
+}
+
+fn io_result<T>(move r: Result<T, std.sys.IoError>) -> Result<T, IoError> {
+    match move r {
+        .Ok(x) => .Ok(move x)
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+pub fn IoError.kind(e: IoError) -> ErrorKind {
+    match e {
+        .Os(code) => kind_of_code(code)
+        .Kind(k) => k
+        .Message(k, _) => k
+        .Custom(k, _) => k
+    }
+}
+
+fn code_text(code: i32) -> str {
+    if code == 110 { return "Connection timed out" }
+    let text = std.os.Errno { code: code }.message()
+    if std.text.starts_with(text, "Unknown error") { return panic<str>("the text of error ${code} is not translated") }
+    text
+}
+
+pub fn IoError.text(e: IoError) -> str {
+    match e {
+        .Os(code) => "${code_text(code)} (os error ${code})"
+        .Kind(k) => if k is .NotFound { "entity not found" } else { panic<str>("the text of an error kind is not translated") }
+        .Message(_, s) => s.clone()
+        .Custom(_, s) => s.clone()
+    }
+}
+
+pub fn IoError.debug(mut out: str, e: IoError, alternate: bool) {
+    if alternate { panic<()>("pretty errors are not translated") }
+    match e {
+        .Os(code) => {
+            std.text.push(mut out, "Os { code: ${code}, kind: ${ErrorKind.name(kind_of_code(code))}, message: ")
+            push_debug(mut out, code_text(code))
+            std.text.push(mut out, " }")
+        }
+        .Kind(k) => { std.text.push(mut out, "Kind(${ErrorKind.name(k)})") }
+        .Message(k, s) => {
+            std.text.push(mut out, "Error { kind: ${ErrorKind.name(k)}, message: ")
+            push_debug(mut out, s)
+            std.text.push(mut out, " }")
+        }
+        .Custom(k, s) => {
+            std.text.push(mut out, "Custom { kind: ${ErrorKind.name(k)}, error: ")
+            push_debug(mut out, s)
+            std.text.push(mut out, " }")
+        }
+    }
+}
+
+fn os_path(p: [u8]) -> std.path.OsPath {
+    std.path.OsPath.from_bytes(p)
+}
+
+/// Blood's calls on whole trees and listings take text.
+fn path_text(p: [u8]) -> str {
+    os_path(p).to_str() ?? panic<str>("a path outside UTF-8 is not translated here")
+}
+
+/// The kind of a file, or the code of the error.
+fn file_kind(p: [u8], follow: bool) -> Result<std.sys.FileKind, i32> needs { std.sys.Fs } {
+    let q = os_path(p)
+    let r: Result<std.sys.Stat, std.sys.IoError> = if follow { try std.sys.Fs.stat_follow_os(q) } else { try std.sys.Fs.stat_os(q) }
+    match r {
+        .Ok(s) => .Ok(s.kind)
+        .Err(e) => .Err(io_code(e.kind))
+    }
+}
+
+pub struct Metadata {
+    kind: std.sys.FileKind
+    size: u64
+}
+
+pub fn metadata(p: [u8]) -> Result<Metadata, IoError> needs { std.sys.Fs } {
+    let r: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat_follow_os(os_path(p))
+    match r {
+        .Ok(s) => .Ok(Metadata { kind: s.kind, size: s.len })
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+pub fn Metadata.is_file(m: Metadata) -> bool { m.kind is .File }
+
+pub fn Metadata.is_dir(m: Metadata) -> bool { m.kind is .Dir }
+
+pub fn Metadata.len(m: Metadata) -> u64 { m.size }
+
+pub fn Path.exists(p: [u8]) -> bool needs { std.sys.Fs } {
+    file_kind(p, true) is .Ok(_)
+}
+
+pub fn Path.is_file(p: [u8]) -> bool needs { std.sys.Fs } {
+    file_kind(p, true) is .Ok(.File)
+}
+
+pub fn Path.is_dir(p: [u8]) -> bool needs { std.sys.Fs } {
+    file_kind(p, true) is .Ok(.Dir)
+}
+
+pub fn read(p: [u8]) -> Result<Vec<u8>, IoError> needs { std.sys.Fs } {
+    let r: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read_os(os_path(p))
+    io_result(move r)
+}
+
+pub fn read_to_string(p: [u8]) -> Result<str, IoError> needs { std.sys.Fs } {
+    let all = read(p)
+    match move all {
+        .Ok(b) => if valid_text(b) is .Some(s) { .Ok(s.clone()) } else { .Err(.Message(.InvalidData, "stream did not contain valid UTF-8")) }
+        .Err(e) => .Err(move e)
+    }
+}
+
+pub fn write(p: [u8], bytes: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.write_os(os_path(p), std.slice.to_vec(bytes))
+    io_result(move r)
+}
+
+pub fn create_dir(p: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.create_dir_os(os_path(p))
+    io_result(move r)
+}
+
+pub fn create_dir_all(p: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    if p.len() == 0 { return .Ok(()) }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.make_dir_all(path_text(p))
+    match r {
+        .Ok(_) => .Ok(())
+        // Blood says the same for a file on the way.
+        .Err(e) => if e.kind is .Exists && !Path.exists(p) { .Err(.Os(20)) } else { .Err(io_error(e)) }
+    }
+}
+
+pub fn remove_file(p: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    // Blood removes an empty directory too.
+    match file_kind(p, false) {
+        .Ok(.Dir) => { return .Err(.Os(21)) }
+        .Ok(_) => ()
+        .Err(code) => { return .Err(.Os(code)) }
+    }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.remove_os(os_path(p))
+    io_result(move r)
+}
+
+pub fn remove_dir_all(p: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    // Blood does not mind if there is nothing.
+    match file_kind(p, false) {
+        .Ok(.Dir) => ()
+        .Ok(.Symlink) => { return remove_file(p) }
+        .Ok(_) => { return .Err(.Os(20)) }
+        .Err(code) => { return .Err(.Os(code)) }
+    }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.remove_tree(path_text(p))
+    io_result(move r)
+}
+
+pub struct DirEntry {
+    dir: PathBuf
+    name: Vec<u8>
+}
+
+pub fn DirEntry.path(e: DirEntry) -> PathBuf {
+    Path.join(PathBuf.view(e.dir), e.name[..])
+}
+
+pub fn DirEntry.file_name(e: DirEntry) -> Vec<u8> {
+    e.name.clone()
+}
+
+pub fn DirEntry.file_type(e: DirEntry) -> Result<std.sys.FileKind, IoError> needs { std.sys.Fs } {
+    let p = DirEntry.path(e)
+    match file_kind(PathBuf.view(p), false) {
+        .Ok(kind) => .Ok(kind)
+        .Err(code) => .Err(.Os(code))
+    }
+}
+
+pub fn read_dir(p: [u8]) -> Result<IntoIter<Result<DirEntry, IoError>>, IoError> needs { std.sys.Fs } {
+    match file_kind(p, true) {
+        .Ok(.Dir) => ()
+        .Ok(_) => { return .Err(.Os(20)) }
+        .Err(code) => { return .Err(.Os(code)) }
+    }
+    let r: Result<std.os.DirListing, std.sys.IoError> = try std.sys.Fs.list_lossless(path_text(p))
+    match r {
+        .Ok(all) => {
+            let out: Vec<Result<DirEntry, IoError>> = []
+            for e in all.entries { out.push(.Ok(DirEntry { dir: PathBuf.new(p), name: std.slice.to_vec(bytes(e.name)) })) }
+            for n in all.invalid { out.push(.Ok(DirEntry { dir: PathBuf.new(p), name: n.clone() })) }
+            .Ok(IntoIter.new(move out))
+        }
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+pub fn current_dir() -> Result<PathBuf, IoError> needs { std.sys.Fs } {
+    let r: Result<str, std.sys.IoError> = try std.sys.Fs.resolve(".")
+    match r {
+        .Ok(s) => .Ok(PathBuf.new(bytes(s)))
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+/// Not `std.sys.temp_dir`, which also asks `TEMP` and `TMP`.
+pub fn temp_dir() -> PathBuf needs { std.sys.Env } {
+    if std.sys.Env.var_bytes("TMPDIR") is .Some(p) { PathBuf.new(p) } else { PathBuf.new(b"/tmp") }
+}
+
+pub fn var_os(name: str) -> Option<Vec<u8>> needs { std.sys.Env } {
+    if std.sys.Env.var_bytes(name) is .Some(b) { .Some(std.slice.to_vec(b)) } else { .None }
+}
+
+/// A `Duration` is a `u64` of nanoseconds, which Rust's can exceed after 584 years.
+pub fn nanoseconds(count: u64, each: u64) -> u64 {
+    if count > std.u64.MAX / each { return panic<u64>("a duration of over 584 years is not translated") }
+    count * each
+}
+
 // Errors, as `anyhow` has them
 
 pub struct Error<C> {
@@ -1127,7 +1895,7 @@ pub fn Utf8Error.debug(e: Utf8Error) -> str {
     "Utf8Error { valid_up_to: ${e.valid}, error_len: ${len} }"
 }
 
-pub fn CowStr.into_owned(c: CowStr) -> str {
+pub fn CowStr.into_owned(move c: CowStr) -> str {
     match move c {
         .Borrowed(s) => s
         .Owned(s) => s

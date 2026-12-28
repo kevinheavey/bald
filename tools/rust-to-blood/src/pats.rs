@@ -3,7 +3,7 @@
 //! Blood has no range, slice or `@` patterns and cannot bind a mutable
 //! reference. The first three become guards. For the last, `match move` takes
 //! the value out of its place, and every exit puts it back.
-use crate::exprs::{Cx, Var, atom, braces, is_literal};
+use crate::exprs::{Cx, Var, atom, braces, is_literal, split_tuple};
 use crate::tr::{R, no, unsuffixed, variant_name};
 use rustc_ast::ByRef;
 use rustc_hir::HirId;
@@ -607,8 +607,31 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => list.push((&arm.pattern, arm)),
             }
         }
-        let count = list.len();
+        let nested = if moves { self.nested_last(&list) } else { None };
+        let mut count = list.len();
         let mut texts = Vec::new();
+        // Blood cannot leave a value whole in one arm and take it apart in the next.
+        let mut nested_text = None;
+        if let (Some(sub), Subject::Value(_)) = (nested, &subject) {
+            let ((_, last), (pat, a)) = (list.pop().unwrap(), list.pop().unwrap());
+            count = list.len() + 1;
+            let vars = self.vars.clone();
+            let (pat, t) = deref(pat, t);
+            let tested = self.pattern(pat, t)?;
+            let guard = self.guard(a.guard.unwrap())?;
+            let mut yes = self.changeable(&tested.binds, a.span)?;
+            yes.extend(self.body(a.body, discard)?);
+            self.vars = vars.clone();
+            let mut no_ = Vec::new();
+            if let (Some(sub), Some((_, name, of, _))) = (sub, tested.binds.first()) {
+                let (name, of) = (name.clone(), *of);
+                no_ = self.buffer(|cx| cx.bind(sub, &name, of))?.0;
+            }
+            no_.extend(self.body(last.body, discard)?);
+            self.vars = vars;
+            let text = format!("if {guard} {} else {}", braces(&yes), braces(&no_));
+            nested_text = Some(arm(&tested.text, vec![text], value));
+        }
         let mut guarded = false;
         for (i, (pat, a)) in list.into_iter().enumerate() {
             let last = i + 1 == count && a.guard.is_none();
@@ -654,12 +677,52 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = if conds.is_empty() { text } else { format!("{text} if {}", conds.join(" && ")) };
             texts.push(arm(&shown, lines, value));
         }
+        texts.extend(nested_text);
         let head = match &subject {
             Subject::Value(text) => header(text),
             Subject::Mut(place, t) if self.tr.is_copy(*t) => place.clone(),
             Subject::Mut(place, _) => format!("move {place}"),
         };
         Ok(format!("match {head} {{\n{}\n}}", texts.join("\n")))
+    }
+
+    /// Whether the last arm is what a guarded arm before it leaves: the same variant, whose
+    /// pattern is returned, or `_` for that variant alone.
+    fn nested_last<'p>(&self, list: &[(&'p Pat<'tcx>, &thir::Arm<'tcx>)]) -> Option<Option<&'p Pat<'tcx>>> {
+        let [before @ .., (pat, guarded), (last, other)] = list else { return None };
+        let variant = |p: &'p Pat<'tcx>| match &p.kind {
+            PatKind::Variant { adt_def, variant_index, subpatterns, .. } => {
+                Some((*adt_def, *variant_index, subpatterns))
+            }
+            _ => None,
+        };
+        let (def, index, parts) = variant(pat)?;
+        let [part] = parts.as_slice() else { return None };
+        if guarded.guard.is_none()
+            || other.guard.is_some()
+            || !matches!(part.pattern.kind, PatKind::Binding { subpattern: None, .. })
+        {
+            return None;
+        }
+        // Every other variant is dealt with before.
+        let whole = |i| {
+            before.iter().any(|(p, a)| {
+                a.guard.is_none()
+                    && variant(p).is_some_and(|(_, at, parts)| at == i && parts.iter().all(|s| irrefutable(&s.pattern)))
+            })
+        };
+        if !def.variants().indices().all(|i| i == index || whole(i)) {
+            return None;
+        }
+        if matches!(last.kind, PatKind::Wild) {
+            return Some(None);
+        }
+        let (_, at, parts) = variant(last)?;
+        match parts.as_slice() {
+            [only] if at == index && irrefutable(&only.pattern) => Some(Some(&only.pattern)),
+            [] if at == index => Some(None),
+            _ => None,
+        }
     }
 
     /// Whether an expression calls a function. Blood takes no such guard.
@@ -752,7 +815,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if let ExprKind::Tuple { fields } = &self.thir.clone()[inner].kind {
                 let later = fields.iter().skip(1).any(|f| self.effects(*f));
                 let mut texts = self.operands(fields, |cx, _, e| cx.view(e))?;
-                if later {
+                // A `match` says no type to its arms here.
+                if later || texts.iter().any(|t| t.contains('\n')) {
                     for (text, t) in texts.iter_mut().zip(ts.iter()) {
                         let shown = self.tr.ty(t, span)?;
                         *text = self.temp("part", &shown, text);
@@ -926,6 +990,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         } else {
             self.place(init)?
         };
+        // The parts of a tuple say no type to a `match` in them.
+        let text = match (split_tuple(&text), t.kind()) {
+            (Some(parts), ty::Tuple(ts)) if parts.len() == ts.len() && text.contains('\n') => {
+                let mut out = Vec::new();
+                for (part, t) in parts.iter().zip(ts.iter()) {
+                    let held = self.hold(part, t, "part", span)?;
+                    out.push(self.passed(&held, t));
+                }
+                format!("({})", out.join(", "))
+            }
+            _ => text,
+        };
         // The names must not be visible in the `else` block.
         let vars = self.vars.clone();
         let (pat, t) = deref(pat, t);
@@ -1046,6 +1122,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.is_anyhow(to) {
             let text = self.passed(text, from);
             return self.error_converted(&text, from, span);
+        }
+        if self.tr.is_io_error(to) && self.tr.adt_is(from, "ErrorKind") {
+            return Ok(format!("rs.IoError.Kind({text})"));
         }
         let tcx = self.tr.tcx;
         let Some(trait_id) = tcx.get_diagnostic_item(rustc_span::sym::From) else { return no(span, "`From`") };
