@@ -201,9 +201,22 @@ jobs:
                   assert p.returncode==0 and b'2 of 2' in log and b'optimized using profile data' in log
                   run(str(work/'app.exe'))
           print('PASSED 12 LINK profile combinations',flush=True)
-          pgd.write_bytes(db)
-          mismatch=[x for x in link if x!='/opt:ref']
-          p=sp.run([*mismatch,'/useprofile'],capture_output=True)
-          print('MISMATCH',p.returncode,(p.stdout+p.stderr)[-195:])
-          assert b'LNK1268' in p.stdout+p.stderr
-          print('PASSED mismatched option detection')
+          
+          def compare(data,label):
+              checks=[]
+              for extra in [[x for x in link if x!='/opt:ref'],[*link,'/include:main']]:
+                  pgd.write_bytes(data)
+                  p=sp.run([*extra,'/useprofile'],capture_output=True)
+                  log=p.stdout+p.stderr
+                  print('CONTROL',label,p.returncode,log[-157:],flush=True)
+                  checks.append((p.returncode,b'LNK1268' in log,b'optimized using profile data' in log))
+              return checks
+          for trainer,label in [(driver,'bald'),(link,'link')]:
+              for f in work.glob('app*'):f.unlink()
+              run(*trainer,'/genprofile')
+              run(str(work/'app.exe'))
+              checks=compare(pgd.read_bytes(),label)
+              if label=='bald':prior=checks
+              else:
+                  assert checks==prior and checks[1][1]
+          print('PASSED both option controls against Microsoft training')
