@@ -10,7 +10,7 @@ fn shard_of(confirm: u64) -> usize {
     (confirm >> 60) as usize
 }
 
-/// All new slots must also set their filter bit.
+/// Each inserted name must also set its filter bit.
 /// ```compile_fail,E0616
 /// let mut names = bald_resolve_demand_state::catalog::Names::new(1, 1, false);
 /// names.slots[0].insert((1, 2), 0);
@@ -75,6 +75,12 @@ impl Names {
             let bit = confirm & self.mask;
             self.bloom[(bit / 64) as usize] |= 1 << (bit % 64);
         }
+    }
+    /// A shared slot for library definitions the inputs cannot request.
+    /// No name maps to it, so no reference or definition can update it.
+    pub fn inactive_slot(&mut self) -> usize {
+        self.count += 1;
+        self.count - 1
     }
     pub fn insert(&mut self, confirm: u64, len: usize) -> usize {
         let bit = confirm & self.mask;

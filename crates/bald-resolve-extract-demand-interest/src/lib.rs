@@ -16,6 +16,8 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
+pub mod groups;
+
 /// A group and its caller start with the same empty history. Either may
 /// take a private copy before its first read, and some callers never read
 /// the empty history at all. Delay the four dense columns until first use.

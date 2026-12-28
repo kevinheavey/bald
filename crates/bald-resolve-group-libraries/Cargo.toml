@@ -15,6 +15,7 @@ bald-input-types.workspace = true
 bald-resolve-extract-chosen.workspace = true
 bald-resolve-demand-state.workspace = true
 bald-resolve-extract-demand.workspace = true
+bald-resolve-extract-demand-interest.workspace = true
 bald-resolve-extract-seed-inputs.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-resolve-lazy-table.workspace = true

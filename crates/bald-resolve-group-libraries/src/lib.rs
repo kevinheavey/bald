@@ -3,6 +3,7 @@ use bald_input_name::NameHashKeys;
 use bald_input_types::LazySym;
 use bald_resolve_extract_chosen::Chosen;
 use bald_resolve_extract_demand::{DemandScan, as_needed_libraries_demanded, at_group_read, at_read_with_kept};
+use bald_resolve_extract_demand_interest::groups::FixedInputs;
 use bald_resolve_extract_seed_inputs::FileSeed;
 use bald_resolve_extract_types::group_input::Input;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
@@ -28,6 +29,19 @@ impl Libraries {
         live: &[bool],
         scan: &mut Option<DemandScan>,
     ) -> Self {
+        Self::select(par, keys, files, seeds, lazy, (live, None), scan)
+    }
+
+    /// The caller can supply a fixed set of roots for a final native selection.
+    pub fn select<'link, T: ExtractionInput<'link>>(
+        par: &bald_par::Par,
+        keys: &NameHashKeys,
+        files: &[T],
+        seeds: &[FileSeed<'link, '_>],
+        lazy: &LazyTable,
+        (live, fixed): (&[bool], Option<FixedInputs<'_>>),
+        scan: &mut Option<DemandScan>,
+    ) -> Self {
         if lazy.order().is_lld()
             || !lazy.order().has_explicit_groups()
             || !files.iter().zip(seeds).any(|(file, seed)| {
@@ -45,7 +59,7 @@ impl Libraries {
         });
         let mut result = Self {
             passes: seeds.iter().map(|seed| (!seed.as_needed).then_some(0)).collect(),
-            scan: Some(DemandScan::for_group_libraries(par, keys, files, live, scan)),
+            scan: Some(DemandScan::group_scan(par, keys, files, live, scan, fixed)),
         };
         let mut kept = Vec::new();
         let mut views = result.inputs(files);

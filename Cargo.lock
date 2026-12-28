@@ -25480,6 +25480,7 @@ dependencies = [
  "bald-resolve-demand-state",
  "bald-resolve-extract-chosen",
  "bald-resolve-extract-demand",
+ "bald-resolve-extract-demand-interest",
  "bald-resolve-extract-seed-inputs",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
