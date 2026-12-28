@@ -59,6 +59,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
 | An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
+| `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if the content must be closed or owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
+| An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
+| `OnceCell` and `OnceLock` are a `Cell` of an `Option`, for small `Copy` values only | Blood changes nothing else through a view | B, P |
+| A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
+| A `static` that can change is refused | Blood has no globals. Its nearest thing, a service, would have to be named by every caller | B |
 | Iterating over a hash table is refused | Its order differs between the languages, and the translator doesn't check whether that matters | B |
 | `Debug` of a `char` uses a table printed by Rust 1.100.0 | It follows Rust's Unicode tables | R |
 

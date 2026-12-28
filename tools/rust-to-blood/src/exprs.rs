@@ -98,6 +98,10 @@ pub struct Cx<'a, 'tcx> {
     pub temporaries: HashSet<String>,
     /// Parameters that the body drops.
     given: Vec<(String, Ty<'tcx>)>,
+    /// Variables that may be views out of a reader, with the name of that.
+    pub lent: Vec<(rustc_hir::HirId, String, bool)>,
+    /// Readers whose changes are written out, as a view out of them stays.
+    pub cutting: Vec<String>,
     pub choice: Option<crate::lent::Choice<'tcx>>,
 }
 
@@ -343,6 +347,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             drops: false,
             temporaries: HashSet::new(),
             given: Vec::new(),
+            lent: Vec::new(),
+            cutting: Vec::new(),
             choice: None,
         }
     }
@@ -915,7 +921,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(other) = other {
             return self.let_else(pat, init, other);
         }
-        self.bind_expr(pat, init)
+        self.bind_expr(pat, init)?;
+        self.note_lent(pat, init);
+        Ok(())
     }
 
     /// `let (groups, rest) = slice.as_chunks::<N>()`
@@ -1625,6 +1633,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(text);
                 }
                 let owned = !self.tr.is_copy(t) && !t.is_ref();
+                if owned && let Some(made) = self.made_again(&text, t, span)? {
+                    return Ok(made);
+                }
                 Ok(if owned && self.is_path(&text) { format!("move {text}") } else { text })
             }
             ExprKind::Borrow { arg, borrow_kind } => {
@@ -2256,6 +2267,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ExprKind::Index { lhs, index } => {
                 let base = self.place_(*lhs)?;
+                let base = self.row(base, self.et(*lhs), span)?;
                 let index = self.val(*index)?;
                 Ok(format!("{}[{}]", atom(&base), unsuffixed(&index)))
             }
@@ -2282,7 +2294,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(container, span)?;
                     base = self.temp("items", &shown, &base);
                 }
-                let base = atom(&base);
+                let base = atom(&self.row(base, container, span)?);
                 if index.is_usize() {
                     let index = self.val(args[1])?;
                     return Ok(Some(format!("{base}[{}]", unsuffixed(&index))));
@@ -2302,6 +2314,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(inner) = self.tr.cow_of(t) {
                     let place = self.steady(args[0])?;
                     return Ok(Some(self.cow_view(inner, &place)));
+                }
+                if self.tr.shared_of(t).is_some() && !path.ends_with("mut") {
+                    return self.shared_place(args[0], span).map(Some);
                 }
                 if self.tr.named(t).is_some() && !path.ends_with("mut") {
                     let place = self.steady(args[0])?;
@@ -2804,6 +2819,22 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// A copy of a variable, which may be a view of the value.
+    pub fn is_in_closure(&self) -> bool {
+        self.in_closure
+    }
+
+    pub fn is_view(&self, name: &str) -> bool {
+        self.views.contains(name)
+    }
+
+    /// The text that stands for a variable, if it is no closure or iterator.
+    pub fn var_text(&self, id: rustc_hir::HirId) -> Option<String> {
+        match self.vars.get(&id) {
+            Some(Var::Text(text)) => Some(text.clone()),
+            _ => None,
+        }
+    }
+
     pub fn copy_of(&self, text: &str) -> String {
         format!("{}.{}()", atom(text), if self.views.contains(text) { "to_owned" } else { "clone" })
     }
@@ -2883,6 +2914,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let returns = has_return(&cx.thir);
                 cx.expanded(body, returns, output, span)
             });
+        }
+        if self.cuts_view(args, sig.inputs(), span) {
+            let open = self.cutting.len();
+            let roots: Vec<_> = args.iter().filter_map(|&a| self.root_text(a)).collect();
+            self.cutting.extend(roots);
+            let output = sig.output();
+            let done = self.expand_call(def, generic, args, span, |cx, body| {
+                let returns = has_return(&cx.thir);
+                cx.expanded(body, returns, output, span)
+            });
+            self.cutting.truncate(open);
+            return done;
         }
         let name = self.tr.instance(def, generic);
         self.calls.insert(name.clone());

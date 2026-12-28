@@ -277,6 +277,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Append one value.
     pub fn show(&mut self, kind: &str, x: &str, t: Ty<'tcx>, spec: &Spec, out: &str, span: Span) -> R<()> {
         let t = t.peel_refs();
+        if let Some((x, t)) = self.shared_content(x, t) {
+            return self.show(kind, &x, t, spec, out, span);
+        }
         if self.tr.is_anyhow(t) {
             // It ignores a width.
             return self.show_error(kind, x, spec.alternate(), out, span);
@@ -535,6 +538,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The call that appends the `Debug` form of a value.
     pub fn debug_line(&mut self, x: &str, t: Ty<'tcx>, alternate: &str, out: &str, span: Span) -> R<String> {
         let t = t.peel_refs();
+        if let Some((x, t)) = self.shared_content(x, t) {
+            return self.debug_line(&x, t, alternate, out, span);
+        }
         Ok(match t.kind() {
             ty::Bool => format!("std.text.push(mut {out}, rs.bool_text({x}))"),
             ty::Str => format!("rs.push_debug(mut {out}, {x})"),

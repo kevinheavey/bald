@@ -26,6 +26,7 @@ mod merge;
 mod models;
 mod paths;
 mod pats;
+mod shared;
 mod tr;
 
 use rustc_attr_ir::AttributeKind;
