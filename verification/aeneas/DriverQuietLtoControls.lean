@@ -25,10 +25,10 @@ private def atPCs (p : Program) (pc : List Nat) (localId : String) :=
   pc.filter fun i => (instructions p.toList i).any (touches localId)
 
 #guard atPCs fn_prepare objectStepPCs "216" == []
-#guard atPCs fn_prepare countStepPCs "1053" == []
-#guard atPCs fn_prepare countStepPCs "1054" == []
-#guard atPCs fn_prepare noReplacementPCs "1069" == [771,775,813,816] ||
-  atPCs fn_prepare noReplacementPCs "1068" == [771,775,813,816]
+#guard atPCs fn_prepare countStepPCs "1062" == []
+#guard atPCs fn_prepare countStepPCs "1063" == []
+#guard atPCs fn_prepare noReplacementPCs "1078" == [776,780,818,821] ||
+  atPCs fn_prepare noReplacementPCs "1077" == [776,780,818,821]
 #guard atPCs fn_early earlyReturnPCs "3" == [0,1]
 #guard atPCs fn_defined withoutSectionsPCs "2" == []
 #guard atPCs fn_record withoutProvidesPCs "3" == []

@@ -45,16 +45,16 @@ theorem entry : walk fn_prepare.toList entryPick 107 77 0 = some entryPCs := by
 theorem captureSource :
     (instructions fn_prepare.toList 11 = [.assign "_20" "&(*_21) with_metadata(read _21.metadata)",
       .assign "_25" "&(*(*_5).elf).linking.no_cross_refs_from",
-      .call "_24" "core::option::{core::option::Option<T>}::is_some<'7318, usize>(move _25)"] ∧
-    instructions fn_prepare.toList 12 = [.call "_19" "bald_elf_prepare::positions::capture<'7527, '7528>(move _20, move _24)"] ∧
-    instructions fn_prepare.toList 718 = [.assign "_1066" "&_19",
-      .call "_1065" "core::option::{core::option::Option<T>}::as_deref<'94073, alloc::vec::Vec<(u8, usize, u32, usize)>, [(u8, usize, u32, usize)]>[alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}<(u8, usize, u32, usize), alloc::alloc::Global>](move _1066)"]) ∨
+      .call "_24" "core::option::{core::option::Option<T>}::is_some<'7331, usize>(move _25)"] ∧
+    instructions fn_prepare.toList 12 = [.call "_19" "bald_elf_prepare::positions::capture<'7540, '7541>(move _20, move _24)"] ∧
+    instructions fn_prepare.toList 723 = [.assign "_1075" "&_19",
+      .call "_1074" "core::option::{core::option::Option<T>}::as_deref<'94110, alloc::vec::Vec<(u8, usize, u32, usize)>, [(u8, usize, u32, usize)]>[alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}<(u8, usize, u32, usize), alloc::alloc::Global>](move _1075)"]) ∨
     (instructions fn_prepare.toList 11 = [.assign "_20" "&(*_21) with_metadata(read _21.metadata)",
       .assign "_25" "&(*(*_5).elf).linking.no_cross_refs_from",
-      .call "_24" "core::option::{core::option::Option<T>}::is_some<'7318, usize>(move _25)"] ∧
-    instructions fn_prepare.toList 12 = [.call "_19" "bald_elf_prepare::positions::capture<'7527, '7528>(move _20, move _24)"] ∧
-    instructions fn_prepare.toList 718 = [.assign "_1065" "&_19",
-      .call "_1064" "core::option::{core::option::Option<T>}::as_deref<'94073, alloc::vec::Vec<(u8, usize, u32, usize)>, [(u8, usize, u32, usize)]>[alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}<(u8, usize, u32, usize), alloc::alloc::Global>](move _1065)"]) := by
+      .call "_24" "core::option::{core::option::Option<T>}::is_some<'7331, usize>(move _25)"] ∧
+    instructions fn_prepare.toList 12 = [.call "_19" "bald_elf_prepare::positions::capture<'7540, '7541>(move _20, move _24)"] ∧
+    instructions fn_prepare.toList 723 = [.assign "_1074" "&_19",
+      .call "_1073" "core::option::{core::option::Option<T>}::as_deref<'94110, alloc::vec::Vec<(u8, usize, u32, usize)>, [(u8, usize, u32, usize)]>[alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}<(u8, usize, u32, usize), alloc::alloc::Global>](move _1074)"]) := by
   simp only [fn_prepare,Array.toList_append,List.append_assoc]
   first | exact .inl ⟨rfl,rfl,rfl⟩ | exact .inr ⟨rfl,rfl,rfl⟩
 
