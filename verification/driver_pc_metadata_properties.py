@@ -16,8 +16,8 @@ from proof_mir import check
 
 LEAN = Path(__file__).with_name("DriverPcMetadataProperties.lean")
 PINS = {
-    "checked": "9f410d03a5ef171d99a0f25ab398bc51b831f5b637d6626343c3c96e89525c5c",
-    "unchecked": "d83d4420099cc6bdf3930e5684df8f6ab34017664c07e8d9446892828b8754fb",
+    "checked": "046f1b0e740e96d6eb8e9190e53acf9a7bf1ad027325549d7b27f5361be5edc1",
+    "unchecked": "45314214f3ab067aa26d759400ed37251d06077d61b3cf91db79311be94f9269",
 }
 
 
