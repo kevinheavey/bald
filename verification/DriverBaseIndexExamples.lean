@@ -58,12 +58,14 @@ theorem aliasing (f : File) :
     let p := {program with atoms := #[code,code]}
     (Case.mk p (install p [(0,10)] {}) f).listed = false := by
   simp [Case.listed,Case.present,install,bases,ofList_cons,size_insert]
-  decide_cbv
+  simp only [getElem?_insert,getElem?_empty]
+  decide +kernel
 
 theorem extra (f : File) :
     (Case.mk program {places with base := places.base.insert (2,1) 10} f).listed = false := by
   simp [Case.listed,Case.present,places,install,bases,rows,ofList_cons,insertMany_cons,size_insert,mem_insert]
-  decide_cbv
+  simp only [getElem?_insert,getElem?_empty]
+  decide +kernel
 
 /-- A wrong address survives the cardinality check but fails exact coverage. -/
 theorem changed (f : File) :
@@ -71,11 +73,14 @@ theorem changed (f : File) :
     c.listed = true ∧ ¬ c.present.Perm rows := by
   refine ⟨?_,fun perm => ?_⟩
   · simp [Case.listed,Case.present,places,install,bases,rows,ofList_cons,insertMany_cons,size_insert,mem_insert]
-    decide_cbv
+    simp only [getElem?_insert,getElem?_empty]
+    decide +kernel
   have mem := perm.mem_iff.mpr (by decide : (0,0x4000b0) ∈ rows)
-  revert mem
-  simp only [Case.present]
-  decide_cbv
+  obtain ⟨i,_,hit⟩ := List.mem_filterMap.mp mem
+  obtain ⟨a,found,eq⟩ := Option.map_eq_some_iff.mp hit
+  cases eq
+  change (places.base.insert (0,1) 10)[(0,1)]? = some 0x4000b0 at found
+  simp at found
 
 #print axioms two
 #print axioms folded
