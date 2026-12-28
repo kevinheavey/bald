@@ -23,14 +23,12 @@ theorem neighbours_apart : ∀ {xs : List (Nat × Nat)}, ((xs.zip (xs.drop 1)).a
     | nil => simp
     | cons b xs =>
       simp only [List.drop_succ_cons,List.drop_zero,List.zip_cons_cons,List.all_cons,Bool.and_eq_true,decide_eq_true_eq] at ok ih
-      have rest := ih (by simpa using ok.2)
+      have rest := ih ok.2
       refine List.pairwise_cons.mpr ⟨?_,rest⟩
       intro t mem
       rcases List.mem_cons.mp mem with rfl | mem
       · exact ok.1
-      · have := (List.pairwise_cons.mp rest).1 t mem
-        have := ok.1
-        omega
+      · exact Nat.le_trans ok.1 (Nat.le_trans (Nat.le_add_right _ _) ((List.pairwise_cons.mp rest).1 t mem))
 
 theorem present_nodup : c.present.Pairwise fun p q => p.1 < q.1 := by
   unfold Case.present
@@ -112,7 +110,7 @@ theorem settled_name {n : String} (h : SystemLink.outputName n ∈ [".preinit_ar
       (n == f || n.startsWith (f++".")) = true → (families ++ [".data.rel.ro",".bss.rel.ro",".gnu.linkonce.d.rel.ro",".ctors",".dtors",".jcr",".dynamic",".got"].map ascii).any (fun m =>
         ascii n == m || (m ++ [46]).isPrefixOf (ascii n)) = true := by
     intro f mem hit
-    refine List.any_eq_true.mpr ⟨ascii f,by simpa [families] using List.mem_map_of_mem (f := ascii) mem,?_⟩
+    refine List.any_eq_true.mpr ⟨ascii f,by rw [families,← List.map_append]; exact List.mem_map_of_mem mem,?_⟩
     rcases Bool.or_eq_true _ _ ▸ hit with e | e
     · rw [beq_iff_eq.mp e]; simp
     · have := ascii_prefix e
@@ -129,6 +127,11 @@ theorem settled_name {n : String} (h : SystemLink.outputName n ∈ [".preinit_ar
     · simp
     · simp
     · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))
+  have regular : ∀ f : String, f ∈ [".ctors",".dtors",".bss.rel.ro",".preinit_array",".init_array",".fini_array",".data.rel.ro",".jcr"] →
+      f ∈ [".preinit_array",".init_array",".fini_array",".data.rel.ro",".bss.rel.ro",".gnu.linkonce.d.rel.ro",".ctors",".dtors",".jcr",".dynamic",".got"] := by
+    intro f mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem ⊢
+    rcases mem with h | h | h | h | h | h | h | h <;> simp only [h,true_or,or_true]
   unfold SystemLink.outputName at h
   dsimp only at h
   have := last _ h
@@ -136,25 +139,20 @@ theorem settled_name {n : String} (h : SystemLink.outputName n ∈ [".preinit_ar
   split at this
   · rename_i f found
     have hit := List.find?_some found
-    refine use f ?_ hit
-    simp only [List.mem_cons,List.not_mem_nil,or_false] at this ⊢
-    rcases this with h | h | h | h | h | h | h | h <;> simp [h]
+    exact use f (regular f this) hit
   · cases once : List.find? (fun (q : String × String) => n.startsWith q.1) [(".gnu.linkonce.t.",".text"),(".gnu.linkonce.r.",".rodata"),(".gnu.linkonce.d.rel.ro.",".data.rel.ro"),
       (".gnu.linkonce.d.",".data"),(".gnu.linkonce.b.",".bss"),(".gnu.linkonce.td.",".tdata"),(".gnu.linkonce.tb.",".tbss"),
       (".gnu.linkonce.armexidx.",".ARM.exidx"),(".gnu.linkonce.armextab.",".ARM.extab")] with
     | none =>
       rw [once] at this
-      refine use n ?_ (by simp)
-      simp only [Option.map_none,Option.getD_none,List.mem_cons,List.not_mem_nil,or_false] at this ⊢
-      rcases this with h | h | h | h | h | h | h | h <;> simp [h]
+      exact use n (regular n this) (by simp)
     | some q =>
       rw [once,Option.map_some,Option.getD_some] at this
       have hit := List.find?_some once
       have mem := List.mem_of_find?_eq_some once
       simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
-      rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> first
-        | exact use ".gnu.linkonce.d.rel.ro" (by simp) (by rw [Bool.or_eq_true]; exact .inr hit)
-        | exact absurd this (by decide)
+      rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp at this
+      exact use ".gnu.linkonce.d.rel.ro" (by simp) (Bool.or_eq_true _ _ |>.mpr (.inr hit))
 
 /-! ## The placement -/
 
@@ -209,7 +207,7 @@ theorem apart (p : Placed x l c origin) (ok : c.apart = true) : (l.data x).Pairw
     obtain ⟨i,a1,a2,a3,a4,a5,a6⟩ := here q mq d hd
     obtain ⟨j,b1,b2,b3,b4,b5,b6⟩ := here r mr e he
     rw [← a3,← b3]
-    exact two i d.1 j e.1 a1 b1 (by rintro rfl; rw [a2] at b2; cases b2; exact ne rfl) (by omega) (by omega) a5 b5 a6 b6
+    exact two i d.1 j e.1 a1 b1 (by rintro rfl; rw [a2] at b2; cases b2; exact ne rfl) (a3.symm ▸ a4) (b3.symm ▸ b4) a5 b5 a6 b6
   · refine (p.once.2.filter _).imp_of_mem ?_
     intro m n mm mn ne
     obtain ⟨mm,sm⟩ := List.mem_filter.mp mm
@@ -219,7 +217,7 @@ theorem apart (p : Placed x l c origin) (ok : c.apart = true) : (l.data x).Pairw
     obtain ⟨j,b1,b2,b3,b5,b6⟩ := there n mn
     dsimp only
     rw [← a3,← b3]
-    exact two i _ j _ a1 b1 (by rintro rfl; rw [a2] at b2; cases b2; exact ne rfl) (by omega) (by omega) a5 b5 a6 b6
+    exact two i _ j _ a1 b1 (by rintro rfl; rw [a2] at b2; cases b2; exact ne rfl) (a3.symm ▸ sm) (b3.symm ▸ sn) a5 b5 a6 b6
   · intro d hd e he
     obtain ⟨q,mq,hd⟩ := List.mem_filterMap.mp hd
     obtain ⟨n,mn,rfl⟩ := List.mem_map.mp he
@@ -229,7 +227,7 @@ theorem apart (p : Placed x l c origin) (ok : c.apart = true) : (l.data x).Pairw
     obtain ⟨j,b1,b2,b3,b5,b6⟩ := there n mn
     dsimp only
     rw [← a3,← b3]
-    exact two i _ j _ a1 b1 (by rintro rfl; rw [a2] at b2; cases b2) (by omega) (by omega) a5 b5 a6 b6
+    exact two i _ j _ a1 b1 (by rintro rfl; rw [a2] at b2; cases b2) (a3.symm ▸ a4) (b3.symm ▸ sn) a5 b5 a6 b6
 
 theorem threadsApart (p : Placed x l c origin) (ok : c.apart = true) (plain : ∀ q ∈ l.kept, (x.at_ q).threads = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false) :
     (l.kept.filter fun q => (x.at_ q).threads && (x.at_ q).size != 0).Pairwise fun p q =>

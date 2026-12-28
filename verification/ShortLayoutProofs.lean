@@ -300,21 +300,19 @@ theorem Sources.here (src : Sources x c common) {i : Nat} (li : i < c.program.at
 
 theorem place_whole {q : Nat × Nat} (merges : (x.at_ q).merges = false) {b : Nat} (at_ : c.places.base[q]? = some b) (j : Nat) :
     (layoutOf x c common changed).place q.1 q.2 j = b+j ∧ (layoutOf x c common changed).omits q.1 q.2 j = false := by
-  simp only [layoutOf,plainLayout]
-  rw [merges,at_]
+  simp only [layoutOf,plainLayout,merges,Bool.false_eq_true,ite_false]
+  rw [at_]
   exact ⟨rfl,rfl⟩
 
 theorem place_constant {q : Nat × Nat} (merges : (x.at_ q).merges = true) (j : Nat) :
     (layoutOf x c common changed).place q.1 q.2 j = (if j < (origin_ c q).data.size then constantAt c q j else constantAt c q (j-1)+1) ∧
     (layoutOf x c common changed).omits q.1 q.2 j = (if j < (origin_ c q).data.size then constantOut c q j else constantOut c q (j-1)) := by
-  simp only [layoutOf,plainLayout]
-  rw [merges]
-  exact ⟨rfl,rfl⟩
+  simp only [layoutOf,plainLayout,merges,ite_true,and_self]
 
 theorem place_record {q : Nat × Nat} (merges : (x.at_ q).merges = false) (none_ : c.places.base[q]? = none) {i : Nat} (at_ : numbered c q = some i) (j : Nat) :
     (layoutOf x c common changed).place q.1 q.2 j = recordAt c i j ∧ (layoutOf x c common changed).omits q.1 q.2 j = recordOut c i j := by
-  simp only [layoutOf,plainLayout]
-  rw [merges,none_,at_]
+  simp only [layoutOf,plainLayout,merges,Bool.false_eq_true,ite_false]
+  rw [none_,at_]
   exact ⟨rfl,rfl⟩
 
 theorem common_at (src : Sources x c common) (ok : c.complete = true) (listed : c.listed = true) {q : Nat × Nat} {n : Name} (own : common q = some n) {b : Nat}

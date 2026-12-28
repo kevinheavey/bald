@@ -80,8 +80,7 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
     obtain ⟨_,shape,parsed⟩ := bind_ok.mp parsed
     by_cases empty : (first == last) = true
     · rw [ite_eq_left empty] at parsed
-      obtain ⟨_,none_,parsed⟩ := bind_ok.mp parsed
-      cases none_
+      rw [pure_bind] at parsed
       obtain ⟨_,table,parsed⟩ := bind_ok.mp parsed
       cases table
       dsimp only [Elf.payload] at parsed
@@ -101,8 +100,7 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
     · rw [ite_eq_right empty] at parsed
       split at parsed
       · rename_i off mapped
-        obtain ⟨_,some_,parsed⟩ := bind_ok.mp parsed
-        cases some_
+        rw [pure_bind] at parsed
         obtain ⟨_,table,parsed⟩ := bind_ok.mp parsed
         cases table
         dsimp only [Elf.payload] at parsed
@@ -191,7 +189,7 @@ theorem offset_number (r : Reads b v) (k : Loads moves b) {a n p : Nat} (at_ : v
   unfold Memory.number num
   generalize List.range n = is at all
   induction is with
-  | nil => rfl
+  | nil => simp only [List.foldr_nil]
   | cons i is ih =>
     simp only [List.foldr_cons,ih fun j hj => all j (List.mem_cons_of_mem _ hj),all i List.mem_cons_self,Option.map_some]
 
@@ -269,7 +267,7 @@ private theorem word_num {p a : Nat} (all : ∀ i < 8, mapped b (a+i) = some (by
   have all : ∀ i ∈ List.range 8, mapped b (a+i) = some (byte b (p+i)) := fun i hi => all i (List.mem_range.mp hi)
   generalize List.range 8 = is at all
   induction is with
-  | nil => rfl
+  | nil => simp only [List.foldr_nil]
   | cons i is ih =>
     simp only [List.foldr_cons,ih fun j hj => all j (List.mem_cons_of_mem _ hj),all i List.mem_cons_self,Option.getD_some]
 
@@ -327,7 +325,7 @@ theorem fixed_number (r : Reads b v) (k : Loads moves b) {a n p : Nat} (at_ : v.
     fun i hi => fixed_still still (List.mem_range.mp hi)
   generalize List.range n = is at all
   induction is with
-  | nil => rfl
+  | nil => simp only [List.foldr_nil]
   | cons i is ih => simp only [List.foldr_cons,ih fun j hj => all j (List.mem_cons_of_mem _ hj),all i List.mem_cons_self]
 
 theorem fixed_word (r : Reads b v) (k : Loads moves b) {a p : Nat} (at_ : v.offset b a 8 = some p) (still : Still v a 8) :

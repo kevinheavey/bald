@@ -26,7 +26,7 @@ theorem number_file (h : Loaded c moves) {a n v : Nat} (at_ : c.number a n = som
   unfold Memory.number num
   generalize List.range n = is at all
   induction is with
-  | nil => rfl
+  | nil => simp only [List.foldr_nil]
   | cons i is ih => simp only [List.foldr_cons,ih fun j hj => all j (List.mem_cons_of_mem _ hj),all i List.mem_cons_self]
 
 theorem word_file (h : Loaded c moves) {a v : Nat} (at_ : c.number a 8 = some v) : wordAt c.bytes a = v := by
@@ -207,12 +207,16 @@ theorem slots_apart (h : Loaded c moves) (names : c.aliases = true) {jumps size 
   have ordered : ∀ i j, i < j → j < size/24 → wordAt c.bytes (jumps+24*i) ≠ wordAt c.bytes (jumps+24*j) := by
     intro i j lt last same
     have len : (records c.bytes jumps size).length = size/24 := by simp [records]
-    have far := List.pairwise_iff_getElem.mp apart i j (by omega) (by omega) lt
-    have w1 := wide _ (List.getElem_mem (l := records c.bytes jumps size) (n := i) (by omega))
-    have w2 := wide _ (List.getElem_mem (l := records c.bytes jumps size) (n := j) (by omega))
+    have hj : j < (records c.bytes jumps size).length := len.symm ▸ last
+    have hi := Nat.lt_trans lt hj
+    have far := List.pairwise_iff_getElem.mp apart i j hi hj lt
+    have w1 := wide _ (List.getElem_mem hi)
+    have w2 := wide _ (List.getElem_mem hj)
     have s1 : (records c.bytes jumps size)[i].site = wordAt c.bytes (jumps+24*i) := by simp [records]
     have s2 : (records c.bytes jumps size)[j].site = wordAt c.bytes (jumps+24*j) := by simp [records]
-    omega
+    have eq := s1.trans (same.trans s2.symm)
+    rw [eq] at far
+    exact far.elim (Nat.not_le.mpr (Nat.lt_add_of_pos_right w1)) (Nat.not_le.mpr (Nat.lt_add_of_pos_right w2))
   intro i j li lj same
   rcases Nat.lt_trichotomy i j with lt | rfl | lt
   · exact absurd same (ordered i j lt lj)
