@@ -18,7 +18,7 @@ structure Matches (d : Dynsyms (σ := σ)) (l : Lookup) : Prop where
   sparc : l.sparc = true ↔ d.library.ehdr.e_machine = bald_elf_types.EM_SPARCV9
 
 omit [Foreign σ] [Calls σ] in
-theorem again (b : KeyListBuilder) : KeyListBuilder.mk b.keys b.symbols b.versioned b.bytes b.later = b := by cases b; rfl
+theorem again (b : KeyListBuilder) : KeyListBuilder.mk b.keys b.symbols b.versioned b.bytes b.later b.pairs = b := by cases b; rfl
 
 /-- What a symbol adds to the list. -/
 structure Adds (l : Lookup) (i : Nat) (y : Sym) (b b' : KeyListBuilder) : Prop where

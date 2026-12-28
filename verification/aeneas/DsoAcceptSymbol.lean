@@ -59,6 +59,8 @@ theorem push_accepts {b : KeyListBuilder} {n : Nat} (k : b.keys.val.length ≤ n
     | false => exact ⟨(k1,k2),by simp only [Bool.false_eq_true,ite_false,push1,push2,lift,Std.bind_ok],show k1.val.length ≤ n+1 by omega,show k2.val.length ≤ n+1 by omega⟩
   obtain ⟨p,first,p1,p2⟩ := first
   unfold KeyListBuilder.push
+  rw [show (if hidden then ok false else ok (core.option.Option.is_some version)) =
+      ok (!hidden && version.isSome) by cases hidden <;> cases version <;> rfl,Std.bind_ok]
   simp only [first,Std.bind_ok,uncurry]
   cases version with
   | none => exact ⟨_,rfl,p1,p2,show b.versioned.val.length ≤ n+1 by omega,Nat.le_trans y (Nat.mul_le_mul_right _ (Nat.le_succ n)),rfl⟩
@@ -101,8 +103,8 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
   have len : text.val.length < 2^32 := by
     rw [(name_ok host named).2,spelled]
     exact Nat.lt_of_le_of_lt (Nat.le_trans (List.takeWhile_prefix _).length_le (by simp)) short
-  have whole : ({ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later } : DynsymPart) = part := by rw [again]
-  have return_ : Gives (ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later }))
+  have whole : ({ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs } : DynsymPart) = part := by rw [again]
+  have return_ : Gives (ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs }))
       fun r => r.1 = .Ok () ∧ r.2.Within (n+1) ∧ Kept d r.2 := by rw [whole]; exact .value ⟨rfl,done,kept⟩
   unfold Dynsyms.symbol
   refine .next (P := fun _ => True) (by
@@ -166,7 +168,7 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
         (v : alloc.vec.Vec (Slice Std.U8 × Option NeededVersion)) (v_ : v.val.length ≤ n+1) (ref : DsoRef) :
         Gives (do
           let v1 ← alloc.vec.Vec.push part.refs ref
-          ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later, refs := v1, strong_undefs := v, verneed_names := needs' }))
+          ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs, refs := v1, strong_undefs := v, verneed_names := needs' }))
           fun r => r.1 = .Ok () ∧ r.2.Within (n+1) ∧ Kept d r.2 := by
       have := within.refs
       obtain ⟨w,push,w_⟩ := push_gives part.refs ref (by omega)
@@ -250,7 +252,7 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
     refine .either (fun h => by rw [gnu] at h; cases h) fun _ => ?_
     have finish (held : Bool) (version : Option (Slice Std.U8)) (small : ∀ x, version = some x → x.val.length < 2^32) :
         Gives (do
-          let klb ← KeyListBuilder.push (KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later) text i
+          let klb ← KeyListBuilder.push (KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs) text i
             (hide != 0#u16) version
           let b4 : Bool ← if held then do
               let i7 ← lift (y.st_other &&& 128#u8)

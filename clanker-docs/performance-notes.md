@@ -4,6 +4,43 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Store base names beside their versions (2026-12-28)
+
+[BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares read-only export data between linker tasks. Walking the export
+data in Bald exposed another opportunity for reuse. The order of
+`.dynsym` entries can differ substantially from the order of the names
+in `.dynstr`. Repeated scans of the keys end up jumping around the
+string table, especially for large C++ libraries.
+
+The parser already builds `name@version` in symbol order. Once a run's
+storage is stable, use those prefixes for the base keys too. This
+changes the addresses of the bytes, preserving their contents, order
+and owners. Use the shortcut only for runs of at least 512 definitions
+where **each** definition added both keys. A hidden version and an
+unversioned symbol can cancel in the counts while leaving the two
+lists out of step. Runs with either keep their original slices. A
+separate compact copy of all names did not pay for itself.
+
+On a Ryzen 9 7950X3D, CPUs 0–5, automatic workers and warm inputs, 130
+interleaved standalone GNU links per build, fresh output and no cache.
+Times are medians, with paired changes and 95% intervals.
+
+| Program | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| C++ calling Clang and LLVM | 48.79 | 46.78 | −4.3% [−4.9, −3.6] |
+| Same libraries, grouped with static zlib | 80.36 | 76.89 | −5.4% [−6.4, −4.4] |
+| C calling LLVM | 23.79 | 23.56 | −1.0% [−1.7, −0.2] |
+| Qt 6 | 46.49 | 46.33 | −0.2% [−0.9, +0.5] |
+| Go JSON | 16.42 | 16.64 | +1.3% [+0.2, +2.4] |
+
+In a 330-pair repeat for smaller cases, Go JSON was +0.7% (−0.1% to
++1.5%). The five estimates were all within 0.7% of the baseline.
+In 188 pairs through GCC with prebuilt objects the two C++ programs
+saved 2.8% and 7.3%. The standalone C++ savings still measured 3.7%
+each with the earlier-archive shortcut already enabled. LLD mode
+showed little change.
+
 ## Absolute fields in unallocated x86-64 sections (2026-12-28)
 
 [Lingua](https://github.com/autobutler-org/lingua/blob/e79aa72e2b7032e7924f832056535f0a5bee6cf8/src/build/link/mod.rs#L93-L135)
