@@ -29,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 
@@ -86,42 +87,73 @@ def compile_module(name, out, native, background):
 class Kept:
     """Files from earlier runs, by a key that covers all that they depend on."""
 
-    def __init__(self, variable, kind):
+    def __init__(self, variable, kind, compiler=None):
         self.directory, self.kind, self.found, self.added = None, kind, 0, 0
         if os.environ.get(variable):
             self.directory = Path(os.environ[variable]).resolve()
             self.directory.mkdir(parents=True, exist_ok=True)
-            self.compiler = subprocess.check_output(["lean", "--version"]) + subprocess.check_output(["uname", "-m"])
+            self.compiler = compiler or (
+                subprocess.check_output(["lean", "--version"]) + subprocess.check_output(["uname", "-m"])
+            )
 
-    def make(self, targets, key, command):
-        files = [(target, self.directory / f"{key}{target.suffix}") for target in targets]
-        # Another build can evict a file between a presence check and
-        # the copy. Try the copy directly and discard an incomplete pair.
-        for i, (target, kept) in enumerate(files):
-            try:
+    @staticmethod
+    def digest(key, paths):
+        # Bind the complete ordered set to its input key, including both
+        # members of native builds. Never infer integrity from timestamps.
+        result = hashlib.sha256(key.encode())
+        for path in paths:
+            with path.open("rb") as file:
+                result.update(hashlib.file_digest(file, "sha256").digest())
+        return result.digest()
+
+    def restore(self, targets, key):
+        files = [self.directory / f"{key}{target.suffix}" for target in targets]
+        manifest = self.directory / f"{key}.sha256"
+        restored = []
+        try:
+            for kept, target in zip(files, targets):
                 shutil.copyfile(kept, target)
-            except FileNotFoundError as error:
-                if error.filename != str(kept):
-                    raise
-                for restored, _ in files[:i]:
-                    restored.unlink()
-                break
-        else:
-            for _, kept in files:
+                restored.append(target)
+            # Check the private copies. A concurrent writer may already
+            # have replaced or evicted any of the shared paths.
+            with manifest.open("rb") as file:
+                valid = self.digest(key, targets) == file.read(33)
+        except FileNotFoundError as error:
+            if error.filename not in {str(path) for path in [*files, manifest]}:
+                raise
+            valid = False
+        if valid:
+            for kept in [*files, manifest]:
                 try:
                     os.utime(kept)
                 except FileNotFoundError:
-                    # Evicted after the copy. The output is still usable.
                     pass
             self.found += 1
+            return True
+        for target in restored:
+            target.unlink()
+        return False
+
+    def make(self, targets, key, command):
+        if self.restore(targets, key):
             return
+        files = [self.directory / f"{key}{target.suffix}" for target in targets]
+        manifest = self.directory / f"{key}.sha256"
         command()
-        # Publish only complete files. A missing member of a native pair
-        # (e.g. after interruption or eviction) forces a fresh Lean pass.
-        for target, kept in files:
-            partial = self.directory / f"{target.name}.{os.getpid()}"
-            shutil.copyfile(target, partial)
-            partial.replace(kept)
+        digest = self.digest(key, targets)
+        # Publish the checksum last. Interrupted or interleaved publications
+        # can cause a miss, but never authenticate a mixed pair.
+        for kept, target in zip([*files, manifest], [*targets, None]):
+            with tempfile.NamedTemporaryFile(dir=self.directory, delete=False) as file:
+                partial = Path(file.name)
+            try:
+                if target is None:
+                    partial.write_bytes(digest)
+                else:
+                    shutil.copyfile(target, partial)
+                partial.replace(kept)
+            finally:
+                partial.unlink(missing_ok=True)
         self.added += 1
 
     def finish(self):
@@ -161,10 +193,23 @@ def import_prefix(source, keyword, newline):
     return source[:end]
 
 
+# Recognize only an unambiguous prefix, starting at byte zero. After
+# the first command, prose such as "import following the TLS names" in
+# DynVariantTlsReplay cannot introduce a dependency. Fall back to scanning
+# everything for comments, modifiers or unfamiliar syntax in the header.
+PLAIN_HEADER = re.compile(
+    rb"(?:import[ \t]+(?!all\b)[A-Za-z_][A-Za-z_0-9]*[ \t]*\r?\n)+"
+    rb"(?:open|namespace|def|theorem)[ \t]+"
+)
+
+
 def unknown(source):
     # Most modules contain no such code. Keep the multiline anchors out
     # of the alternation that would otherwise run at every byte.
-    return OTHER_IMPORT.search(import_prefix(source, b"import", b"\n")) or (
+    other = OTHER_IMPORT.search(import_prefix(source, b"import", b"\n"))
+    if other and not PLAIN_HEADER.match(source):
+        return other
+    return (
         any(word in source for word in (b"elab", b"include_", b"run_", b"#eval"))
         and CODE.search(source)
     )
@@ -197,25 +242,29 @@ class Modules(Kept):
                 [self.compiler, *map(str.encode, [*options, name, *others]), source])).hexdigest() if known else None
         return self.keys[name]
 
+    @staticmethod
+    def entry(name, out, native, key):
+        targets = [out / f"{name}.olean"]
+        if native:
+            # Keep -c builds separate from existing proof-only entries.
+            key = f"native-{key}"
+            targets.append(out / f"{name}.c")
+        return targets, key
+
     def compile(self, name, out, native, key, background):
         def command():
             compile_module(name, out, native, background)
         if not key:
             command()
             return
-        targets = [out / f"{name}.olean"]
-        if native:
-            # Keep -c builds separate from existing proof-only entries.
-            key = f"native-{key}"
-            targets.append(out / f"{name}.c")
-        self.make(targets, key, command)
+        self.make(*self.entry(name, out, native, key), command)
 
 
 class Objects(Kept):
     """Object files of generated C code, by its content, the compiler and its options."""
 
-    def __init__(self):
-        super().__init__("BALD_LEAN_OBJECTS", "object files")
+    def __init__(self, compiler=None):
+        super().__init__("BALD_LEAN_OBJECTS", "object files", compiler)
 
     def compile(self, name, out, level):
         source = out / f"{name}.c"
@@ -306,7 +355,8 @@ def build(modules, executables, dependencies=False, level=0):
         objects = [out / f"{n}.o" for n in sorted(closure(name))]
         subprocess.run(["leanc", "-o", out / name, *objects], check=True)
 
-    objects = Objects()
+    # Both caches use the same toolchain within this invocation.
+    objects = Objects(compiled.compiler if compiled.directory else None)
     ready = []
     arrival = count()  # Preserve FIFO order among equal priorities.
     # Other modules need only the .olean, so Clang runs when no module is ready.
@@ -315,17 +365,37 @@ def build(modules, executables, dependencies=False, level=0):
     built_objects = set()
     object_tasks = {}
     running = {}
+    warm = bool(compiled.directory)
+    restoring = {}
     # On failure, join active compilers and linkers before the caller removes LEAN_PATH.
     with ThreadPoolExecutor(WORKERS) as pool:
         while graph.is_active() or sources or running or pending_links:
             if graph.is_active():
                 for name in graph.get_ready():
                     heappush(ready, (-priority(name), next(arrival), name))
+            # Restoring a module only copies files, so no compiler memory
+            # probes are needed. After the first miss use normal admission
+            # for the rest of the graph, including retries of failed restores.
+            while warm and ready and len(running) < WORKERS:
+                entry = ready[0]
+                name = entry[2]
+                key = compiled.key(name, native)
+                if not key:
+                    warm = False
+                    break
+                targets, key = compiled.entry(name, out, name in native, key)
+                if not (compiled.directory / f"{key}.sha256").is_file():
+                    warm = False
+                    break
+                heappop(ready)
+                task = pool.submit(compiled.restore, targets, key)
+                restoring[task] = entry
+                running[task] = name
             # Reserve for simultaneous starts before their RSS is visible.
             # Reconsider deferred work on completion, never by polling.
-            budget = memory_budget(limit) if ready else 0
+            budget = memory_budget(limit) if ready and not warm else 0
             # Avoid materializing transitive sets on unconstrained proof builds.
-            constrained = budget < WORKERS * largest
+            constrained = not warm and budget < WORKERS * largest
             reserved = sum(memory(n) for n in running.values() if n) if constrained else 0
             deferred = []
             while (ready or sources) and len(running) < WORKERS:
@@ -363,8 +433,15 @@ def build(modules, executables, dependencies=False, level=0):
                             break
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for task in done:
-                task.result()
-                if name := running.pop(task):
+                result = task.result()
+                name = running.pop(task)
+                if task in restoring:
+                    entry = restoring.pop(task)
+                    if not result:
+                        warm = False
+                        heappush(ready, entry)
+                        continue
+                if name:
                     graph.done(name)
                     if name in native:
                         sources.append(name)
