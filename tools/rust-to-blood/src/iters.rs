@@ -847,6 +847,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     live: false,
                 }));
             }
+            "scan" if self.et(args[1]).ref_mutability() == Some(ty::Mutability::Mut) => {
+                let t = self.et(args[1]);
+                if !t.peel_refs().is_slice() || is_mut(t.builtin_deref(true).unwrap()) {
+                    return no(span, format!("`scan` over `{t}`"));
+                }
+                let place = self.mut_place(args[1])?;
+                let state = self.moving_window(&place)?;
+                Stage::Scan(self.closure_of(args[2])?, state, t, item)
+            }
             "scan" => {
                 let state = self.val(args[1])?;
                 let t = self.et(args[1]);
@@ -1176,6 +1185,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 Stage::Scan(clo, state, st, to) => {
                     let by_mut = Ty::new_mut_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, *st);
+                    if is_mut(*to) {
+                        item = self.apply_place(clo, vec![(state.clone(), by_mut), (item, t)], span)?;
+                        t = *to;
+                        continue;
+                    }
                     let text = self.apply(clo, vec![(state.clone(), by_mut), (item, t)], span)?;
                     t = *to;
                     let (lines, ()) = self.buffer(|cx| cx.leave(done, false, None, span))?;

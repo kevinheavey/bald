@@ -17,6 +17,18 @@ pub fn unreachable<T>() -> T {
     panic<T>("reached a place that Rust never reaches")
 }
 
+/// `catch_unwind(run).is_err()`: a trap ends the process, so `run` gets one of its own.
+pub fn traps(run: () -> ()) -> bool needs { std.test.TrapChild } {
+    match try std.test.run_child(run) {
+        .Ok(status) => {
+            // A signal, such as a stack overflow, would end a Rust program too.
+            if status % 256 != 0 { panic<()>("a child process was killed: $status") }
+            status != 0
+        }
+        .Err(_) => panic<bool>("could not start a process")
+    }
+}
+
 pub struct FmtError {}
 
 @derive(Copy, Eq)

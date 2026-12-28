@@ -121,8 +121,8 @@ pub struct Tr<'tcx> {
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
     types: HashMap<(DefId, GenericArgsRef<'tcx>), R<String>>,
     type_text: BTreeMap<String, String>,
-    constants: BTreeMap<String, String>,
-    constant_names: HashMap<DefId, Option<String>>,
+    pub constants: BTreeMap<String, String>,
+    pub constant_names: HashMap<DefId, Option<String>>,
     pub constant_types: HashMap<String, String>,
     helpers: HashMap<String, String>,
     pub fns: Vec<FnOut>,
@@ -1024,12 +1024,18 @@ impl<'tcx> Tr<'tcx> {
         indent(&text)
     }
 
+    /// Whether something runs in a child process, for which the package must be allowed to call C.
+    pub fn runs_children(&self) -> bool {
+        self.fns.iter().any(|f| f.needs.contains("std.test.TrapChild"))
+    }
+
     pub fn main(&self, tests: &[(String, String)], benches: &[(String, String)]) -> String {
         let mut text =
             format!("// Runs one test or benchmark by name.\nnamespace {}\n\npub fn main() -> u8 {{\n", self.package);
-        text.push_str(
-            "provide { std.sys.Host } {\nlet args = std.os.args()\nif args.len() == 0 { return 2 }\nmatch args[0] {\n",
-        );
+        let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
+        text.push_str(&format!(
+            "provide {{ std.sys.Host{child} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+        ));
         for (path, function) in tests.iter().chain(benches) {
             text.push_str(&format!("{} => {function}()\n", quote(path)));
         }

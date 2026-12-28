@@ -82,7 +82,11 @@ impl Callbacks for Translate {
         let src = self.out.join("src");
         std::fs::create_dir_all(&src).unwrap();
         let name = self.package.clone();
-        write(&self.out.join("package.blood"), &format!("Package {{ name: \"{name}\", entry: \"{name}.main\" }}\n"));
+        let ffi = if tr.runs_children() { ", ffi: Ffi {}" } else { "" };
+        write(
+            &self.out.join("package.blood"),
+            &format!("Package {{ name: \"{name}\", entry: \"{name}.main\"{ffi} }}\n"),
+        );
         write(&src.join("rs.blood"), RUNTIME);
         write(&src.join("lib.blood"), &library);
         write(

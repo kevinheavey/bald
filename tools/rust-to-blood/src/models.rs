@@ -88,7 +88,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     // `&mut` into containers
 
-    fn lookup_call(&self, e: ExprId) -> Option<(String, Vec<ExprId>)> {
+    pub fn lookup_call(&self, e: ExprId) -> Option<(String, Vec<ExprId>)> {
         let inner = self.peel(e);
         let ExprKind::Call { fun, args, .. } = &self.thir[inner].kind else { return None };
         let (_, _, name) = self.fn_path(*fun)?;
@@ -147,6 +147,34 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Some((name, args)) if name == "Option::as_mut" || name == "Result::as_mut" => Some(args[0]),
             _ => None,
         }
+    }
+
+    /// Whether a closure panics, for `catch_unwind(f).is_err()`. It runs in a child process, so it may change nothing.
+    fn traps(&mut self, e: ExprId, span: Span) -> R<String> {
+        let (_, args) = self.lookup_call(self.borrowed_arg(e)).unwrap();
+        let clo = self.closure_of(args[0])?;
+        if let Clo::Inline { def, .. } = &clo {
+            for capture in self.tr.tcx.closure_captures(*def) {
+                let t = self.mono(capture.place.ty());
+                let changed = capture.info.capture_kind == ty::UpvarCapture::ByRef(ty::BorrowKind::Mutable)
+                    || capture.info.capture_kind == ty::UpvarCapture::ByRef(ty::BorrowKind::UniqueImmutable)
+                    || t.ref_mutability() == Some(ty::Mutability::Mut)
+                    || !t.peel_refs().is_freeze(self.tr.tcx, self.tr.env());
+                if changed {
+                    return no(span, "`catch_unwind` of a closure that can change something outside it");
+                }
+            }
+        }
+        let (mut lines, value) = self.buffer(|cx| cx.apply_apart(&clo, Vec::new(), span))?;
+        if value != "()" {
+            lines.push(format!("let _ = {value}"));
+        }
+        self.needs.insert("std.test.TrapChild");
+        Ok(format!("rs.traps({{ => {} }})", braces(&lines)))
+    }
+
+    fn is_catch(&self, e: ExprId) -> bool {
+        self.lookup_call(self.borrowed_arg(e)).is_some_and(|(name, _)| name == "panic::catch_unwind")
     }
 
     /// The place that a call returning `&mut` refers to.
@@ -215,6 +243,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return no(span, format!("`{name}` on `{t}`"));
                 }
                 Some(self.mut_place(args[0])?)
+            }
+            "mem::take" => {
+                let place = self.mut_place(args[0])?;
+                let Some((from, to)) = self.windows.get(&place).cloned() else { return Ok(None) };
+                let place = self.settled_place(&place)?;
+                self.push(format!("{to} = {from}"));
+                Some(place)
             }
             "IndexMut::index_mut" => None,
             "hint::black_box" => Some(self.mut_place(args[0])?),
@@ -1907,6 +1942,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let item = pipe.item;
                 self.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| cx.put(into, &place, &x, item, span))?;
                 return Ok("()".into());
+            }
+            "Result" if matches!(&*method, "is_ok" | "is_err") && self.is_catch(args[0]) => {
+                let text = self.traps(args[0], span)?;
+                return Ok(if method == "is_ok" { format!("!{text}") } else { text });
             }
             "Option" | "Result" => {
                 if let Some(text) = self.option_call(&method, args, t, span)? {

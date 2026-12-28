@@ -54,15 +54,25 @@ and output; **P** a probe program compiled and run with Blood 0.0.25;
 | `Debug` of a `char` above 127 uses a table printed by Rust 1.100.0 | Which chars are escaped follows Rust's Unicode tables | R |
 | `no_std` is dropped | The tests in the same package need `std`, which only adds names | R |
 
+## Bald's source
+
+Bald is translated as it stands. A construct that the translator can't handle is
+the translator's gap, and is refused until that is closed; Bald is not rewritten
+for it.
+
 ## Refusals
 
 Whatever the translator does not know is an error with the Rust file and line,
 and the crate is not done. In particular it refuses:
 
 - a call to a `std` function without a model;
-- a `Drop` implementation, `catch_unwind`, `unsafe`, `dyn`, atomics and threads.
+- a `Drop` implementation, `unsafe`, `dyn`, atomics and threads.
   A Blood trap does not unwind, so a destructor would not run after a panic;
-- `&mut` stored in a value or returned.
+- `&mut` stored in a value. The exception is the state of `scan`, when that is a
+  `&mut` slice: it is a list and two variables for its bounds.
+- `catch_unwind`, other than to ask whether a closure panics, or of a closure
+  that can change something outside it. `std.test.run_child` runs the closure in
+  a process of its own, because a trap ends the process.
 
 Blood's own checker is a second barrier: a wrong ownership choice in the
 translator is a build failure, not a wrong program.

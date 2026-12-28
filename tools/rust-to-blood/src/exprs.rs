@@ -87,6 +87,8 @@ pub struct Cx<'a, 'tcx> {
     output: Option<Ty<'tcx>>,
     /// `mut` bindings of a condition; its body starts with copies of them.
     pub pending_copies: Vec<(rustc_hir::HirId, String, Ty<'tcx>)>,
+    /// Variables that hold a `&mut [T]`, by their text `base[from..to]`: `from` and `to` are variables.
+    pub windows: HashMap<String, (String, String)>,
     /// Names made for the items of a loop, which patterns may take over.
     pub items: HashSet<String>,
 }
@@ -96,6 +98,27 @@ pub fn thir_of<'tcx>(tr: &Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprI
         Ok((thir, expr)) => Ok((Rc::new(thir.borrow().clone()), expr)),
         Err(_) => no(tr.tcx.def_span(def), "a body with errors"),
     }
+}
+
+/// A Blood constant for a static whose value is written out. The compiler gives
+/// the value of a static only as bytes, so this translates its expression.
+fn static_name<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, t: Ty<'tcx>, span: Span) -> R<String> {
+    let id = def.to_def_id();
+    if let Some(Some(known)) = tr.constant_names.get(&id) {
+        return Ok(known.clone());
+    }
+    let shown = tr.ty(t, span)?;
+    let (thir, body) = thir_of(tr, def)?;
+    let mut cx = Cx::new(tr, thir, ty::List::empty());
+    let (lines, value) = cx.buffer(|cx| cx.val(body))?;
+    if !lines.is_empty() || value.contains('(') || !cx.tops.is_empty() || cx.tr.holds_view(t) || t.is_ref() {
+        return no(tr.tcx.def_span(id), "a static whose value is computed or holds references");
+    }
+    let name = tr.unique(tr.tcx.item_name(id).to_string());
+    tr.constants.insert(name.clone(), format!("pub const {name}: {shown} = {}\n", unsuffixed(&value)));
+    tr.constant_types.insert(name.clone(), shown);
+    tr.constant_names.insert(id, Some(name.clone()));
+    Ok(name)
 }
 
 pub fn function<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, args: GenericArgsRef<'tcx>, name: &str) -> R<FnOut> {
@@ -281,6 +304,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             expanding: Vec::new(),
             output: None,
             pending_copies: Vec::new(),
+            windows: HashMap::new(),
             items: HashSet::new(),
         }
     }
@@ -494,6 +518,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ExprKind::Assign { lhs, rhs } => {
                 if self.et(*lhs).is_ref() && self.et(*lhs).ref_mutability() == Some(ty::Mutability::Mut) {
+                    let place = self.place(*lhs)?;
+                    if let Some((from, to)) = self.windows.get(&place).cloned() {
+                        let (base, ..) = split_slice(&place).unwrap();
+                        let new = self.mut_place(*rhs)?;
+                        let (of, low, high) = self.window(&new)?;
+                        if of != base {
+                            return no(span, "pointing a `&mut` variable at another place");
+                        }
+                        self.push(format!("{from} = {low}"));
+                        self.push(format!("{to} = {high}"));
+                        return Ok(());
+                    }
                     return no(span, "assigning to a `&mut` variable");
                 }
                 if let Some(pipe) = self.pipe_place(*lhs) {
@@ -876,6 +912,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let (thir::PatKind::Leaf { subpatterns }, Some((slice, size))) = (&pat.kind, self.chunk_call(init)) {
             return self.bind_chunks(subpatterns, slice, size, self.span(init));
         }
+        if let (thir::PatKind::Leaf { subpatterns }, Some((name, args))) = (&pat.kind, self.lookup_call(init))
+            && name == "slice::split_at_mut"
+        {
+            let place = self.mut_place(args[0])?;
+            let (base, low, high) = self.window(&place)?;
+            let middle = self.val(args[1])?;
+            let middle = self.temp("middle", "u64", &unsuffixed(&middle));
+            self.push(format!("if {middle} > {high} - {low} {{ rs.panic<()>(\"mid > len\") }}"));
+            for part in subpatterns {
+                let half = match part.field.as_usize() {
+                    0 => format!("{base}[{low}..{low} + {middle}]"),
+                    _ => format!("{base}[{low} + {middle}..{high}]"),
+                };
+                self.bind(&part.pattern, &half, part.pattern.ty)?;
+            }
+            return Ok(());
+        }
         let span = pat.span.source_callsite();
         let t = self.et(init);
         let inner = self.peel(init);
@@ -964,7 +1017,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             thir::PatKind::Binding { name, mode, var, subpattern: None, .. } => {
                 let by_ref_mut = matches!(mode.0, rustc_ast::ByRef::Yes(_, ty::Mutability::Mut));
                 if by_ref_mut || t.ref_mutability() == Some(ty::Mutability::Mut) {
-                    let place = self.settled_place(text)?;
+                    let lent = t.builtin_deref(true).is_some_and(|t| t.is_ref());
+                    let place = if lent && self.windows.contains_key(text) {
+                        text.to_owned()
+                    } else {
+                        self.settled_place(text)?
+                    };
                     self.vars.insert(var.0, Var::Text(place));
                     return Ok(());
                 }
@@ -1617,12 +1675,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.tcx.is_mutable_static(*def_id) {
                     return no(span, "a mutable static");
                 }
-                let _ = body;
                 let of = t.builtin_deref(true).unwrap_or(t);
-                match self.tr.constant(*def_id, ty::List::empty(), of, span)? {
-                    Some(text) => self.table(text, of, span),
-                    None => no(span, "a static of this type"),
+                if !of.is_freeze(self.tr.tcx, self.tr.env()) {
+                    return no(span, "a static that can change");
                 }
+                let text = static_name(self.tr, body, of, span)?;
+                self.table(text, of, span)
             }
             ExprKind::Repeat { value, count } => {
                 let text = self.val(*value)?;
@@ -2163,6 +2221,100 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.flat(format!("{base}[{low} + {index}]{tail}"))
     }
 
+    /// The list that a `&mut [T]` is part of, and its checked bounds in variables or numbers.
+    pub fn window(&mut self, place: &str) -> R<(String, String, String)> {
+        let (base, low, high) = split_slice(place).unwrap_or((place.to_owned(), String::new(), String::new()));
+        let whole = low.is_empty() && high.is_empty();
+        let end = |cx: &mut Self, text: String, name: &str| {
+            if is_literal(&text) || is_name(&text) && cx.fixed.contains(&text) {
+                return text;
+            }
+            let name = cx.temp(name, "u64", &text);
+            cx.fixed.insert(name.clone());
+            name
+        };
+        let low = end(self, if low.is_empty() { "0".into() } else { low }, "low");
+        let high = end(self, if high.is_empty() { format!("{base}.len()") } else { high }, "high");
+        if !whole {
+            self.push(format!("rs.check_range({low}, {high}, {base}.len())"));
+        }
+        Ok((base, low, high))
+    }
+
+    /// A variable that holds a `&mut [T]` and can be moved along it.
+    pub fn moving_window(&mut self, place: &str) -> R<String> {
+        let (base, low, high) = self.window(place)?;
+        let from = self.temp("from", "u64", &low);
+        let to = self.temp("to", "u64", &high);
+        let text = format!("{base}[{from}..{to}]");
+        self.windows.insert(text.clone(), (from, to));
+        Ok(text)
+    }
+
+    /// `x` in a closure's `Some(x)`, for an `x` that is `&mut`.
+    pub fn apply_place(&mut self, clo: &Clo<'tcx>, args: Vec<(String, Ty<'tcx>)>, span: Span) -> R<String> {
+        let Clo::Inline { def, args: generic, env } = clo else { return no(span, "a function that returns `&mut`") };
+        let (thir, body) = thir_of(self.tr, *def)?;
+        if has_return(&thir) {
+            return no(span, "a `&mut` that a closure returns early");
+        }
+        let (vars, generic) = ((**env).clone(), *generic);
+        self.inside(thir, generic, vars, |cx| {
+            let params: Vec<_> = cx.thir.params.iter().skip(1).filter_map(|p| p.pat.clone()).collect();
+            for (pat, (text, t)) in params.iter().zip(&args) {
+                cx.bind(pat, text, *t)?;
+            }
+            cx.some_place(body)
+        })
+    }
+
+    fn some_place(&mut self, e: ExprId) -> R<String> {
+        let span = self.span(e);
+        let thir = self.thir.clone();
+        let inner = self.peel(e);
+        match &thir[inner].kind {
+            ExprKind::Block { block } => {
+                let b = &thir[*block];
+                self.statements(&b.stmts)?;
+                match b.expr {
+                    Some(e) => self.some_place(e),
+                    None => no(span, "a block without a value"),
+                }
+            }
+            ExprKind::Call { args, .. } if args.len() == 1 && self.is_some(inner) => self.mut_place(args[0]),
+            ExprKind::Adt(adt) if self.is_some(inner) => self.mut_place(adt.fields[0].expr),
+            _ => no(span, "this way to make an `Option<&mut T>`"),
+        }
+    }
+
+    /// Whether this is `Some(…)`, written out.
+    fn is_some(&self, e: ExprId) -> bool {
+        match &self.thir[e].kind {
+            ExprKind::Adt(adt) => adt.adt_def.variant(adt.variant_index).name.as_str() == "Some",
+            ExprKind::Call { fun, .. } => match self.et(*fun).kind() {
+                ty::FnDef(def, _) => {
+                    self.tr.tcx.is_constructor(*def)
+                        && self.tr.tcx.item_name(self.tr.tcx.parent(*def)).as_str() == "Some"
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn statements(&mut self, stmts: &[thir::StmtId]) -> R<()> {
+        let thir = self.thir.clone();
+        for stmt in stmts {
+            match &thir[*stmt].kind {
+                thir::StmtKind::Expr { expr, .. } => self.discard(*expr)?,
+                thir::StmtKind::Let { pattern, initializer, else_block, .. } => {
+                    self.let_(pattern, *initializer, *else_block)?
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The bounds of a range expression as `low` and exclusive `high`; empty if open.
     pub fn bounds(&mut self, e: ExprId, span: Span) -> R<(String, String)> {
         let inner = self.peel(e);
@@ -2270,14 +2422,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let thir = self.thir.clone();
         let ExprKind::Block { block } = &thir[e].kind else { unreachable!() };
         let b = &thir[*block];
-        for stmt in &b.stmts {
-            match &thir[*stmt].kind {
-                thir::StmtKind::Expr { expr, .. } => self.discard(*expr)?,
-                thir::StmtKind::Let { pattern, initializer, else_block, .. } => {
-                    self.let_(pattern, *initializer, *else_block)?
-                }
-            }
-        }
+        self.statements(&b.stmts)?;
         match b.expr {
             Some(e) => self.mut_place(e),
             None => no(b.span, "a block without a value"),
@@ -2316,6 +2461,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.closure_text(&clo, self.span(e))
     }
 
+    /// Apply a closure that Blood runs elsewhere: a jump in it can't name a loop outside.
+    pub fn apply_apart(&mut self, clo: &Clo<'tcx>, args: Vec<(String, Ty<'tcx>)>, span: Span) -> R<String> {
+        let loops = std::mem::take(&mut self.loops);
+        let refills = std::mem::take(&mut self.refills);
+        let done = self.apply(clo, args, span);
+        self.loops = loops;
+        self.refills = refills;
+        done
+    }
+
     /// A closure as a Blood closure, for a parameter of a Blood function.
     pub fn closure_text(&mut self, clo: &Clo<'tcx>, span: Span) -> R<String> {
         if let Clo::Param { name, .. } = clo {
@@ -2330,13 +2485,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             names.push(format!("{mode}{name}: {shown}"));
             args.push((name, *t));
         }
-        // A jump inside the closure cannot name a loop outside it.
-        let loops = std::mem::take(&mut self.loops);
-        let refills = std::mem::take(&mut self.refills);
-        let done = self.buffer(|cx| cx.apply(clo, args, span));
-        self.loops = loops;
-        self.refills = refills;
-        let (mut lines, value) = done?;
+        let (mut lines, value) = self.buffer(|cx| cx.apply_apart(clo, args, span))?;
         if !output.is_unit() || value != "()" {
             lines.push(value);
         }
