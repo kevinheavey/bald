@@ -184,15 +184,16 @@ theorem pie_policy (b m sym tp e i : Bool) :
 theorem fixed_policy (v x k z r s b : Bool) :
     Mir.fixedPath v x k z r s b =
       if (v || (x && k)) && z && r then .irel else if s && !b then .symbolic else .skip := by
-  cases v <;> cases x <;> cases k <;> cases z <;> cases r <;> cases s <;> cases b <;> rfl
+  cases v <;> cases x <;> cases k <;>
+    cases z <;> first | rfl | cases r <;> first | rfl | cases s <;> cases b <;> rfl
 
 theorem unaligned_word (a : Arch) (lld : Bool) (p : Nat) :
     Mir.unaligned_dynamic_word a lld p =
       ((a == .Sparc64 && p % 8 != 0) ||
         (!lld && [.Ppc64,.Ppc64V1,.Ppc64Be].contains a && p % 8 != 0) ||
         (!lld && a == .Ppc32 && p % 4 != 0)) := by
-  apply Bool.eq_iff_iff.mpr
-  cases a <;> cases lld <;> simp [Mir.unaligned_dynamic_word,layout]
+  cases a <;> cases lld <;> try rfl
+  all_goals apply Bool.eq_iff_iff.mpr; simp [Mir.unaligned_dynamic_word,layout]
 
 theorem unaligned (a : Arch) (lld : Bool) (p : Nat)
     (h : Mir.unaligned_dynamic_word a lld p) :
@@ -203,7 +204,9 @@ theorem unaligned (a : Arch) (lld : Bool) (p : Nat)
     have m := h.2
     rcases h.1 with rfl | rfl | rfl | rfl | rfl <;>
       simp [Mir.unaligned_type,Mir.is_ppc64,layout] at m ⊢ <;> simp [m]
-  · cases a <;> simp [Mir.unaligned_dynamic_word,layout] at h
+  · simp [Mir.unaligned_dynamic_word] at h
+    obtain ⟨rfl,_,h⟩ := h
+    simp [layout] at h
     simp [Mir.unaligned_type,layout,h]
 
 theorem packed_iff (a : Arch) (o : Options) (s : Site) :
@@ -263,7 +266,7 @@ theorem lld_symbolic (a : Arch) (o : Options) (s : Site)
       if a == .Sparc64 && s.address % 8 != 0 && k == 32 then 54 else k,s.addend⟩ := by
   have adjust (p k : Nat) : Mir.unaligned_type a true p k =
       (if a == .Sparc64 && p % 8 != 0 && k == 32 then 54 else k) := by
-    cases a <;> simp [Mir.unaligned_type,layout]
+    cases a <;> first | rfl | simp [Mir.unaligned_type,layout]
     split <;> simp_all
   simp only [emit,plain,Bool.and_false,Bool.false_eq_true,ite_false,chosen,lld,adjust]
   rfl
@@ -425,11 +428,14 @@ def preserves (a : Arch) (k : Nat) : Bool :=
   | .Sparc64 => [1,2,3,55,23,44,45,43,30,31,11,10,33,12,9,49,48,34,35,36,85,50,51,52,53].contains (k%256)
   | _ => false
 
-set_option maxHeartbeats 800000 in
 theorem opcode (a : Arch) (k : Nat) :
     Mir.symbolic_type a k = if preserves a k then k else (layout a).t.absolute := by
   have mask : k &&& 255 = k%256 := Nat.and_two_pow_sub_one_eq_mod k 8
-  cases a <;> simp [Mir.symbolic_type,Mir.loader_type_site,Mir.loader_type_word,Mir.size_site,
+  unfold Mir.symbolic_type
+  suffices Mir.loader_type_site a k = preserves a k by rw [this]
+  cases a <;> try rfl
+  all_goals apply Bool.eq_iff_iff.mpr
+  all_goals simp [Mir.loader_type_site,Mir.loader_type_word,Mir.size_site,
     Mir.is_ppc64,Mir.is_loongarch,Mir.r_type,mask,preserves,or_assoc]
 
   all_goals by_cases h : 3 ≤ k <;> simp [h]
@@ -441,15 +447,22 @@ theorem typed_relative (a : Arch) (lld : Bool) (k : Nat) :
           ([1,110,111,56,57].contains k || decide ((3 ≤ k ∧ k ≤ 6) ∨ (39 ≤ k ∧ k ≤ 42) ∨
              (128 ≤ k ∧ k ≤ 131) ∨ (136 ≤ k ∧ k ≤ 139))))) := by
   have mask : k &&& 255 = k%256 := Nat.and_two_pow_sub_one_eq_mod k 8
-  cases a <;> simp [Mir.typed_relative_site,Mir.is_ppc64,Mir.r_type,mask]
-  all_goals cases lld <;> simp [Mir.absolute_field,Mir.absolute34]
-  all_goals apply Bool.eq_iff_iff.mpr; by_cases h : 3 ≤ k <;> by_cases m : 128 ≤ k <;> simp [h,m] <;> omega
+  -- All three PowerPC variants use the same absolute field test.
+  have field : Mir.absolute_field k =
+      ([1,110,111,56,57].contains k || decide ((3 ≤ k ∧ k ≤ 6) ∨ (39 ≤ k ∧ k ≤ 42) ∨
+        (128 ≤ k ∧ k ≤ 131) ∨ (136 ≤ k ∧ k ≤ 139))) := by
+    have gate (x y z : Bool) : (if x then y || z else z) = (x && y || z) := by cases x <;> rfl
+    simp only [Mir.absolute_field,Mir.absolute34,gate,Bool.decide_or,Bool.decide_and]
+    ac_rfl
+  cases a <;> cases lld <;> try rfl
+  all_goals simp [Mir.typed_relative_site,Mir.is_ppc64,Mir.r_type,mask,field]
 
 theorem tp_types (a : Arch) (k : Nat) :
     Mir.tp_word a k = ((a == .Sparc64 && [72,73].contains k) ||
       ([.Ppc64,.Ppc64V1,.Ppc64Be,.Ppc32].contains a && k == 73)) := by
-  cases a <;> simp [Mir.tp_word,Mir.module_tls_word,Mir.is_ppc64]
-  all_goals apply Bool.eq_iff_iff.mpr; by_cases h : k = 73 <;> simp [h]
+  by_cases h : k = 73
+  · subst k; cases a <;> rfl
+  · simp [Mir.tp_word,Mir.module_tls_word,h,Bool.and_left_comm]
 
 theorem relative_width (a : Arch) (k : Nat) :
     Mir.relr_word_site a k =
