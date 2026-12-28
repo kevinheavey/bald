@@ -59,8 +59,27 @@ impl IslandSection {
         spans.filter(|&(i, (_, &anchor))| anchor == Some(at) && groups(i)).map(|(_, ((_, bytes), _))| bytes).sum()
     }
 }
+/// Bounds for a concrete Thumb-2 veneer, measured from the instruction.
+/// The ordinary and conditional planning limits both leave 32 bytes free.
+#[derive(Clone, Copy)]
+pub struct ThumbReach {
+    pub interworking: bool,
+    pub padding: u64,
+}
+impl ThumbReach {
+    pub fn ahead(self, range: u64) -> u64 {
+        range + 32 + 4
+    }
+    pub fn back(self, range: u64) -> u64 {
+        // BLX can enter at +4. B.W cannot, so the relocation writer
+        // checks its displacement separately. Conditional B.W never can.
+        let blx = self.interworking && range > bald_veneer_bins::ARM_CONDITIONAL_RANGE as u64;
+        range + 32 - if blx { 0 } else { 4 }
+    }
+}
 #[derive(Clone, Default)]
 pub struct Islands {
+    pub thumb: Option<ThumbReach>,
     pub range: i64,
     pub sections: Vec<IslandSection>,
     pub stride: u64,
@@ -210,8 +229,16 @@ impl Islands {
         }
         addresses
     }
-    /// The bytes of `output`'s island anchored at `at`, if any.
     pub fn group_addr(
+        &self,
+        outsecs: &[OutputSection],
+        placements: &[&mut [bald_layout_placement::Placement]],
+        island: IslandRef,
+    ) -> anyhow::Result<u64> {
+        let start = self.group_start(outsecs, placements, island)?;
+        Ok(self.sections[island.section].first_slot(start, island.group, self.stride))
+    }
+    fn group_start(
         &self,
         outsecs: &[OutputSection],
         placements: &[&mut [bald_layout_placement::Placement]],
@@ -236,16 +263,11 @@ impl Islands {
             } else {
                 placed + delta + section.anchored_bytes(anchor, self.stride, |group| group < island.group)
             };
-            return Ok(section.first_slot(start, island.group, self.stride));
+            return Ok(start);
         }
         let shift: u64 = section.spans(self.stride).take(island.group).map(|(_, b)| b).sum();
         let pads = self.pads.shift::<false>(section.output, position);
-        if section.granule > 4 {
-            let start = outsecs[section.output].addr + position + shift + pads;
-            return Ok(section.first_slot(start, island.group, self.stride));
-        }
-        let start = (outsecs[section.output].addr + position).next_multiple_of(4);
-        Ok(start + shift + pads)
+        Ok(outsecs[section.output].addr + position + shift + pads)
     }
     pub fn slack_is_negligible(&self, route: &Route, outsecs: &[OutputSection]) -> bool {
         let reserved: usize = self.sections.iter().flat_map(|s| s.counts.iter()).sum();
@@ -446,7 +468,26 @@ fn group_routes(
     let section = &islands.sections[group.island.section];
     let capacity = section.counts[group.island.group];
     let range = if section.wide[group.island.group] { range } else { range.min(islands.range) };
-    let base = islands.group_addr(outsecs, placements, group.island)?;
+    let start = islands.group_start(outsecs, placements, group.island)?;
+    let mut base = section.first_slot(start, group.island.group, islands.stride);
+    // A TLS descriptor trampoline (key u64::MAX) occupies its whole
+    // slot and is entered at +0 even by BLX.
+    let thumb = islands.thumb.map(|mut t| {
+        if group.targets.contains(&u64::MAX) {
+            t.interworking = false;
+            t.padding = 0;
+        }
+        t
+    });
+    if let Some(thumb) = thumb {
+        // Keep the entire alignment reservation, but put padding before
+        // the slots if it would strand a caller in the following input.
+        let bytes = section.bytes(section.positions[group.island.group], capacity, islands.stride);
+        let last = (start + bytes - capacity as u64 * islands.stride + thumb.padding) & !3;
+        if last > base && group.parts.iter().flatten().any(|&(site, _)| site > base + range as u64 + 32 - 4) {
+            base = last;
+        }
+    }
     let (offsets, used) = islands.slot_offsets(base, &group.targets, policy);
     if used > capacity {
         return Err(bald_error::internal(format!("thunk group reserved {capacity} entries but needs more")));
@@ -463,8 +504,14 @@ fn group_routes(
         .map_par(|par, part| par.iter(part).map(|&(site, target)| (site, slots[&target])))
         .flatten()
         .collect();
-    if let Some(&(site, address)) = par.iter(&redirects).find_first(|&&(site, address)| !in_range(site, address, range))
-    {
+    let reachable = |site, address| match thumb {
+        None => in_range(site, address, range),
+        Some(thumb) => {
+            address <= site && site - address <= thumb.back(range as u64)
+                || address > site && address - site < thumb.ahead(range as u64)
+        }
+    };
+    if let Some(&(site, address)) = par.iter(&redirects).find_first(|&&(site, address)| !reachable(site, address)) {
         return Err(bald_error::internal(format!(
             "aarch64 veneer at {address:#x} is out of range of the branch at {site:#x}"
         )));

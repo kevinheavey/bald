@@ -444,7 +444,17 @@ fn apply_branch<const BE: bool>(
                 encode(Field::ThumbBranch25, word, aligned as u32) & !0x1000_0000
             } else {
                 let v = thunk(0)? - p - THUMB_BIAS;
-                encode(Field::ThumbBranch25, word, v as u32) | 0x1000_0000
+                if fits(v, bits) {
+                    encode(Field::ThumbBranch25, word, v as u32) | 0x1000_0000
+                } else {
+                    // At the backward limit the planner can still reach the
+                    // interworking veneer's ARM entry (+4) with BLX.
+                    let arm = thunk(4)? - ((p + THUMB_BIAS) & !3);
+                    if input.no_blx || !fits(arm, bits) {
+                        anyhow::bail!("Thumb call thunk is out of range");
+                    }
+                    encode(Field::ThumbBranch25, word, arm as u32) & !0x1000_0000
+                }
             }
         }
         R_ARM_THM_JUMP24 => {
@@ -455,7 +465,11 @@ fn apply_branch<const BE: bool>(
             if (thumb_target || input.plt_entry) && fits(v, bits) {
                 encode(Field::ThumbBranch25, word, v as u32)
             } else {
-                encode(Field::ThumbBranch25, word, (thunk(0)? - p - THUMB_BIAS) as u32)
+                let v = thunk(0)? - p - THUMB_BIAS;
+                if !fits(v, bits) {
+                    anyhow::bail!("Thumb jump thunk is out of range");
+                }
+                encode(Field::ThumbBranch25, word, v as u32)
             }
         }
         R_ARM_CALL => {

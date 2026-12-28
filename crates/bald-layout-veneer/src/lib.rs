@@ -192,6 +192,12 @@ fn plan_spaced(
     outputs.sort_unstable_by_key(|output| output.get());
     let arch = layout.arch_name();
     let ordinary = range as u64;
+    // Only the actual Thumb-2 limits include the 32-byte planning guard.
+    // Preserve synthetic limits and legacy Thumb reach.
+    let thumb = layout.arm.filter(|_| ordinary == (1 << 24) - 32).map(|arm| bald_veneer_islands::ThumbReach {
+        interworking: !arm.no_blx && !arm.style.thumb_only(),
+        padding: arm.style.branch_padding(),
+    });
     let range = spacing.0 as u64;
     let margin = REAL_THUNK_MARGIN.min(range / 2);
     let leading_reach = range - margin;
@@ -285,7 +291,7 @@ fn plan_spaced(
             // Prefer a forward boundary within reach.
             let code = |reach| group_boundary(first_offset, reach, code_below).map(|position| (position, reach));
             let any = |reach| group_boundary(first_offset, reach, below).map(|position| (position, reach));
-            let tight_reach = range.saturating_sub(stride);
+            let tight_reach = thumb.map_or(range.saturating_sub(stride), |t| t.ahead(range));
             let reached = (code(roomy_reach).or_else(|| code(leading_reach)))
                 .or_else(|| any(roomy_reach))
                 .or_else(|| any(leading_reach))
@@ -320,7 +326,10 @@ fn plan_spaced(
                 let next = next_boundary(first_offset, reach, code_below)
                     .or_else(|| next_boundary(first_offset, reach, below))
                     .map(|position| (position, leading_reach));
-                next.or_else(|| code(reach)).or_else(|| any(reach))
+                next.or_else(|| code(reach)).or_else(|| any(reach)).or_else(|| {
+                    let limit = thumb?.ahead(ordinary);
+                    code(limit).or_else(|| any(limit))
+                })
             });
             let far = far.flatten();
             let wide = far.is_some();
@@ -389,7 +398,15 @@ fn plan_spaced(
                     // A group before an oversized input moves all its calls
                     // forward. Bound the furthest call, including the group's
                     // own bytes and intervening landing pads, before batching.
-                    let reachable_end = group_position.saturating_add(range.saturating_sub(bytes));
+                    let reach = match thumb {
+                        // The slots can abut the following input. Routing
+                        // checks the actual word alignment after layout.
+                        Some(t) => {
+                            (t.back(range) + 1).saturating_sub((count as u64 * stride).saturating_sub(t.padding))
+                        }
+                        None => range.saturating_sub(bytes),
+                    };
+                    let reachable_end = group_position.saturating_add(reach);
                     if batch_end <= reachable_end {
                         break (needed_calls, count, keys);
                     }
@@ -407,7 +424,13 @@ fn plan_spaced(
                 let ahead = |&position: &u64| position > first_offset;
                 let earlier = code_below(midpoint + 1).filter(ahead).or_else(|| below(midpoint + 1).filter(ahead));
                 let Some(position) = earlier else {
-                    if group_position.saturating_sub(first_offset).saturating_add(bytes) < range {
+                    // A forward call reaches the last slot's start. Padding
+                    // after it and the body of the slot do not enter the displacement.
+                    let (extent, limit) = match thumb {
+                        Some(t) => (count.saturating_sub(1) as u64 * stride, t.ahead(range)),
+                        None => (bytes, range),
+                    };
+                    if group_position.saturating_sub(first_offset).saturating_add(extent) < limit {
                         break (needed_calls, count, keys);
                     }
                     return Err(anyhow::anyhow!(
@@ -455,7 +478,7 @@ fn plan_spaced(
     }
     Ok(Some(Plan {
         wide_range: reach.wide(),
-        islands: Islands { range: range as i64, sections, stride, ppc64: layout.ppc64.is_some(), pads, unwind },
+        islands: Islands { thumb, range: range as i64, sections, stride, ppc64: layout.ppc64.is_some(), pads, unwind },
         bases,
         far: exact.then_some(by_file),
         addresses: layout.outsecs.iter().map(|section| (section.addr, section.size)).collect(),

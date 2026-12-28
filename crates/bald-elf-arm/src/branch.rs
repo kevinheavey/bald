@@ -94,6 +94,11 @@ impl ThunkStyle {
             16
         }
     }
+    /// Whole words left unused after an ordinary branch veneer. TLS
+    /// descriptor trampolines have a separate fixed encoding.
+    pub fn branch_padding(self) -> u64 {
+        self.slot() - thunk_len(0, self).next_multiple_of(4)
+    }
     pub fn without_literals(self, pure: bool) -> Self {
         if pure && let Self::ThumbV6m { pic } = self {
             return Self::ThumbV6mPure { pic };
