@@ -507,7 +507,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         false
     }
 
-    fn is_used_after(&self, var: rustc_hir::HirId, span: Span) -> bool {
+    pub fn is_used_after(&self, var: rustc_hir::HirId, span: Span) -> bool {
         self.thir
             .exprs
             .iter()
@@ -521,7 +521,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if viewed && self.tr.holds_view(t) { self.remade(text, t, span) } else { Ok(None) }
     }
 
-    fn remade(&mut self, text: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+    pub fn remade(&mut self, text: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         if self.tr.is_copy(t) || t.is_ref() {
             return Ok(Some(text.to_owned()));
         }

@@ -273,7 +273,8 @@ impl<'tcx> Tr<'tcx> {
             // One with such a type has no Blood form of its own. It is written
             // out where it is called.
             let sig = self.signature(id.to_def_id(), args);
-            if self.expands(&sig) || self.lends(sig.output()) || self.copies_text(id.to_def_id()) {
+            let made = self.lends(sig.output()) || self.carries(sig.output());
+            if self.expands(&sig) || made || self.copies_text(id.to_def_id()) {
                 let path = self.path(id.to_def_id());
                 self.expanded.push(path);
                 continue;
@@ -380,6 +381,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn by_value(&self, t: Ty<'tcx>) -> bool {
         if matches!(t.kind(), ty::Str | ty::Slice(_) | ty::Dynamic(..))
             || !self.is_copy(t)
+            || self.owns_text(t)
             || !t.is_freeze(self.tcx, self.env())
         {
             return false;
@@ -396,7 +398,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
-            || sig.inputs().iter().any(|&t| self.closure_lends(t))
+            || sig.inputs().iter().any(|&t| self.closure_lends(t) || self.closure_takes_lent(t))
     }
 
     /// Whether this is a closure or function that returns a `&mut`.
@@ -443,7 +445,15 @@ impl<'tcx> Tr<'tcx> {
         let output = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder().output();
         let text = output.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str()));
         let part = |t: Ty<'tcx>| t.peel_refs().builtin_index().unwrap_or(t.peel_refs());
-        let lent: Vec<Ty<'tcx>> = (output.walk())
+        let fields = output.walk().filter_map(|a| a.as_type()).filter_map(|t| match t.kind() {
+            ty::Adt(def, args) if def.did().is_local() && args.regions().next().is_some() => Some((*def, *args)),
+            _ => None,
+        });
+        let tcx = self.tcx;
+        let fields: Vec<_> = (fields.flat_map(|(def, args)| def.all_fields().map(move |f| f.ty(tcx, args))))
+            .map(|t| ty::GenericArg::from(t.skip_norm_wip()))
+            .collect();
+        let lent: Vec<Ty<'tcx>> = (output.walk().chain(fields))
             .filter_map(|a| a.as_type().filter(|t| t.is_ref() && !t.peel_refs().is_str()).map(part))
             .collect();
         if !text && lent.is_empty() {
@@ -543,6 +553,7 @@ impl<'tcx> Tr<'tcx> {
                         && !path.ends_with("Utf8Error")
                         && !path.ends_with("VecDeque")
                         && !path.ends_with("TryFromSliceError")
+                        && !path.ends_with("TryReserveError")
                         && !path.ends_with("ParseBoolError")
             }
             _ => false,
@@ -619,6 +630,8 @@ impl<'tcx> Tr<'tcx> {
             "std::fmt::Formatter" => "rs.Formatter".into(),
             "std::num::ParseIntError" => "rs.ParseIntError".into(),
             "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
+            "std::collections::TryReserveError" => "rs.TryReserveError".into(),
+            "rustc_hash::FxHasher" => "rs.FxHasher".into(),
             "std::str::Utf8Error" => "rs.Utf8Error".into(),
             "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
             "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
@@ -686,7 +699,7 @@ impl<'tcx> Tr<'tcx> {
         let item_span = tcx.def_span(def.did());
         let mut derives = Vec::new();
         let this = Ty::new_adt(tcx, def, args);
-        if self.is_copy(this) {
+        if self.is_copy(this) && !self.owns_text(this) {
             derives.push("Copy");
         }
         if self.derived_eq(this) {
@@ -699,12 +712,20 @@ impl<'tcx> Tr<'tcx> {
         if !derives.is_empty() {
             text.push_str(&format!("@derive({})\n", derives.join(", ")));
         }
+        let lent = self.lent_fields(this);
+        for (_, field, _) in &lent {
+            text.insert_str(0, &format!("// `{field}`, a `&mut`, is passed beside this.\n"));
+        }
         let fields = |tr: &mut Self, variant: &ty::VariantDef, sep: &str| -> R<String> {
             let mut out = Vec::new();
-            for field in &variant.fields {
+            for (i, field) in variant.fields.iter().enumerate() {
+                if lent.iter().any(|l| l.0 == i) {
+                    continue;
+                }
                 let t = field.ty(tcx, args);
                 let t = tcx.normalize_erasing_regions(tr.env(), t);
-                out.push(format!("{}: {}", field_name(field), tr.ty(t, tcx.def_span(field.did))?));
+                let shown = if tr.owned_text(def, field) { "str".into() } else { tr.ty(t, tcx.def_span(field.did))? };
+                out.push(format!("{}: {shown}", field_name(field)));
             }
             Ok(out.join(sep))
         };
@@ -769,7 +790,8 @@ impl<'tcx> Tr<'tcx> {
                 ty::Array(t, _) => t.is_ref() || self.holds_view(*t),
                 ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
                     let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                    !self.holds(field, *def) && (field.is_ref() || self.holds_view(field))
+                    let lent = field.ref_mutability() == Some(ty::Mutability::Mut);
+                    !self.holds(field, *def) && !lent && (field.is_ref() || self.holds_view(field))
                 }),
                 // A tree holds copies.
                 ty::Adt(_, args) => !self.is_tree(t) && args.types().any(|t| t.is_ref() || self.holds_view(t)),
@@ -801,6 +823,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Adt(def, args) if def.did().is_local() => {
                 let Some(found) = self.trait_impl(t, tr, two.then_some(t)) else { return false };
                 self.tcx.is_automatically_derived(found)
+                    && self.lent_fields(t).is_empty()
                     && def.all_fields().all(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                         // A type that holds itself is as good as the rest of it.
@@ -852,6 +875,9 @@ impl<'tcx> Tr<'tcx> {
 
     /// How a parameter is passed, and its type.
     pub fn param_type(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
+        if self.carries(t) && self.lent_fields(t).is_empty() {
+            return no(span, "a parameter with a struct in it that has a `&mut` field");
+        }
         Ok(match t.kind() {
             // Blood refuses a change of such a parameter, so none is lost.
             ty::Ref(_, inner, ty::Mutability::Mut) if inner.ref_mutability() == Some(ty::Mutability::Not) => {
@@ -871,12 +897,18 @@ impl<'tcx> Tr<'tcx> {
 
     fn fn_pointer_type(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let sig = self.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tcx));
-        if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) {
+        if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) || self.carries(sig.output()) {
             return no(span, format!("type `{t}`"));
         }
-        let inputs: Vec<String> = (sig.inputs().iter())
-            .map(|&t| self.param_type(t, span).map(|(mode, shown)| format!("{mode}{shown}")))
-            .collect::<R<_>>()?;
+        let mut inputs = Vec::new();
+        for &t in sig.inputs() {
+            let (mode, shown) = self.param_type(t, span)?;
+            inputs.push(format!("{mode}{shown}"));
+            for (_, _, of) in self.lent_fields(t) {
+                let (mode, shown) = self.beside_type(t, of, span)?;
+                inputs.push(format!("{mode}{shown}"));
+            }
+        }
         Ok(format!("fn({}) -> {}", inputs.join(", "), self.ty(sig.output(), span)?))
     }
 
@@ -1052,7 +1084,7 @@ impl<'tcx> Tr<'tcx> {
         &mut self,
         t: Ty<'tcx>,
         index: rustc_abi::VariantIdx,
-        fields: Vec<(usize, String)>,
+        mut fields: Vec<(usize, String)>,
         span: Span,
     ) -> R<String> {
         let ty::Adt(def, _) = t.kind() else { return no(span, "constructor") };
@@ -1069,6 +1101,14 @@ impl<'tcx> Tr<'tcx> {
         if path == "std::cmp::Reverse" {
             return Ok(format!("{} {{ value: {} }}", self.ty(t, span)?, values.remove(0).1));
         }
+        for (i, value) in &mut fields {
+            let field = &variant.fields[rustc_abi::FieldIdx::from_usize(*i)];
+            if !value.starts_with('"') && self.owned_text(*def, field) {
+                *value = format!("rs.own_text({value})");
+            }
+        }
+        let mut values = fields.clone();
+        values.sort_by_key(|f| f.0);
         if let Some(inner) = self.cow_of(t)
             && variant.name.as_str() == "Borrowed"
         {
@@ -1147,6 +1187,8 @@ impl<'tcx> Tr<'tcx> {
                 let len = value.unwrap().to_branch().len();
                 format!("[{}; {len}]", self.ty(*item, span)?)
             }
+            // Blood keeps no view in a constant.
+            ty::Ref(_, inner, _) if inner.is_array() => self.ty(*inner, span)?,
             _ => self.ty(t, span)?,
         };
         let texts =
@@ -1208,7 +1250,9 @@ impl<'tcx> Tr<'tcx> {
         }
         for (name, def) in &self.type_text {
             text.push('\n');
-            let hash = if self.hashed.contains(name) { "Eq, Hash" } else { "Eq" };
+            let own = format!("{name}.key_text");
+            let hash =
+                if self.hashed.contains(name) && !self.fns.iter().any(|f| f.name == own) { "Eq, Hash" } else { "Eq" };
             text.push_str(&def.replacen("Eq", hash, 1));
         }
         for f in &self.fns {

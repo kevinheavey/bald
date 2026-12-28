@@ -279,3 +279,182 @@ fn loops_over_options() {
     }
     assert_eq!(found, [0, 1, 3, 100, 200, 201, 20, 21, 23, 102, 202, 30, 40, 41, 43, 104, 204]);
 }
+#[test]
+fn retained() {
+    let mut list = vec![(1u8, "a".to_owned()), (2, "b".into()), (3, "c".into()), (4, "d".into())];
+    let mut looked = 0;
+    list.retain_mut(|(n, text)| {
+        looked += 1;
+        if *n == 3 {
+            text.push('!');
+            return true;
+        }
+        *n += 1;
+        *n % 2 == 1
+    });
+    assert_eq!((looked, format!("{list:?}")), (4, r#"[(3, "b"), (3, "c!"), (5, "d")]"#.to_owned()));
+    let mut tree = BTreeMap::from([(1u8, vec![1u8]), (2, vec![2]), (3, vec![3]), (4, vec![])]);
+    let odd = |n: u8| n % 2 == 1;
+    tree.retain(|&k, v| {
+        v.push(k);
+        v.len() == 1 || odd(k)
+    });
+    assert_eq!(format!("{tree:?}"), "{1: [1, 1], 3: [3, 3], 4: [4]}");
+}
+struct Span<'a> {
+    text: &'a str,
+    size: u32,
+}
+fn sizes(spans: &[Span]) -> u32 {
+    spans.iter().map(|s| s.size * s.text.len() as u32).sum()
+}
+#[test]
+fn small_parts_of_std() {
+    let span = Span { text: "abc", size: 4 };
+    assert_eq!((sizes(std::slice::from_ref(&span)), span.size), (12, 4));
+    let list = [7u32, 8, 10];
+    assert_eq!((6..).zip(&list).filter(|&(i, &n)| i + 1 == n).count(), 2);
+    assert_eq!(("--a--b".trim_start_matches("--"), "aaa".trim_start_matches("aa")), ("a--b", "a"));
+    assert_eq!(
+        (" x".trim_start_matches(""), "a::::".trim_end_matches("::"), "".trim_end_matches("a")),
+        (" x", "a", "")
+    );
+}
+#[test]
+fn room() {
+    let mut list: Vec<u64> = vec![1];
+    assert!(list.try_reserve_exact(10).is_ok() && list.try_reserve(0).is_ok());
+    let error = list.try_reserve_exact(usize::MAX).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "memory allocation failed because the computed capacity exceeded the collection's maximum"
+    );
+    let error = list.try_reserve(1 << 59).unwrap_err();
+    assert_eq!(error.to_string(), "memory allocation failed because the memory allocator returned an error");
+    assert_eq!(list, [1]);
+}
+fn ahead_pairs<'a>(mut args: impl Iterator<Item = &'a str>, most: usize) -> Vec<(&'a str, Option<&'a str>)> {
+    let mut out = Vec::new();
+    let first = args.next();
+    out.extend(first.map(|x| (x, None)));
+    let mut ahead = args.by_ref().take(most).peekable();
+    while let Some(arg) = ahead.next() {
+        out.push((arg, ahead.peek().copied()));
+    }
+    out
+}
+#[test]
+fn lent_for_the_last_time() {
+    let args = ["a", "b", "c", "d"];
+    assert_eq!(ahead_pairs(args.into_iter(), 2), [("a", None), ("b", Some("c")), ("c", None)]);
+    assert_eq!(ahead_pairs(args.into_iter(), 9).len(), 4);
+}
+fn entered(map: &mut HashMap<String, Vec<u8>>, key: &str, value: u8, most: usize) -> Result<usize, String> {
+    use std::collections::hash_map::Entry;
+    match map.entry(key.to_owned()) {
+        Entry::Occupied(entry) if entry.key().len() > most => Err(format!("{} is long", entry.key())),
+        Entry::Occupied(mut entry) => {
+            let mut list = entry.get().clone();
+            list.push(value);
+            let old = entry.insert(list);
+            Ok(old.len())
+        }
+        Entry::Vacant(entry) => {
+            entry.insert(vec![value]);
+            Ok(100)
+        }
+    }
+}
+#[test]
+fn entries() {
+    use std::collections::btree_map::Entry;
+    let mut map = HashMap::new();
+    let all: Vec<_> = ["a", "b", "a", "abc", "abc"].iter().map(|k| entered(&mut map, k, k.len() as u8, 2)).collect();
+    assert_eq!(all, [Ok(100), Ok(100), Ok(1), Ok(100), Err("abc is long".to_owned())]);
+    assert_eq!((map["a"].len(), map["b"].len(), map.len()), (2, 1, 3));
+    let (mut tree, mut calls) = (BTreeMap::from([(3u32, 30u32)]), 0);
+    let mut key = |k: u32| {
+        calls += 1;
+        k
+    };
+    for k in [3, 4, 3] {
+        if let Entry::Vacant(slot) = tree.entry(key(k)) {
+            slot.insert(k * 2);
+        } else {
+            tree.insert(k + 1, 0);
+        }
+        let seen = match tree.entry(k) {
+            Entry::Vacant(_) => 0,
+            Entry::Occupied(slot) if k == 4 => slot.remove(),
+            Entry::Occupied(slot) => *slot.get(),
+        };
+        assert_eq!(seen, if k == 4 { 0 } else { 30 });
+    }
+    assert_eq!((calls, format!("{tree:?}")), (3, "{3: 30, 4: 0, 5: 0}".to_owned()));
+}
+struct Interned {
+    names: Vec<HashMap<Box<[u8]>, usize>>,
+    order: Vec<usize>,
+}
+impl Interned {
+    fn add(&mut self, at: usize, name: &[u8]) -> Result<bool, String> {
+        use std::collections::hash_map::Entry;
+        let n = self.order.len();
+        if let Entry::Vacant(entry) = self.names[at].entry(name.into()) {
+            if entry.key().is_empty() {
+                return Err("empty".into());
+            }
+            entry.insert(n);
+            self.order.push(at);
+        }
+        Ok(match self.names[at + 1].entry(name[1..].into()) {
+            Entry::Vacant(_) => true,
+            Entry::Occupied(old) => *old.get() > n,
+        })
+    }
+}
+#[test]
+fn entries_of_a_field() {
+    let mut all = Interned { names: vec![HashMap::new(), HashMap::new()], order: Vec::new() };
+    let seen: Vec<_> =
+        [&b"ab"[..], b"ab", b"b"].iter().map(|name| all.add(0, name)).collect();
+    assert_eq!(seen, [Ok(true), Ok(true), Ok(true)]);
+    all.names[1].insert(b"b"[..].into(), 9);
+    assert_eq!(all.add(0, b"ab"), Ok(true));
+    all.names[1].insert(b"b"[..].into(), 1);
+    assert_eq!((all.add(0, b"ab"), all.add(0, b"")), (Ok(false), Err("empty".into())));
+    assert_eq!((all.order, all.names[0].len()), (vec![0, 0], 2));
+}
+struct Rest<'a>(&'a [u8]);
+impl<'a> Rest<'a> {
+    /// All that is left if it can't be split, and nothing after that.
+    fn next(&mut self, n: usize) -> &'a [u8] {
+        let Some((first, rest)) = self.0.split_at_checked(n) else {
+            return std::mem::replace(&mut self.0, &[]);
+        };
+        self.0 = if first == b"end" { &[] } else { rest };
+        first
+    }
+}
+#[test]
+fn nothing_left() {
+    let text = b"abcendx".to_vec();
+    let mut rest = Rest(&text);
+    let parts = [rest.next(3), rest.next(3), rest.next(3)];
+    assert_eq!((parts, rest.0), ([&b"abc"[..], b"end", b""], &[][..]));
+    let mut short = Rest(&text[4..]);
+    assert_eq!((short.next(4), short.next(0)), (&b"ndx"[..], &b""[..]));
+}
+#[test]
+fn views_replaced() {
+    let text = "a-b".to_owned();
+    let mut kept = [&text[..1], "z"];
+    let mut at = 0;
+    let mut next = || {
+        at += 1;
+        at
+    };
+    let old = std::mem::replace(&mut kept[next()], &text[2..]);
+    let both = std::mem::replace(&mut kept[0], old);
+    assert_eq!((old, both, kept, at), ("z", "a", ["z", "b"], 1));
+}

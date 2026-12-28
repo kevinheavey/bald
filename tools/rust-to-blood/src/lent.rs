@@ -173,6 +173,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                     self.push(swap.clone());
                     self.keep_lent(swap);
                 }
+                if !first.contains('.') {
+                    // It can stay there. Blood lets no closure move it out.
+                    self.vars.insert(var, Var::Text(first));
+                    self.staying.insert(var);
+                    continue;
+                }
                 let lent = self.temp(name.as_str(), &shown, &format!("move {first}"));
                 self.keep_lent(format!("{first} = move {lent}"));
                 self.vars.insert(var, Var::Text(lent));
@@ -273,12 +279,13 @@ pub fn refilled(line: &str) -> Vec<&str> {
 /// An `Option<&mut T>` from a function: whether there is one, and its place.
 /// The parts of the place that the function works out are in variables.
 #[derive(Default)]
-struct Sought {
-    found: String,
-    place: Option<String>,
-    slots: Vec<String>,
-    known: HashSet<String>,
-    refills: usize,
+pub struct Sought {
+    pub found: String,
+    pub how: crate::found::How,
+    pub place: Option<String>,
+    pub slots: Vec<String>,
+    pub known: HashSet<String>,
+    pub refills: usize,
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
@@ -303,9 +310,17 @@ impl<'tcx> Cx<'_, 'tcx> {
         let ty::FnDef(def, generic) = *self.et(*fun).kind() else { unreachable!() };
         let (def, generic) = self.resolve(def, generic.no_bound_vars().unwrap(), span)?;
         self.expand_call(def, generic, args, span, |cx, body| {
-            if crate::exprs::has_return(&cx.thir) {
-                return no(span, "an `Option<&mut T>` that a function returns early");
+            if let Err(e) = cx.trial(|cx| cx.found_place(body, span)) {
+                let of = generic_first(cx.et(body)).builtin_deref(true).unwrap();
+                return if cx.tr.is_copy(of) { cx.found_value(def, body, span) } else { Err(e) };
             }
+            cx.found_place(body, span)
+        })
+    }
+
+    /// The place that the lookup in `body` finds, with the indices in variables.
+    fn found_place(&mut self, body: ExprId, span: Span) -> R<(String, String)> {
+        self.looking(body, |cx, body| {
             let mut sought = Sought { known: cx.names(), refills: cx.refills.len(), ..Sought::default() };
             sought.found = cx.fresh("found");
             let (lines, ()) = cx.buffer(|cx| cx.seek(body, &mut sought))?;
@@ -319,7 +334,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         })
     }
 
-    fn seek(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
+    pub fn seek(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
+        let open = self.refills.len();
+        self.seek_(e, sought)?;
+        self.put_back(open);
+        Ok(())
+    }
+
+    fn seek_(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
         let e = self.peel(e);
         let span = self.span(e);
         if let Some((cond, place)) = self.mut_lookup(e)? {
@@ -346,6 +368,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.push(format!("if {cond} {}{other}", braces(&yes)));
                 Ok(())
             }
+            ExprKind::Match { match_source: rustc_hir::MatchSource::Normal, .. } => self.seek_match(e, sought),
+            ExprKind::Call { args, .. } if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::filter") => {
+                self.seek_filter(args, sought, span)
+            }
             ExprKind::Adt(adt) if adt.fields.is_empty() => Ok(()),
             ExprKind::Adt(adt) => {
                 let place = self.mut_place(adt.fields[0].expr)?;
@@ -360,7 +386,10 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Keep where the place is that was found.
-    fn sought(&mut self, place: &str, sought: &mut Sought, span: Span) -> R<()> {
+    pub fn sought(&mut self, place: &str, sought: &mut Sought, span: Span) -> R<()> {
+        if self.found_here(place, sought) {
+            return Ok(());
+        }
         let mut lines = Vec::new();
         let mut shape = String::new();
         let mut rest = place;
@@ -411,39 +440,75 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(())
     }
 
-    /// `lookup.ok_or_else(error)?` for a `&mut`: the place.
+    /// `lookup.ok_or_else(error)?` or `lookup.context(text)?` for a `&mut`: the place.
     pub fn mut_or_error(&mut self, e: ExprId, span: Span) -> R<Option<String>> {
         let Some((name, args)) = self.lookup_call(e) else { return Ok(None) };
-        if name != "Option::ok_or_else" && name != "Option::ok_or" || !is_mut_ref(generic_first(self.et(args[0]))) {
-            return Ok(None);
-        }
-        let from = match self.et(e).kind() {
-            ty::Adt(_, args) => args.type_at(1),
+        let lazy = match name.as_str() {
+            "Option::ok_or" | "Context::context" => false,
+            "Option::ok_or_else" | "Context::with_context" => true,
             _ => return Ok(None),
         };
+        let looked = self.et(args[0]);
+        if !self.tr.adt_is(looked, "Option") || !is_mut_ref(generic_first(looked)) {
+            return Ok(None);
+        }
+        let ExprKind::Call { fun, .. } = self.thir[self.peel(e)].kind else { return Ok(None) };
+        let ty::FnDef(_, generic) = *self.et(fun).kind() else { return Ok(None) };
+        let context = name.starts_with("Context::").then(|| generic.no_bound_vars().unwrap().type_at(3));
+        let ty::Adt(_, parts) = self.et(e).kind() else { return Ok(None) };
+        let from = parts.type_at(1);
         let Some(ty::Adt(_, output)) = self.output().map(|t| t.kind()) else { return Ok(None) };
         let to = output.type_at(1);
-        let Some((cond, place)) = self.mut_lookup(args[0])? else { return Ok(None) };
-        // `ok_or` makes its error in any case.
-        let ready = match name == "Option::ok_or" {
-            true => {
-                let (text, shown) = (self.val(args[1])?, self.tr.ty(from, span)?);
-                let name = self.temp("error", &shown, &text);
-                Some(self.passed(&name, from))
+        // `ok_or` and `context` make their argument in any case.
+        let ready = |cx: &mut Self| {
+            if lazy {
+                return Ok(None);
             }
-            false => None,
+            let (text, given) = (cx.val(args[1])?, context.unwrap_or(from));
+            let name = cx.hold(&text, given, "error", span)?;
+            Ok(Some(cx.passed(&name, given)))
         };
-        let (lines, ()) = self.buffer(|cx| {
-            let error = match ready {
-                Some(error) => error,
-                None => {
-                    let clo = cx.closure_of(args[1])?;
-                    cx.apply(&clo, Vec::new(), span)?
-                }
-            };
-            let error = if from == to { error } else { cx.convert(&error, from, to, span)? };
-            cx.return_(Some(format!(".Err({error})")), span)
-        })?;
+        let fail = |cx: &mut Self, ready: &Option<String>| {
+            let made = cx.buffer(|cx| {
+                let error = match ready {
+                    Some(error) => error.clone(),
+                    None => {
+                        let clo = cx.closure_of(args[1])?;
+                        cx.apply(&clo, Vec::new(), span)?
+                    }
+                };
+                let error = match context {
+                    Some(of) => {
+                        let (text, cause) = cx.cause_of(&error, of, span)?;
+                        format!("rs.Error.msg({text}, {cause})")
+                    }
+                    None => error,
+                };
+                let error = if from == to { error } else { cx.convert(&error, from, to, span)? };
+                cx.return_(Some(format!(".Err({error})")), span)
+            })?;
+            Ok(made.0)
+        };
+        if let Some(arg) = self.as_mut_arg(args[0]) {
+            let of = self.et(arg).peel_refs();
+            if !self.tr.adt_is(of, "Option") {
+                return Ok(None);
+            }
+            let place = self.mut_place(arg)?;
+            let place = self.settled_place(&place)?;
+            let ready = ready(self)?;
+            let lines = fail(self, &ready)?;
+            return self.lend(&place, generic_first(of), lines, span).map(Some);
+        }
+        if (lazy || !self.effects(args[1])) && self.is_local_lookup(args[0]) {
+            let ready = ready(self)?;
+            if let Some(place) = self.found_payload(args[0], &|cx, _| fail(cx, &ready))? {
+                return Ok(Some(place));
+            }
+        }
+        let Some((cond, place)) = self.mut_lookup(args[0])? else { return Ok(None) };
+        let ready = ready(self)?;
+        let lines = fail(self, &ready)?;
         self.push(format!("if !({cond}) {}", braces(&lines)));
         Ok(Some(place))
     }
@@ -454,12 +519,19 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(None);
         }
         let by_mut = generic_first(self.et(args[0]));
+        let open = self.refills.len();
         if let Some((cond, place)) = self.mut_lookup(args[0])? {
             let clo = self.closure_of(args[1])?;
-            let (mut lines, text) = self.buffer(|cx| cx.apply(&clo, vec![(place, by_mut)], span))?;
             let holds = self.temp("holds", "bool", "false");
-            lines.push(format!("{holds} = {text}"));
+            let (lines, ()) = self.buffer(|cx| {
+                let open = cx.refills.len();
+                let text = cx.apply(&clo, vec![(place, by_mut)], span)?;
+                cx.push(format!("{holds} = {text}"));
+                cx.put_back(open);
+                Ok(())
+            })?;
             self.push(format!("if {cond} {}", braces(&lines)));
+            self.put_back(open);
             return Ok(Some(holds));
         }
         let Some(arg) = self.as_mut_arg(args[0]) else { return Ok(None) };
@@ -484,8 +556,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             let lent = cx.temp("lent", &shown, &given);
             let back = format!("{place} = .Some({})", cx.passed(&lent, item));
             cx.with_refill(back.clone(), |cx| {
+                let open = cx.refills.len();
                 let text = cx.apply(&clo, vec![(lent, by_mut)], span)?;
                 cx.push(format!("{holds} = {text}"));
+                cx.put_back(open);
                 Ok(())
             })?;
             cx.push(back);
@@ -560,11 +634,15 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// `f as fn(A) -> B`
     pub fn fn_pointer(&mut self, source: ExprId, span: Span) -> R<String> {
         let clo = self.closure_of(source)?;
-        let (inputs, output) = self.closure_sig(&clo, span)?;
+        self.pointer_text(&clo, span)
+    }
+
+    fn pointer_text(&mut self, clo: &Clo<'tcx>, span: Span) -> R<String> {
+        let (inputs, output) = self.closure_sig(clo, span)?;
         if inputs.iter().chain([&output]).any(|t| self.tr.is_iterator(*t)) || self.tr.lends(output) {
             return no(span, "a pointer to a function without a Blood type");
         }
-        if let Clo::Item { def, args } = &clo {
+        if let Clo::Item { def, args } = clo {
             let (found, args) = self.resolve(*def, args, span)?;
             if found.is_local() && !self.tr.tcx.is_constructor(found) && !self.tr.copies_text(found) {
                 let name = self.tr.instance(found, args);
@@ -572,7 +650,19 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return Ok(name);
             }
         }
-        self.closure_text(&clo, span)
+        if inputs.iter().any(|&t| self.tr.carries(t)) {
+            return no(span, "a closure that takes a struct with a `&mut` field");
+        }
+        self.closure_text(clo, span)
+    }
+
+    /// The function that a variable stands for, as a value.
+    pub fn known_pointer(&mut self, e: ExprId) -> R<Option<String>> {
+        let ExprKind::VarRef { id } = &self.thir[e].kind else { return Ok(None) };
+        match self.vars.get(&id.0).cloned() {
+            Some(Var::Closure(clo)) if self.et(e).is_fn_ptr() => self.pointer_text(&clo, self.span(e)).map(Some),
+            _ => Ok(None),
+        }
     }
 
     /// A variable that never holds another function than this one stands for it.
@@ -605,6 +695,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         // The pointer is read before the arguments change what holds it.
         let run = self.temp("run", &shown, &text);
         let texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        let texts = self.beside_args(texts, &inputs, span)?;
         Ok(format!("{run}({})", texts.join(", ")))
     }
 }

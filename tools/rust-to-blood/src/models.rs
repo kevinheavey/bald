@@ -93,7 +93,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let ty::Adt(_, args) = self.et(e).kind() else { return false };
         self.tr.adt_is(self.et(e), "Option")
             && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
-            && matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut"))
+            && (self.is_split_off(e)
+                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut")))
     }
 
     /// The condition under which a lookup finds something, and its place.
@@ -102,6 +103,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return if self.is_local_lookup(e) { self.local_lookup(e).map(Some) } else { Ok(None) };
         }
         let span = self.span(e);
+        if self.is_split_off(e) {
+            return self.split_off(e, span).map(Some);
+        }
         let (name, args) = self.lookup_call(e).unwrap();
         let base = self.mut_place(args[0])?;
         let base = self.settled_place(&base)?;
@@ -180,6 +184,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(place) = self.command_step(&name, args, span)? {
             return Ok(Some(place));
         }
+        if name == "Atomic::get_mut" {
+            return self.atomic_place(args[0], span).map(Some);
+        }
+        if let Some(place) = self.entry_place(&name, args, span)? {
+            return Ok(Some(place));
+        }
         let (found, found_args) = self.resolve(def, generic, span)?;
         if found.is_local() {
             // A function that only names a part of its argument.
@@ -209,14 +219,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let none = vec![format!("rs.panic<{shown}>({message})")];
                     return self.lend(&place, generic_first(of), none, span).map(Some);
                 }
+                let message = |cx: &mut Self| {
+                    if name.ends_with("expect") {
+                        return cx.view(args[1]);
+                    }
+                    Ok("\"called `Option::unwrap()` on a `None` value\"".into())
+                };
+                let none = |cx: &mut Self, shown: &str| Ok(vec![format!("rs.panic<{shown}>({})", message(cx)?)]);
+                if let Some(place) = self.found_payload(args[0], &none)? {
+                    return Ok(Some(place));
+                }
                 let Some((cond, place)) = self.mut_lookup(args[0])? else {
                     return no(span, "a `&mut` from an `Option`");
                 };
-                let message = if name.ends_with("expect") {
-                    self.view(args[1])?
-                } else {
-                    "\"called `Option::unwrap()` on a `None` value\"".into()
-                };
+                let message = message(self)?;
                 self.push(format!("if !({cond}) {{ rs.panic<()>({message}) }}"));
                 Some(place)
             }
@@ -476,7 +492,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             .def_id;
         let (def, args) = self.resolve(method, tcx.mk_args(&[ta.into(), tb.into()]), span)?;
         if def.is_local() {
-            let name = self.tr.instance(def, args);
+            let name = self.tr.lone_instance(def, args, span)?;
             self.calls.insert(name.clone());
             return Ok(format!("{name}({a}, {b})"));
         }
@@ -592,7 +608,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let method = tcx.associated_items(ord).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
             let (def, args) = self.resolve(method, tcx.mk_args(&[t.into()]), span)?;
             if def.is_local() {
-                let name = self.tr.instance(def, args);
+                let name = self.tr.lone_instance(def, args, span)?;
                 self.calls.insert(name.clone());
                 return Ok(format!("{name}({a}, {b})"));
             }
@@ -717,7 +733,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             let sig = self.tr.signature(found, found_args);
-            if self.expands(&sig) || self.tr.copies_text(found) {
+            if self.expands(&sig) || self.tr.copies_text(found) || self.tr.carries(sig.output()) {
                 if self.tr.is_iterator(sig.output()) {
                     return no(span, "a function over iterators as a value");
                 }
@@ -730,7 +746,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             let name = self.tr.instance(found, found_args);
             self.calls.insert(name.clone());
+            let types: Vec<_> = args.iter().map(|a| a.1).collect();
             let texts: Vec<_> = args.iter().map(|(a, t)| self.passed(a, *t)).collect();
+            let texts = self.beside_args(texts, &types, span)?;
             return Ok(format!("{name}({})", texts.join(", ")));
         }
         let name = self.std_name(def);
@@ -989,7 +1007,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let method = tcx.associated_items(id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
                         let (def, args) = self.resolve(method, tcx.mk_args(&[to.into()]), span)?;
                         if def.is_local() {
-                            let name = self.tr.instance(def, args);
+                            let name = self.tr.lone_instance(def, args, span)?;
                             self.calls.insert(name.clone());
                             return Ok(format!("{name}({})", a[0]));
                         }
@@ -1230,7 +1248,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let id = tcx.get_diagnostic_item(sym::Default).unwrap();
                     let method = tcx.associated_items(id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
                     let (def, args) = self.resolve(method, tcx.mk_args(&[t.into()]), span)?;
-                    let name = self.tr.instance(def, args);
+                    let name = self.tr.lone_instance(def, args, span)?;
                     self.calls.insert(name.clone());
                     return Ok(format!("{name}()"));
                 }
@@ -1578,6 +1596,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     Needle::Text(n) if n.len() == 3 || n.starts_with("\"\\") && n.len() == 4 => {
                         format!("{{ (c: u32) -> bool => c == std.text.scalar_at({n}, 0) }}")
                     }
+                    Needle::Text(n) if method != "trim_matches" => {
+                        let side = method.strip_suffix("_matches").unwrap();
+                        return Ok(Some(format!("rs.{side}_text({s}, {n})")));
+                    }
                     Needle::Text(_) => return no(span, format!("`{method}` with a text")),
                 };
                 format!("rs.{method}({s}, {test})")
@@ -1642,6 +1664,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let error = if result { Some(generic.type_at(1)) } else { None };
         let shown = if is_mut(output) || self.has_mut(output) { String::new() } else { self.tr.ty(output, span)? };
         let wants_mut = self.has_mut(output);
+        if matches!(method, "is_some" | "is_none")
+            && let Some(found) = self.is_found(self.borrowed_arg(args[0]))?
+        {
+            return Ok(Some(if method == "is_some" { found } else { format!("!{found}") }));
+        }
         if matches!(method, "is_some" | "is_none")
             && let lookup = self.borrowed_arg(args[0])
             && (self.is_mut_lookup(lookup) || self.is_local_lookup(lookup))
@@ -1774,7 +1801,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if matches!(method, "is_some" | "is_none" | "is_ok" | "is_err") {
             return Ok(None);
         }
-        let mut subject = self.val(args[0])?;
+        let mut subject = match self.lent_option(args[0]) {
+            Some(place) if matches!(method, "map" | "map_or" | "map_or_else") => self.val(place)?,
+            _ => self.val(args[0])?,
+        };
         if subject.starts_with('.') {
             subject = format!("{}{subject}", self.tr.ty(whole, span)?);
         }
@@ -2110,6 +2140,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
         self.clones(def, generic, span)?;
+        self.check_exchange(args, span)?;
         if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
             return Ok(text);
         }
@@ -2120,6 +2151,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.entry_call(&name, args, t, span)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.hash_call(&name, args, t, span)? {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.collection_call(&name, args, t, span))? {
@@ -2165,6 +2202,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                 }
                 let pipe = self.into_pipe_any(args[1])?;
+                let pipe = self.added(pipe, args[0], span)?;
                 let item = pipe.item;
                 self.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| cx.put(into, &place, &x, item, span))?;
                 return Ok("()".into());
@@ -2263,7 +2301,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (low, high) = self.bounds(args[1], span)?;
                 let low = if low.is_empty() { "0".to_owned() } else { low };
                 let high = if high.is_empty() { format!("{v}.len()") } else { high };
-                let part = self.temp("part", "str", &format!("{v}[{low}..{high}].to_owned()"));
+                let part = self.temp("part", "str", &format!("{v}[{low}..{high}].clone()"));
                 return unit(self, format!("std.text.push(mut {v}, {part})"));
             }
             "str::get" => {
@@ -2792,6 +2830,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "mem::replace" => {
                 let a = texts!();
+                if t.is_ref() {
+                    // A view can be copied, and `replace` takes none.
+                    let shown = self.tr.ty(t, span)?;
+                    let old = self.temp("old", &shown, &a[0]);
+                    self.push(format!("{} = {}", a[0], a[1]));
+                    return Ok(Some(old));
+                }
                 format!("std.mem.replace(mut {}, {})", a[0], unsuffixed(&a[1]))
             }
             "mem::take" => {

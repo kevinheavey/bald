@@ -392,6 +392,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if self.tr.cow_of(t).is_some_and(|t| t.is_str()) => Some(format!("rs.CowStr.view({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => Some(format!("rs.ParseIntError.text({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "Utf8Error") => Some(format!("rs.Utf8Error.text({x})")),
+                ty::Adt(..) if self.tr.adt_is(t, "TryReserveError") => Some(format!("rs.TryReserveError.text({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromSliceError") => {
                     Some("\"could not convert slice to array\"".into())
                 }
@@ -438,7 +439,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let tcx = self.tr.tcx;
         let method = tcx.associated_items(id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
         let (def, args) = self.resolve(method, tcx.mk_args(&[t.into()]), span)?;
-        let name = self.tr.instance(def, args);
+        let name = self.tr.lone_instance(def, args, span)?;
         self.calls.insert(name.clone());
         let f = self.temp("f", "rs.Formatter", &format!("rs.Formatter.new({spec})"));
         self.push(format!("if {name}({x}, mut {f}) is .Err(_) {{ rs.panic<()>(\"a Display implementation returned an error unexpectedly: Error\") }}"));
@@ -812,6 +813,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// Only a derived `Debug` follows from the fields.
     fn derived_debug(&self, t: Ty<'tcx>, span: Span) -> R<()> {
+        if !self.tr.lent_fields(t).is_empty() {
+            return no(span, "`Debug` of a struct with a `&mut` field");
+        }
         let ty::Adt(def, _) = t.kind() else { return Ok(()) };
         if !def.did().is_local() {
             return Ok(());

@@ -1,0 +1,314 @@
+//! Structs with a `&mut` field.
+//!
+//! Blood has no `mut` reference values, so the field is left out of the struct,
+//! and a function that takes the struct takes what the field refers to as a
+//! `mut` parameter beside it. For that, the place has to be known wherever the
+//! struct is used: `beside` has it for each variable, and `sources` for what the
+//! expression at hand was made from. A value that could have come from two
+//! places, or from an unknown one, is refused.
+
+use std::collections::HashSet;
+
+use rustc_hir::def_id::DefId;
+use rustc_middle::thir::{self, ExprId};
+use rustc_middle::ty::{self, Ty, TypeVisitableExt};
+use rustc_span::Span;
+
+use crate::exprs::{Cx, Var};
+use crate::tr::{R, Tr, field_name, no};
+
+/// A struct type, and the places that its `&mut` fields refer to, in their order.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Places {
+    of: DefId,
+    list: Vec<String>,
+}
+
+/// A `&mut` field: its index, its name and what it refers to.
+type Lent<'tcx> = (usize, String, Ty<'tcx>);
+
+impl<'tcx> Tr<'tcx> {
+    /// The `&mut` fields of a struct, or of a reference to one.
+    pub fn lent_fields(&self, t: Ty<'tcx>) -> Vec<Lent<'tcx>> {
+        let ty::Adt(def, args) = t.peel_refs().kind() else { return Vec::new() };
+        if !def.did().is_local() || !def.is_struct() {
+            return Vec::new();
+        }
+        let fields = def.non_enum_variant().fields.iter().enumerate();
+        fields
+            .filter_map(|(i, f)| {
+                let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                let ty::Ref(_, of, ty::Mutability::Mut) = t.kind() else { return None };
+                let plain =
+                    !of.is_ref() && !self.is_iterator(*of) && !matches!(of.kind(), ty::Closure(..) | ty::Dynamic(..));
+                plain.then(|| (i, field_name(f), *of))
+            })
+            .collect()
+    }
+
+    /// Whether a value of this type has such a struct in it, or is a closure that returns one.
+    pub fn carries(&self, t: Ty<'tcx>) -> bool {
+        self.carries_(t, &mut HashSet::new())
+    }
+
+    fn carries_(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        match t.kind() {
+            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.carries_(*t, seen),
+            ty::Tuple(ts) => ts.iter().any(|t| self.carries_(t, seen)),
+            ty::Closure(_, args) => self.carries_(args.as_closure().sig().output().skip_binder(), seen),
+            ty::Adt(def, args) if def.did().is_local() => {
+                seen.insert(t)
+                    && (!self.lent_fields(t).is_empty()
+                        || def.all_fields().any(|f| {
+                            let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                            self.carries_(t, seen)
+                        }))
+            }
+            ty::Adt(_, args) => args.types().any(|t| self.carries_(t, seen)),
+            _ => false,
+        }
+    }
+
+    /// Whether a field is a `&'static str` that is stored as a text of its own. Blood takes the
+    /// copy of a value with a view in it for a view of what it was copied from.
+    pub fn owned_text(&self, def: ty::AdtDef<'tcx>, field: &ty::FieldDef) -> bool {
+        let t = self.tcx.type_of(field.did).instantiate_identity().skip_norm_wip();
+        def.did().is_local()
+            && self.tcx.generics_of(def.did()).own_params.is_empty()
+            && self.is_copy(self.tcx.type_of(def.did()).instantiate_identity().skip_norm_wip())
+            && matches!(t.kind(), ty::Ref(r, of, ty::Mutability::Not) if r.is_static() && of.is_str())
+    }
+
+    /// Whether there is such a field in a value of this type.
+    pub fn owns_text(&self, t: Ty<'tcx>) -> bool {
+        match t.kind() {
+            ty::Array(t, _) => self.owns_text(*t),
+            ty::Tuple(ts) => ts.iter().any(|t| self.owns_text(t)),
+            ty::Adt(def, args) if def.did().is_local() && self.is_copy(t) => def.all_fields().any(|f| {
+                let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                self.owned_text(*def, f) || self.owns_text(t)
+            }),
+            ty::Adt(_, args) if self.is_copy(t) => args.types().any(|t| self.owns_text(t)),
+            _ => false,
+        }
+    }
+
+    /// Whether a function can call itself, so that it can't be written out where it is called.
+    pub fn recurs(&self, def: DefId) -> bool {
+        let (mut seen, mut next) = (HashSet::new(), vec![def]);
+        while let Some(at) = next.pop() {
+            let Some(id) = at.as_local() else { continue };
+            let Ok((thir, _)) = self.tcx.thir_body(id) else { continue };
+            for e in &thir.borrow().exprs {
+                if let thir::ExprKind::ZstLiteral { .. } = e.kind
+                    && let ty::FnDef(called, _) = e.ty.kind()
+                {
+                    if *called == def {
+                        return true;
+                    }
+                    if called.is_local() && seen.insert(*called) {
+                        next.push(*called);
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether this is a closure or function that takes such a struct. With the closure written
+    /// out too, the places are known in it.
+    pub fn closure_takes_lent(&self, t: Ty<'tcx>) -> bool {
+        match t.peel_refs().kind() {
+            ty::Closure(_, args) => {
+                let inputs = args.as_closure().sig().inputs().skip_binder()[0];
+                inputs.tuple_fields().iter().any(|t| self.carries(t))
+            }
+            ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
+                let sig = self.signature(*def, args.no_bound_vars().unwrap());
+                sig.inputs().iter().any(|&t| self.carries(t))
+            }
+            _ => false,
+        }
+    }
+
+    /// The Blood name of a function that is not called with arguments beside its own.
+    pub fn lone_instance(&mut self, def: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<String> {
+        if self.signature(def, args).inputs().iter().any(|&t| self.carries(t)) {
+            return no(span, "this use of a function that takes a struct with a `&mut` field");
+        }
+        Ok(self.instance(def, args))
+    }
+
+    /// The type of the parameter beside a `t`, for a field that refers to `of`.
+    pub fn beside_type(&mut self, t: Ty<'tcx>, of: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
+        let how = t.ref_mutability().unwrap_or(ty::Mutability::Mut);
+        let lent = Ty::new_ref(self.tcx, self.tcx.lifetimes.re_erased, of, how);
+        self.param_type(lent, span)
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether this is a field that `owned_text` is about.
+    pub fn is_owned_text(&self, e: ExprId) -> bool {
+        let thir::ExprKind::Field { lhs, name, .. } = &self.thir[self.peel(e)].kind else { return false };
+        let ty::Adt(def, _) = self.et(*lhs).kind() else { return false };
+        def.is_struct() && self.tr.owned_text(*def, &def.non_enum_variant().fields[*name])
+    }
+
+    /// Whether this calls a function that changes something and returns a `&'static str`.
+    /// Blood takes that for a view of what the function changes.
+    pub fn gives_static_text(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            thir::ExprKind::Match { scrutinee, match_source: rustc_hir::MatchSource::TryDesugar(_), .. } => {
+                let thir::ExprKind::Call { args, .. } = &self.thir[self.peel(*scrutinee)].kind else { return false };
+                args.first().is_some_and(|&a| self.gives_static_text(a))
+            }
+            thir::ExprKind::Call { fun, .. } => {
+                let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
+                let sig = self.tr.tcx.fn_sig(*def).instantiate_identity().skip_norm_wip().skip_binder();
+                let text = |t: Ty<'tcx>| matches!(t.kind(), ty::Ref(r, of, _) if r.is_static() && of.is_str());
+                def.is_local()
+                    && sig.output().walk().any(|a| a.as_type().is_some_and(text))
+                    && sig.inputs().iter().any(|t| t.ref_mutability() == Some(ty::Mutability::Mut))
+            }
+            _ => false,
+        }
+    }
+
+    /// The parameters beside one that is called `shown` and has the type `t`.
+    pub fn beside_params(&mut self, shown: &str, t: Ty<'tcx>, span: Span) -> R<Vec<String>> {
+        let lent = self.tr.lent_fields(t);
+        let ty::Adt(def, _) = t.peel_refs().kind() else { return Ok(Vec::new()) };
+        let (mut params, mut list) = (Vec::new(), Vec::new());
+        for (_, name, of) in lent {
+            let (mode, text) = self.tr.beside_type(t, of, span)?;
+            let name = self.fresh(&name);
+            params.push(format!("{mode}{name}: {text}"));
+            list.push(name);
+        }
+        if !list.is_empty() {
+            self.beside.insert(shown.to_owned(), Some(Places { of: def.did(), list }));
+        }
+        Ok(params)
+    }
+
+    /// The arguments with those for the `&mut` fields put beside their structs.
+    pub fn beside_args(&mut self, texts: Vec<String>, inputs: &[Ty<'tcx>], span: Span) -> R<Vec<String>> {
+        let mut out = Vec::new();
+        for (text, &t) in texts.into_iter().zip(inputs) {
+            let lent = self.tr.lent_fields(t);
+            let place = text.trim_start_matches("mut ").trim_start_matches("move ").to_owned();
+            out.push(text);
+            if lent.is_empty() {
+                continue;
+            }
+            for (at, (_, _, of)) in lent.into_iter().enumerate() {
+                let (mode, _) = self.tr.beside_type(t, of, span)?;
+                out.push(format!("{mode}{}", self.lent_to(&place, t, at, span)?));
+            }
+        }
+        Ok(out)
+    }
+
+    /// What the `at`th `&mut` field of the struct at `place` refers to.
+    fn lent_to(&self, place: &str, t: Ty<'tcx>, at: usize, span: Span) -> R<String> {
+        let ty::Adt(def, _) = t.peel_refs().kind() else { unreachable!() };
+        match self.places_of(place) {
+            Some(Some(places)) if places.of == def.did() => Ok(places.list[at].clone()),
+            _ => no(span, "a struct whose `&mut` field refers to a place that is not known here"),
+        }
+    }
+
+    fn places_of(&self, place: &str) -> Option<Option<Places>> {
+        let mut ends: Vec<usize> = place.match_indices(['.', '[']).map(|m| m.0).collect();
+        ends.push(place.len());
+        ends.into_iter().rev().find_map(|end| self.beside.get(&place[..end]).cloned())
+    }
+
+    /// The place that `value.field` stands for, if it is a `&mut` field.
+    pub fn lent_field(&mut self, value: &str, t: Ty<'tcx>, index: usize, span: Span) -> R<Option<String>> {
+        let Some(at) = self.tr.lent_fields(t).iter().position(|f| f.0 == index) else { return Ok(None) };
+        self.lent_to(value, t, at, span).map(Some)
+    }
+
+    /// Note that a struct was made whose `&mut` fields refer to `list`.
+    pub fn made_with(&mut self, t: Ty<'tcx>, list: Vec<String>) {
+        let ty::Adt(def, _) = t.kind() else { return };
+        self.sources.push(Some(Places { of: def.did(), list }));
+    }
+
+    /// Note that a variable or a part of it is read.
+    pub fn read_lender(&mut self, text: &str, t: Ty<'tcx>) {
+        if let Some(known) = self.places_of(text) {
+            self.sources.push(known);
+        } else if self.tr.carries(t) {
+            self.sources.push(None);
+        }
+    }
+
+    /// Run `f`, whose variables take their places only from what it reads and makes.
+    pub fn with_sources<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
+        let mut outer = std::mem::take(&mut self.sources);
+        let done = f(self);
+        outer.append(&mut self.sources);
+        self.sources = outer;
+        done
+    }
+
+    /// The only places that the value at hand can have come with.
+    fn source(&self) -> Option<Places> {
+        let first = self.sources.first()?.clone()?;
+        self.sources.iter().all(|s| s.as_ref() == Some(&first)).then_some(first)
+    }
+
+    /// Note the places of the variables that a pattern has bound.
+    pub fn note_places(&mut self, pat: &thir::Pat<'tcx>) {
+        if self.sources.is_empty() {
+            return;
+        }
+        let mut bound = Vec::new();
+        pat.walk_always(|p| {
+            if let thir::PatKind::Binding { var, ty, .. } = &p.kind {
+                bound.push((var.0, *ty));
+            }
+        });
+        for (var, t) in bound {
+            // The pattern may be a generic callee's, whose types are not known here.
+            if let Some(Var::Text(text)) = self.vars.get(&var)
+                && self.places_of(text).is_none()
+                && (t.has_param() || self.tr.carries(self.mono(t)))
+            {
+                let text = text.trim_start_matches("move ").to_owned();
+                let source = self.source();
+                self.beside.insert(text, source);
+            }
+        }
+    }
+
+    /// Note that `new` takes the value of the variable `old`.
+    pub fn same_places(&mut self, old: &str, new: &str) {
+        if let Some(known) = self.beside.get(old).cloned() {
+            self.beside.insert(new.to_owned(), known);
+        }
+    }
+
+    /// Refuse to put a struct from elsewhere where one with other places was.
+    pub fn check_places(&mut self, place: &str, t: Ty<'tcx>, span: Span) -> R<()> {
+        if !self.tr.carries(t) {
+            return Ok(());
+        }
+        match (self.places_of(place), self.source()) {
+            (Some(Some(old)), Some(new)) if old == new => Ok(()),
+            _ => no(span, "assigning a struct with a `&mut` field"),
+        }
+    }
+
+    /// Refuse a `std` call that could put one such struct in the place of another.
+    pub fn check_exchange(&mut self, args: &[ExprId], span: Span) -> R<()> {
+        let types: Vec<_> = args.iter().map(|&a| self.et(a)).filter(|&t| self.tr.carries(t)).collect();
+        if types.len() > 1 && types.iter().any(|t| t.ref_mutability() == Some(ty::Mutability::Mut)) {
+            return no(span, "a call that can exchange structs with a `&mut` field");
+        }
+        Ok(())
+    }
+}
