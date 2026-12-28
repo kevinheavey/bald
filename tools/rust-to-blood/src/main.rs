@@ -17,7 +17,6 @@ extern crate rustc_span;
 
 mod behind;
 mod collections;
-mod entries;
 mod errors;
 mod exprs;
 mod fields;
@@ -30,6 +29,7 @@ mod iters;
 mod lent;
 mod merge;
 mod models;
+mod or_insert;
 mod paths;
 mod pats;
 mod shared;

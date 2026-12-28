@@ -15,7 +15,7 @@ from mutants import verdicts
 
 # Each would give a value that can change a second owner, or miss a `Clone` written by hand.
 OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed derived derived_list derived_unwrapped lent_tree owned_tree".split()
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "processes": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last"], "collections": []}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last"], "collections": []}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -45,7 +45,7 @@ def main():
             more = (), ()
             if name == "merged":
                 more = dependency(directory, "merged_dep")
-            if name == "errors":
+            if name in ("errors", "asked"):
                 anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
                 more = [["--extern", anyhow]] * 2
             if name == "processes":

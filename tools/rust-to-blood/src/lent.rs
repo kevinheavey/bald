@@ -434,39 +434,75 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(())
     }
 
-    /// `lookup.ok_or_else(error)?` for a `&mut`: the place.
+    /// `lookup.ok_or_else(error)?` or `lookup.context(text)?` for a `&mut`: the place.
     pub fn mut_or_error(&mut self, e: ExprId, span: Span) -> R<Option<String>> {
         let Some((name, args)) = self.lookup_call(e) else { return Ok(None) };
-        if name != "Option::ok_or_else" && name != "Option::ok_or" || !is_mut_ref(generic_first(self.et(args[0]))) {
-            return Ok(None);
-        }
-        let from = match self.et(e).kind() {
-            ty::Adt(_, args) => args.type_at(1),
+        let lazy = match name.as_str() {
+            "Option::ok_or" | "Context::context" => false,
+            "Option::ok_or_else" | "Context::with_context" => true,
             _ => return Ok(None),
         };
+        let looked = self.et(args[0]);
+        if !self.tr.adt_is(looked, "Option") || !is_mut_ref(generic_first(looked)) {
+            return Ok(None);
+        }
+        let ExprKind::Call { fun, .. } = self.thir[self.peel(e)].kind else { return Ok(None) };
+        let ty::FnDef(_, generic) = *self.et(fun).kind() else { return Ok(None) };
+        let context = name.starts_with("Context::").then(|| generic.no_bound_vars().unwrap().type_at(3));
+        let ty::Adt(_, parts) = self.et(e).kind() else { return Ok(None) };
+        let from = parts.type_at(1);
         let Some(ty::Adt(_, output)) = self.output().map(|t| t.kind()) else { return Ok(None) };
         let to = output.type_at(1);
-        let Some((cond, place)) = self.mut_lookup(args[0])? else { return Ok(None) };
-        // `ok_or` makes its error in any case.
-        let ready = match name == "Option::ok_or" {
-            true => {
-                let (text, shown) = (self.val(args[1])?, self.tr.ty(from, span)?);
-                let name = self.temp("error", &shown, &text);
-                Some(self.passed(&name, from))
+        // `ok_or` and `context` make their argument in any case.
+        let ready = |cx: &mut Self| {
+            if lazy {
+                return Ok(None);
             }
-            false => None,
+            let (text, given) = (cx.val(args[1])?, context.unwrap_or(from));
+            let name = cx.hold(&text, given, "error", span)?;
+            Ok(Some(cx.passed(&name, given)))
         };
-        let (lines, ()) = self.buffer(|cx| {
-            let error = match ready {
-                Some(error) => error,
-                None => {
-                    let clo = cx.closure_of(args[1])?;
-                    cx.apply(&clo, Vec::new(), span)?
-                }
-            };
-            let error = if from == to { error } else { cx.convert(&error, from, to, span)? };
-            cx.return_(Some(format!(".Err({error})")), span)
-        })?;
+        let fail = |cx: &mut Self, ready: &Option<String>| {
+            let made = cx.buffer(|cx| {
+                let error = match ready {
+                    Some(error) => error.clone(),
+                    None => {
+                        let clo = cx.closure_of(args[1])?;
+                        cx.apply(&clo, Vec::new(), span)?
+                    }
+                };
+                let error = match context {
+                    Some(of) => {
+                        let (text, cause) = cx.cause_of(&error, of, span)?;
+                        format!("rs.Error.msg({text}, {cause})")
+                    }
+                    None => error,
+                };
+                let error = if from == to { error } else { cx.convert(&error, from, to, span)? };
+                cx.return_(Some(format!(".Err({error})")), span)
+            })?;
+            Ok(made.0)
+        };
+        if let Some(arg) = self.as_mut_arg(args[0]) {
+            let of = self.et(arg).peel_refs();
+            if !self.tr.adt_is(of, "Option") {
+                return Ok(None);
+            }
+            let place = self.mut_place(arg)?;
+            let place = self.settled_place(&place)?;
+            let ready = ready(self)?;
+            let lines = fail(self, &ready)?;
+            return self.lend(&place, generic_first(of), lines, span).map(Some);
+        }
+        if (lazy || !self.effects(args[1])) && self.is_local_lookup(args[0]) {
+            let ready = ready(self)?;
+            if let Some(place) = self.found_payload(args[0], &|cx, _| fail(cx, &ready))? {
+                return Ok(Some(place));
+            }
+        }
+        let Some((cond, place)) = self.mut_lookup(args[0])? else { return Ok(None) };
+        let ready = ready(self)?;
+        let lines = fail(self, &ready)?;
         self.push(format!("if !({cond}) {}", braces(&lines)));
         Ok(Some(place))
     }

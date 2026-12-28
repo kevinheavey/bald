@@ -1006,7 +1006,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Take the payload out of the `Option` in `place`, for a `&mut` to it. It
     /// goes back at the end of the statement or block. `none` ends the other arm.
-    pub fn lend(&mut self, place: &str, item: Ty<'tcx>, none: Vec<String>, span: Span) -> R<String> {
+    pub fn lend(&mut self, place: &str, item: Ty<'tcx>, mut none: Vec<String>, span: Span) -> R<String> {
         let place = self.settled_place(place)?;
         if self.reading {
             let v = self.fresh("v");
@@ -1014,6 +1014,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(v);
         }
         let copy = self.tr.is_copy(item);
+        if !copy && !place.contains('[') && none.iter().any(|l| l.starts_with("return")) {
+            // Blood sees that the place was moved from.
+            none.insert(0, format!("{place} = .None"));
+        }
         let shown = self.tr.ty(item, span)?;
         let whole = match copy {
             true => place.clone(),

@@ -67,7 +67,7 @@ enum Link {
 
 impl<'tcx> Cx<'_, 'tcx> {
     /// The text of a value in an error, and what `Cause` holds for it.
-    fn cause_of(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<(String, String)> {
+    pub fn cause_of(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<(String, String)> {
         let cause = self.tr.cause();
         if t.is_ref() && t.peel_refs().is_str() {
             let text = if x.starts_with('"') {
