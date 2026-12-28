@@ -19,9 +19,11 @@ def paths := ["b.o","a b.o","b.o"]
 
 theorem direct : ∀ p ∈ paths, Direct disk p := by
   simp only [paths,List.mem_cons,List.not_mem_nil,or_false]
-  rintro _ (rfl | rfl | rfl)
+  intro p mem
+  rw [or_left_comm,or_self] at mem
+  rcases mem with rfl | rfl
   all_goals
-    refine ⟨by decide +kernel,by decide +kernel,_,rfl,by decide +kernel,by decide +kernel,by decide +kernel⟩
+    refine ⟨by decide +kernel,by decide +kernel,_,rfl,by decide +kernel⟩
 
 def opened (args : List String) : Option (List String) := do
   let s ← (Command.interpret args : Snapshot _).run disk |>.toOption

@@ -25,22 +25,23 @@ theorem viewed : SystemLink.View.read (image 0 0) .x86 (places false).startup = 
 def good : Case := sample ⟨_,_,(SystemLink.View.read_sound viewed).1,_,rfl⟩
 
 theorem read : File.open (image 0 0) good.places.startup = .ok good.file := by
-  kernel_rfl
+  unfold File.open
+  split
+  · rename_i v ok
+    cases viewed.symm.trans ok
+    rfl
+  · rename_i e err
+    cases viewed.symm.trans err
 
 private theorem zero : DriverFileNoFrames.ZeroCount (image 0 0) := by
   intro s found off mapped
-  have segment : (LinkReference.segments (image 0 0)).find? (·.kind == 0x6474e550) =
-      some ⟨0x6474e550,176,base+176,20,20⟩ := by decide +kernel
-  cases Option.some.inj (segment.symm.trans found)
-  have pos : Relr.Mapping.mapRange (LinkReference.segments (image 0 0)) (image 0 0).size
-      (base+176) 20 = some 176 := by decide +kernel
-  cases Option.some.inj (pos.symm.trans mapped)
-  decide +kernel
-
-attribute [local cbv_eval] Std.HashMap.toList_emptyWithCapacity Std.HashMap.getElem?_emptyWithCapacity
-  Std.HashMap.size_emptyWithCapacity Std.HashSet.contains_emptyWithCapacity
-  Std.HashMap.getElem?_insert Std.HashMap.size_insert Std.HashMap.contains_insert
-  Std.HashMap.contains_emptyWithCapacity
+  have checks : (LinkReference.segments (image 0 0)).find? (·.kind == 0x6474e550) =
+      some ⟨0x6474e550,176,base+176,20,20⟩ ∧
+      Relr.Mapping.mapRange (LinkReference.segments (image 0 0)) (image 0 0).size
+        (base+176) 20 = some 176 ∧ Relr.Elf.number (image 0 0) (176+8) 4 = 0 := by decide +kernel
+  cases Option.some.inj (checks.1.symm.trans found)
+  cases Option.some.inj (checks.2.1.symm.trans mapped)
+  exact checks.2.2
 
 theorem facts : StaticLate good (image 0 0) := by
   have inputs : DriverFileNoFrames.Absent (program true false) := by
@@ -50,19 +51,35 @@ theorem facts : StaticLate good (image 0 0) := by
     rfl
   have headers : DriverOpenStatic.Headers (image 0 0) := by
     refine ⟨⟨?_,?_,?_,.inl ?_,?_,?_,?_⟩,?_⟩ <;> decide +kernel
-  refine ⟨⟨?_,?_,?_,?_,?_,?_,?_,?_,?_⟩,⟨?_,?_,?_,?_,?_,?_,?_⟩,⟨0,rfl⟩,rfl,?_,?_,rfl,
-    .inl (emptyArrays ?_),.inr ⟨inputs,headers,zero⟩,?_,?_⟩
-  case refine_1 =>
-    unfold Case.listed
+  -- Reduce the placement lookup once for all checks over the present sections.
+  have present : good.present = [(0,base+196)] := by
+    simp [Case.present,good,sample,program,places,List.range_succ,Std.HashMap.getElem?_insert]
+    decide +kernel
+  have listed : good.listed = true := by
+    rw [Case.listed,present]
     change (_ == (places false).base.size) = true
-    conv => lhs; rhs; unfold places; simp [Std.HashMap.size_insert,Std.HashMap.mem_insert]
-    decide_cbv
-  all_goals decide_cbv
+    simp [places,Std.HashMap.size_insert]
+  have required : good.required = true := by
+    simp [Case.required,good,sample,program,places,code,Std.HashMap.contains_insert]
+  have enters : good.enters = true := by
+    simp [Case.enters,Case.link,good,sample,program]
+  have arrays : noArrays good = true := by
+    simp [noArrays,Case.arrays,good,sample,places,program,List.range_succ]
+    decide +kernel
+  refine ⟨⟨listed,?apart,required,enters,?_,?_,?_,?_,?_⟩,⟨?sections,?_,?_,?slots,?_,?_,?guarded⟩,
+    ⟨0,rfl⟩,rfl,rfl,rfl,rfl,.inl (emptyArrays arrays),.inr ⟨inputs,headers,zero⟩,?_,?_⟩
+  case apart => rw [Case.apart,present]; decide +kernel
+  case sections => rw [Case.sections,present]; decide +kernel
+  case slots => rw [Case.slots,present]; decide +kernel
+  case guarded => rw [Case.guarded,present]; decide +kernel
+  all_goals decide +kernel
 
 theorem enabled : good.options.frameHeader = true ∧
     good.view.unwind good.bytes = some (base+200,#[]) ∧ ¬ Static good ∧ Five good := by
   refine ⟨rfl,?_,fun h => Bool.noConfusion h.disabled,facts.five read⟩
-  decide +kernel
+  obtain ⟨f,opened,rows,_⟩ := DriverFileNoFrames.Tests.witness
+  cases Except.ok.inj (opened.symm.trans read)
+  exact rows
 
 theorem strayRow : ∃ f, File.open (image 1 0) (places false).startup = .ok f ∧
     f.view.unwind f.bytes = some (base+200,#[(base+196,base+240)]) ∧

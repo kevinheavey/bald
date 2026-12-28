@@ -33,9 +33,13 @@ def accepts (b : ByteArray) (range : Option (Nat × Nat)) : Bool :=
 set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
 
-example : accepts (image 0) none = false := by decide +kernel
-example : accepts (image 2) (some (0,0)) = false := by decide +kernel
-example : accepts (image 2) none = true := by decide +kernel
+private theorem controls : accepts (image 0) none = false ∧
+    accepts (image 2) (some (0,0)) = false ∧ accepts (image 2) none = true ∧
+    accepts (image 0) (some (0,0)) = true := by decide +kernel
+
+example : accepts (image 0) none = false := controls.1
+example : accepts (image 2) (some (0,0)) = false := controls.2.1
+example : accepts (image 2) none = true := controls.2.2.1
 
 open Stages
 
@@ -50,10 +54,10 @@ theorem witness : ∃ f, File.open (image 0) (some (0,0)) = .ok f ∧
     Case.startsAndStops ⟨program 0,places 0x400108,f⟩ = false ∧
     Case.startsAndStops ⟨program 8,places 0x400100,f⟩ = false ∧
     Case.versioned ⟨program 0,{places 0x400100 with count := 1},f⟩ = false := by
-  have ok : accepts (image 0) (some (0,0)) = true := by decide +kernel
+  have ok : accepts (image 0) (some (0,0)) = true := controls.2.2.2
   unfold accepts at ok
   split at ok
-  case h_2 => contradiction
+  case h_2 => cases ok
   rename_i f opened
   simp only [Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at ok
   obtain ⟨_,tags,versions,_⟩ := startup opened
