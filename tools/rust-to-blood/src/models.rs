@@ -26,16 +26,6 @@ fn on(text: &str) -> String {
     if text.contains('{') && !text.starts_with('(') { format!("({text})") } else { text.to_owned() }
 }
 
-/// Blood's collection for the owner of this method.
-fn tree_or_table(name: &str) -> &'static str {
-    match name.split("::").next() {
-        Some("HashMap") => "std.Map",
-        Some("HashSet") => "std.Set",
-        Some("BTreeMap") => "std.BTreeMap",
-        _ => "std.BTreeSet",
-    }
-}
-
 fn extend(bytes: bool, to: &str, items: &str) -> String {
     if bytes { format!("{to}.push_bytes({items})") } else { format!("rs.extend(mut {to}, {items})") }
 }
@@ -588,7 +578,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn order(&mut self, t: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
         let t = t.peel_refs();
         if self.tr.adt_is(t, "Reverse") {
-            return no(span, "`Reverse`");
+            let of = generic_first(t);
+            return self.order(of, &format!("{}.value", atom(b)), &format!("{}.value", atom(a)), span);
         }
         if let Some(named) = self.tr.named(t) {
             let (a, b) = (self.name_bytes(a, t, span)?, self.name_bytes(b, t, span)?);
@@ -942,7 +933,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !plain || textual(t) != textual(out) && !matches!(out.kind(), ty::Slice(_)) {
                     return no(span, format!("`{name}` on `{t}`"));
                 }
-                if textual(t) && !textual(out) { format!("rs.bytes({})", a[0]) } else { a[0].clone() }
+                if textual(t) && !textual(out) {
+                    format!("rs.bytes({})", a[0])
+                } else if self.is_view(&a[0]) && self.tr.adt_is(t, "Vec") {
+                    format!("{}[..]", a[0])
+                } else {
+                    a[0].clone()
+                }
             }
             "Default::default" => self.default_of(output, span)?,
             "slice::len" | "Vec::len" | "str::len" | "String::len" | "VecDeque::len" => {
@@ -1157,18 +1154,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(to, "Option") {
             return Ok(format!(".Some({x})"));
         }
-        if ["BTreeMap", "BTreeSet"].iter().any(|n| self.tr.adt_is(to, n))
-            && let ty::Array(item, _) = from.kind()
-        {
-            let shown = self.tr.ty(to, span)?;
-            let list = self.tr.ty(*item, span)?;
-            let given = self.temp("items", &format!("Vec<{list}>"), x);
-            let empty = if self.tr.adt_is(to, "BTreeMap") { "std.BTreeMap.new()" } else { "std.BTreeSet.new()" };
-            let made = self.temp("made", &shown, empty);
-            let name = self.fresh("x");
-            let (lines, ()) = self.buffer(|cx| cx.put(to, &made, &name, *item, span))?;
-            self.push(format!("for {name} in move {given} {}", braces(&lines)));
-            return Ok(format!("move {made}"));
+        if let Some(text) = self.collection_from(x, from, to, span)? {
+            return Ok(text);
         }
         if ["Vec", "Box", "Arc", "Rc"].iter().any(|n| self.tr.adt_is(to, n)) {
             if let (true, ty::Slice(item) | ty::Array(item, _)) = (from.is_ref(), of.kind()) {
@@ -1230,8 +1217,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "String" => "\"\"".into(),
                     "Option" => ".None".into(),
                     "VecDeque" => "std.VecDeque.new()".into(),
-                    "BTreeMap" => "std.BTreeMap.new()".into(),
-                    "BTreeSet" => "std.BTreeSet.new()".into(),
+                    _ if let Some(empty) = self.empty_collection(t) => {
+                        self.tr.ty(t, span)?;
+                        empty.into()
+                    }
                     "Cell" => format!("std.cell.Cell.new({})", self.default_of(args.type_at(0), span)?),
                     "PhantomData" => "()".into(),
                     "OsString" => "[]".into(),
@@ -1597,6 +1586,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let name = if hint.is_empty() { String::new() } else { cx.fresh(hint) };
             if !name.is_empty() {
                 cx.items.insert(name.clone());
+                if variant == "Some" && cx.is_view(&format!("{subject}?")) {
+                    cx.see_view(&name);
+                }
             }
             let (mut lines, value) = cx.buffer(|cx| f(cx, &name))?;
             let pattern = if name.is_empty() { format!(".{variant}") } else { format!(".{variant}({name})") };
@@ -1699,6 +1691,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "as_deref" if !result && self.tr.cow_of(item).is_some_and(|t| t.is_slice()) => {
                 return Ok(Some(format!("rs.Cow.lent({})", self.steady(args[0])?)));
             }
+            "as_deref" if !result && self.tr.adt_is(item, "String") => {
+                return Ok(Some(format!("rs.text_view({})", self.steady(args[0])?)));
+            }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
                 if method == "as_slice" {
@@ -1761,7 +1756,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if subject.starts_with('.') {
             subject = format!("{}{subject}", self.tr.ty(whole, span)?);
         }
-        let give = |cx: &Self, v: &str, t: Ty<'tcx>| cx.passed(v, t);
+        let give = |cx: &Self, v: &str, t: Ty<'tcx>| match t.kind() {
+            // Views given back by both arms are named, not copied.
+            ty::Tuple(ts) if cx.tr.is_copy(t) && cx.tr.holds_view(t) && cx.is_path(v) => {
+                format!("({})", (0..ts.len()).map(|i| format!("{v}.{i}")).collect::<Vec<_>>().join(", "))
+            }
+            _ => cx.passed(v, t),
+        };
         Ok(Some(match method {
             "unwrap" | "expect" if !result => {
                 let message = if method == "expect" { Some(self.view(args[1])?) } else { None };
@@ -2019,8 +2020,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.kept("pair", &shown, &text, output)
             }
             "flatten" => {
-                let text =
-                    self.fork(&subject, ("Some", "v"), |cx, v| Ok(give(cx, v, item)), bad, |_, _| Ok(".None".into()))?;
+                let text = self.fork(
+                    &subject,
+                    ("Some", "v"),
+                    |cx, v| {
+                        // Blood keeps a view of an `Option` in one arm only as it is.
+                        let views = cx.tr.is_copy(item) && cx.tr.holds_view(item);
+                        Ok(if views { v.to_owned() } else { give(cx, v, item) })
+                    },
+                    bad,
+                    |_, _| Ok(".None".into()),
+                )?;
                 self.kept("flat", &shown, &text, output)
             }
             _ => return no(span, format!("`{}::{method}`", if result { "Result" } else { "Option" })),
@@ -2053,6 +2063,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = self.tr.ty(t, span)?;
             return Ok(self.temp("part", &shown, text));
         }
+        if t.is_ref() && t.peel_refs().is_str() && text.starts_with('"') {
+            // A literal is text of its own, not a view.
+            return Ok(self.temp("part", "view str", text));
+        }
         Ok(unsuffixed(text))
     }
 
@@ -2084,6 +2098,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.tried(span, |cx| cx.collection_call(&name, args, t, span))? {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.shared_call(def, args, t, span))? {
@@ -2195,7 +2212,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "converts::from_utf8" => {
                 let bytes = self.val(args[0])?;
-                let text = self.checked_text(&bytes);
+                let text = {
+                    let text = format!("rs.from_utf8({bytes})");
+                    self.checked_text("Result<str, rs.Utf8Error>", ".Ok(\"\")", &text)
+                };
                 format!("rs.utf8_view({text})")
             }
             "RefCell::borrow" | "RefCell::borrow_mut" => return no(span, "a borrow of a `RefCell` that is kept"),
@@ -2691,7 +2711,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "vec::from_elem" => {
                 let a = texts!();
-                format!("Vec.filled({}, {})", unsuffixed(&a[1]), a[0])
+                // Blood takes a literal for a `str`, also where views are wanted.
+                let text = self.et(args[0]).is_ref() && is_literal(&a[0]);
+                let item = if text { self.temp("item", "view str", &a[0]) } else { a[0].clone() };
+                format!("Vec.filled({}, {item})", unsuffixed(&a[1]))
             }
             "boxed::box_assume_init_into_vec_unsafe" | "slice::into_vec" => {
                 let value = self.vec_items(args[0], span)?;
@@ -2912,59 +2935,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Duration::as_nanos" => format!("rs.U128.from({})", self.val(args[0])?),
             "env::args" => return no(span, "`env::args` here"),
             // Maps and queues
-            "BTreeMap::new" => "std.BTreeMap.new()".into(),
-            "BTreeSet::new" => "std.BTreeSet.new()".into(),
-            "BTreeMap::insert" => {
-                let a = texts!();
-                format!("std.BTreeMap.replace(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2]))
-            }
-            "BTreeSet::insert" => {
-                let a = texts!();
-                format!("std.BTreeSet.insert(mut {}, {})", a[0], unsuffixed(&a[1]))
-            }
-            "BTreeMap::remove" => {
-                let a = texts!();
-                format!("std.BTreeMap.remove(mut {}, {})", a[0], unsuffixed(&a[1]))
-            }
-            "BTreeSet::remove" => {
-                let a = texts!();
-                format!("std.BTreeSet.remove(mut {}, {})", a[0], unsuffixed(&a[1]))
-            }
-            "HashMap::new" | "HashMap::default" => "std.Map.new()".into(),
-            "HashSet::new" | "HashSet::default" => "std.Set.new()".into(),
-            "HashMap::insert" => {
-                let a = texts!();
-                format!("std.Map.replace(mut {}, {}, {})", a[0], unsuffixed(&a[1]), unsuffixed(&a[2]))
-            }
-            "HashSet::insert" => {
-                let a = texts!();
-                format!("std.Set.insert(mut {}, {})", a[0], unsuffixed(&a[1]))
-            }
-            "HashMap::len" | "HashSet::len" | "BTreeMap::len" | "BTreeSet::len" => {
-                format!("{}.len({})", tree_or_table(name), self.place(args[0])?)
-            }
-            "HashMap::is_empty" | "HashSet::is_empty" | "BTreeMap::is_empty" | "BTreeSet::is_empty" => {
-                format!("{}.is_empty({})", tree_or_table(name), self.place(args[0])?)
-            }
-            "HashMap::contains_key" | "HashSet::contains" => {
-                let ty::Adt(_, of) = self.et(args[0]).peel_refs().kind() else { return no(span, "a hash table") };
-                let (key, given) = (of.type_at(0), self.et(args[1]).peel_refs());
-                if key != given && !(self.tr.adt_is(key, "String") && given.is_str()) {
-                    return no(span, format!("finding a `{key}` by a `{given}`"));
-                }
-                let a = texts!();
-                format!("{}.contains({}, {})", tree_or_table(name), a[0], unsuffixed(&a[1]))
-            }
-            "BTreeMap::contains_key" | "BTreeSet::contains" => {
-                let a = texts!();
-                format!("{}.contains({}, {})", tree_or_table(name), a[0], unsuffixed(&a[1]))
-            }
-            "BTreeMap::get" => {
-                let a = texts!();
-                let shown = self.tr.ty(t, span)?;
-                let get = if shown.starts_with("Option<view ") { "get_view" } else { "get_cloned" };
-                self.temp("found", &shown, &format!("std.BTreeMap.{get}({}, {})", a[0], unsuffixed(&a[1])))
-            }
             "VecDeque::new" => "std.VecDeque.new()".into(),
             "VecDeque::push_back" | "VecDeque::push_front" => {
                 let a = texts!();

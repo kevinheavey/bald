@@ -611,3 +611,94 @@ fn text_ends_at_a_nul() {
     let bytes = &b"abc"[..];
     assert_eq!(CStr::from_bytes_until_nul(bytes).map_or(bytes, CStr::to_bytes), b"abc");
 }
+
+#[derive(Clone, Copy)]
+pub enum Part {
+    Empty,
+    Held { size: u32 },
+}
+
+/// The translator refuses this function: an arm sees nothing that its guard binds.
+pub fn held_last(parts: [Part; 2]) -> u32 {
+    let [_, Part::Held { size }] = parts else { return 0 };
+    size
+}
+
+fn signed(digit: u8, sign: u8) -> usize {
+    let bytes = [if sign == 1 { b'-' } else { b'+' }, b'0' + digit];
+    std::str::from_utf8(if sign == 0 { &bytes[1..] } else { &bytes }).unwrap().len()
+}
+
+#[test]
+fn arrays_and_literals_take_the_wanted_type() {
+    assert_eq!((signed(3, 0), signed(3, 1)), (1, 2));
+    for slot in 0..2 {
+        let mut words = vec!["value"; 2];
+        words[slot] = "-arch";
+        assert_eq!(words.concat().len(), 10);
+    }
+}
+
+fn stem(name: Option<&std::ffi::OsStr>) -> Option<&str> {
+    let name = std::path::Path::new(name?).file_name()?.to_str()?;
+    Some(match name.len().checked_sub(4) {
+        Some(at) if name.get(at..).is_some_and(|end| end.eq_ignore_ascii_case(".exe")) => &name[..at],
+        _ => name,
+    })
+}
+
+fn chosen<T>(count: usize, read: impl Fn(usize) -> Option<T>) -> Option<T> {
+    let mut last = None;
+    for at in 0..count {
+        let Some(found) = read(at) else { continue };
+        last = Some(found);
+    }
+    last
+}
+
+fn last_long<'a>(words: &[&'a str], least: usize) -> Option<&'a str> {
+    let read = |at: usize| Some(words[at]).filter(|word: &&str| word.len() >= least);
+    chosen(words.len(), read)
+}
+
+#[test]
+fn views_of_copies_leave_a_function() {
+    for (path, want) in [("/bin/ld.EXE", Some("ld")), ("ld.lld", Some("ld.lld")), ("..", None)] {
+        assert_eq!(stem(Some(std::ffi::OsStr::new(path))), want);
+    }
+    assert_eq!(stem(None), None);
+    assert_eq!(last_long(&["one", "three", "four", "six"], 4), Some("four"));
+    assert_eq!(last_long(&["one"], 4), None);
+}
+
+fn long(text: Option<&str>) -> bool {
+    text.is_some_and(|text| text.len() > 3)
+}
+
+#[test]
+fn a_kept_text_is_lent() {
+    for (n, want) in [(2, false), (5, true)] {
+        let made = Some(n).filter(|n| n % 2 < 2).map(|n| "x".repeat(n));
+        assert_eq!(long(made.as_deref()), want);
+        assert_eq!(made.as_deref().map(str::len), Some(n));
+    }
+    assert!(!long(None::<String>.as_deref()));
+}
+
+#[test]
+fn arrays_in_arms_outlive_them() {
+    let none: [&str; 0] = [];
+    for (n, want) in [(0, 0), (1, 2), (2, 1)] {
+        let first: &[&str] = if n == 1 { &["-m", "i386pep"] } else { &none };
+        let second: &[&str] = match n {
+            1 => &["a", "b"],
+            2 => &["c"],
+            _ => &none,
+        };
+        let third = if n == 1 { &["-m", "i386pep"][..] } else { &[] };
+        assert_eq!(first, third);
+        assert_eq!((first.len(), second.len()), (if n == 1 { 2 } else { 0 }, want));
+        let all: Vec<&str> = first.iter().chain(second).copied().collect();
+        assert_eq!(all.len(), first.len() + want);
+    }
+}

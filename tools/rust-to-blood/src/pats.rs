@@ -142,6 +142,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     format!("{name} {{ {} }}", parts.join(", "))
                 }
+                ty::Adt(..) if self.tr.adt_is(t, "Reverse") => {
+                    let Some(sub) = subpatterns.first() else { return Ok("_".into()) };
+                    let (field, of) = self.field(t, 0, span)?;
+                    format!("std.Reverse {{ {field}: {} }}", self.pattern_text(&sub.pattern, of, out)?)
+                }
                 _ => return no(span, format!("a pattern for `{t}`")),
             },
             PatKind::Variant { adt_def, args, variant_index, subpatterns } => {
@@ -213,7 +218,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Bind the whole value and test it in the guard.
     fn guarded(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<String> {
         let name = self.fresh(if matches!(t.kind(), ty::Slice(_) | ty::Array(..)) { "items" } else { "n" });
+        let before = out.binds.len();
         let conds = self.probe(pat, &name, t, out)?;
+        if out.binds[before..]
+            .iter()
+            .any(|b| !b.1.strip_prefix(&name).is_some_and(|r| !r.starts_with(char::is_alphanumeric)))
+        {
+            // The arm doesn't see what a test in its guard binds.
+            return no(pat.span.source_callsite(), "a binding inside an enum in a slice pattern");
+        }
         out.conds.extend(conds);
         Ok(name)
     }
@@ -688,6 +701,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             self.vars = vars;
+            let mut lines = lines;
+            if value {
+                self.say_slice(&mut lines, a.body);
+            }
             guarded |= !conds.is_empty();
             let shown = if conds.is_empty() { text } else { format!("{text} if {}", conds.join(" && ")) };
             texts.push(arm(&shown, lines, value));

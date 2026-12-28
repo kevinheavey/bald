@@ -170,7 +170,12 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// A loop that `f` leaves with a value of type `shown`, if there is one.
-    pub fn one_turn(&mut self, shown: Option<&str>, t: Ty<'tcx>, f: impl Fn(&mut Self) -> R<()>) -> R<Option<String>> {
+    pub fn one_turn(
+        &mut self,
+        shown: Option<&str>,
+        t: Ty<'tcx>,
+        f: impl Fn(&mut Cx<'_, 'tcx>) -> R<()>,
+    ) -> R<Option<String>> {
         let Some(shown) = shown else {
             let target = self.made_target();
             let text = self.enclosed("loop", vec![target], None, None, f)?;
@@ -357,15 +362,44 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// `str::from_utf8`, in a variable that lives as long as the views of the text.
-    pub fn checked_text(&mut self, bytes: &str) -> String {
-        let (shown, text) = ("Result<str, rs.Utf8Error>", format!("rs.from_utf8({bytes})"));
+    pub fn checked_text(&mut self, shown: &str, none: &str, text: &str) -> String {
         let name = match &self.ahead {
             Some((from, _)) if !self.loops[*from..].iter().any(|l| l.continues.is_some()) => self.fresh("checked"),
-            _ => return self.temp("checked", shown, &text),
+            _ => return self.temp("checked", shown, text),
         };
-        self.ahead.as_mut().unwrap().1.push(format!("let {name}: {shown} = .Ok(\"\")"));
+        self.ahead.as_mut().unwrap().1.push(format!("let {name}: {shown} = {none}"));
         self.push(format!("{name} = {text}"));
         name
+    }
+
+    /// Arrays of different lengths as the values of arms are slices only when they are said to be.
+    pub fn say_slice(&mut self, lines: &mut Vec<String>, body: ExprId) {
+        let t = self.et(body);
+        if t.is_ref()
+            && t.peel_refs().is_slice()
+            && let Some(last) = lines.last_mut()
+            && self.is_path(last)
+            && (matches!(self.thir[self.peel(body)].kind, ExprKind::PointerCoercion { .. })
+                || self.tr.constant_types.contains_key(last.as_str()))
+        {
+            last.push_str("[..]");
+        }
+        // An array of literals lives as long as what the whole expression is kept in.
+        let mut list = self.uncoerced(body);
+        while let ExprKind::Call { fun, args, .. } = &self.thir[list].kind
+            && matches!(self.et(*fun).kind(), ty::FnDef(def, _) if self.tr.path(*def) == "std::ops::Index::index")
+        {
+            list = self.uncoerced(args[0]);
+        }
+        if let ExprKind::Array { fields } = &self.thir[list].kind
+            && fields.iter().all(|&f| matches!(self.thir[self.uncoerced(f)].kind, ExprKind::Literal { .. }))
+            && let [.., made, last] = &lines[..]
+            && let Some((name, _)) = made.strip_prefix("let ").and_then(|l| l.split_once(": "))
+            && last.strip_prefix(name).is_some_and(|rest| rest.starts_with('['))
+        {
+            let made = lines.remove(lines.len() - 2);
+            self.push(made);
+        }
     }
 
     /// A `view Vec` of references for a parameter of type `[T]`, which Blood doesn't make of it by itself.

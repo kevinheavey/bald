@@ -46,7 +46,11 @@ ENV = tool_environment()
 
 
 def rust_binaries(crates):
-    """Build the Rust tests of all crates; paths of the test programs by crate."""
+    """Build the Rust tests of all crates.
+
+    By crate: the paths of the test programs, the translator's arguments, and
+    the arguments and environment for rustc.
+    """
     command = ["cargo", "test", "--profile", "ci-test", "--no-run", "--lib", "--tests", "--message-format=json", "--no-fail-fast"]
     done = run(command + [f"-p={c}" for c in crates], 3600, cwd=BALD)
     if done.returncode:
@@ -71,7 +75,8 @@ def rust_binaries(crates):
             kind = message["target"]["kind"]
             stem = message["target"]["name"].replace("-", "_")
             found.setdefault(crate, []).append(("" if "test" not in kind else f"it_{stem}::", message["executable"]))
-    return found, {c: externs(c, libraries, builds) for c in crates}
+    given = {c: externs(c, libraries, builds) for c in crates}
+    return found, given, {c: for_rustc(c, libraries, builds) for c in crates}
 
 
 def manifest(crate):
@@ -122,6 +127,15 @@ def externs(crate, libraries, builds):
         given += ["--merge", str(BALD / "crates" / name), *features, *settings(name, builds)]
     given += [a for n in known for a in ("--extern", f"{n}={libraries[n]}")]
     return given + [a for d in sorted({str(Path(f).parent) for f in libraries.values()} if known else ()) for a in ("-L", f"dependency={d}")]
+
+
+def for_rustc(crate, libraries, builds):
+    """The arguments and environment that a crate and its tests are compiled with."""
+    names = [n.replace("-", "_") for n in named(crate, True) if n != crate]
+    given = [a for n in names if n in libraries for a in ("--extern", f"{n}={libraries[n]}")]
+    given += [a for d in sorted({str(Path(f).parent) for f in libraries.values()}) for a in ("-L", f"dependency={d}")]
+    given += [f'--cfg=feature="{f}"' for f in builds.get(crate, {}).get("features", [])]
+    return given, dict(e.split("=", 1) for e in settings(crate, builds)[1::2])
 
 
 def rust_outcomes(crate, binaries):
@@ -220,7 +234,7 @@ def main():
     built = run(["cargo", "build", "--release"], 1200, cwd=HERE)
     if built.returncode:
         sys.exit(built.stderr)
-    binaries, libraries = rust_binaries(args.crates)
+    binaries, libraries, _ = rust_binaries(args.crates)
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
         results = list(pool.map(lambda c: check(c, binaries.get(c, []), libraries[c]), args.crates))
     # A function that depends on its caller is translated with the crate that has one.

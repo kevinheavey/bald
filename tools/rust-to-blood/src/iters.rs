@@ -108,6 +108,10 @@ pub enum Stage<'tcx> {
     Inspect(Clo<'tcx>),
     Scan(Clo<'tcx>, String, Ty<'tcx>, Ty<'tcx>),
     Cloned,
+    /// What a tree holds, as the references that Rust has.
+    Lent,
+    /// What the `Option`s hold that are not `None`.
+    Present(Ty<'tcx>),
 }
 
 type Body<'b, 'a, 'tcx> = &'b mut dyn FnMut(&mut Cx<'a, 'tcx>, String) -> R<()>;
@@ -179,7 +183,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The call and `N` of `x.as_chunks::<N>().0`.
-    fn chunk_groups(&self, e: ExprId) -> Option<(ExprId, u64)> {
+    pub fn chunk_groups(&self, e: ExprId) -> Option<(ExprId, u64)> {
         let mut e = self.peel(e);
         while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[e].kind {
             e = self.peel(*arg);
@@ -333,6 +337,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let vec = self.temp("items", &shown, &value);
             return Ok(Pipe { src: Src::Owned { vec }, stages: Vec::new(), item, from: item, live: false });
         }
+        if let Some(pipe) = self.collection_items(e, t, span)? {
+            return Ok(pipe);
+        }
         let ty::Adt(def, args) = of.kind() else { return no(span, format!("iterating over `{t}`")) };
         let path = self.tr.path(def.did());
         let with = |src, item| Pipe { src, stages: Vec::new(), item, from: item, live: false };
@@ -413,26 +420,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, args.type_at(0)),
                     format!("rs.deque_view({place})"),
                 ))
-            }
-            "std::collections::BTreeMap" if t.is_ref() && !is_mut(t) => {
-                let place = self.place(e)?;
-                let of = |t| Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, t);
-                let entry = Ty::new_tup(tcx, &[args.type_at(0), args.type_at(1)]);
-                let shown = self.tr.ty(entry, span)?;
-                let all = format!("std.BTreeMap.entries_cloned({place})");
-                let entries = self.temp("entries", &format!("Vec<{shown}>"), &all);
-                Ok(slice(Ty::new_tup(tcx, &[of(args.type_at(0)), of(args.type_at(1))]), entries))
-            }
-            "std::collections::BTreeSet" => {
-                let item = args.type_at(0);
-                let place = self.steady(e)?;
-                let shown = self.tr.ty(item, span)?;
-                let all = format!("std.BTreeSet.to_vec_cloned({place})");
-                let items = self.temp("items", &format!("Vec<{shown}>"), &all);
-                if !t.is_ref() {
-                    return Ok(with(Src::Owned { vec: items }, item));
-                }
-                Ok(slice(Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, item), items))
             }
             _ if def.did().is_local() => self.local_iterator(e, span),
             _ => no(span, format!("iterating over `{t}`")),
@@ -543,6 +530,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(pipe) = self.gap_pipe(&name, args, item)? {
             return Ok(Some(pipe));
         }
+        if let Some(pipe) = self.collection_pipe(&name, args, item, span)? {
+            return Ok(Some(pipe));
+        }
         let with = |src| Pipe { src, stages: Vec::new(), item, from: item, live: false };
         let slice = |base| with(Src::Slice { base, lo: String::new(), hi: String::new(), back: false });
         Ok(Some(match name.as_str() {
@@ -575,23 +565,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let vec = self.temp("found", "Vec<(u64, view str)>", &format!("rs.match_indices({text}, {needle})"));
                 with(Src::Owned { vec })
             }
-            "BTreeMap::into_keys" => {
-                let map = self.steady(args[0])?;
-                let shown = self.tr.ty(item, span)?;
-                let all = format!("std.BTreeMap.keys_cloned({map})");
-                with(Src::Owned { vec: self.temp("keys", &format!("Vec<{shown}>"), &all) })
-            }
             "VecDeque::iter" => {
                 let place = self.steady(args[0])?;
                 slice(format!("rs.deque_view({place})"))
-            }
-            "BTreeMap::iter" => self.into_pipe(args[0])?,
-            "BTreeSet::iter" => self.into_pipe(args[0])?,
-            "BTreeMap::keys" => {
-                let place = self.steady(args[0])?;
-                let shown = self.tr.ty(item.peel_refs(), span)?;
-                let all = format!("std.BTreeMap.keys_cloned({place})");
-                slice(self.temp("keys", &format!("Vec<{shown}>"), &all))
             }
             "slice::chunks" | "slice::chunks_exact" | "slice::windows" | "slice::rchunks" => {
                 if name == "slice::rchunks" {
@@ -649,11 +625,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "str::lines" | "str::split_whitespace" | "str::split_ascii_whitespace" => {
                 let base = self.steady(args[0])?;
-                let make = match name.as_str() {
-                    "str::lines" => "rs.lines",
-                    "str::split_whitespace" => "rs.words",
-                    _ => "rs.ascii_words",
-                };
+                let make = text_parts(&name).unwrap();
                 slice(self.temp("parts", "Vec<view str>", &format!("{make}({base})")))
             }
             "str::split"
@@ -877,6 +849,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     live: false,
                 }));
             }
+            "flatten" if self.tr.adt_is(pipe.item, "Option") => Stage::Present(item),
             "flat_map" | "flatten" => {
                 let clo = if method == "flat_map" { Some(self.closure_of(args[1])?) } else { None };
                 return Ok(Some(Pipe {
@@ -905,6 +878,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "peekable" => {
                 self.settle(&mut pipe)?;
+                if matches!(&pipe.src, Src::Local { call } if call.starts_with("rs.IntoIter.next("))
+                    && (item.is_ref() || self.tr.holds_view(item))
+                {
+                    // Blood ties what `next` gave to the iterator, which the turn after changes.
+                    return no(span, "a look ahead into a kept iterator of references");
+                }
                 let shown = self.tr.ty(item, span)?;
                 let slot = self.temp("peeked", &format!("Option<Option<{shown}>>"), ".None");
                 return Ok(Some(Pipe {
@@ -926,10 +905,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(at) = pipe.stages.iter().position(|s| matches!(s, Stage::Enumerate(..))) {
             // Counting down needs the length.
             let Stage::Enumerate(var, down) = &pipe.stages[at] else { unreachable!() };
-            if pipe.live || *down || !var.is_empty() {
+            if *down || !var.is_empty() {
                 return no(span, "reversing a running `enumerate`");
             }
-            if !pipe.stages[..at].iter().all(|s| matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Cloned)) {
+            if !pipe.stages[..at]
+                .iter()
+                .all(|s| matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Cloned | Stage::Lent))
+            {
                 return no(span, "reversing an `enumerate` without a length");
             }
             let bare = Pipe { stages: Vec::new(), ..pipe.clone() };
@@ -945,6 +927,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     | Stage::Filter(_)
                     | Stage::FilterMap(..)
                     | Stage::Cloned
+                    | Stage::Lent
+                    | Stage::Present(_)
                     | Stage::Inspect(_)
                     | Stage::Enumerate(_, true)
             )
@@ -984,7 +968,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The number of items, if it is known without running anything.
     pub fn length(&mut self, pipe: &Pipe<'tcx>) -> R<Option<String>> {
         if !pipe.stages.iter().all(|s| {
-            matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Cloned | Stage::Enumerate(..) | Stage::Inspect(_))
+            matches!(
+                s,
+                Stage::Map(..)
+                    | Stage::Array(..)
+                    | Stage::Cloned
+                    | Stage::Lent
+                    | Stage::Enumerate(..)
+                    | Stage::Inspect(_)
+            )
         }) {
             return Ok(None);
         }
@@ -1071,6 +1063,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Src::Pieces { base, back: false, at, windows, exact, size } => {
                     *at = self.temp("at", "u64", "0");
                     let _ = (base, windows, exact, size);
+                }
+                // Nothing is given away, so a position is enough.
+                Src::Owned { vec } if self.tr.is_copy(pipe.from) => {
+                    let base = vec.clone();
+                    let lo = self.temp("at", "u64", "0");
+                    let hi = self.temp("end", "u64", &format!("{base}.len()"));
+                    pipe.src = Src::Slice { base, lo, hi, back: false };
                 }
                 Src::Owned { vec } => {
                     let vec = vec.clone();
@@ -1163,6 +1162,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let again = matches!(stage, Stage::FilterMap(..));
                     t = *to;
                     let (lines, ()) = self.buffer(|cx| cx.leave(if again { skip } else { done }, again, None, span))?;
+                    let text = if text.starts_with("match ") && text.contains("=> .") && !is_mut(t) {
+                        // Only a variable says which enum the arms are of.
+                        let shown = self.tr.ty(t, span)?;
+                        let found = self.temp("found", &format!("Option<{shown}>"), &text);
+                        if self.tr.is_copy(t) { found } else { format!("move {found}") }
+                    } else {
+                        text
+                    };
                     let name = self.fresh(hint);
                     let text = if text.contains('{') && !text.starts_with('(') { format!("({text})") } else { text };
                     self.push(format!("let .Some({name}) = {text} else {}", braces(&lines)));
@@ -1238,6 +1245,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.items.insert(name.clone());
                     item = name;
                 }
+                Stage::Lent => item = self.lend_item(&item, t, span)?,
+                Stage::Present(to) => {
+                    let (lines, ()) = self.buffer(|cx| cx.leave(skip, true, None, span))?;
+                    let name = self.fresh(hint);
+                    let text = self.passed(&item, t);
+                    let text = if text.contains('{') && !text.starts_with('(') { format!("({text})") } else { text };
+                    self.push(format!("let .Some({name}) = {text} else {}", braces(&lines)));
+                    self.items.insert(name.clone());
+                    t = *to;
+                    item = name;
+                }
                 Stage::Cloned => {
                     t = t.builtin_deref(true).unwrap_or(t);
                     let text = self.clone_text(&item, t, span)?;
@@ -1281,6 +1299,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let item = if is_mut(t) {
                         let at = self.temp("place", "u64", lo);
                         format!("{base}[{at}]")
+                    } else if t.is_ref() && self.tr.adt_is(t.builtin_deref(true).unwrap(), "String") {
+                        // Blood ties a view of `words[at]` to this turn of a loop.
+                        self.hold(&format!("rs.text_at({base}, {lo})"), t, "x", span)?
                     } else {
                         self.hold(&format!("{base}[{lo}]"), t, "x", span)?
                     };
@@ -1357,8 +1378,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             Src::Maybe { value } => {
                 let (lines, ()) = self.buffer(|cx| cx.leave(done, false, None, span))?;
+                let taken = if self.tr.holds_view(t) || t.is_ref() {
+                    // A generic function takes no views.
+                    let shown = self.tr.ty(t, span)?;
+                    let kept = self.temp("kept", &format!("Option<{shown}>"), value);
+                    self.push(format!("{value} = .None"));
+                    kept
+                } else {
+                    format!("std.mem.replace(mut {value}, .None)")
+                };
                 let name = self.fresh("x");
-                self.push(format!("let .Some({name}) = std.mem.replace(mut {value}, .None) else {}", braces(&lines)));
+                self.push(format!("let .Some({name}) = {taken} else {}", braces(&lines)));
                 self.items.insert(name.clone());
                 Ok(name)
             }
@@ -1445,7 +1475,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     fn live_item(&mut self, pipe: &Pipe<'tcx>, done: Target, span: Span) -> R<String> {
         if pipe.stages.iter().all(|s| {
-            matches!(s, Stage::Map(..) | Stage::Array(..) | Stage::Enumerate(..) | Stage::Cloned | Stage::Inspect(_))
+            matches!(
+                s,
+                Stage::Map(..)
+                    | Stage::Array(..)
+                    | Stage::Enumerate(..)
+                    | Stage::Cloned
+                    | Stage::Lent
+                    | Stage::Inspect(_)
+            )
         }) {
             let item = self.step(pipe, done, false, span)?;
             let t = self.source_item(pipe);
@@ -1752,6 +1790,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         let output = self.closure_sig(clo, span)?.1;
         let whole = self.tr.is_iterator(output) && !self.tr.stored_iterator(output);
+        if let Clo::Item { def, .. } = clo
+            && let Some(make) = text_parts(&self.std_name(*def))
+        {
+            let given = self.item_of(output);
+            let base = self.temp("parts", "Vec<view str>", &format!("{make}({item})"));
+            let src = Src::Slice { base, lo: String::new(), hi: String::new(), back: false };
+            return Ok(Pipe { src, stages: Vec::new(), item: given, from: given, live: false });
+        }
         if matches!(clo, Clo::Inline { .. }) || whole && matches!(clo, Clo::Item { .. }) {
             return self.apply_with(clo, vec![(item, t)], span, |cx, body| cx.into_pipe_any(body));
         }
@@ -2334,18 +2380,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok("()".into());
         }
         let ty::Adt(def, _) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
-        // Rust keeps the last of two paths that are equal but not the same, and `insert` the first.
-        if (self.tr.adt_is(t, "BTreeMap") || self.tr.adt_is(t, "BTreeSet"))
-            && crate::pats::option_item(t).walk().any(|a| a.as_type().is_some_and(|t| self.tr.named(t).is_some()))
-        {
-            return no(span, format!("collecting into `{t}`"));
+        if let Some(empty) = self.empty_collection(t) {
+            let list = self.temp("list", &shown, empty);
+            self.gathered.insert(list.clone());
+            return Ok(list);
         }
         let empty = match self.tr.tcx.item_name(def.did()).as_str() {
             "Vec" | "Box" if shown.starts_with("Vec") => "[]",
             "String" => "\"\"",
             "VecDeque" => "std.VecDeque.new()",
-            "BTreeMap" => "std.BTreeMap.new()",
-            "BTreeSet" => "std.BTreeSet.new()",
             _ => return no(span, format!("collecting into `{t}`")),
         };
         Ok(self.temp(if shown == "str" { "text" } else { "list" }, &shown, empty))
@@ -2356,11 +2399,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if t.is_unit() {
             return Ok(());
         }
-        let ty::Adt(def, args) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
+        let ty::Adt(def, _) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
+        if self.put_collection(t, place, x, item, span)? {
+            return Ok(());
+        }
         let given = if item.is_ref() && item.peel_refs().is_slice() && self.is_path(x) {
             // An item of a loop is only lent, and a variable is not.
             let shown = self.tr.ty(item, span)?;
             self.temp("part", &shown, x)
+        } else if item.is_ref() && item.peel_refs().is_str() && is_literal(x) {
+            // A literal is text of its own, not a view.
+            self.temp("part", "view str", x)
         } else {
             self.passed(x, item)
         };
@@ -2374,20 +2423,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => format!("std.text.push(mut {place}, {x})"),
             },
             "VecDeque" => format!("{place}.push_back({given})"),
-            "BTreeSet" => format!("let _ = std.BTreeSet.insert(mut {place}, {given})"),
-            "BTreeMap" => {
-                let ty::Tuple(ts) = item.kind() else { return no(span, "collecting into a map") };
-                let x = self.hold(x, item, "entry", span)?;
-                let parts = split_tuple(&x).unwrap_or_else(|| vec![format!("{x}.0"), format!("{x}.1")]);
-                let (k, v) = (self.passed(&parts[0], ts[0]), self.passed(&parts[1], ts[1]));
-                let _ = args;
-                format!("std.BTreeMap.insert(mut {place}, {k}, {v})")
-            }
             _ => return no(span, format!("collecting into `{t}`")),
         };
         self.push(line);
         Ok(())
     }
+}
+
+/// The function that lists the parts of a text.
+fn text_parts(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "str::lines" => "rs.lines",
+        "str::split_whitespace" => "rs.words",
+        "str::split_ascii_whitespace" => "rs.ascii_words",
+        _ => return None,
+    })
 }
 
 fn pipe_element(item: Ty<'_>) -> Ty<'_> {

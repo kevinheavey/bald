@@ -64,7 +64,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `OnceCell` and `OnceLock` are a `Cell` of an `Option`, for small `Copy` values only | Blood changes nothing else through a view | B, P |
 | A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
 | A `static` that can change is refused | Blood has no globals. Its nearest thing, a service, would have to be named by every caller | B |
-| Iterating over a hash table is refused | Its order differs between the languages, and the translator doesn't check whether that matters | B |
+| Iterating over a hash table is refused, and so is a heap's `into_vec` | Its order differs between the languages, and the translator doesn't check whether that matters | B |
+| A tree of references holds copies of what they refer to, so a tree with a cell is refused; a hash table holds the views | Blood's trees refuse views, and its hash tables take them | P |
+| A range of a tree that Rust refuses stops with Rust's text; on an empty tree it stops with its own | Rust refuses it only if the tree has held something | R |
+| `rs.text_at` reads a text for a kept iterator | Blood ties a view of `words[at]` to the turn of a loop that made it, and not one that a function returns | P |
 | `Debug` of a `char` uses a table printed by Rust 1.100.0 | It follows Rust's Unicode tables | R |
 | A `match` whose guard takes statements, or whose arm moves what its guard calls on, is a loop of one turn with an `if` for each arm | Blood's guards are pure expressions | B, P |
 | A function is written out where it is called if a list of references made there is lent to it and it returns references | Blood takes the result for the list's, whatever the lifetimes say | P |

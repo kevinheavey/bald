@@ -752,11 +752,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                         return Ok(());
                     }
                     if self.tr.adt_is(t, "BTreeSet") || self.tr.adt_is(t, "BTreeMap") {
-                        let key = self.debug_line("k", args.type_at(0), "false", "out", span)?;
+                        let k = self.lent("k", args.type_at(0));
+                        let key = self.debug_line(&k, args.type_at(0), "false", "out", span)?;
                         let value = if self.tr.adt_is(t, "BTreeMap") {
+                            let v = self.lent("v", args.type_at(1));
                             format!(
                                 "\nstd.text.push(mut out, \": \")\n{}",
-                                self.debug_line("v", args.type_at(1), "false", "out", span)?
+                                self.debug_line(&v, args.type_at(1), "false", "out", span)?
                             )
                         } else {
                             String::new()

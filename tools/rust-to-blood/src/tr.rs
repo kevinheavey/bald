@@ -95,6 +95,7 @@ pub fn safe(name: &str) -> String {
     if RESERVED.contains(&name.as_str()) { format!("{name}_") } else { name }
 }
 
+#[derive(Clone)]
 pub struct FnOut {
     pub name: String,
     pub head: String,
@@ -104,6 +105,7 @@ pub struct FnOut {
     pub needs: BTreeSet<&'static str>,
 }
 
+#[derive(Clone)]
 pub struct Tr<'tcx> {
     pub tcx: TyCtxt<'tcx>,
     pub package: String,
@@ -134,6 +136,8 @@ pub struct Tr<'tcx> {
     pub constant_names: HashMap<DefId, Option<String>>,
     pub constant_types: HashMap<String, String>,
     helpers: HashMap<String, String>,
+    /// The types that are keys of a hash table.
+    pub hashed: HashSet<String>,
     pub fns: Vec<FnOut>,
     /// Calls inside a `catch_unwind`, and where that is.
     pub trapped: Vec<(Span, BTreeSet<String>)>,
@@ -164,6 +168,7 @@ impl<'tcx> Tr<'tcx> {
             constant_names: HashMap::new(),
             constant_types: HashMap::new(),
             helpers: HashMap::new(),
+            hashed: HashSet::new(),
             fns: Vec::new(),
             trapped: Vec::new(),
         };
@@ -405,6 +410,25 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    /// Whether Blood takes a returned view for one of a tuple that is passed by value.
+    /// Such a view cannot leave the turn of a loop that made the tuple.
+    pub fn binds_view(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        let output = sig.output();
+        (output.is_ref() && output.peel_refs().is_str())
+            && sig.inputs().iter().any(|t| matches!(t.kind(), ty::Tuple(ts) if !ts.is_empty()) && !self.holds_view(*t))
+    }
+
+    /// Whether Blood takes a returned view for one of a variable that a closure captures.
+    pub fn captures_beside(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        let views = |t: Ty<'tcx>| t.is_ref() || self.holds_view(t);
+        views(sig.output())
+            && sig.inputs().iter().any(|t| {
+                let ty::Closure(_, args) = t.peel_refs().kind() else { return false };
+                let mut held = args.as_closure().upvar_tys().iter();
+                held.any(|t| !views(t.builtin_deref(true).unwrap_or(t)))
+            })
+    }
+
     /// Whether a function returns text that it got from bytes. Blood has to copy
     /// that text, and a view of the copy can't leave the function.
     pub fn copies_text(&mut self, def: DefId) -> bool {
@@ -451,9 +475,16 @@ impl<'tcx> Tr<'tcx> {
                 _ => None,
             })
             .collect();
-        let copies = called
-            .into_iter()
-            .any(|d| if d.is_local() { self.copies_text(d) } else { text && self.path(d) == "std::str::from_utf8" });
+        let copies = called.into_iter().any(|d| {
+            if d.is_local() {
+                self.copies_text(d)
+            } else {
+                text && matches!(
+                    self.path(d).as_str(),
+                    "std::str::from_utf8" | "std::ffi::OsStr::to_str" | "std::path::Path::to_str"
+                )
+            }
+        });
         self.copies.insert(def, copies);
         copies
     }
@@ -464,6 +495,11 @@ impl<'tcx> Tr<'tcx> {
             ty::Ref(_, of, ty::Mutability::Mut) => self.holds_view(*of),
             _ => false,
         })
+    }
+
+    /// Whether a function may return this argument with its views, so that Blood must have it given.
+    pub fn gives_back(&self, t: Ty<'tcx>, output: Ty<'tcx>) -> bool {
+        t == output && !t.is_ref() && self.is_copy(t) && self.holds_view(t)
     }
 
     /// `vec::IntoIter` has a Blood type, for the crates that keep one in an enum.
@@ -605,17 +641,8 @@ impl<'tcx> Tr<'tcx> {
                 },
             },
             "std::convert::Infallible" => "rs.Infallible".into(),
-            "std::collections::BTreeMap" | "std::collections::BTreeSet"
-                if args.types().any(|t| t.is_ref() || self.holds_view(t)) =>
-            {
-                return no(span, format!("a tree that holds references: `{t}`"));
-            }
-            "std::collections::BTreeMap" => {
-                format!("std.BTreeMap<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?)
-            }
-            "std::collections::HashMap" => format!("std.Map<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
-            "std::collections::HashSet" => format!("std.Set<{}>", one(self)?),
-            "std::collections::BTreeSet" => format!("std.BTreeSet<{}>", one(self)?),
+            "std::cmp::Reverse" => format!("std.Reverse<{}>", one(self)?),
+            _ if let Some(shown) = self.collection_type(t, span)? => shown,
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
@@ -744,7 +771,8 @@ impl<'tcx> Tr<'tcx> {
                     let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                     !self.holds(field, *def) && (field.is_ref() || self.holds_view(field))
                 }),
-                ty::Adt(_, args) => args.types().any(|t| t.is_ref() || self.holds_view(t)),
+                // A tree holds copies.
+                ty::Adt(_, args) => !self.is_tree(t) && args.types().any(|t| t.is_ref() || self.holds_view(t)),
                 _ => false,
             }
     }
@@ -1031,6 +1059,9 @@ impl<'tcx> Tr<'tcx> {
         if path == "std::marker::PhantomData" {
             return Ok("()".into());
         }
+        if path == "std::cmp::Reverse" {
+            return Ok(format!("{} {{ value: {} }}", self.ty(t, span)?, values.remove(0).1));
+        }
         if let Some(inner) = self.cow_of(t)
             && variant.name.as_str() == "Borrowed"
         {
@@ -1168,9 +1199,10 @@ impl<'tcx> Tr<'tcx> {
             text.push('\n');
             text.push_str(&def);
         }
-        for def in self.type_text.values() {
+        for (name, def) in &self.type_text {
             text.push('\n');
-            text.push_str(def);
+            let hash = if self.hashed.contains(name) { "Eq, Hash" } else { "Eq" };
+            text.push_str(&def.replacen("Eq", hash, 1));
         }
         for f in &self.fns {
             let needs = needs(&f.needs);
