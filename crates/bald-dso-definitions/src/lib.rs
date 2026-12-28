@@ -451,8 +451,7 @@ impl<'link> Definitions<'link> {
         Definitions { map: MapCell::full(map), source: None, edited: false, confirms: bald_par::RaceOnce::new() }
     }
 
-    /// Definitions answered from `lookup`, whose records a lookup or walk fills in. `any` says
-    /// whether the library has a definition the map would hold.
+    /// Fill records on demand. `any` means the eager map would be nonempty.
     pub fn lazy(
         par: &Par,
         storage: &'link LinkStorage,
@@ -487,13 +486,11 @@ impl<'link> Definitions<'link> {
         self.source.as_ref().map_or(0, |source| source.records.base())
     }
 
-    /// Each key's `bald_input_name::name_confirm` under `keys`, in
-    /// [`Definitions::keys`] order, computed once for the link's passes
-    /// that hash every definition. None while another link's keys hold it.
+    /// Cached `name_confirm` values in [`Self::keys`] order under `keys`.
+    /// Another link's keys can occupy the cache, yielding `None`.
     #[track_caller]
     pub fn confirms(&self, par: &Par, keys: &bald_input_name::NameHashKeys) -> Option<&[u64]> {
-        // A race cell: overlapping askers hash the same keys and keep the
-        // first answer.
+        // Overlapping lookups keep the first answer for the same keys.
         let cached = match self.confirms.get() {
             Some(cached) => cached,
             None => self.confirms.get_or_init(par, |par| {
@@ -585,18 +582,21 @@ impl<'link> Definitions<'link> {
         Some(source.lookup.find(name))
     }
 
-    /// Whether the library's `.gnu.hash` misses `name` though its symbols
-    /// define it: a stale table. Builds the eager map, so only for a link
-    /// that is failing anyway.
+    /// Check for a stale GNU table on failure. Builds the eager map.
     pub fn table_misses(&self, name: &[u8]) -> bool {
         self.source.as_deref().is_some_and(|source| source.lookup.hashed() && source.lookup.find(name).is_none())
             && self.map().contains_key(name)
     }
 
-    /// [`Definitions::contains_key`] with `name`'s [`name_hash`], for a
-    /// caller that asks many libraries about one name.
+    /// [`Self::contains_key`] given the full [`name_hash`].
     pub fn contains_key_hashed(&self, name: &[u8], hash: u32) -> bool {
         self.contains_with(name, |lookup| lookup.find_hashed(name, hash))
+    }
+
+    /// Prepare one [`Self::contains_key`] test for use across libraries.
+    pub fn provides(name: &[u8]) -> impl Fn(&Self) -> bool {
+        let probe = Lookup::query(name);
+        move |defs| defs.contains_with(name, &probe)
     }
 
     pub fn contains_key(&self, name: &[u8]) -> bool {

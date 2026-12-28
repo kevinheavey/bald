@@ -626,8 +626,8 @@ fn check_non_exported(
     let mut provided = rustc_hash::FxHashMap::default();
     let mut unprovided = |name| {
         !*provided.entry(name).or_insert_with(|| {
-            let hash = bald_dso_definitions::name_hash(name);
-            dsos.iter().any(|other| other.defs.contains_key_hashed(name, hash))
+            let defines = bald_dso_definitions::Definitions::provides(name);
+            dsos.iter().any(|other| defines(&other.defs))
         })
     };
     // Few libraries refer to what the executable defines, so look for those

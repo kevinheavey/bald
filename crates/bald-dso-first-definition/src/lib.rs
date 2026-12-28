@@ -64,8 +64,8 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
         match &self.index {
             Some(index) => Self::key(index, name).is_some(),
             None => {
-                let hash = name_hash(name);
-                self.dsos.iter().any(|dso| dso.defs.contains_key_hashed(name, hash))
+                let defines = bald_dso_definitions::Definitions::provides(name);
+                self.dsos.iter().any(|dso| defines(&dso.defs))
             }
         }
     }

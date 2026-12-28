@@ -4,6 +4,32 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Prepare a library query once (2026-12-28)
+
+[BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares read-only lookup data. [Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows outstanding names across providers. In Bald, several passes
+ask many libraries about the same name. Sharing the hash of
+`name@version` still left each library to find the separator and
+hash the base again.
+
+Prepare the base bytes, optional version and base hash once per
+search. The covering GNU hash path excludes `@` anywhere in
+`.dynstr`, so a literal comparison of the qualified spelling there
+cannot succeed. Split at the first separator. Check a library's
+current map first using the full spelling, including after an edit.
+Aeneas checks the split lookup and the use of the string table
+invariant. An unchecked raw table can contain literal separators,
+so the invariant matters.
+
+On Linux x86-64, 148 paired runs per case on CPUs 0–5 replayed
+GCC and G++ link commands with prebuilt inputs, removing the
+previous output and giving Bald an empty cache each time. This
+saved 6.0% for FeatherPad, 5.6% for FFmpeg and 5.5% for Xarchiver
+in GNU mode. The LLD intervals included zero for all three.
+Another test of 360 rounds with duplicate copies of each linker
+put the LLD change within 0.6% on each of five smaller programs.
+
 ## Versioned imports in shared libraries (2026-12-28)
 
 [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
