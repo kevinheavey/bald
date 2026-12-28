@@ -34,6 +34,24 @@ fn link(dir: &Path, args: &[&str]) {
     command_in(bald_as(dir, "ld.lld"), dir).args(args).checked_output();
 }
 
+#[test]
+fn unused_bitcode_keeps_native_extraction_reports_and_emits_no_assembly() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], false) else { return };
+    let ir = t.compile("clang", "ir.c", &["-flto=full"], "int discarded(void) { return 7; }");
+    t.obj("entry", ".text\n.globl entry\nentry: call wanted\nret\n");
+    t.obj("plain", ".text\n.globl wanted\nwanted: ret\n");
+    t.tool("llvm-ar", &["crs", "lib.a", &ir, "plain.o"]);
+    let ld = t.bald("ld.lld");
+    t.run_ok(&ld, &["-e", "entry", "entry.o", "lib.a", "--why-extract=why", "-o", "linked"]);
+    assert_eq!(
+        std::fs::read_to_string(t.path("why")).unwrap(),
+        "reference\textracted\tsymbol\nentry.o\tlib.a(plain.o)\twanted\n"
+    );
+    t.run_ok(&ld, &["-e", "entry", "entry.o", "lib.a", "--lto-emit-asm", "-o", "unused"]);
+    assert!(!t.path("unused").exists());
+    assert!(!t.path("unused.lto.s").exists());
+}
+
 /// `--lto-obj-path=op` names the native objects `op`, `op1`, `op2`, ...
 /// (one per LTO task), with or without `--save-temps`. With `--save-temps`
 /// Bald deleted all but `op`, taking them for LLVMgold's duplicate task
