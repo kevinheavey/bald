@@ -135,3 +135,17 @@ fn files() -> io::Result<()> {
     assert_eq!(told::<()>(Err(ErrorKind::NotFound.into())), "missing: entity not found");
     Ok(())
 }
+
+#[test]
+fn variables_and_codes() {
+    assert_eq!(std::env::var("RUST_TO_BLOOD_UNSET").ok(), None);
+    assert!(std::env::var("RUST_TO_BLOOD_UNSET").is_err());
+    assert!(std::env::var_os("RUST_TO_BLOOD_UNSET").is_none());
+    assert_eq!(std::env::var("PATH").ok(), std::env::var_os("PATH").and_then(|path| path.into_string().ok()));
+    assert!(std::env::var("PATH").is_ok_and(|path| !path.is_empty()));
+    let error = io::Error::from_raw_os_error(13);
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    assert_eq!(error.raw_os_error(), Some(13));
+    assert_eq!(io::Error::other("why").raw_os_error(), None);
+    assert_eq!(error.to_string(), "Permission denied (os error 13)");
+}

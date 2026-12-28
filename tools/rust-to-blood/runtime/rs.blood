@@ -894,6 +894,25 @@ pub fn var_os(name: str) -> Option<Vec<u8>> needs { std.sys.Env } {
     if std.sys.Env.var_bytes(name) is .Some(b) { .Some(std.slice.to_vec(b)) } else { .None }
 }
 
+pub fn IoError.code(e: IoError) -> Option<i32> {
+    match e {
+        .Os(code) => .Some(code)
+        _ => .None
+    }
+}
+
+pub enum VarError { NotPresent, NotUnicode(Vec<u8>) }
+
+pub fn env_var(name: str) -> Result<str, VarError> needs { std.sys.Env } {
+    match var_os(name) {
+        .Some(b) => match into_text(move b) {
+            .Ok(s) => .Ok(move s)
+            .Err(bytes) => .Err(.NotUnicode(move bytes))
+        }
+        .None => .Err(.NotPresent)
+    }
+}
+
 /// A `Duration` is a `u64` of nanoseconds, which Rust's can exceed after 584 years.
 pub fn nanoseconds(count: u64, each: u64) -> u64 {
     if count > std.u64.MAX / each { return panic<u64>("a duration of over 584 years is not translated") }

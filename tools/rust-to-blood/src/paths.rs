@@ -59,6 +59,7 @@ impl<'tcx> Tr<'tcx> {
             "std::path::Display" | "std::ffi::os_str::Display" => "[u8]",
             "std::io::Error" => "rs.IoError",
             "std::io::ErrorKind" => "rs.ErrorKind",
+            "std::env::VarError" => "rs.VarError",
             "std::fs::Metadata" => "rs.Metadata",
             "std::fs::FileType" => "std.sys.FileKind",
             "std::fs::DirEntry" => "rs.DirEntry",
@@ -365,6 +366,14 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.needs.insert("std.sys.Env");
                 format!("rs.var_os({})", self.view(args[0])?)
             }
+            ("env", "var") if of.is_some_and(|t| t.is_str()) => {
+                self.needs.insert("std.sys.Env");
+                format!("rs.env_var({})", self.view(args[0])?)
+            }
+            ("Error", "raw_os_error") if of.is_some_and(|t| self.tr.is_io_error(t)) => {
+                format!("rs.IoError.code({})", self.view(args[0])?)
+            }
+            ("Error", "from_raw_os_error") => format!("rs.IoError.Os({})", self.val(args[0])?),
             ("process", "id") => {
                 self.needs.insert("std.sys.Process");
                 "std.sys.Process.pid()".into()
