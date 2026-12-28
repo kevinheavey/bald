@@ -84,6 +84,32 @@ fn linkinfo_does_not_grow_on_repeated_use() {
         let before = fs::read(&path).unwrap();
         contribution(par, &path, X64, [None; 2], None, []).unwrap();
         assert_eq!(fs::read(&path).unwrap(), before);
+        for opt in ["/opt:noref", "/opt:ref"] {
+            contribution(par, &path, X64, [None; 2], Some(&[opt]), ["second.obj"]).unwrap();
+            let data = fs::read(&path).unwrap();
+            let reader = Reader::new(&data).unwrap();
+            assert_eq!(reader.stream_count(), Reader::new(&before).unwrap().stream_count());
+            let link = reader.stream(par, 10).unwrap().unwrap();
+            assert_eq!(link, bald_msvc_profile::link_info(&[opt], ["second.obj"]).unwrap());
+        }
+    });
+}
+
+#[test]
+fn training_preserves_a_stream_aliased_under_another_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bad.pgd");
+    let original = database(640);
+    bald_test_support_par::par(|par| {
+        let reader = Reader::new(&original).unwrap();
+        let mut streams =
+            (0..reader.stream_count()).map(|index| reader.stream(par, index).unwrap().unwrap()).collect::<Vec<_>>();
+        streams[1] =
+            bald_pdb_model::info_stream([8; 16], &[("/pogo/linkinfo".into(), 7), ("other".into(), 7)]).unwrap();
+        let data = build_msf_with_block_size(par, &streams, 512).unwrap();
+        fs::write(&path, &data).unwrap();
+        assert!(contribution(par, &path, X64, [None; 2], None, []).is_err());
+        assert_eq!(fs::read(&path).unwrap(), data);
     });
 }
 

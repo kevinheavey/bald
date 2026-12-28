@@ -28,8 +28,10 @@ fn header<T: Ranges + ?Sized>(file: &T, reader: &Reader<'_, T>, machine: u16) ->
     let runs = reader.stream_runs(6).context("missing MSVC PGD info")?;
     let &[(start, INFO_SIZE)] = runs.as_slice() else { anyhow::bail!("invalid MSVC PGD info size") };
     let info = file.array::<INFO_SIZE>(start).context("truncated MSVC PGD info")?;
+    // C2 uses ARM64X in EC databases even for a pure ARM64EC program.
+    let target = if machine == 0xa641 { 0xa64e } else { machine };
     ensure!(
-        info.starts_with(VERSION_44) && info[12..16] == u32::from(machine).to_le_bytes(),
+        info.starts_with(VERSION_44) && info[12..16] == u32::from(target).to_le_bytes(),
         "unsupported MSVC PGD info"
     );
     Ok((start, info))
@@ -60,7 +62,7 @@ pub fn merge_for_link<'a>(
     if let Some(args) = command_line.filter(|args| bald_msvc_profile::needs_link_info(args)) {
         linkinfo::check(&file, &reader, args, inputs)?;
     }
-    let needs_merge = history::all_merged(dir, &file, &reader, &info).is_none();
+    let needs_merge = history::all_merged(database, &file, &reader, &info).is_none();
     if needs_merge {
         // pgomgr needs exclusive access and may rewrite the MSF directory.
         drop(reader);
@@ -245,7 +247,7 @@ fn runtime_record_retains_the_entire_counter_table() {
 
 #[test]
 fn profile_object_matches_the_target_and_marks_i386_data_safe() {
-    for machine in [0x14c, 0x8664, 0xaa64] {
+    for machine in [0x14c, 0x8664, 0xaa64, 0xa641] {
         let bytes = object([0; INFO_SIZE], &mut std::io::Cursor::new([0; 128]), &[(0, 128)], "test", machine).unwrap();
         assert_eq!(&bytes[..2], &machine.to_le_bytes());
         assert_eq!(bytes[12], if machine == 0x14c { 3 } else { 2 });

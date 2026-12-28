@@ -2,6 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use std::path::PathBuf;
 
+pub mod replay;
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub mod source;
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -45,8 +46,7 @@ pub fn compiler(machine: u16) -> Result<PathBuf> {
     let target = match machine {
         0x8664 => "x64",
         0x14c => "x86",
-        0xaa64 => "arm64",
-        0xa641 => anyhow::bail!("MSVC /GL inputs for ARM64EC are not supported"),
+        0xaa64 | 0xa641 => "arm64",
         _ => anyhow::bail!("unsupported /GL machine 0x{machine:04x}"),
     };
     let root = bald_env::get(bald_env::Var::VcToolsInstallDir)

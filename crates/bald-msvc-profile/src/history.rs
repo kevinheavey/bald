@@ -1,30 +1,99 @@
 use std::collections::HashSet;
+use std::{fs, io::Read, path::Path};
 
 // Both fields participate in PG0181 duplicate detection. The time is the
 // embedded FILETIME, independent of the file name or filesystem timestamps.
 pub type Run = ([u8; 8], [u8; 16]);
 
-pub fn merged_runs(mut bytes: &[u8]) -> Option<HashSet<Run>> {
-    let mut runs = HashSet::new();
-    while !bytes.is_empty() {
-        // Merge time, source time and GUID, operation, NUL-terminated
-        // description. Each record starts on an eight-byte boundary.
-        let (head, text) = bytes.split_at_checked(36)?;
-        let end = text.iter().position(|&b| b == 0)?;
-        let size = (36 + end + 1).next_multiple_of(8);
-        bytes = bytes.get(size..)?;
-        match u32::from_le_bytes(head[32..36].try_into().ok()?) {
-            0 => runs.clear(), // /clear retains the preceding history
-            1 => {
-                runs.insert((head[8..16].try_into().ok()?, head[16..32].try_into().ok()?));
-            }
-            // Input objects (3) and PGUPDATE optimization reports (4)
-            // carry no run identity and leave previously merged counts intact.
-            3 | 4 if head[8..32] == [0; 24] => {}
-            _ => return None,
-        }
+/// Outer None delegates to pgomgr, inner None identifies foreign counts.
+pub fn count_run(entry: &fs::DirEntry, signature: &[u8], database: &Path) -> Option<Option<Run>> {
+    if !entry.file_type().ok()?.is_file() {
+        return None;
     }
-    Some(runs)
+    let mut file = fs::File::open(entry.path()).ok()?;
+    let mut head = [0; 80];
+    file.read_exact(&mut head).ok()?;
+    let size = u32::from_le_bytes(head[12..16].try_into().ok()?);
+    if &head[..8] != b"OGOP\x14\0\0\0" || u64::from(size) != file.metadata().ok()?.len() {
+        return None;
+    }
+    let run: Run = (head[16..24].try_into().ok()?, head[64..80].try_into().ok()?);
+    if run.0 == [0; 8] || run.1 == [0; 16] {
+        return None;
+    }
+    if &head[8..12] == signature {
+        return Some(Some(run));
+    }
+    // Ignore a foreign signature only for another program's numbered
+    // counts. Delegate stale, renamed and ambiguous files to pgomgr.
+    let name = entry.file_name();
+    let (stem, number) = Path::new(&name).file_stem()?.to_str()?.rsplit_once('!')?;
+    (!stem.is_empty()
+        && !number.is_empty()
+        && number.bytes().all(|c| c.is_ascii_digit())
+        && !stem.eq_ignore_ascii_case(database.file_stem()?.to_str()?))
+    .then_some(None)
+}
+
+/// Decode MSF extents without buffering a whole stream or description.
+#[derive(Default)]
+pub struct History {
+    runs: HashSet<Run>,
+    head: [u8; 32],
+    operation: [u8; 4],
+    used: usize,
+    padding: usize,
+}
+
+impl History {
+    pub fn feed(&mut self, mut bytes: &[u8]) -> Option<()> {
+        while !bytes.is_empty() {
+            if self.padding != 0 {
+                let n = bytes.len().min(self.padding);
+                self.padding -= n;
+                bytes = &bytes[n..];
+                continue;
+            }
+            if self.used < 36 {
+                let target =
+                    if self.used < 32 { &mut self.head[self.used..] } else { &mut self.operation[self.used - 32..] };
+                let n = target.len().min(bytes.len());
+                target[..n].copy_from_slice(&bytes[..n]);
+                self.used += n;
+                bytes = &bytes[n..];
+                continue;
+            }
+            let Some(end) = bytes.iter().position(|&b| b == 0) else {
+                self.used = self.used.checked_add(bytes.len())?;
+                break;
+            };
+            self.padding = (self.used + end + 1).wrapping_neg() & 7;
+            self.used = 0;
+            bytes = &bytes[end + 1..];
+            let head = self.head;
+            match u32::from_le_bytes(self.operation) {
+                0 => self.runs.clear(), // /clear retains the preceding history
+                1 => {
+                    self.runs.insert((head[8..16].try_into().ok()?, head[16..32].try_into().ok()?));
+                }
+                // Input objects (3) and PGUPDATE optimization reports (4)
+                // carry no run identity and leave previously merged counts intact.
+                3 | 4 if head[8..32] == [0; 24] => {}
+                _ => return None,
+            }
+        }
+        Some(())
+    }
+
+    pub fn finish(self) -> Option<HashSet<Run>> {
+        (self.used == 0 && self.padding == 0).then_some(self.runs)
+    }
+}
+
+pub fn merged_runs(bytes: &[u8]) -> Option<HashSet<Run>> {
+    let mut history = History::default();
+    history.feed(bytes)?;
+    history.finish()
 }
 
 #[cfg(test)]
@@ -37,6 +106,20 @@ mod tests {
         data[32..36].copy_from_slice(&kind.to_le_bytes());
         data[36..36 + text.len()].copy_from_slice(text.as_bytes());
         data
+    }
+
+    #[test]
+    fn handles_large_and_fragmented_history() {
+        let run = ([1; 8], [3; 16]);
+        let mut bytes = record(4, Run::default(), &"x".repeat(1 << 20));
+        bytes.extend(record(1, run, "app!1.pgc"));
+        for size in [7, 513, 65536] {
+            let mut history = History::default();
+            for chunk in bytes.chunks(size) {
+                history.feed(chunk).unwrap();
+            }
+            assert_eq!(history.finish(), Some(HashSet::from([run])));
+        }
     }
 
     #[test]

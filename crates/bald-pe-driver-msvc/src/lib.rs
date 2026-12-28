@@ -153,7 +153,7 @@ fn generate<'a>(
             let omit_types = !pe.debug && pe.msvc_ltcg_out.is_none();
             graph.automatic(!pe.no_default_libraries, omit_types);
             if let Some((profile, database)) = &direct_profile {
-                ensure!(matches!(machine, X64 | X86 | ARM64), "unsupported MSVC PGO machine");
+                ensure!(matches!(machine, X64 | X86 | ARM64 | 0xa641), "unsupported MSVC PGO machine");
                 let path = std::path::absolute(database)?;
                 let check = |other: &Path| bald_c2_driver::profile::check_path(&path, other);
                 check(request.output())?;
@@ -225,6 +225,7 @@ fn generate<'a>(
                 X64 => "/machine:x64",
                 X86 => "/machine:x86",
                 ARM64 => "/machine:arm64",
+                0xa641 => "/machine:arm64ec",
                 _ => bail!("unsupported MSVC LTCG machine {machine:#x}"),
             },
             "/incremental:no",
@@ -321,13 +322,7 @@ fn generate<'a>(
         files.push('\n');
     }
     ensure!(index.is_empty(), "trailing /GL symbol index records");
-    // Only stage prior state after merging new execution counts.
-    let restore = direct && link.is_none() && incremental;
-    let inlinees = if restore && let Some(state) = &mut state {
-        state.restore(work.path(), pe.debug || pe.msvc_ltcg_out.is_some())?
-    } else {
-        None
-    };
+    let mut inlinees = None;
     let mut prepared = Prepared { direct, ..Prepared::default() };
     let (generated, mut selected, log, owners) = if let Some(graph) = manifest {
         let mut resolver = libraries::Search {
@@ -355,7 +350,25 @@ fn generate<'a>(
         } else if pe.msvc_ltcg_status && link.is_none() {
             Mode::Status.apply(&mut manifest)?;
         }
-        let mut result = bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut resolver, phase)?;
+        let enabled =
+            link.is_none() && one_shot && !pe.msvc_cache_disabled && (incremental || resolver.profile_cache.is_some());
+        let mut session = bald_c2_toolset::replay::Session::start(&mut resolver, request.output(), enabled, &manifest);
+        let key = session.key();
+        if link.is_none()
+            && incremental
+            && let Some(state) = &mut session.resolver.state
+        {
+            inlinees = state.restore(work.path(), pe.debug || pe.msvc_ltcg_out.is_some(), key)?;
+            if state.staged() {
+                phase("pe-c2-stage");
+            }
+        }
+        let mut result = if let Some(hit) = session.hit(phase)? {
+            hit
+        } else {
+            bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut session, phase)?
+        };
+        session.save(request.output());
         if let Some(cache) = resolver.profile_cache {
             cache.finish_with_owners(&mut result.object, &mut result.owners)?;
         }
@@ -375,8 +388,8 @@ fn generate<'a>(
                     format!("converting {}", paths.join(", "))
                 })?;
                 for object in &objects {
-                    let actual = bald_pe_library_machine::coff_data_machine(object);
-                    ensure!(actual == Some(machine), "invalid converted COFF");
+                    let at = if bald_coff_archive::is_bigobj(object) { 6 } else { 0 };
+                    ensure!(object[at..].starts_with(&machine.to_le_bytes()), "invalid converted COFF");
                 }
                 Ok(objects)
             })?;
@@ -414,7 +427,14 @@ fn generate<'a>(
         };
         ensure!(output.status.success(), "MSVC LTCG failed ({}): {}", output.status, detail());
         let object = match fs::read(work.path().join("generated.iobj")) {
-            Ok(bytes) => Some(bytes),
+            Ok(mut bytes) => {
+                // LINK labels EC code ARM64. Restore its EC identity before building the hybrid code map.
+                let at = if bald_coff_archive::is_bigobj(&bytes) { 6 } else { 0 };
+                if machine == 0xa641 && bytes.get(at..at + 2) == Some(&ARM64.to_le_bytes()) {
+                    bytes[at..at + 2].copy_from_slice(&machine.to_le_bytes());
+                }
+                Some(bytes)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && !eager => None,
             Err(e) => return Err(e).with_context(|| format!("MSVC LTCG did not produce generated.iobj: {}", detail())),
         };
@@ -426,11 +446,8 @@ fn generate<'a>(
     let generated = cached.or(generated);
     ensure!(pe.msvc_profile.is_none() || generated.is_some(), "profile-guided MSVC LTCG selected no /GL code");
     if let Some(bytes) = &generated {
-        ensure!(
-            bytes.starts_with(&machine.to_le_bytes())
-                || (bald_coff_archive::is_bigobj(bytes) && bytes[6..8] == machine.to_le_bytes()),
-            "invalid MSVC LTCG output"
-        );
+        let at = if bald_coff_archive::is_bigobj(bytes) { 6 } else { 0 };
+        ensure!(bytes[at..].starts_with(&machine.to_le_bytes()), "invalid MSVC LTCG output");
     } else {
         ensure!(!eager || pe.msvc_ltcg_off, "MSVC LTCG did not produce generated.iobj");
     }

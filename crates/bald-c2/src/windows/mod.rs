@@ -446,6 +446,9 @@ pub(super) fn generate(
         return Ok(super::Generated { selection: Vec::new(), object: None, owners: Vec::new() });
     }
     job.fingerprint = bald_c2_symbols::reuse::Fingerprint::start(&inputs, version, &dll, manifest);
+    if resolver.transcript().is_some() {
+        job.fingerprint.record();
+    }
     let mut graph = Graph::new(&inputs, minor < 36)?;
     let mut start = 0;
     loop {

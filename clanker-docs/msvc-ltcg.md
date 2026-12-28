@@ -43,6 +43,11 @@ or x64 output. Compiler file versions are checked separately for each
 host. Even for the same ARM64 output and toolset, changing the compiler
 host triggers a fresh incremental build.
 
+The ARM64 compiler also accepts `/arm64EC /GL` with C2 **19.44.35230.0**
+and **19.52.37032.0** on both hosts. Use `/machine:arm64ec` at link
+time and select the ARM64 CRT and SDK libraries with EC indexes.
+The compiler's profile database identifies this target as ARM64X.
+
 VS 2017 C2 19.16.27054.0 rejected the generator interface. Use the LINK
 backend with its matching toolset instead. Keep the toolset's
 `mspdbcore.dll` beside C2. VS 2026 requires it at startup. Earlier toolsets
@@ -258,6 +263,22 @@ Bald always reruns native linking. A native code edit can therefore change
 the image while reusing the same compiler output. The check uses file
 contents and covers libraries found through directives, even if their
 timestamps are unchanged.
+
+For native Windows command-line links with caching enabled, Bald saves
+the selection and the sequence of library requests in a checksummed
+`.c2sel` file beside the object cache. It verifies the compiler version,
+manifest, selected IR and compiler PDBs again. Before each request, the
+hash of the preceding inputs must match. Each answer comes from the
+current library search and enters the hash for the next check. A late
+miss passes the answers already obtained to normal C2 selection so
+directives are applied once. A missing or damaged file also falls back
+to normal selection. Keep this cache in a trusted directory.
+
+With `/time`, `pe-c2-replay` reports reuse before C2 initialization.
+On this path Bald still reads and verifies both incremental files but
+skips writing the private copies. `pe-c2-stage` records those writes
+when the compiler needs prior state. A changed profile still invalidates
+reuse even when the selection matches.
 
 The automatic BC26 backend asks the driver to compare this fingerprint
 with a single `K` request. A hit reuses the driver's checked bytes and
@@ -560,7 +581,9 @@ Direct C2 training adds a compact `/pogo/linkinfo` record to the PGD.
 It identifies Bald and records the command-line input names and MSVC
 switches. Keep their spelling consistent across links. LINK checks options
 such as `/OPT:REF`, and legacy `/LTCG:PGOPTIMIZE` also checks input names.
-Before merging counts, Bald's CLI checks the version 2 training record
+Retraining replaces a stale record in the same stream and leaves an
+identical one alone. Before merging counts, both the command-line and
+embedded PE linkers check the version 2 training record
 for newly supplied link options such as `/OPT`, `/INCLUDE` and `/ENTRY`
 (LNK1268). Legacy PGOPTIMIZE also checks input names (LNK1269).
 Ordinary profile use and PGUPDATE allow renamed objects. Databases
@@ -586,8 +609,12 @@ compares the embedded run time and GUID with the merge records in PGD
 stream 12 since the last `pgomgr /clear`. Replacing a file with fresh counts
 under the same name still triggers a merge. Bald streams the directory,
 opening one count file at a time regardless of the number of unrelated
-files. Unknown formats, read errors and histories larger than 1 MiB or
-split across more than 64 extents fall back to `pgomgr.exe`. Bald still rejects an untrained database.
+files. A valid numbered count with another program's stem and a different
+database signature can stay in the directory without starting the merger.
+A matching signature still requires a history check even after a rename.
+Bald reads history in chunks of at most 64 KiB across arbitrary MSF
+extents. Unknown formats, ambiguous signatures and read errors fall back
+to `pgomgr.exe`. Bald still rejects an untrained database.
 
 Bald reads the MSF directory and the 288-byte profile header in stream 6.
 Training always runs C2 and reads the stream 9 counter table directly

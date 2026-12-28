@@ -756,7 +756,7 @@ fn run(
             backend.link(
                 par,
                 LinkRequest {
-                    command_line: one_shot.then_some(argv),
+                    command_line: (one_shot || parsed.pe.msvc_profile.is_some()).then_some(argv),
                     input_context: &input_context,
                     diagnostics: &diagnostics,
                     output_transaction: &output_transaction,

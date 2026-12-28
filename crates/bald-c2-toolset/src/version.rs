@@ -1,5 +1,8 @@
 //! Known compiler builds for the private MSVC symbol and code generation interfaces.
 pub fn host_x64(version: [u16; 4], machine: u16) -> bool {
+    if machine == 0xa641 {
+        return host_arm64(version, machine);
+    }
     let [major, minor, build, revision] = version;
     if major != 19 {
         return false;
@@ -35,7 +38,7 @@ pub fn host_x64(version: [u16; 4], machine: u16) -> bool {
 /// Hostarm64 uses its own compiler binaries. A matching Hostx64
 /// version number alone says nothing about this interface.
 pub fn host_arm64(version: [u16; 4], machine: u16) -> bool {
-    machine == 0xaa64 && matches!(version, [19, 44, 35230, 0] | [19, 52, 37032, 0])
+    matches!(machine, 0xaa64 | 0xa641) && matches!(version, [19, 44, 35230, 0] | [19, 52, 37032, 0])
 }
 
 /// Built-in versions run directly. An unlisted patch is eligible only
@@ -49,6 +52,8 @@ pub(crate) fn verify(version: [u16; 4], machine: u16, arm_host: bool, pin: Optio
         (false, 0x14c) => "x86",
         (false, 0xaa64) => "arm64",
         (true, 0xaa64) => "arm64-native",
+        (false, 0xa641) => "arm64ec",
+        (true, 0xa641) => "arm64ec-native",
         _ => anyhow::bail!("unsupported /GL host and target"),
     };
     anyhow::ensure!(a == 19 && b >= 29, "unsupported MSVC c2.dll {a}.{b}.{c}.{d} for machine 0x{machine:04x}");
@@ -76,6 +81,8 @@ mod tests {
             (false, 0x14c, "x86", "x86-19.44.35230.2"),
             (false, 0xaa64, "arm64", "arm64-19.44.35230.2"),
             (true, 0xaa64, "arm64-native", "arm64-native-19.44.35230.2"),
+            (false, 0xa641, "arm64ec", "arm64ec-19.44.35230.2"),
+            (true, 0xa641, "arm64ec-native", "arm64ec-native-19.44.35230.2"),
         ];
         for (arm, target, platform, pin) in cases {
             let err = verify(version, target, arm, None).unwrap_err();
@@ -101,6 +108,8 @@ mod tests {
     fn native_arm64_has_its_own_target_and_version_checks() {
         for version in [[19, 44, 35230, 0], [19, 52, 37032, 0]] {
             assert!(host_arm64(version, 0xaa64));
+            assert!(host_arm64(version, 0xa641));
+            assert!(host_x64(version, 0xa641));
             assert!(!host_arm64(version, 0x8664));
             assert!(!host_arm64(version, 0x14c));
         }

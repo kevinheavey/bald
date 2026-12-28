@@ -29,6 +29,7 @@ fn embedded_ltcg() {
     let worker = host.with_file_name("bald-pe.exe");
     assert!(worker.is_file(), "set BALD_TEST_PE_EXE to the matching bald-pe.exe");
     cache_hits_and_failed_selections_release_all_gl_inputs();
+    embedded_training_arguments();
     repeated_edits(&worker);
 }
 
@@ -174,4 +175,33 @@ fn repeated_edits(worker: &std::path::Path) {
             assert!(end.saturating_sub(baseline) < 96, "{mode} leaked handles: {baseline} -> {end}");
         }
     }
+}
+
+fn embedded_training_arguments() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("app.c"), "int main(void) { return 0; }").unwrap();
+    assert!(
+        Command::new("cl.exe")
+            .current_dir(dir)
+            .args(["/nologo", "/GL", "/O2", "/c", "app.c"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let options = LinkOptions::default().with_program("lld-link");
+    let exe = dir.join("app.exe");
+    let out = format!("/out:{}", exe.display());
+    let obj = dir.join("app.obj");
+    let build = |mode, opt| {
+        let args = ["/nologo", "/ltcg", mode, opt, &out];
+        link(args.iter().map(std::ffi::OsStr::new).chain([obj.as_os_str()]), &options)
+    };
+    build("/genprofile", "/opt:ref").unwrap();
+    build("/genprofile", "/opt:noref").unwrap();
+    assert!(Command::new(&exe).current_dir(dir).status().unwrap().success());
+    let error = build("/useprofile", "/opt:ref").unwrap_err();
+    assert!(error.to_string().contains("LNK1268"), "{error}");
+    build("/useprofile", "/opt:noref").unwrap();
+    assert!(Command::new(&exe).current_dir(dir).status().unwrap().success());
 }

@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/msvc-pgo.yml'
       - 'scripts/ci/msvc-profile.py'
+      - 'scripts/ci/msvc-arm64ec.py'
       - 'scripts/ci/msvc-profile-ninja.py'
       - 'scripts/ci/msvc_profile_tools.py'
       - 'scripts/msvc_ltcg_bench.py'
@@ -49,6 +50,8 @@ jobs:
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
       - run: cargo build --locked -p bald-pe --no-default-features
+      - name: Check ARM64EC LTCG with the hybrid CRT
+        run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe
       - name: Check profile options, exception handling and legacy LTCG modes
         run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
       - name: Check full and incremental PGO on Ninja

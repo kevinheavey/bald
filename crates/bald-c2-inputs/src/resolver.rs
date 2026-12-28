@@ -49,6 +49,9 @@ pub struct Originals<'a> {
 }
 
 pub trait Resolver {
+    fn transcript(&mut self) -> Option<&mut Vec<u8>> {
+        None
+    }
     fn originals(&self) -> Option<Originals<'_>>;
     fn stage_companion(&mut self, dir: &Path) -> Result<()>;
     fn libraries(&mut self, directives: &[u8]) -> Result<Vec<u8>>;

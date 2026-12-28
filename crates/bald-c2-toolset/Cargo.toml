@@ -12,12 +12,13 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-c2-inputs.workspace = true
+bald-c2-symbols.workspace = true
+bald-default-cache.workspace = true
+twox-hash = { workspace = true, features = ["alloc"] }
+tempfile.workspace = true
 anyhow.workspace = true
 bald-env.workspace = true
 
 [target.'cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
-bald-c2-inputs.workspace = true
 memmap2.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true

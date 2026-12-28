@@ -3,6 +3,7 @@ use bald_ar::{ARCHIVE_MAGIC, THIN_MAGIC};
 use bald_binary_read::FixedRecord;
 use bald_error::implementation::integer_context as int_context;
 use bstr::{BStr, BString, ByteSlice};
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 
 const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
@@ -842,4 +843,34 @@ fn parse_short_import_ref(body: &[u8]) -> Result<ShortImportRef<'_>> {
         bail!("short import member has an empty derived import name");
     }
     Ok(ShortImportRef { machine, dll, name, import_name, import_type, name_type, ordinal_or_hint })
+}
+
+/// Lazy symbol lookup for an archive in the ordered library search.
+pub struct IndexedLibrary<'a> {
+    pub slot: usize,
+    pub members: Members<'a>,
+    pub symbols: SymbolIndex<'a>,
+    pub owners: FxHashMap<&'a [u8], usize>,
+    pub sent: FxHashSet<u64>,
+}
+
+impl<'a> IndexedLibrary<'a> {
+    pub fn read(par: &bald_par::Par, slot: usize, data: &'a [u8]) -> Result<Self> {
+        let (mut symbols, _, members) = Archive::parse_index(par, data)?;
+        // Keep each member's names together without allocating a vector per
+        // member. The first linker member is normally already in this order.
+        if !symbols.is_sorted_by_key(|s| s.1) {
+            symbols.sort_by_key(|s| s.1);
+        }
+        let mut first = 0;
+        let mut owners = FxHashMap::default();
+        owners.reserve(symbols.len());
+        for (i, &(name, offset)) in symbols.iter().enumerate() {
+            if symbols[first].1 != offset {
+                first = i;
+            }
+            owners.entry(name).or_insert(first);
+        }
+        Ok(Self { slot, members, symbols, owners, sent: FxHashSet::default() })
+    }
 }

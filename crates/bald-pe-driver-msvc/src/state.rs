@@ -52,13 +52,18 @@ impl Outputs {
             .transpose()
     }
 
-    pub(super) fn restore(&mut self, dir: &Path, debug: bool) -> Result<Option<Inlinees>> {
+    pub(super) fn restore(&mut self, dir: &Path, debug: bool, key: Option<[u8; 16]>) -> Result<Option<Inlinees>> {
         if let Some(path) = &self.database
             && (self.profile.is_none() || self.object.is_file())
             && let Some((pair, mut object, mut database)) =
                 Trailer::read_profiled(&self.object, path, self.key, self.digest()?)
         {
             if database.len() < 24 {
+                return Ok(None);
+            }
+            if key == Some(pair.selection()) && pair.selection() != [0; 16] {
+                self.debug_database = debug.then_some(database);
+                self.candidate.offer(pair, object, false);
                 return Ok(None);
             }
             let inlinees = debug.then(|| Inlinees::prepare(&mut object)).flatten();
@@ -81,6 +86,10 @@ impl Outputs {
             return Ok(inlinees);
         }
         Ok(None)
+    }
+
+    pub(super) fn staged(&self) -> bool {
+        self.previous.is_some()
     }
 
     pub(super) fn publish(
@@ -176,7 +185,7 @@ mod tests {
         let restore = || {
             let mut state =
                 Outputs { object: object.clone(), database: Some(database.clone()), key, ..Outputs::default() };
-            state.restore(dir.path(), false).unwrap();
+            state.restore(dir.path(), false, None).unwrap();
             state
         };
         assert!(restore().candidate.replay().is_none());

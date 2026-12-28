@@ -24,6 +24,7 @@ fn compatible_header(header: &[u8; 24], version: [u16; 4]) -> bool {
 
 #[derive(Default)]
 pub struct Fingerprint {
+    trace: Option<Vec<u8>>,
     hash: Option<Box<XxHash3_128>>,
     servers: rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
 }
@@ -118,6 +119,10 @@ impl Fingerprint {
         Self { hash: Some(hash), ..Self::default() }
     }
 
+    pub fn record(&mut self) {
+        self.trace = Some(Vec::new());
+    }
+
     /// Hash the selected payload, not the enclosing archive. A type server
     /// or unknown producer introduces dependencies outside the IR file.
     pub fn module(&mut self, unit: &Unit, input: &[u8], type_server: bool) -> Result<()> {
@@ -129,6 +134,12 @@ impl Fingerprint {
             self.servers.clear();
             return Ok(());
         }
+        if let Some(trace) = &mut self.trace {
+            trace.push(b'G');
+            for word in [unit.input, unit.offset, unit.size] {
+                trace.extend_from_slice(&word.to_le_bytes());
+            }
+        }
         hash.write(b"G");
         hash.write(&unit.input.to_le_bytes());
         hash.write(&unit.offset.to_le_bytes());
@@ -138,6 +149,12 @@ impl Fingerprint {
 
     pub fn library(&mut self, request: &[u8], response: &[u8]) {
         if let Some(hash) = &mut self.hash {
+            if let Some(trace) = &mut self.trace {
+                trace.push(b'L');
+                trace.extend_from_slice(&hash.finish_128().to_le_bytes());
+                trace.extend_from_slice(&(request.len() as u64).to_le_bytes());
+                trace.extend_from_slice(request);
+            }
             field(hash, b'Q', request);
             field(hash, b'A', response);
         }
@@ -145,6 +162,10 @@ impl Fingerprint {
 
     pub fn lookup(&mut self, resolver: &mut dyn Resolver, graph: &Graph, gc: bool, selection: &[u8]) -> Result<bool> {
         let Some(mut hash) = self.hash.take() else { return Ok(false) };
+        if let Some(trace) = &mut self.trace {
+            trace.push(b'F');
+            trace.extend_from_slice(&hash.finish_128().to_le_bytes());
+        }
         hash.write(&[b'F', u8::from(gc), u8::from(graph.throwing_new)]);
         for name in &graph.external {
             field(&mut hash, b'E', name);
@@ -152,9 +173,60 @@ impl Fingerprint {
         field(&mut hash, b'S', selection);
         let mut request = [b'K'; 17];
         request[1..].copy_from_slice(&hash.finish_128().to_le_bytes());
+        if let Some(mut trace) = self.trace.take()
+            && let Some(output) = resolver.transcript()
+        {
+            trace.extend_from_slice(&request[1..]);
+            trace.extend_from_slice(selection);
+            *output = trace;
+        }
         let reply = resolver.libraries(&request)?;
         ensure!(matches!(reply.as_slice(), [0 | 1]), "invalid prior C2 object response");
         Ok(reply[0] == 1)
+    }
+}
+
+impl Fingerprint {
+    /// Recompute every input to selection, in order. Only issue a resolver
+    /// request once the prefix which produced it has been verified.
+    pub fn replay(
+        mut self,
+        version: [u16; 4],
+        mut trace: &[u8],
+        resolver: &mut dyn Resolver,
+        answers: &mut std::collections::VecDeque<(Vec<u8>, Result<Vec<u8>>)>,
+    ) -> Option<([u8; 16], Vec<u8>)> {
+        loop {
+            let tag = trace.split_off_first()?;
+            if *tag == b'G' {
+                let mut word = || Some(u32::from_le_bytes(trace.split_off(..4)?.try_into().ok()?));
+                let mut unit = Unit::default();
+                unit.input = word()?;
+                unit.offset = word()?;
+                unit.size = word()?;
+                let input = resolver.originals()?.bytes.get(unit.input as usize)?;
+                let server = unit.check_producer(input, version).ok()?;
+                self.module(&unit, input, server).ok()?;
+                continue;
+            }
+            if self.hash.as_ref()?.finish_128().to_le_bytes() != trace.split_off(..16)? {
+                return None;
+            }
+            match tag {
+                b'L' => {
+                    let len = u64::from_le_bytes(trace.split_off(..8)?.try_into().ok()?);
+                    let request = trace.split_off(..usize::try_from(len).ok()?)?;
+                    if !matches!(request.first(), Some(b'L' | b'P')) {
+                        return None;
+                    }
+                    let response = resolver.libraries(request);
+                    answers.push_back((request.to_vec(), response));
+                    self.library(request, answers.back()?.1.as_ref().ok()?);
+                }
+                b'F' => return Some((trace.split_off(..16)?.try_into().ok()?, trace.to_vec())),
+                _ => return None,
+            }
+        }
     }
 }
 
