@@ -27,21 +27,21 @@ private theorem field (same : Same (protectedByte b) b c) {pos n : Nat}
   apply List.map_congr_left
   intro j mem
   have lt := List.mem_range.mp mem
-  have eq := same.2 (pos+j) (inside _ (by omega) (by omega))
+  have eq := same.2 (pos+j) (inside _ (Nat.le_add_right ..) (Nat.add_lt_add_left lt _))
   have size := same.1
   unfold bytes
   by_cases h : pos+j < b.size
-  · have k : pos+j < c.size := by omega
+  · have k : pos+j < c.size := size ▸ h
     rw [dite_eq_left h,dite_eq_left k]
     rw [Array.getElem?_eq_getElem (show pos+j < b.data.size from h),
       Array.getElem?_eq_getElem (show pos+j < c.data.size from k)] at eq
     exact congrArg UInt8.toNat (Option.some.inj eq).symm
-  · rw [dite_eq_right h,dite_eq_right (show ¬pos+j < c.size by omega)]
+  · rw [dite_eq_right h,dite_eq_right (show ¬pos+j < c.size from size ▸ h)]
 
 attribute [local irreducible] number in
 theorem transfer (h : Headers b) (same : Same (protectedByte b) b c) : Headers c := by
   have elf (i n : Nat) (fits : i+n ≤ 64) : number c i n = number b i n :=
-    field same fun _ _ _ => .inl (by omega)
+    field same fun _ _ hi => .inl (Nat.lt_of_lt_of_le hi fits)
   have size := same.1.symm
   have stride := (of_decide_eq_true h.bounded).2.1
   have rows : loads c = loads b := by
@@ -50,13 +50,28 @@ theorem transfer (h : Headers b) (same : Same (protectedByte b) b c) : Headers c
     apply List.map_congr_left
     intro i mem
     have lt := List.mem_range.mp mem
-    have row (pos n : Nat) (lo : number b 32 8 + i*56 ≤ pos)
-        (hi : pos+n ≤ number b 32 8 + i*56 + 56) : number c pos n = number b pos n :=
-      field same fun _ _ _ => .inr (.inl ⟨by omega,by omega⟩)
+    let start := number b 32 8 + i*56
+    have bound : start + 56 ≤ number b 32 8 + 56 * number b 56 2 := by
+      unfold start
+      rw [Nat.add_assoc,← Nat.succ_mul,Nat.mul_comm i.succ]
+      exact Nat.add_le_add_left (Nat.mul_le_mul_left _ lt) _
+    have row (off n : Nat) (fits : off+n ≤ 56) :
+        number c (start+off) n = number b (start+off) n :=
+      field same fun _ lo hi => .inr (.inl (by
+        rw [Nat.add_assoc] at hi
+        exact ⟨Nat.le_trans (Nat.le_add_right ..) (Nat.le_trans (Nat.le_add_right ..) lo),
+          Nat.lt_of_lt_of_le hi (Nat.le_trans (Nat.add_le_add_left fits _) bound)⟩))
     simp only [readProgram,elf 32 8 (by decide),elf 54 2 (by decide),stride,header]
     congr 1
-    · congr 1 <;> apply row <;> omega
-    all_goals apply row <;> omega
+    · congr 1
+      · exact row 0 4 (by decide)
+      · exact row 8 8 (by decide)
+      · exact row 16 8 (by decide)
+      · exact row 32 8 (by decide)
+      · exact row 40 8 (by decide)
+    · exact row 4 4 (by decide)
+    · exact row 48 8 (by decide)
+    · exact row 24 8 (by decide)
   refine ⟨⟨?_,?_,?_,?_,?_,?_,?_⟩,size.symm ▸ h.size⟩
   · rw [elf 0 8 (by decide),h.magic]
   · rw [elf 18 2 (by decide),h.machine]
@@ -69,7 +84,7 @@ theorem transfer (h : Headers b) (same : Same (protectedByte b) b c) : Headers c
     · exact .inl absent
     by_cases extended : number b 60 2 = 0
     · rw [field same (pos := number b 40 8 + 32) (n := 8)
-        (fun _ lo hi => .inr (.inr ⟨absent,extended,lo,by omega⟩))]
+        (fun _ lo hi => .inr (.inr ⟨absent,extended,lo,hi⟩))]
       exact h.sections
     · simpa only [SectionsFit,ite_eq_right extended] using h.sections
   · rw [rows]

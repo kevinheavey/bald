@@ -13,8 +13,17 @@ theorem regular : Regular files src.files := by
   intro arg mem
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl | rfl
-  · exact ⟨_,_,first,a,rfl,rfl,by decide +kernel,read_a⟩
-  · exact ⟨_,_,second,b,rfl,rfl,by decide +kernel,read_b⟩
+  case' inl =>
+    refine ⟨_,_,first,a,rfl,rfl,?_,read_a⟩
+    unfold first
+  case' inr =>
+    refine ⟨_,_,second,b,rfl,rfl,?_,read_b⟩
+    unfold second
+  -- Read the header words without reducing the entire byte array.
+  all_goals
+    unfold SystemLink.Machine.ofFile Relr.Elf.Format.of Relr.Elf.Format.number Relr.Elf.number
+    rw [funext (SystemImport.word_bytes _)]
+    decide +kernel
 
 /-- The stage premises really hold together with a successful open. -/
 theorem twoObjects : SystemLink.Resolved.shareds inputs = [] ∧ 2 ≤ inputs.length := by
@@ -28,7 +37,11 @@ theorem rejectsDisguised :
     ¬ Regular {read := fun _ => some SystemImport.library} [.file "a.o" {}] := by
   intro reg
   have kind := (reg.header (path := "a.o") (b := SystemImport.library) ⟨⟨{},by simp⟩,rfl⟩).2
-  have dyn : (Relr.Elf.Format.of SystemImport.library).number SystemImport.library 16 2 = 3 := by decide +kernel
+  have dyn : (Relr.Elf.Format.of SystemImport.library).number SystemImport.library 16 2 = 3 := by
+    unfold SystemImport.library Relr.Elf.Format.number Relr.Elf.Format.of
+    unfold Relr.Elf.number
+    rw [funext (SystemImport.word_bytes _)]
+    decide
   rw [dyn] at kind
   contradiction
 

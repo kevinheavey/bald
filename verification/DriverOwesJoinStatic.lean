@@ -28,48 +28,49 @@ structure Contents (c : Case) : Prop where
 
 set_option maxHeartbeats 1500000
 
-theorem Layout.delivers {c : Case} (h : Layout c) : Delivers .layout c := by
+-- Check the name lookups once. The stage proofs below only reduce the
+-- stage tags, leaving the conditions themselves unevaluated.
+private theorem stages (c : Case) :
+    c.conditions.map (fun x => (owner x.1,x.2)) =
+      (owners.map Prod.snd).zip (c.conditions.map Prod.snd) := by
+  have names : (owners.map Prod.fst).map owner = owners.map Prod.snd := by decide +kernel
+  rw [← names,← every_condition c]
+  rfl
+
+private theorem deliver {stage : Stage} {c : Case}
+    (ok : ((((owners.map Prod.snd).zip (c.conditions.map Prod.snd)).filter
+      fun x => decide (x.1 = stage)).map Prod.snd).all id = true) :
+    Delivers stage c := by
+  rw [← stages c] at ok
   intro x mem own
-  simp only [Case.conditions,List.mem_cons,List.not_mem_nil,or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals first
-    | (exfalso; dsimp only at own; revert own; decide)
-    | exact h.listed
-    | exact h.apart
-    | exact h.required
-    | exact h.enters
-    | exact h.ranges
-    | exact h.walked
-    | exact Bool.and_eq_true_iff.mpr ⟨h.headers,h.stepped⟩
-    | exact h.pages
+  have m := List.mem_map_of_mem (f := fun y : String × Bool => (owner y.1,y.2)) mem
+  exact List.all_eq_true.mp ok _ (List.mem_map_of_mem (List.mem_filter.mpr ⟨m,decide_eq_true own⟩))
+
+theorem Layout.delivers {c : Case} (h : Layout c) : Delivers .layout c := by
+  apply deliver
+  change [c.listed,c.apart,c.required,c.enters,c.ranges,c.walked,c.headers && c.stepped,c.pages].all id = true
+  rw [h.listed,h.apart,h.required,h.enters,h.ranges,h.walked,h.headers,h.stepped,h.pages]
+  rfl
 
 theorem Contents.delivers {c : Case} {b : ByteArray} {a : Nat} (h : Contents c)
     (opened : File.open b c.places.startup = .ok c.file)
     (empty : c.places.startup = some (a,a)) : Delivers .contents c := by
   rw [empty] at opened
-  obtain ⟨_,tags,_,rows⟩ := StaticNoDynamic.startup opened
-  change c.view.tags = [] at tags
-  have entries : c.view.entries = [] := rows rfl
+  have read := StaticNoDynamic.startup opened
+  have tags : c.view.tags = [] := read.2.1
+  have entries : c.view.entries = [] := read.2.2.2 rfl
   have applied : c.applied = true := by simp [Case.applied,empty,entries]
   have words : (c.fillable && c.bindable && c.counted && c.answerable) = true := by
-    rw [Case.fillable,Case.bindable,Case.counted,Case.answerable,tags,entries]
-    simp
-  intro x mem own
-  simp only [Case.conditions,List.mem_cons,List.not_mem_nil,or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals first
-    | (exfalso; dsimp only at own; revert own; decide)
-    | exact h.sections
-    | exact h.routines
-    | exact h.edges
-    | exact applied
-    | exact words
-    | exact h.slots
-    | exact h.featured
-    | exact h.resolvers
-    | exact h.guarded
+    unfold Case.fillable Case.bindable Case.counted Case.answerable
+    rw [tags,entries]
+    change (true && (true && ((!c.loaded || c.view.eager) || true)) && true && true) = true
+    rw [Bool.or_true]
+    rfl
+  apply deliver
+  change [c.sections,c.routines,c.edges,c.applied,
+    c.fillable && c.bindable && c.counted && c.answerable,c.slots,c.featured,c.resolvers,c.guarded].all id = true
+  rw [h.sections,h.routines,h.edges,applied,words,h.slots,h.featured,h.resolvers,h.guarded]
+  rfl
 
 theorem unwinding {c : Case} (disabled : c.options.frameHeader = false)
     (absent : (c.present.all fun x => !SystemLink.Frames.named (c.data x.1)) = true) :
@@ -83,11 +84,10 @@ theorem unwinding {c : Case} (disabled : c.options.frameHeader = false)
     rw [List.all_eq_true]
     intro x mem
     exact Bool.or_eq_true_iff.mpr (.inl (all x mem))
-  intro x mem own
-  simp only [Case.conditions,List.mem_cons,List.not_mem_nil,or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals first | exact ok | (exfalso; dsimp only at own; revert own; decide)
+  apply deliver
+  change [c.unwinds].all id = true
+  rw [ok]
+  rfl
 
 /-- Check only section names, sizes and paired constructor boundaries. -/
 def noArrays (c : Case) : Bool :=
