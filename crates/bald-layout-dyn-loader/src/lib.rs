@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_dso_definitions::name_hash;
+use bald_dso_definitions::Definitions;
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_input_types::{DsoId, GlobalId};
 use bald_resolve_types::Resolution;
@@ -62,8 +62,8 @@ pub fn loader_scope(
 
 /// Some DSO in `providers` defines `name`.
 pub fn defined_by<'a>(dsos: &[SharedObject], providers: impl IntoIterator<Item = &'a DsoId>, name: &[u8]) -> bool {
-    let hash = name_hash(name);
-    providers.into_iter().any(|provider| dsos[provider.index()].defs.contains_key_hashed(name, hash))
+    let defines = Definitions::provides(name);
+    providers.into_iter().any(|provider| defines(&dsos[provider.index()].defs))
 }
 
 /// The first DSO of each identity that the link uses.

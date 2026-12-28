@@ -104,7 +104,7 @@ theorem get_ok {content} (cells : Cells σ content) (d : Definitions (σ := σ))
     | some g =>
       obtain ⟨table,none_,hash,hashes,covers⟩ := parsed.table g has
       obtain ⟨r,run,isR⟩ := find_exact s.lookup g has table hash hashes text
-      rw [scans_agree s.lookup g hash covers,← named_resolve parsed.ended none_ clean] at isR
+      rw [parts_resolve s.lookup none_,scans_agree s.lookup g hash covers,← named_resolve parsed.ended none_ clean] at isR
       refine (Straight.pass (hashes text) _).trans ((Straight.pass run _).trans ?_)
       rw [← isR]
       cases r with

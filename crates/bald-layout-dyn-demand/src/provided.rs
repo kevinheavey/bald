@@ -1,6 +1,6 @@
 //! What the kept libraries define, and which demands that settles.
 use crate::DemandState;
-use bald_dso_definitions::{DsoSym, name_hash};
+use bald_dso_definitions::{Definitions, DsoSym};
 use bald_dynamic::SharedObject;
 use bald_input_types::DsoId;
 use bald_name_table::KeyedSet;
@@ -80,8 +80,8 @@ impl<'link> DemandState<'link> {
     pub fn is_provided(&self, dsos: &[SharedObject], name: &[u8]) -> bool {
         self.provided.names.as_ref().map_or_else(
             || {
-                let hash = name_hash(name);
-                self.used_dsos.iter().any(|id| dsos[id.index()].defs.contains_key_hashed(name, hash))
+                let defines = Definitions::provides(name);
+                self.used_dsos.iter().any(|id| defines(&dsos[id.index()].defs))
             },
             |names| names.contains(name),
         )
