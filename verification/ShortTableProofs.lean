@@ -97,15 +97,14 @@ theorem tabled_family (src : Sources x c common) {name : String} (hf : name ∈ 
   have called : (x.at_ (o,s)).name = ascii (origin_ c (o,s)).name := (src.at_ (q := (o,s)) lo ls).name.symm
   have out := family_output hf called is
   have names := (member_parts is).2.2.2
-  rw [called] at names
+  rw [called,family_known name hf,Bool.true_and] at names
   unfold Case.tabled
   generalize (origin_ c (o,s)) = d at *
   simp only [List.mem_cons,List.not_mem_nil,or_false] at hf
   have starts : ∀ {f : String}, (ascii d.name == ascii f || (ascii f ++ [46]).isPrefixOf (ascii d.name)) = true → d.name = f ∨ d.name.startsWith (f++".") = true := by
     intro f yes
-    rcases Bool.or_eq_true_iff.mp yes with e | e
-    · exact .inl (ascii_inj (beq_iff_eq.mp e))
-    · exact .inr (prefix_ascii (by rw [ascii_append]; exact e))
+    rw [← isNamed_ascii] at yes
+    exact (Bool.or_eq_true_iff.mp yes).imp_left beq_iff_eq.mp
   have short : ∀ {f : String}, d.name = f ∨ d.name.startsWith (f++".") = true → d.name.startsWith f = true := by
     rintro f (e | e)
     · rw [e,String.startsWith_string_iff]; exact List.prefix_rfl
@@ -113,14 +112,14 @@ theorem tabled_family (src : Sources x c common) {name : String} (hf : name ∈ 
       rw [String.toList_append] at e
       exact (List.prefix_append _ _).trans e
   rcases hf with rfl | rfl | rfl
-  · rw [show families.contains (ascii ".init_array") = true by decide,show older (ascii ".init_array") = some (ascii ".ctors") by decide,Bool.true_and,Option.any_some] at names
+  · rw [show older (ascii ".init_array") = some (ascii ".ctors") by rfl,Option.any_some] at names
     unfold SystemLink.Live.implicit
     rcases Bool.or_eq_true_iff.mp names with e | e
     · simp [short (starts e)]
     · rcases starts e with e | e
       · simp [e]
       · rw [show ".ctors"++"." = ".ctors." by decide] at e; simp [e]
-  · rw [show families.contains (ascii ".fini_array") = true by decide,show older (ascii ".fini_array") = some (ascii ".dtors") by decide,Bool.true_and,Option.any_some] at names
+  · rw [show older (ascii ".fini_array") = some (ascii ".dtors") by rfl,Option.any_some] at names
     unfold SystemLink.Live.implicit
     rcases Bool.or_eq_true_iff.mp names with e | e
     · simp [short (starts e)]
@@ -267,9 +266,9 @@ theorem family_there (src : Sources x c common) (k : Checked c) (same : Same x c
   obtain ⟨f,t1,t2,mem,names⟩ : ∃ f t1 t2, (f,t1,t2) ∈ Case.arrays ∧ "."++f = name ∧ s!"__{f}_start" = start ∧ s!"__{f}_end" = stop := by
     simp only [List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at which
     rcases which with ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩ | ⟨rfl,rfl,rfl⟩
-    · exact ⟨"preinit_array",32,33,by decide,by decide,by decide,by decide⟩
-    · exact ⟨"init_array",25,27,by decide,by decide,by decide,by decide⟩
-    · exact ⟨"fini_array",26,28,by decide,by decide,by decide,by decide⟩
+    · exact ⟨"preinit_array",32,33,by decide,rfl,rfl,rfl⟩
+    · exact ⟨"init_array",25,27,by decide,rfl,rfl,rfl⟩
+    · exact ⟨"fini_array",26,28,by decide,rfl,rfl,rfl⟩
   obtain ⟨n0,n1,n2⟩ := names
   -- Both ends have an address.
   have both : c.places.edge.contains start = c.places.edge.contains stop := by
