@@ -27,8 +27,8 @@ def carry (α : Type) (ctor : List Op) (population prepare finish : List Nat) :
   guard (dst == "_812" || dst == "_805")
   guard (population.contains 491 && population.contains 496 && population.contains 521)
   let v := alloc.vec.Vec.new α
-  guard (prepare.contains 791 && !prepare.contains 800 && prepare.contains 812 &&
-    prepare.contains 815 && prepare.contains 816 && prepare.contains 821 && prepare.contains 822)
+  guard (prepare.contains 796 && !prepare.contains 805 && prepare.contains 817 &&
+    prepare.contains 820 && prepare.contains 821 && prepare.contains 826 && prepare.contains 827)
   guard (finish.contains 1 && finish.contains 350 && finish.contains 351 &&
     finish.contains 431 && finish.contains 434)
   return alloc.vec.Vec.deref v
@@ -68,18 +68,18 @@ def names (α : Type) : Option (Slice α) := do
   let _ ← walk fn_expandedRun.toList driverPick 5 6 0
   let _ ← walk fn_prepare.toList entryPick 107 77 0
   let _ ← walk fn_prepare.toList (fun _ => none) 112 6 107
-  let _ ← walk fn_prepare.toList objectStepPick 1042 5 112
-  let selectPath ← walk fn_prepare.toList noPluginPick 544 67 112
-  guard (selectPath.contains 535)
+  let _ ← walk fn_prepare.toList objectStepPick 1047 5 112
+  let selectPath ← walk fn_prepare.toList noPluginPick 549 67 112
+  guard (selectPath.contains 540)
   let _ ← walk fn_objects.toList (fun _ => none) 4 5 0
-  let before ← walk fn_prepare.toList defaultObjectsPick 716 78 544
-  guard (!before.contains 594)
-  let _ ← walk fn_prepare.toList countStepPick 938 4 716
+  let before ← walk fn_prepare.toList defaultObjectsPick 721 78 549
+  guard (!before.contains 599)
+  let _ ← walk fn_prepare.toList countStepPick 943 4 721
   let _ ← walk fn_direct.toList belowThresholdPick 3 3 0
-  let _ ← walk fn_prepare.toList materializePick 767 21 716
+  let _ ← walk fn_prepare.toList materializePick 772 21 721
   let _ ← walk fn_loaded.toList (fun _ => none) 6 7 0
   let pop ← walk fn_population.toList constructedPick 833 70 481
-  let prep ← walk fn_prepare.toList noReplacementPick 1114 57 767
+  let prep ← walk fn_prepare.toList noReplacementPick 1119 57 772
   let _ ← walk fn_early.toList earlyReturnPick 27 9 0
   let _ ← walk fn_defined.toList withoutSectionsPick 264 5 0
   let _ ← walk fn_record.toList withoutProvidesPick 382 7 0
@@ -108,7 +108,7 @@ theorem fromPreparation (α : Type) :
 
 -- A changed control edge to the metadata write cannot certify this source.
 #guard (carry Unit [.call "_812" "alloc::vec::{alloc::vec::Vec<T>}::new<bald_script_name::Name>()"]
-  constructedPCs (800 :: noReplacementPCs) (toOutputPCs ++ toMergePCs ++ toRequestPCs)).isNone
+  constructedPCs (805 :: noReplacementPCs) (toOutputPCs ++ toMergePCs ++ toRequestPCs)).isNone
 
 variable {σ τ : Type} [Foreign σ] [bald_elf_lto_diagnostics.Foreign τ]
 
