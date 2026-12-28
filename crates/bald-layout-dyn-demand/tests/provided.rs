@@ -77,3 +77,56 @@ fn demands_with_one_fx_hash_do_not_make_a_list() {
     names.iter().for_each(|name| state.dso_demand(name));
     assert_eq!(state.dso_undefined_generation, names.len());
 }
+
+/// Even an indirect library with no remaining definitions stays in the
+/// dependency order. A later one can still answer a demand.
+#[test]
+fn empty_indirect_libraries_stay_kept() {
+    let image = bald_test_support_elf_images::shared_image(0x11);
+    let storage = LinkStorage::new();
+    let names: [&[u8]; 5] = [b"a", b"b", b"c", b"d", b"e"];
+    let order = [3, 0, 4, 1, 2];
+    bald_test_support_par::par(|par| {
+        let one = SharedObject::parse(par, &storage, "l.so".into(), "l.so", &image, false).unwrap();
+        let symbol = *one.defs.get(b"f1").unwrap();
+        for mask in 0..1 << names.len() {
+            let dsos: Vec<_> = names
+                .iter()
+                .enumerate()
+                .map(|(i, &name)| {
+                    let mut defs = Map::default();
+                    if mask & (1 << i) != 0 {
+                        defs.insert(name, symbol);
+                    }
+                    let mut dso = one.with_defs(defs);
+                    dso.indirect = i != 0 && i != 1;
+                    dso
+                })
+                .collect();
+            // Gather after each possible prefix, or keep asking directly.
+            for gather in 0..=order.len() {
+                let mut state = DemandState::default();
+                for name in names {
+                    state.dso_demand(name);
+                }
+                for (step, &index) in order.iter().enumerate() {
+                    let prefix = &order[..=step];
+                    assert!(state.keep_library(par, &dsos, index));
+                    if step == gather {
+                        state.expect_asks(&dsos, usize::MAX);
+                    }
+                    state.dso_demand(names[index]);
+                    assert!(!state.keep_library(par, &dsos, index));
+                    assert_eq!(state.used_dsos.len(), prefix.len());
+                    assert!(state.kept.iter().all(|id| state.used_dsos.contains(id)));
+                    assert!(state.kept.iter().map(|id| id.index()).eq(prefix.iter().copied()));
+                    for name in names {
+                        let found = prefix.iter().any(|&i| dsos[i].defs.contains_key(name));
+                        assert_eq!(state.is_provided(&dsos, name), found);
+                        assert_eq!(state.unresolved.contains_key(name), !found);
+                    }
+                }
+            }
+        }
+    });
+}

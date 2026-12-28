@@ -4,6 +4,29 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Skip empty indirect libraries during demand checks (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+and [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+(`platforms/elf/core_select.ren`) both narrow the work to names that
+are still needed. Bald already limits the definitions of an indirect
+provider to the symbols the program references only weakly. This often
+leaves many providers with no definitions at all.
+
+After keeping the first such library, keep a separate list of the
+libraries to ask about each outstanding demand. Keep every library in
+the original dependency order, including empty ones. Their imports
+and dependencies still matter. Retain the existing threshold for
+switching to a name index because a stale hash table can give a
+different answer from a walk of the keys.
+
+On x86-64 Linux, 216 paired runs per application replayed prebuilt
+GCC and G++ link commands on CPUs 0–5, each with a fresh output and
+an empty cache. Against the parent, the geometric mean of paired
+times fell 2.9% for ffprobe and 2.5% for FFmpeg in GNU mode. Git
+and FeatherPad changed by less than 0.3%. All 13 LLD estimates were within 0.6%
+of the parent.
+
 ## Checking the dependencies named by a shared library (2026-12-28)
 
 [Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
