@@ -46,10 +46,17 @@ jobs:
           os.chdir(dir)
           Path('a.cpp').write_text('#include <string>\nint main(int argc,char **argv){std::string s(argv[0]);return argc<=0 || s.empty();}')
           sp.run(['cl','/nologo','/c','/GL','/O2','/EHsc','/MD','a.cpp'],check=True)
-          commands=r'''bu c2!CC2::XObjHandler10::CodeGen6 ".echo GEN; r rdx; .for (r @$t0=0; @$t0<@rdx && @$t0<50; r @$t0=@$t0+1) {du poi(@r8+8*@$t0)}; .echo END; g"
+          commands=r'''sxe ld:c2
+          g
+          .reload /f c2.dll
+          x c2!CC2::XObjHandler10::*Init*
+          bu c2!CC2::XObjHandler10::CodeGen6 ".echo GEN; r rdx; .for (r @$t0=0; @$t0<@rdx; r @$t0=@$t0+1) {du poi(@r8+8*@$t0)}; .echo END; g"
           g'''
           Path('check.txt').write_text(commands+'\n')
           for opt in ["/genprofile","/useprofile"]:
               p=sp.run([dbg,'-G','-y',r'srv*D:\symbols*https://msdl.microsoft.com/download/symbols','-cf','check.txt',shutil.which('link.exe'),'/nologo','/ltcg','/out:a.exe','a.obj',opt],capture_output=True,timeout=200)
-              print('COMMAND',opt,p.returncode,(p.stdout+p.stderr).decode(errors='replace')[-1900:])
-              if opt=='/genprofile':sp.run([dir/'a.exe'],check=True)
+              print('COMMAND',opt,p.returncode,(p.stdout+p.stderr).decode(errors='replace')[-7900:])
+              if opt=='/genprofile':
+                  if p.returncode:
+                      sp.run(['link','/nologo','a.obj','/ltcg','/genprofile','/out:a.exe'],check=True)
+                  sp.run([dir/'a.exe'],check=True)
