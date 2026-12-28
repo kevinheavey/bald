@@ -100,15 +100,19 @@ def lower (pe write tuning symbols deferred : String) : Option String := do
   guard (lto.map Prod.snd == ["Option<usize>", "Option<u8>", "Option<usize>", "Option<String>",
     "Vec<String>", "bool", "bool", "Option<PathBuf>", "Option<SaveTemps>", "bool",
     "Option<Box<ThinLto>>", "Option<Box<Profiles>>"])
-  let fields ← aggregate pe "PeArgs" 129
+  let fields ← aggregate pe "PeArgs" 130
   let allowed := ["Option<u64>", "Tuning", "Option<u16>", "HeaderArgs", "bool", "Option<bool>",
     "Selection", "Vec<(String, PathBuf)>", "Option<NonZero<u16>>", "Vec<BString>", "ManifestUac",
     "Vec<String>", "Option<&str>", "u8", "Option<Subsystem>", "ExtendedCharacteristics", "u32",
     "EmulationOptions", "Vec<PathBuf>", "FunctionPadding", "Option<PathBuf>", "(Option<bool>, Option<bool>)",
     "Vec<NamedCallGraphEdge>", "StdcallExports", "Option<String>", "Option<u32>"]
-  -- Both new MSVC options default to None, without constructing a profile.
+  -- The parser sets the cache flag later for --cache=0. At construction
+  -- it is false and the two optional profile settings are absent.
   let profile := ("msvc_profile", "Option<Result<Options, &str>>")
-  guard (fields[15]? == some profile && fields[16]? == some ("msvc_pgd", "Option<PathBuf>"))
+  guard (fields[15]? == some ("msvc_cache_disabled", "bool"))
+  guard (fields[16]? == some profile && fields[17]? == some ("msvc_pgd", "Option<PathBuf>"))
+  -- The neighboring library flag also defaults to false.
+  guard (fields[104]? == some ("no_default_libraries", "bool"))
   guard (fields.all fun f => f == profile || allowed.contains f.2)
   let names := fields.map Prod.fst
   guard (names.count "lld_link" == 1)
@@ -133,11 +137,14 @@ def check (dir : System.FilePath) : IO Unit := do
   let run := fun (xs : List String) => lower xs[0]! xs[1]! xs[2]! xs[3]! xs[4]!
   let some src := run files | throw (IO.userError "unsupported default")
   let edits : List (Nat × String × String) := [
-    (0,"_16 = <Option<Result<Options, &str>> as Default>", "_16 = <Option<bool> as Default>"),
-    (0,"msvc_pgd: move _17","msvc_pgd: move _16"),
-    (0,"lld_link: move _105","lld_link: move _106"),
-    (0,"_105 = <bool as Default>","_105 = <u8 as Default>"),
-    (0,"_105 = <bool as Default>::default() -> [return: bb105","_105 = <bool as Default>::default() -> [return: bb106"),
+    (0,"msvc_cache_disabled: move _16","msvc_cache_disabled: move _15"),
+    (0,"_16 = <bool as Default>","_16 = <u8 as Default>"),
+    (0,"no_default_libraries: move _105","native_msvc: move _105"),
+    (0,"_17 = <Option<Result<Options, &str>> as Default>", "_17 = <Option<bool> as Default>"),
+    (0,"msvc_pgd: move _18","msvc_pgd: move _17"),
+    (0,"lld_link: move _106","lld_link: move _105"),
+    (0,"_106 = <bool as Default>","_106 = <u8 as Default>"),
+    (0,"_106 = <bool as Default>::default() -> [return: bb106","_106 = <bool as Default>::default() -> [return: bb107"),
     (0,"_0 = entry::Request::Enabled","_0 = entry::Request::Omitted"),
     (1,"ExtendedCharacteristics(move _1)","ExtendedCharacteristics(const 1_u32)"),
     (2,"backend: move _5","backend: move _6"),
@@ -150,13 +157,13 @@ def check (dir : System.FilePath) : IO Unit := do
     if let some generated := run changed then
       if generated == src then throw (IO.userError s!"accepted {a}")
       -- A well-formed replacement can still fail the kernel proof.
-      if i != 0 || b != "_105 = <u8 as Default>" then throw (IO.userError s!"unexpected lowering {b}")
+      if i != 0 || b != "_106 = <u8 as Default>" then throw (IO.userError s!"unexpected lowering {b}")
       witnessed := true
       IO.FS.createDirAll (dir / "changed")
       IO.FS.writeFile (dir / "changed" / "DriverLaunchReadyMir.lean") generated
   unless witnessed do throw (IO.userError "missing changed bool control")
   IO.FS.writeFile (dir / "DriverLaunchReadyMir.lean") src
-  IO.println "Four defaults, 129 PE fields, ten MIR rejections and one changed bool for Lean"
+  IO.println "Four defaults, 130 PE fields, thirteen MIR rejections and one changed bool for Lean"
 
 end LaunchExtract
 
