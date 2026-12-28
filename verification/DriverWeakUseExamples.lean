@@ -17,12 +17,16 @@ def layout : LinkPlan.Layout := [⟨1,65656,120⟩]
 
 theorem live : sites (source true) (oracle (source true).input) = [site true] ∧
     covered (source true) layout = true ∧
-    covered (source false) layout = false ∧ covered (source true) [] = false := by cbv
+    covered (source false) layout = false ∧ covered (source true) [] = false := by
+  have kept (p : Bool) : sites (source p) (oracle (source p).input) = [site p] := by cbv
+  refine ⟨kept true,?_⟩
+  simp only [covered,covers,kept]
+  exact ⟨rfl,rfl,rfl⟩
 
 theorem emitted (p : LinkBinding.Policy) :
     ∃ f ∈ plan (source true) layout (LinkBinding.winner p (source true).input),
       f.target = 0 ∧ f.write = Relr.FileHistory.word 8 false 120 (2^64-1) := by
-  have empty : LinkResolve.surviving (source true).input = [] := by cbv
+  have empty : LinkResolve.surviving (source true).input = [] := rfl
   have absent : ∀ d ∈ LinkResolve.surviving (source true).input, d.key ≠ 0 := by simp [empty]
   exact (planned (a := site true) p layout absent (by rw [live.1]; simp) rfl rfl live.2.1).2.2
 

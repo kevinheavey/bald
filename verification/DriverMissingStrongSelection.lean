@@ -14,6 +14,23 @@ theorem informs : System.informed j1 o1 inputs = .ok o1 := by
   kernel_rfl
 attribute [local cbv_eval] Std.HashSet.contains_ofList Std.HashSet.isEmpty_emptyWithCapacity Std.HashSet.isEmpty_insert Std.HashMap.isEmpty_emptyWithCapacity Std.HashMap.isEmpty_insert
   Std.HashSet.contains_emptyWithCapacity Std.HashMap.getElem?_emptyWithCapacity
+
+-- Compare literal section and option prefixes without building byte arrays.
+private theorem prefixChars (s pat : String) :
+    s.startsWith pat = pat.toList.isPrefixOf s.toList := by
+  rw [Bool.eq_iff_iff,String.startsWith_string_iff,List.isPrefixOf_iff_prefix]
+attribute [local cbv_eval] prefixChars
+
+-- Avoid decoding each UTF-8 prefix again for unversioned names.
+reach aux from CoreLinkSplit in CoreLink.Split
+private theorem splitVersionChars (s : String) :
+    s.splitOn "@" = if '@' ∈ s.toList then String.splitOnAux s "@" 0 0 0 [] else [s] := by
+  rw [String.splitOn,ite_eq_right (by decide)]
+  split
+  · rfl
+  · exact aux s "@" '@' rfl (by decide) (by assumption) 0
+attribute [local cbv_eval] splitVersionChars
+
 evaluated supp : List SystemLink.Input := SystemLink.supplied o1 inputs
 evaluated settled : ResultOf (SystemLink.Fate × Std.HashMap String Nat) := SystemLink.settleNames o1 inputs
 noncomputable def fateOf : ResultOf (SystemLink.Fate × Std.HashMap String Nat) → SystemLink.Fate | .ok x => x.1 | .error _ => ⟨o1,SystemLink.Linkage.make default,none⟩
@@ -72,9 +89,35 @@ theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
   have := List.all_eq_true.mp none_ o mem
   simp [no] at this
 theorem hands : HandsFor inv files args j1 := by
+  -- The driver selects GNU defaults. Reuse the checked parse, then discharge
+  -- its additional flavor check on the resulting state.
+  have sel : inv.select args = .ok (⟨.bfd,false⟩,args) := by kernel_rfl
+  have style : (⟨.bfd,false⟩ : Invocation.Profile).style = .gnu := rfl
+  have expand : go (Command.expand .gnu 16 args) files = .ok words := by rw [go_is]; kernel_rfl
+  have expanded : (inv.expand args : Snapshot _).run files = .ok words := by
+    rw [← go_is,Invocation.expand,go_bind,go_lift,sel,ok_bind]
+    exact expand
+  have driver : (inv.interpret args : Snapshot _).run files = .ok stateOf := by
+    have parsedOk : go (Command.interpret args) files = .ok stateOf := by
+      rw [go_is,parsed_is]; rfl
+    rw [← go_is]
+    unfold inv at sel ⊢
+    simp only [Invocation.interpret,Command.interpret,go_bind,go_lift,sel,ok_bind,
+      style,expand,Bool.false_and,Bool.false_eq_true,ite_false] at parsedOk ⊢
+    generalize (Command.parse Command.defaults words >>= Command.State.finish) = result at parsedOk ⊢
+    cases result with
+    | error => cases parsedOk
+    | ok s =>
+      rw [ok_bind] at parsedOk ⊢
+      cases e : go (Command.absent s.separate) files <;> rw [e] at parsedOk
+      · cases parsedOk
+      · rw [ok_bind,go_pure] at parsedOk
+        cases Except.ok.inj parsedOk
+        simp only [show stateOf.job.given.contains "--flavor" = false from by kernel_rfl,
+          Bool.false_eq_true,ite_false,go_bind,e,ok_bind,go_pure]
   rw [← job_]
-  exact .intro (words := words) (s := stateOf) (by kernel_rfl) plugged
-    (by kernel_rfl) given (by kernel_rfl) ((Invocation.matches_iff _ _ _).mpr (by kernel_rfl))
+  exact .intro expanded plugged driver given (by kernel_rfl)
+    ((Invocation.matches_iff _ _ _).mpr (by kernel_rfl))
     (.inl (by rw [show stateOf.job.kind = .shared from by kernel_rfl]; decide))
 
 theorem asks : AsksSystemFor inv files args program :=

@@ -7,8 +7,10 @@ open SystemLink SystemLink.Meaning SystemLink.Stages
 set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
-attribute [local cbv_eval] Std.HashSet.ofArray_eq_ofList
+attribute [local cbv_eval] Std.HashSet.ofArray_eq_ofList Std.HashSet.contains_ofList
 attribute [local cbv_opaque] LinkReference.System.named
+reach prefixChars splitVersionChars from DriverMissingStrongSelection in DriverMissingStrong.Pair
+attribute [local cbv_eval] prefixChars splitVersionChars
 
 def report : Chosen where
   files := [("m.o",0),("b.o",0)]
@@ -16,6 +18,9 @@ def report : Chosen where
   homes := .ofList [("_start",.inside ("m.o",0) 1 0),("f",.inside ("b.o",0) 1 0),("v",.missing)]
   exports := .ofList [("_start",none),("f",none)]
   visibility := .ofList [("_start",0),("f",0)]
+
+def dataRef : Reloc := ⟨0,1,1,0,none,none⟩
+theorem uses : report.uses program = [(0,call),(0,load),(0,dataRef)] := by cbv
 
 theorem fits : report.Fits program := by
   apply List.all_eq_true.mp
@@ -31,10 +36,8 @@ theorem fits : report.Fits program := by
       simp [Std.HashSet.contains_iff_mem.mpr (Std.HashSet.mem_toList.mp hx)]
   unfold Chosen.conditions
   rw [same]
+  simp only [Chosen.moved,Chosen.used,Chosen.lost,uses]
   cbv
-
-def dataRef : Reloc := ⟨0,1,1,0,none,none⟩
-theorem uses : report.uses program = [(0,call),(0,load),(0,dataRef)] := by cbv
 
 def table : Table where
   globals := #[⟨"v",0,true,3,0⟩,⟨"f",1,false,3,0⟩,⟨"_start",1,false,0,0⟩]

@@ -23,12 +23,12 @@ theorem startAtom :
     (image.plan.atoms[0]!.file,image.plan.atoms[0]!.data.index) = (0,1) ∧
     image.plan.atoms[0]!.data.code = true ∧
     0 < image.plan.atoms[0]!.data.size := by
-  decide_cbv
+  decide +kernel
 
 theorem startPlacement :
     image.layout.atoms[0]? = some 0x401000 ∧
     places.base[(0,1)]? = image.layout.atoms[0]? := by
-  exact ⟨by decide_cbv,by decide_cbv⟩
+  exact ⟨by kernel_rfl,by decide_cbv⟩
 
 theorem startOpen : File.open own places.startup = .ok opened := by
   rw [← file_is,show places.startup = image.startup by decide_cbv]
@@ -41,9 +41,10 @@ theorem entryAgreement :
     case.program.link.place 0 = .inside 0 1 0 ∧
     Relr.Elf.number own 24 8 = 0x401000 ∧ opened.view.start = 0x401000 ∧
     case.enters = true := by
-  have num : Relr.Elf.number own 24 8 = 0x401000 := by rw [← file_is]; decide_cbv
+  have start : opened.view.start = 0x401000 := by kernel_rfl
+  have num := (DriverEntrySymbol.opened startOpen).2.symm.trans start
   have base := startPlacement.2.trans startPlacement.1
-  exact ⟨writes,startOpen,selectedStart.place,num,(DriverEntrySymbol.opened startOpen).2.trans num,
+  exact ⟨writes,startOpen,selectedStart.place,num,start,
     (placed selectedStart startOpen base).mpr num⟩
 
 /-- Keep the very same open file and change only the start section's base. -/
