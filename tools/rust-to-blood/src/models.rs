@@ -106,7 +106,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The condition under which a lookup finds something, and its place.
     pub fn mut_lookup(&mut self, e: ExprId) -> R<Option<(String, String)>> {
         if !self.is_mut_lookup(e) {
-            return Ok(None);
+            return if self.is_local_lookup(e) { self.local_lookup(e).map(Some) } else { Ok(None) };
         }
         let span = self.span(e);
         let (name, args) = self.lookup_call(e).unwrap();
@@ -1530,18 +1530,35 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let error = if result { Some(generic.type_at(1)) } else { None };
         let shown = if is_mut(output) || self.has_mut(output) { String::new() } else { self.tr.ty(output, span)? };
         let wants_mut = self.has_mut(output);
+        if matches!(method, "is_some" | "is_none")
+            && let lookup = self.borrowed_arg(args[0])
+            && (self.is_mut_lookup(lookup) || self.is_local_lookup(lookup))
+            && let Some((cond, _)) = self.mut_lookup(lookup)?
+        {
+            return Ok(Some(if method == "is_some" { cond } else { format!("!({cond})") }));
+        }
+        if method == "is_some_and"
+            && let Some(holds) = self.mut_is_some_and(args, span)?
+        {
+            return Ok(Some(holds));
+        }
+        if method == "map"
+            && let Some(mapped) = self.map_taken(args, output, span)?
+        {
+            return Ok(Some(mapped));
+        }
         // Methods on the place itself.
         match method {
             "take_if" => {
                 let place = self.mut_place(args[0])?;
                 let place = self.settled_place(&place)?;
                 let of = self.et(args[0]).peel_refs();
-                if !self.tr.is_copy(of) && self.tr.holds_view(of) {
-                    return no(span, "`take_if` of a value that holds a reference");
-                }
                 let shown = self.tr.ty(of, span)?;
                 let clo = self.closure_of(args[1])?;
                 let given = self.closure_sig(&clo, span)?.0[0];
+                if !self.tr.is_copy(of) && self.tr.holds_view(of) {
+                    return no(span, "`take_if` of a value that holds a reference");
+                }
                 let taken = self.temp("taken", &shown, ".None");
                 let item = self.fresh("item");
                 let keep = if self.tr.is_copy(of) { item.clone() } else { format!("move {item}") };

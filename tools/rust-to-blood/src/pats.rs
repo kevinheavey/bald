@@ -70,7 +70,7 @@ fn arm(pattern: &str, lines: Vec<String>, value: bool) -> String {
     }
 }
 
-type Arm<'a, 'tcx> = (&'a Pat<'tcx>, Option<ExprId>, ExprId);
+pub type Arm<'a, 'tcx> = (&'a Pat<'tcx>, Option<ExprId>, ExprId);
 
 impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Translate a pattern. Its variables become Blood names in `vars`.
@@ -347,6 +347,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::Let { expr, pat } => {
                 self.subject_is_mut(pat, *expr)
                     && !self.is_mut_lookup(*expr)
+                    && !self.is_local_lookup(*expr)
                     && !irrefutable(deref(pat, self.et(*expr)).0)
                     || self.moves(pat) && self.is_place(self.peel(*expr))
             }
@@ -571,6 +572,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return self.val(first.body);
         }
+        if self.is_mut_lookup(scrutinee) || self.is_local_lookup(scrutinee) {
+            let arms: Vec<_> = arms.iter().map(|&a| (&*thir[a].pattern, thir[a].guard, thir[a].body)).collect();
+            return self.match_lookup(scrutinee, &arms, discard, e);
+        }
         let mutable = arms.iter().any(|&a| self.subject_is_mut(&thir[a].pattern, scrutinee));
         // A `&mut` that no arm keeps is only read.
         let mutable = mutable
@@ -767,7 +772,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(format!("if {cond} {}{other}", braces(&lines)))
     }
 
-    fn guard(&mut self, guard: ExprId) -> R<String> {
+    pub fn guard(&mut self, guard: ExprId) -> R<String> {
         let (lines, text) = self.buffer(|cx| cx.cond(guard))?;
         match text {
             Some(text) if lines.is_empty() => Ok(if text.contains("||") { format!("({text})") } else { text }),
