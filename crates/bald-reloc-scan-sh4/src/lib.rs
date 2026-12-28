@@ -66,9 +66,9 @@ impl RelocScan for Sh4 {
             return Ok(None);
         }
         if !alloc {
-            // Debug data holds addresses and DTP offsets, nothing else.
+            // Metadata can also hold PC-relative words. None need loader relocations.
             return match rtype {
-                R_SH_NONE | R_SH_DIR32 | R_SH_TLS_LDO_32 => Ok(None),
+                R_SH_NONE | R_SH_DIR32 | R_SH_REL32 | R_SH_TLS_LDO_32 => Ok(None),
                 _ => Err(refuse(cx, rtype, "is not valid in a non-allocated section")),
             };
         }

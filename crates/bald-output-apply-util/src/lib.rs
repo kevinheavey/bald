@@ -165,9 +165,12 @@ pub fn discarded_field(
             259 | 262 => 2,
             _ => 4,
         },
+        Arch::Sh4 | Arch::Sh4Be => match rtype {
+            1 | 2 => 4, // R_SH_DIR32 and R_SH_REL32
+            _ => return Ok(false),
+        },
         Arch::Riscv64
         | Arch::Riscv32
-        | Arch::Sh4
         | Arch::Arm
         | Arch::S390x
         | Arch::LoongArch64
@@ -179,7 +182,6 @@ pub fn discarded_field(
         | Arch::ArmBe
         | Arch::Riscv64Be
         | Arch::Riscv32Be
-        | Arch::Sh4Be
         | Arch::Ppc32
         | Arch::Ppc64Be => return Ok(false),
     };
