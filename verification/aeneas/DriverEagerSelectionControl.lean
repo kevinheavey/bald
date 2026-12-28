@@ -86,7 +86,7 @@ def engineWrites : Trace :=
        [(.move "_12" .other)]⟩]),
    (1, [⟨"_14", .use (.copy "_9" .other)⟩,
      ⟨"_16", .other "&_4.expressions"⟩,
-     ⟨"_15", .construct "bald_resolve_extract::engine::select::{closure}<'6225, '6227, '6228, '6229, '6230, '6231, '6232, '6233, '6234, '6235, '6236, '6237, '6238, '6239, T>" none
+     ⟨"_15", .construct "bald_resolve_extract::engine::select::{closure}<'6278, '6280, '6281, '6282, '6283, '6284, '6285, '6286, '6287, '6288, '6289, '6290, '6291, '6292, T>" none
        [(.move "_16" .other)]⟩,
      ⟨"_13", .call "core::option::{core::option::Option<T>}::unwrap_or_else"
        [(.move "_14" .other), (.move "_15" .other)]⟩]),
@@ -100,7 +100,7 @@ def engineWrites : Trace :=
      ⟨"_28", .other "&_5"⟩,
      ⟨"_29", .other "&(*_13) with_metadata(read _13.metadata)"⟩,
      ⟨"_30", .other "&_10"⟩,
-     ⟨"_23", .construct "bald_resolve_extract::engine::select::{closure#1}<'6492, '6494, '6495, '6496, '6497, '6498, '6499, '6500, '6501, '6502, '6503, '6504, '6505, '6506, '6507, '6508, '6509, '6510, '6511, '6512, '6513, '6514, T>" none
+     ⟨"_23", .construct "bald_resolve_extract::engine::select::{closure#1}<'6545, '6547, '6548, '6549, '6550, '6551, '6552, '6553, '6554, '6555, '6556, '6557, '6558, '6559, '6560, '6561, '6562, '6563, '6564, '6565, '6566, '6567, T>" none
        [(.move "_24" .other), (.move "_25" .other), (.move "_26" .other), (.move "_27" .other), (.move "_28" .other), (.move "_29" .other), (.move "_30" .other)]⟩,
      ⟨"_19", .call "bald_resolve_extract_expressions::prepare"
        [(.move "_20" .other), (.move "_21" .other), (.move "_22" .other), (.move "_23" .other)]⟩]),
@@ -116,14 +116,14 @@ def engineWrites : Trace :=
    (8, [⟨"_38", .use (.copy "_4.expressions" .other)⟩,
      ⟨"_35", .call "core::option::{core::option::Option<T>}::or"
        [(.move "_36" .other), (.move "_38" .other)]⟩]),
-   (9, [⟨"_34", .construct "bald_resolve_extract_types::Roots<'6842>" none
+   (9, [⟨"_34", .construct "bald_resolve_extract_types::Roots<'6895>" none
        [(.copy "_4.excluded_libraries" .other), (.move "_35" .other), (.copy "_4.undefined" .other), (.copy "_4.definitions" .other), (.copy "_4.forced" .other), (.copy "_4.wrap" .other), (.copy "_4.lto" .other), (.copy "_4.ld_lld" .bool), (.copy "_4.record_load_order" .bool), (.copy "_4.keep_commons" .bool), (.copy "_4.skip_backward" .bool), (.copy "_4.skip_backward_from_dsos" .bool)]⟩,
      ⟨"_44", .other "&(*_3) with_metadata(read _3.metadata)"⟩,
      ⟨"_43", .call "core::slice::{[T]}::len"
        [(.move "_44" .other)]⟩]),
    (10, [⟨"_42", .call "core::convert::num::ptr_try_from_impls::{impl core::convert::TryFrom<usize, core::num::error::TryFromIntError> for u32}::try_from"
        [(.move "_43" .usize)]⟩]),
-   (11, [⟨"_45", .construct "bald_resolve_extract::engine::select::{closure#2}<'6847, '6849, '6850, '6851, '6852, '6853, '6854, '6855, '6856, '6857, '6858, T>" none []⟩,
+   (11, [⟨"_45", .construct "bald_resolve_extract::engine::select::{closure#2}<'6900, '6902, '6903, '6904, '6905, '6906, '6907, '6908, '6909, '6910, '6911, T>" none []⟩,
      ⟨"_41", .call "core::result::{core::result::Result<T, E>}::map_err"
        [(.move "_42" .other), (.move "_45" .other)]⟩]),
    (12, [⟨"_40", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch"
@@ -150,12 +150,12 @@ def engineWrites : Trace :=
      ⟨"_59", .call "core::slice::{[T]}::iter"
        [(.move "_60" .other)]⟩]),
    (21, [⟨"_58", .other "&two-phase-mut _59"⟩,
-     ⟨"_63", .construct "bald_resolve_extract::engine::select::{closure#3}<'7090, '7092, '7093, '7094, '7095, '7096, '7097, '7098, '7099, '7100, '7101, '7102, T>" none []⟩,
+     ⟨"_63", .construct "bald_resolve_extract::engine::select::{closure#3}<'7143, '7145, '7146, '7147, '7148, '7149, '7150, '7151, '7152, '7153, '7154, '7155, T>" none []⟩,
      ⟨"_57", .call "core::slice::iter::{impl core::iter::traits::iterator::Iterator<&'a T> for core::slice::iter::Iter<'a, T>}::all"
        [(.move "_58" .other), (.move "_63" .other)]⟩]),
    (22, []),
    (23, [⟨"_65", .use (.copy "_34.expressions" .other)⟩,
-     ⟨"_66", .construct "bald_resolve_extract::engine::select::{closure#4}<'7268, '7270, '7271, '7272, '7273, '7274, '7275, '7276, '7277, '7278, '7279, '7280, T>" none []⟩,
+     ⟨"_66", .construct "bald_resolve_extract::engine::select::{closure#4}<'7321, '7323, '7324, '7325, '7326, '7327, '7328, '7329, '7330, '7331, '7332, '7333, T>" none []⟩,
      ⟨"_64", .call "core::option::{core::option::Option<T>}::is_none_or"
        [(.move "_65" .other), (.move "_66" .other)]⟩]),
    (24, []),
@@ -170,11 +170,11 @@ def engineWrites : Trace :=
    (39, [⟨"_0", .construct "core::result::Result<(bald_resolve_extract_types::Selection, alloc::vec::Vec<usize>), anyhow::Error>" (some 0)
        [(.move "_86" .other)]⟩]),
    (40, []),
-   (1047, []),
    (1048, []),
-   (1071, []),
-   (1086, []),
-   (1087, [])]
+   (1049, []),
+   (1072, []),
+   (1087, []),
+   (1088, [])]
 
 def wrapperWrites : Trace :=
   [(0, [⟨"_12", .other "&_7"⟩,

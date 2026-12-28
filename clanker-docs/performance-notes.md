@@ -4,6 +4,39 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Filtering GNU library names when an archive comes first (2026-12-28)
+
+An archive can make Bald check a shared library before the first group
+pass. Previously this disabled name filtering for both that library and
+any additions to the group. Apply the same bound on possible requests
+used for fresh groups to the initial libraries and to each new batch.
+This extends [Rat’s use of references to select library names](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221).
+
+Files can already refer to earlier slots by number. Keep those numbers
+and rows, even if a new library comes first on the command line. In a
+final selection, account for every archive member, library reference,
+root and wrap target before excluding a name. Keep the full search for
+an open selection, incomplete metadata, plugins or dense requests. A
+reused scan can also have its own requested names or wrapping rules.
+Keep the full search for new libraries if those requests are outside
+the supplied roots or the scan has its own wrap mappings.
+
+On a Ryzen 9 7950X3D running Linux x86-64, link 34 programs and library
+orders through the compiler driver on six logical CPUs. Use prebuilt
+objects, GNU mode, automatic worker counts, fresh outputs and an empty
+private cache for each invocation. Compare this change alone over 192
+order-balanced pairs per case. Times below are median foreground
+milliseconds, including driver startup. Changes are paired geometric
+means. Every pair produced identical output.
+
+With `libz.a` and the first shared library in a group, the Clang/LLVM
+example went from 78.84 to 48.79 ms (−38.0%), Qt from 51.44 to 43.04 ms
+(−15.3%), GTK from 21.86 to 20.45 ms (−6.7%) and curl from 15.42 to
+15.03 ms (−3.1%). Putting `libz.a`, `libsqlite3.a` and `-lm` before
+the original list also helped Clang/LLVM (−37.6%) and Qt (−14.5%).
+The changes for the seven original commands and the same commands
+prefixed with just `libgcc.a` ranged from −0.8% to +1.1%.
+
 ## Read indirect ELF definitions only for weak imports (2026-12-28)
 
 [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)

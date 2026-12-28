@@ -119,12 +119,13 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
     expressions::configure_table(&mut lazy, ld_lld, skip_backward, skip_backward_from_dsos, keep_commons);
     // The final selection's table and rows stay with the link (`bald_resolve_name_keys`).
     let lazy = bald_resolve_name_keys::keep(storage, lazy, !provisional);
-    let mut scan = DemandScan::for_candidates(
+    let fixed = (!provisional && catalog.is_none() && globs.is_none()).then_some(&roots);
+    let mut scan = DemandScan::for_selection(
         par,
         name_hash_keys,
         files,
         &lazy,
-        &wrap_rename,
+        (&wrap_rename, fixed),
         lto.library_rescan.is_some(),
         (values, roots.requested()),
     );
@@ -187,9 +188,8 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
             }
         }
     }
-    let fixed = (!provisional && catalog.is_none() && globs.is_none()).then_some((&roots, &wrap_rename));
-    let mut group_libraries =
-        Libraries::select(par, name_hash_keys, files, &file_seeds, &lazy, (&live, fixed), &mut scan);
+    let group = (live.as_slice(), fixed.map(|r| (r, &wrap_rename)));
+    let mut group_libraries = Libraries::select(par, name_hash_keys, files, &file_seeds, &lazy, group, &mut scan);
     if let Some(scan) = &mut scan {
         if let Some(boundary) = lto.library_rescan {
             scan.plugin_rescan(name_hash_keys, lto.start..lto.start + lto.count, lto.references, boundary);
