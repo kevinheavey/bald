@@ -237,6 +237,49 @@ fn derived_methods_are_values() {
     assert!(rooms.iter().zip(&copies).all(|(a, b)| Room::eq(a, b)));
 }
 
+/// Neither its copy nor its comparison is by part.
+#[derive(Debug)]
+pub struct Loose(u32);
+
+impl Clone for Loose {
+    fn clone(&self) -> Self {
+        Loose(self.0 + 100)
+    }
+}
+
+impl PartialEq for Loose {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 % 10 == other.0 % 10
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Holder {
+    loose: Loose,
+    many: Vec<Loose>,
+}
+
+fn holds(n: u32) -> Result<Holder, Loose> {
+    if n > 9 { Err(Loose(n)) } else { Ok(Holder { loose: Loose(n), many: vec![Loose(n)] }) }
+}
+
+/// The translator refuses this function: Blood would copy `Loose` by part.
+pub fn copies(list: &[Holder]) -> Vec<Holder> {
+    list.iter().map(Holder::clone).collect()
+}
+
+#[test]
+fn methods_written_by_hand_are_used_inside_of_derived_ones() {
+    let list = [Holder { loose: Loose(1), many: vec![Loose(2)] }];
+    let loose: Vec<Loose> = list.iter().map(|h| &h.loose).map(Clone::clone).collect();
+    assert_eq!(loose[0].0, 101);
+    assert!(list.iter().zip(&[Holder { loose: Loose(11), many: vec![Loose(12)] }]).all(|(a, b)| Holder::eq(a, b)));
+    assert!(!list.iter().zip(&[Holder { loose: Loose(11), many: vec![Loose(13)] }]).any(|(a, b)| Holder::eq(a, b)));
+    assert_eq!(holds(3), Ok(Holder { loose: Loose(13), many: vec![Loose(23)] }));
+    assert_ne!(holds(3), Ok(Holder { loose: Loose(13), many: vec![Loose(4)] }));
+    assert_eq!(holds(12), Err(Loose(32)));
+}
+
 #[test]
 fn results_compare_by_part() {
     assert_eq!(check(0), Ok(None));
@@ -351,6 +394,7 @@ fn texts_of_errors() {
         "invalid utf-8 sequence of 1 bytes from index 1"
     );
     assert_eq!(std::str::from_utf8(b"a\xc3").unwrap_err().to_string(), "incomplete utf-8 byte sequence from index 1");
+    assert_eq!(std::str::from_utf8(b"ab\xff").unwrap_err().valid_up_to(), 2);
     let few: Result<[u8; 4], _> = [1u8, 2][..].try_into();
     assert_eq!(few.unwrap_err().to_string(), "could not convert slice to array");
 }

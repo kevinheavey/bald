@@ -137,6 +137,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         if of.ref_mutability() == Some(ty::Mutability::Mut) {
             return no(span, "a guard that takes statements, on a `&mut`");
         }
+        if self.tr.dropped(of) != crate::host::Dropped::Never && (moves || !self.is_place(self.peel(scrutinee))) {
+            return no(span, "a guard that takes statements, on a value that is dropped by a call");
+        }
         let text = if moves { self.val(scrutinee)? } else { self.place(scrutinee)? };
         let place = text.trim_start_matches("move ").to_owned();
         // An arm can change what a copied binding was read from.
@@ -577,6 +580,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let x = if x.starts_with('"') { x } else { owned_text(&x) };
                 format!("std.text.ascii_{}_str({x})", if name.ends_with("uppercase") { "upper" } else { "lower" })
             }
+            "Utf8Error::valid_up_to" => format!("{}.valid", atom(&texts!()[0])),
             "slice::trim_ascii_end" => format!("rs.trim_ascii_end({})", texts!()[0]),
             "int::div_ceil" if output.kind() == &ty::Uint(ty::UintTy::U128) => {
                 let texts = texts!();
