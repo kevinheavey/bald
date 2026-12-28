@@ -1,5 +1,6 @@
 import LinkEvaluate
 import DriverLldProfile
+import LinkReferenceScriptOptions
 import LinkReferenceSystemEquivalence
 
 /-! A fixed-address command with a specified machine and any list of direct
@@ -37,20 +38,13 @@ def job (paths : List String) : Job := (state (paths.map item)).job
 private theorem parsed (reg : ∀ x ∈ paths, Regular disk x) (items : List ScriptSource.Item) :
     parse (state items) paths = .ok (state (items ++ paths.map item)) := by
   induction paths generalizing items with
-  | nil => rw [parse,List.map_nil,List.append_nil]; rfl
+  | nil => rw [List.map_nil,List.append_nil]; rfl
   | cons x xs ih =>
-    have d := (reg x (by simp)).word
-    have double : x.startsWith "--" = false := by
-      simp only [String.startsWith_string_eq_false_iff] at d ⊢
-      exact fun h => d (.trans (by decide) h)
-    have no : longName x = none := by simp [longName,d,double]
-    rw [parse]
-    · simp only [no,d,Bool.not_false,Bool.true_or,↓reduceIte]
-      have step := ih (fun q h => reg q (by simp [h])) (items ++ [item x])
-      rw [List.append_assoc,List.singleton_append] at step
-      exact step
-    · rintro rfl
-      exact absurd d (by decide +kernel)
+    have trace : ScriptOptions.Trace (state items) [x] [.file x] :=
+      .next (.file (reg x (by simp)).word) trivial .nil
+    have step := ih (fun q h => reg q (by simp [h])) (items ++ [item x])
+    rw [List.append_assoc,List.singleton_append] at step
+    exact (ScriptOptions.ordered trace rfl xs).trans step
 
 private theorem plain (reg : ∀ x ∈ paths, Regular disk x) :
     ∀ w ∈ args paths, w.startsWith "@" = false := by

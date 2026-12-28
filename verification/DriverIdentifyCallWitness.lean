@@ -41,10 +41,16 @@ theorem changed :
 example : writer (some ⟨true,hex⟩) .empty = some .empty := rfl
 example : call none .empty = some .empty := rfl
 example : call (some hex.payload) .empty = none := by decide +kernel
-example : call (some ⟨#[0xde,0xad]⟩) own = none := by
-  obtain ⟨_,_,d,_⟩ := dedicated
+
+-- Keep the image abstract so checking the failed guard does not reread own.
+private theorem wrongWidth {b : ByteArray} {x r} (d : Dedicated b hex x 1 r) :
+    call (some ⟨#[0xde,0xad]⟩) b = none := by
   simp only [call,d.read,Except.toOption,Option.bind_eq_bind,Option.bind_some,d.located.1]
   rfl
+
+example : call (some ⟨#[0xde,0xad]⟩) own = none := by
+  obtain ⟨_,_,d,_⟩ := dedicated
+  exact wrongWidth d
 example : writer (some ⟨false,{ hex with offset := 661 }⟩) own = none := by decide +kernel
 
 /-- Copy beyond the 20-byte cache record, including a zero and both edges. -/
