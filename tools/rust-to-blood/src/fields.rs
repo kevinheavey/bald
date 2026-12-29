@@ -29,6 +29,11 @@ pub struct Places {
 type Lent<'tcx> = (usize, String, Ty<'tcx>);
 
 impl<'tcx> Tr<'tcx> {
+    /// Whether this is a struct of the crates that are translated.
+    pub fn names_local(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if def.did().is_local() && def.is_struct())
+    }
+
     /// The `&mut` fields of a struct, or of a reference to one.
     pub fn lent_fields(&self, t: Ty<'tcx>) -> Vec<Lent<'tcx>> {
         let ty::Adt(def, args) = t.peel_refs().kind() else { return Vec::new() };

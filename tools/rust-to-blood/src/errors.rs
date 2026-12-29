@@ -113,6 +113,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         if t.is_ref() || self.tr.holds_view(t) || !t.is_freeze(self.tr.tcx, self.tr.env()) {
             return no(span, format!("a `{t}` as a `&dyn Error`"));
         }
+        if self.output().is_some_and(|t| self.tr.refers(t)) {
+            return no(span, "a `&dyn Error` of an error that this function could give a part of back");
+        }
         let x = self.val(source)?;
         let x = self.hold(&x, t, "cause", span)?;
         let copy = if self.tr.is_copy(t) { x } else { self.copy_of(&x) };

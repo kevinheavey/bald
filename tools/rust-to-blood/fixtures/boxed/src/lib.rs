@@ -131,6 +131,23 @@ pub fn evaluate(loads: Option<(&Settled, &Fixed<'_>)>, scope: Option<u32>, n: us
         None => context.reads(Read::Output(n)).unwrap_or(4),
     }
 }
+pub type SharedBytes = std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>;
+pub enum OutputBytes {
+    Owned(Vec<u8>),
+    Shared(SharedBytes),
+}
+impl OutputBytes {
+    pub fn get(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Shared(bytes) => (**bytes).as_ref(),
+        }
+    }
+}
+pub fn stream(bytes: &SharedBytes, out: &mut Vec<OutputBytes>) {
+    out.push(OutputBytes::Shared(bytes.clone()));
+    out.push(OutputBytes::Owned(bytes.as_ref().as_ref()[1..].to_vec()));
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +253,17 @@ mod tests {
         assert_eq!(evaluate(Some((&settled, &fixed)), None, 6), 2);
         assert_eq!(evaluate(Some((&settled, &fixed)), Some(1), 5), 4);
         assert_eq!(evaluate(None, None, 0), 4);
+    }
+
+    #[test]
+    fn shared_bytes() {
+        let row: Vec<u8> = vec![1, 2, 3];
+        let bytes: SharedBytes = std::sync::Arc::new(row.clone());
+        let mut out = Vec::new();
+        stream(&bytes, &mut out);
+        drop(bytes);
+        assert_eq!(out[0].get(), row);
+        assert_eq!(out[1].get(), &row[1..]);
+        assert_eq!(out.iter().map(|o| o.get().len()).sum::<usize>(), 5);
     }
 }

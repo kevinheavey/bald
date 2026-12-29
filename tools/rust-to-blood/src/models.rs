@@ -1916,7 +1916,27 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 } else {
                     text
                 };
+                let root = text.split('.').next().unwrap_or("");
+                if method == "as_ref"
+                    && !result
+                    && text.contains('.')
+                    && !self.is_param(root)
+                    && self.output().is_some_and(|t| self.tr.refers(t))
+                    && !self.tr.holds_view(item)
+                {
+                    // Blood takes what an arm finds in a part of a view for the arm's own.
+                    return Ok(Some(format!("rs.as_ref({text})")));
+                }
                 let inner = item.builtin_deref(true).unwrap_or(item);
+                if method == "as_ref" && !result && self.tr.adt_is(item, "Vec") && self.is_path(&text) {
+                    let of = generic_first(item);
+                    if of.is_ref() && !of.peel_refs().is_str() && !of.peel_refs().is_slice() {
+                        // Blood gives no view of a list of views out of an arm, but a slice of it.
+                        let list = format!("Option<[{}]>", self.tr.ty(of, span)?);
+                        let text = format!("match {text} {{\n.Some(v) => .Some(v[..])\n.None => .None\n}}");
+                        return Ok(Some(self.temp("found", &list, &text)));
+                    }
+                }
                 let text = self.fork(
                     &text,
                     (good, "v"),
@@ -2572,6 +2592,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 ".Ok(())".into()
             }
             "Vec::push" => {
+                if self.puts_back(args) {
+                    return no(span, "pushing a part of what was popped from the same list of references");
+                }
                 let a = texts!();
                 let of = self.et(args[1]);
                 if of.is_ref() && of.peel_refs().is_slice() && self.in_param(&a[0]) {
@@ -2653,10 +2676,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let a = texts!();
                 let shown = self.tr.ty(t, span)?;
                 let inner = shown.strip_prefix("Vec").unwrap_or("").to_owned();
-                format!("Vec.with_capacity{inner}({})", unsuffixed(&a[0]))
+                let of = self.tr.tcx.layout_of(self.tr.env().as_query_input(generic_first(t)));
+                let size = of.map_or(1, |l| l.size.bytes()).max(1);
+                let count = unsuffixed(&a[0]).to_owned();
+                // A number of things that there are needs no check.
+                let known = is_literal(&count) || count.ends_with(".len()");
+                let count = if known { count } else { format!("rs.capacity({count}, {size})") };
+                format!("Vec.with_capacity{inner}({count})")
             }
             "String::with_capacity" => {
-                let _ = texts!();
+                let a = texts!();
+                let count = unsuffixed(&a[0]).to_owned();
+                if !is_literal(&count) && !count.ends_with(".len()") {
+                    self.push(format!("let _ = rs.capacity({count}, 1)"));
+                }
                 "\"\"".into()
             }
             "Vec::dedup" => {

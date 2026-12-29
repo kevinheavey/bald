@@ -82,7 +82,7 @@ def verdicts(root, done_codes=(0, 3, 4), rust=(), tool=(), env=ENV):
     done = run([HERE / "target/release/rust-to-blood", root, out, *tool], env=ENV)
     if done.returncode not in done_codes:
         return "refused", f"exit {done.returncode}: {done.stderr[-300:]}"
-    done = run(["blood", "build", f"{name}.main", "--release", "-o", out / "program"], env=ENV, cwd=out)
+    done = run(["blood", "build", f"{name}.main", "--release", "--symbols", "-o", out / "program"], env=ENV, cwd=out)
     if done.returncode:
         return "refused", (done.stdout + done.stderr)[:300]
     outcomes = {}

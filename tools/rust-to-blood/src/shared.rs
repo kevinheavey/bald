@@ -54,11 +54,17 @@ impl<'tcx> Tr<'tcx> {
         if !shared {
             return None;
         }
-        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str())
+        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_bytes_object(*t))
+    }
+
+    /// Whether this is an `Arc<dyn AsRef<[u8]>>`, which is a `Vec<u8>` as an `Arc<[u8]>` is.
+    pub fn is_shared_bytes(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(_, args) = t.kind() else { return false };
+        ["Arc", "Rc"].iter().any(|n| self.adt_is(t, n)) && self.is_bytes_object(args.type_at(0))
     }
 
     /// `T` of a `OnceCell<T>` or `OnceLock<T>`.
-    fn once_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+    pub fn once_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         let ty::Adt(def, args) = t.kind() else { return None };
         matches!(self.path(def.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock").then(|| args.type_at(0))
     }
@@ -90,8 +96,18 @@ impl<'tcx> Tr<'tcx> {
                 (PLAIN.contains(&path.as_str()) || CELLS.contains(&path.as_str()))
                     && args.types().filter(|t| !helper(*t)).all(|t| self.is_plain(t, seen))
             }
-            _ => false,
+            _ => self.is_bytes_object(t),
         }
+    }
+
+    /// Whether this is `dyn AsRef<[u8]>`.
+    fn is_bytes_object(&self, t: Ty<'tcx>) -> bool {
+        let ty::Dynamic(list, _) = t.kind() else { return false };
+        list.principal().is_some_and(|of| {
+            let of = self.tcx.instantiate_bound_regions_with_erased(of);
+            self.path(of.def_id) == "std::convert::AsRef"
+                && of.args.type_at(0).builtin_index() == Some(self.tcx.types.u8)
+        })
     }
 
     /// Whether Blood can copy a value, which it can't if a cell is in it.
@@ -132,9 +148,8 @@ impl<'tcx> Tr<'tcx> {
             return Ok(Some(format!("rs.Arc<{}>", self.ty(inner, span)?)));
         }
         if let Some(inner) = self.once_of(t) {
-            // Blood's cells hold only `Copy` values, and give them out as copies.
-            if !self.by_value(inner) || inner.is_ref() || self.holds_view(inner) {
-                return no(span, format!("a cell that is filled once with other than a small `Copy` value: `{t}`"));
+            if self.boxed_once(t).is_some() {
+                return self.once_type(t, inner, span).map(Some);
             }
             return Ok(Some(format!("std.cell.Cell<Option<{}>>", self.ty(inner, span)?)));
         }
@@ -311,6 +326,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     ) -> R<Option<String>> {
         // Refuses what has no Blood type.
         self.tr.ty(of, span)?;
+        if self.tr.boxed_once(of).is_some() {
+            return self.boxed_once_call(method, args, inner, span);
+        }
         let shown = self.tr.ty(inner, span)?;
         Ok(Some(match method {
             "new" => format!("std.cell.Cell.new(Option<{shown}>.None)"),
@@ -413,15 +431,33 @@ impl<'tcx> Cx<'_, 'tcx> {
             {
                 self.shared_place(args[0], span)?
             }
+            "AsRef" if self.tr.is_bytes_object(of) => format!("{}[..]", atom(&self.place(args[0])?)),
             "Deref" | "AsRef" if self.is_map(of) && output.peel_refs().is_slice() => {
                 format!("rs.Mmap.bytes({})", self.place(args[0])?)
             }
-            "Clone" if self.tr.once_of(of).is_some() => {
+            "Clone" if self.tr.once_of(of).is_some() && self.tr.boxed_once(of).is_none() => {
                 self.tr.ty(of, span)?;
                 format!("std.cell.Cell.new({}.get())", atom(&self.place(args[0])?))
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// An `Arc<T>` as an `Arc<dyn AsRef<[u8]>>`.
+    pub fn bytes_object(&mut self, source: ExprId, span: Span) -> R<String> {
+        let from = self.et(source);
+        self.tr.ty(from, span)?;
+        if self.tr.is_shared_bytes(from) {
+            return self.val(source);
+        }
+        let of = self.tr.shared_of(from);
+        if of.is_some_and(|t| t.to_string() == "std::vec::Vec<u8>") {
+            return Ok(format!("rs.Arc.into_value({})", self.val(source)?));
+        }
+        if of.is_some_and(|t| self.is_map(t)) {
+            return Ok(format!("std.slice.to_vec(rs.Mmap.bytes(rs.Arc.into_value({})))", self.val(source)?));
+        }
+        no(span, format!("`{from}` as bytes that are shared"))
     }
 
     /// `Default::default` and `From::from` for the types of this module.
@@ -437,6 +473,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some(inner) = self.tr.once_of(t) {
             self.tr.ty(t, span)?;
             let shown = self.tr.ty(inner, span)?;
+            if self.tr.boxed_once(t).is_some() {
+                return Ok(Some(match value {
+                    Some(v) => format!("rs.Once.full<{shown}>({v})"),
+                    None => format!("rs.Once.new<{shown}>()"),
+                }));
+            }
             let value = value.map_or(".None".to_owned(), |v| format!(".Some({v})"));
             return Ok(Some(format!("std.cell.Cell.new(Option<{shown}>{value})")));
         }
