@@ -69,17 +69,9 @@ impl<const WORD: u64> Pending<WORD> {
     }
 }
 
-// Both scans use the same indexed read on slices and on suspended
-// inputs.
+// Both scans use the same indexed read.
 pub(super) trait Scan {
     fn read(&mut self, i: usize) -> Option<u64>;
-}
-
-impl<F: FnMut(usize) -> Option<u64>> Scan for F {
-    #[inline(always)]
-    fn read(&mut self, i: usize) -> Option<u64> {
-        self(i)
-    }
 }
 
 impl Scan for SortedSites<'_> {
