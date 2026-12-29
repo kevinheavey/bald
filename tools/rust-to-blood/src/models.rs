@@ -509,7 +509,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.equal_parts(ta, tb, a, b, span)? {
             return Ok(text);
         }
-        if self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
+        // A derived `==` is between values of one type.
+        let local = |t: Ty<'tcx>| matches!(t.kind(), ty::Adt(def, _) if def.did().is_local());
+        let mixed = ta != tb && (local(ta) || local(tb));
+        if !mixed && self.tr.derived_eq(ta) && self.tr.derived_eq(tb) {
             let side = |t: &str| if t.ends_with('}') { format!("({t})") } else { atom(t) };
             let (a, b) = if is_literal(a) && !is_literal(b) {
                 (unsuffixed(a), b.to_owned())

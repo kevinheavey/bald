@@ -1411,7 +1411,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let place = self.mut_place(init)?;
             return self.bind(pat, &place, self.et(init));
         }
-        if self.bind_perhaps(pat, init)? || self.bind_lazy(pat, init, pat.span)? {
+        if self.bind_perhaps(pat, init)? || self.bind_lazy(pat, init, pat.span)? || self.bind_rows(pat, init)? {
             return Ok(());
         }
         if self.bind_choice(pat, init)? || self.bind_lent_tuple(pat, init)? || self.bind_pointer(pat, init)? {
@@ -3963,7 +3963,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             {
                 let text = text.clone();
                 self.vars.insert(var.0, Var::Text(text));
-            } else {
+            } else if !self.pass_rows(pat, arg, &thir) {
                 self.bind_expr(pat, arg)?;
             }
             vars = outer;

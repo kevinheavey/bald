@@ -11,7 +11,7 @@ use crate::tr::{FnOut, R, Tr, no, unsuffixed};
 use rustc_hir::def_id::LocalDefId;
 use rustc_middle::thir::{self, ExprId, ExprKind};
 use rustc_middle::ty::consts::ConstExt;
-use rustc_middle::ty::{self, GenericArgsRef, Ty};
+use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
 /// Without scopes, borrows and blocks that hold only a value.
@@ -148,7 +148,8 @@ impl<'tcx> Tr<'tcx> {
 
     /// The function that lends the text of a type of this crate, which is hashed and found by it.
     /// Blood's sets are found only by their items, and its maps also by what hashes alike.
-    pub fn text_key(&self, t: Ty<'tcx>) -> Option<(LocalDefId, GenericArgsRef<'tcx>)> {
+    /// Besides, the `hash` of the crate that Blood's stands for.
+    pub fn text_key(&self, t: Ty<'tcx>) -> Option<(LocalDefId, LocalDefId)> {
         let tcx = self.tcx;
         if !matches!(t.kind(), ty::Adt(def, _) if def.did().is_local()) || !self.derived_eq(t) {
             return None;
@@ -171,19 +172,20 @@ impl<'tcx> Tr<'tcx> {
             let given = part_of_self(&thir, args[0]);
             given.is_some() && given == part_of_self(&other.borrow(), body)
         };
-        same.then_some((method, ty::List::empty()))
+        same.then_some((method, hash))
     }
 
     /// The function for a copy of that text, and the `Hash` that goes with it.
     pub fn key_text(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let shown = self.ty(t, span)?;
         let name = format!("{shown}.key_text");
+        let Some((def, hash)) = self.text_key(t) else { return no(span, "a key without a text") };
+        self.translated.insert(hash);
         if self.fns.iter().any(|f| f.name == name) {
             return Ok(name);
         }
-        let Some((def, args)) = self.text_key(t) else { return no(span, "a key without a text") };
         let (thir, body) = thir_of(self, def)?;
-        let mut cx = Cx::new(self, thir, args);
+        let mut cx = Cx::new(self, thir, ty::List::empty());
         let key = cx.fresh("key");
         let Some(thir::PatKind::Binding { var, .. }) =
             cx.thir.clone().params.iter().next().and_then(|p| p.pat.as_ref().map(|p| p.kind.clone()))
@@ -256,6 +258,10 @@ impl<'tcx> Tr<'tcx> {
             ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
+                if self.text_key(t).is_some() {
+                    self.key_text(t, span)?;
+                    return Ok(true);
+                }
                 if self.hashed.contains(&name) {
                     return Ok(true);
                 }

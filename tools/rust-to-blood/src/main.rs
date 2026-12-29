@@ -33,6 +33,7 @@ mod ints;
 mod iters;
 mod lazy;
 mod lent;
+mod lent_rows;
 mod locks;
 mod maps;
 mod merge;

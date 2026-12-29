@@ -94,7 +94,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | rustc-hash's hasher and twox-hash's 128-bit XXH3 (its scalar form) are copied line by line | Its results are stored and compared, unlike those of a table's own hashing | C |
 | A failed assertion may show a `HashSet` that has `RandomState`; every other `Debug` of a hash table is refused | Rust itself shows such a set in a random order, so Blood's order is one that Rust could give | R, B |
 | `decode_utf16` is translated only up to a `String`, over a list whose items come by plain conversions | Blood decodes all units at once, and Rust asks for none after a wrong one | B, R |
-| A hash table whose keys have an array in them is refused | Blood's arrays have no `Hash` | P |
+| A hash table whose keys have an array in them is refused, unless the type's own `hash` hashes the text that it borrows as; then that text is hashed | Blood's arrays have no `Hash` | P |
 | `try_reserve` fails for sizes over `isize::MAX` and for 2^47 bytes or more | Blood's `reserve` ends the program, and no process has that much | P |
 | `match` on a map's `entry` looks the key up where the entry is made, and again where it is used; a key type whose equal values can differ, or a part with a destructor, is refused | Blood's maps have no entries | P |
 | A tree of references holds copies of what they refer to, so a tree with a cell is refused; a hash table holds the views | Blood's trees refuse views, and its hash tables take them | P |
@@ -132,6 +132,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `first_chunk_mut` copies the array and puts it back | Blood has no array inside a slice | B, P |
 | A tree of structs with references holds copies that own what they refer to, made by two functions for each type | Blood's trees refuse views | P |
 | A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |
+| `let rows: Vec<&mut [T]> = x.iter_mut().collect()` is the iterator itself, if `rows` is named once, on every path, the iterator reads only `x` and its closures do nothing else. If one of them panics, it does so when its row is used | Nothing else can read or change `x` while the rows are in use | R, P |
 | `Wrapping<T>` is `T` | All the code wraps already | B, P |
 | The hashers of `twox_hash` keep what is written until the end | The result is the same as in parts | C |
 | A parallel iterator runs its closures with `std.tasks.par_map`, `run_workers`, `par_for`, `parallel_for` or `par_for_chunks_mut` and puts the results together in the order of the items | Rayon keeps that order too. If several items panic, Rayon raises the first in order, and Blood prints the first in time | B, R, P |

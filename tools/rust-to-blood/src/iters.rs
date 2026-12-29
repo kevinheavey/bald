@@ -1646,15 +1646,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     fn live_item(&mut self, pipe: &Pipe<'tcx>, done: Target, span: Span) -> R<String> {
         if pipe.stages.iter().all(|s| {
-            matches!(
-                s,
-                Stage::Map(..)
-                    | Stage::Array(..)
-                    | Stage::Enumerate(..)
-                    | Stage::Cloned
-                    | Stage::Lent
-                    | Stage::Inspect(_)
-            )
+            // No Blood value holds a `&mut`.
+            matches!(s, Stage::Scan(.., to) if is_mut(*to))
+                || matches!(
+                    s,
+                    Stage::Map(..)
+                        | Stage::Array(..)
+                        | Stage::Enumerate(..)
+                        | Stage::Cloned
+                        | Stage::Lent
+                        | Stage::Inspect(_)
+                )
         }) {
             let item = self.step(pipe, done, false, span)?;
             let t = self.source_item(pipe);
