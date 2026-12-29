@@ -96,6 +96,10 @@ If options, definition files and objects ask for several exports by one name, on
   in another DLL replaces a symbol. The last is Bald's rule and that of Microsoft's linker, by what Bald's authors wrote. LLD 23 keeps the symbol, so the claim calls its file wrong there.
 - **GNU `ld`:** A request that repeats name, target and number changes nothing, whatever flags it has. All others count together: the first target by its spelling, the last number and every flag. The command line comes before the objects. It can't read numbers in directives, nor what comes after them, and exports the name without. The claim refuses `name == other`, with which GNU `ld` exports `other`.
 - **`--export-all-symbols`** doesn't add an export whose name was asked for. LLD forgets what only an object says of a name that it exports anyway.
+- **Definitions that nobody named** are exported unless they belong to the runtime, by a rule for LLD and one for GNU `ld`
+  ([PeLinkReserved](../verification/PeLinkReserved.lean)). GNU `ld` exports what `libwinpthread.a` defines, and LLD doesn't. Until 2026-12-29 the claim had a list of its own. It
+  called every C++ DLL wrong that was linked with `-static` and named no exports, since all linkers export what `libgcc_eh.a` defines. It also missed tentative definitions
+  and wanted the `_head_` names of import libraries. `unnamed` in [pe_link_claim.py](../verification/pe_link_claim.py) tests this.
 - **The DLL's name** in the export table is that of the file. Only GNU `ld` takes the one after `LIBRARY`, if both are given.
 
 [pe_link_exports.py](../verification/pe_link_exports.py) compares Bald with the claim on random DLLs. On 2026-12-29 the claim followed none of these rules, and called right files of Bald, LLD and GNU ld wrong.

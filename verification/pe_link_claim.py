@@ -256,6 +256,47 @@ def hinted(work, machine):
                     ERRORS.append(f"{name} {machine}, hint {hint} for a DLL that is loaded {'late' if delayed else 'at once'}: {found}")
 
 
+def unnamed(work, machine):
+    """A DLL that names no exports has those that its linker chooses. LLD leaves out more libraries than GNU ld, so each file is wrong for the other name."""
+    decorated = "_" if machine == "x86" else ""
+    target = f"--target={MACHINES[machine][0]}-w64-mingw32"
+    libraries = {"libgcc.a": "in_gcc", "libgcc_eh.a": "in_unwinder", "libwinpthread.a": "in_threads", "libuser.dll.a": "in_import", "libuser.a": "in_library"}
+    head = f'int head(void) __asm__("{decorated}_head_user"); int head(void) {{ return 1; }}\n'
+    sources = {"api": "int tentative; int data = 1; int in_start(void);\n" + "".join(f"int {name}(void);\n" for name in libraries.values()) +
+               f"int api(void) {{ return tentative + in_start() + {' + '.join(f'{name}()' for name in libraries.values())}; }}\n",
+               "crt2": "int in_start(void) { return 2; }\nint __stdcall DllMain(void *a, unsigned b, void *c) { return 1; }\n",
+               **{name: f"int {name}(void) {{ return 3; }}\n" + (head if name == "in_library" else "") for name in libraries.values()}}
+    for name, source in sources.items():
+        (work / f"{name}.c").write_text(source)
+        run(CLANG, target, "-O1", "-fcommon", "-c", f"{name}.c", "-o", f"{name}.o", where=work)
+    for library, member in libraries.items():
+        run(AR, "rcs", library, f"{member}.o", where=work)
+    entry = "_DllMain@12" if machine == "x86" else "DllMain"
+    args = ["-m", MACHINES[machine][1], "--shared", "-e", entry, "crt2.o", "api.o", *libraries, "-o", "out.dll"]
+    makers = {("lld", "ld.lld"): LLD / "ld.lld", ("bald", "ld.lld"): BALD / "ld.lld", ("lean", "ld.lld"): LEAN / "PeLinkMain"}
+    if gnu := MACHINES[machine][2]:
+        makers |= {("GNU", "ld"): shutil.which(gnu), ("bald", "ld"): BALD / "ld", ("lean", "ld"): LEAN / "PeLinkMain"}
+    for (name, called), linker in makers.items():
+        program = work / name / called
+        program.parent.mkdir(exist_ok=True)
+        program.symlink_to(Path(linker).resolve())
+        subprocess.run([program, *args], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"})
+        found = verdict(work, "out.dll", called, args)
+        other = verdict(work, "out.dll", {"ld": "ld.lld", "ld.lld": "ld"}[called], args)
+        expected = "in_threads is not exported" if called == "ld.lld" else "export [in_threads] was not asked for"
+        if found != "right" or expected not in other:
+            ERRORS.append(f"{name} as {called} {machine}, exports that nobody named: {found}, and by the other rule: {other}")
+        # The file for the other rule lacks an export or has one too many. This one lacks a function that every linker exports.
+        made = bytearray((work / "out.dll").read_bytes().replace(b"\0in_library\0", b"\0in_librarz\0"))
+        # GNU ld writes a checksum. Zero stands for none.
+        checksum = int.from_bytes(made[0x3C:0x40], "little") + 88
+        made[checksum:checksum + 4] = bytes(4)
+        (work / "out.dll").write_bytes(made)
+        lost = verdict(work, "out.dll", called, args)
+        if "in_library is not exported" not in lost and "export [in_librarz] was not asked for" not in lost:
+            ERRORS.append(f"{name} as {called} {machine}, without the export in_library: {lost}")
+
+
 def late(work):
     """A library member that is loaded for a name which a later object defines."""
     sources = {"main.c": "extern int n; int start(void) { return n; }", "later.c": "int n = 7;", "member.c": "int n = 1; int more = 2;",
@@ -634,6 +675,8 @@ def main():
         for machine in MACHINES:
             (root / f"hint-{machine}").mkdir()
             hinted(root / f"hint-{machine}", machine)
+            (root / f"unnamed-{machine}").mkdir()
+            unnamed(root / f"unnamed-{machine}", machine)
         for i, what in enumerate(FALLBACKS):
             (root / f"fallback{i}").mkdir()
             fallback(root / f"fallback{i}", what)
