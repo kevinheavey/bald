@@ -40,9 +40,6 @@ theorem names_function {n : Nat} (small : n < 2^32) : funcRef? (functionRef n) =
   rw [bytes]
   simp only [uleb_index small]
 
-/-- A segment that code copies from, or that only declares functions. -/
-def Idle (e : Element) : Prop := ∀ t o, e.placement ≠ .active t o
-
 private theorem none_first {α β : Type} (g : α → Option β) (xs : List α) (h : ∀ x ∈ xs, g x = none) : xs.reverse.findSome? g = none :=
   List.findSome?_eq_none_iff.mpr fun x m => h x (by simpa using m)
 

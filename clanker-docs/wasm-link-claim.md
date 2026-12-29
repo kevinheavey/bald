@@ -40,6 +40,10 @@ no module is right if the program needs a name that nothing defines, so a linker
 Work on this claim found one gap: `Starts` accepted an import that nothing asked for, since a choice of numbers could include
 it. Now something in the module has to use it (`Link.Imports`).
 
+It also refused modules with a segment that fills no table when the module starts. Bald writes one if code has `ref.func` of a function that no table has, as engines ask for that.
+Now only segments that fill a table have to fit in it. What the others hold only matters to code that names them, and the claim leaves out such links. LLVM writes no
+such segment in objects, so an object with `ref.func` is only valid by itself, as the claim wants, if it also takes the function's address.
+
 [The test](../verification/wasm_link_claim.py) exchanges two exports, renames an import, drops the export of memory, removes the limit of memory, shrinks
 memory and changes a byte of data, in a module of each linker. Each is refused for the right reason. [`wasm_link_meaning.py`](../verification/wasm_link_meaning.py) flips single bits.
 

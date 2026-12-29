@@ -23,6 +23,9 @@ def tableSize (m : Module) (t : Nat) : Nat :=
 def Lands (m : Module) (room : Nat → Nat) (size : Nat) (p : Placement) : Prop :=
   ∃ i e a, p = .active i e ∧ origin? m e = some a ∧ a+size ≤ room i
 
+/-- A segment that does nothing when the module starts. Only code uses it, or it says which functions code may refer to. -/
+def Idle (e : Element) : Prop := ∀ t o, e.placement ≠ .active t o
+
 /-- What the fields of a placed thing lead to. -/
 def Link.uses (l : Link) (im : Image) (t : Thing) : List Thing :=
   let through (f : Nat) (fixups : List Fixup) := fixups.filterMap fun fx =>
@@ -76,7 +79,7 @@ def Link.Described (l : Link) (s : Settings) (out : Module) : Prop :=
 structure Starts (s : Settings) (l : Link) (out : Module) (im : Image) : Prop where
   /-- `Begins` covers what code copies. -/
   data : ∀ d ∈ out.data, d.placement = .passive ∨ Lands out (fun _ => memorySize out) d.bytes.size d.placement
-  elements : ∀ e ∈ out.elements, Lands out (tableSize out) e.items.size e.placement
+  elements : ∀ e ∈ out.elements, Idle e ∨ Lands out (tableSize out) e.items.size e.placement
   /-- An engine refuses to start a module if one import is missing. -/
   imports : ∀ i ∈ out.imports, Wanted s l out im i
   initial : ∀ n, s.initialMemory = some n → leastMemory out = n
@@ -98,6 +101,13 @@ def lands (m : Module) (room : Nat → Nat) (size : Nat) : Placement → Bool
 def passive : Placement → Bool | .passive => true | _ => false
 
 theorem passive_sound {p} (h : passive p = true) : p = .passive := by cases p <;> first | rfl | cases h
+
+def idle : Placement → Bool | .active .. => false | _ => true
+
+theorem idle_sound {e : Element} (h : idle e.placement = true) : Idle e := by
+  intro t o is
+  rw [is] at h
+  cases h
 
 theorem lands_sound {m room size p} (h : lands m room size p = true) : Lands m room size p := by
   cases p with
@@ -180,7 +190,7 @@ theorem Link.checkDescribed_sound {l : Link} {s out} (h : l.checkDescribed s out
 
 def checkStarts (s : Settings) (l : Link) (out : Module) (im : Image) : Result Unit := do
   require (out.data.all fun d => passive d.placement || lands out (fun _ => memorySize out) d.bytes.size d.placement) "data outside memory"
-  require (out.elements.all fun e => lands out (tableSize out) e.items.size e.placement) "functions outside the table"
+  require (out.elements.all fun e => idle e.placement || lands out (tableSize out) e.items.size e.placement) "functions outside the table"
   let used := l.usedBy im
   let senses := l.allSenses
   checkAll (fun i => require (wanted s (l.imported used senses) out i) s!"unexpected import {i.module}.{i.name}") out.imports.toList
@@ -216,7 +226,7 @@ theorem checkStarts_sound {s l out im} (h : checkStarts s l out im = .ok ()) : S
   rw [Array.all_eq_true_iff_forall_mem] at h1 h2
   constructor
   · exact fun d hd => ((Bool.or_eq_true ..).mp (h1 d hd)).imp passive_sound lands_sound
-  · exact fun e he => lands_sound (h2 e he)
+  · exact fun e he => ((Bool.or_eq_true ..).mp (h2 e he)).imp idle_sound lands_sound
   · exact fun i hi => wanted_sound (require_ok.mp (checkAll_sound h3 i (Array.mem_toList_iff.mpr hi)))
   · intro n hn
     simpa [hn] using h4

@@ -446,6 +446,44 @@ def numbered(work):
     print("2 commands with code that names segments by number")
 
 
+REFERENCES = """
+void named(void);
+void (*unused(void))(void) { return named; }
+int in_table(int x) { return x + 1; }
+__attribute__((export_name("entry"))) int entry(int x) {
+  int (*volatile p)(int) = in_table;
+  int none;
+  __asm__("ref.func named\\n\\tref.is_null\\n\\tlocal.set %0" : "=r"(none));
+  return p(x) + none;
+}
+"""
+
+
+def references(work):
+    """Code that refers to a function that no table has. The module declares it in a segment that fills no table.
+    Unused code takes its address. Without that, the object would not be valid, as LLVM declares nothing."""
+    for name, source in (("a", REFERENCES), ("b", "int seen; void named(void) { seen = 1; }")):
+        (work / f"{name}.c").write_text(source)
+        run(CLANG, "--target=wasm32", "-mreference-types", "-O1", "-c", work / f"{name}.c", "-o", work / f"{name}.o")
+    args = ["--no-entry", work / "a.o", work / "b.o"]
+    # wasm-ld declares nothing, so engines refuse its module, and the Lean linker doesn't link this.
+    output = work / "bald.wasm"
+    run(ALL["bald"], *args, "-o", output)
+    if (found := verdict(output, args)) != "right":
+        ERRORS.append(f"ref.func: {found}")
+    data = output.read_bytes()
+    if data[sections(data)[9][0]] != 2:
+        ERRORS.append("ref.func: expected a segment for the table and one that declares")
+    # One table, of functions, with both limits.
+    if (table := data[slice(*sections(data)[4])]) != b"\x01\x70\x01\x02\x02":
+        ERRORS.append(f"ref.func: another table than expected: {table.hex()}")
+    small = work / "small.wasm"
+    small.write_bytes(with_section(data, 4, lambda c: c[:3] + b"\x01\x01"))
+    if "functions outside the table" not in (found := verdict(small, args)):
+        ERRORS.append(f"a table that is too small: {found}")
+    print("a function that no table has")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     with tempfile.TemporaryDirectory() as directory:
@@ -462,6 +500,8 @@ def main():
         numbered(root / "numbered")
         (root / "threads").mkdir()
         threads(root / "threads")
+        (root / "references").mkdir()
+        references(root / "references")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = Counter(pool.map(one, ((root, seed) for seed in range(count))))
     print(f"random links: {dict(found)}")

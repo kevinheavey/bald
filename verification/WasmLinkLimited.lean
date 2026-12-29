@@ -45,7 +45,7 @@ structure Below (s : Settings) (l : Link) (used : Nat) (im : Image) (m : Module)
   /-- What a loader reserves. -/
   loaded : isMovable m = true → memorySize m ≤ used
   data : ∀ d ∈ m.data, d.placement = .passive ∨ Lands m (fun _ => if isMovable m then memorySize m else used) d.bytes.size d.placement
-  elements : ∀ e ∈ m.elements, Lands m (tableSize m) e.items.size e.placement
+  elements : ∀ e ∈ m.elements, Idle e ∨ Lands m (tableSize m) e.items.size e.placement
   top : ∀ t ∈ im.stackTop.toList, t ≤ used
   stack : s.options.movable = false → ∃ t, im.stackTop = some t ∧ s.options.stackSize ≤ t
   imported : ∀ p, s.importMemory = some p → ∃ i ∈ m.imports, isMemory i.item = true ∧ (i.module, i.name) = p
