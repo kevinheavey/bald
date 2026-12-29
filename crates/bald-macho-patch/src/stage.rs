@@ -23,7 +23,7 @@ pub fn stage(
         let names: Vec<_> = names.iter().map(std::path::PathBuf::as_path).collect();
         let mode = bald_output_io::OutputMode::Executable;
         bald_output_io::stage_for_patch_among(output, file, transaction, mode, &names)?;
-        drop(prepared);
+        let _ = prepared;
         Ok(None)
     }
     #[cfg(not(any(target_os = "linux", windows)))]

@@ -23,6 +23,7 @@
 //! for automatic MSVC `/GL` links. The library runs the compiler there so its
 //! handles and memory are released after every link. Applications that use
 //! [`LinkOptions::with_isolated_linker`] already provide the executable.
+//! A verified selection and object can skip the worker on warm links.
 //! Native COFF links require no worker.
 #![expect(clippy::pub_use, reason = "re-export the types `link` names so users need only this crate")]
 

@@ -14,14 +14,24 @@ use std::path::Path;
 const INFO_SIZE: usize = 288;
 const VERSION_44: &[u8] = b"POGO\x2c\0\0\0";
 
-pub fn check_path(database: &Path, other: &Path) -> Result<()> {
-    let other = std::path::absolute(other)?;
-    ensure!(
-        !database.as_os_str().eq_ignore_ascii_case(other.as_os_str()),
-        "profile database conflicts with {}",
-        other.display()
-    );
-    Ok(())
+pub fn check_paths(database: &Path) -> impl Fn(&Path) -> Result<()> + '_ {
+    let meta = database.metadata().ok();
+    let id = bald_output_stage::followed_identity(database).ok();
+    let parent = database.parent().and_then(|p| p.canonicalize().ok());
+    move |other| {
+        let other = std::path::absolute(other)?;
+        let equivalent = database.file_name().zip(other.file_name()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+            && parent.as_ref().is_some_and(|p| other.parent().and_then(|q| q.canonicalize().ok()).as_ref() == Some(p));
+        let same_file = id.is_some()
+            && meta.as_ref().is_some_and(|m| other.metadata().is_ok_and(|n| n.len() == m.len()))
+            && bald_output_stage::followed_identity(&other).ok() == id;
+        ensure!(
+            !same_file && !equivalent && !database.as_os_str().eq_ignore_ascii_case(other.as_os_str()),
+            "profile database conflicts with {}",
+            other.display()
+        );
+        Ok(())
+    }
 }
 
 fn header<T: Ranges + ?Sized>(file: &T, reader: &Reader<'_, T>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
@@ -44,7 +54,7 @@ pub fn merge(database: &Path, machine: u16) -> Result<()> {
 
 /// Validate the profile and report whether we invoked pgomgr.
 pub fn merge_if_needed(database: &Path, machine: u16) -> Result<bool> {
-    merge_for_link(database, machine, None, [])
+    merge_for_link(database, machine, None, [], None)
 }
 
 pub fn merge_for_link<'a>(
@@ -52,6 +62,7 @@ pub fn merge_for_link<'a>(
     machine: u16,
     command_line: Option<&[&str]>,
     inputs: impl IntoIterator<Item = &'a str>,
+    base: Option<&Path>,
 ) -> Result<bool> {
     ensure!(database.is_file(), "missing MSVC profile database {}", database.display());
     let dir = database.parent().context("missing MSVC profile directory")?;
@@ -62,7 +73,7 @@ pub fn merge_for_link<'a>(
     if let Some(args) = command_line.filter(|args| bald_msvc_profile::needs_link_info(args)) {
         linkinfo::check(&file, &reader, args, inputs)?;
     }
-    let needs_merge = history::all_merged(database, &file, &reader, &info).is_none();
+    let needs_merge = history::all_merged(database, &file, &reader, &info, base).is_none();
     if needs_merge {
         // pgomgr needs exclusive access and may rewrite the MSF directory.
         drop(reader);

@@ -1,13 +1,5 @@
 //! A structural link refreshes planning and retains verified relocation work.
 use std::io::Write as _;
-pub fn write(
-    par: &bald_par::Par,
-    request: bald_output::WriteRequest<'_, '_>,
-    stats: bool,
-) -> bald_error_core::Result<Option<bald_output_unmap::PendingUnmap>> {
-    write_retaining(par, request, stats, None)
-}
-
 pub fn write_retaining(
     par: &bald_par::Par,
     request: bald_output::WriteRequest<'_, '_>,

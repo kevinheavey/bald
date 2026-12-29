@@ -205,6 +205,11 @@ fn msvc_ltcg_modes_do_not_silently_substitute_ordinary_codegen() {
 fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     let tool = std::env::current_dir().unwrap().join("link.exe");
     for mode in ["/LTCG", "/ltcg:incremental"] {
+        let modern = format!("--msvc-c2-bc26={}", tool.display());
+        let explicit = parse("lld-link", &[mode, &modern, "--cache=state"]);
+        assert!(explicit.pe.msvc_c2 && explicit.pe.msvc_bc26);
+        assert_eq!(explicit.common.cache.as_deref(), Some("state"));
+        assert!(parse("lld-link", &[&modern, mode, "--cache=0"]).pe.msvc_cache_disabled);
         let automatic = parse("lld-link", &[mode]);
         assert!(automatic.pe.msvc_c2);
         assert!(automatic.pe.msvc_ltcg.is_none());
@@ -252,6 +257,18 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
 }
 
 #[test]
+fn automatic_msvc_preserves_named_compiler_cache_in_both_orders() {
+    for mode in ["/ltcg", "/ltcg:incremental", "/useprofile", "/genprofile"] {
+        for flags in [[mode, "--cache=build/state"], ["--cache=build/state", mode]] {
+            let args = parse("lld-link", &flags);
+            assert!(args.pe.msvc_c2 && !args.pe.msvc_cache_disabled);
+            assert_eq!(args.common.cache.as_deref(), Some("build/state"));
+        }
+        assert!(crate::support::driver("lld-link", [mode, "--cache=build/state", "--cache=0", "main.obj"]).is_err());
+    }
+}
+
+#[test]
 fn automatic_msvc_profiles_disable_image_replay_and_preserve_explicit_cache_opt_out() {
     assert!(parse("lld-link", &["/USEPROFILE", "--cache=0"]).pe.msvc_cache_disabled);
     for (option, mode) in [
@@ -293,7 +310,7 @@ fn profile_guided_msvc_links_select_only_capable_backends() {
         let args = parse("lld-link", &[mode, &backend, "/PGD:Data.PGD"]);
         assert!(args.pe.msvc_profile.is_some() && args.pe.msvc_pgd.is_some() && !args.pe.msvc_c2);
         assert_eq!(args.common.cache.as_deref(), Some("0"));
-        assert!(crate::support::driver("lld-link", [direct.as_str(), mode, "a.obj"]).is_err());
+        assert!(parse("lld-link", &[&direct, mode, "a.obj"]).pe.direct_profile(Path::new("a.exe")).is_some());
         assert!(parse("lld-link", &["/ltcg", mode]).pe.msvc_c2);
     }
     for bad in ["/ltcg:off", "/pgd:", "/useprofile", "/genprofile:exact"] {

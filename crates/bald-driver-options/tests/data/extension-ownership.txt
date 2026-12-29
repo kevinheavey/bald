@@ -36,6 +36,7 @@
 0 --lto-aa-pipeline
 0 --lto-newpm-passes
 0 --msvc-c2
+0 --msvc-c2-bc26
 0 --msvc-ltcg
 0 --no-build-id
 0 --no-cref
@@ -230,6 +231,7 @@
 0 -mi386pep
 0 -mmap-output-file
 0 -msvc-c2
+0 -msvc-c2-bc26
 0 -msvc-ltcg
 0 -needed
 0 -no-android-memtag-note

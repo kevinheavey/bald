@@ -466,49 +466,6 @@ pub fn archive_members(bytes: &[u8]) -> Option<Vec<(usize, &str, &[u8])>> {
     Some(found)
 }
 
-/// As [`follow`], after an in-place patch that rewrote the archives
-/// `archives` (path, bytes). A re-place knows an archive's members by
-/// their bytes, which the patch changed: the state takes their hashes, or
-/// a member patched and then rebuilt as it was would seem unchanged.
-/// Use [`follow_members`] when the patch has the linked members' hashes.
-pub fn follow_patch(cache: &std::path::Path, before: (u64, u64), output: &std::path::Path, archives: &[(&str, &[u8])]) {
-    if archives.is_empty() {
-        return follow(cache, before, output);
-    }
-    let Some(mut state) = State::load(cache).filter(|state| state.output == before) else { return };
-    let mut keys = hashbrown::HashMap::new();
-    for (o, object) in state.objects.iter().enumerate() {
-        if let Some(key) = member_key(&object.name) {
-            keys.entry(key).and_modify(|first: &mut Option<usize>| *first = None).or_insert(Some(o));
-        }
-    }
-    for (path, bytes) in archives {
-        let Some(members) = archive_members(bytes) else {
-            let _ = std::fs::remove_file(State::path(cache));
-            return;
-        };
-        for (at, name, data) in members {
-            match member_key(&format!("{path}(at {at}:{name})")).and_then(|key| keys.get(&key).copied()) {
-                Some(Some(o)) => state.objects[o].content = member_content(data),
-                Some(None) => {
-                    let _ = std::fs::remove_file(State::path(cache));
-                    return;
-                }
-                None => {}
-            }
-        }
-    }
-    match bald_input_cache_io::stat_path(output) {
-        Some((_, identity)) => {
-            state.output = (identity.size, identity.mtime_ns);
-            state.save(cache);
-        }
-        None => {
-            let _ = std::fs::remove_file(State::path(cache));
-        }
-    }
-}
-
 pub fn record(
     output: &std::path::Path,
     cache: &std::path::Path,

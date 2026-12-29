@@ -48,7 +48,7 @@ pub fn report(
     // `.gnu.warning.SYM`: report a warning only when some other input
     // references the symbol, not merely because its defining object exists.
     let references = References::of(par, files, warnings.iter().map(|warning| warning.symbol), live);
-    let lines = LineCache::new(false);
+    let lines = references.lines();
     for warning in warnings {
         let symbol = warning.symbol;
         let (referenced, site) = references.to(symbol);
@@ -94,6 +94,10 @@ struct References<'a> {
 }
 
 impl<'a> References<'a> {
+    fn lines(&self) -> LineCache {
+        LineCache::warnings(self.found.iter().filter_map(|&(_, site)| site))
+    }
+
     fn of(
         par: &bald_par::Par,
         files: &[FileRef<'_>],
@@ -227,7 +231,7 @@ pub fn report_dso(
         return;
     }
     let references = References::of(par, files, warnings.iter().map(|&(symbol, _)| symbol), live);
-    let lines = LineCache::new(false);
+    let lines = references.lines();
     for (symbol, text) in warnings {
         deliver(files, &lines, references.to(symbol).1, text, diagnostics);
     }

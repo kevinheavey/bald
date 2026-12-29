@@ -24,10 +24,6 @@ impl NestedRanges {
         ranges.iter().all(|&(start, end)| start <= end).then(|| Self(coalesce(ranges)))
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     pub fn into_ranges(self) -> Vec<(u64, u64)> {
         self.0
     }

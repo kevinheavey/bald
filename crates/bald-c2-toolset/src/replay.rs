@@ -1,78 +1,40 @@
 //! A verified compiler selection can avoid compiler initialization. Keep
 //! only requests in the persistent cache. All answers come from this link.
+use crate::cache::{Artifact, Cache};
 use anyhow::{Result, ensure};
 use bald_c2_inputs::resolver::{Generated, Originals, Resolver};
 use bald_c2_symbols::reuse::Fingerprint;
 use std::collections::VecDeque;
-use std::fs;
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
-use twox_hash::XxHash3_128;
-
-const MAGIC: &[u8; 8] = b"BC2SEL01";
-
-fn path(output: &Path) -> Option<PathBuf> {
-    let mut path = match bald_env::cache(None, false) {
-        bald_env::CacheMode::Disabled => return None,
-        bald_env::CacheMode::Default => bald_default_cache::default_cache_path(output)?,
-        bald_env::CacheMode::Path(path) => path,
-    };
-    path.add_extension("c2sel");
-    Some(path)
-}
-
-fn read(path: &Path) -> Option<Vec<u8>> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > u64::from(u32::MAX) {
-        return None;
-    }
-    let mut file = fs::File::open(path).ok()?;
-    let mut header = [0; 24];
-    file.read_exact(&mut header).ok()?;
-    if &header[..8] != MAGIC {
-        return None;
-    }
-    let mut body = Vec::new();
-    file.read_to_end(&mut body).ok()?;
-    (header[8..] == XxHash3_128::oneshot(&body).to_le_bytes()).then_some(body)
-}
-
-fn version(machine: u16, dll: &Path) -> Option<[u16; 4]> {
-    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
-    {
-        Some(crate::verify::check(dll, machine).ok()?.1)
-    }
-    #[cfg(not(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
-    {
-        let _ = (machine, dll);
-        None
-    }
-}
+use std::path::Path;
 
 pub struct Session<'a, R> {
     pub resolver: &'a mut R,
-    path: Option<PathBuf>,
+    artifact: Option<Artifact>,
     answers: VecDeque<(Vec<u8>, Result<Vec<u8>>)>,
     recorded: Vec<u8>,
     prior: Option<([u8; 16], Vec<u8>)>,
 }
 
 impl<'a, R: Resolver> Session<'a, R> {
-    pub fn start(resolver: &'a mut R, output: &Path, enabled: bool, manifest: &[u8]) -> Self {
-        let path = (enabled && cfg!(all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))
-            .then(|| path(output))
-            .flatten();
-        let mut session = Self { resolver, path, answers: VecDeque::new(), recorded: Vec::new(), prior: None };
-        session.prior = session.probe(manifest);
+    pub fn start(resolver: &'a mut R, cache: &Cache<'_>, enabled: bool, manifest: &[u8]) -> Self {
+        let artifact = enabled.then(|| cache.selection()).flatten();
+        let mut session = Self { resolver, artifact, answers: VecDeque::new(), recorded: Vec::new(), prior: None };
+        session.prior = session.probe(cache, manifest);
         session
     }
 
-    fn probe(&mut self, manifest: &[u8]) -> Option<([u8; 16], Vec<u8>)> {
-        let trace = read(self.path.as_ref()?)?;
+    fn probe(&mut self, cache: &Cache<'_>, manifest: &[u8]) -> Option<([u8; 16], Vec<u8>)> {
+        let trace = self.artifact.as_ref()?.read()?;
+        let (version, trace) = trace.split_at_checked(8)?;
+        let version = std::array::from_fn(|i| u16::from_le_bytes([version[2 * i], version[2 * i + 1]]));
         let inputs = bald_c2_inputs::Inputs::parse(manifest).ok()?;
-        let dll = crate::compiler(inputs.machine).ok()?;
-        let version = version(inputs.machine, &dll)?;
-        Fingerprint::start(&inputs, version, &dll, manifest).replay(version, &trace, self.resolver, &mut self.answers)
+        let dll = cache.compiler_path(version)?;
+        Fingerprint::start(&inputs, version, dll, manifest).with_pdb_cache(cache.pdb_cache()).replay(
+            version,
+            trace,
+            self.resolver,
+            &mut self.answers,
+        )
     }
 
     pub fn key(&self) -> Option<[u8; 16]> {
@@ -96,35 +58,10 @@ impl<'a, R: Resolver> Session<'a, R> {
     }
 
     pub fn save(self, output: &Path) -> Option<()> {
-        let path = self.path?;
         if self.recorded.is_empty() {
             return None;
         }
-        let exists = match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_file() => {
-                let mut magic = [0; 8];
-                fs::File::open(&path).ok()?.read_exact(&mut magic).ok()?;
-                if &magic != MAGIC {
-                    return None;
-                }
-                true
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-            _ => return None,
-        };
-        if !exists {
-            bald_default_cache::prepare_cache_directory(&path, output);
-        }
-        let mut temp = tempfile::NamedTempFile::new_in(path.parent()?).ok()?;
-        temp.write_all(MAGIC).ok()?;
-        temp.write_all(&XxHash3_128::oneshot(&self.recorded).to_le_bytes()).ok()?;
-        temp.write_all(&self.recorded).ok()?;
-        if exists {
-            temp.persist(path).ok()?;
-        } else {
-            temp.persist_noclobber(path).ok()?;
-        }
-        Some(())
+        self.artifact?.save(output, &self.recorded)
     }
 }
 
@@ -138,7 +75,7 @@ impl<R: Resolver> Resolver for Session<'_, R> {
     }
 
     fn transcript(&mut self) -> Option<&mut Vec<u8>> {
-        self.path.as_ref().map(|_| &mut self.recorded)
+        self.artifact.as_ref().map(|_| &mut self.recorded)
     }
 
     fn libraries(&mut self, request: &[u8]) -> Result<Vec<u8>> {
@@ -155,6 +92,7 @@ impl<R: Resolver> Resolver for Session<'_, R> {
 mod tests {
     use super::*;
     use bald_c2_inputs::{Graph, Inputs};
+    use std::fs;
 
     #[derive(Default)]
     struct Search {
@@ -193,17 +131,19 @@ mod tests {
         let version = [19, 44, 35230, 0];
         let start = |version| Fingerprint::start(&inputs, version, Path::new("c2.dll"), manifest);
         let mut search = Search::default();
-        let mut session = Session::start(&mut search, &path, false, manifest);
-        session.path = Some(path.clone());
+        let cache = Cache::new(&path, Some("0"), 0x8664, true);
+        let mut session = Session::start(&mut search, &cache, false, manifest);
+        session.artifact = Some(Artifact::selection(path.clone(), [1; 16]));
         let mut hash = start(version);
-        hash.record();
+        hash.record(version);
         for request in [b"L", b"P"] {
             hash.library(request, &session.libraries(request).unwrap());
         }
         let graph = Graph::new(&inputs, false).unwrap();
         assert!(!hash.lookup(&mut session, &graph, false, b"selected").unwrap());
         session.save(&path).unwrap();
-        let trace = read(&path).unwrap();
+        let artifact = Artifact::selection(path.clone(), [1; 16]);
+        let trace = artifact.read().unwrap()[8..].to_vec();
         let mut answers = VecDeque::new();
         let key = search.key.clone();
         search.queries = 0;
@@ -215,7 +155,8 @@ mod tests {
         assert_eq!(search.queries, 2);
 
         let mut search = Search { changed: true, ..Search::default() };
-        let mut session = Session::start(&mut search, &path, false, manifest);
+        let cache = Cache::new(&path, Some("0"), 0x8664, true);
+        let mut session = Session::start(&mut search, &cache, false, manifest);
         assert!(start(version).replay(version, &trace, session.resolver, &mut session.answers).is_none());
         assert_eq!(session.resolver.queries, 1);
         assert_eq!(session.libraries(b"L").unwrap(), [1]);
@@ -226,9 +167,9 @@ mod tests {
         let mut bytes = fs::read(&path).unwrap();
         *bytes.last_mut().unwrap() ^= 1;
         fs::write(&path, &bytes).unwrap();
-        assert!(read(&path).is_none());
+        assert!(artifact.read().is_none());
         fs::write(&path, b"unrelated data").unwrap();
-        session.path = Some(path.clone());
+        session.artifact = Some(Artifact::selection(path.clone(), [1; 16]));
         session.recorded = trace;
         assert!(session.save(&path).is_none());
         assert_eq!(fs::read(&path).unwrap(), b"unrelated data");

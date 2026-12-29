@@ -111,30 +111,11 @@ pub enum Compressed {
 /// Rewrite the mapped output in place when the layout allows. Increasing
 /// the alignment of a section can push a later section to the right, in
 /// which case we keep the source intact and build a separate image.
-pub fn compact(
-    par: &bald_par::Par,
-    image: &mut [u8],
-    scheme: &Scheme<'_>,
-    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
-    lld: bool,
-) -> Result<Option<Compressed>> {
-    compact_with_tables(par, image, scheme, cache, lld, &[])
-}
-
+///
 /// An uncompressed relocation table may still live in its planning
 /// buffer. The original offsets identify the deferred tables in file
 /// order. If nothing shrinks, materialize them at those offsets.
-pub fn compact_with_tables(
-    par: &bald_par::Par,
-    image: &mut [u8],
-    scheme: &Scheme<'_>,
-    cache: (bald_input_cache_state::CacheRead<'_>, bool, bool),
-    lld: bool,
-    tables: &[(usize, &[u8])],
-) -> Result<Option<Compressed>> {
-    compact_mapped(par, image, scheme, cache, lld, tables, None)
-}
-
+///
 /// With an existing file, the raw layout resides in a separate buffer.
 /// The returned in-place length then refers to the existing file.
 pub fn compact_mapped<I: std::ops::DerefMut<Target = [u8]>>(

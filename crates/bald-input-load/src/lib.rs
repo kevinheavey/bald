@@ -21,7 +21,9 @@ use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(any(target_os = "linux", windows))]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicUsize, Ordering};
 pub type Remap<'a> = Box<dyn Fn(&Path, usize) -> Option<PathBuf> + Send + Sync + 'a>;
 type TraceInputs<'a> = Mutex<Vec<(bald_input_origin::Source<'a>, bool)>>;
 /// Per-invocation state needed specifically while opening inputs.
@@ -68,6 +70,7 @@ pub struct InputContext<'a> {
     has_mapped_inputs: AtomicBool,
     #[cfg(target_os = "linux")]
     shared_mappings: [Mutex<FxHashMap<mapping::Key, mapping::Shared<'a>>>; mapping::SHARDS],
+    #[cfg(windows)]
     read_medium_windows_inputs: AtomicBool,
     /// Known-length inputs up to this size are read instead of mapped.
     read_cutoff: AtomicUsize,
@@ -125,6 +128,7 @@ impl<'a> InputContext<'a> {
             has_mapped_inputs: AtomicBool::new(false),
             #[cfg(target_os = "linux")]
             shared_mappings: std::array::from_fn(|_| Mutex::new(FxHashMap::default())),
+            #[cfg(windows)]
             read_medium_windows_inputs: AtomicBool::new(false),
             read_cutoff: AtomicUsize::new(INPUT_POLICY.read_cutoff(None, None)),
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -472,20 +476,16 @@ impl<'a> InputContext<'a> {
     /// Drop read-only input PTEs after reports and cache persistence finish.
     /// File contents and mappings remain intact, so any later read can refault.
     /// This avoids reclaiming every large input serially during process exit.
+    #[cfg(target_os = "linux")]
     pub fn discard_input_pages(&self, par: &bald_par::Par, requested_workers: usize) {
-        #[cfg(not(target_os = "linux"))]
-        let _ = (par, requested_workers);
-        #[cfg(target_os = "linux")]
-        {
-            let chunks = self.input_page_chunks();
-            if !chunks.is_empty() {
-                chunks.discard(par, requested_workers, self.retention_executor());
-            }
+        let chunks = self.input_page_chunks();
+        if !chunks.is_empty() {
+            chunks.discard(par, requested_workers, self.retention_executor());
         }
     }
-    /// Debug-heavy PE links repeatedly scan archive contents. On Windows,
-    /// staging medium inputs in owned buffers reduces mapped-page faults and
-    /// address-space teardown cost; very large archives remain lazily mapped.
+    /// Read medium inputs into owned buffers to reduce page faults on repeated
+    /// PE debug scans and speed up teardown. Large archives stay lazily mapped.
+    #[cfg(windows)]
     pub fn read_medium_windows_inputs(&self) {
         self.read_medium_windows_inputs.store(true, Ordering::Relaxed);
     }

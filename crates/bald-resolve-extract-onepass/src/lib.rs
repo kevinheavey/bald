@@ -330,8 +330,10 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // before the map is built.
     let mut dso_refs: hashbrown::HashSet<(u64, usize)> = hashbrown::HashSet::new();
     let mut dso_bits = vec![0u64; 1 << 10];
-    for file in files {
+    let mut libraries = Vec::new();
+    for (index, file) in files.iter().enumerate() {
         let ExtractionView::Dso(dso) = file.extraction_view() else { continue };
+        libraries.push((index, dso));
         for reference in &dso.refs {
             let name = reference.name;
             if !matches!(reference.kind, bald_dynamic::DsoRefKind::Strong | bald_dynamic::DsoRefKind::Weak)
@@ -457,8 +459,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
     };
     drop(groups);
 
-    // Objects' and shared libraries' definitions of archive names, and the
-    // objects' references to them (the roots, made when the object is read).
+    // The objects supply definitions and roots. We can wait to look
+    // through the libraries' definitions until we know there is demand.
     let object_roots: Vec<Vec<Reference<'_>>> = par
         .into_iter(0..end)
         .map_par(|par, index| {
@@ -504,32 +506,11 @@ fn decide<'link, T: ExtractionInput<'link>>(
                     }
                     found.extend(rows.filter_map(visit));
                 }
-                ExtractionView::Dso(dso) => {
-                    for name in dso.defs.keys() {
-                        let hash = bald_input_name::name_bytes_hash(name);
-                        let confirm = bald_input_name::name_confirm(keys, name);
-                        if let Some(found) = map.find(hash, confirm, name.len()) {
-                            found.entry.shared.fetch_min(index as u32, Relaxed);
-                            any_shared.store(true, Relaxed);
-                        }
-                    }
-                }
-                ExtractionView::Summary { .. } => {}
+                ExtractionView::Dso(_) | ExtractionView::Summary { .. } => {}
             }
             found
         })
         .collect();
-    // A shared definition displaces a lazy symbol, and a hidden or
-    // protected reference then leaves the name undefined without making the
-    // member lazy again (LLD's Symbol::resolve): the engine's business.
-    let shared_and_local = |bucket: &Bucket| {
-        bucket.entries.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
-    };
-    if blocked.load(Relaxed)
-        || any_local.load(Relaxed) && any_shared.load(Relaxed) && par.iter(&map.buckets).any(shared_and_local)
-    {
-        return None;
-    }
     // Keep the first nonempty buffer. It can already hold all the roots.
     let mut batches = object_roots.into_iter().filter(|batch| !batch.is_empty());
     let mut roots_list = batches.next().unwrap_or_default();
@@ -550,6 +531,41 @@ fn decide<'link, T: ExtractionInput<'link>>(
         roots_list.push(Reference { name: found, at: found.entry.first.max(referrer), local: false });
     }
 
+    // A library can satisfy a root, but never create one here. Its own
+    // references to archive definitions already ruled out this path.
+    // Even a weak hidden reference can require the engine below. Preserve
+    // the eager map built by walking a library without an exact key list.
+    if roots_list.is_empty()
+        && !any_local.load(Relaxed)
+        && !blocked.load(Relaxed)
+        && libraries.iter().all(|(_, dso)| dso.defs.key_slice().is_some())
+    {
+        return Some(Selection::eager(bald_resolve_extract_types::eager_inputs(files)));
+    }
+
+    if !libraries.is_empty() {
+        par.iter(&libraries).for_each(|&(index, dso)| {
+            for name in dso.defs.keys() {
+                let hash = bald_input_name::name_bytes_hash(name);
+                let confirm = bald_input_name::name_confirm(keys, name);
+                if let Some(found) = map.find(hash, confirm, name.len()) {
+                    found.entry.shared.fetch_min(index as u32, Relaxed);
+                    any_shared.store(true, Relaxed);
+                }
+            }
+        });
+    }
+    // A shared definition displaces a lazy symbol, and a hidden or
+    // protected reference then leaves the name undefined without making the
+    // member lazy again (LLD's Symbol::resolve): the engine's business.
+    let shared_and_local = |bucket: &Bucket| {
+        bucket.entries.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
+    };
+    if blocked.load(Relaxed)
+        || any_local.load(Relaxed) && any_shared.load(Relaxed) && par.iter(&map.buckets).any(shared_and_local)
+    {
+        return None;
+    }
     {
         // Each member's strong references, resolved once.
         let member_refs: Vec<MemberRefs> = (0..end).map(|_| Once::new()).collect();

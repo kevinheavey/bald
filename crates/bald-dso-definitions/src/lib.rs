@@ -34,11 +34,7 @@ use std::sync::Arc;
 /// and must never become an extra copy-relocation export.
 #[inline]
 pub fn is_version_lookup_key(name: &[u8], version: Option<&[u8]>) -> bool {
-    version.is_some_and(|version| {
-        name.len() > version.len()
-            && name[name.len() - version.len() - 1] == b'@'
-            && name[name.len() - version.len()..] == *version
-    })
+    version.and_then(|v| name.strip_suffix(v)).is_some_and(|base| base.ends_with(b"@"))
 }
 
 #[derive(Clone, Copy)]
@@ -99,9 +95,6 @@ impl<'link> DsoSym<'link> {
         self.shndx == bald_elf_types::SHN_COMMON
     }
     /// COPY aliases must designate the same storage, not merely equal values.
-    pub fn same_location(self, other: Self) -> bool {
-        self.shndx == other.shndx && self.value == other.value
-    }
     #[inline]
     pub fn location(self) -> (u16, u64) {
         (self.shndx, self.value)
@@ -481,22 +474,11 @@ impl<'link> Definitions<'link> {
     ) -> Self {
         let list = keys.finish(par, storage);
         let records = Records::new(storage, lookup.symbols().len());
-        let source = Source {
-            lookup,
-            records,
-            sections,
-            relro,
-            any,
-            exact: Once::new(),
-            filled: bald_par::RaceOnce::new(),
-            list,
-        };
-        Definitions {
-            map: MapCell::new(),
-            source: Some(Arc::new(source)),
-            edited: false,
-            confirms: bald_par::RaceOnce::new(),
-        }
+        let exact = Once::new();
+        let filled = bald_par::RaceOnce::new();
+        let source = Source { lookup, records, sections, relro, any, exact, filled, list };
+        let map = MapCell::new();
+        Definitions { map, source: Some(Arc::new(source)), edited: false, confirms: bald_par::RaceOnce::new() }
     }
 
     /// The address of the first record. The others follow in the order of the symbols.
@@ -599,6 +581,24 @@ impl<'link> Definitions<'link> {
         Some(source.lookup.find(name))
     }
 
+    /// Confirm a spelling in the unversioned part of [`Self::key_slice`].
+    /// A miss is inconclusive, including for a stale GNU hash table.
+    pub fn lists_base_key(&self, name: &[u8]) -> bool {
+        Self::lists_key(name, false)(self)
+    }
+
+    /// Confirm the actual key, since a symbol can own both spellings.
+    pub fn lists_key(name: &[u8], versioned: bool) -> impl Fn(&Self) -> bool {
+        let find = Lookup::query(name);
+        move |defs| {
+            let Some(source) = defs.exact().filter(|_| !defs.edited) else { return false };
+            let Some(index) = find(&source.lookup) else { return false };
+            let KeyList { keys, symbols, plain } = &source.list;
+            let part = if versioned { *plain..keys.len() } else { 0..*plain };
+            symbols[part.clone()].binary_search(&(index as u32)).is_ok_and(|at| keys[part.start + at] == name)
+        }
+    }
+
     /// Check for a stale GNU table on failure. Builds the eager map.
     pub fn table_misses(&self, name: &[u8]) -> bool {
         self.source.as_deref().is_some_and(|source| source.lookup.hashed() && source.lookup.find(name).is_none())
@@ -642,10 +642,7 @@ impl<'link> Definitions<'link> {
 
     #[track_caller]
     pub fn len(&self) -> usize {
-        match self.exact() {
-            Some(source) if !self.edited => source.list.keys.len(),
-            _ => self.map().len(),
-        }
+        self.key_slice().map_or_else(|| self.map().len(), <[_]>::len)
     }
 
     #[track_caller]

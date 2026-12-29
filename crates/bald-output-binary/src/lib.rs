@@ -2,7 +2,6 @@ use anyhow::{Context, Result};
 use bald_elf_types::SHF_ALLOC;
 use bald_error::implementation::integer_context as int_context;
 use bald_layout_merge_types::OutputSection;
-use std::path::Path;
 
 /// A load image that either fits at the front of the completed ELF or
 /// owns a separate buffer for a layout that cannot be packed in place.
@@ -43,20 +42,6 @@ fn ranges(outsecs: &[OutputSection]) -> Vec<(u64, u64, u64)> {
     let mut parts: Vec<_> = outsecs.iter().filter(loaded).map(|o| (o.lma.get(), o.offset.get(), o.size)).collect();
     parts.sort_unstable();
     parts
-}
-
-/// `path` is where the ELF image is now: its working file while staged.
-pub fn write_binary_image(path: &Path, outsecs: &[OutputSection]) -> Result<()> {
-    let parts = ranges(outsecs);
-    if parts.is_empty() {
-        std::fs::write(path, [])?;
-        return Ok(());
-    }
-    let (base, image_len) = binary_image_span(&parts)?;
-    let elf = std::fs::read(path).with_context(|| format!("re-reading {}", path.display()))?;
-    let image = assemble(&elf, outsecs, &parts, base, image_len)?;
-    std::fs::write(path, &image).with_context(|| format!("writing {}", path.display()))?;
-    Ok(())
 }
 
 /// Pack the loadable sections after the last edit to the ELF image,

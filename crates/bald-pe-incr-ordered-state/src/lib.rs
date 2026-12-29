@@ -479,10 +479,6 @@ impl Move {
     pub fn changed(&self) -> bool {
         self.old.0 != self.new.0
     }
-    pub fn shift(&self, base: u64, rva: u64) -> Option<u64> {
-        let at = base + self.old.0;
-        (at..at + self.len.max(1)).contains(&rva).then(|| rva - self.old.0 + self.new.0)
-    }
 }
 impl<'a> Groups<'a> {
     pub fn new(proof: Proof<'a>) -> Self {

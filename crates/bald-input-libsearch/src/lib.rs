@@ -346,10 +346,6 @@ impl<'a> LibrarySearch<'a> {
         self
     }
 
-    pub fn target(&self) -> Option<Target> {
-        self.target
-    }
-
     pub fn dirs(&self) -> &[PathBuf] {
         &self.dirs
     }

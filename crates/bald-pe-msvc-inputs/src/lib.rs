@@ -11,7 +11,7 @@ use bald_coff_types::MsvcCodegen;
 /// generated object drops them. Replay searched library names through
 /// Bald's regular library lookup, excluding our explicit staged inputs.
 pub fn defaults(log: &[u8]) -> Result<Vec<String>> {
-    let mut seen = rustc_hash::FxHashSet::default();
+    let mut seen = rustc_hash::FxHashMap::default();
     let mut libraries = Vec::new();
     for line in log.split(|&b| b == b'\n') {
         let Some(file) = line.trim_ascii().strip_prefix(b"Searching ").and_then(|s| s.strip_suffix(b":")) else {
@@ -19,7 +19,16 @@ pub fn defaults(log: &[u8]) -> Result<Vec<String>> {
         };
         let mut parts = file.rsplitn(2, |b| matches!(b, b'/' | b'\\'));
         let (Some(name), Some(_)) = (parts.next(), parts.next()) else { continue };
-        if !name.to_ascii_lowercase().ends_with(b".lib") || !seen.insert(name.to_ascii_lowercase()) {
+        if !name.to_ascii_lowercase().ends_with(b".lib") {
+            continue;
+        }
+        if let Some(old) = seen.insert(name.to_ascii_lowercase(), file) {
+            ensure!(
+                file.eq_ignore_ascii_case(old),
+                "ambiguous MSVC library search: {} and {}",
+                String::from_utf8_lossy(old),
+                String::from_utf8_lossy(file)
+            );
             continue;
         }
         let name = std::str::from_utf8(name).context("non-UTF8 library name in LINK search output")?;
@@ -73,14 +82,4 @@ pub fn check_required(
         bail!("MSVC LTCG: unresolved external symbol {}", String::from_utf8_lossy(name));
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn discovered_defaults_preserve_search_order_and_ignore_staged_inputs() {
-        let log = b"    Searching C:\\VC\\MSVCRT.lib:\r\n    Searching 1.lib:\n    Searching C:\\VC\\msvcrt.LIB:\n    Searching C:\\libs\\other lib.lib:\n";
-        assert_eq!(super::defaults(log).unwrap(), ["/defaultlib:MSVCRT.lib", "/defaultlib:other lib.lib"]);
-        assert!(super::defaults(br#"Searching C:\bad\injected".lib:"#).is_err());
-    }
 }

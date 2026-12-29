@@ -88,7 +88,19 @@ fn main() {
             "const {}:&[Node]={};\n",
             driver.to_ascii_uppercase(),
             table(&[(driver, driver == "coff")], |name, operands| {
-                if driver == "macho" {
+                // Only typed operand groups need constants. The trie retains
+                // the count for every option, including those we only skip.
+                if driver == "macho"
+                    && matches!(
+                        name,
+                        "-add_empty_section"
+                            | "-alias"
+                            | "-rename_section"
+                            | "-rename_segment"
+                            | "-sectalign"
+                            | "-sectorder"
+                    )
+                {
                     let ident = name.trim_start_matches('-').to_ascii_uppercase();
                     macho_arity.push_str(&format!("pub const {ident}:usize={operands};\n"));
                 }

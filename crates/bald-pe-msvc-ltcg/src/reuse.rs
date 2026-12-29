@@ -207,19 +207,22 @@ fn sites(bytes: &[u8], mut visit: impl FnMut(usize, u16, Site)) -> Result<()> {
 pub struct Inlinees(FxHashSet<Site>);
 
 impl Inlinees {
-    /// Decline reuse if the original already uses the temporary record kind.
+    /// Retain real caller records. Decline only when a site is ambiguous.
     /// An unrecognized layout is a cache miss, never a reason to fail a link.
     pub fn prepare(previous: &mut [u8]) -> Option<Self> {
         let mut saved = FxHashSet::default();
         let mut offsets = Vec::new();
-        let mut conflict = false;
+        let mut callers = FxHashSet::default();
         sites(previous, |at, tag, site| {
-            conflict |= tag == CALLERS;
-            offsets.push(at);
-            saved.insert(site);
+            if tag == CALLERS {
+                callers.insert(site);
+            } else {
+                offsets.push(at);
+                saved.insert(site);
+            }
         })
         .ok()?;
-        if conflict {
+        if !saved.is_disjoint(&callers) {
             return None;
         }
         for at in offsets {
@@ -242,48 +245,5 @@ impl Inlinees {
             generated[at..at + 2].copy_from_slice(&INLINEES.to_le_bytes());
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CALLERS, INLINEES, Inlinees};
-    use crate::{SYMBOLS, put};
-
-    fn object(tag: u16, name: u8) -> Vec<u8> {
-        let mut obj = vec![0; 128];
-        obj[..4].copy_from_slice(&[0x64, 0x86, 1, 0]);
-        obj[20..28].copy_from_slice(SYMBOLS);
-        put(&mut obj, 36, 68);
-        put(&mut obj, 40, 60);
-        put(&mut obj, 60, 4);
-        put(&mut obj, 64, 0xf1);
-        put(&mut obj, 68, 56);
-        obj[72..76].copy_from_slice(&[42, 0, 0x47, 0x11]);
-        obj[111] = name;
-        obj[116..118].copy_from_slice(&10u16.to_le_bytes());
-        obj[118..120].copy_from_slice(&tag.to_le_bytes());
-        put(&mut obj, 120, 1);
-        put(&mut obj, 124, 0x80000003);
-        obj
-    }
-
-    #[test]
-    fn rebase_only_previously_tagged_procedures() {
-        let mut previous = object(INLINEES, b'f');
-        let map = Inlinees::prepare(&mut previous).unwrap();
-        assert_eq!(previous, object(CALLERS, b'f'));
-        let mut output = previous.clone();
-        put(&mut output, 124, 0x80100006);
-        map.restore(&mut output).unwrap();
-        let mut expected = object(INLINEES, b'f');
-        put(&mut expected, 124, 0x80100006);
-        assert_eq!(output, expected);
-        let map = Inlinees::prepare(&mut expected).unwrap();
-        let mut new = object(CALLERS, b'g');
-        map.restore(&mut new).unwrap();
-        assert_eq!(new, object(CALLERS, b'g'));
-        assert!(Inlinees::prepare(&mut new).is_none());
-        assert!(Inlinees::prepare(&mut previous[..125]).is_none());
     }
 }

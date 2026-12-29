@@ -79,3 +79,37 @@ fn profile_must_match_even_for_partial_recompilation() {
     assert!(read(1).is_none());
     assert_eq!(read(2).unwrap().0.selection(), [8; 16]);
 }
+
+#[test]
+fn exact_release_hit_streams_the_whole_database_and_rejects_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let obj = dir.path().join("a.iobj");
+    let db = dir.path().join("a.ipdb");
+    let key = *b"BLTC2x64";
+    let mut data = vec![23; 2 * 65536 + 31];
+    let trailer = Trailer::new(key, b"object", &data, [9; 16]);
+    fs::write(&obj, [b"object".as_slice(), trailer.bytes()].concat()).unwrap();
+    fs::write(&db, &data).unwrap();
+    let read = |key_hint| Trailer::read_for_link(&obj, &db, key, None, key_hint);
+    assert!(read(Some([9; 16])).unwrap().2.is_none());
+    for hint in [None, Some([8; 16])] {
+        assert_eq!(read(hint).unwrap().2.unwrap(), data);
+    }
+    for at in [0, 65536, data.len() - 1] {
+        data[at] ^= 1;
+        fs::write(&db, &data).unwrap();
+        assert!(read(Some([9; 16])).is_none());
+        data[at] ^= 1;
+    }
+}
+
+#[test]
+fn unstaged_hit_needs_no_private_object_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = b"compiler output";
+    let pair = Trailer::new(*b"BLTC2x64", bytes, &[0; 24], [7; 16]);
+    let mut candidate = bald_pe_msvc_inputs::pair::Candidate::default();
+    candidate.offer(pair, bytes.to_vec(), false);
+    assert_eq!(candidate.unchanged(dir.path(), &[7; 16]).unwrap(), [1]);
+    assert_eq!(candidate.replay().unwrap(), bytes);
+}

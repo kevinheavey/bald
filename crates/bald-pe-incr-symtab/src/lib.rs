@@ -191,18 +191,6 @@ fn raw_end(headers: &Headers, image: &Image<'_>) -> Result<usize, String> {
     Ok(end)
 }
 
-pub fn apply(
-    plan: Plan<'_>,
-    state: &State,
-    headers: &Headers,
-    objects: &[(usize, CoffObject<'_>)],
-    layouts: &[Layout],
-    imported: &[(Vec<u8>, u64, u32)],
-    image: &mut Image<'_>,
-) -> Result<(), String> {
-    plan.apply(None, state, headers, objects, layouts, imported, image)
-}
-
 impl Plan<'_> {
     /// Apply a prepared COFF table, using the link's workers for a large rebuild.
     #[expect(clippy::too_many_arguments, reason = "the parallel-work token beside the patch's tables")]

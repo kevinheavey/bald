@@ -12,9 +12,7 @@ pub const MH_MAGIC: u32 = 0xfeed_face;
 pub const MH_MAGIC_64: u32 = 0xfeed_facf;
 /// Header bytes without the 64-bit `reserved` word.
 pub const MACH_HEADER_SIZE: usize = 28;
-pub const MACH_HEADER_64_SIZE: usize = 32;
 
-pub const CPU_ARCH_ABI64: i32 = 0x0100_0000;
 pub const CPU_TYPE_X86_64: i32 = 0x0100_0007; // CPU_ARCH_ABI64 | 7
 pub const CPU_TYPE_ARM64: i32 = 0x0100_000c; // CPU_ARCH_ABI64 | 12
 /// 32-bit ARM: armv7, armv7s and armv7k differ only by subtype.
@@ -24,10 +22,6 @@ pub const CPU_SUBTYPE_ARM_V7: i32 = 9;
 pub const CPU_SUBTYPE_ARM_V7S: i32 = 11;
 pub const CPU_SUBTYPE_ARM_V7K: i32 = 12;
 
-/// Whether a cputype names a 64-bit architecture.
-pub const fn cputype_is_64(cputype: i32) -> bool {
-    cputype & CPU_ARCH_ABI64 != 0
-}
 /// arm64e: arm64 with pointer authentication. A distinct cpusubtype rather
 /// than a distinct cputype, and images built for it must use the
 /// authenticated chained-pointer format.

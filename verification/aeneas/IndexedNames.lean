@@ -94,7 +94,7 @@ def stored (n : Nat) : Std.U32 := ⟨BitVec.ofNat _ n⟩
 
 /-- What one task does with its libraries. -/
 abbrev fill (c : Std.Usize) (x : Std.Usize × Slice (Library σ)) : Result Names :=
-  FirstDefinitions.new.closure_1.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call c x
+  FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call c x
 
 /-- `m` leads each name to the first of these libraries that has it. The first library has the number `base`. -/
 def Leads (names : Library σ → List (Slice Std.U8)) (base : Nat) (us : List (Library σ)) (m : Names) : Prop :=
@@ -107,13 +107,13 @@ theorem fill_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDef
     {names : Library σ → List (Slice Std.U8)} (c at_ : Std.Usize) (s : Slice (Library σ)) (walks : ∀ u ∈ s.val, Walks names u)
     (room : at_.val * c.val + s.val.length ≤ Std.Usize.max) : ∃ m, fill c (at_,s) = ok m ∧ Leads names (at_.val * c.val) s.val m := by
   suffices all : ∀ (us : List (Library σ)) (k : Std.Usize) (m : Names), s.val.drop k.val = us → k.val ≤ s.val.length → ∃ m',
-      FirstDefinitions.new.closure_1.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call_loop
+      FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call_loop
         c ⟨⟨s,k.val⟩,k⟩ at_ m = ok m' ∧
       ∀ q, look m' q = (look m q).or ((us.findIdx? fun u => decide (q ∈ names u)).map fun j => stored (at_.val * c.val + k.val + j)) by
     obtain ⟨m,run,is⟩ := all s.val 0#usize ⟨[]⟩ (by simp) (Nat.zero_le _)
     refine ⟨m,?_,fun q => ?_⟩
-    · show FirstDefinitions.new.closure_1.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call c (at_,s) = _
-      unfold FirstDefinitions.new.closure_1.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call
+    · show FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call c (at_,s) = _
+      unfold FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call
       refine (Straight.pass empty _).trans ?_
       refine (Straight.pass (show core.slice.Slice.iter s = ok ⟨s,0⟩ from rfl) _).trans ?_
       exact (Straight.pass (x := (⟨⟨s,0⟩,0#usize⟩ : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter (Library σ)))) rfl _).trans run
@@ -124,7 +124,7 @@ theorem fill_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDef
     intro k m over _
     refine ⟨m,?_,fun q => by simp⟩
     refine LoopRounds.last ?_
-    unfold FirstDefinitions.new.closure_1.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call_loop.body
+    unfold FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call_loop.body
     simp [core.iter.adapters.enumerate.IteratorEnumerate.next,LoopRounds.noItem s k.val over]
   | cons u us ih =>
     intro k m here_ low
@@ -145,7 +145,7 @@ theorem fill_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDef
     refine ⟨m2,?_,fun q => ?_⟩
     · rw [k1_] at go
       refine (LoopRounds.more ?_).trans go
-      unfold FirstDefinitions.new.closure_1.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call_loop.body
+      unfold FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call_loop.body
       simp only [core.iter.adapters.enumerate.IteratorEnumerate.next,next,Std.bind_ok,count,uncurry,mul1,mul2,add1,add2,lift,one]
     · rw [is2,is1,Option.or_assoc,List.findIdx?_cons]
       congr 1
@@ -213,21 +213,20 @@ theorem new_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefa
     {names : Library σ → List (Slice Std.U8)} {par} {v : alloc.vec.Vec (Library σ)} {n : Std.Usize} {f} (walks : ∀ u ∈ v.val, Walks names u)
     (ran : FirstDefinitions.new par v n = ok f) : f.dsos = v ∧ ∀ ms, f.index = some ms → Index names v.val ms.val := by
   unfold FirstDefinitions.new at ran
-  obtain ⟨probes,_,ran⟩ := passed ran
-  obtain ⟨least,_,ran⟩ := passed ran
-  obtain ⟨indexed,_,ran⟩ := passed ran
+  obtain ⟨size,_,ran⟩ := passed ran
+  unfold FirstDefinitions.build at ran
   obtain ⟨index,built,ran⟩ := passed ran
   cases ParseRun.same ran
   refine ⟨rfl,fun ms is => ?_⟩
   dsimp only at is
   subst is
-  cases indexed with
-  | false => cases ParseRun.same (show ok none = _ from built)
-  | true =>
+  cases size with
+  | none => cases ParseRun.same (show ok none = _ from built)
+  | some _ =>
     obtain ⟨ms',made,built⟩ := passed built
     cases ParseRun.same built
-    replace made : FirstDefinitions.new.closure_1.Insts.CoreOpsFunctionFnOnceTupleVecHashMapShared1SliceU8U32FxBuildHasherGlobal.call_once (v,par) () = ok ms := made
-    unfold FirstDefinitions.new.closure_1.Insts.CoreOpsFunctionFnOnceTupleVecHashMapShared1SliceU8U32FxBuildHasherGlobal.call_once at made
+    replace made : FirstDefinitions.build.closure.Insts.CoreOpsFunctionFnOnceTupleVecHashMapShared1SliceU8U32FxBuildHasherGlobal.call_once (v,par) () = ok ms := made
+    unfold FirstDefinitions.build.closure.Insts.CoreOpsFunctionFnOnceTupleVecHashMapShared1SliceU8U32FxBuildHasherGlobal.call_once at made
     obtain ⟨threads,_,made⟩ := passed made
     obtain ⟨few,_,made⟩ := passed made
     obtain ⟨run,_,made⟩ := passed made
@@ -305,18 +304,21 @@ theorem small_new (par) (v : alloc.vec.Vec (Library σ)) (n : Std.Usize) (small 
     rw [BitVec.toNat_shiftLeft,show (1#usize : Std.Usize).bv.toNat = 1 from by simp,Nat.one_shiftLeft]
     exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) wide)
   obtain ⟨i,least,is⟩ := least
-  have few : ¬ Std.Usize.saturating_mul n (alloc.vec.Vec.len v) ≥ i := by
-    intro h
-    have h : i.val ≤ (Std.Usize.saturating_mul n (alloc.vec.Vec.len v)).val := h
-    have cap : (Std.Usize.saturating_mul n (alloc.vec.Vec.len v)).val ≤ n.val * (alloc.vec.Vec.len v).val := by
-      show (UScalar.saturating_mul n (alloc.vec.Vec.len v)).val ≤ _
+  have few : Std.Usize.saturating_mul n (Slice.len (alloc.vec.Vec.deref v)) < i := by
+    show (Std.Usize.saturating_mul n (Slice.len (alloc.vec.Vec.deref v))).val < i.val
+    have cap : (Std.Usize.saturating_mul n (Slice.len (alloc.vec.Vec.deref v))).val ≤ n.val * (Slice.len (alloc.vec.Vec.deref v)).val := by
+      show (UScalar.saturating_mul n (Slice.len (alloc.vec.Vec.deref v))).val ≤ _
       rw [UScalar.saturating_mul_val_eq]; exact Nat.min_le_right _ _
-    rw [show (alloc.vec.Vec.len v).val = v.val.length by simp] at cap
+    rw [show (Slice.len (alloc.vec.Vec.deref v)).val = v.val.length by simp [alloc.vec.Vec.deref]] at cap
     omega
+  have smallSize : FirstDefinitions.index_size par (alloc.vec.Vec.deref v) n = ok none := by
+    unfold FirstDefinitions.index_size
+    refine (Straight.pass (x := Std.Usize.saturating_mul n (Slice.len (alloc.vec.Vec.deref v))) rfl _).trans ((Straight.pass least _).trans ?_)
+    rw [ite_eq_left few]
   unfold FirstDefinitions.new
-  refine (Straight.pass (x := Std.Usize.saturating_mul n (alloc.vec.Vec.len v)) rfl _).trans ((Straight.pass least _).trans ?_)
-  rw [ite_eq_right few]
-  exact (Straight.pass (x := false) rfl _).trans ((Straight.pass (x := none) rfl _).trans rfl)
+  refine (Straight.pass smallSize _).trans ?_
+  unfold FirstDefinitions.build
+  exact (Straight.pass (x := none) rfl _).trans rfl
 
 #print axioms add_key_ok
 #print axioms small_new

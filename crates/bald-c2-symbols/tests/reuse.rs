@@ -57,9 +57,9 @@ fn key(flags: u8, version: [u16; 4], payload: &[u8], server: bool, edit: &str) -
 }
 
 #[test]
-fn ordinary_full_links_and_unknown_type_servers_do_not_offer_a_replay_key() {
+fn full_links_offer_keys_except_for_unknown_type_servers() {
     for (flags, server) in [(0, false), (32, false), (2, true), (64, false), (34, true)] {
-        assert!(key(flags, VERSION, b"xxabc", server, "").is_empty());
+        assert_eq!(key(flags, VERSION, b"xxabc", server, "").is_empty(), server);
     }
 }
 

@@ -1,0 +1,22 @@
+[package]
+name = "bald-msvc-librarian"
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+description.workspace = true
+include.workspace = true
+[lints]
+workspace = true
+
+[dependencies]
+bald-coff.workspace = true
+bald-input-file-name.workspace = true
+bald-pe-implib-archive.workspace = true
+bald-env.workspace = true
+anyhow.workspace = true
+bald-coff-archive.workspace = true
+bald-process-lifetime.workspace = true
+bald-symbol-pattern.workspace = true
+tempfile.workspace = true

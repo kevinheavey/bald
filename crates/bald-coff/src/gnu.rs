@@ -1,10 +1,5 @@
 impl<'a> super::CoffObject<'a> {
-    /// The directives `retain_gnu_directives` set aside, in order.
-    pub fn non_gnu_directives(&self) -> &[super::Directive<'a>] {
-        &self.non_gnu_directives
-    }
-    /// Whether a directive GNU does not act on is among the directives (not
-    /// those set aside). Remembered: directives only change by retaining.
+    /// Whether any remaining directive lacks GNU support.
     pub fn has_non_gnu_directives(&self) -> bool {
         *self.non_gnu.get_or_init(|| self.directives.iter().any(|source| !source.gnu_supported()))
     }
@@ -14,8 +9,7 @@ impl<'a> super::CoffObject<'a> {
         if bald_coff_types::SyntheticObject::from_options(&self.name) {
             return;
         }
-        let (kept, set_aside) = std::mem::take(&mut self.directives).into_iter().partition(|d| d.gnu_supported());
-        (self.directives, self.non_gnu_directives) = (kept, set_aside);
+        self.directives.retain(super::Directive::gnu_supported);
         self.non_gnu = bald_par::Once::from(false);
         self.directive_start = 0;
         self.directive_kinds = super::DirectiveKinds::of(self.directives.iter().map(|d| d.name()));

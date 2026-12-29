@@ -4,17 +4,6 @@ use anyhow::Context;
 impl MapOptions<'_> {
     /// Both final and relocatable links fail if the requested map cannot
     /// be written. This follows GNU ld 2.44 as well as ld.lld.
-    #[inline(always)]
-    pub fn write(
-        self,
-        par: &bald_par::Par,
-        transaction: &OutputTransaction,
-        cross_reference: &[u8],
-        render: impl FnOnce(bool, &[u8]) -> Vec<u8>,
-    ) -> anyhow::Result<()> {
-        self.write_parts(par, transaction, cross_reference, |lld, prefix| vec![render(lld, prefix)])
-    }
-
     /// Keep the map and its cross reference separate until both sinks
     /// have received the same ordered list of pieces.
     #[inline(always)]

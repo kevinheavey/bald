@@ -19,13 +19,20 @@ def run(directory, args, env, diagnostic=None):
     return log
 
 
-def check(root, bald, tools, runtime, env):
+def check(root, bald, tools, runtime, env, debug=None):
     env = dict(env, VSLANG="1033", BALD_INTERNAL_USER_CACHE=str(root / "cache"))
     env.pop("BALD_CACHE", None)
     # Windows resolves a bare executable using the parent process's PATH.
     compile_args = [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", runtime, "/DNDEBUG"]
+    if debug:
+        compile_args.extend(["/Zi", "/Fdshared.pdb"])
     ninja, compiler, _, inputs, verify = build_ninja(root, compile_args, env, run)
+    if debug == "split":
+        compiler = ["/Fdsecond.pdb" if arg == "/Fdshared.pdb" else arg for arg in compiler]
+        run(ninja, [*compiler, "src/ninja.cc"], env)
     driver = [bald, "--flavor", "lld-link", "/nologo", "/out:ninja.exe", "/opt:ref", "/opt:icf", *inputs]
+    if debug:
+        driver.append("/debug")
     image = ninja / "ninja.exe"
 
     def link(ltcg, mode, version=b"1.12.1"):
@@ -65,10 +72,21 @@ def check(root, bald, tools, runtime, env):
     run(ninja, [*compiler, "src/ninja.cc"], env)
     log = link("/ltcg:incremental", "/useprofile", b"1.12.1-edited")
     stats = re.search(rb"(\d+) of (\d+) functions [^\n]*were compiled", log)
-    if not stats or not 0 < int(stats[1]) < int(stats[2]):
+    if not stats or not 0 < int(stats[1]) <= max(8, int(stats[2]) // 100):
         raise RuntimeError(f"expected partial Ninja recompilation: {log!r}")
     print("Ninja", runtime, "compiled", int(stats[1]), "of", int(stats[2]), "functions")
+    if debug:
+        details = run(ninja, ["llvm-pdbutil.exe", "dump", "-modules", "-l", "ninja.pdb"], env)
+        details = details.lower()
+        if b"ninja.cc" not in details or b"ninja.iobj" not in details:
+            raise RuntimeError("missing Ninja source lines or module")
+        import time
+        time.sleep(2.1)  # Wait for the filesystem timestamp guard.
+        link("/ltcg:incremental", "/useprofile", b"1.12.1-edited")
     log = link("/ltcg:incremental", "/useprofile", b"1.12.1-edited")
+    if debug and (b"pdb_read=0 " not in log or b"pe-c2-debug-replay:" not in log
+                  or b"ipdb_buffered=0 " not in log or b"generation_requests=0" not in log):
+        raise RuntimeError(f"expected PDB and IPDB reuse: {log!r}")
     if reused not in log or b"pe-c2-replay:" not in log or b"pe-c2-stage:" in log:
         raise RuntimeError(f"expected complete Ninja object reuse: {log!r}")
 
@@ -76,9 +94,20 @@ def check(root, bald, tools, runtime, env):
 if __name__ == "__main__":
     bald = Path(sys.argv[1]).resolve()
     for root, arch, tools, env in environments():
-        if arch != "x64":
+        if "--debug" in sys.argv:
+            if arch == "x64" and root.name.startswith("14.44."):
+                for debug in ["shared", "split"]:
+                    print("Ninja /Zi", debug, flush=True)
+                    with tempfile.TemporaryDirectory() as directory:
+                        check(Path(directory), bald, tools, "/MD", env, debug)
+            continue
+        if arch != "x64" and not root.name.startswith("14.44."):
             continue
         print("Testing Ninja with MSVC", root.name, arch, flush=True)
         for crt in ("/MD", "/MT"):
             with tempfile.TemporaryDirectory() as directory:
+                if arch == "x86":
+                    import shutil
+                    shutil.copy(root / "bin/Hostx86/x86/pgort140.dll", directory)
+                    env["PATH"] = directory + ";" + env["PATH"]
                 check(Path(directory), bald, tools, crt, env)

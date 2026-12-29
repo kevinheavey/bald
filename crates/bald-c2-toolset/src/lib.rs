@@ -2,6 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use std::path::PathBuf;
 
+pub mod cache;
 pub mod replay;
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub mod source;
@@ -39,7 +40,6 @@ impl std::error::Error for UnknownPatch {}
 
 pub fn compiler(machine: u16) -> Result<PathBuf> {
     let arm_host = cfg!(all(windows, target_arch = "aarch64"));
-    ensure!(!arm_host || !matches!(machine, 0x8664 | 0x14c), "use x64 Bald to link x86 or x64 MSVC /GL inputs");
     if let Some(path) = bald_env::c2_dll() {
         return Ok(path);
     }

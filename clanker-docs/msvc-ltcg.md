@@ -13,11 +13,18 @@ Bald writes the PE image in both cases. Native-only inputs skip C2 entirely.
 The automatic path follows `/DEFAULTLIB` from the command line and selected
 objects, including mixed native and `/GL` libraries.
 
-The toolset must match the one that compiled the inputs. Requesting LTCG
-disables Bald's relink cache. An implicit retry prevents reuse of the image
-and skips recording patches for the generated objects. The existing explicit `--msvc-c2=<helper>`
-and [`--msvc-ltcg=<link.exe>`](#microsoft-link-backend) options still take
-precedence for callers that already supply a backend.
+Use the toolset that compiled the inputs. LTCG disables the general
+image cache. A deterministic CLI link can opt in to [image reuse after
+selection](#image-reuse-after-selection). An implicit retry skips both
+image reuse and patch recording for generated objects.
+
+To run a current `bald-c2.exe` explicitly, pass its absolute path with
+`--msvc-c2-bc26=<path>`. This selects the current protocol for lazy
+indexing, library requests, optional roots, debug information and PGO.
+The worker and its C2 DLL participate in the cache identity. A worker
+failure ends the link. Bald never retries code generation with an older
+protocol. Keep using `--msvc-c2=<path>` for BC25 non-profile requests or
+[`--msvc-ltcg=<link.exe>`](#microsoft-link-backend) to use Microsoft LINK.
 
 ## Direct C2 backend
 
@@ -38,13 +45,16 @@ and ARM64. Use the matching target's DLL and libraries.
 | VS 2026 | 19.50.35741.0, 19.51.36263.0, 19.52.37032.0, 19.53.37101.0 |
 
 Native Windows ARM64 Bald accepts Hostarm64 C2 **19.44.35230.0** and
-**19.52.37032.0** for ARM64 output. Use the x64 build of Bald for x86
-or x64 output. Compiler file versions are checked separately for each
+**19.52.37032.0** for ARM64 and x64 output. Hostarm64 also accepts
+**19.43.34810.0** for x64 output. Native Arm hosts can also
+target x86 with **19.52.37032.0**. Select the target tools and matching
+libraries in the Native Tools environment. Compiler file versions are checked separately for each
 host. Even for the same ARM64 output and toolset, changing the compiler
 host triggers a fresh incremental build.
 
 The ARM64 compiler also accepts `/arm64EC /GL` with C2 **19.44.35230.0**
-and **19.52.37032.0** on both hosts. Use `/machine:arm64ec` at link
+and **19.52.37032.0** on both hosts. Hostx64 also accepts **19.41.34123.0**, **19.42.34444.0**
+and **19.43.34810.0** for ARM64EC. Use `/machine:arm64ec` at link
 time and select the ARM64 CRT and SDK libraries with EC indexes.
 The compiler's profile database identifies this target as ARM64X.
 
@@ -75,7 +85,9 @@ cl.exe /nologo /c /O2 /GL /Z7 /MD /EHsc main.cpp helper.cpp
 For automatic `/GL` links with `bald-pe-lib` on Windows, install a trusted
 `bald-pe.exe` from the same build beside the application. The library
 starts it as a compiler worker and keeps library lookup, PE layout and
-output in the host. Unindexed lazy IR also needs a separate indexing pass.
+output in the host. Unindexed lazy IR needs a separate indexing pass on
+a cold link. Warm links can skip both workers when the index, selection
+and generated object all match.
 The launcher checks the file identity to avoid relaunching the application
 through an alias. Applications using `LinkOptions::with_isolated_linker`
 already provide a linker and need no sibling. Native-only links need no
@@ -156,10 +168,17 @@ and C++ runtime images. For Hostx64 targeting ARM64 the script emulates
 the CRT-free entry and checks the C++ images and their debug records.
 The CI suite also runs those images on Windows on Arm.
 
+For ARM64EC use ARM64 target tools on either host and run
+`./scripts/validate-msvc-c2.ps1 -Bald $bald -Arm64EC`. This checks the
+pinned helper, automatic LTCG, incremental debug links and hybrid CRT
+imports. The native Arm runner also trains and uses a profile. The
+ARM64EC pin is separate from the ordinary ARM64 pin.
+
 Only after the checks pass does the script install the companion beside
 Bald. This directory must be writable during validation and trusted at
 link time. The filename is `bald-c2-bc26-<platform>-<version>.exe`.
-Hostx64 uses `x64`, `x86` or `arm64`. Hostarm64 uses `arm64-native`.
+Hostx64 uses `x64`, `x86`, `arm64` or `arm64ec`. Hostarm64 uses
+`arm64-native`, `arm64ec-native`, `arm64-x64` or `arm64-x86`.
 Bald checks only that location for an exact match. The validated
 companion keeps the private compiler interface in a child process.
 Built-in versions keep the normal compiler path. Repeat validation
@@ -244,6 +263,22 @@ as it runs. Worker output is collected at the end of the request.
 Rebuild older BC26 companions to use these options. Their manifest
 readers reject the extended mode byte.
 
+### Reusing a full LTCG link
+
+Ordinary automatic `/LTCG` can skip the compiler on an unchanged selection.
+Bald saves the generated object and debug section ownership in a private
+`.ltcg` entry. It can recreate a deleted image, PDB or explicit `/LTCGOUT`
+from that entry. A selected IR edit requires a fresh full generation.
+Use `/LTCG:INCREMENTAL` for partial recompilation. Training, per-file
+conversion and legacy BC25 requests bypass the full object cache.
+For `/LTCG:OFF`, `.c2obj.N` entries store each selected module's native
+bytes in input order. Each slot needs matching IR, compiler and type
+dependencies. CVTCIL can write a shared compiler PDB. Bald releases
+its lookup handles before conversion, recompiles the affected PDB group
+and keys the output using the resulting database. Reordering may cause
+extra conversions. One unrecognized
+type dependency leaves other slots eligible.
+
 ### Incremental code generation
 
 Pass `/LTCG:INCREMENTAL` to keep C2's native object and database next
@@ -264,9 +299,13 @@ the image while reusing the same compiler output. The check uses file
 contents and covers libraries found through directives, even if their
 timestamps are unchanged.
 
-For native Windows command-line links with caching enabled, Bald saves
-the selection and the sequence of library requests in a checksummed
-`.c2sel` file beside the object cache. It verifies the compiler version,
+With caching enabled, Bald saves the selection and the sequence of
+library requests in a checksummed `.c2sel` file beside the object cache.
+Windows hosts check the compiler version. The key includes the identity
+of an embedded worker or separately validated patch companion. Under Wine,
+Bald checks the worker, compiler DLL and recorded compiler version. This requires
+a host absolute DLL path or the standard Wine `Z:` mapping. If Bald cannot
+identify the compiler it runs normal selection. Replay checks the version,
 manifest, selected IR and compiler PDBs again. Before each request, the
 hash of the preceding inputs must match. Each answer comes from the
 current library search and enters the hash for the next check. A late
@@ -275,8 +314,20 @@ directives are applied once. A missing or damaged file also falls back
 to normal selection. Keep this cache in a trusted directory.
 
 With `/time`, `pe-c2-replay` reports reuse before C2 initialization.
-On this path Bald still reads and verifies both incremental files but
-skips writing the private copies. `pe-c2-stage` records those writes
+On this path Bald verifies both incremental files and skips writing
+the private copies. Debug links and partial generation still need the
+database in memory. Exact release hits can reuse a verified IPDB digest.
+Otherwise Bald checksums the IPDB in blocks of at most 64 KiB.
+
+The [digest cache](../crates/bald-c2-artifacts/src/lib.rs) records file
+identity, length, modification and change times for workers, Wine DLLs,
+profile streams and incremental databases. It requires settled timestamps
+and checks the open handle before and after reading. Windows also requires
+a fixed local NTFS or ReFS volume. A missing, stale or damaged digest
+causes a fresh content check. Use `--cache=0` on filesystems that can
+change contents without updating file identity or either timestamp.
+
+`pe-c2-stage` records private writes
 when the compiler needs prior state. A changed profile still invalidates
 reuse even when the selection matches.
 
@@ -285,8 +336,8 @@ with a single `K` request. A hit reuses the driver's checked bytes and
 reports `Bald reused the unchanged MSVC LTCG object`. No object transfer
 back from the companion is needed. Debug replay uses the validated
 IPDB to split the IOBJ into debug modules. Explicit `/LTCGOUT` retains
-the complete type payload. Ordinary full generation and unrecognized
-producer or type records skip this shortcut. [Profile use](#profile-guided-ltcg)
+the complete type payload. Unrecognized producer or type records
+skip this shortcut. [Profile use](#profile-guided-ltcg)
 has a separate object cache. The version 2 IOBJ trailer covers the
 fingerprint and both files. Older pairs get a fresh build.
 
@@ -320,8 +371,9 @@ For debug links, C2 can change cross-module type indices when copying
 functions from a previous object. The [debug reader](../crates/bald-pe-msvc-ltcg/src/reuse.rs)
 uses the counted `S_CALLERS` layout on the private copy so C2 also
 updates `S_INLINEES` references. It restores the original record kind
-before writing the output. An existing `S_CALLERS` record in the previous
-object prevents partial copying. The validated pair still permits complete
+before writing the output. Bald tracks the procedure, code size,
+record position and size so an existing `S_CALLERS` record can coexist
+with an inlinee list. An ambiguous match prevents partial copying. The validated pair still permits complete
 replay for an identical selection. When the IPDB still uses the previous symbol
 slots, Bald checks the new stream owners against the original object before
 using its module assignments for the new PDB.
@@ -400,7 +452,7 @@ only if it is still lazy after the ordinary references have been resolved.
 A pattern can also retain definitions in direct objects. A missing match
 is harmless. When an optional request selects an IR member, Bald keeps
 the selected symbol alive through both C2 and final section GC. The
-legacy helper and explicit LINK backends require exact `/include` names.
+legacy BC25 helper requires exact `/include` names.
 
 The automatic backend accepts mixed native and `/GL` objects between
 `/start-lib` and `/end-lib`. Bald reads external names from native COFF
@@ -410,7 +462,27 @@ scan runs separately from code generation. Only selected members can
 supply directives or code. When several members define the same symbol,
 the first matching member in input order wins. Ordinary indexed libraries
 and groups containing only native objects skip this worker. The legacy
-helper and explicit LINK backends do not accept these groups with LTCG.
+BC25 helper does not accept these groups with LTCG.
+
+With caching enabled Bald saves the names for each batch of lazy IR in
+`.c2idx.0`, `.c2idx.1` and subsequent files. A hit requires the same
+compiler identity, IR contents and recognized type dependencies. Bald
+reassembles cached symbol lists in current input order and stages only
+missing or changed members. A complete hit skips the indexing worker. With
+`/time`, `pe-c2-index-reuse` means all batches hit and `pe-c2-index-worker`
+means at least one needed a scan. A changed unused member can require
+a scan without invalidating the generated code. An index of at least
+16 KiB can save small changes in a `.delta` file up to one eighth of the
+original size. The next larger update compacts the current membership.
+Checksums cover each file independently. A missing patch costs a rescan.
+
+Bald shares validated compiler PDB digests across batches on supported
+local filesystems. Incremental debug replay can also use a checksummed
+`.c2groups` table of section indices. The generated object and IPDB must
+match the saved pair. Uncertain ownership still requires the normal
+debug parser. A large PGD history (at least 64 KiB) can save the decoded
+set of merged runs under a named cache base. Every profile-use link
+still inspects the count directory and PGC headers, including renamed files.
 
 Thin archives use paths relative to the library, including libraries
 found through `/DEFAULTLIB`. For an indexed member, the selector sends the
@@ -420,8 +492,8 @@ omit the names of MSVC IR definitions from the index. Bald checks the
 otherwise unindexed files for `/GL` headers and uses the same worker as
 `/start-lib` to obtain their definitions. Such a library needs the
 matching compiler even if code generation ultimately selects no IR.
-`/WHOLEARCHIVE` reads every member. Thin archives with LTCG require
-the automatic backend.
+`/WHOLEARCHIVE` reads every member. The explicit LINK backend
+materializes thin inputs before linking.
 
 The backend reports native overrides by input number and member offset.
 Bald validates the offsets and splits those members out of the lazy
@@ -635,20 +707,25 @@ Bald reads the current streams in bounded chunks, ignoring the old MSF
 directory, physical layout and age. Changes to profile contents invalidate
 reuse even if the file size and timestamps match.
 
-Use `/time` to distinguish `pe-c2-reuse` from `pe-c2-codegen`. The native
-link still runs, including after edits to ordinary COFF objects. The
+Use `/time` to distinguish `pe-c2-reuse` from `pe-c2-codegen`. Native
+edits still run the native link. The
 private cache holds one object with the `.pgo` suffix under the usual
-Bald cache path. Set `BALD_CACHE=0` or pass `--cache=0` to disable it. Keep the cache in a
+Bald cache path. Use `--cache=PATH` or `BALD_CACHE=PATH` to set the base
+path for `.ltcg`, `.pgo`, `.c2sel`, `.c2idx.N` and digest files on automatic links. Set
+the value to `0` to disable these files. The command line takes precedence.
+This leaves explicit incremental output files alone. Keep the cache in a
 trusted directory. Missing or damaged entries fall back to generation.
 For full debug links the cache also checksums the section ownership
 table. Bald can recreate the PDB and an explicit `/LTCGOUT` from a hit.
 The private cache format is version 2. Older entries are replaced on
 the next generation.
 
-For `/Zi` the compiler must name a local absolute PDB inside the
-compiler process's working directory or a subdirectory. Bald hashes
-each shared PDB once per path and holds a read guard through generation.
-Inaccessible, unrecognized or out-of-tree dependencies prevent a hit.
+On Windows, `/Zi` reuse requires an absolute drive path to a PDB on a
+fixed local NTFS or ReFS volume. The PDB may be outside the build tree.
+Bald hashes each shared PDB once per path per selection or index batch
+and holds a read guard while the compiler uses it. Unrecognized, remote,
+missing or busy dependencies prevent a hit. Linux hosts translate absolute
+Wine `Z:` compiler PDB paths through the standard drive mapping.
 
 Bald passes the database and probe options during C2 initialization,
 before C2 reads any IR. Like LINK, it uses `-pgi` for training and `-pgu`
@@ -683,7 +760,8 @@ The [Ninja test](../scripts/ci/msvc-profile-ninja.py) builds Ninja 1.12.1
 with `/MD` and `/MT` on each complete x64 toolset on the runner. It runs
 full and incremental profile use, checks reuse on unchanged links, then
 edits a C++ function and checks partial recompilation and the new program
-output. This covers MSVC 14.29, 14.44 and 14.52.
+output. This covers MSVC 14.29, 14.44 and 14.52 on x64 and 14.44
+on x86 and native ARM64.
 
 #### Profile options
 
@@ -711,12 +789,44 @@ respectively. Update asks C2 to match existing counts with changed code.
 For the explicit Microsoft backend add
 `"--msvc-ltcg=$((Get-Command link.exe).Source)"` to `$flags` for both links.
 Microsoft LINK then owns the entire final link, including the PE image,
-PDB and profile database. Bald passes the expanded MSVC arguments in
-order, leaving toolset-specific profile extensions to LINK.
+PDB and profile database. Bald translates lazy inputs and optional roots
+and leaves toolset-specific profile extensions to LINK.
 Use native LINK paths and options. Bald rejects additional double-dash
 options. LINK manages its own incremental state for profile use.
-Profile links bypass the final image cache.
-The explicit `--msvc-c2` helper and `/LTCG:OFF` cannot be used for PGO.
+Microsoft LINK owns image publication for these requests. Long argument
+lists use a private UTF-16 response file. Thin archives and groups have
+stable staged names across profile phases. Keep the working directory,
+temporary root, target name and argument positions stable. A conflicting
+live staging directory is an error.
+An explicit `--msvc-c2=<helper>` can train and optimize with a current
+BC26 companion. Use the same toolset as the inputs and set up its
+`pgomgr.exe` alongside C2. Legacy BC25 helpers and `/LTCG:OFF` cannot
+perform PGO.
+
+### Image reuse after selection
+
+For example, run the following command twice with the same inputs.
+
+```powershell
+bald-pe --flavor lld-link /LTCG /Brepro --cache=app.cache /time /out:app.exe main.obj
+```
+
+Only explicit deterministic one-shot links through automatic C2 with a
+named cache are eligible. The linker still loads inputs, resolves library
+requests, merges pending counts and checks the generated code. Training
+always runs. The `.c2image` record covers the command, working directory,
+linker, compiler identity, selected COFF bytes, imports, resources and
+destinations. Bald verifies output contents before skipping layout and
+writing. Deleting or changing an output requires another native link.
+Compiler PDB searches include missing candidates and the contents of
+the resolved file. Unknown switches, untracked dependencies and
+diagnostic requests can prevent a hit. Use `--cache=0` to disable reuse.
+
+`pe-c2-image-replay` reports a hit. The `/time` counters distinguish C2
+generation requests, indexing workers and members, index payload and
+header writes, compiler PDB content reads during lookup, conversions,
+buffered IPDB bytes and native output work. They describe work in the
+specified phase. They do not measure total process I/O or elapsed speedup.
 
 ### Libraries and debug information
 
@@ -751,14 +861,34 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
   x86 and ARM64 use target-specific strides. The LINK backend's automatic
   `/Zi` probe uses one shared compiler PDB on x64.
 - Discovery depends on LINK's English search diagnostics and ordinary
-  library filenames. Differing path aliases, case rules and name collisions
-  can make the linkers select different files. Keep their search paths in
-  sync. Under Wine use host paths for Bald's library directories and the
-  normal Z: drive mapping. On case-sensitive hosts provide lowercase
-  aliases for mixed-case SDK libraries such as `kernel32.Lib`.
-- Thin archives, `/start-lib` and optional or glob includes are unsupported
-  on this path. Both linkers still make selection decisions. Weak symbols,
-  COMDAT selection and more complex DLL arrangements need further testing.
+  library filenames. Bald checks for conflicting basenames and verifies
+  the resolved library path against the staged LINK search. Keep the
+  search paths in sync. Under Wine use host paths for Bald's library directories and the
+  normal Z: drive mapping. If LINK reports a missing library filename
+  on Z:, Bald accepts a single ASCII case match in the selected directory
+  and verifies that the new spelling resolves to the same library. Several
+  matches without an exact spelling are ambiguous.
+- Explicit LINK requires ordinary private archives. A complete thin
+  index avoids a librarian pass and allows absent unselected members.
+  Selecting an absent slot fails. Existing members still have to be
+  packaged. Incomplete indexes and `/wholearchive` require every member.
+  Groups use LINK in librarian mode. Optional roots and globs include
+  command-line default libraries and native object directives. During
+  staged LTCG, the driver also follows LINK's search for newly selected
+  default libraries and requests a fresh link only for additional roots.
+  For LINK-owned PGO, name transitive optional libraries explicitly.
+  Use `/time` to report librarian launches, member copies and largest
+  staged batch size.
+- The [Windows matrix](../.github/workflows/msvc-pgo.yml) runs for
+  matching main pushes and pull requests. To repeat it manually, run
+  `gh workflow run msvc-pgo.yml --ref main`. The x64 and ARM64 builds
+  produce binaries once for the project and cross-host tests. The
+  MSBuild LZ4 release test uses `/DEBUG:NONE`. In full debug generation
+  C2 may omit the owner of a static function. With embedded types Bald
+  checks the procedure ID and name against every module. It uses a unique
+  match only when all procedure records agree. Repeated IDs and names,
+  external type servers and precompiled headers cannot establish ownership
+  this way. Use explicit Microsoft LINK for ambiguous debug PGO inputs.
 - This toolset's documented LINK options expose the incremental object
   through `/LTCGOUT` and still perform image layout. The backend exports
   below give no supported code-generation-only interface. The direct C2 backend uses a private

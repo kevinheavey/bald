@@ -52,8 +52,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "this crate is the one way in")]
 
 use rayon::iter::{
-    IntoParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelBridge, ParallelExtend,
-    ParallelIterator,
+    IntoParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelExtend, ParallelIterator,
 };
 use rayon::slice::{ParallelSlice, ParallelSliceMut};
 use std::marker::PhantomData;
@@ -128,16 +127,6 @@ impl Par {
         x.into_par_iter()
     }
 
-    /// `iter.par_bridge()`.
-    #[inline]
-    pub fn bridge<I>(&self, iter: I) -> rayon::iter::IterBridge<I>
-    where
-        I: Iterator + Send,
-        I::Item: Send,
-    {
-        iter.par_bridge()
-    }
-
     /// `collection.par_extend(items)`.
     #[inline]
     pub fn extend<T: Send, C: ParallelExtend<T>, I: IntoParallelIterator<Item = T>>(
@@ -195,11 +184,6 @@ impl Par {
     // Sorts.
 
     #[inline]
-    pub fn sort<T: Ord + Send>(&self, x: &mut [T]) {
-        x.par_sort();
-    }
-
-    #[inline]
     pub fn sort_by<T: Send>(&self, x: &mut [T], compare: impl Fn(&T, &T) -> std::cmp::Ordering + Sync) {
         x.par_sort_by(compare);
     }
@@ -235,16 +219,6 @@ impl Par {
     #[inline]
     pub fn join<A: Send, B: Send>(&self, a: impl FnOnce(&Par) -> A + Send, b: impl FnOnce(&Par) -> B + Send) -> (A, B) {
         rayon::join(|| a(&Par::new()), || b(&Par::new()))
-    }
-
-    /// `rayon::join_context`.
-    #[inline]
-    pub fn join_context<A: Send, B: Send>(
-        &self,
-        a: impl FnOnce(&Par, rayon::FnContext) -> A + Send,
-        b: impl FnOnce(&Par, rayon::FnContext) -> B + Send,
-    ) -> (A, B) {
-        rayon::join_context(|context| a(&Par::new(), context), |context| b(&Par::new(), context))
     }
 
     /// `rayon::scope`: `f` spawns tasks into the scope, which ends when all
@@ -653,18 +627,6 @@ impl<T: ?Sized> Mutex<T> {
         let _section = rayon::BlockingSection::enter();
         let mut guard = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         f(&mut guard)
-    }
-
-    /// `f` of the value if it is not locked now, else `None`.
-    #[inline]
-    pub fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R + Send) -> Option<R> {
-        let _section = rayon::BlockingSection::enter();
-        let mut guard = match self.0.try_lock() {
-            Ok(guard) => guard,
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => return None,
-        };
-        Some(f(&mut guard))
     }
 
     /// The value, unlocked: `&mut self` proves no one else holds it.

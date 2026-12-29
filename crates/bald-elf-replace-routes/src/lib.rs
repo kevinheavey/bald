@@ -30,10 +30,6 @@ impl Routes {
         Self { destinations }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.destinations.is_empty()
-    }
-
     /// The destinations in `start..start + size`.
     pub fn within(&self, start: u64, size: u64) -> &[u64] {
         let first = self.destinations.partition_point(|&at| at < start);

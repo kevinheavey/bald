@@ -125,14 +125,7 @@ pub fn prepare(
             if file.secs.is_empty() {
                 continue;
             }
-            let old = plan
-                .cache
-                .rename
-                .as_ref()
-                .and_then(|rename| {
-                    rename.renamed.iter().find(|(_, new)| new == &file.path).map(|(old, _)| old.as_str())
-                })
-                .unwrap_or(&file.path);
+            let old = plan.cache.cached_path(&file.path);
             let placement = bald_elf_incr_geometry::current_with_slots::<true>(cache, old, file)?;
             let objects = if file.data.starts_with(b"!<arch>\n") {
                 bald_elf_incr_geometry::members(file.data.get(..usize::try_from(file.input_size).ok()?)?)?

@@ -14,17 +14,6 @@ pub fn driver_target(parsed: &Args<'_>, named_gnu_driver: bool) -> Option<InputF
     }
 }
 
-pub fn detect<'a>(
-    par: &bald_par::Par,
-    parsed: &Args<'_>,
-    inputs: &'a [bald_args_common::Input<'_>],
-    remap: Option<InputRemap<'_>>,
-    infer_wasm: bool,
-) -> (Detection<'a>, Option<bald_elf_types::Arch>, bool) {
-    let (detection, elf) = detect_with_hints(par, parsed, inputs, remap, infer_wasm);
-    (detection, elf.arch, elf.dense)
-}
-
 /// Probe the input format and collect sizing hints in the same header read.
 pub fn detect_with_hints<'a>(
     par: &bald_par::Par,
@@ -147,16 +136,8 @@ pub fn msvc_profile(parsed: &Args<'_>, target: Option<InputFormat>, argv: &[&str
         [first, rest @ ..] if first.starts_with("--flavor=") => rest,
         _ => argv,
     };
-    for arg in args {
-        if arg.starts_with("--msvc-ltcg=") {
-            continue;
-        }
-        if arg.starts_with("--") {
-            return Err(format!("cannot forward {arg} to Microsoft LINK for profile-guided LTCG"));
-        }
-        command.arg(arg);
-    }
-    let status = command.status().map_err(|error| format!("running {}: {error}", link.display()))?;
+    let status = bald_msvc_librarian::profile(&mut command, args, &parsed.pe.include_optional, &parsed.pe.include_glob)
+        .map_err(|error| format!("running {}: {error:#}", link.display()))?;
     if !status.success() {
         return Err(format!("profile-guided MSVC link failed ({status})"));
     }

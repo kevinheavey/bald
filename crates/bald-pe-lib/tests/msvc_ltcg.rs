@@ -18,12 +18,15 @@ fn embedded_ltcg() {
         let application = temp.path().join("host.exe");
         fs::copy(host, &application).unwrap();
         fs::copy(linker, temp.path().join("bald-pe.exe")).unwrap();
-        let status = Command::new(application)
+        let result = Command::new(application)
             .env_remove("BALD_TEST_PE_EXE")
             .args(["--ignored", "--nocapture"])
-            .status()
+            .output()
             .unwrap();
-        assert!(status.success());
+        let log = format!("{}{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+        println!("{log}");
+        assert!(result.status.success());
+        assert!(log.matches("pe-c2-replay:").count() >= 2, "{log}");
         return;
     }
     let worker = host.with_file_name("bald-pe.exe");
@@ -57,8 +60,11 @@ fn cache_hits_and_failed_selections_release_all_gl_inputs() {
     assert!(compiler.success());
     let output = format!("/out:{}", exe.display());
     let options = LinkOptions::default().with_program("lld-link");
+    let named = format!("--cache={}", dir.join("compiler").display());
     let flags = [
         "/nologo",
+        "/time",
+        &named,
         "/nodefaultlib",
         "/entry:entry",
         "/subsystem:console",
@@ -193,8 +199,9 @@ fn embedded_training_arguments() {
     let exe = dir.join("app.exe");
     let out = format!("/out:{}", exe.display());
     let obj = dir.join("app.obj");
+    let cache = format!("--cache={}", dir.join("profile").display());
     let build = |mode, opt| {
-        let args = ["/nologo", "/ltcg", mode, opt, &out];
+        let args = ["/nologo", "/time", "/ltcg", mode, opt, &out, &cache];
         link(args.iter().map(std::ffi::OsStr::new).chain([obj.as_os_str()]), &options)
     };
     build("/genprofile", "/opt:ref").unwrap();
@@ -202,6 +209,8 @@ fn embedded_training_arguments() {
     assert!(Command::new(&exe).current_dir(dir).status().unwrap().success());
     let error = build("/useprofile", "/opt:ref").unwrap_err();
     assert!(error.to_string().contains("LNK1268"), "{error}");
+    build("/useprofile", "/opt:noref").unwrap();
+    assert!(dir.join("profile.c2sel").is_file() && dir.join("profile.pgo").is_file());
     build("/useprofile", "/opt:noref").unwrap();
     assert!(Command::new(&exe).current_dir(dir).status().unwrap().success());
 }

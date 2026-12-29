@@ -234,7 +234,7 @@ def check(bald, arch, tools, env, work):
         optimize(driver, "/USEPROFILE:AGGRESSIVE", "reuse")
 
 
-def incremental(bald, tools, env, work):
+def incremental(bald, tools, env, work, debug=False):
     """Check the compiler's work counters on a real edit, independent of link time."""
     work.mkdir()
     runtime = work.parent / "pgort140.dll"
@@ -252,9 +252,12 @@ def incremental(bald, tools, env, work):
             raise RuntimeError(f"{args} exited {result.returncode}: {log!r}")
         return log
 
+    if debug:
+        driver.extend(["/debug", "/opt:ref"])
+
     def compile_part(name, body):
         (work / name).write_text(body, encoding="ascii")
-        run(tools / "cl.exe", "/nologo", "/O2", "/GL", "/c", name)
+        run(tools / "cl.exe", "/nologo", "/O2", "/GL", "/c", *(["/Z7"] if debug else []), name)
 
     def edit(delta):
         compile_part("add.c", f"__declspec(noinline) int add(int x) {{ return x + {delta}; }}")
@@ -278,6 +281,8 @@ def incremental(bald, tools, env, work):
         image.unlink(missing_ok=True)
         log = run(*driver, "/ltcg:incremental", mode, "/time")
         run(image, expected=expected)
+        if debug and not (work / "edit.pdb").is_file():
+            raise RuntimeError("missing incremental debug PDB")
         reused = b"Bald reused the unchanged MSVC LTCG object" in log
         match = re.search(rb"(\d+) of (\d+) functions [^\n]*were compiled", log)
         if not reused and b"profiled functions" not in log:
@@ -309,6 +314,8 @@ def incremental(bald, tools, env, work):
 def debug_reuse(bald, tools, env, work):
     """Require a new PDB and a working image without a second codegen."""
     work.mkdir()
+    if (work.parent / "pgort140.dll").exists():
+        shutil.copy(work.parent / "pgort140.dll", work)
     env = dict(env, BALD_INTERNAL_USER_CACHE=str(work / "cache"))
     env.pop("BALD_CACHE", None)
     image, pdb = work / "debug.exe", work / "debug.pdb"
@@ -322,7 +329,9 @@ def debug_reuse(bald, tools, env, work):
     (work / "main.c").write_text("int add(int); int main(int n, char **v) { return add(n)-2; }")
     (work / "part.c").write_text("__declspec(noinline) int add(int x) { return x+1; }")
     for mode in ("/Z7", "/Zi"):
-        run(tools / "cl.exe", "/nologo", "/O2", "/GL", mode, "/Fdcompiler.pdb", "/c", "main.c", "part.c")
+        # The compiler PDB lives outside the linker's working directory.
+        server = work.parent / "external compiler.pdb"
+        run(tools / "cl.exe", "/nologo", "/O2", "/GL", mode, "/Fd" + str(server), "/c", "main.c", "part.c")
         driver = [bald, "--flavor", "lld-link", "/debug", "/opt:ref", "/time", "/out:debug.exe",
                   "/pdb:debug.pdb", "main.obj", "part.obj"]
         run(*driver, "/ltcg", "/genprofile")
@@ -343,8 +352,67 @@ def debug_reuse(bald, tools, env, work):
                     raise RuntimeError("missing LTCG object or PDB")
                 run(image)
             print("Verified debug reuse", mode, method, flush=True)
+        if mode == "/Zi":
+            server.rename(server.with_suffix(".saved"))
+            failure = subprocess.run([*driver, "/ltcg", "/useprofile"], cwd=work, env=env, capture_output=True)
+            if b"pe-c2-replay:" in failure.stdout + failure.stderr:
+                raise RuntimeError("replayed with a missing compiler PDB")
         for path in [*work.glob("*.pgc"), *work.glob("cache.i*"), work / "debug.pgd"]:
             path.unlink()
+
+
+def lazy_reuse(bald, tools, env, work):
+    """Assert worker counts and program behavior on a selected lazy member edit."""
+    work.mkdir()
+    env = dict(env, BALD_CACHE="0")
+
+    def run(*args, expected=0):
+        result = subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=90)
+        if result.returncode != expected:
+            raise RuntimeError(f"{args} failed: {result!r}")
+        return result.stdout + result.stderr
+
+    def compile_unit(name, body):
+        (work / name).write_text(body, encoding="ascii")
+        run(tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", name)
+
+    compile_unit("main.c", "int step(void); int main(void) {return step();}")
+    compile_unit("part.c", "int step(void) {return 41;}")
+    driver = [bald, "--flavor", "lld-link", "/ltcg:incremental", "/time", "/out:app.exe",
+              "main.obj", "/start-lib", "part.obj", "/end-lib"]
+    cache = work / "chosen"
+    index = work / "chosen.c2idx.0"
+
+    def build(value, indexed, replay):
+        log = run(*driver, "--cache=" + str(cache))
+        if ((b"pe-c2-index-worker:" in log) != indexed or (b"pe-c2-index-reuse:" in log) == indexed
+                or (b"pe-c2-replay:" in log) != replay):
+            raise RuntimeError(f"index worker={indexed}, replay={replay}: {log!r}")
+        run(work / "app.exe", expected=value)
+
+    build(41, True, False)
+    build(41, False, True)
+    if cache.exists() or not (work / "chosen.c2sel").is_file():
+        raise RuntimeError("expected compiler caches only")
+    data = bytearray(index.read_bytes())
+    data[-1] ^= 1
+    index.write_bytes(data)
+    build(41, True, True)
+    compile_unit("part.c", "int step(void) {return 42;}")
+    build(42, True, False)
+    build(42, False, True)
+    log = run(*driver, "--cache=0")
+    if b"pe-c2-index-worker:" not in log or b"pe-c2-replay:" in log:
+        raise RuntimeError(f"expected cache opt-out: {log!r}")
+    driver[3] = "/ltcg"
+    build(42, False, False)
+    build(42, False, True)
+    (work / "chosen.ltcg").unlink()
+    build(42, False, False)
+    compile_unit("part.c", "int step(void) {return 43;}")
+    build(43, True, False)
+    build(43, False, True)
+    print("Verified lazy worker counts, cache path, corruption and edits", flush=True)
 
 
 def main():
@@ -358,8 +426,10 @@ def main():
                 shutil.copy(root / "bin" / "Hostx86" / arch / "pgort140.dll", directory)
             check(bald, arch, tools, env, Path(directory))
             incremental(bald, tools, env, Path(directory) / "incremental")
-            if arch == "x64" and root.name.startswith("14.44."):
+            if root.name.startswith("14.44."):
+                lazy_reuse(bald, tools, env, Path(directory) / "lazy")
                 debug_reuse(bald, tools, env, Path(directory) / "debug")
+                incremental(bald, tools, env, Path(directory) / "debug-edit", debug=True)
 
 
 if __name__ == "__main__":

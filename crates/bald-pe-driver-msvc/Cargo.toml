@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-msvc-state.workspace = true
+bald-c2-artifacts.workspace = true
+bald-msvc-librarian.workspace = true
 bald-c2-driver.workspace = true
 bald-c2-inputs.workspace = true
 bald-pe-driver-directives.workspace = true

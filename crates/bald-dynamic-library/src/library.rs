@@ -4,12 +4,14 @@ use std::ffi::{CStr, c_void};
 use std::ffi::{CString, c_char};
 use std::path::Path;
 use std::ptr::NonNull;
+#[cfg(target_os = "linux")]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 // A static glibc process cannot safely load libraries with dynamic TLS.
 // One-shot frontends may hand the invocation to a dynamic companion instead.
 enum LoaderHost {
     Required(fn() -> Result<()>),
+    #[cfg(target_os = "linux")]
     Optional(fn() -> Result<()>),
 }
 static LOADER_HOST: bald_par::Once<LoaderHost> = bald_par::Once::new();
@@ -22,6 +24,7 @@ pub fn set_process_loader_host(host: fn() -> Result<()>) {
 
 /// Offer a specialized host from a dynamically linked one-shot frontend.
 /// Returning successfully keeps this process when the optional host is absent.
+#[cfg(target_os = "linux")]
 pub fn set_optional_process_loader_host(host: fn() -> Result<()>) {
     let _ = LOADER_HOST.set(LoaderHost::Optional(host));
 }
@@ -40,15 +43,18 @@ pub fn require_dynamic_runtime() -> Result<()> {
             host()?;
             anyhow::bail!("dynamic plugin host returned without replacing this process");
         }
+        #[cfg(target_os = "linux")]
         Some(LoaderHost::Optional(host)) => host()?,
         None => (),
     }
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 static OPENED: AtomicBool = AtomicBool::new(false);
 
 /// Whether any library was loaded; its exit handlers must then run.
+#[cfg(target_os = "linux")]
 pub fn any_opened() -> bool {
     OPENED.load(Ordering::Acquire)
 }
@@ -161,6 +167,7 @@ impl DynamicLibrary {
                 )
             }
         };
+        #[cfg(target_os = "linux")]
         OPENED.fetch_or(!handle.is_null(), Ordering::AcqRel);
         NonNull::new(handle).map(Self).with_context(|| {
             #[cfg(unix)]

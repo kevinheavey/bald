@@ -722,14 +722,13 @@ fn dedup_named<'link, const SHARDS: usize, const OFFSETS: usize>(
     // duplicate-heavy < 80 B), so reserve 75% only beyond 96 bytes.
     let many_merge_frags = representative_frags >= 65_536;
     let unique_heavy = many_merge_frags && representative_bytes >= representative_frags as u64 * 96;
-    // At this scale the hash-identified table beats exact comparison. With
-    // every scan's second hash recorded it never reads fragment bytes, so
-    // mostly-unique populations gain too; without it, each fragment is
-    // rehashed from its bytes, which only pays
-    // when duplicates dominate.
+    // For mostly unique strings, avoid reading all the bytes again to
+    // obtain a second hash. Large scans can skip that read if all the
+    // hashes are already present. A small scan may carry a second hash
+    // from a denser link. Keep the same comparison on a warm cache.
     #[cfg(any(target_arch = "x86_64", all(target_os = "linux", target_arch = "aarch64", target_endian = "little")))]
-    let long_compare =
-        bald_performance_policy::merge::PRODUCTION.long_compare(representative_frags, unique_heavy && !hashed2);
+    let long_compare = bald_performance_policy::merge::PRODUCTION
+        .long_compare(representative_frags, unique_heavy && (!hashed2 || SHARDS == SMALL_MERGE_SHARDS));
     #[cfg(not(any(
         target_arch = "x86_64",
         all(target_os = "linux", target_arch = "aarch64", target_endian = "little")

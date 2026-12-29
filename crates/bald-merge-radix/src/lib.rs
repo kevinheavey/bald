@@ -66,12 +66,6 @@ impl<'link> PreparedOffsetMap<'link> {
             Slots::Compact { coarse, .. } => Some(coarse),
         }
     }
-
-    /// The compact block-base table's address, or zero for wide slots.
-    #[inline]
-    pub fn coarse(self) -> usize {
-        self.block_bases().map_or(0, |bases| bases.as_ptr() as usize)
-    }
 }
 
 /// Builds the radix from fragment start offsets supplied in order, during

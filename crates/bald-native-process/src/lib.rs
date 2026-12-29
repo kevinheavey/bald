@@ -5,7 +5,7 @@ use bald_native_types::{CliFailure, Completion, Invocation};
 mod verify;
 
 /// Diagnose forced-static builds before loading libraries with dynamic TLS.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]
 pub fn configure_static_loader_guard() {
     bald_dynamic_library::library::set_process_loader_host(|| {
         anyhow::bail!("bald cannot load shared plugins with static glibc; rebuild without forcing crt-static")

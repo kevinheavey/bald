@@ -11,7 +11,6 @@ use bald_input_types::FileRef;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::Placement;
 use bald_layout_script_types::ScriptWrite;
-use std::path::Path;
 
 /// One write: a load address and the staged ELF's bytes for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,72 +370,6 @@ fn entry(elf: &[u8]) -> u64 {
         }
     };
     if elf.get(4) == Some(&2) { read(24..32) } else { read(24..28) }
-}
-
-/// Replace the staged ELF at `path` with its records.
-pub fn write(
-    path: &Path,
-    srec_name: Option<&str>,
-    files: &[FileRef<'_>],
-    outsecs: &[OutputSection],
-    placements: &[&mut [Placement]],
-    writes: &[ScriptWrite],
-) -> Result<()> {
-    let elf = std::fs::read(path).with_context(|| format!("re-reading {}", path.display()))?;
-    let records = render(&elf, srec_name, files, outsecs, placements, writes)?;
-    std::fs::write(path, records).with_context(|| format!("writing {}", path.display()))
-}
-
-/// Build the records directly from a completed ELF mapping.
-pub fn render(
-    elf: &[u8],
-    srec_name: Option<&str>,
-    files: &[FileRef<'_>],
-    outsecs: &[OutputSection],
-    placements: &[&mut [Placement]],
-    writes: &[ScriptWrite],
-) -> Result<Vec<u8>> {
-    let pieces = pieces_with_writes(files, outsecs, placements, writes);
-    let entry = entry(elf);
-    match srec_name {
-        Some(name) => srec(elf, &pieces, entry, name),
-        None => ihex(elf, &pieces, entry),
-    }
-}
-
-/// GNU's symbolsrec target adds a textual symbol prelude to ordinary S-records.
-#[expect(clippy::too_many_arguments, reason = "the S-record prelude reads independent layout tables")]
-pub fn write_symbols(
-    (path, name): (&Path, &str),
-    files: &[FileRef<'_>],
-    outsecs: &[OutputSection],
-    placements: &[&mut [Placement]],
-    symbols: &bald_layout_types::SymtabPlan<'_>,
-    order: &[bald_layout_merge_types::OutputSectionId],
-    tls: Option<&bald_layout_types::TlsInfo>,
-    writes: &[ScriptWrite],
-) -> Result<()> {
-    let elf = std::fs::read(path)?;
-    let records = render_symbols((&elf, name), files, outsecs, placements, symbols, order, tls, writes)?;
-    std::fs::write(path, records)?;
-    Ok(())
-}
-
-/// Build the symbol prelude and S-records in the same buffer.
-#[expect(clippy::too_many_arguments, reason = "the S-record prelude reads independent layout tables")]
-pub fn render_symbols(
-    (elf, name): (&[u8], &str),
-    files: &[FileRef<'_>],
-    outsecs: &[OutputSection],
-    placements: &[&mut [Placement]],
-    symbols: &bald_layout_types::SymtabPlan<'_>,
-    order: &[bald_layout_merge_types::OutputSectionId],
-    tls: Option<&bald_layout_types::TlsInfo>,
-    writes: &[ScriptWrite],
-) -> Result<Vec<u8>> {
-    let mut records = symbol_prelude(name, outsecs, symbols, order, tls)?;
-    append_srec(&mut records, elf, &pieces_with_writes(files, outsecs, placements, writes), entry(elf), name)?;
-    Ok(records)
 }
 
 /// The symbol lines before the first S0 record in symbolsrec output.

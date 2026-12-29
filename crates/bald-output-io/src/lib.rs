@@ -615,6 +615,7 @@ pub fn write_artifact(par: &Par, path: &Path, bytes: &[u8], transaction: &Output
 }
 
 /// Adopt a private clone only after its caller has proven the patch or payload.
+#[cfg(target_os = "macos")]
 pub fn adopt_prepared_artifact(
     path: &Path,
     ready: bald_output_clone::Ready,
@@ -683,6 +684,7 @@ pub fn fresh_signed_patch(path: &Path, transaction: &OutputTransaction) -> Resul
 }
 
 /// Stage a signed patch without overlapping preparation (see prepare_signed_patch).
+#[cfg(target_os = "macos")]
 pub fn stage_signed_patch(
     path: &Path,
     file: &std::fs::File,
@@ -873,20 +875,8 @@ pub fn stage_for_patch(
     stage(path, file, transaction, mode, &[])
 }
 
-/// [`stage_for_patch`] for an output whose copy bald keeps at `kept`: on
-/// Windows that copy is a hard link of the output, which the patch writes
-/// through, so it does not count as another name.
-pub fn stage_retained_for_patch(
-    path: &Path,
-    file: &std::fs::File,
-    transaction: &OutputTransaction,
-    mode: OutputMode,
-    kept: &Path,
-) -> Result<()> {
-    stage(path, file, transaction, mode, &[kept])
-}
-
-/// [`stage_retained_for_patch`] for any names a patch writes through by design (as cargo's uplift).
+/// [`stage_for_patch`] for names a patch writes through by design, such as
+/// the retained hard link on Windows or Cargo's uplift.
 pub fn stage_for_patch_among(
     path: &Path,
     file: &std::fs::File,
@@ -897,14 +887,8 @@ pub fn stage_for_patch_among(
     stage(path, file, tx, mode, peers)
 }
 
-/// Whether [`stage_for_patch`] (or, given `kept`, [`stage_retained_for_patch`])
-/// would stage the output: a full link would reuse it in place. Checked
-/// before a patch mutates anything, so a refused output links in full.
-pub fn reusable_in_place(path: &Path, file: &std::fs::File, mode: OutputMode, kept: Option<&Path>) -> bool {
-    reusable_in_place_among(path, file, mode, kept.as_slice())
-}
-
-/// [`reusable_in_place`] for [`stage_for_patch_among`].
+/// Whether [`stage_for_patch_among`] would reuse this output in place.
+/// Check before the first mutation so a refused output can link in full.
 pub fn reusable_in_place_among(path: &Path, file: &std::fs::File, mode: OutputMode, peers: &[&Path]) -> bool {
     std::fs::symlink_metadata(path)
         .is_ok_and(|metadata| bald_output_stage::reusable_metadata(&metadata, mode == OutputMode::Executable))

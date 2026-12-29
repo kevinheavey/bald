@@ -21,6 +21,7 @@ impl Owners {
         !self.modules.is_empty()
     }
 
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     pub fn active(&self) -> bool {
         !self.sections.is_empty()
     }

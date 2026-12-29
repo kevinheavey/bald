@@ -317,20 +317,6 @@ fn mingw_word<'a>(
     }))
 }
 
-/// For callers that only need the generated words. Use [`mingw_action`]
-/// when assembling a command, to preserve the position of `--Xlink`.
-pub fn mingw_option<'a>(
-    arg: &'a str,
-    pe_gnu: bool,
-    next: impl FnMut() -> Option<&'a str>,
-    pe: &mut PeArgs,
-) -> Result<Option<Vec<String>>> {
-    Ok(mingw_action(arg, pe_gnu, next, pe)?.map(|action| match action {
-        MingwAction::Handled => Vec::new(),
-        MingwAction::Translated(word) | MingwAction::Xlink(word) => vec![word],
-    }))
-}
-
 /// What only the whole command line decides for ld.lld's MinGW options:
 /// `--guard-cf` is lld-link's `/guard:cf,longjmp` unless
 /// `--no-guard-longjmp` says `nolongjmp`; `--guard-longjmp` alone warns.

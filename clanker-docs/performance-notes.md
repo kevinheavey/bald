@@ -4,6 +4,188 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Limit discarded-definition checks to possible referrers
+
+In a GNU static link, a single local symbol in a discarded section
+can trigger a search of every live allocated relocation. One Git link
+had 129,549 of 130,085 such relocations in objects without exclusions.
+This is another use of the idea behind Kova's demand-driven binding.
+
+With no script discards, use the reader's exclusion flags to omit
+empty masks. Check for discarded globals after restoring referenced
+definitions. If only locals can trigger a diagnostic, an input with
+no exclusions cannot refer to one. Still visit files with lazy CREL
+tables so that a decoding error remains observable.
+
+Across nine x86-64 GNU links of prebuilt Git, SQLite and Ninja inputs,
+elapsed time fell 1.16% by geometric mean, or 1.05% through output
+cleanup. The smaller change that only skipped the relocation walk
+saved 0.67%. The full change saved 1.5% for static Git, 1.7% for
+static SQLite and about 2% for two static Ninja builds at `-Og`.
+Ordinary static Ninja and the libstdc++ control were inconclusive.
+Each case used 200 paired compiler-driver runs on CPUs 0–5, ten
+copies of each release build, fresh outputs and empty linker caches.
+
+## Keeping a single row for a GNU warning (2026-12-29)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+uses the names an input needs to decide what to read. A similar
+opportunity came up while profiling diagnostics in ordinary links.
+By the time Bald needs a source location for a GNU warning, it
+already knows the reference sites. If a file needs just one site,
+the full sorted DWARF line table will only be queried at one address.
+
+Keep the last row with the greatest address at or below that address.
+A later sequence may start earlier. An end row can win a tie and
+means there is no line at that address. Keep the existing fallback
+to a variable declaration, and build the full table for multiple
+sites or for a lookup outside the original set.
+
+The static SQLite shell reports two glibc warnings, one each in
+`sqlite3.o` and `shell.o`. On Linux x86-64, CPUs 0–5, GNU
+link time fell by 15.0% with `-static` and 11.6% with `-static-pie`.
+Static Git and Ninja showed no clear change. These are geometric means
+of paired elapsed time ratios over 200 pairs per case, including
+the compiler driver on prebuilt inputs. Each comparison used ten
+copies of each release build with fresh outputs and empty caches.
+
+## Computing both hashes in a dense string scan (2026-12-29)
+
+[Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+records compact events in `compiler/link_ops.ren` and widens them
+only if the IDs require it. In Bald, the extra field already fits in
+the scan record. The question is when to compute it. Hashing strings
+a second time in shard order can fetch the same cache lines repeatedly.
+
+On x86-64, for a small-shard merge between 1 MiB inclusive and 6 MiB
+exclusive, estimate the string count from 43 windows of 1 KiB each.
+In a test with short and long strings, 16 windows repeatedly sampled
+the same part of each block. The prime count avoided that pattern.
+Neither choice guarantees a representative sample.
+
+Count terminators in byte strings only. At an estimate of 65,536 or
+more, compute the second hash while scanning. This can save a pass
+over the string data. Keep choosing the comparison from the actual
+fragment count and size, including when a cached scan comes from a
+denser link. In particular, keep exact comparison for long, mostly
+unique inputs in the small shards.
+
+On Linux x86-64, CPUs 0–5, each comparison used 160 pairs across
+10 copies of each release build with fresh outputs and empty caches.
+Elapsed times include the compiler driver on prebuilt objects. For
+GCC Ninja with `-O0 -g` and `-Og -g`, the geometric means of paired
+time ratios fell by 3.3% and 3.8% in GNU mode and 2.57% and 2.15% in
+LLD mode. For yaml-cpp with `-Og -g` and `-O2 -g` the reductions were
+2.6% and 3.4% in GNU mode and 3.0% and 1.4% in LLD mode.
+Across 23 builds the reduction was 0.84% in GNU mode and 0.83% in
+LLD mode. Clang Ninja and RE2 showed no clear improvement.
+
+Sampling also costs time. In a separate synthetic test with periodic
+clusters of short strings, one 5 MiB input took 1.2% longer with
+six workers and LLD mode over 96 pairs. With one worker it took
+0.6% less time. The estimate affects when to hash, so an unusual
+distribution can change the cost without changing the result.
+
+## Checking for duplicate GNU hash keys in one pass (2026-12-29)
+
+[Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
+tracks unresolved names so it can stop loading libraries as soon
+as it satisfies the required names. In Bald, a different question
+also admits an early answer. Can we rule out duplicate keys without
+building a list for each GNU hash bucket?
+
+Read the chain words in order, preserving a bit per six-bit hash
+prefix until the end of each run. The existing bucket walk only
+compares symbols with the same hash, so each pair it would compare
+must first repeat a prefix within a run.
+On a repeated bit, check up to 16 previous words for the same hash
+and key. If a pair looks possible or the search needs more words,
+use the existing bucket walk. Only the bucket starts can tell which
+chains the library uses. Keep the existing rules for weak definitions
+and symbol versions.
+
+On x86-64 Linux, CPUs 0–5, gdalinfo linked 1.3% faster in LLD mode
+over 192 pairs with prebuilt inputs, fresh outputs, empty caches
+and 12 copies of each build. Git, curl and libqpdf changed by less
+than 0.5%. A second test used the full release build with the import
+check enabled in both builds. Over 216 pairs per case, a JSON example
+linked 2.3% faster in GNU mode and 2.9% faster in LLD mode. A Qt
+example improved by 1.2% and 2.1%, respectively.
+Changes are geometric means of paired elapsed-time ratios.
+
+## Checking shared-library imports before building the index (2026-12-29)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows requested names. [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares existing tables. On an OpenCV video capture link, Bald was
+indexing 218,055 keys from 256 libraries to check 36,418 imports.
+
+When the index would have at least four keys per request, try the
+named providers first. Allow up to 16 direct dependencies and limit
+the number of full searches across all workers. Confirm the spelling
+in the corresponding part of the key list. A stale GNU hash can
+disagree with that list. Preserve the existing version checks and
+the LLD rule for a version need naming an absent library. If any
+strong import remains open or the budget runs out, build the index
+and check the whole set as before.
+
+On Linux x86-64, CPUs 0–5, 192 pairs per case used prebuilt inputs,
+fresh outputs, empty caches and 12 copies of each build. In GNU mode
+the geometric mean of paired time ratios fell by 9.7% on the OpenCV
+link, 9.2% on FFmpeg and 5.7% on FFprobe. GDAL's gdalinfo and all
+four LLD-mode links changed by less than 1%. A separate case with
+a missing definition cost 0.9% more over 160 pairs, with the interval
+also including no change.
+
+## Confirming late GNU exports in the retained libraries (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows requested names. [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares existing tables. On a qpdf link Bald was mapping 36,008
+library keys again to decide which of six exports to keep.
+
+Check the additional exports when there are at most 128 and the
+probe count is at most 8,192 and at most a quarter of the keys.
+Require the same global lookup and alias mapping as the full walk.
+A GNU hash hit suggests a symbol index. Check the actual spelling
+at that index in the base key list, since another spelling of the
+same symbol does not prove a match. Also check the references
+of retained libraries. If even one export remains unconfirmed,
+or any library lacks an exact key list, run the usual filter.
+
+With prebuilt inputs, fresh outputs and empty caches in GNU mode
+on x86-64 Linux, CPUs 0–5, qpdf took 5.5% less time across 216
+pairs on 12 copies of each build. Git and libqpdf changed by less
+than 0.5%. In 212 paired driver links each, the geometric mean of
+paired times fell 6.7% for a Go JSON reader, 4.9% for a D program
+sorting words and 3.9% for C++ Unicode normalization.
+
+## LLD extraction with no archive roots (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows outstanding names. [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+starts from required definitions in `platforms/elf/core_select.ren`.
+In Bald's LLD mode, building the one-pass archive plan could visit
+72,321 shared-library names on a FeatherPad link even though no
+archive member could load.
+
+Record the libraries in input order. Collect object references and
+include the entry point and forced undefined names before looking
+at the libraries' definitions. An empty list of roots leaves only
+eager inputs live. Keep the existing checks for library references,
+COMMON symbols and non-default visibility, including weak references
+that add no root. A library without an exact key list still needs
+the walk that builds its map.
+
+On x86-64 Linux, CPUs 0–5, 192 paired runs per case with prebuilt
+inputs and the GCC or G++ driver used fresh outputs and empty caches.
+Across 12 copies of each build the geometric mean of paired LLD-mode
+times fell 4.1% for qpdf and 4.0% for FeatherPad. For Git and
+Xarchiver the change was under 0.5%. A second test with 216 pairs
+saved 3.8% and 4.5% for qpdf and FeatherPad. Another variant filtered
+active searches by name length and archive bucket. It gave similar
+results on those two links.
+
 ## Filtering GNU library names when an archive comes first (2026-12-28)
 
 An archive can make Bald check a shared library before the first group

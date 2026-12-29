@@ -9,12 +9,6 @@ use std::num::NonZeroU32;
 pub struct MemberIndex(NonZeroU32);
 
 impl MemberIndex {
-    /// Panics if the one-based file index cannot fit in a `u32`.
-    #[inline(always)]
-    pub fn from_usize_unchecked(index: usize) -> Self {
-        Self::new(index).expect("archive member index out of range")
-    }
-
     /// Input `index`, unless it is past what the table can index.
     #[inline]
     pub fn new(index: usize) -> Option<Self> {

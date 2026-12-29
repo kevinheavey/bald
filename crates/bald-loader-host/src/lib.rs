@@ -19,6 +19,7 @@ const REPLAY_OPTION: &str = "--bald-internal-expanded-arguments-fd=";
 const MAGIC: &[u8] = b"bald-expanded-arguments\0";
 
 /// Configure before argument retention, libraries or worker threads exist.
+#[cfg(all(target_env = "gnu", target_feature = "crt-static"))]
 pub fn configure() {
     ENABLED.store(true, Ordering::Relaxed);
     bald_dynamic_library::library::set_process_loader_host(exec);

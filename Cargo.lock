@@ -1594,11 +1594,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-c2-artifacts"
+version = "1.0.0"
+dependencies = [
+ "bald-default-cache",
+ "bald-file-ranges",
+ "bald-input-name",
+ "bald-msvc-profile",
+ "bald-output-windows-map",
+ "bald-pdb-msf",
+ "tempfile",
+ "twox-hash",
+]
+
+[[package]]
 name = "bald-c2-driver"
 version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-c2",
+ "bald-c2-artifacts",
  "bald-c2-inputs",
  "bald-c2-toolset",
  "bald-default-cache",
@@ -1606,6 +1621,7 @@ dependencies = [
  "bald-file-ranges",
  "bald-input-name",
  "bald-msvc-profile",
+ "bald-output-stage",
  "bald-par",
  "bald-pdb-model",
  "bald-pdb-msf",
@@ -1636,7 +1652,9 @@ name = "bald-c2-symbols"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-c2-artifacts",
  "bald-c2-inputs",
+ "bald-output-windows-map",
  "rustc-hash",
  "twox-hash",
 ]
@@ -1646,6 +1664,7 @@ name = "bald-c2-toolset"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-c2-artifacts",
  "bald-c2-inputs",
  "bald-c2-symbols",
  "bald-default-cache",
@@ -3457,6 +3476,7 @@ dependencies = [
  "bald-elf64-view",
  "bald-fast-relink-plan",
  "bald-input-cache-fingerprint",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-patch",
  "bald-input-cache-state",
@@ -15812,6 +15832,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-msvc-librarian"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-coff",
+ "bald-coff-archive",
+ "bald-env",
+ "bald-input-file-name",
+ "bald-pe-implib-archive",
+ "bald-process-lifetime",
+ "bald-symbol-pattern",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-msvc-profile"
 version = "1.0.0"
 
@@ -15909,6 +15944,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-format",
  "bald-lto-control",
+ "bald-msvc-librarian",
  "bald-par",
 ]
 
@@ -19506,6 +19542,7 @@ dependencies = [
  "bald-pe-driver-relink",
  "bald-pe-driver-types",
  "bald-pe-incr-selection",
+ "bald-pe-msvc-state",
  "bald-pe-relink-artifact",
  "bald-pool",
  "bald-pool-policy",
@@ -19809,6 +19846,7 @@ name = "bald-pe-driver-msvc"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-c2-artifacts",
  "bald-c2-driver",
  "bald-c2-inputs",
  "bald-c2-toolset",
@@ -19816,6 +19854,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-input-load",
+ "bald-msvc-librarian",
  "bald-output-io",
  "bald-par",
  "bald-pe-definition-types",
@@ -19827,6 +19866,7 @@ dependencies = [
  "bald-pe-library-machine",
  "bald-pe-msvc-inputs",
  "bald-pe-msvc-ltcg",
+ "bald-pe-msvc-state",
  "bald-process-lifetime",
  "bald-rayon",
  "bald-symbol-pattern",
@@ -22408,6 +22448,7 @@ version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
+ "bald-c2-artifacts",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
@@ -22430,6 +22471,26 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-msvc-state"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-c2-artifacts",
+ "bald-c2-driver",
+ "bald-c2-toolset",
+ "bald-coff-types",
+ "bald-output-io",
+ "bald-output-stage",
+ "bald-par",
+ "bald-pdb-type-server",
+ "bald-pe-driver-types",
+ "bald-pe-msvc-inputs",
+ "bald-pe-msvc-ltcg",
+ "tempfile",
+ "twox-hash",
 ]
 
 [[package]]

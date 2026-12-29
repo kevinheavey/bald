@@ -55,6 +55,63 @@ pub const SECTIONS: [&[u8]; 7] = [
     b".debug_addr",
 ];
 
+/// Relocated DWARF sections of one object, in the order of [`SECTIONS`].
+pub struct DebugSections {
+    pub data: [Vec<u8>; SECTIONS.len()],
+    pub big_endian: bool,
+    pub bases: SectionBases,
+}
+
+/// Cache source lines per input file. When the complete list of sites is
+/// known, a file with only one requested position needs just one line row.
+#[derive(Default)]
+pub struct SourceLines {
+    sites: FxHashMap<usize, Option<(usize, u64)>>,
+    lines: FxHashMap<(usize, bool), Option<LineTable>>,
+    declarations: FxHashMap<usize, Option<LineTable>>,
+}
+
+impl SourceLines {
+    /// Record the only position in each file, or None for multiple positions.
+    pub fn for_sites(sites: impl Iterator<Item = (usize, usize, u64)>) -> Self {
+        let mut result = Self::default();
+        for (file, section, offset) in sites {
+            let at = Some((section, offset));
+            let requested = result.sites.entry(file).or_insert(at);
+            if *requested != at {
+                *requested = None;
+            }
+        }
+        result
+    }
+
+    /// Look up the row, falling back to a variable's declaration for a
+    /// reference in its initializer. A query outside the supplied set
+    /// always gets the full table, even if a single row is already cached.
+    pub fn find(
+        &mut self,
+        (file, section, offset): (usize, usize, u64),
+        read: impl Fn() -> Option<DebugSections>,
+        variable: impl FnOnce() -> Option<u64>,
+    ) -> Option<SourceLine> {
+        let single = self.sites.get(&file) == Some(&Some((section, offset)));
+        let table = self.lines.entry((file, single)).or_insert_with(|| {
+            let DebugSections { data, big_endian, bases } = read()?;
+            let at = single.then(|| bases.base(section).and_then(|b| b.checked_add(offset)).unwrap_or_default());
+            Some(LineTable::new(rows(&data, big_endian, at), data, bases))
+        });
+        if let Some(line) = table.as_ref()?.find(section, offset) {
+            return Some(line);
+        }
+        let address = variable()?;
+        let declarations = self.declarations.entry(file).or_insert_with(|| {
+            let DebugSections { data, big_endian, bases } = read()?;
+            Some(LineTable::variables(data, big_endian, bases))
+        });
+        declarations.as_ref()?.declared_at(section, address)
+    }
+}
+
 /// Every unit's rows by address. A sequence's end has no line.
 pub struct LineTable {
     rows: Rows,
@@ -68,7 +125,7 @@ impl LineTable {
     /// relocations applied: an address is its section's in `bases` plus its
     /// offset.
     pub fn read(data: [Vec<u8>; SECTIONS.len()], big_endian: bool, bases: SectionBases) -> Self {
-        Self::new(rows(&data, big_endian), data, bases)
+        Self::new(rows(&data, big_endian, None), data, bases)
     }
 
     /// The declarations of the variables `data` describes, each a row at the
@@ -225,7 +282,9 @@ fn units<'a>(dwarf: &gimli::Dwarf<Reader<'a>>) -> impl Iterator<Item = gimli::Un
     units.into_iter().flatten()
 }
 
-fn rows(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> Rows {
+fn rows(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool, at: Option<u64>) -> Rows {
+    let mut lower = FIRST_BASE;
+    let upper = at.unwrap_or(u64::MAX);
     let mut rows = Rows::default();
     if data[2].is_empty() {
         return rows;
@@ -237,7 +296,7 @@ fn rows(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> Rows {
         let mut program_rows = program.rows();
         while let Ok(Some((header, row))) = program_rows.next_row() {
             let address = row.address();
-            if address < FIRST_BASE {
+            if address < lower || address > upper {
                 continue;
             }
             let line = row.line().map_or(0, std::num::NonZeroU64::get);
@@ -246,6 +305,13 @@ fn rows(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool) -> Rows {
             } else {
                 source_file(&dwarf, &unit, header, row.file_index(), (&mut rows.files, &mut known))
             };
+            // The full table sorts stably and finds the last address
+            // at or below the query. A later tie wins, even if it is
+            // the end of a sequence. Other units can restart below it.
+            if at.is_some() {
+                lower = address;
+                rows.lines.clear();
+            }
             rows.lines.push((address, file.map(|file| (file, line))));
         }
     }
@@ -327,7 +393,7 @@ fn place(dwarf: &gimli::Dwarf<Reader<'_>>, text: Reader<'_>) -> Option<Text> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FIRST_BASE, LineTable, SECTIONS, SectionBases};
+    use super::{DebugSections, FIRST_BASE, LineTable, SECTIONS, SectionBases, SourceLines};
 
     /// DWARF 4 units that all name one line program, each with its own
     /// compilation directory, and a program of `lines` one-byte rows.
@@ -346,6 +412,52 @@ mod tests {
         line.extend((0..lines).map(|_| 13 + 14 + 6));
         line.extend([0, 1, 1]);
         [info, abbreviations, sized(line), Vec::new(), Vec::new(), Vec::new(), Vec::new()]
+    }
+
+    #[test]
+    fn one_warning_keeps_the_last_row_at_the_best_address() {
+        let mut data = sections(&["/code".into()], 4);
+        // Add overlapping sequences in reverse address order. A tie with a
+        // new sequence replaces an end row, and a later end can win a tie.
+        for (start, delta) in [(4, 30), (1, 40)] {
+            data[2].extend([0, 9, 2]);
+            data[2].extend((FIRST_BASE + start).to_le_bytes());
+            // Advance line, copy, advance address by two, end sequence.
+            data[2].extend([3, delta, 1, 2, 2, 0, 1, 1]);
+        }
+        let length = data[2].len() as u32 - 4;
+        data[2][..4].copy_from_slice(&length.to_le_bytes());
+        let all = LineTable::read(data.clone(), false, SectionBases::new([8]));
+        assert_eq!(all.find(0, 4).unwrap().line, 31);
+        assert!(all.find(0, 3).is_none());
+        for offset in 0..8 {
+            let at = (17, 0, offset);
+            let mut cache = SourceLines::for_sites([at, at].into_iter());
+            let read = || Some(DebugSections { data: data.clone(), big_endian: false, bases: SectionBases::new([8]) });
+            let expected = all.find(0, offset).map(|row| row.line);
+            assert_eq!(cache.find(at, read, || None).map(|row| row.line), expected);
+            assert!(cache.lines[&(17, true)].as_ref().unwrap().rows.lines.len() <= 1);
+            let again = cache.find(at, || panic!("read twice"), || None);
+            assert_eq!(again.map(|row| row.line), expected);
+            // Requests outside the original set must use the complete table.
+            assert_eq!(cache.find((17, 0, 1), read, || None).unwrap().line, 41);
+        }
+    }
+
+    #[test]
+    fn multiple_warning_sites_share_the_complete_line_table() {
+        let first = (0, 0, 1);
+        let last = (0, 0, 8);
+        let mut cache = SourceLines::for_sites([first, last, last].into_iter());
+        let read = || {
+            Some(DebugSections {
+                data: sections(&["src".into()], 12),
+                big_endian: false,
+                bases: SectionBases::new([16]),
+            })
+        };
+        assert_eq!(cache.find(first, read, || None).unwrap().line, 2);
+        assert_eq!(cache.find(last, || panic!("read twice"), || None).unwrap().line, 9);
     }
 
     #[test]

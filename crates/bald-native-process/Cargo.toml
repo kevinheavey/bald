@@ -20,7 +20,6 @@ bald-env.workspace = true
 bald-execution.workspace = true
 bald-error.workspace = true
 bald-bumpalloc.workspace = true
-bald-dynamic-library.workspace = true
 bald-output-stage.workspace = true
 bald-memory-advice.workspace = true
 bald-gcc-lto-route.workspace = true
@@ -37,6 +36,7 @@ bald-c2-driver.workspace = true
 bald-process-lifetime.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-dynamic-library.workspace = true
 bald-output-unmap.workspace = true
 
 [target.'cfg(windows)'.dependencies]
