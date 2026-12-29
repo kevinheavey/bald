@@ -25,7 +25,7 @@ pub struct Places {
     list: Vec<String>,
 }
 
-/// A `&mut` field, a `&dyn Fn` or an `Option` of one: its index, its name and what it refers to.
+/// A `&mut` field: its index, its name and what it refers to.
 type Lent<'tcx> = (usize, String, Ty<'tcx>);
 
 impl<'tcx> Tr<'tcx> {
@@ -39,14 +39,6 @@ impl<'tcx> Tr<'tcx> {
         fields
             .filter_map(|(i, f)| {
                 let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                if let ty::Ref(_, of, _) = t.kind()
-                    && self.dyn_signature(*of).is_some()
-                {
-                    return Some((i, field_name(f), *of));
-                }
-                if self.maybe_signature(t).is_some() {
-                    return Some((i, field_name(f), t));
-                }
                 let ty::Ref(_, of, ty::Mutability::Mut) = t.kind() else { return None };
                 let plain =
                     !of.is_ref() && !self.is_iterator(*of) && !matches!(of.kind(), ty::Closure(..) | ty::Dynamic(..));
@@ -61,19 +53,21 @@ impl<'tcx> Tr<'tcx> {
     }
 
     fn carries_(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        let part = |t: Ty<'tcx>, seen: &mut _| self.is_function_ref(t) || self.carries_(t, seen);
         match t.kind() {
-            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.carries_(*t, seen),
-            ty::Tuple(ts) => !self.function_places(t).is_empty() || ts.iter().any(|t| self.carries_(t, seen)),
+            ty::Ref(_, t, _) => self.carries_(*t, seen),
+            ty::Slice(t) | ty::Array(t, _) => part(*t, seen),
+            ty::Tuple(ts) => ts.iter().any(|t| part(t, seen)),
             ty::Closure(_, args) => self.carries_(args.as_closure().sig().output().skip_binder(), seen),
             ty::Adt(def, args) if def.did().is_local() => {
                 seen.insert(t)
                     && (!self.lent_fields(t).is_empty()
                         || def.all_fields().any(|f| {
                             let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                            self.carries_(t, seen)
+                            part(t, seen)
                         }))
             }
-            ty::Adt(_, args) => self.maybe_signature(t).is_some() || args.types().any(|t| self.carries_(t, seen)),
+            ty::Adt(_, args) => args.types().any(|t| part(t, seen)),
             _ => false,
         }
     }
@@ -223,13 +217,6 @@ impl<'tcx> Tr<'tcx> {
 
     /// The type of the parameter beside a `t`, for a field that refers to `of`.
     pub fn beside_type(&mut self, t: Ty<'tcx>, of: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
-        if let Some((inputs, output)) = self.dyn_signature(of) {
-            let shown = self.callable_param("", &inputs, output, span)?;
-            return Ok(("", shown.trim_start_matches(": ").to_owned()));
-        }
-        if self.maybe_signature(of).is_some() {
-            return no(span, "a struct with an `Option` of a function here");
-        }
         let how = t.ref_mutability().unwrap_or(ty::Mutability::Mut);
         let lent = Ty::new_ref(self.tcx, self.tcx.lifetimes.re_erased, of, how);
         self.param_type(lent, span)
@@ -290,28 +277,14 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The parameters beside one that is called `shown` and has the type `t`.
     pub fn beside_params(&mut self, shown: &str, t: Ty<'tcx>, span: Span) -> R<Vec<String>> {
-        let functions = self.function_params(shown, t, span)?;
-        if !functions.is_empty() {
-            return Ok(functions);
-        }
         let lent = self.tr.lent_fields(t);
-        let ty::Adt(def, _) = t.peel_refs().kind() else { return Ok(Vec::new()) };
-        let (mut params, mut list) = (Vec::new(), Vec::new());
+        let mut params = self.function_params(shown, t, span)?;
+        let ty::Adt(def, _) = t.peel_refs().kind() else { return Ok(params) };
+        let mut list = Vec::new();
         for (_, name, of) in lent {
             let name = self.fresh(&name);
-            if self.tr.maybe_signature(of).is_some() {
-                params.push(format!("{name}: Option<()>"));
-                params.extend(self.function_params(&name, of, span)?);
-                list.push(name);
-                continue;
-            }
-            params.push(match self.tr.dyn_signature(of) {
-                Some((inputs, output)) => self.tr.callable_param(&name, &inputs, output, span)?,
-                None => {
-                    let (mode, text) = self.tr.beside_type(t, of, span)?;
-                    format!("{mode}{name}: {text}")
-                }
-            });
+            let (mode, text) = self.tr.beside_type(t, of, span)?;
+            params.push(format!("{mode}{name}: {text}"));
             list.push(name);
         }
         if !list.is_empty() {
@@ -353,14 +326,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             for (at, (_, _, of)) in lent.into_iter().enumerate() {
                 let lent = self.lent_to(&place, t, at, span)?;
-                if self.tr.maybe_signature(of).is_some() {
-                    let functions = self.function_args(&lent, of, span)?;
-                    out.push(lent);
-                    out.extend(functions);
-                    continue;
-                }
                 let (mode, _) = self.tr.beside_type(t, of, span)?;
-                out.push(format!("{mode}{}", self.function_text(&lent, span)?));
+                out.push(format!("{mode}{lent}"));
             }
         }
         Ok(out)

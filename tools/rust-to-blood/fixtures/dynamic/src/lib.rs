@@ -312,6 +312,46 @@ fn digest((bytes, digest): (&[u8], Option<&dyn Fn() -> u64>)) -> u64 {
     digest.map_or_else(|| bytes.iter().map(|&b| u64::from(b)).sum(), |digest| digest())
 }
 
+pub struct Image<'a> {
+    pub size: u64,
+    pub data_end: Option<&'a (dyn Fn(u64) + Sync)>,
+}
+
+pub struct Options<'a> {
+    pub image: Image<'a>,
+    pub inputs: &'a Inputs<'a>,
+    pub name: &'a dyn Fn(u64) -> String,
+}
+
+pub struct Link<'a, 'b> {
+    options: &'b Options<'a>,
+    more: u64,
+}
+
+impl Link<'_, '_> {
+    fn end(&self, at: u64) -> String {
+        if let Some(told) = self.options.image.data_end {
+            told(at + self.options.image.size);
+        }
+        (self.options.name)(at + self.more)
+    }
+
+    fn sizes(&self) -> Vec<u64> {
+        ends(self.options.inputs, 2)
+    }
+}
+
+pub fn laid_out(options: &Options<'_>, more: u64) -> String {
+    let link = Link { options, more };
+    let mut out = link.end(1);
+    out.push_str(&link.end(2));
+    let Options { image, name, .. } = options;
+    if image.data_end.is_none() {
+        out.push_str(&name(link.sizes().iter().sum()));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -498,5 +538,22 @@ mod tests {
         assert_eq!(slots(4, kept), 3);
         assert_eq!(digest((&[1, 2], None)), 3);
         assert_eq!(digest((&[1, 2], Some(&|| 77))), 77);
+    }
+
+    #[test]
+    fn functions_deeper_in_structs() {
+        let name = |x: u64| format!("<{x}>");
+        let inputs = Inputs { base: 7, end: Some(&|i| Some(u64::from(i))), names: &["a"] };
+        let mut options = Options { image: Image { size: 10, data_end: None }, inputs: &inputs, name: &name };
+        assert_eq!(laid_out(&options, 3), "<4><5><3>");
+        let last = std::sync::atomic::AtomicU64::new(0);
+        let told = |x: u64| last.store(x, std::sync::atomic::Ordering::Relaxed);
+        if inputs.base == 7 {
+            options.image.data_end = Some(&told);
+        }
+        assert_eq!(laid_out(&options, 4), "<5><6>");
+        assert_eq!(last.load(std::sync::atomic::Ordering::Relaxed), 12);
+        options.image.data_end = None;
+        assert_eq!(laid_out(&options, 0), "<1><2><3>");
     }
 }

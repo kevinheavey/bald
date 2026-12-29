@@ -105,8 +105,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         Ok(match &pat.kind {
             PatKind::Wild => "_".into(),
-            PatKind::Binding { var, .. } if self.tr.dyn_signature(t.peel_refs()).is_some() => {
-                let Some(clo) = self.asked.clone() else { return no(span, "a function that is not known here") };
+            PatKind::Binding { var, .. } if self.tr.dyn_signature(self.tr.called_type(t)).is_some() => {
+                let Some(clo) = self.function_at(&self.asked) else {
+                    return no(span, "a function that is not known here");
+                };
                 self.vars.insert(var.0, Var::Closure(clo));
                 "_".into()
             }
@@ -122,6 +124,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     ty
                 };
                 let shown = self.pattern_name(var.0, name.as_str(), ty, mode.1.is_mut(), out);
+                self.known_by(&shown);
                 if let Some(sub) = subpattern {
                     let conds = self.probe(sub, &shown, t, out)?;
                     out.conds.extend(conds);
@@ -144,7 +147,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let mut parts = vec!["_".to_owned(); ts.len()];
                     for sub in subpatterns {
                         let i = sub.field.as_usize();
-                        parts[i] = self.pattern_text(&sub.pattern, ts[i], out)?;
+                        parts[i] = self.part_text(&sub.pattern, ts[i], out, &i.to_string())?;
                     }
                     format!("({})", parts.join(", "))
                 }
@@ -153,7 +156,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let mut parts = Vec::new();
                     for sub in subpatterns {
                         let (field, t) = self.field(t, sub.field.as_usize(), span)?;
-                        let text = self.pattern_text(&sub.pattern, t, out)?;
+                        let text = self.part_text(&sub.pattern, t, out, &field)?;
                         if text != "_" {
                             parts.push(if text == field { field } else { format!("{field}: {text}") });
                         }
@@ -174,6 +177,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let variant = adt_def.variant(*variant_index);
                 let args = self.mono(*args);
                 let mut parts: Vec<Option<String>> = vec![None; variant.fields.len()];
+                if !self.tr.adt_is(t, "Option") {
+                    self.asked.clear();
+                }
                 for sub in subpatterns {
                     let field = &variant.fields[sub.field];
                     let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
@@ -238,14 +244,36 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// The same for the value in `text`, of which a function in an `Option` is known.
     fn pattern_for(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, text: &str) -> R<Tested<'tcx>> {
-        self.asked = self.function_at(text);
-        self.pattern(pat, t)
+        self.asked = text.to_owned();
+        let done = self.pattern(pat, t);
+        self.asked.clear();
+        done
+    }
+
+    /// The text for a part of what `asked` names.
+    fn part_text(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>, part: &str) -> R<String> {
+        let whole = self.asked.clone();
+        if !whole.is_empty() {
+            self.asked.push_str(&format!(".{part}"));
+        }
+        let done = self.pattern_text(pat, t, out);
+        self.asked = whole;
+        done
+    }
+
+    /// The functions in what a pattern is asked about belong to this name.
+    fn known_by(&mut self, name: &str) {
+        if !self.asked.is_empty() {
+            let asked = self.asked.clone();
+            self.same_function(&asked, name);
+        }
     }
 
     /// Bind the whole value and test it in the guard.
     fn guarded(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<String> {
         let name = self.fresh(if matches!(t.kind(), ty::Slice(_) | ty::Array(..)) { "items" } else { "n" });
         let before = out.binds.len();
+        self.known_by(&name);
         let conds = self.probe(pat, &name, t, out)?;
         if out.binds[before..]
             .iter()
@@ -286,8 +314,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             PatKind::Variant { .. } => {
                 let mut inner = Tested { binds: std::mem::take(&mut out.binds), ..Tested::default() };
-                self.asked = self.function_at(text);
-                let shown = self.pattern_text(pat, t, &mut inner)?;
+                let outer = std::mem::replace(&mut self.asked, text.to_owned());
+                let shown = self.pattern_text(pat, t, &mut inner);
+                self.asked = outer;
+                let shown = shown?;
                 out.binds = inner.binds;
                 conds.push(format!("{text} is {shown}"));
                 conds.extend(inner.conds);
@@ -394,7 +424,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Whether matching this binds `&mut` into a value that has to be taken out.
     pub fn subject_is_mut(&self, pat: &Pat<'tcx>, scrutinee: ExprId) -> bool {
-        !self.reading && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
+        // A function in it is only called.
+        let of = self.et(scrutinee).peel_refs();
+        let calls = !self.tr.function_places(of).is_empty() && self.tr.all_beside(of);
+        !self.reading && !calls && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
     }
 
     /// Whether a condition needs the form of `match` that `if_let` writes.
@@ -1306,6 +1339,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         if discard {
             return Ok(if args.type_at(0).is_unit() && !same { result } else { format!("let _ = {result}") });
+        }
+        if option && self.tr.maybe_signature(t).is_none() && !self.tr.function_places(t).is_empty() {
+            let shown = self.tr.ty(args.type_at(0), span)?;
+            let name = self.temp("asked", &shown, &result);
+            self.same_function(&text, &name);
+            return Ok(name);
         }
         Ok(result)
     }

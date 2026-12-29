@@ -3,11 +3,21 @@
 //! A `&dyn Fn` is a function parameter of Blood, as a closure of a known type is.
 use crate::exprs::{Clo, Cx, braces, is_name};
 use crate::tr::{FnOut, R, Tr, no};
-use rustc_middle::thir::ExprId;
+use rustc_middle::thir::{ExprId, ExprKind};
 use rustc_middle::ty::{self, GenericArgsRef, Ty};
 use rustc_span::Span;
 use rustc_span::def_id::DefId;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The name of what stands where there is no function.
+const MISSING: &str = "no_function";
+
+/// A place without what is written around it where it is moved or copied.
+fn bare(text: &str) -> String {
+    let text = text.trim_start_matches("move ").trim_start_matches("mut ").trim_start_matches('(');
+    let text = text.trim_end_matches(".clone()").trim_end_matches(".to_owned()");
+    if text.contains('(') { text.to_owned() } else { text.trim_end_matches(')').to_owned() }
+}
 
 /// The parameters and result of a function.
 type Signature<'tcx> = (Vec<Ty<'tcx>>, Ty<'tcx>);
@@ -45,39 +55,111 @@ impl<'tcx> Tr<'tcx> {
         if !self.adt_is(t, "Option") {
             return None;
         }
-        let ty::Ref(_, of, ty::Mutability::Not) = args.type_at(0).kind() else { return None };
-        self.dyn_signature(*of)
+        self.function_ref(args.type_at(0))
     }
 
-    /// Where a value has the place of a `&dyn Fn`, which is passed beside it: the part, and the type of
-    /// the function.
-    pub fn function_places(&self, t: Ty<'tcx>) -> Vec<(String, Signature<'tcx>)> {
-        if let Some(sig) = self.maybe_signature(t) {
-            return vec![(String::new(), sig)];
+    /// The parameters and result of the function that this is a reference to, or a `Box` of.
+    fn function_ref(&self, t: Ty<'tcx>) -> Option<Signature<'tcx>> {
+        if !t.is_ref() && t.boxed_ty().is_none() {
+            return None;
         }
-        let ty::Tuple(ts) = t.kind() else { return Vec::new() };
-        let parts = ts.iter().enumerate().flat_map(|(i, t)| {
-            let found = match t.kind() {
-                ty::Ref(_, of, ty::Mutability::Not) if let Some(sig) = self.dyn_signature(*of) => {
-                    vec![(String::new(), sig)]
+        self.dyn_signature(self.called_type(t))
+    }
+
+    /// Whether this is a reference to a `dyn Fn` or a `Box` of one.
+    pub fn is_function_ref(&self, t: Ty<'tcx>) -> bool {
+        self.function_ref(t).is_some()
+    }
+
+    /// Where a value has a `&dyn Fn`, which is passed beside it: the part, and the type of the function.
+    pub fn function_places(&self, t: Ty<'tcx>) -> Vec<(String, Signature<'tcx>)> {
+        let mut found = Vec::new();
+        if !self.is_function_ref(t) {
+            self.function_places_(t, "", &mut Vec::new(), &mut found);
+        }
+        found
+    }
+
+    fn function_places_(
+        &self,
+        t: Ty<'tcx>,
+        part: &str,
+        around: &mut Vec<Ty<'tcx>>,
+        found: &mut Vec<(String, Signature<'tcx>)>,
+    ) {
+        if let Some(sig) = self.maybe_signature(t) {
+            found.push((part.to_owned(), sig));
+            return;
+        }
+        if let Some(sig) = self.function_ref(t) {
+            found.push((part.to_owned(), sig));
+            return;
+        }
+        match t.kind() {
+            ty::Ref(_, of, _) => self.function_places_(*of, part, around, found),
+            ty::Tuple(ts) => {
+                for (i, t) in ts.iter().enumerate() {
+                    self.function_places_(t, &format!("{part}.{i}"), around, found);
                 }
-                _ => self.function_places(t),
-            };
-            found.into_iter().map(move |(part, sig)| (format!(".{i}{part}"), sig))
-        });
-        parts.collect()
+            }
+            ty::Adt(_, args) if self.adt_is(t, "Option") => {
+                self.function_places_(args.type_at(0), part, around, found);
+            }
+            ty::Adt(def, args) if def.did().is_local() && def.is_struct() && !around.contains(&t) => {
+                around.push(t);
+                for f in &def.non_enum_variant().fields {
+                    let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                    self.function_places_(of, &format!("{part}.{}", crate::tr::field_name(f)), around, found);
+                }
+                around.pop();
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether all functions and `&mut` in a value can be passed beside it.
+    pub fn all_beside(&self, t: Ty<'tcx>) -> bool {
+        self.lent_fields(t).is_empty() && self.all_beside_(t, &mut Vec::new())
+    }
+
+    fn all_beside_(&self, t: Ty<'tcx>, around: &mut Vec<Ty<'tcx>>) -> bool {
+        if !self.carries(t) || self.maybe_signature(t).is_some() || self.is_function_ref(t) {
+            return true;
+        }
+        match t.kind() {
+            ty::Ref(_, of, _) => self.all_beside_(*of, around),
+            ty::Tuple(ts) => ts.iter().all(|t| self.all_beside_(t, around)),
+            ty::Adt(_, args) if self.adt_is(t, "Option") => self.all_beside_(args.type_at(0), around),
+            ty::Adt(def, args) if def.did().is_local() && def.is_struct() && !around.contains(&t) => {
+                around.push(t);
+                let all = self.lent_fields(t).is_empty()
+                    && def.all_fields().all(|f| {
+                        let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                        self.all_beside_(of, around)
+                    });
+                around.pop();
+                all
+            }
+            _ => false,
+        }
+    }
+
+    /// The type of the function without the references and boxes around it.
+    pub fn called_type(&self, t: Ty<'tcx>) -> Ty<'tcx> {
+        let t = t.peel_refs();
+        t.boxed_ty().filter(|t| self.is_callable(*t)).map_or(t, |t| self.called_type(t))
     }
 
     /// Whether this is a closure, a function by its name, or a `dyn Fn`, or a reference to one.
     pub fn is_callable(&self, t: Ty<'tcx>) -> bool {
-        let t = t.peel_refs();
+        let t = self.called_type(t);
         matches!(t.kind(), ty::Closure(..) | ty::FnDef(..)) || self.dyn_signature(t).is_some()
     }
 
     /// Whether this is a function that is given functions or iterators, or a struct with one. Blood lets no
     /// closure call what it is given, so whatever takes one is written out where it is called.
     pub fn takes_function(&self, t: Ty<'tcx>) -> bool {
-        let of = t.peel_refs();
+        let of = self.called_type(t);
         let inputs = match of.kind() {
             ty::Closure(_, args) => {
                 let sig = self.tcx.instantiate_bound_regions_with_erased(args.as_closure().sig());
@@ -89,10 +171,8 @@ impl<'tcx> Tr<'tcx> {
             },
             ty::Dynamic(..) => self.dyn_signature(of).map_or(Vec::new(), |sig| sig.0),
             _ => {
-                return self
-                    .lent_fields(of)
-                    .iter()
-                    .any(|f| self.dyn_signature(f.2).is_some() && self.takes_function(f.2));
+                let given = |t: &Ty<'tcx>| self.is_callable(*t) || self.is_iterator(*t);
+                return self.function_places(of).iter().any(|(_, sig)| sig.0.iter().any(given));
             }
         };
         inputs.iter().any(|&t| self.is_callable(t) || self.is_iterator(t))
@@ -104,7 +184,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn known_callables(&self, sig: ty::FnSig<'tcx>, args: &[ExprId]) -> ty::FnSig<'tcx> {
         let mut types = sig.inputs_and_output.to_vec();
         for (t, &arg) in types.iter_mut().zip(args) {
-            if self.tr.dyn_signature(t.peel_refs()).is_some() {
+            if self.tr.dyn_signature(self.tr.called_type(*t)).is_some() {
                 let known = self.et(self.uncoerced(arg));
                 if self.tr.is_callable(known) {
                     *t = known;
@@ -248,7 +328,7 @@ impl<'tcx> Tr<'tcx> {
         let mut given = Vec::new();
         for (i, &t) in sig.inputs().iter().enumerate() {
             let shown = if i == 0 { "x".to_owned() } else { format!("a{i}") };
-            if let Some((inputs, output)) = self.dyn_signature(t.peel_refs()) {
+            if let Some((inputs, output)) = self.dyn_signature(self.called_type(t)) {
                 params.push(self.callable_param(&shown, &inputs, output, span)?);
                 given.push(shown);
                 continue;
@@ -285,7 +365,7 @@ impl<'tcx> Tr<'tcx> {
         let apart = self.refers(output) && !inputs.iter().any(|&t| self.refers(t));
         let inputs = inputs
             .iter()
-            .map(|&t| match self.dyn_signature(t.peel_refs()) {
+            .map(|&t| match self.dyn_signature(self.called_type(t)) {
                 Some((inputs, output)) => {
                     let shown = self.callable_param("", &inputs, output, span)?;
                     Ok(shown.trim_start_matches(": ").to_owned())
@@ -299,6 +379,35 @@ impl<'tcx> Tr<'tcx> {
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
+    /// A method that gives the same `Option` of a function, but for the references and boxes.
+    pub fn same_option(&mut self, method: &str, of: ExprId, t: Ty<'tcx>) -> R<Option<String>> {
+        let same = matches!(method, "as_ref" | "as_mut" | "as_deref" | "as_deref_mut" | "copied" | "cloned");
+        if !same || self.tr.function_places(t).is_empty() {
+            return Ok(None);
+        }
+        self.place(self.borrowed_arg(of)).map(Some)
+    }
+
+    /// The function in `option?`.
+    pub fn function_or_return(&mut self, scrutinee: ExprId, span: Span) -> R<Clo<'tcx>> {
+        let ExprKind::Call { args, .. } = &self.thir.clone()[self.peel(scrutinee)].kind else {
+            return no(span, "`?`");
+        };
+        if self.tr.maybe_signature(self.et(args[0])).is_none() {
+            return no(span, "a computed function value");
+        }
+        let text = self.val(args[0])?;
+        let Some(clo) = self.function_at(&text) else { return no(span, "a function that is not known here") };
+        let (lines, _) = self.buffer(|cx| cx.return_(Some(".None".into()), span))?;
+        self.push(format!("if {text} is .None {}", braces(&lines)));
+        Ok(clo)
+    }
+
+    /// Whether this is `Box::new`.
+    pub fn is_box_new(&self, fun: ExprId) -> bool {
+        matches!(*self.et(fun).kind(), ty::FnDef(def, _) if self.tr.path(def) == "std::boxed::Box::<T>::new")
+    }
+
     /// A text that stands for a function until it is called or passed on.
     pub fn function_token(&mut self, e: ExprId) -> R<String> {
         let clo = self.closure_of(e)?;
@@ -332,15 +441,14 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The function that is known to belong to the text of an `Option<&dyn Fn>`.
     pub fn function_at(&self, text: &str) -> Option<Clo<'tcx>> {
-        let bare = text.trim_start_matches("move ").trim_start_matches('(').trim_end_matches(')');
-        self.functions.get(bare).cloned()
+        self.functions.get(&bare(text)).cloned()
     }
 
     /// Note that `new` takes the value of `old`.
     pub fn same_function(&mut self, old: &str, new: &str) {
-        let old = old.trim_start_matches("move ").trim_start_matches('(').trim_end_matches(')');
+        let old = bare(old);
         let within = |key: &str| {
-            let part = key.strip_prefix(old)?;
+            let part = key.strip_prefix(&old)?;
             (part.is_empty() || part.starts_with('.')).then(|| format!("{new}{part}"))
         };
         let more: Vec<_> = self.functions.iter().filter_map(|(k, clo)| Some((within(k)?, clo.clone()))).collect();
@@ -349,13 +457,48 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// `Some(f)` or `None` for an `Option<&dyn Fn>`, in a variable that has the function.
     pub fn maybe_function(&mut self, f: Option<ExprId>, t: Ty<'tcx>, span: Span) -> R<String> {
-        let clo = match f {
-            Some(f) => self.closure_of(f)?,
-            None => self.missing_function(t, span)?,
+        let Some(f) = f else {
+            let shown = self.tr.ty(t, span)?;
+            let name = self.temp("given", &shown, ".None");
+            for (part, sig) in self.tr.function_places(t) {
+                let clo = self.missing_function(sig, span)?;
+                self.functions.insert(format!("{name}{part}"), clo);
+            }
+            return Ok(name);
         };
-        let name = self.temp("given", "Option<()>", if f.is_some() { ".Some(())" } else { ".None" });
+        if self.tr.maybe_signature(t).is_none() {
+            let shown = self.tr.ty(t, span)?;
+            let value = self.val(f)?;
+            let name = self.temp("given", &shown, &format!(".Some({value})"));
+            self.same_function(&value, &name);
+            return Ok(name);
+        }
+        let clo = self.closure_of(f)?;
+        let name = self.temp("given", "Option<()>", ".Some(())");
         self.functions.insert(name.clone(), clo);
         Ok(name)
+    }
+
+    /// `place = Some(f)` where there was no function yet. So whatever the place has later is this
+    /// function or none, on all ways through the code.
+    pub fn assign_function(&mut self, lhs: ExprId, rhs: ExprId, span: Span) -> R<()> {
+        let value = self.val(rhs)?;
+        let place = self.place(lhs)?;
+        let (Some(old), Some(new)) = (self.function_at(&place), self.function_at(&value)) else {
+            return no(span, "assigning a function here");
+        };
+        let missing = |clo: &Clo<'tcx>| matches!(clo, Clo::Param { name, .. } if name.starts_with(MISSING));
+        let of = place.split('.').next().unwrap_or("").to_owned();
+        let given = self.params.iter().any(|(name, t)| *name == of && t.is_ref());
+        let fixed = !self.loops.is_empty() || self.is_in_closure() || given || !self.is_path(&place);
+        if fixed || !missing(&old) && !missing(&new) || self.tr.maybe_signature(self.et(lhs)).is_none() {
+            return no(span, "assigning a function here");
+        }
+        self.push(format!("{place} = {value}"));
+        if !missing(&new) {
+            self.functions.insert(place, new);
+        }
+        Ok(())
     }
 
     /// `cond.then_some(f)` for a `&dyn Fn`.
@@ -368,8 +511,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// What is passed as the function where there is none.
-    fn missing_function(&mut self, t: Ty<'tcx>, span: Span) -> R<Clo<'tcx>> {
-        let (inputs, output) = self.tr.maybe_signature(t).unwrap();
+    fn missing_function(&mut self, (inputs, output): Signature<'tcx>, span: Span) -> R<Clo<'tcx>> {
         let mut names = Vec::new();
         for (i, &t) in inputs.iter().enumerate() {
             if self.tr.is_callable(t) || self.tr.carries(t) {
@@ -380,7 +522,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let shown = self.tr.ty(output, span)?;
         let key = format!("no function ({}) -> {shown}", names.join(", "));
-        let name = self.tr.helper(key, "no_function".into(), |_, name| {
+        let name = self.tr.helper(key, MISSING.into(), |_, name| {
             Ok(FnOut {
                 name: name.to_owned(),
                 head: format!("/// Stands for the function where there is none.\nfn {name}({})", names.join(", ")),
@@ -429,9 +571,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             // A tuple may be passed as its parts.
             let place = match (crate::exprs::split_tuple(text), part.get(1..2).and_then(|i| i.parse::<usize>().ok())) {
                 (Some(parts), Some(i)) if i < parts.len() => format!("{}{}", parts[i], &part[2..]),
-                _ => format!("{text}{part}"),
+                _ => format!("{}{part}", bare(text)),
             };
-            let place = place.replace(".clone()", "").replace(".to_owned()", "");
             let Some(clo) = self.function_at(&place) else {
                 return no(span, format!("a `{t}` whose function is not known here"));
             };
@@ -461,10 +602,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             return self.val(source);
         }
-        if from.is_ref() || matches!(from.kind(), ty::Dynamic(..)) || self.tr.carries(from) {
+        let list = from.is_ref() && (from.peel_refs().is_slice() || from.peel_refs().is_str());
+        if from.is_ref() && !list || matches!(from.kind(), ty::Dynamic(..)) || self.tr.carries(from) {
             return no(span, format!("a `{from}` as a `{t}`"));
         }
-        let shown = self.tr.ty(from, span)?;
+        let shown = self.tr.ty(from, span)?.trim_start_matches("view ").to_owned();
         let variant: String = shown.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
         let variant = format!("Of{}{}", variant[..1].to_uppercase(), &variant[1..]);
         let known = &mut self.tr.objects.get_mut(&name).unwrap().variants;

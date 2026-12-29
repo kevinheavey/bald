@@ -1335,6 +1335,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     format!("[{one}; {n}]")
                 }
             }
+            ty::Adt(..) if self.tr.adt_is(t, "Option") && !self.tr.function_places(t).is_empty() => {
+                self.maybe_function(None, t, span)?
+            }
             ty::Adt(def, args) => {
                 if let Some(text) = self.shared_made(t, None, span)? {
                     return Ok(text);
@@ -1783,6 +1786,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let whole = of.peel_refs();
         let ty::Adt(_, generic) = whole.kind() else { return Ok(None) };
         let item = generic.type_at(0);
+        if let Some(same) = self.same_option(method, args[0], whole)? {
+            return Ok(Some(same));
+        }
         let result = self.tr.adt_is(whole, "Result");
         let good = if result { "Ok" } else { "Some" };
         let error = if result { Some(generic.type_at(1)) } else { None };
@@ -1948,7 +1954,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             _ => {}
         }
-        if wants_mut || self.has_mut(whole) {
+        if wants_mut || self.has_mut(whole) && !self.tr.all_beside(whole) {
             return no(span, format!("`{method}` on `{whole}`"));
         }
         let bad: (&str, &str) = if result { ("Err", "e") } else { ("None", "") };
@@ -2138,6 +2144,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     bad,
                     |_, _| Ok(".None".into()),
                 )?;
+                if !self.tr.function_places(whole).is_empty() {
+                    let kept = self.temp("kept", &shown, &text);
+                    self.same_function(&subject, &kept);
+                    return Ok(Some(kept));
+                }
                 self.kept("kept", &shown, &text, output)
             }
             "or" => {

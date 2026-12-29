@@ -648,13 +648,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Never => "()".into(),
             ty::Tuple(ts) => {
                 let ts = (ts.iter())
-                    .map(|t| {
-                        if t.is_ref() && self.dyn_signature(t.peel_refs()).is_some() {
-                            Ok("()".into())
-                        } else {
-                            self.ty(t, span)
-                        }
-                    })
+                    .map(|t| if self.is_function_ref(t) { Ok("()".into()) } else { self.ty(t, span) })
                     .collect::<R<Vec<_>>>()?;
                 if ts.len() == 1 {
                     return no(span, "a tuple of one element");
@@ -799,10 +793,11 @@ impl<'tcx> Tr<'tcx> {
             text.push_str(&format!("@derive({})\n", derives.join(", ")));
         }
         let lent = self.lent_fields(this);
-        for (_, field, of) in &lent {
-            let what =
-                if self.dyn_signature(*of).or(self.maybe_signature(*of)).is_some() { "function" } else { "`&mut`" };
-            text.insert_str(0, &format!("// `{field}`, a {what}, is passed beside this.\n"));
+        for (field, _) in self.function_places(this).iter().rev() {
+            text.insert_str(0, &format!("// `{}`, a function, is passed beside this.\n", &field[1..]));
+        }
+        for (_, field, _) in &lent {
+            text.insert_str(0, &format!("// `{field}`, a `&mut`, is passed beside this.\n"));
         }
         let fields = |tr: &mut Self, variant: &ty::VariantDef, sep: &str| -> R<String> {
             let mut out = Vec::new();
@@ -812,6 +807,9 @@ impl<'tcx> Tr<'tcx> {
                 }
                 let t = field.ty(tcx, args);
                 let t = tcx.normalize_erasing_regions(tr.env(), t);
+                if def.is_struct() && tr.is_function_ref(t) {
+                    continue;
+                }
                 let shown = if tr.owned_text(def, field) {
                     "str".into()
                 } else if tr.owned_list(def, field) {
@@ -917,8 +915,8 @@ impl<'tcx> Tr<'tcx> {
                     seen.insert(t)
                         && def.all_fields().any(|f| {
                             let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                            let lent = field.ref_mutability() == Some(ty::Mutability::Mut)
-                                || field.is_ref() && self.dyn_signature(field.peel_refs()).is_some();
+                            let lent =
+                                field.ref_mutability() == Some(ty::Mutability::Mut) || self.is_function_ref(field);
                             !self.holds(field, *def)
                                 && !lent
                                 && !self.owned_list(*def, f)
@@ -973,7 +971,7 @@ impl<'tcx> Tr<'tcx> {
                 }
                 around.push(t);
                 let good = self.tcx.is_automatically_derived(found)
-                    && self.lent_fields(t).is_empty()
+                    && !self.carries(t)
                     && def.all_fields().all(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                         !self.holds(field, *def) && self.structural_(field, tr, two, around)
@@ -1030,7 +1028,7 @@ impl<'tcx> Tr<'tcx> {
 
     /// How a parameter is passed, and its type.
     pub fn param_type(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
-        if self.carries(t) && self.lent_fields(t).is_empty() && self.function_places(t).is_empty() {
+        if self.carries(t) && self.lent_fields(t).is_empty() && !self.all_beside(t) {
             return no(span, "a parameter with a struct in it that has a `&mut` field");
         }
         Ok(match t.kind() {
@@ -1064,6 +1062,9 @@ impl<'tcx> Tr<'tcx> {
             let looks = self.pointer_looks(pointer, i);
             if looks {
                 shown = "str".into();
+            }
+            if !self.function_places(t).is_empty() {
+                return no(span, format!("type `{pointer}`"));
             }
             let mode = if looks || self.pointer_moves(sig.inputs(), t) { "move " } else { mode };
             inputs.push(format!("{mode}{shown}"));
