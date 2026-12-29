@@ -406,6 +406,46 @@ def threads(work):
     print(f"{commands} commands with thread-locals in custom sections")
 
 
+# Its segment is passive and has no name, and the code says number 0.
+NUMBERED = """
+.globl {name}
+.section .text.{name},"",@
+.type {name},@function
+.export_name {name}, {name}
+{name}:
+  .functype {name} () -> ()
+  i32.const 0
+  i32.const 0
+  i32.const 4
+  memory.init 0, 0
+  data.drop 0
+  end_function
+.section .rodata.{name},"p",@
+  .ascii "{name}"
+"""
+
+
+def numbered(work):
+    """The claim leaves out code that names a segment by its number, which changes. An archive member that isn't loaded doesn't count."""
+    for name in ("some", "more"):
+        (work / f"{name}.s").write_text(NUMBERED.format(name=name))
+        run(CLANG, "--target=wasm32", "-mbulk-memory", "-c", work / f"{name}.s", "-o", work / f"{name}.o")
+    (work / "main.c").write_text('__attribute__((export_name("one"))) int one(int x) { return x; }\n')
+    run(CLANG, "--target=wasm32", "-c", work / "main.c", "-o", work / "main.o")
+    run(AR, "rcs", work / "lib.a", work / "some.o")
+    output = work / "out.wasm"
+    for args, expected in ((["some.o", "more.o"], "outside: code in "), (["main.o", "lib.a"], "right")):
+        args = ["--no-entry", *(work / name for name in args)]
+        run(ALL["bald"], *args, "-o", output)
+        if not (found := verdict(output, args)).startswith(expected):
+            ERRORS.append(f"numbered segments: expected {expected}, got {found}")
+    # Bald's module is one that an engine accepts, and the second function has the number 1.
+    run(ALL["bald"], "--no-entry", work / "some.o", work / "more.o", "-o", output)
+    if b"\xfc\x08\x01\x00\xfc\x09\x01" not in output.read_bytes():
+        ERRORS.append("numbered segments: Bald did not change a number")
+    print("2 commands with code that names segments by number")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     with tempfile.TemporaryDirectory() as directory:
@@ -418,6 +458,8 @@ def main():
         mentions(root / "mentions")
         (root / "described").mkdir()
         described(root / "described")
+        (root / "numbered").mkdir()
+        numbered(root / "numbered")
         (root / "threads").mkdir()
         threads(root / "threads")
         with ThreadPoolExecutor(os.cpu_count()) as pool:

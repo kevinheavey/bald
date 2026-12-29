@@ -51,7 +51,7 @@ value must be spelled the same and mention nothing that a module numbers (`SameS
 ## Which links
 
 The claim is about final links with [the options of the Lean linker](link-wasm.md): programs, shared libraries, PIEs and threads, for wasm32 and
-wasm64, from object files, archives, shared libraries and stub libraries. `Link.beyond` leaves out links whose files disagree on what a name is, as they have no single right module:
+wasm64, from object files, archives, shared libraries and stub libraries. `Link.beyond` leaves out some links. In most of them, files disagree on what a name is, so there is no single right module:
 
 - Files that call or define a function with different types, or use a tag with different types. Bald and wasm-ld go by the first type
   and replace the other calls with one that traps. The Lean linker goes by the definition's. A file that only takes the function's address
@@ -59,6 +59,11 @@ wasm64, from object files, archives, shared libraries and stub libraries. `Link.
   Under `--wrap`, a definition counts for its own name and for the one that references to it go to.
 - Files that import one name from different modules or under different names.
 - In a module that a loader places, a hidden name that nothing defines.
+- Code that names a data or element segment by its number (`memory.init`, `data.drop`, `table.init`, `elem.drop`), in a file that is linked. No relocation type is for
+  these numbers, so compilers don't write such code, and `Related` below holds for none of it. Bald changes the numbers with the segments, and `Contents` allows no
+  change outside of relocated fields. On 2026-12-29, two assembly files with a passive segment each gave a valid module from Bald, in which one number had become 1.
+  LLD 18.1.3 kept both numbers and dropped the passive segments, so engines reject its module. The Lean linker refuses the link.
+  **Open:** say that the new number names the segment that the old one stood for. For that, segments have to be things with numbers of their own.
 
 Archive members are loaded in the order in which names ask for them, but the command doesn't say which `--export` comes first. wasm-ld and Bald go by a hash
 of the names. `Job.Selects` allows every order. It matters only if members define one weak name or have constructors.

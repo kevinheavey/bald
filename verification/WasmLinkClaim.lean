@@ -147,12 +147,51 @@ def Link.hides (l : Link) : Option String :=
     if s.definition = .undefined ∧ Symbol.hidden s = true ∧ !l.chosen.contains name ∧ !l.makes s.kind name ∧
         !(s.kind = .global ∧ loaderGlobals.contains name) then some name else none
 
+/-- The instruction names a data or element segment by its number. No relocation type is for these. -/
+def _root_.WasmLink.Op.numbersSegment : WasmLink.Op → Bool
+  | .memoryInit .. | .dataDrop _ | .tableInit .. | .elemDrop _ => true
+  | _ => false
+
+/-- Whether such an instruction is in code from position `p` on. `n` bounds the steps. -/
+def numbersFrom (b : ByteArray) : Nat → Nat → Bool
+  | 0, _ => false
+  | n+1, p => match readToken b p with
+    | .error _ => false
+    | .ok (.op x, q) => WasmLink.Op.numbersSegment x || q < b.size && numbersFrom b n q
+    | .ok (_, q) => q < b.size && numbersFrom b n q
+
+/-- Whether a function body names a segment by its number. -/
+def numbersSegment (b : ByteArray) : Bool := match readLocals b with
+  | .error _ => false
+  | .ok (_, p) => numbersFrom b (b.size+1) p
+
+/-- A file with a function that names a segment by its number. -/
+def Link.numbered (l : Link) : Option String :=
+  (l.files.find? fun o => o.module.functions.any (numbersSegment ·.body)).map (·.path)
+
 /-- Why the claim is not about a link, if it is not. Files that disagree on what a name is have no single right
-module. As wasm-ld does, Bald goes by the first type, and the Lean linker by the definition's. -/
+module. As wasm-ld does, Bald goes by the first type, and the Lean linker by the definition's. Segments get new numbers,
+and `Contents` can't say yet that a changed number names the same segment. -/
 def Link.beyond (l : Link) : Option String :=
   (l.split l.signature).map (s!"files use {·} with different types") <|>
   (l.split l.imports).map (s!"files import {·} from different places") <|>
-  l.hides.map (s!"nothing defines the hidden {·}")
+  l.hides.map (s!"nothing defines the hidden {·}") <|>
+  l.numbered.map (s!"code in {·} names a segment by its number")
+
+/-- In a link that the claim is about, no function names a segment by its number. -/
+theorem Link.no_numbers {l : Link} (h : l.beyond = none) {o : ObjectFile} (ho : o ∈ l.files) {g : Function} (hg : g ∈ o.module.functions) :
+    numbersSegment g.body = false := by
+  have none_ : l.numbered = none := by
+    unfold beyond at h
+    cases e : l.numbered with
+    | none => rfl
+    | some => simp [e] at h
+  simp only [numbered, Option.map_eq_none_iff, Array.find?_eq_none] at none_
+  cases found : numbersSegment g.body with
+  | false => rfl
+  | true =>
+    obtain ⟨i, lt, rfl⟩ := Array.mem_iff_getElem.mp hg
+    exact absurd (Array.any_eq_true.mpr ⟨i, lt, found⟩) (none_ o ho)
 
 /-- What a job can select. `--export` can load archive members, and the command does not say for which name first.
 wasm-ld and Bald go by a hash of the names. That matters only if members define the same weak name or have constructors. -/
