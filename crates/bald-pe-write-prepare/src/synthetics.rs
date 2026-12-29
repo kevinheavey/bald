@@ -78,7 +78,7 @@ pub(super) fn plan<'a>(
                 let names = imports.thunk_syms.iter().map(|name| name.as_slice());
                 ImportThunks::new(text_idx, names, &thunk_offsets, thunk_layout.0)
             } else {
-                let count = imports.idata.slot_off.len() + imports.delay.slots.len();
+                let count = imports.idata.iat_slots.len() + imports.delay.slots.len();
                 ImportThunks { growth: count as u64 * ARM64EC_IMPORT_CODE, ..ImportThunks::default() }
             };
             reserve_arm64_range_thunks(
