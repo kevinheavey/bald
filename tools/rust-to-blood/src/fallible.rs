@@ -1,0 +1,177 @@
+//! `f(..)?` where a function of the crate gives a `Result<&mut T, E>`. The
+//! function is written out in the caller, whose `return` its errors take.
+use crate::exprs::{Cx, Var, braces};
+use crate::pats::is_mut_ref;
+use crate::tr::{R, no, unsuffixed};
+use rustc_middle::thir::{ExprId, ExprKind, PatKind, Thir};
+use rustc_middle::ty::consts::ConstExt;
+use rustc_middle::ty::{self, Ty};
+use rustc_span::Span;
+
+/// Behind a list, these stand for the pair that takes an item off it.
+const FIRST: &str = ".split_first";
+const LAST: &str = ".split_last";
+
+/// The list of such a pair, and whether its first item is taken.
+pub fn ends(text: &str) -> Option<(&str, bool)> {
+    let first = text.strip_suffix(FIRST).map(|whole| (whole, true));
+    first.or_else(|| text.strip_suffix(LAST).map(|whole| (whole, false)))
+}
+
+/// The value of `Ok(value)` or `Err(value)`.
+fn given(thir: &Thir<'_>, mut e: ExprId, name: &str) -> Option<ExprId> {
+    loop {
+        match &thir[e].kind {
+            ExprKind::Scope { value, .. } => e = *value,
+            ExprKind::Adt(adt) if adt.adt_def.variant(adt.variant_index).name.as_str() == name => {
+                return adt.fields.first().map(|f| f.expr);
+            }
+            _ => return None,
+        }
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    fn error_of(t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        match t.kind() {
+            ty::Adt(_, parts) if parts.len() == 2 => parts[1].as_type(),
+            _ => None,
+        }
+    }
+
+    /// The `x` of an `Err(x)` that could have been a `&mut`.
+    pub fn error_for_place(&self, e: ExprId) -> Option<ExprId> {
+        let lends = matches!(self.et(e).kind(), ty::Adt(_, parts) if parts.len() == 2 && parts[0].as_type().is_some_and(is_mut_ref));
+        if lends { given(&self.thir, e, "Err") } else { None }
+    }
+
+    /// The place that `e` finds, after what returns its error.
+    pub fn place_or_error(&mut self, e: ExprId, span: Span) -> R<Option<String>> {
+        let t = self.et(e);
+        let e = self.peel(e);
+        let ExprKind::Call { fun, args, .. } = &self.thir.clone()[e].kind else { return Ok(None) };
+        let ty::FnDef(def, generic) = *self.et(*fun).kind() else { return Ok(None) };
+        if !self.tr.adt_is(t, "Result")
+            || !matches!(t.kind(), ty::Adt(_, parts) if parts[0].as_type().is_some_and(is_mut_ref))
+        {
+            return Ok(None);
+        }
+        let (def, generic) = self.resolve(def, generic.no_bound_vars().unwrap(), span)?;
+        if !def.is_local() || self.tr.tcx.is_constructor(def) {
+            return Ok(None);
+        }
+        let to = self.output().filter(|t| self.tr.adt_is(*t, "Result")).and_then(Self::error_of);
+        if to != Self::error_of(t) {
+            return no(span, "`?` that converts the error of a function that gives a `&mut`");
+        }
+        self.expand_call(def, generic, args, span, |cx, body| {
+            let thir = cx.thir.clone();
+            let early = |e: &rustc_middle::thir::Expr<'tcx>| {
+                matches!(e.kind, ExprKind::Return { value: Some(v) } if given(&thir, v, "Ok").is_some())
+            };
+            if thir.exprs.iter().any(early) {
+                return no(span, "an early `return` of a `&mut`");
+            }
+            cx.placed(body)
+        })
+        .map(Some)
+    }
+
+    fn placed(&mut self, e: ExprId) -> R<String> {
+        let e = self.peel(e);
+        let span = self.span(e);
+        let thir = self.thir.clone();
+        if let Some(value) = given(&thir, e, "Ok") {
+            return self.mut_place(value);
+        }
+        match &thir[e].kind {
+            ExprKind::Block { block } => {
+                let block = &thir[*block];
+                self.statements(&block.stmts)?;
+                match block.expr {
+                    Some(e) => self.placed(e),
+                    None => no(span, "a block without a value"),
+                }
+            }
+            ExprKind::Match { scrutinee, arms, match_source: rustc_hir::MatchSource::Normal } => {
+                let Some((cond, place)) = self.mut_lookup(*scrutinee)? else {
+                    return no(span, "this way to make a `Result<&mut T, E>`");
+                };
+                let [some, none] = &arms[..] else { return no(span, "this way to make a `Result<&mut T, E>`") };
+                let (some, none) = (&thir[*some], &thir[*none]);
+                let (PatKind::Variant { subpatterns, .. }, None, None) = (&some.pattern.kind, some.guard, none.guard)
+                else {
+                    return no(span, "this way to make a `Result<&mut T, E>`");
+                };
+                let [PatKind::Binding { var, subpattern: None, .. }] =
+                    &subpatterns.iter().map(|s| &s.pattern.kind).collect::<Vec<_>>()[..]
+                else {
+                    return no(span, "this way to make a `Result<&mut T, E>`");
+                };
+                let Some(error) = self.error_for_place(self.peel(none.body)) else {
+                    return no(span, "this way to make a `Result<&mut T, E>`");
+                };
+                let (lines, ()) = self.buffer(|cx| {
+                    let error = cx.val(error)?;
+                    cx.return_(Some(format!(".Err({})", unsuffixed(&error))), span)
+                })?;
+                self.push(format!("if !({cond}) {}", braces(&lines)));
+                self.vars.insert(var.0, Var::Text(place));
+                self.placed(some.body)
+            }
+            _ => {
+                if let Some(place) = self.place_or_error(e, span)? {
+                    return Ok(place);
+                }
+                match self.mut_or_error(e, span)? {
+                    Some(place) => Ok(place),
+                    None => no(span, "this way to make a `Result<&mut T, E>`"),
+                }
+            }
+        }
+    }
+
+    /// Whether `e` is `split_first_mut` or `split_last_mut` with a `?`.
+    pub fn split_end_call(&self, e: ExprId) -> bool {
+        let ExprKind::Match { scrutinee, match_source: rustc_hir::MatchSource::TryDesugar(_), .. } =
+            self.thir[self.peel(e)].kind
+        else {
+            return false;
+        };
+        let ExprKind::Call { args, .. } = &self.thir[self.peel(scrutinee)].kind else { return false };
+        self.split_end(args[0]).is_some()
+            || self
+                .lookup_call(args[0])
+                .is_some_and(|(_, args)| args.first().is_some_and(|&a| self.split_end(a).is_some()))
+    }
+
+    pub fn split_end(&self, e: ExprId) -> Option<&'static str> {
+        match self.lookup_call(e)?.0.as_str() {
+            "slice::split_first_mut" => Some(FIRST),
+            "slice::split_last_mut" => Some(LAST),
+            _ => None,
+        }
+    }
+
+    /// `first_chunk_mut`: whether it is there, and a copy that is put back.
+    pub fn lent_chunk(&mut self, e: ExprId, base: &str, span: Span) -> R<(String, String)> {
+        let of = crate::models::generic_first(self.et(e)).builtin_deref(true).unwrap();
+        let ty::Array(item, n) = of.kind() else { unreachable!() };
+        let Some(n) = n.try_to_target_usize(self.tr.tcx).filter(|n| (1..=16).contains(n)) else {
+            return no(span, format!("`first_chunk_mut` of `{of}`"));
+        };
+        if !self.tr.is_copy(*item) {
+            return no(span, format!("`first_chunk_mut` of `{of}`"));
+        }
+        let (shown, zero) = (self.tr.ty(of, span)?, format!("[{}; {n}]", self.zero(*item, span)?));
+        let there = self.temp("there", "bool", &format!("{base}.len() >= {n}"));
+        let chunk = self.temp("chunk", &shown, &zero);
+        let list: Vec<_> = (0..n).map(|i| format!("{base}[{i}]")).collect();
+        self.push(format!("if {there} {{ {chunk} = [{}] }}", list.join(", ")));
+        let place = self.flat(format!("{base}[0..{n}]"));
+        let back = format!("if {there} {{ rs.copy_from(mut {place}, {chunk}) }}");
+        self.found_in.insert(back.clone(), vec![base.to_owned()]);
+        self.refills.push((self.loops.len(), back));
+        Ok((there, chunk))
+    }
+}
