@@ -156,7 +156,7 @@ private def checkChain (name : String) : (ps : List (Member × Nat)) → Result 
   | [] => .ok ⟨trivial⟩
   | (m,a) :: rest => l.checkFollows x (l.spaced name) (a+m.section_.size) rest
 
-def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) : Result (PLift (l.Listed x im name ms ps)) := do
+def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) (own : ∀ p ∈ ps, p.1 ∈ ms) : Result (PLift (l.Listed x im name ms ps)) := do
   let known ← rule (∀ p ∈ ps, im.at (.part p.1.file p.1.number) = some p.2) "wrong address"
   let all ← every (fun m : Member => do
     let ⟨p,hp⟩ ← keep? (ps.find? fun p => p.1.file == m.file && p.1.number == m.number) s!"{m.section_.name} of file {m.file} is not there"
@@ -165,7 +165,7 @@ def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) :
     return ⟨p,List.mem_of_find?_eq_some hp,by simp at h; exact h.1,by simp at h; exact h.2,at_.down⟩) ms
   let ordered ← rule ((ps.map (·.1)).Pairwise fun p q => l.before name p q = true) "out of order"
   let follows ← l.checkChain x name ps
-  return ⟨known.down,all.down,ordered.down,follows.down⟩
+  return ⟨fun p mem => ⟨own p mem,known.down p mem⟩,all.down,ordered.down,follows.down⟩
 
 /-! ## The whole file -/
 
@@ -207,10 +207,15 @@ def check (describe : Thing → String) : Result (PLift (Preserves l x im)) := d
         if l.loose t.1 then decide (p.2 ≤ q.2) else
           decide (p.1.section_.name < q.1.section_.name) || p.1.section_.name == q.1.section_.name &&
             (decide (p.1.file < q.1.file) || p.1.file == q.1.file && decide (p.2 ≤ q.2))
-      let ok ← l.checkListed x im t.1 t.2 places
+      have own : ∀ p ∈ places, p.1 ∈ t.2 := by
+        intro p mem
+        obtain ⟨m,hm,is⟩ := List.mem_filterMap.mp (List.mem_mergeSort.mp mem)
+        obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp is
+        exact hm
+      let ok ← l.checkListed x im t.1 t.2 places own
       return ⟨fun _ => ⟨places,ok.down⟩⟩
     else return ⟨fun k => absurd k h⟩) (l.tables im).toList
-  let threaded ← rule (l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p)
+  let threaded ← rule (l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.within ((l.tables im).getD ".tls" []) p.1 = true → l.Threaded x p)
     "the template of thread-local storage is incomplete or not aligned"
   let handled ← rule (l.Handled x im) "Windows refuses an exception handler"
   let threads ← rule (l.Directed x im 9 l.threads) s!"the directory of thread-local storage is not {l.threads}"

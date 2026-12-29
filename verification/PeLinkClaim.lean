@@ -51,10 +51,16 @@ def Gathered.foreign (g : Gathered) : Option String :=
 /-- Why the files that a command selects contradict each other, if they do. -/
 def Gathered.clashes (g : Gathered) : Option String := g.clash <|> g.foreign
 
+/-- The program has thread-local data, and a directory for them that leads elsewhere. -/
+def Link.untemplated (l : Link) : Bool :=
+  !l.threadless && l.template.isNone && (List.range l.resolved.files.size).any fun f => (l.object? f).any fun o => (List.range o.sections.size).any fun n =>
+    o.sections[n]?.any fun s => (s.name == ".tls" || s.name.startsWith ".tls$") && s.size != 0 && !s.dropped && !l.resolved.discarded f o n
+
 /-- Why the claim is not about a link, if it is not. Files that disagree on whether a name can be missing have no right program if it is:
 LLD and Bald give the file that needs it a null address too, or whatever its fields can hold. For GNU ld such a name is undefined, but so is
-one that has a weak definition. Bald takes that definition. -/
+one that has a weak definition. Bald takes that definition. A `_tls_used` that doesn't lead to thread-local data says nothing about the data that there are. -/
 def Gathered.beyond (g : Gathered) : Option String :=
+  if g.link.untemplated then some "the program defines _tls_used, but not for its thread-local data" else
   if g.resolved.weaks = .first then
     (g.resolved.disputed false).head?.map (s!"only a weak definition of {·}, which GNU ld does not take for a file that needs one")
   else (g.resolved.disputed true).head?.map (s!"nothing defines {·}, and only some of the files can do without")

@@ -148,8 +148,10 @@ def command(work, rnd, machine, gnu, bfd):
             *maybe(.2, "/incremental:no")]
 
 
-def verdict(work, output, name, args):
+def verdict(work, output, name, args, left=0):
     r = subprocess.run([LEAN / "PeLinkMeaningReplay", output, name, *args], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode == 0 and not r.stdout.startswith("outside") and f", {left} left out of the template" not in r.stdout:
+        return f"wrong count: {r.stdout.strip()}"
     return ("outside" if r.stdout.startswith("outside") else "right") if r.returncode == 0 else f"wrong: {r.stdout.strip()}"
 
 
@@ -390,6 +392,43 @@ DIRECTORIES = {
 }
 
 
+def templates(work):
+    """A program's own `_tls_used` that leaves out thread-local data, or has none."""
+    # The end is in `.tls$M`, so that a section can be behind it.
+    end = DESCRIBED.replace(".tls$ZZZ", ".tls$M")
+    behind = '#pragma section(".tls$Z", read, write)\n__declspec(allocate(".tls$Z")) char behind[64] = {1};\n'
+    none = "unsigned _tls_index;\nconst struct { const void *x[4]; unsigned a, b; } _tls_used = {{0, 0, &_tls_index, 0}, 0, 0};\n"
+    for name, source in {"main": LOCALS, "end": end, "behind": end + behind, "none": none}.items():
+        (work / f"{name}.c").write_text(source)
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-ffreestanding", "-c", f"{name}.c", "-o", f"{name}.o", where=work)
+    # The same program, but its variable is behind the end.
+    moved = (work / "main.o").read_bytes()
+    assert b".tls$\0\0\0" in moved
+    (work / "moved.o").write_bytes(moved.replace(b".tls$\0\0\0", b".tls$Z\0\0"))
+    options = ["/entry:start", "/subsystem:console", "/nodefaultlib", "/include:behind", "/out:out.exe"]
+
+    def link(linker, *files):
+        subprocess.run([linker, *(o for o in options if "behind.o" in files or "behind" not in o), *files], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"})
+
+    def check(what, wanted, files, left=0):
+        args = [*(o for o in options if "behind.o" in files or "behind" not in o), *files]
+        result = verdict(work, "out.exe", "lld-link", args, left)
+        if result != wanted and not (wanted == "wrong" and result.startswith("wrong: ")):
+            ERRORS.append(f"{what}: {result}")
+
+    for linker in LLD / "lld-link", BALD / "lld-link":
+        link(linker, "main.o", "end.o")
+        check(f"{linker}, a template with another end", "right", ["main.o", "end.o"])
+        # What is left out follows from the inputs, not from the file.
+        link(linker, "moved.o", "end.o")
+        check(f"{linker}, a variable behind the template", "right", ["moved.o", "end.o"], 1)
+        check(f"{linker}, a variable that was moved behind the template", "wrong", ["main.o", "end.o"])
+        link(linker, "main.o", "behind.o")
+        check(f"{linker}, a template that leaves out data", "right", ["main.o", "behind.o"], 1)
+        link(linker, "main.o", "none.o")
+        check(f"{linker}, no template", "outside", ["main.o", "none.o"])
+
+
 def directories(work, what):
     """Bald and the Lean linker must write the directories that the claim wants, and LLD too, except for merged thread-local data."""
     sources, spare, more, names, wanted = DIRECTORIES[what]
@@ -502,6 +541,8 @@ def main():
         for i, what in enumerate(DIRECTORIES):
             (root / f"directories{i}").mkdir()
             directories(root / f"directories{i}", what)
+        (root / "templates").mkdir()
+        templates(root / "templates")
         for i, what in enumerate(RESOURCES):
             (root / f"resources{i}").mkdir()
             resources(root / f"resources{i}", what)

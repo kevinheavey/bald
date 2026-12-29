@@ -775,7 +775,7 @@ def Link.Follows (l : Link) (x : Output) (space : Bool) (a : Nat) : List (Member
 /-- A table is complete if some of it is in the image: the members are at the given
 addresses, in order and next to each other. -/
 structure Link.Listed (l : Link) (x : Output) (im : Image) (name : String) (ms : List Member) (places : List (Member × Nat)) : Prop where
-  known : ∀ p ∈ places, im.at (.part p.1.file p.1.number) = some p.2
+  known : ∀ p ∈ places, p.1 ∈ ms ∧ im.at (.part p.1.file p.1.number) = some p.2
   all : ∀ m ∈ ms, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number ∧ im.at (.part m.file m.number) = some p.2
   ordered : (places.map (·.1)).Pairwise fun p q => l.before name p q = true
   follows : match places with
@@ -1052,6 +1052,29 @@ def strays (x : Output) (im : Image) (rows : List (Nat × Nat × Nat)) : List Sp
     ((x.view.unwind.toList.filter fun u => !rows.contains (rowKey x.view.machine u)).map fun u => ⟨u.start,u.stop-u.start,.system⟩) ++
     ((x.handlers.filter (!handlers.contains ·)).map (⟨·,1,.system⟩))
 
+/-- The sections of the inputs where the template starts and ends, and the offsets there, if the first two fields of `_tls_used` lead to
+thread-local data. -/
+def template : Option ((Nat × Nat × Nat) × (Nat × Nat × Nat)) := do
+  let .ok (.place (.part f n) offset) := l.named l.threads | none
+  let s ← l.section? f n
+  let w := l.options.machine.width
+  let lead := fun (at_ : Nat) => do
+    let q ← s.fixups.toList.find? (·.offset == at_)
+    let .ok (some rule) := l.rule? q | none
+    let .ok (.place (.part g m) o) := l.referent f q.target | none
+    let t ← l.section? g m
+    let v := (o : Int)+q.addend+rule.field.read (Elf.number s.data at_ w)
+    if rule.formula != .address || !(t.name == ".tls" || t.name.startsWith ".tls$") || v < 0 then none else some (g,m,v.toNat)
+  return (← lead offset,← lead (offset+w))
+
+/-- Whether a section of `.tls` belongs in the template. A program can define `_tls_used` itself, and leave out what the inputs have before
+the start or behind the end. No linker makes such data work. -/
+def within (ms : List Member) (m : Member) : Bool :=
+  l.template.all fun (a,b) =>
+    let is := fun (p : Member) (c : Nat × Nat × Nat) => p.file == c.1 && p.number == c.2.1
+    (if is m a then a.2.2 == 0 else !ms.any fun s => is s a && l.before ".tls" m s) &&
+      if is m b then decide (m.section_.size ≤ b.2.2+l.options.machine.width) else !ms.any fun e => is e b && l.before ".tls" e m
+
 /-- Every thread's copy of the template has a part at a good address, and offsets into the template
 start where it does (`Output.origin`). GNU ld gives no alignment, and then a copy has that of the heap. -/
 def Threaded (x : Output) (p : Member × Nat) : Prop :=
@@ -1085,7 +1108,7 @@ structure Preserves (l : Link) (x : Output) (im : Image) : Prop where
     (im.place.toList.filterMap (l.span? im) ++ im.jumps x.view.machine ++ l.strays x im rows).Pairwise Compatible
   tables : ∀ t ∈ (l.tables im).toList, (∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true) →
     ∃ places, l.Listed x im t.1 t.2 places
-  threaded : l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p
+  threaded : l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.within ((l.tables im).getD ".tls" []) p.1 = true → l.Threaded x p
   handled : l.Handled x im
   threads : l.Directed x im 9 l.threads
   config : l.Directed x im 10 l.config ∨ l.unconfigured = true ∧ (x.view.directory 10).1 = 0

@@ -420,6 +420,9 @@ def compare(case, linker, command, linked, where, env):
         return
     result = succeed([Path(os.environ["LEAN_PATH"], "PeLinkMeaningReplay"), output(command), Path(linked).name,
                       *command[1:]], where, env, 300)
+    # The claim passes over thread-local data that `_tls_used` leaves out. Real programs have none.
+    if b" 0 left out of the template" not in result.stdout:
+        raise AssertionError(f"{output(command)}: {result.stdout.decode()}")
     # Only LLD loses the rows of nameless COMDAT sections.
     if linker != "lld" and b" 0 lost exception rows" not in result.stdout:
         raise AssertionError(f"{output(command)}: {result.stdout.decode()}")
