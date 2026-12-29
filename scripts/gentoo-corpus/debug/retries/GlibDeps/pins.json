@@ -1,0 +1,135 @@
+{
+  "base": {
+    "offset": 512,
+    "pack": "data/pack-00004.tar",
+    "sha256": "856d1ed53415d68899494d9f240c66e08892ae1942998cd78337d65631590843",
+    "stored_size": 492624410
+  },
+  "objects": {
+    "dev-libs/boost-1.91.0-r3": {
+      "md5": "146b95a013c19312f52f560d57b47003",
+      "offset": 18057728,
+      "pack": "data/pack-00202.tar",
+      "sha256": "aab41e38c1b46899c064fe5a87422b07437872b0c688f14bc73d1724410d41ae",
+      "stored_size": 19660417
+    },
+    "dev-libs/glib-2.88.4-r1": {
+      "md5": "53d54e71361346ba1eb0fb1f9b9c97cf",
+      "offset": 249955328,
+      "pack": "data/pack-00204.tar",
+      "sha256": "ebe2235f913e850f7c574df6203d9c0d0e23eda5e708642705f1f1e1367a79e8",
+      "stored_size": 4072487
+    },
+    "dev-libs/librevenge-0.0.6": {
+      "md5": "79cc7474e7827d4191d43d6faabcc2f3",
+      "offset": 92974592,
+      "pack": "data/pack-00007.tar",
+      "sha256": "a5ddcb93e8b816b2bd281f04a64dd31ddfe31ae00d60d22c1522c7e7ec880953",
+      "stored_size": 299638
+    },
+    "gnome-extra/libgsf-1.14.60": {
+      "md5": "cb932a1356ed573ad230c21abf43da0f",
+      "offset": 88386048,
+      "pack": "data/pack-00035.tar",
+      "sha256": "19686cb504d32ff685cdd3ae17f8dc46eafaaf632a958f6a5367d1ee5b09230c",
+      "stored_size": 496526
+    },
+    "media-libs/gd-2.3.3-r4": {
+      "md5": "90929b87f1a8b52cb82663595fb8542e",
+      "offset": 14530048,
+      "pack": "data/pack-00202.tar",
+      "sha256": "a3cfe974fbbc7fb6d8ab1098133c9edcde3cf28dd8ee3fb046d3fb8fba8d6190",
+      "stored_size": 157716
+    },
+    "media-libs/libjpeg-turbo-3.1.4.1": {
+      "md5": "39c2c70196ce63dd9e43aa9026de0e76",
+      "offset": 181654016,
+      "pack": "data/pack-00204.tar",
+      "sha256": "d5e4571153e7d69828751a8d9c21b0fcb574c6083c1a6173bfd14feb5cb638ce",
+      "stored_size": 529641
+    },
+    "media-libs/libpng-1.6.59-r1": {
+      "md5": "8718d24bb78292be0a06be3791b54335",
+      "offset": 340791808,
+      "pack": "data/pack-00201.tar",
+      "sha256": "8a6e6c8a211a44706186553d195be90b6618993d4f12d709e9e354f4b498c371",
+      "stored_size": 382338
+    }
+  },
+  "packages": {
+    "app-admin/analog-6.0.18": {
+      "archive": {
+        "cpv": "app-admin/analog-6.0.18",
+        "file": "analog-6.0.18.tar.gz",
+        "license": "GPL-2",
+        "sha256": "6c5d3f05643196b64eadeccb7b5063e2508c0155ac34c1fe848f6d055c371933",
+        "size": 4088952,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/49/analog-6.0.18.tar.gz"
+      },
+      "dependencies": [
+        "media-libs/gd-2.3.3-r4",
+        "media-libs/libjpeg-turbo-3.1.4.1",
+        "media-libs/libpng-1.6.59-r1"
+      ],
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "app-admin/clsync-0.4.5": {
+      "archive": {
+        "cpv": "app-admin/clsync-0.4.5",
+        "file": "clsync-0.4.5.tar.gz",
+        "license": "GPL-3+",
+        "sha256": "dcf6e45914edac00c660942594f0c8958c6c7b9819c11277b7d9eb596f52cb81",
+        "size": 276096,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/98/clsync-0.4.5.tar.gz"
+      },
+      "dependencies": [
+        "dev-libs/glib-2.88.4-r1"
+      ],
+      "use": "abi_x86_64 amd64 caps clsync elibc_glibc hardened highload-locks inotify kernel_linux seccomp"
+    },
+    "app-admin/gkrellm-2.5.1": {
+      "archive": {
+        "cpv": "app-admin/gkrellm-2.5.1",
+        "file": "gkrellm-2.5.1.tar.bz2",
+        "license": "GPL-3+",
+        "sha256": "089e3c1ed398482e682c9900b504ea166a6144a6c9fa041e70c5bbca6b177e63",
+        "size": 767988,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/38/gkrellm-2.5.1.tar.bz2"
+      },
+      "dependencies": [
+        "dev-libs/glib-2.88.4-r1"
+      ],
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux nls server ssl"
+    },
+    "app-text/libwpd-0.10.3": {
+      "archive": {
+        "cpv": "app-text/libwpd-0.10.3",
+        "file": "libwpd-0.10.3.tar.xz",
+        "license": "|| ( LGPL-2.1 MPL-2.0 )",
+        "sha256": "2465b0b662fdc5d4e3bebcdc9a79027713fb629ca2bff04a3c9251fdec42dd09",
+        "size": 534712,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/ea/libwpd-0.10.3.tar.xz"
+      },
+      "dependencies": [
+        "dev-libs/boost-1.91.0-r3",
+        "dev-libs/librevenge-0.0.6"
+      ],
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux tools"
+    },
+    "app-text/wv2-0.4.2-r4": {
+      "archive": {
+        "cpv": "app-text/wv2-0.4.2-r4",
+        "file": "wv2-0.4.2.tar.bz2",
+        "license": "LGPL-2",
+        "sha256": "9f2b6d3910cb0e29c9ff432f935a594ceec0101bca46ba2fc251aff251ee38dc",
+        "size": 452759,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/3b/wv2-0.4.2.tar.bz2"
+      },
+      "dependencies": [
+        "dev-libs/glib-2.88.4-r1",
+        "gnome-extra/libgsf-1.14.60"
+      ],
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux zlib"
+    }
+  }
+}
