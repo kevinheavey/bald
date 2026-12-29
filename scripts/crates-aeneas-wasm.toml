@@ -116,7 +116,7 @@ include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_"]
 labels = true
 arbitrary = true
 cases = "WasmReachCases"
-modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachCases = [], WasmReachWitness = ["walked"] }
+modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachCases = [], WasmReachWitness = ["walked"] }
 
 [wasm-gc-walk.models]
 "alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"

@@ -126,4 +126,9 @@ def ReachTwice := (get do
   let (b, s) ← bald_wasm_values.reachable.Reachable.insert s (1#usize, 2#usize)
   ok (a, b, words s) : Option (Bool × Bool × List Nat))
 
+/-- A function whose group another file supplies. -/
+def ReachDropped := get (bald_wasm_object.object.Object.discarded { object with
+  comdats := vec [⟨symbol.name, .new _⟩]
+  code := vec [{ chunk with discarded := true }] } { symbol with kind := 0#u8 })
+
 end WasmReachCases

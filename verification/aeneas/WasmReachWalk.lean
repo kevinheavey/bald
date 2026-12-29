@@ -48,7 +48,7 @@ structure Promotion (objs : List Object) (res : Ref → Ref) (find : Str → Opt
   promoted : Promoted objs res find q' m' v'
   grows : ∀ i : Std.Usize, v.val[i.val]? = some true → v'.val[i.val]? = some true
 
-theorem promote_exact (finds : ∀ n r, look.call kept n = ok r → r = find n) {q q' : Queue} {m m' : Marks} {v v' : alloc.vec.Vec Bool}
+theorem promote_exact (numbered : ∀ o ∈ objects.val, Numbered o) (finds : ∀ n r, look.call kept n = ok r → r = find n) {q q' : Queue} {m m' : Marks} {v v' : alloc.vec.Vec Bool}
     {it : alloc.vec.Vec Std.Usize} (inv : Inv objects.val res q.val m) (promoted : Promoted objects.val res find q.val m v)
     (run : reach.reach_loop0_loop0 look it q m v objects kept = ok (q', m', v')) :
     Promotion objects.val res find q.val q'.val m m' v v' ∧ ∀ i ∈ it.val, v'.val[i.val]? = some true := by
@@ -75,7 +75,7 @@ theorem promote_exact (finds : ∀ n r, look.call kept n = ok r → r = find n) 
     have ho := index_ok ho
     obtain ⟨⟨q2, d2⟩, hr, step⟩ := bound step
     cases ok_inj step
-    obtain ⟨seeded, rooted⟩ := root_file_exact finds here.inv.sound.data hr
+    obtain ⟨seeded, rooted⟩ := root_file_exact finds (numbered _ (List.mem_of_getElem? ho)) here.inv.sound.data hr
     obtain ⟨inv2, le, up⟩ := seeded.inv ho here.inv
     have set : ∀ i : Std.Usize, (back true).val[i.val]? = some true ↔ i = oi ∨ v1.val[i.val]? = some true := by
       intro i
@@ -185,7 +185,7 @@ theorem reach_exact (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
       obtain ⟨d, _, ht⟩ := bound ht
       cases ok_inj ht; rfl
     cases ok_inj hi
-    obtain ⟨p, all⟩ := promote_exact finds round.inv promoted2 hp
+    obtain ⟨p, all⟩ := promote_exact numbered finds round.inv promoted2 hp
     have same : ∀ i, i ∈ a2.reached.val ↔ i ∈ v1.val := fun i => by rw [taken]; exact perm.mem_iff.symm
     refine ⟨p.inv, (le.trans round.le).trans p.le, fun r c => p.covers r (round.covers r (covers r c)), fun i w => ?_, p.promoted, fun i h => ?_,
       fun i h => p.grows i (keep2 i h)⟩

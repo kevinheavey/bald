@@ -83,3 +83,4 @@ ReachPromoted	wasm-gc-walk	src/reach.rs	members.promoted[oi] = true;	members.pro
 ReachWaits	wasm-gc-walk	src/reach.rs	members.reached.push(r.0);	members.reached.clear();	some [false, true]	some [false, false]	WasmReachDrain	drain_exact
 ReachBefore	wasm-gc-walk	src/reach.rs	if !s.undefined() &&	if s.undefined() &&	some [1]	some []	WasmReachMembers	members_exact
 ReachTwice	wasm-gc-walk	wasm-values:src/reachable.rs	if *word & bit != 0	if *word & bit == 0	some (true, false, [0, 4])	some (false, false, [0, 0])	WasmReachMarks	insert_exact
+ReachDropped	wasm-gc-walk	wasm-object:src/object.rs	is_some_and(|chunk| chunk.discarded)	is_some_and(|chunk| chunk.grouped)	some true	some false	WasmReachRoots	discarded_ok

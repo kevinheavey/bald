@@ -30,9 +30,9 @@ theorem walked {q' : Queue} {m' : Marks} {a b : reach.Members} (before : reach.m
     refine ⟨⟨?_, ?_, ?_⟩, fun r _ _ h => (nothing.1 h).elim, fun r _ _ h => (nothing.2.1 h).elim, fun r _ _ h => (nothing.2.2 h).elim⟩ <;>
     · refine ⟨?_, ?_⟩ <;> simp [vec_val, Rows.Good, Rows.Fits]
   have numbered : ∀ o ∈ objects.val, Numbered o := by
-    intro o mem s _ _ _
+    intro o mem s _ _
     simp only [objects, slice, Slice.from_val, List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl <;> exact ⟨fun _ => Nat.zero_le _, fun _ => Nat.zero_le _, fun _ => Nat.zero_le _⟩
+    rcases mem with rfl | rfl <;> exact ⟨fun _ => Nat.zero_le _, fun _ => ⟨fun _ => Nat.zero_le _, fun _ => Nat.zero_le _⟩⟩
   obtain ⟨closed, _, queued, rooted, members⟩ := walk_exact (find := fun _ => none) numbered
     (fun r r' h => (ok_inj h).symm) (fun _ r h => (ok_inj h).symm) inv before run
   have done : ∀ {r}, Covered target [] m' r → held m'.symbols (target r) := fun h => h.resolve_left (by simp)
@@ -69,15 +69,7 @@ theorem walked {q' : Queue} {m' : Marks} {a b : reach.Members} (before : reach.m
   have promoted := (members 1#usize (by simp [pending, slice])).resolve_right fun no =>
     no ⟨(1#usize, 0#usize), member, { symbol with kind := 0#u8 }, rfl, callee, rfl, rfl, by simp [Undefined, symbol]⟩
   have root := (rooted 1#usize member promoted rfl).constructors (0#u32, 1#usize) (by simp [member, vec_val]) _ rfl
-  refine done (root.1 ?_)
-  have none_ : ∀ s, bald_wasm_object.object.Object.groupable member s = ok none := fun s => by
-    have empty : alloc.vec.Vec.is_empty member.comdats = ok true := by
-      simp only [alloc.vec.Vec.is_empty]; rfl
-    simp [bald_wasm_object.object.Object.groupable, empty]
-  unfold bald_wasm_object.object.Object.discarded
-  split
-  next h => cases h
-  next => simp [none_, core.option.Option.is_some_and]
+  exact done (root.1 fun dropped => dropped.1 rfl)
 
 #print axioms walked
 end WasmReach.Example

@@ -28,9 +28,9 @@ def Defined (m : Marks) (o : Object) (oi : Std.Usize) (s : Symbol) : Prop :=
     | _ => False
 
 /-- An object's definitions have numbers after those of its imports. That is for the reader of objects to prove. -/
-def Numbered (o : Object) : Prop := ∀ s ∈ o.symbols.val, ¬Undefined s → ¬Loose s →
-  (s.kind.val = 0 → o.imports.val.length ≤ s.index.val) ∧ (s.kind.val = 2 → o.globals.val.length ≤ s.index.val) ∧
-    (s.kind.val = 4 → o.tag_imports.val.length ≤ s.index.val)
+def Numbered (o : Object) : Prop := ∀ s ∈ o.symbols.val, ¬Undefined s →
+  (s.kind.val = 4 → o.tag_imports.val.length ≤ s.index.val) ∧ (¬Loose s →
+    (s.kind.val = 0 → o.imports.val.length ≤ s.index.val) ∧ (s.kind.val = 2 → o.globals.val.length ≤ s.index.val))
 
 /-- Marks only become more. -/
 structure Le (m m' : Marks) : Prop where
@@ -174,7 +174,8 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
     rintro (e | e)
     · exact c2 ((common_ok h2).mpr e)
     · exact c3 ((absolute_ok h3).mpr e)
-  have numbers := numbers tight
+  have tags := numbers.1
+  have numbers := numbers.2 tight
   split at run
   next kind =>
     have kind : s.kind.val = 0 := by rw [kind]; rfl
@@ -245,7 +246,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
         · exact .inl h
   next kind =>
     have kind : s.kind.val = 2 := by rw [kind]; rfl
-    have le := numbers.2.1 kind
+    have le := numbers.2 kind
     obtain ⟨i, hi, run⟩ := bound run
     obtain ⟨ci, hc, run⟩ := bound run
     have hi : i.val = s.index.val := by rw [← ok_inj hi]; exact size_ok _
@@ -281,7 +282,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
       exact settle _ fun _ mem => mem
   next kind =>
     have kind : s.kind.val = 4 := by rw [kind]; rfl
-    have le := numbers.2.2 kind
+    have le := tags kind
     obtain ⟨i, hi, run⟩ := bound run
     obtain ⟨ci, hc, run⟩ := bound run
     have hi : i.val = s.index.val := by rw [← ok_inj hi]; exact size_ok _
