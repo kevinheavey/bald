@@ -49,7 +49,7 @@ def Link.Near (l : Link) (space : Bool) (a : Nat) : List (Member × Nat) → Pro
 
 /-- The addresses of a table are in order and next to each other. -/
 structure Link.Ranked (l : Link) (im : Image) (name : String) (ms : List Member) (places : List (Member × Nat)) : Prop where
-  known : ∀ p ∈ places, l.section? p.1.file p.1.number = some p.1.section_ ∧ im.at (.part p.1.file p.1.number) = some p.2
+  known : ∀ p ∈ places, p.1.Among ms ∧ im.at (.part p.1.file p.1.number) = some p.2
   all : ∀ m ∈ ms, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number ∧ im.at (.part m.file m.number) = some p.2
   ordered : (places.map (·.1)).Pairwise fun p q => l.before name p q = true
   near : match places with

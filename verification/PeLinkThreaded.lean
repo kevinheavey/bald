@@ -25,10 +25,15 @@ private theorem follows_after {l : Link} {x : Output} {space : Bool} : ∀ {rest
     · have := follows_after (fun q hq => pos q (List.mem_cons_of_mem _ hq)) h.2 q mem
       omega
 
+private theorem among {l : Link} {ms : List Member} (own : ∀ m ∈ ms, l.section? m.file m.number = some m.section_) {p : Member} (h : p.Among ms) :
+    l.section? p.file p.number = some p.section_ := by
+  obtain ⟨m,hm,a,b,c⟩ := h
+  rw [← a,← b,← c]; exact own m hm
+
 /-- In a table, what comes first is at the lower address. -/
-theorem Link.Listed.rises {l : Link} {x : Output} {im : Image} {name : String} {ms : List Member} {places : List (Member × Nat)} (pos : ∀ f n s, l.section? f n = some s → 0 < l.align s)
-    (h : l.Listed x im name ms places) : places.Pairwise fun p q => p.2+p.1.section_.size ≤ q.2 := by
-  have pos : ∀ q ∈ places, 0 < l.align q.1.section_ := fun q hq => pos _ _ _ (h.known q hq).1
+theorem Link.Listed.rises {l : Link} {x : Output} {im : Image} {name : String} {ms : List Member} {places : List (Member × Nat)} (own : ∀ m ∈ ms, l.section? m.file m.number = some m.section_)
+    (pos : ∀ f n s, l.section? f n = some s → 0 < l.align s) (h : l.Listed x im name ms places) : places.Pairwise fun p q => p.2+p.1.section_.size ≤ q.2 := by
+  have pos : ∀ q ∈ places, 0 < l.align q.1.section_ := fun q hq => pos _ _ _ (among own (h.known q hq).1)
   have go : ∀ {rest : List (Member × Nat)} {a : Nat}, (∀ q ∈ rest, 0 < l.align q.1.section_) → l.Follows x (l.spaced name) a rest → rest.Pairwise fun p q => p.2+p.1.section_.size ≤ q.2 := by
     intro rest
     induction rest with
@@ -120,7 +125,7 @@ theorem threaded {l : Link} {x : Output} {im : Image} {ms : List Member} {places
   have find : ∀ m ∈ ms, ∀ v, im.at (.part m.file m.number) = some v → ∃ q ∈ places, q.1.file = m.file ∧ q.1.number = m.number ∧ q.1.section_ = m.section_ ∧ q.2 = v := by
     intro m hm v hv
     obtain ⟨q,hq,f,n,e⟩ := listed.all m hm
-    have this := (listed.known q hq).1
+    have this := among own (listed.known q hq).1
     refine ⟨q,hq,f,n,?_,Option.some.inj (e.symm.trans hv)⟩
     rw [f,n,own m hm] at this
     exact (Option.some.inj this).symm
@@ -130,7 +135,7 @@ theorem threaded {l : Link} {x : Output} {im : Image} {ms : List Member} {places
   obtain ⟨u,hu,uf,un,us,uv⟩ := find s hs c (by rw [sf,sn]; exact hc)
   obtain ⟨v,hv,vf,vn,vs,vv⟩ := find e he d (by rw [ef,en]; exact hd)
   have ordered := List.pairwise_map.mp listed.ordered
-  have both := ordered.and (listed.rises pos)
+  have both := ordered.and (listed.rises own pos)
   unfold Link.within at within
   rw [ends] at within
   simp only [Bool.and_eq_true] at within
