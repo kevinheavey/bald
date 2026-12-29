@@ -1,0 +1,170 @@
+{
+  "binary": {
+    "x11-libs/libICE-1.1.2": {
+      "md5": "a69664761671fd0aa1da80856725eccb",
+      "offset": 211973632,
+      "pack": "data/pack-00204.tar",
+      "sha256": "e6d28c0b15d47fdfe84aa0d6934b7d93664507b1074b14fb1fddf2ce4282b73a",
+      "stored_size": 97132
+    },
+    "x11-libs/libSM-1.2.6": {
+      "md5": "b596a915ddec8a377e341316a660de3a",
+      "offset": 209689600,
+      "pack": "data/pack-00204.tar",
+      "sha256": "e4576457d5017e6abfed586890709790be2a187ccd688b8b7072ed632eadc2c0",
+      "stored_size": 64122
+    },
+    "x11-libs/libX11-1.8.14": {
+      "md5": "d242c07dbffd020424a4ed1eed7147d9",
+      "offset": 7102976,
+      "pack": "data/pack-00007.tar",
+      "sha256": "9284d2ace53ef6bb33ab6a014b507b6a772d39cc389b29d6718de15d043c72f3",
+      "stored_size": 836041
+    },
+    "x11-libs/libXau-1.0.12": {
+      "md5": "75e64da990361b65d09f6b673e1474b7",
+      "offset": 192415232,
+      "pack": "data/pack-00201.tar",
+      "sha256": "5a133862abf3181b63c03794c4845ed28d52818933b7fd32039d69d37db1f820",
+      "stored_size": 51112
+    },
+    "x11-libs/libXaw-1.0.16": {
+      "md5": "405b7d481a119030b2b7334aaf2e59d0",
+      "offset": 382360576,
+      "pack": "data/pack-00201.tar",
+      "sha256": "9873fe855966e42bae5a20b7aa164d3bd4f080150f14ef840c706c868d093382",
+      "stored_size": 261198
+    },
+    "x11-libs/libXdmcp-1.1.5": {
+      "md5": "1c4ccdc91d9616f79b93c3b1ef492dab",
+      "offset": 33083392,
+      "pack": "data/pack-00201.tar",
+      "sha256": "2db4621d726f95167d22599fc70677a9fb635f1e491217fb138f692a32559cbb",
+      "stored_size": 53780
+    },
+    "x11-libs/libXext-1.3.7": {
+      "md5": "fc5cf4b8d764ac2662462e9ebd4d686a",
+      "offset": 115655680,
+      "pack": "data/pack-00003.tar",
+      "sha256": "7d6bb8b75d2a49f9cef70eeb1a00d2f5451d95eb3d368e24e84d6ec79f19781d",
+      "stored_size": 84328
+    },
+    "x11-libs/libXfixes-6.0.2": {
+      "md5": "a6e6dcf879d664c84bb15e4c7f63abed",
+      "offset": 73216,
+      "pack": "data/pack-00201.tar",
+      "sha256": "0379054b9abd7f38e717b5a1107ab0d2dc5e0badbdcd9afa6b242138dd9a9898",
+      "stored_size": 56609
+    },
+    "x11-libs/libXi-1.8.4": {
+      "md5": "2cf80b6a3afbcacb38acdff12a668ea7",
+      "offset": 23618560,
+      "pack": "data/pack-00009.tar",
+      "sha256": "fd8e193f853b4d8ccd5ba861272126f5ebce103cb5d928d40636066ba41c53c0",
+      "stored_size": 111545
+    },
+    "x11-libs/libXinerama-1.1.6": {
+      "md5": "e48c40ee0756c237c797424e8a5f8c36",
+      "offset": 49298432,
+      "pack": "data/pack-00202.tar",
+      "sha256": "b07cc266f77f601f99b2f3619cd745629a34a9167129611666a95ba7240517b3",
+      "stored_size": 50722
+    },
+    "x11-libs/libXmu-1.3.1": {
+      "md5": "0b53f82c28f769b6d2da123640290431",
+      "offset": 108712960,
+      "pack": "data/pack-00007.tar",
+      "sha256": "aed6dffbab003a171996987f22b81345f95e1f5ef4881ab027d698603410307e",
+      "stored_size": 100774
+    },
+    "x11-libs/libXpm-3.5.20": {
+      "md5": "f75fda5be8f10e1553caa869a21189b6",
+      "offset": 11868672,
+      "pack": "data/pack-00007.tar",
+      "sha256": "93be889759431a7f00f6e84b3781e1069863ced783d404b4c2204d90ebeae38b",
+      "stored_size": 103058
+    },
+    "x11-libs/libXrandr-1.5.5": {
+      "md5": "5a68d3ffc24fd923ac2fbff441a307de",
+      "offset": 17686528,
+      "pack": "data/pack-00202.tar",
+      "sha256": "a90bc7a2a658e6329bef94b4d997260de55c213d49a8693335e46ff95da199cd",
+      "stored_size": 72271
+    },
+    "x11-libs/libXrender-0.9.13": {
+      "md5": "920e5cf0343e1db5a731e6d36bed15a5",
+      "offset": 303197696,
+      "pack": "data/pack-00007.tar",
+      "sha256": "cc41fea520d8f8464f6e2ea392a19a93202ff7e74c9d87125f8f6d11e843048b",
+      "stored_size": 67338
+    },
+    "x11-libs/libXt-1.3.1-r1": {
+      "md5": "83d0ca2f1ac4f3d86b6da20818a4ae3a",
+      "offset": 166485504,
+      "pack": "data/pack-00201.tar",
+      "sha256": "4d9bca5eb1e38cb1f183c4962c3738b56496dbe102b0b66f0172c8099a01c345",
+      "stored_size": 259324
+    },
+    "x11-libs/libXtst-1.2.6": {
+      "md5": "78ca74ab9b238b0dc05a6ea96964a3be",
+      "offset": 69733888,
+      "pack": "data/pack-00003.tar",
+      "sha256": "6e757de72b73523ae9f7b5eb19cb78c041045e679b82e179ab77c89b4c7dc4a3",
+      "stored_size": 69441
+    },
+    "x11-libs/libXxf86vm-1.1.7": {
+      "md5": "ee2958e519a75224ce3871ee25a6a263",
+      "offset": 267531776,
+      "pack": "data/pack-00204.tar",
+      "sha256": "fc8c7723c912fc75e1a2d64e1d8ff23e001c3052e17c6e5e364065d52091878d",
+      "stored_size": 55397
+    },
+    "x11-libs/libxcb-1.17.0": {
+      "md5": "1b2c19ca61b05952abdaedf28f940eb8",
+      "offset": 283244544,
+      "pack": "data/pack-00201.tar",
+      "sha256": "6d0298caf4886551811134bd7d21dced28f72bb0212ff145834ececb96df65fa",
+      "stored_size": 463964
+    },
+    "x11-libs/libxkbfile-1.2.0": {
+      "md5": "00d51d3b1eaaf5103a76d0e3d69e6c8a",
+      "offset": 180877312,
+      "pack": "data/pack-00204.tar",
+      "sha256": "d3f2259b0fa137d79fd21481c38eb130ee20f33e702ecbce6dfb2e6c63cd9338",
+      "stored_size": 106847
+    },
+    "x11-misc/lineakd-0.9.0-r4": {
+      "md5": "623f5c706f1b5ab267e59ff27765a5e4",
+      "offset": 135896576,
+      "pack": "data/pack-00197.tar",
+      "sha256": "533831ce4ce05b99f2c659ba870dbc01b7c0b5d9a58157e3f70768e54614608c",
+      "stored_size": 259023
+    }
+  },
+  "support": {
+    "imake-1.0.10.tar.xz": "75decbcea8d7b354cf36adc9675e53c4790ee3de56a14bd87b42c8e8aad2ecf5",
+    "xmessage-1.0.7.tar.xz": "703fccb7a0b772d61d7e603c189b9739866aa97ba985c727275420f829a30356",
+    "xorg-cf-files-1.0.9.tar.xz": "07716eb1fe1fd1f8a1d6588457db0101cae70cb896d49dc65978c97b148ce976",
+    "xorgproto-2025.1.tar.xz": "56898c716c0578df8a2d828c9c3e5c528277705c0484381a81960fe1a67668e8"
+  },
+  "targets": {
+    "x11-misc/lineak-defaultplugin-0.9.0-r3": "5224a548a5f903c23e680ef46aa5380d411efbda9d2d2897fbd0d0127dd84eb0",
+    "x11-misc/stalonetray-1.5.0": "d925f83497fd34e99cef9ac2c4f3a0e3ea02842eafa7c62f42e6e754bd4257e1",
+    "x11-misc/xtitle-1.0.4": "4ec8ce7f68798565136420b8438c771e87a619c15267028af8a3c35744a5feb3",
+    "x11-plugins/asapm-3.1-r1": "87c635dc0b67d53888a2a005a586838b14267f5afdcefb6d008bdf36301a5e79",
+    "x11-plugins/wmCalClock-1.26": "3b8bb873bb789f5acb5eca809bf5db8d6a3c6ccb7416049ab96586693e73486b",
+    "x11-plugins/wmappl-0.71-r1": "4ae6a802d20ee65c209c0fed81886b3cac70255095a220d32c4f5179a0b38018",
+    "x11-plugins/wmbiff-0.4.37": "e369490da470ce56192fbac090a8990dd2e5d63744552cce5447ba116f202638",
+    "x11-plugins/wmmoonclock-1.30": "a3444d8c5192ff7633edd9464b34b6e6bc58ca19033d08e45f35ae8a68c5bd9a",
+    "x11-plugins/wmweather-2.4.8": "3c68ad40ebaf9d409deb913b3fad9bcd988d59d3af1677f1c35ee6f555d0ea66",
+    "x11-wm/oroborus-2.0.20-r2": "a598244bb0fecf0b4dc3db68776edd43af6229c7d5cefb37e5144958f01f6e4c",
+    "x11-wm/treewm-0.4.5-r2": "b576ed922745b2f929440b6bd86676d30d0b1e023d95913a8c2b945c89122449"
+  },
+  "tools": {
+    "capture.sh": "d29b805ad21eea40e7f3c1336c2f95223a3a1e5c92b759075bb02efdf439fda3",
+    "compile.sh": "17de6068b048797e8996bcba560f26866984bfd0513fe49a6577ee1b0e0c6d62",
+    "configure.sh": "389ed4c2d5223bbc7ecd2a205ccd4aad78db23eb88008c315c3899ef4cbeab90",
+    "filter.py": "b1dbc26c24ffd8f6348fe1bb7ec96617b81b3ed56944912fda7e050a1970d92f",
+    "provenance.json": "767ef2d00371c7032a7426f91fdcb400752428d550babb7413a4eeca64f29a44"
+  }
+}

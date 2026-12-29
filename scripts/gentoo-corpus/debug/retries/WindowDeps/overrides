@@ -1,0 +1,10 @@
+if [[ ${EBUILD_PHASE:-} == compile ]]; then
+    case ${CATEGORY:-}/${PF:-} in
+        x11-wm/treewm-0.4.5-r2)
+            export MAKEFLAGS='CXXFLAGS=-O0\ -g\ -pipe' ;;
+        x11-plugins/asapm-3.1-r1)
+            export MAKEFLAGS='CCFLAGS=-O0\ -g\ -pipe LIBS_XPM=-lXpm' ;;
+        x11-plugins/wmCalClock-1.26|x11-plugins/wmappl-0.71-r1|x11-plugins/wmmoonclock-1.30)
+            export MAKEFLAGS='CFLAGS=-O0\ -g\ -pipe\ -std=gnu17' ;;
+    esac
+fi
