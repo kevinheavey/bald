@@ -1,0 +1,19 @@
+--- a/tools/evmon.c
++++ b/tools/evmon.c
+@@ -30 +30 @@
+-port_rename_callback (jack_port_id_t port, const char* old_name, const char* new_name)
++port_rename_callback (jack_port_id_t port, const char* old_name, const char* new_name, void* arg)
+--- a/libjack/simd.c
++++ b/libjack/simd.c
+@@ -201 +201 @@
+-			: "m0" (m64p_dest[i]),
++			: "m" (m64p_dest[i]),
+@@ -212 +212 @@
+-			: "m0" (dest[length - 1]),
++			: "m" (dest[length - 1]),
+@@ -304 +304 @@
+-			: "m0" (m128p_dest[i]),
++			: "m" (m128p_dest[i]),
+@@ -315 +315 @@
+-			: "m0" (dest[i]),
++			: "m" (dest[i]),

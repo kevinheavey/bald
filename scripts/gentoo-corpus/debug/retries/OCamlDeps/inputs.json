@@ -1,0 +1,432 @@
+{
+  "objects": {
+    "dev-lang/ocaml-4.14.2": {
+      "pack": "data/pack-00062.tar",
+      "offset": 195997696,
+      "size": 161824935,
+      "sha256": "63a3843c83f89ddf712022374bfd5c3af5371e637a24678a26f1000fd0d186f7",
+      "build_md5": "77e6a41900e50ad972b8195823e75caa",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "3462f423b83875d37ac3bea792c18046"
+    },
+    "dev-libs/libpcre-8.45-r4": {
+      "pack": "data/pack-00201.tar",
+      "offset": 301693440,
+      "size": 859276,
+      "sha256": "778c6c2d6ba2f16e2c64c92d20aee8be5982ebeb84b81a00f296c48f520c686c",
+      "build_md5": "117972f92ab83f25d8721195cf6be9d0",
+      "use": "abi_x86_64 amd64 bzip2 cxx elibc_glibc jit kernel_linux readline unicode zlib",
+      "original": true,
+      "archive_md5": "117972f92ab83f25d8721195cf6be9d0"
+    },
+    "dev-ml/base-0.16.3-r2": {
+      "pack": "data/pack-00073.tar",
+      "offset": 220149248,
+      "size": 12845624,
+      "sha256": "22fb3e792e7b1973edbf410caaee5a58c66f00681c43193a7cfa3e082064f6da",
+      "build_md5": "622ab6e16acd4d30ab24c6a81074b799",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "af86f000dd83663a4f823257126c7529"
+    },
+    "dev-ml/bigarray-compat-1.1.0-r1": {
+      "pack": "data/pack-00073.tar",
+      "offset": 251652608,
+      "size": 26641,
+      "sha256": "50e89bb128359ab05265020f6764b870bafbc9c334fbb9c4c6529459855466fa",
+      "build_md5": "a87bc6516140b18ba84e5d58bd686b8f",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "26502ca44cb6afed05ad21fcacf4fc2d"
+    },
+    "dev-ml/cppo-1.8.0-r1": {
+      "pack": "data/pack-00074.tar",
+      "offset": 30180352,
+      "size": 553470,
+      "sha256": "d1c5f1b3ffdbf6b7f2f0336fa85f795d957c7d922fd779f7a7011010eeaf37c4",
+      "build_md5": "06467061764954bd1d2ba23428203bbc",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "d77c5c196158599b875644d3b56f9166"
+    },
+    "dev-ml/csexp-1.5.2-r2": {
+      "pack": "data/pack-00074.tar",
+      "offset": 33721344,
+      "size": 156247,
+      "sha256": "2a23c9b1575ab9f5809a8c4cd43ef15e5e89a7379ca5ad841819173ce89dd413",
+      "build_md5": "af0ec4f8e49d1d42076aeab774b34731",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "3612c018ffe7293e06f5816ddb21e632"
+    },
+    "dev-ml/dune-3.20.2": {
+      "pack": "data/pack-00074.tar",
+      "offset": 59182592,
+      "size": 8480684,
+      "sha256": "8258dfc9566f78d957c48bdd16bc294a2b9142d2fad0b80f8c68cb02a89f1804",
+      "build_md5": "f0ae9c6cbdf4fb3f4fb3dfd2388ffd9e",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "archive_md5": "86e474d2017f93ddabc584aecbf31a14"
+    },
+    "dev-ml/dune-configurator-3.20.2-r1": {
+      "pack": "data/pack-00074.tar",
+      "offset": 71722496,
+      "size": 758671,
+      "sha256": "f3bff702e9ea45911957e0db7a93ba66b1f9189174cb250b25bb2a83056905b9",
+      "build_md5": "4231861804b1f6d32853b6946ab2443d",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "25c965dc79e60b6cb4f3ac7b8d310591"
+    },
+    "dev-ml/findlib-1.9.6-r1": {
+      "pack": "data/pack-00074.tar",
+      "offset": 93114368,
+      "size": 887906,
+      "sha256": "940d517adae287a3bb22aaea65ef01386f7aa2f5ff3df40e267e2e25ac2014c9",
+      "build_md5": "6e6763ca0472355ec2fcfac602e6217f",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "cd20e6b064cdbf51d2ab1a1556c36ceb"
+    },
+    "dev-ml/ocamlbuild-0.16.1": {
+      "pack": "data/pack-00074.tar",
+      "offset": 245268480,
+      "size": 2296366,
+      "sha256": "7ba6001fa98b4add5fbce58cf316e9c9923b6aaf2b73c59a223d3448cd62bc5d",
+      "build_md5": "14c2c959994b08baee47bda839d9a827",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "f1888ffd30ef5f87d3224af2a8a8f9d4"
+    },
+    "dev-ml/result-1.5-r1": {
+      "pack": "data/pack-00075.tar",
+      "offset": 122266624,
+      "size": 21805,
+      "sha256": "c2fe881c5fc37f77d9efd9c58ddfce414f89f776945dcb525243df8b623c8d46",
+      "build_md5": "a5c5846d02ecb3b7825674b78578ed51",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "15cfd7ec8b3240a041872b8afb757fa4"
+    },
+    "dev-ml/sexplib0-0.16.0-r1": {
+      "pack": "data/pack-00075.tar",
+      "offset": 131799040,
+      "size": 451507,
+      "sha256": "cf89a0ae175827816a5f3720dc93c7510f4bd8aabc79d90dcbfe2a2f261e85f8",
+      "build_md5": "70c8ea8baec0be6085a15640fbf03764",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "bad13814e71a5a76de0173b0293334f5"
+    },
+    "dev-ml/stdio-0.16.0-r1": {
+      "pack": "data/pack-00075.tar",
+      "offset": 136115712,
+      "size": 112886,
+      "sha256": "a604c076fdfb773b94fd73147ec00a5c283ec83feb69e5dec970f090ecf543a4",
+      "build_md5": "0d7fcee19f89d554c90ccb619e1d0ef2",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "d9d5e9dc9d83aab6140f59c1957d3463"
+    },
+    "dev-ml/stdlib-shims-0.3.0-r1": {
+      "pack": "data/pack-00075.tar",
+      "offset": 136246784,
+      "size": 20622,
+      "sha256": "717fefb48f9a057fd21db394e05a5bf3abd6294590062172312651df6a9d1798",
+      "build_md5": "5981533f8799295c833469a0b31caa93",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "archive_md5": "0afac5b5bf0d5677a809d06c1b841d18"
+    },
+    "sci-libs/gsl-2.7.1-r3": {
+      "pack": "data/pack-00201.tar",
+      "offset": 12092416,
+      "size": 1536222,
+      "sha256": "122c3c9f902ad357968640dead43003aea5fd8805a5d5f726fce89457b158af9",
+      "build_md5": "d4d86b0321a5d6b7cf260f7391fb00e5",
+      "use": "abi_x86_64 amd64 deprecated elibc_glibc kernel_linux",
+      "original": true,
+      "archive_md5": "d4d86b0321a5d6b7cf260f7391fb00e5"
+    }
+  },
+  "packages": {
+    "dev-ml/calendar-2.04-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/findlib-1.9.6-r1"
+      ],
+      "archive": {
+        "cpv": "dev-ml/calendar-2.04-r1",
+        "file": "calendar-2.04.tar.gz",
+        "license": "LGPL-2.1-with-linking-exception",
+        "sha256": "bea6faa0337a1c54b0f3c2b9b45c9eb90e2b2747406e6f0b841e1fd20fd4d9f7",
+        "size": 271522,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/fc/calendar-2.04.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/camlp-streams-5.0.1-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/dune-3.20.2"
+      ],
+      "archive": {
+        "cpv": "dev-ml/camlp-streams-5.0.1-r1",
+        "file": "camlp-streams-5.0.1.tar.gz",
+        "license": "LGPL-2-with-linking-exception",
+        "sha256": "ad71f62406e9bb4e7fb5d4593ede2af6c68f8b0d96f25574446e142c3eb0d9a4",
+        "size": 17392,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/58/camlp-streams-5.0.1.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/camlp4-4.14_p1-r2": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/findlib-1.9.6-r1",
+        "dev-ml/ocamlbuild-0.16.1"
+      ],
+      "archive": {
+        "cpv": "dev-ml/camlp4-4.14_p1-r2",
+        "file": "camlp4-4.14_p1.tar.gz",
+        "license": "LGPL-2-with-linking-exception",
+        "sha256": "53273a13d68eb49f0df55cdb87944164d5f2a7a0c35a5dca47280a033d7e6d7c",
+        "size": 641790,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/1e/camlp4-4.14_p1.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/camlpdf-2.8.1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/findlib-1.9.6-r1"
+      ],
+      "archive": {
+        "cpv": "dev-ml/camlpdf-2.8.1",
+        "file": "camlpdf-2.8.1.tar.gz",
+        "license": "LGPL-2.1-with-linking-exception",
+        "sha256": "148994c70016f1b02fee1f5548ff7d36ba7d0a5716e03f95011160fcc495657b",
+        "size": 847238,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/e3/camlpdf-2.8.1.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/extlib-1.8.0": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/cppo-1.8.0-r1",
+        "dev-ml/dune-3.20.2",
+        "dev-ml/findlib-1.9.6-r1",
+        "dev-ml/ocamlbuild-0.16.1"
+      ],
+      "archive": {
+        "cpv": "dev-ml/extlib-1.8.0",
+        "file": "extlib-1.8.0.tar.gz",
+        "license": "LGPL-2.1",
+        "sha256": "6d7ab4ff5bbbc228496ba0311e1899a8ca1096699e438d01beb2c67ae1135c5d",
+        "size": 90132,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/a4/extlib-1.8.0.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/facile-1.1.4-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/dune-3.20.2"
+      ],
+      "archive": {
+        "cpv": "dev-ml/facile-1.1.4-r1",
+        "file": "facile-1.1.4.tbz",
+        "license": "LGPL-2.1",
+        "sha256": "5712a00802c525d19fb59b7800ffd9d3f7ca08ee9cd295b3905b64676ce5194b",
+        "size": 83874,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/42/facile-1.1.4.tbz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/gsl-ocaml-1.25.1-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/csexp-1.5.2-r2",
+        "dev-ml/dune-3.20.2",
+        "dev-ml/dune-configurator-3.20.2-r1",
+        "dev-ml/result-1.5-r1",
+        "sci-libs/gsl-2.7.1-r3"
+      ],
+      "archive": {
+        "cpv": "dev-ml/gsl-ocaml-1.25.1-r1",
+        "file": "gsl-1.25.1.tbz",
+        "license": "GPL-2",
+        "sha256": "837b2869aa001b1d9c72cc70ac02cc603ff93632f0c67936dacb3bda91c58d60",
+        "size": 99259,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/8e/gsl-1.25.1.tbz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/menhir-20250912-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/dune-3.20.2"
+      ],
+      "archive": {
+        "cpv": "dev-ml/menhir-20250912-r1",
+        "file": "menhir-20250912.tar.bz2",
+        "license": "GPL-2 LGPL-2-with-linking-exception",
+        "sha256": "e69d5133d37579a481775e6e8bd0232f1ca92d582234d6f3760855b99dc8ffb5",
+        "size": 1280672,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/cb/menhir-20250912.tar.bz2"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/mmap-1.2.0-r2": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/bigarray-compat-1.1.0-r1",
+        "dev-ml/dune-3.20.2"
+      ],
+      "archive": {
+        "cpv": "dev-ml/mmap-1.2.0-r2",
+        "file": "mmap-1.2.0.tar.gz",
+        "license": "LGPL-2.1",
+        "sha256": "f3763a7d2379f458df8097d073c7e402d782a64f2bf25be94d18c15bbaa2e76e",
+        "size": 15328,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/4a/mmap-1.2.0.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/num-1.6-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/findlib-1.9.6-r1"
+      ],
+      "archive": {
+        "cpv": "dev-ml/num-1.6-r1",
+        "file": "num-1.6.tar.gz",
+        "license": "LGPL-2.1-with-linking-exception",
+        "sha256": "b5cce325449aac746d5ca963d84688a627cca5b38d41e636cf71c68b60495b3e",
+        "size": 67748,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/67/num-1.6.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/ocamlbuild-0.16.1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/findlib-1.9.6-r1"
+      ],
+      "archive": {
+        "cpv": "dev-ml/ocamlbuild-0.16.1",
+        "file": "ocamlbuild-0.16.1.tar.gz",
+        "license": "LGPL-2.1-with-linking-exception",
+        "sha256": "2ba6857f2991b7f69368e8db818b163d31cf5a367f15f5953bf8f01a77b3d4fc",
+        "size": 202416,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/6c/ocamlbuild-0.16.1.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/pcre-ocaml-7.5.0-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-libs/libpcre-8.45-r4",
+        "dev-ml/base-0.16.3-r2",
+        "dev-ml/csexp-1.5.2-r2",
+        "dev-ml/dune-3.20.2",
+        "dev-ml/dune-configurator-3.20.2-r1",
+        "dev-ml/result-1.5-r1",
+        "dev-ml/sexplib0-0.16.0-r1",
+        "dev-ml/stdio-0.16.0-r1"
+      ],
+      "archive": {
+        "cpv": "dev-ml/pcre-ocaml-7.5.0-r1",
+        "file": "pcre-ocaml-7.5.0.tbz",
+        "license": "LGPL-2.1-with-linking-exception",
+        "sha256": "671142f40b6d86171cbc067253faadf903019161d57488bd0fb6c5456c2cbd1a",
+        "size": 41158,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/b0/pcre-ocaml-7.5.0.tbz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/pprint-20230830-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/dune-3.20.2"
+      ],
+      "archive": {
+        "cpv": "dev-ml/pprint-20230830-r1",
+        "file": "pprint-20230830.tar.gz",
+        "license": "LGPL-2 LGPL-2-with-linking-exception",
+        "sha256": "3eddd10895d7abe792bdfb3af39af169d4aaacc41b4a4e9a11250f60bcd6ebf0",
+        "size": 52012,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/0b/pprint-20230830.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/ptmap-2.0.5-r3": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/dune-3.20.2",
+        "dev-ml/stdlib-shims-0.3.0-r1"
+      ],
+      "archive": {
+        "cpv": "dev-ml/ptmap-2.0.5-r3",
+        "file": "ptmap-2.0.5.tar.gz",
+        "license": "LGPL-2.1",
+        "sha256": "060520f7aa803f94edf2b80c7457a1e63deade5eac20f249a72078a3e593f152",
+        "size": 15121,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/e7/ptmap-2.0.5.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/seq-0.3.1-r2": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/dune-3.20.2"
+      ],
+      "archive": {
+        "cpv": "dev-ml/seq-0.3.1-r2",
+        "file": "seq-0.3.1.tar.gz",
+        "license": "GPL-3",
+        "sha256": "6bc8beb15f0a678dbd6f8b4f75a2cc45fa2d9e4cf545eafe9fb057c97c9914cf",
+        "size": 12290,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/35/seq-0.3.1.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/stdlib-shims-0.3.0-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/dune-3.20.2"
+      ],
+      "archive": {
+        "cpv": "dev-ml/stdlib-shims-0.3.0-r1",
+        "file": "stdlib-shims-0.3.0.tbz",
+        "license": "LGPL-2.1-with-linking-exception",
+        "sha256": "babf72d3917b86f707885f0c5528e36c63fccb698f4b46cf2bab5c7ccdd6d84a",
+        "size": 10163,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/29/stdlib-shims-0.3.0.tbz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    },
+    "dev-ml/xml-light-2.5-r1": {
+      "dependencies": [
+        "dev-lang/ocaml-4.14.2",
+        "dev-ml/dune-3.20.2"
+      ],
+      "archive": {
+        "cpv": "dev-ml/xml-light-2.5-r1",
+        "file": "xml-light-2.5.tar.gz",
+        "license": "LGPL-2.1",
+        "sha256": "69b225564f610492c7c414edcab456967210278a519405a62f43f70469535d7f",
+        "size": 18212,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/46/xml-light-2.5.tar.gz"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ocamlopt",
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs"
+    }
+  }
+}

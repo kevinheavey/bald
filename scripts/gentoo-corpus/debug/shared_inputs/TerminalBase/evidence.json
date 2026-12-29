@@ -1,0 +1,147 @@
+{
+  "base_recipes_sha256": "ad92c6e032e807fe1fd644cd6292a0746c135679e83cda0be5de8d25a8212dde",
+  "base_tar_sha256": "856d1ed53415d68899494d9f240c66e08892ae1942998cd78337d65631590843",
+  "gaps": [
+    "Neither owner appears in pilot objects or base recipes.",
+    "Neither CPV appears in release sources.parquet. Sources verified at Gentoo.",
+    "No per-file exception or attribution completeness assessment.",
+    "No full patch replay or rebuild.",
+    "zlib has no installed RESTRICT file. Its saved environment declares an empty value."
+  ],
+  "installed_only": [],
+  "manifest_sha256": "007cee97735b379933ba6a0880298b8872a81e5b8722f694b1a46fe5d8af035f",
+  "owners": {
+    "sys-libs/ncurses-6.5_p20251220": {
+      "attribution": [
+        "Copyright 2018-2024,2025 Thomas E. Dickey",
+        "Copyright 1998-2017,2018 Free Software Foundation, Inc."
+      ],
+      "build_environment_sha256": "0028c794ee48154f56c7a8a9edbc57807d10b7e1110ae63399eb5efc81af9218",
+      "ebuild_sha256": "602bce94445678d14d52c6a86417855f485ce3d2b0df88cd9ec5243cadf54389",
+      "exceptions": [
+        "COPYING reflects the 20250104 patch, not the unpatched distribution.",
+        "Check notice retention and the copyright holders' name-use clause."
+      ],
+      "gentoo_distfiles_verified": 84,
+      "license": "MIT",
+      "restrict": "test test",
+      "saved_restrict_tokens": [
+        "test"
+      ],
+      "texts": {
+        "MIT": {
+          "path": "notices/MIT.txt",
+          "sha256": "26cdf980ed11f87819546da0ac9ba8aff92898bf55848b881b0aca498b078c43"
+        }
+      },
+      "upstream": [
+        {
+          "archive": "ncurses-6.5.tar.gz",
+          "archive_sha256": "136d91bc269a9a5785e5f9e980bc76ab57428f604ce3e5a5a90cebc767971cc6",
+          "member": "ncurses-6.5/COPYING",
+          "member_sha256": "b2feb54f39529abe226f709a292584fde48a2e5721559fee417d2cdd51cb7cc1",
+          "patch": "ncurses-6.5-20250104.patch.gz",
+          "patch_sha256": "b837ecc34429710b3ee440bb26986faf795e5c4c9a296ebe3c2e11b1ba7d5870",
+          "path": "upstream/ncurses-6.5/COPYING",
+          "public_notice": "notices/ncurses-6.5-COPYING.txt",
+          "sha256": "708999f95527e1ffa670c6fce288c6c600cb477dd04afcc1171422b3dd4ee226"
+        }
+      ]
+    },
+    "sys-libs/zlib-1.4": {
+      "attribution": [
+        "(C) 1995-2026 Jean-loup Gailly and Mark Adler"
+      ],
+      "build_environment_sha256": "1e03ce022027766adddd6573955df21c9bb529e91c7211175947594176f5aee3",
+      "ebuild_sha256": "84b3a157005db44cc6d3d78037d02f0d7095d6dbb76e45c829b50f164e8ada6d",
+      "exceptions": [
+        "Check origin, marking of altered sources and source notice retention."
+      ],
+      "gentoo_distfiles_verified": 1,
+      "license": "ZLIB",
+      "restrict": "",
+      "saved_restrict_tokens": [],
+      "texts": {
+        "ZLIB": {
+          "path": "notices/ZLIB.txt",
+          "sha256": "de22812142803abba4224a479a22bee793cb3fb3df054b8d8000b54989149f89"
+        }
+      },
+      "upstream": [
+        {
+          "archive": "zlib-1.4.tar.xz",
+          "archive_sha256": "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c",
+          "member": "zlib-1.4/LICENSE",
+          "member_sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+          "path": "upstream/zlib-1.4/LICENSE",
+          "public_notice": "notices/zlib-1.4-LICENSE.txt",
+          "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+        }
+      ]
+    }
+  },
+  "part": "gentoo-debug/recovery-20261229-b/w001/part-01",
+  "pilot": "gentoo-debug/recovery-20261230/w001/part-01",
+  "pilot_inputs": [],
+  "pilot_manifest_sha256": "a9c4350180b91655b6780ee17637626efb24df9d73ed35070d5d9c892d0a94fd",
+  "pool_inputs": [
+    {
+      "case_id": "f275264f23d9f8d32a7bafa6",
+      "contents_sha256": "373fdd24717cdd127241f9de70b600afb5d294fc69b44c4e2fafdbe583fd038d",
+      "owner": "sys-libs/zlib-1.4",
+      "path": "/usr/lib/gcc/x86_64-pc-linux-gnu/16/../../../../lib64/libz.so",
+      "real_path": "/usr/lib64/libz.so.1.4",
+      "sha256": "bc6264041aacf976037b9b5343811100c01edba7f9ec49d42dbf7ebedc37bb98",
+      "size": 108640,
+      "symlinks": [
+        {
+          "link": "/usr/lib64/libz.so",
+          "target": "libz.so.1.4"
+        }
+      ]
+    },
+    {
+      "case_id": "3b662ed19110aa06fa522e85",
+      "contents_sha256": "68dc285aee00b584b92ce56023955f5b4bb554f815e40c27e96872ee27124ba1",
+      "owner": "sys-libs/ncurses-6.5_p20251220",
+      "path": "/usr/lib/gcc/x86_64-pc-linux-gnu/16/../../../../lib64/libncurses.so",
+      "real_path": "/usr/lib64/libncurses.so.6.5",
+      "sha256": "16850d2c974401c1cb76f75de8324986ef7072ad4ca8dd5e6509eeb2aeafed20",
+      "size": 178192,
+      "symlinks": [
+        {
+          "link": "/usr/lib64/libncurses.so",
+          "target": "libncurses.so.6"
+        },
+        {
+          "link": "/usr/lib64/libncurses.so.6",
+          "target": "libncurses.so.6.5"
+        }
+      ]
+    },
+    {
+      "case_id": "3b662ed19110aa06fa522e85",
+      "contents_sha256": "68dc285aee00b584b92ce56023955f5b4bb554f815e40c27e96872ee27124ba1",
+      "owner": "sys-libs/ncurses-6.5_p20251220",
+      "path": "/usr/lib/gcc/x86_64-pc-linux-gnu/16/../../../../lib64/libtinfo.so",
+      "real_path": "/usr/lib64/libtinfo.so.6.5",
+      "sha256": "cd4dc5acd44678d223da8feab9a80527ec878e170befeac911b0bbf9ff678e05",
+      "size": 240800,
+      "symlinks": [
+        {
+          "link": "/usr/lib64/libtinfo.so",
+          "target": "libtinfo.so.6"
+        },
+        {
+          "link": "/usr/lib64/libtinfo.so.6",
+          "target": "libtinfo.so.6.5"
+        }
+      ]
+    }
+  ],
+  "reference_linker": null,
+  "review_required": true,
+  "revision": "74401795299e7be1654b8dd0f72a8b41ab0f639e",
+  "source_index_sha256": "ced4198fb5053b630111b723e75ce6d7ec3384feeafb0659679c056392441e79",
+  "sources": "d816a027f196fc4fa25e17e3fa50815deac0e394"
+}
