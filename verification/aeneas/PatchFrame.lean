@@ -32,7 +32,7 @@ theorem separate (s body : Bytes) (n : Std.Usize) (rest : Bytes)
   simp [frame] at cap
   obtain ⟨j,sumJ,jv⟩ := plus 8#usize body.len (by simp; omega)
   simp at jv
-  obtain ⟨k,sumK,kv⟩ := plus j 8#usize (by simp; omega)
+  obtain ⟨k,_,kv⟩ := plus j 8#usize (by simp; omega)
   simp at kv
   obtain ⟨x,checked,xv⟩ := returned (UScalar.add_spec (x := j) (y := 8#usize) (by rw [UScalar.max_USize_eq]; simp; omega))
   have same : x = k := UScalar.eq_of_val_eq (by simp at xv; omega)
@@ -41,17 +41,17 @@ theorem separate (s body : Bytes) (n : Std.Usize) (rest : Bytes)
     (by simp [eq,frame,List.append_assoc])
   have data := inside s 8#usize j body (word body.len).val ((word n).val ++ rest.val)
     (by simp [eq,frame,List.append_assoc]) (by simp) (by simpa using jv)
-  have count := inside s j k (word n).to_slice ((word body.len).val ++ body.val) rest.val
-    (by simpa [frame,Array.to_slice] using eq) (by simp [jv]) (by simp [kv])
+  have count := stored s j n ((word body.len).val ++ body.val) rest.val
+    (by simpa [frame] using eq) (by simp [jv])
   have more := lastPart s rest k ((word body.len).val ++ body.val ++ (word n).val)
     eq (by simp [kv,jv,Nat.add_assoc])
   obtain ⟨b,toVec,eb⟩ := returned (alloc.slice.Slice.to_vec_spec core.clone.CloneU8 body (by intros; rfl))
   refine ⟨b,congrArg Slice.val eb.symm,?_⟩
-  unfold first at head
-  unfold get at data count
+  unfold readAt at head count
+  unfold get at data
   change j + 8#usize = ok k at checked
   simp only [decode,head,core.option.Try.branch,bind_ok,readSize,core.result.Result.ok,lift,
-    sumJ,data,toVec,sumK,count,asArray,readWord,OverflowMode.addSize checked,more]
+    sumJ,data,toVec,count,OverflowMode.addSize checked,more]
   rfl
 
 #print axioms separate

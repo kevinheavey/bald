@@ -29,9 +29,9 @@ theorem outside (s : Bytes) (i j : Std.Usize) (large : s.val.length < j.val) :
     get s i j = ok none := by
   simp [get,core.slice.Slice.get,core.slice.index.SliceIndexRangeUsizeSlice.get,Nat.not_le.mpr large]
 
-abbrev first (s : Bytes) :=
+abbrev readAt (s : Bytes) (i : Std.Usize) :=
   endian.ByteOrder.read.default (endian.Order.Insts.PatchEndianByteOrder false)
-    U64.Insts.PatchEndianIntArrayU88TryFromSliceError s 0#usize
+    U64.Insts.PatchEndianIntArrayU88TryFromSliceError s i
 
 theorem plus (i j : Std.Usize) (fits : i.val + j.val ≤ Std.Usize.max) :
     ∃ k, Std.Usize.checked_add i j = some k ∧ k.val = i.val + j.val := by
@@ -40,35 +40,48 @@ theorem plus (i j : Std.Usize) (fits : i.val + j.val ≤ Std.Usize.max) :
   | none => rw [sum] at h; exact (not_lt.mpr fits h).elim
   | some k => rw [sum] at h; exact ⟨k,rfl,h.2.1⟩
 
-theorem addZero (n : Std.Usize) : Std.Usize.checked_add 0#usize n = some n := by
-  obtain ⟨k,eq,kv⟩ := plus 0#usize n (by simp; scalar_tac)
-  rw [eq]
-  exact congrArg some (UScalar.eq_of_val_eq (by simpa using kv))
-
-theorem header (s : Bytes) (n : Std.Usize) (tail : List Std.U8)
-    (eq : s.val = (word n).val ++ tail) : first s = ok (some (UScalar.cast .U64 n)) := by
-  have read := inside s 0#usize 8#usize (word n).to_slice [] tail
-    (by simpa [Array.to_slice] using eq) (by simp) (by simp)
+theorem stored (s : Bytes) (i n : Std.Usize) (front tail : List Std.U8)
+    (eq : s.val = front ++ (word n).val ++ tail) (pos : i.val = front.length) :
+    readAt s i = ok (some (UScalar.cast .U64 n)) := by
+  have cap := Slice.length_ineq s
+  rw [eq] at cap
+  simp at cap
+  obtain ⟨j,sum,jv⟩ := plus i 8#usize (by simp; omega)
+  have read := inside s i j (word n).to_slice front tail
+    (by simpa [Array.to_slice] using eq) pos (by simpa using jv)
   unfold get at read
-  simp only [first,endian.ByteOrder.read.default,endian.Order.Insts.PatchEndianByteOrder.ENDIAN,
-    Bool.false_eq_true,ite_false,bind_ok,endian.Endian.read,lift,addZero,
+  simp only [readAt,endian.ByteOrder.read.default,endian.Order.Insts.PatchEndianByteOrder.ENDIAN,
+    Bool.false_eq_true,ite_false,bind_ok,endian.Endian.read,lift,sum,
     core.option.Try.branch,read,core.convert.TryInto.Blanket.try_into,asArray,core.result.Result.ok,
     U64.Insts.PatchEndianIntArrayU88TryFromSliceError.from_bytes,readWord]
 
+theorem missing (s : Bytes) (i : Std.Usize) (small : s.val.length < i.val + 8) :
+    readAt s i = ok none := by
+  simp only [readAt,endian.ByteOrder.read.default,endian.Order.Insts.PatchEndianByteOrder.ENDIAN,
+    Bool.false_eq_true,ite_false,bind_ok,endian.Endian.read,lift]
+  cases sum : Std.Usize.checked_add i 8#usize with
+  | none => simp only [bind_ok,core.option.Try.branch,core.option.FromResidual.from_residual]
+  | some j =>
+    have info := Std.Usize.checked_add_bv_spec i 8#usize
+    rw [sum] at info
+    have pos : j.val = i.val + 8 := by simpa using info.2.1
+    have read := outside s i j (by omega)
+    unfold get at read
+    simp only [bind_ok,core.option.Try.branch,read,core.option.FromResidual.from_residual]
+
+theorem header (s : Bytes) (n : Std.Usize) (tail : List Std.U8)
+    (eq : s.val = (word n).val ++ tail) : readAt s 0#usize = ok (some (UScalar.cast .U64 n)) :=
+  stored s 0#usize n [] tail (by simpa using eq) (by simp)
+
 theorem short (s : Bytes) (small : s.val.length < 8) : decode s = ok none := by
-  have read := outside s 0#usize 8#usize (by simpa using small)
-  unfold get at read
-  have h : first s = ok none := by
-    simp only [first,endian.ByteOrder.read.default,endian.Order.Insts.PatchEndianByteOrder.ENDIAN,
-      Bool.false_eq_true,ite_false,bind_ok,endian.Endian.read,lift,addZero,core.option.Try.branch,
-      read,core.option.FromResidual.from_residual]
-  unfold first at h
+  have h := missing s 0#usize (by simpa using small)
+  unfold readAt at h
   simp only [decode,h,bind_ok,core.option.Try.branch,core.option.FromResidual.from_residual]
 
 theorem incomplete (s : Bytes) (n : Std.Usize) (tail : List Std.U8)
     (eq : s.val = (word n).val ++ tail) (small : s.val.length < 16 + n.val) : decode s = ok none := by
   have size := header s n tail eq
-  unfold first at size
+  unfold readAt at size
   simp only [decode,size,core.option.Try.branch,bind_ok,readSize,core.result.Result.ok,lift]
   cases bodyEnd : Std.Usize.checked_add 8#usize n with
   | none => simp only [bind_ok,core.option.FromResidual.from_residual]
@@ -84,16 +97,9 @@ theorem incomplete (s : Bytes) (n : Std.Usize) (tail : List Std.U8)
           show 8 ≤ j.val by omega,fits,data]
       unfold get at body
       obtain ⟨b,toVec,_⟩ := returned (alloc.slice.Slice.to_vec_spec core.clone.CloneU8 data (by intros; rfl))
-      simp only [bind_ok,body,toVec]
-      cases countEnd : Std.Usize.checked_add j 8#usize with
-      | none => simp only [bind_ok,core.option.FromResidual.from_residual]
-      | some k =>
-        have info := Std.Usize.checked_add_bv_spec j 8#usize
-        rw [countEnd] at info
-        have pos : k.val = j.val + 8 := by simpa using info.2.1
-        have noCount := outside s j k (by omega)
-        unfold get at noCount
-        simp only [bind_ok,noCount,core.option.FromResidual.from_residual]
+      have noCount := missing s j (by omega)
+      unfold readAt at noCount
+      simp only [bind_ok,body,toVec,noCount,core.option.FromResidual.from_residual]
     · have noBody := outside s 8#usize j (Nat.lt_of_not_ge fits)
       unfold get at noBody
       simp only [bind_ok,noBody,core.option.FromResidual.from_residual]
