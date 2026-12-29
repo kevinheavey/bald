@@ -93,6 +93,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | rustc-hash's hasher and twox-hash's 128-bit XXH3 (its scalar form) are copied line by line | Its results are stored and compared, unlike those of a table's own hashing | C |
 | A failed assertion may show a `HashSet` that has `RandomState`; every other `Debug` of a hash table is refused | Rust itself shows such a set in a random order, so Blood's order is one that Rust could give | R, B |
 | `decode_utf16` is translated only up to a `String`, over a list whose items come by plain conversions | Blood decodes all units at once, and Rust asks for none after a wrong one | B, R |
+| A tree with arrays as keys keeps each key in a type of its own with an order. Ranges, entries and the first or last key are refused | Blood's arrays have no order | B, P |
+| A loop doesn't take a shared map out of its box to save the copy that each read of a name makes (about 55 ns) | What the loop calls reads the same map, and would not find it | P, C |
 | A hash table whose keys have an array in them is refused | Blood's arrays have no `Hash` | P |
 | `try_reserve` fails for sizes over `isize::MAX` and for 2^47 bytes or more | Blood's `reserve` ends the program, and no process has that much | P |
 | `match` on a map's `entry` looks the key up where the entry is made, and again where it is used; a key type whose equal values can differ, or a part with a destructor, is refused | Blood's maps have no entries | P |
