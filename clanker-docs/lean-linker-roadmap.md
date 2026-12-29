@@ -3522,7 +3522,8 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
 On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brought their proofs along. They are repaired. That evening the whole
 catalog passed, in both overflow modes and with the mutants, and so did every other job of both workflows:
 [`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52581631373) on d1ba265237, with the pin 92fc2af12b, and
-[`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52565835073) on a89eb597b8. No nightly run has passed both since.
+[`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52565835073) on a89eb597b8. The catalog
+[passed again](https://github.com/kevinheavey/bald/actions/runs/52599099484) on f72b7a000c. No nightly run has passed both workflows since.
 
 `scripts/changed-proofs.py` now names each proof that broke that week for the change that broke it. It had missed the WebAssembly suites whose crates only
 their Python script names. In its second list a proof can break too, as `elf-relink` did, so run the comparison that it prints.
@@ -3530,10 +3531,11 @@ their Python script names. In its second list a proof can break too, as `elf-rel
 **Next:**
 
 1. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report until two nightly runs in a row pass.
-   Keep each statement as strong as it was. If Bald is wrong, fix Bald. The slowest shard took 74 to 92 of its 120 minutes, so add shards when catalogs grow.
+   Keep each statement as strong as it was. If Bald is wrong, fix Bald. The slowest shard took 74 to 92 of its 120 minutes in three runs, so add shards when catalogs grow.
 2. For each repair, ask whether an ordinary edit would break the proof again. Prove what the function returns rather than follow its
-   code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks. `refusal_known` now names only the options of its statement. The repairs of
-   `CacheGc`, `KeptHint` and `PatchHeader` have not been looked at for this.
+   code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks. That is done for the repairs of 2026-12-29. `refusal_known` names only the
+   options of its statement, and `KeptHint` no longer quotes the code, though a newly called function still needs a fact that it returns. `CacheGc` keeps
+   the two revision numbers, since only they reject the mutant that swaps them. `PatchHeader` proves its field reader once, for any position.
 
 Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
 
