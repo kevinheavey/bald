@@ -1,14 +1,19 @@
 use anyhow::{Context, Result, bail};
 use bald_coff::CoffObject;
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL, Reloc, Symbol};
 use bald_error::implementation::integer_context as int_context;
 use bald_parallel_write::SharedMut;
 use bald_pe_fast_reloc::{Fast, apply_fast, loaded_amd64};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_incr_refs::RelocationOptions;
+use bald_pe_placements::Placements;
 use bald_pe_reloc_field::RelocInput;
 use bald_pe_relocation_routing::{discarded, maybe_write_range_thunk, target_section};
-use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_target};
-use bald_pe_write_plan::Placement;
+use bald_pe_resolve_target::{
+    DiscardedLocal, RelocTargetContext, absent_symbol, dropped_by_partial_link, ignored_local, resolve_target,
+    script_discards,
+};
+use bald_pe_write_plan::{Placement, RelocTarget};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::{InputSectionRef, RelocationSite};
 use rayon::prelude::*;
@@ -33,7 +38,7 @@ enum Step {
 }
 #[derive(Clone, Copy)]
 struct Plan {
-    target: bald_pe_write_plan::RelocTarget,
+    target: RelocTarget,
     gnu_unresolved: bool,
     gnu_section_relative: bool,
     target_section_offset: Option<u64>,
@@ -160,6 +165,293 @@ fn object_jobs(
     }
     Ok(())
 }
+/// Everything up to the field write depends only on the relocation's
+/// symbol and type, not its site, so each section decides each pair once.
+/// DWARF names a few section symbols tens of thousands of times, and code
+/// reuses a pair about three times (a ripgrep MinGW link: 620,000 DWARF
+/// relocations in 8,800 pairs, 172,000 others in 55,000).
+struct Decide<'s, 'a> {
+    inputs: &'s RelocationInputs<'a>,
+    object: &'s CoffObject<'a>,
+    object_index: usize,
+    section: usize,
+    machine: u16,
+    dwarf: bool,
+    stage_debug: bool,
+    discarded_local: DiscardedLocal,
+    placements: &'s Placements,
+    context: &'s RelocTargetContext<'s, 'a>,
+}
+impl Decide<'_, '_> {
+    #[inline]
+    fn step(&self, reloc: Reloc) -> Result<Step> {
+        let object = self.object;
+        let symbol = object.symbols.get(reloc.symbol.index()).with_context(|| {
+            format!(
+                "{}: relocation names symbol {} but the table has {}",
+                object.name,
+                reloc.symbol.get(),
+                object.symbols.len()
+            )
+        })?;
+        let target = match resolve_target(object, &symbol, reloc.symbol, self.context, self.discarded_local) {
+            Ok(target) => target,
+            Err(error) => return self.without_target(&symbol).ok_or(error),
+        };
+        if self.discarded_local == DiscardedLocal::Ignore
+            && target.absolute()
+            && target.rva == 0
+            && ignored_local(&symbol, self.placements)
+        {
+            return Ok(Step::Discarded { unloaded: self.dwarf || self.eh_frame() });
+        }
+        self.plan(target, reloc.rtype).map(Step::Apply)
+    }
+    fn eh_frame(&self) -> bool {
+        self.object.section_name_at(self.section) == b".eh_frame"
+    }
+    /// What becomes of a field whose symbol has no address, if that is not an error.
+    #[cold]
+    fn without_target(&self, symbol: &Symbol) -> Option<Step> {
+        let (placements, dwarf) = (self.placements, self.dwarf);
+        let RelocationOptions { mingw, gnu, .. } = self.inputs.opts;
+        let dropped = || {
+            symbol.section_number > 0
+                && placements.get(symbol.section_number as usize - 1).is_some_and(Placement::dropped)
+        };
+        if mingw && absent_symbol(self.object, symbol, placements) {
+            return Some(Step::Skip);
+        }
+        // A GC-collected target has no address. GNU clears debug
+        // relocation fields including their in-place addends, just as
+        // for a discarded COMDAT, rather than leaving stale addresses.
+        // lld-link's `.eh_frame` keeps nothing alive, as DWARF does.
+        if (dwarf || !gnu && self.eh_frame()) && dropped() {
+            return Some(Step::Discarded { unloaded: true });
+        }
+        // GCC retains ordinary jump tables and unwind sections belonging
+        // to losing COMDAT copies. Their dead edges keep their input
+        // fields, as with lld-link's MinGW mode and GNU ld.
+        if mingw
+            && dropped()
+            && symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
+            && symbol.storage_class != IMAGE_SYM_CLASS_WEAK_EXTERNAL
+        {
+            return Some(Step::Skip);
+        }
+        // `ld -r` leaves a section symbol without a section for each COMDAT
+        // copy it drops, which GNU ld binds to zero.
+        if mingw && dropped_by_partial_link(symbol) {
+            return Some(if dwarf || self.eh_frame() { Step::Discarded { unloaded: true } } else { Step::Skip });
+        }
+        // Debug information about code COMDAT selection or GC dropped
+        // names address zero, as in GNU ld.
+        if dwarf && symbol.section_number > 0 {
+            return Some(Step::Skip);
+        }
+        if !mingw && ignored_local(symbol, placements) && self.eh_frame() {
+            return Some(Step::Discarded { unloaded: true });
+        }
+        // A definition a script discards, in any object: GNU ld clears the
+        // field, as for a reference through a section's own symbol.
+        let RelocationInputs { objects, prepared, ref discarded_names, .. } = *self.inputs;
+        let discards = || discarded_names.get_or_init(|| script_discards(objects, &prepared.placements));
+        (gnu && discards().contains(self.object.symbol_name(symbol)))
+            .then(|| Step::Discarded { unloaded: dwarf || self.eh_frame() })
+    }
+    #[inline]
+    fn plan(&self, mut target: RelocTarget, rtype: u16) -> Result<Plan> {
+        let RelocationInputs { ref opts, prepared, .. } = *self.inputs;
+        let (machine, dwarf) = (self.machine, self.dwarf);
+        if opts.gnu && machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
+            target = bald_pe_gnu_reach::section_target(target, rtype, opts.image_base);
+        }
+        let gnu_unresolved = opts.gnu && target.absolute() && {
+            let out = self.placements[self.section].out;
+            bald_pe_gnu_reach::bind_unresolved(&mut target, (prepared.outsecs[out.index()].rva, out))
+        };
+        let output_section = target.out().map(|out| &prepared.outsecs[out.index()]);
+        let targets_dwarf =
+            || output_section.is_some_and(|section| bald_coff_types::section_family::is_dwarf(&section.name));
+        let defers = self.stage_debug && targets_dwarf();
+        let code = output_section.is_some_and(|section| section.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0);
+        let gnu_section_relative = opts.gnu
+            && (target.absolute() || gnu_unresolved)
+            && machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64
+            && matches!(rtype, 10 | 11);
+        let mut unresolved_base = None;
+        let (target_section_offset, target_section_number) = if gnu_section_relative {
+            if gnu_unresolved && !dwarf {
+                unresolved_base = Some(if rtype == 10 { 2 } else { 3 });
+            }
+            (
+                Some(bald_pe_gnu_reach::section_value(
+                    target.rva,
+                    if dwarf { 0 } else { opts.image_base },
+                    gnu_unresolved,
+                    machine,
+                    self.placements.get(0).and_then(|p| prepared.outsecs.get(p.out.index())),
+                )),
+                Some(0),
+            )
+        } else {
+            target_section(target, prepared, machine, rtype)?
+        };
+        let absolute_section = target.out().is_none()
+            && target_section_offset.is_none()
+            && matches!((machine, rtype), (0x8664 | 0x14c, 10) | (0xaa64, 13));
+        // DWARF-to-DWARF references are section offsets even for absolute COFF relocs.
+        // lld-link's debug RVAs cancel image_base because debug sections are not loaded.
+        // (ADDR64 and ADDR32 on x64 and ARM64; DIR32 on i386.)
+        let debug_target =
+            dwarf && matches!((machine, rtype), (0x8664, 1 | 2) | (0xaa64, 1 | 14) | (0x14c, 6)) && targets_dwarf();
+        let routed_absolute = target.absolute() && !gnu_section_relative;
+        let fast = if gnu_unresolved || machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
+            Fast::No
+        } else if !dwarf {
+            if target.absolute() { Fast::No } else { loaded_amd64(rtype, target.rva, opts.image_base) }
+        } else {
+            match rtype {
+                bald_coff_types::IMAGE_REL_AMD64_SECREL if !routed_absolute => {
+                    target_section_offset.and_then(|offset| u32::try_from(offset).ok()).map_or(Fast::No, Fast::Add32)
+                }
+                bald_coff_types::IMAGE_REL_AMD64_ADDR64 if debug_target => {
+                    Fast::Add64(target_section_offset.unwrap_or(0))
+                }
+                bald_coff_types::IMAGE_REL_AMD64_ADDR64 if !routed_absolute => {
+                    Fast::Add64(target.rva.wrapping_add(opts.image_base))
+                }
+                _ => Fast::No,
+            }
+        };
+        Ok(Plan {
+            fast,
+            target,
+            gnu_unresolved,
+            gnu_section_relative,
+            target_section_offset,
+            target_section_number,
+            unresolved_base,
+            absolute_section,
+            debug_target,
+            defers,
+            code,
+        })
+    }
+    /// Write a field that `apply_fast` left.
+    #[inline]
+    #[expect(clippy::too_many_arguments, reason = "the site and the plan of one field, and where it is written")]
+    fn write(
+        &self,
+        output: SharedMut<'_, u8>,
+        file: &mut [u8],
+        reloc: Reloc,
+        reloc_index: usize,
+        site_rva: u64,
+        plan: &Plan,
+        base_relocations: &mut Vec<(u64, u16)>,
+    ) -> Result<()> {
+        let Plan {
+            target,
+            gnu_unresolved,
+            gnu_section_relative,
+            target_section_offset,
+            target_section_number,
+            debug_target,
+            ..
+        } = *plan;
+        let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, .. } = *self.inputs;
+        let (object, machine, (oi, si)) = (self.object, self.machine, (self.object_index, self.section));
+        let symbol = &object.symbols.at(reloc.symbol.index());
+        let (target_rva, target_absolute) = maybe_write_range_thunk(
+            output,
+            prepared,
+            RelocationSite::from_indices_unchecked(oi, si, reloc_index),
+            reloc.rtype,
+            site_rva,
+            target,
+        )?;
+        let target_absolute = target_absolute && !gnu_section_relative;
+        let (target_rva, target_absolute) =
+            if debug_target { (target_section_offset.unwrap_or(0), true) } else { (target_rva, target_absolute) };
+        let writer_checks_range =
+            matches!(reloc.rtype, bald_coff_types::IMAGE_REL_AMD64_ADDR32 | bald_coff_types::IMAGE_REL_AMD64_ADDR32NB);
+        let check_range = |file: &[u8]| {
+            bald_pe_gnu_reach::check(
+                file,
+                object,
+                si,
+                reloc,
+                symbol,
+                (machine, opts.image_base),
+                site_rva,
+                target_rva,
+                target_absolute,
+            )
+        };
+        if opts.gnu
+            && !gnu_unresolved
+            && !debug_target
+            && bald_pe_gnu_reach::checked(machine, reloc.rtype, target_absolute)
+            && !writer_checks_range
+        {
+            if !target_absolute
+                && machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
+                && bald_pe_gnu_reach::apply_relative(file, reloc, (target_rva, site_rva))
+            {
+                return Ok(());
+            }
+            check_range(file)?;
+        }
+        // Applied directly: a retained memo per field made cached links
+        // many times slower.
+        let input = RelocInput {
+            target_absolute,
+            machine,
+            field: reloc.virtual_address as usize,
+            rtype: reloc.rtype,
+            target_rva,
+            target_section_offset,
+            target_section_number,
+            site_rva,
+            image_base: opts.image_base,
+        };
+        if opts.gnu
+            && (0x0f..=0x14).contains(&input.rtype)
+            && bald_pe_write_reloc::gnu_extensions::apply(file, &input, base_relocations, opts.fixed)?
+        {
+            return Ok(());
+        }
+        if let Err(error) = bald_pe_write_reloc::apply_reloc_with_weak(file, &input, base_relocations, || {
+            object.sections[si].characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0
+                && object
+                    .weak_fallback_index(reloc.symbol)
+                    .and_then(|index| object.symbols.get(index.index()))
+                    .is_some_and(|fallback| {
+                        fallback.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && fallback.value == 0
+                    })
+        }) {
+            if bald_pe_write_reloc::apply_unresolved(file, input, target)? {
+                return Ok(());
+            }
+            // MinGW's runtime owns these exact fields and adjusts their low
+            // word after loading. Keep this exception off the successful path
+            // and preserve GNU ld's checked-overflow policy.
+            if !opts.gnu && pseudo_relocs.apply_narrow_address(file, input, (oi, si, reloc_index), base_relocations)? {
+                return Ok(());
+            }
+            // The shared writer checks addresses and RVAs. Preserve GNU's detailed
+            // diagnostic on failure without checking every valid field twice.
+            if opts.gnu && writer_checks_range {
+                check_range(file)?;
+            }
+            let site = bald_pe_locations::Site { section: si, offset: reloc.virtual_address };
+            let locations = bald_pe_locations::Locations::new(objects, prepared.spelling);
+            return Err(error.context(locations.relocation(oi, site, object.symbol_name(symbol))));
+        }
+        Ok(())
+    }
+}
 fn apply_section(
     output: SharedMut<'_, u8>,
     inputs: &RelocationInputs<'_>,
@@ -167,8 +459,7 @@ fn apply_section(
     applied: &mut Applied,
     stage_debug: bool,
 ) -> Result<()> {
-    let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, symbols, imports, ref discarded_names } =
-        *inputs;
+    let RelocationInputs { objects, ref opts, prepared, symbols, imports, .. } = *inputs;
     let oi = job.input.object().index();
     let si = job.input.section().index();
     let object = &objects[oi];
@@ -218,164 +509,17 @@ fn apply_section(
     let context = RelocTargetContext { objects, local_rvas, placements, ..symbols.name_context(prepared, imports) };
     let roles = &prepared.comdats[oi];
     let mut proof = opts.proof(object, job.input, roles);
-    // Everything up to the field write depends only on the relocation's
-    // symbol and type, not its site, so each section decides each pair once.
-    // DWARF names a few section symbols tens of thousands of times, and code
-    // reuses a pair about three times (a ripgrep MinGW link: 620,000 DWARF
-    // relocations in 8,800 pairs, 172,000 others in 55,000).
-    let site_independent = |reloc: bald_coff_types::Reloc| -> Result<Step> {
-        let symbol = object.symbols.get(reloc.symbol.index()).with_context(|| {
-            format!(
-                "{}: relocation names symbol {} but the table has {}",
-                object.name,
-                reloc.symbol.get(),
-                object.symbols.len()
-            )
-        })?;
-        let mut target = match resolve_target(object, &symbol, reloc.symbol, &context, discarded_local) {
-            Err(_) if opts.mingw && bald_pe_resolve_target::absent_symbol(object, &symbol, placements) => {
-                return Ok(Step::Skip);
-            }
-            // A GC-collected target has no address. GNU clears debug
-            // relocation fields including their in-place addends, just as
-            // for a discarded COMDAT, rather than leaving stale addresses.
-            // lld-link's `.eh_frame` keeps nothing alive, as DWARF does.
-            Err(_)
-                if (dwarf || !opts.gnu && object.section_name_at(si) == b".eh_frame")
-                    && symbol.section_number > 0
-                    && placements.get(symbol.section_number as usize - 1).is_some_and(|p| p.dropped()) =>
-            {
-                return Ok(Step::Discarded { unloaded: true });
-            }
-            // GCC retains ordinary jump tables and unwind sections belonging
-            // to losing COMDAT copies. Their dead edges keep their input
-            // fields, as with lld-link's MinGW mode and GNU ld.
-            Err(_)
-                if opts.mingw
-                    && symbol.section_number > 0
-                    && placements
-                        .get(symbol.section_number as usize - 1)
-                        .is_some_and(|placement| placement.dropped())
-                    && symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-                    && symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL =>
-            {
-                return Ok(Step::Skip);
-            }
-            // `ld -r` leaves a section symbol without a section for each COMDAT
-            // copy it drops, which GNU ld binds to zero.
-            Err(_) if opts.mingw && bald_pe_resolve_target::dropped_by_partial_link(&symbol) => {
-                return Ok(if dwarf || object.section_name_at(si) == b".eh_frame" {
-                    Step::Discarded { unloaded: true }
-                } else {
-                    Step::Skip
-                });
-            }
-            // Debug information about code COMDAT selection or GC dropped
-            // names address zero, as in GNU ld.
-            Err(_) if dwarf && symbol.section_number > 0 => {
-                return Ok(Step::Skip);
-            }
-            Err(_)
-                if !opts.mingw
-                    && bald_pe_resolve_target::ignored_local(&symbol, placements)
-                    && object.section_name_at(si) == b".eh_frame" =>
-            {
-                return Ok(Step::Discarded { unloaded: true });
-            }
-            // A definition a script discards, in any object: GNU ld clears the
-            // field, as for a reference through a section's own symbol.
-            Err(_)
-                if opts.gnu
-                    && discarded_names
-                        .get_or_init(|| bald_pe_resolve_target::script_discards(objects, &prepared.placements))
-                        .contains(object.symbol_name(&symbol)) =>
-            {
-                return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
-            }
-            target => target?,
-        };
-        if discarded_local == DiscardedLocal::Ignore
-            && target.absolute()
-            && target.rva == 0
-            && bald_pe_resolve_target::ignored_local(&symbol, placements)
-        {
-            return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
-        }
-        if opts.gnu && machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64 {
-            target = bald_pe_gnu_reach::section_target(target, reloc.rtype, opts.image_base);
-        }
-        let gnu_unresolved = opts.gnu && target.absolute() && {
-            let out = placements[si].out;
-            bald_pe_gnu_reach::bind_unresolved(&mut target, (prepared.outsecs[out.index()].rva, out))
-        };
-        let output_section = target.out().map(|out| &prepared.outsecs[out.index()]);
-        let targets_dwarf =
-            || output_section.is_some_and(|section| bald_coff_types::section_family::is_dwarf(&section.name));
-        let defers = stage_debug && targets_dwarf();
-        let code = output_section.is_some_and(|section| section.chars & bald_coff_types::IMAGE_SCN_CNT_CODE != 0);
-        let gnu_section_relative = opts.gnu
-            && (target.absolute() || gnu_unresolved)
-            && machine != bald_coff_types::IMAGE_FILE_MACHINE_ARM64
-            && matches!(reloc.rtype, 10 | 11);
-        let mut unresolved_base = None;
-        let (target_section_offset, target_section_number) = if gnu_section_relative {
-            if gnu_unresolved && !dwarf {
-                unresolved_base = Some(if reloc.rtype == 10 { 2 } else { 3 });
-            }
-            (
-                Some(bald_pe_gnu_reach::section_value(
-                    target.rva,
-                    if dwarf { 0 } else { opts.image_base },
-                    gnu_unresolved,
-                    machine,
-                    placements.get(0).and_then(|p| prepared.outsecs.get(p.out.index())),
-                )),
-                Some(0),
-            )
-        } else {
-            target_section(target, prepared, machine, reloc.rtype)?
-        };
-        let absolute_section = target.out().is_none()
-            && target_section_offset.is_none()
-            && matches!((machine, reloc.rtype), (0x8664 | 0x14c, 10) | (0xaa64, 13));
-        // DWARF-to-DWARF references are section offsets even for absolute COFF relocs.
-        // lld-link's debug RVAs cancel image_base because debug sections are not loaded.
-        // (ADDR64 and ADDR32 on x64 and ARM64; DIR32 on i386.)
-        let debug_target = dwarf
-            && matches!((machine, reloc.rtype), (0x8664, 1 | 2) | (0xaa64, 1 | 14) | (0x14c, 6))
-            && targets_dwarf();
-        let routed_absolute = target.absolute() && !gnu_section_relative;
-        let fast = if gnu_unresolved || machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
-            Fast::No
-        } else if !dwarf {
-            if target.absolute() { Fast::No } else { loaded_amd64(reloc.rtype, target.rva, opts.image_base) }
-        } else {
-            match reloc.rtype {
-                bald_coff_types::IMAGE_REL_AMD64_SECREL if !routed_absolute => {
-                    target_section_offset.and_then(|offset| u32::try_from(offset).ok()).map_or(Fast::No, Fast::Add32)
-                }
-                bald_coff_types::IMAGE_REL_AMD64_ADDR64 if debug_target => {
-                    Fast::Add64(target_section_offset.unwrap_or(0))
-                }
-                bald_coff_types::IMAGE_REL_AMD64_ADDR64 if !routed_absolute => {
-                    Fast::Add64(target.rva.wrapping_add(opts.image_base))
-                }
-                _ => Fast::No,
-            }
-        };
-        Ok(Step::Apply(Plan {
-            fast,
-            target,
-            gnu_unresolved,
-            gnu_section_relative,
-            target_section_offset,
-            target_section_number,
-            unresolved_base,
-            absolute_section,
-            debug_target,
-            defers,
-            code,
-        }))
+    let decide = Decide {
+        inputs,
+        object,
+        object_index: oi,
+        section: si,
+        machine,
+        dwarf,
+        stage_debug,
+        discarded_local,
+        placements,
+        context: &context,
     };
     // Pairs beyond a symbol's two slots, by index into the slots' steps.
     let mut memo: rustc_hash::FxHashMap<(u32, u16), u32> = rustc_hash::FxHashMap::default();
@@ -398,7 +542,7 @@ fn apply_section(
                     None => match memo.get(&key) {
                         Some(&at) => at,
                         None => {
-                            let step = site_independent(reloc)?;
+                            let step = decide.step(reloc)?;
                             let at = u32::try_from(steps.len()).context("too many PE relocation pairs")?;
                             if !pairs.is_some_and(|pairs| pairs.insert(generation, reloc.rtype, at)) {
                                 memo.insert(key, at);
@@ -431,19 +575,7 @@ fn apply_section(
             }
             Step::Apply(plan) => plan,
         };
-        let Plan {
-            target,
-            gnu_unresolved,
-            gnu_section_relative,
-            target_section_offset,
-            target_section_number,
-            unresolved_base,
-            absolute_section,
-            debug_target,
-            defers,
-            code,
-            fast,
-        } = plan;
+        let Plan { target, unresolved_base, absolute_section, defers, code, fast, .. } = plan;
         deferred |= defers;
         if let Some(proof) = &mut proof {
             proof.record(
@@ -462,93 +594,7 @@ fn apply_section(
         if apply_fast(fast, file, field_at, site_rva, base_relocations) {
             continue;
         }
-        let symbol = &object.symbols.at(reloc.symbol.index());
-        let (target_rva, target_absolute) = maybe_write_range_thunk(
-            output,
-            prepared,
-            RelocationSite::from_indices_unchecked(oi, si, reloc_index),
-            reloc.rtype,
-            site_rva,
-            target,
-        )?;
-        let target_absolute = target_absolute && !gnu_section_relative;
-        let (target_rva, target_absolute) =
-            if debug_target { (target_section_offset.unwrap_or(0), true) } else { (target_rva, target_absolute) };
-        let writer_checks_range =
-            matches!(reloc.rtype, bald_coff_types::IMAGE_REL_AMD64_ADDR32 | bald_coff_types::IMAGE_REL_AMD64_ADDR32NB);
-        let check_range = |file: &[u8]| {
-            bald_pe_gnu_reach::check(
-                file,
-                object,
-                si,
-                reloc,
-                symbol,
-                (machine, opts.image_base),
-                site_rva,
-                target_rva,
-                target_absolute,
-            )
-        };
-        if opts.gnu
-            && !gnu_unresolved
-            && !debug_target
-            && bald_pe_gnu_reach::checked(machine, reloc.rtype, target_absolute)
-            && !writer_checks_range
-        {
-            if !target_absolute
-                && machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
-                && bald_pe_gnu_reach::apply_relative(file, reloc, (target_rva, site_rva))
-            {
-                continue;
-            }
-            check_range(file)?;
-        }
-        // Applied directly: a retained memo per field made cached links
-        // many times slower.
-        let input = RelocInput {
-            target_absolute,
-            machine,
-            field: reloc.virtual_address as usize,
-            rtype: reloc.rtype,
-            target_rva,
-            target_section_offset,
-            target_section_number,
-            site_rva,
-            image_base: opts.image_base,
-        };
-        if opts.gnu
-            && (0x0f..=0x14).contains(&input.rtype)
-            && bald_pe_write_reloc::gnu_extensions::apply(file, &input, base_relocations, opts.fixed)?
-        {
-            continue;
-        }
-        if let Err(error) = bald_pe_write_reloc::apply_reloc_with_weak(file, &input, base_relocations, || {
-            object.sections[si].characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0
-                && object
-                    .weak_fallback_index(reloc.symbol)
-                    .and_then(|index| object.symbols.get(index.index()))
-                    .is_some_and(|fallback| {
-                        fallback.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && fallback.value == 0
-                    })
-        }) {
-            if bald_pe_write_reloc::apply_unresolved(file, input, target)? {
-                continue;
-            }
-            // MinGW's runtime owns these exact fields and adjusts their low
-            // word after loading. Keep this exception off the successful path
-            // and preserve GNU ld's checked-overflow policy.
-            if !opts.gnu && pseudo_relocs.apply_narrow_address(file, input, (oi, si, reloc_index), base_relocations)? {
-                continue;
-            }
-            // The shared writer checks addresses and RVAs. Preserve GNU's detailed
-            // diagnostic on failure without checking every valid field twice.
-            if opts.gnu && writer_checks_range {
-                check_range(file)?;
-            }
-            let site = bald_pe_locations::Site { section: si, offset: reloc.virtual_address };
-            let locations = bald_pe_locations::Locations::new(objects, prepared.spelling);
-            return Err(error.context(locations.relocation(oi, site, object.symbol_name(symbol))));
-        }
+        decide.write(output, file, reloc, reloc_index, site_rva, &plan, base_relocations)?;
     }
     if deferred {
         applied.deferred.push(job.input);
