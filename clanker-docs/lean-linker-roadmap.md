@@ -3482,7 +3482,8 @@ COMDAT groups go to the first file with them (`groups_right`, `regroups_right`),
 
 **Next:** the rest of selection, which ends in `Selected.Fits`.
 
-The caller is left: `archive_resolve::run`. What it passes describes the files, and it ends once `order` asks for no more members. With that, `Job.Selects`.
+The rows of symbols that the replay reads are right (`rows_right`), and an object is active exactly if its file is in the link (`active_right`). The rest of the caller
+is left: `archive_resolve::run`. What it passes describes the files, and it ends once `order` asks for no more members. With that, `Job.Selects`.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
 

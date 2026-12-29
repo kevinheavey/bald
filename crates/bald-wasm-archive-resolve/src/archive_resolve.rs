@@ -219,7 +219,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     learned: &mut learned,
                     rules: rules(opts, &lto),
                 };
-                record(&mut symbol_ids.start(i), o, &mut meeting)?;
+                record(&mut symbol_ids, &objects, i, &mut meeting)?;
             }
             processed = objects.len();
             preinterned = None;

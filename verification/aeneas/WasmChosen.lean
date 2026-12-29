@@ -1,5 +1,6 @@
 import WasmFirsts
 import WasmActive
+import WasmRows
 import WasmWins
 
 /-! What the proofs about selection say together: Bald's table of definitions is what the Lean linker chose. The replay's side is
@@ -246,6 +247,26 @@ theorem resolve_exact {os : Slice Object} {defs} {r r' : Std.Usize × Std.Usize}
     rw [← ParseRun.same run,lookup.get get_]
     cases o1 <;> rfl
 
+theorem forall₂_left {α β : Type} {R : α → β → Prop} {l : List α} {m : List β} (h : List.Forall₂ R l m) : ∀ {x}, x ∈ l → ∃ y ∈ m, R x y := by
+  induction h with
+  | nil => simp
+  | cons one _ ih =>
+    intro x mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact ⟨_,List.mem_cons_self ..,one⟩
+    · obtain ⟨y,m,h⟩ := ih mem
+      exact ⟨y,List.mem_cons_of_mem _ m,h⟩
+
+theorem forall₂_right {α β : Type} {R : α → β → Prop} {l : List α} {m : List β} (h : List.Forall₂ R l m) : ∀ {y}, y ∈ m → ∃ x ∈ l, R x y := by
+  induction h with
+  | nil => simp
+  | cons one _ ih =>
+    intro y mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact ⟨_,List.mem_cons_self ..,one⟩
+    · obtain ⟨x,m,h⟩ := ih mem
+      exact ⟨x,List.mem_cons_of_mem _ m,h⟩
+
 /-- Bald's object says what its file says. The reader of objects owes this. -/
 structure Stands (file : WasmLink.ObjectFile) (o : Object) : Prop where
   tidy : Tidy o
@@ -260,28 +281,6 @@ theorem place_kind {o : Object} {s : WasmWinner.Symbol} {p} (h : placeOf o s = s
   all_goals cases h <;> simp
 
 theorem place_same {o o' : Object} (h : Same o o') (s : WasmWinner.Symbol) : placeOf o' s = placeOf o s := by rw [h]; rfl
-
-theorem named_group {l : List bald_wasm_object.object.Comdat} {m : List WasmLink.Comdat} (h : List.Forall₂ (fun (c : bald_wasm_object.object.Comdat) d => Spelled c.«name» d.name) l m) :
-    ∀ {c}, c ∈ l → ∃ d ∈ m, Spelled c.«name» d.name := by
-  induction h with
-  | nil => simp
-  | cons one _ ih =>
-    intro c mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · exact ⟨_,List.mem_cons_self ..,one⟩
-    · obtain ⟨d,m,h⟩ := ih mem
-      exact ⟨d,List.mem_cons_of_mem _ m,h⟩
-
-theorem group_named {l : List bald_wasm_object.object.Comdat} {m : List WasmLink.Comdat} (h : List.Forall₂ (fun (c : bald_wasm_object.object.Comdat) d => Spelled c.«name» d.name) l m) :
-    ∀ {d}, d ∈ m → ∃ c ∈ l, Spelled c.«name» d.name := by
-  induction h with
-  | nil => simp
-  | cons one _ ih =>
-    intro d mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · exact ⟨_,List.mem_cons_self ..,one⟩
-    · obtain ⟨c,m,h⟩ := ih mem
-      exact ⟨c,List.mem_cons_of_mem _ m,h⟩
 
 section
 variable {g : Setting} {l : WasmLink.Meaning.Link} {parsed listed others : List Nat} {first : List (Nat × Nat)} {os0 os1 : Slice Object} {act : Slice Bool}
@@ -308,10 +307,10 @@ theorem kept_is (found : g.Found l parsed listed first) (settled : Settled act.v
     constructor
     · rintro ⟨_,x',hx',d,m,same⟩
       rw [hx] at hx'; cases hx'
-      obtain ⟨d',m',sp⟩ := named_group st.groups m
+      obtain ⟨d',m',sp⟩ := forall₂_left st.groups m
       exact ⟨d',m',by rw [beq_iff_eq]; exact sp.name (by rw [same]; exact spelled)⟩
     · rintro ⟨d',m',same⟩
-      obtain ⟨d,m,sp⟩ := group_named st.groups m'
+      obtain ⟨d,m,sp⟩ := forall₂_right st.groups m'
       rw [beq_iff_eq] at same
       rw [same] at sp
       exact ⟨(active e).mpr mem_e,x,hx,d,m,sp.bytes spelled⟩
@@ -373,13 +372,65 @@ theorem kept_is (found : g.Found l parsed listed first) (settled : Settled act.v
         obtain ⟨c,m,rfl⟩ := mem_o.mp m'
         rw [members_] at mp
         rw [gone] at at_
-        obtain ⟨c2,_,spelled⟩ := named_group st.groups m
+        obtain ⟨c2,_,spelled⟩ := forall₂_left st.groups m
         have := (holder m spelled).mpr (all _ ((member _).mpr ⟨c,m,spelled,p,hp0,mp⟩))
         rw [this] at at_; cases at_
 /-- The rows that Bald recorded for a file are its global definitions, each with its number. The caller owes this. -/
 structure Rows (spell : Nat → String) (names : Nat) (file : WasmLink.ObjectFile) (rows : List WasmReorder.Sym) : Prop where
   of_row : ∀ x ∈ rows, x.definition = true → x.id.val < names ∧ ∃ sy, file.symbols[x.index.val]? = some sy ∧ isGlobal sy = true ∧ isDefinition sy = true ∧ spell x.id.val = sy.name
   to_row : ∀ (i : Nat) sy, file.symbols[i]? = some sy → isGlobal sy = true → isDefinition sy = true → ∃ x ∈ rows, x.definition = true ∧ x.index.val = i ∧ spell x.id.val = sy.name
+
+/-- **What `record` makes are such rows,** if whoever numbers the names spells them as the replay does. `kinds` and `undefined_` are for the
+reader of objects. LLVM has no undefined symbols that are local or sections. -/
+theorem rows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : Nat → String} {names : Nat} {file : WasmLink.ObjectFile} {o : Object} {rows : List WasmReorder.Sym}
+    (stands : Stands file o) (size : o.symbols.val.length = file.symbols.size)
+    (kinds : ∀ (i : Nat) sy s, file.symbols[i]? = some sy → o.symbols.val[i]? = some s →
+      (s.kind.val = 3 ↔ sy.kind = .section_) ∧ (WasmRows.undefined s = true ↔ sy.definition = .undefined) ∧ (sy.definition = .undefined → isGlobal sy = true))
+    (spells : ∀ i z, P m i z → i < names ∧ Spelled z (spell i))
+    (made : List.Forall₂ (WasmRows.Row P m o) rows (WasmRows.seenOf o)) : Rows spell names file rows := by
+  -- A symbol in the object and in the file.
+  have both : ∀ {i : Nat} {s}, o.symbols.val[i]? = some s → ∃ sy, file.symbols[i]? = some sy ∧ Spelled s.«name» sy.name ∧
+      (WasmRows.undefined s = false → (WasmRows.seen s = true ↔ isGlobal sy = true) ∧ isDefinition sy = true) ∧ (WasmRows.undefined s = true → isDefinition sy = false) := by
+    intro i s hs
+    have lt : i < file.symbols.size := by rw [← size]; exact (List.getElem?_eq_some_iff.mp hs).1
+    have hy : file.symbols[i]? = some file.symbols[i] := Array.getElem?_eq_getElem lt
+    generalize file.symbols[i] = sy at hy
+    obtain ⟨s',hs',sp,flags,_⟩ := stands.symbol i sy hy
+    rw [hs] at hs'; cases hs'
+    obtain ⟨k,u,_⟩ := kinds i sy s hy hs
+    refine ⟨sy,hy,sp,fun un => ⟨?_,?_⟩,fun un => ?_⟩
+    · unfold WasmRows.seen isGlobal WasmLink.Meaning.Symbol.isLocal
+      rw [un,flags]
+      simp only [Bool.false_or,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not,not_or]
+      exact and_congr Iff.rfl (not_congr k)
+    · simp only [isDefinition,bne_iff_ne]
+      intro c; rw [u.mpr c] at un; cases un
+    · simp [isDefinition,u.mp un]
+  have in_seen : ∀ {s i}, (s,i) ∈ WasmRows.seenOf o ↔ o.symbols.val[i]? = some s ∧ WasmRows.seen s = true := by
+    intro s i
+    unfold WasmRows.seenOf
+    rw [List.mem_filter,List.mem_zipIdx_iff_getElem?]
+  constructor
+  · intro x mx d
+    obtain ⟨⟨s,i⟩,me,row⟩ := forall₂_left made mx
+    obtain ⟨hs,see⟩ := in_seen.mp me
+    have un : WasmRows.undefined s = false := by have := row.definition; rw [d] at this; simpa using this.symm
+    obtain ⟨sy,hy,sp,known,_⟩ := both hs
+    obtain ⟨g1,d1⟩ := known un
+    obtain ⟨small,sp'⟩ := spells _ _ row.number
+    have index_ : x.index.val = i := row.index
+    exact ⟨small,sy,by rw [index_]; exact hy,g1.mp see,d1,sp'.name sp⟩
+  · intro i sy hy seen_ def_
+    obtain ⟨s,hs,_⟩ := stands.symbol i sy hy
+    obtain ⟨sy',hy',sp,known,not_⟩ := both hs
+    rw [hy] at hy'; cases hy'
+    have un : WasmRows.undefined s = false := by
+      cases h : WasmRows.undefined s with
+      | false => rfl
+      | true => rw [not_ h] at def_; cases def_
+    obtain ⟨x,mx,row⟩ := forall₂_right made (in_seen.mpr ⟨hs,(known un).1.mpr seen_⟩)
+    obtain ⟨_,sp'⟩ := spells _ _ row.number
+    exact ⟨x,mx,by rw [row.definition]; simp [un],row.index,sp'.name sp⟩
 
 theorem in_definers {os : Slice Object} {calls : List Call} {id : Nat} {c : Std.Usize × Std.Usize} :
     c ∈ definers os calls id ↔ (id,row c) ∈ calls.map plain ∧ Counts os c := by
@@ -623,6 +674,7 @@ theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os
     exact ⟨a,s,ha,hs,e1,e2⟩
 #print axioms discarded_is
 #print axioms resolve_exact
+#print axioms rows_right
 #print axioms chosen_right
 /-- What Bald's functions return is arranged so: the groups are given out in parse order (`regroups_right`), the objects are permuted
 (`permute_exact`), and the table follows (`follows`). -/

@@ -200,3 +200,5 @@ DiscardedChunk	wasm-resolution	wasm-object:src/object.rs	.is_some_and(|chunk| ch
 DiscardedTag	wasm-resolution	wasm-object:src/object.rs	self.discarded_tags[s.index as usize - self.tag_imports.len()]	!self.discarded_tags[s.index as usize - self.tag_imports.len()]	some true	some false	WasmChosen	discarded_is
 ReplayLeft	wasm-load-order	src/load_order.rs	&& progress[object] == Parse::Unplaced	&& progress[object] != Parse::Unplaced	some [1]	some [0]	WasmReplay	order_exact
 Activate	wasm-resolution	src/reorder.rs	            active[object] = false;	            active[object] = true;	some [true, false]	some [true, true]	WasmActive	activate_exact
+RowsLocal	wasm-resolution	src/rows.rs	!symbol.local() && symbol.kind != 3	symbol.local() && symbol.kind != 3	some [0]	some [1]	WasmRows	rows_exact
+RowsUndefined	wasm-resolution	src/rows.rs	Row::new(id, index, false)	Row::new(id, index, true)	some [(0, false)]	some [(0, true)]	WasmRows	rows_exact
