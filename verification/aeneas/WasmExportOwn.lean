@@ -210,8 +210,9 @@ theorem target_exact {r : exports.Runtime} {e} {globals : Slice Global} {o}
       refine fold_found (fun {a b c} eq => ?_) got
       obtain ⟨_,go,eq⟩ := bind_ok.mp eq
       cases same go
-      trace_state
-      sorry
+      change bald_wasm_options.SyntheticGlobal.Insts.CoreCmpPartialEqSyntheticGlobal.eq a b = ok c at eq
+      rw [← same eq]
+      cases a <;> cases b <;> simp [Discriminant.read_discriminant,bald_wasm_options.SyntheticGlobal.read_discriminant]
     subst is
     obtain ⟨v,given,run⟩ := bind_ok.mp run
     cases same given
