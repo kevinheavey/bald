@@ -20755,6 +20755,7 @@ dependencies = [
  "bald-pe-image-layout",
  "bald-pe-image-section-layout",
  "bald-pe-incr-refs",
+ "bald-pe-local-rvas",
  "bald-pe-locations",
  "bald-pe-placements",
  "bald-pe-pseudo-reloc",

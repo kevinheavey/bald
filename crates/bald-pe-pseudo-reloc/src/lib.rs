@@ -409,8 +409,7 @@ impl Table<'_> {
         let end =
             start.checked_add(usize::try_from(size)?).context("runtime pseudo-relocation table range overflows")?;
         let bytes = file.get_mut(start..end).context("runtime pseudo-relocation table extends past image")?;
-        bytes[..12].copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
-        for (entry, bytes) in self.entries.iter().zip(bytes[12..].as_chunks_mut::<12>().0) {
+        let rows = self.entries.iter().map(|entry| -> Result<[u32; 3]> {
             let indirect = [b"__imp_".as_slice(), entry.import].concat();
             let iat = symbols
                 .definitions
@@ -423,13 +422,9 @@ impl Table<'_> {
                 })?;
             let placement = prepared.placements[entry.input.0][entry.input.1];
             let site = prepared.outsecs[placement.out.index()].rva + placement.off + entry.offset;
-            for (dst, value) in
-                bytes.as_chunks_mut::<4>().0.iter_mut().zip([u32::try_from(iat)?, u32::try_from(site)?, entry.bits])
-            {
-                *dst = value.to_le_bytes();
-            }
-        }
-        Ok(())
+            Ok([u32::try_from(iat)?, u32::try_from(site)?, entry.bits])
+        });
+        bald_pe_fast_reloc::corrections::write_corrections(bytes, rows)
     }
 }
 

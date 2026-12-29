@@ -60,4 +60,27 @@ def FastLoad := (code (thunk.write_import_thunk (pads 12) true 0x1000#u64 0x3008
 def FastCheck := (code (thunk.write_check (pads 20) 0x1000#u64 0x3008#u64 0x1040#u64 0x2000#u64)).map (·.drop 16)
 def FastFar := (code (thunk.write_check (pads 28) 0x1000#u64 0x3008#u64 0x1040#u64 0x2010#u64)).map (·.drop 16)
 
+/-- A caller without short forms that records each relocation with its number. -/
+def steps : fields.Steps Unit Unit where
+  find _ _ := ok (.Ok 7#usize,())
+  short _ _ := ok .No
+  apply _ file index _ site _ moves := do
+    let moves ← moves.push (site,UScalar.cast .U16 index)
+    ok (.Ok (),(),file,moves)
+  overflow := ok ()
+
+def relocs : Slice bald_coff_types.Reloc := .from [⟨16#u32,⟨0#u32⟩,1#u16⟩,⟨32#u32,⟨0#u32⟩,1#u16⟩] (by scalar_tac)
+
+def FieldOrder : Option (List (Nat × Nat)) :=
+  match (fields.apply_fields steps (core.iter.traits.iterator.IteratorSliceIter _) () (field []) ⟨relocs,0⟩ 0x1000#u64 (alloc.vec.Vec.new _)).match with
+  | .ok (_,_,_,moves) => some (moves.val.map fun m => (m.1.val,m.2.val))
+  | _ => none
+
+def rows : Slice (core.result.Result (Array Std.U32 3#usize) Unit) := .from [.Ok (Array.make 3#usize [1#u32,2#u32,32#u32])] (by scalar_tac)
+
+def CorrectionRow : Option (List Nat) :=
+  match (corrections.write_corrections (core.iter.traits.iterator.IteratorSliceIter _) (pads 24) ⟨rows,0⟩).match with
+  | .ok (.Ok (),out) => some (out.val.map (·.val))
+  | _ => none
+
 end FastCases
