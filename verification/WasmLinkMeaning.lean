@@ -466,6 +466,11 @@ where
       require (base = 0 ∧ (!l.options.shared ∨ role ≠ .fromThread) ∨ kind = .func) s!"relative address of missing {s.name}"
       .ok (.number (-base))
 
+/-- The thing that a claim is about. -/
+def Claim.thing? : Claim → Option Thing
+  | .thing t _ | .pointer t _ | .loaded t _ | .stored _ t _ | .threadPointer t _ | .threadOffset t _ => some t
+  | _ => none
+
 /-- The address `offset` after a thing with number `n`, while the program runs. -/
 def Thing.address (movable : Bool) (bits : Nat) (t : Thing) (n : Nat) (offset : Int) : Address :=
   if t.isLoaderAddress then .from bits (.given n) offset

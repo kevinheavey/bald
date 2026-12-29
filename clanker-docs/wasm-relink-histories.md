@@ -33,6 +33,14 @@ Every Bald bug was in re-placing patches. The tests are in
 | Constructors kept their order when an edit made a full link load members in another. Another session fixed this first | `constructors_run_in_the_order_members_load` |
 | A member that an edit loads lost its custom sections, and parts of a custom section kept their old order | `a_member_an_edit_loads_brings_its_custom_sections` |
 
+Later runs that crossed one edit at a time with each option found two more, in
+[`wasm_replace_bindings.rs`](../crates/bald/tests/incremental_relinks/wasm_replace_bindings.rs). Both are in
+`a_patch_describes_its_table_and_data_as_a_full_link_does`:
+
+- With `--unresolved-symbols=import-dynamic`, a table that a patch made went before `dylink.0`, so no engine loaded the
+  module, and `dylink.0` kept the old table size and alignment.
+- A table that a patch made started at slot 1, whatever `--table-base` said.
+
 The meaning checker was wrong about correct modules with `--export-all`, with segments between
 `__start_` and `__stop_` that garbage collection dropped, with local symbols marked `used`, and with
 functions that a patch had moved. In shared modules it was wrong about the bounds of sections with nothing in them.

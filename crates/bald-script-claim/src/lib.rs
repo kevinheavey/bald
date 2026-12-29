@@ -2,11 +2,13 @@
 //! kept apart from the script's data so that changing them rebuilds only
 //! the crates that place sections.
 use bald_input_origin::Source;
+use bald_script_file_match::{FilePattern, excludes};
 use bald_script_linker_made::default_input;
 use bald_script_sections::{Command, InputSpec, OutputSection, Place, Sections};
 use bald_script_sort_kind::SortKind;
 use bald_script_spec_index::{SpecAt, SpecIndex, SpecIndexBuilder, name_bit, pattern_bits};
 use bald_symbol_pattern::Pattern;
+use rustc_hash::FxHashMap;
 
 const SHF_WRITE: u64 = 0x1;
 
@@ -52,7 +54,7 @@ impl Claim for Sections {
         }
     }
     fn constrained_matches<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Vec<u32>> {
-        constrained_from(self, index(self), file.into(), section, flags, &mut 0)
+        constrained_from(self, index(self), file.into(), section, flags, &mut Work::default())
     }
     fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>> {
         common_place(self, &common_takers(self, &|ci| self.dropped(ci)), file)
@@ -257,6 +259,44 @@ fn skipped(script: &Sections, section: &[u8]) -> bool {
         || script.default_precedes && !script.lld && !state.has_ordering_fragments && default_input(section)
 }
 
+/// What placing some sections of one file did and found out.
+#[derive(Default)]
+struct Work {
+    /// Specs tried.
+    tried: usize,
+    /// Whether each long list of exclusions, by its address in the script, names the file.
+    excluded: FxHashMap<usize, bool>,
+}
+
+impl Work {
+    /// [`InputSpec::matches`], remembering what the long lists of exclusions said.
+    #[inline]
+    fn matches(&mut self, spec: &InputSpec, file: Source<'_>, section: &[u8], flags: u64) -> bool {
+        let scopes = spec.file.scopes();
+        spec.matches_flags(flags)
+            && spec.sections().iter().enumerate().any(|(at, pattern)| {
+                pattern.matches(section)
+                    && !scopes
+                        .and_then(|scopes| scopes.of_section(at))
+                        .is_some_and(|patterns| self.excluded(patterns, file))
+            })
+            && !self.excluded(&spec.exclude, file)
+            && spec.file.matches(file)
+    }
+
+    /// Whether `patterns`, a list of the script's exclusions, names `file`.
+    /// A generated script can exclude thousands of files from a rule that
+    /// takes thousands of sections of each other one.
+    #[inline]
+    fn excluded(&mut self, patterns: &[FilePattern], file: Source<'_>) -> bool {
+        const MANY: usize = 8;
+        if patterns.len() < MANY {
+            return excludes(patterns, file);
+        }
+        *self.excluded.entry(patterns.as_ptr() as usize).or_insert_with(|| excludes(patterns, file))
+    }
+}
+
 /// The claims of one input file's sections.
 ///
 /// A script for firmware can have thousands of rules that name a file, and
@@ -266,7 +306,7 @@ fn skipped(script: &Sections, section: &[u8]) -> bool {
 pub struct FileClaims<'s, 'f> {
     script: &'s Sections,
     file: Source<'f>,
-    tried: usize,
+    work: Work,
     own: Option<SpecIndex>,
 }
 
@@ -275,7 +315,7 @@ impl<'s, 'f> FileClaims<'s, 'f> {
     const FEW: usize = 256;
 
     pub fn new(script: &'s Sections, file: Source<'f>) -> Self {
-        Self { script, file, tried: 0, own: None }
+        Self { script, file, work: Work::default(), own: None }
     }
 
     /// As [`Claim::place`] for this file.
@@ -289,10 +329,10 @@ impl<'s, 'f> FileClaims<'s, 'f> {
     pub fn claim(&mut self, section: &[u8], flags: u64) -> Option<(Place<'s>, Option<&'s OutputSection>)> {
         let Self { script, file, .. } = *self;
         let claimed = if script.file_sensitive() {
-            let (specs, tried) = self.specs();
-            claim_from::<true>(script, specs, &file, section, flags, tried)
+            let (specs, work) = self.specs();
+            claim_from::<true>(script, specs, &file, section, flags, work)
         } else {
-            claim_from::<false>(script, index(script), &file, section, flags, &mut 0)
+            claim_from::<false>(script, index(script), &file, section, flags, &mut Work::default())
         };
         claimed.or_else(|| Some((unclaimed(script)?, None)))
     }
@@ -300,19 +340,19 @@ impl<'s, 'f> FileClaims<'s, 'f> {
     /// As [`Claim::constrained_matches`] for this file.
     pub fn constrained_matches(&mut self, section: &[u8], flags: u64) -> Option<Vec<u32>> {
         let Self { script, file, .. } = *self;
-        let (specs, tried) = self.specs();
-        constrained_from(script, specs, file, section, flags, tried)
+        let (specs, work) = self.specs();
+        constrained_from(script, specs, file, section, flags, work)
     }
 
-    /// The specs to try for the next section, and the count of those tried.
-    fn specs(&mut self) -> (&SpecIndex, &mut usize) {
+    /// The specs to try for the next section, and the work done so far.
+    fn specs(&mut self) -> (&SpecIndex, &mut Work) {
         let Self { script, file, .. } = *self;
-        let slow = self.own.is_none() && self.tried >= Self::FEW && script.file_sensitive();
-        if slow && self.tried >= index(script).entries() {
+        let slow = self.own.is_none() && self.work.tried >= Self::FEW && script.file_sensitive();
+        if slow && self.work.tried >= index(script).entries() {
             let names_file = |at| spec_at(script, at).is_some_and(|(spec, _)| spec.matches_file(file));
             self.own = Some(index(script).narrowed(names_file));
         }
-        (self.own.as_ref().unwrap_or_else(|| index(script)), &mut self.tried)
+        (self.own.as_ref().unwrap_or_else(|| index(script)), &mut self.work)
     }
 
     pub fn script(&self) -> &'s Sections {
@@ -321,7 +361,7 @@ impl<'s, 'f> FileClaims<'s, 'f> {
 
     /// Specs tried for the sections placed so far.
     pub fn tried(&self) -> usize {
-        self.tried
+        self.work.tried
     }
 }
 
@@ -341,7 +381,8 @@ fn claim_impl<'s, const FILE_SENSITIVE: bool>(
     section: &[u8],
     flags: u64,
 ) -> Option<Place<'s>> {
-    claim_from::<FILE_SENSITIVE>(script, index(script), file, section, flags, &mut 0).map(|(place, _)| place)
+    claim_from::<FILE_SENSITIVE>(script, index(script), file, section, flags, &mut Work::default())
+        .map(|(place, _)| place)
 }
 
 fn claim_from<'s, const FILE_SENSITIVE: bool>(
@@ -350,7 +391,7 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
     file: &Source<'_>,
     section: &[u8],
     flags: u64,
-    tried: &mut usize,
+    work: &mut Work,
 ) -> Option<(Place<'s>, Option<&'s OutputSection>)> {
     if skipped(script, section) {
         return None;
@@ -359,7 +400,7 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
     let dropped = script.claim_state().decision;
     for at in specs.candidates(section) {
         if FILE_SENSITIVE {
-            *tried += 1;
+            work.tried += 1;
         }
         let Some((spec, os)) = spec_at(script, at) else {
             continue;
@@ -378,7 +419,7 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
         // really matches is the one that claims the section. Only that
         // one builds a `Place`.
         if if FILE_SENSITIVE {
-            spec.matches(*file, section, flags)
+            work.matches(spec, *file, section, flags)
         } else {
             spec.matches_flags(flags) && spec.sections().iter().any(|pattern| pattern.matches(section))
         } {
@@ -403,18 +444,18 @@ fn constrained_from(
     file: Source<'_>,
     section: &[u8],
     flags: u64,
-    tried: &mut usize,
+    work: &mut Work,
 ) -> Option<Vec<u32>> {
     if !script.claim_state().constrained || skipped(script, section) {
         return None;
     }
     let mut met: Vec<u32> = Vec::new();
     for at in specs.candidates(section) {
-        *tried += 1;
+        work.tried += 1;
         let Some((spec, os)) = spec_at(script, at) else {
             continue;
         };
-        if !spec.matches(file, section, flags) {
+        if !work.matches(spec, file, section, flags) {
             continue;
         }
         match os {

@@ -8,6 +8,15 @@ ROOT = Path(__file__).resolve().parents[1]
 STATUS = ROOT / "clanker-docs/lean-proof-status.md"
 # Each of these records (or sums) needs explicit coverage in the first column.
 TRACK = {
+    "DriverScopeDisk": "Reads Scope",
+    "DriverScopeDiskClaim": "Obligations obligations_iff",
+    "DriverProductionObserveInput": "Intake",
+    "DriverProductionObserveResolve": "Prepared",
+    "DriverProductionObserveCalls": "Entry Gates Output",
+    "aeneas/DriverClashNative": "Forks premises",
+    "aeneas/DriverSuccessGatesReturn": "Forks Delivered",
+    "aeneas/DriverPlacedCommitPublish": "Selected Published",
+    "aeneas/DriverPlacedCommitReader": "ReadAt Seen",
     "DriverStages": "DrivesFor driver_system",
     "ClaimStages": "join Pipeline Correct Meanings Chose SelectClaim ScanClaim Ready Completes Stage",
     "LinkReferenceSystemEquivalence": "SystemEquivalentIfFor ClashesFor",

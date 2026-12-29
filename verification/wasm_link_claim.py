@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Check the claim about whole WebAssembly links on random programs.
+
+Files define, use and override a few names, partly weak, in C and C++, loose
+and in archives that need each other. Bald, LLD and the Lean linker must agree
+on whether a link succeeds, and every module must be right for the command
+(`WasmLinkClaimMain`). Modules with one thing changed must not be.
+wasm_link_programs.py checks the same of real programs. An argument sets how
+many random links there are.
+"""
+
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+import tempfile
+
+from wasm_link_meaning import AR, CLANG, LINKERS, exported, leb, replaced, run, sections
+
+CLAIM = Path(os.environ["LEAN_PATH"], "WasmLinkClaimMain")
+ALL = {**LINKERS, "lean": Path(os.environ["LEAN_PATH"], "WasmLinkMain")}
+NAMES = ("f", "g", "h", "k")
+ERRORS = []
+
+
+def unit(rnd, i):
+    """A file, and the functions that it defines strongly."""
+    out, strong = ["void print(int);"], []
+    own = [n for n in NAMES if rnd.random() < 0.35]
+    for n in NAMES:
+        weak = "__attribute__((weak)) " if n not in own and rnd.random() < 0.25 else ""
+        out.append(f"{weak}int {n}(int);")
+    for n in own:
+        marks = ["weak"] if rnd.random() < 0.9 else []
+        strong += [] if marks else [n]
+        marks += ['visibility("hidden")'] if rnd.random() < 0.15 else []
+        other = rnd.choice([x for x in NAMES if x != n])
+        body = f"{other}(x) + " if rnd.random() < 0.6 else ""
+        out.append(f"__attribute__(({','.join(marks) or 'noinline'})) int {n}(int x) {{ return {body}{i * 10}; }}")
+    for n in NAMES:
+        if rnd.random() < 0.6:
+            use = rnd.choice((f"print({n}(3));", f"{{ int (*volatile p)(int) = {n}; print(p != 0); }}"))
+            out.append(f"void use_{n}_{i}(void) {{ {use} }}")
+    kind = rnd.random()
+    if kind < 0.3:
+        out.append(f"__attribute__((weak)) int value = {i + 7};")
+    elif kind < 0.6:
+        out.append(f"extern int value; void use_value_{i}(void) {{ print(value); }}")
+    if rnd.random() < 0.3:
+        out.append(f"__attribute__((constructor)) static void begin(void) {{ print({i}); }}")
+    out = ["#ifdef __cplusplus", 'extern "C" {', "#endif", *out, "#ifdef __cplusplus", "}", "#endif"]
+    if rnd.random() < 0.3:
+        return "cc", out + [f"inline __attribute__((noinline)) int same(int x) {{ return x + {i}; }}",
+                            f'extern "C" void use_same_{i}(void) {{ print(same(1)); }}']
+    return "c", out
+
+
+def command(work, seed):
+    """Write files, and return the arguments that link them."""
+    rnd = random.Random(seed)
+    objects = []
+    for i in range(rnd.randint(2, 6)):
+        suffix, source = unit(rnd, i)
+        path = work / f"u{i}.{suffix}"
+        path.write_text("\n".join(source) + "\n")
+        run(CLANG, "--target=wasm32", rnd.choice(("-O0", "-O1")), "-ffreestanding", "-fno-exceptions", "-c", path, "-o", path.with_suffix(".o"))
+        objects.append(path.with_suffix(".o"))
+    rnd.shuffle(objects)
+    items = []
+    while objects:
+        n = rnd.choice((1, 1, 2, 3))
+        some, objects = objects[:n], objects[n:]
+        how = rnd.choice(("plain", "plain", "archive", "lazy", "whole"))
+        if how == "plain":
+            items += some
+        elif how == "lazy":
+            items += ["--start-lib", *some, "--end-lib"]
+        else:
+            archive = work / f"lib{len(items)}.a"
+            run(AR, "rcs", archive, *some)
+            items += [archive] if how == "archive" else ["--whole-archive", archive, "--no-whole-archive"]
+    options = rnd.choice(([], [], ["--export-all"], ["--no-gc-sections"], ["--strip-all"], ["--import-memory"], ["--export-table"],
+                          ["--no-stack-first"], ["--max-memory=1048576"], ["--wrap=f"]))
+    options = [*options, *(["--allow-undefined"] if rnd.random() < 0.8 else []), *(["-u", rnd.choice(NAMES)] if rnd.random() < 0.3 else [])]
+    # The command does not say which of these names loads its file first, and the checker tries the orders of at most five.
+    asked = rnd.sample([f"use_{n}_{i}" for n in (*NAMES, "value", "same") for i in range(6)], 8)
+    return [*items, "--no-entry", "--export-dynamic", *options, *(f"--export-if-defined={name}" for name in asked)]
+
+
+def verdict(output, args):
+    r = subprocess.run([CLAIM, output, *map(str, args)], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return r.stdout.strip() if r.returncode == 0 else f"wrong: {r.stdout.strip()}"
+
+
+def one(item):
+    root, seed = item
+    work = root / str(seed)
+    work.mkdir()
+    args = command(work, seed)
+    results = {}
+    for name, linker in ALL.items():
+        output = work / f"{name}.wasm"
+        made = subprocess.run([linker, *map(str, args), "-o", output], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        results[name] = verdict(output, args) if made.returncode == 0 else "refused"
+    if len(set(results.values())) != 1 or results["bald"].startswith("wrong"):
+        ERRORS.append(f"seed {seed}: {results}")
+    return results["bald"].split(":")[0]
+
+
+def number(n):
+    """An unsigned LEB128 number."""
+    out = []
+    while n >= 128:
+        out, n = [*out, n & 127 | 128], n >> 7
+    return bytes([*out, n])
+
+
+def with_section(data, id_, change):
+    """Replace the contents of a section."""
+    start, end = sections(data)[id_]
+    new = change(data[start:end])
+    head = start
+    while data[head - 1:head] != bytes([id_]) or leb(data, head) != (end - start, start):
+        head -= 1
+    return data[:head] + number(len(new)) + new + data[end:]
+
+
+def damage(work):
+    """Modules that an engine accepts, but that are not what the command says."""
+    source = work / "main.c"
+    source.write_text("""
+void print(int); static int seen[4] = {1, 2}; int one(int x) { return x + 1; } int two(int x) { return x + 2; }
+__attribute__((export_name("start"))) int start(int x) { int (*volatile p)(int) = one; seen[x & 3]++; print(x); return p(x) + two(x) + seen[1]; }
+__attribute__((export_name("other"))) int other(int x) { return x; }
+""")
+    run(CLANG, "--target=wasm32", "-O0", "-c", source, "-o", work / "main.o")
+    args = ["--no-entry", "--allow-undefined", "--max-memory=1048576", work / "main.o"]
+    for name, linker in ALL.items():
+        output = work / f"{name}.wasm"
+        run(linker, *args, "-o", output)
+        if (good := verdict(output, args)) != "right":
+            ERRORS.append(f"{name}: {good}")
+        data = output.read_bytes()
+        start, other = exported(data)["start"], exported(data)["other"]
+
+        def exports(contents):
+            a, b = contents.index(b"\x05start\x00") + 7, contents.index(b"\x05other\x00") + 7
+            return replaced(replaced(contents, a, bytes([other])), b, bytes([start]))
+
+        last = sections(data)[11][1] - 1
+        # What changes, the reason to expect, and the changed module.
+        changes = (
+            ("exchanged exports", "contents differ", with_section(data, 7, exports)),
+            ("another import", "found env.prinz", with_section(data, 2, lambda c: c.replace(b"\x05print", b"\x05prinz"))),
+            ("no export of memory", "is not what the inputs define", with_section(data, 7, lambda c: c.replace(b"\x06memory", b"\x06memorz"))),
+            ("no limit", "wrong limit of memory", with_section(data, 5, lambda c: c[:1] + b"\x00" + number(leb(c, 2)[0]))),
+            ("less memory", "no room for a stack", with_section(data, 5, lambda c: c[:2] + b"\x00" + number(leb(c, leb(c, 2)[1])[0]))),
+            ("other data", "contents differ", replaced(data, last, bytes([data[last] ^ 1]))))
+        for what, why, changed in changes:
+            path = work / "changed.wasm"
+            path.write_bytes(changed)
+            if why not in (found := verdict(path, args)):
+                ERRORS.append(f"{name}, {what}: expected {why}, got {found}")
+    print(f"{len(changes)} changes to each linker's module")
+
+
+def main():
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "damage").mkdir()
+        damage(root / "damage")
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            found = Counter(pool.map(one, ((root, seed) for seed in range(count))))
+    print(f"random links: {dict(found)}")
+    if found["right"] < count // 3:
+        ERRORS.append("too few links succeed")
+    if ERRORS:
+        sys.exit("\n".join(ERRORS))
+
+
+if __name__ == "__main__":
+    main()

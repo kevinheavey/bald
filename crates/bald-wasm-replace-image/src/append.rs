@@ -113,26 +113,33 @@ pub fn table_slot(
     added: &mut Vec<FunctionIndex>,
     index: FunctionIndex,
 ) -> Result<TableSlot, String> {
-    select_slot(image.table.get(&index).copied(), image.elements, image.limits.map(|l| l.1), added, index)
-        .ok_or_else(|| "the table has no one element segment to grow".into())
+    select_slot(
+        image.table.get(&index).copied(),
+        image.elements,
+        (image.table_base, image.limits.map(|l| l.1)),
+        added,
+        index,
+    )
+    .ok_or_else(|| "the table has no one element segment to grow".into())
 }
 
 #[inline(always)]
 fn select_slot(
     existing: Option<TableSlot>,
     elements: Option<(u32, u32)>,
-    minimum: Option<u32>,
+    (table_base, minimum): (u32, Option<u32>),
     added: &mut Vec<FunctionIndex>,
     index: FunctionIndex,
 ) -> Option<TableSlot> {
     if let Some(slot) = existing {
         return Some(slot);
     }
-    // A module with no table gets one, its index 0 null as wasm-ld leaves it.
+    // A module with no table gets one, its slots below `--table-base` null
+    // as wasm-ld leaves them.
     let (base, count) = match (elements, minimum) {
         (Some(elements), _) => elements,
-        (None, None) => (1, 0),
-        (None, Some(min)) if min <= 1 => (1, 0),
+        (None, None) => (table_base, 0),
+        (None, Some(min)) if min <= table_base => (table_base, 0),
         (None, Some(_)) => return None,
     };
     let at = match added.iter().position(|&f| f == index) {
@@ -142,5 +149,5 @@ fn select_slot(
             added.len() - 1
         }
     };
-    Some(TableSlot(base + count + at as u32))
+    Some(TableSlot(base.checked_add(count)?.checked_add(at as u32)?))
 }

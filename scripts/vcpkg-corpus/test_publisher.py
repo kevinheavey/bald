@@ -1,5 +1,6 @@
 """Run with python3 scripts/vcpkg-corpus/test_publisher.py."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -7,6 +8,36 @@ import unittest
 from unittest.mock import patch
 
 import publisher as pub
+
+
+class Copyright(unittest.TestCase):
+    def installed(self, portfile):
+        with tempfile.TemporaryDirectory() as temp:
+            place = Path(temp, "ports", "some")
+            place.mkdir(parents=True)
+            (place / "vcpkg.json").write_text(json.dumps({"name": "some", "version": "1"}))
+            (place / "portfile.cmake").write_text(portfile)
+            (place / "terms").write_text("the terms")
+            return pub.dataset.licences.copyright_text(temp, "some", temp)
+
+    def test_configure_file(self):
+        copy = 'configure_file("${CURRENT_PORT_DIR}/terms" ${CURRENT_PACKAGES_DIR}/share/%s COPYONLY)'
+        self.assertEqual(self.installed(copy % "${PORT}/copyright"), ("the terms", []))
+        self.assertEqual(self.installed(copy % "${PORT}/usage"), (None, ["no copyright text"]))
+
+    def test_unreadable_text(self):
+        dataset = pub.dataset
+        about = dict(version="1", license="MIT", sources=[], problems=[])
+        with (patch.object(dataset.licences, "about", return_value=about),
+              patch.object(dataset.licences, "fetch_sources", return_value={}) as fetch,
+              patch.object(dataset.licences, "copyright_text", return_value=(None, ["no copyright text"])) as text):
+            self.assertIn("no copyright text", dataset.open_port("", "some", None, texts=True)[1])
+            self.assertIsNone(dataset.open_port("", "some", None)[1])
+            fetch.return_value = {"sha": "timed out"}
+            with self.assertRaises(SystemExit):
+                dataset.open_port("", "some", None, texts=True)
+            text.return_value = ("the terms", [])
+            self.assertIsNone(dataset.open_port("", "some", None, texts=True)[1])
 
 
 class Publisher(unittest.TestCase):

@@ -79,6 +79,33 @@ impl DataRoom {
     }
 }
 
+/// The sizes at the start of `dylink.0`: the memory's size and alignment
+/// (a power of two) and the table's, and where the rest of it starts.
+#[derive(Clone, Copy)]
+struct Dylink {
+    sizes: [u32; 4],
+    rest: usize,
+}
+
+impl Dylink {
+    fn read(bytes: &[u8], section: Section) -> Option<Option<Self>> {
+        let (name, mut at) = bald_wasm_room::custom_name(bytes, section)?;
+        if name != b"dylink.0" {
+            return Some(None);
+        }
+        let payload = bytes.get(..section.end)?;
+        let id = *payload.get(at)?;
+        at += 1;
+        let len = usize::try_from(uleb(payload, &mut at)?).ok()?;
+        let rest = at.checked_add(len)?;
+        let mut sizes = [0; 4];
+        for size in &mut sizes {
+            *size = u32_at(payload, &mut at)?;
+        }
+        (id == 1 && at == rest).then_some(Some(Self { sizes, rest }))
+    }
+}
+
 pub struct Image<'a> {
     bytes: &'a [u8],
     pub sections: Vec<Section>,
@@ -105,6 +132,11 @@ pub struct Image<'a> {
     pub memory64: bool,
     /// The one element segment's base and length.
     pub elements: Option<(u32, u32)>,
+    /// The slot a link gives its first table entry (`--table-base`), which
+    /// a module with no entries does not show.
+    pub table_base: u32,
+    /// What the module's `dylink.0` section tells a dynamic loader.
+    dylink: Option<Dylink>,
     /// Globals by name; None for a name several have (one is local to an input).
     pub globals: HashMap<&'a str, Option<u32>>,
     /// Active data segments: address, file offset of their bytes, length.
@@ -199,7 +231,9 @@ impl<'a> Image<'a> {
         self.segments.iter().any(|&(start, _, size)| start < end && address < start.saturating_add(size as u64))
     }
 
-    pub fn read(bytes: &'a [u8]) -> Result<Self, String> {
+    /// `table_base` is the link's `--table-base`.
+    pub fn read(bytes: &'a [u8], table_base: u64) -> Result<Self, String> {
+        let table_base = u32::try_from(table_base).map_err(|_| "the table starts past its largest index")?;
         let sections = bald_wasm_room::sections(bytes).ok_or("the output is not a WebAssembly module")?;
         let mut image = Image {
             bytes,
@@ -217,6 +251,8 @@ impl<'a> Image<'a> {
             limits: None,
             memory64: false,
             elements: None,
+            table_base,
+            dylink: None,
             globals: HashMap::new(),
             segments: Vec::new(),
         };
@@ -224,6 +260,10 @@ impl<'a> Image<'a> {
         for s in image.sections.clone() {
             let payload = &bytes[..s.end];
             let mut at = s.payload;
+            if s.id == 0 {
+                let dylink = Dylink::read(bytes, s).ok_or_else(|| unreadable("custom section"))?;
+                image.dylink = image.dylink.or(dylink);
+            }
             match s.id {
                 1 => {
                     image.types.read(&bytes[s.payload..s.end]).map_err(|_| unreadable("type section"))?;

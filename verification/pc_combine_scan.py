@@ -59,7 +59,17 @@ def representatives(core, checked):
         "641f4d6be3cc2cb9e05d1723e4ead04f21a2462048adf8692a3f3954fd1d2ba3", ids)
 
 
-def dispatch(scan):
+def dispatch(scan, policy, checked):
+    small = body(policy, POLICY + "second_hash_for_small")
+    d = 0 if checked else 2
+    ordered(small, "_7 = Shl(const 1_u64, const 20_i32);", f"_{12-d} = copy (_1.5: usize);",
+            "MulWithOverflow(const 96_u64" if checked else "Mul(const 96_u64",
+            f"Range::<u64> {{ start: move _7, end: move _{10-d} }}", "_5 = &_6;",
+            f"_{14 if checked else 11} = &_2;", "Range::<u64>::contains::<u64>(move _5,",
+            f"switchInt(move _4) -> [0: bb{5-d}, otherwise: bb{4-d}]", f"bb{5-d}: {{",
+            "_0 = const false;", f"goto -> bb{7-d};")
+    pin("87a287cccd11eb1cf36999ea677d099cc362f162eebd40e381c34d86de062d33" if checked else
+        "96fa330564b86f68ca645b2fddc50e9ceafe908509ddf15fbf978c3c0f3a2a07", small)
     call, capacity, sizes, member, sections = [body(scan, n) for n in (
         "scan_merge_sections_dispatch", "validate_merge_id_capacity", "merge_input_bytes",
         "has_extracted_member", "scan_merge_sections")]
@@ -75,9 +85,11 @@ def dispatch(scan):
             "_13 = merge_input_bytes(copy _4, copy _5)", "_14 = MergePolicy::large_shards(copy _12, copy _13)",
             "switchInt(move _14) -> [0: bb8, otherwise: bb10]", "bb8: {", "_15 = has_extracted_member(copy _4, copy _5)",
             "switchInt(move _15) -> [0: bb13, otherwise: bb10]", "bb13: {",
-            "_18 = scan_merge_sections::<16, 17>(copy _1, copy _2, copy _3, copy _4, copy _5, copy _6, const false)",
-            "bb14: {", "_0 = Result::<ScannedSections<'_, 17>, anyhow::Error>::map::<",
-            "(move _18, ScannedSectionsAny::<'_>::Small) -> [return: bb15", "bb15: {", "return;")
+            "_19 = &_13;", "merge_inputs: copy _5, files: copy _4, bytes: move _19",
+            "_21 = MergePolicy::second_hash_for_small::<", ">(copy _12, copy _13, copy _18) -> [return: bb14",
+            "bb14: {", "_20 = scan_merge_sections::<16, 17>(copy _1, copy _2, copy _3, copy _4, copy _5, copy _6, move _21)",
+            "bb15: {", "_0 = Result::<ScannedSections<'_, 17>, anyhow::Error>::map::<",
+            "(move _20, ScannedSectionsAny::<'_>::Small) -> [return: bb16", "bb16: {", "return;")
     ordered(sections, "_9 = PtrMetadata(copy _5);",
             "_8 = MergePolicy::whole_dedup_candidate(const bald_performance_policy::merge::PRODUCTION, move _9)",
             "switchInt(copy _8) -> [0: bb3, otherwise: bb2]", "bb3: {", "_10 = const 0_u64;",
@@ -96,7 +108,7 @@ def dispatch(scan):
             "_31 = ScannedSections::<'_, OFFSETS> { sections: move _32, representatives: move _33, estimates: move _36 };",
             "_0 = Result::<ScannedSections<'_, OFFSETS>, anyhow::Error>::Ok(move _31);", "goto -> bb53;",
             "bb53: {", "goto -> bb54;", "bb54: {", "drop(_18) -> [return: bb55", "bb55: {", "return;")
-    pin("1a4e5eb1bee2beeb2b914854541c49bbab672de568849fcdf2d8502b6fb7846b", call, capacity, sizes, member, sections)
+    pin("9abda65b475b85edf8049c48b3cbe664ba5a9bf6483f351cba15831835564357", call, capacity, sizes, member, sections)
 
 
 def record(dedup):
@@ -162,7 +174,9 @@ def fragments(dedup, checked):
             "_38 = Ge(copy _25, const 65536_usize);")
     # The checked unique_heavy multiplication adds an overflow local.
     d = 0 if checked else 1
-    ordered(named, "_39 = const false;", f"_{44-d} = const false;",
+    ordered(named, "_39 = const false;", f"_{45-d} = copy _39;", f"switchInt(move _{45-d})",
+             f"_{44-d} = const false;",
+            f"_{44-d} = Eq(const SHARDS, const bald_layout_bin_merge_core::SMALL_MERGE_SHARDS);",
             f"_{43-d} = MergePolicy::long_compare(const bald_performance_policy::merge::PRODUCTION, copy _25, move _{44-d})",
             f"_{47-d} = const false;", f"_{52-d} = &_14;", f"_{61-d} = &_19;", f"_{63-d} = &_5;",
             f"result_starts::<OFFSETS>(copy _{60-d}, copy _{62-d})", ">::last(", ">::unwrap(", "hashed_words(", "exact_words(",
@@ -187,8 +201,8 @@ def fragments(dedup, checked):
             "bb44: {", "_64 = move _37;", "_60 = ExactMerge::", "writes: move _64", "_70 = &mut _60;",
             "merge_shard::<ExactMerge<'_, '_>, OFFSETS>(copy _2, copy _40, copy _66, copy _68, copy _70)",
             "_46 = move (_60.3:", "_73 = move _46;", "_0 = ShardDedup::", "writes: move _73")
-    pin("06d416035c413402fd6ea1e876337b7fd60468efd75e78e3a8279cf091e2f3ca" if checked else
-        "885070f13a3f7bb9f81dc2b966c61d8233b8be2ab0afa29c674faea60fe56ada", frags, tables, named, worker)
+    pin("96760161f3dd37a28afc2d7f4e071b24a24fdc01f826ffcc4bc4e295fa59c320" if checked else
+        "c2d920f8f1807dd511250d93a67a854a63a4062e8c46da8f261b191bd510f48d", frags, tables, named, worker)
 
 
 READ_ALL = "<impl at crates/bald-layout-bin-merge-names/src/lib.rs:216:1: 216:34>::read_all"
@@ -248,7 +262,7 @@ def shards(shard, checked):
 def translate(scan, dedup, policy, checked, core, shard, names):
     production(policy)
     representatives(core, checked)
-    dispatch(scan)
+    dispatch(scan, policy, checked)
     record(dedup)
     limits(policy, core, checked)
     fragments(dedup, checked)
@@ -368,6 +382,9 @@ def controls(scan, dedup, policy, checked, core, shard, names):
             return
         raise ValueError(f"accepted PcCombine scan mutation: {new}")
 
+    reject(2, POLICY + "second_hash_for_small", "Shl(const 1_u64,", "Shl(const 0_u64,")
+    reject(2, POLICY + "second_hash_for_small", "_0 = const false;", "_0 = const true;")
+    reject(1, "dedup_named", "Eq(const SHARDS,", "Ne(const SHARDS,")
     dispatch_name = "scan_merge_sections_dispatch"
     reject(2, "PRODUCTION", "_1 = Shl(const 8_u64,", "_1 = Shl(const 0_u64,")
     reject(2, POLICY + "large_shards", "Ge(copy _2,", "Lt(copy _2,")
@@ -375,8 +392,8 @@ def controls(scan, dedup, policy, checked, core, shard, names):
     reject(0, "validate_merge_id_capacity", "Gt(copy _1,", "Lt(copy _1,")
     reject(0, dispatch_name, "merge_input_bytes(copy _4, copy _5)", "merge_input_bytes(copy _4, copy _4)")
     reject(0, dispatch_name, "0: bb13, otherwise: bb10", "0: bb10, otherwise: bb13")
-    reject(0, dispatch_name, "copy _6, const false)", "copy _6, const true)")
-    reject(0, dispatch_name, "move _18, ScannedSectionsAny::<'_>::Small", "move _18, ScannedSectionsAny::<'_>::Large")
+    reject(0, dispatch_name, "copy _6, move _21)", "copy _6, const true)")
+    reject(0, dispatch_name, "move _20, ScannedSectionsAny::<'_>::Small", "move _20, ScannedSectionsAny::<'_>::Large")
     reject(0, "scan_merge_sections", "0: bb12, otherwise: bb22", "0: bb22, otherwise: bb12")
     reject(4, IDS, "start: const 1_u64", "start: const 0_u64")
     reject(1, "record_and_strip", "hashed2: move _13", "hashed2: const false")

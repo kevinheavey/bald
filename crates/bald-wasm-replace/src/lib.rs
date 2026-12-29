@@ -61,9 +61,7 @@ impl Resolver<'_, '_> {
     fn table_slot(&mut self, index: FunctionIndex) -> Result<TableSlot, String> {
         bald_wasm_replace_image::append::table_slot(self.image, &mut self.new_table, index)
     }
-}
 
-impl Resolver<'_, '_> {
     /// The output value of relocation `r` in `placing`, or why there is none.
     fn value(&mut self, oi: usize, placing: &Placing<'_>, r: &Reloc) -> Result<u64, String> {
         let object = &placing.object;

@@ -169,6 +169,9 @@ more things keep a catalog short:
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
   other.
+- A run stops at the first failure. With `--keep-going`, as in CI, it checks everything else
+  too, prints each error once, and ends with a line `Failed:` for each, with
+  the crates and edits that could not be checked because of it.
 
 With `AENEAS_CARGO_TARGET_DIR` set, runs share what Cargo compiled. A crate under
 mutation gets the version suffix `+edited`, so that no later run takes it for
@@ -2213,6 +2216,14 @@ A test marked `known-failure` must still be rejected.
   A `fold` over `filter_map` and similar adapters stays a call if the adapter's closure calls a function that takes borrows of any lifetime
   (`fold_higher_ranked.rs`): Charon's library shifts too many regions there (`shift_subst` in `Substitute.ml`). `--cli` found this in `warning_controls`;
   no entry of the catalogs has such a `fold`, so run `--cli` for every pin.
+- **`vec![a, b]` in optimized MIR** (`vec_macro_optimized.rs`; since 92fc2af1). In a dependency, this allocates an uninitialized box, writes the array into it and
+  moves the box. The fork turns it back into `Box::new` of the array, if the box has no other use. The box is allocated a little later, which nobody can see, since
+  a failed allocation isn't modeled.
+- **Literals that a function stores** (`static_borrows_in_structs.rs`; since 92fc2af1), as in `Section { name: b".text" }` or `names.push(b"a")`. Rust keeps such literals for the
+  whole program. The fork now knows this too if they leave the function in a structure or through a mutable borrow, and not only if it returns them directly.
+- **Translation in parallel** (since 92fc2af1). Without `-sequential` Aeneas translates several functions at once. Two of them could compute the same shared value at
+  the same moment, and Aeneas then ended with `CamlinternalLazy.Undefined`, in 3 of about 1,200 runs of `replaced_borrows.rs` (with a delay of 50 ms in the computation, in 36 of 40, and in none after the fix). It now computes these values when
+  it starts. The scripts for Bald's proofs use `-sequential`, so this only stopped the fork's own tests.
 - **Undone expansions and entries of maps** (`copies_of_shared_borrows.rs`, `entries_of_borrowed_keys.rs`). At a join, the fork drops loans of shared borrows
   that nothing borrows any more. A shared borrow gives nothing back, so no value depends on such a loan. In a type with several lifetimes, only the lifetimes of the
   dropped loan have to be shared.

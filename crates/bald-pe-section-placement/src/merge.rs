@@ -9,6 +9,7 @@ use bald_pe_section_plan::{
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
+use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 
 /// Merge sections as the rules say. Where each section went, by the one it
@@ -95,6 +96,7 @@ pub(super) fn apply<'a>(
             }
         }
     }
+    let ends = chain_ends(&rules)?;
     if defaults != DefaultMerges::None {
         // These standard outputs have canonical permissions even if their
         // only contents arrive through a default merge. Follow user chains
@@ -103,24 +105,12 @@ pub(super) fn apply<'a>(
         // new section gives it its permissions: a writable one, such as
         // `.data`, must not lose them to `.rdata`.
         for (name, chars) in [(b".data".as_slice(), 0xc000_0040), (b".rdata", 0x4000_0040)] {
-            let mut target = name;
-            let mut steps = 0;
-            while let Some(&next) = rules.get(target) {
-                if next == target {
-                    break;
-                }
-                steps += 1;
-                ensure!(steps <= rules.len(), "cyclic /MERGE directives");
-                target = next;
-            }
+            let target = ends.get(name).map_or(name, |&(end, _)| end);
             if !plan.out_index.contains_key(target) {
                 let id = OutputSectionId::from_usize_unchecked(plan.outsecs.len());
+                let live = std::cell::OnceCell::new();
                 let first = rules.keys().find_map(|&from| {
-                    let mut end = from;
-                    for _ in 0..rules.len() {
-                        let Some(&next) = rules.get(end).filter(|&&next| next != end) else { break };
-                        end = next;
-                    }
+                    let end = ends.get(from).map_or(from, |&(end, _)| end);
                     Some(match from {
                         _ if end != target || from == b".bss" => return None,
                         b".data" => 0xc000_0040,
@@ -128,7 +118,12 @@ pub(super) fn apply<'a>(
                         _ => {
                             let &id = plan.out_index.get(from)?;
                             // Unless nothing of it is live.
-                            plan.contribution_order.iter().find(|contribution| contribution.1 == id)?;
+                            let live = live.get_or_init(|| {
+                                let mut live = vec![false; plan.outsecs.len()];
+                                plan.contribution_order.iter().for_each(|&(_, out, _)| live[out.index()] = true);
+                                live
+                            });
+                            live[id.index()].then_some(())?;
                             plan.outsecs[id.index()].chars
                         }
                     })
@@ -147,15 +142,7 @@ pub(super) fn apply<'a>(
         if from == to {
             continue;
         }
-        let mut target = to;
-        let mut late = directory(from) || directory(to);
-        let mut steps = 0;
-        while let Some(&next) = rules.get(target) {
-            steps += 1;
-            ensure!(steps <= rules.len(), "cyclic /MERGE directives");
-            late |= directory(next);
-            target = next;
-        }
+        let (target, late) = ends[from];
         // LLD keeps process-private zero storage out of shared data.
         if defaults != DefaultMerges::None && from == b".bss" {
             let permissions = attributes
@@ -261,6 +248,36 @@ pub(super) fn apply<'a>(
     Ok(Some(moved.into_iter().map(|(destination, _)| destination).collect()))
 }
 
+type ChainEnds<'a> = FxHashMap<&'a [u8], (&'a [u8], bool)>;
+
+/// Where each rule's chain ends, and whether a directory section is on it.
+/// Rules that send a section to itself are left out, though a chain that
+/// reaches one is a cycle. Each rule is followed once, however long the chains.
+fn chain_ends<'a>(rules: &BTreeMap<&'a [u8], &'a [u8]>) -> Result<ChainEnds<'a>> {
+    let mut ends = FxHashMap::default();
+    let mut chain = Vec::new();
+    for (&from, &to) in rules {
+        if from == to || ends.contains_key(from) {
+            continue;
+        }
+        let mut at = from;
+        let (end, mut late) = loop {
+            if let Some(&known) = ends.get(at) {
+                break known;
+            }
+            let Some(&next) = rules.get(at) else { break (at, directory(at)) };
+            ensure!(chain.len() < rules.len(), "cyclic /MERGE directives");
+            chain.push(at);
+            at = next;
+        };
+        while let Some(name) = chain.pop() {
+            late |= directory(name);
+            ends.insert(name, (end, late));
+        }
+    }
+    Ok(ends)
+}
+
 /// `contributions` in their merged sections, which `moved` has by the ones
 /// they were in: what a section had itself comes first, then what merged into
 /// it, a section after another by `ranks`.
@@ -332,4 +349,32 @@ fn directory(name: &[u8]) -> bool {
             | b".00cfg"
             | b".CRT"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chains_end_together_and_find_directories_and_cycles() {
+        let ends = |rules: &[(&'static str, &'static str)]| {
+            chain_ends(&rules.iter().map(|&(from, to)| (from.as_bytes(), to.as_bytes())).collect())
+        };
+        let found = ends(&[(".a", ".b"), (".b", ".tls"), (".tls", ".c"), (".d", ".c"), (".e", ".e")]).unwrap();
+        for (name, late) in [(".a", true), (".b", true), (".tls", true), (".d", false)] {
+            assert_eq!(found[name.as_bytes()], (b".c".as_slice(), late), "{name}");
+        }
+        assert_eq!(found.len(), 4);
+        for cycle in [&[(".a", ".b"), (".b", ".a")][..], &[(".a", ".b"), (".b", ".b")], &[(".x", ".a"), (".a", ".a")]] {
+            assert!(ends(cycle).is_err());
+        }
+    }
+
+    #[test]
+    fn long_chains_are_followed_once() {
+        let names: Vec<Vec<u8>> = (0..200_000).map(|i| format!(".s{i}").into_bytes()).collect();
+        let rules = names.windows(2).map(|pair| (pair[0].as_slice(), pair[1].as_slice())).collect();
+        let last = names.last().unwrap().as_slice();
+        assert!(chain_ends(&rules).unwrap().values().all(|&end| end == (last, false)));
+    }
 }

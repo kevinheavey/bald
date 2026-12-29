@@ -3335,6 +3335,25 @@ fn re_places_keep_new_data_below_data_end() {
     }
 }
 
+/// An edit that drops a thread-local variable drops its export as well, and
+/// a link that names it with `--export` fails.
+#[test]
+fn a_dropped_thread_local_is_no_longer_exported() {
+    let unit = |more: &str| {
+        format!(
+            ".globl run\n.type run,@function\n.section .text.run,\"\",@\nrun:\n.functype run () -> (i32)\n\
+             i32.const 3\nend_function\n.export_name run, run\n\
+             .section .custom_section.target_features,\"\",@\n.int8 2\n.int8 43\n.int8 7\n.ascii \"atomics\"\n\
+             .int8 43\n.int8 11\n.ascii \"bulk-memory\"\n{more}"
+        )
+    };
+    let variable = unit(".globl t\n.type t,@object\n.section .tdata.t,\"T\",@\n.p2align 2\nt:\n.int32 5\n.size t, 4\n");
+    let other = "int other(void) { return 1; }";
+    for flag in ["--export-all", "--export-dynamic", "--export-if-defined=t", "--export=t"] {
+        relinks_as_scratch(&[flag], &[("a", other, other), ("b", &variable, &unit(""))], &[]);
+    }
+}
+
 /// A re-place that comes to use an archive member the link left out
 /// must export what `--export-all` or `--export-dynamic` exports from it,
 /// as a scratch link does, or link in full.

@@ -6,7 +6,7 @@ use bald_script_sections::{Command, SecCommand, Sections};
 use rustc_hash::FxHashMap;
 
 // Only value arithmetic is independent of document position. DEFINED, dot,
-// PROVIDE, section queries and reassignment histories keep their original order.
+// section queries and reassignment histories keep their original order.
 #[expect(clippy::wildcard_enum_match_arm)]
 fn independent(expr: &Expr) -> bool {
     match expr {
@@ -24,7 +24,9 @@ fn independent(expr: &Expr) -> bool {
 fn assignment<'a>(sections: &'a Sections, event: &Event) -> Option<&'a Assign> {
     match event {
         Event::Command(index) => match &sections.commands()[*index] {
-            Command::Assign(a) if !a.is_dot() && !a.provide => Some(a),
+            // Whether a PROVIDE applies is settled before the walk, except beside
+            // the GNU default script, whose own bounds can stand for its name.
+            Command::Assign(a) if !a.is_dot() && !(a.provide && sections.default_precedes) => Some(a),
             Command::Assign(_) | Command::Output(_) | Command::Discard(_) | Command::Assert(..) => None,
         },
         Event::Section { .. } => None,
@@ -196,6 +198,36 @@ mod tests {
                     "{name}, lld={lld}, positional={positional}, shared={shared}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn provided_chains_run_from_their_ends_unless_a_default_script_precedes() {
+        for default_precedes in [false, true] {
+            let commands = [("a", Expr::Sym("b".into())), ("b", Expr::Sym("c".into())), ("c", Expr::Num(7))]
+                .into_iter()
+                .enumerate()
+                .map(|(id, (name, expr))| {
+                    Command::Assign(Assign {
+                        wrapped_name: None,
+                        id: AssignId::from_u32(id as u32),
+                        name: name.into(),
+                        expr,
+                        provide: true,
+                        hidden: false,
+                        overlay_boundary: false,
+                    })
+                })
+                .collect();
+            let mut script = Sections::from_parsed(commands, vec![], vec![], vec![], vec![], vec![]);
+            script.default_precedes = default_precedes;
+            let mut events = [0, 1, 2].map(Event::Command);
+            super::order(&script, &mut events);
+            let order = events.map(|event| match event {
+                Event::Command(index) => index,
+                Event::Section { .. } => unreachable!(),
+            });
+            assert_eq!(order, if default_precedes { [0, 1, 2] } else { [2, 1, 0] });
         }
     }
 

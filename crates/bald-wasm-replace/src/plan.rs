@@ -33,7 +33,7 @@ pub fn plan<'a>(
     inputs: &[(String, &'a [u8])],
     pull_from: &dyn bald_wasm_replace_selection::Inputs<'a>,
 ) -> Result<Plan, String> {
-    let image = Image::read(bytes)?;
+    let image = Image::read(bytes, opts.module.table_base)?;
     let old = Old::of(state, replaced, &image);
     let mut placings = Vec::new();
     for (path, data) in inputs {
@@ -417,7 +417,8 @@ pub fn plan<'a>(
     let code = |f: fn(&Object) -> bool| placings.iter().any(|p| p.want.0.contains(&true) && f(&p.object));
     let uses = (code(|o| o.code_ref_funcs), code(|o| !o.tables.is_empty()));
     bald_wasm_replace_check::one_table(image.elements.is_none() && (uses.1 || !prefix.2.is_empty()), &state.objects)?;
-    bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, uses, &wrappers, &mut writes)?;
+    let alignment = placings.iter().map(|p| bald_wasm_replace_check::alignment(&p.object, &p.segments)).max();
+    bald_wasm_replace_image::edit::prefix(&image, bytes, prefix, uses, &wrappers, alignment.unwrap_or(0), &mut writes)?;
     let mut state = updated(state, replaced, &placings, inputs, customs, &resolver);
     (state.memory, state.witnesses) = (memory, Some(witnesses));
     // Bodies of a member a full link would leave out may stay, but it does

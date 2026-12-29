@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-symbol-pattern.workspace = true
 bald-par.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

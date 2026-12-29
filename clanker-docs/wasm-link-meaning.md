@@ -3,7 +3,7 @@
 `WasmLinkMeaning*` under `verification/` states what a finished module has to
 keep of the files it was linked from. A proved checker decides it for any
 linker's output. This is for the Lean WebAssembly linker to prove about its own
-output, and it already checks LLD and Bald.
+output, and it already checks LLD and Bald. [The claim about whole links](wasm-link-claim.md) builds on it.
 
 ## Run it
 

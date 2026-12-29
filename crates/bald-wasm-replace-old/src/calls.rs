@@ -97,7 +97,7 @@ fn generated_dispatcher_reapplies_the_import_prefix_once() {
     section(&mut bytes, 2, &[1, 1, b'm', 1, b'f', 0, 0]);
     section(&mut bytes, 3, &[2, 0, 0]);
     section(&mut bytes, 10, &[2, 4, 0, 0x10, 2, 0x0b, 2, 0, 0x0b]);
-    let image = Image::read(&bytes).unwrap();
+    let image = Image::read(&bytes, 1).unwrap();
     let moved = [(FunctionIndex(2), BodyIndex(3))].into_iter().collect();
     let mut writes = vec![];
     patch(&image, &bytes, &State::default(), &moved, &mut writes, |target| {

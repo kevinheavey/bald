@@ -4,7 +4,6 @@
 0 --basic-block-sections
 0 --be32
 0 --bp-compression-sort
-0 --bp-compression-sort-section
 0 --bp-startup-sort
 0 --bss-plt
 0 --compression-sort
@@ -140,7 +139,7 @@
 0 -basic-block-sections
 0 -be32
 0 -bp-compression-sort
-0 -bp-compression-sort-section
+1 -bp-compression-sort-section
 0 -bp-compression-sort-startup-functions
 0 -bp-startup-sort
 0 -branch-to-branch
@@ -154,6 +153,8 @@
 0 -cmse-implib
 0 -color-diagnostics
 1 -compress-sections
+0 -compression-sort
+0 -compression-sort-startup-functions
 0 -cs-profile-generate
 0 -cs-profile-path
 0 -ctors-in-init-array
@@ -197,6 +198,7 @@
 0 -incremental-
 0 -inline-optimize
 1 -irpgo-profile
+0 -irpgo-profile-sort
 0 -keep-files-mapped
 0 -keep-icf-stabs
 0 -keep-memory
@@ -241,6 +243,7 @@
 0 -no-call-graph-profile-sort
 0 -no-check-dynamic-relocations
 0 -no-color-diagnostics
+0 -no-compression-sort-startup-functions
 0 -no-cref
 0 -no-debug-names
 0 -no-deduplicate-strings
@@ -289,6 +292,7 @@
 0 -no-save-restore-funcs
 0 -no-separate-cstring-literal-sections
 0 -no-stub-group-multi
+0 -no-tail-merge-strings
 0 -no-text-reorder
 0 -no-threads
 0 -no-tls-get-addr-optimize
@@ -361,6 +365,7 @@
 0 -strip-lto-sections
 0 -stub-group-multi
 1 -symbol-ordering-file
+0 -tail-merge-strings
 0 -text-reorder
 1 -thinlto-cache-dir
 1 -thinlto-cache-policy

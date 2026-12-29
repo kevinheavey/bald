@@ -2,6 +2,7 @@ use bald_symbol_pattern::Pattern;
 use bald_symbol_pattern::set::StarSet;
 
 pub mod any;
+mod index;
 use any::AnyPattern;
 
 /// Negative filter for anchored wildcard prefixes. Hash collisions only
@@ -67,6 +68,7 @@ impl Wildcards {
         if accelerate
             && self.can_pack
             && let Some(many) = &self.many
+            && many.others().len() <= SHARED
             && let Some(set) = self.star_set.get_or_init(|| StarSet::new(many.others()))
         {
             return (many.matches_affix(name) || set.matches(name), self.star);
@@ -93,6 +95,10 @@ impl Wildcards {
 fn pair(first: u8, second: u8) -> usize {
     ((first as usize).wrapping_mul(33) ^ second as usize) & 255
 }
+
+/// The most patterns that share a packed search, which tries those it does
+/// not hold one by one. Longer lists have an index of all their patterns.
+const SHARED: usize = 64;
 
 #[cfg(test)]
 mod tests;

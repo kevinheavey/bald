@@ -81,4 +81,14 @@ fn an_ignored_why_live_leaves_relinks_incremental() {
     t.cc_for("arm64-apple-macos11", "edit.s", ".text\n.globl _target\n_target: nop\nret\n");
     let edited = crate::link_edit(&t, &mut command(&t, "arm64", &why), false);
     assert!(edited.contains("patch-link"), "{edited}");
+    // Coalesced weak copies give the full link no report either, which a
+    // null link would not repeat.
+    let weak = ".globl _target\n.weak_definition _target\n_target: ret\n";
+    for file in ["fixed.s", "edit.s"] {
+        let entry = if file == "fixed.s" { ".globl _entry\n_entry: b _target\n" } else { "" };
+        t.cc_for("arm64-apple-macos11", file, &format!(".text\n{entry}{weak}.subsections_via_symbols\n"));
+    }
+    let coalesced = crate::link_edit(&t, &mut command(&t, "arm64", &why), false);
+    assert!(coalesced.contains("-why_live has no effect without -dead_strip"), "{coalesced}");
+    assert!(!coalesced.contains("_entry from"), "{coalesced}");
 }

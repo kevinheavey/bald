@@ -65,8 +65,8 @@ def verify(fork, front, read, work):
         here.mkdir()
         parse = "bald_args_parser::parse_options"
         control(mode, here, "args-parser", "crate::last_wins_grammar", [
-            ("parse", parse), ("grammarGnu", parse + "::{promoted_const#29}"),
-            ("searchEarly", parse + "::{promoted_const#30}")])
+            ("parse", parse), ("grammarGnu", parse + "::{promoted_const#30}"),
+            ("searchEarly", parse + "::{promoted_const#31}")])
         control(mode, here, "args-pe-gnu", "crate::switch::before_ambiguous", [
             ("ambig", "bald_args_pe_gnu::switch::before_ambiguous")])
         elf = read / "elf"

@@ -5775,6 +5775,7 @@ dependencies = [
  "bald-elf-replace-imports",
  "bald-elf-replace-inputs",
  "bald-elf-replace-object",
+ "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-par",
  "rustc-hash",
@@ -8585,6 +8586,7 @@ dependencies = [
  "bald-layout-script-output",
  "bald-layout-script-pass",
  "bald-layout-script-phdr",
+ "bald-layout-script-replay",
  "bald-layout-script-segments",
  "bald-layout-script-state",
  "bald-layout-script-types",
@@ -26151,6 +26153,7 @@ dependencies = [
  "bald-gnu-default-order",
  "bald-input-origin",
  "bald-layout-default-names",
+ "bald-script-file-match",
  "bald-script-linker-made",
  "bald-script-parse",
  "bald-script-sections",
@@ -27962,6 +27965,7 @@ version = "2.2.0"
 dependencies = [
  "bald-par",
  "bald-symbol-pattern",
+ "rustc-hash",
 ]
 
 [[package]]

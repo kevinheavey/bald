@@ -340,6 +340,13 @@ pub fn one_table(needs: bool, objects: &[bald_wasm_replace_state::Object]) -> Re
     Ok(())
 }
 
+/// The largest alignment, as a power of two, of the data of `object` that
+/// `segments` places.
+pub fn alignment(object: &Object<'_>, segments: &[Option<indices::SegmentPlacement>]) -> u32 {
+    let placed = object.data.iter().zip(segments).filter(|(_, at)| at.is_some());
+    placed.map(|(chunk, _)| chunk.alignment()).max().unwrap_or(0)
+}
+
 /// Whether a patch can place `object`'s data.
 pub fn placeable_data(object: &Object<'_>, opts: &bald_wasm_options::Options) -> Result<(), String> {
     if object.data_passive.iter().any(|&p| p) || object.data.iter().any(|d| d.tls) {

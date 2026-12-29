@@ -1359,6 +1359,7 @@ def main():
                         help="only compile the modules of verification/ that the proofs of all catalogs import")
     parser.add_argument("--check", action="store_true", help="validate the catalogs (all without --format) and run no tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
+    parser.add_argument("--keep-going", action="store_true", help="after a failure, check the other crates and edits as well")
     parser.add_argument("--partly", action="store_true",
                         help="also list the audited theorems about functions that can reach a model that always fails")
     parser.add_argument("--graph", type=Path, metavar="DIR",
@@ -1458,6 +1459,22 @@ def main():
         shared = Shared(out, crates)
         if args.keep:
             shared.compiled = set(crates)
+        # What failed: each error once, with the crates and edits that it stopped.
+        failures, noting = {}, threading.Lock()
+
+        def settle(label, job):
+            """The result of a job. With --keep-going, a failure is only noted."""
+            try:
+                return job.result()
+            except ValueError as error:
+                if not args.keep_going:
+                    raise
+                # Jobs that wait for a failed one, in either mode, end with the very same error.
+                with noting:
+                    if id(error) not in failures:
+                        print(error, file=sys.stderr, flush=True)
+                    failures.setdefault(id(error), (error, {}))[1][label] = None
+
         first = PARALLEL * any(crate.get("parallel") for crate in selected.values())
         first += [TYPES] * any(crate.get("shared") for crate in selected.values())
 
@@ -1465,8 +1482,8 @@ def main():
             mode, proofs, edits = Mode(checks, found, out, reference, shared, home), [], []
 
             def independent():
-                return [workers.submit(mode.prove, out, crate, [
-                    module for module in crate["modules"] if not shared.reads_code(module)]) for crate in selected.values()]
+                return [(name, workers.submit(mode.prove, out, crate, [
+                    module for module in crate["modules"] if not shared.reads_code(module)])) for name, crate in selected.items()]
 
             # A large catalog can fill the pool with proofs waiting for references.
             # Queue a translation first while they build.
@@ -1476,30 +1493,50 @@ def main():
             for name, crate in selected.items():
                 cases = [row for row in rows if row["crate"] == name]
                 edited = not args.clean_only and name in wanted
-                proofs.append(mode.baseline(name, crate, cases, edited, workers))
+                proofs.append((name, attempt_job(mode.baseline, name, crate, cases, edited, workers)))
+                # Edits need the command that compiled the crate as shipped.
+                if name not in mode.commands:
+                    mode.clean[name] = proofs[-1][1]
+                    edited = False
                 if defer:
                     proofs += independent()
                     defer = False
                 if edited:
                     # After an edit in a dependency, Cargo leaves the edited one compiled.
-                    edits += [mode.mutate(name, crate, row, workers) for row in sorted(cases, key=lambda row: ":" in row["file"])]
+                    edits += [(f"{name} {row['case']}", attempt_job(mode.mutate, name, crate, row, workers))
+                              for row in sorted(cases, key=lambda row: ":" in row["file"])]
                 # Stop early after a failure.
-                for job in proofs + edits:
+                for label, job in proofs + edits:
                     if job.done():
-                        job.result()
+                        settle(label, job)
             if shared.build:
                 finish(proofs + edits)
             else:
-                for job in proofs:
-                    job.result()
-            for job in edits:
-                job.result().result()
+                for label, job in proofs:
+                    settle(label, job)
+            for label, job in edits:
+                if verdict := settle(label, job):
+                    settle(label, verdict)
+
+        def attempt_job(step, *arguments):
+            """The job that `step` submits, or a failed one if it fails before that."""
+            try:
+                return step(*arguments)
+            except ValueError as error:
+                if not args.keep_going:
+                    raise
+                failed = Future()
+                failed.set_exception(error)
+                return failed
 
         def finish(jobs):
-            # An earlier job could be blocked on imports when a later one fails.
-            done, _ = wait(jobs, return_when=FIRST_EXCEPTION)
-            for job in done:
-                job.result()
+            while jobs:
+                # An earlier job could be blocked on imports when a later one fails.
+                done, _ = wait([job for _, job in jobs], return_when=FIRST_EXCEPTION)
+                for label, job in jobs:
+                    if job in done:
+                        settle(label, job)
+                jobs = [(label, job) for label, job in jobs if job not in done]
 
         with ThreadPoolExecutor(max_workers=32) as workers, ThreadPoolExecutor(max_workers=2) as pool:
             try:
@@ -1508,7 +1545,7 @@ def main():
                         Mode(True, found, out / "parallel", reference, shared, home).prove(out, {"uses": []}, first)
                     jobs = [pool.submit(check, checks, workers) for checks in ((True,) if args.graph else (True, False))]
                     if shared.build:
-                        finish(jobs)
+                        finish([("", job) for job in jobs])
             except ValueError as error:
                 print(error, file=sys.stderr)
                 return True
@@ -1521,7 +1558,9 @@ def main():
             if not isinstance(error, ValueError):
                 raise error
             print(error, file=sys.stderr)
-        return any(job.exception() for job in jobs)
+        for _, (label, *stopped) in failures.values():
+            print(f"Failed: {label}" + (f". So these were not checked: {', '.join(stopped)}" if stopped else ""), file=sys.stderr)
+        return bool(failures) or any(job.exception() for job in jobs)
 
     if args.keep:
         args.keep.mkdir(parents=True)

@@ -515,3 +515,35 @@ fn members_that_only_refer_to_each_other_take_their_initializers_along() {
         assert!(log.contains(expected), "{case}: {log}");
     }
 }
+
+/// `--undefined-glob` keeps each definition it matches from section garbage
+/// collection, one that an edit adds too.
+#[test]
+fn new_matches_of_an_undefined_glob_are_kept() {
+    let Some(t) = P::with_extra_tools(&[]) else { return };
+    let gnu = |name: &str, source: &str| t.cc_target("x86_64-w64-windows-gnu", name, source);
+    gnu("entry.s", ".text\n.globl entry\nentry: call f\nret\n");
+    let function = |name: &str, word: &str| {
+        format!(".section .text${name},\"xr\",one_only,{name}\n.globl {name}\n{name}: mov ${word},%eax\nret\n")
+    };
+    let link = |out: &str, cache: &str| {
+        let output = Command::new(bald_executable())
+            .current_dir(t.path(""))
+            .args(["-flavor", "ld.lld", "--no-fork", "--stats", "--incremental", "-m", "i386pep"])
+            .args(["--gc-sections", "--undefined-glob=keep_*", "-e", "entry", "-o", out, "entry.obj", "edit.obj"])
+            .env("BALD_CACHE", if cache == "0" { "0".into() } else { t.path(cache) })
+            .checked_output();
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let first = function("f", "0x11111111") + &function("keep_a", "0x22222222");
+    gnu("edit.s", &first);
+    link("app.exe", "cache");
+    gnu("edit.s", &(first + &function("keep_b", "0x33333333") + &function("drop", "0x44444444")));
+    let log = link("app.exe", "cache");
+    link("fresh.exe", "0");
+    for out in ["app.exe", "fresh.exe"] {
+        let image = std::fs::read(t.path(out)).unwrap();
+        let has = |byte: u8| image.windows(4).any(|word| word == [byte; 4]);
+        assert_eq!([0x22, 0x33, 0x44].map(has), [true, true, false], "{out}: {log}");
+    }
+}

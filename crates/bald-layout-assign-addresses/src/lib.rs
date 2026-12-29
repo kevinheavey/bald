@@ -84,7 +84,7 @@ pub fn assign_addresses(
     let inputs = AddressInputs { script: overwrite.as_ref().or(inputs.script), ..inputs };
     // A GNU INSERT script discards linker-made tables as a full script does.
     if let Some(script) = inputs.script.filter(|script| !script.lld && script.insert().is_some()) {
-        bald_layout_script_pass::check_discarded_plt(script, outsecs)?;
+        bald_layout_script_replay::validation::check_discarded_plt(script, outsecs)?;
     }
     if script_plan.is_none()
         && let Some(script) = inputs.script

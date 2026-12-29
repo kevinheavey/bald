@@ -993,3 +993,53 @@ fn a_comdat_copy_left_by_another_edited_object_runs_its_initializer() {
         }
     }
 }
+
+/// A first table starts at `--table-base`: the slots below it are not the
+/// module's. A module for a dynamic loader starts with `dylink.0`, before
+/// any section a patch makes, and tells the loader of the table and of the
+/// alignment its data needs.
+#[test]
+fn a_patch_describes_its_table_and_data_as_a_full_link_does() {
+    if !tools() {
+        return;
+    }
+    let source = |pointer: &str, align: u32| {
+        format!(
+            ".globl three\n.type three,@function\n.section .text.three,\"\",@\nthree:\n.functype three () -> (i32)\n\
+             i32.const 3\nend_function\n.globl val\n.type val,@function\n.section .text.val,\"\",@\nval:\n\
+             .functype val () -> (i32)\ni32.const 0\ni32.load f\nend_function\n.export_name val, val\n\
+             .globl f\n.type f,@object\n.section .data.f,\"\",@\n.p2align 2\nf:\n.int32 {pointer}\n.size f, 4\n\
+             .globl more\n.export_name more, more\n.type more,@function\n.section .text.more,\"\",@\nmore:\n\
+             .functype more () -> (i32)\ni32.const 0\ni32.load g{align}\ni32.const {align}\ni32.add\nend_function\n\
+             .type g{align},@object\n.section .data.g{align},\"\",@\n.p2align {align}\ng{align}:\n.int32 9\n\
+             .size g{align}, 4\n"
+        )
+    };
+    let dynamic = "--unresolved-symbols=import-dynamic";
+    for options in [&["--table-base=5"][..], &["--table-base=100"], &[dynamic], &[dynamic, "--table-base=5"]] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        std::fs::create_dir(dir.join("scratch")).unwrap();
+        let args = [&["--no-entry", "a.rcgu.o"], options].concat();
+        for (pointer, align) in [("0", 2), ("three", 2), ("three", 6)] {
+            compile(dir, "a.rcgu", &source(pointer, align));
+            let relink = link(dir, "out.wasm", &args);
+            let scratch = link(dir, "scratch/out.wasm", &args);
+            let log = String::from_utf8_lossy(&relink.stderr).into_owned();
+            assert!(relink.status.success() && scratch.status.success(), "{log}");
+            assert_eq!(pointer != "0", log.contains("replace-link:"), "{options:?} {pointer} {align}: {log}");
+            let section = |name: &str, id: u8| {
+                let parts = bald_test_support_wasm_objects::parts(&dir.join(name));
+                parts.into_iter().find(|part| part.0 == id).map(|part| part.1)
+            };
+            let (out, full) = ("out.wasm", "scratch/out.wasm");
+            assert_eq!(section(out, 4), section(full, 4), "{options:?} {pointer}: tables");
+            // (The function's index may differ.)
+            let base = |name: &str| section(name, 9).map(|elements| elements[..elements.len() - 1].to_vec());
+            assert_eq!(base(out), base(full), "{options:?} {pointer}: elements");
+            let dylink = |name: &str| custom_section(&std::fs::read(dir.join(name)).unwrap(), "dylink.0");
+            assert_eq!(dylink(out), dylink(full), "{options:?} {pointer} {align}: dylink.0");
+            assert_eq!(run(&dir.join(out)), run(&dir.join(full)), "{options:?} {pointer} {align}");
+        }
+    }
+}

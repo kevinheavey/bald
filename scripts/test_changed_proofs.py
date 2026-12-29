@@ -191,6 +191,17 @@ enum Other {
         self.assertNotIn("LinkReferenceEquivalence", found)
         self.assertEqual(script.dependents({"scripts/changed-proofs.py"}, script.modules()), [])
 
+    def test_python_suites(self):
+        """A script that proves code outside the catalogs may name the crates only in its Python script."""
+        script = load()
+        suites = {command.split()[0]: (read, files) for command, read, files in script.suites(script.modules(), script.dependencies())
+                  if command.endswith("-aeneas.sh FORK")}
+        self.assertGreater(len(suites), 15)
+        self.assertEqual([command for command, (read, _) in suites.items() if not read], [])
+        read, files = suites["scripts/check-wasm-reuse-aeneas.sh"]
+        self.assertLessEqual({"bald-wasm-partial-patch", "bald-wasm-object"}, read)
+        self.assertIn("scripts/wasm-reuse-aeneas-mutations.tsv", files)
+
     def test_image_suites(self):
         """Each names the programs that it runs, with the modules and the linker that these read."""
         script = load()

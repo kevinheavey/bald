@@ -4,6 +4,72 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Inputs that grew quadratically or never settled (2026-12-29)
+
+Generated links at N and 4N, beside LLD 18, looked for work that grows
+faster than its input in ELF, PE, Mach-O and Wasm links. These did:
+
+| Input | Before | After |
+| --- | ---: | ---: |
+| 8,000 version-script globs, 80,000 symbols | over 10 s | 0.05 s |
+| the same with C++ globs | over 10 s | 0.10 s |
+| the same as `--export-dynamic-symbol` | 8.9 s | 0.05 s |
+| a chain of 20,000 `/MERGE` rules | over 10 s | 0.08 s |
+| a chain of 20,000 `PROVIDE`s, each reading the next | over 6 s | 0.23 s |
+| `EXCLUDE_FILE` with 80,000 names | 4.8 s | 0.15 s |
+| a script of 4,000 assignments whose layout alternates | over 6 s | 0.08 s, to the error |
+
+"Over" is where the run was stopped. These are single runs on a shared
+4-CPU machine, with a release build before and a `ci-test` build after,
+so they show the growth and no more.
+
+These are known and were left, as no real link is known to reach them:
+
+- `--section-start` for about 15,000 sections takes 2 s: `address_first`
+  in `bald-layout-builtin-order` and `placed_segments` in
+  `bald-layout-segments` search the list for each section.
+- Script section globs that start with `*` are tried on every section
+  (`always` in `bald-script-spec-index`). LLD does so too.
+- Assignments that read later ones are only sorted within a run of plain
+  assignments. A chain of 2,000 with `.` moved between them, or inside a
+  section body, takes about 3 s, and one through `ADDR` over 6 s.
+- A cycle of assignments that grows for ever is still followed for as many
+  rounds as the script allows. Only layouts that come back are found.
+
+## Look up versioned library records on demand
+
+A library can list a versioned name that no definition in the
+executable can override. Look for an exact match or a default
+version in the executable before fetching the library records.
+For a possible match, keep both library lookups that distinguish
+the default from an independent version. A single worker no
+longer fills a confirmation cache that this path does not use.
+
+With prebuilt x86-64 objects and both libedit and libbsd linked
+from archives, the GNU link took 2.5% less time for SQLite, 3.1%
+less for Dash and 3.0% less for GNU bc. All twelve copies improved
+for each program, with 504 pairs for SQLite and 360 for each of
+the others on CPUs 0–5. The comparison includes sparse type checks
+in both builds and uses fresh outputs with linker caches disabled.
+The shared-library variants were within 1% in either direction.
+
+## Skip shared-library records that cannot cause a type conflict
+
+In a GNU executable link, Bald checks symbol types against the
+program's definitions and against definitions in other shared
+libraries. For a library without thread-local definitions, use
+the program's cached matches to find the records worth checking.
+For a library with thread-local definitions, also check those
+symbols even when the program never mentions them. Edited maps
+still take the full walk.
+
+Across 12 GNU links of prebuilt x86-64 inputs, the geometric
+mean of paired elapsed times fell 2.18%. Each program had 280
+pairs on CPUs 0–5, using ten copies per release build with fresh
+outputs and linker caches disabled. FFmpeg fell 3.9%, ffprobe
+4.7%, FeatherPad 4.0% and Tesseract 2.4%. All ten copies improved
+for each of those programs. Git, Ninja and qpdf changed little.
+
 ## Reserve room for the first shared definition of a name
 
 Large links can index each group of libraries by name so that
