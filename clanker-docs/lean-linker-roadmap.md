@@ -3492,7 +3492,7 @@ COMDAT groups go to the first file with them (`groups_right`).
 | B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Function bodies are done. `Agrees` for kept functions, then the rest of `Tidy` with stage F | Small |
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
-| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | `Code` is proved, given the numbers. Next, where `Pending` and `emit_data` put segments | Medium |
+| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved, given the numbers. Next, `Known` from the shared records, and pools of strings | Medium |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. The writers are proved, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
 | G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
@@ -3566,14 +3566,19 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
 - `bald_wasm_image_code::emit` appends one code section with these bodies, and each kept function has the claim's body under its number (`code_placed`).
   That is stage `Code`, given the numbers.
 
-**Next:** stage `Data`.
+- `bald_wasm_image_data::join` gathers all data into output segments, `emit_data` writes them, and movable modules get one segment for all (`emit_movable`).
+  When the module starts, each kept segment has its address and the claim's bytes (`data_placed`). That is stage `Data`, given the numbers.
+- `Records.Fits` follows from the shared records `Selected` and `Assigned` (`Records.Reads.fits`). `Owed` lists what they don't say yet, mostly table entries,
+  GOT globals and imports, which are for [stream 138](#stream-138-webassembly-numbers).
 
-1. `segments::Pending` joins segments that follow each other. Show that the bytes of each input are at its address, and zeros between them.
-2. `emit_data` writes them as one data section, and movable modules get one segment for all of them. The loops are in `bald-wasm-image`, whose main function is too
-   long to translate, so give them a function of their own.
-3. With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
+**Next:**
 
-Left out so far: bodies whose segment indices change (`rewrite_code`), `--compress-relocations`, padding for incremental links, and pools of strings.
+1. Derive `Known` from the shared records `Selected` and `Assigned`, so that the stages can be joined.
+2. `bald_wasm_strings::merge`: each string is in its pool, at the offset that is recorded for it (`Holds`). `pooled_placed` has the rest.
+3. Bodies whose segment indices change (`rewrite_code`).
+
+With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
+Left out so far: `--compress-relocations`, padding for incremental links, and data fields that hold a place in the code section.
 
 **Done when** both stages are proved about Bald, given the numbers.
 
@@ -3768,7 +3773,11 @@ random DLLs test them.
 
 `Call.load` and `Gathered.clashes` of [the PE claim](pe-link-claim.md#stages): which library members are loaded, and which definition each name has.
 
-**Next:** the order of loading in `bald-pe-extract-queue` for `lld-link`, then for GNU `ld`. Then weak and alternate names, COMDAT selection and duplicates.
+[PeQueue](../verification/aeneas/PeQueue.lean) says what the queue of `lld-link` does in plain Lean, and proves that the Lean linker's queue loads the same members
+(`drains_same`) if Bald's description of the files fits them (`Setting.Describes`). [pe_link_claim.py](../verification/pe_link_claim.py) checks when fallback names count,
+and what the linker's own names mean.
+
+**Next:** prove that the Rust of `bald-pe-extract-queue` does what `PeQueue` says, then the order for GNU `ld`. Then weak and alternate names, COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
 

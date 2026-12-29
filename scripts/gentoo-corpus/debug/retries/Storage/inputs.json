@@ -1,0 +1,81 @@
+{
+  "dev-db/libiodbc-3.52.15-r1": {
+    "archive": {
+      "cpv": "dev-db/libiodbc-3.52.15-r1",
+      "file": "libiodbc-3.52.15.tar.gz",
+      "license": "|| ( LGPL-2 BSD )",
+      "sha256": "f6b376b6dffb4807343d6d612ed527089f99869ed91bab0bbbb47fdea5ed6ace",
+      "size": 658200,
+      "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/55/libiodbc-3.52.15.tar.gz"
+    },
+    "files": {
+      "dev-db/libiodbc/Manifest": "86ec08436ed5609c11fa0dc3b69d9b7ad8d1601f1a9331f5c27abf9521b7cf37",
+      "dev-db/libiodbc/files/fix-runpaths-r1.patch": "ca5eb0a6b78b0211c29caa169418f0f1618db4053854c8160b5e31d0e4fa0ac2",
+      "dev-db/libiodbc/files/libiodbc-3.52.12-multilib.patch": "b5c45adb8853da636795b731573eb8291a60ea2dd56c04ee908fcb3fa2872083",
+      "dev-db/libiodbc/files/libiodbc-3.52.7-debian_bug501100.patch": "eddbe0084bbf5ac25ec9f36edd208d185de00ca83fde5c932fcab53ca487cc88",
+      "dev-db/libiodbc/files/libiodbc-3.52.7-unicode_includes.patch": "ec2b6dfa7d3c0eb23243f6b84567803dc15c96c88c137617e060047ebb68156b",
+      "dev-db/libiodbc/libiodbc-3.52.15-r1.ebuild": "44b7960ee01b8c71242302a8764e9eebbbaa0532d77abda3e0682a907fc2d8af",
+      "dev-db/libiodbc/metadata.xml": "77ff15a14823d653ee9a489bc29f91a6ab00a6fa3cabd9fddf17a940839e0cc5"
+    },
+    "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+  },
+  "mail-filter/spamprobe-1.4d-r3": {
+    "archive": {
+      "cpv": "mail-filter/spamprobe-1.4d-r3",
+      "file": "spamprobe-1.4d.tar.gz",
+      "license": "QPL-1.0",
+      "sha256": "217ce47dcc6f58d8201fbb0a5e2dc38b5b06349fadb1378fb3647ad8a3f44d68",
+      "size": 262761,
+      "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/0e/spamprobe-1.4d.tar.gz"
+    },
+    "binary": {
+      "cpv": "sys-libs/db-5.3.28-r11",
+      "donor": "app-crypt/heimdal-7.8.0-r3",
+      "length": 800967,
+      "md5": "b6a17fae7d522166571a9a5de9ceda9b",
+      "offset": 194487808,
+      "pack": "data/pack-00204.tar",
+      "sha256": "dff93c034235dfbc5f70e5461200f7f25c0fc9b71503098ba05ac628d9fb9381",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "files": {
+      "mail-filter/spamprobe/Manifest": "018f289103d00c43e3217692656c2d33eddd54e726ff7256b0b61e4228a817d2",
+      "mail-filter/spamprobe/files/spamprobe-1.4b-gcc43.patch": "61e1ba0b7c0046f77fe7c2e41c802ecb3873bd548ceb52e9ef0f4aa94a6e1993",
+      "mail-filter/spamprobe/files/spamprobe-1.4d+db-5.0.patch": "787e0a16d712718ba97c9e7f23a62b966bda630c5ba8e8368876a92c959f2ac4",
+      "mail-filter/spamprobe/files/spamprobe-1.4d-gcc11-const-comp.patch": "281f28469b9898d971b71900205db5824ab681a2965e5fc1c2872d3796625f63",
+      "mail-filter/spamprobe/files/spamprobe-1.4d-gcc47.patch": "bbb7414c399a63e48d0eea318009fd1423ddcc18e0243d836e6f728bbb882c7c",
+      "mail-filter/spamprobe/files/spamprobe-1.4d-giflib5.patch": "d279ef77ba2beaef1ee56989fdb5b052be5cc614942f7a4eb3de017c41a48098",
+      "mail-filter/spamprobe/files/spamprobe-1.4d-libpng14.patch": "6a82ec4ad5b5e31667bd531b3abc19e97ece5fae8f41da19cd1aac9584bcf819",
+      "mail-filter/spamprobe/metadata.xml": "3d14000f3cb7356516ad5610badcbba2d14e953d505276295d58e33bd2db8761",
+      "mail-filter/spamprobe/spamprobe-1.4d-r3.ebuild": "9bc4fef0013034da791fbac0f4a7d57a69827f4ccc0a6558a05e10e9a2e07f44"
+    },
+    "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+  },
+  "sys-apps/duc-1.4.5": {
+    "archive": {
+      "cpv": "sys-apps/duc-1.4.5",
+      "file": "duc-1.4.5.tar.gz",
+      "license": "LGPL-3",
+      "sha256": "c69512ca85b443e42ffbb4026eedd5492307af612047afb9c469df923b468bfd",
+      "size": 288381,
+      "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/c0/duc-1.4.5.tar.gz"
+    },
+    "binary": {
+      "cpv": "dev-db/tokyocabinet-1.4.48-r3",
+      "donor": "sys-apps/duc-1.4.5",
+      "length": 703863,
+      "md5": "48f694c93fad8602a6a7fee5749c5161",
+      "offset": 92645376,
+      "pack": "data/pack-00041.tar",
+      "sha256": "71e7757bdf9e0bc08d50e77ee3e31022207b89a729f971bef3467a56ca859a37",
+      "use": "abi_x86_64 amd64 bzip2 elibc_glibc kernel_linux zlib"
+    },
+    "files": {
+      "sys-apps/duc/Manifest": "2bbaf7a6c0f4bf327d245e844c424c0c3ee77408bb6804b9160ea40f82dad5e9",
+      "sys-apps/duc/duc-1.4.5.ebuild": "a8136ed755087a58840e598dd049dababfc73f087431ddd77acc08cac46ae8a5",
+      "sys-apps/duc/files/duc-1.4.1-tinfo.patch": "5ae8c449bf9bd55efcfa80fbe011b1103977841116aaa19b8189308b2423f1aa",
+      "sys-apps/duc/metadata.xml": "94517e6eb65a01c09cd46e7a9a345b281174adf8c54b0c6794e08f8457e04748"
+    },
+    "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux ncurses tokyocabinet"
+  }
+}

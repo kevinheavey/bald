@@ -21,6 +21,7 @@ bald-wasm-incr-snapshot.workspace = true
 bald-wasm-import-witness.workspace = true
 bald-wasm-image-sections.workspace = true
 bald-wasm-image-code.workspace = true
+bald-wasm-image-data.workspace = true
 bald-wasm-patch.workspace = true
 bald-wasm-image-layout.workspace = true
 bald-wasm-resolution.workspace = true

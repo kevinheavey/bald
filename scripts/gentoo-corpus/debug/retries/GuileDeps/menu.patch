@@ -1,0 +1,20 @@
+--- a/src/ncurses/menu_type.c
++++ b/src/ncurses/menu_type.c
+@@ -23,1 +23,7 @@
+ #include <config.h>
++
++/* Compile-only retry against the pinned wide ncurses headers. */
++#if HAVE_NCURSESW_CURSES_H
++#include <ncursesw/curses.h>
++#undef NCURSES_OPAQUE_MENU
++#endif
+--- a/src/ncurses/menu_spec.c
++++ b/src/ncurses/menu_spec.c
+@@ -23,1 +23,7 @@
+ #include <config.h>
++
++/* Compile-only retry against the pinned wide ncurses headers. */
++#if HAVE_NCURSESW_CURSES_H
++#include <ncursesw/curses.h>
++#undef NCURSES_OPAQUE_MENU
++#endif

@@ -35,6 +35,8 @@ says that one choice of numbers (`Image`) explains the whole module:
   except in relocated fields. A field holds the number of the definition that its
   symbol resolves to. So a call of the right type to the wrong
   function fails, because the body found there is not that definition's.
+- The offset of a load or store is the address that the field means, not only modulo 2^32, since an engine adds it without
+  dropping a carry. LLD writes an address below zero as if it wrapped. Bald and the Lean linker refuse such a link.
 - Data is in memory in the same way when the module starts, aligned, not at address
   zero, and apart from other data and from the stack.
 - A function's address is a table entry that holds that function, and no

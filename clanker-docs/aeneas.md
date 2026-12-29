@@ -1965,6 +1965,10 @@ loops, but not `dyn` or parallel iterators.
   `zip` of such a list with others has no model.
 - **A closure for `install_in` that writes through a captured `&mut`** loses the change in the model, which then doesn't compile. Move the vector in and return it.
 - **`context` on an option of a `&mut` borrow** has no model that gives it back. Write `let Some(x) = .. else { bail!(..) }`.
+- **A function that returns borrows of its arguments, called in a loop that adds them to a list** ("Unreachable" in `InterpAbs.ml`). Write its body in the loop
+  (`patched` in `bald-wasm-image-data`). Opaque functions of other crates may still return borrows there.
+- **`ExactSizeIterator::len`** has no model. Pass the number.
+- **Roots in another crate** are translated from optimized MIR, where moves out of tuples can fail. Give each crate its own entry.
 - **Private types named `Slice`, `Vec` or `Result`** clash with the library's in the generated Lean. Rename them.
 - **`extend` of a vector of mutable borrows,** as in `v.extend(a.chunks_mut(2))`: write `for r in a.chunks_mut(2) { v.push(r) }`.
 
@@ -2350,6 +2354,14 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   bodies where layout planned them, whether one thread or several write them.
   [WasmCodePlaced](../verification/aeneas/WasmCodePlaced.lean) concludes that each kept
   function has the body that the claim wants.
+- [WasmSegmentJoin](../verification/aeneas/WasmSegmentJoin.lean) and
+  [WasmSegmentGather](../verification/aeneas/WasmSegmentGather.lean): which data shares a
+  segment, with each byte at its address.
+  [WasmSegmentWrite](../verification/aeneas/WasmSegmentWrite.lean) and
+  [WasmSegmentMove](../verification/aeneas/WasmSegmentMove.lean): the data section, with one
+  segment for all data if the module is movable.
+  [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) concludes that memory has what
+  the claim wants when the module starts.
 - [WasmLocations](../verification/aeneas/WasmLocations.lean): where each function's body went. The
   compact table, in which zero means that there is none, and the general one act as the same
   map from object and index to a start and its removed bytes. This holds for `insert`, `get`,

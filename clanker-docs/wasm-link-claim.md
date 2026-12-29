@@ -172,7 +172,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)** and **[the winner of each name](#the-definition-of-each-name)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | **[The ordered walk](#what-stays)**. [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
 | Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Functions](#which-numbers-functions-have), [data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
-| Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies, and `bald_wasm_segments::segments` places data | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
+| Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies. `bald_wasm_image_data::join` and `bald_wasm_segments` place data | **[Both stages, given the numbers](#balds-functions)**. [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers). [Exports are those of the claim](../verification/aeneas/WasmExportClaim.lean), if Bald's tables mean what they should, and [the linker's globals](../verification/aeneas/WasmGlobalsOwn.lean) have the values that layout gives. Not the choice of imports, tables and tags |
 | Startup | `bald_wasm_linker_code`, `bald_wasm_runtime`, `bald_wasm_image` | [Which constructors run, and in what order](../verification/aeneas/WasmLinkerOrder.lean), [the code that calls them, and that of wrapped commands](../verification/aeneas/WasmLinkerBodies.lean), [the code that fills shared memory and sets up threads](../verification/aeneas/WasmRuntimeCode.lean), [the relocator](../verification/aeneas/WasmRuntimeLoad.lean), what [these](../verification/WasmLinkPrepareBoot.lean) [do](../verification/WasmLinkPrepareLoad.lean), and [that they are valid](../verification/aeneas/WasmRuntimeValid.lean) |
 | Custom sections | `bald_wasm_customs`, `Patcher::custom_fields` in `bald_wasm_patch`, `bald_wasm_finish::finish::finish` | [Where each file's part lies, and that the parts keep their bytes](../verification/aeneas/WasmCustomParts.lean). Not their fields |
@@ -187,6 +187,11 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
   With a dump of the patcher's tables (not in the repository), all conditions held on 2026-12-29 for 654 links that `wasm_link_claim.py`,
   `wasm_link_basic.py`, `wasm_link_exceptions.py`, `wasm_link_shared.py` and `wasm_link_meaning.py` make: static, shared and movable, with
   threads and 64-bit memory. The first version of `Fits` failed this test, as it also asked about unused symbols.
+- `Records.Reads.fits` in [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean) proves `Records.Fits` from `Selected.Fits` and `Assigned.Fits`: what a reference means
+  and which number it has, for data, functions, tables and tags. `Records.Reads` says how the patcher's tables are those shared ones. `Owed` has
+  the rest. Numbers (stream 138) owe `call`, `got`, `slot`, `stub` and `dynamic`: imports that calls go through, GOT globals and table entries.
+  They also owe types, functions that trap, the linker's own functions and globals, and that a segment of strings starts where its first string does.
+  Validity (stream 134) owes that numbers are below 2^32, and startup (stream 140) owes `stores`.
 - `value_ok` in [WasmPatchValue](../verification/aeneas/WasmPatchValue.lean) proves that `Patcher::value` returns `Records.field` for every relocation, or an
   error where that is nothing. `body_ok` and `data_ok` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean) prove that `in_place` and
   `patch_data` make the contents that the claim wants, if the tables fit.
@@ -201,6 +206,22 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 - `Linked` says that the patcher that `emit` calls is the one of the other proof. Each translation has its own copy of the types.
 
 Three kinds of body are left out: those that name data or element segments, whose length may change, those with room for later edits, and `--compress-relocations`.
+
+**Where data goes.** `data_placed` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) proves stage `Data` for each segment, given its address:
+
+- `join_ok` in [WasmSegmentGather](../verification/aeneas/WasmSegmentGather.lean): `bald_wasm_image_data::join` patches each kept segment once, and adds common symbols and
+  pools of strings. The output segments then have each byte at its address and zeros between them. They are in order and don't overlap
+  (`finish_ok` in [WasmSegmentJoin](../verification/aeneas/WasmSegmentJoin.lean)).
+- `emit_ok` and `emit_movable_ok` ([WasmSegmentWrite](../verification/aeneas/WasmSegmentWrite.lean), [WasmSegmentMove](../verification/aeneas/WasmSegmentMove.lean)): the
+  data section that Bald appends. It reads as these segments (`pieces_read`, `moved_read`).
+- `static_memory` and `movable_memory`: so memory has these bytes when the module starts, if what the start function clears is zero (`Clears`).
+
+- For strings, [WasmStringPlaced](../verification/aeneas/WasmStringPlaced.lean): in a pool, a string has the pool's address and its own place there (`pooled_placed`). In
+  a segment that no pool has, it is where the input has it (`alone_placed`). `pooled_placed` assumes that the pool holds the string at that place (`Holds`),
+  which is for a proof of `bald_wasm_strings::merge`.
+
+They assume that layout gives segments disjoint addresses. An empty segment may share the address of the next one, but has to come first. Otherwise joining the two would drop the
+bytes of the other. `Known` has the rest: which segment of Bald's belongs to a file's, and that there is room for it.
 
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 

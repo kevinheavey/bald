@@ -1,0 +1,68 @@
+{
+  "packages": {
+    "media-video/cpvts-1.2-r1": {
+      "file": "cpvts-1.2.tgz",
+      "source": "1d/cpvts-1.2.tgz",
+      "sha256": "cfaeb890e5ec6bd17423af8aed781410fcc4a1aebc4678598b109bb00573ee6b",
+      "dependencies": [
+        "media-libs/libdvdread-7.1.1",
+        "media-libs/libdvdcss-1.4.3"
+      ],
+      "files": {
+        "media-video/cpvts/Manifest": "42fa04243a829a6b4b37cff89cb58c94648b9200b74eb5b59dff3ee2d716f6be",
+        "media-video/cpvts/cpvts-1.2-r1.ebuild": "11c9cf3e576092330aee1bc22f664757b03e5258d043fd5e05d839dac41e3429",
+        "media-video/cpvts/files/cpvts-1.2-dvdread.patch": "4cb1a8f7d17c3005add9592bfae577f5b6903e36cc95be25ff7fd9a4ef797fba",
+        "media-video/cpvts/metadata.xml": "db1dafc50cf460a9dfe824cdbc4b757d603be06b9d143b15c1e658fddede26ea"
+      }
+    },
+    "media-video/dvbsnoop-1.4.50-r3": {
+      "file": "dvbsnoop-1.4.50.tar.gz",
+      "source": "61/dvbsnoop-1.4.50.tar.gz",
+      "sha256": "7658498b26a5d2a0242e81f0cfafa0e43a2bec56f8674e7ac197dfc310866ec6",
+      "dependencies": [],
+      "files": {
+        "media-video/dvbsnoop/Manifest": "87e7988f1e44bb2e5dfb5de2592645e260d55f78d4d0239d45db6ceb308d4bf7",
+        "media-video/dvbsnoop/dvbsnoop-1.4.50-r2.ebuild": "c2811324ef65a831e995628f9024536b3750edcfc45fb0692ba0049697f0b669",
+        "media-video/dvbsnoop/dvbsnoop-1.4.50-r3.ebuild": "5964229a89ade65019a8a298d813cc92305ce774b10169e0efe1ed6e55e7a759",
+        "media-video/dvbsnoop/files/dvbsnoop-1.4.50-crc32.patch": "5b5782f8451ddcf9e68bd84f5f9094e1de26c0de735c40e77ae7c1da84d5dacf",
+        "media-video/dvbsnoop/metadata.xml": "30c4c2c8de2e2d4ce12251c46d8cf9080b91ca581ac053de591a54efc920a004"
+      }
+    },
+    "media-video/lsdvd-0.17": {
+      "file": "lsdvd-0.17.tar.gz",
+      "source": "95/lsdvd-0.17.tar.gz",
+      "sha256": "7d2c5bd964acd266b99a61d9054ea64e01204e8e3e1a107abe41b1274969e488",
+      "dependencies": [
+        "media-libs/libdvdread-7.1.1",
+        "media-libs/libdvdcss-1.4.3"
+      ],
+      "files": {
+        "media-video/lsdvd/Manifest": "39a2f2f7b41723eb3eee60a1e3579d727fda153108812ea85d49bbb2fd5ad106",
+        "media-video/lsdvd/files/lsdvd-0.17-autotools.patch": "233355c0ad7cdbb09797ee118712c6f1b2c0a946bc9a587564c1f753f47a949c",
+        "media-video/lsdvd/lsdvd-0.17.ebuild": "bba1e6a6d24798baad214c7911a00ee0e66e79437badf2502ba954b4ee80c641",
+        "media-video/lsdvd/metadata.xml": "8960202419f40ee46dc6caf5967f198ea461345abdf14317b56894b9e9474228"
+      }
+    }
+  },
+  "objects": {
+    "media-libs/libdvdread-7.1.1": {
+      "sha256": "5c568471503732b41857260679719f4278d1227dee48a0e9b78d8f11daffeb63",
+      "md5": "a60b1b5f5cbefffcc66ea445490dd886",
+      "pack": "data/pack-00201.tar",
+      "offset": 244401664,
+      "size": 123004
+    },
+    "media-libs/libdvdcss-1.4.3": {
+      "sha256": "b748f0fe68628cdffec1dc93e1007961dd019d98a84ed82bd564a18405cc4a3d",
+      "md5": "3c39e84f9aff58dd37eb2a7e9d70cd37",
+      "pack": "data/pack-00202.tar",
+      "offset": 65219072,
+      "size": 78643
+    }
+  },
+  "base": {
+    "sys-kernel/linux-headers-6.18": "48a20f4eef66c60369453bf269105ae0",
+    "dev-build/autoconf-2.73-r2": "e2827701dc503ed5cf8884cdcd662afb",
+    "dev-build/automake-1.19": "852193cdb35eb5c4569da5ee6e4d6cdf"
+  }
+}

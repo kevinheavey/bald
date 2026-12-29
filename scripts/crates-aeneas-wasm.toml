@@ -335,3 +335,28 @@ models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?", "alloc.vec.Ve
 opaque = ["crate::room", "crate::padding", "crate::_::rewrite", "crate::_::names_segments", "bald_wasm_patch::Patcher", "bald_wasm_segments::segments::Output"]
 cases = "WasmBodyCases"
 modules = { Straight = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = ["code_placed"] }
+
+# How data segments are written, and all of them as one in a movable module.
+[wasm-segments]
+roots = ["crate::segments::emit_data", "crate::segments::emit_movable"]
+include = ["bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_runtime::runtime::Segment"]
+uses = ["binary-write", "wasm-binary"]
+labels = true
+arbitrary = true
+parallel = true
+models = { "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.vec.VecU8.Insts.CoreIoWriteWrite.write_all" = "fun v s => do let w ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 v s; ok (.Ok (), w)", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "alloc.vec.Vec.reserve" = "fun v _ => ok v", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())" }
+cases = "WasmDataCases"
+modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentWrite = ["emit_ok"], WasmSegmentMove = ["combined_ok", "emit_movable_ok"] }
+
+# Which inputs share a data segment, and the bytes at each address when the module starts. The patcher and the pools of strings are any types with these functions.
+[wasm-image-data]
+roots = ["crate::join"]
+include = ["bald_wasm_runtime::runtime::Segment", "bald_wasm_segments::segments::Output", "bald_wasm_strings::strings::Pool", "bald_wasm_object::numbering::_", "bald_wasm_object::object::Object", "bald_wasm_object::object::Chunk", "bald_ragged_table::_"]
+uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress", "wasm-patch", "wasm-segments"]
+labels = true
+arbitrary = true
+parallel = true
+opaque = ["bald_wasm_segments::segments::Names"]
+models = { "alloc.vec.Vec.as_slice" = "fun v => ok v.deref", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
+cases = "WasmSegmentCases"
+modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["pooled_placed", "alone_placed"] }

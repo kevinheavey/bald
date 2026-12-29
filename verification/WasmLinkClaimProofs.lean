@@ -61,7 +61,9 @@ theorem Preserves.field {l : Link} {out im t n f fixups fx} (h : Preserves l out
     obtain ⟨info, bytes, fixups', hs, _, _, _, _, _, values, hsame, hv⟩ := h.placed _ _ hn
     simp only [Link.fields?, hs, Option.bind_eq_bind, Option.bind_some, pure, Option.some.injEq, Prod.mk.injEq] at hf
     obtain ⟨rfl, rfl⟩ := hf
-    exact found hsame hv
+    exact found hsame fun p hp =>
+      have ⟨c, format, role, known, claim, fills⟩ := hv p hp
+      ⟨c, format, role, known, claim, fills.1⟩
   | _ => cases hf
 
 /-- A required export leads to its definition. -/

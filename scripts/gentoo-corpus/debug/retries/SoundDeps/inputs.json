@@ -1,0 +1,293 @@
+{
+  "objects": {
+    "dev-libs/boost-1.91.0-r3": {
+      "md5": "5ebda88404f78e33ddfd0c0ebe9b9888",
+      "offset": 242037248,
+      "pack": "data/pack-00209.tar",
+      "sha256": "20826ca5d099da6c8dff75a427e88f04251c53f8e029ee6c6b3d622b20213b77",
+      "size": 19702595,
+      "use": "abi_x86_64 amd64 bzip2 context elibc_glibc icu kernel_linux nls python_targets_python3_14 stacktrace zlib"
+    },
+    "dev-libs/icu-78.3": {
+      "md5": "7341564f8ece148e4816acabd61c82a0",
+      "offset": 195889152,
+      "pack": "data/pack-00204.tar",
+      "sha256": "e3e972a0c9be1ceea368aac0a0fd9444e829d6dec5f9636d9a36d022b11cc59c",
+      "size": 10836706,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "dev-libs/libltdl-2.5.4": {
+      "md5": "d527d057805be0ba7f65ec904d2ea240",
+      "offset": 331217920,
+      "pack": "data/pack-00201.tar",
+      "sha256": "80a437b8f8234706434fffe1f7f3bbb264ac599a2afb53bedbd18f9614a32e4d",
+      "size": 42707,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/alsa-lib-1.2.16.1": {
+      "md5": "d4fab32fec3a7c8d2b723a0984139130",
+      "offset": 31518720,
+      "pack": "data/pack-00007.tar",
+      "sha256": "9a52850ab68d6ff843743bdd4b59bb8eb0fe0ce4ab7a071d40e2bc97cb244358",
+      "size": 523107,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux python_single_target_python3_14"
+    },
+    "media-libs/flac-1.5.0": {
+      "md5": "1c10f29db7cb8df5477da4c5c41f3c79",
+      "offset": 397492736,
+      "pack": "data/pack-00201.tar",
+      "sha256": "a0d8648abaad66a36e2a5e2bf8b5a581127a6a3183de44cbf2a5d562be5fa17d",
+      "size": 426920,
+      "use": "abi_x86_64 amd64 cxx elibc_glibc kernel_linux"
+    },
+    "media-libs/libmpdclient-2.23-r1": {
+      "md5": "9ccba50988c078cbb040b33f21a0d8b1",
+      "offset": 44958208,
+      "pack": "data/pack-00003.tar",
+      "sha256": "6aaa20b897f7b143f586ad434fd5722ddae442b2ded684ea1904eec881c63bbc",
+      "size": 128534,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libogg-1.3.6": {
+      "md5": "d56855f1127f3d1e000ad1b4ef9f43ed",
+      "offset": 188740608,
+      "pack": "data/pack-00201.tar",
+      "sha256": "52393f87e1253419245ffbbbe704f68e237be13747e9b11209b10ab31438600a",
+      "size": 212155,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libsamplerate-0.2.2": {
+      "md5": "3fbdd69ea7705230d468a7ed2e332d15",
+      "offset": 182184448,
+      "pack": "data/pack-00204.tar",
+      "sha256": "d681874643503efbddac85e2e9fe8da2eb7c15614eb621048ff20b92c5dfaa18",
+      "size": 1016030,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libsdl2-2.32.10": {
+      "md5": "eb2b79b58deded20bd1baaf90ec6b697",
+      "offset": 262675456,
+      "pack": "data/pack-00204.tar",
+      "sha256": "f5a067eb013800635be840252f26f4bce5d32af08d15a222c2dca7b3422a9783",
+      "size": 1054079,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_mmx cpu_flags_x86_sse cpu_flags_x86_sse2 elibc_glibc haptic joystick kernel_linux sound video"
+    },
+    "media-libs/libsndfile-1.2.2-r2": {
+      "md5": "a6668e09a8d81b7179a29a300731b43a",
+      "offset": 32737280,
+      "pack": "data/pack-00201.tar",
+      "sha256": "2daf8bc3499e2eacfe0a136e24a26e4c852d7dd440ee3d5a360de82bc9b7cf84",
+      "size": 345422,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/libvorbis-1.3.7-r2": {
+      "md5": "d1ab748ca4b0bdba594578792806279f",
+      "offset": 312862208,
+      "pack": "data/pack-00201.tar",
+      "sha256": "7d7ee42cab9b76c6672a13c0e954b83fc02d3cb1e2ae2c9e192d15fa96081e52",
+      "size": 301896,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/opus-1.5.2": {
+      "md5": "4f7f293113284462df8df0c672c02161",
+      "offset": 329439232,
+      "pack": "data/pack-00201.tar",
+      "sha256": "7f1a76c8f7cec47c8699e01f774d2227f85ebe2bfd60d109480e175d3593d8ee",
+      "size": 271041,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc kernel_linux"
+    },
+    "media-sound/jack2-1.9.22": {
+      "md5": "2022c5dd600ee632a37b65be36683c78",
+      "offset": 100872192,
+      "pack": "data/pack-00005.tar",
+      "sha256": "8dc8255d38ca3c59c86d675dfc50c088c1ce9df18d733d1c9f980cc26f812719",
+      "size": 571159,
+      "use": "abi_x86_64 alsa amd64 classic elibc_glibc kernel_linux pam python_single_target_python3_14 tools"
+    },
+    "media-sound/lame-3.100-r3": {
+      "md5": "1a20ee4d7cb2ccd8426d5ef9a7dc533d",
+      "offset": 35783680,
+      "pack": "data/pack-00201.tar",
+      "sha256": "3277964d5b0547c6cd83163b8fcc33e17010d9d7da4b1a7a46eb35dd899c5bff",
+      "size": 448250,
+      "use": "abi_x86_64 amd64 elibc_glibc frontend kernel_linux"
+    },
+    "media-sound/mpg123-base-1.33.7": {
+      "md5": "d9166f2a047410ae4ce9bc91ddf1acbe",
+      "offset": 131899392,
+      "pack": "data/pack-00000.tar",
+      "sha256": "1e83cb015893cf763bb69efa08c513ef360222e03d173352c69ee53d7e44136a",
+      "size": 392481,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc ipv6 kernel_linux"
+    },
+    "sci-libs/fftw-3.3.10-r1": {
+      "md5": "3c67c9075673ab89dc4855f724e7c5e2",
+      "offset": 261147136,
+      "pack": "data/pack-00204.tar",
+      "sha256": "f3e322ddec92a888319d28f9cdf0a44c2d7cd4a79ee819567fd116031f7ed2fc",
+      "size": 1527697,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse cpu_flags_x86_sse2 elibc_glibc kernel_linux openmp"
+    },
+    "sys-libs/db-5.3.28-r11": {
+      "md5": "b6a17fae7d522166571a9a5de9ceda9b",
+      "offset": 194487808,
+      "pack": "data/pack-00204.tar",
+      "sha256": "dff93c034235dfbc5f70e5461200f7f25c0fc9b71503098ba05ac628d9fb9381",
+      "size": 800967,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    }
+  },
+  "packages": {
+    "media-libs/freeverb3-3.2.1-r4": {
+      "archive": {
+        "cpv": "media-libs/freeverb3-3.2.1-r4",
+        "file": "distfiles/0a/freeverb3-3.2.1.tar.xz",
+        "license": "GPL-2",
+        "sha256": "609bbb36d775ac86bb6d6a655fa91bb41fc695ef00ecd546f75a58f1a714db5b",
+        "size": 6031592
+      },
+      "base_recipe": false,
+      "cpv": "media-libs/freeverb3-3.2.1-r4",
+      "dependencies": [
+        "sci-libs/fftw-3.3.10-r1"
+      ],
+      "ebuild": "gentoo/media-libs/freeverb3/freeverb3-3.2.1-r4.ebuild",
+      "ebuild_sha256": "875c6491fcfa79566a29675bc4611aaa3ed35066d3d01a96b8f1f2b13d50b816",
+      "files": [
+        "distfiles/0a/freeverb3-3.2.1.tar.xz"
+      ],
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux openmp"
+    },
+    "media-libs/smpeg2-2.0.0-r4": {
+      "archive": {
+        "cpv": "media-libs/smpeg2-2.0.0-r4",
+        "file": "distfiles/12/smpeg-2.0.0.tar.bz2",
+        "license": "LGPL-2+",
+        "sha256": "8adcc305a063170ca32983e5e10e216fa4b8106c3947190c0ca561a08ec26512",
+        "size": 311846
+      },
+      "base_recipe": false,
+      "cpv": "media-libs/smpeg2-2.0.0-r4",
+      "dependencies": [
+        "media-libs/libsdl2-2.32.10"
+      ],
+      "ebuild": "gentoo/media-libs/smpeg2/smpeg2-2.0.0-r4.ebuild",
+      "ebuild_sha256": "ee88b604fc3fd21fc9ed865459e9d73ee5eae0c572a6b19f2383d1e0f0684d5b",
+      "files": [
+        "distfiles/12/smpeg-2.0.0.tar.bz2"
+      ],
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 cpu_flags_x86_mmx elibc_glibc kernel_linux"
+    },
+    "media-sound/jack-audio-connection-kit-0.125.0-r1": {
+      "archive": {
+        "cpv": "media-sound/jack-audio-connection-kit-0.125.0-r1",
+        "file": "distfiles/f2/jack-audio-connection-kit-0.125.0.tar.gz",
+        "license": "GPL-2 LGPL-2.1",
+        "sha256": "3517b5bff82139a76b2b66fe2fd9a3b34b6e594c184f95a988524c575b11d444",
+        "size": 1217977
+      },
+      "base_recipe": false,
+      "cpv": "media-sound/jack-audio-connection-kit-0.125.0-r1",
+      "dependencies": [
+        "media-libs/flac-1.5.0",
+        "media-libs/libogg-1.3.6",
+        "media-libs/libsamplerate-0.2.2",
+        "media-libs/libsndfile-1.2.2-r2",
+        "media-libs/libvorbis-1.3.7-r2",
+        "media-libs/opus-1.5.2",
+        "media-sound/lame-3.100-r3",
+        "media-sound/mpg123-base-1.33.7",
+        "sys-libs/db-5.3.28-r11"
+      ],
+      "ebuild": "gentoo/media-sound/jack-audio-connection-kit/jack-audio-connection-kit-0.125.0-r1.ebuild",
+      "ebuild_sha256": "7c7d42f837efbe0d53e66283140592b70f174028315635e13d628d59d90a8d0d",
+      "files": [
+        "distfiles/f2/jack-audio-connection-kit-0.125.0.tar.gz"
+      ],
+      "ldflags": "",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc kernel_linux pam"
+    },
+    "media-sound/jack_capture-0.9.73-r1": {
+      "archive": {
+        "cpv": "media-sound/jack_capture-0.9.73-r1",
+        "file": "distfiles/fe/jack_capture-0.9.73.tar.gz",
+        "license": "GPL-2",
+        "sha256": "21afb0257ed7437708cc9e5bec2f6299599461b7eec8bf66967d8ecadb0751de",
+        "size": 63676
+      },
+      "base_recipe": false,
+      "cpv": "media-sound/jack_capture-0.9.73-r1",
+      "dependencies": [
+        "media-libs/alsa-lib-1.2.16.1",
+        "media-libs/flac-1.5.0",
+        "media-libs/libogg-1.3.6",
+        "media-libs/libsndfile-1.2.2-r2",
+        "media-libs/libvorbis-1.3.7-r2",
+        "media-libs/opus-1.5.2",
+        "media-sound/jack2-1.9.22",
+        "media-sound/lame-3.100-r3",
+        "media-sound/mpg123-base-1.33.7"
+      ],
+      "ebuild": "gentoo/media-sound/jack_capture/jack_capture-0.9.73-r1.ebuild",
+      "ebuild_sha256": "9ceb39fc8b1d7c1be89715975726fb5c02312ae08da4dc465c614059f6a5c80d",
+      "files": [
+        "distfiles/fe/jack_capture-0.9.73.tar.gz"
+      ],
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-sound/moc-2.6_alpha3-r8": {
+      "archive": {
+        "cpv": "media-sound/moc-2.6_alpha3-r8",
+        "file": "distfiles/d5/moc-2.6-alpha3.tar.xz",
+        "license": "GPL-2",
+        "sha256": "a27b8888984cf8dbcd758584961529ddf48c237caa9b40b67423fbfbb88323b1",
+        "size": 496676
+      },
+      "base_recipe": false,
+      "cpv": "media-sound/moc-2.6_alpha3-r8",
+      "dependencies": [
+        "dev-libs/libltdl-2.5.4",
+        "sys-libs/db-5.3.28-r11"
+      ],
+      "ebuild": "gentoo/media-sound/moc/moc-2.6_alpha3-r8.ebuild",
+      "ebuild_sha256": "0b988f1a40a7fc892a8a91cc3540b566468463b9b040d598d54256b20ab9a143",
+      "files": [
+        "distfiles/d5/moc-2.6-alpha3.tar.xz"
+      ],
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "package_use": "",
+      "use": "abi_x86_64 amd64 cache elibc_glibc kernel_linux magic unicode"
+    },
+    "media-sound/ncmpcpp-0.10.1-r1": {
+      "archive": {
+        "cpv": "media-sound/ncmpcpp-0.10.1-r1",
+        "file": "distfiles/09/ncmpcpp-0.10.1.gh.tar.gz",
+        "license": "GPL-2+",
+        "sha256": "ddc89da86595d272282ae8726cc7913867b9517eec6e765e66e6da860b58e2f9",
+        "size": 231032
+      },
+      "base_recipe": false,
+      "cpv": "media-sound/ncmpcpp-0.10.1-r1",
+      "dependencies": [
+        "dev-libs/boost-1.91.0-r3",
+        "dev-libs/icu-78.3",
+        "media-libs/libmpdclient-2.23-r1"
+      ],
+      "ebuild": "gentoo/media-sound/ncmpcpp/ncmpcpp-0.10.1-r1.ebuild",
+      "ebuild_sha256": "0cfb14cf72dfad0d8a0a0f63e197345793e68aa8b2ecfab8de63dfda3df70a65",
+      "files": [
+        "distfiles/09/ncmpcpp-0.10.1.gh.tar.gz"
+      ],
+      "ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "package_use": "=dev-libs/boost-1.91.0-r3 icu\n",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    }
+  }
+}
