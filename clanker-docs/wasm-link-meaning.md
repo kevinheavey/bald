@@ -169,6 +169,9 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - An archive member is loaded in the middle of the file that needs it. "First weak
   definition" therefore means first in reading order, not file order.
 
+- With `--compress-relocations`, wasm-ld 23 writes the type index of a block as an unsigned number in one byte, up to 127. Engines read
+  a signed one there, so 64 means that the block has no type. `Same` asks that a type after the start of a block reads the same both ways (`opens`). Bald writes
+  two bytes. It takes more than 64 types in blocks or indirect calls to see this.
 - If something has to run constructors, wasm-ld 23 has every exported function run them first. That includes `__wasm_init_tls`,
   so they use address 0 for the thread-locals of a new thread. The checker rejects that. Bald exports it as it is.
 - For a thread-local whose address code takes from a global, wasm-ld 23 stores only the offset in the first thread.
@@ -186,8 +189,8 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
   proves only that the choice is a definition, and the strong one if there is one. The same
   goes for which missing names have a strong reference, and for what stub libraries say.
 - The [readers](link-wasm.md#reading-files) of objects and modules, as far as they are not proved.
-- Every index in an input's code has a relocation, except memory 0 and, in objects
-  without table symbols, table 0. LLVM's objects do.
+- Every index in an input's code has a relocation, except memory 0 and table 0. `Related` in [the claim](wasm-link-claim.md#what-it-says)
+  states this, and LLVM's objects meet it.
 - The module is valid, which is stream 21's subject.
 - Debug sections are not compared.
 

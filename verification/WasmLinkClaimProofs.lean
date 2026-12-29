@@ -32,7 +32,7 @@ theorem Same.fields {code start input fixups output values} (h : Same code start
     values.map (·.1) = fixups := by
   induction h with
   | rest | room => rfl
-  | field _ _ _ _ _ ih => simp [ih]
+  | field _ _ _ _ _ _ ih => simp [ih]
 
 theorem Claim.Holds.placed {out im bits value} {c : Claim} {t : Thing} (h : c.Holds out im bits value) (ht : c.thing? = some t) :
     ∃ n, im.at t = some n := by
