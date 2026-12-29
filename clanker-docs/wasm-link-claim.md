@@ -171,7 +171,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | Numbers and [custom sections](../verification/aeneas/WasmCustom.lean). None for objects |
 | Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)** and **[the winner of each name](#the-definition-of-each-name)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | **[The ordered walk](#what-stays)**. [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
-| Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
+| Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Functions](#which-numbers-functions-have), [data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
 | Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies, and `bald_wasm_segments::segments` places data | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers). [Exports are those of the claim](../verification/aeneas/WasmExportClaim.lean), if Bald's tables mean what they should, and [the linker's globals](../verification/aeneas/WasmGlobalsOwn.lean) have the values that layout gives. Not the choice of imports, tables and tags |
 | Startup | `bald_wasm_linker_code`, `bald_wasm_runtime`, `bald_wasm_image` | [Which constructors run, and in what order](../verification/aeneas/WasmLinkerOrder.lean), [the code that calls them, and that of wrapped commands](../verification/aeneas/WasmLinkerBodies.lean), [the code that fills shared memory and sets up threads](../verification/aeneas/WasmRuntimeCode.lean), [the relocator](../verification/aeneas/WasmRuntimeLoad.lean), what [these](../verification/WasmLinkPrepareBoot.lean) [do](../verification/WasmLinkPrepareLoad.lean), and [that they are valid](../verification/aeneas/WasmRuntimeValid.lean) |
@@ -286,6 +286,24 @@ refuses files with a member in two groups. Bald reads them.
 order, and `Symbols::first_definitions` and `move_definitions` change file numbers and rows to match. `reselect_comdats` corrects the groups to the order in which files begin.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
+
+### Which numbers functions have
+
+`FinalFunctions::number` numbers all functions but the wrappers of commands. `layout_ok` in
+[WasmFunctionIds](../verification/aeneas/WasmFunctionIds.lean) says that these are places in one list,
+`space` in [WasmFunctionSpace](../verification/aeneas/WasmFunctionSpace.lean), which has each function once:
+
+1. imports,
+2. what calls the constructors, and what sets up a thread,
+3. functions of objects that adapt a signature,
+4. what stands for missing functions,
+5. what relocates data, fills memory and relocates globals, and the start function,
+6. all other functions of objects, in the order in which layout has them.
+
+It also says that the module has as many functions as that. `Before.number` is the number of an object's function as a formula.
+
+Given, but not proved yet: the list of live functions has each once. How these numbers get to the symbols of objects, and the wrappers of
+commands after the end, are also left.
 
 ### Where Bald places data
 

@@ -124,7 +124,6 @@ pub fn prepare<'ctx, 'a>(
     } else {
         None
     };
-    let emit_memory_init = action.is_some();
     // As in current wasm-ld, __wasm_apply_data_relocs exists only when it
     // applies a relocation: to PIC data (but TLS data under shared memory,
     // which __wasm_init_tls relocates), or a dynamic data import stored in
@@ -173,41 +172,21 @@ pub fn prepare<'ctx, 'a>(
         tls_id: old_tls_id,
         ctors_id: old_ctors_id,
     } = provisional;
-    let ctors_id = imported;
-    let tls_id = old_tls_id.map(|_| imported + u32::from(emit_ctors));
-    let signature_start = imported + u32::from(emit_ctors) + u32::from(tls_id.is_some());
-    let weak_start = signature_start + signature_prefix as u32;
-    // LLD creates the data relocator before memory initialization; the global
-    // relocator and combined start function follow both.
-    let weak_end = weak_start + weak_functions.len() as u32;
-    let init_memory_id = weak_end + u32::from(emit_data_relocs);
-    let global_relocs_id = init_memory_id + u32::from(emit_memory_init);
-    let mut final_functions = FinalFunctions {
-        ctors_id: emit_ctors.then_some(ctors_id),
-        tls_id,
-        signature_prefix,
-        weak_start,
-        data_relocs_id: emit_data_relocs.then_some(weak_end),
-        initializer: action.map(|action| bald_wasm_memory_types::Initializer { id: init_memory_id, action }),
-        global_relocs_id: emit_global_relocs.then_some(global_relocs_id),
-        // __wasm_start calls both __wasm_apply_global_relocs and __wasm_init_memory.
-        start_id: (emit_global_relocs && emit_memory_init).then_some(global_relocs_id + 1),
-        function_count: native.chunks().len() as u32,
+    let prefix = bald_wasm_memory_types::FunctionPrefix {
+        imported,
+        ctors: emit_ctors,
+        tls: old_tls_id.is_some(),
+        signature_stubs: signature_prefix,
+        weak_stubs: weak_functions.len() as u32,
+        data_relocs: emit_data_relocs,
+        action,
+        global_relocs: emit_global_relocs,
     };
-    let prefix_count = u32::from(emit_ctors)
-        + u32::from(tls_id.is_some())
-        + weak_functions.len() as u32
-        + final_functions.runtime_void_count();
-    final_functions.function_count += prefix_count;
-    let reserved_prefix = u32::from(bald_wasm_memory_types::reserve_ctors(opts));
-    if prefix_count != reserved_prefix || !signature_stubs.is_empty() {
-        native.renumber(|index| {
-            if index < signature_prefix {
-                signature_start + index as u32
-            } else {
-                imported + prefix_count + index as u32
-            }
-        });
+    let reserved_ctors = bald_wasm_memory_types::reserve_ctors(opts);
+    let (mut final_functions, moved) = FinalFunctions::number(prefix, reserved_ctors, native);
+    let weak_start = final_functions.weak_start;
+    let weak_end = weak_start + weak_functions.len() as u32;
+    if moved {
         let function_ids = native.ids();
         for &r in symbols {
             let symbol = &objects[r.0].symbols[r.1];
@@ -220,9 +199,9 @@ pub fn prepare<'ctx, 'a>(
             let new = if !symbol.undefined() {
                 function_ids[r.0][symbol.index as usize - objects[r.0].imports.len()].map(u64::from)
             } else if old == u64::from(old_ctors_id) && symbol.name == "__wasm_call_ctors" {
-                Some(u64::from(ctors_id))
+                Some(u64::from(imported))
             } else if old_tls_id.is_some_and(|id| old == u64::from(id)) && symbol.name == "__wasm_init_tls" {
-                tls_id.map(u64::from)
+                final_functions.tls_id.map(u64::from)
             } else if (u64::from(old_weak_start)..u64::from(old_weak_start) + weak_functions.len() as u64)
                 .contains(&old)
             {
