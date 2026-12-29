@@ -126,6 +126,8 @@ pub struct Cx<'a, 'tcx> {
     pub beside: HashMap<String, Option<crate::fields::Places>>,
     /// The same for the structs that the expression at hand was made from.
     pub sources: Vec<Option<crate::fields::Places>>,
+    /// The ends of locks that have moved, which their old places don't need.
+    pub released: Vec<String>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -426,6 +428,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             choice: None,
             beside: HashMap::new(),
             sources: Vec::new(),
+            released: Vec::new(),
         }
     }
 
@@ -567,6 +570,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             choice: self.choice.clone(),
             beside: self.beside.clone(),
             sources: self.sources.clone(),
+            released: self.released.clone(),
         })
     }
 
@@ -815,6 +819,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ExprKind::Continue { label } => self.leave(Target::Scope(*label), true, None, span),
             ExprKind::Return { value } => {
+                let released = self.released.len();
                 let value = match value {
                     Some(v) if !self.et(*v).is_unit() => Some(self.val(*v)?),
                     Some(v) => {
@@ -823,7 +828,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     None => None,
                 };
-                self.return_(value, span)
+                let done = self.return_(value, span);
+                // What moves only here still ends on the other paths.
+                self.released.truncate(released);
+                done
             }
             ExprKind::Let { .. } => no(span, "`let` as a value"),
             _ if self.et(e).is_unit() || self.et(e).is_never() => {
@@ -884,7 +892,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             v => v,
         };
         for refill in refills {
-            self.push(refill);
+            if !self.released.contains(&refill) {
+                self.push(refill);
+            }
         }
         let line = jump(value);
         self.push(line);
@@ -1032,6 +1042,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if i + 1 == block.stmts.len() && block.expr.is_none() {
                 self.never = never.clone();
             }
+            if let Some(value) = self.locked(*stmt, &block.stmts[i + 1..], block.expr)? {
+                self.never = never;
+                return self.close(open, held, value.zip(block.expr));
+            }
             match &thir[*stmt].kind {
                 thir::StmtKind::Expr { expr, .. } => {
                     let (open, held) = (self.refills.len(), self.held.len());
@@ -1064,7 +1078,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Put back what `lend` took out since there were `open` refills.
-    fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
+    pub fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
         self.held.truncate(held);
         if self.refills.len() == open {
             return Ok(value.map(|v| v.0));
@@ -1083,7 +1097,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         while self.refills.len() > open {
             let (_, line) = self.refills.pop().unwrap();
             self.end_places(&line);
-            if !left {
+            if !left && !self.released.contains(&line) {
                 self.push(line);
             }
         }
@@ -2763,6 +2777,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let vector = self.is_view(&place) && self.tr.adt_is(t, "Vec");
                     return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
+                if self.tr.adt_is(t, "MutexGuard") {
+                    return self.place(args[0]).map(Some);
+                }
                 if self.tr.is_anyhow(t) {
                     return Ok(Some(format!("{}.links[..]", atom(&self.place(args[0])?))));
                 }
@@ -3429,8 +3446,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
         let made = self.tr.carries(sig.output());
-        let bound =
-            bound || self.tr.runs_thread(def, sig.inputs()) || self.tr.stores_given(&sig) && !self.tr.recurs(def);
+        let bound = bound
+            || self.tr.runs_thread(def, sig.inputs())
+            || self.tr.lends_locked(def, generic)
+            || self.tr.stores_given(&sig) && !self.tr.recurs(def);
         let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {

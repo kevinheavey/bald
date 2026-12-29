@@ -29,6 +29,7 @@ mod host;
 mod ints;
 mod iters;
 mod lent;
+mod locks;
 mod merge;
 mod models;
 mod moved;

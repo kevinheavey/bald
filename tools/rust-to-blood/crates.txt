@@ -12,6 +12,7 @@ bald-available-memory
 bald-balanced-partition
 bald-binary-write
 bald-bumpalloc-classes
+bald-cache-output-metadata
 bald-chroot
 bald-codeview-incremental
 bald-codeview-types

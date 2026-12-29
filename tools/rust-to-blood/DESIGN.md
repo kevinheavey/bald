@@ -101,6 +101,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A closure that leads back to the function it is written in is refused | Blood allows no such callback (`bad_callback`) | B, P |
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
+| `Mutex` is Blood's `Mutex`. A guard that a `let` takes is the block of `with`, up to the end of the guard's block; the lock is used up at each exit of its own block | Blood's lock is linear and lends its value only to a block | B, P |
+| No lock is ever poisoned, so `lock()` and `into_inner()` are accepted only with an `unwrap`, `expect` or `unwrap_or_else(PoisonError::into_inner)` | Only a panic poisons one, and a trap ends the process | B, R |
+| A function that calls a given closure under a lock, such as `bald_par::Mutex::with`, is written out where it is called | Blood refuses to pass a closure parameter on into `with` | P |
+| A lock of something that refers to a value or must be dropped, one that moves on some paths only, a `return` under a lock and a guard that moves are refused | Blood's lock holds only what may cross to another thread, must be used up on every path, and can't be left early | B, P |
 
 ## Rejected alternatives
 

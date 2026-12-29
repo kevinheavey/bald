@@ -25,7 +25,7 @@ pub enum Dropped {
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 15] = [
+const HANDS_ON: [&str; 16] = [
     "Try::branch",
     "Result::unwrap",
     "Result::expect",
@@ -41,6 +41,7 @@ const HANDS_ON: [&str; 15] = [
     "Context::with_context",
     "mem::drop",
     "TempDir::close",
+    "Mutex::into_inner",
 ];
 
 pub fn host_type(path: &str) -> Option<&'static str> {
@@ -108,6 +109,9 @@ impl<'tcx> Tr<'tcx> {
                     Dropped::Fields(vec![(String::new(), host_type(path).unwrap())])
                 }
                 "std::marker::PhantomData" => Dropped::Never,
+                "std::sync::Mutex" if self.dropped_in(args.type_at(0), seen) == Dropped::Never => {
+                    Dropped::Fields(vec![(String::new(), crate::locks::LOCK)])
+                }
                 _ => any(args.types().collect(), seen),
             },
             _ => Dropped::Never,
@@ -161,15 +165,23 @@ impl Tr<'_> {
 
 /// Whether a statement drops a value of this module.
 pub fn is_drop(line: &str) -> bool {
-    ["rs.File.drop(", "rs.TempDir.drop(", "rs.NamedTempFile.drop("].iter().any(|d| line.starts_with(d))
+    ["rs.File.drop(", "rs.TempDir.drop(", "rs.NamedTempFile.drop(", crate::locks::END]
+        .iter()
+        .any(|d| line.starts_with(d))
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
     /// The statements that drop what `name` holds, in Rust's order.
     pub fn drops(&mut self, name: &str, t: Ty<'tcx>) -> Vec<String> {
         let Dropped::Fields(parts) = self.tr.dropped(t) else { return Vec::new() };
-        self.needs.insert("std.sys.Fs");
-        parts.into_iter().map(|(at, kind)| format!("{kind}.drop(mut {name}{at})")).collect()
+        if parts.iter().any(|p| p.1 != crate::locks::LOCK) {
+            self.needs.insert("std.sys.Fs");
+        }
+        let end = |(at, kind): (String, &str)| match kind {
+            crate::locks::LOCK => crate::locks::end(&format!("{name}{at}")),
+            _ => format!("{kind}.drop(mut {name}{at})"),
+        };
+        parts.into_iter().map(end).collect()
     }
 
     /// Drop a new variable at the end of the block, or at a jump out of it.
@@ -183,6 +195,12 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The value of a place that is moved out, which leaves nothing to drop there.
     pub fn moved_out(&mut self, place: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let Dropped::Fields(parts) = self.tr.dropped(t) else { return Ok(None) };
+        if parts.iter().all(|p| p.1 == crate::locks::LOCK) {
+            for (at, _) in &parts {
+                self.release(&format!("{place}{at}"), span)?;
+            }
+            return Ok(Some(format!("move {place}")));
+        }
         if let [(at, kind)] = &parts[..]
             && at.is_empty()
         {
