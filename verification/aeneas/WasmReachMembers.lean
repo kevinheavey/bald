@@ -224,6 +224,7 @@ theorem touched_exact {m : Marks} {o : Object} {oi : Std.Usize} (good : Good m.s
       cases ok_inj step
       exact finish fun _ h => no (contains_held good hc h)
 
+omit [Calls σ] in
 /-- **Before the walk, each of the pending members waits, unless it has a live definition.** -/
 theorem members_exact {objects : Slice Object} {pending : Slice Std.Usize} {m : Marks} {a : reach.Members} (good : Good m.symbols)
     (run : reach.members m objects pending = ok a) : Waits objects.val m a.waiting ∧
@@ -304,6 +305,22 @@ theorem members_exact {objects : Slice Object} {pending : Slice Std.Usize} {m : 
         · cases Option.some.inj (hj.symm.trans at_)
           exact .inl ((set _).mpr (.inl rfl))
 
+variable {objects : Slice Object} {res : Ref → Ref} {find : Str → Option Ref} {T K : Type} {inst : core.ops.function.Fn T Ref Ref} {resolve : T}
+  {look : core.ops.function.Fn K Str (Option Ref)} {kept : K}
+
+/-- **The ordered walk,** from the marks and the queue that the roots leave. All that is queued is marked, with everything it leads to, and a
+pending archive member has its own roots marked too, unless none of its definitions is live. -/
+theorem walk_exact {pending : Slice Std.Usize} (numbered : ∀ o ∈ objects.val, Numbered o)
+    (resolves : ∀ r r', inst.call resolve r = ok r' → r' = res r) (finds : ∀ n r, look.call kept n = ok r → r = find n)
+    {q q' : Queue} {m m' : Marks} {a b : reach.Members} (inv : Inv objects.val res q.val m) (before : reach.members m objects pending = ok a)
+    (run : reach.reach inst look q m a objects resolve kept = ok (.Ok (), q', m', b)) :
+    Inv objects.val res [] m' ∧ Le m m' ∧ (∀ r ∈ q.val, held m'.symbols (res r)) ∧ Promoted objects.val res find [] m' b.promoted ∧
+      ∀ i ∈ pending.val, b.promoted.val[i.val]? = some true ∨ ¬Touched objects.val m' i := by
+  obtain ⟨waits, all, none⟩ := members_exact inv.sound.symbols before
+  have w := reach_exact numbered resolves finds inv waits (fun i _ h => (none i.val h).elim) run
+  exact ⟨w.inv, w.le, w.queued, w.promoted, fun i mem => w.members i (all i mem)⟩
+
 #print axioms contains_held
+#print axioms walk_exact
 #print axioms members_exact
 end WasmReach

@@ -72,4 +72,14 @@ OffsetRange	wasm-incr-state	src/offsets.rs	ensure!(value <= u64::from(u32::MAX),
 LocationZero	wasm-compress	src/compress/locations.rs	(location.start == 0 || !location.removed.is_empty())	!location.removed.is_empty()	some (some 0)	some none	WasmLocations	insert_exact
 LocationHole	wasm-compress	src/compress/locations.rs	(start != 0).then(||	(start != 1).then(||	some none	some (some 0)	WasmLocations	insert_exact
 LocationShift	wasm-compress	src/compress/locations.rs	start.checked_add(delta)?	start.checked_sub(delta)?	some (some 7)	some (some 3)	WasmLocations	shift_exact
-ReachType	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some 1	some 0	WasmReachEdges	relocs_exact
+ReachNamed	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some [1, 11]	some [3, 0]	WasmReachEdges	relocs_exact
+ReachSegment	wasm-gc-walk	src/reach.rs	push_relocs(queue, object, oi, &object.code[ci]);	push_relocs(queue, object, oi, &object.code[0 * ci + 1]);	some [1, 3]	some [0, 0]	WasmReachStep	expand_exact
+ReachTag	wasm-gc-walk	src/reach.rs	if marks.data.insert((oi, di)) {	if !marks.data.insert((oi, di)) {	some [(0, 0)]	some []	WasmReachStep	expand_exact
+ReachDefined	wasm-gc-walk	src/reach.rs	s.common() || s.absolute()	s.common() || !s.absolute()	some [21, 23]	some [1, 0]	WasmReachStep	expand_exact
+ReachConstructor	wasm-gc-walk	src/reach.rs	if !object.discarded(symbol) {	if object.discarded(symbol) {	some [21, 23]	some [21, 21]	WasmReachRoots	root_file_exact
+ReachUsed	wasm-gc-walk	src/reach.rs	s.flags & 0x80 != 0	s.flags & 0x80 == 0	some [21, 23]	some [21, 19]	WasmReachRoots	root_file_exact
+ReachRetained	wasm-gc-walk	src/reach.rs	d.retain && !d.discarded	d.retain && d.discarded	some [1, 3]	some [1, 1]	WasmReachRoots	root_file_exact
+ReachPromoted	wasm-gc-walk	src/reach.rs	members.promoted[oi] = true;	members.promoted[oi] = false;	some [false, true]	some [false, false]	WasmReachWalk	reach_exact
+ReachWaits	wasm-gc-walk	src/reach.rs	members.reached.push(r.0);	members.reached.clear();	some [false, true]	some [false, false]	WasmReachDrain	drain_exact
+ReachBefore	wasm-gc-walk	src/reach.rs	if !s.undefined() &&	if s.undefined() &&	some [1]	some []	WasmReachMembers	members_exact
+ReachTwice	wasm-gc-walk	wasm-values:src/reachable.rs	if *word & bit != 0	if *word & bit == 0	some (true, false, [0, 4])	some (false, false, [0, 0])	WasmReachMarks	insert_exact
