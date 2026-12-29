@@ -46,6 +46,7 @@ bald-layout-address-dependence
 bald-library-target
 bald-lto-control
 bald-macho-atom-pieces
+bald-macho-driver-selection
 bald-macho-ids
 bald-macho-incr-ranges
 bald-macho-incr-symtab-stale
@@ -56,6 +57,7 @@ bald-macho-section-name
 bald-msvc-profile
 bald-msvc-reader
 bald-msvc-syntax
+bald-output-eh-reloc
 bald-output-prepare
 bald-output-prepare-ranges
 bald-output-section-bits

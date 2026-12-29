@@ -65,11 +65,12 @@ def rust_binaries(crates):
             if message["cfgs"]:
                 builds[path.name]["cfgs"] = message["cfgs"]
         if message.get("reason") == "compiler-artifact" and "custom-build" not in message["target"]["kind"]:
-            builds.setdefault(path.name, {})["features"] = message["features"]
-        if message.get("reason") == "compiler-artifact" and not message.get("executable"):
-            for file in message["filenames"]:
+            # What a build script uses is built once more, without optimization and with other features.
+            keep = dict.setdefault if message["profile"]["opt_level"] == "0" else dict.__setitem__
+            keep(builds.setdefault(path.name, {}), "features", message["features"])
+            for file in () if message.get("executable") else message["filenames"]:
                 if file.endswith((".rlib", ".so")):
-                    libraries[message["target"]["name"].replace("-", "_")] = file
+                    keep(libraries, message["target"]["name"].replace("-", "_"), file)
         if message.get("executable") and message.get("profile", {}).get("test"):
             crate = Path(message["manifest_path"]).parent.name
             kind = message["target"]["kind"]
