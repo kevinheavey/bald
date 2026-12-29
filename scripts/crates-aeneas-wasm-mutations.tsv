@@ -2,7 +2,6 @@ case	crate	file	before	after	clean	mutant	module	theorem
 LebUnsigned	binary-write	src/lib.rs	if value >= 0x80 {	if value > 0x80 {	some [128, 1]	some [128]	LebPut	write_uleb128_put
 LebSigned	binary-write	src/lib.rs	while !(-8192..8192)	while !(-8193..8192)	some [255, 191, 127]	some [255, 63]	SignedLeb	write_sleb128_encodes
 ValueHeap	wasm-value-types	src/lib.rs	i64::from(ty >> 9) - 64);	i64::from(ty >> 9) - 63);	some [100, 5]	some [100, 6]	WasmValues	write_value_put
-GlobalFlag	wasm-value-types	src/lib.rs	(ty >> 8) & 1	(ty >> 8) & 3	some [100, 1, 0]	some [100, 1, 2]	WasmValues	write_global_put
 ConcreteZero	wasm-value-types	src/lib.rs	ty >> 9 >= 64)	ty >> 9 > 64)	some (some 0)	some none	WasmValues	concrete_refers
 RemapGlobal	wasm-value-types	src/lib.rs	(ty & 0x1ff)	(ty & 0xff)	some 36708	some 36452	WasmValues	remap_value_renames
 UintByte	wasm-binary	src/binary.rs	write_uleb128(out, u64::from(n));	write_uleb128(out, u64::from(n) ^ 1);	some [5]	some [4]	WasmBytes	uint_put
@@ -42,7 +41,6 @@ SectionTags	wasm-index-sections	src/lib.rs	tag(out, row);	uint(out, row);	some [
 SectionGlobal	wasm-index-sections	src/lib.rs	out.extend_from_slice(init);	out.extend_from_slice(&init[1..]);	some [127, 0, 65, 1, 11]	some [127, 0, 1, 11]	WasmSections	global_put
 SectionGlobals	wasm-index-sections	src/lib.rs	global(out, ty, init);	global(out, ty ^ 1, init);	some [1, 127, 0, 65, 1, 11]	some [1, 126, 0, 65, 1, 11]	WasmSections	globals_put
 Initializer	wasm-index-sections	src/lib.rs	copied = operand.end;	copied = operand.end + 1;	some [1, 64, 4, 192, 0, 6]	some [1, 64, 192, 0]	WasmSections	initializer_put
-GlobalValue	wasm-index-sections	src/lib.rs	out.push(0x23);	out.push(0x24);	some [35, 3, 11]	some [36, 3, 11]	WasmSections	global_value_put
 SectionExports	wasm-index-sections	src/lib.rs	out.push(kind);	out.push(kind & 1);	some [1, 1, 97, 3, 7]	some [1, 1, 97, 1, 7]	WasmSections	exports_put
 ElementsTable	wasm-index-sections	src/lib.rs	uint(out, 2);	uint(out, 6);	some [2, 1, 65, 1, 11, 0, 2, 3, 200, 1]	some [6, 1, 65, 1, 11, 0, 2, 3, 200, 1]	WasmSections	table_functions_put
 ElementsDeclared	wasm-index-sections	src/lib.rs	indices(out, count, 0..count);	indices(out, count, 1..count);	some [3, 0, 2, 0, 1]	some [3, 0, 2, 1]	WasmSections	declared_functions_put
@@ -116,3 +114,12 @@ ReachDropped	wasm-gc-walk	wasm-object:src/object.rs	is_some_and(|chunk| chunk.di
 CommandLocal	wasm-linker-code	src/lib.rs	uint(&mut code, parameter);	uint(&mut code, parameter ^ 1);	some [0, 32, 0, 32, 1, 16, 9, 11]	some [0, 32, 1, 32, 0, 16, 9, 11]	WasmLinkerBodies	command_reads
 CommandTarget	wasm-linker-code	src/lib.rs	call(&mut code, target);	call(&mut code, target ^ 1);	some [0, 16, 255, 255, 255, 255, 15, 11]	some [0, 16, 254, 255, 255, 255, 15, 11]	WasmLinkerBodies	command_reads
 CommandDispatch	wasm-linker-code	src/lib.rs	if let Some(function) = constructors {	if let Some(function) = destructors.or(constructors) {	some [0, 16, 128, 1, 16, 1, 16, 255, 1, 11]	some [0, 16, 255, 1, 16, 1, 16, 255, 1, 11]	WasmLinkerBodies	command_reads
+ExportGlobal	wasm-image-sections	src/exports.rs	2 => rows.push((name, 3,	2 => rows.push((name, 0,	some [(3, 7)]	some [(0, 7)]	WasmExportRow	symbol_exact
+ExportWrapper	wasm-image-sections	src/exports.rs	wrapper.unwrap_or(value.try_into()?)	if wrapper.is_some() { value.try_into()? } else { value.try_into()? }	some [(0, 9)]	some [(0, 7)]	WasmExportRow	symbol_exact
+ExportThread	wasm-image-sections	src/exports.rs	if tls { value.wrapping_sub(addresses.tls_base) } else { value }	if tls { value } else { value.wrapping_sub(addresses.tls_base) }	some [(127, [65, 6, 11])]	some [(127, [65, 134, 8, 11])]	WasmExportRow	symbol_exact
+ExportConstant	wasm-image-sections	src/exports.rs	self.push(globals, address, false)?	self.push(globals, address, true)?	some [(127, [65, 5, 11])]	some [(383, [65, 5, 11])]	WasmExportRow	constant_exact
+ExportMemory	wasm-image-sections	src/exports.rs	rows.push((name.to_owned(), 2, 0));	rows.push((name.to_owned(), 1, 0));	some [(2, 0)]	some [(1, 0)]	WasmExportOwn	memory_exact
+ExportStart	wasm-image-sections	src/exports.rs	function("__wasm_start", layout.start_id,	function("__wasm_start", layout.ctors_id,	some [(0, 4), (0, 5)]	some [(0, 4)]	WasmExportOwn	functions_exact
+GlobalStack	wasm-image-sections	src/globals.rs	SyntheticGlobal::StackPointer => (true,	SyntheticGlobal::StackPointer => (mutable,	some (true, 512)	some (false, 512)	WasmGlobalsOwn	of_exact
+GlobalThread	wasm-image-sections	src/globals.rs	if self.late_tls_base {	if !self.late_tls_base {	some (false, 1024)	some (false, 0)	WasmGlobalsOwn	of_exact
+GlobalAlign	wasm-image-sections	src/globals.rs	1u64 << log2	u64::from(log2)	some (false, 8)	some (false, 3)	WasmGlobalsOwn	of_exact

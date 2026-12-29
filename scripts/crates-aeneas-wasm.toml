@@ -152,3 +152,44 @@ modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], 
 [wasm-gc-walk.models]
 "alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
 "alloc.collections.btree.set.BTreeSet.insert" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.insert coreallocAllocatorCloneInst corecmpOrdInst s x (); ok (old.isNone, s)"
+
+# What a theorem about the rows does not describe is arbitrary, such as the order of the exports.
+[wasm-image-sections]
+roots = ["crate::emit"]
+opaque = ["crate::export_order::_::_"]
+include = ["bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_options::_::name", "bald_wasm_options::_::eq", "bald_wasm_options::_::pic", "bald_wasm_options::_::shared_memory", "bald_wasm_options::_::multithreaded", "bald_wasm_options::_::startup_tls_base", "bald_wasm_output_kind::_"]
+uses = ["binary-write", "wasm-binary"]
+labels = true
+parallel = true
+arbitrary = true
+cases = "WasmExportCases"
+modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["constant_exact", "symbol_exact"], WasmExportList = ["each_exact"], WasmExportOrder = ["in_order_perm", "sort_perm"], WasmExportOwn = ["memory_exact", "table_exact", "functions_exact", "constructors_exact", "runtime_exact", "export_exact"], WasmExportAll = ["choose_exact"], WasmGlobalsOwn = ["of_exact", "own_exact"] }
+
+[wasm-image-sections.models]
+# Neither calls the key function for a single item, and both call it for each of several.
+"alloc.slice.Slice.sort_by_key" = """
+fun s f => if s.val.length < 2 then ok s else do
+    let keyed ← s.val.mapM fun x => do
+      let (k, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f x
+      ok (k, x)
+    if small : keyed.length ≤ Std.Usize.max then do
+      let sorted ← bald_par.sort.stable (fun a b => corecmpOrdInst.cmp a.1 b.1) (.from keyed small)
+      ok (.from (sorted.val.map Prod.snd) (by simp))
+    else fail .panic"""
+"alloc.slice.Slice.sort_by_cached_key" = """
+fun s f => if s.val.length < 2 then ok s else do
+    let keyed ← s.val.mapM fun x => do
+      let (k, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f x
+      ok (k, x)
+    if small : keyed.length ≤ Std.Usize.max then do
+      let sorted ← bald_par.sort.stable (fun a b => corecmpOrdInst.cmp a.1 b.1) (.from keyed small)
+      ok (.from (sorted.val.map Prod.snd) (by simp))
+    else fail .panic"""
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
+"alloc.collections.btree.map.IntoIter" = "List (K × V)"
+"alloc.collections.btree.map.BTreeMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok m.entries"
+"alloc.collections.btree.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun l => ok (l.head?, l.tail)"
+"alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
+"alloc.collections.btree.set.IntoIter" = "List (T × Unit)"
+"alloc.collections.btree.set.BTreeSet.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter" = "fun s => ok s.entries"
+"alloc.collections.btree.set.IntoIter.Insts.CoreIterTraitsIteratorIterator.next" = "fun l => ok (l.head?.map Prod.fst, l.tail)"
