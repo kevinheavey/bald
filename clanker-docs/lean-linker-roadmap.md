@@ -3773,7 +3773,11 @@ random DLLs test them.
 
 `Call.load` and `Gathered.clashes` of [the PE claim](pe-link-claim.md#stages): which library members are loaded, and which definition each name has.
 
-**Next:** the order of loading in `bald-pe-extract-queue` for `lld-link`, then for GNU `ld`. Then weak and alternate names, COMDAT selection and duplicates.
+[PeQueue](../verification/aeneas/PeQueue.lean) says what the queue of `lld-link` does in plain Lean, and proves that the Lean linker's queue loads the same members
+(`drains_same`) if Bald's description of the files fits them (`Setting.Describes`). [pe_link_claim.py](../verification/pe_link_claim.py) checks when fallback names count,
+and what the linker's own names mean.
+
+**Next:** prove that the Rust of `bald-pe-extract-queue` does what `PeQueue` says, then the order for GNU `ld`. Then weak and alternate names, COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
 

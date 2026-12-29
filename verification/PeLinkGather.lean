@@ -148,9 +148,9 @@ structure Rules (m : Type → Type) where
   /-- As in `Resolved`. -/
   lax : Bool := false
 
-/-- `paths` are the files on the command line, `libraries` the others read so
+/-- `own` is the linker's file. `paths` are the files on the command line, `libraries` the others read so
 far, by path, and `names` the libraries asked for so far. -/
-def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List String) (j : Job) :
+def gatherFrom [Disk m] (rules : Rules m) (own : ObjectFile) (inputs : List Input) (paths : List String) (j : Job) :
     Nat → List (String × Input) → List Named → m Gathered
   | 0, _, _ => Disk.fail "object files keep asking for more libraries"
   | fuel+1, libraries, names => do
@@ -159,7 +159,7 @@ def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List St
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let asked := Std.HashSet.ofList (exported j)
     let r ← Disk.lift (Resolved.choose (q := {
-      inputs, positions, libraries := libraries.map (·.2), defaults := wantedDefaults j
+      inputs, own := some own, positions, libraries := libraries.map (·.2), defaults := wantedDefaults j
       -- LLD's MinGW driver looks at `-u` when all files are read, and then only for what a library has.
       includes := if j.style == .gnu then [] else j.roots.toList
       entry := entry.toList ++ exported j
@@ -178,7 +178,7 @@ def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List St
     let more ← unread.mapM fun p => do return (p,← rules.read p (← Disk.read p) false)
     -- Files that name a library are read again, now that it is there.
     let j := { j with entry := k.entry, subsystem := k.subsystem, exports := k.exports }
-    gatherFrom rules inputs paths j fuel (libraries ++ more) (names ++ news)
+    gatherFrom rules own inputs paths j fuel (libraries ++ more) (names ++ news)
 
 /-- Find and read everything that a job needs. `added` is the linker's own file. -/
 def gatherWith [Disk m] (rules : Rules m) (added : Machine → ObjectFile) (j : Job) : m Gathered := do
@@ -198,7 +198,7 @@ def gatherWith [Disk m] (rules : Rules m) (added : Machine → ObjectFile) (j : 
     | _ => none)
   let j ← Disk.lift (j.settle (machine.getD .x64))
   let delayed := j.delayed.toList.map fun l => .object (delayStart j.target l)
-  gatherFrom rules (.object (added j.target) :: delayed ++ inputs) (files.toList.map (·.1)) j 64 [] []
+  gatherFrom rules (added j.target) (delayed ++ inputs) (files.toList.map (·.1)) j 64 [] []
 
 /-- Only MinGW linkers take a DLL in place of its import library. -/
 def openInput [Disk m] (j : Job) (path : String) (b : ByteArray) (whole : Bool) : m Input := do

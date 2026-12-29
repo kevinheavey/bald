@@ -151,6 +151,8 @@ structure Resolved where
   it shows what the files of such a link are. -/
   lax : Bool := false
   weaks : WeakRule := .first
+  /-- The first file is the linker's, and its names come last. See `Resolved.begin`. -/
+  own : Bool := false
   deriving Inhabited
 
 namespace Resolved
@@ -167,6 +169,23 @@ def load (r : Resolved) : Input → Result Resolved
   | .import f => return {r with table := ← r.table.add r.join f.summary, files := r.files.push (.import f)}
   | .other path reason => .error s!"{path}: {reason}"
   | .archive path .. => .error s!"{path}: a library inside another library"
+
+/-- Take the linker's own file into the link, without its names. LLD asks libraries for them all the same, and files can define them. -/
+def begin (r : Resolved) (o : ObjectFile) : Result Resolved := do
+  return {r with table := ← r.table.add r.join {o.summary {} with offers := #[]}, files := r.files.push (.object o), own := true}
+
+/-- Names that always mean what the linker makes. They are lists that it has to know. For the others a definition in a file counts. -/
+def lists : List String :=
+  ["__CTOR_LIST__","___CTOR_LIST__","__DTOR_LIST__","___DTOR_LIST__","__RUNTIME_PSEUDO_RELOC_LIST__","___RUNTIME_PSEUDO_RELOC_LIST__",
+   "__RUNTIME_PSEUDO_RELOC_LIST_END__","___RUNTIME_PSEUDO_RELOC_LIST_END__"]
+
+/-- What the linker's file, which is the first, says of a name. -/
+def give (x : Offer Claim) (g : Global Claim) : Result (Global Claim) :=
+  .ok (if g.chosen.isNone || lists.contains x.name then {g with chosen := some ⟨0,x.symbol,x.claim⟩} else g)
+
+/-- Give the linker's own file its names, when all others are read. -/
+def finish (r : Resolved) (o : ObjectFile) : Result Resolved := do
+  return {r with table := ← (o.summary {}).offers.toList.foldlM (fun t x => t.put x.name (give x)) r.table}
 
 end Resolved
 
@@ -197,6 +216,8 @@ def localImport (m : Machine) (name : String) : ObjectFile :=
 /-- What a link consists of. -/
 structure Request where
   inputs : List Input
+  /-- The linker's own file. It becomes the first. -/
+  own : Option ObjectFile := none
   /-- Names that are asked for before any file is read. -/
   includes : List String := []
   /-- Libraries that files ask for with `/defaultlib:`, and the position here for
@@ -238,6 +259,8 @@ inductive Task where
   | ready
   /-- Import the data that is still missing. -/
   | automatic
+  /-- Give the linker's own file its names. -/
+  | own
   /-- Make slots for the definitions that only imports are missing of. -/
   | locals
 
@@ -355,6 +378,9 @@ def step (c : Choosing) : Task → Result (Choosing × List Nat)
     let names := c.importable
     let files := (List.range names.length).map (c.resolved.files.size+·)
     {c with resolved := {c.resolved with automatic := c.resolved.automatic.insertMany files}}.supply PeLink.automatic names
+  | .own => match c.resolved.own, c.resolved.files[0]? with
+    | true, some (Loaded.object o) => do return ({c with resolved := ← c.resolved.finish o},[])
+    | _, _ => .ok (c,[])
   | .locals => c.supply (localImport c.target) c.slotless
 
 def walk : Walk Choosing Task := ⟨step,false⟩
@@ -368,7 +394,7 @@ def settle : Nat → Choosing → Pool Task → Result Resolved
     if d.resolved.files.size != c.resolved.files.size then settle fuel d pool else
     let (d,pool) ← walk.run d pool [.alternates true]
     if d.resolved.files.size != c.resolved.files.size then settle fuel d pool
-    else return (← walk.run d pool [.locals]).1.resolved
+    else return (← walk.run d pool [.own,.locals]).1.resolved
 
 end Choosing
 
@@ -397,7 +423,8 @@ def Resolved.run (q : Request) : Result Resolved := do
     let (pool,new) := x.shelve pool q.skips
     (pool.push (some new),places.push pool.size)
   let libraries := q.positions.fold (init := {}) fun m name i => (places[i]?).elim m (m.insert name)
-  let c : Choosing := {resolved := {lax := q.lax, weaks := q.weaks}, libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
+  let start : Resolved := {lax := q.lax, weaks := q.weaks}
+  let c : Choosing := {resolved := ← q.own.elim (.ok start) start.begin, libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
   -- LLD sets fallbacks before it loads what the entry point needs. A library that comes with that is too late for them.
@@ -421,7 +448,7 @@ def Request.twice (q : Request) (r : Resolved) : List String :=
     | .object o => some o.path
     | _ => none)
   (r.files.toList.flatMap fun
-    | .object o => if paths.contains o.path then [] else o.symbols.toList.filterMap fun s => do
+    | .object o => if paths.contains o.path || q.own.any (·.path == o.path) then [] else o.symbols.toList.filterMap fun s => do
       let (plain,value) ← o.plain s
       let (first,known) ← mine[s.name]?
       if (plain || first) && (value.isNone || value != known) then some s.name else none
@@ -482,7 +509,7 @@ def isAutomatic (r : Resolved) (file row : Nat) : Bool :=
 /-- Why the files of a link contradict each other, if they do: loaded one after the other, one defines
 a name that an earlier one has defined too, and nothing says which of them counts. -/
 def clash (r : Resolved) : Option String :=
-  match r.files.foldlM (init := ({} : Table Claim)) (fun t => fun
+  match (r.files.toList.drop (if r.own then 1 else 0)).foldlM (init := ({} : Table Claim)) (fun t => fun
     | .object o => t.add (Claim.join r.weaks) (o.summary (o.losers t))
     | .import i => t.add (Claim.join r.weaks) i.summary) with
   | .ok _ => none

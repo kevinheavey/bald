@@ -282,6 +282,50 @@ def fallback(work, what):
             ERRORS.append(f"{name}, a fallback that is used {what}: {result}")
 
 
+# Names that the linkers define themselves, and the styles and machines that have them.
+OWN = [("ld.lld", "x64", n) for n in ("__ImageBase", "__image_base__", "__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__",
+                                      "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
+OWN += [("ld.lld", "x86", n) for n in ("___ImageBase", "___CTOR_LIST__", "___RUNTIME_PSEUDO_RELOC_LIST__")]
+OWN += [("lld-link", "x64", n) for n in ("__ImageBase", "__guard_flags", "__guard_fids_table", "__enclave_config")]
+OWN += [("lld-link", "x86", n) for n in ("___ImageBase", "___guard_flags", "___safe_se_handler_table", "___safe_se_handler_count")]
+
+
+def owned(item):
+    """A file defines a name that the linker defines too. It is loaded from a library for it, and one of the two counts."""
+    root, (called, machine, name) = item
+    work = root / f"{called}-{machine}-{name}"
+    work.mkdir()
+    gnu, wide = called == "ld.lld", machine == "x64"
+    target = f"--target={MACHINES[machine][0]}-{'w64-mingw32' if gnu else 'pc-windows-msvc'}"
+    start = "start" if wide else "_start"
+    constructor = f'.section .ctors,"dw"\n.{"quad" if wide else "long"} {start}\n' if gnu else ""
+    # Startup code uses both ends of the list of corrections, and the claim finds one by the other.
+    ends = ("LIST__", "LIST_END__")
+    used = [name, name.replace(*(ends if ends[0] in name else ends[::-1]))] if "PSEUDO" in name else [name]
+    loads = "\n ".join(f"movabsq ${n}, %rax" if wide else f"movl ${n}, %eax" for n in used)
+    (work / "main.s").write_text(f".globl {start}\n.text\n{start}: {loads}\n ret\n")
+    (work / "member.s").write_text(f".globl {name}\n.data\n{name}: .quad 0x1122334455667788\n{constructor}")
+    for file in ("main", "member"):
+        run(CLANG, target, "-c", f"{file}.s", "-o", f"{file}.o", where=work)
+    run(AR, "rcs", "member.lib", "member.o", where=work)
+    for given in ("member.lib", "member.o"):
+        args = (["-m", MACHINES[machine][1], "-e", start, "-o", "out.exe"] if gnu else
+                ["/entry:start", "/subsystem:console", "/safeseh:no", "/out:out.exe"]) + ["main.o", given]
+        for maker, linker in (("lld", LLD / called), ("bald", BALD / called), ("lean", LEAN / "PeLinkMain")):
+            program = work / maker / called
+            program.parent.mkdir(exist_ok=True)
+            program.unlink(missing_ok=True)
+            program.symlink_to(linker.resolve())
+            (work / "out.exe").unlink(missing_ok=True)
+            made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT)
+            result = verdict(work, "out.exe", called, args) if made.returncode == 0 else f"refused: {made.stdout.strip()}"
+            if result == "right" and bytes.fromhex("8877665544332211") not in (work / "out.exe").read_bytes():
+                result = "without the file"
+            if result != "right":
+                ERRORS.append(f"{maker} as {called} {machine}, {name} in {given}: {result}")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -295,7 +339,9 @@ def main():
         for i, what in enumerate(FALLBACKS):
             (root / f"fallback{i}").mkdir()
             fallback(root / f"fallback{i}", what)
+        (root / "own").mkdir()
         with ThreadPoolExecutor(os.cpu_count()) as pool:
+            list(pool.map(owned, ((root / "own", item) for item in OWN)))
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     for called in sorted({f[0] for f in found}):
         print(f"{called}: {dict(Counter(f[2] for f in found if f[0] == called))}")
