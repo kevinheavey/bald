@@ -49,6 +49,7 @@ bald-elf-sh4
 bald-elf-sparc64
 bald-elf-sparc64-plt
 bald-elf-x86-64
+bald-elf64-view
 bald-env
 bald-error
 bald-file-ranges
@@ -141,6 +142,7 @@ bald-validate-needed
 bald-veneer-moves
 bald-wasm-binary
 bald-wasm-compress
+bald-wasm-load-symbols
 bald-wasm-memory-policy
 bald-wasm-reloc-field
 bald-wasm-replace-debug

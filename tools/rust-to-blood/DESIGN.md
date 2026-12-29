@@ -125,6 +125,12 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |
 | `Wrapping<T>` is `T` | All the code wraps already | B, P |
 | The hashers of `twox_hash` keep what is written until the end | The result is the same as in parts | C |
+| `&[u8; N]` up to 64 bytes is passed as the array | Blood makes no view of an array from a slice, and the records of file formats fit | B, C |
+| A `LazyCell` in a variable is an `Option`, filled at each place that reads it | Its closure is known there, so it is written out | B, C |
+| `BString` and `BStr` are `Vec<u8>` and `[u8]`, with `bstr`'s `Debug` in the runtime | They are bytes, and only how they are shown differs | A, C |
+| `bytemuck` reads and writes a record field by field, at the offsets that rustc gives; a record with gaps is refused | Blood shows no bytes of a struct | B, R |
+| A `for` over a hash table is translated if its body only writes one constant into items of a list | The result is the same in every order | C |
+| An entry in the value of another entry takes that value out of the outer map, and puts it back | Blood changes no map behind a view of its values | B |
 
 ## Rejected alternatives
 

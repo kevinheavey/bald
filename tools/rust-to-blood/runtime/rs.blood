@@ -467,6 +467,12 @@ pub fn Path.with_file_name(p: [u8], name: [u8]) -> PathBuf {
     if Path.parent(p) is .Some(up) { Path.join(up, name) } else { PathBuf.new(name) }
 }
 
+@derive(Copy, Eq)
+pub enum ControlFlow<B, C> {
+    Continue(C)
+    Break(B)
+}
+
 /// A `Cow` other than of text. It owns what it borrows.
 pub enum Cow<T> {
     Borrowed(T)
@@ -535,6 +541,29 @@ pub fn lossy(b: [u8]) -> str {
 
 pub fn push_debug_name(mut out: str, b: [u8]) {
     if valid_text(b) is .Some(s) { push_debug(mut out, s) } else { panic<()>("`Debug` of a name outside UTF-8 is not translated") }
+}
+
+/// `Debug` of bstr's texts: what isn't UTF-8 is shown byte by byte.
+pub fn push_debug_bytes(mut out: str, b: [u8]) {
+    std.text.push(mut out, "\"")
+    let at: u64 = 0
+    while at < b.len() {
+        let (n, whole) = utf8_step(b, at)
+        if b[at] == 0 {
+            std.text.push(mut out, "\\0")
+        } else if whole && b[at] < 128 {
+            std.text.push(mut out, escape_ascii(b[at..at + 1]))
+        } else if whole {
+            if valid_text(b[at..at + n]) is .Some(s) { push_escaped(mut out, std.text.scalar_at(s, 0), 34) }
+        } else {
+            for i in at..at + n {
+                std.text.push(mut out, "\\x")
+                std.text.push(mut out, digits(b[i].to_u64(), 16, false))
+            }
+        }
+        at += n
+    }
+    std.text.push(mut out, "\"")
 }
 
 // Files and `io::Error`, on Blood's own `std.sys`

@@ -25,6 +25,7 @@ pub enum Var<'tcx> {
     Text(String),
     Closure(Clo<'tcx>),
     Pipe(Pipe<'tcx>),
+    Lazy(crate::lazy::Lazy<'tcx>),
 }
 
 #[derive(Clone)]
@@ -1368,7 +1369,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let place = self.mut_place(init)?;
             return self.bind(pat, &place, self.et(init));
         }
-        if self.bind_perhaps(pat, init)? {
+        if self.bind_perhaps(pat, init)? || self.bind_lazy(pat, init, pat.span)? {
             return Ok(());
         }
         if self.bind_choice(pat, init)? || self.bind_lent_tuple(pat, init)? || self.bind_pointer(pat, init)? {
@@ -2815,6 +2816,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match self.vars.get(&id) {
             Some(Var::Text(text)) => Ok(text.clone()),
             Some(Var::Closure(_)) => no(span, "a closure as a value"),
+            Some(Var::Lazy(_)) => no(span, "a `LazyCell` as a value"),
             Some(Var::Pipe(pipe)) => {
                 let pipe = pipe.clone();
                 self.gather_chunks(pipe, span)
@@ -2955,7 +2957,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let container = self.et(args[0]).peel_refs();
                 let index = self.et(args[1]);
                 let sequence = matches!(container.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
-                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(container, n));
+                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(container, n))
+                    || self.tr.named(container) == Some(crate::paths::Named::BStr);
                 if !sequence {
                     return Ok(None);
                 }

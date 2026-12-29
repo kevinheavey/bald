@@ -252,7 +252,11 @@ impl<'tcx> Tr<'tcx> {
                 (self.adt_is(t, "Vec") || item.is_slice() || item.is_str()) && self.has_hash(item, span)?
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
-            ty::Adt(..) if self.adt_is(t, "String") || self.named(t) == Some(Named::PathBuf) => true,
+            ty::Adt(..)
+                if self.adt_is(t, "String") || matches!(self.named(t), Some(Named::PathBuf | Named::BString)) =>
+            {
+                true
+            }
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
                 if self.hashed.contains(&name) {
@@ -284,7 +288,7 @@ impl<'tcx> Tr<'tcx> {
                 ty::Str => Ok("str".into()),
                 ty::Slice(item) if !self.refers(*item) => Ok(format!("Vec<{}>", self.ty(*item, span)?)),
                 ty::Adt(..) if self.named(*of) == Some(Named::Path) => Ok("rs.PathBuf".into()),
-                ty::Adt(..) if self.named(*of) == Some(Named::OsStr) => Ok("Vec<u8>".into()),
+                ty::Adt(..) if self.named(*of).is_some_and(Named::is_bytes) => Ok("Vec<u8>".into()),
                 ty::Dynamic(..) | ty::Slice(_) => no(span, format!("a tree that holds `{t}`")),
                 _ => self.kept(*of, span),
             },
@@ -331,7 +335,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(..) if self.tr.adt_is(of, "String") => format!("rs.own_text({x})"),
             ty::Slice(_) => format!("std.slice.to_vec({x})"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::Path) => format!("rs.PathBuf.new({x})"),
-            ty::Adt(..) if self.tr.named(of) == Some(Named::OsStr) => format!("std.slice.to_vec({x})"),
+            ty::Adt(..) if self.tr.named(of).is_some_and(Named::is_bytes) => format!("std.slice.to_vec({x})"),
             _ if self.tr.has_twin(of) => {
                 self.tr.twin(of, span)?;
                 self.twin_call(x, of, "keep")
@@ -360,7 +364,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match of.kind() {
             ty::Slice(_) => format!("{x}[..]"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::Path) => format!("rs.PathBuf.view({x})"),
-            ty::Adt(..) if self.tr.named(of) == Some(Named::OsStr) => format!("{x}[..]"),
+            ty::Adt(..) if self.tr.named(of).is_some_and(Named::is_bytes) => format!("{x}[..]"),
             _ if self.tr.has_twin(of) => self.twin_call(x, of, "lend"),
             _ => x.to_owned(),
         }
@@ -432,6 +436,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             (Some(Named::Path), Some(Named::Path | Named::PathBuf)) => return Ok(format!("rs.PathBuf.new({x})")),
             (Some(Named::PathBuf), Some(Named::PathBuf | Named::Path)) => return Ok(x),
             (None, None) => {}
+            (Some(Named::BStr | Named::BString) | None, Some(Named::BStr | Named::BString)) => {
+                let bytes = self.name_bytes(&x, given, span)?;
+                return Ok(format!("std.slice.to_vec({bytes})"));
+            }
             _ => return no(span, format!("finding a `{key}` by a `{given}`")),
         }
         let same = if tree {

@@ -408,7 +408,9 @@ impl<'tcx> Tr<'tcx> {
         {
             return false;
         }
-        self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= 32)
+        // Blood makes no view of an array from a slice, so the records of file formats fit too.
+        let most = if matches!(t.kind(), ty::Array(item, _) if item.is_scalar()) { 64 } else { 32 };
+        self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= most)
     }
 
     /// Whether this is a `Vec` or slice of `&mut [T]`.
@@ -683,6 +685,7 @@ impl<'tcx> Tr<'tcx> {
                 format!("[Vec<{}>]", self.ty(of.peel_refs().builtin_index().unwrap(), span)?)
             }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) => "[u8]".into(),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
                 ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
@@ -715,6 +718,7 @@ impl<'tcx> Tr<'tcx> {
         Ok(match path.as_str() {
             "std::option::Option" => format!("Option<{}>", one(self)?),
             "std::result::Result" => format!("Result<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
+            "std::ops::ControlFlow" => format!("rs.ControlFlow<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::string::String" => "str".into(),
             // Only this list refers to them, so it owns them.
             "std::vec::Vec" if self.is_rows(t) => {
@@ -1009,8 +1013,10 @@ impl<'tcx> Tr<'tcx> {
                 match path.as_str() {
                     "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
                     "std::path::PathBuf" | "std::ffi::OsString" | "std::ffi::OsStr" | "std::io::ErrorKind" => two,
+                    "bstr::BString" | "bstr::BStr" => two,
                     "std::option::Option"
                     | "std::result::Result"
+                    | "std::ops::ControlFlow"
                     | "std::vec::Vec"
                     | "std::boxed::Box"
                     | "std::num::NonZero"
