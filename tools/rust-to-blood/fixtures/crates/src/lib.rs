@@ -49,6 +49,36 @@ fn many_bytes() {
     assert_eq!(finders.iter().map(|f| f.find(TEXT).is_some()).collect::<Vec<_>>(), [true, false]);
 }
 
+#[derive(Clone)]
+struct Pieces {
+    of: Vec<memmem::Finder<'static>>,
+}
+impl Pieces {
+    fn new(text: &str) -> Self {
+        let parts = text.as_bytes().split(|&b| b == b'*').filter(|p| !p.is_empty());
+        Pieces { of: parts.map(|p| memmem::Finder::new(p).into_owned()).collect() }
+    }
+    fn matches(&self, mut text: &[u8]) -> bool {
+        for piece in &self.of {
+            let Some(at) = piece.find(text) else { return false };
+            text = &text[at + piece.needle().len()..];
+        }
+        true
+    }
+}
+#[test]
+fn owned_finders() {
+    let pieces = {
+        let text = "*two**three*".to_owned();
+        Pieces::new(&text)
+    };
+    let copy = pieces.clone();
+    assert!(pieces.matches(TEXT) && copy.matches(b"twothree") && !copy.matches(b"threetwo"));
+    let first = copy.of.into_iter().next().unwrap();
+    let lent = first.as_ref();
+    assert_eq!((lent.needle(), first.find_iter(b"twotwo").count()), (&b"two"[..], 2));
+}
+
 fn bytes(count: usize) -> Vec<u8> {
     (0..count).map(|i| (i * i / 7 + i) as u8).collect()
 }
@@ -121,10 +151,7 @@ fn text_of_bytes() {
     assert!(import.dll.ends_with(b".dll") && import.dll[0] == b'a');
     assert_eq!(format!("{} {}", import.dll, label(import.alias.as_ref().map(|a| a.as_bstr()))), "a.dll x\u{fffd}");
     assert_eq!(label(None), "none");
-    assert_eq!(
-        format!("{import:?}"),
-        r#"Import { dll: "a.dll", alias: Some("x\xff"), at: 1 }"#
-    );
+    assert_eq!(format!("{import:?}"), r#"Import { dll: "a.dll", alias: Some("x\xff"), at: 1 }"#);
     let odd = BStr::new(b"q\"'\\\0\x01\x1f\x7f\t\n\xf0\x90a\xe2\x82\xac\xef\xbf\xbd\xc0");
     assert_eq!(format!("{odd:?}"), "\"q\\\"\\'\\\\\\0\\x01\\x1f\\x7f\\t\\n\\xf0\\x90a\u{20ac}\u{fffd}\\xc0\"");
     assert_eq!(format!("{odd}"), "q\"'\\\0\x01\x1f\x7f\t\n\u{fffd}a\u{20ac}\u{fffd}\u{fffd}");

@@ -2,7 +2,7 @@
 //! Where Blood's `std` has the same thing it is used.
 //!
 //! A `BString` is a `Vec<u8>` and a `&BStr` a slice, as in `bstr` itself. A `Finder`
-//! is what it looks for.
+//! is what it looks for, always as its own copy: its type doesn't say whether it is owned.
 use crate::exprs::Cx;
 use crate::iters::Src;
 use crate::tr::{R, Tr, no, unsuffixed};
@@ -14,7 +14,7 @@ use rustc_span::Span;
 /// The types that need no arguments.
 pub fn outside_type(path: &str) -> Option<&'static str> {
     Some(match path {
-        "memchr::memmem::Finder" => "[u8]",
+        "memchr::memmem::Finder" => "Vec<u8>",
         "rustc_hash::FxBuildHasher" => "()",
         "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.XxHash3",
         "twox_hash::xxhash3_64::RawHasher" | "twox_hash::xxhash3_128::RawHasher" => "rs.XxHash3",
@@ -77,6 +77,11 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     fn memchr_call(&mut self, path: &str, args: &[ExprId], span: Span) -> R<String> {
         let method = path.rsplit("::").next().unwrap();
+        if let ("into_owned" | "as_ref", &[x]) = (method, args)
+            && self.tr.adt_is(self.et(x).peel_refs(), "Finder")
+        {
+            return if method == "into_owned" { self.val(x) } else { self.place(x).map(|x| self.copy_of(&x)) };
+        }
         // A `Finder` comes before the bytes and has what is looked for.
         let texts =
             self.operands(
@@ -99,7 +104,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             "find" if path.contains("Finder") => format!("rs.find_bytes({}, {})", texts[1], texts[0]),
             "find" => format!("rs.find_bytes({}, {})", texts[0], texts[1]),
             "rfind" if !path.contains("Finder") => format!("std.bytes.rfind({}, {})", texts[0], texts[1]),
-            "new" | "needle" if path.contains("::Finder") => texts[0].clone(),
+            "new" if path.contains("::Finder::") => format!("std.slice.to_vec({})", texts[0]),
+            "needle" if path.contains("::Finder::") => format!("{}[..]", texts[0]),
             _ => return no(span, format!("`{path}`")),
         })
     }
