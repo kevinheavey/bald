@@ -108,3 +108,11 @@ roots = ["crate::offsets::PatchField::value"]
 uses = ["wasm-reloc-field"]
 cases = "WasmOffsetCases"
 modules = { WasmOffsetPatch = ["value_ok"] }
+
+[wasm-load-order]
+roots = ["crate::load_order::order"]
+include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
+arbitrary = true
+cases = "WasmReplayCases"
+models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"] }

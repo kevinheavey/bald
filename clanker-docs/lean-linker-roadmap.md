@@ -194,7 +194,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
-| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated | Now |
+| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved | Now |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Run every proof on the current `main`, repair those that no longer match Bald and make them last | Now |
 | [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Now |
@@ -3465,17 +3465,19 @@ Still to be joined: the notes, the unwind tables and an image without large data
 linker in Lean](link-wasm.md), which meets it on every command (`reference_equivalent`). [Its stages](wasm-link-claim.md#stages) together say exactly what the claim does (`right_iff`),
 and proofs of the stages prove the claim (`join`). On real and random links, each module of Bald that the checker sees is right.
 
-**Next:** the first stage about Bald's Rust, the order in which files are loaded. [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) replays the inputs symbol by symbol, as
-`Loading` in [WasmLinkMeaningResolve](../verification/WasmLinkMeaningResolve.lean) does.
+**Proved about Bald's Rust:** [the order in which it reads files and loads archive members](wasm-link-claim.md#the-order-of-the-files) is the Lean linker's (`order_right`).
 
-1. Prove that for links without bitcode the order in which it parses and lists files is that of `resolveIn`, and that it loads the same archive members.
-2. Then the winner of each name (`select::definitions`) and COMDAT groups (`select_comdats`), and with them `Job.Selects`.
+**Next:** the rest of selection.
+
+1. `archive_resolve::run`, which calls `load_order::order`: that what it passes describes the files, and that it ends once `order` asks for no more members.
+2. The winner of each name (`select::definitions`) and COMDAT groups (`select_comdats`), and with them `Job.Selects`.
+3. The Lean linker looks up `__wasm_call_dtors` in every link. wasm-ld and Bald don't if a file or an option uses `__wasm_call_ctors`. Follow them.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
 
 | Stream | Stage | Begin with | Size |
 | --- | --- | --- | --- |
-| A. Selection | `Job.Selects`, `Chosen` | The order of loading, above | Large. This stream goes on with it |
+| A. Selection | `Job.Selects`, `Chosen` | The caller of the loading order, above | Large. This stream goes on with it |
 | B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Only Lean: a right module made of valid files is valid. The typing rules are in `WasmLinkValidSpec` | Medium, independent of Rust |
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
@@ -3486,7 +3488,7 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 
 A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
 
-**Done when** each stage has a tested statement that follows from the claim's parts, and the first is proved about Bald.
+**Done when** each stage has a tested statement that follows from the claim's parts, and the first is proved about Bald. Selection is proved in part.
 
 ## Stream 132: the claim in LLD mode
 

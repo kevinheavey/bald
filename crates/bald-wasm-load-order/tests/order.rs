@@ -1,5 +1,8 @@
-use super::*;
-use bald_wasm_load_symbols::Symbols;
+//! The order in which files are parsed and listed.
+use bald_wasm_load_order::load_order::order;
+use bald_wasm_load_order_types::Input;
+use bald_wasm_load_symbols::{Symbol, Symbols};
+use bald_wasm_signature_variants::Variant;
 
 fn table(files: &[&[(usize, bool)]]) -> Symbols {
     let mut symbols = Symbols::default();
