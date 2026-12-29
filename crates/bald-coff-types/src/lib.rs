@@ -207,7 +207,6 @@ pub const IMAGE_REL_AMD64_ADDR64: u16 = 0x0001; // 64-bit VA
 pub const IMAGE_REL_AMD64_ADDR32: u16 = 0x0002; // 32-bit VA
 pub const IMAGE_REL_AMD64_ADDR32NB: u16 = 0x0003; // 32-bit RVA (image-relative)
 pub const IMAGE_REL_AMD64_REL32: u16 = 0x0004; // PC-relative, disp from next insn
-pub const IMAGE_REL_AMD64_REL32_1: u16 = 0x0005; // PC-rel, -1
 pub const IMAGE_REL_AMD64_REL32_5: u16 = 0x0009;
 pub const IMAGE_REL_AMD64_SECTION: u16 = 0x000A;
 pub const IMAGE_REL_AMD64_SECREL: u16 = 0x000B;
