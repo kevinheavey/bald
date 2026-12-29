@@ -110,12 +110,6 @@ impl Batch {
         self.copied
     }
 
-    /// Whether its digests are made: a copy now would make others, of words
-    /// that `fill` has separately.
-    pub fn is_digested(&self) -> bool {
-        self.digests.is_some()
-    }
-
     /// Words of each row that its digests do not cover, by their offsets in
     /// it; those in blocks the file has already are `in_file`.
     pub fn fill(&mut self, par: &bald_par::Par, words: &[Vec<u32>], in_file: Vec<Vec<(usize, u32)>>) {

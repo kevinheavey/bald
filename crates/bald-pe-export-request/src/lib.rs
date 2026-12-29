@@ -166,9 +166,6 @@ impl AssignedExport {
         self.destination == Destination::Forwarder
     }
 
-    pub fn export_target(&self) -> ExportTarget {
-        self.destination.with_name(self.target.clone())
-    }
     pub fn into_symbol(self) -> ExportSymbol {
         self.into_symbol_with_inferred_data(false)
     }
