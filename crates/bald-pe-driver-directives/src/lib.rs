@@ -2,23 +2,30 @@
 
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_pe_warning::Warning;
 
 /// Do not silently discard behavior-changing compiler directives. Report all
 /// unsupported kinds together so a large application does not require one
 /// expensive replay per previously ignored switch.
 /// lld-link refuses a bare token (an empty name); GNU ld warns and skips it.
+/// Returns the warnings, which it has printed, for the relinks to repeat.
 pub fn validate(
     par: &bald_par::Par,
     objects: &[bald_coff::CoffObject<'_>],
     gnu: bool,
     native_msvc: bool,
     diagnostics: &bald_args_diagnostics::Diagnostics,
-) -> Result<()> {
+) -> Result<Vec<Warning>> {
     let mut unsupported = std::collections::BTreeMap::new();
+    let mut warnings = Vec::new();
+    let mut warn = |warning: Warning| {
+        diagnostics.warn(format_args!("{warning}"));
+        warnings.push(warning);
+    };
     if gnu {
         // GNU warns in object order.
         for object in objects {
-            check(object, gnu, native_msvc, diagnostics, &mut |lower, name| {
+            check(object, gnu, native_msvc, &mut warn, &mut |lower, name| {
                 unsupported.entry(lower).or_insert(name);
             })?;
         }
@@ -27,15 +34,19 @@ pub fn validate(
         // (serially, 20 ms of Chromium's link): the first object's error
         // wins, and each unsupported option names its first object.
         use rayon::prelude::*;
-        let found: Vec<Result<Unsupported<'_>>> = par
+        let found: Vec<(Vec<Warning>, Result<Unsupported<'_>>)> = par
             .iter(objects)
             .map(|object| {
-                let mut found = Vec::new();
-                check(object, gnu, native_msvc, diagnostics, &mut |lower, name| found.push((lower, name)))?;
-                Ok(found)
+                let (mut warned, mut found) = (Vec::new(), Vec::new());
+                let checked =
+                    check(object, gnu, native_msvc, &mut |warning| warned.push(warning), &mut |lower, name| {
+                        found.push((lower, name));
+                    });
+                (warned, checked.map(|()| found))
             })
             .collect();
-        for found in found {
+        for (warned, found) in found {
+            warned.into_iter().for_each(&mut warn);
             for (lower, name) in found? {
                 unsupported.entry(lower).or_insert(name);
             }
@@ -50,7 +61,7 @@ pub fn validate(
             .collect::<Vec<_>>()
             .join("; ")
     );
-    Ok(())
+    Ok(warnings)
 }
 
 /// Unsupported option names, lowercase, each with an object naming it.
@@ -62,13 +73,16 @@ fn check<'o>(
     object: &'o bald_coff::CoffObject<'_>,
     gnu: bool,
     native_msvc: bool,
-    diagnostics: &bald_args_diagnostics::Diagnostics,
+    warn: &mut dyn FnMut(Warning),
     unsupported: &mut dyn FnMut(Vec<u8>, &'o String),
 ) -> Result<()> {
     if gnu && !bald_coff_types::SyntheticObject::from_options(&object.name) {
         // GNU ld quotes the option with the blanks that follow it.
         bald_pe_gnu_directives::unrecognized(object, |text| {
-            diagnostics.warn(format_args!(".drectve `{}' unrecognized", String::from_utf8_lossy(text)));
+            warn(Warning::Directive {
+                file: object.name.clone(),
+                text: format!(".drectve `{}' unrecognized", String::from_utf8_lossy(text)),
+            });
         });
         return Ok(());
     }
@@ -101,11 +115,14 @@ fn check<'o>(
             check_value(option, name, value, &object.name, native_msvc)?;
             // An ARM64EC image has one view, so its functions have one address.
             if option == Directive::Arm64xSameAddress && !bald_coff_types::is_arm64ec(object.header.machine) {
-                diagnostics.warn(format_args!(
-                    "/{}: is not allowed in non-ARM64EC files ({})",
-                    String::from_utf8_lossy(name),
-                    object.name
-                ));
+                warn(
+                    format!(
+                        "/{}: is not allowed in non-ARM64EC files ({})",
+                        String::from_utf8_lossy(name),
+                        object.name
+                    )
+                    .into(),
+                );
             }
         }
         if option.is_some_and(|option| !matches!(option, Directive::Heap | Directive::Attr)) {
@@ -113,11 +130,7 @@ fn check<'o>(
         }
         let lower = name.to_ascii_lowercase();
         if gnu {
-            diagnostics.warn(format_args!(
-                "unrecognized .drectve /{} in {}",
-                String::from_utf8_lossy(name),
-                object.name
-            ));
+            warn(format!("unrecognized .drectve /{} in {}", String::from_utf8_lossy(name), object.name).into());
             continue;
         }
         unsupported(lower, &object.name);

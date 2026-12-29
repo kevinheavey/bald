@@ -86,7 +86,7 @@ pub fn finish<'link>(
         !ld_lld || module_definition.as_ref().is_none_or(|definition| definition.excluded_symbols.is_empty()),
         "unknown module-definition directive EXCLUDE_SYMBOLS"
     );
-    directives::validate(par, &objects, !lld, pe_args.native_msvc, diagnostics)?;
+    let directive_warnings = directives::validate(par, &objects, !lld, pe_args.native_msvc, diagnostics)?;
     if lld && input_context.verbose() {
         bald_pe_verbose::directives(&objects);
         // An executable's entry that neither the command line nor a directive named.
@@ -781,7 +781,7 @@ pub fn finish<'link>(
         diagnostics.warn(format_args!("{warning}"));
     }
     if let Some(cache) = input_context.cache_read().cache_path() {
-        bald_pe_relink_warnings::save(cache, &warnings);
+        bald_pe_relink_warnings::save(cache, &[directive_warnings, warnings].concat());
     }
     if let Some(path) = &pe_args.full_path_rsp {
         let response = bald_pe_write_types::full_path_rsp(response_paths.as_deref().unwrap_or_default());

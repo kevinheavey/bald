@@ -19571,6 +19571,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pe-gnu-directives",
+ "bald-pe-warning",
  "bald-rayon",
  "bald-test-support-par",
 ]
@@ -21103,6 +21104,7 @@ dependencies = [
  "bald-pe-incr-model",
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
+ "bald-pe-relink-warnings",
  "bald-rayon",
  "rustc-hash",
 ]

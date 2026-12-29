@@ -197,6 +197,7 @@ pub fn refresh_metadata<'a>(
             | Warning::Undefined { .. }
             | Warning::DuplicateWeak { .. }
             | Warning::MissingDebug { .. }
+            | Warning::Directive { .. }
             | Warning::Other(_) => true,
         })
         .cloned()

@@ -579,3 +579,91 @@ fn a_removed_aligncomm_name_is_reported() {
     let log = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && log.contains("/aligncomm symbol named not found"), "{log}");
 }
+
+/// An object's directive that the link warns of is reported by the links
+/// that reuse the image or patch another object, too.
+#[test]
+fn warnings_about_directives_are_repeated() {
+    let Some(t) = P::with_extra_tools(&[]) else { return };
+    let mingw: &[&str] = &["-flavor", "ld.bfd", "-m", "i386pep", "-e", "entry", "--incremental"];
+    let msvc = &["-flavor", "lld-link", "/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console"];
+    for (options, directive) in [(mingw, "-include:other"), (msvc, "/arm64xsameaddress:other")] {
+        let link = || {
+            let mut command = Command::new(bald_executable());
+            command.args(options).args(["--no-fork", "--stats"]);
+            command.args([t.path("entry.obj"), t.path("edit.obj")]);
+            if options == mingw {
+                command.arg("-o").arg(t.path("mingw.exe"));
+            } else {
+                command.arg(format!("/out:{}", t.path("msvc.exe").display()));
+            }
+            let output = command.output().unwrap();
+            let log = String::from_utf8_lossy(&output.stderr).into_owned();
+            assert!(output.status.success(), "{log}");
+            log
+        };
+        let warned = |log: &str| log.lines().filter(|line| line.contains("warning: ")).count();
+        let edit = |value: u32| {
+            assemble(&t, "edit", &format!(".text\n.globl used\nused: movl ${value}, %eax\nret\n"));
+        };
+        let entry = |directive: &str| {
+            assemble(
+                &t,
+                "entry",
+                &format!(
+                    ".section .drectve,\"yn\"\n.ascii \" {directive}\"\n\
+                     .text\n.globl entry, other\nentry: call used\nother: ret\n"
+                ),
+            );
+        };
+        edit(1);
+        entry(directive);
+        assert_eq!(warned(&link()), 1);
+        let log = link();
+        assert!(log.contains("null-link"), "{log}");
+        assert_eq!(warned(&log), 1, "{log}");
+        edit(2);
+        let log = link();
+        assert!(log.contains("patch-link"), "{log}");
+        assert_eq!(warned(&log), 1, "{log}");
+        entry("");
+        assert_eq!(warned(&link()), 0);
+        assert_eq!(warned(&link()), 0);
+    }
+}
+
+/// A warning about an archive member goes with the last use of the member.
+#[test]
+fn a_warning_about_a_member_goes_with_its_last_use() {
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+    let mingw: &[&str] = &["-flavor", "ld.bfd", "-m", "i386pep", "-e", "entry", "--incremental", "-o", "mingw.exe"];
+    let msvc =
+        &["-flavor", "lld-link", "/incremental", "/debug", "/nodefaultlib", "/entry:entry", "/subsystem:console"];
+    let directive = ".section .drectve,\"yn\"\n.ascii \" -include:other\"\n";
+    // Debug information that refers to a type server's PDB, which is missing.
+    let types = ".section .debug$T,\"dr\"\n.long 4\n.short 34\n.short 0x1515\n.zero 16\n.long 1\n\
+                 .asciz \"no.pdb\"\n.zero 5\n";
+    for (options, section) in [(mingw, directive), (msvc, types)] {
+        let link = || {
+            let mut command = Command::new(bald_executable());
+            command.current_dir(t.path("")).args(options).args(["--no-fork", "--stats", "entry.obj", "members.lib"]);
+            let output = command.output().unwrap();
+            let log = String::from_utf8_lossy(&output.stderr).into_owned();
+            assert!(output.status.success(), "{log}");
+            log
+        };
+        let entry = |body: &str| assemble(&t, "entry", &format!(".text\n.globl entry\nentry: {body}\nret\n"));
+        assemble(&t, "work", &format!("{section}.text\n.globl work\nwork: ret\n"));
+        let _ = std::fs::remove_file(t.path("members.lib"));
+        run(Command::new("llvm-ar").current_dir(t.path("")).args(["crsD", "members.lib", "work.obj"]));
+        entry("call work");
+        assert!(link().contains("warning: "));
+        // An edit that keeps the use keeps the warning.
+        entry("nop\ncall work");
+        let log = link();
+        assert!(log.contains("patch-link") && log.contains("warning: "), "{log}");
+        entry("nop");
+        let log = link();
+        assert!(!log.contains("warning: "), "{log}");
+    }
+}
