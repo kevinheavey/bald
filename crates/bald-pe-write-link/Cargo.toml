@@ -30,6 +30,7 @@ bald-pe-guid-policy.workspace = true
 bald-pe-debug-layout.workspace = true
 bald-pe-auto-export.workspace = true
 bald-execution.workspace = true
+bald-pe-resolve-target.workspace = true
 bald-pe-unresolved.workspace = true
 bald-pe-security.workspace = true
 bald-pe-incr-refs.workspace = true

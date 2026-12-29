@@ -496,6 +496,95 @@ where
                 || bald_pe_incr_ordered_merges::ordered_renames(par, &prepared, objects, opts.gnu_ld)
         })
     });
+    if let Some(path) = std::env::var_os("BALD_DUMP") {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for (oi, object) in objects.iter().enumerate() {
+            let mut rows = std::collections::BTreeMap::new();
+            let mut at = 0;
+            while at < object.symbols.len() {
+                rows.insert(at, rows.len());
+                at += 1 + usize::from(object.symbols.at(at).aux_count);
+            }
+            _ = writeln!(out, "O\t{oi}\t{}\t{}\t{}", object.sections.len(), rows.len(), object.name);
+            let placements = &prepared.placements[oi];
+            let local_rvas = symbols.local_rvas.object(oi, object, placements).unwrap();
+            let context = bald_pe_resolve_target::RelocTargetContext {
+                objects,
+                local_rvas,
+                placements,
+                ..symbols.name_context(&prepared, &import_addresses)
+            };
+            let mut seen = std::collections::BTreeSet::new();
+            for si in 0..object.sections.len() {
+                let Some(place) = placements.get(si) else { continue };
+                if place.dropped() {
+                    continue;
+                }
+                _ = writeln!(out, "S\t{oi}\t{si}\t{}", prepared.outsecs[place.out.index()].rva + place.off);
+                let header = &object.sections[si];
+                _ = writeln!(
+                    out,
+                    "P\t{oi}\t{si}\t{}\t{}\t{}\t{}\t{}",
+                    place.out.index(),
+                    place.off,
+                    u8::from(place.folded),
+                    header.contribution_alignment(false),
+                    header.contribution_size()
+                );
+                if place.folded {
+                    continue;
+                }
+                for reloc in object.relocs(si) {
+                    if !seen.insert(reloc.symbol.get()) {
+                        continue;
+                    }
+                    let symbol = object.symbols.at(reloc.symbol.index());
+                    let name = String::from_utf8_lossy(object.symbol_name(&symbol)).into_owned();
+                    let target = bald_pe_resolve_target::resolve_target(
+                        object,
+                        &symbol,
+                        reloc.symbol,
+                        &context,
+                        bald_pe_resolve_target::DiscardedLocal::Forbid,
+                    );
+                    if let Ok(target) = target {
+                        _ = writeln!(
+                            out,
+                            "T\t{oi}\t{}\t{}\t{}\t{name}",
+                            rows[&reloc.symbol.index()],
+                            u8::from(target.absolute()),
+                            target.rva
+                        );
+                    }
+                }
+            }
+        }
+        for (id, section) in prepared.outsecs.iter().enumerate() {
+            let own = prepared.canonical(bald_pe_write_types::OutputSectionId::from_usize_unchecked(id)).index() == id;
+            let name = String::from_utf8_lossy(&section.name);
+            _ = writeln!(
+                out,
+                "U\t{id}\t{}\t{}\t{}\t{}\t{name}",
+                section.size,
+                section.align,
+                section.rva,
+                u8::from(own)
+            );
+        }
+        if let Some(common) = prepared.symbols.common_out {
+            for &(offset, size) in &prepared.symbols.common_spans {
+                _ = writeln!(out, "C\t{}\t{offset}\t{size}", common.index());
+            }
+        }
+        for (name, rva) in &import_addresses.slots {
+            _ = writeln!(out, "I\t{rva}\t{name}");
+        }
+        for (name, rva) in &import_addresses.thunks {
+            _ = writeln!(out, "J\t{rva}\t{name}");
+        }
+        std::fs::write(path, out).unwrap();
+    }
     let distinct = move |inputs| {
         let candidate = candidate.as_ref()?;
         bald_pe_write_record::members::distinct(inputs, objects, &candidate.shared)
@@ -735,6 +824,16 @@ where
             }),
         },
     )?;
+    if let Some(path) = std::env::var_os("BALD_DUMP") {
+        use std::io::Write as _;
+        let mut out = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+        for (rva, kind) in &base_relocations {
+            writeln!(out, "B\t{rva}\t{kind}").unwrap();
+        }
+        let head: Vec<String> =
+            file[..image_layout.headers_size as usize].iter().map(|byte| byte.to_string()).collect();
+        writeln!(out, "H\t{}", head.join("\t")).unwrap();
+    }
     bald_pe_coff_symtab::append(
         par,
         &mut file,
