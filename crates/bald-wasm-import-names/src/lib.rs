@@ -2,6 +2,7 @@
 //! Check the kind and import spelling of unresolved symbols, and function ABIs.
 pub mod function_order;
 pub mod got_order;
+pub mod numbers;
 pub mod synthetic;
 pub mod type_import_order;
 use anyhow::{Result, ensure};

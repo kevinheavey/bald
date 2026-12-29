@@ -65,12 +65,7 @@ pub fn reorder<'a>(
     if (0..imports.len()).is_sorted_by_key(&rank) {
         return None;
     }
-    let mut order: Vec<_> = (0..imports.len()).collect();
-    order.sort_by_cached_key(|&index| rank(index));
-    let mut map = vec![0; imports.len()];
-    for (new, &old) in order.iter().enumerate() {
-        map[old] = new as u32;
-    }
-    *imports = order.into_iter().map(|old| imports[old].clone()).collect();
-    Some(map)
+    let mut order: Vec<_> = (0..imports.len() as u32).collect();
+    order.sort_by_cached_key(|&index| rank(index as usize));
+    Some(crate::numbers::arrange(imports, &order))
 }

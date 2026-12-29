@@ -1,4 +1,5 @@
 //! GOT imports follow the first reference to each entry, after other globals.
+use crate::numbers::arrange;
 use bald_wasm_got_module::GotModule;
 use bald_wasm_object::object::Import;
 
@@ -17,10 +18,5 @@ pub fn reorder(imports: &mut Vec<Import<'_>>, referenced: Vec<u32>) -> Option<Ve
     if order.iter().enumerate().all(|(i, &old)| i == old as usize) {
         return None;
     }
-    let mut map = vec![0; order.len()];
-    for (new, &old) in order.iter().enumerate() {
-        map[old as usize] = new as u32;
-    }
-    *imports = order.iter().map(|&i| imports[i as usize].clone()).collect();
-    Some(map)
+    Some(arrange(imports, &order))
 }

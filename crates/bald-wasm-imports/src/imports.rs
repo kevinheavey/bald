@@ -6,6 +6,7 @@ use anyhow::{Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_dso::dso::ExportType;
 use bald_wasm_got_module::GotModule;
+use bald_wasm_import_names::numbers::intern;
 use bald_wasm_import_names::synthetic::{Globals, synthetic_global};
 use bald_wasm_import_names::{
     check_tls_signature, import_names_from_libraries, reached_absolutely, signature_conflicts, spelling,
@@ -417,14 +418,10 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 let stub = || stubs.contains_key(external);
                 check_dynamic(s, *r, shared.is_some() || allowed() || stub());
                 let key = (GotModule::Mem.name(), s.name);
-                let index = *global_import_ids.entry(key).or_insert_with(|| {
-                    let index = global_imports.len() as u32;
-                    global_imports.push(Import {
-                        module: GotModule::Mem.name(),
-                        name: external,
-                        ty: 0x100 | u32::from(pointer_type),
-                    });
-                    index
+                let index = intern(&mut global_import_ids, &mut global_imports, key, || Import {
+                    module: GotModule::Mem.name(),
+                    name: external,
+                    ty: 0x100 | u32::from(pointer_type),
                 });
                 dynamic_got.insert(*r, index);
                 values.insert(*r, 0);
@@ -456,10 +453,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 // wasm-ld keeps an unused PIC import while calls bind to the stub.
                 if opts.pic() && (opts.ignore_undefined() || opts.warns_unresolved()) && called_directly().contains(r) {
                     let import = import_spelling(opts, spelling(&import_names, s.name, &o.imports[s.index as usize]));
-                    import_ids.entry((import.module, import.name, ty)).or_insert_with(|| {
-                        imports.push((import, ty));
-                        imports.len() as u32 - 1
-                    });
+                    let key = (import.module, import.name, ty);
+                    intern(&mut import_ids, &mut imports, key, || (import, ty));
                 }
             }
             (0, _)
@@ -500,10 +495,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     index
                 } else {
                     let import = import_spelling(opts, spelling(&import_names, s.name, import));
-                    let index = *import_ids.entry((import.module, import.name, ty)).or_insert_with(|| {
-                        imports.push((import.clone(), ty));
-                        imports.len() as u32 - 1
-                    });
+                    let key = (import.module, import.name, ty);
+                    let index = intern(&mut import_ids, &mut imports, key, || (import.clone(), ty));
                     import_symbols.insert(s.name, (index, ty), Some(position));
                     index
                 };
@@ -525,9 +518,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     } else {
                         let import = import_spelling(opts, spelling(&import_names, s.name, import));
                         let key = (import.module, import.name, ty);
-                        let index = *global_symbol_ids.entry(key).or_insert_with(|| {
-                            global_imports.push(Import { ty, ..import.clone() });
-                            global_imports.len() as u32 - 1
+                        let index = intern(&mut global_symbol_ids, &mut global_imports, key, || Import {
+                            ty,
+                            ..import.clone()
                         });
                         global_symbols.insert(s.name, index);
                         index
@@ -542,10 +535,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                     } else {
                         let import = import_spelling(opts, spelling(&import_names, s.name, import));
                         let key = (import.module, import.name, ty);
-                        let index = *tag_import_ids.entry(key).or_insert_with(|| {
-                            tag_imports.push((import.clone(), ty));
-                            tag_imports.len() as u32 - 1
-                        });
+                        let index = intern(&mut tag_import_ids, &mut tag_imports, key, || (import.clone(), ty));
                         tag_symbols.insert(s.name, index);
                         index
                     };
@@ -712,13 +702,11 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 add_export(exports, output_name(opts, s.name).into(), r)?;
             }
             let module = if s.kind == 0 { GotModule::Func } else { GotModule::Mem }.name();
-            let index = *global_import_ids.entry((module, output_name(opts, s.name))).or_insert_with(|| {
-                global_imports.push(Import {
-                    module,
-                    name: output_name(opts, s.name),
-                    ty: 0x100 | u32::from(pointer_type),
-                });
-                global_imports.len() as u32 - 1
+            let name = output_name(opts, s.name);
+            let index = intern(&mut global_import_ids, &mut global_imports, (module, name), || Import {
+                module,
+                name,
+                ty: 0x100 | u32::from(pointer_type),
             });
             dynamic_got.insert(r, index);
             got_order.push(index);
@@ -749,16 +737,12 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 if s.kind != 0 || !s.undefined() || values.get(&r).is_none() || hidden(s) || !from_loader(s.name) {
                     continue;
                 }
-                let index = *global_import_ids
-                    .entry((GotModule::Func.name(), output_name(opts, s.name)))
-                    .or_insert_with(|| {
-                        global_imports.push(Import {
-                            module: GotModule::Func.name(),
-                            name: output_name(opts, s.name),
-                            ty: 0x100 | u32::from(pointer_type),
-                        });
-                        global_imports.len() as u32 - 1
-                    });
+                let (module, name) = (GotModule::Func.name(), output_name(opts, s.name));
+                let index = intern(&mut global_import_ids, &mut global_imports, (module, name), || Import {
+                    module,
+                    name,
+                    ty: 0x100 | u32::from(pointer_type),
+                });
                 dynamic_got.insert(r, index);
                 got_order.push(index);
             }

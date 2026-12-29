@@ -59,14 +59,9 @@ pub fn reorder_tags<'a>(
     if (0..tags.len()).is_sorted_by_key(&rank) {
         return None;
     }
-    let mut order: Vec<_> = (0..tags.len()).collect();
-    order.sort_by_key(|&index| rank(index));
-    let mut map = vec![0; tags.len()];
-    for (new, &old) in order.iter().enumerate() {
-        map[old] = new as u32;
-    }
-    *tags = order.into_iter().map(|old| tags[old].clone()).collect();
-    Some(map)
+    let mut order: Vec<_> = (0..tags.len() as u32).collect();
+    order.sort_by_key(|&index| rank(index as usize));
+    Some(crate::numbers::arrange(tags, &order))
 }
 
 pub fn interleave(
