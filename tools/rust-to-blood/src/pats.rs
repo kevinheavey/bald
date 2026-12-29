@@ -1253,7 +1253,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let ty::Adt(_, out) = output.kind() else { return no(span, "`?` in this function") };
         let same = option && self.tr.adt_is(output, "Option")
             || !option && self.tr.adt_is(output, "Result") && args.type_at(1) == out.type_at(1);
-        if crate::models::bare_choice(&text) {
+        let arms = ["(match ", "match "].iter().any(|m| text.starts_with(m));
+        let bare = arms && ["=> .Some(", "=> .None", "=> .Ok(", "=> .Err("].iter().any(|v| text.contains(v));
+        if bare || crate::models::bare_choice(&text) {
             // Blood knows the type of such arms only from a variable.
             let shown = self.tr.ty(t, span)?;
             text = self.temp("found", &shown, &text);

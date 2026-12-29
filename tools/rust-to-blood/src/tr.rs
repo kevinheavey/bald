@@ -1279,6 +1279,15 @@ impl<'tcx> Tr<'tcx> {
             .join(", ")
     }
 
+    /// The value of a constant number, spelled out.
+    pub fn value_of(&mut self, def: DefId, args: GenericArgsRef<'tcx>, t: Ty<'tcx>, span: Span) -> Option<R<String>> {
+        let args = self.tcx.erase_and_anonymize_regions(args);
+        let instance = ty::Instance::try_resolve(self.tcx, self.env(), def, args).ok()??;
+        let id = rustc_middle::mir::interpret::GlobalId { instance, promoted: None };
+        let tree = self.tcx.const_eval_global_id_for_typeck(self.env(), id, span).ok()?.ok()?;
+        Some(self.valtree(ty::Value { ty: t, valtree: tree }, span))
+    }
+
     /// A named constant: a Blood `const` for a plain item, a literal otherwise.
     /// `None` if its type has no constant form, so that its body is used instead.
     pub fn constant(&mut self, def: DefId, args: GenericArgsRef<'tcx>, t: Ty<'tcx>, span: Span) -> R<Option<String>> {

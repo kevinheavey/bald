@@ -115,6 +115,31 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(self.passed(v, t))
     }
 
+    /// A list of constants that may leave the function: for Blood it lives on only if it is all literals.
+    pub fn spelled(&mut self, fields: &[ExprId], t: Ty<'tcx>) -> R<Option<String>> {
+        let item = t.builtin_index().filter(|i| i.is_integral() || i.is_bool());
+        let leaves = self.output().is_some_and(|o| o.is_ref() && o.peel_refs().builtin_index() == item);
+        let thir = self.thir.clone();
+        let named = |e: &ExprId| matches!(thir[self.peel(*e)].kind, ExprKind::NamedConst { .. });
+        let known = |e: &ExprId| named(e) || matches!(thir[self.peel(*e)].kind, ExprKind::Literal { .. });
+        if item.is_none() || !leaves || !fields.iter().any(named) || !fields.iter().all(known) {
+            return Ok(None);
+        }
+        let mut texts = Vec::new();
+        for &e in fields {
+            texts.push(match thir[self.peel(e)].kind {
+                ExprKind::NamedConst { def_id, args, .. } => {
+                    match self.tr.value_of(def_id, args, self.et(e), self.span(e)) {
+                        Some(text) => text?,
+                        None => return Ok(None),
+                    }
+                }
+                _ => self.val(e)?,
+            });
+        }
+        Ok(Some(format!("[{}]", texts.join(", "))))
+    }
+
     /// `match` on a parameter that holds views and is used only here, by its name: it moves.
     pub fn last_use(&self, e: ExprId, text: String) -> String {
         let ExprKind::VarRef { id } = self.thir[self.peel(e)].kind else { return text };

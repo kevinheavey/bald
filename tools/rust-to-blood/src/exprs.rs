@@ -2160,6 +2160,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Ok(format!("[{text}; {n}]"))
             }
             ExprKind::Array { fields } => {
+                if let Some(spelled) = self.spelled(fields, t)? {
+                    return Ok(spelled);
+                }
                 let texts = self.operands(fields, |cx, _, e| cx.val(e))?;
                 Ok(format!("[{}]", texts.join(", ")))
             }
@@ -3327,6 +3330,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         } else if !self.tr.is_copy(t) && !t.is_ref() && self.is_path(text) {
             format!("move {text}")
         } else if (!t.is_ref() && self.tr.holds_view(t) || t.is_ref() && t.peel_refs().is_str()) && self.is_path(text) {
+            // The pairs of a list may own what this is a view of.
+            let whole = |t: Ty<'tcx>| t.is_ref() && t.peel_refs().is_adt() && !self.tr.adt_is(t.peel_refs(), "String");
+            if let ty::Tuple(ts) = t.kind()
+                && self.items.contains(text)
+                && self.tr.is_copy(t)
+                && ts.iter().any(whole)
+            {
+                let parts: Vec<_> =
+                    ts.iter().enumerate().map(|(i, t)| self.passed(&format!("{text}.{i}"), t)).collect();
+                return format!("({})", parts.join(", "));
+            }
             // Blood lets a function keep only what the caller owns.
             if t.is_ref() { format!("{text}.clone()") } else { self.copy_of(text) }
         } else {

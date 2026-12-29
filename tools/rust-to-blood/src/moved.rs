@@ -6,7 +6,7 @@ use rustc_hir::HirId;
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{ExprKind, PatKind, StmtKind, Thir};
-use rustc_middle::ty::{self, Ty};
+use rustc_middle::ty::{self, Ty, TypeVisitableExt};
 use std::collections::HashSet;
 
 impl<'tcx> Tr<'tcx> {
@@ -29,7 +29,7 @@ impl<'tcx> Tr<'tcx> {
             .filter(|p| {
                 p.ty.ref_mutability() == Some(ty::Mutability::Mut)
                     && p.ty.peel_refs().is_adt()
-                    && self.holds_view(p.ty.peel_refs())
+                    && self.views(p.ty.peel_refs())
             })
             .filter_map(|p| match &p.pat.as_ref()?.kind {
                 PatKind::Binding { var, .. } => Some(var.0),
@@ -98,7 +98,8 @@ impl<'tcx> Tr<'tcx> {
     }
 
     fn views(&self, t: Ty<'tcx>) -> bool {
-        t.is_ref() || self.holds_view(t)
+        // What a type parameter stands for isn't known here.
+        t.is_ref() || t.has_param() || self.holds_view(t)
     }
 }
 

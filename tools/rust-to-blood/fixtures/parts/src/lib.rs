@@ -101,6 +101,37 @@ impl<'a> Reader<'a> {
     }
 }
 
+const WIDE: u8 = 4;
+
+/// A list with a named constant, which leaves the function.
+fn flags(wide: bool) -> &'static [u8] {
+    match wide {
+        true => &[0, WIDE],
+        false => &[0],
+    }
+}
+
+/// A closure with bare arms, asked where it is written out.
+fn packed(text: &str) -> Option<u32> {
+    let mut parts = text.split('.');
+    let mut field = |max: u32| match parts.next() {
+        None => Some(0),
+        Some(part) => part.parse::<u32>().ok().filter(|&n| n <= max),
+    };
+    Some((field(9)? << 8) | field(5)?)
+}
+
+struct Entry {
+    size: u32,
+}
+
+/// Pairs that own what the result has a view of.
+fn largest(entries: &std::collections::BTreeMap<u32, Entry>) -> Vec<u32> {
+    let mut ordered: Vec<(u32, &Entry)> = entries.iter().map(|(&k, e)| (k, e)).collect();
+    ordered.sort_by(|a, b| b.1.size.cmp(&a.1.size));
+    ordered.iter().map(|(k, _)| *k).collect()
+}
+
 fn count(lists: &[Option<Vec<u32>>]) -> Option<usize> {
     let list: &[u32] = lists.first()?.as_ref()?;
     Some(list.len())
@@ -256,6 +287,14 @@ mod tests {
         let mut to = vec![(0, "")];
         backwards(&mut to, vec!["a", "bc"]);
         assert_eq!(to, [(0, ""), (2, "bc"), (1, "a")]);
+    }
+
+    #[test]
+    fn small_views() {
+        assert_eq!((flags(true), flags(false)), (&[0, 4][..], &[0][..]));
+        assert_eq!((packed("3.4"), packed("2"), packed("1.6")), (Some(0x304), Some(0x200), None));
+        let entries = [(1, Entry { size: 5 }), (2, Entry { size: 9 })].into_iter().collect();
+        assert_eq!(largest(&entries), [2, 1]);
     }
 
     #[test]
