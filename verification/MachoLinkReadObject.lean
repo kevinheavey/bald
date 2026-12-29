@@ -1,3 +1,4 @@
+import MachoLinkImageBytes
 import MachoLinkReadCommands
 
 /-! Mach-O relocatable objects. Relocation codes, section types and symbol
@@ -142,6 +143,26 @@ def readDataInCode (b : ByteArray) (c : Command) : Result (Array DataInCode) := 
   (Array.range (table.size/8)).mapM fun i => do
     return ⟨← field table (8*i) 4,← field table (8*i+4) 2,← field table (8*i+6) 2⟩
 
+/-- LC_LINKER_OPTIMIZATION_HINT, which a zero ends. -/
+def readHints (b : ByteArray) (c : Command) : Result (Array (Nat × List Nat)) := do
+  let table ← slice b (← field c.data 8 4) (← field c.data 12 4)
+  let mut p := 0
+  let mut out := #[]
+  for _ in [:table.size] do
+    if p == table.size then break
+    let (kind,q) ← Image.uleb table table.size p
+    if kind == 0 then break
+    let (count,q) ← Image.uleb table table.size q
+    require (count ≤ table.size) "invalid optimization hint"
+    let mut places := []
+    p := q
+    for _ in [:count] do
+      let (a,q) ← Image.uleb table table.size p
+      places := a :: places
+      p := q
+    out := out.push (kind,places.reverse)
+  return out
+
 end Read
 
 /-- What later stages may assume of a file without looking again. -/
@@ -178,8 +199,7 @@ instance (f : ObjectFile) : Decidable f.WellFormed :=
   decidable_of_iff ((∀ s ∈ f.sections, s.WellFormed f) ∧ ∀ y ∈ f.symbols, y.WellFormed f)
     ⟨fun h => ⟨h.1,h.2⟩,fun h => ⟨h.1,h.2⟩⟩
 
-/-- Load commands that an object may have. Optimization hints and the
-version of the source only affect speed and records. -/
+/-- Load commands that an object may have. The version of the source only affects records. -/
 def objectCommands := [0x2,0xb,0x19,0x1b,0x24,0x25,0x26,0x29,0x2a,0x2d,0x2e,0x2f,0x30,0x31,0x32]
 
 /-- Everything but the check that `ObjectFile.read` adds. -/
@@ -214,9 +234,12 @@ def ObjectFile.parse (path : String) (b : ByteArray) : Result ObjectFile := do
   let dataInCode ← match ← h.only 0x29 with
     | some c => readDataInCode b c
     | none => pure #[]
+  let hints ← match ← h.only 0x2e with
+    | some c => readHints b c
+    | none => pure #[]
   return {
     path, arch := h.arch, platforms := ← h.platforms, sections, symbols
-    atoms := h.flags &&& 0x2000 != 0, options := options.toList, dataInCode }
+    atoms := h.flags &&& 0x2000 != 0, options := options.toList, dataInCode, hints }
 
 def ObjectFile.read (path : String) (b : ByteArray) : Result ObjectFile := label path do
   let f ← ObjectFile.parse path b

@@ -64,7 +64,7 @@ def needs (files : List ObjectFile) : Result Needs := do
 cell, or as a plain branch for a small stub. x86-64 has only one size:
 `movq reference(%rip), %rsi; jmpq *cell(%rip)`. -/
 def code (arch : Arch) (small : Bool) : ByteArray :=
-  if arch == .x64 then ⟨#[0x48,0x8b,0x35,0,0,0,0,0xff,0x25,0,0,0,0,0xcc,0xcc,0xcc]⟩
+  if arch == .x64 then ⟨#[0x48,0x8b,0x35,0,0,0,0,0xff,0x25,0,0,0,0]⟩
   else join <| (if small then [0x90000001,0xf9400021,0x14000000]
     else [0x90000001,0xf9400021,0x90000010,0xf9400210,0xd61f0200,0xd4200020,0xd4200020,0xd4200020]).map (le 4)
 
@@ -82,7 +82,7 @@ def object (arch : Arch) (small : Bool) (n : Needs) : Result ObjectFile := do
   let references := (strings.size+7)/8*8
   let body := code arch small
   let size := body.size
-  let align := if arch == .x64 then 16 else if small then 4 else 32
+  let align := if arch == .x64 then 1 else if small then 4 else 32
   let stubs := (references+8*count+align-1)/align*align
   let info := stubs+size*count
   -- SIGNED and GOT on x86-64. PAGE21 and PAGEOFF12, then BRANCH26 or the two that load from a cell on arm64.

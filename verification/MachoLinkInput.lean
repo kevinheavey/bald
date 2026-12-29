@@ -133,6 +133,9 @@ structure ObjectFile where
   /-- Each LC_LINKER_OPTION, as the arguments it adds. -/
   options : List (List String)
   dataInCode : Array DataInCode
+  /-- LC_LINKER_OPTIMIZATION_HINT: the kind (LOH_ARM64_*) and the addresses of arm64 instructions that
+  make one address together. The registers in between are used for nothing else. -/
+  hints : Array (Nat × List Nat) := #[]
   /-- The reader leaves this empty. `ObjectFile.explicit` fills it in. -/
   frames : Array FrameRecord := #[]
   /-- Functions that choose what a name stands for when the program runs, as
