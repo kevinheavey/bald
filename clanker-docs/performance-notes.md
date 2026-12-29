@@ -18,16 +18,30 @@ faster than its input in ELF, PE, Mach-O and Wasm links. These did:
 | a chain of 20,000 `PROVIDE`s, each reading the next | over 6 s | 0.23 s |
 | `EXCLUDE_FILE` with 80,000 names | 4.8 s | 0.15 s |
 | a script of 4,000 assignments whose layout alternates | over 6 s | 0.08 s, to the error |
+| 12,000 `--undefined-glob`s | over 6 s | 0.08 s |
+| 80,000 `$ld$previous$` symbols, each of its own library | over 6 s | 0.49 s |
+| 16,000 re-exported documents in one `.tbd` | 0.95 s | 0.37 s |
+| 80,000 `/MERGE` rules into one section | 1.7 s | 0.06 s |
+| `NOCROSSREFS` of 8,000 sections | 0.76 s | 0.08 s |
+| GNU ld mode: 80,000 undefined references after as many labels at one address | over 6 s | 0.15 s, to the errors |
+| GNU ld mode: a discarded COMDAT group of 32,000 members | 4.5 s | 0.03 s |
+| GNU ld mode: 80,000 COMMON symbols that a library defines | 2.6 s | 0.29 s |
 
 "Over" is where the run was stopped. These are single runs on a shared
 4-CPU machine, with a release build before and a `ci-test` build after,
 so they show the growth and no more.
 
+`-flavor gnu` is LLD's ELF mode. GNU ld's own paths need `ld.bfd`, so time
+both: the last three rows showed only there.
+
 These are known and were left, as no real link is known to reach them:
 
-- `--section-start` for about 15,000 sections takes 2 s: `address_first`
-  in `bald-layout-builtin-order` and `placed_segments` in
-  `bald-layout-segments` search the list for each section.
+- `--section-start` for about 15,000 sections takes 2.5 s: `address_first`
+  in `bald-layout-builtin-order`, `bald-layout-segments`,
+  `bald-layout-builtin-segments` and `bald-layout-user-placement` search the
+  list for each section. Caching the keys in `address_first` alone took off 1 s
+  in LLD's mode and nothing in GNU ld's.
+- 20,000 `MEMORY` regions take about 4 s to parse and place.
 - Script section globs that start with `*` are tried on every section
   (`always` in `bald-script-spec-index`). LLD does so too.
 - Assignments that read later ones are only sorted within a run of plain
