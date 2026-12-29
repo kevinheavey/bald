@@ -1,0 +1,11 @@
+--- a/Makefile
++++ b/Makefile
+@@ -9 +9 @@
+-CFLAGS += -Wall -std=c99 -O3 #-Wextra
++CFLAGS += -Wall -std=c99
+@@ -430 +430 @@
+-	$(CC) $+ -o $@ $(LDFLAGS) $(CURSES_LDFLAGS) $(CURSES_SOUND_LDFLAGS)
++	$(CC) src/common/main.o $+ -o $@ $(LDFLAGS) $(CURSES_LDFLAGS) $(CURSES_SOUND_LDFLAGS)
+@@ -443 +443 @@
+-	$(CC) $+ -o $@ $(LDFLAGS)
++	$(CC) src/common/main.o $+ -o $@ $(LDFLAGS)
