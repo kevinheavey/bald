@@ -1,0 +1,19 @@
+[package]
+name = "bald-pe-gc-definitions"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff.workspace = true
+bald-par.workspace = true
+bald-pe-externals.workspace = true
+bald-pe-names.workspace = true
+bald-pe-write-types.workspace = true
+
+[lints]
+workspace = true

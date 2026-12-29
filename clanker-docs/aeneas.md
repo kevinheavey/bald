@@ -1768,6 +1768,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `flat_map_iter`, `fold`, `reduce` and `for_each` over pairs of lists | `drop_defined_earlier` in `bald-resolve-extract-speculate` | [DropDefined](../verification/aeneas/DropDefined.lean), [DropKept](../verification/aeneas/DropKept.lean) |
 | `install_in` and an append of ordered runs | `append_runs` in `bald-parallel-write` | [AppendRuns](../verification/aeneas/AppendRuns.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
+| `scope` whose jobs spawn others, with atomic marks | `visit` and `expand` in `bald-pe-section-gc` | [PeWalkRun](../verification/aeneas/PeWalkRun.lean) |
 | Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
 
 `map` and `collect` over a `zip` of two `&mut` iterators, with a closure that captures a slice of structs with borrows, ends in an
@@ -2379,6 +2380,10 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   leads to. [What it says and assumes](wasm-link-claim.md#what-stays). [WasmReachMarks](../verification/aeneas/WasmReachMarks.lean) has the law of
   `Reachable::insert` for all three forms of the marks. A loop that borrows a field of a structure and also passes the whole structure on gets each field as an argument
   of its own in Lean. The structure that it puts together again equals the first one by `rfl`.
+- [PeWalkRun](../verification/aeneas/PeWalkRun.lean): the parallel walk of Bald's garbage collector for PE sections marks all that its start leads to.
+  [What it says and assumes](pe-link-claim.md#what-stays). It is a way to prove parallel marking without an order of steps: `visit` and `expand` take
+  the marks and the scope as traits, whose answers the proof leaves open, and [PeWalkMarks](../verification/aeneas/PeWalkMarks.lean) needs only that whoever
+  sets a mark first queues the section, and that a mark is found set only if somebody set it.
 - [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
   table gives every type the index that the reference's `intern` and `mergeFile`
   give it, and fails only past a million types.

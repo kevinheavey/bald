@@ -440,3 +440,15 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceS
 [pe-resources-read.models]
 "std.hash.random.RandomState" = "Unit"
 "std.collections.hash.set.HashSetTRandomStateGlobal.new" = "ok ⟨[]⟩"
+
+[pe-section-gc]
+roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children"]
+opaque = ["crate::walk::symbol", "crate::walk::by_id", "crate::gc::_::resolve"]
+include = ["bald_pe_write_types::_", "bald_pe_comdat::Comdat", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Reloc", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_pe_names::names::NONE"]
+labels = true
+arbitrary = true
+cases = "PeWalkCases"
+modules = { Straight = [], PartialLoop = [], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStage = ["walk_closed", "walk_keeps"], PeWalkCases = [] }
+
+[pe-section-gc.models]
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"

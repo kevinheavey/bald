@@ -1236,6 +1236,7 @@ bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "40.1
 bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "23.0.0" }
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "29.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
+bald-pe-gc-definitions = { path = "crates/bald-pe-gc-definitions", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "33.0.0" }
 bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "28.0.0" }
 bald-pe-gnu-reach = { path = "crates/bald-pe-gnu-reach", version = "8.0.0" }

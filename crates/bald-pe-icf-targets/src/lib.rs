@@ -3,10 +3,10 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, SymbolId};
 use bald_pe_comdat::Comdat;
+use bald_pe_gc_definitions::{Definitions, LiveDefinition};
 use bald_pe_icf_types::edges::{Block, Edges};
 use bald_pe_icf_types::{CandidateId, Node, Target};
 use bald_pe_names::names::NONE;
-use bald_pe_section_gc::gc;
 use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -143,7 +143,7 @@ pub fn resolve<'a>(
     objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<Comdat>>],
     kept: &[Vec<bool>],
-    shared_definitions: Option<gc::Definitions<'a>>,
+    shared_definitions: Option<Definitions<'a>>,
     (ids, nodes, children): (&[Vec<CandidateId>], &[Node], &[Child<'a>]),
     foldable: &Foldable<'_>,
     phase: &mut dyn FnMut(&str),
@@ -152,8 +152,8 @@ pub fn resolve<'a>(
 ) -> References {
     let mut definitions = if let Some(shared) = shared_definitions {
         let definitions = shared.into_icf(par, kept, |definition| match definition {
-            gc::LiveDefinition::Section(input, value) => section_target(ids, input, value),
-            gc::LiveDefinition::Absolute(value) => Target::Absolute(value),
+            LiveDefinition::Section(input, value) => section_target(ids, input, value),
+            LiveDefinition::Absolute(value) => Target::Absolute(value),
         });
         phase("pe-icf-reused-definitions");
         definitions

@@ -1,9 +1,9 @@
 use crate::IcfOptions;
 use bald_coff::CoffObject;
 use bald_pe_comdat::Comdat;
+use bald_pe_gc_definitions::Definitions;
 use bald_pe_icf_types::Target;
 use bald_pe_icf_types::folds::Folds;
-use bald_pe_section_gc::gc;
 use bald_pe_write_types::InputSectionRef;
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the ICF inputs")]
 pub fn fold_reusing<'a>(
@@ -11,7 +11,7 @@ pub fn fold_reusing<'a>(
     objects: &'a [CoffObject<'a>],
     roles: &[Vec<Option<Comdat>>],
     kept: &[Vec<bool>],
-    shared_definitions: Option<gc::Definitions<'a>>,
+    shared_definitions: Option<Definitions<'a>>,
     unique: Option<&[Vec<bool>]>,
     phase: &mut dyn FnMut(&str),
     options: IcfOptions<'_>,

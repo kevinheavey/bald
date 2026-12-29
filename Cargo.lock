@@ -20466,6 +20466,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-gc-definitions"
+version = "1.0.0"
+dependencies = [
+ "bald-coff",
+ "bald-par",
+ "bald-pe-externals",
+ "bald-pe-names",
+ "bald-pe-write-types",
+]
+
+[[package]]
 name = "bald-pe-gnu-defaults"
 version = "33.0.0"
 dependencies = [
@@ -20621,9 +20632,9 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-pe-comdat",
+ "bald-pe-gc-definitions",
  "bald-pe-icf-types",
  "bald-pe-names",
- "bald-pe-section-gc",
  "bald-pe-write-types",
  "bald-rayon",
  "rustc-hash",
@@ -23023,6 +23034,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-export-request",
  "bald-pe-externals",
+ "bald-pe-gc-definitions",
  "bald-pe-gnu-reach",
  "bald-pe-names",
  "bald-pe-weak",
@@ -23050,11 +23062,11 @@ dependencies = [
  "bald-pe-auto-export",
  "bald-pe-comdat",
  "bald-pe-export-request",
+ "bald-pe-gc-definitions",
  "bald-pe-icf-candidates",
  "bald-pe-icf-refine",
  "bald-pe-icf-targets",
  "bald-pe-icf-types",
- "bald-pe-section-gc",
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",

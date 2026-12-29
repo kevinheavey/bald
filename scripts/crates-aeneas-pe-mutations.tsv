@@ -223,3 +223,11 @@ MergeManifest	pe-resource-values	src/merge.rs	(rules.gnu || rules.mingw) && piec
 MergeString	pe-resource-values	src/strings.rs	first != second	first.len() != second.len()	some (1, 1)	some (1, 0)	ResourceStrings	merge_joins
 RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)	0..usize::from(named) * usize::from(ids)	some [[5, 1033, 96, 2, 1252, 72]]	some []	ResourceRows	rows_run
 RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
+PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact
+PeWalkReached	pe-section-gc	src/walk.rs	if kept {	if !kept {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(1, 5), (1, 6), (0, 2), (2, 9), (0, 3), (0, 4)]	PeWalkStep	follow_exact
+PeWalkNamed	pe-section-gc	src/walk.rs	if external || symbol.section_number <= 0 {	if external {	some [(false, 1), (false, 2), (true, 9)]	none	PeWalkStep	follow_exact
+PeWalkQueued	pe-section-gc	src/walk.rs	if marks.name(id) {	if !marks.name(id) {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(0, 1), (1, 5), (1, 6), (1, 7), (0, 3), (0, 4)]	PeWalkStep	follow_exact
+PeWalkNoted	pe-section-gc	src/walk.rs	marks.note(index);	marks.note(0 * index);	some [0, 1, 2, 3, 4]	some [0, 0, 0, 0, 0]	PeWalkStep	follow_exact
+PeWalkChildren	pe-section-gc	src/walk.rs	at += 1;	at += 2;	some [(0, 3), (0, 4)]	some [(0, 3)]	PeWalkExpand	children_exact
+PeWalkFirst	pe-section-gc	src/walk.rs	(parent as usize) < si	(parent as usize) <= si	some 7	some 5	PeWalkExpand	expand_exact
+PeWalkRows	pe-section-gc	src/walk.rs	children.push((parent.index() as u32, child as u32));	children.push((child as u32, parent.index() as u32));	some [(0, 4), (3, 1)]	some [(1, 3), (4, 0)]	PeWalkRows	rows_exact
