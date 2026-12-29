@@ -40,7 +40,10 @@ This is the only roadmap for the Lean linker. To start a session, say
    **Done when** programs pass locally, the work is pushed and a CI job
    will run their tests.
 
-**Push to `proofs`, not to `main`.** Most changes on `main` come from work outside this roadmap. The branch `proofs`
+**Since 2026-12-29, push to `main`.** Nothing has gone to `proofs` since 26 December, and nobody merges it now. Until
+stream 107 runs again, read `main` for `proofs` in the rules below, and stream 133 for stream 107.
+
+**While stream 107 runs, push to `proofs`, not to `main`.** Most changes on `main` come from work outside this roadmap. The branch `proofs`
 collects the commits of all streams, and stream 107 [merges the two](#stream-107-merging-and-ci) many times a day.
 Push small, tested commits there, unless your session was told to use a branch of its own, and start new work from it.
 
@@ -111,7 +114,7 @@ For current ELF proof integration, start with the [checked proof inventory](lean
 
 Everything that was begun has landed or is replaced. Only `claude/stream-119-search` still holds something for later ([stream 115](#stream-115-differences-in-balds-dynamic-names)). Each stream's section says what it lacks. In this order it brings the most:
 
-1. **LLD mode in the claim.** [The claim](link-claim.md) is about GNU mode, but Bald follows LLD unless it's called `ld.bfd` or gets `--flavor ld.bfd`.
+1. **LLD mode in the claim** ([stream 132](#stream-132-the-claim-in-lld-mode)). [The claim](link-claim.md) is about GNU mode, but Bald follows LLD unless it's called `ld.bfd` or gets `--flavor ld.bfd`.
 2. **Finished proofs under the one claim.** The proofs of streams 79 to 90 about Bald end in [the intermediate form](claim-stages.md#freestanding-links) for freestanding links.
    Stage by stage, state them for `Means`. Reading objects (79) should be the easiest.
 3. **Reader agreement.** The [stream 121](#stream-121-shared-libraries-as-inputs) witnesses now distinguish equal-sized records by tag. Connect the remaining foreign reader contracts to production.
@@ -119,7 +122,7 @@ Everything that was begun has landed or is replaced. Only `claude/stream-119-sea
 
 Check these first:
 
-- The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again.
+- The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again. [Stream 133](#stream-133-proofs-that-keep-passing) runs it.
 - Stream 130 was stopped before its last count of what a reader must review.
 
 **Unwind section names.** With a second function's assembler-generated CFI renamed to `.eh_frame.extra`,
@@ -192,6 +195,9 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
+| [131](#stream-131-the-claim-for-webassembly) | State what a correct WebAssembly link by Bald is, and start proving it | Now |
+| [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
+| [133](#stream-133-proofs-that-keep-passing) | Run every proof on the current `main`, repair those that no longer match Bald and make them last | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3444,6 +3450,57 @@ Still to be joined: the notes, the unwind tables and an image without large data
   exactly the permissions of each section.
 
 **Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
+
+## Stream 131: the claim for WebAssembly
+
+[The WebAssembly linker in Lean](link-wasm.md) links real programs, [a proved checker](wasm-link-meaning.md) says what a link
+preserves, and [the catalog](../scripts/crates-aeneas-wasm.toml) proves many parts of Bald's Rust. Nothing yet says in one theorem
+that a whole link by Bald is correct, as [the ELF claim](link-claim.md) does.
+
+**Next:**
+
+1. State the claim for the smallest useful links, object files to one wasm32 module, with the meaning that the checker already uses. Say which
+   options, inputs and refusals it covers. Follow the ELF claim where the formats agree, and don't copy what only ELF needs.
+2. Prove it of the Lean linker. Check on real links that the hypotheses hold and that damaged modules fail the statement.
+3. Cut the claim into [stages](claim-stages.md) that can be proved apart: reading, choosing definitions, liveness, index spaces,
+   relocations, and writing. List for each the Rust functions behind it, which of them translate and which theorems exist.
+4. Propose streams for the stages here, then prove the first stage about Bald's Rust.
+
+**Done when** each stage has a tested statement that follows from the claim's parts, and the first is proved about Bald.
+
+## Stream 132: the claim in LLD mode
+
+[The claim](link-claim.md) is about GNU mode. Bald follows LLD unless it is called `ld.bfd` or gets `--flavor ld.bfd`, so
+the claim leaves out most of its use. Other sessions work on the GNU proof that [the inventory](lean-proof-status.md)
+describes. Leave their modules (`Driver*` and those that the inventory names) to them, and tell them before changing a definition that they use.
+
+**Next:**
+
+1. List where the two modes may give different programs or refuse different links: archive members, common symbols, unwind sections,
+   versions, exports, defaults and errors. Compare LLD, Bald and the Lean linker on real links for each.
+2. Give the claim a mode, so that what both share is stated once and the GNU theorems stay as they are.
+3. Prove it of the Lean linker in LLD mode, with links that show that it isn't vacuous.
+4. Say for each stage which theorems about Bald already hold in LLD mode, and prove the first that doesn't.
+
+**Done when** the claim covers the default mode, and the list says what each stage still lacks there.
+
+## Stream 133: proofs that keep passing
+
+On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brought their proofs along.
+The whole catalog has not run with the pin 189389ad97 either.
+
+**Next:**
+
+1. Run every proof on a recent `main`, in both overflow modes and with the mutants, and repair what fails. Keep each statement as strong
+   as it was. If Bald is wrong, fix Bald.
+2. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report until a nightly run passes.
+3. For each repair, ask whether an ordinary edit would break the proof again. Prove what the function returns rather than follow its
+   code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks.
+4. Make `scripts/changed-proofs.py` name what a change breaks, wherever a break of the last week escaped it.
+
+Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
+
+**Done when** the whole catalog and two nightly runs in a row have passed.
 
 ## Not planned
 
