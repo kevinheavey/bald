@@ -1,0 +1,173 @@
+{
+  "app-editors/shed-1.16": {
+    "root": "shed-1.16",
+    "license": "GPL-2+",
+    "sha256": "39fdf7d1bed6527d801f71b84e505d02e7a931799250f16d36db291e54635883",
+    "members_sha256": "59347ff8bbee9d164d05faf7d6660f7edc17cde579e92028e90ac3150e1d64be",
+    "ranges": {
+      "all": "AUTHORS COPYING",
+      "1-19": "shed.c util.c",
+      "1-21": "util.h",
+      "7-9": "README"
+    },
+    "exceptions": [
+      "Check the tinfo patch and linked curses libraries separately. Preserve Alex Sisson's different date ranges in util.h and the C files."
+    ]
+  },
+  "games-action/transcend-0.3-r2": {
+    "root": "Transcend_0.3_UnixSource",
+    "license": "GPL-2",
+    "sha256": "46dae7cbd1b95c6865a664022ca804c462f1731c974882a527e43810e99fcd40",
+    "members_sha256": "46af6bdbcf705c3a5ec3225956c98fe7ea8d6f2c6f6971fcefc2e859196f1223",
+    "ranges": {
+      "24-24 115-116": "Transcend/doc/html/index.shtml",
+      "1-5": "Transcend/game/game.cpp minorGems/common.h minorGems/graphics/openGL/ScreenGL.cpp",
+      "39-41": "minorGems/system/endian.h",
+      "1-35": "minorGems/graphics/openGL/texture.cpp",
+      "1-9": "minorGems/graphics/openGL/tga.h",
+      "1-15": "minorGems/graphics/openGL/tga.cpp",
+      "1-48": "minorGems/crypto/hashes/sha1.cpp",
+      "1-40": "minorGems/crypto/hashes/sha1.h",
+      "1-25": "minorGems/util/development/fortify/fortify.h minorGems/util/development/leakTracer/LeakTracer.cc",
+      "1-37": "minorGems/util/development/fortify/fortify.cpp",
+      "all": "Transcend/portaudio/LICENSE.txt"
+    },
+    "exceptions": [
+      "The Jason Rohrer project page names an unversioned GPL and references older downloads. Verify 0.3 and minorGems separately. Modification histories alone do not grant rights. Gentoo removes bundled PortAudio. Confirm system library ownership.",
+      "Hold tga.cpp, tga.h and texture.cpp for non-commercial terms. They are absent from the explicit game object list. Check indirect inclusion and source distribution separately, including SHA1 and Solaris attribution.",
+      "Fortify forbids distributing modifications and restricts use. Its cpp history records modifications. Check the whole archive separately even if these development tools were never linked."
+    ]
+  },
+  "media-sound/brutefir-1.0o": {
+    "root": "brutefir-1.0o",
+    "license": "GPL-2",
+    "sha256": "caae4a933b53b55b29d6cb7e2803e20819f31def6d0e4e12f9a48351e6dbbe9f",
+    "members_sha256": "fe58ae8bcb89f9e736652c2fb3e9ba7f2d557e93aa9c3b2e6ae73d690477275b",
+    "ranges": {
+      "all": "GPL-2.0 LICENSE",
+      "1-6": "asmprot.h bfconf.c bfconf.h bfconf_grammar.h bfconf_lexical.lex bfio_alsa.c bfio_file.c bfio_jack.c bfio_oss.c bflogic_cli.c bflogic_eq.c bfmod.h bfrun.c bfrun.h bit.h brutefir.c convolver.h convolver_xmm.c dai.c dai.h defs.h delay.c delay.h dither.c dither.h dither_funs.h emalloc.c emalloc.h fdrw.h fftw_convfuns.h fftw_convolver.c firwindow.c firwindow.h inout.c inout.h log2.h numunion.h pinfo.h raw2real.h real2raw.h rendereq.h shmalloc.c shmalloc.h swap.h sysarch.h timermacros.h timestamp.h"
+    },
+    "exceptions": [
+      "Check individual contributions against the collective v2 LICENSE and the per-file Anders Torger dates. Match Flex output from bfconf_lexical.lex, selected I/O and logic modules and the Gentoo link patch."
+    ]
+  },
+  "net-dns/updatedd-2.6-r8": {
+    "root": "updatedd-2.6",
+    "license": "GPL-2",
+    "sha256": "9d240c7e9fcc3f6cb1d32410ca2dee10d359c53f1a5a30d8f3ec49b18b73f1d0",
+    "members_sha256": "f91df1b1cd9dc16a4df65660272ff5e6837b47470c00e6b938a79298891140b0",
+    "ranges": {
+      "all": "AUTHORS COPYING debian/copyright",
+      "1-18": "include/gnugetopt.h",
+      "1-22": "src/getopt.c",
+      "1-19": "src/getopt1.c",
+      "1-20": "include/base64encode.h include/dprintf.h include/get_connection.h include/ret_codes.h include/updatedd-exception.h libupdatedd-exception/libupdatedd-exception.c src/plugins/libchangeip.h src/plugins/libdyndns.h src/plugins/libeurodyndns.h src/plugins/libhn.h src/plugins/libnoip.h src/plugins/libods.h src/plugins/libovh.h src/plugins/libregfish.h src/plugins/libtzo.h src/updatedd.h version.h.in",
+      "1-20 70-76": "src/plugins/libchangeip.c",
+      "1-20 69-75": "src/plugins/libdyndns.c src/plugins/libeurodyndns.c src/plugins/libtzo.c",
+      "1-20 63-69": "src/plugins/libhn.c src/plugins/libnoip.c src/plugins/libods.c src/plugins/libovh.c",
+      "1-20 67-73": "src/plugins/libregfish.c",
+      "1-20 65-72": "src/updatedd.c"
+    },
+    "exceptions": [
+      "Philipp Benner headers allow later versions. Check the plugin set and patched files. Verify whether GNU getopt replacements (LGPL 2.1 or later) enter the link. libupdatedd-exception handles errors."
+    ],
+    "additional_texts": [
+      "LGPL-2.1"
+    ]
+  },
+  "net-libs/libnetfilter_cttimeout-1.0.1": {
+    "root": "libnetfilter_cttimeout-1.0.1",
+    "license": "GPL-2",
+    "sha256": "0b59da2f3204e1c80cb85d1f6d72285fc07b01a2f5678abf5dccfbbefd650325",
+    "members_sha256": "ebc61267f64c0619a5ba683f928facdf238d550806ece0aac8980da8bb3453d2",
+    "ranges": {
+      "all": "COPYING",
+      "1-9": "examples/nfct-timeout-add.c examples/nfct-timeout-get.c",
+      "1-10": "src/libnetfilter_cttimeout.c"
+    },
+    "exceptions": [
+      "Pablo Neira Ayuso's source allows later versions and credits Vyatta as sponsor. Examples have separate Vyatta attribution. Verify bundled versus system Linux netfilter headers and the unmarked API and internal headers."
+    ]
+  },
+  "net-mail/courier-common-3.3.0-r1": {
+    "root": "maildrop-3.3.0",
+    "license": "GPL-3",
+    "sha256": "60f745ada140930abc32028be92705d35c4439a302e2fe2d74e9a185db65c45b",
+    "members_sha256": "f471abb6a39df718015a05c79a40cccfca019d26b873a2c2b1f8a9b1b181738b",
+    "ranges": {
+      "all": "AUTHORS COPYING COPYING.GPL",
+      "1-4": "libs/gdbmobj/gdbmobj.c libs/gdbmobj/gdbmobj2.c libs/gdbmobj/gdbmobj3.c libs/liblock/lockdaemon.c libs/liblock/lockfcntl.c libs/liblock/lockflock.c libs/liblock/locklockf.c libs/liblock/lockmail.c libs/liblock/locktest.c libs/liblock/mail.c libs/maildir/autoresponse.c libs/maildir/deliverquota.c libs/maildir/maildiracl.c libs/maildir/maildiraclt.c libs/maildir/maildircache.c libs/maildir/maildircache.h libs/maildir/maildircreate.c libs/maildir/maildirdelfolder.c libs/maildir/maildirfilename.c libs/maildir/maildirfilter.c libs/maildir/maildirfilter2.c libs/maildir/maildirflags.c libs/maildir/maildirgetnew.c libs/maildir/maildirgetquota.c libs/maildir/maildirinfo.c libs/maildir/maildirinfo2.c libs/maildir/maildirkeywords.c libs/maildir/maildirkeywords.h libs/maildir/maildirkeywords2.c libs/maildir/maildirkeywords3.c libs/maildir/maildirkeywords4.cpp libs/maildir/maildirkwtest.c libs/maildir/maildirlist.c libs/maildir/maildirlock.c libs/maildir/maildirmake.c libs/maildir/maildirmkdir.c libs/maildir/maildirnewshared.c libs/maildir/maildirnewshared2.c libs/maildir/maildiropen.c libs/maildir/maildirparsequota.c libs/maildir/maildirpath.c libs/maildir/maildirpurgetmp.c libs/maildir/maildirquota.c libs/maildir/maildirrename.c libs/maildir/maildirrequota.c libs/maildir/maildirsearch.c libs/maildir/maildirsearchC.cpp libs/maildir/maildirshared.c libs/maildir/maildirshared2.c libs/maildir/maildirwatch.c libs/maildir/maildirwatchprog.c libs/maildir/testmaildiraclt.c libs/maildir/testmaildirfilter.c libs/maildir/testmaildirsearch.c libs/makedat/makedatprog.c libs/numlib/atotimet.c libs/numlib/atouidt.c libs/numlib/changeuidgid.c libs/numlib/strdevt.c libs/numlib/strgidt.c libs/numlib/strhdevt.c libs/numlib/strhinot.c libs/numlib/strhpidt.c libs/numlib/strhtimet.c libs/numlib/strinot.c libs/numlib/strofft.c libs/numlib/strpidt.c libs/numlib/strsize.c libs/numlib/strsizet.c libs/numlib/strtimet.c libs/numlib/struidt.c libs/rfc822/imaprefs.c libs/rfc822/imapsubj.c libs/rfc822/reftest.c libs/rfc822/rfc2047.c libs/rfc822/rfc2047u.c libs/rfc822/rfc822.c libs/rfc822/rfc822_getaddr.c libs/rfc822/rfc822_getaddrs.c libs/rfc822/rfc822_mkdate.c libs/rfc822/rfc822_parsedt.c libs/rfc822/rfc822hdr.c libs/rfc822/testsuite.c",
+      "1-7": "libs/gdbmobj/gdbmobj.h libs/maildir/autoresponse.h libs/maildir/loginexec.h libs/maildir/maildircreate.h libs/maildir/maildirfilter.h libs/maildir/maildirfiltertypelist.h libs/maildir/maildirgetquota.h libs/maildir/maildirmisc.h libs/maildir/maildirnewshared.h libs/maildir/maildirquota.h libs/maildir/maildirrequota.h libs/maildir/maildirsearch.h libs/numlib/numlib.h libs/rfc822/rfc822.h libs/rfc822/rfc822hdr.h",
+      "1-8": "libs/liblock/liblock.h libs/liblock/mail.h",
+      "1-12": "libs/maildir/maildiraclt.h",
+      "1-13": "libs/maildir/maildirinfo.h",
+      "1-6": "libs/maildir/maildirwatch.h",
+      "1-9": "libs/rfc822/imaprefs.h",
+      "1-10": "libs/rfc822/rfc2047.h"
+    },
+    "exceptions": [
+      "Check the actual scope of the OpenSSL permission in COPYING. Gentoo patches Maildrop's subdirectories. This selection follows indexed gdbm, excluding bdbobj, rfc2045 and maildrop. Verify generated headers and unmarked maildir and rfc822 files."
+    ]
+  },
+  "net-misc/axel-2.17.14": {
+    "root": "axel-2.17.14",
+    "license": "GPL-2+",
+    "sha256": "938ee7c8c478bf6fcc82359bbf9576f298033e8b13908e53e3ea9c45c1443693",
+    "members_sha256": "91e58c30d8579490f4db32243e2555643c0e619342712eb98b32ccd1962bdcd1",
+    "ranges": {
+      "all": "COPYING",
+      "1-35": "compat-android.h src/abuf.c src/abuf.h src/dn-match.c src/sleep.c src/sleep.h",
+      "1-4": "compat-bsd.h compat-ssl.h",
+      "1-5": "lib/ASN1_STRING_get0_data.c",
+      "1-19": "lib/strlcat.c lib/strlcpy.c",
+      "1-47": "src/axel.c",
+      "1-41": "src/axel.h src/http.h src/search.c src/tcp.c",
+      "1-42": "src/conf.c",
+      "1-40": "src/conf.h src/conn.h",
+      "1-44": "src/conn.c",
+      "1-39": "src/ftp.c src/ftp.h src/tcp.h",
+      "1-37": "src/hash.c src/search.h src/ssl.h",
+      "1-46": "src/http.c",
+      "1-38": "src/ssl.c",
+      "1-27": "src/ssl_verify.c",
+      "119-121": "README.md",
+      "1-46 748-756": "src/text.c"
+    },
+    "exceptions": [
+      "Indexed ssl and nls. Check OpenSSL permission file by file, especially the GPL-2.0-or-later SPDX evidence in compat-bsd.h, compat-ssl.h and ASN1_STRING_get0_data.c without exception wording. Check hash.h and random.c. CREDITS referenced by text.c is absent.",
+      "Reconcile the iSEC permission with the GPL SPDX line in ssl_verify.c. Check Todd Miller ISC fallback functions and the exact TLS implementation."
+    ]
+  },
+  "net-misc/igmpproxy-0.4": {
+    "root": "igmpproxy-0.4",
+    "license": "GPL-2+",
+    "sha256": "afa4b75a823b82f71ce99f33eae4e8136b906ae8a5ede5caaad93bac38cdae24",
+    "members_sha256": "039e37c998a6965b5274bce56411cf23f941453a09dbd1c0801934216072ba07",
+    "ranges": {
+      "all": "AUTHORS COPYING GPL.txt Stanford.txt",
+      "1-33": "src/callout.c src/config.c src/confread.c src/ifvc.c src/igmp.c src/igmpproxy.c src/igmpproxy.h src/kern.c src/lib.c src/mroute-api.c src/request.c src/rttable.c src/syslog.c",
+      "1-19": "src/igmpv3.h"
+    },
+    "exceptions": [
+      "Keep Stanford.txt intact. Compare its retention and promotional restrictions with COPYING's 3-clause BSD description and relicensing history. Check mrouted and smcroute derivations, igmpv3.h and unmarked OS headers."
+    ]
+  },
+  "net-misc/shigofumi-0.9-r1": {
+    "root": "shigofumi-0.9",
+    "license": "GPL-3",
+    "sha256": "f2b3e72395011295cf17c1d837eeba55b818f75d3f0c335d4e54fbedca5dd615",
+    "members_sha256": "1490506926fa42e66be2c65a9123246fb87e0060ab7a74cda43d0d40f48c4408",
+    "ranges": {
+      "all": "AUTHORS COPYING",
+      "1-16": "src/gettext.h",
+      "4-15": "README",
+      "676-690": "src/shigofumi.c"
+    },
+    "exceptions": [
+      "README and the version string allow GPL v3 or later. Verify coverage of unmarked files, the LGPL 2.1 or later gettext.h and any replacement during regeneration with nls and xattr."
+    ],
+    "additional_texts": [
+      "LGPL-2.1"
+    ]
+  }
+}
