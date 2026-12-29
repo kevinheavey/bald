@@ -257,6 +257,35 @@ fun s f => if s.val.length < 2 then ok s else do
       ok (.from (sorted.val.map Prod.snd) (by simp))
     else fail .panic"""
 
+# The number of each function.
+[wasm-memory-types]
+roots = ["crate::_::number", "crate::_::prioritize", "crate::_::new"]
+include = []
+labels = true
+parallel = true
+cases = "WasmFunctionCases"
+modules = { WasmCut = [], OverflowMode = [], Straight = [], PartialLoop = [], KeyedSort = [], WasmFunctionSpace = [], WasmFunctionIds = ["renumber_ok", "prioritize_ok", "number_ok", "new_ok", "layout_ok"] }
+
+[wasm-memory-types.models]
+# The key function is not called for a single item.
+"alloc.slice.Slice.sort_by_key" = """
+fun s f => if s.val.length < 2 then ok s else do
+    let keyed ← s.val.mapM fun x => do
+      let (k, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f x
+      ok (k, x)
+    if small : keyed.length ≤ Std.Usize.max then do
+      let sorted ← bald_par.sort.stable (fun a b => corecmpOrdInst.cmp a.1 b.1) (.from keyed small)
+      ok (.from (sorted.val.map Prod.snd) (by simp))
+    else fail .panic"""
+# The catalog entry ragged-table is about the table itself.
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.filled" = """
+fun lengths value => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
+    ok (sizes.map fun n => List.replicate n.val value)"""
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+
 # Addresses of data segments and of merged strings.
 [wasm-memory-layout]
 roots = ["crate::place::segments"]

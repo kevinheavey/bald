@@ -89,7 +89,61 @@ pub struct FinalFunctions {
     pub function_count: u32,
 }
 
+/// What precedes the input's functions in the function index space.
+pub struct FunctionPrefix {
+    pub imported: u32,
+    pub ctors: bool,
+    pub tls: bool,
+    /// See [`FinalFunctions::signature_prefix`].
+    pub signature_stubs: usize,
+    pub weak_stubs: u32,
+    pub data_relocs: bool,
+    pub action: Option<Initialization>,
+    pub global_relocs: bool,
+}
+
 impl FinalFunctions {
+    /// Number all functions but the wrappers of commands, and say whether that moved any. So far, the input's functions
+    /// follow the imports, and the constructors if those are `reserved`.
+    pub fn number(prefix: FunctionPrefix, reserved: bool, native: &mut NativeFunctions) -> (Self, bool) {
+        let FunctionPrefix { imported, ctors, tls, signature_stubs, weak_stubs, data_relocs, action, global_relocs } =
+            prefix;
+        let tls_id = imported + u32::from(ctors);
+        let signature_start = tls_id + u32::from(tls);
+        let weak_start = signature_start + signature_stubs as u32;
+        // LLD creates the data relocator before memory initialization; the global
+        // relocator and combined start function follow both.
+        let data_relocs_id = weak_start + weak_stubs;
+        let init_memory_id = data_relocs_id + u32::from(data_relocs);
+        let global_relocs_id = init_memory_id + u32::from(action.is_some());
+        let start_id = global_relocs_id + u32::from(global_relocs);
+        // __wasm_start calls both __wasm_apply_global_relocs and __wasm_init_memory.
+        let start = global_relocs && action.is_some();
+        let rest = start_id + u32::from(start);
+        let moved = signature_stubs != 0 || rest != imported + u32::from(reserved);
+        if moved {
+            native.renumber(|index| {
+                if index < signature_stubs {
+                    signature_start + index as u32
+                } else {
+                    rest + (index - signature_stubs) as u32
+                }
+            });
+        }
+        let functions = Self {
+            ctors_id: ctors.then_some(imported),
+            tls_id: tls.then_some(tls_id),
+            signature_prefix: signature_stubs,
+            weak_start,
+            data_relocs_id: data_relocs.then_some(data_relocs_id),
+            initializer: action.map(|action| Initializer { id: init_memory_id, action }),
+            global_relocs_id: global_relocs.then_some(global_relocs_id),
+            start_id: start.then_some(start_id),
+            function_count: rest - imported + (native.chunks().len() - signature_stubs) as u32,
+        };
+        (functions, moved)
+    }
+
     pub fn init_memory_id(&self) -> Option<u32> {
         self.initializer.map(|init| init.id)
     }
@@ -178,9 +232,10 @@ impl NativeFunctions {
         &self.ids
     }
 
+    /// Move the functions that are `first` to the front, and count them.
     pub fn prioritize(&mut self, first: impl Fn(&(usize, usize)) -> bool) -> usize {
         self.chunks.sort_by_key(|r| !first(r));
-        self.chunks.iter().take_while(|r| first(r)).count()
+        self.chunks.partition_point(first)
     }
 
     pub fn renumber(&mut self, index_of: impl Fn(usize) -> u32) {
