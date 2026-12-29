@@ -326,6 +326,19 @@ def checkChosen : Result (PLift l.Chosen) := do
     rw [getElem!_pos l.job.resolved.files f lf,getElem!_pos l.job.resolved.files[f].symbols k lk] at this
     exact this lk yes,honest,follows⟩
 
+def checkUsed (x : Seen) (im : Image) : Result (PLift (∀ q ∈ x.view.pointers.toList, ∀ o name addend, q.word = .bind o name addend false →
+    q.stage.rank ≠ 1 → name ∈ l.uses im ∨ name = "dyld_stub_binder" ∧ ∃ p ∈ x.view.pointers.toList, p.stage.rank = 2)) := do
+  let used := HashSet.ofList (l.uses im)
+  let lazy := x.view.pointers.toList.any (·.stage.rank == 2)
+  let ⟨ok⟩ ← needAll x.view.pointers.toList (fun q => (match q.word with
+    | .bind _ name _ false => q.stage.rank == 1 || used.contains name || name == "dyld_stub_binder" && lazy
+    | _ => true) = true) fun q => s!"dyld needs {repr q.word} at {q.address}, but nothing uses it"
+  return ⟨fun q hq o name addend is start => by
+    have := ok q hq
+    rw [is] at this
+    simpa only [used,lazy,beq_iff_eq,start,Bool.or_eq_true,false_or,Bool.and_eq_true,HashSet.contains_ofList,List.contains_iff_mem,
+      List.any_eq_true,or_assoc] using this⟩
+
 /-- Check one way to explain an image. -/
 def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
   let ⟨chosen⟩ ← l.checkChosen
@@ -351,6 +364,7 @@ def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
   let ⟨cells⟩ ← checkEach places _ fun y => label s!"{l.show_ y.1} at {y.2}" (l.checkCells x im y.1)
   let buckets := buckets x.view.pointers.toList
   let ⟨contents⟩ ← checkEach places _ fun y => label s!"{l.show_ y.1} at {y.2}" (l.checkPiece x buckets im y.1 y.2)
+  let ⟨used⟩ ← l.checkUsed x im
   let ⟨unwinding⟩ ← checkEach l.pieces.functions.toList _ (l.checkFunction x im)
   let ⟨starting⟩ ← l.checkStarting x im
   let ⟨exports⟩ ← l.checkExports x im
@@ -374,10 +388,10 @@ def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
     places := ⟨fun _ => .rfl,fun i a h => placed _ (listed i a h),apart⟩
     cells
     fields := fun i a h => let ⟨outs,ok,_⟩ := contents _ (listed i a h); ⟨outs,ok⟩
-    pointers := fun i a outs h ok => by
+    pointers := ⟨fun i a outs h ok => by
       obtain ⟨_,again,filled,_⟩ := contents _ (listed i a h)
       cases ok.symm.trans again
-      exact filled
+      exact filled,used⟩
     bytes := fun i a outs h ok => by
       obtain ⟨_,again,_,d,hd,bytes,_⟩ := contents _ (listed i a h)
       cases ok.symm.trans again

@@ -487,9 +487,26 @@ structure Filled (x : Seen) (im : Image) (p : Piece) (a : Nat) (outs : List Relo
   pointers : ∀ y ∈ p.fixups.toList.zip outs, ∀ file ∈ p.file, ∀ ws ∈ l.wanted im x.view.base file y.2, x.words (a+y.1.offset) ∈ ws
   alone : ∀ q ∈ x.view.pointers.toList, a < q.address+8 → q.address < a+p.size → ∃ o ∈ filled outs, q.address = a+o
 
-/-- **Pointers.** dyld is asked for the addresses that the fields need, and for no others there. -/
-def Pointers (x : Seen) (im : Image) : Prop :=
-  ∀ i a outs, im.at i = some a → l.outputs x im i a = .ok outs → l.Filled x im l.pieces.all[i]! a outs
+/-- The names that kept pieces and the unwind records of functions refer to. -/
+def uses (im : Image) : List String :=
+  let name (r : Referent) : Option String := match r with
+    | .global name => some name
+    | .own .. => none
+  ((List.range l.pieces.all.size).flatMap fun i => if (im.at i).isNone then [] else
+    let p := l.pieces.all[i]!
+    p.file.toList.flatMap fun file => p.fixups.toList.flatMap fun q => (q.target :: q.kind.minus.toList).filterMap fun
+      | .symbol k => name (l.job.resolved.referent file k)
+      | _ => none) ++
+  l.pieces.functions.toList.filterMap fun f => f.personality.bind name
+
+/-- **Pointers.** dyld is asked for the addresses that the fields need. -/
+structure Pointers (x : Seen) (im : Image) : Prop where
+  /-- In each piece it fills in those, and nothing else. -/
+  pieces : ∀ i a outs, im.at i = some a → l.outputs x im i a = .ok outs → l.Filled x im l.pieces.all[i]! a outs
+  /-- Without a name that it needs at the start, dyld ends the program. So something has to use that name. Pointers that dyld
+  fills in at the first call need its function for that. -/
+  used : ∀ q ∈ x.view.pointers.toList, ∀ o name addend, q.word = .bind o name addend false → q.stage.rank ≠ 1 →
+    name ∈ l.uses im ∨ name = "dyld_stub_binder" ∧ ∃ p ∈ x.view.pointers.toList, p.stage.rank = 2
 
 /-- Memory from `a` holds the bytes `d`, or zeros if there are none. -/
 def Holds (x : Seen) (i a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Prop :=

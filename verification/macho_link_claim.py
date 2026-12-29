@@ -225,10 +225,11 @@ int main(int n, char **v) { seen[n & 3]++; printf("%s %d", word, tentative++); r
 def damage(work):
     """Images that dyld accepts, but that are not what the command says."""
     (work / "main.c").write_text(SOURCE)
+    (work / "other.c").write_text('int puts(const char *); int other(void) { return puts("other"); }')
     for arch, minimum in (("arm64", "13.0"), ("x86_64", "13.0"), ("arm64", "11.0"), ("x86_64", "11.0")):
         where = work / f"{arch}-{minimum}"
         where.mkdir()
-        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", work / "main.c", cwd=where)
+        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", work / "main.c", work / "other.c", cwd=where)
         base = ["-arch", arch, "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK, "main.o", "-lSystem"]
         for name, linker in LINKERS.items():
             args = [*base, "-no_adhoc_codesign", "-o", name]
@@ -240,6 +241,11 @@ def damage(work):
                               (["-stack_size", "0x100000"], "wrong entry point")):
                 if not re.search(why, found := verdict(name, [*args, *more], where)):
                     ERRORS.append(f"{arch}, {name} with {more}: expected {why}, got {found}")
+            # An import that dyld cannot do without, for code that is not in the command.
+            must(linker, *args, "other.o", cwd=where)
+            if not re.search('"_puts" .* nothing uses it', found := verdict(name, args, where)):
+                ERRORS.append(f"{arch}, {name} with another object: {found}")
+            must(linker, *args, cwd=where)
             *missed, last = must(REPLAY, 1200, name, *args, cwd=where).splitlines()
             if loud := [line for line in missed if not QUIET.match(line) and (name != "lld" or "__stub_helper" not in line)]:
                 ERRORS.append(f"{arch} {minimum}, {name}: nobody notices {loud}")

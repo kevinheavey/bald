@@ -19,7 +19,7 @@ pieces, which are the functions, variables and constants that Mach-O lets a link
 kernel and the unwinder can read it ([`Facts`](macho-image-check.md) and [`Valid`](macho-runtime.md)), and one choice of addresses for the pieces explains the rest:
 
 - Memory at each address holds the piece. Each relocated field holds what [its formula](macho-link-relocations.md) gives, as a number or as
-  a pointer that dyld fills in. dyld changes nothing else there.
+  a pointer that dyld fills in. dyld changes nothing else there, and needs no name that nothing uses.
 - Everything that the program needs is in the image. Pieces overlap only if they are constants.
 - Calls and loads go through any cell, stub or thunk that leads to the right symbol. A definition that dyld may replace by another image's is only used that way.
 - The program starts at its entry point. Initializers and terminators run once each, in order.
@@ -116,7 +116,7 @@ no stage has to show more than the claim needs, and each image that the checker 
 | Fields | `Fields` | Each relocation can be carried out |
 | Bytes | `Bytes` | The input's bytes with the numbers of `Fields` |
 | Hints | `Hinted` | Instructions that hints name do what they did before, or have been made redundant (`Loosened`) |
-| Pointers | `Pointers` | dyld is asked for the addresses that fields need |
+| Pointers | `Pointers` | dyld is asked for the addresses that fields need, and for no name that it can't do without and nothing uses |
 | Unwinding | `Unwinding` | |
 | Startup | `Starting` | Entry point, initializers and terminators |
 | Exports | `Exports` | |
