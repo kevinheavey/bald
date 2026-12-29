@@ -596,6 +596,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ if self.shows_as_file(t) => return self.show_file(x, t, alternate, out, span),
             ty::Adt(..) if self.tr.adt_is(t, "PhantomData") => format!("std.text.push(mut {out}, \"PhantomData\")"),
+            // No thread pool is refused.
+            ty::Adt(..) if self.tr.adt_is(t, "ThreadPoolBuildError") => {
+                format!("std.text.push(mut {out}, \"ThreadPoolBuildError\")")
+            }
             ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => format!("rs.ParseIntError.debug(mut {out}, {x})"),
             ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                 format!("std.text.push(mut {out}, \"TryFromIntError(())\")")
