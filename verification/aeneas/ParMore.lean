@@ -2,7 +2,8 @@ module
 public import ParModel
 @[expose] public section
 
-/-! What few translations need of Rayon beside `ParModel`: `flat_map_iter`, `fold` and the collection of a set.
+/-! What few translations need of Rayon and `bald_par` beside `ParModel`: `flat_map_iter`, `fold`, the collection of a set
+and a look into a cell.
 `scripts/check-crates-aeneas.py` imports this module only into a translation that uses one of its names, so a change here
 leaves the other entries alone. -/
 open Aeneas Aeneas.Std Result bald_par
@@ -54,3 +55,6 @@ def rayon.iter.fold.Fold.Insts.RayonIterParallelIterator {I ID F T Item : Type} 
 def std.collections.hash.set.HashSetVSGlobal.Insts.RayonIterFromParallelIterator {V : Type} {Hash Build Default : Type _} (eq : core.cmp.Eq V)
     (_ : Hash) (_ : Build) (_ : Default) : rayon.iter.FromParallelIterator (std.collections.hash.set.HashSet V) V where
   from_items i := i.all.foldlM (fun s x => do let (_,s) ← s.insert eq x; ok s) ⟨[]⟩
+
+/-- What the cell has now. -/
+def bald_par.Once.get {T : Type} (cell : bald_par.Once T) : Result (Option T) := ok cell.value

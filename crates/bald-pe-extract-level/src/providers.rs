@@ -113,10 +113,15 @@ impl Providers {
 
     /// Make `member` `id`'s provider, keeping whether `id` is settled.
     pub fn provide(&mut self, id: usize, member: Member) {
-        let packed = pack(member).unwrap_or_else(|| {
-            self.spilled.push(member);
-            SPILLED | (self.spilled.len() - 1) as u64
-        });
+        let packed = match pack(member) {
+            Some(packed) => packed,
+            None => {
+                let at = self.spilled.len() as u64;
+                assert!(at < SPILLED - 1);
+                self.spilled.push(member);
+                SPILLED | at
+            }
+        };
         self.words[id] = (self.words[id] & SETTLED) | packed;
     }
 

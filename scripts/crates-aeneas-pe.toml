@@ -452,3 +452,59 @@ modules = { Straight = [], PartialLoop = [], PeWalkMarks = ["closed"], PeWalkVis
 
 [pe-section-gc.models]
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
+
+# The queue in which lld-link reads files and loads library members.
+[pe-extract-queue]
+roots = ["crate::_::run", "crate::fallback_round", "crate::_::settle"]
+include = ["bald_archive_extract::_", "bald_pe_extract_fresh::rounds::_", "bald_pe_extract_level::providers::_", "bald_pe_extract_selection::_", "bald_pe_extract_steps::_", "bald_pe_extract_types::ArchiveSymbols", "bald_pe_library_index::LibraryIndex"]
+# Several workers take many tasks at once, and a member is read from its library. A quiet round goes through few fallbacks.
+opaque = ["bald_pe_extract_fresh::rounds::_::visit_changed", "crate::_::take_many", "crate::_::load", "crate::Checkpoint"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "PeQueueCases"
+modules = { Straight = [], PeQueue = ["drains_same"], PeQueueNames = [], PartialLoop = [], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueRun = ["begin_ok", "run_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"] }
+
+[pe-extract-queue.models]
+"Slice.Insts.CoreCmpOrd.cmp" = """
+fun a b => go a.val b.val
+where
+  go : List T → List T → Result Ordering
+  | x :: xs, y :: ys => do
+    let found ← cmpOrdInst.cmp x y
+    if found = .eq then go xs ys else ok found
+  | [], [] => ok .eq
+  | [], _ => ok .lt
+  | _, [] => ok .gt"""
+"U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (.Ok (UScalar.cast .U64 x))"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"alloc.collections.vec_deque.VecDeque" = "List T"
+"alloc.collections.vec_deque.VecDeque.push_back" = "fun q x => ok (q ++ [x])"
+"alloc.collections.vec_deque.VecDeque.is_empty" = "fun q => ok q.isEmpty"
+"alloc.collections.vec_deque.VecDeque.len" = "fun q => if h : q.length ≤ Usize.max then ok (Usize.ofNatCore q.length (by scalar_tac)) else fail .maximumSizeExceeded"
+"alloc.collections.vec_deque.VecDeque.range" = """
+fun q r => do
+  let first ← coreopsrangeRangeBoundsRUsizeInst.start_bound r
+  let last ← coreopsrangeRangeBoundsRUsizeInst.end_bound r
+  let first := match first with | .Included x => x.val | .Excluded x => x.val+1 | .Unbounded => 0
+  let last := match last with | .Included x => x.val+1 | .Excluded x => x.val | .Unbounded => q.length
+  if first ≤ last ∧ last ≤ q.length then ok ((q.take last).drop first) else fail .panic"""
+"alloc.collections.vec_deque.iter.Iter" = "List T"
+"alloc.collections.vec_deque.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun q => ok (q.head?, q.tail)"
+"alloc.rcs.arc.Arc.Insts.CoreCmpOrd.cmp" = "fun a b => corecmpOrdInst.cmp a b"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.HashMap.clear" = "fun _ => ok ⟨[]⟩"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"alloc.collections.vec_deque.VecDeque.pop_front" = "fun q => ok (q.head?, q.tail)"
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+"alloc.rcs.arc.Arc.Insts.CoreCloneClone.clone" = "fun x => ok x"
+"alloc.vec.Vec.as_slice" = "fun v => ok v.deref"
+"P.Insts.CoreOpsFunctionFnOnceTupleShared0VecShared0Slice.call_once" = "fun f x => f x"
+# Memory doesn't run out here. Aborting is not a wrong link.
+"alloc.vec.Vec.try_reserve" = "fun v _ => ok (.Ok (), v)"
+"std.collections.hash.set.HashSet.Insts.CoreCloneClone.clone" = "fun s => ok s"
+"std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+"std.collections.hash.set.HashSet.Insts.CoreIterTraitsCollectExtend.extend" = "fun s i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, s) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done s) | some x => do let (_, s) ← std.collections.hash.set.HashSet.insert corecmpEqInst s x; ok (.cont (i, s))) (i, s)"

@@ -52,16 +52,22 @@ impl Rounds {
     /// call came before the name was a set fallback's target or the target
     /// was a name set.
     pub fn next(&mut self, mut set: impl FnMut(usize, usize) -> Result<bool>) -> Result<bool> {
+        if !self.quiet || self.declared.len() < FEW { self.visit_all(&mut set) } else { self.visit_changed(&mut set) }
+    }
+
+    fn visit_all(&mut self, set: &mut impl FnMut(usize, usize) -> Result<bool>) -> Result<bool> {
+        self.set.clear();
+        for (at, &(_, from, to)) in self.declared.iter().enumerate() {
+            if set(from, to)? {
+                self.set.push(at);
+            }
+        }
+        Ok(!self.set.is_empty())
+    }
+
+    fn visit_changed(&mut self, set: &mut impl FnMut(usize, usize) -> Result<bool>) -> Result<bool> {
         let Self { declared, by_name, .. } = self;
         let last = std::mem::take(&mut self.set);
-        if !self.quiet || declared.len() < FEW {
-            for (at, &(_, from, to)) in declared.iter().enumerate() {
-                if set(from, to)? {
-                    self.set.push(at);
-                }
-            }
-            return Ok(!self.set.is_empty());
-        }
         if by_name.is_empty() {
             for (at, &(_, from, to)) in declared.iter().enumerate() {
                 by_name.entry(from).or_default().push(at);

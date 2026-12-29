@@ -20244,9 +20244,9 @@ dependencies = [
  "bald-archive-extract",
  "bald-coff-archive",
  "bald-par",
- "bald-parallel-write",
  "bald-pe-extract-fresh",
  "bald-pe-extract-level",
+ "bald-pe-extract-selection",
  "bald-pe-extract-steps",
  "bald-pe-extract-types",
  "bald-pe-library-index",
@@ -20313,6 +20313,22 @@ dependencies = [
  "bald-pe-archive-names",
  "bald-pe-extract-types",
  "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-extract-selection"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-archive-extract",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-pe-extract-fresh",
+ "bald-pe-extract-level",
+ "bald-pe-extract-steps",
+ "bald-pe-library-index",
+ "bald-rayon",
  "rustc-hash",
 ]
 

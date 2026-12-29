@@ -16,11 +16,14 @@ structure Reads where
   libraries : List Nat
   /-- The libraries that no later file can ask for. -/
   bans : List Nat
+  /-- Names with their fallbacks. -/
+  fallbacks : List (Nat × Nat)
 
 inductive Job where
   | file (i : Nat)
   | library (l : Nat)
-  | member (m : Member)
+  /-- Fetched for a name. -/
+  | member (m : Member) (name : Nat)
 
 structure World where
   file : Nat → Reads
@@ -40,6 +43,8 @@ structure State where
   read : Nat → Bool := fun _ => false
   barred : Nat → Bool := fun _ => false
   pulled : Member → Bool := fun _ => false
+  /-- The first fallback of each name that a file declares. -/
+  declared : List (Nat × Nat) := []
   /-- What was loaded, in this order. -/
   loaded : List Job := []
   queue : List Job := []
@@ -53,7 +58,7 @@ namespace State
 
 def define (s : State) (id : Nat) : State := {s with defined := mark s.defined id}
 
-def fetch (s : State) (id : Nat) (m : Member) : State := {s with settled := mark s.settled id, queue := s.queue ++ [.member m]}
+def fetch (s : State) (id : Nat) (m : Member) : State := {s with settled := mark s.settled id, queue := s.queue ++ [.member m id]}
 
 def refer (s : State) (id : Nat) : State :=
   if s.defined id then s else
@@ -68,7 +73,9 @@ def ask (s : State) (l : Nat) : State :=
 
 def ban (s : State) (l : Nat) : State := {s with barred := mark s.barred l}
 
-def take (s : State) (r : Reads) : State := r.bans.foldl ban (r.libraries.foldl ask (r.needs.foldl refer (r.defines.foldl define s)))
+def declare (s : State) (p : Nat × Nat) : State := if s.declared.any (·.1 = p.1) then s else {s with declared := s.declared ++ [p]}
+
+def take (s : State) (r : Reads) : State := r.fallbacks.foldl declare <| r.bans.foldl ban (r.libraries.foldl ask (r.needs.foldl refer (r.defines.foldl define s)))
 
 def offer (s : State) (x : Nat × Member) : State :=
   if s.defined x.1 || (s.provider x.1).isSome then s else
@@ -78,7 +85,7 @@ def offer (s : State) (x : Nat × Member) : State :=
 def step (w : World) (s : State) : Job → State
   | .file i => ({s with loaded := s.loaded ++ [Job.file i]}).take (w.file i)
   | .library l => (w.index l).foldl offer s
-  | .member m => if s.pulled m then s else ({s with pulled := mark s.pulled m, loaded := s.loaded ++ [Job.member m]}).take (w.member m)
+  | .member m a => if s.pulled m then s else ({s with pulled := mark s.pulled m, loaded := s.loaded ++ [Job.member m a]}).take (w.member m)
 
 /-- The queue is worked off from the front. -/
 inductive Drains (w : World) : State → State → Prop
@@ -261,15 +268,15 @@ inductive Matches (g : Setting) : (Member → Bool) → List Job → List Task �
   | nil {pulled} : Matches g pulled [] []
   | file {pulled i js es} (rest : Matches g pulled js es) : Matches g pulled (.file i::js) (.load (g.file i)::es)
   | library {pulled l js es} (rest : Matches g pulled js es) : Matches g pulled (.library l::js) (.offer (g.rows l)::es)
-  | fresh {pulled m js es} (new : pulled m = false) (rest : Matches g (mark pulled m) js es) :
-      Matches g pulled (.member m::js) (.load (g.member m)::es)
-  | again {pulled m js es} (old : pulled m = true) (rest : Matches g pulled js es) : Matches g pulled (.member m::js) es
+  | fresh {pulled m a js es} (new : pulled m = false) (rest : Matches g (mark pulled m) js es) :
+      Matches g pulled (.member m a::js) (.load (g.member m)::es)
+  | again {pulled m a js es} (old : pulled m = true) (rest : Matches g pulled js es) : Matches g pulled (.member m a::js) es
 
 /-- The members that were loaded or will be. -/
-def State.takes (s : State) (m : Member) : Prop := s.pulled m = true ∨ .member m ∈ s.queue
+def State.takes (s : State) (m : Member) : Prop := s.pulled m = true ∨ ∃ a, .member m a ∈ s.queue
 
 theorem Matches.append {g : Setting} {pulled : Member → Bool} {js : List Job} {es : List Task} (h : Matches g pulled js es)
-    {j : Job} {e : List Task} (last : ∀ p : Member → Bool, (∀ m, p m = true ↔ pulled m = true ∨ .member m ∈ js) → Matches g p [j] e) :
+    {j : Job} {e : List Task} (last : ∀ p : Member → Bool, (∀ m, p m = true ↔ pulled m = true ∨ ∃ a, .member m a ∈ js) → Matches g p [j] e) :
     Matches g pulled (js ++ [j]) (es ++ e) := by
   induction h with
   | nil => exact last _ (by simp)
@@ -282,12 +289,12 @@ theorem Matches.append {g : Setting} {pulled : Member → Bool} {js : List Job} 
       grind)
 
 /-- A member that a name asks for goes to the end, unless it is waiting or was loaded. -/
-theorem Matches.push {g : Setting} {pulled : Member → Bool} {js : List Job} {es : List Task} (h : Matches g pulled js es) (m : Member) :
-    (pulled m = true ∨ .member m ∈ js) ∧ Matches g pulled (js ++ [.member m]) es ∨
-    ¬(pulled m = true ∨ .member m ∈ js) ∧ Matches g pulled (js ++ [.member m]) (es ++ [.load (g.member m)]) := by
-  by_cases there : pulled m = true ∨ .member m ∈ js
+theorem Matches.push {g : Setting} {pulled : Member → Bool} {js : List Job} {es : List Task} (h : Matches g pulled js es) (m : Member) (a : Nat) :
+    (pulled m = true ∨ ∃ a, .member m a ∈ js) ∧ Matches g pulled (js ++ [.member m a]) es ∨
+    ¬(pulled m = true ∨ ∃ a, .member m a ∈ js) ∧ Matches g pulled (js ++ [.member m a]) (es ++ [.load (g.member m)]) := by
+  by_cases there : pulled m = true ∨ ∃ a, .member m a ∈ js
   · refine .inl ⟨there,?_⟩
-    have := h.append (j := .member m) (e := []) fun p hp => .again ((hp m).mpr there) .nil
+    have := h.append (j := .member m a) (e := []) fun p hp => .again ((hp m).mpr there) .nil
     simpa using this
   · refine .inr ⟨there,h.append fun p hp => .fresh ?_ .nil⟩
     simpa using (not_congr (hp m)).mpr there
@@ -300,7 +307,7 @@ structure Setting.Placed (g : Setting) : Prop where
 
 /-- The work is about members and libraries that there are. -/
 def Real (M : Member → Prop) (L : Nat → Prop) : Job → Prop
-  | .member m => M m
+  | .member m _ => M m
   | .library l => L l
   | .file _ => True
 
@@ -336,7 +343,7 @@ theorem Pooled.fetch (placed : g.Placed) {s : State} {pool : Pool Task} {work : 
     (there : s.provider id = some m) : Pooled g M L (s.fetch id m) (pool.take [g.place m]).1 (work ++ (pool.take [g.place m]).2) := by
   have real := h.offered id m there
   have takes : ∀ m', (s.fetch id m).takes m' ↔ s.takes m' ∨ m' = m := by
-    intro m'; simp [State.takes,State.fetch,or_assoc]
+    intro m'; simp [State.takes,State.fetch,or_assoc]; grind
   have aliased : ∀ id', (s.fetch id m).aliased id' = true → (s.fetch id m).settled id' = true := fun id' is => by
     simp only [State.fetch,mark_iff]; exact .inr (h.aliased id' is)
   have settled : ∀ id', (s.fetch id m).settled id' = true → (s.fetch id m).aliased id' = false →
@@ -352,7 +359,7 @@ theorem Pooled.fetch (placed : g.Placed) {s : State} {pool : Pool Task} {work : 
     rcases List.mem_append.mp mem with mem | mem
     · exact h.real j mem
     · cases List.mem_singleton.mp mem; exact real
-  rcases h.work.push m with ⟨old,queue⟩ | ⟨new,queue⟩
+  rcases h.work.push m id with ⟨old,queue⟩ | ⟨new,queue⟩
   · have gone := (h.members m real).1 old
     rw [take_one,gone]
     refine ⟨aliased,settled,h.offered,fun m' real' => ?_,h.shelves,by simpa [State.fetch] using queue,ahead⟩
@@ -728,6 +735,39 @@ theorem bans_eq (ls : List Nat) (s : State) : ls.foldl State.ban s = {s with bar
     funext b
     by_cases e : b = a <;> simp [e]
 
+theorem declare_eq (s : State) (p : Nat × Nat) : s.declare p = {s with declared := (s.declare p).declared} := by unfold State.declare; split <;> rfl
+
+theorem declares_eq (ps : List (Nat × Nat)) (s : State) : ps.foldl State.declare s = {s with declared := (ps.foldl State.declare s).declared} := by
+  induction ps generalizing s with
+  | nil => rfl
+  | cons p ps ih =>
+    rw [List.foldl_cons,ih,declare_eq s p]
+
+/-- What a list of fallbacks declares: the first of each name. -/
+def declares (ps : List (Nat × Nat)) : List (Nat × Nat) := (ps.foldl State.declare {}).declared
+
+theorem declares_same (b : List (Nat × Nat)) : ∀ {s t : State}, s.declared = t.declared →
+    (b.foldl State.declare s).declared = (b.foldl State.declare t).declared := by
+  induction b with
+  | nil => exact fun h => h
+  | cons p b ih =>
+    intro s t h
+    refine ih ?_
+    unfold State.declare
+    rw [h]
+    split
+    · exact h
+    · rfl
+
+theorem declares_append (a b : List (Nat × Nat)) {s : State} (h : s.declared = declares a) : (b.foldl State.declare s).declared = declares (a ++ b) := by
+  unfold declares
+  rw [List.foldl_append]
+  exact declares_same b h
+
+/-- `/alternatename:` options of an object. -/
+def alternatesOf (o : ObjectFile) : List (String × String) := (o.values "alternatename").filterMap fun v =>
+  match v.splitOn "=" with | [a,b] => some (a,b) | _ => none
+
 theorem leavesOut_append (a b : List (Option String)) (n : String) : leavesOut (a ++ b) n = (leavesOut a n || leavesOut b n) := List.any_append
 
 /-- What was banned before a file only takes away from what it asks for, and stays banned. -/
@@ -767,11 +807,12 @@ inductive Setting.Describes (g : Setting) (L : Nat → Prop) (libs : Std.HashMap
       (defines : ∀ n, n ∈ (o.summary {}).offers.toList.map (·.name) ↔ n ∈ r.defines.map g.spell)
       (needs : needsOf o ++ o.values "include" = r.needs.map g.spell)
       (libraries : (o.libraries []).1.filterMap (libs[·]?) = r.libraries.map g.shelf) (real : ∀ l ∈ r.libraries, L l)
-      (bans : ∀ n l, L l → libs[n]? = some (g.shelf l) → leavesOut (o.libraries []).2 n = decide (l ∈ r.bans)) :
+      (bans : ∀ n l, L l → libs[n]? = some (g.shelf l) → leavesOut (o.libraries []).2 n = decide (l ∈ r.bans))
+      (fallbacks : alternatesOf o = r.fallbacks.map fun p => (g.spell p.1,g.spell p.2)) (few : ∀ p ∈ r.fallbacks, p.1 < g.names ∧ p.2 < g.names) :
       g.Describes L libs (.object o) r
   | «import» {i : ImportFile} {r : Reads} (small : ∀ id ∈ r.defines, id < g.names)
       (defines : ∀ n, n ∈ i.summary.offers.toList.map (·.name) ↔ n ∈ r.defines.map g.spell)
-      (needs : r.needs = []) (libraries : r.libraries = []) (bans : r.bans = []) : g.Describes L libs (.import i) r
+      (needs : r.needs = []) (libraries : r.libraries = []) (bans : r.bans = []) (fallbacks : r.fallbacks = []) : g.Describes L libs (.import i) r
 
 /-- The names of COMDAT groups that lost are defined already. -/
 def Kept (t : Table Claim) : Input → Prop
@@ -842,6 +883,8 @@ structure Sim (g : Setting) (M : Member → Prop) (L : Nat → Prop) (libs : Std
   pooled : Pooled g M L s pool work
   libraries : c.libraries = libs
   bars : ∀ n l, L l → libs[n]? = some (g.shelf l) → leavesOut c.banned n = s.barred l
+  alts : ∃ all : List (Nat × Nat), c.alternates = (all.map fun p => (g.spell p.1,g.spell p.2)) ∧ s.declared = declares all ∧
+    ∀ p ∈ all, p.1 < g.names ∧ p.2 < g.names
 
 variable {libs : Std.HashMap String Nat}
 
@@ -875,6 +918,15 @@ theorem Named.taken {s : State} {t u : Table Claim} {by_ : Suppliers} (h : Named
     · exact .inr no
 
 theorem refer_barred (s : State) (id : Nat) : (s.refer id).barred = s.barred := by
+  unfold State.refer
+  split
+  · rfl
+  · dsimp only
+    split
+    · rfl
+    · split <;> rfl
+
+theorem refer_declared (s : State) (id : Nat) : (s.refer id).declared = s.declared := by
   unfold State.refer
   split
   · rfl
@@ -944,9 +996,9 @@ theorem Sim.load (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names,
     have two := one.asks placed (r.libraries.filter (!s.barred ·)) (fun l m => real l (List.mem_filter.mp m).1)
       fun l m => by rw [kept]; simpa using (List.mem_filter.mp m).2
     have whole : s.take r = {(r.libraries.filter (!s.barred ·)).foldl State.ask (r.needs.foldl State.refer (r.defines.foldl State.define s)) with
-        barred := fun l => decide (l ∈ r.bans) || s.barred l} := by
+        barred := fun l => decide (l ∈ r.bans) || s.barred l, declared := (s.take r).declared} := by
       unfold State.take
-      rw [bans_eq,asks_free,kept,fold_same State.barred ask_barred,kept]
+      rw [declares_eq,bans_eq,asks_free,kept,fold_same State.barred ask_barred,kept]
     rw [whole]
     refine ⟨?_,?_⟩
     · obtain ⟨a',b',p',n'⟩ := asks_same (r.libraries.filter (!s.barred ·)) (r.needs.foldl State.refer (r.defines.foldl State.define s))
@@ -960,11 +1012,26 @@ theorem Sim.load (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names,
   have bars : ∀ {b : List (Option String)}, (∀ n l, L l → libs[n]? = some (g.shelf l) → leavesOut b n = (leavesOut c.banned n || decide (l ∈ r.bans))) →
       ∀ n l, L l → libs[n]? = some (g.shelf l) → leavesOut b n = (s.take r).barred l := by
     intro b is n l real there
-    rw [is n l real there,h.bars n l real there,State.take,bans_eq,fold_same State.barred ask_barred,fold_same State.barred refer_barred,
+    rw [is n l real there,h.bars n l real there,State.take,declares_eq,bans_eq,fold_same State.barred ask_barred,fold_same State.barred refer_barred,
       fold_same State.barred (f := State.define) (fun _ _ => rfl)]
     exact Bool.or_comm ..
+  -- The fallbacks so far.
+  have alts : ∀ more {l : List (String × String)}, l = c.alternates ++ (more.map fun p => (g.spell p.1,g.spell p.2)) → r.fallbacks = more →
+      (∀ p ∈ more, p.1 < g.names ∧ p.2 < g.names) → ∃ all : List (Nat × Nat), l = (all.map fun p => (g.spell p.1,g.spell p.2)) ∧
+        (s.take r).declared = declares all ∧ ∀ p ∈ all, p.1 < g.names ∧ p.2 < g.names := by
+    rintro more l rfl same few
+    obtain ⟨all,is,dec,small⟩ := h.alts
+    refine ⟨all ++ more,by rw [is,List.map_append],?_,fun p m => (List.mem_append.mp m).elim (small p) (few p)⟩
+    unfold State.take
+    rw [same]
+    refine declares_append all more ?_
+    rw [bans_eq]
+    show (_ : State).declared = _
+    rw [fold_same State.declared (f := State.ask) (fun s l => by unfold State.ask; split <;> rfl),fold_same State.declared (f := State.refer) refer_declared,
+      fold_same State.declared (f := State.define) (fun _ _ => rfl)]
+    exact dec
   cases is with
-  | @«import» i _ small defines needs libraries bans =>
+  | @«import» i _ small defines needs libraries bans fallbacks =>
     obtain ⟨u,add,loads⟩ := bind_ok.mp loads
     cases loads
     cases ok
@@ -972,8 +1039,8 @@ theorem Sim.load (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names,
     have named := h.named.taken spells (r := r) (u := u) (fun id m => m.elim (small id) (by simp [needs])) e
       (fun n => by rw [has]; simp only [defines n]) (fun n => by rw [asks]; simp [needs,ImportFile.summary])
     have := finish named (by simp [needs]) (by simp [libraries])
-    exact ⟨this.1,by simpa [needs,libraries] using this.2,h.libraries,bars fun n l _ _ => by simp [bans]⟩
-  | @object o _ small defines needs libraries real bans =>
+    exact ⟨this.1,by simpa [needs,libraries] using this.2,h.libraries,bars fun n l _ _ => by simp [bans],alts [] (by simp) (by simp [fallbacks]) (by simp)⟩
+  | @object o _ small defines needs libraries real bans fallbacks few =>
     obtain ⟨u,add,asks⟩ := bind_ok.mp loads
     obtain ⟨v,need,asks⟩ := bind_ok.mp asks
     cases asks
@@ -996,7 +1063,8 @@ theorem Sim.load (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names,
         simp only [List.map_map,Function.comp_def,List.map_id',List.mem_append,Bool.or_assoc,← Bool.decide_or])
     have := finish named (fun id m => small id (.inr m)) real
     obtain ⟨fewer,banned⟩ := libraries_banned o c.banned
-    refine ⟨this.1,?_,h.libraries,bars fun n l real there => by rw [← bans n l real there]; exact banned n⟩
+    refine ⟨this.1,?_,h.libraries,bars fun n l real there => by rw [← bans n l real there]; exact banned n,
+      alts r.fallbacks (by show c.alternates ++ alternatesOf o = _; rw [fallbacks]) rfl few⟩
     rw [← needs,← wanted_same _ h.bars real libraries,← fewer,List.flatMap_append] at this
     rw [h.libraries]
     exact this.2
@@ -1011,7 +1079,8 @@ theorem Sim.offer (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names
   obtain ⟨asked,eq,named,pooled⟩ := offers placed spells rows real [] h.named h.pooled
   rw [eq,List.append_nil,List.reverse_reverse]
   exact ⟨named,pooled,h.libraries,fun n l real there => by
-    rw [fold_same State.barred (fun s x => by unfold State.offer; split; rfl; dsimp only; split <;> rfl)]; exact h.bars n l real there⟩
+    rw [fold_same State.barred (fun s x => by unfold State.offer; split; rfl; dsimp only; split <;> rfl)]; exact h.bars n l real there,by
+    rw [fold_same State.declared (fun s x => by unfold State.offer; split; rfl; dsimp only; split <;> rfl)]; exact h.alts⟩
 
 /-! ## COMDAT groups that lost -/
 
@@ -1243,7 +1312,7 @@ theorem led_add {rule : Bool × WeakRule} {files : Array Loaded} {t u : Table Cl
 /-- The file that a piece of work loads. -/
 def Setting.input (g : Setting) : Job → Option Input
   | .file i => some (g.file i)
-  | .member m => some (g.member m)
+  | .member m _ => some (g.member m)
   | .library _ => none
 
 def asLoaded : Input → Option Loaded
@@ -1317,7 +1386,7 @@ theorem fold_loaded {α : Type} {f : State → α → State} (one : ∀ s a, (f 
 
 theorem take_loaded (s : State) (r : Reads) : (s.take r).loaded = s.loaded := by
   unfold State.take
-  rw [fold_loaded (f := State.ban) (fun _ _ => rfl),fold_loaded (fun s l => by unfold State.ask; split <;> rfl),fold_loaded (fun s id => by
+  rw [fold_loaded (fun s p => by unfold State.declare; split <;> rfl),fold_loaded (f := State.ban) (fun _ _ => rfl),fold_loaded (fun s l => by unfold State.ask; split <;> rfl),fold_loaded (fun s id => by
     unfold State.refer
     split
     · rfl
@@ -1382,10 +1451,10 @@ theorem drains_same (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.nam
     have named : ∀ (l : List Job) (p : Member → Bool), Named g {s with queue := js, loaded := l, pulled := p} c.resolved.table c.suppliers :=
       fun l p => ⟨sim.named.exact_,sim.named.has,sim.named.asks,sim.named.offered,sim.named.open_⟩
     -- The state without its first piece of work.
-    have less : ∀ (l : List Job) (p : Member → Bool) (es : List Task), (∀ m, p m = true ∨ .member m ∈ js ↔ s.takes m) → Matches g p js es →
+    have less : ∀ (l : List Job) (p : Member → Bool) (es : List Task), (∀ m, (p m = true ∨ ∃ a, .member m a ∈ js) ↔ s.takes m) → Matches g p js es →
         Sim g M L libs {s with queue := js, loaded := l, pulled := p} c pool es := by
       intro l p es takes matches_
-      refine ⟨named l p,⟨sim.pooled.aliased,fun id on none_ => ?_,sim.pooled.offered,fun m real => ?_,sim.pooled.shelves,matches_,ahead⟩,sim.libraries,sim.bars⟩
+      refine ⟨named l p,⟨sim.pooled.aliased,fun id on none_ => ?_,sim.pooled.offered,fun m real => ?_,sim.pooled.shelves,matches_,ahead⟩,sim.libraries,sim.bars,sim.alts⟩
       · obtain ⟨m,is,taken⟩ := sim.pooled.settled id on none_
         exact ⟨m,is,(takes m).mpr taken⟩
       · have := sim.pooled.members m real
@@ -1403,13 +1472,13 @@ theorem drains_same (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.nam
       have sim' := (less s.loaded s.pulled es (fun m => by simp [State.takes,front]) rest_).offer placed spells all one
       cases one
       exact ih sim' filed (by simp only [State.step,offers_loaded]; exact same) run
-    | @fresh _ m _ es new rest_ =>
+    | @fresh _ m a _ es new rest_ =>
       obtain ⟨d,asked,one,run⟩ := Runs.step run
-      obtain ⟨sim',filed',same'⟩ := file (j := .member m) rfl (members m (real _ List.mem_cons_self))
-        (less (s.loaded ++ [.member m]) (mark s.pulled m) es (fun m' => by simp [State.takes,front]; grind) rest_) filed same one
+      obtain ⟨sim',filed',same'⟩ := file (j := .member m a) rfl (members m (real _ List.mem_cons_self))
+        (less (s.loaded ++ [.member m a]) (mark s.pulled m) es (fun m' => by simp [State.takes,front]; grind) rest_) filed same one
       refine ih ?_ filed' (by rw [same']; simp [State.step,new,take_loaded]) run
       simpa [State.step,new] using sim'
-    | @again _ m _ _ old rest_ =>
+    | @again _ m a _ _ old rest_ =>
       refine ih ?_ filed ?_ run
       · simpa [State.step,old] using less s.loaded s.pulled work (fun m' => by simp [State.takes,front]; grind) rest_
       · simpa [State.step,old] using same
@@ -1427,6 +1496,7 @@ def ready (s : State) (from_ to : Nat) : Bool :=
 
 /-- One round over the fallbacks, in the order of the names. -/
 def fallbacks (s : State) (pairs : List (Nat × Nat)) : State := pairs.foldl (fun s p => if s.ready p.1 p.2 then s.alias p.1 p.2 else s) s
+#print axioms drains_same
 
 end State
 
@@ -1464,8 +1534,8 @@ theorem Named.ready {s : State} {c : Choosing} (h : Named g s c.resolved.table c
 
 /-- The file that stands for a fallback. -/
 theorem alternate_describes {a b : Nat} (sa : a < g.names) (sb : b < g.names) :
-    g.Describes L libs (.object (alternate (g.spell a,g.spell b))) ⟨[a],[b],[],[]⟩ := by
-  refine .object (by simpa using ⟨sa,sb⟩) (fun n => ?_) ?_ ?_ (by simp) ?_
+    g.Describes L libs (.object (alternate (g.spell a,g.spell b))) ⟨[a],[b],[],[],[]⟩ := by
+  refine .object (by simpa using ⟨sa,sb⟩) (fun n => ?_) ?_ ?_ (by simp) ?_ (by simp [alternatesOf,alternate,ObjectFile.values]) (by simp)
   · simp [ObjectFile.summary,alternate,List.range_succ,ObjectFile.offer,Symbol.isGlobal]
   · simp [needsOf,alternate,Symbol.needs,Symbol.isGlobal,ObjectFile.values]
   · simp [alternate,ObjectFile.libraries]
@@ -1492,7 +1562,7 @@ theorem Sim.alias (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names
     · rw [closed] at t; cases t
     · rw [none_] at t; cases t
   -- Bald's state differs from that after a file only in what it calls the name.
-  let u := s.take ⟨[a],[b],[],[]⟩
+  let u := s.take ⟨[a],[b],[],[],[]⟩
   have same : (s.alias a b).needed = u.needed ∧ (s.alias a b).provider = u.provider ∧ (s.alias a b).read = u.read ∧ (s.alias a b).pulled = u.pulled ∧
       (s.alias a b).queue = u.queue ∧ (∀ id, (s.alias a b).closed id = u.closed id) ∧ (∀ id, u.defined id = (decide (id = a) || s.defined id)) ∧
       (s.alias a b).defined = s.defined ∧ (∀ id, (s.alias a b).settled id = (decide (id = a) || u.settled id)) ∧
@@ -1520,7 +1590,13 @@ theorem Sim.alias (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names
   have offers : u.provider = s.provider := by rw [← e2]; exact (refers_same [b] _).2.2.1
   refine ⟨⟨step.named.exact_,fun id sm => (step.named.has id sm).trans (e6 id).symm,fun id sm no => ?_,fun id sm m is => ?_,fun id sm none' => ?_⟩,
     ⟨fun id is => ?_,fun id on none' => ?_,fun id m is => step.pooled.offered id m (by rw [← e2]; exact is),fun m real => ?_,fun l real => ?_,?_,?_⟩,
-    step.libraries,fun n l real there => ?_⟩
+    step.libraries,fun n l real there => ?_,by
+      obtain ⟨all,is,dec,small⟩ := step.alts
+      refine ⟨all,is,?_,small⟩
+      rw [← dec]
+      show (_ : State).declared = _
+      rw [State.alias,refer_declared,State.take]
+      simp only [List.foldl_nil,List.foldl_cons,refer_declared,State.define]⟩
   · rw [e1]; exact step.named.asks id sm ((e6 id).symm.trans no)
   · exact step.named.offered id sm m (by rw [← e2]; exact is)
   · rcases step.named.open_ id sm (by rw [← e2]; exact none') with yes | yes
@@ -1537,17 +1613,17 @@ theorem Sim.alias (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names
   · rw [e10] at is; rw [e9]
     by_cases e : id = a
     · simp [e]
-    · have : u.settled id = true := step.pooled.aliased id (by rw [show (s.take ⟨[a],[b],[],[]⟩).aliased = _ from e11]; simpa [e] using is)
+    · have : u.settled id = true := step.pooled.aliased id (by rw [show (s.take ⟨[a],[b],[],[],[]⟩).aliased = _ from e11]; simpa [e] using is)
       simp [this]
   · rw [e10,Bool.or_eq_false_iff] at none'
     rw [e9,none'.1,Bool.false_or] at on
-    obtain ⟨m,is,taken⟩ := step.pooled.settled id on (by rw [show (s.take ⟨[a],[b],[],[]⟩).aliased = _ from e11]; exact none'.2)
+    obtain ⟨m,is,taken⟩ := step.pooled.settled id on (by rw [show (s.take ⟨[a],[b],[],[],[]⟩).aliased = _ from e11]; exact none'.2)
     exact ⟨m,by rw [e2]; exact is,(takes m).mpr taken⟩
   · rw [takes]; exact step.pooled.members m real
   · rw [e3]; exact step.pooled.shelves l real
   · rw [e4,e5]; exact step.pooled.work
   · rw [e5]; exact step.pooled.real
-  · rw [step.bars n l real there,State.take,bans_eq,fold_same State.barred ask_barred,fold_same State.barred refer_barred,
+  · rw [step.bars n l real there,State.take,declares_eq,bans_eq,fold_same State.barred ask_barred,fold_same State.barred refer_barred,
       fold_same State.barred (f := State.define) (fun _ _ => rfl),State.alias,refer_barred]
     simp
 
