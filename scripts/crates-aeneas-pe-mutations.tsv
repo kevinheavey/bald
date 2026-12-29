@@ -1,6 +1,15 @@
 case	crate	file	before	after	clean	mutant	module	theorem
 AliasCut	pe-directory-merge	src/lib.rs	Some(initialized.min(source.size))	Some(initialized)	some (true, some 8)	some (true, some 60)	DirectoryAlias	placed
 AliasEnd	pe-directory-merge	src/lib.rs	let initialized = raw.saturating_sub(offset);	let initialized = raw;	some (false, some 0)	some (true, some 4)	DirectoryAlias	placed
+FewCount	bucket-sort	src/few.rs	counts[at] += 1;	counts[at] += 2;	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 4, 2, 2, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	SortFew	find_ok
+FewKeys	bucket-sort	src/few.rs	|&last| last != key	|&last| last == key	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 2, 1, 1, 3, 3, 1, 0, 2, 1, 2, 1, 20, 10, 30]	SortFew	distinct_ok
+FewRank	bucket-sort	src/few.rs	|&other| other < key	|&other| other <= key	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 2, 1, 3, 1, 2, 1, 20, 10, 30]	SortFew	ranks_ok
+FewSpread	bucket-sort	src/few.rs	all[rank] = counts[at];	all[rank] = counts[at] + 1;	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 2, 3, 2, 20, 10, 30]	SortFew	spread_ok
+FewOwn	bucket-sort	src/few.rs	own.push(all[rank]);	own.push(all[rank] + 1);	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 20, 10, 30]	[0, 1, 0, 2, 2, 1, 1, 3, 7, 9, 1, 0, 2, 1, 2, 1, 21, 11, 31]	SortFew	gather_ok
+NameWhole	pe-section-order	src/lib.rs	named == 0 ||	named != 0 ||	some [46, 116, 101, 120, 116, 36, 95, 90, 97]	some []	PeNameOrder	beyond_ok
+GroupLong	pe-section-order	src/lib.rs	long_names.binary_search(&first.1).is_ok();	long_names.binary_search(&first.1).is_err();	[1, 0, 3, 2]	[0, 1, 3, 2]	PeNameSort	sort_groups_ok
+GroupRank	pe-section-order	src/lib.rs	if grouped { ranks[input.object().index()] } else { 0 }	if grouped { 0 } else { ranks[input.object().index()] }	[1, 0, 3, 2]	[1, 0, 2, 3]	PeNameSort	sort_groups_ok
+GroupEither	pe-section-order	src/lib.rs	if long || grouped {	if long && grouped {	[1, 0, 3, 2]	[0, 1, 2, 3]	PeNameSort	sort_groups_ok
 AddressPage	pe-image-section-layout	src/addresses.rs	let rva = checked_align_up(room.rva, align)?;	let rva = checked_align_up(alignments.section, align)?;	some [8192, 4096]	some [4096, 4096]	PeAddresses	in_order
 AddressLarge	pe-image-section-layout	src/addresses.rs	let align = alignments.section.max(section.align);	let align = alignments.section;	some [16384, 4096]	some [12288, 4096]	PeAddresses	in_order
 AddressEmpty	pe-image-section-layout	src/addresses.rs	section.rva = checked_align_up(first, section.align)?;	section.rva = first;	some [8192, 0]	some [4096, 0]	PeAddresses	empty_ok
@@ -9,7 +18,6 @@ OffsetPiece	pe-section-offsets	src/lib.rs	largest = largest.max(needs.align);	la
 OffsetSection	pe-section-offsets	src/lib.rs	contribution.1.index() <= index)	contribution.1.index() < index)	some ([0, 8], [3, 10])	some ([8, 0], [0, 11])	PeOffsets	offsets_ok
 AppendSection	pe-write-plan	src/lib.rs	let offset = self.append(source.align, source.size)?;	let offset = self.append(source.align, source.size / 2)?;	some (some 8, 14, 8, some 9)	some (some 8, 11, 8, some 9)	PeAppend	section_ok
 OffsetTurn	pe-section-offsets	src/lib.rs	align = align.max(word);	align = align.min(word);	some ([8, 8, 11], [10, 13])	some ([8, 4, 11], [6, 13])	PeOffsetsTurn	in_turn
-NameOrder	pe-section-order	src/lib.rs	a_name.cmp(b_name)	b_name.cmp(a_name)	some Ordering.lt	some Ordering.gt	PeNameOrder	key_order_ok
 ImportKeyRole	pe-section-order	src/import_key.rs	if role == 1 {	if role != 1 {	some [1, 0, 2, 0, 1, 3]	some [1, 0, 2, 0, 1]	PeImportKey	key_ok
 ImportKeyDll	pe-section-order	src/import_key.rs	key.extend_from_slice(dll);	key.extend_from_slice(archive);	some [1, 0, 2, 0, 1, 3]	some [1, 0, 1, 0, 1, 3]	PeImportKey	key_ok
 MoveUp	pe-placements	src/lib.rs	placement.off >= from {	placement.off > from {	some [3, 12, 4]	some [3, 4, 4]	PeMoves	shift_ok

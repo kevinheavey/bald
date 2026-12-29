@@ -3936,7 +3936,7 @@ Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 
 **Next:**
 
 1. [What is not proved between giving offsets and addresses](pe-link-claim.md#places): ICF, the loops that move placements, and what discovery owes.
-2. The sorts in [bald-pe-section-order](../crates/bald-pe-section-order/src/lib.rs) for `Rows`: that they use `key_order`, which is proved, and keep the input order of equal names. Then that merging keeps neighbors.
+2. [The rest of `Rows`](pe-link-claim.md#places): the keys and the order that discovery gives, that later steps keep tables together, and that merging keeps neighbors. The sort itself is proved.
 3. That slots, jumps and tentative storage are at the offsets that these steps give them (with stream 143).
 
 **Done when** the stage and `Assigned.Fits` are proved about Bald, given the kept sections.

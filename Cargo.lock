@@ -23183,6 +23183,7 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-bucket-sort",
  "bald-call-graph-sort",
  "bald-call-graph-types",
  "bald-coff",
@@ -23190,7 +23191,6 @@ dependencies = [
  "bald-coff-types",
  "bald-name-table",
  "bald-par",
- "bald-parallel-write",
  "bald-pe-icf-types",
  "bald-pe-placements",
  "bald-pe-section-plan",
@@ -23208,6 +23208,7 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-bucket-sort",
  "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",

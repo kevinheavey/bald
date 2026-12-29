@@ -138,7 +138,9 @@ move these two over without a new idea, as both reuse a buffer or a compact
 category table:
 
 - `bald-pe-section-order`'s radix pass: 57-74% slower at a million
-  contributions, and 14-25% slower when written as safe split slices.
+  contributions, and 14-25% slower when written as safe split slices. That
+  pass is gone since 2026-12-29: `bald_bucket_sort::few::sort_by_few` sorts by
+  the few keys there are, with the placing loop of this crate.
 - `bald-output-reloc-order`'s partition: 19-123% slower at a million records.
 
 Mach-O section copies now split the image by output section, and ARM thunk

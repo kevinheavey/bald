@@ -170,82 +170,47 @@ theorem key_ok (a : Slice Std.U8) : ∃ k, name_key a = ok k ∧ k.val = big (pa
   have left_ : 8-min a.val.length 8 = 8-a.val.length := by omega
   simp_all [List.replicate]
 
-private theorem texts (a b : Slice Std.U8) : Slice.Insts.CoreCmpOrd.cmp core.cmp.OrdU8 a b = ok (text a.val b.val) := by
-  unfold Slice.Insts.CoreCmpOrd.cmp text
-  generalize compare a.val.length b.val.length = last
-  induction List.zip a.val b.val with
-  | nil => rfl
-  | cons p rest ih =>
-    rw [List.foldr_cons,ih,List.foldr_cons]
-    simp only [core.cmp.impls.OrdU8.cmp,bind_ok]
-    cases h : compare p.1.val p.2.val <;> simp_all
+/-- `.CRT$`, which begins the names of the lists that the C runtime walks. -/
+def runtime : List Std.U8 := [46#u8,67#u8,82#u8,84#u8,36#u8]
 
-/-- **Names are in the order of their bytes.** -/
-theorem key_order_ok {T : Type} (inst : core.ops.function.FnOnce T Unit (Slice Std.U8 × Slice Std.U8)) (names : T) (a b : Slice Std.U8) (ka kb : Std.U64)
-    (ha : name_key a = ok ka) (hb : name_key b = ok kb) (both : inst.call_once names () = ok (a,b)) : key_order inst ka kb names = ok (text a.val b.val) := by
-  obtain ⟨_,ha',va⟩ := key_ok a
-  obtain ⟨_,hb',vb⟩ := key_ok b
-  obtain rfl : ka = _ := by simpa using ha.symm.trans ha'
-  obtain rfl : kb = _ := by simpa using hb.symm.trans hb'
-  have keys : core.cmp.impls.OrdU64.cmp ka kb = even (pad 8 a.val) (pad 8 b.val) := by
-    rw [← compare_big _ _ (by simp [pad_length]),← va,← vb]
-  unfold key_order
-  rcases first_bytes 8 a.val b.val with e | e
-  · simp [lift,keys,e,core.cmp.PartialEq.ne.trait_default,core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq,core.cmp.PartialEq.ne.default,both,ha,hb,texts]
-  · by_cases same : text a.val b.val = .eq
-    · simp [lift,keys,e,same,core.cmp.PartialEq.ne.trait_default,core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq,core.cmp.PartialEq.ne.default,both,ha,hb,texts]
-    · simp [lift,keys,e,same,core.cmp.PartialEq.ne.trait_default,core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq,core.cmp.PartialEq.ne.default]
+/-- What sorts sections of one key: the names that are longer than their keys. Those of the C runtime's lists have another first byte in GNU's keys. -/
+def whole (key : Std.U64) (longer : List Std.U8) : List Std.U8 :=
+  if 8 < longer.length ∧ (big (pad 8 longer) = key.val ∨ longer.take 5 = runtime ∧ big (pad 8 longer) % 2^56 = key.val % 2^56) then longer else []
 
-private theorem mask (x : Std.U64) : (x &&& 72057594037927935#u64).val = x.val % 2^56 := by
-  rw [UScalar.val_and]
-  exact Nat.and_two_pow_sub_one_eq_mod x.val 56
+private theorem apart (x k : Std.U64) : (x ^^^ k) = 0#u64 ↔ x.val = k.val := by
+  rw [UScalar.eq_equiv,UScalar.val_xor,show (0#u64 : Std.U64).val = 0 from rfl]
+  exact Nat.xor_eq_zero_iff
 
-private theorem crt (a : Slice Std.U8) (h : a.val.take 5 = [46#u8,67#u8,82#u8,84#u8,36#u8]) :
-    core.slice.Slice.starts_with core.cmp.PartialEqU8 a (Array.to_slice (Array.make 5#usize [46#u8,67#u8,82#u8,84#u8,36#u8])) = ok true := by
+private theorem prefixed (longer : Slice Std.U8) :
+    core.slice.Slice.starts_with core.cmp.PartialEqU8 longer (Array.to_slice (Array.make 5#usize [46#u8,67#u8,82#u8,84#u8,36#u8])) = ok (decide (longer.val.take 5 = runtime)) := by
   rw [core.slice.Slice.starts_with_u8]
-  have e : a.val = [46#u8,67#u8,82#u8,84#u8,36#u8] ++ a.val.drop 5 := by rw [← h]; exact (List.take_append_drop 5 _).symm
-  rw [e]
-  simp [Array.to_slice,Array.make]
+  congr 1
+  have : (Array.to_slice (Array.make 5#usize [46#u8,67#u8,82#u8,84#u8,36#u8])).val = runtime := by simp [Array.to_slice,Array.make,runtime]
+  rw [this,Bool.eq_iff_iff,List.isPrefixOf_iff_prefix,decide_eq_true_iff,List.prefix_map_iff_of_injective fun a b h => UScalar.eq_of_val_eq h,List.prefix_iff_eq_take]
+  exact eq_comm
 
-/-- **The lists of the C runtime with GNU's groups.** Their keys have another first byte, which is the same within a list. -/
-theorem crt_order_ok {T : Type} (inst : core.ops.function.FnOnce T Unit (Slice Std.U8 × Slice Std.U8)) (names : T) (a b : Slice Std.U8) (ka kb : Std.U64)
-    (ha : a.val.take 5 = [46#u8,67#u8,82#u8,84#u8,36#u8]) (hb : b.val.take 5 = [46#u8,67#u8,82#u8,84#u8,36#u8])
-    (ra : ka.val % 2^56 = big (pad 8 a.val) % 2^56) (rb : kb.val % 2^56 = big (pad 8 b.val) % 2^56) (group : ka.val / 2^56 = kb.val / 2^56)
-    (both : inst.call_once names () = ok (a,b)) : key_order inst ka kb names = ok (text a.val b.val) := by
-  obtain ⟨na,na',va⟩ := key_ok a
-  obtain ⟨nb,nb',vb⟩ := key_ok b
-  -- Both begin with a period.
-  have first : ∀ (x : Slice Std.U8), x.val.take 5 = [46#u8,67#u8,82#u8,84#u8,36#u8] → big (pad 8 x.val) / 2^56 = 46 := by
-    intro x h
-    obtain ⟨rest,e⟩ : ∃ rest, x.val = 46#u8 :: rest := by
-      cases l : x.val with
-      | nil => rw [l] at h; simp at h
-      | cons y ys => rw [l] at h; simp at h; exact ⟨ys,by rw [h.1]⟩
-    rw [e]
-    simp only [pad,big,pad_length]
-    have := big_lt (pad 7 rest)
-    rw [pad_length] at this
-    have dot : (46#u8 : Std.U8).val = 46 := rfl
-    rw [dot]
-    omega
-  have keys : core.cmp.impls.OrdU64.cmp ka kb = even (pad 8 a.val) (pad 8 b.val) := by
-    rw [← compare_big _ _ (by simp [pad_length])]
-    have fa := first a ha
-    have fb := first b hb
-    change compare ka.val kb.val = _
-    rcases Nat.lt_trichotomy (big (pad 8 a.val)) (big (pad 8 b.val)) with c | c | c
-    · rw [Nat.compare_eq_lt.mpr c]; exact Nat.compare_eq_lt.mpr (by omega)
-    · rw [Nat.compare_eq_eq.mpr c]; exact Nat.compare_eq_eq.mpr (by omega)
-    · rw [Nat.compare_eq_gt.mpr c]; exact Nat.compare_eq_gt.mpr (by omega)
-  have ma : na &&& 72057594037927935#u64 = ka &&& 72057594037927935#u64 := UScalar.eq_of_val_eq (by rw [mask,mask,va,ra])
-  have mb : nb &&& 72057594037927935#u64 = kb &&& 72057594037927935#u64 := UScalar.eq_of_val_eq (by rw [mask,mask,vb,rb])
-  unfold key_order
-  rcases first_bytes 8 a.val b.val with e | e
-  · simp [lift,keys,e,core.cmp.PartialEq.ne.trait_default,core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq,core.cmp.PartialEq.ne.default,both,na',nb',texts,crt a ha,crt b hb,ma,mb]
-  · by_cases same : text a.val b.val = .eq
-    · simp [lift,keys,e,same,core.cmp.PartialEq.ne.trait_default,core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq,core.cmp.PartialEq.ne.default,both,na',nb',texts,crt a ha,crt b hb,ma,mb]
-    · simp [lift,keys,e,same,core.cmp.PartialEq.ne.trait_default,core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq,core.cmp.PartialEq.ne.default]
+set_option linter.unusedSimpArgs false in
+theorem beyond_ok (key : Std.U64) (longer : Slice Std.U8) : ∃ r, beyond key longer = ok r ∧ r.val = whole key longer.val := by
+  obtain ⟨n,named,nv⟩ := key_ok longer
+  have low : ∀ z : Std.U64, z.val = ((n ^^^ key).val <<< 8) % 2^64 → (z = 0#u64 ↔ n.val % 2^56 = key.val % 2^56) := by
+    intro z hz
+    rw [UScalar.eq_equiv,hz,UScalar.val_xor,show (0#u64 : Std.U64).val = 0 from rfl,Nat.shiftLeft_eq,
+      show 2^64 = 2^56*2^8 from rfl,Nat.mul_mod_mul_right,Nat.xor_mod_two_pow]
+    constructor
+    · intro h; exact Nat.xor_eq_zero_iff.mp (by omega)
+    · intro h; rw [Nat.xor_eq_zero_iff.mpr h]
+  have shift : ∃ z : Std.U64, (n ^^^ key) <<< 8#i32 = ok z ∧ Std.U64.wrapping_shl (n ^^^ key) (IScalar.hcast .U32 8#i32) = z ∧ z.val = ((n ^^^ key).val <<< 8) % 2^64 := by
+    obtain ⟨z,run,h,bits⟩ := Straight.result (U64.ShiftLeft_IScalar_spec (n ^^^ key) 8#i32 (by simp) (by simp))
+    refine ⟨z,run,?_,by rw [h,show U64.size = 2^64 by simp [U64.size,U64.numBits]]; rfl⟩
+    rw [Straight.shlU64 _ _ (by simp),← bits]
+  obtain ⟨z,run,run',zv⟩ := shift
+  have is := low z zv
+  have eq := apart n key
+  unfold beyond whole
+  rw [named]
+  have size : longer.len > 8#usize ↔ 8 < longer.val.length := by simp [Slice.len]
+  simp only [bind_ok,lift,prefixed,run,run',← nv,eq,is,size,decide_eq_true_eq]
+  split_ifs <;> first | exact ⟨_,rfl,rfl⟩ | (exfalso; tauto)
 
-#print axioms key_order_ok
-#print axioms crt_order_ok
+#print axioms beyond_ok
 end PeNameOrder

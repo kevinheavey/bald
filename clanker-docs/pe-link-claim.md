@@ -507,10 +507,14 @@ Not proved either:
   use them. The loops for several merges, zero storage, range thunks and native import libraries are their own.
 - What discovery owes: an output section is as aligned as each contribution, and lists none twice.
 - The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of a table by name and then by file, nothing else in between, and each right behind the one before
-  (`laid_at` has that for the offsets). [PeNameOrder](../verification/aeneas/PeNameOrder.lean) has the comparison of names: `key_order` is the order of their bytes, also with the groups that GNU mode gives `.CRT`.
-  Left: that the sorts use it and keep the input order of equal names, and that merging keeps neighbors.
+  (`laid_at` has that for the offsets). [PeNameSort](../verification/aeneas/PeNameSort.lean) proves the first: `sort_names` is one stable sort by output section, key, whole name and import rank
+  (`sort_names_ok`), and that is the order of the names' bytes, also with the groups that GNU mode gives `.CRT` (`names_ordered`). Sections of one name keep the order that discovery gave them.
+  Left: that discovery makes the keys as `Keyed` says and lists files in order, that the order file and the call graph move no table, and that merging keeps neighbors.
 
 Layouts by a linker script are outside the claim.
+
+On 2026-12-29 a build of Bald that prints its places was compared with these assumptions (branch `claude/stream-147-dump`): `Sound`, `Needs`, `Rows`, and that sections are aligned and apart. They held for all programs of the
+corpus, 1,125 random links and 128 more with common symbols, merges, ICF, local pointers and aligned lists of constructors. Not compared: that each tentative definition has a section of its own (`Kinds.common`).
 
 Things to know about the Rust:
 
@@ -518,6 +522,9 @@ Things to know about the Rust:
   from a later object ended up behind the first entry of the list.
 - An empty output section also gets an address that is a multiple of its alignment, even past a page. LLD refuses such links (#65855).
 - A list of constructors that asks for more than the alignment of a pointer starts right ahead of its first entry, not at the start of the section (`RuntimeList`). Until 2026-12-29 its entries lost their alignment.
+- Sections sort by a number first, then those of one number by whole names, and only where a name is longer than its number (`sort_groups`). [`sort_by_few`](../crates/bald-bucket-sort/src/few.rs)
+  does the first sort without comparing, since there are few different numbers. It gives what any stable sort by them gives ([`sort_by_few_stable`](../verification/aeneas/SortFew.lean)).
+  Before 2026-12-29 there were three sorts, one of them by whole names in each comparison. This one takes 10% fewer instructions for a whole static C++ link.
 - The address of a section is cheaper to compute than to look up from the last link, so a relink computes it.
 
 ### Contents

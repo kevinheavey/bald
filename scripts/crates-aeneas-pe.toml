@@ -177,12 +177,62 @@ include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
 cases = "PlacementCases"
 modules = { Straight = [], PartialLoop = [], EachMut = [], PeMoves = ["shift_ok", "join_ok"] }
 
+# The ELF catalog has the rest of this crate, which the sort by few keys builds on.
+[bucket-sort]
+roots = ["crate::few::sort_by_few", "crate::scatter", "crate::_::place"]
+opaque = ["crate::place"]
+functions = ["rayon_core.current_num_threads"]
+parallel = true
+cases = "SortFewCases"
+modules = { Straight = [], LoopRounds = [], ScatterSlots = [], SortedLists = [], SortScatter = [], PartialLoop = [], SortFew = ["find_ok", "distinct_ok", "ranks_ok", "spread_ok", "gather_ok", "sort_by_few_ok", "sort_by_few_stable"] }
+
+[bucket-sort.models]
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"alloc.vec.into_iter.IntoIter.Insts.CoreIterTraitsIteratorIterator.fold" = "fail"
+"U8.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 8 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
+"core.slice.Slice.is_sorted" = """
+fun s => go s.val
+where
+  go : List T → Result Bool
+  | a :: b :: rest => do
+    let found ← cmpPartialOrdInst.partial_cmp a b
+    if found = some .lt ∨ found = some .eq then go (b :: rest) else ok false
+  | _ => ok true"""
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
+"bald_parallel_write.UninitVec" = "Slice (Option T)"
+"bald_parallel_write.UninitVec.new" = "fun n => ok (.from (List.replicate n.val none) (by simp; scalar_tac))"
+"bald_parallel_write.UninitVec.slots_mut" = "fun v => ok (v, id)"
+"bald_parallel_write.UninitVec.assume_init" = "fun v => if v.val.all (·.isSome) then ok ⟨.from (v.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) v.property)⟩ else fail .undef"
+# The writer says which item each slot holds after the join, so a write returns only if no other one replaces it.
+"bald_parallel_write.SharedInit" = "Std.Usize → T → Bool"
+"bald_parallel_write.SharedInit.write" = "fun final slot x => if final slot x then ok () else fail .undef"
+# The items after the join: each row has placed its own chunk.
+"place" = """
+fun _ items chunk positioned => bald_par.settled fun r =>
+    r.1.val.length = items.val.length ∧ r.2.val.length = positioned.val.length ∧
+      ∀ (p : Nat) (part : Slice T) (row : Plan B), (bald_par.pieces chunk.val items)[p]? = some part → positioned.val[p]? = some row →
+        ∃ after, r.2.val[p]? = some after ∧
+          PositionedRow.place BucketIdInst coremarkerCopyInst row part (fun slot x => @decide _ (Classical.propDecidable (r.1.val[slot.val]? = some x))) =
+            ok (after, fun slot x => @decide _ (Classical.propDecidable (r.1.val[slot.val]? = some x)))"""
+
 [pe-section-order]
-roots = ["crate::name_key", "crate::key_order", "crate::import_key::import_key"]
+uses = ["bucket-sort"]
+roots = ["crate::name_key", "crate::sort_names", "crate::import_key::import_key"]
+include = ["bald_pe_write_types::_"]
+parallel = true
 cases = "PeNameCases"
-modules = { Straight = [], StubBytes = [], PeNameOrder = ["key_order_ok", "crt_order_ok"], PartialLoop = [], ParseRun = [], PeImportKey = ["key_ok", "together"] }
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["beyond_ok"], StableLists = ["sorted_append", "sorted_again"], PartialLoop = [], PeNameSort = ["sort_group_ok", "sort_groups_ok", "sort_names_ok", "names_ordered"], PeNameFew = ["few_ok"], ParseRun = [], PeImportKey = ["key_ok", "together"] }
 
 [pe-section-order.models]
+# What a stable sort returns, or nothing: `few_ok` proves it about the function itself.
+"bald_bucket_sort.few.sort_by_few" = "fun par values key => bald_par.settled fun r => ∀ v, r = some v → bald_par.sort.stable (bald_par.sort.keyed corecmpOrdInst coreopsfunctionFnT2TupleShared0TKInst key) values = ok v.slice"
+"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
+"core.option.Option.Insts.CoreCmpOrd.cmp" = "fun a b => match a, b with | none, none => ok .eq | none, some _ => ok .lt | some _, none => ok .gt | some a, some b => cmpOrdInst.cmp a b"
+"core.option.Option.unwrap_or_else" = "fun x f => match x with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Ordering) (p : T × T) => if known = some .eq then cmpPartialOrdInst.partial_cmp p.1 p.2 else ok known) (some .eq); ok (if first = some .eq then some (compare a.val.length b.val.length) else first)"
+"Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
+"bald_pe_write_types.OutputSectionId" = "arbitrary"
 "core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq" = "fun a b => ok (decide (a = b))"
 "Slice.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← cmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
 

@@ -3,7 +3,6 @@
 //! storage may become `T` only after every exposed slot has been written
 //! exactly once. Call sites document the domain facts that prove this.
 
-pub mod groups;
 pub mod image;
 pub mod runs;
 
