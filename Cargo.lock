@@ -3457,6 +3457,7 @@ dependencies = [
  "bald-elf64-view",
  "bald-fast-relink-plan",
  "bald-input-cache-fingerprint",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-patch",
  "bald-input-cache-state",

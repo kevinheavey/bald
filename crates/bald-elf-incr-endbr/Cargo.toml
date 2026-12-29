@@ -28,6 +28,7 @@ bald-elf-types.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-cache-patch.workspace = true
+bald-input-cache-format.workspace = true
 bald-input-cache-state.workspace = true
 bald-relink-reuse.workspace = true
 memmap2.workspace = true
