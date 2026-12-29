@@ -33,6 +33,11 @@ pub fn replace(
     if !c.request.options.discard_sections.is_empty() || !c.request.wrap.is_empty() {
         return Err("re-placing applies neither /DISCARD-SECTION nor --wrap".into());
     }
+    // A glob keeps every definition it matches, new ones included. The patch
+    // knows the kept names one by one.
+    if c.request.gc_sections && !c.request.options.include_glob.is_empty() {
+        return Err("--undefined-glob with --gc-sections is not re-placed".into());
+    }
     let Some((state_path, state)) = state_path(c.context.cache_read()).and_then(|path| {
         preloaded.or_else(|| bald_pe_incr_files::read_state(par, c.context.cache_read())).map(|state| (path, state))
     }) else {
