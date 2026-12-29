@@ -1,0 +1,57 @@
+{
+  "net-dns/dnrd-2.20.3-r3": {
+    "recipe": "8bff23176b3f4a1fbb6343f160ace85fb140c983d389606e6caa4c99df08f417",
+    "archive": "dnrd-2.20.3.tar.gz",
+    "sha256": "aa46e7f8736b88c1d752cf606b3990041221ce91d014e955c6b02eb2167db015",
+    "links": {
+      "dnrd": 17
+    },
+    "empty": [
+      "tcp.o"
+    ],
+    "cflag": "-std=gnu17"
+  },
+  "net-libs/rpcsvc-proto-1.4.4-r1": {
+    "recipe": "1a9f5ae8cdea3d51780191e1754518126c5db501e166d3a2337b00cc17e97268",
+    "archive": "rpcsvc-proto-1.4.4.tar.xz",
+    "sha256": "81c3aa27edb5d8a18ef027081ebb984234d5b5860c65bd99d4ac8f03145a558b"
+  },
+  "net-misc/gofish-1.2-r2": {
+    "recipe": "c07715775f2db2b36af84399601a28498e7433920daf05bfd9fd4d0985bc5046",
+    "archive": "gofish-1.2.tar.gz",
+    "sha256": "1ab8390ec9b3373a298eee564c8b10b3527b22f86f044c9427d32065e9b6252f",
+    "links": {
+      "gofish": 7,
+      "mkcache": 3
+    },
+    "cflag": "-fgnu89-inline"
+  },
+  "net-misc/netkit-bootparamd-0.17-r5": {
+    "recipe": "73fc487e793eff8324c54d549126d892153a871e00aebe7247d99aa5aaab00a0",
+    "archive": "netkit-bootparamd_0.17.orig.tar.gz",
+    "sha256": "7fd44b14f7ee5bf930bdd03b0c3a15bdb6efb60a862af47269b05361c4ed395c",
+    "links": {
+      "bootparamd": 4,
+      "callbootd": 3
+    },
+    "cflag": "-std=gnu17"
+  },
+  "net-misc/rsync-bpc-3.1.3.0_p20250706": {
+    "recipe": "e6c1de0b8c346dc4e672f1e8692ef77be362cd0b905d47cac709115cd6640c34",
+    "archive": "rsync-bpc-3.1.3.0_p20250706.tar.gz",
+    "sha256": "2d6c992ad1e6de331e876ec03d2b0bcc52395171e1c7fa631f4baf1d0a02605f",
+    "links": {
+      "rsync_bpc": 66
+    },
+    "cflag": "-std=gnu17"
+  },
+  "www-misc/multisort-1.1-r2": {
+    "recipe": "9422a0265ac7f88ff352aecb190b90274a12a9959d612e367dc25ad8416d583a",
+    "archive": "multisort-1.1.tar.gz",
+    "sha256": "50cc0e84738f1c9b4b587e4d13564c233be20c693fd2154f2e8a293f3d5bc17d",
+    "links": {
+      "multisort": 1
+    },
+    "cflag": "-fgnu89-inline"
+  }
+}
