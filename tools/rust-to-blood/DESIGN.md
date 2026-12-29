@@ -103,6 +103,13 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function that returns references found by a tree's `range` is written out where it is called | Blood takes them for views of the bounds | P |
 | A closure that leads back to the function it is written in is refused | Blood allows no such callback (`bad_callback`) | B, P |
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
+| What Blood rejects is listed by `check.py` with the Rust function's place, and the crate stays `build` | The translator needs no Blood to run; `origins.tsv` says what each Blood function was written for | T |
+| `check.py` builds with `--symbols` | Rust's test programs keep their symbols, and one test reads its own file | B, C |
+| `remove` on a hash map or set that holds references is refused, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
+| A function that takes a closure says with `from` which arguments its result refers to, by Rust's lifetimes | Else Blood ties the result to whatever the function may change | R, P |
+| A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list` | P |
+| A name from a slice pattern is a copy where its place can change later | Rust copies the value when it matches | R |
+| A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
 | A parallel iterator runs its closures with `std.tasks.par_map`, `run_workers`, `par_for`, `parallel_for` or `par_for_chunks_mut` and puts the results together in the order of the items | Rayon keeps that order too. If several items panic, Rayon raises the first in order, and Blood prints the first in time | B, R, P |
 | It is a loop where a closure changes or moves what it captures, gives back a view, leads back to the function it is in, or both changes a list and gives results; so are `any`, `all`, `find_first` and `position_first` | Blood lets no task do that, and its tasks don't stop at the first hit. Rayon may run every item on one thread, so it could have done the same | B, P |
