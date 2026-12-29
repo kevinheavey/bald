@@ -219,11 +219,6 @@ pub fn reusable_handle(file: &std::fs::File) -> bool {
     windows_single_link(file)
 }
 
-/// `reusable_handle_among` with the one peer `peer`.
-pub fn reusable_handle_beside(file: &std::fs::File, peer: &Path) -> bool {
-    reusable_handle_among(file, &[peer])
-}
-
 /// `reusable_handle`, also when the file's only other names are among
 /// `peers`, names a patch writes through by design: bald's own kept hard
 /// link of the output (`bald_output_retain`), or cargo's uplift of it. Unix

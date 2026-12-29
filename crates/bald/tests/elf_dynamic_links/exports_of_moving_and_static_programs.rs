@@ -195,3 +195,41 @@ fn an_alias_with_an_offset_moves_with_the_image() {
         Command::new(program).checked_as("follow a word that names the alias");
     }
 }
+
+/// Keep every nomination from a retained library, including an undefined
+/// reference. A second library that is dropped cannot supply a missing name.
+#[test]
+fn executable_exports_follow_the_retained_libraries() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let user = t.object(
+        "user.s",
+        ".globl _start, pick, extra\n_start: call live@PLT\nmov %eax,%edi\nmov $60,%eax\nsyscall\n\
+         pick: mov $21,%eax\nret\nextra: ret\n",
+    );
+    let other = t.object("unused.s", ".globl extra\nextra: ret\n");
+    let dropped = link(&t, "unused.so", &["-shared", "--hash-style=gnu"], &[&other]);
+    for (name, tail, extra) in
+        [("only", "", false), ("both", ".globl extra\nextra: ret\n", true), ("ref", ".data\n.quad extra\n", true)]
+    {
+        let mut source =
+            format!(".globl live, pick\n.type pick,@function\nlive: jmp pick@PLT\npick: mov $22,%eax\nret\n{tail}\n");
+        // Enough other definitions to prefer probing the two proposed exports.
+        for i in 0..16 {
+            source.push_str(&format!(".globl keep_{i}\nkeep_{i}: ret\n"));
+        }
+        let provider = t.object(&format!("{name}.s"), &source);
+        for hash in ["--hash-style=gnu", "--hash-style=sysv"] {
+            let kept = link(&t, "kept.so", &["-shared", hash], &[&provider]);
+            for workers in ["--threads=1", "--threads=4"] {
+                let program = link(&t, "program", &[workers, "--as-needed"], &[&user, &dropped, &kept]);
+                let dynamic = readelf_stdout(&["-dW"], &program);
+                assert!(dynamic.contains("kept.so") && !dynamic.contains("unused.so"), "{dynamic}");
+                let symbols = readelf_stdout(&["--dyn-syms", "-W"], &program);
+                let exported = |symbol| symbols.lines().any(|line| line.split_whitespace().nth(7) == Some(symbol));
+                assert!(exported("pick"), "{symbols}");
+                assert_eq!(exported("extra"), extra, "{symbols}");
+                assert_eq!(Command::new(&program).status().unwrap().code(), Some(21));
+            }
+        }
+    }
+}

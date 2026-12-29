@@ -554,9 +554,9 @@ pub fn parse_options<'arg>(
     result?;
     state.pe.check_msvc_backend().map_err(anyhow::Error::msg)?;
     if state.pe.msvc_c2 && state.pe.msvc_ltcg.is_none() && state.pe.lld_link && !state.pe.lld_mingw {
-        // Remember the user's opt-out before disabling final image replay.
+        // Preserve a named compiler cache. The runtime independently vetoes image reuse.
         state.pe.msvc_cache_disabled = state.common.args.cache.as_deref() == Some("0");
-        bald_env::set_cache_option(&mut state.common.args.cache, "0").map_err(anyhow::Error::msg)?;
+        state.common.args.cache.get_or_insert_with(|| "0".into());
     }
     if let Some(option) = foreign.filter(|_| state.optimization.args.emulation.is_some()) {
         bail!("unknown argument: {option} (not an option of ELF links, which -m selects)");

@@ -368,6 +368,7 @@ fn arena_huge_pages() -> bool {
 
 /// # Safety
 /// The range must be a retained page-aligned anonymous mapping.
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 pub unsafe fn arena(address: *mut libc::c_void, bytes: usize) {
     // SAFETY: the caller retains this arena throughout the advice.
     unsafe { huge::Pages::from_raw(address, bytes) }.advise_arena();

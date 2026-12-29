@@ -56,7 +56,6 @@ use). Inside, everything converts:
 | `x.par_windows(n)`, `x.par_chunk_by_mut(f)` | `par.windows(&x, n)`, `par.chunk_by_mut(&mut x, f)` |
 | `x.par_sort_unstable_by_key(k)` (and the other sorts) | `par.sort_unstable_by_key(&mut x, k)` |
 | `v.par_extend(items)` | `par.extend(&mut v, items)` |
-| `iter.par_bridge()` | `par.bridge(iter)` |
 | `rayon::join(a, b)` | `par.join(\|par\| a(..), \|par\| b(..))` |
 | `rayon::scope(\|s\| s.spawn(\|s\| ..))` | `par.scope(\|par, s\| s.spawn(\|par, s\| ..))` (also `in_place_scope`, `scope_fifo`) |
 | `rayon::spawn(f)` | `par.spawn(\|par\| f())` |
@@ -91,7 +90,7 @@ from the start. Mentions of `temp_root` below are history.
 | `std::sync::OnceLock<T>` | `bald_par::Once<T>` (same `new`, `get`, `set`, `get_or_init`, `get_mut`, `take`, `into_inner`, `wait`, `From`, `Default`, `Clone`, `Debug`) |
 | `std::sync::LazyLock<T>` | `bald_par::Lazy<T>` (`Lazy::new(..)`, deref, `Lazy::force`) |
 | `std::sync::Once` / `call_once` | `bald_par::OnceFlag` / `call_once(\|\| ..)` (it poisons like `std::sync::Once`; `Once<()>` does not) |
-| `std::sync::Mutex<T>` | `bald_par::Mutex<T>`: `m.with(\|value\| ..)` returns the closure's result; `try_with`, `get_mut`, `into_inner`; poisoning is taken over, so drop `.unwrap()` / `unwrap_or_else(PoisonError::into_inner)` |
+| `std::sync::Mutex<T>` | `bald_par::Mutex<T>`: `m.with(\|value\| ..)` returns the closure's result; `get_mut`, `into_inner`; poisoning is taken over, so drop `.unwrap()` / `unwrap_or_else(PoisonError::into_inner)` |
 | `Condvar::wait_while(guard, cond)` | `bald_par::Condvar::wait_while(&mutex, cond, \|value\| ..)` |
 
 `Once::get_or_init`'s initializer and `Mutex::with`'s closure must be

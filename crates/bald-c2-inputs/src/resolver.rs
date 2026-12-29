@@ -1,13 +1,11 @@
-//! Ask the PE driver to resolve the selected units' library directives.
-//! File names, search rules and the virtual filesystem stay with the driver.
+//! The PE driver resolves library directives using its search rules and virtual filesystem.
 //! The Wine and validated patch companions share the same protocol.
 use anyhow::{Result, ensure};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-/// Generated in memory by the Windows backend. Only the companion
-/// needs to exchange the optional files in a private link directory.
+/// In-memory Windows output. Only the companion exchanges files in a private link directory.
 pub struct Generated {
     pub selection: Vec<u8>,
     pub object: Option<Vec<u8>>,
@@ -15,6 +13,7 @@ pub struct Generated {
 }
 
 impl Generated {
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     pub fn write(self, dir: &Path) -> Result<()> {
         if !self.selection.is_empty() {
             fs::write(dir.join("selected.c2"), self.selection)?;
@@ -57,11 +56,13 @@ pub trait Resolver {
     fn libraries(&mut self, directives: &[u8]) -> Result<Vec<u8>>;
 }
 
-/// Request and response files live in the private directory alongside
-/// inputs.c2. Keep arbitrary names and binary manifests out of text pipes.
-pub struct Companion<'a>(pub &'a Path);
+/// Binary requests, responses and optional trace stay in the private work directory.
+pub struct Companion<'a>(pub &'a Path, pub Option<Vec<u8>>);
 
 impl Resolver for Companion<'_> {
+    fn transcript(&mut self) -> Option<&mut Vec<u8>> {
+        self.1.as_mut()
+    }
     fn originals(&self) -> Option<Originals<'_>> {
         None
     }

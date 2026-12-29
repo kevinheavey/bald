@@ -142,10 +142,12 @@ pub fn drop_unneeded_exports(
     }
     let export_count = exports.len();
     let kept = bald_layout_dyn_common::needed::kept_by_selection(dsos, used_dsos, needed);
-    if let Some(kept) = &kept {
+    if let Some(libraries) = kept.as_ref().map(|kept| kept.libraries())
+        && !all_nominated(&libraries, files, resolution, &exports[library_exports..])
+    {
         let wanted: FxHashSet<GlobalId> = if rayon::current_num_threads() == 1 {
             // A single worker can collect directly without staging both vectors.
-            (kept.libraries().into_iter())
+            (libraries.into_iter())
                 .flat_map(|dso| bald_dynamic::export_candidate_names(std::slice::from_ref(dso), &[]))
                 .filter_map(|name| resolution.lookup_idx(name))
                 .map(|gidx| exported_spelling(files, resolution, gidx))
@@ -153,7 +155,7 @@ pub fn drop_unneeded_exports(
         } else {
             // Thousands of library names: hash and look them up in parallel.
             use rayon::prelude::*;
-            let names: Vec<&[u8]> = (kept.libraries().into_iter())
+            let names: Vec<&[u8]> = (libraries.into_iter())
                 .flat_map(|dso| bald_dynamic::export_candidate_names(std::slice::from_ref(dso), &[]))
                 .collect();
             let found: Vec<GlobalId> = {
@@ -194,6 +196,57 @@ pub fn drop_unneeded_exports(
     {
         localize_dropped_tls(exports, resolution.globals.len(), dynamic_weak, bindings);
     }
+}
+
+/// Show that the retained libraries still nominate every additional
+/// export. On any doubt, walk all nominations as before. In particular,
+/// another spelling can nominate an export through a version alias.
+fn all_nominated(
+    libraries: &[&bald_dynamic::SharedObject],
+    files: &[FileRef],
+    resolution: &Resolution,
+    additional: &[GlobalId],
+) -> bool {
+    // Limit speculative probes, especially for libraries with few keys.
+    // Keep the walk that builds the map for a library without a key list.
+    let probes = additional.len().saturating_mul(libraries.len());
+    if additional.len() > 128 || probes > 8192 {
+        return false;
+    }
+    let mut keys = 0usize;
+    for dso in libraries {
+        let Some(list) = dso.defs.key_slice() else { return false };
+        keys = keys.saturating_add(list.len());
+    }
+    if probes * 4 > keys {
+        return false;
+    }
+    let mut missing = FxHashSet::default();
+    for &id in additional {
+        let name = resolution.globals[id.index()].name();
+        // Follow the same lookup and alias mapping as the full walk.
+        if resolution.lookup_idx(name).map(|got| exported_spelling(files, resolution, got)) != Some(id) {
+            return false;
+        }
+        if !libraries.iter().any(|dso| dso.defs.lists_base_key(name)) {
+            missing.insert(name);
+        }
+    }
+    // A reference can nominate a name even if no library defines it.
+    if !missing.is_empty() {
+        for dso in libraries {
+            for reference in &dso.refs {
+                if reference.kind != bald_dynamic::DsoRefKind::Needed
+                    && missing.remove(reference.name)
+                    && missing.is_empty()
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    true
 }
 
 /// GNU ld forces a hidden versioned definition (`foo@V`, from `.symver

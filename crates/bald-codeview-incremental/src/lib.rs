@@ -178,24 +178,6 @@ pub fn embedded_map(raw: &[u8], tpi: &mut Table, ipi: &mut Table) -> Result<Map>
     known::parse(raw)?.merge(tpi, ipi)
 }
 
-/// Append an object's edited type graph to the type streams, reusing only
-/// the records its previous graph mapped to (`previous`); no existing index
-/// changes.
-pub fn append_graph(raw: &[u8], records: [Records; 2], previous: &Map) -> Result<(Map, [Records; 2])> {
-    let [tpi, ipi] = records;
-    let seeds = |space: Space| {
-        previous
-            .records
-            .iter()
-            .filter(move |index| index.space == space && index.value != u32::MAX)
-            .map(|index| (index.value - FIRST) as usize)
-    };
-    let mut tpi = indexed::<false>(tpi, seeds(Space::Type))?;
-    let mut ipi = indexed::<false>(ipi, seeds(Space::Id))?;
-    let map = embedded_map(raw, &mut tpi, &mut ipi)?;
-    Ok((map, [tpi.records, ipi.records]))
-}
-
 /// Append what a compiler PDB gained to the type streams: `streams` are
 /// all its TPI and IPI records (converted source names last), and `counts`
 /// how many of each kind (TPI, IPI, names) it had when `previous` mapped it,

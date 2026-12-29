@@ -101,6 +101,7 @@ impl Symbols {
         self.largest.extend(unit.largest.iter().filter(|n| !graph.defined.contains(*n)).cloned());
     }
 
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     pub fn has_largest(&self) -> bool {
         !self.largest.is_empty()
     }

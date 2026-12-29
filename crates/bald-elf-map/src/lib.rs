@@ -19,45 +19,6 @@ pub struct MapLayout<'a, 'link> {
     pub script: Option<&'a bald_script_sections::Sections>,
 }
 
-pub fn render_map(
-    files: &[input::FileRef],
-    resolution: &Resolution,
-    layout: MapLayout<'_, '_>,
-    (lld, demangle): (bool, bool),
-) -> Vec<u8> {
-    let mut out = Vec::new();
-    render_map_into(&mut out, files, resolution, layout, (lld, demangle));
-    out
-}
-
-/// Append the memory map after any archive member diagnostics.
-pub fn render_map_into(
-    out: &mut Vec<u8>,
-    files: &[input::FileRef],
-    resolution: &Resolution,
-    layout: MapLayout<'_, '_>,
-    (lld, demangle): (bool, bool),
-) {
-    render_map_in(None, out, files, resolution, layout, (lld, demangle));
-}
-
-/// Render into the destination, sharing large maps across the link's workers.
-pub fn render_map_in(
-    par: Option<&bald_par::Par>,
-    out: &mut Vec<u8>,
-    files: &[input::FileRef],
-    resolution: &Resolution,
-    layout: MapLayout<'_, '_>,
-    (lld, demangle): (bool, bool),
-) {
-    let par = par.filter(|_| rayon::current_num_threads() > 1);
-    if lld {
-        lld::render((par, None), out, files, resolution, layout, demangle)
-    } else {
-        gnu::render((par, None), out, files, resolution, layout, demangle)
-    }
-}
-
 /// Keep large parallel batches in their original buffers until the write.
 pub fn render_map_parts(
     par: &bald_par::Par,

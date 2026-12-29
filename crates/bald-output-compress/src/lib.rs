@@ -24,6 +24,9 @@ pub struct CompressionLayout<'a, 'link> {
     /// Every script data and fill write, in either personality.
     pub script_writes: &'a [bald_layout_script_types::ScriptWrite],
 }
+
+type RetainSource<'a> = dyn Fn(OutputSectionId, &[u8], Vec<u8>) + Sync + 'a;
+
 /// Compress non-allocated output sections into ELF `SHF_COMPRESSED` blobs.
 /// Runs after `compute` and before `write`; the caller commits the resulting
 /// section geometry with [`apply_compressed_sections`].
@@ -35,22 +38,7 @@ pub struct CompressionLayout<'a, 'link> {
 /// byte; only the file offsets of the non-allocated tail change. On any
 /// assembly error a section is left raw: compression is an opt-in size
 /// optimization, never a correctness dependency.
-#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
-pub fn compress_sections<'link>(
-    par: &bald_par::Par,
-    storage: &'link LinkStorage,
-    files: &[FileRef<'link>],
-    resolution: &Resolution<'link>,
-    layout: CompressionLayout<'_, 'link>,
-    debug: bald_args_elf::DebugCompress,
-    rules: &[(bald_symbol_pattern::Pattern, bald_args_elf::DebugCompress)],
-    cache: (cache::CacheRecorder<'_>, bool, bool),
-) -> Result<Vec<DebugBlob>> {
-    compress_sections_with_sources(par, storage, files, resolution, layout, debug, rules, cache, &|_, _, _| {})
-}
-
-type RetainSource<'a> = dyn Fn(OutputSectionId, &[u8], Vec<u8>) + Sync + 'a;
-
+///
 /// Offer the relocated bytes to the caller for direct use during indexing.
 /// Only independently encoded streams qualify. Never reuse an input in
 /// place of validating or decompressing a persistent cache record.

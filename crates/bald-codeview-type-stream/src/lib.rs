@@ -177,11 +177,6 @@ impl Stream {
         sums.into_iter().fold(0, u128::wrapping_add)
     }
 
-    /// The hash stream's index of its records.
-    pub fn marks(&self) -> &[u8] {
-        &self.offsets
-    }
-
     /// The hash stream's bytes.
     pub fn hashes(&self, par: &bald_par::Par) -> Result<Vec<u8>> {
         self.hashes_after(par, &[])

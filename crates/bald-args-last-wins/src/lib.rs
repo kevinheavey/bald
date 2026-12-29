@@ -171,18 +171,6 @@ enum Owner {
 pub struct Deferred(Vec<(Owner, anyhow::Error)>);
 
 impl Deferred {
-    /// Low-level compatibility API for callers that already have a slot.
-    #[deprecated(note = "use begin to derive the destination from the recognized option")]
-    pub fn replace(&mut self, slot: &'static str) {
-        self.discard(Owner::Last(slot));
-    }
-
-    /// Low-level compatibility API for callers that already have a slot.
-    #[deprecated(note = "use Occurrence::reject to retain the original destination")]
-    pub fn defer(&mut self, slot: &'static str, error: anyhow::Error) {
-        self.0.push((Owner::Last(slot), error));
-    }
-
     #[inline]
     pub fn begin<'a>(&mut self, arg: &'a str, grammar: Option<Grammar>) -> Occurrence<'a> {
         let occurrence = Occurrence { arg, grammar };

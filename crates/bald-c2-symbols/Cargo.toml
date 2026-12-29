@@ -16,3 +16,6 @@ anyhow.workspace = true
 bald-c2-inputs.workspace = true
 twox-hash = { workspace = true, features = ["alloc"] }
 rustc-hash.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+bald-output-windows-map.workspace = true

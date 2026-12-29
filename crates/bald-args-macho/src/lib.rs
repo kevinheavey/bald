@@ -658,10 +658,6 @@ impl TargetArch {
     pub const fn is_arm64(self) -> bool {
         matches!(self.family(), Self::Arm64)
     }
-    /// Whether this is a 32-bit ARM target.
-    pub const fn is_armv7(self) -> bool {
-        matches!(self.family(), Self::Armv7)
-    }
     /// The cputype/cpusubtype pair naming this arch in a Mach-O header.
     pub const fn macho(self) -> (i32, i32) {
         match self {

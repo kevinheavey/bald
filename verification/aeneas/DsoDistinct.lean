@@ -107,6 +107,67 @@ theorem repeats_gives (l : Lookup) (chain : Slice (Std.U32 × Std.Usize)) : Give
     exact (inner value first s).next fun b _ _ => .either (fun _ => .value trivial) fun _ => .value ⟨⟨rfl,isM.trans (by simp [isN])⟩,by simp only; omega⟩
   · simp only [run,Std.bind_ok,uncurry]; exact .value trivial
 
+/-- A backwards check stays in the chain table, including when a bucket
+starts late or is never visited. -/
+theorem check_earlier_gives (l : Lookup) {g : GnuHash} (table : Table g)
+    (pos : Std.Usize) (inside : pos.val < g.chains.val.length) (value : Std.U32) :
+    Gives (l.check_earlier g pos value) fun _ => True := by
+  obtain ⟨o,offset,isO⟩ : ∃ o, GnuHash.impl.symoffset g = ok o ∧ o.val = g.symoffset.val := ⟨_,rfl,by simp⟩
+  have room := table.chains
+  unfold Lookup.check_earlier Lookup.check_earlier_loop
+  refine loop_gives (fun i => i.val ≤ pos.val) UScalar.val (fun _ => True) ?_ _ (le_refl _)
+  intro i le
+  unfold Lookup.check_earlier_loop.body
+  refine .either (fun ne => ?_) (fun _ => .value trivial)
+  rw [bne_iff_ne] at ne
+  obtain ⟨j,sub,sub',isJ⟩ := Straight.minusSize i 1#usize (by scalar_tac)
+  have isJ : j.val = i.val - 1 := isJ
+  have positive : 0 < i.val := by scalar_tac
+  have within : j.val < g.chains.val.length := by omega
+  obtain ⟨w,read,_⟩ := Straight.result (Slice.index_usize_spec g.chains j within)
+  obtain ⟨d,back,back',_⟩ := Straight.minusSize pos j (by omega)
+  obtain ⟨a,add,add',_⟩ := Straight.plusSize o j (by omega)
+  obtain ⟨b,last,last',_⟩ := Straight.plusSize o pos (by omega)
+  simp only [sub,sub',read,back,back',offset,add,add',last,last',lift,Std.bind_ok]
+  refine .either (fun _ => .value trivial) fun _ => ?_
+  refine .either (fun _ => .value trivial) fun _ => ?_
+  refine .either (fun _ => ?_) (fun _ => .value ⟨by omega,by omega⟩)
+  exact (same_key_gives l a b).next fun _ _ _ =>
+    .either (fun _ => .value trivial) fun _ => .value ⟨by omega,by omega⟩
+
+/-- Each word contributes one of 64 possible bits. A repeated bit
+can trigger a backwards check at an index in the slice. -/
+theorem no_pairs_gives (l : Lookup) {g : GnuHash} (table : Table g) :
+    Gives (l.no_pairs g) fun _ => True := by
+  unfold Lookup.no_pairs Lookup.no_pairs_loop
+  simp only [core.slice.Slice.iter,core.iter.traits.iterator.Iterator.enumerate.trait_default,
+    core.iter.traits.iterator.Iterator.enumerate.default,Std.bind_ok]
+  refine loop_gives (fun x => x.1.iter.slice = g.chains ∧ x.1.count.val = x.1.iter.i)
+    (fun x => g.chains.val.length - x.1.iter.i) (fun _ => True) ?_ _ ⟨rfl,rfl⟩
+  rintro ⟨⟨⟨s,i⟩,n⟩,seen⟩ ⟨is,isN⟩
+  simp only at is isN
+  subst s
+  unfold Lookup.no_pairs_loop.body core.iter.adapters.enumerate.IteratorEnumerate.next
+  rcases step g.chains i with ⟨word,lt,run⟩ | run
+  · obtain ⟨m,add,add',isM⟩ := Straight.plusSize n 1#usize (by have := g.chains.property; scalar_tac)
+    let top : Std.U32 := ⟨word.bv >>> 26⟩
+    have right : word >>> 26#i32 = ok top := Straight.shr word 26#i32 (by decide)
+    have wrap : Std.U32.wrapping_shr word (IScalar.hcast .U32 26#i32) = top :=
+      Straight.shrU32 word 26#i32 (by decide)
+    have low : top.val < 64 := by
+      show (word.bv >>> 26).toNat < 64
+      rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]
+      have := word.bv.isLt
+      omega
+    simp only [run,add,add',lift,right,wrap,Straight.shlBy 1#u64 top low,Straight.shlU64By 1#u64 top low,Std.bind_ok,uncurry]
+    have within : n.val < g.chains.val.length := by omega
+    repeat' first
+      | exact .value trivial
+      | exact .value ⟨⟨rfl,isM.trans (by simp [isN])⟩,by simp only; omega⟩
+      | refine .either (fun _ => ?_) (fun _ => ?_)
+      | refine (check_earlier_gives l table n within _).next fun _ _ _ => ?_
+  · simp only [run,Std.bind_ok,uncurry]; exact .value trivial
+
 /-- **Whether no name has two definitions is known for each table that Bald accepts.** -/
 theorem distinct_gives (l : Lookup) (table : ∀ g, l.hash = some g → Table g) : ∃ b, l.distinct = ok b := by
   suffices gives : Gives l.distinct fun _ => True from gives.imp fun _ h => h.1
@@ -115,6 +176,7 @@ theorem distinct_gives (l : Lookup) (table : ∀ g, l.hash = some g → Table g)
   | none => exact .value trivial
   | some g =>
     have table := table g has
+    refine (no_pairs_gives l table).next fun _ _ _ => .either (fun _ => .value trivial) fun _ => ?_
     simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,Std.bind_ok]
     unfold Lookup.distinct_loop
     refine loop_gives (fun x => x.1.slice = g.buckets) (fun x => g.buckets.val.length - x.1.i) (fun _ => True) ?_ _ rfl
@@ -138,6 +200,8 @@ theorem distinct_gives (l : Lookup) (table : ∀ g, l.hash = some g → Table g)
       exact this
     · simp only [run,Std.bind_ok,uncurry]; exact .value trivial
 
+#print axioms check_earlier_gives
+#print axioms no_pairs_gives
 #print axioms repeats_gives
 #print axioms distinct_gives
 end bald_dso_gnu_hash

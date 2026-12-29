@@ -137,10 +137,6 @@ pub fn inputs<'link>(raw: Vec<RawInput<'link>>, ranks: Option<&[usize]>) -> Inpu
 }
 
 impl<'link> Inputs<'link> {
-    pub fn lto_prefix(&self) -> Vec<&'link LtoUnit<'link>> {
-        self.indexed_lto_prefix().into_iter().map(|(_, unit)| unit).collect()
-    }
-
     /// Borrow the next IR run with the original positions used by archive selection.
     pub fn indexed_lto_prefix(&self) -> Vec<(usize, &'link LtoUnit<'link>)> {
         let lto = |(index, input): (usize, &RawInput<'link>)| match input {

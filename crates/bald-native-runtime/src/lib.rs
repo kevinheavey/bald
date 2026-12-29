@@ -116,7 +116,7 @@ fn run(
         }
     };
     let target = frontend.or_else(|| route::driver_target(&parsed, named_gnu_driver));
-    if parsed.pe.msvc_profile.is_some() && parsed.pe.msvc_ltcg.is_some() {
+    if parsed.pe.msvc_profile.is_some() && !parsed.pe.msvc_c2 && parsed.pe.msvc_ltcg.is_some() {
         return route::msvc_profile(&parsed, target, argv)
             .map(|()| Completion::default())
             .map_err(|error| CliFailure::categorized(ErrorKind::InvalidInvocation, anyhow::anyhow!(error)));
@@ -218,7 +218,7 @@ fn run(
     }
     let record_dependencies = bald_driver_reports::protection::needed(&parsed);
     // Skip expensive command-line hashing when the cache is off.
-    let mut cache_mode = bald_env::cache(parsed.common.cache.as_deref(), redirect.is_some());
+    let mut cache_mode = bald_env::cache(parsed.common.cache.as_deref(), redirect.is_some() || parsed.pe.msvc_c2);
     // An output reached through a symbolic link keeps its cache under the
     // name the build uses, not wherever the link points today.
     if matches!(cache_mode, bald_env::CacheMode::Default) && parsed.common.output != parsed.common.output_name {
@@ -844,7 +844,7 @@ fn run(
                     }
                 };
                 let device = elf.arch == Some(ElfArch::Amdgpu) || bitcode_input && route::amdgpu_lto(&parsed);
-                let mut sweep = bald_output_stage::cleanup::start_sweep(&outputs, forked, device);
+                let sweep = bald_output_stage::cleanup::start_sweep(&outputs, forked, device);
                 // Delete the renamed-aside previous output only after the parent
                 // is released: freeing its pages is expensive on kernels with
                 // init_on_free, and here it runs in the lingering child.
@@ -882,27 +882,25 @@ fn run(
                     bald_priced_inputs::total(Some(path), &parsed.common.inputs, || bytes);
                 }
                 drop(tearing_down);
+                #[cfg(windows)]
                 bald_output_unmap::run_after_release(forked);
-                if elf_input {
+                #[cfg(target_os = "linux")]
+                let sweep = if elf_input {
                     let workers = pool::threads(worker_environment, parsed.common.threads);
-                    // A quick exit discards the inputs' pages together with its
-                    // arenas: one parallel pass instead of two in a row.
-                    #[cfg(target_os = "linux")]
                     if parsed.common.quick_exit {
+                        // Discard inputs and arenas in one pass and join teardown at exit.
                         handoff.quick_exit = Some((link_storage.clone(), workers, input_context.exit_input_chunks()));
-                    }
-                    #[cfg(target_os = "linux")]
-                    let handed_off = handoff.quick_exit.is_some();
-                    #[cfg(not(target_os = "linux"))]
-                    let handed_off = false;
-                    if !handed_off {
+                        if let Some(thread) = sweep {
+                            bald_output_unmap::defer_thread_until_exit(thread);
+                        }
+                        None
+                    } else {
                         input_context.discard_input_pages(par, workers);
+                        sweep
                     }
-                    // The quick exit joins its deferred teardown before exiting.
-                    if let Some(thread) = sweep.take_if(|_| handed_off) {
-                        bald_output_unmap::defer_thread_until_exit(thread);
-                    }
-                }
+                } else {
+                    sweep
+                };
                 let _ = sweep.map(std::thread::JoinHandle::join);
             }
             Err(error) => {

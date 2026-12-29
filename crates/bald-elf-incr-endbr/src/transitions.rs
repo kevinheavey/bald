@@ -1,4 +1,4 @@
-use crate::key;
+use crate::{Retained, retained};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_incr_cet_state::{Overrides, Record, Target};
 use bald_elf_incr_endbr_codec::{Member, decode};
@@ -44,16 +44,8 @@ pub fn prepare(
         if file.route_changes.is_empty() {
             continue;
         }
-        let old_path = plan
-            .cache
-            .rename
-            .as_ref()
-            .and_then(|rename| rename.renamed.iter().find(|(_, new)| new == &file.path).map(|(old, _)| old.as_str()))
-            .unwrap_or(&file.path);
-        let placement = bald_elf_incr_geometry::current(cache, old_path, file)?;
-        let at = file.note.hash().checked_sub(loaded.notes_off)?;
-        let hash = u64::from_le_bytes(loaded.notes.get(at..at.checked_add(8)?)?.try_into().ok()?);
-        let mut members = decode(&session.retained(key(loaded.generation, placement.key, hash))?)?;
+        let Retained { old_path, bytes, .. } = retained(cache, loaded, session, &plan.cache, file)?;
+        let mut members = decode(&bytes)?;
         let mut consumed = 0;
         for member in &mut members {
             let path =

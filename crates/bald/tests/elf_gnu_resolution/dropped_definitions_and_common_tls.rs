@@ -109,6 +109,29 @@ fn a_losing_comdat_copy_of_another_tls_type_mismatches() {
     }
 }
 
+/// GNU drops a .gnu.warning section even without an explicit /DISCARD/.
+/// A removed local can only be referenced from its own file. A removed
+/// global can still be referenced from a file with no removed sections.
+#[test]
+fn references_to_dropped_locals_and_globals() {
+    let t = TestDir::new();
+    let main = object(&t, "main.s", &format!("{START}.quad target\n"));
+    let normal = object(&t, "normal.s", ".data\n.globl target\ntarget: .long 0\n");
+    let dropped = ".section .gnu.warning.unused,\"\"\nprivate: .byte 1\n";
+    let unused = object(&t, "unused.s", dropped);
+    let local = object(&t, "local.s", &format!("{dropped}.data\n.quad private\n"));
+    let global = object(&t, "global.s", &format!("{dropped}.globl target\ntarget: .long 0\n"));
+    success(&link(&t, false, &[&main, &normal, &unused], &[]));
+    let reason = "defined in discarded section `.gnu.warning.unused'";
+    failure(&link(&t, false, &[&main, &normal, &local], &[]), reason);
+    failure(&link(&t, false, &[&main, &global], &[]), reason);
+
+    let out = link(&t, false, &[&main, &local, &global], &["--noinhibit-exec"]);
+    success(&out);
+    let messages = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(messages.matches(reason).count(), 2, "{messages}");
+}
+
 /// A global defined in a section the final link drops has no address: GNU
 /// ld and lld refuse a reference to it. lld places `.gnu.warning.*`.
 #[test]

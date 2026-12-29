@@ -913,10 +913,12 @@ def incompatible_link(directory, tools, driver, env, compiler):
 def profile(directory, tools, bald, env):
     """Exercise the automatic backend, including the Linux to Wine boundary."""
     env = dict(env, BALD_CACHE=str(directory / "profile-cache"))
-    (directory / "main.c").write_text("int main(int argc, char **argv) { return argc-1; }", encoding="ascii")
-    run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "main.c"], env)
+    (directory / "main.c").write_text("int sub(int); int main(int n, char **v) { return sub(n); }", encoding="ascii")
+    (directory / "part.c").write_text("int sub(int n) { return n-1; }", encoding="ascii")
+    run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "main.c", "part.c"], env)
     image = directory / "app.exe"
-    driver = [bald, "--flavor", "lld-link", "/nologo", "/ltcg", "/out:app.exe", "/pgd:Training Data.pgd", "main.obj"]
+    driver = [bald, "--flavor", "lld-link", "/nologo", "/ltcg", "/out:app.exe", "/pgd:Training Data.pgd",
+              "main.obj", "/start-lib", "part.obj", "/end-lib"]
     run(directory, [*driver, "/genprofile"], env)
     run(directory, [image], env)
     if not list(directory.glob("*.pgc")):
@@ -929,7 +931,21 @@ def profile(directory, tools, bald, env):
             raise RuntimeError(f"Unexpected profile {phase} result: {log!r}")
         run(directory, [image], env)
         run(directory, [image, "cold"], env, 1)
-        print(f"Profile {phase} verified")
+        if b"pe-c2-index-reuse:" not in log:
+            raise RuntimeError(f"expected cached lazy input index: {log!r}")
+        if phase == "reuse" and (b"pe-c2-replay:" not in log or b"pe-c2-helper:" in log):
+            raise RuntimeError(f"expected replay without a compiler worker: {log!r}")
+        print(f"Profile {phase} and lazy index verified", flush=True)
+    run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/Zi", "/Fdcompile.pdb",
+                    "main.c", "part.c"], env)
+    debug_driver = [flag for flag in driver if not str(flag).startswith("/pgd:")]
+    for _ in range(2):
+        log = bytearray()
+        run(directory, [*debug_driver, "/debug", "/time"], env, capture=log)
+        run(directory, [image], env)
+    if b"pe-c2-replay:" not in log or b"pe-c2-index-reuse:" not in log:
+        raise RuntimeError(f"expected /Zi replay with a mapped compiler PDB: {log!r}")
+    print("Verified /Zi replay and lazy index", flush=True)
 
 
 def main():

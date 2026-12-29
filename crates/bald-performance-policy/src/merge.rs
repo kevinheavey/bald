@@ -60,6 +60,16 @@ impl MergePolicy {
         merge_bytes >= self.second_hash_min_merge_bytes
     }
 
+    /// Consider a second hash during the scan if the estimated string
+    /// count would justify rehashing later. Stop sampling where a merge
+    /// with the minimum count could average 96 bytes per fragment.
+    #[inline]
+    pub fn second_hash_for_small(self, bytes: u64, estimate: impl FnOnce() -> usize) -> bool {
+        cfg!(target_arch = "x86_64")
+            && (1 << 20..96 * self.long_compare_min_fragments as u64).contains(&bytes)
+            && self.long_compare(estimate(), false)
+    }
+
     #[inline]
     pub fn large_shards(self, bytes: u64) -> bool {
         bytes >= self.large_shards_min_bytes

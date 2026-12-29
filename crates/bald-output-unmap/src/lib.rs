@@ -32,17 +32,6 @@ impl FinishedImage {
         self.file.set_len(len as u64)
     }
 
-    /// Overwrite the populated file pages before trimming the ELF tail.
-    pub fn replace(self, bytes: &[u8]) -> std::io::Result<()> {
-        self.replace_with(bytes, |_| false)
-    }
-
-    /// Drop the ELF mapping before trying a mapped replacement. A declined
-    /// or partial write is retried in full from the beginning of the file.
-    pub fn replace_with(self, bytes: &[u8], mapped: impl FnOnce(&std::fs::File) -> bool) -> std::io::Result<()> {
-        self.replace_parts(&[bytes], mapped)
-    }
-
     /// Empty the file and make it `len` zeros, which take no space where the
     /// file system has holes, for a caller that writes the few other bytes.
     pub fn into_zeros(self, len: u64) -> std::io::Result<std::fs::File> {
@@ -52,7 +41,8 @@ impl FinishedImage {
         Ok(self.file)
     }
 
-    /// As [`Self::replace_with`] for an ordered sequence of disjoint batches.
+    /// Drop the ELF mapping before trying a mapped replacement. A declined
+    /// or partial write is retried in full using the ordered batches.
     pub fn replace_parts(
         mut self,
         parts: &[&[u8]],
@@ -83,6 +73,7 @@ pub struct PendingUnmap(Option<Running>);
 enum Running {
     /// An unmap, done already where no thread could be made.
     Unmap(bald_execution::threads::Join<'static, ()>),
+    #[cfg(target_os = "linux")]
     Thread(std::thread::JoinHandle<()>),
 }
 
@@ -97,6 +88,7 @@ impl PendingUnmap {
         // nothing to recover, and the mapping is gone either way.
         let _ = match self.0.take() {
             Some(Running::Unmap(unmap)) => unmap.join(),
+            #[cfg(target_os = "linux")]
             Some(Running::Thread(thread)) => thread.join(),
             None => Ok(()),
         };
@@ -171,6 +163,7 @@ pub fn defer_until_exit(pending: PendingUnmap) {
 
 /// Keep a teardown thread running until [`join_deferred`], as
 /// [`defer_until_exit`] does an unmap.
+#[cfg(target_os = "linux")]
 pub fn defer_thread_until_exit(thread: std::thread::JoinHandle<()>) {
     defer_until_exit(PendingUnmap(Some(Running::Thread(thread))));
 }
@@ -191,18 +184,22 @@ pub fn join_deferred() {
     drop(pending);
 }
 
+#[cfg(windows)]
 type Work = Box<dyn FnOnce() + Send>;
 
+#[cfg(windows)]
 static AFTER_RELEASE: bald_par::Mutex<Vec<Work>> = bald_par::Mutex::new(Vec::new());
 
+#[cfg(windows)]
 /// Do `work` in an early-exit worker once it has released the build
 /// ([`run_after_release`]): what the outputs want done that the build need
 /// not wait for. A link that releases no build never does it.
-pub fn after_release(work: impl FnOnce() + Send + 'static) {
+fn after_release(work: impl FnOnce() + Send + 'static) {
     AFTER_RELEASE.with(|after| after.push(Box::new(work)));
 }
 
-/// Do the work [`after_release`] registered if `released`, the build having
+#[cfg(windows)]
+/// Run registered work if `released`, the build having
 /// been released and the link committed; else drop it undone.
 pub fn run_after_release(released: bool) {
     let work = AFTER_RELEASE.with(std::mem::take);

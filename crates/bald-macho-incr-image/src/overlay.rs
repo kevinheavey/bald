@@ -217,10 +217,6 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
         self.pages.get(&index).map(|(_, current)| current.as_ref())
     }
 
-    pub fn limit(&self) -> u64 {
-        self.limit
-    }
-
     pub fn write(&mut self, at: u64, bytes: &[u8]) -> Option<()> {
         self.write_inner(at, bytes, None)
     }

@@ -5,21 +5,7 @@ use bald_macho_incr_slots_state::seal::Fields;
 use bald_macho_incr_state::{AtomState, GlobalState, ObjectState, StateView};
 
 /// The caller has ruled out new slots, renames and library policy changes.
-/// Check whether only the locations recorded for atoms and definitions
-/// changed. Otherwise the caller rebuilds the state in full.
-pub fn placements(
-    par: &bald_par::Par,
-    state: &StateView<'_>,
-    mini: &Mini,
-    changed: &[Changed],
-    uuid: [u8; 16],
-    strings_used: u64,
-) -> Option<Vec<u8>> {
-    let rows = rows(state, mini, changed)?;
-    state.encode_placements(par, uuid, strings_used, &mini.cursors, &rows.globals, &rows.objects)
-}
-
-/// Just the field writes for [`placements`].
+/// Return field writes if only atom and definition locations changed.
 pub fn fields(
     par: &bald_par::Par,
     state: &StateView<'_>,
@@ -82,7 +68,7 @@ fn rows(state: &StateView<'_>, mini: &Mini, changed: &[Changed]) -> Option<Rows>
     state.local_got().all(|(name, _)| state.global(name).is_some()).then_some(())?;
 
     // Check both directions: the same indices must be defined exactly
-    // once, and encode_placements also checks each definition's owner.
+    // once, and placement_fields also checks each definition's owner.
     let mut defs = Vec::new();
     super::append_definitions(state, mini, changed, &mut defs);
     let mut globals = Vec::with_capacity(defs.len());

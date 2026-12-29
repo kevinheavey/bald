@@ -59,8 +59,6 @@ pub struct CoffObject<'a> {
     /// `marker_references`, once asked.
     markers: bald_par::Once<bool>,
     section_families: SectionFamilies,
-    /// Directives `retain_gnu_directives` set aside, kept for GNU's warnings.
-    non_gnu_directives: Vec<Directive<'a>>,
     /// `has_non_gnu_directives`, once asked.
     non_gnu: bald_par::Once<bool>,
 }
@@ -149,7 +147,6 @@ impl<'a> CoffObject<'a> {
                 ahead: Default::default(),
                 markers: Default::default(),
                 section_families: Default::default(),
-                non_gnu_directives: Vec::new(),
                 non_gnu: Default::default(),
             })
         };
@@ -413,7 +410,6 @@ impl<'a> ParsedHeaders<'a> {
             ahead: Default::default(),
             markers: Default::default(),
             section_families,
-            non_gnu_directives: Vec::new(),
             non_gnu: Default::default(),
         })
     }
@@ -537,12 +533,9 @@ impl<'a> CoffObject<'a> {
     pub fn symbol_index(&self) -> &SymbolIndex {
         self.symbols.index()
     }
-    /// The external symbols and their indices, in order; `named_symbols` has the weak externals too.
+    /// The external symbols and their indices, in order, excluding weak externals.
     pub fn externals(&self) -> &[External] {
         &self.symbol_index().externals
-    }
-    pub fn named_symbols(&self) -> impl Iterator<Item = (usize, Symbol)> + Clone {
-        self.symbol_index().named().map(|index| (index as usize, self.symbols.at(index as usize)))
     }
     pub fn has_sections(&self, family: SectionFamilies) -> bool {
         self.section_families.contains(family)

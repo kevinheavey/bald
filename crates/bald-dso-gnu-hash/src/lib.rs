@@ -265,6 +265,9 @@ impl<'a> Lookup<'a> {
     /// hashes are compared. False without a covering table.
     pub fn distinct(&self) -> bool {
         let Some(hash) = self.hash else { return false };
+        if self.no_pairs(hash) {
+            return true;
+        }
         let mut chain: Vec<(u32, usize)> = Vec::new();
         for &start in hash.buckets {
             if start == 0 || (start as usize) < hash.symoffset() {
@@ -277,6 +280,43 @@ impl<'a> Lookup<'a> {
             }
         }
         true
+    }
+
+    /// A pair of equal hashes in one bucket has equal high bits with
+    /// no end marker between them. Check for these in a single pass
+    /// over the words, before following any bucket pointers.
+    fn no_pairs(&self, hash: GnuHash<'_>) -> bool {
+        let mut seen: u64 = 0;
+        for (at, &word) in hash.chains.iter().enumerate() {
+            let bit = 1u64 << (word >> 26);
+            if seen & bit != 0 && self.check_earlier(hash, at, word & !1) {
+                return false;
+            }
+            seen = if word & 1 == 0 { seen | bit } else { 0 };
+        }
+        true
+    }
+
+    /// Only walk back a little way, since the table may even contain
+    /// long unused chains. On doubt or a duplicate, let the bucket
+    /// starts decide which symbols really belong to the same bucket.
+    #[inline]
+    fn check_earlier(&self, hash: GnuHash<'_>, at: usize, value: u32) -> bool {
+        let mut before = at;
+        while before != 0 {
+            before -= 1;
+            let prior = hash.chains[before];
+            if prior & 1 != 0 {
+                break;
+            }
+            if at - before > 16 {
+                return true;
+            }
+            if prior == value && self.same_key(hash.symoffset() + before, hash.symoffset() + at) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether two of these symbols, each behind its hash, claim one key.
@@ -391,6 +431,67 @@ mod tests {
         }
         words.extend([1, hash | 1]);
         words
+    }
+
+    #[test]
+    fn duplicate_keys_stay_inside_their_bucket() {
+        let null = Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 0, st_value: 0, st_size: 0 };
+        let a = Sym { st_name: 1, st_info: 0x10, st_shndx: 1, ..null };
+        let b = Sym { st_name: 3, ..a };
+        // One spelling occurs twice with other, potentially colliding names between.
+        let syms = [null, null, a, b, Sym { st_info: STB_WEAK << 4, ..a }];
+        let versions = [None, None, Some(b"V1".as_slice()), Some(b"V2"), Some(b"V1")];
+        let check = |buckets: &[u32], chains: &[u32], last| {
+            let hash = GnuHash { symoffset: 2, shift: 5, bloom: Bloom::Wide(&[0]), buckets, chains };
+            let versym = [0, 0, 2, 1, last];
+            let lookup = Lookup {
+                syms: &syms,
+                strtab: b"\0A\0B\0",
+                versym: Some(&versym),
+                versions: &versions,
+                first_global: 2,
+                sparc: false,
+                hash: Some(hash),
+            };
+            (lookup.no_pairs(hash), lookup.distinct())
+        };
+        // Include the end word even after another hash intervenes.
+        assert_eq!(check(&[2], &[100, 100, 101], 3), (false, false));
+        assert_eq!(check(&[2], &[100, 1 << 31, 101], VERSYM_HIDDEN | 4), (false, false));
+        // Equal hashes with different keys can still rule out duplicates.
+        assert_eq!(check(&[2], &[100, 100, 101], VERSYM_HIDDEN | 3), (true, true));
+        assert_eq!(check(&[2], &[100, 100, 103], 2), (true, true));
+        assert_eq!(check(&[2, 4], &[100, 101, 101], 2), (true, true));
+        assert_eq!(check(&[2, 3], &[101, 100, 101], 2), (true, true));
+        // An apparent repeat might have no bucket that reaches both symbols.
+        assert_eq!(check(&[0, 1, 5, u32::MAX], &[100, 100, 101], 2), (false, true));
+        assert_eq!(check(&[3], &[100, 100, 100], 2), (false, true));
+        assert_eq!(check(&[2], &[100, 100, 100], 2), (false, false));
+    }
+
+    #[test]
+    fn distant_duplicates_still_need_the_bucket_start() {
+        let a = Sym { st_name: 1, st_info: 0x10, st_other: 0, st_shndx: 1, st_value: 0, st_size: 0 };
+        let b = Sym { st_name: 3, ..a };
+        for gap in [15, 16, 17, 64] {
+            let mut syms = vec![b; gap + 2];
+            syms[1] = a;
+            syms[1 + gap] = a;
+            let mut words = vec![0; gap + 1];
+            for (i, word) in words.iter_mut().enumerate() {
+                *word = 2 * i as u32;
+            }
+            words[0] = u32::MAX - 1;
+            words[gap] = u32::MAX;
+            let distinct = |start| {
+                let starts = [start];
+                let hash =
+                    GnuHash { symoffset: 1, shift: 5, bloom: Bloom::Wide(&[0]), buckets: &starts, chains: &words };
+                Lookup::new(&syms, b"\0a\0b\0", None, &[], 1, 0, Some(hash)).distinct()
+            };
+            assert!(!distinct(1));
+            assert!(distinct(2));
+        }
     }
 
     #[test]

@@ -19,7 +19,6 @@ bald-args-diagnostics.workspace = true
 bald-input-types.workspace = true
 bald-input-origin.workspace = true
 bald-resolve-types.workspace = true
-bald-input-snapshots.workspace = true
 bald-args-values.workspace = true
 bald-error.workspace = true
 bald-cache-path-policy.workspace = true
@@ -34,7 +33,6 @@ bald-script-text.workspace = true
 anyhow.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
-rustc-hash.workspace = true
 bald-chroot.workspace = true
 bald-special-output.workspace = true
 bald-input-cache-notes.workspace = true
@@ -53,6 +51,8 @@ bald-env = { path = "../bald-env" }
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+rustc-hash.workspace = true
+bald-input-snapshots.workspace = true
 bald-input-page-discard.workspace = true
 
 [lints]

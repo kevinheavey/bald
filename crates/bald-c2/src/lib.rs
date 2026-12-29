@@ -45,7 +45,14 @@ pub fn index_worker() -> Result<()> {
 pub fn codegen_worker() -> Result<()> {
     use std::fs;
     let dir = std::env::current_dir()?;
-    let mut resolver = bald_c2_inputs::resolver::Companion(&dir);
+    let trace = dir.join("trace.c2");
+    let mut resolver = bald_c2_inputs::resolver::Companion(&dir, trace.is_file().then(Vec::new));
     let result = native(&dir, &fs::read(dir.join("inputs.c2"))?, &mut resolver, &mut |_| {})?;
+    if let Some(data) = resolver.1 {
+        let temp = dir.join("trace.tmp");
+        if fs::write(&temp, data).is_ok() {
+            let _ = fs::rename(temp, trace);
+        }
+    }
     result.write(&dir)
 }

@@ -10,36 +10,46 @@ use twox_hash::XxHash3_128;
 // C2 writes major, minor and build to the IPDB, but writes zero for
 // revision even on 19.35.32217.1 and 19.37.32826.1. The deterministic
 // IOBJ timestamp (-tsiobj) carries that last component in both files.
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn compatible_ipdb(path: &Path, version: [u16; 4]) -> bool {
     use std::io::Read;
     let mut header = [0; 24];
     std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut header)).is_ok() && compatible_header(&header, version)
 }
 
+#[cfg(any(test, all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
 fn compatible_header(header: &[u8; 24], version: [u16; 4]) -> bool {
     header[..4] == 0x7f512e48u32.to_le_bytes()
         && header[8..12] == (0x10000 | u32::from(version[3])).to_le_bytes()
         && header[12..].as_chunks::<4>().0.iter().zip(version).all(|(a, b)| *a == u32::from(b).to_le_bytes())
 }
 
+type Servers = rustc_hash::FxHashMap<std::path::PathBuf, (std::fs::File, [u8; 16])>;
+
 #[derive(Default)]
 pub struct Fingerprint {
     trace: Option<Vec<u8>>,
     hash: Option<Box<XxHash3_128>>,
-    servers: rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
+    servers: Servers,
 }
 
 // Hash a shared compiler PDB only once per link. Restrict the cache to
-// absolute, local PDBs in the build tree. Keep the read guard through
+// absolute PDBs on local volumes. Keep the read guard through
 // code generation so a writer cannot change the bytes behind this key.
-fn pin_server(
-    servers: &mut rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
-    hash: &mut XxHash3_128,
-    data: &[u8],
-) -> Option<()> {
+fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Option<()> {
     use std::io::Read;
     let path = Path::new(bald_c2_inputs::producer::compiler_pdb(data)?);
-    if servers.contains_key(path) {
+    #[cfg(unix)]
+    let mapped;
+    #[cfg(unix)]
+    let path = if let Some(windows) = path.to_str()?.strip_prefix("Z:").or_else(|| path.to_str()?.strip_prefix("z:")) {
+        mapped = windows.replace('\\', "/");
+        Path::new(&mapped)
+    } else {
+        path
+    };
+    if let Some((_, digest)) = servers.get(path) {
+        hash.write(digest);
         return Some(());
     }
     if !path.is_absolute() || !path.extension()?.eq_ignore_ascii_case("pdb") {
@@ -50,10 +60,6 @@ fn pin_server(
     {
         return None;
     }
-    let cwd = std::env::current_dir().ok()?;
-    if !path.canonicalize().ok()?.starts_with(cwd.canonicalize().ok()?) {
-        return None;
-    }
     let mut options = std::fs::File::options();
     #[cfg(windows)]
     {
@@ -61,21 +67,27 @@ fn pin_server(
         options.share_mode(1);
     }
     let mut file = options.read(true).open(path).ok()?;
+    #[cfg(windows)]
+    if !bald_output_windows_map::on_local_volume(&file) {
+        return None;
+    }
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() == 0 {
         return None;
     }
-    hash.write(b"P");
-    hash.write(&meta.len().to_le_bytes());
+    let mut content = XxHash3_128::new();
+    content.write(&meta.len().to_le_bytes());
     let mut block = vec![0; 256 * 1024];
     let mut left = meta.len();
     while left != 0 {
         let len = left.min(block.len() as u64) as usize;
         file.read_exact(&mut block[..len]).ok()?;
-        hash.write(&block[..len]);
+        content.write(&block[..len]);
         left -= len as u64;
     }
-    servers.insert(path.to_owned(), file);
+    let digest = content.finish_128().to_le_bytes();
+    hash.write(&digest);
+    servers.insert(path.to_owned(), (file, digest));
     Some(())
 }
 
@@ -85,17 +97,41 @@ fn field(hash: &mut XxHash3_128, tag: u8, bytes: &[u8]) {
     hash.write(bytes);
 }
 
+/// Keep shared compiler PDBs pinned until the indexing worker returns.
+/// Length prefixes distinguish different partitions of the same bytes.
+pub struct IndexKey {
+    pub members: Vec<[u8; 16]>,
+    _guards: Servers,
+}
+
+impl IndexKey {
+    pub fn new(inputs: &[&[u8]]) -> Option<Self> {
+        let mut members = Vec::with_capacity(inputs.len());
+        let mut servers = rustc_hash::FxHashMap::default();
+        for data in inputs {
+            let mut hash = XxHash3_128::new();
+            use bald_c2_inputs::producer::{TypeSource, type_source};
+            if type_source(data) != TypeSource::Embedded {
+                pin_server(&mut servers, &mut hash, data)?;
+            }
+            field(&mut hash, b'I', data);
+            members.push(hash.finish_128().to_le_bytes());
+        }
+        Some(Self { members, _guards: servers })
+    }
+}
+
 impl Fingerprint {
     pub fn start(inputs: &Inputs, version: [u16; 4], dll: &Path, manifest: &[u8]) -> Self {
         // Profile use has a separate object cache. Training must always
         // generate instrumentation and write the requested database.
         let profile_use = inputs.profile.as_ref().is_some_and(|(mode, _)| !mode.training());
-        if !(inputs.incremental || profile_use) {
+        if inputs.profile.is_some() && !profile_use || !manifest.starts_with(b"BC26") {
             return Self::default();
         }
         let mut hash = Box::new(XxHash3_128::new());
         // Bump when the lowering of a given selection or the ABI changes.
-        hash.write(b"Bald C2 release v2");
+        hash.write(b"Bald C2 release v3");
         if profile_use {
             hash.write(b"PGO initialization v3");
         }
@@ -119,8 +155,8 @@ impl Fingerprint {
         Self { hash: Some(hash), ..Self::default() }
     }
 
-    pub fn record(&mut self) {
-        self.trace = Some(Vec::new());
+    pub fn record(&mut self, version: [u16; 4]) {
+        self.trace = Some(version.into_iter().flat_map(u16::to_le_bytes).collect());
     }
 
     /// Hash the selected payload, not the enclosing archive. A type server

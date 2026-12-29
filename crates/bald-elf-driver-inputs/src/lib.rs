@@ -149,10 +149,9 @@ pub fn check_shlib_undefined_with_action<'link>(
         .filter(|dso| !kept.iter().any(|kept| std::ptr::eq(*kept, *dso)));
     // LLD takes a definition from any library on the line, checked or not.
     let providers = if lld { dsos.iter().collect() } else { kept.iter().copied().chain(interpreter).collect() };
-    let provided = FirstDefinitions::new(par, providers, kept.iter().map(|dso| dso.strong_undefs.len()).sum());
-    // A named provider in this scope can prove existence. Misses and
-    // duplicate SONAMEs still have the full search available.
-    let sonames: rustc_hash::FxHashMap<_, _> = provided.libraries().map(|dso| (dso.soname.as_slice(), dso)).collect();
+    let Some((provided, sonames)) = FirstDefinitions::for_imports(par, providers, kept, lld) else {
+        return Ok(());
+    };
     // Built only for an unresolved DSO use. The last: is a name's first library reference weak?
     let original_weak = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
     let original_definitions = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
@@ -220,14 +219,7 @@ pub fn check_shlib_undefined_with_action<'link>(
          direct: &[&bald_dynamic::SharedObject],
          &(name, version): &(&'link [u8], Option<bald_dso_tables::NeededVersion>)| match version {
             Some(version) => {
-                let provider = sonames.get(version.file);
-                // LLD 23 ignores a version need naming an absent library.
-                // An empty version stands for an index without a need.
-                if lld && !version.name.is_empty() && provider.is_none() {
-                    return None;
-                }
-                // Literal @@ requests have separate default-version rules.
-                if !name.contains(&b'@') && provider.is_some_and(|d| d.defs.version_of(name).matches(version.name)) {
+                if sonames.answers_version(name, version.file, version.name) {
                     return None;
                 }
                 versioned(name, version.name).map(std::borrow::Cow::from)
@@ -249,11 +241,8 @@ pub fn check_shlib_undefined_with_action<'link>(
             // The index answers from enumerated keys, which can disagree with
             // individual hash lookups on a stale table. Keep its answer.
             // Bound extra probes even for repeated DT_NEEDED entries.
-            let direct: Vec<_> = if provided.is_indexed() || dso.strong_undefs.is_empty() {
-                Vec::new()
-            } else {
-                dso.needed.iter().take(8).filter_map(|&dep| sonames.get(dep).copied()).collect()
-            };
+            let direct: Vec<_> =
+                if provided.is_indexed() || dso.strong_undefs.is_empty() { Vec::new() } else { sonames.direct(dso, 8) };
             let open = |reference| Some((unanswered(loaded, &direct, reference)?, dso.name.as_str()));
             par.iter(&dso.strong_undefs).filter_map(open).collect::<Vec<_>>()
         })

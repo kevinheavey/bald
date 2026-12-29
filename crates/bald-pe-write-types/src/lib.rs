@@ -292,18 +292,6 @@ pub enum ExportTarget {
     Forwarder(BString),
 }
 
-impl ExportTarget {
-    pub fn name(&self) -> &BString {
-        match self {
-            Self::Local(name) | Self::Forwarder(name) => name,
-        }
-    }
-
-    pub fn is_forwarder(&self) -> bool {
-        matches!(self, Self::Forwarder(_))
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct ExportSymbol {
     pub name: BString,

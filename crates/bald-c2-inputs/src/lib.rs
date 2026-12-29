@@ -436,6 +436,7 @@ impl Graph {
         Ok(())
     }
 
+    #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
     pub fn ir_reference(&mut self, name: Name) {
         self.reference(name, false, true);
     }

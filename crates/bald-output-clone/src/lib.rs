@@ -5,14 +5,18 @@ mod dense;
 
 use std::fs::File;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(test, target_os = "macos"))]
+use std::path::PathBuf;
 
+#[cfg(any(test, target_os = "macos"))]
 pub struct Ready {
     file: Option<File>,
     path: PathBuf,
     _staging: Option<bald_output_stage::staging::Staging>,
 }
 
+#[cfg(any(test, target_os = "macos"))]
 impl Ready {
     pub fn file(&self) -> &File {
         self.file.as_ref().expect("unconsumed clone")
@@ -28,6 +32,7 @@ impl Ready {
     }
 }
 
+#[cfg(any(test, target_os = "macos"))]
 impl Drop for Ready {
     fn drop(&mut self) {
         if let Some(file) = &self.file {
@@ -51,59 +56,52 @@ fn clone_to(source: &File, path: &Path) -> io::Result<bool> {
 /// Prepare a fresh inode. Small executables copy sequentially: scattered APFS
 /// COW faults cost more than copying their bytes. Larger files and side artifacts
 /// share their blocks where supported; unsupported filesystems return None.
+#[cfg(target_os = "macos")]
 pub fn copy<const EXECUTABLE: bool>(source: &File, path: &Path) -> io::Result<Option<Ready>> {
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
-        // Bounded to 2 MiB: larger images must keep work proportional to
-        // changed pages, rather than copying the entire executable.
-        let len = source.metadata()?.len();
-        if EXECUTABLE && len <= 2 << 20 {
-            use std::io::Write as _;
-            use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
-            let file = File::options()
-                .read(true)
-                .write(true)
-                .create_new(true)
-                .mode(bald_output_stage::output_mode(EXECUTABLE))
-                .open(path)?;
-            bald_output_stage::cleanup::remember(path);
-            let ready = Ready { file: Some(file), path: path.to_owned(), _staging: None };
-            let mut bytes = vec![0; len as usize];
-            source.read_exact_at(&mut bytes, 0)?;
-            ready.file().write_all(&bytes)?;
-            drop(change);
-            return Ok(Some(ready));
-        }
-        if !clone_to(source, path)? {
-            return Ok(None);
-        }
-        let opened = File::options().read(true).write(true).open(path);
-        let file = match opened {
-            Ok(file) => file,
-            Err(error) => {
-                let _ = std::fs::remove_file(path);
-                return Err(error);
-            }
-        };
+    use std::os::unix::fs::PermissionsExt as _;
+    let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
+    // Bounded to 2 MiB: larger images must keep work proportional to
+    // changed pages, rather than copying the entire executable.
+    let len = source.metadata()?.len();
+    if EXECUTABLE && len <= 2 << 20 {
+        use std::io::Write as _;
+        use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(bald_output_stage::output_mode(EXECUTABLE))
+            .open(path)?;
         bald_output_stage::cleanup::remember(path);
-        drop(change);
         let ready = Ready { file: Some(file), path: path.to_owned(), _staging: None };
-        let mode = bald_output_stage::output_mode(EXECUTABLE);
-        if ready.file().metadata()?.permissions().mode() & 0o7777 != mode {
-            ready.file().set_permissions(std::fs::Permissions::from_mode(mode))?;
-        }
-        if EXECUTABLE {
-            unshare(ready.file(), len)?;
-        }
-        Ok(Some(ready))
+        let mut bytes = vec![0; len as usize];
+        source.read_exact_at(&mut bytes, 0)?;
+        ready.file().write_all(&bytes)?;
+        drop(change);
+        return Ok(Some(ready));
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (source, path);
-        Ok(None)
+    if !clone_to(source, path)? {
+        return Ok(None);
     }
+    let opened = File::options().read(true).write(true).open(path);
+    let file = match opened {
+        Ok(file) => file,
+        Err(error) => {
+            let _ = std::fs::remove_file(path);
+            return Err(error);
+        }
+    };
+    bald_output_stage::cleanup::remember(path);
+    drop(change);
+    let ready = Ready { file: Some(file), path: path.to_owned(), _staging: None };
+    let mode = bald_output_stage::output_mode(EXECUTABLE);
+    if ready.file().metadata()?.permissions().mode() & 0o7777 != mode {
+        ready.file().set_permissions(std::fs::Permissions::from_mode(mode))?;
+    }
+    if EXECUTABLE {
+        unshare(ready.file(), len)?;
+    }
+    Ok(Some(ready))
 }
 
 /// Rewrite a fresh clone's first page with its own bytes. APFS charges a
@@ -121,6 +119,7 @@ fn unshare(file: &File, len: u64) -> io::Result<()> {
     file.write_all_at(&page, 0)
 }
 
+#[cfg(any(test, target_os = "macos"))]
 fn fresh_executable(path: &Path) -> io::Result<Ready> {
     let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
     let mut options = File::options();
@@ -137,17 +136,26 @@ fn fresh_executable(path: &Path) -> io::Result<Ready> {
     Ok(ready)
 }
 
+#[cfg(target_os = "macos")]
 type Cloned = io::Result<Option<Ready>>;
+#[cfg(target_os = "macos")]
 type CloneJob = Box<dyn FnOnce() -> Cloned + Send>;
+#[cfg(target_os = "macos")]
 type ClaimSlot = std::sync::Arc<bald_par::Mutex<Option<CloneJob>>>;
+
+/// Only macOS prepares clones in the background.
+#[cfg(not(target_os = "macos"))]
+pub enum Pending {}
 
 /// An executable inode being prepared on the pool. Whoever claims the job
 /// first runs it: a worker, or the waiter when no worker has started it (a
 /// one-worker pool, or several concurrent library links, must not wait on a
 /// queued clone). So a waiter never runs other queued jobs, and finishing or
 /// dropping needs no `Par`.
+#[cfg(target_os = "macos")]
 pub struct Pending(Option<(ClaimSlot, std::sync::mpsc::Receiver<Cloned>)>);
 
+#[cfg(target_os = "macos")]
 impl Pending {
     /// Prepare an executable inode in the background.
     pub fn start(
@@ -188,6 +196,7 @@ impl Pending {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl Drop for Pending {
     fn drop(&mut self) {
         if let Some((slot, receive)) = self.0.take() {
@@ -197,6 +206,7 @@ impl Drop for Pending {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn wait(slot: &bald_par::Mutex<Option<CloneJob>>, receive: std::sync::mpsc::Receiver<Cloned>) -> Cloned {
     if let Some(job) = slot.with(Option::take) {
         return job();
@@ -299,10 +309,8 @@ pub fn warm(path: &std::path::Path) {
     let _ = path;
 }
 
-/// Write changed image pages followed by their signature: positioned writes
-/// outside Darwin (`bald_output_patch_write::write_ranges`). On Darwin
-/// `fresh` requires an empty inode and rewrites untouched bytes from
-/// `source` as well.
+/// Write changed image pages followed by their complete signature.
+#[cfg(target_os = "macos")]
 pub fn write_pages<'a>(
     file: &File,
     source: &File,
@@ -323,8 +331,9 @@ pub fn write_pages<'a>(
     )
 }
 
-/// As in [write_pages], with the final signature and just the runs to
-/// write within it. Omitted bytes must already match the predecessor.
+/// Write changed image pages and selected runs of the final signature.
+/// Omitted bytes must already match the predecessor. On Darwin, `fresh`
+/// requires an empty inode and rewrites untouched bytes from `source` too.
 pub fn write_signed_pages<'a>(
     file: &File,
     source: &File,

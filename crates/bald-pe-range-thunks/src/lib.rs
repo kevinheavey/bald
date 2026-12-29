@@ -88,10 +88,6 @@ impl<'a> Islands<'a> {
     pub fn moved(&self, out: OutputSectionId, off: u64) -> u64 {
         self.moves.iter().filter(|(id, _)| *id == out).map(|(_, islands)| before(islands, off)).sum()
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.moves.is_empty()
-    }
 }
 
 fn before(islands: &[(u64, u64)], off: u64) -> u64 {

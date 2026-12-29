@@ -125,10 +125,6 @@ impl<V> NameMap<V> {
         self.entries.iter().map(|(name, value)| (name, value))
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&NameId, &mut V)> {
-        self.entries.iter_mut().map(|(name, value)| (&*name, value))
-    }
-
     pub fn keys(&self) -> impl ExactSizeIterator<Item = &NameId> + Clone {
         self.entries.iter().map(|(name, _)| name)
     }
@@ -241,14 +237,6 @@ impl<'a, V> Entry<'a, V> {
     {
         self.or_insert_with(V::default)
     }
-
-    #[must_use]
-    pub fn and_modify(mut self, change: impl FnOnce(&mut V)) -> Self {
-        if let Self::Occupied(entry) = &mut self {
-            change(entry.get_mut());
-        }
-        self
-    }
 }
 
 pub struct OccupiedEntry<'a, V> {
@@ -257,11 +245,6 @@ pub struct OccupiedEntry<'a, V> {
 }
 
 impl<'a, V> OccupiedEntry<'a, V> {
-    #[inline]
-    pub fn get(&self) -> &V {
-        &self.map.entries[self.index].1
-    }
-
     #[inline]
     pub fn get_mut(&mut self) -> &mut V {
         &mut self.map.entries[self.index].1

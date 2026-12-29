@@ -43,12 +43,6 @@ impl Refused {
         error.downcast::<Self>().unwrap_or_else(|error| Self(vec![(None, error)]))
     }
 
-    /// The first error only.
-    pub fn first(mut self) -> Self {
-        self.0.truncate(1);
-        self
-    }
-
     /// Whether the first error has a place.
     pub fn placed(&self) -> bool {
         self.0.first().is_some_and(|(place, _)| place.is_some())

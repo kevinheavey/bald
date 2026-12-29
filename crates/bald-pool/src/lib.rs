@@ -160,16 +160,6 @@ pub fn threads(environment: bald_env::WorkerConfig, requested: Option<usize>) ->
 /// input, as large links are: one worker fills a single magazine, so
 /// archive-100 at one thread faulted 600 fewer pages and ran 9% faster.
 /// Below a megabyte, zeroing a huge page costs more than the faults saved.
-pub fn prefer_serial_huge_pages<'a>(
-    workers: Option<usize>,
-    inputs: &'a [bald_args_common::Input<'a>],
-) -> Option<bald_elf_estimate::PrimedSizes<'a>> {
-    let pricing = StartupPricing::new(inputs, workers);
-    let bytes = pricing.serial_bytes?;
-    advise_serial_pages(bytes);
-    Some(pricing.primed)
-}
-
 fn advise_serial_pages(bytes: u64) {
     if bytes >= SERIAL_THRESHOLD {
         bald_memory_advice::configure(bytes);
@@ -242,14 +232,8 @@ pub fn prefer_small_elf_cache_domain(workers: usize, fits: impl FnOnce() -> bool
     }
 }
 
-/// Run a link of `input_bytes` (unknown: a small one) from `inputs` command
-/// inputs on one last-level-cache domain when it is neither large nor made of
-/// very many inputs. Call before any worker pools exist.
-pub fn prefer_cache_domain(input_bytes: Option<u64>, inputs: usize) {
-    prefer_elf_cache_domain(input_bytes, inputs, false);
-}
-
-/// Account for the CPU cost of compressing debug sections at the end of a link.
+/// Before creating worker pools, restrict small links to one last-level
+/// cache domain, accounting for the cost of compressing debug sections.
 pub fn prefer_elf_cache_domain(input_bytes: Option<u64>, inputs: usize, compress: bool) {
     if inputs < CACHE_DOMAIN_MAX_INPUTS && PRODUCTION.fits_cache_domain(input_bytes, compress) {
         TopologySnapshot::prefer_cache_domain();
