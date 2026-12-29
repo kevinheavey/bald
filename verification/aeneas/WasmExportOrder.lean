@@ -41,8 +41,8 @@ theorem stable_perm {T : Type} {cmp : T → T → Result Ordering} {s r : Slice 
   cases same h
   simpa using List.mergeSort_perm _ _
 
-theorem keyed_back {T K : Type} {key : T → Result K} : ∀ {xs : List T} {out : List (K × T)},
-    (xs.mapM fun x => do let k ← key x; ok (k,x)) = ok out → out.map Prod.snd = xs := by
+theorem keyed_back {T K F : Type} {key : T → Result (K × F)} : ∀ {xs : List T} {out : List (K × T)},
+    (xs.mapM fun x => do let (k,_) ← key x; ok (k,x)) = ok out → out.map Prod.snd = xs := by
   intro xs
   induction xs with
   | nil => intro out h; cases same h; rfl
@@ -52,7 +52,7 @@ theorem keyed_back {T K : Type} {key : T → Result K} : ∀ {xs : List T} {out 
     obtain ⟨y,hy,h⟩ := bind_ok.mp h
     obtain ⟨ys,hys,h⟩ := bind_ok.mp h
     cases same h
-    obtain ⟨k,_,hy⟩ := bind_ok.mp hy
+    obtain ⟨⟨k,_⟩,_,hy⟩ := bind_ok.mp hy
     cases same hy
     simp [ih hys]
 
@@ -62,26 +62,112 @@ theorem number_lawful {ty : UScalarTy} {cmp : UScalar ty → UScalar ty → Resu
 
 theorem u8_lawful : Lawful core.cmp.OrdU8.cmp := by
   refine number_lawful fun a b => ?_
-  trace_state
-  sorry
+  simp [core.cmp.impls.OrdU8.cmp]
 
 theorem usize_lawful : Lawful core.cmp.OrdUsize.cmp := by
   refine number_lawful fun a b => ?_
-  sorry
+  simp [core.cmp.impls.OrdUsize.cmp]
+
+theorem bool_lawful : Lawful Bool.Insts.CoreCmpOrd.cmp :=
+  ⟨fun a b => compare a.toNat b.toNat,inferInstanceAs (Std.TransCmp (compareOn Bool.toNat)),by
+    intro a b; cases a <;> cases b <;> rfl⟩
+
+theorem apart {T A : Type} {f : A → A → Ordering} (law : Std.TransCmp f) (key : T → A) :
+    Std.TransCmp fun x y => f (key x) (key y) where
+  eq_swap := law.eq_swap
+  isLE_trans := law.isLE_trans
 
 theorem pair_lawful {A B : Type} {a : core.cmp.Ord A} {b : core.cmp.Ord B} (ha : Lawful a.cmp) (hb : Lawful b.cmp) :
     Lawful (core.tuple.OrdPair.cmp a b) := by
   obtain ⟨f,lf,hf⟩ := ha
   obtain ⟨g,lg,hg⟩ := hb
-  refine ⟨compareLex (fun x y => f x.1 y.1) (fun x y => g x.2 y.2),?_,fun x y => ?_⟩
-  · have : Std.TransCmp (fun (x y : A × B) => f x.1 y.1) := sorry
-    have : Std.TransCmp (fun (x y : A × B) => g x.2 y.2) := sorry
-    infer_instance
-  · simp only [core.tuple.OrdPair.cmp,hf,hg,bind_tc_ok,compareLex]
-    cases f x.1 y.1 <;> rfl
+  have := apart lf (Prod.fst : A × B → A)
+  have := apart lg (Prod.snd : A × B → B)
+  refine ⟨compareLex (fun x y => f x.1 y.1) (fun x y => g x.2 y.2),inferInstance,fun x y => ?_⟩
+  simp only [core.tuple.OrdPair.cmp,hf,hg,bind_tc_ok,compareLex]
+  cases f x.1 y.1 <;> rfl
 
 theorem triple_lawful {A B C : Type} {a : core.cmp.Ord A} {b : core.cmp.Ord B} {c : core.cmp.Ord C} (ha : Lawful a.cmp)
-    (hb : Lawful b.cmp) (hc : Lawful c.cmp) : Lawful (core.tuple.OrdTriple.cmp a b c) :=
-  pair_lawful (b := ⟨(sorry),sorry,core.tuple.OrdPair.cmp b c⟩) ha (pair_lawful hb hc)
+    (hb : Lawful b.cmp) (hc : Lawful c.cmp) : Lawful (core.tuple.OrdTriple.cmp a b c) := by
+  obtain ⟨f,lf,hf⟩ := ha
+  obtain ⟨g,lg,hg⟩ := pair_lawful hb hc
+  have := apart lf (Prod.fst : A × B × C → A)
+  have := apart lg (Prod.snd : A × B × C → B × C)
+  refine ⟨compareLex (fun x y => f x.1 y.1) (fun x y => g x.2 y.2),inferInstance,fun x y => ?_⟩
+  simp only [core.tuple.OrdTriple.cmp,hf,hg,bind_tc_ok,compareLex]
+  cases f x.1 y.1 <;> rfl
+
+theorem rank_lawful : Lawful (TupleVUT.Insts.CoreCmpOrd core.cmp.OrdU8 core.cmp.OrdUsize core.cmp.OrdUsize).cmp :=
+  triple_lawful u8_lawful usize_lawful usize_lawful
+
+theorem sorted_perm {T F K : Type} {key : core.ops.function.FnMut F T K} {ord : core.cmp.Ord K} (law : Lawful ord.cmp) {s r : Slice T}
+    {f : F} (h : alloc.slice.Slice.sort_by_key key ord s f = ok r) : r.val.Perm s.val := by
+  unfold alloc.slice.Slice.sort_by_key at h
+  split at h
+  · cases same h; exact .rfl
+  · obtain ⟨keyed,all,h⟩ := bind_ok.mp h
+    split at h
+    · obtain ⟨out,sorted,h⟩ := bind_ok.mp h
+      cases same h
+      have back := keyed_back all
+      have := (stable_perm (law.order Prod.fst _) sorted).map Prod.snd
+      rw [Slice.from_val,back] at this
+      simpa using this
+    · simp at h
+
+theorem cached_perm {T F K : Type} {key : core.ops.function.FnMut F T K} {ord : core.cmp.Ord K} (law : Lawful ord.cmp) {s r : Slice T}
+    {f : F} (h : alloc.slice.Slice.sort_by_cached_key key ord s f = ok r) : r.val.Perm s.val :=
+  sorted_perm (key := key) law h
+
+/-- Ranking keeps every export with its symbol. -/
+theorem in_order_perm {exports : alloc.collections.btree.map.BTreeMap String Ref alloc.alloc.Global} {order : export_order.ExportOrder}
+    {objects : Slice bald_wasm_object.object.Object} {out}
+    (h : in_order exports order objects = ok out) : (out.val.map Prod.snd).Perm exports.entries := by
+  unfold in_order at h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,start,h⟩ := bind_ok.mp h
+  cases same start
+  obtain ⟨ranked,walked,h⟩ := bind_ok.mp h
+  obtain ⟨⟨s,back⟩,split_,h⟩ := bind_ok.mp h
+  cases same split_
+  obtain ⟨t,sorted,h⟩ := bind_ok.mp h
+  have moved := sorted_perm rank_lawful sorted
+  cases same h
+  have all : ranked.val.map Prod.snd = exports.entries := by
+    unfold in_order_loop at walked
+    have := walk (view := fun v : List (String × Ref) => v)
+      (fun es (b x : alloc.vec.Vec ((Std.U8 × Std.Usize × Std.Usize) × String × Ref)) =>
+        x.val.map Prod.snd = b.val.map Prod.snd ++ es) ?_ ?_ _ _ _ _ rfl walked
+    · simpa [alloc.vec.Vec.with_capacity] using this
+    · intro i b r here go
+      cases here
+      unfold in_order_loop.body at go
+      obtain ⟨_,e,go⟩ := bind_ok.mp go
+      cases same e
+      cases same go
+      exact ⟨_,rfl,by simp⟩
+    · intro i b r t ts here go
+      cases here
+      unfold in_order_loop.body at go
+      obtain ⟨_,e,go⟩ := bind_ok.mp go
+      cases same e
+      obtain ⟨_,_,go⟩ := bind_ok.mp go
+      obtain ⟨_,pushed,go⟩ := bind_ok.mp go
+      cases same go
+      refine .inr ⟨_,_,rfl,rfl,fun x rest => ?_⟩
+      rw [rest,push_vec pushed]
+      simp
+  rw [← all]
+  exact moved.map _
+
+theorem sort_perm {rows rows' : Slice Row} {ranks order wraps} (h : sort rows ranks order wraps = ok rows') : rows'.val.Perm rows.val := by
+  unfold sort at h
+  obtain ⟨b,_,h⟩ := bind_ok.mp h
+  split at h
+  · exact cached_perm rank_lawful h
+  · obtain ⟨_,_,h⟩ := bind_ok.mp h
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    obtain ⟨_,_,h⟩ := bind_ok.mp h
+    exact cached_perm (pair_lawful bool_lawful rank_lawful) h
 
 end WasmExportOrder
