@@ -99,6 +99,8 @@ structure Link where
   strict : HashSet String
   /-- For each piece the optimization hints about instructions in it, by their offsets. -/
   hints : Array (List (Nat × List Nat))
+  /-- Functions that can share an address with others, since nobody can tell. -/
+  unseen : HashSet Nat
   deriving Inhabited
 
 /-- Share out the hints of all files among the pieces. A linker cannot use one about several pieces. -/
@@ -115,9 +117,51 @@ def hintsOf (j : Job) (pieces : Pieces) : Array (List (Nat × List Nat)) := Id.r
           out := out.modify i ((kind,offsets) :: ·)
   return out
 
+/-- A definition that the link may hide, since its compiler needs no address of its own for it: N_WEAK_DEF with N_WEAK_REF, from C++ templates
+and inline functions. Swift promises an address of its own only to functions that Objective-C calls. -/
+def _root_.MachoLink.Symbol.anonymous (s : Symbol) : Bool :=
+  s.desc &&& 0xc0 == 0xc0 && !s.hidden || s.name.startsWith "_$s" && !s.name.endsWith "To"
+
+/-- Functions that other images do not see, and whose address nothing takes but calls. Linkers for macOS make one of several that do
+the same. -/
+def unseenOf (j : Job) (pieces : Pieces) : HashSet Nat := Id.run do
+  let r := j.resolved
+  -- Names of which some definition isn't anonymous.
+  let mut named : HashSet String := {}
+  let mut free : HashSet Nat := {}
+  let mut seen : HashSet Nat := {}
+  for f in r.files do
+    for s in f.symbols do
+      if let .inside _ := s.location then
+        if s.external && !s.anonymous then named := named.insert s.name
+  for f in r.files, file in [0:r.files.size] do
+    for s in f.symbols do
+      if let .inside k := s.location then
+        if let some (i,_) := pieces.locate r file k s.value then
+          if s.external && !named.contains s.name then free := free.insert i
+          if s.external && !s.hidden && s.desc &&& 0xc0 != 0xc0 then seen := seen.insert i
+  for p in pieces.all do
+    if let some file := p.file then
+      if p.isFrame || p.segment == "__DWARF" then continue
+      for q in p.fixups do
+        if ((Reloc.rule j.arch q.kind).map (·.reach)) = some .call then continue
+        let own := match q.target with
+          | .symbol k => match r.referent file k with
+            | .global name => named.contains name
+            | .own .. => true
+          | .section_ _ => false
+        for e in ends r.files[file]! q (p.address+q.offset) ((CoreLink.field p.data q.offset q.kind.width).toOption.getD 0) do
+          if let some (i,_) := pieces.reach r file e then
+            let label := match q.target with
+              | .symbol _ => false
+              | .section_ _ => true
+            if own || label && !free.contains i then seen := seen.insert i
+  return HashSet.ofList ((List.range pieces.all.size).filter fun i =>
+    pieces.all[i]!.flags &&& 0x80000400 != 0 && !seen.contains i)
+
 def Link.make (j : Job) : Result Link := do
   let pieces ← Pieces.make j.resolved
-  return ⟨j,pieces,j.strict,hintsOf j pieces⟩
+  return ⟨j,pieces,j.strict,hintsOf j pieces,unseenOf j pieces⟩
 
 /-- A definition that no other file can have as well: neither weak nor tentative. -/
 def _root_.MachoLink.Symbol.strong (s : Symbol) : Bool := s.claim.any fun c => !c.weak && c.common.isNone
@@ -593,14 +637,18 @@ structure Placed (sections : List OutputSection) (p : Piece) (a : Nat) : Prop wh
   inside : ∃ s ∈ sections, s.address ≤ a ∧ a+p.size ≤ s.address+s.size ∧ (s.segment,s.name) ∈ names p ∧
     (kindOf s.flags = kindOf p.flags ∨ p.size = 0) ∧ (p.flags &&& 0x80000400 ≠ 0 → s.code = true)
 
-/-- Whether two pieces may have bytes in common. -/
-def May (p q : Piece) (a c : Nat) : Prop := Apart a p.size c q.size ∨ constant p = true ∧ constant q = true
+/-- Whether a piece may have bytes in common with others: constants, and functions whose address nobody can tell. Each still has to be right. -/
+def shares (i : Nat) : Bool := constant l.pieces.all[i]! || l.unseen.contains i
+
+/-- Whether two pieces may be at these addresses. -/
+def May (i j a c : Nat) : Prop :=
+  Apart a l.pieces.all[i]!.size c l.pieces.all[j]!.size ∨ l.shares i = true ∧ l.shares j = true
 
 /-- **Addresses.** Exactly the kept pieces have one, in a section for them and apart from each other. -/
 structure Places (kept : Nat → Prop) (sections : List OutputSection) (im : Image) : Prop where
   all : ∀ i, (im.at i).isSome = true ↔ kept i
   placed : ∀ i a, im.at i = some a → Placed sections l.pieces.all[i]! a
-  apart : ∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j → May l.pieces.all[i]! l.pieces.all[j]! a c
+  apart : ∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j → l.May i j a c
 
 /-! ## Startup -/
 
@@ -752,7 +800,9 @@ structure Libraries (x : Seen) : Prop where
     (x.view.dependencies[k]?.any fun d => d.installName == y.library.installName) = true →
     let uses := x.view.imports.filter (·.2.1 == .library k)
     uses = [] ∨ (uses.all (·.2.2) = (x.view.dependencies[k]?.any (·.loading == .weak)))
-  order : (x.view.dependencies.toList.map fun d => l.job.linked.toList.findIdx (·.library.installName == d.installName)).Pairwise (· < ·)
+  /-- Nothing says how to order those that only objects ask for. -/
+  order : ((x.view.dependencies.toList.map fun d => l.job.linked.toList.findIdx (·.library.installName == d.installName)).filter
+    fun k => !(l.job.linked[k]?).any (·.implicit)).Pairwise (· < ·)
 
 /-! ## The whole file -/
 

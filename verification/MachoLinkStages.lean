@@ -39,7 +39,7 @@ structure Written (kept : Nat → Prop) (at_ : Nat → Option Nat) (b : ByteArra
 structure Laid (kept : Nat → Prop) (at_ : Nat → Option Nat) : Prop where
   all : ∀ i, (at_ i).isSome = true ↔ kept i
   aligned : ∀ i a, at_ i = some a → let p := l.pieces.all[i]!; a%max p.align 1 = p.start%max p.align 1
-  apart : ∀ i j a c, at_ i = some a → at_ j = some c → i ≠ j → May l.pieces.all[i]! l.pieces.all[j]! a c
+  apart : ∀ i j a c, at_ i = some a → at_ j = some c → i ≠ j → l.May i j a c
 
 /-- **The stages say exactly what the claim does.** -/
 theorem right_iff {b : ByteArray} :

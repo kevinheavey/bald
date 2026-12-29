@@ -78,17 +78,26 @@ variable (l : Link)
 def spans (im : Image) : List Span :=
   (List.range im.place.size).filterMap fun i => (im.at i).bind fun a =>
     let p := l.pieces.all[i]!
-    if p.size = 0 then none else some ⟨a,p.size,i,constant p⟩
+    if p.size = 0 then none else some ⟨a,p.size,i,l.shares i⟩
 
 theorem spans_mem {im : Image} {i a : Nat} (h : im.at i = some a) (big : l.pieces.all[i]!.size ≠ 0) :
-    (⟨a,l.pieces.all[i]!.size,i,constant l.pieces.all[i]!⟩ : Span) ∈ l.spans im := by
+    (⟨a,l.pieces.all[i]!.size,i,l.shares i⟩ : Span) ∈ l.spans im := by
   refine List.mem_filterMap.mpr ⟨i,List.mem_range.mpr ?_,by simp [h,big]⟩
   by_cases lt : i < im.place.size
   · exact lt
   · simp [Image.at,Array.getElem?_eq_none (Nat.le_of_not_lt lt)] at h
 
+/-- A piece, for messages. -/
+def show_ (i : Nat) : String :=
+  let p := l.pieces.all[i]!
+  let file := p.file.elim "common" fun f => ((l.files[f]?).elim "" (·.path))
+  let names := match p.file with
+    | some f => p.symbols.toList.filterMap fun k => (l.files[f]?).bind fun f => (f.symbols[k]?).map fun (s : Symbol) => s.name
+    | none => []
+  s!"{file}: {p.segment},{p.name}+{p.start} ({", ".intercalate (names.take 2)})"
+
 def checkApart (im : Image) : Result (PLift (∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j →
-    May l.pieces.all[i]! l.pieces.all[j]! a c)) :=
+    l.May i j a c)) :=
   let spans := l.spans im
   let sorted := spans.mergeSort fun s t => s.start ≤ t.start
   if h : sweep 0 0 sorted = true then .ok ⟨by
@@ -118,18 +127,9 @@ def checkApart (im : Image) : Result (PLift (∀ i j a c, im.at i = some a → i
       · exact .inl (.inr (.inr (.inr far)))
       · exact .inr ⟨y,x⟩⟩
   else .error <| ((sorted.zip (sorted.drop 1)).find? fun (s,t) => t.start < s.start+s.size && !(s.constant && t.constant)).elim
-    "pieces overlap" fun (s,t) => s!"pieces {s.piece} and {t.piece} overlap at {t.start}"
+    "pieces overlap" fun (s,t) => s!"{l.show_ s.piece} and {l.show_ t.piece} overlap at {t.start}"
 
 /-! ### Contents -/
-
-/-- A piece, for messages. -/
-def show_ (i : Nat) : String :=
-  let p := l.pieces.all[i]!
-  let file := p.file.elim "common" fun f => ((l.files[f]?).elim "" (·.path))
-  let names := match p.file with
-    | some f => p.symbols.toList.filterMap fun k => (l.files[f]?).bind fun f => (f.symbols[k]?).map fun (s : Symbol) => s.name
-    | none => []
-  s!"{file}: {p.segment},{p.name}+{p.start} ({", ".intercalate (names.take 2)})"
 
 /-- The addresses of pointers, by page. -/
 structure Buckets (ps : List Pointer) where

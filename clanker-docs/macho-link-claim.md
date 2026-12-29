@@ -20,12 +20,13 @@ kernel and the unwinder can read it ([`Facts`](macho-image-check.md) and [`Valid
 
 - Memory at each address holds the piece. Each relocated field holds what [its formula](macho-link-relocations.md) gives, as a number or as
   a pointer that dyld fills in. dyld changes nothing else there, and needs no name that nothing uses.
-- Everything that the program needs is in the image. Pieces overlap only if they are constants.
+- Everything that the program needs is in the image. Pieces overlap only if they are constants, or functions that
+  no other image sees and whose address nothing takes but calls (`unseen`).
 - Calls and loads go through any cell, stub or thunk that leads to the right symbol. A definition that dyld may replace by another image's is only used that way.
 - The program starts at its entry point. Initializers and terminators run once each, in order.
 - Other images find the names that the command says, and what these mean. dyld learns which definitions replace a library's weak ones.
 - The unwinder finds each function's record, personality function and exception table.
-- Libraries, run paths, platform, file type, stack size and signature are those that the command asks for.
+- Libraries, in the order of the command, run paths, platform, file type, stack size and signature are those that the command asks for.
 
 So a program that needs a name which nothing defines has no right image, and a linker that meets the claim refuses it.
 
@@ -33,7 +34,8 @@ So a program that needs a name which nothing defines has no right image, and a l
 
 - Order, padding, room for later edits, and anything that no piece accounts for.
 - Pieces that nothing needs. Without `-dead_strip` all have to stay, apart from constants and definitions that lost to another.
-- Whether equal constants are merged, and initializers are pointers or `__init_offsets`.
+- The order of libraries that only objects ask for (`LC_LINKER_OPTION`). Bald and LLD sort them.
+- Whether equal constants are merged, and equal functions as Apple's linker does it (`-deduplicate`), and initializers are pointers or `__init_offsets`.
 - Which [optimization hints](#optimization-hints) are used. A group of arm64 instructions may differ from what its relocations say if it has the same effect.
   The compiler promises with the hint that nothing else uses the registers in between.
 - Unwind programs may end in more `DW_CFA_nop`.
@@ -80,6 +82,11 @@ The fixes:
 - Bald: an archive member that is loaded for its data under a tentative name came before those that it needs, unlike any other member, and so did its initializers.
 - The Lean linker: with `-undefined dynamic_lookup`, a pattern of `-exported_symbol` counted as a name, and exporting a name of no library was an error.
 - The Lean linker: a name on the command line now counts as needed, even if all files can do without it. Bald and LLD already did that.
+
+### Open
+
+Bald runs initializers in an order that no other linker has if an archive member is loaded for its data under a tentative name, and then loads others itself: that
+member comes before those that it needs. The claim refuses this. Random link 21096 shows it.
 
 ### Where LLD differs
 

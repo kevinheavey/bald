@@ -255,12 +255,36 @@ def damage(work):
             print(f"{arch} {minimum} {name}: {last}")
 
 
+FUNCTIONS = "".join(f"__attribute__((noinline{more})) {kind} int {name}(int x) {{ __asm__(\"\"); return x * 7 + 3; }}\n" for kind, name, more in (
+    ("static", "one", ""), ("static", "two", ""), ("", "three", ',visibility("hidden")'), ("", "four", ""), ("", "five", "")))
+
+
+def folding(work):
+    """Functions that do the same may share an address if nobody can tell, and otherwise not."""
+    for arch in "arm64", "x86_64":
+        for compared in False, True:
+            where = work / f"fold-{arch}-{compared}"
+            where.mkdir()
+            (where / "main.c").write_text(FUNCTIONS + (
+                "int (*volatile p)(int) = one;\n" if compared else "int (*volatile p)(int);\n") +
+                f"int main(int n, char **v) {{ return one(n) + two(n) + three(n) + four(n) + five(n){' + (two == p)' * compared}; }}")
+            must("clang", f"--target={arch}-apple-macos13.0", "-O1", "-c", "main.c", cwd=where)
+            args = ["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "main.o", "-lSystem", "-o", "out"]
+            for more, why in (["-O2"], "^right"), (["--icf=all"], "_three.*_four.* overlap"):
+                must(LINKERS["bald"], *args, *more, cwd=where)
+                addresses = len({line.split()[0] for line in must("llvm-nm", "out", cwd=where).splitlines()
+                                 if re.search("_(one|two|three|four|five)$", line)})
+                if not re.search(why, found := verdict("out", args, where)) or (addresses < 5) == (compared and more == ["-O2"]):
+                    ERRORS.append(f"{arch}, functions compared: {compared}, {more}: {addresses} addresses, {found}")
+
+
 def main():
     count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(os.environ.get("KEEP", directory))
         (Path(directory) / "damage").mkdir()
         damage(Path(directory) / "damage")
+        folding(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")
