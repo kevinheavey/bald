@@ -1,58 +1,20 @@
 import WasmCustoms
 import Straight
 import WasmLinkJoins
-import WasmLinkUtf8
+import WasmCustomNames
 
 /-! How Bald makes one custom section of those of the inputs with one name. `place` says where each part goes, before any of them is
 filled in, and `join` appends it there. Both agree with `Link.joins`, where the claim expects the parts. -/
 set_option linter.unusedSimpArgs false
 
-open Aeneas Aeneas.Std Result bald_wasm_customs WasmLink.Meaning
+open Aeneas Aeneas.Std Result bald_wasm_customs WasmLink.Meaning WasmCustomNames
 namespace WasmCustomParts
 
 abbrev Section := bald_wasm_binary.binary.Custom
 abbrev Buffer := alloc.vec.Vec Std.U8
 abbrev Piece := alloc.borrow.Cow (Slice Std.U8) Buffer
 
-/-- A name of Bald's, as the claim has it: with a character for each byte. -/
-def Named (n : String) (label : Str) : Prop := n = CoreLink.spell label.utf8
-
-/-- Rust's strings are valid UTF-8, so the names that the module gets are as well. -/
-theorem Named.valid {n : String} {label : Str} (h : Named n label) (valid : label.utf8.IsValidUTF8) : WasmLink.utf8 (CoreLink.letters n) = true :=
-  h ▸ WasmLink.utf8_valid valid
-
-private theorem literal_utf8 (s : String) (h) : (toStr s h).utf8 = s.toByteArray := by
-  apply ByteArray.ext
-  apply Array.ext'
-  have back : ∀ x : UInt8, UInt8.ofNat (⟨x.toBitVec⟩ : Std.U8).val = x := fun x => UInt8.ofNat_toNat
-  simp only [Str.utf8,toStr,Slice.from_val,List.map_map,Function.comp_def,ByteArray.toList_eq_data]
-  refine (List.map_congr_left fun x _ => ?_).trans (List.map_id _)
-  exact back x
-
-private theorem spell_inj {a b : ByteArray} (h : CoreLink.spell a = CoreLink.spell b) : a = b := by
-  have codes (x : ByteArray) : CoreLink.letters (CoreLink.spell x) = x.data.toList.map UInt8.toNat :=
-    CoreLink.letters_exact fun c m => by obtain ⟨y,_,rfl⟩ := List.mem_map.mp m; exact y.toNat_lt
-  have h := congrArg CoreLink.letters h
-  rw [codes,codes] at h
-  exact ByteArray.ext (Array.ext' ((List.map_inj_right fun _ _ => UInt8.toNat_inj.mp).mp h))
-
-theorem Named.same {n : String} {label : Str} (h : Named n label) : label = toStr "__llvm_covfun" ↔ n = "__llvm_covfun" := by
-  have plain : CoreLink.spell "__llvm_covfun".toByteArray = "__llvm_covfun" := by decide +kernel
-  constructor
-  · rintro rfl
-    rw [h,literal_utf8,plain]
-  · intro k
-    have same : label.utf8 = (toStr "__llvm_covfun").utf8 := by
-      rw [literal_utf8]
-      exact spell_inj (h.symm.trans (k.trans plain.symm))
-    have same : (label.val.map fun b : Std.U8 => b.val.toUInt8) = (toStr "__llvm_covfun").val.map fun b => b.val.toUInt8 :=
-      congrArg (fun b : ByteArray => b.data.toList) same
-    refine Slice.ext _ _ ((List.map_inj_right fun x y e => ?_).mp same)
-    have e := congrArg UInt8.toNat e
-    have hx : x.val < 256 := x.bv.isLt
-    have hy : y.val < 256 := y.bv.isLt
-    simp at e
-    exact UScalar.eq_of_val_eq (by omega)
+private theorem covfun : CoreLink.spell "__llvm_covfun".toByteArray = "__llvm_covfun" := by decide +kernel
 
 /-- The end of a part, if it fits in 32 bits. -/
 private theorem ends (start : Std.U32) (len : Std.Usize) : ∃ r, core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from len = ok r ∧
@@ -114,7 +76,7 @@ theorem place_exact {n : String} {label : Str} (named : Named n label) (size : S
         exact ⟨some start,e,by simp [core.result.Result.ok,core.option.Try.branch,lift,h],rfl,is⟩
   unfold parts.place
   by_cases special : label = toStr "__llvm_covfun"
-  · have special' := named.same.mp special
+  · have special' := (named.is covfun).mp special
     simp only [core.str.traits.PartialEqStr.eq,special,decide_true,bind_ok,ite_true,lift]
     have round : UScalar.roundUp size.val (8#u32 : Std.U32).val = partStart n size.val := by
       simp [UScalar.roundUp,partStart,special',Nat.mul_comm]
@@ -136,7 +98,7 @@ theorem place_exact {n : String} {label : Str} (named : Named n label) (size : S
       cases r with
       | none => rw [← at_]; exact is
       | some r => obtain ⟨rfl,is⟩ := is; exact ⟨at_,is⟩
-  · have plain : partStart n size.val = size.val := ite_eq_right fun k => special (named.same.mpr k)
+  · have plain : partStart n size.val = size.val := ite_eq_right fun k => special ((named.is covfun).mpr k)
     simp only [core.str.traits.PartialEqStr.eq,special,decide_false,bind_ok,Bool.false_eq_true,ite_false]
     obtain ⟨r,size',run,is⟩ := after size
     refine ⟨r,size',run,?_⟩

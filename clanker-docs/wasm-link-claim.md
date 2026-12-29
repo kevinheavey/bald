@@ -175,7 +175,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies. `bald_wasm_image_data::join` and `bald_wasm_segments` place data | **[Both stages, given the numbers](#balds-functions)**. [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers). [Exports are those of the claim](../verification/aeneas/WasmExportClaim.lean), if Bald's tables mean what they should, and [the linker's globals](../verification/aeneas/WasmGlobalsOwn.lean) have the values that layout gives. Not the choice of imports, tables and tags |
 | Startup | `bald_wasm_linker_code`, `bald_wasm_runtime`, `bald_wasm_image` | [Which constructors run, and in what order](../verification/aeneas/WasmLinkerOrder.lean), [the code that calls them, and that of wrapped commands](../verification/aeneas/WasmLinkerBodies.lean), [the code that fills shared memory and sets up threads](../verification/aeneas/WasmRuntimeCode.lean), [the relocator](../verification/aeneas/WasmRuntimeLoad.lean), what [these](../verification/WasmLinkPrepareBoot.lean) [do](../verification/WasmLinkPrepareLoad.lean), and [that they are valid](../verification/aeneas/WasmRuntimeValid.lean) |
-| Custom sections | `bald_wasm_customs`, `Patcher::custom_fields` in `bald_wasm_patch`, `bald_wasm_finish::finish::finish` | [Where each file's part lies, and that the parts keep their bytes](../verification/aeneas/WasmCustomParts.lean). Not their fields |
+| Custom sections | `bald_wasm_customs`, `Patcher::custom_fields` in `bald_wasm_patch`, `bald_wasm_finish::finish::finish` | [Where each file's part lies, and that the parts keep their bytes](../verification/aeneas/WasmCustomParts.lean), and [what their fields hold](#balds-functions). Not that the module gets one section for each name |
 | Encoding | `bald_wasm_finish::finish::finish`, `bald_wasm_room::reserve` | [Section frames](../verification/aeneas/WasmBytes.lean). [Room for edits](../verification/aeneas/RoomReserve.lean) keeps the module and `Located` |
 
 **Fields of code and data.** [WasmLinkRecords](../verification/WasmLinkRecords.lean) cuts these two stages again, so that the numbers and their use can be proved apart:
@@ -196,6 +196,14 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
   error where that is nothing. `body_ok` and `data_ok` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean) prove that `in_place` and
   `patch_data` make the contents that the claim wants, if the tables fit.
 - `Records.Fits.contents` proves the rest: if the tables fit, a body or segment with these numbers written over its fields has the contents that `Code` and `Data` want.
+
+**Fields of custom sections.** A custom section can mention what is not in the module. [WasmLinkMentions](../verification/WasmLinkMentions.lean) treats its fields in the same way:
+
+- `Mentions` has the tables that only these sections need. `Records.mention` is the number for one field, and `Records.Tells` says what each table has to mean.
+- `patch_ok` in [WasmPatchMention](../verification/aeneas/WasmPatchMention.lean) proves that a section that `CustomSections::patch` filled in is `Joined`, which is what stage
+  `Customs` asks of it. It assumes that the number that the claim asks for fits the field, as the Lean linker checks. Debug information is left out, as in the claim.
+- With a dump of the tables, all conditions of `Tells` held on 2026-12-29 for the 36 links with such fields that `wasm_link_claim.py` makes. Some have debug
+  information under other names. Without garbage collection, the checker finds no variable that only these fields name, so those links are not among them.
 
 **Where bodies go.** `code_placed` in [WasmCodePlaced](../verification/aeneas/WasmCodePlaced.lean) proves stage `Code` for each function, given its number:
 

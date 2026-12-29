@@ -110,13 +110,13 @@ compare it with `rule` for all 28 types.
 - `value_ok`: the function offsets that an incremental link patches in data have the
   range and bytes of FUNCTION_OFFSET_I32 and FUNCTION_OFFSET_I64.
 - `value_ok`, `body_ok` and `data_ok` of `bald-wasm-patch`: the number of every other field comes from the right table, and a whole body or segment is
-  filled in as [the claim about links](wasm-link-claim.md#balds-functions) asks.
+  filled in as [the claim about links](wasm-link-claim.md#balds-functions) asks. `patch_ok` proves the same of custom sections other than debug information.
 
 These parts have no proof yet:
 
 | Function | Reason |
 | --- | --- |
-| `Patcher::offset`, `custom_fields` and `tls_relative_debug` (`bald-wasm-patch`) | Function and section offsets, and debug information. The claim about whole links leaves them out, or asks nothing of them. The bytes come from the proved `address`, `slot` and `store` |
+| `Patcher::offset` and `debug_fields` (`bald-wasm-patch`) | Function and section offsets in code and data, and debug information. The claim about whole links leaves them out, or asks nothing of them. The bytes come from the proved `address`, `slot` and `store` |
 | `rewrite_code` (`bald-wasm-segments`) | Bodies with `memory.init` and the like, whose indices of segments may change their length |
 | `Patcher::patch` (`bald-wasm-partial-patch`, for `-r`) | Hash maps. The bytes come from the proved `write` |
 | `parse_relocations`, `decode_relocations` (`bald-wasm-input-relocs`) | Aeneas cannot join the contexts of the loop that resets chunk ranges through chained iterators ("Could not match the contexts"). They read input and write nothing |

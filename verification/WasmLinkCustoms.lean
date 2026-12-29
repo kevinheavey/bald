@@ -73,6 +73,9 @@ structure Positions where
   /-- `partStarts` of the joined sections. -/
   parts : Std.HashMap (Nat × Nat) Nat
 
+/-- Whether symbol `s`, which means `t`, is a thread-local variable. -/
+def Thing.isThreadLocal (t : Thing) (s : Symbol) : Bool := (t matches .data ..) && s.flags &&& 0x100 ≠ 0
+
 /-- What a field of a custom section stands for. A thing without a number is
 not in the output. -/
 def Positions.request (p : Positions) (l : Link) (im : Image) (f : Nat) (section_ : String) (fx : Fixup) :
@@ -92,20 +95,21 @@ def Positions.request (p : Positions) (l : Link) (im : Image) (f : Nat) (section
   match l.referent f i with
   | .ok (.number a) => return {q with meaning.address := a}
   | .ok (.thing t offset) =>
-    match t, im.at t with
-    | _, none => return gone
-    | .data .., some n =>
-      return {q with
+    match im.at t with
+    | none => return gone
+    | some n =>
+    if s.kind = .data then
+      -- Nobody knows the address of another module's variable yet.
+      return if t.isLoaderAddress then {q with addend := 0} else {q with
         meaning.address := n+offset, meaning.threadBase := im.threadBase
-        threadLocal := (l.symbol? (f, i)).any (·.flags &&& 0x100 ≠ 0)}
-    | _, some n =>
-      return if (rule fx.kind).any (·.value = .position) then
-          match if n < p.imported then none else p.bodies[n-p.imported]? with
-          | some at_ => {q with meaning.position := at_}
-          | none => gone
-        else
-          -- A mention gives no function a table entry, but it may have one.
-          {q with meaning.index := n, meaning.address := n, meaning.slot := (im.at (.slot t)).getD 0, meaning.tableBase := im.tableBase}
+        threadLocal := t.isThreadLocal s}
+    else if (rule fx.kind).any (·.value = .position) then
+      return match if n < p.imported then none else p.bodies[n-p.imported]? with
+        | some at_ => {q with meaning.position := at_}
+        | none => gone
+    else
+      -- A mention gives no function a table entry, but it may have one.
+      return {q with meaning.index := n, meaning.slot := (im.at (.slot t)).getD 0, meaning.tableBase := im.tableBase}
   -- Dead code may mention what nothing defines.
   | _ => return gone
 

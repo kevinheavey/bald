@@ -3498,7 +3498,7 @@ is left: `archive_resolve::run`. What it passes describes the files, and it ends
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved, given the numbers. Next, `Known` from the shared records | Medium |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. The writers are proved, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
-| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid | Medium |
+| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid. So are the places and fields of custom sections | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
 A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
@@ -3687,7 +3687,7 @@ In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segme
 - All these functions are valid WebAssembly (`init_memory_valid` and four more), if the numbers in them name globals and segments of the right types.
 
 In [bald-wasm-customs](../crates/bald-wasm-customs/src/parts.rs), `place` gives each part of a custom section the place that the claim's `Link.joins` gives it, and `join`
-puts the parts there with zeros between them (`parts_exact`).
+puts the parts there with zeros between them (`parts_exact`). `Patcher::custom_fields` fills in their fields as the claim asks, given the numbers (`patch_ok`).
 
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
@@ -3697,7 +3697,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
 2. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
 3. The linker's own names.
-4. The fields of custom sections: what `Patcher::custom_fields` stores is what `Positions.request` asks for (`Joined`). Then that their names are UTF-8.
+4. That `image::emit` makes one custom section for each name, of all its parts, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

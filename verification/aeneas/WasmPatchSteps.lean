@@ -620,15 +620,15 @@ theorem range_ok {k : Std.U8} {f role} {wide : Bool} {limit w : Std.U64} {n : St
            omega)
   · cases e
 
-/-- Addresses. -/
-theorem address_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Key} {n w : Std.U64} {d : Option Std.Usize} {f role} {wide : Bool}
+/-- Addresses. In custom sections (`debug`) a thread-local variable has one, like any other. -/
+theorem address_any {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Key} {n w : Std.U64} {d : Option Std.Usize} {f role} {wide debug : Bool}
     (known : field? r.kind.val = some (f, role)) (mem : role ∈ [.address, .fromBase, .fromThread, .fromHere])
-    (top : WasmField.Limit wide p.address_limit) (h : Patcher.address p oi r t n d false = ok (.Ok w)) :
+    (top : WasmField.Limit wide p.address_limit) (h : Patcher.address p oi r t n d debug = ok (.Ok w)) :
     let R := records p object
     let s := R.symbol (row t)
     ∃ m, (if s.missing then some (n.val : Int)
-      else if role = .fromThread ∧ R.threads = true ∧ s.placed = true ∧ s.threadLocal = false then none
-      else (R.base role oi.val (d.map (·.val)) r.offset.val s.threadLocal).bind fun base =>
+      else if role = .fromThread ∧ R.threads = true ∧ s.placed = true ∧ s.threadLocal = false ∧ debug = false then none
+      else (R.base role oi.val (d.map (·.val)) r.offset.val (s.threadLocal && !debug)).bind fun base =>
         if R.inRange f role (n.val+r.addend.val-base) then some (n.val+r.addend.val-base) else none) = some m ∧ Low w m := by
   intro R s
   have small : ∀ x : Std.U64, x.val < 2^64 := fun x => x.hBounds
@@ -645,8 +645,8 @@ theorem address_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Key
   rw [ite_eq_right x]
   obtain ⟨g, hg, h1⟩ := bind_ok_ex h1
   obtain ⟨out, hout, h2⟩ := bind_ok_ex h1
-  have quiet : out = false → ¬(role = .fromThread ∧ R.threads = true ∧ b = true ∧ c = false) := by
-    rintro rfl ⟨rt, threads, rfl, rfl⟩
+  have quiet : out = false → ¬(role = .fromThread ∧ R.threads = true ∧ b = true ∧ c = false ∧ debug = false) := by
+    rintro rfl ⟨rt, threads, rfl, rfl, rfl⟩
     have : g = true := by
       generalize r.kind = k at hg thread
       have : g = decide (k.val ∈ [21, 25]) := by types hg
@@ -669,7 +669,7 @@ theorem address_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Key
   cases lift_inj hai
   obtain ⟨sum, hsum, h3⟩ := bind_ok_ex h2
   obtain ⟨tls, htls, h4⟩ := bind_ok_ex h3
-  have : tls = c := by cases c <;> (cases ok_inj htls; simp)
+  have : tls = (c && !debug) := by cases c <;> cases debug <;> (cases ok_inj htls; simp)
   subst this
   obtain ⟨q, hq, h5⟩ := bind_ok_ex h4
   cases q with
@@ -691,6 +691,17 @@ theorem address_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Key
   refine ⟨_, ?_, low⟩
   rw [show R.base _ _ _ _ _ = _ from hb]
   simp only [Option.bind_some, inside, ite_true]
+
+theorem address_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {t : Key} {n w : Std.U64} {d : Option Std.Usize} {f role} {wide : Bool}
+    (known : field? r.kind.val = some (f, role)) (mem : role ∈ [.address, .fromBase, .fromThread, .fromHere])
+    (top : WasmField.Limit wide p.address_limit) (h : Patcher.address p oi r t n d false = ok (.Ok w)) :
+    let R := records p object
+    let s := R.symbol (row t)
+    ∃ m, (if s.missing then some (n.val : Int)
+      else if role = .fromThread ∧ R.threads = true ∧ s.placed = true ∧ s.threadLocal = false then none
+      else (R.base role oi.val (d.map (·.val)) r.offset.val s.threadLocal).bind fun base =>
+        if R.inRange f role (n.val+r.addend.val-base) then some (n.val+r.addend.val-base) else none) = some m ∧ Low w m := by
+  simpa only [Bool.not_false, Bool.and_true, and_true] using address_any (object := object) known mem top h
 
 #print axioms slot_ok
 #print axioms reachable_ok

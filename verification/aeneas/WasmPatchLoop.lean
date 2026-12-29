@@ -126,6 +126,48 @@ theorem passes {α : Type} (e : anyhow.Error) :
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual α (core.convert.FromSame anyhow.Error) (.Err e) = ok (.Err e) := by
   simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame]
 
+/-- What `store` leaves in the slice around the field. -/
+theorem stored_ok {r : Reloc} {rule : WasmLink.Rule} {s sub sub' : Slice Std.U8} {put_ : Slice Std.U8 → Slice Std.U8} {v : Std.U64} {n : Int} {w b : Std.Usize}
+    (kr : WasmLink.rule r.kind.val = some rule) (low : Low v n) (small : r.kind.val = 6 → n % 2^32 < 2^31)
+    (hw : bald_wasm_object.object.Reloc.width r = ok w) (hb : r.offset + w = ok b ∨ lift (Std.Usize.wrapping_add r.offset w) = ok b)
+    (hi : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) s ⟨r.offset, b⟩ = ok (sub, put_))
+    {e} (hs : bald_wasm_object.object.Reloc.store r sub v = ok (e, sub')) :
+    WasmField.bytes (put_ sub').val = put (WasmField.bytes s.val) r.offset.val (rule.field.encode n) := by
+  obtain ⟨_, w', ke, kw, wide_⟩ := width_ok kr
+  have : w = w' := by
+    unfold bald_wasm_object.object.Reloc.width bald_wasm_object.object.Reloc.encoding at hw
+    rw [ke] at hw
+    simp only [bind_ok] at hw
+    rw [kw] at hw
+    exact (ok_inj hw).symm
+  subst this
+  obtain ⟨le, inside, len, over_⟩ := over hi
+  have wb : b.val = r.offset.val+w.val := by
+    have ten : w.val ≤ 10 := by
+      rw [wide_]; unfold WasmLink.Field.width; split <;> omega
+    rcases hb with hb | hb
+    · have := UScalar.add_equiv r.offset w
+      rw [hb] at this
+      simp only [Result.match.ok] at this
+      exact this.2.1
+    · have := lift_inj hb
+      have value : b.val = (r.offset.val+w.val) % 2^UScalarTy.Usize.numBits := by
+        rw [this]; exact BitVec.toNat_add _ _
+      have := r.offset.hBounds
+      have := w.hBounds
+      rw [value] at le ⊢
+      by_cases fits : r.offset.val+w.val < 2^UScalarTy.Usize.numBits
+      · exact Nat.mod_eq_of_lt fits
+      · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at le
+        omega
+  have new := written kr (by rw [len, wb, ← wide_]; omega) low small hs
+  have size : sub'.val.length = b.val-r.offset.val := by
+    have := congrArg List.length new
+    rw [WasmLink.encode_length] at this
+    simp only [WasmField.bytes, List.length_map] at this
+    rw [this, wb, ← wide_]; omega
+  rw [over_ sub' size, new]
+
 /-- One round. -/
 theorem round {oi : Std.Usize} {d : Option Std.Usize} {code} {back} {s : Slice Std.U8} {offs} {it} {x}
     (known : ∀ r ∈ left it, (field? r.kind.val).isSome = true)
@@ -208,33 +250,6 @@ theorem loop_ok {oi : Std.Usize} {d : Option Std.Usize} {code} {back} {wide_ : B
         unfold field? at kf
         split at kf <;> cases kf <;> exact ⟨_, rfl⟩
       obtain ⟨n, field, low⟩ := value_ok (object := object) kf top hv
-      obtain ⟨_, w', ke, kw, wide_⟩ := width_ok kr
-      have : w = w' := by
-        unfold bald_wasm_object.object.Reloc.width bald_wasm_object.object.Reloc.encoding at hw
-        rw [ke] at hw
-        simp only [bind_ok] at hw
-        rw [kw] at hw
-        exact (ok_inj hw).symm
-      subst this
-      obtain ⟨le, inside, len, over_⟩ := over hi
-      have wb : b.val = r.offset.val+w.val := by
-        have ten : w.val ≤ 10 := by
-          rw [wide_]; unfold WasmLink.Field.width; split <;> omega
-        rcases hb with hb | hb
-        · have := UScalar.add_equiv r.offset w
-          rw [hb] at this
-          simp only [Result.match.ok] at this
-          exact this.2.1
-        · have := lift_inj hb
-          have value : b.val = (r.offset.val+w.val) % 2^UScalarTy.Usize.numBits := by
-            rw [this]; exact BitVec.toNat_add _ _
-          have := r.offset.hBounds
-          have := w.hBounds
-          rw [value] at le ⊢
-          by_cases fits : r.offset.val+w.val < 2^UScalarTy.Usize.numBits
-          · exact Nat.mod_eq_of_lt fits
-          · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at le
-            omega
       have small : r.kind.val = 6 → n % 2^32 < 2^31 := by
         intro six
         unfold Records.field at field
@@ -248,18 +263,13 @@ theorem loop_ok {oi : Std.Usize} {d : Option Std.Usize} {code} {back} {wide_ : B
           show (t : Int) % 2^32 < 2^31
           omega
         · cases field
-      have new := written kr (by rw [len, wb, ← wide_]; omega) low small hs
-      have size : sub'.val.length = b.val-r.offset.val := by
-        have := congrArg List.length new
-        rw [WasmLink.encode_length] at this
-        simp only [WasmField.bytes, List.length_map] at this
-        rw [this, wb, ← wide_]; omega
+      have new := stored_ok kr low small hw hb hi hs
       refine ⟨offs_, (fixup r, n) :: filled, by simp [names], ?_, ?_⟩
       · intro x hx
         rcases List.mem_cons.mp hx with rfl | hx
         · exact field
         · exact values x hx
-      · rw [done, over_ sub' size, new]
+      · rw [done, new]
         simp [putAll, fixup, kr]
 
 /-- What a relocation list means: the fields in order, as the Lean linker reads them. -/

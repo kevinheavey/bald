@@ -90,6 +90,10 @@ PatchImport	wasm-patch	src/lib.rs	matches!(kind, 7 | 13 | 20)	matches!(kind, 1 |
 PatchStore	wasm-patch	src/lib.rs	let value = if matches!(r.kind, 8 | 9 | 22) {	let value = if matches!(r.kind, 8 | 9 | 21 | 22) {	some (some [1, 131, 128, 128, 128, 0, 1, 134, 128, 128, 128, 0, 1, 137, 128, 128, 128, 0, 1, 132, 128, 128, 128, 0, 1, 128, 128, 128, 128, 0, 1])	some none	WasmPatchLoop	fields_ok
 PatchBody	wasm-patch	src/lib.rs	self.chunk, None, code_offsets	self.chunk, Some(0), code_offsets	some none	some (some [1, 1, 1, 1, 1, 1, 1, 1, 252, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])	WasmPatchContents	body_ok
 PatchData	wasm-patch	src/lib.rs	chunk, Some(di), code_offsets	chunk, None, code_offsets	some (some [252, 3, 0, 0, 5, 0, 0, 0, 252, 255, 255, 255, 7])	some none	WasmPatchContents	data_ok
+PatchMention	wasm-patch	src/lib.rs	None if debug => 0,	None if debug => 1,	[some 18446744073709551615, some 0, some 0, some 77]	[some 18446744073709551615, some 0, some 1, some 77]	WasmPatchMention	slot_any
+PatchBlock	wasm-patch	src/lib.rs	value.wrapping_sub(self.tls_base)	value	some 6	some 1046	WasmPatchMention	mentioned_ok
+PatchEmitted	wasm-patch	src/lib.rs	None => match self.emitted_value(target) {	None => match self.emitted_value((oi, 0)) {	some 3001	some 18446744073709551615	WasmPatchMention	mentioned_ok
+PatchGone	wasm-patch	src/lib.rs	|| name.starts_with("llvm.func_attr.")	|| name.starts_with("llvm.attr.")	some true	some false	WasmPatchMention	tombstone_ok
 NoLocals	wasm-linker-code	src/lib.rs	let mut body = vec![0];	let mut body = vec![1];	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [1, 16, 3, 26, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 FirstCalled	wasm-linker-code	src/lib.rs	in calls {	in &calls[1..] {	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 CallOpcode	wasm-linker-code	src/lib.rs	body.push(0x10);	body.push(0x12);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 18, 3, 26, 26, 18, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads

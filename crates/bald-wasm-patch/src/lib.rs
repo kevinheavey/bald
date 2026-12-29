@@ -2,9 +2,8 @@
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_input_archive::display_name as member;
-use bald_wasm_compress::compress::locations::Locations;
-use bald_wasm_object::object::{Chunk, Reloc, RelocIndex};
-use bald_wasm_reloc_field::RelocEncoding;
+use bald_wasm_compress::compress::locations::{Locations, View};
+use bald_wasm_object::object::{Chunk, Reloc, RelocIndex, Symbol};
 type Ref = (usize, usize);
 #[cold]
 fn undefined_tls(kind: u8) -> anyhow::Error {
@@ -511,8 +510,8 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             )
         )
     }
-    /// Fill in the fields of a custom section, where debug info may name
-    /// functions and data that are not in the output.
+    /// Fill in the fields of a custom section, which may name functions and data
+    /// that are not in the output.
     fn custom_fields(
         &self,
         oi: usize,
@@ -521,7 +520,102 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         code_offsets: &Locations,
         bytes: &mut [u8],
     ) -> Result<()> {
-        let (tombstone, debug) = (tombstone(name), describes_own_code(name));
+        if describes_own_code(name) {
+            self.debug_fields(oi, c, name, code_offsets, bytes)
+        } else {
+            self.mentions(oi, c, tombstone(name), code_offsets, bytes)
+        }
+    }
+    /// Fill in the fields of a custom section that is no debug information.
+    fn mentions(
+        &self,
+        oi: usize,
+        c: &Chunk<'_>,
+        tombstone: Tombstone,
+        code_offsets: &Locations,
+        bytes: &mut [u8],
+    ) -> Result<()> {
+        for r in self.inputs.objects()[oi].relocs(c) {
+            let value = self.mention(oi, &r, tombstone, code_offsets)?;
+            r.store(&mut bytes[r.offset..r.offset + r.width()], value)?;
+        }
+        Ok(())
+    }
+    fn mention(&self, oi: usize, r: &Reloc, tombstone: Tombstone, code_offsets: &Locations) -> Result<u64> {
+        let index = match r.target() {
+            RelocIndex::Type(index) => return Ok(u64::from(self.inputs.rows()[oi][index.0 as usize])),
+            RelocIndex::Symbol(index) => index.0 as usize,
+        };
+        let target = self.resolve((oi, index));
+        let value = match r.kind {
+            8 | 22 => match self.body(target, code_offsets) {
+                Some(body) => Some(body.relocation_address(r.addend)?),
+                None => None,
+            },
+            9 => self.section_offset(oi, r),
+            _ => self.mentioned(oi, r, target)?,
+        };
+        // Like wasm-ld, custom-section relocations against dead symbols get
+        // the section's tombstone, or their addend when it has none.
+        Ok(value.unwrap_or_else(|| tombstone.value(r.addend as u64)))
+    }
+    /// Where the body of a function is, if the output has it.
+    #[inline]
+    fn body<'l>(&self, target: Ref, code_offsets: &'l Locations) -> Option<View<'l>> {
+        let object = &self.inputs.objects()[target.0];
+        let ci = object.symbols[target.1].index.checked_sub(object.imports.len() as u32)?;
+        code_offsets.get((target.0, ci as usize))
+    }
+    /// What a field of a custom section holds for a symbol, unless it is not in the
+    /// output. This is not about offsets in the code or in another section.
+    #[inline]
+    fn mentioned(&self, oi: usize, r: &Reloc, target: Ref) -> Result<Option<u64>> {
+        let symbol = &self.inputs.objects()[target.0].symbols[target.1];
+        if matches!(r.kind, 21 | 25) && symbol.undefined() {
+            return Err(undefined_tls(r.kind));
+        }
+        // As in wasm-ld, a symbol is live in a custom section when its
+        // function or segment is emitted, though nothing references it.
+        let value = match self.values.get(&target) {
+            Some(&value) => value,
+            None => match self.emitted_value(target) {
+                Some(value) => value,
+                None => return Ok(self.named_global(symbol)),
+            },
+        };
+        let value = self.adjusted(oi, r, target, value, None, true)?;
+        // A thread-local variable is located from the start of its block
+        // (wasm-ld's getVA).
+        let from_block = self.tls_debug
+            && matches!(r.kind, 3..=5 | 14..=16)
+            && symbol.kind == 1
+            && symbol.flags & 0x100 != 0
+            && !symbol.undefined();
+        Ok(Some(if from_block { value.wrapping_sub(self.tls_base) } else { value }))
+    }
+    /// A debug-only reference to one of the linker's globals (a frame base)
+    /// is not live, but names the global when the output has it for other
+    /// reasons. As in current wasm-ld, an absent one (an unused
+    /// `__stack_pointer`, or `__tls_base` without shared memory) gets the
+    /// tombstone.
+    #[cold]
+    fn named_global(&self, symbol: &Symbol<'_>) -> Option<u64> {
+        let named = symbol.kind == 2
+            && symbol.undefined()
+            && matches!(symbol.name, "__stack_pointer" | "__memory_base" | "__table_base" | "__tls_base");
+        if named { self.synthetic_global_indices.get(symbol.name).copied() } else { None }
+    }
+    /// Fill in the fields of debug information, which describes the file's own
+    /// code, also where another definition replaced it.
+    fn debug_fields(
+        &self,
+        oi: usize,
+        c: &Chunk<'_>,
+        name: &str,
+        code_offsets: &Locations,
+        bytes: &mut [u8],
+    ) -> Result<()> {
+        let tombstone = tombstone(name);
         // A function's length follows its address.
         let lengths = bald_wasm_incr_fingerprint::debug_lengths(name);
         let opts = self.opts;
@@ -534,37 +628,18 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             laid_out && bald_wasm_incr_fingerprint::padded(&objects[oi], opts.incremental)
         });
         for r in objects[oi].relocs(c) {
-            let index = match r.target() {
-                RelocIndex::Type(index) => {
-                    let value = u64::from(self.inputs.rows()[oi][index.0 as usize]);
-                    r.store(&mut bytes[r.offset..r.offset + r.width()], value)?;
-                    continue;
-                }
-                RelocIndex::Symbol(index) => index.0 as usize,
-            };
-            let own = (oi, index);
-            let mut dropped = false;
-            let target = match matches!(r.kind, 8 | 22) {
-                // Debug sections describe their own copy; other sections
-                // follow resolution, as in wasm-ld.
-                true => self.offset_target(own, debug).unwrap_or_else(|| {
-                    dropped = true;
-                    own
-                }),
-                false => self.resolve(own),
-            };
-            if matches!(r.kind, 21 | 25) && objects[target.0].symbols[target.1].undefined() {
-                return Err(undefined_tls(r.kind));
+            if !matches!(r.kind, 8 | 22) {
+                let value = self.mention(oi, &r, tombstone, code_offsets)?;
+                r.store(&mut bytes[r.offset..r.offset + r.width()], value)?;
+                continue;
             }
-            // `None` marks a symbol without an output value: a collected
-            // function or data symbol, or (for offsets) an imported function.
-            let value = if matches!(r.kind, 8 | 22) {
-                let obj = &objects[target.0];
-                let ci = obj.symbols[target.1].index.checked_sub(obj.imports.len() as u32);
-                let mut addend = r.addend;
-                let location = ci.filter(|_| !dropped).and_then(|ci| code_offsets.get((target.0, ci as usize)));
-                if let Some(ci) = ci.filter(|_| location.is_some() && target.0 == oi && *slots) {
-                    let len = obj.code[ci as usize].bytes.len();
+            let mut addend = r.addend;
+            let body = self.offset_target((oi, r.index()), true).and_then(|target| {
+                let body = self.body(target, code_offsets)?;
+                if target.0 == oi && *slots {
+                    let object = &objects[oi];
+                    let ci = object.symbols[target.1].index as usize - object.imports.len();
+                    let len = object.code[ci].bytes.len();
                     let span = bald_wasm_incr_fingerprint::slot(len as u64);
                     addend = bald_wasm_incr_fingerprint::debug_offset(addend, len, span);
                     let at = r.offset + r.width();
@@ -575,74 +650,13 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
                         bytes[at..at + 4].copy_from_slice(&length);
                     }
                 }
-                location.map(|location| location.relocation_address(addend)).transpose()?
-            } else if r.kind == 0 {
-                self.function_value(target)
-            } else if r.kind == 9 {
-                self.section_offset(oi, &r)
-            } else {
-                self.values.get(&target).copied()
-            };
-            // As in wasm-ld, a symbol is live in a custom section when its
-            // function or segment is emitted, though nothing references it.
-            let value = match value {
-                None if !dropped => self.emitted_value(target),
-                _ => value,
-            };
-            let value = match value {
-                Some(value) if matches!(r.kind, 8 | 9 | 22) => value,
-                Some(value) => self.adjusted(oi, &r, target, value, None, true)?,
-                // Like wasm-ld, custom-section relocations against dead
-                // symbols get the section's tombstone, or their addend when
-                // it has none. A debug-only reference to one of the linker's
-                // globals (a frame base) is not live, but names the global
-                // when the output has it for other reasons; as in current
-                // wasm-ld, an absent one (an unused __stack_pointer, or
-                // __tls_base without shared memory) gets the tombstone.
-                None => {
-                    let symbol = &objects[target.0].symbols[target.1];
-                    let named = symbol.kind == 2
-                        && symbol.undefined()
-                        && matches!(symbol.name, "__stack_pointer" | "__memory_base" | "__table_base" | "__tls_base");
-                    match named.then(|| self.synthetic_global_indices.get(symbol.name)).flatten() {
-                        Some(&index) => index,
-                        None => tombstone.value(r.addend as u64),
-                    }
-                }
+                Some(body)
+            });
+            let value = match body {
+                Some(body) => body.relocation_address(addend)?,
+                None => tombstone.value(r.addend as u64),
             };
             r.store(&mut bytes[r.offset..r.offset + r.width()], value)?;
-        }
-        if self.tls_debug {
-            self.tls_relative_debug(oi, c, bytes)?;
-        }
-        Ok(())
-    }
-    /// Debug info locates a TLS variable relative to __tls_base (wasm-ld's
-    /// getVA). Kept out of the main loop: only debug sections of outputs
-    /// with TLS data need it.
-    #[cold]
-    #[inline(never)]
-    fn tls_relative_debug(&self, oi: usize, c: &Chunk<'_>, bytes: &mut [u8]) -> Result<()> {
-        for r in self.inputs.objects()[oi].relocs(c) {
-            if !matches!(r.kind, 5 | 16) {
-                continue;
-            }
-            let t = self.resolve((oi, r.index()));
-            let symbol = &self.inputs.objects()[t.0].symbols[t.1];
-            if symbol.kind != 1
-                || symbol.flags & 0x100 == 0
-                || symbol.undefined()
-                || (self.values.get(&t).is_none() && self.emitted_value(t).is_none())
-            {
-                continue;
-            }
-            let field = &mut bytes[r.offset..r.offset + r.width()];
-            let value = if r.encoding() == RelocEncoding::Fixed32 {
-                u64::from(u32::from_le_bytes(field.try_into()?))
-            } else {
-                u64::from_le_bytes(field.try_into()?)
-            };
-            r.store(field, value.wrapping_sub(self.tls_base))?;
         }
         Ok(())
     }
