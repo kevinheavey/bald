@@ -3974,7 +3974,7 @@ puts code sections apart. The loop over a section's relocations leaves the bytes
 
 **Next:**
 
-1. `Item` for each relocation, from the proved lookups in Bald's tables. What an offset from a string reaches (`symbol_plus`) is still open.
+1. `Item` for each relocation, from the proved lookups in Bald's tables. `apply_covers` leads back to the claim's context.
 2. `MachoLinkBaldPlaces`: how placements, sections and slots are read as the claim's addresses, on top of the records of streams 150 and 141.
 3. Each stub, thunk and cell leads to its symbol.
 

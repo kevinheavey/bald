@@ -258,6 +258,36 @@ def MachoSlotName : Option Nat := observed do
   let c ← context 0#u32
   let a ← RelocContext.slot false c 0#u32 0#u32
   ok ((a.map (·.val)).getD 0)
+/-- Bytes of a section of strings from 0x100 on. -/
+def strings (start size : Std.U64) (offset : Std.U32) : bald_macho_input.MachoSection :=
+  { piece (toStr "__cstring") 2#u32 with addr := start, size, offset, input_section := 1#u32 }
+/-- `ab`, then `c` and `d` in one piece, and `e`. -/
+def cut : Result bald_macho_input.MachoObject := do
+  let called ← toStr "a.o" |> alloc.string.String.Insts.CoreConvertFromShared0Str.from
+  ok { MachoTargetCases.file called (strings 0x100#u64 3#u64 0#u32) with
+    data := Array.to_slice (Array.make 9#usize [97#u8,98#u8,0#u8,99#u8,0#u8,100#u8,0#u8,101#u8,0#u8])
+    sections := vec 3#usize (Array.make 3#usize [strings 0x100#u64 3#u64 0#u32,strings 0x103#u64 4#u64 3#u32,strings 0x107#u64 2#u64 7#u32])
+    symbols := vec 1#usize (Array.make 1#usize [⟨0#u32,0x0e#u8,1#u8,0#u16,0x100#u64⟩]) }
+def leads (own : Std.U32) (from_ target : Std.U64) : Option (Option Nat) := observed do
+  let x ← cut
+  let a ← bald_macho_reloc_target.liveness.other_string x own from_ target
+  ok (a.map (·.val))
+/-- The end of `ab`, where `c` starts. -/
+def MachoStringEnd := leads 0#u32 0x100#u64 0x103#u64
+/-- Two strings further on from `c`, in the next piece. -/
+def MachoStringRun := leads 1#u32 0x103#u64 0x107#u64
+/-- The end of the section. -/
+def MachoStringLast := leads 0#u32 0x100#u64 0x109#u64
+/-- The second byte of `e`, whose piece went to 0x4010. -/
+def MachoStringPlace : Option Nat := observed do
+  let x ← cut
+  let c ← context 0#u32
+  let c := { c with
+    objects := Array.to_slice (Array.make 1#usize [x])
+    placements := ⟨⟨Array.to_slice (Array.make 2#usize [0#usize,3#usize]),
+      vec 3#usize (Array.make 3#usize [some ⟨0#u32,0x20#u64⟩,some ⟨0#u32,0x40#u64⟩,some ⟨0#u32,0x10#u64⟩])⟩⟩ }
+  let a ← RelocContext.symbol_plus c 0#u32 (some 0#u32) 8#i64
+  ok ((a.map (·.val)).getD 0)
 /-- A field at 0x108, 4 bytes past the symbol. -/
 def MachoFieldDistance : Option Int := observed do
   let c ← context 0#u32

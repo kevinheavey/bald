@@ -370,7 +370,7 @@ modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], S
 [macho-reloc]
 roots = ["crate::apply_relocs_arm64", "crate::apply_relocs_x86_64"]
 opaque = ["crate::probe"]
-include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_known_addresses::_", "bald_macho_reloc_target::_", "bald_macho_reloc_field::_", "bald_macho_read::pairs::_", "bald_macho_core::Imports", "bald_macho_core::ImportRef", "bald_macho_core::import_ref_kind", "bald_macho_core::_::allocated", "bald_macho_core::is_tlvp_reloc", "bald_macho_core::Arch", "bald_macho_name_map::_", "bald_aarch64_encoding::_", "bald_macho_chain_encoding::decode_auth", "bald_macho_chain_encoding::Auth"]
+include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::section_bytes", "bald_macho_input::_::rewritten", "bald_macho_input::_::is_zerofill", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_known_addresses::_", "bald_macho_reloc_target::_", "bald_macho_reloc_field::_", "bald_macho_read::pairs::_", "bald_macho_core::Imports", "bald_macho_core::ImportRef", "bald_macho_core::import_ref_kind", "bald_macho_core::_::allocated", "bald_macho_core::is_tlvp_reloc", "bald_macho_core::Arch", "bald_macho_name_map::_", "bald_aarch64_encoding::_", "bald_macho_chain_encoding::decode_auth", "bald_macho_chain_encoding::Auth"]
 cases = "MachoRelocCases"
 
 [macho-reloc.modules]
@@ -403,10 +403,12 @@ MachoRelocSection = ["relocates"]
 MachoRelocEach = ["single_meets", "pair_meets"]
 MachoRelocKinds = ["arm_goes", "x64_goes"]
 MachoRelocTable = ["placed_is", "table_is"]
-MachoTargets = ["finals", "symbol_is", "own_is", "section_is", "start_is", "literal_is", "within_is", "ends_symbols"]
+MachoTargets = ["finals", "symbol_is", "own_is", "section_is", "start_is", "literal_is", "ends_symbols"]
+MachoRelocStrings = ["stays_is", "other_is"]
 MachoRelocSites = ["new_is"]
 MachoKnown = ["known_symbol", "known_section", "known_own"]
 MachoRelocLookups = ["symbol_law", "section_law"]
+MachoRelocApart = ["plus_is"]
 MachoRelocEnds = ["ends_law", "check_total"]
 MachoRelocThreads = ["threaded_is", "valid_is"]
 

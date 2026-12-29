@@ -69,6 +69,7 @@ and turns a refusal into its message.
 | [`new_is`](../verification/aeneas/MachoRelocSites.lean) | `Site::new` | Remembering the last symbol changes no answer |
 | [`known_symbol`, `known_section`, `known_own`](../verification/aeneas/MachoKnown.lean) | `KnownAddresses` | An address from the table is the one that `reloc_target` finds, if the table has the places of sections and names |
 | [`symbol_law`, `section_law`](../verification/aeneas/MachoRelocLookups.lean) | `Site` | What a relocation names has the address, stub and cells that Bald's tables have for it |
+| [`other_is`](../verification/aeneas/MachoRelocStrings.lean), [`plus_is`](../verification/aeneas/MachoRelocApart.lean) | `other_string`, `symbol_plus` | An offset from a symbol leads to another string exactly if it leaves the symbol's own string and a string of that section has the place, which then goes where that string went |
 | [`ends_law`](../verification/aeneas/MachoRelocEnds.lean) | `SectionLink::ends` | Both ends of a difference, and how far the field lies past the first |
 | [`valid_is`](../verification/aeneas/MachoRelocThreads.lean) | `validate_tlv` | A thread-local load without a cell needs a thread-local definition |
 | [`symbol_is`](../verification/aeneas/MachoTargets.lean) | `reloc_target` | A symbol's address is that of the definition that the reference's `home` finds, and Bald refuses a symbol without one |
@@ -92,26 +93,47 @@ Bald differs from the reference here, on purpose:
 
 - A GOT or thread-local load with an addend and no cell computes S + A, like LLD.
   The reference refuses it.
-- `l_str - . + n` can name a string by its distance from the field or from the
-  symbol before it, and the object does not say which. Bald looks for another string only if both readings
-  leave the symbol's own (`value_retargeted`).
+
+### Offsets into strings
+
+Strings are placed one by one, so an offset from a symbol in a section of strings can lead to a string that is no longer next to the symbol's own.
+`Pieces.apart` in [MachoLinkLive](../verification/MachoLinkLive.lean) says what it means:
+
+- Up to and including the end of the symbol's own string, it counts from the symbol.
+- Beyond, it means the string that has the place, or the last string for the end of the section.
+- If no string of the section has the place, it counts from the symbol, too. So it does for symbols that another definition can replace, and on x86-64
+  for all external ones, as in Apple's linker.
+
+In a difference, an assembler states `name - .` as the distance from the last symbol before the field, so the field of a Swift descriptor with a name 8 bytes
+into it holds -8. The object doesn't say whether that or the string 8 bytes earlier is meant. If the offset leads to no other string counted either from that symbol or from the
+field, nobody asked for another one. Else it counts from the field. Bald's pieces can be larger than the claim's, so for an explicit
+difference from a symbol of an earlier piece Bald can take the wrong one of two strings. Compilers don't write that.
+
+A relocation by section number has only the address, so where one string ends and the next starts it means the next. Clang names the symbol whenever there is an offset.
+Offsets from symbols elsewhere (numbers, other constants, variables, functions) always count from the symbol. Bald can keep several strings in one piece if none
+of them has a copy. `Stays` covers that.
+
+The proofs assume that the pieces of a section are next to each other in the order of their addresses (`Sorted`), and that strings are in the file (`Cut`).
+`apply_covers` in [MachoLinkRelocCovers](../verification/MachoLinkRelocCovers.lean) leads from what Bald's tables say to the claim's `Context`: a relocation means the
+same in both if they agree about each address that it asks for.
 
 These parts have no theorem:
 
 - That each answer of `SectionLink` and `SectionSites` is what `table_is` needs (`Item`), from the theorems above. A refused
   relocation has to be reported in the end, and `route` writes thunks through a raw pointer.
 - Who fills in the tables. `KnownAddresses::new` works in threads.
-- `symbol_plus`, which finds another string of the object, uses an index that threads
-  build on demand. `within_is` covers its test for the symbol's own string.
 - `dtrace` follows a rule about names, and `arm::apply` is for 32-bit ARM. The reference has neither.
   [MachoBranch](../verification/aeneas/MachoBranch.lean) covers the ARM branches.
 
-The proofs found three faults, which are fixed:
+The proofs found four faults, which are fixed:
 
 - A difference from a section to a string looked for the string without taking off
   the section's address in the object file, and could reach another string.
 - An ADDEND before a pointer was ignored when choosing its string, and was missing from a dyld bind.
 - A signed pointer to an absolute symbol stayed unsigned without an error.
+- A pointer one past the end of a string (`"abc" + sizeof "abc"` in C) came out as the start of the string that followed in the object, wherever that
+  went. The claim and the Lean linker had the same fault. The end of the section, seen from an earlier string, was the first string's place plus the
+  offset, not the end of the last one.
 
 ## Not covered by the reference
 

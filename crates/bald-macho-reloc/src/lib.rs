@@ -14,6 +14,7 @@ use bald_macho_reloc_field::section::{self, Link, Place, Sites};
 use bald_macho_reloc_field::{Failure, Names, difference::Ends};
 use bald_macho_reloc_target::{
     RelocTargetContext, check_literal_target, difference_ends, got_extern, reloc_target, section_in_addr,
+    section_out_addr,
 };
 use bald_macho_symbol_errors::places::Overflows;
 use bald_macho_types::{
@@ -152,9 +153,9 @@ impl<'a> RelocContext<'a> {
         if self.imports.names.contains(&name) { Some(name) } else { None }
     }
 
-    /// Only content-split C strings resolve an offset through another piece.
-    /// A normal symbol displacement remains relative to its selected atom,
-    /// even when it points outside that atom or its original input section.
+    /// The address of a symbol plus an offset that leads to another C string
+    /// (`other_string`). Any other offset is from the symbol's own address,
+    /// even one that leaves the symbol's atom or its input section.
     #[inline]
     fn symbol_plus(&self, oi: ObjectId, symbol: Option<SymbolId>, addend: i64) -> Option<u64> {
         if addend == 0 {
@@ -167,13 +168,10 @@ impl<'a> RelocContext<'a> {
             return None;
         }
         let value = sym.n_value.wrapping_add_signed(addend);
-        let section = &object.sections[object.sym_sect[symbol_id.index()].index()];
-        if section.sect_type() != bald_macho_types::S_CSTRING_LITERALS
-            || bald_macho_reloc_target::liveness::within_own_atom(section, value)
-        {
-            return None;
-        }
-        self.sections.addr_in_input_section(self.out_secs, self.placements, oi, value, section.input_section)
+        let own = object.sym_sect[symbol_id.index()];
+        let string = bald_macho_reloc_target::liveness::other_string(object, own, sym.n_value, value)?;
+        let start = section_out_addr(self.out_secs, self.placements, oi, string)?;
+        Some(start + (value - object.sections[string.index()].addr))
     }
 }
 

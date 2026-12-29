@@ -493,30 +493,6 @@ theorem literal_is {T : RelocTargetContext} {o : bald_macho_ids.ObjectId} {rel :
     refine ⟨_,rfl,iff_of_true rfl fun lit => ?_⟩
     have := not_and.mp good lit; omega
 
-/-- Whether an offset stays in the symbol's own part of the file. Its end belongs to it, except in strings. -/
-theorem within_is (s : Sect) (t : Std.U64) :
-    ∃ b, liveness.within_own_atom s t = ok b ∧
-      (b = true ↔ s.addr.val ≤ t.val ∧ (t.val < s.addr.val + s.size.val ∨ t.val = s.addr.val + s.size.val ∧ s.flags.val % 256 ≠ 2)) := by
-  simp only [liveness.within_own_atom]
-  by_cases after : s.addr.val ≤ t.val
-  · obtain ⟨d,run,wraps,vd⟩ := Straight.minus64 t s.addr after
-    obtain ⟨u,typed,vu⟩ := type_is s
-    have strings : (u != bald_macho_types.S_CSTRING_LITERALS) = true ↔ s.flags.val % 256 ≠ 2 := by
-      rw [bne_iff_ne,ne_eq,UScalar.eq_equiv,vu,bald_macho_types.S_CSTRING_LITERALS]; rfl
-    have starts : t ≥ s.addr := by rw [ge_iff_le,UScalar.le_equiv]; exact after
-    have less : d < s.size ↔ t.val < s.addr.val + s.size.val := by rw [UScalar.lt_equiv]; omega
-    have equal : d = s.size ↔ t.val = s.addr.val + s.size.val := by rw [UScalar.eq_equiv]; omega
-    by_cases inside : t.val < s.addr.val + s.size.val
-    · exact ⟨true,by simp only [starts,run,lift,wraps,less.mpr inside,bind_ok,ite_true],by simp [after,inside]⟩
-    · by_cases last : t.val = s.addr.val + s.size.val
-      · refine ⟨u != bald_macho_types.S_CSTRING_LITERALS,
-          by simp only [starts,run,lift,wraps,mt less.mp inside,equal.mpr last,typed,lt_irrefl s.size,bind_ok,ite_true,ite_false],?_⟩
-        rw [strings]; simp [last]
-      · exact ⟨false,by simp only [starts,run,lift,wraps,mt less.mp inside,mt equal.mp last,bind_ok,ite_true,ite_false],
-          by simp [inside,last]⟩
-  · refine ⟨false,?_,by simp [after]⟩
-    simp [after]
-
 /-! ### Differences -/
 
 /-- In unwind records the first end is the file's own copy. -/
@@ -534,7 +510,6 @@ theorem ends_symbols {T : RelocTargetContext} {o : bald_macho_ids.ObjectId} {sec
 #print axioms section_is
 #print axioms start_is
 #print axioms literal_is
-#print axioms within_is
 #print axioms ends_symbols
 
 end MachoTargets

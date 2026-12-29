@@ -13,7 +13,7 @@ python3 verification/macho_link_programs.py --list
 
 The programs cover fixup formats, archives, dylibs that pass on other dylibs,
 single symbols passed on from another library, aliases, resolvers,
-weak symbols, unusual instructions, constructors, thread-locals, export lists, bundles, calls
+weak symbols, unusual instructions, ranges that end where another constant starts, constructors, thread-locals, export lists, bundles, calls
 across more than 128 MB, C++ exceptions within and between images and through frames that only
 DWARF records describe, selector stubs, Objective-C classes and categories, and Rust and Swift programs,
 dylibs and static libraries. Two links must fail.

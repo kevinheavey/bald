@@ -158,13 +158,10 @@ fn spanned_strings(
         && !reloc.is_extern()
         && reloc.symbolnum() & bald_macho_types::ARM_NORMALIZED_SCATTERED != 0
     {
-        let from = object.section_containing(u64::from(source.reloc_value(index) as u32))?;
-        let piece = &object.sections[from.index()];
-        if piece.sect_type() != bald_macho_types::S_CSTRING_LITERALS {
-            return None;
-        }
+        let start = u64::from(source.reloc_value(index) as u32);
+        let from = object.section_containing(start)?;
         let to = liveness::arm_scattered_target(object, source, index)?;
-        return Some((from, liveness::crossed_cstring(object, piece, to)?));
+        return Some((from, liveness::other_string(object, from, start, u64::from(to))?));
     }
     let target = liveness::additional_target(object, source, index, explicit)?;
     Some((*object.sym_sect.get(reloc.symbolnum() as usize)?, target))

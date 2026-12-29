@@ -110,17 +110,6 @@ impl<'a> SectionIndex<'a> {
             .map(|&(_, thumb, _)| thumb)
     }
 
-    pub fn addr_in_input_section(
-        &self,
-        out_secs: &[OutSec],
-        placements: &MachoPlacements,
-        oi: ObjectId,
-        value: u64,
-        input: InputSectionId,
-    ) -> Option<u64> {
-        self.lookup(out_secs, placements, oi, value, Some(input))
-    }
-
     pub fn addr_in_object(
         &self,
         out_secs: &[OutSec],
@@ -128,21 +117,10 @@ impl<'a> SectionIndex<'a> {
         object: ObjectId,
         value: u64,
     ) -> Option<u64> {
-        self.lookup(out_secs, placements, object, value, None)
-    }
-
-    fn lookup(
-        &self,
-        out_secs: &[OutSec],
-        placements: &MachoPlacements,
-        oi: ObjectId,
-        value: u64,
-        input: Option<InputSectionId>,
-    ) -> Option<u64> {
-        let cell = self.ranges.get(oi.index())?;
-        let object = &self.objects[oi.index()];
+        let cell = self.ranges.get(object.index())?;
+        let sections = &self.objects[object.index()].sections;
         let ranges = cell.get_or_init(|| {
-            let mut ranges: Vec<_> = (object.sections.iter().enumerate())
+            let mut ranges: Vec<_> = (sections.iter().enumerate())
                 .filter(|(_, sec)| sec.size > 0)
                 .map(|(si, sec)| (sec.addr, sec.addr.saturating_add(sec.size), si))
                 .collect();
@@ -151,10 +129,10 @@ impl<'a> SectionIndex<'a> {
         });
         let at = ranges.partition_point(|&(start, _, _)| start <= value).checked_sub(1)?;
         let (start, end, si) = ranges[at];
-        if value >= end || input.is_some_and(|input| self.objects[oi.index()].sections[si].input_section != input) {
+        if value >= end {
             return None;
         }
-        let pl = placements.get(AtomId::new(oi, InputSectionId::from_usize_unchecked(si)))?;
+        let pl = placements.get(AtomId::new(object, InputSectionId::from_usize_unchecked(si)))?;
         Some(out_secs[pl.out_sec.index()].addr + pl.offset + (value - start))
     }
 }

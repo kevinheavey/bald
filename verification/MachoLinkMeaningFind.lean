@@ -47,14 +47,10 @@ def Search.put (s : Search) (i : Nat) (a : Int) : Search :=
 def Search.placed (l : Link) (s : Search) : Array (Option Nat) := (Array.range l.pieces.all.size).map (s.place[·]?)
 
 /-- The target of a fixup with its addend is at an address. -/
-def Search.aim (l : Link) (s : Search) (file : Nat) (e : Target × Int) (t : Int) : Search :=
-  match l.pieces.reach l.job.resolved file e with
+def Search.aim (l : Link) (s : Search) (file : Nat) (e : Target × Int) (t : Int) (behind : Nat := 0) : Search :=
+  match l.pieces.reach l.job.resolved file behind e with
   | none => s
-  | some (i,offset) =>
-    let strings := l.pieces.all[i]!.flags%256 == 2
-    s.put i (match e.1 with
-      | .section_ _ => t-offset
-      | .symbol _ => if strings then t-offset else t-e.2-offset)
+  | some (i,offset) => s.put i (t-offset)
 
 /-- Follow the fields of a piece. -/
 def Search.follow (l : Link) (x : Seen) (s : Search) (i a : Nat) : Search := Id.run do
@@ -73,11 +69,12 @@ def Search.follow (l : Link) (x : Seen) (s : Search) (i a : Nat) : Search := Id.
     match es with
     | [e,m] =>
       let some v := x.read r.form here | continue
-      let at_ := fun (s : Search) (e : Target × Int) => (l.pieces.reach l.job.resolved file e).bind fun (i,o) =>
-        (s.place[i]?).map fun b => ((b+o : Nat) : Int)+(match e.1 with | .section_ _ => 0 | .symbol _ => e.2)
+      let behind := p.behind f q
+      let at_ := fun (s : Search) (e : Target × Int) => (l.pieces.reach l.job.resolved file behind e).bind fun (i,o) =>
+        (s.place[i]?).map fun b => (b : Int)+o
       match at_ s m, at_ s e with
-      | some b, none => s := s.aim l file e (v+b)
-      | none, some b => s := s.aim l file m (b-v)
+      | some b, none => s := s.aim l file e (v+b) behind
+      | none, some b => s := s.aim l file m (b-v) behind
       | _, _ => pure ()
     | [e] =>
       match r.form with
@@ -315,12 +312,13 @@ def find (x : Seen) : Image := Id.run do
       if !y.external && !y.name.isEmpty then locals := locals.insert y.name ((i,y.value-p.address) :: locals.getD y.name [])
   let mut rows : HashMap String (List Nat) := {}
   let named := x.view.symbols.toList.filterMap (fun y => match y.place with
-    | .inside _ a => some (y.name,a)
-    | _ => none) ++ x.view.exports.toList.filterMap fun e => (View.value e.target).map (e.name,·)
-  for (name,a) in named do
+    | .inside _ a => some (y.name,a,y.external)
+    | _ => none) ++ x.view.exports.toList.filterMap fun e => (View.value e.target).map (e.name,·,true)
+  for (name,a,external) in named do
     if a == base then continue
     match l.pieces.of r (r.home (r.named name)) with
-    | some (i,o) => s := s.put i (a-o)
+    -- A local symbol can be a hidden global one, or another of that name.
+    | some (i,o) => if external || !locals.contains name then s := s.put i (a-o)
     | none => rows := rows.insert name (a :: rows.getD name [])
   for (name,as) in rows.toList do
     if let [a] := as.eraseDups then if let some [(i,o)] := locals[name]? then s := s.put i (a-o)

@@ -548,12 +548,21 @@ theorem load_exact {f : Field} (mem : f ∈ x.fields) (arch : x.job.arch = .x64)
   simp [Reloc.moveValue,Reloc.Form.read]
   omega
 
+omit H ok h l in
+/-- Without an offset, a symbol leads to itself. -/
+theorem context_start (file behind i : Nat) : (x.context file behind).apart i 0 = none := by
+  have : x.plan.pieces.other x.job.resolved file i 0 = none := by
+    simp only [Pieces.other,Option.bind_eq_bind,Option.bind_eq_none_iff]
+    intros
+    split <;> simp
+  simp [context,Pieces.apart,this]
+
 /-- **A call arrives at its symbol**, or at the symbol's stub. The instruction
-names that address, or a thunk whose code jumps there. `text` and `code` say that the
-call is not in a thread-local variable and that its symbol is not in a section of strings. -/
+names that address, or a thunk whose code jumps there. `text` says that the call is
+not in a thread-local variable. -/
 theorem call_exact (arch : x.job.arch = .arm64) {f : Field} (mem : f ∈ x.fields) (call : f.fixup.kind.code = 2) {i : Nat}
     (text : (f.source x).flags%256 ≠ 0x13) (to : f.fixup.target = .symbol i) (whole : f.fixup.addend = 0)
-    (code : (x.context f.file).apart i 0 = none) {a : Nat}
+    {a : Nat}
     (goes : x.landing (x.job.resolved.referent f.file i) = some a) :
     ∃ t : Nat, Reloc.Form.branch.read ((l.memory b v []).read f.address 4) f.address = some (t : Int) ∧
       (t = a ∨ ∃ at_, v.position t Layout.thunkSize = some at_ ∧ Thunks.target b t at_ = some a) := by
@@ -620,7 +629,7 @@ theorem call_exact (arch : x.job.arch = .arm64) {f : Field} (mem : f ∈ x.field
         obtain ⟨_,placed⟩ := Reloc.require_then placed
         cases placed
         have same : (f.context x).offset i t 0 = t := by
-          have : (f.context x).apart i 0 = none := code
+          have : (f.context x).apart i 0 = none := context_start _ _ i
           simp [Reloc.Context.offset,this]
         have := resolve_natural (x := x) s t (by simp [resolved,home])
         exact ⟨t.toNat,rfl,by rw [same]; congr 1; omega,.inl rfl⟩
