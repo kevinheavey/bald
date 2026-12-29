@@ -27,24 +27,24 @@ jobs:
           arch: ${{ matrix.arch }}
       - shell: python
         run: |
-          import subprocess as sp
           from pathlib import Path
-          work=Path('D:/zid')
+          import subprocess as sp,re
+          work=Path('D:/test')
           work.mkdir()
-          def run(*cmd):
-           p=sp.run(cmd,cwd=work,capture_output=True)
-           if p.returncode:print(p.stderr[:200],p.stdout[:400])
-           return (p.stdout+p.stderr).decode(errors='replace')
-          for i,(name,body) in enumerate([('left','int left(int n){return local(n);}'),('right','int left(int); int main(int n,char**v){return left(n)+local(n);}')]):
-           (work/(name+'.cpp')).write_text('static __forceinline int bump(int n){return n+'+str(10+20*i)+';}\nstatic __declspec(noinline) int local(int n){return bump(n);}\n'+body)
-          for shared in [False,True]:
-           for name in ['left','right']:
-            pdb=('shared' if shared else name)+'.pdb'
-            run('cl','/nologo','/c','/GL','/O2','/Zi','/Fd'+pdb,name+'.cpp')
-            text=run('llvm-pdbutil','dump','-ids',pdb)
-            print('Ids',pdb,[l for l in text.splitlines() if 'LF_FUNC_ID' in l][:14])
-           text=run('link','/nologo','/ltcg:incremental','/ltcgout:app.iobj','/out:app.exe','/genprofile','/debug','left.obj','right.obj')
-           print('Link',shared,text[-390:])
-           if (work/'app.iobj').exists():
-            text=run('llvm-readobj','--codeview','app.iobj')
-            print('Example',shared,[l.strip() for l in text.splitlines() if any(v in l for v in ('TypeServer','FunctionType:','CodeOffset: ?','DisplayName:','ObjectName:','LF_FUNC_ID','PDBFileName'))][:42])
+          def cmd(*a):
+           p=sp.run(a,cwd=work,capture_output=True)
+           return (p.stdout+p.stderr).decode('utf8','replace')
+          for name,body in [('app','#pragma comment(lib,"mylib")\nint part(void); int main(void){return part();}'),('part','int part(void){return 42;}')]:
+           (work/(name+'.c')).write_text(body)
+           print(cmd('cl','/nologo','/c','/O2','/GL', name+'.c'))
+          print(cmd('lib','/nologo','/out:mylib.lib','part.obj'))
+          print('IR', [v for v in re.findall(rb'[ -~]{5,}',(work/'app.obj').read_bytes()) if b'lib' in v.lower()][:7])
+          import struct
+          for f in ['part','extra']:
+           directive=(' /include:bald_marker_'+f+' ').encode()
+           obj=struct.pack('<HHIIIHH',0x8664,1,0,60+len(directive),1,0,0)+struct.pack('<8sIIIIIIHHI',b'.drectve',0,0,len(directive),60,0,0,0,0,0x00100a00)+directive+struct.pack('<8sIhHBB',f.encode(),0,-1,0,2,0)+struct.pack('<I',4)
+           (work/(f+'primary.obj')).write_bytes(obj)
+          print(cmd('lib','/nologo','/out:dummy.lib','partprimary.obj','extraprimary.obj'))
+          for flags in [['dummy.lib'],['dummy.lib','/include:extra']]:
+           log=cmd('link','/nologo','/ltcg','/include:bald_missing_probe','/verbose:lib','app.obj',*flags)
+           print('Marker',flags,[l for l in log.splitlines() if any(t in l for t in ('part','dummy','mylib','extra','error','Generating'))][-15:])
