@@ -1,8 +1,8 @@
 //! What depends on how a key is hashed.
-use rustc_hash::FxHasher;
+use rustc_hash::{FxBuildHasher, FxHasher};
 use std::borrow::Borrow;
 use std::collections::HashSet;
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasher, Hash, Hasher};
 
 /// What rustc-hash gives for all of `every_branch`.
 const TOTAL: u64 = 177525377979905970;
@@ -117,4 +117,15 @@ fn an_entry_changed_on_the_way() {
     changed_and_added(&mut names, b"a");
     changed_and_added(&mut names, b"a");
     assert_eq!(names[&b"a"[..]], 1);
+}
+
+/// rustc-hash gives these to Rust.
+#[test]
+fn a_hash_at_once() {
+    let one = |bytes: &[u8]| FxBuildHasher.hash_one(bytes);
+    assert_eq!(one(b"abc"), of(|h| b"abc"[..].hash(h)));
+    let mut hasher = FxBuildHasher.build_hasher();
+    hasher.write(b"abc");
+    assert_ne!(hasher.finish(), one(b"abc"));
+    assert_eq!(FxBuildHasher.hash_one((7u64, 9usize)), 16182963210115079617);
 }

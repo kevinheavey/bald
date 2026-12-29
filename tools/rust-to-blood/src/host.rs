@@ -2,9 +2,10 @@
 //!
 //! Dropping a file or a temporary directory does something, and Blood's owners
 //! have no such code. So a variable that holds one is dropped by a call at each
-//! exit of its block, and moving the value out leaves an empty one behind. A value
-//! that no variable can hold this way, such as a list of open files, is refused.
+//! exit of its block, and moving the value out leaves an empty one behind. The
+//! `guards` module has the values that Bald's own code drops, and lists of all these.
 use crate::exprs::{Cx, atom, is_literal};
+use crate::guards::How;
 use crate::iters::{Pipe, Src};
 use crate::tr::{R, Tr, no};
 use rustc_hir::def_id::DefId;
@@ -16,16 +17,17 @@ use std::collections::HashSet;
 
 /// Where the values are in a type whose drop does something.
 #[derive(Clone, PartialEq)]
-pub enum Dropped {
+pub enum Dropped<'tcx> {
     Never,
     /// The type itself or fields of it: the path of each, and its type here.
-    Fields(Vec<(String, &'static str)>),
+    Fields(Vec<(String, How<'tcx>)>),
     /// Somewhere that a call after the block cannot name.
     Inside,
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 15] = [
+const HANDS_ON: [&str; 26] = [
+    "bool::then_some",
     "Try::branch",
     "Result::unwrap",
     "Result::expect",
@@ -41,6 +43,42 @@ const HANDS_ON: [&str; 15] = [
     "Context::with_context",
     "mem::drop",
     "TempDir::close",
+    "Option::flatten",
+    "Option::map",
+    "Option::and_then",
+    "Result::map",
+    "Result::and_then",
+    "Vec::push",
+    "mem::replace",
+    "slice::into_vec",
+    "intrinsics::write_box_via_move",
+    "boxed::box_assume_init_into_vec_unsafe",
+];
+
+/// The functions that get such a value as a `&mut` and drop nothing of it.
+const LENT_TO: [&str; 22] = [
+    "Option::take",
+    "Option::replace",
+    "Option::as_mut",
+    "Option::as_deref_mut",
+    "Option::get_or_insert",
+    "Option::get_or_insert_with",
+    "Vec::push",
+    "Vec::pop",
+    "Vec::remove",
+    "Vec::swap_remove",
+    "Vec::insert",
+    "Vec::append",
+    "Vec::reserve",
+    "slice::iter_mut",
+    "slice::first_mut",
+    "slice::last_mut",
+    "slice::get_mut",
+    "slice::reverse",
+    "slice::swap",
+    "mem::swap",
+    "mem::replace",
+    "mem::take",
 ];
 
 pub fn host_type(path: &str) -> Option<&'static str> {
@@ -56,7 +94,10 @@ pub fn host_type(path: &str) -> Option<&'static str> {
         "std::process::Stdio" => "rs.Stdio",
         "std::env::JoinPathsError" => "rs.JoinPathsError",
         "std::time::SystemTime" => "i64",
+        "std::fs::FileTimes" => "rs.FileTimes",
+        "std::time::SystemTimeError" => "rs.SystemTimeError",
         "std::fs::Permissions" => "u32",
+        "std::fs::OpenOptions" => "rs.OpenOptions",
         _ => return None,
     })
 }
@@ -66,49 +107,113 @@ pub fn is_host_iterator(path: &str) -> bool {
     matches!(path, "std::env::ArgsOs" | "std::env::VarsOs" | "std::env::SplitPaths")
 }
 
+/// The types around the one that is looked at.
+#[derive(Default)]
+struct Around<'tcx> {
+    types: Vec<Ty<'tcx>>,
+    /// Whether one of them was met again.
+    again: bool,
+}
+
 impl<'tcx> Tr<'tcx> {
-    pub fn dropped(&self, t: Ty<'tcx>) -> Dropped {
-        self.dropped_in(t, &mut Vec::new())
+    pub fn dropped(&self, t: Ty<'tcx>) -> Dropped<'tcx> {
+        self.dropped_in(t, &mut Around::default())
     }
 
-    fn dropped_in(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> Dropped {
-        let any = |parts: Vec<Ty<'tcx>>, seen: &mut Vec<Ty<'tcx>>| {
-            if parts.into_iter().all(|t| self.dropped_in(t, seen) == Dropped::Never) {
+    fn dropped_in(&self, t: Ty<'tcx>, around: &mut Around<'tcx>) -> Dropped<'tcx> {
+        let any = |parts: Vec<Ty<'tcx>>, around: &mut Around<'tcx>| {
+            if parts.into_iter().all(|t| self.dropped_in(t, around) == Dropped::Never) {
                 Dropped::Never
             } else {
                 Dropped::Inside
             }
         };
+        // What drops the whole of an enum or a list, if anything in it is dropped.
+        let whole = |parts: Vec<Ty<'tcx>>, how: How<'tcx>, around: &mut Around<'tcx>| {
+            let parts: Vec<_> = parts.into_iter().map(|t| self.dropped_in(t, around)).collect();
+            if parts.contains(&Dropped::Inside) {
+                Dropped::Inside
+            } else if parts.iter().all(|p| *p == Dropped::Never) {
+                Dropped::Never
+            } else {
+                Dropped::Fields(vec![(String::new(), how)])
+            }
+        };
+        if !t.needs_drop(self.tcx, self.env()) {
+            // An iterator over what is lent, too.
+            return Dropped::Never;
+        }
         match t.kind() {
-            ty::Tuple(ts) => any(ts.iter().collect(), seen),
-            ty::Array(t, _) | ty::Slice(t) => any(vec![*t], seen),
-            ty::Adt(def, args) if def.did().is_local() => {
-                // What only holds itself holds nothing.
-                if seen.contains(&t) {
-                    return Dropped::Never;
-                }
-                seen.push(t);
+            ty::Tuple(ts) => {
                 let mut found = Vec::new();
-                for field in def.all_fields() {
-                    let of = self.tcx.normalize_erasing_regions(self.env(), field.ty(self.tcx, args));
-                    match self.dropped_in(of, seen) {
+                for (i, of) in ts.iter().enumerate() {
+                    match self.dropped_in(of, around) {
                         Dropped::Never => {}
-                        Dropped::Fields(parts) if def.is_struct() => {
-                            let name = crate::tr::field_name(field);
-                            found.extend(parts.into_iter().map(|(at, kind)| (format!(".{name}{at}"), kind)));
+                        Dropped::Fields(parts) => {
+                            found.extend(parts.into_iter().map(|(at, how)| (format!(".{i}{at}"), how)));
                         }
-                        _ => return Dropped::Inside,
+                        Dropped::Inside => return Dropped::Inside,
                     }
                 }
-                seen.pop();
                 if found.is_empty() { Dropped::Never } else { Dropped::Fields(found) }
+            }
+            ty::Array(t, _) | ty::Slice(t) => any(vec![*t], around),
+            ty::Adt(def, args) if def.did().is_local() => {
+                // What only holds itself holds nothing.
+                if around.types.contains(&t) {
+                    around.again = true;
+                    return Dropped::Never;
+                }
+                let outer = std::mem::take(&mut around.again);
+                around.types.push(t);
+                let field = |f: &ty::FieldDef| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                let mut found = Vec::new();
+                if def.destructor(self.tcx).is_some() {
+                    found.push((String::new(), How::Guard(t)));
+                }
+                let mut inside = false;
+                if def.is_struct() {
+                    for f in &def.non_enum_variant().fields {
+                        match self.dropped_in(field(f), around) {
+                            Dropped::Never => {}
+                            Dropped::Fields(parts) => {
+                                let name = crate::tr::field_name(f);
+                                found.extend(parts.into_iter().map(|(at, how)| (format!(".{name}{at}"), how)));
+                            }
+                            Dropped::Inside => inside = true,
+                        }
+                    }
+                } else {
+                    match whole(def.all_fields().map(field).collect(), How::Variants(t), around) {
+                        Dropped::Never => {}
+                        Dropped::Fields(parts) => found.extend(parts),
+                        Dropped::Inside => inside = true,
+                    }
+                }
+                around.types.pop();
+                // One that holds itself would need a function that calls itself.
+                inside |= around.again && !found.is_empty();
+                around.again |= outer;
+                if inside {
+                    Dropped::Inside
+                } else if found.is_empty() {
+                    Dropped::Never
+                } else {
+                    Dropped::Fields(found)
+                }
             }
             ty::Adt(def, args) => match self.path(def.did()).as_str() {
                 path @ ("std::fs::File" | "tempfile::TempDir" | "tempfile::NamedTempFile") => {
-                    Dropped::Fields(vec![(String::new(), host_type(path).unwrap())])
+                    Dropped::Fields(vec![(String::new(), How::Host(host_type(path).unwrap()))])
                 }
-                "std::marker::PhantomData" => Dropped::Never,
-                _ => any(args.types().collect(), seen),
+                "std::marker::PhantomData" | "std::mem::ManuallyDrop" => Dropped::Never,
+                "std::option::Option" | "std::vec::Vec" => {
+                    // Blood's `replace` takes nothing with a view in it.
+                    let how = if self.refers(args.type_at(0)) { How::Variants(t) } else { How::Emptied(t) };
+                    whole(vec![args.type_at(0)], how, around)
+                }
+                "std::result::Result" => whole(args.types().collect(), How::Variants(t), around),
+                _ => any(args.types().collect(), around),
             },
             _ => Dropped::Never,
         }
@@ -133,10 +238,9 @@ impl Tr<'_> {
                     break;
                 }
             }
-            if seen.contains(TEMPORARY) {
-                self.errors.push((span, "a temporary file that a caught panic would drop".into()));
-                let here =
-                    |f: &&crate::tr::FnOut| f.needs.contains("std.test.TrapChild") && f.calls.contains(TEMPORARY);
+            if let Some(mark) = [TEMPORARY, crate::guards::GUARD].into_iter().find(|m| seen.contains(*m)) {
+                self.errors.push((span, format!("{mark} that a caught panic would drop")));
+                let here = |f: &&crate::tr::FnOut| f.needs.contains("std.test.TrapChild") && f.calls.contains(mark);
                 let names: Vec<_> = self.fns.iter().filter(here).map(|f| f.name.clone()).collect();
                 self.failed.extend(names);
             }
@@ -151,8 +255,12 @@ impl Tr<'_> {
 
     /// The runtime, in which an `io::Error` holds what this package puts in errors.
     pub fn runtime(&self, text: &str) -> String {
+        let mut text = text.to_owned();
+        if self.uses("rs.Mode") {
+            text.push_str(include_str!("../runtime/mode.blood"));
+        }
         if self.cause_name.is_empty() {
-            return text.to_owned();
+            return text;
         }
         text.replace("Link<Payload>", &format!("Link<{0}.{1}>", self.package, self.cause_name))
             .replace("cause: Payload", &format!("cause: {}.{}", self.package, self.cause_name))
@@ -161,45 +269,64 @@ impl Tr<'_> {
 
 /// Whether a statement drops a value of this module.
 pub fn is_drop(line: &str) -> bool {
-    ["rs.File.drop(", "rs.TempDir.drop(", "rs.NamedTempFile.drop("].iter().any(|d| line.starts_with(d))
+    let Some((head, _)) = line.split_once("(mut ").or(line.split_once("(move ")) else { return false };
+    head.ends_with(".drop") || head.split_once(".").map_or(head, |h| h.1).starts_with("drop_")
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
     /// The statements that drop what `name` holds, in Rust's order.
-    pub fn drops(&mut self, name: &str, t: Ty<'tcx>) -> Vec<String> {
-        let Dropped::Fields(parts) = self.tr.dropped(t) else { return Vec::new() };
-        self.needs.insert("std.sys.Fs");
-        parts.into_iter().map(|(at, kind)| format!("{kind}.drop(mut {name}{at})")).collect()
+    pub fn drops(&mut self, name: &str, t: Ty<'tcx>, span: Span) -> R<Vec<String>> {
+        let mut asks = crate::guards::Asks::default();
+        let lines = self.tr.drop_lines(name, t, &mut asks, span)?;
+        self.calls.extend(asks.0);
+        self.needs.extend(asks.1);
+        Ok(lines)
     }
 
     /// Drop a new variable at the end of the block, or at a jump out of it.
-    pub fn drop_later(&mut self, name: &str, t: Ty<'tcx>) {
+    pub fn drop_later(&mut self, name: &str, t: Ty<'tcx>, span: Span) -> R<()> {
         let depth = self.depth();
-        for line in self.drops(name, t).into_iter().rev() {
+        for line in self.drops(name, t, span)?.into_iter().rev() {
             self.refills.push((depth, line));
         }
+        Ok(())
     }
 
     /// The value of a place that is moved out, which leaves nothing to drop there.
-    pub fn moved_out(&mut self, place: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+    /// `e` is the use of the variable that the place is in, unless the translator made it.
+    pub fn moved_out(&mut self, place: &str, t: Ty<'tcx>, e: Option<ExprId>, span: Span) -> R<Option<String>> {
         let Dropped::Fields(parts) = self.tr.dropped(t) else { return Ok(None) };
-        if let [(at, kind)] = &parts[..]
+        if parts.iter().any(|p| !p.1.is_emptied()) {
+            self.moved_for_good(place, t, e, span)?;
+            return Ok(Some(format!("move {place}")));
+        }
+        self.left_empty(place, t, span).map(Some)
+    }
+
+    /// The value of a place, which has an empty one from then on.
+    fn left_empty(&mut self, place: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        let Dropped::Fields(parts) = self.tr.dropped(t) else { return Ok(self.passed(place, t)) };
+        if let [(at, how)] = &parts[..]
             && at.is_empty()
         {
-            return Ok(Some(format!("{kind}.take(mut {place})")));
+            return Ok(match how {
+                How::Host(kind) => format!("{kind}.take(mut {place})"),
+                _ if self.tr.adt_is(t, "Vec") => format!("std.mem.replace(mut {place}, [])"),
+                _ => format!("std.mem.replace(mut {place}, .None)"),
+            });
+        }
+        if let ty::Tuple(ts) = t.kind() {
+            let parts = ts.iter().enumerate().map(|(i, of)| self.left_empty(&format!("{place}.{i}"), of, span));
+            return Ok(format!("({})", parts.collect::<R<Vec<_>>>()?.join(", ")));
         }
         let ty::Adt(def, args) = t.kind() else { return no(span, format!("moving a `{t}`")) };
         let mut fields = Vec::new();
         for (i, field) in def.non_enum_variant().fields.iter().enumerate() {
             let of = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
             let at = format!("{place}.{}", crate::tr::field_name(field));
-            let text = match self.moved_out(&at, of, span)? {
-                Some(text) => text,
-                None => self.passed(&at, of),
-            };
-            fields.push((i, text));
+            fields.push((i, self.left_empty(&at, of, span)?));
         }
-        self.tr.construct(t, rustc_abi::VariantIdx::from_usize(0), fields, span).map(Some)
+        self.tr.construct(t, rustc_abi::VariantIdx::from_usize(0), fields, span)
     }
 
     /// Refuse a body in which a value of this module gets to a place where nothing would drop it.
@@ -210,64 +337,73 @@ impl<'tcx> Cx<'_, 'tcx> {
             let t = self.mono(param.ty);
             let named =
                 param.pat.as_ref().is_some_and(|p| matches!(p.kind, thir::PatKind::Binding { subpattern: None, .. }));
-            if self.tr.dropped(t) != Dropped::Never
-                && !(whole && named && matches!(self.tr.dropped(t), Dropped::Fields(_)))
-            {
+            let fine = named || whole && param.pat.as_ref().is_some_and(|p| crate::pats::irrefutable(p));
+            if self.tr.dropped(t) != Dropped::Never && !(fine && matches!(self.tr.dropped(t), Dropped::Fields(_))) {
                 return no(
                     param.ty_span.unwrap_or(self.span(thir.exprs.last_index().unwrap())),
                     format!("a parameter of type `{t}`, which must be dropped"),
                 );
             }
         }
-        if !thir.exprs.indices().any(|e| self.tr.dropped(self.et(e)) != Dropped::Never) {
+        let given = thir.params.iter().any(|p| self.tr.dropped(self.mono(p.ty)) != Dropped::Never);
+        if !given && !thir.exprs.indices().any(|e| self.tr.dropped(self.et(e)) != Dropped::Never) {
             return Ok(());
         }
         self.drops = true;
+        self.note_uses();
         let of = |e: ExprId| self.tr.dropped(self.et(e));
         let holds = |e: ExprId| of(e) != Dropped::Never;
+        // Variables hold these for as long as Rust does.
         let mut lent = HashSet::new();
+        let mut kept = HashSet::new();
+        let mut lists = HashSet::new();
         let mut lazy = Vec::new();
-        let taken_by = |pat: &thir::Pat<'tcx>| {
-            let mut found = false;
-            pat.walk(|p| {
-                if let thir::PatKind::Binding { mode, ty, .. } = &p.kind {
-                    found |= mode.0 == rustc_ast::ByRef::No && self.tr.dropped(self.mono(*ty)) != Dropped::Never;
-                }
-                true
-            });
-            found
-        };
-        for (e, expr) in thir.exprs.iter_enumerated() {
+        let taken_by = |pat: &thir::Pat<'tcx>| self.takes_dropped(pat);
+        // Operands come after what takes them.
+        for (e, expr) in thir.exprs.iter_enumerated().rev() {
             let span = self.span(e);
             match &expr.kind {
                 ExprKind::Call { fun, args, .. } => {
                     let ty::FnDef(def, _) = *self.et(*fun).kind() else { continue };
                     let name = self.std_name(def);
-                    for (i, &a) in args.iter().enumerate() {
-                        if let ExprKind::Borrow { arg, .. } = &thir[self.peel(a)].kind
-                            && i == 0
-                            && !def.is_local()
-                            && matches!(of(*arg), Dropped::Fields(f) if f[0].0.is_empty())
-                        {
-                            lent.insert(self.peel(a));
-                        }
+                    if name.ends_with("into_vec") || name.ends_with("into_vec_unsafe") {
+                        lists.extend(self.vec_items(args[0], span));
+                    }
+                    for &a in args {
                         let fine = match of(a) {
                             Dropped::Never => true,
                             Dropped::Fields(_) if def.is_local() => true,
+                            // An error that they drop would not be seen.
+                            _ if self.tr.adt_is(self.et(a), "Result")
+                                && matches!(self.et(a).kind(), ty::Adt(_, of) if self.tr.dropped(of.type_at(1)) != Dropped::Never) =>
+                            {
+                                false
+                            }
                             _ => HANDS_ON.contains(&name.as_str()),
                         };
+                        let lent = self.et(a);
+                        let fine = fine
+                            && (lent.ref_mutability() != Some(ty::Mutability::Mut)
+                                || def.is_local()
+                                || name.starts_with("Deref")
+                                || name.starts_with("IndexMut")
+                                || LENT_TO.contains(&name.as_str())
+                                || match self.tr.dropped(lent.peel_refs()) {
+                                    Dropped::Never => true,
+                                    Dropped::Fields(f) => matches!(&f[0], (at, How::Host(_)) if at.is_empty()),
+                                    Dropped::Inside => false,
+                                });
                         if !fine {
                             return no(span, format!("`{name}` of `{}`, which must be dropped", self.et(a)));
                         }
                     }
                 }
                 ExprKind::Adt(adt) => {
-                    let std = self.tr.adt_is(self.et(e), "Option") || self.tr.adt_is(self.et(e), "Result");
                     let base = !matches!(adt.base, thir::AdtExprBase::None);
                     let fine = match of(e) {
                         Dropped::Never => true,
                         Dropped::Fields(_) => !base,
-                        Dropped::Inside => std,
+                        Dropped::Inside => false,
                     };
                     if !fine {
                         return no(span, "keeping a value that must be dropped here");
@@ -276,30 +412,25 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ExprKind::Match { scrutinee, match_source: rustc_hir::MatchSource::TryDesugar(_), .. }
                     if of(*scrutinee) != Dropped::Never => {}
                 ExprKind::Match { scrutinee, arms, .. } if holds(*scrutinee) => {
-                    if !self.is_place(*scrutinee) || arms.iter().any(|a| taken_by(&thir[*a].pattern)) {
+                    let taken = arms.iter().any(|a| taken_by(&thir[*a].pattern));
+                    let all = arms.iter().all(|a| thir[*a].guard.is_none() && self.takes_all(&thir[*a].pattern));
+                    if taken && !all {
                         return no(span, "a pattern for a value that must be dropped");
                     }
                 }
-                ExprKind::Let { expr, pat } if holds(*expr) => {
-                    if !self.is_place(*expr) || taken_by(pat) {
+                ExprKind::Let { expr, .. } if !holds(*expr) => lazy.push(self.span(*expr)),
+                ExprKind::Let { expr, pat } => {
+                    let all = self.takes_all(pat) && self.leaves_none(pat);
+                    if if taken_by(pat) { !all } else { !self.is_place(*expr) } {
                         return no(span, "a pattern for a value that must be dropped");
                     }
-                }
-                ExprKind::Assign { lhs, .. } if holds(*lhs) => {
-                    return no(span, "assigning to a value that must be dropped");
-                }
-                ExprKind::Field { lhs, .. } if holds(*lhs) && !self.is_place(*lhs) => {
-                    return no(span, "a field of a temporary value that must be dropped");
                 }
                 ExprKind::Closure(closure) if closure.upvars.iter().any(|&u| holds(u)) => {
                     return no(span, "a closure that owns a value that must be dropped");
                 }
-                ExprKind::Array { fields } | ExprKind::Tuple { fields } if fields.iter().any(|&f| holds(f)) => {
+                ExprKind::Array { fields } if fields.iter().any(|&f| holds(f)) && !lists.contains(&e) => {
                     return no(span, "a list of values that must be dropped");
                 }
-                // What these make for themselves is dropped before the next step.
-                ExprKind::If { cond, .. } => lazy.push(self.span(*cond)),
-                ExprKind::LogicalOp { lhs, rhs, .. } => lazy.extend([self.span(*lhs), self.span(*rhs)]),
                 _ => {}
             }
         }
@@ -313,19 +444,21 @@ impl<'tcx> Cx<'_, 'tcx> {
                 Dropped::Never => true,
                 Dropped::Inside => false,
                 Dropped::Fields(_) => {
-                    let named = matches!(pattern.kind, thir::PatKind::Binding { subpattern: None, .. });
-                    initializer.is_some()
-                        && else_block.is_none()
-                        && (named || matches!(pattern.kind, thir::PatKind::Wild))
+                    let taken = self.takes_all(pattern) && self.leaves_none(pattern);
+                    initializer.is_some() && (taken || else_block.is_none() && crate::pats::irrefutable(pattern))
                 }
             };
             if !fine {
                 return no(pattern.span, format!("a variable of type `{t}`, which must be dropped"));
             }
             // `let f = &File::open(p)?`: the variable owns the file.
+            if let Some(init) = initializer {
+                self.extended(*init, &mut kept);
+            }
             if let Some(init) = initializer
                 && let inner = self.peel(*init)
-                && let ExprKind::Borrow { arg, .. } = &thir[inner].kind
+                && let ExprKind::Borrow { arg, borrow_kind } = &thir[inner].kind
+                && !matches!(borrow_kind, BorrowKind::Mut { .. })
                 && matches!(pattern.kind, thir::PatKind::Binding { subpattern: None, .. })
                 && matches!(of(*arg), Dropped::Fields(_))
             {
@@ -333,17 +466,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         }
         for (e, expr) in thir.exprs.iter_enumerated() {
-            let ExprKind::Borrow { arg, borrow_kind } = &expr.kind else { continue };
+            let ExprKind::Borrow { arg, .. } = &expr.kind else { continue };
             if !holds(*arg) || self.is_place(*arg) {
                 continue;
             }
             let span = self.span(e);
-            let mutable = matches!(borrow_kind, BorrowKind::Mut { .. });
-            let bound = thir
-                .stmts
-                .iter()
-                .any(|s| matches!(&s.kind, thir::StmtKind::Let { initializer: Some(i), .. } if self.peel(*i) == e));
-            if !lent.contains(&e) || mutable && bound || lazy.iter().any(|l| l.contains(span)) {
+            if kept.contains(&e) && !lent.contains(&e) || lazy.iter().any(|l| l.contains(span)) {
                 return no(span, "a temporary value that must be dropped here");
             }
         }
@@ -351,7 +479,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The place of a file, temporary file or directory that a method is called on.
-    fn owner(&mut self, e: ExprId) -> R<String> {
+    pub fn owner(&mut self, e: ExprId) -> R<String> {
         let span = self.span(e);
         let inner = self.peel(e);
         let mut arg = inner;
@@ -362,13 +490,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         if t.is_ref() || self.is_place(arg) {
             return self.place(arg);
         }
+        if self.tr.dropped(t) != Dropped::Never {
+            let value = self.val(arg)?;
+            return self.temporary(&value, t, span);
+        }
         let shown = self.tr.ty(t, span)?;
         let value = self.val(arg)?;
         let name = self.temp("opened", &shown, &value);
-        if self.tr.dropped(t) != Dropped::Never {
-            self.drop_later(&name, t);
-            self.temporaries.insert(name.clone());
-        }
         Ok(name)
     }
 
@@ -377,7 +505,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         let mut kept = Vec::new();
         let mut ended = Vec::new();
         for refill in self.refills.split_off(open) {
-            let of = refill.1.split_once("(mut ").map_or("", |r| r.1).trim_end_matches(')');
+            let of = refill.1.split_once("(mut ").or(refill.1.split_once("(move ")).map_or("", |r| r.1);
+            let of = of.trim_end_matches(')');
             let of = of.split('.').next().unwrap();
             if is_drop(&refill.1) && self.temporaries.contains(of) { ended.push(refill.1) } else { kept.push(refill) }
         }
@@ -399,7 +528,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The bytes of a name that is no reference, such as `OsString`, or is one.
-    fn name_of(&mut self, e: ExprId) -> R<String> {
+    pub fn name_of(&mut self, e: ExprId) -> R<String> {
         let t = self.et(e);
         let x = if t.peel_refs().is_str() {
             self.view(e)?
@@ -414,6 +543,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// A method of `Command` that returns the same `&mut Command`: the place of the command.
     pub fn command_step(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
+        if let Some(place) = self.options_step(name, args)? {
+            return Ok(Some(place));
+        }
         let Some(method) = name.strip_prefix("Command::") else { return Ok(None) };
         if !matches!(
             method,
@@ -567,8 +699,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                     let into = if into.ends_with(']') { into } else { format!("{into}[..]") };
                     needs!(format!("rs.File.read_exact_at({x}, mut {into}, {at})"), "std.sys.Fs")
                 }
+                _ if file => match self.more_of_a_file(&method, args)? {
+                    Some(text) => text,
+                    None => return no(span, format!("`{name}` of `{}`", of.unwrap())),
+                },
                 _ => return no(span, format!("`{name}` of `{}`", of.unwrap())),
             }));
+        }
+        if let Some(text) = self.time_call(&name, args, output, span)? {
+            return Ok(Some(text));
         }
         Ok(Some(match name.as_str() {
             "Read::read_to_end" => {
@@ -607,9 +746,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let kind = if name.starts_with("Named") { "NamedTempFile" } else { "TempDir" };
                 needs!(format!("rs.{kind}.new_in({p})"), "std.sys.Fs")
             }
-            "tempfile" | "file::tempfile" if path.starts_with("tempfile::") => {
-                self.calls.insert(TEMPORARY.into());
-                needs!("rs.tempfile()".into(), "std.sys.Fs", "std.sys.Env")
+            "file::tempfile" | "tempfile" if path.starts_with("tempfile::") => {
+                needs!("rs.unnamed_file()".into(), "std.sys.Fs", "std.sys.Env")
             }
             "NamedTempFile::new" => {
                 self.calls.insert(TEMPORARY.into());
@@ -704,13 +842,27 @@ impl<'tcx> Cx<'_, 'tcx> {
         let path = self.tr.path(def.did());
         matches!(
             path.as_str(),
-            "std::process::ExitStatus" | "std::process::Output" | "std::env::JoinPathsError" | "std::fs::File"
+            "std::process::ExitStatus"
+                | "std::process::Output"
+                | "std::process::Command"
+                | "std::env::JoinPathsError"
+                | "std::fs::File"
+                | "std::fs::Metadata"
+                | "std::env::VarError"
+                | "std::time::SystemTimeError"
         )
     }
 
     /// Give an operand a variable that is dropped, if a later one may leave the
     /// function. The later ones get variables too: the call takes this one last.
-    pub fn keep_operand(&mut self, es: &[ExprId], i: usize, kept: &mut bool, texts: &mut [String]) -> R<()> {
+    pub fn keep_operand(
+        &mut self,
+        es: &[ExprId],
+        i: usize,
+        kept: &mut bool,
+        texts: &mut [String],
+        leaving: &mut Vec<(String, Ty<'tcx>)>,
+    ) -> R<()> {
         let (t, span) = (self.et(es[i]), self.span(es[i]));
         let dropped = self.tr.dropped(t);
         let later = es[i + 1..].iter().any(|&e| self.effects(e));
@@ -733,8 +885,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         *kept = true;
         let shown = self.tr.ty(t, span)?;
         let name = self.temp("first", &shown, &texts[i]);
-        self.drop_later(&name, t);
-        texts[i] = self.moved_out(&name, t, span)?.unwrap();
+        self.drop_later(&name, t, span)?;
+        texts[i] = if matches!(&dropped, Dropped::Fields(f) if f.iter().any(|p| !p.1.is_emptied())) {
+            // It stays until all the operands are there.
+            leaving.push((name.clone(), t));
+            format!("move {name}")
+        } else {
+            self.moved_out(&name, t, None, span)?.unwrap()
+        };
         Ok(())
     }
 
@@ -747,7 +905,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let shown = self.tr.ty(t, span)?;
         let value = self.val(e)?;
         let name = self.temp("dropped", &shown, &value);
-        for line in self.drops(&name, t) {
+        for line in self.drops(&name, t, span)? {
             self.push(line);
         }
         Ok(())

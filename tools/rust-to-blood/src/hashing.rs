@@ -1,12 +1,40 @@
-//! `FxHasher`, whose results Bald keeps and compares.
+//! `FxHasher` and XXH3, whose results Bald keeps and compares.
 use crate::exprs::Cx;
 use crate::tr::{R, no};
 use rustc_middle::thir::ExprId;
+use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
 impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn hash_call(&mut self, name: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        // Without a secret, only a short input has a hash.
+        if name == "Hasher::oneshot_with_seed_and_secret" && self.tr.ty(output, span)? == "Result<rs.U128, ()>" {
+            let given = self.operands(args, |cx, i, e| if i == 0 { cx.val(e) } else { cx.view(e) })?;
+            if !matches!(self.et(self.uncoerced(args[1])).peel_refs().kind(), ty::Array(_, n) if n.try_to_target_usize(self.tr.tcx) == Some(0))
+            {
+                return no(span, "a hash with a secret");
+            }
+            let input = self.hold(&given[2], self.et(args[2]), "input", span)?;
+            let hash = format!("rs.xxh3_128({}, {input})", given[0]);
+            return Ok(Some(self.temp(
+                "hash",
+                "Result<rs.U128, ()>",
+                &format!("if {input}.len() <= 240 {{ .Ok({hash}) }} else {{ .Err(()) }}"),
+            )));
+        }
+        if matches!(name, "BuildHasher::hash_one" | "BuildHasher::build_hasher")
+            && self.tr.adt_is(self.et(args[0]).peel_refs(), "FxBuildHasher")
+        {
+            let hasher = self.temp("hasher", "rs.FxHasher", "rs.FxHasher.new()");
+            if name == "BuildHasher::build_hasher" {
+                return Ok(Some(format!("move {hasher}")));
+            }
+            let value = self.val(args[1])?;
+            let value = self.hold(&value, self.et(args[1]), "hashed", span)?;
+            self.hash_value(&hasher, &value, self.et(args[1]).peel_refs(), span)?;
+            return Ok(Some(format!("rs.FxHasher.finish({hasher})")));
+        }
         let hasher = match name {
             "FxHasher::default" | "Default::default" => output,
             "Hash::hash" => self.et(args[1]).peel_refs(),
@@ -58,6 +86,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ty::Uint(kind) if *kind != ty::UintTy::U128 => {
                 let x = self.cast(t, tcx.types.u64, x, span)?;
                 format!("rs.FxHasher.write_u64(mut {hasher}, {x})")
+            }
+            ty::Tuple(ts) => {
+                for (i, t) in ts.iter().enumerate() {
+                    self.hash_value(hasher, &format!("{x}.{i}"), t.peel_refs(), span)?;
+                }
+                return Ok(());
             }
             _ => return no(span, format!("hashing a `{t}`")),
         };

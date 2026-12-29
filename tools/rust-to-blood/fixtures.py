@@ -17,7 +17,7 @@ from mutants import verdicts
 OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed derived derived_list derived_unwrapped lent_tree owned_tree".split()
 # Each could show the order of a hash table or heap.
 ORDER = "takes takes_deep ties loose unsorted early found looped pushes counts cells deep_cells prints numbered some read_first sometimes lent picky turns last_wins heap_list heap_first given chained".split()
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "once": ["nested", "pair", "with_index", "compared", "shown", "copied", "borrowed"], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "kept": [], "stored": ["old_view"], "parts": ["none", "tree"], "hooks": ["signed", "each"], "threads": ["beside", "run", "run", "size_not_known", "named", "caught", "shared"], "compared": ["by_five", "hashed_five"], "units": ["arrays", "shown", "a_fixed_order", "early", "from_second"], "wide": [], "hashes": ["hash", "borrow", "found_by_text_only", "changed_and_added"], "lending": ["put_back", "taken"], "tables": ["listed", "counted"], "plain": ["aligned"], "crates": [], "unordered": ["lent", "mixed", "peeked", "stops", "last", "less", "counted"]}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "once": ["nested", "pair", "with_index", "compared", "shown", "copied", "on_a_thread", "changed", "borrowed"], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "crossed", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "kept": [], "stored": ["old_view"], "parts": ["none", "tree"], "hooks": ["signed", "each"], "threads": ["beside", "run", "run", "size_not_known", "named", "caught", "shared"], "compared": ["by_five", "hashed_five"], "units": ["arrays", "shown", "a_fixed_order", "early", "from_second"], "wide": [], "hashes": ["hash", "borrow", "found_by_text_only", "changed_and_added"], "lending": ["put_back", "taken", "tool"], "guards": [], "times": [], "functions": ["perhaps", "held", "not_in_blood", "chosen", "choice", "choice"], "searched": ["early"], "twins": ["keyed", "counted", "changed"], "rows": ["given", "pushed", "collected", "replaced"], "fallible": ["early", "converted"], "perhaps": [], "parallel": ["some_even", "float_sum", "thread", "in_section", "held"], "tables": ["listed", "counted"], "plain": ["aligned"], "crates": [], "unordered": ["lent", "mixed", "peeked", "stops", "last", "less", "counted"]}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -41,6 +41,8 @@ def main():
         sys.exit(built.stderr)
     failed = False
     for name, expected in REPORTED.items():
+        if sys.argv[1:] and name not in sys.argv[1:]:
+            continue
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / name
             shutil.copytree(HERE / "fixtures" / name, root)
@@ -50,13 +52,13 @@ def main():
             if name in ("errors", "asked"):
                 anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
                 more = [["--extern", anyhow]] * 2
-            externs = {"crates": ("bald-coff-archive bald-cache-codec", "memchr=", "bstr=", "twox_hash="), "plain": ("bald-elf-abi", "bytemuck="), "tables": ("bald-name-table", "hashbrown="), "hashes": ("bald-layout-script-types", "rustc_hash=", "hashbrown="), "unordered": ("bald-layout-script-types", "rustc_hash="), "wide": ("bald-pdb-type-facts", "twox_hash="), "processes": ("bald-file-ranges", "tempfile="), "units": ("bald-file-ranges", "tempfile=")}
+            externs = {"crates": ("bald-coff-archive bald-cache-codec", "memchr=", "bstr=", "twox_hash="), "plain": ("bald-elf-abi", "bytemuck="), "tables": ("bald-name-table", "hashbrown="), "unordered": ("bald-layout-script-types", "rustc_hash="), "parallel": ("bald-par", "rayon="), "hashes": ("bald-layout-script-types", "rustc_hash=", "hashbrown="), "wide": ("bald-input-fingerprint-branches", "twox_hash="), "processes": ("bald-file-ranges", "tempfile="), "guards": ("bald-file-ranges", "tempfile="), "units": ("bald-file-ranges", "tempfile="), "times": ("bald-file-ranges", "tempfile=")}
             if name in externs:
                 crates, *names = externs[name]
                 given = rust_binaries(crates.split())[1]
                 wanted = [a for crate in crates.split() for a in given[crate] if a.startswith((*names, "dependency="))]
                 more = [[x for a in wanted for x in ("-L" if a.startswith("dependency=") else "--extern", a)]] * 2
-            verdict, why = verdicts(root, (1,) if name in ("owners", "once", "gaps", "order", "hashes", "compared", "units", "hooks", "tables", "plain", "unordered", "threads", "stored", "parts", "lending") else (4,) if expected else (0,), *more)
+            verdict, why = verdicts(root, (1,) if name in ("owners", "once", "gaps", "order", "hashes", "compared", "units", "hooks", "threads", "stored", "parts", "tables", "plain", "unordered", "lending", "functions", "searched", "twins", "rows", "fallible", "parallel") else (4,) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"
             lines = re.findall(r"lib\.rs:(\d+):", refused.read_text()) if refused.exists() else []

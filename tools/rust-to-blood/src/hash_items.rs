@@ -226,21 +226,4 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         Ok(texts)
     }
-
-    /// `FxBuildHasher`, which has nothing inside.
-    pub fn build_hasher_call(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
-        let ("BuildHasher::hash_one" | "BuildHasher::build_hasher", Some(&first)) = (name, args.first()) else {
-            return Ok(None);
-        };
-        if !self.tr.adt_is(self.et(first).peel_refs(), "FxBuildHasher") {
-            return Ok(None);
-        }
-        if name.ends_with("build_hasher") {
-            return Ok(Some("rs.FxHasher.new()".into()));
-        }
-        let x = self.val(args[1])?;
-        let hasher = self.temp("hasher", "rs.FxHasher", "rs.FxHasher.new()");
-        self.hash_value(&hasher, &x, self.et(args[1]).peel_refs(), span)?;
-        Ok(Some(format!("rs.FxHasher.finish({hasher})")))
-    }
 }

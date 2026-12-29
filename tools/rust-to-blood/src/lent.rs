@@ -4,7 +4,7 @@
 //! Blood has no such reference. The value is in a variable for as long as Rust
 //! lends it, and every exit puts it back. `place` refuses a use of the original
 //! before that, so no write can be missed.
-use crate::exprs::{Clo, Cx, Var, atom, braces, is_literal};
+use crate::exprs::{Clo, Cx, Var, atom, braces, is_literal, is_name};
 use crate::models::generic_first;
 use crate::pats::{deref, is_mut_ref};
 use crate::tr::{R, no, unsuffixed};
@@ -12,7 +12,7 @@ use rustc_ast::ByRef;
 use rustc_middle::thir::{self, ExprId, ExprKind, Pat, PatKind, Thir};
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// The `&mut` that a `match` or `if` chooses, while that is translated.
@@ -21,10 +21,12 @@ pub struct Choice<'tcx> {
     thir: Rc<Thir<'tcx>>,
     /// The type of what is chosen, in Rust and with numbers in Blood.
     of: (Ty<'tcx>, String),
-    /// Each `&mut` that can be chosen.
-    options: HashSet<ExprId>,
+    /// Each `&mut` that can be chosen, with the part of the tuple it is for.
+    options: HashMap<ExprId, usize>,
     /// What those refer to. The number of one stands for the reference.
     places: Vec<String>,
+    /// Which part may be which of them.
+    of_part: HashSet<(usize, usize)>,
     /// The names that are there before the choice.
     known: HashSet<String>,
     refills: usize,
@@ -123,7 +125,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ if !whole => vec![(0, pat)],
             _ => return no(span, "a tuple with a `&mut` in a variable"),
         };
-        let mut options = HashSet::new();
+        let mut options = HashMap::new();
         self.options(inner, whole, &mut options)?;
         let byte = self.tr.tcx.types.u8;
         let kept: Vec<Ty<'tcx>> = parts.iter().map(|t| if is_mut_ref(*t) { byte } else { *t }).collect();
@@ -136,6 +138,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             of: (t, shown.clone()),
             options,
             places: Vec::new(),
+            of_part: HashSet::new(),
             known: self.names(),
             refills: self.refills.len(),
         };
@@ -158,17 +161,25 @@ impl<'tcx> Cx<'_, 'tcx> {
                 _ => return no(span, "this pattern for a chosen `&mut`"),
             };
             let item = parts[i].builtin_deref(true).unwrap();
-            if item.is_ref() || self.tr.holds_view(item) || !item.is_sized(self.tr.tcx, self.tr.env()) {
+            // A view can be copied out of a variable and back, unlike out of what is lent.
+            let views = self.tr.holds_view(item)
+                && !(self.tr.is_copy(item) && choice.places.iter().all(|p| is_name(p) && !self.in_param(p)));
+            if item.is_ref() || views || !item.is_sized(self.tr.tcx, self.tr.env()) {
                 return no(span, format!("a choice between places of type `{item}`"));
             }
             let shown = self.tr.ty(item, span)?;
+            let places: Vec<(usize, String)> =
+                choice.places.iter().cloned().enumerate().filter(|(n, _)| choice.of_part.contains(&(i, *n))).collect();
             if !self.tr.is_copy(item) {
+                if choice.of_part.iter().any(|(part, n)| *part != i && choice.of_part.contains(&(i, *n))) {
+                    return no(span, "two choices between the same places");
+                }
                 // The chosen value is brought to the first place, and moved out of there.
-                let first = choice.places[0].clone();
-                if choice.places.iter().any(|p| p.contains('[')) {
+                let (_, first) = places[0].clone();
+                if places.iter().any(|(_, p)| p.contains('[')) {
                     return no(span, "a choice between items of a list");
                 }
-                for (n, place) in choice.places.iter().enumerate().skip(1) {
+                for (n, place) in places.iter().skip(1) {
                     let swap = format!("if {part} == {n} {{ std.mem.swap(mut {first}, mut {place}) }}");
                     self.push(swap.clone());
                     self.keep_lent(swap);
@@ -184,12 +195,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.vars.insert(var, Var::Text(lent));
                 continue;
             }
-            let last = choice.places.len() - 1;
-            let arms: Vec<_> = (choice.places.iter().enumerate())
-                .map(|(n, place)| if n == last { format!("_ => {place}") } else { format!("{n} => {place}") })
+            let last = places.len() - 1;
+            let arms: Vec<_> = (places.iter().enumerate())
+                .map(|(at, (n, place))| if at == last { format!("_ => {place}") } else { format!("{n} => {place}") })
                 .collect();
             let lent = self.temp(name.as_str(), &shown, &format!("match {part} {{\n{}\n}}", arms.join("\n")));
-            for (n, place) in choice.places.iter().enumerate() {
+            for (n, place) in &places {
                 self.keep_lent(format!("if {part} == {n} {{ {place} = {} }}", atom(&lent)));
             }
             self.vars.insert(var, Var::Text(lent));
@@ -198,7 +209,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The `&mut` that this may give.
-    fn options(&self, e: ExprId, whole: bool, found: &mut HashSet<ExprId>) -> R<()> {
+    fn options(&self, e: ExprId, whole: bool, found: &mut HashMap<ExprId, usize>) -> R<()> {
         let e = self.peel(e);
         if self.et(e).is_never() {
             return Ok(());
@@ -216,11 +227,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.options(self.thir[*block].expr.unwrap(), whole, found)
             }
             ExprKind::Tuple { fields } if whole => {
-                found.extend(fields.iter().filter(|f| is_mut_ref(self.et(**f))));
+                found.extend(fields.iter().enumerate().filter(|(_, f)| is_mut_ref(self.et(**f))).map(|(i, &f)| (f, i)));
                 Ok(())
             }
             ExprKind::Borrow { .. } | ExprKind::VarRef { .. } | ExprKind::Deref { .. } if !whole => {
-                found.insert(e);
+                found.insert(e, 0);
                 Ok(())
             }
             _ => no(self.span(e), "this way to choose a `&mut`"),
@@ -243,7 +254,7 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The number of a `&mut` that is chosen here, if this is one.
     pub fn chosen(&mut self, e: ExprId) -> R<Option<String>> {
-        if !self.choice.as_ref().is_some_and(|c| Rc::ptr_eq(&c.thir, &self.thir) && c.options.contains(&e)) {
+        if !self.choice.as_ref().is_some_and(|c| Rc::ptr_eq(&c.thir, &self.thir) && c.options.contains_key(&e)) {
             return Ok(None);
         }
         let span = self.span(e);
@@ -260,6 +271,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 choice.places.push(place);
                 choice.places.len() - 1
             });
+            choice.of_part.insert((choice.options[&e], n));
             Ok(Some(unsuffixed(&format!("{n}u8"))))
         });
         self.choice = Some(choice);
@@ -324,17 +336,22 @@ impl<'tcx> Cx<'_, 'tcx> {
             if let Some(found) = cx.whole_lookup(body, span)? {
                 return Ok(found);
             }
-            let mut sought = Sought { known: cx.names(), refills: cx.refills.len(), ..Sought::default() };
-            sought.found = cx.fresh("found");
-            let (lines, ()) = cx.buffer(|cx| cx.seek(body, &mut sought))?;
-            let Some(place) = sought.place else { return no(span, "an `Option<&mut T>` that is never there") };
-            cx.push(format!("let {} = false", sought.found));
-            for slot in &sought.slots {
-                cx.push(format!("let {slot}: u64 = 0"));
-            }
-            cx.out.extend(lines);
-            Ok((sought.found, place))
+            cx.sought_place(body, span)
         })
+    }
+
+    /// The place that `e` finds, with the indices in variables.
+    pub fn sought_place(&mut self, e: ExprId, span: Span) -> R<(String, String)> {
+        let mut sought = Sought { known: self.names(), refills: self.refills.len(), ..Sought::default() };
+        sought.found = self.fresh("found");
+        let (lines, ()) = self.buffer(|cx| cx.seek(e, &mut sought))?;
+        let Some(place) = sought.place else { return no(span, "an `Option<&mut T>` that is never there") };
+        self.push(format!("let {} = false", sought.found));
+        for slot in &sought.slots {
+            self.push(format!("let {slot}: u64 = 0"));
+        }
+        self.out.extend(lines);
+        Ok((sought.found, place))
     }
 
     pub fn seek(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
@@ -347,7 +364,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     fn seek_(&mut self, e: ExprId, sought: &mut Sought) -> R<()> {
         let e = self.peel(e);
         let span = self.span(e);
-        if let Some((cond, place)) = self.mut_lookup(e)? {
+        if !self.is_search(e)
+            && let Some((cond, place)) = self.mut_lookup(e)?
+        {
             let (lines, ()) = self.buffer(|cx| cx.sought(&place, sought, span))?;
             self.push(format!("if {cond} {}", braces(&lines)));
             return Ok(());
@@ -381,6 +400,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             {
                 self.seek_map(args, sought, span)
             }
+            ExprKind::Call { args, .. } if self.is_search(e) => match self.lookup_call(e).unwrap().0.as_str() {
+                "Iterator::find" => self.seek_first(args, sought, span),
+                _ => self.seek_then(args, sought, span),
+            },
             ExprKind::Adt(adt) if adt.fields.is_empty() => Ok(()),
             ExprKind::Adt(adt) => {
                 let place = self.mut_place(adt.fields[0].expr)?;
@@ -458,7 +481,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ => return Ok(None),
         };
         let looked = self.et(args[0]);
-        if !self.tr.adt_is(looked, "Option") || !is_mut_ref(generic_first(looked)) {
+        if !self.tr.adt_is(looked, "Option") || !is_mut_ref(generic_first(looked)) && self.split_end(args[0]).is_none()
+        {
             return Ok(None);
         }
         let ExprKind::Call { fun, .. } = self.thir[self.peel(e)].kind else { return Ok(None) };
@@ -742,7 +766,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
         let Some((cond, place)) = self.mut_lookup(scrutinee)? else { return no(span, "this lookup") };
         let there = if self.is_path(&cond) { cond } else { self.temp("there", "bool", &cond) };
-        let item = generic_first(self.et(scrutinee));
+        let item = generic_first(self.et(scrutinee).peel_refs());
         let place = match crate::exprs::split_slice(&place) {
             None => place,
             Some((base, low, high)) => {
@@ -770,6 +794,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         };
         let vars = self.vars.clone();
         let mut conds = Vec::new();
+        let (pat, _) = crate::pats::deref(pat, item);
         match &pat.kind {
             PatKind::Wild => {}
             PatKind::Variant { subpatterns, .. } => match subpatterns.first() {
@@ -779,6 +804,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                     match &sub.pattern.kind {
                         PatKind::Wild | PatKind::Binding { subpattern: None, .. } => {
                             // Without the item, its place has bounds that hold, and is not used.
+                            self.bind(&sub.pattern, place, item)?;
+                        }
+                        PatKind::Leaf { .. } if crate::fallible::ends(place).is_some() => {
                             self.bind(&sub.pattern, place, item)?;
                         }
                         _ => return no(pat.span.source_callsite(), "a pattern inside a `&mut` that was looked up"),

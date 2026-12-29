@@ -396,7 +396,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         && !self.is_mut_lookup(*expr)
                         && !self.is_local_lookup(*expr)
                         && !irrefutable(deref(pat, self.et(*expr)).0)
-                    || self.moves(pat) && self.is_place(self.peel(*expr))
+                    || self.moves(pat) && (self.is_place(self.peel(*expr)) || self.drops && self.takes_dropped(pat))
             }
             _ => false,
         }
@@ -648,7 +648,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // A `&mut` that no arm keeps is only read.
         let mutable = mutable && (!is_mut_ref(t) || arms.iter().any(|&a| self.lends_mut(&thir[a].pattern)));
         let moves = arms.iter().any(|&a| self.moves(&thir[a].pattern));
-        if !mutable && self.wants_steps(scrutinee, arms, moves) {
+        let dropped = self.drops && moves && arms.iter().any(|&a| self.takes_dropped(&thir[a].pattern));
+        if !mutable && !dropped && self.wants_steps(scrutinee, arms, moves) {
             return self.stepped_match(e, scrutinee, arms, moves, discard);
         }
         let subject = if !mutable && is_mut_ref(t) {
@@ -692,7 +693,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => list.push((&arm.pattern, arm)),
             }
         }
-        let nested = if moves { self.nested_last(&list) } else { None };
+        let nested = if moves && !dropped { self.nested_last(&list) } else { None };
         let mut count = list.len();
         let mut texts = Vec::new();
         // Blood cannot leave a value whole in one arm and take it apart in the next.
@@ -741,6 +742,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         conds.push(self.guard(guard)?);
                     }
                     let starts = self.changeable(&tested.binds, a.span)?;
+                    self.given_found(&tested.binds);
                     let mut all = whole;
                     all.extend(starts);
                     all.extend(self.body(a.body, discard)?);
@@ -913,6 +915,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Bindings into a place that is there only if a condition holds. The body copies what they copy.
     fn bind_found(&mut self, pat: &Pat<'tcx>, place: &str, t: Ty<'tcx>) -> R<()> {
+        if crate::fallible::ends(place).is_some() {
+            return self.bind(pat, place, t);
+        }
         match &pat.kind {
             PatKind::Deref { subpattern, .. } if t.is_ref() => {
                 self.bind_found(subpattern, place, t.builtin_deref(true).unwrap())
@@ -940,6 +945,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         let t = self.et(e);
         if let Some((cond, place)) = self.mut_lookup(e)? {
+            let (pat, t) = deref(pat, t);
             let PatKind::Variant { subpatterns, .. } = &pat.kind else { return no(span, "this pattern on a lookup") };
             let Some(sub) = subpatterns.first() else { return Ok(format!("!({cond})")) };
             let item = option_item(t);
@@ -990,6 +996,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(if conds.is_empty() { "true".into() } else { conds.join(" && ") });
         }
         let moves = self.moves(pat);
+        if self.drops && self.takes_dropped(pat) {
+            return no(span, "a pattern for a value that must be dropped");
+        }
         if moves && self.is_place(inner) {
             return no(span, "moving out of a place in this condition");
         }
@@ -1112,6 +1121,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     format!("{} if {}", tested.text, tested.conds.join(" && "))
                 };
                 let mut lines = self.changeable(&tested.binds, pat.span)?;
+                self.given_found(&tested.binds);
                 lines.extend(yes(self)?);
                 first = arm(&shown, lines, value);
                 self.vars = vars;
@@ -1138,6 +1148,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         let t = self.et(init);
         if let Some((cond, place)) = self.mut_lookup(init)? {
+            let (pat, t) = deref(pat, t);
             let PatKind::Variant { subpatterns, .. } = &pat.kind else { return no(span, "this pattern on a lookup") };
             let (lines, _) = self.buffer(|cx| cx.block(other, true))?;
             self.push(format!("if !({cond}) {}", braces(&lines)));
@@ -1246,11 +1257,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                 }
             }
-            return Ok(());
+            return self.drop_found(&tested.binds, span);
         }
         let starts = self.changeable(&tested.binds, span)?;
         self.out.extend(starts);
-        Ok(())
+        self.drop_found(&tested.binds, span)
     }
 
     /// `e?`

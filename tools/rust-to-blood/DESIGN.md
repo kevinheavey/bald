@@ -63,9 +63,12 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | The text of an error is made with the error, not when it is shown | A link can then be shown without knowing its type. It differs only if a `Display` changes its answer | P |
 | `PathBuf` holds Blood's `OsPath`; `&Path` and `&OsStr` are `[u8]`, and `OsString` is `Vec<u8>` | A name need not be UTF-8. Rust compares paths by component and skips a last `/.`, and `OsPath` does neither, so those parts are written here. They agree with Rust on every path of up to 5 of the characters `/`, `.` and `a`, and every pair of up to 4 | B, P |
 | Files use `std.sys.Fs` and give `io::Error` with the code | Where Blood's answer differs, the file is looked at first: a missing tree, a directory removed as a file, a file listed or used as a directory. An error text that Blood does not know stops the program | B, P |
-| An open file or temporary directory is dropped by a call at the end of its block and before each jump out of it. Moving it leaves an empty one, whose drop does nothing | Blood has no `Drop`. Its `defer` runs at the end of the Blood block, into which nested Rust blocks and closures are flattened | B, P |
-| A value like that in a list, an `Option` variable, a pattern or a closure is refused | No call after the block could name it | T |
-| A panic leaves temporary files behind, and `catch_unwind` of a function that makes some is refused | A trap ends the process without unwinding | B, P |
+| An open file, a temporary directory and a value with a `Drop` implementation are dropped by a call at the end of its block and before each jump out of it. Moving a file or directory, or an `Option` or list of values without references, leaves an empty one, whose drop does nothing | Blood has no `Drop`. Its `defer` runs at the end of the Blood block, into which nested Rust blocks and closures are flattened | B, P |
+| After a move of a type with a `Drop` implementation or of an enum its drop is left out, and a move on only some of the ways to it is refused, except where the last `if` or `match` of a function decides | Blood has no empty value of these to leave behind, and a flag beside each would hide the code | T, P |
+| A panic runs no `Drop` implementation and leaves temporary files behind, so `catch_unwind` of a function that makes such values is refused | A trap ends the process without unwinding | B, P |
+| `Duration` and `Instant` are nanoseconds in a `u64`, `SystemTime` in an `i64`; what does not fit stops the program | Blood's `Timestamp` holds the years 1677 to 2262, and its `Duration` is signed | B, R |
+| `available_parallelism` is `std.os.cpu_count`, which leaves out a CPU quota of a control group | It is Blood's equivalent. Rust itself calls the number an estimate | B, R |
+| `fs::set_permissions` calls C's `chmod`, declared only in packages that need it | Blood's library changes only an open file, and a file need not be readable | B |
 | `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
 | An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
@@ -99,7 +102,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `bytemuck` reads and writes the fields where rustc's layout has them; the bytes are a copy. A cast to a type of greater alignment is refused | Blood shows neither the bytes of a value nor the address of a slice | C, R, P |
 | `bstr`'s texts are byte lists, and `memchr` uses `std.bytes` | They do the same. Where they differ for empty needles, `rs` has a small function | B, C, P |
 | An immutable static with a computed value is written with the value that rustc computed; lists of other than bytes behind references inside it are refused | Blood runs no such function at build time, and lets no function return a view of a constant list | R, P |
-| Each question whether the CPU has a feature is answered with no | Blood has no way to call the instructions, and Rust takes the same way on such a CPU | B |
+| Each question whether the CPU has a feature is answered with no | Blood has no way to call the instructions, and Rust takes the same way on such a CPU. A test that compares the two ways compares one with itself in Blood | B |
 | `serde_json`, `rustc_demangle`, `rustix` and `libc` are refused | They are too large for a helper and rest on traits or raw handles that don't translate. No crate waits for one of them alone | C |
 | `ptr::eq` is refused, and so is a range of `char` around the surrogates | Small values are passed as copies, so addresses differ; Rust skips the surrogates and a range of numbers doesn't | R, P |
 | A thread is translated only if it is joined where it is started: `rs.on_stack` runs a function that gets copies of what the closure captures | Bald uses it for a deep stack. A Blood thread captures nothing and takes and gives nothing that holds a view; with no code beside it, nothing can change what was copied | B, R, P |
@@ -116,7 +119,26 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list` | P |
 | A name from a slice pattern is a copy where its place can change later | Rust copies the value when it matches | R |
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
+| A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
+| A parameter that is `&dyn Fn` or `&mut dyn FnMut` is a Blood closure | Every `Fn` parameter is one already | B, P |
+| `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
+| `iter_mut().find(f)` as a place, and `and_then` with a lookup in its closure, are loops and `if`s that keep the index | Blood has no `mut` reference as a value | P |
+| `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
+| A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
+| `first_chunk_mut` copies the array and puts it back | Blood has no array inside a slice | B, P |
+| A tree of structs with references holds copies that own what they refer to, made by two functions for each type | Blood's trees refuse views | P |
+| A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |
+| `Wrapping<T>` is `T` | All the code wraps already | B, P |
+| The hashers of `twox_hash` keep what is written until the end | The result is the same as in parts | C |
+| A parallel iterator runs its closures with `std.tasks.par_map`, `run_workers`, `par_for`, `parallel_for` or `par_for_chunks_mut` and puts the results together in the order of the items | Rayon keeps that order too. If several items panic, Rayon raises the first in order, and Blood prints the first in time | B, R, P |
+| It is a loop where a closure changes or moves what it captures, gives back a view, leads back to the function it is in, or both changes a list and gives results; so are `any`, `all`, `find_first` and `position_first` | Blood lets no task do that, and its tasks don't stop at the first hit. Rayon may run every item on one thread, so it could have done the same | B, P |
+| `join` is `all` where both sides can be tasks. Other joins, and the tasks of a `scope`, run one after the other, each as soon as it is spawned | Nearly all of them change what they borrow | P |
+| `fold` and the `_init` forms make one state for each task, or one for all in a loop | Rayon makes one wherever it splits the items, so callers can't rely on their number | R |
+| Parallel sorts are Blood's sorts | Blood has none that is parallel. The stable ones give the same order | B, P |
+| A `ThreadPool` is a number that `install` gives to `Tasks.width()`; its other options are refused | Blood has one pool | B, P |
+| `find_any`, `current_thread_index`, a sum of floats, `spawn` without a scope, `broadcast` and `yield_now` are refused | They show the threads or how Rayon splits the items | R |
+| `in_blocking_section()` is `false`, and a section from which parallel work can be reached is refused | Rayon panics there. The calls are known, so nothing has to be counted when the program runs | R |
 
 ## Rejected alternatives
 

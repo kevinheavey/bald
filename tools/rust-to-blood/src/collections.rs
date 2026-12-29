@@ -82,6 +82,9 @@ impl<'tcx> Tr<'tcx> {
                     // Reading a tree copies what it holds.
                     return no(span, format!("a tree that holds a cell: `{t}`"));
                 }
+                if self.holds_twin(first) {
+                    return no(span, format!("a tree ordered by `{first}`"));
+                }
                 let key = self.kept(first, span)?;
                 if name == "BTreeSet" {
                     format!("std.BTreeSet<{key}>")
@@ -121,7 +124,10 @@ impl<'tcx> Tr<'tcx> {
             && (values == 1 || self.adt_is(a, "HashMap"))
             && self.collection(a).is_some()
             && of.types().take(values).eq(with.types().take(values))
-            && of.types().take(values).all(|t| self.derived_eq(t) && !t.is_ref())
+            && of
+                .types()
+                .take(values)
+                .all(|t| self.derived_eq(t) && (!t.is_ref() || t.peel_refs().is_str() && values == 1))
     }
 
     /// Whether a value of this type has a hash table in it.
@@ -209,7 +215,6 @@ impl<'tcx> Tr<'tcx> {
         match t.kind() {
             ty::Ref(_, t, ty::Mutability::Not) | ty::Slice(t) => self.has_order(*t),
             ty::Bool | ty::Char | ty::Str => true,
-            ty::Int(ty::IntTy::I128) | ty::Uint(ty::UintTy::U128) => false,
             ty::Int(_) | ty::Uint(_) => true,
             ty::Tuple(ts) => (2..=4).contains(&ts.len()) && ts.iter().all(|t| self.has_order(t)),
             ty::Adt(_, args) if ["Vec", "Box"].iter().any(|n| self.adt_is(t, n)) => {
@@ -217,7 +222,7 @@ impl<'tcx> Tr<'tcx> {
                 (self.adt_is(t, "Vec") || item.is_slice() || item.is_str()) && self.has_order(item)
             }
             ty::Adt(_, args) if self.adt_is(t, "Reverse") => self.has_order(args.type_at(0)),
-            ty::Adt(..) if self.adt_is(t, "String") || self.named(t).is_some() => true,
+            ty::Adt(..) if self.adt_is(t, "String") || self.named(t).is_some() || self.is_time(t) => true,
             ty::Adt(def, _) if def.did().is_local() => self.derived_eq(t) && self.derived_ord(t),
             _ => false,
         }
@@ -235,7 +240,6 @@ impl<'tcx> Tr<'tcx> {
             // Blood's arrays have no `Hash`.
             ty::Array(..) => false,
             ty::Bool | ty::Char | ty::Str => true,
-            ty::Int(ty::IntTy::I128) | ty::Uint(ty::UintTy::U128) => false,
             ty::Int(_) | ty::Uint(_) => true,
             ty::Tuple(ts) => {
                 let mut good = (2..=4).contains(&ts.len());
@@ -253,6 +257,7 @@ impl<'tcx> Tr<'tcx> {
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
             ty::Adt(..) if self.adt_is(t, "String") || self.is_byte_text(t) => true,
+            ty::Adt(..) if self.named(t) == Some(Named::PathBuf) => true,
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
                 if self.hashed.contains(&name) {
@@ -294,6 +299,7 @@ impl<'tcx> Tr<'tcx> {
                 let ts = ts.iter().map(|t| self.kept(t, span)).collect::<R<Vec<_>>>()?;
                 Ok(format!("({})", ts.join(", ")))
             }
+            _ if self.has_twin(t) => self.twin(t, span),
             _ => no(span, format!("a tree that holds `{t}`")),
         }
     }
@@ -333,6 +339,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Slice(_) => format!("std.slice.to_vec({x})"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::Path) => format!("rs.PathBuf.new({x})"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::OsStr) => format!("std.slice.to_vec({x})"),
+            _ if self.tr.has_twin(of) => {
+                self.tr.twin(of, span)?;
+                self.twin_call(x, of, "keep")
+            }
             _ => {
                 let shown = self.tr.ty(t, span)?;
                 if !shown.starts_with("view ") {
@@ -345,7 +355,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The Rust value of type `t` in the place `x` of a tree.
-    pub fn lent(&self, x: &str, t: Ty<'tcx>) -> String {
+    pub fn lent(&mut self, x: &str, t: Ty<'tcx>) -> String {
         if !self.tr.refers(t) {
             return x.to_owned();
         }
@@ -358,8 +368,25 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Slice(_) => format!("{x}[..]"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::Path) => format!("rs.PathBuf.view({x})"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::OsStr) => format!("{x}[..]"),
+            _ if self.tr.has_twin(of) => self.twin_call(x, of, "lend"),
             _ => x.to_owned(),
         }
+    }
+
+    /// A list with what a list from a tree lends. A view of an item needs a place.
+    fn lend_all(&mut self, vec: &str, item: Ty<'tcx>, span: Span) -> R<String> {
+        let own = self.tr.ty(item, span)?;
+        let lent = self.temp("lent", &format!("Vec<{own}>"), "[]");
+        let i = self.fresh("i");
+        let text = self.lent(&format!("{vec}[{i}]"), item);
+        self.push(format!("for {i} in 0..{vec}.len() {{ {lent}.push({text}) }}"));
+        Ok(lent)
+    }
+
+    fn twin_call(&mut self, x: &str, t: Ty<'tcx>, use_: &str) -> String {
+        let name = self.tr.twin_function(t, use_).unwrap();
+        self.calls.insert(name.clone());
+        format!("{name}({x})")
     }
 
     /// An item of a tree that holds references, as Rust has it.
@@ -567,6 +594,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Tuple(ts) if pair => Ty::new_tup(tcx, &[of(ts[0]), of(ts[1])]),
             _ => of(item),
         };
+        let twins = self.tr.holds_twin(item);
+        let vec = if twins && by_ref { self.lend_all(&vec, item, span)? } else { vec };
         let views = self.tr.refers(item);
         if !by_ref && !self.tr.is_copy(item) {
             if views {
@@ -574,7 +603,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             return Ok(Pipe { src: Src::Owned { vec }, stages: Vec::new(), item, from: item, live: false });
         }
-        let stages = if views { vec![Stage::Lent] } else { Vec::new() };
+        let stages = if views && !twins { vec![Stage::Lent] } else { Vec::new() };
         let src = Src::Slice { base: vec, lo: String::new(), hi: String::new(), back: false };
         Ok(Pipe { src, stages, item: given, from: given, live: false })
     }
@@ -657,7 +686,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 return self.clone_pipe(pipe, span).map(Some);
             }
-            "slice::chunks_mut" => {
+            "slice::chunks_mut" | "slice::chunks_exact_mut" => {
                 let place = self.mut_place(first)?;
                 let base = self.settled_place(&place)?;
                 let size = self.val(args[1])?;
@@ -665,7 +694,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                 if size == "0" || !is_literal(&size) {
                     self.push(format!("if {size} == 0 {{ rs.panic<()>(\"chunk size must be non-zero\") }}"));
                 }
-                let src = Src::Pieces { base, size, windows: false, exact: false, back: false, at: String::new() };
+                let exact = name == "slice::chunks_exact_mut";
+                let src = Src::Pieces { base, size, windows: false, exact, back: false, at: String::new() };
                 return Ok(Some(Pipe { src, stages: Vec::new(), item, from: item, live: false }));
             }
             _ => return Ok(None),
@@ -768,7 +798,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(self.temp("found", &shown, list));
         }
         let vec = self.temp("found", &format!("Vec<{kept}>"), &format!("rs.option_list({list})"));
-        let value = self.lent(&format!("{vec}[0]"), item);
+        let vec = if self.tr.holds_twin(item) { self.lend_all(&vec, item, span)? } else { vec };
+        let value = if self.tr.holds_twin(item) { format!("{vec}[0]") } else { self.lent(&format!("{vec}[0]"), item) };
         let value = if value.ends_with("[0]") && self.tr.ty(generic_first(t), span)?.starts_with('(') {
             // A pair of references is made of its halves.
             format!("({value}.0, {value}.1)")
@@ -796,6 +827,16 @@ impl<'tcx> Cx<'_, 'tcx> {
                     |_, _| Ok(".None".into()),
                 )?
             };
+            let own = self.tr.ty(value, span)?;
+            if self.tr.holds_twin(value) && shown != format!("Option<{own}>") {
+                // A view needs a place for what is lent.
+                let lent = self.temp("lent", &format!("Option<{own}>"), &text);
+                return Ok(self.temp(
+                    "found",
+                    &shown,
+                    &format!("match {lent} {{\n.Some(v) => .Some(v)\n.None => .None\n}}"),
+                ));
+            }
             return Ok(self.temp("found", &shown, &text));
         }
         let get = if shown.starts_with("Option<view ") && !value.is_ref() { "get_view" } else { "get_cloned" };
@@ -1170,7 +1211,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
             }
             Src::From { lo, t } => found.push((lo, t.clone())),
-            Src::Pieces { at, back: false, .. } => found.push((at, "u64".to_owned())),
+            Src::Pieces { at, .. } if !at.is_empty() => found.push((at, "u64".to_owned())),
             Src::Repeat { left: Some(left), .. } => found.push((left, "u64".to_owned())),
             Src::Repeat { left: None, .. } => {}
             Src::Zip(a, b) | Src::Chain(a, b) => {

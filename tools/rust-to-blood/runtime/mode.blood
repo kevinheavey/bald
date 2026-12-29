@@ -1,0 +1,20 @@
+
+// Only in packages that change permissions by a file's name.
+
+pub extern service Mode {
+    fn chmod(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "chmod";
+}
+
+/// `fs::set_permissions`. Blood's std changes them only of an open file.
+pub fn set_permissions(p: [u8], mode: u32) -> Result<(), IoError> needs { Mode } {
+    if has_nul(p) { return nul_in_name<()>() }
+    let name = std.slice.to_vec(p)
+    name.push(0u8)
+    loop {
+        let r: Result<i32, std.os.Errno> = try Mode.chmod(name[..], mode)
+        match r {
+            .Ok(_) => { return .Ok(()) }
+            .Err(e) => { if e.code != std.os.EINTR { return .Err(.Os(e.code)) } }
+        }
+    }
+}

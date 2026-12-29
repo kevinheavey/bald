@@ -60,9 +60,6 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some(text) = self.pod_call(&path, generic, args, t, span)? {
             return Ok(Some(text));
         }
-        if let Some(text) = self.build_hasher_call(&name, args, span)? {
-            return Ok(Some(text));
-        }
         if path.starts_with("memchr::") {
             return self.memchr_call(&path, args, span).map(Some);
         }
@@ -195,7 +192,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 }
                 format!("rs.XxHash3.finish_64({})", self.place(args[0])?)
             }
-            "clone" => return Ok(None),
+            "clone" | "oneshot_with_seed_and_secret" => return Ok(None),
             _ => return no(span, format!("`{path}`")),
         }))
     }

@@ -31,6 +31,29 @@ impl<'tcx> Tr<'tcx> {
         self.once_of(t).filter(|&inner| !self.by_value(inner) || inner.is_ref() || self.holds_view(inner))
     }
 
+    /// Whether such a cell is in a value itself, or in a part of it.
+    pub fn has_boxed_once(&self, t: Ty<'tcx>) -> bool {
+        self.part_boxed_once(t, &mut Vec::new())
+    }
+
+    fn part_boxed_once(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> bool {
+        if seen.contains(&t) {
+            return false;
+        }
+        seen.push(t);
+        self.boxed_once(t).is_some()
+            || match t.kind() {
+                ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.part_boxed_once(*t, seen),
+                ty::Tuple(ts) => ts.iter().any(|t| self.part_boxed_once(t, seen)),
+                ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                    let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                    self.part_boxed_once(field, seen)
+                }),
+                ty::Adt(_, args) => args.types().any(|t| self.part_boxed_once(t, seen)),
+                _ => false,
+            }
+    }
+
     pub fn once_type(&mut self, t: Ty<'tcx>, inner: Ty<'tcx>, span: Span) -> R<String> {
         // Blood keeps no references in such a box. A `&'static str` would be one too.
         let refers = |t: Ty<'tcx>| t.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref()));
