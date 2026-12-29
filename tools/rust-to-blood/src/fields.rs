@@ -36,6 +36,9 @@ impl<'tcx> Tr<'tcx> {
 
     /// The `&mut` fields of a struct, or of a reference to one.
     pub fn lent_fields(&self, t: Ty<'tcx>) -> Vec<Lent<'tcx>> {
+        if let Some(of) = self.perhaps(t) {
+            return vec![(0, "lent".into(), of)];
+        }
         let ty::Adt(def, args) = t.peel_refs().kind() else { return Vec::new() };
         if !def.did().is_local() || !def.is_struct() {
             return Vec::new();
@@ -201,13 +204,16 @@ impl<'tcx> Tr<'tcx> {
                 let sig = self.signature(*def, args.no_bound_vars().unwrap());
                 sig.inputs().iter().any(|&t| self.carries(t))
             }
+            ty::Dynamic(..) => {
+                self.dyn_signature(self.called_type(t)).is_some_and(|f| f.0.iter().any(|&t| self.carries(t)))
+            }
             _ => false,
         }
     }
 
     /// The Blood name of a function that is not called with arguments beside its own.
     pub fn lone_instance(&mut self, def: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<String> {
-        if self.signature(def, args).inputs().iter().any(|&t| self.carries(t)) {
+        if self.signature(def, args).inputs().iter().any(|&t| self.carries(t) || self.perhaps(t).is_some()) {
             return no(span, "this use of a function that takes a struct with a `&mut` field");
         }
         // Such functions are written out where they are called, and here is no call.
@@ -345,6 +351,16 @@ impl<'tcx> Cx<'_, 'tcx> {
             Some(Some(places)) if places.of == def.did() => Ok(places.list[at].clone()),
             _ => no(span, "a struct whose `&mut` field refers to a place that is not known here"),
         }
+    }
+
+    /// Where the reference in the `Option<&mut T>` that is called `name` leads.
+    pub fn lent_perhaps(&self, name: &str) -> Option<String> {
+        self.beside.get(name)?.as_ref().map(|places| places.list[0].clone())
+    }
+
+    pub fn lend_perhaps(&mut self, name: &str, t: Ty<'tcx>, place: String) {
+        let ty::Adt(def, _) = t.kind() else { return };
+        self.beside.insert(name.to_owned(), Some(Places { of: def.did(), list: vec![place] }));
     }
 
     fn places_of(&self, place: &str) -> Option<Option<Places>> {

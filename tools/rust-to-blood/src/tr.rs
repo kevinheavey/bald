@@ -418,6 +418,16 @@ impl<'tcx> Tr<'tcx> {
         self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= 32)
     }
 
+    /// Whether this is a `Vec` or slice of `&mut [T]`.
+    pub fn is_rows(&self, t: Ty<'tcx>) -> bool {
+        let item = match t.kind() {
+            ty::Adt(_, args) if self.adt_is(t, "Vec") => args.type_at(0),
+            ty::Slice(item) => *item,
+            _ => return false,
+        };
+        matches!(item.kind(), ty::Ref(_, of, ty::Mutability::Mut) if of.is_slice())
+    }
+
     pub fn adt_is(&self, t: Ty<'tcx>, name: &str) -> bool {
         matches!(t.kind(), ty::Adt(def, _) if !def.did().is_local() && self.tcx.item_name(def.did()).as_str() == name)
     }
@@ -439,6 +449,7 @@ impl<'tcx> Tr<'tcx> {
             ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
                 self.lends(self.signature(*def, args.no_bound_vars().unwrap()).output())
             }
+            ty::Dynamic(..) => self.dyn_signature(self.called_type(t)).is_some_and(|f| self.lends(f.1)),
             _ => false,
         }
     }
@@ -456,6 +467,10 @@ impl<'tcx> Tr<'tcx> {
         let views = |t: Ty<'tcx>| t.is_ref() || self.holds_view(t);
         views(sig.output())
             && sig.inputs().iter().any(|t| {
+                // What it captures is not known.
+                if self.dyn_signature(self.called_type(*t)).is_some() {
+                    return true;
+                }
                 let ty::Closure(_, args) = t.peel_refs().kind() else { return false };
                 let mut held = args.as_closure().upvar_tys().iter();
                 held.any(|t| !views(t.builtin_deref(true).unwrap_or(t)))
@@ -616,7 +631,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Adt(def, _) if !def.did().is_local() => {
                 let path = self.path(def.did());
                 let known = path.contains("::iter::")
-                    || path.starts_with("std::slice::")
+                    || path.starts_with("std::slice::") && !path.ends_with("::EscapeAscii")
                     || path.starts_with("std::str::")
                     || path.starts_with("std::vec::") && !path.ends_with("::Vec")
                     || path.starts_with("std::array::")
@@ -632,7 +647,10 @@ impl<'tcx> Tr<'tcx> {
                         path.as_str(),
                         "anyhow::Chain" | "std::path::Components" | "std::path::Ancestors" | "std::fs::ReadDir"
                     )
-                    || matches!(path.as_str(), "std::char::ToUppercase" | "memchr::Memchr" | "memchr::Memchr2");
+                    || matches!(
+                        path.as_str(),
+                        "std::char::ToUppercase" | "std::char::ToLowercase" | "memchr::Memchr" | "memchr::Memchr2"
+                    );
                 path.contains("::iter::")
                     || known
                         && !path.ends_with("Map")
@@ -673,6 +691,9 @@ impl<'tcx> Tr<'tcx> {
                 let Some(n) = n.try_to_target_usize(self.tcx) else { return no(span, "array length") };
                 format!("[{}; {n}]", self.ty(*t, span)?)
             }
+            ty::Slice(of) if self.is_rows(t) => {
+                format!("[Vec<{}>]", self.ty(of.peel_refs().builtin_index().unwrap(), span)?)
+            }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
@@ -680,6 +701,10 @@ impl<'tcx> Tr<'tcx> {
                 ty::Slice(_) => self.ty(*t, span)?,
                 ty::Adt(..) if self.is_unsized_name(*t) || self.adt_is(*t, "CStr") => "[u8]".into(),
                 ty::Ref(_, _, ty::Mutability::Not) => self.ty(*t, span)?,
+                // Nothing changes behind a shared reference.
+                ty::Ref(_, of, ty::Mutability::Mut) => {
+                    self.ty(Ty::new_imm_ref(self.tcx, self.tcx.lifetimes.re_erased, *of), span)?
+                }
                 _ if self.by_value(*t) => self.ty(*t, span)?,
                 _ => format!("view {}", self.ty(*t, span)?),
             },
@@ -706,6 +731,11 @@ impl<'tcx> Tr<'tcx> {
             "std::option::Option" => format!("Option<{}>", one(self)?),
             "std::result::Result" => format!("Result<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::string::String" => "str".into(),
+            // Only this list refers to them, so it owns them.
+            "std::vec::Vec" if self.is_rows(t) => {
+                let item = args.type_at(0).peel_refs().builtin_index().unwrap();
+                format!("Vec<Vec<{}>>", self.ty(item, span)?)
+            }
             "std::vec::Vec" => format!("Vec<{}>", one(self)?),
             "std::collections::VecDeque" => format!("std.VecDeque<{}>", one(self)?),
             "std::boxed::Box" => match args.type_at(0).kind() {
@@ -717,14 +747,18 @@ impl<'tcx> Tr<'tcx> {
             "std::ops::RangeInclusive" => format!("rs.RangeInclusive<{}>", one(self)?),
             "std::cmp::Ordering" => "Ordering".into(),
             "std::cell::Cell" => format!("std.cell.Cell<{}>", one(self)?),
-            "std::num::NonZero" => one(self)?,
+            // Arithmetic wraps in all the code.
+            "std::num::NonZero" | "std::num::Wrapping" => one(self)?,
             "std::marker::PhantomData" => "()".into(),
             "std::fmt::Error" => "rs.FmtError".into(),
             "std::fmt::Formatter" => "rs.Formatter".into(),
+            "std::slice::EscapeAscii" => "str".into(),
             "std::num::ParseIntError" => "rs.ParseIntError".into(),
             "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
             "std::collections::TryReserveError" => "rs.TryReserveError".into(),
             "rustc_hash::FxHasher" => "rs.FxHasher".into(),
+            path if path.starts_with("twox_hash::") && path.ends_with("::OneshotWithSecretError") => "()".into(),
+            "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.Xxh3".into(),
             "std::str::Utf8Error" => "rs.Utf8Error".into(),
             "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
             "std::string::FromUtf16Error" => "rs.FromUtf16Error".into(),
@@ -1273,6 +1307,11 @@ impl<'tcx> Tr<'tcx> {
             ty::Tuple(ts) if ts.is_empty() => "()".into(),
             ty::Tuple(_) => {
                 format!("({})", parts.into_iter().map(|p| self.valtree(p, span)).collect::<R<Vec<_>>>()?.join(", "))
+            }
+            // Its field has a type of its own.
+            ty::Adt(..) if self.adt_is(t, "NonZero") => {
+                let bits = parts[0].to_branch()[0].to_value().valtree.to_leaf().to_bits_unchecked();
+                self.scalar(t.walk().nth(1).unwrap().expect_ty(), bits)
             }
             ty::Adt(def, _) => {
                 let (index, parts) = if def.is_enum() {
