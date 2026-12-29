@@ -2317,6 +2317,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if text.contains('.') {
                 return Ok(format!("{text}.clone()"));
             }
+            if shown == "view str" {
+                return Ok(self.temp("part", &shown, text));
+            }
         }
         if t.is_ref() && (whole.is_str() || whole.is_slice()) && self.fixed.contains(text) {
             // Blood keeps nothing that a parameter views, but a copy of the view.
@@ -2856,6 +2859,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     // A field with a list of its own is no view.
                     wanted.push_str("[..]");
+                } else if lent && item(self, args[0]).peel_refs().is_str() && self.items.contains(&wanted) {
+                    // Nor is an item of a loop.
+                    wanted = self.temp("part", "view str", &wanted);
                 }
                 format!("rs.{of}({list}, {wanted})")
             }

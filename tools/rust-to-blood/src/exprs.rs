@@ -319,6 +319,7 @@ fn written<'tcx>(
     let mut own = cx.body(body, false)?;
     crate::gaps::given_back(&mut own);
     cx.part_params(&mut own, span)?;
+    cx.read_lent(&mut own);
     cx.count_turns(&mut own);
     lines.extend(own);
     if cx.refills.iter().any(|r| crate::once::is_hold(&r.1)) {
