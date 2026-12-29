@@ -41,6 +41,11 @@ theorem indexed {α} {s : Slice α} {i : Std.Usize} {x : α} (h : Slice.index_us
     subst h
     simpa using e
 
+theorem vec_indexed {α} {v : alloc.vec.Vec α} {i : Std.Usize} {x : α} (h : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = ok x) :
+    v.val[i.val]? = some x := by
+  rw [alloc.vec.Vec.index_slice_index] at h
+  exact indexed (s := v.slice) h
+
 /-- The place of the field, and what it is for. A name counts from one, since zero is for the type. -/
 def text (t : tree.Text) : Nat × Nat × Nat := (t.at.val,t.typ.val,t.name.val)
 def data (d : tree.Data) : Nat × Nat × Nat × Nat := (d.at.val,d.typ.val,d.name.val,d.leaf.val)
@@ -353,7 +358,7 @@ private theorem count_names (xs : Slice tree.Named) (n : Nat) : ∀ (i : Nat) (c
     dsimp only
     omega
 
-private theorem count_types (xs : Slice tree.Typed) (n : Nat) : ∀ (i : Nat) (c r : Std.Usize), xs.val.length-i = n → c.val ≤ i → i ≤ xs.val.length →
+theorem count_types (xs : Slice tree.Typed) (n : Nat) : ∀ (i : Nat) (c r : Std.Usize), xs.val.length-i = n → c.val ≤ i → i ≤ xs.val.length →
     tree.directories_loop0 ⟨xs,i⟩ c = ok r → r.val = c.val+strings (xs.val.drop i) (·.name) := by
   have top : xs.val.length ≤ Std.Usize.max := xs.property
   induction n with
