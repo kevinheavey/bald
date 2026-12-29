@@ -136,7 +136,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | --- | --- | --- |
 | Arguments | `bald_args_parse_macho`, `bald_macho_driver_ld64` | [Single options](../scripts/crates-aeneas-macho.toml). None says that the result is that of `Options.parse` |
 | Reading | `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [Sections, relocations and symbols of objects](#reading-objects), [paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
-| Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | None |
+| Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | [Which archive members are loaded, and in what order](#loading-archive-members), if no object follows an archive |
 | Liveness | `bald_macho_live::compute`, `bald_macho_atoms` | None |
 | Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
 | Cells | `bald_macho_discover::discover`, `bald_macho_link_image::addresses::resolve`, `bald_macho_thunks` | [The code of stubs](../verification/aeneas/MachoStubTable.lean) and [thunks](../verification/aeneas/MachoThunk.lean) |
@@ -201,6 +201,20 @@ On 2026-12-29 a temporary build of Bald and the Lean linker agreed about 793 obj
 26,188 symbols. Neither refused an object that the other accepted.
 
 Not proved yet: hints, linker options, data in code and platforms, and how sections are cut into pieces.
+
+### Loading archive members
+
+`extract` in [bald-macho-driver-selection](../crates/bald-macho-driver-selection/src/lib.rs) decides which archive members a link needs, and their order. It
+gets a number for each name that members define. `link_is` in [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean) proves about the Rust: Bald's objects and then these
+members are the files that the Lean linker chooses (`Resolved.run`), in the same order. Three steps lead there:
+
+- [MachoLoading](../verification/aeneas/MachoLoading.lean) is the Lean linker's walk on plain numbers. `extract_is` in [MachoLoadAll](../verification/aeneas/MachoLoadAll.lean) proves that the Rust places
+  the members as it does, never panics, and numbers them in the order of loading, by which the first weak definition is chosen. That also holds for members that Bald loads because of tentative names (`forced`).
+- `go_is` in [MachoLoadWalk](../verification/aeneas/MachoLoadWalk.lean) proves that this walk and `Choosing.walk` load the same files step by step.
+- `files_are` in [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) applies it to a command line, and starts after the objects, as Bald does.
+
+It is for commands on which no object follows an archive, without members that replace tentative names. All links with archives in the corpus are such. Archives come in the order of their places, and
+the first member that defines a name is the only one that it loads. Not proved: that the driver gives `extract` the names and numbers of this world (`extract_archive_members_in`, `bald_macho_archive_numbers`).
 
 ### Optimization hints
 

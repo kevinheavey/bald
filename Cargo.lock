@@ -13357,12 +13357,6 @@ dependencies = [
 [[package]]
 name = "bald-macho-driver-selection"
 version = "3.0.0"
-dependencies = [
- "anyhow",
- "bald-archive-extract",
- "bald-archive-providers",
- "rustc-hash",
-]
 
 [[package]]
 name = "bald-macho-dyld"

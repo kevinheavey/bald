@@ -172,3 +172,8 @@ InputReplaced	macho-input	macho-indirect-slots:src/lib.rs	relocs.retain(|row| !s
 InputCleared	macho-input	macho-indirect-slots:src/lib.rs	.fill(0);	.fill(1);	some (some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])	some (some [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0])	MachoInputFound	pointers_ok
 InputKinds	macho-input	src/lib.rs	if sec.size == 0 || !bald	if sec.size == 16 || !bald	some [(0, 100663297), (8, 234881025)]	some []	MachoInputPointers	add_slots_ok
 InputFlags	macho-input	src/lib.rs	flags: hdr.flags,	flags: hdr.filetype,	some 8192	some 1	MachoInputWhole	parse_ok
+LoadNow	macho-driver-selection	src/lib.rs	if id <= registered	if id >= registered	some [(1, 1), (2, 0)]	some [(2, 0), (0, 1), (1, 2)]	MachoLoads	refer_is
+LoadForced	macho-driver-selection	src/lib.rs	walk.follow(usize::MAX)	walk.follow(0)	some [(1, 1), (2, 0)]	some [(0, 1), (2, 0), (1, 2)]	MachoLoadAll	forced_is
+LoadDefined	macho-driver-selection	src/lib.rs	if self.defined[id] || 	if !self.defined[id] || 	some []	some [(0, 0)]	MachoLoadNames	pull_is
+LoadIdle	macho-driver-selection	src/lib.rs	bits & (bits - 1)	bits - 1	some [(1, 0)]	some [(1, 0), (0, 1)]	MachoLoadNames	register_is
+LoadBit	macho-driver-selection	src/lib.rs	1 << (id % 64)	1 << (id % 32)	some [(1, 0)]	some [(0, 0)]	MachoLoadNames	wait_is

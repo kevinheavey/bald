@@ -150,7 +150,7 @@ pub fn extract_archive_members_in<'link>(
         };
         let (numbered, prepared) =
             par.join(number, |par| shadow.as_ref().map_or(Ok(()), |shadow| (shadow.prepare)(par)));
-        let (names, mut definers, (defined, mut demands), object_ids, roots) = numbered?;
+        let (names, mut definers, (defined, demands), object_ids, roots) = numbered?;
         prepared?;
         // A name whose first definer comes after a dylib exporting it is
         // the dylib's: no member is loaded for it.
@@ -197,23 +197,21 @@ pub fn extract_archive_members_in<'link>(
                 };
                 let mut waiting = Vec::new();
                 let pulled = selection::extract(
-                    names.len(),
+                    &selection::Inputs { definers: &definers, undefined: &demands, forced },
                     object_ids.iter().flat_map(|(defined, _)| defined.iter().copied()),
                     roots,
-                    &definers,
-                    forced,
+                    |member| defined.of(member),
                     |member, id| {
                         causes.extend(id.map(|id| (member, id)));
                         waiting.push(member);
                         if waiting.len() == TOGETHER {
                             parse(std::mem::take(&mut waiting));
                         }
-                        Ok((defined.of(member), std::mem::take(&mut demands[member])))
                     },
-                )?;
+                );
                 parse(waiting);
-                anyhow::Ok(pulled)
-            })?)
+                pulled
+            }))
         };
         if why_load {
             use anyhow::Context as _;
