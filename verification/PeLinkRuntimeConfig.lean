@@ -99,6 +99,60 @@ def Memory.configAt (m : Memory) (a : Nat) : Result Config := do
     jumps := ← table m a size l.jumps stride
     continuations := ← table m a size l.continuations stride }
 
+private theorem mapM_get {f : Nat → Result α} : ∀ {xs : List Nat} {ys : List α}, xs.mapM f = .ok ys → ys.length = xs.length ∧ ∀ (i : Nat) x y, xs[i]? = some x → ys[i]? = some y → f x = .ok y
+  | [],ys,h => by rw [List.mapM_nil] at h; cases h; simp
+  | x :: xs,ys,h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨y,hy,h⟩ := bind_ok.mp h
+    obtain ⟨ys',hys,h⟩ := bind_ok.mp h
+    cases h
+    obtain ⟨len,all⟩ := mapM_get hys
+    refine ⟨by simp [len],fun i a b ha hb => ?_⟩
+    cases i with
+    | zero => simp at ha hb; subst ha; subst hb; exact hy
+    | succ i => exact all i a b (by simpa using ha) (by simpa using hb)
+
+/-- The handlers of an i386 image are the words that the fields at 64 and 68 lead to. -/
+theorem Memory.configAt_handlers {m : Memory} {a start count size : Nat} {c : Config} (h : m.configAt a = .ok c) (narrow : m.width = 4)
+    (sized : m.number a 4 = .ok size) (room : 72 ≤ size) (first : m.pointer (a+64) = .ok (some start)) (many : m.number (a+68) 4 = .ok count) :
+    c.handlers.size = count ∧ ∀ (i : Nat) v, c.handlers[i]? = some v → m.number (start+4*i) 4 = .ok v := by
+  unfold Memory.configAt at h
+  rw [sized] at h
+  obtain ⟨_,e,h⟩ := bind_ok.mp h
+  cases e
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨hs,ht,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  cases h
+  have place : (Config.layout m.width).handlers = 64 := by rw [narrow]; rfl
+  unfold table word optional at ht
+  rw [place,narrow,ite_eq_left (by omega),ite_eq_left (by omega),many,first] at ht
+  obtain ⟨_,e,ht⟩ := bind_ok.mp ht
+  cases e
+  obtain ⟨_,e,ht⟩ := bind_ok.mp ht
+  cases e
+  obtain ⟨_,_,ht⟩ := bind_ok.mp ht
+  obtain ⟨ys,hy,ht⟩ := bind_ok.mp ht
+  cases ht
+  obtain ⟨ylen,all⟩ := mapM_get hy
+  rw [List.length_range] at ylen
+  refine ⟨by simpa using ylen,fun i v hv => ?_⟩
+  have hv : ys[i]? = some v := by simpa using hv
+  exact all i i v (List.getElem?_range (by have := (List.getElem?_eq_some_iff.mp hv).1; omega)) hv
+
 /-- What the load configuration at `a` means. -/
 structure ConfigFacts (m : Memory) (a : Nat) (c : Config) : Prop where
   read : m.configAt a = .ok c

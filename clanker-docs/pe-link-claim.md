@@ -261,7 +261,7 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
   for the code that loads a delayed DLL. Contents, places and liveness owe that together.
 - `Clear`: import slots, corrections, base relocations outside of input fields and the linker's own functions are apart from all sections of the inputs.
 - `Link.Ruled`: the inputs relocate rows with the image-relative type only. The Lean linker refuses others.
-- `Handled` for i386, which is not proved.
+- `Handled` for i386, which follows from [the table of handlers](#tables-of-the-c-runtime).
 
 `exceptions_stage` in [PeExceptionStage](../verification/aeneas/PeExceptionStage.lean) proves the stage for x64 and ARM64 from `Rowed` and `Clear` for the table that
 [`exceptions::write`](../crates/bald-pe-image-metadata/src/exceptions.rs) gets. `write_sorts` in [ExceptionSort](../verification/aeneas/ExceptionSort.lean) says what this function does:
@@ -277,7 +277,10 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 - `tables_listed`: the lists of functions are right if `Places` holds and any gap in a list is zero (`Link.Blank`).
 - `directed`: the directory for `_tls_used` or `_load_config_used` is right if it is what Bald's own meaning of the name gives. It takes `Selected.Fits`, `Assigned.Fits`, `Keeps` and `Places`.
 
-Nobody has proved yet that thread-local sections are in the template (`Threaded`), or `Handled` for i386.
+- `handled` in [PeLinkHandled](../verification/PeLinkHandled.lean): Windows accepts every exception handler of an i386 program (`Handled`) if the table of handlers is right (`Registered`): it has the address of each
+  handler that is in the image, and the load configuration leads to it. An object with an older load configuration, of less than 72 bytes, has no room for that.
+
+Nobody has proved yet that thread-local sections are in the template (`Threaded`), or `Registered` of [`Security`](../crates/bald-pe-security/src/lib.rs).
 
 ### Resources
 
