@@ -3645,20 +3645,20 @@ So is the order: every live segment stays in the list, and thread-local data is 
 So are [the numbers of imports](wasm-link-claim.md#which-numbers-imports-have), [table entries, and the module's own globals and
 tags](wasm-link-claim.md#table-entries-and-the-modules-own-globals-and-tags).
 
+[The stage follows](wasm-link-claim.md#from-these-numbers-to-the-stage) from facts about the plain record `Assigned` (`Given`). A table there says which function of Bald
+gives each fact, and which are left.
+
 **Next:**
 
-1. What `segments_ok` still assumes: merged strings start inside their pool, which follows from [what stream 135 proved of `Strings::merge`](wasm-link-claim.md#stages),
-   and the list has existing segments, each once.
-2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. [Where the stack and the heap
-   are](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved, and `marks` follows from it but for `__rodata_start` and `__rodata_end`.
-3. The other index spaces: the table of functions and imported tables (`Tables::layout`; [the rest of it](wasm-link-claim.md#which-numbers-tables-have) is proved), a loader's globals that the module has itself (`got` in `prepare`), and which functions get a table entry.
-   The functions around them are too long to translate, so give each kind of number a function of its own. If each number is a place in a list,
-   `Listed.distinct` gives `Numbers.distinct`.
-4. For functions: how the numbers get to the symbols of objects, and the wrappers of commands.
-
-5. What stage `Data` asks of the numbers, from `Laid`: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
+1. Read `Assigned` from what Bald's functions return, and fill in the facts of that table one by one. First `items`, `slots` and `string`, whose proofs are there.
+2. The table of functions and imported tables (`Tables::layout`), and a loader's globals that the module has itself (`got` in `prepare`).
+   The functions around them are too long to translate, so give each kind of number a function of its own.
+3. For functions: how the numbers get to the symbols of objects, and the wrappers of commands.
+4. What the other stages ask of the numbers: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
    memory and not zero). Segments with one address come in order, the empty one first. Then `Owed` in
    [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean): what the patcher's tables mean, which `Assigned.Fits` could say.
+5. `segments_ok` assumes that the list has existing segments, each once, and that merged strings start inside their pool. The second follows from
+   [`pools_ok`](wasm-link-claim.md#balds-functions).
 
 **Done when** the stage is proved about Bald, given the kept things.
 
