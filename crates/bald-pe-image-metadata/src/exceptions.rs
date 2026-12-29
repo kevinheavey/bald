@@ -50,8 +50,7 @@ pub fn write(
     if table.rva == 0 || section_size < record_size {
         return Ok([0, 0]);
     }
-    let base =
-        usize::try_from(table.file_off).map_err(|e| Fault::Wide(e, "PE .pdata file offset exceeds usize"))?;
+    let base = usize::try_from(table.file_off).map_err(|e| Fault::Wide(e, "PE .pdata file offset exceeds usize"))?;
     let len = file.len();
     let Some(records) = base.checked_add(section_size).and_then(|end| file.get_mut(base..end)) else {
         return Err(Fault::Outside { count: section_size / record_size, record_size, base, len });
