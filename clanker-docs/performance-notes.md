@@ -6822,6 +6822,10 @@ Measured on Firedancer edits (`fdrep.py`-style loops alternating two
 compiled versions of one object). What did not pay: starting the state
 staging on Rayon instead of its own thread (paired 1.002), and not
 advising the heap's huge pages for relinks (no difference in 6 pairs).
+Turning huge pages on for the process only after the relink attempt did pay
+on a Ryzen 7 PRO 6850U (16 threads, one program with LLVM's static libraries,
+2026-12-29): 25.4 to 22.7 ms for a function that grows. The attempt ran inside
+the input-reading window, and its threads each cleared the same huge pages.
 A full re-place's write phase is mostly the build ID's 1 MiB chunks
 digested again (12-19 per patch: the object's contributions land in
 every debug section, each in its own chunk) and unmapping the image

@@ -16,7 +16,7 @@ use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan, replaced};
 use bald_elf_replace_state::State;
 use bald_elf_types::{STB_LOCAL, STT_FILE, STT_FUNC, STT_SECTION, STT_TLS};
-use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _};
+use rayon::prelude::ParallelIterator as _;
 
 /// What a patch changes in how the image binds names beyond its objects'
 /// own definitions, which `.symtab` shows as a full link does.
@@ -445,13 +445,9 @@ pub fn rewrite(
     let gnu_abi = Some(if by_inputs { inputs() || tabled() } else { tabled() });
     let first = u32::try_from(locals.len() + 1).map_err(|_| "too many symbols")?;
     // Encoded on every core too: a million entries took one 10 ms.
-    let width = Symbol::default().encode().len();
-    let mut symtab = vec![0u8; (1 + locals.len() + globals.len()) * width];
-    let (null, rows) = symtab.split_at_mut(width);
-    null.copy_from_slice(&Symbol::default().encode());
-    par.chunks_mut(rows, width)
-        .zip(par.iter(&locals).chain(&globals))
-        .for_each(|(row, symbol)| row.copy_from_slice(&symbol.encode()));
+    let null = [Symbol::default()];
+    let rows = par.iter(&null).chain(&locals).chain(&globals).map(|symbol| symbol.encode());
+    let symtab = rows.collect::<Vec<_>>().into_flattened();
     let _ = string;
     let (names_kept, names_added) = (strings.len() as u64, added);
     Ok(Symbols { symtab, names_kept, names_added, first_global: first, defined, gnu_abi })

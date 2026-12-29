@@ -66,8 +66,8 @@ impl Shelf<'_, '_, '_> {
                     break;
                 }
                 let unchanged = files.iter().filter(|file| !changed.contains(*file));
-                let tables =
-                    self.tables_of(par, &self.read(par, unchanged.map(|file| ((*file).to_owned(), false)).collect()));
+                let maps = self.read(par, unchanged.map(|file| ((*file).to_owned(), false)).collect());
+                let tables = self.tables_of(par, &maps, &|_, _| true);
                 live.extend(tables.live_references(
                     par,
                     names,
