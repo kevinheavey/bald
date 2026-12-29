@@ -196,6 +196,7 @@ It says nothing about whether the writer succeeds, which `writing` in `Pipeline.
 A patched Bald printed its list on 2026-12-29. `Collected` and `Covered` held for all programs of the corpus and 281 random links, and the loader found the same places.
 
 A pointer for `__imp_NAME` where the name is a plain number, or is weak and nothing defines it, must stay as it is. LLD relocates it, and Bald did too until 2026-12-29.
+The claim is only about the plain numbers there: with a weak name `Gathered.beyond` leaves the link out, since the pointer needs a definition.
 
 ### Bald's functions
 
