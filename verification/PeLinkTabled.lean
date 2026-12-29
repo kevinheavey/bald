@@ -49,7 +49,7 @@ def Assigned.directory (a : Assigned) (x : Selected) (name : String) : Nat :=
 /-- **A directory is right** if Bald takes the name for what it stands for. -/
 theorem directed {l : Link} {x : Selected} {a : Assigned} {im : Image} {out : Output} {kept : Thing → Bool} {i : Nat} {name : String}
     (hx : x.Fits l) (ha : a.Fits x l im) (keeps : Keeps l kept) (places : Places l kept im)
-    (asked : name ∈ [l.threads,l.options.machine.decorate "_load_config_used"])
+    (asked : name ∈ l.directories)
     (names : ∀ r, l.named name = .ok r → ∃ h, x.names name = some h ∧ h.Is x l r)
     (undefined : ∀ e, l.named name = .error e → (x.names name).bind (a.meant x) = none)
     (given : (out.view.directory i).1 = a.directory x name) : l.Directed out im i name := by
@@ -86,7 +86,7 @@ theorem directed {l : Link} {x : Selected} {a : Assigned} {im : Image} {out : Ou
       | slot | jump => obtain ⟨_,_,_,_,is⟩ := is; cases is
       | data | cell => obtain ⟨_,_,is⟩ := is; simp_all
       | number => rfl
-      | made => cases is
+      | made | own => cases is
     | imported t =>
       simp only
       rw [given,Assigned.directory,hh,Option.bind_some]
@@ -100,6 +100,6 @@ theorem directed {l : Link} {x : Selected} {a : Assigned} {im : Image} {out : Ou
         · exact is.elim
       | slot | jump => obtain ⟨_,_,_,_,is⟩ := is; cases is
       | cell => obtain ⟨_,_,is⟩ := is; cases is
-      | number | made => cases is
+      | number | made | own => cases is
 
 end PeLink.Meaning

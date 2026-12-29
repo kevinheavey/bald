@@ -32,12 +32,12 @@ inductive AsksSystemFor (inv : Invocation) (files : Files) (args : List String) 
       System.beyond inputs p = none →
       AsksSystemFor inv files args p
 
-/-- Inputs that contradict each other: two strong definitions of a name, or a use of a name that nothing defines. -/
+/-- Inputs that contradict each other: two strong definitions of a name that are not the same number, or a use of a name that nothing defines. -/
 inductive ClashesFor (inv : Invocation) (files : Files) (args : List String) : Prop
   /-- The files are the ones that a link with `--allow-multiple-definition` would choose. -/
   | twice {j src o inputs c} : HandsFor inv files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
       Covers o = true → o.lazy = false → o.multiple = false →
-      Request.choose {SystemLink.request o with multiple := true} (supplied o inputs) = .ok c → c.Twice → ClashesFor inv files args
+      Request.choose {SystemLink.request o with multiple := true} (supplied o inputs) = .ok c → c.Clash false → ClashesFor inv files args
   | lazyTwice {j src o inputs} : HandsFor inv files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
       Covers o = true → o.lazy = true → o.multiple = false →
       Lazy.Twice (SystemLink.request o) (supplied o inputs) → ClashesFor inv files args
@@ -310,7 +310,7 @@ theorem reference_clashes_for {files : Files} {args : List String} (clash : Clas
         simp only [SystemLink.request,eager] at chosen this
         exact Except.ok.inj (chosen.symm.trans this)
       subst same
-      exact Request.choose_single once strict (Request.assigned_none _ covers.2) covers.1 twice
+      exact Request.choose_single once strict (Request.assigned_none _ covers.2) covers.1 twice.twice
     | @lazyTwice j src o inputs hands opened covers lazy_ strict twice =>
       obtain ⟨_,resolved⟩ := resolved_of_link hands out opened
       unfold resolve at resolved

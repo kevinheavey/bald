@@ -174,6 +174,10 @@ def cases():
                    [f"{cc} ../main.o ../strong.o -L.. -Wl,--start-group -lone -ltwo -Wl,--end-group -o out.exe"],
                    linkers=supported(cc), expect=("1 4", "100", "absent", "101 1", "116"))
 
+    for name, cc in ("gcc", GCC), ("i386", GCC32):
+        yield Case(f"weak-calls-{name}", [f"{cc} -O2 -c S/weak_calls.c -o main.o", f"{cc} -O2 -c S/weak_calls_more.c -o more.o"],
+                   [f"{cc} ../main.o ../more.o -o out.exe"], expect=("called 24", "jumped 9", "defined 0 1"))
+
     # Libraries. An import library is made by the linker under test.
     def library(name, cc, use="", link="", make="", linkers=None, expect=()):
         return Case(name, [f"{cc} -DBUILDING -c S/library.c -o library.o", f"{cc} {use} -c S/user.c -o user.o"],
@@ -420,6 +424,9 @@ def compare(case, linker, command, linked, where, env):
         return
     result = succeed([Path(os.environ["LEAN_PATH"], "PeLinkMeaningReplay"), output(command), Path(linked).name,
                       *command[1:]], where, env, 300)
+    # The claim passes over thread-local data that `_tls_used` leaves out. Real programs have none.
+    if b" 0 left out of the template" not in result.stdout:
+        raise AssertionError(f"{output(command)}: {result.stdout.decode()}")
     # Only LLD loses the rows of nameless COMDAT sections.
     if linker != "lld" and b" 0 lost exception rows" not in result.stdout:
         raise AssertionError(f"{output(command)}: {result.stdout.decode()}")

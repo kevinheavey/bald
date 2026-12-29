@@ -5,6 +5,9 @@ Every object in wasi-libc, Clang's runtime libraries and Rust's wasm32
 libraries is compared with llvm-readobj, and generated objects and linked
 modules in full with obj2yaml. Damaged files must be rejected, or read as
 LLVM reads them.
+
+Also, what the proofs about Bald's parser say of symbols and relocations has to
+hold for the same objects (`WasmLinkParseMain`).
 """
 
 import argparse
@@ -376,6 +379,14 @@ def libraries():
     return wanted
 
 
+def check_parser(args, paths):
+    """Read objects as Bald's parser does, in the words of the proofs about it."""
+    result = subprocess.run([args.parser, *paths], capture_output=True, text=True)
+    if result.returncode:
+        raise AssertionError(f"Bald's parser reads something else:\n{result.stderr[-4000:]}")
+    return [int(n) for n in re.findall(r"\d+", result.stdout)]
+
+
 def check_libraries(args, work, pool):
     """Read each library as a linker does, and its members one by one with LLVM."""
     jobs, seen, small = [], set(), []
@@ -420,6 +431,8 @@ def check_libraries(args, work, pool):
     totals = list(pool.map(check, jobs))
     print(f"libraries: {len(jobs)} files with {len(seen)} different objects, {sum(t[0] for t in totals)} symbols, "
           f"{sum(t[1] for t in totals)} relocations")
+    parsed = list(pool.map(lambda file: check_parser(args, [file]), [path for path, _ in jobs]))
+    print("Bald's parser: {} objects, {} symbols, {} relocations".format(*map(sum, zip(*parsed))))
     # The smaller objects cover the same features and are quick to compare in full.
     return small[::12]
 
@@ -564,6 +577,7 @@ def check_generated(args, work, pool, sample):
     theirs = readobj(args.readobj, objects_and_partial)
     for path in map(str, objects_and_partial):
         check_readobj(path, read[path], theirs[path], full=True)
+    check_parser(args, objects_and_partial)
     fields = sum(check_fields(p, read[str(p)]) for p in objects)
     kinds = {int(r[3]) for p in inputs for r in read[str(p)] if r[0].endswith("-field")}
     unseen = " ".join(name for name, number in KINDS.items() if number not in kinds)
@@ -792,6 +806,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     compiled = Path(os.environ.get("LEAN_PATH", "."))
     parser.add_argument("--reader", type=Path, default=compiled / "WasmLinkReadMain")
+    parser.add_argument("--parser", type=Path, default=compiled / "WasmLinkParseMain")
     parser.add_argument("--clang", default=os.environ.get("CLANG", "clang"))
     parser.add_argument("--lld", default=Path(os.environ.get("LLD_DIR", ""), "wasm-ld"))
     parser.add_argument("--bald", default=Path(os.environ.get("BALD_DIR", ""), "wasm-ld"))

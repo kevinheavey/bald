@@ -2,7 +2,9 @@ import MachoRelocNear
 import MachoRelocSection
 
 /-! One relocation of a section, given what Bald's lookups answer about it. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 open bald_macho_read.pairs (PairedRelocation Pairing)
 open MachoLink.InPlace (Want)
 namespace MachoRelocEach

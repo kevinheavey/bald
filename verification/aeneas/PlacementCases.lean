@@ -1,0 +1,21 @@
+import PePlacements
+
+/-! Observations of moving what is in an output section. -/
+open Aeneas Aeneas.Std Result bald_pe_placements
+namespace PlacementCases
+
+def at_ (out : Std.U32) (off : Std.U64) : bald_pe_write_plan.Placement := ⟨0#u32,out,off,.Retained,false,false⟩
+
+def given (l : List bald_pe_write_plan.Placement) (h : l.length ≤ Std.Usize.max) : Placements := ⟨⟨alloc.vec.Vec.new _,0#usize⟩,⟨.from l h⟩,alloc.vec.Vec.new _⟩
+
+/-- One before byte 4, one there and one in another section. -/
+def MoveUp := match (Placements.shift (given [at_ 1#u32 3#u64,at_ 1#u32 4#u64,at_ 0#u32 4#u64] (by simp; scalar_tac)) 1#u32 4#u64 8#u64).match with
+  | .ok (some _,p) => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => x.off.val)
+  | _ => none
+
+/-- Section 1 stays, and section 2 goes to offset 8 of section 0. -/
+def MoveOver := match (Placements.join (given [at_ 1#u32 3#u64,at_ 2#u32 1#u64] (by simp; scalar_tac)) 2#u32 0#u32 8#u64).match with
+  | .ok (some _,p) => some (p.stored.val.map fun (x : bald_pe_write_plan.Placement) => (x.out.val,x.off.val))
+  | _ => none
+
+end PlacementCases

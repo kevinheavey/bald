@@ -101,24 +101,15 @@ fn apply_impl<const BATCH: bool>(
                 prepared.outsecs[source.index()].size = prepared.idata_plan.size;
                 prepared.original_sizes[source.index()] = prepared.idata_plan.size;
             }
-            let (extent, source_chars) =
-                (prepared.outsecs[source.index()].extent(), prepared.outsecs[source.index()].chars);
             if repack_native(par, prepared, objects, &mut holders, (source, destination), common_alignment)? {
                 continue;
             }
-            let target = &mut prepared.outsecs[destination.index()];
-            let offset = target.append_section(extent).context("merged PE directory size overflows")?;
-            target.take_contents_of(source_chars);
+            let [section, target] = prepared.outsecs.get_disjoint_mut([source.index(), destination.index()])?;
+            let offset = target.append_section(section).context("merged PE directory size overflows")?;
+            target.take_contents_of(section.chars);
             if !BATCH {
-                par.iter_mut(&mut prepared.placements).try_for_each(|placements| -> Result<()> {
-                    for placement in
-                        placements.each_mut().filter(|placement| !placement.dropped() && placement.out == source)
-                    {
-                        placement.out = destination;
-                        placement.off =
-                            placement.off.checked_add(offset).context("merged PE contribution overflows")?;
-                    }
-                    Ok(())
+                par.iter_mut(&mut prepared.placements).try_for_each(|placements| {
+                    placements.join(source, destination, offset).context("merged PE contribution overflows")
                 })?;
                 holders = Holders::default();
             }
@@ -184,6 +175,30 @@ impl Holders {
     }
 }
 
+/// A contribution, or a common symbol, that moves to another output section.
+struct Chunk {
+    old: u64,
+    new: u64,
+    align: u64,
+    size: u64,
+    raw: bool,
+    /// Its object and section, if it is a contribution.
+    input: Option<(usize, usize)>,
+}
+
+/// Give each of `chunks` a new offset from `end` on, one after another. Returns
+/// where they end, and where the data in the file does.
+fn pack(chunks: &mut [Chunk], mut end: u64, mut raw_end: u64) -> Option<(u64, u64)> {
+    for chunk in chunks {
+        chunk.new = checked_align_up(end, chunk.align)?;
+        end = chunk.new.checked_add(chunk.size)?;
+        if chunk.raw {
+            raw_end = raw_end.max(end);
+        }
+    }
+    Some((end, raw_end))
+}
+
 // The uniform-offset fast path is exact when the destination already meets
 // the source alignment. Only a misaligned native-only source needs repacking.
 // Traditional import plans also own reserved bytes between native chunks;
@@ -220,13 +235,6 @@ fn repack_native(
     if first.is_some_and(|characteristics| bald_coff_types::align_of_characteristics(characteristics) >= src.align) {
         return Ok(false);
     }
-    struct Chunk {
-        old: u64,
-        align: u64,
-        size: u64,
-        raw: bool,
-        input: Option<(usize, usize)>,
-    }
     // The source's contributions in input order, gathered in parallel
     // (serially, 70 ms of Chromium's millions of placements).
     let mut chunks: Vec<Chunk> = (par.iter(objects).zip(&prepared.placements).zip(&*holders).enumerate())
@@ -238,6 +246,7 @@ fn repack_native(
                     let raw = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0;
                     Chunk {
                         old: place.off,
+                        new: 0,
                         align: bald_coff_types::align_of_characteristics(header.characteristics),
                         size: u64::from(header.contribution_size()),
                         raw,
@@ -271,7 +280,7 @@ fn repack_native(
         }
         for &(old, size) in &symbols.common_spans {
             let alignment = common_alignment.for_size(size).max(alignments.get(&old).copied().unwrap_or(1));
-            chunks.push(Chunk { old, align: alignment, size, raw: false, input: None });
+            chunks.push(Chunk { old, new: 0, align: alignment, size, raw: false, input: None });
         }
     }
     if chunks.is_empty() || chunks.iter().map(|c| c.old + c.size).max() != Some(src.size) {
@@ -291,21 +300,16 @@ fn repack_native(
     }
     let source_chars = src.chars;
     let source_align = src.align;
-    let mut cursor = prepared.outsecs[destination.index()].size;
-    let mut raw_end = prepared.outsecs[destination.index()].raw_size();
+    let target = &prepared.outsecs[destination.index()];
+    let (end, raw_end) =
+        pack(&mut chunks, target.size, target.raw_size()).context("merged native chunks overflow their section")?;
     let mut offsets = rustc_hash::FxHashMap::default();
-    for chunk in chunks {
-        cursor = align(cursor, chunk.align)?;
-        offsets.insert(chunk.old, cursor);
+    for chunk in &chunks {
+        offsets.insert(chunk.old, chunk.new);
         if let Some((oi, si)) = chunk.input {
             let placement = &mut prepared.placements[oi][si];
-            placement.out = destination;
-            placement.off = cursor;
+            (placement.out, placement.off) = (destination, chunk.new);
         }
-        if chunk.raw {
-            raw_end = raw_end.max(cursor + chunk.size);
-        }
-        cursor = cursor.checked_add(chunk.size).context("merged native chunk size overflows")?;
     }
     par.iter_mut(&mut prepared.placements).zip(holders).filter(|(_, bits)| holds(**bits)).for_each(|(places, bits)| {
         *bits |= Holders::bit(destination.index());
@@ -332,7 +336,7 @@ fn repack_native(
         symbols.common_out = Some(destination);
     }
     let target = &mut prepared.outsecs[destination.index()];
-    target.size = cursor;
+    target.size = end;
     target.initialized_size = Some(raw_end);
     target.has_raw |= raw_end != 0;
     target.align = target.align.max(source_align);

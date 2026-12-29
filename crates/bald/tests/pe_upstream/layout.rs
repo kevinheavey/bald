@@ -107,7 +107,11 @@ fn empty_export_and_tls(t: &P, target: Target, tls_size: u32) {
     }
     let payload = read_at_rva(&image, tls_rva, tls_size as usize);
     assert_eq!(Le::get_at::<u32>(&payload, 0), 1);
-    assert_eq!(Le::get_at::<u32>(&payload, tls_size as usize - 4), if tls_size == 24 { 6 } else { 10 });
+    // GNU ld leaves this field as the input has it. Bald adds the alignment of
+    // the data, here IMAGE_SCN_ALIGN_1BYTES, as LLD does. Without it Windows
+    // can put a thread's copy of overaligned data at a bad address.
+    let characteristics = if tls_size == 24 { 6 } else { 10 };
+    assert_eq!(Le::get_at::<u32>(&payload, tls_size as usize - 4), characteristics | 0x0010_0000);
 }
 
 #[test]

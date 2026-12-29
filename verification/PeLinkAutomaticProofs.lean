@@ -274,7 +274,7 @@ theorem automatic_relative_exact {mem after : Nat → Nat} {at_ : Nat} {found : 
     (go : Started x v mem after at_ found) {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false)
     (still : p.isSlots = false) (loads : p.section_.discardable = false) {fs : List Plan.Field} (e : x.fields p = .ok fs)
     {q : Fixup} (hq : q ∈ p.section_.fixups.toList) (used : x.resolved.isAutomatic p.piece.1 q.target = true)
-    {n : Nat} {o : Reloc.Fit} (ho : o = .signed ∨ o = .wrap)
+    {n : Nat} {o : Reloc.Fit}
     (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.relative n,.bytes 4 o⟩) :
     ∃ m ∈ v.imports.toList, m.delayed = false ∧ ∃ s ∈ m.slots.toList, ∃ t, x.target p q = .ok (some t) ∧ t.rva = s.1 ∧
       ((at_+(p.address+q.offset)+n : Int)+value (Store.read after (p.address+q.offset) 4)-(found m.library s.2+
@@ -287,12 +287,7 @@ theorem automatic_relative_exact {mem after : Nat → Nat} {at_ : Nat} {found : 
     rcases wide x.job.target with e | e <;> rw [e] <;> omega
   rw [done]
   simp only [Reloc.low]
-  rcases ho with rfl | rfl
-  case inr =>
-    have before := relative_wraps h hp own still e hq hk ht
-    omega
-  have before := relative_exact h hp own still e hq hk ht
-  have : ∀ n, Reloc.extend 32 n = n ∨ Reloc.extend 32 n = (n : Int)-2^32 := by intro n; unfold Reloc.extend; split <;> simp
-  rcases this (value (Store.read mem (p.address+q.offset) 4)) with e | e <;> rw [e] at before <;> omega
+  have before := relative_wraps h hp own still e hq hk ht
+  omega
 
 end PeLink.Link

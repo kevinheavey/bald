@@ -241,11 +241,7 @@ pub fn tls(
         return Ok(([0, 0], Vec::new()));
     };
     let directory = tls_directory(objects, prepared, definition, format)?;
-    let alignments = if prepared.gnu_ld {
-        Vec::new()
-    } else {
-        set_tls_alignment(par, file, objects, prepared, definition, format, record)
-    };
+    let alignments = set_tls_alignment(par, file, objects, prepared, definition, format, record);
     Ok((directory, alignments))
 }
 
@@ -282,7 +278,9 @@ fn tls_directory(
     Ok([definition.rva, size])
 }
 
-/// The TLS directory's Characteristics carry the largest input TLS alignment.
+/// The TLS directory's Characteristics carry the largest input TLS alignment,
+/// as with lld. GNU ld leaves the field of the C runtime, which is zero, and
+/// then a thread's copy of overaligned data can be misaligned.
 fn set_tls_alignment(
     par: &bald_par::Par,
     file: &mut [u8],

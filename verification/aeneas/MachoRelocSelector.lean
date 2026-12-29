@@ -2,7 +2,9 @@ import MachoRelocPointer
 
 /-! A call of `_objc_msgSend$...`. The reference defines these names as symbols
 of a file that it makes, one at each stub, and then relocates as usual. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field
 namespace MachoRelocSelector
 open MachoRelocPointer
 

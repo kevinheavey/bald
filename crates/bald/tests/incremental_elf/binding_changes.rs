@@ -362,3 +362,61 @@ fn a_discarded_name_in_an_ordering_file_is_reported() {
         assert!(!output.status.success() && log.contains("unable to order discarded symbol: f"), "{log}");
     }
 }
+
+/// With `-z nodynamic-undefined-weak` the link binds a weak name nothing
+/// defines to zero, whatever is loaded later. The relink took libc's own weak
+/// imports, such as `__cxa_finalize`, for names it leaves to the loader.
+#[test]
+fn a_weak_name_bound_to_zero_stays_so_beside_weak_imports_of_libc() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let flags = ["-O1", "-ffunction-sections", "-fPIC", "-fcf-protection=none"];
+    let main = "__attribute__((weak)) int e1(void); int g(void); int main(void){ return e1 ? e1() : g(); }";
+    let main = t.obj("main.c", main, &flags);
+    let later = t.obj("later.c", "int e1(void){ return 1; } int e2(void){ return 2; }", &flags);
+    let preload = t.path("later.so");
+    driver(&t, "cc").arg("-shared").arg(&later).arg("-o").arg(&preload).checked_as("library loaded later");
+    let edit = t.obj("edit.c", "int g(void){ return 7; }", &flags);
+    let exe = t.path("out");
+    for (source, status) in [
+        ("int g(void){ return 7; }", 7),
+        ("int g(void){ return 8; } int more(int x){ return x * 3; }", 8),
+        ("__attribute__((weak)) int e2(void); int g(void){ return e2 ? e2() : 9; }", 9),
+    ] {
+        t.obj("edit.c", source, &flags);
+        driver(&t, "cc")
+            .args(["-pie", "-Wl,--incremental,--no-fork,--eh-frame-hdr,-z,nodynamic-undefined-weak"])
+            .args([&main, &edit])
+            .arg("-o")
+            .arg(&exe)
+            .env("BALD_CACHE", t.path("cache"))
+            .checked_as("weak binding relink");
+        let ran = std::process::Command::new(&exe).env("LD_PRELOAD", &preload).status().unwrap();
+        assert_eq!(ran.code(), Some(status));
+    }
+}
+
+/// `--defsym` replaces an object's own definition of the name. An edit of
+/// both that object and one that calls the name bound the call to the object's.
+#[test]
+fn a_name_that_defsym_defines_stays_replaced_after_edits() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let flags = ["-O1", "-ffunction-sections", "-fPIC", "-fcf-protection=none"];
+    let main = t.obj("main.c", "int g(void); int main(void){ return g(); }", &flags);
+    let exe = t.path("out");
+    for (own, g, status) in [
+        ("", "return 1;", 1),
+        ("int name(void){ return 9; }", "return name() + 1;", 8),
+        ("int more(void){ return 3; } int name(void){ return more() * 5; }", "return name() * 2;", 14),
+    ] {
+        let other = t.obj("other.c", &format!("int real(void){{ return 7; }} {own}"), &flags);
+        let edit = t.obj("edit.c", &format!("int name(void); int g(void){{ {g} }}"), &flags);
+        driver(&t, "cc")
+            .args(["-pie", "-Wl,--incremental,--no-fork,--eh-frame-hdr,--defsym=name=real"])
+            .args([&main, &other, &edit])
+            .arg("-o")
+            .arg(&exe)
+            .env("BALD_CACHE", t.path("cache"))
+            .checked_as("replaced definition relink");
+        assert_eq!(run(&exe).status.code(), Some(status), "{own} {g}");
+    }
+}

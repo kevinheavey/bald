@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_atoms::{Folds, number_size};
+use bald_macho_atom_cut::number_size;
+use bald_macho_atoms::Folds;
 use bald_macho_ids::AtomId;
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_section_name::SectionName;

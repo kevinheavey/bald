@@ -49,18 +49,9 @@ pub fn handle(
         }
         Ok(true)
     };
-    // `/FLAG` or `/FLAG:NO`, as lld-link's boolean options take them.
-    let flag = || -> Result<bool> {
-        match value_lower.as_deref() {
-            None => Ok(true),
-            Some("no") => Ok(false),
-            Some(_) => Err(msg(format!("{arg}: expected {} or {}:NO", &arg[..1 + key.len()], &arg[..1 + key.len()]))),
-        }
-    };
+    let flag = || bald_args_pe_header::flag(arg, value);
     let pe = &mut state.pe;
     match lower.as_str() {
-        "tsaware" => pe.terminal_server_aware = Some(flag()?),
-        _ if let Some(choice) = pe.header.choice(&lower) => *choice = flag()?,
         "swaprun" => {
             let list = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
             for kind in list.split(',') {
@@ -283,6 +274,7 @@ pub fn handle(
             switch()?;
             diagnostics.warn(format_args!("ignoring /link, did you pass it multiple times?"));
         }
+        _ if bald_args_pe_header::choice((arg, &lower, value), pe)? => {}
         _ if bald_args_pe_compat::ignored(&lower, value) => {}
         _ if bald_args_pe_compat::lto_option(&lower, value, &mut pe.lto_tuning)? => {}
         _ if bald_args_pe_compat::unsupported(lower.as_str()) => {

@@ -1,57 +1,22 @@
 import WasmExportList
 import WasmSections
-import WasmTypeGroups
-import WasmLinkFrames
+import WasmFramed
 
 /-! The sections with globals and exports, as the Lean linker's codecs write them. -/
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_sections LinkBytes ParseRun WasmExportRow WasmExportList
+open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_sections LinkBytes ParseRun WasmExportRow WasmExportList WasmFramed
 open Aeneas.Std.core.iter.traits.iterator
 open WasmLink.Tables (Frame globalSection exportSection)
 namespace WasmTail
 variable {σ : Type} [Foreign σ] [Calls σ]
-
-/-- The bytes of a section, unless it would be empty. -/
-def filled (none : Bool) (id : UInt8) (contents : ByteArray) : ByteArray :=
-  if none then .empty else (Frame.plain id contents).bytes
 
 /-- The globals of a module, as the claim reads them. -/
 def moduleGlobals (gs : List Global) : Array WasmLink.Global := (gs.map fun g => ⟨WasmValues.global g.1,bytes g.2.val⟩).toArray
 
 /-- Its exports. The claim has names letter by letter, one for each byte. -/
 def moduleExports (rows : List Row) : Array WasmLink.Export := (rows.map fun r => ⟨CoreLink.named r.1,WasmSections.space r.2.1,r.2.2.val⟩).toArray
-
-theorem mapped {I T U F : Type} {it : Iterator I T} (fn : core.ops.function.FnMut F T U) (f : F) (g : T → U)
-    {i : I} {xs : List T} (h : it.Yields i xs)
-    (same_ : ∀ x ∈ xs, fn.call_mut f x = ok (g x,f)) : (IteratorMap it fn).Yields ⟨i,f⟩ (xs.map g) := by
-  induction h with
-  | @nil s t stop => exact .nil (t := ⟨t,f⟩) (by simp [core.iter.adapters.map.Map.next,stop])
-  | @cons s t x xs step _ ih =>
-    refine .cons (t := ⟨t,f⟩) (by simp [core.iter.adapters.map.Map.next,step,same_ x (by simp)]) (ih fun y m => ?_)
-    exact same_ y (List.mem_cons_of_mem _ m)
-
-theorem section_plain (out : Buffer) (id : Std.U8) (s : Slice Std.U8) (small : s.val.length < 2^32) :
-    Puts out (Frame.plain (raw id) (bytes s.val)).bytes (bald_wasm_binary.binary.section out id s) := by
-  have := WasmBytes.section_put out id s small
-  simpa [WasmLink.Tables.frames,CoreLink.Codec.all,CoreLink.Codec.pair,CoreLink.Codec.byte,Frame.plain,Frame.bytes,CoreLink.Codec.blob] using this
-
-theorem unsigned_five {n : Nat} (h : n < 2^32) : (CoreLink.putUnsigned n).size ≤ 5 :=
-  WasmTypeGroups.count_size n h
-
-theorem finished {out p out' : Buffer} {id : Std.U8} {s : ByteArray} (wrote : bytes p.val = s) (small : s.size < 2^32)
-    (room : out.val.length + s.size + 6 ≤ Std.Usize.max)
-    (run : bald_wasm_binary.binary.section out id (alloc.vec.Vec.deref p) = ok out') :
-    bytes out'.val = bytes out.val ++ (Frame.plain (raw id) s).bytes := by
-  subst wrote
-  have size : (bytes p.val).size = p.val.length := by simp
-  obtain ⟨w,made,all⟩ := section_plain out id (alloc.vec.Vec.deref p) (by simpa [alloc.vec.Vec.deref] using small) (by
-    have := unsigned_five (n := p.val.length) (by omega)
-    simp [Frame.bytes,Frame.plain,alloc.vec.Vec.deref]
-    omega)
-  cases same (made.symm.trans run)
-  simpa only [alloc.vec.Vec.deref,Slice.from_val] using all
 
 theorem write_globals_exact {gs : Slice Global} {out p out' p' : alloc.vec.Vec Std.U8} (run : write_globals gs out p = ok (out',p'))
     (packed : ∀ g ∈ gs.val, WasmValues.Packed g.1) (few : gs.val.length < 2^32)
@@ -96,40 +61,6 @@ theorem write_globals_exact {gs : Slice Global} {out p out' p' : alloc.vec.Vec S
     obtain ⟨w,made,wrote⟩ := put (by simp; omega)
     cases same (made.symm.trans rows)
     exact finished (by simpa [bytes] using wrote) small room sec
-
-theorem borrowed {s : String} {b : Str} (h : alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s = ok b) : b.utf8 = s.toByteArray := by
-  have := alloc.string.String.bytes_of_borrow h
-  rw [Str.utf8,← this,alloc.string.String.bytes,List.map_map]
-  apply ByteArray.ext
-  apply Array.toList_inj.mp
-  refine (List.map_congr_left fun x _ => ?_).trans (List.map_id _)
-  change UInt8.ofNat x.toNat = x
-  simp
-
-open Classical in
-/-- The letters of a string that is not too long. -/
-noncomputable def letters (s : String) : Str :=
-  if h : ∃ b, alloc.string.String.Insts.CoreOpsDerefDerefStr.deref s = ok b then h.choose else toStr ""
-
-theorem letters_exact {s : String} (h : s.toByteArray.size < 2^32) :
-    alloc.string.String.Insts.CoreOpsDerefDerefStr.deref s = ok (letters s) ∧ (letters s).utf8 = s.toByteArray := by
-  have there : ∃ b, alloc.string.String.Insts.CoreOpsDerefDerefStr.deref s = ok b := by
-    have : s.toByteArray.size ≤ Usize.max := by scalar_tac
-    simp only [alloc.string.String.Insts.CoreOpsDerefDerefStr.deref,alloc.string.String.Insts.CoreBorrowBorrowStr.borrow]
-    simp only [String.size_toByteArray] at this
-    simp [this]
-    exact ⟨_,rfl⟩
-  unfold letters
-  rw [dite_eq_left there]
-  exact ⟨there.choose_spec,borrowed there.choose_spec⟩
-
-theorem named_bytes (s : Str) : WasmBytes.named s = CoreLink.spell s.utf8 := by
-  unfold WasmBytes.named Str.utf8 bytes
-  congr 1
-  apply ByteArray.ext
-  apply Array.toList_inj.mp
-  simp
-  exact fun x _ => raw_ofNat x _ rfl
 
 theorem write_exports_exact {rs : Slice Row} {out p out' p' : alloc.vec.Vec Std.U8} (run : write_exports rs out p = ok (out',p'))
     (known : ∀ r ∈ rs.val, r.1.toByteArray.size < 2^32 ∧ r.2.1.val < 5) (few : rs.val.length < 2^32)
@@ -224,7 +155,36 @@ theorem write_start_exact {layout : bald_wasm_memory_types.FinalFunctions} {out 
     cases same (made.symm.trans rows)
     exact finished (by simpa [bytes] using wrote) (by omega) (by omega) sec
 
+/-- The number of data segments, if code asks for it and there are any. -/
+theorem write_data_count_exact {count : Std.U32} {copies : Bool} {out p out' p' : alloc.vec.Vec Std.U8}
+    (run : write_data_count count copies out p = ok (out',p')) (room : out.val.length + 11 ≤ Std.Usize.max) :
+    bytes out'.val = bytes out.val ++ filled (!(decide (count.val ≠ 0) && copies)) 12 (CoreLink.Codec.u32.put count.val) := by
+  have zero : (count.val = 0) ↔ count = 0#u32 := ⟨fun h => UScalar.eq_of_val_eq h,fun h => by rw [h]; rfl⟩
+  unfold write_data_count at run
+  by_cases none_ : count = 0#u32
+  · subst none_
+    cases copies <;> (cases same run; simp [filled])
+  · cases copies with
+    | false =>
+      simp [none_] at run
+      cases run.1
+      simp [filled]
+    | true =>
+      simp only [bne_iff_ne,ne_eq,none_,not_false_eq_true,ite_true] at run
+      obtain ⟨p1,clear,run⟩ := bind_ok.mp run
+      obtain ⟨p2,rows,run⟩ := bind_ok.mp run
+      obtain ⟨out2,sec,run⟩ := bind_ok.mp run
+      cases same run
+      cases same clear
+      have five : (CoreLink.Codec.u32.put count.val).size ≤ 5 := unsigned_five (n := count.val) (by scalar_tac)
+      obtain ⟨w,made,wrote⟩ := WasmBytes.uint_put (alloc.vec.Vec.from [] (by simp)) count (by simp; scalar_tac)
+      cases same (made.symm.trans rows)
+      have := finished (by simpa [bytes] using wrote) (by omega) (by omega) sec
+      rw [raw_ofNat _ 12 rfl] at this
+      simpa [filled,zero,none_] using this
+
 #print axioms write_globals_exact
 #print axioms write_exports_exact
 #print axioms write_start_exact
+#print axioms write_data_count_exact
 end WasmTail

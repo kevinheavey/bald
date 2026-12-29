@@ -46,6 +46,10 @@ structure Section where
   comdat : Option Comdat
   deriving Inhabited
 
+/-- Whether a field of four bytes at `offset` is the distance of a direct call or jump on x64 or i386. -/
+def Section.calls (s : Section) (offset : Nat) : Bool :=
+  s.flags &&& 0x20000000 != 0 && offset != 0 && (s.data[offset-1]?).any [0xe8,0xe9].contains
+
 inductive Location where
   | undefined
   | absolute

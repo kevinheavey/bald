@@ -4,7 +4,9 @@ import MachoLinkReloc
 
 /-! The words that Bald stores for arm64 instructions and signed distances are
 those of the reference's `Form.write`, and both refuse the same. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field
 open MachoLink.Reloc (Form insert pageOf fits)
 namespace MachoRelocWords
 -- Each rewrite below is used in only one of the two overflow modes.

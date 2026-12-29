@@ -30,7 +30,7 @@ theorem Fits.head {e : Nat} {n : Needs} {ns : List Needs} (h : Fits e (n::ns)) :
 
 private theorem limit : Std.U64.max = 2^64-1 := by scalar_tac
 
-private theorem shifted (a : Std.U8) (h : a.val < 64) : ∃ p : Std.U64, 1#u64 <<< a = ok p ∧ Std.U64.wrapping_shl 1#u64 (UScalar.cast .U32 a) = p ∧ p.val = 2^a.val := by
+theorem shifted (a : Std.U8) (h : a.val < 64) : ∃ p : Std.U64, 1#u64 <<< a = ok p ∧ Std.U64.wrapping_shl 1#u64 (UScalar.cast .U32 a) = p ∧ p.val = 2^a.val := by
   refine ⟨⟨(1#u64 : Std.U64).bv <<< a.val⟩,?_,?_,?_⟩
   · change UScalar.shiftLeft (1#u64 : Std.U64) a.val = _
     simp only [UScalar.shiftLeft,show a.val < UScalarTy.U64.numBits from h,ite_true]

@@ -31,6 +31,8 @@ inductive Sense where
   | number (n : Nat)
   /-- Defined by the linker, such as `__ImageBase`. -/
   | made (name : String)
+  /-- A section of the linker's own file: an end of a list of constructors. -/
+  | own (number : Nat)
   deriving DecidableEq, Repr, Inhabited
 
 /-- **What reading and selection decide.** -/
@@ -62,6 +64,12 @@ def Sense.Is (x : Selected) (l : Link) : Sense → Link.Referent → Prop
   | .cell name, r => ∃ f, l.object? f = some (localImport l.options.machine name) ∧ r = .place (.part f 0) 0
   | .number n, r => r = .number n
   | .made name, r => r = .place (.made name) 0
+  | .own n, r => r = .place (.part 0 n) 0
+
+/-- The names that a command asks for, whatever the files say. -/
+def Link.wanted (l : Link) : List String :=
+  l.entry.toList ++ l.asked.filterMap (·.target.getRight?) ++ l.directories ++
+    if l.options.delayed.isEmpty then [] else [l.options.helper]
 
 namespace Selected
 
@@ -79,6 +87,8 @@ structure Fits (x : Selected) (l : Link) : Prop where
   /-- A name means the same for each object that uses it. If it has no meaning, a program that needs it is refused. -/
   names : ∀ (f o : Nat) (p : ObjectFile) (k : Nat) (s : Symbol) (r : Link.Referent), x.object f = some o → l.object? f = some p → p.symbols[k]? = some s → s.isGlobal = true →
     l.referent f k = .ok r → ∃ h, x.names s.name = some h ∧ h.Is x l r
+  /-- So do the names that the command asks for. -/
+  wanted : ∀ name ∈ l.wanted, ∀ r, l.named name = .ok r → ∃ h, x.names name = some h ∧ h.Is x l r
   /-- For a pointer that the linker makes, the claim has a file, whose only field is for the name. -/
   cells : ∀ f name, l.object? f = some (localImport l.options.machine name) → x.object f = none ∧
     ∀ r, l.referent f 1 = .ok r → ∃ h, x.names name = some h ∧ h.Is x l r
@@ -145,6 +155,8 @@ structure Assigned where
   jump : String → Option Nat
   cell : String → Option Nat
   made : String → Option Nat
+  /-- The ends of the lists of constructors, by the number of their section in the linker's own file. -/
+  own : Nat → Option Nat
   /-- The list for MinGW's startup code: slot, field and width in bits. -/
   corrections : List (Nat × Nat × Nat)
 
@@ -176,6 +188,7 @@ def meant (a : Assigned) (x : Selected) : Sense → Option Meant
   | .cell name => (a.cell name).map .address
   | .number n => some (.number n)
   | .made name => (a.made name).map .address
+  | .own n => (a.own n).map .address
 
 /-- **How the addresses stand for an image.** The layout owes this. Contents, imports, exports and the tables are then written from it. -/
 structure Fits (a : Assigned) (x : Selected) (l : Link) (im : Image) : Prop where
@@ -188,6 +201,7 @@ structure Fits (a : Assigned) (x : Selected) (l : Link) (im : Image) : Prop wher
   jump : ∀ (f : Nat) (i : ImportFile), l.resolved.files[f]? = some (.import i) → im.at (.jump f) = a.jump i.symbol
   cell : ∀ f name, l.object? f = some (localImport l.options.machine name) → im.at (.part f 0) = a.cell name
   made : ∀ name, im.at (.made name) = a.made name
+  own : ∀ n, im.at (.part 0 n) = a.own n
   corrections : im.corrections = a.corrections
   /-- Only an incremental link that patches an older file leaves jumps where functions were. -/
   fresh : im.routes = {}
@@ -229,6 +243,7 @@ theorem meant_place {x : Selected} {a : Assigned} {l : Link} {im : Image} (hx : 
   | cell name => obtain ⟨f,hf,is⟩ := is; cases is; simp [Assigned.meant,← ha.cell f name hf,at_]
   | number => cases is
   | made name => cases is; simp [Assigned.meant,← ha.made name,at_]
+  | own n => cases is; simp [Assigned.meant,← ha.own n,at_]
 
 /-- What the claim computes a field for, given what Bald does. -/
 def Meant.For (base : Nat) : Meant → Reloc.Target × Option Nat → Prop
@@ -263,7 +278,7 @@ theorem target_sense {x : Selected} {a : Assigned} {l : Link} {im : Image} (hx :
     | slot | jump => obtain ⟨_,_,_,_,is⟩ := is; cases is
     | data | cell => obtain ⟨_,_,_⟩ := is; simp_all
     | number => cases is; rfl
-    | made => cases is
+    | made | own => cases is
   | place g offset =>
     obtain ⟨⟨_,_⟩,h,e⟩ := bind_ok.mp h
     cases e
@@ -298,7 +313,7 @@ theorem target_sense {x : Selected} {a : Assigned} {l : Link} {im : Image} (hx :
       · exact is.elim
     | slot | jump => obtain ⟨_,_,_,_,is⟩ := is; cases is
     | cell => obtain ⟨_,_,is⟩ := is; cases is
-    | number | made => cases is
+    | number | made | own => cases is
 
 theorem target_meant {x : Selected} {a : Assigned} {l : Link} {im : Image} (hx : x.Fits l) (ha : a.Fits x l im) {out : Output} {f o : Nat}
     {q : Fixup} {t : Reloc.Target × Option Nat} (hf : x.object f = some o) (there : ((l.object? f).bind (·.symbols[q.target]?)).isSome = true)

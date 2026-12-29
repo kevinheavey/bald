@@ -69,6 +69,13 @@ structure Job where
   /-- Reserve, then commit. -/
   stack : Nat × Nat
   heap : Nat × Nat := (0x100000,0x1000)
+  /-- GNU ld takes these from the command and not from a definition file. -/
+  sized : Bool × Bool := (false,false)
+  /-- LLD takes these parts of the stack size from a definition file, whatever objects say. -/
+  filed : Bool × Bool := (false,false)
+  /-- `ld.lld` got a number for some part of a version, and what it knows of the subsystem's. -/
+  numbered : Bool := false
+  spoken : Nat × Nat := (6,0)
   sectionAlign : Nat := 4096
   fileAlign : Nat := 512
   /-- IMAGE_DLLCHARACTERISTICS_*. The first setting is to run at any address,
@@ -127,7 +134,7 @@ def digitOf (c : Char) : Option Nat :=
   else if 'a' ≤ c && c ≤ 'f' then some (c.toNat-87)
   else if 'A' ≤ c && c ≤ 'F' then some (c.toNat-55) else none
 
-private def inBase (b : Nat) (cs : List Char) : Option Nat :=
+def inBase (b : Nat) (cs : List Char) : Option Nat :=
   if cs.isEmpty then none else
     cs.foldlM (fun n c => (digitOf c).bind fun d => if d < b then some (n*b+d) else none) 0
 
@@ -141,24 +148,27 @@ def number (s : String) : Result Nat :=
   | some n => .ok n
   | none => .error s!"invalid number {s}"
 
+/-- The parts of a word between a character. -/
+def fields (s : String) (c : Char) : List String := (s.toList.splitOn c).map String.ofList
+
 /-- `RESERVE[,COMMIT]`. -/
-private def sizes (old : Nat × Nat) (s : String) : Result (Nat × Nat) := do
-  match s.splitOn "," with
+def readSizes (old : Nat × Nat) (s : String) : Result (Nat × Nat) := do
+  match fields s ',' with
   | [a] => return (← number a,old.2)
   | [a,b] => return (← number a,← number b)
   | _ => throw s!"invalid sizes {s}"
 
 /-- `MAJOR[.MINOR]`. -/
-private def release (s : String) : Result (Nat × Nat) := do
+def release (s : String) : Result (Nat × Nat) := do
   let part := fun s => match inBase 10 s.toList with
     | some n => if n < 65536 then .ok n else .error s!"invalid version {s}"
     | none => .error s!"invalid version {s}"
-  match s.splitOn "." with
+  match fields s '.' with
   | [a] => return (← part a,0)
   | [a,b] => return (← part a,← part b)
   | _ => throw s!"invalid version {s}"
 
-private def subsystems : List (String × Nat) :=
+def subsystems : List (String × Nat) :=
   [("native",1),("windows",2),("console",3),("posix",7)]
 
 namespace Job
@@ -166,18 +176,27 @@ namespace Job
 def withFlag (j : Job) (flag : Nat) (on : Bool) : Job :=
   {j with protections := if on then j.protections ||| flag else j.protections - (j.protections &&& flag)}
 
-/-- `NAME[SEPARATOR VERSION]`. GNU ld also takes a number. -/
-def setSubsystem (j : Job) (s separator : String) : Result Job := do
-  let name::rest := s.splitOn separator | throw s!"invalid subsystem {s}"
-  let some n := subsystems.lookup name.toLower <|> (inBase 10 name.toList).filter fun n => subsystems.any (·.2 == n)
+/-- `NAME[SEPARATOR VERSION]`. GNU ld also takes a number, but no other case. -/
+def setSubsystem (j : Job) (s : String) (separator : Char) : Result Job := do
+  let name::rest := fields s separator | throw s!"invalid subsystem {s}"
+  let known := if j.bfd then subsystems.lookup name <|> (inBase 10 name.toList).filter fun n => subsystems.any (·.2 == n)
+    else subsystems.lookup name.toLower
+  let some n := known
     | throw s!"unsupported subsystem {name}"
   let j := {j with subsystem := some n}
-  if rest.isEmpty then return j
-  return {j with version := ← release (separator.intercalate rest)}
+  match rest with
+  | [] => return j
+  | [version] => return {j with version := ← release version}
+  | _ => throw s!"invalid subsystem {s}"
 
 def checkBase (n : Nat) : Result Nat := do
   require (65536 ∣ n && 0 < n && n < 2^47) s!"unsupported image base {n}"
   return n
+
+/-- The base that a definition file gives comes first, unless it is zero. -/
+def rebase (old : Nat) : Option Nat → Result Nat
+  | some n => if n == 0 then .ok old else checkBase n
+  | none => .ok old
 
 def setBase (j : Job) (s : String) : Result Job := do
   return {j with base := ← checkBase (← number s)}
@@ -189,7 +208,7 @@ def target (j : Job) : Machine := j.machine.getD .x64
 def settle (j : Job) (m : Machine) : Result Job := do
   let wide := m.width == 8
   let limit := 2^(8*m.width-1)
-  require (j.stack.1 < limit && j.heap.1 < limit) "too much stack or heap"
+  require (max j.stack.1 j.stack.2 < limit && max j.heap.1 j.heap.2 < limit) "too much stack or heap"
   require (j.base < 2^(8*m.width)) s!"unsupported image base {j.base}"
   -- Addresses above 4 GiB are only for 64-bit programs.
   let j := if wide then j else j.withFlag 0x20 false
@@ -214,10 +233,24 @@ end Job
 def Job.addDelayed (j : Job) (library : String) : Job :=
   if j.delayed.any (·.toLower == library.toLower) then j else {j with delayed := j.delayed.push library}
 
-/-- An operand that is a definition file is not linked. -/
+/-- An operand that is a definition file is not linked. GNU ld reads all of them, and LLD the last. -/
 def addFile (j : Job) (path : String) (whole : Bool) : Job :=
-  if path.toLower.endsWith ".def" then {j with definitions := j.definitions.push path}
+  if path.toLower.endsWith ".def" then {j with definitions := if j.bfd then j.definitions.push path else #[path]}
   else {j with inputs := j.inputs.push (.file path whole)}
+
+/-- `ld.lld` starts again from 6.0 for each subsystem, but once some part of a version is given alone, each has its last value. -/
+def Job.saySubsystem (j : Job) (value : String) : Result Job := do
+  if j.bfd then j.setSubsystem value ':' else
+  let k ← {j with version := (6,0)}.setSubsystem value ':'
+  let spoken := match (value.splitOn ":").drop 1 with
+    | [] => j.spoken
+    | v::_ => (k.version.1,if (v.splitOn ".").length > 1 then k.version.2 else j.spoken.2)
+  return if j.numbered then {k with version := spoken, spoken} else {k with spoken}
+
+def Job.sayVersion (j : Job) (part : Nat × Nat → Nat × Nat) : Job :=
+  if j.bfd then {j with version := part j.version} else
+    let v := part j.spoken
+    {j with version := v, spoken := v, numbered := true}
 
 /-- Names between commas or colons. -/
 private def names (s : String) : Array String := ((s.splitOn ",").flatMap (·.splitOn ":")).toArray.filter (!·.isEmpty)
@@ -235,7 +268,7 @@ private def harmless : List String :=
    "enable-auto-image-base","disable-auto-image-base","insert-timestamp","demangle","no-demangle","verbose",
    "no-insert-timestamp","no-build-id","color-diagnostics","no-color-diagnostics","fatal-warnings","no-fatal-warnings",
    "no-warnings","w","warn-duplicate-exports","no-allow-shlib-undefined",
-   "allow-shlib-undefined","warn-common","no-dynamic-linker","no-undefined","g","enable-reloc-section",
+   "allow-shlib-undefined","warn-common","no-dynamic-linker","no-undefined","g",
    "enable-auto-image-base","disable-auto-image-base","stats","no-map-whole-files","export-dynamic-symbol","O","O0","O1","O2","O3"]
 
 /-- Harmless too, but with a value. -/
@@ -248,19 +281,22 @@ private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mod
     | "S" | "strip-debug" => some {j with debug := false}
     | "gc-sections" => some {j with collect := true}
     | "no-gc-sections" => some {j with collect := false}
-    | "dynamicbase" => some (j.withFlag 0x40 true)
-    | "disable-dynamicbase" | "no-dynamicbase" => some (j.withFlag 0x40 false)
-    | "high-entropy-va" => some (j.withFlag 0x20 true)
+    -- For GNU ld each of relocations, a dynamic base and high entropy needs the one before.
+    | "enable-reloc-section" => some {j with fixed := false}
+    | "dynamicbase" => some (if j.bfd then {j.withFlag 0x40 true with fixed := false} else j.withFlag 0x40 true)
+    | "disable-dynamicbase" | "no-dynamicbase" => some (if j.bfd then (j.withFlag 0x40 false).withFlag 0x20 false else j.withFlag 0x40 false)
+    | "high-entropy-va" => some (if j.bfd then {(j.withFlag 0x20 true).withFlag 0x40 true with fixed := false} else j.withFlag 0x20 true)
     | "disable-high-entropy-va" | "no-high-entropy-va" => some (j.withFlag 0x20 false)
     | "nxcompat" => some (j.withFlag 0x100 true)
     | "disable-nxcompat" | "no-nxcompat" => some (j.withFlag 0x100 false)
     | "tsaware" => some (j.withFlag 0x8000 true)
     | "disable-tsaware" | "no-tsaware" => some (j.withFlag 0x8000 false)
-    | "no-isolation" => some (j.withFlag 0x200 true)
+    -- LLD does not know these two, nor `--disable-large-address-aware`.
+    | "no-isolation" => if j.bfd then some (j.withFlag 0x200 true) else none
     | "no-seh" => some (j.withFlag 0x400 true)
-    | "no-bind" => some (j.withFlag 0x800 true)
+    | "no-bind" => if j.bfd then some (j.withFlag 0x800 true) else none
     | "large-address-aware" => some {j with large := some true}
-    | "disable-large-address-aware" => some {j with large := some false}
+    | "disable-large-address-aware" => if !j.bfd then none else some {j with large := some false}
     | "kill-at" | "k" => some {j with killAt := true}
     | "enable-stdcall-fixup" => some {j with conventions := true}
     | "disable-stdcall-fixup" => some {j with conventions := false}
@@ -274,7 +310,7 @@ private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mod
     | "(" | "start-group" => some (if j.bfd then {j with inputs := j.inputs.push (.file opens false)} else j)
     | ")" | "end-group" => some (if j.bfd then {j with inputs := j.inputs.push (.file closes false)} else j)
     | "exclude-all-symbols" => some {j with exportAll := some false}
-    | "disable-reloc-section" => some {j with fixed := true}
+    | "disable-reloc-section" => some (if j.bfd then {(j.withFlag 0x40 false).withFlag 0x20 false with fixed := true} else {j with fixed := true})
     | _ => if harmless.contains name then some j else none
   match j?, name with
   | some j, _ => some (j,mode)
@@ -300,20 +336,21 @@ private def gnuValue (j : Job) (mode : Mode) (name value : String) : Option (Res
     | "i386pe" => .ok {j with machine := some .i386}
     | "arm64pe" => .ok {j with machine := some .arm64}
     | _ => .error s!"unsupported machine {value}"
-  | "subsystem" => some (j.setSubsystem value ":")
+  | "subsystem" => some (j.saySubsystem value)
   | "image-base" => some (j.setBase value)
   | "delayload" => some (.ok (j.addDelayed value))
   | "out-implib" => some (.ok {j with importLibrary := some value})
   | "exclude-symbols" => some (.ok {j with unexported := j.unexported ++ (names value).map named})
   | "exclude-libs" => some (.ok {j with privates := j.privates ++ names value})
-  | "stack" => some do return {j with stack := ← sizes j.stack value}
-  | "heap" => some do return {j with heap := ← sizes j.heap value}
+  -- Without a commit size, GNU ld keeps the one it had.
+  | "stack" => some do return {j with stack := ← readSizes (if j.bfd then j.stack else (0,0x1000)) value, sized := (true,j.sized.2)}
+  | "heap" => some do return {j with heap := ← readSizes (if j.bfd then j.heap else (0,0x1000)) value, sized := (j.sized.1,true)}
   | "section-alignment" => some do return {j with sectionAlign := ← Job.power "section alignment" value 4096 (2^20)}
   | "file-alignment" => some do return {j with fileAlign := ← Job.power "file alignment" value 512 4096}
-  | "major-subsystem-version" => some do return {j with version := (← number value,j.version.2)}
-  | "minor-subsystem-version" => some do return {j with version := (j.version.1,← number value)}
-  | "major-os-version" => some do return {j with system := some (← number value,(j.system.getD j.version).2)}
-  | "minor-os-version" => some do return {j with system := some ((j.system.getD j.version).1,← number value)}
+  | "major-subsystem-version" => some do let n ← number value; return j.sayVersion fun v => (n,v.2)
+  | "minor-subsystem-version" => some do let n ← number value; return j.sayVersion fun v => (v.1,n)
+  | "major-os-version" => some do let n ← number value; return {j.sayVersion id with system := some (n,(j.system.getD j.version).2)}
+  | "minor-os-version" => some do let n ← number value; return {j.sayVersion id with system := some ((j.system.getD j.version).1,n)}
   | "major-image-version" => some do return {j with image := (← number value,j.image.2)}
   | "minor-image-version" => some do return {j with image := (j.image.1,← number value)}
   | "icf" => some (if value == "none" then .ok j else .error "unsupported option --icf")
@@ -354,18 +391,19 @@ def splitOption (arg : String) : String × Option String :=
   | name::v::vs => (name.toLower,some (":".intercalate (v::vs)))
   | _ => ((arg.drop 1).toString.toLower,none)
 
-private def switches : List (String × Nat) :=
-  [("dynamicbase",0x40),("highentropyva",0x20),("nxcompat",0x100),("tsaware",0x8000),("allowbind",0x800),
-   ("allowisolation",0x200)]
+/-- Each with its bit, and whether the option sets the bit or clears it. -/
+def switches : List (String × Nat × Bool) :=
+  [("dynamicbase",0x40,true),("highentropyva",0x20,true),("nxcompat",0x100,true),("tsaware",0x8000,true),("allowbind",0x800,false),
+   ("allowisolation",0x200,false)]
 
 /-- Options without effect on the program. The first list has no effect
 with any value, and the second only with these. -/
-private def silent : List String :=
+def silent : List String :=
   ["nologo","ignore","verbose","incremental","pdb","pdbaltpath","natvis","timestamp","brepro","threads","errorlimit",
    "wx","lldignoreenv","editandcontinue","throwingnew","guardsym","demangle","time","ltcg","opt:lbr"]
 /-- Only i386 has the table that `/safeseh` is about. -/
-private def silentAlone : List String := ["safeseh"]
-private def silentWith : List (String × String) :=
+def silentAlone : List String := ["safeseh"]
+def silentWith : List (String × String) :=
   [("debug","none"),("manifest","no"),("guard","no"),("cetcompat","no"),("integritycheck","no"),
    ("profile","no"),("release","no")]
 
@@ -375,35 +413,54 @@ private def equation (arg value : String) : Result (String × String) :=
   | [a,b] => if a.isEmpty || b.isEmpty then .error s!"invalid option {arg}" else .ok (a,b)
   | _ => .error s!"invalid option {arg}"
 
-/-- One option, from the command line or from an object file. None if it is unknown. -/
-def microsoft (j : Job) (arg : String) : Option (Result Job) :=
-  let (name,value) := splitOption arg
-  match name, if name == "debug" then value.map String.toLower else value with
-  | "out", some v => some (.ok {j with out := some v})
-  | "libpath", some v => some (.ok {j with searches := j.searches.push v})
-  | "entry", some v => some (.ok {j with entry := some (named v)})
-  | "include", some v => some (.ok {j with roots := j.roots.push (named v)})
-  | "subsystem", some v => some (j.setSubsystem v ",")
-  | "base", some v => some (j.setBase v)
-  | "dll", none => some (.ok {j with library := true})
-  | "noentry", none => some (.ok {j with entryless := true})
-  | "export", some v => some do return {j with exports := addExport j.exports (← Offered.parse (named v))}
-  | "exclude-symbols", some v => some (.ok {j with unexported := j.unexported ++ (names v).map named})
-  | "def", some v => some (.ok {j with definitions := j.definitions.push v})
-  | "delayload", some v => some (.ok (j.addDelayed v))
-  | "implib", some v => some (.ok {j with importLibrary := some v})
-  | "noimplib", none => some (.ok {j with noImportLibrary := true})
-  | "stack", some v => some do return {j with stack := ← sizes j.stack v}
-  | "heap", some v => some do return {j with heap := ← sizes j.heap v}
-  | "align", some v => some do return {j with sectionAlign := ← Job.power "section alignment" v 4096 (2^20)}
-  | "filealign", some v => some do return {j with fileAlign := ← Job.power "file alignment" v 512 4096}
-  | "version", some v => some do return {j with image := ← release v}
-  | "osversion", some v => some do return {j with system := some (← release v)}
+/-- `/name` or `/name:no`. -/
+def choice : Option String → Option Bool
+  | none => some true
+  | some v => if v.toLower == "no" then some false else none
+
+/-- The options that set a field of the headers. -/
+def headerNames : List String :=
+  ["machine","subsystem","version","base","stack","heap","align","filealign","noseh","fixed","largeaddressaware","dynamicbase",
+   "highentropyva","nxcompat","tsaware","allowbind","allowisolation"]
+
+/-- One of these, with its name in lower case. -/
+def headerOption (j : Job) (name : String) (value : Option String) : Option (Result Job) :=
+  match name, value with
   | "machine", some v => some <| match v.toLower with
       | "x64" | "amd64" => .ok {j with machine := some .x64}
       | "x86" | "i386" => .ok {j with machine := some .i386}
       | "arm64" => .ok {j with machine := some .arm64}
       | _ => .error s!"unsupported machine {v}"
+  | "subsystem", some v => some (j.setSubsystem v ',')
+  | "version", some v => some do return {j with image := ← release v}
+  | "base", some v => some (j.setBase v)
+  | "stack", some v => some do return {j with stack := ← readSizes j.stack v}
+  | "heap", some v => some do return {j with heap := ← readSizes j.heap v}
+  | "align", some v => some do return {j with sectionAlign := ← Job.power "section alignment" v 4096 (2^20)}
+  | "filealign", some v => some do return {j with fileAlign := ← Job.power "file alignment" v 512 4096}
+  | "noseh", none => some (.ok (j.withFlag 0x400 true))
+  | "fixed", v => (choice v).map fun on => .ok {j with fixed := on}
+  | "largeaddressaware", v => (choice v).map fun on => .ok {j with large := some on}
+  | name, v => (switches.lookup name).bind fun (flag,sets) => (choice v).map fun on => .ok (j.withFlag flag (on == sets))
+
+/-- One option, from the command line or from an object file. None if it is unknown. -/
+def microsoft (j : Job) (arg : String) : Option (Result Job) :=
+  let (name,value) := splitOption arg
+  if headerNames.contains name then headerOption j name value else
+  match name, if ["debug","safeseh"].contains name then value.map String.toLower else value with
+  | "out", some v => some (.ok {j with out := some v})
+  | "libpath", some v => some (.ok {j with searches := j.searches.push v})
+  | "entry", some v => some (.ok {j with entry := some (named v)})
+  | "include", some v => some (.ok {j with roots := j.roots.push (named v)})
+  | "dll", none => some (.ok {j with library := true})
+  | "noentry", none => some (.ok {j with entryless := true})
+  | "export", some v => some do return {j with exports := addExport j.exports (← Offered.parse (named v))}
+  | "exclude-symbols", some v => some (.ok {j with unexported := j.unexported ++ (names v).map named})
+  | "def", some v => some (.ok {j with definitions := #[v]})
+  | "delayload", some v => some (.ok (j.addDelayed v))
+  | "implib", some v => some (.ok {j with importLibrary := some v})
+  | "noimplib", none => some (.ok {j with noImportLibrary := true})
+  | "osversion", some v => some do return {j with system := some (← release v)}
   | "opt", some v => some <| (v.toLower.splitOn ",").foldlM (fun j w => match w with
       | "ref" => .ok {j with collect := true}
       | "noref" => .ok {j with collect := false}
@@ -412,11 +469,6 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
       | _ => if w.startsWith "icf=" || w.startsWith "lldlto=" then .ok j else .error s!"unsupported option {arg}") j
   | "safeseh", none => some (.ok {j with safe := true})
   | "safeseh", some "no" => some (.ok {j with safe := false})
-  | "noseh", none => some (.ok (j.withFlag 0x400 true))
-  | "fixed", none => some (.ok {j with fixed := true})
-  | "fixed", some "no" => some (.ok {j with fixed := false})
-  | "largeaddressaware", none => some (.ok {j with large := some true})
-  | "largeaddressaware", some "no" => some (.ok {j with large := some false})
   | "debug", some "dwarf" => some (.ok {j with debug := true, symbols := true})
   | "debug", none | "debug", some "full" | "debug", some "fastlink" | "debug", some "ghash" | "debug", some "noghash" =>
     some (.ok {j with warnings := j.warnings.push "PDB files are not supported, so none is written"})
@@ -442,11 +494,15 @@ def microsoft (j : Job) (arg : String) : Option (Result Job) :=
     | [a,b] => return {j with alignments := j.alignments.push (named a,← number b)}
     | _ => throw s!"invalid option {arg}"
   | _, _ =>
-    match switches.lookup name, value with
-    | some flag, none => some (.ok (j.withFlag flag true))
-    | some flag, some "no" => some (.ok (j.withFlag flag false))
-    | _, _ =>
-      if silent.contains name || value.isNone && silentAlone.contains name || value.any fun v => silentWith.contains (name,v.toLower) then some (.ok j) else none
+    if silent.contains name || value.isNone && silentAlone.contains name || value.any fun v => silentWith.contains (name,v.toLower) then some (.ok j) else none
+
+/-- On the command line only the last of these counts, and what it leaves out has its default. -/
+def Job.restart (j : Job) (name : String) : Job :=
+  match name with
+  | "subsystem" => {j with version := j.style.job.version}
+  | "stack" => {j with stack := (j.stack.1,j.style.job.stack.2)}
+  | "heap" => {j with heap := (j.heap.1,j.style.job.heap.2)}
+  | _ => j
 
 def parseMicrosoft (j : Job) (args : List String) : Result Job := do
   -- As in LLD, unused sections stay by default in a link for debugging.
@@ -457,7 +513,7 @@ def parseMicrosoft (j : Job) (args : List String) : Result Job := do
   let j ← args.foldlM (fun j arg => do
     let file := {j with inputs := j.inputs.push (.file arg false)}
     if arg.startsWith "/" || arg.startsWith "-" then
-      match microsoft j arg with
+      match microsoft (j.restart (splitOption arg).1) arg with
       | some r => r
       -- An absolute path on Unix also starts with a slash.
       | none =>
@@ -490,18 +546,24 @@ def Job.output (j : Job) : String := j.out.getD <| match j.style, (j.inputs[0]? 
     ((System.FilePath.mk path).withExtension (if j.library then "dll" else "exe")).toString
   | _, _ => "a.exe"
 
-/-- What the command line asks for comes before a definition file, except that
-the file's sizes stand, as in LLD. -/
+/-- What the command line asks for comes before a definition file, but for the base. LLD also takes each size and part of the
+version from the file unless it is zero. For GNU ld the sizes of the command stand, and VERSION means nothing. Only there LIBRARY makes a DLL. -/
 def define (j : Job) (d : Definition) : Result Job := do
   if j.bfd then for e in d.exports do gnuTarget (e.forward.getD "")
-  let sizes := fun (old : Nat × Nat) (new : Option (Nat × Option Nat)) => (new.map fun n => (n.1,n.2.getD old.2)).getD old
-  let base ← match d.base with
-    | some n => if j.base == 0 then Job.checkBase n else pure j.base
-    | none => pure j.base
+  let nonzero := fun (old new : Nat) => if new == 0 then old else new
+  let sizes := fun (old : Nat × Nat) (given : Bool) (new : Option (Nat × Option Nat)) => match new with
+    | none => old
+    | some (r,c) => if j.bfd then (if given then old else (r,c.getD old.2)) else (nonzero old.1 r,nonzero old.2 (c.getD 0))
+  let base ← Job.rebase j.base d.base
   return {j with
-    base, module := j.module <|> d.name, out := j.out <|> d.name
-    exports := d.exports.foldl addExport j.exports, stack := sizes j.stack d.stack, heap := sizes j.heap d.heap
-    image := if j.image == (0,0) then d.version.getD j.image else j.image}
+    filed := if j.bfd then j.filed else match d.stack with
+      | some (r,c) => (r != 0,c.any (· != 0))
+      | none => j.filed
+    base, module := j.module <|> d.name, out := j.out <|> d.name, library := j.library || j.bfd && d.library
+    exports := d.exports.foldl addExport j.exports, stack := sizes j.stack j.sized.1 d.stack, heap := sizes j.heap j.sized.2 d.heap
+    image := if j.bfd then j.image else match d.version with
+      | some v => (nonzero j.image.1 v.1,nonzero j.image.2 v.2)
+      | none => j.image }
 
 /-- One option of a `.drectve` section. MinGW compilers write these too. -/
 def directive (j : Job) (arg : String) : Result Job := do
@@ -515,10 +577,11 @@ def directive (j : Job) (arg : String) : Result Job := do
     return {j with exports := addExport j.exports {e.decorate j.target (j.style == .gnu) true with directive := true}}
   match microsoft j arg with
   | some r =>
-    -- The command line comes first.
+    -- The command line comes first, except for the subsystem and the stack.
     let k ← r
     return {k with
-      out := j.out, entry := j.entry <|> k.entry, subsystem := j.subsystem <|> k.subsystem
+      out := j.out, entry := j.entry <|> k.entry
+      stack := (if j.filed.1 then j.stack.1 else k.stack.1,if j.filed.2 then j.stack.2 else k.stack.2)
       machine := j.machine, inputs := j.inputs, searches := j.searches }
   | none => throw s!"unsupported directive {name}{(value.map (":" ++ ·)).getD ""}"
 

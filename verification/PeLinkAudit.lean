@@ -194,7 +194,8 @@ structure Facts (x : Plan) (b : ByteArray) (v : View) (r : Runtime) : Prop where
   delayed : ∀ m ∈ v.imports.toList, m.delayed = true → x.job.delays m.library = true
   /-- The directory that the C runtime defines is the one that Windows uses. -/
   threads : v.directory 9 = x.threads
-  template : ∀ p ∈ x.parts.toList, TlsHeld v p
+  /-- If no loaded file has the directory, the program can't use thread-local variables. -/
+  template : x.threads ≠ (0,0) → ∀ p ∈ x.parts.toList, TlsHeld v p
   exports : Offers x v
   /-- The symbol table names the places that the inputs name. -/
   symbols : symbolsOf b = .ok x.rowsOfSymbols
@@ -322,7 +323,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let imported ← rule (∀ i ∈ x.records.toList, imports x v i = true) "an import has the wrong slot"
   let delayed ← rule (∀ m ∈ v.imports.toList, m.delayed = true → x.job.delays m.library = true) "a DLL is loaded late"
   let threads ← rule (v.directory 9 = x.threads) "wrong thread-local directory"
-  let template ← every (fun p => named x p (rule (TlsHeld v p) "outside the thread-local template")) x.parts.toList
+  let template ← every (fun p => named x p (rule (x.threads ≠ (0,0) → TlsHeld v p) "outside the thread-local template")) x.parts.toList
   let exported ← rule (if x.job.exports.isEmpty then v.exportName = none else
     v.exportName = some x.job.title ∧ x.offers.toOption = some v.exports.toList) "wrong export directory"
   let symbols ← rule ((symbolsOf b).toOption = some x.rowsOfSymbols) "wrong symbol table"
@@ -337,7 +338,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
       · rename_i f; simp only [f]; exact exact h,
     exact all.down,guarded.down,tables.down,⟨hs,exact handlers.down.1,handlers.down.2⟩,slots.down,fun a h => by
       obtain ⟨p,hp,le⟩ := List.any_eq_true.mp (slotted.down a h)
-      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,delayed.down,threads.down,template.down,by
+      exact ⟨p,(List.mem_filter.mp hp).1,(List.mem_filter.mp hp).2,of_decide_eq_true le⟩,imported.down,delayed.down,threads.down,(fun h p mem => template.down p mem h),by
       have h := exported.down
       unfold Offers
       split at h

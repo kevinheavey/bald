@@ -36,42 +36,41 @@ struct Attributes {
     /// 0 for either, 1 must be extern, 2 must not be.
     external: i8,
     widths: u8,
-    name: &'static str,
 }
-const fn attr(pcrel: i8, external: i8, widths: u8, name: &'static str) -> Attributes {
-    Attributes { pcrel, external, widths, name }
+const fn attr(pcrel: i8, external: i8, widths: u8) -> Attributes {
+    Attributes { pcrel, external, widths }
 }
-const UNKNOWN: Attributes = attr(-1, 0, 15, "unknown");
+const UNKNOWN: Attributes = attr(-1, 0, 15);
 // Width masks have one bit per encoded length (1, 2, 4, 8 bytes).
 const ARM_ATTRIBUTES: [Attributes; 16] = [
-    attr(0, 0, 15, "UNSIGNED"),
-    attr(0, 0, 12, "SUBTRACTOR"),
-    attr(1, 1, 4, "BRANCH26"),
-    attr(1, 1, 4, "PAGE21"),
-    attr(0, 1, 4, "PAGEOFF12"),
-    attr(1, 1, 4, "GOT_LOAD_PAGE21"),
-    attr(0, 1, 4, "GOT_LOAD_PAGEOFF12"),
-    attr(1, 1, 4, "POINTER_TO_GOT"),
-    attr(1, 1, 4, "TLVP_LOAD_PAGE21"),
-    attr(0, 1, 4, "TLVP_LOAD_PAGEOFF12"),
-    attr(0, 0, 15, "ADDEND"),
-    attr(0, 0, 8, "AUTHENTICATED_POINTER"),
+    attr(0, 0, 15), // UNSIGNED
+    attr(0, 0, 12), // SUBTRACTOR
+    attr(1, 1, 4),  // BRANCH26
+    attr(1, 1, 4),  // PAGE21
+    attr(0, 1, 4),  // PAGEOFF12
+    attr(1, 1, 4),  // GOT_LOAD_PAGE21
+    attr(0, 1, 4),  // GOT_LOAD_PAGEOFF12
+    attr(1, 1, 4),  // POINTER_TO_GOT
+    attr(1, 1, 4),  // TLVP_LOAD_PAGE21
+    attr(0, 1, 4),  // TLVP_LOAD_PAGEOFF12
+    attr(0, 0, 15), // ADDEND
+    attr(0, 0, 8),  // AUTHENTICATED_POINTER
     UNKNOWN,
     UNKNOWN,
     UNKNOWN,
     UNKNOWN,
 ];
 const X86_ATTRIBUTES: [Attributes; 16] = [
-    attr(0, 0, 15, "UNSIGNED"),
-    attr(1, 0, 4, "SIGNED"),
-    attr(1, 0, 4, "BRANCH"),
-    attr(1, 1, 4, "GOT_LOAD"),
-    attr(1, 1, 4, "GOT"),
-    attr(0, 0, 15, "SUBTRACTOR"),
-    attr(1, 0, 4, "SIGNED_1"),
-    attr(1, 0, 4, "SIGNED_2"),
-    attr(1, 0, 4, "SIGNED_4"),
-    attr(1, 1, 4, "TLV"),
+    attr(0, 0, 15), // UNSIGNED
+    attr(1, 0, 4),  // SIGNED
+    attr(1, 0, 4),  // BRANCH
+    attr(1, 1, 4),  // GOT_LOAD
+    attr(1, 1, 4),  // GOT
+    attr(0, 0, 15), // SUBTRACTOR
+    attr(1, 0, 4),  // SIGNED_1
+    attr(1, 0, 4),  // SIGNED_2
+    attr(1, 0, 4),  // SIGNED_4
+    attr(1, 1, 4),  // TLV
     UNKNOWN,
     UNKNOWN,
     UNKNOWN,
@@ -80,16 +79,16 @@ const X86_ATTRIBUTES: [Attributes; 16] = [
     UNKNOWN,
 ];
 const ARM32_ATTRIBUTES: [Attributes; 16] = [
-    attr(2, 0, 7, "VANILLA"),
-    attr(2, 0, 15, "PAIR"),
-    attr(2, 0, 4, "SECTDIFF"),
-    attr(2, 2, 4, "LOCAL_SECTDIFF"),
-    attr(2, 0, 4, "PB_LA_PTR"),
-    attr(1, 0, 4, "BR24"),
-    attr(1, 0, 4, "THUMB_RELOC_BR22"),
-    attr(1, 0, 4, "THUMB_32BIT_BRANCH"),
-    attr(2, 0, 15, "HALF"),
-    attr(2, 0, 15, "HALF_SECTDIFF"),
+    attr(2, 0, 7),  // VANILLA
+    attr(2, 0, 15), // PAIR
+    attr(2, 0, 4),  // SECTDIFF
+    attr(2, 2, 4),  // LOCAL_SECTDIFF
+    attr(2, 0, 4),  // PB_LA_PTR
+    attr(1, 0, 4),  // BR24
+    attr(1, 0, 4),  // THUMB_RELOC_BR22
+    attr(1, 0, 4),  // THUMB_32BIT_BRANCH
+    attr(2, 0, 15), // HALF
+    attr(2, 0, 15), // HALF_SECTDIFF
     UNKNOWN,
     UNKNOWN,
     UNKNOWN,
@@ -97,12 +96,44 @@ const ARM32_ATTRIBUTES: [Attributes; 16] = [
     UNKNOWN,
     UNKNOWN,
 ];
+const ARM_NAMES: [&str; 12] = [
+    "UNSIGNED",
+    "SUBTRACTOR",
+    "BRANCH26",
+    "PAGE21",
+    "PAGEOFF12",
+    "GOT_LOAD_PAGE21",
+    "GOT_LOAD_PAGEOFF12",
+    "POINTER_TO_GOT",
+    "TLVP_LOAD_PAGE21",
+    "TLVP_LOAD_PAGEOFF12",
+    "ADDEND",
+    "AUTHENTICATED_POINTER",
+];
+const X86_NAMES: [&str; 10] =
+    ["UNSIGNED", "SIGNED", "BRANCH", "GOT_LOAD", "GOT", "SUBTRACTOR", "SIGNED_1", "SIGNED_2", "SIGNED_4", "TLV"];
+const ARM32_NAMES: [&str; 10] = [
+    "VANILLA",
+    "PAIR",
+    "SECTDIFF",
+    "LOCAL_SECTDIFF",
+    "PB_LA_PTR",
+    "BR24",
+    "THUMB_RELOC_BR22",
+    "THUMB_32BIT_BRANCH",
+    "HALF",
+    "HALF_SECTDIFF",
+];
+
+const fn attributes(kind: Kind) -> [Attributes; 16] {
+    match kind {
+        Kind::Arm64 => ARM_ATTRIBUTES,
+        Kind::X86_64 => X86_ATTRIBUTES,
+        Kind::Arm => ARM32_ATTRIBUTES,
+    }
+}
 const fn shapes(kind: Kind) -> [u8; 256] {
-    let attributes = match kind {
-        Kind::Arm64 => &ARM_ATTRIBUTES,
-        Kind::X86_64 => &X86_ATTRIBUTES,
-        Kind::Arm => &ARM32_ATTRIBUTES,
-    };
+    let attributes = attributes(kind);
     let mut table = [0; 256];
     let mut bits = 0;
     while bits < 256 {
@@ -136,15 +167,19 @@ const ARM_SHAPES: [u8; 256] = shapes(Kind::Arm64);
 const X86_SHAPES: [u8; 256] = shapes(Kind::X86_64);
 const ARM32_SHAPES: [u8; 256] = shapes(Kind::Arm);
 
-#[inline]
-pub fn relocation_write_width(cputype: i32, relocation: RelocationInfo) -> Result<u64> {
-    let kind = kind_of(cputype);
-    let table = match kind {
+#[inline(always)]
+fn shape_table(kind: Kind) -> &'static [u8; 256] {
+    match kind {
         Kind::Arm64 => &ARM_SHAPES,
         Kind::X86_64 => &X86_SHAPES,
         Kind::Arm => &ARM32_SHAPES,
-    };
-    let width = table[(relocation.r_info >> 24) as usize];
+    }
+}
+
+#[inline]
+pub fn relocation_write_width(cputype: i32, relocation: RelocationInfo) -> Result<u64> {
+    let kind = kind_of(cputype);
+    let width = shape_table(kind)[(relocation.r_info >> 24) as usize];
     if width == 255 { invalid_shape(kind, relocation) } else { Ok(u64::from(width)) }
 }
 
@@ -152,13 +187,13 @@ pub fn relocation_write_width(cputype: i32, relocation: RelocationInfo) -> Resul
 #[inline(never)]
 fn invalid_shape(kind: Kind, relocation: RelocationInfo) -> Result<u64> {
     let rtype = relocation.r_type();
-    let attributes = match kind {
-        Kind::Arm64 => &ARM_ATTRIBUTES,
-        Kind::X86_64 => &X86_ATTRIBUTES,
-        Kind::Arm => &ARM32_ATTRIBUTES,
+    let attr = attributes(kind)[rtype as usize];
+    let names: &[&str] = match kind {
+        Kind::Arm64 => &ARM_NAMES,
+        Kind::X86_64 => &X86_NAMES,
+        Kind::Arm => &ARM32_NAMES,
     };
-    let attr = attributes[rtype as usize];
-    let name = attr.name;
+    let name = names.get(rtype as usize).copied().unwrap_or("unknown");
     if attr.pcrel < 0 {
         return Err(message(format!("unknown relocation type {rtype}")));
     }
@@ -298,14 +333,36 @@ pub fn read(
     section: &bald_macho_types::Section64,
     is32: bool,
 ) -> Result<(Vec<RelocationInfo>, Vec<i32>)> {
-    let (count, start) = (section.nreloc as usize, section.reloff as usize);
+    let mut relocs = read_records(data, section.reloff as usize, section.nreloc as usize)?;
+    if !is32 {
+        return Ok((relocs, Vec::new()));
+    }
+    let values = normalize_arm(&mut relocs, name)?;
+    Ok((relocs, values))
+}
+
+fn read_records(data: &[u8], start: usize, count: usize) -> Result<Vec<RelocationInfo>> {
     array_bounds::<8>(data, start, count, "relocations")?;
     let mut relocs = Vec::with_capacity(count);
     for index in 0..count {
         relocs.push(read_at::<RelocationInfo>(data, start + index * 8, "relocation")?);
     }
-    let values = if is32 { normalize_arm(&mut relocs, name)? } else { Vec::new() };
-    Ok((relocs, values))
+    Ok(relocs)
+}
+
+/// As `read`, but nothing for debug information, whose relocations only a
+/// `-r` output needs.
+#[inline(always)]
+pub fn read_needed(
+    name: &str,
+    data: &[u8],
+    section: &Section64,
+    is32: bool,
+) -> Result<(Vec<RelocationInfo>, Vec<i32>)> {
+    if is_dwarf(section) {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    read(name, data, section, is32)
 }
 
 /// Refuse a relocation of a section of `size` bytes that names none of the

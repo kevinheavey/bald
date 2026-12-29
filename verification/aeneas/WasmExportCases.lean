@@ -52,4 +52,16 @@ def TailExports := written (write_exports (.from [("x",3#u8,7#u32)] (by simp; sc
 /-- Function 3 clears memory, and function 4 relocates globals. -/
 def TailStart := written (write_start ⟨none,none,0#usize,0#u32,none,some ⟨3#u32,.ImportedBss⟩,some 4#u32,none,5#u32⟩ (.new _) (.new _))
 
+/-- Three segments that no code copies from. -/
+def TailCount := written (write_data_count 3#u32 false (.new _) (.new _))
+
+/-- Nothing here needs what these types hold. -/
+instance : Foreign Unit := by constructor <;> (intros; exact Unit)
+
+/-- Only a segment that declares functions. -/
+def ElementCount := seen (elements.Elements.count (σ := Unit) ⟨.new _,.new _,none,false,false⟩ true) (·.val)
+/-- The base of the table. -/
+def ElementBase := seen (elements.Elements.offset.closure_1.Insts.CoreOpsFunctionFnMutTupleShared7ImportBool.call_mut ()
+  ⟨toStr "env",toStr "__table_base",0#u32⟩) (·.1)
+
 end WasmExportCases

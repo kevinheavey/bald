@@ -617,7 +617,7 @@ def bind_models(path, models, own=()):
 
 
 def bind_cast_tags(path):
-    """Name the concrete Zeroable dictionaries used by the two ELF readers.
+    """Name the concrete Zeroable dictionaries used by the readers of files.
 
     Use the printed type without unfolding it. Check it independently against
     the owner of the instance. In particular, never accept a supplied tag or
@@ -719,7 +719,8 @@ def bind_parallel(path):
                   r"rayon\.iter\.map\.Map\.Insts\.RayonIterParallelIterator\s", r"\1.lent\2bald_par.Lent.mk ", text)
     # Aeneas also expects borrows back from `enumerate` on shared borrows of `&mut` borrows. There are none.
     text = re.sub(r"let \((\w+), _\)( ←\s+rayon\.iter\.IndexedParallelIterator\.enumerate\.default\s+\(rayon\.slice\.Iter\.Insts\.)", r"let \1\2", text)
-    if re.search(r"\bfor_each(?:_par)?\.default\s+\((?:bald_par\.ParIteratorExt\.Blanket\s+\()?rayon\.vec\.IntoIter\.", text) and ".into_iter.lent " in text:
+    if re.search(r"\bfor_each(?:_par)?\.default\s+\((?:bald_par\.ParIteratorExt\.Blanket\s+\()?"
+                 r"(?:rayon\.iter\.enumerate\.Enumerate\.Insts\.\w+\s+\()?rayon\.vec\.IntoIter\.", text) and ".into_iter.lent " in text:
         text = re.sub(r"(?=^namespace )", "attribute [local instance] bald_par.lendsVec\n\n", text, count=1, flags=re.M)
     more = re.findall(r"^(?:def|structure) (\S+)", (SRC / "ParMore.lean").read_text(), re.M)
     needed = {"ParSum": "rayon.iter.ParallelIterator.sum" in text, "ParMore": any(name in text for name in more)}
@@ -915,6 +916,8 @@ class Mode:
             # longer selects it. This replaces Cargo's directory, where the edited one must not be either.
             command = list(command)
             command[command.index("--out-dir") + 1] = str(tree)
+            # The workspace denies warnings, but an edit may well leave a variable unused.
+            command.append("--cap-lints=allow")
             self.run(tree, self.tools["charon"], "rustc", *flags, "--", *command, **env)
             return
         # Charon runs Cargo twice, which takes a second each to read the whole workspace.
@@ -952,7 +955,7 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_image(cwd / f"{module}.lean")
-        if name in {"dynamic", "input-parse"}:
+        if name in {"dynamic", "input-parse", "macho-input"}:
             bind_cast_tags(path)
         if crate.get("zeroed"):
             bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
@@ -1204,7 +1207,8 @@ class Mode:
         manifest, path = copy / "Cargo.toml", copy / file
         shipped = {path: path.read_text() for path in (manifest, path)}
         path.write_text(shipped[path].replace(row["before"], row["after"]))
-        manifest.write_text(mark_edited(shipped[manifest], source))
+        # Without the lints of the workspace, which deny warnings.
+        manifest.write_text(re.sub(r"^\[lints[.\]].*\n(?:(?!\[).*\n?)*", "", mark_edited(shipped[manifest], source), flags=re.M))
         try:
             self.extract(name, crate, cwd, edited=source)
         finally:

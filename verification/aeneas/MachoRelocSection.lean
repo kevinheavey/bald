@@ -5,7 +5,9 @@ import MachoLinkInPlace
 
 /-! Bald relocates a section with one relocation after another, in place. If it does each as the claim asks, the finished
 section is the one that the claim computes from the contents of the object file. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 open bald_macho_read.pairs (PairedRelocation Pairing)
 open MachoLink.InPlace (Want Apart Done Writes)
 namespace MachoRelocSection
@@ -187,7 +189,7 @@ theorem loop_is {Kept : T → Prop} {Noted : Prop} {data : Slice Std.U8} {i : I}
 
 /-- **A section.** The relocations that `items` gives, and that the claim reads as `wants`, leave the section that the claim
 computes, unless Bald reports an error. -/
-theorem section_is {Kept : T → Prop} {Noted : Prop} {data : Slice Std.U8} {i : I} {items : List PairedRelocation} {wants : List Want} {v : T}
+theorem relocates {Kept : T → Prop} {Noted : Prop} {data : Slice Std.U8} {i : I} {items : List PairedRelocation} {wants : List Want} {v : T}
     (reads : IteratorStream.Reads it.next i items)
     (each : List.Forall₂ (Meets (one arm find asks link sites place) Kept Noted data) (items.filter fun x => !second x) wants)
     (apart : wants.Pairwise Apart) (kept : Kept v) :
@@ -196,6 +198,6 @@ theorem section_is {Kept : T → Prop} {Noted : Prop} {data : Slice Std.U8} {i :
   obtain ⟨r,after,v',run,kept',rest⟩ := loop_is (done_ := []) reads each apart kept (.inl (.none _))
   exact ⟨r,after,v',run,kept',fun ok_ no => (rest ok_).resolve_right fun h => no h.1⟩
 
-#print axioms section_is
+#print axioms relocates
 
 end MachoRelocSection

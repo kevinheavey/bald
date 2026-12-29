@@ -8,7 +8,7 @@ use bald_input_expansion_group::path::{FilePath, retain_file_path, searched_libr
 use bald_input_expansion_group::registry::Registry;
 use bald_input_expansion_units::kind::{Kind, detect_kind};
 use bald_input_expansion_units::{binary_input, expand_object, lazy_object, lto_unit};
-use bald_input_libsearch::{LibrarySearch, library_target, probe};
+use bald_input_libsearch::{LibrarySearch, probe};
 use bald_input_load::{InputContext, mmap_input, mmap_input_meta_mode};
 use bald_input_scan::scan_member_retained;
 use bald_input_script::ImplicitScript;
@@ -136,7 +136,7 @@ fn open_groups<'arg: 'link, 'link>(
 ) -> Result<OpenedGroups<'link>> {
     let Lengths { prefer_known: prefer_known_len, priced: sizes } = lengths;
     let ranks = bald_input_rank::scan_ranks(inputs, after.unwrap_or(0));
-    let libraries = LibrarySearch::new(lib_dirs).with_target(library_target(input_context, inputs));
+    let libraries = LibrarySearch::for_inputs(lib_dirs, input_context, inputs);
     let deferred_floor = bald_par::Once::new();
     let format_fallback = FormatFallback::new();
     let context = ExpansionContext {

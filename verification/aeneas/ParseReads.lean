@@ -546,10 +546,11 @@ theorem contents_inside {u : Parsed τ} {b : ByteArray} {f : FileInfo} (reads : 
   rw [same_.kind] at null stored
   omega
 
-/-- What a run of the parser shows about an object that the reference reads, with what it gives to a relink cache. -/
-theorem object_stores (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
+/-- What a run of the parser shows about an object that the reference reads, with what it gives to a relink cache. LLD's rules change the
+references in a table with versions in its names, so in that mode there are none. -/
+theorem object_stores_any (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (mode : options.lld = true → a.versioned_globals = false)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
-    ∃ hs scan t, ObjectOf d hs scan t a ∧ RelocsOf par storage nm d scan t a ∧
+    ∃ hs scan t, ObjectOf d hs scan t a ∧ RelocsBy options.lld par storage nm d scan t a ∧
       ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
         GroupsOf storage d scan t keys lookup a o record ct ∧ Asked options o.headers t lookup ∧
           Handed options o.headers t lookup a.gsym_meta record ct := by
@@ -557,7 +558,7 @@ theorem object_stores (layouts : Layouts σ) {par storage options} {nm : Str} {d
   have tables := LinkObjects.tables ok
   have start := head.start
   have count := head.count
-  exact object_ok layouts gnu
+  exact object_any layouts mode
     ⟨head.elf64,head.little,head.machine,by omega,by omega⟩ (by
       intro hs headers
       obtain ⟨_,rows⟩ := rows_agree headers tables
@@ -584,6 +585,16 @@ theorem object_stores (layouts : Layouts σ) {par storage options} {nm : Str} {d
         rw [bytes_size] at fits
         omega) run
 
+/-- What a run of the parser shows about an object that the reference reads, with what it gives to a relink cache. -/
+theorem object_stores (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
+    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
+    ∃ hs scan t, ObjectOf d hs scan t a ∧ RelocsOf par storage nm d scan t a ∧
+      ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
+        GroupsOf storage d scan t keys lookup a o record ct ∧ Asked options o.headers t lookup ∧
+          Handed options o.headers t lookup a.gsym_meta record ct := by
+  obtain ⟨hs,scan,t,ob,relocs,rest⟩ := object_stores_any layouts (fun yes => by rw [gnu] at yes; cases yes) run ok
+  exact ⟨hs,scan,t,ob,by rw [gnu] at relocs; exact relocs,rest⟩
+
 /-- What a run of the parser shows about an object that the reference reads. -/
 theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
@@ -602,6 +613,16 @@ theorem object_file_reads (layouts : Layouts σ) {par storage options} {nm : Str
   obtain ⟨_,_,_,o,_⟩ := object_run layouts gnu run ok
   exact reads_of o same_ ok
 
+/-- The same in either mode, and so for Bald by default: LLD's rules read an ordinary object as the reference does. With them, no name of the object has
+a version. Such a name can be a reference to a default version (`f@@V`), which these rules shorten. -/
+theorem object_file_reads_any (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f}
+    {u : BaldStage.Parsed τ} (mode : options.lld = true → a.versioned_globals = false)
+    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
+    (ok : readInfoAs 8 1 (bytes d.val) = .ok f) : BaldStage.ReadsTables u (bytes d.val) f := by
+  obtain ⟨_,_,_,o,_⟩ := object_stores_any layouts mode run ok
+  exact reads_of o same_ ok
+
 #print axioms object_file_reads
+#print axioms object_file_reads_any
 
 end bald_input_parse

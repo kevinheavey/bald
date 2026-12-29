@@ -72,11 +72,12 @@ Measured on 2026-12-29 with LLD 23, Bald and the Lean linker:
 | Links | Bald | Lean linker | LLD |
 | --- | --- | --- | --- |
 | [The corpus](macho-programs.md) on Linux: C, C++, Objective-C and Rust | All right | All right | [Some differ](#where-lld-differs) |
-| 3,000 random links of `macho_link_claim.py`, 912 of which Bald refuses | All right after one fix | All right after two fixes | |
+| 3,000 random links of `macho_link_claim.py`, 912 of which Bald refuses | All right after two fixes | All right after two fixes | |
 
 The fixes:
 
 - Bald: tentative storage that replaces the weak definition of a library which `-dead_strip_dylibs` leaves out was not announced to dyld.
+- Bald: an archive member that is loaded for its data under a tentative name came before those that it needs, unlike any other member, and so did its initializers.
 - The Lean linker: with `-undefined dynamic_lookup`, a pattern of `-exported_symbol` counted as a name, and exporting a name of no library was an error.
 - The Lean linker: a name on the command line now counts as needed, even if all files can do without it. Bald and LLD already did that.
 
@@ -134,8 +135,8 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Stage | Functions of Bald | Theorems |
 | --- | --- | --- |
 | Arguments | `bald_args_parse_macho`, `bald_macho_driver_ld64` | [Single options](../scripts/crates-aeneas-macho.toml). None says that the result is that of `Options.parse` |
-| Reading | `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [Paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
-| Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | None |
+| Reading | `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [Sections, relocations and symbols of objects](#reading-objects), [paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
+| Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | [Which archive members are loaded, and in what order](#loading-archive-members), if no object follows an archive |
 | Liveness | `bald_macho_live::compute`, `bald_macho_atoms` | None |
 | Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
 | Cells | `bald_macho_discover::discover`, `bald_macho_link_image::addresses::resolve`, `bald_macho_thunks` | [The code of stubs](../verification/aeneas/MachoStubTable.lean) and [thunks](../verification/aeneas/MachoThunk.lean) |
@@ -145,7 +146,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Unwinding | `bald_macho_unwind_write::unwind_info`, `bald_macho_unwind_table` | The pages of the table |
 | Startup | `bald_macho_init_offsets::convert`, `bald_macho_link_image` | None |
 | Exports | `bald_macho_exports::collect`, `bald_macho_trie_node` | [The trie](../verification/aeneas/MachoTrieWhole.lean) of the exports that it gets, not the choice of exports |
-| Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [Segment commands](../verification/aeneas/MachoSegmentCommand.lean), [run paths](../verification/aeneas/MachoRpath.lean), [which libraries stay](../verification/aeneas/MachoDylibKeep.lean) |
+| Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [The whole header](#header-and-load-commands), but not that its libraries are the right ones. [Which libraries stay](../verification/aeneas/MachoDylibKeep.lean) |
 | Validity | `bald_macho_linkedit`, `bald_macho_sign` | [Places of tables](../verification/aeneas/MachoLinkeditPlace.lean), [the signature](../verification/aeneas/MachoSeal.lean) |
 
 ### Bald's records
@@ -177,6 +178,44 @@ Things to know:
 - A merged function or string has the address of the one that stays.
 - The ordinals of imports change when `-dead_strip_dylibs` leaves out libraries. `Origin.library` counts those of the command, `Assigned.library` leads to the place in the image.
 
+### Reading objects
+
+`parse_ok` in [MachoInputWhole](../verification/aeneas/MachoInputWhole.lean) says about the Rust: if `parse_bytes_impl` and the Lean linker's `ObjectFile.parse` both
+accept a file, Bald's record stands for the Lean linker's (`Held.Means`). [`Held`](../verification/MachoLinkBaldFile.lean) is Bald's record in plain types, and `held` in
+[MachoInputHeld](../verification/aeneas/MachoInputHeld.lean) makes it from the Rust structure. The two differ in four ways:
+
+- **Symbols.** Bald keeps the rows for debuggers, so its numbers count them. `Held.number` gives the Lean linker's number.
+- **Relocations.** Bald keeps the records of the file. `joined` puts pairs together, and the result has to be the same fixups in the same order. `Held.Means.fold`
+  says it with `Reloc.fold`, which the [proofs about single relocations](macho-link-relocations.md) use.
+- **Alignment.** Literals of 4, 8 and 16 bytes are aligned to their size in Bald, whatever the file says.
+- **Debug information.** Bald leaves out the relocations of `__DWARF`, because only debuggers read them.
+
+Pointers that an assembler fills in through `.indirect_symbol` have no relocation in the file. Bald adds one for each and clears initial values, and `pointers_ok` in
+[MachoInputFound](../verification/aeneas/MachoInputFound.lean) proves that this agrees with `addSlots`.
+
+It assumes that `#[repr(C)]` records are laid out as they say (`Pods`). [MachoInputWitness](../verification/aeneas/MachoInputWitness.lean) has a world where that
+holds and all reads return. In [MachoInputCases](../verification/aeneas/MachoInputCases.lean) the translated Rust takes a small object apart from end to end.
+`parse_bytes` only adds the name of the file.
+
+On 2026-12-29 a temporary build of Bald and the Lean linker agreed about 793 objects of Clang (C, C++, Objective-C and assembly) and Rust for both processors, with 84,462 fixups and
+26,188 symbols. Neither refused an object that the other accepted.
+
+Not proved yet: hints, linker options, data in code and platforms, and how sections are cut into pieces.
+
+### Loading archive members
+
+`extract` in [bald-macho-driver-selection](../crates/bald-macho-driver-selection/src/lib.rs) decides which archive members a link needs, and their order. It
+gets a number for each name that members define. `link_is` in [MachoLoadLink](../verification/aeneas/MachoLoadLink.lean) proves about the Rust: Bald's objects and then these
+members are the files that the Lean linker chooses (`Resolved.run`), in the same order. Three steps lead there:
+
+- [MachoLoading](../verification/aeneas/MachoLoading.lean) is the Lean linker's walk on plain numbers. `extract_is` in [MachoLoadAll](../verification/aeneas/MachoLoadAll.lean) proves that the Rust places
+  the members as it does, never panics, and numbers them in the order of loading, by which the first weak definition is chosen. That also holds for members that Bald loads because of tentative names (`forced`).
+- `go_is` in [MachoLoadWalk](../verification/aeneas/MachoLoadWalk.lean) proves that this walk and `Choosing.walk` load the same files step by step.
+- `files_are` in [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) applies it to a command line, and starts after the objects, as Bald does.
+
+It is for commands on which no object follows an archive, without members that replace tentative names. All links with archives in the corpus are such. Archives come in the order of their places, and
+the first member that defines a name is the only one that it loads. Not proved: that the driver gives `extract` the names and numbers of this world (`extract_archive_members_in`, `bald_macho_archive_numbers`).
+
 ### Optimization hints
 
 A hint of the compiler names two or three arm64 instructions that make an address and may use it. [bald_macho_loh](../crates/bald-macho-loh/src/lib.rs) replaces
@@ -205,6 +244,23 @@ It assumes:
 
 On 2026-12-29 a temporary build of Bald checked this in [the corpus](macho-programs.md) on Linux: 14,956 hints in placed code, 166 slots, no exception.
 An image that meets all of it at once is in [MachoHintExample](../verification/aeneas/MachoHintExample.lean).
+
+### Header and load commands
+
+`header_asked` in [MachoHeaderStage](../verification/aeneas/MachoHeaderStage.lean) proves the stage `Asked` about `write_commands` in
+[bald-macho-commands](../crates/bald-macho-commands/src/lib.rs): if it succeeds, what the system finds in the file is what the command asks for. The
+libraries in the image are those of the writer's list, in its order and with its versions. The proof has three parts:
+
+- [MachoLinkLoads](../verification/MachoLinkLoads.lean) and [MachoLinkCommands](../verification/MachoLinkCommands.lean) say what the checker reads from load
+  commands with given numbers (`read_view`), and [MachoLinkBaldHeader](../verification/MachoLinkBaldHeader.lean) that this is what `Asked` wants.
+- `commands_written` in [MachoCommandWhole](../verification/aeneas/MachoCommandWhole.lean) says that the Rust writes these commands.
+- `stamp`: a file with another UUID is still right. Bald fills that in when it signs.
+
+It assumes `Stands`: the writer gets the kind, platform, name, versions, run paths and flags of the command, sections are listed under the segment that they
+name, and names have no zero byte. The file has to be `Readable`. Options that the claim leaves out are left out here as well (`Plain`).
+
+One case is left out (`Stands.own`): Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform. Bald and LLD both do that,
+and the claim calls it wrong.
 
 ## What is assumed
 

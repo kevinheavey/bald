@@ -20,6 +20,8 @@ inductive Key where
   | hidden (object n : Nat)
   /-- A table or code of the linker. -/
   | own (n : Nat)
+  /-- Section `n` of the claim's first file, which has the linker's own definitions: an end of a list of constructors. -/
+  | ends (n : Nat)
   deriving DecidableEq, Repr, Inhabited
 
 /-- What a key needs of its place. -/
@@ -41,6 +43,8 @@ structure Laid where
   slot : String → Option Nat
   jump : String → Option Nat
   made : List (String × Nat)
+  /-- Only the first so many `Key.ends` can have a place. -/
+  ends : Nat
   corrections : List (Nat × Nat × Nat)
 
 namespace Laid
@@ -57,6 +61,7 @@ def assigned (y : Laid) : Assigned where
   jump := y.jump
   cell name := y.address (.cell name)
   made name := y.made.lookup name
+  own n := if n < y.ends then y.address (.ends n) else none
   corrections := y.corrections
 
 /-- **Nothing overlaps.** This is about Bald's numbers alone. -/
@@ -124,6 +129,7 @@ inductive Key.Is (x : Selected) (l : Link) : Key → Nat → Nat → Prop
   | common {f o b p k s t n} : x.object f = some o → x.file o = some b → l.object? f = some p → p.symbols[k]? = some s → b.symbols[k]? = some t →
       t.location = .common → s.location = .inside n → (Key.common o k).Is x l f n
   | cell {f name} : l.object? f = some (localImport l.options.machine name) → (Key.cell name).Is x l f 0
+  | ends {n} : (Key.ends n).Is x l 0 n
 
 /-- `t` has this address in Bald's layout. -/
 inductive Stands (x : Selected) (l : Link) (a : Assigned) : Thing → Nat → Prop
@@ -134,12 +140,15 @@ inductive Stands (x : Selected) (l : Link) (a : Assigned) : Thing → Nat → Pr
   | slot {f i v} : l.resolved.files[f]? = some (.import i) → a.slot i.symbol = some v → Stands x l a (.slot f 0) v
   | jump {f i v} : l.resolved.files[f]? = some (.import i) → a.jump i.symbol = some v → Stands x l a (.jump f) v
   | made {name v} : a.made name = some v → Stands x l a (.made name) v
+  | own {n v} : a.own n = some v → Stands x l a (.part 0 n) v
 
 /-- **What reading and selection owe the layout,** besides `Selected.Fits`. -/
 structure Kinds (x : Selected) (l : Link) : Prop where
   /-- Bald's list has no pointers of the linker, and there is one for each name. -/
   cells : ∀ f name, l.object? f = some (localImport l.options.machine name) → x.object f = none
   cell : ∀ f g name, l.object? f = some (localImport l.options.machine name) → l.object? g = some (localImport l.options.machine name) → f = g
+  /-- The first file has the linker's own definitions, and is no such pointer. -/
+  own : ∀ name, l.object? 0 ≠ some (localImport l.options.machine name)
   /-- No such pointer looks like the slot of an import library. -/
   plain : ∀ f name, l.object? f = some (localImport l.options.machine name) → l.slotOf f 0 = none
   /-- Each tentative definition that counts has a section of its own. -/
@@ -224,6 +233,9 @@ theorem part_iff (hx : x.Fits l) (hk : Kinds x l) {f o n v : Nat} {b : ObjectFil
     rw [file] at hi; cases hi
   | jump => unfold Link.thing at e; split at e <;> cases e
   | made => unfold Link.thing at e; split at e <;> cases e
+  | own h =>
+    obtain ⟨rfl,_,_⟩ := Link.thing_part e
+    rw [hx.own] at hf; cases hf
 
 theorem common_iff (hx : x.Fits l) (hk : Kinds x l) {f o n k v : Nat} {b p : ObjectFile} {s t : Symbol} (hf : x.object f = some o)
     (hb : x.file o = some b) (hp : l.object? f = some p) (hs : p.symbols[k]? = some s) (ht : b.symbols[k]? = some t) (loc : t.location = .common)
@@ -253,6 +265,9 @@ theorem common_iff (hx : x.Fits l) (hk : Kinds x l) {f o n k v : Nat} {b p : Obj
     rw [file] at hi; cases hi
   | jump => unfold Link.thing at e; split at e <;> cases e
   | made => unfold Link.thing at e; split at e <;> cases e
+  | own h =>
+    obtain ⟨rfl,_,_⟩ := Link.thing_part e
+    rw [hx.own] at hf; cases hf
 
 theorem cell_iff (hk : Kinds x l) {f v : Nat} {name : String} (hc : l.object? f = some (localImport l.options.machine name)) :
     Stands x l a (.part f 0) v ↔ a.cell name = some v := by
@@ -269,6 +284,7 @@ theorem cell_iff (hk : Kinds x l) {f v : Nat} {name : String} (hc : l.object? f 
     cases e
     cases localImport_name (Option.some.inj (hc.symm.trans hc'))
     exact h
+  | own h => cases e; exact (hk.own _ hc).elim
   | slot | jump | made => cases e
 
 theorem slot_iff (hx : x.Fits l) {f v : Nat} {i : ImportFile} (hi : l.resolved.files[f]? = some (.import i)) :
@@ -282,7 +298,7 @@ theorem slot_iff (hx : x.Fits l) {f v : Nat} {i : ImportFile} (hi : l.resolved.f
   | part hf => obtain ⟨rfl,_⟩ := Link.thing_slot e.symm; exact (none_ hf).elim
   | common hf => obtain ⟨rfl,_⟩ := Link.thing_slot e.symm; exact (none_ hf).elim
   | slot hi' h => cases e; cases hi.symm.trans hi'; exact h
-  | cell | jump | made => cases e
+  | cell | jump | made | own => cases e
 
 theorem jump_iff {f v : Nat} {i : ImportFile} (hi : l.resolved.files[f]? = some (.import i)) :
     Stands x l a (.jump f) v ↔ a.jump i.symbol = some v := by
@@ -291,7 +307,7 @@ theorem jump_iff {f v : Nat} {i : ImportFile} (hi : l.resolved.files[f]? = some 
   cases h with
   | part | common => unfold Link.thing at e; split at e <;> cases e
   | jump hi' h => cases e; cases hi.symm.trans hi'; exact h
-  | cell | slot | made => cases e
+  | cell | slot | made | own => cases e
 
 theorem made_iff {name : String} {v : Nat} : Stands x l a (.made name) v ↔ a.made name = some v := by
   refine ⟨fun h => ?_,.made⟩
@@ -299,7 +315,18 @@ theorem made_iff {name : String} {v : Nat} : Stands x l a (.made name) v ↔ a.m
   cases h with
   | part | common => unfold Link.thing at e; split at e <;> cases e
   | made h => cases e; exact h
-  | cell | slot | jump => cases e
+  | cell | slot | jump | own => cases e
+
+theorem own_iff (hx : x.Fits l) (hk : Kinds x l) {n v : Nat} : Stands x l a (.part 0 n) v ↔ a.own n = some v := by
+  refine ⟨fun h => ?_,.own⟩
+  generalize e : Thing.part 0 n = t at h
+  cases h with
+  | part hf | common hf =>
+    obtain ⟨rfl,_,_⟩ := Link.thing_part e.symm
+    rw [hx.own] at hf; cases hf
+  | cell hc => cases e; exact (hk.own _ hc).elim
+  | own h => cases e; exact h
+  | slot | jump | made => cases e
 
 /-- A thing has one address. -/
 theorem unique (hx : x.Fits l) (hk : Kinds x l) {t : Thing} {v w : Nat} (h : Stands x l a t v) (h' : Stands x l a t w) : v = w := by
@@ -310,12 +337,13 @@ theorem unique (hx : x.Fits l) (hk : Kinds x l) {t : Thing} {v w : Nat} (h : Sta
   | slot hi h => exact Option.some.inj (h.symm.trans ((slot_iff hx hi).mp h'))
   | jump hi h => exact Option.some.inj (h.symm.trans ((jump_iff hi).mp h'))
   | made h => exact Option.some.inj (h.symm.trans (made_iff.mp h'))
+  | own h => exact Option.some.inj (h.symm.trans ((own_iff hx hk).mp h'))
 
 end Stands
 
 /-- The files and sections that things of a link can be. -/
-private def candidates (l : Link) (names : List String) : List Thing :=
-  names.map .made ++ (List.range l.resolved.files.size).flatMap fun f => [.slot f 0,.jump f,.part f 0] ++
+private def candidates (l : Link) (names : List String) (ends : Nat) : List Thing :=
+  (names.map .made ++ (List.range ends).map (.part 0)) ++ (List.range l.resolved.files.size).flatMap fun f => [.slot f 0,.jump f,.part f 0] ++
     match l.object? f with
     | some p => (List.range p.sections.size ++ p.symbols.toList.filterMap fun s => match s.location with
         | .inside n => some n
@@ -330,18 +358,18 @@ private theorem lookup_mem {name : String} {v : Nat} : ∀ {l : List (String × 
     · exact .tail _ (lookup_mem h)
 
 private theorem mem_candidates {x : Selected} {l : Link} {y : Laid} (hx : x.Fits l) {t : Thing} {v : Nat} (h : Stands x l y.assigned t v) :
-    t ∈ candidates l (y.made.map (·.1)) := by
+    t ∈ candidates l (y.made.map (·.1)) y.ends := by
   have file : ∀ {f p}, l.object? f = some p → f < l.resolved.files.size := fun h => (Array.getElem?_eq_some_iff.mp (Link.object_file h)).1
   have inside : ∀ {f p n}, l.object? f = some p → n ∈ (List.range p.sections.size ++ p.symbols.toList.filterMap fun s => match s.location with
       | .inside n => some n
-      | _ => none) → l.thing f n ∈ candidates l (y.made.map (·.1)) := by
+      | _ => none) → l.thing f n ∈ candidates l (y.made.map (·.1)) y.ends := by
     intro f p n hp mem
     refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨f,List.mem_range.mpr (file hp),List.mem_append_right _ ?_⟩)
     rw [hp]
     refine List.mem_flatMap.mpr ⟨n,mem,?_⟩
     unfold Link.thing
     split <;> simp
-  have own : ∀ {f u}, f < l.resolved.files.size → u ∈ [Thing.slot f 0,.jump f,.part f 0] → u ∈ candidates l (y.made.map (·.1)) := fun lt mem =>
+  have own : ∀ {f u}, f < l.resolved.files.size → u ∈ [Thing.slot f 0,.jump f,.part f 0] → u ∈ candidates l (y.made.map (·.1)) y.ends := fun lt mem =>
     List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,List.mem_range.mpr lt,List.mem_append_left _ mem⟩)
   cases h with
   | part hf hb lt =>
@@ -355,7 +383,12 @@ private theorem mem_candidates {x : Selected} {l : Link} {y : Laid} (hx : x.Fits
   | cell hc => exact own (file hc) (by simp)
   | slot hi => exact own (Array.getElem?_eq_some_iff.mp hi).1 (by simp)
   | jump hi => exact own (Array.getElem?_eq_some_iff.mp hi).1 (by simp)
-  | made h => exact List.mem_append_left _ (List.mem_map_of_mem (lookup_mem h))
+  | made h => exact List.mem_append_left _ (List.mem_append_left _ (List.mem_map_of_mem (lookup_mem h)))
+  | own h =>
+    simp only [Laid.assigned] at h
+    split at h
+    · rename_i lt; exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem (List.mem_range.mpr lt)))
+    · cases h
 
 open Classical in
 private noncomputable def addressOf (x : Selected) (l : Link) (a : Assigned) (t : Thing) : Option Nat :=
@@ -374,7 +407,7 @@ private theorem filled (f : Thing → Option Nat) (t : Thing) : ∀ (ts : List T
 
 /-- Bald's addresses as an image. -/
 noncomputable def Laid.image (y : Laid) (x : Selected) (l : Link) : Image where
-  place := (candidates l (y.made.map (·.1))).foldl (fun m t => (addressOf x l y.assigned t).elim m (m.insert t)) {}
+  place := (candidates l (y.made.map (·.1)) y.ends).foldl (fun m t => (addressOf x l y.assigned t).elim m (m.insert t)) {}
   corrections := y.corrections
 
 theorem Laid.image_at {y : Laid} {x : Selected} {l : Link} (hx : x.Fits l) (hk : Kinds x l) {t : Thing} {v : Nat} :
@@ -404,6 +437,7 @@ theorem Laid.fits {y : Laid} {x : Selected} {l : Link} (hx : x.Fits l) (hk : Kin
   jump _ _ hi := Option.ext fun _ => (image_at hx hk).trans (Stands.jump_iff hi)
   cell _ _ hc := Option.ext fun _ => (image_at hx hk).trans (Stands.cell_iff hk hc)
   made _ := Option.ext fun _ => (image_at hx hk).trans Stands.made_iff
+  own _ := Option.ext fun _ => (image_at hx hk).trans (Stands.own_iff hx hk)
   corrections := rfl
   fresh := rfl
 
@@ -412,7 +446,7 @@ theorem Laid.fits {y : Laid} {x : Selected} {l : Link} (hx : x.Fits l) (hk : Kin
 /-- **The members of each table are in order and next to each other.** -/
 def Lined (x : Selected) (l : Link) (y : Laid) (kept : Thing → Bool) : Prop :=
   ∀ t ∈ (l.tablesOf kept).toList, (∃ m ∈ t.2, kept (.part m.file m.number) = true) → ∃ places : List (Member × Nat),
-    (∀ p ∈ places, Stands x l y.assigned (.part p.1.file p.1.number) p.2) ∧
+    (∀ p ∈ places, l.section? p.1.file p.1.number = some p.1.section_ ∧ Stands x l y.assigned (.part p.1.file p.1.number) p.2) ∧
     (∀ m ∈ t.2, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number) ∧
     ((places.map (·.1)).Pairwise fun p q => l.before t.1 p q = true) ∧
     match places with
@@ -433,6 +467,7 @@ private theorem key_inj {x : Selected} {l : Link} (hx : x.Fits l) (hk : Kinds x 
       cases at'
       exact ⟨rfl,rfl⟩
   | cell hc => cases h' with | cell hc' => exact ⟨hk.cell _ _ _ hc hc',rfl⟩
+  | ends => cases h'; exact ⟨rfl,rfl⟩
 
 /-- A section has the address of its key, or is a pointer that a slot replaces. -/
 private theorem key_of {x : Selected} {l : Link} {y : Laid} {need : Key → Need} (hn : Needs x l y need) {f n v : Nat}
@@ -453,6 +488,12 @@ private theorem key_of {x : Selected} {l : Link} {y : Laid} {need : Key → Need
     obtain ⟨rfl,rfl,_⟩ := Link.thing_part e.symm
     exact .inl ⟨_,.common hf hb hp hs ht loc at_,h⟩
   | cell hc h => cases e; exact .inl ⟨_,.cell hc,h⟩
+  | own h =>
+    cases e
+    simp only [Laid.assigned] at h
+    split at h
+    · exact .inl ⟨_,.ends,h⟩
+    · cases h
   | slot | jump | made => cases e
 
 /-- **The stage of places, from Bald's layout.** `kept` has what liveness and the choice of imports keep. -/
@@ -515,9 +556,9 @@ theorem Laid.placed {y : Laid} {x : Selected} {l : Link} {need : Key → Need} {
     have same : l.tables (y.image x l) = l.tablesOf kept := by unfold Link.tables; exact congrArg _ (funext all)
     rw [same] at mem
     obtain ⟨places,known,members,ordered,near⟩ := lined t mem (by simpa only [all] using some_)
-    exact ⟨places,fun p hp => at_.mpr (known p hp),fun m hm => by
+    exact ⟨places,fun p hp => ⟨(known p hp).1,at_.mpr (known p hp).2⟩,fun m hm => by
       obtain ⟨p,hp,e,e'⟩ := members m hm
-      exact ⟨p,hp,e,e',e ▸ e' ▸ at_.mpr (known p hp)⟩,ordered,near⟩
+      exact ⟨p,hp,e,e',e ▸ e' ▸ at_.mpr (known p hp).2⟩,ordered,near⟩
   · exact fun name a h is => base name a (Stands.made_iff.mp (at_.mp h)) is
 
 end PeLink.Meaning

@@ -49,7 +49,7 @@ theorem twice : choice.Twice := by
 
 theorem clashes : ClashesFor inv files args :=
   .twice hands ((go_is _ _).symm.trans opens) (by rw [agreed_is]; rfl)
-    (by kernel_rfl) (by kernel_rfl) permissive twice
+    (by kernel_rfl) (by kernel_rfl) permissive twice.clash
 
 def diagnostic := "b.o: multiple definition of `f', first defined in a.o"
 

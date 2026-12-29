@@ -64,10 +64,10 @@ fn load(inputs: &[(String, Vec<u8>)], lazy: bool, interleaved: bool, wait: usize
         inputs.iter().rev().enumerate().map(|(place, (_, bytes))| (bytes.as_ptr() as usize, (place, 0))).collect();
     let order = interleaved.then_some(&places);
     let remaining = bald_test_support_par::par(|par| {
-        let mut extract = |objects: &mut Vec<_>, members| {
-            extract_archive_members_in(par, objects, members, false, false, &[], (None, order))
+        let mut extract = |objects: &mut Vec<_>, members, forced: &[usize]| {
+            extract_archive_members_in(par, objects, (members, forced), false, false, &[], (None, order))
         };
-        let remaining = extract(&mut objects, members.collect())?;
+        let remaining = extract(&mut objects, members.collect(), &[])?;
         load_overrides(par, &mut objects, remaining, (order, wait), &mut extract)
     })
     .unwrap();

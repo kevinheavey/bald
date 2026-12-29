@@ -55,6 +55,8 @@ structure Plan where
   relocations : Nat × Nat
   /-- Address and size of the export directory. -/
   exports : Nat × Nat := (0,0)
+  /-- The start and the end of what each thread gets a copy of. -/
+  template : Option (Nat × Nat) := none
   deriving Inhabited
 
 /-! ## Names of output sections -/
@@ -64,10 +66,10 @@ def families : List String :=
   [".text",".data",".rdata",".bss",".xdata",".pdata",".ctors",".dtors",".tls",".CRT"]
 
 /-- The text after `$` only orders sections. MinGW compilers also put more
-text after another dot. -/
+text after another dot. GNU ld takes a `.tls.NAME` for a section of its own. -/
 def ownName (j : Job) (name : String) : String :=
   let first := (name.splitOn "$").headD name
-  if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".")).getD first else first
+  if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".") && !(j.bfd && f == ".tls")).getD first else first
 
 /-- The name after `/merge`. One can be merged into another that is itself merged. -/
 def outputName (j : Job) (name : String) : String :=
@@ -181,7 +183,9 @@ def locate (d : Nat × Nat) : Result (Option Reloc.Target) :=
         | none => .ok none
         | some a =>
           let place := x.around a
-          .ok (some { rva := (a+s.value : Nat), origin := place.map (·.2), number := place.map (·.1) })
+          -- Code adds the offset of a thread-local variable to the copy, also if the template is part of another section.
+          let start := (x.template.filter fun t => t.1 ≤ a && a ≤ t.2).map (·.1) <|> place.map (·.2)
+          .ok (some { rva := (a+s.value : Nat), origin := start.map (Int.ofNat ·), number := place.map (·.1) })
       | _ => .error s!"undefined symbol {s.name}"
   | _ => .error "reference to an import record"
 
@@ -206,6 +210,14 @@ def dialect : Reloc.Dialect := if x.job.style == .gnu then .gnu else .microsoft
 def _root_.PeLink.Link.Part.rebase (p : Part) (r : Reloc.Rule) (t : Reloc.Target) : Result (Option Nat) :=
   if p.section_.discardable then .ok none else r.rebase t
 
+/-- Whether a field is the distance of a direct call or jump to a weak name that nothing defines. GCC writes one for
+`if (f) f();`. It never runs. -/
+def idle (p : Part) (q : Fixup) : Bool := p.section_.calls q.offset && x.resolved.absent p.piece.1 q.target
+
+/-- The rule of a relocation. Address zero is out of reach on x64, so the distance of a call that never runs is cut to 32 bits. -/
+def rule (p : Part) (q : Fixup) (r : Reloc.Rule) : Reloc.Rule :=
+  if r = ⟨.relative 4,.bytes 4 .signed⟩ ∧ x.idle p q = true then ⟨.relative 4,.bytes 4 .wrap⟩ else r
+
 /-- The effect of one relocation, if it has any. Debug information about code
 that was left out keeps its field. -/
 def resolve (p : Part) (q : Fixup) : Result (Option Field) :=
@@ -217,7 +229,7 @@ def resolve (p : Part) (q : Fixup) : Result (Option Field) :=
     | none => if p.section_.discardable then return none else throw "reference to a section that was left out"
     | some t =>
       let old ← CoreLink.field p.section_.data q.offset r.field.width
-      let value ← r.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old
+      let value ← (x.rule p q r).apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old
       return some ⟨q.offset,r.field.width,value,← p.rebase r t⟩
 
 /-- Names for messages. -/
@@ -461,7 +473,9 @@ def begin_ (p : Prepared) : Plan × List Group :=
   let x := placeGroups j blank first
   let x := { x with headerSize := up j.fileAlign (0x40+24+optionalSize j.target+40*count) }
   let (last,main) := apartFromDebug rest
-  (placeGroups j x main,last)
+  let x := placeGroups j x main
+  let locals := x.parts.filter fun p => ownName j p.section_.name == ".tls"
+  ({ x with template := do return ((← locals[0]?).address,(← locals.back?).stop) },last)
 
 /-- The addresses of all that is loaded. -/
 def loaded (p : Prepared) : Plan := (begin_ p).1

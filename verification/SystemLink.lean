@@ -38,7 +38,7 @@ def roots (o : Options) : List String :=
 /-- What the options ask of the choice of files. -/
 def request (o : Options) : Request := {
   machine := o.machine, roots := roots o ++ o.pulled, early := if o.lazy then o.undefined else [], source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple, lld := o.lazy
-  form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static}, gc := o.gc}
+  form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static, rel := o.machine matches .i386 | .arm}, gc := o.gc}
 
 /-- Choose the files and definitions of the link, and the PROVIDE
 assignments of a script that it uses. -/
@@ -156,7 +156,7 @@ def settleNames (o : Options) (inputs : List Input) : Result (Fate × HashMap St
 
 /-- The sections of the output, ready to be placed. -/
 def gather (fate : Fate) (index : HashMap String Nat) : Result (List Atom) := do
-  let atoms ← Live.select fate.link fate.options.gc fate.options.lazy (fate.kept index) fate.keeps
+  let atoms ← Live.select fate.link fate.options.gc true (fate.kept index) fate.keeps
   (← atoms.toList.mapM fate.adapt).mapM (edit fate.options fate.link)
 
 /-- The library that a relocation needs: some object cannot do without the name. -/
@@ -181,7 +181,8 @@ def Resolved.release (r : Resolved) (stays : Nat → Bool) (gone : String → Bo
       | .layout moves => {g with owner := if gone g.name then .undefined else .layout moves}
       | _ => g}
 
-/-- The limits of sections that all went away. LLD doesn't define them, unless a relocation still needs them. -/
+/-- The limits of sections that all went away. LLD doesn't define them. A relocation can still use them if the sections describe others
+(SHF_LINK_ORDER), since their limits do not keep them. The link then fails, or the name is optional. -/
 def Fate.vacant (x : Fate) (atoms : List Atom) : List String :=
   if x.table.isSome then [] else
     let limits := x.link.source.globals.toList.filterMap fun g => (Live.Graph.bounds g.name).bind fun s => match g.owner with
@@ -189,9 +190,7 @@ def Fate.vacant (x : Fate) (atoms : List Atom) : List String :=
       | _ => none
     if limits.isEmpty then [] else
       let kept := HashSet.ofList (atoms.map (·.data.name))
-      let used := HashSet.ofList (atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).map fun s =>
-        x.link.name (x.link.key a.file s))
-      (limits.filter fun (name,s) => !kept.contains s && !used.contains name).map (·.1)
+      (limits.filter fun (_,s) => !kept.contains s).map (·.1)
 
 /-- With section collection, LLD keeps an --as-needed library only if a section that stays needs it, and defines the limits only
 of a section that stays. -/
@@ -227,10 +226,52 @@ def Resolved.deserted (r : Resolved) (ignored : List String) : Option Global :=
   r.globals.toList.find? fun g => g.wanted && g.owner == .undefined && (Live.Graph.bounds g.name).isSome && !ignored.contains g.name &&
     !(r.libraries.toList ++ r.outside).any fun l => l.symbols.any fun s => s.defined && s.name == g.name
 
+/-- Code that stays uses the limit of a section that went away, and the loader can still give the name a value. LLD then asks for it without the
+visibility that its own limits have. We do not. If only a library or removed code uses the name, LLD writes nothing for it. -/
+def Fate.forsaken (x : Fate) (atoms : List Atom) : Option Global :=
+  if x.options.kind != .shared && x.link.source.libraries.isEmpty then none else
+    let gone := x.link.source.globals.toList.filter fun g => g.owner == .undefined && g.visibility == 3 && (Live.Graph.bounds g.name).isSome
+    if gone.isEmpty then none else
+      let used := HashSet.ofList <| atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).map fun s =>
+        x.link.name (x.link.key a.file s)
+      gone.find? (used.contains ·.name)
+
+/-- GNU ld gives some names a value that no program can use, and we do not link a file with a section that uses one: the limits of a section
+that is not loaded or that went away, and a definition in a section that never enters the output (SHF_EXCLUDE). -/
+def Fate.stray (x : Fate) (atoms : List Atom) : Option String :=
+  let files := x.link.source.files.toList
+  let used := atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).map (x.link.key a.file)
+  if x.table.isSome then none else (used.eraseDups.filterMap (x.link.source.globals[·]?)).findSome? fun g =>
+    let ends := (Live.Graph.bounds g.name).any fun s => match g.owner with
+      | .layout _ => !atoms.any (·.data.name == s)
+      | .undefined => files.any fun f => f.sections.any fun d => d.name == s && !d.alloc && d.flags &&& 0x80000000 == 0
+      | _ => false
+    let excluded := g.owner == .undefined && files.any fun f => f.symbols.any fun s => s.binding != 0 && (definedNames s.name).contains g.name &&
+      match s.location with
+      | .inside n => f.sections[n]!.flags &&& 0x80000000 != 0
+      | _ => false
+    if ends || excluded then some g.name else none
+
+/-- An exported number (`v=5`) without a type and a size, beside tentative storage or a library's variable of the same name. GNU ld exports the number
+with their type and size, Bald with some of it. Such a symbol is no variable, so we do not link it. -/
+def Fate.borrowed (x : Fate) : Option String :=
+  let r := x.link.source
+  ((exported x.options x.link).filterMap (r.globals[·]?)).findSome? fun g => match g.owner with
+    | .regular f i =>
+      let s := r.files[f]!.symbols[i]!
+      if s.location == .absolute && s.kind == 0 && s.size == 0 && (r.files.any (fun f => f.symbols.any fun y => y.binding != 0 && y.name == g.name && y.size != 0) ||
+          r.libraries.any fun l => l.symbols.any fun y => y.defined && y.name == g.name && (y.size != 0 || y.kind != 0)) then some g.name else none
+    | _ => none
+
 /-- What GNU ld refuses once files and sections are chosen. The loader only runs the .preinit_array of the program, and
 the libraries of a program have to find all names that they need. LLD allows both. -/
 def early (fate : Fate) (atoms : List Atom) : Result Unit := do
   let _ ← ({options := fate.options, link := fate.link, atoms := atoms.toArray} : Plan).traces
+  if !fate.options.lazy then
+    if let some name := fate.stray atoms then throw s!"{name} belongs to a section that is not in the output"
+    if let some name := fate.borrowed then throw s!"{name} is a number without a size, and a variable elsewhere"
+  if fate.options.lazy then
+    if let some g := fate.forsaken atoms then throw s!"{g.name}: limit of a section that nothing uses"
   if fate.options.lazy && !fate.options.loose.getD (fate.options.kind == .shared) then
     if let some g := fate.link.source.deserted fate.options.ignored then throw s!"undefined reference to `{g.name}' in a library"
   if fate.options.kind != .shared && !fate.options.lazy then

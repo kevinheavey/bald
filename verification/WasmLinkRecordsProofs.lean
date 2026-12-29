@@ -119,7 +119,7 @@ private theorem pointer_cases {l im f here fx role i kind base near c}
       exact .inr (.inr (.inr (.inr ⟨hx, .inr ⟨rfl, by simpa using require_ok.mp b, d.imp (·.1) id, (Except.ok.inj h3).symm⟩⟩)))
 
 /-- A name means a thing, nothing, or for data a number. -/
-private def Usual (kind : SymbolKind) (x : Referent) : Prop :=
+def Usual (kind : SymbolKind) (x : Referent) : Prop :=
   (∀ a, x = .number a → kind = .data) ∧ ∀ type, x ≠ .trap type
 
 private theorem definition_usual {l : Link} {f s x} (h : l.definition f s = .ok x) : Usual s.kind x := by
@@ -166,7 +166,7 @@ private theorem undefined_usual {l : Link} {f i s name x} (h : l.undefined f i s
         · obtain ⟨_, _, h⟩ := bind_ok.mp h
           cases h; exact ⟨nofun, nofun⟩
 
-private theorem referent_usual {l : Link} {f i s x} (hs : l.symbol? (f, i) = some s) (h : l.referent f i = .ok x) : Usual s.kind x := by
+theorem referent_usual {l : Link} {f i s x} (hs : l.symbol? (f, i) = some s) (h : l.referent f i = .ok x) : Usual s.kind x := by
   unfold Link.referent at h
   obtain ⟨o, ho, h⟩ := bind_ok.mp h
   obtain ⟨s', hs', h⟩ := bind_ok.mp h

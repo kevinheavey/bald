@@ -1,0 +1,413 @@
+{
+  "app-admin/fam-2.7.0_p17_p3": {
+    "license": "GPL-2 LGPL-2.1",
+    "aux": {"files/famd": "2-3"},
+    "archives": [
+      {
+        "file": "distfiles/62/fam_2.7.0.orig.tar.gz",
+        "size": 301945,
+        "sha256": "2fe16f55e6b6d68eb18ca00e0c83df76852d0c44a843411c5d9a694c9f26f9c6",
+        "inner": "fam-2.7.0/fam-2.7.0.tar.gz",
+        "inner_sha256": "1e0aa136693a3e9f4b43ebd71e7bd934cea31817a4a6cba2edc7aac353b8a93f",
+        "inventory_sha256": "43a4e1e37110fd5fd743102b5a154268034d0ca916e4944112c94bf76b8922c4",
+        "root": "fam-2.7.0",
+        "members": {
+          "AUTHORS": "all",
+          "COPYING": "all",
+          "README": "5-6",
+          "aclocal.m4": "1-12 3292-3316",
+          "config.guess": "1-27",
+          "config.sub": "1-30",
+          "configure": "1-10 7903-7927",
+          "depcomp": "1-26",
+          "install-sh": "1-16",
+          "lib/COPYING": "all",
+          "ltmain.sh": "1-25",
+          "missing": "1-24",
+          "mkinstalldirs": "1-5",
+          "src/COPYING": "all"
+        }
+      },
+      {
+        "file": "distfiles/20/fam_2.7.0-17.3.diff.gz",
+        "size": 28847,
+        "sha256": "642e4f5fbb0f19b8d1036d7ebcf21dda6bf676b056fd7286346b08502dc4dc98",
+        "inventory_sha256": "1b6086e4c9097b0b94c718c8389d0caeae7e119b85d76f6ddcc792b69318e338",
+        "root": "",
+        "members": {
+          "fam_2.7.0-17.3.diff": "638-654 882-900 1035-1058 1699-1722 2001-2024"
+        }
+      }
+    ],
+    "review": [
+      "Separate famd (src/COPYING, GPL v2) from libfam.la and include/fam.h (lib/COPYING, LGPL v2.1). Check shared headers, SGI patent limits on combinations, ABI and relinking. test/test.c++ lacks a local grant.",
+      "Compare the Red Hat and SGI DNotify.c++, DNotify.h and Monitor.h additions in 01_dnotify.patch to the configured monitor. Check the Debian patch stack and regenerated tools. The Gentoo famd script is a distinct init file."
+    ]
+  },
+  "app-dicts/eblook-1.6.1_p16-r1": {
+    "license": "GPL-2",
+    "additional": ["LGPL-2", "BSD-4", "BSD"],
+    "archives": [
+      {
+        "file": "distfiles/e0/eblook-1.6.1.tar.gz",
+        "size": 440727,
+        "sha256": "21ea6ffb995312735f30e45c2e6cfb2e1654286dbd1dd2190457607df28d0c68",
+        "inventory_sha256": "f7f5fe68e85bf99d07210964838a62f883960f6645fc54c05f676c82cfc25fd0",
+        "root": "eblook-1.6.1",
+        "members": {
+          "AUTHORS": "all",
+          "COPYING": "all",
+          "INSTALL": "1-5",
+          "aclocal.m4": "1-42 3996-4023",
+          "config.guess": "1-27",
+          "config.sub": "1-30",
+          "configure": "1-7 9060-9087",
+          "depcomp": "1-28",
+          "eblook.c": "1-21 2625-2633",
+          "eblook.info": "9-27 69-83",
+          "eblook.texi": "18-45 50-75 115-126",
+          "install-sh": "1-35",
+          "ltmain.sh": "1-25",
+          "missing": "1-28",
+          "mkinstalldirs": "6-8",
+          "texinfo.tex": "7-29"
+        }
+      },
+      {
+        "file": "distfiles/71/eblook_1.6.1-16.debian.tar.xz",
+        "size": 92044,
+        "sha256": "0101397baac05d918113e7551b7d59d83a8ba784ff5e928a21293bf26b79eaf2",
+        "inventory_sha256": "ca79c391820471acb1e37c0b18c2331f01354eca75c51d349c3e2f0fc7a27fb1",
+        "root": "debian",
+        "members": {
+          "copyright": "all",
+          "patches/010_debian.patch": "1-2 9-46 193-206 1914-1920 18250-18256 20137-20141 20147-20149 20155-20158 21110-21113 21118-21120 21125-21127"
+        }
+      }
+    ],
+    "review": [
+      "Compare GPL-2 with the v2+ headers and version credits. Check GNU Library GPL v2+ getopt.c, getopt1.c and getopt.h, glibc conditionals, and the LIBOBJS replacements in configure.ac.",
+      "memcmp.c and strdup.c retain the Berkeley advertising clause. Verify Debian's removal claim and applicability independently. Review the patched credits, manual permissions, Kasahara's EB macro and Texinfo output exception separately. Check the separate CD-ROM book terms reminder in the EUC-JP manual and Debian UTF-8 edits."
+    ]
+  },
+  "media-gfx/icoutils-0.32.3-r1": {
+    "license": "GPL-2",
+    "additional": ["GPL-3"],
+    "aux": {"files/icoutils-0.32.3-c23.patch": "1-6"},
+    "archives": [
+      {
+        "file": "distfiles/e8/icoutils-0.32.3.tar.bz2",
+        "size": 609286,
+        "sha256": "17abe02d043a253b68b47e3af69c9fc755b895db68fdc8811786125df564c6e0",
+        "inventory_sha256": "cb03fa6c1060730d60337a9cdb7c7ff4175477ef86cdf376be7cebf47c09d1e0",
+        "root": "icoutils-0.32.3",
+        "members": {
+          "ABOUT-NLS": "1365-1371",
+          "AUTHORS": "all",
+          "COPYING": "all",
+          "INSTALL": "4-8",
+          "NEWS": "55-61",
+          "README": "32-63",
+          "aclocal.m4": "1-12",
+          "build-aux/ar-lib": "1-26",
+          "build-aux/compile": "1-25",
+          "build-aux/config.guess": "1-30",
+          "build-aux/config.rpath": "1-11",
+          "build-aux/config.sub": "1-29",
+          "build-aux/depcomp": "1-26",
+          "build-aux/install-sh": "1-35",
+          "build-aux/ltmain.sh": "1-29 69-92 1375-1393",
+          "build-aux/missing": "1-25",
+          "configure": "1-12",
+          "extresso/extresso": "1-19 75-78",
+          "extresso/extresso.1": "1-18 71-80",
+          "extresso/extresso.in": "1-19 75-78",
+          "extresso/genresscript": "1-19 62-65",
+          "extresso/genresscript.1": "1-18 59-68",
+          "extresso/genresscript.in": "1-19 62-65",
+          "icotool/icotool.1": "1-17 208-217",
+          "icotool/main.c": "1-17 60-60 278-278",
+          "lib/Makefile.am": "1-23",
+          "lib/Makefile.in": "1-37",
+          "lib/version-etc.c": "1-17 88-90",
+          "m4/extensions.m4": "1-13",
+          "m4/gettext.m4": "1-18",
+          "m4/gnulib-comp.m4": "1-21",
+          "m4/host-cpu-c-abi.m4": "1-7",
+          "m4/include_next.m4": "1-7",
+          "m4/onceonly.m4": "1-21",
+          "po/Makefile.in.in": "1-9",
+          "po/Makevars": "13-21",
+          "po/Rules-quot": "1-2",
+          "po/en@boldquot.po": "1-4",
+          "po/en@quot.po": "1-4",
+          "wrestool/main.c": "1-17 46-46 257-257",
+          "wrestool/wrestool.1": "1-18 195-208"
+        }
+      }
+    ],
+    "review": [
+      "Hold for the GPL version conflict. Gentoo says GPL-2. COPYING is v3, NEWS records the change at 0.28.0 and README, both C tools and version-etc.c say v3+. The Perl scripts say v2+ and the manuals v3+.",
+      "Identify selected libcommon.a and libgnu.a members, gnulib wrapper and inline files without local grants, generated headers, NLS and patched sources. Keep gnulib, Autoconf and Libtool exceptions tied to their files. Verify external libpng, zlib and Perl dependencies separately."
+    ]
+  },
+  "media-libs/xine-lib-1.2.13-r5": {
+    "license": "GPL-2",
+    "additional": ["LGPL-2", "LGPL-2.1", "GPL-3", "BSD", "ISC", "MIT", "gsm"],
+    "archives": [
+      {
+        "file": "distfiles/c3/xine-lib-1.2.13.tar.xz",
+        "size": 5007364,
+        "sha256": "f9a53cb664f1e738ab9162709ce8b5cb706c950b779d39fbbaaf7480ebfde976",
+        "inventory_sha256": "d61fddbe6e85d1029497b70d56f941bce95a30ecadae04c1679f81381a541c58",
+        "root": "xine-lib-1.2",
+        "members": {
+          "ABOUT-NLS": "1267-1273",
+          "AUTHORS": "all",
+          "COPYING": "all",
+          "COPYING.LIB": "all",
+          "CREDITS": "all",
+          "ChangeLog": "788-790 873-874",
+          "INSTALL": "4-10",
+          "README": "9-10 24-26",
+          "aclocal.m4": "1-12",
+          "ar-lib": "1-26",
+          "autogen.sh": "1-21",
+          "compile": "1-25",
+          "config.guess": "1-32",
+          "config.rpath": "1-11",
+          "config.sub": "1-31",
+          "configure": "1-12 37822-37845",
+          "contrib/README.contrib": "all",
+          "contrib/libdca/COPYING": "all",
+          "contrib/libdha/bin/mapdev.copyright": "36-47 58-61 67-70",
+          "contrib/libdha/pci_db2c.awk": "1-5",
+          "contrib/libfaad/codebook/hcb.h": "1-29 38-42",
+          "contrib/libfaad/fixed.h": "1-29 159-159",
+          "contrib/libmad/COPYING": "all",
+          "contrib/libmad/Makefile.am": "15-34",
+          "contrib/libmad/version.c": "1-20 31-32",
+          "contrib/libmad/version.h": "1-20 38-40",
+          "contrib/libmpcdec/COPYING": "all",
+          "contrib/vidix/drivers/unichrome_vid.c": "1-29 131-132 194-195 259-259 298-298",
+          "depcomp": "1-26",
+          "doc/faq/faq.docbook": "10-13",
+          "doc/hackersguide/hackersguide.docbook": "17-33",
+          "doc/hackersguide/library.docbook": "50-69",
+          "doc/man/en/xine-config.1": "71-79",
+          "doc/man/en/xine-list.1.in": "32-39",
+          "doc/man/en/xine.5": "355-364",
+          "include/xine.h": "1-39 1092-1092",
+          "include/xine/alphablend.h": "1-23 87-92",
+          "include/xine/xineutils.h": "1-19 61-63 551-554",
+          "install-sh": "1-35",
+          "lib/basename.c": "1-5",
+          "lib/strpbrk.c": "3-3",
+          "libtool": "5-28 506-529 569-592 1875-1893",
+          "ltmain.sh": "1-29 69-92 1375-1393",
+          "m4/attributes.m4": "1-33",
+          "m4/gettext.m4": "1-18",
+          "m4/libtool.m4": "1-31",
+          "m4/lt~obsolete.m4": "1-9",
+          "m4/misc.m4": "1-33",
+          "m4/objc.m4": "1-55",
+          "m4/pkg.m4": "1-22",
+          "m4/symbol.m4": "1-32",
+          "m4/xine.m4": "1-23",
+          "misc/fonts/README.cetus": "20-21",
+          "misc/libdvdcss-1.2.6-network.patch": "156-173 491-508",
+          "misc/xine-list.c": "1-18 98-101",
+          "missing": "1-25",
+          "po/Makefile.in.in": "1-11",
+          "po/Makevars": "41-49",
+          "po/cs.po": "1-4",
+          "po/de.po": "1-6",
+          "po/en_US.po": "1-4",
+          "po/eo.po": "1-10",
+          "po/es.po": "1-8",
+          "po/eu.po": "1-6",
+          "po/fr.po": "1-6",
+          "po/it.po": "1-7",
+          "po/ja.po": "1-5",
+          "po/pl.po": "1-5",
+          "po/pt_BR.po": "1-4",
+          "po/sk.po": "1-4",
+          "po/tr.po": "1-8",
+          "src/audio_dec/ff_dvdata.h": "1-25 1277-1277 2478-2478",
+          "src/combined/ffmpeg/demux_avformat.c": "1-21 349-349",
+          "src/combined/ffmpeg/mkcodeclist.pl": "3-7",
+          "src/demuxers/demux_matroska.c": "1-26 2169-2169",
+          "src/demuxers/demux_mod.c": "1-28 102-102",
+          "src/demuxers/qtpalette.h": "1-5",
+          "src/dxr3/dxr3_mpeg_encoders.c": "1-23 386-388",
+          "src/dxr3/nav_read.c": "1-1",
+          "src/input/libdvdnav/dvd_input.c": "1-18 61-61 81-81",
+          "src/input/libdvdnav/dvdnav.c": "1-19 225-231",
+          "src/input/libdvdnav/highlight.c": "1-19 348-356",
+          "src/input/libdvdnav/md5.c": "1-21 247-249",
+          "src/libw32dll/wine/win32.c": "4321-4322",
+          "src/post/audio/upmix.c": "1-25 272-272",
+          "src/post/deinterlace/speedy.c": "1-50 2105-2125",
+          "src/post/goom/filters.c": "129-129 719-719",
+          "src/post/goom/gfontrle.c": "1-1 2498-2500",
+          "src/post/goom/goomsl_lex.c": "7-12",
+          "src/post/goom/goomsl_yacc.c": "1-26",
+          "src/post/goom/goomsl_yacc.h": "1-23",
+          "src/post/goom/ifs.h": "1-3",
+          "src/post/planar/boxblur.c": "1-22 109-109",
+          "src/post/planar/denoise3d.c": "1-22 146-146",
+          "src/post/planar/unsharp.c": "1-22 235-235",
+          "src/spu_dec/nav_read.c": "1-1",
+          "src/spu_dec/spudvb_decoder.c": "1-26 1119-1123",
+          "src/spu_dec/sputext_demuxer.c": "1-29 566-575 955-957",
+          "src/video_dec/libmpeg2/idct_mmx.c": "1-22 406-406",
+          "src/video_dec/libmpeg2new/libmpeg2/idct_mmx.c": "1-22 412-412",
+          "src/video_dec/libvdpau/vdpau_mpeg4.c": "1-27 697-697",
+          "src/xine-engine/osd.c": "1-21 647-647",
+          "src/xine-utils/utils.c": "1-19 917-917 1622-1622 2003-2003",
+          "src/xine-utils/xine_check.c": "1-35 317-317",
+          "src/xine-utils/yuv2rgb.c": "1-25 214-227"
+        }
+      }
+    ],
+    "review": [
+      "Check the XML parser and lexer (Library v2+), Nofrendo Library v2 legend retention, FFmpeg Lesser v2.1+ files and tvtime Lesser v2 wording. Resolve combination, source and relinking duties per plugin.",
+      "Recover the missing COPYRIGHT referenced in contrib/gsm610 and compare with Gentoo's gsm text. Check the FAAD2 section 2c message, MPEG Simulation Group patent text in speedy.c, SGI Free B 1.1 (myglext.h has the notice only), Musepack and XFree86 notices.",
+      "Trace GOOM's Bison exception and Flex scanner, FFmpeg codec lists, libdha PCI data and generated headers. Check optional and external libraries. Keep mapdev.vxd and Cetus font permissions under separate review.",
+      "Review fmopl.c (MAME / Satoh), nav_read.c inclusions, spudvb_decoder.c unknown import, XAnim palette, sh-utils and glibc replacements, mediaLib history, font origins and translations including placeholder credits. Check xine-list documentation terms and keep the misc network patch distinct from Gentoo's patches."
+    ]
+  },
+  "media-sound/din-58.1": {
+    "license": "GPL-2",
+    "additional": ["BSD", "MIT"],
+    "archives": [
+      {
+        "file": "distfiles/0b/din-58.1.tar.gz",
+        "size": 3689591,
+        "sha256": "3eb5bc6b39e2a033d100e5cb04ce25881a560851aea77d3417ec7098558049dd",
+        "inventory_sha256": "486ef2aefe60b6bf1a550ab700cf696b28a8c25aeb6f030b761b60a5bd42d963",
+        "root": "din-58.1",
+        "members": {
+          "AUTHORS": "all",
+          "CHANGELOG": "1464-1470",
+          "COPYING": "all",
+          "README": "1-9 57-63 67-70",
+          "aclocal.m4": "1-12",
+          "compile": "1-25",
+          "configure": "1-11",
+          "depcomp": "1-26",
+          "install-sh": "1-35",
+          "missing": "1-25",
+          "mkinstalldirs": "6-8",
+          "src/RtAudio.cpp": "1-41 2629-2632 3592-3596 5112-5117 8010-8011",
+          "src/RtMidi.cpp": "1-39 2349-2356",
+          "src/factory/binaural-drones.hlp": "1-4",
+          "src/factory/curve_editor.hlp": "1-4",
+          "src/factory/din.hlp": "1-4",
+          "src/factory/jag.fnt": "1-2",
+          "src/factory/keyboard-keyboard.hlp": "1-4",
+          "src/factory/laser.fnt": "1-2",
+          "src/factory/mondrian.hlp": "1-4",
+          "src/loom.h": "4-4",
+          "src/random.h": "1-6 14-17 35-38"
+        }
+      }
+    ],
+    "review": [
+      "Compare the 2006-2023 README with 2006-2024 source banners and __GPL20__ / __LICENSED__ flags. Retain Scavone's exact RtAudio and RtMidi permissions and Borgerding's KISS FFT conditions. Check ALSA versus JACK.",
+      "Resolve missing MT19937 terms in random.h, Song Ho Ahn tokenizer provenance, unmarked instrument.cc, RtError.h and kiss_fft.h and the stray license line in loom.h. Verify the factory scripts, fonts and data separately.",
+      "Review the author's Windows and Mac binary request in README 57-63 and the older DIN 29 CHANGELOG entry alongside the GPL text. Check src/Makefile.am line 3, the Gentoo patch, src/factory/init.tcl 158-176 and src/eval.cc 536-540 against the actual build."
+    ]
+  },
+  "media-video/blinkentools-2.9-r1": {
+    "license": "GPL-2",
+    "archives": [
+      {
+        "file": "distfiles/d8/blinkentools-2.9.tar.gz",
+        "size": 560904,
+        "sha256": "1fa92c4b3a679085464edc6a194b80b3feea9ccea7e82cdbcdab9ec29aba5920",
+        "inventory_sha256": "72a44dea927d3cff8ffdf94ef835ff78d8512cdaaee7e961b4214690137efc4e",
+        "root": "blinkentools-2.9",
+        "members": {
+          "AUTHORS": "all",
+          "COPYING": "all",
+          "INSTALL": "1-5",
+          "README": "55-61",
+          "aclocal.m4": "1-12",
+          "config.guess": "1-27",
+          "config.sub": "1-30",
+          "configure": "1-7",
+          "debian/copyright": "all",
+          "depcomp": "1-26",
+          "install-sh": "1-34",
+          "missing": "1-24",
+          "mkinstalldirs": "1-5",
+          "src/gif-save.c": "1-26 311-318 334-347"
+        }
+      }
+    ],
+    "review": [
+      "Reconcile GPL-2 with v2+ banners and Debian credits. Check blib, AA, libmng and pixbuf detection. Distinguish b2gif (b2b alias) from the optional --enable-oldtools converters.",
+      "Trace GIMP, netpbm and compress origins, Koblas documentation terms, CompuServe mark and Rowley modifications. Resolve blutils.h and hdl*.h image rights with AUTHORS, preserving its original encoding."
+    ]
+  },
+  "sci-geosciences/gpsbabel-1.9.0-r1": {
+    "license": "GPL-2",
+    "additional": ["LGPL-2", "LGPL-2.1", "BSD", "ZLIB"],
+    "aux": {"files/gpsbabel-1.9.0-force-qt6.patch": "1-7"},
+    "archives": [
+      {
+        "file": "distfiles/34/gpsbabel_1_9_0.tar.gz",
+        "size": 14514572,
+        "sha256": "7801d30553bbc25d0b0e8186f2f5a1ec41397e51a26b92cc8ad1aeaa77c9beb6",
+        "inventory_sha256": "8bcef212858d5bb33053bdc6f568d724339f8bf60eb96c2eb8f24445f980a6b6",
+        "root": "gpsbabel-gpsbabel_1_9_0",
+        "omit": ["deprecated/", "mac/", "reference/", "shapelib/", "style/deprecated/", "tools/", "zlib/"],
+        "members": {
+          "AUTHORS": "all",
+          "COPYING": "all",
+          "gbfile.cc": "1-21 40-40",
+          "gbversion.cmake": "35-35",
+          "gbversion.h.in": "14-14",
+          "gui/CMakeLists.txt": "156-156",
+          "gui/COPYING.txt": "all",
+          "gui/aboutui.ui": "86-88 96-100",
+          "gui/latlng.cc": "1-22 27-27",
+          "heightgrid.h": "1-18 22-22",
+          "jeeps/README": "all",
+          "jeeps/gpsmath.cc": "1-23 2323-2323 2403-2403 2501-2506",
+          "jeeps/gpsserial.cc": "1-25 232-233 610-611",
+          "osm.cc": "1-21 66-66",
+          "rgbcolors.cc": "1-20 25-29",
+          "skytraq.cc": "1-24 508-512 1298-1302",
+          "strptime/COPYING": "all",
+          "strptime/COPYING.LIB": "all",
+          "strptime/LICENSES": "all",
+          "strptime/README": "71-76",
+          "strptime/README.GPSBabel": "all",
+          "style/arc.style": "1-5",
+          "style/csv.style": "1-5",
+          "style/custom.style": "1-5",
+          "style/garmin301.style": "1-5",
+          "style/garmin_g1000.style": "1-5",
+          "style/garmin_poi.style": "1-5",
+          "style/gpsdrive.style": "1-5",
+          "style/gpsdrivetrack.style": "1-5",
+          "style/iblue747.style": "1-3",
+          "style/iblue757.style": "1-4",
+          "style/land_air_sea.style": "1-2",
+          "style/navigonwpt.style": "1-2",
+          "style/openoffice.style": "1-5",
+          "tools/createGeoidGrid": "3-6 30-30 35-52 56-56",
+          "v900.cc": "1-72 142-142 180-180",
+          "zlib/LICENSE": "all"
+        }
+      }
+    ],
+    "review": [
+      "Reconcile GPL-2 and v2+ files with jeeps/README and Bleasby's Library v2+ implementations. Check unmarked jeeps headers and shortname.cc. Trace static strptime (modified glibc 2.37 Lesser v2.1+, Ethereal GPL header) and relinking.",
+      "Recover the exact gpsd BSD terms for height.cc and height.h. Verify GeographicLib egm96-5 data in heightgrid.h, SVG and OpenStreetMap data, gpsmath.cc and skytraq.cc sources. Check Qt resources including uncredited style/tabsep.style and generated gbversion.h.",
+      "Confirm the ebuild removes shapelib and zlib, review gbfile.cc's Win32 minigzip fragment, and verify system dependencies and actual gui, doc and test selections. Resolve gui/latlng.cc's unnamed web source and the Crystal Icons LGPL version if used."
+    ]
+  }
+}

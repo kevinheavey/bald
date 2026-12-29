@@ -29,7 +29,7 @@ pub fn strtoul(text: &str) -> (Option<u64>, &str) {
 
 /// LLVM's unsigned decimal u32 version component, narrowed to a PE field.
 pub fn decimal_version(text: &str) -> Option<u16> {
-    if !text.starts_with(|c: char| c.is_ascii_digit()) {
+    if !matches!(text.as_bytes().first(), Some(b'0'..=b'9')) {
         return None;
     }
     text.parse::<u32>().ok().map(|value| value as u16)

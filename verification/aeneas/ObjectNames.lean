@@ -10,18 +10,30 @@ open bald_input_parse_groups
 open bald_input_types (SectionId)
 variable {σ : Type} [Foreign σ] [Calls σ] {τ : Type} [bald_output_apply_types.Foreign τ]
 
-/-- The rows for binding names belong to the names that the reference reads, with or without a relink cache and an archive scan. -/
+/-- The rows for binding names belong to the names that the reference reads, with or without a relink cache and an archive scan. In LLD mode
+this is about objects without versions in their names, as in `object_file_reads_any`. -/
+theorem object_file_names_any {look : BaldStage.Lookup} (layouts : Layouts σ) {par storage options} {nm : Str}
+    {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (mode : options.lld = true → a.versioned_globals = false) (law : ∀ keys, KeysOf (σ := σ) storage keys → Names look keys)
+    (cache : CacheHolds storage options a) (before : ScanHolds storage options a) (small : d.val.length < 2^32)
+    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
+    (carried : u.file.gsym_meta.val = a.gsym_meta.val.map nameRow) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
+    List.Forall₂ (fun m s => m.len.val = s.name.length ∧ m.c.val = look.hash s.name ∧ m.h.val % 16 = look.route s.name)
+      u.file.gsym_meta.val (f.symbols.toList.drop u.file.first_global.val) := by
+  obtain ⟨hs,scan,t,ob,_,keys,lookup,o,record,ct,metas,g,looked,_⟩ := object_stores_any layouts mode run ok
+  exact names_indexed (law keys g.hashing) ob same_ (reads_of ob same_ ok) small carried (rows_hashed (cache.fit ob g looked) before ob metas g ok)
+
+/-- The same in GNU mode, for every object. -/
 theorem object_file_names {look : BaldStage.Lookup} (layouts : Layouts σ) {par storage options} {nm : Str}
     {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false) (law : ∀ keys, KeysOf (σ := σ) storage keys → Names look keys)
     (cache : CacheHolds storage options a) (before : ScanHolds storage options a) (small : d.val.length < 2^32)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
     (carried : u.file.gsym_meta.val = a.gsym_meta.val.map nameRow) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     List.Forall₂ (fun m s => m.len.val = s.name.length ∧ m.c.val = look.hash s.name ∧ m.h.val % 16 = look.route s.name)
-      u.file.gsym_meta.val (f.symbols.toList.drop u.file.first_global.val) := by
-  obtain ⟨hs,scan,t,ob,_,keys,lookup,o,record,ct,metas,g,looked⟩ := object_run layouts gnu run ok
-  exact names_indexed (law keys g.hashing) ob same_ (reads_of ob same_ ok) small carried (rows_hashed (cache.fit ob g looked) before ob metas g ok)
+      u.file.gsym_meta.val (f.symbols.toList.drop u.file.first_global.val) :=
+  object_file_names_any layouts (fun yes => by rw [gnu] at yes; cases yes) law cache before small run same_ carried ok
 
 #print axioms object_file_names
+#print axioms object_file_names_any
 
 omit [bald_output_apply_types.Foreign τ] in
 /-- `group_row` returns the second part of what `read_group` returns. -/

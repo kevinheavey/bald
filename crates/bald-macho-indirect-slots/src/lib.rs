@@ -55,77 +55,119 @@ pub fn synthesize(
     relocs: &mut Vec<RelocationInfo>,
     reloc_values: Option<&mut Vec<i32>>,
 ) -> Result<Option<Vec<u8>>> {
-    let Object { name, data, is32, indirect: (indirect_off, indirect_count), symbol_count, ranges } = *object;
-    let (width, length) = if is32 { (4u64, 2u32) } else { (8, 3) };
+    let width = if object.is32 { 4 } else { 8 };
     if !section.size.is_multiple_of(width) {
-        bail!("{name}: pointer section {} is not a whole number of {width}-byte slots", section.name);
+        bail!("{}: pointer section {} is not a whole number of {width}-byte slots", object.name, section.name);
     }
-    let mut explicit: Vec<_> = relocs.iter().map(|r| r.r_address).collect();
-    explicit.sort_unstable();
-    let lazy = section.flags & SECTION_TYPE == S_LAZY_SYMBOL_POINTERS;
-    let explicit_count = relocs.len();
-    let mut superseded = Vec::new();
-    for slot in 0..(section.size / width) as usize {
-        let at = section.offset as usize + slot * width as usize;
-        let offset = i32::try_from(slot * width as usize).context("indirect pointer offset exceeds 2 GiB")?;
-        let covered = explicit.binary_search(&offset).is_ok();
-        if covered && !lazy {
-            continue;
-        }
-        let index = (section.reserved1 as usize).checked_add(slot).context("indirect symbol index overflows")?;
-        if index >= indirect_count as usize {
-            bail!("{name}: indirect symbol index {index} out of range");
-        }
-        let symbolnum = read_at::<u32>(data, indirect_off as usize + index * 4, "indirect symbol")?;
-        let named = symbolnum & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS) == 0;
-        if covered && !named {
-            continue;
-        }
-        if lazy && named && (covered || data[at..][..width as usize].iter().any(|&byte| byte != 0)) {
-            superseded.push(offset);
-        }
-        let info = if symbolnum & INDIRECT_SYMBOL_ABS != 0 {
-            continue;
-        } else if symbolnum & INDIRECT_SYMBOL_LOCAL != 0 {
-            let value = if is32 {
-                u64::from(read_at::<u32>(data, at, "indirect pointer")?)
-            } else {
-                read_at::<u64>(data, at, "indirect pointer")?
-            };
-            let ordinal = ranges
-                .iter()
-                .position(|&(start, size)| value >= start && value < start.saturating_add(size))
-                .with_context(|| format!("{name}: local indirect pointer {value:#x} is outside its sections"))?
-                + 1;
-            (length << 25) | u32::try_from(ordinal)?
-        } else {
-            if symbolnum as usize >= symbol_count || symbolnum > 0x00ff_ffff {
-                bail!("{name}: indirect symbol {symbolnum} out of range");
-            }
-            (length << 25) | (1 << 27) | symbolnum
-        };
-        relocs.push(RelocationInfo { r_address: offset, r_info: info });
+    let Slots { mut added, superseded } = find_slots(object, section, width, relocs)?;
+    if let Some(values) = reloc_values.filter(|values| !values.is_empty()) {
+        let mut rows = relocs.iter();
+        values.retain(|_| rows.next().is_none_or(|row| !superseded.contains(&row.r_address)));
+        values.resize(values.len() + added.len(), 0);
     }
-    let values = reloc_values.filter(|values| !values.is_empty());
     if superseded.is_empty() {
-        if let Some(values) = values {
-            values.resize(relocs.len(), 0);
-        }
+        relocs.append(&mut added);
         return Ok(None);
     }
-    let keep: Vec<bool> =
-        relocs.iter().enumerate().map(|(k, r)| k >= explicit_count || !superseded.contains(&r.r_address)).collect();
-    if let Some(values) = values {
-        values.resize(keep.len(), 0);
-        let mut flags = keep.iter();
-        values.retain(|_| *flags.next().unwrap());
-    }
-    let mut flags = keep.iter();
-    relocs.retain(|_| *flags.next().unwrap());
+    relocs.retain(|row| !superseded.contains(&row.r_address));
+    relocs.append(&mut added);
     let start = section.offset as usize;
-    let mut bytes = data[start..start + section.size as usize].to_vec();
+    let mut bytes = object.data[start..start + section.size as usize].to_vec();
     for &offset in &superseded {
         bytes[offset as usize..][..width as usize].fill(0);
     }
     Ok(Some(bytes))
+}
+
+struct Slots {
+    /// A relocation for each slot that needs one.
+    added: Vec<RelocationInfo>,
+    /// Where the lazy pointers are that have an initial value.
+    superseded: Vec<i32>,
+}
+
+fn find_slots(object: &Object<'_>, section: &Section<'_>, width: u64, relocs: &[RelocationInfo]) -> Result<Slots> {
+    let mut explicit: Vec<_> = relocs.iter().map(|r| r.r_address).collect();
+    explicit.sort_unstable();
+    let mut slots = Slots { added: Vec::new(), superseded: Vec::new() };
+    for slot in 0..(section.size / width) as usize {
+        let offset = i32::try_from(slot * width as usize).context("indirect pointer offset exceeds 2 GiB")?;
+        let covered = explicit.binary_search(&offset).is_ok();
+        let Some(info) = slot_relocation(object, section, width, slot, covered)? else { continue };
+        slots.added.push(RelocationInfo { r_address: offset, r_info: info.0 });
+        if info.1 {
+            slots.superseded.push(offset);
+        }
+    }
+    Ok(slots)
+}
+
+/// The second word of the relocation for a slot, if it needs one beside its
+/// own (`covered`), and whether it replaces that or an initial value.
+fn slot_relocation(
+    object: &Object<'_>,
+    section: &Section<'_>,
+    width: u64,
+    slot: usize,
+    covered: bool,
+) -> Result<Option<(u32, bool)>> {
+    let lazy = section.flags & SECTION_TYPE == S_LAZY_SYMBOL_POINTERS;
+    if covered && !lazy {
+        return Ok(None);
+    }
+    let entry = listed_symbol(object, section, slot)?;
+    let named = entry & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS) == 0;
+    if covered && !named {
+        return Ok(None);
+    }
+    let at = section.offset as usize + slot * width as usize;
+    let Some(info) = slot_target(object, entry, at)? else { return Ok(None) };
+    let replaces = lazy && named && (covered || has_value(&object.data[at..], width as usize));
+    Ok(Some((info, replaces)))
+}
+
+fn has_value(bytes: &[u8], width: usize) -> bool {
+    bytes[..width].iter().any(|&byte| byte != 0)
+}
+
+/// The entry of the indirect symbol table for a slot of `section`.
+fn listed_symbol(object: &Object<'_>, section: &Section<'_>, slot: usize) -> Result<u32> {
+    let index = (section.reserved1 as usize).checked_add(slot).context("indirect symbol index overflows")?;
+    if index >= object.indirect.1 as usize {
+        return Err(out_of_range(object.name, "symbol index", index));
+    }
+    read_at::<u32>(object.data, object.indirect.0 as usize + index * 4, "indirect symbol")
+}
+
+/// The second word of the relocation for the slot at `at` in the file, if
+/// it needs one.
+fn slot_target(object: &Object<'_>, entry: u32, at: usize) -> Result<Option<u32>> {
+    let length = if object.is32 { 2u32 } else { 3 };
+    if entry & INDIRECT_SYMBOL_ABS != 0 {
+        return Ok(None);
+    }
+    if entry & INDIRECT_SYMBOL_LOCAL == 0 {
+        if entry as usize >= object.symbol_count || entry > 0x00ff_ffff {
+            return Err(out_of_range(object.name, "symbol", entry as usize));
+        }
+        return Ok(Some((length << 25) | (1 << 27) | entry));
+    }
+    let value = if object.is32 {
+        u64::from(read_at::<u32>(object.data, at, "indirect pointer")?)
+    } else {
+        read_at::<u64>(object.data, at, "indirect pointer")?
+    };
+    let section = object.ranges.iter().position(|&(start, size)| value >= start && value < start.saturating_add(size));
+    let section = section
+        .with_context(|| format!("{}: local indirect pointer {value:#x} is outside its sections", object.name))?;
+    // The field for its number, which counts from one, has 24 bits.
+    if section >= 0x00ff_ffff {
+        return Err(out_of_range(object.name, "pointer to section", section));
+    }
+    Ok(Some((length << 25) | (section as u32 + 1)))
+}
+
+#[cold]
+fn out_of_range(name: &str, what: &str, number: usize) -> anyhow::Error {
+    anyhow::anyhow!("{name}: indirect {what} {number} out of range")
 }

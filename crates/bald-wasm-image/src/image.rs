@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{Custom, blob, section, uint, uint_len};
+use bald_wasm_binary::binary::{Custom, blob, uint_len};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_object::object::{Reloc, TRAP_BODY};
 use bald_wasm_output::output::Linked;
@@ -48,7 +48,6 @@ pub fn image(
             mut code_offset,
             custom_strings,
             custom_offsets,
-            custom_sizes: _,
         },
     ) = bald_wasm_image_layout::layout::prepare(par, input, provisional)?;
     let init_memory_id = function_layout.init_memory_id();
@@ -446,13 +445,9 @@ pub fn image(
     } else {
         data_count
     };
-    // As in wasm-ld, threads need the data count for their TLS templates;
-    // without data segments there is no count section.
-    if output_data_count != 0 && (opts.shared_memory() || !passive_data.is_empty() || opts.cooperative_threading()) {
-        p.clear();
-        uint(&mut p, output_data_count);
-        section(&mut output, 12, &p);
-    }
+    // As in wasm-ld, threads need the data count for their TLS templates.
+    let copies_data = opts.shared_memory() || !passive_data.is_empty() || opts.cooperative_threading();
+    bald_wasm_image_sections::write_data_count(output_data_count, copies_data, &mut output, &mut p);
     // Linker functions precede native code; command wrappers follow it.
     // Build their small prefix before reserving the native body span.
     let code_tail = (|| -> Result<(Vec<u8>, usize)> {
@@ -668,23 +663,20 @@ pub fn image(
     }
     // As in wasm-ld, custom sections keep the order in which the inputs
     // first name them.
-    let mut custom_output = Vec::<Custom<'_>>::new();
-    let mut custom_index = hashbrown::HashMap::<&str, usize>::new();
-    patcher.with_customs(|sections| -> Result<()> {
+    let mut custom_output = patcher.with_customs(|sections| -> Result<Vec<Custom<'_>>> {
+        let mut parts = Vec::new();
         let mut patches = Vec::new();
         for source in sections.contributions() {
             let Some(&start) = custom_offsets.get(&source.key()) else { continue };
-            let at = *custom_index.entry(source.name()).or_insert_with(|| {
-                custom_output.push(Custom::named(source.name()));
-                custom_output.len() - 1
-            });
-            if custom_strings.pool(source.key()).is_none() {
-                patches.push((at, start, source));
+            let pooled = custom_strings.pool(source.key()).is_some();
+            parts.push((source.name(), start, pooled));
+            if !pooled {
+                patches.push(source);
             }
         }
         // Relocate every contribution at once (debug info is most of a -g
         // image), then concatenate them in input order.
-        let patch = |(_, _, source): &(usize, u32, _)| sections.patch(source, &code_offsets);
+        let patch = |source: &_| sections.patch(source, &code_offsets);
         let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
             Some(pool) => par.install_in(pool, |par| {
                 use rayon::prelude::*;
@@ -692,19 +684,18 @@ pub fn image(
             }),
             None => patches.iter().map(patch).collect(),
         };
-        for ((at, start, _), bytes) in patches.into_iter().zip(patched) {
-            bald_wasm_customs::parts::join(&mut custom_output[at], start, bytes?);
-        }
-        Ok(())
+        let mut patched = patched.into_iter().collect::<Result<Vec<_>>>()?.into_iter();
+        let parts =
+            parts.into_iter().map(|(name, start, pooled)| (name, start, if pooled { None } else { patched.next() }));
+        Ok(bald_wasm_customs::parts::gather(parts))
     })?;
     for pool in custom_strings.pools() {
-        let at = custom_index.get(pool.name.as_str()).copied().unwrap_or_else(|| {
+        let at = custom_output.iter().position(|section| section.name == pool.name).unwrap_or_else(|| {
             custom_output.push(Custom::named(pool.name.as_str()));
             custom_output.len() - 1
         });
         custom_output[at].replace(&pool.bytes);
     }
-    drop(custom_index);
     // About what `reloc.*` sections take; they must not move the module.
     let room =
         if opts.emit_relocs { objects.iter().map(|object| object.relocations.len()).sum::<usize>() * 10 } else { 0 };

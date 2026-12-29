@@ -127,16 +127,13 @@ theorem Walked.Reached.referent (h : w.Reached x l (w.marks x l live)) (fits : x
     exact h.marked fits counted (must_ok at') offered.1 ⟨_, mark, object, held⟩ means
   · exact Marks.has_of_none (undefined_nowhere means).2
 
-/-- **The marks of the walk are closed**, if it has the roots of the claim and each reference that it follows has a meaning. -/
+/-- **The marks of the walk are closed**, if it has the roots of the claim. -/
 theorem Walked.Reached.closed (h : w.Reached x l (w.marks x l live)) (fits : x.Fits l) (counted : l.Counted) (picks : Chosen l)
     (direct : ∀ f ∈ l.direct, f ∈ live) (lives : ∀ t f, (w.marks x l live).has t → t.file? = some f → f ∈ live)
-    (means : ∀ t f fixups fx, (w.marks x l live).has t → l.fields? t = some (f, fixups) → fx ∈ fixups →
-      ∃ im here c, l.claim im f here fx = .ok c)
     (exports : ∀ name ∈ l.required, (w.marks x l live).Exports l name) : (w.marks x l live).Closed l where
   direct
   live := lives
   leads _ _ _ _ _ _ _ _ _ _ marked fields mem target r _ _ := h.referent fits counted picks (h.named _ _ _ _ _ marked fields mem target) r
-  means
   exports
 
 /-! ## Exports -/
@@ -150,9 +147,59 @@ structure Walked.Roots (w : Walked) (x : Selected) (l : Link) (k : Marks) : Prop
   flagged : ∀ r s, l.symbol? r = some s → l.defines r = true → Symbol.isLocal s = false → l.chosen[s.name]? = some r →
     Symbol.exported s = true ∨ l.options.exportAll = true ∨ l.options.exportDynamic = true ∧ Symbol.hidden s = false →
     w.reaches x (x.object r.1, r.2)
-  /-- An option can also ask for a name that no symbol has. Then it is the linker's own, or a function has it as its `export_name`. -/
-  other : ∀ name, name ∈ l.options.entry.toList ++ l.options.exports ++ l.options.exportsIfDefined → l.chosen[name]? = none →
-    name ∈ l.required → k.Exports l name
+  /-- An option can also ask for a name that no symbol has. If a function has it as its `export_name`, that is marked. -/
+  renamed : ∀ name, name ∈ l.options.entry.toList ++ l.options.exports ++ l.options.exportsIfDefined → l.chosen[name]? = none →
+    ∀ (f : Nat) (o : ObjectFile) (e : Export), l.files[f]? = some o → e ∈ o.module.exports.toList → e.name = name → e.space = .func →
+      l.keeps f (.func e.index) = true → k.func f e.index
+
+/-- A name that no symbol has can be exported if it is the linker's own, or that of a marked function. -/
+theorem Marks.exports_other {k : Marks} {name : String} (none_ : l.chosen[name]? = none)
+    (renamed : ∀ (f : Nat) (o : ObjectFile) (e : Export), l.files[f]? = some o → e ∈ o.module.exports.toList → e.name = name → e.space = .func →
+      l.keeps f (.func e.index) = true → k.func f e.index) : k.Exports l name := by
+  rcases List.eq_nil_or_concat (l.exported name) with nil | ⟨rest, r, some_⟩
+  · exact .inr (.inr (.inl nil))
+  have mem : r ∈ l.exported name := by rw [some_]; simp
+  refine .inr (.inr (.inr ?_))
+  have from_ := mem
+  unfold Link.exported at from_
+  simp only [List.mem_append] at from_
+  rcases from_ with (h | h) | h
+  · obtain ⟨f, _, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨e, he, h⟩ := List.mem_filterMap.mp h
+    split at h
+    case isFalse => cases h
+    case isTrue is_ =>
+    cases h
+    cases ho : l.files[f]? with
+    | none => simp [ho] at he
+    | some o =>
+      refine ⟨.func, _, mem, _, rfl, fun u offset e' => ?_⟩
+      cases e'
+      exact renamed f o e ho (by simpa [ho] using he) is_.1 is_.2.1 is_.2.2
+  · simp [none_] at h
+  · rw [ite_eq_right (by rw [Std.HashMap.contains_eq_isSome_getElem?, none_]; simp)] at h
+    obtain ⟨kind, list, h⟩ := List.mem_filterMap.mp h
+    split at h
+    case isFalse => cases h
+    case isTrue is_ =>
+    cases h
+    have made : isMade l.options kind name = true := by
+      simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at is_
+      rcases is_ with is_ | ⟨rfl, rfl⟩
+      · unfold Link.makes at is_
+        simp only [Bool.and_eq_true] at is_
+        exact is_.1.1
+      · rfl
+    have trivial_ : ∀ u offset, Referent.thing (.made name) 0 = .thing u offset → k.has u := by
+      intro u offset e; cases e; trivial
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at list
+    rcases list with rfl | rfl | rfl | rfl
+    · exact ⟨.func, _, mem, .thing (.made name) 0, by simp [Link.exportClaim, made], trivial_⟩
+    · exact ⟨.global, _, mem, .thing (.made name) 0, by simp [Link.exportClaim, made], trivial_⟩
+    · by_cases also : isMade l.options .global name = true
+      · exact ⟨.global, _, mem, .thing (.made name) 0, by simp [Link.exportClaim, also], trivial_⟩
+      · exact ⟨.global, _, mem, .pointer (.made name) 0, by simp [Link.exportClaim, also, made], trivial_⟩
+    · exact ⟨.table, _, mem, .thing (.made name) 0, by simp [Link.exportClaim, made], trivial_⟩
 
 /-- A marked definition can be exported under the name of its symbol. -/
 theorem Walked.Reached.exports_symbol (h : w.Reached x l (w.marks x l live)) (fits : x.Fits l) (counted : l.Counted) {r s}
@@ -233,7 +280,7 @@ theorem Walked.Roots.required (roots : w.Roots x l (w.marks x l live)) (h : w.Re
     · rename_i missing
       rw [List.mem_singleton] at mem
       subst mem
-      refine roots.other _ asks ?_ needed
+      refine Marks.exports_other ?_ (roots.renamed _ asks ?_) <;>
       cases chosen : l.chosen[n]? with
       | none => rfl
       | some r =>

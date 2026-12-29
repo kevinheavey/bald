@@ -35,15 +35,18 @@ fn members_another_member_supersedes_are_unreached() {
         bitcode_members: &[None, None],
         selected_for: &[Some(0), Some(1)],
         roots: &[],
+        complete: false,
         generated: &[],
         active: &[true; 3],
         names: 2,
         libraries: &[],
         variants: &[],
     };
-    let order = order(&input);
-    assert_eq!(order.unreached, [0]);
-    assert_eq!(order.list.0, [2, 0, 1]);
+    for input in [Input { complete: true, ..input }, input] {
+        let order = order(&input);
+        assert_eq!(order.unreached, [0]);
+        assert_eq!(order.list.0, [2, 0, 1]);
+    }
 }
 
 #[test]
@@ -76,6 +79,7 @@ fn members_only_unreached_members_need_are_unreached() {
         bitcode_members: &[None; 4],
         selected_for: &[Some(1), Some(2), Some(0), Some(4)],
         roots: &[1],
+        complete: false,
         generated: &[],
         active: &[true; 5],
         names: 5,
@@ -115,6 +119,7 @@ fn unreached_members_can_refer_to_each_other() {
             bitcode_members: &[None; 4],
             selected_for: &[Some(1), Some(2), Some(3), Some(0)],
             roots: &[1],
+            complete: false,
             generated: &[],
             active: &[true; 5],
             names: 4,

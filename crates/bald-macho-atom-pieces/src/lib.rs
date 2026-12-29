@@ -22,15 +22,20 @@ pub fn find_piece_near<'a>(
     offset: u64,
     near: &mut usize,
 ) -> Option<&'a (u64, u64, usize)> {
-    for at in [*near, *near + 1] {
-        if let Some(piece) = pieces.get(at).filter(|piece| offset >= piece.0 && offset < piece.1) {
-            *near = at;
-            return Some(piece);
-        }
-    }
-    let at = pieces.partition_point(|&(start, _, _)| start <= offset).checked_sub(1)?;
+    let at = if holds(pieces, *near, offset) {
+        *near
+    } else if holds(pieces, *near + 1, offset) {
+        *near + 1
+    } else {
+        pieces.partition_point(|&(start, _, _)| start <= offset).checked_sub(1)?
+    };
     *near = at;
     pieces.get(at).filter(|piece| offset < piece.1)
+}
+
+#[inline]
+fn holds(pieces: &[(u64, u64, usize)], at: usize, offset: u64) -> bool {
+    pieces.get(at).is_some_and(|piece| offset >= piece.0 && offset < piece.1)
 }
 
 #[cfg(test)]

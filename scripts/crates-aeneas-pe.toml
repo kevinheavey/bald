@@ -28,10 +28,10 @@
 "alloc.vec.Vec.append" = "fun x y => if h : x.val.length + y.val.length ≤ Std.Usize.max then ok (.from (x.val ++ y.val) (by simpa using h), alloc.vec.Vec.new _) else fail .undef"
 
 [pe-directory-merge]
-roots = ["crate::place_alias"]
-include = ["bald_pe_write_plan::OutSec"]
+roots = ["crate::place_alias", "crate::pack"]
+include = ["bald_pe_write_plan::OutSec", "bald_arithmetic::_"]
 cases = "DirectoryAliasCases"
-modules = { Straight = [], DirectoryAlias = ["placed"] }
+modules = { Straight = [], DirectoryAlias = ["placed"], PartialLoop = [], EachMut = [], PePack = ["pack_ok"] }
 
 [coff-tail-merge]
 roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
@@ -59,16 +59,52 @@ cases = "BaseBlockCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], BaseBlocks = ["base_blocks_refines", "loader_finds_sites"], BaseSort = ["build_reloc_refines"] }
 
 [pe-import]
-roots = ["crate::write_inner", "crate::write_apart", "crate::write_into_inner"]
-include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
+roots = ["crate::write_inner", "crate::write_apart", "crate::write_into_inner", "crate::plan_inner", "crate::plan_mixed_inner", "crate::_::align_tables"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_", "bald_arithmetic::_"]
+opaque = ["bstr::impls::bstr::_::deref", "crate::_::hash"]
+parallel = true
 cases = "ImportCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"], PartialLoop = [], ParseRun = [], MapLooks = [], ParLaws = [], RunPacking = [], AlignUp = [], SpelledOrder = [], ImportSizes = ["tables_ok"], MutWalk = [], Comparisons = [], ImportGroups = ["joined_ok", "group_ok"], ImportPlaces = ["imports_ok", "names_ok"], ImportArranged = ["libraries_ok", "plan_at_ok"], TableCells = [], ImportLayout = ["table_clear"], ImportMoved = ["moved_ok", "hints_ok", "library_ok", "aligned_ok"], ImportPlanned = ["planned", "loads", "planned_reads", "aligned_reads"], ImportGranted = ["planned_grants"] }
+
+[pe-import.models]
+"bstr.bstr.BStr" = "Slice Std.U8"
+"bstr.bstr.BStr.new" = "fun b => coreconvertAsRefBSliceU8Inst.as_ref b"
+"bstr.bstr.BStr.Insts.CoreOpsDerefDerefSliceU8.deref" = "fun s => ok s"
+"bstr.bstr.BStr.as_bytes" = "fun s => ok s"
+"bstr.ext_slice.ByteSlice.as_bstr.default" = "fun s => ByteSliceInst.as_bytes s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes" = "fun s => ok s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes_mut" = "fun s => ok (s, id)"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = """
+fun a b => go a.val b.val
+where
+  go : List T → List T → Result (Option Ordering)
+  | x :: xs, y :: ys => do
+    let found ← cmpPartialOrdInst.partial_cmp x y
+    if found = some .eq then go xs ys else ok found
+  | [], [] => ok (some .eq)
+  | [], _ => ok (some .lt)
+  | _, [] => ok (some .gt)"""
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+# A key has one entry, which `insert` replaces.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun a b => ok (decide (a.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val) = b.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val)))"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write_u8" = "fail"
+"core.hash.Hasher.write_u8.default" = "fail"
+"DllKey.Insts.CoreHashHash.hash" = "fail"
 
 [pe-image-section-layout]
 roots = ["crate::addresses::place_in_order", "crate::addresses::place_empty"]
 include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size"]
 cases = "AddressCases"
-modules = { Straight = [], PartialLoop = [], PeAddresses = ["in_order", "empty_ok", "addresses_ok"], AddressesWitness = ["example_addresses"] }
+modules = { Straight = [], PartialLoop = [], EachMut = [], PeAddresses = ["in_order", "empty_ok", "addresses_ok"], AddressesWitness = ["example_addresses"] }
 
 [pe-image-section-layout.models]
 "anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
@@ -76,16 +112,43 @@ modules = { Straight = [], PartialLoop = [], PeAddresses = ["in_order", "empty_o
 "bald_error.implementation.integer_context_message" = "fun _ _ => ok ()"
 
 [pe-section-offsets]
-roots = ["crate::offsets_by_output", "crate::is_by_output", "crate::give_room", "crate::lay_out"]
+roots = ["crate::offsets_by_output", "crate::is_by_output", "crate::give_room", "crate::lay_out", "crate::offsets_in_turn"]
 include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec"]
 parallel = true
 cases = "OffsetCases"
-modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "packed_sound"], OffsetsWitness = ["example_offsets"] }
+modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "packed_sound"], OffsetsWitness = ["example_offsets"], PartialLoop = [], PeOffsetsTurn = ["in_turn"] }
 
 [pe-section-offsets.models]
 "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.fold" = "fail"
 "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+
+[pe-placements]
+roots = ["crate::Placements::shift", "crate::Placements::join"]
+include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
+cases = "PlacementCases"
+modules = { Straight = [], PartialLoop = [], EachMut = [], PeMoves = ["shift_ok", "join_ok"] }
+
+[pe-section-order]
+roots = ["crate::name_key", "crate::key_order"]
+cases = "PeNameCases"
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["key_order_ok", "crt_order_ok"] }
+
+[pe-section-order.models]
+"core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq" = "fun a b => ok (decide (a = b))"
+"Slice.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← cmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
+
+[pe-import-selection]
+roots = ["crate::chosen::_::add", "crate::chosen::_::add_thunk", "crate::chosen::split_late"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_pe_import::Needed", "bald_coff_archive::_"]
+opaque = ["bstr::impls::bstr::_::deref"]
+uses = ["pe-import"]
+cases = "NeededCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = [], NeededImports = ["thunk_ok", "add_ok", "split_ok"], NeededGranted = ["good_ok", "from_ok", "sorted_out"] }
+
+[pe-import-selection.models]
+"alloc.string.String.as_bytes" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun a b => ok (decide (a.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val) = b.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val)))"
 
 [pe-export]
 roots = ["crate::encode", "crate::plan_inner", "crate::addresses", "crate::validate_strings"]
@@ -132,7 +195,7 @@ opaque = ["bstr::impls::bstr::_::deref", "crate::repeated", "crate::repeated_ord
 parallel = true
 labels = true
 cases = "ChosenCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], Comparisons = [], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"] }
 
 [pe-export-merge.models]
 "bstr.bstr.BStr" = "Slice Std.U8"
@@ -202,17 +265,53 @@ where
 "no_ordinal" = "ok ()"
 
 [pe-delay-import]
-roots = ["crate::write::tables", "crate::write::slots", "crate::write::code", "crate::write::unwind", "crate::write::moved"]
-include = ["bstr::bstring::_", "bstr::impls::_", "bald_aarch64_encoding::_", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW"]
+roots = ["crate::write::tables", "crate::write::slots", "crate::write::code", "crate::write::unwind", "crate::write::moved", "crate::place::place"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_aarch64_encoding::_", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW", "bald_arithmetic::_", "bald_pe_import::Needed"]
+opaque = ["bstr::impls::bstr::_::deref"]
+uses = ["pe-import"]
 cases = "DelayCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"], PartialLoop = [], ParseRun = [], MapLooks = [], MutWalk = [], RunPacking = [], AlignUp = [], TableCells = [], DelayPlaces = ["directory_ok", "size_ok", "name_ok", "imports_ok", "names_ok"], DelayArranged = ["libraries_ok", "place_ok"], DelayLayout = ["tables_laid", "code_laid", "slots_laid"], DelayGranted = ["planned_grants"], ThunkFields = ["near_ok", "page_ok", "offset_ok", "access_ok", "branch_ok"], LateCode = ["late_ok"] }
+
+[pe-delay-import.models]
+"bstr.bstr.BStr" = "Slice Std.U8"
+"bstr.bstr.BStr.new" = "fun b => coreconvertAsRefBSliceU8Inst.as_ref b"
+"bstr.bstr.BStr.Insts.CoreOpsDerefDerefSliceU8.deref" = "fun s => ok s"
+"bstr.bstr.BStr.as_bytes" = "fun s => ok s"
+"bstr.ext_slice.ByteSlice.as_bstr.default" = "fun s => ByteSliceInst.as_bytes s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes" = "fun s => ok s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes_mut" = "fun s => ok (s, id)"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = """
+fun a b => go a.val b.val
+where
+  go : List T → List T → Result (Option Ordering)
+  | x :: xs, y :: ys => do
+    let found ← cmpPartialOrdInst.partial_cmp x y
+    if found = some .eq then go xs ys else ok found
+  | [], [] => ok (some .eq)
+  | [], _ => ok (some .lt)
+  | _, [] => ok (some .gt)"""
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+# A key has one entry, which `insert` replaces.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun a b => ok (decide (a.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val) = b.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val)))"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write_u8" = "fail"
+"core.hash.Hasher.write_u8.default" = "fail"
+"DllKey.Insts.CoreHashHash.hash" = "fail"
 
 [pe-fast-reloc]
 roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::fields::apply_fields", "crate::corrections::write_corrections", "crate::write_local_rva", "crate::add_wrapping", "crate::write_address", "crate::finish_absolute_sections", "crate::discard_rewritten", "crate::thunk::write_import_thunk", "crate::thunk::write_i386", "crate::thunk::write_check"]
 include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_coff_types::Reloc", "bald_coff_types::SymbolId"]
 uses = ["pe-delay-import"]
 cases = "FastCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"], ThunkJumps = ["amd64_jumps", "i386_jumps", "arm64_jumps"] }
 
 [pe-gnu-reach]
 roots = ["crate::overflows", "crate::apply_relative"]
@@ -243,10 +342,10 @@ cases = "ExtendedBitsCases"
 modules = { Straight = [], ExtendedBits = ["set_exact", "encoded_exact", "padding_exact"] }
 
 [pe-write-plan]
-roots = ["crate::image_base::auto_image_base", "crate::section_at_rva", "crate::OutSec::append", "crate::OutSec::append_section", "crate::OutSec::extent"]
+roots = ["crate::image_base::auto_image_base", "crate::section_at_rva", "crate::OutSec::append", "crate::OutSec::append_section", "crate::OutSec::insert"]
 include = ["bald_pe_write_types::_", "bald_arithmetic::_"]
 cases = "ImagePlanCases"
-modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"], RunPacking = [], AlignUp = [], PeAppend = ["append_ok", "section_ok"] }
+modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"], RunPacking = [], AlignUp = [], PeAppend = ["append_ok", "section_ok", "insert_ok"] }
 
 [pe-definition-types]
 roots = ["crate::override_sizes", "crate::ModuleDefinition::merge", "crate::DefinitionSize::declared", "crate::DefinitionSize::image", "crate::ModuleDefinition::output_name", "crate::ModuleDefinition::image_name"]
@@ -371,3 +470,89 @@ types = ["bald_relink_reuse.Session"]
 functions = ["exceptions.reuse_or_sort"]
 cases = "ExceptionCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], PeExceptionStage = ["exceptions_stage"] }
+
+[pe-resource-values]
+roots = ["crate::merge::merge", "crate::tree::write"]
+include = ["bald_binary_read::_"]
+parallel = true
+models = { "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
+cases = "ResourceCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceSteps = ["directory_step", "entry_step"], ResourceDirs = ["names_run"], ResourceTypes = ["directories_run"], ResourceFill = ["data_run", "write_reads"], ResourceRead = ["tree_read"], ResourceKeys = ["by_key_says", "order_sorts"], ResourceStrings = ["merge_joins"], ResourceKept = ["repeat_ok", "first_run"], ResourceNested = ["types_run"], ResourceMerge = ["merge_reads"] }
+
+[pe-resources-read]
+roots = ["crate::tree::rows"]
+include = ["bald_binary_read::_", "bald_pe_resource_values::names::Name", "bald_pe_resource_values::names::_::clone"]
+cases = "ResourceRowCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], ResourceStore = [], ResourceRows = ["rows_run"], ResourceMatch = ["rows_match"] }
+
+[pe-resources-read.models]
+"std.hash.random.RandomState" = "Unit"
+"std.collections.hash.set.HashSetTRandomStateGlobal.new" = "ok ⟨[]⟩"
+
+[pe-section-gc]
+roots = ["crate::walk::visit", "crate::walk::_::expand", "crate::walk::children"]
+opaque = ["crate::walk::symbol", "crate::walk::by_id", "crate::gc::_::resolve"]
+include = ["bald_pe_write_types::_", "bald_pe_comdat::Comdat", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::Reloc", "bald_coff_types::Symbol", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_pe_names::names::NONE"]
+labels = true
+arbitrary = true
+cases = "PeWalkCases"
+modules = { Straight = [], PartialLoop = [], PeWalkMarks = ["closed"], PeWalkVisit = ["visit_exact"], PeWalkStep = ["follow_exact"], PeWalkExpand = ["children_exact", "expand_exact"], PeWalkRun = ["scope_exact"], PeWalkRows = ["rows_exact"], PeWalkStage = ["walk_closed", "walk_keeps"], PeWalkCases = [] }
+
+[pe-section-gc.models]
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
+
+# The queue in which lld-link reads files and loads library members.
+[pe-extract-queue]
+roots = ["crate::_::run", "crate::fallback_round", "crate::_::settle"]
+include = ["bald_archive_extract::_", "bald_pe_extract_fresh::rounds::_", "bald_pe_extract_level::providers::_", "bald_pe_extract_selection::_", "bald_pe_extract_steps::_", "bald_pe_extract_types::ArchiveSymbols", "bald_pe_library_index::LibraryIndex"]
+# Several workers take many tasks at once, and a member is read from its library. A quiet round goes through few fallbacks.
+opaque = ["bald_pe_extract_fresh::rounds::_::visit_changed", "crate::_::take_many", "crate::_::load", "crate::Checkpoint"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "PeQueueCases"
+modules = { Straight = [], PeQueue = ["drains_same"], PeQueueNames = [], PartialLoop = [], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueRun = ["begin_ok", "run_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"] }
+
+[pe-extract-queue.models]
+"Slice.Insts.CoreCmpOrd.cmp" = """
+fun a b => go a.val b.val
+where
+  go : List T → List T → Result Ordering
+  | x :: xs, y :: ys => do
+    let found ← cmpOrdInst.cmp x y
+    if found = .eq then go xs ys else ok found
+  | [], [] => ok .eq
+  | [], _ => ok .lt
+  | _, [] => ok .gt"""
+"U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (.Ok (UScalar.cast .U64 x))"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"alloc.collections.vec_deque.VecDeque" = "List T"
+"alloc.collections.vec_deque.VecDeque.push_back" = "fun q x => ok (q ++ [x])"
+"alloc.collections.vec_deque.VecDeque.is_empty" = "fun q => ok q.isEmpty"
+"alloc.collections.vec_deque.VecDeque.len" = "fun q => if h : q.length ≤ Usize.max then ok (Usize.ofNatCore q.length (by scalar_tac)) else fail .maximumSizeExceeded"
+"alloc.collections.vec_deque.VecDeque.range" = """
+fun q r => do
+  let first ← coreopsrangeRangeBoundsRUsizeInst.start_bound r
+  let last ← coreopsrangeRangeBoundsRUsizeInst.end_bound r
+  let first := match first with | .Included x => x.val | .Excluded x => x.val+1 | .Unbounded => 0
+  let last := match last with | .Included x => x.val+1 | .Excluded x => x.val | .Unbounded => q.length
+  if first ≤ last ∧ last ≤ q.length then ok ((q.take last).drop first) else fail .panic"""
+"alloc.collections.vec_deque.iter.Iter" = "List T"
+"alloc.collections.vec_deque.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun q => ok (q.head?, q.tail)"
+"alloc.rcs.arc.Arc.Insts.CoreCmpOrd.cmp" = "fun a b => corecmpOrdInst.cmp a b"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.HashMap.clear" = "fun _ => ok ⟨[]⟩"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"alloc.collections.vec_deque.VecDeque.pop_front" = "fun q => ok (q.head?, q.tail)"
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+"alloc.rcs.arc.Arc.Insts.CoreCloneClone.clone" = "fun x => ok x"
+"alloc.vec.Vec.as_slice" = "fun v => ok v.deref"
+"P.Insts.CoreOpsFunctionFnOnceTupleShared0VecShared0Slice.call_once" = "fun f x => f x"
+# Memory doesn't run out here. Aborting is not a wrong link.
+"alloc.vec.Vec.try_reserve" = "fun v _ => ok (.Ok (), v)"
+"std.collections.hash.set.HashSet.Insts.CoreCloneClone.clone" = "fun s => ok s"
+"std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+"std.collections.hash.set.HashSet.Insts.CoreIterTraitsCollectExtend.extend" = "fun s i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, s) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done s) | some x => do let (_, s) ← std.collections.hash.set.HashSet.insert corecmpEqInst s x; ok (.cont (i, s))) (i, s)"

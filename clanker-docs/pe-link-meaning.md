@@ -73,6 +73,7 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 - The stack size may be LLD's default, GNU ld may choose the base of a DLL, and flags without an effect are ignored. A program for x64 that cannot
   use addresses above 2 GiB may have the base 0x400000, as Bald gives it. Unless the command names a version of Windows, it can be an older one than LLD's.
 - More alignment of thread-local storage than needed.
+- What linkers [leave out in rare cases](pe-link-claim.md#where-linkers-leave-something-out): a few directories, and code pages of resources.
 
 ## Behavior worth knowing
 

@@ -6,7 +6,7 @@ import WasmLinkExportRows
 /-! The exports of symbols that Bald writes are those of the claim. The module comes with what its own sections say about it. -/
 set_option linter.unusedSimpArgs false
 open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_sections LinkBytes ParseRun WasmExportRow WasmExportList WasmExportOwn
-open WasmExportAll WasmTail
+open WasmExportAll WasmTail WasmFramed
 open WasmLink.Meaning (StartsAt Refers Assigned Selected Meant)
 namespace WasmExportClaim
 variable {σ : Type} [Foreign σ] [Calls σ]

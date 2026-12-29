@@ -9,15 +9,21 @@ instance : Foreign Unit := ⟨fun _ => Unit,Unit,Unit,Unit,Unit,fun _ _ _ => Uni
 /-- The table has the second definition, no name is from bitcode, and no other object has a COMDAT group. -/
 instance : Calls Unit where
   function0 _ _ h := ok h
-  function1 _ _ _ h := ok h
-  function2 _ f := ok (.Ok (),f)
-  function3 _ _ h := ok h
-  function4 _ _ _ := ok ()
-  function5 _ _ := ok (some (1#usize,0#usize))
-  function6 _ z r := ok (none,.Serial [(z,r)])
-  function7 _ _ _ _ := ok true
-  function8 _ _ _ _ _ _ _ _ := ok false
-  function9 _ _ _ _ _ _ := ok (true,())
+  function1 _ _ h := ok h
+  function2 _ _ h := ok h
+  function3 _ _ _ _ h := ok h
+  function4 _ _ _ h := ok h
+  function5 _ _ _ := fail .panic
+  function6 _ f := ok (.Ok (),f)
+  function7 _ _ h := ok h
+  function8 := ok ()
+  function9 _ _ _ := ok ()
+  function10 _ _ := ok (some (1#usize,0#usize))
+  function11 _ z r := ok (none,.Serial [(z,r)])
+  function12 _ _ _ _ := ok true
+  function13 := ok ()
+  function14 _ _ _ _ _ _ _ _ := ok false
+  function15 _ _ _ _ _ _ := ok (true,())
 
 def vec {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec α := .from l h
 def slice {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : Slice α := .from l h
@@ -129,7 +135,7 @@ def chunk (discarded : Bool) : bald_wasm_object.object.Chunk where
 def grouped (discarded : Bool) : bald_wasm_object.object.Object :=
   {object 0#u32 with
     code := vec [chunk discarded,chunk discarded], discarded_tags := vec [discarded]
-    comdats := vec [⟨toStr "g",vec [(.Function,0#u32),(.Tag,0#u32)]⟩]}
+    comdats := vec [⟨toStr "g",vec [(.Function,0#u32),(.Tag,0#u32)],discarded⟩]}
 
 /-- What the object has lost: its two functions and the tag. -/
 def lost (discarded active : Bool) : Option (List Bool) :=
@@ -139,9 +145,66 @@ def lost (discarded active : Bool) : Option (List Bool) :=
 def GroupsKept := lost false true
 def GroupsTag := lost false true
 def GroupsRefused := lost false true
+def GroupsTaken := lost false true
 /-- What an earlier selection said is forgotten. -/
 def GroupsReset := lost true true
 /-- Objects that aren't in the link stay as they are. -/
 def GroupsActive := lost true false
+/-- The object lost its group before, and now it is first. -/
+def GroupsAgain : Option (List Bool) :=
+  result (comdat.reselect_comdats (slice [grouped true]) (slice [true]) (slice [0#usize]) ()) fun r =>
+    r.2.1.val.flatMap fun o => o.code.val.map (·.discarded) ++ o.discarded_tags.val
+
+/-- A symbol of the group: the first function, or the tag. -/
+def member (kind : Std.U8) : Option Bool :=
+  result (bald_wasm_object.object.Object.discarded (grouped true) {symbol 0#u32 with kind}) id
+def DiscardedChunk := member 0#u8
+def DiscardedTag := member 4#u8
+
+/-- The definitions hold a name for another object, but the symbol is local. -/
+def ResolveLocal : Option (Nat × Nat) :=
+  result (link.resolve (slice [{object 2#u32 with symbols := vec [symbol 2#u32,symbol 2#u32]}]) (.Serial []) (0#usize,1#usize)) fun r => (r.1.val,r.2.val)
+
+/-! Putting objects in another order. -/
+
+def order : Slice Std.Usize := slice [2#usize,0#usize,1#usize]
+
+/-- The first gets the last one's place. -/
+def ReorderCycle : Option (List Nat) :=
+  result (reorder.permute (slice [10#usize,20#usize,30#usize]) (slice [1#usize,2#usize,3#usize]) order) fun r => r.1.val.map (·.val)
+def ReorderPlace : Option (List Nat) := result (reorder.positions order) fun v => v.val.map (·.val)
+
+/-- The second object belongs to a member that wasm-ld doesn't extract. -/
+def Activate : Option (List Bool) := result (reorder.activate (slice [true,true]) (slice [none,some 1#usize]) (slice [1#usize])) (·.val)
+
+/-- A symbol with the first name. -/
+def global (index : Std.U32) (definition : Bool) : bald_wasm_load_symbols.Symbol := ⟨0#u32,index,definition,false,false⟩
+
+/-- Two files define the name, and the second has it. They change places. -/
+def ReorderMoves : Option (List Nat) :=
+  result (reorder.replay_definitions (vec [some (toStr "a",(1#usize,0#usize))]) (slice [1#usize,0#usize]) false
+    ⟨vec [global 0#u32 true,global 0#u32 true],vec [(0#u32,1#u32),(1#u32,2#u32)]⟩ (slice []) (slice []) rules)
+    fun r => r.2.val.filterMap fun e => e.map (·.2.1.val)
+
+/-- A file in the link defines the name. -/
+def ReorderAgain : Option Nat :=
+  result (reorder.replay_definitions (vec []) (slice [0#usize]) true ⟨vec [global 0#u32 true],vec [(0#u32,1#u32)]⟩ (slice [object 1#u32]) (slice [true]) rules)
+    (·.2.val.length)
+
+/-- The file refers to the name before it defines it. -/
+def firsts : Option (List Nat) :=
+  result (reorder.first_definitions ⟨vec [global 5#u32 false,global 7#u32 true],vec [(0#u32,2#u32)]⟩ (slice [(0#usize,0#usize)])) fun v => v.val.map (·.2.val)
+def FirstsScan := firsts
+def FirstsRepeat := firsts
+
+/-- All names get the number 0. -/
+def numbers : rows.Numbers Unit Unit := ⟨fun _ _ => ok (.Ok 0#usize,()),fun _ _ _ _ => ok (.Ok 0#usize,())⟩
+def recorded (symbols : List bald_wasm_object.object.Symbol) (h : symbols.length ≤ Usize.max := by scalar_tac) : Option (List bald_wasm_load_symbols.Symbol) :=
+  result (rows.record numbers ⟨vec [],vec []⟩ (slice [{object 0#u32 with symbols := vec symbols h}]) 0#usize ()) (·.2.1.symbols.val)
+
+/-- Only the first symbol is global. -/
+def RowsLocal : Option (List Nat) := (recorded [symbol 0#u32,symbol 2#u32]).map fun l => l.map (·.index.val)
+/-- A reference is no definition. -/
+def RowsUndefined : Option (List (Nat × Bool)) := (recorded [symbol 16#u32]).map fun l => l.map fun r => (r.index.val,r.definition)
 
 end WasmWinnerCases

@@ -3,7 +3,9 @@ import Straight
 
 /-! **The relocations of a section.** If Bald's tables answer truthfully about each of them, Bald leaves the section that the claim computes
 from the object file, or reports an error. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 open bald_macho_read.pairs (PairedRelocation Pairing)
 open MachoLink.Reloc (Context Site)
 open MachoLink.InPlace (Want Apart Done Touches)
@@ -219,7 +221,7 @@ theorem table_is {I : Type} {it : core.iter.traits.iterator.Iterator I PairedRel
     (apart : wants.Pairwise Apart) (kept : Kept v) :
     ∃ r after v', section.apply arm find asks sites it data link v i place = ok (r,after,v') ∧ Kept v' ∧
       (r = .Ok () → ¬Noted → Done (bytes data.val) wants (bytes after.val)) :=
-  section_is reads (each.imp fun _ _ h => h.meets) apart kept
+  relocates reads (each.imp fun _ _ h => h.meets) apart kept
 
 #print axioms placed_is
 #print axioms table_is

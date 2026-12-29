@@ -1,7 +1,98 @@
-import MachoRelocField
+import MachoReloc
+
+/-! Relocation tables with a fault in how their records are joined. -/
+section
+open Aeneas Aeneas.Std Result bald_macho_reloc bald_macho_read bald_macho_read.pairs
+namespace MachoPairCases
+
+/-- The iterator's first items, by their place, addend and whether they are the second half of a pair. -/
+def items : Nat → PairedRelocations → List (Nat × Int × Bool)
+  | 0, _ => []
+  | n + 1, it =>
+    match (PairedRelocations.Insts.CoreIterTraitsIteratorIteratorPairedRelocation.next it).match with
+    | .ok (some x,it) =>
+      (x.index.val,(x.explicit_addend.map (·.value.val)).getD 0,match x.pairing with | .Minuend => true | _ => false) :: items n it
+    | _ => []
+
+def table (cpu : Std.I32) (records : Std.Array bald_macho_types.RelocationInfo 2#usize) : Option (List (Nat × Int × Bool)) :=
+  match (paired_relocations (Array.to_slice records) cpu).match with
+  | .ok it => some (items 3 it)
+  | _ => none
+
+/-- An addend of -16 for the call after it. -/
+def MachoPairAddend := table 0x100000c#i32 (Array.make 2#usize [⟨0#i32,0xa4fffff0#u32⟩,⟨0#i32,0x2d000001#u32⟩])
+/-- A difference on x86-64. -/
+def MachoPairHalf := table 0x1000007#i32 (Array.make 2#usize [⟨0#i32,0x5e000001#u32⟩,⟨0#i32,0x0e000002#u32⟩])
+
+end MachoPairCases
+end
+
+/-! Small links with a fault in the address of a relocation's target. -/
+section
+open Aeneas Aeneas.Std Result bald_macho_reloc bald_macho_reloc_target
+namespace MachoTargetCases
+
+def vec {α : Type} (n : Std.Usize) (x : Array α n) : alloc.vec.Vec α := alloc.slice.Slice.into_vec (Array.to_slice x)
+def none_ {α : Type} : alloc.vec.Vec α := alloc.vec.Vec.new α
+
+/-- 16 bytes at 0x100 in the object file. -/
+def piece (called : Str) (flags : Std.U32) : bald_macho_input.MachoSection :=
+  ⟨toStr "__TEXT",called,0x100#u64,0x10#u64,0#u32,0#u32,0#u64,flags,0#u32,none_,none⟩
+
+/-- A file with one section and its symbol: a weak global one, 4 bytes into the section. -/
+def file (called : String) (s : bald_macho_input.MachoSection) : bald_macho_input.MachoObject :=
+  { copy_hashes := none, «name» := called, data := Array.to_slice (Array.make 1#usize [0#u8]), cputype := 0x100000c#i32, cpusubtype := 0#i32
+    flags := 0#u32, layout_order := 0#u32, platform := 1#u8, minimum_os := 0#u32, has_weak_definitions := true, lto_generated := false
+    lto_mtime := 0#u32, lto_weak_losers := none, sections := vec 1#usize (Array.make 1#usize [s])
+    symbols := vec 1#usize (Array.make 1#usize [⟨0#u32,0x0f#u8,1#u8,0x80#u16,0x104#u64⟩])
+    has_indirect_symbols := false, sym_name_lens := .from [] (by simp), sym_name_starts := .from [] (by simp), sym_name_hashes := .from [] (by simp)
+    linker_options := none_, optimization_hints := none_
+    data_in_code := (0#u32,0#u32), sym_sect := vec 1#usize (Array.make 1#usize [0#u32]), strtab_off := 0#usize, strtab_len := 0#usize
+    references := () }
+
+/-- The section is 0x20 bytes into an output section at 0x4000. Its symbol was taken from elsewhere. -/
+def link (s : bald_macho_input.MachoSection) : Result RelocTargetContext := do
+  let text ← toStr "a.o" |> alloc.string.String.Insts.CoreConvertFromShared0Str.from
+  ok { out_secs := Array.to_slice (Array.make 1#usize [⟨text,text,0#u32,0#u32,⟨0x100#u64,0#u64⟩,0x4000#u64,0#u32,false,0#u32,0#u32,none_⟩])
+       placements := ⟨⟨Array.to_slice (Array.make 2#usize [0#usize,1#usize]),vec 1#usize (Array.make 1#usize [some ⟨0#u32,0x20#u64⟩])⟩⟩
+       objects := Array.to_slice (Array.make 1#usize [file text s])
+       object_names := ⟨vec 2#usize (Array.make 2#usize [0#usize,1#usize]),vec 1#usize (Array.make 1#usize [7#u32])⟩
+       globals := ⟨vec 8#usize (Array.make 8#usize [0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,1#u32]),
+         vec 1#usize (Array.make 1#usize [(7#u32,.Absolute 0x9000#u64)])⟩
+       demangle := false }
+
+/-- A record that names the symbol. -/
+def symbol : bald_macho_types.RelocationInfo := ⟨0#i32,0x0e000000#u32⟩
+/-- A record that names the section. -/
+def «section» : bald_macho_types.RelocationInfo := ⟨0#i32,0x06000001#u32⟩
+
+def observed {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none
+
+def MachoTargetOffset : Option Nat := observed do
+  let l ← link (piece (toStr "__text") 0#u32)
+  let a ← final_addr l.out_secs l.placements l.objects (.Section 0#u32 0#u32 0x104#u64)
+  ok a.val
+/-- The end of a section of strings. -/
+def MachoLiteralEnd : Option Bool := observed do
+  let l ← link (piece (toStr "__cstring") 2#u32)
+  let r ← check_literal_target l.objects 0#u32 «section» 0x110#i128
+  match r with
+  | .Ok _ => ok true
+  | .Err _ => ok false
+def MachoOwnCopy : Option Nat := observed do
+  let l ← link (piece (toStr "__eh_frame") 0#u32)
+  let r ← difference_ends l 0#u32 (piece (toStr "__eh_frame") 0#u32) «section» symbol
+  match r with
+  | .Ok e => ok e.to.val
+  | .Err _ => ok 0
+
+end MachoTargetCases
+end
 
 /-! Relocations with a fault in one of them. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field
 namespace MachoRelocCases
 
 def number : List Std.U8 → Nat
@@ -125,5 +216,62 @@ def MachoTableSecond := relocated (eight 0#u64)
 /-- The same difference in the second half of the section, which its records do not say again. -/
 def MachoTableHalf := relocated (eight 0#u64)
   [⟨0#usize,⟨4#i32,0x5c000007#u32⟩,none,.Subtrahend (some ⟨4#i32,0x0c000009#u32⟩)⟩,⟨1#usize,⟨4#i32,0x0c000009#u32⟩,none,.Minuend⟩] false
+
+/-! The iterator over a table, and addresses of targets. -/
+export MachoPairCases (MachoPairAddend MachoPairHalf)
+export MachoTargetCases (MachoTargetOffset MachoLiteralEnd MachoOwnCopy)
+
+/-! What the tables of a link answer about its one symbol, a weak one of which another copy at 0x9000 was chosen. -/
+section
+open bald_macho_reloc
+open MachoTargetCases (vec none_ piece observed)
+
+def empty : bald_macho_name_map.NameMap Std.U64 := ⟨none_,none_⟩
+/-- Name 7 has an address. -/
+def seven (a : Std.U64) : bald_macho_name_map.NameMap Std.U64 :=
+  ⟨vec 8#usize (Array.make 8#usize [0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,0#u32,1#u32]),vec 1#usize (Array.make 1#usize [(7#u32,a)])⟩
+
+/-- The link of `MachoTargetCases`, whose section has these flags. The section moved from 0x100 to 0x4020. -/
+def context (flags : Std.U32) : Result RelocContext := do
+  let t ← MachoTargetCases.link (piece (toStr "__text") flags)
+  ok { out_secs := t.out_secs, placements := t.placements, objects := t.objects, object_names := t.object_names, globals := t.globals
+       imports := { stub := empty, thumb_tails := empty, interwork := ⟨[]⟩, weak_stub := empty, objc_stub := empty, got := empty, names := ⟨none_,0#usize⟩
+                    tlv := empty, local_got := seven 0x5000#u64, local_got_symbol := ⟨[]⟩, tlv_symbol := ⟨[]⟩ }
+       demangle := false, overflows := false, sections := ⟨t.objects,none_,none_,none_⟩, thunks := (fun _ => false,fun _ _ target => .Ok target)
+       islands := (), known := none, thread_local := false }
+
+def known : bald_macho_known_addresses.KnownAddresses :=
+  ⟨vec 8#usize (Array.make 8#usize [0#u64,0#u64,0#u64,0#u64,0#u64,0#u64,0#u64,0x9000#u64]),
+    ⟨Array.to_slice (Array.make 2#usize [0#usize,1#usize]),vec 1#usize (Array.make 1#usize [0x3f20#u64])⟩⟩
+
+/-- Another symbol came before. -/
+def MachoLastSymbol : Option Nat := observed do
+  let c ← context 0#u32
+  let (s,_) ← Site.new c 0#u32 MachoTargetCases.symbol ⟨some 5#u32,.Address 1#u64⟩
+  ok (match s.own.found with | .Address a => a.val | _ => 0)
+def MachoKnownChoice : Option Nat := observed do
+  let c ← context 0#u32
+  let a ← bald_macho_known_addresses.KnownAddresses.target known c.objects c.object_names 0#u32 MachoTargetCases.symbol
+  ok ((a.map (·.val)).getD 0)
+/-- The slot of a name. -/
+def MachoSlotName : Option Nat := observed do
+  let c ← context 0#u32
+  let a ← RelocContext.slot false c 0#u32 0#u32
+  ok ((a.map (·.val)).getD 0)
+/-- A field at 0x108, 4 bytes past the symbol. -/
+def MachoFieldDistance : Option Int := observed do
+  let c ← context 0#u32
+  let r ← SectionLink.Insts.Bald_macho_reloc_fieldSectionLinkSiteError.ends (⟨c,0#u32,0#u32⟩ : SectionLink true) ⟨8#i32,0x0e000000#u32⟩ MachoTargetCases.symbol
+  match r with
+  | .Ok e => ok e.2.val
+  | .Err _ => ok (-1)
+/-- The chosen copy is no thread-local variable, but the one here is. -/
+def MachoThreadChoice : Option Bool := observed do
+  let c ← context 0x13#u32
+  let r ← RelocContext.validate_tlv c 0#u32 0#u32
+  match r with
+  | .Ok _ => ok true
+  | .Err _ => ok false
+end
 
 end MachoRelocCases

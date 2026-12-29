@@ -310,13 +310,15 @@ def mentions(work):
     commands = 0
     ways = {"": ([], ["--table-base=5"], ["--export=dead", "--export=overobject"]),
             "pic": (["-shared"], ["-pie"], ["-shared", "-Bsymbolic"])}
+    # Another module's variable has no address yet.
+    far = " global.get far@GOT\n i32.add"
     for name, way in product(("notes", "llvm.func_attr.annotate.x"), ways):
-        if way:
-            # The loader can replace the others.
-            source = source.replace(".hidden", ".globl").replace(".globl taken\n", ".hidden taken\n", 1)
-        text = head + assembly("main", code(*("@TBREL", "@MBREL") if way else ("", ""))) + source
-        text +=  f'\n.section .custom_section.{name},"",@\n'
+        # The loader can replace the others.
+        rest = source.replace(".hidden", ".globl").replace(".globl taken\n", ".hidden taken\n", 1) if way else source
+        text = head + assembly("main", code("@TBREL", "@MBREL") + f"\n{far}" if way else code("", "")) + rest
+        text += f'\n.section .custom_section.{name},"",@\n'
         text += "".join(f".int32 {f}{what}\n" for f in FUNCTIONS for what in ("", "+3", "@FUNCINDEX")) + "".join(f".int32 {o}+1\n" for o in OBJECTS)
+        text += ".int32 far\n.int32 far+4\n" if way else ""
         (work / "a.s").write_text(text)
         (work / "b.s").write_text(assembly("over", "i32.const 7") + datum("overobject"))
         for unit in "ab":
@@ -324,9 +326,9 @@ def mentions(work):
         offsets = (work / "a.o").read_bytes()
         for form in (offsets, slots(offsets, name)):
             (work / "a.o").write_bytes(form)
-            # With --no-gc-sections, the checker would not find the functions that nothing but these sections names.
+            kind = ["--experimental-pic", "--unresolved-symbols=import-dynamic"] if way else []
             for options in ways[way]:
-                args = ["--no-entry", *(["--experimental-pic"] if way else []), "--export=main", "--allow-undefined", *options, work / "a.o", work / "b.o"]
+                args = ["--no-entry", *kind, "--export=main", "--allow-undefined", *options, work / "a.o", work / "b.o"]
                 commands += 1
                 for linker, path in ALL.items():
                     output = work / f"{linker}.wasm"
@@ -335,6 +337,35 @@ def mentions(work):
                     if (found := verdict(output, args)) != "right" and (linker != "lld" or form is not offsets):
                         ERRORS.append(f"{linker}, {name} {options}: {found}")
     print(f"{commands} commands with mentions in custom sections")
+
+
+DESCRIBED = """
+int live = 5, dead = 6;
+static const char *names[] = {"a", "b"};
+_Thread_local int mine = 3;
+__attribute__((noinline)) int unused(int x) { char b[64]; for (int i = 0; i < 64; i++) b[i] = x; return b[x]; }
+__attribute__((noinline)) int helper(int x) { char b[64]; for (int i = 0; i < 64; i++) b[i] = x+i; return b[x&63]; }
+int main(void) { live++; mine++; return helper(live) + names[live & 1][0]; }
+"""
+
+
+def described(work):
+    """Debug information under other names: these sections mention each other, globals and 64-bit offsets, and have no special rules."""
+    (work / "a.c").write_text(DESCRIBED)
+    commands = 0
+    for target in ("wasm32", "wasm64"):
+        run(CLANG, f"--target={target}", "-matomics", "-mbulk-memory", "-O1", "-g", "-c", work / "a.c", "-o", work / "a.o")
+        (work / "a.o").write_bytes((work / "a.o").read_bytes().replace(b".debug_", b"xdebug_"))
+        # With --no-gc-sections, the checker would not find the variables that nothing but these sections names.
+        for options in ([], ["--export=dead"], ["--shared-memory", "--max-memory=1048576"]):
+            args = ["-m", target, "--no-entry", "--export=main", *options, work / "a.o"]
+            commands += 1
+            for linker, path in ALL.items():
+                output = work / f"{linker}.wasm"
+                run(path, *args, "-o", output)
+                if (found := verdict(output, args)) != "right":
+                    ERRORS.append(f"{linker}, {target} {options}: {found}")
+    print(f"{commands} commands with debug information under other names")
 
 
 def threads(work):
@@ -375,6 +406,46 @@ def threads(work):
     print(f"{commands} commands with thread-locals in custom sections")
 
 
+# Its segment is passive and has no name, and the code says number 0.
+NUMBERED = """
+.globl {name}
+.section .text.{name},"",@
+.type {name},@function
+.export_name {name}, {name}
+{name}:
+  .functype {name} () -> ()
+  i32.const 0
+  i32.const 0
+  i32.const 4
+  memory.init 0, 0
+  data.drop 0
+  end_function
+.section .rodata.{name},"p",@
+  .ascii "{name}"
+"""
+
+
+def numbered(work):
+    """The claim leaves out code that names a segment by its number, which changes. An archive member that isn't loaded doesn't count."""
+    for name in ("some", "more"):
+        (work / f"{name}.s").write_text(NUMBERED.format(name=name))
+        run(CLANG, "--target=wasm32", "-mbulk-memory", "-c", work / f"{name}.s", "-o", work / f"{name}.o")
+    (work / "main.c").write_text('__attribute__((export_name("one"))) int one(int x) { return x; }\n')
+    run(CLANG, "--target=wasm32", "-c", work / "main.c", "-o", work / "main.o")
+    run(AR, "rcs", work / "lib.a", work / "some.o")
+    output = work / "out.wasm"
+    for args, expected in ((["some.o", "more.o"], "outside: code in "), (["main.o", "lib.a"], "right")):
+        args = ["--no-entry", *(work / name for name in args)]
+        run(ALL["bald"], *args, "-o", output)
+        if not (found := verdict(output, args)).startswith(expected):
+            ERRORS.append(f"numbered segments: expected {expected}, got {found}")
+    # Bald's module is one that an engine accepts, and the second function has the number 1.
+    run(ALL["bald"], "--no-entry", work / "some.o", work / "more.o", "-o", output)
+    if b"\xfc\x08\x01\x00\xfc\x09\x01" not in output.read_bytes():
+        ERRORS.append("numbered segments: Bald did not change a number")
+    print("2 commands with code that names segments by number")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     with tempfile.TemporaryDirectory() as directory:
@@ -385,6 +456,10 @@ def main():
         options(root / "options")
         (root / "mentions").mkdir()
         mentions(root / "mentions")
+        (root / "described").mkdir()
+        described(root / "described")
+        (root / "numbered").mkdir()
+        numbered(root / "numbered")
         (root / "threads").mkdir()
         threads(root / "threads")
         with ThreadPoolExecutor(os.cpu_count()) as pool:

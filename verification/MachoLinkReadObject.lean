@@ -42,29 +42,54 @@ structure Pending where
   addend : Option Int := none
   minus : Option Target := none
 
+def addendCode (arch : Arch) : Option Nat := if arch == .x64 then none else some 10
+def subtractorCode (arch : Arch) : Nat := if arch == .x64 then 5 else 1
+
+/-- One more record, after the first half of a pair or none: the first half of a pair, or a fixup. -/
+def joinRecord (arch : Arch) (resolve : Raw → Result Target) (pending : Option Pending) (r : Raw) : Result (Pending ⊕ Fixup) := do
+  require (pending.all (·.record.address == r.address)) s!"paired relocations end at {r.address}"
+  if some r.code == addendCode arch then
+    require pending.isNone s!"repeated pair at {r.address}"
+    return .inl { record := r, addend := some (signed 3 r.number) }
+  else if r.code == subtractorCode arch then
+    require pending.isNone s!"repeated pair at {r.address}"
+    require (!r.pcrel) s!"PC-relative difference at {r.address}"
+    return .inl { record := r, minus := some (← resolve r) }
+  else
+    let minus := pending.bind (·.minus)
+    require (minus.isNone || r.code == 0 && !r.pcrel && pending.any (·.record.width == r.width))
+      s!"invalid difference at {r.address}"
+    return .inr ⟨r.address,⟨r.code,r.width,r.pcrel,minus⟩,← resolve r,(pending.bind (·.addend)).getD 0⟩
+
+/-- The same with the fixups so far. -/
+def foldRecord (arch : Arch) (resolve : Raw → Result Target) (state : Option Pending × Array Fixup) (r : Raw) :
+    Result (Option Pending × Array Fixup) := do
+  match ← joinRecord arch resolve state.1 r with
+  | .inl half => return (some half,state.2)
+  | .inr fixup => return (none,state.2.push fixup)
+
 def foldFixups (arch : Arch) (raws : Array Raw) (resolve : Raw → Result Target) : Result (Array Fixup) := do
-  let (addendCode,subtractor) := if arch == .x64 then (none,5) else (some 10,1)
-  let mut pending : Option Pending := none
-  let mut out := #[]
-  for r in raws do
-    if let some p := pending then
-      require (p.record.address == r.address) s!"paired relocations at {p.record.address} and {r.address}"
-    if some r.code == addendCode then
-      require pending.isNone s!"repeated pair at {r.address}"
-      pending := some { record := r, addend := some (signed 3 r.number) }
-    else if r.code == subtractor then
-      require pending.isNone s!"repeated pair at {r.address}"
-      require (!r.pcrel) s!"PC-relative difference at {r.address}"
-      pending := some { record := r, minus := some (← resolve r) }
-    else
-      let minus := pending.bind (·.minus)
-      if minus.isSome then
-        require (r.code == 0 && !r.pcrel && pending.any (·.record.width == r.width))
-          s!"invalid difference at {r.address}"
-      out := out.push ⟨r.address,⟨r.code,r.width,r.pcrel,minus⟩,← resolve r,(pending.bind (·.addend)).getD 0⟩
-      pending := none
+  let (pending,out) ← raws.foldlM (foldRecord arch resolve) (none,#[])
   require pending.isNone "the last relocation is half of a pair"
   return out
+
+/-- What slot `i` of a section of pointers refers to by the indirect symbol table. `covered` if it has a relocation. -/
+def slotTarget (s : Section) (sections : Array (Nat × Nat)) (table : ByteArray) (numbers : Array (Option Nat)) (covered : Bool) (i : Nat) :
+    Result (Option Target) := do
+  if covered && s.flags % 256 != 7 then return none
+  let entry ← field table (4*(s.reserved1+i)) 4
+  if entry.testBit 30 then return none
+  if entry.testBit 31 then
+    if covered then return none
+    -- The contents are the address of something in this file.
+    let value ← field s.data (8*i) 8
+    let some k := sections.findIdx? fun (a,n) => a ≤ value ∧ value < a+n
+      | throw s!"pointer {value} of {s.name} is outside every section"
+    return some (.section_ k)
+  let some (some k) := numbers[entry]? | throw s!"invalid indirect symbol {entry}"
+  return some (.symbol k)
+
+def clearSlot (d : ByteArray) (p : Nat) : ByteArray := (List.range 8).foldl (fun d j => d.set! (p+j) 0) d
 
 /-- Pointers that an assembler fills in through `.indirect_symbol` have no
 relocation. The indirect symbol table names one symbol for each, starting
@@ -75,51 +100,35 @@ def addSlots (s : Section) (sections : Array (Nat × Nat)) (table : ByteArray)
   let type := s.flags % 256
   if ![6,7,0x14].contains type then return s
   require (s.size % 8 == 0) s!"pointer section {s.name} has size {s.size}"
-  let mut covered := Std.HashSet.emptyWithCapacity s.fixups.size
-  for f in s.fixups do covered := covered.insert f.offset
-  let mut dropped : Std.HashSet Nat := {}
-  let mut data := s.data
-  let mut added := #[]
-  for i in [:s.size/8] do
-    let p := 8*i
-    if covered.contains p && type != 7 then continue
-    let entry ← field table (4*(s.reserved1+i)) 4
-    let target ←
-      if entry.testBit 30 then pure none
-      else if entry.testBit 31 then
-        -- The contents are the address of something in this file.
-        if covered.contains p then pure none
-        else
-          let value ← field s.data p 8
-          let some k := sections.findIdx? fun (a,n) => a ≤ value ∧ value < a+n
-            | throw s!"pointer {value} of {s.name} is outside every section"
-          pure (some (.section_ k))
-      else
-        let some (some k) := numbers[entry]? | throw s!"invalid indirect symbol {entry}"
-        pure (some (.symbol k))
-    let some target := target | continue
-    if let .symbol _ := target then
-      if type == 7 then
-        dropped := dropped.insert p
-        data := (List.range 8).foldl (fun d j => d.set! (p+j) 0) data
-    added := added.push ⟨p,⟨0,8,false,none⟩,target,0⟩
-  return { s with data, fixups := (s.fixups.filter fun f => !dropped.contains f.offset)++added }
+  let covered := Std.HashSet.ofList (s.fixups.toList.map (·.offset))
+  let found ← (Array.range (s.size/8)).mapM fun i => do return (8*i,← slotTarget s sections table numbers (covered.contains (8*i)) i)
+  let replaced := found.filterMap fun (p,t) => match t with
+    | some (.symbol _) => if type == 7 then some p else none
+    | _ => none
+  let dropped := Std.HashSet.ofList replaced.toList
+  return { s with
+    data := replaced.foldl clearSlot s.data
+    fixups := s.fixups.filter (fun f => !dropped.contains f.offset) ++ found.filterMap fun (p,t) => t.map fun t => ⟨p,⟨0,8,false,none⟩,t,0⟩ }
+
+/-- Where a row of the symbol table says that its symbol is. -/
+def symbolLocation (r : Row) (sections : Array Section) : Result Location :=
+  match r.kind with
+  | 0x0 =>
+    if r.value == 0 then return .undefined
+    else
+      let power := r.desc/256%16
+      return .common r.value (if power == 0 then 0 else 2^power)
+  | 0x2 => return .absolute
+  | 0xa => return .alias (r.other.getD "")
+  | 0xe => do
+    let some s := sections[r.sect-1]? | throw s!"{r.name} is in missing section {r.sect}"
+    require (r.sect != 0) s!"{r.name} is in no section"
+    require (s.address ≤ r.value && r.value ≤ s.address+s.size) s!"{r.name} is outside section {s.name}"
+    return .inside (r.sect-1)
+  | kind => throw s!"{r.name} has unsupported symbol type {kind}"
 
 def readSymbol (r : Row) (sections : Array Section) : Result Symbol := do
-  let location ← match r.kind with
-    | 0x0 =>
-      if r.value == 0 then pure .undefined
-      else
-        let power := r.desc/256%16
-        pure (.common r.value (if power == 0 then 0 else 2^power))
-    | 0x2 => pure .absolute
-    | 0xa => pure (.alias (r.other.getD ""))
-    | 0xe => do
-      let some s := sections[r.sect-1]? | throw s!"{r.name} is in missing section {r.sect}"
-      require (r.sect != 0) s!"{r.name} is in no section"
-      require (s.address ≤ r.value && r.value ≤ s.address+s.size) s!"{r.name} is outside section {s.name}"
-      pure (.inside (r.sect-1))
-    | kind => throw s!"{r.name} has unsupported symbol type {kind}"
+  let location ← symbolLocation r sections
   let defined := match location with
     | .undefined | .common .. => false
     | _ => true
@@ -202,6 +211,36 @@ instance (f : ObjectFile) : Decidable f.WellFormed :=
 /-- Load commands that an object may have. The version of the source only affects records. -/
 def objectCommands := [0x2,0xb,0x19,0x1b,0x24,0x25,0x26,0x29,0x2a,0x2d,0x2e,0x2f,0x30,0x31,0x32]
 
+/-- The number that each row of the symbol table gets, and the rows that have one. -/
+def numberRows (rows : Array Row) : Array (Option Nat) × Array Row :=
+  rows.foldl (init := (#[],#[])) fun (numbers,kept) r =>
+    if r.stab then (numbers.push none,kept) else (numbers.push (some kept.size),kept.push r)
+
+/-- The symbols that LC_DYSYMTAB lists for the pointers and stubs of sections. -/
+def Read.Header.indirect (h : Header) (b : ByteArray) : Result ByteArray := do
+  match ← h.only dynamicSymbolTable with
+  | some c => slice b (← field c.data 56 4) (4*(← field c.data 60 4))
+  | none => pure .empty
+
+def Read.Header.dataInCode (h : Header) (b : ByteArray) : Result (Array DataInCode) := do
+  match ← h.only 0x29 with
+  | some c => readDataInCode b c
+  | none => return #[]
+
+def Read.Header.hints (h : Header) (b : ByteArray) : Result (Array (Nat × List Nat)) := do
+  match ← h.only 0x2e with
+  | some c => readHints b c
+  | none => return #[]
+
+/-- A section with its fixups. Its `count` records are at `start`. -/
+def readFixups (arch : Arch) (b : ByteArray) (sections : Array Section) (numbers : Array (Option Nat)) (indirect : ByteArray)
+    (s : Section) (start count : Nat) : Result Section := do
+  let table ← slice b start (8*count)
+  let raws ← (Array.range count).mapM fun i => readRaw table (8*i)
+  let fixups ← foldFixups arch raws (·.target sections.size numbers)
+  require (count == 0 || !zeroFilled s.flags) "relocation in zero-filled section"
+  addSlots { s with fixups } (sections.map fun s => (s.address,s.size)) indirect numbers
+
 /-- Everything but the check that `ObjectFile.read` adds. -/
 def ObjectFile.parse (path : String) (b : ByteArray) : Result ObjectFile := do
   let h ← readHeader b
@@ -211,32 +250,13 @@ def ObjectFile.parse (path : String) (b : ByteArray) : Result ObjectFile := do
   let raw ← h.sections b
   require (raw.all fun (s,_) => s.segment != "__LLVM" || s.name != "__bundle") "bitcode bundles are unsupported"
   let bare := raw.map (·.1)
-  let rows ← h.rows b
-  let mut numbers := #[]
-  let mut kept := #[]
-  for r in rows do
-    if r.stab then numbers := numbers.push none
-    else
-      numbers := numbers.push (some kept.size)
-      kept := kept.push r
+  let (numbers,kept) := numberRows (← h.rows b)
   let symbols ← kept.mapM (readSymbol · bare)
-  let indirect ← match ← h.only dynamicSymbolTable with
-    | some c => slice b (← field c.data 56 4) (4*(← field c.data 60 4))
-    | none => pure .empty
-  let places := bare.map fun s => (s.address,s.size)
-  let sections ← raw.mapM fun (s,start,count) => label s!"{s.segment},{s.name}" do
-    let table ← slice b start (8*count)
-    let raws ← (Array.range count).mapM fun i => readRaw table (8*i)
-    let fixups ← foldFixups h.arch raws (·.target bare.size numbers)
-    require (count == 0 || !zeroFilled s.flags) "relocation in zero-filled section"
-    addSlots { s with fixups } places indirect numbers
+  let indirect ← h.indirect b
+  let sections ← raw.mapM fun (s,start,count) => label s!"{s.segment},{s.name}" (readFixups h.arch b bare numbers indirect s start count)
   let options ← (h.commands.filter (·.code == 0x2d)).mapM readOption
-  let dataInCode ← match ← h.only 0x29 with
-    | some c => readDataInCode b c
-    | none => pure #[]
-  let hints ← match ← h.only 0x2e with
-    | some c => readHints b c
-    | none => pure #[]
+  let dataInCode ← h.dataInCode b
+  let hints ← h.hints b
   return {
     path, arch := h.arch, platforms := ← h.platforms, sections, symbols
     atoms := h.flags &&& 0x2000 != 0, options := options.toList, dataInCode, hints }

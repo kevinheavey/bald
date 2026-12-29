@@ -1,3 +1,4 @@
+import WasmFramed
 import WasmExportRow
 
 /-! All exports that `bald_wasm_image_sections` makes, each with what it is for. -/
@@ -81,17 +82,7 @@ theorem Exports.more {s globals e row} (h : Exports s globals e row) (rest : Lis
   obtain ⟨label,o,y,v,ho,hy,hv,is⟩ := h
   exact ⟨label,o,y,v,ho,hy,hv,is.more rest⟩
 
-theorem at_slice {T : Type} {s : Slice T} {i : Std.Usize} {x : T} (h : Slice.index_usize s i = ok x) : s.val[i.val]? = some x := by
-  unfold Slice.index_usize at h
-  split at h
-  · simp at h
-  · rename_i y e
-    cases same h
-    simpa using e
-
-theorem at_vec {T : Type} {v : alloc.vec.Vec T} {i : Std.Usize} {x : T}
-    (h : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = ok x) : v.val[i.val]? = some x := by
-  exact at_slice h
+export WasmFramed (at_slice at_vec)
 
 theorem fold_found {K V : Type} [DecidableEq K] {same_ : K → K → Result Bool} (is : ∀ {a b c}, same_ a b = ok c → c = decide (a = b))
     {m : List (K × V)} {k : K} {o : Option V}

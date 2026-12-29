@@ -192,12 +192,29 @@ include = ["bald_args_output_mode::_", "bald_args_elf::OutputKind", "bald_args_e
 cases = "PeDllCases"
 modules = { PeDll = ["dll_selected"] }
 
+[args-pe-header]
+roots = ["crate::option", "crate::choice"]
+include = ["bald_args_pe::_", "bald_args_pe_values::_", "bald_pe_write_types::_", "bald_args_state::pe_sizes::_", "bald_args_spelling::auto_radix_digits", "bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::numbers::decimal_version"]
+uses = ["args-pe-values"]
+cases = "PeOptionCases"
+modules = { Straight = [], CliText = [], LiteralText = [], CliByteBoundary = [], WordText = [], PeOptions = ["option_exact", "choice_exact", "command_exact"] }
+
+[args-pe-header.models]
+"core.num.error.TryFromIntError.Insts.CoreFmtDisplay.fmt" = "fail"
+"anyhow.Error.Insts.CoreConvertFrom.from" = "fun _ => ok ()"
+
+[pe-image-settings]
+roots = ["crate::settle"]
+include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_pe_definition_types::DefinitionSize", "bald_pe_definition_types::_::image", "bald_pe_definition_types::_::declared", "bald_pe_definition_types::override_sizes", "bald_pe_write_plan::ImageOptions", "bald_pe_write_plan::DEFAULT_EXE_BASE", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_FILE_MACHINE_ARM64", "bald_coff_types::IMAGE_FILE_MACHINE_I386"]
+cases = "PeSettleCases"
+modules = { Straight = [], PeSettle = ["settled", "asked_for"] }
+
 [pe-driver-lld-options]
 roots = ["crate::file_characteristics", "crate::dll_characteristics", "crate::function_padding"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_coff::CoffObject", "bald_coff_directive_option::DirectiveKinds", "bald_coff_types::_", "bald_coff_index::_"]
 opaque = ["bald_coff_index::ahead::Ahead"]
 cases = "PeHeaderCases"
-modules = { Straight = [], PeCharacteristics = ["file_exact", "dll_exact"], PeFunctionPadding = ["padding_exact"] }
+modules = { Straight = [], PeCharacteristics = ["file_exact", "dll_exact", "dll_plain"], PeFunctionPadding = ["padding_exact"] }
 
 [pe-driver-lld-options.models]
 "bald_coff_index.ahead.Ahead" = "Unit"

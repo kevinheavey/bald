@@ -2,7 +2,9 @@ import MachoRelocArm64
 import MachoRelocData
 
 /-! arm64 and arm64e pointers against the reference's `apply`. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 open MachoLink.Reloc (Context Site Resolved Reach Rule Form rule)
 namespace MachoRelocSigned
 open MachoRelocBytes MachoRelocNames MachoRelocPointer MachoRelocArm64 MachoRelocData

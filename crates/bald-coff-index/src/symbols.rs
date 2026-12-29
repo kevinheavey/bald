@@ -132,6 +132,20 @@ impl<'a> Symbols<'a> {
         (index < self.len()).then(|| self.at(index))
     }
 
+    /// The same as [`Self::get`], but never a call: for the loop over all relocations in `bald-pe-section-gc`. `at` does not share the code,
+    /// because the compiler then copies it into other callers too, which slows them down.
+    #[inline(always)]
+    pub fn get_inline(&self, index: usize) -> Option<Symbol> {
+        if index >= self.len() {
+            return None;
+        }
+        Some(match &self.table {
+            Table::File(records) if records.auxiliary[index / 64] >> (index % 64) & 1 != 0 => Symbol::placeholder(),
+            Table::File(records) => records.decode(index),
+            Table::Changed(symbols) => symbols[index],
+        })
+    }
+
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Symbol> + DoubleEndedIterator + Clone + '_ {
         (0..self.len()).map(|index| self.at(index))
     }
@@ -185,6 +199,13 @@ mod tests {
         assert_eq!(symbols.index().externals.iter().map(|external| external.index).collect::<Vec<_>>(), [1]);
     }
 
+    /// `get_inline` has the code of `get` again.
+    fn same(symbols: &Symbols) {
+        for at in 0..=symbols.len() {
+            assert_eq!(format!("{:?}", symbols.get_inline(at)), format!("{:?}", symbols.get(at)));
+        }
+    }
+
     #[test]
     fn records_are_symbols_but_for_the_auxiliary_ones() {
         for big in [false, true] {
@@ -201,6 +222,7 @@ mod tests {
             assert_eq!(symbols.run_end(66, usize::MAX), 70);
             let read: Vec<Symbol> = symbols.iter().collect();
             assert_eq!(read.len(), 70);
+            same(&symbols);
             for (at, symbol) in read.iter().enumerate() {
                 let start = 7 + at * size;
                 if (63..66).contains(&at) {
@@ -214,6 +236,7 @@ mod tests {
             assert!(symbols.get(70).is_none());
             symbols.change()[2].value = 5;
             assert_eq!(symbols.run_end(0, 16), 70);
+            same(&symbols);
             assert_eq!((symbols.at(2).value, symbols.at(3).value), (5, read[3].value));
         }
     }

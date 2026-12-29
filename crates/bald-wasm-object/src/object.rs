@@ -200,6 +200,8 @@ pub enum ComdatKind {
 pub struct Comdat<'a> {
     pub name: &'a str,
     pub entries: Vec<(ComdatKind, u32)>,
+    /// Another object has the group.
+    pub discarded: bool,
 }
 pub struct Custom<'a> {
     pub name: String,
@@ -488,19 +490,6 @@ impl<'a> Object<'a> {
             }
             _ => self.groupable(s).is_some_and(|chunk| chunk.discarded),
         }
-    }
-
-    /// Whether a COMDAT group is currently discarded, judged by its first entry.
-    pub fn comdat_discarded(&self, group: &Comdat<'_>) -> Option<bool> {
-        let &(kind, index) = group.entries.first()?;
-        let index = index as usize;
-        Some(match kind {
-            ComdatKind::Data => self.data.get(index)?.discarded,
-            ComdatKind::Function => self.code.get(index.checked_sub(self.imports.len())?)?.discarded,
-            ComdatKind::Global => self.defined_globals.get(index.checked_sub(self.globals.len())?)?.discarded,
-            ComdatKind::Tag => *self.discarded_tags.get(index.checked_sub(self.tag_imports.len())?)?,
-            ComdatKind::Custom => self.custom[self.custom_at(index)?].chunk.discarded,
-        })
     }
 
     /// The custom section that is the object's `section`th section. The

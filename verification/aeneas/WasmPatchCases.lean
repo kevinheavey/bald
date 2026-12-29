@@ -29,11 +29,12 @@ instance types : Foreign Unit where
   type20 := Unit
   type21 := Unit
   type22 := Unit
+  type23 := Unit
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
 
-/-- References lead to themselves, and all errors are one value. -/
+/-- References lead to themselves, all errors are one value, and only the second symbol is in the output without being used. -/
 instance calls : Calls Unit where
   function0 _ f := ok (.Ok (), f)
   function1 _ _ h := ok h
@@ -41,11 +42,17 @@ instance calls : Calls Unit where
   function3 _ _ _ _ h := ok h
   function4 _ _ _ := ok ()
   function5 _ _ _ _ := ok ()
-  function6 _ _ r := ok r
-  function7 _ := ok ()
-  function8 := ok ()
-  function9 _ _ _ _ := ok ()
-  function10 _ _ _ _ := ok (.Err ())
+  function6 _ _ := ok (.Ok 77#u64)
+  function7 _ _ r := ok r
+  function8 _ := ok ()
+  function9 := ok ()
+  function10 _ _ _ _ := ok ()
+  function11 _ _ _ _ := ok (.Err ())
+  function12 _ _ _ _ _ b := ok (.Ok (), b)
+  function13 _ r := ok (if r.2 = 1#usize then some 3000#u64 else none)
+  function14 _ _ := ok none
+  function15 _ r _ := ok (if r.2 = 2#usize then some () else none)
+  function16 _ _ _ := ok (some 50#u64)
 
 def vec {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : alloc.vec.Vec α := ⟨.from l h⟩
 def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : Slice α := .from l h
@@ -122,5 +129,19 @@ def PatchData : Option (Option (List Nat)) :=
   (get (Patcher.patch_data link 0#usize 0#usize places ⟨.new _⟩)).map fun
     | (.Ok b, _) => some (b.val.map (·.val))
     | (.Err _, _) => none
+
+/-- What a mention of a symbol becomes in a list of functions with an attribute, if no code or data uses the first two. -/
+def mention (kind : Std.U8) (symbol : Std.U32) (addend : Std.I64) : Option Nat :=
+  let values := ⟨row [core.num.U64.MAX, core.num.U64.MAX, 3#u64, 1044#u64, 7#u64, 4#u64] 6#usize, none⟩
+  (get (Patcher.mention { link with tls_debug := true, values } 0#usize ⟨kind, 0#usize, symbol, addend⟩ .MinusOne places)).bind fun
+    | .Ok v => some v.val
+    | .Err _ => none
+
+/-- A function that is gone, one that traps, one without a table entry, and the place of one. -/
+def PatchMention := [mention 2#u8 0#u32 0#i64, mention 2#u8 4#u32 0#i64, mention 2#u8 3#u32 0#i64, mention 8#u8 2#u32 0#i64]
+def PatchBlock := mention 5#u8 3#u32 2#i64
+/-- A variable that only this mentions. -/
+def PatchEmitted := mention 5#u8 1#u32 1#i64
+def PatchGone := (get (tombstone (toStr "llvm.func_attr.x"))).map (· matches .MinusOne)
 
 end WasmPatchCases

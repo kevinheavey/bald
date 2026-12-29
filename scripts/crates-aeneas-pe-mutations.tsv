@@ -7,8 +7,14 @@ AddressEmpty	pe-image-section-layout	src/addresses.rs	section.rva = checked_alig
 OffsetEnd	pe-section-offsets	src/lib.rs	os.size = off + needs.reserved;	os.size = start + needs.reserved;	some (8, 16)	some (8, 13)	PeOffsets	fill_ok
 OffsetPiece	pe-section-offsets	src/lib.rs	largest = largest.max(needs.align);	largest = largest.min(needs.align);	some (22, [5, 16, 20])	some (27, [5, 16, 20])	PeOffsets	fill_ok
 OffsetSection	pe-section-offsets	src/lib.rs	contribution.1.index() <= index)	contribution.1.index() < index)	some ([0, 8], [3, 10])	some ([8, 0], [0, 11])	PeOffsets	offsets_ok
-AppendRoom	pe-write-plan	src/lib.rs	self.align = self.align.max(align);	self.align = self.align.min(align);	some (some 16, 18, 16, some 3)	some (some 16, 18, 4, some 3)	PeAppend	append_ok
 AppendSection	pe-write-plan	src/lib.rs	let offset = self.append(source.align, source.size)?;	let offset = self.append(source.align, source.size / 2)?;	some (some 8, 14, 8, some 9)	some (some 8, 11, 8, some 9)	PeAppend	section_ok
+OffsetTurn	pe-section-offsets	src/lib.rs	align = align.max(word);	align = align.min(word);	some ([8, 8, 11], [10, 13])	some ([8, 4, 11], [6, 13])	PeOffsetsTurn	in_turn
+NameOrder	pe-section-order	src/lib.rs	a_name.cmp(b_name)	b_name.cmp(a_name)	some Ordering.lt	some Ordering.gt	PeNameOrder	key_order_ok
+MoveUp	pe-placements	src/lib.rs	placement.off >= from {	placement.off > from {	some [3, 12, 4]	some [3, 4, 4]	PeMoves	shift_ok
+MoveOver	pe-placements	src/lib.rs	!placement.dropped() && placement.out == from {	!placement.dropped() && placement.out != from {	some [(1, 3), (0, 9)]	some [(0, 11), (2, 1)]	PeMoves	join_ok
+AppendRoom	pe-write-plan	src/lib.rs	self.size = offset.checked_add(size)?;	self.size = offset.checked_add(size / 2)?;	some (some 16, 18, 16, some 3)	some (some 16, 17, 16, some 3)	PeAppend	append_ok
+InsertRoom	pe-write-plan	src/lib.rs	checked_align_up_pow2(end - from, self.align)?;	checked_align_up_pow2(end - offset, self.align)?;	some (some (8, 16), 36, 8)	some (some (8, 8), 28, 8)	PeAppend	insert_ok
+ChunkPack	pe-directory-merge	src/lib.rs	end = chunk.new.checked_add(chunk.size)?;	end = chunk.old.checked_add(chunk.size)?;	some (some (18, 9), [8, 16])	some (some (10, 1), [8, 8])	PePack	pack_ok
 TailRest	coff-tail-merge	src/lib.rs	(a, b) = (a_rest, b_rest)	(a, b) = (b_rest, a_rest)	some 1	some (-1)	TailOrder	reversed
 TailFill	coff-tail-merge	src/lib.rs	word[8 - tail.len()..]	word[..tail.len()]	some 1	some (-1)	TailOrder	reversed
 TailLength	coff-tail-merge	src/lib.rs	a.len().cmp(&b.len())	b.len().cmp(&a.len())	some (-1)	some 1	TailOrder	reversed
@@ -29,6 +35,23 @@ ImportRow	pe-import	src/lib.rs	encoded_rva(rva, dll.name_rva_off, "DLL name")?	e
 ImportSlots	pe-import	src/lib.rs	sink.put(ValidatedWrite::U64(iat, entry), true);	sink.put(ValidatedWrite::U64(iat, entry), false);	some [88, 16, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0]	some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]	ImportWrites	entry_run
 ImportName	pe-import	src/lib.rs	ValidatedWrite::Zero(offset + 2 + name.len(), 1)	ValidatedWrite::Zero(offset + 1 + name.len(), 1)	some [7, 0, 102, 0, 98, 0, 1, 1, 1]	some [7, 0, 0, 1, 98, 0, 1, 1, 1]	ImportWrites	name_run
 ImportFailure	pe-import	src/lib.rs	visit_overlay(idata, rva, planned, &mut Rehearsal)?;	visit_writes::<false, _>(idata, 0, (0, planned), planned, &mut Rehearsal)?;	some [1, 1, 1, 1, 1, 1, 1, 1]	some [1, 1, 1, 1, 0, 0, 0, 0]	ImportTables	write_into_reads
+ImportLibraries	pe-import	src/lib.rs	let next = groups.len();	let next = 0;	some [("a.dll", ["ff", "gg"]), ("b.dll", [""])]	some [("a.dll", ["ff", "gg", ""])]	ImportGroups	joined_ok
+ImportEnds	pe-import	src/lib.rs	let ilt_off = align_up(dir_size, entry)?;	let ilt_off = align_up(dir_size / 2, entry)?;	some (60, [(0, 64), (20, 88)])	some (60, [(0, 32), (20, 56)])	ImportPlanned	planned
+ImportFirst	pe-import	src/lib.rs	iat_off: add(iat_off, used)?,	iat_off: add(ilt_off, used)?,	some (104, [104, 128])	some (104, [64, 88])	ImportArranged	libraries_ok
+ImportSymbols	pe-import	src/lib.rs	slots.insert(import.symbol.clone(), slot);	slots.insert(import.name.clone(), slot);	some [("n", 24), ("g", 8), ("f", 0)]	some [("", 24), ("gg", 8), ("ff", 0)]	ImportPlaces	imports_ok
+ImportTexts	pe-import	src/lib.rs	import.name.len() as u64 + 3	import.name.len() as u64 + 2	some (168, [(156, [("ff", 144), ("gg", 150)]), (162, [("", 0)])])	some (164, [(152, [("ff", 144), ("gg", 148)]), (158, [("", 0)])])	ImportPlaces	imports_ok
+ImportStrings	pe-import	src/lib.rs	dll.name.len() as u64 + 1	dll.name.len() as u64	some (168, [(156, [("ff", 144), ("gg", 150)]), (162, [("", 0)])])	some (166, [(156, [("ff", 144), ("gg", 150)]), (161, [("", 0)])])	ImportPlaces	names_ok
+ImportWidth	pe-import	src/lib.rs	size = add(size, bytes_for::<1>(imports.len(), entry)?)?;	size = add(size, bytes_for::<0>(imports.len(), entry)?)?;	some (104, [104, 128])	some (88, [88, 112])	ImportSizes	tables_ok
+ImportShift	pe-import	src/lib.rs	offset + new - old	offset + old - new	some (164, 100, [(60, 100), (84, 124)])	some (172, 108, [(68, 108), (92, 132)])	ImportMoved	moved_ok
+ImportCarried	pe-import	src/lib.rs	import.hint_name_off = moved(import.hint_name_off, old, new);	import.hint_name_off = moved(import.hint_name_off, new, old);	some [[("ff", 140), ("gg", 146)], [("", 0)]]	some [[("ff", 148), ("gg", 154)], [("", 0)]]	ImportMoved	hints_ok
+ImportAlong	pe-import	src/lib.rs	self.name_rva_off = moved(self.name_rva_off, old, new);	self.name_rva_off = moved(self.ilt_off, old, new);	some [152, 158]	some [56, 80]	ImportMoved	library_ok
+ImportStart	pe-import	src/lib.rs	align_up_pow2(base + self.dir_off + self.dir_size, self.entry_width())	align_up_pow2(base + self.dir_off, self.entry_width())	some (164, 100, [(60, 100), (84, 124)])	some (108, 44, [(4, 44), (28, 68)])	ImportMoved	aligned_ok
+NeededOnce	pe-import-selection	src/chosen.rs	if !self.needed_seen.contains(&import.name) {	if slot || !self.needed_seen.contains(&import.name) {	some 3	some 4	NeededImports	add_ok
+NeededThunks	pe-import-selection	src/chosen.rs	if !slot && import.import_type == IMPORT_TYPE_CODE {	if import.import_type == IMPORT_TYPE_CODE {	some ["f"]	some ["f", "h"]	NeededImports	add_ok
+NeededCalls	pe-import-selection	src/chosen.rs	if !self.thunk_seen.contains(name) {	if self.thunk_symbols.len() < 2 {	some ["f"]	some ["f", "f"]	NeededImports	thunk_ok
+NeededRows	pe-import-selection	src/chosen.rs	by_ordinal: import.ordinal().is_some(),	by_ordinal: import.ordinal().is_none(),	some [("a.dll", "ff", 7, false), ("a.dll", "gg", 0, false), ("B.dll", "", 9, true)]	some [("a.dll", "ff", 7, true), ("a.dll", "gg", 0, true), ("B.dll", "", 9, false)]	NeededImports	add_ok
+NeededSymbols	pe-import-selection	src/chosen.rs	symbol: import.name.clone(),	symbol: import.import_name.clone(),	some ["f", "g", "h"]	some ["ff", "gg", ""]	NeededImports	add_ok
+NeededLate	pe-import-selection	src/chosen.rs	if is_late(&import.dll, late) {	if !is_late(&import.dll, late) {	some (["h"], ["f", "g"])	some (["f", "g"], ["h"])	NeededImports	split_ok
 ExportDirectory	pe-export	src/lib.rs	encoded_rva(rva, ed.dllname_off, "DLL name")?	encoded_rva(rva, ed.eat_off, "DLL name")?	some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 62, 16, 0, 0, 5, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 40, 16, 0, 0, 52, 16, 0, 0, 56, 16, 0, 0]	some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 16, 0, 0, 5, 0, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 40, 16, 0, 0, 52, 16, 0, 0, 56, 16, 0, 0]	ExportEncode	encode_run
 ExportForward	pe-export	src/lib.rs	encoded_rva(rva, *offset, "forwarder")?	encoded_rva(0, *offset, "forwarder")?	some [0, 32, 0, 0, 0, 0, 0, 0, 60, 16, 0, 0]	some [0, 32, 0, 0, 0, 0, 0, 0, 60, 0, 0, 0]	ExportWrites	functions_run
 ExportName	pe-export	src/lib.rs	ordinal + i * 2, name.ordinal_index)	ordinal + i * 2, name.ordinal_index + 1)	some [58, 16, 0, 0, 0, 0, 102, 0, 104, 0, 98, 0]	some [58, 16, 0, 0, 1, 0, 102, 0, 104, 0, 98, 0]	ExportWrites	names_run
@@ -54,6 +77,17 @@ DelaySlot	pe-delay-import	src/write.rs	slot = sum(slot, width(machine))?;	slot =
 DelayPage	pe-delay-import	src/arm64.rs	0x9000_0000 | register, page)	0x9000_0000 | register, page + 1)	some [241, 255, 255, 240]	some [17, 0, 0, 144]	DelayArm64	address_runs
 DelayUnwind	pe-delay-import	src/write.rs	sum(start, x86::RESOLVER.len() as u64)?	sum(start, x86::TAIL_MERGE.len() as u64)?	some [0, 48, 0, 0, 119, 48, 0, 0, 0, 64, 0, 0]	some [0, 48, 0, 0, 17, 48, 0, 0, 0, 64, 0, 0]	DelayLists	unwind_row_adds
 DelayMoved	pe-delay-import	src/write.rs	sum(import.thunk, 1)?	sum(import.thunk, 2)?	some [12292, 12409, 12421]	some [12292, 12410, 12422]	DelayLists	moved_code_adds
+DelayRows	pe-delay-import	src/place.rs	int: sum(directory_size, used)?,	int: used,	some (96, [(0, 96), (32, 120)])	some (96, [(0, 0), (32, 24)])	DelayArranged	libraries_ok
+DelayLookups	pe-delay-import	src/place.rs	sum(product(count as u64, word)?, 8)	product(count as u64, word)	some (96, [(0, 96), (32, 120)])	some (96, [(0, 96), (32, 112)])	DelayPlaces	size_ok
+DelayHandles	pe-delay-import	src/place.rs	module: product(index, 8)?,	module: product(index, 4)?,	some (160, 56, [(0, 16), (8, 40)])	some (160, 56, [(0, 16), (4, 40)])	DelayArranged	libraries_ok
+DelaySlots	pe-delay-import	src/place.rs	let iat = sum(modules, used)?;	let iat = used;	some (160, 56, [(0, 16), (8, 40)])	some (160, 56, [(0, 0), (8, 24)])	DelayArranged	libraries_ok
+DelayTables	pe-delay-import	src/place.rs	names: sum(directory_size, tables)?,	names: tables,	some (160, 56, [(0, 16), (8, 40)])	some (64, 56, [(0, 16), (8, 40)])	DelayArranged	place_ok
+DelaySymbols	pe-delay-import	src/place.rs	placed.slots.insert(needed.symbol.clone(), slot);	placed.slots.insert(needed.name.clone(), slot);	some [("n", 40), ("g", 24), ("f", 16)]	some [("", 40), ("gg", 24), ("ff", 16)]	DelayPlaces	imports_ok
+DelayHints	pe-delay-import	src/place.rs	(needed.name.len() as u64 / 2 + 2) * 2	(needed.name.len() as u64 / 2 + 1) * 2	some (160, [(148, [136, 142]), (154, [148])])	some (156, [(144, [136, 140]), (150, [144])])	DelayPlaces	name_ok
+DelayNames	pe-delay-import	src/place.rs	dll.name.len() as u64 + 1	dll.name.len() as u64	some (160, [(148, [136, 142]), (154, [148])])	some (158, [(148, [136, 142]), (153, [148])])	DelayPlaces	names_ok
+DelayDirectory	pe-delay-import	src/place.rs	product(sum(count, 1)?, 32)	product(count, 32)	some (160, [(148, [136, 142]), (154, [148])])	some (128, [(116, [104, 110]), (122, [116])])	DelayPlaces	directory_ok
+DelayThunks	pe-delay-import	src/place.rs	placed.code = sum(thunk, thunk_size(machine))?;	placed.code = sum(placed.code, thunk_size(machine))?;	some (291, [([0, 16], 28), ([160], 172)])	some (274, [([0, 16], 24), ([144], 155)])	DelayPlaces	imports_ok
+DelayResolvers	pe-delay-import	src/place.rs	placed.code = sum(resolver, resolver_size(machine))?;	placed.code = resolver;	some (291, [([0, 16], 28), ([160], 172)])	some (44, [([0, 16], 28), ([32], 44)])	DelayArranged	libraries_ok
 FastRva	pe-fast-reloc	src/lib.rs	i64::from(target) + i64::from(addend);	i64::from(target) - i64::from(addend);	some (true, [255, 255, 255, 255])	some (true, [3, 0, 0, 0])	FastFields	local_links
 FastPointer	pe-fast-reloc	src/lib.rs	Le::put_at::<u32>(file, field, value);	Le::put_at::<u32>(file, field, value + 1);	some (true, [0, 32, 64, 0])	some (true, [1, 32, 64, 0])	FastFields	address_stored
 FastJump	pe-fast-reloc	src/thunk.rs	i32::try_from(slot - end)	i32::try_from(end - slot)	some [255, 37, 2, 32, 0, 0, 204, 204]	some [255, 37, 254, 223, 255, 255, 204, 204]	FastThunks	amd64_writes
@@ -196,4 +230,34 @@ ResolveNull	pe-resolve-target	src/lib.rs	fallback_name.strip_prefix(b"__imp_") !
 ResolveOuter	pe-resolve-target	src/lib.rs	if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {	if sym.section_number == IMAGE_SYM_ABSOLUTE {	some (false, 5000)	some (true, 9)	ResolveTarget	target_from
 ResolveKept	pe-resolve-target	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolveTarget	in_image_ok
 ResolveThunk	pe-resolve-target	src/lib.rs	return Ok(RelocTarget::image(t, None));	return Ok(RelocTarget::absolute_value(t));	some (false, 8000)	some (true, 8000)	ResolveName	name_finds
-ResolveSlot	pe-resolve-target	src/lib.rs	context.import_slot_rvas.get(x)	context.import_slot_rvas.get(name)	some (false, 7000)	none	ResolveName	name_finds
+ResolveSlot	pe-resolve-target	src/lib.rs	if let Some(x) = name.strip_prefix(b"__imp_")	if let Some(x) = name.strip_prefix(b"__imp")	some (false, 7000)	none	ResolveName	name_finds
+ResourceText	pe-resource-values	src/tree.rs	put32(out, at, place | 0x8000_0000);	put32(out, at, place);	some [2147483736, 2147483672, 1, 65]	some [88, 2147483672, 1, 65]	ResourceFill	write_reads
+ResourceCount	pe-resource-values	src/tree.rs	put16(out, at + 14, count - named);	put16(out, at + 14, count);	some [1, 0]	some [1, 1]	ResourceSteps	directory_step
+ResourcePage	pe-resource-values	src/tree.rs	if codepages { leaf.codepage }	if !codepages { leaf.codepage }	some [96, 2, 0, 2055]	some [96, 2, 1252, 2055]	ResourceFill	data_run
+MergeClash	pe-resource-values	src/merge.rs	if !repeat(&mut kept[last], pieces, rules, &pieces[at]) {	if !repeat(&mut kept[last], pieces, rules, &pieces[at]) && rules.gnu {	some (1, 1)	some (1, 0)	ResourceKept	first_run
+MergeLanguage	pe-resource-values	src/merge.rs	numbers(a.language as usize, b.language as usize)	numbers(a.language as usize, a.language as usize)	some (2, 0)	some (1, 1)	ResourceKeys	by_key_says
+MergeManifest	pe-resource-values	src/merge.rs	(rules.gnu || rules.mingw) && piece.language == 0 && manifest(piece)	(rules.gnu || rules.mingw) && manifest(piece)	some (1, 1)	some (1, 0)	ResourceKept	repeat_ok
+MergeString	pe-resource-values	src/strings.rs	first != second	first.len() != second.len()	some (1, 1)	some (1, 0)	ResourceStrings	merge_joins
+RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)	0..usize::from(named) * usize::from(ids)	some [[5, 1033, 96, 2, 1252, 72]]	some []	ResourceRows	rows_run
+RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
+PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact
+PeWalkReached	pe-section-gc	src/walk.rs	if kept {	if !kept {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(1, 5), (1, 6), (0, 2), (2, 9), (0, 3), (0, 4)]	PeWalkStep	follow_exact
+PeWalkNamed	pe-section-gc	src/walk.rs	if external || symbol.section_number <= 0 {	if external {	some [(false, 1), (false, 2), (true, 9)]	none	PeWalkStep	follow_exact
+PeWalkQueued	pe-section-gc	src/walk.rs	if marks.name(id) {	if !marks.name(id) {	some [(0, 1), (1, 5), (1, 6), (1, 7), (2, 9), (0, 3), (0, 4)]	some [(0, 1), (1, 5), (1, 6), (1, 7), (0, 3), (0, 4)]	PeWalkStep	follow_exact
+PeWalkNoted	pe-section-gc	src/walk.rs	marks.note(index);	marks.note(0 * index);	some [0, 1, 2, 3, 4]	some [0, 0, 0, 0, 0]	PeWalkStep	follow_exact
+PeWalkChildren	pe-section-gc	src/walk.rs	at += 1;	at += 2;	some [(0, 3), (0, 4)]	some [(0, 3)]	PeWalkExpand	children_exact
+PeWalkFirst	pe-section-gc	src/walk.rs	(parent as usize) < si	(parent as usize) <= si	some 7	some 5	PeWalkExpand	expand_exact
+PeWalkRows	pe-section-gc	src/walk.rs	children.push((parent.index() as u32, child as u32));	children.push((child as u32, parent.index() as u32));	some [(0, 4), (3, 1)]	some [(1, 3), (4, 0)]	PeWalkRows	rows_exact
+QueueDefined	pe-extract-queue	pe-extract-selection:src/lib.rs	if selection.state.is_defined(id) {	if !selection.state.is_defined(id) {	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[1]], [0, 3, 3, 0, 0, 0, 0, 0], [])	PeQueueSteps	reference_ok
+QueueSettled	pe-extract-queue	pe-extract-selection:src/lib.rs	selection.lazy.settle(id);	selection.lazy.grow_to(id);	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[0, 30, 3], [0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	PeQueueSteps	reference_ok
+QueueLibrary	pe-extract-queue	pe-extract-selection:src/lib.rs	if self.selection.read.insert(library) {	if !self.selection.read.insert(library) {	some ([[0, 30, 3], [1]], [0, 3, 1, 2, 0, 0, 0, 0], [])	some ([[0, 30, 3], [0]], [0, 3, 1, 2, 0, 0, 0, 0], [])	PeQueueFile	parse_ok
+QueueOffer	pe-extract-queue	pe-extract-selection:src/lib.rs	if self.state.is_defined(id) || self.lazy.provides(id) {	if self.state.is_defined(id) {	some ([[2, 50, 5], [2, 60, 1]], [some (2, 60), none, some (0, 30)])	some ([[2, 50, 5], [2, 60, 1]], [some (2, 90), none, some (2, 80)])	PeQueueLibrary	read_library_ok
+QueueOrder	pe-extract-queue	pe-extract-selection:src/lib.rs	name(a.0).cmp(name(b.0))	name(b.0).cmp(name(a.0))	some ([[2, 50, 5], [2, 60, 1]], [some (2, 60), none, some (0, 30)])	some ([[2, 60, 1], [2, 50, 5]], [some (2, 60), none, some (0, 30)])	PeQueueLibrary	read_library_ok
+QueueAgain	pe-extract-queue	pe-extract-selection:src/lib.rs	if !self.pulled.insert(member) {	if self.pulled.insert(member) {	[some (false, []), some (true, [40])]	[some (true, [30]), some (false, [])]	PeQueueRun	begin_ok
+QueueWhole	pe-extract-queue	src/lib.rs	queue.selection.order.push(member);	let _ = member;	some [20]	some []	PeQueueRun	run_ok
+RoundFetching	pe-extract-queue	src/lib.rs	if fetching.contains(&from) {	if !fetching.contains(&from) {	some ([[0, 40, 0], [0, 30, 3]], [5, 1], true, true)	some ([[0, 40, 0], [0, 30, 3]], [0], true, true)	PeQueueRounds	round_ok
+RoundAliased	pe-extract-queue	src/lib.rs	if !(queue.selection.alternate_target(to) || aliased.contains(&to)) {	if !queue.selection.alternate_target(to) {	some ([[0, 40, 0], [0, 30, 3]], [5, 1], true, true)	some ([[0, 40, 0], [0, 30, 3]], [1], true, true)	PeQueueRounds	round_ok
+RoundOptional	pe-extract-queue	src/lib.rs	queue.selection.lazy.provider(id).is_some()	queue.selection.lazy.provider(id).is_none()	some ([[0, 40, 0], [0, 30, 3]], [5, 1], true, true)	some ([[0, 40, 0]], [5, 1], true, true)	PeQueueRounds	round_ok
+RoundPending	pe-extract-queue	src/lib.rs	pending: !rounds.quiet }	pending: rounds.quiet }	some ([[0, 40, 0], [0, 30, 3]], [5, 1], true, true)	some ([[0, 40, 0], [0, 30, 3]], [5, 1], true, false)	PeQueueRounds	round_ok
+RoundOrder	pe-extract-queue	pe-extract-fresh:src/rounds.rs	self.declared.sort_by(|a, b| a.0.cmp(&b.0));	self.declared.sort_by(|a, b| b.0.cmp(&a.0));	some ([[0, 40, 0], [0, 30, 3]], [5, 1], true, true)	some ([[0, 40, 0], [0, 30, 3]], [1], true, true)	PeQueueSettle	order_ok
+RoundLast	pe-extract-queue	src/lib.rs	if progress.settled() {	if !progress.settled() {	some [5, 1]	some [1]	PeQueueSettle	rounds_ok

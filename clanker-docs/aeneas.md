@@ -164,7 +164,8 @@ more things keep a catalog short:
   of their own for this reason.
 - Charon translates an edited crate with the compiler command that Cargo printed
   for the shipped one. An edit in another crate than the translated one still
-  goes through Cargo.
+  goes through Cargo. Lints don't apply to the edited crate, so an edit may leave
+  a variable unused.
 - `--format A --format B` checks catalogs in turn with one build of the workspace,
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
@@ -1644,6 +1645,9 @@ The following properties are checked by the suite.
     library and side files for paths of any bytes. [PeConflicts](../verification/aeneas/PeConflicts.lean): which conflict
     or bad size is reported. [PeEmulation](../verification/aeneas/PeEmulation.lean): the first option that the
     emulation refuses. [PeParserMode](../verification/aeneas/PeParserMode.lean): what the parser asks of its mode.
+  - [PeOptions](../verification/aeneas/PeOptions.lean) and [PeSettle](../verification/aeneas/PeSettle.lean) prove that the header options of
+    `lld-link` and the settings made from them are [what the Lean linker's are](pe-link-claim.md#from-the-command-to-the-headers).
+    [WordText](../verification/aeneas/WordText.lean) relates a Rust `str` to a Lean `String`: splitting at a character, comparing without case, and numbers.
   - [PeDll](../verification/aeneas/PeDll.lean), [PeCharacteristics](../verification/aeneas/PeCharacteristics.lean) and
     [PeDefinitions](../verification/aeneas/PeDefinitions.lean): the output mode after `/dll`, the header bits of the
     resolved options, and the section directives of any number of definition files that merge
@@ -1760,6 +1764,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `reduce` | `defined_types` in `bald-resolve-dso-types` | [DefinedTypes](../verification/aeneas/DefinedTypes.lean) |
 | Stable sort | `build_reloc` in `bald-pe-write-reloc` | [BaseSort](../verification/aeneas/BaseSort.lean) |
 | Unstable sort | `header` in `bald-elf-replace-eh` | [EhHeaderSort](../verification/aeneas/EhHeaderSort.lean) |
+| `enumerate` over `&mut` slices that `into_iter` consumes, and `for_each` | `fill` in `bald-string-tail` | [EndShareLines](../verification/aeneas/EndShareLines.lean) |
 | `any` with `enumerate` and `with_min_len` | `validate_jobs` in `bald-output-content-validate` | [ContentRanges](../verification/aeneas/ContentRanges.lean) |
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
@@ -1767,6 +1772,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `flat_map_iter`, `fold`, `reduce` and `for_each` over pairs of lists | `drop_defined_earlier` in `bald-resolve-extract-speculate` | [DropDefined](../verification/aeneas/DropDefined.lean), [DropKept](../verification/aeneas/DropKept.lean) |
 | `install_in` and an append of ordered runs | `append_runs` in `bald-parallel-write` | [AppendRuns](../verification/aeneas/AppendRuns.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
+| `scope` whose jobs spawn others, with atomic marks | `visit` and `expand` in `bald-pe-section-gc` | [PeWalkRun](../verification/aeneas/PeWalkRun.lean) |
 | Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
 
 `map` and `collect` over a `zip` of two `&mut` iterators, with a closure that captures a slice of structs with borrows, ends in an
@@ -2347,6 +2353,9 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean): the number that Bald
   looks up for each field of code and data, and the bytes of a whole body or segment,
   as [the claim about links](wasm-link-claim.md#balds-functions) wants them.
+  [WasmPatchMention](../verification/aeneas/WasmPatchMention.lean) does the same for
+  custom sections, and [WasmCustomGather](../verification/aeneas/WasmCustomGather.lean) says
+  that each name gets one section, with each file's part at its place.
 - [WasmBodyFill](../verification/aeneas/WasmBodyFill.lean),
   [WasmBodyShare](../verification/aeneas/WasmBodyShare.lean),
   [WasmBodyCode](../verification/aeneas/WasmBodyCode.lean) and
@@ -2375,6 +2384,10 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   leads to. [What it says and assumes](wasm-link-claim.md#what-stays). [WasmReachMarks](../verification/aeneas/WasmReachMarks.lean) has the law of
   `Reachable::insert` for all three forms of the marks. A loop that borrows a field of a structure and also passes the whole structure on gets each field as an argument
   of its own in Lean. The structure that it puts together again equals the first one by `rfl`.
+- [PeWalkRun](../verification/aeneas/PeWalkRun.lean): the parallel walk of Bald's garbage collector for PE sections marks all that its start leads to.
+  [What it says and assumes](pe-link-claim.md#what-stays). It is a way to prove parallel marking without an order of steps: `visit` and `expand` take
+  the marks and the scope as traits, whose answers the proof leaves open, and [PeWalkMarks](../verification/aeneas/PeWalkMarks.lean) needs only that whoever
+  sets a mark first queues the section, and that a mark is found set only if somebody set it.
 - [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
   table gives every type the index that the reference's `intern` and `mergeFile`
   give it, and fails only past a million types.
@@ -2386,6 +2399,10 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmWins](../verification/aeneas/WasmWins.lean) and [WasmWinner](../verification/aeneas/WasmWinner.lean): Bald picks the Lean
   linker's [definition of each name](wasm-link-claim.md#the-definition-of-each-name). [WasmGroups](../verification/aeneas/WasmGroups.lean): COMDAT
   groups go to the first object with them. It has a general lemma for loops over `&mut` slices (`Upto`) and their `zip` with another slice (`next_pair`).
+- [WasmPermute](../verification/aeneas/WasmPermute.lean): a permutation carried out in place by following its cycles, for any two slices.
+  [WasmReorder](../verification/aeneas/WasmReorder.lean) and [WasmFirsts](../verification/aeneas/WasmFirsts.lean): the table of definitions
+  follows. The second derives what `hashbrown` maps do from the model in the catalog (`inserts`, `finds`).
+- [WasmChosen](../verification/aeneas/WasmChosen.lean): the results about selection in one theorem, over two translations (`uses`).
 - [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
   written as `tableType` writes them, and a file's moved type section as
   `funcType.vec` writes the renamed types. When only used types are kept, each
@@ -2412,6 +2429,9 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmRuntimeLoad](../verification/aeneas/WasmRuntimeLoad.lean): the same for the relocator and for a start function that clears memory. [WasmRuntimeValid](../verification/aeneas/WasmRuntimeValid.lean)
   proves that all of them are valid WebAssembly. For the types of another function that a linker writes, show `GoodCode` of its instructions, last to first
   ([WasmLinkValidCodes](../verification/WasmLinkValidCodes.lean)), and use `coded_valid`.
+- [WasmParseSymbols](../verification/aeneas/WasmParseSymbols.lean) and
+  [WasmParseRelocs](../verification/aeneas/WasmParseRelocs.lean): Bald reads the symbols and
+  relocations of an object as the Lean linker does ([how](link-wasm.md#what-is-proved-about-balds-parser)).
 
 The reference has only function types. Recursion groups, structs and
 arrays have no theorem. The reader of type sections (`InputTypes::read`) does not
@@ -2433,16 +2453,48 @@ from the types that it returns.
   [WasmLinkExportRows](../verification/WasmLinkExportRows.lean) is the part without Rust. The claim spells names with one letter for each byte, so
   names that aren't ASCII go through `CoreLink.named`.
 - [WasmGlobalsOwn](../verification/aeneas/WasmGlobalsOwn.lean)`.own_exact`: type and initial value of each global that the linker makes.
+- [WasmGlobalsLive](../verification/aeneas/WasmGlobalsLive.lean)`.live_exact`: each global of the inputs that is kept, with its type and initial value. The value has the
+  input's bytes unless it names a function, a global or a type.
+- [WasmGlobalsAddress](../verification/aeneas/WasmGlobalsAddress.lean)`.addresses_exact`: one global for each address that position-independent code loads.
+- [WasmElementSection](../verification/aeneas/WasmElementSection.lean)`.write_exact`: segments that fill tables. First come those of the inputs, then the functions whose
+  addresses are taken (`offset_exact` says where they start), then a segment that declares all functions. It takes from
+  [the writer of one segment](../verification/aeneas/WasmElements.lean) what a segment of an input becomes (`Copies`).
+- [WasmSectionSteps](../verification/aeneas/WasmSectionSteps.lean)`.emit_laid`: behind a valid start of a file, `emit` adds globals, exports, the start function and
+  elements in this order. `count_laid` adds the count of data segments. [WasmLinkAssembled](../verification/WasmLinkAssembled.lean)`.Laid.decode` then says what the whole file
+  decodes to, from what the code and data sections read as.
+- [WasmTableEntries](../verification/aeneas/WasmTableEntries.lean)`.entries_exact`: when the module starts, entry `k` of its own has function `k` of Bald's list, and no active segment
+  goes elsewhere. If the table is large enough, each segment that fills a table fits in it (`WasmImportSpaces.table_size` has the size). The entries start at `__table_base` or at `--table-base`. Left out are modules with 64-bit memory that take `__table_base32` from a loader, which the claim doesn't know.
+- [WasmGlobalSpace](../verification/aeneas/WasmGlobalSpace.lean)`.global_placed`: a global that Bald copies is the one of its file, and its number counts imports, the linker's own
+  globals and those copied before it. `Reads` says what the reader of objects and relocations owe.
+- [WasmFileWhole](../verification/aeneas/WasmFileWhole.lean)`.file_encoded`: stage `Encoded` for Bald's file, given the start from `WasmPrefixSteps.emit_laid`, what the code and data
+  sections read as (stream 135), and that custom sections are appended as such (stream 140). Links that stream more than 1 MiB of data to the file don't join
+  the sections in memory, so the theorem doesn't cover them.
 
-The theorems hold for whatever order `ExportOrder` gives, and assume nothing about what the tables mean. They say nothing yet about the
-globals that inputs define, those with addresses for position-independent code, or that no two exports have one name.
+The theorems hold for whatever order `ExportOrder` gives, and assume nothing about what the tables mean. They say nothing yet about
+globals whose initial value names something, or that no two exports have one name.
 Charon and Aeneas take about two minutes for the whole function. This took functions of the size of one step each, and output buffers
 that are arguments of their own: the struct of inputs had one lifetime for them and for its tables.
 
-The `emit` functions of `bald-wasm-image-prefix` and `bald-wasm-partial-emit` have no
-theorem. Aeneas stops on the first with "Not implemented", where it joins the two sides of
-a branch that hold shared borrows (`InterpJoin.ml`). The theorems start from the rows. The
-[linker comparison](link-wasm.md#linking) and the proved
+The entry `wasm-image-prefix` is about what `bald-wasm-image-prefix` writes before the globals. Each section has the bytes of the Lean linker's codec for these rows,
+and is left out if it would be empty:
+
+- [WasmPrefix](../verification/aeneas/WasmPrefix.lean): types, tables and memory.
+- [WasmPrefixImports](../verification/aeneas/WasmPrefixImports.lean)`.write_exact`: imports of memory, tables, the loader's bases, functions and tags in the order that
+  was chosen, and other globals.
+- [WasmPrefixFunctions](../verification/aeneas/WasmPrefixFunctions.lean): the types of functions, first the linker's own, then those of the inputs around the stubs for weak
+  functions, then wrappers of commands. Also the types of tags.
+- [WasmPrefixLoader](../verification/aeneas/WasmPrefixLoader.lean)`.describe_exact`: `dylink.0` has the sizes, the needed libraries, the run paths, and whatever flags
+  `tls_exports` and `weak_imports` give.
+- [WasmPrefixSteps](../verification/aeneas/WasmPrefixSteps.lean): when `dylink.0` is written, and the order of all of these after the header.
+  By `emit_laid`, these bytes start a file that decodes to exactly these sections.
+- [WasmImportSpaces](../verification/aeneas/WasmImportSpaces.lean): a module counts its imports of each kind apart. By `spaces`, those of one kind are Bald's list of it, if the
+  chosen order has each function and tag once, and both in their order (`InOrder`). So the place in the list is the number that the claim asks for, and
+  tables, tags and globals of the module's own come after.
+
+Nothing says yet that these lists have the imports that the claim wants. No mutant is about the last three modules, since a run of them needs all options of a link.
+`bald-wasm-partial-emit` has no theorem. Aeneas
+stopped on both `emit` functions with "Not implemented", where it joins the two sides of a branch that hold shared borrows (`InterpJoin.ml`).
+Cutting the first into functions was enough. The [linker comparison](link-wasm.md#linking) and the proved
 [checker of whole links](wasm-link-meaning.md) cover the choice of rows on programs. `imports::run`,
 which orders and merges imports, writes no bytes.
 
@@ -2820,13 +2872,26 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   segment command and its section records, for any number of sections. The size in a record leaves
   out the private tail. In a 32-bit image a number that needs more bits is refused. For 64 bits,
   these are the bytes of `segmentRecords` in the reference, which has no 32-bit images. The
-  theorem assumes that the records' names were cut to 16 bytes. The writers of the other load
-  commands have no theorem.
+  theorem assumes that the records' names were cut to 16 bytes.
+- The whole header, from the same crate. If `write_commands` succeeds, the file starts with the header and the load commands
+  that its input asks for, and keeps all other bytes (`commands_written` in
+  [MachoCommandWhole](../verification/aeneas/MachoCommandWhole.lean)). The modules before it have one theorem for each writer:
+  [MachoCommandPuts](../verification/aeneas/MachoCommandPuts.lean),
+  [MachoCommandSegments](../verification/aeneas/MachoCommandSegments.lean),
+  [MachoCommandWriter](../verification/aeneas/MachoCommandWriter.lean) and
+  [MachoCommandHeader](../verification/aeneas/MachoCommandHeader.lean).
+  [MachoHeaderStage](../verification/aeneas/MachoHeaderStage.lean) goes on to
+  [the claim about links](macho-link-claim.md#header-and-load-commands). It is about 64-bit images that dyld loads, without the
+  options in `Plain`.
 - [MachoRpath](../verification/aeneas/MachoRpath.lean), from `bald-macho-core`: the command for a run
   path of any bytes has the reserved size and the reference's bytes.
 - The arm64 and x86-64 relocations, from `bald-macho-reloc-field`, `bald-macho-reloc-target` and
   `bald-macho-read`. [Mach-O relocations](macho-link-relocations.md#balds-own-code) lists the theorems,
   such as [`instruction_symbol`](../verification/aeneas/MachoRelocArm64.lean), and what has none.
+- [MachoInputWhole](../verification/aeneas/MachoInputWhole.lean), from `bald-macho-input` and the crates that it reads with: the sections, relocations and
+  symbols of an object are the ones that the Lean linker reads ([what differs](macho-link-claim.md#reading-objects)). The proofs read a successful run backwards
+  ([ParseRun](../verification/aeneas/ParseRun.lean)): each step of the Rust has succeeded and so has each step of the Lean linker, so refusals need no theorem.
+  Aeneas took too long for the whole parser in one function. Now each load command and each check has its own, which made parsing 0.4 % cheaper.
 - [MachoFatChoice](../verification/aeneas/MachoFatChoice.lean), from `bald-macho-fat`: which slice of a
   universal file a link takes, for any number of slices that lie in the file. The reference reads
   the same bytes for it.
@@ -2916,6 +2981,11 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   address tables are apart, and an overlay on a section with other contents. An overlay that fails
   changes nothing, and one that succeeds changes only its own parts. No plan
   makes the writers of new tables panic.
+- [ImportPlanned](../verification/aeneas/ImportPlanned.lean) adds the planner (`planned_reads`): for a list of needed imports, the loader finds these and
+  nothing else, each from its DLL, whose name may have other case, and each in the slot that the plan says. `aligned_reads` says the same after the table joined
+  `.rdata` and moved a little to stay aligned (`align_tables`). They assume that names have no zero byte, that no symbol is listed twice, and that the
+  image ends below 2 GiB. Tables that go between those of an import library of the older kind (`plan_mixed`), and detached address tables for ARM64EC, are not covered.
+  `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) says it in the words of [the PE claim](pe-link-claim.md#stages).
 - [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
   name and each export's ordinal, names and address or forwarder back from
   the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):
@@ -2954,6 +3024,17 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   x64, ARM64 and x86, and both forms of ARM64EC's check thunk, are fixed
   instructions with the values that the reference's relocations put in their
   fields. A refused thunk leaves the output unchanged.
+- [DelayGranted](../verification/aeneas/DelayGranted.lean) is about the planner of delayed imports (`place`) together with the writers below. By `planned_grants`,
+  the helper finds the imports that were asked for and nothing else, each in the slot that the plan says. It takes the groups that `group` of `bald-pe-import` makes, as
+  translated there; `plan_for` only calls one with the result of the other. `/DELAY:UNLOAD` (`with_unload`) is not covered.
+- [NeededImports](../verification/aeneas/NeededImports.lean) is about the list of needed imports (`Chosen` in `bald-pe-import-selection`). By `add_ok`, each row is a record of an
+  import library, no symbol comes twice, and a function that is called by name gets a thunk. By `split_ok`, `/DELAYLOAD` splits the list by DLL.
+  [NeededGranted](../verification/aeneas/NeededGranted.lean) shows that both planners may have such lists. Which names lead to an import (`import_of`) and which uses are looked
+  at (`select_relocation_imports` in `bald-pe-write-symbols`) is not covered, nor are the sorts between, which only change the order.
+- [ThunkJumps](../verification/aeneas/ThunkJumps.lean): the import thunks that `FastThunks` describes jump through their slots, as the PE claim reads code
+  (`Output.through`). [LateCode](../verification/aeneas/LateCode.lean): the thunks and resolvers of delayed imports load the DLL of their slot (`Output.late`).
+  Both are for x64, ARM64 and x86. They assume addresses below 2 GiB, and on x86 that absolute addresses have base relocations. What these patterns of instructions do
+  is part of the claim, in [PeLinkMeaning](../verification/PeLinkMeaning.lean).
 - [DelayTables](../verification/aeneas/DelayTables.lean): the reader of delay
   import directories, which is what the load helper sees, finds each
   library, its handle, its imports and the copy of its slots. Every slot starts at its
@@ -2995,6 +3076,10 @@ Smaller PE rules include the following.
 - [ExceptionSort](../verification/aeneas/ExceptionSort.lean): `exceptions::write` in `bald-pe-image-metadata` always returns, puts the rows of
   the PE exception table in order and changes no other byte outside the room after it.
   [PeExceptionStage](../verification/aeneas/PeExceptionStage.lean): so [the exception stage](pe-link-claim.md#exception-rows) holds if the rows before were right.
+- [ResourceFill](../verification/aeneas/ResourceFill.lean): a merged tree of PE resources has every entry that the writer got.
+  [ResourceRead](../verification/aeneas/ResourceRead.lean): so Windows finds those resources with their data.
+  [ResourceMatch](../verification/aeneas/ResourceMatch.lean): Bald reads the same resources from an object as the Lean linker.
+  [ResourceStore](../verification/aeneas/ResourceStore.lean) is for writers that fill fields in later: it says which bytes still wait, so what is final needs no other argument.
 - [HeaderWrites](../verification/aeneas/HeaderWrites.lean): if the PE header writer succeeds, every
   field of the options and every data directory is where the format puts it, for any sections
   and DOS program. The theorem does not say what the names of sections and the totals of
@@ -3589,6 +3674,11 @@ saturation. The [two reporters](../verification/aeneas/LimitReport.lean)
 stop on the first field error or collect all of them. A format error is
 visible only when there are no field errors. At most eight entries are
 pushed, assuming allocation succeeds.
+
+[LimitClaim](../verification/aeneas/LimitClaim.lean)`.limits_sized` joins this to [the claim](wasm-link-claim.md#stages): the memory has room for the
+initial heap, the requested size, and the maximum that the options ask for or wasm-ld would choose (`Sized`).
+[WasmLinkLimited](../verification/WasmLinkLimited.lean) turns that into `Limited`, if everything with a fixed place is below the heap's start (`Below`). The caller has to show that, and
+that options are read as the claim reads them (`Speaks`).
 
 For every fitting layout the [encoder proof](../verification/aeneas/LimitWire.lean)
 identifies the two translations of the descriptor by constructor and field.

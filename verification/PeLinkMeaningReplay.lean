@@ -51,7 +51,9 @@ def verify (path linker : String) (args : List String) (to : Option String) : IO
     let lost := match l.rows x st.im, l.rows x st.im (strict := true) with
       | .ok a, .ok b => b.length-a.length
       | _, _ => 0
-    IO.println s!"{count fun | .part .. => true | _ => false} sections, {count fun | .slot .. => true | _ => false} imports, {things.length} things, {lost} lost exception rows"
+    let locals := (l.tables st.im).getD ".tls" []
+    let left := (locals.filter fun m => !l.within locals m).length
+    IO.println s!"{count fun | .part .. => true | _ => false} sections, {count fun | .slot .. => true | _ => false} imports, {things.length} things, {lost} lost exception rows, {left} left out of the template"
 
 end PeLink.Meaning
 

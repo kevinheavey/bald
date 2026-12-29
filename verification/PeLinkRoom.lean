@@ -1,4 +1,4 @@
-import PeLinkPlaced
+import PeLinkLined
 
 /-! How Bald's layout of a PE file comes about. See clanker-docs/pe-link-claim.md.
 
@@ -303,10 +303,11 @@ theorem Sound.laid (h : y.Sound need) {z : Laid} (spot : z.spot = y.spot)
 theorem placed {z : Packed} {w : Laid} {x : Selected} {l : Link} {kept : Thing → Bool} (hx : x.Fits l) (hk : Kinds x l) (offsets : y.Sound need) (steps : Steps need y z)
     (spot : w.spot = z.spot) (addresses : ∀ (i n g : Nat), z.outs[i]? = some (n,g) → ∃ a, w.outs[i]? = some (a,n) ∧ g ∣ a)
     (apart : w.outs.Pairwise fun s t => s.2 ≠ 0 → t.2 ≠ 0 → s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1)
-    (needs : Needs x l w need) (keeps : ∀ t, (∃ v, Stands x l w.assigned t v) ↔ kept t = true) (lined : Lined x l w kept)
+    (needs : Needs x l w need) (keeps : ∀ t, (∃ v, Stands x l w.assigned t v) ↔ kept t = true) {rows : List (Member × Nat)} (order : Rows x l w kept rows)
+    (tables : ∀ t ∈ (l.tablesOf kept).toList, (∃ m ∈ t.2, kept (.part m.file m.number) = true) → ∀ m ∈ t.2, kept (.part m.file m.number) = true)
     (base : ∀ name a, w.made.lookup name = some a → (name = l.options.machine.decorate "__ImageBase" ∨ name = "__image_base__") → a = 0) :
     w.assigned.Fits x l (w.image x l) ∧ Places l kept (w.image x l) :=
-  Laid.placed hx hk ((steps.sound offsets).laid spot addresses apart) needs keeps lined base
+  Laid.placed hx hk ((steps.sound offsets).laid spot addresses apart) needs keeps (order.lined tables) base
 
 end Packed
 end PeLink.Meaning

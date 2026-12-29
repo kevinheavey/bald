@@ -20,7 +20,7 @@ pub struct Needs {
 }
 
 /// Give the contribution with `needs` room in `os` from `start` on.
-pub fn give_room(os: &mut OutSec, start: u64, align: u64, needs: &Needs) -> u64 {
+fn give_room(os: &mut OutSec, start: u64, align: u64, needs: &Needs) -> u64 {
     let off = align_up(start + u64::from(needs.padding), align);
     os.has_raw |= needs.raw;
     // Early merges cap the initialized range before chunks have offsets.
@@ -58,6 +58,36 @@ pub fn offsets_by_output(
         let (offsets, others) = std::mem::take(&mut rest).split_at_mut(count);
         rest = others;
         fill(par, os, own, offsets);
+    }
+    offsets
+}
+
+/// Each contribution's offset, for any order of their output sections, and
+/// where some do not follow the one before: `start` gives the first place that
+/// the contribution of a number may have, from the end of its section on.
+///
+/// GNU's script aligns each group of the import tables to `word`, not each
+/// native fragment: an eight-byte entry may span two four-byte contributions.
+pub fn offsets_in_turn(
+    contributions: &[(InputSectionRef, OutputSectionId, u64)],
+    needs: &[Needs],
+    outsecs: &mut [OutSec],
+    word: u64,
+    mut start: impl FnMut(usize, OutputSectionId, u64) -> u64,
+) -> Vec<u64> {
+    let mut begun = 0u8;
+    let mut offsets = Vec::with_capacity(needs.len());
+    for (index, contribution) in contributions.iter().enumerate() {
+        let (out, needs) = (contribution.1, &needs[index]);
+        let os = &mut outsecs[out.index()];
+        let from = start(index, out, os.size);
+        let mut align = 1 << needs.align;
+        if needs.group != 0 && begun & needs.group == 0 {
+            begun |= needs.group;
+            align = align.max(word);
+            os.align = os.align.max(align);
+        }
+        offsets.push(give_room(os, from, align, needs));
     }
     offsets
 }

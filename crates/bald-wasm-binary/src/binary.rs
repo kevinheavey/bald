@@ -39,7 +39,11 @@ impl<'a> Reader<'a> {
     }
     #[inline(always)]
     fn u32_multibyte(&mut self) -> Result<u32> {
-        bald_binary_read::leb128::read_uleb128_2_or_3(self, |reader| (reader.bytes, &mut reader.pos), Self::u32_general)
+        if let Some((value, length)) = bald_binary_read::leb128::uleb128_2_or_3(self.bytes, self.pos) {
+            self.pos += length;
+            return Ok(value);
+        }
+        self.u32_general()
     }
     fn u32_general(&mut self) -> Result<u32> {
         // The common decoder accepts ten-byte u64 encodings; Wasm's u32
@@ -244,10 +248,12 @@ impl Pointer {
         out.push(0x0b);
     }
 }
+#[inline]
 pub fn blob(out: &mut Vec<u8>, bytes: &[u8]) {
     uint(out, bytes.len().try_into().expect("wasm32 output length"));
     out.extend_from_slice(bytes);
 }
+#[inline]
 pub fn name(out: &mut Vec<u8>, s: &str) {
     blob(out, s.as_bytes());
 }

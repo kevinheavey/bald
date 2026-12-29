@@ -139,13 +139,22 @@ structure Rules (m : Type → Type) where
   /-- As in `Resolved`. -/
   lax : Bool := false
 
+/-- The subsystem that the object files of the command line name, if the command does not. -/
+def Job.hinted (j : Job) (inputs : List Input) : Result Job :=
+  if j.style == .gnu || j.subsystem.isSome then .ok j else inputs.foldlM (init := j) fun j => fun
+    | .object o => label o.path ((o.directives.flatMap Command.splitWindows).foldlM (init := j) fun j arg =>
+        match splitOption arg with
+        | ("subsystem",some v) => do return {j with subsystem := (← j.setSubsystem v ',').subsystem}
+        | _ => .ok j)
+    | _ => .ok j
+
 /-- `own` is the linker's file. `paths` are the files on the command line, `libraries` the others read so
 far, by path, and `names` the libraries asked for so far. -/
 def gatherFrom [Disk m] (rules : Rules m) (own : ObjectFile) (inputs : List Input) (paths : List String) (j : Job) :
     Nat → List (String × Input) → List Named → m Gathered
   | 0, _, _ => Disk.fail "object files keep asking for more libraries"
   | fuel+1, libraries, names => do
-    let (entry,subsystem) ← Disk.lift (rules.start j inputs)
+    let (entry,subsystem) ← Disk.lift (do rules.start (← j.hinted inputs) inputs)
     let positions := names.foldl (init := {}) fun m n =>
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let asked := Std.HashSet.ofList (exported j)

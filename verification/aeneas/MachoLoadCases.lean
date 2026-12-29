@@ -1,0 +1,43 @@
+import MachoDriverSelection
+
+/-! Small archives where another order of loading shows. -/
+open Aeneas Aeneas.Std Result bald_macho_driver_selection
+namespace MachoLoadCases
+
+def few {α} (l : List α) (h : l.length ≤ 64 := by decide) : Slice α := .from l (by have : 64 ≤ Std.Usize.max := by scalar_tac
+                                                                                   omega)
+def list {α} (l : List α) (h : l.length ≤ 64 := by decide) : alloc.vec.Vec α := ⟨few l h⟩
+
+abbrev each := SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter Std.Usize
+
+/-- What each member defines, as a closure. -/
+def lookup : core.ops.function.Fn (List (Slice Std.Usize)) Std.Usize (Slice Std.Usize) where
+  FnMutInst := { FnOnceInst := { call_once := fun ds m => ok (ds.getD m.val (few [])) }, call_mut := fun ds m => ok ((ds.getD m.val (few [])),ds) }
+  call ds m := ok (ds.getD m.val (few []))
+
+/-- Keep what was loaded, and for which name. -/
+def log : core.ops.function.FnMut (List (Std.Usize × Option Std.Usize)) (Std.Usize × Option Std.Usize) Unit where
+  FnOnceInst := { call_once := fun _ _ => ok () }
+  call_mut l x := ok ((),l ++ [x])
+
+/-- The members in the image's order, with their places in the order of loading. -/
+def loads (definers : Slice Std.Usize) (defines : List (Slice Std.Usize)) (refers : Slice (alloc.vec.Vec Std.Usize)) (eager roots forced : Slice Std.Usize) :
+    Option (List (Nat × Nat)) :=
+  match (extract each each each lookup log ⟨definers,refers,forced⟩ eager roots defines []).match with
+  | .ok v => some (v.val.map fun x => (x.member.val,x.read.val))
+  | _ => none
+
+/-- The last member asks for the names of the others. -/
+def three (roots forced : List Std.Usize) (h : roots.length ≤ 64 := by decide) (h' : forced.length ≤ 64 := by decide) :=
+  loads (few [0#usize,1#usize,2#usize]) [few [0#usize],few [0#usize,1#usize],few [2#usize]] (few [list [],list [],list [1#usize,0#usize]]) (few []) (few roots h) (few forced h')
+
+/-- The member that is loaded for the name is read first and placed last. -/
+def LoadNow := three [2#usize] []
+def LoadForced := three [] [2#usize]
+def LoadDefined := loads (few [0#usize]) [few [0#usize]] (few [list []]) (few [0#usize]) (few [0#usize]) (few [])
+/-- Nothing asks for the first member. -/
+def LoadIdle := loads (few [0#usize,1#usize]) [few [0#usize],few [1#usize]] (few [list [],list []]) (few []) (few [1#usize]) (few [])
+/-- The 34th name. -/
+def LoadBit := loads (few (List.replicate 33 0#usize ++ [1#usize])) [few [],few [33#usize]] (few [list [],list []]) (few []) (few [33#usize]) (few [])
+
+end MachoLoadCases

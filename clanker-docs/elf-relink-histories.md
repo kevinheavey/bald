@@ -92,6 +92,8 @@ These differences were looked at in December 2026 and left:
 | ld.lld with `--gc-sections` and `--symbol-ordering-file` or `--call-graph-ordering-file`, without `--no-warn-symbol-ordering` | The link warns of a listed symbol that it discards, and an edit can drop its last reference. |
 | An edited object no longer refers to an exported symbol that the link defines, such as `end` | A full link defines most of these for a reference only, and then exports them. Other inputs may have no reference. |
 | The edit changes how the link binds a weak reference nothing defines | GNU ld binds such a name by all its references: zero for every object where non-PIC code takes the address; in an x86 PIE, words of data are the loader's only if an object loads the name through the GOT or calls it. So objects the edit left alone read another value. |
+| The image does not show how its link binds a weak reference nothing defines | The options decide whether the loader binds it. Only the image's other such names show which: a weak import that a shared library of the link defines, as libc.so does `__cxa_finalize`, is imported either way. |
+| An edited object defines a name that `--defsym` does | `--defsym` replaces the object's definition. A patch of that object and of one that calls the name bound the call to the object's. |
 | The image exports a symbol, which goes | A shared library of the link may refer to it. |
 | The GNU ABI mark may go with the last unique symbol | What decides the mark in LLD's mode is every input. |
 | A first call to a hidden GNU PIE target | The symbol turns local in `.symtab`, whose locals come first. |

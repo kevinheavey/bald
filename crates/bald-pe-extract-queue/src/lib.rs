@@ -23,10 +23,11 @@ use anyhow::Result;
 use bald_archive_extract::{Frontier, IdState};
 use bald_pe_extract_fresh::{
     Fresh,
-    rounds::{Alternate, FallbackRound, Rounds},
+    rounds::{FallbackRound, Rounds},
 };
 use bald_pe_extract_level::providers::{Member, Providers};
 use bald_pe_extract_level::{Names, Turn};
+use bald_pe_extract_selection::{Banned, Queue, Selection, Task};
 use bald_pe_extract_steps::{Inputs, Parsed, Step, weak_ids};
 use bald_pe_extract_types::ArchiveSymbols;
 use bald_pe_library_index::LibraryIndex;
@@ -35,7 +36,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-type Banned = FxHashSet<(Member, usize)>;
 type LateExports = FxHashMap<Member, Vec<usize>>;
 
 #[derive(Clone)]
@@ -93,388 +93,201 @@ impl<L: Into<Loaded>, F: FnMut(Member, &usize, &Frontier<'_>) -> Result<L>> Load
     }
 }
 
-enum Task<'s> {
-    Object(&'s Parsed, Option<Fresh>),
-    Imports(&'s Parsed),
-    Library(usize),
-    Member(Member, usize),
-    Loaded(Member, &'s Parsed),
-}
-
-struct Queue<'s> {
-    tasks: VecDeque<Task<'s>>,
-    selection: Selection,
-    /// How many tasks to take before trying a run of members together, and
-    /// how many to when that next loads few.
-    single: usize,
-    patience: usize,
-}
-
-/// Everything a checkpoint can copy directly. Pending tasks need separate
-/// handling because command-line objects borrow the current walk's inputs.
-#[derive(Clone)]
-struct Selection {
-    state: IdState,
-    /// What a library read provides of each name, and those settled.
-    lazy: Providers,
-    read: FxHashSet<usize>,
-    pulled: FxHashSet<Member>,
-    order: Vec<Member>,
-    /// The names of queued member fetches, oldest at `fetched`, for
-    /// speculative parsing ahead of the queue.
-    fetching: Vec<usize>,
-    fetched: usize,
-    /// Names referenced while no library read provided them.
-    missed: Vec<usize>,
-    /// Names a command-line object defines.
-    by_command_line: Vec<bool>,
-    /// Members loaded for a name a command-line object defined meanwhile.
-    suspects: Vec<(Member, usize)>,
-    /// See [`Outcome::optional`].
-    optional: FxHashSet<usize>,
-    /// The late exports to reference in the next round.
-    exports: Vec<usize>,
-    /// The first `/ALTERNATENAME` of each name in `declares`.
-    declared: Vec<Alternate>,
-    declares: FxHashSet<usize>,
-    anti_dependencies: FxHashSet<usize>,
-    /// In an ARM64EC link, the ARM64EC spelling a read library offers of each
-    /// plain function name.
-    ec_functions: FxHashMap<usize, usize>,
-}
-
-impl Selection {
-    /// `self.clone()`, whose tables of every name take every worker: their
-    /// pages are new, and a large link has millions of names.
-    fn copy(&self, par: &bald_par::Par, names: usize) -> Self {
-        let Self { state, lazy, by_command_line, .. } = self;
-        let small = Self {
-            state: IdState::default(),
-            lazy: Providers::default(),
-            by_command_line: Vec::new(),
-            read: self.read.clone(),
-            pulled: self.pulled.clone(),
-            order: self.order.clone(),
-            fetching: self.fetching.clone(),
-            fetched: self.fetched,
-            missed: self.missed.clone(),
-            suspects: self.suspects.clone(),
-            optional: self.optional.clone(),
-            exports: self.exports.clone(),
-            declared: self.declared.clone(),
-            declares: self.declares.clone(),
-            anti_dependencies: self.anti_dependencies.clone(),
-            ec_functions: self.ec_functions.clone(),
-        };
-        let mut listed = Vec::with_capacity(names.max(by_command_line.len()));
-        par.extend(&mut listed, par.iter(by_command_line).with_min_len(1 << 16).copied());
-        bald_parallel_write::grow_to(par, &mut listed, names, false);
-        Self { state: state.copy(par), lazy: lazy.copy(par, names), by_command_line: listed, ..small }
+/// Read `libraries`, whose turns follow each other, by every worker, if
+/// they are large and none has an ARM64EC function. Until the last one is
+/// read, only these change what is provided, and the fetches wait.
+fn read_libraries<'n>(
+    queue: &mut Queue<'_>,
+    par: &bald_par::Par,
+    libraries: &[(usize, &LibraryIndex)],
+    name: &impl Fn(usize, usize) -> &'n [u8],
+) -> bool {
+    let selection = &mut queue.selection;
+    let lists: Vec<&[(usize, Member)]> = libraries.iter().map(|(_, library)| &library.entries[..]).collect();
+    if libraries.iter().any(|(_, library)| !library.pairs.is_empty()) {
+        return false;
     }
-
-    /// In an ARM64EC link, whether a library at `slot` may not offer a
-    /// function whose other spelling is `pair` (lld-link's `checkLazyECPair`):
-    /// something defines that spelling, another library offers it, or this
-    /// one's member for it is being fetched.
-    #[cold]
-    fn pair_taken(&self, pair: usize, slot: usize) -> bool {
-        pair != usize::MAX
-            && (self.state.is_defined(pair)
-                || self.lazy.provider(pair).is_some_and(|(library, _)| library != slot || self.lazy.settled(pair)))
+    let known = selection.lazy.names();
+    let fits = |&(id, member): &(usize, Member)| id < known && Providers::packs(member);
+    if lists.iter().map(|list| list.len()).sum::<usize>() < 1 << 17
+        || !par.iter(&lists).all(|list| list.iter().all(fits))
+    {
+        return false;
     }
-
-    /// Start a fallback round, and return whether the last one's fallbacks
-    /// alone matter to it. An ARM64EC name's reference is also another's.
-    fn begin(&self, rounds: &mut Rounds) -> bool {
-        rounds.begin(self.exports.is_empty() && self.ec_functions.is_empty(), &self.declared)
-    }
-
-    fn alternate_target(&self, id: usize) -> bool {
-        (self.state.is_defined(id) || self.lazy.provides(id)) && !self.anti_dependencies.contains(&id)
-    }
-}
-
-impl Queue<'_> {
-    /// Read `libraries`, whose turns follow each other, by every worker, if
-    /// they are large and none has an ARM64EC function. Until the last one is
-    /// read, only these change what is provided, and the fetches wait.
-    fn read_libraries<'n>(
-        &mut self,
-        par: &bald_par::Par,
-        libraries: &[(usize, &LibraryIndex)],
-        name: &impl Fn(usize, usize) -> &'n [u8],
-    ) -> bool {
-        let selection = &mut self.selection;
-        let lists: Vec<&[(usize, Member)]> = libraries.iter().map(|(_, library)| &library.entries[..]).collect();
-        if libraries.iter().any(|(_, library)| !library.pairs.is_empty()) {
-            return false;
-        }
-        let known = selection.lazy.names();
-        let fits = |&(id, member): &(usize, Member)| id < known && Providers::packs(member);
-        if lists.iter().map(|list| list.len()).sum::<usize>() < 1 << 17
-            || !par.iter(&lists).all(|list| list.iter().all(fits))
-        {
-            return false;
-        }
-        let Selection { state, lazy, .. } = selection;
-        let open = |id| !state.is_defined(id) && !lazy.provides(id);
-        let Some(first) = bald_pe_extract_fresh::first_entries(par, &lists, known, open) else { return false };
-        let starts: Vec<usize> =
-            (lists.iter()).scan(0, |end, list| Some(std::mem::replace(end, *end + list.len()))).collect();
-        let place = |entry: u32| {
-            let library = starts.partition_point(|&start| start <= entry as usize) - 1;
-            (library, entry as usize - starts[library])
-        };
-        let member = |entry| {
+    let Selection { state, lazy, .. } = selection;
+    let open = |id| !state.is_defined(id) && !lazy.provides(id);
+    let Some(first) = bald_pe_extract_fresh::first_entries(par, &lists, known, open) else { return false };
+    let starts: Vec<usize> =
+        (lists.iter()).scan(0, |end, list| Some(std::mem::replace(end, *end + list.len()))).collect();
+    let place = |entry: u32| {
+        let library = starts.partition_point(|&start| start <= entry as usize) - 1;
+        (library, entry as usize - starts[library])
+    };
+    let member = |entry| {
+        let (library, at) = place(entry);
+        lists[library][at].1
+    };
+    // Each fetch's library, its entry there, and the name's ID.
+    let mut fetches: Vec<(usize, usize, usize)> = lazy.provide_all(
+        par,
+        first,
+        member,
+        |id| state.referenced_undefined(id),
+        |entry, id| {
             let (library, at) = place(entry);
-            lists[library][at].1
-        };
-        // Each fetch's library, its entry there, and the name's ID.
-        let mut fetches: Vec<(usize, usize, usize)> = lazy.provide_all(
-            par,
-            first,
-            member,
-            |id| state.referenced_undefined(id),
-            |entry, id| {
-                let (library, at) = place(entry);
-                (library, at, id)
-            },
-        );
-        fetches.sort_unstable();
-        for fetches in fetches.chunk_by_mut(|a, b| a.0 == b.0) {
-            let (slot, library) = libraries[fetches[0].0];
-            if !library.positions.is_empty() {
-                let name = |at: usize| name(slot, library.positions[at]);
-                fetches.sort_by(|a, b| name(a.1).cmp(name(b.1)));
-            }
-            for &(_, at, id) in &*fetches {
-                selection.fetching.push(id);
-                self.tasks.push_back(Task::Member(library.entries[at].1, id));
-            }
+            (library, at, id)
+        },
+    );
+    fetches.sort_unstable();
+    for fetches in fetches.chunk_by_mut(|a, b| a.0 == b.0) {
+        let (slot, library) = libraries[fetches[0].0];
+        if !library.positions.is_empty() {
+            let name = |at: usize| name(slot, library.positions[at]);
+            fetches.sort_by(|a, b| name(a.1).cmp(name(b.1)));
         }
-        true
+        for &(_, at, id) in &*fetches {
+            selection.fetching.push(id);
+            queue.tasks.push_back(Task::Member(library.entries[at].1, id));
+        }
     }
+    true
+}
 
-    /// Take the members queued next together, if there are many and they were
-    /// read ahead. Whether any was taken; `stop` is [`Load::load_run`]'s.
-    fn take_run(
-        &mut self,
-        par: &bald_par::Par,
-        load: &mut impl Load,
-        (banned, late_exports): (&Banned, &LateExports),
-        stop: bool,
-    ) -> bool {
-        const MIN_MEMBERS: usize = 256;
-        let selection = &mut self.selection;
-        // Rare names that depend on others.
-        if rayon::current_num_threads() == 1
-            || !selection.ec_functions.is_empty()
-            || !selection.anti_dependencies.is_empty()
-        {
-            return false;
-        }
-        // The members, each one's place in the queue, and those queued again.
-        let (mut members, mut places, mut repeats) = (Vec::new(), Vec::new(), Vec::new());
-        let mut run = 0;
-        for task in &self.tasks {
-            let Task::Member(member, reason) = *task else { break };
-            if !banned.contains(&(member, reason)) {
-                if selection.pulled.insert(member) {
-                    members.push((member, reason));
-                    places.push(run);
-                } else {
-                    repeats.push((members.len(), reason));
-                }
-            }
-            run += 1;
-        }
-        let few = members.len() < MIN_MEMBERS;
-        let loaded = if few { Vec::new() } else { load.load_run(&members, stop) };
-        for (member, _) in members.drain(loaded.len()..) {
-            selection.pulled.remove(&member);
-        }
-        if loaded.len() < MIN_MEMBERS {
-            self.single = if few { run } else { self.patience };
-            self.patience = (self.patience * 2).min(1 << 12);
-        }
-        if loaded.is_empty() {
-            return false;
-        }
-        let run = places.get(loaded.len()).copied().unwrap_or(run);
-        repeats.truncate(repeats.partition_point(|&(before, _)| before <= loaded.len()));
-        self.tasks.drain(..run);
-        selection.fetched += run;
-        let at = |at: usize| (&*loaded[at].parsed, loaded[at].fresh.as_ref(), Some(members[at].1));
-        let suspects = self.take_turns(par, loaded.len(), at, &repeats);
-        let selection = &mut self.selection;
-        selection.suspects.extend(suspects.into_iter().map(|at| members[at]));
-        if !late_exports.is_empty() {
-            selection.exports.extend(members.iter().filter_map(|(member, _)| late_exports.get(member)).flatten());
-        }
-        selection.order.extend(members.iter().map(|&(member, _)| member));
-        true
+/// Take the members queued next together, if there are many and they were
+/// read ahead. Whether any was taken; `stop` is [`Load::load_run`]'s.
+fn take_run(
+    queue: &mut Queue<'_>,
+    par: &bald_par::Par,
+    load: &mut impl Load,
+    (banned, late_exports): (&Banned, &LateExports),
+    stop: bool,
+) -> bool {
+    const MIN_MEMBERS: usize = 256;
+    let selection = &mut queue.selection;
+    // Rare names that depend on others.
+    if rayon::current_num_threads() == 1
+        || !selection.ec_functions.is_empty()
+        || !selection.anti_dependencies.is_empty()
+    {
+        return false;
     }
-
-    /// Take the command line's objects queued next together, if they are many.
-    fn take_objects(&mut self, par: &bald_par::Par) -> bool {
-        const MIN_OBJECTS: usize = 256;
-        fn object<'s>(task: &mut Task<'s>) -> Option<(&'s Parsed, Fresh)> {
-            match task {
-                Task::Object(parsed, Some(fresh)) if parsed.anti_dependencies.is_empty() => {
-                    Some((*parsed, std::mem::take(fresh)))
-                }
-                Task::Object(..) | Task::Imports(_) | Task::Library(_) | Task::Member(..) | Task::Loaded(..) => None,
-            }
-        }
-        // Only large links have what each adds worked out.
-        if !matches!(self.tasks.get(MIN_OBJECTS), Some(Task::Object(_, Some(_))))
-            || rayon::current_num_threads() == 1
-            || !self.selection.anti_dependencies.is_empty()
-            || !self.selection.ec_functions.is_empty()
-        {
-            return false;
-        }
-        let objects: Vec<(&Parsed, Fresh)> = self.tasks.iter_mut().map_while(object).collect();
-        if objects.is_empty() {
-            return false;
-        }
-        self.tasks.drain(..objects.len());
-        let listed = &mut self.selection.by_command_line;
-        for &id in objects.iter().flat_map(|(_, fresh)| &fresh.defined) {
-            let id = id as usize;
-            if id >= listed.len() {
-                listed.resize(id + 1, false);
-            }
-            listed[id] = true;
-        }
-        self.take_turns(par, objects.len(), |at| (objects[at].0, Some(&objects[at].1), None), &[]);
-        true
-    }
-
-    /// Define and reference what each of `count` parses does, in order: its
-    /// symbols, those new to the walk if worked out, and the name it was
-    /// loaded for (see [`Self::parse`]). `repeats` are the names that members
-    /// loaded already were queued for, each with how many parses go before.
-    /// Returns which were loaded for a name of the command line's objects.
-    fn take_turns<'p>(
-        &mut self,
-        par: &bald_par::Par,
-        count: usize,
-        parse: impl Fn(usize) -> (&'p Parsed, Option<&'p Fresh>, Option<usize>) + Sync,
-        repeats: &[(usize, usize)],
-    ) -> Vec<usize> {
-        // Each one's turn, and whether it does more than that says.
-        let turns: Vec<(Turn<'_>, bool)> = (par.into_iter(0..count).with_min_len(32))
-            .map(|at| {
-                let (parsed, fresh, reason) = parse(at);
-                let Parsed { symbols, libraries, alternates, suppresses, .. } = parsed;
-                let (defined, undefined) = match fresh {
-                    Some(fresh) => (Names::New(&fresh.defined), Names::New(&fresh.undefined)),
-                    None => (Names::All(&symbols.defined), Names::All(&symbols.undefined)),
-                };
-                let more = !(libraries.is_empty() && alternates.is_empty() && suppresses.is_empty());
-                (Turn { reason, defined, weak: weak_ids(symbols), undefined }, more)
-            })
-            .collect();
-        let (turns, more): (Vec<_>, Vec<_>) = turns.into_iter().unzip();
-        let Selection { state, lazy, by_command_line, missed, .. } = &mut self.selection;
-        let found = bald_pe_extract_level::take(par, (&mut *state, lazy), by_command_line, &turns, repeats);
-        found.claims.into_iter().for_each(|id| state.claim(id));
-        missed.extend(found.missed);
-        let mut fetches = found.fetches.into_iter().peekable();
-        for ((at, end), _) in found.ends.iter().enumerate().zip(more).filter(|(_, more)| *more) {
-            while let Some((_, id, member)) = fetches.next_if(|(place, ..)| place < end) {
-                self.fetch(id, member);
-            }
-            self.add_directives(parse(at).0);
-        }
-        fetches.for_each(|(_, id, member)| self.fetch(id, member));
-        found.suspects
-    }
-
-    fn fetch(&mut self, id: usize, member: Member) {
-        self.selection.fetching.push(id);
-        self.tasks.push_back(Task::Member(member, id));
-    }
-
-    /// A reference to `id`: fetch its provider if a read library has one.
-    fn reference(&mut self, id: usize) -> Result<()> {
-        let selection = &mut self.selection;
-        if selection.state.is_defined(id) {
-            return Ok(());
-        }
-        selection.state.reference(id)?;
-        selection.lazy.grow_to(id + 1);
-        if !selection.lazy.settled(id) {
-            if let Some(member) = selection.lazy.provider(id) {
-                selection.lazy.settle(id);
-                self.fetch(id, member);
-            } else if let Some(&function) = selection.ec_functions.get(&id) {
-                // In an ARM64EC link, x64 code calling `f` reaches `#f`.
-                return self.reference(function);
+    // The members, each one's place in the queue, and those queued again.
+    let (mut members, mut places, mut repeats) = (Vec::new(), Vec::new(), Vec::new());
+    let mut run = 0;
+    for task in &queue.tasks {
+        let Task::Member(member, reason) = *task else { break };
+        if !banned.contains(&(member, reason)) {
+            if selection.pulled.insert(member) {
+                members.push((member, reason));
+                places.push(run);
             } else {
-                selection.missed.push(id);
+                repeats.push((members.len(), reason));
             }
         }
-        Ok(())
+        run += 1;
     }
+    let few = members.len() < MIN_MEMBERS;
+    let loaded = if few { Vec::new() } else { load.load_run(&members, stop) };
+    for (member, _) in members.drain(loaded.len()..) {
+        selection.pulled.remove(&member);
+    }
+    if loaded.len() < MIN_MEMBERS {
+        queue.single = if few { run } else { queue.patience };
+        queue.patience = (queue.patience * 2).min(1 << 12);
+    }
+    if loaded.is_empty() {
+        return false;
+    }
+    let run = places.get(loaded.len()).copied().unwrap_or(run);
+    repeats.truncate(repeats.partition_point(|&(before, _)| before <= loaded.len()));
+    queue.tasks.drain(..run);
+    selection.fetched += run;
+    let at = |at: usize| (&*loaded[at].parsed, loaded[at].fresh.as_ref(), Some(members[at].1));
+    let suspects = take_turns(queue, par, loaded.len(), at, &repeats);
+    let selection = &mut queue.selection;
+    selection.suspects.extend(suspects.into_iter().map(|at| members[at]));
+    if !late_exports.is_empty() {
+        selection.exports.extend(members.iter().filter_map(|(member, _)| late_exports.get(member)).flatten());
+    }
+    selection.order.extend(members.iter().map(|&(member, _)| member));
+    true
+}
 
-    /// Define and reference what `parsed` does: of its symbols only those in
-    /// `fresh`, if given, as the others would change nothing.
-    fn parse<const COMMAND_LINE: bool>(&mut self, parsed: &Parsed, fresh: Option<&Fresh>) -> Result<()> {
-        let selection = &mut self.selection;
-        let symbols = &parsed.symbols;
-        let weak = weak_ids(symbols);
-        selection
-            .anti_dependencies
-            .extend(parsed.anti_dependencies.iter().copied().filter(|&id| !selection.state.is_defined(id)));
-        if !selection.anti_dependencies.is_empty() {
-            for id in &symbols.defined {
-                selection.anti_dependencies.remove(id);
+/// Take the command line's objects queued next together, if they are many.
+fn take_objects(queue: &mut Queue<'_>, par: &bald_par::Par) -> bool {
+    const MIN_OBJECTS: usize = 256;
+    fn object<'s>(task: &mut Task<'s>) -> Option<(&'s Parsed, Fresh)> {
+        match task {
+            Task::Object(parsed, Some(fresh)) if parsed.anti_dependencies.is_empty() => {
+                Some((*parsed, std::mem::take(fresh)))
             }
-            for id in weak.iter().filter(|id| !parsed.anti_dependencies.contains(id)) {
-                selection.anti_dependencies.remove(id);
-            }
+            Task::Object(..) | Task::Imports(_) | Task::Library(_) | Task::Member(..) | Task::Loaded(..) => None,
         }
-        let mut define = |id: usize| {
-            if COMMAND_LINE {
-                if id >= selection.by_command_line.len() {
-                    selection.by_command_line.resize(id + 1, false);
-                }
-                selection.by_command_line[id] = true;
-            }
-            selection.state.add_definitions([id])
-        };
-        match fresh {
-            Some(fresh) => fresh.defined.iter().try_for_each(|&id| define(id as usize))?,
-            None => symbols.defined.iter().try_for_each(|&id| define(id))?,
-        }
-        selection.state.add_definitions(weak.iter().copied())?;
-        match fresh {
-            Some(fresh) => fresh.undefined.iter().try_for_each(|&id| self.reference(id as usize))?,
-            None => symbols.undefined.iter().try_for_each(|&id| self.reference(id))?,
-        }
-        self.add_directives(parsed);
-        Ok(())
     }
+    // Only large links have what each adds worked out.
+    if !matches!(queue.tasks.get(MIN_OBJECTS), Some(Task::Object(_, Some(_))))
+        || rayon::current_num_threads() == 1
+        || !queue.selection.anti_dependencies.is_empty()
+        || !queue.selection.ec_functions.is_empty()
+    {
+        return false;
+    }
+    let objects: Vec<(&Parsed, Fresh)> = queue.tasks.iter_mut().map_while(object).collect();
+    if objects.is_empty() {
+        return false;
+    }
+    queue.tasks.drain(..objects.len());
+    let listed = &mut queue.selection.by_command_line;
+    for &id in objects.iter().flat_map(|(_, fresh)| &fresh.defined) {
+        let id = id as usize;
+        if id >= listed.len() {
+            listed.resize(id + 1, false);
+        }
+        listed[id] = true;
+    }
+    take_turns(queue, par, objects.len(), |at| (objects[at].0, Some(&objects[at].1), None), &[]);
+    true
+}
 
-    /// Queue the libraries `parsed` names, and add its fallbacks.
-    fn add_directives(&mut self, parsed: &Parsed) {
-        for &library in &parsed.libraries {
-            self.queue_library(library);
+/// Define and reference what each of `count` parses does, in order: its
+/// symbols, those new to the walk if worked out, and the name it was
+/// loaded for (see [`Self::parse`]). `repeats` are the names that members
+/// loaded already were queued for, each with how many parses go before.
+/// Returns which were loaded for a name of the command line's objects.
+fn take_turns<'p>(
+    queue: &mut Queue<'_>,
+    par: &bald_par::Par,
+    count: usize,
+    parse: impl Fn(usize) -> (&'p Parsed, Option<&'p Fresh>, Option<usize>) + Sync,
+    repeats: &[(usize, usize)],
+) -> Vec<usize> {
+    // Each one's turn, and whether it does more than that says.
+    let turns: Vec<(Turn<'_>, bool)> = (par.into_iter(0..count).with_min_len(32))
+        .map(|at| {
+            let (parsed, fresh, reason) = parse(at);
+            let Parsed { symbols, libraries, alternates, suppresses, .. } = parsed;
+            let (defined, undefined) = match fresh {
+                Some(fresh) => (Names::New(&fresh.defined), Names::New(&fresh.undefined)),
+                None => (Names::All(&symbols.defined), Names::All(&symbols.undefined)),
+            };
+            let more = !(libraries.is_empty() && alternates.is_empty() && suppresses.is_empty());
+            (Turn { reason, defined, weak: weak_ids(symbols), undefined }, more)
+        })
+        .collect();
+    let (turns, more): (Vec<_>, Vec<_>) = turns.into_iter().unzip();
+    let Selection { state, lazy, by_command_line, missed, .. } = &mut queue.selection;
+    let found = bald_pe_extract_level::take(par, (&mut *state, lazy), by_command_line, &turns, repeats);
+    found.claims.into_iter().for_each(|id| state.claim(id));
+    missed.extend(found.missed);
+    let mut fetches = found.fetches.into_iter().peekable();
+    for ((at, end), _) in found.ends.iter().enumerate().zip(more).filter(|(_, more)| *more) {
+        while let Some((_, id, member)) = fetches.next_if(|(place, ..)| place < end) {
+            queue.fetch(id, member);
         }
-        self.selection.read.extend(parsed.suppresses.iter().copied());
-        // Many objects repeat the same few names' pairs, the first of each
-        // counting.
-        let Selection { declared, declares, .. } = &mut self.selection;
-        declared.extend(parsed.alternates.iter().filter(|&&(_, from, _)| declares.insert(from)).cloned());
+        queue.add_directives(parse(at).0);
     }
-
-    fn queue_library(&mut self, library: usize) {
-        if self.selection.read.insert(library) {
-            self.tasks.push_back(Task::Library(library));
-        }
-    }
+    fetches.for_each(|(_, id, member)| queue.fetch(id, member));
+    found.suspects
 }
 
 /// What a walk selected.
@@ -537,61 +350,59 @@ impl Checkpoint {
     }
 }
 
-impl Queue<'_> {
-    /// The queue now, for `member`'s parse to resume from; none while a
-    /// command-line object waits, which the checkpoint cannot hold.
-    fn checkpoint(
-        &self,
-        par: &bald_par::Par,
-        inputs: &Inputs,
-        point: &Point,
-        member: (Member, usize),
-    ) -> Option<Checkpoint> {
-        let Queue { tasks: queued, selection, .. } = self;
-        let (mut tasks, mut libraries) = (Vec::new(), Vec::new());
-        for (at, task) in queued.iter().enumerate() {
-            match *task {
-                Task::Object(..) | Task::Imports(_) | Task::Loaded(..) => return None,
-                Task::Library(slot) => libraries.push((at, slot)),
-                Task::Member(member, reason) => tasks.push((member, reason)),
-            }
+/// The queue now, for `member`'s parse to resume from; none while a
+/// command-line object waits, which the checkpoint cannot hold.
+fn checkpoint(
+    queue: &Queue<'_>,
+    par: &bald_par::Par,
+    inputs: &Inputs,
+    point: &Point,
+    member: (Member, usize),
+) -> Option<Checkpoint> {
+    let Queue { tasks: queued, selection, .. } = queue;
+    let (mut tasks, mut libraries) = (Vec::new(), Vec::new());
+    for (at, task) in queued.iter().enumerate() {
+        match *task {
+            Task::Object(..) | Task::Imports(_) | Task::Loaded(..) => return None,
+            Task::Library(slot) => libraries.push((at, slot)),
+            Task::Member(member, reason) => tasks.push((member, reason)),
         }
-        Some(Checkpoint {
-            inputs: inputs.clone(),
-            point: point.clone(),
-            member,
-            tasks,
-            libraries,
-            selection: selection.copy(par, 0),
-        })
     }
+    Some(Checkpoint {
+        inputs: inputs.clone(),
+        point: point.clone(),
+        member,
+        tasks,
+        libraries,
+        selection: selection.copy(par, 0),
+    })
+}
 
-    /// Restore all selection state, retaining space for names interned since
-    /// the checkpoint. Only the tasks need their original order reconstructed.
-    fn restore(&mut self, saved: Checkpoint) -> (Point, usize) {
-        let Checkpoint { inputs: _, point, member: (_, reason), tasks, libraries, selection } = saved;
-        let Queue { tasks: queued, selection: current, .. } = self;
-        let names = current.lazy.names();
-        let command_line_names = current.by_command_line.len();
-        *current = selection;
-        current.lazy.grow_to(names);
-        current.by_command_line.resize(command_line_names.max(current.by_command_line.len()), false);
-        let mut tasks = tasks.into_iter();
-        let mut libraries = libraries.into_iter().peekable();
-        queued.clear();
-        loop {
-            if libraries.peek().is_some_and(|&(at, _)| at == queued.len()) {
-                let (_, slot) = libraries.next().expect("peeked");
-                queued.push_back(Task::Library(slot));
-            } else if let Some((member, reason)) = tasks.next() {
-                queued.push_back(Task::Member(member, reason));
-            } else {
-                break;
-            }
+/// Restore all selection state, retaining space for names interned since
+/// the checkpoint. Only the tasks need their original order reconstructed.
+fn restore(queue: &mut Queue<'_>, saved: Checkpoint) -> (Point, usize) {
+    let Checkpoint { inputs: _, point, member: (_, reason), tasks, libraries, selection } = saved;
+    let Queue { tasks: queued, selection: current, .. } = queue;
+    let names = current.lazy.names();
+    let command_line_names = current.by_command_line.len();
+    *current = selection;
+    current.lazy.grow_to(names);
+    current.by_command_line.resize(command_line_names.max(current.by_command_line.len()), false);
+    let mut tasks = tasks.into_iter();
+    let mut libraries = libraries.into_iter().peekable();
+    queued.clear();
+    loop {
+        if libraries.peek().is_some_and(|&(at, _)| at == queued.len()) {
+            let (_, slot) = libraries.next().expect("peeked");
+            queued.push_back(Task::Library(slot));
+        } else if let Some((member, reason)) = tasks.next() {
+            queued.push_back(Task::Member(member, reason));
+        } else {
+            break;
         }
-        queued.extend(libraries.map(|(_, slot)| Task::Library(slot)));
-        (point, reason)
     }
+    queued.extend(libraries.map(|(_, slot)| Task::Library(slot)));
+    (point, reason)
 }
 
 /// Run the queue; `index` lists a library's names (if any) with each one's member,
@@ -668,124 +479,19 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     } else {
         queue.selection.state.add_definitions(defined)?;
     }
-    let (mut checkpoint, mut tried) = (None, false);
-    // `point`: where a drain that may keep a checkpoint runs.
-    let mut drain = |queue: &mut Queue<'s>, point: Option<&Point>| -> Result<()> {
-        // Libraries left of a run that is read one by one.
-        let mut single = 0usize;
-        loop {
-            if queue.single > 0 {
-                queue.single -= 1;
-            } else if matches!(queue.tasks.front(), Some(Task::Member(..)))
-                && queue.take_run(par, &mut load, (banned, late_exports), !tried)
-            {
-                continue;
-            }
-            if queue.take_objects(par) {
-                continue;
-            }
-            let Some(task) = queue.tasks.pop_front() else { break };
-            if single > 0 {
-                single -= 1;
-            } else if let Task::Library(slot) = task
-                && matches!(queue.tasks.front(), Some(Task::Library(_)))
-            {
-                let run = queue.tasks.iter().map_while(|task| match task {
-                    Task::Library(slot) => Some(*slot),
-                    Task::Object(..) | Task::Imports(_) | Task::Member(..) | Task::Loaded(..) => None,
-                });
-                let slots: Vec<usize> = std::iter::once(slot).chain(run).collect();
-                let libraries: Vec<_> = slots.iter().filter_map(|&slot| Some((slot, index(slot)?))).collect();
-                if queue.read_libraries(par, &libraries, &name) {
-                    queue.tasks.drain(..slots.len() - 1);
-                    continue;
-                }
-                single = slots.len() - 1;
-            }
-            match task {
-                Task::Object(parsed, fresh) => queue.parse::<true>(parsed, fresh.as_ref())?,
-                Task::Imports(parsed) => queue.parse::<false>(parsed, None)?,
-                Task::Loaded(member, parsed) => {
-                    queue.selection.order.push(member);
-                    queue.parse::<false>(parsed, None)?;
-                }
-                Task::Library(slot) => {
-                    let selection = &mut queue.selection;
-                    // Which names a library provides and fetches does not
-                    // depend on its walk order (a repeated name keeps its
-                    // first entry either way); the fetches' order does.
-                    let Some(library) = index(slot) else { continue };
-                    let mut fetches = Vec::new();
-                    for (at, &(id, member)) in library.entries.iter().enumerate() {
-                        selection.lazy.grow_to(id + 1);
-                        if selection.state.is_defined(id) || selection.lazy.provides(id) {
-                            continue;
-                        }
-                        let pair = library.pairs.get(at).copied();
-                        if let Some((pair, _)) = pair
-                            && selection.pair_taken(pair, slot)
-                        {
-                            continue;
-                        }
-                        selection.lazy.provide(id, member);
-                        // An ARM64EC function's plain name referenced fetches it.
-                        let plain = pair.filter(|&(plain, ec)| ec && plain != usize::MAX).map(|(plain, _)| plain);
-                        if let Some(plain) = plain {
-                            selection.ec_functions.insert(plain, id);
-                        }
-                        let plain_referenced = plain.is_some_and(|plain| {
-                            selection.state.referenced_undefined(plain) && !selection.lazy.provides(plain)
-                        });
-                        if (selection.state.referenced_undefined(id) || plain_referenced) && !selection.lazy.settled(id)
-                        {
-                            selection.lazy.settle(id);
-                            fetches.push((at, id, member));
-                        }
-                    }
-                    if !library.positions.is_empty() {
-                        let name = |at: usize| name(slot, library.positions[at]);
-                        fetches.sort_by(|a, b| name(a.0).cmp(name(b.0)));
-                    }
-                    for (_, id, member) in fetches {
-                        selection.fetching.push(id);
-                        queue.tasks.push_back(Task::Member(member, id));
-                    }
-                }
-                Task::Member(member, reason) => {
-                    let selection = &mut queue.selection;
-                    selection.fetched += 1;
-                    if banned.contains(&(member, reason)) {
-                        continue;
-                    }
-                    if !selection.pulled.insert(member) {
-                        if !selection.state.is_defined(reason) {
-                            selection.state.claim(reason);
-                        }
-                        continue;
-                    }
-                    selection.order.push(member);
-                    if selection.state.is_defined(reason) && selection.by_command_line.get(reason).is_some_and(|&b| b) {
-                        selection.suspects.push((member, reason));
-                    }
-                    let frontier = selection.state.frontier(&selection.fetching[selection.fetched..], 0);
-                    let Loaded { parsed, fresh } = load.load(member, &reason, &frontier)?.into();
-                    // Only the first such member: its caller keeps its loads there.
-                    if parsed.requests_unloaded && !std::mem::replace(&mut tried, true) {
-                        checkpoint = point.and_then(|point| queue.checkpoint(par, &inputs, point, (member, reason)));
-                    }
-                    queue.parse::<false>(&parsed, fresh.as_ref())?;
-                    queue.selection.exports.extend(late_exports.get(&member).into_iter().flatten());
-                    if !queue.selection.state.is_defined(reason) {
-                        queue.selection.state.claim(reason);
-                    }
-                }
-            }
-        }
-        Ok(())
+    let mut drain = Drain {
+        par,
+        load: &mut load,
+        lookups: (index, name),
+        banned,
+        late_exports,
+        inputs: &inputs,
+        checkpoint: None,
+        tried: false,
     };
     let resumed = match resume {
         Some((saved, parsed)) => {
-            let (point, reason) = queue.restore(saved);
+            let (point, reason) = restore(&mut queue, saved);
             queue.parse::<false>(&parsed, None)?;
             if !queue.selection.state.is_defined(reason) {
                 queue.selection.state.claim(reason);
@@ -800,104 +506,224 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                     Step::Imports(_) | Step::Library(_) | Step::Loaded(..) => None,
                 })
                 .collect();
-            let mut fresh = Fresh::of_command_line(par, &objects, symbol_count).into_iter();
-            for step in command_line {
-                queue.tasks.push_back(match step {
-                    Step::Object(parsed) => Task::Object(parsed, fresh.next()),
-                    Step::Imports(parsed) => Task::Imports(parsed),
-                    Step::Library(slot) => {
-                        queue.selection.read.insert(slot);
-                        Task::Library(slot)
-                    }
-                    Step::Loaded(member, parsed) => {
-                        queue.selection.pulled.insert(member);
-                        Task::Loaded(member, parsed)
-                    }
-                });
-            }
+            let fresh = Fresh::of_command_line(par, &objects, symbol_count);
+            fill(&mut queue, command_line, fresh);
             None
         }
     };
     if !continued && matches!(resumed, None | Some(Point::Initial)) {
-        drain(&mut queue, Some(&Point::Initial))?;
-        for &library in deferred_libraries {
-            queue.queue_library(library);
-        }
+        drain.run(&mut queue, Some(&Point::Initial))?;
+        queue.queue_libraries(deferred_libraries);
     }
     if !continued && !matches!(resumed, Some(Point::Fallback { .. })) {
-        drain(&mut queue, Some(&Point::Deferred))?;
+        drain.run(&mut queue, Some(&Point::Deferred))?;
         if let Some(stage) = stage {
             *stage = Some(Stage { inputs: inputs.clone(), selection: queue.selection.copy(par, 0) });
         }
     }
     // Fallbacks are set before the queue runs again, each round.
-    let (stage_one, mut aliased, mut round) = match resumed {
+    let (stage_one, mut aliased, round) = match resumed {
         Some(Point::Fallback { stage_one, aliased, round }) => (stage_one, aliased, Some(round)),
         _ => {
-            for &id in stage_two {
-                queue.reference(id)?;
-            }
+            queue.references(stage_two.iter().copied())?;
             (queue.selection.order.len(), FxHashSet::default(), None)
         }
     };
-    let mut first_round = true;
-    let mut rounds = Rounds::default();
-    loop {
-        let progress = match round.take() {
-            Some(flags) => flags,
-            None => fallback_round(&mut queue, &mut aliased, (fallbacks, optional), &mut rounds)?,
-        };
-        let point = first_round.then(|| Point::Fallback { stage_one, aliased: aliased.clone(), round: progress });
-        drain(&mut queue, point.as_ref())?;
-        first_round = false;
-        if progress.settled() {
-            break;
-        }
-    }
-    // Then, where lld-link would leave a name undefined (LLD #159669), follow
-    // a chain of fallbacks to one that resolves, as link.exe does.
-    let mut rounds = Rounds::default();
-    let (mut fallback, mut resolves) = (FxHashMap::default(), FxHashMap::default());
-    loop {
-        if !fallbacks {
-            break;
-        }
-        if !queue.selection.begin(&mut rounds) {
-            fallback = rounds.declared.iter().rev().map(|&(_, from, to)| (from, to)).collect();
-            // Whether each name followed leads to one that resolves.
-            resolves.clear();
-        }
-        let mut target = |queue: &Queue<'_>, name: usize| {
-            bald_pe_names::chains::end(&mut resolves, name, false, |name| {
-                if queue.selection.alternate_target(name) {
-                    return Err(true);
-                }
-                fallback.get(&name).copied().ok_or(false)
-            })
-        };
-        let new = rounds.next(|from, to| {
-            let set =
-                queue.selection.state.referenced_undefined(from) && !aliased.contains(&from) && target(&queue, to);
-            if set {
-                aliased.insert(from);
-                queue.selection.lazy.settle(from);
-                queue.reference(to)?;
-            }
-            Ok(set)
-        })?;
-        if !new && queue.selection.exports.is_empty() {
-            break;
-        }
-        reference_exports(&mut queue)?;
-        reference_optional(&mut queue, optional)?;
-        rounds.quiet = queue.tasks.is_empty();
-        drain(&mut queue, None)?;
+    drain.settle(&mut queue, &mut aliased, (fallbacks, optional), (stage_one, round))?;
+    if fallbacks {
+        drain.follow_chains(&mut queue, &mut aliased, optional)?;
     }
     let Selection { order, state, mut missed, suspects, optional, .. } = queue.selection;
     // A name is missed once for each time something asks for it.
     par.sort_unstable(&mut missed);
     missed.dedup();
-    Ok((Outcome { order, state, missed, suspects, optional, stage_one }, checkpoint))
+    Ok((Outcome { order, state, missed, suspects, optional, stage_one }, drain.checkpoint))
+}
+
+/// Queue what the command line names, in its order. `fresh` is what each object adds, if worked out.
+fn fill<'s>(queue: &mut Queue<'s>, command_line: Vec<Step<'s>>, fresh: Vec<Fresh>) {
+    let mut fresh = fresh.into_iter();
+    for step in command_line {
+        queue.tasks.push_back(match step {
+            Step::Object(parsed) => Task::Object(parsed, fresh.next()),
+            Step::Imports(parsed) => Task::Imports(parsed),
+            Step::Library(slot) => {
+                queue.selection.read.insert(slot);
+                Task::Library(slot)
+            }
+            Step::Loaded(member, parsed) => {
+                queue.selection.pulled.insert(member);
+                Task::Loaded(member, parsed)
+            }
+        });
+    }
+}
+
+/// What the queue needs to run until it is empty.
+struct Drain<'w, L, I, N> {
+    par: &'w bald_par::Par,
+    load: &'w mut L,
+    /// A library's names, and the name at a position of its index.
+    lookups: (I, N),
+    banned: &'w Banned,
+    late_exports: &'w LateExports,
+    inputs: &'w Inputs,
+    checkpoint: Option<Checkpoint>,
+    /// Whether there was a member to keep a checkpoint at.
+    tried: bool,
+}
+
+impl<'i, 'n, L: Load, I: Fn(usize) -> Option<&'i LibraryIndex>, N: Fn(usize, usize) -> &'n [u8]> Drain<'_, L, I, N> {
+    /// `point`: where a run that may keep a checkpoint is.
+    fn run(&mut self, queue: &mut Queue<'_>, point: Option<&Point>) -> Result<()> {
+        // Libraries left of a run that is read one by one.
+        let mut single = 0;
+        loop {
+            if self.take_many(queue, &mut single) {
+                continue;
+            }
+            let Some(task) = queue.tasks.pop_front() else { return Ok(()) };
+            match task {
+                Task::Object(parsed, fresh) => queue.parse::<true>(parsed, fresh.as_ref())?,
+                Task::Imports(parsed) => queue.parse::<false>(parsed, None)?,
+                Task::Loaded(member, parsed) => {
+                    queue.selection.order.push(member);
+                    queue.parse::<false>(parsed, None)?;
+                }
+                Task::Library(slot) => {
+                    if let Some(library) = (self.lookups.0)(slot) {
+                        queue.read_library(slot, library, &self.lookups.1);
+                    }
+                }
+                Task::Member(member, reason) => {
+                    if queue.selection.begin_member(member, reason, self.banned) {
+                        let Loaded { parsed, fresh } = self.load(queue, member, reason, point)?;
+                        queue.finish_member(&parsed, fresh.as_ref(), reason)?;
+                        self.note_exports(queue, member);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Set fallbacks and run the queue again, until neither does anything.
+    /// `round` is one that was begun before, and left to run.
+    fn settle(
+        &mut self,
+        queue: &mut Queue<'_>,
+        aliased: &mut FxHashSet<usize>,
+        roots: (bool, &[usize]),
+        (stage_one, mut round): (usize, Option<FallbackRound>),
+    ) -> Result<()> {
+        let mut first_round = true;
+        let mut rounds = Rounds::default();
+        loop {
+            let progress = match round.take() {
+                Some(begun) => begun,
+                None => fallback_round(queue, aliased, roots, &mut rounds)?,
+            };
+            let point = first_round.then(|| Point::Fallback { stage_one, aliased: aliased.clone(), round: progress });
+            self.run(queue, point.as_ref())?;
+            first_round = false;
+            if progress.settled() {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Then, where lld-link would leave a name undefined (LLD #159669), follow
+    /// a chain of fallbacks to one that resolves, as link.exe does.
+    fn follow_chains(
+        &mut self,
+        queue: &mut Queue<'_>,
+        aliased: &mut FxHashSet<usize>,
+        optional: &[usize],
+    ) -> Result<()> {
+        let mut rounds = Rounds::default();
+        let (mut fallback, mut resolves) = (FxHashMap::default(), FxHashMap::default());
+        loop {
+            if !queue.selection.begin(&mut rounds) {
+                fallback = rounds.declared.iter().rev().map(|&(_, from, to)| (from, to)).collect();
+                // Whether each name followed leads to one that resolves.
+                resolves.clear();
+            }
+            let mut target = |queue: &Queue<'_>, name: usize| {
+                bald_pe_names::chains::end(&mut resolves, name, false, |name| {
+                    if queue.selection.alternate_target(name) {
+                        return Err(true);
+                    }
+                    fallback.get(&name).copied().ok_or(false)
+                })
+            };
+            let new = rounds.next(|from, to| {
+                let set =
+                    queue.selection.state.referenced_undefined(from) && !aliased.contains(&from) && target(queue, to);
+                if set {
+                    aliased.insert(from);
+                    queue.selection.lazy.settle(from);
+                    queue.reference(to)?;
+                }
+                Ok(set)
+            })?;
+            if !new && queue.selection.exports.is_empty() {
+                return Ok(());
+            }
+            reference_exports(queue)?;
+            reference_optional(queue, optional)?;
+            rounds.quiet = queue.tasks.is_empty();
+            self.run(queue, None)?;
+        }
+    }
+
+    /// Take several tasks at once by every worker, if there are many. Whether any was taken.
+    fn take_many(&mut self, queue: &mut Queue<'_>, single: &mut usize) -> bool {
+        if queue.single > 0 {
+            queue.single -= 1;
+        } else if matches!(queue.tasks.front(), Some(Task::Member(..)))
+            && take_run(queue, self.par, self.load, (self.banned, self.late_exports), !self.tried)
+        {
+            return true;
+        }
+        if take_objects(queue, self.par) {
+            return true;
+        }
+        if *single > 0 {
+            *single -= 1;
+        } else if let (Some(Task::Library(_)), Some(Task::Library(_))) = (queue.tasks.front(), queue.tasks.get(1)) {
+            let run = queue.tasks.iter().map_while(|task| match task {
+                Task::Library(slot) => Some(*slot),
+                Task::Object(..) | Task::Imports(_) | Task::Member(..) | Task::Loaded(..) => None,
+            });
+            let slots: Vec<usize> = run.collect();
+            let (index, name) = &self.lookups;
+            let libraries: Vec<_> = slots.iter().filter_map(|&slot| Some((slot, index(slot)?))).collect();
+            if read_libraries(queue, self.par, &libraries, name) {
+                queue.tasks.drain(..slots.len());
+                return true;
+            }
+            *single = slots.len() - 1;
+        }
+        false
+    }
+
+    /// Load a member, and keep a checkpoint before it is parsed if it is the
+    /// first to request a library that isn't loaded.
+    fn load(&mut self, queue: &Queue<'_>, member: Member, reason: usize, point: Option<&Point>) -> Result<Loaded> {
+        let selection = &queue.selection;
+        let frontier = selection.state.frontier(&selection.fetching[selection.fetched..], 0);
+        let loaded = self.load.load(member, &reason, &frontier)?.into();
+        // Only the first such member: its caller keeps its loads there.
+        if loaded.parsed.requests_unloaded && !std::mem::replace(&mut self.tried, true) {
+            self.checkpoint = point.and_then(|point| checkpoint(queue, self.par, self.inputs, point, (member, reason)));
+        }
+        Ok(loaded)
+    }
+
+    fn note_exports(&self, queue: &mut Queue<'_>, member: Member) {
+        if let Some(exports) = self.late_exports.get(&member) {
+            queue.selection.exports.extend(exports);
+        }
+    }
 }
 
 /// One fallback round's settings: late exports, then fallbacks are set before the queue runs

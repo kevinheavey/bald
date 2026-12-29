@@ -66,6 +66,7 @@ every `.exe` and `.dll` below `DIR`.
 | `hello*` | The C runtime on each machine: startup, constructors, `--gc-sections`, `-s`, debug information, a fixed base |
 | `wide*` | `-municode` and `-mwindows` |
 | `archives*` | Groups, common and weak symbols, a member that must not be loaded |
+| `weak-calls*` | GCC's direct calls and jumps to a weak function, behind a test of its address, with and without a definition |
 | `dll*` | Exported code and data, automatic imports and exports, `.def` files with ordinals and forwarders, delayed loading, two DLLs with the same base |
 | `threads*` | The thread-local directory and its callbacks |
 | `structured` | `__try`, `__except` and `__finally`, with unwinding |
@@ -92,7 +93,7 @@ agree on a wrong answer still fail.
   `_ZSt21ios_base_library_initv`, which GCC's i386 library spells with another
   underscore. No relocation uses it, so GNU ld ignores it. Bald does as well when
   called `ld`, and reports it as LLD does when called `ld.lld`.
-- MinGW GCC turns an undefined weak symbol into an ordinary undefined one, so
+- MinGW GCC turns an undefined weak symbol that a file never calls into an ordinary undefined one, so
   only Clang's `archives` case has one.
 - Wine 9 gives `_exception_code()` as 0 inside an `__except` block, so programs save it in the filter.
 - Microsoft's libraries may not be passed on, so

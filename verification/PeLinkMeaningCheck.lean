@@ -1,4 +1,4 @@
-import PeLinkMeaning
+import PeLinkMembers
 
 /-! Decide `Preserves` for given addresses. Each check returns a proof of what it
 found, so an accepted file does preserve its inputs. -/
@@ -63,7 +63,7 @@ def checkPlaced (t : Thing) (a : Nat) : Result (PLift (l.Placed x im t a)) :=
       return ⟨.inr ⟨s,hs,ok.down⟩⟩
   | .slot f n => do
     let ⟨(library,source),hs⟩ ← keep? (l.slotOf f n) "not an import"
-    let bound ← rule (((x.imports[a]?).any fun i => i.1 == library && i.2.1 == l.options.delayed.contains library && sameSource source i.2.2) = true)
+    let bound ← rule (((x.imports[a]?).any fun i => i.1 == library && i.2.1 == l.options.delayed.contains library && sameSource (l.options.delayed.contains library) source i.2.2) = true)
       s!"the slot at {a} is for {repr x.imports[a]?} instead of {repr (library,l.options.delayed.contains library,source)}"
     if late : l.options.delayed.contains library = true then
       let ⟨(row,helper),hl⟩ ← keep? (x.late a) "the first contents of a delayed slot do not load it"
@@ -156,7 +156,7 @@ private def checkChain (name : String) : (ps : List (Member × Nat)) → Result 
   | [] => .ok ⟨trivial⟩
   | (m,a) :: rest => l.checkFollows x (l.spaced name) (a+m.section_.size) rest
 
-def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) : Result (PLift (l.Listed x im name ms ps)) := do
+def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) (own : ∀ p ∈ ps, l.section? p.1.file p.1.number = some p.1.section_) : Result (PLift (l.Listed x im name ms ps)) := do
   let known ← rule (∀ p ∈ ps, im.at (.part p.1.file p.1.number) = some p.2) "wrong address"
   let all ← every (fun m : Member => do
     let ⟨p,hp⟩ ← keep? (ps.find? fun p => p.1.file == m.file && p.1.number == m.number) s!"{m.section_.name} of file {m.file} is not there"
@@ -165,7 +165,7 @@ def checkListed (name : String) (ms : List Member) (ps : List (Member × Nat)) :
     return ⟨p,List.mem_of_find?_eq_some hp,by simp at h; exact h.1,by simp at h; exact h.2,at_.down⟩) ms
   let ordered ← rule ((ps.map (·.1)).Pairwise fun p q => l.before name p q = true) "out of order"
   let follows ← l.checkChain x name ps
-  return ⟨known.down,all.down,ordered.down,follows.down⟩
+  return ⟨fun p mem => ⟨own p mem,known.down p mem⟩,all.down,ordered.down,follows.down⟩
 
 /-! ## The whole file -/
 
@@ -200,27 +200,34 @@ def check (describe : Thing → String) : Result (PLift (Preserves l x im)) := d
   let ⟨rows,hr⟩ ← keep (l.rows x im)
   let listed ← every (fun r : Nat × Nat × Nat => rule (x.rows.contains r = true) s!"the function at {r.1} lost its exception row {repr r}") rows
   let spans ← checkSpans (im.place.toList.filterMap (l.span? im) ++ im.jumps x.view.machine ++ l.strays x im rows)
-  let tables ← every (P := fun t : String × List Member => (∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true) →
-      ∃ places, l.Listed x im t.1 t.2 places) (fun t => label s!"table {t.1}" do
+  let tables ← every (P := fun t : {t // t ∈ (l.tables im).toList} => (∃ m ∈ t.1.2, (im.at (.part m.file m.number)).isSome = true) →
+      ∃ places, l.Listed x im t.1.1 t.1.2 places) (fun ⟨t,ht⟩ => label s!"table {t.1}" do
     if h : ∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true then
       let places := (t.2.filterMap fun m => (im.at (.part m.file m.number)).map (m,·)).mergeSort fun p q =>
         if l.loose t.1 then decide (p.2 ≤ q.2) else
           decide (p.1.section_.name < q.1.section_.name) || p.1.section_.name == q.1.section_.name &&
             (decide (p.1.file < q.1.file) || p.1.file == q.1.file && decide (p.2 ≤ q.2))
-      let ok ← l.checkListed x im t.1 t.2 places
+      have own : ∀ p ∈ places, l.section? p.1.file p.1.number = some p.1.section_ := by
+        intro p mem
+        obtain ⟨m,hm,is⟩ := List.mem_filterMap.mp (List.mem_mergeSort.mp mem)
+        obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp is
+        exact table_section (kept := fun t => (im.at t).isSome) (name := t.1) (by
+          have ht : (l.tablesOf fun t => (im.at t).isSome)[t.1]? = some t.2 := HashMap.mem_toList_iff_getElem?_eq_some.mp ht
+          rw [HashMap.getD_eq_getD_getElem?,ht]; exact hm)
+      let ok ← l.checkListed x im t.1 t.2 places own
       return ⟨fun _ => ⟨places,ok.down⟩⟩
-    else return ⟨fun k => absurd k h⟩) (l.tables im).toList
-  let threaded ← rule (∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p)
-    "the template of thread-local storage is incomplete, not aligned or does not start its section"
+    else return ⟨fun k => absurd k h⟩) (l.tables im).toList.attach
+  let threaded ← rule (l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.within ((l.tables im).getD ".tls" []) p.1 = true → l.Threaded x p)
+    "the template of thread-local storage is incomplete or not aligned"
   let handled ← rule (l.Handled x im) "Windows refuses an exception handler"
   let threads ← rule (l.Directed x im 9 l.threads) s!"the directory of thread-local storage is not {l.threads}"
-  let config ← rule (l.Directed x im 10 (l.options.machine.decorate "_load_config_used")) "the load configuration is not _load_config_used"
+  let config ← rule (l.Directed x im 10 l.config ∨ l.unconfigured = true ∧ (x.view.directory 10).1 = 0) "the load configuration is not _load_config_used"
   let ⟨all,ha⟩ ← keep l.resources
-  let resources ← rule (Link.Stocks all x.resources) "the resources are not those of the inputs"
+  let resources ← rule (l.Stocks all x.resources) "the resources are not those of the inputs"
   let present ← every (fun a : Ask => rule (∃ e ∈ x.view.exports.toList, l.Serves im e a) s!"{a.name} is not exported, or leads elsewhere") l.asked
   let asked ← every (fun e : Export => rule (l.Asked im e) s!"export {e.names} was not asked for, or leads elsewhere") x.view.exports.toList
   return ⟨headed.down,guarded.down,titled.down,entry.down,fun t a h => placed.down (t,a) (HashMap.mem_toList_iff_getElem?_eq_some.mpr h),routed.down,corrected.down,
-    once.down,⟨rows,hr,listed.down,spans.down⟩,tables.down,threaded.down,handled.down,threads.down,config.down,⟨all,ha,resources.down⟩,present.down,asked.down⟩
+    once.down,⟨rows,hr,listed.down,spans.down⟩,fun t ht => tables.down ⟨t,ht⟩ (List.mem_attach _ _),threaded.down,handled.down,threads.down,config.down,⟨all,ha,resources.down⟩,present.down,asked.down⟩
 
 end Link
 end PeLink.Meaning

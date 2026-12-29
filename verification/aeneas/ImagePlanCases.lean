@@ -39,6 +39,10 @@ def seen (r : Result (Option Std.U64 × OutSec)) : Option (Option Nat × Nat × 
   | _ => none
 
 def AppendRoom := seen (OutSec.append output 16#u64 2#u64)
-def AppendSection := seen (OutSec.append_section output ⟨8#u64,6#u64,1#u64,true⟩)
+/-- Everything from byte 5 on goes up by a multiple of 8. -/
+def InsertRoom := match (OutSec.insert {output with size := 20#u64} 5#u64 8#u64 7#u64).match with
+  | .ok (p,os) => some (p.map fun (x : Std.U64 × Std.U64) => (x.1.val,x.2.val),os.size.val,os.align.val)
+  | _ => none
+def AppendSection := seen (OutSec.append_section output {output with align := 8#u64, size := 6#u64, initialized_size := some 1#u64})
 
 end ImagePlanCases

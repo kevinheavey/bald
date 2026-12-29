@@ -126,6 +126,14 @@ def expect(work, name, passes, output, args, called="lld-link"):
     return result
 
 
+def outside(work, name, args, reason, called):
+    """Require that the claim is not about a link, for a reason with this text."""
+    result = subprocess.run([REPLAY, "app.exe", called, *args], cwd=work, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=100)
+    if result.returncode or not result.stdout.startswith("outside: ") or reason not in result.stdout:
+        ERRORS.append(f"{work.name}: {name} is not outside the claim: {result.stdout}")
+
+
 class Project:
     """A DLL and a program that uses it, in a directory of their own."""
 
@@ -556,7 +564,8 @@ ret
 .refptr.f: .quad f
 """
     for name, text in {"main": source.replace("CALL", "jmp f"), "called": source.replace("CALL", "call f"),
-                       "address": source.replace("CALL", "leaq f(%rip), %rax"), "zero": ".globl f\n.set f, 0\n"}.items():
+                       "address": source.replace("CALL", "leaq f(%rip), %rax"), "zero": ".globl f\n.set f, 0\n",
+                       "sixteen": ".globl f\n.set f, 16\n"}.items():
         (work / f"{name}.s").write_text(text)
         run(CLANG, "--target=x86_64-w64-windows-gnu", "-c", f"{name}.s", "-o", f"{name}.o", where=work)
     count = 0
@@ -575,12 +584,75 @@ ret
                 (work / "bad.exe").write_bytes(raw)
                 expect(work, f"{name} by {linker} with {change}", False, "bad.exe", args, "ld.lld")
                 count += 1
-            # A file that defines it as zero could mean a call that runs.
-            expect(work, f"{name} by {linker} with a definition", False, "app.exe", [*args, "zero.o"], "ld.lld")
+            # A file that defines it as zero could mean a call that runs. The claim is not about that.
+            outside(work, f"{name} by {linker} with a definition", [*args, "zero.o"], "f, which a file defines as zero", "ld.lld")
+            # Only zero, only calls, and only out of reach.
+            expect(work, f"{name} by {linker} with another definition", False, "app.exe", [*args, "sixteen.o"], "ld.lld")
+            expect(work, f"{name} by {linker} for a defined address", False, "app.exe", [*args[:-1], "address.o", "zero.o"], "ld.lld")
+            expect(work, f"{name} by {linker} with a definition below 2 GiB", False, "app.exe",
+                   [*args, "zero.o", "--disable-large-address-aware"], "ld.lld")
+            near = [*args, "zero.o", "--image-base", "0x10000000"]
+            near[near.index("app.exe")] = "near.exe"
+            run(link, *near, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            if "outside" in expect(work, f"{name} by {linker} with a near definition", True, "near.exe", near, "ld.lld").stdout:
+                ERRORS.append(f"{work.name}: a call by {linker} that reaches zero is outside the claim")
             # The address itself has to be right.
             expect(work, f"{name} by {linker} for an address", False, "app.exe", [*args[:-1], "address.o"], "ld.lld")
-            count += 2
+            count += 4
     return f"weak calls: {count} changes rejected"
+
+
+# Sections of tables that nothing refers to, and whether GNU ld's scripts keep them (`KEEP`).
+UNUSED = {**dict.fromkeys((".ctors", ".ctor", ".ctors.65000", ".dtors", ".dtor", ".dtors.65000", ".jcr", ".rdata_runtime_pseudo_reloc",
+                           ".gcc_except_table", ".CRT$XCU", ".CRT$XIU", ".CRT$XLB", ".CRT$XPU", ".CRT$XTU", ".tls", ".tls$x"), True),
+          ".fuzz": False, ".fuzz$b": False, ".init_array": False}
+
+
+def unused(root):
+    """Called `ld`, linkers drop the unused members of a table that the program made itself. All others have to stay."""
+    marker = (0x5CA1AB1E).to_bytes(4, "little")
+    count = 0
+    for machine, gnu, emulation, word in (("x64", "x86_64-w64-mingw32-ld", "i386pep", "long long"), ("x86", "i686-w64-mingw32-ld", "i386pe", "int")):
+        for number, (section, stays) in enumerate(UNUSED.items()):
+            work = root / f"unused-{machine}-{number}"
+            work.mkdir()
+            # The template of thread-local storage can be written to, and the others here are constant.
+            const = "" if section.startswith(".tls") else "const"
+            for name, value in ("first", 1), ("second", 0x5CA1AB1E):
+                use = f"int start(void) {{ return *({const} {word} volatile *)&first; }}" if name == "first" else ""
+                (work / f"{name}.c").write_text(f'__attribute__((used, section("{section}"))) {const} {word} {name} = {value}; {use}')
+                run(CLANG, f"--target={MACHINES[machine]}-w64-mingw32", "-O1", "-c", f"{name}.c", "-o", f"{name}.o", where=work)
+            start = ["-m", emulation, "-e", "_start" if machine == "x86" else "start", "--gc-sections"]
+            for linker, program in ("gnu", gnu), ("bald", LINKERS["bald"]), ("lean", REPLAY.with_name("PeLinkMain")):
+                if linker != "gnu":
+                    (work / linker).mkdir()
+                    called = work / linker / "ld"
+                    called.symlink_to(Path(program).resolve())
+                    program = called
+                # Without a directory there is no template, and the Lean linker says so.
+                if linker == "lean" and section.startswith(".tls"):
+                    continue
+                args = [*start, "first.o", "second.o", "-o", f"{linker}.exe"]
+                run(program, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+                # The Lean linker drops nothing.
+                if linker != "lean" and (marker in (work / f"{linker}.exe").read_bytes()) != stays:
+                    ERRORS.append(f"{linker} {machine}: {section} {'is gone' if stays else 'stays'} though nothing refers to it")
+                if section.startswith(".tls"):
+                    continue
+                # GNU ld makes constants of some of these writable, or pads them.
+                if linker != "gnu":
+                    expect(work, f"{linker} {machine}: unused {section}", True, f"{linker}.exe", args, "ld")
+                # Of this one, only code tells which parts are needed.
+                if section == ".gcc_except_table":
+                    continue
+                # The same command, but the linker never saw the second file.
+                run(program, *start, "first.o", "-o", f"{linker}-less.exe", where=work, env={**os.environ, "BALD_CACHE": "0"})
+                found = expect(work, f"{linker} {machine}: {section} left out", not stays, f"{linker}-less.exe",
+                               [*start, "first.o", "second.o", "-o", f"{linker}-less.exe"], "ld")
+                if stays and "second.o" not in found.stdout:
+                    ERRORS.append(f"{linker} {machine}: {section} left out is refused for another reason: {found.stdout}")
+                count += 1
+    return f"{count} links with unused members of tables"
 
 
 def main():
@@ -593,7 +665,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
-        jobs += [pool.submit(test, root) for test in (tables, malformed, folds, weak_calls)]
+        jobs += [pool.submit(test, root) for test in (tables, malformed, folds, weak_calls, unused)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:

@@ -560,6 +560,17 @@ def disputed (r : Resolved) (null : Bool) : List String :=
     | .fallback _ n _ => n == null
     | _ => false).map (·.name)
 
+/-- Whether symbol `row` of a file is a weak name that nothing defines. -/
+def absent (r : Resolved) (file row : Nat) : Bool := match r.files[file]? with
+  | some (.object o) => (o.symbols[row]?).any fun s => ((r.table.find? s.name).bind (·.chosen)).any (·.claim matches .fallback _ true _)
+  | _ => false
+
+/-- Whether symbol `row` of a file is a name that some file defines as the plain number zero. -/
+def zeroed (r : Resolved) (file row : Nat) : Bool :=
+  !r.absent file row && (r.definition file row).any fun d => (r.files[d.1]?).any fun
+    | .object o => (o.symbols[d.2]?).any fun s => s.location == .absolute && s.value == 0
+    | .import _ => false
+
 /-- Whether symbol `row` of a file needs a name for which there is only a null fallback. For GNU ld that is as good as none. -/
 def unmet (r : Resolved) (file row : Nat) : Bool :=
   r.weaks == .first && match r.files[file]? with

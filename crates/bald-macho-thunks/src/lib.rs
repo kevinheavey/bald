@@ -9,7 +9,7 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_name_map::NameMap;
-use bald_parallel_write::image::ImageMut;
+use bald_parallel_write::{SharedMut, image::ImageMut};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -554,11 +554,28 @@ fn direct(place: u64, target: u64) -> bool {
     (place ^ target) & 3 == 0 && reaches(place, target)
 }
 
+/// The image, for the thunks that branches write while their sections are
+/// relocated.
+#[derive(Clone, Copy)]
+pub struct Islands<'a>(SharedMut<'a, u8>);
+
+impl<'a> Islands<'a> {
+    /// # Safety
+    ///
+    /// While [`route`] may use this, no section is relocated twice at once,
+    /// and nothing else accesses the thunks of its `BranchThunks`, which lie
+    /// between the sections. Each thunk has one writer.
+    #[inline]
+    pub unsafe fn new(image: SharedMut<'a, u8>) -> Self {
+        Self(image)
+    }
+}
+
 /// The address the branch at `place` in `atom` (relocation `relocation`)
 /// to `target` goes to: the target when in reach, else its thunk. The
 /// branch that writes a thunk writes it even when it reaches the target.
 pub fn route(
-    out: &mut ImageMut<'_>,
+    image: Islands<'_>,
     out_secs: &[OutSec],
     thunks: &BranchThunks,
     (atom, relocation): (AtomId, usize),
@@ -572,7 +589,9 @@ pub fn route(
     let thunk = section.addr + slot.offset;
     if slot.writes {
         let field = usize::try_from(u64::from(section.offset) + slot.offset)?;
-        let bytes = (out.get_mut(field..field + THUNK_SIZE as usize))
+        // SAFETY: only this branch writes the thunk, as `Islands` promises.
+        let mut image = unsafe { ImageMut::from_shared(image.0) };
+        let bytes = (image.get_mut(field..field + THUNK_SIZE as usize))
             .context("an ARM64 branch thunk lies outside the image")?;
         bytes.copy_from_slice(&code(thunk, target)?);
     }
@@ -618,12 +637,9 @@ mod tests {
         assert_eq!(dependencies[0], (0, section, 8, true));
         assert_eq!(dependencies[1], (2, section, 8, false));
         let mut output = [0u8; 52];
-        route(&mut ImageMut::new(&mut output), &sections, &thunks, (atom, 0), 0x1000, 0x2000).unwrap();
+        route(islands(&mut output), &sections, &thunks, (atom, 0), 0x1000, 0x2000).unwrap();
         assert_eq!(&output[40..52], &code(0x1008, 0x2000).unwrap());
-        assert_eq!(
-            route(&mut ImageMut::new(&mut output), &sections, &thunks, (atom, 2), 0x1000, 0x2000_0000).unwrap(),
-            0x1008
-        );
+        assert_eq!(route(islands(&mut output), &sections, &thunks, (atom, 2), 0x1000, 0x2000_0000).unwrap(), 0x1008);
         assert_eq!(&output[40..52], &code(0x1008, 0x2000).unwrap());
     }
 
@@ -637,6 +653,11 @@ mod tests {
         assert_eq!(bald_aarch64_encoding::adr_immediate(word(0)), 0x2_0001);
         assert_eq!(word(1), 0x9100_0210 | (0xabc << 10));
         assert_eq!(word(2), 0xd61f_0200);
+    }
+
+    fn islands(image: &mut [u8]) -> Islands<'_> {
+        // SAFETY: nothing else uses the image.
+        unsafe { Islands::new(SharedMut::new(image)) }
     }
 
     fn routed_thunk(at: u64, target: u64) -> Result<[u8; 12]> {
@@ -657,7 +678,7 @@ mod tests {
         let mut thunks = BranchThunks::default();
         thunks.insert(atom, 0, Slot { out_sec: OutputSectionId::from_usize_unchecked(0), offset: 0, writes: true });
         let mut output = [0; 12];
-        route(&mut ImageMut::new(&mut output), &[section], &thunks, (atom, 0), at - 4, target)?;
+        route(islands(&mut output), &[section], &thunks, (atom, 0), at - 4, target)?;
         Ok(output)
     }
 

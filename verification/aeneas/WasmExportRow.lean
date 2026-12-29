@@ -1,3 +1,4 @@
+import WasmFramed
 import ParseRun
 import WasmBytes
 import WasmImageSections
@@ -10,6 +11,7 @@ set_option linter.unreachableTactic false
 open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_sections LinkBytes ParseRun
 open WasmLink.Tables (Constant expression)
 namespace WasmExportRow
+export WasmFramed (to_u32 refused)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 abbrev Global := Std.U32 × alloc.vec.Vec Std.U8
@@ -30,41 +32,6 @@ structure Holds (a : exports.Addresses) (address : Nat) (mutable : Bool) (g : Gl
   type : g.1.val = a.pointer_type.val ||| (if mutable then 256 else 0)
   init : bytes g.2.val = expression [number a.memory64 address]
   small : a.memory64 = false → address < 2^32
-
-theorem to_u32 {v : Std.U64} {r} (h : core.convert.num.TryFromU32U64.try_from v = ok r) :
-    (∃ x : Std.U32, r = .Ok x ∧ x.val = v.val) ∨ r = .Err () := by
-  obtain ⟨r',run,yes,no⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec v)
-  cases same (h.symm.trans run)
-  by_cases small : v.val ≤ Std.U32.max
-  · exact .inl (yes small)
-  · exact .inr (no (by omega))
-
-theorem refused {T E F : Type} {conv : core.convert.From F E} {e : core.result.Result Never E} {r : core.result.Result T F}
-    (h : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual T conv e = ok r) : ∃ f, r = .Err f := by
-  cases e with
-  | Ok n => cases n
-  | Err e =>
-    obtain ⟨f,_,h⟩ := bind_ok.mp h
-    exact ⟨f,(same h).symm⟩
-
-/-- `?` goes on only with a value. -/
-syntax "ask " ident " as " rcasesPat " from " ident : tactic
-macro_rules
-  | `(tactic| ask $r as $v from $run) => `(tactic|
-      (rcases $r:ident with $v:rcasesPat | _
-       rotate_left
-       focus
-         exfalso
-         obtain ⟨_,go,$run:ident⟩ := bind_ok.mp $run:ident
-         cases same go
-         first
-           | (cases refused $run:ident with | _ _ is => cases is)
-           | (obtain ⟨_,go,$run:ident⟩ := bind_ok.mp $run:ident
-              obtain ⟨_,is⟩ := refused go
-              cases is
-              cases same $run:ident)
-       obtain ⟨_,go,$run:ident⟩ := bind_ok.mp $run:ident
-       cases same go))
 
 private theorem signed_size {v : Int} (lo : -2^63 ≤ v) (hi : v < 2^63) : (CoreLink.putSigned v).size ≤ 10 := by
   rw [← LebPut.signed,bytes_size]

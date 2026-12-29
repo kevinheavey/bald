@@ -24,7 +24,7 @@ fn merged_directory_keeps_ilt_iat_and_named_entries_consistent() {
                 let ilt = get32(descriptor);
                 let iat = get32(descriptor + 16);
                 assert_eq!((ilt % width, iat % width), (0, 0));
-                assert_eq!(table.slot_off[import.symbol.as_slice()] + base, iat);
+                assert_eq!(table.iat_slots[import.symbol.as_slice()] + table.iat_off + base, iat);
                 let lookup = (ilt - base) as usize;
                 let hint_name = if width == 4 { get32(lookup) } else { Le::get_at::<u64>(&bytes, lookup) };
                 assert!(bytes[(hint_name - base) as usize + 2..].starts_with(import.name.as_slice()));
@@ -98,5 +98,5 @@ fn detached_address_tables_are_written_apart() {
     let ilt = Le::get_at::<u32>(&table, 0) as usize - 0x4000;
     assert_eq!(Le::get_at::<u32>(&table, 16), 0x3000);
     assert_eq!(&iat[..16], &table[ilt..ilt + 16]);
-    assert!(plan.slot_off.values().all(|&slot| slot < iat_size));
+    assert!(plan.iat_slots.values().all(|&slot| slot < iat_size));
 }

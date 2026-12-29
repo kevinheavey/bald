@@ -49,6 +49,12 @@ roots = ["crate::write_uleb128", "crate::write_sleb128"]
 cases = "LebCases"
 modules = { Straight = [], WireDigits = [], WireBits = [], SignedLeb = ["write_sleb128_encodes"], LinkBytes = [], LebPut = ["write_uleb128_put", "write_sleb128_put"] }
 
+[binary-read]
+roots = ["crate::leb128::read_uleb128", "crate::leb128::read_sleb128", "crate::leb128::uleb128_2_or_3"]
+cases = "WasmNumberCases"
+models = { "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))" }
+modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_uleb128_decodes"], LebSigned = ["read_sleb128_decodes"], LebShort = ["uleb128_2_or_3_agrees"], LinkBytes = [], LebReference = ["uleb_reference"], LebSignedReference = ["sleb_reference"] }
+
 [wasm-value-types]
 roots = ["crate::write_value", "crate::write_global", "crate::concrete", "crate::remap_value"]
 include = ["bald_binary_write::_"]
@@ -111,11 +117,38 @@ models = { "core.mem.maybe_uninit.MaybeUninit" = "T" }
 
 # Joining the custom sections of one name.
 [wasm-customs]
-roots = ["crate::parts::place", "crate::parts::join"]
+roots = ["crate::parts::place", "crate::parts::join", "crate::parts::places", "crate::parts::gather"]
 include = ["bald_wasm_binary::binary::Custom", "bald_wasm_binary::binary::_::named", "bald_wasm_binary::binary::_::size", "bald_wasm_binary::binary::_::push"]
+labels = true
+arbitrary = true
 cases = "WasmCustomCases"
-models = { "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "fun s => alloc.slice.Slice.to_vec corecloneCloneInst s" }
-modules = { Straight = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"] }
+modules = { Straight = [], WasmCustomNames = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"], WasmCustomGather = ["places_exact", "gather_exact", "customs_exact"] }
+
+[wasm-customs.models]
+"alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref"
+"Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "fun s => alloc.slice.Slice.to_vec corecloneCloneInst s"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+# A hash table is the list of its entries. Hashing never runs.
+"Str.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
 
 [wasm-reloc-field]
 roots = ["crate::signed", "crate::module_relative", "crate::write", "crate::store", "crate::read_leb", "crate::address", "crate::slot", "crate::Operand::decode", "crate::Operand::addend", "crate::Operand::accepts"]
@@ -142,19 +175,47 @@ include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmReplayCases"
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
-modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"], WasmWins = ["wins", "definitions_right"] }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right", "order_layout"], WasmWins = ["wins", "definitions_right"] }
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]
-roots = ["crate::_::value", "crate::_::image_fields", "crate::_::patch_data", "crate::_::in_place", "crate::_::write", "crate::_::size", "crate::_::code"]
+roots = ["crate::_::value", "crate::_::image_fields", "crate::_::mentions", "crate::_::custom_fields", "crate::_::patch", "crate::_::patch_data", "crate::_::in_place", "crate::_::write", "crate::_::size", "crate::_::code"]
 include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_", "bald_wasm_reloc_field::_", "bald_wasm_options::_", "bald_wasm_output_kind::_"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress"]
 labels = true
 arbitrary = true
-opaque = ["crate::_::offset", "crate::_::outside_tls", "crate::undefined_tls", "crate::import_by_address"]
+opaque = ["crate::_::offset", "crate::_::outside_tls", "crate::undefined_tls", "crate::import_by_address", "crate::_::body", "crate::_::section_offset", "crate::_::emitted_value", "crate::_::named_global", "crate::_::debug_fields"]
 cases = "WasmPatchCases"
 models = { "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()", "hashbrown_1.set.HashSet" = "List T", "hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)" }
-modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"], WasmCustomNames = [], WasmPatchMention = ["slot_any", "located_ok", "mentioned_ok", "mention_ok", "mentions_ok", "tombstone_ok", "patch_ok"] }
+
+# The names that options ask to export lead to roots.
+[wasm-gc-roots]
+roots = ["crate::names::export_names"]
+arbitrary = true
+cases = "WasmNamesCases"
+modules = { Straight = [], PartialLoop = [], WasmNamesCases = [], WasmNames = ["names_exact"] }
+
+# Object files. `WasmLinkParse` says in plain terms what each part reads.
+[wasm-parse]
+roots = ["crate::symbols::read_table", "bald_wasm_input_relocs::input_relocs::decode_section", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
+include = ["bald_wasm_object::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_"]
+uses = ["binary-read"]
+cases = "WasmParseCases"
+modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held"] }
+
+[wasm-parse.models]
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
+"I32.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 32))"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
+"P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once" = "fun f x => f x"
 
 # Everything that the roots of a module lead to stays.
 [wasm-gc-walk]
@@ -163,26 +224,49 @@ include = ["bald_wasm_reachability::worker::_", "bald_wasm_object::_", "bald_rag
 labels = true
 arbitrary = true
 cases = "WasmReachCases"
-modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "runs_exact"], WasmReachCases = [], WasmReachWitness = ["walked", "begun"], WasmShareWitness = ["board_contract", "shared_walk"] }
+modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "asked_exact", "runs_exact"], WasmReachCases = [], WasmReachWitness = ["walked", "begun"], WasmShareWitness = ["board_contract", "shared_walk"] }
 
 [wasm-gc-walk.models]
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
 "alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
 "alloc.collections.btree.set.BTreeSet.insert" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.insert coreallocAllocatorCloneInst corecmpOrdInst s x (); ok (old.isNone, s)"
 
+# What comes before the globals of a module.
+[wasm-image-prefix]
+roots = ["crate::emit"]
+opaque = ["crate::dylink::weak_imports", "crate::dylink::tls_exports", "crate::dylink::alignment"]
+include = ["bald_wasm_index_sections::_", "bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_tables::_", "bald_wasm_output_kind::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
+labels = true
+arbitrary = true
+cases = "WasmPrefixCases"
+modules = { Straight = [], ParseRun = [], WasmFramed = [], WasmPrefix = ["write_types_exact", "write_tables_exact", "write_memory_exact"], WasmPrefixImports = ["picked_append", "write_exact"], WasmPrefixFunctions = ["write_functions_exact", "write_tags_exact"], WasmPrefixLoader = ["describe_exact"], WasmPrefixSteps = ["loader_laid", "emit_laid", "first_early"], WasmImportSpaces = ["spaces", "function_outside", "tag_outside", "global_outside", "table_outside", "table_defined", "table_size", "tag_defined", "global_defined"] }
+[wasm-image-prefix.models]
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"core.iter.traits.iterator.Iterator.count.default" = "fun i => do let l ← alloc.vec.FromIteratorVec.iterToList IteratorInst i []; if h : l.length < 2^UScalarTy.Usize.numBits then ok (Usize.ofNatCore l.length h) else fail .panic"
+# `String::as_str` as a function.
+"P.Insts.CoreOpsFunctionFnMutTupleShared0StringShared0Str.call_mut" = "fun f s => do let t ← f s; ok (t, f)"
+"alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
+"alloc.collections.btree.set.Iter" = "List (T × Unit)"
+"alloc.collections.btree.set.BTreeSet.iter" = "fun s => ok s.entries"
+"alloc.collections.btree.set.BTreeSet.len" = "fun s => alloc.collections.btree.map.BTreeMap.len coreallocAllocatorCloneInst s"
+"alloc.collections.btree.set.BTreeSet.is_empty" = "fun s => ok s.entries.isEmpty"
+"alloc.collections.btree.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun l => ok (l.head?.map Prod.fst, l.tail)"
+"alloc.string.String.as_str" = "alloc.string.String.Insts.CoreOpsDerefDerefStr.deref"
+
 # What a theorem about the rows does not describe is arbitrary, such as the order of the exports.
 [wasm-image-sections]
-roots = ["crate::emit"]
-opaque = ["crate::export_order::_::_"]
+roots = ["crate::emit", "crate::write_data_count"]
 include = ["bald_wasm_index_sections::_", "bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_options::_::name", "bald_wasm_options::_::eq", "bald_wasm_options::_::pic", "bald_wasm_options::_::shared_memory", "bald_wasm_options::_::multithreaded", "bald_wasm_options::_::startup_tls_base", "bald_wasm_output_kind::_"]
 uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
 labels = true
 parallel = true
 arbitrary = true
 cases = "WasmExportCases"
-modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["constant_exact", "symbol_exact"], WasmExportList = ["each_exact"], WasmExportOrder = ["in_order_perm", "sort_perm"], WasmExportOwn = ["memory_exact", "table_exact", "functions_exact", "constructors_exact", "runtime_exact", "export_exact"], WasmExportAll = ["choose_exact"], WasmTail = ["write_globals_exact", "write_exports_exact", "write_start_exact"], WasmExportClaim = ["exports_refer", "exports_right"], WasmGlobalsOwn = ["of_exact", "own_exact"] }
+modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmFramed = [], WasmExportRow = ["constant_exact", "symbol_exact"], WasmExportList = ["each_exact"], WasmExportOrder = ["in_order_perm", "sort_perm"], WasmExportOwn = ["memory_exact", "table_exact", "functions_exact", "constructors_exact", "runtime_exact", "export_exact"], WasmExportAll = ["choose_exact"], WasmTail = ["write_globals_exact", "write_exports_exact", "write_start_exact", "write_data_count_exact"], WasmExportClaim = ["exports_refer", "exports_right"], WasmGlobalsOwn = ["of_exact", "own_exact"], WasmGlobalsLive = ["live_exact"], WasmGlobalsAddress = ["addresses_exact"], WasmElementSection = ["offset_exact", "count_exact", "write_exact"], WasmSectionSteps = ["emit_laid", "count_laid"], WasmTableEntries = ["entries_exact"], WasmGlobalSpace = ["make_exact", "global_placed"], WasmFileWhole = ["file_encoded"] }
 
 [wasm-image-sections.models]
+"core.result.Result.Insts.CoreIterTraitsCollectFromIteratorResult.from_iter" = "fun x => do let i ← itertraitscollectIntoIteratorIResultClause1_IntoIterInst.into_iter x; let r : List T × Option E ← loop (fun ((i, xs) : Clause1_IntoIter × List T) => do let (x, i) ← itertraitscollectIntoIteratorIResultClause1_IntoIterInst.iteratorInst.next i; match x with | none => ok (.done (xs, none)) | some (.Ok x) => ok (.cont (i, xs ++ [x])) | some (.Err e) => ok (.done (xs, some e))) (i, []); match r.2 with | some e => ok (.Err e) | none => do let v ← itertraitscollectFromIteratorInst.from_iter ⟨{ next := fun xs => ok (xs.head?, xs.tail) }, fun xs => ok xs⟩ r.1; ok (.Ok v)"
 "alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
 "alloc.string.String.as_str" = "alloc.string.String.Insts.CoreOpsDerefDerefStr.deref"
 # Neither calls the key function for a single item, and both call it for each of several.
@@ -379,6 +463,47 @@ fun lengths f => do
 "bald_ragged_table.RaggedTable.get" = "fun t i => ok ((t[i.val]?).bind fun r => if h : r.length ≤ Usize.max then some (Slice.from r h) else none)"
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h) else fail .panic | none => fail .panic"
 
+# The numbers of tables that objects define.
+[wasm-tables]
+roots = ["crate::tables::define"]
+include = ["bald_wasm_object::object::_::undefined"]
+labels = true
+arbitrary = true
+cases = "WasmTableCases"
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"] }
+
+[wasm-tables.models]
+"Usize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+# A hash table is the list of its insertions, latest first.
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
+# WasmIntern in the entry wasm-values is about this function: the place of the item with this key, or a new item at the end.
+"bald_wasm_values.numbers.intern" = """
+fun ids items key item => do
+    let known ← ids.foldr (fun (l, place) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq key l
+      if same then ok (some place) else rest) (ok none)
+    match known with
+    | some place => ok (place, ids, items)
+    | none => do
+      let place ← lift (UScalar.cast .U32 (alloc.vec.Vec.len items))
+      let x ← coreopsfunctionFnOnceT2TupleTInst.call_once item ()
+      let items ← alloc.vec.Vec.push items x
+      ok (place, (key, place) :: ids, items)"""
+
 # Addresses of data segments and of merged strings.
 [wasm-memory-layout]
 roots = ["crate::place::segments", "crate::Stack::place", "crate::_::heap_base"]
@@ -400,11 +525,15 @@ fun lengths value => do
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
 
 [wasm-resolution]
-roots = ["crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions", "crate::comdat::select_comdats"]
-include = ["bald_wasm_object::object::_"]
+uses = ["wasm-load-order"]
+roots = ["crate::link::resolve", "crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions", "crate::comdat::select_comdats", "crate::comdat::reselect_comdats", "crate::reorder::replay_definitions", "crate::reorder::first_definitions", "crate::reorder::activate", "crate::reorder::positions", "crate::reorder::permute", "crate::rows::record"]
+include = ["bald_wasm_object::object::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmWinnerCases"
-modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right"] }
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right", "regroups_right"], WasmPermute = ["permute_exact", "positions_exact"], WasmActive = ["activate_exact"], WasmReorder = ["follows"], WasmRows = ["rows_exact"], WasmFirsts = ["firsts_right"], WasmChosen = ["discarded_is", "resolve_exact", "rows_right", "arranged", "chosen_right", "nobody_right", "active_right"] }
+[wasm-resolution.models]
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.HashMap.Insts.CoreDefaultDefault.default" = "ok []"
 
 # Where the bodies of functions go. What a body is stays open until WasmCodePlaced: the patcher is any type with these functions.
 [wasm-image-code]
@@ -442,4 +571,68 @@ parallel = true
 opaque = ["bald_wasm_segments::segments::Names"]
 models = { "alloc.vec.Vec.as_slice" = "fun v => ok v.deref", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "WasmSegmentCases"
-modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["pooled_placed", "alone_placed"] }
+modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["holds_row", "pooled_placed", "alone_placed"] }
+
+# A table of strings in which one that ends another shares its bytes. `bald_wasm_strings::merge` puts data and debug strings there.
+[string-tail]
+roots = ["crate::lay_out"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "EndShareCases"
+modules = { Straight = [], ParLaws = [], RangeSteps = [], WasmRun = [], CollectRuns = [], EndShareLines = [], EndShareWrite = ["fill_ok"], EndSharePack = ["pack_ok"], EndShareOrder = [], EndShareTable = ["lay_out_ok", "lay_out_wide"] }
+[string-tail.models]
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.Insts.CoreCloneClone.clone" = "fun x => ok x"
+"core.mem.maybe_uninit.MaybeUninit.new" = "fun v => ok (some v)"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
+"core.mem.maybe_uninit.SliceMaybeUninit.write_copy_of_slice" = "fun s src => if h : src.val.length = s.val.length then ok (src, fun out => .from (out.val.map some) (by simp)) else fail .panic"
+"core.ops.range.RangeTo.Insts.CoreOpsRangeOneSidedRange.bound" = "fun r => ok (.End, r.end)"
+"core.slice.Slice.split_off_mut" = "fun s r => do let (kind, n) ← opsrangeOneSidedRangeRUsizeInst.bound r; let cut := match kind with | .EndInclusive => n.val + 1 | _ => n.val; let front : Slice T := Slice.from (s.val.take cut) (by rw [List.length_take]; exact (Nat.min_le_right _ _).trans s.property); let rear : Slice T := Slice.from (s.val.drop cut) (by rw [List.length_drop]; exact (Nat.sub_le _ _).trans s.property); let join := fun (a b : Slice T) => if h : (a.val ++ b.val).length ≤ Usize.max then Slice.from (a.val ++ b.val) h else s; if cut ≤ s.val.length then (match kind with | .StartInclusive => ok (some rear, front, fun f p => join f (p.getD rear)) | _ => ok (some front, rear, fun r p => join (p.getD front) r)) else ok (none, s, fun s _ => s)"
+"core.slice.Slice.sort_unstable_by" = "fun s f => bald_par.sort.unstable (fun a b => do let (o, _) ← opsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"bald_parallel_write.UninitVec" = "Slice (Option T)"
+"bald_parallel_write.UninitVec.new" = "fun n => ok (.from (List.replicate n.val none) (by simp; scalar_tac))"
+"bald_parallel_write.UninitVec.slots_mut" = "fun v => ok (v, id)"
+"bald_parallel_write.UninitVec.assume_init" = "fun v => if v.val.all (·.isSome) then ok ⟨.from (v.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) v.property)⟩ else fail .undef"
+# The writer says which item each slot holds in the end, so a write returns only if no other one replaces it.
+"bald_parallel_write.SharedInit" = "Std.Usize → T → Bool"
+"bald_parallel_write.SharedInit.write" = "fun last slot x => if last slot x then ok () else fail .undef"
+
+# The pools of strings. `lay_out` is any function here, and the proof of `string-tail` says what it does.
+[wasm-strings]
+roots = ["crate::merge::merge", "crate::strings::_::merge", "crate::strings::_::address"]
+uses = ["string-tail"]
+opaque = ["crate::strings::PieceIndex", "crate::strings::_::new", "crate::strings::_::insert", "crate::strings::_::get"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "MergeStringCases"
+modules = { Straight = [], ParLaws = [], WasmRun = [], CollectRuns = [], MergeStringParts = ["find_ok", "number_ok"], MergeStringAll = ["merge_ok"], MergeStringPools = ["pools_ok", "address_ok"] }
+[wasm-strings.models]
+"alloc.collections.btree.map.IntoIter" = "List (K × V)"
+"alloc.collections.btree.map.BTreeMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok m.entries"
+"alloc.collections.btree.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun l => ok (l.head?, l.tail)"
+"bald_binary_read.nul_strings.NulStrings" = "Slice Std.U8"
+"bald_binary_read.nul_strings.NulStrings.bytes" = "fun s => ok s"
+"bald_binary_read.nul_strings.NulStrings.new" = "fun s => ok (if s.val.getLast? = some 0#u8 then some s else none)"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"alloc.vec.Vec.as_slice" = "fun v => ok v.deref"
+"bald_input_name.find_nul" = "fun s => ok ((s.val.findIdx? (· = 0#u8)).map fun i => Usize.ofNatCore (min i Std.Usize.max) (by scalar_tac))"
+"hashbrown_1.table.HashTable" = "List T"
+"hashbrown_1.table.HashTableTGlobal.new" = "ok []"
+"hashbrown_1.table.VacantEntry" = "List T"
+"hashbrown_1.table.OccupiedEntry" = "List T × T × List T"
+"hashbrown_1.table.HashTable.entry" = """
+fun table _ same _ => do
+    let found ← split [] table same
+    match found with
+    | some e => ok (.Occupied e, fun | .Occupied (l, x, r) => l ++ x :: r | .Vacant t => t)
+    | none => ok (.Vacant table, fun | .Occupied (l, x, r) => l ++ x :: r | .Vacant t => t)
+where
+  split (before : List T) : List T → T2 → Result (Option (List T × T × List T))
+  | [], _ => ok none
+  | x :: rest, same => do
+    let (hit, same) ← coreopsfunctionFnMutT2TupleShared0TBoolInst.call_mut same x
+    if hit then ok (some (before, x, rest)) else split (before ++ [x]) rest same"""
+"hashbrown_1.table.Entry.or_insert" = "fun e x => match e with | .Occupied o => ok (o, .Occupied) | .Vacant t => ok ((t, x, []), .Occupied)"
+"hashbrown_1.table.OccupiedEntry.get" = "fun (_, x, _) => ok x"

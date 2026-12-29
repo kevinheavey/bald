@@ -7,7 +7,7 @@ open bald_pe_export_merge.bald_pe_export_request (ExportRequest AssignedExport)
 open std.collections.hash.map (HashMap)
 open PartialLoop (bound returns pushed next_element)
 open ParseRun (same branched)
-open ChosenRequest ChosenMaps ChosenMerge ChosenOrder
+open ChosenRequest ChosenMaps ChosenMerge ChosenOrder Comparisons
 namespace ChosenNumbers
 set_option linter.unusedSimpArgs false
 -- Each overflow mode leaves the other's steps unused.
@@ -175,8 +175,8 @@ theorem numbers_ok {m : HashMap Name ExportRequest} {gnu out} (ran : assign_ordi
         intro a b
         obtain ⟨s,ts,is⟩ := table_name a
         obtain ⟨t,tt,it⟩ := table_name b
-        obtain ⟨o,run,less,eq⟩ := ((Follows.shared (one := bstr.bstr.BStr.Insts.CoreCmpOrd) text_order).pair
-          (Follows.shared (one := bstr.bstring.BString.Insts.CoreCmpOrd) name_order)) (s,a.name) (t,b.name)
+        obtain ⟨o,run,less,eq⟩ := ((shared (one := bstr.bstr.BStr.Insts.CoreCmpOrd) text_order).pair
+          (shared (one := bstr.bstring.BString.Insts.CoreCmpOrd) name_order)) (s,a.name) (t,b.name)
         refine ⟨o,?_,by simpa [is,it] using less,by simpa [is,it] using eq⟩
         simp [assign_ordinals.closure_1.Insts.CoreOpsFunctionFnMutPairShared0ExportRequestShared1ExportRequestOrdering.call_mut,ts,tt,run]
       exact (follows.sorted order).1

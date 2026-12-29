@@ -1,7 +1,7 @@
+use crate::meet::{Learned, Meeting};
 use anyhow::Result;
 use bald_wasm_archive::archive::Lazy;
 use bald_wasm_archive::archive::pending::{Pending, scoped};
-use bald_wasm_archive_lto::order::{extract_as_wasm_ld, replay_definitions};
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_got_module::GotModule;
 use bald_wasm_inputs::inputs::{ArchivePool, PARSE_MIN_BYTES};
@@ -10,8 +10,10 @@ use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_parse::parse;
 use bald_wasm_reports::reports;
-use bald_wasm_resolution::comdat::select_comdats;
-use bald_wasm_resolution::winner::{keep_first_definitions, record_definition};
+use bald_wasm_resolution::comdat::{reselect_comdats, select_comdats};
+use bald_wasm_resolution::reorder::{self, activate, permute, positions, record_suspensions, replay_definitions};
+use bald_wasm_resolution::rows::record;
+use bald_wasm_resolution::winner::keep_first_definitions;
 use bald_wasm_select::select::{definitions, rules};
 use bald_wasm_wrap::wrap;
 use hashbrown::{HashMap, HashSet};
@@ -112,19 +114,12 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
         && lto.input_count() == 0
         && lazy.iter().all(|member| member.is_native()))
     .then(|| Vec::with_capacity(names.symbol_count()));
-    let mut duplicate_definitions = false;
-    let mut ordered_exports = opts.export_all
-        || opts.export_dynamic
-        || opts.shared()
-        || !opts.exports.is_empty()
-        || !opts.export_if_defined.is_empty();
-    let mut lazy_symbol_order = false;
-    let mut referenced = Vec::new();
+    let exports = !opts.exports.is_empty() || !opts.export_if_defined.is_empty();
+    let ordered_exports = opts.export_all || opts.export_dynamic || opts.shared() || exports;
+    let mut learned = Learned { ordered_exports, ..Learned::default() };
     let mut waiting_stubs = bald_wasm_archive_lto::stubs::Waiting::new(&stubs);
-    let (mut weak_stubs, mut stub_requests) = (HashSet::new(), Vec::new());
+    let mut stub_requests = Vec::new();
     let record_lazy_data = !lazy.is_empty() && opts.import_dynamic() && !opts.pic();
-    let mut weak_data = Vec::new();
-    let mut ctors_used = false;
     let mut dtors_checked = false;
     // Before code generation, definitions only accumulate: keep the unresolved
     // frontier instead of rebuilding it from every reference after each member,
@@ -205,74 +200,26 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
             }
             for (i, o) in objects.iter().enumerate().skip(processed).filter(|(i, _)| active[*i]) {
                 bald_wasm_archive_lto::stubs::inherit(&mut stubs, &mut waiting_stubs, o);
-                let mut provider_ids = preinterned.as_ref().filter(|p| p.object == i).map(|p| p.ids.iter().copied());
-                let mut file_ids = symbol_ids.start(i);
-                for (si, s) in o.symbols.iter().enumerate() {
-                    ctors_used |= !s.local() && s.name == "__wasm_call_ctors";
-                    if s.undefined() && s.weak() && stubs.contains_key(s.name) {
-                        let id = names.intern(s.name);
-                        weak_stubs.insert(id);
-                        waiting_stubs.note([id]);
-                    }
-                    if s.undefined() && s.weak() {
-                        let id = names.intern(s.name);
-                        let hidden_function = s.kind == 0 && s.flags & 4 != 0 && !lazy.is_empty();
-                        if record_lazy_data && s.kind == 1 || hidden_function {
-                            weak_data.push((id, s.name));
-                        }
-                        file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, false).with_weak(true));
-                    }
-                    if s.undefined() && !s.weak() {
-                        let id = names.intern(s.name);
-                        file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, false));
-                        if native.reference(id)? {
-                            referenced.push(id);
-                        }
-                    } else if !s.undefined() && !s.local() && s.kind != 3 {
-                        // Parse-order replay can make a currently discarded
-                        // COMDAT prevail. Retain its definition in the replay
-                        // catalog without letting it satisfy today's demands.
-                        let symbol = |id| {
-                            let symbol = bald_wasm_load_symbols::Symbol::new(id, si, true);
-                            symbol.with_weak(s.weak()).with_grouped(o.grouped(s))
-                        };
-                        if o.discarded(s) {
-                            let id = names.intern_input(s.name);
-                            file_ids.push(symbol(id));
-                            continue;
-                        }
-                        let id = if let Some(provider_ids) = &mut provider_ids {
-                            let id = provider_ids
-                                .next()
-                                .ok_or_else(|| anyhow::anyhow!("archive provider list is incomplete"))?;
-                            file_ids.push(symbol(id));
-                            if retained_definitions.is_none() {
-                                continue;
-                            }
-                            id
-                        } else {
-                            let id = names.intern_input(s.name);
-                            ordered_exports |= s.flags & 0x20 != 0;
-                            // An unextracted lazy name keeps its insertion
-                            // position when this later native file defines it.
-                            if !lazy_symbol_order && i < eager && id < lazy_names {
-                                lazy_symbol_order = extraction
-                                    .first_unselected_provider(&id)
-                                    .is_some_and(|member| lazy_positions[member] <= i);
-                            }
-                            file_ids.push(symbol(id));
-                            native.add_definitions([id])?;
-                            needed.remove(&id);
-                            id
-                        };
-                        if let Some(slots) = &mut retained_definitions {
-                            duplicate_definitions |= slots.get(id).is_some_and(Option::is_some);
-                            if record_definition(slots, id, &objects, rules(opts, &lto), (i, si)).is_none() {
-                                retained_definitions = None;
-                            }
-                        }
-                    }
-                }
+                let provided = preinterned.as_ref().filter(|p| p.object == i).map(|p| p.ids.iter());
+                let mut meeting = Meeting {
+                    objects: &objects,
+                    object: i,
+                    names: &mut names,
+                    native: &mut native,
+                    needed: &mut needed,
+                    stubs: &stubs,
+                    waiting_stubs: &mut waiting_stubs,
+                    record_lazy_data,
+                    lazy_names,
+                    eager,
+                    extraction: &extraction,
+                    lazy_positions: &lazy_positions,
+                    provided,
+                    slots: &mut retained_definitions,
+                    learned: &mut learned,
+                    rules: rules(opts, &lto),
+                };
+                record(&mut symbol_ids, &objects, i, &mut meeting)?;
             }
             processed = objects.len();
             preinterned = None;
@@ -287,25 +234,26 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 let bitcode = lto.new_references(&mut names, &mut needed)?;
                 let fresh: Vec<_> = roots[roots_cursor..].iter().map(|n| names.intern(n)).collect();
                 roots_cursor = roots.len();
-                for &id in bitcode.iter().chain(&referenced[referenced_cursor..]).chain(&fresh) {
+                for &id in bitcode.iter().chain(&learned.referenced[referenced_cursor..]).chain(&fresh) {
                     let defined = lto.dirty() && lto.has_extraction_definition(id);
                     if !defined && unresolved(id, &names) && needed.insert(id) {
                         queue.push(&extraction, id);
                     }
                 }
-                waiting_stubs
-                    .note(bitcode.into_iter().chain(referenced[referenced_cursor..].iter().copied()).chain(fresh));
-                referenced_cursor = referenced.len();
+                waiting_stubs.note(
+                    bitcode.into_iter().chain(learned.referenced[referenced_cursor..].iter().copied()).chain(fresh),
+                );
+                referenced_cursor = learned.referenced.len();
             } else {
                 waiting_stubs.rescan();
                 if incremental_needed {
-                    needed.extend(referenced[referenced_cursor..].iter().copied());
-                    referenced_cursor = referenced.len();
+                    needed.extend(learned.referenced[referenced_cursor..].iter().copied());
+                    referenced_cursor = learned.referenced.len();
                     needed.extend(roots[roots_cursor..].iter().map(|n| names.intern(n)));
                     roots_cursor = roots.len();
                 } else {
                     needed.clear();
-                    needed.extend(referenced.iter().copied());
+                    needed.extend(learned.referenced.iter().copied());
                     needed.extend(roots.iter().chain(&opts.undefined).map(|n| names.intern(n)));
                     needed.extend(optional_roots.iter().copied());
                 }
@@ -324,7 +272,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
             bald_wasm_archive_lto::stubs::activate(
                 (&mut stubs, &mut waiting_stubs),
                 wraps.names(),
-                (&weak_stubs, &lto, &shared_definitions),
+                (&learned.weak_stubs, &lto, &shared_definitions),
                 (&mut roots, &mut stub_requests),
                 &mut names,
                 &native,
@@ -405,7 +353,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 reports::record(opts, &mut report_order, index, selected_for[index]);
             } else if !dtors_checked {
                 dtors_checked = true;
-                if opts.command_dtors(ctors_used || lto.has_symbol("__wasm_call_ctors"))
+                if opts.command_dtors(learned.ctors_used || lto.has_symbol("__wasm_call_ctors"))
                     && names.find("__wasm_call_dtors").is_some()
                 {
                     roots.push("__wasm_call_dtors".into());
@@ -446,6 +394,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     selected_for: &selected_for,
                     shared: (&shared_definitions, &library_inputs),
                     runtime_roots: &runtime.selected_roots,
+                    complete: lto.input_count() == 0 && stubs.is_empty() && !opts.relocatable(),
                     wrapped: wraps.names(),
                     variants: &variants,
                     met: &met,
@@ -468,7 +417,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     // replay could not reach from pre-LTO references.
                     let parsed_order = bald_wasm_archive_lto::order::parse_ranks(&objects, &lto, &order.file_parse);
                     let unreached = order.unreached;
-                    extract_as_wasm_ld(&mut active, &member_objects, &unreached);
+                    activate(&mut active, &member_objects, &unreached);
                     extraction_rows.retain(|(member, _)| !unreached.contains(member));
                     if member_bitcode.return_unreached(&unreached, &mut lazy, &mut lto, |member| {
                         extraction.deselect(member);
@@ -497,7 +446,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                             lto: &mut lto,
                             names: &mut names,
                             native: &mut native,
-                            referenced: &mut referenced,
+                            referenced: &mut learned.referenced,
                             processed: &mut processed,
                             comdats: &mut comdats,
                             extraction: &extraction,
@@ -527,7 +476,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 // when a referenced name defined here is also lazy.
                 let contested = || {
                     lto.input_count() > 0
-                        || (referenced.iter()).any(|&id| {
+                        || (learned.referenced.iter()).any(|&id| {
                             (native.is_defined(id) || shared_definitions.contains_key(names.get(id)))
                                 && extraction.first_unselected_provider(&id).is_some()
                         })
@@ -544,7 +493,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 };
                 if (!shared_definitions.is_empty()
                     || member_objects.iter().any(Option::is_some)
-                    || (ordered_exports && lazy_symbol_order)
+                    || (learned.ordered_exports && learned.lazy_symbol_order)
                     || contested()
                     || !opts.trace_symbols.is_empty()
                     || lazy_constraints())
@@ -567,7 +516,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     && replay_definitions(
                         slots,
                         &order,
-                        duplicate_definitions || rebound,
+                        learned.duplicate_definitions || rebound,
                         &symbol_ids,
                         &objects,
                         &active,
@@ -586,7 +535,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     extraction_rows.retain(|(member, _)| !unreached.contains(member));
                     retained_definitions = None;
                 }
-                let mut lazy_data: HashSet<_> = weak_data
+                let mut lazy_data: HashSet<_> = (learned.weak_data)
                     .iter()
                     .filter(|(id, _)| extraction.first_unselected_provider(id).is_some())
                     .map(|&(_, name)| name)
@@ -722,6 +671,8 @@ struct Sources<'x, 'a> {
     selected_for: &'x [Option<usize>],
     shared: Shared<'x>,
     runtime_roots: &'x [usize],
+    /// See bald_wasm_load_order_types::Input::complete.
+    complete: bool,
     wrapped: &'x [String],
     variants: &'x [bald_wasm_signature_variants::Variant],
     /// See bald_wasm_load_order_types::Input::met; empty unless LTO is about to run.
@@ -736,25 +687,7 @@ fn replay(
     generated: &[usize],
     mut spelled: Option<&mut Vec<String>>,
 ) -> bald_wasm_load_order_types::Order {
-    let &Sources {
-        opts,
-        names,
-        eager,
-        positions,
-        definitions,
-        providers,
-        members,
-        symbols,
-        bitcode_positions,
-        bitcode_members,
-        selected_for,
-        shared,
-        runtime_roots,
-        wrapped,
-        variants,
-        met,
-        met_names,
-    } = sources;
+    let &Sources { opts, names, symbols, shared, .. } = sources;
     // Replay post-input roots before wrapping, in wasm-ld order.
     let ctors = "__wasm_call_ctors";
     let exports =
@@ -770,13 +703,13 @@ fn replay(
         }
     }
     let wrapped: Vec<_> =
-        wrapped.iter().flat_map(|name| [format!("__real_{name}"), format!("__wrap_{name}")]).collect();
+        sources.wrapped.iter().flat_map(|name| [format!("__real_{name}"), format!("__wrap_{name}")]).collect();
     roots.extend(wrapped.iter().map(String::as_str));
     let mut roots: Vec<_> = roots.into_iter().filter_map(|name| names.find(name)).collect();
     // Speculative runtime IR is loaded before codegen discovers references.
     // Replay those roots here so all definitions in their selected members
     // precede generated references to sibling libcalls.
-    roots.extend_from_slice(runtime_roots);
+    roots.extend_from_slice(sources.runtime_roots);
     // Bitcode symbols in libLTO's order; names nothing else spells cannot
     // extract a member. `spelled` collects bitcode definitions of such names,
     // given IDs after the interned ones, when asked.
@@ -808,24 +741,25 @@ fn replay(
         .collect();
     load_order::order(&bald_wasm_load_order_types::Input {
         trace: opts.input_trace.is_some() || opts.why_extract.is_some(),
-        eager,
-        positions,
-        definitions,
-        provider: &|id| providers.first_provider(id),
-        members,
+        eager: sources.eager,
+        positions: sources.positions,
+        definitions: sources.definitions,
+        provider: &|id| sources.providers.first_provider(id),
+        members: sources.members,
         symbols,
         bitcode: &bitcode,
-        bitcode_positions,
-        bitcode_members,
-        selected_for,
+        bitcode_positions: sources.bitcode_positions,
+        bitcode_members: sources.bitcode_members,
+        selected_for: sources.selected_for,
         roots: &roots,
+        complete: sources.complete,
         generated,
         active,
         names: names.symbol_count() + spelled.map_or(0, |spelled| spelled.len()),
         libraries: &libraries,
-        variants,
-        met,
-        met_names,
+        variants: sources.variants,
+        met: sources.met,
+        met_names: sources.met_names,
     })
 }
 /// For each name that wasm-ld meets defined more than once, a bitcode file
@@ -911,21 +845,18 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     *report_order = order.extractions;
     // Bitcode is compiled by now, its generated objects defining its names.
     *unreached = (order.unreached.into_iter()).filter(|&member| members[member].is_some()).collect();
-    extract_as_wasm_ld(active, members, unreached);
+    activate(active, members, unreached);
     *suspensions = order.suspensions;
     *bitcode_met = (order.bitcode_met, order.bitcode_suspensions);
-    *first_definitions = symbols.first_definitions(&order.first_definitions);
+    *first_definitions = reorder::first_definitions(symbols, &order.first_definitions);
     // Parse starts can differ even when all objects finish in input order.
     let rebound = (!unreached.is_empty() || !order.parse.comdats().is_sorted())
-        && bald_wasm_select::select::reselect_comdats(objects, active, &order.parse);
+        && reselect_comdats(objects, active, order.parse.comdats(), &mut HashSet::new());
     if order.list.layout().is_sorted() {
         record_suspensions(objects, suspensions);
         return rebound.then(|| (order.list.into_layout(), true));
     }
-    let mut position = vec![0; objects.len()];
-    for (index, &object) in order.list.layout().iter().enumerate() {
-        position[object] = index;
-    }
+    let position = positions(order.list.layout());
     for (object, _) in first_definitions.iter_mut() {
         *object = position[*object];
     }
@@ -935,30 +866,10 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     for (object, _) in bitcode_met.0.iter_mut().flatten().filter_map(|(_, outer)| outer.as_mut()) {
         *object = position[*object];
     }
-    // Follow each cycle of the permutation with swaps, in place.
-    let mut done = vec![false; objects.len()];
-    for start in 0..objects.len() {
-        let mut index = start;
-        while !done[index] {
-            done[index] = true;
-            let source = order.list.layout()[index];
-            if source == start {
-                break;
-            }
-            objects.swap(index, source);
-            active.swap(index, source);
-            index = source;
-        }
-    }
+    permute(objects, active, order.list.layout());
     for object in &mut lto.generated {
         *object = position[*object];
     }
     record_suspensions(objects, suspensions);
     Some((order.list.into_layout(), rebound))
-}
-fn record_suspensions(objects: &mut [Object<'_>], suspensions: &[(usize, usize, usize)]) {
-    objects.iter_mut().for_each(|object| object.suspensions.clear());
-    for &(object, trigger, done) in suspensions {
-        objects[object].suspensions.push((trigger, done));
-    }
 }

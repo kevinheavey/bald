@@ -56,7 +56,7 @@ theorem duplicate : ClashesFor inv Clash.files (raw r) := by
     rw [Clash.chosen_is,← Clash.choice_is]; rfl
   exact .twice (hands r (changedIntake r)) ((go_is _ _).symm.trans (changedOpen r))
     (by rw [DriverRouteEvidence.Witness.agreed_is]; rfl)
-    (by kernel_rfl) (by kernel_rfl) both DriverTwicePair.twice
+    (by kernel_rfl) (by kernel_rfl) both DriverTwicePair.twice.clash
 
 theorem noSelection (p : SystemLink.Meaning.Selection) :
     ¬ AsksSystemFor inv Clash.files (raw r) p := by

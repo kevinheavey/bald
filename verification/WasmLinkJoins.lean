@@ -33,6 +33,34 @@ theorem joins_arranged {l : Link} {strip : Strip} {j : Join} (h : j ∈ l.joins 
   rw [Std.HashMap.getD_empty] at this
   exact congrArg Prod.fst this
 
+/-- And there is one. -/
+theorem joins_some {l : Link} {strip : Strip} {j : Join} (h : j ∈ l.joins strip) : rowsOf j.name (l.contributions strip) ≠ [] := by
+  have go : ∀ {rows : List (Nat × Nat × String × Nat)} {s : Array String × Std.HashMap String Joining} {n},
+      n ∈ (rows.foldl gatherJoin s).1 → n ∈ s.1 ∨ rowsOf n rows ≠ [] := by
+    intro rows
+    induction rows with
+    | nil => exact fun m => .inl m
+    | cons r rows ih =>
+      obtain ⟨f, i, name, size⟩ := r
+      intro s n m
+      by_cases same : name = n
+      · right; simp [rowsOf, same]
+      · rcases ih (s := gatherJoin s (f, i, name, size)) m with m | m
+        · left
+          unfold gatherJoin at m
+          dsimp only at m
+          split at m
+          · exact m
+          · rcases Array.mem_push.mp m with m | m
+            · exact m
+            · exact absurd m.symm same
+        · right; simpa [rowsOf, same] using m
+  unfold Link.joins at h
+  obtain ⟨n, m, rfl⟩ := Array.mem_map.mp h
+  rcases go (s := (#[], {})) m with m | m
+  · simp at m
+  · exact m
+
 /-! ## The bytes -/
 
 /-- Each part at its place, with zeros before it where that is needed. -/

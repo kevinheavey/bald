@@ -7,27 +7,27 @@ open CoreLink WasmLink WasmLink.Meaning
 namespace WasmReplay
 
 /-- Symbol `i` of file `e` defines `id` for the link: no COMDAT group takes it away. -/
-structure Setting.Offered (g : Setting) (v : View) (s : Loading) (id e i : Nat) (sy : Symbol) (b : Nat) : Prop where
-  file : v.parsed[b]? = some e
+structure Setting.Offered (g : Setting) (parsed : List Nat) (groups : Std.HashMap String Nat) (id e i : Nat) (sy : Symbol) (b : Nat) : Prop where
+  file : parsed[b]? = some e
   symbol : (g.file e).symbols[i]? = some sy
   seen : isGlobal sy = true
   definition : isDefinition sy = true
   called : sy.name = g.spell id
-  kept : ∀ z ∈ groupsOf (g.file e) sy, s.groups[z]? = some b
+  kept : ∀ z ∈ groupsOf (g.file e) sy, groups[z]? = some b
 
 /-- What is known in the end of the definition of `id` that the Lean linker chose, symbol `i` of file `f`. -/
-structure Setting.Wins (g : Setting) (v : View) (s : Loading) (id f i : Nat) : Prop where
-  here : ∃ sy b, g.Offered v s id f i sy b
+structure Setting.Wins (g : Setting) (parsed listed : List Nat) (first : List (Nat × Nat)) (groups : Std.HashMap String Nat) (id f i : Nat) : Prop where
+  here : ∃ sy b, g.Offered parsed groups id f i sy b
   /-- All others are weak. If it is too, it came first, or the replay noted it. -/
-  others : ∀ e i' sy b, g.Offered v s id e i' sy b → (e,i') ≠ (f,i) → Symbol.weak sy = true ∧
-    ((∀ sy, (g.file f).symbols[i]? = some sy → Symbol.weak sy = true) → (id,f) ∈ v.first ∨ Ended v.listed f e)
-  notes : ∀ f', (id,f') ∈ v.first → (∀ sy, (g.file f).symbols[i]? = some sy → Symbol.weak sy = true) → f' = f
+  others : ∀ e i' sy b, g.Offered parsed groups id e i' sy b → (e,i') ≠ (f,i) → Symbol.weak sy = true ∧
+    ((∀ sy, (g.file f).symbols[i]? = some sy → Symbol.weak sy = true) → (id,f) ∈ first ∨ Ended listed f e)
+  notes : ∀ f', (id,f') ∈ first → (∀ sy, (g.file f).symbols[i]? = some sy → Symbol.weak sy = true) → f' = f
 
 variable {g : Setting} {late : Bool} {turn : Nat} {left : List Nat} {v : View} {s : Loading} {pool : Pool Task}
 
 /-- If any copy is strong, one that counts is. -/
 theorem Sim.strong_offer (h : Sim g late turn left v s pool) (good : g.Good) {id : Nat} (strong : g.Strong v.parsed id) :
-    ∃ e i sy b, g.Offered v s id e i sy b ∧ Symbol.weak sy = false := by
+    ∃ e i sy b, g.Offered v.parsed s.groups id e i sy b ∧ Symbol.weak sy = false := by
   obtain ⟨c,m,x,mx,xi,xd,xw⟩ := strong
   obtain ⟨b,hb⟩ := List.mem_iff_getElem?.mp m
   obtain ⟨sy,ms,x_⟩ := (good.row (h.within c m)).1 x mx
@@ -86,7 +86,7 @@ theorem forall₂_at {α β : Type} {R : α → β → Prop} {xs : List α} {ys 
     | succ k => simpa using ih (by simpa using e)
 
 theorem Sim.known_chosen (h : Sim g late turn left v s pool) {l : Link} (files : l.files = s.files) (groups : l.groups = s.groups)
-    {id e i b : Nat} {sy : Symbol} (o : g.Offered v s id e i sy b) : l.symbol? (b,i) = some sy ∧ l.offers (g.spell id) (b,i) = true := by
+    {id e i b : Nat} {sy : Symbol} (o : g.Offered v.parsed s.groups id e i sy b) : l.symbol? (b,i) = some sy ∧ l.offers (g.spell id) (b,i) = true := by
   obtain ⟨at_,defines⟩ := h.defines files groups o.file o.symbol
   refine ⟨at_,?_⟩
   have seen := o.seen
@@ -96,7 +96,7 @@ theorem Sim.known_chosen (h : Sim g late turn left v s pool) {l : Link} (files :
 /-- **The definition that the Lean linker chose wins,** from what the replay and the order of the finished files say. -/
 theorem wins (h : Sim g late turn left v s pool) (good : g.Good) (empty : v.stack = []) {l : Link} (files : l.files = s.files)
     (groups : l.groups = s.groups) (right : Chosen l) {id a i f : Nat} (lt : id < g.names) (row : (g.known s id).row = some (a,i))
-    (chosen : l.chosen[g.spell id]? = some (a,i)) (hf : v.parsed[a]? = some f) : g.Wins v s id f i := by
+    (chosen : l.chosen[g.spell id]? = some (a,i)) (hf : v.parsed[a]? = some f) : g.Wins v.parsed v.listed v.first s.groups id f i := by
   have offered := right.offered _ _ chosen
   simp only [Link.offers,Bool.and_eq_true] at offered
   obtain ⟨d,offered⟩ := offered
@@ -107,7 +107,7 @@ theorem wins (h : Sim g late turn left v s pool) (good : g.Good) (empty : v.stac
     simpa [Link.symbol?,this] using at_
   obtain ⟨_,defines⟩ := h.defines files groups hf sym_
   obtain ⟨def_,kept⟩ := defines.mp d
-  have here : g.Offered v s id f i sy a := ⟨hf,sym_,by simp [isGlobal,ok.1.2,ok.2],def_,ok.1.1,kept⟩
+  have here : g.Offered v.parsed s.groups id f i sy a := ⟨hf,sym_,by simp [isGlobal,ok.1.2,ok.2],def_,ok.1.1,kept⟩
   have weak_ : (∀ sy, (g.file f).symbols[i]? = some sy → Symbol.weak sy = true) → ¬g.Strong v.parsed id := by
     intro w strong
     obtain ⟨e,i',sy',b,o,s'⟩ := h.strong_offer good strong
@@ -162,9 +162,24 @@ theorem wins (h : Sim g late turn left v s pool) (good : g.Good) (empty : v.stac
 section
 variable {σ : Type} [bald_wasm_load_order.Foreign σ] [bald_wasm_load_order.Calls σ]
 
+/-- **What the replay tells the rest of selection,** with files by their numbers. `parsed` and `listed` are the files of the link in the order
+in which wasm-ld begins and ends them, and `first` are the names that the replay noted, each with a file. -/
+structure Setting.Found (g : Setting) (l : Link) (parsed listed : List Nat) (first : List (Nat × Nat)) : Prop where
+  files : l.files.toList = parsed.map g.file
+  once : parsed.Nodup
+  within : ∀ f ∈ parsed, f < g.w.objects
+  eager : ∀ f < g.w.eager, f ∈ parsed
+  same : listed.Perm parsed
+  /-- A group is with the first file that has it. -/
+  groups : ∀ z, l.groups[z]? = parsed.findIdx? fun f => (g.file f).comdats.any (·.name == z)
+  notes : ∀ p ∈ first, p.2 ∈ parsed
+  /-- For each name that a file defines, `Wins` says which definition it has. -/
+  wins : ∀ id a k, id < g.names → l.chosen[g.spell id]? = some (a,k) → ∃ f, parsed[a]? = some f ∧ g.Wins parsed listed first l.groups id f k
+  /-- If a name has no definition, no file defines it, or only a library's is used. -/
+  lacks : ∀ id e i sy b, l.chosen[g.spell id]? = none → g.Offered parsed l.groups id e i sy b → (l.supplied[g.spell id]?).isSome = true
+
 /-- **What Bald's replay returns determines the definition of each name.** The premises are those of `order_right`, and `l` is what the Lean
-linker selects. For each name that a file defines, `Wins` says which definition it has, from the files in the order in which they
-ended (`o.list`) and the notes in `o.first_definitions`. -/
+linker selects. -/
 theorem definitions_right {i : bald_wasm_load_order.bald_wasm_load_order_types.Input} {o : bald_wasm_load_order.bald_wasm_load_order_types.Order} {p}
     (ran : bald_wasm_load_order.load_order.order i = Aeneas.Std.Result.ok o) (native : Native i) (provides : Provides i p)
     (fresh : NewIsEmpty σ) (selected : o.unselected.val = [])
@@ -175,14 +190,37 @@ theorem definitions_right {i : bald_wasm_load_order.bald_wasm_load_order_types.I
     (shelved : shelveAll (#[],[]) inputs = .ok (pool,work))
     (run : Loading.walk.run {multiple := multiple} pool (work.reverse.flatten ++ needs.map fun i => .need i.2) = .ok (s,pool'))
     {l : Link} (files : l.files = s.files) (groups : l.groups = s.groups) (chosen : ∀ z, l.chosen[z]? = (s.names.getD z {}).row) (right : Chosen l) :
-    ∃ v : View, (∃ others, o.list.val.map (·.val) = v.listed ++ others ∧ o.parse.val.map (·.val) = v.parsed ++ others) ∧
-      o.first_definitions.val.map pair = v.first ∧ s.files.toList = v.parsed.map g.file ∧
-      ∀ id a k, id < g.names → l.chosen[g.spell id]? = some (a,k) → ∃ f, v.parsed[a]? = some f ∧ g.Wins v s id f k := by
-  obtain ⟨v,v',follows,rooted,parse,list,first,none_⟩ := order_exact ran native provides fresh
+    ∃ parsed listed others, o.list.val.map (·.val) = listed ++ others ∧ o.parse.val.map (·.val) = parsed ++ others ∧
+      g.Found l parsed listed (o.first_definitions.val.map pair) ∧
+      (i.complete = true → ∀ m, m ∈ o.unreached.val.map (·.val) ↔ ∃ f, g.w.member m = some f ∧ f ∉ parsed) := by
+  obtain ⟨v,v',follows,rooted,parse,list,first,none_,left_⟩ := order_exact ran native provides fresh
   rw [← world_,← names] at follows
-  rw [← world_] at rooted parse list
+  rw [← world_] at rooted parse list left_
   obtain ⟨sim,empty⟩ := same_order good lists placed named numbers follows rooted (by rw [← none_,selected]; rfl) shelved run
-  refine ⟨v',⟨_,list,parse⟩,first,sim.files,fun id a k lt c => ?_⟩
+  have eager_ : ∀ f < g.w.eager, f ∈ v'.parsed := fun f lt => Classical.byContradiction fun no =>
+    (each_grows Rooted.grows rooted).begun f (follows.eager f (Nat.zero_le _) lt) ((sim.fresh f (Nat.lt_of_lt_of_le lt good.eager)).mpr no)
+  refine ⟨v'.parsed,v'.listed,_,list,parse,?_,fun complete m => ?_⟩
+  rotate_left
+  · have small : ∀ f, g.w.member m = some f → m < i.members.val.length := by
+      intro f h
+      rw [world_] at h
+      cases e : i.members.val[m]? with
+      | none => simp [world,e] at h
+      | some => exact (List.getElem?_eq_some_iff.mp e).1
+    rw [left_ complete,View.left,List.mem_filter,List.mem_range]
+    constructor
+    · rintro ⟨_,h⟩
+      obtain ⟨f,hf,h⟩ := (Option.any_eq_true _ _).mp h
+      exact ⟨f,hf,(sim.fresh f (good.member m f hf).2.2).mp (of_decide_eq_true h)⟩
+    · rintro ⟨f,hf,no⟩
+      exact ⟨small f hf,(Option.any_eq_true _ _).mpr ⟨f,hf,decide_eq_true ((sim.fresh f (good.member m f hf).2.2).mpr no)⟩⟩
+  refine ⟨by rw [files]; exact sim.files,sim.once,sim.within,eager_,by simpa [empty] using sim.sorted,
+    by rw [groups]; exact sim.groups,by rw [first]; exact sim.notes,fun id a k lt c => ?_,fun id e i sy b none_ o => ?_⟩
+  rotate_left
+  · obtain ⟨at_,offers⟩ := sim.known_chosen files groups (by rw [← groups]; exact o)
+    rcases right.best _ _ _ offers at_ with ⟨c,d,some_,_⟩ | ⟨_,h⟩
+    · rw [none_] at some_; cases some_
+    · exact h
   have offered := right.offered _ _ c
   have within : a < v'.parsed.length := by
     simp only [Link.offers,Bool.and_eq_true] at offered
@@ -190,7 +228,7 @@ theorem definitions_right {i : bald_wasm_load_order.bald_wasm_load_order_types.I
     obtain ⟨_,file,_⟩ := Option.bind_eq_some_iff.mp at_
     rw [files,← Array.getElem?_toList,sim.files] at file
     simpa using (List.getElem?_eq_some_iff.mp file).1
-  exact ⟨_,List.getElem?_eq_getElem within,wins sim good empty files groups right lt ((chosen _).symm.trans c) c (List.getElem?_eq_getElem within)⟩
+  exact ⟨_,List.getElem?_eq_getElem within,by rw [first,groups]; exact wins sim good empty files groups right lt ((chosen _).symm.trans c) c (List.getElem?_eq_getElem within)⟩
 end
 
 #print axioms wins

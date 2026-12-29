@@ -131,6 +131,8 @@ def numberExports (all : Array Offered) : Result (Array Offered) := do
 structure Definition where
   /-- The name of the module, with its extension. -/
   name : Option String := none
+  /-- It says LIBRARY. -/
+  library : Bool := false
   exports : Array Offered := #[]
   base : Option Nat := none
   /-- Reserve, and perhaps commit. -/
@@ -202,15 +204,21 @@ private def offers (d : Definition) : Nat → List String → Result (Definition
         let (e,rest) ← attributes (.of (named (bare name)) symbol) (rest.length+1) rest
         offers { d with exports := addExport d.exports (← e.check) } fuel rest
 
+/-- As in C, but for the prefix `0X`, which GNU ld does not read. -/
 private def number (s : String) : Result Nat :=
   let digits := fun (b : Nat) (cs : List Char) => cs.foldlM (init := 0) fun n c =>
     let d := if c.isDigit then c.toNat-48 else if 'a' ≤ c && c ≤ 'f' then c.toNat-87 else if 'A' ≤ c && c ≤ 'F' then c.toNat-55 else b
     if d < b then some (n*b+d) else none
   let read := match s.toList with
-    | '0'::'x'::c::cs | '0'::'X'::c::cs => digits 16 (c::cs)
+    | '0'::'x'::c::cs => digits 16 (c::cs)
+    | '0'::c::cs => digits 8 (c::cs)
     | [] => none
     | cs => digits 10 cs
   match read with
+  | some n => .ok n
+  | none => .error s!"invalid number {s}"
+
+private def decimal (s : String) : Result Nat := match s.toNat? with
   | some n => .ok n
   | none => .error s!"invalid number {s}"
 
@@ -235,15 +243,17 @@ private def statements (d : Definition) : Nat → List String → Result Definit
       statements { d with stack := some n } fuel ws
     | "VERSION"::v::ws => do
       let version ← match v.splitOn "." with
-        | [a] => do pure (← number a,0)
-        | [a,b] => do pure (← number a,← number b)
+        | [a] => do pure (← decimal a,0)
+        | [a,b] => do pure (← decimal a,← decimal b)
         | _ => throw s!"invalid version {v}"
       statements { d with version := some version } fuel ws
     | kind::ws =>
       if kind != "LIBRARY" && kind != "NAME" then .error s!"unsupported statement {kind}" else do
+        if ws.head? == some "BASE" then throw s!"{kind} needs a name before BASE"
+        let d := {d with library := kind == "LIBRARY"}
         let (d,ws) := match ws with
           | name::rest =>
-            if !isWord name || keywords.contains name || name == "BASE" then (d,ws) else
+            if !isWord name || keywords.contains name then (d,ws) else
               let name := named (bare name)
               ({ d with name := some (if name.contains '.' then name else name ++ if kind == "NAME" then ".exe" else ".dll") },rest)
           | [] => (d,ws)

@@ -2,7 +2,9 @@ import MachoRelocWords
 
 /-! What it means that Bald's lookups give what the reference's `Context` says,
 and that Bald leaves a section as the reference does. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 open MachoLink.Reloc (Context Site Resolved Home Reach Rule Form Aim Output)
 namespace MachoRelocNames
 open MachoRelocBytes

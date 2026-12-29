@@ -204,6 +204,9 @@ pub fn relocate(
             demangle,
             overflows: &overflows,
             thunks,
+            // SAFETY: each section is one job below. No placement holds the
+            // thunks, and the hints of the atoms leave them alone.
+            islands: unsafe { bald_macho_thunks::Islands::new(view) },
             known: known.as_ref(),
             thread_local: &thread_local,
         };
@@ -253,13 +256,13 @@ pub fn relocate(
             // Applying an atom's relocations costs less than proving and
             // replaying a retained result.
             output.copy_from_slice(bytes);
-            // SAFETY: only branch thunks and interworking veneers go through
-            // this handle. No placement holds them, and each has one writer.
-            let mut image = unsafe { ImageMut::from_shared(view) };
             match arch {
-                Arch::Arm64 => apply_relocs_arm64(output, &mut image, &context, object_index, section_index, placement),
+                Arch::Arm64 => apply_relocs_arm64(output, &context, object_index, section_index, placement),
                 Arch::X86_64 => apply_relocs_x86_64(output, &context, object_index, section_index, placement),
                 Arch::Arm => {
+                    // SAFETY: only interworking veneers go through this
+                    // handle. No placement holds them, and each has one writer.
+                    let mut image = unsafe { ImageMut::from_shared(view) };
                     bald_macho_reloc::arm::apply(output, &mut image, &context, object_index, section_index, placement)
                 }
             }

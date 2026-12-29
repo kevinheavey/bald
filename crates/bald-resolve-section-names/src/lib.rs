@@ -1,6 +1,6 @@
 //! Input section names that pending encapsulation symbols may select.
 
-use bald_elf_types::SHF_ALLOC;
+use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE};
 use bald_input_types::{FileRef, ObjectFile};
 use bald_parallel_write::prefetch_read;
 use bald_resolve_types::start_stop_target;
@@ -21,8 +21,9 @@ pub fn present<'link>(
     par: &bald_par::Par,
     files: &[FileRef<'link>],
     requested: &[&'link [u8]],
+    relocatable: bool,
 ) -> FxHashSet<&'link [u8]> {
-    present_in(par, files, requested, None)
+    present_in(par, files, requested, None, relocatable)
 }
 
 /// Encapsulation bounds follow output names after user-script placement.
@@ -31,6 +32,7 @@ pub fn present_in<'link>(
     files: &[FileRef<'link>],
     requested: &[&'link [u8]],
     script: Option<&bald_script_sections::Sections>,
+    relocatable: bool,
 ) -> FxHashSet<&'link [u8]> {
     let mut names = requested.to_vec();
     names.retain(|name| name.first().is_some_and(identifier_prefix));
@@ -40,17 +42,17 @@ pub fn present_in<'link>(
         return FxHashSet::default();
     }
     let lengths = lengths(&names);
-    present_par(par, files, names, (lengths, script))
+    present_par(par, files, names, (lengths, script, relocatable))
 }
 
 fn present_par<'link>(
     par: &bald_par::Par,
     files: &[FileRef<'link>],
     names: Vec<&'link [u8]>,
-    (lengths, script): (u64, Option<&bald_script_sections::Sections>),
+    (lengths, script, relocatable): (u64, Option<&bald_script_sections::Sections>, bool),
 ) -> FxHashSet<&'link [u8]> {
     if names.len() > 64 {
-        let mut found = allocated(par, files, lengths, script);
+        let mut found = allocated(par, files, lengths, script, relocatable);
         found.retain(|name| names.binary_search(name).is_ok());
         return found;
     }
@@ -76,7 +78,7 @@ fn present_par<'link>(
         if possible == 0 {
             return Ok(());
         }
-        let seen = scan(candidates(object, lengths, script), &names, possible);
+        let seen = scan(candidates(object, lengths, script, relocatable), &names, possible);
         if seen != 0 && found.fetch_or(seen, Ordering::Relaxed) | seen == all { Err(()) } else { Ok(()) }
     });
     let bits = found.into_inner();
@@ -111,13 +113,14 @@ fn allocated<'link>(
     files: &[FileRef<'link>],
     lengths: u64,
     script: Option<&bald_script_sections::Sections>,
+    relocatable: bool,
 ) -> FxHashSet<&'link [u8]> {
     let per_file: Vec<Vec<&'link [u8]>> = par
         .iter(files)
         .map(|object| {
             let mut names = Vec::new();
             let mut recent = NameSlices::default();
-            for name in candidates(object, lengths, script) {
+            for name in candidates(object, lengths, script, relocatable) {
                 recent.push(name, &mut names);
             }
             names
@@ -130,6 +133,7 @@ fn candidates<'a, 'link: 'a>(
     object: &'a ObjectFile<'link>,
     lengths: u64,
     script: Option<&'a bald_script_sections::Sections>,
+    relocatable: bool,
 ) -> impl Iterator<Item = &'link [u8]> + 'a {
     let candidate = move |index: usize| {
         let header = object.sections.get(index)?;
@@ -155,7 +159,11 @@ fn candidates<'a, 'link: 'a>(
             return None;
         }
         let header = &object.sections[index];
-        if !object.shstrtab.get(header.sh_name as usize).is_some_and(identifier_prefix) {
+        // An excluded section has no output, so nothing defines its bounds.
+        // `-r` keeps it.
+        if !relocatable && header.sh_flags & SHF_EXCLUDE != 0
+            || !object.shstrtab.get(header.sh_name as usize).is_some_and(identifier_prefix)
+        {
             return None;
         }
         let name = object.section_name(header);
@@ -175,7 +183,7 @@ pub fn dso_markers<'link>(par: &bald_par::Par, files: &[FileRef<'link>], names: 
         names.iter().filter_map(|&name| Some((name, start_stop_target(name)?))).collect();
     if !markers.is_empty() {
         let requested: Vec<_> = markers.iter().map(|(_, section)| *section).collect();
-        let names = present(par, files, &requested);
+        let names = present(par, files, &requested, false);
         markers.retain(|(_, section)| names.contains(section));
     }
     markers.into_iter().map(|(name, _)| name).collect()

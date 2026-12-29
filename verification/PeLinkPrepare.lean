@@ -227,7 +227,9 @@ def lowerHandlers (j : Job) (r : Resolved) : Result (Job × Resolved) :=
 
 /-- Windows only loads ARM64 images that can move. `ld.lld` makes one whatever
 `--disable-dynamicbase` says, and `lld-link` refuses. -/
-def movable (j : Job) : Result Job := do
+def movable (j : Job) (exports : Bool := !j.exports.isEmpty) : Result Job := do
+  -- GNU ld keeps the relocations of a DLL and of a program that exports something.
+  let j := if j.bfd && j.fixed && (j.library || exports) then {j with fixed := false} else j
   if j.target != .arm64 then return j
   require (!j.fixed) "an image for ARM64 cannot have a fixed base"
   require (j.style == .gnu || j.protections.testBit 6) "/dynamicbase:no is not possible for ARM64"

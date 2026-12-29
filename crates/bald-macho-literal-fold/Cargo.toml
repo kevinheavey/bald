@@ -13,6 +13,7 @@ bald-icf-partition.workspace = true
 bald-macho-section-name.workspace = true
 bald-binary-read.workspace = true
 bald-macho-section-renames.workspace = true
+bald-macho-atom-cut.workspace = true
 bald-macho-atoms.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true

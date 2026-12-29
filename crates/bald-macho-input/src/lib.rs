@@ -3,15 +3,19 @@
 
 use anyhow::{Context, Result, bail};
 use bald_error::ResultExt as _;
-use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
+use bald_error::implementation::integer_context as int_context;
 use bald_error_core::ErrorKind;
 
 use bald_macho_ids::{InputSectionId, SymbolId};
+use bald_macho_object_checks::{
+    bad_name, check_contents, check_unwind, faulty_symbol, measure_names, misaligned, natural_alignment, prefetch_text,
+    read_symbols, symbol_fault,
+};
 use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, validate_string_table};
 use bald_macho_types::{
     CPU_TYPE_ARM, DysymtabCommand, LC_DYSYMTAB, LC_LINKER_OPTIMIZATION_HINT, LC_LINKER_OPTION, LC_SEGMENT,
-    LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, N_ABS, N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo,
-    S_ATTR_PURE_INSTRUCTIONS, SECTION_TYPE, SymtabCommand,
+    LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, MachHeader64, N_INDR, Nlist64, RelocationInfo,
+    S_ATTR_PURE_INSTRUCTIONS, SECTION_TYPE, Section64, SymtabCommand,
 };
 
 use bald_macho_section_name::SectionName;
@@ -562,181 +566,285 @@ pub fn parse_bytes(name: String, data: &[u8]) -> bald_error_core::Result<MachoOb
     object.map(|object| MachoObject { name, ..object }).with_kind(ErrorKind::InvalidInput)
 }
 
+/// What the load commands of an object lead to.
+#[derive(Default)]
+struct Tables {
+    sections: Vec<MachoSection>,
+    /// `reserved1` of each section: for a section of pointers, the first of
+    /// its entries in the indirect symbol table.
+    reserved1: Vec<u32>,
+    symbols: Vec<Nlist64>,
+    /// Where the string table is, and its size. It is in the file, and ends
+    /// with a NUL if there are symbols.
+    strings: (usize, usize),
+    indirect: Option<(u32, u32)>,
+    platform: u8,
+    minimum_os: u32,
+    linker_options: Vec<Vec<String>>,
+    optimization_hints: Vec<MachoLoh>,
+    data_in_code: (u32, u32),
+}
+
 /// The object of file `name`, which the caller stores in it.
 fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
+    let (hdr, tables) = read_tables(name, data)?;
+    // Relocations are validated here, once both the symbol and section tables
+    // are known (their load commands can appear in either order): an extern
+    // relocation's symbolnum indexes `symbols`, a non-extern one names a
+    // 1-based section. The relocation-application fast paths index these
+    // without bounds checks, so a malformed object must be rejected now.
+    let nsyms = u32::try_from(tables.symbols.len()).map_err(|e| int_context(e, "too many Mach-O symbols"))?;
+    let nsects = u32::try_from(tables.sections.len()).map_err(|e| int_context(e, "too many Mach-O sections"))?;
+    let (strtab_off, strtab_len) = tables.strings;
+    let strings = &data[strtab_off..strtab_off + strtab_len];
+    let kinds = check_symbols(name, strings, &tables.symbols, &tables.sections)?;
+    let references = check_relocations(name, hdr.cputype, &tables.sections, (nsyms, nsects))?;
+    let names = measure_names(strings, &tables.symbols);
+    Ok(MachoObject {
+        copy_hashes: None,
+        name: String::new(),
+        data,
+        cputype: hdr.cputype,
+        cpusubtype: hdr.cpusubtype,
+        flags: hdr.flags,
+        layout_order: 0,
+        platform: tables.platform,
+        minimum_os: tables.minimum_os,
+        linker_options: tables.linker_options,
+        optimization_hints: tables.optimization_hints,
+        data_in_code: tables.data_in_code,
+        sym_sect: tables
+            .symbols
+            .iter()
+            .map(|symbol| InputSectionId::from_usize_unchecked(usize::from(symbol.n_sect.saturating_sub(1))))
+            .collect(),
+        sections: tables.sections,
+        symbols: tables.symbols,
+        references: Box::new(references),
+        has_indirect_symbols: kinds.indirect,
+        has_weak_definitions: kinds.weak,
+        lto_generated: false,
+        lto_mtime: 0,
+        lto_weak_losers: None,
+        sym_name_lens: names.lens.into(),
+        sym_name_starts: names.starts.into(),
+        sym_name_hashes: names.hashes.into(),
+        strtab_off,
+        strtab_len,
+    })
+}
+
+/// The header of an object and what its load commands lead to, with
+/// relocations for the slots of the indirect symbol table.
+fn read_tables(name: &str, data: &[u8]) -> Result<(MachHeader64, Tables)> {
     if !is_macho(data) || data.len() < 28 {
         bail!("{name}: not a Mach-O object");
     }
     let hdr = bald_macho_read::read_header(data)?;
-    let is32 = hdr.magic == MH_MAGIC;
     if hdr.filetype != MH_OBJECT {
         bail!("{name}: not a Mach-O relocatable object (filetype {})", hdr.filetype);
     }
+    let mut tables = read_commands(name, data, &hdr)?;
+    let count = tables.symbols.len();
+    let is32 = hdr.magic == MH_MAGIC;
+    add_slots(name, data, is32, tables.indirect, count, &mut tables.sections, &tables.reserved1)?;
+    Ok((hdr, tables))
+}
 
-    let mut sections: Vec<MachoSection> = Vec::new();
-    let mut linker_options: Vec<Vec<String>> = Vec::new();
-    let mut optimization_hints: Vec<MachoLoh> = Vec::new();
-    let mut data_in_code = (0u32, 0u32);
-    let mut symbols: Vec<Nlist64> = Vec::new();
-    let mut strtab_off = 0usize;
-    let mut strtab_len = 0usize;
-    let mut has_symtab = false;
-    let mut platform = 0;
-    let mut minimum_os = 0;
-    // Per-section `reserved1`: the indirect-symbol table index for the
-    // pointer sections a 32-bit object binds through `__nl_symbol_ptr`.
-    let mut sect_reserved1: Vec<u32> = Vec::new();
-    let mut indirect_table: Option<(u32, u32)> = None;
+fn read_commands(name: &str, data: &[u8], hdr: &MachHeader64) -> Result<Tables> {
+    let mut tables = Tables::default();
+    for (_, lc, command) in command_iter(data, hdr)? {
+        read_command(name, data, hdr, lc.cmd, command, &mut tables)?;
+    }
+    Ok(tables)
+}
 
-    let commands = command_iter(data, &hdr)?;
-    for (_, lc, command) in commands {
-        match lc.cmd {
-            bald_macho_types::LC_BUILD_VERSION => {
-                let version: bald_macho_types::BuildVersionCommand = read_at(command, 0, "LC_BUILD_VERSION")?;
-                platform =
-                    u8::try_from(version.platform).map_err(|e| int_context(e, "unrecognized Mach-O platform"))?;
-                minimum_os = version.minos;
-            }
-            0x24 | 0x25 | 0x2f | 0x30 => {
-                let _: u32 = read_at(command, 12, "LC_VERSION_MIN SDK")?;
-                minimum_os = read_at(command, 8, "LC_VERSION_MIN version")?;
-                let simulator = hdr.cputype == bald_macho_types::CPU_TYPE_X86_64;
-                platform = match (lc.cmd, simulator) {
-                    (0x24, _) => 1,
-                    (0x25, false) => 2,
-                    (0x25, true) => 7,
-                    (0x2f, false) => 3,
-                    (0x2f, true) => 8,
-                    (0x30, false) => 4,
-                    (0x30, true) => 9,
-                    _ => unreachable!(),
-                };
-            }
-            LC_SEGMENT_64 | LC_SEGMENT if (lc.cmd == LC_SEGMENT_64) != is32 => {
-                for section in bald_macho_read::section_headers(command, is32)? {
-                    let sc = section?;
-                    let (relocs, reloc_values) = if relocations::is_dwarf(&sc) {
-                        Default::default()
-                    } else {
-                        relocations::read(name, data, &sc, is32)?
-                    };
-                    // A non-zerofill section's bytes must lie within the file so
-                    // section_bytes() can slice them without a bounds check.
-                    let zerofill = bald_macho_types::is_zerofill_type(sc.flags);
-                    if !zerofill && sc.size != 0 {
-                        let size = usize::try_from(sc.size).map_err(|conversion_error| {
-                            int_context_message(conversion_error, format!("{name}: section size exceeds memory"))
-                        })?;
-                        let end = array_bounds::<1>(data, sc.offset as usize, size, "section data")?;
-                        if sc.flags & SECTION_TYPE == bald_macho_types::S_CSTRING_LITERALS && data[end - 1] != 0 {
-                            bail!("{name}: C string section is not null terminated");
-                        }
-                    }
-                    let segname = SectionName::from_field(&sc.segname)
-                        .with_context(|| format!("{name}: section has a non-UTF-8 segment name"))?;
-                    let sectname = SectionName::from_field(&sc.sectname)
-                        .with_context(|| format!("{name}: section has a non-UTF-8 section name"))?;
-                    // `aligned(1 << 20)` is real; past 2^31 is not, and as
-                    // ld64.lld does, it is refused rather than clamped.
-                    if sc.align >= 32 {
-                        bail!("{name}: alignment {} of section {segname},{sectname} is too large", sc.align);
-                    }
-                    // Readers step through 32-byte records; a shorter one (an
-                    // assembler's 4-byte LSDA field) would shift every field after it.
-                    if !is32 && sectname == "__compact_unwind" && !sc.size.is_multiple_of(32) {
-                        bail!("{name}: malformed __LD,__compact_unwind section, bad length");
-                    }
-                    sect_reserved1.push(sc.reserved1);
-                    sections.push(MachoSection {
-                        segname,
-                        sectname,
-                        addr: sc.addr,
-                        size: sc.size,
-                        offset: sc.offset,
-                        // ld64 aligns each 4/8/16-byte literal naturally
-                        // whatever the header says (`alignmentForAtom`).
-                        align_pow2: match sc.flags & SECTION_TYPE {
-                            bald_macho_types::S_4BYTE_LITERALS => sc.align.max(2),
-                            bald_macho_types::S_8BYTE_LITERALS => sc.align.max(3),
-                            bald_macho_types::S_16BYTE_LITERALS => sc.align.max(4),
-                            _ => sc.align,
-                        },
-                        flags: sc.flags,
-                        alignment_offset: 0,
-                        input_section: InputSectionId::from_u32(
-                            u32::try_from(sections.len()).map_err(|e| int_context(e, "too many Mach-O sections"))?,
-                        ),
-                        relocs,
-                        extras: (!reloc_values.is_empty())
-                            .then(|| Box::new(SectionExtras { reloc_values, rewritten: None })),
-                    });
-                }
-            }
-            LC_LINKER_OPTION => {
-                let args = bald_macho_read::linker_option(name, command)?;
-                if !args.is_empty() {
-                    linker_options.push(args);
-                }
-            }
-            LC_LINKER_OPTIMIZATION_HINT => {
-                bald_macho_read::hints::decode(data, command, &mut optimization_hints)?;
-            }
-            bald_macho_types::LC_DATA_IN_CODE => {
-                let start = read_at::<u32>(command, 8, "LC_DATA_IN_CODE offset")? as usize;
-                let size = read_at::<u32>(command, 12, "LC_DATA_IN_CODE size")? as usize;
-                if !size.is_multiple_of(8) {
-                    bail!("{name}: partial data-in-code entry");
-                }
-                array_bounds::<8>(data, start, size / 8, "data-in-code entries")?;
-                data_in_code = (start as u32, (size / 8) as u32);
-            }
-            LC_DYSYMTAB => {
-                let ds: DysymtabCommand = read_at(command, 0, "LC_DYSYMTAB")?;
-                indirect_table = Some((ds.indirectsymoff, ds.nindirectsyms));
-            }
-            LC_SYMTAB => {
-                let st: SymtabCommand = read_at(command, 0, "LC_SYMTAB")?;
-                let nsyms = st.nsyms as usize;
-                let sy = st.symoff as usize;
-                let entries = bald_macho_read::symbols(data, sy, nsyms, is32, "symbol table")?;
-                symbols.reserve(nsyms);
-                for entry in entries {
-                    let entry = entry?;
-                    // A resolver returns the function's address; calls and the
-                    // export must go through a stub that bald does not write.
-                    if entry.n_desc & bald_macho_types::N_SYMBOL_RESOLVER != 0
-                        && entry.n_type & (bald_macho_types::N_STAB | bald_macho_types::N_TYPE)
-                            == bald_macho_types::N_SECT
-                    {
-                        bail!("{name}: symbol resolvers (.symbol_resolver) are not supported");
-                    }
-                    symbols.push(entry);
-                }
-                strtab_off = st.stroff as usize;
-                strtab_len = st.strsize as usize;
-                // The string table must lie within the file; sym_name indexes it.
-                array_bounds::<1>(data, strtab_off, strtab_len, "string table")?;
-                has_symtab = true;
-            }
-            _ => {}
+/// Which kinds of symbols an object has.
+struct Kinds {
+    /// Aliases for other names (N_INDR).
+    indirect: bool,
+    weak: bool,
+}
+
+fn check_symbols(name: &str, strings: &[u8], symbols: &[Nlist64], sections: &[MachoSection]) -> Result<Kinds> {
+    let mut kinds = Kinds { indirect: false, weak: false };
+    for (index, sym) in symbols.iter().enumerate() {
+        let named = !sym.is_stab() && sym.is_ext();
+        kinds.weak |= named && sym.is_weak_def();
+        kinds.indirect |= named && sym.n_type_field() == N_INDR;
+        if let Some(fault) =
+            symbol_fault(sym, strings.len(), |number| sections.get(number).map(|sec| (sec.addr, sec.size)))
+        {
+            return Err(faulty_symbol(name, strings, index, sym, fault));
         }
     }
+    Ok(kinds)
+}
 
-    // Pointer slots named only by the indirect symbol table get relocations.
+fn check_relocations(name: &str, cputype: i32, sections: &[MachoSection], counts: (u32, u32)) -> Result<References> {
+    let mut references = References::new(cputype, counts.0 as usize, sections.len());
+    for sec in sections {
+        if sec.is_zerofill() && !sec.relocs.is_empty() {
+            bail!("{name}: zerofill section cannot contain relocations");
+        }
+        relocations::validate(name, cputype, &sec.relocs, sec.size, counts)?;
+        references.note(Holder::of(&sec.segname, &sec.sectname), &sec.relocs);
+    }
+    Ok(references)
+}
+
+/// Read what the load command `code` leads to into `tables`.
+fn read_command(
+    name: &str,
+    data: &[u8],
+    hdr: &MachHeader64,
+    code: u32,
+    command: &[u8],
+    tables: &mut Tables,
+) -> Result<()> {
+    let is32 = hdr.magic == MH_MAGIC;
+    match code {
+        bald_macho_types::LC_BUILD_VERSION => {
+            let version: bald_macho_types::BuildVersionCommand = read_at(command, 0, "LC_BUILD_VERSION")?;
+            tables.platform =
+                u8::try_from(version.platform).map_err(|e| int_context(e, "unrecognized Mach-O platform"))?;
+            tables.minimum_os = version.minos;
+        }
+        0x24 | 0x25 | 0x2f | 0x30 => {
+            let _: u32 = read_at(command, 12, "LC_VERSION_MIN SDK")?;
+            tables.minimum_os = read_at(command, 8, "LC_VERSION_MIN version")?;
+            let simulator = hdr.cputype == bald_macho_types::CPU_TYPE_X86_64;
+            tables.platform = match (code, simulator) {
+                (0x24, _) => 1,
+                (0x25, false) => 2,
+                (0x25, true) => 7,
+                (0x2f, false) => 3,
+                (0x2f, true) => 8,
+                (0x30, false) => 4,
+                (0x30, true) => 9,
+                _ => unreachable!(),
+            };
+        }
+        LC_SEGMENT_64 | LC_SEGMENT if (code == LC_SEGMENT_64) != is32 => {
+            read_sections(name, data, command, is32, &mut tables.sections, &mut tables.reserved1)?;
+        }
+        LC_LINKER_OPTION => {
+            let args = bald_macho_read::linker_option(name, command)?;
+            if !args.is_empty() {
+                tables.linker_options.push(args);
+            }
+        }
+        LC_LINKER_OPTIMIZATION_HINT => {
+            bald_macho_read::hints::decode(data, command, &mut tables.optimization_hints)?;
+        }
+        bald_macho_types::LC_DATA_IN_CODE => {
+            let start = read_at::<u32>(command, 8, "LC_DATA_IN_CODE offset")? as usize;
+            let size = read_at::<u32>(command, 12, "LC_DATA_IN_CODE size")? as usize;
+            if !size.is_multiple_of(8) {
+                bail!("{name}: partial data-in-code entry");
+            }
+            array_bounds::<8>(data, start, size / 8, "data-in-code entries")?;
+            tables.data_in_code = (start as u32, (size / 8) as u32);
+        }
+        LC_DYSYMTAB => {
+            let ds: DysymtabCommand = read_at(command, 0, "LC_DYSYMTAB")?;
+            tables.indirect = Some((ds.indirectsymoff, ds.nindirectsyms));
+        }
+        LC_SYMTAB => {
+            let table: SymtabCommand = read_at(command, 0, "LC_SYMTAB")?;
+            read_symbols(name, data, &table, is32, &mut tables.symbols)?;
+            let (start, size) = (table.stroff as usize, table.strsize as usize);
+            // The string table must lie within the file; sym_name indexes it.
+            let end = array_bounds::<1>(data, start, size, "string table")?;
+            validate_string_table(name, &data[start..end], "string table")?;
+            tables.strings = (start, size);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// Add the sections of a segment command.
+fn read_sections(
+    name: &str,
+    data: &[u8],
+    command: &[u8],
+    is32: bool,
+    sections: &mut Vec<MachoSection>,
+    reserved1: &mut Vec<u32>,
+) -> Result<()> {
+    for section in bald_macho_read::section_headers(command, is32)? {
+        let sc = section?;
+        let number = u32::try_from(sections.len()).map_err(|e| int_context(e, "too many Mach-O sections"))?;
+        read_section(name, data, &sc, is32, InputSectionId::from_u32(number), sections)?;
+        reserved1.push(sc.reserved1);
+    }
+    Ok(())
+}
+
+/// Add the section with this header.
+#[inline(always)]
+fn read_section(
+    name: &str,
+    data: &[u8],
+    sc: &Section64,
+    is32: bool,
+    number: InputSectionId,
+    sections: &mut Vec<MachoSection>,
+) -> Result<()> {
+    let (relocs, reloc_values) = relocations::read_needed(name, data, sc, is32)?;
+    check_contents(name, data, sc)?;
+    let segname = SectionName::from_field(&sc.segname).with_context(|| bad_name(name, "segment"))?;
+    let sectname = SectionName::from_field(&sc.sectname).with_context(|| bad_name(name, "section"))?;
+    // `aligned(1 << 20)` is real; past 2^31 is not, and as
+    // ld64.lld does, it is refused rather than clamped.
+    if sc.align >= 32 {
+        return Err(misaligned(name, sc.align, &segname, &sectname));
+    }
+    if !is32 {
+        check_unwind(name, &sectname, sc.size)?;
+    }
+    sections.push(MachoSection {
+        segname,
+        sectname,
+        addr: sc.addr,
+        size: sc.size,
+        offset: sc.offset,
+        align_pow2: natural_alignment(sc),
+        flags: sc.flags,
+        alignment_offset: 0,
+        input_section: number,
+        relocs,
+        extras: beside(reloc_values),
+    });
+    Ok(())
+}
+
+#[inline(always)]
+fn beside(reloc_values: Vec<i32>) -> Option<Box<SectionExtras>> {
+    if reloc_values.is_empty() {
+        return None;
+    }
+    Some(Box::new(SectionExtras { reloc_values, rewritten: None }))
+}
+
+/// Pointer slots named only by the indirect symbol table get relocations.
+fn add_slots(
+    name: &str,
+    data: &[u8],
+    is32: bool,
+    indirect: Option<(u32, u32)>,
+    symbol_count: usize,
+    sections: &mut [MachoSection],
+    reserved1: &[u32],
+) -> Result<()> {
     if sections.iter().any(|sec| sec.size != 0 && bald_macho_indirect_slots::has_indirect_slots(sec.flags)) {
         let indirect =
-            indirect_table.with_context(|| format!("{name}: pointer section without LC_DYSYMTAB indirect symbols"))?;
+            indirect.with_context(|| format!("{name}: pointer section without LC_DYSYMTAB indirect symbols"))?;
         array_bounds::<4>(data, indirect.0 as usize, indirect.1 as usize, "indirect symbols")?;
         let ranges: Vec<_> = sections.iter().map(|sec| (sec.addr, sec.size)).collect();
-        let object = bald_macho_indirect_slots::Object {
-            name,
-            data,
-            is32,
-            indirect,
-            symbol_count: symbols.len(),
-            ranges: &ranges,
-        };
-        for (sec, &reserved1) in sections.iter_mut().zip(&sect_reserved1) {
+        let object = bald_macho_indirect_slots::Object { name, data, is32, indirect, symbol_count, ranges: &ranges };
+        for (sec, &reserved1) in sections.iter_mut().zip(reserved1) {
             if sec.size == 0 || !bald_macho_indirect_slots::has_indirect_slots(sec.flags) {
                 continue;
             }
@@ -753,132 +861,5 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
             }
         }
     }
-
-    // Relocations are validated here, once both the symbol and section tables
-    // are known (their load commands can appear in either order): an extern
-    // relocation's symbolnum indexes `symbols`, a non-extern one names a
-    // 1-based section. The relocation-application fast paths index these
-    // without bounds checks, so a malformed object must be rejected now.
-    let nsyms = u32::try_from(symbols.len()).map_err(|e| int_context(e, "too many Mach-O symbols"))?;
-    let nsects = u32::try_from(sections.len()).map_err(|e| int_context(e, "too many Mach-O sections"))?;
-    if has_symtab {
-        let strtab_end = strtab_off + strtab_len;
-        validate_string_table(name, &data[strtab_off..strtab_end], "string table")?;
-    }
-    // A symbol defined in a section names it via n_sect (1-based); the layout
-    // indexes `sections`/`placements` by n_sect-1, so it must be in range.
-    let mut has_indirect_symbols = false;
-    let mut has_weak_definitions = false;
-    for (index, sym) in symbols.iter().enumerate() {
-        has_weak_definitions |= !sym.is_stab() && sym.is_ext() && sym.is_weak_def();
-        if sym.n_strx as usize >= strtab_len {
-            let offset = sym.n_strx;
-            bail!("{name}: symbol {index} name offset {offset} is outside its string table");
-        }
-        // N_TYPE values other than UNDF, ABS, INDR, PBUD and SECT are
-        // reserved; reading one as undefined would silently mislink.
-        if !sym.is_stab() && !matches!(sym.n_type_field(), N_UNDF | N_ABS | N_INDR | N_PBUD | N_SECT) {
-            let base = strtab_off + sym.n_strx as usize;
-            let rest = &data[base..strtab_off + strtab_len];
-            let end = memchr::memchr(0, rest).unwrap_or(rest.len());
-            let symbol = String::from_utf8_lossy(&rest[..end]);
-            bail!("{name}: symbol {index} ({symbol}) has reserved type {:#x}", sym.n_type);
-        }
-        if sym.n_type_field() == N_INDR {
-            has_indirect_symbols |= !sym.is_stab() && sym.is_ext();
-            let target = usize::try_from(sym.n_value).map_err(|conversion_error| {
-                int_context_message(conversion_error, format!("{name}: indirect symbol {index} target is too large"))
-            })?;
-            if target == 0 || target >= strtab_len {
-                bail!("{name}: indirect symbol {index} target offset {} is outside its string table", sym.n_value);
-            }
-        }
-        if sym.is_defined_sect() && (sym.n_sect == 0 || sym.n_sect as u32 > nsects) {
-            bail!("{name}: symbol section number {} out of range", sym.n_sect);
-        }
-        // Output addresses are the placement plus `value - section.addr`; a
-        // value outside its section (its end included) would wrap that.
-        if sym.is_defined_sect() {
-            let section = &sections[usize::from(sym.n_sect) - 1];
-            if sym.n_value < section.addr || section.addr.checked_add(section.size).is_none_or(|end| sym.n_value > end)
-            {
-                bail!("{name}: symbol {index} address {:#x} is outside its section {}", sym.n_value, sym.n_sect);
-            }
-        }
-    }
-    let mut references = References::new(hdr.cputype, symbols.len(), sections.len());
-    for sec in &sections {
-        if sec.is_zerofill() && !sec.relocs.is_empty() {
-            bail!("{name}: zerofill section cannot contain relocations");
-        }
-        relocations::validate(name, hdr.cputype, &sec.relocs, sec.size, (nsyms, nsects))?;
-        references.note(Holder::of(&sec.segname, &sec.sectname), &sec.relocs);
-    }
-
-    let strtab_end = strtab_off + strtab_len;
-    let mut sym_name_lens = Vec::with_capacity(symbols.len());
-    let mut sym_name_starts = Vec::with_capacity(symbols.len());
-    let sym_name_hashes = symbols
-        .iter()
-        .enumerate()
-        .map(|(index, sym)| {
-            // The names come in another order than the symbols.
-            if let Some(name) = symbols.get(index + 8).and_then(|next| data.get(strtab_off + next.n_strx as usize..)) {
-                prefetch_text(name);
-            }
-            let base = strtab_off + sym.n_strx as usize;
-            if sym.n_strx == 0 || base >= strtab_end {
-                sym_name_lens.push(0);
-                sym_name_starts.push(0);
-                return bald_name_table::hash_bytes(b"");
-            }
-            let rest = &data[base..strtab_end];
-            // LC_SYMTAB's strsize is u32, so every position in its validated
-            // string-table slice is representable without another check.
-            let len = memchr::memchr(0, rest).unwrap();
-            sym_name_lens.push(len as u32);
-            sym_name_starts.push(rest[0]);
-            bald_name_table::hash_bytes(&rest[..len])
-        })
-        .collect();
-
-    Ok(MachoObject {
-        copy_hashes: None,
-        name: String::new(),
-        data,
-        cputype: hdr.cputype,
-        cpusubtype: hdr.cpusubtype,
-        flags: hdr.flags,
-        layout_order: 0,
-        platform,
-        minimum_os,
-        linker_options,
-        optimization_hints,
-        data_in_code,
-        sym_sect: symbols
-            .iter()
-            .map(|symbol| InputSectionId::from_usize_unchecked(usize::from(symbol.n_sect.saturating_sub(1))))
-            .collect(),
-        sections,
-        symbols,
-        references: Box::new(references),
-        has_indirect_symbols,
-        has_weak_definitions,
-        lto_generated: false,
-        lto_mtime: 0,
-        lto_weak_losers: None,
-        sym_name_lens: sym_name_lens.into(),
-        sym_name_starts: sym_name_starts.into(),
-        sym_name_hashes,
-        strtab_off,
-        strtab_len,
-    })
-}
-
-/// Bring the first two cache lines of a name into the cache: a mangled one
-/// is mostly longer than one.
-#[inline]
-fn prefetch_text(text: &[u8]) {
-    bald_parallel_write::prefetch_read(text);
-    bald_parallel_write::prefetch_read(text.get(64..).unwrap_or(text));
+    Ok(())
 }

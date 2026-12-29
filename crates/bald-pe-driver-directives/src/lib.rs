@@ -217,6 +217,17 @@ impl ImageSettings {
     pub fn subsystem(&self, command_line: Option<bald_args_pe::Subsystem>) -> Option<bald_args_pe::Subsystem> {
         self.subsystem.unwrap_or(command_line)
     }
+
+    /// The settings that go to the image's headers.
+    pub fn header(&self) -> bald_pe_image_settings::Directives {
+        bald_pe_image_settings::Directives {
+            subsystem_version: self.subsystem_version,
+            stack_reserve: self.stack_reserve,
+            stack_commit: self.stack_commit,
+            heap_reserve: self.heap_reserve,
+            heap_commit: self.heap_commit,
+        }
+    }
 }
 
 /// GNU's -stack/-heap commands use DEF number semantics and override .def/CLI.
@@ -228,24 +239,6 @@ pub fn gnu_image_settings<'a>(objects: impl IntoIterator<Item = &'a bald_coff::C
         heap_reserve: model.heap.image().map(|value| value.0),
         heap_commit: model.heap.image().and_then(|value| value.1),
         ..ImageSettings::default()
-    }
-}
-
-pub fn override_gnu_sizes(
-    settings: &ImageSettings,
-    pe32: bool,
-    stack: (&mut u64, &mut u64),
-    heap: (&mut u64, &mut u64),
-) {
-    for (value, target) in [
-        (settings.stack_reserve, stack.0),
-        (settings.stack_commit, stack.1),
-        (settings.heap_reserve, heap.0),
-        (settings.heap_commit, heap.1),
-    ] {
-        if let Some(value) = value {
-            *target = if pe32 { u64::from(value as u32) } else { value };
-        }
     }
 }
 
@@ -483,29 +476,6 @@ mod tests {
             validate(par, objects, true, false, &bald_args_diagnostics::Diagnostics::default())
         })
         .unwrap();
-    }
-
-    #[test]
-    fn gnu_directive_sizes_narrow_only_for_pe32_output() {
-        let settings = ImageSettings {
-            stack_reserve: Some(u64::MAX),
-            stack_commit: Some(0xffff_ffff_8000_0000),
-            heap_reserve: Some(0xffff_ffff_8000_0000),
-            heap_commit: Some(u64::MAX),
-            ..ImageSettings::default()
-        };
-        for pe32 in [true, false] {
-            let (mut sr, mut sc, mut hr, mut hc) = (0, 0, 0, 0);
-            super::override_gnu_sizes(&settings, pe32, (&mut sr, &mut sc), (&mut hr, &mut hc));
-            assert_eq!(
-                (sr, sc, hr, hc),
-                if pe32 {
-                    (0xffff_ffff, 0x8000_0000, 0x8000_0000, 0xffff_ffff)
-                } else {
-                    (u64::MAX, 0xffff_ffff_8000_0000, 0xffff_ffff_8000_0000, u64::MAX)
-                }
-            );
-        }
     }
 
     #[test]

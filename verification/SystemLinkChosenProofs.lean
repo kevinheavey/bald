@@ -117,7 +117,7 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
           (Quiet (definitions (request o).base es g.name) →
             Greatest (sizes (definitions (request o).base es g.name)) n ∧ Greatest (aligns (definitions (request o).base es g.name)) a)) ∧
         ∃ f i, x.plan.place k = .inside f i 0 ∧ (0 < n → x.plan.link.source.dropped[f]!.contains i = false →
-          (x.plan.options.gc = true → Live.Kept x.plan.link x.plan.options.lazy kept pinned f i) →
+          (x.plan.options.gc = true → Live.Kept x.plan.link true kept pinned f i) →
             ∃ p, x.defined k = p % x.machine.space ∧ p % a = 0 ∧ ∀ j < n, ∀ history, v.memory b l history (l.bias+p+j) = 0) := by
   obtain ⟨fate,index,last,_,stays,one,trimmed,_,_,link,_⟩ := prepare_steps ok
   obtain ⟨files,c,es,_,searched,chosen,_,_,names⟩ := settleNames_exact one

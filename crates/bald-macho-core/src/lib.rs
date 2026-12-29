@@ -8,9 +8,8 @@ use bald_macho_types::{
     ARM_RELOC_BR24, ARM_RELOC_PB_LA_PTR, ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22, ARM64_RELOC_BRANCH26,
     ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
     ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, CPU_SUBTYPE_ARM64_ALL, CPU_SUBTYPE_X86_64_ALL,
-    CPU_TYPE_ARM, CPU_TYPE_ARM64, CPU_TYPE_X86_64, DylibCommand, FieldWidth, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB,
-    LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB, LC_RPATH, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD,
-    X86_64_RELOC_TLV,
+    CPU_TYPE_ARM, CPU_TYPE_ARM64, CPU_TYPE_X86_64, FieldWidth, LC_LOAD_DYLIB, LC_LOAD_UPWARD_DYLIB, LC_LOAD_WEAK_DYLIB,
+    LC_REEXPORT_DYLIB, LC_RPATH, X86_64_RELOC_BRANCH, X86_64_RELOC_GOT, X86_64_RELOC_GOT_LOAD, X86_64_RELOC_TLV,
 };
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -829,7 +828,8 @@ pub fn command_string_size<const HEADER_SIZE: u32>(len: usize, field: &str) -> R
     padded_string_size(HEADER_SIZE, string_size).with_context(|| format!("Mach-O {field} command size exceeds u32"))
 }
 
-fn padded_string_size(header: u32, len: u32) -> Option<u32> {
+/// That size, or nothing if it needs more than 32 bits.
+pub fn padded_string_size(header: u32, len: u32) -> Option<u32> {
     header.checked_add(len)?.checked_add(1)?.checked_next_multiple_of(8)
 }
 
@@ -847,28 +847,19 @@ pub fn put_load_dylib_kind(
 ) {
     let n = name.as_bytes();
     let cmdsize = align_command_size(24 + n.len() as u32 + 1);
-    let dc = DylibCommand {
-        cmd: if dylib_use.reexport {
-            LC_REEXPORT_DYLIB
-        } else if dylib_use.upward {
-            LC_LOAD_UPWARD_DYLIB
-        } else if dylib_use.weak {
-            LC_LOAD_WEAK_DYLIB
-        } else {
-            LC_LOAD_DYLIB
-        },
-        cmdsize,
-        name_off: 24,
-        timestamp: 2,
-        compatibility_version: versions.0,
-        current_version: versions.1,
+    let command = if dylib_use.reexport {
+        LC_REEXPORT_DYLIB
+    } else if dylib_use.upward {
+        LC_LOAD_UPWARD_DYLIB
+    } else if dylib_use.weak {
+        LC_LOAD_WEAK_DYLIB
+    } else {
+        LC_LOAD_DYLIB
     };
-    put(out, off, bytemuck::bytes_of(&dc));
+    // The name's offset and a timestamp, then the versions.
+    put_words(out, off, &[command, cmdsize, 24, 2, versions.1, versions.0]);
     put(out, off, n);
-    for _ in 0..(cmdsize as usize - 24 - n.len()) {
-        out[*off] = 0;
-        *off += 1;
-    }
+    put_zeros(out, off, cmdsize as usize - 24 - n.len());
 }
 
 /// One `LC_RPATH`: cmd, cmdsize, the offset of the path, then the path.
@@ -878,10 +869,7 @@ pub fn put_rpath(out: &mut [u8], off: &mut usize, n: &[u8]) {
     put(out, off, &cmdsize.to_le_bytes());
     put(out, off, &12u32.to_le_bytes()); // path offset within the command
     put(out, off, n);
-    for _ in 0..(cmdsize as usize - 12 - n.len()) {
-        out[*off] = 0;
-        *off += 1;
-    }
+    put_zeros(out, off, cmdsize as usize - 12 - n.len());
 }
 
 pub fn rpaths_size(paths: &[Vec<u8>]) -> Result<u32> {
@@ -913,6 +901,27 @@ pub fn matches_compiled_pattern(name: &[u8], patterns: &[BytePattern]) -> bool {
 pub fn put(out: &mut [u8], off: &mut usize, bytes: &[u8]) {
     out[*off..*off + bytes.len()].copy_from_slice(bytes);
     *off += bytes.len();
+}
+
+/// Write the fields of a record that has 32 bits for each.
+#[inline(always)]
+pub fn put_words(out: &mut [u8], off: &mut usize, words: &[u32]) {
+    // One check for all of them.
+    let end = *off + 4 * words.len();
+    let field = &mut out[*off..end];
+    let (mut at, mut index) = (0, 0);
+    while index < words.len() {
+        put(field, &mut at, &words[index].to_le_bytes());
+        index += 1;
+    }
+    *off = end;
+}
+
+/// Write the padding behind a name.
+pub fn put_zeros(out: &mut [u8], off: &mut usize, count: usize) {
+    let end = *off + count;
+    out[*off..end].fill(0);
+    *off = end;
 }
 
 /// Read a relocation field. An offset cannot stand in for a width.

@@ -3,9 +3,8 @@ use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
-use bald_wasm_resolution::comdat::select_comdats;
 use bald_wasm_resolution::winner::{Rules, ordinary_winner, rank};
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashMap;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
@@ -28,38 +27,6 @@ pub fn origins<'a>(lto: &bald_wasm_lto::lto::Lto<'_>, object: &Object<'a>) -> Ha
     symbols
         .filter_map(|s| Some((s.name, found[s.name.as_bytes()].1.filter(|file| !file.is_empty())?.to_owned())))
         .collect()
-}
-
-/// Revisit only groups whose selection changed in the archive replay.
-pub fn reselect_comdats(
-    objects: &mut [Object<'_>],
-    active: &[bool],
-    parse: &bald_wasm_load_order_types::ParseOrder,
-) -> bool {
-    // Select COMDATs in wasm-ld's parse order. Only objects whose selection
-    // changes are revisited; a selected group's first entry is kept.
-    let mut selected = HashSet::new();
-    let mut changed = false;
-    for &index in parse.comdats() {
-        let o = &objects[index];
-        if !active[index] {
-            continue;
-        }
-        let mut discarded = HashSet::new();
-        let mut differs = false;
-        for group in &o.comdats {
-            let discard = o.rejected_comdats.contains(group.name) || !selected.insert(group.name);
-            if discard {
-                discarded.insert(group.name);
-            }
-            differs |= o.comdat_discarded(group).is_some_and(|old| old != discard);
-        }
-        if differs {
-            select_comdats(&mut objects[index..=index], &active[index..=index], &mut discarded);
-            changed = true;
-        }
-    }
-    changed
 }
 
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]

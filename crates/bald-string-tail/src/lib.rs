@@ -6,12 +6,16 @@ use bald_par::Par;
 use bald_parallel_write::UninitVec;
 use rayon::prelude::*;
 use std::cmp::Ordering;
+use std::mem::MaybeUninit;
 
 /// Names a thread handles at once.
 const CHUNK: usize = 1 << 14;
 
 /// A name's last eight bytes, the last one most significant, and its index.
 type Key = (u64, u32);
+
+/// A byte that is still to be written.
+type Room = MaybeUninit<u8>;
 
 /// A table of `start` zero bytes, then each of `names` with a NUL, those that
 /// end another within it; and each name's offset. The names hold no NUL. Runs
@@ -29,7 +33,12 @@ pub fn lay_out(par: Option<&Par>, names: &[&[u8]], start: usize) -> (Vec<u8>, Ve
     };
     let sorted: Vec<Key> = match par {
         Some(par) => {
-            let mut keys: Vec<Key> = par.into_iter(0..count).with_min_len(CHUNK).map(key).collect();
+            let mut keys: Vec<Key> = par
+                .iter(names)
+                .enumerate()
+                .with_min_len(CHUNK)
+                .map(|(id, name)| (last_word(name), id as u32))
+                .collect();
             par.sort_unstable_by(&mut keys, compare);
             keys
         }
@@ -50,6 +59,21 @@ fn map<T: Send, R: Send>(par: Option<&Par>, items: Vec<T>, f: impl Fn(T) -> R + 
     }
 }
 
+/// Run `f` on each of `rooms` and its number, on the pool if there is one.
+#[expect(clippy::explicit_counter_loop, reason = "Aeneas gives `enumerate` a wrong type for owned borrows")]
+fn each(par: Option<&Par>, rooms: Vec<&mut [Room]>, f: impl Fn((usize, &mut [Room])) + Send + Sync) {
+    match par {
+        Some(par) => par.into_iter(rooms).enumerate().for_each(f),
+        None => {
+            let mut at = 0;
+            for room in rooms {
+                f((at, room));
+                at += 1;
+            }
+        }
+    }
+}
+
 /// Lay out sorted names: those that end the one before them share its tail.
 /// (A name that ends any earlier name ends the one before it, as all names
 /// sorted between them end with it too.)
@@ -65,14 +89,17 @@ fn pack(par: Option<&Par>, names: &[&[u8]], sorted: &[Key], start: usize) -> (Ve
     let mut offsets = UninitVec::<u64>::new(names.len());
     let placed = offsets.writer();
     let (prefix, mut room) = strings.slots_mut().split_at_mut(start);
-    prefix.fill(std::mem::MaybeUninit::new(0));
-    let mut jobs = Vec::with_capacity(chunks.len());
+    prefix.fill(MaybeUninit::new(0));
+    let mut rooms = Vec::with_capacity(chunks.len());
+    let mut bases = Vec::with_capacity(chunks.len());
     let mut base = start;
-    for (chunk, size) in chunks.into_iter().zip(sizes) {
-        jobs.push((chunk, base, room.split_off_mut(..size).expect("room for every name")));
+    for size in sizes {
+        rooms.push(room.split_off_mut(..size).expect("room for every name"));
+        bases.push(base);
         base += size;
     }
-    map(par, jobs, |(chunk, base, room)| {
+    let write = |(at, room): (usize, &mut [Room])| {
+        let (chunk, base) = (chunks[at].clone(), bases[at]);
         let mut used = 0;
         for at in chunk {
             let name = name(at);
@@ -88,7 +115,8 @@ fn pack(par: Option<&Par>, names: &[&[u8]], sorted: &[Key], start: usize) -> (Ve
             unsafe { placed.write(sorted[at].1 as usize, offset as u64) };
         }
         assert_eq!(used, room.len());
-    });
+    };
+    each(par, rooms, write);
     // SAFETY: each chunk filled its part of `strings` (asserted), after the
     // prefix, and wrote its names' offsets; the chunks cover all names.
     unsafe { (strings.assume_init(), offsets.assume_init()) }

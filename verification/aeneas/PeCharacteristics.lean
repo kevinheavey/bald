@@ -50,6 +50,18 @@ theorem dll_exact (pe : Pe) (dll ld_lld : Bool) :
   · revert a b c d e f g h dll ld_lld
     decide +kernel
 
+/-- With LLD's command line and none of the options that the Lean linker does not know, only three choices are left. -/
+theorem dll_plain (pe : Pe) (dll ld_lld : Bool) (lld : pe.lld_link = true)
+    (plain : pe.header.app_container = false ∧ pe.driver_wdm = false ∧ pe.header.integrity_check = false) :
+    ∃ bits, dll_characteristics pe dll ld_lld = ok bits ∧ bits.val =
+      (if !dll && pe.terminal_server_aware.getD true then 0x8000 else 0) + (if !pe.header.allow_bind then 0x800 else 0) +
+        (if !pe.header.allow_isolation then 0x200 else 0) := by
+  obtain ⟨bits,run,is⟩ := dll_exact pe dll ld_lld
+  refine ⟨bits,run,is.trans ?_⟩
+  simp only [total,dll_bits,terminal,lld,plain.1,plain.2.1,plain.2.2,Bool.true_or,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil]
+  simp; omega
+
 #print axioms file_exact
 #print axioms dll_exact
+#print axioms dll_plain
 end PeCharacteristics

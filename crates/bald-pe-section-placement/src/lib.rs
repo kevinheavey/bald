@@ -4,7 +4,7 @@ use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_parallel_write::SharedMut;
 use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::{Placements, Slots};
-use bald_pe_section_offsets::{Needs, give_room, is_by_output, offsets_by_output};
+use bald_pe_section_offsets::{Needs, is_by_output, offsets_by_output, offsets_in_turn};
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::Placement;
 use rayon::prelude::*;
@@ -92,7 +92,6 @@ pub fn place_with_roots<'a>(
     // MSVC contributions retain their declared alignment.
     let gnu_idata =
         (default_merges == DefaultMerges::None).then(|| plan.out_index.get(b".idata".as_slice()).copied()).flatten();
-    let mut aligned_import_groups = 0u8;
     let import_word = if objects.first().is_some_and(|object| object.header.machine == 0x14c) { 4 } else { 8 };
     // An ARM64EC function with an entry thunk has its offset ahead of it.
     let ec_padded = if arm64ec {
@@ -155,21 +154,9 @@ pub fn place_with_roots<'a>(
     let offsets = if ec_ranges.is_none() && gnu_idata.is_none() && is_by_output(par, contributions) {
         offsets_by_output(par, contributions, &needs, outsecs)
     } else {
-        let mut offsets = Vec::with_capacity(needs.len());
-        for (index, (&(_, out, _), needs)) in contributions.iter().zip(&needs).enumerate() {
-            let os = &mut outsecs[out.index()];
-            let start = ec_ranges.as_mut().map_or(os.size, |ranges| ranges.start(index, out, os.size));
-            let mut align = 1 << needs.align;
-            // The script aligns each table group, not each native fragment:
-            // an eight-byte entry may span two four-byte contributions.
-            if needs.group != 0 && aligned_import_groups & needs.group == 0 {
-                aligned_import_groups |= needs.group;
-                align = align.max(import_word);
-                os.align = os.align.max(align);
-            }
-            offsets.push(give_room(os, start, align, needs));
-        }
-        offsets
+        offsets_in_turn(contributions, &needs, outsecs, import_word, |index, out, end| {
+            ec_ranges.as_mut().map_or(end, |ranges| ranges.start(index, out, end))
+        })
     };
     drop(needs);
     let writers: Vec<_> = placements.iter_mut().map(Writer::of).collect();

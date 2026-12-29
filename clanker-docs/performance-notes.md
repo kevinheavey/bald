@@ -4,6 +4,65 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reuse successful library searches within a link (2026-12-29)
+
+Some compiler drivers pass the same `-l` option many times. Each
+occurrence can still pull new members from an archive. Share the
+path for that spelling and static mode, then expand the input at
+its original position. A new search path starts with no answers.
+Repeat verbose searches, failed searches and searches that skipped
+an incompatible library so every diagnostic survives.
+
+On Linux x86-64 at `a0d6699b0c`, linking FFmpeg or ffprobe required
+29 fewer `openat` calls and 395 fewer `statx` calls in GNU mode.
+In LLD mode the savings were 29 and 394 calls respectively.
+The LLD driver commands retired 7.0% and 8.3% fewer user-mode
+instructions respectively across five runs. These are local counts
+with prebuilt inputs, one worker, no fork, no cache or incremental
+linking and release binaries built without debug info. The separate
+estimate of archive sizes was unchanged in these measurements.
+
+## Rule out missing indirect libraries in one directory scan (2026-12-29)
+
+The GNU driver can visit the same search directories for hundreds
+of dependencies of shared libraries. After eight probes of an
+existing directory, try reading it once if its size is at most
+8 KiB. Stop at 256 names. Abandon the listing on errors or non-ASCII
+entries. Probe listed names, including symlinks and ASCII case
+variants. Keep recording each miss so that an earlier provider can
+invalidate a cached link. Only use listings for ordinary host paths,
+without a chroot, preopened inputs or remapping.
+
+FFmpeg made 636 fewer failed opens and OpenCV's video capture example
+made 802 fewer. GNU link time fell by 3.7% and 3.2% respectively,
+with gains on every pair of executable copies. These two comparisons
+cleared the 1% margin after adjustment across 14 comparisons. No
+slowdown cleared it. All 2,496 output pairs matched. The two examples
+each used 240 balanced pairs across 12 copies of each release build
+at `987b12600c` with debug info off. These local Linux timings on a
+busy host include the compiler driver on CPUs 0–5, a fresh output and
+an empty cache per link.
+
+## Count repeated archives without repeating the search (2026-12-29)
+
+Some compiler commands repeat the same libraries many times. The
+estimate for populating output pages used to search the same fixed
+directories for each occurrence. Remember the archive size, including
+zero, for each spelling and static mode during that estimate. Still
+count each occurrence. Build each candidate filename once and skip
+exact names without an archive suffix. The linker resolves inputs
+separately, in their original order.
+
+On Linux x86-64 at `86a22e2ffc`, FFmpeg and ffprobe each needed 417
+fewer `statx` calls in both modes. The LLD driver took 3.2% and 3.7%
+less time respectively. The GNU driver took 1.5% less on each.
+Each of those comparisons used 240 balanced pairs across 12 copies
+of each executable. Across 28 other comparisons the geometric mean
+fell by 0.65%. These local timings include the compiler driver on CPUs
+0–5 of a busy host with a fresh output and empty cache per link.
+Both release builds omitted debug info. The outputs matched across
+all 4,224 timing pairs.
+
 ## Checking missing libraries in crowded directories (2026-12-29)
 
 An unchanged FFmpeg link spent time listing an entire system library

@@ -164,3 +164,49 @@ fn the_first_member_read_supplies_a_weak_definition() {
         assert_eq!(observed, [expected.clone(), expected], "{arch}: ld64.lld, then Bald");
     }
 }
+
+/// A member that is loaded because it has data for a name that is only
+/// tentative storage so far, which ld64 does and ld64.lld doesn't. It is placed
+/// as any member that is loaded once all archives are known: after those that
+/// it loads itself, as ld64.lld does if the archive comes before the object
+/// that refers to the name.
+#[test]
+fn a_member_loaded_for_a_tentative_name_follows_those_it_loads() {
+    let Some(t) = Md::with_tools() else { return };
+    let root = crate::support::puts_sdk(&t);
+    for arch in ["arm64", "x86_64"] {
+        let target = format!("{arch}-apple-macos11");
+        let cc = |name: &str, src: &str| {
+            t.compile(&["clang", "-target", &target], &format!("{name}_{arch}.c"), src, &["-O1", "-fcommon"])
+        };
+        let main = "__attribute__((weak)) int pick = 1;\nint main(void) { return value; }\n";
+        let tentative = cc("tentative", &format!("int value;\n{main}"));
+        let named = cc("named", &format!("extern int value;\n{main}"));
+        let initializer = |name: &str| {
+            format!(
+                "int puts(const char *);\n__attribute__((constructor)) void ctor_{name}(void) {{ puts(\"{name}\"); }}\n"
+            )
+        };
+        let data =
+            cc("data", &format!("int need(void);\nint value = 5;\nint (*use)(void) = need;\n{}", initializer("data")));
+        let need = cc("need", &format!("int need(void) {{ return 3; }}\n{}", initializer("need")));
+        for (tag, members) in [("before", [&need, &data]), ("after", [&data, &need])] {
+            // Without an index of symbols, ld64.lld loads every member.
+            let archive = t.path(&format!("lib{tag}_{arch}.a"));
+            crate::support::llvm_archive(&archive, &members.map(|m| m.as_path()));
+            let archive = archive.display().to_string();
+            let (tentative, named) = (tentative.display().to_string(), named.display().to_string());
+            let reference = t.path(&format!("ref_{tag}_{arch}"));
+            let out = link(&reference_lld_path(Flavor::Ld64Lld), arch, &root, &reference, &[&archive, &named], false);
+            assert_success(&out, "reference ld64.lld");
+            let expected = observe(&reference).0;
+            assert_eq!(expected, ["_ctor_need", "_ctor_data"], "{arch} {tag}");
+            let bald = t.path(&format!("bald_{tag}_{arch}"));
+            for relink in [false, true] {
+                let out = link(&bald_executable(), arch, &root, &bald, &[&tentative, &archive], true);
+                assert_success(&out, "bald");
+                assert_eq!(observe(&bald).0, expected, "{arch} {tag}, relink: {relink}");
+            }
+        }
+    }
+}

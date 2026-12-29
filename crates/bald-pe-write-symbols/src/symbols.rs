@@ -271,33 +271,22 @@ fn synthesize_runtime_list<'a>(
         if source_size == 0 {
             continue;
         }
-        let extent = sections.outsecs[source].extent();
-        let target = &mut sections.outsecs[index.index()];
-        let base = target.append_section(extent).expect("the lists fit");
+        let [section, target] =
+            sections.outsecs.get_disjoint_mut([source, index.index()]).expect("two sections of the link");
+        let base = target.append_section(section).expect("the lists fit");
         target.has_raw = true;
         target.initialized_size = None;
+        let from = OutputSectionId::from_usize_unchecked(source);
         for placements in &mut sections.placements {
-            for placement in placements.each_mut() {
-                if !placement.dropped() && placement.out.index() == source {
-                    placement.out = index;
-                    placement.off += base;
-                }
-            }
+            placements.join(from, index, base).expect("the lists fit");
         }
-        sections.outsecs[source].size = 0;
-        sections.outsecs[source].has_raw = false;
+        (section.size, section.has_raw) = (0, false);
     }
-    // Up by a multiple of the alignment, so that every entry stays aligned.
     let output = &mut sections.outsecs[index.index()];
-    output.align = output.align.max(width);
-    let first = output.align;
-    output.size += first + width;
-    for object_placements in &mut sections.placements {
-        for placement in object_placements.each_mut() {
-            if !placement.dropped() && placement.out == index {
-                placement.off += first;
-            }
-        }
+    let (_, first) = output.insert(0, width, width).expect("the lists fit");
+    output.append(1, width).expect("the lists fit");
+    for placements in &mut sections.placements {
+        placements.shift(index, 0, first).expect("the lists fit");
     }
     let output = &mut sections.outsecs[index.index()];
     output.chars |= IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
@@ -474,7 +463,7 @@ pub(crate) fn check_import_duplicates(
     imports: &[ShortImport],
     defined: &NameMap<'_, ()>,
     gnu_direct: bool,
-    live: impl Fn(&[u8]) -> bool,
+    live: impl Fn(&bstr::BString) -> bool,
 ) -> Result<()> {
     let mut slot = Vec::new();
     for import in imports {

@@ -718,6 +718,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-pe-header"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-pe",
+ "bald-args-pe-values",
+ "bald-args-state",
+ "bald-error",
+]
+
+[[package]]
 name = "bald-args-pe-lld"
 version = "23.0.0"
 dependencies = [
@@ -755,6 +766,7 @@ dependencies = [
  "bald-args-pe-compat",
  "bald-args-pe-conflicts",
  "bald-args-pe-defaults",
+ "bald-args-pe-header",
  "bald-args-pe-mingw",
  "bald-args-pe-values",
  "bald-args-spelling",
@@ -4626,6 +4638,7 @@ dependencies = [
  "bald-input-copy-hash",
  "bald-macho-ids",
  "bald-macho-indirect-slots",
+ "bald-macho-object-checks",
  "bald-macho-read",
  "bald-macho-references",
  "bald-macho-section-name",
@@ -4633,6 +4646,20 @@ dependencies = [
  "bald-name-table",
  "bald-parallel-write",
  "bytemuck",
+ "memchr",
+]
+
+[[package]]
+name = "bald-macho-object-checks"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-error",
+ "bald-macho-read",
+ "bald-macho-section-name",
+ "bald-macho-types",
+ "bald-name-table",
+ "bald-parallel-write",
  "memchr",
 ]
 
@@ -6878,7 +6905,6 @@ dependencies = [
  "bald-wasm-archive",
  "bald-wasm-definitions",
  "bald-wasm-inputs",
- "bald-wasm-load-symbols",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",
@@ -7044,6 +7070,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-wasm-binary",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]
@@ -7108,6 +7135,18 @@ dependencies = [
  "bald-wasm-strings",
  "bald-wasm-value-types",
  "bald-wasm-values",
+ "bald-wasm-wrap",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-export-order"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-binary",
+ "bald-wasm-object",
+ "bald-wasm-options",
+ "bald-wasm-patch",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
@@ -7234,10 +7273,13 @@ name = "bald-wasm-gc-roots"
 version = "3.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-error",
  "bald-input-archive",
  "bald-par",
  "bald-wasm-binary",
+ "bald-wasm-definitions",
+ "bald-wasm-dso",
  "bald-wasm-features",
  "bald-wasm-gc-types",
  "bald-wasm-import-names",
@@ -7383,7 +7425,7 @@ dependencies = [
  "bald-wasm-compress",
  "bald-wasm-customs",
  "bald-wasm-dso",
- "bald-wasm-image-sections",
+ "bald-wasm-export-order",
  "bald-wasm-import-names",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-linker-code",
@@ -7409,7 +7451,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-dso",
- "bald-wasm-image-sections",
+ "bald-wasm-export-order",
  "bald-wasm-index-sections",
  "bald-wasm-memory-policy",
  "bald-wasm-memory-types",
@@ -7417,7 +7459,6 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-tables",
  "bald-wasm-types",
- "bald-wasm-value-types",
  "bald-wasm-wrap",
 ]
 
@@ -7429,6 +7470,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
+ "bald-wasm-export-order",
  "bald-wasm-got-module",
  "bald-wasm-index-sections",
  "bald-wasm-memory-types",
@@ -7438,7 +7480,6 @@ dependencies = [
  "bald-wasm-tables",
  "bald-wasm-value-types",
  "bald-wasm-values",
- "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
 
@@ -7732,9 +7773,6 @@ dependencies = [
 [[package]]
 name = "bald-wasm-load-symbols"
 version = "2.0.0"
-dependencies = [
- "hashbrown 0.15.5",
-]
 
 [[package]]
 name = "bald-wasm-lto"
@@ -8316,6 +8354,7 @@ dependencies = [
  "bald-input-archive",
  "bald-wasm-binary",
  "bald-wasm-definitions",
+ "bald-wasm-load-symbols",
  "bald-wasm-object",
  "hashbrown 0.15.5",
 ]
@@ -8377,7 +8416,6 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-definitions",
  "bald-wasm-ir-positions",
- "bald-wasm-load-order-types",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",
@@ -8470,6 +8508,7 @@ dependencies = [
  "bald-wasm-resolution",
  "bald-wasm-types",
  "bald-wasm-value-types",
+ "bald-wasm-values",
  "hashbrown 0.15.5",
 ]
 

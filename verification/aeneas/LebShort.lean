@@ -47,7 +47,7 @@ private theorem as_number (l : Bytes) (k : Nat) (h : k < l.length) (small : k < 
 theorem uleb128_2_or_3_agrees (bytes : Slice Std.U8) (p : Std.Usize) (h : p.val < bytes.val.length) (more : 128 ≤ bytes.val[p.val].val) :
     ∃ o, leb128.uleb128_2_or_3 bytes p = ok o ∧
       match o with
-      | some (v,n) => decoded false (bytes.val.drop p.val) = (.number v.val,n.val)
+      | some (v,n) => decoded false (bytes.val.drop p.val) = (.number v.val,n.val) ∧ n.val ≤ 3
       | none => ∀ v n, decoded false (bytes.val.drop p.val) = (.number v,n) → 3 < n := by
   obtain ⟨s,is⟩ : ∃ s : Slice Std.U8, s = bytes.drop p := ⟨_,rfl⟩
   have list : s.val = bytes.val.drop p.val := by rw [is]; simp
@@ -80,7 +80,7 @@ theorem uleb128_2_or_3_agrees (bytes : Slice Std.U8) (p : Std.Usize) (h : p.val 
   have head : ¬ Slice.len s < 2#usize := by change ¬ (Slice.len s).val < 2; omega
   have or (x y : BitVec 32) : ((⟨x⟩ : Std.U32) ||| ⟨y⟩) = ⟨x ||| y⟩ := rfl
   by_cases e : (s.val[1]'(by omega)).val < 128
-  · refine ⟨some (⟨BitVec.ofNat 32 (value (s.val.take 2))⟩,2#usize),go _ ?_,as_number s.val 1 (by omega) (by omega) start e⟩
+  · refine ⟨some (⟨BitVec.ofNat 32 (value (s.val.take 2))⟩,2#usize),go _ ?_,as_number s.val 1 (by omega) (by omega) start e,by decide⟩
     refine (ite_eq_right head).trans ?_
     refine (Straight.pass first _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass second _).trans ?_)))
     refine (ite_eq_left (show (s.val[1]'(by omega)) < 128#u8 from e)).trans ?_
@@ -108,7 +108,7 @@ theorem uleb128_2_or_3_agrees (bytes : Slice Std.U8) (p : Std.Usize) (h : p.val 
     have v3 : BitVec.ofNat 32 (value (s.val.take 2)) ||| (BitVec.ofNat 32 ((s.val[2]'(by omega)).val % 128) <<< 14) =
         BitVec.ofNat 32 (value (s.val.take 3)) := by
       rw [join _ _ _ small,value_take _ 2 (by omega),show (128 : Nat) ^ 2 = 2 ^ (7 * 2) from rfl]
-    refine ⟨some (⟨BitVec.ofNat 32 (value (s.val.take 3))⟩,3#usize),go _ ?_,as_number s.val 2 (by omega) (by omega) long f⟩
+    refine ⟨some (⟨BitVec.ofNat 32 (value (s.val.take 3))⟩,3#usize),go _ ?_,as_number s.val 2 (by omega) (by omega) long f,by decide⟩
     refine (ite_eq_right head).trans ?_
     refine (Straight.pass first _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass second _).trans ?_)))
     refine (ite_eq_right past).trans ((ite_eq_left enough).trans ((Straight.pass third _).trans ?_))

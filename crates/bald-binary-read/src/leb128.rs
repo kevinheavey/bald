@@ -17,7 +17,7 @@ fn byte(bytes: &[u8], position: &mut usize) -> Result<u8, Leb128Error> {
 /// `position`, or `None` for a longer or truncated one. The first byte must
 /// have its continuation bit set.
 #[inline(always)]
-fn uleb128_2_or_3(bytes: &[u8], position: usize) -> Option<(u32, usize)> {
+pub fn uleb128_2_or_3(bytes: &[u8], position: usize) -> Option<(u32, usize)> {
     let bytes = bytes.get(position..)?;
     if bytes.len() < 2 {
         return None;

@@ -1,5 +1,6 @@
 //! Custom sections of the inputs with one name become one section.
 use bald_wasm_binary::binary::Custom;
+use hashbrown::HashMap;
 use std::borrow::Cow;
 
 /// Where an input's section goes in the section of the output, which has
@@ -8,6 +9,44 @@ pub fn place(name: &str, size: &mut u32, len: usize) -> Option<u32> {
     let start = if name == "__llvm_covfun" { size.checked_next_multiple_of(8)? } else { *size };
     *size = start.checked_add(u32::try_from(len).ok()?)?;
     Some(start)
+}
+
+/// Where each input's section goes, from the names and lengths. `None` if a
+/// section of the output is too large.
+pub fn places<'a>(inputs: impl Iterator<Item = (&'a str, usize)>) -> Option<Vec<u32>> {
+    let mut sizes = HashMap::<&str, u32>::new();
+    let mut starts = Vec::new();
+    for (name, len) in inputs {
+        let mut size = match sizes.get(name) {
+            Some(&size) => size,
+            None => 0,
+        };
+        starts.push(place(name, &mut size, len)?);
+        sizes.insert(name, size);
+    }
+    Some(starts)
+}
+
+/// The sections of the output, in the order in which the inputs first name
+/// them. One without contents only sets this order.
+pub fn gather<'a>(inputs: impl Iterator<Item = (&'a str, u32, Option<Vec<u8>>)>) -> Vec<Custom<'a>> {
+    let mut sections = Vec::new();
+    let mut index = HashMap::<&str, usize>::new();
+    for (name, start, bytes) in inputs {
+        let at = match index.get(name) {
+            Some(&at) => at,
+            None => {
+                let at = sections.len();
+                index.insert(name, at);
+                sections.push(Custom::named(name));
+                at
+            }
+        };
+        if let Some(bytes) = bytes {
+            join(&mut sections[at], start, bytes);
+        }
+    }
+    sections
 }
 
 /// Append an input's section, after zeros up to its place.
@@ -21,13 +60,12 @@ pub fn join(section: &mut Custom<'_>, start: u32, bytes: Vec<u8>) {
 
 #[test]
 fn coverage_records_start_at_multiples_of_eight() {
-    for (name, second) in [("__llvm_covfun", 8), ("notes", 5)] {
-        let (mut size, mut section) = (0, Custom::named(name));
-        for (start, bytes) in [(0, b"AAAAA"), (second, b"BBBBB")] {
-            assert_eq!(place(name, &mut size, bytes.len()), Some(start));
-            join(&mut section, start, bytes.to_vec());
-        }
-        assert_eq!(section.into_pieces().concat().len(), second as usize + 5);
-    }
-    assert_eq!(place("notes", &mut { u32::MAX }, 1), None);
+    let rows = [("__llvm_covfun", b"AAAAA"), ("notes", b"BBBBB"), ("__llvm_covfun", b"CCCCC"), ("notes", b"DDDDD")];
+    let starts = places(rows.iter().map(|(name, bytes)| (*name, bytes.len()))).unwrap();
+    assert_eq!(starts, [0, 0, 8, 5]);
+    let parts = rows.iter().zip(starts).map(|((name, bytes), start)| (*name, start, Some(bytes.to_vec())));
+    let sections = gather(parts.chain([("empty", 0, None)]));
+    let sections: Vec<_> = sections.into_iter().map(|s| s.into_pieces().concat()).collect();
+    assert_eq!(sections, [b"AAAAA\0\0\0CCCCC".as_slice(), b"BBBBBDDDDD", b""]);
+    assert_eq!(places([("notes", u32::MAX as usize), ("notes", 1)].into_iter()), None);
 }

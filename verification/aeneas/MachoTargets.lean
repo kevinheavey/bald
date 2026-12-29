@@ -1,11 +1,11 @@
 import Straight
 import WideInts
-import MachoRelocTarget
+import MachoReloc
 import MachoLinkResolve
 
 /-! What Bald takes for S: the address in the output of what a relocation
 names. The definition is the one that the reference's `Resolved.home` finds. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_target
+open Aeneas Aeneas.Std Result bald_macho_reloc bald_macho_reloc_target
 open MachoLink (Home Referent)
 namespace MachoTargets
 set_option linter.unusedSimpArgs false
@@ -132,14 +132,17 @@ theorem weak_is (y : Entry) : ∃ b, bald_macho_types.Nlist64.is_weak_def y = ok
     simp [BitVec.getLsbD,Nat.testBit_eq_decide_div_mod_eq]
 
 /-- A message is made of steps that all return. -/
-private theorem glue {α β : Type} (x : α) (f : α → Result β) {y : Result β} (h : f x = y) : (ok x >>= f) = y := by
+theorem glue {α β : Type} (x : α) (f : α → Result β) {y : Result β} (h : f x = y) : (ok x >>= f) = y := by
   rw [← h]; simp
 
 /-! ### Symbols -/
 
+/-- What a table has for a name. -/
+def entry {V : Type} (m : bald_macho_name_map.NameMap V) (id : bald_macho_names.NameId) : Option V :=
+  (m.entries.val.find? (fun e => decide (id = e.1))).map Prod.snd
+
 /-- The global table's definition of a name. -/
-def lookup (T : RelocTargetContext) (id : bald_macho_names.NameId) : Option Def :=
-  (T.globals.entries.val.find? (fun e => decide (id = e.1))).map Prod.snd
+def lookup (T : RelocTargetContext) (id : bald_macho_names.NameId) : Option Def := entry T.globals id
 
 /-- The table lists each name once, and its slot says where, counted from one. A slot of zero has no name. -/
 structure Filed {V : Type} (m : bald_macho_name_map.NameMap V) : Prop where
@@ -147,25 +150,25 @@ structure Filed {V : Type} (m : bald_macho_name_map.NameMap V) : Prop where
   entry : ∀ (id : bald_macho_names.NameId) s, m.slots.val[id.val]? = some s → s.val ≠ 0 →
     ∃ v, m.entries.val[s.val - 1]? = some (id,v)
 
-theorem lookup_is {T : RelocTargetContext} (filed : Filed T.globals) (id : bald_macho_names.NameId) :
-    bald_macho_name_map.NameMap.get T.globals id = ok (lookup T id) := by
+theorem entry_is {V : Type} {m : bald_macho_name_map.NameMap V} (filed : Filed m) (id : bald_macho_names.NameId) :
+    bald_macho_name_map.NameMap.get m id = ok (entry m id) := by
   -- What the list has for the name is what its slot points at.
-  have found : ∀ {v}, (id,v) ∈ T.globals.entries.val → ∃ s, T.globals.slots.val[id.val]? = some s ∧ s.val ≠ 0 ∧
-      T.globals.entries.val[s.val - 1]? = some (id,v) := fun mem => by
+  have found : ∀ {v}, (id,v) ∈ m.entries.val → ∃ s, m.slots.val[id.val]? = some s ∧ s.val ≠ 0 ∧
+      m.entries.val[s.val - 1]? = some (id,v) := fun mem => by
     obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
     obtain ⟨s,slot,is⟩ := filed.slot i _ at_
     exact ⟨s,slot,by omega,by rw [is]; exact at_⟩
-  have none_ (no : ∀ s, T.globals.slots.val[id.val]? = some s → s.val = 0) : lookup T id = none := by
-    simp only [lookup,Option.map_eq_none_iff,List.find?_eq_none]
+  have none_ (no : ∀ s, m.slots.val[id.val]? = some s → s.val = 0) : entry m id = none := by
+    simp only [entry,Option.map_eq_none_iff,List.find?_eq_none]
     rintro ⟨n,v⟩ mem same
     obtain rfl : id = n := of_decide_eq_true same
     obtain ⟨s,slot,ne,_⟩ := found mem
     exact ne (no s slot)
-  have reach : (alloc.vec.Vec.deref T.globals.slots).val[(UScalar.cast .Usize id : Std.Usize).val]? = T.globals.slots.val[id.val]? := by
+  have reach : (alloc.vec.Vec.deref m.slots).val[(UScalar.cast .Usize id : Std.Usize).val]? = m.slots.val[id.val]? := by
     rw [wide]; simp [alloc.vec.Vec.deref]
   simp only [bald_macho_name_map.NameMap.get,bald_macho_name_map.NameMap.find,bald_macho_names.NameId.index,bind_ok,
     core.slice.Slice.get,core.slice.index.Usize.get,Slice.getElem?_Usize_eq,reach]
-  cases slot : T.globals.slots.val[id.val]? with
+  cases slot : m.slots.val[id.val]? with
   | none =>
     rw [none_ (by simp [slot])]
     simp [core.option.Try.branch,core.option.FromResidual.from_residual]
@@ -179,8 +182,8 @@ theorem lookup_is {T : RelocTargetContext} (filed : Filed T.globals) (id : bald_
       · rename_i no; exact absurd rfl no
     have pos : s.val ≠ 0 := fun h => zero (UScalar.eq_of_val_eq h)
     obtain ⟨v,at_⟩ := filed.entry id s slot pos
-    have have_ : lookup T id = some v := by
-      cases is : T.globals.entries.val.find? (fun e => decide (id = e.1)) with
+    have have_ : entry m id = some v := by
+      cases is : m.entries.val.find? (fun e => decide (id = e.1)) with
       | none => exact absurd (decide_eq_true rfl) (List.find?_eq_none.mp is (id,v) (List.mem_of_getElem? at_))
       | some e =>
         obtain ⟨n,w⟩ := e
@@ -188,7 +191,7 @@ theorem lookup_is {T : RelocTargetContext} (filed : Filed T.globals) (id : bald_
         obtain ⟨s',slot',_,at'⟩ := found (List.mem_of_find?_eq_some is)
         cases slot.symm.trans slot'
         cases at_.symm.trans at'
-        simp [lookup,is]
+        simp [entry,is]
     obtain ⟨i,less,wraps,vi⟩ := Straight.minusSize (UScalar.cast .Usize s) 1#usize (by rw [wide]; scalar_tac)
     rw [wide,show (1#usize : Std.Usize).val = 1 from rfl] at vi
     rw [← vi] at at_
@@ -201,6 +204,9 @@ theorem lookup_is {T : RelocTargetContext} (filed : Filed T.globals) (id : bald_
       · exact absurd rfl zero
       · simp only [lift,bind_ok,less,wraps,core.option.Try.branch,at_vec at_]
         rfl
+
+theorem lookup_is {T : RelocTargetContext} (filed : Filed T.globals) (id : bald_macho_names.NameId) :
+    bald_macho_name_map.NameMap.get T.globals id = ok (lookup T id) := entry_is filed id
 
 /-- Bald's form of a definition. Without one, a dylib has the symbol or it is missing. -/
 def Means : Home → Option Def → Prop
@@ -364,7 +370,7 @@ theorem own_is {T : RelocTargetContext} {o : bald_macho_ids.ObjectId} {i : Std.U
 
 /-! ### Sections -/
 
-private theorem ordinal {n : Std.U32} {k : Nat} (h : n.val = k + 1) :
+theorem ordinal {n : Std.U32} {k : Nat} (h : n.val = k + 1) :
     ∃ i : bald_macho_ids.InputSectionId, bald_macho_ids.InputSectionId.from_macho_ordinal n = ok (some i) ∧ i.val = k := by
   have spec := U32.checked_sub_bv_spec n 1#u32
   have one : (1#u32 : Std.U32).val = 1 := rfl

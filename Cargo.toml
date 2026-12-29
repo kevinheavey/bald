@@ -92,6 +92,7 @@ bald-args-pe-compat = { path = "crates/bald-args-pe-compat", version = "56.0.0" 
 bald-args-pe-defaults = { path = "crates/bald-args-pe-defaults", version = "54.0.0" }
 bald-args-pe-gnu = { path = "crates/bald-args-pe-gnu", version = "32.0.0" }
 bald-args-pe-conflicts = { path = "crates/bald-args-pe-conflicts", version = "48.0.0" }
+bald-args-pe-header = { path = "crates/bald-args-pe-header", version = "1.0.0" }
 bald-args-pe-lld = { path = "crates/bald-args-pe-lld", version = "23.0.0" }
 bald-args-pe-mingw = { path = "crates/bald-args-pe-mingw", version = "54.0.0" }
 bald-args-pe-options = { path = "crates/bald-args-pe-options", version = "34.0.0" }
@@ -188,6 +189,7 @@ bald-pe-extract-export-roots = { version = "6.0.0", path = "crates/bald-pe-extra
 bald-pe-extract-requests = { version = "7.0.0", path = "crates/bald-pe-extract-requests" }
 bald-pe-externals = { path = "crates/bald-pe-externals", version = "1.0.0" }
 bald-pe-extract-fresh = { path = "crates/bald-pe-extract-fresh", version = "4.0.0" }
+bald-pe-extract-selection = { path = "crates/bald-pe-extract-selection", version = "1.0.0" }
 bald-pe-extract-steps = { path = "crates/bald-pe-extract-steps", version = "1.0.0" }
 bald-pe-extract-walk = { path = "crates/bald-pe-extract-walk", version = "1.0.0" }
 bald-pe-extract-level = { path = "crates/bald-pe-extract-level", version = "1.0.0" }
@@ -414,6 +416,8 @@ bald-iplt-table = { path = "crates/bald-iplt-table", version = "15.0.0" }
 bald-jobserver-tokens = { path = "crates/bald-jobserver-tokens", version = "1.0.0" }
 bald-last-level-cache = { path = "crates/bald-last-level-cache", version = "1.0.0" }
 bald-lone-link = { path = "crates/bald-lone-link", version = "1.0.0" }
+bald-macho-atom-cut = { path = "crates/bald-macho-atom-cut", version = "1.0.0" }
+bald-macho-object-checks = { path = "crates/bald-macho-object-checks", version = "1.0.0" }
 bald-macho-patch-pages = { path = "crates/bald-macho-patch-pages", version = "2.0.0" }
 bald-macho-rel-strtab = { path = "crates/bald-macho-rel-strtab", version = "2.0.0" }
 bald-output-populate-write = { path = "crates/bald-output-populate-write", version = "1.0.0" }
@@ -1235,6 +1239,7 @@ bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "40.1
 bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "23.0.0" }
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "29.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
+bald-pe-gc-definitions = { path = "crates/bald-pe-gc-definitions", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "33.0.0" }
 bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "28.0.0" }
 bald-pe-gnu-reach = { path = "crates/bald-pe-gnu-reach", version = "8.0.0" }
@@ -1252,6 +1257,7 @@ bald-pe-image-layout = { path = "crates/bald-pe-image-layout", version = "3.0.0"
 bald-pe-image-metadata = { path = "crates/bald-pe-image-metadata", version = "2.0.0" }
 bald-pe-image-relocations = { path = "crates/bald-pe-image-relocations", version = "1.0.0" }
 bald-pe-pseudo-reloc = { path = "crates/bald-pe-pseudo-reloc", version = "2.0.0" }
+bald-pe-image-settings = { path = "crates/bald-pe-image-settings", version = "1.0.0" }
 bald-pe-implib = { path = "crates/bald-pe-implib", version = "18.0.0" }
 bald-pe-implib-archive = { path = "crates/bald-pe-implib-archive", version = "1.1.0" }
 bald-pe-implib-names = { path = "crates/bald-pe-implib-names", version = "18.0.0" }
@@ -1695,6 +1701,7 @@ bald-wasm-definitions = { path = "crates/bald-wasm-definitions", version = "8.0.
 bald-wasm-dso = { path = "crates/bald-wasm-dso", version = "11.0.0" }
 bald-wasm-dwarf = { path = "crates/bald-wasm-dwarf", version = "13.0.0" }
 bald-wasm-emit = { path = "crates/bald-wasm-emit", version = "6.0.0" }
+bald-wasm-export-order = { path = "crates/bald-wasm-export-order", version = "1.0.0" }
 bald-wasm-features = { path = "crates/bald-wasm-features", version = "11.0.0" }
 bald-wasm-finish = { path = "crates/bald-wasm-finish", version = "4.0.0" }
 bald-wasm-frontend = { path = "crates/bald-wasm-frontend", version = "1.0.0" }

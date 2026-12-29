@@ -221,7 +221,7 @@ private theorem _root_.SystemLink.Choosing.Pairs.all {as bs cs : List Atom} (h :
 /-- The chosen sections are those that collection keeps, in the same order, and nothing else from the inputs. -/
 theorem gather_sections {fate : Fate} {index : HashMap String Nat} {atoms : List Atom} (ok : gather fate index = .ok atoms) :
     ∃ out, Pairs Fitted (out.map (·.2)) atoms ∧ Live.Selection fate.link
-      (fun f n => fate.options.gc = true → Live.Kept fate.link fate.options.lazy (fate.kept index) fate.keeps f n) out := by
+      (fun f n => fate.options.gc = true → Live.Kept fate.link true (fate.kept index) fate.keeps f n) out := by
   unfold gather at ok
   obtain ⟨as,sel,ok⟩ := bind_ok.mp ok
   obtain ⟨bs,ad,ed⟩ := bind_ok.mp ok
@@ -234,7 +234,7 @@ theorem gather_sections {fate : Fate} {index : HashMap String Nat} {atoms : List
 order, and nothing else from the inputs. -/
 theorem prepare_sections {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :
     ∃ kept pinned out, Pairs Fitted (out.map (·.2)) x.plan.atoms.toList ∧
-      Live.Selection x.plan.link (fun f n => x.plan.options.gc = true → Live.Kept x.plan.link x.plan.options.lazy kept pinned f n) out ∧
+      Live.Selection x.plan.link (fun f n => x.plan.options.gc = true → Live.Kept x.plan.link true kept pinned f n) out ∧
       ∀ k ∈ exported x.plan.options x.plan.link, k ∈ kept := by
   obtain ⟨_,index,fate,atoms,_,_,_,two,a,b,c⟩ := prepare_steps ok
   obtain ⟨out,pairs,sound⟩ := gather_sections two

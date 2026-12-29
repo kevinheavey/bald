@@ -382,7 +382,7 @@ theorem one_pass {r : SystemLink.Request} {xs : List SystemLink.Input}
     | shared l b => exact absurd rfl (static _ hi l b)
     | _ => rfl
   erw [kept,ite_eq_left (by simp)] at ok
-  exact ⟨c,first,(Except.ok.inj ok).symm⟩
+  exact ⟨c,first,SystemLink.Lazy.close_ok (by simpa using ok)⟩
 
 /-- Search from the flattened input candidates. No wrapping or library retry.
 The reference repeats early names after the late roots. These requests are redundant. -/

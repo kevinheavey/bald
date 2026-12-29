@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod names;
 pub mod parse;
+mod symbols;
 
 use bald_wasm_options::Options;
 

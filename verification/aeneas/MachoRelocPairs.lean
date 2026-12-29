@@ -1,12 +1,12 @@
 import Straight
 import LoopRounds
 import IteratorStream
-import MachoRead
+import MachoReloc
 import MachoRelocRows
 
 /-! The iterator over a section's relocations joins records as the reference's
 `fold` does. -/
-open Aeneas Aeneas.Std Result bald_macho_read bald_macho_read.pairs
+open Aeneas Aeneas.Std Result bald_macho_reloc bald_macho_read bald_macho_read.pairs
 open core.iter.traits.iterator
 open MachoLink.Reloc (Record Numbering fold ADDEND subtractor signed24)
 namespace MachoRelocPairs

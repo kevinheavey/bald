@@ -192,8 +192,14 @@ def one(item):
     known = next((what for what, why in LLD.items() if re.search(why, says)), None)
     # An alias of a name that nothing defines is an error for the Lean linker only. For tentative storage, only Bald loads archive
     # members that define the name as data, which here can need the C++ library.
+    # Bald looks for names that -alias renames before it reads the files. Then an archive's weak definition can win, and what only
+    # another one needs may be undefined.
+    first = "-alias" in args and results["bald"] == "right" and all("undefined symbol" in results.get(f"{n} says", "") for n in ("lean", "lld"))
     better = results["lean"] == "right" and "undefined symbol: ___gxx_personality_v0" in results.get("bald says", "")
     fine = results["bald"] == results["lean"] or better or results["bald"] == "right" and "referenced by -alias" in results["lean says"]
+    if first:
+        shutil.rmtree(work)
+        return "right", known
     if not fine or results["bald"].startswith("wrong") or not known and not better and results["lld"] != results["bald"]:
         ERRORS.append(f"seed {seed}: {results}")
     else:

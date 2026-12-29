@@ -1,4 +1,5 @@
 import WasmDataPlaced
+import WasmLinkStrings
 
 /-! Stage `Data` for segments of strings. Bald leaves such a segment whole, or puts its strings into a pool with others of its name. -/
 open Aeneas Aeneas.Std Result
@@ -40,6 +41,32 @@ theorem string_placed {l : Link} {m : WasmLink.Module} {im : Image} {os : List O
 /-- Bytes of a pool, from `q` on, are the string at `p` of a segment. -/
 def Holds (pool : bald_wasm_image_data.bald_wasm_strings.strings.Pool) (q : Nat) (body : ByteArray) (p size : Nat) : Prop :=
   q+size ≤ pool.bytes.val.length ∧ ∀ i, i < size → body.toList[p+i]? = (pool.bytes.val[q+i]?).map raw
+
+/-- **The rows that `bald_wasm_strings::merge` returns give this** (`merge_ok` in MergeStringAll.lean). The segment is these strings with a zero after
+each, and the pool has string `j` at `q`. -/
+theorem holds_row {pool : bald_wasm_image_data.bald_wasm_strings.strings.Pool} {body : ByteArray} {ts : List (List Std.U8)}
+    (split : body.toList = WasmLink.Meaning.joined (ts.map (·.map raw))) (clean : ∀ t ∈ ts, 0#u8 ∉ t) {j q : Nat} {t : List Std.U8} (at_ : ts[j]? = some t)
+    (row : (pool.bytes.val.drop q).take (t.length+1) = t ++ [0#u8]) :
+    let p := (WasmLink.Meaning.joined ((ts.map (·.map raw)).take j)).length
+    Holds pool q body p (pieceSize true body p) := by
+  have clean' : ∀ u ∈ ts.map (·.map raw), 0 ∉ u := by
+    intro u mem zero
+    obtain ⟨t, tm, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨b, bm, is⟩ := List.mem_map.mp zero
+    have : b = 0#u8 := UScalar.eq_of_val_eq (by have := congrArg UInt8.toNat is; simpa [raw] using this)
+    exact clean t tm (this ▸ bm)
+  obtain ⟨size, -, text⟩ := WasmLink.Meaning.piece_ok split clean' (j := j) (t := t.map raw) (by simp [at_])
+  dsimp only
+  rw [size]
+  rw [List.length_map] at size text ⊢
+  have long := congrArg List.length row
+  simp only [List.length_take, List.length_drop, List.length_append, List.length_singleton] at long
+  refine ⟨by omega, fun i lt => ?_⟩
+  have a := congrArg (·[i]?) text
+  have b := congrArg (fun l => (l[i]?).map raw) row
+  simp only [List.getElem?_take_of_lt lt, List.getElem?_drop] at a b
+  rw [a, b, ← List.getElem?_map, List.map_append, List.map_singleton]
+  rfl
 
 /-- **A string in a pool** is at the address of the pool, and then of the string in it. -/
 theorem pooled_placed {l : Link} {m : WasmLink.Module} {im : Image} {os : List Output} (reads_ : ∀ a, byteAt m a = memory os a)
@@ -83,6 +110,7 @@ theorem alone_placed {l : Link} {m : WasmLink.Module} {im : Image} {os : List Ou
     | none => rfl
     | some b => exact congrArg some (LinkBytes.raw_ofNat _ _ rfl).symm
 
+#print axioms holds_row
 #print axioms pooled_placed
 #print axioms alone_placed
 

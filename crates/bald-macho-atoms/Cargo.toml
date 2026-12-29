@@ -9,20 +9,20 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-macho-atom-pieces.workspace = true
+bald-macho-atom-cut.workspace = true
 bald-macho-folds.workspace = true
 bald-macho-read.workspace = true
 bald-par.workspace = true
 bald-repeats.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
-bald-binary-read.workspace = true
 bald-macho-types.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 memchr.workspace = true
 
 [dev-dependencies]
+bald-binary-read.workspace = true
 bald-test-support-par.workspace = true
 bald-macho-section-name.workspace = true
 

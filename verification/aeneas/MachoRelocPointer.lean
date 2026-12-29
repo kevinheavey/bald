@@ -1,7 +1,9 @@
 import MachoRelocNames
 
 /-! Pointers: what a field of four or eight bytes holds afterwards. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 open MachoLink.Reloc (Context Site Resolved Reach Rule Form Output numberFits)
 namespace MachoRelocPointer
 open MachoRelocBytes MachoRelocNames

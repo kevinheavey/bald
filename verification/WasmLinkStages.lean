@@ -23,8 +23,8 @@ noncomputable def Kept.has (k : Kept) (t : Thing) : Bool := decide (k.things t)
 structure Keeps (l : Link) (k : Kept) : Prop where
   direct : ∀ f ∈ l.direct, f ∈ k.live
   live : ∀ t f, k.things t → t.file? = some f → f ∈ k.live
-  /-- Each field has a meaning, and what it leads to stays. The numbers in `im` do not matter for that. -/
-  fields : ∀ t f fixups fx, k.things t → l.fields? t = some (f, fixups) → fx ∈ fixups →
+  /-- If a field has a meaning, what it leads to stays. The numbers in `im` do not matter for that. `Code` and `Data` owe the meaning. -/
+  fields : ∀ t f fixups fx, k.things t → l.fields? t = some (f, fixups) → fx ∈ fixups → (∃ im here c, l.claim im f here fx = .ok c) →
     ∃ im here c, l.claim im f here fx = .ok c ∧ ∀ u, c.thing? = some u → k.things u
   inner : ∀ t, k.things (.slot t) ∨ k.things (.command t) → k.things t
   /-- A required name is that of memory, of a function that a loader calls, or of something that stays. -/
@@ -215,7 +215,7 @@ theorem right_iff {s : Settings} {l : Link} {b : ByteArray} :
       · intro t f ht hf
         obtain ⟨n, hn⟩ := Option.isSome_iff_exists.mp ht
         exact h.live t n f hn hf
-      · intro t f fixups fx ht hf hx
+      · intro t f fixups fx ht hf hx _
         obtain ⟨n, hn⟩ := Option.isSome_iff_exists.mp ht
         obtain ⟨here, c, _, _, hc, hh⟩ := h.field hn hf hx
         refine ⟨im, here, c, hc, fun u hu => ?_⟩

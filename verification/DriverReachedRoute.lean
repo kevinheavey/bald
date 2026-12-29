@@ -20,7 +20,7 @@ inductive Reached (inv : Invocation) (fs : Files) (xs : List String)
       (System.opened j : Snapshot _).run fs = .ok (src,o,inputs) →
       Covers o = true → o.lazy = false → o.multiple = false →
       Request.choose {SystemLink.request o with multiple := true} (supplied o inputs) = .ok c →
-      c.Twice → Reached inv fs xs j o
+      c.Clash false → Reached inv fs xs j o
   | lazyTwice {src inputs} : HandsFor inv fs xs j →
       (System.opened j : Snapshot _).run fs = .ok (src,o,inputs) →
       Covers o = true → o.lazy = true → o.multiple = false →

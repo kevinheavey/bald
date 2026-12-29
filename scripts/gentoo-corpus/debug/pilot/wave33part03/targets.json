@@ -1,0 +1,424 @@
+{
+  "app-admin/hddtemp-0.3_beta15-r29": {
+    "license": "GPL-2",
+    "files": {
+      "distfiles/4f/hddtemp-0.3-beta15.tar.bz2": [
+        256372,
+        "618541584054093d53be8a2d9e81c97174f30f00af91cb8700a97e442d79ef5b"
+      ],
+      "distfiles/b8/hddtemp_0.3-beta15-53.diff.gz": [
+        52845,
+        "6f1ddaa9fbc90ea5c00b949e0981b78c5014e109de88804ae2512209091eae56"
+      ],
+      "distfiles/d1/hddtemp-20080531.db.bz2": [
+        5627,
+        "6a12bb68283c3224bef2ab086ae810b3f6b17b38f8203350acb3a73e21a6dfbd"
+      ]
+    },
+    "root": "hddtemp-0.3-beta15",
+    "members_sha256": "014d9687e8f8bb3e1b8dbbc6b921ec7ec23e47d1f1334565a47e84fb9ec2a8a8",
+    "links": {
+      "hddtemp-0.3-beta15/COPYING": "GPL-2",
+      "hddtemp-0.3-beta15/LICENSE": "GPL-2"
+    },
+    "additional": [
+      "LGPL-2"
+    ],
+    "members": [
+      "GPL-2",
+      "README:8-11 63-67",
+      "ChangeLog:5-6 9-9 19-19 30-36 51-52 59-59 96-97",
+      "src/hddtemp.c:1-22",
+      "src/scsi.c:1-20",
+      "src/*.[ch]:1-17",
+      "src/*.[ch].orig:1-17",
+      "intl/plural.c:1-2 21-38 301-329",
+      "intl/plural.y:2-19",
+      "intl/localcharset.c:1-20 221-223",
+      "intl/localename.c:1-21",
+      "intl/langprefs.c:1-19",
+      "intl/log.c:1-19",
+      "intl/*.[ch]:1-18",
+      "intl/libgnuintl.h.in:1-17",
+      "intl/Makefile.in:1-17",
+      "intl/config.charset:1-19",
+      "intl/locale.alias:1-17",
+      "intl/ref-*.sin:1-20",
+      "compile:1-25",
+      "config.guess:1-27",
+      "config.sub:1-30",
+      "depcomp:1-26",
+      "missing:1-24",
+      "install-sh:1-16",
+      "mkinstalldirs:1-8",
+      "config.rpath:1-11",
+      "configure:1-7",
+      "Makefile.in:1-13",
+      "aclocal.m4:1-12 19-35",
+      "po/Makefile.in.in:1-9",
+      "m4/gettext.m4:1-18",
+      "m4/nls.m4:1-18",
+      "m4/po.m4:1-18",
+      "m4/lcmessage.m4:1-17",
+      "m4/progtest.m4:1-17",
+      "m4/glibc2*.m4:1-8",
+      "m4/lib-ld.m4:1-11",
+      "m4/isc-posix.m4:1-5",
+      "m4/xsize.m4:1-5",
+      "m4/*.m4:1-7",
+      "doc/hddtemp.8:182-187",
+      "contribs/crash.c:1-15",
+      "contribs/wminfo:2-2",
+      "contribs/analyze/graph-field.sh:1-16",
+      "contribs/analyze/plot-field.pl:1-16",
+      "contribs/hddtemp-all.sh:1-22",
+      "po/hddtemp.pot:2-4",
+      "po/POTFILES.in:1-2",
+      "po/fr.po:3-5 13-13",
+      "po/pt.po:1-4 12-12",
+      "po/ru.po:1-4 12-12",
+      "po/sv.po:1-4 12-12",
+      "hddtemp_0.3-beta15-53.diff:1418-1446 1634-1644 5276-5280 5287-5296 5841-5852 6386-6394",
+      "hddtemp-20080531.db:8-10",
+      "gentoo/app-admin/hddtemp/files/hddgentoo.db:1-3",
+      "gentoo/app-admin/hddtemp/files/hddtemp-init-r1:2-3",
+      "gentoo/app-admin/hddtemp/files/hddtemp-conf.d:1-2"
+    ],
+    "gaps": {
+      "AUTHORS": "Empty. Use README, ChangeLog, file headers and Debian credits.",
+      "hddtemp-20080531.db": "Check grant for drive entries and cited source.",
+      "gentoo/app-admin/hddtemp/files/hddgentoo.db": "Check grant and merged installed database.",
+      "po/*.po": "Check catalog credits, encodings and Debian changes against installed locales.",
+      "src/sata.c": "Verify overlapping Debian and Gentoo power-mode patches in the prepared tree.",
+      "hddtemp_0.3-beta15-53.diff": "Trace Debian changes, including translations and the replaced catalog template. Compare prepared files to these raw diff lines.",
+      "contribs/wminfo": "Credit only. Check script provenance if used.",
+      "doc/hddtemp.8 po/hddtemp.pot": "Compare changed lines against the Debian diff and installed versions."
+    },
+    "exceptions": [
+      "Compare GPL-2 with version 2 or later in program headers and Debian copyright. Check database, catalog, service and patch provenance separately.",
+      "Trace libc versus bundled intl (GNU Library v2 or later). Check Bison 1.35 output and individual helper exceptions only for the actual generated files after eautoreconf."
+    ]
+  },
+  "media-gfx/fbida-2.14_p20241216-r1": {
+    "license": "GPL-2+ IJG",
+    "files": {
+      "distfiles/53/ida.png.bz2": [
+        11928,
+        "ce90c13f8da8d2ced4cf0e55d2f960bc236355f6e5dd60ea6c56fbe51e6cabae"
+      ],
+      "distfiles/fb/fbida-2.14_p20241216.tar.gz": [
+        308330,
+        "3b7b893575acd906950e58d4547720383573e2c08388699f1796a71204f4ab8e"
+      ]
+    },
+    "root": "fbida-3db896c0f3d60372cbd20467a4debb5a3620ad20",
+    "members_sha256": "fd05e6574e641dca221f00cecb93780658a295b158726d28eb8b7a3bcda8b2db",
+    "additional": [
+      "LGPL-2",
+      "LGPL-2.1"
+    ],
+    "members": [
+      "COPYING",
+      "README.ida:47-47",
+      "fbida.spec:1-2",
+      "Changes:38-38 44-45",
+      "Ida.ad:97-100",
+      "backup/Ida-de:15-18",
+      "browser.c:1-5",
+      "desktop.c:1-11",
+      "exiftran.c:1-5 105-105",
+      "fbi.c:1-6 126-126",
+      "fbpdf.c:1-6 211-211",
+      "filelist.c:1-5",
+      "hex.c:1-7",
+      "man.c:1-5",
+      "x11.c:1-21",
+      "thumbnail.cgi.c:38-38",
+      "fbgs:1-6",
+      "man/fbi.1:1-1 270-289",
+      "man/exiftran.1:1-1 126-145",
+      "man/ida.1:1-1 124-143",
+      "man/fbgs.1:1-1 73-92",
+      "man/fr/exiftran.1:1-1 129-153",
+      "man/fr/fbgs.1:1-1 74-98",
+      "man/fr/fbi.1:1-1 278-302",
+      "man/fr/ida.1:1-1 128-152",
+      "RegEdit.c:1-24",
+      "RegEdit.h:1-24",
+      "RegEditI.h:1-60",
+      "gentoo/media-gfx/fbida/files/fbida-2.14-fix_c23.patch:1-3",
+      "gentoo/media-gfx/fbida/files/fbida-2.14-libtsm4.patch:1-2",
+      "drmtools.c:41-44",
+      "wr/write-ps.c:65-65",
+      "jpegtools.c:1-22",
+      "jpeg/README",
+      "jpeg/*/jinclude.h:1-15",
+      "jpeg/62/jpegint.h:1-11",
+      "jpeg/*/jpegint.h:1-12",
+      "jpeg/62/jpeglib.h:1-11",
+      "jpeg/*/jpeglib.h:1-12",
+      "jpeg/*/transupp.h:1-18",
+      "jpeg/62/transupp.c:1-13 31-31",
+      "jpeg/*/transupp.c:1-13 32-33"
+    ],
+    "gaps": {
+      "drmtools.c": "Trace the Xorg modesetting reference and applicable terms.",
+      "wr/write-ps.c": "Trace the xwd2ps fragment and grant.",
+      "jpeg/README": "Short provenance only. Obtain the exact IJG README for the selected version.",
+      "logo.jpg": "Check embedded logo.h generation and image grant.",
+      "ida.png": "Verify the separate icon credit and grant.",
+      "Ida.ad": "Check resources embedded by fallback.pl.",
+      "xkbname.h": "Compare generated names to the actual xkbcommon-keysyms.h and its terms.",
+      "RegEdit*": "Reconcile Motif and X Consortium notices, lineage and changes.",
+      "jpeg/*/*": "Check selected version and README conditions for these IJG sources.",
+      "jpegtools.c": "Trace jpegtran.c use, README and change notices.",
+      "gentoo/media-gfx/fbida/files/*patch": "Review downstream changes, origins and selected Meson targets.",
+      "browser.c desktop.c exiftran.c fbi.c fbpdf.c filelist.c hex.c man.c x11.c thumbnail.cgi.c fbgs": "Credit only. Check grant against package and manual notices."
+    },
+    "exceptions": [
+      "Identify the active jpeg/62, 80 or 90 sources. Check IJG acknowledgment, source README and modification conditions. Some headers extend to 2013 beyond the Gentoo template.",
+      "Reconcile The Open Group's Lesser version 2 wording with the actual license version and preserve the X Consortium grant and name restriction. Check RegEdit and C23 patch ancestry for ida.",
+      "Trace unmarked units, tools, generated headers and images per executable before using the package expression."
+    ]
+  },
+  "media-libs/libcanberra-0.30-r8": {
+    "license": "LGPL-2.1+",
+    "files": {
+      "distfiles/25/libcanberra-0.30.tar.xz": [
+        318960,
+        "c2b671e67e0c288a69fc33dc1b6f1b534d07882c2aceed37004bf48c601afa72"
+      ]
+    },
+    "root": "libcanberra-0.30",
+    "members_sha256": "5bc6f7872c0f68bb0507d896711bd223a340ce001e021f5f4b514cdeea7ce7ef",
+    "additional": [
+      "GPL-2"
+    ],
+    "members": [
+      "LGPL",
+      "README:1-4 15-25 209-215",
+      "src/gstreamer.c:3-23",
+      "src/oss.c:3-22",
+      "src/*.c:3-21",
+      "src/*.h:6-24",
+      "src/canberra.h.in:6-24",
+      "vala/*.vapi:1-19",
+      "src/Makefile.am:1-17",
+      "Makefile.am:1-17",
+      "configure.ac:1-20",
+      "Makefile.in:1-13 17-33",
+      "doc/style.css:1-19",
+      "acinclude.m4:37-50",
+      "configure:1-12 22422-22448",
+      "m4/attributes.m4:1-34",
+      "m4/libtool.m4:1-39",
+      "m4/ltoptions.m4:1-9",
+      "m4/lt*.m4:1-8",
+      "aclocal.m4:1-12 23-44",
+      "build-aux/ar-lib:1-26",
+      "build-aux/compile:1-25",
+      "build-aux/config.guess:1-30",
+      "build-aux/config.sub:1-29",
+      "build-aux/depcomp:1-26",
+      "build-aux/install-sh:1-35",
+      "build-aux/ltmain.sh:1-29",
+      "build-aux/missing:1-25"
+    ],
+    "gaps": {
+      "src/canberra.h.in": "Match generated canberra.h against the configured template.",
+      "acinclude.m4": "GPLWithACException tag only. Verify exact ACX_PTHREAD exception text and scope."
+    },
+    "exceptions": [
+      "Check LGPL-2.1+ source, modification and relinking duties by ABI, built-in drivers and loadable modules. Confirm selected backends against the actual links.",
+      "Check individual build-helper, macro expansion and libtool exceptions, including attributes.m4 and pkg-config, against the regenerated scripts and output."
+    ]
+  },
+  "media-plugins/qmmp-plugin-pack-2.4.0": {
+    "license": "GPL-2",
+    "files": {
+      "distfiles/47/qmmp-plugin-pack-2.4.0.tar.bz2": [
+        266948,
+        "db677a522b6755bb6281ea18ed5ecf994d87bce61ca0e82a3bb47c8f7c119dd7"
+      ]
+    },
+    "root": "qmmp-plugin-pack-2.4.0",
+    "members_sha256": "f1be84178a3ce8a88aef2429232f25f2398ccfa1cbe90bd691bbfe4cfd27506c",
+    "additional": [
+      "LGPL-2"
+    ],
+    "members": [
+      "AUTHORS",
+      "COPYING",
+      "appdata/qmmp-plugin-pack.appdata.xml:6-7",
+      "src/Input/ffap/ffap.c:1-37",
+      "src/Input/ffap/decoderffapfactory.cpp:1-19 152-153",
+      "src/Input/modplug/decoder_modplug.cpp:1-23",
+      "src/Input/modplug/decodermodplugfactory.cpp:1-19 137-142",
+      "src/Visual/goom/CHANGES",
+      "src/Visual/goom/attributes.h:1-22",
+      "src/Visual/goom/cpu_info.[ch]:1-21",
+      "src/Visual/goom/ifs.c:1-32",
+      "src/Visual/goom/mmx.h:1-25",
+      "src/Visual/goom/lines.h:1-18 23-27",
+      "src/Visual/goom/config_param.c:1-20 23-29",
+      "src/Visual/goom/mathtools_trig.h:1-20 23-29",
+      "src/Visual/goom/goom_core.c:1-20 22-29",
+      "src/Visual/goom/goom_config_param.h:1-20 27-32",
+      "src/Visual/goom/goom_visual_fx.h:1-20 25-32",
+      "src/Visual/goom/gfontrle.h:1-20 2519-2521",
+      "src/Visual/goom/goomsl_lex.c:1-20 28-33 644-645",
+      "src/Visual/goom/goomsl_yacc.c:1-26 106-106",
+      "src/Visual/goom/goomsl_yacc.h:1-23 82-82",
+      "src/Visual/goom/visualgoomfactory.cpp:1-19 51-55",
+      "src/Visual/goom/visualgoomfactory.h:1-19 29-31",
+      "src/Visual/goom/goomwidget.h:1-19",
+      "src/Visual/goom/*.[ch]:1-20",
+      "src/*.cpp:1-19",
+      "src/*.h:1-19"
+    ],
+    "gaps": {
+      "src/Visual/goom/mmx.h": "Disclaimer and credits. Establish grant and actual architecture-specific use.",
+      "src/Visual/goom/goomsl_lex.c": "Trace Flex input goomsl_lex.l and applicable terms.",
+      "src/Visual/goom/goomsl_yacc.*": "Trace absent goomsl_yacc.y and applicability of the Bison 1.875 exception.",
+      "src/Visual/goom/gfontrle.h": "Trace embedded font bytes and MiniCompress attribution.",
+      "src/Visual/goom/goom_config_param.h": "Reconcile residual LGPL comment with GPL header.",
+      "src/Visual/goom/goom_visual_fx.h": "Review residual LGPL comment and visible-credit request."
+    },
+    "exceptions": [
+      "Reconcile Goom CHANGES, LGPL comments and GPL headers. Check the visible-name request, ifs.c documentation condition, mmx.h and generated scanner and parser terms.",
+      "Trace DeaDBeeF, FFmpeg, libdemac, XMMS, mpeg2dec and xine contributions. Verify active plugins, Qt-generated code, translations and metadata separately."
+    ]
+  },
+  "media-sound/xwax-1.9": {
+    "license": "GPL-2",
+    "files": {
+      "distfiles/7a/xwax-1.9.tar.gz": [
+        87599,
+        "9bed8fa143182818650361f49257755bf891f143161066aaa7bca8c6cce9f632"
+      ]
+    },
+    "root": "xwax-1.9",
+    "members_sha256": "60338bf9f2e336d8f75d97f2eab3cd62c60ca570091c91767ba3c6cdfef2af63",
+    "additional": [
+      "GPL-3"
+    ],
+    "members": [
+      "COPYING",
+      "README",
+      "CHANGES",
+      "Makefile:1-17",
+      "configure:1-16",
+      "xwax.1:298-299",
+      "timecoder.c:1-31",
+      "xwax.c:1-18 59-60",
+      "mktimecode.c:1-18 32-33",
+      "*.[ch]:1-18"
+    ],
+    "gaps": {
+      "COPYING": "GPL-3 conflicts with Gentoo GPL-2. Hold for reconciliation.",
+      "timecoder.c": "Check the separate timecode warning before use.",
+      "import": "Verify script provenance and installed version.",
+      "scan": "Verify script provenance and installed version.",
+      "tests/scan-bpm mkdist mkversion": "Check test and distribution helper grants if included separately."
+    },
+    "exceptions": [
+      "Hold for resolution of GPL-2 versus upstream GPL version 3, including the v1.8 change, headers and COPYING. Preserve the separate timecode warning."
+    ]
+  },
+  "media-video/untrunc-0_pre20261202": {
+    "license": "GPL-2",
+    "files": {
+      "distfiles/07/untrunc-0_pre20261202.tar.gz": [
+        95315,
+        "7c836a795778e520050908c54fda6574994a40a5fc7a60c8f71d044f1c64d1e1"
+      ]
+    },
+    "root": "untrunc-80844ce6412488331c51c1a831cb6ca0ee073dde",
+    "members_sha256": "a5e580195002159b548d6211159b95b5c8d96708e2f090a62e8f349a16c3477b",
+    "members": [
+      "COPYING",
+      "README.md:11-12",
+      "src/AP_AtomDefinitions.h:1-20",
+      "src/main.cpp:1-19",
+      "src/file.*:1-19",
+      "src/mp4.cpp:1-19 51-51",
+      "src/mp4.h:1-19",
+      "src/track.h:1-19",
+      "src/track.cpp:1-19 159-160",
+      "src/ff_internal.h:8-33",
+      "src/avc1/nal.cpp:24-26",
+      "src/codec.cpp:236-237 351-351 466-467 481-481",
+      "src/common.cpp:27-28",
+      "src/rsv.cpp:33-36"
+    ],
+    "gaps": {
+      "src/ff_internal.h": "Trace FFmpeg structure declarations and the exact version and configuration.",
+      "src/avc1/nal.cpp": "Trace Stack Overflow reference and terms.",
+      "src/codec.cpp": "Trace MP3, FFmpeg, CAMM and JPEG references and applicable grants.",
+      "src/common.cpp": "Check origin and grant for referenced material.",
+      "src/rsv.cpp": "Check attribution and grant beyond the inline credit."
+    },
+    "exceptions": [
+      "Check Ponchio's version 2 or its successor wording against GPL-2. Preserve the separate AtomicParsley grant and trace the fork's unmarked code.",
+      "Review FFmpeg implementation references and linked configuration, third-party snippets and actual Makefile inputs separately from GUI sources."
+    ]
+  },
+  "x11-themes/adwaita-qt-1.4.2-r2": {
+    "license": "GPL-2 LGPL-2",
+    "files": {
+      "distfiles/00/adwaita-qt-1.4.2.tar.gz": [
+        1543173,
+        "cd5fd71c46271d70c08ad44562e57c34e787d6a8650071db115910999a335ba8"
+      ]
+    },
+    "root": "adwaita-qt-1.4.2",
+    "members_sha256": "c8ca03638eea344a81e165fe7f729481dd5b1c4332f393f6d1e015388cc74719",
+    "additional": [
+      "LGPL-2.1"
+    ],
+    "members": [
+      "AUTHORS",
+      "COPYING",
+      "LICENSE.GPL2",
+      "LICENSE.LGPL2",
+      ".clang-format:1-23",
+      "cmake/FindXCB.cmake:14-17",
+      "src/lib/config-adwaita.h.cmake:1-20",
+      "src/lib/adwaitawindowmanager.cpp:1-47",
+      "src/lib/adwaitawindowmanager.h:1-18 205-205 209-209",
+      "src/lib/animations/adwaitaheaderviewdata.cpp:1-44",
+      "src/lib/animations/adwaitatabbardata.cpp:1-44",
+      "src/lib/animations/adwaitatransitionwidget.h:1-25 210-214",
+      "src/lib/animations/adwaitatransition*:1-25",
+      "src/lib/animations/adwaitastackedwidget*:1-25",
+      "src/style/adwaitahelper.cpp:1-20 144-145",
+      "src/style/adwaitastyle.cpp:1-20 4778-4778 5915-5915",
+      "src/style/adwaitastyleplugin.h:4-21",
+      "src/style/adwaitastyleplugin.cpp:2-19",
+      "src/style/*.h:1-20",
+      "src/demo/widgetfactory.cpp:1-20 97-97",
+      "src/demo/main.cpp:1-20",
+      "src/demo/*.h:1-20",
+      "src/lib/adwaitacolors.*:1-20",
+      "src/lib/adwaitarenderer.*:1-20",
+      "src/lib/adwaita.cpp:2-19",
+      "src/lib/animations/adwaitawidgetstateengine.cpp:2-19",
+      "src/lib/adwaita.h:1-19",
+      "src/lib/adwaitawidgetexplorer.cpp:1-19",
+      "src/lib/*.cpp:1-18",
+      "src/lib/animations/*.h:1-18",
+      "src/lib/adwaita[acdmsw]*.h:1-18"
+    ],
+    "gaps": {
+      "cmake/FindXCB.cmake": "BSD reference lacks COPYING-CMAKE-SCRIPTS. Identify actual helper and use.",
+      "src/lib/adwaitawindowmanager.h": "Trace copied KWin material.",
+      "src/style/adwaitahelper.cpp": "Trace XCB type copies.",
+      "src/style/adwaitastyle.cpp": "Trace QCommonStyle material.",
+      "LICENSE.LGPL2": "Version 2.1. Verify file allocation and possible relinking duties."
+    },
+    "exceptions": [
+      "Reconcile GPL-2 LGPL-2 with GPL headers, the author statement and LICENSE.LGPL2 containing version 2.1. Check individual BeSpin and MIT-style grants alongside overlapping GPL banners.",
+      "Verify the Qt 6 libraries, plugin and generated resources against the configured build. Check copied code, stylesheet provenance and the missing CMake grant separately."
+    ]
+  }
+}

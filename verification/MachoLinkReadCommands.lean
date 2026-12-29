@@ -53,6 +53,15 @@ def archOf (cpu subtype : Nat) : Option Arch :=
   | 0x0100000c, 2 => some .arm64e
   | _, _ => none
 
+/-- The next `count` commands, from `p` on. -/
+def readCommands (table : ByteArray) : Nat → Nat → Array Command → Result (Array Command)
+  | 0, _, found => return found
+  | count+1, p, found => do
+    let length ← field table (p+4) 4
+    require (8 ≤ length && length % 8 == 0) s!"invalid load command size {length}"
+    let code ← field table p 4
+    readCommands table count (p+length) (found.push ⟨code,← slice table p length⟩)
+
 def readHeader (b : ByteArray) : Result Header := do
   let magic ← field b 0 4
   require (magic != 0xfeedface) "32-bit Mach-O files are unsupported"
@@ -60,16 +69,8 @@ def readHeader (b : ByteArray) : Result Header := do
   let cpu ← field b 4 4
   let subtype ← field b 8 4
   let some arch := archOf cpu subtype | throw s!"unsupported CPU type {cpu} with subtype {subtype}"
-  let count ← field b 16 4
-  let size ← field b 20 4
-  let table ← slice b 32 size
-  let mut p := 0
-  let mut commands := #[]
-  for _ in [:count] do
-    let length ← field table (p+4) 4
-    require (8 ≤ length && length % 8 == 0) s!"invalid load command size {length}"
-    commands := commands.push ⟨← field table p 4,← slice table p length⟩
-    p := p+length
+  let table ← slice b 32 (← field b 20 4)
+  let commands ← readCommands table (← field b 16 4) 0 #[]
   return ⟨arch,← field b 12 4,← field b 24 4,commands⟩
 
 def segment := 0x19
@@ -106,26 +107,33 @@ def Header.only (h : Header) (code : Nat) : Result (Option Command) := do
 /-- Zero-filled sections have no contents in the file. -/
 def zeroFilled (flags : Nat) : Bool := [0x1,0xc,0x12].contains (flags % 256)
 
-/-- Sections without their relocations, and where those are in the file. -/
-def Header.sections (h : Header) (b : ByteArray) : Result (Array (Section × Nat × Nat)) := do
-  let mut found := #[]
-  for c in h.commands do
-    if c.code != segment then continue
-    for i in [:← field c.data 64 4] do
-      let p := 72+80*i
-      let head ← slice c.data p 80
-      let name := shortName head 0
-      let size ← field head 40 8
-      let power ← field head 52 4
-      require (power ≤ 31) s!"section {name} has alignment 2^{power}"
-      let flags ← field head 64 4
-      let data ← if zeroFilled flags then pure .empty else slice b (← field head 48 4) size
-      found := found.push ({
-        segment := shortName head 16, name, flags, align := 2^power
-        address := ← field head 32 8, size, data, fixups := #[]
-        reserved1 := ← field head 68 4, reserved2 := ← field head 72 4 },
-        ← field head 56 4,← field head 60 4)
-  return found
+/-- The contents of the section with this header. -/
+def sectionData (b head : ByteArray) (flags size : Nat) : Result ByteArray := do
+  if zeroFilled flags then return .empty
+  slice b (← field head 48 4) size
+
+/-- A section without its relocations, and where those are in the file. `head` is its header. -/
+def readSection (b head : ByteArray) : Result (Section × Nat × Nat) := do
+  let name := shortName head 0
+  let size ← field head 40 8
+  let power ← field head 52 4
+  require (power ≤ 31) s!"section {name} has alignment 2^{power}"
+  let flags ← field head 64 4
+  let data ← sectionData b head flags size
+  return ({
+    segment := shortName head 16, name, flags, align := 2^power
+    address := ← field head 32 8, size, data, fixups := #[]
+    reserved1 := ← field head 68 4, reserved2 := ← field head 72 4 },
+    ← field head 56 4,← field head 60 4)
+
+/-- The sections of all segments. -/
+def Header.sections (h : Header) (b : ByteArray) : Result (Array (Section × Nat × Nat)) :=
+  h.commands.foldlM (init := #[]) fun found c => do
+    if c.code != segment then return found
+    -- This also bounds the count, which the file can make up.
+    let table ← slice c.data 72 (80*(← field c.data 64 4))
+    let more ← (Array.range (table.size/80)).mapM fun i => do readSection b (← slice table (80*i) 80)
+    return found++more
 
 /-- One row of the symbol table. -/
 structure Row where
@@ -143,18 +151,24 @@ def Row.stab (r : Row) : Bool := r.type &&& 0xe0 != 0
 def Row.kind (r : Row) : Nat := r.type &&& 0xe
 def Row.external (r : Row) : Bool := r.type &&& 1 != 0
 
+/-- A name in the string table. Position zero is the empty name, whatever is stored there. -/
+def tableName (names : ByteArray) (p : Nat) : Result String := if p == 0 then return "" else name names p names.size
+
+/-- The name that an N_INDR row of this type refers to. -/
+def otherName (names : ByteArray) (type value : Nat) : Result (Option String) :=
+  if type &&& 0xee == 0xa then return some (← tableName names value) else return none
+
+def readRow (table names : ByteArray) (p : Nat) : Result Row := do
+  let type ← field table (p+4) 1
+  let value ← field table (p+8) 8
+  let other ← otherName names type value
+  return ⟨← tableName names (← field table p 4),type,← field table (p+5) 1,← field table (p+6) 2,value,other⟩
+
 def Header.rows (h : Header) (b : ByteArray) : Result (Array Row) := do
   let some c ← h.only symbolTable | return #[]
   let table ← slice b (← field c.data 8 4) (16*(← field c.data 12 4))
   let names ← slice b (← field c.data 16 4) (← field c.data 20 4)
-  -- Position zero is the empty name, whatever is stored there.
-  let find := fun p => if p == 0 then pure "" else name names p names.size
-  (Array.range (table.size/16)).mapM fun i => do
-    let p := 16*i
-    let type ← field table (p+4) 1
-    let value ← field table (p+8) 8
-    let other ← if type &&& 0xee == 0xa then some <$> find value else pure none
-    return ⟨← find (← field table p 4),type,← field table (p+5) 1,← field table (p+6) 2,value,other⟩
+  (Array.range (table.size/16)).mapM fun i => readRow table names (16*i)
 
 /-- Whether this is a universal file. Java class files start in the same way,
 but have a version where this has a small number of slices. -/

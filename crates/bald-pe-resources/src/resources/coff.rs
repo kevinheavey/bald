@@ -3,14 +3,9 @@
 //! Wire layouts:
 //! https://learn.microsoft.com/en-us/windows/win32/menurc/resourceheader
 //! https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-rsrc-section
-use bald_binary_read::endian::{ByteOrder, Le};
-use bald_pe_resource_values::names::{EncounterOrder, GnuNames, Name, ordered};
-use bald_pe_resources_read::{Resource, align4, res_resources};
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-
-type Languages<'a> = BTreeMap<u32, (Cow<'a, [u8]>, u32, usize, String)>;
-type Names<'a> = BTreeMap<Name, Languages<'a>>;
+use bald_pe_resource_values::merge::{Piece, Rules, merge};
+use bald_pe_resource_values::names::Name;
+use bald_pe_resources_read::{Resource, res_resources};
 
 #[inline(never)]
 fn describe_id(id: u32, typ: bool) -> String {
@@ -40,61 +35,6 @@ fn describe<const TYP: bool>(name: &Name) -> String {
     }
 }
 
-fn named_entry<'a>(
-    out: &mut [u8],
-    strings: &mut Vec<(usize, &'a [u16], usize)>,
-    at: usize,
-    name: &'a Name,
-    offset: usize,
-    order: usize,
-) -> Option<()> {
-    let id = match name {
-        Name::Id(id) => *id,
-        Name::String(chars) => {
-            strings.push((at, chars, order));
-            0
-        }
-    };
-    entry::<true>(out, at, id, offset)
-}
-
-/// Writes the name directory of the type at `type_dir` and queues the
-/// language leaves under it; `merge` orders the names as GNU's merge does.
-fn name_level<'a>(
-    out: &mut Vec<u8>,
-    strings: &mut Vec<(usize, &'a [u16], usize)>,
-    leaves: &mut Vec<(usize, u32, &'a [u8], u32, usize)>,
-    (typ, type_dir, names): (&Name, usize, &'a Names<'_>),
-    merge: bool,
-    string_order: &EncounterOrder,
-) -> Option<()> {
-    for (ni, (name, languages)) in ordered(names, merge).into_iter().enumerate() {
-        let name_dir = directory(out, languages.len(), 0)?;
-        named_entry(out, strings, type_dir + 16 + ni * 8, name, name_dir, string_order.name_at(typ, name))?;
-        for (li, (&language, (data, codepage, order, _))) in languages.iter().enumerate() {
-            leaves.push((name_dir + 16 + li * 8, language, data.as_ref(), *codepage, *order));
-        }
-    }
-    Some(())
-}
-fn directory(out: &mut Vec<u8>, count: usize, named: usize) -> Option<usize> {
-    let count = u16::try_from(count).ok()?;
-    let at = out.len();
-    out.resize(at.checked_add(16 + usize::from(count) * 8)?, 0);
-    Le::put_at::<u16>(out, at + 12, u16::try_from(named).ok()?);
-    Le::put_at::<u16>(out, at + 14, count - u16::try_from(named).ok()?);
-    Some(at)
-}
-fn entry<const CHILD: bool>(out: &mut [u8], at: usize, id: u32, offset: usize) -> Option<()> {
-    let offset = u32::try_from(offset).ok()?;
-    if offset >= 0x8000_0000 {
-        return None;
-    }
-    Le::put_at::<u32>(out, at, id);
-    Le::put_at::<u32>(out, at + 4, offset | if CHILD { 0x8000_0000 } else { 0 });
-    Some(())
-}
-
 /// Each repeated resource key keeps its first definition and adds a
 /// description, naming both inputs as lld-link does, to `duplicates`.
 /// `precompiled` (the trees of COFF objects, by object name) come before
@@ -115,166 +55,48 @@ pub(super) fn object<'a>(
         sources.push((name, res_resources(bytes)?));
     }
     sources.extend(precompiled);
-    let mut types: BTreeMap<Name, Names<'_>> = BTreeMap::new();
-    let mut string_order = EncounterOrder::default();
-    let mut type_sources = BTreeMap::new();
-    let merge_types = gnu && sources.len() > 1;
-    let mut gnu_types = GnuNames::default();
-    let mut gnu_names = BTreeMap::<Name, GnuNames>::new();
-    let mut next_data = 0;
-    let manifest = |r: &Resource<'_>| r.typ == Name::Id(24) && r.name == Name::Id(1);
-    let nondefault = gnu && sources.iter().any(|(_, rs)| rs.iter().any(|r| manifest(r) && r.language != 0));
-    for (source_index, (source, resources)) in sources.into_iter().enumerate() {
-        let ignore_default = nondefault && !resources.iter().any(|r| manifest(r) && r.language != 0);
-        for mut resource in resources {
-            // GNU ld merges names that differ only in case, as it orders them.
-            if merge_types {
-                resource.typ = gnu_types.merged(resource.typ);
-            }
-            let typ = resource.typ.clone();
-            if ignore_default && resource.language == 0 && resource.typ == Name::Id(24) && resource.name == Name::Id(1)
-            {
-                continue;
-            }
-            if !gnu {
-                string_order.note(&resource.typ, &resource.name);
-            } else {
-                let origin = type_sources.entry(resource.typ.clone()).or_insert((source_index, false));
-                origin.1 |= origin.0 != source_index;
-            }
-            let key = format!(
-                "type {}/name {}/language {}",
-                describe::<true>(&resource.typ),
-                describe::<false>(&resource.name),
-                resource.language
-            );
-            // GNU ld and lld's MinGW mode drop a repeated default manifest.
-            let default_manifest = (gnu || mingw)
-                && resource.typ == Name::Id(24)
-                && resource.name == Name::Id(1)
-                && resource.language == 0;
-            let string_table = gnu && resource.typ == Name::Id(6);
-            let name = if merge_types {
-                gnu_names.entry(typ.clone()).or_default().merged(resource.name)
-            } else {
-                resource.name
-            };
-            let names = types.entry(typ).or_default();
-            let languages = names.entry(name).or_default();
-            match languages.entry(resource.language) {
-                std::collections::btree_map::Entry::Vacant(slot) => {
-                    slot.insert((Cow::Borrowed(resource.data), resource.codepage, next_data, source.clone()));
-                    next_data += 1;
-                }
-                std::collections::btree_map::Entry::Occupied(mut slot) => {
-                    if default_manifest {
-                        continue;
-                    }
-                    if string_table
-                        && let Some(merged) =
-                            bald_pe_resource_values::strings::merge_strings(&slot.get().0, resource.data)
-                    {
-                        slot.get_mut().0 = Cow::Owned(merged);
-                    } else {
-                        duplicates.push(format!("duplicate resource: {key}, in {} and in {source}", slot.get().3,));
-                    }
-                }
-            }
-        }
+    let mut pieces = Vec::with_capacity(sources.iter().map(|(_, resources)| resources.len()).sum());
+    for (source, (_, resources)) in sources.iter().enumerate() {
+        pieces.extend(resources.iter().map(|resource| Piece {
+            typ: &resource.typ,
+            name: &resource.name,
+            language: resource.language,
+            data: resource.data,
+            codepage: resource.codepage,
+            source,
+        }));
     }
-    // lld's MinGW cleanUpManifests: CREATEPROCESS_MANIFEST_RESOURCE_ID (1)
-    // loses its language-0 default beside another, and may then hold one.
-    if mingw && let Some(languages) = types.get_mut(&Name::Id(24)).and_then(|names| names.get_mut(&Name::Id(1))) {
-        if languages.len() > 1 {
-            languages.remove(&0);
-        }
-        if let (Some((&first, _)), Some((&last, _))) = (languages.first_key_value(), languages.last_key_value())
-            && first != last
-        {
-            let owner = |language| languages[&language].3.clone();
-            duplicates.push(format!(
-                "duplicate non-default manifests with languages {first} in {} and {last} in {}",
-                owner(first),
-                owner(last)
-            ));
-        }
+    let mut merged = merge(&pieces, Rules { gnu, mingw });
+    // LLD reports them in the order of the inputs.
+    merged.clashes.sort_unstable();
+    for (later, first) in merged.clashes {
+        let (later, first) = (&pieces[later], &pieces[first]);
+        duplicates.push(format!(
+            "duplicate resource: type {}/name {}/language {}, in {} and in {}",
+            describe::<true>(later.typ),
+            describe::<false>(later.name),
+            later.language,
+            sources[first.source].0,
+            sources[later.source].0,
+        ));
     }
-    // No resources at all (a .res of only its null header): an empty root
-    // directory, as llvm-cvtres and lld-link's own conversion write.
-    let mut resource = Vec::new();
-    let root = directory(&mut resource, types.len(), types.keys().filter(|k| matches!(k, Name::String(_))).count())?;
-    let mut strings = Vec::new();
-    let mut leaves = Vec::new();
-    let mut type_dirs = Vec::with_capacity(types.len());
-    // Type and name levels use the same ordering but have different values.
-    for (ti, (typ, names)) in ordered(&types, merge_types).into_iter().enumerate() {
-        let type_dir =
-            directory(&mut resource, names.len(), names.keys().filter(|k| matches!(k, Name::String(_))).count())?;
-        named_entry(&mut resource, &mut strings, root + 16 + ti * 8, typ, type_dir, string_order.type_at(typ))?;
-        // GNU writes each type's names right after it; lld after all types.
-        if gnu {
-            let merge = type_sources.get(typ).is_some_and(|&(_, merged)| merged);
-            name_level(&mut resource, &mut strings, &mut leaves, (typ, type_dir, names), merge, &string_order)?;
-        } else {
-            type_dirs.push((typ, type_dir, names));
-        }
+    if let Some((first, last)) = merged.manifests {
+        let (first, last) = (&pieces[first], &pieces[last]);
+        duplicates.push(format!(
+            "duplicate non-default manifests with languages {} in {} and {} in {}",
+            first.language, sources[first.source].0, last.language, sources[last.source].0
+        ));
     }
-    for type_level in type_dirs {
-        name_level(&mut resource, &mut strings, &mut leaves, type_level, false, &string_order)?;
-    }
-    if !gnu {
-        strings.sort_by_key(|&(_, _, order)| order);
-    }
-    let append_strings = |resource: &mut Vec<u8>| -> Option<()> {
-        for &(at, chars, _) in &strings {
-            let offset = u32::try_from(resource.len()).ok()?;
-            if offset >= 0x8000_0000 {
-                return None;
-            }
-            Le::put_at::<u32>(resource, at, offset | 0x8000_0000);
-            resource.extend_from_slice(&u16::try_from(chars.len()).ok()?.to_le_bytes());
-            for ch in chars {
-                resource.extend_from_slice(&ch.to_le_bytes());
-            }
-        }
-        Some(())
-    };
-    resource.resize(align4(resource.len())?, 0);
-    let mut data_entries = Vec::with_capacity(leaves.len());
-    for (at, language, data, codepage, order) in leaves {
-        let offset = resource.len();
-        resource.resize(offset.checked_add(16)?, 0);
-        entry::<false>(&mut resource, at, language, offset)?;
-        Le::put_at::<u32>(&mut resource, offset + 4, u32::try_from(data.len()).ok()?);
-        // GNU ld keeps each leaf's code page; lld's writer stores zero.
-        Le::put_at::<u32>(&mut resource, offset + 8, if gnu { codepage } else { 0 });
-        data_entries.push((offset, data, order));
-    }
-    // LLD and GNU ld store name strings after every data entry.
-    append_strings(&mut resource)?;
-    // LLD's separate .rsrc$02 contribution begins at sixteen-byte alignment.
-    if !gnu {
-        resource.resize(resource.len().checked_next_multiple_of(16)?, 0);
-    }
-    let relocations: Vec<_> = data_entries.iter().map(|&(at, _, _)| at).collect();
-    if !gnu {
-        data_entries.sort_by_key(|&(_, _, order)| order);
-    }
-    // Each resource's data is eight-byte padded.
-    for &(at, data, _) in &data_entries {
-        resource.resize(resource.len().checked_next_multiple_of(8)?, 0);
-        let offset = u32::try_from(resource.len()).ok()?;
-        Le::put_at::<u32>(&mut resource, at, offset);
-        resource.extend_from_slice(data);
-    }
-    resource.resize(resource.len().checked_next_multiple_of(8)?, 0);
+    let (resource, relocations) = merged.tree?;
     bald_pe_resource_values::object::wrap(&resource, &relocations, machine, timestamp)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bald_binary_read::endian::{ByteOrder, Le};
     use bald_binary_read::{read_u16_le as u16_at, read_u32_le as u32_at};
+    use bald_pe_resources_read::align4;
     #[test]
     fn precompiled_resource_language_ids_remain_u32() {
         let row = Resource { typ: Name::Id(10), name: Name::Id(1), language: 0x10003, data: b"x", codepage: 0 };

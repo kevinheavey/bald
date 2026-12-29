@@ -51,10 +51,31 @@ def Gathered.foreign (g : Gathered) : Option String :=
 /-- Why the files that a command selects contradict each other, if they do. -/
 def Gathered.clashes (g : Gathered) : Option String := g.clash <|> g.foreign
 
+/-- The program has thread-local data, and a directory for them that leads elsewhere. -/
+def Link.untemplated (l : Link) : Bool :=
+  !l.threadless && l.template.isNone && (List.range l.resolved.files.size).any fun f => (l.object? f).any fun o => (List.range o.sections.size).any fun n =>
+    o.sections[n]?.any fun s => l.threadLocal f n s && s.size != 0
+
+/-- A name that a file defines as the number zero and that a direct call or jump refers to, if every linker puts the image too far from
+address zero for that. Only x64 has calls that reach less than all addresses and that no linker sends through a stub. -/
+def Gathered.unreachable (g : Gathered) : Option String :=
+  if g.options.machine != .x64 || g.options.job.base < 2^31 || g.link.Base 0x400000 then none else
+  (List.range g.resolved.files.size).findSome? fun f => g.resolved.files[f]?.bind fun
+    | .object o => (List.range o.sections.size).findSome? fun n => do
+      let s ← o.sections[n]?
+      if s.dropped || g.resolved.discarded f o n then none
+      let q ← s.fixups.toList.find? fun q => q.kind == 4 && q.addend == 0 && s.calls q.offset &&
+        (CoreLink.field s.data q.offset 4).toOption == some 0 && g.resolved.zeroed f q.target
+      return (← o.symbols[q.target]?).name
+    | .import _ => none
+
 /-- Why the claim is not about a link, if it is not. Files that disagree on whether a name can be missing have no right program if it is:
 LLD and Bald give the file that needs it a null address too, or whatever its fields can hold. For GNU ld such a name is undefined, but so is
-one that has a weak definition. Bald takes that definition. -/
+one that has a weak definition. Bald takes that definition. A `_tls_used` that doesn't lead to thread-local data says nothing about the data that there are.
+For `unreachable` all three linkers write a file. -/
 def Gathered.beyond (g : Gathered) : Option String :=
+  if g.link.untemplated then some "the program defines _tls_used, but not for its thread-local data" else
+  if let some name := g.unreachable then some s!"a direct call to {name}, which a file defines as zero, out of its reach" else
   if g.resolved.weaks = .first then
     (g.resolved.disputed false).head?.map (s!"only a weak definition of {·}, which GNU ld does not take for a file that needs one")
   else (g.resolved.disputed true).head?.map (s!"nothing defines {·}, and only some of the files can do without")
@@ -74,7 +95,7 @@ program if one is missing, even if nothing uses it. -/
 def Link.Invites (l : Link) (v : View) : Prop :=
   ∀ m ∈ v.imports.toList, m.delayed = l.options.delayed.contains m.library.toLower ∧
     (∃ s ∈ l.sources, s.1 = m.library.toLower) ∧
-    ∀ s ∈ m.slots.toList, ∃ t ∈ l.sources, t.1 = m.library.toLower ∧ sameSource t.2 s.2 = true
+    ∀ s ∈ m.slots.toList, ∃ t ∈ l.sources, t.1 = m.library.toLower ∧ sameSource m.delayed t.2 s.2 = true
 
 /-- The file `b` is the program or DLL that the link `l` asks for: Windows can load it, and with some choice of
 addresses it has the contents of the inputs. -/

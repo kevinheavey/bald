@@ -387,10 +387,6 @@ impl IslandAlignment {
     fn include(&mut self, characteristics: u32) {
         self.0 = self.0.max(align_of_characteristics(characteristics));
     }
-
-    fn insertion(&self, used: u64) -> u64 {
-        align_up(used, self.0)
-    }
 }
 
 fn place_reserved(
@@ -433,6 +429,8 @@ fn place_reserved(
     }
     contributions.sort_unstable();
 
+    sections.outsecs[text.index()].align = alignment.0;
+
     let mut thunks = RangeThunks::default();
     // The latest slot for each target, final offset in `text`.
     let mut latest: FxHashMap<Target<'_>, u64> = FxHashMap::default();
@@ -471,12 +469,13 @@ fn place_reserved(
         if slots.is_empty() {
             continue;
         }
-        let used = island - (end + shift) + slots.len() as u64 * THUNK_SIZE;
-        let inserted = alignment.insertion(used);
+        let room = slots.len() as u64 * THUNK_SIZE;
+        let (_, inserted) = (sections.outsecs[text.index()].insert(end + shift, 4, room))
+            .context("ARM64 range-extension thunks overflow .text")?;
         for (target, slot) in slots {
             latest.insert(target, slot);
         }
-        shift = shift.checked_add(inserted).context("ARM64 range-extension thunks overflow .text")?;
+        shift += inserted;
         debug_assert!(islands.last().is_none_or(|&(last, _)| last <= end), "islands ascend");
         islands.push((end, shift));
     }
@@ -492,10 +491,8 @@ fn place_reserved(
         *tail += before(&islands, *tail);
         layout.moves.push((text, islands));
     }
-    let output = &mut sections.outsecs[text.index()];
-    output.size = output.size.checked_add(shift).context("ARM64 range-extension thunks overflow .text")?;
     // An early merge caps the initialized range, which holds every island.
-    if let Some(initialized) = &mut output.initialized_size {
+    if let Some(initialized) = &mut sections.outsecs[text.index()].initialized_size {
         *initialized += shift;
     }
 

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-export-order.workspace = true
 bald-wasm-got-module.workspace = true
 bald-wasm-memory-types.workspace = true
 bald-wasm-binary.workspace = true
@@ -18,15 +19,11 @@ bald-wasm-const-expr.workspace = true
 bald-wasm-patch.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
-bald-wasm-wrap.workspace = true
 bald-wasm-tables.workspace = true
 bald-wasm-values.workspace = true
 bald-wasm-value-types.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
-
-[dev-dependencies]
-bald-wasm-output-kind.workspace = true
 
 [lints]
 workspace = true
