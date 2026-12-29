@@ -915,6 +915,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Bindings into a place that is there only if a condition holds. The body copies what they copy.
     fn bind_found(&mut self, pat: &Pat<'tcx>, place: &str, t: Ty<'tcx>) -> R<()> {
+        if crate::fallible::ends(place).is_some() {
+            return self.bind(pat, place, t);
+        }
         match &pat.kind {
             PatKind::Deref { subpattern, .. } if t.is_ref() => {
                 self.bind_found(subpattern, place, t.builtin_deref(true).unwrap())
@@ -942,6 +945,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         let t = self.et(e);
         if let Some((cond, place)) = self.mut_lookup(e)? {
+            let (pat, t) = deref(pat, t);
             let PatKind::Variant { subpatterns, .. } = &pat.kind else { return no(span, "this pattern on a lookup") };
             let Some(sub) = subpatterns.first() else { return Ok(format!("!({cond})")) };
             let item = option_item(t);
@@ -1144,6 +1148,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         let t = self.et(init);
         if let Some((cond, place)) = self.mut_lookup(init)? {
+            let (pat, t) = deref(pat, t);
             let PatKind::Variant { subpatterns, .. } = &pat.kind else { return no(span, "this pattern on a lookup") };
             let (lines, _) = self.buffer(|cx| cx.block(other, true))?;
             self.push(format!("if !({cond}) {}", braces(&lines)));
