@@ -74,13 +74,10 @@ pub fn platform_name(platform: u32) -> String {
     name.to_owned()
 }
 
-/// Validate the complete declared command table before reading any command
-/// payload. The returned prefix includes the header and ends at sizeofcmds.
-fn load_commands<'a>(data: &'a [u8], header: &MachHeader64) -> Result<&'a [u8]> {
-    let start = header_size(header.magic);
-    let end = array_bounds::<1>(data, start, header.sizeofcmds as usize, "load commands")?;
-    let commands = &data[..end];
-    let mut offset = start;
+/// Refuse a command table with a command that is too short or not all there.
+/// `commands` are the header and the commands.
+fn check_commands(commands: &[u8], header: &MachHeader64) -> Result<()> {
+    let mut offset = header_size(header.magic);
     for _ in 0..header.ncmds {
         let command: LoadCommand = read_at(commands, offset, "load command")?;
         let size = command.cmdsize as usize;
@@ -90,28 +87,41 @@ fn load_commands<'a>(data: &'a [u8], header: &MachHeader64) -> Result<&'a [u8]> 
         }
         offset = array_bounds::<1>(commands, offset, size, "load command")?;
     }
-    Ok(commands)
+    Ok(())
 }
 
-/// Iterate a fully validated command table, retaining each command's file offset.
-pub fn command_iter<'a>(
-    data: &'a [u8],
-    header: &MachHeader64,
-) -> Result<impl Iterator<Item = (usize, LoadCommand, &'a [u8])> + use<'a>> {
-    let commands = load_commands(data, header)?;
-    let mut offset = header_size(header.magic);
-    let mut remaining = header.ncmds;
-    Ok(std::iter::from_fn(move || {
-        if remaining == 0 {
+/// Iterate a command table, retaining each command's file offset. The table
+/// is checked as a whole before any command's payload is read.
+pub fn command_iter<'a>(data: &'a [u8], header: &MachHeader64) -> Result<Commands<'a>> {
+    let offset = header_size(header.magic);
+    let end = array_bounds::<1>(data, offset, header.sizeofcmds as usize, "load commands")?;
+    let commands = &data[..end];
+    check_commands(commands, header)?;
+    Ok(Commands { commands, offset, remaining: header.ncmds })
+}
+
+/// The commands from `offset` on, in a table that `check_commands` accepts.
+pub struct Commands<'a> {
+    commands: &'a [u8],
+    offset: usize,
+    remaining: u32,
+}
+
+impl<'a> Iterator for Commands<'a> {
+    type Item = (usize, LoadCommand, &'a [u8]);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.remaining == 0 {
             return None;
         }
-        // load_commands validated the complete table, including this header.
-        let command: LoadCommand = bytemuck::pod_read_unaligned(&commands[offset..offset + 8]);
-        let start = offset;
-        remaining -= 1;
-        offset += command.cmdsize as usize;
-        Some((start, command, &commands[start..offset]))
-    }))
+        let start = self.offset;
+        // check_commands has seen the complete table, including this header.
+        let command: LoadCommand = bytemuck::pod_read_unaligned(&self.commands[start..start + 8]);
+        self.remaining -= 1;
+        self.offset = start + command.cmdsize as usize;
+        Some((start, command, &self.commands[start..self.offset]))
+    }
 }
 
 /// The minimum OS version an object's version command names for

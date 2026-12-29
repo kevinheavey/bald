@@ -283,3 +283,48 @@ modules = { Straight = [], WideInts = [], MachoTargets = ["finals", "symbol_is",
 "bald_macho_section_name.SectionName.Insts.CoreCmpPartialEqShared0Str.eq" = "fun a b => ok (decide (a = b))"
 "bald_macho_section_name.SectionName.Insts.CoreOpsDerefDerefStr.deref" = "ok"
 "bald_macho_section_name.SectionName.Insts.CoreFmtDisplay.fmt" = "fail"
+
+# Object files. `MachoLinkBaldFile` says what the result stands for. The bytes of a record and its layout are related by `Pods`.
+[macho-input]
+arbitrary = true
+labels = true
+roots = ["crate::parse_bytes_impl"]
+include = ["bald_macho_types::_", "bald_macho_read::_", "bald_binary_read::_", "bald_macho_section_name::_", "bald_macho_ids::_", "bald_macho_indirect_slots::_", "bald_macho_references::_", "bald_macho_object_checks::_"]
+opaque = ["bald_macho_object_checks::faulty_symbol", "bald_macho_object_checks::bad_name", "bald_macho_object_checks::misaligned", "bald_macho_object_checks::uneven_unwind", "bald_macho_indirect_slots::out_of_range", "bald_macho_read::relocations::normalize_arm", "bald_macho_read::relocations::invalid_shape", "bald_macho_read::relocations::invalid_pair", "bald_macho_references::_::note"]
+cases = "MachoInputCases"
+
+[macho-input.modules]
+Straight = []
+StubBytes = []
+LeFields = []
+LinkBytes = []
+LinkFields = []
+ParseRun = []
+ParseLoops = []
+MachoInputBytes = []
+RecordSize = []
+MachoInputWitness = ["pods"]
+MachoInputCommands = ["commands_ok"]
+MachoInputNames = ["name_kept"]
+MachoInputSections = ["section_pushed"]
+MachoInputSymbols = ["symbols_ok"]
+MachoInputTables = ["command_ok"]
+MachoInputSlots = ["relocation_ok"]
+MachoInputFound = ["pointers_ok"]
+MachoInputPointers = ["add_slots_ok"]
+MachoInputHeld = ["section_ok"]
+MachoInputWhole = ["parse_ok"]
+
+[macho-input.models]
+"anyhow.Error" = "Unit"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"I32.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 31 then .Ok (IScalar.ofIntCore x.val ⟨by simp, by simpa using h⟩) else .Err ())"
+"alloc.vec.Vec.append" = "fun v w => if h : (v.val ++ w.val).length ≤ Usize.max then ok (alloc.vec.Vec.from (v.val ++ w.val) h, alloc.vec.Vec.new T) else fail .panic"
+"core.option.Option.get_or_insert_with" = "fun o f => do let x ← (match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()); ok (x, some)"

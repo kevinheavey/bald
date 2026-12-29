@@ -2831,6 +2831,10 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
 - The arm64 and x86-64 relocations, from `bald-macho-reloc-field`, `bald-macho-reloc-target` and
   `bald-macho-read`. [Mach-O relocations](macho-link-relocations.md#balds-own-code) lists the theorems,
   such as [`instruction_symbol`](../verification/aeneas/MachoRelocArm64.lean), and what has none.
+- [MachoInputWhole](../verification/aeneas/MachoInputWhole.lean), from `bald-macho-input` and the crates that it reads with: the sections, relocations and
+  symbols of an object are the ones that the Lean linker reads ([what differs](macho-link-claim.md#reading-objects)). The proofs read a successful run backwards
+  ([ParseRun](../verification/aeneas/ParseRun.lean)): each step of the Rust has succeeded and so has each step of the Lean linker, so refusals need no theorem.
+  Aeneas took too long for the whole parser in one function. Now each load command and each check has its own, which made parsing 0.4 % cheaper.
 - [MachoFatChoice](../verification/aeneas/MachoFatChoice.lean), from `bald-macho-fat`: which slice of a
   universal file a link takes, for any number of slices that lie in the file. The reference reads
   the same bytes for it.

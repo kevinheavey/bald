@@ -134,7 +134,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Stage | Functions of Bald | Theorems |
 | --- | --- | --- |
 | Arguments | `bald_args_parse_macho`, `bald_macho_driver_ld64` | [Single options](../scripts/crates-aeneas-macho.toml). None says that the result is that of `Options.parse` |
-| Reading | `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [Paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
+| Reading | `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [Sections, relocations and symbols of objects](#reading-objects), [paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
 | Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | None |
 | Liveness | `bald_macho_live::compute`, `bald_macho_atoms` | None |
 | Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
@@ -176,6 +176,30 @@ Things to know:
   become `__init_offsets`: `Unwinding` and `Starting` are about those.
 - A merged function or string has the address of the one that stays.
 - The ordinals of imports change when `-dead_strip_dylibs` leaves out libraries. `Origin.library` counts those of the command, `Assigned.library` leads to the place in the image.
+
+### Reading objects
+
+`parse_ok` in [MachoInputWhole](../verification/aeneas/MachoInputWhole.lean) says about the Rust: if `parse_bytes_impl` and the Lean linker's `ObjectFile.parse` both
+accept a file, Bald's record stands for the Lean linker's (`Held.Means`). [`Held`](../verification/MachoLinkBaldFile.lean) is Bald's record in plain types, and `held` in
+[MachoInputHeld](../verification/aeneas/MachoInputHeld.lean) makes it from the Rust structure. The two differ in four ways:
+
+- **Symbols.** Bald keeps the rows for debuggers, so its numbers count them. `Held.number` gives the Lean linker's number.
+- **Relocations.** Bald keeps the records of the file. `joined` puts pairs together, and the result has to be the same fixups in the same order. `Held.Means.fold`
+  says it with `Reloc.fold`, which the [proofs about single relocations](macho-link-relocations.md) use.
+- **Alignment.** Literals of 4, 8 and 16 bytes are aligned to their size in Bald, whatever the file says.
+- **Debug information.** Bald leaves out the relocations of `__DWARF`, because only debuggers read them.
+
+Pointers that an assembler fills in through `.indirect_symbol` have no relocation in the file. Bald adds one for each and clears initial values, and `pointers_ok` in
+[MachoInputFound](../verification/aeneas/MachoInputFound.lean) proves that this agrees with `addSlots`.
+
+It assumes that `#[repr(C)]` records are laid out as they say (`Pods`). [MachoInputWitness](../verification/aeneas/MachoInputWitness.lean) has a world where that
+holds and all reads return. In [MachoInputCases](../verification/aeneas/MachoInputCases.lean) the translated Rust takes a small object apart from end to end.
+`parse_bytes` only adds the name of the file.
+
+On 2026-12-29 a temporary build of Bald and the Lean linker agreed about 793 objects of Clang (C, C++, Objective-C and assembly) and Rust for both processors, with 84,462 fixups and
+26,188 symbols. Neither refused an object that the other accepted.
+
+Not proved yet: hints, linker options, data in code and platforms, and how sections are cut into pieces.
 
 ### Optimization hints
 

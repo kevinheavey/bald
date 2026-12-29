@@ -414,6 +414,7 @@ bald-iplt-table = { path = "crates/bald-iplt-table", version = "15.0.0" }
 bald-jobserver-tokens = { path = "crates/bald-jobserver-tokens", version = "1.0.0" }
 bald-last-level-cache = { path = "crates/bald-last-level-cache", version = "1.0.0" }
 bald-lone-link = { path = "crates/bald-lone-link", version = "1.0.0" }
+bald-macho-object-checks = { path = "crates/bald-macho-object-checks", version = "1.0.0" }
 bald-macho-patch-pages = { path = "crates/bald-macho-patch-pages", version = "2.0.0" }
 bald-macho-rel-strtab = { path = "crates/bald-macho-rel-strtab", version = "2.0.0" }
 bald-output-populate-write = { path = "crates/bald-output-populate-write", version = "1.0.0" }

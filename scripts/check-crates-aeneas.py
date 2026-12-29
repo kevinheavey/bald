@@ -617,7 +617,7 @@ def bind_models(path, models, own=()):
 
 
 def bind_cast_tags(path):
-    """Name the concrete Zeroable dictionaries used by the two ELF readers.
+    """Name the concrete Zeroable dictionaries used by the readers of files.
 
     Use the printed type without unfolding it. Check it independently against
     the owner of the instance. In particular, never accept a supplied tag or
@@ -952,7 +952,7 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_image(cwd / f"{module}.lean")
-        if name in {"dynamic", "input-parse"}:
+        if name in {"dynamic", "input-parse", "macho-input"}:
             bind_cast_tags(path)
         if crate.get("zeroed"):
             bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
