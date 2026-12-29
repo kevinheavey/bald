@@ -1,0 +1,169 @@
+# The claim about a whole PE link
+
+[PeLinkClaim](../verification/PeLinkClaim.lean) says what it means that a linker is correct for Windows programs and DLLs, from the
+command line and the files on the disk to the finished file. It is proved for the [Lean linker](pe-linker.md) (`reference_equivalent`), on
+every command and without exceptions. Nobody has proved it for Bald yet. [The stages](#stages) divide that work, and
+[the first](#the-headers-stage) is proved of Bald's Rust. [Stream 142](lean-linker-roadmap.md#stream-142-the-claim-for-pecoff) works on it.
+
+## What it says
+
+A linker is a function from the files and a `Call` to a file, or nothing if it refuses. A `Call` is the name that the linker is called by, the
+directories in `LIB` and the arguments. For each command that [the claim is about](#which-links):
+
+- **It accepts** what the Lean linker links. A proof about Bald can name exceptions (`excused`). None is known.
+- **It refuses** files that contradict each other (`Gathered.clashes`): two definitions of a name of which neither gives way, or a file for
+  another processor.
+- **Each file that it writes is right** (`Right`), whether or not the Lean linker takes the command.
+
+`Right` has two parts:
+
+- Windows accepts the file (`Sound` of [the image checker](link-pe-image.md) and `RuntimeFacts` of [the runtime tables](pe-runtime.md)).
+- With some choice of addresses the file has the contents of its inputs ([`Preserves`](pe-link-meaning.md#the-statement)), and it imports nothing that
+  no input asks for (`Invites`). Windows does not start a program if an imported name is missing, even an unused one.
+
+The general form is in [CoreLinkClaim](../verification/CoreLinkClaim.lean), which knows nothing of PE: `Subject.EquivalentIf` has the three parts, and
+`Pipeline.join` proves them from the stages.
+
+## Can a wrong file pass?
+
+`Right` asks for some choice of addresses (`Image`) that explains the file. These theorems in
+[PeLinkStages](../verification/PeLinkStages.lean) say that a choice which leaves things out doesn't help:
+
+- `Right.needs`: whatever the entry point, the exports and the directories of the C runtime lead to (`Link.Needs`) has an address in every right file, and
+  with it its own bytes.
+- `undefined_refused`: no file is right if the program needs a name that nothing defines, so a linker that meets the claim refuses it.
+
+Work on the claim closed these gaps in `Preserves` and its checker:
+
+- Nothing forbade an import that no input asks for.
+- The version of Windows and IMAGE_FILE_LARGE_ADDRESS_AWARE could be anything.
+
+[pe_link_claim.py](../verification/pe_link_claim.py) tests the import, and [pe_link_meaning.py](../verification/pe_link_meaning.py)
+changes files by hand and by single bits.
+
+## Which links
+
+The claim is about commands that [the checker](pe-link-meaning.md) can read, for x64, i386 and ARM64. `Gathered.beyond` leaves out:
+
+- **LLD's rules:** nothing defines a name, one file needs it and another can do without it (a weak reference). LLD and Bald then link, and give the
+  first file a null address or whatever its field can hold. No such program is right.
+- **GNU ld's rules:** a file needs a name that has only a weak definition in another file. GNU ld calls that undefined. Bald and the Lean linker take the definition.
+
+Not covered, because the checker refuses to read them: `/guard`, `.res` files, LTO, `/force`, `-r`, linker scripts and other options
+that it does not know. Also outside, because `Right` says nothing about them:
+
+- the import library, the PDB and the map file. Only the Lean linker's import library has [a theorem](pe-linker.md#what-is-proved).
+- symbols, types and line numbers for debuggers
+- on i386 with MinGW, whether the call frame records (`.eh_frame`) of all functions are there. On x64 and ARM64 the exception rows are covered.
+- whether memory that inputs mark as shared between processes is
+- links that patch an older file. `Preserves` allows what such patches leave behind, but the claim has no older file. They need an argument
+  of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
+
+### Names of linkers
+
+How far do the command lines share one statement? The statement is the same. Only what a command selects depends on the name, in these ways:
+
+| Called | Arguments | Libraries | Several weak definitions of a name |
+| --- | --- | --- | --- |
+| `lld-link` | Windows | ask again as names come up | an error, unless they are the same symbol. The first with `/lldmingw` |
+| `link` | Windows, with the defaults of Microsoft's linker | the same | the same, but only between aliases |
+| `ld.lld` | GNU | the same. `-u` counts when all files are read | the first, but one that defines something replaces a null one |
+| `ld` | GNU | in order, and groups until nothing more is needed | the first |
+
+Bald takes after the linker whose name it has. No copy of `link.exe` was available, so its rules come from Bald and its documentation,
+and only Bald and the Lean linker are compared there.
+
+## Tests
+
+On 2026-12-29 with LLD 23.1.5, GNU ld 2.41.90, Bald and the Lean linker, all files that Bald, LLD and the Lean linker wrote for a command in the claim were right:
+
+| Links | Result |
+| --- | --- |
+| [The corpus](pe-link-programs.md): C, C++ and Rust for all three machines, 97 programs, Bald with both layouts | All right, also those of GNU ld apart from the two in `REFUSED` |
+| 80 of its programs with random options | All right |
+| Random links of `pe_link_claim.py`: weak names, COMDAT groups, common symbols, libraries, groups, constructors, DLLs | 1,200 links: 1,109 right, 73 refused by all, 18 outside |
+
+The random links found these faults, all on the side of the Lean linker or the checker:
+
+- Called `ld`, the Lean linker loaded library members in LLD's order, and five programs of the corpus were not right for that name.
+- It took the first of several weak definitions under every name.
+- It refused C++ for i386 if a call frame record led to a copy of a group that lost.
+- The checker let GNU ld go back to earlier libraries once more, asked for `-u` too early in `ld.lld`, and took `/opt:ref` with `/debug` for a link that doesn't fold.
+
+Checking its own files showed that the checker didn't know `--kill-at`, sizes in definition files, exports that two options name, or `__fastcall` functions among them.
+
+In GNU ld's own files they found that it exports the import descriptors of libraries, keeps exception rows of functions
+that it dropped, and writes a meaningless distance if a null address is out of reach. The test doesn't compare those.
+
+## Checking a file
+
+[`PeLinkMeaningReplay`](pe-link-meaning.md#run-it) checks a file against the claim. It says `outside` and why if the claim is not about the command.
+`audit` returns a proof that a file which passes is right. It gets the addresses from a search that isn't trusted, so an error can also mean that the search failed.
+The Lean linker does the same check before it writes a file. That takes one more second in a static C++ program that took one.
+
+## Stages
+
+[PeLinkStages](../verification/PeLinkStages.lean) cuts `Right` into conditions. `right_iff` proves that a file is right **exactly** if they all hold.
+So no stage has to show more than the claim needs, and each file that the checker accepts meets all of them. That is their test on Bald's links.
+
+| Stage | Statement | About |
+| --- | --- | --- |
+| Selection | `Call.load`, `Gathered.clashes` | Files, definitions, options from files |
+| Liveness | `Keeps` | Everything that kept things need is kept, and whole lists of the C runtime |
+| Places | `Places` | Addresses that are aligned and apart, and the order in tables such as `.CRT` |
+| Contents | `Contents` | Sections with their fields filled in, and their access |
+| Base relocations | `Rebased` | Exactly the fields that move with the image |
+| Corrections | `Corrected` | The list for data of DLLs in MinGW programs |
+| Imports | `Imported` | Slots, jumps, delayed loading |
+| Exceptions | `Excepted` | Rows, handlers of i386, and that nothing else uses the memory of sections |
+| Tables | `Tabled` | Lists of functions, thread-local storage, the load configuration |
+| Exports | `Exported` | |
+| Resources | `Resourced` | |
+| Headers | `Fronted` | What the command asks for, the entry point, code that nobody can write to |
+| Well-formed | `Formed` | Windows accepts the file |
+
+`Pipeline.join` proves the claim for a linker with four steps (select, mark, place, write) from what each step owes (`Pipeline.Correct`). `Meanings` says
+what the linker's records stand for, and whoever proves a stage about Bald fills it in. `stages_hold` shows that all assumptions of `join`
+can hold at once, for steps made up from the Lean linker. That says nothing about Bald's.
+
+### The headers stage
+
+`headers_stage` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) proves `Fronted` of `write_headers`, for every machine, DOS program and number of sections. It
+builds on `headers_exact`, which says where a loader finds each field. Two assumptions remain for other stages:
+
+- `Means`: the options, sections and entry point that the writer gets are those of the command. Reading arguments, places and definitions owe that. An
+  example shows that it can hold.
+- `Finished`: afterwards Bald only changes the time, the place of the symbol table, the checksum and long section names. That comes from reading
+  `bald_pe_coff_symtab::append` and `image::finish`, not from a proof.
+
+It says nothing about whether the writer succeeds, which `writing` in `Pipeline.Correct` asks for.
+
+### Bald's functions
+
+The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.rs) and `link_output` in [bald-pe-write-link](../crates/bald-pe-write-link/src/lib.rs).
+
+| Stage | Functions of Bald | Theorems |
+| --- | --- | --- |
+| Selection | `bald_pe_driver_load::load`, which calls [`walk_with_optional`](../crates/bald-pe-extract-queue/src/lib.rs), `bald_pe_weak::Selection` and `bald_pe_comdat_select::select_comdats` | [Options](aeneas.md) one by one (`Pe*` in [the catalog of arguments](../scripts/crates-aeneas-args.toml)). None for the choice of files or definitions |
+| Liveness | [`retain_reachable`](../crates/bald-pe-section-gc/src/gc.rs) | None |
+| Places | `bald_pe_section_placement::place`, [`place_sections_at`](../crates/bald-pe-image-section-layout/src/lib.rs) | [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
+| Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |
+| Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean), not that the list is right |
+| Corrections | `bald_pe_pseudo_reloc::Table` | [The range of a field](../verification/aeneas/PseudoField.lean) |
+| Imports | `bald_pe_import::write`, `bald_pe_delay_import::write` | [The tables from their rows](../verification/aeneas/ImportTables.lean), also for [delayed DLLs](../verification/aeneas/DelayTables.lean) |
+| Exceptions, tables | `exception_directory` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
+| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its rows](../verification/aeneas/ExportTables.lean) |
+| Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs) | None |
+| Headers | [`write_headers`](../crates/bald-pe-write-headers/src/lib.rs) | [The stage](../verification/aeneas/PeHeaderStage.lean) |
+
+Tried with the Aeneas pin 92fc2af12b on 2026-12-29, with the types of other crates (`--include`):
+
+- **Translates as it is:** `target_section`, which gives the section of a relocation's target.
+- **Don't translate:** `place_sections_at` ("Not implemented yet") and `number_sections` ("Could not match the contexts").
+- **Not known:** the rest of the table. `resolve_target` with all types that it touches took more than 7 GB, so start with the functions inside.
+
+## What is assumed
+
+- [What the meaning of a link assumes](pe-link-meaning.md#what-is-assumed), such as which library members are loaded. Tests compare that.
+- The readers of command lines, libraries and objects in Lean say what the files mean.
+- The files don't change during a link (`Snapshot`).

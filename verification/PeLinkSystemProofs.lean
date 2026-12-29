@@ -16,16 +16,16 @@ private theorem lift_run {x : Result α} {files : Files} {y : α} :
   cases x <;> simp [Disk.lift,Disk.fail,pure]
 
 /-- Settling the exports only adds names to keep. -/
-private theorem share_exact {j k : Job} {r s : Resolved} (h : share j r = .ok (k,s)) : ∃ roots, s = {r with roots} := by
+private theorem share_built {j k : Job} {r s : Resolved} (built : r.Built) (h : share j r = .ok (k,s)) : s.Built := by
   obtain ⟨_,_,h⟩ := bind_ok.mp h
   cases h
-  exact ⟨_,rfl⟩
+  exact .other built _ _
 
-/-- The definitions come from one run of symbol resolution. -/
+/-- The definitions come from loading files one after the other. -/
 private theorem gather_from {files : Files} {g : Gathered} {rules : Rules Snapshot} : ∀ {inputs : List Input} {paths : List String} {j : Job} {fuel : Nat}
     {libraries : List (String × Input)} {names : List Named},
     (gatherFrom rules inputs paths j fuel libraries names : Snapshot Gathered).run files = .ok g →
-      ∃ q r roots, Resolved.run q = .ok r ∧ g.resolved = {r with roots}
+      g.resolved.Built
   | _, _, _, 0, _, _, h => by cases h
   | _, _, _, fuel+1, _, _, h => by
     unfold gatherFrom at h
@@ -37,10 +37,77 @@ private theorem gather_from {files : Files} {g : Gathered} {rules : Rules Snapsh
     split at h
     · obtain ⟨⟨_,_⟩,hs,h⟩ := bind_run.mp h
       cases h
-      obtain ⟨roots,e⟩ := share_exact (lift_run.mp hs)
-      exact ⟨_,r,roots,lift_run.mp hr,e⟩
+      exact share_built (Resolved.run_built (lift_run.mp hr)) (lift_run.mp hs)
     · obtain ⟨_,_,h⟩ := bind_run.mp h
       exact gather_from h
+
+private theorem search_built {groups : List (List (List Candidate))} {s t : Resolved × Std.HashSet (String × Nat)} (h : s.1.Built)
+    (ok : bfdSearch.run s groups = .ok t) : t.1.Built := by
+  obtain ⟨_,_,loads,_⟩ := Search.run_exact ok
+  suffices ∀ s ms t, bfdSearch.Loads s ms t → s.1.Built → t.1.Built from this _ _ _ loads h
+  intro s ms t loads
+  induction loads with
+  | none => exact id
+  | more _ one _ ih =>
+    intro h
+    obtain ⟨_,hr,one⟩ := bind_ok.mp one
+    cases one
+    exact ih (.load h hr)
+
+private theorem added_built {files : List ObjectFile} {r t : Resolved} (h : r.Built)
+    (ok : files.foldlM (fun r o => r.load (.object o)) r = .ok t) : t.Built := by
+  induction files generalizing r with
+  | nil => cases ok; exact h
+  | cons o files ih =>
+    obtain ⟨_,one,ok⟩ := bind_ok.mp ok
+    exact ih (.load h one) ok
+
+private theorem choose_built {j lax added names files r} (h : chooseBfd j lax added names files = .ok r) : r.Built := by
+  unfold chooseBfd at h
+  obtain ⟨_,one,h⟩ := bind_ok.mp h
+  obtain ⟨_,two,h⟩ := bind_ok.mp h
+  obtain ⟨_,three,h⟩ := bind_ok.mp h
+  obtain ⟨⟨_,_⟩,four,h⟩ := bind_ok.mp h
+  cases h
+  exact substitute_built (search_built (.ask (added_built (.start _ _) one) two) three) four
+
+private theorem bfd_built {files : Files} {rules : Rules Snapshot} {added j g}
+    (h : (gatherBfd rules added j : Snapshot Gathered).run files = .ok g) : g.resolved.Built := by
+  unfold gatherBfd at h
+  obtain ⟨_,_,h⟩ := bind_run.mp h
+  obtain ⟨_,_,h⟩ := bind_run.mp h
+  obtain ⟨⟨_,_⟩,_,h⟩ := bind_run.mp h
+  obtain ⟨_,chosen,h⟩ := bind_run.mp h
+  obtain ⟨_,_,h⟩ := bind_run.mp h
+  cases h
+  exact choose_built (lift_run.mp chosen)
+
+private theorem again_built {files : Files} {settled : Bool} {last g : Gathered} {again : Snapshot Gathered} (h : last.resolved.Built)
+    (more : ∀ g, again.run files = .ok g → g.resolved.Built) (ok : (orAgain settled last again).run files = .ok g) : g.resolved.Built := by
+  unfold orAgain at ok
+  split at ok
+  · cases ok; exact h
+  · exact more _ ok
+
+private theorem gnu_built {files : Files} {j g} (h : (gatherGnu j : Snapshot Gathered).run files = .ok g) : g.resolved.Built := by
+  obtain ⟨_,one,h⟩ := bind_run.mp h
+  obtain ⟨_,two,h⟩ := bind_run.mp h
+  obtain ⟨_,three,h⟩ := bind_run.mp h
+  obtain ⟨_,settled,h⟩ := bind_run.mp h
+  obtain ⟨⟨_,_⟩,shared,h⟩ := bind_run.mp h
+  cases h
+  have built := again_built (again_built (bfd_built one) (fun _ => bfd_built) two) (fun _ => bfd_built) three
+  exact share_built (settle_built built (lift_run.mp settled)) (lift_run.mp shared)
+
+private theorem gather_built {files : Files} {j g} (h : (gather j : Snapshot Gathered).run files = .ok g) : g.resolved.Built := by
+  obtain ⟨_,_,h⟩ := bind_run.mp h
+  obtain ⟨_,_,h⟩ := bind_run.mp h
+  split at h
+  · exact gnu_built h
+  · obtain ⟨_,_,h⟩ := bind_run.mp h
+    obtain ⟨_,_,h⟩ := bind_run.mp h
+    obtain ⟨_,_,h⟩ := bind_run.mp h
+    exact gather_from h
 
 private theorem tls_table {m : Machine} {r s : Resolved} (h : lowerTls m r = .ok s) : s.table = r.table := by
   unfold lowerTls at h
@@ -68,6 +135,14 @@ private theorem automatic_table (m : Machine) (r : Resolved) : (lowerAutomatic m
   · rfl
   · simp only; split <;> rfl
 
+private theorem complete_missing {j : Job} {r : Resolved} {u : Unit} (h : complete j r = .ok u) : missing j r = [] := by
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  split at h
+  · assumption
+  · cases h
+  · cases h
+
 private theorem prepare_table {j : Job} {r : Resolved} {p : Prepared}
     (h : prepare j r = .ok p) : p.resolved.table = r.table ∧ missing j r = [] := by
   obtain ⟨_,ok,h⟩ := bind_ok.mp h
@@ -77,11 +152,7 @@ private theorem prepare_table {j : Job} {r : Resolved} {p : Prepared}
   obtain ⟨⟨_,_⟩,ht,h⟩ := bind_ok.mp h
   cases h
   refine ⟨(handlers_table ht).trans ((tls_table hs).trans (automatic_table ..)),?_⟩
-  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
-  split at ok
-  · assumption
-  · cases ok
-  · cases ok
+  exact complete_missing ok
 
 private theorem missing_none {j : Job} {r : Resolved} (h : missing j r = []) :
     ∀ name ∈ r.table.undefined, r.uses name = false := by
@@ -150,7 +221,7 @@ structure Linked (gathered : Resolved) (x : Plan) (b : ByteArray) : Prop where
   /-- Files and definitions were chosen among the inputs, and none that
   anything refers to is missing. `Linked.defined` says what that means.
   The names that are exported are kept too. -/
-  chosen : ∃ q r roots, Resolved.run q = .ok r ∧ gathered = {r with roots}
+  chosen : gathered.Built
   complete : ∀ name ∈ gathered.table.undefined, gathered.uses name = false
   /-- The image is made with the same definitions. -/
   same : x.resolved.table = gathered.table
@@ -172,14 +243,9 @@ theorem link_exact {style : Style} {searches args : List String} {files : Files}
   obtain ⟨⟨⟨b,v,r⟩,facts⟩,_,h⟩ := bind_run.mp h
   obtain ⟨more,hm,h⟩ := bind_run.mp h
   cases h
-  obtain ⟨_,_,hg⟩ := bind_run.mp hg
-  obtain ⟨_,_,hg⟩ := bind_run.mp hg
-  obtain ⟨_,_,hg⟩ := bind_run.mp hg
-  obtain ⟨_,_,hg⟩ := bind_run.mp hg
-  obtain ⟨_,_,hg⟩ := bind_run.mp hg
   have table := prepare_table (lift_run.mp hp)
   have same := arrange_same (lift_run.mp hx)
-  refine ⟨g.resolved,x,_,b,more,rfl,⟨gather_from hg,missing_none table.2,by rw [same.2,extend_table (lift_run.mp hp')]; exact table.1,v,r,facts⟩,fun l hl => ?_⟩
+  refine ⟨g.resolved,x,_,b,more,rfl,⟨gather_built hg,missing_none table.2,by rw [same.2,extend_table (lift_run.mp hp')]; exact table.1,v,r,facts⟩,fun l hl => ?_⟩
   have hm := lift_run.mp hm
   unfold implib at hm
   split at hm
@@ -199,8 +265,7 @@ theorem Linked.defined {gathered : Resolved} {x : Plan} {b : ByteArray} (h : Lin
     ∃ g c f, gathered.table.find? s.name = some g ∧ g.chosen = some c ∧ gathered.files[c.file]? = some f ∧
       f.Defines c.symbol s.name := by
   have complete := h.complete
-  obtain ⟨_,_,_,run,rfl⟩ := h.chosen
-  refine Resolved.run_exact run ho hs needs fun mem => ?_
+  refine h.chosen.exact ho hs needs fun mem => ?_
   have unused := complete _ mem
   have isGlobal : s.isGlobal = true := by simp_all [Symbol.needs]
   refine absurd unused (Bool.ne_false_of_eq_true ?_)

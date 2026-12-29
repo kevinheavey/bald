@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Check the claim about whole PE links on random programs.
+
+Files define, use and override a few names, partly weak or in COMDAT groups, loose
+and in libraries that need each other. Bald, LLD, GNU ld and the Lean linker must
+agree on whether a link succeeds, and every file must be right for the command
+(`PeLinkMeaningReplay`). pe_link_programs.py checks the same of real programs, and
+pe_link_meaning.py that changed files are refused. The arguments say how many
+random links there are, and the seed of the first.
+"""
+
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+
+LEAN = Path(os.environ["LEAN_PATH"])
+LLD, BALD = Path(os.environ["LLD_DIR"]), Path(os.environ["BALD_DIR"])
+CLANG, LIB = "clang", "llvm-lib"
+AR = shutil.which("llvm-ar") or shutil.which("llvm-ar-18")
+DLLTOOL = shutil.which("llvm-dlltool") or shutil.which("llvm-dlltool-18")
+NAMES = ("f", "g", "h", "k")
+# What Clang, LLD's two drivers and GNU ld call the machines.
+MACHINES = {"x64": ("x86_64", "i386pep", "x86_64-w64-mingw32-ld"), "x86": ("i686", "i386pe", "i686-w64-mingw32-ld"),
+            "arm64": ("aarch64", "arm64pe", None)}
+ERRORS = []
+
+
+def unit(rnd, i, gnu, own, orphans, weakly):
+    """A file in C++ or C that defines the names in `own`. Nothing defines those in `orphans`.
+    `weakly` is the share of weak definitions."""
+    cxx = rnd.random() < 0.3
+    out = ["__declspec(dllimport) int away(int); int near(int);"]
+    weak = [n for n in NAMES if n not in own and (n in orphans or gnu and rnd.random() < 0.2)]
+    out += [f"{'__attribute__((weak)) ' if n in weak else ''}int {n}(int);" for n in NAMES]
+    for n in own:
+        marks = "weak" if rnd.random() < weakly else "noinline"
+        other = rnd.choice([x for x in NAMES if x != n and x not in weak])if rnd.random() < 0.6 and len(weak) < 3 else None
+        body = f"{other}(x) + " if other else ""
+        out.append(f"__attribute__(({marks})) int {n}(int x) {{ return {body}{i * 10 + 1}; }}")
+    body = []
+    for n in NAMES:
+        if n in weak:
+            body.append(f"if ({n}) t += {n}(t);")
+        elif rnd.random() < 0.5:
+            body.append(rnd.choice((f"t += {n}(3);", f"{{ int (*volatile p)(int) = {n}; t += p(1); }}")))
+    if rnd.random() < 0.4:
+        out.append("extern int tentative[];" if cxx or rnd.random() < 0.5 else f"int tentative[{rnd.randint(1, 9)}];")
+        body.append("t += tentative[0];")
+    if rnd.random() < 0.4:
+        out.append(f"__declspec(selectany) extern const int chosen = {7 if rnd.random() < .8 else i};" if cxx or not gnu else
+                   f"__attribute__((weak)) int chosen = {i};")
+        body.append("t += chosen;")
+    if rnd.random() < 0.2:
+        body.append(rnd.choice(("t += away(t);", "t += near(t);")))
+    if rnd.random() < 0.4:
+        out.append(f"static int state_{i} = 5; static void begin_{i}(void) {{ state_{i}++; }}")
+        section = ".ctors" if gnu else ".CRT$XCU"
+        out.append(f'__attribute__((section("{section}"), used)) static void (*const at_{i})(void) = begin_{i};')
+    out.append(f"int use_{i}(void) {{ volatile int t = {i}; {' '.join(body)} return t; }}")
+    if cxx:
+        out = ['extern "C" {', *out, "}", "template <int N> __attribute__((noinline)) int same(int x) { return x + N; }",
+               f'extern "C" int use_same_{i}(void) {{ return same<{rnd.randint(1, 3)}>(1); }}']
+    return "cc" if cxx else "c", out
+
+
+def run(*args, where):
+    subprocess.run([str(a) for a in args], cwd=where, check=True, stdout=subprocess.DEVNULL)
+
+
+def command(work, rnd, machine, gnu, bfd):
+    """Write files, and return the arguments that link them, without the output."""
+    arch, emulation, _ = MACHINES[machine]
+    compiler = [CLANG, f"--target={arch}-{'w64-mingw32' if gnu else 'pc-windows-msvc'}", "-ffreestanding", "-fno-exceptions",
+                "-fno-asynchronous-unwind-tables" if rnd.random() < 0.3 else "-fasynchronous-unwind-tables", "-c"]
+    count = rnd.randint(2, 6)
+    objects, uses = [], []
+    # Two weak definitions of one name are an error for `lld-link`, and GNU ld seldom takes one.
+    owners = {n: rnd.sample(range(count), rnd.randint(1, count) if gnu and not bfd else 1 if rnd.random() < 0.97 else 2) for n in NAMES}
+    # An optional name that nothing defines. For LLD's own driver only one file can have it.
+    orphans = [n for n in NAMES if gnu and rnd.random() < 0.15]
+    owners.update((n, []) for n in orphans)
+    for i in range(count):
+        suffix, source = unit(rnd, i, gnu, [n for n in NAMES if i in owners[n]], orphans,
+                              0.05 if bfd else 0.97 if gnu else 0.5)
+        path = work / f"u{i}.{suffix}"
+        path.write_text("\n".join(source) + "\n")
+        sections = ["-ffunction-sections", "-fdata-sections"] if rnd.random() < 0.5 else []
+        common = ["-fcommon"] if suffix == "c" else ["-std=c++17"]
+        run(*compiler, *sections, *common, rnd.choice(("-O0", "-O1")), path.name, "-o", f"u{i}.o", where=work)
+        objects.append(f"u{i}.o")
+        uses += [f"use_{i}"] + ([f"use_same_{i}"] if suffix == "cc" else [])
+    called = [u for u in uses if rnd.random() < 0.7] or uses[:1]
+    lists = "" if gnu else ('__attribute__((section(".CRT$XCA"))) void (*const first[1])(void) = {0};'
+                            '__attribute__((section(".CRT$XCZ"))) void (*const last[1])(void) = {0};')
+    walk = ("extern void (*__CTOR_LIST__[])(void);" if gnu else "")
+    begin = "for (int i = 1; __CTOR_LIST__[i]; i++) __CTOR_LIST__[i]();" if gnu else \
+        "for (void (*const *volatile p)(void) = first; p < last; p++) if (*p) (*p)();"
+    main = [lists, walk, "int tentative[2];", *(f"int {u}(void);" for u in called), "int start(void) {", begin if rnd.random() < 0.7 else "",
+            "return " + " + ".join(f"{u}()" for u in called) + "; }"]
+    (work / "main.c").write_text("\n".join(main) + "\n")
+    run(*compiler, "-O1", "main.c", "-o", "main.o", where=work)
+    (work / "far.def").write_text("LIBRARY far.dll\nEXPORTS\n away\n near\n")
+    if gnu:
+        run(DLLTOOL, "-m", {"x64": "i386:x86-64", "x86": "i386", "arm64": "arm64"}[machine], "-d", "far.def", "-l", "libfar.a", where=work)
+    else:
+        run(LLD / "lld-link", "/lib", "/def:far.def", f"/machine:{machine}", "/out:far.lib", where=work)
+    rnd.shuffle(objects)
+    items = ["main.o"]
+    while objects:
+        n = rnd.choice((1, 1, 2, 3))
+        some, objects = objects[:n], objects[n:]
+        if rnd.random() < 0.5:
+            items += some
+        else:
+            library = f"lib{len(items)}.a" if gnu else f"l{len(items)}.lib"
+            run(AR, "rcs", library, *some, where=work)
+            whole = rnd.random() < 0.2
+            items += (["--whole-archive", library, "--no-whole-archive"] if gnu else [f"/wholearchive:{library}"]) if whole else [library]
+    if gnu and rnd.random() < 0.5:
+        items = [items[0], "--start-group", *items[1:], "--end-group"]
+    items.append("libfar.a" if gnu else "far.lib")
+    dll = rnd.random() < 0.3
+    mark = "_" if machine == "x86" else ""
+    asked = rnd.sample(uses, rnd.randint(0, 2))
+
+    def maybe(chance, *choices):
+        return [rnd.choice(choices)] if rnd.random() < chance else []
+
+    if gnu:
+        return ["-m", emulation, "-e", f"{mark}start", *items, *(["--shared"] if dll else []),
+                *(a for u in asked for a in ("-u", mark + u)),
+                *maybe(.4, "--gc-sections"), *maybe(.3, "-s", "-S"), *maybe(.2, "--image-base=0x10000000"), *maybe(.2, "--subsystem=windows"),
+                *maybe(.1, "--stack=0x200000,0x2000"), *maybe(.1, "--major-subsystem-version=5"), *maybe(.1, "--section-alignment=8192")]
+    fixed = machine != "arm64" and not dll and rnd.random() < 0.2
+    return ["/entry:start", "/nodefaultlib", f"/subsystem:{rnd.choice(('console', 'windows', 'console,6.02'))}", *items,
+            *(["/dll"] if dll else []), *(f"/export:{u}" for u in asked if dll or rnd.random() < .3), *(f"/include:{mark}{u}" for u in asked),
+            *(["/fixed"] if fixed else []), *maybe(.3, "/opt:ref", "/opt:noref", "/opt:noref,icf", "/opt:ref,noicf"),
+            *maybe(.1, f"/alternatename:{mark}f={mark}g"), *maybe(.2, "/base:0x20000000"), *maybe(.1, "/merge:.rdata=.data"),
+            *maybe(.1, "/largeaddressaware", "/largeaddressaware:no"), *maybe(.2, "/safeseh:no"), *maybe(.2, "/debug:dwarf"),
+            *maybe(.1, "/heap:0x200000,0x2000"), *maybe(.1, "/align:8192"),
+            *maybe(.2, "/incremental:no")]
+
+
+def verdict(work, output, name, args):
+    r = subprocess.run([LEAN / "PeLinkMeaningReplay", output, name, *args], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return ("outside" if r.stdout.startswith("outside") else "right") if r.returncode == 0 else f"wrong: {r.stdout.strip()}"
+
+
+def one(item):
+    root, seed = item
+    rnd = random.Random(seed)
+    work = root / str(seed)
+    work.mkdir()
+    machine = rnd.choice(("x64", "x64", "x86", "arm64"))
+    called = rnd.choice(("lld-link", "lld-link", "link", "ld.lld", "ld"))
+    gnu = called.startswith("ld")
+    if called == "ld" and machine == "arm64":
+        called = "ld.lld"  # Nobody has a GNU ld for it.
+    args = command(work, rnd, machine, gnu, called == "ld")
+    if machine == "x86" and not gnu and "/safeseh:no" not in args:
+        args.append("/safeseh:no")
+    # Nobody has Microsoft's linker here.
+    other = {"lld-link": LLD / "lld-link", "ld.lld": LLD / "ld.lld", "ld": MACHINES[machine][2], "link": None}[called]
+    linkers = {"bald": BALD / "ld.lld", "incremental": BALD / "ld.lld", "lean": LEAN / "PeLinkMain", **({"other": other} if other else {})}
+    results, reasons = {}, {}
+    for name, linker in linkers.items():
+        (work / name).mkdir()
+        program = linker
+        if name != "other":
+            program = work / name / called
+            program.symlink_to(Path(linker).resolve())
+        output = f"{name}/out.{'dll' if '/dll' in args or '--shared' in args else 'exe'}"
+        full = [*args, *(["-o", output] if gnu else [f"/out:{output}"])]
+        env = {**os.environ, "BALD_CACHE": "0", "BALD_INCREMENTAL": str(int(name == "incremental"))}
+        made = subprocess.run([program, *full], cwd=work, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        results[name] = verdict(work, output, called, full) if made.returncode == 0 else "refused"
+        reasons[name] = made.stdout[-300:]
+    # GNU ld does not take a weak definition for what another file needs. Bald and the Lean linker do. Its own files can be wrong: it
+    # exports the import descriptors of libraries, keeps exception rows of functions that it drops, and gives a field any value if a
+    # null address is out of its reach. Bald and the Lean linker refuse the last even in code that nothing calls.
+    if called == "ld" and ("undefined reference" in reasons["other"] or results["other"].startswith("wrong") or
+                           "relocation truncated to fit" in reasons["bald"]):
+        results.pop("other")
+    if "outside" in results.values():
+        results = {"bald": "outside"}
+    if len(set(results.values())) != 1 or any(r.startswith("wrong") for r in results.values()):
+        ERRORS.append(f"seed {seed}, {called} {machine}: {results}\n  {' '.join(args)}\n  " +
+                      "\n  ".join(f"{k}: {v.strip()}" for k, v in reasons.items() if v.strip()))
+    else:
+        shutil.rmtree(work)
+    if os.environ.get("PE_LINK_CLAIM_WHY") and results["bald"] == "refused":
+        print(seed, called, machine, reasons["bald"][:160].replace("\n", " "), "| other:", reasons.get("other", "")[:150].replace("\n", " "))
+    return called, machine, results["bald"].split(":")[0]
+
+
+def damage(work):
+    """A program that imports more than its inputs ask for. Nothing else is wrong with it."""
+    sources = {"main.c": "__declspec(dllimport) int near(int); int start(void) { return near(1); }",
+               "more.c": "__declspec(dllimport) int away(int); int more(void) { return away(1); }"}
+    for name, source in sources.items():
+        (work / name).write_text(source)
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-c", name, "-o", name.replace(".c", ".o"), where=work)
+    (work / "far.def").write_text("LIBRARY far.dll\nEXPORTS\n away\n near\n")
+    run(LLD / "lld-link", "/lib", "/def:far.def", "/machine:x64", "/out:far.lib", where=work)
+    args = ["/entry:start", "/subsystem:console", "/nodefaultlib", "/opt:noref", "/out:out.exe", "main.o"]
+    for name, linker in (("lld", LLD / "lld-link"), ("bald", BALD / "lld-link")):
+        subprocess.run([linker, *args, "more.o", "far.lib"], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"})
+        good, bad = (verdict(work, "out.exe", "lld-link", [*args, *more, "far.lib"]) for more in (["more.o"], []))
+        if good != "right" or "imports something" not in bad:
+            ERRORS.append(f"{name}, another import: {good}, {bad}")
+
+
+def main():
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
+    first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(os.environ.get("PE_LINK_CLAIM_KEEP") or directory)
+        root.mkdir(exist_ok=True)
+        (root / "damage").mkdir()
+        damage(root / "damage")
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
+    for called in sorted({f[0] for f in found}):
+        print(f"{called}: {dict(Counter(f[2] for f in found if f[0] == called))}")
+    if sum(f[2] == "right" for f in found) < count // 3:
+        ERRORS.append("too few links succeed")
+    if ERRORS:
+        sys.exit("\n".join(ERRORS) + f"\n{len(ERRORS)} errors")
+
+
+if __name__ == "__main__":
+    main()

@@ -2,7 +2,7 @@
 
 `PeLinkMain` links Windows programs and DLLs for x64, i386 and ARM64 from the command that `clang` or MinGW
 `gcc` passes to its linker. It acts as `lld-link` if called by that name and as
-GNU `ld` or `ld.lld` otherwise. It joins the [readers, resolution and table writers](link-pe.md),
+GNU `ld` or `ld.lld` otherwise. Which library members it loads and which weak definition counts also [depends on the name](pe-link-claim.md#names-of-linkers). It joins the [readers, resolution and table writers](link-pe.md),
 the [relocations](pe-relocations.md) and the checkers of
 [images](link-pe-image.md) and [runtime tables](pe-runtime.md). The machine comes from `-m` or `/machine`, or else from the first object.
 
@@ -28,7 +28,8 @@ clang --target=x86_64-w64-mingw32 -fuse-ld=lld -B"$LEAN_PATH" hello.c -o hello.e
 | `PeLinkWrite` | Write headers, sections, base relocations and exception rows |
 | `PeLinkAudit` | Read the finished bytes back and check them against the plan |
 | `PeLinkLibrary` | Write the import library of a DLL |
-| `PeLinkSystem` | All of these steps as one function, `link`, that `PeLinkMain` runs |
+| `PeLinkSystem` | All of these steps as one function, `link` |
+| `PeLinkClaim` | `Call.link`: this function, and [a check](pe-link-claim.md) of the file against the command and the inputs. `PeLinkMain` runs it |
 
 `PeLinkPrepare` keeps the later steps simple. A short import record becomes the
 `.idata$` sections and the thunk that an older import library would contain. Common symbols
@@ -108,6 +109,9 @@ callers use, with the name that the DLL shows. That is so with `--kill-at` too. 
 
 ## What a successful link means
 
+Every file that `PeLinkMain` writes is right in the sense of [the claim about whole links](pe-link-claim.md) (`Call.link_right`). That compares it with the inputs without using the
+plan of this linker. The rest of this section is about the plan.
+
 `Plan.emit` returns bytes only together with a proof of `Facts`, so nothing is
 written that failed the audit. The audit reads the file from its headers on, as Windows does.
 `Facts` says:
@@ -172,8 +176,6 @@ These trust the models of MinGW's startup code (`correct`) and of the loader in 
 meaning of input files. It is tested and not proved that:
 
 - option parsing, library search and `/alternatename` do what LLD does
-- the choice of live sections is right. An omitted section that something refers to is an
-  error, but one that nothing refers to would go unnoticed, unless it holds exception rows
 - `PeLinkPrepare` builds the right sections for an import record. The audit does check the resulting import
 - the shared code of delayed DLLs keeps the arguments. A test's helper destroys all of their registers
 

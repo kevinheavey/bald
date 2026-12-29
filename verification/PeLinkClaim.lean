@@ -1,0 +1,191 @@
+import PeLinkMeaningCheck
+import PeLinkMeaningFind
+import PeLinkSystem
+import CoreLinkClaim
+
+/-! What it means that a linker is correct for PE: `EquivalentIf`, about whole links from the
+command line and the files on the disk to the finished `.exe` or `.dll`. See clanker-docs/pe-link-claim.md.
+
+`Right` says what a right file is, in terms of the files that a command selects, and does not mention
+how any linker makes one. The Lean linker as a program only matters for which links have to succeed. It
+meets the claim (`reference_equivalent`). -/
+namespace PeLink.Meaning
+open CoreLink PeLink.Link
+
+/-! ## A command -/
+
+/-- What starts a linker. -/
+structure Call where
+  /-- The name that the linker is called by. It decides how the arguments are read. -/
+  name : String
+  /-- The directories in the variable `LIB`. -/
+  searches : List String := []
+  args : List String
+
+namespace Call
+variable (c : Call)
+
+/-- The name without directories. Windows ignores case. -/
+def program : String := ((System.FilePath.mk c.name).fileName.getD "").toLower
+
+def style : Style := if c.program.startsWith "lld-link" || c.program.startsWith "link" then .microsoft else .gnu
+
+/-- GNU ld, which goes through libraries in order. Others load what a name asks for. -/
+def bfd : Bool := c.program == "ld" || c.program.endsWith "-ld"
+
+/-- Microsoft's linker, whose defaults differ from LLD's. -/
+def visual : Bool := c.program.startsWith "link"
+
+/-- What the command asks for, and the files that it selects. -/
+def load [Disk m] (lax : Bool := false) : m Gathered :=
+  Meaning.load c.style c.bfd c.visual (if c.style == .microsoft then c.searches else []) c.args lax
+
+end Call
+
+/-- An object file for another processor than the program. -/
+def Gathered.foreign (g : Gathered) : Option String :=
+  g.resolved.files.toList.findSome? fun
+    | .object o => if o.machine.any (· != g.options.machine) then some s!"{o.path}: not an object for {g.options.machine.name}" else none
+    | .import i => if i.machine != g.options.machine then some s!"{i.path}: not an import for {g.options.machine.name}" else none
+
+/-- Why the files that a command selects contradict each other, if they do. -/
+def Gathered.clashes (g : Gathered) : Option String := g.clash <|> g.foreign
+
+/-- Why the claim is not about a link, if it is not. Files that disagree on whether a name can be missing have no right program if it is:
+LLD and Bald give the file that needs it a null address too, or whatever its fields can hold. For GNU ld such a name is undefined, but so is
+one that has a weak definition. Bald takes that definition. -/
+def Gathered.beyond (g : Gathered) : Option String :=
+  if g.resolved.weaks = .first then
+    (g.resolved.disputed false).head?.map (s!"only a weak definition of {·}, which GNU ld does not take for a file that needs one")
+  else (g.resolved.disputed true).head?.map (s!"nothing defines {·}, and only some of the files can do without")
+
+/-! ## A right file -/
+
+theorem output_says {b : ByteArray} {v : View} {r : Runtime} {x : Output} (h : output b v r = .ok x) : x.view = v ∧ x.bytes = b := by
+  unfold output at h
+  split at h <;> obtain ⟨_,_,h⟩ := bind_ok.mp h <;> cases h <;> exact ⟨rfl,rfl⟩
+
+/-- What the import libraries of the link offer. -/
+def Link.sources (l : Link) : List (String × ImportName) :=
+  (List.range l.resolved.files.size).flatMap fun f => (List.range ((l.object? f).elim 1 (·.sections.size))).filterMap (l.slotOf f)
+
+/-- Each DLL of the file is one that a file of the link imports from, and so is each name. Windows does not start a
+program if one is missing, even if nothing uses it. -/
+def Link.Invites (l : Link) (v : View) : Prop :=
+  ∀ m ∈ v.imports.toList, m.delayed = l.options.delayed.contains m.library.toLower ∧
+    (∃ s ∈ l.sources, s.1 = m.library.toLower) ∧
+    ∀ s ∈ m.slots.toList, ∃ t ∈ l.sources, t.1 = m.library.toLower ∧ sameSource t.2 s.2 = true
+
+/-- The file `b` is the program or DLL that the link `l` asks for: Windows can load it, and with some choice of
+addresses it has the contents of the inputs. -/
+structure RightAt (l : Link) (b : ByteArray) (x : Output) (r : Runtime) (im : Image) : Prop where
+  /-- Windows accepts the file, and `x` is what it finds there. -/
+  sound : Sound b x.view
+  runtime : RuntimeFacts (x.view.memory b) r
+  unwind : x.view.unwind = r.functions
+  tls : x.view.tls = r.tls
+  read : output b x.view r = .ok x
+  /-- It is the program that the inputs describe. -/
+  preserves : Preserves l x im
+  invites : l.Invites x.view
+
+def Right (l : Link) (b : ByteArray) : Prop := ∃ x r im, RightAt l b x r im
+
+instance (l : Link) (v : View) : Decidable (l.Invites v) := inferInstanceAs (Decidable (∀ _ ∈ _, _ ∧ _ ∧ _))
+
+/-- Check the file of any linker. `explain` finds the addresses and is not trusted. -/
+def audit (explain : Link → Output → Image) (l : Link) (b : ByteArray) : Result (PLift (Right l b)) := do
+  let ⟨(v,r),sound,runtime,unwind,tls⟩ ← examine b
+  let ⟨x,read⟩ ← keep (output b v r)
+  let im := explain l x
+  let ok ← l.check x im (Find.describe l)
+  let invites ← rule (l.Invites v) "the program imports something that its inputs do not"
+  have same : x.view = v := (output_says read).1
+  return ⟨x,r,im,by rw [same]; exact sound,by rw [same]; exact runtime,by rw [same]; exact unwind,by rw [same]; exact tls,
+    by rw [same]; exact read,ok.down,by rw [same]; exact invites.down⟩
+
+/-! ## The claim -/
+
+/-- The Lean linker. It checks each file against the command and the inputs before it writes it. -/
+def Call.link [Disk m] (c : Call) : m (Job × List (String × ByteArray)) := do
+  let (j,out) ← Link.link c.style (if c.style == .microsoft then c.searches else []) c.args c.bfd c.visual
+  let g ← c.load true
+  if let some e := g.clashes then Disk.fail e else
+  match out with
+  | [] => Disk.fail "no output"
+  | (path,b) :: more => do
+    let _ ← Disk.lift (label "the finished file is wrong" (audit (fun l x => (find l x).im) g.link b))
+    return (j,(path,b) :: more)
+
+/-- The Lean linker as a function of the files that it can see and the command. `none` if it refuses. -/
+def reference (c : Files × Call) : Option ByteArray :=
+  ((c.2.link : Snapshot _).run c.1).toOption.bind fun x => x.2.head?.map (·.2)
+
+/-- What a command selects from the files that it can see. -/
+def selected (c : Files × Call) : Result Gathered := (c.2.load true : Snapshot Gathered).run c.1
+
+/-- What the claim is about. -/
+def claim : Subject (Files × Call) Gathered ByteArray where
+  asks c g := selected c = .ok g ∧ g.beyond = none
+  links c := (reference c).isSome = true
+  clashes g := g.clashes.isSome = true
+  right g := Right g.link
+
+/-- `bald` is correct on the links that meet `on`, apart from those that `excused` lets it refuse. -/
+abbrev EquivalentIf := claim.EquivalentIf
+
+/-! ## The Lean linker meets the claim -/
+
+private theorem bind_run {x : Snapshot α} {f : α → Snapshot β} {files : Files} {y : β} :
+    (x >>= f).run files = .ok y ↔ ∃ a, x.run files = .ok a ∧ (f a).run files = .ok y := bind_ok
+
+private theorem lift_run {x : Result α} {files : Files} {y : α} :
+    (Disk.lift x : Snapshot α).run files = .ok y ↔ x = .ok y := by
+  cases x <;> simp [Disk.lift,Disk.fail,pure]
+
+/-- What the Lean linker writes is right, and it takes no files that contradict each other. -/
+theorem Call.link_right {c : Call} {files : Files} {j : Job} {path : String} {b : ByteArray} {more : List (String × ByteArray)}
+    (h : (c.link : Snapshot _).run files = .ok (j,(path,b) :: more)) :
+    ∃ g, (c.load true : Snapshot Gathered).run files = .ok g ∧ g.clashes = none ∧ Right g.link b := by
+  obtain ⟨⟨j',out⟩,_,h⟩ := bind_run.mp h
+  obtain ⟨g,hg,h⟩ := bind_run.mp h
+  refine ⟨g,hg,?_⟩
+  split at h
+  · cases h
+  · rename_i none_
+    split at h
+    · cases h
+    · obtain ⟨right,_,h⟩ := bind_run.mp h
+      cases h
+      exact ⟨Option.eq_none_iff_forall_ne_some.mpr none_,right.down⟩
+
+theorem reference_right {c : Files × Call} {b : ByteArray} (h : reference c = some b) :
+    ∃ g, selected c = .ok g ∧ g.clashes = none ∧ Right g.link b := by
+  unfold reference at h
+  cases ok : (c.2.link : Snapshot _).run c.1 with
+  | error => simp [ok,Except.toOption] at h
+  | ok x =>
+    obtain ⟨j,out⟩ := x
+    cases out with
+    | nil => simp [ok,Except.toOption] at h
+    | cons first more =>
+      obtain ⟨path,b'⟩ := first
+      simp only [ok,Except.toOption,Option.bind_some,List.head?_cons,Option.map_some,Option.some.injEq] at h
+      exact h ▸ Call.link_right ok
+
+/-- The Lean linker is correct on every link, and needs no excuse. -/
+theorem reference_equivalent : EquivalentIf (fun _ => True) (fun _ => False) reference where
+  accepts _ _ _ _ ok := .inl ok
+  refuses c g _ asks clash := by
+    cases ok : reference c with
+    | none => rfl
+    | some b =>
+      obtain ⟨g',read,no,_⟩ := reference_right ok
+      cases asks.1.symm.trans read
+      simp [claim,no] at clash
+  right c g b _ asks ok := by
+    obtain ⟨g',read,_,right⟩ := reference_right ok
+    cases asks.1.symm.trans read
+    exact right
+
+end PeLink.Meaning

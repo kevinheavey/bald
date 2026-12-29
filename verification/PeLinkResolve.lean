@@ -22,20 +22,34 @@ inductive Claim where
   | absolute (value : Nat)
   /-- From a short import record. -/
   | imported
-  /-- A weak external, which stands for its fallback. -/
-  | fallback
+  /-- A weak external, which stands for its fallback. That has a name if other files can see it, and is `null` for a name that
+  only this file can do without. `search` is IMAGE_WEAK_EXTERN_*. -/
+  | fallback (name : Option String) (null : Bool) (search : Nat)
   deriving Inhabited
+
+/-- The second fallback of a name. -/
+def WeakRule.join (rule : WeakRule) (name : String) (old new : Option String × Bool × Nat) : Result Bool :=
+  let same := old.1.isSome && old.1 == new.1
+  let clash := .error s!"duplicate symbol {name}"
+  match rule with
+  | .first => .ok false
+  | .defined => .ok (old.2.1 && !new.2.1)
+  | .single => if same || new.2.2 == 4 then .ok false else if old.2.2 == 4 then .ok true else clash
+  | .alias => if new.2.2 != 3 then .ok false else if old.2.2 == 4 then .ok true else if same then .ok false else clash
 
 /-- The first definition stands unless the newcomer is a larger member of
 a `largest` group or a larger tentative one. Anything defined beats tentative
 storage, and an object's own definition beats an import. Every other
 definition beats a fallback, but as in LLD none is loaded from a library
 once there is a fallback. -/
-def Claim.join : Join Claim := fun name old new =>
+def Claim.join (rule : WeakRule) : Join Claim := fun name old new =>
   let clash := .error s!"duplicate symbol {name}"
   match old, new with
-  | _, .fallback => .ok (false,old)
-  | .fallback, _ => .ok (true,new)
+  | .fallback a b c, .fallback d e f => do
+    let replace ← rule.join name (a,b,c) (d,e,f)
+    return (replace,if replace then new else old)
+  | _, .fallback .. => .ok (false,old)
+  | .fallback .., _ => .ok (true,new)
   | .comdat s a n k c, .comdat t b m l d =>
     -- Clang lets a group of the C++ library be any copy, where GCC asks for equal sizes.
     let mixed := [s,t].contains .any && ([s,t].contains .largest || [s,t].contains .sameSize)
@@ -55,6 +69,12 @@ def Claim.join : Join Claim := fun name old new =>
   | .imported, _ => .ok (true,new)
   | _, .imported => .ok (false,old)
   | _, _ => clash
+
+/-- The same, but where two definitions contradict each other the first one stands. -/
+def Claim.lax (rule : WeakRule) : Join Claim := fun name old new =>
+  match Claim.join rule name old new with
+  | .ok x => .ok x
+  | .error _ => .ok (false,old)
 
 /-- The section whose group the symbol leads. -/
 def ObjectFile.leads (o : ObjectFile) (k : Nat) : Option Comdat :=
@@ -80,7 +100,11 @@ def ObjectFile.offer (o : ObjectFile) (lost : HashSet Nat) (k : Nat) : Option (O
   let s ← o.symbols[k]?
   if !s.isGlobal then none else
   match s.location with
-  | .undefined => if s.weak.isSome then some ⟨s.name,k,.fallback⟩ else none
+  | .undefined => match s.weak with
+    | some w =>
+      let t := o.symbols[w.fallback]!
+      some ⟨s.name,k,.fallback (if t.isGlobal then some t.name else none) (t.location == .absolute && t.value == 0) w.search⟩
+    | none => none
   | .absolute => some ⟨s.name,k,.absolute s.value⟩
   | .common => some ⟨s.name,k,.common s.value⟩
   | .debug => none
@@ -123,18 +147,24 @@ structure Resolved where
   roots : List String := []
   /-- The files that give a name of a DLL's data the place of its import slot. -/
   automatic : HashSet Nat := {}
+  /-- Go on after definitions that contradict each other. No linker does so without an option for it, but
+  it shows what the files of such a link are. -/
+  lax : Bool := false
+  weaks : WeakRule := .first
   deriving Inhabited
 
 namespace Resolved
+
+def join (r : Resolved) : Join Claim := if r.lax then Claim.lax r.weaks else Claim.join r.weaks
 
 def ask (r : Resolved) (names : List String) : Result Resolved := do
   return {r with table := ← r.table.need (names.map fun name => ⟨name,0,true,true⟩), roots := names ++ r.roots}
 
 def load (r : Resolved) : Input → Result Resolved
   | .object f => do
-    let table ← r.table.add Claim.join (f.summary (f.losers r.table))
+    let table ← r.table.add r.join (f.summary (f.losers r.table))
     ask {r with table, files := r.files.push (.object f)} (f.values "include")
-  | .import f => return {r with table := ← r.table.add Claim.join f.summary, files := r.files.push (.import f)}
+  | .import f => return {r with table := ← r.table.add r.join f.summary, files := r.files.push (.import f)}
   | .other path reason => .error s!"{path}: {reason}"
   | .archive path .. => .error s!"{path}: a library inside another library"
 
@@ -186,6 +216,9 @@ structure Request where
   /-- Import data that no file defines, if a library has it. -/
   automatic : Bool := false
   target : Machine := .x64
+  /-- As in `Resolved`. -/
+  lax : Bool := false
+  weaks : WeakRule := .first
   deriving Inhabited
 
 /-- LLD keeps a queue. Its work is done in order, and a library member goes
@@ -338,7 +371,7 @@ def Resolved.run (q : Request) : Result Resolved := do
     let (pool,new) := x.shelve pool
     (pool.push (some new),places.push pool.size)
   let libraries := q.positions.fold (init := {}) fun m name i => (places[i]?).elim m (m.insert name)
-  let c : Choosing := {libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
+  let c : Choosing := {resolved := {lax := q.lax, weaks := q.weaks}, libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
   let (c,pool) ← Choosing.walk.run c pool [.ask q.entry]
@@ -385,6 +418,15 @@ symbol stands for. -/
 def isAutomatic (r : Resolved) (file row : Nat) : Bool :=
   !r.automatic.isEmpty && r.leadsToSlot (2*r.table.globals.size+2) (file,row)
 
+/-- Why the files of a link contradict each other, if they do: loaded one after the other, one defines
+a name that an earlier one has defined too, and nothing says which of them counts. -/
+def clash (r : Resolved) : Option String :=
+  match r.files.foldlM (init := ({} : Table Claim)) (fun t => fun
+    | .object o => t.add (Claim.join r.weaks) (o.summary (o.losers t))
+    | .import i => t.add (Claim.join r.weaks) i.summary) with
+  | .ok _ => none
+  | .error e => some e
+
 def named (r : Resolved) (name : String) : Option (Nat × Nat) :=
   ((r.table.find? name).bind (·.chosen)).bind fun d => r.definition d.file d.symbol
 
@@ -394,6 +436,19 @@ def uses (r : Resolved) (name : String) : Bool :=
     | .object o => o.sections.any fun s => s.fixups.any fun q =>
       (o.symbols[q.target]?).any fun s => s.isGlobal && s.name == name
     | .import _ => false
+
+/-- Names that a file needs, though the link has only weak definitions of them. With `null` they are those of files that can do without. -/
+def disputed (r : Resolved) (null : Bool) : List String :=
+  (r.table.globals.toList.filter fun g => g.strict && g.chosen.any fun d => match d.claim with
+    | .fallback _ n _ => n == null
+    | _ => false).map (·.name)
+
+/-- Whether symbol `row` of a file needs a name for which there is only a null fallback. For GNU ld that is as good as none. -/
+def unmet (r : Resolved) (file row : Nat) : Bool :=
+  r.weaks == .first && match r.files[file]? with
+    | some (.object o) => (o.symbols[row]?).any fun s => s.needs &&
+      ((r.table.find? s.name).bind (·.chosen)).any (·.claim matches .fallback _ true _)
+    | _ => false
 
 /-- Whether a section lost to another file. -/
 def discarded (r : Resolved) (file : Nat) (o : ObjectFile) (n : Nat) : Bool :=

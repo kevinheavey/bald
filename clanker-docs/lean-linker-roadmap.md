@@ -205,7 +205,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does | Now |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | After 134, by its session |
 | [141](#stream-141-the-claim-for-mach-o) | State what a correct Mach-O link by Bald is, and divide its proof | Now |
-| [142](#stream-142-the-claim-for-pecoff) | State what a correct PE/COFF link by Bald is, and divide its proof | Now |
+| [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Split proposed |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3634,12 +3634,26 @@ runtime data](macho-runtime.md) take files from any linker. [The catalog](../scr
 
 ## Stream 142: the claim for PE/COFF
 
-[`PeLinkMeaning*`](pe-link-meaning.md) says what a finished file has to keep of its inputs, and a proved checker decides it for x64, i386 and ARM64.
-[The catalog](../scripts/crates-aeneas-pe.toml) proves parts of Bald. No theorem says that a whole link by Bald is correct.
+[The claim](pe-link-claim.md) says what a correct link of a `.exe` or `.dll` by Bald is, for `lld-link`, `link`, `ld.lld` and `ld`. The Lean linker meets it on
+every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) together say exactly what the claim does (`right_iff`), and proofs of the stages prove the claim
+(`Pipeline.join`). On real and random links each file of Bald that the checker sees is right. The first stage, [headers](pe-link-claim.md#the-headers-stage), is proved of Bald's Rust.
 
-**Next:** the four steps of [stream 141](#stream-141-the-claim-for-mach-o), for `.exe` and `.dll` files. Say how far `lld-link`, `link.exe` and GNU ld's command lines share one statement.
+**The other stages.** Each needs only its own statement in [PeLinkStages](../verification/PeLinkStages.lean). They could be these streams:
 
-**Done when** as stream 141.
+| Stream | Stage | Begin with | Size |
+| --- | --- | --- | --- |
+| A. Base relocations and corrections | `Rebased`, `Corrected` | The list of places that `apply_section` collects, on top of the proved `.reloc` writer | Medium |
+| B. Imports and exports | `Imported`, `Exported` | The rows that `bald_pe_write_exports::plan` and the import plan choose. The writers of the tables are proved | Medium |
+| C. Contents | `Contents` | `resolve_target` gives the address that `Link.target` asks for. Each relocation type is proved | Large |
+| D. Places | `Places` | `place_sections_at`, then the order of sections in an output section | Medium |
+| E. Liveness | `Keeps` | `retain_reachable`: everything that its roots lead to stays | Medium |
+| F. Selection | `Call.load`, `Gathered.clashes` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
+| G. Tables, exceptions and resources | `Tabled`, `Excepted`, `Resourced` | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
+| H. Reading | Arguments, libraries and objects | The options that reach `HeaderInputs`, since the headers stage waits for them (`Means`) | Large |
+
+F and H decide what the records of the others mean. A and B gain most from what is proved.
+
+**Done when** each stage has a tested statement that follows from the claim's parts, and the first is proved about Bald. Both hold. What is left is to start the streams above.
 
 ## Not planned
 

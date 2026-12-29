@@ -119,6 +119,8 @@ def fields (st : Search) (f n : Nat) : Search := Id.run do
   let old := fun (q : Fixup × Reloc.Rule) => q.2.field.read (Elf.number s.data q.1.offset q.2.field.width)+q.1.addend
   let mut st := st
   for q in rules do
+    -- The linker fills these in for itself. `Handled` says what is on the list.
+    if l.lists f q.1 then continue
     if [.sectionOffset,.sectionLow].contains q.2.formula && !(match l.referent f q.1.target with
       | .ok (.place (.part g m) _) => (l.section? g m).any (·.name.startsWith ".tls")
       | _ => false) then continue

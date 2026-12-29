@@ -17,8 +17,18 @@ inductive Operand where
   | library (name : String) (archive whole : Bool)
   deriving DecidableEq, Repr, Inhabited
 
+/-- Operands that stand for the ends of a group. No path is like them. -/
+def opens : String := "(\n"
+def closes : String := ")\n"
+
 structure Job where
   style : Style
+  /-- Go through libraries in GNU ld's way. -/
+  bfd : Bool := false
+  /-- The program is called as Microsoft's linker, not as LLD. -/
+  visual : Bool := false
+  /-- `lld-link` has the rules of LLD's MinGW driver. -/
+  mingw : Bool := false
   /-- Without an option for it, `settle` takes that of the first object. -/
   machine : Option Machine := none
   out : Option String := none
@@ -105,6 +115,12 @@ structure Job where
 def Style.job : Style → Job
   | .gnu => { style := .gnu, stack := (0x200000,0x1000), collect := false, debug := true, symbols := true, safe := false, automatic := true }
   | .microsoft => { style := .microsoft, stack := (0x100000,0x1000), collect := true, debug := false, safe := true }
+
+/-- Which of several weak definitions counts. -/
+def Job.weaks (j : Job) : WeakRule :=
+  match j.style with
+  | .gnu => if j.bfd then .first else .defined
+  | .microsoft => if j.visual then .alias else if j.mingw then .defined else .single
 
 def digitOf (c : Char) : Option Nat :=
   if '0' ≤ c && c ≤ '9' then some (c.toNat-48)
@@ -214,7 +230,7 @@ structure Mode where
   saved : List (Bool × Bool) := []
 
 private def harmless : List String :=
-  ["(",")","start-group","end-group","as-needed","no-as-needed",
+  ["as-needed","no-as-needed",
    -- The base of a DLL that names none.
    "enable-auto-image-base","disable-auto-image-base","insert-timestamp","demangle","no-demangle","verbose",
    "no-insert-timestamp","no-build-id","color-diagnostics","no-color-diagnostics","fatal-warnings","no-fatal-warnings",
@@ -254,6 +270,9 @@ private def gnuFlag (j : Job) (mode : Mode) (name : String) : Option (Job × Mod
     | "disable-runtime-pseudo-reloc" => some {j with corrects := false}
     | "shared" | "Bshareable" | "dll" => some {j with library := true}
     | "export-all-symbols" => some {j with exportAll := some true}
+    -- LLD can always go back to a library.
+    | "(" | "start-group" => some (if j.bfd then {j with inputs := j.inputs.push (.file opens false)} else j)
+    | ")" | "end-group" => some (if j.bfd then {j with inputs := j.inputs.push (.file closes false)} else j)
     | "exclude-all-symbols" => some {j with exportAll := some false}
     | "disable-reloc-section" => some {j with fixed := true}
     | _ => if harmless.contains name then some j else none
@@ -460,10 +479,10 @@ def finish (j : Job) : Result Job := do
   require (!j.inputs.isEmpty) "no input files"
   return if j.fixed then j.withFlag 0x40 false else j
 
-def parse (style : Style) (args : List String) : Result Job :=
+def parse (style : Style) (args : List String) (bfd visual : Bool := false) : Result Job :=
   match style with
-  | .gnu => parseGnu style.job {} args
-  | .microsoft => parseMicrosoft style.job args
+  | .gnu => parseGnu {style.job with bfd} {} args
+  | .microsoft => parseMicrosoft {style.job with visual} args
 
 /-- Where the output goes. -/
 def Job.output (j : Job) : String := j.out.getD <| match j.style, (j.inputs[0]? : Option Operand) with
