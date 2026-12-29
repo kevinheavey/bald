@@ -135,8 +135,15 @@ fn checked_span(len: usize) -> Option<usize> {
 }
 
 /// Start of static data after applying the configured base and stack order.
-pub fn data_start(global_base: Option<u64>, stack_first: Option<u64>) -> u64 {
-    global_base.or(stack_first).unwrap_or(1024)
+///
+/// Nothing that a program can point to may be at address zero, which is null. An empty stack
+/// doesn't keep that address free, so data then starts at the next aligned one if `addressed`
+/// says that something needs an address. A module without data needs no memory.
+pub fn data_start(global_base: Option<u64>, stack_first: Option<u64>, addressed: impl FnOnce() -> bool) -> u64 {
+    match global_base.or(stack_first).unwrap_or(1024) {
+        0 if global_base.is_none() && addressed() => 16,
+        start => start,
+    }
 }
 
 /// A stack-first image with room for later segments publishes the heap
@@ -366,9 +373,15 @@ fn last_leb_byte_cannot_discard_significant_bits() {
 
 #[test]
 fn data_base_precedes_stack_and_reserved_end_includes_growth() {
-    assert_eq!(data_start(None, None), 1024);
-    assert_eq!(data_start(None, Some(8192)), 8192);
-    assert_eq!(data_start(Some(0), Some(8192)), 0);
+    for addressed in [false, true] {
+        let start = |base, stack| data_start(base, stack, || addressed);
+        assert_eq!(start(None, None), 1024);
+        assert_eq!(start(None, Some(8192)), 8192);
+        assert_eq!(start(None, Some(16)), 16);
+        assert_eq!(start(Some(0), Some(8192)), 0);
+        assert_eq!(start(Some(8), Some(0)), 8);
+        assert_eq!(start(None, Some(0)), if addressed { 16 } else { 0 });
+    }
     let extent = DataExtent::for_image(1024, 1025, u64::MAX).unwrap();
     assert_eq!(extent.occupied, 1025);
     assert!(extent.reserved > extent.occupied);
