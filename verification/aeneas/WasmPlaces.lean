@@ -414,7 +414,7 @@ theorem reorder_ok (imports : alloc.vec.Vec bald_wasm_object.object.Import) (ref
     cases e
     refine arrange_ok _ (fun x y copied => ?_) imports _ ?_ small _ put
     · obtain ⟨m, n, t⟩ := x
-      exact (ok_inj (copied : (ok ⟨m, n, t⟩ : Result bald_wasm_object.object.Import) = ok y)).symm
+      simpa [bald_wasm_object.object.Import.Insts.CoreCloneClone.clone, core.clone.impls.CloneShared.clone, lift, eq_comm] using copied
     · rw [deref]; exact h3
 
 #print axioms intern_ok
