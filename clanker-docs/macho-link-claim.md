@@ -68,7 +68,8 @@ change of code, data, constants, stubs or relocated fields goes unnoticed. What 
 
 The claim is about programs, dylibs and bundles for arm64 and x86-64, with [the options of the Lean linker](macho-linker.md) and from the files that it reads. Commands
 that it cannot read are outside: arm64e, LTO, `-r`, universal output, 32-bit files, and options that it does not know, such as `-init`, `-no_pie`, `-static`,
-`-sectcreate` and `-order_file`. Links over an earlier output, which Bald patches, are not part of the claim either.
+`-sectcreate` and `-order_file`. A proof about Bald also has to leave out DTrace probes: it replaces calls of `___dtrace_probe$...` by `nop`, and the claim
+takes these names as undefined. Links over an earlier output, which Bald patches, are not part of the claim either.
 
 Measured on 2026-12-29 with LLD 23, Bald and the Lean linker:
 
