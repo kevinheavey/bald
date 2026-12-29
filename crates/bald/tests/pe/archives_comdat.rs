@@ -1083,6 +1083,38 @@ fn a_later_definition_does_not_cancel_a_queued_member() {
     }
 }
 
+/// Data of a DLL defines only its address slot. A file that needs the plain
+/// name gets it from a later library, though the import was loaded before.
+#[test]
+fn imported_data_leaves_the_plain_name_to_a_later_library() {
+    let Some(t) = P::requiring(&["llvm-lib"], "COFF tools unavailable") else {
+        return;
+    };
+    let main = t.cc(
+        "plain_main.c",
+        "__declspec(dllimport) extern int level; int f(void);\nint entry(void) { return level + f(); }\n",
+    );
+    let user = t.cc("plain_f.c", "extern int level; int f(void) { return level; }\n");
+    let own = t.cc("plain_level.c", "int level = 0x5a5a5a5a;\n");
+    let def = t.path("plain.def");
+    std::fs::write(&def, "LIBRARY shared.dll\nEXPORTS\n level DATA\n").unwrap();
+    let shared = t.path("shared.lib");
+    run(Command::new("llvm-lib").arg("/machine:x64").path_arg("/def", &def).path_arg("/out", &shared));
+    let other = t.llvm_lib("other.lib", &[&user]);
+    let third = t.llvm_lib("third.lib", &[&own]);
+    for libraries in [[&shared, &other, &third], [&shared, &third, &other], [&other, &third, &shared]] {
+        let (image, reference) = (t.path("plain.exe"), t.path("plain_lld.exe"));
+        let mut bald = Command::new(bald_executable());
+        bald.args(["/entry:entry", "/subsystem:console", "/nodefaultlib"]).path_arg("/out", &image);
+        run(bald.arg(&main).args(libraries));
+        run(lld_link("entry", &reference).arg(&main).args(libraries));
+        for image in [&image, &reference] {
+            let data = pe_section_bytes(image, b".data");
+            assert!(contains_bytes(&data, &0x5a5a_5a5au32.to_le_bytes()), "{} {libraries:?}", image.display());
+        }
+    }
+}
+
 /// An import library that exports `DllMain` never provides it: lld-link
 /// skips it, so a program's own `DllMain` in a later library binds instead.
 /// Xinput.lib exports one, and binding to it crashed XInput1_4.dll on load
