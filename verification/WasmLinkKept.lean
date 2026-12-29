@@ -55,9 +55,10 @@ structure Marks.Closed (l : Link) (k : Marks) : Prop where
   direct : ∀ f ∈ l.direct, f ∈ k.live
   /-- A file with anything marked runs its constructors. -/
   live : ∀ t f, k.has t → t.file? = some f → f ∈ k.live
-  /-- Each symbol that a marked function or segment uses is defined by something marked, or by no file. -/
-  leads : ∀ t f fixups fx i u offset, k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → fx.target = .symbol i →
-    l.referent f i = .ok (.thing u offset) → k.has u
+  /-- Each symbol that a marked function or segment uses is defined by something marked, or by no file. A call with the wrong type
+  uses nothing, since it traps. -/
+  leads : ∀ t f fixups fx i u offset im here c, k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → fx.target = .symbol i →
+    l.referent f i = .ok (.thing u offset) → l.claim im f here fx = .ok c → c.thing? = some u ∨ c.thing? = some (.slot u) → k.has u
   /-- And has a meaning. This is about undefined names and names used in two ways, for which linkers have errors. -/
   means : ∀ t f fixups fx, k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → ∃ im here c, l.claim im f here fx = .ok c
   exports : ∀ name ∈ l.required, name ∈ l.options.memoryNames ∨ name = relocator ∨ l.exported name = [] ∨
@@ -261,23 +262,24 @@ theorem Thing.plain_of_file {t : Thing} (h : t.file?.isSome = true) : t.plain :=
 
 theorem loader_plain {o : Options} {kind name} : (o.loaderAddress kind name).plain := trivial
 
-theorem undefined_plain {l : Link} {f i s name t offset} (h : l.undefined f i s name = .ok (.thing t offset)) : t.plain := by
+/-- What no input defines comes from no file. -/
+theorem undefined_nowhere {l : Link} {f i s name t offset} (h : l.undefined f i s name = .ok (.thing t offset)) : t.plain ∧ t.file? = none := by
   have load : ∀ {t offset}, (do
       if s.kind = .func then
         return .thing (.outside "env" name (.func (← must (l.declared f i) s!"unsupported type of {s.name}"))) 0
-      return .thing (l.options.loaderAddress s.kind name) 0 : Result Referent) = .ok (.thing t offset) → t.plain := by
+      return .thing (l.options.loaderAddress s.kind name) 0 : Result Referent) = .ok (.thing t offset) → t.plain ∧ t.file? = none := by
     intro t offset h
     split at h
     · obtain ⟨_, _, h⟩ := bind_ok h
-      cases h; trivial
-    · cases h; trivial
+      cases h; exact ⟨trivial, rfl⟩
+    · cases h; exact ⟨trivial, rfl⟩
   unfold Link.undefined at h
   dsimp only at h
   split at h
   · obtain ⟨_, _, h⟩ := bind_ok h
-    cases h; trivial
+    cases h; exact ⟨trivial, rfl⟩
   split at h
-  · cases h; trivial
+  · cases h; exact ⟨trivial, rfl⟩
   split at h
   · obtain ⟨_, _, h⟩ := bind_ok h
     exact load h
@@ -290,11 +292,11 @@ theorem undefined_plain {l : Link} {f i s name t offset} (h : l.undefined f i s 
   split at h
   · obtain ⟨_, _, h⟩ := bind_ok h
     obtain ⟨_, _, h⟩ := bind_ok h
-    cases h; trivial
+    cases h; exact ⟨trivial, rfl⟩
   split at h
   · obtain ⟨_, _, h⟩ := bind_ok h
     obtain ⟨_, _, h⟩ := bind_ok h
-    cases h; trivial
+    cases h; exact ⟨trivial, rfl⟩
   split at h
   · exact load h
   · obtain ⟨_, _, h⟩ := bind_ok h
@@ -312,7 +314,7 @@ theorem referent_plain {l : Link} {f i t offset} (h : l.referent f i = .ok (.thi
   · obtain ⟨_, _, h⟩ := bind_ok h
     obtain ⟨_, _, h⟩ := bind_ok h
     exact Thing.plain_of_file (definition_file h)
-  · exact undefined_plain h
+  · exact (undefined_nowhere h).1
 
 theorem exported_plain {l : Link} {name t offset} (h : .thing t offset ∈ l.exported name) : t.plain := by
   unfold Link.exported at h
@@ -361,9 +363,9 @@ theorem Marks.Closed.asked (h : k.Closed l) {u : Thing} (ask : k.Asks l u) :
       rcases e with e | e
       · rcases slot t e with ⟨_, _, _, rfl⟩ | ⟨_, r⟩
         · exact ⟨trivial, trivial⟩
-        · exact ⟨h.leads _ _ _ _ _ _ _ marked fields mem target r, referent_plain r⟩
+        · exact ⟨h.leads _ _ _ _ _ _ _ _ _ _ marked fields mem target r claim (.inr (e ▸ about)), referent_plain r⟩
       · exact absurd e (command t)
-    · refine ⟨h.leads _ _ _ _ _ _ _ marked fields mem target r, fun t e => ?_⟩
+    · refine ⟨h.leads _ _ _ _ _ _ _ _ _ _ marked fields mem target r claim (.inl about), fun t e => ?_⟩
       have := referent_plain r
       rcases e with rfl | rfl <;> cases this
   | exported _ named marked claim about =>
