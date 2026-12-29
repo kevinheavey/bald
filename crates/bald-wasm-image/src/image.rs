@@ -271,7 +271,7 @@ pub fn image(
         wrappers: &wrappers,
         live_tags: &live_tags,
     })?;
-    let (output_global_count, abi_exports) = bald_wasm_image_sections::emit(bald_wasm_image_sections::Input {
+    let sections = bald_wasm_image_sections::Input {
         function_layout,
         features: &features,
         synthetic_globals,
@@ -296,9 +296,8 @@ pub fn image(
         table64,
         imports: &imports,
         patcher: &patcher,
-        output: &mut output,
-        p: &mut p,
-    })?;
+    };
+    let (output_global_count, abi_exports) = bald_wasm_image_sections::emit(sections, &mut output, &mut p)?;
     let target_address = |r: Ref, addend: i64| -> Result<_> {
         let symbol = &objects[r.0].symbols[r.1];
         use bald_wasm_shared::shared::Address;

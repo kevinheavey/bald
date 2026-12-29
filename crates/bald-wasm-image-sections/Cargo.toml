@@ -20,6 +20,7 @@ bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-wrap.workspace = true
 bald-wasm-tables.workspace = true
+bald-wasm-values.workspace = true
 bald-wasm-value-types.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true

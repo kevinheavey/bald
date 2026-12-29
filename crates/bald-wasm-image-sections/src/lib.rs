@@ -1,17 +1,23 @@
 #![forbid(unsafe_code)]
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{Pointer, section, uint};
+use bald_wasm_binary::binary::{section, uint};
 use bald_wasm_index_sections as sections;
+use bald_wasm_memory_types::{FinalFunctions, Initialization};
+use bald_wasm_object::object::Object;
 use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use hashbrown::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
 
+use export_order::{ExportOrder, Rank};
+
+mod elements;
 pub mod export_order;
 mod exports;
+mod globals;
 
 pub struct Input<'ctx, 'a> {
-    pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
+    pub function_layout: &'ctx FinalFunctions,
     pub features: &'ctx BTreeSet<String>,
     pub synthetic_globals: Vec<(SyntheticGlobal, bool)>,
     pub stack_top: u64,
@@ -28,7 +34,7 @@ pub struct Input<'ctx, 'a> {
     pub wrapper_ids: &'ctx hashbrown::HashMap<Ref, u32>,
     pub global_imports: &'ctx Vec<bald_wasm_object::object::Import<'a>>,
     pub want_ctors: bool,
-    pub runtime_exports: BTreeSet<bald_wasm_options::RuntimeExport>,
+    pub runtime_exports: BTreeSet<RuntimeExport>,
     pub synthetic_global_ids: &'ctx hashbrown::HashMap<SyntheticGlobal, u32>,
     pub tables: &'ctx bald_wasm_tables::tables::Tables<'a>,
     pub table_functions: Vec<u64>,
@@ -36,284 +42,164 @@ pub struct Input<'ctx, 'a> {
     pub table64: bool,
     pub imports: &'ctx Vec<(bald_wasm_object::object::Import<'a>, u32)>,
     pub patcher: &'ctx bald_wasm_patch::Patcher<'ctx, 'a>,
-    pub output: &'ctx mut Vec<u8>,
-    pub p: &'ctx mut Vec<u8>,
 }
-pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
-    let Input {
-        function_layout,
-        features,
-        synthetic_globals,
-        stack_top,
-        memory64,
-        pointer_type,
-        tls_base,
-        tls_size,
-        tls_alignment,
-        live_globals,
-        data,
-        code_offsets,
-        exports,
-        wrapper_ids,
-        global_imports,
-        want_ctors,
-        runtime_exports,
-        synthetic_global_ids,
-        tables,
-        table_functions,
-        passive_elements,
-        table64,
-        imports,
-        patcher,
-        output,
-        p,
-    } = input;
-    let init_memory_id = function_layout.init_memory_id();
+/// Append these sections to `output`. `p` is scratch space.
+pub fn emit(mut input: Input<'_, '_>, output: &mut Vec<u8>, p: &mut Vec<u8>) -> Result<(usize, u8)> {
+    let exports = std::mem::take(&mut input.exports);
+    let runtime_exports = std::mem::take(&mut input.runtime_exports);
+    let addresses = exports::Addresses {
+        imported: input.global_imports.len() as u32,
+        pointer_type: input.pointer_type,
+        memory64: input.memory64,
+        tls_base: input.tls_base,
+    };
+    let mut globals = make_globals(&input, addresses)?;
+    let export_rows = choose_exports(&input, exports, runtime_exports, addresses, &mut globals)?;
+    let Input { function_layout, features, global_imports, tables, imports, patcher, .. } = input;
     let opts = patcher.opts;
-    let objects = patcher.inputs.objects();
-    let active = patcher.inputs.active();
-    let type_maps = patcher.inputs.rows();
-    let values = patcher.values;
-    let got = patcher.got;
-    let dynamic_got = patcher.dynamic_got;
-    let resolve = |r| patcher.resolve(r);
-    let mut export_rows = Vec::new();
-    if let Some(name) = opts.memory_interface.export() {
-        ensure!(!exports.contains_key(name) && !runtime_exports.contains(name), "conflicting export name: {name}");
-        export_rows.push((name.to_owned(), 2, 0));
-    }
+    // As in wasm-ld, a mutable global crosses the module boundary only
+    // with the mutable-globals feature. GOT entries are the loader's ABI.
+    let constant = opts.diagnostics.check_features && !features.contains("mutable-globals");
+    globals::check(constant, global_imports, &globals, &export_rows)?;
+    write_globals(&globals, output, p);
+    write_exports(&export_rows, output, p);
+    write_start(function_layout, output, p);
+    let elements = elements::Elements {
+        passive: input.passive_elements,
+        functions: &input.table_functions,
+        table: tables.indirect,
+        memory64: input.memory64,
+        table64: input.table64,
+    };
+    elements.write(global_imports, imports.len() as u32 + function_layout.function_count, patcher, output, p)?;
+    // Explicit exports and the entry retain unused ABI definitions. Automatic
+    // export-all/dynamic rows publish their values without making them used.
+    Ok((global_imports.len() + globals.len(), abi(opts, &export_rows)))
+}
+
+/// The globals that the module defines, except for exported addresses.
+fn make_globals(input: &Input<'_, '_>, addresses: exports::Addresses) -> Result<Vec<exports::Global>> {
+    let opts = input.patcher.opts;
+    let initial = globals::Initial {
+        stack_top: input.stack_top,
+        table_base: opts.module.table_base,
+        tls_base: input.tls_base,
+        tls_size: input.tls_size,
+        tls_alignment: input.tls_alignment,
+        pic: opts.pic(),
+        late_tls_base: opts.shared_memory() || opts.startup_tls_base(&input.synthetic_globals),
+    };
+    let mut globals = Vec::new();
+    globals::own(&input.synthetic_globals, initial, addresses, &mut globals)?;
+    globals::live(input.live_globals, input.code_offsets, input.patcher, &mut globals)?;
+    globals::addresses(addresses, input.patcher, &mut globals)?;
+    Ok(globals)
+}
+
+/// All exports in their order. The addresses of data go into new globals.
+fn choose_exports(
+    input: &Input<'_, '_>,
+    exports: BTreeMap<String, Ref>,
+    runtime_exports: BTreeSet<RuntimeExport>,
+    addresses: exports::Addresses,
+    globals: &mut Vec<exports::Global>,
+) -> Result<Vec<exports::Row>> {
+    let (patcher, layout) = (input.patcher, input.function_layout);
+    let (opts, objects) = (patcher.opts, patcher.inputs.objects());
+    let memory = opts.memory_interface.export();
+    let mut rows = Vec::new();
+    let taken = memory.is_some_and(|name| exports.contains_key(name) || runtime_exports.contains(name));
+    exports::memory(memory, taken, &mut rows)?;
     // --export-all exports the table wasm-ld defines (not one imported).
     let export_table = opts.table.exported(opts.export_all);
-    if let Some(table) = tables.indirect.filter(|_| export_table) {
-        ensure!(
-            opts.memory_interface.export() != Some("__indirect_function_table"),
-            "conflicting export name: __indirect_function_table"
-        );
-        if let Some(r) = exports.get("__indirect_function_table") {
-            ensure!(
-                objects[r.0].symbols[r.1].kind == 5 && values.get(r) == Some(&u64::from(table)),
-                "conflicting export name: __indirect_function_table"
-            );
-        } else {
-            export_rows.push(("__indirect_function_table".into(), 1, table));
-        }
-    }
-    let startup_tls_base = opts.startup_tls_base(&synthetic_globals);
-    let mut globals = Vec::<(u32, Vec<u8>)>::new();
-    for (global, mutable) in synthetic_globals {
-        let (mutable, value) = match global {
-            SyntheticGlobal::StackPointer => (true, stack_top),
-            // Cooperative threading's immutable initial stack pointer, and
-            // the main thread's TLS block, or 0 without TLS, as in wasm-ld.
-            SyntheticGlobal::InitStackPointer => (false, stack_top),
-            // PIC output sets it at startup.
-            SyntheticGlobal::InitTlsBase => (true, if tls_size == 0 || opts.pic() { 0 } else { tls_base }),
-            SyntheticGlobal::MemoryBase => (mutable, 0),
-            SyntheticGlobal::TableBase => (mutable, opts.module.table_base),
-            // Set at startup with shared memory and for PIC TLS.
-            SyntheticGlobal::TlsBase => (mutable, if opts.shared_memory() || startup_tls_base { 0 } else { tls_base }),
-            SyntheticGlobal::TlsSize => (false, tls_size),
-            // As in wasm-ld, a TLS segment sets it even when it is empty.
-            SyntheticGlobal::TlsAlign => (false, tls_alignment.map_or(0, |log2| 1u64 << log2)),
-        };
-        let mut init = Vec::new();
-        Pointer::checked(value, memory64)?.expression(&mut init);
-        globals.push((u32::from(pointer_type) | (u32::from(mutable) << 8), init));
-    }
-    for &(oi, gi) in live_globals {
-        let source = patcher.global(oi, gi);
-        let chunk = source.chunk();
-        let patched = source.patch(code_offsets)?;
-        let relocated: HashSet<_> = objects[oi].relocs(chunk).iter().map(|rel| rel.offset).collect();
-        let mut operands = Vec::new();
-        for reference in &objects[oi].global_refs[gi] {
-            if relocated.contains(&reference.start) {
-                continue;
-            }
-            let signed = reference.kind == 6;
-            let index = if signed {
-                *source.type_map().get(reference.index as usize).context("invalid initializer type index")?
-            } else {
-                let si = objects[oi].initializer_symbol(reference)?;
-                let target = resolve((oi, si));
-                let value = if objects[target.0].symbols[target.1].kind == 0 {
-                    patcher.function_value(target).context("missing initializer function")?
-                } else {
-                    values[&target]
-                };
-                value.try_into()?
-            };
-            operands.push(sections::Operand { start: reference.start, end: reference.end, signed, index });
-        }
-        let mut init = Vec::new();
-        sections::initializer(&mut init, &patched, operands.into_iter());
-        globals.push((bald_wasm_value_types::remap_value(objects[oi].global_types[gi], source.type_map())?, init));
-    }
-    let mut got_rows: Vec<_> = got.iter().filter(|(r, _)| !dynamic_got.contains_key(r)).collect();
-    // Undefined references to one symbol share an entry.
-    got_rows.sort_unstable_by_key(|&(r, index)| (index, r));
-    got_rows.dedup_by_key(|(_, index)| **index);
-    for (&r, _) in got_rows {
-        let value = values[&r];
-        let function = objects[r.0].symbols[r.1].kind == 0;
-        // As in wasm-ld, a stub function's null address is a constant.
-        let stub = function && patcher.is_stub(value);
-        let value = if function { patcher.direct_function(r, value)?.absolute() } else { value };
-        let mut init = Vec::new();
-        Pointer::checked(value, memory64)?.expression(&mut init);
-        let tls = opts.shared_memory() && objects[r.0].symbols[r.1].flags & 0x100 != 0;
-        globals.push((u32::from(pointer_type) | (u32::from((opts.pic() && !stub) || tls) << 8), init));
-    }
-    // As in wasm-ld, exports follow its symbol table's order, which also
-    // numbers the globals that export data addresses.
-    let ctors = "__wasm_call_ctors";
-    let asked = opts.export_all
-        || opts.module.entry.as_deref() == Some(ctors)
-        || (opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == ctors);
-    let ordered_exports = exports.len()
-        + export_rows.iter().filter(|(_, kind, _)| *kind != 2).count()
-        + runtime_exports.len()
-        + usize::from(want_ctors && asked)
-        + usize::from(function_layout.data_relocs_id.is_some())
-        + usize::from(opts.export_all && (function_layout.global_relocs_id.is_some() || init_memory_id.is_some()));
-    let symbol_name = |r: Ref| bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name);
-    let mut names = exports.values().map(|&r| symbol_name(r)).chain(runtime_exports.iter().map(|export| export.name()));
-    let names: Option<&mut dyn Iterator<Item = &str>> = if ordered_exports > 1 { Some(&mut names) } else { None };
-    let mut order = export_order::ExportOrder::new(opts, objects, active, names);
-    if exports.iter().any(|(name, &(oi, _))| {
-        objects[oi].name == "<linker-defined symbols>" && (name.starts_with("__start_") || name.starts_with("__stop_"))
-    }) {
-        order.section_order(data.iter().map(|&(oi, di)| objects[oi].data_names[di]));
-    }
-    let symbol_rank = |r: Ref| order.rank(symbol_name(r));
-    let mut exports: Vec<_> = exports.into_iter().map(|(name, r)| (symbol_rank(r), (name, r))).collect();
-    exports.sort_by_key(|&(rank, _)| rank);
-    let export_ranks: hashbrown::HashMap<String, _> =
-        (exports.iter()).map(|(rank, (name, _))| (name.clone(), *rank)).collect();
-    let exports: Vec<_> = exports.into_iter().map(|(_, export)| export).collect();
-    let addresses = exports::Addresses { imported: global_imports.len() as u32, pointer_type, memory64, tls_base };
-    let emit_export =
-        |(name, r): (String, Ref), globals: &mut Vec<exports::Global>, rows: &mut Vec<exports::Row>| -> Result<()> {
-            let s = &objects[r.0].symbols[r.1];
-            let value = *values.get(&r).context("missing export value")?;
-            let wrapper = wrapper_ids.get(&r).copied();
-            let symbol = exports::Exported { kind: s.kind, tls: s.flags & 0x100 != 0, value, wrapper };
-            exports::symbol(name, symbol, addresses, globals, rows)
-        };
-    if opts.export_all
-        && let Some(bald_wasm_memory_types::Initialization::Shared { flag: init_flag }) =
-            function_layout.initializer.map(|init| init.action)
-    {
-        let flag = "__wasm_init_memory_flag";
-        ensure!(
-            !export_ranks.contains_key(flag) && opts.memory_interface.export() != Some(flag),
-            "conflicting export name: {flag}"
-        );
-        // The flag is made by memory layout before section bounds. Both
-        // export order and the globals carrying their addresses follow it.
-        let rank = order.rank(flag);
-        let before = exports.partition_point(|(name, _)| export_ranks[name] < rank);
-        let mut exports = exports.into_iter();
-        for export in exports.by_ref().take(before) {
-            emit_export(export, &mut globals, &mut export_rows)?;
-        }
-        let id = addresses.constant(&mut globals, init_flag)?;
-        export_rows.push((flag.into(), 3, id));
-        for export in exports {
-            emit_export(export, &mut globals, &mut export_rows)?;
-        }
-    } else {
-        for export in exports {
-            emit_export(export, &mut globals, &mut export_rows)?;
-        }
-    }
-    let synthetic_export = |rows: &mut Vec<(String, u8, u32)>, name: &str, kind, index| -> Result<()> {
-        ensure!(
-            !export_ranks.contains_key(name) && opts.memory_interface.export() != Some(name),
-            "conflicting export name: {name}"
-        );
-        rows.push((name.into(), kind, index));
-        Ok(())
-    };
-    if let Some(id) = function_layout.data_relocs_id {
-        synthetic_export(&mut export_rows, "__wasm_apply_data_relocs", 0, id)?;
-    }
-    // wasm-ld's synthetic functions are exported by --export-all.
-    if let Some(id) = function_layout.global_relocs_id.filter(|_| opts.export_all) {
-        synthetic_export(&mut export_rows, "__wasm_apply_global_relocs", 0, id)?;
-    }
-    if let Some(id) = function_layout.start_id.filter(|_| opts.export_all) {
-        synthetic_export(&mut export_rows, "__wasm_start", 0, id)?;
-    }
-    if let Some(id) = init_memory_id.filter(|_| opts.export_all) {
-        synthetic_export(&mut export_rows, "__wasm_init_memory", 0, id)?;
-    }
+    let symbol = exports.get(exports::TABLE).copied();
+    exports::table(input.tables.indirect.filter(|_| export_table), memory, symbol, patcher, &mut rows)?;
     // As in wasm-ld, output exports its constructors only when asked: as
     // the entry (a shared library's default), or by name. Code calling
     // __wasm_call_ctors (a reactor's _initialize) does not export it.
-    if let Some(ctors_id) = function_layout.ctors_id.filter(|_| want_ctors && asked) {
-        ensure!(opts.memory_interface.export() != Some(ctors), "conflicting export name: {ctors}");
-        if !export_rows.iter().any(|(n, _, _)| n == ctors) {
-            export_rows.push(("__wasm_call_ctors".into(), 0, ctors_id));
-        }
-    }
-    for export in runtime_exports {
-        let name = export.name();
-        let (kind, index) = match export {
-            RuntimeExport::InitTls => {
-                (0, function_layout.tls_id.context("__wasm_init_tls is exported but not defined")?)
-            }
-            RuntimeExport::IndirectTable => {
-                // The layout has reported an explicit export of no table.
-                let Some(table) = tables.indirect.filter(|_| !export_table) else { continue };
-                (1, table)
-            }
-            RuntimeExport::Global(global) => {
-                let id = *synthetic_global_ids.get(&global).context("missing synthetic global export")?;
-                // Like wasm-ld, --export-all and --export-dynamic leave out the
-                // mutable globals the linker makes (the stack pointer, the
-                // shared-memory TLS base) unless the inputs allow mutable globals.
-                if globals[id as usize].0 & 0x100 != 0
-                    && !features.contains("mutable-globals")
-                    && !(opts.exports.iter().chain(&opts.export_if_defined)).any(|n| n == name)
-                {
-                    continue;
-                }
-                (3, global_imports.len() as u32 + id)
-            }
-        };
-        export_rows.push((name.into(), kind, index));
-    }
-    // As in wasm-ld, a mutable global crosses the module boundary only
-    // with the mutable-globals feature. GOT entries are the loader's ABI.
-    if opts.diagnostics.check_features && !features.contains("mutable-globals") {
-        for import in global_imports {
-            ensure!(
-                import.ty & 0x100 == 0 || bald_wasm_got_module::GotModule::of(import.module).is_some(),
-                "mutable global imported but 'mutable-globals' feature not present in inputs: `{}`. \
-                 Use --no-check-features to suppress.",
-                import.name
-            );
-        }
-        for (n, _, index) in export_rows.iter().filter(|(_, kind, _)| *kind == 3) {
-            let index = *index as usize;
-            let ty = match global_imports.get(index) {
-                Some(import) => import.ty,
-                None => globals[index - global_imports.len()].0,
-            };
-            ensure!(
-                ty & 0x100 == 0,
-                "mutable global exported but 'mutable-globals' feature not present in inputs: `{n}`. \
-                 Use --no-check-features to suppress."
-            );
-        }
-    }
-    let output_global_count = global_imports.len() + globals.len();
+    let asked = input.want_ctors && asks_for_constructors(opts);
+    // As in wasm-ld, exports follow its symbol table's order, which also
+    // numbers the globals that export data addresses.
+    let ordered_exports = exports.len()
+        + rows.iter().filter(|(_, kind, _)| *kind != 2).count()
+        + runtime_exports.len()
+        + usize::from(asked)
+        + own_functions(layout, opts.export_all);
+    let order = ExportOrder::of_exports(patcher, &exports, &runtime_exports, ordered_exports > 1, input.data);
+    let exports = in_order(exports, &order, objects);
+    let export_ranks: hashbrown::HashMap<String, _> =
+        exports.iter().map(|(rank, (name, _))| (name.clone(), *rank)).collect();
+    let taken = |name: &str| export_ranks.contains_key(name) || memory == Some(name);
+    let symbols = exports::Symbols { objects, values: patcher.values, wrapper_ids: input.wrapper_ids, addresses };
+    let flag = initialization_flag(layout).filter(|_| opts.export_all);
+    ensure!(flag.is_none() || !taken(exports::FLAG), "conflicting export name: {}", exports::FLAG);
+    // The flag is made by memory layout before section bounds. Both
+    // export order and the globals carrying their addresses follow it.
+    let flag = flag.map(|address| {
+        let rank = order.rank(exports::FLAG);
+        (exports.partition_point(|&(other, _)| other < rank), address)
+    });
+    let exports: Vec<_> = exports.into_iter().map(|(_, export)| export).collect();
+    symbols.export(exports, flag, globals, &mut rows)?;
+    exports::functions(layout, opts.export_all, &taken, &mut rows)?;
+    exports::constructors(layout.ctors_id.filter(|_| asked), memory, &mut rows)?;
+    let runtime = exports::Runtime {
+        opts,
+        init_tls: layout.tls_id,
+        table: input.tables.indirect.filter(|_| !export_table),
+        global_ids: input.synthetic_global_ids,
+        imported: addresses.imported,
+        mutable_globals: input.features.contains("mutable-globals"),
+    };
+    runtime.export(runtime_exports, globals, &mut rows)?;
+    sort(&mut rows, &export_ranks, &order, input.wrapper_ids);
+    Ok(rows)
+}
+
+fn write_globals(globals: &[exports::Global], output: &mut Vec<u8>, p: &mut Vec<u8>) {
     if !globals.is_empty() {
         p.clear();
         sections::globals(p, globals.len() as u32, globals.iter().map(|(ty, init)| (*ty, init.as_slice())));
         section(output, 6, p);
     }
+}
+
+fn write_exports(export_rows: &[exports::Row], output: &mut Vec<u8>, p: &mut Vec<u8>) {
+    // As in wasm-ld, a module that exports nothing has no export section.
+    if !export_rows.is_empty() {
+        p.clear();
+        let rows = export_rows.iter().map(|(name, kind, index)| (name.as_str(), *kind, *index));
+        sections::exports(p, export_rows.len() as u32, rows);
+        section(output, 7, p);
+    }
+}
+
+/// The start function runs whichever of them exist.
+fn write_start(layout: &FinalFunctions, output: &mut Vec<u8>, p: &mut Vec<u8>) {
+    if let Some(start) = layout.start_id.or(layout.init_memory_id()).or(layout.global_relocs_id) {
+        p.clear();
+        uint(p, start);
+        section(output, 8, p);
+    }
+}
+
+/// How many functions of the linker's own are exported, as far as an order needs to know.
+fn own_functions(layout: &FinalFunctions, all: bool) -> usize {
+    usize::from(layout.data_relocs_id.is_some())
+        + usize::from(all && (layout.global_relocs_id.is_some() || layout.init_memory_id().is_some()))
+}
+
+fn asks_for_constructors(opts: &bald_wasm_options::Options) -> bool {
+    opts.export_all || entry(opts, exports::CTORS) || requested(opts, exports::CTORS)
+}
+
+/// Put exports in the order of wasm-ld.
+fn sort(
+    export_rows: &mut [exports::Row],
+    export_ranks: &hashbrown::HashMap<String, Rank>,
+    order: &ExportOrder<'_, '_>,
+    wrapper_ids: &hashbrown::HashMap<Ref, u32>,
+) {
     let export_rank = |(name, kind, _): &(String, u8, u32)| {
         if *kind == 2 { (0, 0, 0) } else { export_ranks.get(name).copied().unwrap_or_else(|| order.rank(name)) }
     };
@@ -329,74 +215,48 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
             (wrapped, export_rank(row))
         });
     }
-    // Explicit exports and the entry retain unused ABI definitions. Automatic
-    // export-all/dynamic rows publish their values without making them used.
-    let abi_exports = if opts.emit_relocs {
-        export_rows
-            .iter()
-            .filter_map(|(name, _, _)| Some((name, bald_wasm_options::AbiSymbol::of(name, opts)?)))
-            // An export list can name every symbol: search it for these few only.
-            .filter(|(name, _)| {
-                opts.module.entry.as_deref() == Some(name.as_str())
-                    || opts.exports.iter().chain(&opts.export_if_defined).any(|requested| requested == *name)
-            })
-            .fold(0, |mask, (_, abi)| mask | abi.bit())
-    } else {
-        0
-    };
-    // As in wasm-ld, a module that exports nothing has no export section.
-    if !export_rows.is_empty() {
-        p.clear();
-        let rows = export_rows.iter().map(|(name, kind, index)| (name.as_str(), *kind, *index));
-        sections::exports(p, export_rows.len() as u32, rows);
-        section(output, 7, p);
+}
+
+/// The exported symbols in the order of their ranks.
+fn in_order(
+    exports: BTreeMap<String, Ref>,
+    order: &ExportOrder<'_, '_>,
+    objects: &[Object<'_>],
+) -> Vec<(Rank, (String, Ref))> {
+    let mut ranked = Vec::with_capacity(exports.len());
+    for (name, r) in exports {
+        ranked.push((order.symbol_rank(objects, r), (name, r)));
     }
-    // The start function runs whichever of them exist.
-    let start = function_layout.start_id.or(init_memory_id).or(function_layout.global_relocs_id);
-    if let Some(start) = start {
-        p.clear();
-        uint(p, start);
-        section(output, 8, p);
+    ranked.sort_by_key(|&(rank, _)| rank);
+    ranked
+}
+
+/// The address of the flag that threads use to initialize memory once.
+fn initialization_flag(layout: &FinalFunctions) -> Option<u64> {
+    match layout.initializer?.action {
+        Initialization::Shared { flag } => Some(flag),
+        Initialization::Cooperative { .. } | Initialization::ImportedBss => None,
     }
-    let declare_functions = objects.iter().enumerate().any(|(i, o)| active[i] && o.declares_functions());
-    if !table_functions.is_empty() || declare_functions || !passive_elements.is_empty() {
-        p.clear();
-        uint(p, passive_elements.len() as u32 + u32::from(!table_functions.is_empty()) + u32::from(declare_functions));
-        for &(oi, _, element) in passive_elements {
-            element.write(p, &type_maps[oi], |si| {
-                Ok(u32::try_from(
-                    patcher
-                        .function_value(resolve((oi, si as usize)))
-                        .context("passive element references a discarded symbol")?,
-                )?)
-            })?;
-        }
-        if !table_functions.is_empty() {
-            let index = tables.indirect.unwrap();
-            let mut offset = Vec::new();
-            if opts.pic() {
-                let table_base32 = global_imports.iter().position(|i| i.name == "__table_base32");
-                sections::global_value(
-                    &mut offset,
-                    if memory64 && !table64 {
-                        table_base32.context("wasm64 table32 PIC element segment requires __table_base32")? as u32
-                    } else {
-                        global_imports
-                            .iter()
-                            .position(|i| i.module == "env" && i.name == "__table_base")
-                            .context("PIC element segment requires __table_base")? as u32
-                    },
-                );
-            } else {
-                Pointer::checked(opts.module.table_base, table64)?.expression(&mut offset);
-            }
-            let functions = table_functions.into_iter().map(u32::try_from).collect::<Result<Vec<_>, _>>()?;
-            sections::table_functions(p, index, &offset, functions.len() as u32, functions.into_iter());
-        }
-        if declare_functions {
-            sections::declared_functions(p, imports.len() as u32 + function_layout.function_count);
-        }
-        section(output, 9, p);
+}
+
+fn entry(opts: &bald_wasm_options::Options, name: &str) -> bool {
+    opts.module.entry.as_ref().is_some_and(|entry| entry == name)
+}
+
+/// Whether an option names this symbol for export.
+fn requested(opts: &bald_wasm_options::Options, name: &str) -> bool {
+    opts.exports.iter().any(|n| n == name) || opts.export_if_defined.iter().any(|n| n == name)
+}
+
+/// The names that the module's ABI gives a meaning, among the exports that were asked for.
+fn abi(opts: &bald_wasm_options::Options, export_rows: &[exports::Row]) -> u8 {
+    if !opts.emit_relocs {
+        return 0;
     }
-    Ok((output_global_count, abi_exports))
+    export_rows
+        .iter()
+        .filter_map(|(name, _, _)| Some((name, bald_wasm_options::AbiSymbol::of(name, opts)?)))
+        // An export list can name every symbol: search it for these few only.
+        .filter(|(name, _)| entry(opts, name) || requested(opts, name))
+        .fold(0, |mask, (_, abi)| mask | abi.bit())
 }
