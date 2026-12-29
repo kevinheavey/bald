@@ -259,7 +259,7 @@ def Spells (s : State) (a : Nat) (cs : List Std.U16) : Prop :=
 theorem Spells.grow {T : Tag → Prop} {s s' : State} {a : Nat} {cs : List Std.U16} (h : Spells s a cs) (g : Grows T s s') : Spells s' a cs := by
   obtain ⟨p,a,b,c,d⟩ := h; exact ⟨p,a,b.grow g,c.grow g,d.grow g⟩
 
-private theorem extended {out out' : alloc.vec.Vec Std.U8} {x : Slice Std.U8} (h : alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out x = ok out') :
+theorem extended {out out' : alloc.vec.Vec Std.U8} {x : Slice Std.U8} (h : alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out x = ok out') :
     out'.val = out.val ++ x.val := by
   by_cases room : out.val.length+x.val.length ≤ Std.Usize.max
   · obtain ⟨w,run,are⟩ := PeBytes.extend out x room
