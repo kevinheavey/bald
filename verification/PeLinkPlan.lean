@@ -66,10 +66,10 @@ def families : List String :=
   [".text",".data",".rdata",".bss",".xdata",".pdata",".ctors",".dtors",".tls",".CRT"]
 
 /-- The text after `$` only orders sections. MinGW compilers also put more
-text after another dot. -/
+text after another dot. GNU ld takes a `.tls.NAME` for a section of its own. -/
 def ownName (j : Job) (name : String) : String :=
   let first := (name.splitOn "$").headD name
-  if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".")).getD first else first
+  if j.style == .gnu then (families.find? fun f => first.startsWith (f ++ ".") && !(j.bfd && f == ".tls")).getD first else first
 
 /-- The name after `/merge`. One can be merged into another that is itself merged. -/
 def outputName (j : Job) (name : String) : String :=

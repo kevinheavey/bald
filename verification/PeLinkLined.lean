@@ -74,7 +74,7 @@ theorem Link.belongs {l : Link} {kept : Thing → Bool} : ∀ t ∈ (l.tablesOf 
 
 /-- **The parts in the image, in the order in which Bald places them.** `rows` has their addresses. -/
 structure Rows (x : Selected) (l : Link) (y : Laid) (kept : Thing → Bool) (rows : List (Member × Nat)) : Prop where
-  known : ∀ p ∈ rows, Stands x l y.assigned (.part p.1.file p.1.number) p.2
+  known : ∀ p ∈ rows, l.section? p.1.file p.1.number = some p.1.section_ ∧ Stands x l y.assigned (.part p.1.file p.1.number) p.2
   all : ∀ f o n s, l.object? f = some o → o.sections[n]? = some s → kept (.part f n) = true → ∃ p ∈ rows, p.1.file = f ∧ p.1.number = n ∧ p.1.section_ = s
   /-- By name, and those of one name by file. -/
   sorted : rows.Pairwise fun p q => ∀ name, tableName l.options.job p.1.section_.name = name → tableName l.options.job q.1.section_.name = name → l.before name p.1 q.1 = true

@@ -80,11 +80,14 @@ def putName (st : Search) (name : String) (a : Nat) : Search :=
   | .ok (.place t offset) => put l x st t ((a : Int)-offset) name offset
   | _ => st
 
-/-- Where thread-local data starts. Without a directory for it, only its section says so. -/
-def locals : Option Nat := x.view.tls.map (·.start) <|> (x.view.regions.find? (·.name == ".tls")).map (·.address)
+/-- Where offsets into thread-local data in the section `name` count from. Without a directory for it, only its section says so. GNU ld has `.tls.NAME`
+in a section of its own. -/
+def locals (name : String) : Option Nat :=
+  let region := (x.view.regions.find? (·.name == ownName l.options.job name)).map (·.address)
+  if ownName l.options.job name == ".tls" then x.view.tls.map (·.start) <|> region else region
 
 /-- S + A as a field gives it. Fields of ARM64 can need another one for that. -/
-def solve (a : Nat) (fields : List (Fixup × Reloc.Rule)) (old : Fixup × Reloc.Rule → Int) (q : Fixup × Reloc.Rule) : Option Int := do
+def solve (start : Option Nat) (a : Nat) (fields : List (Fixup × Reloc.Rule)) (old : Fixup × Reloc.Rule → Int) (q : Fixup × Reloc.Rule) : Option Int := do
   let p := a+q.1.offset
   let w ← x.number? p q.2.field.width
   let v := q.2.field.read w
@@ -103,11 +106,11 @@ def solve (a : Nat) (fields : List (Fixup × Reloc.Rule)) (old : Fixup × Reloc.
     let u ← x.number? (a+low.1.offset) 4
     some (((p : Int)/4096+v)*4096+low.2.field.read u)
   -- Programs only need the offsets of thread-local storage.
-  | .sectionOffset => (locals x).map fun a => a+whole
+  | .sectionOffset => start.map fun a => a+whole
   | .sectionLow =>
     let high ← fields.find? fun r => r.2.formula = .sectionHigh && r.1.target == q.1.target
     let u ← x.number? (a+high.1.offset) 4
-    (locals x).map fun a => a+high.2.field.read u*4096+v
+    start.map fun a => a+high.2.field.read u*4096+v
   | _ => none
 
 /-- Follow the fields of a part. -/
@@ -124,10 +127,11 @@ def fields (st : Search) (f n : Nat) : Search := Id.run do
   for q in rules do
     -- The linker fills these in for itself. `Handled` says what is on the list.
     if l.lists f q.1 then continue
-    if [.sectionOffset,.sectionLow].contains q.2.formula && !(match l.referent f q.1.target with
-      | .ok (.place (.part g m) _) => (l.section? g m).any (·.name.startsWith ".tls")
-      | _ => false) then continue
-    let some to := solve x a rules old q | continue
+    let name : Option String := match l.referent f q.1.target with
+      | .ok (.place (.part g m) _) => ((l.section? g m).map (·.name)).filter (·.startsWith ".tls")
+      | _ => none
+    if [.sectionOffset,.sectionLow].contains q.2.formula && name.isNone then continue
+    let some to := solve x (name.bind (locals l x)) a rules old q | continue
     let to := to-old q
     let source := s!"{describe l (.part f n)}+{q.1.offset}"
     match l.referent f q.1.target with

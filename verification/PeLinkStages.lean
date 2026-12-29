@@ -49,7 +49,7 @@ def Link.Near (l : Link) (space : Bool) (a : Nat) : List (Member × Nat) → Pro
 
 /-- The addresses of a table are in order and next to each other. -/
 structure Link.Ranked (l : Link) (im : Image) (name : String) (ms : List Member) (places : List (Member × Nat)) : Prop where
-  known : ∀ p ∈ places, im.at (.part p.1.file p.1.number) = some p.2
+  known : ∀ p ∈ places, l.section? p.1.file p.1.number = some p.1.section_ ∧ im.at (.part p.1.file p.1.number) = some p.2
   all : ∀ m ∈ ms, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number ∧ im.at (.part m.file m.number) = some p.2
   ordered : (places.map (·.1)).Pairwise fun p q => l.before name p q = true
   near : match places with
@@ -113,8 +113,8 @@ structure Excepted (l : Link) (x : Output) (im : Image) : Prop where
 /-- **Tables of the C runtime.** Lists of functions, the thread-local template and the load configuration. -/
 structure Tabled (l : Link) (x : Output) (im : Image) : Prop where
   listed : ∀ t ∈ (l.tables im).toList, (∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true) → ∃ places, l.Listed x im t.1 t.2 places
-  /-- Unless no loaded file has the directory for it. Then the program can't use such data. -/
-  threaded : l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p
+  /-- Unless no loaded file has the directory for it, or that leaves out the data (`Link.within`). Then the program can't use them. -/
+  threaded : l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.within ((l.tables im).getD ".tls" []) p.1 = true → l.Threaded x p
   threads : l.Directed x im 9 l.threads
   config : l.Directed x im 10 l.config ∨ l.unconfigured = true ∧ (x.view.directory 10).1 = 0
 
