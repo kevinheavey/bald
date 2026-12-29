@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import tempfile
 
+from driver_pe_projection import place
 from proof_mir import ROOT, check, emit_mir
 
 
@@ -51,8 +52,7 @@ def equality(driver):
 
 
 STATE = "bald_args_state.ParseState (σ := σ)"
-LLD_LINK_SLOT = 105
-LLD_LINK_READ = f"_8 = copy ((_2.9: bald_args_pe::PeArgs).{LLD_LINK_SLOT}: bool)"
+LLD_LINK_READ = "_8 = copy " + place(2, "lld_link")
 PE = "bald_args_pe.PeArgs (σ := σ) → Bool"
 DYNAMIC = "bald_args_elf.DynamicArgs (σ := σ)"
 ENV = f"""(trace : Unit → Result Bool)
@@ -80,8 +80,6 @@ def layouts():
     for crate, ty, slots in [
         ("args-state", "ParseState", {2: "common", 7: "macho", 9: "pe"}),
         ("args-state", "CommonState", {8: "print_version"}),
-        ("args-pe", "PeArgs", {15: "msvc_cache_disabled", 104: "no_default_libraries",
-                              LLD_LINK_SLOT: "lld_link", 106: "native_msvc"}),
         ("args-macho", "MachoArgs", {77: "ld64_syntax", 98: "print_dylib_search", 99: "print_search_dirs"}),
         ("args-common", "CommonArgs", {5: "version_banner"}),
         ("args-types", "Args", {2: "common", 3: "elf", 4: "macho"}),
@@ -364,9 +362,11 @@ def verify(mir, driver):
         ("ParserDriver::lld_semantics(copy _34)", "ParserDriver::elf_lld_syntax(copy _34)"),
         ("_20 = ParserDriver::is_pe(copy _3)", "_20 = ParserDriver::lld_semantics(copy _3)"),
         (LLD_LINK_READ, "_8 = const false"),
-        # Reject the cache flag, stale slots and both neighboring Boolean fields.
-        *((LLD_LINK_READ, f"_8 = copy ((_2.9: bald_args_pe::PeArgs).{slot}: bool)")
-          for slot in (15, 102, 103, 104, 106)),
+        # Boolean alternatives and the actual optional flags at old slots.
+        *((LLD_LINK_READ, "_8 = copy " + place(2, name))
+          for name in ("msvc_bc26", "msvc_cache_disabled", "excluded_modules", "leading_underscore",
+                       "large_address_aware", "no_default_libraries", "native_msvc")),
+        (LLD_LINK_READ, "_8 = copy " + place(3, "lld_link")),
         ("incremental: copy _4, rejected: copy _5", "incremental: copy _4, rejected: const None"),
         ("move _28, copy _17, copy _15", "move _28, copy _17, copy _16"),
         ("_397 = move _15", "_397 = move _421"),

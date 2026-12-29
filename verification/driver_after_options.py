@@ -10,15 +10,17 @@ import re
 import subprocess
 from pathlib import Path
 
+from driver_pe_projection import place
 from proof_mir import ROOT, check, emit_mir
 
 PACKAGES = "args args-native args-state native-argv args-brackets args-gnu-defaults args-spelling".split()
 ENTRY = "parse_with_diagnostics_inner"
 MODULE = "DriverAfterOptionsMir"
-PE_CACHE = "((_124.9: bald_args_pe::PeArgs).15: bool)"
-PE_POLICY = "((_124.9: bald_args_pe::PeArgs).104: bool)"
-PE_LLD = "((_124.9: bald_args_pe::PeArgs).105: bool)"
-PINS = ("c375c9da224a40df13338765c4426e5106c6b5ac8cfc9db5a36f732118417022",
+PE_CACHE = place(124, "msvc_cache_disabled")
+PE_POLICY = place(124, "no_default_libraries")
+PE_LLD = place(124, "lld_link")
+PE_MACHINE = place(124, "machine")
+PINS = ("c4d08a47aa3edc45dc48daea41a1647a5a6e69a9e6a2748059acf56912e4d05d",
         "75ab50c2c5b183081cc2898962774bc4e84aae4ee2c806f5a90a4b6e909999e5")
 
 
@@ -35,7 +37,6 @@ def layout():
         "CommonState": {8: "print_version", 9: "deferred_print", 16: "information"},
         "ElfLayoutState": {0: "args", 5: "named_address_error", 6: "short_address_errors"},
         "OptimizationState": {0: "args", 3: "emulation_error"},
-        "PeArgs": {15: "msvc_cache_disabled", 27: "machine", 104: "no_default_libraries", 105: "lld_link"},
         "LayoutArgs": {36: "control"}, "OptimizationArgs": {22: "emulation"},
         "MachoArgs": {77: "ld64_syntax"}, "LayoutControl": {18: "dot_addresses"},
         "LldBrackets": {3: "lib_error"}, "InputGroups": {0: "grouping", 2: "lld"},
@@ -82,6 +83,14 @@ def extract(files):
     # parse_options to finish_options. Include off-path edges for drift.
     selected = [0, *range(7, 16), 21, 35, *range(59, 195), *range(773, 780)]
     control = [link, *(f"{i} {bb[i]}" for i in selected)]
+    # Hash field identities instead of declaration indices. Require every
+    # typed place before substitution, preserving the local, type and all
+    # uses (including both machine operands) in the pinned control flow.
+    for operand, name, count in [(PE_LLD, "lld_link", 1), (PE_MACHINE, "machine", 2),
+                                 (PE_POLICY, "no_default_libraries", 2)]:
+        check(sum(row.count(operand) for row in control) == count, name)
+        named = re.sub(r"(?<=PeArgs\))\.\d+:", "." + name + ":", operand)
+        control = [row.replace(operand, named) for row in control]
     aux = [function(args, closure(ENTRY, i)) for i in (0, 4, 5, 6)]
     aux.append(function(args, closure(closure(ENTRY, 6), 0)))
     impl = r"<impl at [^\n]+>::"
@@ -244,7 +253,12 @@ def controls(files):
         ("args-spelling", 'copy _2, const "-ld.bfd"', 'copy _2, const "ld.bfd"'),
         ("args", "_2 = CollectGcc;", "_2 = LdEmulation;"),
         ("args-brackets", "_0 = LldBrackets::lib_error", "_0 = LldBrackets::error"),
-        ("args", PE_LLD, PE_POLICY),
+        *(("args", f"_199 = copy {PE_LLD}", f"_199 = copy {wrong}")
+          for wrong in (PE_POLICY, PE_CACHE, place(124, "native_msvc"), place(124, "msvc_bc26"))),
+        ("args", f"_234 = &{PE_MACHINE}", "_234 = &" + place(124, "large_address_aware")),
+        ("args", f"{PE_MACHINE} = move _241", f"{PE_MACHINE} = move _240"),
+        ("args", f"{PE_POLICY} = BitOr", place(124, "large_address_aware") + " = BitOr"),
+        ("args", f"BitOr(copy {PE_POLICY}", f"BitOr(copy {PE_LLD}"),
         ("args", f"{PE_POLICY} = BitOr", f"{PE_LLD} = BitOr"),
         ("args", f"{PE_POLICY} = BitOr", f"{PE_CACHE} = BitOr"),
         ("args", f"BitOr(copy {PE_POLICY}", f"BitOr(copy {PE_CACHE}"),
