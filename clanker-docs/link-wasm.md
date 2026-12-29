@@ -2,7 +2,8 @@
 
 This linker takes the arguments of `wasm-ld` and links C, C++ and Rust programs
 for wasm32 and wasm64, with or without threads, including shared libraries and position-independent programs. It checks every file it writes, and a proof says what
-[a file that passes](#what-a-successful-link-means) guarantees. It is built from the parts of the
+[a file that passes](#what-a-successful-link-means) guarantees. [The claim](wasm-link-claim.md) says the same of any
+linker, for proofs about Bald. This one is built from the parts of the
 [WebAssembly streams](lean-linker-roadmap.md#webassembly-streams-20-to-25).
 
 ```sh
@@ -21,6 +22,7 @@ clang --target=wasm32 -nostdlib -fuse-ld=PATH/WasmLinkMain ...
 | `WasmLinkWrite` | The module, with relocated fields filled in |
 | `WasmLinkCustoms` | Custom sections: those of the inputs joined and relocated, then names, tools, features and the build ID |
 | `WasmLinkFinish` | The whole link, the check of its result and the theorem |
+| [`WasmLinkClaim`, `WasmLinkStages`](wasm-link-claim.md) | What a correct linker is, proved of this one, and its division into stages |
 | `WasmLinkCombine`, `WasmLinkCombineWrite` | [`-r`](#object-files-from--r): its meaning and check, then the link itself |
 | `WasmLinkObject` | Writing an object file: symbols, relocations and the rest of `linking` |
 | `WasmLinkMain` | The command, with the same form of messages as `wasm-ld` |
@@ -60,7 +62,7 @@ only a hint to the checker. `Sound` says:
 - `Valid`: the file decodes, and an engine accepts it.
 - `Preserves`: code, data, exports and imports are [what the inputs say](wasm-link-meaning.md).
 - `Starts`: all data and table entries are copied to places that exist, and only
-  imports that something asked for are left. The stack and heap fit in memory, whose size and limit
+  imports that something in the module uses are left. The stack and heap fit in memory, whose size and limit
   are those of the options. For a module that a loader places, `dylink.0` asks for that much room,
   and lists the libraries it needs and the imports that may be missing (`Described`).
   With `--shared-memory`, [one thread fills memory](wasm-link-meaning.md#start-up-and-threads).

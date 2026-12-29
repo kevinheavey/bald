@@ -166,10 +166,22 @@ def copyrights(tree, ports):
         about = licences.about(tree, port)
         about["problems"] += licences.fetch_sources(about["sources"], ROOT/"sources").values()
         text, problems = licences.copyright_text(tree, port, ROOT/"sources")
+        problems = about["problems"]+problems
         if not text:
             raise SystemExit(f"{port} has no copyright text: {problems}")
         found[port] = {**about, "copyright": text}
     return found
+
+
+def without_text(tree, port):
+    """Why no copyright text of a port can be published, if there is none. A failed download is an error: it may work the next time."""
+    failed = licences.fetch_sources(licences.about(tree, port)["sources"], ROOT/"sources")
+    text, problems = licences.copyright_text(tree, port, ROOT/"sources")
+    if (text or "").strip():
+        return None
+    if failed:
+        raise SystemExit(f"{port} has no copyright text: {[*failed.values(), *problems]}")
+    return f"the portfile's copyright text cannot be read ({'; '.join(dict.fromkeys(problems))})"
 
 
 def store_files(wanted):
@@ -205,8 +217,8 @@ def kind_of(path):
     return next((kind for start, kind in KINDS.items() if head.startswith(start)), "text" if b"\0" not in head else None)
 
 
-def open_port(tree, port, capture):
-    """What `licences.about` says of a port, and why its files must stay out, if they must."""
+def open_port(tree, port, capture, texts=False):
+    """What `licences.about` says of a port, and why its files must stay out, if they must. With `texts` they need a copyright text, too."""
     about = licences.about(tree, port)
     if not licences.licence_is_free(about["license"]):
         return about, about["license"] or "none named"
@@ -214,14 +226,14 @@ def open_port(tree, port, capture):
         text = capture/"copyright"/port
         if not text.exists() or not licences.reviewed(port, about["version"], text.read_bytes()):
             return about, "none named, and the installed copyright file is not the one in licences.toml"
-    return about, None
+    return about, without_text(tree, port) if texts else None
 
 
-def chosen(tree, triplets=()):
+def chosen(tree, triplets=(), texts=False):
     """The units that may be published, by triplet and port, the captured file for each hash, and rows for what is left out."""
     (machines, theirs, _), (best, tests) = microsoft(), captured()
     left_out, kept, wanted = [("triplet", "port", "links", "reason")], {}, {}
-    port_in = lru_cache(None)(lambda port, capture: open_port(tree, port, capture))
+    port_in = lru_cache(None)(lambda port, capture: open_port(tree, port, capture, texts))
     ports_of = lru_cache(None)(lambda path: licences.built_from(path.read_bytes()))
     for (triplet, port), count in sorted(tests.items()):
         left_out.append((triplet, port, count, "links nothing but CMake's test of the compiler"))
@@ -302,7 +314,7 @@ def publish(place):
     """Write the dataset with all captures here to a directory. Packs of the revision before stay as they are and need not be there."""
     old, sums = CORPUS.before(place)
     tree = vcpkg_tree()
-    kept, wanted, left_out = chosen(tree)
+    kept, wanted, left_out = chosen(tree, texts=True)
     # A unit stays as the revision before has it, unless there is a capture here that adds something: another build
     # of the same has other objects, which would only make the dataset larger. Captures also expire.
     same, before = {}, old_tables(place, "units.jsonl.gz", "left-out.csv.gz")

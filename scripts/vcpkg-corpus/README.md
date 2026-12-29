@@ -107,6 +107,8 @@ scripts/vcpkg-corpus/dataset.py publish DIR --upload  # public at once; needs a 
   members, by which `publish` and `check` know them.
 - `publish` takes the newest whole capture of each port and triplet. Earlier packs stay, only the index files and texts of
   `vcpkg/` are written anew, and nothing outside `vcpkg/` is touched. `--upload` runs `check` first and pins the new revision; commit `dataset.json` then.
+  A new port whose copyright text `licences.py` cannot find is left out, with the reason in `left-out.csv.gz`. A failed
+  download, or a published port without its text, is an error.
 - `check` reads every object: its hash and kind, Microsoft's files and members of archives, tokens, keys, environment
   variables, home directories and mail addresses. What stands in the ports' own public sources is allowed.
   Anything else is an error.

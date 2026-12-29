@@ -6,10 +6,6 @@ whether the numbers it finds are consistent. It leaves errors to `check` too. -/
 namespace WasmLink.Meaning
 open CoreLink
 
-def Claim.thing? : Claim → Option Thing
-  | .thing t _ | .pointer t _ | .loaded t _ | .stored _ t _ | .threadPointer t _ | .threadOffset t _ => some t
-  | _ => none
-
 /-- The loader's global that has the name of something the linker would make. -/
 def loaded? (out : Module) (value : Nat) : Thing → Option Thing
   | .made name => (out.imports.filter (isGlobal ·.item))[value]?.bind fun i => match i.item with
@@ -169,20 +165,65 @@ partial def Link.follow (l : Link) (out : Module) (s : Preparation) (memory : By
       let more := l.expand out s memory im kept t n
       l.follow out s memory {im with place := im.place.insert t n} kept (more ++ rest)
 
+/-- Whether the body at `n` can be that of `t`, by its bytes outside of the fields. -/
+def Link.resembles (l : Link) (out : Module) (t : Thing) (n : Nat) : Bool :=
+  let fits (f i n : Nat) := (do
+    let o ← l.files[f]?
+    let g ← defined? o.module isFunc o.module.functions i
+    let fixups ← defined? o.module isFunc o.code i
+    let (type, body) ← functionAt out n
+    return typeAt o.module g.type == some type &&
+      (same true 0 g.body.toList fixups.toList body).toBool).getD false
+  let calls := (((functionAt out n).bind fun (_, body) => ops? body).getD []).filterMap fun
+    | .call i => some i
+    | _ => none
+  match t with
+  | .func f i => fits f i n || calls.length = 1 && calls.any (fits f i)
+  | .command (.func f i) => fits f i n || calls.any (fits f i)
+  | .outside module name (.func _) => (importsOf out isFunc)[n]?.any fun i => i.module == module && i.name == name
+  | _ => true
+
+/-- A place for the stack, where a module does not show one: at the start of memory or behind all data. -/
+def Link.guessStack (l : Link) (out : Module) (im : Image) : Option Nat :=
+  if l.options.movable then none else
+  let size := (l.options.stackSize+15)/16*16
+  let spans := im.place.toList.filterMap fun (t, n) => l.span? t n
+  let least := ((memory? out).map fun m => m.min*2^(m.page.getD 16)).getD 0
+  let last := (spans.foldl (fun a s => max a (s.start+s.size)) 0+15)/16*16+size
+  [size, last, least/16*16].find? fun top => size ≤ top && top ≤ least && spans.all fun s =>
+    s.size = 0 || top ≤ s.start || s.start+s.size ≤ top-l.options.stackSize
+
 def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.run do
   let all := List.range l.files.size
   let roots (live : List Nat) (s : Preparation) (im : Image) :=
     let wraps := l.wrapsCommands live
     ((boot? out).bind (·.flag)).toList.map (.made flagName, ·.offset) ++
-    out.exports.toList.filterMap fun e => (l.exportClaims wraps e).findSome? fun c => c.solve out s im 32 e.index
+    out.exports.toList.filterMap fun e =>
+      -- Several files can use one `export_name`.
+      let all := (l.exportClaims wraps e).filterMap fun c => c.solve out s im 32 e.index
+      (all.find? fun (t, n) => l.resembles out t n) <|> all.head?
   let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all (preparation out ({} : Image)) ({} : Image)).map (·.1)) else (all, {})
   let kept (p : Nat × Nat) := !l.options.gc || seen.contains (.data p.1 p.2 0)
   let memory := startMemory out
+  let pinned := l.things (l.rows.filter fun r => live.contains r.1 && l.pins r) ++ (l.running live).filterMap l.constructor?
   let mut im : Image := {live}
   -- Bases are found on the way, so follow everything again after a change.
   for _ in [0:6] do
     let s := preparation out im
     let found := l.follow out s memory {im with place := {}} kept (roots live s im)
+    -- Nothing leads to a function that stays only because it is `used`, nor to constructors in a module without other code.
+    -- So look for their code.
+    let found := pinned.foldl (init := found) fun found t =>
+      if found.place.contains t ∨ !(t matches .func ..) then found else
+      let taken := Std.HashSet.ofList (found.place.toList.filterMap fun (u, n) => match u with | .func .. => some n | _ => none)
+      let here := (List.range ((importsOf out isFunc).size+out.functions.size)).find? fun n =>
+        !taken.contains n && l.resembles out t n && (l.expand out s memory found kept t n).all fun (u, m) =>
+          match found.at u with
+          | some at_ => m = at_
+          | none => l.resembles out u m
+      match here with
+      | some n => l.follow out s memory found kept [(t, n)]
+      | none => found
     let base (name : String) := (found.at (.made name)).bind fun n =>
       (defined? out isGlobal out.globals n).bind fun g => constant? g.init
     let next : Image := {l.threads out found with
@@ -195,6 +236,6 @@ def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.r
     let done := bases next == bases im
     im := next
     if done then break
-  return im
+  return {im with stackTop := im.stackTop <|> l.guessStack out im}
 
 end WasmLink.Meaning
