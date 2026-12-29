@@ -3251,6 +3251,15 @@ pub fn Arc.into_value<T>(move x: Arc<T>) -> T {
     Box.take(mut x.value)
 }
 
+/// A memory map, for what names the type. Nothing makes one: mapping a file is refused.
+pub struct Mmap {
+    none: u8
+}
+
+pub fn Mmap.bytes(x: Mmap) -> [u8] {
+    panic<[u8]>("no memory map can be here")
+}
+
 /// `OnceCell::set` and `OnceLock::set`
 pub fn once_set<T: std.Copy + std.Storable>(cell: std.cell.Cell<Option<T>>, value: T) -> Result<(), T> {
     if cell.get() is .Some(_) { return .Err(value) }

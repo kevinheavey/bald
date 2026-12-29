@@ -105,6 +105,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         Ok(match &pat.kind {
             PatKind::Wild => "_".into(),
+            PatKind::Binding { var, .. } if self.tr.dyn_signature(t.peel_refs()).is_some() => {
+                let Some(clo) = self.asked.clone() else { return no(span, "a function that is not known here") };
+                self.vars.insert(var.0, Var::Closure(clo));
+                "_".into()
+            }
             PatKind::Binding { name, mode, var, ty, subpattern, .. } => {
                 let ty = self.mono(*ty);
                 if is_mut_ref(ty) && !self.reading && !self.only_read(var.0) {
@@ -231,6 +236,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         })
     }
 
+    /// The same for the value in `text`, of which a function in an `Option` is known.
+    fn pattern_for(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, text: &str) -> R<Tested<'tcx>> {
+        self.asked = self.function_at(text);
+        self.pattern(pat, t)
+    }
+
     /// Bind the whole value and test it in the guard.
     fn guarded(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<String> {
         let name = self.fresh(if matches!(t.kind(), ty::Slice(_) | ty::Array(..)) { "items" } else { "n" });
@@ -275,6 +286,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             PatKind::Variant { .. } => {
                 let mut inner = Tested { binds: std::mem::take(&mut out.binds), ..Tested::default() };
+                self.asked = self.function_at(text);
                 let shown = self.pattern_text(pat, t, &mut inner)?;
                 out.binds = inner.binds;
                 conds.push(format!("{text} is {shown}"));
@@ -696,12 +708,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut texts = Vec::new();
         // Blood cannot leave a value whole in one arm and take it apart in the next.
         let mut nested_text = None;
-        if let (Some(sub), Subject::Value(_)) = (nested, &subject) {
+        if let (Some(sub), Subject::Value(text)) = (nested, &subject) {
             let ((_, last), (pat, a)) = (list.pop().unwrap(), list.pop().unwrap());
             count = list.len() + 1;
             let vars = self.vars.clone();
             let (pat, t) = deref(pat, t);
-            let tested = self.pattern(pat, t)?;
+            let tested = self.pattern_for(pat, t, text)?;
             let guard = self.guard(a.guard.unwrap())?;
             let mut yes = self.changeable(&tested.binds, a.span)?;
             yes.extend(self.body(a.body, discard)?);
@@ -723,9 +735,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let vars = self.vars.clone();
             let (mut text, mut conds, lines);
             match &subject {
-                Subject::Value(_) => {
+                Subject::Value(whole) => {
                     let (pat, t) = deref(pat, t);
-                    let mut tested = self.pattern(pat, t)?;
+                    let mut tested = self.pattern_for(pat, t, whole)?;
                     let whole =
                         if a.guard.is_none() && deep { self.in_parts(&mut tested, a.span)? } else { Vec::new() };
                     (text, conds) = (tested.text, tested.conds);
@@ -974,7 +986,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let direct = matches!(pat.kind, PatKind::Variant { .. })
             || matches!(&pat.kind, PatKind::Or { pats } if pats.iter().all(|p| matches!(p.kind, PatKind::Variant { .. })));
         let (shown, conds, binds) = if direct {
-            let tested = self.pattern(pat, t)?;
+            let tested = self.pattern_for(pat, t, &text)?;
             let subject = if text.starts_with("if ") || text.starts_with("(if ") || text.starts_with("match ") {
                 let shown = self.tr.ty(self.et(e), span)?;
                 self.temp("whole", &shown, &text)
@@ -1078,7 +1090,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match subject {
             Subject::Value(text) => {
                 let (pat, t) = deref(pat, t);
-                let tested = self.pattern(pat, t)?;
+                let tested = self.pattern_for(pat, t, &text)?;
                 if self.is_view(&format!("{text}?")) {
                     tested.binds.iter().filter(|b| b.2.is_ref()).for_each(|b| self.see_view(&b.1));
                 }
@@ -1155,7 +1167,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // The names must not be visible in the `else` block.
         let vars = self.vars.clone();
         let (pat, t) = deref(pat, t);
-        let tested = self.pattern(pat, t)?;
+        let tested = self.pattern_for(pat, t, &text)?;
         let after = std::mem::replace(&mut self.vars, vars);
         let mut types = Vec::new();
         for b in &tested.binds {

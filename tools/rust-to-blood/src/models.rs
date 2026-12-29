@@ -1560,7 +1560,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ty::Str => Needle::Text(self.view(e)?),
             ty::Adt(..) if self.tr.adt_is(of, "String") => Needle::Text(self.view(e)?),
-            ty::Closure(..) | ty::FnDef(..) => Needle::Test(self.closure_arg_text(e)?),
+            _ if self.tr.is_callable(of) => Needle::Test(self.closure_arg_text(e)?),
             ty::Array(c, _) | ty::Slice(c) if c.is_char() => {
                 let list = self.view(e)?;
                 if let Some(test) = crate::gaps::one_of(&list) {
@@ -1744,6 +1744,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let name = if hint.is_empty() { String::new() } else { cx.fresh(hint) };
             if !name.is_empty() {
                 cx.items.insert(name.clone());
+                cx.same_function(subject, &name);
                 if variant == "Some" && subject.starts_with("rs.text_view(") {
                     cx.see_view(&format!("{name}: str"));
                 }
@@ -2275,7 +2276,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Everything else
 
     pub fn is_function(&self, e: ExprId) -> bool {
-        matches!(self.et(e).peel_refs().kind(), ty::Closure(..) | ty::FnDef(..))
+        self.tr.is_callable(self.et(e))
     }
 
     /// Text for a slot that keeps it: a slice needs a name first.
@@ -2343,6 +2344,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if let Some(text) = self.thread_call(&name, args, span)? {
             return Ok(text);
+        }
+        if name == "bool::then_some" && self.tr.maybe_signature(t).is_some() {
+            return self.function_if(args[0], args[1]);
         }
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
             return Ok(text);
@@ -3070,7 +3074,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let item = if text { self.temp("item", "view str", &a[0]) } else { a[0].clone() };
                 format!("Vec.filled({}, {item})", unsuffixed(&a[1]))
             }
-            "boxed::box_assume_init_into_vec_unsafe" | "slice::into_vec" => {
+            // A `Box<[T]>` is a `Vec` already.
+            "slice::into_vec" => self.val(args[0])?,
+            "boxed::box_assume_init_into_vec_unsafe" => {
                 let value = self.vec_items(args[0], span)?;
                 self.val(value)?
             }

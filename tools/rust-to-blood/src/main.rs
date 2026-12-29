@@ -17,6 +17,7 @@ extern crate rustc_span;
 
 mod behind;
 mod collections;
+mod dynamic;
 mod entries;
 mod errors;
 mod exprs;

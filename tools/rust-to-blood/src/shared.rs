@@ -35,7 +35,12 @@ const PLAIN: &[&str] = &[
     "std::time::Instant",
     "std::sync::Arc",
     "std::rc::Rc",
+    MAP,
 ];
+
+/// Nothing translated can make one: each function that maps a file is refused. So nothing can be
+/// lost where one is shared, and what only passes one on is as good as what never runs.
+const MAP: &str = "memmap2::Mmap";
 
 /// Those that change through a shared reference, and that Blood doesn't copy.
 const CELLS: &[&str] = &["std::cell::Cell", "std::cell::OnceCell", "std::sync::OnceLock", "std::sync::atomic::Atomic"];
@@ -140,6 +145,7 @@ impl<'tcx> Tr<'tcx> {
                 }
                 _ => return no(span, format!("type `{t}`")),
             },
+            MAP => Some("rs.Mmap".into()),
             // Only `in_blocking_section` looks at it, and that is refused.
             "rayon::BlockingSection" | "rayon_core::BlockingSection" | "rayon_core::registry::BlockingSection" => {
                 Some("()".into())
@@ -188,6 +194,11 @@ fn atomic_body(method: &str) -> Option<(&'static str, String)> {
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether this is a memory map.
+    pub fn is_map(&self, t: Ty<'tcx>) -> bool {
+        matches!(t.kind(), ty::Adt(def, _) if self.tr.path(def.did()) == MAP)
+    }
+
     /// What an `Arc` or `Rc` in a place holds.
     pub fn shared_view(&self, x: &str) -> String {
         format!("{}.value.view()", atom(x))
@@ -401,6 +412,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                     && self.tr.shared_of(of).is_some_and(|inner| inner == output.peel_refs()) =>
             {
                 self.shared_place(args[0], span)?
+            }
+            "Deref" | "AsRef" if self.is_map(of) && output.peel_refs().is_slice() => {
+                format!("rs.Mmap.bytes({})", self.place(args[0])?)
             }
             "Clone" if self.tr.once_of(of).is_some() => {
                 self.tr.ty(of, span)?;
