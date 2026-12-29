@@ -1,0 +1,342 @@
+//! Cells that are filled once with more than a small `Copy` value.
+//!
+//! Blood's cells hold numbers, so such a cell has the number of a `std.hot` box. Blood lends
+//! nothing from one, so a value is taken out where Rust borrows it, and goes back after the last
+//! statement that can refer to it. No other code may look into the same cell meanwhile: that
+//! would end the program, so code that could is refused. A function that returns a reference
+//! out of a cell is written out where it is called.
+use crate::exprs::{Cx, Target, braces};
+use crate::tr::{R, Tr, no};
+use rustc_hir::def::DefKind;
+use rustc_hir::def_id::DefId;
+use rustc_middle::thir::{ExprId, ExprKind, Thir};
+use rustc_middle::ty::{self, Ty};
+use rustc_span::Span;
+use std::collections::BTreeSet;
+
+const BACK: &str = "rs.Held.back(mut ";
+
+pub fn is_hold(line: &str) -> bool {
+    line.starts_with(BACK)
+}
+
+/// The variable of a statement that puts a value back.
+fn holder(line: &str) -> &str {
+    line.trim_start_matches(BACK).trim_end_matches(')')
+}
+
+impl<'tcx> Tr<'tcx> {
+    /// `T` of a cell that is filled once, if Blood's cells don't take it.
+    pub fn boxed_once(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        self.once_of(t).filter(|&inner| !self.by_value(inner) || inner.is_ref() || self.holds_view(inner))
+    }
+
+    pub fn once_type(&mut self, t: Ty<'tcx>, inner: Ty<'tcx>, span: Span) -> R<String> {
+        // Blood keeps no references in such a box. A `&'static str` would be one too.
+        let refers = |t: Ty<'tcx>| t.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref()));
+        if refers(inner) || self.holds_view(inner) {
+            return no(span, format!("a cell that is filled once with a value that holds references: `{t}`"));
+        }
+        if self.dropped(inner) != crate::host::Dropped::Never {
+            return no(span, format!("a cell that is filled once with a value that must be dropped: `{t}`"));
+        }
+        Ok(format!("rs.Once<{}>", self.ty(inner, span)?))
+    }
+
+    /// Whether a call borrows what a cell holds.
+    fn borrows_once(&self, def: DefId) -> bool {
+        let tcx = self.tcx;
+        let Some(parent) = tcx.opt_parent(def).filter(|&p| tcx.def_kind(p) == DefKind::Impl { of_trait: false }) else {
+            return false;
+        };
+        let ty::Adt(owner, _) = tcx.type_of(parent).instantiate_identity().skip_norm_wip().kind() else { return false };
+        matches!(self.path(owner.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock")
+            && matches!(tcx.item_name(def).as_str(), "get" | "get_or_init")
+    }
+
+    /// Look at the body of a function and those of the closures in it.
+    fn each_body(&self, def: DefId, f: &mut dyn FnMut(&Thir<'tcx>)) {
+        let Some(id) = def.as_local() else { return };
+        if self.tcx.hir_maybe_body_owned_by(id).is_none() {
+            return;
+        }
+        let Ok((thir, _)) = self.tcx.thir_body(id) else { return };
+        let thir = thir.borrow();
+        f(&thir);
+        for e in &thir.exprs {
+            if let ExprKind::Closure(c) = &e.kind {
+                self.each_body(c.closure_id.to_def_id(), f);
+            }
+        }
+    }
+
+    /// Whether a function may return a reference to what such a cell holds.
+    pub fn lends_once(&mut self, def: DefId) -> bool {
+        if let Some(&known) = self.once_lent.get(&def) {
+            return known;
+        }
+        self.once_lent.insert(def, false);
+        if def.as_local().is_none() || !matches!(self.tcx.def_kind(def), DefKind::Fn | DefKind::AssocFn) {
+            return false;
+        }
+        let output = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder().output();
+        // One that is a number or the like is a copy.
+        let small = |t: Ty<'tcx>| t.is_ref() && (t.peel_refs().is_scalar());
+        let refers = |t: Ty<'tcx>| t.is_ref() && !small(t) || t.is_adt() && self.may_refer(t);
+        if !output.walk().any(|a| a.as_type().is_some_and(refers)) {
+            return false;
+        }
+        let mut called = Vec::new();
+        self.each_body(def, &mut |thir| {
+            for e in &thir.exprs {
+                if let ExprKind::Call { ty, .. } = e.kind
+                    && let ty::FnDef(def, _) = *ty.kind()
+                {
+                    called.push((def, e.ty));
+                }
+            }
+        });
+        let known = called.into_iter().any(|(callee, given)| {
+            if self.borrows_once(callee) {
+                let of = given.walk().filter_map(|a| a.as_type()).find(|t| t.is_ref());
+                return of.is_some_and(|t| !t.peel_refs().is_scalar());
+            }
+            self.lends_once(callee)
+        });
+        self.once_lent.insert(def, known);
+        known
+    }
+
+    fn may_refer(&self, t: Ty<'tcx>) -> bool {
+        t.walk().any(|a| a.as_region().is_some())
+    }
+
+    /// Refuse a function that calls, while it has a value out of a cell, what could look into a
+    /// cell with the same type of value. The generated text shows both.
+    pub fn check_held(&mut self) {
+        let mut found = Vec::new();
+        for f in &self.fns {
+            let taken = f.body.match_indices("rs.hold<").chain(f.body.match_indices("rs.held<"));
+            for (at, _) in taken {
+                // `rs.hold<T>(mut name, cell)`, or `let name = rs.held<T>(cell)`.
+                let (kind, given) = f.body[at..].split_once(">(").unwrap();
+                let name = match given.strip_prefix("mut ") {
+                    Some(given) => given.split(',').next().unwrap(),
+                    None => f.body[..at].trim_end_matches(" = ").rsplit(' ').next().unwrap(),
+                };
+                let kind = &kind["rs.hold<".len()..];
+                let end = f.body.rfind(&format!("{BACK}{name})")).unwrap_or(f.body.len());
+                let span = given.get(..end.saturating_sub(f.body.len() - given.len())).unwrap_or("");
+                let mut seen: BTreeSet<&str> = words(span).filter(|w| f.calls.contains(*w)).collect();
+                // A closure that is given to it comes from a caller.
+                if words(span).any(|w| f.head.contains(&format!("{w}: (")) || f.head.contains(&format!("{w}: fn("))) {
+                    let callers = self.fns.iter().filter(|g| g.calls.contains(&f.name));
+                    seen.extend(callers.map(|g| g.name.as_str()));
+                }
+                let marks = [format!("rs.hold<{kind}>("), format!("rs.held<{kind}>(")];
+                loop {
+                    let known = seen.len();
+                    let more = self.fns.iter().filter(|g| seen.contains(g.name.as_str()));
+                    let more: Vec<&str> = more.flat_map(|g| g.calls.iter().map(String::as_str)).collect();
+                    seen.extend(more);
+                    if seen.len() == known {
+                        break;
+                    }
+                }
+                if self.fns.iter().any(|g| seen.contains(g.name.as_str()) && marks.iter().any(|m| g.body.contains(m))) {
+                    found.push((f.name.clone(), kind.to_owned()));
+                }
+            }
+        }
+        for (name, kind) in found {
+            if self.failed.insert(name.clone()) {
+                let def = self.instance_def(&name);
+                let span = def.map_or(rustc_span::DUMMY_SP, |d| self.tcx.def_span(d));
+                let message = "calls that may look into a cell whose value is in use";
+                self.errors.push((span, format!("{message}: `{kind}`")));
+            }
+        }
+        self.fns.retain(|f| !self.failed.contains(&f.name));
+        self.drop_failed();
+    }
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.').filter(|w| !w.is_empty())
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Take the value out of a cell, if it has one, into a variable that puts it back.
+    fn take_held(&mut self, cell: &str, inner: Ty<'tcx>, full: bool, span: Span) -> R<String> {
+        if self.reading {
+            return no(span, "a cell that is filled once in a lookup that is done twice");
+        }
+        let shown = self.tr.ty(inner, span)?;
+        for (name, of, kind, sure) in self.holds.clone() {
+            if kind != shown || !self.refills.iter().any(|r| is_hold(&r.1) && holder(&r.1) == name) {
+                continue;
+            }
+            if of != cell {
+                return no(span, format!("two cells whose values are in use at once: `{inner}`"));
+            }
+            // A variable may refer to another cell by now.
+            let stays = self.fixed.contains(cell.split(['.', '[']).next().unwrap());
+            if !sure || !stays || !self.sure_at.get(&name).is_some_and(|at| self.nest.starts_with(at)) {
+                self.push(format!("rs.hold<{shown}>(mut {name}, {cell})"));
+            }
+            return Ok(name);
+        }
+        let name = self.fresh("held");
+        self.holders.push(format!("let {name}: rs.Held<{shown}> = rs.Held.none<{shown}>()"));
+        self.push(format!("rs.hold<{shown}>(mut {name}, {cell})"));
+        self.holds.push((name.clone(), cell.to_owned(), shown, full));
+        self.sure_at.insert(name.clone(), self.nest.clone());
+        let back = format!("{BACK}{name})");
+        self.found_in.insert(back.clone(), Vec::new());
+        self.refills.push((self.loops.len(), back));
+        Ok(name)
+    }
+
+    /// The place of a cell, which no statement after this changes.
+    fn cell_place(&mut self, e: ExprId, span: Span) -> R<String> {
+        let place = self.place(e)?;
+        if place.ends_with(')') || place.contains('{') {
+            return no(span, "a cell that is filled once and is no place");
+        }
+        self.settled_place(&place)
+    }
+
+    fn held_view(&mut self, cell: &str, inner: Ty<'tcx>, span: Span) -> R<String> {
+        let name = self.take_held(cell, inner, true, span)?;
+        let shown = self.tr.ty(inner, span)?;
+        let found = self.temp("found", &format!("view {shown}"), &format!("{name}.view()"));
+        self.fixed.insert(found.clone());
+        Ok(found)
+    }
+
+    /// The code that fills an empty cell. `first` runs the function for its value.
+    fn fill_cell(&mut self, cell: &str, fill: &str, first: impl FnOnce(&mut Self) -> R<String>) -> R<()> {
+        let (mut lines, value) = self.buffer(|cx| {
+            let open = cx.refills.len();
+            let value = first(cx)?;
+            if cx.refills.len() > open {
+                return no(rustc_span::DUMMY_SP, "a cell filled with something that is taken out of a place");
+            }
+            Ok(value)
+        })?;
+        lines.push(fill.replace("{}", &value));
+        self.push(format!("if !rs.Once.is_full({cell}) {}", braces(&lines)));
+        Ok(())
+    }
+
+    /// The library's methods of a cell with a box, `cell` being its place for those that borrow it.
+    pub fn boxed_once_call(&mut self, method: &str, args: &[ExprId], inner: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let shown = self.tr.ty(inner, span)?;
+        Ok(Some(match method {
+            "new" => format!("rs.Once.new<{shown}>()"),
+            "into_inner" => format!("rs.Once.into_inner<{shown}>({})", self.val(args[0])?),
+            "take" => {
+                let cell = self.mut_place(args[0])?;
+                format!("rs.Once.take<{shown}>(mut {})", cell.trim_start_matches("mut "))
+            }
+            "get" | "set" | "get_or_init" => {
+                let cell = self.cell_place(args[0], span)?;
+                return self.with_cell(method, cell, &args[1..], inner, span).map(Some);
+            }
+            _ => return no(span, format!("`{method}` of a cell that is filled once: `{inner}`")),
+        }))
+    }
+
+    fn with_cell(&mut self, method: &str, cell: String, args: &[ExprId], inner: Ty<'tcx>, span: Span) -> R<String> {
+        let shown = self.tr.ty(inner, span)?;
+        Ok(match method {
+            "get" => {
+                let name = self.take_held(&cell, inner, false, span)?;
+                self.temp("found", &format!("Option<view {shown}>"), &format!("{name}.look()"))
+            }
+            "set" => format!("rs.Once.set<{shown}>({cell}, {})", self.val(args[0])?),
+            _ => {
+                let clo = self.closure_of(args[0])?;
+                let fill = format!("rs.Once.fill<{shown}>({cell}, {{}})");
+                self.fill_cell(&cell, &fill, |cx| cx.apply(&clo, Vec::new(), span))?;
+                self.held_view(&cell, inner, span)?
+            }
+        })
+    }
+
+    /// Take the holds from the refills since `open` that outlive the block there. A block that a
+    /// `return` with a reference leaves puts them back on its other ways out.
+    pub fn outliving(&mut self, open: usize, lasting: bool, left: bool) -> Vec<(usize, String)> {
+        let mut kept = Vec::new();
+        for (depth, line) in self.refills.split_off(open) {
+            let leaving = is_hold(&line) && self.leaving.contains(&line);
+            if leaving && !lasting && !left {
+                self.sure_at.remove(holder(&line));
+                self.push(line.clone());
+            }
+            if leaving || lasting && is_hold(&line) {
+                kept.push((depth, line));
+            } else {
+                self.refills.push((depth, line));
+            }
+        }
+        kept
+    }
+
+    /// Whether a jump takes a reference with it that may be into a value that is held.
+    pub fn takes_held(&self, target: Target, value: bool, valued: Option<&str>, span: Span) -> R<bool> {
+        if !value || !self.refills.iter().any(|r| is_hold(&r.1)) {
+            return Ok(false);
+        }
+        if matches!(target, Target::Return(_)) {
+            return Ok(self.output().is_some_and(|t| self.tr.refers(t)));
+        }
+        if valued.is_some_and(|t| t.contains("view ") || t.contains('[')) {
+            return no(span, "a loop whose value refers to what a cell holds");
+        }
+        Ok(false)
+    }
+
+    /// The variables for held values, before the lines that use them. One that is filled by a
+    /// statement of its own is made there.
+    pub fn place_holders(&mut self, lines: &mut Vec<String>) {
+        for line in std::mem::take(&mut self.holders).into_iter().rev() {
+            let name = line.trim_start_matches("let ").split(':').next().unwrap().to_owned();
+            let given = format!(">(mut {name}, ");
+            let first = lines.iter().position(|l| words(l).any(|w| w == name || w.starts_with(&format!("{name}."))));
+            match first {
+                Some(at) if lines[at].starts_with("rs.hold<") && lines[at].contains(&given) => {
+                    lines[at] = format!(
+                        "let {name} = {}",
+                        lines[at].replacen("rs.hold<", "rs.held<", 1).replacen(&given, ">(", 1)
+                    );
+                }
+                Some(_) => lines.insert(0, line),
+                None => {}
+            }
+        }
+    }
+
+    /// The variables of a closure that Blood runs are its own, and what they hold goes back in it.
+    pub fn within_closure(&mut self, f: impl FnOnce(&mut Self) -> R<(String, Ty<'tcx>)>) -> R<String> {
+        let (holders, at) = (std::mem::take(&mut self.holders), self.out.len());
+        let done = f(self).and_then(|(text, output)| {
+            if self.refills.is_empty() || self.tr.refers(output) || !self.refills.iter().all(|r| is_hold(&r.1)) {
+                return Ok(text);
+            }
+            let shown = self.tr.ty(output, rustc_span::DUMMY_SP)?;
+            let result = self.temp("result", &shown, &text);
+            self.put_back(0);
+            Ok(self.passed(&result, output))
+        });
+        let mut own = self.out.split_off(at);
+        self.place_holders(&mut own);
+        self.out.extend(own);
+        self.holders = holders;
+        done
+    }
+
+    pub fn wants_expansion(&mut self, def: DefId, sig: &ty::FnSig<'tcx>) -> bool {
+        self.tr.refers(sig.output()) && self.tr.lends_once(def)
+    }
+}

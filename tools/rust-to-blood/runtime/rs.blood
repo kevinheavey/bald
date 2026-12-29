@@ -3552,3 +3552,77 @@ fn xxh3_long(secret: [u8; 192], input: [u8]) -> U128 {
         xxh3_merge(acc, (len * 0xc2b2ae3d27d4eb4f) ^ std.u64.MAX, secret, 117),
     )
 }
+
+// Cells that are filled once with a value that Blood's own don't take
+
+/// Has the number of a `std.hot` box, or 0. Dropping it leaves the box, and a program may leave
+/// 65,535 of them.
+pub struct Once<T> { raw: std.cell.Cell<u64> }
+
+pub fn Once.new<T>() -> Once<T> { Once<T> { raw: std.cell.Cell.new(0u64) } }
+
+pub fn Once.full<T: std.Storable>(move value: T) -> Once<T> {
+    Once<T> { raw: std.cell.Cell.new(std.hot.box_new<T>(move value)) }
+}
+
+pub fn Once.is_full<T>(cell: Once<T>) -> bool { cell.raw.get() != 0 }
+
+pub fn Once.set<T: std.Storable>(cell: Once<T>, move value: T) -> Result<(), T> {
+    if cell.raw.get() != 0 { return .Err(move value) }
+    cell.raw.set(std.hot.box_new<T>(move value))
+    .Ok(())
+}
+
+/// The end of `get_or_init`, whose function has given `value`.
+pub fn Once.fill<T: std.Storable>(cell: Once<T>, move value: T) {
+    if cell.raw.get() != 0 { panic<()>("reentrant init") }
+    cell.raw.set(std.hot.box_new<T>(move value))
+}
+
+pub fn Once.take<T: std.Storable>(mut cell: Once<T>) -> Option<T> {
+    let raw = cell.raw.get()
+    if raw == 0 { return .None }
+    cell.raw.set(0u64)
+    .Some(std.hot.box_into_inner<T>(raw))
+}
+
+pub fn Once.into_inner<T: std.Storable>(move cell: Once<T>) -> Option<T> { Once.take<T>(mut cell) }
+
+/// A value that is out of its cell while something refers to it.
+pub struct Held<T> { raw: u64, value: Option<T> }
+
+pub fn Held.none<T>() -> Held<T> { Held<T> { raw: 0u64, value: .None } }
+
+/// Takes the value of `cell` out, if it has one and that isn't out yet.
+pub fn hold<T: std.Storable>(mut h: Held<T>, cell: Once<T>) {
+    let raw = cell.raw.get()
+    if h.value is .Some(_) && h.raw == raw { return }
+    Held.back<T>(mut h)
+    if raw == 0 { return }
+    h.raw = raw
+    h.value = .Some(std.hot.box_take<T>(raw))
+}
+
+pub fn held<T: std.Storable>(cell: Once<T>) -> Held<T> {
+    let h: Held<T> = Held.none<T>()
+    hold<T>(mut h, cell)
+    move h
+}
+
+pub fn Held.back<T: std.Storable>(mut h: Held<T>) {
+    if std.mem.replace(mut h.value, .None) is .Some(v) { std.hot.box_put<T>(h.raw, move v) }
+}
+
+pub fn Held.view<T>(h: Held<T>) -> view T from { h } {
+    match h.value {
+        .Some(v) => v
+        .None => unreachable<view T>()
+    }
+}
+
+pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
+    match h.value {
+        .Some(v) => .Some(v)
+        .None => .None
+    }
+}

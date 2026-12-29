@@ -393,6 +393,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         if self.refills.len() <= open {
             return;
         }
+        let left = self.out.last().and_then(|l| l.lines().last()).unwrap_or("");
+        let left = ["return", "break", "continue"].iter().any(|k| left.starts_with(k));
+        let outliving = self.outliving(open, false, left);
         let mut lent = Vec::new();
         for refill in self.refills.split_off(open) {
             if crate::host::is_drop(&refill.1) { self.refills.push(refill) } else { lent.push(refill.1) }
@@ -403,6 +406,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 self.push(line);
             }
         }
+        self.refills.extend(outliving);
     }
 
     /// Note which variables a `let` leaves with a reference into something.
