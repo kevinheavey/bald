@@ -4,6 +4,30 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reading three line registers for one warning (2026-12-29)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows outstanding names. [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+keeps a compact event stream in `compiler/link_ops.ren`. In Bald, a
+single GNU warning can still require walking a long stream of DWARF
+line instructions even after we stopped building a full table for it.
+
+For a common DWARF 4 or 5 encoding, read the stream with gimli's
+checked reader and track just address, file and line. Look up the
+file after finding the last winning row in each unit. A later
+sequence can start earlier, so stopping at the first higher address
+would be wrong. Start over with gimli's line engine on an unsupported
+operation or encoding, a read failure or arithmetic outside the range
+of the registers. This also covers changes to the file table.
+
+On Linux x86-64, GNU link time for the SQLite shell fell by 9.5%
+with `-static` and 8.9% with `-static-pie`. The two glibc warnings
+each need one location in a large object. Static Git and Ninja
+changed by less than 1% in either direction. These are geometric
+means of paired time ratios over 160 pairs per case on CPUs 0–5
+with ten copies per release build, fresh outputs, empty caches and
+the compiler driver on prebuilt inputs.
+
 ## Reuse archive scans when grouping identical sections
 
 The archive reader already finds the fragments in a mergeable
