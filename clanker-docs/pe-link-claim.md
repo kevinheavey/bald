@@ -237,6 +237,25 @@ and the width, no field twice, and its two names lead to it.
   `corrections_read` in PeLinkRebase proves that the startup code reads those words back as the rows.
 - Not proved: that `reserve` and `write` of [`bald_pe_pseudo_reloc::Table`](../crates/bald-pe-pseudo-reloc/src/lib.rs) give it each use once, with the right slot and address.
 
+### Exception rows
+
+Bald copies the row sections (`.pdata`) next to each other, fills in their fields and then sorts the whole table. So such a section has no address in the claim's
+`Image`, and [PeLinkRowed](../verification/PeLinkRowed.lean) reduces the stage to the table before the sort (`excepted`). It assumes:
+
+- `Places` and `Formed`, and that the link is fresh.
+- `Rowed`: the table has a row for each function that has an address and a row in its object, with the addresses that the relocations there ask for. Any other row is
+  for the code that loads a delayed DLL. Contents, places and liveness owe that together.
+- `Clear`: import slots, corrections, base relocations outside of input fields and the linker's own functions are apart from all sections of the inputs.
+- `Link.Ruled`: the inputs relocate rows with the image-relative type only. The Lean linker refuses others.
+- `Handled` for i386, which is not proved.
+
+`exceptions_stage` in [PeExceptionStage](../verification/aeneas/PeExceptionStage.lean) proves the stage for x64 and ARM64 from `Rowed` and `Clear` for the table that
+[`exceptions::write`](../crates/bald-pe-image-metadata/src/exceptions.rs) gets. `write_sorts` in [ExceptionSort](../verification/aeneas/ExceptionSort.lean) says what this function does:
+it always returns, sorts the rows by address and changes nothing else, whatever the schedule of the sort. The proof is about links that keep no order from an earlier one (`reuse`).
+Reading the headers gives the rest (`Finished`): the directory and the section are where the function was told, and nothing writes to the table later.
+
+On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files of the corpus for x64 and ARM64, 93 with each layout.
+
 ### Bald's functions
 
 The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.rs) and `link_output` in [bald-pe-write-link](../crates/bald-pe-write-link/src/lib.rs).
@@ -250,7 +269,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
 | Imports | `bald_pe_import::write`, `bald_pe_delay_import::write` | [The tables from their rows](../verification/aeneas/ImportTables.lean), also for [delayed DLLs](../verification/aeneas/DelayTables.lean) |
-| Exceptions, tables | `exception_directory` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
+| Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
 | Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean): planner and writer. Not yet which entries there are |
 | Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs) | None |
 | Headers | [`write_headers`](../crates/bald-pe-write-headers/src/lib.rs) | [The stage](../verification/aeneas/PeHeaderStage.lean) |

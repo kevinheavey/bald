@@ -2968,6 +2968,9 @@ Smaller PE rules include the following.
   after indexing passes its list and side outputs to the backend.
 - [PseudoField](../verification/aeneas/PseudoField.lean): a 32-bit address may wrap only at the
   relocations that the table for MinGW's runtime lists, and gets its base relocation there.
+- [ExceptionSort](../verification/aeneas/ExceptionSort.lean): `exceptions::write` in `bald-pe-image-metadata` always returns, puts the rows of
+  the PE exception table in order and changes no other byte outside the room after it.
+  [PeExceptionStage](../verification/aeneas/PeExceptionStage.lean): so [the exception stage](pe-link-claim.md#exception-rows) holds if the rows before were right.
 - [HeaderWrites](../verification/aeneas/HeaderWrites.lean): if the PE header writer succeeds, every
   field of the options and every data directory is where the format puts it, for any sections
   and DOS program. The theorem does not say what the section headers and the totals of

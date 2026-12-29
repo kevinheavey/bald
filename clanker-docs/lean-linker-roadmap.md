@@ -3826,7 +3826,8 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 
 **Next:**
 
-1. `exception_directory` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) covers `.pdata` and leaves the rows in order.
+1. `Rowed` and `Clear` for [the table of exception rows](pe-link-claim.md#exception-rows). They need from D where `.pdata` sections are before the sort, from C their fields, and from E that a
+   row stays with its function. The stage follows from them for x64 and ARM64.
 2. `tls` and the load configuration, with the handlers of i386.
 3. `Link.Follows` for lists of functions, given the order from D.
 4. `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs) merges the resource trees of the inputs.
