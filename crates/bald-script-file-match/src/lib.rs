@@ -1,5 +1,6 @@
 //! Compiled input-file selectors, including GNU archive:member qualifications.
 
+pub mod index;
 pub mod lld;
 
 use bald_input_origin::Source;

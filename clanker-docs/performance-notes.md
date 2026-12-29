@@ -139,13 +139,23 @@ faster than its input in ELF, PE, Mach-O and Wasm links. These did:
 | GNU ld mode: 80,000 undefined references after as many labels at one address | over 6 s | 0.15 s, to the errors |
 | GNU ld mode: a discarded COMDAT group of 32,000 members | 4.5 s | 0.03 s |
 | GNU ld mode: 80,000 COMMON symbols that a library defines | 2.6 s | 0.29 s |
+| `-why_live` with a chain of 10,000 `live_support` atoms | 1.9 s | 0.03 s |
+| 1,600 script rules that each discard from one of 1,600 files (`*name.o`) | 0.68 s | 0.05 s |
+| the same rules placing sections, or with `KEEP` | 0.4–0.6 s | 0.04–0.07 s |
+| 1,600 rules that each take one file's `COMMON` | 0.5 s | 0.05 s |
 
 "Over" is where the run was stopped. These are single runs on a shared
 4-CPU machine, with a release build before and a `ci-test` build after,
 so they show the growth and no more.
 
 `-flavor gnu` is LLD's ELF mode. GNU ld's own paths need `ld.bfd`, so time
-both: the last three rows showed only there.
+both: three of the rows showed only there.
+
+Scripts for firmware name a file in most rules. `FileIndex` in
+`bald-script-file-match` files each such rule under four literal bytes
+that its file pattern needs, so a file is asked only about the rules that
+could name it. A pattern without four such bytes is still tried on every
+file, as are `EXCLUDE_FILE` lists.
 
 These are known and were left, as no real link is known to reach them:
 
@@ -162,6 +172,12 @@ These are known and were left, as no real link is known to reach them:
   section body, takes about 3 s, and one through `ADDR` over 6 s.
 - A cycle of assignments that grows for ever is still followed for as many
   rounds as the script allows. Only layouts that come back are found.
+- 12,000 `PHDRS` take 1.5 s, as in LLD.
+- A link that keeps the digest of its output reads all of it, holes too. A
+  2 GB image with one small section at each end takes 0.5 s once its output
+  is deleted and its cache is not, and 0.01 s otherwise. With
+  `-z max-page-size=0x10000000000` the file is 1 TB long and that link does
+  not finish in a minute.
 
 ## Look up versioned library records on demand
 

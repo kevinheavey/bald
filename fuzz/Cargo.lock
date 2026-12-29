@@ -6085,6 +6085,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-origin",
  "bald-symbol-pattern",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -6373,6 +6374,7 @@ dependencies = [
 name = "bald-script-spec-index"
 version = "4.0.0"
 dependencies = [
+ "bald-script-file-match",
  "bald-symbol-pattern",
  "rustc-hash",
 ]

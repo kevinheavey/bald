@@ -9,6 +9,7 @@ use bald_pe_externals::referred::{Referred, note};
 use bald_pe_names::names::{IdItem, NONE, NameMap};
 use bald_pe_write_plan::collect_forced_symbols;
 use bald_pe_write_types::InputSectionRef;
+use bald_script_claim::AnyOfFile;
 use bstr::ByteSlice;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -344,27 +345,27 @@ pub fn retain_reachable<'a>(
         let specs = script.commands().iter().flat_map(bald_script_sections::Command::input_specs);
         bald_script_claim::AnySpec::new(specs.filter(|spec| spec.keep).collect())
     });
-    let is_root = |oi: usize, si: usize, role: &Option<Comdat>| {
+    let is_root = |kept: Option<&AnyOfFile>, oi: usize, si: usize, role: &Option<Comdat>| {
         let object = &objects[oi];
-        kept_inputs.as_ref().is_some_and(|specs| {
-            let name = object.section_name_at(si);
-            specs.may_match(name) && specs.matches(object.origin.source(&object.name), name, 0)
-        }) || if options.gnu_ld {
-            bald_pe_gnu_reach::keep::section(
-                object.section_name_at(si),
-                options.script_sections.is_some_and(|s| s.insert().is_none() && !s.default_precedes),
-            )
-        } else {
-            role.is_none()
-        }
+        kept.is_some_and(|specs| specs.matches(object.section_name_at(si), 0))
+            || if options.gnu_ld {
+                bald_pe_gnu_reach::keep::section(
+                    object.section_name_at(si),
+                    options.script_sections.is_some_and(|s| s.insert().is_none() && !s.default_precedes),
+                )
+            } else {
+                role.is_none()
+            }
     };
     let mut work: Vec<InputSectionRef> = par
         .into_iter(0..objects.len())
         .flat_map_iter(|oi| {
             let sections = kept[oi].iter().zip(&roles[oi]).enumerate();
             let is_root = &is_root;
+            let object = &objects[oi];
+            let specs = kept_inputs.as_ref().map(|specs| specs.of_file(object.origin.source(&object.name)));
             sections
-                .filter(move |&(si, (&kept, role))| kept && is_root(oi, si, role))
+                .filter(move |&(si, (&kept, role))| kept && is_root(specs.as_ref(), oi, si, role))
                 .map(move |(si, _)| InputSectionRef::from_indices_unchecked(oi, si))
         })
         .collect();

@@ -29,3 +29,51 @@ fn homes_for_many_files_are_those_of_each() {
         matches!(homes.of("a.o".into()), Some(bald_script_sections::Place::Into { name, .. }) if name == second.name.as_bytes())
     );
 }
+
+/// Of thousands of rules that each name a file, the first that takes its commons.
+#[test]
+fn homes_among_the_rules_of_many_files() {
+    let rules: String = (0..600)
+        .map(|i| {
+            let file = match i % 5 {
+                0 => format!("*unit{}.o", i % 90),
+                1 => format!("dir/unit{}.o", i % 70),
+                2 => format!("EXCLUDE_FILE(*unit{}.o) *t{}.o", i % 7, i % 50),
+                3 => format!("*:unit{}.o", i % 20),
+                _ => format!("*[t]{i}.o"),
+            };
+            let flags = ["", "", "INPUT_SECTION_FLAGS(!SHF_WRITE) "][i % 3];
+            format!(".o{i} : {{ {flags}{file}(.bss.x COMMON) }} ")
+        })
+        .collect();
+    for lld in [false, true] {
+        for last in ["*(COMMON)", "*(EXCLUDE_FILE(*unit88.o) COMMON)", "*(.bss)"] {
+            let text = format!("SECTIONS {{ {rules} .last : {{ {last} }} }}");
+            let script = bald_script_parse::parse_linking_for(&text, None, false, lld).unwrap().sections.unwrap();
+            let gone = |command: usize| command.is_multiple_of(11);
+            let homes = CommonHomes::new(&script, &gone);
+            for unit in 0..100 {
+                let name = format!("dir/unit{unit}.o");
+                let first = |gone: &dyn Fn(usize) -> bool| {
+                    script.commands().iter().enumerate().filter(|(at, _)| !gone(*at)).find_map(|(_, command)| {
+                        let takes = |spec: &&bald_script_sections::InputSpec| {
+                            spec.common
+                                && spec.matches_common_file(name.as_str().into())
+                                && spec.matches_flags(script.common_flags())
+                        };
+                        command.input_specs().find(takes).map(|spec| spec.rank)
+                    })
+                };
+                let rank = |place| match place {
+                    Some(bald_script_sections::Place::Into { rank, .. }) => Some(rank),
+                    _ => None,
+                };
+                let found = rank(script.common_place_for(Some(name.as_str().into())));
+                assert_eq!(found, first(&|_| false), "{name} {last}");
+                if let Some(expected) = first(&gone) {
+                    assert_eq!(rank(homes.of(name.as_str().into())), Some(expected), "{name} {last}");
+                }
+            }
+        }
+    }
+}

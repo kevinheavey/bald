@@ -1,11 +1,12 @@
 //! Input-spec candidates, preserving first-match order across exact and wildcard names.
 
+use bald_script_file_match::index::FileIndex;
 use bald_symbol_pattern::Pattern;
 use rustc_hash::{FxHashMap, FxHasher};
 use std::hash::Hasher as _;
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SpecAt {
     pub ordinary: bool,
     pub priority: usize,
@@ -21,6 +22,23 @@ pub struct SpecIndex {
     exact: Vec<(u64, SpecAt)>,
     buckets: FxHashMap<u16, Bucket>,
     always: Vec<SpecAt>,
+}
+
+/// The specs of a script: all, and for one with many rules that name files, those of a file.
+#[derive(Clone, Debug, Default)]
+pub struct ScriptIndex {
+    pub all: SpecIndex,
+    pub by_file: Option<ByFile>,
+    /// Those that take common symbols, and those of them that can take any file's.
+    pub commons: Option<(FileIndex<SpecAt>, Vec<SpecAt>)>,
+}
+
+/// The specs of a script by the files they can take sections of.
+#[derive(Clone, Debug)]
+pub struct ByFile {
+    pub files: FileIndex<SpecAt>,
+    /// Those that `files` does not hold.
+    pub others: SpecIndex,
 }
 
 /// From this many on, a hash lookup or binary search is cheaper than trying all.
@@ -340,6 +358,45 @@ impl Iterator for Candidates<'_> {
             self.always = &self.always[1..];
         }
         Some(next)
+    }
+}
+
+/// The candidates of two indexes, each spec from only one of them, in order.
+pub struct Merged<'a> {
+    first: Candidates<'a>,
+    second: Option<Second<'a>>,
+}
+
+struct Second<'a> {
+    rest: Candidates<'a>,
+    /// The next of each index.
+    next: [Option<SpecAt>; 2],
+}
+
+impl<'a> Merged<'a> {
+    #[inline]
+    pub fn new(name: &[u8], first: &'a SpecIndex, second: Option<&'a SpecIndex>) -> Self {
+        let mut first = first.candidates(name);
+        let second = second.and_then(|second| {
+            let mut rest = second.candidates(name);
+            let at = rest.next()?;
+            Some(Second { rest, next: [first.next(), Some(at)] })
+        });
+        Self { first, second }
+    }
+}
+
+impl Iterator for Merged<'_> {
+    type Item = SpecAt;
+
+    #[inline]
+    fn next(&mut self) -> Option<SpecAt> {
+        let Some(Second { rest, next: [a, b] }) = &mut self.second else { return self.first.next() };
+        if a.is_some() && (b.is_none() || *a < *b) {
+            std::mem::replace(a, self.first.next())
+        } else {
+            std::mem::replace(b, rest.next())
+        }
     }
 }
 
