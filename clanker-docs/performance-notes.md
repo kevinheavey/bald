@@ -4,6 +4,35 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Replacing an obsolete directory miss (2026-12-29)
+
+[Faber's executable cache](https://github.com/faberlang/faber/blob/e7f4a018f760d5183d167968b3085743bc7f1ba1/crates/faber/src/commands/ir_cache_clif.rs#L1-L24)
+prompted a check of which inputs decide whether a previous output
+can be reused. For a linker, they include the paths that did not
+produce a library. A new search directory can appear empty. After a
+full link, the directory exists and the relevant miss is now a file
+inside it. Updating only the output stamp left the old directory
+miss in place, forcing a full link every time.
+
+Compare the sorted, deduplicated probes on a full link before taking
+the stamp-only path. Exclude the library interface records that the
+writer adds later. Rebuild the cache if the probes differ or cannot
+be read. The first link after a directory appears still checks it.
+A library that arrives there later must be considered.
+
+On Linux x86-64, add an initially absent directory to the GNU
+`-rpath-link` search, link, then create the empty directory and
+link again. Subsequent invocations for Surf, gdalinfo, FFmpeg and
+ffprobe reused the output in all 360 trials. Before this change
+they repeated the full link in all 360. Elapsed time fell by 81.45–85.15%.
+With unchanged search paths across eight programs, the geometric
+mean moved by +0.03% for hits and +0.26% after deleting just the
+output. Building a new cache took +0.27% and linking with caching
+off took +0.46%. Those controls use `--no-incremental` for direct
+output comparisons and 60 pairs per case.
+These measurements include the compiler driver on CPUs 0–5 with
+six linker threads and `--no-fork`.
+
 ## Inputs that grew quadratically or never settled (2026-12-29)
 
 Generated links at N and 4N, beside LLD 18, looked for work that grows

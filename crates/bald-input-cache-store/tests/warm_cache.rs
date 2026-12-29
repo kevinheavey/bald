@@ -606,3 +606,37 @@ fn delayed_writeback_requires_the_released_digest_even_for_a_same_size_edit() {
         });
     }
 }
+
+#[test]
+fn unchanged_inputs_can_have_different_missing_paths() {
+    let links = Links::new("cache-search-misses");
+    let full = |misses: &[&str], hit| {
+        links.link(|handles| {
+            let time = NoteTime { mtime_ns: 10, stamp: 1 };
+            note_input::<false>(handles.recorder(), "lib.a", b"!<arch>\n", time);
+            record(handles.recorder(), &parsed(3, hit)).unwrap();
+            for path in misses {
+                bald_input_cache_state::note_miss(handles.recorder(), std::path::Path::new(path));
+            }
+            let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
+            bald_test_support_par::par(|par| persist_best_effort(par, finalized, true));
+        });
+        assert_eq!(links.stored(), (links.argument_hash(), 10));
+        links.link(|handles| {
+            let loaded = handles.recorder().read().loaded().unwrap();
+            let mut notes = loaded.decode_notes().unwrap();
+            for _ in 0..notes.counts.notes {
+                notes.cursor.next_note().unwrap();
+            }
+            (0..notes.counts.misses).map(|_| notes.cursor.next_path().unwrap().path.to_owned()).collect::<Vec<_>>()
+        })
+    };
+    // A directory not found on the first search appears empty. The
+    // missing library still matters, but the directory must not prevent
+    // every following link from reusing the output.
+    assert_eq!(full(&["first/lib.so", "first"], false), ["first", "first/lib.so"]);
+    assert_eq!(full(&["first/lib.so"], true), ["first/lib.so"]);
+    assert_eq!(full(&["other/lib.so"], true), ["other/lib.so"]);
+    assert!(full(&[], true).is_empty());
+    assert_eq!(full(&["first/lib.so", "first", "first/lib.so"], true), ["first", "first/lib.so"]);
+}
