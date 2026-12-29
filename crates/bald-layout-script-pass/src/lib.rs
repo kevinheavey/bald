@@ -25,7 +25,10 @@ use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Sections;
 use bald_script_symbol_types::snapshots::SectionSnapshot;
 use rustc_hash::{FxHashMap, FxHashSet};
+/// How often a script's layout comes back to an earlier one before it is refused.
+const RETURNS: usize = 8;
 /// What a round leaves for the next one to repeat.
+#[derive(Clone)]
 struct SettledState {
     segment_count: usize,
     sections: Vec<(u64, u64)>,
@@ -149,38 +152,6 @@ fn check_assertions(failures: &[Vec<u8>]) -> Result<()> {
         None => Ok(()),
     }
 }
-/// GNU ld refuses a script that discards a table the dynamic output needs.
-pub fn check_discarded_plt(sc: &Sections, outsecs: &[OutputSection]) -> Result<()> {
-    let dynstr = !sc.lld && sc.claim_linker_made(b".dynstr") != Some(bald_script_sections::Place::Discard);
-    let required_table = |section: &&OutputSection| {
-        !sc.lld
-            && section.backend_metadata.produced()
-            && (dynstr && matches!(section.name.as_ref(), b".dynsym" | b".hash" | b".gnu.hash")
-                || matches!(section.name.as_ref(), b".gnu.version" | b".gnu.version_d" | b".gnu.version_r"))
-    };
-    let discarded = |o: &&OutputSection| {
-        (required_table(o)
-            || o.size > 0
-                && (matches!(o.name.as_ref(), b".plt" | b".iplt" | b".glink" | b".text.iplt")
-                    || !sc.lld && o.name.as_ref() == b".got.plt"
-                    // IFUNC slots, the IBT PLT and COPY storage the image still needs.
-                    || o.backend_metadata.produced()
-                        && matches!(o.name.as_ref(), b".igot" | b".igot.plt" | b".plt.sec" | b".dynbss" | b".data.rel.ro")))
-            && sc.claim_linker_made(&o.name) == Some(bald_script_sections::Place::Discard)
-    };
-    match outsecs.iter().find(discarded) {
-        Some(section) if required_table(&section) => Err(bald_error::invalid_invocation(format!(
-            "could not find section {}",
-            String::from_utf8_lossy(&section.name)
-        ))),
-        Some(o) => Err(bald_error::invalid_invocation(format!(
-            "discarded output section: `{}'",
-            String::from_utf8_lossy(&o.name)
-        ))),
-        None => Ok(()),
-    }
-}
-
 pub struct Assigned {
     pub warnings: Vec<String>,
     pub plan: Plan,
@@ -262,7 +233,7 @@ fn assign(
         .transpose()?;
     let mut default_relro = initial.as_ref().and_then(|s| s.relro);
     let mut default_headers = initial.map_or(0, |s| s.headers_size);
-    check_discarded_plt(sc, outsecs)?;
+    bald_layout_script_replay::validation::check_discarded_plt(sc, outsecs)?;
     let planned_attributes = attribute_phdrs(outsecs, arch);
     let dots = dot_offsets(script_dots);
     let bounds = linker_bounds(sc, outsecs, base, &objsyms, arch, order);
@@ -288,6 +259,8 @@ fn assign(
     let mut merge_bases = Vec::new();
     let empty_retention = bald_script_empty_policy::Retention::with_provided(sc, provided);
     let most = std::cell::LazyCell::new(|| bald_layout_script_replay::rounds::most(sc, plans));
+    // A layout from some rounds ago, and how often a round came back to it.
+    let (mut earlier, mut returns) = (None::<SettledState>, 0);
     let mut round = 0;
     while round < 32 || round < *most {
         round += 1;
@@ -422,6 +395,7 @@ fn assign(
                 && *counters == pass.replayed.counters
         };
         let settled = room.settled(header_count, &made) && last.as_ref().is_some_and(repeats);
+        returns += usize::from(!settled && earlier.as_ref().is_some_and(repeats));
         if settled {
             bald_layout_script_replay::refuse_moved_back(pass.replayed.moved_back, outsecs)?;
             let mut overlap = None;
@@ -522,6 +496,11 @@ fn assign(
                 link_order_targets: None,
             });
         }
+        // Layouts that keep coming back to an earlier one take turns for ever.
+        // A few returns, since a layout says nothing of how the headers grow.
+        if returns == RETURNS {
+            break;
+        }
         room.advance(header_count, &made);
         let grown = std::mem::replace(&mut prev, bald_layout_script_empty::snapshots(outsecs));
         if !lld && !sc.regions().is_empty() {
@@ -544,6 +523,10 @@ fn assign(
             relro: next_relro,
             counters: pass.replayed.counters,
         });
+        // From ever further on, so that turns of any length are found.
+        if round >= 32 && round.is_power_of_two() {
+            (earlier, returns) = (last.clone(), 0);
+        }
     }
     Err(bald_error::invalid_invocation(
         "the script's layout does not settle: an expression and the addresses \

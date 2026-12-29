@@ -4,6 +4,38 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Inputs that grew quadratically or never settled (2026-12-29)
+
+Generated links at N and 4N, beside LLD 18, looked for work that grows
+faster than its input in ELF, PE, Mach-O and Wasm links. These did:
+
+| Input | Before | After |
+| --- | ---: | ---: |
+| 8,000 version-script globs, 80,000 symbols | over 10 s | 0.05 s |
+| the same with C++ globs | over 10 s | 0.10 s |
+| the same as `--export-dynamic-symbol` | 8.9 s | 0.05 s |
+| a chain of 20,000 `/MERGE` rules | over 10 s | 0.08 s |
+| a chain of 20,000 `PROVIDE`s, each reading the next | over 6 s | 0.23 s |
+| `EXCLUDE_FILE` with 80,000 names | 4.8 s | 0.15 s |
+| a script of 4,000 assignments whose layout alternates | over 6 s | 0.08 s, to the error |
+
+"Over" is where the run was stopped. These are single runs on a shared
+4-CPU machine, with a release build before and a `ci-test` build after,
+so they show the growth and no more.
+
+These are known and were left, as no real link is known to reach them:
+
+- `--section-start` for about 15,000 sections takes 2 s: `address_first`
+  in `bald-layout-builtin-order` and `placed_segments` in
+  `bald-layout-segments` search the list for each section.
+- Script section globs that start with `*` are tried on every section
+  (`always` in `bald-script-spec-index`). LLD does so too.
+- Assignments that read later ones are only sorted within a run of plain
+  assignments. A chain of 2,000 with `.` moved between them, or inside a
+  section body, takes about 3 s, and one through `ADDR` over 6 s.
+- A cycle of assignments that grows for ever is still followed for as many
+  rounds as the script allows. Only layouts that come back are found.
+
 ## Limit discarded-definition checks to possible referrers
 
 In a GNU static link, a single local symbol in a discarded section

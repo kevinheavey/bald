@@ -2,6 +2,8 @@ use anyhow::Result;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::Placement;
 use bald_layout_script_state::PassInputs;
+use bald_script_claim::Claim;
+use bald_script_sections::Sections;
 
 pub fn validate(outsecs: &[OutputSection], placements: &[&mut [Placement]], inputs: &PassInputs<'_>) -> Result<()> {
     if !inputs.layout.page.is_power_of_two() {
@@ -138,4 +140,36 @@ pub fn backend(
         }
     }
     Ok(())
+}
+
+/// GNU ld refuses a script that discards a table the dynamic output needs.
+pub fn check_discarded_plt(sc: &Sections, outsecs: &[OutputSection]) -> Result<()> {
+    let dynstr = !sc.lld && sc.claim_linker_made(b".dynstr") != Some(bald_script_sections::Place::Discard);
+    let required_table = |section: &&OutputSection| {
+        !sc.lld
+            && section.backend_metadata.produced()
+            && (dynstr && matches!(section.name.as_ref(), b".dynsym" | b".hash" | b".gnu.hash")
+                || matches!(section.name.as_ref(), b".gnu.version" | b".gnu.version_d" | b".gnu.version_r"))
+    };
+    let discarded = |o: &&OutputSection| {
+        (required_table(o)
+            || o.size > 0
+                && (matches!(o.name.as_ref(), b".plt" | b".iplt" | b".glink" | b".text.iplt")
+                    || !sc.lld && o.name.as_ref() == b".got.plt"
+                    // IFUNC slots, the IBT PLT and COPY storage the image still needs.
+                    || o.backend_metadata.produced()
+                        && matches!(o.name.as_ref(), b".igot" | b".igot.plt" | b".plt.sec" | b".dynbss" | b".data.rel.ro")))
+            && sc.claim_linker_made(&o.name) == Some(bald_script_sections::Place::Discard)
+    };
+    match outsecs.iter().find(discarded) {
+        Some(section) if required_table(&section) => Err(bald_error::invalid_invocation(format!(
+            "could not find section {}",
+            String::from_utf8_lossy(&section.name)
+        ))),
+        Some(o) => Err(bald_error::invalid_invocation(format!(
+            "discarded output section: `{}'",
+            String::from_utf8_lossy(&o.name)
+        ))),
+        None => Ok(()),
+    }
 }

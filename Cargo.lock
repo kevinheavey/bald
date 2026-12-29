@@ -8587,6 +8587,7 @@ dependencies = [
  "bald-layout-script-output",
  "bald-layout-script-pass",
  "bald-layout-script-phdr",
+ "bald-layout-script-replay",
  "bald-layout-script-segments",
  "bald-layout-script-state",
  "bald-layout-script-types",
