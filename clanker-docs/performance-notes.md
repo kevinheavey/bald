@@ -4,6 +4,28 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Limit discarded-definition checks to possible referrers
+
+In a GNU static link, a single local symbol in a discarded section
+can trigger a search of every live allocated relocation. One Git link
+had 129,549 of 130,085 such relocations in objects without exclusions.
+This is another use of the idea behind Kova's demand-driven binding.
+
+With no script discards, use the reader's exclusion flags to omit
+empty masks. Check for discarded globals after restoring referenced
+definitions. If only locals can trigger a diagnostic, an input with
+no exclusions cannot refer to one. Still visit files with lazy CREL
+tables so that a decoding error remains observable.
+
+Across nine x86-64 GNU links of prebuilt Git, SQLite and Ninja inputs,
+elapsed time fell 1.16% by geometric mean, or 1.05% through output
+cleanup. The smaller change that only skipped the relocation walk
+saved 0.67%. The full change saved 1.5% for static Git, 1.7% for
+static SQLite and about 2% for two static Ninja builds at `-Og`.
+Ordinary static Ninja and the libstdc++ control were inconclusive.
+Each case used 200 paired compiler-driver runs on CPUs 0–5, ten
+copies of each release build, fresh outputs and empty linker caches.
+
 ## Checking for duplicate GNU hash keys in one pass (2026-12-29)
 
 [Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
