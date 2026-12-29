@@ -5,14 +5,27 @@ use bald_test_support_elf::elf_harness::bald_ld;
 use std::fmt::Write as _;
 use std::process::Command;
 
-#[test]
-fn large_library_checks_tls_against_another_library_without_a_native_reference() {
-    let Some(mut t) = TestDir::x86_64() else { return };
-    let entry = t.object("entry.s", ".text\n.globl _start\n_start: ret\n");
+fn definitions(extra: usize) -> String {
     let mut source = String::from(".data\n");
-    for i in 0..4096 {
+    for i in 0..extra {
         writeln!(source, ".globl extra{i}\nextra{i}: .byte 1").unwrap();
     }
+    source
+}
+
+#[test]
+fn large_library_checks_tls_against_another_library_without_a_native_reference() {
+    // One TLS definition in addition to the padding. Exercise both sides
+    // of the 4,096-key parallel threshold.
+    for extra in [0, 4094, 4095, 4096] {
+        check_library_collision(extra);
+    }
+}
+
+fn check_library_collision(extra: usize) {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let entry = t.object("entry.s", ".text\n.globl _start\n_start: ret\n");
+    let mut source = definitions(extra);
     source.push_str(".section .tdata,\"awT\",@progbits\n.globl value\n.type value,@tls_object\nvalue: .long 5\n");
     let tls = t.object("tls.s", &source);
     let plain = t.object("plain.s", ".data\n.globl value\n.type value,@object\nvalue: .long 9\n");
@@ -32,10 +45,20 @@ fn large_library_checks_tls_against_another_library_without_a_native_reference()
 
 #[test]
 fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {
+    // This library has no TLS. The cache hit for the native definition
+    // still requires its record, even when the other names are all misses.
+    for extra in [0, 4094, 4095, 4096] {
+        check_native_collision(extra);
+    }
+}
+
+fn check_native_collision(extra: usize) {
     let Some(mut t) = TestDir::x86_64() else { return };
-    let plain = t.object("plain.s", ".data\n.globl value\nvalue: .long 9\n");
+    let mut source = definitions(extra);
+    source.push_str(".globl value\nvalue: .long 9\n");
+    let plain = t.object("plain.s", &source);
     let dso = t.path("plain.so");
-    output_ok(Command::new("ld").arg("-shared").arg(&plain).arg("-o").arg(&dso), "DSO");
+    output_ok(Command::new("ld").args(["-shared", "--hash-style=gnu"]).arg(&plain).arg("-o").arg(&dso), "DSO");
     for binding in ["globl", "weak"] {
         let tls = t.object("tls.s", &format!(".text\n.globl _start\n_start: ret\n.section .tdata,\"awT\",@progbits\n.{binding} value\n.type value,@tls_object\nvalue: .long 5\n"));
         for first in [false, true] {

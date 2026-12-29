@@ -4,6 +4,23 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Skip shared-library records that cannot cause a type conflict
+
+In a GNU executable link, Bald checks symbol types against the
+program's definitions and against definitions in other shared
+libraries. For a library without thread-local definitions, use
+the program's cached matches to find the records worth checking.
+For a library with thread-local definitions, also check those
+symbols even when the program never mentions them. Edited maps
+still take the full walk.
+
+Across 12 GNU links of prebuilt x86-64 inputs, the geometric
+mean of paired elapsed times fell 2.18%. Each program had 280
+pairs on CPUs 0–5, using ten copies per release build with fresh
+outputs and linker caches disabled. FFmpeg fell 3.9%, ffprobe
+4.7%, FeatherPad 4.0% and Tesseract 2.4%. All ten copies improved
+for each of those programs. Git, Ninja and qpdf changed little.
+
 ## Limit discarded-definition checks to possible referrers
 
 In a GNU static link, a single local symbol in a discarded section
