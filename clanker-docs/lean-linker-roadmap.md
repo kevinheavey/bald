@@ -195,7 +195,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
-| [131](#stream-131-the-claim-for-webassembly) | State what a correct WebAssembly link by Bald is, and start proving it | Now |
+| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated | Now |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Run every proof on the current `main`, repair those that no longer match Bald and make them last | Now |
 
@@ -3453,18 +3453,30 @@ Still to be joined: the notes, the unwind tables and an image without large data
 
 ## Stream 131: the claim for WebAssembly
 
-[The WebAssembly linker in Lean](link-wasm.md) links real programs, [a proved checker](wasm-link-meaning.md) says what a link
-preserves, and [the catalog](../scripts/crates-aeneas-wasm.toml) proves many parts of Bald's Rust. Nothing yet says in one theorem
-that a whole link by Bald is correct, as [the ELF claim](link-claim.md) does.
+[The claim](wasm-link-claim.md) says what a correct WebAssembly link by Bald is. It covers final links with all options of [the WebAssembly
+linker in Lean](link-wasm.md), which meets it on every command (`reference_equivalent`). [Its stages](wasm-link-claim.md#stages) together say exactly what the claim does (`right_iff`),
+and proofs of the stages prove the claim (`join`). On real and random links, each module of Bald that the checker sees is right.
 
-**Next:**
+**Next:** the first stage about Bald's Rust, the order in which files are loaded. [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) replays the inputs symbol by symbol, as
+`Loading` in [WasmLinkMeaningResolve](../verification/WasmLinkMeaningResolve.lean) does.
 
-1. State the claim for the smallest useful links, object files to one wasm32 module, with the meaning that the checker already uses. Say which
-   options, inputs and refusals it covers. Follow the ELF claim where the formats agree, and don't copy what only ELF needs.
-2. Prove it of the Lean linker. Check on real links that the hypotheses hold and that damaged modules fail the statement.
-3. Cut the claim into [stages](claim-stages.md) that can be proved apart: reading, choosing definitions, liveness, index spaces,
-   relocations, and writing. List for each the Rust functions behind it, which of them translate and which theorems exist.
-4. Propose streams for the stages here, then prove the first stage about Bald's Rust.
+1. Prove that for links without bitcode the order in which it parses and lists files is that of `resolveIn`, and that it loads the same archive members.
+2. Then the winner of each name (`select::definitions`) and COMDAT groups (`select_comdats`), and with them `Job.Selects`.
+
+**Proposed streams.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). None is started.
+
+| Stream | Stage | Begin with | Size |
+| --- | --- | --- | --- |
+| A. Selection | `Job.Selects`, `Chosen` | The order of loading, above | Large. This stream goes on with it |
+| B. Validity | `Sane` | Only Lean: a right module made of valid files is valid. The typing rules are in `WasmLinkValidSpec` | Medium, independent of Rust |
+| C. Liveness | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
+| D. Numbers | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
+| E. Fields | `Code`, `Data` | `Patcher::value`, which should compute what `Link.claim` asks. Range and bytes of fields are proved | Large |
+| F. Sections | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that `bald_wasm_image_sections` chooses. The writers are proved | Medium |
+| G. Startup and custom sections | `Starting`, `Customs` | `__wasm_call_ctors` and wrapped commands | Medium |
+| H. Reading | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
+
+B, E and F can start at once, as they build on finished proofs. A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
 
 **Done when** each stage has a tested statement that follows from the claim's parts, and the first is proved about Bald.
 

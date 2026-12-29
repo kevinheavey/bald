@@ -23,11 +23,38 @@ def tableSize (m : Module) (t : Nat) : Nat :=
 def Lands (m : Module) (room : Nat → Nat) (size : Nat) (p : Placement) : Prop :=
   ∃ i e a, p = .active i e ∧ origin? m e = some a ∧ a+size ≤ room i
 
+/-- What the fields of a placed thing lead to. -/
+def Link.uses (l : Link) (im : Image) (t : Thing) : List Thing :=
+  let through (f : Nat) (fixups : List Fixup) := fixups.filterMap fun fx =>
+    (l.claim im f (some 0) fx).toOption.bind Claim.thing?
+  match t with
+  | .func f i => ((l.files[f]?.bind fun o => defined? o.module isFunc o.code i).map fun x => through f x.toList).getD []
+  | .data f s _ => ((l.segment? f s).map fun (_, _, x) => through f x).getD []
+  | .slot t => [t]
+  | _ => []
+
+/-- What a row can mean, called or not. -/
+def Link.senses (l : Link) (r : Row) : List Thing :=
+  [l.callee r.1 r.2, l.referent r.1 r.2, l.address r.1 r.2].filterMap fun
+    | .ok (.thing t _) => some t
+    | _ => none
+
+/-- An import that something in the module uses. Without garbage collection, any input may have used it. -/
+def Link.Imports (l : Link) (im : Image) (t : Thing) : Prop :=
+  (∃ u, (im.at u).isSome = true ∧ t ∈ l.uses im u) ∨
+  (l.options.gc = false ∧ ∃ r ∈ l.rows, t ∈ l.senses r) ∨
+  -- As wasm-ld does, a module can also import a function by its name if a loader supplies its address.
+  (∃ u name type, (im.at u).isSome = true ∧ l.options.loaderAddress .func name ∈ l.uses im u ∧ t = .outside "env" name (.func type)) ∨
+  -- And its own weak function, which it also exports.
+  (∃ name type, (l.replaceable name).any Symbol.weak = true ∧ t = .outside "env" name (.func type)) ∨
+  -- A module that a loader places can import these without a use.
+  (l.options.movable = true ∧ ∃ name ∈ loaderGlobals, t = .outside "env" name (.global (l.options.pointer (name = "__stack_pointer"))))
+
 /-- An import that the command line or an input asked for. -/
-def Wanted (s : Settings) (out : Module) (im : Image) (i : Import) : Prop :=
+def Wanted (s : Settings) (l : Link) (out : Module) (im : Image) (i : Import) : Prop :=
   (isMemory i.item = true ∧ s.importMemory = some (i.module, i.name)) ∨
   (isTable i.item = true ∧ (s.importTable = true ∨ s.options.movable = true) ∧ i.module = "env" ∧ i.name = tableName) ∨
-  ∃ shape, (im.at (.outside i.module i.name shape)).isSome = true ∧ shape? out i.item = some shape
+  ∃ shape, l.Imports im (.outside i.module i.name shape) ∧ shape? out i.item = some shape
 
 /-- The bytes of memory that the module asks for. -/
 def leastMemory (m : Module) : Nat := ((memory? m).map fun l => l.min*2^(l.page.getD 16)).getD 0
@@ -40,7 +67,7 @@ def Link.sharesOut (l : Link) (name : String) : Bool :=
 that an import may be missing. An exported address counts from the start of the module's memory, but that
 of a thread-local from its thread's block. -/
 def Link.Described (l : Link) (s : Settings) (out : Module) : Prop :=
-  ∃ d, dylink? out = some d ∧ d.needed = l.needed ∧ d.runpaths = s.runpaths ∧
+  ∃ d, dylink? out = some d ∧ d.needed.eraseDups = l.needed.eraseDups ∧ d.runpaths = s.runpaths ∧
     (∀ i ∈ out.imports, (i.module = "env" ∨ i.module = "GOT.mem" ∨ i.module = "GOT.func") → l.optional i.name = true →
       ∃ x ∈ d.imports, x.1 = "env" ∧ x.2.1 = i.name ∧ x.2.2 &&& 3 = 1) ∧
     ∀ e ∈ out.exports, e.space = .global → (l.sharesOut e.name = true ↔ ∃ x ∈ d.exports, x.1 = e.name ∧ x.2 &&& threadLocalExport ≠ 0)
@@ -51,7 +78,7 @@ structure Starts (s : Settings) (l : Link) (out : Module) (im : Image) : Prop wh
   data : ∀ d ∈ out.data, d.placement = .passive ∨ Lands out (fun _ => memorySize out) d.bytes.size d.placement
   elements : ∀ e ∈ out.elements, Lands out (tableSize out) e.items.size e.placement
   /-- An engine refuses to start a module if one import is missing. -/
-  imports : ∀ i ∈ out.imports, Wanted s out im i
+  imports : ∀ i ∈ out.imports, Wanted s l out im i
   initial : ∀ n, s.initialMemory = some n → leastMemory out = n
   heap : ∀ n, s.initialHeap = n → ∀ t ∈ im.stackTop.toList, t+n ≤ leastMemory out
   /-- Only a loader can give a module a stack. -/
@@ -79,21 +106,60 @@ theorem lands_sound {m room size p} (h : lands m room size p = true) : Lands m r
     exact ⟨i, e, a, rfl, ha, of_decide_eq_true h⟩
   | _ => cases h
 
-def wanted (s : Settings) (out : Module) (im : Image) (i : Import) : Bool :=
+/-- All that the placed things use. -/
+def Link.usedBy (l : Link) (im : Image) : Std.HashSet Thing :=
+  Std.HashSet.ofList (im.place.toList.flatMap fun (u, _) => l.uses im u)
+
+theorem Link.usedBy_sound {l : Link} {im t} (h : (l.usedBy im).contains t = true) :
+    ∃ u, (im.at u).isSome = true ∧ t ∈ l.uses im u := by
+  simp only [usedBy, Std.HashSet.contains_ofList, List.contains_iff_mem, List.mem_flatMap] at h
+  obtain ⟨⟨u, n⟩, hu, h⟩ := h
+  exact ⟨u, by simp [Image.at, Std.HashMap.mem_toList_iff_getElem?_eq_some.mp hu], h⟩
+
+/-- Whether `Link.Imports` allows `t`. `used` is `Link.usedBy`, and `senses` has those of all rows if they count. -/
+def Link.imported (l : Link) (used senses : Std.HashSet Thing) (t : Thing) : Bool :=
+  used.contains t || (!l.options.gc && senses.contains t) ||
+  (match t with
+    | .outside "env" name (.func _) => used.contains (l.options.loaderAddress .func name) || (l.replaceable name).any Symbol.weak
+    | _ => false) ||
+  (l.options.movable && loaderGlobals.any fun name =>
+    t = .outside "env" name (.global (l.options.pointer (name = "__stack_pointer"))))
+
+def Link.allSenses (l : Link) : Std.HashSet Thing :=
+  if l.options.gc then {} else Std.HashSet.ofList (l.rows.flatMap l.senses)
+
+theorem Link.imported_sound {l : Link} {im t} (h : l.imported (l.usedBy im) l.allSenses t = true) : l.Imports im t := by
+  simp only [imported, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, decide_eq_true_eq] at h
+  rcases h with ((h | ⟨g, h⟩) | h) | ⟨g, name, hn, h⟩
+  · exact Or.inl (usedBy_sound h)
+  · simp only [allSenses, g, Bool.false_eq_true, ite_false, Std.HashSet.contains_ofList, List.contains_iff_mem,
+      List.mem_flatMap] at h
+    exact Or.inr (.inl ⟨g, h⟩)
+  · split at h
+    · rename_i name type
+      rcases (Bool.or_eq_true ..).mp h with h | h
+      · obtain ⟨u, hu, h⟩ := usedBy_sound h
+        exact Or.inr (.inr (.inl ⟨u, name, type, hu, h, rfl⟩))
+      · exact Or.inr (.inr (.inr (.inl ⟨name, type, h, rfl⟩)))
+    · cases h
+  · exact Or.inr (.inr (.inr (.inr ⟨g, name, hn, h⟩)))
+
+def wanted (s : Settings) (allowed : Thing → Bool) (out : Module) (i : Import) : Bool :=
   (isMemory i.item && s.importMemory == some (i.module, i.name)) ||
   (isTable i.item && (s.importTable || s.options.movable) && i.module == "env" && i.name == tableName) ||
-  (shape? out i.item).any fun shape => (im.at (.outside i.module i.name shape)).isSome
+  (shape? out i.item).any fun shape => allowed (.outside i.module i.name shape)
 
-theorem wanted_sound {s out im i} (h : wanted s out im i = true) : Wanted s out im i := by
+theorem wanted_sound {s l out im i} (h : wanted s (Link.imported l (l.usedBy im) l.allSenses) out i = true) :
+    Wanted s l out im i := by
   simp only [wanted, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, Option.any_eq_true] at h
   rcases h with (⟨h, k⟩ | ⟨⟨⟨h, k⟩, m⟩, n⟩) | ⟨shape, h, k⟩
   · exact .inl ⟨h, k⟩
   · exact .inr (.inl ⟨h, k, m, n⟩)
-  · exact .inr (.inr ⟨shape, k, h⟩)
+  · exact .inr (.inr ⟨shape, Link.imported_sound k, h⟩)
 
 def Link.checkDescribed (l : Link) (s : Settings) (out : Module) : Result Unit := do
   let d ← must (dylink? out) "no facts for a loader"
-  require (d.needed = l.needed) "wrong libraries"
+  require (d.needed.eraseDups = l.needed.eraseDups) "wrong libraries"
   require (d.runpaths = s.runpaths) "wrong run paths"
   checkAll (fun i => require ((i.module = "env" ∨ i.module = "GOT.mem" ∨ i.module = "GOT.func") → l.optional i.name = true →
       d.imports.any (fun x => x.1 = "env" ∧ x.2.1 = i.name ∧ x.2.2 &&& 3 = 1) = true)
@@ -115,7 +181,9 @@ theorem Link.checkDescribed_sound {l : Link} {s out} (h : l.checkDescribed s out
 def checkStarts (s : Settings) (l : Link) (out : Module) (im : Image) : Result Unit := do
   require (out.data.all fun d => passive d.placement || lands out (fun _ => memorySize out) d.bytes.size d.placement) "data outside memory"
   require (out.elements.all fun e => lands out (tableSize out) e.items.size e.placement) "functions outside the table"
-  checkAll (fun i => require (wanted s out im i) s!"unexpected import {i.module}.{i.name}") out.imports.toList
+  let used := l.usedBy im
+  let senses := l.allSenses
+  checkAll (fun i => require (wanted s (l.imported used senses) out i) s!"unexpected import {i.module}.{i.name}") out.imports.toList
   require (s.initialMemory.all (leastMemory out = ·)) "wrong size of memory"
   require (im.stackTop.toList.all fun t => t+s.initialHeap ≤ leastMemory out) "no room for the heap"
   require (s.options.movable = false → im.stackTop.isSome = true ∧ s.options.stackSize ≤ leastMemory out) "no stack"

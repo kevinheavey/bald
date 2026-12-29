@@ -59,6 +59,9 @@ structure Options where
   shared : Bool := false
   /-- The names that memory is exported by. -/
   memoryNames : List String := ["memory"]
+  /-- Keep the first of several strong definitions. No command asks for that here. It is for
+  statements about files that contradict each other. -/
+  multiple : Bool := false
   deriving Repr, Inhabited
 
 /-- Whether a loader chooses where data and table entries go. -/
@@ -226,6 +229,8 @@ structure Loading where
   wanted : Std.HashMap String Row := {}
   /-- Files that are being read, innermost first. -/
   reading : List Nat := []
+  /-- `Options.multiple` -/
+  multiple : Bool := false
   deriving Inhabited
 
 /-- A piece of work. One reference can load a member in the middle of a file,
@@ -282,6 +287,7 @@ def symbol (s : Loading) (i : Nat) : Result (Loading × List Nat) := do
         if old.kind ≠ sym.kind then throw s!"{sym.name} has two kinds of definition"
         if Symbol.weak sym then pure false
         else if Symbol.weak old then pure true
+        else if s.multiple then pure false
         else throw s!"duplicate symbol {sym.name} in {s.files[r.1]!.path} and {s.files[f]!.path}"
     return (if replace then {s with names := s.names.insert sym.name {known with row := some (f, i), supplied := none}} else s, [])
   else if Symbol.weak sym then return (s, [])
@@ -343,13 +349,15 @@ def loadStubs (stubs : Std.HashMap String (List String)) : Nat → Std.HashSet S
     let (more, s) ← loadStubs stubs fuel (done.insertMany used) s pool
     return (exports ++ more, s)
 
-def resolve (options : Options) (inputs : List Input) : Result Link := do
+/-- Select files and definitions. After the inputs, the names in `asked` can load archive members, in this order.
+They are those of `--export` and `--export-if-defined`. -/
+def resolveIn (asked : List String) (options : Options) (inputs : List Input) : Result Link := do
   let (pool, work) ← inputs.foldlM (init := (#[], [])) fun (pool, work) x => do
     let (pool, new) ← shelve pool x
     return (pool, new :: work)
-  let names := options.undefined ++ options.exports ++ options.exportsIfDefined ++ options.entry.toList
+  let names := options.undefined ++ asked ++ options.entry.toList
   -- libc's destructors are looked up by name for command exports.
-  let (s, pool) ← Loading.walk.run {} pool (work.reverse.flatten ++ names.map .need ++ options.wraps.map .wrap ++
+  let (s, pool) ← Loading.walk.run {multiple := options.multiple} pool (work.reverse.flatten ++ names.map .need ++ options.wraps.map .wrap ++
     [.need "__wasm_call_dtors"])
   let (stubbed, s) ← loadStubs options.stubs (options.stubs.size + 1) {} s pool
   let chosen := s.names.fold (fun c name k => match k.row with
@@ -365,5 +373,10 @@ def resolve (options : Options) (inputs : List Input) : Result Link := do
   return {
     options, files := s.files, listed := s.listed.toList, direct := s.direct, groups := s.groups, chosen, wanted := s.wanted
     supplied, needed }
+
+def Options.asked (o : Options) : List String := o.exports ++ o.exportsIfDefined
+
+/-- The Lean linker looks names up in the order in which the command gives them. -/
+def resolve (options : Options) (inputs : List Input) : Result Link := resolveIn options.asked options inputs
 
 end WasmLink.Meaning

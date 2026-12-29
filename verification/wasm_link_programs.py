@@ -3,7 +3,8 @@
 
 Clang and rustc call each linker themselves, as `wasm-ld`. Every linker's
 program must print the recorded output, and import and export the same names
-as LLD's. The sources are in `wasm_link_programs/`.
+as LLD's. The sources are in `wasm_link_programs/`. Each linked module must also be
+right for its command, as the claim about whole links says (`WasmLinkClaimMain`).
 
 The Lean linker links every case. It is the
 `WasmLinkMain` that scripts/check-lean-formats.py compiles. Set `LEAN_PATH` to
@@ -315,6 +316,25 @@ def build(case, linker, where, tools, paths, env):
     return result
 
 
+# Two files of this case call a function with different types.
+OUTSIDE = {"c-mismatch"}
+
+
+def audit(case, linker, where):
+    """Check each final module against the command that the driver ran."""
+    claim = Path(os.environ.get("LEAN_PATH", ""), "WasmLinkClaimMain")
+    if not claim.is_file():
+        return
+    for place in sorted(where.glob("link-*")):
+        args = json.loads((place / "command.json").read_text())
+        args = args[2:] if args[:1] == ["-flavor"] else args
+        if "-r" in args:
+            continue
+        result = run([claim, args[args.index("-o") + 1], *args], place, None)
+        expected = "outside" if case.name in OUTSIDE else "right"
+        assert result.stdout.startswith(expected), f"{linker}: not {expected}: {result.stdout}{result.stderr}"
+
+
 def check(case, linkers, root, paths, modern):
     """Link one case with every linker and compare what the programs do."""
     interfaces = {}
@@ -333,6 +353,7 @@ def check(case, linkers, root, paths, modern):
             assert result.returncode, f"{linker} accepted the link"
             assert case.error in result.stderr, f"{linker}: {case.error!r} is not in\n{result.stderr}"
             continue
+        audit(case, linker, where)
         if case.modern and not modern:
             continue
         result = run([NODE, CORPUS / "run.mjs", where / "interface.json", corpus(case.host),
