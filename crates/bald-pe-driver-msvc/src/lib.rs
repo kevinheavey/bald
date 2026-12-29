@@ -5,6 +5,7 @@ mod libraries;
 mod state;
 use anyhow::{Context, Result, bail, ensure};
 use bald_c2_inputs::Mode;
+use bald_c2_toolset::cache::Cache;
 use bald_coff_archive::is_archive;
 use bald_coff_types::{
     IMAGE_FILE_MACHINE_AMD64 as X64, IMAGE_FILE_MACHINE_ARM64 as ARM64, IMAGE_FILE_MACHINE_I386 as X86, MsvcCodegen,
@@ -59,21 +60,15 @@ pub fn prepare<'a>(
 }
 
 /// An indexed library needs no worker, even when it contains /GL.
-fn lazy_index<'a>(
-    context: &InputContext<'_>,
-    work: &Path,
-    machine: u16,
-    mut objects: impl Iterator<Item = &'a [u8]>,
-) -> Result<Vec<u8>> {
-    let Some(first) = objects.next() else { return Ok(Vec::new()) };
-    let dir = tempfile::Builder::new().prefix("index-").tempdir_in(work)?;
-    let mut requests = Manifest::new(machine, false, true, false);
-    requests.automatic(false, true);
-    for (i, data) in std::iter::once(first).chain(objects).enumerate() {
-        requests.unit(i, 0, data, true)?;
-        fs::write(dir.path().join(format!("{i}.obj")), data)?;
+fn lazy_index(cache: &Cache<'_>, work: &Path, objects: Vec<&[u8]>) -> Result<Vec<u8>> {
+    if objects.is_empty() {
+        return Ok(Vec::new());
     }
-    bald_c2_driver::index(dir.path(), &requests.finish(), context.storage().is_one_shot())
+    cache.index(&objects, |machine, one_shot| {
+        let dir = tempfile::Builder::new().prefix("index-").tempdir_in(work)?;
+        let requests = Manifest::stage_index(dir.path(), machine, &objects)?;
+        bald_c2_driver::index(dir.path(), &requests, one_shot)
+    })
 }
 
 #[cold]
@@ -144,6 +139,8 @@ fn generate<'a>(
     }
     let incremental = pe.incremental_c2() || (pe.debug && link.is_some());
     let direct_profile = pe.direct_profile(request.output());
+    // The parser inserts "0" to veto final image caching when no path was supplied.
+    let option = request.common.cache.as_deref().filter(|p| *p != "0" || pe.msvc_cache_disabled || implicit_ltcg);
     let mut profile_cache = None;
     let (mut manifest, mut command) = if direct {
         let mut graph =
@@ -169,7 +166,6 @@ fn generate<'a>(
                 }
                 graph.profile(profile.mode.tag(), &bald_c2_driver::profile::compiler_path(&path)?)?;
                 if !incremental && !profile.mode.training() {
-                    let option = pe.msvc_cache_disabled.then_some("0");
                     profile_cache = Some(bald_c2_driver::profile::cache::Cache::new(request.output(), path, option));
                 }
             }
@@ -284,6 +280,8 @@ fn generate<'a>(
         cmd.args(&pe.directives);
         (None, Some(cmd))
     };
+    let one_shot = context.storage().is_one_shot();
+    let compiler_cache = Cache::new(request.output(), option, machine, one_shot);
     let lazy = modes.iter().any(|mode| mode.lazy);
     let names = if lazy {
         ensure!(direct && link.is_none(), "/start-lib requires the automatic MSVC LTCG backend");
@@ -291,7 +289,7 @@ fn generate<'a>(
             .iter()
             .zip(modes.iter())
             .filter_map(|(&data, mode)| (mode.lazy && bald_coff_archive::is_msvc_gl(data)).then_some(data));
-        lazy_index(context, work.path(), machine, inputs)?
+        lazy_index(&compiler_cache, work.path(), inputs.collect())?
     } else {
         Vec::new()
     };
@@ -335,6 +333,7 @@ fn generate<'a>(
             thin: &mut thin,
             state: state.as_mut(),
             profile_cache,
+            compiler_cache: &compiler_cache,
             command: &pe.directives,
             directives: Vec::new(),
             index: Default::default(),
@@ -343,16 +342,14 @@ fn generate<'a>(
             inputs: (paths, datas, modes, cache),
             kinds: &mut kinds,
         };
-        let one_shot = context.storage().is_one_shot();
         let mut manifest = graph.finish();
         if pe.msvc_ltcg_off {
             Mode::Select.apply(&mut manifest)?;
         } else if pe.msvc_ltcg_status && link.is_none() {
             Mode::Status.apply(&mut manifest)?;
         }
-        let enabled =
-            link.is_none() && one_shot && !pe.msvc_cache_disabled && (incremental || resolver.profile_cache.is_some());
-        let mut session = bald_c2_toolset::replay::Session::start(&mut resolver, request.output(), enabled, &manifest);
+        let enabled = link.is_none() && (incremental || resolver.profile_cache.is_some());
+        let mut session = bald_c2_toolset::replay::Session::start(&mut resolver, &compiler_cache, enabled, &manifest);
         let key = session.key();
         if link.is_none()
             && incremental
@@ -369,6 +366,9 @@ fn generate<'a>(
             bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut session, phase)?
         };
         session.save(request.output());
+        if let Some(marker) = compiler_cache.index_phase() {
+            phase(marker);
+        }
         if let Some(cache) = resolver.profile_cache {
             cache.finish_with_owners(&mut result.object, &mut result.owners)?;
         }
@@ -510,7 +510,7 @@ fn generate<'a>(
     let Some(mut generated) = generated else { return Ok(prepared) };
     let database = match (reused, incremental) {
         (true, _) => state.as_mut().and_then(|s| s.debug_database.take()),
-        (_, true) => state::database(work.path())?,
+        (_, true) => bald_pe_msvc_inputs::pair::generated_database(work.path())?,
         _ => None,
     };
     if let Some(inlinees) = inlinees

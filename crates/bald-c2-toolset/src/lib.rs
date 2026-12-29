@@ -2,6 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use std::path::PathBuf;
 
+pub mod cache;
 pub mod replay;
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub mod source;

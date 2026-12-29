@@ -21,6 +21,7 @@ pub(super) struct Search<'v, 'a> {
     pub work: &'v Path,
     pub thin: &'v mut thin::Catalog<'a>,
     pub state: Option<&'v mut super::state::Outputs>,
+    pub compiler_cache: &'v bald_c2_toolset::cache::Cache<'v>,
     pub profile_cache: Option<Box<bald_c2_driver::profile::cache::Cache>>,
     pub command: &'v [String],
     pub directives: Vec<u8>,
@@ -187,7 +188,7 @@ impl Resolver for Search<'_, '_> {
             }
             if !extra.is_empty() {
                 let groups =
-                    super::lazy_index(self.context, self.work, self.machine, extra.iter().map(|&(_, data)| data))?;
+                    super::lazy_index(self.compiler_cache, self.work, extra.iter().map(|&(_, data)| data).collect())?;
                 let mut index = groups.as_slice();
                 for (path, data) in extra {
                     bald_pe_msvc_inputs::manifest::gl(data, &mut Some(self.machine))?;

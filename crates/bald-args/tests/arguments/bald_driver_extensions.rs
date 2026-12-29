@@ -252,6 +252,18 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
 }
 
 #[test]
+fn automatic_msvc_preserves_named_compiler_cache_in_both_orders() {
+    for mode in ["/ltcg", "/ltcg:incremental", "/useprofile", "/genprofile"] {
+        for flags in [[mode, "--cache=build/state"], ["--cache=build/state", mode]] {
+            let args = parse("lld-link", &flags);
+            assert!(args.pe.msvc_c2 && !args.pe.msvc_cache_disabled);
+            assert_eq!(args.common.cache.as_deref(), Some("build/state"));
+        }
+        assert!(crate::support::driver("lld-link", [mode, "--cache=build/state", "--cache=0", "main.obj"]).is_err());
+    }
+}
+
+#[test]
 fn automatic_msvc_profiles_disable_image_replay_and_preserve_explicit_cache_opt_out() {
     assert!(parse("lld-link", &["/USEPROFILE", "--cache=0"]).pe.msvc_cache_disabled);
     for (option, mode) in [

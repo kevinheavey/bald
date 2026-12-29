@@ -1,5 +1,5 @@
 # Use a Native Tools prompt for the host and target under test.
-param([Parameter(Mandatory)][string]$Bald)
+param([Parameter(Mandatory)][string]$Bald, [switch]$Arm64EC)
 $ErrorActionPreference = 'Stop'
 $bald = (Resolve-Path -LiteralPath $Bald).Path
 $cl = (Get-Command cl.exe -ErrorAction Stop).Source
@@ -14,6 +14,10 @@ if ($target -notin 'x86', 'x64', 'arm64' -or $compilerHost -notin 'hostx64', 'ho
 }
 $nativeArm = $compilerHost -eq 'hostarm64'
 $platform = if ($nativeArm) { 'arm64-native' } else { $target }
+if ($Arm64EC) {
+    if ($target -ne 'arm64') { throw "Select the ARM64 target tools for -Arm64EC" }
+    $platform = if ($nativeArm) { 'arm64ec-native' } else { 'arm64ec' }
+}
 $rustTarget = if ($nativeArm) { 'aarch64-pc-windows-msvc' } else { 'x86_64-pc-windows-msvc' }
 $machine = if ($nativeArm) { 0xaa64 } else { 0x8664 }
 $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($bald))
@@ -26,7 +30,7 @@ try {
 } finally {
     $reader.Dispose()
 }
-$pdbutil = (Get-Command llvm-pdbutil.exe -ErrorAction Stop).Source
+if (-not $Arm64EC) { $pdbutil = (Get-Command llvm-pdbutil.exe -ErrorAction Stop).Source }
 $version = (Get-Item (Join-Path $bin 'c2.dll')).VersionInfo.FileVersionRaw
 Write-Host "Validating installed MSVC $platform C2 $version in $bin"
 $work = New-Item -ItemType Directory -Path "target/c2-$([guid]::NewGuid())"
@@ -51,21 +55,27 @@ try {
         $env:LIB = $lib
     }
     $helper = Join-Path $work.FullName "$rustTarget\ci-test\bald-c2.exe"
-    $options = @('--direct-c2', '--pdbutil', $pdbutil)
-    if ($target -eq 'x64') { $options += '--runtime' }
-    $checks = @()
-    if ($target -eq 'x64') { $checks += '--bigobj' }
-    python -u scripts/probe-msvc-ltcg.py --bald $bald --backend $helper @options @checks
-    if ($LASTEXITCODE) { throw "C2 $version did not pass validation" }
+    if (-not $Arm64EC) {
+        $options = @('--direct-c2', '--pdbutil', $pdbutil)
+        if ($target -eq 'x64') { $options += '--runtime' }
+        $checks = @()
+        if ($target -eq 'x64') { $checks += '--bigobj' }
+        python -u scripts/probe-msvc-ltcg.py --bald $bald --backend $helper @options @checks
+        if ($LASTEXITCODE) { throw "C2 $version did not pass validation" }
+    }
     # Test automatic discovery in isolation before installing anything.
     $name = "bald-c2-bc26-$platform-$version.exe"
     $candidate = Join-Path $work.FullName $name
     $staged = Join-Path $work.FullName 'bald-pe.exe'
     Move-Item -LiteralPath $helper -Destination $candidate
     Copy-Item -LiteralPath $bald -Destination $staged
-    python -u scripts/probe-msvc-ltcg.py --bald $staged @options
+    if ($Arm64EC) {
+        python -u scripts/ci/msvc-arm64ec.py $staged --validate $candidate
+    } else {
+        python -u scripts/probe-msvc-ltcg.py --bald $staged @options
+    }
     if ($LASTEXITCODE) { throw "Automatic /LTCG did not pass validation with C2 $version" }
-    if ($target -ne 'x64') {
+    if (-not $Arm64EC -and $target -ne 'x64') {
         $images = Join-Path $work.FullName 'images'
         python -u scripts/probe-msvc-ltcg.py --bald $staged @options --cross-runtime $images
         if ($LASTEXITCODE) { throw "C++ runtime links failed with C2 $version" }

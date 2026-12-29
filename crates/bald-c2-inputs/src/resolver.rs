@@ -57,11 +57,13 @@ pub trait Resolver {
     fn libraries(&mut self, directives: &[u8]) -> Result<Vec<u8>>;
 }
 
-/// Request and response files live in the private directory alongside
-/// inputs.c2. Keep arbitrary names and binary manifests out of text pipes.
-pub struct Companion<'a>(pub &'a Path);
+/// Binary requests, responses and optional trace stay in the private work directory.
+pub struct Companion<'a>(pub &'a Path, pub Option<Vec<u8>>);
 
 impl Resolver for Companion<'_> {
+    fn transcript(&mut self) -> Option<&mut Vec<u8>> {
+        self.1.as_mut()
+    }
     fn originals(&self) -> Option<Originals<'_>> {
         None
     }

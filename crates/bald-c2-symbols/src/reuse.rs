@@ -30,7 +30,7 @@ pub struct Fingerprint {
 }
 
 // Hash a shared compiler PDB only once per link. Restrict the cache to
-// absolute, local PDBs in the build tree. Keep the read guard through
+// absolute PDBs on local volumes. Keep the read guard through
 // code generation so a writer cannot change the bytes behind this key.
 fn pin_server(
     servers: &mut rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
@@ -50,10 +50,6 @@ fn pin_server(
     {
         return None;
     }
-    let cwd = std::env::current_dir().ok()?;
-    if !path.canonicalize().ok()?.starts_with(cwd.canonicalize().ok()?) {
-        return None;
-    }
     let mut options = std::fs::File::options();
     #[cfg(windows)]
     {
@@ -61,6 +57,10 @@ fn pin_server(
         options.share_mode(1);
     }
     let mut file = options.read(true).open(path).ok()?;
+    #[cfg(windows)]
+    if !bald_output_windows_map::on_local_volume(&file) {
+        return None;
+    }
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() == 0 {
         return None;
@@ -83,6 +83,29 @@ fn field(hash: &mut XxHash3_128, tag: u8, bytes: &[u8]) {
     hash.write(&[tag]);
     hash.write(&(bytes.len() as u64).to_le_bytes());
     hash.write(bytes);
+}
+
+/// Keep shared compiler PDBs pinned until the indexing worker returns.
+/// Length prefixes distinguish different partitions of the same bytes.
+pub struct IndexKey {
+    pub digest: [u8; 16],
+    _guards: rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
+}
+
+impl IndexKey {
+    pub fn new(compiler: &[u8; 16], inputs: &[&[u8]]) -> Option<Self> {
+        let mut hash = XxHash3_128::new();
+        let mut servers = rustc_hash::FxHashMap::default();
+        hash.write(compiler);
+        for data in inputs {
+            use bald_c2_inputs::producer::{TypeSource, type_source};
+            if type_source(data) != TypeSource::Embedded {
+                pin_server(&mut servers, &mut hash, data)?;
+            }
+            field(&mut hash, b'I', data);
+        }
+        Some(Self { digest: hash.finish_128().to_le_bytes(), _guards: servers })
+    }
 }
 
 impl Fingerprint {
@@ -119,8 +142,8 @@ impl Fingerprint {
         Self { hash: Some(hash), ..Self::default() }
     }
 
-    pub fn record(&mut self) {
-        self.trace = Some(Vec::new());
+    pub fn record(&mut self, version: [u16; 4]) {
+        self.trace = Some(version.into_iter().flat_map(u16::to_le_bytes).collect());
     }
 
     /// Hash the selected payload, not the enclosing archive. A type server

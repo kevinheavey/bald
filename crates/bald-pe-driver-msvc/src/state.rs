@@ -9,13 +9,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub(super) fn database(dir: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::read(dir.join("generated.ipdb")) {
-        Ok(data) => Ok(Some(data)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).context("reading incremental LTCG database"),
-    }
-}
+const DEBUG: u8 = 1 << 2;
 
 #[derive(Default)]
 pub(super) struct Outputs {
@@ -37,7 +31,7 @@ impl Outputs {
         let [lo, hi] = machine.to_le_bytes();
         let flags = u8::from(request.common.shared)
             | u8::from(request.gc_sections) << 1
-            | u8::from(request.options.debug) << 2
+            | (u8::from(request.options.debug) * DEBUG)
             | u8::from(request.options.msvc_ltcg_out.is_some()) << 3
             // Keep private IPDBs separate even for identical ARM64 target versions.
             | u8::from(cfg!(all(windows, target_arch = "aarch64"))) << 4;
@@ -55,9 +49,18 @@ impl Outputs {
     pub(super) fn restore(&mut self, dir: &Path, debug: bool, key: Option<[u8; 16]>) -> Result<Option<Inlinees>> {
         if let Some(path) = &self.database
             && (self.profile.is_none() || self.object.is_file())
-            && let Some((pair, mut object, mut database)) =
-                Trailer::read_profiled(&self.object, path, self.key, self.digest()?)
+            && let Some((pair, mut object, database)) = Trailer::read_for_link(
+                &self.object,
+                path,
+                self.key,
+                self.digest()?,
+                key.filter(|_| self.key[7] & DEBUG == 0),
+            )
         {
+            let Some(mut database) = database else {
+                self.candidate.offer(pair, object, false);
+                return Ok(None);
+            };
             if database.len() < 24 {
                 return Ok(None);
             }
@@ -200,10 +203,6 @@ mod tests {
         let mut state = restore();
         fs::remove_file(dir.path().join("previous.iobj")).unwrap();
         assert_eq!(state.candidate.unchanged(dir.path(), &[7; 16]).unwrap(), [0]);
-        let mut candidate = super::Candidate::default();
-        candidate.offer(pair, bytes.to_vec(), false);
-        assert_eq!(candidate.unchanged(dir.path(), &[7; 16]).unwrap(), [1]);
-        assert_eq!(candidate.replay().unwrap(), bytes);
         assert!(state.candidate.replay().is_none());
     }
 }

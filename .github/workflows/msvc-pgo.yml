@@ -6,6 +6,10 @@ on:
   pull_request:
     paths:
       - '.github/workflows/msvc-pgo.yml'
+      - 'scripts/validate-msvc-c2.ps1'
+      - 'crates/bald-args-parser/**'
+      - 'crates/bald-output-windows-map/**'
+      - 'crates/bald-pe-lib/tests/msvc_ltcg.rs'
       - 'scripts/ci/msvc-profile.py'
       - 'scripts/ci/msvc-arm64ec.py'
       - 'scripts/ci/msvc-profile-ninja.py'
@@ -54,6 +58,18 @@ jobs:
         run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe
       - name: Check profile options, exception handling and legacy LTCG modes
         run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
+      - name: Check cache invalidation and replay protocol
+        run: cargo test --locked -p bald-c2-toolset
+      - name: Check embedded linker reuse
+        run: cargo test --locked -p bald-pe-lib --no-default-features --test msvc_ltcg -- --ignored --show-output --test-threads=1
+        env:
+          BALD_TEST_PE_EXE: ${{ github.workspace }}/target/debug/bald-pe.exe
+      - name: Validate the pinned ARM64EC compiler and worker
+        shell: pwsh
+        run: |
+          $bin = Split-Path (Get-Command cl.exe).Source
+          $env:PATH = "$(Split-Path $bin)\arm64;$env:PATH"
+          ./scripts/validate-msvc-c2.ps1 -Bald target/debug/bald-pe.exe -Arm64EC
       - name: Check full and incremental PGO on Ninja
         if: matrix.arch == 'x64'
         run: python scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe

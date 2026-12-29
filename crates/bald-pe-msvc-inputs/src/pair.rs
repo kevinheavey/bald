@@ -107,6 +107,19 @@ impl Trailer {
         tag: [u8; 8],
         profile: Option<[u8; 16]>,
     ) -> Option<(Self, Vec<u8>, Vec<u8>)> {
+        let (pair, bytes, data) = Self::read_for_link(object, database, tag, profile, None)?;
+        Some((pair, bytes, data?))
+    }
+
+    /// Release replay only needs the verified object. Keep the full IPDB
+    /// for debug splitting and partial codegen, stream it for exact hits.
+    pub fn read_for_link(
+        object: &Path,
+        database: &Path,
+        tag: [u8; 8],
+        profile: Option<[u8; 16]>,
+        release: Option<[u8; 16]>,
+    ) -> Option<(Self, Vec<u8>, Option<Vec<u8>>)> {
         let regular_size = |path: &Path| {
             let meta = fs::symlink_metadata(path).ok()?;
             (meta.is_file() && meta.len() <= u64::from(u32::MAX)).then_some(meta.len())
@@ -116,15 +129,37 @@ impl Trailer {
         file.seek(SeekFrom::Start(length)).ok()?;
         let mut trailer = Self([0; SIZE], profile);
         file.read_exact(&mut trailer.0).ok()?;
-        if trailer.0[..8] != tag || trailer.0[8..16] != regular_size(database)?.to_le_bytes() {
+        let size = regular_size(database)?;
+        if trailer.0[..8] != tag || trailer.0[8..16] != size.to_le_bytes() {
             return None;
         }
         file.rewind().ok()?;
         let mut bytes = Vec::with_capacity(length as usize);
         file.take(length).read_to_end(&mut bytes).ok()?;
-        let data = fs::read(database).ok()?;
-        (Self::new_profiled(tag, &bytes, &data, trailer.selection(), profile) == trailer)
-            .then_some((trailer, bytes, data))
+        if bytes.len() as u64 != length || !trailer.matches_object(&bytes) {
+            return None;
+        }
+        let mut db = File::open(database).ok()?;
+        if size >= 24 && release == Some(trailer.selection()) && trailer.selection() != [0; 16] {
+            let mut hash = XxHash3_128::new();
+            let mut buffer = vec![0; (size as usize).min(64 * 1024)];
+            let mut left = size as usize;
+            while left != 0 {
+                let n = left.min(buffer.len());
+                db.read_exact(&mut buffer[..n]).ok()?;
+                hash.write(&buffer[..n]);
+                left -= n;
+            }
+            return (hash.finish_128().to_le_bytes() == trailer.0[32..48] && db.metadata().ok()?.len() == size)
+                .then_some((trailer, bytes, None));
+        }
+        let mut data = Vec::with_capacity(size as usize);
+        db.read_to_end(&mut data).ok()?;
+        (data.len() as u64 == size && XxHash3_128::oneshot(&data).to_le_bytes() == trailer.0[32..48]).then_some((
+            trailer,
+            bytes,
+            Some(data),
+        ))
     }
 }
 
@@ -155,5 +190,13 @@ impl Candidate {
         let (_, object, _) = self.verified.take()?;
         self.selected?;
         Some(object)
+    }
+}
+
+pub fn generated_database(dir: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(dir.join("generated.ipdb")) {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).context("reading incremental LTCG database"),
     }
 }

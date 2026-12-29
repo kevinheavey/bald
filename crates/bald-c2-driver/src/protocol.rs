@@ -35,6 +35,8 @@ impl Read for Stdout {
 }
 
 pub(super) fn run(dir: &Path, cmd: &mut Command, resolver: &mut dyn Resolver) -> Result<Output> {
+    let trace = dir.join("trace.c2");
+    let record = resolver.transcript().is_some() && fs::File::create(&trace).is_ok();
     let errors = dir.join("stderr.c2");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(fs::File::create(&errors)?).spawn()?;
     let mut stdout = Vec::new();
@@ -66,5 +68,11 @@ pub(super) fn run(dir: &Path, cmd: &mut Command, resolver: &mut dyn Resolver) ->
         return Err(e);
     }
     let status = child.wait()?;
+    if record
+        && status.success()
+        && let Some(output) = resolver.transcript()
+    {
+        *output = fs::read(trace).unwrap_or_default();
+    }
     Ok(Output { status, stdout, stderr: fs::read(errors)? })
 }

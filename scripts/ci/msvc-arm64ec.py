@@ -1,16 +1,18 @@
 """Link ARM64EC /GL with the EC side of the ARM64 runtime libraries."""
+import argparse
 from pathlib import Path
 import os
 import subprocess
-import sys
+import shutil
 import tempfile
 
 from msvc_profile_tools import environments
 
 
-def check(bald, tools, env, work, native):
+def check(bald, tools, env, work, native, helper=None):
     env = dict(env, PATH=str(tools) + ";" + env["PATH"], BALD_INTERNAL_USER_CACHE=str(work / "cache"))
     env.pop("BALD_CACHE", None)
+    env["BALD_C2_DLL"] = str(tools / "c2.dll")
     env["LIB"] = ";".join(str(p.with_name("arm64") if p.name.lower() == "x64" else p)
                           for p in map(Path, env["LIB"].split(";")) if p.name)
 
@@ -44,23 +46,42 @@ def check(bald, tools, env, work, native):
             run(exe, expected=42)
         return log
 
+    if helper:
+        # Even for a built-in compiler, require the exact pinned worker to link.
+        log = link("/ltcg", "--msvc-c2=" + str(helper))
+        if b"pe-c2-helper:" not in log:
+            raise RuntimeError(f"pinned worker did not run: {log!r}")
     link("/ltcg")
     link("/ltcg:off")
     link("/ltcg", "--msvc-ltcg=" + str(tools / "link.exe"))
     for _ in range(2):
         log = link("/ltcg:incremental", "/debug", "/ltcgout:app.iobj")
-    if b"pe-c2-replay:" not in log or b"pe-c2-stage:" in log:
+    # A separately pinned patch can reuse after worker-side selection.
+    warm = b"Bald reused the unchanged MSVC LTCG object" if helper else b"pe-c2-replay:"
+    if warm not in log or (not helper and b"pe-c2-stage:" in log):
         raise RuntimeError(f"expected ARM64EC replay: {log!r}")
     link("/ltcg", "/genprofile")
     if native:
         link("/ltcg", "/useprofile")
         log = link("/ltcg", "/useprofile")
-        if b"pe-c2-replay:" not in log:
+        if warm not in log:
             raise RuntimeError(f"expected ARM64EC profile replay: {log!r}")
 
 
 def main():
-    bald = Path(sys.argv[1]).resolve()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bald", type=Path)
+    parser.add_argument("--validate", type=Path, help="validate this pinned worker with the active ARM64 tools")
+    args = parser.parse_args()
+    bald = args.bald.resolve()
+    if args.validate:
+        tools = Path(shutil.which("cl.exe")).parent
+        if tools.name.lower() != "arm64":
+            parser.error("select an ARM64 Native Tools environment")
+        native = tools.parent.name.lower() == "hostarm64"
+        with tempfile.TemporaryDirectory() as directory:
+            check(bald, tools, os.environ.copy(), Path(directory), native, args.validate.resolve())
+        return
     tested = []
     for root, arch, tools, env in environments():
         if arch == "x86" or not root.name.startswith(("14.44.", "14.52.")):

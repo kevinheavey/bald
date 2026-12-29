@@ -357,7 +357,7 @@ const PROGRESS_ID: Guid =
 
 pub(super) fn index(dir: &Path, manifest: &[u8]) -> Result<()> {
     let mut records = Vec::new();
-    let mut resolver = bald_c2_inputs::resolver::Companion(dir);
+    let mut resolver = bald_c2_inputs::resolver::Companion(dir, None);
     generate(dir, manifest, &mut resolver, &mut |_| {}, Some(&mut records))?;
     std::fs::write(dir.join("index.c2"), records)?;
     Ok(())
@@ -447,7 +447,7 @@ pub(super) fn generate(
     }
     job.fingerprint = bald_c2_symbols::reuse::Fingerprint::start(&inputs, version, &dll, manifest);
     if resolver.transcript().is_some() {
-        job.fingerprint.record();
+        job.fingerprint.record(version);
     }
     let mut graph = Graph::new(&inputs, minor < 36)?;
     let mut start = 0;
