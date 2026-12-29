@@ -2580,7 +2580,7 @@ include = ["bald_layout_bin_classify::classify_all", "bald_layout_bin_classify::
 parallel = true
 arbitrary = true
 cases = "DriverEarlyClassifyCases"
-modules = { Straight = [], DriverEarlyClassify = ["force_iff", "early", "skip_iff", "bypass", "forcedSection"], DriverEarlyClassifyImpl = ["production", "population", "totals", "classify_exact", "implements_skip", "early_return"], DriverEarlyClassifyControls = ["realize", "boundary"], DriverEarlyClassifyRoutes = ["ordinaryBatch", "ordinaryReads", "classifyCall", "duplicatePrefix", "missingPrefix", "directCall", "duplicate", "missing"], DriverEarlyClassifyConnect = ["installed", "ordinary_return", "ordinary_witness"], DriverClassPrepNative = ["serialReturn", "positiveClass", "positivePrep"] }
+modules = { Straight = [], DriverEarlyClassify = ["force_iff", "early", "skip_iff", "bypass", "forcedSection"], DriverEarlyClassifyImpl = ["production", "population", "totals", "classify_exact", "implements_skip", "early_return"], DriverEarlyClassifyControls = ["realize", "boundary"], DriverEarlyClassifyRoutes = ["ordinaryBatch", "ordinaryReads", "classifyCall", "duplicatePrefix", "missingPrefix", "directCall", "duplicate", "missing"], DriverEarlyClassifyConnect = ["installed", "ordinary_return", "ordinary_witness"], DriverClassPrepNative = ["serialReturn", "positiveClass", "positivePrep"], DriverPreparedPairNative = ["preparedPair"] }
 
 [layout-types]
 roots = ["crate::SymtabPlan::globals", "bald_layout_records::GlobalSymbols::new"]
