@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{"arch": "x64", "suite": "search"}]
+        include: [{"arch": "x64", "suite": "owners"}]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -609,34 +609,34 @@ jobs:
           github-token: ${{ github.token }}
           name: bald-${{ matrix.arch }}
           path: target/debug
-      - name: Compare library search against Microsoft LINK
+      - name: Compare static function and inline records with LINK
         shell: python
         run: |
           from pathlib import Path
           import subprocess as sp, shutil
           bald=Path('target/debug/bald-pe.exe').resolve()
-          work=Path('D:/paths')
+          work=Path('D:/owners')
           work.mkdir()
-          def call(*args):
-           return sp.run(args,cwd=work,capture_output=True,timeout=90)
-          def run(*args):
-           p=call(*args)
-           if p.returncode: raise RuntimeError(f'{args} {p.stdout[-250:]} {p.stderr[-250:]}')
-          (work/'app.c').write_text('#pragma comment(lib,"dual.lib")\nint step(void);int main(void){return step();}')
-          run('cl.exe','/nologo','/c','/O2','/GL','app.c')
-          for name,value in [('One',42),('Two',43),('München',44)]:
-           (work/name).mkdir()
-           (work/'part.c').write_text('int step(void){return '+str(value)+';}')
-           run('cl.exe','/nologo','/c','/O2','/GL','part.c')
-           run('lib.exe','/nologo','/out:'+name+'/dual.lib','part.obj')
-          for i,(directories,expected) in enumerate([(['One','Two'],42),(['Two','One'],43),(['ONE','tWo'],42),(['One/../Two','One'],43),(['München','Two'],44)]):
-           for name,cmd in [('link',['link.exe']),('explicit',[bald,'--flavor','lld-link','--msvc-ltcg='+shutil.which('link.exe')])]:
-            image=work/f'{name}{i}.exe'
-            p=call(*cmd,'/ltcg','app.obj','/out:'+image.name,*['/libpath:'+d for d in directories])
+          def run(*args,allow=False,code=0):
+           p=sp.run(args,cwd=work,capture_output=True,timeout=90)
+           if p.returncode!=code and not allow: raise RuntimeError(f'{args} {p.stdout[-250:]} {p.stderr[-250:]}')
+           return p
+          for idx,(name,body) in enumerate([('left','int left(int n){return local(n);}'),('right','int left(int); int main(int n,char**v){return left(n)+local(n);}')]):
+           (work/(name+'.cpp')).write_text('static __forceinline int bump(int n) { return n+'+str(10+20*idx)+'; }\nstatic __declspec(noinline) int local(int n){return bump(n);}\n'+body)
+          run('cl.exe','/nologo','/c','/O2','/Z7','/GL','left.cpp','right.cpp')
+          for name,cmd in [('link',['link.exe','/ltcg']),('inc',[bald,'--flavor','lld-link','/ltcg:incremental']),('full',[bald,'--flavor','lld-link','/ltcg']),('save',[bald,'--flavor','lld-link','/ltcg','/ltcgout:full.iobj'])]:
+           for phase in ['/genprofile','/useprofile']:
+            image=work/(name+'.exe')
+            p=run(*cmd,'left.obj','right.obj','/out:'+image.name,phase,*(['/debug'] if name!='save' else []),allow=True)
+            print('Case',name,phase,p.returncode,p.stderr[-250:],flush=True)
             if p.returncode:
-             print('Diagnostic',name,directories,p.stdout[-300:],p.stderr[-300:],flush=True)
-             if i<2:raise RuntimeError('plain search failed')
-             continue
-            value=call(image).returncode
-            print('Executed',name,directories,value,flush=True)
-            assert value==expected
+             if b'C2 does not say which object' not in p.stderr:raise RuntimeError(p.stdout[-350:])
+             break
+            run(image,code=42)
+            if name!='save':
+             info=run('llvm-pdbutil.exe','dump','-symbols','-l',name+'.pdb').stdout.decode(errors='replace').splitlines()
+             print('Locals',name,[x for x in info if any(k in x for k in ['.cpp','local','S_INLINESITE','bump','left.obj','right.obj'])][:20],flush=True)
+            else:
+             dump=run('llvm-readobj.exe','--codeview','full.iobj',allow=True)
+             lines=dump.stdout.decode(errors='replace').splitlines()
+             print('Metadata',phase,dump.returncode,len(lines),[x.strip() for x in lines if any(k in x for k in ['.cpp','local','S_INLINESITE','bump','left.obj','right.obj','FileID:','Filename:','FunctionType:','FileChecksum','LinkageName:'])][:65],dump.stderr[:120],flush=True)
