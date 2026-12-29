@@ -132,17 +132,19 @@ On 2026-12-29 the first run found six kinds in LLD mode, where Bald did what LLD
 
 - The Lean linker defined `__GNU_EH_FRAME_HDR`, `__rel_iplt_start` (which only machines with `REL` relocations have) and the limits of removed `SHF_LINK_ORDER` sections.
 - It chose a unique definition over an earlier weak one, and ignored definitions in excluded sections. It refuses both now (`Lazy.strange`), and also limits of sections that are not loaded. No compiler makes such files.
-- `ClashesFor.lazyTwice` asked Bald to refuse two absolute definitions with one value, which all linkers accept (`Lazy.agree`). The Lean linker still refuses them.
-- The limits of a removed section in a shared object, or beside one, are left out: the Lean linker refuses them (`Fate.forsaken`). AddressSanitizer can lead to such a link if `--gc-sections` removes all variables.
+- `ClashesFor.lazyTwice` asked Bald to refuse two absolute definitions with one value, which all linkers accept unless the value is zero (`Lazy.agree`). The Lean linker still refuses them.
+- The limits of a removed section in a shared object, or beside one, are left out if code that stays uses them: the Lean linker refuses that (`Fate.forsaken`). AddressSanitizer can lead to such a link if `--gc-sections` removes all variables.
 
 The test also found a fault of Bald in both modes: an optional `__start_x` of an excluded section was the load address in a PIE or library, not null.
 
-**In GNU mode the claim is still false** for the cases that `GNU_FAULTS` in the test lists. The first matters most, since such a link needs nothing unusual but two objects:
+**In GNU mode the claim is still false for two kinds of links.** The first is two objects that define a name as the same number (`v=5` in both). `ClashesFor.twice` asks Bald to refuse them, but GNU ld and Bald link them.
+The statement is wrong there, not Bald. LLD and Bald in LLD mode link them too, unless the number is zero.
+The second is a program that needs `__start_x` of a section that is not loaded: `ClashesFor.missing` calls the name undefined, and GNU ld and Bald make it zero. An exception in `System.beyond` took the examples
+that evaluate it from seconds to more than 18 minutes each.
 
-- `ClashesFor.twice` asks Bald to refuse two absolute definitions with the same value. GNU ld and Bald link them.
-- The Lean linker keeps a section with `SHF_LINK_ORDER` for its `__start_x`. GNU ld and Bald don't.
-- It defines `__rel_iplt_start` on x86-64, and not the limits of a section that is not loaded.
-- Bald exports some absolute names in another way than the claim asks, and refuses a shared object that uses a name from an excluded section, which GNU ld links.
+The other contradictions in GNU mode are repaired. The Lean linker now drops a section with `SHF_LINK_ORDER` in spite of its `__start_x`, has no `__rel_iplt_start` on x86-64, and refuses names that GNU ld gives a useless
+value (`Fate.stray`): limits of a section that is not loaded or went away, and definitions in excluded sections. It also refuses to export a number without a
+size if there is a variable of the same name elsewhere (`Fate.borrowed`): GNU ld gives the number the type and size of the variable, and Bald some of it.
 
 ## What it does not say
 

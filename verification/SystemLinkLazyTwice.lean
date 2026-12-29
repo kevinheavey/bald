@@ -68,9 +68,9 @@ theorem pass_allowing {q : Request} {xs : List Input} {c : Choosing} (ok : pass 
   exact bind_ok.mpr ⟨_,Request.begin_allowing begun,bind_ok.mpr ⟨e,early,bind_ok.mpr ⟨_,read_allowing all,
     bind_ok.mpr ⟨t,asked,bind_ok.mpr ⟨_,pull_allowing last,rfl⟩⟩⟩⟩⟩
 
-/-- Both definitions are numbers, and the same one. LLD, GNU ld and Bald do not mind. -/
+/-- Both definitions are numbers, and the same one. LLD does not mind, unless it is zero, and neither does Bald. GNU ld also allows zero. -/
 def agree (a b : ObjectFile) (i j : Nat) : Prop :=
-  a.symbols[i]!.location = .absolute ∧ b.symbols[j]!.location = .absolute ∧ a.symbols[i]!.value = b.symbols[j]!.value
+  a.symbols[i]!.location = .absolute ∧ b.symbols[j]!.location = .absolute ∧ a.symbols[i]!.value = b.symbols[j]!.value ∧ a.symbols[i]!.value ≠ 0
 
 /-- `Choosing.Twice`, but not for two definitions that agree. -/
 def Clash (c : Choosing) : Prop :=

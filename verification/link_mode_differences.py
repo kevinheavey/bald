@@ -187,7 +187,9 @@ CASES = {
         {"m": start("mov v,%eax"), "s": ".data\n.globl v\n.protected v\n.type v,@object\n.size v,4\nv: .long 7\n"}, "m.o s.so", dynamic("v"), REFUSED, REFUSED, {}, {"s": "s"}),
     # Definitions
     "equal absolute definitions": Case({"m": start("mov $v,%eax")+".globl v\nv=5\n", "a": ".globl v\nv=5\n"}, "-static m.o a.o", linked, "linked", "linked",
-                                       other={"lean gnu": (REFUSED, "the claim counts them as a contradiction"), "lean": (REFUSED, "not supported")}),
+                                       other={"lean gnu": (REFUSED, "not supported"), "lean": (REFUSED, "not supported")}),
+    "equal absolute definitions of zero": Case({"m": start("mov $v,%eax")+".globl v\nv=0\n", "a": ".globl v\nv=0\n"}, "-static m.o a.o", linked, "linked", REFUSED,
+                                               other={"lean gnu": (REFUSED, "not supported")}),
     "unequal absolute definitions": Case({"m": start("mov $v,%eax")+".globl v\nv=5\n", "a": ".globl v\nv=6\n"}, "-static m.o a.o", linked, REFUSED, REFUSED),
     "two strong definitions": Case({"m": start("call f")+marked("m", "f"), "a": marked("a", "f")}, "-static m.o a.o", linked, REFUSED, REFUSED),
     "weak and unique definition": Case(
@@ -221,7 +223,7 @@ CASES = {
                                          other={who: ("kept", "both modes follow -z nostart-stop-gc by default, compatibility.md") for who in ("bald", "lean")}),
     "__start_ of removed sections with an owner": Case(
         {"m": start("mov $__start_kept,%eax")+'.section .text.x,"ax"\nx: ret\n.section kept,"ao",@progbits,.text.x\n.globl in_kept\nin_kept: .quad 5\n'},
-        "-static --gc-sections m.o", marks, REFUSED, REFUSED, other={"lean gnu": ("kept", "a fault of the Lean linker")}),
+        "-static --gc-sections m.o", marks, REFUSED, REFUSED),
     "no note about the stack": Case({"m": start()}, "-static m.o", stack, "not said", "not executable", files={"bare": ""},
                                    other={"lean gnu": ("not executable", "stricter than Linux for a file that says nothing")}),
     "two unwind records for one function": Case(
@@ -298,13 +300,8 @@ def pairs_of_definitions():
 KINDS = {"static": "-static", "dynamic": "-dynamic-linker /ld.so", "pie": "-pie -dynamic-linker /ld.so", "static PIE": "-static -pie --no-dynamic-linker", "shared": "-shared"}
 # Links for which the claim is false in GNU mode, and why.
 GNU_FAULTS = {
-    r"^(5|6) and \1 definition": "GNU ld and Bald accept equal absolute definitions, and ClashesFor.twice does not",
-    r"^__rel_iplt_start, (globl|hidden)": "the Lean linker defines this name on x86-64",
-    r"^owned section, .*--gc-sections": "the limits do not keep a section with an owner",
-    r"^not loaded section": "GNU ld and Bald give the limits the value zero",
-    r"^(library and (weak )?[56]|[56] and (large )?common|(large )?common and [56]) definition": "Bald's exported absolute names",
-    r"^(no and excluded|excluded and (no|excluded)) definition, shared": "Bald refuses the name in GNU mode, and GNU ld does not",
-    r"^__start_ of removed sections with an owner|^equal absolute": "as above",
+    r"^(5|6) and \1 definition|^equal absolute": "GNU ld and Bald accept equal absolute definitions, and ClashesFor.twice does not",
+    r"^not loaded section, globl, (static|pie), --no-gc-sections": "GNU ld and Bald give the limits the value zero, and ClashesFor.missing calls them undefined",
 }
 # The Lean linker links these, and Excused says that Bald need not.
 EXCUSED = {"writable strings to merge"}
