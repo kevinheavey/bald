@@ -4,6 +4,24 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reuse successful library searches within a link (2026-12-29)
+
+Some compiler drivers pass the same `-l` option many times. Each
+occurrence can still pull new members from an archive. Share the
+path for that spelling and static mode, then expand the input at
+its original position. A new search path starts with no answers.
+Repeat verbose searches, failed searches and searches that skipped
+an incompatible library so every diagnostic survives.
+
+On Linux x86-64 at `a0d6699b0c`, linking FFmpeg or ffprobe required
+29 fewer `openat` calls and 395 fewer `statx` calls in GNU mode.
+In LLD mode the savings were 29 and 394 calls respectively.
+The LLD driver commands retired 7.0% and 8.3% fewer user-mode
+instructions respectively across five runs. These are local counts
+with prebuilt inputs, one worker, no fork, no cache or incremental
+linking and release binaries built without debug info. The separate
+estimate of archive sizes was unchanged in these measurements.
+
 ## Rule out missing indirect libraries in one directory scan (2026-12-29)
 
 The GNU driver can visit the same search directories for hundreds
