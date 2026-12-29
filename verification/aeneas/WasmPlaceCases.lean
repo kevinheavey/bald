@@ -1,0 +1,83 @@
+import WasmMemoryLayout
+
+/-! An object with two ordinary segments, two of strings that share a pool, and one that is marked as strings but isn't merged. -/
+open Aeneas Aeneas.Std Result bald_wasm_memory_layout
+namespace WasmPlaceCases
+
+/-- Nothing that the example reaches uses these types. -/
+instance types : Foreign Unit where
+  type0 _ := Unit
+  type1 := Unit
+  type2 := Unit
+  type3 _ := Unit
+  type4 := Unit
+  type5 := Unit
+  type6 := Unit
+  type7 _ _ _ := Unit
+  type8 := Unit
+  type9 _ := Unit
+
+/-- No maximum is found, so an output segment starts at any address. All errors are one value, and there is no saved plan. -/
+instance calls : Calls Unit where
+  function0 _ _ _ := ok none
+  function1 _ f := ok (.Ok (), f)
+  function2 _ _ h := ok h
+  function3 _ _ _ _ h := ok h
+  function4 f n := f n
+  function5 f n := do let a ← f n; ok (a, f)
+  function6 _ _ := fail .undef
+  function7 _ _ _ _ := ok ()
+  function8 _ _ _ := ok ()
+  function9 _ _ _ _ := ok ()
+  function10 _ _ _ := ok none
+  function11 _ := fail .undef
+  function12 k _ := ok k
+  function13 k _ := ok k
+  function14 _ := ok ()
+  function15 _ _ := ok none
+
+/-- Some value of a type, field by field. -/
+macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
+
+def vec {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : alloc.vec.Vec α := ⟨.from l h⟩
+def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : Slice α := .from l h
+
+def object : bald_wasm_object.object.Object := by any
+def chunk : bald_wasm_object.object.Chunk := by any
+
+def bytes (n : Nat) (h : n ≤ Std.Usize.max := by scalar_tac) : Slice Std.U8 := slice (.replicate n 1#u8) (by simpa using h)
+
+def file : bald_wasm_object.object.Object := { object with
+  data := vec [{ chunk with bytes := bytes 5, alignment_and_flags := 2#u8 }, { chunk with bytes := bytes 3, alignment_and_flags := 3#u8 },
+    { chunk with bytes := bytes 4 }, { chunk with bytes := bytes 4 }, { chunk with bytes := bytes 2, alignment_and_flags := 1#u8 }]
+  data_strings := vec [false, false, true, true, true] }
+
+def strings : bald_wasm_strings.strings.Strings where
+  pools := vec [⟨"", vec (.replicate 8 1#u8) (by simp; scalar_tac), none⟩]
+  index := .Sparse [((0#usize, 2#usize), 0#usize), ((0#usize, 3#usize), 1#usize)]
+  pieces := vec [⟨0#usize, vec [(0#u64, 0#u64)], 4#u64⟩, ⟨0#usize, vec [(0#u64, 4#u64)], 4#u64⟩]
+
+def get {α : Type} (r : Result α) : Option α :=
+  match r.match with
+  | .ok x => some x
+  | _ => none
+
+/-- The address of each segment, and the end of all of them. -/
+def addresses : Option (List (Option Nat) × Nat) := do
+  let (r, _) ← get (place.segments (slice [file]) (slice [(0#usize, 0#usize), (0#usize, 1#usize), (0#usize, 2#usize), (0#usize, 3#usize), (0#usize, 4#usize)])
+    (slice [0#usize, 2#usize, 5#usize]) strings none 1030#u64)
+  match r with
+  | .Ok p => return (p.addresses.flatten.map (·.map (·.val)), p.«end».val)
+  | .Err _ => none
+
+def PlaceAlign : Option (Option Nat) :=
+  (get (AlignmentPower.align 3#u32 17#u64)).map fun r => match r with
+    | .Ok x => some x.val
+    | .Err _ => none
+def PlaceSize := addresses
+def PlaceSequence := addresses
+def PlacePool := addresses
+def PlaceEnd := addresses
+def PlaceGap := addresses
+
+end WasmPlaceCases

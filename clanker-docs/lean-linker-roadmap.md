@@ -3604,8 +3604,16 @@ if Bald's objects have the relocations of their files (`Reads`, for stream 139).
 
 Stage `Numbers` of [the WebAssembly claim](wasm-link-claim.md#stages): indices, table entries and addresses are in range, aligned and apart.
 
-**Next:** `bald_wasm_memory_layout::layout` and `bald_wasm_memory_values::assign`. Then the index spaces of functions, globals, tables, tags and types in
-`bald_wasm_imports::imports::run` and `bald_wasm_image_layout::layout::prepare`.
+[Data placement is proved](wasm-link-claim.md#where-bald-places-data) for fresh links: each live segment is aligned, in order and apart from the others, also with merged strings.
+
+**Next:**
+
+1. What `segments_ok` assumes of its input. `by_output_segment` only reorders the segments, and its boundaries span the list (it translates as it is). Merged
+   strings start inside their pool (`Strings::merge`).
+2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. Then where the stack is, and
+   `bald_wasm_memory_values::assign`, with the names that the linker defines.
+3. The index spaces of functions, globals, tables, tags and types in `bald_wasm_imports::imports::run` and `bald_wasm_image_layout::layout::prepare`. For
+   functions, `Known` in stream 135's `WasmCodePlaced` has the formula. If each number is a place in a list, `Listed.distinct` gives `Numbers.distinct`.
 
 **Done when** the stage is proved about Bald, given the kept things.
 

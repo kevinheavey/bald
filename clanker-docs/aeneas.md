@@ -2351,6 +2351,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
   table gives every type the index that the reference's `intern` and `mergeFile`
   give it, and fails only past a million types.
+- [WasmPlaceAll](../verification/aeneas/WasmPlaceAll.lean): Bald's data segments are aligned, one after another and apart, with merged
+  strings in pools. [More](wasm-link-claim.md#where-bald-places-data).
 - [WasmReplayMeaning](../verification/aeneas/WasmReplayMeaning.lean): Bald reads files, and loads archive members, in the
   Lean linker's order. [What it says and assumes](wasm-link-claim.md#the-order-of-the-files). A structure that holds a `dyn Fn` lives in a
   higher universe, so [WasmReplay](../verification/aeneas/WasmReplay.lean) has its own `bind_ok`, and `folds` and `walks` for loops over slices.

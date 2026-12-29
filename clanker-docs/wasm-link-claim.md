@@ -171,7 +171,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | Numbers and [custom sections](../verification/aeneas/WasmCustom.lean). None for objects |
 | Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | **[The ordered walk](#what-stays)**. [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
-| Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Order of segments](../verification/aeneas/StableOrder.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
+| Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Data](#where-bald-places-data), [order of segments](../verification/aeneas/StableOrder.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
 | Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies, and `bald_wasm_segments::segments` places data | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers). [Why each export is there](../verification/aeneas/WasmExportAll.lean), in terms of Bald's tables, and the values of [the linker's globals](../verification/aeneas/WasmGlobalsOwn.lean). Not the choice of imports, tables and tags |
 | Startup | `bald_wasm_linker_code`, `bald_wasm_runtime`, `bald_wasm_image` | [Which constructors run, and in what order](../verification/aeneas/WasmLinkerOrder.lean), [the code that calls them, and that of wrapped commands](../verification/aeneas/WasmLinkerBodies.lean) |
@@ -257,6 +257,22 @@ group `G` with `f`, the first archive member has `G` with `f` and `g`, and the s
 Next is the caller: `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
+
+### Where Bald places data
+
+`segments_ok` in [WasmPlaceAll](../verification/aeneas/WasmPlaceAll.lean) is about `place::segments`, which gives every live data segment its address. On a fresh
+link, if it returns without an error,
+
+- a segment is in a block of its own, at the first aligned address, or in the block of its pool of merged strings, which is placed when its first segment comes;
+- the blocks are one after another, between the given address and the returned end;
+- the table has the address of each live segment and of no other.
+
+[WasmPlacing](../verification/aeneas/WasmPlacing.lean) says this without Rust (`Placing`). `laid` in [WasmPlaceLaid](../verification/aeneas/WasmPlaceLaid.lean) derives `Laid`
+from it, and `numbers_of` in [WasmLinkNumbered](../verification/WasmLinkNumbered.lean) uses that for `apart` and `stack` of `Numbers`. The other conditions are still its
+hypotheses.
+
+Given, but not proved yet: every segment in the list exists and has an alignment below 2^64, strings start inside their pool, and the boundaries of the output
+segments span the list. Links with a saved plan (`replan`) are left out.
 
 ## What is assumed
 

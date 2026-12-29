@@ -1,10 +1,10 @@
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, ensure};
-use bald_ragged_table::RaggedTable;
 use bald_wasm_dwarf::dwarf;
 use bald_wasm_memory_types::{LaidOut, MemoryInputs, MemoryState};
 use bald_wasm_segments::segments;
 mod common;
+mod place;
 use common::{Collecting, CommonTable};
 #[derive(Clone, Copy)]
 struct AlignmentPower(u32);
@@ -70,7 +70,6 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         (names.get(objects, (oi, di)), objects[oi].data[di].tls)
     });
     let mut strings = bald_wasm_strings::strings::Strings::new(opts, objects, &data)?;
-    let mut data_addrs = RaggedTable::filled(objects.iter().map(|object| object.data.len()), None);
     let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
     // Without section GC every synthetic symbol is kept, but, as in
     // wasm-ld, only a reference or an export defines __heap_base, and
@@ -99,54 +98,8 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         "--global-base cannot be less than stack size when --stack-first is used"
     );
     ensure!(data_start <= resolved.address_limit, "linear memory overflow");
-    let mut memory_end = data_start;
-    let mut tls_bounds = None;
-    for bounds in segment_starts.windows(2) {
-        let segment = &data[bounds[0]..bounds[1]];
-        // Each output segment starts at its largest alignment.
-        let alignment = segment.iter().map(|&(oi, di)| objects[oi].data[di].alignment()).max().unwrap_or(0);
-        memory_end = AlignmentPower(alignment).align(memory_end)?;
-        let start = memory_end;
-        // Ordinary segments depend on lengths and alignments, so body edits
-        // preserve their address plan. String pools retain their content proof.
-        if segment.iter().all(|&(oi, di)| !objects[oi].data_strings[di] || strings.pool((oi, di)).is_none()) {
-            let shape: Vec<_> = segment
-                .iter()
-                .map(|&(oi, di)| {
-                    let d = &objects[oi].data[di];
-                    (AlignmentPower(d.alignment()).bytes().0, d.bytes.len() as u64)
-                })
-                .collect();
-            let (end, addresses) =
-                bald_layout_sequence::place(opts.replan.as_deref(), b"wasm-data", memory_end, &shape)?;
-            for (&(oi, di), address) in segment.iter().zip(addresses) {
-                data_addrs[oi][di] = Some(address);
-            }
-            memory_end = end;
-            if segment.first().is_some_and(|&(oi, di)| objects[oi].data[di].tls) {
-                tls_bounds = Some((start, memory_end, alignment));
-            }
-            continue;
-        }
-        for &(i, di) in segment {
-            let d = &objects[i].data[di];
-            // Native string pools only admit segments carrying the string flag.
-            // Other data needs no sparse-index lookup here or during relocation.
-            if objects[i].data_strings[di]
-                && let Some(placed) = strings.place((i, di), memory_end)?
-            {
-                memory_end = placed.end;
-                data_addrs[i][di] = Some(placed.address);
-                continue;
-            }
-            memory_end = AlignmentPower(d.alignment()).align(memory_end)?;
-            data_addrs[i][di] = Some(memory_end);
-            memory_end = memory_end.checked_add(d.bytes.len().try_into()?).context("linear memory overflow")?;
-        }
-        if segment.first().is_some_and(|&(oi, di)| objects[oi].data[di].tls) {
-            tls_bounds = Some((start, memory_end, alignment));
-        }
-    }
+    let place::Placed { addresses: data_addrs, end: mut memory_end, tls: tls_bounds } =
+        place::segments(objects, &data, &segment_starts, &mut strings, opts.replan.as_deref(), data_start)?;
     // Without TLS, __tls_base is the start of the data, as in wasm-ld.
     use bald_wasm_memory_types::TlsLayout;
     let tls = match tls_bounds {

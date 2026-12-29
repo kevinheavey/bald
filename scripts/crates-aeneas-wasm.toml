@@ -193,3 +193,23 @@ fun s f => if s.val.length < 2 then ok s else do
 "alloc.collections.btree.set.IntoIter" = "List (T × Unit)"
 "alloc.collections.btree.set.BTreeSet.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter" = "fun s => ok s.entries"
 "alloc.collections.btree.set.IntoIter.Insts.CoreIterTraitsIteratorIterator.next" = "fun l => ok (l.head?.map Prod.fst, l.tail)"
+
+# Addresses of data segments and of merged strings.
+[wasm-memory-layout]
+roots = ["crate::place::segments"]
+include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::ChunkMeta", "bald_layout_sequence::place", "bald_wasm_select::select::align", "bald_wasm_select::select::checked_align", "bald_arithmetic::_", "bald_wasm_strings::strings::_::place", "bald_wasm_strings::strings::_::pool", "bald_wasm_strings::strings::_::get", "bald_wasm_strings::strings::Strings", "bald_wasm_strings::strings::Pool", "bald_wasm_strings::strings::Pieces", "bald_wasm_strings::strings::PieceIndex", "bald_wasm_strings::strings::Placement"]
+labels = true
+arbitrary = true
+cases = "WasmPlaceCases"
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceLaid = ["laid"] }
+[wasm-memory-layout.models]
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun n => ok (.Ok (UScalar.cast .U64 n))"
+# The catalog entry ragged-table is about the table itself.
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.filled" = """
+fun lengths value => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
+    ok (sizes.map fun n => List.replicate n.val value)"""
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
