@@ -105,3 +105,19 @@ exports), and Bald read every ThinLTO module three times (see `LTO.md`).
 Most first failures came from the guest and not from the formula: hosts that
 the proxy refused, tools that cannot use a proxy (`guest/direct.txt`), and
 Metal tools that Homebrew's sandbox could not mount.
+
+## The dataset
+
+`scripts/brew-corpus/guests.py` records release and debug builds for the public dataset (see the
+[README](../scripts/brew-corpus/README.md)). What was learnt while making it:
+
+- Everything runs in the local guests. GitHub's hosted Apple silicon machines were tried first: on 2026-12-29 most
+  jobs were dropped after 15 minutes without a machine.
+- `ld`'s `-dependency_info` does not list the files of options such as `-exported_symbols_list`. The shim adds every file that the
+  arguments name.
+- A link can be repeated under another root: rewrite `-L`, `-F` and the paths of inputs, and pass `-syslibroot ROOT` before
+  the SDK's, so that the install names of indirect dylibs are found too. Apple's `ld` and Bald both search each root.
+- With `-O0 -g` forced in Homebrew's compiler wrapper, some recipes fail only because CMake's debug type renames the library
+  (`libfmtd.a`). Those are built again with the release type and the same compiler options.
+- Section sizes, imports, exports and load commands are the same when Apple's `ld` repeats a link, so they
+  show whether a record is whole.

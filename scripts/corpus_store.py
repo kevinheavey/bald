@@ -2,7 +2,7 @@
 
 Several corpora share one dataset on Hugging Face, each in a folder of its own. This writes such
 a folder, uploads what is new of it, and fetches from it. Nothing outside the folder is ever written.
-Used by rust-corpus/dataset.py and vcpkg-corpus/dataset.py, which know what the objects are."""
+Used by the dataset.py of rust-corpus, vcpkg-corpus and brew-corpus, which know what the objects are."""
 
 from concurrent.futures import ThreadPoolExecutor
 import csv
