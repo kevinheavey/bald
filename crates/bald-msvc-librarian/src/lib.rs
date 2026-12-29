@@ -8,12 +8,40 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub fn library<'a>(link: &Path, dir: &Path, members: impl IntoIterator<Item = &'a [u8]>) -> Result<Vec<u8>> {
+/// Count scratch copies and invocations separately from the final LINK.
+/// The peak is the largest payload held for one archive, excluding LINK's
+/// child process, the original input mappings and allocator overhead.
+#[derive(Default)]
+pub struct Work {
+    launches: usize,
+    copies: usize,
+    bytes: usize,
+    largest: usize,
+}
+
+impl Work {
+    pub fn report(&self) {
+        eprintln!(
+            "bald: LINK librarian_launches={} member_copies={} member_bytes={} largest_batch={}",
+            self.launches, self.copies, self.bytes, self.largest
+        );
+    }
+}
+
+pub fn library<'a>(
+    stats: &mut Work,
+    link: &Path,
+    dir: &Path,
+    members: impl IntoIterator<Item = &'a [u8]>,
+) -> Result<Vec<u8>> {
     let work = tempfile::tempdir_in(dir)?;
     let mut list = String::new();
+    let start = stats.bytes;
     for (i, bytes) in members.into_iter().enumerate() {
         let name = format!("{i}.obj");
         fs::write(work.path().join(&name), bytes)?;
+        stats.copies += 1;
+        stats.bytes += bytes.len();
         list.push_str(&format!("{name}\n"));
     }
     ensure!(!list.is_empty(), "empty MSVC library");
@@ -25,6 +53,8 @@ pub fn library<'a>(link: &Path, dir: &Path, members: impl IntoIterator<Item = &'
         "/out:group.lib",
         "@members.rsp",
     ]);
+    stats.launches += 1;
+    stats.largest = stats.largest.max(stats.bytes - start);
     let out = bald_process_lifetime::child::output(&mut cmd)?;
     ensure!(
         out.status.success(),
@@ -35,25 +65,189 @@ pub fn library<'a>(link: &Path, dir: &Path, members: impl IntoIterator<Item = &'
     Ok(fs::read(work.path().join("group.lib"))?)
 }
 
-pub fn materialize<'a>(
+/// An existing full symbol index is sufficient to build the ordinary
+/// COFF archive. Retain every slot, including a diagnostic for an absent
+/// provider. Neither linker should silently choose a later definition.
+pub fn materialize<B: Into<Vec<u8>>>(
+    stats: &mut Work,
     link: &Path,
     dir: &Path,
     path: &Path,
     data: &[u8],
-    mut load: impl FnMut(&Path) -> Result<&'a [u8]>,
+    whole: bool,
+    mut load: impl FnMut(&Path) -> Result<B>,
 ) -> Result<Vec<u8>> {
+    let archive = Archive::parse_serial(data)?;
+    let indexed: BTreeSet<_> = archive.index.iter().map(|&(_, off)| off).collect();
+    let complete = archive.members.iter().all(|(off, m)| !matches!(m, Member::Thin(_)) || indexed.contains(off));
     let mut members = Vec::new();
-    for (_, m) in Archive::parse_serial(data)?.members {
-        if let Member::Thin(external) = m {
-            members.push(load(&path.parent().unwrap_or(Path::new("")).join(external))?);
+    let mut names = Vec::new();
+    let mut slots = std::collections::HashMap::new();
+    for (off, m) in archive.members {
+        let Member::Thin(external) = m else { continue };
+        let file = path.parent().unwrap_or(Path::new("")).join(external);
+        slots.insert(off, members.len());
+        if complete {
+            names.push((members.len(), external.to_string_lossy().into_owned()));
         }
+        let bytes = match load(&file) {
+            Ok(data) => data.into(),
+            Err(_) if complete && !whole && matches!(file.try_exists(), Ok(false)) => {
+                // An indexed entry with no body is an error on extraction.
+                format!("Missing thin archive member {}", file.display()).into_bytes()
+            }
+            Err(error) => return Err(error.context(format!("thin archive member {}", file.display()))),
+        };
+        members.push(bytes);
     }
-    library(link, dir, members)
+    if complete {
+        let payload = members.iter().map(Vec::len).sum::<usize>();
+        stats.largest = stats.largest.max(payload);
+        stats.copies += members.len();
+        stats.bytes += payload;
+        let index = archive
+            .index
+            .iter()
+            .map(|&(name, offset)| Ok((name.to_vec(), *slots.get(&offset).context("invalid thin index")?)))
+            .collect::<Result<Vec<_>>>()?;
+        return bald_pe_implib_archive::write_named(b"thin.obj", &members, &names, &index);
+    }
+    library(stats, link, dir, members.iter().map(Vec::as_slice))
 }
 
-pub fn roots(cmd: &mut Command, dir: &Path, inputs: &[&[u8]], optional: &[String], globs: &[String]) -> Result<()> {
+/// The second extraction resolves /defaultlib by basename. Require its
+/// first match to be the file observed during LINK's IR selection.
+pub fn verify_search(log: &[u8], dirs: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut selected = Vec::new();
+    let mut checked = BTreeSet::new();
+    for line in log.split(|&b| b == b'\n') {
+        let Some(file) = line.trim_ascii().strip_prefix(b"Searching ").and_then(|s| s.strip_suffix(b":")) else {
+            continue;
+        };
+        let Some((_, name)) = std::str::from_utf8(file)?.rsplit_once(['/', '\\']) else { continue };
+        if !name.to_ascii_lowercase().ends_with(".lib") || !checked.insert(file) {
+            continue;
+        }
+        let raw = std::str::from_utf8(file)?;
+        #[cfg(unix)]
+        let mapped = raw.strip_prefix("Z:").or_else(|| raw.strip_prefix("z:")).unwrap_or(raw).replace('\\', "/");
+        #[cfg(unix)]
+        let raw = &mapped;
+        let found = Path::new(raw);
+        if let Some(actual) = locate(Path::new(name), dirs) {
+            ensure!(
+                found.canonicalize()? == actual.canonicalize()?,
+                "MSVC library mismatch: LINK selected {}, Bald found {}",
+                found.display(),
+                actual.display()
+            );
+            selected.push(actual);
+        } else {
+            anyhow::bail!("MSVC library {} cannot be resolved as {name}", found.display());
+        }
+    }
+    Ok(selected)
+}
+
+fn switch<'a>(arg: &'a str, name: &str) -> Option<&'a str> {
+    let option = arg.strip_prefix(['/', '-'])?;
+    let (key, value) = option.split_once(':').unwrap_or((option, ""));
+    key.eq_ignore_ascii_case(name).then_some(value)
+}
+fn locate(name: &Path, dirs: &[PathBuf]) -> Option<PathBuf> {
+    if name.is_file() {
+        return Some(name.to_owned());
+    }
+    if name.is_absolute() {
+        return None;
+    }
+    dirs.iter().map(|p| p.join(name)).find(|p| p.is_file())
+}
+
+// LINK accepts UTF-16LE response files. Quote every argument, doubling
+// backslashes before an embedded quote or the closing delimiter.
+fn response<'a>(args: impl Iterator<Item = &'a std::ffi::OsStr>) -> Result<Vec<u8>> {
+    let mut text = String::from("\u{feff}");
+    for arg in args {
+        let value = arg.to_str().context("non-Unicode LINK argument")?;
+        ensure!(!value.contains(['\r', '\n', '\0']), "invalid LINK response argument");
+        text.push('"');
+        let mut slashes = 0;
+        for c in value.chars() {
+            if c == '\\' {
+                slashes += 1;
+                continue;
+            }
+            let count = if c == '"' { slashes * 2 + 1 } else { slashes };
+            text.extend(std::iter::repeat_n('\\', count));
+            slashes = 0;
+            text.push(c);
+        }
+        text.extend(std::iter::repeat_n('\\', slashes * 2));
+        text.push_str("\"\r\n");
+    }
+    Ok(text.encode_utf16().flat_map(u16::to_le_bytes).collect())
+}
+
+pub fn defaults<'a>(inputs: &[&[u8]], dirs: &[PathBuf], args: impl Iterator<Item = &'a str>) -> Result<Vec<Vec<u8>>> {
+    let mut requested = Vec::new();
+    let mut skip = BTreeSet::new();
+    for arg in args {
+        if let Some(name) = switch(arg, "nodefaultlib") {
+            if name.is_empty() {
+                return Ok(Vec::new());
+            }
+            skip.insert(name.to_ascii_lowercase());
+        }
+        if let Some(name) = switch(arg, "defaultlib") {
+            requested.push(name.to_owned());
+        }
+    }
+    for &data in inputs {
+        if !bald_coff::is_coff(data) {
+            continue;
+        }
+        let object = bald_coff::CoffObject::parse("MSVC library discovery", data)?;
+        for (key, value) in object.directives() {
+            if key.eq_ignore_ascii_case(b"defaultlib")
+                && let Some(value) = value
+            {
+                requested.push(std::str::from_utf8(value)?.to_owned());
+            }
+            if key.eq_ignore_ascii_case(b"nodefaultlib") {
+                let Some(value) = value else { return Ok(Vec::new()) };
+                skip.insert(std::str::from_utf8(value)?.to_ascii_lowercase());
+            }
+        }
+    }
+    let mut libraries = Vec::new();
+    for name in requested {
+        let mut path = PathBuf::from(&name);
+        if path.extension().is_none() {
+            path.set_extension("lib");
+        }
+        if !skip.contains(&name.to_ascii_lowercase())
+            && skip.insert(path.to_string_lossy().to_ascii_lowercase())
+            && let Some(path) = locate(&path, dirs)
+            && let Ok(bytes) = fs::read(path)
+            && is_archive(&bytes)
+        {
+            libraries.push(bytes);
+        }
+    }
+    Ok(libraries)
+}
+
+pub fn roots(
+    stats: &mut Work,
+    cmd: &mut Command,
+    dir: &Path,
+    inputs: &[&[u8]],
+    optional: &[String],
+    globs: &[String],
+) -> Result<BTreeSet<String>> {
     if optional.is_empty() && globs.is_empty() {
-        return Ok(());
+        return Ok(BTreeSet::new());
     }
     let patterns: Vec<_> = globs.iter().map(|p| Pattern::parse(p)).collect();
     let mut selected = BTreeSet::new();
@@ -81,13 +275,60 @@ pub fn roots(cmd: &mut Command, dir: &Path, inputs: &[&[u8]], optional: &[String
         }
     }
     if !objects.is_empty() {
-        collect(&library(Path::new(cmd.get_program()), dir, objects)?, false)?;
+        collect(&library(stats, Path::new(cmd.get_program()), dir, objects)?, false)?;
     }
     for name in selected.difference(&eager) {
         ensure!(!name.contains(['\0', '"']), "invalid MSVC include name");
         cmd.arg(format!("/include:{name}"));
     }
-    Ok(())
+    eager.extend(selected);
+    Ok(eager)
+}
+
+/// LINK can discover another /DEFAULTLIB inside a selected /GL member.
+/// Add only newly observed roots. Never run a second librarian over the
+/// eager files or revisit a library in the same discovery pass.
+#[derive(Default)]
+pub struct Discovery {
+    pub known: BTreeSet<String>,
+    scanned: BTreeSet<PathBuf>,
+}
+
+impl Discovery {
+    pub fn extend(
+        &mut self,
+        cmd: &mut Command,
+        paths: Vec<PathBuf>,
+        optional: &[String],
+        globs: &[String],
+    ) -> Result<bool> {
+        if globs.is_empty() && optional.iter().all(|s| self.known.contains(s)) {
+            return Ok(false);
+        }
+        let patterns: Vec<_> = globs.iter().map(|g| Pattern::parse(g)).collect();
+        let mut added = BTreeSet::new();
+        for path in paths {
+            if self.scanned.contains(&path) {
+                continue;
+            }
+            let data = fs::read(&path)?;
+            self.scanned.insert(path);
+            for (name, _) in Archive::parse_serial(&data)?.index {
+                if !patterns.iter().any(|p| p.matches(name)) && !optional.iter().any(|s| s.as_bytes() == name) {
+                    continue;
+                }
+                let name = std::str::from_utf8(name)?;
+                ensure!(!name.contains(['\0', '"']), "invalid MSVC include name");
+                if self.known.insert(name.to_owned()) {
+                    added.insert(name.to_owned());
+                }
+            }
+        }
+        for name in &added {
+            cmd.arg(format!("/include:{name}"));
+        }
+        Ok(!added.is_empty())
+    }
 }
 
 /// Preserve the lifetime of staged archives through LINK's profile invocation.
@@ -98,9 +339,42 @@ pub fn profile(
     globs: &[String],
 ) -> Result<std::process::ExitStatus> {
     let dir = tempfile::tempdir()?;
+    let mut stats = Work::default();
     let link = PathBuf::from(cmd.get_program());
+    let mut dirs: Vec<_> = args.iter().filter_map(|arg| switch(arg, "libpath").map(PathBuf::from)).collect();
+    if !args.iter().any(|a| switch(a, "ignoreenv").is_some())
+        && let Some(lib) = bald_env::get(bald_env::Var::Lib)
+    {
+        dirs.extend(bald_input_file_name::split_windows_list(&lib));
+    }
+    let whole = args.iter().any(|a| switch(a, "wholearchive") == Some(""));
+    let need_roots = !optional.is_empty() || !globs.is_empty();
     let mut group = None::<Vec<Vec<u8>>>;
     let mut files = Vec::new();
+    let mut staged_inputs = None;
+    // LINK records /wholearchive paths verbatim in the PGD. Keep stable
+    // names across train/use, but never share or replace a live directory.
+    let stage = |slot: &mut Option<tempfile::TempDir>, index: usize| -> Result<PathBuf> {
+        if slot.is_none() {
+            use std::hash::{Hash, Hasher};
+            let mut key = std::hash::DefaultHasher::new();
+            std::env::current_dir()?.hash(&mut key);
+            args.iter()
+                .find_map(|a| switch(a, "pgd"))
+                .or_else(|| args.iter().find_map(|a| switch(a, "out")))
+                .or_else(|| args.iter().copied().find(|s| !s.starts_with(['/', '-'])))
+                .hash(&mut key);
+            let name = format!("bald-msvc-{:016x}", key.finish());
+            *slot = Some(
+                tempfile::Builder::new()
+                    .prefix(&name)
+                    .rand_bytes(0)
+                    .tempdir()
+                    .with_context(|| format!("cannot reserve MSVC profile staging directory {name}"))?,
+            );
+        }
+        Ok(slot.as_ref().unwrap().path().join(format!("{index}.lib")))
+    };
     for (i, &arg) in args.iter().enumerate() {
         if arg.starts_with("--msvc-ltcg=") {
             continue;
@@ -115,10 +389,12 @@ pub fn profile(
             "end-lib" => {
                 let members = group.take().context("unexpected /end-lib")?;
                 if !members.is_empty() {
-                    let data = library(&link, dir.path(), members.iter().map(Vec::as_slice))?;
-                    let path = dir.path().join(format!("{i}.lib"));
+                    let data = library(&mut stats, &link, dir.path(), members.iter().map(Vec::as_slice))?;
+                    let path = stage(&mut staged_inputs, i)?;
                     fs::write(&path, &data)?;
-                    files.push(data);
+                    if need_roots {
+                        files.push(data);
+                    }
                     cmd.arg(path);
                 }
                 continue;
@@ -126,27 +402,37 @@ pub fn profile(
             _ => {}
         }
         ensure!(!arg.starts_with("--"), "cannot forward {arg} to Microsoft LINK for profile-guided LTCG");
-        let path = Path::new(arg);
-        if path.is_file() {
+        let named = switch(arg, "wholearchive").filter(|name| !name.is_empty());
+        let name = Path::new(named.unwrap_or(arg));
+        if let Some(path) =
+            locate(name, if name.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("lib")) { &dirs } else { &[] })
+        {
             if let Some(batch) = group.as_mut() {
                 batch.push(fs::read(path)?);
                 continue;
             }
             use std::io::Read;
             let mut header = [0; 8];
-            if fs::File::open(path)?.read_exact(&mut header).is_ok() && &header == b"!<thin>\n" {
-                let data = fs::read(path)?;
-                let mut members = Vec::new();
-                for (_, member) in Archive::parse_serial(&data)?.members {
-                    if let Member::Thin(name) = member {
-                        members.push(fs::read(path.parent().unwrap_or(Path::new("")).join(name))?);
-                    }
-                }
-                let data = library(&link, dir.path(), members.iter().map(Vec::as_slice))?;
-                let staged = dir.path().join(format!("{i}.lib"));
+            if fs::File::open(&path)?.read_exact(&mut header).is_ok() && &header == b"!<thin>\n" {
+                let data = materialize(
+                    &mut stats,
+                    &link,
+                    dir.path(),
+                    &path,
+                    &fs::read(&path)?,
+                    whole || named.is_some(),
+                    |p| Ok(fs::read(p)?),
+                )?;
+                let staged = stage(&mut staged_inputs, i)?;
                 fs::write(&staged, &data)?;
-                files.push(data);
-                cmd.arg(staged);
+                if need_roots {
+                    files.push(data);
+                }
+                if named.is_some() {
+                    cmd.arg(format!("/wholearchive:{}", staged.display()));
+                } else {
+                    cmd.arg(staged);
+                }
                 continue;
             }
             if !optional.is_empty() || !globs.is_empty() {
@@ -156,7 +442,23 @@ pub fn profile(
         cmd.arg(arg);
     }
     ensure!(group.is_none(), "missing /end-lib");
-    roots(cmd, dir.path(), &files.iter().map(Vec::as_slice).collect::<Vec<_>>(), optional, globs)?;
+    if need_roots {
+        let extra = defaults(&files.iter().map(Vec::as_slice).collect::<Vec<_>>(), &dirs, args.iter().copied())?;
+        files.extend(extra);
+        roots(&mut stats, cmd, dir.path(), &files.iter().map(Vec::as_slice).collect::<Vec<_>>(), optional, globs)?;
+    }
+    if args.iter().any(|a| switch(a, "time").is_some()) {
+        stats.report();
+    }
+    if cmd.get_args().map(|a| a.len().saturating_mul(2) + 3).sum::<usize>() + link.as_os_str().len() > 30000 {
+        let file = dir.path().join("link.rsp");
+        fs::write(&file, response(cmd.get_args())?)?;
+        return Ok(Command::new(link)
+            .env_remove("LINK")
+            .env_remove("_LINK_")
+            .arg(format!("@{}", file.display()))
+            .status()?);
+    }
     Ok(cmd.status()?)
 }
 
@@ -193,7 +495,9 @@ pub fn generate(
     eager: bool,
 ) -> Result<(Option<Vec<u8>>, Vec<u8>)> {
     fs::write(dir.join("inputs.rsp"), files)?;
-    cmd.arg("@inputs.rsp");
+    if !cmd.get_args().any(|a| a == "@inputs.rsp") {
+        cmd.arg("@inputs.rsp");
+    }
     let output =
         bald_process_lifetime::child::output(cmd).with_context(|| format!("starting {:?}", cmd.get_program()))?;
     let detail = || {

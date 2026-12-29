@@ -34,6 +34,10 @@ impl FileRanges {
     pub fn open(path: &std::path::Path) -> std::io::Result<Self> {
         Self::new(File::open(path)?)
     }
+    /// Borrow the same handle for metadata checks across range reads.
+    pub fn file(&self) -> &File {
+        &self.file
+    }
     /// The file's cursor moves with each read.
     pub fn new(file: File) -> std::io::Result<Self> {
         let size = usize::try_from(file.metadata()?.len()).map_err(std::io::Error::other)?;

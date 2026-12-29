@@ -1,23 +1,13 @@
 //! pgomgr records training runs in PGD stream 12. Use it only to prove
 //! a merge is redundant. Unknown layouts and I/O errors go to pgomgr.
 use super::INFO_SIZE;
-use bald_file_ranges::{FileRanges, Ranges};
-use bald_msvc_profile::history::{History, Run, count_run};
+use bald_file_ranges::FileRanges;
+use bald_msvc_profile::history::count_run;
 use bald_pdb_msf::msf::Reader;
-use std::collections::HashSet;
+
 use std::fs;
 
 use std::path::Path;
-
-fn history(file: &FileRanges, reader: &Reader<'_, FileRanges>) -> Option<HashSet<Run>> {
-    let mut history = History::default();
-    for (offset, len) in reader.stream_runs(12)? {
-        for start in (0..len).step_by(64 * 1024) {
-            history.feed(&file.range(offset + start, (len - start).min(64 * 1024))?)?;
-        }
-    }
-    history.finish()
-}
 
 /// Stream the directory and keep only one count file open at a time.
 /// Load history lazily, only if there are counts to check.
@@ -26,6 +16,7 @@ pub(super) fn all_merged(
     file: &FileRanges,
     reader: &Reader<'_, FileRanges>,
     info: &[u8; INFO_SIZE],
+    base: Option<&Path>,
 ) -> Option<()> {
     let mut merged = None;
     for entry in fs::read_dir(database.parent()?).ok()? {
@@ -38,7 +29,7 @@ pub(super) fn all_merged(
             return None;
         }
         if merged.is_none() {
-            merged = Some(history(file, reader)?);
+            merged = Some(bald_c2_artifacts::profile::history(file, reader, base, database)?);
         }
         if !merged.as_ref()?.contains(&run) {
             return None;
@@ -67,7 +58,7 @@ mod tests {
         let reader = Reader::from_ranges(&file).unwrap();
         let mut info = [0; INFO_SIZE];
         info[8..12].copy_from_slice(b"test");
-        let confirmed = |info: &[u8; INFO_SIZE]| all_merged(&pgd, &file, &reader, info).is_some();
+        let confirmed = |info: &[u8; INFO_SIZE]| all_merged(&pgd, &file, &reader, info, None).is_some();
         let mut pgc = [0; 128];
         pgc[..12].copy_from_slice(b"OGOP\x14\0\0\0test");
         pgc[12..16].copy_from_slice(&128u32.to_le_bytes());

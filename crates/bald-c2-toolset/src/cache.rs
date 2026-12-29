@@ -29,9 +29,16 @@ fn hash_file(hash: &mut XxHash3_128, path: &Path, base: &Path, role: &str) -> Op
 }
 
 impl Compiler {
-    fn identify(machine: u16, one_shot: bool, base: &Path) -> Option<Self> {
+    fn identify(machine: u16, one_shot: bool, base: &Path, helper: Option<&Path>) -> Option<Self> {
         let path = crate::compiler(machine).ok()?;
         let mut hash = XxHash3_128::new();
+        if let Some(worker) = helper {
+            hash.write(b"explicit BC26");
+            hash.write(worker.as_os_str().as_encoded_bytes());
+            hash_file(&mut hash, worker, base, "c2explicit")?;
+            #[cfg(windows)]
+            hash_file(&mut hash, &path, base, "c2explicitdll")?;
+        }
         hash.write(&machine.to_le_bytes());
         hash.write(&[u8::from(one_shot), u8::from(cfg!(windows)), u8::from(cfg!(target_arch = "aarch64"))]);
         #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -40,19 +47,21 @@ impl Compiler {
                 Ok((_, version)) => version,
                 Err(error) => {
                     let patch = error.downcast_ref::<crate::UnknownPatch>()?;
-                    hash_file(
-                        &mut hash,
-                        &std::env::current_exe().ok()?.with_file_name(patch.companion_name()),
-                        base,
-                        "c2patch",
-                    )?;
+                    if helper.is_none() {
+                        hash_file(
+                            &mut hash,
+                            &std::env::current_exe().ok()?.with_file_name(patch.companion_name()),
+                            base,
+                            "c2patch",
+                        )?;
+                    }
                     patch.version
                 }
             };
             for word in version {
                 hash.write(&word.to_le_bytes());
             }
-            if !one_shot {
+            if !one_shot && helper.is_none() {
                 hash_file(&mut hash, &std::env::current_exe().ok()?.with_file_name("bald-pe.exe"), base, "c2worker")?;
             }
             Some(version)
@@ -70,7 +79,9 @@ impl Compiler {
                 return None;
             }
             hash_file(&mut hash, &host, base, "c2dll")?;
-            hash_file(&mut hash, &std::env::current_exe().ok()?.with_file_name("bald-c2.exe"), base, "c2worker")?;
+            if helper.is_none() {
+                hash_file(&mut hash, &std::env::current_exe().ok()?.with_file_name("bald-c2.exe"), base, "c2worker")?;
+            }
             (windows, None)
         };
         hash.write(path.as_os_str().as_encoded_bytes());
@@ -86,21 +97,43 @@ pub struct Cache<'a> {
     machine: u16,
     one_shot: bool,
     state: OnceCell<Option<(PathBuf, Compiler)>>,
+    pub helper: Option<&'a Path>,
     batch: Cell<usize>,
     indexed: Cell<bool>,
+    pdb_read: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    index_workers: Cell<usize>,
+    index_inputs: Cell<usize>,
+    index_written: Cell<usize>,
+    converted: Cell<usize>,
+    conversion_bytes: Cell<usize>,
 }
 
 impl<'a> Cache<'a> {
     pub fn new(output: &'a Path, option: Option<&'a str>, machine: u16, one_shot: bool) -> Self {
         Self {
             output,
+            helper: None,
             option,
             machine,
             one_shot,
             state: OnceCell::new(),
             batch: Cell::new(0),
             indexed: Cell::new(false),
+            pdb_read: Default::default(),
+            index_workers: Default::default(),
+            index_inputs: Default::default(),
+            index_written: Default::default(),
+            converted: Default::default(),
+            conversion_bytes: Default::default(),
         }
+    }
+
+    pub fn with_helper(mut self, helper: Option<&'a Path>) -> Self {
+        self.helper = helper;
+        self
+    }
+    pub fn identity(&self) -> Option<Key> {
+        Some(self.state()?.1.key)
     }
 
     fn state(&self) -> Option<&(PathBuf, Compiler)> {
@@ -111,7 +144,7 @@ impl<'a> Cache<'a> {
                     bald_env::CacheMode::Default => bald_default_cache::default_cache_path(self.output)?,
                     bald_env::CacheMode::Path(path) => path,
                 };
-                let compiler = Compiler::identify(self.machine, self.one_shot, &path)?;
+                let compiler = Compiler::identify(self.machine, self.one_shot, &path, self.helper)?;
                 Some((path, compiler))
             })
             .as_ref()
@@ -129,6 +162,20 @@ impl<'a> Cache<'a> {
         Some(Artifact::selection(path, compiler.key))
     }
 
+    pub(crate) fn pdb_cache(&self) -> bald_c2_symbols::reuse::PdbCache {
+        self.base().map(|base| bald_c2_symbols::reuse::PdbCache::new(base, self.pdb_read.clone())).unwrap_or_default()
+    }
+    pub fn report(&self) {
+        eprintln!(
+            "bald: C2 work: indexed={} index_written={} pdb_read={} converted={} conversion_written={} index_workers={}",
+            self.index_inputs.get(),
+            self.index_written.get(),
+            self.pdb_read.load(std::sync::atomic::Ordering::Relaxed),
+            self.converted.get(),
+            self.conversion_bytes.get(),
+            self.index_workers.get()
+        );
+    }
     pub fn index_phase(&self) -> Option<&'static str> {
         (self.batch.get() != 0).then(|| if self.indexed.get() { "pe-c2-index-worker" } else { "pe-c2-index-reuse" })
     }
@@ -137,53 +184,163 @@ impl<'a> Cache<'a> {
         Some(&self.state()?.0)
     }
 
+    /// Each per-file C2 session receives only its own IR and type server.
+    /// Bound the number of artifacts by the number of selected modules.
+    pub fn conversions<'b>(
+        &self,
+        modules: &[(usize, &'b [u8])],
+        run: impl FnOnce(&[(usize, &'b [u8])]) -> anyhow::Result<Vec<Vec<u8>>>,
+    ) -> anyhow::Result<Vec<Vec<u8>>> {
+        let Some((base, compiler)) = self.state() else {
+            self.converted.set(modules.len());
+            return run(modules);
+        };
+        let bytes: Vec<_> = modules.iter().map(|m| m.1).collect();
+        let keys = IndexKey::new(&bytes, self.pdb_cache());
+        let artifact = |slot: usize, key: &Option<Key>| {
+            let mut hash = XxHash3_128::new();
+            hash.write(&compiler.key);
+            hash.write(key.as_ref()?);
+            Some(Artifact {
+                key: hash.finish_128().to_le_bytes(),
+                path: base.with_added_extension(format!("c2obj.{slot}")),
+                magic: b"BC2CVT01",
+            })
+        };
+        let mut artifacts: Vec<_> = keys.members.iter().enumerate().map(|(i, key)| artifact(i, key)).collect();
+        let mut result: Vec<_> = artifacts.iter().map(|a| a.as_ref().and_then(Artifact::read)).collect();
+        // CVTCIL opens /Zi databases for writing and advances their ages.
+        // Keep the read guard for lookup only. When a shared server needs
+        // conversion, regenerate its whole group against the new database.
+        use bald_c2_inputs::producer::{TypeSource, type_source};
+        let mut servers = std::collections::HashSet::new();
+        let mut unknown = false;
+        for (&input, hit) in bytes.iter().zip(&result) {
+            if hit.is_none() {
+                match type_source(input) {
+                    TypeSource::Server(id) => {
+                        servers.insert(id);
+                    }
+                    TypeSource::Unknown => unknown = true,
+                    TypeSource::Embedded => {}
+                }
+            }
+        }
+        let mut refresh = Vec::new();
+        if !servers.is_empty() || unknown {
+            for (i, &input) in bytes.iter().enumerate() {
+                if let TypeSource::Server(id) = type_source(input)
+                    && (unknown || servers.contains(&id))
+                {
+                    result[i] = None;
+                    refresh.push(i);
+                }
+            }
+        }
+        let missing: Vec<_> = modules.iter().zip(&result).filter_map(|(&m, r)| r.is_none().then_some(m)).collect();
+        self.converted.set(missing.len());
+        if !missing.is_empty() {
+            drop(keys);
+            let output = run(&missing)?;
+            anyhow::ensure!(output.len() == missing.len(), "incomplete conversion");
+            // Bind converted COFF to the PDB left by the last session.
+            let updated: Vec<_> = refresh.iter().map(|&i| bytes[i]).collect();
+            let current = IndexKey::new(&updated, self.pdb_cache());
+            for (i, key) in refresh.into_iter().zip(&current.members) {
+                if artifacts[i].is_some() {
+                    artifacts[i] = artifact(i, key);
+                }
+            }
+            for ((slot, artifact), data) in result.iter_mut().zip(&artifacts).filter(|(r, _)| r.is_none()).zip(output) {
+                if let Some(artifact) = artifact
+                    && artifact.save(self.output, &data).is_some()
+                {
+                    self.conversion_bytes.set(self.conversion_bytes.get() + data.len() + 40);
+                }
+                *slot = Some(data);
+            }
+        }
+        Ok(result.into_iter().flatten().collect())
+    }
+
     pub fn index(
         &self,
         inputs: &[&[u8]],
         worker: impl FnOnce(u16, bool, &[&[u8]]) -> anyhow::Result<Vec<u8>>,
     ) -> anyhow::Result<Vec<u8>> {
         let run = |missing: &[&[u8]]| {
+            self.index_workers.set(self.index_workers.get() + 1);
             self.indexed.set(true);
+            self.index_inputs.set(self.index_inputs.get() + missing.len());
             worker(self.machine, self.one_shot, missing)
         };
         let batch = self.batch.get();
         self.batch.set(batch + 1);
         let Some((base, compiler)) = self.state() else { return run(inputs) };
-        let Some(keys) = IndexKey::new(inputs) else { return run(inputs) };
+        let keys = IndexKey::new(inputs, self.pdb_cache());
         let mut path = base.clone();
         path.add_extension(format!("c2idx.{batch}"));
         let artifact = Artifact { path, magic: INDEX, key: compiler.key };
         let prior = artifact.read().unwrap_or_default();
-        let mut old = prior.as_slice();
+        // A bounded overlay absorbs small edits on large libraries. Keys are
+        // content hashes, so either snapshot can safely outlive the other.
+        let overlay = Artifact { path: artifact.path.with_added_extension("delta"), magic: INDEX, key: compiler.key };
+        let delta = if prior.len() >= 16384 { overlay.read().unwrap_or_default() } else { Vec::new() };
         let mut known = std::collections::HashMap::new();
-        while let Some((key, next)) = old.split_first_chunk::<16>() {
-            old = next;
-            let Some(names) = record(&mut old) else { break };
-            known.insert(*key, names);
+        for mut old in [prior.as_slice(), delta.as_slice()] {
+            while let Some((key, next)) = old.split_first_chunk::<16>() {
+                old = next;
+                let Some(names) = record(&mut old) else { break };
+                known.insert(*key, names);
+            }
         }
         let missing: Vec<_> = inputs
             .iter()
             .zip(&keys.members)
-            .filter_map(|(&bytes, k)| (!known.contains_key(k)).then_some(bytes))
+            .filter_map(|(&bytes, k)| k.is_none_or(|key| !known.contains_key(&key)).then_some(bytes))
             .collect();
         let fresh = if missing.is_empty() { Vec::new() } else { run(&missing)? };
         let mut rest = fresh.as_slice();
         let mut names = Vec::new();
-        let mut update = Vec::new();
+        let mut additions = Vec::new();
         for key in &keys.members {
-            let data = match known.get(key) {
-                Some(&data) => data,
-                None => record(&mut rest).ok_or_else(|| anyhow::anyhow!("truncated C2 index"))?,
+            let data = if let Some(data) = key.as_ref().and_then(|k| known.get(k)) {
+                *data
+            } else {
+                let bytes = record(&mut rest).ok_or_else(|| anyhow::anyhow!("truncated C2 index"))?;
+                if let Some(k) = key {
+                    additions.extend_from_slice(k);
+                    additions.extend_from_slice(bytes);
+                    // Repeated missing keys still consume one reply per request.
+                }
+                bytes
             };
             names.extend_from_slice(data);
-            if !missing.is_empty() {
-                update.extend_from_slice(key);
-                update.extend_from_slice(data);
-            }
         }
         anyhow::ensure!(rest.is_empty(), "trailing C2 index");
-        if !update.is_empty() {
-            artifact.save(self.output, &update);
+        if !additions.is_empty() {
+            let mut update = Vec::new();
+            let target = if prior.len() >= 16384 && additions.len() + delta.len() <= prior.len() / 8 {
+                update.extend_from_slice(&delta);
+                update.extend_from_slice(&additions);
+                &overlay
+            } else {
+                let mut records = names.as_slice();
+                for key in &keys.members {
+                    let data = record(&mut records).ok_or_else(|| anyhow::anyhow!("invalid C2 index"))?;
+                    if let Some(k) = key {
+                        update.extend_from_slice(k);
+                        update.extend_from_slice(data);
+                    }
+                }
+                if !delta.is_empty() {
+                    overlay.save(self.output, &[]);
+                }
+                &artifact
+            };
+            if target.save(self.output, &update).is_some() {
+                self.index_written.set(self.index_written.get() + update.len() + 40);
+            }
         }
         Ok(names)
     }
@@ -218,6 +375,31 @@ mod tests {
     }
 
     #[test]
+    fn overlay_bounds_a_small_edit_and_rejects_a_torn_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app");
+        let link = |inputs: &[&[u8]]| {
+            let cache = Cache::new(&path, None, 0x8664, true);
+            let compiler = Compiler { key: [1; 16], path: path.clone(), version: None };
+            assert!(cache.state.set(Some((path.clone(), compiler))).is_ok());
+            let names =
+                cache.index(inputs, |_, _, missing| Ok(missing.iter().flat_map(|v| [v[0], 0, 0]).collect())).unwrap();
+            assert_eq!(names, inputs.iter().flat_map(|v| [v[0], 0, 0]).collect::<Vec<_>>());
+            cache.index_written.get()
+        };
+        let (a, b) = (ir(1), ir(2));
+        let mut rows = vec![a.as_slice(); 1024];
+        assert_eq!(link(&rows), 1024 * 19 + 40);
+        rows[11] = &b;
+        assert_eq!(link(&rows), 59);
+        rows.reverse();
+        assert_eq!(link(&rows[1..]), 0);
+        let delta = path.with_added_extension("c2idx.0.delta");
+        fs::OpenOptions::new().write(true).open(delta).unwrap().set_len(43).unwrap();
+        assert_eq!(link(&rows), 59);
+    }
+
+    #[test]
     fn lazy_indexes_require_the_same_ordered_inputs_and_compiler() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("app");
@@ -249,8 +431,10 @@ mod tests {
         *bytes.last_mut().unwrap() ^= 1;
         fs::write(&file, bytes).unwrap();
         assert_eq!(link(1, &[&b, &a]), "pe-c2-index-worker");
-        assert_eq!(link(1, &[b"unknown"]), "pe-c2-index-worker");
-        assert_eq!(link(1, &[b"unknown"]), "pe-c2-index-worker");
+        for _ in 0..2 {
+            assert_eq!(link(1, &[&a, b"unknown", &b]), "pe-c2-index-worker");
+            assert_eq!(calls.get(), 1);
+        }
         fs::write(&file, b"unrelated file").unwrap();
         assert_eq!(link(1, inputs), "pe-c2-index-worker");
         assert_eq!(fs::read(file).unwrap(), b"unrelated file");

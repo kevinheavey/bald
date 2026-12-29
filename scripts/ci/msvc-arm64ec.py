@@ -100,7 +100,7 @@ def main():
     if args.older:
         import runpy
         stage = runpy.run_path(str(Path(__file__).with_name("msvc-ltcg-tools.py")))["stage"]
-        for minor in (42, 43):
+        for minor in (41, 42, 43):
             # MSVC can keep a telemetry DLL loaded until the runner exits.
             with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
                 tools = Path(directory) / "tools"

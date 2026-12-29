@@ -71,6 +71,19 @@ impl Cache {
         Box::new(Self { database, output: output.to_owned(), path, input_profile, selection: None, hit: None })
     }
 
+    pub fn bind_worker(&mut self, key: Option<Digest>) {
+        let Some(key) = key else {
+            self.path = None;
+            return;
+        };
+        if let Some(path) = &mut self.path {
+            path.add_extension(format!("{:032x}", u128::from_le_bytes(key)));
+            if let Some(db) = &self.database {
+                self.input_profile = path.is_file().then(|| digest(db, Some(path))).flatten();
+            }
+        }
+    }
+
     // Only a current companion with a complete selection can offer a key.
     pub fn lookup(&mut self, key: &[u8]) -> Result<Vec<u8>> {
         ensure!(self.selection.is_none(), "duplicate MSVC profile selection");

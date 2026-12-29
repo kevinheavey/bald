@@ -16,5 +16,20 @@ Additional PE/COFF options:
     /threads:<n>                       Set the worker count
     --dependency-file=<file>            Write Make dependencies
     --msvc-ltcg=<path>                  Experimental MSVC /GL using an absolute path to LINK
+    /LTCG[:INCREMENTAL|OFF|STATUS]      Compile selected MSVC /GL inputs together, incrementally or per file
+    /LTCGOUT:<path>                     Write the generated native object
+    /GENPROFILE, /FASTGENPROFILE        Instrument the image, then run it to collect counts
+    /USEPROFILE[:AGGRESSIVE]            Merge counts and optimize with the training profile
+    /PGD:<path>                         Profile database (defaults to the output stem plus .pgd)
+    --msvc-c2-bc26=<path>               Current C2 worker with lazy inputs and compiler caching
     --msvc-c2=<path>                    Experimental MSVC /GL via the bald-c2 helper (no LINK)
+    BALD_C2_DLL=<path>                  Select the matching compiler DLL in the environment
+    /Brepro --cache=<path>              Allow verified deterministic image reuse after LTCG
+    --cache=0                           Disable private C2 reuse
+
+  To collect and use a profile with a matching MSVC toolset:
+    bald-pe --flavor lld-link /LTCG /GENPROFILE /out:app.exe main.obj
+    .\app.exe
+    bald-pe --flavor lld-link /LTCG /USEPROFILE /out:app.exe main.obj
+
     --lto-library=<file>                Select the LLVM LTO runtime

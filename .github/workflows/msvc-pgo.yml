@@ -2,23 +2,23 @@ name: MSVC profile-guided LTCG
 on:
   workflow_dispatch:
   push:
-    branches: [link-profile-and-strings, msvc-direct-pgo, msvc-pgo-options, msvc-pgo-perf, msvc-pgo-reuse, msvc-pgo-codegen, msvc-pgo-incremental, msvc-pgo-linkinfo]
-  pull_request:
-    paths:
+    branches: [main]
+    paths: &msvc_paths
+      - 'scripts/ci/msvc-*.py'
+      - 'crates/bald-pe-msvc-state/**'
+      - 'crates/bald-pe-driver/**'
+      - 'crates/bald-args/src/help-pe-details.txt'
+      - 'scripts/windows-ltcg-projects.py'
+      - '.github/actions/pinned-windows/**'
       - '.github/workflows/msvc-pgo.yml'
       - 'scripts/validate-msvc-c2.ps1'
       - 'crates/bald-args-parser/**'
+      - 'crates/bald-driver-options/**'
       - 'crates/bald-output-windows-map/**'
       - 'crates/bald-pe-lib/tests/msvc_ltcg.rs'
-      - 'scripts/ci/msvc-profile.py'
-      - 'scripts/ci/msvc-arm64ec.py'
-      - 'scripts/ci/msvc-host-cross.py'
-      - 'scripts/ci/msvc-link-inputs.py'
-      - 'scripts/ci/msvc-ltcg-tools.py'
       - 'scripts/probe-msvc-ltcg.py'
       - 'crates/bald-msvc-librarian/**'
       - 'crates/bald-pe-msvc-ltcg/**'
-      - 'scripts/ci/msvc-profile-ninja.py'
       - 'scripts/ci/msvc_profile_tools.py'
       - 'scripts/msvc_ltcg_bench.py'
       - 'crates/bald-msvc-profile/**'
@@ -34,17 +34,20 @@ on:
       - 'crates/bald-args-pe*/**'
       - 'crates/bald-pe/tests/msvc_profile.rs'
 
+  pull_request:
+    paths: *msvc_paths
+
 permissions:
   contents: read
 
 jobs:
-  profile:
+  build:
     strategy:
       fail-fast: false
       matrix:
         arch: [x64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_INCREMENTAL: '0'
@@ -59,21 +62,14 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - run: cargo build --locked -p bald-pe --no-default-features
-      - name: Check ARM64EC LTCG with the hybrid CRT
-        if: matrix.arch == 'arm64'
-        run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe
-      - name: Check installed and archived ARM64EC toolsets
-        if: matrix.arch == 'x64'
-        run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe --older
-      - name: Check Intel targets on native ARM64
-        if: matrix.arch == 'arm64'
-        run: python scripts/ci/msvc-host-cross.py target/debug/bald-pe.exe
-      - name: Check explicit LINK lazy inputs
-        if: matrix.arch == 'x64'
-        run: python scripts/ci/msvc-link-inputs.py target/debug/bald-pe.exe
-      - name: Check profile options, exception handling and legacy LTCG modes
-        run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
+      - run: cargo build --locked -p bald-pe -p bald-c2 --no-default-features
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bald-${{ matrix.arch }}
+          path: |
+            target/debug/bald-pe.exe
+            target/debug/bald-c2.exe
+          retention-days: 1
       - name: Check cache invalidation and replay protocol
         run: cargo test --locked -p bald-c2-toolset -p bald-c2-artifacts -p bald-pe-msvc-ltcg
       - name: Check embedded linker reuse
@@ -93,6 +89,51 @@ jobs:
           $bin = Split-Path (Get-Command cl.exe).Source
           $env:PATH = "$(Split-Path $bin)\x64;$env:PATH"
           ./scripts/validate-msvc-c2.ps1 -Bald target/debug/bald-pe.exe
+
+  profile:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: ${{ matrix.arch }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: bald-${{ matrix.arch }}
+          path: target/debug
+      - name: Test per-file conversions, output reuse and explicit BC26 helpers
+        run: python -u scripts/ci/msvc-inventory.py target/debug/bald-pe.exe
+      - name: Check PGO delay imports and explicit LINK debug formats
+        run: |
+          python -u scripts/ci/msvc-integrations.py target/debug/bald-pe.exe dll
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -u scripts/ci/msvc-integrations.py target/debug/bald-pe.exe pdb
+      - name: Check mixed libraries, COMDATs and thin inputs
+        if: matrix.arch == 'x64'
+        run: python -u scripts/ci/msvc-selection.py target/debug/bald-pe.exe
+      - name: Validate an unlisted native ARM64 compiler patch
+        if: matrix.arch == 'arm64'
+        run: python -u scripts/ci/msvc-patch.py target/debug/bald-pe.exe arm64-x64-14.42
+      - name: Check ARM64EC LTCG with the hybrid CRT
+        if: matrix.arch == 'arm64'
+        run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe
+      - name: Check installed and archived ARM64EC toolsets
+        if: matrix.arch == 'x64'
+        run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe --older
+      - name: Check Intel targets on native ARM64
+        if: matrix.arch == 'arm64'
+        run: python scripts/ci/msvc-host-cross.py target/debug/bald-pe.exe
+      - name: Check explicit LINK lazy inputs
+        if: matrix.arch == 'x64'
+        run: python scripts/ci/msvc-link-inputs.py target/debug/bald-pe.exe
+      - name: Check profile options, exception handling and legacy LTCG modes
+        run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
       - name: Check full and incremental PGO on Ninja
         run: python scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe
       - name: Train and optimize a GL object with Bald and Microsoft LINK
@@ -156,6 +197,99 @@ jobs:
             }
           }
           exit 0
+
+  projects:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: bald-x64
+          path: target/debug
+      - run: python -u scripts/ci/msvc-project-pgo.py target/debug/bald-pe.exe cmake
+      - run: python -u scripts/ci/msvc-project-pgo.py target/debug/bald-pe.exe msbuild
+      - run: python -u scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe --debug
+
+  arm-build:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    needs: build
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: bald-x64
+          path: target/debug
+      - run: python scripts/ci/msvc-arm-roundtrip.py build target/debug/bald-pe.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arm-build
+          path: D:/bald-pgo
+          retention-days: 1
+  arm-train:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    needs: arm-build
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: arm64
+      - uses: actions/download-artifact@v8
+        with:
+          name: arm-build
+          path: D:/bald-pgo
+      - run: python scripts/ci/msvc-arm-roundtrip.py train target/debug/bald-pe.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arm-train
+          path: D:/bald-pgo
+          retention-days: 1
+  arm-optimize:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    needs: arm-train
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: bald-x64
+          path: target/debug
+      - uses: actions/download-artifact@v8
+        with:
+          name: arm-train
+          path: D:/bald-pgo
+      - run: python scripts/ci/msvc-arm-roundtrip.py optimize target/debug/bald-pe.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arm-optimize
+          path: D:/bald-pgo
+          retention-days: 1
+  arm-check:
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    needs: arm-optimize
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: arm64
+      - uses: actions/download-artifact@v8
+        with:
+          name: arm-optimize
+          path: D:/bald-pgo
+      - run: python scripts/ci/msvc-arm-roundtrip.py check target/debug/bald-pe.exe
 
   linux:
     runs-on: ubuntu-24.04

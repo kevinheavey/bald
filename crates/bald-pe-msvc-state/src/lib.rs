@@ -1,6 +1,8 @@
 //! C2 rewrites its IPDB in place. Give it a private snapshot, and publish
 //! both outputs through the same transaction as the PE image. The IOBJ
 //! trailer is outside the COFF string table and is stripped before reuse.
+pub mod debug;
+pub mod image;
 use anyhow::{Context, Result, ensure};
 use bald_pe_driver_types::LinkRequest;
 use bald_pe_msvc_inputs::pair::{Candidate, Snapshot, Trailer};
@@ -12,18 +14,21 @@ use std::path::{Path, PathBuf};
 const DEBUG: u8 = 1 << 2;
 
 #[derive(Default)]
-pub(super) struct Outputs {
+pub struct Outputs {
     object: PathBuf,
     database: Option<PathBuf>,
     key: [u8; 8],
     previous: Option<Snapshot>,
+    pub groups: Option<Vec<Vec<usize>>>,
     pub debug_database: Option<Vec<u8>>,
     pub candidate: Candidate,
+    pub worker: Option<[u8; 16]>,
+    pub disable_restore: bool,
     pub profile: Option<(u8, PathBuf)>,
 }
 
 impl Outputs {
-    pub(super) fn new(request: &LinkRequest<'_, '_>, machine: u16, inputs: &[PathBuf]) -> Result<Option<Self>> {
+    pub fn new(request: &LinkRequest<'_, '_>, machine: u16, inputs: &[PathBuf]) -> Result<Option<Self>> {
         let Some((object, database)) = request.options.ltcg_outputs(request.output()) else { return Ok(None) };
         for path in std::iter::once(&object).chain(&database) {
             ensure!(!inputs.contains(path), "LTCG output {} is also an input", path.display());
@@ -40,30 +45,58 @@ impl Outputs {
     }
 
     fn digest(&self, base: Option<&Path>) -> Result<Option<[u8; 16]>> {
-        self.profile
+        let profile = self
+            .profile
             .as_ref()
             .map(|(mode, path)| bald_c2_driver::profile::cache::incremental_cached(*mode, path, base))
-            .transpose()
+            .transpose()?;
+        let Some(worker) = self.worker else { return Ok(profile) };
+        let mut hash = twox_hash::XxHash3_128::new();
+        hash.write(b"MSVC explicit BC26");
+        hash.write(&worker);
+        if let Some(profile) = profile {
+            hash.write(&profile);
+        }
+        Ok(Some(hash.finish_128().to_le_bytes()))
     }
 
-    pub(super) fn restore(
+    pub fn restore(
         &mut self,
         dir: &Path,
         debug: bool,
         key: Option<[u8; 16]>,
         base: Option<&Path>,
     ) -> Result<Option<Inlinees>> {
-        if let Some(path) = &self.database
+        let cache_debug =
+            self.key[7] & DEBUG != 0 && base.is_some_and(|path| path.with_added_extension("c2groups").is_file());
+        if !self.disable_restore
+            && let Some(path) = &self.database
             && (self.profile.is_none() || self.object.is_file())
             && let Some((pair, mut object, database)) = Trailer::cached(
                 &self.object,
                 path,
                 self.key,
                 self.digest(base)?,
-                key.filter(|_| self.key[7] & DEBUG == 0),
+                key.filter(|_| self.key[7] & DEBUG == 0 || cache_debug),
                 base,
             )
         {
+            let database = if database.is_none() && cache_debug {
+                self.groups = base.and_then(|path| debug::read(path, &object, &pair.bytes()[32..48]));
+                if self.groups.is_none() {
+                    // A damaged or stale groups cache is just a miss. Recheck
+                    // this exact IPDB before using its full contents.
+                    let Ok(db) = fs::read(path) else { return Ok(None) };
+                    if twox_hash::XxHash3_128::oneshot(&db).to_le_bytes() != pair.bytes()[32..48] {
+                        return Ok(None);
+                    }
+                    Some(db)
+                } else {
+                    None
+                }
+            } else {
+                database
+            };
             let Some(mut database) = database else {
                 self.candidate.offer(pair, object, false);
                 return Ok(None);
@@ -98,11 +131,11 @@ impl Outputs {
         Ok(None)
     }
 
-    pub(super) fn staged(&self) -> bool {
+    pub fn staged(&self) -> bool {
         self.previous.is_some()
     }
 
-    pub(super) fn publish(
+    pub fn publish(
         &self,
         par: &bald_par::Par,
         request: &LinkRequest<'_, '_>,
@@ -168,7 +201,7 @@ impl Outputs {
                 file.write_all(old.bind(profile, bytes, selected).bytes())?;
             }
         } else if let (Some(path), Some(data)) = (&self.database, database) {
-            if request.options.msvc_ltcg.is_none() || self.profile.is_some() {
+            if request.options.msvc_ltcg.is_none() || self.worker.is_some() || self.profile.is_some() {
                 file.write_all(Trailer::new_profiled(self.key, bytes, data, selected, profile).bytes())?;
             }
             bald_output_io::write_artifact(par, path, data, transaction)?;

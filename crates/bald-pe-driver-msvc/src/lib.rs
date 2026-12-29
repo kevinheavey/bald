@@ -2,7 +2,6 @@
 //! The backend emits one native object or one per /GL input with /LTCG:OFF. Only Bald
 //! writes the requested image. Nothing names a tool based on input bytes.
 mod libraries;
-mod state;
 use anyhow::{Context, Result, bail, ensure};
 use bald_c2_inputs::Mode;
 use bald_c2_toolset::cache::Cache;
@@ -16,6 +15,7 @@ use bald_pe_driver_types::LinkRequest;
 use bald_pe_msvc_inputs::archive::{Kind, Selection, classify, promote};
 use bald_pe_msvc_inputs::manifest::Manifest;
 use bald_pe_msvc_inputs::thin;
+use bald_pe_msvc_state as state;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -67,7 +67,7 @@ fn lazy_index(cache: &Cache<'_>, work: &Path, objects: Vec<&[u8]>) -> Result<Vec
     cache.index(&objects, |machine, one_shot, missing| {
         let dir = tempfile::Builder::new().prefix("index-").tempdir_in(work)?;
         let requests = Manifest::stage_index(dir.path(), machine, missing)?;
-        bald_c2_driver::index(dir.path(), &requests, one_shot)
+        bald_c2_driver::index_with(dir.path(), &requests, one_shot, cache.helper)
     })
 }
 
@@ -84,21 +84,29 @@ fn generate<'a>(
     let pe = request.options;
     let direct = pe.msvc_c2 || implicit_ltcg;
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
+    let mut staging = bald_msvc_librarian::Work::default();
     if let Some(link) = pe.msvc_ltcg.as_deref().filter(|_| !direct) {
         let mut i = 0;
         while i < datas.len() {
             if modes[i].lazy {
                 let end = i + modes[i..].iter().take_while(|m| m.lazy).count();
-                let archive = bald_msvc_librarian::library(link, work.path(), datas[i..end].iter().copied())?;
+                let archive =
+                    bald_msvc_librarian::library(&mut staging, link, work.path(), datas[i..end].iter().copied())?;
                 datas[i] = context.storage().retain(archive).as_slice();
                 modes[i].lazy = false;
                 paths.drain(i + 1..end);
                 datas.drain(i + 1..end);
                 modes.drain(i + 1..end);
             } else if thin::is_thin(datas[i]) {
-                let archive = bald_msvc_librarian::materialize(link, work.path(), &paths[i], datas[i], |p| {
-                    bald_input_load::mmap_input(par, context, p)
-                })?;
+                let archive = bald_msvc_librarian::materialize(
+                    &mut staging,
+                    link,
+                    work.path(),
+                    &paths[i],
+                    datas[i],
+                    modes[i].whole,
+                    |p| bald_input_load::mmap_input(par, context, p),
+                )?;
                 datas[i] = context.storage().retain(archive).as_slice();
             }
             i += 1;
@@ -112,7 +120,10 @@ fn generate<'a>(
         if !thin::is_thin(datas[i]) {
             continue;
         }
-        ensure!(direct && pe.msvc_ltcg.is_none(), "thin archives require the automatic MSVC LTCG backend");
+        ensure!(
+            direct && (pe.msvc_ltcg.is_none() || pe.msvc_bc26 || pe.msvc_profile.is_some()),
+            "thin archives require BC26 or automatic MSVC LTCG"
+        );
         let load = |path: &Path| bald_input_load::mmap_input(par, context, path);
         if modes[i].whole {
             let archive = thin::whole(&paths[i], datas[i], load)?;
@@ -150,7 +161,7 @@ fn generate<'a>(
     let machine = machine.context("missing /GL machine")?;
     let helper = pe.msvc_ltcg.as_deref();
     // A current explicit C2 helper uses BC26 for profile requests.
-    let link = helper.filter(|_| !direct || pe.msvc_profile.is_none());
+    let link = helper.filter(|_| !direct || (!pe.msvc_bc26 && pe.msvc_profile.is_none()));
     ensure!(
         (!direct || link.is_none()) || (pe.include_optional.is_empty() && pe.include_glob.is_empty()),
         "optional includes require the automatic MSVC LTCG backend"
@@ -163,9 +174,10 @@ fn generate<'a>(
     let incremental = pe.incremental_c2() || (pe.debug && link.is_some());
     let direct_profile = pe.direct_profile(request.output());
     // The parser inserts "0" to veto final image caching when no path was supplied.
-    let explicit = pe.msvc_cache_disabled || implicit_ltcg || helper.is_some();
+    let explicit = pe.msvc_cache_disabled || implicit_ltcg || (helper.is_some() && !pe.msvc_bc26);
     let option = request.common.cache.as_deref().filter(|p| *p != "0" || explicit);
     let mut object_cache = None;
+    let mut discovery = bald_msvc_librarian::Discovery::default();
     let (mut manifest, mut command) = if direct {
         let mut graph =
             Manifest::new(machine, request.common.shared, request.gc_sections && !pe.msvc_ltcg_off, incremental);
@@ -176,16 +188,24 @@ fn generate<'a>(
             if let Some((profile, database)) = &direct_profile {
                 ensure!(matches!(machine, X64 | X86 | ARM64 | 0xa641), "unsupported MSVC PGO machine");
                 let path = std::path::absolute(database)?;
-                let check = |other: &Path| bald_c2_driver::profile::check_path(&path, other);
-                check(request.output())?;
-                request.side_outputs().iter().try_for_each(|out| check(out))?;
-                paths.iter().try_for_each(|input| check(context.resolve(input).as_ref()))?;
+                {
+                    let check = bald_c2_driver::profile::check_paths(&path);
+                    check(request.output())?;
+                    request.side_outputs().iter().try_for_each(|out| check(out))?;
+                    paths.iter().try_for_each(|input| check(context.resolve(input).as_ref()))?;
+                }
                 if incremental && let Some(state) = &mut state {
                     state.profile = Some((profile.mode.tag(), path.clone()));
                 }
                 if !profile.mode.training() {
                     let inputs = request.common.inputs.iter().filter_map(|i| i.kind.file_path());
-                    let merged = bald_c2_driver::profile::merge_for_link(&path, machine, request.command_line, inputs)?;
+                    let merged = bald_c2_driver::profile::merge_for_link(
+                        &path,
+                        machine,
+                        request.command_line,
+                        inputs,
+                        option.filter(|s| *s != "0").map(Path::new),
+                    )?;
                     phase(if merged { "pe-c2-profile-merge" } else { "pe-c2-profile-reuse" });
                 }
                 graph.profile(profile.mode.tag(), &bald_c2_driver::profile::compiler_path(&path)?)?;
@@ -244,7 +264,23 @@ fn generate<'a>(
             machine,
             request.common.shared,
         )?;
-        bald_msvc_librarian::roots(&mut cmd, work.path(), datas, &pe.include_optional, &pe.include_glob)?;
+        if !pe.include_optional.is_empty() || !pe.include_glob.is_empty() {
+            let mut inputs = datas.to_vec();
+            let extra = if pe.no_default_libraries {
+                Vec::new()
+            } else {
+                bald_msvc_librarian::defaults(datas, dirs, pe.directives.iter().map(String::as_str))?
+            };
+            inputs.extend(extra.iter().map(Vec::as_slice));
+            discovery.known = bald_msvc_librarian::roots(
+                &mut staging,
+                &mut cmd,
+                work.path(),
+                &inputs,
+                &pe.include_optional,
+                &pe.include_glob,
+            )?;
+        }
         if let Some((data, _)) = definition {
             fs::write(work.path().join("exports.def"), data)?;
             cmd.arg("/def:exports.def");
@@ -279,6 +315,13 @@ fn generate<'a>(
         }
         if let Some(subsystem) = pe.subsystem {
             cmd.arg(match subsystem.0 {
+                1 => "/subsystem:native",
+                7 => "/subsystem:posix",
+                10 => "/subsystem:efi_application",
+                11 => "/subsystem:efi_boot_service_driver",
+                12 => "/subsystem:efi_runtime_driver",
+                13 => "/subsystem:efi_rom",
+                16 => "/subsystem:boot_application",
                 2 => "/subsystem:windows",
                 3 => "/subsystem:console",
                 _ => bail!("unsupported --msvc-ltcg subsystem"),
@@ -294,7 +337,26 @@ fn generate<'a>(
         (None, Some(cmd))
     };
     let one_shot = context.storage().is_one_shot();
-    let compiler_cache = Cache::new(request.output(), option, machine, one_shot);
+    let compiler_cache =
+        Cache::new(request.output(), option, machine, one_shot).with_helper(helper.filter(|_| pe.msvc_bc26));
+    if pe.msvc_bc26 {
+        if let Some(key) = compiler_cache.identity() {
+            if let Some(cache) = &mut object_cache {
+                cache.bind_worker(Some(key));
+            }
+            if let Some(state) = &mut state {
+                state.worker = Some(key);
+            }
+        } else {
+            // Never reuse a pair with an unidentified external compiler.
+            if let Some(cache) = &mut object_cache {
+                cache.bind_worker(None);
+            }
+            if let Some(state) = &mut state {
+                state.disable_restore = true;
+            }
+        }
+    }
     let lazy = modes.iter().any(|mode| mode.lazy);
     let names = if lazy {
         ensure!(direct && link.is_none(), "/start-lib requires the automatic MSVC LTCG backend");
@@ -374,7 +436,11 @@ fn generate<'a>(
                 phase("pe-c2-stage");
             }
         }
-        let mut result = if let Some(hit) = session.hit(phase)? {
+        let hit = session.hit(phase)?;
+        if request.common.stats {
+            eprintln!("bald: C2 generation_requests={}", usize::from(hit.is_none()));
+        }
+        let mut result = if let Some(hit) = hit {
             hit
         } else {
             bald_c2_driver::generate(work.path(), &manifest, helper, one_shot, &mut session, phase)?
@@ -392,20 +458,23 @@ fn generate<'a>(
             ensure!(!eager || !selected.conversions.is_empty(), "no /GL inputs selected for /LTCG:OFF");
             let requests = selected.conversion_inputs(datas)?;
             prepared.generated = (!requests.is_empty()).then_some(MsvcCodegen::PerFile);
-            let converted = bald_c2_driver::batches::run(par, &requests, |modules| {
-                let dir = tempfile::Builder::new().prefix("convert-").tempdir_in(work.path())?;
-                let batch = Manifest::conversions(machine, modules)?;
-                let inputs = modules.iter().map(|&(_, bytes)| bytes);
-                let objects = bald_c2_driver::convert(dir.path(), batch, inputs, one_shot).with_context(|| {
-                    let mut paths = modules.iter().map(|&(i, _)| paths[i].display().to_string()).collect::<Vec<_>>();
-                    paths.dedup();
-                    format!("converting {}", paths.join(", "))
-                })?;
-                for object in &objects {
-                    let at = if bald_coff_archive::is_bigobj(object) { 6 } else { 0 };
-                    ensure!(object[at..].starts_with(&machine.to_le_bytes()), "invalid converted COFF");
-                }
-                Ok(objects)
+            let converted = compiler_cache.conversions(&requests, |requests| {
+                bald_c2_driver::batches::run(par, requests, |modules| {
+                    let dir = tempfile::Builder::new().prefix("convert-").tempdir_in(work.path())?;
+                    let batch = Manifest::conversions(machine, modules)?;
+                    let inputs = modules.iter().map(|&(_, bytes)| bytes);
+                    let objects = bald_c2_driver::convert(dir.path(), batch, inputs, one_shot).with_context(|| {
+                        let mut paths =
+                            modules.iter().map(|&(i, _)| paths[i].display().to_string()).collect::<Vec<_>>();
+                        paths.dedup();
+                        format!("converting {}", paths.join(", "))
+                    })?;
+                    for object in &objects {
+                        let at = if bald_coff_archive::is_bigobj(object) { 6 } else { 0 };
+                        ensure!(object[at..].starts_with(&machine.to_le_bytes()), "invalid converted COFF");
+                    }
+                    Ok(objects)
+                })
             })?;
             selected.convert(datas, converted)?;
             for (i, object) in selected.converted.drain(..) {
@@ -424,16 +493,32 @@ fn generate<'a>(
         }
         (result.object, selected, Vec::new(), result.owners)
     } else {
-        let (object, log) = bald_msvc_librarian::generate(
-            command.as_mut().context("missing MSVC LINK command")?,
-            work.path(),
-            &files,
-            paths,
-            machine,
-            eager,
-        )?;
+        let cmd = command.as_mut().context("missing MSVC LINK command")?;
+        if request.common.stats {
+            staging.report();
+        }
+        if request.common.stats {
+            eprintln!(
+                "bald: LINK staged_files={} staged_bytes={}",
+                datas.len(),
+                datas.iter().map(|d| d.len()).sum::<usize>()
+            );
+        }
+        let (object, log) = loop {
+            let result = bald_msvc_librarian::generate(cmd, work.path(), &files, paths, machine, eager)?;
+            if pe.no_default_libraries {
+                break result;
+            }
+            let libraries = bald_msvc_librarian::verify_search(&result.1, dirs)?;
+            if !discovery.extend(cmd, libraries, &pe.include_optional, &pe.include_glob)? {
+                break result;
+            }
+        };
         (object, Selection::default(), log, Vec::new())
     };
+    if request.common.stats {
+        compiler_cache.report();
+    }
     let cached = state.as_mut().and_then(|s| s.candidate.replay());
     let reused = cached.is_some();
     ensure!(!reused || generated.is_none(), "unexpected C2 output during MSVC LTCG reuse");
@@ -518,7 +603,30 @@ fn generate<'a>(
         None
     };
     if pe.debug {
-        let modules = bald_pe_msvc_ltcg::split(&mut generated, database.as_deref(), previous.as_deref(), &owners)?;
+        let groups = state.as_mut().and_then(|s| s.groups.take());
+        if groups.is_some() {
+            phase("pe-c2-debug-replay");
+        }
+        if request.common.stats {
+            eprintln!(
+                "bald: C2 ipdb_buffered={} debug_groups={}",
+                database.as_ref().map_or(0, |v| v.len()),
+                groups.as_ref().map_or(0, Vec::len)
+            );
+        }
+        let record = state::debug::record(
+            if incremental && direct { compiler_cache.base() } else { None },
+            &generated,
+            database.as_deref(),
+        );
+        let modules = bald_pe_msvc_ltcg::split_with(
+            &mut generated,
+            database.as_deref(),
+            previous.as_deref(),
+            &owners,
+            groups,
+            record,
+        )?;
         for (index, module) in modules.into_iter().enumerate() {
             paths.push(request.output().with_extension(format!("ltcg-{index}.obj")));
             datas.push(context.storage().retain(module).as_slice());

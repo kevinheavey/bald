@@ -917,7 +917,7 @@ def profile(directory, tools, bald, env):
     (directory / "part.c").write_text("int sub(int n) { return n-1; }", encoding="ascii")
     run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "main.c", "part.c"], env)
     image = directory / "app.exe"
-    driver = [bald, "--flavor", "lld-link", "/nologo", "/ltcg", "/out:app.exe", "/pgd:Training Data.pgd",
+    driver = [bald, "--flavor", "lld-link", "/nologo", "/ltcg", "/out:app.exe", "/pgd:Training café.pgd",
               "main.obj", "/start-lib", "part.obj", "/end-lib"]
     run(directory, [*driver, "/genprofile"], env)
     run(directory, [image], env)
@@ -946,6 +946,30 @@ def profile(directory, tools, bald, env):
     if b"pe-c2-replay:" not in log or b"pe-c2-index-reuse:" not in log:
         raise RuntimeError(f"expected /Zi replay with a mapped compiler PDB: {log!r}")
     print("Verified /Zi replay and lazy index", flush=True)
+    run(directory, [*driver, "/ltcg:incremental", "/useprofile", "/debug"], env)
+    (directory / "part.cpp").write_text('extern "C" int sub(int n) { return n+1; }')
+    run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/Zi", "/Fdother.pdb",
+                    "part.cpp"], env)
+    for _ in range(2):
+        log = bytearray()
+        run(directory, [*driver, "/ltcg:incremental", "/useprofile", "/debug", "/time"], env, capture=log)
+        run(directory, [image], env, 2)
+    if b"pe-c2-replay:" not in log:
+        raise RuntimeError(f"expected C++ debug profile replay: {log!r}")
+    server = directory / "other.pdb"
+    backup = server.with_suffix(".backup")
+    server.rename(backup)
+    try:
+        log = bytearray()
+        run(directory, [*driver, "/ltcg:incremental", "/useprofile", "/debug", "/time"], env,
+            diagnostic=b"LNK4099", capture=log)
+        if b"pe-c2-replay:" in log:
+            raise RuntimeError("replayed despite a missing compiler PDB")
+    finally:
+        backup.rename(server)
+    run(directory, [*driver, "/ltcg:incremental", "/useprofile", "/debug"], env)
+    run(directory, [image], env, 2)
+    print("Verified Wine edited C++ profile use and missing compiler PDB", flush=True)
 
 
 def main():

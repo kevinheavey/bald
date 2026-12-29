@@ -307,7 +307,8 @@ pub fn parse_options<'arg>(
             continue;
         }
         if matches!(driver, Driver::Coff | Driver::Native)
-            && let (option @ ("--msvc-ltcg" | "--msvc-c2"), value) = arg.split_once('=').unwrap_or((arg, ""))
+            && let (option @ ("--msvc-ltcg" | "--msvc-c2" | "--msvc-c2-bc26"), value) =
+                arg.split_once('=').unwrap_or((arg, ""))
         {
             let path = PathBuf::from(value);
             if !path.is_absolute() {
@@ -316,7 +317,11 @@ pub fn parse_options<'arg>(
             if state.pe.msvc_ltcg.replace(path).is_some() {
                 bail!("only one MSVC LTCG backend may be specified");
             }
-            state.pe.msvc_c2 = option == "--msvc-c2";
+            state.pe.msvc_c2 = option != "--msvc-ltcg";
+            state.pe.msvc_bc26 = option == "--msvc-c2-bc26";
+            if state.pe.msvc_bc26 {
+                continue;
+            }
             // The toolset and temporary codegen inputs are outside our relink key.
             bald_env::set_cache_option(&mut state.common.args.cache, "0").map_err(anyhow::Error::msg)?;
             continue;
@@ -553,7 +558,11 @@ pub fn parse_options<'arg>(
     }
     result?;
     state.pe.check_msvc_backend().map_err(anyhow::Error::msg)?;
-    if state.pe.msvc_c2 && state.pe.msvc_ltcg.is_none() && state.pe.lld_link && !state.pe.lld_mingw {
+    if state.pe.msvc_c2
+        && (state.pe.msvc_ltcg.is_none() || state.pe.msvc_bc26)
+        && state.pe.lld_link
+        && !state.pe.lld_mingw
+    {
         // Preserve a named compiler cache. The runtime independently vetoes image reuse.
         state.pe.msvc_cache_disabled = state.common.args.cache.as_deref() == Some("0");
         state.common.args.cache.get_or_insert_with(|| "0".into());

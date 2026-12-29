@@ -182,6 +182,7 @@ long mllvm
 long mmap-output-file
 long mri-script
 long msvc-c2
+long msvc-c2-bc26
 long msvc-ltcg
 long nmagic
 long no-accept-unknown-input-arch

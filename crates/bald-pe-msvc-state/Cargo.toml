@@ -1,0 +1,30 @@
+[package]
+name = "bald-pe-msvc-state"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bald-coff-types.workspace = true
+bald-c2-toolset.workspace = true
+bald-pdb-type-server.workspace = true
+bald-output-stage.workspace = true
+bald-c2-artifacts.workspace = true
+anyhow.workspace = true
+bald-c2-driver.workspace = true
+bald-output-io.workspace = true
+bald-par.workspace = true
+bald-pe-driver-types.workspace = true
+bald-pe-msvc-inputs.workspace = true
+bald-pe-msvc-ltcg.workspace = true
+twox-hash.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

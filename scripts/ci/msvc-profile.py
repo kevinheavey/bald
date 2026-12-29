@@ -429,8 +429,7 @@ def main():
             if root.name.startswith("14.44."):
                 lazy_reuse(bald, tools, env, Path(directory) / "lazy")
                 debug_reuse(bald, tools, env, Path(directory) / "debug")
-                if arch == "x64":
-                    incremental(bald, tools, env, Path(directory) / "debug-edit", debug=True)
+                incremental(bald, tools, env, Path(directory) / "debug-edit", debug=True)
 
 
 if __name__ == "__main__":

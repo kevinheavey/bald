@@ -207,6 +207,7 @@ pub struct PeArgs {
     /// Explicit backend for experimental MSVC /GL input.
     pub msvc_ltcg: Option<PathBuf>,
     pub msvc_c2: bool,
+    pub msvc_bc26: bool,
     /// An explicit --cache=0 also disables the private PGO object cache.
     pub msvc_cache_disabled: bool,
     pub msvc_profile: Option<MsvcProfile>,
