@@ -23,6 +23,9 @@ impl<'tcx> Tr<'tcx> {
         if !inputs.iter().any(|t| matches!(t.kind(), ty::Closure(..) | ty::FnDef(..))) {
             return false;
         }
+        if self.shares_work(def) {
+            return true;
+        }
         let Ok((thir, _)) = self.tcx.thir_body(id) else { return false };
         let thir = thir.borrow();
         thir.exprs.iter().any(|e| {

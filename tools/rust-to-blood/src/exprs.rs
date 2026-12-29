@@ -179,7 +179,9 @@ fn closure_inputs_refer<'tcx>(cx: &Cx<'_, 'tcx>, clo: &Clo<'tcx>) -> bool {
 pub fn function<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, args: GenericArgsRef<'tcx>, name: &str) -> R<FnOut> {
     let (thir, body) = thir_of(tr, def)?;
     let mut cx = Cx::new(tr, thir, args);
+    let before = cx.tr.writing.replace((def.to_def_id(), name.to_owned()));
     let made = written(&mut cx, def, args, name, body);
+    cx.tr.writing = before;
     // A refusal without a place of its own is in the last expression seen.
     made.map_err(|(span, message)| if span.is_dummy() { (cx.at, message) } else { (span, message) })
 }
@@ -1028,6 +1030,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (open, held) = (self.refills.len(), self.held.len());
         let never = std::mem::replace(&mut self.never, "()".into());
         let mut loans = Vec::new();
+        let mut section = None;
         for (i, stmt) in block.stmts.iter().enumerate() {
             if i + 1 == block.stmts.len() && block.expr.is_none() {
                 self.never = never.clone();
@@ -1037,6 +1040,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let (open, held) = (self.refills.len(), self.held.len());
                     self.discard(*expr)?;
                     self.close(open, held, None)?;
+                }
+                thir::StmtKind::Let { initializer, .. } if self.opens_section(*initializer)? => {
+                    let outer = std::mem::take(&mut self.calls);
+                    section.get_or_insert_with(BTreeSet::new).extend(outer);
                 }
                 thir::StmtKind::Let { pattern, initializer, else_block, .. } => {
                     let (open, held) = (self.refills.len(), self.held.len());
@@ -1060,6 +1067,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             Some(e) => Some((self.val(e)?, e)),
         };
+        if let Some(outer) = section {
+            self.end_section(outer, block.span);
+        }
         self.close(open, held, value)
     }
 
@@ -1532,7 +1542,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if is_literal(index) || !indexes {
                 out.push_str(index);
             } else {
-                let parts: Vec<_> = index.split("..").map(str::to_owned).collect();
+                let parts =
+                    split_slice(&format!("x[{index}]")).map_or_else(|| vec![index.to_owned()], |p| vec![p.1, p.2]);
                 let parts: Vec<_> = parts
                     .into_iter()
                     .map(|p| {

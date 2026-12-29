@@ -3552,3 +3552,27 @@ fn xxh3_long(secret: [u8; 192], input: [u8]) -> U128 {
         xxh3_merge(acc, (len * 0xc2b2ae3d27d4eb4f) ^ std.u64.MAX, secret, 117),
     )
 }
+
+// Rayon: a pool only says how many threads there are
+
+@derive(Copy)
+pub struct ThreadPool {
+    threads: u64
+}
+
+pub struct ThreadPoolBuildError {}
+
+/// No number means as many as there are outside.
+pub fn ThreadPool.new(threads: u64) -> ThreadPool needs { std.tasks.Tasks } {
+    ThreadPool { threads: if threads == 0 { std.tasks.Tasks.width() } else { threads } }
+}
+
+pub layer Threads(threads: u64): std.tasks.Tasks needs { std.tasks.Tasks } {
+    fn width() -> u64 { threads }
+    ..
+}
+
+/// How many items of a list a task changes, so that each thread gets several of those.
+pub fn run_length(count: u64) -> u64 needs { std.tasks.Tasks } {
+    max_u64(chunk_count(count, std.tasks.Tasks.width() * 4), 1)
+}
