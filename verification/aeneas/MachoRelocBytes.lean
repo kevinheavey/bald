@@ -1,10 +1,12 @@
 import LinkFields
 import WideInts
-import MachoRelocField
+import MachoReloc
 
 /-! The field of a Mach-O relocation: a refused one changes nothing, and a
 new value is what the reference's `Patch.put` stores. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 namespace MachoRelocBytes
 
 /-- The number in `n` bytes from `p`, as the reference's `CoreLink.field` reads it. -/

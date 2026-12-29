@@ -5,7 +5,9 @@ import MachoRelocX64Aim
 
 /-! Every kind of relocation, in a section whose other fields may be done already. What Bald's tables have to answer is only about the
 contents of the object file. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 open MachoLink.Reloc (Context Site Resolved Rule Form)
 open MachoLink.InPlace (Want Mild through want Touches)
 namespace MachoRelocKinds

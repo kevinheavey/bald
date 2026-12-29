@@ -3,7 +3,9 @@ import MachoRelocAims
 
 /-! A pointer in data, on any architecture: what remains to prove once Bald's
 choice and its field are known. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field LinkBytes
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field LinkBytes
 open MachoLink.Reloc (Context Site Resolved Rule Form rule)
 namespace MachoRelocData
 open MachoRelocBytes MachoRelocNames MachoRelocPointer

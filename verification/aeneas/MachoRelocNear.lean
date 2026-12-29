@@ -4,7 +4,9 @@ import MachoRelocDifference
 import MachoLinkInPlace
 
 /-! Whatever a relocation does, it only touches its own bytes, also if it is refused in the end. -/
-open Aeneas Aeneas.Std Result bald_macho_reloc_field
+open Aeneas Aeneas.Std Result
+open bald_macho_reloc hiding Site
+open bald_macho_reloc_field
 namespace MachoRelocNear
 open MachoRelocBytes MachoRelocNames
 

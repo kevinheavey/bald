@@ -50,7 +50,8 @@ linker's own proof.
 [`bald-macho-reloc-field`](../crates/bald-macho-reloc-field/src/lib.rs), which computes and
 writes the fields, [`bald-macho-reloc-target`](../crates/bald-macho-reloc-target/src/lib.rs),
 which finds the address of a target, and the iterator of `bald-macho-read` that joins
-records. Lean proves them against the definitions above, with and without overflow checks.
+records. Lean proves them against the definitions above, with and without overflow checks. All of it is one entry, `macho-reloc`, for
+`apply_relocs_arm64` and `apply_relocs_x86_64`.
 The loop over a section's relocations is there too. `bald-macho-reloc` answers what the relocations name
 and turns a refusal into its message.
 
@@ -65,6 +66,11 @@ and turns a refusal into its message.
 | [`difference_symbol`, `difference_section`](../verification/aeneas/MachoRelocDifference.lean) | `difference::store` | A SUBTRACTOR and its UNSIGNED, on both architectures |
 | [`table_is`](../verification/aeneas/MachoRelocTable.lean) | `section::apply` | All relocations of a section, one after another in place, leave the bytes that the claim computes from the object file, or an error is reported |
 | [`arm_near`, `x64_near`, `difference_near`](../verification/aeneas/MachoRelocNear.lean) | each of the above | A relocation touches only its own bytes, also if it is refused |
+| [`new_is`](../verification/aeneas/MachoRelocSites.lean) | `Site::new` | Remembering the last symbol changes no answer |
+| [`known_symbol`, `known_section`, `known_own`](../verification/aeneas/MachoKnown.lean) | `KnownAddresses` | An address from the table is the one that `reloc_target` finds, if the table has the places of sections and names |
+| [`symbol_law`, `section_law`](../verification/aeneas/MachoRelocLookups.lean) | `Site` | What a relocation names has the address, stub and cells that Bald's tables have for it |
+| [`ends_law`](../verification/aeneas/MachoRelocEnds.lean) | `SectionLink::ends` | Both ends of a difference, and how far the field lies past the first |
+| [`valid_is`](../verification/aeneas/MachoRelocThreads.lean) | `validate_tlv` | A thread-local load without a cell needs a thread-local definition |
 | [`symbol_is`](../verification/aeneas/MachoTargets.lean) | `reloc_target` | A symbol's address is that of the definition that the reference's `home` finds, and Bald refuses a symbol without one |
 | [`section_is`, `start_is`, `literal_is`, `own_is`, `ends_symbols`](../verification/aeneas/MachoTargets.lean) | `bald-macho-reloc-target` | Where a section went and was, when a place in a divided section is refused, and that an unwind record names its own file's copy |
 
@@ -92,9 +98,9 @@ Bald differs from the reference here, on purpose:
 
 These parts have no theorem:
 
-- `SectionLink` and `SectionSites` in `bald-macho-reloc` look symbols up in hash maps, build messages and write
-  thunks through a raw pointer. `table_is` assumes for each relocation (`Item`) that their answers are true, and that
-  a refused one is reported in the end.
+- That each answer of `SectionLink` and `SectionSites` is what `table_is` needs (`Item`), from the theorems above. A refused
+  relocation has to be reported in the end, and `route` writes thunks through a raw pointer.
+- Who fills in the tables. `KnownAddresses::new` works in threads.
 - `symbol_plus`, which finds another string of the object, uses an index that threads
   build on demand. `within_is` covers its test for the symbol's own string.
 - `dtrace` follows a rule about names, and `arm::apply` is for 32-bit ARM. The reference has neither.

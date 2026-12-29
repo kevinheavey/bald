@@ -2,7 +2,6 @@ pub mod arm;
 
 use anyhow::{Context, Result, anyhow, bail};
 use bald_macho_name_map::NameMap;
-use bald_parallel_write::image::ImageMut;
 
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement, is_tlvp_reloc};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
@@ -36,6 +35,7 @@ pub struct RelocContext<'a> {
     pub overflows: &'a Overflows,
     pub sections: &'a bald_macho_reloc_target::SectionIndex<'a>,
     pub thunks: &'a bald_macho_thunks::BranchThunks,
+    pub islands: bald_macho_thunks::Islands<'a>,
     /// Not for 32-bit ARM.
     pub known: Option<&'a KnownAddresses>,
     /// Set if a relocation that is not for a thread-local variable may
@@ -390,15 +390,14 @@ impl<'a, 'c, const ARM64: bool> Link<Site<'a, 'c>, anyhow::Error> for SectionLin
 }
 
 /// What the relocations of a section change besides its bytes.
-struct SectionSites<'a, 'c, 'i, 'o, const ARM64: bool> {
+struct SectionSites<'a, 'c, const ARM64: bool> {
     link: SectionLink<'a, 'c, ARM64>,
     last: Last,
-    /// Holds the branch thunks that this section owns, which lie outside it.
-    /// None for a section without branches that may need one.
-    thunks: Option<&'i mut ImageMut<'o>>,
+    /// Whether a branch here may need a thunk.
+    routes: bool,
 }
 
-impl<'a, 'c, const ARM64: bool> Sites<Site<'a, 'c>, anyhow::Error> for SectionSites<'a, 'c, '_, '_, ARM64> {
+impl<'a, 'c, const ARM64: bool> Sites<Site<'a, 'c>, anyhow::Error> for SectionSites<'a, 'c, ARM64> {
     #[inline(always)]
     fn site(&mut self, reloc: RelocationInfo) -> Site<'a, 'c> {
         let names = Site::new(self.link.context, self.link.object, reloc, &mut self.last);
@@ -408,14 +407,14 @@ impl<'a, 'c, const ARM64: bool> Sites<Site<'a, 'c>, anyhow::Error> for SectionSi
 
     #[inline(always)]
     fn route(&mut self, index: usize, place: u64, target: u64) -> Result<u64> {
-        let SectionLink { context, object, section } = self.link;
-        let atom = bald_macho_ids::AtomId::new(object, section);
-        match &mut self.thunks {
-            None => Ok(target),
-            Some(image) => {
-                bald_macho_thunks::route(image, context.out_secs, context.thunks, (atom, index), place, target)
-            }
+        if !self.routes {
+            return Ok(target);
         }
+        // Few sections need thunks.
+        std::hint::cold_path();
+        let SectionLink { context, object, section } = self.link;
+        let branch = (bald_macho_ids::AtomId::new(object, section), index);
+        bald_macho_thunks::route(context.islands, context.out_secs, context.thunks, branch, place, target)
     }
 }
 
@@ -476,18 +475,17 @@ fn refusal(
     })
 }
 
-/// Relocate section `si`, whose output bytes are `out`. `image` stores the
-/// branch thunks this section owns, which lie outside it.
+/// Relocate section `si`, whose output bytes are `out`, and write the branch
+/// thunks that it owns.
 pub fn apply_relocs_arm64(
     out: &mut [u8],
-    image: &mut ImageMut<'_>,
     context: &RelocContext<'_>,
     oi: ObjectId,
     si: InputSectionId,
     pl: Placement,
 ) -> Result<()> {
     let routes = context.thunks.routes(bald_macho_ids::AtomId::new(oi, si));
-    apply_relocs::<true>(out, routes.then_some(image), context, oi, si, pl)
+    apply_relocs::<true>(out, routes, context, oi, si, pl)
 }
 
 /// Relocate section `si`, whose output bytes are `out`.
@@ -498,13 +496,13 @@ pub fn apply_relocs_x86_64(
     si: InputSectionId,
     pl: Placement,
 ) -> Result<()> {
-    apply_relocs::<false>(out, None, context, oi, si, pl)
+    apply_relocs::<false>(out, false, context, oi, si, pl)
 }
 
 #[inline(always)]
 fn apply_relocs<const ARM64: bool>(
     out: &mut [u8],
-    thunks: Option<&mut ImageMut<'_>>,
+    routes: bool,
     context: &RelocContext<'_>,
     object: ObjectId,
     section: InputSectionId,
@@ -514,7 +512,7 @@ fn apply_relocs<const ARM64: bool>(
     let sec = &obj.sections[section.index()];
     let place = Place { output: context.out_secs[pl.out_sec.index()].addr + pl.offset, input: sec.addr };
     let link = SectionLink::<ARM64> { context, object, section };
-    let mut sites = SectionSites { link, last: Last::NONE, thunks };
+    let mut sites = SectionSites { link, last: Last::NONE, routes };
     section::apply::<ARM64, _, _, _, _>(out, link, &mut sites, paired_relocations(&sec.relocs, obj.cputype), place)
 }
 
@@ -532,6 +530,13 @@ fn dtrace<const ARM: bool>(out: &mut [u8], field: usize, object: &MachoObject<'_
     if symbol.is_defined_sect() || symbol.is_absolute() || !name.starts_with(b"___dtrace_") {
         return Ok(false);
     }
+    probe::<ARM>(out, field, object, r)?;
+    Ok(true)
+}
+
+/// Write what the call of a DTrace probe becomes.
+fn probe<const ARM: bool>(out: &mut [u8], field: usize, object: &MachoObject<'_>, r: RelocationInfo) -> Result<()> {
+    let name = object.sym_name(&object.symbols[r.symbolnum() as usize]);
     let enabled = name.starts_with(b"___dtrace_isenabled$");
     if (!enabled && !name.starts_with(b"___dtrace_probe$"))
         || (ARM && r.r_type() != ARM64_RELOC_BRANCH26)
@@ -549,5 +554,5 @@ fn dtrace<const ARM: bool>(out: &mut [u8], field: usize, object: &MachoObject<'_
         }
         bytes.copy_from_slice(if enabled { &[0x33, 0xc0, 0x90, 0x90, 0x90] } else { &[0x90, 0x0f, 0x1f, 0x40, 0x00] });
     }
-    Ok(true)
+    Ok(())
 }

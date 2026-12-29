@@ -120,30 +120,35 @@ DylibSwap	macho-dylib-plan	src/lib.rs	rows.swap(kept, index);	rows.swap(index, i
 DylibPlaces	macho-dylib-plan	src/lib.rs	next += 1;	next += 2;	some [some 0, none, some 1]	some [some 0, none, some 2]	MachoDylibKeep	renumber_exact
 RpathSize	macho-core	src/lib.rs	checked_next_multiple_of(8)	checked_next_multiple_of(4)	some 24	some 20	MachoRpath	size_exact
 RpathPad	macho-core	src/lib.rs	(cmdsize as usize - 12 - n.len())	(cmdsize as usize - 13 - n.len())	some 0	some 255	MachoRpath	rpath_exact
-MachoBranchWord	macho-reloc-field	src/arm64.rs	patch_field(old, 0, 26, (value >> 2) as u32)	patch_field(old, 0, 26, (value >> 1) as u32)	some 2483027970	some 2483027972	MachoRelocWords	branch_is
-MachoPageDistance	macho-reloc-field	src/arm64.rs	distance(target & !0xfff, place & !0xfff) >> 12	distance(target, place) >> 12	some 2952790016	some 2415919104	MachoRelocWords	page_is
-MachoLoadUnits	macho-reloc-field	src/arm64.rs	patch_field(old, 10, 12, value >> scale)	patch_field(old, 10, 12, value)	some 4181723136	some 4181737472	MachoRelocWords	low_is
-MachoRelaxedLoad	macho-reloc-field	src/arm64.rs	(value << 10) | (old & 0x3ff)	(value << 10) | (old & 0x1f)	some 2432712737	some 2432712705	MachoRelocWords	low_is
-MachoStatedAddend	macho-reloc-field	src/lib.rs	let addend = stored.wrapping_add(explicit).wrapping_sub(	let addend = stored.wrapping_sub(	some 36864	some 32772	MachoRelocPointer	value_symbol
-MachoNarrowPointer	macho-reloc-field	src/lib.rs	1i64 << 32	1i64 << 31	some 2147483648	none	MachoRelocPointer	narrow
-MachoMissingSlot	macho-reloc-field	src/arm64.rs	if kind == ARM64_RELOC_POINTER_TO_GOT {	if kind == ARM64_RELOC_GOT_LOAD_PAGE21 {	none	some 8	MachoRelocArm64	aim_is
-MachoStubStart	macho-reloc-field	src/arm64.rs	if addend == 0 {	if addend <= 4 {	some 2483027971	some 2483028995	MachoRelocArm64	aim_is
-MachoSignedPointer	macho-reloc-field	src/arm64.rs	let (_, stored) = bald_macho_chain_encoding::decode_auth(u64::from_le_bytes(*output));	let stored = i64::from_le_bytes(*output);	some 32784	some 9223372036854808592	MachoRelocSigned	written
-MachoImmediate	macho-reloc-field	src/x86_64.rs	X86_64_RELOC_SIGNED_4 => Ok(4)	X86_64_RELOC_SIGNED_4 => Ok(3)	some 28672	some 8	MachoRelocX64	behind_is
-MachoLeaOpcode	macho-reloc-field	src/x86_64.rs	const LEA: u8 = 0x8d;	const LEA: u8 = 0x8c;	some 50695496	some 50695240	MachoRelocX64	relaxes
-MachoFieldPlace	macho-reloc-field	src/x86_64.rs	i128::from(input) + 4 + i128::from(addend)	i128::from(input) + i128::from(addend)	some 8	some 4	MachoRelocX64Aim	section_exact
-MachoSectionEnd	macho-reloc-field	src/difference.rs	i128::from(explicit) + i128::from(ends.from_input)	i128::from(explicit)	some 4096	some 4048	MachoRelocDifference	ends_symbol
-MachoFieldBehind	macho-reloc-field	src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	value_retargeted
-MachoTableAddend	macho-reloc-field	src/section.rs	if ARM64 { paired.addend() } else { 0 }	if ARM64 { 0 } else { paired.addend() }	some 2483028994	some 2483028992	MachoRelocSection	section_is
-MachoTablePlace	macho-reloc-field	src/section.rs	place: self.output + reloc.r_address as u64	place: self.output	some 10664528313847907328	some 10664528318142874624	MachoRelocTable	placed_is
-MachoTableRefused	macho-reloc-field	src/section.rs	Err(failure) => link.refuse(out, reloc, Some(fixup.place), failure),	Err(_) => Ok(()),	none	some 2483027968	MachoRelocEach	single_meets
-MachoTableSecond	macho-reloc-field	src/section.rs	link.ends(from, to)?	link.ends(to, from)?	some 8192	some 0	MachoRelocEach	pair_meets
-MachoTableHalf	macho-reloc-field	src/section.rs	out, from.r_address as usize,	out, 0,	some 35184372088832	some 8192	MachoRelocEach	pair_meets
-MachoPairAddend	macho-read	src/pairs.rs	value: reloc.arm64_addend()	value: i64::from(reloc.symbolnum())	some [(1, -16, false)]	some [(1, 16777200, false)]	MachoRelocPairs	pairs_exact
-MachoPairHalf	macho-read	src/pairs.rs	self.after_subtractor = true;	self.after_subtractor = arm64;	some [(0, 0, false), (1, 0, true)]	some [(0, 0, false), (1, 0, false)]	MachoRelocPairs	pairs_exact
-MachoTargetOffset	macho-reloc-target	src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals
-MachoLiteralEnd	macho-reloc-target	src/lib.rs	target > start + i128::from(section.size)	target >= start + i128::from(section.size)	some true	some false	MachoTargets	literal_is
-MachoOwnCopy	macho-reloc-target	src/lib.rs	own_reloc_target(target_context, oi, to)?	reloc_target(target_context, oi, to)?	some 16420	some 36864	MachoTargets	ends_symbols
+MachoBranchWord	macho-reloc	macho-reloc-field:src/arm64.rs	patch_field(old, 0, 26, (value >> 2) as u32)	patch_field(old, 0, 26, (value >> 1) as u32)	some 2483027970	some 2483027972	MachoRelocWords	branch_is
+MachoPageDistance	macho-reloc	macho-reloc-field:src/arm64.rs	distance(target & !0xfff, place & !0xfff) >> 12	distance(target, place) >> 12	some 2952790016	some 2415919104	MachoRelocWords	page_is
+MachoLoadUnits	macho-reloc	macho-reloc-field:src/arm64.rs	patch_field(old, 10, 12, value >> scale)	patch_field(old, 10, 12, value)	some 4181723136	some 4181737472	MachoRelocWords	low_is
+MachoRelaxedLoad	macho-reloc	macho-reloc-field:src/arm64.rs	(value << 10) | (old & 0x3ff)	(value << 10) | (old & 0x1f)	some 2432712737	some 2432712705	MachoRelocWords	low_is
+MachoStatedAddend	macho-reloc	macho-reloc-field:src/lib.rs	let addend = stored.wrapping_add(explicit).wrapping_sub(	let addend = stored.wrapping_sub(	some 36864	some 32772	MachoRelocPointer	value_symbol
+MachoNarrowPointer	macho-reloc	macho-reloc-field:src/lib.rs	1i64 << 32	1i64 << 31	some 2147483648	none	MachoRelocPointer	narrow
+MachoMissingSlot	macho-reloc	macho-reloc-field:src/arm64.rs	if kind == ARM64_RELOC_POINTER_TO_GOT {	if kind == ARM64_RELOC_GOT_LOAD_PAGE21 {	none	some 8	MachoRelocArm64	aim_is
+MachoStubStart	macho-reloc	macho-reloc-field:src/arm64.rs	if addend == 0 {	if addend <= 4 {	some 2483027971	some 2483028995	MachoRelocArm64	aim_is
+MachoSignedPointer	macho-reloc	macho-reloc-field:src/arm64.rs	let (_, stored) = bald_macho_chain_encoding::decode_auth(u64::from_le_bytes(*output));	let stored = i64::from_le_bytes(*output);	some 32784	some 9223372036854808592	MachoRelocSigned	written
+MachoImmediate	macho-reloc	macho-reloc-field:src/x86_64.rs	X86_64_RELOC_SIGNED_4 => Ok(4)	X86_64_RELOC_SIGNED_4 => Ok(3)	some 28672	some 8	MachoRelocX64	behind_is
+MachoLeaOpcode	macho-reloc	macho-reloc-field:src/x86_64.rs	const LEA: u8 = 0x8d;	const LEA: u8 = 0x8c;	some 50695496	some 50695240	MachoRelocX64	relaxes
+MachoFieldPlace	macho-reloc	macho-reloc-field:src/x86_64.rs	i128::from(input) + 4 + i128::from(addend)	i128::from(input) + i128::from(addend)	some 8	some 4	MachoRelocX64Aim	section_exact
+MachoSectionEnd	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(explicit) + i128::from(ends.from_input)	i128::from(explicit)	some 4096	some 4048	MachoRelocDifference	ends_symbol
+MachoFieldBehind	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	value_retargeted
+MachoTableAddend	macho-reloc	macho-reloc-field:src/section.rs	if ARM64 { paired.addend() } else { 0 }	if ARM64 { 0 } else { paired.addend() }	some 2483028994	some 2483028992	MachoRelocSection	relocates
+MachoTablePlace	macho-reloc	macho-reloc-field:src/section.rs	place: self.output + reloc.r_address as u64	place: self.output	some 10664528313847907328	some 10664528318142874624	MachoRelocTable	placed_is
+MachoTableRefused	macho-reloc	macho-reloc-field:src/section.rs	Err(failure) => link.refuse(out, reloc, Some(fixup.place), failure),	Err(_) => Ok(()),	none	some 2483027968	MachoRelocEach	single_meets
+MachoTableSecond	macho-reloc	macho-reloc-field:src/section.rs	link.ends(from, to)?	link.ends(to, from)?	some 8192	some 0	MachoRelocEach	pair_meets
+MachoTableHalf	macho-reloc	macho-reloc-field:src/section.rs	out, from.r_address as usize,	out, 0,	some 35184372088832	some 8192	MachoRelocEach	pair_meets
+MachoLastSymbol	macho-reloc	src/lib.rs	symbol.is_none() || last.symbol != symbol	symbol.is_none() || last.symbol.is_none()	some 0	some 1	MachoRelocSites	new_is
+MachoKnownChoice	macho-reloc	macho-known-addresses:src/lib.rs	!(symbol.is_weak_def() && symbol.is_ext())	!(symbol.is_weak_def() && !symbol.is_ext())	some 36864	some 16420	MachoKnown	known_symbol
+MachoSlotName	macho-reloc	src/lib.rs	|| sym.is_absolute()) && !sym.is_ext()	|| sym.is_absolute()) && sym.is_ext()	some 20480	some 0	MachoRelocLookups	symbol_law
+MachoFieldDistance	macho-reloc	src/lib.rs	place - i128::from(symbol.n_value)	i128::from(symbol.n_value) - place	some 4	some 0	MachoRelocEnds	ends_law
+MachoThreadChoice	macho-reloc	src/lib.rs	let def = if entry.is_weak_def() {	let def = if entry.is_absolute() {	some false	some true	MachoRelocThreads	valid_is
+MachoPairAddend	macho-reloc	macho-read:src/pairs.rs	value: reloc.arm64_addend()	value: i64::from(reloc.symbolnum())	some [(1, -16, false)]	some [(1, 16777200, false)]	MachoRelocPairs	pairs_exact
+MachoPairHalf	macho-reloc	macho-read:src/pairs.rs	self.after_subtractor = true;	self.after_subtractor = arm64;	some [(0, 0, false), (1, 0, true)]	some [(0, 0, false), (1, 0, false)]	MachoRelocPairs	pairs_exact
+MachoTargetOffset	macho-reloc	macho-reloc-target:src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals
+MachoLiteralEnd	macho-reloc	macho-reloc-target:src/lib.rs	target > start + i128::from(section.size)	target >= start + i128::from(section.size)	some true	some false	MachoTargets	literal_is
+MachoOwnCopy	macho-reloc	macho-reloc-target:src/lib.rs	own_reloc_target(target_context, oi, to)?	reloc_target(target_context, oi, to)?	some 16420	some 36864	MachoTargets	ends_symbols
 HintOrder	macho-loh	src/lib.rs	ADRP_ADRP) == pages	ADRP_ADRP) != pages	some 268435456	some 3573751839	MachoHints	pass
 HintStore	macho-loh	src/lib.rs	low != 0 && moves_base	low == 0 && moves_base	some none	some (some 4177527808)	MachoHintWords	fold_is
 HintUnits	macho-loh	src/lib.rs	units > 0xfff	units > 0xffff	some none	some (some 960495616)	MachoHintWords	with_offset_is
