@@ -89,6 +89,7 @@ These differences were looked at in December 2026 and left:
 | An edited object defined a string that others may share | A weak string merged with other objects' stays in the image, which cannot tell whose it is. An edit that keeps it is patched. |
 | `--undefined-glob` with `--gc-sections` | The glob keeps every definition it matches in an archive, new ones included. A patch knows the kept names one by one, and dropped a new match. MinGW links do the same, for objects too. |
 | `--gc-keep-exported` with `--gc-sections`, in an executable | The option keeps every global definition, new ones included, also where the image exports none. |
+| An edited object no longer refers to an exported symbol that the link defines, such as `end` | A full link defines most of these for a reference only, and then exports them. Other inputs may have no reference. |
 | The edit changes how the link binds a weak reference nothing defines | GNU ld binds such a name by all its references: zero for every object where non-PIC code takes the address; in an x86 PIE, words of data are the loader's only if an object loads the name through the GOT or calls it. So objects the edit left alone read another value. |
 | The image exports a symbol, which goes | A shared library of the link may refer to it. |
 | The GNU ABI mark may go with the last unique symbol | What decides the mark in LLD's mode is every input. |
