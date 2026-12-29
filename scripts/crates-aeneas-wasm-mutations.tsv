@@ -92,7 +92,7 @@ PatchImport	wasm-patch	src/lib.rs	matches!(kind, 7 | 13 | 20)	matches!(kind, 1 |
 PatchStore	wasm-patch	src/lib.rs	let value = if matches!(r.kind, 8 | 9 | 22) {	let value = if matches!(r.kind, 8 | 9 | 21 | 22) {	some (some [1, 131, 128, 128, 128, 0, 1, 134, 128, 128, 128, 0, 1, 137, 128, 128, 128, 0, 1, 132, 128, 128, 128, 0, 1, 128, 128, 128, 128, 0, 1])	some none	WasmPatchLoop	fields_ok
 PatchBody	wasm-patch	src/lib.rs	self.chunk, None, code_offsets	self.chunk, Some(0), code_offsets	some none	some (some [1, 1, 1, 1, 1, 1, 1, 1, 252, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])	WasmPatchContents	body_ok
 PatchData	wasm-patch	src/lib.rs	chunk, Some(di), code_offsets	chunk, None, code_offsets	some (some [252, 3, 0, 0, 5, 0, 0, 0, 252, 255, 255, 255, 7])	some none	WasmPatchContents	data_ok
-NoLocals	wasm-linker-code	src/lib.rs	vec![0]	vec![1]	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [1, 16, 3, 26, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+NoLocals	wasm-linker-code	src/lib.rs	let mut body = vec![0];	let mut body = vec![1];	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [1, 16, 3, 26, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 FirstCalled	wasm-linker-code	src/lib.rs	in calls {	in &calls[1..] {	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 CallOpcode	wasm-linker-code	src/lib.rs	body.push(0x10);	body.push(0x12);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 18, 3, 26, 26, 18, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
 EachDropped	wasm-linker-code	src/lib.rs	0..results	1..results	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 3, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
@@ -113,3 +113,6 @@ ReachWaits	wasm-gc-walk	src/reach.rs	members.reached.push(r.0);	members.reached.
 ReachBefore	wasm-gc-walk	src/reach.rs	if !s.undefined() &&	if s.undefined() &&	some [1]	some []	WasmReachMembers	members_exact
 ReachTwice	wasm-gc-walk	wasm-values:src/reachable.rs	if *word & bit != 0	if *word & bit == 0	some (true, false, [0, 4])	some (false, false, [0, 0])	WasmReachMarks	insert_exact
 ReachDropped	wasm-gc-walk	wasm-object:src/object.rs	is_some_and(|chunk| chunk.discarded)	is_some_and(|chunk| chunk.grouped)	some true	some false	WasmReachRoots	discarded_ok
+CommandLocal	wasm-linker-code	src/lib.rs	uint(&mut code, parameter);	uint(&mut code, parameter ^ 1);	some [0, 32, 0, 32, 1, 16, 9, 11]	some [0, 32, 1, 32, 0, 16, 9, 11]	WasmLinkerBodies	command_reads
+CommandTarget	wasm-linker-code	src/lib.rs	call(&mut code, target);	call(&mut code, target ^ 1);	some [0, 16, 255, 255, 255, 255, 15, 11]	some [0, 16, 254, 255, 255, 255, 15, 11]	WasmLinkerBodies	command_reads
+CommandDispatch	wasm-linker-code	src/lib.rs	if let Some(function) = constructors {	if let Some(function) = destructors.or(constructors) {	some [0, 16, 128, 1, 16, 1, 16, 255, 1, 11]	some [0, 16, 255, 1, 16, 1, 16, 255, 1, 11]	WasmLinkerBodies	command_reads

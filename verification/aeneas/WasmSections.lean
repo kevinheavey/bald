@@ -442,7 +442,8 @@ theorem table_functions_put {I : Type} (it : Iterator I Std.U32) (rows : I) (xs 
       uint_same,ByteArray.append_assoc] using (WasmBytes.uint_put out 2#u32).bind fun w => (WasmBytes.uint_put w table).bind fun w =>
         (Puts.extend w offset).bind fun w => (Puts.push w 0#u8).bind rest
 
-private theorem range_yields (lo hi : Std.U32) (n : Nat) (size : hi.val - lo.val = n) :
+/-- The numbers of a range, in order. -/
+theorem range_yields (lo hi : Std.U32) (n : Nat) (size : hi.val - lo.val = n) :
     ∃ xs, (core.iter.traits.iterator.IteratorRange core.iter.range.StepU32).Yields ⟨lo,hi⟩ xs ∧ xs.map (·.val) = List.range' lo.val n := by
   induction n generalizing lo with
   | zero =>

@@ -10,7 +10,7 @@ CRATES = ROOT / "crates"
 CATALOG = ROOT / "scripts/wasm-aeneas-mutations.tsv"
 CASES = ["X83", "X84", "X85", "PaddedCode", "PaddedData", "RoomStep",
          "X95", "X96", "X145", "ExactFit", "WAS6",
-         "UlebPair", "UlebFinal", "CommandLocal", "CommandTarget", "CommandDispatch",
+         "UlebPair", "UlebFinal",
          "MemoryFlags", "MemoryMaximum", "MemoryExponent"]
 
 
@@ -94,7 +94,6 @@ fn visit(slots: &mut [(u64, u64)], end: &mut u64) -> Result<(), &'static str> {
     policy = read("policy", "bald-wasm-memory-policy/src/lib.rs")
     binary = read("binary", "bald-wasm-binary/src/binary.rs")
     writer = read("writer", "bald-binary-write/src/lib.rs")
-    command = read("command", "bald-wasm-image-layout/src/layout.rs")
     types = ""
     for sig in ("pub enum PageSize {", "pub struct MemoryType {", "enum Growth {"):
         decl = item(policy, sig)
@@ -105,7 +104,6 @@ fn visit(slots: &mut [(u64, u64)], end: &mut u64) -> Result<(), &'static str> {
     wire = module("bald_wasm_memory_policy", types + item(policy, "impl MemoryType {"))
     wire += module("bald_binary_write", item(writer, "pub fn write_uleb128("))
     wire += item(binary, "pub fn uint(") + item(binary, "pub fn memory_type(")
-    wire += item(command, "fn wrapper_body(")
     return {"names": names, "extent": extent, "memory": powers, "wire": wire}
 
 

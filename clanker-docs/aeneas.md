@@ -2372,7 +2372,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmLinkerOrder](../verification/aeneas/WasmLinkerOrder.lean): Bald runs the constructors that `Link.running` lists, by priority and
   then in the order of the files. The theorem takes any iterator of files and any closure that says what a symbol stands for.
 - [WasmLinkerBodies](../verification/aeneas/WasmLinkerBodies.lean): the body of `__wasm_call_ctors` reads back (`ops?`) as one call of each
-  constructor and a `drop` for each result. `ops_calls` in [WasmLinkWritten](../verification/WasmLinkWritten.lean) does the same for any such list of calls.
+  constructor and a `drop` for each result, and that of an exported command as what `Link.IsCommand` asks for. For another function that a linker writes,
+  show with `Puts` that its bytes are the `Op.code` of some instructions: `ops_code` in [WasmLinkWritten](../verification/WasmLinkWritten.lean) says that these are read back.
 
 The reference has only function types. Recursion groups, structs and
 arrays have no theorem. The reader of type sections (`InputTypes::read`) does not
@@ -3216,15 +3217,11 @@ specified wrong result and break a particular theorem.
   a prefix. [Every byte](../verification/aeneas/WireDigits.lean) has
   the required payload and continuation bit. The [round trip](../verification/aeneas/WireRound.lean)
   connects the two-byte-at-a-time writer to the X83 Rust decoder.
-* The [command wrapper](../verification/aeneas/WireWrapper.lean) forwards
-  each parameter exactly once between optional dispatcher calls. Its byte
-  sequence fits the vector model on a 64-bit host for every u32 arity,
-  constructor, target and destructor index. [Memory types](../verification/aeneas/WireMemory.lean)
+* [Memory types](../verification/aeneas/WireMemory.lean)
   use the actual encoder for flags, both page counts and the optional page
   exponent. The result applies to every descriptor with room to append.
-  Allocation is assumed to succeed. The translation of `vec![0]` carries
-  an unused `MaybeUninit` type declaration. The script checks that it has
-  no uses and audits theorem dependencies in both overflow modes.
+  Allocation is assumed to succeed. The script audits theorem dependencies
+  in both overflow modes.
 
 ### Atomic WebAssembly element binding
 

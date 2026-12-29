@@ -3486,7 +3486,7 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Filling in fields is proved. Next, where `image_code::emit` and `emit_data` put bodies and segments | Large |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that `bald_wasm_image_sections` chooses. The writers are proved | Medium |
-| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors` is proved up to its records. Wrapped commands are next | Medium |
+| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors` and wrapped commands are proved up to their records. The start function is next | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
 A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
@@ -3629,14 +3629,14 @@ Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#st
   order of the link, and that its closure finds a function for exactly the symbols that `Link.lists` counts.
 - The bytes of `call_constructors` are what `Link.Made` asks of `__wasm_call_ctors` (`call_constructors_made`), if each call has the number and results of
   the constructor in its place.
+- The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls.
 
 **Next:**
 
-1. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` turns the constructors into calls with their numbers.
-2. Wrapped commands: `wrapper_body` is [proved](../verification/aeneas/WireWrapper.lean) on its own. Connect it with `Link.IsCommand`.
-3. The start function, `__wasm_init_memory` and `__wasm_init_tls` (`bald_wasm_runtime`), with their types, which `Tidy` asks for.
-4. The linker's own names.
-5. The custom sections of the inputs, and that their names are UTF-8.
+1. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
+2. The start function, `__wasm_init_memory` and `__wasm_init_tls` (`bald_wasm_runtime`), with their types, which `Tidy` asks for.
+3. The linker's own names.
+4. The custom sections of the inputs, and that their names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

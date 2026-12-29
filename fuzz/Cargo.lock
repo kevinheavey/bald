@@ -7369,6 +7369,7 @@ dependencies = [
  "bald-wasm-image-sections",
  "bald-wasm-import-names",
  "bald-wasm-incr-fingerprint",
+ "bald-wasm-linker-code",
  "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",

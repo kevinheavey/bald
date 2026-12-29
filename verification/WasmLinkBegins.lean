@@ -74,12 +74,12 @@ theorem Link.running_eq (l : Link) (live : List Nat) :
     rw [each]
     split <;> simp
 
-/-- What each constructor needs: its number and how many results to drop. -/
-theorem Link.construction_calls {l : Link} {im : Image} {stub : Row → Option Nat} {calls : List (Nat × Nat)}
-    (each : (l.running im.live).map (l.construct im stub) = calls.map fun c => some (callOps c.1 c.2)) :
-    l.construction im stub = some (calls.flatMap fun c => callOps c.1 c.2) := by
-  have go : ∀ {rs : List Row} {calls : List (Nat × Nat)}, rs.map (l.construct im stub) = calls.map (fun c => some (callOps c.1 c.2)) →
-      rs.mapM (l.construct im stub) = some (calls.map fun c => callOps c.1 c.2) := by
+/-- If each constructor has its code, all of them have it, one after the other. -/
+theorem Link.construction_calls {l : Link} {im : Image} {stub : Row → Option Nat} {calls : List α} {code : α → List Op}
+    (each : (l.running im.live).map (l.construct im stub) = calls.map fun c => some (code c)) :
+    l.construction im stub = some (calls.flatMap code) := by
+  have go : ∀ {rs : List Row} {calls : List α}, rs.map (l.construct im stub) = calls.map (fun c => some (code c)) →
+      rs.mapM (l.construct im stub) = some (calls.map code) := by
     intro rs
     induction rs with
     | nil => intro calls h; cases calls <;> simp_all
@@ -92,5 +92,19 @@ theorem Link.construction_calls {l : Link} {im : Image} {stub : Row → Option N
         simp [List.mapM_cons, h.1, ih h.2]
   rw [Link.construction, go each]
   simp [List.flatMap]
+
+/-- A command is right if its code runs the constructors when there are any, then the function, then the destructors. -/
+theorem Link.isCommand {l : Link} {im : Image} {t : Thing} {type : FuncType} {before after : Option Nat} {n : Nat}
+    (constructs : match before with | some c => im.at (.made "__wasm_call_ctors") = some c | none => l.running im.live = [])
+    (target : im.at t = some n)
+    (ends : l.destructors.map im.at = after.map some) :
+    l.IsCommand im t type ((before.map Op.call).toList++(List.range type.params.length).map .localGet++[.call n]++(after.map Op.call).toList) := by
+  refine ⟨_, _, _, rfl, ?_, ⟨n, target, rfl⟩, ?_⟩
+  · cases before with
+    | none => exact .inl ⟨constructs, rfl⟩
+    | some c => exact .inr ⟨c, constructs, rfl⟩
+  · cases h : l.destructors <;> cases after <;> simp only [h, Option.map_some, Option.map_none, Option.some.injEq, reduceCtorEq] at ends ⊢
+    · rfl
+    · exact ⟨_, ends, rfl⟩
 
 end WasmLink.Meaning

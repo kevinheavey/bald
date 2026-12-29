@@ -12,6 +12,15 @@ def written : Option (List Nat) :=
   | .ok out => some (out.val.map (·.val))
   | _ => none
 
+def commandBytes (before : Option Std.U32) (parameters target : Std.U32) (after : Option Std.U32) : Option (List Nat) :=
+  match (command before parameters target after).match with
+  | .ok out => some (out.val.map (·.val))
+  | _ => none
+
+def CommandLocal := commandBytes none 2#u32 9#u32 none
+def CommandTarget := commandBytes none 0#u32 4294967295#u32 none
+def CommandDispatch := commandBytes (some 128#u32) 0#u32 1#u32 (some 255#u32)
+
 def NoLocals := written
 def FirstCalled := written
 def CallOpcode := written
