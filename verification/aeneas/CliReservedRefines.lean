@@ -25,7 +25,7 @@ def singleNames : List Str :=
 def longNames : List Str :=
   [toStr "map-whole-files", toStr "max-cache-size", toStr "merge-exidx-entries",
    toStr "mips-got-size", toStr "mllvm", toStr "mmap-output-file", toStr "mri-script",
-   toStr "msvc-c2", toStr "msvc-ltcg"]
+   toStr "msvc-c2", toStr "msvc-c2-bc26", toStr "msvc-ltcg"]
 
 def strictNames : List Str :=
   [toStr "architecture", toStr "export-dynamic-symbol", toStr "export-dynamic-symbol-list",
