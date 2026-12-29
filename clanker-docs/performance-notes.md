@@ -4,6 +4,29 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Keeping a single row for a GNU warning (2026-12-29)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+uses the names an input needs to decide what to read. A similar
+opportunity came up while profiling diagnostics in ordinary links.
+By the time Bald needs a source location for a GNU warning, it
+already knows the reference sites. If a file needs just one site,
+the full sorted DWARF line table will only be queried at one address.
+
+Keep the last row with the greatest address at or below that address.
+A later sequence may start earlier. An end row can win a tie and
+means there is no line at that address. Keep the existing fallback
+to a variable declaration, and build the full table for multiple
+sites or for a lookup outside the original set.
+
+The static SQLite shell reports two glibc warnings, one each in
+`sqlite3.o` and `shell.o`. On Linux x86-64, CPUs 0–5, GNU
+link time fell by 15.0% with `-static` and 11.6% with `-static-pie`.
+Static Git and Ninja showed no clear change. These are geometric means
+of paired elapsed time ratios over 200 pairs per case, including
+the compiler driver on prebuilt inputs. Each comparison used ten
+copies of each release build with fresh outputs and empty caches.
+
 ## Computing both hashes in a dense string scan (2026-12-29)
 
 [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)

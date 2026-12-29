@@ -4,7 +4,7 @@
 use crate::symbols::Symbols;
 use bald_elf_types::{Arch, SHF_ALLOC};
 use bald_input_types::{FileRef, SectionId};
-use bald_source_lines::{LineTable, SECTIONS, SectionBases, SourceLine};
+use bald_source_lines::{DebugSections, SECTIONS, SectionBases, SourceLine, SourceLines};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
@@ -14,9 +14,7 @@ type Definitions = rustc_hash::FxHashMap<Box<[u8]>, (usize, SectionId)>;
 /// Each file's rows, parsed once, and its symbols by address.
 #[derive(Default)]
 pub struct LineCache {
-    rows: RefCell<rustc_hash::FxHashMap<usize, Option<LineTable>>>,
-    /// Each file's variables, read only for a reference in data.
-    variables: RefCell<rustc_hash::FxHashMap<usize, Option<LineTable>>>,
+    lines: RefCell<SourceLines>,
     symbols: RefCell<rustc_hash::FxHashMap<usize, Rc<Symbols>>>,
     definitions: OnceCell<Definitions>,
     /// Searches for a definition so far.
@@ -30,6 +28,11 @@ impl LineCache {
     /// `.zdebug_*` tables.
     pub fn new(lld: bool) -> Self {
         Self { zdebug: !lld, ..Self::default() }
+    }
+
+    /// GNU warning sites are known before the first diagnostic.
+    pub fn warnings(sites: impl Iterator<Item = (usize, usize, u64)>) -> Self {
+        Self { lines: RefCell::new(SourceLines::for_sites(sites)), ..Self::new(false) }
     }
 
     pub(crate) fn symbols(&self, files: &[FileRef<'_>], file: usize) -> Rc<Symbols> {
@@ -79,16 +82,14 @@ impl LineCache {
         (file, section, offset): (usize, usize, u64),
     ) -> Option<SourceLine> {
         let object = &files[file];
-        let mut rows = self.rows.borrow_mut();
-        let table = rows.entry(file).or_insert_with(|| read(object, self.zdebug, LineTable::read));
-        if let Some(line) = table.as_ref()?.find(section, offset) {
-            return Some(line);
-        }
-        // An initializer has no row: its line is the variable's.
-        let variable = self.symbols(files, file).enclosing(section, offset)?;
-        let mut variables = self.variables.borrow_mut();
-        let table = variables.entry(file).or_insert_with(|| read(object, self.zdebug, LineTable::variables));
-        table.as_ref()?.declared_at(section, object.symbols[variable].st_value)
+        self.lines.borrow_mut().find(
+            (file, section, offset),
+            || read(object, self.zdebug),
+            || {
+                let variable = self.symbols(files, file).enclosing(section, offset)?;
+                Some(object.symbols[variable].st_value)
+            },
+        )
     }
 }
 
@@ -147,18 +148,13 @@ fn relocated(object: &FileRef<'_>, name: &[u8], bases: &SectionBases, zdebug: bo
     Some(bytes)
 }
 
-/// Read `object`'s debug sections with [`LineTable::read`] or
-/// [`LineTable::variables`].
-fn read(
-    object: &FileRef<'_>,
-    zdebug: bool,
-    parse: impl FnOnce([Vec<u8>; SECTIONS.len()], bool, SectionBases) -> LineTable,
-) -> Option<LineTable> {
+/// Relocate this object's source information.
+fn read(object: &FileRef<'_>, zdebug: bool) -> Option<DebugSections> {
     let bases = SectionBases::new(
         (object.sections.iter()).map(|section| if section.sh_flags & SHF_ALLOC == 0 { 0 } else { section.sh_size }),
     );
     let data = SECTIONS.map(|name| relocated(object, name, &bases, zdebug).unwrap_or_default());
-    (!data[2].is_empty()).then(|| parse(data, object.big_endian, bases))
+    (!data[2].is_empty()).then_some(DebugSections { data, big_endian: object.big_endian, bases })
 }
 
 /// What a relocation does with its symbol's value.
