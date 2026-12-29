@@ -1052,20 +1052,20 @@ def strays (x : Output) (im : Image) (rows : List (Nat × Nat × Nat)) : List Sp
     ((x.view.unwind.toList.filter fun u => !rows.contains (rowKey x.view.machine u)).map fun u => ⟨u.start,u.stop-u.start,.system⟩) ++
     ((x.handlers.filter (!handlers.contains ·)).map (⟨·,1,.system⟩))
 
-/-- The sections of the inputs where the template starts and ends, and the offsets there, if the first two fields of `_tls_used` lead to
-thread-local data. -/
+/-- The thread-local section and the offset there to which the pointer at `at_` of section `s` of file `f` leads. -/
+def leads (f : Nat) (s : Section) (at_ : Nat) : Option (Nat × Nat × Nat) := do
+  let q ← s.fixups.toList.find? (·.offset == at_)
+  let .ok (some rule) := l.rule? q | none
+  let .ok (.place (.part g m) o) := l.referent f q.target | none
+  let t ← l.section? g m
+  let v := (o : Int)+q.addend+rule.field.read (Elf.number s.data at_ l.options.machine.width)
+  if rule.formula = .address ∧ (t.name == ".tls" || t.name.startsWith ".tls$") = true ∧ 0 ≤ v ∧ v ≤ t.size then some (g,m,v.toNat) else none
+
+/-- Where the template starts and ends in the inputs, if the first two fields of `_tls_used` lead to thread-local data. -/
 def template : Option ((Nat × Nat × Nat) × (Nat × Nat × Nat)) := do
   let .ok (.place (.part f n) offset) := l.named l.threads | none
   let s ← l.section? f n
-  let w := l.options.machine.width
-  let lead := fun (at_ : Nat) => do
-    let q ← s.fixups.toList.find? (·.offset == at_)
-    let .ok (some rule) := l.rule? q | none
-    let .ok (.place (.part g m) o) := l.referent f q.target | none
-    let t ← l.section? g m
-    let v := (o : Int)+q.addend+rule.field.read (Elf.number s.data at_ w)
-    if rule.formula != .address || !(t.name == ".tls" || t.name.startsWith ".tls$") || v < 0 then none else some (g,m,v.toNat)
-  return (← lead offset,← lead (offset+w))
+  return (← l.leads f s offset,← l.leads f s (offset+l.options.machine.width))
 
 /-- Whether a section of `.tls` belongs in the template. A program can define `_tls_used` itself, and leave out what the inputs have before
 the start or behind the end. No linker makes such data work. -/
