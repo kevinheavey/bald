@@ -479,3 +479,40 @@ mod tests {
         fill_rows(&mut [1], 0);
     }
 }
+
+/// Rows of different lengths in one list.
+struct Table {
+    starts: Vec<usize>,
+    entries: Vec<u32>,
+}
+
+impl Table {
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut [u32]> {
+        self.starts.windows(2).map(|range| range[1] - range[0]).scan(self.entries.as_mut_slice(), |rest, length| {
+            let (row, others) = std::mem::take(rest).split_at_mut(length);
+            *rest = others;
+            Some(row)
+        })
+    }
+}
+
+fn scale(table: &mut Table, by: &[u32]) -> Vec<usize> {
+    let rows: Vec<&mut [u32]> = table.iter_mut().collect();
+    rows.into_par_iter()
+        .zip(by)
+        .enumerate()
+        .map(|(i, (row, by))| {
+            row.iter_mut().for_each(|x| *x = *x * by + i as u32);
+            row.len()
+        })
+        .collect()
+}
+
+#[test]
+fn rows_of_a_table() {
+    let mut table = Table { starts: vec![0, 2, 2, 5], entries: vec![1, 2, 3, 4, 5] };
+    assert_eq!(scale(&mut table, &[10, 20, 30, 40]), [2, 0, 3]);
+    assert_eq!(table.entries, [10, 20, 92, 122, 152]);
+    assert_eq!(scale(&mut table, &[2]), [2]);
+    assert_eq!(table.entries, [20, 40, 92, 122, 152]);
+}

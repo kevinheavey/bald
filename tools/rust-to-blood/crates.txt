@@ -86,6 +86,7 @@ bald-macho-incr-tables
 bald-macho-known-addresses
 bald-macho-live
 bald-macho-references
+bald-macho-rel
 bald-macho-rel-symbols
 bald-macho-section-merge
 bald-macho-section-name
@@ -114,6 +115,7 @@ bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
 bald-pe-output-field
 bald-pe-resource-values
+bald-pe-resources
 bald-pe-warning
 bald-performance-policy
 bald-pool-policy

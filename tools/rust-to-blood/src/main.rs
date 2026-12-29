@@ -32,6 +32,7 @@ mod host;
 mod ints;
 mod iters;
 mod lent;
+mod lent_rows;
 mod locks;
 mod merge;
 mod models;
