@@ -190,31 +190,6 @@ theorem data_recounted {n : Nat} {short long rest : ByteArray} {ds : Array Data}
   simp only [ByteArray.size_append, beq_iff_eq] at h2 ⊢
   omega
 
-private theorem stands_of_spelled {b : ByteArray} {p : Nat} {s : List UInt8} (h : Spelled b p s) (le : p ≤ b.size) : At b p s.toByteArray := by
-  induction s generalizing p with
-  | nil =>
-    refine ⟨b.extract 0 p, b.extract p b.size, ?_, by simp; omega⟩
-    simp only [List.toByteArray_nil, ByteArray.append_empty, ByteArray.extract_append_extract]
-    simp [Nat.max_eq_right le]
-  | cons c cs ih =>
-    obtain ⟨⟨lt, e⟩, rest⟩ := h
-    obtain ⟨pre, post, same, size⟩ := ih rest lt
-    have split : (c :: cs).toByteArray = single c ++ cs.toByteArray := by apply ByteArray.ext; simp [single]
-    have cut : pre = b.extract 0 p ++ single c := by
-      have : pre = b.extract 0 (p+1) := by rw [same, ByteArray.append_assoc, ← size, ByteArray.extract_append_eq_left rfl]
-      rw [this, ← e]
-      apply ByteArray.ext
-      simp only [ByteArray.data_extract, ByteArray.data_append, single, List.data_toByteArray]
-      apply Array.ext'
-      have lt' : p < b.data.size := lt
-      simp only [Array.toList_extract, Array.toList_append, List.extract_eq_take_drop, List.drop_zero, Nat.sub_zero]
-      rw [List.take_add_one]
-      simp only [Array.getElem?_toList, Array.getElem?_eq_getElem lt']
-      rfl
-    refine ⟨b.extract 0 p, post, ?_, by simp; omega⟩
-    rw [split, ← ByteArray.append_assoc, ← cut]
-    exact same
-
 /-- The number of data segments, and what follows it. -/
 theorem counted_data {c : ByteArray} {ds : Array Data} (h : dataSection.get c = .ok ds) :
     ∃ n short rest, Reads Codec.u32.get short n ∧ c = short ++ rest ∧ getUnsigned 32 c 0 = .ok (n, short.size) := by
@@ -225,7 +200,7 @@ theorem counted_data {c : ByteArray} {ds : Array Data} (h : dataSection.get c = 
   · rename_i n q read
     have read : getUnsigned 32 c 0 = .ok (n, q) := read
     obtain ⟨fits, k, pos, le, rfl, bound, spelled⟩ := (getUnsigned_iff 32 (by decide) _ _ _ _).mp read
-    obtain ⟨pre, rest, same, size⟩ := stands_of_spelled spelled (Nat.zero_le _)
+    obtain ⟨pre, rest, same, size⟩ := Frame.stands_of_spelled spelled (Nat.zero_le _)
     obtain rfl : pre = .empty := ByteArray.size_eq_zero_iff.mp size
     refine ⟨n, (padded k n).toByteArray, rest, fun b p a => ?_, by simpa using same, by simpa using read⟩
     exact (getUnsigned_iff 32 (by decide) _ _ _ _).mpr ⟨fits, k, pos, le, by simp, bound, Frame.spelled_at a⟩
@@ -397,6 +372,23 @@ theorem of_decode_file {fs : List Frame} {m : Module} (good : ∀ f ∈ fs, f.Go
   have holds := Holds.of_tables h
   have e : m.customs = cs.toArray := holds.customs
   exact ⟨by simpa [e] using customs, by rw [e]; exact holds⟩
+
+private theorem lookup_mem {k : UInt8} {c : ByteArray} : ∀ {ps : List Part}, (ps.map (·.1)).Nodup → (k, c) ∈ ps → ps.lookup k = some c
+  | (i, d) :: ps, distinct, mem => by
+    simp only [List.map_cons, List.nodup_cons] at distinct
+    rcases List.mem_cons.mp mem with e | mem
+    · cases e; simp
+    · have : k ≠ i := fun e => distinct.1 (e ▸ List.mem_map_of_mem (f := (·.1)) mem)
+      simpa [List.lookup_cons, beq_eq_false_iff_ne.mpr this] using lookup_mem distinct.2 mem
+
+/-- The data section of a file reads as its segments. -/
+theorem Holds.of_data {fs : List Frame} {customs m} (h : Holds (standard fs) customs m) {f : Frame} (mem : f ∈ fs) (id : f.id = 11) :
+    dataSection.get f.contents = .ok m.data := by
+  have distinct : ((standard fs).map (·.1)).Nodup := (List.isSublist_iff_sublist.mp h.order).nodup (by decide)
+  have there : (11, f.contents) ∈ standard fs := List.mem_filter.mpr ⟨List.mem_map.mpr ⟨f, mem, by simp [Frame.part, id]⟩, rfl⟩
+  have := h.data
+  rw [lookup_mem distinct there] at this
+  exact label_iff.mp this
 
 /-- `more` has the custom sections of `old` in their order, and besides them only room. -/
 def Roomier (old more : List Custom) : Prop := old.Sublist more ∧ ∀ c ∈ more, c ∈ old ∨ c.name = roomName

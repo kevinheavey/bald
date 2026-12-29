@@ -46,6 +46,31 @@ theorem spelled_at {b : ByteArray} {p : Nat} {s : List UInt8} (h : At b p s.toBy
     rw [getElem?_pos _ _ (by omega)] at this
     exact Option.some.inj this
 
+theorem stands_of_spelled {b : ByteArray} {p : Nat} {s : List UInt8} (h : Spelled b p s) (le : p ≤ b.size) : At b p s.toByteArray := by
+  induction s generalizing p with
+  | nil =>
+    refine ⟨b.extract 0 p, b.extract p b.size, ?_, by simp; omega⟩
+    simp only [List.toByteArray_nil, ByteArray.append_empty, ByteArray.extract_append_extract]
+    simp [Nat.max_eq_right le]
+  | cons c cs ih =>
+    obtain ⟨⟨lt, e⟩, rest⟩ := h
+    obtain ⟨pre, post, same, size⟩ := ih rest lt
+    have split : (c :: cs).toByteArray = single c ++ cs.toByteArray := by apply ByteArray.ext; simp [single]
+    have cut : pre = b.extract 0 p ++ single c := by
+      have : pre = b.extract 0 (p+1) := by rw [same, ByteArray.append_assoc, ← size, ByteArray.extract_append_eq_left rfl]
+      rw [this, ← e]
+      apply ByteArray.ext
+      simp only [ByteArray.data_extract, ByteArray.data_append, single, List.data_toByteArray]
+      apply Array.ext'
+      have lt' : p < b.data.size := lt
+      simp only [Array.toList_extract, Array.toList_append, List.extract_eq_take_drop, List.drop_zero, Nat.sub_zero]
+      rw [List.take_add_one]
+      simp only [Array.getElem?_toList, Array.getElem?_eq_getElem lt']
+      rfl
+    refine ⟨b.extract 0 p, post, ?_, by simp; omega⟩
+    rw [split, ← ByteArray.append_assoc, ← cut]
+    exact same
+
 theorem wide_good {id contents} (h : contents.size < 2^32) : (wide id contents).Good := by
   intro b p a
   refine (getUnsigned_iff 32 (by decide) b p contents.size _).mpr
@@ -85,6 +110,107 @@ theorem frames_file {fs : List Frame} (good : ∀ f ∈ fs, f.Good) :
   dsimp only
   rw [fill_frames fs good #[] _ 0 (.whole _) (by simp) (by simp)]
   simp [Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+private theorem at_extract {b : ByteArray} {p q : Nat} (h : p ≤ q) (k : q ≤ b.size) : At b p (b.extract p q) := by
+  refine ⟨b.extract 0 p, b.extract q b.size, ?_, by simp; omega⟩
+  rw [ByteArray.extract_append_extract, Nat.min_eq_left (Nat.zero_le _), Nat.max_eq_right h, ByteArray.extract_append_extract,
+    Nat.min_eq_left (Nat.zero_le _), Nat.max_eq_right k, ByteArray.extract_zero_size]
+
+private theorem join {b s t : ByteArray} {p : Nat} (h : At b p s) (k : At b (p+s.size) t) : At b p (s ++ t) := by
+  have bound := k.bound
+  have : s ++ t = b.extract p (p+s.size+t.size) := by
+    conv => lhs; rw [← h.extract, ← k.extract]
+    rw [ByteArray.extract_append_extract, Nat.min_eq_left (by omega), Nat.max_eq_right (by omega)]
+  rw [this]
+  exact at_extract (by omega) bound
+
+private theorem of_fill {b : ByteArray} : ∀ (n p : Nat) (found vs : Array Part) (q : Nat), p ≤ b.size →
+    (Codec.pair .byte .blob).get.fill n found b p = .ok (vs, q) →
+    ∃ fs : List Frame, (∀ f ∈ fs, f.Good) ∧ At b p (putAll Frame.bytes fs) ∧ p+(putAll Frame.bytes fs).size = b.size := by
+  have none_ {p : Nat} (e : p = b.size) : At b p (putAll Frame.bytes []) ∧ p+(putAll Frame.bytes []).size = b.size :=
+    ⟨⟨b, .empty, by simp, e.symm⟩, by simpa using e⟩
+  intro n
+  induction n with
+  | zero =>
+    intro p found vs q le h
+    simp only [Get.fill] at h
+    split at h
+    · rename_i e; exact ⟨[], by simp, none_ e⟩
+    · cases h
+  | succ n ih =>
+    intro p found vs q le h
+    simp only [Get.fill] at h
+    split at h
+    · rename_i e; exact ⟨[], by simp, none_ e⟩
+    · simp only [Codec.pair, Codec.byte, Codec.blob, Bind.bind, Pure.pure] at h
+      split at h
+      · rename_i part stop read
+        split at read
+        · rename_i c p1 one
+          split at read
+          · rename_i contents p2 two
+            split at two
+            · rename_i k p3 three
+              have three : getUnsigned 32 b p1 = .ok (k, p3) := three
+              unfold Get.byte at one
+              split at one
+              · rename_i lt
+                cases one
+                obtain ⟨fits, j, pos, few, rfl, bound, spelled⟩ := (getUnsigned_iff 32 (by decide) _ _ _ _).mp three
+                have size := Frame.stands_of_spelled spelled lt
+                unfold Get.bytes at two
+                split at two
+                · rename_i inside
+                  cases two
+                  cases read
+                  obtain ⟨fs, good, at_, all⟩ := ih _ _ _ _ inside h
+                  let f : Frame := ⟨b[p], (padded j k).toByteArray, b.extract (p+1+j) (p+1+j+k)⟩
+                  have long : f.contents.size = k := by simp [f]; omega
+                  have start : At b p (single b[p]) := by
+                    have : Spelled b p [b[p]] := ⟨⟨lt, rfl⟩, trivial⟩
+                    exact Frame.stands_of_spelled this le
+                  have body : At b (p+1+f.size.size) f.contents := by
+                    rw [show f.size.size = j by simp [f]]
+                    exact at_extract (by omega) inside
+                  have there : At b p f.bytes := join start (join size body)
+                  have total : f.bytes.size = 1+j+k := by simp [Frame.bytes, long]; simp [f]; omega
+                  refine ⟨f :: fs, ?_, ?_, ?_⟩
+                  · refine List.forall_mem_cons.mpr ⟨fun b p a => ?_, good⟩
+                    rw [long]
+                    exact (getUnsigned_iff 32 (by decide) _ _ _ _).mpr ⟨fits, j, pos, few, by simp [f], bound, Frame.spelled_at a⟩
+                  · rw [putAll_cons]
+                    exact join there (by rw [total, show p+(1+j+k) = p+1+j+k by omega]; exact at_)
+                  · rw [putAll_cons, ByteArray.size_append, total]; omega
+                · cases two
+              · cases one
+            · cases two
+          · cases read
+        · cases read
+      · cases h
+
+/-- Every file that decodes consists of sections. -/
+theorem file_of_decode {b : ByteArray} {m : Module} (h : decode b = .ok m) : ∃ fs, (∀ f ∈ fs, f.Good) ∧ b = file fs := by
+  unfold decode at h
+  obtain ⟨_, head, h⟩ := bind_ok.mp h
+  obtain ⟨parts, got, _⟩ := bind_ok.mp h
+  have head := require_ok.mp head
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at head
+  unfold frames Codec.all at got
+  obtain ⟨⟨vs, q⟩, filled, _⟩ := bind_ok.mp got
+  obtain ⟨fs, good, ⟨pre, post, same, start⟩, all⟩ := of_fill _ _ _ _ _ (Nat.zero_le _) filled
+  obtain rfl : pre = .empty := ByteArray.size_eq_zero_iff.mp start
+  have : post = .empty := by
+    have := congrArg ByteArray.size same
+    simp only [ByteArray.size_append, ByteArray.size_empty] at this
+    exact ByteArray.size_eq_zero_iff.mp (by omega)
+  subst this
+  refine ⟨fs, good, ?_⟩
+  simp only [ByteArray.empty_append, ByteArray.append_empty] at same
+  have size : (b.extract 0 header.size).size = header.size := by simp; omega
+  rw [file, ← same]
+  conv => rhs; lhs; rw [← head.2]
+  rw [ByteArray.extract_append_extract, Nat.min_eq_left (Nat.zero_le _), Nat.max_eq_right head.1,
+    ByteArray.extract_zero_size]
 
 /-- The sections of a file, apart from custom ones, hold the tables of a module. `customs` are its custom sections. -/
 structure Holds (parts : List Part) (customs : Array Custom) (m : Module) : Prop where
