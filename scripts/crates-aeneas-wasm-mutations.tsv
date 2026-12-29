@@ -158,3 +158,20 @@ BodyTail	wasm-image-code	src/lib.rs	extend_from_slice(input.code_tail);	extend_f
 BodyEnd	wasm-image-code	src/bodies.rs	Ok(range.end)	Ok(range.start)	some (some [9, 10, 21, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 3, 0, 1, 11, 2, 0, 11, 2, 1, 11])	some none	WasmBodyFill	fill_ok
 BodyStart	wasm-image-code	src/bodies.rs	starts.push((at, end	starts.push((start, end	some (some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 11, 2, 0, 11])	some none	WasmBodyShare	share_ok
 BodyNothing	wasm-image-code	src/bodies.rs	ensure!(end == start, "code bytes	ensure!(end >= start, "code bytes	some false	some true	WasmBodyCode	code_bodies_ok
+RankSeed	wasm-data-order	src/data_order.rs	if !segments.is_sorted_by_key	order[0] = 1; if !segments.is_sorted_by_key	some [0,1,2]	some [1,1,2]	StableOrder	order
+RankKey	wasm-data-order	src/data_order.rs	|&(rank, _)| rank)	|&(rank, _)| rank / 3)	some [1,3,0,2]	some [0,1,2,3]	StableOrder	check
+RankWhen	wasm-data-order	src/data_order.rs	if !segments.is_sorted_by_key	if segments.is_sorted_by_key	some [1,3,0,2]	some [0,1,2,3]	StableOrder	order
+RankBucket	wasm-data-order	src/data_order.rs	counts[usize::from(rank)]	counts[usize::from(rank) + 1]	some [1,3,0,2]	some [3,0,2,3]	StableCounts	tally
+RankCount	wasm-data-order	src/data_order.rs	from(rank)] += 1;	from(rank)] += 0;	some [1,3,0,2]	some [3,2,2,3]	StableCounts	tally
+RankPrefix	wasm-data-order	src/data_order.rs	next_by_rank[rank] = total;	next_by_rank[rank] = total / 2;	some [1,3,0,2]	some [3,0,2,3]	StablePrefix	offset
+RankTotal	wasm-data-order	src/data_order.rs	total += count;	total += count / 2;	some [1,3,0,2]	some [3,2,2,3]	StablePrefix	offset
+RankSlot	wasm-data-order	src/data_order.rs	next_by_rank[usize::from(rank)]	next_by_rank[usize::from(rank) / 3]	some [1,3,0,2]	some [0,1,2,3]	StableScatter	scatterOne
+RankStore	wasm-data-order	src/data_order.rs	order[*next]	order[*next / 2]	some [1,3,0,2]	some [3,2,2,3]	StableScatter	scatterOne
+RankId	wasm-data-order	src/data_order.rs	order[*next] = id as u32	order[*next] = (id / 2) as u32	some [1,3,0,2]	some [0,1,0,1]	StableScatter	scatterOne
+RankAdvance	wasm-data-order	src/data_order.rs	*next += 1;	*next += 0;	some [1,3,0,2]	some [1,3,2,3]	StableScatter	scatterOne
+GroupCount	wasm-data-order	src/data_order.rs	segments[id as usize].1 += 1;	segments[id as usize].1 += 0;	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 5, 2, 3, 4, 5], [0, 0, 0, 0, 0])	WasmDataMembers	members_ok
+GroupKey	wasm-data-order	src/data_order.rs	new.insert(id);	new.insert(id / 2);	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 2, 0, 3, 1, 5], [0, 1, 2, 4, 6])	WasmDataMembers	members_ok
+GroupStart	wasm-data-order	src/data_order.rs	end += segments[id as usize].1;	end += segments[id as usize].1 / 2;	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 5, 3, 3, 4, 5], [0, 0, 1, 2, 2])	WasmDataGroups	starts_ok
+GroupPlace	wasm-data-order	src/data_order.rs	next[id as usize] = start;	next[id as usize] = start / 2;	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 5, 3, 3, 4, 5], [0, 1, 3, 5, 6])	WasmDataGroups	reset_ok
+GroupStore	wasm-data-order	src/data_order.rs	data[next[id as usize]] = r;	data[next[id as usize] / 2] = r;	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 5, 3, 3, 4, 5], [0, 1, 3, 5, 6])	WasmDataGroups	scatter_ok
+GroupStay	wasm-data-order	src/data_order.rs	if !in_place {	if in_place {	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([0, 1, 2, 3, 4, 5], [0, 1, 3, 5, 6])	WasmDataGroups	grouped

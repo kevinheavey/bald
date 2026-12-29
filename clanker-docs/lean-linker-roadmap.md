@@ -3616,11 +3616,11 @@ if Bald's objects have the relocations of their files (`Reads`, for stream 139).
 Stage `Numbers` of [the WebAssembly claim](wasm-link-claim.md#stages): indices, table entries and addresses are in range, aligned and apart.
 
 [Data placement is proved](wasm-link-claim.md#where-bald-places-data) for fresh links: each live segment is aligned, in order and apart from the others, also with merged strings.
+So is the order: every live segment stays in the list, and thread-local data is not mixed with other data.
 
 **Next:**
 
-1. What `segments_ok` assumes of its input. `by_output_segment` only reorders the segments, and its boundaries span the list (it translates as it is). Merged
-   strings start inside their pool (`Strings::merge`).
+1. What `segments_ok` still assumes: merged strings start inside their pool (`Strings::merge`), and the list has existing segments, each once.
 2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. Then where the stack is, and
    `bald_wasm_memory_values::assign`, with the names that the linker defines.
 3. The index spaces of functions, globals, tables, tags and types in `bald_wasm_imports::imports::run` and `bald_wasm_image_layout::layout::prepare`. For

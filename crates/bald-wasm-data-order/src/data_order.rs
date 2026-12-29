@@ -2,6 +2,7 @@
 
 use bald_wasm_binary::Ref;
 use hashbrown::HashMap;
+use hashbrown::hash_map::Entry;
 
 /// The rank wasm-ld gives an output segment by name: read-only data, then
 /// data, then other names, TLS and BSS.
@@ -31,10 +32,15 @@ pub fn by_output_segment<'a>(data: &mut [Ref], segment: impl Fn(Ref) -> (&'a str
         .iter()
         .map(|&r| {
             let key = segment(r);
-            let id = *ids.entry(key).or_insert_with(|| {
-                segments.push((rank(key.0), 0));
-                segments.len() as u32 - 1
-            });
+            let id = match ids.entry(key) {
+                Entry::Occupied(known) => *known.get(),
+                Entry::Vacant(new) => {
+                    let id = segments.len() as u32;
+                    segments.push((rank(key.0), 0));
+                    new.insert(id);
+                    id
+                }
+            };
             segments[id as usize].1 += 1;
             id
         })

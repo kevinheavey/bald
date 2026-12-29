@@ -1,9 +1,9 @@
-import Counting
+import WasmDataOrder
 import StableBins
 
 /-! The first loop increments exactly one bin per segment.
 No counter can exceed the length of the input. -/
-open Aeneas Aeneas.Std Result counting core.iter.traits.iterator
+open Aeneas Aeneas.Std Result bald_wasm_data_order data_order core.iter.traits.iterator
 namespace Wasm.Stable
 
 abbrev SegIter := core.slice.iter.Iter Seg

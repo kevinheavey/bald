@@ -3310,24 +3310,30 @@ wrong queries, prefix changes, ordering, exhaustion and publication.
 Each has a predicted counterexample and must break its named theorem
 in each overflow mode.
 
-### Stable WebAssembly segment ranks
+### Order of WebAssembly output segments
 
-Run `scripts/check-wasm-order-aeneas.sh /path/to/aeneas`.
+Run `scripts/check-crates-aeneas.py --format wasm /path/to/aeneas wasm-data-order`.
+`grouped` in [WasmDataGroups](../verification/aeneas/WasmDataGroups.lean) is about the whole
+of `by_output_segment`, for up to 2^32 - 1 data segments. The result has the elements of the
+input. Its boundaries never decrease, and run from zero to the number of segments. Between one
+boundary and the next, all segments have one name and are all thread-local or all not.
+[WasmScatter](../verification/aeneas/WasmScatter.lean) proves this of any counting sort that
+puts each element in its place, without Rust. The hash table is modeled as a list of entries.
+
 [Stable.stable](../verification/aeneas/StableOrder.lean) proves that
 `counting_order` returns a permutation of the input indices, ordered
 by rank with ties in input order. Each ID lands after precisely the
 smaller ranks and earlier ties. The inputs may have any length that
 fits u32, ranks zero through four and arbitrary segment sizes.
-The theorem starts after segment grouping and rank assignment.
 
 For nondecreasing input the identity permutation already meets this
 specification. Otherwise the [histogram](../verification/aeneas/StableCounts.lean)
 and [exclusive prefix sums](../verification/aeneas/StablePrefix.lean)
 give the first slot of each rank. The [scatter loop](../verification/aeneas/StableScatter.lean)
 preserves all earlier placements on every write.
-[Eleven mutations](../scripts/wasm-order-aeneas-mutations.tsv) test
-both paths in each overflow mode, each with a predicted wrong result
-and a required failure in a specific proof.
+Eleven edits of the order of ranks and six of the grouping each have
+a predicted wrong result and must fail in a specific proof, in both
+overflow modes.
 
 ### WebAssembly compression coordinates
 

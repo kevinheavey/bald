@@ -202,6 +202,61 @@ fun s f => if s.val.length < 2 then ok s else do
 "alloc.collections.btree.set.BTreeSet.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter" = "fun s => ok s.entries"
 "alloc.collections.btree.set.IntoIter.Insts.CoreIterTraitsIteratorIterator.next" = "fun l => ok (l.head?.map Prod.fst, l.tail)"
 
+# Which output segment each piece of data goes to, and the order of output segments.
+[wasm-data-order]
+roots = ["crate::data_order::by_output_segment"]
+include = []
+labels = true
+parallel = true
+arbitrary = true
+cases = "WasmDataOrderCases"
+modules = { WasmCut = [], OverflowMode = [], StableRank = [], StableSlot = [], StableOutput = [], StableBins = [], StableIter = [], StableWrite = [], StableCounts = ["tally"], StablePrefix = ["offset"], StableScatter = ["scatterOne"], StableOrder = ["check", "order", "stable"], Straight = [], PartialLoop = [], WasmScatter = [], WasmDataMembers = ["members_ok"], WasmDataGroups = ["starts_ok", "stay_ok", "reset_ok", "scatter_ok", "grouped"] }
+
+[wasm-data-order.models]
+# A hash table is the list of its entries. Hashing never runs.
+"Bool.Insts.CoreHashHash.hash" = "fail"
+"Str.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
+# The key, the other entries, and the value once there is one.
+"hashbrown_1.map.VacantEntry" = "K × List (K × V) × Option V"
+"hashbrown_1.map.HashMap.entry" = """
+fun m k => do
+    let found ← split k [] m
+    match found with
+    | some e => ok (.Occupied e, back)
+    | none => ok (.Vacant (k, m, none), back)
+where
+  back : hashbrown_1.map.Entry K V S A → List (K × V)
+  | .Occupied (l, x, r) => l ++ x :: r
+  | .Vacant (k, m, some v) => (k, v) :: m
+  | .Vacant (_, m, none) => m
+  split (k : K) (before : List (K × V)) : List (K × V) → Result (Option (List (K × V) × (K × V) × List (K × V)))
+  | [] => ok none
+  | x :: rest => do
+    let same ← corecmpEqInst.partialEqInst.eq k x.1
+    if same then ok (some (before, x, rest)) else split k (before ++ [x]) rest"""
+"hashbrown_1.map.OccupiedEntry.get" = "fun (_, x, _) => ok x.2"
+"hashbrown_1.map.VacantEntry.insert" = "fun (k, m, _) v => ok (v, fun v => (k, m, some v))"
+# The key function is not called for a single item.
+"alloc.slice.Slice.sort_by_key" = """
+fun s f => if s.val.length < 2 then ok s else do
+    let keyed ← s.val.mapM fun x => do
+      let (k, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f x
+      ok (k, x)
+    if small : keyed.length ≤ Std.Usize.max then do
+      let sorted ← bald_par.sort.stable (fun a b => corecmpOrdInst.cmp a.1 b.1) (.from keyed small)
+      ok (.from (sorted.val.map Prod.snd) (by simp))
+    else fail .panic"""
+
 # Addresses of data segments and of merged strings.
 [wasm-memory-layout]
 roots = ["crate::place::segments"]
