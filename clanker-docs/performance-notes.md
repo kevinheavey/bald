@@ -4,6 +4,26 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Checking missing libraries in crowded directories (2026-12-29)
+
+An unchanged FFmpeg link spent time listing an entire system library
+directory to rule out a short list of paths. For runs of at least 64
+misses, try the paths individually if the directory reports more
+than 128 bytes per miss. The size only estimates the cost of listing.
+Each path still needs a negative result. Small directories and long
+lists keep the shared directory scan. To group consecutive paths,
+check the directory prefix once per path and inspect only the last
+component for separators, NUL, dot and dot-dot.
+
+On Linux x86-64 at `21914b507e`, warm GNU links of FFmpeg and ffprobe
+took 10.7% and 12.2% less time with six threads and 11.9% and 12.6%
+less with one. Both improved on all ten pairs of executable copies.
+Across Surf, gdalinfo, Git, Ninja, Tesseract and qpdf at both thread
+counts, the geometric mean fell by 0.80%. Each comparison used 32
+order-balanced pairs per copy, including the compiler driver on CPUs
+0–5 with `--no-fork --stats`. Both release builds omitted debug info.
+All 5,120 pairs reused the output and matched its digest.
+
 ## Replacing an obsolete directory miss (2026-12-29)
 
 [Faber's executable cache](https://github.com/faberlang/faber/blob/e7f4a018f760d5183d167968b3085743bc7f1ba1/crates/faber/src/commands/ir_cache_clif.rs#L1-L24)

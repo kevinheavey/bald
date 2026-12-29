@@ -10,6 +10,11 @@ use std::borrow::Cow;
 /// sought in 800 directories leave 160,000.
 const LIST_FROM: usize = 64;
 
+/// Above this many directory bytes per miss, prefer one probe per path.
+/// Directory sizes vary by filesystem and can reflect entries since
+/// removed. This estimate only chooses which check to run.
+const BYTES_PER_MISS: u64 = 128;
+
 /// A directory and a run of plain paths directly inside it.
 type Group<'a> = (&'a str, &'a [Cow<'a, str>]);
 
@@ -46,7 +51,11 @@ fn group<'a>(misses: &'a [Cow<'_, str>]) -> (Vec<Group<'a>>, Vec<&'a str>) {
             rest = tail;
             continue;
         };
-        let count = 1 + tail.iter().take_while(|path| parent(path) == Some(directory)).count();
+        // The prefix includes the separator. Only the remaining
+        // component can contain another slash or an escape.
+        let prefix = &path[..directory.len() + 1];
+        let sibling = |name: &str| !matches!(name, "" | "." | "..") && name.bytes().all(|b| b != 0 && b != b'/');
+        let count = 1 + tail.iter().take_while(|next| next.strip_prefix(prefix).is_some_and(sibling)).count();
         let (run, after) = rest.split_at(count);
         if count >= LIST_FROM {
             listed.push((directory, run));
@@ -63,6 +72,10 @@ fn group<'a>(misses: &'a [Cow<'_, str>]) -> (Vec<Group<'a>>, Vec<&'a str>) {
 /// settles nothing.
 fn none_listed(&(directory, paths): &Group<'_>) -> bool {
     let check = || paths.iter().all(|path| absent(path));
+    let budget = (paths.len() as u64).saturating_mul(BYTES_PER_MISS);
+    if std::fs::metadata(directory).is_ok_and(|info| info.len() > budget) {
+        return check();
+    }
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
@@ -105,6 +118,46 @@ mod tests {
         // The Kelvin sign folds to an ASCII `k`.
         assert_eq!(maybe(&["lib\u{212a}.a"], &["libk.a"]), ["libk.a"]);
         assert!(maybe(&[], &["libk.a"]).is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_run_stops_before_a_name_that_cannot_be_checked_in_that_directory() {
+        for other in ["lib", "lib/", "lib/.", "lib/..", "lib//x", "lib/x/y", "lib/x\0y", "lib2/x", "\0lib/x"] {
+            let mut misses: Vec<_> = (0..LIST_FROM).map(|i| Cow::Owned(format!("lib/v{i}"))).collect();
+            misses.push(Cow::Borrowed(other));
+            misses.extend((0..LIST_FROM).map(|i| Cow::Owned(format!("lib/é{i}"))));
+            let (listed, single) = group(&misses);
+            assert_eq!(single, [other]);
+            assert_eq!(listed, [("lib", &misses[..LIST_FROM]), ("lib", &misses[LIST_FROM + 1..])]);
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_crowded_directory_must_still_notice_a_new_file_or_a_repaired_link() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path();
+        for i in 0..512 {
+            std::fs::write(base.join(format!("unrelated-entry-{i}")), "").unwrap();
+        }
+        let mut misses: Vec<_> = (0..LIST_FROM)
+            .map(|i| Cow::Owned(base.join(format!("lib{i:03}.a")).to_str().unwrap().to_owned()))
+            .collect();
+        misses.push(Cow::Owned(base.join("libé.a").to_str().unwrap().to_owned()));
+        std::os::unix::fs::symlink("target", base.join("lib000.a")).unwrap();
+        let check = |expected| {
+            assert_eq!(misses.iter().all(|path| absent(path)), expected);
+            assert_eq!(hold(None, &misses), expected);
+            bald_test_support_par::par(|par| assert_eq!(hold(Some(par), &misses), expected));
+        };
+        check(true);
+        for name in ["target", "lib063.a", "libé.a"] {
+            std::fs::write(base.join(name), "").unwrap();
+            check(false);
+            std::fs::remove_file(base.join(name)).unwrap();
+            check(true);
+        }
     }
 
     #[test]
