@@ -9,7 +9,11 @@ namespace ResourceSteps
 set_option linter.unusedSimpArgs false
 
 theorem got {α β} {r : Result α} {f : α → Result β} {y : β} (h : (do let x ← r; f x) = ok y) : ∃ x, r = ok x ∧ f x = ok y := by
-  simpa using h
+  change Aeneas.Std.bind r f = ok y at h
+  cases r with
+  | ret a => exact ⟨a,rfl,by simpa only [bind_ok] using h⟩
+  | vis => simp at h
+  | div => simp at h
 
 def le16 (v : Std.U16) : List Std.U8 := (core.num.U16.to_le_bytes v).val
 def le32 (v : Std.U32) : List Std.U8 := (core.num.U32.to_le_bytes v).val
@@ -115,7 +119,9 @@ theorem offset_run {x : Std.Usize} {v : Std.U32} (h : tree.offset x = ok (some v
 
 theorem marked {v : Std.U32} (h : v.val < 2^31) : (v ||| 2147483648#u32).val = v.val+2^31 := by
   have : (v ||| 2147483648#u32).val = v.val ||| 2^31 := by simp [UScalar.val_or]
-  rw [this,Nat.or_comm,← Nat.two_pow_add_eq_or_of_lt (i := 31) h 1 |> fun e => by simpa using e]
+  have sum := Nat.two_pow_add_eq_or_of_lt (i := 31) h 1
+  rw [Nat.mul_one] at sum
+  rw [this,Nat.or_comm,← sum]
   omega
 
 /-! ## Directories -/
@@ -161,7 +167,9 @@ theorem directory_step {s : State} {out out' : alloc.vec.Vec Std.U8} {count name
   | some n =>
   have nv := small16 h2 e2 rfl
   have top : c.val < 65536 := by scalar_tac
-  have wide : (core.convert.num.FromUsizeU16.from c).val = c.val := by simp [core.convert.num.FromUsizeU16.from]
+  have wide : (core.convert.num.FromUsizeU16.from c).val = c.val := by
+    unfold core.convert.num.FromUsizeU16.from
+    exact U16.cast_Usize_val_eq c
   obtain ⟨m,mul,wmul,mv⟩ := Straight.timesSize (core.convert.num.FromUsizeU16.from c) 8#usize (by rw [wide]; simp; scalar_tac)
   rw [wide] at mv
   simp only [UScalar.ofNatCore_val_eq] at mv
@@ -177,7 +185,7 @@ theorem directory_step {s : State} {out out' : alloc.vec.Vec Std.U8} {count name
   have lenv : (alloc.vec.Vec.len out).val = out.val.length := by simp [alloc.vec.Vec.len]
   rw [lenv] at zv
   have ztop : z.val ≤ Std.Usize.max := by scalar_tac
-  simp only [sum] at h
+  simp only [sum,core.option.Try.branch,bind_ok] at h
   obtain ⟨w1,hw1,h⟩ := got h
   have w1v := resize_run (by omega) hw1
   rw [show z.val - out.val.length = 16+8*c.val by omega] at w1v
@@ -193,6 +201,100 @@ theorem directory_step {s : State} {out out' : alloc.vec.Vec Std.U8} {count name
   have l12 : r12.val.length = w1.val.length := by rw [are12,PeStore.store_length (by simp; omega)]
   obtain ⟨r14,run14,are14⟩ := put16_run r12 p14 d (by omega)
   simp only [a12,wa12,a14,wa14,sub,wsub,alloc.vec.Vec.deref_mut,uncurry,uncurry_apply_pair,bind_ok,bind_tc_ok,lift] at h
-  sorry
+  have sliced : w1.slice = alloc.vec.Vec.deref w1 := Slice.ext _ _ (by rw [d1]; rfl)
+  rw [sliced,run12] at h
+  simp only [bind_ok,run14] at h
+  simp at h
+  obtain ⟨hk,ho⟩ := h
+  have kv : k.val = out.val.length := by rw [← hk]; simp
+  let zeros : List Std.U8 := List.replicate (16+8*c.val) 0#u8
+  let x := PeStore.store (PeStore.store zeros 12 (le16 n)) 14 (le16 d)
+  have zl : zeros.length = 16+8*c.val := by simp [zeros]
+  have xl0 : (PeStore.store zeros 12 (le16 n)).length = 16+8*c.val := by rw [PeStore.store_length (by simp; omega),zl]
+  have xl : x.length = 16+8*c.val := by simp only [x]; rw [PeStore.store_length (by simp; omega),xl0]
+  have full : out'.val = out.val ++ x := by
+    rw [← ho]
+    change r14.val = _
+    rw [are14,are12,w1v,v12,v14,store_append _ _ _ _ (by simp; omega),store_append _ _ _ _ (by rw [xl0]; simp)]
+  let own : Nat → Option Tag := fun b => if b < k.val+16 then none else some (tags ((b-(k.val+16))/8))
+  refine ⟨s.add x own,by simp only [State.add]; rw [is,full],add_grows _ _ _,by rw [kv,is],by omega,?_,?_,?_⟩
+  · rw [← nv,kv,← is]
+    refine holds16 (add_has (by simp; omega) (fun i lt => ?_) fun b lo hi => ?_)
+    · simp only [le16_length] at lt
+      simp only [x]
+      rw [PeStore.store_get (by rw [xl0]; simp),ite_eq_right (by omega),PeStore.store_get (by simp [zl]; omega),ite_eq_left (by simp; omega)]
+      congr 1; omega
+    · simp only [le16_length] at hi
+      simp only [own]; rw [ite_eq_left (by rw [kv,← is]; omega)]
+  · rw [show count.val-named.val = d.val by omega,kv,← is]
+    refine holds16 (add_has (by simp; omega) (fun i lt => ?_) fun b lo hi => ?_)
+    · simp only [le16_length] at lt
+      simp only [x]
+      rw [PeStore.store_get (by rw [xl0]; simp),ite_eq_left (by simp; omega)]
+      congr 1; omega
+    · simp only [le16_length] at hi
+      simp only [own]; rw [ite_eq_left (by rw [kv,← is]; omega)]
+  · intro i lt
+    rw [show k.val+16+8*i = s.out.length+(16+8*i) by rw [kv,is]; omega]
+    refine add_waits (by omega) fun b lo hi => ?_
+    simp only [own]
+    rw [ite_eq_right (by rw [kv,← is]; omega)]
+    congr 2
+    rw [kv,← is]; omega
 
+/-! ## Entries -/
+
+/-- The first word of an entry: a number is there for good, and a string waits. -/
+def Named (s : State) (k : Nat) (t : Tag) : names.Name → Prop
+  | .Id id => Holds s k 4 id.val
+  | .String _ => Waits s k 4 t
+
+/-- A field of an entry that leads to a directory. -/
+theorem entry_step {s : State} {out out' : Slice Std.U8} {k child : Std.Usize} {n : names.Name} {t : Tag} (is : s.out = out.val) (w : Waits s k.val 8 t)
+    (h : tree.entry out k n child = ok (some (),out')) :
+    ∃ s', s'.out = out'.val ∧ Grows (· = t) s s' ∧ child.val < 2^31 ∧ Holds s' (k.val+4) 4 (child.val+2^31) ∧ Named s' k.val t n := by
+  have room := w.room
+  have top : out.val.length ≤ Std.Usize.max := out.property
+  rw [is] at room
+  unfold tree.entry at h
+  obtain ⟨id,hid,h⟩ := got h
+  obtain ⟨o1,h1,h⟩ := got h
+  obtain ⟨k4,a4,wa4,v4⟩ := Straight.plusSize k 4#usize (by simp; omega)
+  simp only [UScalar.ofNatCore_val_eq] at v4
+  simp only [a4,wa4,lift,bind_ok,bind_tc_ok] at h
+  obtain ⟨o,ho,h⟩ := got h
+  cases o with
+  | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual] at h
+  | some v =>
+    obtain ⟨cv,small⟩ := offset_run ho
+    simp only [core.option.Try.branch,bind_ok] at h
+    obtain ⟨o2,h2,h⟩ := got h
+    simp at h
+    subst h
+    have first : Waits s k.val (le32 id).length t := by rw [le32_length]; exact w.part (Nat.le_refl _) (by omega)
+    have second : Waits s (k.val+4) 4 t := w.part (by omega) (by omega)
+    have o1v := put32_step is (by simpa using first) h1
+    cases n with
+    | Id n =>
+      simp at hid
+      subst hid
+      have w4 : Waits (s.put k.val (le32 n) none) k4.val 4 t := by rw [v4]; exact put_beside first second (.inr (by simp))
+      have w4' : Waits (s.put k.val (le32 n) none) k4.val (le32 (v ||| 2147483648#u32)).length t := by simpa using w4
+      have o2v := put32_step o1v.symm w4 h2
+      refine ⟨_,o2v.symm,(put_grows first _).trans (put_grows w4' _) (fun _ h => h) (fun _ h => h),small,?_,?_⟩
+      · rw [← v4,← cv,← marked (by omega)]; exact holds32 (put_has w4')
+      · exact (holds32 (put_has first)).grow (put_grows w4' _)
+    | String cs =>
+      have o1v' : (s.put k.val (le32 id) (some t)).out = o1.val := o1v.symm
+      have w4 : Waits (s.put k.val (le32 id) (some t)) k4.val 4 t := by rw [v4]; exact put_beside first second (.inr (by simp))
+      have w4' : Waits (s.put k.val (le32 id) (some t)) k4.val (le32 (v ||| 2147483648#u32)).length t := by simpa using w4
+      have o2v := put32_step o1v' w4 h2
+      refine ⟨_,o2v.symm,(put_grows first _).trans (put_grows w4' _) (fun _ h => h) (fun _ h => h),small,?_,?_⟩
+      · rw [← v4,← cv,← marked (by omega)]; exact holds32 (put_has w4')
+      · refine put_beside w4' ?_ (.inl (by omega))
+        have := put_waits (u := t) first
+        simpa using this
+
+#print axioms directory_step
+#print axioms entry_step
 end ResourceSteps
