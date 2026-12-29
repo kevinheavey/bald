@@ -37,7 +37,8 @@ structure State where
   aliased : Nat → Bool := fun _ => false
   read : Nat → Bool := fun _ => false
   pulled : Member → Bool := fun _ => false
-  order : List Member := []
+  /-- What was loaded, in this order. -/
+  loaded : List Job := []
   queue : List Job := []
 
 def mark {α : Type} [DecidableEq α] (f : α → Bool) (a : α) : α → Bool := fun b => decide (b = a) || f b
@@ -69,9 +70,9 @@ def offer (s : State) (x : Nat × Member) : State :=
   if s.needed x.1 && !s.settled x.1 then s.fetch x.1 x.2 else s
 
 def step (w : World) (s : State) : Job → State
-  | .file i => s.take (w.file i)
+  | .file i => ({s with loaded := s.loaded ++ [Job.file i]}).take (w.file i)
   | .library l => (w.index l).foldl offer s
-  | .member m => if s.pulled m then s else ({s with pulled := mark s.pulled m, order := s.order ++ [m]}).take (w.member m)
+  | .member m => if s.pulled m then s else ({s with pulled := mark s.pulled m, loaded := s.loaded ++ [Job.member m]}).take (w.member m)
 
 /-- The queue is worked off from the front. -/
 inductive Drains (w : World) : State → State → Prop
@@ -217,6 +218,20 @@ theorem add_names {join : Join δ} {t u : Table δ} {s : Summary δ} (pull : ∀
   · rw [hu n,hv n]; simp [Has,Table.find?]
   · rw [au n,av n]; simp [Asks,Table.find?]
 
+theorem add_files {join : Join δ} {t u : Table δ} {s : Summary δ} (pull : ∀ d ∈ s.demands, d.pulls = true) (exact : t.Exact)
+    (ok : t.add join s = .ok u) : u.files.size = t.files.size + 1 := by
+  obtain ⟨v,one,two⟩ := bind_ok.mp ok
+  have exact' : Table.Exact {t with files := t.files.push s.path} := exact
+  obtain ⟨ev,fv,_,_⟩ := puts (define_ := true) (fun o g g' h => by
+    unfold Table.define at h
+    split at h
+    · cases h; simp
+    · split at h
+      · cases h
+      · cases h; simp_all) exact' one
+  rw [(need_names (by simpa using pull) ev two).2.1,fv]
+  simp
+
 end Names
 
 /-! ## What the two have in common at each point -/
@@ -277,6 +292,12 @@ structure Setting.Placed (g : Setting) : Prop where
   shelves : ∀ l l', g.shelf l = g.shelf l' → l = l'
   apart : ∀ m l, g.place m ≠ g.shelf l
 
+/-- The work is about members and libraries that there are. -/
+def Real (M : Member → Prop) (L : Nat → Prop) : Job → Prop
+  | .member m => M m
+  | .library l => L l
+  | .file _ => True
+
 /-- The pool has what was not asked for, and the rest waits in the same order. `M` and `L` are the members and libraries there are. -/
 structure Pooled (g : Setting) (M : Member → Prop) (L : Nat → Prop) (s : State) (pool : Pool Task) (work : List Task) : Prop where
   aliased : ∀ id, s.aliased id = true → s.settled id = true
@@ -285,6 +306,7 @@ structure Pooled (g : Setting) (M : Member → Prop) (L : Nat → Prop) (s : Sta
   members : ∀ m, M m → (s.takes m → pool.work? (g.place m) = none) ∧ (¬s.takes m → pool.work? (g.place m) = some [.load (g.member m)])
   shelves : ∀ l, L l → pool.work? (g.shelf l) = if s.read l then none else some [.offer (g.rows l)]
   work : Matches g s.pulled s.queue work
+  real : ∀ j ∈ s.queue, Real M L j
 
 theorem take_append {ε : Type} (p : Pool ε) (is js : List Nat) :
     p.take (is ++ js) = (((p.take is).1.take js).1,(p.take is).2 ++ ((p.take is).1.take js).2) := by
@@ -320,17 +342,21 @@ theorem Pooled.fetch (placed : g.Placed) {s : State} {pool : Pool Task} {work : 
     · exact ⟨m,there,.inr rfl⟩
     · obtain ⟨m',is,taken⟩ := h.settled id' on none_
       exact ⟨m',is,.inl taken⟩
+  have ahead : ∀ j ∈ (s.fetch id m).queue, Real M L j := fun j mem => by
+    rcases List.mem_append.mp mem with mem | mem
+    · exact h.real j mem
+    · cases List.mem_singleton.mp mem; exact real
   rcases h.work.push m with ⟨old,queue⟩ | ⟨new,queue⟩
   · have gone := (h.members m real).1 old
     rw [take_one,gone]
-    refine ⟨aliased,settled,h.offered,fun m' real' => ?_,h.shelves,by simpa [State.fetch] using queue⟩
+    refine ⟨aliased,settled,h.offered,fun m' real' => ?_,h.shelves,by simpa [State.fetch] using queue,ahead⟩
     have : (s.fetch id m).takes m' ↔ s.takes m' := by
       rw [takes]; exact ⟨fun h => h.elim (·) fun e => e ▸ old,.inl⟩
     rw [this]
     exact h.members m' real'
   · have here := (h.members m real).2 new
     rw [take_one,here]
-    refine ⟨aliased,settled,h.offered,fun m' real' => ?_,fun l real' => ?_,queue⟩
+    refine ⟨aliased,settled,h.offered,fun m' real' => ?_,fun l real' => ?_,queue,ahead⟩
     · rw [takes,Pool.work?_taken]
       by_cases e : m' = m
       · subst e; simp
@@ -349,7 +375,7 @@ def State.wants (s : State) (id : Nat) : List Member := if s.closed id then [] e
 theorem Pooled.refer (placed : g.Placed) {s : State} {pool : Pool Task} {work : List Task} (h : Pooled g M L s pool work) (id : Nat) :
     Pooled g M L (s.refer id) (pool.take ((s.wants id).map g.place)).1 (work ++ (pool.take ((s.wants id).map g.place)).2) := by
   have same : Pooled g M L {s with needed := mark s.needed id} pool work :=
-    ⟨h.aliased,h.settled,h.offered,h.members,h.shelves,h.work⟩
+    ⟨h.aliased,h.settled,h.offered,h.members,h.shelves,h.work,h.real⟩
   unfold State.refer State.wants State.closed
   cases d : s.defined id with
   | true => simpa [Pool.take] using h
@@ -378,7 +404,7 @@ theorem Pooled.ask (placed : g.Placed) {s : State} {pool : Pool Task} {work : Li
   unfold State.ask
   split
   · simpa using h
-  · refine ⟨h.aliased,fun id on none_ => ?_,h.offered,fun m real' => ?_,fun l' real' => ?_,?_⟩
+  · refine ⟨h.aliased,fun id on none_ => ?_,h.offered,fun m real' => ?_,fun l' real' => ?_,?_,?_⟩
     · have := h.settled id on none_; simpa [State.takes] using this
     · have : ({s with read := mark s.read l, queue := s.queue ++ [.library l]} : State).takes m ↔ s.takes m := by simp [State.takes]
       rw [this,Pool.work?_taken,ite_eq_right (placed.apart m l)]
@@ -389,6 +415,10 @@ theorem Pooled.ask (placed : g.Placed) {s : State} {pool : Pool Task} {work : Li
       · rw [ite_eq_right (fun h => e (placed.shelves _ _ h)),h.shelves l' real']
         simp [mark,e]
     · exact h.work.append fun p _ => .library .nil
+    · intro j mem
+      rcases List.mem_append.mp mem with mem | mem
+      · exact h.real j mem
+      · cases List.mem_singleton.mp mem; exact real
 
 theorem Pooled.refers (placed : g.Placed) (ids : List Nat) : ∀ {s : State} {pool : Pool Task} {work : List Task}, Pooled g M L s pool work →
     ∀ {asked}, asked = ids.flatMap (fun id => (s.wants id).map g.place) →
@@ -571,7 +601,7 @@ theorem Pooled.offer (placed : g.Placed) {s : State} {pool : Pool Task} {work : 
   | false =>
     obtain ⟨d,p⟩ := (Bool.or_eq_false_iff).mp d
     have provided : Pooled g M L {s with provider := fun a => if a = id then some m else s.provider a} pool work := by
-      refine ⟨h.aliased,fun a on none_ => ?_,fun a m' is => ?_,h.members,h.shelves,h.work⟩
+      refine ⟨h.aliased,fun a on none_ => ?_,fun a m' is => ?_,h.members,h.shelves,h.work,h.real⟩
       · obtain ⟨m',there,taken⟩ := h.settled a on none_
         have : a ≠ id := by rintro rfl; rw [there] at p; cases p
         exact ⟨m',by simpa [this] using there,taken⟩
@@ -612,5 +642,655 @@ theorem offers {t : Table Claim} (placed : g.Placed) (spells : ∀ a < g.names, 
     · exact n
     · rw [take_append]
       simpa only [List.foldl_cons,List.append_assoc] using p
+
+/-! ## Whole steps -/
+
+theorem defines_eq (ids : List Nat) (s : State) :
+    ids.foldl State.define s = {s with defined := fun id => decide (id ∈ ids) || s.defined id} := by
+  induction ids generalizing s with
+  | nil => simp
+  | cons a ids ih =>
+    rw [List.foldl_cons,ih]
+    simp only [State.define,mark,List.mem_cons]
+    congr 1
+    funext b
+    by_cases e : b = a <;> simp [e]
+
+/-- What references change apart from the queue. -/
+theorem refers_same (ids : List Nat) (s : State) : (ids.foldl State.refer s).defined = s.defined ∧ (ids.foldl State.refer s).aliased = s.aliased ∧
+    (ids.foldl State.refer s).provider = s.provider ∧
+    ∀ id, s.defined id = false → (ids.foldl State.refer s).needed id = (decide (id ∈ ids) || s.needed id) := by
+  induction ids generalizing s with
+  | nil => simp
+  | cons a ids ih =>
+    have one : (s.refer a).defined = s.defined ∧ (s.refer a).aliased = s.aliased ∧ (s.refer a).provider = s.provider ∧
+        ∀ id, s.defined id = false → (s.refer a).needed id = (decide (id = a) || s.needed id) := by
+      unfold State.refer
+      split
+      · rename_i d
+        refine ⟨rfl,rfl,rfl,fun id no => ?_⟩
+        have : id ≠ a := by rintro rfl; rw [d] at no; cases no
+        simp [this]
+      · dsimp only
+        split
+        · exact ⟨rfl,rfl,rfl,fun _ _ => rfl⟩
+        · split <;> exact ⟨rfl,rfl,rfl,fun _ _ => rfl⟩
+    obtain ⟨a1,a2,a3,a4⟩ := ih (s.refer a)
+    obtain ⟨b1,b2,b3,b4⟩ := one
+    refine ⟨a1.trans b1,a2.trans b2,a3.trans b3,fun id no => ?_⟩
+    rw [List.foldl_cons,a4 id (by rw [b1]; exact no),b4 id no]
+    by_cases e : id = a <;> simp [e]
+
+theorem asks_same (ls : List Nat) (s : State) : (ls.foldl State.ask s).defined = s.defined ∧ (ls.foldl State.ask s).aliased = s.aliased ∧
+    (ls.foldl State.ask s).provider = s.provider ∧ (ls.foldl State.ask s).needed = s.needed := by
+  induction ls generalizing s with
+  | nil => simp
+  | cons l ls ih =>
+    obtain ⟨a,b,c,d⟩ := ih (s.ask l)
+    have : (s.ask l).defined = s.defined ∧ (s.ask l).aliased = s.aliased ∧ (s.ask l).provider = s.provider ∧ (s.ask l).needed = s.needed := by
+      unfold State.ask; split <;> simp
+    exact ⟨a.trans this.1,b.trans this.2.1,c.trans this.2.2.1,d.trans this.2.2.2⟩
+
+/-- The names that an object needs. -/
+def needsOf (o : ObjectFile) : List String := (o.symbols.filter Symbol.needs).toList.map (·.name)
+
+/-- What Bald knows of a file is what the Lean linker does with it. `libs` has the places of the libraries that files ask for. -/
+inductive Setting.Describes (g : Setting) (L : Nat → Prop) (libs : Std.HashMap String Nat) : Input → Reads → Prop
+  | object {o : ObjectFile} {r : Reads} (small : ∀ id, id ∈ r.defines ∨ id ∈ r.needs → id < g.names)
+      (defines : ∀ n, n ∈ (o.summary {}).offers.toList.map (·.name) ↔ n ∈ r.defines.map g.spell)
+      (needs : needsOf o ++ o.values "include" = r.needs.map g.spell)
+      (libraries : (o.values "defaultlib").filterMap (libs[·]?) = r.libraries.map g.shelf) (real : ∀ l ∈ r.libraries, L l) :
+      g.Describes L libs (.object o) r
+  | «import» {i : ImportFile} {r : Reads} (small : ∀ id ∈ r.defines, id < g.names)
+      (defines : ∀ n, n ∈ i.summary.offers.toList.map (·.name) ↔ n ∈ r.defines.map g.spell)
+      (needs : r.needs = []) (libraries : r.libraries = []) : g.Describes L libs (.import i) r
+
+/-- The names of COMDAT groups that lost are defined already. -/
+def Kept (t : Table Claim) : Input → Prop
+  | .object o => ∀ n ∈ (o.summary {}).offers.toList.map (·.name), n ∈ (o.summary (o.losers t)).offers.toList.map (·.name) ∨ Has t n = true
+  | _ => True
+
+theorem summary_offers (o : ObjectFile) (lost : Std.HashSet Nat) :
+    ∀ n ∈ (o.summary lost).offers.toList.map (·.name), n ∈ (o.summary {}).offers.toList.map (·.name) := by
+  intro n mem
+  simp only [ObjectFile.summary,List.mem_map,List.mem_filterMap] at mem ⊢
+  obtain ⟨x,⟨k,small,is⟩,rfl⟩ := mem
+  suffices ∃ y, o.offer {} k = some y ∧ y.name = x.name from by
+    obtain ⟨y,is',e⟩ := this
+    exact ⟨y,⟨k,small,is'⟩,e⟩
+  unfold ObjectFile.offer at is ⊢
+  cases hs : o.symbols[k]? with
+  | none => simp [hs] at is
+  | some s =>
+    simp only [hs,Option.bind_eq_bind,Option.bind_some] at is ⊢
+    split at is
+    · cases is
+    · rename_i isGlobal
+      rw [ite_eq_right isGlobal]
+      split at is <;> rename_i loc <;> (try simp only [loc])
+      · split at is <;> rename_i w <;> (try simp only [w])
+        · cases is; exact ⟨_,rfl,rfl⟩
+        · cases is
+      · cases is; exact ⟨_,rfl,rfl⟩
+      · cases is; exact ⟨_,rfl,rfl⟩
+      · cases is
+      · split at is <;> rename_i led <;> (try simp only [led])
+        · cases is; exact ⟨_,rfl,rfl⟩
+        · split at is
+          · cases is
+          · cases is; exact ⟨_,by simp,rfl⟩
+
+theorem summary_demands (o : ObjectFile) (lost : Std.HashSet Nat) :
+    (o.summary lost).demands.toList.map (·.name) = needsOf o ∧ ∀ d ∈ (o.summary lost).demands, d.pulls = true := by
+  have rows : ∀ {α β : Type} (f : α → Option β) (l : List α), (List.range l.length).filterMap (fun k => l[k]?.bind f) = l.filterMap f := by
+    intro α β f l
+    induction l with
+    | nil => rfl
+    | cons a l ih =>
+      rw [List.length_cons,List.range_succ_eq_map,List.filterMap_cons,List.filterMap_map]
+      simp only [List.getElem?_cons_zero,Option.bind_some,List.filterMap_cons,Function.comp_def,List.getElem?_cons_succ,ih]
+  constructor
+  · have := rows (fun s : Symbol => if s.needs then some s.name else none) o.symbols.toList
+    simp only [ObjectFile.summary,needsOf,Array.toList_filter,List.map_filterMap]
+    refine Eq.trans ?_ (this.trans ?_)
+    · rw [Array.length_toList]
+      refine congrArg (List.filterMap · _) (funext fun k => ?_)
+      rw [Array.getElem?_toList]
+      cases o.symbols[k]? with
+      | none => rfl
+      | some s => cases h : s.needs <;> simp [h,Option.filter]
+    · induction o.symbols.toList with
+      | nil => rfl
+      | cons s l ih => cases h : s.needs <;> simp [h,ih]
+  · intro d mem
+    simp only [ObjectFile.summary,List.mem_toArray,List.mem_filterMap,Option.map_eq_some_iff] at mem
+    obtain ⟨_,_,_,_,rfl⟩ := mem
+    rfl
+
+/-- Both at one point: the names, the pool and the files so far. -/
+structure Sim (g : Setting) (M : Member → Prop) (L : Nat → Prop) (libs : Std.HashMap String Nat) (s : State) (c : Choosing) (pool : Pool Task)
+    (work : List Task) : Prop where
+  named : Named g s c.resolved.table c.suppliers
+  pooled : Pooled g M L s pool work
+  libraries : c.libraries = libs
+
+variable {libs : Std.HashMap String Nat}
+
+/-- What the names are after a file. -/
+theorem Named.taken {s : State} {t u : Table Claim} {by_ : Suppliers} (h : Named g s t by_)
+    (spells : ∀ a < g.names, ∀ b < g.names, g.spell a = g.spell b → a = b) {r : Reads} (small : ∀ id, id ∈ r.defines ∨ id ∈ r.needs → id < g.names)
+    (exact_ : u.Exact) (has : ∀ n, Has u n = (Has t n || decide (n ∈ r.defines.map g.spell)))
+    (asks : ∀ n, Asks u n = (Asks t n || decide (n ∈ r.needs.map g.spell))) :
+    Named g (r.needs.foldl State.refer (r.defines.foldl State.define s)) u by_ := by
+  obtain ⟨a,b,c,d⟩ := refers_same r.needs (r.defines.foldl State.define s)
+  have among : ∀ (ids : List Nat), (∀ id ∈ ids, id < g.names) → ∀ id < g.names, (g.spell id ∈ ids.map g.spell ↔ id ∈ ids) := by
+    intro ids all id sm
+    rw [List.mem_map]
+    exact ⟨fun ⟨x,m,e⟩ => spells _ (all x m) _ sm e ▸ m,fun m => ⟨id,m,rfl⟩⟩
+  have defs := among r.defines fun id m => small id (.inl m)
+  have needs := among r.needs fun id m => small id (.inr m)
+  rw [defines_eq] at a b c d ⊢
+  dsimp only at a b c d
+  refine ⟨exact_,fun id sm => ?_,fun id sm no => ?_,fun id sm m is => ?_,fun id sm none_ => ?_⟩
+  · rw [has,h.has id sm]
+    simp only [State.closed,a,b,defs id sm]
+    cases s.defined id <;> cases s.aliased id <;> simp
+  · simp only [State.closed,a,b,Bool.or_eq_false_iff] at no
+    rw [asks,d id (by simpa using no.1),h.asks id sm (by simp [State.closed,no.1.2,no.2])]
+    simp only [needs id sm]
+    exact Bool.or_comm ..
+  · rw [c] at is; exact h.offered id sm m is
+  · rw [c] at none_
+    rcases h.open_ id sm none_ with yes | no
+    · exact .inl (by rw [a]; simp [yes])
+    · exact .inr no
+
+/-- **A file is loaded.** -/
+theorem Sim.load (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names, g.spell a = g.spell b → a = b) {s : State} {c d : Choosing}
+    {pool : Pool Task} {work : List Task} (h : Sim g M L libs s c pool work) {x : Input} {r : Reads} (is : g.Describes L libs x r)
+    (kept : Kept c.resolved.table x) {asked : List Nat} (ok : c.load x = .ok (d,asked)) :
+    Sim g M L libs (s.take r) d (pool.take asked).1 (work ++ (pool.take asked).2) := by
+  obtain ⟨res,loads,ok⟩ := bind_ok.mp ok
+  have defined : Pooled g M L (r.defines.foldl State.define s) pool work := by
+    rw [defines_eq]; exact ⟨h.pooled.aliased,h.pooled.settled,h.pooled.offered,h.pooled.members,h.pooled.shelves,h.pooled.work,h.pooled.real⟩
+  -- What the names ask for, once the table has the file.
+  have finish : ∀ {u : Table Claim}, (Named g (r.needs.foldl State.refer (r.defines.foldl State.define s)) u c.suppliers) →
+      (∀ id ∈ r.needs, id < g.names) → (∀ l ∈ r.libraries, L l) →
+      Named g (s.take r) u c.suppliers ∧ Pooled g M L (s.take r)
+        (pool.take ((r.needs.map g.spell).flatMap (u.supplier c.suppliers) ++ r.libraries.map g.shelf)).1
+        (work ++ (pool.take ((r.needs.map g.spell).flatMap (u.supplier c.suppliers) ++ r.libraries.map g.shelf)).2) := by
+    intro u named small real
+    obtain ⟨a,b,p,n⟩ := refers_same r.needs (r.defines.foldl State.define s)
+    have wants : (r.needs.map g.spell).flatMap (u.supplier c.suppliers) =
+        r.needs.flatMap fun id => ((r.defines.foldl State.define s).wants id).map g.place := by
+      rw [List.flatMap_map]
+      rw [List.flatMap_def,List.flatMap_def]
+      refine congrArg _ (List.map_congr_left fun id m => ?_)
+      rw [named.supplier (small id m) fun no => by
+        rw [n id (by simp only [State.closed,Bool.or_eq_false_iff] at no; rw [← a]; exact no.1)]; simp [m]]
+      simp only [State.wants,State.closed,a,b,p]
+      congr
+    have one := defined.refers placed r.needs wants
+    have two := one.asks placed r.libraries real
+    refine ⟨?_,?_⟩
+    · obtain ⟨a',b',p',n'⟩ := asks_same r.libraries (r.needs.foldl State.refer (r.defines.foldl State.define s))
+      unfold State.take
+      exact ⟨named.exact_,fun id sm => by simp only [State.closed,a',b']; exact named.has id sm,
+        fun id sm no => by rw [n']; exact named.asks id sm (by simpa only [State.closed,a',b'] using no),
+        fun id sm m is => named.offered id sm m (by rw [← p']; exact is),
+        fun id sm none_ => by rw [a']; exact named.open_ id sm (by rw [← p']; exact none_)⟩
+    · rw [take_append]
+      simpa only [State.take,List.append_assoc] using two
+  cases is with
+  | @«import» i _ small defines needs libraries =>
+    obtain ⟨u,add,loads⟩ := bind_ok.mp loads
+    cases loads
+    cases ok
+    obtain ⟨e,has,asks⟩ := add_names (fun d m => by simp [ImportFile.summary] at m) h.named.exact_ add
+    have named := h.named.taken spells (r := r) (u := u) (fun id m => m.elim (small id) (by simp [needs])) e
+      (fun n => by rw [has]; simp only [defines n]) (fun n => by rw [asks]; simp [needs,ImportFile.summary])
+    have := finish named (by simp [needs]) (by simp [libraries])
+    exact ⟨this.1,by simpa [needs,libraries] using this.2,h.libraries⟩
+  | @object o _ small defines needs libraries real =>
+    obtain ⟨u,add,asks⟩ := bind_ok.mp loads
+    obtain ⟨v,need,asks⟩ := bind_ok.mp asks
+    cases asks
+    cases ok
+    obtain ⟨names,pull⟩ := summary_demands o (o.losers c.resolved.table)
+    obtain ⟨e,has,asks⟩ := add_names pull h.named.exact_ add
+    obtain ⟨e',_,has',asks'⟩ := need_names (by simp) e need
+    have named := h.named.taken spells (r := r) (u := v) small e' (fun n => by
+        rw [has',has]
+        have : n ∈ (o.summary (o.losers c.resolved.table)).offers.toList.map (·.name) → n ∈ r.defines.map g.spell :=
+          fun m => (defines n).mp (summary_offers o _ n m)
+        have back := fun m => kept n ((defines n).mpr m)
+        cases t : Has c.resolved.table n with
+        | true => simp
+        | false =>
+          simp only [Bool.false_or,decide_eq_decide]
+          exact ⟨this,fun m => (back m).resolve_right (by simp [t])⟩)
+      (fun n => by
+        rw [asks',asks,names,← needs]
+        simp only [List.map_map,Function.comp_def,List.map_id',List.mem_append,Bool.or_assoc,← Bool.decide_or])
+    have := finish named (fun id m => small id (.inr m)) real
+    refine ⟨this.1,?_,h.libraries⟩
+    rw [← needs,← libraries,List.flatMap_append] at this
+    rw [h.libraries]
+    exact this.2
+
+/-- **A library is read.** -/
+theorem Sim.offer (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names, g.spell a = g.spell b → a = b) {s : State} {c d : Choosing}
+    {pool : Pool Task} {work : List Task} (h : Sim g M L libs s c pool work) {rows : List (Nat × Member)} (real : ∀ x ∈ rows, x.1 < g.names ∧ M x.2)
+    {asked : List Nat} (ok : c.step (.offer (rows.map fun x => (g.spell x.1,g.place x.2))) = .ok (d,asked)) :
+    Sim g M L libs (rows.foldl State.offer s) d (pool.take asked).1 (work ++ (pool.take asked).2) := by
+  simp only [Choosing.step,offer_eq] at ok
+  cases ok
+  obtain ⟨asked,eq,named,pooled⟩ := offers placed spells rows real [] h.named h.pooled
+  rw [eq,List.append_nil,List.reverse_reverse]
+  exact ⟨named,pooled,h.libraries⟩
+
+/-! ## COMDAT groups that lost -/
+
+/-- What each round of a loop keeps holds at the end. -/
+theorem loop_keeps {β : Type} {P : β → Prop} {f : Nat → β → Id (ForInStep β)} : ∀ {ns : List Nat} {b : β},
+    (∀ n ∈ ns, ∀ b, P b → ∃ b', f n b = pure (.yield b') ∧ P b') → P b → P (forIn ns b f : Id β).run := by
+  intro ns
+  induction ns with
+  | nil => intro b _ good; exact good
+  | cons a ns ih =>
+    intro b each good
+    obtain ⟨b',is,good'⟩ := each a List.mem_cons_self b good
+    rw [List.forIn_cons,is]
+    exact ih (fun n m => each n (List.mem_cons_of_mem _ m)) good'
+
+/-- What `losers` says of a section. -/
+theorem losers_mem {o : ObjectFile} {t : Table Claim} {n : Nat} (h : (o.losers t).contains n = true) :
+    n < o.sections.size ∧ ∃ c k, o.sections[n]!.comdat = some c ∧ c.leader = some k ∧ (o.symbols[k]!).isGlobal = true ∧
+      ((t.find? (o.symbols[k]!).name).bind (·.chosen)).any (fun d => d.claim matches .comdat ..) = true := by
+  let P : Std.HashSet Nat → Prop := fun out => ∀ n, out.contains n = true → n < o.sections.size ∧ ∃ c k, o.sections[n]!.comdat = some c ∧
+    c.leader = some k ∧ (o.symbols[k]!).isGlobal = true ∧
+      ((t.find? (o.symbols[k]!).name).bind (·.chosen)).any (fun d => d.claim matches .comdat ..) = true
+  suffices P (o.losers t) from this n h
+  unfold ObjectFile.losers
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size,Nat.sub_zero,Nat.add_sub_cancel,Nat.div_one]
+  refine loop_keeps (P := P) (fun a mem out good => ?_) (fun n m => by simp at m)
+  have small : a < o.sections.size := by simpa using mem
+  cases hc : o.sections[a]!.comdat with
+  | none => exact ⟨out,rfl,good⟩
+  | some c =>
+    cases hk : c.leader with
+    | none => exact ⟨out,by simp [hk],good⟩
+    | some k =>
+      simp only [hk]
+      split
+      · rename_i yes
+        simp only [Bool.and_eq_true] at yes
+        refine ⟨_,rfl,fun n m => ?_⟩
+        rw [Std.HashSet.contains_insert,Bool.or_eq_true,beq_iff_eq] at m
+        rcases m with rfl | m
+        · exact ⟨small,c,k,hc,hk,yes.1.1,yes.2⟩
+        · exact good n m
+      · exact ⟨out,rfl,good⟩
+
+/-- Joining two claims gives one of them. -/
+theorem join_either (rule : WeakRule) (n : String) (old new : Claim) {b : Bool} {c : Claim} (h : Claim.join rule n old new = .ok (b,c)) :
+    c = if b then new else old := by
+  unfold Claim.join at h
+  dsimp only at h
+  split at h
+  · obtain ⟨r,_,h⟩ := bind_ok.mp h
+    cases h; rfl
+  all_goals
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; rfl)
+      | (cases h; split <;> simp_all <;> (exfalso; omega))
+
+theorem lax_either (rule : WeakRule) (n : String) (old new : Claim) {b : Bool} {c : Claim} (h : Claim.lax rule n old new = .ok (b,c)) :
+    c = if b then new else old := by
+  unfold Claim.lax at h
+  split at h
+  · rename_i eq; cases h; exact join_either rule n old new eq
+  · cases h; rfl
+
+/-- The symbol leads a COMDAT group and has this name. -/
+def Leads (o : ObjectFile) (k : Nat) (n : String) : Prop := ∃ s, o.symbols[k]? = some s ∧ s.name = n ∧ (o.leads k).isSome = true
+
+/-- A name that a group defines comes from the leader of one, in the file that the table says. -/
+def Led (files : Array Loaded) (n : String) (g : Global Claim) : Prop := ∀ ch, g.chosen = some ch → (ch.claim matches .comdat ..) = true →
+  ∃ o, files[ch.file]? = some (.object o) ∧ Leads o ch.symbol n
+
+theorem puts_keep {δ α : Type} {name : α → String} {f : α → Global δ → Result (Global δ)} {Good : String → Global δ → Prop}
+    (named : ∀ a g g', f a g = .ok g' → g'.name = g.name) (new : ∀ n, Good n {name := n}) {xs : List α}
+    (each : ∀ a ∈ xs, ∀ g g', Good (name a) g → f a g = .ok g' → Good (name a) g') {t u : Table δ} (exact : t.Exact)
+    (good : ∀ n g, t.find? n = some g → Good n g) (ok : xs.foldlM (fun t a => t.put (name a) (f a)) t = .ok u) :
+    u.Exact ∧ ∀ n g, u.find? n = some g → Good n g := by
+  induction xs generalizing t with
+  | nil => cases ok; exact ⟨exact,good⟩
+  | cons a xs ih =>
+    obtain ⟨v,one,ok⟩ := bind_ok.mp (by simpa only [List.foldlM_cons] using ok)
+    obtain ⟨ev,_,g',hf,look⟩ := Table.put_exact exact (named a) one
+    refine ih (fun b m => each b (List.mem_cons_of_mem _ m)) ev (fun n g is => ?_) ok
+    rw [look] at is
+    split at is
+    · rename_i e
+      cases is; subst e
+      refine each a List.mem_cons_self _ _ ?_ hf
+      cases h : t.find? (name a) with
+      | none => exact new _
+      | some g => exact good _ _ h
+    · exact good n g is
+
+/-- The claim of a group's leader is all that says `comdat`. -/
+theorem offer_leads {o : ObjectFile} {lost : Std.HashSet Nat} {k : Nat} {x : Offer Claim} (h : o.offer lost k = some x)
+    (is : (x.claim matches .comdat ..) = true) : x.symbol = k ∧ Leads o k x.name := by
+  unfold ObjectFile.offer at h
+  cases hs : o.symbols[k]? with
+  | none => simp [hs] at h
+  | some s =>
+    simp only [hs,Option.bind_eq_bind,Option.bind_some] at h
+    split at h
+    · cases h
+    split at h
+    · split at h <;> cases h; cases is
+    · cases h; cases is
+    · cases h; cases is
+    · cases h
+    · split at h
+      · rename_i led
+        cases h
+        exact ⟨rfl,s,hs,rfl,by rw [led]; rfl⟩
+      · split at h <;> cases h; cases is
+
+theorem offer_name {o : ObjectFile} {lost : Std.HashSet Nat} {k : Nat} {x : Offer Claim} (h : o.offer lost k = some x) :
+    ∃ s, o.symbols[k]? = some s ∧ x.name = s.name ∧ s.isGlobal = true := by
+  unfold ObjectFile.offer at h
+  cases hs : o.symbols[k]? with
+  | none => simp [hs] at h
+  | some s =>
+    simp only [hs,Option.bind_eq_bind,Option.bind_some] at h
+    refine ⟨s,rfl,?_⟩
+    split at h
+    · cases h
+    · rename_i isGlobal
+      refine ⟨?_,by simpa using isGlobal⟩
+      repeat' split at h
+      all_goals first | (cases h; done) | (cases h; rfl)
+
+/-- Only a symbol in a group that lost offers less. -/
+theorem offer_lost {o : ObjectFile} {lost : Std.HashSet Nat} {k : Nat} {x : Offer Claim} (h : o.offer {} k = some x)
+    (none_ : o.offer lost k = none) : ∃ s n, o.symbols[k]? = some s ∧ s.location = .inside n ∧ lost.contains n = true := by
+  unfold ObjectFile.offer at h none_
+  cases hs : o.symbols[k]? with
+  | none => simp [hs] at h
+  | some s =>
+    simp only [hs,Option.bind_eq_bind,Option.bind_some] at h none_
+    split at h
+    · cases h
+    · rename_i isGlobal
+      rw [ite_eq_right isGlobal] at none_
+      cases loc : s.location with
+      | undefined => simp only [loc] at h none_; rw [none_] at h; cases h
+      | absolute => simp only [loc] at none_; cases none_
+      | common => simp only [loc] at none_; cases none_
+      | debug => simp only [loc] at h; cases h
+      | inside n =>
+        refine ⟨s,n,rfl,loc,?_⟩
+        simp only [loc] at none_
+        split at none_
+        · cases none_
+        · split at none_
+          · assumption
+          · cases none_
+
+/-- **Files agree about the COMDAT groups that they share:** a name in a group of one file is defined in each file that has a group with the
+same leader. -/
+def Agree (a b : ObjectFile) : Prop := ∀ (n : Nat) (c : Comdat) (k k' : Nat), a.sections[n]? = some (a.sections[n]!) → a.sections[n]!.comdat = some c →
+  c.leader = some k → Leads b k' (a.symbols[k]!).name →
+    ∀ (j : Nat) (s : Symbol), a.symbols[j]? = some s → s.isGlobal = true → s.location = .inside n → s.name ∈ (b.summary {}).offers.toList.map (·.name)
+
+/-- Names of groups that lost have a definition, if the files agree and what they define is in the table. -/
+theorem kept_of {files : Array Loaded} {t : Table Claim} {o : ObjectFile} (led : ∀ n g, t.find? n = some g → Led files n g)
+    (agree : ∀ b, .object b ∈ files → Agree o b)
+    (has : ∀ b, .object b ∈ files → ∀ n ∈ (b.summary {}).offers.toList.map (·.name), Has t n = true) : Kept t (.object o) := by
+  intro n mem
+  simp only [ObjectFile.summary,List.mem_map,List.mem_filterMap] at mem ⊢
+  obtain ⟨x,⟨k,small,is⟩,rfl⟩ := mem
+  obtain ⟨s,hs,name,isGlobal⟩ := offer_name is
+  cases there : o.offer (o.losers t) k with
+  | some y =>
+    obtain ⟨s',hs',name',_⟩ := offer_name there
+    cases hs.symm.trans hs'
+    exact .inl ⟨y,⟨k,small,there⟩,name'.trans name.symm⟩
+  | none =>
+    obtain ⟨s',a,hs',loc,lost⟩ := offer_lost is there
+    cases hs.symm.trans hs'
+    obtain ⟨lt,c,k',hc,hk,_,chosen⟩ := losers_mem lost
+    obtain ⟨ch,hch,claims⟩ := (Option.any_eq_true ..).mp chosen
+    obtain ⟨g,hg,hch⟩ := Option.bind_eq_some_iff.mp hch
+    obtain ⟨b,file,leads⟩ := led _ g hg ch hch claims
+    have mem := Array.mem_of_getElem? file
+    exact .inr (has b mem _ (name ▸ agree b mem a c k' ch.symbol (by rw [getElem!_pos o.sections a lt]; exact Array.getElem?_eq_getElem lt)
+      hc hk leads k s hs isGlobal loc))
+
+/-- A file that is let into the table keeps this. -/
+theorem led_add {rule : Bool × WeakRule} {files : Array Loaded} {t u : Table Claim} {s : Summary Claim} {f : Loaded}
+    (led : ∀ n g, t.find? n = some g → Led files n g) (size : t.files.size = files.size) (exact : t.Exact)
+    (own : ∀ x ∈ s.offers, (x.claim matches .comdat ..) = true → ∃ o, f = .object o ∧ Leads o x.symbol x.name)
+    (ok : t.add (if rule.1 then Claim.lax rule.2 else Claim.join rule.2) s = .ok u) :
+    ∀ n g, u.find? n = some g → Led (files.push f) n g := by
+  obtain ⟨v,one,two⟩ := bind_ok.mp ok
+  have here : (files.push f)[t.files.size]? = some f := by rw [size]; exact Array.getElem?_push_size
+  have before : ∀ n g, t.find? n = some g → Led (files.push f) n g := fun n g is ch hch claims => by
+    obtain ⟨o,file,leads⟩ := led n g is ch hch claims
+    exact ⟨o,by rw [Array.getElem?_push_lt (Array.getElem?_eq_some_iff.mp file).1]; simpa using (Array.getElem?_eq_some_iff.mp file).2,leads⟩
+  have either : ∀ {n old new b c}, (if rule.1 then Claim.lax rule.2 else Claim.join rule.2) n old new = .ok (b,c) → c = if b then new else old := by
+    intro n old new b c h
+    split at h
+    · exact lax_either _ _ _ _ h
+    · exact join_either _ _ _ _ h
+  obtain ⟨ev,good⟩ := puts_keep (Good := Led (files.push f)) (fun x g g' h => by
+      unfold Table.define at h
+      split at h
+      · cases h; rfl
+      · split at h <;> cases h; rfl) (fun n ch h => by cases h) (fun x mem g g' good h => by
+      intro ch hch claims
+      have mine : (x.claim matches .comdat ..) = true → ∃ o, (files.push f)[t.files.size]? = some (.object o) ∧ Leads o x.symbol x.name := fun is => by
+        obtain ⟨o,rfl,leads⟩ := own x (by simpa using mem) is
+        exact ⟨o,here,leads⟩
+      unfold Table.define at h
+      split at h
+      · cases h; cases hch; exact mine claims
+      · rename_i c hc
+        split at h
+        · cases h
+        · rename_i replace claim joined
+          cases h
+          cases either joined
+          cases replace with
+          | true => cases hch; exact mine claims
+          | false => cases hch; exact good c hc claims) (t := {t with files := t.files.push s.path}) exact before one
+  exact (puts_keep (Good := Led (files.push f)) (fun x g g' h => by cases h; rfl) (fun n ch h => by cases h)
+    (fun x _ g g' good h => by cases h; exact good) ev good two).2
+
+/-! ## The whole queue -/
+
+/-- The file that a piece of work loads. -/
+def Setting.input (g : Setting) : Job → Option Input
+  | .file i => some (g.file i)
+  | .member m => some (g.member m)
+  | .library _ => none
+
+def asLoaded : Input → Option Loaded
+  | .object o => some (.object o)
+  | .import i => some (.import i)
+  | _ => none
+
+/-- The files that `jobs` loaded. -/
+def Setting.loads (g : Setting) (jobs : List Job) : List Loaded := jobs.filterMap fun j => (g.input j).bind asLoaded
+
+/-- The files so far. -/
+structure Filed (P : ObjectFile → Prop) (r : Resolved) : Prop where
+  size : r.table.files.size = r.files.size
+  led : ∀ n g, r.table.find? n = some g → Led r.files n g
+  has : ∀ b, .object b ∈ r.files → ∀ n ∈ (b.summary {}).offers.toList.map (·.name), Has r.table n = true
+  among : ∀ b, .object b ∈ r.files → P b
+
+variable {P : ObjectFile → Prop}
+
+theorem Filed.ask {r t : Resolved} {names : List String} (h : Filed P r) (exact : r.table.Exact) (ok : r.ask names = .ok t) :
+    Filed P t ∧ t.files = r.files ∧ t.table.Exact := by
+  obtain ⟨v,need,ok⟩ := bind_ok.mp ok
+  cases ok
+  obtain ⟨e,files,has,_⟩ := need_names (by simp) exact need
+  refine ⟨⟨by simp only [files]; exact h.size,?_,fun b m n mem => by rw [has]; exact h.has b m n mem,h.among⟩,rfl,e⟩
+  exact (puts_keep (Good := Led r.files) (fun x g g' h => by cases h; rfl) (fun n ch h => by cases h)
+    (fun x _ g g' good h => by cases h; exact good) exact h.led need).2
+
+theorem Filed.load {r t : Resolved} {x : Input} (h : Filed P r) (exact : r.table.Exact) (own : ∀ o, x = .object o → P o)
+    (kept : Kept r.table x) (ok : r.load x = .ok t) : ∃ f, asLoaded x = some f ∧ t.files = r.files.push f ∧ Filed P t := by
+  have rule : r.join = if (r.lax,r.weaks).1 then Claim.lax (r.lax,r.weaks).2 else Claim.join (r.lax,r.weaks).2 := rfl
+  cases x with
+  | other | archive => cases ok
+  | «import» i =>
+    obtain ⟨u,add,ok⟩ := bind_ok.mp ok
+    cases ok
+    have led := led_add (f := .import i) h.led h.size exact (fun x mem is => by
+      simp only [ImportFile.summary] at mem
+      split at mem <;> simp at mem
+      · subst mem; cases is
+      · rcases mem with rfl | rfl <;> cases is) (rule ▸ add)
+    obtain ⟨_,has,_⟩ := add_names (fun d m => by simp [ImportFile.summary] at m) exact add
+    refine ⟨_,rfl,rfl,⟨?_,led,fun b m n mem => ?_,fun b m => ?_⟩⟩
+    · rw [Array.size_push,← h.size]; exact add_files (fun d m => by simp [ImportFile.summary] at m) exact add
+    · rw [has,h.has b (by simpa using m) n mem]; rfl
+    · exact h.among b (by simpa using m)
+  | object o =>
+    obtain ⟨u,add,ok⟩ := bind_ok.mp ok
+    have led := led_add (f := .object o) h.led h.size exact (fun x mem is => by
+      simp only [ObjectFile.summary,List.mem_toArray,List.mem_filterMap] at mem
+      obtain ⟨k,_,mem⟩ := mem
+      obtain ⟨rfl,leads⟩ := offer_leads mem is
+      exact ⟨o,rfl,leads⟩) (rule ▸ add)
+    obtain ⟨e,has,_⟩ := add_names (summary_demands o _).2 exact add
+    have filed : Filed P {r with table := u, files := r.files.push (.object o)} := by
+      refine ⟨?_,led,fun b m n mem => ?_,fun b m => ?_⟩
+      · simp only [Array.size_push,← h.size]; exact add_files (summary_demands o _).2 exact add
+      · rw [has]
+        rcases Array.mem_push.mp m with m | m
+        · rw [h.has b m n mem]; rfl
+        · cases m
+          rcases kept n mem with m | m <;> simp [m]
+      · rcases Array.mem_push.mp m with m | m
+        · exact h.among b m
+        · cases m; exact own _ rfl
+    obtain ⟨f,same,_⟩ := filed.ask e ok
+    exact ⟨_,rfl,same,f⟩
+
+theorem fold_loaded {α : Type} {f : State → α → State} (one : ∀ s a, (f s a).loaded = s.loaded) (l : List α) (s : State) :
+    (l.foldl f s).loaded = s.loaded := by
+  induction l generalizing s with
+  | nil => rfl
+  | cons a l ih => exact (ih _).trans (one s a)
+
+theorem take_loaded (s : State) (r : Reads) : (s.take r).loaded = s.loaded := by
+  unfold State.take
+  rw [fold_loaded (fun s l => by unfold State.ask; split <;> rfl),fold_loaded (fun s id => by
+    unfold State.refer
+    split
+    · rfl
+    · dsimp only
+      split
+      · rfl
+      · split <;> rfl),fold_loaded (f := State.define) (fun _ _ => rfl)]
+
+theorem offers_loaded (rows : List (Nat × Member)) (s : State) : (rows.foldl State.offer s).loaded = s.loaded :=
+  fold_loaded (fun s x => by
+    unfold State.offer
+    split
+    · rfl
+    · dsimp only
+      split <;> rfl) rows s
+
+/-- **Bald and the Lean linker load the same files in the same order,** from any point at which they agree. -/
+theorem drains_same (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names, g.spell a = g.spell b → a = b)
+    (files : ∀ i, g.Describes L libs (g.file i) (g.w.file i)) (members : ∀ m, M m → g.Describes L libs (g.member m) (g.w.member m))
+    (index : ∀ l, L l → g.rows l = (g.w.index l).map (fun x => (g.spell x.1,g.place x.2)) ∧ ∀ x ∈ g.w.index l, x.1 < g.names ∧ M x.2)
+    (inputs : ∀ j o, g.input j = some (.object o) → P o) (agree : ∀ a b, P a → P b → Agree a b)
+    {s t : State} (run : State.Drains g.w s t) :
+    ∀ {c : Choosing} {pool : Pool Task} {work : List Task} {r : Choosing × Pool Task} {base : List Loaded}, Sim g M L libs s c pool work →
+      Filed P c.resolved → c.resolved.files.toList = base ++ g.loads s.loaded →
+      Runs c pool work r → Sim g M L libs t r.1 r.2 [] ∧ Filed P r.1.resolved ∧ r.1.resolved.files.toList = base ++ g.loads t.loaded := by
+  -- One file, from either place.
+  have file : ∀ {s : State} {js : List Job} {j : Job} {x : Input} {rd : Reads} {c d : Choosing} {pool : Pool Task} {work : List Task} {base : List Loaded}
+      {asked : List Nat}, g.input j = some x → g.Describes L libs x rd → Sim g M L libs s c pool work → Filed P c.resolved →
+      c.resolved.files.toList = base ++ g.loads js → c.load x = .ok (d,asked) →
+      Sim g M L libs (s.take rd) d (pool.take asked).1 (work ++ (pool.take asked).2) ∧ Filed P d.resolved ∧
+        d.resolved.files.toList = base ++ g.loads (js ++ [j]) := by
+    intro s js j x rd c d pool work base asked is describes sim filed same ok
+    have own : ∀ o, x = .object o → P o := fun o e => inputs j o (e ▸ is)
+    have kept : Kept c.resolved.table x := by
+      cases x with
+      | object o => exact kept_of filed.led (fun b m => agree o b (own o rfl) (filed.among b m)) filed.has
+      | _ => trivial
+    have sim' := sim.load placed spells describes kept ok
+    obtain ⟨r,loads,rest⟩ := bind_ok.mp ok
+    obtain ⟨f,as_,files,filed'⟩ := filed.load sim.named.exact_ own kept loads
+    have : d.resolved = r := by
+      clear loads files filed' sim' kept own describes is
+      cases x <;> cases rest <;> rfl
+    subst this
+    refine ⟨sim',filed',?_⟩
+    rw [files,Array.toList_push,same]
+    simp [Setting.loads,is,as_]
+  induction run with
+  | done empty =>
+    intro c pool work r base sim filed same run
+    have work_ := sim.pooled.work
+    rw [empty] at work_
+    cases work_
+    cases Runs.done run
+    exact ⟨sim,filed,same⟩
+  | @next s t j js front rest ih =>
+    intro c pool work r base sim filed same run
+    have work_ := sim.pooled.work
+    have real := sim.pooled.real
+    rw [front] at work_ real
+    have ahead : ∀ j ∈ js, Real M L j := fun j m => real j (List.mem_cons_of_mem _ m)
+    have named : ∀ (l : List Job) (p : Member → Bool), Named g {s with queue := js, loaded := l, pulled := p} c.resolved.table c.suppliers :=
+      fun l p => ⟨sim.named.exact_,sim.named.has,sim.named.asks,sim.named.offered,sim.named.open_⟩
+    -- The state without its first piece of work.
+    have less : ∀ (l : List Job) (p : Member → Bool) (es : List Task), (∀ m, p m = true ∨ .member m ∈ js ↔ s.takes m) → Matches g p js es →
+        Sim g M L libs {s with queue := js, loaded := l, pulled := p} c pool es := by
+      intro l p es takes matches_
+      refine ⟨named l p,⟨sim.pooled.aliased,fun id on none_ => ?_,sim.pooled.offered,fun m real => ?_,sim.pooled.shelves,matches_,ahead⟩,sim.libraries⟩
+      · obtain ⟨m,is,taken⟩ := sim.pooled.settled id on none_
+        exact ⟨m,is,(takes m).mpr taken⟩
+      · have := sim.pooled.members m real
+        simpa only [State.takes,takes] using this
+    cases work_ with
+    | @file _ i _ es rest_ =>
+      obtain ⟨d,asked,one,run⟩ := Runs.step run
+      obtain ⟨sim',filed',same'⟩ := file (j := .file i) rfl (files i)
+        (less (s.loaded ++ [.file i]) s.pulled es (fun m => by simp [State.takes,front]) rest_) filed same one
+      exact ih sim' filed' (by rw [same']; simp only [State.step,take_loaded]) run
+    | @library _ l _ es rest_ =>
+      obtain ⟨d,asked,one,run⟩ := Runs.step run
+      obtain ⟨rows,all⟩ := index l (real _ List.mem_cons_self)
+      rw [rows] at one
+      have sim' := (less s.loaded s.pulled es (fun m => by simp [State.takes,front]) rest_).offer placed spells all one
+      cases one
+      exact ih sim' filed (by simp only [State.step,offers_loaded]; exact same) run
+    | @fresh _ m _ es new rest_ =>
+      obtain ⟨d,asked,one,run⟩ := Runs.step run
+      obtain ⟨sim',filed',same'⟩ := file (j := .member m) rfl (members m (real _ List.mem_cons_self))
+        (less (s.loaded ++ [.member m]) (mark s.pulled m) es (fun m' => by simp [State.takes,front]; grind) rest_) filed same one
+      refine ih ?_ filed' (by rw [same']; simp [State.step,new,take_loaded]) run
+      simpa [State.step,new] using sim'
+    | @again _ m _ _ old rest_ =>
+      refine ih ?_ filed ?_ run
+      · simpa [State.step,old] using less s.loaded s.pulled work (fun m' => by simp [State.takes,front]; grind) rest_
+      · simpa [State.step,old] using same
 
 end PeQueue
