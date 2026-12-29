@@ -234,7 +234,7 @@ def check(bald, arch, tools, env, work):
         optimize(driver, "/USEPROFILE:AGGRESSIVE", "reuse")
 
 
-def incremental(bald, tools, env, work):
+def incremental(bald, tools, env, work, debug=False):
     """Check the compiler's work counters on a real edit, independent of link time."""
     work.mkdir()
     runtime = work.parent / "pgort140.dll"
@@ -252,9 +252,12 @@ def incremental(bald, tools, env, work):
             raise RuntimeError(f"{args} exited {result.returncode}: {log!r}")
         return log
 
+    if debug:
+        driver.extend(["/debug", "/opt:ref"])
+
     def compile_part(name, body):
         (work / name).write_text(body, encoding="ascii")
-        run(tools / "cl.exe", "/nologo", "/O2", "/GL", "/c", name)
+        run(tools / "cl.exe", "/nologo", "/O2", "/GL", "/c", *(["/Z7"] if debug else []), name)
 
     def edit(delta):
         compile_part("add.c", f"__declspec(noinline) int add(int x) {{ return x + {delta}; }}")
@@ -278,6 +281,8 @@ def incremental(bald, tools, env, work):
         image.unlink(missing_ok=True)
         log = run(*driver, "/ltcg:incremental", mode, "/time")
         run(image, expected=expected)
+        if debug and not (work / "edit.pdb").is_file():
+            raise RuntimeError("missing incremental debug PDB")
         reused = b"Bald reused the unchanged MSVC LTCG object" in log
         match = re.search(rb"(\d+) of (\d+) functions [^\n]*were compiled", log)
         if not reused and b"profiled functions" not in log:
@@ -309,6 +314,8 @@ def incremental(bald, tools, env, work):
 def debug_reuse(bald, tools, env, work):
     """Require a new PDB and a working image without a second codegen."""
     work.mkdir()
+    if (work.parent / "pgort140.dll").exists():
+        shutil.copy(work.parent / "pgort140.dll", work)
     env = dict(env, BALD_INTERNAL_USER_CACHE=str(work / "cache"))
     env.pop("BALD_CACHE", None)
     image, pdb = work / "debug.exe", work / "debug.pdb"
@@ -397,6 +404,14 @@ def lazy_reuse(bald, tools, env, work):
     log = run(*driver, "--cache=0")
     if b"pe-c2-index-worker:" not in log or b"pe-c2-replay:" in log:
         raise RuntimeError(f"expected cache opt-out: {log!r}")
+    driver[3] = "/ltcg"
+    build(42, False, False)
+    build(42, False, True)
+    (work / "chosen.ltcg").unlink()
+    build(42, False, False)
+    compile_unit("part.c", "int step(void) {return 43;}")
+    build(43, True, False)
+    build(43, False, True)
     print("Verified lazy worker counts, cache path, corruption and edits", flush=True)
 
 
@@ -411,10 +426,11 @@ def main():
                 shutil.copy(root / "bin" / "Hostx86" / arch / "pgort140.dll", directory)
             check(bald, arch, tools, env, Path(directory))
             incremental(bald, tools, env, Path(directory) / "incremental")
-            if arch != "x86" and root.name.startswith("14.44."):
+            if root.name.startswith("14.44."):
                 lazy_reuse(bald, tools, env, Path(directory) / "lazy")
-            if arch == "x64" and root.name.startswith("14.44."):
                 debug_reuse(bald, tools, env, Path(directory) / "debug")
+                if arch == "x64":
+                    incremental(bald, tools, env, Path(directory) / "debug-edit", debug=True)
 
 
 if __name__ == "__main__":

@@ -196,7 +196,7 @@ pub fn generate(
         );
         anyhow::bail!("MSVC LTCG failed ({}): {detail}", result.status);
     }
-    if helper.is_none() && !result.stdout.is_empty() {
+    if manifest.starts_with(b"BC26") && !result.stdout.is_empty() {
         // Match the in-process backend's incremental compilation report.
         use std::io::Write as _;
         std::io::stdout().lock().write_all(&result.stdout)?;

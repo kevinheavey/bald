@@ -18,6 +18,16 @@ PACKAGES = (
     "Premium.Tools.HostX64.TargetX64.base",
 )
 TOOLSETS = {
+    "arm64-14.42": ("14.42.34433", "14.42.17.12", (
+        ("6981b64e-b0fe-475e-960d-8b3b527821e0", "6b9fba7ada547c1295ca6fb7365d5a0c8719eeff80247719c45802453de13a26"),
+        ("6981b64e-b0fe-475e-960d-8b3b527821e0", "f601a163a24c1bdeba32079f765d65e2673bb37a4429ac5e7f34fd022b1c3e77"),
+        ("37694473-cd9c-4a6e-8d7b-b64a465600db", "c7bdaa24b7a45494fd6a9507e8aabd5b489deed1edd7125203e466db13f03a5e"),
+    )),
+    "arm64-14.43": ("14.43.34808", "14.43.17.13", (
+        ("6bc1a084-a9f2-40bc-b544-ba6edf825c1a", "bfa0908c0bd79e0228eec7e297ad9054655cd6b04c9b2349bc041849b32d6532"),
+        ("6bc1a084-a9f2-40bc-b544-ba6edf825c1a", "d70116fc485865a009c5c70bb547c898c89b124b0ae5f69013563aeb2265b7b0"),
+        ("a83e9581-0ba5-47ea-8868-dcbf39b074c5", "af8006cd82672ddecf09dda834b2bf3ff76f45576b2dedc41bf5425084e6933b"),
+    )),
     "14.35": ("14.35.32215", "14.35.17.5", (
         ("90116cfe-2a21-46fe-bf66-459e56aefe3a", "e7eaebb1457b214c99686c7679767c65031ba86853b01eab99bf3e7a9765b3aa"),
         ("90116cfe-2a21-46fe-bf66-459e56aefe3a", "b96f3d1432da33a840a25ab43a91fe1990ce6a6c0208380512c8c34b66ac3310"),
@@ -59,17 +69,19 @@ def _fetch_package(version, package, release, digest):
 
 def stage(destination, toolset="14.44"):
     directory, version, packages = TOOLSETS[toolset]
-    prefix = f"Contents/VC/Tools/MSVC/{directory}/bin/Hostx64/x64/"
+    target = "arm64" if toolset.startswith("arm64-") else "x64"
+    packages_by_name = [name.replace("TargetX64", "TargetARM64") for name in PACKAGES] if target == "arm64" else PACKAGES
+    prefix = f"Contents/VC/Tools/MSVC/{directory}/bin/Hostx64/{target}/"
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=False)
-    specs = [(package, release, digest) for package, (release, digest) in zip(PACKAGES, packages, strict=True)]
+    specs = [(package, release, digest) for package, (release, digest) in zip(packages_by_name, packages, strict=True)]
     with ThreadPoolExecutor(max_workers=len(specs)) as pool:
         payloads = list(pool.map(lambda s: _fetch_package(version, *s), specs))
     for data in payloads:
         with ZipFile(BytesIO(data)) as archive:
             for member in archive.infolist():
                 path = unquote(member.filename)
-                if member.is_dir() or not path.startswith(prefix):
+                if member.is_dir() or not path.lower().startswith(prefix.lower()):
                     continue
                 output = (destination / path[len(prefix):]).resolve()
                 if not output.is_relative_to(destination):

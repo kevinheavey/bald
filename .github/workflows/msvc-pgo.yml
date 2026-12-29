@@ -12,6 +12,12 @@ on:
       - 'crates/bald-pe-lib/tests/msvc_ltcg.rs'
       - 'scripts/ci/msvc-profile.py'
       - 'scripts/ci/msvc-arm64ec.py'
+      - 'scripts/ci/msvc-host-cross.py'
+      - 'scripts/ci/msvc-link-inputs.py'
+      - 'scripts/ci/msvc-ltcg-tools.py'
+      - 'scripts/probe-msvc-ltcg.py'
+      - 'crates/bald-msvc-librarian/**'
+      - 'crates/bald-pe-msvc-ltcg/**'
       - 'scripts/ci/msvc-profile-ninja.py'
       - 'scripts/ci/msvc_profile_tools.py'
       - 'scripts/msvc_ltcg_bench.py'
@@ -55,11 +61,21 @@ jobs:
           rustup toolchain install
       - run: cargo build --locked -p bald-pe --no-default-features
       - name: Check ARM64EC LTCG with the hybrid CRT
+        if: matrix.arch == 'arm64'
         run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe
+      - name: Check installed and archived ARM64EC toolsets
+        if: matrix.arch == 'x64'
+        run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe --older
+      - name: Check Intel targets on native ARM64
+        if: matrix.arch == 'arm64'
+        run: python scripts/ci/msvc-host-cross.py target/debug/bald-pe.exe
+      - name: Check explicit LINK lazy inputs
+        if: matrix.arch == 'x64'
+        run: python scripts/ci/msvc-link-inputs.py target/debug/bald-pe.exe
       - name: Check profile options, exception handling and legacy LTCG modes
         run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
       - name: Check cache invalidation and replay protocol
-        run: cargo test --locked -p bald-c2-toolset
+        run: cargo test --locked -p bald-c2-toolset -p bald-c2-artifacts -p bald-pe-msvc-ltcg
       - name: Check embedded linker reuse
         run: cargo test --locked -p bald-pe-lib --no-default-features --test msvc_ltcg -- --ignored --show-output --test-threads=1
         env:
@@ -70,8 +86,14 @@ jobs:
           $bin = Split-Path (Get-Command cl.exe).Source
           $env:PATH = "$(Split-Path $bin)\arm64;$env:PATH"
           ./scripts/validate-msvc-c2.ps1 -Bald target/debug/bald-pe.exe -Arm64EC
+      - name: Validate the pinned Hostarm64 x64 helper
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          $bin = Split-Path (Get-Command cl.exe).Source
+          $env:PATH = "$(Split-Path $bin)\x64;$env:PATH"
+          ./scripts/validate-msvc-c2.ps1 -Bald target/debug/bald-pe.exe
       - name: Check full and incremental PGO on Ninja
-        if: matrix.arch == 'x64'
         run: python scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe
       - name: Train and optimize a GL object with Bald and Microsoft LINK
         shell: pwsh
@@ -134,3 +156,68 @@ jobs:
             }
           }
           exit 0
+
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build -q --locked -p bald-pe --no-default-features
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-bald
+          path: target/debug/bald-pe
+          retention-days: 1
+  wine:
+    needs: linux
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+        with:
+          arch: x64
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-bald
+          path: target/debug
+      - name: Install Wine locally in WSL
+        shell: pwsh
+        run: |
+          $base = 'https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/ubuntu-base-24.04.5-base-amd64.tar.gz'
+          curl.exe -Lf --retry 2 -o D:\base.tar.gz $base
+          if ((Get-FileHash D:\base.tar.gz).Hash -ne 'e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86') { throw 'bad rootfs' }
+          wsl --import WineTest D:\wine-wsl D:\base.tar.gz --version 2
+          if ($LASTEXITCODE) {
+            wsl --import WineTest D:\wine-wsl1 D:\base.tar.gz --version 1
+            if ($LASTEXITCODE) { throw 'WSL unavailable' }
+          }
+          wsl -d WineTest -u root -- bash -ec 'apt-get -o Acquire::Retries=3 update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -qy --no-install-recommends wine64 python3; /usr/lib/wine/wine64 --version'
+      - run: cargo build -q --locked -p bald-c2
+      - name: Run Linux Bald with Windows C2 and pgomgr under Wine
+        shell: pwsh
+        run: |
+          $env:MSVCBIN = Split-Path (Get-Command cl.exe).Source
+          $env:MSLIB = $env:LIB
+          $env:WSLENV = 'MSVCBIN/p:MSLIB/pl'
+          @'
+          set -eu
+          here="$PWD"
+          cp target/debug/bald-pe target/debug/bald-c2.exe /root/
+          cd /root
+          chmod +x bald-pe
+          export PATH="/usr/lib/wine:$PATH"
+          export WINEDEBUG=-all
+          export BALD_C2_DLL="$MSVCBIN/c2.dll"
+          export LIB="$(echo "$MSLIB"|tr ':' ';')"
+          export WINEPATH="$(printf "Z:%s" "$MSVCBIN" | tr '/' '\\')"
+          wine64 cmd /c ver
+          python3 "$here/scripts/probe-msvc-ltcg.py" --direct-c2 --profile --bald /root/bald-pe --wine-msvc-bin "$MSVCBIN"
+          '@.Replace("\r","") | Set-Content -Encoding ascii verify.sh
+          wsl -d WineTest -u root -- bash -ec 'sed -i "s/\r$//" verify.sh; bash verify.sh'

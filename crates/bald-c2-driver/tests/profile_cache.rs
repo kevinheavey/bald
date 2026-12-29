@@ -163,3 +163,21 @@ fn debug_owners_are_bound_to_the_cached_object() {
         assert_eq!(cache(dir).lookup(&[4; 16]).unwrap(), [0]);
     }
 }
+
+#[test]
+fn ordinary_full_links_restore_debug_ownership_without_a_pgd() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("app");
+    let open = || Cache::open(&base, None, Some(base.to_str().unwrap()));
+    let mut cold = open();
+    assert_eq!(cold.lookup(&[4; 16]).unwrap(), [0]);
+    cold.finish_with_owners(&mut Some(vec![3; 48]), &mut vec![1; 12]).unwrap();
+    assert!(!base.with_extension("pgo").exists());
+    let mut warm = open();
+    assert_eq!(warm.lookup(&[4; 16]).unwrap(), [1]);
+    let (mut object, mut owners) = (None, vec![]);
+    warm.finish_with_owners(&mut object, &mut owners).unwrap();
+    assert_eq!(object.unwrap(), [3; 48]);
+    assert_eq!(owners, [1; 12]);
+    assert_eq!(open().lookup(&[5; 16]).unwrap(), [0]);
+}

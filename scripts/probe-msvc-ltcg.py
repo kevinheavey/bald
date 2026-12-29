@@ -935,7 +935,17 @@ def profile(directory, tools, bald, env):
             raise RuntimeError(f"expected cached lazy input index: {log!r}")
         if phase == "reuse" and (b"pe-c2-replay:" not in log or b"pe-c2-helper:" in log):
             raise RuntimeError(f"expected replay without a compiler worker: {log!r}")
-        print(f"Profile {phase} and lazy index verified")
+        print(f"Profile {phase} and lazy index verified", flush=True)
+    run(directory, [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/Zi", "/Fdcompile.pdb",
+                    "main.c", "part.c"], env)
+    debug_driver = [flag for flag in driver if not str(flag).startswith("/pgd:")]
+    for _ in range(2):
+        log = bytearray()
+        run(directory, [*debug_driver, "/debug", "/time"], env, capture=log)
+        run(directory, [image], env)
+    if b"pe-c2-replay:" not in log or b"pe-c2-index-reuse:" not in log:
+        raise RuntimeError(f"expected /Zi replay with a mapped compiler PDB: {log!r}")
+    print("Verified /Zi replay and lazy index", flush=True)
 
 
 def main():

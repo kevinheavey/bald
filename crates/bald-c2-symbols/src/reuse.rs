@@ -22,24 +22,32 @@ fn compatible_header(header: &[u8; 24], version: [u16; 4]) -> bool {
         && header[12..].as_chunks::<4>().0.iter().zip(version).all(|(a, b)| *a == u32::from(b).to_le_bytes())
 }
 
+type Servers = rustc_hash::FxHashMap<std::path::PathBuf, (std::fs::File, [u8; 16])>;
+
 #[derive(Default)]
 pub struct Fingerprint {
     trace: Option<Vec<u8>>,
     hash: Option<Box<XxHash3_128>>,
-    servers: rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
+    servers: Servers,
 }
 
 // Hash a shared compiler PDB only once per link. Restrict the cache to
 // absolute PDBs on local volumes. Keep the read guard through
 // code generation so a writer cannot change the bytes behind this key.
-fn pin_server(
-    servers: &mut rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
-    hash: &mut XxHash3_128,
-    data: &[u8],
-) -> Option<()> {
+fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Option<()> {
     use std::io::Read;
     let path = Path::new(bald_c2_inputs::producer::compiler_pdb(data)?);
-    if servers.contains_key(path) {
+    #[cfg(unix)]
+    let mapped;
+    #[cfg(unix)]
+    let path = if let Some(windows) = path.to_str()?.strip_prefix("Z:").or_else(|| path.to_str()?.strip_prefix("z:")) {
+        mapped = windows.replace('\\', "/");
+        Path::new(&mapped)
+    } else {
+        path
+    };
+    if let Some((_, digest)) = servers.get(path) {
+        hash.write(digest);
         return Some(());
     }
     if !path.is_absolute() || !path.extension()?.eq_ignore_ascii_case("pdb") {
@@ -65,17 +73,19 @@ fn pin_server(
     if !meta.is_file() || meta.len() == 0 {
         return None;
     }
-    hash.write(b"P");
-    hash.write(&meta.len().to_le_bytes());
+    let mut content = XxHash3_128::new();
+    content.write(&meta.len().to_le_bytes());
     let mut block = vec![0; 256 * 1024];
     let mut left = meta.len();
     while left != 0 {
         let len = left.min(block.len() as u64) as usize;
         file.read_exact(&mut block[..len]).ok()?;
-        hash.write(&block[..len]);
+        content.write(&block[..len]);
         left -= len as u64;
     }
-    servers.insert(path.to_owned(), file);
+    let digest = content.finish_128().to_le_bytes();
+    hash.write(&digest);
+    servers.insert(path.to_owned(), (file, digest));
     Some(())
 }
 
@@ -88,23 +98,24 @@ fn field(hash: &mut XxHash3_128, tag: u8, bytes: &[u8]) {
 /// Keep shared compiler PDBs pinned until the indexing worker returns.
 /// Length prefixes distinguish different partitions of the same bytes.
 pub struct IndexKey {
-    pub digest: [u8; 16],
-    _guards: rustc_hash::FxHashMap<std::path::PathBuf, std::fs::File>,
+    pub members: Vec<[u8; 16]>,
+    _guards: Servers,
 }
 
 impl IndexKey {
-    pub fn new(compiler: &[u8; 16], inputs: &[&[u8]]) -> Option<Self> {
-        let mut hash = XxHash3_128::new();
+    pub fn new(inputs: &[&[u8]]) -> Option<Self> {
+        let mut members = Vec::with_capacity(inputs.len());
         let mut servers = rustc_hash::FxHashMap::default();
-        hash.write(compiler);
         for data in inputs {
+            let mut hash = XxHash3_128::new();
             use bald_c2_inputs::producer::{TypeSource, type_source};
             if type_source(data) != TypeSource::Embedded {
                 pin_server(&mut servers, &mut hash, data)?;
             }
             field(&mut hash, b'I', data);
+            members.push(hash.finish_128().to_le_bytes());
         }
-        Some(Self { digest: hash.finish_128().to_le_bytes(), _guards: servers })
+        Some(Self { members, _guards: servers })
     }
 }
 
@@ -113,12 +124,12 @@ impl Fingerprint {
         // Profile use has a separate object cache. Training must always
         // generate instrumentation and write the requested database.
         let profile_use = inputs.profile.as_ref().is_some_and(|(mode, _)| !mode.training());
-        if !(inputs.incremental || profile_use) {
+        if inputs.profile.is_some() && !profile_use || !manifest.starts_with(b"BC26") {
             return Self::default();
         }
         let mut hash = Box::new(XxHash3_128::new());
         // Bump when the lowering of a given selection or the ABI changes.
-        hash.write(b"Bald C2 release v2");
+        hash.write(b"Bald C2 release v3");
         if profile_use {
             hash.write(b"PGO initialization v3");
         }
