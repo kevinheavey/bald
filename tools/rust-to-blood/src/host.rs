@@ -91,6 +91,7 @@ pub fn host_type(path: &str) -> Option<&'static str> {
         "tempfile::NamedTempFile" => "rs.NamedTempFile",
         "std::io::SeekFrom" => "rs.SeekFrom",
         "std::io::Stderr" | "std::io::StderrLock" => "rs.Stderr",
+        "std::io::Stdout" | "std::io::StdoutLock" => "rs.Stdout",
         "std::process::Command" => "rs.Command",
         "std::process::Output" => "rs.Output",
         "std::process::ExitStatus" => "rs.ExitStatus",
@@ -536,7 +537,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The bytes that are written: of a text, a list or an array.
-    fn bytes_of(&mut self, e: ExprId) -> R<String> {
+    pub fn bytes_of(&mut self, e: ExprId) -> R<String> {
         let x = self.steady(e)?;
         let of = self.et(e).peel_refs();
         if of.is_str() || self.tr.adt_is(of, "String") {
@@ -805,14 +806,14 @@ impl<'tcx> Cx<'_, 'tcx> {
                 format!("rs.join_paths({parts})")
             }
             "SystemTime::now" => needs!("std.sys.Clock.wall().ns".into(), "std.sys.Clock"),
-            "stdio::stderr" | "Stderr::lock" => {
+            "stdio::stderr" | "Stderr::lock" | "stdio::stdout" | "Stdout::lock" => {
                 if let Some(&a) = args.first() {
                     self.view(a)?;
                 }
-                "rs.Stderr {}".into()
+                format!("rs.{} {{}}", if name.contains("err") { "Stderr" } else { "Stdout" })
             }
             "Write::write_all" | "Write::write_fmt" | "Write::flush"
-                if is(self, "std::io::Stderr") || is(self, "std::io::StderrLock") =>
+                if let Some(stream) = of.and_then(|t| self.tr.ty(t, span).ok()).filter(|t| t.starts_with("rs.Std")) =>
             {
                 self.view(args[0])?;
                 if method == "flush" {
@@ -822,7 +823,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                     "write_all" => self.bytes_of(args[1])?,
                     _ => format!("rs.bytes({})", self.format_text(args[1])?),
                 };
-                needs!(format!("rs.Stderr.write_all({bytes})"), "std.sys.Stdio")
+                needs!(format!("{stream}.write_all({bytes})"), "std.sys.Stdio")
+            }
+            // Nothing is dropped, as in Rust.
+            "process::exit" => {
+                let code = self.val(args[0])?;
+                needs!(format!("rs.exit<{}>({code})", self.never), "std.sys.Process")
             }
             "Command::new" => {
                 let mut program = self.peel(args[0]);
