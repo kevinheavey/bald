@@ -139,6 +139,32 @@ pub fn grown_in_pool(list: &mut Option<Vec<u32>>) -> usize {
     })
 }
 
+pub struct Lengths {
+    known: std::sync::OnceLock<Vec<usize>>,
+}
+
+/// Each task fills a cell of its own.
+pub fn own_cells(names: &[&str]) -> Vec<usize> {
+    names
+        .par_iter()
+        .map(|name| {
+            let lengths = Lengths { known: std::sync::OnceLock::new() };
+            let first = lengths.known.get_or_init(|| vec![name.len(), 1]).len();
+            first + lengths.known.get().map_or(0, |known| known[0])
+        })
+        .collect()
+}
+
+/// The cell is one for all, so this is a loop.
+pub fn one_cell(lengths: &Lengths, names: &[&str]) -> Vec<usize> {
+    names.par_iter().map(|name| lengths.known.get_or_init(|| vec![7; 3]).len() + name.len()).collect()
+}
+
+pub fn cell_in_pool(lengths: &Lengths) -> usize {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+    pool.install(|| lengths.known.get_or_init(|| vec![7; 3]).len())
+}
+
 pub fn numbers_below(text: &str) -> Result<Vec<u32>, std::num::ParseIntError> {
     Ok((0..text.parse::<u32>()?).into_par_iter().map(|x| x * 2).collect())
 }
@@ -389,6 +415,11 @@ mod tests {
         let mut list = Some(vec![7]);
         assert_eq!(grown_in_pool(&mut list), 2);
         assert_eq!(list, Some(vec![7, 2]));
+        assert_eq!(own_cells(&["a", "bcd"]), [3, 5]);
+        let lengths = Lengths { known: Default::default() };
+        assert_eq!(one_cell(&lengths, &["a", "bcd"]), [4, 6]);
+        assert_eq!(cell_in_pool(&lengths), 3);
+        assert_eq!(lengths.known.get().map(Vec::len), Some(3));
         assert_eq!(numbers_below("3"), Ok(vec![0, 2, 4]));
         assert!(numbers_below("x").is_err());
         assert_eq!(sum_of_section(&[1, 2]), 3);

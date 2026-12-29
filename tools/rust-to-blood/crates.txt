@@ -13,6 +13,7 @@ bald-balanced-partition
 bald-binary-write
 bald-bumpalloc-classes
 bald-chroot
+bald-code-rewrite
 bald-codeview-incremental
 bald-codeview-types
 bald-driver-options

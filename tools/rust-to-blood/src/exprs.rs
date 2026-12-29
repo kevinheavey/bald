@@ -122,6 +122,16 @@ pub struct Cx<'a, 'tcx> {
     /// Chosen `&mut`s that stay in the first of their places.
     pub staying: HashSet<rustc_hir::HirId>,
     pub choice: Option<crate::lent::Choice<'tcx>>,
+    /// Values out of cells: the variable, the cell, their type, and whether there must be one.
+    pub holds: Vec<(String, String, String, bool)>,
+    /// The buffers around the statement that took each of them out.
+    pub sure_at: HashMap<String, Vec<u32>>,
+    pub nest: Vec<u32>,
+    /// Where those variables are made.
+    pub holders: Vec<String>,
+    /// Those that a reference left a function with, which is written out.
+    pub leaving: HashSet<String>,
+    outlives: bool,
     /// What the `&mut` fields of variables refer to; `None` if that is not known.
     pub beside: HashMap<String, Option<crate::fields::Places>>,
     /// The same for the structs that the expression at hand was made from.
@@ -268,6 +278,10 @@ fn written<'tcx>(
     crate::gaps::given_back(&mut own);
     cx.part_params(&mut own, span)?;
     lines.extend(own);
+    if cx.refills.iter().any(|r| crate::once::is_hold(&r.1)) {
+        return no(span, "a function that returns a reference into a cell");
+    }
+    cx.place_holders(&mut lines);
     lines.splice(0..0, std::mem::take(&mut cx.tops));
     let mut hints = tr_inline(cx.tr, def);
     // Blood inlines a function with a closure only if one place calls the closure.
@@ -426,6 +440,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             staying: HashSet::new(),
             entries: HashMap::new(),
             choice: None,
+            holds: Vec::new(),
+            sure_at: HashMap::new(),
+            nest: Vec::new(),
+            holders: Vec::new(),
+            leaving: HashSet::new(),
+            outlives: false,
             beside: HashMap::new(),
             sources: Vec::new(),
         }
@@ -519,7 +539,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Run `f` with an empty buffer; return its statements and result.
     pub fn buffer<T>(&mut self, f: impl FnOnce(&mut Self) -> R<T>) -> R<(Vec<String>, T)> {
         let saved = std::mem::take(&mut self.out);
+        self.made += 1;
+        self.nest.push(self.made);
         let result = f(self);
+        self.nest.pop();
         let lines = std::mem::replace(&mut self.out, saved);
         Ok((lines, result?))
     }
@@ -567,6 +590,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             staying: self.staying.clone(),
             entries: self.entries.clone(),
             choice: self.choice.clone(),
+            holds: self.holds.clone(),
+            sure_at: self.sure_at.clone(),
+            nest: self.nest.clone(),
+            holders: self.holders.clone(),
+            leaving: self.leaving.clone(),
+            outlives: self.outlives,
             beside: self.beside.clone(),
             sources: self.sources.clone(),
         })
@@ -875,7 +904,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         shown: Option<String>,
         jump: impl FnOnce(Option<String>) -> String,
     ) -> R<()> {
-        let refills: Vec<_> = self.refills.iter().rev().filter(|r| r.0 >= depth).map(|r| r.1.clone()).collect();
+        let outlives = std::mem::take(&mut self.outlives);
+        let mut refills: Vec<_> = self.refills.iter().rev().filter(|r| r.0 >= depth).map(|r| r.1.clone()).collect();
+        if outlives {
+            self.leaving.extend(refills.extract_if(.., |r| crate::once::is_hold(r)));
+        }
         let value = match value {
             Some(v) if !refills.is_empty() && !is_literal(&v) => {
                 let name = self.fresh("result");
@@ -903,6 +936,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             return no(span, "a jump out of a closure");
         };
+        self.outlives = self.takes_held(target, value.is_some(), self.loops[at].valued.as_deref(), span)?;
         if at + 1 == self.loops.len() {
             let shown = self.loops[at].valued.clone();
             return self.refill_to(at + 1, value, shown, |v| match (again, v) {
@@ -1076,11 +1110,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Put back what `lend` took out since there were `open` refills.
     fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
         self.held.truncate(held);
-        if self.refills.len() == open {
-            return Ok(value.map(|v| v.0));
-        }
         let last = self.out.last().and_then(|l| l.lines().last()).unwrap_or("").to_owned();
         let left = ["return", "break", "continue"].iter().any(|k| last.starts_with(k));
+        let lasting = value.as_ref().is_some_and(|v| self.tr.refers(self.et(v.1)));
+        let outliving = self.outliving(open, lasting, left);
+        if self.refills.len() == open {
+            self.refills.extend(outliving);
+            return Ok(value.map(|v| v.0));
+        }
         let value = match value {
             Some((text, e)) if !is_literal(&text) => {
                 let t = self.et(e);
@@ -1097,6 +1134,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(line);
             }
         }
+        self.refills.extend(outliving);
         Ok(value)
     }
 
@@ -3092,13 +3130,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn apply_apart(&mut self, clo: &Clo<'tcx>, args: Vec<(String, Ty<'tcx>)>, span: Span) -> R<String> {
         let loops = std::mem::take(&mut self.loops);
         let refills = std::mem::take(&mut self.refills);
-        let done = self.apply(clo, args, span).and_then(|text| {
+        let ahead = self.ahead.take();
+        let output = self.closure_sig(clo, span)?.1;
+        let done = self.within_closure(|cx| Ok((cx.apply(clo, args, span)?, output))).and_then(|text| {
             // They would be written after the closure, or never.
             let left = !self.refills.is_empty();
             if left { no(span, "a reference to a value that is put back after a closure") } else { Ok(text) }
         });
         self.loops = loops;
         self.refills = refills;
+        self.ahead = ahead;
         done
     }
 
@@ -3309,6 +3350,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let closure = std::mem::replace(&mut self.in_closure, true);
         let old = self.output.replace(output);
         let (open, held) = (self.refills.len(), self.held.len());
+        let leaving = self.leaving.clone();
         let done = if returns {
             let shown =
                 if output.is_unit() || output.is_never() { Ok(None) } else { self.tr.ty(output, span).map(Some) };
@@ -3334,6 +3376,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.returns = saved;
         self.in_closure = closure;
         self.output = old;
+        self.leaving = leaving;
         done
     }
 
@@ -3442,6 +3485,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let made = self.tr.carries(sig.output());
         let bound =
             bound || self.tr.runs_thread(def, sig.inputs()) || self.tr.stores_given(&sig) && !self.tr.recurs(def);
+        let bound = bound || self.wants_expansion(def, &sig);
         let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {

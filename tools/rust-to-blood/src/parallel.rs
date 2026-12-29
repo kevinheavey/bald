@@ -733,7 +733,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let loops = std::mem::take(&mut self.loops);
         let refills = std::mem::take(&mut self.refills);
         let ahead = self.ahead.take();
-        let done = self.buffer(f);
+        let holders = std::mem::take(&mut self.holders);
+        let mut done = self.buffer(f);
+        if let Ok((lines, _)) = &mut done {
+            self.place_holders(lines);
+        }
+        self.holders = holders;
         self.ahead = ahead;
         let left = !self.refills.is_empty();
         self.loops = loops;
@@ -745,7 +750,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn apply_whole(&mut self, clo: &Clo<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let text = self.apply(clo, Vec::new(), span)?;
         let last = self.out.last().and_then(|l| l.lines().last()).unwrap_or("");
-        if self.refills.is_empty() || ["return", "break", "continue"].iter().any(|k| last.starts_with(k)) {
+        let lent = self.tr.refers(t) && self.refills.iter().any(|r| crate::once::is_hold(&r.1));
+        if self.refills.is_empty() || lent || ["return", "break", "continue"].iter().any(|k| last.starts_with(k)) {
             return Ok(text);
         }
         let text = if t.is_unit() || t.is_never() {
@@ -758,10 +764,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let result = self.temp("result", &shown, &text);
             self.passed(&result, t)
         };
-        while let Some((_, back)) = self.refills.pop() {
+        for (_, back) in self.refills.clone() {
             self.end_places(&back);
-            self.push(back);
         }
+        self.put_back(0);
         Ok(text)
     }
 
