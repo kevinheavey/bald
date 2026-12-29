@@ -58,7 +58,7 @@ private theorem has_strong {g : Global (σ := σ)} {o} (ran : bald_resolve_types
   rw [← equal ran] at some_; simp at some_
 
 /-- A declaration that needs the name leaves a strong reference. -/
-private theorem seen {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} {d : bald_resolve_shard_state.undefined.Declaration}
+private theorem wanted_seen {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} {d : bald_resolve_shard_state.undefined.Declaration}
     (ran : bald_resolve_shard_state.undefined.UndefinedTypes.observe types lld gid g d = ok (types',g')) :
     Stronger g g' ∧ (d.weak = false → g'.strong ≠ 0#u32) := by
   obtain ⟨o,asked,ran⟩ := unbind ran
@@ -94,7 +94,7 @@ private theorem observed {lld : Bool} {types types' gid} {g g' : Global (σ := �
     obtain ⟨⟨u,g1⟩,see,ran⟩ := unbind ran
     have e : g1 = g' := congrArg (·.2.1) (equal ran)
     rw [← e]
-    exact seen (g := {g with tls := i}) see
+    exact wanted_seen (g := {g with tls := i}) see
   rw [bald_resolve_binding.observe_reference] at ran
   split at ran
   · obtain ⟨o,asked,ran⟩ := unbind ran
