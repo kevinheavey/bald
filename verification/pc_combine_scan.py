@@ -79,36 +79,57 @@ def dispatch(scan, policy, checked):
             "(move _4, move _5)", "as Iterator>::sum::<u64>(move _3)")
     ordered(member, "[InputSectionId]>::iter(copy _2)", "_3 = &mut _4;", "files: copy _1",
             "as Iterator>::any::<", "(move _3, move _5)")
+    prepared = body(scan, "scan_merge_sections_dispatch::{closure#2}")
+    scan_one = body(scan, "scan_merge_sections::{closure#1}")
+    mapped = body(scan, "scan_merge_sections::{closure#2}")
+    # The ordinary Small path supplies no prepared sections. Match the same
+    # closure type in the tuple, the generic call and the callback definition.
+    empty = "{closure@crates/bald-layout-bin-merge-scan/src/lib.rs:773:61: 773:64}"
+    ordered(prepared, "_1: &" + empty, "bb0: {", "_0 = Option::<(ScanSec<'_, 17>, bool, bool)>::None;", "return;")
     ordered(call, "_9 = PtrMetadata(copy _5);", "_8 = validate_merge_id_capacity(move _9)",
             "_7 = <Result<(), anyhow::Error> as Try>::branch(move _8)", "_10 = discriminant(_7);",
             "switchInt(move _10) -> [0: bb4, 1: bb5", "bb4: {", "_12 = const bald_performance_policy::merge::PRODUCTION;",
             "_13 = merge_input_bytes(copy _4, copy _5)", "_14 = MergePolicy::large_shards(copy _12, copy _13)",
             "switchInt(move _14) -> [0: bb8, otherwise: bb10]", "bb8: {", "_15 = has_extracted_member(copy _4, copy _5)",
             "switchInt(move _15) -> [0: bb13, otherwise: bb10]", "bb13: {",
-            "_19 = &_13;", "merge_inputs: copy _5, files: copy _4, bytes: move _19",
-            "_21 = MergePolicy::second_hash_for_small::<", ">(copy _12, copy _13, copy _18) -> [return: bb14",
-            "bb14: {", "_20 = scan_merge_sections::<16, 17>(copy _1, copy _2, copy _3, copy _4, copy _5, copy _6, move _21)",
+            "_20 = &_13;", "merge_inputs: copy _5, files: copy _4, bytes: move _20",
+            "_23 = MergePolicy::second_hash_for_small::<", ">(copy _12, copy _13, copy _19) -> [return: bb14",
+            "bb14: {", f"_22 = (move _23, const ZeroSized: {empty});",
+            f"_21 = scan_merge_sections::<'_, 16, 17, {empty}>"
+            "(copy _1, copy _2, copy _3, copy _4, copy _5, copy _6, move _22) -> [return: bb15",
             "bb15: {", "_0 = Result::<ScannedSections<'_, 17>, anyhow::Error>::map::<",
-            "(move _20, ScannedSectionsAny::<'_>::Small) -> [return: bb16", "bb16: {", "return;")
-    ordered(sections, "_9 = PtrMetadata(copy _5);",
-            "_8 = MergePolicy::whole_dedup_candidate(const bald_performance_policy::merge::PRODUCTION, move _9)",
-            "switchInt(copy _8) -> [0: bb3, otherwise: bb2]", "bb3: {", "_10 = const 0_u64;",
-            "_13 = PtrMetadata(copy _5);", "_14 = copy _10;",
-            "_12 = MergePolicy::whole_dedup(const bald_performance_policy::merge::PRODUCTION, move _13, move _14)",
-            "switchInt(move _12) -> [0: bb7, otherwise: bb6]", "bb7: {", "_11 = const false;",
-            "bb10: {", "_18 = Records::<'_>::new::<OFFSETS>(copy _1, copy _3, copy _4, copy _5)",
-            "_19 = copy _11;", "switchInt(move _19) -> [0: bb12, otherwise: bb22]", "bb12: {",
-            "_24 = Par::iter::<'_, [InputSectionId]>(copy _1, copy _5)",
-            "_26 = &_18;", "_27 = &_7;", "storage: copy _2, records: move _26, files: copy _4, hash2: move _27",
-            "_23 = ", "as ParIteratorExt>::map_par::<", "(move _24, move _25)", "_22 = par_collect_ok::<",
-            "(copy _1, move _23)", "_21 = ", "as Try>::branch(move _22)", "_28 = discriminant(_21);",
-            "switchInt(move _28) -> [0: bb18, 1: bb19", "bb18: {", "_30 = move ((_21 as Continue).0:",
-            "_20 = move _30;", "_32 = move _20;", "_35 = PtrMetadata(copy _5);", "_34 = MergeInputId::range(move _35)",
-            "_33 = ", "collect::<Vec<MergeInputId>>(move _34)", "_36 = Option::<", ">::None;",
-            "_31 = ScannedSections::<'_, OFFSETS> { sections: move _32, representatives: move _33, estimates: move _36 };",
-            "_0 = Result::<ScannedSections<'_, OFFSETS>, anyhow::Error>::Ok(move _31);", "goto -> bb53;",
-            "bb53: {", "goto -> bb54;", "bb54: {", "drop(_18) -> [return: bb55", "bb55: {", "return;")
-    pin("9abda65b475b85edf8049c48b3cbe664ba5a9bf6483f351cba15831835564357", call, capacity, sizes, member, sections)
+            "(move _21, ScannedSectionsAny::<'_>::Small) -> [return: bb16", "bb16: {", "return;")
+    ordered(sections, "_8 = copy (_7.0: bool);", "_9 = move (_7.1: impl Fn(InputSectionId)",
+            "_11 = PtrMetadata(copy _5);",
+            "_10 = MergePolicy::whole_dedup_candidate(const bald_performance_policy::merge::PRODUCTION, move _11)",
+            "switchInt(copy _10) -> [0: bb3, otherwise: bb2]", "bb3: {", "_12 = const 0_u64;",
+            "_15 = PtrMetadata(copy _5);", "_16 = copy _12;",
+            "_14 = MergePolicy::whole_dedup(const bald_performance_policy::merge::PRODUCTION, move _15, move _16)",
+            "switchInt(move _14) -> [0: bb7, otherwise: bb6]", "bb7: {", "_13 = const false;",
+            "bb10: {", "_20 = Records::<'_>::new::<OFFSETS>(copy _1, copy _3, copy _4, copy _5)",
+            "bb11: {", "_22 = &_9;", "_23 = &_20;", "_24 = &_8;", "_21 = {closure@",
+            "prepared: move _22, storage: copy _2, records: move _23, files: copy _4, hash2: move _24",
+            "_25 = copy _13;", "switchInt(move _25) -> [0: bb12, otherwise: bb22]", "bb12: {",
+            "_30 = Par::iter::<'_, [InputSectionId]>(copy _1, copy _5)",
+            "_32 = &_21;", "_31 = {closure@", "scan: move _32",
+            "_29 = ", "as ParIteratorExt>::map_par::<", "(move _30, move _31)", "_28 = par_collect_ok::<",
+            "(copy _1, move _29)", "_27 = ", "as Try>::branch(move _28)", "_33 = discriminant(_27);",
+            "switchInt(move _33) -> [0: bb18, 1: bb19", "bb18: {", "_35 = move ((_27 as Continue).0:",
+            "_26 = move _35;", "_37 = move _26;", "_40 = PtrMetadata(copy _5);", "_39 = MergeInputId::range(move _40)",
+            "_38 = ", "collect::<Vec<MergeInputId>>(move _39)", "_41 = Option::<", ">::None;",
+            "_36 = ScannedSections::<'_, OFFSETS> { sections: move _37, representatives: move _38, estimates: move _41 };",
+            "_0 = Result::<ScannedSections<'_, OFFSETS>, anyhow::Error>::Ok(move _36);", "goto -> bb54;",
+            "bb54: {", "goto -> bb55;", "bb55: {", "drop(_20) -> [return: bb56", "bb56: {",
+            "drop(_9) -> [return: bb57", "bb57: {", "return;")
+    ordered(mapped, "_4 = copy (*_3);", "_6 = no_retag copy ((*_1).0:", "_5 = (copy _2, copy _4);",
+            "as Fn<(&Par, InputSectionId)>>::call(copy _6, move _5)")
+    ordered(scan_one, "_17 = no_retag copy ((*_1).0:", "_5 = (copy _3,);", "_4 = ",
+            "as Fn<(InputSectionId,)>>::call(copy _17, move _5)", "_6 = discriminant(_4);",
+            "switchInt(move _6) -> [1: bb2, 0: bb3", "bb3: {", "_9 = InputSectionId::file(copy _3)",
+            "_14 = InputSectionId::section(copy _3)", "_23 = no_retag copy ((*_1).4: &bool);", "_16 = copy (*_23);",
+            "_0 = scan_merge_section_obj::<SHARDS, OFFSETS>(copy _2, copy _18, move _10, copy _22, move _14, move _15, move _16)")
+    pin("68203453ebccfea7be1cc2f763448d10d678897596dddd75acd670e602b8e388",
+        call, capacity, sizes, member, sections, prepared, scan_one, mapped)
 
 
 def record(dedup):
@@ -392,8 +413,14 @@ def controls(scan, dedup, policy, checked, core, shard, names):
     reject(0, "validate_merge_id_capacity", "Gt(copy _1,", "Lt(copy _1,")
     reject(0, dispatch_name, "merge_input_bytes(copy _4, copy _5)", "merge_input_bytes(copy _4, copy _4)")
     reject(0, dispatch_name, "0: bb13, otherwise: bb10", "0: bb10, otherwise: bb13")
-    reject(0, dispatch_name, "copy _6, move _21)", "copy _6, const true)")
-    reject(0, dispatch_name, "move _20, ScannedSectionsAny::<'_>::Small", "move _20, ScannedSectionsAny::<'_>::Large")
+    reject(0, dispatch_name, "move _23, const ZeroSized:", "const true, const ZeroSized:")
+    reject(0, dispatch_name, "copy _6, move _22)", "copy _6, move _17)")
+    reject(0, dispatch_name + "::{closure#2}", ">::None;", ">::Some;")
+    reject(0, "scan_merge_sections", "_8 = copy (_7.0: bool);", "_8 = const true;")
+    reject(0, "scan_merge_sections::{closure#1}", "1: bb2, 0: bb3", "1: bb3, 0: bb2")
+    reject(0, "scan_merge_sections::{closure#1}", "_16 = copy (*_23);", "_16 = const false;")
+    reject(0, "scan_merge_sections::{closure#2}", "copy _2, copy _4", "copy _2, copy _3")
+    reject(0, dispatch_name, "move _21, ScannedSectionsAny::<'_>::Small", "move _21, ScannedSectionsAny::<'_>::Large")
     reject(0, "scan_merge_sections", "0: bb12, otherwise: bb22", "0: bb22, otherwise: bb12")
     reject(4, IDS, "start: const 1_u64", "start: const 0_u64")
     reject(1, "record_and_strip", "hashed2: move _13", "hashed2: const false")

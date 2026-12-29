@@ -558,6 +558,10 @@ fn patch(
         )
         .into());
     }
+    // The link warns of an `/aligncomm` name that no object has.
+    if request.options.directives.iter().any(|directive| directive.starts_with("/aligncomm:")) {
+        return Err(bald_relink_reason::Decline::proof("/aligncomm names a symbol an edit may add or remove").into());
+    }
     // The full link's warnings that still hold, by each input's path.
     let path_of = |name: &str| current.get(name).copied().unwrap_or(name).to_owned();
     let weak_warnings = std::cell::OnceCell::new();

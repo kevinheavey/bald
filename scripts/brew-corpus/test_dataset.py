@@ -1,0 +1,172 @@
+"""Run with python3 scripts/brew-corpus/test_dataset.py."""
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import dataset
+import inspect_dataset
+import machine
+from corpus_store import fresh
+
+LICENCE = b"Copyright someone. Permission is hereby granted.\n"
+
+
+def macho(kind, body=b""):
+    return machine.ARM64+b"\0\0\0\0"+kind.to_bytes(4, "little")+body
+
+
+def library(*members):
+    out = b"!<arch>\n"
+    for name, data in members:
+        long = name.encode()+b"\0"*(-len(name) % 8)
+        size = len(long)+len(data)
+        out += f"#1/{len(long)}".ljust(16).encode()+b"0".ljust(12)+b"0".ljust(6)*2+b"644".ljust(8)+str(size).ljust(10).encode()+b"`\n"+long+data+b"\n"*(size % 2)
+    return out
+
+
+class Machine(unittest.TestCase):
+    def test_kinds(self):
+        self.assertEqual(machine.kind_of(macho(1)), "object")
+        self.assertEqual(machine.kind_of(macho(6)), "dylib")
+        self.assertIsNone(machine.kind_of(macho(2)))
+        self.assertEqual(machine.kind_of(b"_main\n"), "text")
+        self.assertIsNone(machine.kind_of(b"\1\0"))
+        self.assertEqual(machine.kind_of(library(("__.SYMDEF SORTED", b"\0\1\0"), ("a.o", macho(1)))), "library")
+        self.assertIsNone(machine.kind_of(library(("a", macho(2)))))
+
+    def test_members_are_known_in_universal_files(self):
+        part = library(("a.o", macho(1, b"x")))
+        fat = b"\xca\xfe\xba\xbe"+(1).to_bytes(4, "big")+b"".join(n.to_bytes(4, "big") for n in (0x100000c, 0, 64, len(part), 0))
+        self.assertIn(hashlib.sha256(macho(1, b"x")).hexdigest(), machine.digests(fat.ljust(64, b"\0")+part))
+
+    def test_differences(self):
+        self.assertEqual(machine.differences({"a": [("x", 1)], "b": 1}, {"a": [["x", 1]], "b": 2}), {"b": [1, 2]})
+
+    def test_moved(self):
+        link = dict(cwd="/private/tmp/b", files={"a.o": "", "/opt/homebrew/lib/libz.dylib": "", "/private/tmp/b/list": ""},
+                    arguments=["-L/opt/homebrew/lib", "-L/usr/lib", "-Lsub", "-o", "out", "-install_name", "/opt/homebrew/lib/libz.dylib", "a.o",
+                               "/opt/homebrew/lib/libz.dylib", "-exported_symbols_list", "/private/tmp/b/list", "-map", "m", "-syslibroot", "/Library/Developer/SDK"])
+        self.assertEqual(machine.moved(link, "/r"), [
+            "-syslibroot", "/r", "-L/r/opt/homebrew/lib", "-L/usr/lib", "-Lsub", "-install_name", "/opt/homebrew/lib/libz.dylib", "a.o",
+            "/r/opt/homebrew/lib/libz.dylib", "-exported_symbols_list", "/r/private/tmp/b/list", "-syslibroot", "/Library/Developer/SDK"])
+
+
+class Publish(unittest.TestCase):
+    """Captures of a small made-up formula, packed, checked and fetched."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        for name, value in dict(ROOT=root).items():
+            started = patch.object(dataset, name, value)
+            started.start()
+            self.addCleanup(started.stop)
+        for name, value in dict(work=root/"work", pin=root/"none.json").items():
+            started = patch.object(dataset.CORPUS, name, value)
+            started.start()
+            self.addCleanup(started.stop)
+        for cached in (dataset.formulae_of, dataset.apple_files, dataset.problem_of):
+            cached.cache_clear()
+        self.root = root
+        self.system = "/Library/Developer/CommandLineTools/SDKs/A.sdk/usr/lib/libSystem.tbd"
+        self.theirs = macho(1, b"Apple's own"*200)
+
+    def source(self, name, *files):
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as tar:
+            for path, text in files:
+                info = tarfile.TarInfo(f"{name}-1/{path}")
+                info.size = len(text)
+                tar.addfile(info, io.BytesIO(text))
+        info = dict(name=name, version="1", license="MIT", homepage="", ruby_source_path=f"Formula/{name}.rb", tap_git_head="0",
+                    source=dict(url=f"https://example.org/{name}-1.tar.gz", checksum=hashlib.sha256(data.getvalue()).hexdigest()))
+        path = dataset.source_path(info)
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data.getvalue())
+        return info
+
+    def capture(self, run, config, inputs, infos, uses=None, debug=1):
+        place = self.root/"captures"/str(run)/f"brew-corpus-links-{config}-some"
+        (place/"units").mkdir(parents=True)
+        files = {}
+        for name, data in inputs.items():
+            sha = hashlib.sha256(data).hexdigest()
+            (place/"files"/sha[:2]).mkdir(parents=True, exist_ok=True)
+            (place/"files"/sha[:2]/sha).write_bytes(data)
+            files[name] = sha
+        link = dict(id="1", cwd="/private/tmp/some-1", output="a", arguments=["a.o", "-o", "a"], env={}, files=files, system=[[self.system, self.system]],
+                    debug=debug, seconds=1, uses=uses or {}, apple=dict(bytes=1, filetype="EXECUTE"))
+        tools = dict(macos="26", clt="1", ld="ld-1", clang="clang")
+        (place/"units/some.json").write_text(json.dumps(dict(config=config, formula="some", version="1", tools=tools, links=[link], left_out=[], probes=0)))
+        listed = {self.system: [1, "0"*64], **{f"/x/{n}": [1, f"{n:064}"] for n in range(1, 1100)}}
+        members = [hashlib.sha256(self.theirs).hexdigest(), *(f"{n:064}" for n in range(200))]
+        (place/"system.json.gz").write_bytes(gzip.compress(json.dumps(dict(files=listed, members=members)).encode()))
+        snapshot = self.root/"captures"/str(run)/"brew-corpus-formulae"
+        snapshot.mkdir(exist_ok=True)
+        (snapshot/"formulae.json").write_text(json.dumps(infos))
+
+    def publish(self):
+        place = self.root/"dataset"
+        place.mkdir(exist_ok=True)
+        dataset.publish(place)
+        return place
+
+    def check(self, place):
+        with patch.object(inspect_dataset, "domains", return_value={"ORG", "COM"}):
+            inspect_dataset.check(place)
+
+    def test_round_trip_and_growth(self):
+        info = self.source("some", ("LICENSE", LICENCE), ("a.c", b"mail me@example.org"))
+        self.capture(1, "release", {"a.o": macho(1, b"\0me@example.org\0")}, [info])
+        place = self.publish()
+        self.check(place)
+        first = (place/"data/pack-00000.tar").read_bytes()
+        self.capture(2, "debug", {"a.o": macho(1, b"__DWARF")}, [info])
+        dataset.formulae_of.cache_clear()
+        self.publish()
+        self.check(place)
+        self.assertEqual((place/"data/pack-00000.tar").read_bytes(), first)
+        units = dataset.fetch(place=place)
+        self.assertEqual([(unit["formula"], unit["config"]) for unit in units], [("some", "debug"), ("some", "release")])
+
+    def test_what_may_not_be_published(self):
+        info = self.source("some", ("LICENSE", LICENCE))
+        for number, (inputs, reason) in enumerate((
+                ({"a.o": macho(1, b"\0someone.else@mail.example.org\0")}, "address"),
+                ({"a.o": macho(1, b"/private/tmp/s-a1/other-20261229-1-abc/x.c")}, "built from other"),
+                ({"a.a": library(("a.o", self.theirs))}, "of Apple's"))):
+            for name in ("captures", "dataset"):
+                if (self.root/name).exists():
+                    fresh(self.root/name).rmdir()
+            self.capture(number+1, "release", inputs, [info])
+            place = self.publish()
+            with self.subTest(reason), patch("builtins.print") as shown:
+                with self.assertRaises(SystemExit):
+                    self.check(place)
+                self.assertIn(reason, str(shown.call_args_list))
+
+    def test_left_out(self):
+        some, gpl = self.source("some", ("LICENSE", LICENCE)), self.source("copyleft", ("COPYING", LICENCE))
+        gpl["license"] = "GPL-3.0-or-later"
+        self.capture(1, "release", {"a.o": macho(1)}, [some, gpl], uses={"copyleft": "1"})
+        self.assertIn("licence: GPL-3.0-or-later", dataset.chosen()[2][-1][3])
+        self.capture(2, "debug", {"a.o": macho(1)}, [some, gpl], debug=0)
+        dataset.problem_of.cache_clear()
+        self.assertIn(("debug", "some", 1, "a debug build without debug information"), dataset.chosen()[2])
+        self.assertEqual(dataset.chosen()[0], {})
+
+    def test_licence_text(self):
+        self.assertIn("Permission", dataset.licence_text(self.source("one", ("LICENSES/MIT.txt", LICENCE))))
+        self.assertIn("granted", dataset.licence_text(self.source("lua", ("src/lua.h", b"/* a */ int b; /* Permission is hereby granted */"))))
+        self.assertIsNone(dataset.licence_text(self.source("two", ("AUTHORS", b"someone"), ("license.c", b"int a;"))))
+
+
+if __name__ == "__main__":
+    unittest.main()

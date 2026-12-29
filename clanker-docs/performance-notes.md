@@ -4,6 +4,24 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reuse archive scans when grouping identical sections
+
+The archive reader already finds the fragments in a mergeable
+section. When identical sections share a scan, look up the first
+representative's prepared scan before reading its bytes again.
+Keep the same representative and use the ordinary scan if it has
+no prepared result. With 32 or more scans in a member, search by
+section index in the header order used by the reader. A linear
+search for every section could make the lookup cost quadratic.
+
+For three static SQLite builds on x86-64, paired elapsed times
+fell 1.4–1.8% in LLD mode and 0.6–1.0% in GNU mode. Each comparison
+used 160 pairs across ten executable copies, CPUs 0–5, fresh
+outputs and no linker cache. The benefit was smaller or absent
+with section GC. A generated 8,192-section member linked 10.4%
+faster with one worker in LLD mode. Reusing scans with a linear
+search throughout had made that same link 2.4 times as slow.
+
 ## Inputs that grew quadratically or never settled (2026-12-29)
 
 Generated links at N and 4N, beside LLD 18, looked for work that grows

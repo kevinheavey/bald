@@ -1,4 +1,5 @@
 import WasmLinkFinish
+import WasmLinkValidFields
 
 /-! What it means that a linker is correct for WebAssembly: `Equivalent`, about whole links from the
 command line and the files on the disk to the finished module. See clanker-docs/wasm-link-claim.md.
@@ -18,8 +19,13 @@ def linked (m : Module) : Module :=
     | .global g => if i.module.startsWith "GOT." then {i with item := .global {g with type := pointerType m}} else i
     | _ => i}
 
-/-- The object files are modules that an engine accepts, as those of compilers are. -/
-def Link.Healthy (l : Link) : Prop := ∀ o ∈ l.files, ∃ c, Valid (linked o.module) c
+/-- Each index of something that a linker renumbers has a relocation in each function, which names what stands there. Without one, a
+linker cannot know that a number is an index. -/
+def _root_.WasmLink.ObjectFile.Related (o : ObjectFile) : Prop :=
+  ∀ x ∈ o.module.functions.toList.zip o.code.toList, related o x.1.body x.2.toList = true
+
+/-- The object files are as compilers make them: modules that an engine accepts, whose indices have relocations. -/
+def Link.Healthy (l : Link) : Prop := ∀ o ∈ l.files, (∃ c, Valid (linked o.module) c) ∧ o.Related
 
 /-- What every linker owes for a finished module. It is `Sound`, except that other linkers merge equal strings in debug
 information and do not check the code that they are given. -/
@@ -41,7 +47,7 @@ def Link.healthy (l : Link) : Bool :=
 theorem Link.Healthy.checked {l : Link} (h : l.Healthy) : l.healthy = true := by
   simp only [healthy, Array.all_eq_true_iff_forall_mem]
   intro o mem
-  obtain ⟨c, valid⟩ := h o mem
+  obtain ⟨⟨c, valid⟩, _⟩ := h o mem
   have := validate_exact.mpr valid
   cases c <;> simp [this, Except.toBool]
 
@@ -287,9 +293,11 @@ theorem resolve_lax {asked} {o : Options} {inputs l} (h : resolveIn asked o inpu
     resolveIn asked {o with multiple := true} inputs = .ok {l with options.multiple := true} := by
   obtain ⟨⟨pool, work⟩, shelved, h⟩ := bind_ok.mp h
   obtain ⟨⟨s, pool⟩, ran, h⟩ := bind_ok.mp h
-  obtain ⟨⟨names, t⟩, stubbed, h⟩ := bind_ok.mp h
+  obtain ⟨⟨t, pool⟩, after, h⟩ := bind_ok.mp h
+  obtain ⟨⟨names, u⟩, stubbed, h⟩ := bind_ok.mp h
   cases h
-  exact bind_ok.mpr ⟨_, shelved, bind_ok.mpr ⟨_, Loading.run_lax ran, bind_ok.mpr ⟨_, loadStubs_lax stubbed, rfl⟩⟩⟩
+  exact bind_ok.mpr ⟨_, shelved, bind_ok.mpr ⟨_, Loading.run_lax ran, bind_ok.mpr ⟨_, Loading.run_lax after,
+    bind_ok.mpr ⟨_, loadStubs_lax stubbed, rfl⟩⟩⟩⟩
 
 theorem Link.Chosen.once {l : Link} (h : Chosen l) : ¬ l.Twice := by
   rintro ⟨name, r, q, s, t, ne, hr, hq, hs, ht, sr, st⟩

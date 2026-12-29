@@ -334,9 +334,30 @@ def type_indices(work):
         ERRORS.append("type indices: nothing was compressed")
 
 
+DTORS = """
+__attribute__((import_module("host"), import_name("log"))) int host_log(int);
+__attribute__((constructor)) static void loaded(void) { host_log(5); }
+void __wasm_call_dtors(void) { host_log(6); }
+"""
+
+
+def destructors(work):
+    """An archive member with libc's destructors is loaded unless something else uses the constructors."""
+    c = lambda name, source: compile_(work, name, source, "-O1", "-ffreestanding")
+    library = work / "libdtors.a"
+    run(tool("llvm-ar"), "rcs", library, c("dtors", DTORS))
+    start = '__attribute__((export_name("start"))) int start(int x) { %s return x; }'
+    programs = {"plain": c("plain", start % ""), "own": c("own", "void __wasm_call_ctors(void);" + start % "__wasm_call_ctors();")}
+    jobs = {"plain": ["plain"], "own": ["own"], "asked": ["plain", "--export=__wasm_call_ctors"], "undefined": ["plain", "-u", "__wasm_call_ctors"],
+            "optional": ["plain", "--export-if-defined=__wasm_call_ctors"], "library": ["plain", "--export=__wasm_call_dtors"]}
+    pairs = [(name, compare(work, name, ["--no-entry", "--no-gc-sections", programs[program], library, *flags]))
+             for name, (program, *flags) in jobs.items()]
+    same([pair for pair in pairs if pair[1]])
+
+
 def main():
     with tempfile.TemporaryDirectory() as root:
-        parts = [options, threads, randoms, combined, type_indices]
+        parts = [options, threads, randoms, combined, type_indices, destructors]
         with ThreadPoolExecutor(len(parts)) as pool:
             tasks = []
             for part in parts:

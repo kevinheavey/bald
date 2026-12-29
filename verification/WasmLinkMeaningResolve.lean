@@ -316,6 +316,9 @@ def step (s : Loading) : Task → Result (Loading × List Nat)
 
 def walk : Walk Loading Task := ⟨step, true⟩
 
+/-- Whether a file has a symbol of this name. -/
+def mentions (s : Loading) (name : String) : Bool := s.files.any fun o => o.symbols.any fun x => x.name == name && !Symbol.isLocal x
+
 end Loading
 
 /-- Put archive members into the pool. Gives the work of reading the input. -/
@@ -356,9 +359,11 @@ def resolveIn (asked : List String) (options : Options) (inputs : List Input) : 
     let (pool, new) ← shelve pool x
     return (pool, new :: work)
   let names := options.undefined ++ asked ++ options.entry.toList
-  -- libc's destructors are looked up by name for command exports.
-  let (s, pool) ← Loading.walk.run {multiple := options.multiple} pool (work.reverse.flatten ++ names.map .need ++ options.wraps.map .wrap ++
-    [.need "__wasm_call_dtors"])
+  let (s, pool) ← Loading.walk.run {multiple := options.multiple} pool (work.reverse.flatten ++ names.map .need)
+  -- libc's destructors are looked up by name for commands that don't call its constructors themselves.
+  let (s, pool) ← Loading.walk.run s pool
+    ((if options.output = .library ∨ names.contains "__wasm_call_ctors" ∨ s.mentions "__wasm_call_ctors" then [] else [.need "__wasm_call_dtors"]) ++
+      options.wraps.map .wrap)
   let (stubbed, s) ← loadStubs options.stubs (options.stubs.size + 1) {} s pool
   let chosen := s.names.fold (fun c name k => match k.row with
     | some r => c.insert name r

@@ -111,7 +111,15 @@ impl Member {
     }
 }
 
-struct Replay<'x, const TRACE: bool> {
+/// How many inputs of each kind that precede command-line objects have had
+/// their turn.
+struct Turn {
+    members: usize,
+    bitcode: usize,
+    libraries: usize,
+}
+
+struct Replay<'x> {
     input: &'x Input<'x>,
     state: Vec<Name>,
     members: Vec<Member>,
@@ -131,32 +139,40 @@ struct Replay<'x, const TRACE: bool> {
     /// The same for Input::met_names, bitcode symbols included.
     met: std::collections::HashMap<usize, MetVariants>,
     order: Order,
+    turn: Turn,
 }
 
-impl<const TRACE: bool> Replay<'_, TRACE> {
-    fn note_symbol(&mut self, id: usize) {
-        if self.order.symbol_ranks[id] == usize::MAX {
+/// Methods that a loop calls return `true` rather than nothing: Aeneas rejects
+/// a loop that calls a method of this type without a result.
+impl Replay<'_> {
+    /// Rank a name when it is first met, and say whether that was now.
+    #[inline(always)]
+    fn note_symbol(&mut self, id: usize) -> bool {
+        let new = self.order.symbol_ranks[id] == usize::MAX;
+        if new {
             self.order.symbol_ranks[id] = self.next_symbol_rank;
             self.next_symbol_rank += 1;
         }
+        new
     }
 
     /// Parse an object; a selected member's even when it is not active.
-    fn begin<const MEMBER: bool>(&mut self, object: usize) {
+    fn begin<const MEMBER: bool>(&mut self, object: usize) -> bool {
         if (MEMBER || self.input.active[object]) && self.progress[object] == Parse::Unplaced {
             self.progress[object] = Parse::Open;
             self.order.parse.0.push(object);
             if self.input.bitcode.file_count() != 0 {
                 self.order.file_parse.push(object);
             }
-            if TRACE {
+            if self.input.trace {
                 self.order.trace.push(Trace::File(object));
             }
             self.stack.push((object, 0));
         }
+        true
     }
 
-    fn begin_bitcode(&mut self, file: usize) {
+    fn begin_bitcode(&mut self, file: usize) -> bool {
         let objects = self.input.active.len();
         let listed = self.order.list.0.len();
         let met = match self.stack.last() {
@@ -172,110 +188,167 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
         }
         self.order.bitcode_parse.push(file);
         self.order.file_parse.push(self.input.active.len() + file);
-        if TRACE {
+        if self.input.trace {
             self.order.trace.push(Trace::File(self.input.active.len() + file));
         }
         self.stack.push((self.input.active.len() + file, 0));
+        true
     }
 
     /// Finish the open parses, innermost first, extracting as they go.
-    fn drain(&mut self) {
+    fn drain(&mut self) -> bool {
         let objects = self.input.active.len();
-        while let Some((file, next)) = self.stack.last_mut() {
-            let symbols = match file.checked_sub(objects) {
-                None => self.input.symbols.get(*file),
-                Some(bitcode) => self.input.bitcode.get(bitcode),
-            };
-            let Some(&Symbol { id, index, definition, weak, grouped }) = symbols.get(*next) else {
-                if TRACE {
-                    self.order.trace.push(Trace::End(*file));
-                }
-                if *file < objects {
-                    self.order.object_end_ranks[*file] = self.next_symbol_rank;
-                    self.order.list.0.push(*file);
-                    self.progress[*file] = Parse::Listed;
-                } else if let Some(stops) = self.order.bitcode_suspensions.get_mut(*file - objects)
-                    && !stops.is_empty()
-                {
-                    stops.push((usize::MAX, self.order.list.0.len()));
-                }
-                self.stack.pop();
-                self.claims = self.claims.min(self.stack.len());
-                continue;
-            };
-            let position = *next as u32;
-            *next += 1;
+        // Traces and names with several signatures are rare.
+        let noted = self.input.trace || !self.input.variants.is_empty() || !self.input.met_names.is_empty();
+        while self.step(objects, noted) {}
+        true
+    }
+
+    /// Process the next symbol of the innermost open parse, or end the parse.
+    /// False if none is open.
+    #[inline(always)]
+    fn step(&mut self, objects: usize, noted: bool) -> bool {
+        let Some((file, next)) = self.stack.last_mut() else { return false };
+        let symbols = match file.checked_sub(objects) {
+            None => self.input.symbols.get(*file),
+            Some(bitcode) => self.input.bitcode.get(bitcode),
+        };
+        let Some(&Symbol { id, index, definition, weak, grouped }) = symbols.get(*next) else {
             let file = *file;
-            if TRACE {
-                self.order.trace.push(Trace::Symbols(file, index as usize + 1));
+            return self.end(file, objects);
+        };
+        let position = *next as u32;
+        *next += 1;
+        let file = *file;
+        self.note_symbol(id as usize);
+        if noted {
+            self.note_use(objects, file, position, Symbol { id, index, definition, weak, grouped });
+        }
+        if definition {
+            self.define(objects, file, Symbol { id, index, definition, weak, grouped });
+        } else if !weak {
+            self.reference(id as usize);
+        }
+        true
+    }
+
+    /// The innermost parse has no symbols left.
+    #[inline(always)]
+    fn end(&mut self, file: usize, objects: usize) -> bool {
+        if self.input.trace {
+            self.order.trace.push(Trace::End(file));
+        }
+        if file < objects {
+            self.order.object_end_ranks[file] = self.next_symbol_rank;
+            self.order.list.0.push(file);
+            self.progress[file] = Parse::Listed;
+        } else if let Some(stops) = self.order.bitcode_suspensions.get_mut(file - objects)
+            && !stops.is_empty()
+        {
+            stops.push((usize::MAX, self.order.list.0.len()));
+        }
+        self.stack.pop();
+        self.claims = self.claims.min(self.stack.len());
+        true
+    }
+
+    #[inline(always)]
+    fn define(&mut self, objects: usize, file: usize, symbol: Symbol) -> bool {
+        let Symbol { id, index, weak, grouped, .. } = symbol;
+        let id = id as usize;
+        match self.state[id] {
+            Name::Provided if weak => {
+                self.order.shared_weak.push((file, index as usize));
+                true
             }
-            self.note_symbol(id as usize);
-            if !self.input.variants.is_empty()
-                && file < objects
-                && let Some(&Variant { class, called, .. }) = Variant::find(self.input.variants, file, position)
+            Name::Defined(first, first_weak) => self.define_again(objects, id, file, weak, first, first_weak),
+            Name::Absent | Name::Undefined | Name::Provided => self.define_first(id, file, weak, grouped),
+        }
+    }
+
+    /// Define a name that no replayed file defines yet.
+    #[inline(always)]
+    fn define_first(&mut self, id: usize, file: usize, weak: bool, grouped: bool) -> bool {
+        if grouped && self.stack.len() > 1 && self.claimed_outside(id, file) {
+            if !weak {
+                self.reference(id);
+            }
+        } else {
+            self.state[id] = Name::Defined(file as u32, weak);
+        }
+        true
+    }
+
+    /// Define a name that the file `first` defined before.
+    #[inline(always)]
+    fn define_again(
+        &mut self,
+        objects: usize,
+        id: usize,
+        file: usize,
+        weak: bool,
+        first: u32,
+        first_weak: bool,
+    ) -> bool {
+        let first = first as usize;
+        if self.progress.get(first) == Some(&Parse::Open) {
+            self.order.first_definitions.push((id, first));
+        }
+        if (file >= objects || (objects..u32::MAX as usize).contains(&first)) && self.contested[id] == 0 {
+            self.order.contested.push((id, first));
+            self.contested[id] = self.order.contested.len() as u32;
+        }
+        if first_weak && !weak {
+            self.state[id] = Name::Defined(file as u32, false);
+            if let Some(entry) = (self.contested[id] as usize).checked_sub(1) {
+                self.order.contested[entry].1 = file;
+            }
+        }
+        true
+    }
+
+    /// Trace a symbol, and record the signature with which its file uses a
+    /// name that has several.
+    #[cold]
+    fn note_use(&mut self, objects: usize, file: usize, position: u32, symbol: Symbol) {
+        let Symbol { id, index, definition, weak, .. } = symbol;
+        if self.input.trace {
+            self.order.trace.push(Trace::Symbols(file, index as usize + 1));
+        }
+        if !self.input.variants.is_empty()
+            && file < objects
+            && let Some(&Variant { class, called, .. }) = Variant::find(self.input.variants, file, position)
+        {
+            self.variants.entry(id as usize).or_default().add(class, called, definition, weak);
+        }
+        let met_name = !self.input.met_names.is_empty() && self.input.met_names.contains(&(id as usize));
+        // A reference that meets a LazySymbol only extracts it or marks
+        // it weak: it neither types nor calls it (addUndefinedFunction).
+        let lazy = met_name
+            && !definition
+            && !self.state[id as usize].defined()
+            && (self.input.provider)(id as usize).is_some_and(|m| self.members[m] == Member::Lazy);
+        if lazy && weak && file < objects {
+            // A weak reference retypes the LazySymbol (`lazy->signature`).
+            if let Some(found) = Variant::find(self.input.met, file, position) {
+                self.met.entry(id as usize).or_default().lazy(Some(found.class));
+            }
+        }
+        if met_name && !lazy {
+            // A bitcode symbol is untyped; an undefined one is called.
+            let met = if file < objects {
+                Variant::find(self.input.met, file, position).map(|found| (found.class, found.called))
+            } else {
+                Some((UNTYPED, true))
+            };
+            if let Some((class, called)) = met
+                && let Some(existing) = (self.met.entry(id as usize).or_default()).add(
+                    class,
+                    called,
+                    definition.then_some((weak, file as u32)),
+                )
             {
-                self.variants.entry(id as usize).or_default().add(class, called, definition, weak);
-            }
-            let met_name = !self.input.met_names.is_empty() && self.input.met_names.contains(&(id as usize));
-            // A reference that meets a LazySymbol only extracts it or marks
-            // it weak: it neither types nor calls it (addUndefinedFunction).
-            let lazy = met_name
-                && !definition
-                && !self.state[id as usize].defined()
-                && (self.input.provider)(id as usize).is_some_and(|m| self.members[m] == Member::Lazy);
-            if lazy && weak && file < objects {
-                // A weak reference retypes the LazySymbol (`lazy->signature`).
-                if let Some(found) = Variant::find(self.input.met, file, position) {
-                    self.met.entry(id as usize).or_default().lazy(Some(found.class));
-                }
-            }
-            if met_name && !lazy {
-                // A bitcode symbol is untyped; an undefined one is called.
-                let met = if file < objects {
-                    Variant::find(self.input.met, file, position).map(|found| (found.class, found.called))
-                } else {
-                    Some((UNTYPED, true))
-                };
-                if let Some((class, called)) = met
-                    && let Some(existing) = (self.met.entry(id as usize).or_default()).add(
-                        class,
-                        called,
-                        definition.then_some((weak, file as u32)),
-                    )
-                {
-                    self.order.met_duplicates.push((id as usize, existing as usize, file));
-                }
-            }
-            if definition {
-                let id = id as usize;
-                if weak && self.state[id] == Name::Provided {
-                    self.order.shared_weak.push((file, index as usize));
-                    continue;
-                }
-                if let Name::Defined(first, first_weak) = self.state[id] {
-                    let first = first as usize;
-                    if self.progress.get(first) == Some(&Parse::Open) {
-                        self.order.first_definitions.push((id, first));
-                    }
-                    if (file >= objects || (objects..u32::MAX as usize).contains(&first)) && self.contested[id] == 0 {
-                        self.order.contested.push((id, first));
-                        self.contested[id] = self.order.contested.len() as u32;
-                    }
-                    if first_weak && !weak {
-                        self.state[id] = Name::Defined(file as u32, false);
-                        if let Some(entry) = (self.contested[id] as usize).checked_sub(1) {
-                            self.order.contested[entry].1 = file;
-                        }
-                    }
-                } else if grouped && self.stack.len() > 1 && self.claimed_outside(id, file) {
-                    if !weak {
-                        self.reference(id);
-                    }
-                } else {
-                    self.state[id] = Name::Defined(file as u32, weak);
-                }
-            } else if !weak {
-                self.reference(id as usize);
+                self.order.met_duplicates.push((id as usize, existing as usize, file));
             }
         }
     }
@@ -287,25 +360,26 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
     fn claimed_outside(&mut self, id: usize, file: usize) -> bool {
         self.claimed.resize(self.input.names, u32::MAX);
         let waiting = self.stack.len() - 1;
-        for &(outer, next) in self.stack.get(self.claims..waiting).unwrap_or_default() {
+        for &(outer, next) in &self.stack[self.claims.min(waiting)..waiting] {
             let symbols = match outer.checked_sub(self.input.active.len()) {
                 None => self.input.symbols.get(outer),
                 Some(bitcode) => self.input.bitcode.get(bitcode),
             };
-            for symbol in symbols.iter().skip(next).filter(|symbol| symbol.grouped) {
-                let claim = &mut self.claimed[symbol.id as usize];
-                if *claim == u32::MAX {
-                    *claim = outer as u32;
+            for symbol in &symbols[next..] {
+                let id = symbol.id as usize;
+                if symbol.grouped && self.claimed[id] == u32::MAX {
+                    self.claimed[id] = outer as u32;
                 }
             }
         }
         self.claims = self.claims.max(waiting);
-        ![u32::MAX, file as u32].contains(&self.claimed[id])
+        let claim = self.claimed[id];
+        claim != u32::MAX && claim != file as u32
     }
 
-    fn reference(&mut self, id: usize) {
+    fn reference(&mut self, id: usize) -> bool {
         if self.state[id].defined() {
-            return;
+            return true;
         }
         self.state[id] = Name::Undefined;
         if let Some(member) = (self.input.provider)(id)
@@ -313,11 +387,12 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
         {
             self.extract(member, id);
         }
+        true
     }
 
-    fn extract(&mut self, member: usize, id: usize) {
+    fn extract(&mut self, member: usize, id: usize) -> bool {
         if !self.members[member].extract() {
-            return;
+            return true;
         }
         let (objects, listed) = (self.input.active.len(), self.order.list.0.len());
         match self.stack.last() {
@@ -343,43 +418,152 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                 self.state[id].provide();
             }
         }
+        true
     }
 
-    fn offer(&mut self, member: usize) {
+    /// Offer a name, which can already be referenced.
+    #[inline]
+    fn offer_name(&mut self, member: usize, id: usize, pending: bool, has_variants: bool, has_met: bool) -> bool {
+        // addLazy replaces a weak undefined symbol, keeping its signature.
+        if has_met
+            && self.state[id] == Name::Absent
+            && let Some(met) = self.met.get_mut(&id)
+        {
+            met.lazy(None);
+        }
+        // Once extracted, the rest of the offer only records symbol
+        // ranks. Nested parses cannot change the triggering name.
+        let variants = has_variants.then_some(|| self.variants.get(&id).is_some_and(Variants::undefined));
+        if self.members[member].triggers(pending, self.state[id], variants) {
+            self.extract(member, id);
+            self.drain();
+        }
+        true
+    }
+
+    #[inline(always)]
+    fn offer_names(&mut self, member: usize, pending: bool, has_variants: bool, has_met: bool) -> bool {
+        // Nothing refers to most members yet, so they only rank their names.
+        let wanted = pending | has_variants | has_met;
+        for &id in self.input.definitions[member] {
+            self.note_symbol(id);
+            if wanted {
+                self.offer_name(member, id, pending, has_variants, has_met);
+            }
+        }
+        true
+    }
+
+    fn offer(&mut self, member: usize) -> bool {
         self.order.offered[member] = self.order.list.0.len();
         let pending = self.members[member].begin_offer();
         let has_variants = !self.variants.is_empty();
-        for &id in self.input.definitions[member] {
-            self.note_symbol(id);
-            // addLazy replaces a weak undefined symbol, keeping its signature.
-            if self.state[id] == Name::Absent
-                && let Some(met) = self.met.get_mut(&id)
-            {
-                met.lazy(None);
+        let has_met = !self.input.met_names.is_empty();
+        self.offer_names(member, pending, has_variants, has_met);
+        if self.members[member] == Member::Lazy {
+            self.order.extractions.push((member, None));
+            if self.input.trace {
+                self.order.trace.push(Trace::Lazy(member));
             }
-            // Once extracted, the rest of the offer only records symbol
-            // ranks. Nested parses cannot change the triggering name.
-            let variants = has_variants.then_some(|| self.variants.get(&id).is_some_and(Variants::undefined));
-            if self.members[member].triggers(pending, self.state[id], variants) {
+        }
+        true
+    }
+}
+
+impl Replay<'_> {
+    /// Follow the inputs in command-line order.
+    fn inputs(&mut self) -> bool {
+        for object in 0..self.input.eager {
+            self.precede(object);
+            self.enter(object);
+        }
+        self.precede(self.input.eager)
+    }
+
+    /// Take all that precedes a command-line object.
+    fn precede(&mut self, object: usize) -> bool {
+        while self.before(object) {}
+        true
+    }
+
+    /// Take the next library, lazy member or bitcode file that precedes a
+    /// command-line object, in their order. False if none is left.
+    #[inline(always)]
+    fn before(&mut self, object: usize) -> bool {
+        let input = self.input;
+        if let Some(((objects, lazy, files), names)) = input.libraries.get(self.turn.libraries)
+            && *objects <= object
+            && *lazy <= self.turn.members
+            && *files <= self.turn.bitcode
+        {
+            self.turn.libraries += 1;
+            return self.supply(names);
+        }
+        self.member_or_bitcode(object)
+    }
+
+    /// Take the next lazy member or bitcode file, whichever comes first.
+    #[inline(always)]
+    fn member_or_bitcode(&mut self, object: usize) -> bool {
+        let input = self.input;
+        let file = input.bitcode_positions.get(self.turn.bitcode).filter(|&&(objects, _)| objects <= object);
+        if let Some(&objects) = input.positions.get(self.turn.members)
+            && objects <= object
+            && file.is_none_or(|&(_, lazy)| lazy > self.turn.members)
+        {
+            self.offer(self.turn.members);
+            self.turn.members += 1;
+            return true;
+        }
+        if file.is_none() {
+            return false;
+        }
+        self.begin_bitcode(self.turn.bitcode);
+        self.drain();
+        self.turn.bitcode += 1;
+        true
+    }
+
+    /// A shared library defines these names.
+    fn supply(&mut self, names: &[usize]) -> bool {
+        for &id in names {
+            self.state[id].provide();
+            self.note_symbol(id);
+        }
+        true
+    }
+
+    /// Parse an object, with all that it extracts.
+    #[inline(always)]
+    fn enter(&mut self, object: usize) -> bool {
+        self.begin::<false>(object);
+        self.drain()
+    }
+
+    /// Follow the references after all inputs.
+    fn roots(&mut self) -> bool {
+        for &id in self.input.roots {
+            if !self.state[id].defined()
+                && let Some(member) = (self.input.provider)(id)
+            {
                 self.extract(member, id);
                 self.drain();
             }
         }
-        if self.members[member] == Member::Lazy {
-            self.order.extractions.push((member, None));
-            if TRACE {
-                self.order.trace.push(Trace::Lazy(member));
-            }
+        true
+    }
+
+    fn generated(&mut self) -> bool {
+        for &object in self.input.generated {
+            self.enter(object);
         }
+        true
     }
 }
 
 pub fn order(input: &Input<'_>) -> Order {
-    if input.trace { order_impl::<true>(input) } else { order_impl::<false>(input) }
-}
-fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
     let objects = input.active.len();
-    let mut replay = Replay::<TRACE> {
+    let mut replay = Replay {
         input,
         state: vec![Name::Absent; input.names],
         members: vec![Member::Waiting; input.positions.len()],
@@ -412,55 +596,11 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
             unselected: Vec::new(),
             unreached: Vec::new(),
         },
+        turn: Turn { members: 0, bitcode: 0, libraries: 0 },
     };
-    let mut members = 0;
-    let mut bitcode = 0;
-    let mut libraries = input.libraries.iter().peekable();
-    for object in 0..=input.eager {
-        // Lazy members, bitcode files and libraries before this object, in
-        // their order.
-        loop {
-            while let Some((_, names)) = libraries
-                .next_if(|((objects, lazy, files), _)| *objects <= object && *lazy <= members && *files <= bitcode)
-            {
-                for &id in names {
-                    replay.state[id].provide();
-                    replay.note_symbol(id);
-                }
-            }
-            let member = (members < input.positions.len() && input.positions[members] <= object).then_some(members);
-            let file = input.bitcode_positions.get(bitcode).filter(|&&(objects, _)| objects <= object);
-            match (member, file) {
-                (Some(_), Some(&(_, lazy))) if lazy <= members => {}
-                (Some(member), _) => {
-                    replay.offer(member);
-                    members += 1;
-                    continue;
-                }
-                (None, Some(_)) => {}
-                (None, None) => break,
-            }
-            replay.begin_bitcode(bitcode);
-            replay.drain();
-            bitcode += 1;
-        }
-        if object < input.eager {
-            replay.begin::<false>(object);
-            replay.drain();
-        }
-    }
-    for &id in input.roots {
-        if !replay.state[id].defined()
-            && let Some(member) = (input.provider)(id)
-        {
-            replay.extract(member, id);
-            replay.drain();
-        }
-    }
-    for &object in input.generated {
-        replay.begin::<false>(object);
-        replay.drain();
-    }
+    replay.inputs();
+    replay.roots();
+    replay.generated();
     replay.order.unreached = unreached(input, &replay.members, &replay.state);
     // Objects the replay did not reach keep their relative order.
     for object in 0..objects {
@@ -571,6 +711,3 @@ fn unreached(input: &Input<'_>, providers: &[Member], state: &[Name]) -> Vec<usi
     }
     (0..unreached.len()).filter(|&m| unreached[m]).collect()
 }
-
-#[cfg(test)]
-mod tests;

@@ -41,7 +41,10 @@ impl<'a> TemplateChecked<'a> {
         unused: &mut FxHashSet<Vec<u8>>,
         hidden: &bald_elf_replace_state::calls::Proof,
     ) -> Result<(), String> {
-        self.0.iter().try_for_each(|c| hooks(c, required))?;
+        self.0.iter().try_for_each(|c| hooks(c, required, &elf.layout.keep_unique))?;
+        if elf.layout.warn_symbol_ordering {
+            self.0.iter().try_for_each(|c| ordered(c, &elf.layout.symbol_order))?;
+        }
         bald_elf_replace_imports::listed::kept(par, &self.0, elf, shelf)?;
         if let crate::gc::Collection::Direct(population) = gc {
             population.apply(par, image, shelf, &mut self.0, unused)?;
@@ -139,9 +142,14 @@ pub fn template<'a>(
 /// `-init` and `-fini` name symbols (`_init` and `_fini` by default) that
 /// need not exist: the dynamic table has a tag only for one that does. An
 /// object that starts or stops defining one of the names the link itself
-/// refers to (`required`) would leave the table as it was.
-fn hooks(c: &Changed<'_>, required: &FxHashSet<Vec<u8>>) -> Result<(), String> {
-    let refers = |name: &[u8]| matches!(name, b"_init" | b"_fini") || required.contains(name);
+/// refers to (`required`) would leave the table as it was. LLD warns of a
+/// `--keep-unique` name (`unique`) that nothing defines.
+fn hooks(c: &Changed<'_>, required: &FxHashSet<Vec<u8>>, unique: &[String]) -> Result<(), String> {
+    let refers = |name: &[u8]| {
+        matches!(name, b"_init" | b"_fini")
+            || required.contains(name)
+            || unique.iter().any(|unique| unique.as_bytes() == name)
+    };
     let symbols = c.object.symbols.iter().enumerate();
     let defines: FxHashSet<&[u8]> = symbols
         .filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.shndx != u32::from(SHN_UNDEF))
@@ -153,6 +161,23 @@ fn hooks(c: &Changed<'_>, required: &FxHashSet<Vec<u8>>) -> Result<(), String> {
     let stops = || c.old.globals.keys().map(Vec::as_slice).find(|name| refers(name) && !defines.contains(name));
     match starts.or_else(stops) {
         Some(name) => Err(format!("{} is a name the link itself refers to", String::from_utf8_lossy(name))),
+        None => Ok(()),
+    }
+}
+
+/// The link warns of a name in `--symbol-ordering-file` that no object
+/// defines: another one may define what this object stops defining, or not.
+fn ordered(c: &Changed<'_>, order: &bald_symbol_list::SymbolList) -> Result<(), String> {
+    if order.is_empty() {
+        return Ok(());
+    }
+    let mut gone: FxHashSet<&[u8]> = c.old.globals.keys().chain(&c.old.locals).map(Vec::as_slice).collect();
+    for (i, _) in c.object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.shndx != u32::from(SHN_UNDEF)) {
+        gone.remove(c.object.symbol_name(i));
+    }
+    // Asked of the few names that go, as the file may list a whole program's.
+    match (!gone.is_empty()).then(|| order.iter().find(|name| gone.contains(name))).flatten() {
+        Some(name) => Err(format!("the symbol ordering file names {}, which goes", String::from_utf8_lossy(name))),
         None => Ok(()),
     }
 }

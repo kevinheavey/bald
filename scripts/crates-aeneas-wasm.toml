@@ -85,10 +85,11 @@ cases = "WasmElementCases"
 modules = { WasmElements = ["expression_put", "element_put"] }
 
 [wasm-room]
-roots = ["crate::padded"]
+roots = ["crate::padded", "crate::reserve"]
 uses = ["binary-write"]
 cases = "WasmRoomCases"
-modules = { OverflowMode = [], WasmRoomSize = ["padded_ok"] }
+modules = { OverflowMode = [], WasmDigits = [], WasmRoomSize = ["padded_ok"], RoomRead = ["uleb_reads", "sections_exact"], RoomWrite = ["push_room_exact", "push_plain", "push_counted"], RoomReserve = ["grow_exact", "reserve_exact"] }
+models = { "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.position" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.find" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail" }
 
 [wasm-reloc-field]
 roots = ["crate::signed", "crate::module_relative", "crate::write", "crate::store", "crate::read_leb", "crate::address", "crate::slot", "crate::Operand::decode", "crate::Operand::addend", "crate::Operand::accepts"]
@@ -108,3 +109,11 @@ roots = ["crate::offsets::PatchField::value"]
 uses = ["wasm-reloc-field"]
 cases = "WasmOffsetCases"
 modules = { WasmOffsetPatch = ["value_ok"] }
+
+[wasm-load-order]
+roots = ["crate::load_order::order"]
+include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
+arbitrary = true
+cases = "WasmReplayCases"
+models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"] }

@@ -1,9 +1,11 @@
-import WasmLinkClaim
+import WasmLinkValidExplain
 import WasmLinkMeaningFind
 
 /-! Check another linker's module against what the claim about whole links asks of it:
 
-    WasmLinkClaimMain a.wasm crt1.o main.o -L lib -lc --export=f -/
+    WasmLinkClaimMain a.wasm crt1.o main.o -L lib -lc --export=f
+
+A second line names functions that the stages do not explain (`Explained`) though the search found what they are. -/
 namespace WasmLink.Meaning
 open CoreLink
 
@@ -20,32 +22,41 @@ def orders : List String → List (List String)
   | x :: rest => (orders rest).flatMap fun l => (List.range (l.length+1)).map fun i => l.take i ++ [x] ++ l.drop i
 
 /-- What the claim says about a finished file: the first choice of a job for which the file is right, or an error. -/
-def explain (j : Job) (path : String) (b : ByteArray) : Result Unit := do
+def explain (j : Job) (path : String) (b : ByteArray) : Result (List Nat) := do
   let s := j.settings
   let first := s.options.asked
   let loaders ← loaders s.options j.inputs
   let more := if loaders.length < 2 then [] else
     ((orders (loaders.take 5)).drop 1).map fun some_ => some_ ++ first.filter (!some_.contains ·)
   let out ← readView path b
-  let attempt (asked : List String) : Result Unit := do
+  let attempt (asked : List String) : Result (List Nat) := do
     let l ← resolveIn asked s.options j.inputs
     if let some e := l.wrongWidth then throw e
     require l.healthy "an input is not valid"
-    match Meaning.audit s l (l.find out.module) b with
-    | .ok () => return
+    for o in l.files do
+      for (g, fixups) in o.module.functions.toList.zip o.code.toList do
+        require (related o g.body fixups.toList) s!"{o.path}: an index has no relocation"
+    let im := l.find out.module
+    match Meaning.audit s l im b with
+    | .ok () => return l.unexplained im out.module
     -- wasm-ld drops local symbols marked `used`, and Bald keeps them.
-    | .error e => if (Meaning.audit s l (l.find out.module (locals := true)) b).toBool then return else throw e
+    | .error e =>
+      let im := l.find out.module (locals := true)
+      if (Meaning.audit s l im b).toBool then return l.unexplained im out.module else throw e
   match attempt first with
-  | .ok () => return
-  | .error e => if more.any fun asked => (attempt asked).toBool then return else throw e
+  | .ok found => return found
+  | .error e => match more.findSome? fun asked => (attempt asked).toOption with
+    | some found => return found
+    | none => throw e
 
 def report (path : String) (args : List String) : IO Unit := do
   let j ← Job.read args
   CoreLink.get (require (!j.settings.relocatable) "relocatable files are not supported")
   let l ← CoreLink.get (resolve j.lax.settings.options j.inputs)
   if let some e := l.beyond then IO.println s!"outside: {e}"; return
-  CoreLink.get (explain j path (← IO.FS.readBinFile path))
+  let found ← CoreLink.get (explain j path (← IO.FS.readBinFile path))
   IO.println "right"
+  unless found.isEmpty do IO.println s!"{found.length} functions are not explained: {found}"
 
 end WasmLink.Meaning
 

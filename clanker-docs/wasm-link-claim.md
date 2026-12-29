@@ -18,8 +18,10 @@ A linker is a function from the files and the arguments to a module, or nothing 
 `Right` is what the Lean linker promises of its own files, [`Sound`](link-wasm.md#what-a-successful-link-means), with two differences:
 
 - It says nothing of debug information. wasm-ld and Bald merge equal strings there, so its sections are not those of the inputs one after another.
-- The module has to be valid only if the object files are (`Link.Healthy`). No linker checks the code that it is given. Clang 18 gives the address
-  globals of wasm64 objects 32 bits, and linkers don't mind, so these count with the right width.
+- The module has to be valid only if the object files are as compilers make them (`Link.Healthy`), since no linker checks the code that it is given:
+  - They are valid. Clang 18 gives the address globals of wasm64 objects 32 bits, and linkers don't mind, so these count with the right width.
+  - Each index in a function that a linker renumbers has a relocation, and that names what the field already holds (`Related`). Without one,
+    a linker can't know that a number is an index. Only calls through table 0 can do without.
 
 So a right module does what the inputs say ([`Preserves`](wasm-link-meaning.md#the-statement)), can start (`Starts`), and has the custom sections of the inputs.
 
@@ -64,7 +66,8 @@ Measured on 2026-12-29 with LLD 23.1.5, Bald and the Lean linker:
 | Links that `wasm_link_meaning.py`, `wasm_link_basic.py`, `wasm_link_exceptions.py` and `wasm_link_shared.py` make | All of Bald's right, with incremental relinks |
 | 300 links of `difftest-wasm-resolution.py`, whose files contradict each other on purpose, with native code only | 292 outside |
 
-In all of these the object files and archive members that were linked are valid, so the premise of the part about validity holds.
+In all of these the object files and archive members that were linked are valid. `Related` holds for them too, and for all 21,751 functions of wasi-libc, libc++, Clang's
+runtime and Rust's libraries for five WebAssembly targets. [`wasm_link_related.py`](../verification/wasm_link_related.py) checks the installed ones.
 
 ## Checking a module
 
@@ -96,13 +99,41 @@ So no stage has to show more than the claim needs, and each module that the chec
 | Limits | `Limited` | Size and limits of memory and the table, `dylink.0` |
 | Custom sections | `Customs` | Those of the inputs, without debug information |
 | Encoding | `Encoded` | The file is an encoding of the module |
-| Validity | `Sane` | Valid files give a valid module |
+| Validity | `Sane` | [What the other stages leave open](#validity): the tables of the module, constant expressions and functions of a linker's own |
 
 `join` proves the claim for a linker with four steps (`Pipeline`: `select`, `mark`, `place`, `write`) from what each step owes
 (`Pipeline.Correct`). `Meanings` says what the linker's records stand for, and whoever proves a stage about Bald fills it in. `own_correct` shows that all
 assumptions of `join` can hold at once, for steps made up from the Lean linker. That says nothing about Bald's.
 
-Validity need not be about Rust at all. It should follow in Lean from the other stages and the validity of the inputs.
+### Validity
+
+Most of it is proved in Lean for every linker. `tidy_valid` says that a module which meets the other stages and is `Tidy` is valid. `Tidy` has the typing rules of
+[`Valid`](link-wasm.md#checking-validity), but it asks nothing of functions that the stages explain (`Explained`):
+
+| Function | Why it is valid |
+| --- | --- |
+| Kept from a file | It was valid there. `Code` says that its body is the same with other numbers, and `body_moved` that an engine reads it so. `Numbers`, `Spaces` and `Code` say that each number stands for something of the same type (`kept_renumbers`), and `Typed.moved` that this is enough |
+| A trap, or a call that passes on its arguments | Its code is known (`explained_valid`) |
+| `__wasm_call_ctors`, wrapped commands | `Starting` gives their code, and they call functions with the types that the files say |
+
+So a proof about Bald never looks at the types of the code that it links. For a kept function it shows `Agrees` instead: the files agree on the types of the globals and
+tables that the function uses, and memory has the width that they expect. Bald refuses files that don't.
+
+The rest does not follow from the other stages, and has to be shown. Smallest example: a right module with one more function that nothing uses, whose
+code is `drop`. No stage says anything about it. The others leave open:
+
+| Rule | What the other stages say |
+| --- | --- |
+| Types | Nothing about types that no kept function has |
+| Imports, tables, memories, tags | The items that kept things use, and the size and limit of memory |
+| Globals | The number that a kept one starts with, not whether an `i32.const` or `i64.const` gives it |
+| Exports | What each stands for, but nothing of the parts of wasm-ld's start-up code that `--export-all` shows, nor that names differ |
+| Start function | What it does, not its type |
+| Elements, data | Where they go, but not the type of the elements |
+| Names | Nothing about UTF-8. Symbol names in an object needn't be valid. Bald refuses those, and wasm-ld copies them |
+
+`WasmLinkClaimMain` also asks whether the stages explain each function that it finds a place for (`Link.explains`, which `explains_sound` proves right). They do in every module of all three linkers
+that the tests make.
 
 ### Bald's functions
 
@@ -112,23 +143,52 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | --- | --- | --- |
 | Arguments | `bald_wasm_args::parse_link` | [Option histories, limits, output kinds, entry point](aeneas.md#webassembly-runtime-options-and-backend-readers). None says that the result is that of `Settings.parse` |
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | Numbers and [custom sections](../verification/aeneas/WasmCustom.lean). None for objects |
-| Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
+| Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
 | Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Order of segments](../verification/aeneas/StableOrder.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
 | Code, Data | `bald_wasm_patch::Patcher`, `bald_wasm_emit::emit::append` | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers), not the choice of rows |
 | Startup | `bald_wasm_runtime`, `bald_wasm_image` | [The code of wrapped commands](../verification/aeneas/WireWrapper.lean) |
 | Custom sections | `bald_wasm_customs`, `bald_wasm_finish::finish::finish` | |
-| Encoding | `bald_wasm_finish::finish::finish`, `bald_wasm_room::reserve` | [Section frames](../verification/aeneas/WasmBytes.lean) and [room for edits](../verification/aeneas/WasmRoomSize.lean) |
+| Encoding | `bald_wasm_finish::finish::finish`, `bald_wasm_room::reserve` | [Section frames](../verification/aeneas/WasmBytes.lean). [Room for edits](../verification/aeneas/RoomReserve.lean) keeps the module and `Located` |
 
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 
 - **Translate as they are:** `bald_wasm_resolution::link::resolve` and `same_function_type`.
-- **Translates after a rewrite:** `load_order::order`. Aeneas reports an internal error for a loop that calls a `&mut self` method without a result, if the
-  structure holds borrows. It accepts the same loop if the method returns a value.
+- **Translates after a rewrite,** which also saved 6 to 12% of its instructions: `load_order::order`. Aeneas reports an internal error for a loop that calls a `&mut self`
+  method without a result, if the structure holds borrows. It accepts the same loop if the method returns a value. Code after a branch is copied into each arm,
+  so a long method is easier to prove as several short ones.
 - **Don't translate:** `select_comdats` ("Unreachable"), `select_definitions` (needs the body of `Lto`), `segments::layout` ("Can't find abstraction") and
   `patch_data` (internal error).
 - **Not known:** the entry points of the other steps. Their crates take minutes and gigabytes to extract, so start with the functions inside.
+
+### The order of the files
+
+`load_order::order` finds the order in which wasm-ld begins and ends reading files, and which archive members it loads. For links without LTO, `order_right`
+in [WasmReplayMeaning](../verification/aeneas/WasmReplayMeaning.lean) proves that this is the Lean linker's order: if `order` returns and asks for no
+more members, its lists begin with the files that `Loading.walk` reads for the same inputs, in the same order. Objects that neither reads come last.
+The proof has two layers:
+
+- [WasmReplay](../verification/aeneas/WasmReplay.lean) says what the Rust does as a short procedure on plain lists (`order_exact`): `View.next` for a symbol,
+  `Offers` for an archive member and `Follows` for all inputs.
+- `WasmReplayMeaning` matches each step of that procedure with steps of the Lean linker (`Sim`, `At.next`, `same_order`).
+
+The theorem assumes:
+
+- What the caller passes describes the files (`Setting.Good`, `Lists`, `Placed`). That is for the proof about `archive_resolve::run`. Names that no file mentions and
+  members that define nothing may be missing.
+- Each name has one signature, and nothing asks for a trace (`Native`).
+- **Files agree about COMDAT groups that they share** (`Agree`): a group has the same names in each file, equally strong.
+- The Lean linker's walk succeeds, with later strong definitions allowed. The roots have the same order.
+
+On 2026-12-29 all of this held, and so did the conclusion, for each of the 47 links of the corpus that call `order`: C++ with up to 1,948 definitions in groups, Rust with up to 1,241
+archive members. A scratch copy of Bald wrote down the arguments and results, and a Lean program compared them with the files. None of these links has a shared library.
+
+The replay knows which names are in groups, but not which groups there are. If files disagree about a group, it can take a definition for present that was
+dropped. Then Bald reports an undefined symbol where wasm-ld loads one more archive member. Compilers don't write such files. For example, `a.o` has the
+group `G` with `f`, the first archive member has `G` with `f` and `g`, and the second has `g`. The Lean linker refuses this link too.
+
+Next is the caller: `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

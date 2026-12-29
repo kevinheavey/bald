@@ -341,6 +341,9 @@ An engine refuses a module that breaks the validation rules of WebAssembly.
 | `WasmLinkValidSpec` | The rules: types, instructions, and `Valid` for a whole module |
 | `WasmLinkValid` | The checker |
 | `WasmLinkValidSteps`, `WasmLinkValidProofs` | The proof that the checker follows the rules |
+| `WasmLinkValidMove` | Code stays well typed if its indices are renumbered consistently (`Typed.moved`) |
+| `WasmLinkValidRead`, `WasmLinkValidToken` | Instructions are read the same wherever they stand, and a body is a list of tokens |
+| `WasmLinkValidFields` to `WasmLinkValidExplain` | [Why modules of any linker are valid](wasm-link-claim.md#validity) |
 
 `validate_exact` states that `validate m` succeeds exactly when `Valid m`
 holds, so the checker neither accepts a bad module nor rejects a good one. A
