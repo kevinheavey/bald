@@ -1,14 +1,15 @@
 #![forbid(unsafe_code)]
+mod reach;
 mod table;
-use anyhow::{Result, bail, ensure};
+use anyhow::{Result, ensure};
 use bald_wasm_values::reachable::Reachable;
 use std::collections::{BTreeSet, HashSet};
 
 use bald_wasm_gc_types::{Live, Prepared, SelectionState};
-use bald_wasm_object::object::{Chunk, Object, Symbol};
 use bald_wasm_reachability::reachability;
 use bald_wasm_resolution::link::function_type_index;
 use bald_wasm_select::select::{add_export, add_function_export};
+use reach::{Marks, local_no_strip, push_relocs, root_file};
 
 #[derive(Clone, Copy)]
 enum ExportSymbol {
@@ -20,56 +21,6 @@ enum ExportSymbol {
     Local(usize),
 }
 const _: () = assert!(std::mem::size_of::<ExportSymbol>() == std::mem::size_of::<Option<usize>>());
-
-/// Queue the symbols a live chunk references; type-index relocations are not edges.
-fn push_relocs(queue: &mut Vec<(usize, usize)>, object: &Object<'_>, oi: usize, chunk: &Chunk<'_>) {
-    queue.extend(
-        object
-            .relocs(chunk)
-            .iter()
-            .filter(|r| r.kind != 9)
-            .filter_map(|r| r.symbol_index().map(|i| (oi, i.0 as usize))),
-    );
-}
-
-fn local_no_strip(object: &Object<'_>, s: &Symbol<'_>) -> bool {
-    s.kind != 3
-        && s.local()
-        && s.flags & 0x80 != 0
-        // A local export_name roots its function through the export instead.
-        && !(s.kind == 0 && object.export_name(s.index).is_some())
-}
-
-fn root_file(
-    queue: &mut Vec<(usize, usize)>,
-    live_data: &mut Reachable,
-    object: &Object<'_>,
-    oi: usize,
-    kept: impl Fn(&str) -> Option<(usize, usize)>,
-) {
-    // A global constructor in a discarded COMDAT still runs: it is the kept
-    // copy, as in wasm-ld. Only a local one goes with its group.
-    for &(_, si) in &object.constructors {
-        let symbol = &object.symbols[si];
-        match object.discarded(symbol) {
-            false => queue.push((oi, si)),
-            true if !symbol.local() => queue.extend(kept(symbol.name)),
-            true => {}
-        }
-    }
-    // Deliberately honor local NO_STRIP in a live file, unlike wasm-ld, which
-    // roots only global symbols. It never makes the file live by itself.
-    for (si, s) in object.symbols.iter().enumerate() {
-        if local_no_strip(object, s) && !object.discarded(s) {
-            queue.push((oi, si));
-        }
-    }
-    for (di, d) in object.data.iter().enumerate() {
-        if d.retain && !d.discarded && live_data.insert((oi, di)) {
-            push_relocs(queue, object, oi, d);
-        }
-    }
-}
 
 /// Undefine the live section bounds of sections without a live segment.
 /// Returns whether any was undefined.
@@ -400,83 +351,15 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             .resolution_cache
             .resolve(r, || bald_wasm_resolution::link::resolve(&selection.objects, &selection.defs, r))
     };
-    let mut promoted = vec![false; selection.objects.len()];
-    // The pending members, and those the walk since found a definition of.
-    let mut waiting = vec![false; if pending.is_empty() { 0 } else { selection.objects.len() }];
-    let mut reached = Vec::new();
-    for oi in pending {
-        let mut symbols = selection.objects[oi].symbols.iter().enumerate();
-        match symbols.any(|(si, s)| !s.undefined() && live_symbols.contains(&(oi, si))) {
-            true => reached.push(oi),
-            false => waiting[oi] = true,
-        }
-    }
-    loop {
-        while let Some(r) = queue.pop() {
-            let r = resolve(r);
-            if !live_symbols.insert(r) {
-                continue;
-            }
-            let o = &selection.objects[r.0];
-            let s = &o.symbols[r.1];
-            if s.undefined() {
-                continue;
-            }
-            if waiting.get(r.0) == Some(&true) {
-                waiting[r.0] = false;
-                reached.push(r.0);
-            }
-            ensure!(!o.discarded(s), "reference to discarded COMDAT local symbol {}", s.name);
-            if s.common() || s.absolute() {
-                continue;
-            }
-            let chunk = match s.kind {
-                0 => {
-                    let ci = s.index as usize - o.imports.len();
-                    if !live_code.insert((r.0, ci)) {
-                        continue;
-                    }
-                    &o.code[ci]
-                }
-                1 => {
-                    let di = s.index as usize;
-                    if !live_data.insert((r.0, di)) {
-                        continue;
-                    }
-                    &o.data[di]
-                }
-                4 => {
-                    live_tags.insert((r.0, s.index as usize - o.tag_imports.len()));
-                    continue;
-                }
-                2 => {
-                    let gi = s.index as usize - o.globals.len();
-                    if !live_globals.insert((r.0, gi)) {
-                        continue;
-                    }
-                    for reference in &o.global_refs[gi] {
-                        if reference.kind != 6 {
-                            queue.push((r.0, o.global_symbol(gi, reference)?));
-                        }
-                    }
-                    &o.defined_globals[gi]
-                }
-                5 => continue,
-                _ => bail!("unsupported live symbol {}", s.name),
-            };
-            push_relocs(&mut queue, o, r.0, chunk);
-        }
-        // A deferred archive member with a live definition roots the rest.
-        if reached.is_empty() {
-            break;
-        }
-        reached.sort_unstable();
-        for oi in reached.drain(..) {
-            promoted[oi] = true;
-            let kept = |name: &str| selection.defs.get(name).copied();
-            root_file(&mut queue, &mut live_data, &selection.objects[oi], oi, kept);
-        }
-    }
+    let mut marks =
+        Marks { symbols: live_symbols, code: live_code, data: live_data, globals: live_globals, tags: live_tags };
+    let mut members = reach::members(&marks, &selection.objects, &pending);
+    reach::reach(&mut queue, &mut marks, &mut members, &selection.objects, resolve, |name| {
+        selection.defs.get(name).copied()
+    })?;
+    let promoted = members.promoted;
+    let Marks { symbols: mut live_symbols, code: live_code, data: live_data, globals: live_globals, tags: live_tags } =
+        marks;
     // As in wasm-ld, __start_SEC and __stop_SEC keep no segment alive: they
     // bound the live segments named SEC, and with none they are undefined.
     if let Some((mut queue, mut exports)) = retry

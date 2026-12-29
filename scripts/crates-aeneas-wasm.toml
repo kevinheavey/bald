@@ -139,3 +139,16 @@ opaque = ["crate::_::offset", "crate::_::outside_tls", "crate::undefined_tls", "
 cases = "WasmPatchCases"
 models = { "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()", "hashbrown_1.set.HashSet" = "List T", "hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)" }
 modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"] }
+
+# Everything that the roots of a module lead to stays.
+[wasm-gc-walk]
+roots = ["crate::reach::reach", "crate::reach::members"]
+include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_"]
+labels = true
+arbitrary = true
+cases = "WasmReachCases"
+modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachCases = [], WasmReachWitness = ["walked"] }
+
+[wasm-gc-walk.models]
+"alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
+"alloc.collections.btree.set.BTreeSet.insert" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.insert coreallocAllocatorCloneInst corecmpOrdInst s x (); ok (old.isNone, s)"

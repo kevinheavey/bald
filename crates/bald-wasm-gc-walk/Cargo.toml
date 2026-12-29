@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 bald-wasm-instructions.workspace = true
+bald-wasm-binary.workspace = true
 bald-wasm-gc-types.workspace = true
 bald-wasm-linker-code.workspace = true
 bald-wasm-object.workspace = true

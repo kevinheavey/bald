@@ -1,0 +1,134 @@
+import WasmGcWalk
+
+/-! What the ordered walk marks in a small link. A function calls one in an archive member, which brings the member's constructor, its
+`used` variable and its retained segment. -/
+open Aeneas Aeneas.Std Result bald_wasm_gc_walk
+namespace WasmReachCases
+
+/-- Nothing that an example reaches uses these types. -/
+instance types : Foreign Unit where
+  type0 _ := Unit
+  type1 := Unit
+  type2 := Unit
+  type3 _ _ _ := Unit
+  type4 := Unit
+  type5 _ _ _ _ := Unit
+  type6 _ _ _ _ := Unit
+
+/-- Some value of a type, field by field. -/
+macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)
+
+/-- All errors are one value, and no example looks up a name. -/
+instance calls : Calls Unit where
+  function0 _ _ h := ok h
+  function1 _ _ _ _ h := ok h
+  function2 _ := fail .undef
+  function3 _ := fail .undef
+  function4 _ _ := fail .undef
+  function5 _ _ _ := ok ()
+  function6 _ _ _ := fail .undef
+  function7 _ _ _ _ _ := fail .undef
+  function8 _ _ _ _ _ _ := fail .undef
+  function9 _ _ := fail .undef
+  function10 _ _ _ := fail .undef
+
+def vec {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : alloc.vec.Vec α := ⟨.from l h⟩
+def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : Slice α := .from l h
+
+def object : bald_wasm_object.object.Object := by any
+def symbol : bald_wasm_object.object.Symbol := by any
+def chunk : bald_wasm_object.object.Chunk := by any
+
+abbrev Reloc := bald_wasm_object.object.Reloc
+
+/-- A function that calls one it does not define, and uses a variable that names a tag. Another function is dead. Relocations for a type
+and for the offset of a section are no references. -/
+def main : bald_wasm_object.object.Object := { object with
+  symbols := vec [{ symbol with kind := 0#u8 }, { symbol with kind := 0#u8, flags := 16#u32 }, { symbol with kind := 1#u8, flags := 2#u32 },
+    { symbol with kind := 0#u8, index := 1#u32 }, { symbol with kind := 4#u8 }]
+  relocations := .Wide (vec [⟨0#u8, 0#usize, 1#u32, 0#i64⟩, ⟨6#u8, 0#usize, 3#u32, 0#i64⟩, ⟨9#u8, 0#usize, 3#u32, 0#i64⟩,
+    ⟨5#u8, 0#usize, 2#u32, 0#i64⟩, ⟨10#u8, 0#usize, 4#u32, 0#i64⟩])
+  code := vec [{ chunk with relocs := ⟨0#usize, 4#usize⟩ }, chunk]
+  data := vec [{ chunk with relocs := ⟨4#usize, 5#usize⟩ }] }
+
+/-- A member with the function, a constructor, a `used` variable, a dead function and a retained segment that names another function. -/
+def member : bald_wasm_object.object.Object := { object with
+  lazy := true
+  symbols := vec [{ symbol with kind := 0#u8 }, { symbol with kind := 0#u8, flags := 2#u32, index := 1#u32 },
+    { symbol with kind := 1#u8, flags := 130#u32 }, { symbol with kind := 0#u8, index := 2#u32 }, { symbol with kind := 0#u8, index := 3#u32 }]
+  relocations := .Wide (vec [⟨2#u8, 0#usize, 4#u32, 0#i64⟩])
+  constructors := vec [(0#u32, 1#usize)]
+  code := vec [chunk, chunk, chunk, chunk]
+  data := vec [chunk, { chunk with retain := true, relocs := ⟨0#usize, 1#usize⟩ }] }
+
+def objects : Slice bald_wasm_object.object.Object := slice [main, member]
+
+/-- The call goes to the member. -/
+def target (r : Std.Usize × Std.Usize) : Std.Usize × Std.Usize := if r = (0#usize, 1#usize) then (1#usize, 0#usize) else r
+
+def resolve : core.ops.function.Fn Unit (Std.Usize × Std.Usize) (Std.Usize × Std.Usize) :=
+  { FnMutInst := { FnOnceInst := { call_once := fun _ r => ok (target r) }, call_mut := fun _ r => ok (target r, ()) }, call := fun _ r => ok (target r) }
+
+def kept : core.ops.function.Fn Unit Str (Option (Std.Usize × Std.Usize)) :=
+  { FnMutInst := { FnOnceInst := { call_once := fun _ _ => ok none }, call_mut := fun _ _ => ok (none, ()) }, call := fun _ _ => ok none }
+
+def bits (rows : List (Std.Usize × Std.Usize)) (words : List Std.U64) (h : rows.length ≤ Std.Usize.max := by simp; scalar_tac)
+    (h' : words.length ≤ Std.Usize.max := by simp; scalar_tac) : bald_wasm_values.reachable.Reachable := .Bits (vec rows h) (vec words h') 0#usize
+
+/-- Nothing is live but the symbols in `main` and `member`. -/
+def marks (main member : Std.U64) : reach.Marks := {
+  symbols := bits [(0#usize, 5#usize), (1#usize, 5#usize)] [main, member]
+  code := bits [(0#usize, 2#usize), (1#usize, 4#usize)] [0#u64, 0#u64]
+  data := bits [(0#usize, 1#usize), (1#usize, 2#usize)] [0#u64, 0#u64]
+  globals := ⟨[], false⟩
+  tags := ⟨[], false⟩ }
+
+def pending : Slice Std.Usize := slice [1#usize]
+def queue : alloc.vec.Vec (Std.Usize × Std.Usize) := vec [(0#usize, 0#usize)]
+
+def get {α : Type} (r : Result α) : Option α :=
+  match r.match with
+  | .ok x => some x
+  | _ => none
+
+def words : bald_wasm_values.reachable.Reachable → List Nat
+  | .Bits _ w _ => w.val.map (·.val)
+  | _ => []
+
+/-- The marks of symbols, functions and segments as bits, then the tags and the members with their roots. -/
+def walked : Option (List Nat × List Nat × List Nat × List (Nat × Nat) × List Bool) := get do
+  let m ← reach.members (marks 0#u64 0#u64) objects pending
+  let (r, _, m, members) ← reach.reach resolve kept queue (marks 0#u64 0#u64) m objects () ()
+  match r with
+  | .Ok _ => ok (words m.symbols, words m.code, words m.data, m.tags.entries.map fun e => (e.1.1.val, e.1.2.val), members.promoted.val)
+  | .Err _ => fail .panic
+
+/-- A relocation for a type or for the offset of a section keeps nothing. -/
+def ReachNamed := walked.map (·.2.1)
+/-- A tag that a segment names. -/
+def ReachTag := walked.map (·.2.2.2.1)
+/-- A segment that a function names. -/
+def ReachSegment := walked.map (·.2.2.1)
+/-- The definition of a live symbol. -/
+def ReachDefined := walked.map (·.1)
+/-- The constructor, the `used` variable and the retained segment of the member. -/
+def ReachConstructor := walked.map (·.1)
+def ReachUsed := walked.map (·.1)
+def ReachRetained := walked.map (·.2.2.1)
+def ReachPromoted := walked.map (·.2.2.2.2)
+/-- The member waits until the walk reaches its function. -/
+def ReachWaits := walked.map (·.2.2.2.2)
+/-- It doesn't wait if that is live before. -/
+def ReachBefore := (get (reach.members (marks 0#u64 1#u64) objects pending)).map (·.reached.val.map (·.val))
+/-- Marking a bit twice. -/
+def ReachTwice := (get do
+  let (a, s) ← bald_wasm_values.reachable.Reachable.insert (marks 0#u64 0#u64).symbols (1#usize, 2#usize)
+  let (b, s) ← bald_wasm_values.reachable.Reachable.insert s (1#usize, 2#usize)
+  ok (a, b, words s) : Option (Bool × Bool × List Nat))
+
+/-- A function whose group another file supplies. -/
+def ReachDropped := get (bald_wasm_object.object.Object.discarded { object with
+  comdats := vec [⟨symbol.name, .new _⟩]
+  code := vec [{ chunk with discarded := true }] } { symbol with kind := 0#u8 })
+
+end WasmReachCases

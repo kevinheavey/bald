@@ -2344,6 +2344,10 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   get the same key exactly when they are the same type with the same indices.
   [WasmTypeGroups](../verification/aeneas/WasmTypeGroups.lean): `encode_group`
   writes a function type as `funcType` does.
+- [WasmReachMembers](../verification/aeneas/WasmReachMembers.lean): the ordered walk of WebAssembly's garbage collector marks all that its queue
+  leads to. [What it says and assumes](wasm-link-claim.md#what-stays). [WasmReachMarks](../verification/aeneas/WasmReachMarks.lean) has the law of
+  `Reachable::insert` for all three forms of the marks. A loop that borrows a field of a structure and also passes the whole structure on gets each field as an argument
+  of its own in Lean. The structure that it puts together again equals the first one by `rfl`.
 - [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
   table gives every type the index that the reference's `intern` and `mergeFile`
   give it, and fails only past a million types.

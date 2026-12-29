@@ -165,7 +165,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Arguments | `bald_wasm_args::parse_link` | [Option histories, limits, output kinds, entry point](aeneas.md#webassembly-runtime-options-and-backend-readers). None says that the result is that of `Settings.parse` |
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | Numbers and [custom sections](../verification/aeneas/WasmCustom.lean). None for objects |
 | Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
-| Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
+| Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | **[The ordered walk](#what-stays)**. [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
 | Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Order of segments](../verification/aeneas/StableOrder.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
 | Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies, and `bald_wasm_segments::segments` places data | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers), not the choice of rows |
@@ -196,6 +196,29 @@ Tried with the Aeneas pin 189389ad97 on 2026-12-29:
   `Patcher::value` and `patch_data` needed [smaller functions](aeneas.md#rust-that-aeneas-rejects), and links got faster.
 - **Don't translate:** `select_comdats` ("Unreachable"), `select_definitions` (needs the body of `Lto`) and `segments::layout` ("Can't find abstraction").
 - **Not known:** the entry points of the other steps. Their crates take minutes and gigabytes to extract, so start with the functions inside.
+
+### What stays
+
+`Keeps` follows from what the garbage collector marks. This has three layers. The first two are plain Lean. Only the last one reads Rust:
+
+- [WasmLinkKept](../verification/WasmLinkKept.lean): `Marks` has the functions, globals, tables, tags and segments of files that are marked. `Marks.kept` adds what a field or an
+  export asks for besides, such as imports and table entries. If the marks are closed (`Marks.Closed`), the stage holds (`Closed.keeps`). `Closed` mentions
+  no type of relocation, only the definition of each symbol. A call with the wrong type uses nothing, as it traps.
+- [WasmLinkWalked](../verification/WasmLinkWalked.lean): from Bald's rows of objects and symbols to `Marks`, on the records that all stages share (`Selected`). If each
+  marked symbol has its definition marked, and marked functions and segments have what they name marked (`Walked.Reached`), then the marks are closed (`Reached.closed`).
+  `Walked.Roots` says which symbols the exports need.
+- [WasmReachWalk](../verification/aeneas/WasmReachWalk.lean): the ordered walk ([`reach`](../crates/bald-wasm-gc-walk/src/reach.rs)). If it returns without an error,
+  the queue is empty and the marks are closed (`Inv`). All that was queued is marked. Each promoted archive member has its constructors, retained segments and local `used`
+  symbols marked (`Rooted`). A member that waits has no live definition. `walk_exact` in [WasmReachMembers](../verification/aeneas/WasmReachMembers.lean) says all of
+  this from the state before the walk.
+
+`walk_exact` assumes three things: that an object's definitions are numbered after its imports (`Numbered`), which is for the reader of objects,
+that `resolve` always gives the same answer for a symbol, and that what is marked before the walk has its references queued.
+
+The walk doesn't check that a reference has a meaning. Bald reports undefined names after it, so `Closed.means` is for that step.
+
+**Not proved yet:** that `Inv` gives `Reached` once an object is read as its file, what `gc_roots::prepare` and the first half of `walk` mark and queue, the parallel walk that large links with several threads take
+(`reachability::mark`), and the second walk without the bounds of sections that have no live segment.
 
 ### The order of the files
 
