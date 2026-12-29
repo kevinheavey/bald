@@ -271,16 +271,7 @@ pub fn split_with(
 
 #[cfg(test)]
 mod tests {
-    use super::{CoffObject, SYMBOLS, Sources, groups, put};
-
-    #[test]
-    fn invalid_ipdb_ranges_and_layouts_fail_closed() {
-        let db = [0u8; 64];
-        let mut header = [0u8; 20];
-        header[..2].copy_from_slice(&0x8664u16.to_le_bytes());
-        let obj = CoffObject::parse("input", &header).unwrap();
-        assert!(groups(&obj, &db).is_err());
-    }
+    use super::{CoffObject, SYMBOLS, Sources, put};
 
     #[test]
     fn large_x86_debug_sidecar_has_extended_sections_and_safe_seh_symbol() {

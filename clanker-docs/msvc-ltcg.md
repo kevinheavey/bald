@@ -864,8 +864,10 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
   library filenames. Bald checks for conflicting basenames and verifies
   the resolved library path against the staged LINK search. Keep the
   search paths in sync. Under Wine use host paths for Bald's library directories and the
-  normal Z: drive mapping. On case-sensitive hosts provide lowercase
-  aliases for mixed-case SDK libraries such as `kernel32.Lib`.
+  normal Z: drive mapping. If LINK reports a missing library filename
+  on Z:, Bald accepts a single ASCII case match in the selected directory
+  and verifies that the new spelling resolves to the same library. Several
+  matches without an exact spelling are ambiguous.
 - Explicit LINK requires ordinary private archives. A complete thin
   index avoids a librarian pass and allows absent unselected members.
   Selecting an absent slot fails. Existing members still have to be
@@ -882,8 +884,11 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
   `gh workflow run msvc-pgo.yml --ref main`. The x64 and ARM64 builds
   produce binaries once for the project and cross-host tests. The
   MSBuild LZ4 release test uses `/DEBUG:NONE`. In full debug generation
-  C2 may omit the owner of a same-named static function. Bald rejects
-  an ambiguous owner to avoid attributing debug records to another module.
+  C2 may omit the owner of a static function. With embedded types Bald
+  checks the procedure ID and name against every module. It uses a unique
+  match only when all procedure records agree. Repeated IDs and names,
+  external type servers and precompiled headers cannot establish ownership
+  this way. Use explicit Microsoft LINK for ambiguous debug PGO inputs.
 - This toolset's documented LINK options expose the incremental object
   through `/LTCGOUT` and still perform image layout. The backend exports
   below give no supported code-generation-only interface. The direct C2 backend uses a private

@@ -127,3 +127,67 @@ fn malformed_fallback_map_cannot_redirect_or_consume_debug_streams() {
         assert_eq!(bytes, object());
     }
 }
+
+#[test]
+fn invalid_ipdb_ranges_and_layouts_fail_closed() {
+    assert!(split(&mut object(), Some(&[0; 64]), None, &[]).is_err());
+}
+
+#[test]
+fn static_procedures_require_unique_embedded_ids_and_names() {
+    // Two .debug$T streams both define f. Optionally put the second
+    // definition after another type, changing its module-local ID.
+    for (shift, id, external, mapped, want) in [
+        (true, 0x1000, false, 0, Some(0)),
+        (true, 0x1001, false, 0, Some(1)),
+        (false, 0x1000, false, 0, None),
+        (true, 0x1002, false, 0, None),
+        (true, 0x1000, true, 0, None),
+        (false, 0x1000, false, 2, Some(1)),
+    ] {
+        let mut data = object();
+        // Insert a type section after the first header, moving the
+        // second header and updating raw data and relocation offsets.
+        data.splice(60..60, [0; 40]);
+        data[2] = 6;
+        for at in [8, 40, 120, 160, 200, 240, 244] {
+            let old = u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
+            put(&mut data, at, old + 40);
+        }
+        let table = data.len() - 22;
+        data[table + 12] = 5;
+        data[table + 16] = 3;
+        for section in [1, 3] {
+            let mut types = 4u32.to_le_bytes().to_vec();
+            if section == 3 && shift {
+                let leaf = if external { 0x1515u16 } else { 0x1001 };
+                types.extend([6, 0]);
+                types.extend(leaf.to_le_bytes());
+                types.extend([0; 4]);
+            }
+            types.extend([0x1601000eu32, 0, 0x74, 102].map(u32::to_le_bytes).concat());
+            let at = 20 + section * 40;
+            data[at..at + 8].copy_from_slice(b".debug$T");
+            let offset = data.len() as u32;
+            put(&mut data, at + 16, types.len() as u32);
+            put(&mut data, at + 20, offset);
+            data.extend(types);
+        }
+        let mut symbols = [4u32, 0xf1, 44, 0x1146002a].map(u32::to_le_bytes).concat();
+        symbols.resize(56, 0);
+        put(&mut symbols, 12 + 28, id);
+        symbols[12 + 39] = b'f';
+        let offset = data.len() as u32;
+        put(&mut data, 236, symbols.len() as u32);
+        put(&mut data, 240, offset);
+        data.extend(symbols);
+        let map = [2u32, 0, 0, 0, 0, mapped, 0].map(u32::to_le_bytes).concat();
+        let result = split(&mut data, None, None, &map);
+        if let Some(owner) = want {
+            let parts = result.unwrap();
+            assert_eq!(CoffObject::parse("owner", &parts[owner]).unwrap().sections.len(), 4);
+        } else {
+            assert!(result.unwrap_err().to_string().contains("C2 does not say"));
+        }
+    }
+}

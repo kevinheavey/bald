@@ -509,6 +509,12 @@ fn generate<'a>(
             if pe.no_default_libraries {
                 break result;
             }
+            #[cfg(unix)]
+            let result = {
+                let (object, mut log) = result;
+                bald_msvc_librarian::normalize_wine_search(&mut log)?;
+                (object, log)
+            };
             let libraries = bald_msvc_librarian::verify_search(&result.1, dirs)?;
             if !discovery.extend(cmd, libraries, &pe.include_optional, &pe.include_glob)? {
                 break result;
