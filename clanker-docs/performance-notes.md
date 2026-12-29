@@ -4,6 +4,30 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Checking shared-library imports before building the index (2026-12-29)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows requested names. [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares existing tables. On an OpenCV video capture link, Bald was
+indexing 218,055 keys from 256 libraries to check 36,418 imports.
+
+When the index would have at least four keys per request, try the
+named providers first. Allow up to 16 direct dependencies and limit
+the number of full searches across all workers. Confirm the spelling
+in the corresponding part of the key list. A stale GNU hash can
+disagree with that list. Preserve the existing version checks and
+the LLD rule for a version need naming an absent library. If any
+strong import remains open or the budget runs out, build the index
+and check the whole set as before.
+
+On Linux x86-64, CPUs 0–5, 192 pairs per case used prebuilt inputs,
+fresh outputs, empty caches and 12 copies of each build. In GNU mode
+the geometric mean of paired time ratios fell by 9.7% on the OpenCV
+link, 9.2% on FFmpeg and 5.7% on FFprobe. GDAL's gdalinfo and all
+four LLD-mode links changed by less than 1%. A separate case with
+a missing definition cost 0.9% more over 160 pairs, with the interval
+also including no change.
+
 ## Confirming late GNU exports in the retained libraries (2026-12-28)
 
 [Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)

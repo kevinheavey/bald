@@ -34,11 +34,7 @@ use std::sync::Arc;
 /// and must never become an extra copy-relocation export.
 #[inline]
 pub fn is_version_lookup_key(name: &[u8], version: Option<&[u8]>) -> bool {
-    version.is_some_and(|version| {
-        name.len() > version.len()
-            && name[name.len() - version.len() - 1] == b'@'
-            && name[name.len() - version.len()..] == *version
-    })
+    version.and_then(|v| name.strip_suffix(v)).is_some_and(|base| base.ends_with(b"@"))
 }
 
 #[derive(Clone, Copy)]
@@ -591,11 +587,19 @@ impl<'link> Definitions<'link> {
     /// Confirm a spelling in the unversioned part of [`Self::key_slice`].
     /// A miss is inconclusive, including for a stale GNU hash table.
     pub fn lists_base_key(&self, name: &[u8]) -> bool {
-        let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
-        let Some(index) = source.lookup.find(name) else { return false };
-        let list = &source.list;
-        // A hash hit can name a different spelling of the same symbol.
-        list.symbols[..list.plain].binary_search(&(index as u32)).is_ok_and(|at| list.keys[at] == name)
+        Self::lists_key(name, false)(self)
+    }
+
+    /// Confirm the actual key, since a symbol can own both spellings.
+    pub fn lists_key(name: &[u8], versioned: bool) -> impl Fn(&Self) -> bool {
+        let find = Lookup::query(name);
+        move |defs| {
+            let Some(source) = defs.exact().filter(|_| !defs.edited) else { return false };
+            let Some(index) = find(&source.lookup) else { return false };
+            let KeyList { keys, symbols, plain } = &source.list;
+            let part = if versioned { *plain..keys.len() } else { 0..*plain };
+            symbols[part.clone()].binary_search(&(index as u32)).is_ok_and(|at| keys[part.start + at] == name)
+        }
     }
 
     /// Check for a stale GNU table on failure. Builds the eager map.
@@ -641,10 +645,7 @@ impl<'link> Definitions<'link> {
 
     #[track_caller]
     pub fn len(&self) -> usize {
-        match self.exact() {
-            Some(source) if !self.edited => source.list.keys.len(),
-            _ => self.map().len(),
-        }
+        self.key_slice().map_or_else(|| self.map().len(), <[_]>::len)
     }
 
     #[track_caller]
