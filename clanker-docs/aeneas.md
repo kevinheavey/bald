@@ -2412,6 +2412,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   type in Lean. So `Numbers` has its state as an associated type and passes it on its own. A function that hands two `&mut` parameters on returns them in another
   order than one that is generic over the state, unless the state comes first.
 - [WasmChosen](../verification/aeneas/WasmChosen.lean): the results about selection in one theorem, over two translations (`uses`).
+- [WasmRounds](../verification/aeneas/WasmRounds.lean): invariants of a loop that is too large to translate, with one theorem for each step.
+  [WasmSelected](../verification/aeneas/WasmSelected.lean): the result in the terms of the later stages.
 - [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
   written as `tableType` writes them, and a file's moved type section as
   `funcType.vec` writes the renamed types. When only used types are kept, each

@@ -408,8 +408,18 @@ threads (`parallel_inputs`). That is not proved.
 **Members and objects.** A loaded member gets the next object (`admit_exact` in [WasmAdmitted](../verification/aeneas/WasmAdmitted.lean)). So each object that the command doesn't
 name belongs to one member, as `active_right` and `Setting.Good` ask.
 
-**Next:** `archive_resolve::run` itself. It chooses members, calls `order`, and starts again while `order` asks for more. It is too large to translate whole. So its parts move into
-small functions with theorems of their own, as above. Left are that one round after the other keeps all of this, which gives `Setting.Good`, and that `order` is asked in the end.
+**All rounds.** `archive_resolve::run` chooses members, records what it loaded, calls `order`, and starts again while `order` asks for more. It is too large to translate whole, so
+[WasmRounds](../verification/aeneas/WasmRounds.lean) has a theorem for each step of a round. New objects get their COMDAT groups decided on (`decided`) and are recorded one after the
+other (`Recorded.next`), if need be with the numbers of their archive members (`offered_right`). What this keeps true gives `Setting.Good`, which `order_right` asks for (`good`). That
+`run` takes these steps and no others can be read off its code. It is not a theorem. The reader of archives owes that the names which it finds in a member are those that the file defines
+for others (`scanned`).
+
+**For the later stages.** `selected` in [WasmSelected](../verification/aeneas/WasmSelected.lean) reads Bald's objects, table of definitions and `resolve` as a `Selected`, and
+`selected_right` proves what `Selected.Fits` says about files, for links without `--wrap`: which symbol stands for which, and what it is. The reader of objects owes that a symbol of
+Bald's object stands for what it does in its file (`held`).
+
+**Next:** the linker's own definitions (`Fits.rest`, `Fits.made`), which `bald_wasm_gc_roots::prepare` adds for names that no file defines. And how the inputs come in their order
+(`Lists`, `Placed`), from `bald_wasm_load::load::run`.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

@@ -497,17 +497,10 @@ theorem forall₂_through {α β γ : Type} {R : α → β → Prop} {Q : β →
   | nil => intro k h'; cases h'; exact .nil
   | cons one _ ih => intro k h'; cases h' with | cons two rest => exact .cons (both _ _ _ one two) (ih rest)
 
-/-- The row that the replay is given. Its translation has a copy of the type. -/
-def replayed (x : WasmReorder.Sym) : WasmReplay.Sym := ⟨x.id.val,x.definition,x.weak,x.grouped⟩
-
-/-- **The replay's rows for a file are those of the Lean linker's file** (`Setting.Good.rows`): a row for each symbol that others see, in their
-order, with its name, whether it is a definition, weak, and in a COMDAT group. -/
-theorem shows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : Nat → String} {file : WasmLink.ObjectFile} {o o' : Object} {rows : List WasmReorder.Sym}
-    (stands : Stands file o) (read : Read file o) (groups_ : Grouped o o') (spells : ∀ i z, P m i z → Spelled z (spell i))
-    (made : List.Forall₂ (WasmRows.Row P m o') rows (WasmRows.seenOf o')) :
-    List.Forall₂ (WasmReplay.Shows spell file) (rows.map replayed) (WasmReplay.seenOf file) := by
-  have symbols_ : o'.symbols = o.symbols := by rw [groups_.same_]
-  -- The symbols of both, in pairs.
+/-- **The symbols that others see, in the object and in the file,** in pairs and in their order. -/
+theorem pairs_right {file : WasmLink.ObjectFile} {o : Object} (stands : Stands file o) (read : Read file o) :
+    List.Forall₂ (fun (e : WasmWinner.Symbol × Nat) sy => (o.symbols.val[e.2]? = some e.1 ∧ file.symbols[e.2]? = some sy) ∧ isGlobal sy = true)
+      (WasmRows.seenOf o) (WasmReplay.seenOf file) := by
   have pairs : List.Forall₂ (fun (e : WasmWinner.Symbol × Nat) sy => o.symbols.val[e.2]? = some e.1 ∧ file.symbols[e.2]? = some sy) o.symbols.val.zipIdx file.symbols.toList := by
     refine List.forall₂_iff_get.mpr ⟨by simp [read.size],fun i h1 h2 => ?_⟩
     simp at h1 h2
@@ -526,15 +519,24 @@ theorem shows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell :
       rw [flags,Bool.eq_iff_iff]
       simp only [Bool.false_or,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not,not_or]
       exact and_congr Iff.rfl (not_congr k)) pairs
+  -- Which ones others see matters below.
+  have seen_ : ∀ sy ∈ WasmReplay.seenOf file, isGlobal sy = true := fun sy m => (List.mem_filter.mp m).2
+  exact List.forall₂_iff_get.mpr ⟨pairs.length_eq,fun i h1 h2 => ⟨(List.forall₂_iff_get.mp pairs).2 i h1 h2,seen_ _ (List.get_mem ..)⟩⟩
+
+/-- The row that the replay is given. Its translation has a copy of the type. -/
+def replayed (x : WasmReorder.Sym) : WasmReplay.Sym := ⟨x.id.val,x.definition,x.weak,x.grouped⟩
+
+/-- **The replay's rows for a file are those of the Lean linker's file** (`Setting.Good.rows`): a row for each symbol that others see, in their
+order, with its name, whether it is a definition, weak, and in a COMDAT group. -/
+theorem shows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : Nat → String} {file : WasmLink.ObjectFile} {o o' : Object} {rows : List WasmReorder.Sym}
+    (stands : Stands file o) (read : Read file o) (groups_ : Grouped o o') (spells : ∀ i z, P m i z → Spelled z (spell i))
+    (made : List.Forall₂ (WasmRows.Row P m o') rows (WasmRows.seenOf o')) :
+    List.Forall₂ (WasmReplay.Shows spell file) (rows.map replayed) (WasmReplay.seenOf file) := by
+  have symbols_ : o'.symbols = o.symbols := by rw [groups_.same_]
   rw [List.forall₂_map_left_iff]
   unfold WasmRows.seenOf at made
   rw [symbols_] at made
-  -- Which ones others see matters below.
-  have seen_ : ∀ sy ∈ WasmReplay.seenOf file, isGlobal sy = true := fun sy m => (List.mem_filter.mp m).2
-  have pairs : List.Forall₂ (fun (e : WasmWinner.Symbol × Nat) sy => (o.symbols.val[e.2]? = some e.1 ∧ file.symbols[e.2]? = some sy) ∧ isGlobal sy = true)
-      (o.symbols.val.zipIdx.filter fun e => WasmRows.seen e.1) (WasmReplay.seenOf file) := by
-    refine List.forall₂_iff_get.mpr ⟨pairs.length_eq,fun i h1 h2 => ⟨(List.forall₂_iff_get.mp pairs).2 i h1 h2,seen_ _ (List.get_mem ..)⟩⟩
-  refine forall₂_through ?_ made pairs
+  refine forall₂_through ?_ made (pairs_right stands read)
   rintro x ⟨s,i⟩ sy row ⟨⟨hs,hy⟩,global⟩
   simp only at hs hy
   obtain ⟨s',hs',sp,flags,own⟩ := stands.symbol i sy hy
