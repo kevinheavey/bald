@@ -9,6 +9,7 @@ bald-balanced-partition
 bald-binary-write
 bald-bumpalloc-classes
 bald-chroot
+bald-codeview-incremental
 bald-codeview-types
 bald-driver-options
 bald-driver-options-trie
@@ -69,6 +70,7 @@ bald-output-prepare-ranges
 bald-output-section-bits
 bald-output-synthetic
 bald-pauth-relr
+bald-pdb-symbols
 bald-pdb-type-facts
 bald-performance-policy
 bald-pressure-stall

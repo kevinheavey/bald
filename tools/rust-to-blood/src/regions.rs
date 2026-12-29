@@ -131,6 +131,33 @@ impl<'tcx> Tr<'tcx> {
             && self.stores_views(erased.inputs())
     }
 
+    /// What the lists in a value of this type have in them: those that it looks at, or those of its own.
+    pub fn items(&self, t: Ty<'tcx>, looked_at: bool, seen: &mut Vec<Ty<'tcx>>, found: &mut Vec<Ty<'tcx>>) {
+        if seen.contains(&t) {
+            return;
+        }
+        seen.push(t);
+        match t.kind() {
+            ty::Ref(_, of, _) if looked_at => found.extend(of.builtin_index()),
+            ty::Ref(..) => {}
+            ty::Tuple(ts) => ts.iter().for_each(|t| self.items(t, looked_at, seen, found)),
+            ty::Array(of, _) | ty::Slice(of) => self.items(*of, looked_at, seen, found),
+            ty::Adt(def, args) if def.did().is_local() => {
+                for f in def.all_fields() {
+                    let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                    self.items(field, looked_at, seen, found);
+                }
+            }
+            ty::Adt(_, args) => {
+                if !looked_at && self.adt_is(t, "Vec") {
+                    found.push(args.type_at(0));
+                }
+                args.types().for_each(|t| self.items(t, looked_at, seen, found));
+            }
+            _ => {}
+        }
+    }
+
     /// Whether a value of this type can hold a function.
     fn keeps_function(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> bool {
         if seen.contains(&t) {
@@ -330,6 +357,38 @@ pub fn tests_inside(pat: &Pat<'_>) -> bool {
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether a call lends something that is changed later, and Blood takes a slice in the result
+    /// for one of it, as it goes by types. Rust's lifetimes show that it is of something else.
+    pub fn seems_lent(&self, def: DefId, sig: &ty::FnSig<'tcx>, args: &[ExprId], span: Span) -> bool {
+        if sig.output().is_ref() || !self.tr.holds_view(sig.output()) {
+            return false;
+        }
+        let mut viewed = Vec::new();
+        self.tr.items(sig.output(), true, &mut Vec::new(), &mut viewed);
+        args.iter().zip(sig.inputs()).enumerate().any(|(i, (&arg, t))| {
+            let mut owned = Vec::new();
+            self.tr.items(t.peel_refs(), false, &mut Vec::new(), &mut owned);
+            t.ref_mutability() == Some(ty::Mutability::Not)
+                && owned.iter().any(|t| viewed.contains(t))
+                && self.tr.only_looked_at(def, i)
+                && self.lent_later(arg, span)
+        })
+    }
+
+    /// Whether what is lent here is lent once more after this, to be changed.
+    fn lent_later(&self, arg: ExprId, span: Span) -> bool {
+        let Some(var) = self.lender(arg) else { return false };
+        // What comes after a closure isn't in its body.
+        let captured = |e: &Expr<'tcx>| matches!(e.kind, ExprKind::UpvarRef { var_hir_id, .. } if var_hir_id.0 == var);
+        if self.is_mutable(var) && self.thir.exprs.iter().any(captured) {
+            return true;
+        }
+        self.thir.exprs.iter().any(|e| {
+            matches!(e.kind, ExprKind::Borrow { borrow_kind: BorrowKind::Mut { .. }, arg } if root(&self.thir, arg) == Some(var))
+                && e.span.source_callsite().lo() >= span.hi()
+        })
+    }
+
     /// Whether a variable is made from a list that its struct owns only in Blood, and is needed
     /// after the struct changed. In Rust it looks at what the struct refers to, not into it.
     pub fn outlasts_owner(&self, var: HirId, init: ExprId) -> bool {

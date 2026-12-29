@@ -290,3 +290,111 @@ fn no_bytes_at_all() {
     say!(out, "{:?} {:?} {:?}", n.text(X::None), n.text(X::In(1, 2)), n.text(X::St("ab")));
     assert_eq!(out, "[] [2, 3] [97, 98]");
 }
+
+/// Bytes looked at, and a table with bytes of its own.
+struct Piece<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+struct Parts<'a> {
+    pieces: Vec<Piece<'a>>,
+    known: Vec<Option<u8>>,
+}
+#[derive(Default)]
+struct Bytes {
+    all: Vec<u8>,
+}
+
+fn cut(raw: &[u8]) -> Vec<Piece<'_>> {
+    raw.chunks(2).enumerate().map(|(at, bytes)| Piece { bytes, at }).collect()
+}
+
+fn known<'a>(pieces: Vec<Piece<'a>>, table: &Bytes, most: usize) -> Result<Parts<'a>, String> {
+    if table.all.len() > most {
+        return Err(format!("{} are too many", table.all.len()));
+    }
+    let known = pieces.iter().map(|p| table.all.get(p.at).copied()).collect();
+    Ok(Parts { pieces, known })
+}
+
+fn add(parts: Parts<'_>, table: &mut Bytes) -> usize {
+    for (piece, known) in parts.pieces.iter().zip(&parts.known) {
+        table.all.push(piece.bytes[0] + known.unwrap_or(100));
+    }
+    table.all.len()
+}
+
+#[test]
+fn a_table_looked_at_and_then_changed() {
+    let raw = [1, 2, 3, 4, 5];
+    let mut table = Bytes::default();
+    let first = known(cut(&raw), &table, 9).unwrap();
+    // It looks at the bytes, and not at the table that changes below.
+    assert_eq!(add(first, &mut table), 3);
+    assert_eq!(table.all, [101, 103, 105]);
+    let mut calls = 0;
+    let mut most = || {
+        calls += 1;
+        calls + 2
+    };
+    let second = known(cut(&raw[1..]), &table, most()).unwrap();
+    assert_eq!(second.pieces[1].bytes, [4, 5]);
+    assert_eq!(add(second, &mut table), 5);
+    assert_eq!(table.all, [101, 103, 105, 103, 107]);
+    assert_eq!(known(cut(&raw), &table, most()).err().unwrap(), "5 are too many");
+    assert_eq!(calls, 2);
+}
+
+#[test]
+fn a_table_looked_at_and_changed_by_a_closure() {
+    let mut table = Bytes::default();
+    let mut check = |raws: [&[u8]; 2]| {
+        let both = raws.map(|raw| known(cut(raw), &table, 9).unwrap());
+        let mut lens = vec![];
+        for parts in both {
+            lens.push(add(parts, &mut table));
+        }
+        lens
+    };
+    assert_eq!(check([&[1, 2, 3], &[4]]), [2, 3]);
+    assert_eq!(check([&[5], &[6, 7, 8]]), [4, 6]);
+    assert_eq!(table.all, [101, 103, 104, 106, 107, 111]);
+}
+
+struct Seen<'a> {
+    own: &'a Bytes,
+    names: &'a [String],
+}
+impl<'a> From<&'a Bytes> for Seen<'a> {
+    fn from(own: &'a Bytes) -> Self {
+        Self { own, names: &[] }
+    }
+}
+impl<'a> Seen<'a> {
+    fn new(own: &'a Bytes, lists: &'a [Vec<String>], at: usize) -> Self {
+        Self { own, names: lists.get(at).map_or(&[][..], Vec::as_slice) }
+    }
+    fn size(&self) -> usize {
+        self.own.all.len() + self.names.iter().map(String::len).sum::<usize>()
+    }
+}
+
+fn size_of(own: &Bytes) -> usize {
+    Seen::from(own).size()
+}
+
+fn size_into(own: &Bytes) -> usize {
+    let seen: Seen<'_> = own.into();
+    seen.names.len() * 10 + seen.size()
+}
+
+#[test]
+fn an_empty_list_kept_in_what_a_conversion_makes() {
+    let own = Bytes { all: vec![1, 2] };
+    assert_eq!((size_of(&own), size_into(&own)), (2, 2));
+    let lists = [vec!["ab".to_owned(), "c".to_owned()], vec![]];
+    let sizes: Vec<_> = (0..3).map(|at| Seen::new(&own, &lists, at).size()).collect();
+    assert_eq!(sizes, [5, 2, 2]);
+    let seen = Seen::new(&own, &lists, 7);
+    assert!(seen.names.is_empty());
+}

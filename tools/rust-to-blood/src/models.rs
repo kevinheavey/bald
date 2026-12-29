@@ -839,6 +839,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return Ok(text);
         }
+        if let ("Vec::as_slice", [(x, _)]) = (name.as_str(), &args[..])
+            && crate::exprs::is_name(x)
+        {
+            // In one arm of a `match` whose other arm gives a slice.
+            return Ok(format!("{x}[..]"));
+        }
         let texts: Vec<_> = args.iter().map(|a| a.0.clone()).collect();
         let types: Vec<_> = args.iter().map(|a| a.1).collect();
         self.simple(&name, generic, &texts, &types, output, span)
