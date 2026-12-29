@@ -1,6 +1,7 @@
 //! Guards that take statements, nested patterns on a lookup, `{:x?}`, and
 //! functions of `std` and `memchr` that no other module has.
 use crate::exprs::{Cx, Var, atom, braces, is_literal, split_slice};
+use crate::host::Dropped;
 use crate::iters::{Pipe, Src};
 use crate::models::generic_first;
 use crate::pats::{arm, binds, deref, irrefutable, option_item};
@@ -812,7 +813,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let shown = self.tr.ty(output, span)?;
                 let x = self.view(args[0])?;
                 let x = self.hold(&x, self.et(args[0]), "one", span)?;
-                let Some(same) = self.remade(&x, t, span)? else { return no(span, format!("a slice of one `{t}`")) };
+                let same = match self.remade(&x, t, span)? {
+                    Some(same) => same,
+                    // Blood has no slice of one value elsewhere, and nobody can tell a copy from it.
+                    None if matches!(self.tr.dropped(t), Dropped::Never) => {
+                        self.cloneable(t, span)?;
+                        self.clone_text(&x, t, span)?
+                    }
+                    None => return no(span, format!("a slice of one `{t}`")),
+                };
                 self.temp("one", &shown, &format!("[{same}]"))
             }
             "Vec::try_reserve" | "Vec::try_reserve_exact" => {
@@ -844,6 +853,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                 format!("rs.{to}_bytes({})", texts!()[0])
             }
             "Utf8Error::valid_up_to" => format!("{}.valid", atom(&texts!()[0])),
+            "slice::trim_ascii" => format!("rs.trim_ascii_start(rs.trim_ascii_end({}))", texts!()[0]),
+            "slice::trim_ascii_start" => format!("rs.trim_ascii_start({})", texts!()[0]),
             "slice::trim_ascii_end" => format!("rs.trim_ascii_end({})", texts!()[0]),
             "int::div_ceil" if output.kind() == &ty::Uint(ty::UintTy::U128) => {
                 let texts = texts!();

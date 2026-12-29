@@ -128,7 +128,15 @@ impl<'tcx> Acts<'_, 'tcx> {
         }
         match tcx.crate_name(id.krate).as_str() {
             "core" | "alloc" | "hashbrown" | "bstr" => false,
-            "std" => !path.starts_with("std::collections::"),
+            "std" if path.trim_start_matches('<').starts_with("std::path::") => {
+                // These ask the file system.
+                let last = path.rsplit("::").next().unwrap();
+                ["metadata", "canonicalize", "exists", "is_", "read_", "absolute"].iter().any(|n| last.contains(n))
+            }
+            "std" => {
+                let path = path.trim_start_matches('<');
+                !["std::collections::", "std::ffi::"].iter().any(|start| path.starts_with(start))
+            }
             _ => true,
         }
     }
@@ -345,7 +353,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         Acts { tr: self.tr, seen: HashSet::new(), outside: Vec::new(), bodies: Vec::new() }.callable(t)
     }
 
-    fn closure_acts(&mut self, clo: &Clo<'tcx>) -> bool {
+    pub fn closure_acts(&mut self, clo: &Clo<'tcx>) -> bool {
         let tcx = self.tr.tcx;
         let t = match clo {
             Clo::Inline { def, args, .. } => {
