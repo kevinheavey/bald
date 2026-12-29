@@ -37,6 +37,7 @@ mod paths;
 mod pats;
 mod shared;
 mod tr;
+mod utf16;
 
 use rustc_attr_ir::AttributeKind;
 use rustc_driver::{Callbacks, Compilation};

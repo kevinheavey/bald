@@ -3,9 +3,12 @@ use rustc_hash::FxHasher;
 use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
+use twox_hash::XxHash3_128;
 
 /// What rustc-hash gives for all of `every_branch`.
 const TOTAL: u64 = 177525377979905970;
+/// What twox-hash gives for all of `wide_hashes`.
+const WIDE: u128 = 235591050070088327045079125856480035400;
 
 fn of(hash: impl Fn(&mut FxHasher)) -> u64 {
     let mut hasher = FxHasher::default();
@@ -86,4 +89,21 @@ fn found_by_text() {
     assert!(names.contains(&Name::new("data")) && names.len() == 3);
     assert!(names.remove(&Name::new("text")) && !names.remove(&Name::new("text")));
     assert!(!names.contains("text") && !names.is_empty());
+}
+
+#[test]
+fn wide_hashes() {
+    let bytes: Vec<u8> = (0..5000u32).map(|i| (i * 7 + i / 256) as u8).collect();
+    // A length on each side of every limit in the code.
+    let mut lens: Vec<usize> = (0..=260).collect();
+    lens.extend([319, 320, 321, 1023, 1024, 1025, 1087, 1088, 1089, 2047, 2048, 2049, 4999, 5000]);
+    let mut total = 0u128;
+    let mut add = |hash: u128| total = (total << 5 | total >> 123) ^ hash;
+    for len in lens {
+        for seed in [0, 1, 0x5045_5052_0000_0007, u64::MAX] {
+            add(XxHash3_128::oneshot_with_seed(seed, &bytes[..len]));
+        }
+        add(XxHash3_128::oneshot(&bytes[5000 - len..]));
+    }
+    assert_eq!(total, WIDE);
 }

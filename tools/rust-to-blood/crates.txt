@@ -1,9 +1,11 @@
 bald-aarch64-encoding
 bald-aarch64-pauth
 bald-address-domains
+bald-archive-extract
 bald-archive-providers
 bald-arithmetic
 bald-available-memory
+bald-balanced-partition
 bald-binary-write
 bald-bumpalloc-classes
 bald-chroot
@@ -17,6 +19,7 @@ bald-elf-amdgpu
 bald-elf-arm-pc
 bald-elf-hash
 bald-elf-loongarch
+bald-elf-lto-relink
 bald-elf-m68k
 bald-elf-ppc32
 bald-elf-relr
@@ -50,8 +53,10 @@ bald-macho-driver-selection
 bald-macho-ids
 bald-macho-incr-ranges
 bald-macho-incr-symtab-stale
+bald-macho-incr-tables
 bald-macho-known-addresses
 bald-macho-live
+bald-macho-rel-symbols
 bald-macho-section-merge
 bald-macho-section-name
 bald-msvc-profile
@@ -63,6 +68,7 @@ bald-output-prepare-ranges
 bald-output-section-bits
 bald-output-synthetic
 bald-pauth-relr
+bald-pdb-type-facts
 bald-performance-policy
 bald-pressure-stall
 bald-ragged-table

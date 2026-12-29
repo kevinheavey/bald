@@ -665,6 +665,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let shown = self.tr.ty(output, span)?;
                 self.temp("room", &shown, &format!("rs.try_reserve(mut {list}, {more}, {})", layout.size.bytes()))
             }
+            "str::make_ascii_uppercase" | "str::make_ascii_lowercase" => {
+                let place = self.mut_place(args[0])?;
+                if place.contains("..") || !self.is_path(&place) {
+                    return no(span, format!("`{name}` of a part of a text"));
+                }
+                let to = if name.ends_with("uppercase") { "upper" } else { "lower" };
+                self.push(format!("{place} = std.text.ascii_{to}_str({place})"));
+                "()".into()
+            }
             // Blood takes the result of a view for a view.
             "str::to_ascii_uppercase" | "str::to_ascii_lowercase" => {
                 let x = texts!().remove(0);

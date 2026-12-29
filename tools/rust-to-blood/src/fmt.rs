@@ -396,6 +396,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromSliceError") => {
                     Some("\"could not convert slice to array\"".into())
                 }
+                ty::Adt(..) if self.tr.adt_is(t, "FromUtf16Error") => {
+                    Some("\"invalid utf-16: lone surrogate found\"".into())
+                }
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                     Some("\"out of range integral type conversion attempted\"".into())
                 }
@@ -593,6 +596,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(..) if self.tr.adt_is(t, "FromUtf8Error") => {
                 format!("rs.FromUtf8Error.debug(mut {out}, {x}, {alternate})")
             }
+            ty::Adt(..) if self.tr.adt_is(t, "FromUtf16Error") => {
+                format!("rs.FromUtf16Error.debug(mut {out}, {alternate})")
+            }
+            ty::Adt(..) if self.tr.adt_is(t, "DecodeUtf16Error") => {
+                format!("rs.DecodeUtf16Error.debug(mut {out}, {x}, {alternate})")
+            }
             ty::Adt(..) if self.tr.adt_is(t, "RefCell") => {
                 return no(span, "`Debug` of a `RefCell`");
             }
@@ -607,7 +616,8 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     fn debug_helper(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let shown = self.tr.ty(t, span)?;
-        let mark = self.hex_mark();
+        let failing = self.tr.failing && self.tr.has_table(t);
+        let mark = format!("{}{}", self.hex_mark(), if failing { "_failing" } else { "" });
         let key = format!("debug{mark} {shown}");
         let short = self.tr.short(t);
         if let Some(known) = self.tr.known_helper(&key) {
@@ -690,15 +700,28 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ => None,
         };
+        // A failed assertion may show a set with `RandomState` in any order, as Rust itself does.
+        let table = matches!(t.kind(), ty::Adt(_, args) if self.tr.failing
+            && self.tr.adt_is(t, "HashSet")
+            && self.tr.adt_is(args.type_at(1), "RandomState")
+            && self.tr.text_key(args.type_at(0)).is_none());
+        if let (true, ty::Adt(_, args)) = (table, t.kind()) {
+            let shown = self.tr.ty(args.type_at(0), span)?;
+            self.push(format!("let items: [{shown}] = std.Set.items_view(x)"));
+        }
+        let (item, x, open, close) = match t.kind() {
+            ty::Adt(_, args) if table => (Some(args.type_at(0)), "items", "{", "}"),
+            _ => (item, "x", "[", "]"),
+        };
         if let Some(item) = item {
-            let plain = self.debug_line("x[i]", item, "false", "out", span)?;
-            let pretty = self.debug_line("x[i]", item, "true", "part", span)?;
-            self.push("std.text.push(mut out, \"[\")");
-            self.push("if alternate && x.len() > 0 { std.text.push(mut out, \"\\n\") }");
+            let plain = self.debug_line(&format!("{x}[i]"), item, "false", "out", span)?;
+            let pretty = self.debug_line(&format!("{x}[i]"), item, "true", "part", span)?;
+            self.push(format!("std.text.push(mut out, \"{open}\")"));
+            self.push(format!("if alternate && {x}.len() > 0 {{ std.text.push(mut out, \"\\n\") }}"));
             self.push(format!(
-                "for i in 0..x.len() {{\nif alternate {{\nlet part: str = \"\"\n{pretty}\nrs.push_indented(mut out, \"\", part)\n}} else {{\nif i > 0 {{ std.text.push(mut out, \", \") }}\n{plain}\n}}\n}}"
+                "for i in 0..{x}.len() {{\nif alternate {{\nlet part: str = \"\"\n{pretty}\nrs.push_indented(mut out, \"\", part)\n}} else {{\nif i > 0 {{ std.text.push(mut out, \", \") }}\n{plain}\n}}\n}}"
             ));
-            self.push("std.text.push(mut out, \"]\")");
+            self.push(format!("std.text.push(mut out, \"{close}\")"));
             return Ok(());
         }
         match t.kind() {

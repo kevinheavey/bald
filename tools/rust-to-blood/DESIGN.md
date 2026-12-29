@@ -77,7 +77,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `env::remove_var` is refused | Blood's library cannot remove a variable. Bald does so only on Windows, in a function that other platforms' builds do not have | B, C |
 | Iterating over a hash table, and a heap's `into_vec`, is accepted only where the order can't be seen: counts, sums of integers, `min` and `max`, collecting into a tree, heap or other table, or into a list that is only measured, emptied, filtered or sorted whole before any other use. Every closure on the way may only give a value, and equal items must be the same | The order differs between the languages. If closures panic for several items, which panic comes first can differ | B |
 | A set of keys that hash as the text they lend is a `std.Map` with nothing for values | Blood finds a key by another type's hash only in its maps | P |
-| rustc-hash's hasher is copied line by line | Its results are stored and compared, unlike those of a table's own hashing | C |
+| rustc-hash's hasher and twox-hash's 128-bit XXH3 (its scalar form) are copied line by line | Its results are stored and compared, unlike those of a table's own hashing | C |
+| A failed assertion may show a `HashSet` that has `RandomState`; every other `Debug` of a hash table is refused | Rust itself shows such a set in a random order, so Blood's order is one that Rust could give | R, B |
+| `decode_utf16` is translated only up to a `String`, over a list whose items come by plain conversions | Blood decodes all units at once, and Rust asks for none after a wrong one | B, R |
+| A hash table whose keys have an array in them is refused | Blood's arrays have no `Hash` | P |
 | `try_reserve` fails for sizes over `isize::MAX` and for 2^47 bytes or more | Blood's `reserve` ends the program, and no process has that much | P |
 | `match` on a map's `entry` looks the key up where the entry is made, and again where it is used; a key type whose equal values can differ, or a part with a destructor, is refused | Blood's maps have no entries | P |
 | A tree of references holds copies of what they refer to, so a tree with a cell is refused; a hash table holds the views | Blood's trees refuse views, and its hash tables take them | P |

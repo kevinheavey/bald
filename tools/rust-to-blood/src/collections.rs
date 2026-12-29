@@ -97,10 +97,11 @@ impl<'tcx> Tr<'tcx> {
             }
             _ => {
                 let key = self.ty(first, span)?;
-                if !self.has_hash(first, span)? {
+                let by_text = name == "HashSet" && self.text_key(first).is_some();
+                if !by_text && !self.has_hash(first, span)? {
                     return no(span, format!("a hash table of `{first}`"));
                 }
-                if name == "HashSet" && self.text_key(first).is_some() {
+                if by_text {
                     self.key_text(first, span)?;
                     format!("std.Map<{key}, ()>")
                 } else if name == "HashSet" {
@@ -110,6 +111,33 @@ impl<'tcx> Tr<'tcx> {
                 }
             }
         }))
+    }
+
+    /// Whether these are hash tables that Blood compares as Rust does: by what they hold.
+    pub fn equal_tables(&self, a: Ty<'tcx>, b: Ty<'tcx>) -> bool {
+        let (ty::Adt(da, of), ty::Adt(db, with)) = (a.kind(), b.kind()) else { return false };
+        let values = if self.adt_is(a, "HashSet") { 1 } else { 2 };
+        da == db
+            && (values == 1 || self.adt_is(a, "HashMap"))
+            && self.collection(a).is_some()
+            && of.types().take(values).eq(with.types().take(values))
+            && of.types().take(values).all(|t| self.derived_eq(t) && !t.is_ref())
+    }
+
+    /// Whether a value of this type has a hash table in it.
+    pub fn has_table(&self, t: Ty<'tcx>) -> bool {
+        match t.kind() {
+            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.has_table(*t),
+            ty::Tuple(ts) => ts.iter().any(|t| self.has_table(t)),
+            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                !self.holds(field, *def) && self.has_table(field)
+            }),
+            ty::Adt(_, args) => {
+                self.adt_is(t, "HashSet") || self.adt_is(t, "HashMap") || args.types().any(|t| self.has_table(t))
+            }
+            _ => false,
+        }
     }
 
     /// The function that lends the text of a type of this crate, which is hashed and found by it.
@@ -202,7 +230,9 @@ impl<'tcx> Tr<'tcx> {
                 let plain = of.is_str() || of.is_slice() || of.is_ref() || self.by_value(*of);
                 plain && self.has_hash(*of, span)?
             }
-            ty::Slice(t) | ty::Array(t, _) => self.has_hash(*t, span)?,
+            ty::Slice(t) => self.has_hash(*t, span)?,
+            // Blood's arrays have no `Hash`.
+            ty::Array(..) => false,
             ty::Bool | ty::Char | ty::Str => true,
             ty::Int(ty::IntTy::I128) | ty::Uint(ty::UintTy::U128) => false,
             ty::Int(_) | ty::Uint(_) => true,

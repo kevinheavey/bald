@@ -503,6 +503,13 @@ pub fn text_view(text: Option<str>) -> Option<view str> {
     if text is .Some(s) { .Some(s) } else { .None }
 }
 
+pub fn list_view<T>(list: Option<Vec<T>>) -> Option<[T]> {
+    match list {
+        .Some(v) => .Some(v[..])
+        .None => .None
+    }
+}
+
 pub fn into_text(move b: Vec<u8>) -> Result<str, Vec<u8>> {
     if valid_text(b) is .Some(s) { .Ok(s.clone()) } else { .Err(move b) }
 }
@@ -1174,6 +1181,34 @@ pub fn File.read_exact_at(f: File, mut out: [u8], at: u64) -> Result<(), IoError
     result
 }
 
+/// Read from the cursor until `out` is full.
+pub fn File.read_exact(f: File, mut out: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let done = 0
+    let result: Result<(), IoError> = .Ok(())
+    while done < out.len() {
+        let some = std.bytes.Bytes.new()
+        let r: Result<u64, std.sys.IoError> = try std.sys.Fs.read_some_max(fd, mut some, out.len() - done)
+        match r {
+            .Ok(n) => {
+                if n == 0 {
+                    result = .Err(.Message(.UnexpectedEof, "failed to fill whole buffer"))
+                    break
+                }
+                let got = std.bytes.Bytes.into_vec(move some)
+                for i in 0..n { out[done + i] = got[i] }
+                done += n
+            }
+            .Err(e) => {
+                result = .Err(io_error(e))
+                break
+            }
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+    result
+}
+
 /// Read from the cursor to the end, or up to `limit` bytes.
 pub fn File.read_to_end(f: File, mut out: Vec<u8>, limit: u64) -> Result<u64, IoError> needs { std.sys.Fs } {
     let fd = std.os.from_raw(f.fd)
@@ -1603,6 +1638,11 @@ pub fn reverse<T>(mut xs: [T]) {
 }
 
 pub fn contains<T: std.Eq>(xs: [T], x: T) -> bool {
+    std.slice.any(xs, { (y: T) -> bool => y == x })
+}
+
+/// For views, so that `x` isn't taken to be lent by the list.
+pub fn contains_view<T: std.Eq>(xs: [T], x: view T) -> bool {
     std.slice.any(xs, { (y: T) -> bool => y == x })
 }
 
@@ -2452,6 +2492,42 @@ pub fn string_from_utf8(b: Vec<u8>) -> Result<str, FromUtf8Error> {
     }
 }
 
+@derive(Copy, Eq)
+pub struct FromUtf16Error {}
+
+/// `String::from_utf16` fails for one reason only.
+pub fn FromUtf16Error.debug(mut out: str, alternate: bool) {
+    std.text.push(mut out, if alternate { "FromUtf16Error {\n    kind: LoneSurrogate,\n}" } else { "FromUtf16Error { kind: LoneSurrogate }" })
+}
+
+@derive(Copy, Eq)
+pub struct DecodeUtf16Error {
+    code: u16
+}
+
+pub fn DecodeUtf16Error.debug(mut out: str, e: DecodeUtf16Error, alternate: bool) {
+    std.text.push(mut out, if alternate { "DecodeUtf16Error {\n    code: " } else { "DecodeUtf16Error { code: " })
+    std.text.push_u64(mut out, e.code.to_u64())
+    std.text.push(mut out, if alternate { ",\n}" } else { " }" })
+}
+
+pub fn string_from_utf16(units: [u16]) -> Result<str, FromUtf16Error> {
+    let text: Result<str, std.Malformed> = try std.utf16.utf16_to_utf8_strict(units)
+    match move text {
+        .Ok(s) => .Ok(s)
+        .Err(_) => .Err(FromUtf16Error {})
+    }
+}
+
+/// `char::decode_utf16` up to the first unit that is wrong.
+pub fn decode_utf16(units: [u16]) -> Result<str, DecodeUtf16Error> {
+    let text: Result<str, std.Malformed> = try std.utf16.utf16_to_utf8_strict(units)
+    match move text {
+        .Ok(s) => .Ok(s)
+        .Err(e) => .Err(DecodeUtf16Error { code: units[e.at] })
+    }
+}
+
 /// Bytes that are known to be UTF-8.
 fn push_bytes(mut out: str, b: [u8]) {
     let text: Result<str, std.Malformed> = try std.text.from_utf8_slice(b)
@@ -3211,4 +3287,208 @@ fn fx_word(bytes: [u8], at: u64, size: u64) -> u64 {
     let x: u64 = 0
     for i in 0..size { x = x | (bytes[at + i].to_u64() << (8 * i)) }
     x
+}
+
+// twox-hash's 128-bit XXH3, without its SIMD code
+// (https://github.com/shepmaster/twox-hash, copyright (c) 2015 Jake Goulding, MIT licence)
+
+const XXH3_SECRET: [u8; 192] = [
+    184, 254, 108, 57, 35, 164, 75, 190, 124, 1, 129, 44, 247, 33, 173, 28, 222, 212, 109, 233, 131, 144, 151, 219,
+    114, 64, 164, 164, 183, 179, 103, 31, 203, 121, 230, 78, 204, 192, 229, 120, 130, 90, 208, 125, 204, 255, 114, 33,
+    184, 8, 70, 116, 247, 67, 36, 142, 224, 53, 144, 230, 129, 58, 38, 76, 60, 40, 82, 187, 145, 195, 0, 203,
+    136, 208, 101, 139, 27, 83, 46, 163, 113, 100, 72, 151, 162, 13, 249, 78, 56, 25, 239, 70, 169, 222, 172, 216,
+    168, 250, 118, 63, 227, 156, 52, 63, 249, 220, 187, 199, 199, 11, 79, 29, 138, 81, 224, 75, 205, 180, 89, 49,
+    200, 159, 126, 201, 217, 120, 115, 100, 234, 197, 172, 131, 52, 211, 235, 195, 197, 129, 160, 255, 250, 19, 99, 235,
+    23, 13, 221, 81, 183, 240, 218, 73, 211, 22, 85, 38, 41, 212, 104, 158, 43, 22, 190, 88, 125, 71, 161, 252,
+    143, 248, 184, 209, 122, 208, 49, 206, 69, 203, 58, 143, 149, 22, 4, 40, 175, 215, 251, 202, 187, 75, 64, 126
+]
+
+/// `XxHash3_128::oneshot_with_seed`; `oneshot` has the seed 0.
+pub fn xxh3_128(seed: u64, input: [u8]) -> U128 {
+    let len: u64 = input.len()
+    if len > 240 {
+        xxh3_long(xxh3_secret(seed), input)
+    } else if len > 128 {
+        xxh3_to_240(seed, input)
+    } else if len > 16 {
+        xxh3_to_128(seed, input)
+    } else if len > 8 {
+        xxh3_to_16(seed, input)
+    } else if len > 3 {
+        xxh3_to_8(seed, input)
+    } else {
+        xxh3_to_3(seed, input)
+    }
+}
+
+/// The secret for a long input: the default one, changed by the seed.
+@overflow(wrap)
+fn xxh3_secret(seed: u64) -> [u8; 192] {
+    let secret: [u8; 192] = XXH3_SECRET
+    if seed != 0 {
+        for i in 0..24 {
+            let word: u64 = std.bytes.load_u64_le(XXH3_SECRET, i * 8)
+            let changed: u64 = if i % 2 == 0 { word + seed } else { word - seed }
+            for k in 0..8 { secret[i * 8 + k] = ((changed >> (8 * k)) & 255).to_u8() }
+        }
+    }
+    secret
+}
+
+fn xxh3_halves(low: u64, high: u64) -> U128 {
+    U128 { hi: high, lo: low }
+}
+
+fn xxh3_word(at: u64) -> u64 {
+    std.bytes.load_u64_le(XXH3_SECRET, at)
+}
+
+@overflow(wrap)
+fn xxh3_avalanche(value: u64) -> u64 {
+    let x: u64 = (value ^ (value >> 37)) * 0x165667919e3779f9
+    x ^ (x >> 32)
+}
+
+@overflow(wrap)
+fn xxh64_avalanche(value: u64) -> u64 {
+    let x: u64 = (value ^ (value >> 33)) * 0xc2b2ae3d27d4eb4f
+    let y: u64 = (x ^ (x >> 29)) * 0x165667b19e3779f9
+    y ^ (y >> 32)
+}
+
+@overflow(wrap)
+fn xxh3_to_3(seed: u64, input: [u8]) -> U128 {
+    let len: u64 = input.len()
+    if len == 0 {
+        return xxh3_halves(
+            xxh64_avalanche(seed ^ xxh3_word(64) ^ xxh3_word(72)),
+            xxh64_avalanche(seed ^ xxh3_word(80) ^ xxh3_word(88)),
+        )
+    }
+    let combined: u32 = input[len - 1].to_u32() | (len.to_u32() << 8) | (input[0].to_u32() << 16) | (input[len / 2].to_u32() << 24)
+    let turned: u32 = combined.swap_bytes()
+    let other: u32 = (turned << 13) | (turned >> 19)
+    let low: u64 = (fx_word(XXH3_SECRET, 0, 4) ^ fx_word(XXH3_SECRET, 4, 4)) + seed
+    let high: u64 = (fx_word(XXH3_SECRET, 8, 4) ^ fx_word(XXH3_SECRET, 12, 4)) - seed
+    xxh3_halves(xxh64_avalanche(low ^ combined.to_u64()), xxh64_avalanche(high ^ other.to_u64()))
+}
+
+@overflow(wrap)
+fn xxh3_to_8(seed: u64, input: [u8]) -> U128 {
+    let len: u64 = input.len()
+    let changed: u64 = seed ^ ((seed & 0xffffffff).to_u32().swap_bytes().to_u64() << 32)
+    let combined: u64 = fx_word(input, 0, 4) | (fx_word(input, len - 4, 4) << 32)
+    let left: u64 = ((xxh3_word(16) ^ xxh3_word(24)) + changed) ^ combined
+    let right: u64 = 0x9e3779b185ebca87 + (len << 2)
+    let low: u64 = left * right
+    let high: u64 = left.mul_hi(right) + (low << 1)
+    low = low ^ (high >> 3)
+    low = (low ^ (low >> 35)) * 0x9fb21c651e98df25
+    xxh3_halves(low ^ (low >> 28), xxh3_avalanche(high))
+}
+
+@overflow(wrap)
+fn xxh3_to_16(seed: u64, input: [u8]) -> U128 {
+    let len: u64 = input.len()
+    let first: u64 = std.bytes.load_u64_le(input, 0)
+    let last: u64 = std.bytes.load_u64_le(input, len - 8)
+    let a: u64 = ((xxh3_word(32) ^ xxh3_word(40)) - seed) ^ first ^ last
+    let b: u64 = ((xxh3_word(48) ^ xxh3_word(56)) + seed) ^ last
+    let low: u64 = a * 0x9e3779b185ebca87 + ((len - 1) << 54)
+    let high: u64 = a.mul_hi(0x9e3779b185ebca87) + ((b >> 32) << 32) + (b & 0xffffffff) * 0x85ebca77
+    low = low ^ high.swap_bytes()
+    let top: u64 = low.mul_hi(0xc2b2ae3d27d4eb4f) + high * 0xc2b2ae3d27d4eb4f
+    xxh3_halves(xxh3_avalanche(low * 0xc2b2ae3d27d4eb4f), xxh3_avalanche(top))
+}
+
+@overflow(wrap)
+fn xxh3_mix_step(input: [u8], at: u64, secret: u64, seed: u64) -> u64 {
+    std.hash.wymix(
+        std.bytes.load_u64_le(input, at) ^ (xxh3_word(secret) + seed),
+        std.bytes.load_u64_le(input, at + 8) ^ (xxh3_word(secret + 8) - seed),
+    )
+}
+
+@overflow(wrap)
+fn xxh3_mix_two(mut acc: [u64; 2], input: [u8], a: u64, b: u64, secret: u64, seed: u64) {
+    acc[0] = (acc[0] + xxh3_mix_step(input, a, secret, seed)) ^ (std.bytes.load_u64_le(input, b) + std.bytes.load_u64_le(input, b + 8))
+    acc[1] = (acc[1] + xxh3_mix_step(input, b, secret + 16, seed)) ^ (std.bytes.load_u64_le(input, a) + std.bytes.load_u64_le(input, a + 8))
+}
+
+@overflow(wrap)
+fn xxh3_medium(acc: [u64; 2], len: u64, seed: u64) -> U128 {
+    let high: u64 = acc[0] * 0x9e3779b185ebca87 + acc[1] * 0x85ebca77c2b2ae63 + (len - seed) * 0xc2b2ae3d27d4eb4f
+    xxh3_halves(xxh3_avalanche(acc[0] + acc[1]), 0 - xxh3_avalanche(high))
+}
+
+@overflow(wrap)
+fn xxh3_to_128(seed: u64, input: [u8]) -> U128 {
+    let len: u64 = input.len()
+    let acc: [u64; 2] = [len * 0x9e3779b185ebca87, 0]
+    for k in 0..4 {
+        let i: u64 = 3 - k
+        if len > 32 * i { xxh3_mix_two(mut acc, input, 16 * i, len - 16 * (i + 1), 32 * i, seed) }
+    }
+    xxh3_medium(acc, len, seed)
+}
+
+@overflow(wrap)
+fn xxh3_to_240(seed: u64, input: [u8]) -> U128 {
+    let len: u64 = input.len()
+    let acc: [u64; 2] = [len * 0x9e3779b185ebca87, 0]
+    for i in 0..len / 32 {
+        if i == 4 { acc = [xxh3_avalanche(acc[0]), xxh3_avalanche(acc[1])] }
+        let secret: u64 = if i < 4 { 32 * i } else { 3 + 32 * (i - 4) }
+        xxh3_mix_two(mut acc, input, 32 * i, 32 * i + 16, secret, seed)
+    }
+    if len / 32 == 4 { acc = [xxh3_avalanche(acc[0]), xxh3_avalanche(acc[1])] }
+    // The halves are the other way round here, and the seed is negated.
+    xxh3_mix_two(mut acc, input, len - 16, len - 32, 103, 0 - seed)
+    xxh3_medium(acc, len, seed)
+}
+
+@overflow(wrap)
+fn xxh3_accumulate(mut acc: [u64; 8], input: [u8], at: u64, secret: [u8], from_: u64) {
+    for i in 0..8 {
+        let word: u64 = std.bytes.load_u64_le(input, at + 8 * i)
+        let value: u64 = word ^ std.bytes.load_u64_le(secret, from_ + 8 * i)
+        acc[i ^ 1] = acc[i ^ 1] + word
+        acc[i] = acc[i] + (value & 0xffffffff) * (value >> 32)
+    }
+}
+
+@overflow(wrap)
+fn xxh3_merge(acc: [u64; 8], start: u64, secret: [u8], from_: u64) -> u64 {
+    let result: u64 = start
+    for i in 0..4 {
+        result = result + std.hash.wymix(
+            acc[2 * i] ^ std.bytes.load_u64_le(secret, from_ + 16 * i),
+            acc[2 * i + 1] ^ std.bytes.load_u64_le(secret, from_ + 16 * i + 8),
+        )
+    }
+    xxh3_avalanche(result)
+}
+
+@overflow(wrap)
+fn xxh3_long(secret: [u8; 192], input: [u8]) -> U128 {
+    let len: u64 = input.len()
+    let acc: [u64; 8] = [
+        0xc2b2ae3d, 0x9e3779b185ebca87, 0xc2b2ae3d27d4eb4f, 0x165667b19e3779f9,
+        0x85ebca77c2b2ae63, 0x85ebca77, 0x27d4eb2f165667c5, 0x9e3779b1,
+    ]
+    // Blocks of 16 stripes of 64 bytes. The last block is never empty.
+    let blocks: u64 = (len - 1) / 1024
+    for block in 0..blocks {
+        for i in 0..16 { xxh3_accumulate(mut acc, input, block * 1024 + i * 64, secret, i * 8) }
+        for i in 0..8 {
+            acc[i] = (acc[i] ^ (acc[i] >> 47) ^ std.bytes.load_u64_le(secret, 128 + 8 * i)) * 0x9e3779b1
+        }
+    }
+    let rest: u64 = len - blocks * 1024
+    for i in 0..(rest - 1) / 64 { xxh3_accumulate(mut acc, input, blocks * 1024 + i * 64, secret, i * 8) }
+    xxh3_accumulate(mut acc, input, len - 64, secret, 121)
+    xxh3_halves(
+        xxh3_merge(acc, len * 0x9e3779b185ebca87, secret, 11),
+        xxh3_merge(acc, (len * 0xc2b2ae3d27d4eb4f) ^ std.u64.MAX, secret, 117),
+    )
 }

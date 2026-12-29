@@ -534,6 +534,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                     let into = self.mut_place(args[1])?;
                     needs!(format!("rs.File.read_to_end({}, mut {into}, std.u64.MAX)", handle(&x)), "std.sys.Fs")
                 }
+                ("read_exact", 2) => {
+                    let x = self.owner(args[0])?;
+                    let into = self.mut_place(args[1])?;
+                    let into = if into.ends_with(']') { into } else { format!("{into}[..]") };
+                    needs!(format!("rs.File.read_exact({}, mut {into})", handle(&x)), "std.sys.Fs")
+                }
                 ("write_all", 2) => {
                     let x = self.owner(args[0])?;
                     let bytes = self.bytes_of(args[1])?;

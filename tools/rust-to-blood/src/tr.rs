@@ -135,6 +135,8 @@ pub struct Tr<'tcx> {
     pub constants: BTreeMap<String, String>,
     pub constant_names: HashMap<DefId, Option<String>>,
     pub constant_types: HashMap<String, String>,
+    /// Whether what a failed assertion says is being written.
+    pub failing: bool,
     helpers: HashMap<String, String>,
     /// The types that are keys of a hash table.
     pub hashed: HashSet<String>,
@@ -167,6 +169,7 @@ impl<'tcx> Tr<'tcx> {
             constants: BTreeMap::new(),
             constant_names: HashMap::new(),
             constant_types: HashMap::new(),
+            failing: false,
             helpers: HashMap::new(),
             hashed: HashSet::new(),
             fns: Vec::new(),
@@ -459,6 +462,9 @@ impl<'tcx> Tr<'tcx> {
         if !text && lent.is_empty() {
             return false;
         }
+        if self.tcx.hir_maybe_body_owned_by(id).is_none() {
+            return false;
+        }
         let Ok((thir, _)) = self.tcx.thir_body(id) else { return false };
         // Blood lets no view of a constant leave a function, nor one of `&[]`.
         let constant = thir.borrow().exprs.iter().any(|e| match &e.kind {
@@ -634,6 +640,8 @@ impl<'tcx> Tr<'tcx> {
             "rustc_hash::FxHasher" => "rs.FxHasher".into(),
             "std::str::Utf8Error" => "rs.Utf8Error".into(),
             "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
+            "std::string::FromUtf16Error" => "rs.FromUtf16Error".into(),
+            "std::char::DecodeUtf16Error" => "rs.DecodeUtf16Error".into(),
             "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
             "std::cell::RefCell" => one(self)?,
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_str() => "str".into(),
@@ -775,11 +783,33 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether Blood's `==` on this type means what Rust's does.
     pub fn derived_eq(&self, t: Ty<'tcx>) -> bool {
-        self.structural(t, self.tcx.lang_items().eq_trait(), true) && !self.keeps_text(t)
+        self.structural(t, self.tcx.lang_items().eq_trait(), true) && !self.keeps_text(t) && !self.lacks(t, false)
     }
 
     pub fn derived_ord(&self, t: Ty<'tcx>) -> bool {
-        self.structural(t, self.tcx.get_diagnostic_item(rustc_span::sym::Ord), false) && !self.keeps_text(t)
+        self.structural(t, self.tcx.get_diagnostic_item(rustc_span::sym::Ord), false)
+            && !self.keeps_text(t)
+            && !self.lacks(t, true)
+    }
+
+    /// Whether Blood has no `==`, or no order, for a part of `t`.
+    fn lacks(&self, t: Ty<'tcx>, order: bool) -> bool {
+        match t.kind() {
+            ty::Slice(_) | ty::Array(..) if order => true,
+            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.lacks(*t, order),
+            ty::Tuple(ts) => ts.len() > 4 || ts.iter().any(|t| self.lacks(t, order)),
+            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                !self.holds(field, *def) && self.lacks(field, order)
+            }),
+            // A boxed slice is a vector.
+            ty::Adt(_, args) if self.adt_is(t, "Box") => {
+                let of = args.type_at(0);
+                self.lacks(of.builtin_index().unwrap_or(of), order)
+            }
+            ty::Adt(_, args) => args.types().any(|t| self.lacks(t, order)),
+            _ => false,
+        }
     }
 
     /// Whether a value of this type, itself no reference, has a `&str` or `&[T]` in it.
@@ -855,7 +885,7 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
-    fn holds(&self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>) -> bool {
+    pub fn holds(&self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>) -> bool {
         t.walk().any(|a| a.as_type().is_some_and(|t| matches!(t.kind(), ty::Adt(d, _) if *d == def)))
     }
 
