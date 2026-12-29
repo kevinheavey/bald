@@ -101,3 +101,25 @@ fn lent_for_a_while() {
     assert_eq!(tail("x").as_deref().map_or(0, <[u8]>::len), 0);
     assert_eq!(tail("tail-abc").as_ref().map(|t| t.len()), Some(3));
 }
+
+/// Only `eq` is written for texts, so `ne` is the one of the trait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Tag([u8; 2]);
+impl PartialEq<str> for Tag {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other.as_bytes()
+    }
+}
+impl PartialEq<Tag> for str {
+    fn eq(&self, other: &Tag) -> bool {
+        other == self
+    }
+}
+#[test]
+fn a_type_and_a_text() {
+    let (ab, texts) = (Tag(*b"ab"), ["ab", "ac", "abc", ""]);
+    assert!(texts.map(|t| ab == *t) == [true, false, false, false]);
+    assert!(texts.map(|t| ab != *t) == [false, true, true, true]);
+    assert!(texts.map(|t| *t != ab) == [false, true, true, true]);
+    assert!(ab != Tag(*b"ac"));
+}

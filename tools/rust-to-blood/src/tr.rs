@@ -135,6 +135,8 @@ pub struct Tr<'tcx> {
     pub moved: HashMap<DefId, bool>,
     /// See `lends_once`.
     pub once_lent: HashMap<DefId, bool>,
+    /// Those of them that refer to a shared map.
+    pub map_lent: HashSet<DefId>,
     /// Whether a function shares out work.
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
@@ -183,6 +185,7 @@ impl<'tcx> Tr<'tcx> {
             copies: HashMap::new(),
             moved: HashMap::new(),
             once_lent: HashMap::new(),
+            map_lent: Default::default(),
             pointed: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
@@ -427,7 +430,9 @@ impl<'tcx> Tr<'tcx> {
         {
             return false;
         }
-        self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= 32)
+        // Blood makes no view of an array from a slice, so the records of file formats fit too.
+        let most = if matches!(t.kind(), ty::Array(item, _) if item.is_scalar()) { 64 } else { 32 };
+        self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= most)
     }
 
     /// Whether this is a `Vec` or slice of `&mut [T]`.
@@ -708,6 +713,7 @@ impl<'tcx> Tr<'tcx> {
                 format!("[Vec<{}>]", self.ty(of.peel_refs().builtin_index().unwrap(), span)?)
             }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) => "[u8]".into(),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
                 ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
@@ -743,6 +749,7 @@ impl<'tcx> Tr<'tcx> {
             "std::option::Option" if self.maybe_signature(t).is_some() => "Option<()>".into(),
             "std::option::Option" => format!("Option<{}>", one(self)?),
             "std::result::Result" => format!("Result<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
+            "std::ops::ControlFlow" => format!("rs.ControlFlow<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::string::String" => "str".into(),
             // Only this list refers to them, so it owns them.
             "std::vec::Vec" if self.is_rows(t) => {
@@ -1049,8 +1056,10 @@ impl<'tcx> Tr<'tcx> {
                 match path.as_str() {
                     "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
                     "std::path::PathBuf" | "std::ffi::OsString" | "std::ffi::OsStr" | "std::io::ErrorKind" => two,
+                    "bstr::BString" | "bstr::BStr" => two,
                     "std::option::Option"
                     | "std::result::Result"
+                    | "std::ops::ControlFlow"
                     | "std::vec::Vec"
                     | "std::boxed::Box"
                     | "std::num::NonZero"
@@ -1065,6 +1074,7 @@ impl<'tcx> Tr<'tcx> {
                             .all(|t| self.structural_(t, tr, two, around))
                     }
                     "std::marker::PhantomData" | "std::num::ParseIntError" => true,
+                    "std::env::VarError" => two,
                     "std::time::SystemTime" | "std::time::Duration" | "std::time::Instant" => true,
                     _ => false,
                 }

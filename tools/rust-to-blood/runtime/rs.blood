@@ -467,6 +467,12 @@ pub fn Path.with_file_name(p: [u8], name: [u8]) -> PathBuf {
     if Path.parent(p) is .Some(up) { Path.join(up, name) } else { PathBuf.new(name) }
 }
 
+@derive(Copy, Eq)
+pub enum ControlFlow<B, C> {
+    Continue(C)
+    Break(B)
+}
+
 /// A `Cow` other than of text. It owns what it borrows.
 pub enum Cow<T> {
     Borrowed(T)
@@ -535,6 +541,29 @@ pub fn lossy(b: [u8]) -> str {
 
 pub fn push_debug_name(mut out: str, b: [u8]) {
     if valid_text(b) is .Some(s) { push_debug(mut out, s) } else { panic<()>("`Debug` of a name outside UTF-8 is not translated") }
+}
+
+/// `Debug` of bstr's texts: what isn't UTF-8 is shown byte by byte.
+pub fn push_debug_bytes(mut out: str, b: [u8]) {
+    std.text.push(mut out, "\"")
+    let at: u64 = 0
+    while at < b.len() {
+        let (n, whole) = utf8_step(b, at)
+        if b[at] == 0 {
+            std.text.push(mut out, "\\0")
+        } else if whole && b[at] < 128 {
+            std.text.push(mut out, escape_ascii(b[at..at + 1]))
+        } else if whole {
+            if valid_text(b[at..at + n]) is .Some(s) { push_escaped(mut out, std.text.scalar_at(s, 0), 34) }
+        } else {
+            for i in at..at + n {
+                std.text.push(mut out, "\\x")
+                std.text.push(mut out, digits(b[i].to_u64(), 16, false))
+            }
+        }
+        at += n
+    }
+    std.text.push(mut out, "\"")
 }
 
 // Files and `io::Error`, on Blood's own `std.sys`
@@ -971,6 +1000,7 @@ pub fn IoError.code(e: IoError) -> Option<i32> {
     }
 }
 
+@derive(std.Eq)
 pub enum VarError { NotPresent, NotUnicode(Vec<u8>) }
 
 pub fn VarError.debug(mut out: str, e: VarError) {
@@ -1264,7 +1294,27 @@ pub fn File.read_to_end(f: File, mut out: Vec<u8>, limit: u64) -> Result<u64, Io
     if result is .Ok(_) { .Ok(got.len()) } else { result }
 }
 
+/// Bytes that are no text add nothing; text that came before an error stays read.
+pub fn File.read_to_string(f: File, mut out: str, limit: u64) -> Result<u64, IoError> needs { std.sys.Fs } {
+    let all: Vec<u8> = []
+    let result = File.read_to_end(f, mut all, limit)
+    match valid_text(all) {
+        .Some(text) => {
+            std.text.push(mut out, text)
+            result
+        }
+        .None => if result is .Ok(_) { .Err(.Message(.InvalidData, "stream did not contain valid UTF-8")) } else { result }
+    }
+}
+
 pub enum SeekFrom { Start(u64), End(i64), Current(i64) }
+
+pub fn File.rewind(f: File) -> Result<(), IoError> needs { std.os.Libc } {
+    match File.seek(f, .Start(0)) {
+        .Ok(_) => .Ok(())
+        .Err(e) => .Err(move e)
+    }
+}
 
 pub fn File.seek(f: File, to: SeekFrom) -> Result<u64, IoError> needs { std.os.Libc } {
     if to is .Start(n) && n > 9223372036854775807 { return .Err(.Os(22)) }
@@ -1362,6 +1412,19 @@ pub fn join_paths(parts: [Vec<u8>]) -> Result<Vec<u8>, JoinPathsError> {
         out.push_bytes(parts[i][..])
     }
     .Ok(move out)
+}
+
+/// What is left of the code is its last byte.
+pub fn exit<T>(code: i32) -> T needs { std.sys.Process } {
+    std.sys.Process.exit((code & 255).to_u8())
+    unreachable<T>()
+}
+
+pub struct Stdout {}
+
+pub fn Stdout.write_all(bytes: [u8]) -> Result<(), IoError> needs { std.sys.Stdio } {
+    let r: Result<(), std.sys.IoError> = try std.sys.Stdio.write_out(bytes)
+    io_result(move r)
 }
 
 pub struct Stderr {}
@@ -1758,6 +1821,60 @@ pub fn File.set_permissions(f: File, mode: u32) -> Result<(), IoError> needs { s
         .Ok(_) => .Ok(())
         .Err(e) => .Err(.Os(e.code))
     }
+}
+
+pub fn File.write_at(f: File, bytes: [u8], at: u64) -> Result<u64, IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<u64, std.sys.IoError> = try std.sys.Fs.write_at(fd, at, bytes)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+/// Blood's own copy puts a new file in the place of the old one, and refuses links.
+pub fn copy(from: [u8], to: [u8]) -> Result<u64, IoError> needs { std.sys.Fs, std.os.Libc } {
+    let source = match File.open(from) {
+        .Ok(f) => move f
+        .Err(e) => { return .Err(move e) }
+    }
+    let result = copy_file(source, to)
+    File.drop(mut source)
+    result
+}
+
+fn copy_file(source: File, to: [u8]) -> Result<u64, IoError> needs { std.sys.Fs, std.os.Libc } {
+    let mode: u32 = match File.metadata(source) {
+        .Ok(m) => {
+            if !(m.kind is .File) {
+                return .Err(.Message(.InvalidInput, "the source path is neither a regular file nor a symlink to a regular file"))
+            }
+            m.mode & 4095
+        }
+        .Err(e) => { return .Err(move e) }
+    }
+    let out = match open(to, .Truncate, mode) {
+        .Ok(f) => move f
+        .Err(e) => { return .Err(move e) }
+    }
+    let result: Result<u64, IoError> = .Ok(0)
+    if File.metadata(out) is .Ok(m) && m.kind is .File && File.set_permissions(out, mode) is .Err(e) { result = .Err(e) }
+    if result is .Ok(_) {
+        let bytes: Vec<u8> = []
+        result = File.read_to_end(source, mut bytes, std.u64.MAX)
+        if result is .Ok(_) && File.write_all(out, bytes) is .Err(e) { result = .Err(e) }
+    }
+    File.drop(mut out)
+    result
+}
+
+pub fn remove_dir(p: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    // Blood removes a file too.
+    match file_kind(p, false) {
+        .Ok(.Dir) => ()
+        .Ok(_) => { return .Err(.Os(20)) }
+        .Err(code) => { return .Err(.Os(code)) }
+    }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.remove_os(os_path(p))
+    io_result(move r)
 }
 
 pub fn File.sync_all(f: File) -> Result<(), IoError> needs { std.sys.Fs } {
@@ -3408,6 +3525,12 @@ pub fn is_boundary(s: str, at: u64) -> bool {
 }
 
 /// `std.bytes.trim_ascii_end` also takes vertical tabs away.
+pub fn trim_ascii_start(b: [u8]) -> [u8] {
+    let at: u64 = 0
+    while at < b.len() && std.text.is_ascii_space(b[at]) { at += 1 }
+    b[at..b.len()]
+}
+
 pub fn trim_ascii_end(b: [u8]) -> [u8] {
     let end = b.len()
     while end > 0 && std.text.is_ascii_space(b[end - 1]) { end -= 1 }
@@ -3635,6 +3758,11 @@ pub fn Arc.into_value<T>(move x: Arc<T>) -> T {
     Box.take(mut x.value)
 }
 
+/// An `Arc` of a map as an `Arc<dyn AsRef<[u8]>>`.
+pub fn SharedMap.to_vec(m: SharedMap) -> Vec<u8> {
+    std.hot.with_box<Vec<u8>, Vec<u8>>(m.raw, |v: Vec<u8>| -> Vec<u8> { std.slice.to_vec(v[..]) })
+}
+
 /// `Option::as_ref`.
 @inline
 pub fn as_ref<T>(x: Option<T>) -> Option<view T> {
@@ -3642,15 +3770,6 @@ pub fn as_ref<T>(x: Option<T>) -> Option<view T> {
         .Some(v) => .Some(v)
         .None => .None
     }
-}
-
-/// A memory map, for what names the type. Nothing makes one: mapping a file is refused.
-pub struct Mmap {
-    none: u8
-}
-
-pub fn Mmap.bytes(x: Mmap) -> [u8] {
-    panic<[u8]>("no memory map can be here")
 }
 
 /// `OnceCell::set` and `OnceLock::set`
@@ -4100,4 +4219,93 @@ pub layer Threads(threads: u64): std.tasks.Tasks needs { std.tasks.Tasks } {
 /// How many items of a list a task changes, so that each thread gets several of those.
 pub fn run_length(count: u64) -> u64 needs { std.tasks.Tasks } {
     max_u64(chunk_count(count, std.tasks.Tasks.width() * 4), 1)
+}
+
+// Files that are mapped to be read
+
+/// What a map of a file asks for. Without `len` it goes to the file's end.
+pub struct MapOptions { offset: u64, len: Option<u64> }
+
+pub fn MapOptions.new() -> MapOptions { MapOptions { offset: 0, len: .None } }
+
+/// The bytes that the file has now, with the errors of a map.
+pub fn map_file(f: File, o: MapOptions) -> Result<Vec<u8>, IoError> needs { std.os.Libc } {
+    let fd = std.os.from_raw(f.fd)
+    let r = map_open(fd, o)
+    let _ = std.os.into_raw(move fd)
+    move r
+}
+
+fn map_open(fd: std.os.Fd, o: MapOptions) -> Result<Vec<u8>, IoError> needs { std.os.Libc } {
+    let stat: Result<std.sys.CStat, std.os.Errno> = try fd.borrow().fstat()
+    let (size, kind): (u64, u16) = match stat {
+        .Ok(s) => (std.sys.stat_size(s).to_u64(), std.sys.stat_mode(s) & 0o170000)
+        .Err(e) => { return .Err(.Os(e.code)) }
+    }
+    if o.len is .None && size < o.offset {
+        return .Err(.Message(.InvalidData, "memory map offset is larger than length"))
+    }
+    let len: u64 = match o.len {
+        .Some(n) => n
+        .None => size - o.offset
+    }
+    if len > 9223372036854775807 { return .Err(.Message(.InvalidData, "memory map length overflows isize")) }
+    // A directory, a pipe or a socket.
+    if kind == 0o040000 || kind == 0o010000 || kind == 0o140000 { return .Err(.Os(19)) }
+    if kind != 0o100000 { panic<()>("a map of a device is not translated") }
+    if o.offset > size || len > size - o.offset { panic<()>("a map that goes past its file is not translated") }
+    if len == 0 {
+        // The system would map a page, for which the file must be readable.
+        let one: [u8; 1] = [0u8]
+        let r: Result<u64, std.os.Errno> = try fd.borrow().pread(mut one[..], 0)
+        return if r is .Err(_) { .Err(.Os(13)) } else { .Ok(Vec.new()) }
+    }
+    // Blood maps from the start of a page.
+    let before = o.offset % 65536
+    let r: Result<std.ReadMap, std.os.Errno> = try std.os.mmap_ro_fd_at(fd.borrow(), o.offset - before, before + len)
+    match move r {
+        .Ok(m) => {
+            let bytes = std.slice.to_vec(m.view_of()[before..])
+            let _: Result<(), std.os.Errno> = try std.ReadMap.close(move m)
+            .Ok(move bytes)
+        }
+        .Err(e) => .Err(.Os(e.code))
+    }
+}
+
+/// An `Arc` of a map: the number of a `std.hot` box, which stays when the last owner is gone.
+@derive(Copy)
+pub struct SharedMap { raw: u64 }
+
+pub fn SharedMap.new(move bytes: Vec<u8>) -> SharedMap { SharedMap { raw: std.hot.box_new<Vec<u8>>(move bytes) } }
+
+pub fn SharedMap.len(m: SharedMap) -> u64 { std.hot.with_box<Vec<u8>, u64>(m.raw, |v: Vec<u8>| -> u64 { v.len() }) }
+
+pub fn SharedMap.at(m: SharedMap, i: u64) -> u8 { std.hot.with_box<Vec<u8>, u8>(m.raw, |v: Vec<u8>| -> u8 { v[i] }) }
+
+/// A copy of what a function reads of a shared map. `raw` is that map if this is all of it.
+pub struct Part { raw: Option<u64>, bytes: Vec<u8> }
+
+pub fn Part.none() -> Part { Part { raw: .None, bytes: Vec.new() } }
+
+pub fn Part.whole(mut p: Part, m: SharedMap) {
+    if p.raw is .Some(raw) && raw == m.raw { return }
+    Part.range(mut p, m, 0, SharedMap.len(m))
+    p.raw = .Some(m.raw)
+}
+
+/// `map[from..to]`
+pub fn Part.range(mut p: Part, m: SharedMap, from: u64, to: u64) {
+    p.raw = .None
+    p.bytes = std.hot.with_box<Vec<u8>, Vec<u8>>(m.raw, |v: Vec<u8>| -> Vec<u8> { std.slice.to_vec(v[from..to]) })
+}
+
+/// `map[from..]`
+pub fn Part.tail(mut p: Part, m: SharedMap, from: u64) { Part.range(mut p, m, from, SharedMap.len(m)) }
+
+/// `map[from..][..len]`
+pub fn Part.after(mut p: Part, m: SharedMap, from: u64, len: u64) {
+    let all = SharedMap.len(m)
+    if from <= all && len > all - from { panic<()>("range end index out of range for slice") }
+    Part.range(mut p, m, from, if from <= all { from + len } else { all })
 }

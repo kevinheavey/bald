@@ -2,7 +2,7 @@
 //! there, with the place it refers to beside it, as for a struct with a `&mut`
 //! field. A function takes the place as a `mut` parameter of its own, and gets
 //! an empty value for it if there is none.
-use crate::exprs::{Cx, Var, is_name};
+use crate::exprs::{Cx, Var, braces, is_name};
 use crate::models::generic_first;
 use crate::pats::is_mut_ref;
 use crate::tr::{R, Tr, no};
@@ -93,6 +93,17 @@ impl<'tcx> Cx<'_, 'tcx> {
             let there = self.temp("there", "bool", &there);
             let place = self.mut_place(args[1])?;
             return Ok(Some((there, Some(self.settled_place(&place)?))));
+        }
+        if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::filter")
+            && let Some(found) = self.perhaps_value(args[0], "found")?
+            && let Some(place) = self.lent_perhaps(&found)
+        {
+            let span = self.span(e);
+            let clo = self.closure_of(args[1])?;
+            let of = self.closure_sig(&clo, span)?.0[0];
+            let (mut lines, kept) = self.buffer(|cx| cx.apply(&clo, vec![(place.clone(), of)], span))?;
+            lines.push(kept);
+            return Ok(Some((format!("if {found} {} else {{ false }}", braces(&lines)), Some(place))));
         }
         Ok(None)
     }
