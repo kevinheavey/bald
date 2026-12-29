@@ -47,6 +47,14 @@ pub fn permute<A, B>(first: &mut [A], second: &mut [B], layout: &[usize]) {
     }
 }
 
+/// Give each object the stops of its parse.
+pub fn record_suspensions(objects: &mut [Object<'_>], suspensions: &[(usize, usize, usize)]) {
+    objects.iter_mut().for_each(|object| object.suspensions.clear());
+    for &(object, trigger, done) in suspensions {
+        objects[object].suspensions.push((trigger, done));
+    }
+}
+
 /// Move the recorded definitions to the new object indices. When a name was
 /// defined twice, record them again in the new order instead, where equally
 /// strong ones keep the first; the recorded IDs make that a cheap replay.

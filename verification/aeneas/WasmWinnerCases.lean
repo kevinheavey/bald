@@ -197,4 +197,14 @@ def firsts : Option (List Nat) :=
 def FirstsScan := firsts
 def FirstsRepeat := firsts
 
+/-- All names get the number 0. -/
+def numbers : rows.Numbers Unit Unit := ⟨fun _ _ => ok (.Ok 0#usize,()),fun _ _ _ _ => ok (.Ok 0#usize,())⟩
+def recorded (symbols : List bald_wasm_object.object.Symbol) (h : symbols.length ≤ Usize.max := by scalar_tac) : Option (List bald_wasm_load_symbols.Symbol) :=
+  result (rows.record numbers ⟨vec [],vec []⟩ (slice [{object 0#u32 with symbols := vec symbols h}]) 0#usize ()) (·.2.1.symbols.val)
+
+/-- Only the first symbol is global. -/
+def RowsLocal : Option (List Nat) := (recorded [symbol 0#u32,symbol 2#u32]).map fun l => l.map (·.index.val)
+/-- A reference is no definition. -/
+def RowsUndefined : Option (List (Nat × Bool)) := (recorded [symbol 16#u32]).map fun l => l.map fun r => (r.index.val,r.definition)
+
 end WasmWinnerCases
