@@ -109,6 +109,14 @@ cases = "WasmRuntimeCases"
 modules = { WasmRuntimeCode = ["init_tls_reads", "init_tls_made", "start_reads", "init_memory_reads"], WasmRuntimeLoad = ["apply_relocations_reads", "init_bss_reads"], WasmRuntimeValid = ["init_tls_valid", "init_memory_valid", "start_valid", "apply_relocations_valid", "init_bss_valid"] }
 models = { "core.mem.maybe_uninit.MaybeUninit" = "T" }
 
+# Joining the custom sections of one name.
+[wasm-customs]
+roots = ["crate::parts::place", "crate::parts::join"]
+include = ["bald_wasm_binary::binary::Custom", "bald_wasm_binary::binary::_::named", "bald_wasm_binary::binary::_::size", "bald_wasm_binary::binary::_::push"]
+cases = "WasmCustomCases"
+models = { "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "fun s => alloc.slice.Slice.to_vec corecloneCloneInst s" }
+modules = { Straight = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"] }
+
 [wasm-reloc-field]
 roots = ["crate::signed", "crate::module_relative", "crate::write", "crate::store", "crate::read_leb", "crate::address", "crate::slot", "crate::Operand::decode", "crate::Operand::addend", "crate::Operand::accepts"]
 cases = "WasmFieldCases"

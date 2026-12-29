@@ -72,6 +72,12 @@ def command(work, seed):
         path = work / f"u{i}.{suffix}"
         path.write_text("\n".join(source) + "\n")
         run(CLANG, "--target=wasm32", rnd.choice(("-O0", "-O1")), "-ffreestanding", "-fno-exceptions", "-c", path, "-o", path.with_suffix(".o"))
+        if rnd.random() < 0.3:
+            # A linker aligns the first of these.
+            with path.with_suffix(".o").open("ab") as file:
+                for name in (b"__llvm_covfun", b"notes"):
+                    contents = bytes([len(name)]) + name + rnd.randbytes(rnd.randint(1, 20))
+                    file.write(bytes([0, len(contents)]) + contents)
         objects.append(path.with_suffix(".o"))
     rnd.shuffle(objects)
     items = []
@@ -234,6 +240,131 @@ def options(work):
     print(f"{len(cases)} commands with special options")
 
 
+def assembly(name, rest, visibility="hidden"):
+    """A function that takes and gives a number."""
+    return f"""
+.functype {name} (i32) -> (i32)
+.section .text.{name},"",@
+.{visibility} {name}
+.globl {name}
+.type {name},@function
+{name}:
+  .functype {name} (i32) -> (i32)
+  {rest}
+  end_function
+"""
+
+
+def datum(name):
+    return f"""
+.type {name},@object
+.section .data.{name},"",@
+.globl {name}
+.hidden {name}
+{name}:
+  .int32 1
+  .size {name}, 4
+"""
+
+
+# What each of these names is to the module.
+FUNCTIONS = {"kept": "called", "dead": "dropped", "over": "a weak definition that another file replaces", "missing": "weak and undefined",
+             "called": "the same, and called", "outside": "imported", "unused": "undefined, and nothing uses it", "taken": "its address is taken"}
+OBJECTS = ("object", "deadobject", "overobject", "missingobject")
+
+
+def slots(data, name):
+    """Turn the function offsets in a custom section into table entries, which the assembler cannot write there."""
+    label = f"reloc.{name}".encode()
+    label = number(len(label)) + label
+    out, i = data[:8], 8
+    while i < len(data):
+        size, start = leb(data, i + 1)
+        contents = data[start:start + size]
+        if data[i] == 0 and contents.startswith(label):
+            j = leb(contents, leb(contents, len(label))[1])[1]
+            rows = contents[:j]
+            while j < size:
+                kind, k = contents[j], leb(contents, leb(contents, j + 1)[1])[1]
+                rows += bytes([2]) + contents[j + 1:k] if kind == 8 else contents[j:k]
+                # Offsets and addresses have an addend, and a table entry has none.
+                j = k if kind == 26 else leb(contents, k)[1]
+                rows += contents[k:j] if kind != 8 else b""
+            contents = rows
+        out += data[i:i + 1] + number(len(contents)) + contents
+        i = start + size
+    return out
+
+
+def mentions(work):
+    """What custom sections hold for functions and data that are kept, dropped, replaced or missing."""
+    code = "i32.const 1\n call kept\n call over\n call called\n call outside\n i32.const taken\n i32.add\n i32.const object\n i32.add"
+    head = "".join(f".functype {name} (i32) -> (i32)\n" for name in FUNCTIONS) + ".weak missing\n.weak called\n.weak missingobject\n"
+    weak = lambda text: text.replace(".globl", ".weak")
+    source = head + assembly("main", code) + "".join(assembly(name, "local.get 0") for name in ("kept", "dead", "taken"))
+    source += weak(assembly("over", "local.get 0")) + datum("object") + datum("deadobject") + weak(datum("overobject"))
+    commands = 0
+    for name in ("notes", "llvm.func_attr.annotate.x"):
+        text = source + f'\n.section .custom_section.{name},"",@\n'
+        text += "".join(f".int32 {f}{what}\n" for f in FUNCTIONS for what in ("", "+3", "@FUNCINDEX")) + "".join(f".int32 {o}+1\n" for o in OBJECTS)
+        (work / "a.s").write_text(text)
+        (work / "b.s").write_text(assembly("over", "i32.const 7") + datum("overobject"))
+        for unit in "ab":
+            run(CLANG, "--target=wasm32", "-c", work / f"{unit}.s", "-o", work / f"{unit}.o")
+        offsets = (work / "a.o").read_bytes()
+        for form in (offsets, slots(offsets, name)):
+            (work / "a.o").write_bytes(form)
+            # With --no-gc-sections, the checker would not find the functions that nothing but these sections names.
+            for options in ([], ["--table-base=5"], ["--export=dead", "--export=overobject"]):
+                args = ["--no-entry", "--export=main", "--allow-undefined", *options, work / "a.o", work / "b.o"]
+                commands += 1
+                for linker, path in ALL.items():
+                    output = work / f"{linker}.wasm"
+                    run(path, *args, "-o", output)
+                    # wasm-ld gives a function that traps an offset where no body starts.
+                    if (found := verdict(output, args)) != "right" and (linker != "lld" or form is not offsets):
+                        ERRORS.append(f"{linker}, {name} {options}: {found}")
+    print(f"{commands} commands with mentions in custom sections")
+
+
+def threads(work):
+    """What a custom section holds for thread-local variables."""
+    text = "".join(f"""
+.section .tdata.{name},"T",@
+.globl {name}
+.hidden {name}
+.type {name},@object
+{name}:
+  .int32 {k}
+  .int32 {k}
+  .size {name}, 8
+""" for k, name in enumerate(("first", "second"), 1))
+    code = "\n ".join(["global.get __tls_base", *(f"i32.const {name}@TLSREL\n i32.add" for name in ("first", "second")),
+                       "i32.const object@MBREL\n i32.add"])
+    # wasm-ld forgets that its flag for threads needs this alignment.
+    aligned = datum("object").replace("\nobject:", "\n.p2align 2\nobject:")
+    text = ".globaltype __tls_base, i32\n" + assembly("main", code) + aligned + text
+    text += '.section .custom_section.notes,"",@\n.int32 second\n.int32 first+4\n.int32 object\n'
+    text += '.section .custom_section.target_features,"",@\n.int8 2\n'
+    text += "".join(f'.int8 43\n.int8 {len(name)}\n.ascii "{name}"\n' for name in ("atomics", "bulk-memory"))
+    (work / "a.s").write_text(text)
+    run(CLANG, "--target=wasm32", "-c", work / "a.s", "-o", work / "a.o")
+    commands = 0
+    for kind in ([], ["--experimental-pic", "--shared"], ["--experimental-pic", "-pie"]):
+        for memory in ([], ["--shared-memory", "--max-memory=1048576"]):
+            args = ["--no-entry", "--export=main", *kind, *memory, work / "a.o"]
+            commands += 1
+            for linker, path in ALL.items():
+                output = work / f"{linker}.wasm"
+                run(path, *args, "-o", output)
+                # Without shared memory, wasm-ld does not move `__tls_base` with the module's memory.
+                found = verdict(output, args)
+                known = linker == "lld" and kind and not memory and "__tls_base" in found
+                if found != "right" and not known:
+                    ERRORS.append(f"{linker}, thread-locals {kind + memory}: {found}")
+    print(f"{commands} commands with thread-locals in custom sections")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     with tempfile.TemporaryDirectory() as directory:
@@ -242,6 +373,10 @@ def main():
         damage(root / "damage")
         (root / "options").mkdir()
         options(root / "options")
+        (root / "mentions").mkdir()
+        mentions(root / "mentions")
+        (root / "threads").mkdir()
+        threads(root / "threads")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = Counter(pool.map(one, ((root, seed) for seed in range(count))))
     print(f"random links: {dict(found)}")

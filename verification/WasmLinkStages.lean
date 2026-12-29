@@ -99,7 +99,7 @@ structure Limited (s : Settings) (l : Link) (im : Image) (m : Module) : Prop whe
 /-- **Customs.** The custom sections of the inputs, apart from debug information. `p` has the places that they mention. -/
 def Customs (s : Settings) (l : Link) (im : Image) (m : Module) (p : Positions) : Prop :=
   ∀ j ∈ l.joins s.strip, j.name.startsWith ".debug_" = false →
-    ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im j.name c.data x
+    ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im m j.name c.data x
 
 /-- **Encoding.** The file is an encoding of the module. -/
 def Encoded (s : Settings) (l : Link) (m : Module) (p : Positions) (b : ByteArray) : Prop :=

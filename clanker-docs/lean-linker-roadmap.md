@@ -3662,6 +3662,9 @@ In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segme
   `Block.Ready.loads` prove all of `Loads` from that, without and with shared memory.
 - All these functions are valid WebAssembly (`init_memory_valid` and four more), if the numbers in them name globals and segments of the right types.
 
+In [bald-wasm-customs](../crates/bald-wasm-customs/src/parts.rs), `place` gives each part of a custom section the place that the claim's `Link.joins` gives it, and `join`
+puts the parts there with zeros between them (`parts_exact`).
+
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
 
@@ -3670,7 +3673,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
 2. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
 3. The linker's own names.
-4. The custom sections of the inputs, and that their names are UTF-8.
+4. The fields of custom sections: what `Patcher::custom_fields` stores is what `Positions.request` asks for (`Joined`). Then that their names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

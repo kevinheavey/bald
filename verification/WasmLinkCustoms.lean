@@ -1,4 +1,5 @@
 import CoreLinkPatch
+import WasmLinkMeaningCheck
 import WasmLinkReadModule
 import WasmLinkWrite
 import WasmLinkTablesCustom
@@ -33,17 +34,31 @@ def Link.custom? (l : Link) (f c : Nat) : Option (Custom × List Fixup) := do
   let o ← l.files[f]?
   return (← o.module.customs[c]?, (← o.custom[c]?).toList)
 
+/-- Where the next part of a section goes, after `size` bytes. The parts are next to each other, except that a reader of coverage data
+expects each file's records at a multiple of 8. -/
+def partStart (name : String) (size : Nat) : Nat := if name = "__llvm_covfun" then (size+7)/8*8 else size
+
+/-- The parts of a section so far, and its size. -/
+abbrev Joining := Array Part × Nat
+
+/-- Put custom section `i` of file `f`, which has `size` bytes, after the parts of section `name` that are there. -/
+def Joining.add (name : String) (j : Joining) (f i size : Nat) : Joining :=
+  (j.1.push ⟨f, i, partStart name j.2⟩, partStart name j.2+size)
+
+/-- The custom sections of the inputs that go into the output: file, position there, name and size. -/
+def Link.contributions (l : Link) (strip : Strip) : List (Nat × Nat × String × Nat) :=
+  l.listed.flatMap fun f => ((l.files[f]?.map (·.module.customs)).getD #[]).toList.zipIdx.filterMap fun (c, i) =>
+    if consumed c.name ∨ (strip ≠ .nothing ∧ c.name.startsWith ".debug_") ∨ !l.keeps f (.custom i) then none else some (f, i, c.name, c.data.size)
+
+/-- The names of joined sections, in the order in which they come first, and their parts. -/
+def gatherJoin : Array String × Std.HashMap String Joining → Nat × Nat × String × Nat → Array String × Std.HashMap String Joining
+  | (names, found), (f, i, name, size) =>
+    (if found.contains name then names else names.push name, found.insert name ((found.getD name (#[], 0)).add name f i size))
+
 /-- The input sections to join, by name. -/
-def Link.joins (l : Link) (strip : Strip) : Array Join := Id.run do
-  let mut names : Array String := #[]
-  let mut found : Std.HashMap String (Array Part × Nat) := {}
-  for f in l.listed do
-    for (c, i) in ((l.files[f]?.map (·.module.customs)).getD #[]).zipIdx do
-      if consumed c.name ∨ (strip ≠ .nothing ∧ c.name.startsWith ".debug_") ∨ !l.keeps f (.custom i) then continue
-      if !found.contains c.name then names := names.push c.name
-      let (parts, size) := found.getD c.name (#[], 0)
-      found := found.insert c.name (parts.push ⟨f, i, size⟩, size+c.data.size)
-  return names.map fun n => ⟨n, (found.getD n (#[], 0)).1⟩
+def Link.joins (l : Link) (strip : Strip) : Array Join :=
+  let (names, found) := (l.contributions strip).foldl gatherJoin (#[], {})
+  names.map fun n => ⟨n, (found.getD n (#[], 0)).1⟩
 
 /-- Where each part of the joined sections starts, by its file and its position there. -/
 def partStarts (joins : Array Join) : Std.HashMap (Nat × Nat) Nat :=
@@ -62,7 +77,9 @@ structure Positions where
 not in the output. -/
 def Positions.request (p : Positions) (l : Link) (im : Image) (f : Nat) (section_ : String) (fx : Fixup) :
     Result Request := do
-  let q : Request := {kind := fx.kind, target := none, addend := fx.addend, custom := some section_}
+  let q : Request := {
+    kind := fx.kind, target := none, addend := fx.addend, custom := some section_
+    shared := l.options.shared, movable := l.options.movable}
   let .symbol i := fx.target | throw "a custom section names a type"
   let s ← must (l.symbol? (f, i)) "no such symbol"
   let q := {q with target := some s.kind}
@@ -86,7 +103,9 @@ def Positions.request (p : Positions) (l : Link) (im : Image) (f : Nat) (section
           match if n < p.imported then none else p.bodies[n-p.imported]? with
           | some at_ => {q with meaning.position := at_}
           | none => gone
-        else {q with meaning.index := n, meaning.address := n}
+        else
+          -- A mention gives no function a table entry, but it may have one.
+          {q with meaning.index := n, meaning.address := n, meaning.slot := (im.at (.slot t)).getD 0, meaning.tableBase := im.tableBase}
   -- Dead code may mention what nothing defines.
   | _ => return gone
 
@@ -98,7 +117,7 @@ def putJoin (p : Positions) (l : Link) (im : Image) (j : Join) : Result Custom :
     let (c, fixups) ← must (l.custom? x.file x.custom) "no such section"
     let fields ← fixups.mapM fun fx => label s!"{(l.files[x.file]!).path}, {c.name}+{fx.offset}" do
       return (fx.offset, ⟨(← (← p.request l im x.file j.name fx).fill).toArray⟩)
-    out := out ++ (← Patch.puts c.data fields)
+    out := out ++ ⟨Array.replicate (x.start-out.size) 0⟩ ++ (← Patch.puts c.data fields)
   return ⟨j.name, out⟩
 
 /-- Where each body will start, after the number of functions and the sizes. -/
@@ -112,17 +131,55 @@ def bodyStarts (bodies : Array ByteArray) : Array Nat :=
 def spans (fixups : List Fixup) : List (Nat × Nat) :=
   fixups.map fun fx => (fx.offset, ((rule fx.kind).map (·.field.width)).getD 0)
 
+/-- A field that asks for the index of a function that is missing, or declared with the wrong type, may hold that of the one that traps
+in its place. The linker may have made that for a call. Its address is null. -/
+def Link.StandsIn (l : Link) (out : Module) (f : Nat) (fx : Fixup) (q : Request) (bytes : List UInt8) : Prop :=
+  ∃ i type n, fx.target = .symbol i ∧ l.callee f i = .ok (.trap type) ∧
+    ((rule fx.kind).any (·.value = .slot) = true ∨ (rule fx.kind).any (·.value = .index) = true ∧ Traps out n type) ∧
+    {q with found := .defined, meaning := {index := n}}.check bytes = true
+
 /-- `data` holds an input section from `x.start` on. Outside its fields the bytes
 are the same. Each field holds what the formula of its type
 gives for the place where its target ended up. -/
-def Joined (p : Positions) (l : Link) (im : Image) (name : String) (data : ByteArray) (x : Part) : Prop :=
+def Joined (p : Positions) (l : Link) (im : Image) (out : Module) (name : String) (data : ByteArray) (x : Part) : Prop :=
   ∃ c fixups, l.custom? x.file x.custom = some (c, fixups) ∧ c.name = name ∧
     let here := data.extract x.start (x.start+c.data.size)
     here.size = c.data.size ∧ Patch.wipe here (spans fixups) = Patch.wipe c.data (spans fixups) ∧
     ∀ fx ∈ fixups, ∃ q, p.request l im x.file name fx = .ok q ∧ ∃ width, (fx.offset, width) ∈ spans fixups ∧
-      q.check (here.extract fx.offset (fx.offset+width)).toList = true
+      let bytes := (here.extract fx.offset (fx.offset+width)).toList
+      q.check bytes = true ∨ l.StandsIn out x.file fx q bytes
 
-def checkPart (p : Positions) (l : Link) (im : Image) (name : String) (data : ByteArray) (x : Part) : Result Unit := do
+def Link.checkStandsIn (l : Link) (out : Module) (f : Nat) (fx : Fixup) (q : Request) (bytes : List UInt8) : Result Unit := do
+  let .symbol i := fx.target | throw "a custom section names a type"
+  let .trap type ← l.callee f i | throw "its target is not missing"
+  let r ← must (rule fx.kind) "unknown type"
+  let n := ((r.field.read bytes).getD 0).toNat
+  let good := require ({q with found := .defined, meaning := {index := n}}.check bytes) "wrong index"
+  match r.value with
+  | .slot => good
+  | .index => checkTrap out n type *> good
+  | _ => throw "nothing stands in for this"
+
+theorem Link.checkStandsIn_sound {l : Link} {out f fx q bytes} (h : l.checkStandsIn out f fx q bytes = .ok ()) : l.StandsIn out f fx q bytes := by
+  unfold checkStandsIn at h
+  split at h
+  · rename_i i target
+    obtain ⟨c, hc, h⟩ := bind_ok.mp h
+    split at h
+    · obtain ⟨r, hr, h⟩ := bind_ok.mp h
+      dsimp only at h
+      refine ⟨i, _, ((r.field.read bytes).getD 0).toNat, target, hc, ?_⟩
+      rw [must_ok hr]
+      split at h
+      · rename_i slot; exact ⟨.inl (by simp [slot]), require_ok.mp h⟩
+      · rename_i index
+        obtain ⟨_, ht, h⟩ := bind_ok.mp h
+        exact ⟨.inr ⟨by simp [index], checkTrap_sound ht⟩, require_ok.mp h⟩
+      · cases h
+    · cases h
+  · cases h
+
+def checkPart (p : Positions) (l : Link) (im : Image) (out : Module) (name : String) (data : ByteArray) (x : Part) : Result Unit := do
   let (c, fixups) ← must (l.custom? x.file x.custom) "no such section"
   require (c.name = name) "a part of another section"
   let here := data.extract x.start (x.start+c.data.size)
@@ -131,17 +188,28 @@ def checkPart (p : Positions) (l : Link) (im : Image) (name : String) (data : By
   checkAll (fun fx => do
     let q ← p.request l im x.file name fx
     let width := ((rule fx.kind).map (·.field.width)).getD 0
-    require (q.check (here.extract fx.offset (fx.offset+width)).toList) s!"wrong field at {fx.offset}") fixups
+    let bytes := (here.extract fx.offset (fx.offset+width)).toList
+    if q.check bytes then return else
+      require (l.checkStandsIn out x.file fx q bytes).toBool s!"wrong field at {fx.offset}") fixups
 
-theorem checkPart_sound {p l im name data x} (h : checkPart p l im name data x = .ok ()) :
-    Joined p l im name data x := by
+theorem checkPart_sound {p l im out name data x} (h : checkPart p l im out name data x = .ok ()) :
+    Joined p l im out name data x := by
   obtain ⟨⟨c, fixups⟩, hc, h⟩ := bind_ok.mp h
   obtain ⟨_, hn, h⟩ := bind_ok.mp h
   obtain ⟨_, hs, h⟩ := bind_ok.mp h
   obtain ⟨_, hw, h⟩ := bind_ok.mp h
   refine ⟨c, fixups, must_ok hc, require_iff hn, require_iff hs, require_iff hw, fun fx mem => ?_⟩
   obtain ⟨q, hq, h⟩ := bind_ok.mp (checkAll_sound h fx mem)
-  exact ⟨q, hq, _, List.mem_map.mpr ⟨fx, mem, rfl⟩, require_ok.mp h⟩
+  refine ⟨q, hq, _, List.mem_map.mpr ⟨fx, mem, rfl⟩, ?_⟩
+  dsimp only at h
+  split at h
+  · rename_i ok; exact .inl ok
+  · have := require_ok.mp h
+    refine .inr (Link.checkStandsIn_sound ?_)
+    generalize l.checkStandsIn .. = r at this
+    cases r with
+    | ok => rfl
+    | error => cases this
 
 /-! ## Sections of the linker's own -/
 

@@ -275,11 +275,11 @@ structure Sound (s : Settings) (l : Link) (b : ByteArray) : Prop where
   /-- It does what the inputs say, and can start. Debug information and
   other joined sections describe it. -/
   preserves : ∃ m im p, Tables.decode b = .ok m ∧ Preserves l m im ∧ Starts s l m im ∧ Located b m (l.joins s.strip) p ∧
-    ∀ j ∈ l.joins s.strip, ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im j.name c.data x
+    ∀ j ∈ l.joins s.strip, ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im m j.name c.data x
 
 def checkJoin (p : Positions) (l : Link) (im : Image) (m : Module) (j : Join) : Result Unit := label j.name do
   let c ← must (m.customs.find? (·.name == j.name)) "missing section"
-  checkAll (checkPart p l im j.name c.data) j.parts.toList
+  checkAll (checkPart p l im m j.name c.data) j.parts.toList
 
 /-- Check a finished file, given the numbers that it was made with. -/
 def verify (s : Settings) (l : Link) (im : Image) (b : ByteArray) : Result Unit := do

@@ -219,10 +219,11 @@ inductive Found where
 
 /-- The number that stands for a missing definition in a custom section.
 Minus one would end a range or location list, and minus two cannot be an
-address either. -/
+address either. A list of functions with an attribute (`annotate` in C) has
+no addends, and zero would name a function. -/
 def tombstone (section_ : String) (addend : Int) : Int :=
   if section_ == ".debug_ranges" || section_ == ".debug_loc" then -2
-  else if section_.startsWith ".debug_" then -1
+  else if section_.startsWith ".debug_" || section_.startsWith "llvm.func_attr." then -1
   else addend
 
 /-- One relocated field. -/
@@ -245,9 +246,11 @@ structure Request where
   deriving Repr, Inhabited
 
 /-- Each thread has its own copy of a variable in shared memory, so only
-its offset can be stored. Debug information always uses the offset. -/
+its offset can be stored. Custom sections use the offset too, since debug
+information wants it, except for memory that is not shared in an output that the
+loader places: wasm-ld makes no block of thread-locals there. -/
 def Request.value (q : Request) (r : Rule) : Value :=
-  if r.value = .address ∧ q.threadLocal ∧ (q.shared ∨ q.custom.isSome) then .threadOffset else r.value
+  if r.value = .address ∧ q.threadLocal ∧ (q.shared ∨ q.custom.isSome ∧ !q.movable) then .threadOffset else r.value
 
 /-- The number to store, before its range is checked. -/
 def Request.number (q : Request) (r : Rule) : Option Int :=

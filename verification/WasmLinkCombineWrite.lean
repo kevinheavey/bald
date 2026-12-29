@@ -278,7 +278,7 @@ def Link.combine (l : Link) (s : Settings) : Result (ObjectFile × Moves) := do
     for x in j.parts do
       let (c, fixups) ← must (l.custom? x.file x.custom) "no such section"
       let (b, fixups) ← label s!"{l.files[x.file]!.path}, {c.name}" (l.carry mv n types x.file x.start (some c.name) c.data fixups.toArray)
-      out := out ++ b
+      out := out ++ ⟨Array.replicate (x.start-out.size) 0⟩ ++ b
       outs := outs ++ fixups
     module := {module with customs := module.customs.push ⟨j.name, out⟩}
     custom := custom.push outs
