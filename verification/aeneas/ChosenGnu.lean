@@ -8,7 +8,7 @@ open std.collections.hash.map (HashMap)
 open PeParts (spelled)
 open PartialLoop (bound returns pushed next_element)
 open ParseRun (same)
-open ChosenRequest ChosenMaps ChosenFate ChosenMerge ChosenOrder PeLink.Link GnuMerging
+open ChosenRequest ChosenMaps ChosenFate ChosenMerge ChosenOrder Comparisons PeLink.Link GnuMerging
 namespace ChosenGnu
 set_option linter.unusedSimpArgs false
 -- Each overflow mode leaves the other's steps unused.
@@ -286,9 +286,9 @@ theorem sort_ok {s out : Slice ExportRequest} (ran : core.slice.Slice.sort_unsta
       let (o,_) ← merge_gnu_requests.closure_2.Insts.CoreOpsFunctionFnMutPairShared1ExportRequestShared2ExportRequestOrdering.call_mut () (a,b)
       ok o) weight := by
     intro a b
-    have texts := Follows.shared (one := bstr.bstr.BStr.Insts.CoreCmpOrd) text_order
+    have texts := shared (one := bstr.bstr.BStr.Insts.CoreCmpOrd) text_order
     obtain ⟨o,run,less,eq⟩ := (Follows.pair (one := Pair.Insts.CoreCmpOrd _ _) (two := Pair.Insts.CoreCmpOrd _ _) (texts.pair texts)
-      ((Follows.option texts).pair (Follows.option (one := core.cmp.OrdU16) number_order))) (keyed a) (keyed b)
+      ((option texts).pair (option (one := core.cmp.OrdU16) number_order))) (keyed a) (keyed b)
     obtain ⟨q,named,before,alike⟩ := name_order a.name b.name
     cases q with
     | eq =>

@@ -59,10 +59,46 @@ cases = "BaseBlockCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], BaseBlocks = ["base_blocks_refines", "loader_finds_sites"], BaseSort = ["build_reloc_refines"] }
 
 [pe-import]
-roots = ["crate::write_inner", "crate::write_apart", "crate::write_into_inner"]
-include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
+roots = ["crate::write_inner", "crate::write_apart", "crate::write_into_inner", "crate::plan_inner", "crate::plan_mixed_inner", "crate::_::align_tables"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_", "bald_arithmetic::_"]
+opaque = ["bstr::impls::bstr::_::deref", "crate::_::hash"]
+parallel = true
 cases = "ImportCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"], PartialLoop = [], ParseRun = [], MapLooks = [], ParLaws = [], RunPacking = [], AlignUp = [], SpelledOrder = [], ImportSizes = ["tables_ok"], MutWalk = [], Comparisons = [], ImportGroups = ["joined_ok", "group_ok"], ImportPlaces = ["imports_ok", "names_ok"], ImportArranged = ["libraries_ok", "plan_at_ok"], ImportLayout = ["table_clear"], ImportMoved = ["moved_ok", "hints_ok", "library_ok", "aligned_ok"], ImportPlanned = ["planned", "loads", "planned_reads", "aligned_reads"], ImportGranted = ["planned_grants"] }
+
+[pe-import.models]
+"bstr.bstr.BStr" = "Slice Std.U8"
+"bstr.bstr.BStr.new" = "fun b => coreconvertAsRefBSliceU8Inst.as_ref b"
+"bstr.bstr.BStr.Insts.CoreOpsDerefDerefSliceU8.deref" = "fun s => ok s"
+"bstr.bstr.BStr.as_bytes" = "fun s => ok s"
+"bstr.ext_slice.ByteSlice.as_bstr.default" = "fun s => ByteSliceInst.as_bytes s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes" = "fun s => ok s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes_mut" = "fun s => ok (s, id)"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = """
+fun a b => go a.val b.val
+where
+  go : List T → List T → Result (Option Ordering)
+  | x :: xs, y :: ys => do
+    let found ← cmpPartialOrdInst.partial_cmp x y
+    if found = some .eq then go xs ys else ok found
+  | [], [] => ok (some .eq)
+  | [], _ => ok (some .lt)
+  | _, [] => ok (some .gt)"""
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+# A key has one entry, which `insert` replaces.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun a b => ok (decide (a.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val) = b.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val)))"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write_u8" = "fail"
+"core.hash.Hasher.write_u8.default" = "fail"
+"DllKey.Insts.CoreHashHash.hash" = "fail"
 
 [pe-image-section-layout]
 roots = ["crate::addresses::place_in_order", "crate::addresses::place_empty"]
@@ -132,7 +168,7 @@ opaque = ["bstr::impls::bstr::_::deref", "crate::repeated", "crate::repeated_ord
 parallel = true
 labels = true
 cases = "ChosenCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], Comparisons = [], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"] }
 
 [pe-export-merge.models]
 "bstr.bstr.BStr" = "Slice Std.U8"

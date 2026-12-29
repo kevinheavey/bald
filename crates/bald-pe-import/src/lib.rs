@@ -1,6 +1,7 @@
 //! PE import table synthesis: directory, ILTs, IATs and hint/name records
 //! for referenced imports, rather than merging an import library's `.idata$N`.
 
+use bald_arithmetic::align_up_pow2;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bstr::{BStr, BString, ByteSlice};
 pub mod order;
@@ -118,7 +119,8 @@ pub struct Idata {
     pub dir_size: u64,
     pub iat_off: u64,
     pub iat_size: u64,
-    pub slot_off: FxHashMap<BString, u64>,
+    /// Where each symbol's slot is in the address tables, which start at `iat_off`.
+    pub iat_slots: FxHashMap<BString, u64>,
     entry: ThunkWidth,
     dlls: Vec<DllPlan>,
     /// The address tables are a block of their own (`detach_iat`).
@@ -137,36 +139,23 @@ impl Idata {
             return;
         };
         let old = first.ilt_off;
-        let desired = (base + self.dir_off + self.dir_size).next_multiple_of(self.entry_width()) - base;
-        if desired == old {
+        let new = align_up_pow2(base + self.dir_off + self.dir_size, self.entry_width()) - base;
+        if new == old {
             return;
         }
-        let shift = |offset: u64| if desired >= old { offset + (desired - old) } else { offset - (old - desired) };
-        self.size = shift(self.size);
+        self.size = moved(self.size, old, new);
         if !self.detached {
-            self.iat_off = shift(self.iat_off);
-            for offset in self.slot_off.values_mut() {
-                *offset = shift(*offset);
-            }
+            self.iat_off = moved(self.iat_off, old, new);
         }
         for dll in &mut self.dlls {
-            dll.ilt_off = shift(dll.ilt_off);
-            if !self.detached {
-                dll.iat_off = shift(dll.iat_off);
-            }
-            dll.name_rva_off = shift(dll.name_rva_off);
-            for import in &mut dll.imports {
-                if !import.by_ordinal {
-                    import.hint_name_off = shift(import.hint_name_off);
-                }
-            }
+            dll.move_tables(self.detached, old, new);
         }
     }
 
     /// ARM64EC: take the address tables out into a block of their own, which
     /// lld-link puts at the start of `.rdata`. The table closes up behind
-    /// them, and `iat_off`, the slots and each DLL's address table then count
-    /// from the block's start; [`write_detached`] writes the block apart.
+    /// them, and `iat_off` and each DLL's address table then count from the
+    /// block's start; [`write_detached`] writes the block apart.
     pub fn detach_iat(&mut self) {
         if self.detached {
             return;
@@ -180,9 +169,6 @@ impl Idata {
             for import in dll.imports.iter_mut().filter(|import| !import.by_ordinal) {
                 import.hint_name_off = close(import.hint_name_off);
             }
-        }
-        for offset in self.slot_off.values_mut() {
-            *offset -= start;
         }
         self.iat_off = 0;
         self.detached = true;
@@ -208,6 +194,27 @@ struct DllPlan {
     imports: Vec<ImportPlan>,
 }
 
+impl DllPlan {
+    /// Everything behind the directory moves as its first lookup table does.
+    fn move_tables(&mut self, detached: bool, old: u64, new: u64) {
+        self.ilt_off = moved(self.ilt_off, old, new);
+        if !detached {
+            self.iat_off = moved(self.iat_off, old, new);
+        }
+        self.name_rva_off = moved(self.name_rva_off, old, new);
+        for import in &mut self.imports {
+            if !import.by_ordinal {
+                import.hint_name_off = moved(import.hint_name_off, old, new);
+            }
+        }
+    }
+}
+
+/// An offset in a table whose first lookup table moves from `old` to `new`.
+fn moved(offset: u64, old: u64, new: u64) -> u64 {
+    offset + new - old
+}
+
 struct ImportPlan {
     name: BString,
     hint: u16,
@@ -229,25 +236,78 @@ impl std::hash::Hash for DllKey<'_> {
         }
     }
 }
+type Library<'a> = (&'a BStr, Vec<&'a Needed>);
+
 /// Each DLL's imports, without regard to the case of its name. `gnu` keeps the
 /// given order rather than sorting by symbol.
 pub fn group(needed: &[Needed], gnu: bool) -> Vec<(&BStr, Vec<&Needed>)> {
     let mut indices = FxHashMap::default();
-    let mut groups: Vec<(&BStr, Vec<&Needed>)> = Vec::new();
-    for n in needed {
+    let mut groups: Vec<Library<'_>> = Vec::new();
+    for import in needed {
         let next = groups.len();
-        let index = *indices.entry(DllKey(n.dll.as_bstr())).or_insert(next);
-        if index == next {
-            groups.push((n.dll.as_bstr(), Vec::new()));
-        }
-        groups[index].1.push(n);
+        let index = *indices.entry(DllKey(import.dll.as_bstr())).or_insert(next);
+        join(&mut groups, index, import);
     }
-    for (_, imports) in &mut groups {
-        if !gnu {
+    if !gnu {
+        for (_, imports) in &mut groups {
             imports.sort_by(|a, b| a.symbol.cmp(&b.symbol));
         }
     }
     groups
+}
+
+/// Add an import to its library, which may be a new one.
+fn join<'a>(groups: &mut Vec<Library<'a>>, index: usize, import: &'a Needed) {
+    if index == groups.len() {
+        groups.push((import.dll.as_bstr(), Vec::new()));
+    }
+    groups[index].1.push(import);
+}
+
+/// The size of all lookup tables, which is that of the address tables.
+fn tables_size(groups: &[(&BStr, Vec<&Needed>)], entry: u64) -> Checked<u64> {
+    let mut size = 0;
+    for (_, imports) in groups {
+        size = add(size, bytes_for::<1>(imports.len(), entry)?)?;
+    }
+    Ok(size)
+}
+
+/// One library's imports: their slots, from `slot` on in the address tables, and their hint/name
+/// records, from `*text` on.
+fn place_imports(
+    imports: &[&Needed],
+    entry: u64,
+    mut slot: u64,
+    text: &mut u64,
+    slots: &mut FxHashMap<BString, u64>,
+) -> Checked<Vec<ImportPlan>> {
+    let mut placed = Vec::with_capacity(imports.len());
+    for import in imports {
+        slots.insert(import.symbol.clone(), slot);
+        slot = add(slot, entry)?;
+        let mut hint_name_off = 0;
+        if !import.by_ordinal {
+            hint_name_off = *text;
+            *text = align_up(add(*text, import.name.len() as u64 + 3)?, 2)?;
+        }
+        placed.push(ImportPlan {
+            name: import.name.clone(),
+            hint: import.hint,
+            by_ordinal: import.by_ordinal,
+            hint_name_off,
+        });
+    }
+    Ok(placed)
+}
+
+/// DLL names are byte-aligned StringChunks; hint/name records align to two bytes.
+fn place_dll_names(dlls: &mut [DllPlan], mut text: u64) -> Checked<u64> {
+    for dll in dlls {
+        dll.name_rva_off = text;
+        text = add(text, dll.name.len() as u64 + 1)?;
+    }
+    Ok(text)
 }
 
 fn plan_at(
@@ -259,58 +319,27 @@ fn plan_at(
     width: ThunkWidth,
 ) -> Checked<Idata> {
     let entry = width as u64;
-    let mut ilt_cur = ilt_off;
-    let mut iat_cur = iat_off;
-    let mut slot_off: FxHashMap<BString, u64> = FxHashMap::default();
-    let mut dlls: Vec<DllPlan> = Vec::new();
-    for (dll, imps) in groups {
-        let dll_ilt_off = ilt_cur;
-        let dll_iat_off = iat_cur;
-        ilt_cur = add(ilt_cur, bytes_for::<1>(imps.len(), entry)?)?;
-        for imp in imps {
-            slot_off.insert(imp.symbol.clone(), iat_cur);
-            iat_cur = add(iat_cur, entry)?;
-        }
-        iat_cur = add(iat_cur, entry)?; // null terminator
-        dlls.push(DllPlan {
-            descriptor_off: add(dir_off, bytes_for::<0>(dlls.len(), 20)?)?,
-            name: (*dll).to_owned(),
-            ilt_off: dll_ilt_off,
-            iat_off: dll_iat_off,
-            name_rva_off: 0,
-            imports: imps
-                .iter()
-                .map(|import| ImportPlan {
-                    name: import.name.clone(),
-                    hint: import.hint,
-                    by_ordinal: import.by_ordinal,
-                    hint_name_off: 0,
-                })
-                .collect(),
-        });
-    }
-    let iat_size = iat_cur - iat_off;
+    let iat_size = tables_size(groups, entry)?;
     // In a synthesized-only table the IAT follows the ILTs. In a mixed table
     // it is inserted among the traditional contributions while the ILTs and
     // strings are appended at `ilt_off`.
-    let mut cur = ilt_cur.max(iat_cur).max(add(dir_off, dir_size)?);
-    for dll in &mut dlls {
-        for import in &mut dll.imports {
-            if import.by_ordinal {
-                continue;
-            }
-            import.hint_name_off = cur;
-            cur = add(cur, import.name.len() as u64 + 3)?;
-            cur = align_up(cur, 2)?;
-        }
+    let mut text = add(ilt_off, iat_size)?.max(add(iat_off, iat_size)?).max(add(dir_off, dir_size)?);
+    let mut iat_slots: FxHashMap<BString, u64> = FxHashMap::default();
+    let mut dlls: Vec<DllPlan> = Vec::with_capacity(groups.len());
+    let mut used = 0;
+    for (dll, imports) in groups {
+        dlls.push(DllPlan {
+            descriptor_off: add(dir_off, bytes_for::<0>(dlls.len(), 20)?)?,
+            name: BString::from(dll.as_bytes()),
+            ilt_off: add(ilt_off, used)?,
+            iat_off: add(iat_off, used)?,
+            name_rva_off: 0,
+            imports: place_imports(imports, entry, used, &mut text, &mut iat_slots)?,
+        });
+        used = add(used, bytes_for::<1>(imports.len(), entry)?)?;
     }
-    // DLL names are byte-aligned StringChunks; hint/name records align to two bytes.
-    for d in &mut dlls {
-        d.name_rva_off = cur;
-        cur = add(cur, d.name.len() as u64 + 1)?;
-    }
-
-    Ok(Idata { size: cur, dir_off, dir_size, iat_off, iat_size, slot_off, entry: width, dlls, detached: false })
+    let size = place_dll_names(&mut dlls, text)?;
+    Ok(Idata { size, dir_off, dir_size, iat_off, iat_size, iat_slots, entry: width, dlls, detached: false })
 }
 
 /// Plan the `.idata` layout: import directory, then per-DLL ILTs, then all
@@ -335,7 +364,7 @@ fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> Checked<Idata> 
             dir_size: if GNU { align_up(20, entry)? } else { 0 },
             iat_off: 0,
             iat_size: 0,
-            slot_off: FxHashMap::default(),
+            iat_slots: FxHashMap::default(),
             entry: width,
             dlls: Vec::new(),
             detached: false,
@@ -348,9 +377,7 @@ fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> Checked<Idata> 
     // them out: an ARM64 `ldr x` reaches an IAT slot only at a multiple of
     // eight, and an odd number of 20-byte descriptors ends at four.
     let ilt_off = align_up(dir_size, entry)?;
-    let ilt_size =
-        groups.iter().try_fold(0u64, |size, (_, imports)| add(size, bytes_for::<1>(imports.len(), entry)?))?;
-    let iat_off = add(ilt_off, ilt_size)?;
+    let iat_off = add(ilt_off, tables_size(&groups, entry)?)?;
     plan_at(&groups, 0, dir_size, ilt_off, iat_off, width)
 }
 

@@ -2916,6 +2916,11 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   address tables are apart, and an overlay on a section with other contents. An overlay that fails
   changes nothing, and one that succeeds changes only its own parts. No plan
   makes the writers of new tables panic.
+- [ImportPlanned](../verification/aeneas/ImportPlanned.lean) adds the planner (`planned_reads`): for a list of needed imports, the loader finds these and
+  nothing else, each from its DLL, whose name may have other case, and each in the slot that the plan says. `aligned_reads` says the same after the table joined
+  `.rdata` and moved a little to stay aligned (`align_tables`). They assume that names have no zero byte, that no symbol is listed twice, and that the
+  image ends below 2 GiB. Tables that go between those of an import library of the older kind (`plan_mixed`), and detached address tables for ARM64EC, are not covered.
+  `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) says it in the words of [the PE claim](pe-link-claim.md#stages).
 - [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
   name and each export's ordinal, names and address or forwarder back from
   the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):

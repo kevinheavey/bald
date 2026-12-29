@@ -57,7 +57,7 @@ fn grouping_matches_global_provider_order_for_spelling_ties_and_table_bytes() {
                 let a = bald_pe_import::plan(&actual, entry).unwrap();
                 let b = bald_pe_import::plan(&expected, entry).unwrap();
                 assert_eq!(bald_pe_import::write(&a, 0x1000).unwrap(), bald_pe_import::write(&b, 0x1000).unwrap());
-                assert_eq!(a.slot_off, b.slot_off);
+                assert_eq!((a.iat_off, a.iat_slots), (b.iat_off, b.iat_slots));
                 let a = bald_pe_import::plan_mixed(&actual, 80, 0x1000, 0x2000, entry, false).unwrap();
                 let b = bald_pe_import::plan_mixed(&expected, 80, 0x1000, 0x2000, entry, false).unwrap();
                 assert_eq!(bald_pe_import::write(&a, 0x1000).unwrap(), bald_pe_import::write(&b, 0x1000).unwrap());

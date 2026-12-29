@@ -137,7 +137,7 @@ impl Imports {
         let mut seen = FxHashSet::default();
         let imports: Vec<Import> = (library.iter())
             .filter_map(|import| {
-                let (slot, delay) = match plan.slot_off.get(&import.name) {
+                let (slot, delay) = match plan.iat_slots.get(&import.name) {
                     Some(&slot) => (slot, false),
                     None if prepared.delay_layout.is_some() => (*delay_plan.slots.get(&import.name)?, true),
                     None => return None,
