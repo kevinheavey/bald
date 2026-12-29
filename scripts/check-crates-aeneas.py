@@ -719,7 +719,8 @@ def bind_parallel(path):
                   r"rayon\.iter\.map\.Map\.Insts\.RayonIterParallelIterator\s", r"\1.lent\2bald_par.Lent.mk ", text)
     # Aeneas also expects borrows back from `enumerate` on shared borrows of `&mut` borrows. There are none.
     text = re.sub(r"let \((\w+), _\)( ←\s+rayon\.iter\.IndexedParallelIterator\.enumerate\.default\s+\(rayon\.slice\.Iter\.Insts\.)", r"let \1\2", text)
-    if re.search(r"\bfor_each(?:_par)?\.default\s+\((?:bald_par\.ParIteratorExt\.Blanket\s+\()?rayon\.vec\.IntoIter\.", text) and ".into_iter.lent " in text:
+    if re.search(r"\bfor_each(?:_par)?\.default\s+\((?:bald_par\.ParIteratorExt\.Blanket\s+\()?"
+                 r"(?:rayon\.iter\.enumerate\.Enumerate\.Insts\.\w+\s+\()?rayon\.vec\.IntoIter\.", text) and ".into_iter.lent " in text:
         text = re.sub(r"(?=^namespace )", "attribute [local instance] bald_par.lendsVec\n\n", text, count=1, flags=re.M)
     more = re.findall(r"^(?:def|structure) (\S+)", (SRC / "ParMore.lean").read_text(), re.M)
     needed = {"ParSum": "rayon.iter.ParallelIterator.sum" in text, "ParMore": any(name in text for name in more)}

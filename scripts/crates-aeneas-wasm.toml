@@ -453,4 +453,68 @@ parallel = true
 opaque = ["bald_wasm_segments::segments::Names"]
 models = { "alloc.vec.Vec.as_slice" = "fun v => ok v.deref", "alloc.borrow.Cow.to_mut" = "fun c => do let o ← (match c with | .Borrowed b => ToOwnedInst.to_owned b | .Owned o => ok o); ok (o, .Owned)", "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "alloc.slice.Slice.to_vec corecloneCloneInst", "alloc.borrow.CowASliceVec.Insts.CoreConvertFromVec.from" = "fun v => ok (.Owned v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 cases = "WasmSegmentCases"
-modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["pooled_placed", "alone_placed"] }
+modules = { Straight = [], WasmRun = [], WasmChunks = [], WasmSegmentJoin = ["finish_ok"], WasmSegmentGather = ["join_ok"], WasmDataPlaced = ["static_memory", "movable_memory", "moved_read", "data_placed"], WasmStringPlaced = ["holds_row", "pooled_placed", "alone_placed"] }
+
+# A table of strings in which one that ends another shares its bytes. `bald_wasm_strings::merge` puts data and debug strings there.
+[string-tail]
+roots = ["crate::lay_out"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "EndShareCases"
+modules = { Straight = [], ParLaws = [], RangeSteps = [], WasmRun = [], CollectRuns = [], EndShareLines = [], EndShareWrite = ["fill_ok"], EndSharePack = ["pack_ok"], EndShareOrder = [], EndShareTable = ["lay_out_ok", "lay_out_wide"] }
+[string-tail.models]
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.Insts.CoreCloneClone.clone" = "fun x => ok x"
+"core.mem.maybe_uninit.MaybeUninit.new" = "fun v => ok (some v)"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ x => ok (x, some)"
+"core.mem.maybe_uninit.SliceMaybeUninit.write_copy_of_slice" = "fun s src => if h : src.val.length = s.val.length then ok (src, fun out => .from (out.val.map some) (by simp)) else fail .panic"
+"core.ops.range.RangeTo.Insts.CoreOpsRangeOneSidedRange.bound" = "fun r => ok (.End, r.end)"
+"core.slice.Slice.split_off_mut" = "fun s r => do let (kind, n) ← opsrangeOneSidedRangeRUsizeInst.bound r; let cut := match kind with | .EndInclusive => n.val + 1 | _ => n.val; let front : Slice T := Slice.from (s.val.take cut) (by rw [List.length_take]; exact (Nat.min_le_right _ _).trans s.property); let rear : Slice T := Slice.from (s.val.drop cut) (by rw [List.length_drop]; exact (Nat.sub_le _ _).trans s.property); let join := fun (a b : Slice T) => if h : (a.val ++ b.val).length ≤ Usize.max then Slice.from (a.val ++ b.val) h else s; if cut ≤ s.val.length then (match kind with | .StartInclusive => ok (some rear, front, fun f p => join f (p.getD rear)) | _ => ok (some front, rear, fun r p => join (p.getD front) r)) else ok (none, s, fun s _ => s)"
+"core.slice.Slice.sort_unstable_by" = "fun s f => bald_par.sort.unstable (fun a b => do let (o, _) ← opsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"bald_parallel_write.UninitVec" = "Slice (Option T)"
+"bald_parallel_write.UninitVec.new" = "fun n => ok (.from (List.replicate n.val none) (by simp; scalar_tac))"
+"bald_parallel_write.UninitVec.slots_mut" = "fun v => ok (v, id)"
+"bald_parallel_write.UninitVec.assume_init" = "fun v => if v.val.all (·.isSome) then ok ⟨.from (v.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) v.property)⟩ else fail .undef"
+# The writer says which item each slot holds in the end, so a write returns only if no other one replaces it.
+"bald_parallel_write.SharedInit" = "Std.Usize → T → Bool"
+"bald_parallel_write.SharedInit.write" = "fun last slot x => if last slot x then ok () else fail .undef"
+
+# The pools of strings. `lay_out` is any function here, and the proof of `string-tail` says what it does.
+[wasm-strings]
+roots = ["crate::merge::merge", "crate::strings::_::merge", "crate::strings::_::address"]
+uses = ["string-tail"]
+opaque = ["crate::strings::PieceIndex", "crate::strings::_::new", "crate::strings::_::insert", "crate::strings::_::get"]
+labels = true
+arbitrary = true
+parallel = true
+cases = "MergeStringCases"
+modules = { Straight = [], ParLaws = [], WasmRun = [], CollectRuns = [], MergeStringParts = ["find_ok", "number_ok"], MergeStringAll = ["merge_ok"], MergeStringPools = ["pools_ok", "address_ok"] }
+[wasm-strings.models]
+"alloc.collections.btree.map.IntoIter" = "List (K × V)"
+"alloc.collections.btree.map.BTreeMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok m.entries"
+"alloc.collections.btree.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun l => ok (l.head?, l.tail)"
+"bald_binary_read.nul_strings.NulStrings" = "Slice Std.U8"
+"bald_binary_read.nul_strings.NulStrings.bytes" = "fun s => ok s"
+"bald_binary_read.nul_strings.NulStrings.new" = "fun s => ok (if s.val.getLast? = some 0#u8 then some s else none)"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"alloc.vec.Vec.as_slice" = "fun v => ok v.deref"
+"bald_input_name.find_nul" = "fun s => ok ((s.val.findIdx? (· = 0#u8)).map fun i => Usize.ofNatCore (min i Std.Usize.max) (by scalar_tac))"
+"hashbrown_1.table.HashTable" = "List T"
+"hashbrown_1.table.HashTableTGlobal.new" = "ok []"
+"hashbrown_1.table.VacantEntry" = "List T"
+"hashbrown_1.table.OccupiedEntry" = "List T × T × List T"
+"hashbrown_1.table.HashTable.entry" = """
+fun table _ same _ => do
+    let found ← split [] table same
+    match found with
+    | some e => ok (.Occupied e, fun | .Occupied (l, x, r) => l ++ x :: r | .Vacant t => t)
+    | none => ok (.Vacant table, fun | .Occupied (l, x, r) => l ++ x :: r | .Vacant t => t)
+where
+  split (before : List T) : List T → T2 → Result (Option (List T × T × List T))
+  | [], _ => ok none
+  | x :: rest, same => do
+    let (hit, same) ← coreopsfunctionFnMutT2TupleShared0TBoolInst.call_mut same x
+    if hit then ok (some (before, x, rest)) else split (before ++ [x]) rest same"""
+"hashbrown_1.table.Entry.or_insert" = "fun e x => match e with | .Occupied o => ok (o, .Occupied) | .Vacant t => ok ((t, x, []), .Occupied)"
+"hashbrown_1.table.OccupiedEntry.get" = "fun (_, x, _) => ok x"

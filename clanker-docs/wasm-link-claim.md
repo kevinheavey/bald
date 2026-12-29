@@ -217,8 +217,20 @@ Three kinds of body are left out: those that name data or element segments, whos
 - `static_memory` and `movable_memory`: so memory has these bytes when the module starts, if what the start function clears is zero (`Clears`).
 
 - For strings, [WasmStringPlaced](../verification/aeneas/WasmStringPlaced.lean): in a pool, a string has the pool's address and its own place there (`pooled_placed`). In
-  a segment that no pool has, it is where the input has it (`alone_placed`). `pooled_placed` assumes that the pool holds the string at that place (`Holds`),
-  which is for a proof of `bald_wasm_strings::merge`.
+  a segment that no pool has, it is where the input has it (`alone_placed`). `pooled_placed` needs that the pool holds the string at that place (`Holds`).
+  `holds_row` gets this from the rows that `merge` returns, with [WasmLinkStrings](../verification/WasmLinkStrings.lean) for the claim's side.
+- [MergeStringAll](../verification/aeneas/MergeStringAll.lean): `bald_wasm_strings::merge` finds every string of every segment and returns a place where the merged
+  bytes hold it, on any schedule (`merge_ok`). [MergeStringPools](../verification/aeneas/MergeStringPools.lean): each segment is in the pool of its group (`pools_ok`), and an offset
+  in a string leads to the same place of that string in the pool (`address_ok`). That offset may be the string's zero.
+- [EndShareTable](../verification/aeneas/EndShareTable.lean): `bald_string_tail::lay_out` puts each name with a zero after it where it says (`lay_out_ok`). Names may share
+  their ends. That the result is as short as it could be is not proved.
+
+These proofs about strings assume:
+
+- `LaysOut` in `merge_ok` is what `lay_out_wide` proves for a 64-bit host. Each translation has its own copy of the types.
+- `Mapped`: `PieceIndex` is a map. It stores them in two ways, and neither is proved.
+- Each segment is in one group, once.
+- `Honest`: the workers of `lay_out` leave in the table what they wrote there. `UninitVec` is unsafe Rust, which Aeneas doesn't translate.
 
 They assume that layout gives segments disjoint addresses. An empty segment may share the address of the next one, but has to come first. Otherwise joining the two would drop the
 bytes of the other. `Known` has the rest: which segment of Bald's belongs to a file's, and that there is room for it.
