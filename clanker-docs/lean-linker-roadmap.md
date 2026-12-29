@@ -122,7 +122,6 @@ Everything that was begun has landed or is replaced. Only `claude/stream-119-sea
 
 Check these first:
 
-- The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again. [Stream 133](#stream-133-proofs-that-keep-passing) runs it.
 - Stream 130 was stopped before its last count of what a reader must review.
 
 **Unwind section names.** With a second function's assembler-generated CFI renamed to `.eh_frame.extra`,
@@ -3502,7 +3501,9 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
 ## Stream 133: proofs that keep passing
 
 On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brought their proofs along.
-The whole catalog has not run with the pin 189389ad97 either.
+They are repaired: on 2026-12-29 [a full run](https://github.com/kevinheavey/bald/actions/runs/52534218281) on 7407d7623a passed the whole catalog, with the mutants, and every
+other job but `lean (control)`. There Aeneas itself crashed, in the fork's own test, and Bald's control proofs passed locally. The pin 92fc2af12b
+fixes that crash. All 360 entries translate the same with it as with 189389ad97, in both overflow modes. It has yet to pass a full run.
 
 **Next:**
 
