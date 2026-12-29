@@ -1410,6 +1410,18 @@ impl<'tcx> Tr<'tcx> {
         let texts =
             t.peel_refs().walk().any(|a| a.as_type().is_some_and(|t| t.is_ref())) || self.holds_view(t.peel_refs());
         let made = if texts {
+            // One with lists in the items of a list can't leave the function that stands for it.
+            let lists = |t: Ty<'tcx>| {
+                let ty::Adt(def, args) = t.kind() else { return false };
+                def.is_struct()
+                    && def.all_fields().any(|f| {
+                        let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                        of.is_ref() && matches!(of.peel_refs().kind(), ty::Slice(item) if item.is_ref())
+                    })
+            };
+            if t.builtin_index().is_some_and(lists) {
+                return no(span, "a constant list of structs with lists of references");
+            }
             // Blood has no constant with texts inside.
             let name = self.unique(format!("{}_const", safe(&name.to_lowercase())));
             self.constants.insert(name.clone(), format!("\nfn {name}() -> {shown} {{\n{}\n}}\n", unsuffixed(&text)));

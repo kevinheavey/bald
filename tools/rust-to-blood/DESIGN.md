@@ -110,6 +110,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list` | P |
 | A name from a slice pattern is a copy where its place can change later | Rust copies the value when it matches | R |
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
+| A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
 
 ## Rejected alternatives
