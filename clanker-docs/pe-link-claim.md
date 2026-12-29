@@ -38,7 +38,8 @@ Work on the claim closed these gaps in `Preserves` and its checker:
 - Nothing forbade an import that no input asks for.
 - The version of Windows and IMAGE_FILE_LARGE_ADDRESS_AWARE could be anything.
 - Until 2026-12-29 the members of a table (`Link.Listed`, `Link.Ranked`) could have names and sizes of anyone's choice. Only their file and number were compared with the inputs. So a
-  file with `.CRT` or `.tls` in the wrong order was right too, for invented names. Now each has to have the section that the inputs have there. The checker always took those.
+  file with `.CRT` or `.tls` in the wrong order was right too, for invented names. Now each has to be a member of the table that the inputs give
+  (`Member.Among`), so nothing else can be in between either. The checker always took those.
 
 [pe_link_claim.py](../verification/pe_link_claim.py) tests the import, and [pe_link_meaning.py](../verification/pe_link_meaning.py)
 changes files by hand and by single bits.
@@ -124,7 +125,7 @@ In these cases Bald does the same as the linker whose name it has, and the claim
 | No loaded file defines `_tls_used` (`Link.threadless`). It doesn't matter if a library has it in a member that nothing asks for. LLD and GNU ld don't load that either | That thread-local data are in a template. There is no directory for one, so **such a program can't use its thread-local variables**. If a loaded file does define `_tls_used`, the directory has to be there and right |
 | A program's own `_tls_used` leaves out sections before the start or behind the end that its first two fields name (`Link.within`). The inputs and `Link.before` decide that, not addresses in the file | That these sections are in the template. No linker makes them work. `pe_link_programs.py` requires that nothing in the corpus is left out |
 | `_load_config_used` is only a weak or alternate name for something else (`Link.unconfigured`) | That the load configuration is there, and with it the list of i386 exception handlers |
-| The load configuration of an i386 program has no field for the list of exception handlers (`Link.unlisted`): it is older than the list, or has zero there | That the handlers are in a list. Windows then allows every handler. If the field is there, the list has to have them |
+| The load configuration of an i386 program has no field for the list of exception handlers (`Link.unlisted`): it is older than the list, or has zero there | That the handlers are in a list. As far as we know Windows then allows every handler, but **no run on Windows confirms this**. If the field is there, the list has to have them |
 | The link is called `ld` (`Link.unconfigured`) | The same. GNU ld never writes a load configuration |
 | Resources in links that aren't called `ld` | Their code page. LLD writes 0, and no use of the field by Windows is known. GNU ld keeps it, and so must a link called `ld` |
 
