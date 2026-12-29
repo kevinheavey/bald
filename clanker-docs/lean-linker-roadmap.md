@@ -3490,7 +3490,7 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Filling in fields is proved. Next, where `image_code::emit` and `emit_data` put bodies and segments | Large |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. Exports have a reason each, and the writers are proved | Medium |
-| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors` and wrapped commands are proved up to their records. The start function is next | Medium |
+| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors`, wrapped commands, `__wasm_init_memory` and `__wasm_init_tls` are proved up to their records | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
 A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
@@ -3638,12 +3638,21 @@ Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#st
   the constructor in its place.
 - The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls.
 
+In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segments, addresses and globals that Bald passes are those of the link:
+
+- `init_memory` writes code that fills shared memory once. `boot?` finds that in it, and `Block.Ready.begins` proves the claim's `Begins.boot`.
+- `init_tls` writes a `__wasm_init_tls` that gives each new thread its thread-locals (`init_tls_made`). They are those of the first thread (`Block.Ready.setsUp`).
+- `start` calls its parts in turn (`start_reads`).
+
+All conditions of these theorems held for 130 links of the tests, 69 of them with threads, in programs and shared libraries. That took a dump of the numbers that Bald passes.
+
 **Next:**
 
-1. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
-2. The start function, `__wasm_init_memory` and `__wasm_init_tls` (`bald_wasm_runtime`), with their types, which `Tidy` asks for.
-3. The linker's own names.
-4. The custom sections of the inputs, and that their names are UTF-8.
+1. Types of these functions for `Tidy`, which also needs the locals that `init_memory_reads` counts.
+2. The rest of `Begins`, `Loads` and `init_bss`, and the start function of a program that a loader places.
+3. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
+4. The linker's own names.
+5. The custom sections of the inputs, and that their names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

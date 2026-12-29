@@ -2376,6 +2376,9 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmLinkerBodies](../verification/aeneas/WasmLinkerBodies.lean): the body of `__wasm_call_ctors` reads back (`ops?`) as one call of each
   constructor and a `drop` for each result, and that of an exported command as what `Link.IsCommand` asks for. For another function that a linker writes,
   show with `Puts` that its bytes are the `Op.code` of some instructions: `ops_code` in [WasmLinkWritten](../verification/WasmLinkWritten.lean) says that these are read back.
+- [WasmRuntimeCode](../verification/aeneas/WasmRuntimeCode.lean): `__wasm_init_memory`, `__wasm_init_tls` and the start function consist of
+  the instructions of `Block.startOps`, `Block.threadOps` and one call for each part, for any numbers that fit in an address. `Does` says what one step appends,
+  whether it returns a buffer, a success or a loop's next state. [WasmLinkPrepareBoot](../verification/WasmLinkPrepareBoot.lean) proves what these instructions do.
 
 The reference has only function types. Recursion groups, structs and
 arrays have no theorem. The reader of type sections (`InputTypes::read`) does not

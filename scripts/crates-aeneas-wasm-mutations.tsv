@@ -129,3 +129,14 @@ PlaceSequence	wasm-memory-layout	layout-sequence:src/lib.rs	end = end.checked_ad
 PlacePool	wasm-memory-layout	wasm-strings:src/strings.rs	pool.base = Some(end);	pool.base = None;	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1040, some 1043, some 1055, some 1060], 1062)	WasmPlacePool	place_ok
 PlaceEnd	wasm-memory-layout	src/place.rs	end = placed.end;	let _ = placed.end;	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1040, some 1043, some 1047, some 1044], 1046)	WasmPlacePool	pooled_ok
 PlaceGap	wasm-memory-layout	src/place.rs	AlignmentPower(alignment).align(end)?	AlignmentPower(alignment).align(from)?	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1040, some 1030, some 1034, some 1038], 1040)	WasmPlaceAll	segments_ok
+ThreadPointer	wasm-runtime	src/runtime.rs	uint(body, self.global);	uint(body, global);	some [35, 2, 65, 4, 106, 36, 3]	some [35, 3, 65, 4, 106, 36, 3]	WasmRuntimeCode	init_tls_reads
+ThreadClear	wasm-runtime	src/runtime.rs	if !covered(segments, tls) {	if covered(segments, tls) {	some [32, 0, 65, 0, 65, 16, 252, 11, 0]	some [32, 0, 65, 0, 65, 12, 252, 8, 1]	WasmRuntimeCode	init_tls_reads
+ThreadTemplate	wasm-runtime	src/runtime.rs	if segment.address != base {	if segment.address == base {	some [32, 0, 65, 0, 65, 12, 252]	some [32, 0, 65, 0, 106, 65, 0]	WasmRuntimeCode	init_tls_reads
+ThreadStores	wasm-runtime	src/runtime.rs	tls.stores, Some(tls.global), memory64	tls.stores, Some(tls.global ^ 1), memory64	some [65, 8, 35, 2, 106]	some [65, 8, 35, 3, 106]	WasmRuntimeCode	init_tls_reads
+StartParts	wasm-runtime	src/runtime.rs	for &function in functions {	for &function in &functions[1..] {	some [0, 16, 7, 16, 172, 2, 11]	some [0, 16, 172, 2, 11]	WasmRuntimeCode	start_reads
+OnceLocals	wasm-runtime	src/runtime.rs	1 + u8::from(has_tls)	1 + u8::from(!has_tls)	some [1, 2, 127]	some [1, 1, 127]	WasmRuntimeCode	init_memory_reads
+OnceClaim	wasm-runtime	src/runtime.rs	atomic::<0x48>(body);	atomic::<0x17>(body);	some [254, 72, 2, 0]	some [254, 23, 2, 0]	WasmRuntimeCode	init_memory_reads
+OnceBase	wasm-runtime	src/runtime.rs	&& !tls_set;	&& tls_set;	some [65, 192, 0, 35, 1, 106, 34, 1]	some [65, 192, 0, 35, 1, 106, 65, 0]	WasmRuntimeCode	init_memory_reads
+OncePublish	wasm-runtime	src/runtime.rs	i32(body, 2);	i32(body, 1);	some [32, 0, 65, 2]	some [32, 0, 65, 1]	WasmRuntimeCode	init_memory_reads
+OnceWake	wasm-runtime	src/runtime.rs	atomic::<0>(body);	atomic::<0x17>(body);	some [254, 0, 2, 0]	some [254, 23, 2, 0]	WasmRuntimeCode	init_memory_reads
+OnceDrop	wasm-runtime	src/runtime.rs	if !segment.tls	if segment.tls	some [252, 9, 0, 11]	some [252, 9, 1, 11]	WasmRuntimeCode	init_memory_reads

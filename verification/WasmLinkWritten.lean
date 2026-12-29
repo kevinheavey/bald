@@ -218,7 +218,7 @@ theorem WritesAll.ops {os b} (h : WritesAll os b) : ops? (0::(b++[0x0b])) = some
 /-- The number that a constant of 32 or 64 bits stands for. -/
 def signedOf (wide : Bool) (n : Nat) : Int := if n < 2^((if wide then 64 else 32)-1) then n else (n : Int)-2^(if wide then 64 else 32)
 
-/-- How Bald writes an instruction. Stores say that addresses are aligned. -/
+/-- How Bald writes an instruction. Like wasm-ld, it says of every store that its address is a multiple of 4. -/
 def Op.code : Op → Bytes
   | .unreachable => [0x00]
   | .block => [0x02, 0x40]
@@ -232,7 +232,7 @@ def Op.code : Op → Bytes
   | .localTee n => 0x22::numberBytes n
   | .globalGet n => 0x23::numberBytes n
   | .globalSet n => 0x24::numberBytes n
-  | .store wide n => (if wide then 0x37 else 0x36)::(numberBytes (if wide then 3 else 2)++numberBytes n)
+  | .store wide n => (if wide then 0x37 else 0x36)::(numberBytes 2++numberBytes n)
   | .const wide n => (if wide then 0x42 else 0x41)::signedBytes (signedOf wide n)
   | .add wide => [if wide then 0x7c else 0x6a]
   | .copy n => 0xfc::8::(numberBytes n++[0])
@@ -265,7 +265,7 @@ theorem Op.Fits.writes {o : Op} (h : o.Fits) : Writes o o.code := by
   | localTee => exact .localTee h
   | globalGet => exact .globalGet h
   | globalSet => exact .globalSet h
-  | store wide => exact .store (by split <;> omega) h
+  | store wide => exact .store (by decide) h
   | const wide n =>
     have h : n < 2^(if wide then 64 else 32) := h
     have back : residue wide (signedOf wide n) = n := by
@@ -289,6 +289,11 @@ theorem ops_code {os : List Op} (h : ∀ o ∈ os, o.Fits) : ops? (0::(os.flatMa
   induction os with
   | nil => exact .nil
   | cons o os ih => exact .cons (h o List.mem_cons_self).writes (ih fun p m => h p (List.mem_cons_of_mem _ m))
+
+/-- The same for a function with one kind of local, as `code?` reads it. -/
+theorem instructions_code {os : List Op} (h : ∀ o ∈ os, o.Fits) : instructions? (os.flatMap Op.code++[0x0b]) = some os := by
+  have := ops_code h
+  simpa only [ops?] using this
 
 /-- A call to function `n` that drops `results` results. -/
 def callOps (n results : Nat) : List Op := .call n::List.replicate results .drop
