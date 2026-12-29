@@ -545,7 +545,7 @@ theorem absolute_symbol {c : Context} {s : Site} {i : Nat} {d : Resolved} {f : F
       Does out after x (MachoLink.Reloc.apply c s (fixup f pcrel (.symbol i)) (bytes out.val)) := by
   rw [← applyVia_id]
   have shape := pointer_shape x64 kind legal whole room
-  refine symbol_core shape sym sum narrow (fun k => by omega) ?_ ?_
+  refine symbol_core (run := fun x after => x86_64.apply find out f names = ok (x,after)) shape sym sum narrow (fun k => by omega) ?_ ?_
   · intro home
     have imported := sym.imported
     have aim_ : x86_64.aim find out f names = ok (.Ok .Bound) := by
@@ -567,7 +567,7 @@ theorem absolute_section {c : Context} {s : Site} {i : Nat} {base : Std.U64} {f 
       Does out after x (MachoLink.Reloc.apply c s (fixup f pcrel (.section_ i)) (bytes out.val)) := by
   rw [← applyVia_id]
   have shape := pointer_shape x64 kind legal whole room
-  refine section_core shape sec sum narrow ?_ ?_
+  refine section_core (run := fun x after => x86_64.apply find out f names = ok (x,after)) shape sec sum narrow ?_ ?_
   · intro e run
     have aim_ : x86_64.aim find out f names = ok (.Err (.Name e)) := by
       unfold x86_64.aim; rw [kind_is (by decide) kind]; follow [sec.imported,bald_macho_reloc_field.place,run]

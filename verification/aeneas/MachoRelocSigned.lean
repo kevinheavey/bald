@@ -10,7 +10,7 @@ open MachoRelocBytes MachoRelocNames MachoRelocPointer MachoRelocArm64 MachoRelo
 set_option linter.unusedSimpArgs false
 
 variable {N E T : Type} {find : Names N E} {names : N}
-  {call : core.ops.function.FnOnce T Std.U64 (core.result.Result Std.U64 E)} {route : T}
+  {sites : section.Sites T N E} {v : T} {index : Std.Usize}
 
 /-- The addend is the signed lower half of the field. -/
 theorem decoded (x : Std.U64) : ∃ a v, bald_macho_chain_encoding.decode_auth x = ok (a,v) ∧
@@ -85,10 +85,12 @@ theorem held_total {c : Context} {f : Fixup} {pcrel : Bool} {target : MachoLink.
 /-- Bald reaches the function that writes pointers. -/
 theorem reaches {out : Slice Std.U8} {f : Fixup} (kind : f.kind.val = 0 ∨ f.kind.val = 11) {u : Std.U64}
     (here : find.imported names = ok false) (run : find.address names = ok (.Ok u)) :
-    arm64.apply find call out f names route = arm64.plain_or_signed find out f u names := by
+    arm64.apply find sites out f names index v = (do
+      let (x,after) ← arm64.plain_or_signed find out f u names
+      ok (x,after,v)) := by
   have aimed : arm64.aim find f.kind f.addend names = ok (.Ok (.Place u false)) := by
     rcases kind with k | k <;> rw [kind_is (by decide) k] <;> follow [arm64.aim,here,place,run]
-  have yes : ∀ g : Bool → Result (core.result.Result Unit (Failure E) × Slice Std.U8),
+  have yes : ∀ g : Bool → Result (core.result.Result Unit (Failure E) × Slice Std.U8 × T),
       (do let b ← (match f.kind with
             | 0#uscalar => ok true
             | 11#uscalar => ok true
@@ -109,10 +111,10 @@ theorem pointer_symbol {via : Int → Int} {c : Context} {s : Site} {i : Nat} {d
     (narrow : f.width.val = 4 → Fixed c d ∧
       ∀ r a, MachoLink.Reloc.aim c s (fixup f pcrel (.symbol i)) (word out.val f.at.val f.width.val) = .ok (r,a) → Near a)
     (signature : f.kind.val = 11 → ∀ v, d.home ≠ .constant v) :
-    ∃ x after, arm64.apply find call out f names route = ok (x,after) ∧
+    ∃ x after, arm64.apply find sites out f names index v = ok (x,after,v) ∧
       Does out after x (applyVia via c s (fixup f pcrel (.symbol i)) (bytes out.val)) := by
   obtain ⟨width,auth,table⟩ := legal_width arm kind legal
-  refine symbol_core ⟨legal,table,width,auth,room,held_total auth,whole⟩ sym sum narrow signature ?_ ?_
+  refine symbol_core (run := fun x after => arm64.apply find sites out f names index v = ok (x,after,v)) ⟨legal,table,width,auth,room,held_total auth,whole⟩ sym sum narrow signature ?_ ?_
   · intro home
     have imported := sym.imported
     have aim_ : arm64.aim find f.kind f.addend names = ok (.Ok .Bound) := by
@@ -122,7 +124,7 @@ theorem pointer_symbol {via : Int → Int} {c : Context} {s : Site} {i : Nat} {d
     have imported := sym.imported
     simp only [home,decide_false] at imported
     obtain ⟨x,after,did,fills⟩ := written out f u width (fun k => (auth k).2) room place near value
-    exact ⟨x,after,(reaches kind imported run).trans did,fills⟩
+    exact ⟨x,after,(reaches kind imported run).trans (by simp only [did,bind_ok,uncurry]),fills⟩
 
 /-- The same for a place in a section, whose address in the object file the
 field holds. -/
@@ -132,17 +134,17 @@ theorem pointer_section {via : Int → Int} {c : Context} {s : Site} {i : Nat} {
     (room : f.at.val + f.width.val ≤ out.val.length) (sum : Sums (held f out) f.addend.val)
     (narrow : f.width.val = 4 → c.slides = false ∧
       ∀ r a, MachoLink.Reloc.aim c s (fixup f pcrel (.section_ i)) (word out.val f.at.val f.width.val) = .ok (r,a) → Near a) :
-    ∃ x after, arm64.apply find call out f names route = ok (x,after) ∧
+    ∃ x after, arm64.apply find sites out f names index v = ok (x,after,v) ∧
       Does out after x (applyVia via c s (fixup f pcrel (.section_ i)) (bytes out.val)) := by
   obtain ⟨width,auth,table⟩ := legal_width arm kind legal
-  refine section_core ⟨legal,table,width,auth,room,held_total auth,whole⟩ sec sum narrow ?_ ?_
+  refine section_core (run := fun x after => arm64.apply find sites out f names index v = ok (x,after,v)) ⟨legal,table,width,auth,room,held_total auth,whole⟩ sec sum narrow ?_ ?_
   · intro e run
     have aim_ : arm64.aim find f.kind f.addend names = ok (.Err (.Name e)) := by
       rcases kind with k | k <;> rw [kind_is (by decide) k] <;> follow [arm64.aim,sec.imported,place,run]
     exact ⟨_,_,by follow [arm64.apply,aim_]⟩
   · intro u place run near value
     obtain ⟨x,after,did,fills⟩ := written out f u width (fun k => (auth k).2) room place near value
-    exact ⟨x,after,(reaches kind sec.imported run).trans did,fills⟩
+    exact ⟨x,after,(reaches kind sec.imported run).trans (by simp only [did,bind_ok,uncurry]),fills⟩
 
 #print axioms written
 #print axioms pointer_symbol

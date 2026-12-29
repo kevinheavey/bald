@@ -214,7 +214,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Now |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
-| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints are done | Now |
+| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Now |
 | [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Now |
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Now |
 | [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Now |
@@ -3881,12 +3881,12 @@ then the options, with those that objects ask for (`LC_LINKER_OPTION`).
 Stages `Cells`, `Fields` and `Bytes` of [the Mach-O claim](macho-link-claim.md#stages).
 
 **Proved:** Bald finds, reads and stores the words that [optimization hints](macho-link-claim.md#optimization-hints) are about, for a whole object (`object_hints`), given that layout
-puts code sections apart.
+puts code sections apart. The loop over a section's relocations leaves the bytes that the claim computes from the object file (`table_is`), given
+[true answers about what each one names](macho-link-relocations.md#balds-own-code).
 
 **Next:**
 
-1. The loops of `bald_macho_reloc` call the proved formula once for each relocation and leave other bytes alone. A loop over a small trait, in `bald-macho-reloc-field`,
-   lets [the proofs of each type](macho-link-relocations.md#balds-own-code) apply directly. Then what the trait says about symbols (`Symbol` and `Section`) from Bald's tables.
+1. What the traits of that loop say about symbols (`Item`, with `Symbol` and `Section`), from Bald's tables.
 2. `MachoLinkBaldPlaces`: how placements, sections and slots are read as the claim's addresses, on top of the records of streams 150 and 141.
 3. Each stub, thunk and cell leads to its symbol.
 

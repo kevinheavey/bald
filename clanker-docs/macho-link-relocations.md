@@ -51,8 +51,8 @@ linker's own proof.
 writes the fields, [`bald-macho-reloc-target`](../crates/bald-macho-reloc-target/src/lib.rs),
 which finds the address of a target, and the iterator of `bald-macho-read` that joins
 records. Lean proves them against the definitions above, with and without overflow checks.
-`bald-macho-reloc` passes the relocations of a section to them and turns a refusal
-into its message.
+The loop over a section's relocations is there too. `bald-macho-reloc` answers what the relocations name
+and turns a refusal into its message.
 
 | Theorem | Rust | Meaning |
 | --- | --- | --- |
@@ -63,6 +63,8 @@ into its message.
 | [`absolute_symbol`, `absolute_section`](../verification/aeneas/MachoRelocX64Aim.lean) | `x86_64::apply` | UNSIGNED |
 | [`arm64_selector`, `x64_selector`](../verification/aeneas/MachoRelocSelector.lean) | both | A call of `_objc_msgSend$...` is a call of a symbol at its stub, which is how the reference defines it |
 | [`difference_symbol`, `difference_section`](../verification/aeneas/MachoRelocDifference.lean) | `difference::store` | A SUBTRACTOR and its UNSIGNED, on both architectures |
+| [`table_is`](../verification/aeneas/MachoRelocTable.lean) | `section::apply` | All relocations of a section, one after another in place, leave the bytes that the claim computes from the object file, or an error is reported |
+| [`arm_near`, `x64_near`, `difference_near`](../verification/aeneas/MachoRelocNear.lean) | each of the above | A relocation touches only its own bytes, also if it is refused |
 | [`symbol_is`](../verification/aeneas/MachoTargets.lean) | `reloc_target` | A symbol's address is that of the definition that the reference's `home` finds, and Bald refuses a symbol without one |
 | [`section_is`, `start_is`, `literal_is`, `own_is`, `ends_symbols`](../verification/aeneas/MachoTargets.lean) | `bald-macho-reloc-target` | Where a section went and was, when a place in a divided section is refused, and that an unwind record names its own file's copy |
 
@@ -71,6 +73,7 @@ assume what other code ensures:
 
 - Addresses are below 2^62. The reader has checked that a field is in its section and that
   a record has a legal shape.
+- No two relocations of a section share a byte. In the 1,045 objects of the link tests, with 191,942 fields, none do.
 - An instruction is one that its relocation type is for. Neither Bald nor LLD checks all of its opcode.
 - Bald's answers about a symbol are the reference's `Context` (`Symbol` and `Section` in
   [MachoRelocNames](../verification/aeneas/MachoRelocNames.lean)). `MachoTargets` proves that
@@ -89,8 +92,9 @@ Bald differs from the reference here, on purpose:
 
 These parts have no theorem:
 
-- The loops in `apply_relocs_arm64` and `apply_relocs_x86_64` call Bald's lookups through
-  hash maps, build messages and write thunks through a raw pointer.
+- `SectionLink` and `SectionSites` in `bald-macho-reloc` look symbols up in hash maps, build messages and write
+  thunks through a raw pointer. `table_is` assumes for each relocation (`Item`) that their answers are true, and that
+  a refused one is reported in the end.
 - `symbol_plus`, which finds another string of the object, uses an index that threads
   build on demand. `within_is` covers its test for the symbol's own string.
 - `dtrace` follows a rule about names, and `arm::apply` is for 32-bit ARM. The reference has neither.

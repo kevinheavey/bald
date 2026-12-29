@@ -15341,6 +15341,7 @@ version = "1.0.0"
 dependencies = [
  "bald-aarch64-encoding",
  "bald-macho-chain-encoding",
+ "bald-macho-read",
  "bald-macho-types",
 ]
 

@@ -7,6 +7,7 @@
 
 pub mod arm64;
 pub mod difference;
+pub mod section;
 pub mod x86_64;
 
 /// What the link decided about the symbol or section that a relocation
@@ -200,7 +201,7 @@ pub(crate) fn offset<N: Names>(address: u64, addend: i64, names: &N) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_macho_types::{ARM64_RELOC_POINTER_TO_GOT, X86_64_RELOC_GOT, X86_64_RELOC_SIGNED};
+    use bald_macho_types::{ARM64_RELOC_POINTER_TO_GOT, RelocationInfo, X86_64_RELOC_GOT, X86_64_RELOC_SIGNED};
 
     /// A symbol of this image, or a section at `section` in the object file.
     #[derive(Default)]
@@ -292,11 +293,21 @@ mod tests {
         assert_eq!(u64::from_le_bytes(out), 0x5000);
     }
 
+    /// Every branch reaches its target.
+    impl section::Sites<Local, ()> for () {
+        fn site(&mut self, _: RelocationInfo) -> Local {
+            unreachable!()
+        }
+        fn route(&mut self, _: usize, _: u64, target: u64) -> Result<u64, ()> {
+            Ok(target)
+        }
+    }
+
     #[test]
     fn a_bound_pointer_has_four_or_eight_bytes() {
         let names = Local { imported: true, ..Local::default() };
         for (width, result) in [(1, Err(Failure::Width(1))), (2, Err(Failure::Width(2))), (4, Ok(())), (8, Ok(()))] {
-            assert_eq!(arm64::apply(&mut [0; 8], at(0, width, 0), &names, Ok), result);
+            assert_eq!(arm64::apply(&mut [0; 8], at(0, width, 0), &names, 0, &mut ()), result);
             assert_eq!(x86_64::apply(&mut [0; 8], at(0, width, 0), &names), result);
         }
     }
@@ -331,7 +342,7 @@ mod tests {
     fn a_reference_to_a_slot_needs_one() {
         let names = Local::default();
         let got = Fixup { kind: ARM64_RELOC_POINTER_TO_GOT, ..at(0, 4, 0) };
-        assert_eq!(arm64::apply(&mut [0; 4], got, &names, Ok), Err(Failure::NoSlot));
+        assert_eq!(arm64::apply(&mut [0; 4], got, &names, 0, &mut ()), Err(Failure::NoSlot));
         let got = Fixup { kind: X86_64_RELOC_GOT, ..got };
         assert_eq!(x86_64::apply(&mut [0; 4], got, &names), Err(Failure::NoSlot));
     }
