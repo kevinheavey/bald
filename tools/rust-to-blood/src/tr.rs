@@ -748,7 +748,7 @@ impl<'tcx> Tr<'tcx> {
         if def.is_union() {
             return no(tcx.def_span(def.did()), "a union");
         }
-        if def.destructor(tcx).is_some() {
+        if def.destructor(tcx).is_some() && !self.ends_unseen(def) {
             return no(tcx.def_span(def.did()), "a `Drop` implementation");
         }
         let mut name = self.base[&def.did()].clone();
@@ -787,7 +787,7 @@ impl<'tcx> Tr<'tcx> {
         let fields = |tr: &mut Self, variant: &ty::VariantDef, sep: &str| -> R<String> {
             let mut out = Vec::new();
             for (i, field) in variant.fields.iter().enumerate() {
-                if lent.iter().any(|l| l.0 == i) {
+                if lent.iter().any(|l| l.0 == i) || tr.is_left_out(field) {
                     continue;
                 }
                 let t = field.ty(tcx, args);
@@ -1438,8 +1438,9 @@ impl<'tcx> Tr<'tcx> {
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
+        let arena = if self.uses("std.mem.Arena") { ", std.mem.Arena" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{child}{libc}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

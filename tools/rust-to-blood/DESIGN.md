@@ -101,6 +101,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A closure that leads back to the function it is written in is refused | Blood allows no such callback (`bad_callback`) | B, P |
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
+| `src/arena.rs` replaces the functions of `bald_arena_core` and `bald_input_storage` that keep a value, by path, with `std.slice.new` under `needs { std.mem.Arena }`. | Raw memory has no Blood form, and an arena is what Blood has for it. The one exception to translating Bald line by line. | A, B, P |
+| It lists these crates' structs and functions with their types, and stops if Bald's differ. | A replacement by name would hide a change in Bald. | A |
+| Their fields without a Blood form are left out. Reading one, or giving it anything but its default, is refused. | Most crates only pass the storage on, and nothing they can observe is in these fields. | C, T |
+| What the storage keeps ends with the program, not with its last owner. A value whose end does something, or that can change there, is refused. | Only an effect at its end, a `Weak` or an address could show the difference, and those are refused. | C, P |
+| A value kept in a loop is refused if a variable from before the loop holds views in something, such as a list. | Blood takes the arena's slices of all rounds for one place, and lets no list with one take another. | P |
 
 ## Rejected alternatives
 

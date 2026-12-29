@@ -15,6 +15,7 @@ extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
 
+mod arena;
 mod behind;
 mod collections;
 mod entries;
@@ -73,6 +74,7 @@ struct Test {
 impl Callbacks for Translate {
     fn after_analysis<'tcx>(&mut self, _: &rustc_interface::interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
         let mut tr = tr::Tr::new(tcx, self.package.clone(), self.merged.clone());
+        tr.check_storage();
         let mut tests = Vec::new();
         let mut benches = Vec::new();
         for id in tcx.hir_crate_items(()).definitions() {

@@ -195,6 +195,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(Some(place));
         }
         let (found, found_args) = self.resolve(def, generic, span)?;
+        if let Some(place) = self.storage_call(found, found_args, args, span)? {
+            return Ok(Some(place));
+        }
         if found.is_local() {
             // A function that only names a part of its argument.
             return self
