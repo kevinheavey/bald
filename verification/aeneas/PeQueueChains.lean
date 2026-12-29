@@ -212,8 +212,6 @@ theorem end_ok {F : Type} {step : core.ops.function.Fn F Std.Usize (core.result.
     · obtain ⟨z,mem,e⟩ := List.mem_map.mp on
       exact absurd (List.mem_reverse.mpr (UScalar.eq_of_val_eq e ▸ mem)) no
     · exact right
-#print axioms end_ok
-
 /-- A name that something defines, or that a library offers. -/
 def there (s : State) (id : Nat) : Bool := s.defined id || (s.provider id).isSome
 
@@ -221,9 +219,9 @@ def there (s : State) (id : Nat) : Bool := s.defined id || (s.provider id).isSom
 def fallbackOf (l : List (Nat × Nat)) (id : Nat) : Option Nat := (l.find? (·.1 = id)).map (·.2)
 
 open Classical in
-/-- Whether a name gets its fallback because that leads to a name that is there. -/
+/-- Whether a name gets its fallback because that leads to a name that is there. No library that was read may offer the name itself. -/
 noncomputable def linked (l : List (Nat × Nat)) (s : State) (p : Nat × Nat) : Bool :=
-  s.needed p.1 && !s.closed p.1 && decide (Leads (there s) (fallbackOf l) p.2)
+  s.needed p.1 && !s.closed p.1 && (s.provider p.1).isNone && decide (Leads (there s) (fallbackOf l) p.2)
 
 /-- A round over the chains. `l` are all fallbacks. -/
 noncomputable def chained (l : List (Nat × Nat)) (s : State) (ps : List (Nat × Nat)) : State :=
@@ -348,6 +346,17 @@ theorem link_ok (wide : System.Platform.numBits = 64) {spot} {l : List (Nat × N
     simp [linked,this]
   | false =>
   have open_ : t.closed a.val = false := by unfold State.closed; rw [d,← al]; rfl
+  obtain ⟨d5,offers_,call⟩ := bind_ok.mp call
+  have offers_ : d5 = (t.provider a.val).isSome := by rw [provides_ok offers_,← shows.sound,← shows.provider]
+  cases d5 with
+  | true =>
+    cases same call
+    refine quiet ?_ follows rfl rfl
+    cases p : t.provider a.val with
+    | none => rw [p] at offers_; cases offers_
+    | some _ => simp [linked,p]
+  | false =>
+  have nobody : t.provider a.val = none := by simpa using offers_.symm
   obtain ⟨⟨d3,ch1⟩,res,call⟩ := bind_ok.mp call
   obtain ⟨leads,fol⟩ := resolve_ok shows follows res
   cases d3 with
@@ -357,7 +366,7 @@ theorem link_ok (wide : System.Platform.numBits = 64) {spot} {l : List (Nat × N
     have : ¬Leads (there t) (fallbackOf l) b.val := fun x => Bool.false_ne_true (leads.mpr x)
     simp [linked,this]
   | true =>
-  have yes : linked l t (a.val,b.val) = true := by simp [linked,n,open_,leads.mp rfl]
+  have yes : linked l t (a.val,b.val) = true := by simp [linked,n,open_,nobody,leads.mp rfl]
   rw [yes,ite_eq_left rfl]
   obtain ⟨⟨_,hs1⟩,ins,call⟩ := bind_ok.mp call
   have ins := (insert_ok ins).2

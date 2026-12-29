@@ -252,7 +252,7 @@ structure Request where
   banned : List (Option String) := []
   /-- Names that are asked for when all that has been read. -/
   entry : List String := []
-  /-- After those, names that are asked for only if a library has them. -/
+  /-- Names that are asked for only if a library has them, again and again until all is read. -/
   offered : List String := []
   /-- `/alternatename:` on the command line. -/
   alternates : List (String × String) := []
@@ -276,11 +276,14 @@ inductive Task where
   | offer (rows : List (String × Nat))
   | ask (names : List String)
   | libraries (names : List String)
-  /-- Let the names that are still missing mean something else, if that is there. With `last` it need not be, since
-  it can have an alternate too. -/
-  | alternates (last : Bool)
-  /-- Only those of `/alternatename:` whose meaning is there. -/
+  /-- Those of the names that a library has. -/
+  | offered (names : List String)
+  /-- `/alternatename:` for the names that are still missing and whose alternate is there. -/
   | ready
+  /-- The same where only a chain of alternates leads to something that is there. -/
+  | chains
+  /-- Other calling conventions for the names that are still missing. -/
+  | guesses
   /-- Import the data that is still missing. -/
   | automatic
   /-- Give the linker's own file its names. -/
@@ -350,16 +353,16 @@ def guesses (c : Choosing) : List (String × String) :=
 def offers (c : Choosing) (name : String) : Bool :=
   c.suppliers.contains name || ((c.resolved.table.find? name).bind (·.chosen)).isSome
 
-/-- `substitute` for the names whose alternate is there, unless a library has the name itself, whose member waits to be loaded. LLD tries the others again when more has been read, since a library
-that comes later can define the name itself. -/
-def substituteReady (c : Choosing) : List (String × String) → Result (Choosing × List Nat)
+/-- `substitute` for the names whose alternate is `there`, unless a library has the name itself, whose member waits to be loaded. LLD tries the others
+again when more has been read, since a library that comes later can define the name itself. -/
+def substituteReady (there : Choosing → String → Bool) (c : Choosing) : List (String × String) → Result (Choosing × List Nat)
   | [] => .ok (c,[])
   | a::as => do
-    if c.resolved.table.missing a.1 && !c.suppliers.contains a.1 && c.offers a.2 then
+    if c.resolved.table.missing a.1 && !c.suppliers.contains a.1 && there c a.2 then
       let (c,asked) ← c.load (.object (alternate a))
-      let (c,more) ← c.substituteReady as
+      let (c,more) ← c.substituteReady there as
       return (c,asked ++ more)
-    else c.substituteReady as
+    else c.substituteReady there as
 
 /-- Load one more file for each of these names. -/
 def supply (c : Choosing) (file : String → ObjectFile) : List String → Result (Choosing × List Nat)
@@ -384,25 +387,36 @@ def slotless (c : Choosing) : List String :=
       if ((c.resolved.table.find? name).bind (·.chosen)).isSome then some name else none
     else none
 
-/-- LLD goes through alternates by name. -/
-def sorted (c : Choosing) : List (String × String) := c.alternates.mergeSort fun a b => !decide (b.1 < a.1)
+/-- LLD goes through alternates by name. A name has one. -/
+def sorted (c : Choosing) : Result (List (String × String)) := do
+  let l := c.alternates.mergeSort fun a b => !decide (b.1 < a.1)
+  if let some (a,b) := (l.zip l.tail).find? fun (a,b) => a.1 == b.1 && a.2 != b.2 then throw s!"conflicting /alternatename for {a.1}: {a.2} and {b.2}"
+  return l
+
+/-- Whether the alternates of a name lead to something that is there. The first one of a name counts. -/
+def leads (c : Choosing) : Nat → String → Bool
+  | 0, _ => false
+  | fuel+1, name => c.offers name || (c.alternates.find? (·.1 == name)).any (c.leads fuel ·.2)
+
+/-- Ask for names, and say which members have them. -/
+def ask (c : Choosing) (names : List String) : Result (Choosing × List Nat) := do
+  let r ← c.resolved.ask names
+  return ({c with resolved := r},names.flatMap (r.table.supplier c.suppliers))
 
 def step (c : Choosing) : Task → Result (Choosing × List Nat)
   | .load x => c.load x
   | .offer rows =>
     let (suppliers,asked) := c.resolved.table.offer c.suppliers rows
     .ok ({c with suppliers},asked)
-  | .ask names => do
-    let r ← c.resolved.ask names
-    return ({c with resolved := r},names.flatMap (r.table.supplier c.suppliers))
+  | .ask names => c.ask names
   | .libraries names =>
     let names := names.filter (!leavesOut c.banned ·)
     .ok ({c with resolved := {c.resolved with wanted := c.resolved.wanted ++ names}},names.filterMap (c.libraries[·]?))
-  | .ready => c.substituteReady c.sorted
-  | .alternates last => do
-    let (c,asked) ← if last then c.substitute c.sorted else c.substituteReady c.sorted
-    let (c,more) ← c.substitute c.guesses
-    return (c,asked ++ more)
+  | .offered names => c.ask (names.filter c.suppliers.contains)
+  | .ready => do c.substituteReady offers (← c.sorted)
+  -- No chain of different names is longer.
+  | .chains => do c.substituteReady (fun c => c.leads (c.alternates.length+1)) (← c.sorted)
+  | .guesses => c.substitute c.guesses
   | .automatic =>
     let names := c.importable
     let files := (List.range names.length).map (c.resolved.files.size+·)
@@ -414,16 +428,24 @@ def step (c : Choosing) : Task → Result (Choosing × List Nat)
 
 def walk : Walk Choosing Task := ⟨step,false⟩
 
-/-- A name can get its meaning from a member that brings alternates of its own. -/
-def settle : Nat → Choosing → Pool Task → Result Resolved
-  | 0, _, _ => .error "files keep adding alternate names"
-  | fuel+1, c, pool => do
-    let (d,pool) ← walk.run c pool [.alternates false]
-    let (d,pool) ← walk.run d pool [.automatic]
-    if d.resolved.files.size != c.resolved.files.size then settle fuel d pool else
-    let (d,pool) ← walk.run d pool [.alternates true]
-    if d.resolved.files.size != c.resolved.files.size then settle fuel d pool
-    else return (← walk.run d pool [.own,.locals]).1.resolved
+/-- `work` waits while names get their alternates and `offered` names are asked for. Then all of it is done. LLD repeats this until nothing is left
+to do, and leaves a name undefined if only a chain of alternates would help it. Here such chains come last, as `link.exe` and Bald follow them.
+
+A name can get its meaning from a member that brings alternates of its own. -/
+def settle (offered : List String) : Nat → Bool → Choosing → Pool Task → List Task → Result Resolved
+  | 0, _, _, _, _ => .error "files keep adding alternate names"
+  | fuel+1, last, c, pool, work => do
+    let (d,asked) ← c.step (if last then .chains else .ready)
+    let new := d.resolved.files.size != c.resolved.files.size
+    if last && !new then return (← walk.run d pool [.own,.locals]).1.resolved
+    let (d,more) ← d.step (.offered offered)
+    let (pool,todo) := pool.take (asked ++ more)
+    let todo := work ++ todo
+    if new || !todo.isEmpty then
+      let (d,pool) ← walk.run d pool todo
+      return ← settle offered fuel (last && !d.automatic && d.guesses.isEmpty) d pool []
+    let (e,pool) ← walk.run d pool [.guesses,.automatic]
+    settle offered fuel (e.resolved.files.size == d.resolved.files.size) e pool []
 
 end Choosing
 
@@ -457,9 +479,9 @@ def Resolved.run (q : Request) : Result Resolved := do
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
   -- LLD sets fallbacks before it loads what the entry point needs. A library that comes with that is too late for them.
-  let (c,pool) ← Choosing.walk.run c pool [.ask q.entry,.ready]
-  let (c,pool) ← Choosing.walk.run c pool [.ask (q.offered.filter c.suppliers.contains)]
-  c.settle 1024 pool
+  let (c,asked) ← c.step (.ask q.entry)
+  let (pool,work) := pool.take asked
+  c.settle q.offered 1024 false pool work
 
 /-- Whether an object defines a name for others outside of COMDAT groups, and the value if that is only a number. None if it doesn't define it. -/
 private def ObjectFile.plain (o : ObjectFile) (s : Symbol) : Option (Bool × Option Nat) :=

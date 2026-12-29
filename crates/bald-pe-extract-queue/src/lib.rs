@@ -743,6 +743,8 @@ fn chain_round(
     rounds.next(|from, to| {
         if !queue.selection.state.referenced_undefined(from)
             || aliased.contains(&from)
+            // Its library member is on the way.
+            || queue.selection.lazy.provides(from)
             || !chains.resolve(&queue.selection, to)
         {
             return Ok(false);
