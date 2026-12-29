@@ -8,7 +8,7 @@
 #
 # --lean-only requires staged Lean sources under verification/ exclusively.
 # --quick is for publishers integrating checked branches. Both modes skip
-# release Clippy and proof probes. See AGENTS.md for the
+# release Clippy, proof probes and compiling mutants. See AGENTS.md for the
 # separate topic and main verification rules. Repeat --test NAME for bald integration tests and
 # -p CRATE for crate tests, both using the ci-test profile.
 set -uo pipefail
@@ -145,6 +145,12 @@ fi
 
 if ! $quick; then
     scripts/check-release.sh || fail "release checks"
+    # CI makes the edits of the Lean catalogs only after a push.
+    if git rev-parse --quiet --verify origin/main >/dev/null; then
+        echo "check-before-commit: check-mutants"
+        unit_test test_check_mutants
+        python3 scripts/check-mutants.py || fail "check-mutants"
+    fi
 fi
 
 for test in ${tests[@]+"${tests[@]}"}; do

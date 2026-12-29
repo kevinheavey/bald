@@ -166,6 +166,9 @@ more things keep a catalog short:
   for the shipped one. An edit in another crate than the translated one still
   goes through Cargo. Lints don't apply to the edited crate, so an edit may leave
   a variable unused.
+- `scripts/check-mutants.py` compiles the edits that are new or whose file changed, without
+  Charon or Lean. The full pre-commit check runs it, since CI makes the edits only
+  after a push.
 - `--format A --format B` checks catalogs in turn with one build of the workspace,
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
