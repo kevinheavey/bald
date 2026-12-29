@@ -3826,14 +3826,17 @@ then libraries, import members and `.drectve` options.
 
 ## Stream 146: PE contents
 
-Stage `Contents` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+
+**Proved:** the stage follows from what the writers do for each part (`Wrote`), and `resolve_target` returns what a relocation means (`target_right`).
 
 **Next:**
 
-1. `resolve_name` in [bald-pe-resolve-target](../crates/bald-pe-resolve-target/src/lib.rs) finds `Selected.names`, given what its tables hold. Try it with Aeneas on its own: with all types that `resolve_target` touches, the translation took more than 7 GB.
-2. `resolve_target` for local symbols, and that both together are `Assigned.meant`.
-3. The numbers that `target_section` adds; it translates as it is.
-4. The fields: [PeRelocApply](../verification/aeneas/PeRelocApply.lean) has formula, range and bytes of each type, so what is left is that `apply_section` calls it once for each relocation and leaves other bytes alone.
+1. The numbers that `target_section` adds, for debug information and thread-local variables; it translates as it is.
+2. One relocation, with stream 142's loop over a section (`fields_each`): the field gets the number of the rule and the list its base relocation. [PeRelocApply](../verification/aeneas/PeRelocApply.lean) has
+   formula, range and bytes of each type, and [FastRelocs](../verification/aeneas/FastRelocs.lean) the short forms.
+3. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
+4. `Landed`: each section is written at its place in the file, and nothing changes it later.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits` and `Assigned.Fits`.
 

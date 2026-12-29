@@ -55,7 +55,7 @@ private theorem fields_from {l : Link} {out : Output} {im : Image} {f : Nat} {s 
       | some rule =>
         if l.lists f q then return none
         let (target,correction) ← label s!"field at {q.offset}" (l.target out im f q)
-        return some ⟨q.offset,rule,target,q.addend,← CoreLink.field s.data q.offset rule.field.width,correction⟩) = .ok fs →
+        return some ⟨q.offset,rule,target,q.addend,← CoreLink.field s.data q.offset rule.field.width,correction,l.absent f q.target⟩) = .ok fs →
     ∀ g ∈ fs, ∃ q ∈ qs, l.rule? q = .ok (some g.rule) ∧ l.lists f q = false ∧ g.offset = q.offset ∧
       l.target out im f q = .ok (g.target,g.correction)
   | [], fs, h => by cases h; simp

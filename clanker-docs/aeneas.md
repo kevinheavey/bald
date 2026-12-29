@@ -2936,6 +2936,11 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   [FinalSections](../verification/aeneas/FinalSections.lean): some debug sections are
   written again after `.reloc` is counted. Their SECTION fields do not
   grow twice, for any fields and any disjoint ranges in any order.
+- [ResolveTarget](../verification/aeneas/ResolveTarget.lean): what a relocation of an object leads to is the place of the symbol, a number, or
+  what a search for its name finds. [ResolveName](../verification/aeneas/ResolveName.lean) proves that search for any tables, as
+  [PeLinkNames](../verification/PeLinkNames.lean) describes it. If the tables hold what they should, the result is
+  [what the claim asks for](pe-link-claim.md#contents) (`target_right` in [ResolveMeant](../verification/aeneas/ResolveMeant.lean)). Lookups are arbitrary functions in
+  the proofs. Dropped sections, addresses from an earlier link and error texts are left out.
 - [StepCache](../verification/aeneas/StepCache.lean): the steps that a section's
   relocations share are never those of another section, even after the 32-bit
   generation wraps. A symbol keeps its first two types and refuses the

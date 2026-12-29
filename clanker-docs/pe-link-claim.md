@@ -95,6 +95,12 @@ If options, definition files and objects ask for several exports by one name, on
 
 [pe_link_exports.py](../verification/pe_link_exports.py) compares Bald with the claim on random DLLs. On 2026-12-29 the claim followed none of these rules, and called right files of Bald, LLD and GNU ld wrong.
 
+**Calls that never run.** GCC compiles `if (f) return f(1);` with a weak `f` to a direct `call f` on x64. If nothing defines `f`, the call never runs, and address zero is out
+of its reach. LLD, GNU ld and Bald write the low 32 bits of the distance, and `Field.Holds` accepts exactly these, only in a direct call or jump. The target of such a call
+isn't part of the claim. `lea` and `mov` of the name must still hold the right value, since the test of the address depends on it. A call to a name that a file defines as zero
+is wrong for the claim, but all three linkers write it. On ARM64, LLD and Bald send such a call through a stub, which the claim refuses. Clang doesn't write
+such calls, and no ARM64 GCC was at hand to see what it does. On i386 every distance fits.
+
 ### Rules that nobody has checked
 
 No copy of `link.exe` was available. These rules for the name `link` come from its documentation or from what Bald's authors wrote about it, and **no run of the program confirms them**. The tests
@@ -316,6 +322,27 @@ Things to know about the Rust:
 - An empty output section also gets an address that is a multiple of its alignment, even past a page. LLD refuses such links (#65855).
 - A list of constructors that asks for more than the alignment of a pointer starts right ahead of its first entry, not at the start of the section (`RuntimeList`). Until 2026-12-29 its entries lost their alignment.
 - The address of a section is cheaper to compute than to look up from the last link, so a relink computes it.
+
+### Contents
+
+[PeLinkContents](../verification/PeLinkContents.lean) reduces the stage to what the writers do for each part (`contents`). It assumes:
+
+- `Selected.Fits` and `Assigned.Fits`, [as above](#balds-records), and the stages of liveness and places. So everything that a field leads to has an address.
+- `Covered`, as for base relocations: fields are for symbols of their file.
+- `Wrote`, for each part: the file has what the writer left there (`Landed`), and the writer went through the fields one after another (`Filled`) and gave each
+  the number for what Bald takes it to lead to (`Computed`). That is left to prove about Bald.
+- `Tidy`, which is about the input: no two fields share a byte, and each relocation type is known.
+
+`Filled` is about the bytes right after the relocations are applied. Bald sorts `.pdata` later, so its parts have no address in `Assigned`, and stream 149 takes `Filled.each` for the rows.
+
+Bald finds a name by a search through seven tables: definitions, numbers, import slots, weak names, jumps and alternate names. [PeLinkNames](../verification/PeLinkNames.lean)
+has this search (`Finds`), what each row must mean (`Tables.Fits`), and that it then finds what the name means (`Tables.Fits.finds`).
+
+**Proved about Bald's Rust:** `resolve_target` returns what `Assigned.meant` says, if a relocation has a meaning (`target_right` in
+[ResolveMeant](../verification/aeneas/ResolveMeant.lean)). It assumes that Bald's record of the symbol says what the file does (`Symbols`), and that the tables of addresses are right
+(`Placed`) for each symbol that a loaded section names.
+
+A patched Bald printed the rows of its tables on 2026-12-29. They held in 430 random links and all links of the corpus, except for debug information, which the claim doesn't cover.
 
 ### Bald's functions
 
