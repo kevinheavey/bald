@@ -302,9 +302,13 @@ So `follows` gives `winner_right` its table, and `firsts_right` its notes.
 to what the table has for its name (`resolve_exact`). The premises are left for others to prove:
 
 - `Stands`, `Owned`: an object says what its file says, with the same symbols, flags and groups. This is for the [reader of objects](lean-linker-roadmap.md#stream-139-reading-webassembly-links).
-- `Rows`: the rows that Bald recorded for a file are its global definitions. After the replay, an object is active exactly if the Lean linker read its file. The caller owes both.
+- `Rows`: the rows that Bald recorded for a file are its global definitions. The caller owes this.
 - Definitions of one name have one kind and type, as in every link that the claim is about.
 - No library offers the name, for `nobody_right`.
+
+**Active objects.** Bald loads members ahead of the replay, some of which wasm-ld doesn't extract. `order` lists them in `unreached`, and `activate` drops them.
+Without bitcode and stub libraries (`Input::complete`), these are the members whose objects the replay did not reach. Then an object is active exactly if the Lean
+linker read its file (`active_right`). Objects of the command line are always read (`Follows.eager`). For other links the search in `unreached` is not proved.
 
 **Next:** the caller. `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more. To prove: what it passes to `order` and to these
 functions describes the files.

@@ -601,7 +601,7 @@ pub fn order(input: &Input<'_>) -> Order {
     replay.inputs();
     replay.roots();
     replay.generated();
-    replay.order.unreached = unreached(input, &replay.members, &replay.state);
+    replay.order.unreached = left_out(input, &replay.members, &replay.state, &replay.progress);
     // Objects the replay did not reach keep their relative order.
     for object in 0..objects {
         if replay.progress[object] == Parse::Unplaced {
@@ -635,7 +635,26 @@ pub fn order(input: &Input<'_>) -> Order {
     replay.order
 }
 
-/// Selected members wasm-ld does not extract: those selected for a name
+/// Selected members wasm-ld does not extract.
+fn left_out(input: &Input<'_>, providers: &[Member], state: &[Name], progress: &[Parse]) -> Vec<usize> {
+    if input.complete { unplaced(input.members, progress) } else { unreached(input, providers, state) }
+}
+
+/// The members whose objects the replay did not reach.
+fn unplaced(members: &[Option<usize>], progress: &[Parse]) -> Vec<usize> {
+    let mut found = Vec::new();
+    for (member, &object) in members.iter().enumerate() {
+        if let Some(object) = object
+            && progress[object] == Parse::Unplaced
+        {
+            found.push(member);
+        }
+    }
+    found
+}
+
+/// Selected members wasm-ld does not extract, if something else than the
+/// replay's roots can ask for members too: those selected for a name
 /// another file defines, and then those selected for a name only such
 /// members refer to, as the members they extract in turn.
 fn unreached(input: &Input<'_>, providers: &[Member], state: &[Name]) -> Vec<usize> {

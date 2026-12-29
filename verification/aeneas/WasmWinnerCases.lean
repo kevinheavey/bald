@@ -174,6 +174,9 @@ def ReorderCycle : Option (List Nat) :=
   result (reorder.permute (slice [10#usize,20#usize,30#usize]) (slice [1#usize,2#usize,3#usize]) order) fun r => r.1.val.map (·.val)
 def ReorderPlace : Option (List Nat) := result (reorder.positions order) fun v => v.val.map (·.val)
 
+/-- The second object belongs to a member that wasm-ld doesn't extract. -/
+def Activate : Option (List Bool) := result (reorder.activate (slice [true,true]) (slice [none,some 1#usize]) (slice [1#usize])) (·.val)
+
 /-- A symbol with the first name. -/
 def global (index : Std.U32) (definition : Bool) : bald_wasm_load_symbols.Symbol := ⟨0#u32,index,definition,false,false⟩
 

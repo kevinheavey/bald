@@ -1,7 +1,6 @@
 use anyhow::Result;
 use bald_wasm_archive::archive::Lazy;
 use bald_wasm_archive::archive::pending::{Pending, scoped};
-use bald_wasm_archive_lto::order::extract_as_wasm_ld;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_got_module::GotModule;
 use bald_wasm_inputs::inputs::{ArchivePool, PARSE_MIN_BYTES};
@@ -11,7 +10,7 @@ use bald_wasm_options::Options;
 use bald_wasm_parse::parse;
 use bald_wasm_reports::reports;
 use bald_wasm_resolution::comdat::{reselect_comdats, select_comdats};
-use bald_wasm_resolution::reorder::{self, permute, positions, replay_definitions};
+use bald_wasm_resolution::reorder::{self, activate, permute, positions, replay_definitions};
 use bald_wasm_resolution::winner::{keep_first_definitions, record_definition};
 use bald_wasm_select::select::{definitions, rules};
 use bald_wasm_wrap::wrap;
@@ -447,6 +446,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     selected_for: &selected_for,
                     shared: (&shared_definitions, &library_inputs),
                     runtime_roots: &runtime.selected_roots,
+                    complete: lto.input_count() == 0 && stubs.is_empty() && !opts.relocatable(),
                     wrapped: wraps.names(),
                     variants: &variants,
                     met: &met,
@@ -469,7 +469,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     // replay could not reach from pre-LTO references.
                     let parsed_order = bald_wasm_archive_lto::order::parse_ranks(&objects, &lto, &order.file_parse);
                     let unreached = order.unreached;
-                    extract_as_wasm_ld(&mut active, &member_objects, &unreached);
+                    activate(&mut active, &member_objects, &unreached);
                     extraction_rows.retain(|(member, _)| !unreached.contains(member));
                     if member_bitcode.return_unreached(&unreached, &mut lazy, &mut lto, |member| {
                         extraction.deselect(member);
@@ -723,6 +723,8 @@ struct Sources<'x, 'a> {
     selected_for: &'x [Option<usize>],
     shared: Shared<'x>,
     runtime_roots: &'x [usize],
+    /// See bald_wasm_load_order_types::Input::complete.
+    complete: bool,
     wrapped: &'x [String],
     variants: &'x [bald_wasm_signature_variants::Variant],
     /// See bald_wasm_load_order_types::Input::met; empty unless LTO is about to run.
@@ -751,6 +753,7 @@ fn replay(
         selected_for,
         shared,
         runtime_roots,
+        complete,
         wrapped,
         variants,
         met,
@@ -820,6 +823,7 @@ fn replay(
         bitcode_members,
         selected_for,
         roots: &roots,
+        complete,
         generated,
         active,
         names: names.symbol_count() + spelled.map_or(0, |spelled| spelled.len()),
@@ -912,7 +916,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     *report_order = order.extractions;
     // Bitcode is compiled by now, its generated objects defining its names.
     *unreached = (order.unreached.into_iter()).filter(|&member| members[member].is_some()).collect();
-    extract_as_wasm_ld(active, members, unreached);
+    activate(active, members, unreached);
     *suspensions = order.suspensions;
     *bitcode_met = (order.bitcode_met, order.bitcode_suspensions);
     *first_definitions = reorder::first_definitions(symbols, &order.first_definitions);

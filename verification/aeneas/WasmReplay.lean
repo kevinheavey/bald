@@ -1258,7 +1258,7 @@ theorem offer_name_exact {r r' : load_order.Replay} {m id : Std.Usize} {pending 
 def spread (self : load_order.Replay) :=
   (self.input.trace,self.input.eager,self.input.positions,self.input.definitions,self.input.provider,self.input.members,
     self.input.symbols,self.input.bitcode,self.input.bitcode_positions,self.input.bitcode_members,self.input.selected_for,
-    self.input.roots,self.input.generated,self.input.active,self.input.names,self.input.libraries,self.input.variants,
+    self.input.roots,self.input.complete,self.input.generated,self.input.active,self.input.names,self.input.libraries,self.input.variants,
     self.input.met,self.input.met_names,self.state,self.members,self.stack,self.progress,self.contested,self.claimed,self.claims,
     self.next_symbol_rank,self.variants,self.met,self.order,self.turn)
 
@@ -1752,6 +1752,81 @@ def NewIsEmpty : Prop := ∀ (m : std.collections.hash.map.HashMap Std.Usize bal
   std.collections.hash.map.HashMapKVRandomStateGlobal.new Std.Usize bald_wasm_signature_variants.Variants = ok m →
   std.collections.hash.map.HashMap.is_empty m = ok b → b = true
 
+/-- The members whose objects were not begun. -/
+def View.left (w : World) (n : Nat) (v : View) : List Nat := (List.range n).filter fun m => (w.member m).any fun f => decide (v.progress[f]? = some .Unplaced)
+
+theorem unplaced_exact {members : Slice (Option Std.Usize)} {progress : Slice load_order.Parse} {v}
+    (run : load_order.unplaced members progress = ok v) :
+    v.val.map (·.val) = (List.range members.val.length).filter fun m => ((members.val[m]?).join.map (·.val)).any fun f => decide (progress.val[f]? = some .Unplaced) := by
+  let P : Nat → Bool := fun m => ((members.val[m]?).join.map (·.val)).any fun f => decide (progress.val[f]? = some .Unplaced)
+  unfold load_order.unplaced at run
+  obtain ⟨it,start,run⟩ := bind_ok.mp run
+  cases same start
+  obtain ⟨en,start,run⟩ := bind_ok.mp run
+  cases same start
+  unfold load_order.unplaced_loop at run
+  refine PartialLoop.returns_any (fun x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter (Option Std.Usize)) × alloc.vec.Vec Std.Usize =>
+      ∃ k, x.1.iter = ⟨members,k⟩ ∧ x.1.count.val = k ∧ x.2.val.map (·.val) = (List.range k).filter P)
+    (fun v => v.val.map (·.val) = (List.range members.val.length).filter P) ?_ ⟨0,rfl,rfl,by simp⟩ run
+  rintro ⟨⟨it,c⟩,w⟩ r ⟨k,rfl,c_,made⟩ one
+  simp only at c_ made one
+  unfold load_order.unplaced_loop.body at one
+  obtain ⟨⟨o,e'⟩,next,one⟩ := bind_ok.mp one
+  unfold core.iter.adapters.enumerate.IteratorEnumerate.next at next
+  obtain ⟨⟨o1,it⟩,step,next⟩ := bind_ok.mp next
+  obtain ⟨sl,none_,some_⟩ := PartialLoop.next_element _ step
+  simp only at sl none_ some_ next
+  cases o1 with
+  | none =>
+    cases same next
+    cases same one
+    have := (none_ rfl).1
+    show w.val.map (·.val) = _
+    rw [made]
+    -- There are no members after the last.
+    obtain ⟨n,e⟩ : ∃ n, k = members.val.length + n := ⟨k-members.val.length,by omega⟩
+    rw [e,List.range_add,List.filter_append]
+    have : ((List.range n).map (members.val.length + ·)).filter P = [] := by
+      rw [List.filter_eq_nil_iff]
+      intro m h
+      obtain ⟨q,_,rfl⟩ := List.mem_map.mp h
+      simp [P]
+    rw [this,List.append_nil]
+  | some x =>
+    obtain ⟨at_,i_⟩ := some_ x rfl
+    obtain ⟨n,add,next⟩ := bind_ok.mp next
+    cases same next
+    have n_ : n.val = k+1 := by
+      have := UScalar.add_equiv c 1#usize
+      rw [add] at this
+      simp at this
+      omega
+    have it_ : it = ⟨members,k+1⟩ := by obtain ⟨s',i'⟩ := it; simp only at sl i_; rw [sl,i_]
+    subst it_
+    -- What is left is whether member `k` counts.
+    suffices rest : ∃ w', r = ControlFlow.cont (⟨⟨members,k+1⟩,n⟩,w') ∧ w'.val.map (·.val) = w.val.map (·.val) ++ if P k = true then [k] else [] by
+      obtain ⟨w',rfl,e⟩ := rest
+      refine ⟨k+1,rfl,n_,?_⟩
+      simp only
+      rw [e,made,List.range_succ,List.filter_append,List.filter_singleton]
+      cases P k <;> rfl
+    cases x with
+    | none =>
+      cases same one
+      exact ⟨w,rfl,by simp [P,at_]⟩
+    | some f =>
+      obtain ⟨q,got,one⟩ := bind_ok.mp one
+      obtain ⟨fresh,test,one⟩ := bind_ok.mp one
+      have got := index_slice got
+      have test := unplaced test
+      have p_ : P k = true ↔ q = .Unplaced := by simp [P,at_,got]
+      rcases tested one with ⟨yes,one⟩ | ⟨no,one⟩
+      · obtain ⟨w',push,one⟩ := bind_ok.mp one
+        cases same one
+        exact ⟨w',rfl,by rw [ite_eq_left (p_.mpr (test.mp yes)),push_vec push]; simp [c_]⟩
+      · cases same one
+        exact ⟨w,rfl,by rw [ite_eq_right fun h => no (test.mpr (p_.mp h))]; simp⟩
+
 /-- What `order` returns for native files: the inputs and then the roots have their turn, and objects that nothing reached
 come last. The replay is only right if it ends with nothing in `unselected`; else Bald loads those members and runs it again. -/
 theorem order_exact {i : bald_wasm_load_order_types.Input} {o : bald_wasm_load_order_types.Order} {p}
@@ -1759,7 +1834,8 @@ theorem order_exact {i : bald_wasm_load_order_types.Input} {o : bald_wasm_load_o
     (fresh : NewIsEmpty σ) :
     ∃ v v', Follows (world i p) 0 ((world i p).start i.names.val) ⟨0,0⟩ v ∧ Each (Rooted (world i p)) v (world i p).roots v' ∧
       o.parse.val.map (·.val) = v'.parsed ++ v'.rest (world i p) ∧ o.list.val.map (·.val) = v'.listed ++ v'.rest (world i p) ∧
-      o.first_definitions.val.map pair = v'.first ∧ o.unselected.val.map pair = v'.unselected := by
+      o.first_definitions.val.map pair = v'.first ∧ o.unselected.val.map pair = v'.unselected ∧
+      (i.complete = true → o.unreached.val.map (·.val) = v'.left (world i p) i.members.val.length) := by
   unfold load_order.order at run
   obtain ⟨state,state_,run⟩ := bind_ok.mp run
   obtain ⟨members,members_,run⟩ := bind_ok.mp run
@@ -1776,7 +1852,7 @@ theorem order_exact {i : bald_wasm_load_order_types.Input} {o : bald_wasm_load_o
   obtain ⟨⟨_,a⟩,inputs_,run⟩ := bind_ok.mp run
   obtain ⟨⟨_,b⟩,roots_,run⟩ := bind_ok.mp run
   obtain ⟨⟨_,c⟩,generated_,run⟩ := bind_ok.mp run
-  obtain ⟨_,_,run⟩ := bind_ok.mp run
+  obtain ⟨left_,out_,run⟩ := bind_ok.mp run
   obtain ⟨⟨parse,list,_⟩,rest_,tail⟩ := bind_ok.mp run
   have state_ := filled rfl state_
   have members_ := filled rfl members_
@@ -1799,20 +1875,26 @@ theorem order_exact {i : bald_wasm_load_order_types.Input} {o : bald_wasm_load_o
     exact ⟨funext fun _ => by simp [claimant],by simp [alloc.vec.Vec.with_capacity]⟩
   · have := two.2; rwa [k1i] at this
   · have size : (Slice.len i.active).val = (world i p).objects := by simp [world]
-    have done_ : o.parse = parse ∧ o.list = list ∧ o.first_definitions = c.order.first_definitions ∧ o.unselected = c.order.unselected := by
+    have done_ : o.parse = parse ∧ o.list = list ∧ o.first_definitions = c.order.first_definitions ∧ o.unselected = c.order.unselected ∧ o.unreached = left_ := by
       rcases tested tail with ⟨some_,_⟩ | ⟨_,tail⟩
       · exact absurd (show _ < files.val by simpa using some_) (by omega)
       · obtain ⟨b,_,tail⟩ := bind_ok.mp tail
         rcases tested tail with ⟨_,tail⟩ | ⟨_,tail⟩
-        · cases same tail; exact ⟨rfl,rfl,rfl,rfl⟩
+        · cases same tail; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
         · obtain ⟨_,_,tail⟩ := bind_ok.mp tail
           obtain ⟨_,_,tail⟩ := bind_ok.mp tail
           obtain ⟨_,_,tail⟩ := bind_ok.mp tail
           obtain ⟨⟨_,_⟩,_,tail⟩ := bind_ok.mp tail
           obtain ⟨_,_,tail⟩ := bind_ok.mp tail
-          cases same tail; exact ⟨rfl,rfl,rfl,rfl⟩
-    rw [done_.1,done_.2.1,done_.2.2.1,done_.2.2.2,last.1,last.2,size]
-    exact ⟨rfl,rfl,rfl,rfl⟩
+          cases same tail; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+    rw [done_.1,done_.2.1,done_.2.2.1,done_.2.2.2.1,done_.2.2.2.2,last.1,last.2,size]
+    refine ⟨rfl,rfl,rfl,rfl,fun complete => ?_⟩
+    unfold load_order.left_out at out_
+    rw [ite_eq_left complete] at out_
+    have same_ : (alloc.vec.Vec.deref c.progress).val = c.progress.val := by simp [alloc.vec.Vec.deref]
+    refine (unplaced_exact out_).trans ?_
+    rw [same_]
+    rfl
 
 #print axioms order_exact
 #print axioms roots_exact

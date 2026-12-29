@@ -5,6 +5,20 @@ use bald_wasm_binary::Ref;
 use bald_wasm_load_symbols::Symbols;
 use hashbrown::HashMap;
 
+/// Leave out the objects of members that wasm-ld doesn't extract.
+pub fn activate(active: &mut [bool], members: &[Option<usize>], unreached: &[usize]) {
+    for &object in members {
+        if let Some(object) = object {
+            active[object] = true;
+        }
+    }
+    for &member in unreached {
+        if let Some(object) = members[member] {
+            active[object] = false;
+        }
+    }
+}
+
 /// Where a layout puts each of its objects.
 pub fn positions(layout: &[usize]) -> Vec<usize> {
     let mut position = vec![0; layout.len()];

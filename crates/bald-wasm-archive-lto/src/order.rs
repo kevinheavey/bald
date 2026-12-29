@@ -1,16 +1,5 @@
-//! Apply replayed input order to live objects and selected native definitions.
+//! The order of the inputs to LTO.
 use bald_wasm_object::object::Object;
-
-pub fn extract_as_wasm_ld(active: &mut [bool], members: &[Option<usize>], unreached: &[usize]) {
-    for &object in members.iter().flatten() {
-        active[object] = true;
-    }
-    for &member in unreached {
-        if let Some(object) = members[member] {
-            active[object] = false;
-        }
-    }
-}
 
 /// COMDAT ownership and LLVM module submission use parse starts, including
 /// extracted members immediately after the object that requested them.

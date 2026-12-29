@@ -28,6 +28,9 @@ pub struct Input<'x> {
     pub selected_for: &'x [Option<usize>],
     /// Name IDs referenced after the inputs, in wasm-ld's order.
     pub roots: &'x [usize],
+    /// Members are loaded only for references in the objects and for `roots`:
+    /// there is no bitcode and no stub library.
+    pub complete: bool,
     /// LTO objects, parsed after the roots.
     pub generated: &'x [usize],
     pub active: &'x [bool],
