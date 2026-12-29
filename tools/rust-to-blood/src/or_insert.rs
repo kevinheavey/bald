@@ -42,6 +42,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             false => self.to_keep(tree, &texts[1], key, span)?,
         };
         let key_type = if tree { self.tr.kept(key, span)? } else { self.tr.ty(key, span)? };
+        if in_place && place.starts_with("values") {
+            // Blood takes the list of values for a view of the outer map, and changes nothing in it.
+            return no(span, "an entry of a map in an entry of a map");
+        }
         let name = self.temp("key", &key_type, &given);
         let key = if tree && self.tr.refers(key) { format!("move {name}") } else { self.passed(&name, key) };
         let (lines, new) = match how {

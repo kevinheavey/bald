@@ -82,6 +82,19 @@ pub fn owned_text(x: &str) -> String {
     format!("{}.{}()", atom(x), if part { "clone" } else { "to_owned" })
 }
 
+/// A function gives back a literal, but no part of one.
+pub fn given_back(lines: &mut [String]) {
+    let Some(last) = lines.last_mut() else { return };
+    let whole = |line: &str| {
+        let value = line.trim_start().rsplit(" => ").next().unwrap();
+        let lent = line.strip_suffix("[..]").filter(|_| value.starts_with("b\""));
+        lent.unwrap_or(line).to_owned()
+    };
+    if last.contains("\"[..]") {
+        *last = last.split('\n').map(whole).collect::<Vec<_>>().join("\n");
+    }
+}
+
 /// Whether no surrogate lies between two chars that are written out.
 pub fn same_side(low: &str, high: &str) -> bool {
     let known = |c: &str| unsuffixed(c).parse::<u32>().ok();
@@ -408,6 +421,23 @@ impl<'tcx> Cx<'_, 'tcx> {
         name
     }
 
+    /// The value of an arm may view a text that was made in it: Blood needs the variable before the `match`.
+    pub fn checked_before(&mut self, lines: &mut [String], value: &str) {
+        for line in lines {
+            let Some((name, rest)) = line.strip_prefix("let ").and_then(|l| l.split_once(": ")) else { continue };
+            let Some((shown, text)) = rest.split_once(" = ") else { continue };
+            let none = match shown {
+                "Option<str>" => ".None",
+                "str" => "\"\"",
+                _ => continue,
+            };
+            if name.starts_with("checked") && (value == name || value.contains(&format!("({name})"))) {
+                self.push(format!("let {name}: {shown} = {none}"));
+                *line = format!("{name} = {text}");
+            }
+        }
+    }
+
     /// Whether an `Index` is written by hand, and the place that it names if naming it is all that it does.
     pub fn own_index(&mut self, fun: ExprId, args: &[ExprId], mutable: bool, span: Span) -> R<Option<Option<String>>> {
         let ty::FnDef(def, generic) = *self.et(fun).kind() else { return Ok(None) };
@@ -479,7 +509,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let of = *args.first().filter(|_| self.std_name(def) == "Option::as_ref")?;
         let place = self.borrowed_arg(of);
         let var = crate::order::root(&self.thir, place).filter(|_| self.is_place(place))?;
-        self.var_text(var).is_some_and(|name| self.is_view(&name)).then_some(of)
+        self.var_text(var).is_some_and(|name| self.is_view(&name) || self.is_param(&name)).then_some(of)
     }
 
     /// A `view Vec` for a parameter of type `[T]`, which Blood doesn't make of it by itself.

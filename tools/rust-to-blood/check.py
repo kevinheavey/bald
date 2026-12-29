@@ -39,6 +39,9 @@ def tool_environment():
     env["PATH"] = f"{Path.home()}/.blood/bin:{env['PATH']}"
     root = run(["rustc", "--print", "sysroot"], cwd=HERE).stdout.strip()
     env["LD_LIBRARY_PATH"] = f"{root}/lib"
+    # Cargo gives this to integration tests.
+    env["CARGO_TARGET_TMPDIR"] = str(BALD / "target/tmp")
+    env["CARGO"] = f"{root}/bin/cargo"
     return env
 
 

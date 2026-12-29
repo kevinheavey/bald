@@ -484,6 +484,16 @@ impl<'tcx> Cx<'_, 'tcx> {
             {
                 self.lent.push((var, root(&text).to_owned(), part));
             }
+            // A part of such a view.
+            if let ExprKind::VarRef { id: of } = &e.kind
+                && of.0 != var
+                && within.contains(e.span)
+            {
+                let more: Vec<_> = (self.lent.iter().filter(|(from, _, _)| *from == of.0))
+                    .map(|(_, reader, whole)| (var, reader.clone(), *whole || part))
+                    .collect();
+                self.lent.extend(more);
+            }
         }
     }
 

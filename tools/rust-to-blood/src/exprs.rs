@@ -111,6 +111,8 @@ pub struct Cx<'a, 'tcx> {
     pub temporaries: HashSet<String>,
     /// Parameters that the body drops.
     given: Vec<(String, Ty<'tcx>)>,
+    /// The parameters of the function, by their Blood names.
+    pub params: Vec<(String, Ty<'tcx>)>,
     /// Variables that may be views out of a reader, with the name of that.
     pub lent: Vec<(rustc_hir::HirId, String, bool)>,
     /// Readers whose changes are written out, as a view out of them stays.
@@ -158,6 +160,10 @@ fn static_name<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, t: Ty<'tcx>, span: Span
     Ok(name)
 }
 
+fn closure_inputs_refer<'tcx>(cx: &Cx<'_, 'tcx>, clo: &Clo<'tcx>) -> bool {
+    matches!(clo, Clo::Param { inputs, .. } if inputs.iter().any(|&t| cx.tr.refers(t)))
+}
+
 pub fn function<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, args: GenericArgsRef<'tcx>, name: &str) -> R<FnOut> {
     let (thir, body) = thir_of(tr, def)?;
     let mut cx = Cx::new(tr, thir, args);
@@ -192,7 +198,10 @@ fn written<'tcx>(
             }
             let inputs =
                 inputs.iter().map(|&t| cx.param(t, span).map(|(m, t)| format!("{m}{t}"))).collect::<R<Vec<_>>>()?;
-            params.push(format!("{shown}: ({}) -> {}", inputs.join(", "), cx.tr.ty(*output, span)?));
+            let apart = cx.tr.refers(*output) && !closure_inputs_refer(cx, &clo);
+            // Else Blood would take the result for a view of the arguments.
+            let from = if apart { format!(" from {{ {shown} }}") } else { String::new() };
+            params.push(format!("{shown}: ({}) -> {}{from}", inputs.join(", "), cx.tr.ty(*output, span)?));
             let Some(pat) = &param.pat else { continue };
             let thir::PatKind::Binding { var, .. } = pat.kind else { return no(span, "a closure parameter pattern") };
             cx.vars.insert(var.0, Var::Closure(clo));
@@ -212,6 +221,7 @@ fn written<'tcx>(
         params.push(format!("{mode}{shown}: {text}"));
         params.extend(cx.beside_params(&shown, t, span)?);
         cx.given.push((shown.clone(), t));
+        cx.params.push((shown.clone(), t));
         if let Some(pat) = &param.pat {
             // A read parameter cannot be written, so a `mut` one starts as a copy.
             if let thir::PatKind::Binding { mode: b, var, subpattern: None, .. } = &pat.kind
@@ -229,10 +239,13 @@ fn written<'tcx>(
     let result = if sig.output().is_unit() || sig.output().is_never() {
         String::new()
     } else {
-        format!(" -> {}", cx.tr.ty(sig.output(), span)?)
+        let from = if cx.tr.gives_static(def.to_def_id()) { " from {}" } else { "" };
+        format!(" -> {}{from}", cx.tr.ty(sig.output(), span)?)
     };
     let mut lines = std::mem::take(&mut cx.out);
-    lines.extend(cx.body(body, false)?);
+    let mut own = cx.body(body, false)?;
+    crate::gaps::given_back(&mut own);
+    lines.extend(own);
     lines.splice(0..0, std::mem::take(&mut cx.tops));
     let mut hints = tr_inline(cx.tr, def);
     // Blood inlines a function with a closure only if one place calls the closure.
@@ -385,6 +398,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             drops: false,
             temporaries: HashSet::new(),
             given: Vec::new(),
+            params: Vec::new(),
             lent: Vec::new(),
             cutting: Vec::new(),
             staying: HashSet::new(),
@@ -506,6 +520,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             drops: self.drops,
             temporaries: self.temporaries.clone(),
             given: self.given.clone(),
+            params: self.params.clone(),
             lent: self.lent.clone(),
             cutting: self.cutting.clone(),
             staying: self.staying.clone(),
@@ -778,12 +793,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             _ if self.is_place(e) => Ok(()),
             _ => {
+                if let Some(text) = self.only_put(e, span)? {
+                    self.push(format!("let _ = {text}"));
+                    return Ok(());
+                }
                 if self.tr.is_iterator(self.et(e)) {
                     self.pipeline(e)?;
                     return Ok(());
                 }
                 let text = self.val(e)?;
-                if !is_literal(&text) && !is_name(&text) {
+                if !is_literal(&text) && !is_name(&text) && text != ".Ok(())" {
                     self.push(format!("let _ = {text}"));
                 }
                 Ok(())
@@ -1037,6 +1056,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(v);
         }
         let copy = self.tr.is_copy(item);
+        if !copy && self.beside_views(&place) {
+            // Blood takes what an arm finds there for a view of the whole struct.
+            self.takes_views(item, span)?;
+            let shown = self.tr.ty(item, span)?;
+            self.push(format!("if {place} is .None {}", braces(&none)));
+            let name = self.temp("lent", &shown, &format!("rs.taken(move {place})"));
+            let back = self.passed(&name, item);
+            self.refills.push((self.loops.len(), format!("{place} = .Some({back})")));
+            return Ok(name);
+        }
         if !copy && !place.contains('[') && none.iter().any(|l| l.starts_with("return")) {
             // Blood sees that the place was moved from.
             none.insert(0, format!("{place} = .None"));
@@ -1272,6 +1301,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         match &pat.kind {
             thir::PatKind::Wild => {
+                if text == ".Ok(())" {
+                    return Ok(());
+                }
                 if !is_literal(text) && !is_name(text) && text.contains('(') {
                     self.push(format!("let _ = {text}"));
                 }
@@ -1885,6 +1917,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(text);
                 }
                 let text = self.place(e)?;
+                if self.tr.is_copy(t)
+                    && let ExprKind::Deref { arg } = thir[e].kind
+                    && self.tr.adt_is(self.et(arg), "Box")
+                    && let Some(boxed) = text.strip_suffix(".view()")
+                {
+                    return Ok(format!("{boxed}.get()"));
+                }
                 if let Some(text) = self.moved_out(&text, t, span)? {
                     return Ok(text);
                 }
@@ -2580,7 +2619,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ExprKind::Index { lhs, index } => {
                 let base = self.place_(*lhs)?;
-                let base = self.row(base, self.et(*lhs), span)?;
+                let mut base = self.row(base, self.et(*lhs), span)?;
+                if base.starts_with('[') && self.tr.refers(self.et(e)) {
+                    // Blood lends nothing of a list without a name.
+                    let shown = self.tr.ty(self.et(*lhs), span)?;
+                    base = self.temp("items", &shown, &base);
+                }
                 let index = self.val(*index)?;
                 Ok(format!("{}[{}]", atom(&base), unsuffixed(&index)))
             }
@@ -2948,7 +2992,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn apply_apart(&mut self, clo: &Clo<'tcx>, args: Vec<(String, Ty<'tcx>)>, span: Span) -> R<String> {
         let loops = std::mem::take(&mut self.loops);
         let refills = std::mem::take(&mut self.refills);
-        let done = self.apply(clo, args, span);
+        let done = self.apply(clo, args, span).and_then(|text| {
+            // They would be written after the closure, or never.
+            let left = !self.refills.is_empty();
+            if left { no(span, "a reference to a value that is put back after a closure") } else { Ok(text) }
+        });
         self.loops = loops;
         self.refills = refills;
         done
@@ -3148,6 +3196,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let saved = self.returns.replace(id);
         let closure = std::mem::replace(&mut self.in_closure, true);
         let old = self.output.replace(output);
+        let (open, held) = (self.refills.len(), self.held.len());
         let done = if returns {
             let shown =
                 if output.is_unit() || output.is_never() { Ok(None) } else { self.tr.ty(output, span).map(Some) };
@@ -3155,16 +3204,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.with_ahead(vec![Target::Return(id)], shown, |cx| {
                     if output.is_unit() {
                         cx.discard(body)?;
+                        cx.close(open, held, None)?;
                         cx.push("break");
                         return Ok(None);
                     }
-                    cx.val(body).map(Some)
+                    let text = cx.val(body)?;
+                    if cx.tr.refers(output) { Ok(Some(text)) } else { cx.close(open, held, Some((text, body))) }
                 })
             })
         } else if output.is_unit() {
-            self.discard(body).map(|()| "()".to_owned())
-        } else {
+            self.discard(body).and_then(|()| self.close(open, held, None)).map(|_| "()".to_owned())
+        } else if self.tr.refers(output) {
             self.val(body)
+        } else {
+            self.val(body).and_then(|text| self.close(open, held, Some((text, body)))).map(Option::unwrap)
         };
         self.returns = saved;
         self.in_closure = closure;
@@ -3252,6 +3305,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn call_local(&mut self, def: DefId, generic: GenericArgsRef<'tcx>, args: &[ExprId], span: Span) -> R<String> {
+        if self.tr.tcx.item_name(def).as_str() == crate::merge::UNCLEAR {
+            return no(span, "a function whose types rustc can't tell with all crates in one");
+        }
         let sig = self.tr.signature(def, generic);
         if sig.output().ref_mutability() == Some(ty::Mutability::Mut) {
             return no(span, "a `&mut` that a function returns");
@@ -3261,7 +3317,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
         let made = self.tr.carries(sig.output());
-        let bound = bound || self.tr.runs_thread(def, sig.inputs());
+        let bound =
+            bound || self.tr.runs_thread(def, sig.inputs()) || self.tr.stores_given(&sig) && !self.tr.recurs(def);
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");
@@ -3313,6 +3370,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 *text = self.passed(text, t);
             }
         }
+        self.lent_beside(&mut texts);
         let texts = self.beside_args(texts, &inputs, span)?;
         let made = format!("{name}({})", texts.join(", "));
         let lends_copy = inputs.iter().any(|t| !t.is_ref() && self.tr.owns_text(*t));

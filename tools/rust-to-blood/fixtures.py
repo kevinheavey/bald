@@ -17,7 +17,7 @@ from mutants import verdicts
 OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed derived derived_list derived_unwrapped lent_tree owned_tree".split()
 # Each could show the order of a hash table or heap.
 ORDER = "takes takes_deep ties loose unsorted early found looped pushes counts cells deep_cells prints numbered some read_first sometimes lent picky turns last_wins heap_list heap_first given chained".split()
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "kept": [], "hooks": ["signed", "each"], "threads": ["beside", "run", "run", "size_not_known", "named", "caught", "shared"], "compared": ["by_five", "hashed_five"], "units": ["arrays", "shown", "a_fixed_order", "early", "from_second"], "wide": [], "hashes": ["hash", "borrow", "found_by_text_only", "changed_and_added"]}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "kept": [], "stored": ["old_view"], "hooks": ["signed", "each"], "threads": ["beside", "run", "run", "size_not_known", "named", "caught", "shared"], "compared": ["by_five", "hashed_five"], "units": ["arrays", "shown", "a_fixed_order", "early", "from_second"], "wide": [], "hashes": ["hash", "borrow", "found_by_text_only", "changed_and_added"]}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -55,7 +55,7 @@ def main():
                 crate, *names = externs[name]
                 wanted = [a for a in rust_binaries([crate])[1][crate] if a.startswith((*names, "dependency="))]
                 more = [[x for a in wanted for x in ("-L" if a.startswith("dependency=") else "--extern", a)]] * 2
-            verdict, why = verdicts(root, (1,) if name in ("owners", "gaps", "order", "hashes", "compared", "units", "hooks", "threads") else (4,) if expected else (0,), *more)
+            verdict, why = verdicts(root, (1,) if name in ("owners", "gaps", "order", "hashes", "compared", "units", "hooks", "threads", "stored") else (4,) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"
             lines = re.findall(r"lib\.rs:(\d+):", refused.read_text()) if refused.exists() else []

@@ -453,7 +453,7 @@ impl<'tcx> Tr<'tcx> {
         let text = output.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str()));
         let part = |t: Ty<'tcx>| t.peel_refs().builtin_index().unwrap_or(t.peel_refs());
         let fields = output.walk().filter_map(|a| a.as_type()).filter_map(|t| match t.kind() {
-            ty::Adt(def, args) if def.did().is_local() && args.regions().next().is_some() => Some((*def, *args)),
+            ty::Adt(def, args) if def.did().is_local() => Some((*def, *args)),
             _ => None,
         });
         let tcx = self.tcx;
@@ -470,23 +470,39 @@ impl<'tcx> Tr<'tcx> {
             return false;
         }
         let Ok((thir, _)) = self.tcx.thir_body(id) else { return false };
+        let mut bodies = vec![thir];
+        let mut at = 0;
+        while at < bodies.len() {
+            let inner: Vec<_> = (bodies[at].borrow().exprs.iter())
+                .filter_map(|e| match &e.kind {
+                    rustc_middle::thir::ExprKind::Closure(c) => Some(c.closure_id),
+                    _ => None,
+                })
+                .collect();
+            bodies.extend(inner.into_iter().filter_map(|id| Some(self.tcx.thir_body(id).ok()?.0)));
+            at += 1;
+        }
+        let bodies: Vec<_> = bodies.iter().map(|b| b.borrow()).collect();
         // Blood lets no view of a constant leave a function, nor one of `&[]`.
-        let constant = thir.borrow().exprs.iter().any(|e| match &e.kind {
+        let constant = bodies.iter().flat_map(|b| b.exprs.iter()).any(|e| match &e.kind {
             rustc_middle::thir::ExprKind::NamedConst { .. } | rustc_middle::thir::ExprKind::StaticRef { .. } => {
                 let t = e.ty.builtin_deref(true).unwrap_or(e.ty);
                 !t.is_scalar() && lent.contains(&part(t))
             }
             rustc_middle::thir::ExprKind::Array { fields } => fields.is_empty() && lent.contains(&part(e.ty)),
+            rustc_middle::thir::ExprKind::Call { ty, .. } => {
+                let empty = |t: Ty<'tcx>| t.peel_refs().builtin_index().is_some_and(|i| i != tcx.types.u8);
+                e.ty.is_ref()
+                    && empty(e.ty)
+                    && matches!(ty.kind(), ty::FnDef(def, _) if self.path(*def) == "std::default::Default::default")
+            }
             _ => false,
         });
         if constant {
             self.copies.insert(def, true);
             return true;
         }
-        let called: Vec<DefId> = thir
-            .borrow()
-            .exprs
-            .iter()
+        let called: Vec<DefId> = (bodies.iter().flat_map(|b| b.exprs.iter()))
             .filter_map(|e| match &e.kind {
                 rustc_middle::thir::ExprKind::Call { ty, .. } => match ty.kind() {
                     ty::FnDef(def, _) => Some(*def),
@@ -829,56 +845,83 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether a value of this type, itself no reference, has a `&str` or `&[T]` in it.
     pub fn holds_view(&self, t: Ty<'tcx>) -> bool {
+        self.holds_view_(t, &mut HashSet::new())
+    }
+
+    /// Types can hold each other: one in `seen` adds nothing.
+    fn holds_view_(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
         !t.is_ref()
             && match t.kind() {
-                ty::Tuple(ts) => ts.iter().any(|t| t.is_ref() || self.holds_view(t)),
-                ty::Array(t, _) => t.is_ref() || self.holds_view(*t),
-                ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
-                    let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                    let lent = field.ref_mutability() == Some(ty::Mutability::Mut);
-                    !self.holds(field, *def)
-                        && !lent
-                        && !self.owned_list(*def, f)
-                        && (field.is_ref() || self.holds_view(field))
-                }),
+                ty::Tuple(ts) => ts.iter().any(|t| t.is_ref() || self.holds_view_(t, seen)),
+                ty::Array(t, _) => t.is_ref() || self.holds_view_(*t, seen),
+                ty::Adt(def, args) if def.did().is_local() => {
+                    seen.insert(t)
+                        && def.all_fields().any(|f| {
+                            let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                            let lent = field.ref_mutability() == Some(ty::Mutability::Mut);
+                            !self.holds(field, *def)
+                                && !lent
+                                && !self.owned_list(*def, f)
+                                && (field.is_ref() || self.holds_view_(field, seen))
+                        })
+                }
                 // A tree holds copies.
-                ty::Adt(_, args) => !self.is_tree(t) && args.types().any(|t| t.is_ref() || self.holds_view(t)),
+                ty::Adt(_, args) => !self.is_tree(t) && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen)),
                 _ => false,
             }
     }
 
     /// Whether a type of the crate in `t` has a `&str` in it. Blood can't derive `==` for that.
     fn keeps_text(&self, t: Ty<'tcx>) -> bool {
+        self.keeps_text_(t, &mut HashSet::new())
+    }
+
+    fn keeps_text_(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
         match t.kind() {
-            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.keeps_text(*t),
-            ty::Tuple(ts) => ts.iter().any(|t| self.keeps_text(t)),
-            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
-                let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                !self.holds(field, *def)
-                    && (self.keeps_text(field)
-                        || field.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str())))
-            }),
-            ty::Adt(_, args) => args.types().any(|t| self.keeps_text(t)),
+            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.keeps_text_(*t, seen),
+            ty::Tuple(ts) => ts.iter().any(|t| self.keeps_text_(t, seen)),
+            ty::Adt(def, args) if def.did().is_local() => {
+                seen.insert(t)
+                    && def.all_fields().any(|f| {
+                        let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                        !self.holds(field, *def)
+                            && (self.keeps_text_(field, seen)
+                                || field
+                                    .walk()
+                                    .any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str())))
+                    })
+            }
+            ty::Adt(_, args) => args.types().any(|t| self.keeps_text_(t, seen)),
             _ => false,
         }
     }
 
     fn structural(&self, t: Ty<'tcx>, tr: Option<DefId>, two: bool) -> bool {
+        self.structural_(t, tr, two, &mut Vec::new())
+    }
+
+    fn structural_(&self, t: Ty<'tcx>, tr: Option<DefId>, two: bool, around: &mut Vec<Ty<'tcx>>) -> bool {
         match t.kind() {
             ty::Bool | ty::Char | ty::Str | ty::Uint(_) | ty::Int(_) => true,
-            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.structural(*t, tr, two),
-            ty::Tuple(ts) => ts.iter().all(|t| self.structural(t, tr, two)),
+            ty::Ref(_, t, _) | ty::Slice(t) | ty::Array(t, _) => self.structural_(*t, tr, two, around),
+            ty::Tuple(ts) => ts.iter().all(|t| self.structural_(t, tr, two, around)),
             ty::Adt(def, args) if def.did().is_local() => {
                 let Some(found) = self.trait_impl(t, tr, two.then_some(t)) else { return false };
-                self.tcx.is_automatically_derived(found)
+                // A type that holds itself is as good as the rest of it.
+                if around.contains(&t) {
+                    return false;
+                }
+                around.push(t);
+                let good = self.tcx.is_automatically_derived(found)
                     && self.lent_fields(t).is_empty()
                     && def.all_fields().all(|f| {
                         let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
-                        // A type that holds itself is as good as the rest of it.
-                        !self.holds(field, *def) && self.structural(field, tr, two)
-                    })
+                        !self.holds(field, *def) && self.structural_(field, tr, two, around)
+                    });
+                around.pop();
+                good
             }
-            ty::Adt(..) if self.shared_of(t).is_some() => self.structural(self.shared_of(t).unwrap(), tr, two),
+            ty::Adt(..) if self.shared_of(t).is_some() => self.structural_(self.shared_of(t).unwrap(), tr, two, around),
             ty::Adt(def, args) => {
                 let path = self.path(def.did());
                 match path.as_str() {
@@ -889,11 +932,15 @@ impl<'tcx> Tr<'tcx> {
                     | "std::vec::Vec"
                     | "std::boxed::Box"
                     | "std::num::NonZero"
-                    | "std::ops::Range" => {
-                        args.types().filter(|t| !self.adt_is(*t, "Global")).all(|t| self.structural(t, tr, two))
-                    }
+                    | "std::ops::Range" => args
+                        .types()
+                        .filter(|t| !self.adt_is(*t, "Global"))
+                        .all(|t| self.structural_(t, tr, two, around)),
                     "std::collections::BTreeMap" | "std::collections::BTreeSet" => {
-                        two && args.types().filter(|t| !self.adt_is(*t, "Global")).all(|t| self.structural(t, tr, two))
+                        two && args
+                            .types()
+                            .filter(|t| !self.adt_is(*t, "Global"))
+                            .all(|t| self.structural_(t, tr, two, around))
                     }
                     "std::marker::PhantomData" | "std::num::ParseIntError" | "std::time::SystemTime" => true,
                     _ => false,
@@ -1071,6 +1118,7 @@ impl<'tcx> Tr<'tcx> {
                 let bytes: Vec<u8> = value.to_branch().iter().map(|b| b.to_leaf().to_u8()).collect();
                 return Ok(quote(std::str::from_utf8(&bytes).map_err(|_| (span, "string constant".to_owned()))?));
             }
+            ty::Float(_) => return no(span, format!("a constant with a `{t}`")),
             ty::Pat(inner, _) => {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
@@ -1217,6 +1265,12 @@ impl<'tcx> Tr<'tcx> {
             _ => return no(span, "an unresolved constant"),
         };
         let id = rustc_middle::mir::interpret::GlobalId { instance, promoted: None };
+        // rustc reads no longer list as a value, and says so in an error.
+        if let Ok(rustc_middle::mir::ConstValue::Slice { meta, .. }) = tcx.const_eval_global_id(self.env(), id, span)
+            && meta > 50_000
+        {
+            return no(span, format!("a constant with a list of {meta} items"));
+        }
         let value = match tcx.const_eval_global_id_for_typeck(self.env(), id, span) {
             Ok(Ok(tree)) => Some(ty::Value { ty: t, valtree: tree }),
             _ => None,
@@ -1352,7 +1406,7 @@ pub fn needs(needs: &BTreeSet<&'static str>) -> String {
 }
 
 fn camel(path: &str) -> String {
-    path.split('_').map(|p| p[..1].to_uppercase() + &p[1..]).collect()
+    path.split('_').filter(|p| !p.is_empty()).map(|p| p[..1].to_uppercase() + &p[1..]).collect()
 }
 
 pub fn field_name(field: &ty::FieldDef) -> String {

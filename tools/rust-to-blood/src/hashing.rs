@@ -19,7 +19,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let hasher = match name {
             "FxHasher::default" | "Default::default" => output,
             "Hash::hash" => self.et(args[1]).peel_refs(),
-            _ if name.starts_with("Hasher::") => self.et(args[0]).peel_refs(),
+            _ if name.starts_with("Hasher::") && !args.is_empty() => self.et(args[0]).peel_refs(),
             _ => return Ok(None),
         };
         if !self.tr.adt_is(hasher, "FxHasher") {

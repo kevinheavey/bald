@@ -3,10 +3,13 @@
 //! rustc gives the bodies of the crate that it compiles only. Each dependency
 //! becomes a module with its name, and the paths in every file are changed to
 //! match as the file is read. Lines stay where they are.
+use rustc_hir::def::DefKind;
 use rustc_lexer::{FrontmatterAllowed, TokenKind};
+use rustc_middle::ty::TyCtxt;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub struct Merged {
     /// The library that is translated, and its text with the other modules added.
     pub root: PathBuf,
@@ -15,8 +18,44 @@ pub struct Merged {
     pub package: String,
     /// The crates that became modules.
     pub crates: Vec<Dependency>,
+    /// The function bodies to leave out, as places in the changed text of a file.
+    pub unclear: Vec<Unclear>,
 }
 
+/// A function of a dependency whose types rustc can't tell with all crates in one: a trait
+/// has more implementations there than its own crate sees.
+#[derive(Clone)]
+pub struct Unclear {
+    file: PathBuf,
+    body: std::ops::Range<usize>,
+}
+
+/// What such a body calls instead, and what the build doesn't set.
+pub const UNCLEAR: &str = "__unclear_types";
+
+/// The functions of the merged crates whose bodies have an error.
+pub fn unclear(tcx: TyCtxt<'_>, crates: &[Dependency]) -> Vec<Unclear> {
+    let map = tcx.sess.source_map();
+    let mut found = Vec::new();
+    for id in tcx.hir_body_owners() {
+        let span = tcx.hir_body_owned_by(id).value.span;
+        let kind = matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn);
+        if !kind || span.from_expansion() || tcx.typeck(id).tainted_by_errors.is_none() {
+            continue;
+        }
+        let file = map.lookup_source_file(span.lo());
+        let Some(path) = file.name.clone().into_local_path().and_then(|p| std::fs::canonicalize(p).ok()) else {
+            continue;
+        };
+        if crates.iter().any(|c| c.holds(&path)) {
+            let at = |pos: rustc_span::BytePos| (pos - file.start_pos).0 as usize;
+            found.push(Unclear { file: path, body: at(span.lo())..at(span.hi()) });
+        }
+    }
+    found
+}
+
+#[derive(Clone)]
 pub struct Dependency {
     pub name: String,
     pub directory: PathBuf,
@@ -110,7 +149,11 @@ impl Merged {
                         && let Some(from) = home.dependency =>
                 {
                     let Some((_, value)) = from.env.iter().find(|(k, _)| k == word(n + 3).trim_matches('"')) else {
-                        return bad("reading this from the build's environment in a dependency");
+                        // This may be code for another system.
+                        out[solid[n]] = "compile_error".into();
+                        out[solid[n + 3]] =
+                            "\"unsupported: reading this from the build's environment in a dependency\"".into();
+                        continue;
                     };
                     out[solid[n]] = "concat".into();
                     out[solid[n + 3]] = format!("{value:?}");
@@ -146,6 +189,12 @@ impl Merged {
             }
         }
         let mut out = out.concat();
+        let mut left: Vec<_> = self.unclear.iter().filter(|u| u.file == file).map(|u| u.body.clone()).collect();
+        left.sort_by_key(|body| std::cmp::Reverse(body.start));
+        for body in left {
+            let lines = "\n".repeat(out[body.clone()].matches('\n').count());
+            out.replace_range(body, &format!("{{ crate::{UNCLEAR}() {lines}}}"));
+        }
         if let Some(from) = home.dependency
             && file == from.directory.join("src/lib.rs")
         {

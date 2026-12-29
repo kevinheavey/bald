@@ -86,6 +86,7 @@ impl<'tcx> Tr<'tcx> {
         let t = self.tcx.type_of(field.did).instantiate_identity().skip_norm_wip();
         def.did().is_local()
             && def.is_struct()
+            && !self.tcx.generics_of(def.did()).requires_monomorphization(self.tcx)
             && matches!(t.kind(), ty::Ref(_, of, ty::Mutability::Not)
                 if of.builtin_index().is_some_and(|item| item.is_scalar()) && of.is_slice())
             && !self.is_copy(self.tcx.type_of(def.did()).instantiate_identity().skip_norm_wip())

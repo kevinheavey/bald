@@ -16,6 +16,36 @@ fn is_text(t: Ty<'_>) -> bool {
 }
 
 impl<'tcx> Tr<'tcx> {
+    /// Whether all references that a function returns are to what lives for ever, and no argument may have some:
+    /// Blood takes the result for a view of the arguments if nothing is said.
+    pub fn gives_static(&self, def: DefId) -> bool {
+        if !matches!(self.tcx.def_kind(def), rustc_hir::def::DefKind::Fn | rustc_hir::def::DefKind::AssocFn) {
+            return false;
+        }
+        let sig = self.tcx.fn_sig(def).skip_binder().skip_binder();
+        let fixed = |part: ty::GenericArg<'tcx>| match part.kind() {
+            ty::GenericArgKind::Lifetime(region) => region.is_static(),
+            ty::GenericArgKind::Type(t) => !matches!(t.kind(), ty::Param(_) | ty::Alias(..)),
+            _ => true,
+        };
+        let plain = |t: Ty<'tcx>| {
+            let of = if t.ref_mutability() == Some(ty::Mutability::Mut) { t.peel_refs() } else { t };
+            let known = |part: ty::GenericArg<'tcx>| {
+                part.as_type().is_none_or(|t| {
+                    !matches!(
+                        t.kind(),
+                        ty::Param(_) | ty::Alias(..) | ty::Closure(..) | ty::FnPtr(..) | ty::Dynamic(..)
+                    )
+                })
+            };
+            of.walk().all(known) && !self.refers(of)
+        };
+        !sig.inputs().is_empty()
+            && sig.output().walk().all(fixed)
+            && sig.inputs().iter().all(|&t| plain(t))
+            && self.refers(sig.output())
+    }
+
     /// Whether a function can neither store nor return its `i`th argument, a reference: its lifetime
     /// is in no other part of the signature. One to a constant may be stored as a copy.
     pub fn only_looked_at(&self, def: DefId, i: usize) -> bool {
@@ -43,6 +73,22 @@ impl<'tcx> Tr<'tcx> {
                 !self.owned_text(*def, f) && t.walk().any(|part| part.as_type().is_some_and(text))
                     || self.lists_static(t, seen)
             })
+        })
+    }
+
+    /// Whether a closure takes references and changes a variable that can hold some. Blood takes it
+    /// that the variable then holds what the closure was given.
+    pub fn stores_given(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        sig.inputs().iter().any(|t| {
+            let ty::Closure(_, args) = t.peel_refs().kind() else { return false };
+            let args = args.as_closure();
+            let given = args.sig().skip_binder().inputs()[0];
+            let ty::Tuple(given) = given.kind() else { return false };
+            given.iter().any(|t| t.is_ref() && !t.peel_refs().is_scalar() || self.holds_view(t))
+                && args.upvar_tys().iter().any(|t| {
+                    let of = t.builtin_deref(true).unwrap_or(t);
+                    t.ref_mutability().is_none_or(|m| m.is_mut()) && (of.is_ref() || self.holds_view(of))
+                })
         })
     }
 
@@ -288,6 +334,43 @@ impl<'tcx> Cx<'_, 'tcx> {
             let span = e.span.source_callsite();
             span.lo() >= after && root(&self.thir, *place) == Some(owner) && self.is_used_after(var, span)
         })
+    }
+
+    /// Whether a place is a part of what a function is lent, and there are views in that.
+    pub fn beside_views(&self, place: &str) -> bool {
+        let Some((root, _)) = place.split_once('.').filter(|_| !place.contains('[')) else { return false };
+        self.params.iter().any(|(name, t)| {
+            name == root && t.ref_mutability() == Some(ty::Mutability::Mut) && self.tr.holds_view(t.peel_refs())
+        })
+    }
+
+    /// Whether a name is that of a parameter which the function only reads.
+    pub fn is_param(&self, name: &str) -> bool {
+        self.params.iter().any(|(given, t)| given == name && t.ref_mutability() == Some(ty::Mutability::Not))
+    }
+
+    /// Refuse to take views out of there.
+    pub fn takes_views(&self, item: Ty<'tcx>, span: Span) -> R<()> {
+        if self.tr.refers(item) {
+            return no(span, format!("a `&mut` to a `{item}` in an `Option` beside what the function was given"));
+        }
+        Ok(())
+    }
+
+    /// Blood takes what a function views in a field for a view of the whole variable, which
+    /// another argument may change: this lends a copy.
+    pub fn lent_beside(&mut self, texts: &mut [String]) {
+        let of = |t: &str| t.split(['.', '[']).next().unwrap().to_owned();
+        let changed: Vec<String> = texts.iter().filter_map(|t| t.strip_prefix("mut ")).map(of).collect();
+        for text in texts {
+            let Some((view, place)) = text.strip_suffix(')').and_then(|t| t.split_once('(')) else { continue };
+            let lends = matches!(view, "rs.PathBuf.lent" | "rs.text_view" | "rs.list_view");
+            if lends && self.is_path(place) && changed.contains(&of(place)) {
+                let kept = self.fresh("kept");
+                self.push(format!("let {kept} = {place}.clone()"));
+                *text = format!("{view}({kept})");
+            }
+        }
     }
 
     /// The value of a function that is written out here may start with a branch that gives a bare

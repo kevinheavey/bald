@@ -574,6 +574,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// `match` and what rustc turns into it.
+    /// Whether a guard has an `if let` with names. Blood knows them in the guard only.
+    fn guard_binds(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Let { pat, .. } => binds(pat),
+            ExprKind::LogicalOp { lhs, rhs, .. } => self.guard_binds(*lhs) || self.guard_binds(*rhs),
+            _ => false,
+        }
+    }
+
     pub fn match_(&mut self, e: ExprId, discard: bool) -> R<String> {
         let span = self.span(e);
         let thir = self.thir.clone();
@@ -623,13 +632,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         } else {
             match self.subject(scrutinee, mutable, moves)? {
                 Subject::Value(text) => {
-                    Subject::Value(self.static_parts(text, scrutinee, arms.iter().map(|&a| &*thir[a].pattern)))
+                    let text = self.static_parts(text, scrutinee, arms.iter().map(|&a| &*thir[a].pattern));
+                    // Blood takes a guard with a call only for a view.
+                    let list = t.is_ref() && t.peel_refs().is_slice() && self.is_path(&text) && text.contains('.');
+                    let guards = arms.iter().any(|&a| thir[a].guard.is_some() && binds(&thir[a].pattern));
+                    Subject::Value(if list && guards { format!("{text}[..]") } else { text })
                 }
                 changed => changed,
             }
         };
         if let (Subject::Value(_), false) = (&subject, self.effects(scrutinee))
-            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g)))
+            && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g) || self.guard_binds(g)))
         {
             let arms: Vec<_> = arms.iter().map(|&a| (&*thir[a].pattern, thir[a].guard, thir[a].body)).collect();
             let of = self.et(e);
@@ -935,6 +948,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             } else {
                 atom(&header(&text))
             };
+            if self.is_view(&format!("{subject}?")) {
+                for (_, name, t, _) in &tested.binds {
+                    if t.is_ref() && self.tr.adt_is(t.peel_refs(), "Vec") {
+                        self.see_view(name);
+                    }
+                }
+            }
             let mut conds = vec![format!("{subject} is {}", tested.text)];
             conds.extend(tested.conds);
             (String::new(), conds, tested.binds)
@@ -1120,10 +1140,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let given = if given.len() == 1 { given[0].clone() } else { format!("({})", given.join(", ")) };
             let other = arm("_", lines, !tested.binds.is_empty());
             let found = format!("match {} {{\n{test} => {given}\n{other}\n}}", header(&text));
+            // An item of a list has only its place for a name.
+            let hint = |b: &str| if crate::exprs::is_name(b) { b.to_owned() } else { "part".to_owned() };
             match tested.binds.len() {
                 0 => self.push(found),
                 1 => {
-                    let name = self.fresh(&tested.binds[0].1);
+                    let name = self.fresh(&hint(&tested.binds[0].1));
                     self.push(format!("let {name}: {shown} = {found}"));
                     self.same_places(&tested.binds[0].1, &name);
                     self.vars.insert(tested.binds[0].0, Var::Text(name));
@@ -1133,7 +1155,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     for (i, b) in tested.binds.iter().enumerate() {
                         let copy = self.tr.is_copy(b.2) || b.2.is_ref();
                         let given = if copy { format!("{whole}.{i}") } else { format!("move {whole}.{i}") };
-                        let name = self.fresh(&b.1);
+                        let name = self.fresh(&hint(&b.1));
                         self.push(format!("let {name}: {} = {given}", types[i]));
                         self.same_places(&b.1, &name);
                         self.vars.insert(b.0, Var::Text(name));

@@ -814,6 +814,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             let call = self.range_text(&range, "_first", span)?;
             return self.first_found(&format!("{call})"), item, t, span).map(Some);
         }
+        if let Some(text) = self.put_over(name, args, span)? {
+            return Ok(Some(text));
+        }
         let Some((_, method)) = name.split_once("::") else { return Ok(None) };
         // `HashMap::new` and the like have only their result to tell.
         let made = self.tr.collection(t).is_some();
@@ -870,7 +873,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return unit(self, format!("{owner}.clear(mut {place})"));
             }
             ("insert", "BTreeMap" | "HashMap") => {
-                let a = read(self, false)?;
+                self.old_value(of, span)?;
+                let mut a = read(self, false)?;
+                for (i, kind) in [(1, key), (2, kinds.type_at(1))] {
+                    if !tree && kind.is_ref() {
+                        a[i] = self.stored(&a[i], kind, span)?;
+                    }
+                }
                 let call = format!("{owner}.replace(mut {}, {}, {})", a[0], a[1], a[2]);
                 self.taken_out(tree, &call, kinds.type_at(1), t, span)?
             }

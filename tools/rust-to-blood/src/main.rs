@@ -36,6 +36,7 @@ mod order;
 mod paths;
 mod pats;
 mod regions;
+mod replaced;
 mod shared;
 mod threads;
 mod tr;
@@ -247,8 +248,10 @@ fn main() {
     if !crates.is_empty() && !root.contains("\nextern crate alloc;") {
         root.push_str("extern crate alloc;\n");
     }
+    root.push_str(&format!("#[allow(warnings)] const fn {}() -> ! {{ loop {{}} }}\n", merge::UNCLEAR));
     let names: Vec<String> = crates.iter().map(|c| c.name.clone()).collect();
-    let merged = merge::Merged { root: input.clone(), text: root, package: package.clone(), crates };
+    let merged =
+        merge::Merged { root: input.clone(), text: root, package: package.clone(), crates, unclear: Vec::new() };
     let mut rustc: Vec<String> =
         ["rust-to-blood", "--edition=2024", "--test", "--cap-lints=allow", "-Zno-steal-thir", "-Copt-level=3"]
             .map(str::to_owned)
@@ -256,23 +259,47 @@ fn main() {
     rustc.extend(["--crate-name".to_owned(), package.clone(), input.to_str().unwrap().to_owned()]);
     rustc.push("-Zcrate-attr=allow(warnings)".to_owned());
     rustc.extend(given);
-    struct Driver(Translate, Option<merge::Files>);
+    struct Driver {
+        translate: Translate,
+        merged: merge::Merged,
+        /// Whether to look for functions to leave out.
+        first: bool,
+        unclear: Vec<merge::Unclear>,
+    }
     impl Callbacks for Driver {
         fn config(&mut self, config: &mut rustc_interface::interface::Config) {
-            config.file_loader = self.1.take().map(|files| Box::new(files) as _);
+            config.file_loader = Some(Box::new(merge::Files { merged: self.merged.clone() }));
+        }
+        fn after_expansion<'tcx>(
+            &mut self,
+            _: &rustc_interface::interface::Compiler,
+            tcx: TyCtxt<'tcx>,
+        ) -> Compilation {
+            if self.first {
+                self.unclear = merge::unclear(tcx, &self.merged.crates);
+            }
+            if self.unclear.is_empty() || !self.first { Compilation::Continue } else { Compilation::Stop }
         }
         fn after_analysis<'tcx>(&mut self, c: &rustc_interface::interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-            self.0.after_analysis(c, tcx)
+            self.translate.after_analysis(c, tcx)
         }
     }
-    let mut driver = Driver(
-        Translate { package, merged: names, out, refused: 0, benches_only: false, uncalled: false },
-        Some(merge::Files { merged }),
-    );
-    rustc_driver::run_compiler(&rustc, &mut driver);
-    if driver.0.refused != 0 {
-        eprintln!("refused {} constructs", driver.0.refused);
-        std::process::exit(match (driver.0.benches_only, driver.0.uncalled) {
+    let translate = Translate { package, merged: names, out, refused: 0, benches_only: false, uncalled: false };
+    let mut driver = Driver { translate, first: !merged.crates.is_empty(), merged, unclear: Vec::new() };
+    let done = rustc_driver::catch_fatal_errors(|| rustc_driver::run_compiler(&rustc, &mut driver));
+    if done.is_err() && driver.unclear.is_empty() {
+        std::process::exit(101);
+    }
+    if !driver.unclear.is_empty() {
+        eprintln!("compiled again without {} functions", driver.unclear.len());
+        driver.merged.unclear = std::mem::take(&mut driver.unclear);
+        driver.first = false;
+        rustc_driver::run_compiler(&rustc, &mut driver);
+    }
+    let driver = driver.translate;
+    if driver.refused != 0 {
+        eprintln!("refused {} constructs", driver.refused);
+        std::process::exit(match (driver.benches_only, driver.uncalled) {
             (false, _) => 1,
             (true, false) => 3,
             (true, true) => 4,

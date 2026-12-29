@@ -118,6 +118,18 @@ pub enum Stage<'tcx> {
 
 type Body<'b, 'a, 'tcx> = &'b mut dyn FnMut(&mut Cx<'a, 'tcx>, String) -> R<()>;
 
+/// The type for a list with these items: a copy needs an owner.
+fn list_of(item: &str, list: &str) -> String {
+    if list.ends_with(".clone()") { format!("Vec<{item}>") } else { format!("[{item}]") }
+}
+
+/// Whether a text has these words, and not only as the start of longer ones.
+fn has_words(text: &str, words: &str) -> bool {
+    let inside = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(words)
+        .any(|(at, _)| !text[..at].ends_with(inside) && !text[at + words.len()..].starts_with(inside))
+}
+
 fn is_mut(t: Ty<'_>) -> bool {
     t.ref_mutability() == Some(ty::Mutability::Mut)
 }
@@ -447,7 +459,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // A borrowed temporary is kept as itself.
             t = *inner;
         }
+        if t.is_ref() && t.peel_refs().is_str() {
+            let mut of = self.peel(e);
+            while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = self.thir[of].kind {
+                of = self.peel(arg);
+            }
+            if let ExprKind::Call { fun, args, .. } = &self.thir[of].kind
+                && let ty::FnDef(def, _) = self.et(*fun).kind()
+                && self.tr.path(*def) == "std::ops::Deref::deref"
+                && let owner = self.borrowed_arg(args[0])
+                && self.tr.adt_is(self.et(owner), "String")
+                && !self.is_place(owner)
+            {
+                t = self.et(owner);
+            }
+        }
         let shown = self.tr.ty(t, span)?;
+        let shown = match shown.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            Some(item) if t.is_ref() => list_of(item, &text),
+            _ => shown,
+        };
         Ok(self.temp("items", &shown, &text))
     }
 
@@ -979,6 +1010,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 (**a, **b) = (first, second);
             }
             Src::Owned { vec } => {
+                self.listed(vec, pipe.from, span)?;
                 let vec = vec.clone();
                 self.push(format!("{vec}.reverse()"));
             }
@@ -1074,6 +1106,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
+    /// Give an iterator over an array a list: Blood takes nothing out of an array.
+    fn listed(&mut self, vec: &mut String, item: Ty<'tcx>, span: Span) -> R<()> {
+        let start = format!("let {vec}: [");
+        if !self.out.iter().any(|l| l.starts_with(&start) && l.split(" = ").next().unwrap().ends_with(']')) {
+            return Ok(());
+        }
+        if self.tr.holds_view(item) {
+            return no(span, format!("taking values out of an array of `{item}`"));
+        }
+        let shown = self.tr.ty(item, span)?;
+        let list = self.temp("items", &format!("Vec<{shown}>"), "[]");
+        let x = self.fresh("x");
+        self.push(format!("for {x} in move {vec} {{ {list}.push(move {x}) }}"));
+        *vec = list;
+        Ok(())
+    }
+
     /// Give an iterator that is kept its own position.
     pub fn settle(&mut self, pipe: &mut Pipe<'tcx>) -> R<()> {
         if !pipe.live {
@@ -1082,7 +1131,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if !self.is_path(base) && !base.ends_with(']') || base.starts_with("rs.") {
                         let item = pipe_element(pipe.item);
                         let shown = self.tr.ty(item, rustc_span::DUMMY_SP)?;
-                        *base = self.temp("items", &format!("[{shown}]"), base);
+                        *base = self.temp("items", &list_of(&shown, base), base);
                     }
                     *lo = self.temp("at", "u64", if lo.is_empty() { "0" } else { lo });
                     let end = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };
@@ -1108,6 +1157,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     pipe.src = Src::Slice { base, lo, hi, back: false };
                 }
                 Src::Owned { vec } => {
+                    self.listed(vec, pipe.from, rustc_span::DUMMY_SP)?;
                     let vec = vec.clone();
                     self.push(format!("{vec}.reverse()"));
                 }
@@ -1450,6 +1500,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             Src::Calls { step } if !from_back => {
                 let text = self.apply(step, Vec::new(), span)?;
+                if let Some(next) =
+                    text.strip_prefix("move ").filter(|n| crate::exprs::is_name(n) && self.tr.holds_view(t))
+                {
+                    // `let .Some(x) = move next` ties the references in it to `next`.
+                    let (lines, ()) = self.buffer(|cx| cx.leave(done, false, None, span))?;
+                    self.push(format!("if {next} is .None {}", braces(&lines)));
+                    let shown = self.tr.ty(t, span)?;
+                    return Ok(self.temp("x", &shown, &format!("rs.taken(move {next})")));
+                }
                 self.taken(&text, done, span)
             }
             Src::Local { call } if !from_back => {
@@ -1636,7 +1695,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let end = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };
                     let base = if base.starts_with("rs.") {
                         let shown = self.tr.ty(pipe_element(t), span)?;
-                        self.temp("items", &format!("[{shown}]"), base)
+                        self.temp("items", &list_of(&shown, base), base)
                     } else {
                         base.clone()
                     };
@@ -1721,6 +1780,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             Src::Owned { vec } => {
                 let name = self.fresh(hint_);
                 self.items.insert(name.clone());
+                if self.tr.holds_view(t) && !self.tr.is_copy(t) {
+                    // Blood ties the references in an item that a loop takes to the list.
+                    let item = name.clone();
+                    let text = self.enclosed(&format!("for {name} in move {vec}"), breaks, Some(skip), None, |cx| {
+                        cx.heads(&pipe, done, span)?;
+                        let (item, _) = cx.through(&pipe, item, t, skip, done, hint, span)?;
+                        body(cx, item)
+                    })?;
+                    let given = self.output.is_some_and(|t| self.tr.refers(t));
+                    let kept = !given && !["move", "mut"].iter().any(|how| has_words(&text, &format!("{how} {name}")));
+                    self.push(if kept { text.replacen(" in move ", " in ", 1) } else { text });
+                    return Ok(());
+                }
                 lines!(format!("for {name} in move {vec}"), |_cx| name)
             }
             Src::Pieces { base, size, windows, exact, back, .. } => {

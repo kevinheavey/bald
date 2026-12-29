@@ -319,12 +319,21 @@ impl<'tcx> Cx<'_, 'tcx> {
                 if radix != 10 && radix != 16 {
                     return no(span, "`u128` in this base");
                 }
-                let digits = format!("rs.U128.digits({x}, {radix}, {})", kind == "upper_hex");
-                let line = if spec.plain() {
+                let signed = matches!(t.kind(), ty::Int(_));
+                let (minus, bits) = match (signed, radix) {
+                    (false, _) => ("false".to_owned(), x.to_owned()),
+                    (true, 10) => (format!("{}.hi < 0", atom(x)), format!("rs.I128.magnitude({x})")),
+                    (true, _) => {
+                        let bits = format!("rs.U128 {{ hi: {0}.hi.to_u64(), lo: {0}.lo }}", atom(x));
+                        ("false".to_owned(), bits)
+                    }
+                };
+                let digits = format!("rs.U128.digits({bits}, {radix}, {})", kind == "upper_hex");
+                let line = if spec.plain() && !signed {
                     format!("std.text.push(mut {out}, {digits})")
                 } else {
                     format!(
-                        "rs.push_number(mut {out}, false, {digits}, \"{}\", {})",
+                        "rs.push_number(mut {out}, {minus}, {digits}, \"{}\", {})",
                         if radix == 16 { "0x" } else { "" },
                         spec.text()
                     )
@@ -563,6 +572,11 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Bool => format!("std.text.push(mut {out}, rs.bool_text({x}))"),
             ty::Str => format!("rs.push_debug(mut {out}, {x})"),
             ty::Char => format!("rs.push_debug_char(mut {out}, {x})"),
+            ty::Int(_) if self.is_wide(t) => {
+                let digits = format!("rs.U128.digits(rs.I128.magnitude({x}), 10, false)");
+                let minus = format!("{}.hi < 0", atom(x));
+                format!("if {minus} {{ std.text.push(mut {out}, \"-\") }}\nstd.text.push(mut {out}, {digits})")
+            }
             ty::Int(_) => format!(
                 "std.text.push_i64(mut {out}, {})",
                 if self.int_name(t).as_deref() == Some("i64") { x.to_owned() } else { format!("{}.to_i64()", atom(x)) }
