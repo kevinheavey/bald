@@ -1,6 +1,6 @@
 //! Several threads in a scope.
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -153,6 +153,29 @@ fn a_scope_in_a_thread() {
         outer.join().unwrap()
     });
     assert_eq!(total, 21);
+}
+
+#[test]
+fn cells_filled_once() {
+    let names = ["a", "b"];
+    let sizes = thread::scope(|scope| {
+        let thread = scope.spawn(|| {
+            let cell: OnceLock<Vec<String>> = OnceLock::new();
+            let first = cell.get_or_init(|| names.iter().map(|n| format!("{n}{n}{n}")).collect());
+            first.iter().map(|n| n.len()).sum::<usize>() + cell.get().map_or(0, |v| v.len())
+        });
+        thread.join().unwrap()
+    });
+    assert_eq!(sizes, 8);
+    let text: OnceLock<String> = OnceLock::new();
+    let list = Mutex::new(vec![1u8]);
+    for n in 2..5 {
+        let mut list = list.lock().unwrap();
+        let given = text.get_or_init(|| format!("{n}{}", list.len()));
+        list.extend_from_slice(given.as_bytes());
+    }
+    assert_eq!(text.get().unwrap(), "21");
+    assert_eq!(list.into_inner().unwrap(), b"\x01212121");
 }
 
 #[test]

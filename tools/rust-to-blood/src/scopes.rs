@@ -569,6 +569,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             if !output.is_unit() || value != "()" {
                 lines.push(value);
             }
+            cx.place_holders(&mut lines);
             lines.splice(0..0, std::mem::take(&mut cx.tops));
             let result = if output.is_unit() { String::new() } else { format!(" -> {}", cx.tr.ty(output, span)?) };
             let (calls, needs) = (std::mem::take(&mut cx.calls), std::mem::take(&mut cx.needs));

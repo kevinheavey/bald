@@ -286,6 +286,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             let mut cx = Cx::new(tr, thir, args);
             let (mut lines, value) = cx.buffer(|cx| cx.apply(&Clo::Item { def, args }, Vec::new(), span))?;
             lines.push(value);
+            cx.place_holders(&mut lines);
             lines.splice(0..0, std::mem::take(&mut cx.tops));
             let result = if output.is_unit() { String::new() } else { format!(" -> {}", cx.tr.ty(output, span)?) };
             let (calls, needs) = (std::mem::take(&mut cx.calls), std::mem::take(&mut cx.needs));
@@ -346,6 +347,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             if !output.is_unit() || value != "()" {
                 lines.push(value);
             }
+            cx.place_holders(&mut lines);
             lines.splice(0..0, std::mem::take(&mut cx.tops));
             let given = match (&names[..], captures) {
                 ([], _) => format!("move {}: ()", cx.fresh("given")),
