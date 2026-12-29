@@ -215,9 +215,12 @@ Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 `walk_exact` assumes three things: that an object's definitions are numbered after its imports (`Numbered`), which is for the reader of objects,
 that `resolve` always gives the same answer for a symbol, and that what is marked before the walk has its references queued.
 
+`reached_exact` in [WasmReachRecords](../verification/aeneas/WasmReachRecords.lean) joins the last two layers: `Inv` gives `Walked.Reached` for Bald's objects and marks,
+read as `Selected` and `Walked`. It assumes that each kept function and segment has the relocations of its file (`Reads`), which is for the reader of objects.
+
 The walk doesn't check that a reference has a meaning. Bald reports undefined names after it, so `Closed.means` is for that step.
 
-**Not proved yet:** that `Inv` gives `Reached` once an object is read as its file, what `gc_roots::prepare` and the first half of `walk` mark and queue, the parallel walk that large links with several threads take
+**Not proved yet:** what `gc_roots::prepare` and the first half of `walk` mark and queue, the parallel walk that large links with several threads take
 (`reachability::mark`), and the second walk without the bounds of sections that have no live segment.
 
 ### The order of the files
