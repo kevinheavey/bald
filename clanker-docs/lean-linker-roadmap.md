@@ -3640,7 +3640,7 @@ tags](wasm-link-claim.md#table-entries-and-the-modules-own-globals-and-tags).
    each is: a name either has bytes of its own, or ends the one before it.
 2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. [Where the stack and the heap
    are](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved, and `marks` follows from it but for `__rodata_start` and `__rodata_end`.
-3. The other index spaces: tables (`Tables::layout`), a loader's globals that the module has itself (`got` in `prepare`), and which functions get a table entry.
+3. The other index spaces: the table of functions and imported tables (`Tables::layout`; [the rest of it](wasm-link-claim.md#which-numbers-tables-have) is proved), a loader's globals that the module has itself (`got` in `prepare`), and which functions get a table entry.
    The functions around them are too long to translate, so give each kind of number a function of its own. If each number is a place in a list,
    `Listed.distinct` gives `Numbers.distinct`.
 4. For functions: how the numbers get to the symbols of objects, and the wrappers of commands.
