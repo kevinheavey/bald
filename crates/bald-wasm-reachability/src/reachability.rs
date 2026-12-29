@@ -328,7 +328,7 @@ mod tests {
             )));
             assert_eq!(symbols.into_sorted_positions(), (0..4).map(|i| (0, i)).collect::<Vec<_>>());
             assert_eq!(data.into_sorted_positions(), (0..4).map(|i| (0, i)).collect::<Vec<_>>());
-            objects[0].comdats.push(Comdat { name: "discarded", entries: vec![] });
+            objects[0].comdats.push(Comdat { name: "discarded", entries: vec![], discarded: true });
             objects[0].data[2].discarded = true;
             let mut symbols = Reachable::new([5], true);
             let mut code = Reachable::new([0], true);
@@ -403,7 +403,7 @@ mod tests {
                 assert_eq!(code.iter().count(), 0);
                 assert!(globals.is_empty() && tags.is_empty());
             }
-            objects[0].comdats.push(Comdat { name: "discarded", entries: vec![] });
+            objects[0].comdats.push(Comdat { name: "discarded", entries: vec![], discarded: true });
             objects[0].data[35].discarded = true;
             let mut symbols = Reachable::new([edges.len()], true);
             let mut code = Reachable::new([0], true);

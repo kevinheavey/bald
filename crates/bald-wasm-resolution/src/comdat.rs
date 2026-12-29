@@ -1,5 +1,5 @@
 //! Which object keeps each COMDAT group.
-use crate::object::{Chunk, ComdatKind, Custom, Object};
+use crate::object::{Chunk, Comdat, ComdatKind, Custom, Object};
 use hashbrown::HashSet;
 
 /// Give each group that nobody has yet to the first active object with it.
@@ -7,12 +7,52 @@ use hashbrown::HashSet;
 pub fn select_comdats<'a>(objects: &mut [Object<'a>], active: &[bool], selected: &mut HashSet<&'a str>) {
     for (object, &active) in objects.iter_mut().zip(active) {
         if active && !object.comdats.is_empty() {
-            select(object, selected);
+            select(&mut object.comdats, &object.rejected_comdats, selected);
+            mark_members(object);
         }
     }
 }
 
-fn select<'a>(object: &mut Object<'a>, selected: &mut HashSet<&'a str>) {
+/// Select again in wasm-ld's parse order, and say whether any object gained
+/// or lost a group. Only such objects are marked again.
+pub fn reselect_comdats<'a>(
+    objects: &mut [Object<'a>],
+    active: &[bool],
+    parse: &[usize],
+    selected: &mut HashSet<&'a str>,
+) -> bool {
+    let mut changed = false;
+    for &index in parse {
+        if active[index] {
+            changed |= reselect(&mut objects[index], selected);
+        }
+    }
+    changed
+}
+
+fn reselect<'a>(object: &mut Object<'a>, selected: &mut HashSet<&'a str>) -> bool {
+    let changed = select(&mut object.comdats, &object.rejected_comdats, selected);
+    if changed {
+        mark_members(object);
+    }
+    changed
+}
+
+/// Decide which of its groups an object keeps, and say whether that is new.
+fn select<'a>(groups: &mut [Comdat<'a>], rejected: &HashSet<String>, selected: &mut HashSet<&'a str>) -> bool {
+    let mut changed = false;
+    for group in groups {
+        let kept = !rejected.contains(group.name) && selected.insert(group.name);
+        if group.discarded == kept {
+            group.discarded = !kept;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Mark what the object discards.
+fn mark_members(object: &mut Object<'_>) {
     keep(&mut object.code);
     keep(&mut object.data);
     keep(&mut object.defined_globals);
@@ -22,7 +62,7 @@ fn select<'a>(object: &mut Object<'a>, selected: &mut HashSet<&'a str>) {
     object.discarded_tags.fill(false);
     let (functions, globals, tags) = (object.imports.len(), object.globals.len(), object.tag_imports.len());
     for group in &object.comdats {
-        let kept = !object.rejected_comdats.contains(group.name) && selected.insert(group.name);
+        let kept = !group.discarded;
         for &(kind, index) in &group.entries {
             let index = index as usize;
             match kind {

@@ -28057,7 +28057,6 @@ dependencies = [
  "bald-wasm-archive",
  "bald-wasm-definitions",
  "bald-wasm-inputs",
- "bald-wasm-load-symbols",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",
@@ -28941,9 +28940,6 @@ dependencies = [
 [[package]]
 name = "bald-wasm-load-symbols"
 version = "2.0.0"
-dependencies = [
- "hashbrown 0.15.5",
-]
 
 [[package]]
 name = "bald-wasm-lto"
@@ -29545,6 +29541,7 @@ dependencies = [
  "bald-input-archive",
  "bald-wasm-binary",
  "bald-wasm-definitions",
+ "bald-wasm-load-symbols",
  "bald-wasm-object",
  "hashbrown 0.15.5",
 ]
@@ -29612,7 +29609,6 @@ dependencies = [
  "bald-wasm-definitions",
  "bald-wasm-inputs",
  "bald-wasm-ir-positions",
- "bald-wasm-load-order-types",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",

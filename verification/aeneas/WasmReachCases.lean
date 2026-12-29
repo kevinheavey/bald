@@ -128,7 +128,7 @@ def ReachTwice := (get do
 
 /-- A function whose group another file supplies. -/
 def ReachDropped := get (bald_wasm_object.object.Object.discarded { object with
-  comdats := vec [⟨symbol.name, .new _⟩]
+  comdats := vec [⟨symbol.name, .new _,true⟩]
   code := vec [{ chunk with discarded := true }] } { symbol with kind := 0#u8 })
 
 end WasmReachCases

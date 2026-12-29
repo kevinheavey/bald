@@ -235,11 +235,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
         .filter(|(oi, _)| active[*oi])
         .flat_map(|(oi, object)| {
             let rank = parse_rank[oi];
-            object
-                .comdats
-                .iter()
-                .filter(|group| object.comdat_discarded(group) != Some(true))
-                .map(move |group| (group.name.to_owned(), rank))
+            object.comdats.iter().filter(|group| !group.discarded).map(move |group| (group.name.to_owned(), rank))
         })
         .collect();
     // LLVM may retain an earlier extern_weak declaration after merging IR.
