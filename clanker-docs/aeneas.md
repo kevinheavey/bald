@@ -2880,7 +2880,9 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   makes the writers of new tables panic.
 - [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
   name and each export's ordinal, names and address or forwarder back from
-  the export table.
+  the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):
+  the loader finds exactly one export for each entry that `plan_lld` or `plan_with` gets, with its number, name and target. It
+  assumes that no name is listed twice, which only GNU mode allows, and that no exported address is zero or inside the table.
 - [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
   relocations that touch only their field writes the reference's value and
   records its base relocation, or changes nothing and leaves the field to the full path. The short form
@@ -2977,11 +2979,9 @@ For CodeView type records, from `bald-codeview-reindex`:
   its new index, counted from the old record, and all other bytes stay as they were. The record is
   refused if a type is gone or a reference lies outside it.
 
-The theorems on imports, delay imports and exports assume that the plan is sound: its parts are inside the table and do not overlap,
-strings have no zero byte, export names are sorted and distinct, and addresses fit. The
-planners fill hash maps that the fork cannot model, so their layouts are not
+The theorems on imports and delay imports assume that the plan is sound: its parts are inside the table and do not overlap,
+strings have no zero byte, and addresses fit. Their planners are not
 proved, but an `example` in each file shows a plan that meets the conditions.
-The hash map lookup of an export's address in `addresses` is outside the theorem too.
 [PeParts](../verification/aeneas/PeParts.lean) has the argument they share: parts that are
 stored one after another and do not overlap are all there in the end.
 To translate, a writer returns its errors as plain data, which only `Diagnostic::from`
