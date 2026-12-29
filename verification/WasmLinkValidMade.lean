@@ -211,15 +211,16 @@ inductive Explained (l : Link) (im : Image) (out : Module) (k : Nat) : Prop
 structure Stands.Whole (l : Link) (im : Image) (out : Module) : Prop extends Stands l im out where
   commands : ∀ t n, im.at (.command t) = some n → l.Placed out im n (.command t)
 
-theorem Simple.construction {l : Link} {im : Image} {out : Module} {C : Context} {c} (st : Stands l im out) (same : C.funcType = (out.context c).funcType) :
-    ∀ {rs : List Row} {codes : List (List Op)}, rs.mapM (l.construct im) = some codes →
+theorem Simple.construction {l : Link} {im : Image} {out : Module} {stub} {C : Context} {c} (st : Stands l im out) (same : C.funcType = (out.context c).funcType) :
+    ∀ {rs : List Row} {codes : List (List Op)}, rs.mapM (l.construct im stub) = some codes →
+      (∀ r ∈ rs, ∀ t n, l.callee r.1 r.2 = .ok (.trap t) → stub r = some n → n < 2^32 ∧ Traps out n t) →
       (∀ r ∈ rs, (l.symbol? r).any (·.kind = .func) = true ∧ ∀ t n, l.callee r.1 r.2 = .ok (.thing t 0) → im.at t = some n → n < 2^32) →
       Simple C codes.flatten [] []
-  | [], codes, h, _ => by cases h; exact .nil rfl
-  | r::rs, codes, h, ok => by
+  | [], codes, h, _, _ => by cases h; exact .nil rfl
+  | r::rs, codes, h, stubs, ok => by
     simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
     obtain ⟨one, h1, codes, h2, rfl⟩ := h
-    have rest := Simple.construction st same h2 fun r m => ok r (List.mem_cons_of_mem _ m)
+    have rest := Simple.construction st same h2 (fun r m => stubs r (List.mem_cons_of_mem _ m)) fun r m => ok r (List.mem_cons_of_mem _ m)
     obtain ⟨kind, small⟩ := ok r List.mem_cons_self
     obtain ⟨s, hs, ks⟩ := (Option.any_eq_true _ _).mp kind
     simp only [decide_eq_true_eq] at ks
@@ -237,6 +238,20 @@ theorem Simple.construction {l : Link} {im : Image} {out : Module} {C : Context}
         have ft := (st.func (c := c) a u1 fun name e => Link.referent_made hs ks (u2 name e ▸ ref)).1
         simp only [List.flatten_cons, List.cons_append]
         refine .call (taken := []) (below := []) (small _ _ callee a) (by rw [same]; exact ft) (by rw [none_]; rfl) ?_
+        have := rest.drops (ts := stack T.results)
+        have len : (stack T.results).map (fun _ => Op.drop) = T.results.map fun _ => Op.drop := by
+          rw [List.map_const', List.map_const']
+          simp [stack]
+        rwa [len] at this
+      · cases h1
+    · rename_i T callee
+      split at h1
+      · rename_i none_
+        obtain ⟨n, a, h1⟩ := Option.bind_eq_some_iff.mp h1
+        cases h1
+        obtain ⟨few, _, target, _⟩ := stubs r List.mem_cons_self T n callee a
+        simp only [List.flatten_cons, List.cons_append]
+        refine .call (taken := []) (below := []) few (by rw [same]; exact (functionAt_type (c := c) target).1) (by rw [none_]; rfl) ?_
         have := rest.drops (ts := stack T.results)
         have len : (stack T.results).map (fun _ => Op.drop) = T.results.map fun _ => Op.drop := by
           rw [List.map_const', List.map_const']
@@ -272,11 +287,11 @@ theorem explained_valid {l : Link} {im : Image} {out : Module} {k : Nat} {h : Fu
       (.call (below := []) small (functionAt_type (c := c) target).1 stack_fits (by simpa using .nil stack_fits))
     simpa [List.range_eq_range', stack] using this
   | constructors a small =>
-    obtain ⟨body, code, at_, read, made⟩ := st.placed _ _ a trivial
+    obtain ⟨body, code, stub, at_, read, stubs, made⟩ := st.placed _ _ a trivial
     refine simple_valid hh at_ read ?_
     simp only [Link.construction, Option.map_eq_some_iff] at made
     obtain ⟨codes, made, rfl⟩ := made
-    exact Simple.construction (C := Context.enter {out.context c with locals := #[], results := []} []) (c := c) st.toStands rfl made small
+    exact Simple.construction (C := Context.enter {out.context c with locals := #[], results := []} []) (c := c) st.toStands rfl made stubs small
   | @command f i type a ty few dtors small =>
     obtain ⟨type', body, code, ty', at_, read, before, run, after, rfl, first, ⟨n, an, rfl⟩, last⟩ := st.commands _ _ a
     cases ty.symm.trans ty'

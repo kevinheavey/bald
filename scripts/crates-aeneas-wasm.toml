@@ -91,6 +91,16 @@ cases = "WasmRoomCases"
 modules = { OverflowMode = [], WasmDigits = [], WasmRoomSize = ["padded_ok"], RoomRead = ["uleb_reads", "sections_exact"], RoomWrite = ["push_room_exact", "push_plain", "push_counted"], RoomReserve = ["grow_exact", "reserve_exact"] }
 models = { "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.position" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.find" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail" }
 
+[wasm-linker-code]
+roots = ["crate::constructors", "crate::call_constructors"]
+include = ["bald_wasm_binary::binary::uint", "bald_binary_write::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
+cases = "WasmLinkerCases"
+modules = { WasmLinkerOrder = ["constructors_ordered", "constructors_running"], WasmLinkerBodies = ["call_constructors_reads", "call_constructors_made"] }
+parallel = true
+# `vec!` declares the type, and nothing here uses it.
+models = { "core.mem.maybe_uninit.MaybeUninit" = "T", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
+
 [wasm-reloc-field]
 roots = ["crate::signed", "crate::module_relative", "crate::write", "crate::store", "crate::read_leb", "crate::address", "crate::slot", "crate::Operand::decode", "crate::Operand::addend", "crate::Operand::accepts"]
 cases = "WasmFieldCases"

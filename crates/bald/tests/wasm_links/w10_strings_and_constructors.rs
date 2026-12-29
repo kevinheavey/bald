@@ -99,6 +99,20 @@ fn global_constructors_in_discarded_comdats_still_run() {
     let b = object("comdat_ctor_b", "@st = external global i32", 10, "");
     t.compare(&[&a, &b], &["--export=get"], "e.get()", json!(2));
     t.compare(&[&b, &a], &["--export=get"], "e.get()", json!(20));
+    // `a` keeps the group, but only `b` lists the constructor. `-r` lost it.
+    let source = "define weak void @ctorf() comdat {\n  store i32 7, ptr @st\n  ret void\n}\n\
+         define i32 @get() {\n  call void @use(ptr @ctorf)\n  %v = load i32, ptr @st\n  ret i32 %v\n}\n\
+         define void @use(ptr %p) {\n  ret void\n}\n";
+    let unlisted = t.compile(
+        "comdat_ctor_unlisted.ll",
+        &format!("target triple = \"wasm32-unknown-unknown\"\n$ctorf = comdat any\n@st = global i32 0\n{source}"),
+        &["--target=wasm32", "-O0"],
+    );
+    for (inputs, expected) in [([&a, &b], 2), ([&unlisted, &b], 7)] {
+        t.compare(&inputs, &["--export=get"], "e.get()", json!(expected));
+        let partial = t.partial(&inputs, &[], BALD);
+        t.compare(&[&partial], &["--export=get"], "e.get()", json!(expected));
+    }
 }
 
 /// A stub library's dependencies apply only to a symbol that stays

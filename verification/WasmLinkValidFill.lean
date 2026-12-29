@@ -1,27 +1,9 @@
 import WasmLinkValidFields
+import WasmLinkWritten
 
 /-! What an engine reads in a function body after a linker has filled in its fields. See `body_moved`. -/
 namespace WasmLink.Meaning
 open CoreLink
-
-theorem toList_data (b : ByteArray) : b.toList = b.data.toList := by
-  have loop : ∀ n i (r : List UInt8), b.size-i = n → ByteArray.toList.loop b i r = r.reverse ++ b.data.toList.drop i := by
-    intro n
-    induction n with
-    | zero =>
-      intro i r h
-      unfold ByteArray.toList.loop
-      rw [ite_eq_right (by omega), List.drop_eq_nil_of_le (by simp; omega), List.append_nil]
-    | succ n ih =>
-      intro i r h
-      have hi : i < b.data.toList.length := by simp; omega
-      unfold ByteArray.toList.loop
-      rw [ite_eq_left (by omega), ih _ _ (by omega), List.drop_eq_getElem_cons hi, List.reverse_cons, List.append_assoc]
-      congr 2
-      simp only [List.singleton_append, List.cons.injEq, and_true, Array.getElem_toList]
-      change b.data[i]! = _
-      exact getElem!_pos ..
-  exact (loop _ 0 [] rfl).trans (by simp)
 
 /-! ## Numbers -/
 

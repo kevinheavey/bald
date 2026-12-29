@@ -96,13 +96,18 @@ def Link.follows (l : Link) (t : Thing) : Result (List Thing) :=
   | _ => .ok []
 
 /-- The constructors of each file. -/
-def Link.constructorsOf (l : Link) : Result (Std.HashMap Nat (List Thing)) :=
+def Link.constructorsOf (l : Link) : Result (Std.HashMap Nat (List Claim)) :=
   l.constructors.foldlM (fun m (f, s) => do
     match ← l.callee f s with
-    | .thing t _ => return m.insert f (m.getD f [] ++ [t])
+    | .thing t _ => return m.insert f (m.getD f [] ++ [.thing t 0])
+    | .trap t => return m.insert f (m.getD f [] ++ [.trap t])
     | _ => throw s!"{(l.files[f]!).path}: a constructor is not defined") {}
 
-partial def Link.reachFrom (l : Link) (constructors : Std.HashMap Nat (List Thing)) (r : Reached) :
+/-- What the constructors of a file lead to. -/
+def Reached.construct (r : Reached) (claims : List Claim) : Reached × List Thing :=
+  claims.foldl (fun (r, all) c => let (r, more) := r.claim c; (r, all++more)) (r, [])
+
+partial def Link.reachFrom (l : Link) (constructors : Std.HashMap Nat (List Claim)) (r : Reached) :
     List Thing → Result Reached
   | [] => .ok r
   | t :: work => do
@@ -110,8 +115,9 @@ partial def Link.reachFrom (l : Link) (constructors : Std.HashMap Nat (List Thin
     let mut r := {r with seen := r.seen.insert t, things := r.things.push t}
     let mut next := ← l.follows t
     if let some f := t.file? then if !r.live.contains f then
-      r := {r with live := f :: r.live}
-      next := constructors.getD f [] ++ next
+      let (r', more) := {r with live := f :: r.live}.construct (constructors.getD f [])
+      r := r'
+      next := more ++ next
     let own := l.options.shared && l.threadLocal t
     for c in ← l.claims t do
       let (r', more) := r.claim c
@@ -207,8 +213,9 @@ def Link.keepsTable (l : Link) : Bool :=
 def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
   let constructors ← l.constructorsOf
   let direct := if l.options.gc then l.direct else l.listed
-  let mut r : Reached := {live := direct}
-  let mut work := direct.reverse.flatMap fun f => constructors.getD f []
+  let (r, work) := ({live := direct} : Reached).construct (direct.reverse.flatMap fun f => constructors.getD f [])
+  let mut r := r
+  let mut work := work
   unless l.callsConstructors do work := work ++ l.destructors.toList
   let wraps := l.wrapsCommands []
   for o in offers do

@@ -300,13 +300,24 @@ theorem checkLeads_sound {out n m} (h : checkLeads out n m = .ok ()) : Leads out
     obtain ⟨code, hc, h⟩ := bind_ok.mp h
     exact .inr ⟨type, body, code, must_ok hb, must_ok hc, require_iff h⟩
 
+def Op.callee? : Op → Option Nat
+  | .call n => some n
+  | _ => none
+
 def Link.checkMade (l : Link) (out : Module) (memory : ByteArray) (im : Image) (n : Nat) (name : String) : Result Unit :=
   match name with
   | "__wasm_call_ctors" => do
     let (type, body) ← must (functionAt out n) s!"no function {n}"
     require (type = ⟨[], []⟩) "wrong type"
     let code ← must (ops? body) "unexpected code"
-    require (l.construction im = some code) s!"constructors {repr (l.construction im)} are not {repr code}"
+    -- The calls say which functions trap in place of missing constructors.
+    let stub (r : Row) := List.lookup r ((l.running im.live).zip (code.filterMap Op.callee?))
+    require (l.construction im stub = some code) s!"constructors {repr (l.construction im stub)} are not {repr code}"
+    checkAll (fun r => match l.callee r.1 r.2, stub r with
+      | .ok (.trap t), some n => do
+        require (n < 2^32) "a number is too large"
+        checkTrap out n t
+      | _, _ => .ok ()) (l.running im.live)
   | "__stack_pointer" => do
     let top ← must im.stackTop "no stack"
     checkGlobal out n top true
@@ -362,7 +373,12 @@ theorem Link.checkMade_sound {l : Link} {out im n name}
     obtain ⟨_, ht, h⟩ := bind_ok.mp h
     obtain ⟨code, hc, h⟩ := bind_ok.mp h
     have ht : type = ⟨[], []⟩ := require_iff ht
-    exact ⟨body, code, ht ▸ must_ok hb, must_ok hc, require_iff h⟩
+    obtain ⟨_, made, h⟩ := bind_ok.mp h
+    refine ⟨body, code, _, ht ▸ must_ok hb, must_ok hc, fun r m t n callee found => ?_, require_iff made⟩
+    have h := checkAll_sound h r m
+    simp only [callee, found] at h
+    obtain ⟨_, few, h⟩ := bind_ok.mp h
+    exact ⟨require_iff few, checkTrap_sound h⟩
   · obtain ⟨top, ht, h⟩ := bind_ok.mp h
     obtain ⟨_, hg, h⟩ := bind_ok.mp h
     exact ⟨top, must_ok ht, checkGlobal_sound hg, require_iff h⟩

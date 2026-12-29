@@ -176,7 +176,10 @@ def Writer.function (w : Writer) (s : Source) : Result (FuncType × ByteArray) :
   | .thing (.made "__wasm_init_memory") =>
     return (⟨[], []⟩, ← w.initCode (← must w.flag "nothing to initialize"))
   | .thing (.made _) =>
-    return (⟨[], []⟩, codeOf (← must (l.construction w.image) "a constructor takes arguments"))
+    let stub (r : Row) := match l.callee r.1 r.2 with
+      | .ok (.trap t) => (w.traps.idxOf? t).map (w.firstTrap+·)
+      | _ => none
+    return (⟨[], []⟩, codeOf (← must (l.construction w.image stub) "a constructor takes arguments"))
   | .thing (.command t) =>
     let type ← must (l.typeOf t) "an exported function has no type"
     let constructs := !(l.running w.image.live).isEmpty

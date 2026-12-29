@@ -55,6 +55,11 @@ def unit(rnd, i):
     if rnd.random() < 0.3:
         return "cc", out + [f"inline __attribute__((noinline)) int same(int x) {{ return x + {i}; }}",
                             f'extern "C" void use_same_{i}(void) {{ print(same(1)); }}']
+    if rnd.random() < 0.4:
+        # Files keep one copy of `shared`, and only some list it as a constructor.
+        begins = rnd.choice(("constructor, ", ""))
+        return "cc", out + [f"inline __attribute__(({begins}noinline)) void shared() {{ print(500); }}",
+                            f'extern "C" void use_shared_{i}(void) {{ shared(); }}']
     return "c", out
 
 
@@ -86,7 +91,7 @@ def command(work, seed):
                           ["--no-stack-first"], ["--max-memory=1048576"], ["--wrap=f"]))
     options = [*options, *(["--allow-undefined"] if rnd.random() < 0.8 else []), *(["-u", rnd.choice(NAMES)] if rnd.random() < 0.3 else [])]
     # The command does not say which of these names loads its file first, and the checker tries the orders of at most five.
-    asked = rnd.sample([f"use_{n}_{i}" for n in (*NAMES, "value", "same") for i in range(6)], 8)
+    asked = rnd.sample([f"use_{n}_{i}" for n in (*NAMES, "value", "same", "shared") for i in range(6)], 8)
     return [*items, "--no-entry", "--export-dynamic", *options, *(f"--export-if-defined={name}" for name in asked)]
 
 

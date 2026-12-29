@@ -569,30 +569,39 @@ def Link.Contents (l : Link) (out : Module) (im : Image) (code : Bool) (f here :
 
 /-! ## Constructors and exports -/
 
+/-- Whether a file's list of constructors has this one. A local function goes with its discarded group: the file
+that keeps the group lists its own copy. Any other symbol is a name, and runs what the link chose for it. -/
+def Link.lists (l : Link) (r : Row) : Bool := l.defines r || (l.symbol? r).any (!Symbol.isLocal ·)
+
 /-- Constructors in the order that they run: by priority, then file by file.
 Each is a file and a symbol. -/
 def Link.constructors (l : Link) : List Row :=
   let all := l.listed.flatMap fun f =>
     ((l.files[f]?.map (·.inits)).getD []).filterMap fun (priority, s) =>
-      -- A constructor in a discarded group runs from the file that keeps it.
-      if l.defines (f, s) then some (priority, f, s) else none
+      if l.lists (f, s) then some (priority, f, s) else none
   (all.mergeSort fun a b => a.1 ≤ b.1).map (·.2)
 
 /-- The constructors that run, given the live files. -/
 def Link.running (l : Link) (live : List Nat) : List Row :=
   l.constructors.filter fun r => live.contains r.1
 
-/-- Call one constructor, dropping any results. -/
-def Link.construct (l : Link) (im : Image) (r : Row) : Option (List Op) :=
+/-- Call one constructor, dropping any results. `stub` numbers the functions that trap
+in place of missing weak constructors. -/
+def Link.construct (l : Link) (im : Image) (stub : Row → Option Nat) (r : Row) : Option (List Op) :=
   match l.callee r.1 r.2 with
   | .ok (.thing t _) => do
     let type ← l.typeOf t
     if type.params = [] then return .call (← im.at t) :: type.results.map fun _ => .drop else none
+  | .ok (.trap type) => if type.params = [] then return .call (← stub r) :: type.results.map fun _ => .drop else none
   | _ => none
 
 /-- Call the constructors of live files. -/
-def Link.construction (l : Link) (im : Image) : Option (List Op) :=
-  ((l.running im.live).mapM (l.construct im)).map (·.flatten)
+def Link.construction (l : Link) (im : Image) (stub : Row → Option Nat) : Option (List Op) :=
+  ((l.running im.live).mapM (l.construct im stub)).map (·.flatten)
+
+/-- `stub` numbers functions that only trap. -/
+def Link.Stubs (l : Link) (out : Module) (im : Image) (stub : Row → Option Nat) : Prop :=
+  ∀ r ∈ l.running im.live, ∀ t n, l.callee r.1 r.2 = .ok (.trap t) → stub r = some n → n < 2^32 ∧ Traps out n t
 
 /-- The destructors to run after a command, if libc has any. -/
 def Link.destructors (l : Link) : Option Thing :=
@@ -786,8 +795,8 @@ def Leads (out : Module) (n m : Nat) : Prop :=
 /-- A symbol of the linker's own holds what programs rely on. -/
 def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) : Prop :=
   match name with
-  | "__wasm_call_ctors" => ∃ body code, functionAt out n = some (⟨[], []⟩, body) ∧
-      ops? body = some code ∧ l.construction im = some code
+  | "__wasm_call_ctors" => ∃ body code stub, functionAt out n = some (⟨[], []⟩, body) ∧
+      ops? body = some code ∧ l.Stubs out im stub ∧ l.construction im stub = some code
   | "__stack_pointer" => ∃ top, im.stackTop = some top ∧ StartsAt out n top true ∧
       top%16 = 0 ∧ l.options.stackSize ≤ top ∧ top ≤ memorySize out
   | "__memory_base" => StartsAt out n 0 false

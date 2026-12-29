@@ -55,7 +55,7 @@ pub fn image(
     let init_memory_id = function_layout.init_memory_id();
     let Image {
         memory,
-        mut constructors,
+        constructors,
         dynamic_got,
         exports,
         features,
@@ -488,25 +488,20 @@ pub fn image(
     }
     // Linker functions precede native code; command wrappers follow it.
     // Build their small prefix before reserving the native body span.
-    // Constructors run in priority order, input order within one.
-    constructors.sort_by_key(|(priority, _)| *priority);
     let code_tail = (|| -> Result<(Vec<u8>, usize)> {
         let mut tail = Vec::new();
         if function_layout.ctors_id.is_some() {
-            let mut body = vec![0];
+            let mut calls = Vec::with_capacity(constructors.len());
             for &(_, r) in &constructors {
-                body.push(0x10);
                 // A side module calls a preemptible weak constructor through
                 // its import, like any other call, so the loader's winner runs.
                 let index = call_imports.get(&r).map(|&i| u64::from(i)).or_else(|| values.get(&r).copied());
                 let index = index
                     .with_context(|| format!("constructor {} has no function index", objects[r.0].symbols[r.1].name))?;
-                uint(&mut body, index.try_into()?);
-                // Like wasm-ld, drop whatever a constructor returns.
                 let ty = objects[r.0].type_info.function(function_type_index(objects, r)?)?;
-                body.extend(ty.results().iter().map(|_| 0x1a));
+                calls.push((index.try_into()?, ty.results().len()));
             }
-            body.push(0x0b);
+            let body = bald_wasm_linker_code::call_constructors(&calls);
             blob(&mut tail, &body);
         }
         if function_layout.tls_id.is_some() {

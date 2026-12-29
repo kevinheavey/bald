@@ -1719,6 +1719,7 @@ bald-wasm-index-sections = { path = "crates/bald-wasm-index-sections", version =
 bald-wasm-input-relocs = { path = "crates/bald-wasm-input-relocs", version = "14.0.0" }
 bald-wasm-inputs = { path = "crates/bald-wasm-inputs", version = "5.0.0" }
 bald-wasm-instructions = { path = "crates/bald-wasm-instructions", version = "9.0.0" }
+bald-wasm-linker-code = { path = "crates/bald-wasm-linker-code", version = "1.0.0" }
 bald-wasm-load = { path = "crates/bald-wasm-load", version = "3.0.0" }
 bald-wasm-load-order = { path = "crates/bald-wasm-load-order", version = "7.0.0" }
 bald-wasm-replace-debug = { path = "crates/bald-wasm-replace-debug", version = "1.0.0" }

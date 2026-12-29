@@ -426,8 +426,11 @@ pub fn emit(
     let mut ctors = vec![];
     for &(oi, object) in live {
         for &(priority, si) in &object.constructors {
-            if !object.discarded(&object.symbols[si]) {
-                ctors.push((priority, symbol_ids[&resolve((oi, si))]));
+            // A global constructor in a discarded COMDAT is the kept copy, also
+            // if only the discarded one is listed. A local one has no other copy.
+            let r = resolve((oi, si));
+            if !objects[r.0].discarded(&objects[r.0].symbols[r.1]) {
+                ctors.push((priority, symbol_ids[&r]));
             }
         }
     }

@@ -149,6 +149,9 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - When two files define the same weak constructor and one of them is a loaded archive member with nothing live
   in it, wasm-ld runs the constructor twice: it checks whether the function is live, and the other file's copy
   makes it so. Bald runs it once, as neither linker runs that member's other constructors.
+- An `inline` function can be a constructor in one file and an ordinary function in another. The file that keeps the COMDAT group may be the one that
+  does not list it. A list of constructors names functions, so each entry runs what the link chose for the name, also if its own copy was discarded, and
+  two entries run it twice (`Link.lists`). Only a local function goes with its group. A missing weak constructor traps.
 - One strong reference to a missing name makes all its weak references strong. They
   then get the import too, instead of null. `Link.wanted` holds the strong one.
 - A stub library, which is text that starts with `#STUB`, lists functions that the host

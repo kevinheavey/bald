@@ -92,3 +92,12 @@ PatchImport	wasm-patch	src/lib.rs	matches!(kind, 7 | 13 | 20)	matches!(kind, 1 |
 PatchStore	wasm-patch	src/lib.rs	let value = if matches!(r.kind, 8 | 9 | 22) {	let value = if matches!(r.kind, 8 | 9 | 21 | 22) {	some (some [1, 131, 128, 128, 128, 0, 1, 134, 128, 128, 128, 0, 1, 137, 128, 128, 128, 0, 1, 132, 128, 128, 128, 0, 1, 128, 128, 128, 128, 0, 1])	some none	WasmPatchLoop	fields_ok
 PatchBody	wasm-patch	src/lib.rs	self.chunk, None, code_offsets	self.chunk, Some(0), code_offsets	some none	some (some [1, 1, 1, 1, 1, 1, 1, 1, 252, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])	WasmPatchContents	body_ok
 PatchData	wasm-patch	src/lib.rs	chunk, Some(di), code_offsets	chunk, None, code_offsets	some (some [252, 3, 0, 0, 5, 0, 0, 0, 252, 255, 255, 255, 7])	some none	WasmPatchContents	data_ok
+NoLocals	wasm-linker-code	src/lib.rs	vec![0]	vec![1]	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [1, 16, 3, 26, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+FirstCalled	wasm-linker-code	src/lib.rs	in calls {	in &calls[1..] {	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+CallOpcode	wasm-linker-code	src/lib.rs	body.push(0x10);	body.push(0x12);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 18, 3, 26, 26, 18, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+EachDropped	wasm-linker-code	src/lib.rs	0..results	1..results	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 3, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+EndOfBody	wasm-linker-code	src/lib.rs	body.push(0x0b);	body.push(0x0f);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 3, 26, 26, 16, 200, 1, 15]	WasmLinkerBodies	call_constructors_reads
+ByPriority	wasm-linker-code	src/lib.rs	|&(priority, _)| priority);	|&(priority, _)| !priority);	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(9, 1, 0), (9, 2, 2), (5, 2, 3)]	WasmLinkerOrder	constructors_ordered
+EachListed	wasm-linker-code	src/lib.rs	in listed {	in &listed[1..] {	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 2, 3)]	WasmLinkerOrder	constructors_ordered
+OwnPriority	wasm-linker-code	src/lib.rs	found.push((priority, function));	found.push((priority ^ 1, function));	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(4, 2, 3), (8, 1, 0), (8, 2, 2)]	WasmLinkerOrder	constructors_ordered
+OwnFile	wasm-linker-code	src/lib.rs	runs((file, symbol))?	runs((symbol, file))?	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 3, 2), (9, 2, 2)]	WasmLinkerOrder	constructors_ordered

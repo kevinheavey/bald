@@ -7277,6 +7277,7 @@ dependencies = [
  "bald-par",
  "bald-wasm-gc-types",
  "bald-wasm-instructions",
+ "bald-wasm-linker-code",
  "bald-wasm-object",
  "bald-wasm-reachability",
  "bald-wasm-resolution",
@@ -7322,6 +7323,7 @@ dependencies = [
  "bald-wasm-import-witness",
  "bald-wasm-incr-snapshot",
  "bald-wasm-incr-state",
+ "bald-wasm-linker-code",
  "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-output",
@@ -7649,6 +7651,13 @@ dependencies = [
  "bald-wasm-load-order-types",
  "bald-wasm-lto",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-linker-code"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-binary",
 ]
 
 [[package]]

@@ -294,7 +294,7 @@ theorem Stands.func {l : Link} {im out c t n T} (h : Stands l im out) (a : im.at
   case made name =>
     have p := h.placed _ _ a trivial
     rcases made name rfl with rfl | rfl
-    · obtain ⟨_, _, at_, _⟩ := p
+    · obtain ⟨_, _, _, at_, _⟩ := p
       cases ht
       exact ⟨(functionAt_type at_).1, (functionAt_type (c := c) at_).2.1⟩
     · obtain ⟨e, set, _⟩ := p

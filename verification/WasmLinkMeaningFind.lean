@@ -125,7 +125,7 @@ def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray)
     let ends := t :: l.destructors.toList
     if calls.length > ends.length then (.made "__wasm_call_ctors" :: ends).zip calls else ends.zip calls
   | .made "__wasm_call_ctors" =>
-    ((l.running im.live).filterMap l.constructor?).zip calls
+    ((l.running im.live).zip calls).filterMap fun (r, n) => (l.constructor? r).map (·, n)
   | .made name =>
     if name.startsWith "__start_" then
       let section_ := (name.drop 8).toString

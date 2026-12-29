@@ -2365,6 +2365,11 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   and items. A segment of nullable functions that lists only functions is
   written with bare indices, so its type becomes the one that is never null.
 
+- [WasmLinkerOrder](../verification/aeneas/WasmLinkerOrder.lean): Bald runs the constructors that `Link.running` lists, by priority and
+  then in the order of the files. The theorem takes any iterator of files and any closure that says what a symbol stands for.
+- [WasmLinkerBodies](../verification/aeneas/WasmLinkerBodies.lean): the body of `__wasm_call_ctors` reads back (`ops?`) as one call of each
+  constructor and a `drop` for each result. `ops_calls` in [WasmLinkWritten](../verification/WasmLinkWritten.lean) does the same for any such list of calls.
+
 The reference has only function types. Recursion groups, structs and
 arrays have no theorem. The reader of type sections (`InputTypes::read`) does not
 translate: Aeneas rejects closures over a generic `Reader`. The theorems start

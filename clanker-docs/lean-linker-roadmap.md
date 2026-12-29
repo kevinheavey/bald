@@ -3483,7 +3483,7 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Filling in fields is proved. Next, where `image_code::emit` and `emit_data` put bodies and segments | Large |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that `bald_wasm_image_sections` chooses. The writers are proved | Medium |
-| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors` and wrapped commands | Medium |
+| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors` is proved up to its records. Wrapped commands are next | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
 A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
@@ -3535,7 +3535,7 @@ the others leave open (`Tidy`, and `Agrees` for kept functions). This remains to
 | Part | With |
 | --- | --- |
 | Files agree on the types of the globals and tables that a kept function uses, and on the width of memory (`Agrees`). Bald refuses other files | Selection, stream 131 |
-| Types, imports, tables, memories, tags, globals, exports, elements and data are well formed. Constant expressions have the right type. Names are UTF-8, and exported ones differ | Sections, proposed to [stream 136](#stream-136-webassembly-sections) |
+| Types, imports, tables, memories, tags, globals, exports, elements and data are well formed. Constant expressions have the right type. Names are UTF-8, and exported ones differ | [Stream 136](#stream-136-webassembly-sections) |
 | The start function, the relocator, `__wasm_init_memory` and `__wasm_init_tls` are well typed, and names of custom sections are UTF-8 | [Stream 140](#stream-140-webassembly-startup-and-custom-sections) |
 
 The typing of code that comes from files is settled for every linker.
@@ -3613,8 +3613,20 @@ the symbol table and the relocations, since all other stages use them.
 
 Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#stages).
 
-**Next:** `__wasm_call_ctors`: all constructors once and in order. Then wrapped commands, the start function, thread-locals and the linker's own names,
-and last the custom sections of the inputs.
+**Proved about Bald's Rust,** in [bald-wasm-linker-code](../crates/bald-wasm-linker-code/src/lib.rs):
+
+- `constructors` gives the constructors that `Link.running` asks for, each once and in order (`constructors_running`). It assumes that the caller passes the live files in the
+  order of the link, and that its closure finds a function for exactly the symbols that `Link.lists` counts.
+- The bytes of `call_constructors` are what `Link.Made` asks of `__wasm_call_ctors` (`call_constructors_made`), if each call has the number and results of
+  the constructor in its place.
+
+**Next:**
+
+1. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` turns the constructors into calls with their numbers.
+2. Wrapped commands: `wrapper_body` is [proved](../verification/aeneas/WireWrapper.lean) on its own. Connect it with `Link.IsCommand`.
+3. The start function, `__wasm_init_memory` and `__wasm_init_tls` (`bald_wasm_runtime`), with their types, which `Tidy` asks for.
+4. The linker's own names.
+5. The custom sections of the inputs, and that their names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

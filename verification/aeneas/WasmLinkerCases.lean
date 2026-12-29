@@ -1,0 +1,40 @@
+import WasmLinkerCode
+
+/-! One observation for each way in which the calls of constructors could go wrong. -/
+open Aeneas Aeneas.Std Result bald_wasm_linker_code
+namespace WasmLinkerCases
+
+/-- Function 3 has two results, function 200 none. -/
+def calls : Slice (Std.U32 × Std.Usize) := (Array.make 2#usize [(3#u32,2#usize),(200#u32,0#usize)]).to_slice
+
+def written : Option (List Nat) :=
+  match (call_constructors calls).match with
+  | .ok out => some (out.val.map (·.val))
+  | _ => none
+
+def NoLocals := written
+def FirstCalled := written
+def CallOpcode := written
+def EachDropped := written
+def EndOfBody := written
+
+/-- File 1 lists symbols 0 and 1, and file 2 symbols 2 and 3. Symbol 1 has no function. -/
+def files : Slice (Std.Usize × Slice (Std.U32 × Std.Usize)) := (Array.make 2#usize [
+  (1#usize,(Array.make 2#usize [(9#u32,0#usize),(5#u32,1#usize)]).to_slice),
+  (2#usize,(Array.make 2#usize [(9#u32,2#usize),(5#u32,3#usize)]).to_slice)]).to_slice
+
+def answer (r : Std.Usize × Std.Usize) : Result (core.result.Result (Option (Std.Usize × Std.Usize)) Unit) :=
+  ok (.Ok (if r.2 = 1#usize then none else some r))
+
+def found : Option (List (Nat × Nat × Nat)) :=
+  match (constructors (core.iter.traits.iterator.IteratorSliceIter _)
+      ⟨⟨⟨fun _ => answer⟩,fun _ r => do let a ← answer r; ok (a,())⟩,fun _ => answer⟩ ⟨files,0⟩ ()).match with
+  | .ok (.Ok out) => some (out.val.map fun c => (c.1.val,c.2.1.val,c.2.2.val))
+  | _ => none
+
+def ByPriority := found
+def EachListed := found
+def OwnPriority := found
+def OwnFile := found
+
+end WasmLinkerCases

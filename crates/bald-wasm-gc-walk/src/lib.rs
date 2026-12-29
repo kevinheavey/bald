@@ -514,35 +514,28 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             .resolution_cache
             .resolve(r, || bald_wasm_resolution::link::resolve(&selection.objects, &selection.defs, r))
     };
-    // Constructors run in input order within a priority, as in wasm-ld.
-    let mut constructors = Vec::new();
-    for (i, o) in selection.objects.iter().enumerate().filter(|(i, _)| selection.active[*i]) {
-        if opts.module.gc.enabled() && o.lazy && !promoted[i] {
-            continue;
-        }
-        for &(priority, si) in &o.constructors {
-            let symbol = &o.symbols[si];
-            let r = match o.discarded(symbol) {
-                true if symbol.local() => continue,
-                true => match selection.defs.get(symbol.name) {
-                    Some(&kept) => kept,
-                    None => continue,
-                },
-                false => resolve((i, si)),
-            };
-            // wasm-ld drops a constructor's results but cannot pass arguments.
-            ensure!(
-                selection.objects[r.0]
-                    .type_info
-                    .function(function_type_index(&selection.objects, r)?)?
-                    .params()
-                    .is_empty(),
-                "constructor functions cannot take arguments: {}",
-                selection.objects[r.0].symbols[r.1].name
-            );
-            constructors.push((priority, r));
-        }
-    }
+    let files = (selection.objects.iter().enumerate())
+        .filter(|&(i, o)| selection.active[i] && !(opts.module.gc.enabled() && o.lazy && !promoted[i]))
+        .map(|(i, o)| (i, &o.constructors[..]));
+    let constructors = bald_wasm_linker_code::constructors(files, |(i, si)| {
+        let o = &selection.objects[i];
+        let symbol = &o.symbols[si];
+        let r = match o.discarded(symbol) {
+            true if symbol.local() => return Ok(None),
+            true => match selection.defs.get(symbol.name) {
+                Some(&kept) => kept,
+                None => return Ok(None),
+            },
+            false => resolve((i, si)),
+        };
+        // wasm-ld drops a constructor's results but cannot pass arguments.
+        ensure!(
+            selection.objects[r.0].type_info.function(function_type_index(&selection.objects, r)?)?.params().is_empty(),
+            "constructor functions cannot take arguments: {}",
+            selection.objects[r.0].symbols[r.1].name
+        );
+        Ok(Some(r))
+    })?;
     if opts.shared() {
         // Live public weak definitions must remain available to the loader,
         // including when symbolic binding removes their GOT imports.
