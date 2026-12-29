@@ -122,19 +122,16 @@ theorem coded (r : Slice Std.U8) (b : Bytes × Std.U32) (m : b ∈ bases) (keep 
     · exact .inl rfl
     · exact .inr rfl
 
-private theorem flagged (c : Std.U32) (f : Std.U64) :
-    (do
-      let a ← if (f &&& 2#u64 != 0#u64) = true then ok 2147483648#u32 else ok 0#u32
-      let t ← if (f &&& 1024#u64 != 0#u64) = true then ok 1073741824#u32 else ok 0#u32
-      ok (c ||| a ||| t)) = (ok (word c f) : Result Std.U32) := by
-  unfold word
-  by_cases x : f &&& 2#u64 = 0#u64 <;> by_cases y : f &&& 1024#u64 = 0#u64 <;>
-    simp only [x,y,bne_self_eq_false,bne_iff_ne,ne_eq,not_true_eq_false,not_false_eq_true,Bool.false_eq_true,ite_true,ite_false,bind_ok,bind_tc_ok]
-
 private theorem differs (a b : Slice Std.U8) :
     core.cmp.impls.PartialEqShared.ne (Slice.Insts.CoreCmpPartialEqSlice core.cmp.PartialEqU8) a b = ok (!decide (a.val = b.val)) := by
   simp only [core.cmp.impls.PartialEqShared.ne,Slice.Insts.CoreCmpPartialEqSlice,core.cmp.PartialEq.ne.default,slices,bind_ok,bind_tc_ok]
   cases decide (a.val = b.val) <;> rfl
+
+private theorem branch {c : Prop} [Decidable c] {a b : Result Std.U32} {p : Std.U32 → Prop}
+    (yes : c → ∃ w, a = ok w ∧ p w) (no : ¬c → ∃ w, b = ok w ∧ p w) : ∃ w, (if c then a else b) = ok w ∧ p w := by
+  by_cases h : c
+  · rw [ite_eq_left h]; exact yes h
+  · rw [ite_eq_right h]; exact no h
 
 theorem general (shdr : bald_elf_abi.Shdr) (s : Slice Std.U8) (machine : Std.U16) (obj : Str) (keep : Bool)
     (b : Bytes × Std.U32) (m : b ∈ bases) (tail : Option Bytes) (h : s.val = spell b.1 tail) :
@@ -152,7 +149,6 @@ theorem general (shdr : bald_elf_abi.Shdr) (s : Slice Std.U8) (machine : Std.U16
     rcases cs with rfl | rfl
     · exact n1 (Option.some.inj q)
     · exact n2 (Option.some.inj q)
-  have zero : ∀ p : Std.U32 → Prop, ∃ w, (ok 0#u32 : Result Std.U32) = ok w ∧ (w = 0#u32 ∨ p w) := fun _ => ⟨_,rfl,.inl rfl⟩
   have debug : (Array.make 7#usize [46#u8,122#u8,100#u8,101#u8,98#u8,117#u8,103#u8]).to_slice.val.isPrefixOf s.val = false := low _ ⟨122#u8,rfl,by decide,by decide⟩ (by decide)
   have gnu : (Array.make 5#usize [46#u8,103#u8,110#u8,117#u8,46#u8]).to_slice.val.isPrefixOf s.val = false := low _ ⟨103#u8,rfl,by decide,by decide⟩ (by decide)
   have frame : ¬ s.val = (Array.make 9#usize [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8]).val := by
@@ -164,48 +160,15 @@ theorem general (shdr : bald_elf_abi.Shdr) (s : Slice Std.U8) (machine : Std.U16
   unfold general_hint
   simp only [shf_merge,shf_link,shf_compressed,shf_alloc,shf_tls,alloc_bit,tls_bit,lift,bind_ok,bind_tc_ok,byte,one,o.second,options,
     Option.some.injEq,c1,decide_false,Bool.false_eq_true,ite_false,starts,debug,gnu,arrays,frame,run,krun]
-  split
-  · exact zero _
-  · have last : ∃ w, (match k with
-        | none => ok 0#u32
-        | some place => do
-          let a ← if (shdr.sh_flags &&& 2#u64 != 0#u64) = true then ok 2147483648#u32 else ok 0#u32
-          let t ← if (shdr.sh_flags &&& 1024#u64 != 0#u64) = true then ok 1073741824#u32 else ok 0#u32
-          ok (place ||| a ||| t)) = ok w ∧ (w = 0#u32 ∨ (output b.1 keep tail = b.1 ∧ w = word b.2 shdr.sh_flags)) := by
-      rcases kval with rfl | ⟨e,rfl⟩
-      · exact zero _
-      · exact ⟨_,flagged _ _,.inr ⟨e,rfl⟩⟩
-    have whole : ∀ q : Bool, ∃ w, (if q = true then ok 0#u32 else if (shdr.sh_flags &&& 2#u64 != 0#u64) = true then
-          (match k with
-            | none => ok 0#u32
-            | some place => do
-              let a ← if (shdr.sh_flags &&& 2#u64 != 0#u64) = true then ok 2147483648#u32 else ok 0#u32
-              let t ← if (shdr.sh_flags &&& 1024#u64 != 0#u64) = true then ok 1073741824#u32 else ok 0#u32
-              ok (place ||| a ||| t))
-        else do
-          let d ← core.cmp.impls.PartialEqShared.ne (Slice.Insts.CoreCmpPartialEqSlice core.cmp.PartialEqU8) r s
-          if d = true then ok 0#u32 else
-            (match k with
-            | none => ok 0#u32
-            | some place => do
-              let a ← if (shdr.sh_flags &&& 2#u64 != 0#u64) = true then ok 2147483648#u32 else ok 0#u32
-              let t ← if (shdr.sh_flags &&& 1024#u64 != 0#u64) = true then ok 1073741824#u32 else ok 0#u32
-              ok (place ||| a ||| t))) = ok w ∧ (w = 0#u32 ∨ (output b.1 keep tail = b.1 ∧ w = word b.2 shdr.sh_flags)) := by
-      intro q
-      rw [differs]
-      split
-      · exact zero _
-      · cases z : (shdr.sh_flags &&& 2#u64 != 0#u64) with
-        | true => simp only [z,ite_true] at last ⊢; exact last
-        | false =>
-          simp only [z,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false] at last ⊢
-          split
-          · exact zero _
-          · exact last
-    split
-    · simp only [bind_ok,bind_tc_ok,ite_true]; exact whole _
-    · simp only [bind_ok,bind_tc_ok,ite_true]; exact whole _
-    · simp only [bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]; exact zero _
+  -- Whatever else the function asks, each path ends without a hint or with this one.
+  clear debug gnu frame low run krun o cs c1 one h val m
+  rcases kval with rfl | ⟨e,rfl⟩ <;>
+    repeat' first
+      | with_reducible exact ⟨_,rfl,.inl rfl⟩
+      | with_reducible refine branch (fun _ => ?_) (fun _ => ?_)
+      | simp only [bind_ok,bind_tc_ok,ite_true,ite_false,Bool.false_eq_true,differs]
+      | with_reducible exact ⟨_,rfl,.inr ⟨e,by simp_all [word]⟩⟩
+      | split
 
 private theorem call (s p : Slice Std.U8) :
     plain_hint.closure.Insts.CoreOpsFunctionFnTupleShared3SliceU8Bool.call s p = ok (under p.val s.val) := by
