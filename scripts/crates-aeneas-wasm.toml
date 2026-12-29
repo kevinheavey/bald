@@ -297,6 +297,88 @@ fun lengths value => do
     ok (sizes.map fun n => List.replicate n.val value)"""
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
 
+# Numbers that are places in a list, and the order of a loader's globals.
+[wasm-import-names]
+roots = ["crate::got_order::reorder"]
+include = ["bald_wasm_values::numbers::arrange", "bald_wasm_got_module::_::of", "bald_wasm_got_module::GotModule", "bald_wasm_object::object::Import", "bald_wasm_object::object::_::clone"]
+labels = true
+cases = "WasmPlacesCases"
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places_ok", "moved_ok", "arrange_ok", "add_ok", "reorder_ok"] }
+
+# Table entries, and the numbers of the module's own globals and tags.
+[wasm-values]
+roots = ["crate::values::TableIndices::new", "crate::values::_::get", "crate::values::_::numbered", "crate::numbers::intern"]
+include = []
+labels = true
+cases = "WasmSlotCases"
+modules = { Straight = [], OverflowMode = [], PartialLoop = [], WasmCut = [], WasmIntern = ["intern_ok"], WasmSlots = ["slots_ok", "numbered_ok"] }
+
+[wasm-values.models]
+# A hash table is the list of its insertions, latest first. Hashing never runs.
+"U64.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.with_capacity" = "fun _ => ok []"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
+# An entry is where a key is, or the key and the other entries.
+"hashbrown_1.map.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
+# The key, the other entries, and the value once there is one.
+"hashbrown_1.map.VacantEntry" = "K × List (K × V) × Option V"
+"hashbrown_1.map.HashMap.entry" = """
+fun m k => do
+    let found ← split k [] m
+    match found with
+    | some e => ok (.Occupied e, back)
+    | none => ok (.Vacant (k, m, none), back)
+where
+  back : hashbrown_1.map.Entry K V S A → List (K × V)
+  | .Occupied (l, x, r) => l ++ x :: r
+  | .Vacant (k, m, some v) => (k, v) :: m
+  | .Vacant (_, m, none) => m
+  split (k : K) (before : List (K × V)) : List (K × V) → Result (Option (List (K × V) × (K × V) × List (K × V)))
+  | [] => ok none
+  | x :: rest => do
+    let same ← corecmpEqInst.partialEqInst.eq k x.1
+    if same then ok (some (before, x, rest)) else split k (before ++ [x]) rest"""
+"hashbrown_1.map.OccupiedEntry.get" = "fun (_, x, _) => ok x.2"
+"hashbrown_1.map.VacantEntry.insert" = "fun (k, m, _) v => ok (v, fun v => (k, m, some v))"
+# DenseHistory proves that a dense range is a table with bounds, in check-dense-aeneas.sh.
+"bald_ragged_table.dense.DenseRange" = "U64 × U64 × List (U64 × T)"
+"bald_ragged_table.dense.DenseRange.with_bounds" = "fun first last most => ok (if first.val ≤ last.val ∧ last.val-first.val+1 ≤ most.val then some (first, last, []) else none)"
+"bald_ragged_table.dense.DenseRange.insert" = "fun t k x => if t.1.val ≤ k.val ∧ k.val ≤ t.2.1.val then ok ((t.2.2.find? (·.1 = k)).map Prod.snd, (t.1, t.2.1, (k, x) :: t.2.2)) else fail .panic"
+"bald_ragged_table.dense.DenseRange.get" = "fun t k => ok ((t.2.2.find? (·.1 = k)).map Prod.snd)"
+# The catalog entry ragged-table is about the table itself.
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+"bald_ragged_table.RaggedTable.from_fn" = """
+fun lengths f => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause0_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause0_IntoIterInst.iteratorInst it []
+    let (rows, _, _) ← sizes.foldlM (init := (([] : List (List T)), 0#usize, f)) fun (rows, r, f) n => do
+      let (row, _, f) ← (List.range n.val).foldlM (init := (([] : List T), 0#usize, f)) fun (row, c, f) _ => do
+        let (x, f) ← coreopsfunctionFnMutT2PairUsizeUsizeTInst.call_mut f (r, c)
+        let c ← c + 1#usize
+        ok (row ++ [x], c, f)
+      let r ← r + 1#usize
+      ok (rows ++ [row], r, f)
+    ok rows"""
+"bald_ragged_table.RaggedTable.get" = "fun t i => ok ((t[i.val]?).bind fun r => if h : r.length ≤ Usize.max then some (Slice.from r h) else none)"
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h) else fail .panic | none => fail .panic"
+
 # Addresses of data segments and of merged strings.
 [wasm-memory-layout]
 roots = ["crate::place::segments"]

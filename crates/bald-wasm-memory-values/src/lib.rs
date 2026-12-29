@@ -125,15 +125,15 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
             resolved.values.insert(*r, v);
         }
     }
-    let global_ids = IndexedValues::from_entries(
+    let global_ids = IndexedValues::numbered(
         objects.iter().map(|o| o.defined_globals.len()),
-        memory.live_globals.iter().enumerate().map(|(index, &r)| {
-            (r, resolved.global_imports.len() as u32 + resolved.synthetic_globals.len() as u32 + index as u32)
-        }),
+        memory.live_globals.iter().copied(),
+        resolved.global_imports.len() as u32 + resolved.synthetic_globals.len() as u32,
     );
-    let tag_ids = IndexedValues::from_entries(
+    let tag_ids = IndexedValues::numbered(
         objects.iter().map(|o| o.tags.len()),
-        resolved.live_tags.iter().enumerate().map(|(i, &r)| (r, resolved.tag_imports.len() as u32 + i as u32)),
+        resolved.live_tags.iter().copied(),
+        resolved.tag_imports.len() as u32,
     );
     for (kind, ids, live) in
         [(2, &global_ids, !memory.live_globals.is_empty()), (4, &tag_ids, !resolved.live_tags.is_empty())]
