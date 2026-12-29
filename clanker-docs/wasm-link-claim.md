@@ -146,11 +146,25 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
 | Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Order of segments](../verification/aeneas/StableOrder.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
-| Code, Data | `bald_wasm_patch::Patcher`, `bald_wasm_emit::emit::append` | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
+| Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies, and `bald_wasm_segments::segments` places data | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers), not the choice of rows |
 | Startup | `bald_wasm_runtime`, `bald_wasm_image` | [The code of wrapped commands](../verification/aeneas/WireWrapper.lean) |
 | Custom sections | `bald_wasm_customs`, `bald_wasm_finish::finish::finish` | |
 | Encoding | `bald_wasm_finish::finish::finish`, `bald_wasm_room::reserve` | [Section frames](../verification/aeneas/WasmBytes.lean). [Room for edits](../verification/aeneas/RoomReserve.lean) keeps the module and `Located` |
+
+**Fields of code and data.** [WasmLinkRecords](../verification/WasmLinkRecords.lean) cuts these two stages again, so that the numbers and their use can be proved apart:
+
+- `Records` has the tables that `Patcher` reads, in plain Lean types: who a symbol resolves to, and its index, address, table entry or GOT global.
+- `Records.field` is the number that `Patcher::value` makes of them for one relocation, or nothing if Bald refuses the link.
+- `Records.Fits` says what each table has to mean for a `Link` and an `Image`. That is for selection and numbers to prove. Each condition is about
+  one table and mentions no relocation type. They are only about what fields of kept things use, since Bald's tables have no numbers for the rest.
+  With a dump of the patcher's tables (not in the repository), all conditions held on 2026-12-29 for 654 links that `wasm_link_claim.py`,
+  `wasm_link_basic.py`, `wasm_link_exceptions.py`, `wasm_link_shared.py` and `wasm_link_meaning.py` make: static, shared and movable, with
+  threads and 64-bit memory. The first version of `Fits` failed this test, as it also asked about unused symbols.
+- `value_ok` in [WasmPatchValue](../verification/aeneas/WasmPatchValue.lean) proves that `Patcher::value` returns `Records.field` for every relocation, or an
+  error where that is nothing. `body_ok` and `data_ok` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean) prove that `in_place` and
+  `patch_data` make the contents that the claim wants, if the tables fit.
+- `Records.Fits.contents` proves the rest: if the tables fit, a body or segment with these numbers written over its fields has the contents that `Code` and `Data` want.
 
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 
@@ -158,8 +172,8 @@ Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 - **Translates after a rewrite,** which also saved 6 to 12% of its instructions: `load_order::order`. Aeneas reports an internal error for a loop that calls a `&mut self`
   method without a result, if the structure holds borrows. It accepts the same loop if the method returns a value. Code after a branch is copied into each arm,
   so a long method is easier to prove as several short ones.
-- **Don't translate:** `select_comdats` ("Unreachable"), `select_definitions` (needs the body of `Lto`), `segments::layout` ("Can't find abstraction") and
-  `patch_data` (internal error).
+  `Patcher::value` and `patch_data` needed [smaller functions](aeneas.md#rust-that-aeneas-rejects), and links got faster.
+- **Don't translate:** `select_comdats` ("Unreachable"), `select_definitions` (needs the body of `Lto`) and `segments::layout` ("Can't find abstraction").
 - **Not known:** the entry points of the other steps. Their crates take minutes and gigabytes to extract, so start with the functions inside.
 
 ### The order of the files

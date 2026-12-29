@@ -1953,6 +1953,11 @@ loops, but not `dyn` or parallel iterators.
 - **`map_or`, `is_some_and`, `is_none_or`, `unwrap_or_else`, `or_else`, `ok_or_else`, `filter` or `map_err` with a closure that changes a captured variable:** include the function,
   for example `core::option::_::map_or` or `core::result::_::map_err`. Then its own Rust body is translated instead of our model, which can't return the changed variable.
 - **`Vec::new` as a value,** as in `resize_with(n, Vec::new)`: write `|| Vec::new()`. The code is the same.
+- **A function that looks up borrowed rows in several branches one after the other** ("Nested borrows are not supported yet"), such as a long `match` over the
+  kind of a relocation. Move each step into a small function that returns a number or a `bool`. Then no branch keeps a borrow (`bald-wasm-patch`).
+- **`let done = a && b; if done { return .. }`** instead of `if a && b { return .. }` in such a function: the translation then has the rest of it once, not
+  once for each condition.
+- **Private types named `Slice`, `Vec` or `Result`** clash with the library's in the generated Lean. Rename them.
 - **`extend` of a vector of mutable borrows,** as in `v.extend(a.chunks_mut(2))`: write `for r in a.chunks_mut(2) { v.push(r) }`.
 
 **Before the pin moves,** translate the catalog, `--reference` and `--control` with the old and the new fork. `scripts/compare-aeneas.sh` makes a
@@ -2325,6 +2330,11 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   [WasmOffsetPatch](../verification/aeneas/WasmOffsetPatch.lean): incremental links patch
   function offsets in data as the reference writes them.
   [What is left out](link-wasm-reloc.md#what-is-proved-about-bald) and why.
+- [WasmPatchValue](../verification/aeneas/WasmPatchValue.lean),
+  [WasmPatchLoop](../verification/aeneas/WasmPatchLoop.lean) and
+  [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean): the number that Bald
+  looks up for each field of code and data, and the bytes of a whole body or segment,
+  as [the claim about links](wasm-link-claim.md#balds-functions) wants them.
 - [WasmLocations](../verification/aeneas/WasmLocations.lean): where each function's body went. The
   compact table, in which zero means that there is none, and the general one act as the same
   map from object and index to a start and its removed bytes. This holds for `insert`, `get`,

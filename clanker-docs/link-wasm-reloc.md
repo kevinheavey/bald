@@ -109,12 +109,15 @@ compare it with `rule` for all 28 types.
   the bytes that `fillFields` writes with short numbers.
 - `value_ok`: the function offsets that an incremental link patches in data have the
   range and bytes of FUNCTION_OFFSET_I32 and FUNCTION_OFFSET_I64.
+- `value_ok`, `body_ok` and `data_ok` of `bald-wasm-patch`: the number of every other field comes from the right table, and a whole body or segment is
+  filled in as [the claim about links](wasm-link-claim.md#balds-functions) asks.
 
 These parts have no proof yet:
 
 | Function | Reason |
 | --- | --- |
-| `Patcher::patch_data`, `Patcher::apply`, `Patcher::tls_relative_debug` (`bald-wasm-patch`) | The Aeneas fork stops at a `TryFrom` between integer types that it has no model of ("Unimplemented"), and has none of the hash maps for symbols and slots. The bytes come from the proved `address`, `slot` and `store` |
+| `Patcher::offset`, `custom_fields` and `tls_relative_debug` (`bald-wasm-patch`) | Function and section offsets, and debug information. The claim about whole links leaves them out, or asks nothing of them. The bytes come from the proved `address`, `slot` and `store` |
+| `rewrite_code` (`bald-wasm-segments`) | Bodies with `memory.init` and the like, whose indices of segments may change their length |
 | `Patcher::patch` (`bald-wasm-partial-patch`, for `-r`) | Hash maps. The bytes come from the proved `write` |
 | `parse_relocations`, `decode_relocations` (`bald-wasm-input-relocs`) | Aeneas cannot join the contexts of the loop that resets chunk ranges through chained iterators ("Could not match the contexts"). They read input and write nothing |
 | `rewrite` before its writing loop (`bald-wasm-compress`) | The Aeneas fork gives `sort_by_key` no behavior. The proof takes the edits in order, as `read_leb` finds them |

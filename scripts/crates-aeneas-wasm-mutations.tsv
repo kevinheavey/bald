@@ -84,3 +84,11 @@ ReplayProvided	wasm-load-order	src/load_order.rs	if !matches!(self, Self::Define
 ReplayClaimed	wasm-load-order	src/load_order.rs	claim != u32::MAX && claim != file as u32	claim != u32::MAX && claim == file as u32	some false	some true	WasmReplay	order_exact
 ReplayClaims	wasm-load-order	src/load_order.rs	self.claims = self.claims.min(self.stack.len());	self.claims = self.claims.max(self.stack.len());	some 1	some 2	WasmReplay	order_exact
 ReplayWeak	wasm-load-order	src/load_order.rs	Name::Provided if weak => {	Name::Provided if !weak => {	some false	some true	WasmReplay	order_exact
+PatchBase	wasm-patch	src/lib.rs	+ i128::from(r.addend) - self.base(	+ i128::from(r.addend) + self.base(	some (some 6)	some (some 2086)	WasmPatchSteps	address_ok
+PatchStub	wasm-patch	src/lib.rs	let slot = if self.is_stub(value) {	let slot = if debug && self.is_stub(value) {	some (some 0)	some none	WasmPatchSteps	slot_ok
+PatchCall	wasm-patch	src/lib.rs	if matches!(r.kind, 0 | 26) {	if matches!(r.kind, 0) {	some (some 0)	some none	WasmPatchValue	value_ok
+PatchGlobal	wasm-patch	src/lib.rs	7 | 13 => Ok(self.got	7 => Ok(self.got	some (some 2)	some (some 1028)	WasmPatchValue	value_ok
+PatchImport	wasm-patch	src/lib.rs	matches!(kind, 7 | 13 | 20)	matches!(kind, 1 | 7 | 13 | 20)	some none	some (some 6)	WasmPatchSteps	reachable_ok
+PatchStore	wasm-patch	src/lib.rs	let value = if matches!(r.kind, 8 | 9 | 22) {	let value = if matches!(r.kind, 8 | 9 | 21 | 22) {	some (some [1, 131, 128, 128, 128, 0, 1, 134, 128, 128, 128, 0, 1, 137, 128, 128, 128, 0, 1, 132, 128, 128, 128, 0, 1, 128, 128, 128, 128, 0, 1])	some none	WasmPatchLoop	fields_ok
+PatchBody	wasm-patch	src/lib.rs	self.chunk, None, code_offsets	self.chunk, Some(0), code_offsets	some none	some (some [1, 1, 1, 1, 1, 1, 1, 1, 252, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])	WasmPatchContents	body_ok
+PatchData	wasm-patch	src/lib.rs	chunk, Some(di), code_offsets	chunk, None, code_offsets	some (some [252, 3, 0, 0, 5, 0, 0, 0, 252, 255, 255, 255, 7])	some none	WasmPatchContents	data_ok
