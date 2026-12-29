@@ -4,6 +4,7 @@
 //! reference. The first three become guards. For the last, `match move` takes
 //! the value out of its place, and every exit puts it back.
 use crate::exprs::{Cx, Var, atom, braces, is_literal, split_tuple};
+use crate::regions::tests_inside;
 use crate::tr::{R, no, unsuffixed, variant_name};
 use rustc_ast::ByRef;
 use rustc_hir::HirId;
@@ -620,7 +621,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let subject = if !mutable && is_mut_ref(t) {
             Subject::Value(self.mut_place(scrutinee)?)
         } else {
-            self.subject(scrutinee, mutable, moves)?
+            match self.subject(scrutinee, mutable, moves)? {
+                Subject::Value(text) => {
+                    Subject::Value(self.static_parts(text, scrutinee, arms.iter().map(|&a| &*thir[a].pattern)))
+                }
+                changed => changed,
+            }
         };
         if let (Subject::Value(_), false) = (&subject, self.effects(scrutinee))
             && arms.iter().any(|&a| thir[a].guard.is_some_and(|g| self.calls_in(g)))
@@ -665,6 +671,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             nested_text = Some(arm(&tested.text, vec![text], value));
         }
         let mut guarded = false;
+        let deep = list.iter().any(|(pat, _)| tests_inside(pat));
         for (i, (pat, a)) in list.into_iter().enumerate() {
             let last = i + 1 == count && a.guard.is_none();
             let vars = self.vars.clone();
@@ -672,7 +679,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             match &subject {
                 Subject::Value(_) => {
                     let (pat, t) = deref(pat, t);
-                    let tested = self.pattern(pat, t)?;
+                    let mut tested = self.pattern(pat, t)?;
+                    let whole =
+                        if a.guard.is_none() && deep { self.in_parts(&mut tested, a.span)? } else { Vec::new() };
                     (text, conds) = (tested.text, tested.conds);
                     if last {
                         // Rust has shown that whatever comes here matches.
@@ -685,7 +694,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         conds.push(self.guard(guard)?);
                     }
                     let starts = self.changeable(&tested.binds, a.span)?;
-                    let mut all = starts;
+                    let mut all = whole;
+                    all.extend(starts);
                     all.extend(self.body(a.body, discard)?);
                     lines = all;
                 }
@@ -914,6 +924,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return no(span, "moving out of a place in this condition");
         }
         let text = if is_mut_ref(self.et(e)) { self.mut_place(e)? } else { self.place(e)? };
+        let text = self.static_parts(text, e, [pat]);
         let direct = matches!(pat.kind, PatKind::Variant { .. })
             || matches!(&pat.kind, PatKind::Or { pats } if pats.iter().all(|p| matches!(p.kind, PatKind::Variant { .. })));
         let (shown, conds, binds) = if direct {
@@ -1061,7 +1072,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         } else if is_mut_ref(t) {
             self.mut_place(init)?
         } else {
-            self.place(init)?
+            let text = self.place(init)?;
+            self.static_parts(text, init, [pat])
         };
         // The parts of a tuple say no type to a `match` in them.
         let text = match (split_tuple(&text), t.kind()) {
@@ -1150,6 +1162,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if text.starts_with('.') {
             text = format!("{}{text}", self.tr.ty(t, span)?);
         }
+        text = self.named_none(text, t, span)?;
         let ty::Adt(_, args) = t.kind() else { return no(span, "`?` on this type") };
         let option = self.tr.adt_is(t, "Option");
         if !option && !self.tr.adt_is(t, "Result") {

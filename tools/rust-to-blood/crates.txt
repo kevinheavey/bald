@@ -37,6 +37,7 @@ bald-input-archive
 bald-input-expansion-units
 bald-input-file-name
 bald-itanium-context
+bald-itanium-demangle
 bald-itanium-demangle-ast
 bald-itanium-demangle-modern
 bald-itanium-demangle-parse

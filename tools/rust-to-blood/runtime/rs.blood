@@ -17,6 +17,15 @@ pub fn unreachable<T>() -> T {
     panic<T>("reached a place that Rust never reaches")
 }
 
+/// Runs `work` on a thread with a stack of this size, and waits for it. A trap in it ends the process.
+pub fn on_stack<A: std.Portable, T: std.Portable>(bytes: u64, move given: A, work: (move A) -> T) -> Result<T, IoError> needs { std.sys.Threads } {
+    let options = std.sys.Thread.Options { stack_bytes: .Some(bytes) }
+    match std.sys.Thread.spawn(move given, options, work) {
+        .Ok(t) => .Ok(std.sys.Thread.join(move t))
+        .Err(e) => .Err(io_error(e.error))
+    }
+}
+
 /// `catch_unwind(run).is_err()`: a trap ends the process, so `run` gets one of its own.
 pub fn traps(run: () -> ()) -> bool needs { std.test.TrapChild } {
     match try std.test.run_child(run) {
@@ -2139,6 +2148,33 @@ pub fn U128.sub(a: U128, b: U128) -> U128 {
 pub fn U128.mul(a: U128, b: U128) -> U128 {
     let low = std.u64.mul_wide(a.lo, b.lo)
     U128 { hi: low.hi + a.hi * b.lo + a.lo * b.hi, lo: low.lo }
+}
+
+@overflow(wrap)
+pub fn U128.from_str_radix(s: str, radix: u32) -> Result<U128, ParseIntError> {
+    let b: [u8] = s
+    if b.len() == 0 { return .Err(.Empty) }
+    let at: u64 = 0
+    if b[0] == 43 {
+        if b.len() == 1 { return .Err(.InvalidDigit) }
+        at = 1
+    }
+    let base = radix.to_u64()
+    let n = U128.from(0)
+    while at < b.len() {
+        let d = digit(b[at])
+        // A bad digit counts before one too many, as in Rust.
+        if d >= base { return .Err(.InvalidDigit) }
+        let low = std.u64.mul_wide(n.lo, base)
+        let high = std.u64.mul_wide(n.hi, base)
+        let hi = high.lo + low.hi
+        if high.hi != 0 || hi < low.hi { return .Err(.PosOverflow) }
+        let next = U128.add(U128 { hi: hi, lo: low.lo }, U128.from(d))
+        if next.hi < hi { return .Err(.PosOverflow) }
+        n = next
+        at += 1
+    }
+    .Ok(n)
 }
 
 @inline

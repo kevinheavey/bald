@@ -508,10 +508,11 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     pub fn is_used_after(&self, var: rustc_hir::HirId, span: Span) -> bool {
-        self.thir
-            .exprs
-            .iter()
-            .any(|e| matches!(&e.kind, ExprKind::VarRef { id } if id.0 == var) && e.span.lo() > span.hi())
+        self.thir.exprs.iter().any(|e| {
+            matches!(&e.kind, ExprKind::VarRef { id } if id.0 == var)
+                && e.span.lo() > span.hi()
+                && !self.apart(span, e.span)
+        })
     }
 
     /// A reader that is moved while a view out of it is still needed, made from its

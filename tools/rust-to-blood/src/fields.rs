@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use rustc_hir::def::DefKind;
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{self, ExprId};
 use rustc_middle::ty::{self, Ty, TypeVisitableExt};
@@ -77,6 +78,49 @@ impl<'tcx> Tr<'tcx> {
             && self.tcx.generics_of(def.did()).own_params.is_empty()
             && self.is_copy(self.tcx.type_of(def.did()).instantiate_identity().skip_norm_wip())
             && matches!(t.kind(), ty::Ref(r, of, ty::Mutability::Not) if r.is_static() && of.is_str())
+    }
+
+    /// Whether a field is a `&[T]` that is stored as a list of its own. Blood gives no struct with
+    /// a slice in it to a function that it doesn't know, to be changed there.
+    pub fn owned_list(&self, def: ty::AdtDef<'tcx>, field: &ty::FieldDef) -> bool {
+        let t = self.tcx.type_of(field.did).instantiate_identity().skip_norm_wip();
+        def.did().is_local()
+            && def.is_struct()
+            && matches!(t.kind(), ty::Ref(_, of, ty::Mutability::Not)
+                if of.builtin_index().is_some_and(|item| item.is_scalar()) && of.is_slice())
+            && !self.is_copy(self.tcx.type_of(def.did()).instantiate_identity().skip_norm_wip())
+            && self.lent_to_pointers().contains(&def.did())
+    }
+
+    /// The types in what the crate's function pointers are lent to change.
+    pub fn lent_to_pointers(&self) -> &HashSet<DefId> {
+        self.pointed.get_or_init(|| {
+            let tcx = self.tcx;
+            let plain = |t: ty::EarlyBinder<'tcx, _>| t.instantiate_identity().skip_norm_wip();
+            let fields =
+                |def: ty::AdtDef<'tcx>| def.all_fields().map(|f| plain(tcx.type_of(f.did))).collect::<Vec<_>>();
+            let mut left: Vec<Ty<'tcx>> = Vec::new();
+            for id in tcx.hir_crate_items(()).definitions() {
+                if !matches!(tcx.def_kind(id), DefKind::Struct | DefKind::Enum) {
+                    continue;
+                }
+                for pointer in fields(tcx.adt_def(id)).iter().flat_map(|t| t.walk()).filter_map(|part| part.as_type()) {
+                    if pointer.is_fn_ptr() {
+                        let inputs = pointer.fn_sig(tcx).skip_binder().inputs().iter();
+                        left.extend(inputs.filter(|t| t.ref_mutability() == Some(ty::Mutability::Mut)));
+                    }
+                }
+            }
+            let mut found = HashSet::new();
+            while let Some(t) = left.pop() {
+                for def in t.walk().filter_map(|part| part.as_type()?.ty_adt_def()) {
+                    if def.did().is_local() && found.insert(def.did()) {
+                        left.extend(fields(def));
+                    }
+                }
+            }
+            found
+        })
     }
 
     /// Whether there is such a field in a value of this type.
@@ -155,24 +199,48 @@ impl<'tcx> Cx<'_, 'tcx> {
         def.is_struct() && self.tr.owned_text(*def, &def.non_enum_variant().fields[*name])
     }
 
-    /// Whether this calls a function that changes something and returns a `&'static str`.
-    /// Blood takes that for a view of what the function changes.
+    pub fn is_owned_list(&self, e: ExprId) -> bool {
+        let thir::ExprKind::Field { lhs, name, .. } = &self.thir[self.peel(e)].kind else { return false };
+        let ty::Adt(def, _) = self.et(*lhs).kind() else { return false };
+        def.is_struct() && self.tr.owned_list(*def, &def.non_enum_variant().fields[*name])
+    }
+
+    /// Whether this calls a function that returns a `&'static str` and is lent something that it or
+    /// the code after it changes. Blood takes the text for a view of that.
     pub fn gives_static_text(&self, e: ExprId) -> bool {
         match &self.thir[self.peel(e)].kind {
             thir::ExprKind::Match { scrutinee, match_source: rustc_hir::MatchSource::TryDesugar(_), .. } => {
                 let thir::ExprKind::Call { args, .. } = &self.thir[self.peel(*scrutinee)].kind else { return false };
                 args.first().is_some_and(|&a| self.gives_static_text(a))
             }
-            thir::ExprKind::Call { fun, .. } => {
+            thir::ExprKind::Call { fun, args, .. } => {
                 let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
+                if self.tr.tcx.def_path_str(*def).starts_with("std::option::Option::<T>::unwrap") {
+                    return self.gives_static_text(args[0]);
+                }
                 let sig = self.tr.tcx.fn_sig(*def).instantiate_identity().skip_norm_wip().skip_binder();
                 let text = |t: Ty<'tcx>| matches!(t.kind(), ty::Ref(r, of, _) if r.is_static() && of.is_str());
                 def.is_local()
                     && sig.output().walk().any(|a| a.as_type().is_some_and(text))
-                    && sig.inputs().iter().any(|t| t.ref_mutability() == Some(ty::Mutability::Mut))
+                    && (sig.inputs().iter().any(|t| t.ref_mutability() == Some(ty::Mutability::Mut))
+                        || args.iter().any(|&a| self.et(a).is_ref() && self.changed_after(a, e)))
             }
             _ => false,
         }
+    }
+
+    /// What to bind to a text that `gives_static_text` is about: a view of a copy if it is in an `Option`.
+    pub fn kept_text(&mut self, value: &str, t: Ty<'tcx>) -> Option<String> {
+        if t.is_ref() {
+            return Some(value.to_owned());
+        }
+        if !self.tr.adt_is(t, "Option") || !crate::models::generic_first(t).is_ref() {
+            return None;
+        }
+        let found = self.temp("found", "Option<view str>", value);
+        let there = self.temp("there", "bool", &format!("{found} is .Some(_)"));
+        let text = self.temp("text", "str", &format!("rs.own_text({found} ?? \"\")"));
+        Some(format!("if {there} {{ .Some({text}) }} else {{ .None }}"))
     }
 
     /// The parameters beside one that is called `shown` and has the type `t`.

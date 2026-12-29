@@ -5,7 +5,9 @@ use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, GenericArgsRef, Ty, TyCtxt, TypeVisitableExt};
 use rustc_span::def_id::{DefId, LocalDefId};
 use rustc_span::{DUMMY_SP, Span};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 
 pub type R<T> = Result<T, (Span, String)>;
 
@@ -127,6 +129,7 @@ pub struct Tr<'tcx> {
     /// Functions that exist only where they are called.
     expanded: Vec<String>,
     copies: HashMap<DefId, bool>,
+    pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
     instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
@@ -159,6 +162,7 @@ impl<'tcx> Tr<'tcx> {
             base: HashMap::new(),
             expanded: Vec::new(),
             copies: HashMap::new(),
+            pointed: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
             queue: VecDeque::new(),
@@ -502,7 +506,9 @@ impl<'tcx> Tr<'tcx> {
     /// Whether a function can put the views in its arguments into something of its caller's.
     pub fn stores_views(&self, inputs: &[Ty<'tcx>]) -> bool {
         inputs.iter().any(|t| match t.kind() {
-            ty::Ref(_, of, ty::Mutability::Mut) => self.holds_view(*of),
+            ty::Ref(_, of, ty::Mutability::Mut) => {
+                self.holds_view(*of) || self.lent_fields(*of).iter().any(|f| self.holds_view(f.2.peel_refs()))
+            }
             _ => false,
         })
     }
@@ -724,7 +730,16 @@ impl<'tcx> Tr<'tcx> {
                 }
                 let t = field.ty(tcx, args);
                 let t = tcx.normalize_erasing_regions(tr.env(), t);
-                let shown = if tr.owned_text(def, field) { "str".into() } else { tr.ty(t, tcx.def_span(field.did))? };
+                let shown = if tr.owned_text(def, field) {
+                    "str".into()
+                } else if tr.owned_list(def, field) {
+                    format!(
+                        "Vec<{}>",
+                        tr.ty(t.builtin_deref(true).unwrap().builtin_index().unwrap(), tcx.def_span(field.did))?
+                    )
+                } else {
+                    tr.ty(t, tcx.def_span(field.did))?
+                };
                 out.push(format!("{}: {shown}", field_name(field)));
             }
             Ok(out.join(sep))
@@ -791,7 +806,10 @@ impl<'tcx> Tr<'tcx> {
                 ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
                     let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                     let lent = field.ref_mutability() == Some(ty::Mutability::Mut);
-                    !self.holds(field, *def) && !lent && (field.is_ref() || self.holds_view(field))
+                    !self.holds(field, *def)
+                        && !lent
+                        && !self.owned_list(*def, f)
+                        && (field.is_ref() || self.holds_view(field))
                 }),
                 // A tree holds copies.
                 ty::Adt(_, args) => !self.is_tree(t) && args.types().any(|t| t.is_ref() || self.holds_view(t)),
@@ -895,14 +913,19 @@ impl<'tcx> Tr<'tcx> {
         })
     }
 
-    fn fn_pointer_type(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
-        let sig = self.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tcx));
+    fn fn_pointer_type(&mut self, pointer: Ty<'tcx>, span: Span) -> R<String> {
+        let sig = self.tcx.instantiate_bound_regions_with_erased(pointer.fn_sig(self.tcx));
         if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) || self.carries(sig.output()) {
-            return no(span, format!("type `{t}`"));
+            return no(span, format!("type `{pointer}`"));
         }
         let mut inputs = Vec::new();
-        for &t in sig.inputs() {
-            let (mode, shown) = self.param_type(t, span)?;
+        for (i, &t) in sig.inputs().iter().enumerate() {
+            let (mode, mut shown) = self.param_type(t, span)?;
+            let looks = self.pointer_looks(pointer, i);
+            if looks {
+                shown = "str".into();
+            }
+            let mode = if looks || self.pointer_moves(sig.inputs(), t) { "move " } else { mode };
             inputs.push(format!("{mode}{shown}"));
             for (_, _, of) in self.lent_fields(t) {
                 let (mode, shown) = self.beside_type(t, of, span)?;
@@ -1105,6 +1128,8 @@ impl<'tcx> Tr<'tcx> {
             let field = &variant.fields[rustc_abi::FieldIdx::from_usize(*i)];
             if !value.starts_with('"') && self.owned_text(*def, field) {
                 *value = format!("rs.own_text({value})");
+            } else if self.owned_list(*def, field) {
+                *value = format!("std.slice.to_vec({value})");
             }
         }
         let mut values = fields.clone();
@@ -1272,8 +1297,9 @@ impl<'tcx> Tr<'tcx> {
             format!("// Runs one test or benchmark by name.\nnamespace {}\n\npub fn main() -> u8 {{\n", self.package);
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
+        let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

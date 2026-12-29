@@ -178,7 +178,7 @@ fn written<'tcx>(
     let mut params = Vec::new();
     let mut starts = Vec::new();
     let stores = cx.tr.stores_views(sig.inputs());
-    for (param, &t) in cx.thir.clone().params.iter().zip(sig.inputs()) {
+    for (i, (param, &t)) in cx.thir.clone().params.iter().zip(sig.inputs()).enumerate() {
         let hint = param.pat.as_ref().and_then(|p| p.simple_ident()).map_or("arg".to_owned(), |s| s.to_string());
         if let ty::Closure(..) | ty::FnDef(..) = t.peel_refs().kind() {
             let shown = cx.fresh(&hint);
@@ -196,7 +196,11 @@ fn written<'tcx>(
             continue;
         }
         let shown = cx.fresh(&hint);
-        let (mode, text) = cx.param(t, span)?;
+        let (mode, mut text) = cx.param(t, span)?;
+        if stores && text == "view str" && cx.tr.only_looked_at(def.to_def_id(), i) {
+            // Blood would take it that a `view` gets into what the function was lent.
+            text = "str".into();
+        }
         let given = stores && cx.tr.holds_view(t) || cx.tr.gives_back(t, sig.output());
         let mode = if mode.is_empty() && given { "move " } else { mode };
         if mode.is_empty() {
@@ -709,6 +713,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 })?;
                 let value = if !value.starts_with('"') && self.is_owned_text(*lhs) {
                     format!("rs.own_text({value})")
+                } else if self.is_owned_list(*lhs) {
+                    format!("std.slice.to_vec({value})")
                 } else {
                     value
                 };
@@ -1054,6 +1060,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         let Some(init) = init else {
             // Rust proves that it is assigned before it is read.
+            if let thir::PatKind::Leaf { subpatterns } = &pat.kind {
+                return subpatterns.iter().try_for_each(|sub| self.let_(&sub.pattern, None, None));
+            }
             let thir::PatKind::Binding { name, var, .. } = &pat.kind else {
                 return no(span, "a pattern without a value");
             };
@@ -1229,13 +1238,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let value = self.val(init)?;
         if let Some((name, mode, var)) = binding
             && !value.starts_with('"')
-            && t.is_ref()
             && self.gives_static_text(init)
+            && let Some(value) = self.kept_text(&value, t)
         {
+            if !t.is_ref() {
+                return self.bind(pat, &value, t);
+            }
             let name = self.temp(name.as_str(), "str", &format!("rs.own_text({value})"));
             if mode.1.is_not() {
                 self.fixed.insert(name.clone());
             }
+            self.vars.insert(var, Var::Text(name));
+            return Ok(());
+        }
+        if let Some((name, mode, var)) = binding
+            && mode.1.is_not()
+            && self.outlasts_owner(var, init)
+        {
+            let shown = self.tr.ty(t.peel_refs().builtin_index().unwrap(), span)?;
+            let name = self.temp(name.as_str(), &format!("Vec<{shown}>"), &format!("std.slice.to_vec({value})"));
+            self.fixed.insert(name.clone());
             self.vars.insert(var, Var::Text(name));
             return Ok(());
         }
@@ -1994,7 +2016,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     // To `dyn Error` without `Send` and `Sync`.
                     Unsize if self.tr.is_dyn_error(self.et(*source).peel_refs()) => self.val(*source),
-                    ReifyFnPointer(_) | ClosureFnPointer(_) => self.fn_pointer(*source, span),
+                    ReifyFnPointer(_) | ClosureFnPointer(_) => self.fn_pointer(*source, t, span),
                     _ => no(span, "this pointer coercion"),
                 }
             }
@@ -2599,6 +2621,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     let place = self.place(args[0])?;
                     // Blood takes no `view Vec` where it wants a slice.
+                    let asked = |cx: &Self| {
+                        let mut arg = cx.peel(args[0]);
+                        while let ExprKind::Borrow { arg: of, .. } | ExprKind::Deref { arg: of } = &cx.thir[arg].kind {
+                            arg = cx.peel(*of);
+                        }
+                        matches!(
+                            cx.thir[arg].kind,
+                            ExprKind::Match { match_source: rustc_hir::MatchSource::TryDesugar(_), .. }
+                        )
+                    };
+                    if self.tr.adt_is(t, "Vec") && !self.is_path(&place) && asked(self) {
+                        let shown = format!("view {}", self.tr.ty(t, span)?);
+                        return Ok(Some(format!("{}[..]", self.temp("list", &shown, &place))));
+                    }
                     let vector = self.is_view(&place) && self.tr.adt_is(t, "Vec");
                     return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
@@ -3079,7 +3115,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let returns = has_return(&thir);
                 let vars = (**env).clone();
                 let generic = *generic;
-                self.inside(thir, generic, vars, |cx| {
+                // Its body is code of the function that it is written in, which may call the
+                // function that calls it here once more.
+                let home = self.tr.tcx.typeck_root_def_id(def.to_def_id());
+                let inner = self.expanding.iter().rposition(|&f| f == home).map_or(0, |i| i + 1);
+                let left = self.expanding.split_off(inner);
+                let done = self.inside(thir, generic, vars, |cx| {
                     let params: Vec<_> = cx.thir.params.iter().skip(1).map(|p| p.pat.clone()).collect();
                     for (pat, (text, t)) in params.iter().zip(&args) {
                         if let Some(pat) = pat {
@@ -3087,7 +3128,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         }
                     }
                     cx.expanded(body, returns, output, span)
-                })
+                });
+                self.expanding.extend(left);
+                done
             }
         }
     }
@@ -3212,6 +3255,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
         let made = self.tr.carries(sig.output());
+        let bound = bound || self.tr.runs_thread(def, sig.inputs());
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");
@@ -3254,7 +3298,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             });
         }
         let stores = self.tr.stores_views(&inputs);
-        for (text, &t) in texts.iter_mut().zip(&inputs) {
+        for (i, (text, &t)) in texts.iter_mut().zip(&inputs).enumerate() {
+            if stores && !is_literal(text) && self.tr.is_static_text(def, i) {
+                *text = format!("rs.own_text({text})");
+                continue;
+            }
             if stores && self.tr.is_copy(t) && self.tr.holds_view(t) || self.tr.gives_back(t, sig.output()) {
                 *text = self.passed(text, t);
             }

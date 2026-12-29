@@ -971,7 +971,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 if textual(t) && !textual(out) {
                     format!("rs.bytes({})", a[0])
-                } else if self.is_view(&a[0]) && self.tr.adt_is(t, "Vec") {
+                } else if (self.is_view(&a[0]) || a[0].ends_with('?')) && self.tr.adt_is(t, "Vec") {
                     format!("{}[..]", a[0])
                 } else {
                     a[0].clone()
@@ -1304,6 +1304,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     Ok(format!("rs.U128.{method}({})", a[0]))
                 }
+                "from_str_radix" if matches!(own.kind(), ty::Uint(_)) => {
+                    Ok(format!("rs.U128.from_str_radix({}, {})", a[0], a[1]))
+                }
                 _ => no(span, format!("`u128::{method}`")),
             };
         }
@@ -1606,6 +1609,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ("replace", Needle::Text(n)) => {
                 let to = self.view(args[2])?;
+                // Blood takes the result for a view of `s` if that is a view.
+                let s = if self.is_view(&s) { format!("{s}.to_owned()") } else { s };
                 format!("std.text.replace({s}, {n}, {to})")
             }
             _ => return no(span, format!("`str::{method}` with this pattern")),
@@ -1808,6 +1813,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if subject.starts_with('.') {
             subject = format!("{}{subject}", self.tr.ty(whole, span)?);
         }
+        subject = self.named_none(subject, whole, span)?;
         let give = |cx: &Self, v: &str, t: Ty<'tcx>| match t.kind() {
             // Views given back by both arms are named, not copied.
             ty::Tuple(ts) if cx.tr.is_copy(t) && cx.tr.holds_view(t) && cx.is_path(v) => {
@@ -2148,6 +2154,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.thread_call(&name, args, span)? {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {

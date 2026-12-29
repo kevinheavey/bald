@@ -1,0 +1,327 @@
+//! What lifetimes and types say about where a reference can go.
+use crate::exprs::{Cx, atom};
+use crate::order::root;
+use crate::tr::{FnOut, R, Tr, no};
+use rustc_hir::HirId;
+use rustc_middle::mir::BorrowKind;
+use rustc_middle::thir::visit::{Visitor, walk_expr};
+use rustc_middle::thir::{Expr, ExprId, ExprKind, Pat, PatKind, Thir};
+use rustc_middle::ty::{self, Ty};
+use rustc_span::Span;
+use rustc_span::def_id::DefId;
+use std::collections::BTreeSet;
+
+fn is_text(t: Ty<'_>) -> bool {
+    t.is_ref() && t.peel_refs().is_str()
+}
+
+impl<'tcx> Tr<'tcx> {
+    /// Whether a function can neither store nor return its `i`th argument, a reference: its lifetime
+    /// is in no other part of the signature. One to a constant may be stored as a copy.
+    pub fn only_looked_at(&self, def: DefId, i: usize) -> bool {
+        let sig = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder();
+        let Some(&ty::Ref(region, ..)) = sig.inputs().get(i).map(|t| t.kind()) else { return false };
+        let named = |t: Ty<'tcx>| t.walk().filter(|part| part.as_region() == Some(region)).count();
+        if region.is_static() {
+            let returned = sig.output().walk().any(|part| part.as_region() == Some(region));
+            return !returned && !sig.inputs().iter().any(|&t| self.lists_static(t, &mut Vec::new()));
+        }
+        matches!(region.kind(), ty::ReBound(..)) && sig.inputs_and_output.iter().map(named).sum::<usize>() == 1
+    }
+
+    /// Whether something in a `&mut` keeps `&'static str`s as views.
+    fn lists_static(&self, t: Ty<'tcx>, seen: &mut Vec<DefId>) -> bool {
+        let text = |t: Ty<'tcx>| matches!(t.kind(), ty::Ref(r, of, _) if r.is_static() && of.is_str());
+        t.walk().filter_map(|part| part.as_type()).any(|t| {
+            let ty::Adt(def, _) = t.kind() else { return false };
+            if !def.did().is_local() || seen.contains(&def.did()) {
+                return false;
+            }
+            seen.push(def.did());
+            def.all_fields().any(|f| {
+                let t = self.tcx.type_of(f.did).instantiate_identity().skip_norm_wip();
+                !self.owned_text(*def, f) && t.walk().any(|part| part.as_type().is_some_and(text))
+                    || self.lists_static(t, seen)
+            })
+        })
+    }
+
+    /// Whether the `i`th parameter is a `&'static str`.
+    pub fn is_static_text(&self, def: DefId, i: usize) -> bool {
+        let sig = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder();
+        matches!(sig.inputs().get(i).map(|t| t.kind()), Some(ty::Ref(r, of, _)) if r.is_static() && of.is_str())
+            && self.only_looked_at(def, i)
+    }
+
+    /// Whether a pointer to a function takes a parameter by `move` that the function itself is lent.
+    /// Blood takes it that an unknown function stores what it is lent in what it changes.
+    pub fn pointer_moves(&self, inputs: &[Ty<'tcx>], t: Ty<'tcx>) -> bool {
+        self.stores_views(inputs) && !t.is_ref() && !t.is_scalar() && self.is_copy(t)
+    }
+
+    /// Whether such a pointer is given a copy of its `i`th argument, a text that the function can't store.
+    pub fn pointer_looks(&self, pointer: Ty<'tcx>, i: usize) -> bool {
+        let sig = pointer.fn_sig(self.tcx);
+        let erased = self.tcx.instantiate_bound_regions_with_erased(sig);
+        let sig = sig.skip_binder();
+        let Some(&ty::Ref(region, of, ty::Mutability::Not)) = sig.inputs().get(i).map(|t| t.kind()) else {
+            return false;
+        };
+        let named = |t: Ty<'tcx>| t.walk().filter(|part| part.as_region() == Some(region)).count();
+        of.is_str()
+            && matches!(region.kind(), ty::ReBound(..))
+            && sig.inputs_and_output.iter().map(named).sum::<usize>() == 1
+            && self.stores_views(erased.inputs())
+    }
+
+    /// Whether a value of this type can hold a function.
+    fn keeps_function(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> bool {
+        if seen.contains(&t) {
+            return false;
+        }
+        seen.push(t);
+        match t.kind() {
+            ty::FnPtr(..) | ty::Closure(..) => true,
+            ty::Ref(_, of, _) | ty::Slice(of) | ty::Array(of, _) => self.keeps_function(*of, seen),
+            ty::Tuple(ts) => ts.iter().any(|t| self.keeps_function(t, seen)),
+            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                self.keeps_function(field, seen)
+            }),
+            ty::Adt(_, args) => args.types().any(|t| self.keeps_function(t, seen)),
+            _ => false,
+        }
+    }
+}
+
+/// Looks for a call whose argument is of a type that `is` finds.
+struct Given<'a, 'tcx, F> {
+    thir: &'a Thir<'tcx>,
+    is: F,
+    found: bool,
+}
+
+impl<'a, 'tcx, F: Fn(Ty<'tcx>) -> bool> Visitor<'a, 'tcx> for Given<'a, 'tcx, F> {
+    fn thir(&self) -> &'a Thir<'tcx> {
+        self.thir
+    }
+    fn visit_expr(&mut self, e: &'a Expr<'tcx>) {
+        if let ExprKind::Call { args, .. } = &e.kind {
+            self.found |= args.iter().any(|&a| (self.is)(self.thir[a].ty));
+        }
+        walk_expr(self, e);
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// The function `name`, with the parameters that a pointer to it has.
+    pub fn as_pointer(
+        &mut self,
+        name: String,
+        def: DefId,
+        pointer: Ty<'tcx>,
+        inputs: &[Ty<'tcx>],
+        output: Ty<'tcx>,
+        span: Span,
+    ) -> R<String> {
+        // What the function takes as `str`, the pointer may take as `view str`.
+        let own = |cx: &Self, i| cx.tr.stores_views(inputs) && cx.tr.only_looked_at(def, i) && is_text(inputs[i]);
+        let looks = |cx: &Self, i| cx.tr.pointer_looks(pointer, i);
+        let texts = |cx: &Self, i| own(cx, i) && !looks(cx, i);
+        let moved = |cx: &Self, t| cx.tr.pointer_moves(inputs, t);
+        if !(0..inputs.len()).any(|i| moved(self, inputs[i]) || own(self, i) || looks(self, i)) {
+            return Ok(name);
+        }
+        if inputs.iter().any(|&t| self.tr.carries(t)) {
+            return no(span, "a pointer to a function that takes a struct with a `&mut` field");
+        }
+        let (mut params, mut args) = (Vec::new(), Vec::new());
+        for (i, &t) in inputs.iter().enumerate() {
+            let (mode, mut shown) = self.param(t, span)?;
+            if looks(self, i) {
+                shown = "str".into();
+            }
+            let given = self.tr.holds_view(t) || self.tr.gives_back(t, output);
+            let mode = if moved(self, t) || looks(self, i) { "move " } else { mode };
+            params.push(format!("{mode}a{i}: {shown}"));
+            args.push(match mode {
+                "move " if self.tr.is_copy(t) && !given => format!("a{i}"),
+                _ if looks(self, i) => format!("a{i}"),
+                _ if texts(self, i) => format!("rs.own_text(a{i})"),
+                _ => format!("{mode}a{i}"),
+            });
+        }
+        let result = if output.is_unit() { String::new() } else { format!(" -> {}", self.tr.ty(output, span)?) };
+        let shown = format!("{name}_pointer");
+        self.tr.helper(shown.clone(), shown, |_, shown| {
+            Ok(FnOut {
+                name: shown.to_owned(),
+                head: format!("pub fn {shown}({})", params.join(", ")),
+                result,
+                body: format!("{{\n{name}({})\n}}", args.join(", ")),
+                calls: BTreeSet::from([name]),
+                needs: BTreeSet::new(),
+            })
+        })
+    }
+
+    /// Whether code at `after` can't run once code at `before` has: that is in a `return`, or they are
+    /// in different branches and no loop runs both.
+    pub fn apart(&self, before: Span, after: Span) -> bool {
+        let both = |at: Span| at.contains(before) && at.contains(after);
+        let split = |a: Span, b: Span| a.contains(before) && b.contains(after);
+        let exprs = &self.thir.exprs;
+        let looped = exprs.iter().any(|e| matches!(e.kind, ExprKind::Loop { .. }) && both(e.span));
+        exprs.iter().any(|e| match &e.kind {
+            // The `return` of a `?` holds what it is asked on, and runs only if that fails.
+            ExprKind::Return { value: Some(value) } if e.span.desugaring_kind().is_none() => {
+                self.thir[*value].span.contains(before) && !self.thir[*value].span.contains(after)
+            }
+            ExprKind::If { then, else_opt: Some(other), .. } => {
+                !looped && split(self.thir[*then].span, self.thir[*other].span)
+            }
+            ExprKind::Match { arms, .. } if !looped => {
+                let body = |a: &rustc_middle::thir::ArmId| self.thir[self.thir[*a].body].span;
+                arms.iter().enumerate().any(|(i, a)| arms[i + 1..].iter().any(|b| split(body(a), body(b))))
+            }
+            _ => false,
+        })
+    }
+
+    /// Whether a guard gives a call something with a function in it, which Blood takes for an effect.
+    pub fn gives_function(&self, guard: ExprId) -> bool {
+        let is = |t: Ty<'tcx>| self.tr.keeps_function(self.mono(t), &mut Vec::new());
+        let mut given = Given { thir: &self.thir, is, found: false };
+        given.visit_expr(&self.thir[guard]);
+        given.found
+    }
+
+    /// The variable that a place is in, or that a function finds it in.
+    fn lender(&self, e: ExprId) -> Option<HirId> {
+        let e = self.peel(e);
+        match &self.thir[e].kind {
+            ExprKind::Field { lhs: of, .. }
+            | ExprKind::Index { lhs: of, .. }
+            | ExprKind::Deref { arg: of }
+            | ExprKind::Borrow { arg: of, .. } => self.lender(*of),
+            ExprKind::Call { args, .. } if self.thir[e].ty.is_ref() => self.lender(*args.first()?),
+            _ => root(&self.thir, e),
+        }
+    }
+
+    /// Whether the code after `end` changes the variable that the place `of` is in.
+    pub fn changed_after(&self, of: ExprId, end: ExprId) -> bool {
+        let Some(var) = self.lender(of) else { return false };
+        let after = self.span(end).hi();
+        self.thir.exprs.iter().any(|e| {
+            let place = match &e.kind {
+                ExprKind::Borrow { borrow_kind: BorrowKind::Mut { .. }, arg } => arg,
+                ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => lhs,
+                _ => return false,
+            };
+            e.span.source_callsite().hi() > after && root(&self.thir, *place) == Some(var)
+        })
+    }
+
+    /// The place `text` that patterns look into, or a copy of what is there: Blood
+    /// takes a `&'static str` in it for a view of the place, which is changed later.
+    pub fn static_parts<'p>(
+        &self,
+        text: String,
+        scrutinee: ExprId,
+        pats: impl IntoIterator<Item = &'p Pat<'tcx>>,
+    ) -> String
+    where
+        'tcx: 'p,
+    {
+        let t = self.et(scrutinee);
+        if t.is_ref() || !self.tr.is_copy(t) || !self.is_place(self.peel(scrutinee)) || text.ends_with(".clone()") {
+            return text;
+        }
+        let mut kept = false;
+        for pat in pats {
+            pat.walk_always(|p| {
+                let PatKind::Variant { adt_def, variant_index, subpatterns, .. } = &p.kind else { return };
+                let fields = &adt_def.variant(*variant_index).fields;
+                kept |= subpatterns
+                    .iter()
+                    .any(|sub| self.tr.owned_text(*adt_def, &fields[sub.field]) && crate::pats::binds(&sub.pattern));
+            });
+        }
+        if kept && self.changed_after(scrutinee, scrutinee) { format!("{}.clone()", atom(&text)) } else { text }
+    }
+}
+
+/// Whether a pattern looks for a variant in a variant.
+pub fn tests_inside(pat: &Pat<'_>) -> bool {
+    let mut depth = 0;
+    let mut at = pat;
+    loop {
+        at = match &at.kind {
+            PatKind::Deref { subpattern, .. } => subpattern,
+            PatKind::Variant { subpatterns, .. } if depth == 0 => {
+                depth = 1;
+                match &subpatterns[..] {
+                    [one] => &one.pattern,
+                    _ => return false,
+                }
+            }
+            PatKind::Variant { .. } => return true,
+            _ => return false,
+        };
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether a variable is made from a list that its struct owns only in Blood, and is needed
+    /// after the struct changed. In Rust it looks at what the struct refers to, not into it.
+    pub fn outlasts_owner(&self, var: HirId, init: ExprId) -> bool {
+        let init = self.referent(init);
+        let Some(owner) = self.lender(init).filter(|_| self.is_owned_list(init)) else { return false };
+        let after = self.span(init).hi();
+        self.thir.exprs.iter().any(|e| {
+            let place = match &e.kind {
+                ExprKind::Borrow { borrow_kind: BorrowKind::Mut { .. }, arg } => arg,
+                ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => lhs,
+                _ => return false,
+            };
+            let span = e.span.source_callsite();
+            span.lo() >= after && root(&self.thir, *place) == Some(owner) && self.is_used_after(var, span)
+        })
+    }
+
+    /// The value of a function that is written out here may start with a branch that gives a bare
+    /// `.None`. Blood asks for its type where it takes the whole apart.
+    pub fn named_none(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<String> {
+        let first = text.strip_prefix("if ").and_then(|rest| rest.split_once("{\n"));
+        if first.is_none_or(|(cond, rest)| cond.contains('\n') || !rest.starts_with(".None\n}")) {
+            return Ok(text);
+        }
+        let shown = self.tr.ty(t, span)?;
+        Ok(self.temp("found", &shown, &text))
+    }
+
+    /// If such a pattern is in another arm, Blood takes a tuple that is bound whole for a view of
+    /// what its struct was lent beside. So the pattern takes it apart, and the arm puts it together.
+    pub fn in_parts(&mut self, tested: &mut crate::pats::Tested<'tcx>, span: Span) -> R<Vec<String>> {
+        let mut lines = Vec::new();
+        for (_, name, t, mutable) in &tested.binds {
+            let ty::Tuple(ts) = t.kind() else { continue };
+            let lent = |t: Ty<'tcx>| t.ty_adt_def().is_some_and(|d| self.tr.lent_to_pointers().contains(&d.did()));
+            if *mutable || self.tr.is_copy(*t) || !ts.iter().any(lent) {
+                continue;
+            }
+            let word = |c: char| c.is_alphanumeric() || c == '_';
+            let Some((at, _)) = tested.text.match_indices(name.as_str()).find(|(at, _)| {
+                !tested.text[..*at].ends_with(word) && !tested.text[at + name.len()..].starts_with(word)
+            }) else {
+                continue;
+            };
+            let parts: Vec<_> = ts.iter().map(|_| self.fresh("part")).collect();
+            let given: Vec<_> = parts.iter().zip(*ts).map(|(x, t)| self.passed(x, t)).collect();
+            tested.text.replace_range(at..at + name.len(), &format!("({})", parts.join(", ")));
+            lines.push(format!("let {name}: {} = ({})", self.tr.ty(*t, span)?, given.join(", ")));
+        }
+        Ok(lines)
+    }
+}

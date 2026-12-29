@@ -88,6 +88,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function is written out where it is called if a list of references made there is lent to it and it returns references | Blood takes the result for the list's, whatever the lifetimes say | P |
 | `to_uppercase` uses a table printed by Rust 1.100.0 for the 103 chars that become several, and Blood's own for the rest | Blood gives one char for one; on the others it agrees with Rust | R, P |
 | `ptr::eq` is refused, and so is a range of `char` around the surrogates | Small values are passed as copies, so addresses differ; Rust skips the surrogates and a range of numbers doesn't | R, P |
+| A thread is translated only if it is joined where it is started: `rs.on_stack` runs a function that gets copies of what the closure captures | Bald uses it for a deep stack. A Blood thread captures nothing and takes and gives nothing that holds a view; with no code beside it, nothing can change what was copied | B, R, P |
+| A `&[T]` field is a `Vec<T>` in a struct that a function pointer may change | Blood lends no struct with a slice in it to a function that it doesn't know | P |
+| A text parameter whose lifetime is nowhere else in the signature is `str`, not `view str` | Rust shows that the function can't store or return it, which Blood asks of the caller otherwise | R, P |
 
 ## Rejected alternatives
 

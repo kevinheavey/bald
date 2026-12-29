@@ -35,7 +35,9 @@ mod or_insert;
 mod order;
 mod paths;
 mod pats;
+mod regions;
 mod shared;
+mod threads;
 mod tr;
 
 use rustc_attr_ir::AttributeKind;

@@ -112,6 +112,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                     let (pat, t) = deref(pat, t);
                     cx.pattern(pat, t)?;
                     let (lines, text) = cx.buffer(|cx| cx.cond(guard))?;
+                    if text.is_some() && cx.gives_function(guard) {
+                        return Ok(true);
+                    }
                     Ok(text.is_none_or(|text| acts(&text)) || !lines.is_empty())
                 });
                 steps.unwrap_or(false)
@@ -358,11 +361,17 @@ impl<'tcx> Cx<'_, 'tcx> {
             ExprKind::Borrow { arg, borrow_kind: rustc_middle::mir::BorrowKind::Shared } => {
                 match &self.thir[self.peel(*arg)].kind {
                     ExprKind::Deref { arg } => self.is_no_bytes(*arg),
+                    ExprKind::Literal { lit, .. } => {
+                        matches!(&lit.node, rustc_ast::LitKind::ByteStr(b, _) if b.as_byte_str().is_empty())
+                    }
                     ExprKind::Array { fields } => {
                         fields.is_empty() && self.et(*arg).builtin_index() == Some(self.tr.tcx.types.u8)
                     }
                     _ => false,
                 }
+            }
+            ExprKind::Literal { lit, .. } => {
+                matches!(&lit.node, rustc_ast::LitKind::ByteStr(b, _) if b.as_byte_str().is_empty())
             }
             _ => false,
         }

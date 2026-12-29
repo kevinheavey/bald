@@ -632,12 +632,12 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// `f as fn(A) -> B`
-    pub fn fn_pointer(&mut self, source: ExprId, span: Span) -> R<String> {
+    pub fn fn_pointer(&mut self, source: ExprId, t: Ty<'tcx>, span: Span) -> R<String> {
         let clo = self.closure_of(source)?;
-        self.pointer_text(&clo, span)
+        self.pointer_text(&clo, t, span)
     }
 
-    fn pointer_text(&mut self, clo: &Clo<'tcx>, span: Span) -> R<String> {
+    fn pointer_text(&mut self, clo: &Clo<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let (inputs, output) = self.closure_sig(clo, span)?;
         if inputs.iter().chain([&output]).any(|t| self.tr.is_iterator(*t)) || self.tr.lends(output) {
             return no(span, "a pointer to a function without a Blood type");
@@ -646,6 +646,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             let (found, args) = self.resolve(*def, args, span)?;
             if found.is_local() && !self.tr.tcx.is_constructor(found) && !self.tr.copies_text(found) {
                 let name = self.tr.instance(found, args);
+                let name = self.as_pointer(name, found, t, &inputs, output, span)?;
                 self.calls.insert(name.clone());
                 return Ok(name);
             }
@@ -660,7 +661,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn known_pointer(&mut self, e: ExprId) -> R<Option<String>> {
         let ExprKind::VarRef { id } = &self.thir[e].kind else { return Ok(None) };
         match self.vars.get(&id.0).cloned() {
-            Some(Var::Closure(clo)) if self.et(e).is_fn_ptr() => self.pointer_text(&clo, self.span(e)).map(Some),
+            Some(Var::Closure(clo)) if self.et(e).is_fn_ptr() => {
+                self.pointer_text(&clo, self.et(e), self.span(e)).map(Some)
+            }
             _ => Ok(None),
         }
     }
@@ -694,7 +697,14 @@ impl<'tcx> Cx<'_, 'tcx> {
         let text = self.val(fun)?;
         // The pointer is read before the arguments change what holds it.
         let run = self.temp("run", &shown, &text);
-        let texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        let mut texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
+        for (i, (text, &t)) in texts.iter_mut().zip(&inputs).enumerate() {
+            if self.tr.pointer_looks(self.et(fun), i) && !is_literal(text) && !text.starts_with('"') {
+                *text = format!("rs.own_text({text})");
+            } else if self.tr.pointer_moves(&inputs, t) && self.is_path(text) {
+                *text = self.copy_of(text);
+            }
+        }
         let texts = self.beside_args(texts, &inputs, span)?;
         Ok(format!("{run}({})", texts.join(", ")))
     }
