@@ -315,3 +315,74 @@ int entry(void) { return a==1234 && b==77 && pad[1]==8 ? 42 : 1; }
         }
     }
 }
+
+/// The start of a list that its symbol marks, from a later object than the
+/// list's only entry, where a late merge gives every section a new offset.
+#[test]
+fn an_empty_marker_stays_ahead_of_a_merged_list() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |name, source| t.assemble(name, "x86_64-pc-windows-msvc", source);
+    let inputs = [
+        object(
+            "entry.s",
+            ".globl entry\nentry: lea first(%rip), %rax\nlea last(%rip), %rcx\nret\n.section .rdata,\"dr\"\n.long 1\n\
+             .section .CRT$XCU,\"dr\"\n.p2align 3\n.quad 0x1111\n",
+        ),
+        object(
+            "marks.s",
+            ".section .CRT$XCA,\"dr\"\n.globl first\nfirst:\n.section .CRT$XCZ,\"dr\"\n.globl last\nlast:\n",
+        ),
+        // Less aligned than the list, so that the merge places each section again.
+        object("other.s", ".section .CRT$XAA,\"dr\"\n.p2align 2\n.long 5\n.long 6\n"),
+    ];
+    for linker in [bald_executable(), reference_lld_path(Flavor::LldLink)] {
+        let image = t.path("marks.exe");
+        run(Command::new(linker)
+            .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/merge:.CRT=.rdata"])
+            .path_arg("/out", &image)
+            .args(&inputs));
+        let (text, code) = pe_section(&image, b".text");
+        let lea = |at: usize| text + at as u64 + 7 + u64::from(Le::get_at::<u32>(&code, at + 3));
+        let (rdata, bytes) = pe_section(&image, b".rdata");
+        let entry = rdata + bytes.windows(2).position(|pair| pair == [0x11, 0x11]).unwrap() as u64;
+        assert!(lea(0) <= entry && entry + 8 <= lea(7), "{:x} {entry:x} {:x}", lea(0), lea(7));
+    }
+}
+
+/// A symbol in an empty output section keeps the alignment of its section,
+/// also past a page. LLD refuses the reference (#65855).
+#[test]
+fn an_empty_section_keeps_its_alignment() {
+    let Some(t) = P::with_tools() else { return };
+    let source =
+        ".globl entry\nentry: lea empty(%rip), %rax\nret\n.section .odd,\"dr\"\n.p2align 13\n.globl empty\nempty:\n";
+    let image = t.path("empty.exe");
+    run(Command::new(bald_executable())
+        .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
+        .path_arg("/out", &image)
+        .arg(t.assemble("empty.s", "x86_64-pc-windows-msvc", source)));
+    let (text, code) = pe_section(&image, b".text");
+    assert_eq!((text + 7 + u64::from(Le::get_at::<u32>(&code, 3))) % 8192, 0);
+}
+
+/// MinGW's startup code takes the word right ahead of the first constructor
+/// for the start of the list, also where a constructor's section asks for more
+/// than the alignment of a pointer.
+#[test]
+fn an_aligned_constructor_list_starts_right_ahead_of_its_entries() {
+    let Some(t) = P::with_tools() else { return };
+    let source =
+        ".globl entry\nentry: lea __CTOR_LIST__(%rip), %rax\nret\n.section .ctors,\"dw\"\n.p2align 5\n.quad 0x1111\n";
+    let image = t.path("ctors.exe");
+    run(Command::new(bald_executable()).args(["-m", "i386pep", "-e", "entry", "-o"]).arg(&image).arg(t.assemble(
+        "ctors.s",
+        "x86_64-w64-windows-gnu",
+        source,
+    )));
+    let (text, code) = pe_section(&image, b".text");
+    let list = text + 7 + u64::from(Le::get_at::<u32>(&code, 3));
+    let (rdata, bytes) = pe_section(&image, b".rdata");
+    let words: Vec<u64> = (0..3).map(|at| Le::get_at::<u64>(&bytes, (list - rdata) as usize + 8 * at)).collect();
+    assert_eq!(words, [u64::MAX, 0x1111, 0]);
+    assert_eq!((list + 8) % 32, 0);
+}

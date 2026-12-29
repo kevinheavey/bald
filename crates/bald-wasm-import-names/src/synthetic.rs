@@ -36,11 +36,7 @@ impl Globals {
     /// Return the index and the mutability established by the first reference.
     #[inline]
     pub fn intern(&mut self, global: SyntheticGlobal, mutable: bool) -> (u32, bool) {
-        let id = *self.ids.entry(global).or_insert_with(|| {
-            let id = self.entries.len() as u32;
-            self.entries.push((global, mutable));
-            id
-        });
+        let id = bald_wasm_values::numbers::intern(&mut self.ids, &mut self.entries, global, || (global, mutable));
         (id, self.entries[id as usize].1)
     }
 

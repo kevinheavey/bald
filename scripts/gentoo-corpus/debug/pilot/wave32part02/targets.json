@@ -1,0 +1,176 @@
+[
+  {
+    "cpv": "app-editors/vile-9.8z-r1",
+    "file": "distfiles/52/vile-9.8z.tgz",
+    "size": 2491799,
+    "sha256": "0b3286c327b70a939f21992d22e42b5c1f8a6e953bd9ab9afa624ea2719272f7",
+    "license": "GPL-2",
+    "root": "vile-9.8z",
+    "members": {
+      "COPYING": "all",
+      "AUTHORS": "all",
+      "package/debian/copyright": "all",
+      "README": "11-13",
+      "vile.hlp": "7432-7490 7536-7539",
+      "ntwinio.c": "2426-2428"
+    },
+    "extra": [],
+    "exceptions": [
+      "Specific GPL v2 in COPYING. Check MicroEMACS history in main.c, Hoggatt in filters/ecrypt.c, Spencer and Toronto restrictions in regexp.c and oneliner.c, and wcwidth.c permissions. AUTHORS points to CHANGES for additional credits. Check Vim-derived digraphs.rc. Debian summary is historical."
+    ],
+    "members_sha256": "9755f167849b7e833111cbc7af2a4ec7359499b645f6f4d1f5f1988c00023dc2"
+  },
+  {
+    "cpv": "games-puzzle/lpairs-1.0.5",
+    "file": "distfiles/54/lpairs-1.0.5.tar.gz",
+    "size": 557997,
+    "sha256": "57afe33d2a83229c3cff5efa6512fd2eeac4eacb92d37dd3070db6bbb024dc16",
+    "license": "GPL-2+",
+    "root": "lpairs-1.0.5",
+    "members": {
+      "COPYING": "all",
+      "AUTHORS": "all",
+      "README": "all"
+    },
+    "extra": [
+      "LGPL-2"
+    ],
+    "exceptions": [
+      "Check blank holders in lpairs/dynlist.c and .h. Verify bundled intl selection, Library GPL and Bison 1.35 skeleton exception in intl/plural.c. README credits Granerud and Tango under unversioned CC Attribution-Share Alike, excluding fonts. Resolve graphics version, source and font terms separately."
+    ],
+    "members_sha256": "a79277c794b3c7d654942753560cf8ff9ef9f5130d2edce51d8eec8116a1382e"
+  },
+  {
+    "cpv": "media-sound/chordii-4.5.3",
+    "file": "distfiles/db/chordii-4.5.3.tar.gz",
+    "size": 172983,
+    "sha256": "140d24a8bc8c298e8db1b9ca04cf02890951aa048a656adb7ee7212c42ce8d06",
+    "license": "GPL-3+",
+    "root": "chordii-4.5.3",
+    "members": {
+      "COPYING": "all",
+      "AUTHORS": "all",
+      "README": "44-54",
+      "man/chordii.1": "293-323",
+      "man/a2crd.1": "49-57"
+    },
+    "extra": [
+      "LGPL-2.1"
+    ],
+    "exceptions": [
+      "Distinguish original CHORD GPL v2 or later from Chordii GPL v3 or later. Check whether windows/getopt.c (Miller and NetBSD conditions) or getopt.h (Lesser GPL) contributed."
+    ],
+    "members_sha256": "30e8165e01afe5a6d6786f481ad4e3ce21aea79c82d6a05d864c7eb5f5e97d9e"
+  },
+  {
+    "cpv": "net-ftp/frox-0.7.18-r9",
+    "file": "distfiles/03/frox-0.7.18.tar.bz2",
+    "size": 173355,
+    "sha256": "f7b637dd108444ff9c2302aa134f434e1606a2f965c01492abfbdc9b1c0bd0fc",
+    "license": "GPL-2+",
+    "root": "frox-0.7.18",
+    "members": {
+      "COPYING": "all",
+      "doc/CREDITS": "all",
+      "lib/libiptc/README": "all"
+    },
+    "extra": [],
+    "exceptions": [
+      "Indexed USE includes ssl. Verify OpenSSL linkage and compatibility, no linking exception identified in src/ssl.c. Check static libiptc selection, sstrlib and the Squid attribution in src/bsd.c."
+    ],
+    "members_sha256": "1b03e0d88580d5ad0930e299480104cc184782c24781758b45a98fe38091fdac"
+  },
+  {
+    "cpv": "net-libs/libnetfilter_log-1.0.2-r1",
+    "file": "distfiles/2e/libnetfilter_log-1.0.2.tar.bz2",
+    "size": 304022,
+    "sha256": "e3f408575614d849e4726b45e90c7ebb0e6744b04859555a9ce6ec40744ffeea",
+    "license": "GPL-2+",
+    "root": "libnetfilter_log-1.0.2",
+    "members": {
+      "COPYING": "all"
+    },
+    "extra": [],
+    "exceptions": [
+      "Check libipulog_compat.c, linux_nfnetlink_log.h and nfulnl_test.c without clear notices. Public domain statement in utils/nf-log.c is example-specific. Public header cites GPL without a version."
+    ],
+    "members_sha256": "b096b5007d4c6ca9eeb5a30bee9917379f77a99dc09c7fe2ccb47b5a9cca3602"
+  },
+  {
+    "cpv": "net-mail/email-3.1.3-r2",
+    "file": "distfiles/df/email-3.1.3.tar.bz2",
+    "size": 178396,
+    "sha256": "e96b9341946878c68c3143ac77ddf78e8dc07772056e47cc5781daf804789092",
+    "license": "GPL-2",
+    "root": "email-3.1.3",
+    "members": {
+      "COPYING": "all",
+      "AUTHORS": "all",
+      "THANKS": "all",
+      "email.1.in": "456-465"
+    },
+    "extra": [],
+    "exceptions": [
+      "Compare GPL-2 with v2 or later in src/email.c. Resolve dlib, SMTP commands and Bob Trower b64.c terms for src/mimeutils.c. Verify TLS inputs separately."
+    ],
+    "members_sha256": "29027e67c99dff8cda55d1f9ace9267b830cd3a6724c548c6edc7c72d9219658"
+  },
+  {
+    "cpv": "net-misc/balance-3.57-r1",
+    "file": "distfiles/28/balance-3.57.tar",
+    "size": 102400,
+    "sha256": "3a7e460e4368fdd91425531e273b54faae5408e6b3c6cf266b70893d2e073fcf",
+    "license": "GPL-2",
+    "root": "./balance-3.57",
+    "members": {
+      "COPYING": "all",
+      "balance.1": "293-301"
+    },
+    "extra": [],
+    "exceptions": [
+      "Check Inlab rights reservation in butils.c and unmarked balance.h against the package COPYING reference in balance.c and balance.1."
+    ],
+    "members_sha256": "15e9768e9d730e73cc9ce2924a2b9366e73601f5ce0efaeaeed01a2590f01c43"
+  },
+  {
+    "cpv": "net-misc/inetutils-2.8-r2",
+    "file": "distfiles/9f/inetutils-2.8.tar.gz",
+    "size": 2985957,
+    "sha256": "57b3cf4f77555992881e5ba2a09a63b05aa2c56342a60ed4305b5f45938390b5",
+    "license": "GPL-3+",
+    "root": "inetutils-2.8",
+    "members": {
+      "COPYING": "all",
+      "AUTHORS": "all",
+      "THANKS": "all",
+      "README": "10-24 163-168",
+      "doc/inetutils.texi": "62-70"
+    },
+    "extra": [
+      "LGPL-2.1",
+      "LGPL-3",
+      "FDL-1.3"
+    ],
+    "exceptions": [
+      "Check actual enabled programs, BSD notices alongside GPL headers, ISC permissions, gnulib Lesser GPL 2.1+ and 3+ files, generated whois tables and Bison exception in ftpd/ftpcmd.c. Verify regenerated parser terms and documentation scope separately."
+    ],
+    "members_sha256": "c7a88a54ce00b9e6d6c4347341b04859195471744ca99e1a50254558ea1eab0d"
+  },
+  {
+    "cpv": "net-misc/snarf-7.0-r5",
+    "file": "distfiles/e8/snarf-7.0.tar.gz",
+    "size": 64495,
+    "sha256": "85a0846d452b02eaff225bf68fb36e68dfc55be5a58fda38dcb3602dcc300a89",
+    "license": "GPL-2",
+    "root": "snarf-7.0",
+    "members": {
+      "COPYING": "all",
+      "snarf.1": "121-128"
+    },
+    "extra": [],
+    "exceptions": [
+      "Check scope of snarf.c accompanying-files statement against GLib and Lauri Alanko credits in util.c. Preserve separate snarf.1 permission and Aladdin preservation and aggregation terms if ansi2knr.c ships."
+    ],
+    "members_sha256": "0cc48ca00c526a40021e38a7cf82b0199b6c48215681f4c7a2ad6305a93a7401"
+  }
+]

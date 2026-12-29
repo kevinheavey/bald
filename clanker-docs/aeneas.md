@@ -1965,6 +1965,10 @@ loops, but not `dyn` or parallel iterators.
   `zip` of such a list with others has no model.
 - **A closure for `install_in` that writes through a captured `&mut`** loses the change in the model, which then doesn't compile. Move the vector in and return it.
 - **`context` on an option of a `&mut` borrow** has no model that gives it back. Write `let Some(x) = .. else { bail!(..) }`.
+- **A function that returns borrows of its arguments, called in a loop that adds them to a list** ("Unreachable" in `InterpAbs.ml`). Write its body in the loop
+  (`patched` in `bald-wasm-image-data`). Opaque functions of other crates may still return borrows there.
+- **`ExactSizeIterator::len`** has no model. Pass the number.
+- **Roots in another crate** are translated from optimized MIR, where moves out of tuples can fail. Give each crate its own entry.
 - **Private types named `Slice`, `Vec` or `Result`** clash with the library's in the generated Lean. Rename them.
 - **`extend` of a vector of mutable borrows,** as in `v.extend(a.chunks_mut(2))`: write `for r in a.chunks_mut(2) { v.push(r) }`.
 
@@ -2350,6 +2354,14 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   bodies where layout planned them, whether one thread or several write them.
   [WasmCodePlaced](../verification/aeneas/WasmCodePlaced.lean) concludes that each kept
   function has the body that the claim wants.
+- [WasmSegmentJoin](../verification/aeneas/WasmSegmentJoin.lean) and
+  [WasmSegmentGather](../verification/aeneas/WasmSegmentGather.lean): which data shares a
+  segment, with each byte at its address.
+  [WasmSegmentWrite](../verification/aeneas/WasmSegmentWrite.lean) and
+  [WasmSegmentMove](../verification/aeneas/WasmSegmentMove.lean): the data section, with one
+  segment for all data if the module is movable.
+  [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) concludes that memory has what
+  the claim wants when the module starts.
 - [WasmLocations](../verification/aeneas/WasmLocations.lean): where each function's body went. The
   compact table, in which zero means that there is none, and the general one act as the same
   map from object and index to a start and its removed bytes. This holds for `insert`, `get`,
@@ -2909,6 +2921,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):
   the loader finds exactly one export for each entry that `plan_lld` or `plan_with` gets, with its number, name and target. It
   assumes that no name is listed twice, which only GNU mode allows, and that no exported address is zero or inside the table.
+- [ChosenExports](../verification/aeneas/ChosenExports.lean): those entries are what [the PE claim](pe-link-claim.md#exports-that-are-asked-for-twice)
+  leaves of all requests. There is one for each wish, with its name, target and number, and none for anything else, by the rules of
+  LLD (`windows_ok`) and of GNU ld (`gnu_ok`). `windows_ok` assumes that the claim tells apart requests that Bald tells apart, which `plain_faithful` shows for requests without
+  other names, as on x86-64. `gnu_ok` assumes that no request has `== name`. What `--export-all-symbols` and `--kill-at` do is not covered.
 - [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
   relocations that touch only their field writes the reference's value and
   records its base relocation, or changes nothing and leaves the field to the full path. The short form
@@ -2920,6 +2936,11 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   [FinalSections](../verification/aeneas/FinalSections.lean): some debug sections are
   written again after `.reloc` is counted. Their SECTION fields do not
   grow twice, for any fields and any disjoint ranges in any order.
+- [ResolveTarget](../verification/aeneas/ResolveTarget.lean): what a relocation of an object leads to is the place of the symbol, a number, or
+  what a search for its name finds. [ResolveName](../verification/aeneas/ResolveName.lean) proves that search for any tables, as
+  [PeLinkNames](../verification/PeLinkNames.lean) describes it. If the tables hold what they should, the result is
+  [what the claim asks for](pe-link-claim.md#contents) (`target_right` in [ResolveMeant](../verification/aeneas/ResolveMeant.lean)). Lookups are arbitrary functions in
+  the proofs. Dropped sections, addresses from an earlier link and error texts are left out.
 - [StepCache](../verification/aeneas/StepCache.lean): the steps that a section's
   relocations share are never those of another section, even after the 32-bit
   generation wraps. A symbol keeps its first two types and refuses the
@@ -2951,6 +2972,9 @@ Smaller PE rules include the following.
 - [AutoBase](../verification/aeneas/AutoBase.lean): the automatic image base is a 64 KiB slot
   of GNU ld's range, chosen by the output's name. [SectionAt](../verification/aeneas/SectionAt.lean):
   the section search finds the first that holds the address.
+- [PeOffsets](../verification/aeneas/PeOffsets.lean): `offsets_by_output` puts the contributions of each output section behind each other at multiples of their alignment, for any number of threads, and never fails if the sizes fit 64 bits.
+  [PeAddresses](../verification/aeneas/PeAddresses.lean): output sections are in the given order, aligned and apart, also with a file mapping. 
+  [PeAppend](../verification/aeneas/PeAppend.lean): what goes to the end of an output section, one thing or all of another section, is behind all that is there and aligned. All with the overflow checks on and off. [What they are for](pe-link-claim.md#places).
 - [ModuleSizes](../verification/aeneas/ModuleSizes.lean): a module-definition file's sizes override
   only what they state. [ModuleNames](../verification/aeneas/ModuleNames.lean): the image and output
   names for any bytes.

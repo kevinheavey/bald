@@ -197,20 +197,9 @@ pub(super) fn apply<'a>(
             continue;
         };
         ensure!(source != destination, "cyclic /MERGE output sections");
-        let &OutSec { align: source_align, size: source_size, chars: source_chars, has_raw: source_raw, .. } =
-            &plan.outsecs[source.index()];
-        let source_initialized = plan.outsecs[source.index()].raw_size();
+        let (extent, source_chars) = (plan.outsecs[source.index()].extent(), plan.outsecs[source.index()].chars);
         let target = &mut plan.outsecs[destination.index()];
-        let offset =
-            target.size.checked_add(source_align - 1).context("merged section offset overflow")? & !(source_align - 1);
-        target.initialized_size = Some(target.raw_size().max(if source_initialized == 0 {
-            0
-        } else {
-            offset.checked_add(source_initialized).context("merged initialized size overflow")?
-        }));
-        target.size = offset.checked_add(source_size).context("merged section size overflow")?;
-        target.align = target.align.max(source_align);
-        target.has_raw |= source_raw;
+        let offset = target.append_section(extent).context("merged section size overflow")?;
         // Destination memory permissions win, matching link.exe and LLD.
         if source_chars & IMAGE_SCN_CNT_CODE != 0 {
             target.chars = (target.chars | IMAGE_SCN_CNT_CODE)

@@ -560,12 +560,23 @@ def Claim.Holds (out : Module) (im : Image) (bits value : Nat) : Claim → Prop
   | .trapAddress t base weak => weak = true ∧ (value : Int) = -(base : Int) % 2^bits ∨
       ∃ i, 0 < value+base ∧ entryAt out im.table (value+base) = some i ∧ Traps out i t
 
+/-- Whether an unsigned address is the claimed one itself, not only modulo its size: an engine adds the offset of a load or store to an
+address without dropping a carry. -/
+def Claim.Exact (im : Image) (value : Nat) : Claim → Prop
+  | .thing t offset => ∃ n, im.at t = some n ∧ (value : Int) = n+offset
+  | .number n => (value : Int) = n
+  | _ => True
+
+/-- Whether a field holds what a claim says. -/
+def Claim.Fills (out : Module) (im : Image) (format : Format) (role : Role) (value : Nat) (c : Claim) : Prop :=
+  c.Holds out im format.bits value ∧ (format.encoding = .uleb → role = .address → c.Exact im value)
+
 /-- `output` is the contents that `input` stands for in file `f`. -/
 def Link.Contents (l : Link) (out : Module) (im : Image) (code : Bool) (f here : Nat)
     (input : Bytes) (fixups : List Fixup) (output : Bytes) : Prop :=
   ∃ values, Same code 0 input fixups output values ∧
     ∀ p ∈ values, ∃ c format role, field? p.1.kind = some (format, role) ∧
-      l.claim im f (if code then none else some here) p.1 = .ok c ∧ c.Holds out im format.bits p.2
+      l.claim im f (if code then none else some here) p.1 = .ok c ∧ c.Fills out im format role p.2
 
 /-! ## Constructors and exports -/
 

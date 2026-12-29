@@ -2,8 +2,8 @@
 //! a full link would no longer pull in. A patch keeps
 //! every member the image holds, which is harmless for code and data
 //! nothing reaches; but a full link without the member also lacks its
-//! exports and other directives, its static initializers and its TLS
-//! callbacks, so a patch must not keep one that has them.
+//! exports and other directives, its static initializers, its TLS
+//! callbacks and the warnings about it, so a patch must not keep one that has them.
 mod unreached;
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
@@ -513,6 +513,14 @@ pub fn dropped(
         && let Some(&(_, owner)) = stood_in.iter().find(|&&(_, owner)| members.contains(&(owner as u32)))
     {
         return common_returns(owner);
+    }
+    // Relinks repeat the full link's warnings, those about a member too.
+    if let Some(members) = &closure
+        && let Some(warnings) = cache.cache_path().and_then(bald_pe_relink_warnings::load)
+        && let Some(name) = (members.iter().map(|&index| &state.objects[index as usize].name))
+            .find(|name| warnings.iter().any(|warning| warning.mentions(name)))
+    {
+        return Err(format!("{name} may no longer be needed, and the full link printed a warning about it"));
     }
     let decline = closure.is_none_or(|members| members.into_iter().any(|index| effects(index as usize)));
     if decline {

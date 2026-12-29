@@ -1,0 +1,30 @@
+{
+  "app-admin/cronlocker-0.5.0": {
+    "archive": "cronlocker-0.5.0.tar.gz",
+    "excluded": 6,
+    "package_inputs": 22,
+    "raw_link_sha256": {
+      "cronlocker": "ea327c1e666a5323974d7389259a4f5f39efcca20ab180a215bb83aa79c4764b"
+    }
+  },
+  "app-admin/lsyncd-2.3.1": {
+    "archive": "lsyncd-2.3.1.tar.gz",
+    "excluded": 6,
+    "package_inputs": 4,
+    "raw_link_sha256": {
+      "lsyncd": "8c78229c71593d97dac2bc4542a611b19c35b5005431a012a7fbc1131e5f1d0d"
+    }
+  },
+  "sys-apps/ucspi-proxy-1.1-r1": {
+    "archive": "ucspi-proxy-1.1.tar.gz",
+    "excluded": 0,
+    "package_inputs": 13,
+    "raw_link_sha256": {
+      "ucspi-proxy": "2d1fca7a4cb4626ba5749fb692bba0c61907f5dae9785eb714af79d89cbef2db",
+      "ucspi-proxy-http-xlate": "78f3659f9693925f3537bf1137d16afb8174225002875a814d7e7243bbf0cc12",
+      "ucspi-proxy-imap": "584c854f8edc47e5ccea583e5ba03eb7ea13383e741df9853ad5f29b6403b9af",
+      "ucspi-proxy-log": "1a44445518603ac47a426e405798212bc473c2fddffb4f87078fec0844aed428",
+      "ucspi-proxy-pop3": "ea92ce39a85e9f9878b24896b6ff06f2eba5e38827eab592868fc50a2a81ce28"
+    }
+  }
+}

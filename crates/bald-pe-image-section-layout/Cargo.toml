@@ -14,7 +14,6 @@ anyhow.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-error.workspace = true
-bald-layout-sequence.workspace = true
 bald-par.workspace = true
 bald-pe-directory-merge.workspace = true
 bald-pe-image-buf.workspace = true
@@ -22,7 +21,6 @@ bald-pe-write-plan.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-write-reloc.workspace = true
 bald-pe-write-types.workspace = true
-bald-relink-reuse.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

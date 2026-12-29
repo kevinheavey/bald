@@ -2659,6 +2659,36 @@ fn a_member_an_edit_stops_using_runs_no_constructor() {
     relinks_as_scratch(&[], &[("a", a, a), ("b", b1, b2)], &[&[member]]);
 }
 
+/// A member can list a constructor of which a unit has the copy that the link
+/// uses. It runs for the member while the link uses the member, or else while
+/// something else keeps the function.
+#[test]
+fn a_constructor_a_member_shares_runs_as_often_as_in_a_full_link() {
+    let shared = |attribute: &str| {
+        format!("extern int count; __attribute__(({attribute}weak)) void shared(void) {{ count++; }}\n")
+    };
+    let hub = "void __wasm_call_ctors(void); int count; int f(int);
+        __attribute__((export_name(\"t_run\"))) int t_run(void) { __wasm_call_ctors(); return count * 10 + f(1); }";
+    let copy = &format!("{} int plain(int x) {{ return x; }}", shared(""));
+    let member = &format!("{} int part(int x) {{ return x + 1; }}", shared("constructor,"));
+    // Dead code that loads the member.
+    let loads = "int part(int); int dead(int x) { return part(x); }\n";
+    let uses = &format!("{loads} int f(int x) {{ return part(x); }}");
+    let unused = &format!("{loads} int plain(int); int f(int x) {{ return plain(x); }}");
+    relinks_as_scratch(&[], &[("hub", hub, hub), ("copy", copy, copy), ("f", uses, unused)], &[&[member]]);
+    relinks_as_scratch(&[], &[("hub", hub, hub), ("copy", copy, copy), ("f", unused, uses)], &[&[member]]);
+
+    // Another unit loads the member, and the edit changes what calls the function.
+    let calls = "int plain(int); void shared(void); int f(int x) { if (x > 5) shared(); return plain(x); }";
+    let does_not = "int plain(int); int f(int x) { return plain(x); }";
+    let keeps = &format!("{copy} int more(int x) {{ if (x) shared(); return x; }}");
+    let through = "int plain(int), more(int); int f(int x) { return x > 5 ? more(x) : plain(x); }";
+    for (before, after) in [(calls, does_not), (does_not, calls), (does_not, through), (through, does_not)] {
+        let units = [("hub", hub, hub), ("copy", keeps, keeps), ("loads", loads, loads), ("f", before, after)];
+        relinks_as_scratch(&[], &units, &[&[member]]);
+    }
+}
+
 /// A weak undefined reference loads no archive member: it stays null.
 #[test]
 fn a_weak_reference_an_edit_adds_loads_no_member() {

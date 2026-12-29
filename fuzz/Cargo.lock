@@ -7283,6 +7283,7 @@ dependencies = [
  "bald-wasm-instructions",
  "bald-wasm-linker-code",
  "bald-wasm-object",
+ "bald-wasm-options",
  "bald-wasm-reachability",
  "bald-wasm-resolution",
  "bald-wasm-select",
@@ -7320,6 +7321,7 @@ dependencies = [
  "bald-wasm-features",
  "bald-wasm-finish",
  "bald-wasm-image-code",
+ "bald-wasm-image-data",
  "bald-wasm-image-layout",
  "bald-wasm-image-prefix",
  "bald-wasm-image-sections",
@@ -7354,6 +7356,18 @@ dependencies = [
  "bald-wasm-patch",
  "bald-wasm-segments",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-image-data"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-wasm-compress",
+ "bald-wasm-patch",
+ "bald-wasm-runtime",
+ "bald-wasm-segments",
+ "bald-wasm-strings",
 ]
 
 [[package]]
@@ -7450,6 +7464,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-resolution",
  "bald-wasm-value-types",
+ "bald-wasm-values",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]

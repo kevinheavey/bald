@@ -1,4 +1,5 @@
 //! arm64 and arm64e.
+use crate::section::Sites;
 use crate::{Aim, Failure, Fixup, Names, distance, field, offset, place, signed32};
 use bald_aarch64_encoding::{imm12_scale, patch_adr, patch_field};
 use bald_macho_types::{
@@ -7,15 +8,16 @@ use bald_macho_types::{
     ARM64_RELOC_TLVP_LOAD_PAGE21, ARM64_RELOC_TLVP_LOAD_PAGEOFF12, ARM64_RELOC_UNSIGNED,
 };
 
-/// Apply `fixup`. `route` sees where a branch goes, and may send it to a
-/// thunk instead.
+/// Apply `fixup`, the relocation `index` of its section. `sites` sees where a
+/// branch goes, and may send it to a thunk instead.
 #[inline]
-pub fn apply<N: Names>(
+pub fn apply<E, N: Names<Error = E>, S: Sites<N, E>>(
     out: &mut [u8],
     fixup: Fixup,
     names: &N,
-    route: impl FnOnce(u64) -> Result<u64, N::Error>,
-) -> Result<(), Failure<N::Error>> {
+    index: usize,
+    sites: &mut S,
+) -> Result<(), Failure<E>> {
     let (cell, direct) = match aim(fixup.kind, fixup.addend, names)? {
         // dyld writes the field.
         Aim::Bound => return crate::pointer_width(fixup.width),
@@ -28,7 +30,7 @@ pub fn apply<N: Names>(
         }
     };
     let target = if fixup.kind == ARM64_RELOC_BRANCH26 {
-        match route(cell) {
+        match sites.route(index, fixup.place, cell) {
             Ok(target) => target,
             Err(error) => return Err(Failure::Name(error)),
         }

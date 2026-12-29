@@ -276,6 +276,12 @@ The first link of an output is byte for byte what it was, and what `--no-increme
 DWARF 4, `--gc-sections`, DLLs, and the links that get no room. Random edits, with inlined functions and split `.cold` parts,
 gave the same behaviour and DWARF as clean links. So did gdb under Wine: breakpoints in inlined functions, stepping, locals, backtraces.
 
+## Warnings about directives
+
+A full link records the warnings it prints about `.drectve` options, and relinks repeat them. GNU ld's text does not name the object, so the
+record does: an edit of an object with such a warning links in full, as the edit may drop the option.
+So does an edit that may drop the last use of an archive member a warning names, whatever the warning (`dropped_uses`).
+
 ## A patch that was held up
 
 A patch held up for seconds, by a disk that flushes, used to make the recorded cost of a patch exceed that of a full link for good. No later

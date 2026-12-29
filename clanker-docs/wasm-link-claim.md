@@ -171,8 +171,8 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | Numbers and [custom sections](../verification/aeneas/WasmCustom.lean). None for objects |
 | Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)** and **[the winner of each name](#the-definition-of-each-name)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | **[The ordered walk](#what-stays)**. [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
-| Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Functions](#which-numbers-functions-have), [data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
-| Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies, and `bald_wasm_segments::segments` places data | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
+| Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Functions](#which-numbers-functions-have), [imports](#which-numbers-imports-have), [table entries, globals and tags](#table-entries-and-the-modules-own-globals-and-tags), [data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
+| Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies. `bald_wasm_image_data::join` and `bald_wasm_segments` place data | **[Both stages, given the numbers](#balds-functions)**. [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers). [Exports are those of the claim](../verification/aeneas/WasmExportClaim.lean), if Bald's tables mean what they should, and [the linker's globals](../verification/aeneas/WasmGlobalsOwn.lean) have the values that layout gives. Not the choice of imports, tables and tags |
 | Startup | `bald_wasm_linker_code`, `bald_wasm_runtime`, `bald_wasm_image` | [Which constructors run, and in what order](../verification/aeneas/WasmLinkerOrder.lean), [the code that calls them, and that of wrapped commands](../verification/aeneas/WasmLinkerBodies.lean), [the code that fills shared memory and sets up threads](../verification/aeneas/WasmRuntimeCode.lean), [the relocator](../verification/aeneas/WasmRuntimeLoad.lean), what [these](../verification/WasmLinkPrepareBoot.lean) [do](../verification/WasmLinkPrepareLoad.lean), and [that they are valid](../verification/aeneas/WasmRuntimeValid.lean) |
 | Custom sections | `bald_wasm_customs`, `Patcher::custom_fields` in `bald_wasm_patch`, `bald_wasm_finish::finish::finish` | [Where each file's part lies, and that the parts keep their bytes](../verification/aeneas/WasmCustomParts.lean). Not their fields |
@@ -187,6 +187,11 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
   With a dump of the patcher's tables (not in the repository), all conditions held on 2026-12-29 for 654 links that `wasm_link_claim.py`,
   `wasm_link_basic.py`, `wasm_link_exceptions.py`, `wasm_link_shared.py` and `wasm_link_meaning.py` make: static, shared and movable, with
   threads and 64-bit memory. The first version of `Fits` failed this test, as it also asked about unused symbols.
+- `Records.Reads.fits` in [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean) proves `Records.Fits` from `Selected.Fits` and `Assigned.Fits`: what a reference means
+  and which number it has, for data, functions, tables and tags. `Records.Reads` says how the patcher's tables are those shared ones. `Owed` has
+  the rest. Numbers (stream 138) owe `call`, `got`, `slot`, `stub` and `dynamic`: imports that calls go through, GOT globals and table entries.
+  They also owe types, functions that trap, the linker's own functions and globals, and that a segment of strings starts where its first string does.
+  Validity (stream 134) owes that numbers are below 2^32, and startup (stream 140) owes `stores`.
 - `value_ok` in [WasmPatchValue](../verification/aeneas/WasmPatchValue.lean) proves that `Patcher::value` returns `Records.field` for every relocation, or an
   error where that is nothing. `body_ok` and `data_ok` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean) prove that `in_place` and
   `patch_data` make the contents that the claim wants, if the tables fit.
@@ -201,6 +206,22 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 - `Linked` says that the patcher that `emit` calls is the one of the other proof. Each translation has its own copy of the types.
 
 Three kinds of body are left out: those that name data or element segments, whose length may change, those with room for later edits, and `--compress-relocations`.
+
+**Where data goes.** `data_placed` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) proves stage `Data` for each segment, given its address:
+
+- `join_ok` in [WasmSegmentGather](../verification/aeneas/WasmSegmentGather.lean): `bald_wasm_image_data::join` patches each kept segment once, and adds common symbols and
+  pools of strings. The output segments then have each byte at its address and zeros between them. They are in order and don't overlap
+  (`finish_ok` in [WasmSegmentJoin](../verification/aeneas/WasmSegmentJoin.lean)).
+- `emit_ok` and `emit_movable_ok` ([WasmSegmentWrite](../verification/aeneas/WasmSegmentWrite.lean), [WasmSegmentMove](../verification/aeneas/WasmSegmentMove.lean)): the
+  data section that Bald appends. It reads as these segments (`pieces_read`, `moved_read`).
+- `static_memory` and `movable_memory`: so memory has these bytes when the module starts, if what the start function clears is zero (`Clears`).
+
+- For strings, [WasmStringPlaced](../verification/aeneas/WasmStringPlaced.lean): in a pool, a string has the pool's address and its own place there (`pooled_placed`). In
+  a segment that no pool has, it is where the input has it (`alone_placed`). `pooled_placed` assumes that the pool holds the string at that place (`Holds`),
+  which is for a proof of `bald_wasm_strings::merge`.
+
+They assume that layout gives segments disjoint addresses. An empty segment may share the address of the next one, but has to come first. Otherwise joining the two would drop the
+bytes of the other. `Known` has the rest: which segment of Bald's belongs to a file's, and that there is room for it.
 
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 
@@ -226,7 +247,7 @@ Tried with the Aeneas pin 189389ad97 on 2026-12-29:
   `Walked.Roots` says which symbols the exports need.
 - [WasmReachWalk](../verification/aeneas/WasmReachWalk.lean): the ordered walk ([`reach`](../crates/bald-wasm-gc-walk/src/reach.rs)). If it returns without an error,
   the queue is empty and the marks are closed (`Inv`). All that was queued is marked. Each promoted archive member has its constructors, retained segments and local `used`
-  symbols marked (`Rooted`). A member that waits has no live definition. `walk_exact` in [WasmReachMembers](../verification/aeneas/WasmReachMembers.lean) says all of
+  symbols marked (`Rooted`). A member that waits has no live definition. Only files that were there from the start or have a live definition get anything marked (`Home`). `walk_exact` in [WasmReachMembers](../verification/aeneas/WasmReachMembers.lean) says all of
   this from the state before the walk.
 
 `walk_exact` assumes three things: that an object's definitions are numbered after its imports (`Numbered`), which is for the reader of objects,
@@ -235,10 +256,34 @@ that `resolve` always gives the same answer for a symbol, and that what is marke
 `reached_exact` in [WasmReachRecords](../verification/aeneas/WasmReachRecords.lean) joins the last two layers: `Inv` gives `Walked.Reached` for Bald's objects and marks,
 read as `Selected` and `Walked`. It assumes that each kept function and segment has the relocations of its file (`Reads`), which is for the reader of objects.
 
+**From the options on.** `walk` first queues its roots, in two functions of [`roots`](../crates/bald-wasm-gc-walk/src/roots.rs). Between and after them it only queues more,
+for names of exports. `begin_exact` in [WasmReachBegin](../verification/aeneas/WasmReachBegin.lean) joins them with the walk:
+
+- `symbols` queues the definitions that flags, `--export-all` and `--export-dynamic` ask for (`root_exact`). `flagged_exact` in
+  [WasmReachFlagged](../verification/aeneas/WasmReachFlagged.lean) says this as `Walked.Roots.flagged`. It takes from the reader that Bald's symbols are those of
+  the files (`Mirrors`), and from selection what happens to the names of chosen definitions (`Owns`).
+- `files` queues what each file keeps (`files_exact`), and without `--gc-sections` marks all that no COMDAT group drops. An archive member waits under
+  `--gc-sections`. So in the end, each file has its roots, or it is a member without a live definition (`Standing`).
+  A file with anything marked is not such a member, so its constructors run (`runs_exact`).
+  `walk` leaves out only archive members that it didn't promote, and those with something marked and no promotion have no constructors.
+
+With these as checks at run time, the tests of `wasm_links` passed on 2026-12-29 (3,344 walks, 138 with `--wrap`). `Owns.free` failed only in tests with files that disagree on the type of
+a function. The claim isn't about those links.
+
+**In parallel.** Links with 16,384 symbols and several threads take another walk. Its workers are the functions of [`worker`](../crates/bald-wasm-reachability/src/worker.rs),
+which see the shared marks through a trait. `Contract` in [WasmShareWorker](../verification/aeneas/WasmShareWorker.lean) is what they rely on: marks stay, and one
+call is the first to make each. Marks of other workers can appear between any two steps.
+
+- `work_exact`: a worker that ends without a failure has settled its batch, and all that it was the first to mark, or gave it to another job.
+- `jobs_exact` in [WasmShareJoin](../verification/aeneas/WasmShareJoin.lean): so if every job ends without a failure, the marks have the invariant of the ordered
+  walk with an empty queue. The ordered walk then goes on from there.
+
+This takes from [`reachability::mark`](../crates/bald-wasm-reachability/src/reachability.rs) that it starts a job for each batch, waits for all of them, and
+drops the marks if one failed. From Rust's atomics, it takes the contract. [Aeneas can't translate `scope`](aeneas.md#parallel-code).
+
 The walk doesn't check that a reference has a meaning. Bald reports undefined names after it, so `Closed.means` is for that step.
 
-**Not proved yet:** what `gc_roots::prepare` and the first half of `walk` mark and queue, the parallel walk that large links with several threads take
-(`reachability::mark`), and the second walk without the bounds of sections that have no live segment.
+**Not proved yet:** that `gc_roots::prepare` queues what `--entry` and `--export` name, and the second walk without the bounds of sections that have no live segment.
 
 ### The order of the files
 
@@ -305,6 +350,27 @@ It also says that the module has as many functions as that. `Before.number` is t
 Given, but not proved yet: the list of live functions has each once. How these numbers get to the symbols of objects, and the wrappers of
 commands after the end, are also left.
 
+### Which numbers imports have
+
+`imports::run` numbers imported functions, globals and tags with `numbers::intern`, which finds the import with some key in a list or adds it at the end.
+`intern_ok` in [WasmIntern](../verification/aeneas/WasmIntern.lean) says that the number is the place of an import with that key, that each key has one
+number, and that no other import moves.
+
+Imports can move later: a loader's globals go after the others (`got_order::reorder`), and functions and tags get the order of the symbol table. All three end in
+`numbers::arrange`. `arrange_ok` in [WasmPlaces](../verification/aeneas/WasmPlaces.lean) says that each import is then at the place that the returned table gives, and `reorder_ok` that this holds for a loader's globals.
+
+Given, but not proved yet: the order of functions and tags has each once (it is a sorted range), and `imports::run` changes the numbers of all symbols by the
+returned table. It adds a few imports without `intern`: the bases of a movable module, and weak definitions of a shared library.
+
+### Table entries, and the module's own globals and tags
+
+[WasmSlots](../verification/aeneas/WasmSlots.lean) is about two functions of `bald_wasm_values`. `slots_ok` says that each function in the table has the entry at its
+place, counted from the first one, and that `TableIndices::get` finds it. Other functions have none. `numbered_ok` says the same of `IndexedValues::numbered`, which gives
+the module's own globals and tags the numbers after the imports and the linker's globals.
+
+Given, but not proved yet: each function is in the table's list once, and each global and tag in its list. An undefined function's entry goes by its name
+(`with_symbols`), which is also left.
+
 ### Where Bald places data
 
 `segments_ok` in [WasmPlaceAll](../verification/aeneas/WasmPlaceAll.lean) is about `place::segments`, which gives every live data segment its address. On a fresh
@@ -322,6 +388,15 @@ hypotheses.
 boundaries span the list, and the segments between two boundaries have one name and are all thread-local or all not.
 
 Given, but not proved yet: every segment in the list exists and has an alignment below 2^64, and strings start inside their pool. Links with a saved plan (`replan`) are left out.
+
+### The stack, the heap and the names of these places
+
+[WasmEdges](../verification/aeneas/WasmEdges.lean) says that the stack is at the start of memory or behind the data (`stack_ok`), and that the heap starts behind the stack,
+the data and the room that is kept for more data (`heap_ok`). [WasmNamedEdges](../verification/aeneas/WasmNamedEdges.lean) says which address each of the linker's own names
+stands for (`edges_ok`). If memory is full to its last address, then the heap starts at 0, and `edges_ok` doesn't cover that.
+
+`Laid.marks` in [WasmLinkNumbered](../verification/WasmLinkNumbered.lean) derives `marks` of `Numbers` from this, without Rust. Left are `__rodata_start` and
+`__rodata_end`, which depend on the data.
 
 ## What is assumed
 

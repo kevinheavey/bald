@@ -27,7 +27,7 @@ structure Pointer (c : Context) (s : Site) (f : Fixup) (pcrel : Bool) (target : 
 def Fixed (c : Context) (d : Resolved) : Prop := c.slides = false ∧ d.home ≠ .outside ∧ d.coalesced = false
 
 variable {via : Int → Int} {c : Context} {s : Site} {i : Nat} {d : Resolved} {f : Fixup} {pcrel : Bool} {out : Slice Std.U8} {held : Int}
-  {run : Result (core.result.Result Unit (Failure E) × Slice Std.U8)}
+  {run : core.result.Result Unit (Failure E) → Slice Std.U8 → Prop}
 
 private theorem flag {arch : MachoLink.Arch} (auth : f.kind.val = 11 → arch = .arm64e ∧ f.width.val = 8) :
     (arch == .arm64e && f.kind.val == 11) = decide (f.kind.val = 11) := by
@@ -40,12 +40,12 @@ theorem symbol_core (p : Pointer c s f pcrel (.symbol i) out held) (sym : Symbol
     (narrow : f.width.val = 4 → Fixed c d ∧
       ∀ r a, MachoLink.Reloc.aim c s (fixup f pcrel (.symbol i)) (word out.val f.at.val f.width.val) = .ok (r,a) → Near a)
     (signature : f.kind.val = 11 → ∀ v, d.home ≠ .constant v)
-    (bound : d.home = .outside → run = ok (.Ok (),out))
+    (bound : d.home = .outside → run (.Ok ()) out)
     (written : ∀ u place, d.home ≠ .outside → find.address names = ok (.Ok u) →
       (f.width.val = 4 → ∀ t, place = .ok t → -2 ^ 63 ≤ t ∧ t < 2 ^ 63) →
       (∀ a : Std.I64, a.val = held → ∃ x, pointer_value find a u f.addend names = ok x ∧ Holds x place) →
-      ∃ x after, run = ok (x,after) ∧ Fills out after x f.at.val f.width.val (place >>= numbered f.width.val)) :
-    ∃ x after, run = ok (x,after) ∧ Does out after x (applyVia via c s (fixup f pcrel (.symbol i)) (bytes out.val)) := by
+      ∃ x after, run x after ∧ Fills out after x f.at.val f.width.val (place >>= numbered f.width.val)) :
+    ∃ x after, run x after ∧ Does out after x (applyVia via c s (fixup f pcrel (.symbol i)) (bytes out.val)) := by
   obtain ⟨legal,table,width,auth,room,total,whole⟩ := p
   have ordinary := sym.ordinary nofun
   have aimed := MachoRelocAims.pointed (s := s) (stored := word out.val f.at.val f.width.val) table rfl rfl sym.known ordinary rfl rfl
@@ -118,12 +118,12 @@ theorem section_core {base : Std.U64} (p : Pointer c s f pcrel (.section_ i) out
     (sum : Sums held f.addend.val)
     (narrow : f.width.val = 4 → c.slides = false ∧
       ∀ r a, MachoLink.Reloc.aim c s (fixup f pcrel (.section_ i)) (word out.val f.at.val f.width.val) = .ok (r,a) → Near a)
-    (missing : ∀ e, find.address names = ok (.Err e) → ∃ e after, run = ok (.Err e,after))
+    (missing : ∀ e, find.address names = ok (.Err e) → ∃ e after, run (.Err e) after)
     (written : ∀ u place, find.address names = ok (.Ok u) →
       (f.width.val = 4 → ∀ t, place = .ok t → -2 ^ 63 ≤ t ∧ t < 2 ^ 63) →
       (∀ a : Std.I64, a.val = held → ∃ x, pointer_value find a u f.addend names = ok x ∧ Holds x place) →
-      ∃ x after, run = ok (x,after) ∧ Fills out after x f.at.val f.width.val (place >>= numbered f.width.val)) :
-    ∃ x after, run = ok (x,after) ∧ Does out after x (applyVia via c s (fixup f pcrel (.section_ i)) (bytes out.val)) := by
+      ∃ x after, run x after ∧ Fills out after x f.at.val f.width.val (place >>= numbered f.width.val)) :
+    ∃ x after, run x after ∧ Does out after x (applyVia via c s (fixup f pcrel (.section_ i)) (bytes out.val)) := by
   obtain ⟨legal,table,width,auth,room,total,whole⟩ := p
   have aimed := MachoRelocAims.sectioned (s := s) (stored := word out.val f.at.val f.width.val) table rfl rfl (.inl rfl)
   rw [total] at aimed

@@ -1,0 +1,157 @@
+{
+  "binary": {
+    "dev-libs/libvterm-0.3.3": {
+      "offset": 75663872,
+      "pack": "data/pack-00208.tar",
+      "sha256": "a61b185b02a9a8c3ef1efda5024317c159a8e486720a2aeabfe85ca7ec1645fb",
+      "stored_size": 63875
+    },
+    "media-libs/taglib-2.3.2-r1": {
+      "offset": 279889920,
+      "pack": "data/pack-00002.tar",
+      "sha256": "581fbcd3a19d4f5ac65e753da4f3be8f8901e21261c40164634e2d1fcf4549a4",
+      "stored_size": 573709
+    }
+  },
+  "common": {
+    "app-editors/emacs-31.1-r5": {
+      "BINPKGMD5": "dc2e5d2cec302b455fd33249afd90c22",
+      "BUILD_TIME": "1797161057",
+      "SLOT": "31",
+      "USE": "X abi_x86_64 acl amd64 elibc_glibc gmp inotify kernel_linux libxml2 ssl threads xattr xpm zlib"
+    },
+    "app-emacs/emacs-common-1.14": {
+      "BINPKGMD5": "a04627b85f7921d345c681d923605de7",
+      "BUILD_TIME": "1775820688",
+      "SLOT": "0",
+      "USE": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "app-eselect/eselect-ctags-1.20": {
+      "BINPKGMD5": "1c8a28706c727b9a039a76a53d1af087",
+      "BUILD_TIME": "1793697096",
+      "SLOT": "0",
+      "USE": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "app-eselect/eselect-emacs-1.20": {
+      "BINPKGMD5": "929d1b6d9d009cb87111754f9f4c38e7",
+      "BUILD_TIME": "1793697176",
+      "SLOT": "0",
+      "USE": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "net-libs/liblockfile-1.17": {
+      "BINPKGMD5": "a49a5c8e6127ae489bede1b04c926326",
+      "BUILD_TIME": "1794088512",
+      "SLOT": "0",
+      "USE": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    }
+  },
+  "sources": {
+    "doxymacs-1.8.0.tar.gz": [
+      "a23fd833bc3c21ee5387c62597610941e987f9d4372916f996bf6249cc495afa",
+      "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/58/doxymacs-1.8.0.tar.gz"
+    ],
+    "emacs-31.1-patches-6.tar.xz": [
+      "c859c3008aba1bad07b3c5e835b530b014fd2ff7a982735a4d189bbddde8bae0",
+      "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/50/emacs-31.1-patches-6.tar.xz"
+    ],
+    "emacs-31.1.tar.xz": [
+      "1da5790d9580c81932b5bf700633114468da7b3412d69faa767daebf974f4586",
+      "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/6b/emacs-31.1.tar.xz"
+    ],
+    "emacs-common-1.14.tar.xz": [
+      "fdf581fa266887e4e5897f6a0a09d245e7ae234e636a594080873c08b13972de",
+      "https://distfiles.gentoo.org/pub/proj/emacs/emacs-common-1.14.tar.xz"
+    ],
+    "emms-24.tar.gz": [
+      "1ce4901e67ff975f6d758588c26a6942f8428f8cf808b831fc9577188a336978",
+      "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/71/emms-24.tar.gz"
+    ],
+    "eselect-emacs-1.20.tar.xz": [
+      "de40612f2ce9ce8f021f48cd7976654930618fd1495cafd8557d5bbb3969776d",
+      "https://distfiles.gentoo.org/pub/proj/emacs/eselect-emacs-1.20.tar.xz"
+    ],
+    "gnuserv-3.12.8.tar.gz": [
+      "c9ba560e7d773c175ef1cbced8fae17d7a921b050a11457971a7b7a6216aeed9",
+      "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/f8/gnuserv-3.12.8.tar.gz"
+    ],
+    "liblockfile-1.17.tar.gz": [
+      "7d34e4b054f878be492dd782c34bfe2107689414aa82a361202756bbe3ec6ad8",
+      "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/9a/liblockfile-1.17.tar.gz"
+    ],
+    "utfcpp-4.0.6.tar.gz": [
+      "6920a6a5d6a04b9a89b2a89af7132f8acefd46e0c2a7b190350539e9213816c0",
+      "https://codeload.github.com/nemtrif/utfcpp/tar.gz/refs/tags/v4.0.6"
+    ],
+    "vm-8.2.0b.tgz": [
+      "6945821a521844a429ae3d0e25db69755185fa848343fdc3c754ab16344d2a12",
+      "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/57/vm-8.2.0b.tgz"
+    ],
+    "vterm-0.0.2_p20240705.tar.gz": [
+      "9bae9553f98ca0cc0a1e4bff9ebc4741733a2217d0c57fb065d3a6e844c17483",
+      "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/92/vterm-0.0.2_p20240705.tar.gz"
+    ]
+  },
+  "targets": {
+    "app-emacs/doxymacs-1.8.0-r6": {
+      "archives": [
+        "doxymacs-1.8.0.tar.gz"
+      ],
+      "extras": {},
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "app-emacs/emms-24": {
+      "archives": [
+        "emms-24.tar.gz"
+      ],
+      "extras": {
+        "dev-libs/utfcpp-4.0.6": {
+          "BINPKGMD5": "71541cd1e78f6ca255d690f220bec870",
+          "BUILD_TIME": "1759761817",
+          "SLOT": "0",
+          "USE": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+        },
+        "media-libs/taglib-2.3.2-r1": {
+          "BINPKGMD5": "82a994652485cfea7a9851f04a41b272",
+          "BUILD_TIME": "1794388752",
+          "SLOT": "0/2",
+          "USE": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+        }
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "app-emacs/gnuserv-3.12.8-r8": {
+      "archives": [
+        "gnuserv-3.12.8.tar.gz"
+      ],
+      "extras": {},
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "app-emacs/vm-8.2.0_beta-r1": {
+      "archives": [
+        "vm-8.2.0b.tgz"
+      ],
+      "extras": {},
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ssl"
+    },
+    "app-emacs/vterm-0.0.2_p20240705": {
+      "archives": [
+        "vterm-0.0.2_p20240705.tar.gz"
+      ],
+      "extras": {
+        "app-editors/emacs-31.1-r5": {
+          "BINPKGMD5": "ab77263e1d693840d951a8386f96ef23",
+          "BUILD_TIME": "1797394358",
+          "SLOT": "31",
+          "USE": "X abi_x86_64 acl amd64 dynamic-loading elibc_glibc gmp inotify kernel_linux libxml2 ssl threads xattr xpm zlib"
+        },
+        "dev-libs/libvterm-0.3.3": {
+          "BINPKGMD5": "af2d64ad103d989becde6c6ae38bc777",
+          "BUILD_TIME": "1794152103",
+          "SLOT": "0",
+          "USE": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+        }
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    }
+  }
+}

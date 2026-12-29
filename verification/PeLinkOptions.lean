@@ -508,6 +508,7 @@ def directive (j : Job) (arg : String) : Result Job := do
   let (name,value) := splitOption arg
   -- The files chosen already contain what `/include` names.
   if name == "include" then return j
+  require (name != "nodefaultlib" || value.isSome) "/nodefaultlib is not allowed in .drectve"
   if let ("export",some v) := (name,value) then do
     let v ← if j.bfd then gnuDirective v else pure v
     let e ← Offered.parse v

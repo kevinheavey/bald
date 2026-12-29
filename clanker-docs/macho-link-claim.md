@@ -148,6 +148,35 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [Segment commands](../verification/aeneas/MachoSegmentCommand.lean), [run paths](../verification/aeneas/MachoRpath.lean), [which libraries stay](../verification/aeneas/MachoDylibKeep.lean) |
 | Validity | `bald_macho_linkedit`, `bald_macho_sign` | [Places of tables](../verification/aeneas/MachoLinkeditPlace.lean), [the signature](../verification/aeneas/MachoSeal.lean) |
 
+### Bald's records
+
+[MachoLinkBald](../verification/MachoLinkBald.lean) says how Bald's records are read in the words of the claim. All streams use it, so that a proof of one step
+needs nothing of another but what these say:
+
+- `Selected` is what reading and selection decide: the place of each file in Bald's list of objects, its numbers of symbols, and what each name means
+  after aliases (a `Sense`). `Selected.Fits` says that this is the claim's `Link`.
+- `Assigned` has the addresses that are given out: of functions and variables, tentative storage, cells and stubs, and the places of libraries. The layout owes
+  `Assigned.Fits`, that these are the claim's `Image`. Who writes cells, stubs and load commands owes `Assigned.Written`, that the finished file has them there.
+
+On 2026-12-29, a build of Bald that prints its tables was compared with this. A Lean program decided each condition for the finished image: all 179 images of Bald in the corpus fit,
+as do 497 random links of `macho_link_claim.py`. These have 59,363 names, 47,814 pieces and 11,177 cells and stubs. If a number in the tables is changed, a condition fails, apart from the places of initializers
+and `__eh_frame`.
+
+That confirms `Selected.Fits`, `Assigned.Fits` and, of `Assigned.Written`, cells and stubs. For libraries it only confirms that the finished file loads those that Bald's list has at the end, in that order,
+not how the list of the command becomes that one (`Assigned.library`). It says nothing about commands that Bald refuses.
+
+Things to know:
+
+- Bald numbers all rows of a symbol table, also those for debuggers. The claim leaves these out. The Lean linker adds local symbols for references in `__eh_frame`, which have no row.
+- The table of definitions has an object and an address there, not a symbol.
+- A name can be in several tables. Definitions count first, then tentative storage, then aliases of these and of imports, and imports last.
+- With `-undefined dynamic_lookup`, a name in no table is looked up in all images.
+- With `-dead_strip`, tentative storage and numbers leave the tables if nothing kept refers to them (`Selected.dropped`).
+- The claim's choice of addresses can leave out what Bald keeps. Hence `Assigned.Fits` only says that what it has is where Bald put it. It never has `__eh_frame` or initializers that
+  become `__init_offsets`: `Unwinding` and `Starting` are about those.
+- A merged function or string has the address of the one that stays.
+- The ordinals of imports change when `-dead_strip_dylibs` leaves out libraries. `Origin.library` counts those of the command, `Assigned.library` leads to the place in the image.
+
 ### Optimization hints
 
 A hint of the compiler names two or three arm64 instructions that make an address and may use it. [bald_macho_loh](../crates/bald-macho-loh/src/lib.rs) replaces

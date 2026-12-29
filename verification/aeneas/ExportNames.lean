@@ -1,6 +1,7 @@
 import ExportSlots
 import ParLaws
 import MapRun
+import SpelledOrder
 
 /-! How Bald's export planner orders the names and places the strings. The loader finds a name by binary search. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_pe_export
@@ -8,6 +9,7 @@ open core.iter.traits.iterator (IteratorWindows Iterator.any.default)
 open PartialLoop (bound returns next_element got pushed)
 open ParseRun (same branched)
 open PeParts (spelled)
+open SpelledOrder (byte_less byte_same spelled_inj)
 open ExportLayout ExportSlots
 namespace ExportNames
 set_option linter.unusedSimpArgs false
@@ -18,25 +20,6 @@ set_option linter.unreachableTactic false
 abbrev bytes (e : Entry) : List Std.U8 := e.name.bytes.val
 
 /-! ## Names in order -/
-
-private theorem byte_code (b : Std.U8) : (Char.ofNat b.val).toNat = b.val := by
-  have : b.val < 256 := b.hmax
-  rw [Char.toNat_ofNat,ite_eq_left (by simp only [Nat.isValidChar]; omega)]
-
-private theorem byte_less (a b : Std.U8) : Char.ofNat a.val < Char.ofNat b.val ↔ a.val < b.val := by
-  rw [Char.lt_def,UInt32.lt_iff_toNat_lt]
-  change (Char.ofNat a.val).toNat < (Char.ofNat b.val).toNat ↔ _
-  rw [byte_code,byte_code]
-
-private theorem byte_same {a b : Std.U8} (h : Char.ofNat a.val = Char.ofNat b.val) : a = b := by
-  have := congrArg Char.toNat h
-  rw [byte_code,byte_code] at this
-  scalar_tac
-
-theorem spelled_inj {x y : List Std.U8} (h : spelled x = spelled y) : x = y := by
-  have := congrArg String.toList h
-  simp only [spelled,String.toList_ofList] at this
-  exact List.map_injective_iff.mpr (fun _ _ => byte_same) this
 
 /-- Bytes are compared as the names that they spell. -/
 private theorem compared : ∀ x y : List Std.U8, ∃ o, Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp.go core.cmp.PartialOrdU8 x y = ok (some o) ∧

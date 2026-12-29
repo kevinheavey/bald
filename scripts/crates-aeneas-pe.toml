@@ -64,13 +64,36 @@ include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
 cases = "ImportCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"] }
 
+[pe-image-section-layout]
+roots = ["crate::addresses::place_in_order", "crate::addresses::place_empty"]
+include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size"]
+cases = "AddressCases"
+modules = { Straight = [], PartialLoop = [], PeAddresses = ["in_order", "empty_ok", "addresses_ok"], AddressesWitness = ["example_addresses"] }
+
+[pe-image-section-layout.models]
+"anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"bald_error.implementation.integer_context_message" = "fun _ _ => ok ()"
+
+[pe-section-offsets]
+roots = ["crate::offsets_by_output", "crate::is_by_output", "crate::give_room", "crate::lay_out"]
+include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec"]
+parallel = true
+cases = "OffsetCases"
+modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "packed_sound"], OffsetsWitness = ["example_offsets"] }
+
+[pe-section-offsets.models]
+"core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.fold" = "fail"
+"core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+
 [pe-export]
 roots = ["crate::encode", "crate::plan_inner", "crate::addresses", "crate::validate_strings"]
 include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
 opaque = ["crate::malformed", "crate::repeated_ordinal", "crate::unresolved", "crate::far"]
 parallel = true
 cases = "ExportCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"], ExportLayout = ["laid_room", "laid_clear"], PartialLoop = [], ParseRun = [], MapRun = [], ExportSlots = ["after_ok", "range_ok", "slots_ok"], ExportNames = ["named_ok", "names_ok", "repeats_ok"], ExportPlan = ["forwards_ok", "plan_ok"], ExportRead = ["strings_ok", "addresses_ok", "table_reads"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"], ExportLayout = ["laid_room", "laid_clear"], PartialLoop = [], ParseRun = [], MapRun = [], ExportSlots = ["after_ok", "range_ok", "slots_ok"], SpelledOrder = [], ExportNames = ["named_ok", "names_ok", "repeats_ok"], ExportPlan = ["forwards_ok", "plan_ok"], ExportRead = ["strings_ok", "addresses_ok", "table_reads", "found_rows"] }
 
 [pe-export.models]
 "alloc.rcs.arc.Arc" = "T"
@@ -102,6 +125,82 @@ where
 "unresolved" = "fun _ => ok ()"
 "far" = "fun _ => ok ()"
 
+[pe-export-merge]
+roots = ["crate::merge_requests", "crate::merge_gnu_requests", "crate::assign_ordinals", "crate::table_entries"]
+include = ["bald_pe_export_request::_", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_", "bstr::bstring::_", "bstr::impls::_"]
+opaque = ["bstr::impls::bstr::_::deref", "crate::repeated", "crate::repeated_ordinal", "crate::repeated_gnu", "crate::other_ordinal", "crate::claimed_ordinal", "crate::no_ordinal"]
+parallel = true
+labels = true
+cases = "ChosenCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"] }
+
+[pe-export-merge.models]
+"bstr.bstr.BStr" = "Slice Std.U8"
+"bstr.bstr.BStr.new" = "fun b => coreconvertAsRefBSliceU8Inst.as_ref b"
+"bstr.bstr.BStr.Insts.CoreOpsDerefDerefSliceU8.deref" = "fun s => ok s"
+"bstr.bstr.BStr.as_bytes" = "fun s => ok s"
+"bstr.ext_slice.ByteSlice.as_bstr.default" = "fun s => ByteSliceInst.as_bytes s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes" = "fun s => ok s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes_mut" = "fun s => ok (s, id)"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = """
+fun a b => go a.val b.val
+where
+  go : List T → List T → Result (Option Ordering)
+  | x :: xs, y :: ys => do
+    let found ← cmpPartialOrdInst.partial_cmp x y
+    if found = some .eq then go xs ys else ok found
+  | [], [] => ok (some .eq)
+  | [], _ => ok (some .lt)
+  | _, [] => ok (some .gt)"""
+"Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
+"U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun n => ok (if h : n.val < 2^16 then .Ok (UScalar.ofNatCore n.val h) else .Err ())"
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun a b => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner a.inner) (ZeroablePrimitiveInst.fromInner b.inner)"
+"P.Insts.CoreOpsFunctionFnOnceTupleNonZeroT.call_once" = "fun f x => f x"
+"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
+"core.option.Option.Insts.CoreCmpOrd.cmp" = "fun a b => match a, b with | none, none => ok .eq | none, some _ => ok .lt | some _, none => ok .gt | some a, some b => cmpOrdInst.cmp a b"
+"core.slice.Slice.sort_unstable_by" = "fun s f => bald_par.sort.unstable (fun a b => do let (o, _) ← opsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"core.slice.Slice.rotate_left" = "fun s n => if n.val ≤ s.val.length then ok (.from (s.val.drop n.val ++ s.val.take n.val) (by have := s.property; simp only [List.length_append, List.length_drop, List.length_take]; omega)) else fail .panic"
+"std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher" = "fun _ _ => ok ⟨[]⟩"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+# A key has one entry, which `insert` replaces.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"std.collections.hash.map.HashMap.get_mut" = """
+fun m q => do
+  let (o, back) ← go q m.entries
+  ok (o, fun x => ⟨back x⟩)
+where
+  go (q : Q) : List (K × V) → Result (Option V × (Option V → List (K × V)))
+  | [] => ok (none, fun _ => [])
+  | (k, v) :: es => do
+    let j ← coreborrowBorrowInst.borrow k
+    let b ← corecmpEqInst1.partialEqInst.eq q j
+    if b then ok (some v, fun x => (k, x.getD v) :: es) else do
+      let (o, back) ← go q es
+      ok (o, fun x => (k, v) :: back x)"""
+# A map gives its entries in an unknown order.
+"std.collections.hash.map.IntoIter" = "List (K × V)"
+"std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun h => ok (h.head?, h.tail)"
+"std.collections.hash.map.IntoValues" = "List V"
+"std.collections.hash.map.HashMap.into_values" = "fun m => ok ((core.slice.Slice.ties m.entries).val.map (·.2))"
+"std.collections.hash.map.IntoValues.Insts.CoreIterTraitsIteratorIterator.next" = "fun h => ok (h.head?, h.tail)"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"U16.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"anyhow.Error" = "Unit"
+"repeated" = "fun _ _ => ok (.Other \"\")"
+"repeated_ordinal" = "fun _ _ _ => ok ()"
+"repeated_gnu" = "fun _ => ok (.Other \"\")"
+"other_ordinal" = "fun _ _ _ => ok ()"
+"claimed_ordinal" = "fun _ _ _ => ok ()"
+"no_ordinal" = "ok ()"
+
 [pe-delay-import]
 roots = ["crate::write::tables", "crate::write::slots", "crate::write::code", "crate::write::unwind", "crate::write::moved"]
 include = ["bstr::bstring::_", "bstr::impls::_", "bald_aarch64_encoding::_", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW"]
@@ -121,6 +220,17 @@ include = ["bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_
 cases = "GnuReachCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], GnuReach = ["overflows_exact", "relative_exact"] }
 
+# What a relocation's symbol leads to, by the tables of the layout.
+[pe-resolve-target]
+roots = ["crate::resolve_name", "crate::resolve_target"]
+include = ["bald_pe_write_plan::Def", "bald_pe_write_plan::InputSource", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::_::image", "bald_pe_write_types::_::absolute_value", "bald_pe_write_types::_::placeholder", "bald_pe_write_types::_::absolute", "bald_pe_write_types::TargetKind", "bald_pe_write_types::OutputSectionId", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::_::get", "bald_coff_types::ObjectHeader", "bald_coff_types::SectionHeader", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_SCN_LNK_REMOVE", "bald_coff_types::IMAGE_SCN_LNK_INFO", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_coff_types::IMAGE_SYM_CLASS_SECTION", "bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL", "bald_coff_types::IMAGE_SYM_ABSOLUTE", "bald_coff::CoffObject", "bald_pe_local_rvas::Locals", "bald_pe_local_rvas::_::in_image", "bald_pe_local_rvas::_::placed", "bald_pe_local_rvas::_::get", "bald_pe_local_rvas::value", "bald_pe_write_plan::NO_RVA", "bald_pe_write_types::Placement", "bald_pe_write_plan::Placement", "bald_pe_write_types::Disposition", "bald_pe_write_plan::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_plan::_::eq", "bald_pe_write_plan::_::discarded", "bald_pe_write_types::_::index"]
+labels = true
+arbitrary = true
+cases = "ResolveNameCases"
+models = { "Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (UScalar.ofNatCore x.val.toNat (by have := x.hBounds; scalar_tac)) else .Err ())" }
+opaque = ["crate::discarded_symbol", "crate::dropped_local", "crate::listed", "crate::fallback_dropped"]
+modules = { Straight = [], PartialLoop = [], ResolveName = ["name_finds"], ResolveTarget = ["in_image_ok", "target_from"], ResolveMeant = ["target_right"] }
+
 [pe-image-relocations]
 roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number"]
 include = ["bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::OutputSectionId", "bald_pe_fast_reloc::Fast"]
@@ -133,10 +243,10 @@ cases = "ExtendedBitsCases"
 modules = { Straight = [], ExtendedBits = ["set_exact", "encoded_exact", "padding_exact"] }
 
 [pe-write-plan]
-roots = ["crate::image_base::auto_image_base", "crate::section_at_rva"]
-include = ["bald_pe_write_types::_"]
+roots = ["crate::image_base::auto_image_base", "crate::section_at_rva", "crate::OutSec::append", "crate::OutSec::append_section", "crate::OutSec::extent"]
+include = ["bald_pe_write_types::_", "bald_arithmetic::_"]
 cases = "ImagePlanCases"
-modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"] }
+modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"], RunPacking = [], AlignUp = [], PeAppend = ["append_ok", "section_ok"] }
 
 [pe-definition-types]
 roots = ["crate::override_sizes", "crate::ModuleDefinition::merge", "crate::DefinitionSize::declared", "crate::DefinitionSize::image", "crate::ModuleDefinition::output_name", "crate::ModuleDefinition::image_name"]

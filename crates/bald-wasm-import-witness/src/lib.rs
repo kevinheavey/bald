@@ -310,7 +310,17 @@ pub fn find<'a>(
     let Explored { search, promoted, found, entries } = explore(objects, (active, resolve), roots, live_data, &none);
     let constructors = roots.1;
     let imports: Vec<(&str, &str)> = imports.collect();
-    // A member whose constructors or retained data the link keeps must
+    // A member that is not live runs a constructor it lists only while something
+    // else keeps the function, another input's copy. No witness says whether
+    // an edit changes that.
+    if (objects.iter().enumerate())
+        .filter(|(oi, object)| active[*oi] && object.lazy && !promoted.contains_key(oi))
+        .any(|(oi, object)| object.constructors.iter().any(|&(_, si)| shares(object, (oi, si), resolve)))
+    {
+        return None;
+    }
+    // A member that lists constructors, though another input's copies of them
+    // may prevail, or whose retained data the link keeps, must
     // keep a live definition; one with other effects on the link need
     // only stay selected, which a live definition also proves.
     let kept = constructors.iter().map(|&(_, r)| r.0).filter(|&oi| objects[oi].lazy);
@@ -320,6 +330,7 @@ pub fn find<'a>(
             let mut retained = retained(&objects[oi], oi, resolve, live_data);
             active[oi] && objects[oi].lazy && retained.any(|si| data(&objects[oi].symbols[si]))
         }))
+        .chain(promoted.keys().copied().filter(|&oi| !objects[oi].constructors.is_empty()))
         .collect();
     if kept.iter().any(|oi| !promoted.contains_key(oi)) {
         return None;
@@ -417,6 +428,13 @@ fn ways(
         }
     }
     Some(ways)
+}
+
+/// Whether the constructor that `object` lists as its symbol `r` can run as
+/// another input's copy.
+fn shares(object: &Object<'_>, r: Ref, resolve: &dyn Fn(Ref) -> Ref) -> bool {
+    let s = &object.symbols[r.1];
+    !s.local() && (s.undefined() || object.discarded(s) || resolve(r) != r)
 }
 
 /// Whether a member affects the link beyond its definitions while it is

@@ -288,6 +288,9 @@ fn a_removed_name_the_options_list_is_reported() {
     let order = t.path("order");
     std::fs::write(&order, "f1\nf3\n").unwrap();
     let order = format!("--symbol-ordering-file={}", order.display());
+    let calls = t.path("calls");
+    std::fs::write(&calls, "g f1 9\ng f3 5\n").unwrap();
+    let calls = format!("--call-graph-ordering-file={}", calls.display());
     let (out, cache) = (t.path("out"), t.path("cache"));
     let link = |option: &str, edit: &std::path::Path| {
         bald_test_support_elf::elf_harness::bald_ld()
@@ -308,6 +311,7 @@ fn a_removed_name_the_options_list_is_reported() {
     for (option, message) in [
         ("--keep-unique=f1", "could not find symbol f1 to keep unique"),
         (order.as_str(), "symbol ordering file: no such symbol: f1"),
+        (calls.as_str(), "call-graph ordering file: no such symbol: f1"),
     ] {
         for _ in 0..2 {
             let edit = t.obj("edit.c", &source("f1"), &flags);
@@ -317,5 +321,44 @@ fn a_removed_name_the_options_list_is_reported() {
         let output = link(option, &edit);
         let log = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success() && log.contains(message), "{log}");
+    }
+}
+
+/// With `--gc-sections`, ld.lld warns of a symbol in an ordering file that
+/// is discarded. An edit that drops its last reference discards it.
+#[test]
+fn a_discarded_name_in_an_ordering_file_is_reported() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let flags = ["-O1", "-ffunction-sections"];
+    let listed = t.obj("listed.c", "int f(void){ return 7; } int h(void){ return 9; }", &flags);
+    let (order, calls) = (t.path("order"), t.path("calls"));
+    std::fs::write(&order, "f\n").unwrap();
+    std::fs::write(&calls, "_start f 9\n").unwrap();
+    let (out, cache) = (t.path("out"), t.path("cache"));
+    let options = [
+        format!("--symbol-ordering-file={}", order.display()),
+        format!("--call-graph-ordering-file={}", calls.display()),
+    ];
+    for option in &options {
+        let link = |main: &std::path::Path| {
+            bald_test_support_elf::elf_harness::bald_ld()
+                .args(["-flavor", "ld.lld", "--incremental", "--gc-sections", option, "--fatal-warnings"])
+                .args(["--eh-frame-hdr", "--no-fork"])
+                .args([main, &listed])
+                .arg("-o")
+                .arg(&out)
+                .env("BALD_CACHE", &cache)
+                .output()
+                .unwrap()
+        };
+        let source = |name: &str| format!("int {name}(void); int h(void); void _start(void){{ {name}(); h(); }}");
+        for _ in 0..2 {
+            let main = t.obj("main.c", &source("f"), &flags);
+            assert!(link(&main).status.success());
+        }
+        let main = t.obj("main.c", &source("h"), &flags);
+        let output = link(&main);
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && log.contains("unable to order discarded symbol: f"), "{log}");
     }
 }

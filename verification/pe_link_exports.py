@@ -32,6 +32,8 @@ def request(rnd, number, comma, gnu):
         out += "=" + (rnd.choice((*FUNCTIONS, *DATA)) if rnd.random() < 0.8 else f"other.{rnd.choice(away)}")
     if rnd.random() < 0.35:
         out += f"{comma}@{rnd.choice((1, 2, 5, 9, 10, 300, number))}" + (f"{comma}NONAME" if rnd.random() < 0.35 else "")
+    elif gnu and comma == " " and rnd.random() < 0.15:
+        out += " NONAME"  # GNU ld makes up the number.
     return out + (f"{comma}DATA" if rnd.random() < 0.2 else "")
 
 

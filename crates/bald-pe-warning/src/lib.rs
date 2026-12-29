@@ -33,6 +33,12 @@ pub enum Warning {
     },
     /// A load-configuration directory that lacks what an option needs.
     LoadConfig(LoadConfig),
+    /// GNU ld's report of a `.drectve` option in `file`, which `text` does
+    /// not name.
+    Directive {
+        file: String,
+        text: String,
+    },
     Other(String),
 }
 
@@ -95,7 +101,7 @@ impl fmt::Display for Warning {
             Self::DuplicateWeak { symbol, file } => write!(f, "duplicate symbol: {symbol}\n>>> defined at {file}"),
             Self::MissingDebug { module, why } => write!(f, "cannot use debug info for `{module}` [LNK4099]: {why}"),
             Self::LoadConfig(missing) => missing.fmt(f),
-            Self::Other(text) => f.write_str(text),
+            Self::Directive { text, .. } | Self::Other(text) => f.write_str(text),
         }
     }
 }
@@ -127,6 +133,7 @@ impl Warning {
             Self::DuplicateWeak { symbol, file } => symbol.contains(name) || file.contains(name),
             Self::MissingDebug { module, why } => module.contains(name) || why.contains(name),
             Self::LoadConfig(_) => false,
+            Self::Directive { file, .. } => file.contains(name),
             Self::Other(text) => text.contains(name),
         }
     }
@@ -148,6 +155,7 @@ impl Warning {
                 out.extend([4, tag]);
                 return;
             }
+            Self::Directive { file, text } => (6, &[file, text]),
             Self::Other(text) => (0, &[text]),
         };
         out.push(parts.0);
@@ -170,6 +178,7 @@ impl Warning {
             5 => Self::Undefined { symbol: text_of(cursor)?, users: text_of(cursor)?, text: text_of(cursor)? },
             2 => Self::DuplicateWeak { symbol: text_of(cursor)?, file: text_of(cursor)? },
             3 => Self::MissingDebug { module: text_of(cursor)?, why: text_of(cursor)? },
+            6 => Self::Directive { file: text_of(cursor)?, text: text_of(cursor)? },
             4 => Self::LoadConfig(match cursor.array::<1>()? {
                 [0] => LoadConfig::MissingGuardConfig,
                 [1] => LoadConfig::MissingLoadConfig,
@@ -204,6 +213,7 @@ mod tests {
             LoadConfig::NoGuardField(GuardField::EhContinuationCount).into(),
             LoadConfig::MissingLoadConfig.into(),
             Warning::Other("plain".into()),
+            Warning::Directive { file: "d.obj".into(), text: ".drectve `-x' unrecognized".into() },
             Warning::Undefined { symbol: "u".into(), users: "a.obj\n".into(), text: "undefined symbol `u`".into() },
         ];
         let mut bytes = Vec::new();
@@ -214,6 +224,8 @@ mod tests {
         }
         assert!(cursor.is_done());
         assert_eq!(warnings[0].to_string(), "a.obj: locally defined symbol imported: f (defined in b.obj) [LNK4217]");
+        assert!(warnings[6].mentions("d.obj"));
+        assert_eq!(warnings[6].to_string(), ".drectve `-x' unrecognized");
         assert_eq!(warnings[1].to_string(), "duplicate symbol: hook\n>>> defined at b.obj");
         assert_eq!(
             warnings[3].to_string(),

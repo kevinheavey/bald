@@ -1,5 +1,5 @@
-use anyhow::{Context, Result, bail};
-use bstr::{BStr, BString, ByteSlice};
+use anyhow::{Result, bail};
+use bstr::{BString, ByteSlice};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -7,6 +7,7 @@ use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_export as export;
+use bald_pe_export_merge::{assign_ordinals, merge_gnu_requests, merge_requests, table_entries};
 use bald_pe_export_request::{AssignedExport, ExportNumbering, ExportRequest, collect_exports};
 use bald_pe_names::prefixes::Prefixes;
 use bald_pe_placements::Placements;
@@ -213,20 +214,7 @@ pub fn plan(
     }
     let requests = assign_ordinals(requests, !opts.stdcall.msvc)?;
     // An input .edata supplies the table, so no temporary entries are needed.
-    let entries = if input_edata {
-        Vec::new()
-    } else {
-        requests
-            .iter()
-            .map(|request| export::Entry {
-                name: request.table_name().to_owned(),
-                target: (*request.target_name() != request.table_name()).then(|| request.target_name().clone()),
-                ordinal: request.ordinal,
-                noname: request.noname,
-                forwarder: request.is_forwarder().then(|| request.target_name().clone()),
-            })
-            .collect::<Vec<_>>()
-    };
+    let entries = if input_edata { Vec::new() } else { table_entries(&requests) };
     // GNU ld lists a `.def` file's `name == other` beside an export of
     // `other`; lld-link merges exports by the name the table lists.
     let edata = (!entries.is_empty() && !input_edata)
@@ -239,168 +227,6 @@ pub fn plan(
         })
         .transpose()?;
     Ok(ExportPlan { requests, edata, warnings, dropped })
-}
-
-/// Merge the requests that name one export as lld-link 23's fixupExports()
-/// does. A `.drectve` export identical to an earlier one is dropped, and an
-/// ordinal requested twice is then an error even if both requests name one
-/// export. A later request for another target, or identical to the kept one,
-/// is ignored silently, except that a forwarder (`name=DLL.name`, as a `.def`
-/// file gives) replaces a plain export, which link.exe keeps the forwarder
-/// over in either order (LLD #247446 lets the plain one win). Otherwise a command-line or `.def` request of the
-/// same target replaces a kept `.drectve` one silently, and anything else,
-/// two directives included, keeps the first and warns, as link.exe documents
-/// for LNK4197. (lld-link 22 and older let the last directive win.) A
-/// specification is kept or replaced whole; its ordinal and flags never merge
-/// with another's. `directives` counts the leading requests that came from
-/// `.drectve`; `dropped` gets each ignored request's name and other target.
-fn merge_requests(
-    requests: Vec<ExportRequest>,
-    directives: usize,
-    warnings: &mut Vec<bald_pe_warning::Warning>,
-    dropped: &mut Vec<(BString, BString)>,
-) -> Result<FxHashMap<BString, ExportRequest>> {
-    let mut seen_directives = rustc_hash::FxHashSet::default();
-    let requests: Vec<(ExportRequest, bool)> = requests
-        .into_iter()
-        .enumerate()
-        .map(|(index, request)| (request, index < directives))
-        .filter(|(request, directive)| !*directive || seen_directives.insert(request.clone()))
-        .collect();
-    let mut claimed = FxHashMap::default();
-    for (request, _) in &requests {
-        if let Some(ordinal) = request.ordinal()
-            && let Some(previous) = claimed.insert(ordinal, &request.name)
-        {
-            if *previous == request.name {
-                bail!("export `{previous}` requests ordinal {ordinal} more than once");
-            }
-            bail!("exported names `{previous}` and `{}` both request ordinal {ordinal}", request.name);
-        }
-    }
-    let mut merged: FxHashMap<BString, (ExportRequest, bool)> = FxHashMap::default();
-    for (request, directive) in requests {
-        // lld-link merges by the name the table lists: EXPORTAS's.
-        let Some((previous, previous_directive)) = merged.get_mut(request.table_name()) else {
-            merged.insert(request.table_name().to_owned(), (request, directive));
-            continue;
-        };
-        if previous.target_name() != request.target_name() && !request.is_forwarder() {
-            dropped.push(request.into_names());
-            continue;
-        }
-        if request.is_forwarder() && !previous.is_forwarder() {
-            // The forwarder leaves the plain export's target unused.
-            *previous = request;
-            *previous_directive = directive;
-            continue;
-        }
-        if *previous == request || previous.target_name() != request.target_name() {
-            continue;
-        }
-        if *previous_directive && !directive {
-            *previous = request;
-            *previous_directive = false;
-            continue;
-        }
-        warnings.push(
-            format!(
-                "export `{}` specified multiple times; using the first specification \
-             (`{}`) and ignoring `{}`",
-                request.table_name(),
-                spec(previous),
-                spec(&request),
-            )
-            .into(),
-        );
-    }
-    Ok(merged.into_iter().map(|(name, (request, _))| (name, request)).collect())
-}
-
-/// Merge the requests that name one export as GNU ld does: its export
-/// list (deffilep.y def_file_add_export) holds one entry per name, target,
-/// `== name` and ordinal, the first added of identical ones, and the `.def`
-/// file's come before the `.drectve` ones. Sorted by those four, each
-/// name's entries then merge into its first (pe-dll.c): the first target
-/// and `== name`, the last explicit ordinal, and every flag. With
-/// `--warn-duplicate-exports`, each merge warns as GNU ld's does, and one
-/// of two explicit ordinals fails the link, as in GNU ld.
-fn merge_gnu_requests(
-    requests: Vec<ExportRequest>,
-    directives: usize,
-    mut warnings: Option<&mut Vec<bald_pe_warning::Warning>>,
-) -> Result<FxHashMap<BString, ExportRequest>> {
-    let mut requests = requests;
-    // Put command-line/.def requests before directives, preserving each source
-    // order so deduplication keeps the first request for an identical key.
-    let prefix = directives.min(requests.len());
-    requests.rotate_left(prefix);
-    fn key(request: &ExportRequest) -> (&BStr, &BStr, Option<&BStr>, Option<u16>) {
-        (request.name.as_bstr(), request.target_name().as_bstr(), request.export_as(), request.ordinal())
-    }
-    // Collapse already-adjacent duplicates before hashing long keys.
-    requests.dedup_by(|left, right| key(left) == key(right));
-    // Borrow keys while the requests stay in place. Drop those borrows before
-    // retaining the first occurrences, then sort only distinct keys.
-    let keep: Vec<_> = {
-        let mut seen = rustc_hash::FxHashSet::default();
-        requests.iter().map(|request| seen.insert(key(request))).collect()
-    };
-    let mut keep = keep.into_iter();
-    requests.retain(|_| keep.next().unwrap());
-    requests.sort_unstable_by(|left, right| key(left).cmp(&key(right)));
-    let mut merged: FxHashMap<BString, ExportRequest> = FxHashMap::default();
-    for request in requests {
-        let Some(first) = merged.get_mut(&request.name) else {
-            merged.insert(request.name.clone(), request);
-            continue;
-        };
-        if let Some(warnings) = warnings.as_deref_mut() {
-            if let (Some(a), Some(b)) = (first.ordinal(), request.ordinal())
-                && a != b
-            {
-                bail!("duplicate EXPORT with ordinals: {} ({a} vs {b})", first.name);
-            }
-            warnings.push(format!("duplicate EXPORT: {}", first.name).into());
-        }
-        first.numbering = ExportNumbering::gnu(
-            request.numbering.number().or(first.numbering.number()),
-            first.noname() || request.noname(),
-        );
-        first.data |= request.data;
-        first.private |= request.private;
-        first.constant |= request.constant;
-    }
-    Ok(merged)
-}
-
-/// A request in `/EXPORT:` syntax, for diagnostics.
-fn spec(request: &ExportRequest) -> String {
-    let mut spec = if request.name == *request.target_name() {
-        request.name.to_string()
-    } else {
-        format!("{}={}", request.name, request.target_name())
-    };
-    if let Some(ordinal) = request.ordinal() {
-        spec.push_str(&format!(",@{ordinal}"));
-    }
-    for (set, flag) in [
-        (request.noname(), ",NONAME"),
-        (request.data, ",DATA"),
-        (request.private, ",PRIVATE"),
-        (request.constant, ",CONSTANT"),
-    ] {
-        if set {
-            spec.push_str(flag);
-        }
-    }
-    if let Some(name) = request.import_name() {
-        spec.push_str(&format!(",=={name}"));
-    }
-    if let Some(name) = request.export_as() {
-        spec.push_str(&format!(",EXPORTAS,{name}"));
-    }
-    spec
 }
 
 fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
@@ -525,62 +351,6 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
             });
         }
     }
-}
-
-/// Both frontends assign implicit ordinals in export-table name order.
-/// Source names break ties when GNU `name == other` repeats a listed name.
-fn assign_ordinals(requests: FxHashMap<BString, ExportRequest>, gnu: bool) -> Result<Vec<AssignedExport>> {
-    let mut requests: Vec<_> = requests.into_values().collect();
-    // Each name, or each pair of a listed name and a name, is unique.
-    if requests.iter().any(|request| request.export_as().is_some()) {
-        requests
-            .sort_unstable_by(|left, right| (left.table_name(), &left.name).cmp(&(right.table_name(), &right.name)));
-    } else {
-        requests.sort_unstable_by(|left, right| left.name.cmp(&right.name));
-    }
-    // Keep a request index for diagnostics, avoiding a name copy for every
-    // explicit ordinal. The owned requests remain stable through this pass.
-    let mut claimed: FxHashMap<u16, usize> = FxHashMap::default();
-    let (mut lowest, mut highest) = (u16::MAX, 0u16);
-    for (index, request) in requests.iter().enumerate() {
-        let Some(ordinal) = request.ordinal() else {
-            continue;
-        };
-        if let Some(previous) = claimed.insert(ordinal, index) {
-            bail!("exported names `{}` and `{}` both request ordinal {ordinal}", requests[previous].name, request.name);
-        }
-        (lowest, highest) = (lowest.min(ordinal), highest.max(ordinal));
-    }
-    // lld-link and link.exe number the implicit exports, in lexical order,
-    // after the highest explicit ordinal. GNU ld (pe-dll.c generate_edata)
-    // fills the free ordinals from the table's base: 1, or, when the
-    // highest explicit ordinal exceeds the export count, the lower of the
-    // lowest explicit one and the highest less the count plus one.
-    let count = u16::try_from(requests.len()).unwrap_or(u16::MAX);
-    let mut next_ordinal = if !gnu {
-        highest
-    } else if highest > count {
-        lowest.min(highest - count + 1) - 1
-    } else {
-        0
-    };
-    requests
-        .into_iter()
-        .map(|request| {
-            let ordinal = match request.ordinal() {
-                Some(ordinal) => ordinal,
-                None => loop {
-                    next_ordinal = next_ordinal
-                        .checked_add(1)
-                        .context("no PE export ordinals remain after explicit assignments")?;
-                    if !claimed.contains_key(&next_ordinal) {
-                        break next_ordinal;
-                    }
-                },
-            };
-            Ok(request.assign(ordinal))
-        })
-        .collect()
 }
 
 /// An i386 symbol's C name: the symbol less the leading underscore that

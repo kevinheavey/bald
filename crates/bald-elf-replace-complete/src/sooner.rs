@@ -43,7 +43,7 @@ impl<'a> TemplateChecked<'a> {
     ) -> Result<(), String> {
         self.0.iter().try_for_each(|c| hooks(c, required, &elf.layout.keep_unique))?;
         if elf.layout.warn_symbol_ordering {
-            self.0.iter().try_for_each(|c| ordered(c, &elf.layout.symbol_order))?;
+            self.0.iter().try_for_each(|c| ordered(c, elf))?;
         }
         bald_elf_replace_imports::listed::kept(par, &self.0, elf, shelf)?;
         if let crate::gc::Collection::Direct(population) = gc {
@@ -165,10 +165,12 @@ fn hooks(c: &Changed<'_>, required: &FxHashSet<Vec<u8>>, unique: &[String]) -> R
     }
 }
 
-/// The link warns of a name in `--symbol-ordering-file` that no object
-/// defines: another one may define what this object stops defining, or not.
-fn ordered(c: &Changed<'_>, order: &bald_symbol_list::SymbolList) -> Result<(), String> {
-    if order.is_empty() {
+/// The link warns of a name in `--symbol-ordering-file` or
+/// `--call-graph-ordering-file` that no object defines: another one may
+/// define what this object stops defining, or not.
+fn ordered(c: &Changed<'_>, elf: &bald_args_elf::ElfArgs) -> Result<(), String> {
+    let (order, calls) = (&elf.layout.symbol_order, &elf.optimization.call_graph_order);
+    if order.is_empty() && calls.is_empty() {
         return Ok(());
     }
     let mut gone: FxHashSet<&[u8]> = c.old.globals.keys().chain(&c.old.locals).map(Vec::as_slice).collect();
@@ -176,8 +178,9 @@ fn ordered(c: &Changed<'_>, order: &bald_symbol_list::SymbolList) -> Result<(), 
         gone.remove(c.object.symbol_name(i));
     }
     // Asked of the few names that go, as the file may list a whole program's.
-    match (!gone.is_empty()).then(|| order.iter().find(|name| gone.contains(name))).flatten() {
-        Some(name) => Err(format!("the symbol ordering file names {}, which goes", String::from_utf8_lossy(name))),
+    let called = calls.iter().flat_map(|edge| [edge.caller.as_bytes(), edge.callee.as_bytes()]);
+    match (!gone.is_empty()).then(|| order.iter().chain(called).find(|name| gone.contains(name))).flatten() {
+        Some(name) => Err(format!("a symbol ordering file names {}, which goes", String::from_utf8_lossy(name))),
         None => Ok(()),
     }
 }

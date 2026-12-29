@@ -17,7 +17,6 @@ bald-pe-section-plan.workspace = true
 bald-pe-gnu-symbols.workspace = true
 bald-coff-types.workspace = true
 rustc-hash.workspace = true
-bald-relink-reuse.workspace = true
 bald-pe-script-plan.workspace = true
 anyhow.workspace = true
 bald-coff.workspace = true

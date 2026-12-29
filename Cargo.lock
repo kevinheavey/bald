@@ -4309,7 +4309,6 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-par",
  "bald-rayon",
- "bald-symbol-list",
  "rustc-hash",
 ]
 
@@ -15342,6 +15341,7 @@ version = "1.0.0"
 dependencies = [
  "bald-aarch64-encoding",
  "bald-macho-chain-encoding",
+ "bald-macho-read",
  "bald-macho-types",
 ]
 
@@ -19573,6 +19573,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pe-gnu-directives",
+ "bald-pe-warning",
  "bald-rayon",
  "bald-test-support-par",
 ]
@@ -20087,6 +20088,19 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-error-core",
+ "bstr",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-export-merge"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-pe-export",
+ "bald-pe-export-request",
+ "bald-pe-warning",
+ "bald-pe-write-types",
  "bstr",
  "rustc-hash",
 ]
@@ -20779,7 +20793,6 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
- "bald-layout-sequence",
  "bald-par",
  "bald-pe-directory-merge",
  "bald-pe-image-buf",
@@ -20788,7 +20801,6 @@ dependencies = [
  "bald-pe-write-reloc",
  "bald-pe-write-types",
  "bald-rayon",
- "bald-relink-reuse",
  "bald-test-support-par",
  "bald-test-support-pe-prepared",
 ]
@@ -21106,6 +21118,7 @@ dependencies = [
  "bald-pe-incr-model",
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
+ "bald-pe-relink-warnings",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -22890,7 +22903,6 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
- "bald-relink-reuse",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-locations",
@@ -23381,6 +23393,7 @@ dependencies = [
  "bald-pe-arm64ec-names",
  "bald-pe-auto-export",
  "bald-pe-export",
+ "bald-pe-export-merge",
  "bald-pe-export-request",
  "bald-pe-gnu-directives",
  "bald-pe-names",
@@ -28481,6 +28494,7 @@ dependencies = [
  "bald-wasm-instructions",
  "bald-wasm-linker-code",
  "bald-wasm-object",
+ "bald-wasm-options",
  "bald-wasm-reachability",
  "bald-wasm-resolution",
  "bald-wasm-select",
@@ -28519,6 +28533,7 @@ dependencies = [
  "bald-wasm-features",
  "bald-wasm-finish",
  "bald-wasm-image-code",
+ "bald-wasm-image-data",
  "bald-wasm-image-layout",
  "bald-wasm-image-prefix",
  "bald-wasm-image-sections",
@@ -28554,6 +28569,18 @@ dependencies = [
  "bald-wasm-patch",
  "bald-wasm-segments",
  "hashbrown 0.15.5",
+]
+
+[[package]]
+name = "bald-wasm-image-data"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-wasm-compress",
+ "bald-wasm-patch",
+ "bald-wasm-runtime",
+ "bald-wasm-segments",
+ "bald-wasm-strings",
 ]
 
 [[package]]
@@ -28652,6 +28679,7 @@ dependencies = [
  "bald-wasm-output-kind",
  "bald-wasm-resolution",
  "bald-wasm-value-types",
+ "bald-wasm-values",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]

@@ -95,8 +95,8 @@ pub fn ordered_renames(
         // checks (`bald_pe_incr_refs::policy::runtime_list`), and their
         // sentinels lie outside input-owned slots.
         let list = target == b".rdata"
-            && (prepared.symbols.ctor_list_out.is_some_and(|id| id.index() == source)
-                || prepared.symbols.dtor_list_out.is_some_and(|id| id.index() == source));
+            && (prepared.symbols.ctor_list.is_some_and(|list| list.out.index() == source)
+                || prepared.symbols.dtor_list.is_some_and(|list| list.out.index() == source));
         if list && (gnu_tables || understood_lists(par, prepared, objects, names())) {
             continue;
         }

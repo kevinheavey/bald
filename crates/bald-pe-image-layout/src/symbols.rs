@@ -714,18 +714,19 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
         let rva = prepared.outsecs[out.index()].rva + offset;
         symbols.definitions.insert_if_absent(common.name, Def::synthetic(rva, out));
     }
-    for (name, out) in [
-        (b"__CTOR_LIST__".as_slice(), planned.ctor_list_out),
-        (b"__DTOR_LIST__".as_slice(), planned.dtor_list_out),
-        (b"___CTOR_LIST__".as_slice(), planned.ctor_list_out),
-        (b"___DTOR_LIST__".as_slice(), planned.dtor_list_out),
+    for (name, list) in [
+        (b"__CTOR_LIST__".as_slice(), planned.ctor_list),
+        (b"__DTOR_LIST__".as_slice(), planned.dtor_list),
+        (b"___CTOR_LIST__".as_slice(), planned.ctor_list),
+        (b"___DTOR_LIST__".as_slice(), planned.dtor_list),
     ] {
         if !gnu && !prepared.i386 && name.starts_with(b"___") {
             continue;
         }
         // The linker's list wins over an input's (see GNU ld's script).
-        if let Some(out) = out {
-            symbols.replace_definition(name, Def::synthetic(prepared.outsecs[out.index()].rva, out));
+        if let Some(list) = list {
+            let rva = prepared.outsecs[list.out.index()].rva + list.start;
+            symbols.replace_definition(name, Def::synthetic(rva, list.out));
         }
     }
 }

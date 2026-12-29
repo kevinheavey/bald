@@ -1,0 +1,31 @@
+app-arch/dump-0.4.54 dump-0.4b54.tar.gz
+app-arch/hardlink-0.3.2 hardlink-0.3.2.tar.bz2
+app-arch/pack-0.0.0.1 pack-0bd29ccae2662ef9ae1fabe707d84e4f84b36d53.tar.gz
+app-arch/stormlib-9.40 StormLib-9.40.tar.gz
+app-editors/gummi-0.8.3 gummi-0.8.3.tar.gz
+app-editors/gvim-9.2.1342 vim-9.2.1342.tar.gz vim-patches-vim-9.2.1119-patches.tar.bz2
+app-editors/gvim-classic-8.3.1 gvim-classic-8.3.1.tar.gz
+app-editors/ng-1.5_beta1-r3 ng-1.5beta1.tar.gz
+app-editors/scite-5.3.5 scite-5.3.5.tgz
+app-editors/vim-9.2.1342 vim-9.2.1342.tar.gz vim-patches-vim-9.2.1119-patches.tar.bz2
+app-editors/vim-classic-8.3.1-r1 vim-classic-8.3.1.tar.gz
+app-editors/vim-classic-core-8.3.1-r1 vim-classic-core-8.3.1.tar.gz
+app-editors/vis-0.9-r2 vis-0.9.tar.gz
+gui-apps/mako-1.11.0 mako-1.11.0.tar.gz mako-1.11.0.tar.gz.sig
+gui-apps/slurp-1.5.0 slurp-1.5.0.gh.tar.gz slurp-1.5.0.gh.tar.gz.sig
+gui-apps/swappy-1.5.1 swappy-1.5.1.tar.gz
+gui-apps/swaylock-1.8.6 swaylock-1.8.6.tar.gz swaylock-1.8.6.tar.gz.sig
+gui-apps/waybar-0.15.0 waybar-0.15.0.tar.gz
+gui-apps/wayvnc-0.10.1 wayvnc-0.10.1.tar.gz
+gui-apps/wf-recorder-0.6.0-r1 wf-recorder-0.6.0.tar.gz
+gui-apps/wmenu-0.2.0 wmenu-0.2.0.tar.gz
+media-fonts/bdf2sfd-1.2.0 bdf2sfd-1.2.0.gh.tar.gz
+media-fonts/font-util-1.4.2 font-util-1.4.2.tar.xz
+media-fonts/oxygen-fonts-5.4.3-r1 oxygen-fonts-5.4.3.tar.xz
+media-fonts/pcf2bdf-1.07 pcf2bdf-1.07.tar.gz
+media-fonts/zh-kcfonts-1.05-r3 kcfonts-1.05.tar.gz zh-kcfonts-1.05-freebsd-aa_ad.patch.gz
+x11-apps/fslsfonts-1.0.7 fslsfonts-1.0.7.tar.xz
+x11-apps/mkfontscale-1.2.4 mkfontscale-1.2.4.tar.xz
+x11-apps/smproxy-1.0.8 smproxy-1.0.8.tar.xz
+x11-apps/xfontsel-1.1.2 xfontsel-1.1.2.tar.xz
+x11-apps/xlsfonts-1.0.9 xlsfonts-1.0.9.tar.xz

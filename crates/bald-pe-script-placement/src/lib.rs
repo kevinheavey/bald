@@ -83,7 +83,6 @@ pub fn layout<'a>(
     par: &bald_par::Par,
     prepared: &mut Prepared<'a>,
     pe_offset: usize,
-    reuse: Option<&bald_relink_reuse::Session>,
     opts: &PeOptions,
     objects: &'a [CoffObject<'a>],
 ) -> Result<layout::ImageLayout> {
@@ -95,7 +94,7 @@ pub fn layout<'a>(
         let strictest = sections.filter(|section| section.size != 0).map(|section| section.align).max();
         prepared.sect_align = prepared.sect_align.max(strictest.unwrap_or(0));
     }
-    let mut result = layout::place_sections_at(prepared, pe_offset, reuse, &opts.section_starts, &[], opts.image.base)?;
+    let mut result = layout::place_sections_at(prepared, pe_offset, &opts.section_starts, &[], opts.image.base)?;
     let Some(script) = &opts.script_sections else {
         return Ok(result);
     };
@@ -195,8 +194,7 @@ pub fn layout<'a>(
             }
             kept
         });
-        result =
-            layout::place_sections_at(prepared, pe_offset, None, &opts.section_starts, &starts_by_id, opts.image.base)?;
+        result = layout::place_sections_at(prepared, pe_offset, &opts.section_starts, &starts_by_id, opts.image.base)?;
         if !changed && prepared.outsecs.iter().map(|s| s.rva).eq(before) {
             // Statements such as `. = ALIGN(8);` can leave a section empty.
             // GNU ld drops it; its header would repeat the next address.

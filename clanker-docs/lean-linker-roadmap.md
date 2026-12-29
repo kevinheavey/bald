@@ -214,7 +214,10 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Now |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
-| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints are done | Now |
+| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Now |
+| [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Now |
+| [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Now |
+| [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3492,7 +3495,7 @@ COMDAT groups go to the first file with them (`groups_right`).
 | B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Function bodies are done. `Agrees` for kept functions, then the rest of `Tidy` with stage F | Small |
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
-| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | `Code` is proved, given the numbers. Next, where `Pending` and `emit_data` put segments | Medium |
+| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved, given the numbers. Next, `Known` from the shared records, and pools of strings | Medium |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. The writers are proved, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
 | G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
@@ -3566,14 +3569,19 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
 - `bald_wasm_image_code::emit` appends one code section with these bodies, and each kept function has the claim's body under its number (`code_placed`).
   That is stage `Code`, given the numbers.
 
-**Next:** stage `Data`.
+- `bald_wasm_image_data::join` gathers all data into output segments, `emit_data` writes them, and movable modules get one segment for all (`emit_movable`).
+  When the module starts, each kept segment has its address and the claim's bytes (`data_placed`). That is stage `Data`, given the numbers.
+- `Records.Fits` follows from the shared records `Selected` and `Assigned` (`Records.Reads.fits`). `Owed` lists what they don't say yet, mostly table entries,
+  GOT globals and imports, which are for [stream 138](#stream-138-webassembly-numbers).
 
-1. `segments::Pending` joins segments that follow each other. Show that the bytes of each input are at its address, and zeros between them.
-2. `emit_data` writes them as one data section, and movable modules get one segment for all of them. The loops are in `bald-wasm-image`, whose main function is too
-   long to translate, so give them a function of their own.
-3. With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
+**Next:**
 
-Left out so far: bodies whose segment indices change (`rewrite_code`), `--compress-relocations`, padding for incremental links, and pools of strings.
+1. Derive `Known` from the shared records `Selected` and `Assigned`, so that the stages can be joined.
+2. `bald_wasm_strings::merge`: each string is in its pool, at the offset that is recorded for it (`Holds`). `pooled_placed` has the rest.
+3. Bodies whose segment indices change (`rewrite_code`).
+
+With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
+Left out so far: `--compress-relocations`, padding for incremental links, and data fields that hold a place in the code section.
 
 **Done when** both stages are proved about Bald, given the numbers.
 
@@ -3602,14 +3610,15 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
 Stage `Keeps` of [the WebAssembly claim](wasm-link-claim.md#stages): everything that kept things need is kept.
 
 **Proved:** closed marks give the stage (`Closed.keeps`), also in terms of Bald's rows (`Reached.closed`), and [the ordered walk](wasm-link-claim.md#what-stays) closes its marks (`walk_exact`, `reached_exact`),
-if Bald's objects have the relocations of their files (`Reads`, for stream 139).
+if Bald's objects have the relocations of their files (`Reads`, for stream 139). The walk starts with the exports that flags and options ask for, and
+with what each file keeps (`begin_exact`, `flagged_exact`). A file with anything live has its constructors run (`runs_exact`). [The parallel walk](wasm-link-claim.md#what-stays) of large links
+marks what the ordered one would (`jobs_exact`).
 
 **Next:**
 
-1. The roots: what the first half of `walk` and `bald_wasm_gc_roots::prepare` queue. Each marked segment has its references queued, and each required name its definition.
-2. The parallel walk, `reachability::mark`. [The ELF drain](aeneas.md#parallel-code) shows how. The branch `claude/stream-137-parallel` has its Rust in functions that should translate.
-3. Each live reference has a meaning, which Bald checks after the walk.
-4. The second walk, after `unbound_sections`.
+1. The names in `--entry` and `--export`, which `bald_wasm_gc_roots::prepare` queues (`Walked.Roots.asked` and `other`).
+2. Each live reference has a meaning, which Bald checks after the walk.
+3. The second walk, after `unbound_sections`.
 
 **Done when** the stage is proved about Bald, given the chosen files and definitions.
 
@@ -3621,16 +3630,24 @@ Stage `Numbers` of [the WebAssembly claim](wasm-link-claim.md#stages): indices, 
 So is the order: every live segment stays in the list, and thread-local data is not mixed with other data.
 
 [The numbers of functions are proved](wasm-link-claim.md#which-numbers-functions-have) too: each is a place in one list of all functions.
+So are [the numbers of imports](wasm-link-claim.md#which-numbers-imports-have), [table entries, and the module's own globals and
+tags](wasm-link-claim.md#table-entries-and-the-modules-own-globals-and-tags).
 
 **Next:**
 
 1. What `segments_ok` still assumes: merged strings start inside their pool (`Strings::merge`), and the list has existing segments, each once.
-2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. Then where the stack is, and
-   `bald_wasm_memory_values::assign`, with the names that the linker defines.
-3. The other index spaces: globals, tables, tags and types, and imports of each kind, in `bald_wasm_imports::imports::run` and
-   `bald_wasm_image_layout::layout::prepare`. Both are too long to translate, so give each kind of number a function of its own. If each number is a
-   place in a list, `Listed.distinct` gives `Numbers.distinct`.
+   `bald_string_tail::lay_out`, below `merge`, translates, but `SharedInit::write` hides the offsets that it writes. No order of the names matters for where
+   each is: a name either has bytes of its own, or ends the one before it.
+2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. [Where the stack and the heap
+   are](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved, and `marks` follows from it but for `__rodata_start` and `__rodata_end`.
+3. The other index spaces: tables (`Tables::layout`), a loader's globals that the module has itself (`got` in `prepare`), and which functions get a table entry.
+   The functions around them are too long to translate, so give each kind of number a function of its own. If each number is a place in a list,
+   `Listed.distinct` gives `Numbers.distinct`.
 4. For functions: how the numbers get to the symbols of objects, and the wrappers of commands.
+
+5. What stage `Data` asks of the numbers, from `Laid`: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
+   memory and not zero). Segments with one address come in order, the empty one first. Then `Owed` in
+   [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean): what the patcher's tables mean, which `Assigned.Fits` could say.
 
 **Done when** the stage is proved about Bald, given the kept things.
 
@@ -3688,25 +3705,39 @@ the claim does (`right_iff`), and proofs of the stages prove the claim (`join`).
 **Proved about Bald's Rust:** [optimization hints](macho-link-claim.md#optimization-hints) are carried out as the claim allows (`object_hints`). That is the first stage proved, not
 the first of a link: it needs no other stage.
 
-**Next:** selection. `bald_macho_driver_selection::extract` loads archive members, and `bald_macho_symbol_plan::resolve` chooses the definition of each name.
+[Its records](macho-link-claim.md#balds-records) are read in one way by all streams (`MachoLinkBald`), and real links fit that reading.
 
-1. Prove that both together choose what `Job.read` does under one of the `Rules`.
-2. Say in `Meanings` what the driver's records stand for, so that the other stages can use them.
+**Next:** stage A, selection.
 
-**The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). D and H are streams 151 and 150. B, C, E, F and G are not started.
+1. `bald_macho_driver_selection::extract` loads the archive members that `Choosing.walk` does, in the same order. It works on numbers of names and translates best.
+2. `ordered::extract` in `bald-macho-driver-archive` does so for objects that follow an archive, and `load_overrides` for tentative names (`Choosing.improve`).
+3. `defined_symbols` in `bald-macho-symbol-plan` chooses the first strong definition of a name, else the first weak one, and `common_symbols` the largest tentative one. That and aliases give `Selected.Fits.names`.
 
-| Stream | Stage | Begin with | Size |
+**The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). They meet in the records of [MachoLinkBald](../verification/MachoLinkBald.lean): `Selected` for
+what is read and chosen, `Assigned` for addresses. D to H are streams 150 to 154. B and C are not started.
+
+| Stream | Stage | Takes as given | Size |
 | --- | --- | --- | --- |
-| A. Selection | `Selects`, `Chosen` | The loading of archive members, above | Large. This stream goes on with it |
-| B. Liveness | `Keeps` | `bald_macho_live::compute`. Wait for the records of A | Medium |
-| C. Addresses | `Laid`, `Places` | `bald_macho_section_merge::merge`, then `bald_macho_layout::layout` | Large |
-| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes` | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
-| E. Pointers and startup | `Pointers`, `Exports`, `Starting` | `bald_macho_exports::collect`. The writers of both encodings and of the trie are proved | Medium |
-| F. Unwinding | `Unwinding` | `bald_macho_unwind_write::unwind_info`. Its pages are proved | Medium |
-| G. Header and libraries | `Asked`, `Libraries`, `Readable` | `bald_macho_commands` | Medium |
-| H. [Reading](#stream-150-reading-mach-o-links) | Arguments, archives, objects and stubs | `bald_macho_input` against `ObjectFile.read` | Large, independent of the others |
+| A. Selection | `Selects`, `Chosen` | H: what a file says. It gives `Selected.Fits` | Large. This stream goes on with it |
+| B. Liveness | `Keeps` | `Selected.Fits` | Medium |
+| C. Addresses | `Laid`, `Places` | `Selected.Fits`, the kept pieces. It gives `Assigned.Fits` | Large |
+| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes` | `Selected.Fits`, `Assigned.Fits`, `Assigned.Written` | Large |
+| E. [Pointers and startup](#stream-152-mach-o-pointers-exports-and-startup) | `Pointers`, `Exports`, `Starting` | `Selected.Fits`, `Assigned.Fits`. It gives the cells of `Assigned.Written` | Medium |
+| F. [Unwinding](#stream-153-mach-o-unwinding) | `Unwinding` | `Selected.Fits`, `Assigned.Fits`, and the cells of personality functions | Medium |
+| G. [Header and libraries](#stream-154-mach-o-header-and-libraries) | `Asked`, `Libraries`, `Readable` | `Selected.Fits`, the addresses of sections. It gives the libraries of `Assigned.Written` | Medium |
+| H. [Reading](#stream-150-reading-mach-o-links) | Arguments, archives, objects and stubs | Nothing. It gives `Selected.Fits.rows` | Large, independent of the others |
 
-A and H decide what the records of the others mean, so B and C gain from waiting for the first part of A.
+First steps of B, liveness (`bald-macho-live`):
+
+1. `drain` and `reachable` mark everything that the marked atoms refer to. State that for any graph first, as [stream 137](#stream-137-webassembly-liveness) did for WebAssembly.
+2. The edges of the graph (`graph.rs`, `UnwindEdges`) include `Link.leadsTo` and `Link.handlers`, and pieces with S_ATTR_LIVE_SUPPORT.
+3. `roots::collect` has the claim's `Link.root` and `Job.asked`. Without `-dead_strip`, nothing but weak copies and constants is left out (`bald-macho-coalesce`).
+
+First steps of C, addresses:
+
+1. `place_within` and `store` in `bald-macho-section-merge` give each atom an aligned offset after the one before. That is `Laid` within a section. A folded atom gets the place of its representative.
+2. `output_section` puts each atom in a section that `names` and `kindOf` allow.
+3. `layout` in `bald-macho-layout` places sections one after another, aligned and apart. Then `Assigned.Fits` follows from both.
 
 **Done when** the claim and its stages are tested and the first stage is proved about Bald. Both hold, and A is left.
 
@@ -3733,9 +3764,9 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | Stream | Stage | Takes as given | Begin with | Size |
 | --- | --- | --- | --- | --- |
 | A. Base relocations and corrections | `Rebased`, `Corrected` | `Selected.Fits`, `Assigned.Fits`, C's proof about one relocation | The lists that the other writers add, above | Medium. This stream goes on with it |
-| B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | The rows that `bald_pe_write_exports::plan` and the import plan choose. The writers of the tables are proved | Medium |
+| B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | The rows that the import plan chooses, and exports that nobody names. The writers of the tables and the choice between requests are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
-| D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | `place_sections_at`, then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
+| D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | [What merges sections or adds to them](pe-link-claim.md#places), then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | `retain_reachable`: everything that its roots lead to stays | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
@@ -3751,13 +3782,15 @@ Stages `Imported` and `Exported` of [the PE claim](pe-link-claim.md#stages). The
 
 **Proved:** for the entries that `bald-pe-export` gets, a loader finds exactly those exports (`table_reads` in [ExportRead](../verification/aeneas/ExportRead.lean)).
 [PeLinkExported](../verification/PeLinkExported.lean) says which rows make `Exported` true.
+Those entries are the ones that the claim asks for: `windows_ok` for the rules of LLD and `gnu_ok` for those of GNU `ld`, in [ChosenExports](../verification/aeneas/ChosenExports.lean).
+`planned_windows` and `planned_gnu` of PeLinkExported make `Planned` out of them, if Bald reads the same requests as the claim.
 
 The claim was wrong about names that are exported twice and about the DLL's own name. [It now has the rules of each linker](pe-link-claim.md#exports-that-are-asked-for-twice), and
 random DLLs test them.
 
 **Next:**
 
-1. The entries that `bald_pe_write_exports::plan` chooses: how requests merge, ordinals, `--kill-at` and automatic exports. Then join them with `Planned`.
+1. The exports that `--export-all-symbols` adds, `--kill-at`, and the decorated names of targets (`add_all_symbols`, `stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
 2. The import plan: one slot for each imported name or ordinal, by DLL, with delayed imports, and the thunk or address that each use gets.
 
 **Takes as given** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean) and the addresses of sections. **It gives** the slot and jump of each import record by the name of its symbol (`Assigned.slot`, `Assigned.jump`).
@@ -3768,7 +3801,11 @@ random DLLs test them.
 
 `Call.load` and `Gathered.clashes` of [the PE claim](pe-link-claim.md#stages): which library members are loaded, and which definition each name has.
 
-**Next:** the order of loading in `bald-pe-extract-queue` for `lld-link`, then for GNU `ld`. Then weak and alternate names, COMDAT selection and duplicates.
+[PeQueue](../verification/aeneas/PeQueue.lean) says what the queue of `lld-link` does in plain Lean, and proves that the Lean linker's queue loads the same members
+(`drains_same`) if Bald's description of the files fits them (`Setting.Describes`). [pe_link_claim.py](../verification/pe_link_claim.py) checks when fallback names count,
+and what the linker's own names mean.
+
+**Next:** prove that the Rust of `bald-pe-extract-queue` does what `PeQueue` says, then the order for GNU `ld`. Then weak and alternate names, COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
 
@@ -3789,14 +3826,17 @@ then libraries, import members and `.drectve` options.
 
 ## Stream 146: PE contents
 
-Stage `Contents` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+Stage `Contents` of [the PE claim](pe-link-claim.md#contents). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+
+**Proved:** the stage follows from what the writers do for each part (`Wrote`), and `resolve_target` returns what a relocation means (`target_right`).
 
 **Next:**
 
-1. `resolve_name` in [bald-pe-resolve-target](../crates/bald-pe-resolve-target/src/lib.rs) finds `Selected.names`, given what its tables hold. Try it with Aeneas on its own: with all types that `resolve_target` touches, the translation took more than 7 GB.
-2. `resolve_target` for local symbols, and that both together are `Assigned.meant`.
-3. The numbers that `target_section` adds; it translates as it is.
-4. The fields: [PeRelocApply](../verification/aeneas/PeRelocApply.lean) has formula, range and bytes of each type, so what is left is that `apply_section` calls it once for each relocation and leaves other bytes alone.
+1. The numbers that `target_section` adds, for debug information and thread-local variables; it translates as it is.
+2. One relocation, with stream 142's loop over a section (`fields_each`): the field gets the number of the rule and the list its base relocation. [PeRelocApply](../verification/aeneas/PeRelocApply.lean) has
+   formula, range and bytes of each type, and [FastRelocs](../verification/aeneas/FastRelocs.lean) the short forms.
+3. Stubs for ARM64 branches that are too far, and pointers that the linker makes.
+4. `Landed`: each section is written at its place in the file, and nothing changes it later.
 
 **Done when** the stage is proved about Bald, given `Selected.Fits` and `Assigned.Fits`.
 
@@ -3806,7 +3846,7 @@ Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 
 
 **Next:**
 
-1. `place_sections_at` in [bald-pe-image-section-layout](../crates/bald-pe-image-section-layout/src/lib.rs) puts sections apart and aligned. Aeneas stops at it ("Not implemented yet"), so look for a rewrite that costs nothing.
+1. The rows that say "Not yet" in [the table of what Bald does](pe-link-claim.md#places) between giving offsets and addresses.
 2. The order by name after `$` and by file in `bald_pe_section_placement::place`, for `Link.Ranked`.
 3. That slots, jumps and tentative storage get places of their own.
 4. Sections that ICF folds share an address, which `Places` allows for read-only contents.
@@ -3853,16 +3893,52 @@ then the options, with those that objects ask for (`LC_LINKER_OPTION`).
 Stages `Cells`, `Fields` and `Bytes` of [the Mach-O claim](macho-link-claim.md#stages).
 
 **Proved:** Bald finds, reads and stores the words that [optimization hints](macho-link-claim.md#optimization-hints) are about, for a whole object (`object_hints`), given that layout
-puts code sections apart.
+puts code sections apart. The loop over a section's relocations leaves the bytes that the claim computes from the object file (`table_is`), given
+[true answers about what each one names](macho-link-relocations.md#balds-own-code).
 
 **Next:**
 
-1. The loops of `bald_macho_reloc` call the proved formula once for each relocation and leave other bytes alone. A loop over a small trait, in `bald-macho-reloc-field`,
-   lets [the proofs of each type](macho-link-relocations.md#balds-own-code) apply directly. Then what the trait says about symbols (`Symbol` and `Section`) from Bald's tables.
+1. What the traits of that loop say about symbols (`Item`, with `Symbol` and `Section`), from Bald's tables.
 2. `MachoLinkBaldPlaces`: how placements, sections and slots are read as the claim's addresses, on top of the records of streams 150 and 141.
 3. Each stub, thunk and cell leads to its symbol.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
+
+## Stream 152: Mach-O pointers, exports and startup
+
+Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given.
+
+**Next:**
+
+1. The rows that `plan` in `bald-macho-finish-dyld` collects are `Link.asks` for each cell and pointer, and no others. Both encodings of the rows are proved.
+2. `collect_exports` and `filter_exports` in `bald-macho-exports` give the names of `Link.Exports`. The trie of these rows is proved. Rust's mangled names stay out of programs, so begin with whether the claim allows that for each command.
+3. `convert` in `bald-macho-init-offsets` keeps every initializer once and in order (`Starting`).
+
+**Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.
+
+## Stream 153: Mach-O unwinding
+
+Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given. The crates are `bald-macho-unwind-write` and `bald-macho-unwind-table`.
+
+**Next:**
+
+1. `complete_entries` sorts the entries, keeps one for each address, and fills the ends of functions. `merge_prefix`, `keep` and `entry_key` are proved. So a lookup in the result finds each function's own entry.
+2. `encode_compressed` and `encode` in `bald-macho-unwind-table` are read back as these entries. Their pages are proved.
+3. `object_entries` makes the entry that `Unwinds` asks for from each compact record, or one that leads to the record in `__eh_frame`.
+
+**Done when** the stage is proved about Bald, given what the table lists.
+
+## Stream 154: Mach-O header and libraries
+
+Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given.
+
+**Next:**
+
+1. `strip`, `weaken_optional` and `plan` in `bald-macho-dylib-plan` give the list that `Libraries` asks for. `drops`, `keep` and `renumber` are proved. This gives `Assigned.library`.
+2. `write_dependencies` and `write_dynamic_executable_commands` in `bald-macho-commands` write that list, run paths and the entry point (`Asked`). Segment commands and run paths are proved.
+3. `Readable` last, since it is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
+
+**Done when** the three stages and the libraries of `Assigned.Written` are proved about Bald, given what the table lists.
 
 ## Not planned
 

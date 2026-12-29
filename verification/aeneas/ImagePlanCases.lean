@@ -1,6 +1,6 @@
 import PeWritePlan
 
-/-! Observations of automatic image bases and of the section at an address. -/
+/-! Observations of automatic image bases, of the section at an address and of what goes to the end of one. -/
 open Aeneas Aeneas.Std Result bald_pe_write_plan
 namespace ImagePlanCases
 
@@ -28,5 +28,17 @@ def PE7 := look [sec true 16#u64 16#u64] (by simp; scalar_tac) 32#u64
 def SectionNumber := look [sec false 0#u64 64#u64,sec true 16#u64 16#u64] (by simp; scalar_tac) 20#u64
 /-- The second of two sections that hold the address starts first. -/
 def SectionOrder := look [sec true 16#u64 16#u64,sec true 8#u64 32#u64] (by simp; scalar_tac) 20#u64
+
+/-- 5 bytes, of which 3 are in the file. -/
+def output : OutSec :=
+  { number := none, «name» := alloc.vec.Vec.new _, chars := 0#u32, align := 4#u64, size := 5#u64, rva := 0#u64, file_off := 0#u64, has_raw := true, initialized_size := some 3#u64 }
+
+def seen (r : Result (Option Std.U64 × OutSec)) : Option (Option Nat × Nat × Nat × Option Nat) :=
+  match r.match with
+  | .ok (p,os) => some (p.map (·.val),os.size.val,os.align.val,os.initialized_size.map (·.val))
+  | _ => none
+
+def AppendRoom := seen (OutSec.append output 16#u64 2#u64)
+def AppendSection := seen (OutSec.append_section output ⟨8#u64,6#u64,1#u64,true⟩)
 
 end ImagePlanCases

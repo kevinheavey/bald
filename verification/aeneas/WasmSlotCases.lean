@@ -1,0 +1,49 @@
+import WasmValues
+
+/-! Functions that are close together, functions that are far apart, three items of two objects, and five keys of
+which three are distinct. -/
+open Aeneas Aeneas.Std Result bald_wasm_values
+namespace WasmSlotCases
+
+def get {α : Type} (r : Result α) : Option α :=
+  match r.match with
+  | .ok x => some x
+  | _ => none
+
+/-- The entry of each function, and of one that has none. -/
+def slots (functions : Slice Std.U64) : Option (List (Option Nat)) := do
+  let t ← get (values.TableIndices.new functions 5#u64)
+  (functions.val ++ [6#u64]).mapM fun f => do return (← get (values.TableIndices.get t f)).map (·.val)
+
+def dense := slots (.from [9#u64, 7#u64, 8#u64] (by simp; scalar_tac))
+def sparse := slots (.from [9#u64, 1000#u64, 8#u64] (by simp; scalar_tac))
+
+def lengths : alloc.vec.Vec Std.Usize := ⟨.from [3#usize, 2#usize] (by simp; scalar_tac)⟩
+def items : alloc.vec.Vec (Std.Usize × Std.Usize) := ⟨.from [(0#usize, 0#usize), (0#usize, 2#usize), (1#usize, 1#usize)] (by simp; scalar_tac)⟩
+
+def numbered : Option (List (Option Nat)) := do
+  let t ← get (values.IndexedValuesU32.numbered (core.iter.traits.collect.IntoIteratorVec Std.Usize)
+    (core.iter.traits.collect.IntoIteratorVec (Std.Usize × Std.Usize)) lengths items 4#u32)
+  [(0#usize, 0#usize), (0#usize, 1#usize), (0#usize, 2#usize), (1#usize, 0#usize), (1#usize, 1#usize)].mapM fun k => do
+    return (← get (values.IndexedValues.get t k)).map (·.val)
+
+def bytes : core.cmp.Eq Std.U8 where partialEqInst := core.cmp.PartialEqU8
+def never : core.hash.Hash Std.U8 where hash := fun _ _ _ => fail .panic
+def given : core.ops.function.FnOnce Std.U8 Unit Std.U8 where call_once x _ := ok x
+
+/-- The number of each key, and the items. -/
+def interned : Option (List Nat × List Nat) := do
+  let (_, items, places) ← [7#u8, 5#u8, 7#u8, 5#u8, 6#u8].foldlM (init := (([] : List (Std.U8 × Std.U32)), alloc.vec.Vec.new Std.U8, ([] : List Nat)))
+    fun (ids, items, places) key => do
+      let (place, ids, items) ← get (numbers.intern bytes never given ids items key key)
+      return (ids, items, places ++ [place.val])
+  return (places, items.val.map (·.val))
+
+def PlaceNew := interned
+def PlaceKept := interned
+def SlotDense := dense
+def SlotSparse := sparse
+def SlotFirst := numbered
+def SlotNext := numbered
+
+end WasmSlotCases

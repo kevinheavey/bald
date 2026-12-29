@@ -1,0 +1,122 @@
+{
+  "app-admin/killproc-2.13-r2": {
+    "archive": "distfiles/b1/killproc-2.13.tar.gz",
+    "sha256": "090590f5ab24559889bd134f38258d5ea567590098580c2345ca8183fb9c3e78",
+    "root": "killproc-2.13",
+    "license": "GPL-2+",
+    "review": "Retain the sysvinit killall5.c credit to van Smoorenburg alongside Fink and SuSE. Check shared libinit code and patched startproc against GPL v2 or later."
+  },
+  "app-admin/tmpreaper-1.6.17-r1": {
+    "archive": "distfiles/c8/tmpreaper_1.6.17.tar.gz",
+    "sha256": "1ca94d156eb68160ec9b6ed8b97d70fbee996de21437f0cf7d0c3b46709fecbc",
+    "root": "tmpreaper-1.6.17",
+    "license": "GPL-2",
+    "review": "Track Troan's tmpwatch ancestry, Hegbloom and Slootman. Compare Debian v2 with the GNU getopt v2-or-later headers and check whether libc or bundled getopt was used."
+  },
+  "dev-lang/algol68g-3.14.0": {
+    "archive": "distfiles/bf/algol68g-3.14.0.tar.gz",
+    "sha256": "4f3117d07f4314f1551ae0c865543466bcff7309f31b6f5819a297923f765737",
+    "root": "algol68g-3.14.0",
+    "license": "GPL-3+",
+    "review": "Compare README GPL v3 with v3+ headers. Check LGPL quadmath, Abergel and Moisan gamma adaptations, Ooura in single-math, single-rnd credits and rts-mach public domain context. Inspect any compiler-emitted C separately.",
+    "members": {
+      "README": "1-17 184-199"
+    }
+  },
+  "dev-libs/iksemel-1.4-r2": {
+    "archive": "distfiles/ff/iksemel-1.4.tar.gz",
+    "sha256": "458c1b8fb3349076a6cecf26c29db1d561315d84e16bfcfba419f327f502e244",
+    "root": "iksemel-1.4",
+    "license": "LGPL-2.1",
+    "review": "Headers refer to LGPL without version. Check COPYING 2.1, GnuTLS USE and patches, regenerated autotools files and relinking obligations.",
+    "members": {
+      "README": "1-16"
+    }
+  },
+  "mail-filter/libsrs2-1.0.18-r1": {
+    "archive": "distfiles/6f/libsrs2-1.0.18.tar.gz",
+    "sha256": "9d1191b705d7587a5886736899001d04168392bbb6ed6345a057ade50943a492",
+    "root": "libsrs2-1.0.18",
+    "license": "GPL-2",
+    "members": {
+      "libsrs2/sha1.c": "1-11"
+    },
+    "review": "COPYING offers GPL or BSD. Preserve the literal <ORGANIZATION> placeholder. Distinguish the sha1.c public domain statement from Shevek's dual-licensed HMAC additions. Verify the choice and static archives."
+  },
+  "net-dns/libidn2-2.3.8": {
+    "archive": "distfiles/6c/libidn2-2.3.8.tar.gz",
+    "sha256": "f557911bf6171621e1f72ff35f5b1825bb35b52ed45325dcdee931e5d3c0787a",
+    "root": "libidn2-2.3.8",
+    "license": "|| ( GPL-2+ LGPL-3+ ) GPL-3+ unicode",
+    "members": {
+      "lib/DerivedNormalizationProps.txt": "1-8",
+      "lib/Idna2008.txt": "1-7",
+      "lib/IdnaMappingTable.txt": "1-10",
+      "README": "43-64",
+      "src/idn2.ggo": "1-14",
+      "src/idn2.c": "1-16 51-51",
+      "lib/version.c": "1-28 41-41"
+    },
+    "review": "Separate library alternatives from GPL v3+ CLI and Unicode data. Reconcile 2023 Unicode 15.1 inputs with COPYING.unicode (1991-2016). Check generated tables, gengetopt fixed text only, gnulib replacements and bundled versus system unistring."
+  },
+  "net-libs/pjproject-2.17-r1": {
+    "archive": "distfiles/fd/pjproject-2.17.tar.gz",
+    "sha256": "065fe06c06788d97c35f563796d59f00ce52fe9558a52d7b490a042a966facce",
+    "root": "pjproject-2.17",
+    "license": "GPL-2",
+    "members": {
+      "third_party/README.txt": "all",
+      "third_party/resample/README.resample": "all",
+      "third_party/milenage/milenage.c": "1-16",
+      "third_party/milenage/rijndael.c": "1-19"
+    },
+    "review": "Reconcile GPL-2 with v2+ headers. Trace USE and config_site.h (Asterisk origin), external versus bundled SRTP, GSM, Speex, resample, WebRTC and YUV. Resolve iLBC RFC, G.722.1 and Milenage grants and patent terms before use."
+  },
+  "net-misc/dibbler-1.0.1-r4": {
+    "archive": "distfiles/70/dibbler-1.0.1.tar.gz",
+    "sha256": "27869877e060c039cbc24a5f6a9dd69006bf67de0ffdf29a645a80aef6e476a1",
+    "root": "dibbler-1.0.1",
+    "additional": ["LGPL-2.1"],
+    "license": "GPL-2",
+    "members": {
+      "ClntCfgMgr/ClntParser.cpp": "4-8 14-36",
+      "RelCfgMgr/RelParser.cpp": "4-8 14-36",
+      "SrvCfgMgr/SrvParser.cpp": "4-8 14-36",
+      "ClntCfgMgr/ClntLexer.cpp": "6-11",
+      "RelCfgMgr/RelLexer.cpp": "7-12",
+      "SrvCfgMgr/SrvLexer.cpp": "7-12"
+    },
+    "review": "GPL v2 only headers coexist with Posadis v2+, Nettle LGPL and Berkeley FlexLexer terms. Verify actual scanners and parsers. Bison++ exception covers skeleton output only. Check regenerated files and local modifications."
+  },
+  "net-misc/netkit-timed-0.17-r12": {
+    "archive": "distfiles/aa/netkit-timed-0.17.tar.gz",
+    "sha256": "3be296794158639a350fd71506ffdad9ebd5d2a2640bbf533147e95d55d592fe",
+    "root": "netkit-timed-0.17",
+    "license": "BSD GPL-2",
+    "review": "Retain Berkeley advertising and non-endorsement clauses. Check their applicability and compatibility. Gentoo timed.rc6 is GPL v2. Trace daemon, client and shared objects separately before assigning GPL scope.",
+    "members": {
+      "timed/timed/timed.c": "1-32 35-36",
+      "timed/timedc/timedc.c": "1-32 35-36"
+    }
+  },
+  "net-misc/udpcast-20211207-r1": {
+    "archive": "distfiles/0d/udpcast-20211207.tar.gz",
+    "sha256": "a3cebee7a87ecf1bca0645f125be78fbd7b37846a4da82fecef96b92cc64d050",
+    "root": "udpcast-20211207",
+    "license": "GPL-2 BSD",
+    "members": {
+      "fec.c": "2-35 968-1021"
+    },
+    "review": "Preserve Rizzo and Knaff FEC binary redistribution terms and derivative credits. Verify BB_FEATURE_UDPCAST_FEC and reconcile GPL 2.0 in COPYING with v2-or-later runtime output."
+  },
+  "sci-libs/ufconfig-3.7.1": {
+    "archive": "distfiles/5e/UFconfig-3.7.1.tar.gz",
+    "sha256": "0ea8bb484400dc16096cfd6c2bc2d735c5f9587f0fba889ed162e29ce6a73530",
+    "root": "UFconfig",
+    "license": "LGPL-2.1",
+    "members": {
+      "README.txt": "all"
+    },
+    "review": "UFconfig.c and .h state no licensing restrictions for the directory. Resolve Gentoo LGPL-2.1 independently. Confirm UFconfig.lo and optional static object, excluding unrelated SuiteSparse modules and checking xerbla usage."
+  }
+}

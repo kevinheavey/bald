@@ -35,21 +35,17 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
     let tls_id = init_tls.then_some(tls_start);
     let ctors_id = if reserved_ctors { resolved.imports.len() as u32 } else { tls_start + u32::from(init_tls) };
     use bald_wasm_options::LinkerSymbol as L;
-    let linker_value = |name: &str| match L::of(name)? {
-        L::HeapBase => Some(heap_base & resolved.address_limit),
-        L::HeapEnd => {
-            Some(memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()) & resolved.address_limit)
-        }
-        L::DataEnd => {
-            let end = bald_wasm_room::published_data_end(memory.data_end, heap_base, opts.reserves_memory_room());
-            Some(end & resolved.address_limit)
-        }
-        L::GlobalBase | L::DsoHandle => Some(data_start),
-        L::StackLow => Some(stack_bottom),
-        L::StackHigh => Some(memory.stack_top),
-        L::FirstPageEnd => Some(memory.memory_type.page().bytes()),
-        L::RodataStart | L::RodataEnd => None,
+    let edges = bald_wasm_memory_types::Edges {
+        data_start,
+        data_end: bald_wasm_room::published_data_end(memory.data_end, heap_base, opts.reserves_memory_room()),
+        stack_bottom,
+        stack_top: memory.stack_top,
+        heap_base,
+        heap_end: memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()),
+        first_page_end: memory.memory_type.page().bytes(),
+        address_limit: resolved.address_limit,
     };
+    let linker_value = |name: &str| edges.of(L::of(name)?);
     // The first and last address of each bounded section's live data, and of
     // the .rodata segments under an empty name.
     let bounds = std::cell::LazyCell::new(|| {
@@ -125,15 +121,15 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
             resolved.values.insert(*r, v);
         }
     }
-    let global_ids = IndexedValues::from_entries(
+    let global_ids = IndexedValues::numbered(
         objects.iter().map(|o| o.defined_globals.len()),
-        memory.live_globals.iter().enumerate().map(|(index, &r)| {
-            (r, resolved.global_imports.len() as u32 + resolved.synthetic_globals.len() as u32 + index as u32)
-        }),
+        memory.live_globals.iter().copied(),
+        resolved.global_imports.len() as u32 + resolved.synthetic_globals.len() as u32,
     );
-    let tag_ids = IndexedValues::from_entries(
+    let tag_ids = IndexedValues::numbered(
         objects.iter().map(|o| o.tags.len()),
-        resolved.live_tags.iter().enumerate().map(|(i, &r)| (r, resolved.tag_imports.len() as u32 + i as u32)),
+        resolved.live_tags.iter().copied(),
+        resolved.tag_imports.len() as u32,
     );
     for (kind, ids, live) in
         [(2, &global_ids, !memory.live_globals.is_empty()), (4, &tag_ids, !resolved.live_tags.is_empty())]

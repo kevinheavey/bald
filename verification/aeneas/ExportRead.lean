@@ -1,4 +1,5 @@
 import ExportPlan
+import PeLinkRows
 
 /-! What the loader finds in an export table that Bald plans and writes: one export for each entry, with its ordinal, its name and where it leads. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_pe_export
@@ -321,7 +322,7 @@ theorem table_reads {first : Bool} {exports : Slice Entry} {dll : Slice Std.U8} 
     · exact strict no
     · have differ : (named.map bytes).Nodup := (perm.map _).nodup_iff.mpr once
       rw [List.nodup_iff_pairwise_ne,List.pairwise_map] at differ
-      exact (order.and differ).imp fun ⟨le,ne⟩ => Std.lt_of_le_of_ne (Std.not_lt.mp le) fun eq => ne (spelled_inj eq)
+      exact (order.and differ).imp fun ⟨le,ne⟩ => Std.lt_of_le_of_ne (Std.not_lt.mp le) fun eq => ne (SpelledOrder.spelled_inj eq)
   have sound : ExportTables.Sound id rva.val ed v.deref.val := by
     rw [PeBytes.viewed]
     refine ⟨above,laid.directory,by rw [h.title]; exact clean,fun n mem => ?_,?_,fun g mem n off to_ => ?_,fun i g key there to_ => ?_⟩
@@ -369,6 +370,39 @@ theorem table_reads {first : Bool} {exports : Slice Entry} {dll : Slice Std.U8} 
     obtain ⟨g,there,stands⟩ := h.rows.all e me
     exact ⟨_,List.mem_zipIdx_iff_getElem?.mpr there,row e me g there stands⟩
 
+/-! ## Rows of the claim -/
+
+/-- An entry as PeLinkRows has it. -/
+def row (e : Entry) : PeLink.Meaning.Row :=
+  ⟨spelled (bytes e),e.noname,e.ordinal.val,match e.forwarder with
+    | some n => .inl (spelled n.bytes.val)
+    | none => .inr (spelled (goal e))⟩
+
+/-- The addresses that the planner got for names. -/
+def named (at_ : Places) (n : String) : Nat := ((at_.entries.find? fun e => decide (spelled e.1.bytes.val = n)).map (·.2.val)).getD 0
+
+theorem shown_row (at_ : Places) (e : Entry) : shown at_ e = (row e).shown (named at_) := by
+  have same_ : (fun f : bstr.bstring.BString × Std.U64 => decide (goal e = f.1.bytes.val)) = fun f => decide (spelled f.1.bytes.val = spelled (goal e)) := by
+    funext f
+    exact decide_eq_decide.mpr ⟨fun h => by rw [h],fun h => (SpelledOrder.spelled_inj h).symm⟩
+  unfold shown row PeLink.Meaning.Row.shown named place
+  cases e.forwarder with
+  | some n => rfl
+  | none => simp only [same_,Option.map_map]; rfl
+
+/-- What the loader finds is what the rows say, as `exported_rows` of PeLinkExported wants it. -/
+theorem found_rows {at_ : Places} {exports : List Entry} {found : List PeLink.Export} (h : ∀ o, o ∈ found ↔ ∃ e ∈ exports, shown at_ e = o) :
+    ∀ o, o ∈ found ↔ ∃ r ∈ exports.map row, r.shown (named at_) = o := by
+  intro o
+  rw [h]
+  constructor
+  · rintro ⟨e,mem,rfl⟩
+    exact ⟨_,List.mem_map_of_mem mem,(shown_row at_ e).symm⟩
+  · rintro ⟨r,mem,rfl⟩
+    obtain ⟨e,there,rfl⟩ := List.mem_map.mp mem
+    exact ⟨e,there,shown_row at_ e⟩
+
+#print axioms found_rows
 #print axioms strings_ok
 #print axioms addresses_ok
 #print axioms table_reads

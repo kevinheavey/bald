@@ -1,0 +1,76 @@
+{
+  "packages": {
+    "app-admin/cronlocker-0.5.0": {
+      "source": {
+        "cpv": "app-admin/cronlocker-0.5.0",
+        "file": "distfiles/18/cronlocker-0.5.0.tar.gz",
+        "size": 937557,
+        "sha256": "dc4ad5fb4af36cc7a005e1551a04fe543711ee428f6b3d1ee3a5571377cc644b",
+        "license": "MIT MPL-2.0"
+      },
+      "files": {
+        "app-admin/cronlocker/Manifest": "6c360fc1956f346d7dd415573c5afdbd6c23683005b79027c297c70d6c81af26",
+        "app-admin/cronlocker/cronlocker-0.5.0.ebuild": "fcc0a3884a37dc8c50156ede575edf12b5bd2fc941452a3ca766b0c299e86c71"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "dependencies": [],
+      "go": {
+        "url": "https://dl.google.com/go/go1.27.4.linux-amd64.tar.gz",
+        "sha256": "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
+      }
+    },
+    "app-admin/lsyncd-2.3.1": {
+      "source": {
+        "cpv": "app-admin/lsyncd-2.3.1",
+        "file": "distfiles/92/lsyncd-2.3.1.tar.gz",
+        "size": 125126,
+        "sha256": "fc19a77b2258dc6dbb16a74f023de7cd62451c26984cedbec63e20ff22bcbdd8",
+        "license": "GPL-2+"
+      },
+      "files": {
+        "app-admin/lsyncd/Manifest": "50c5a3dbe71a656e3c237654b98e1a654905f68af62cf30164979d3468eda326",
+        "app-admin/lsyncd/files/lsyncd-2.3.1-cmake_lua_version.patch": "66d94655706be5851da352674795a1c539fc3acb82c633c6ac853e0394a86b4c",
+        "app-admin/lsyncd/lsyncd-2.3.1.ebuild": "006be7a153ce0dd06113432ac0033476d5a3774bb8283ccb0788d4a955febae4"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux lua_single_target_lua5-3",
+      "dependencies": [
+        "dev-lang/lua-5.3.6-r102"
+      ]
+    },
+    "sys-apps/ucspi-proxy-1.1-r1": {
+      "source": {
+        "cpv": "sys-apps/ucspi-proxy-1.1-r1",
+        "file": "distfiles/fe/ucspi-proxy-1.1.tar.gz",
+        "size": 38351,
+        "sha256": "a4211710240022687bc7ae97201e592a99b9624798634c36f7640388fc856d1f",
+        "license": "GPL-2+"
+      },
+      "files": {
+        "sys-apps/ucspi-proxy/Manifest": "c6e2b35f5490d9e5cc1b353d1598c92bccf6ab5286ad87876f00060cf7fb3e5b",
+        "sys-apps/ucspi-proxy/ucspi-proxy-1.1-r1.ebuild": "d7cdf64bca54a8e20bf7bc415e528a8d60cd13f1da034146e9cc78552348ca6f"
+      },
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "dependencies": [
+        "dev-libs/bglibs-2.04-r5"
+      ]
+    }
+  },
+  "objects": {
+    "dev-lang/lua-5.3.6-r102": {
+      "sha256": "30a124e232e74762227f83d14c04ab848616271c11f7ad098bd53b317b4709ce",
+      "pack": "data/pack-00011.tar",
+      "offset": 137163776,
+      "size": 276055,
+      "md5": "6ef8426a790537f8317452d6b2698121",
+      "use": "abi_x86_64 amd64 deprecated elibc_glibc kernel_linux readline"
+    },
+    "dev-libs/bglibs-2.04-r5": {
+      "sha256": "dd01410dc5f275f2c70a688cd33737a6e20b185414be285a4d327c38750ec878",
+      "pack": "data/pack-00149.tar",
+      "offset": 306085888,
+      "size": 854977,
+      "md5": "4e8a215a7aaeb89e55ec761092b39a09",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    }
+  }
+}

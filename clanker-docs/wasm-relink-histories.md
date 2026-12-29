@@ -28,6 +28,7 @@ Every Bald bug was in re-placing patches. The tests are in
 | --- | --- |
 | An archive member stayed, with its constructors, when only a weak reference to it was left | `weak_references_keep_no_member_an_edit_stops_requesting` |
 | So did a member that only such a member asked for | `members_go_with_the_only_member_that_requests_them` |
+| A constructor that a member lists, but of which another input has the copy used, ran for the member after the edit's code stopped using it. Nor did it follow what else keeps the function, once an unused member could run it | `a_constructor_a_member_shares_runs_as_often_as_in_a_full_link` |
 | Constants moved outside `__rodata_start` and `__rodata_end`, or variables between them | `read_only_data_stays_between_its_bounds` |
 | An exception tag that no unit defines any more was still exported | `a_tag_an_edit_stops_defining_is_no_longer_exported` |
 | Constructors kept their order when an edit made a full link load members in another. Another session fixed this first | `constructors_run_in_the_order_members_load` |

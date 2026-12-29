@@ -69,9 +69,11 @@ def word (e : Offered) (s : String) : Option Offered :=
   | "private" => some { e with hidden := true }
   | _ => none
 
+/-- Only GNU ld makes up a number for an export without a name. -/
+def numbered (e : Offered) : Result Unit := require (!e.nameless || e.ordinal.isSome) s!"export {e.name} has neither a name nor an ordinal"
+
 def check (e : Offered) : Result Offered := do
   require (!e.name.isEmpty && (e.forward.isSome || !e.symbol.isEmpty)) "an export without a name"
-  require (!e.nameless || e.ordinal.isSome) s!"export {e.name} has neither a name nor an ordinal"
   return e
 
 /-- The value of `/export`: `NAME[=SYMBOL][,@ORDINAL[,NONAME]][,DATA][,PRIVATE]`. -/
@@ -107,6 +109,7 @@ can have the size of the arguments. -/
 def mergeExports (bfd : Bool) (whole : String → String) (all : Array Offered) : Result (Merged Offered) := do
   let view := fun (e : Offered) => let w := e.wish; {w with target := if w.forward then w.target else whole w.target}
   if bfd then return mergeGnu view (fun e r => {e with ordinal := r.ordinal, nameless := r.nameless}) all.toList
+  for e in all do e.numbered
   if let some n := repeated view all.toList then throw s!"two exports have one ordinal, {n}"
   return mergeWindows view ({· with directive := false}) all.toList
 

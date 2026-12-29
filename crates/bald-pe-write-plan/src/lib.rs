@@ -648,6 +648,40 @@ impl OutSec {
     pub fn raw_size(&self) -> u64 {
         if self.has_raw { self.initialized_size.unwrap_or(self.size) } else { 0 }
     }
+
+    /// Makes room for `size` bytes behind all that is there, and returns its
+    /// offset, a multiple of `align`. None if the section gets too large.
+    /// The caller says whether they are in the file.
+    pub fn append(&mut self, align: u64, size: u64) -> Option<u64> {
+        let offset = bald_arithmetic::checked_align_up_pow2(self.size, align)?;
+        self.size = offset.checked_add(size)?;
+        self.align = self.align.max(align);
+        Some(offset)
+    }
+
+    /// Makes room for all of another section behind what is there, and
+    /// returns its offset. The caller joins the characteristics.
+    pub fn append_section(&mut self, source: Extent) -> Option<u64> {
+        let initialized = self.raw_size();
+        let offset = self.append(source.align, source.size)?;
+        let end = if source.initialized == 0 { 0 } else { offset.checked_add(source.initialized)? };
+        self.initialized_size = Some(initialized.max(end));
+        self.has_raw |= source.has_raw;
+        Some(offset)
+    }
+
+    pub fn extent(&self) -> Extent {
+        Extent { align: self.align, size: self.size, initialized: self.raw_size(), has_raw: self.has_raw }
+    }
+}
+
+/// How much room an output section takes, there and in the file.
+#[derive(Clone, Copy)]
+pub struct Extent {
+    align: u64,
+    size: u64,
+    initialized: u64,
+    has_raw: bool,
 }
 
 pub struct DebugPlan {

@@ -101,23 +101,13 @@ fn apply_impl<const BATCH: bool>(
                 prepared.outsecs[source.index()].size = prepared.idata_plan.size;
                 prepared.original_sizes[source.index()] = prepared.idata_plan.size;
             }
-            let section = &prepared.outsecs[source.index()];
-            let (source_align, source_size, source_raw, source_chars) =
-                (section.align, section.size, section.has_raw, section.chars);
-            let source_initialized = section.raw_size();
+            let (extent, source_chars) =
+                (prepared.outsecs[source.index()].extent(), prepared.outsecs[source.index()].chars);
             if repack_native(par, prepared, objects, &mut holders, (source, destination), common_alignment)? {
                 continue;
             }
             let target = &mut prepared.outsecs[destination.index()];
-            let offset = align(target.size, source_align)?;
-            target.initialized_size = Some(target.raw_size().max(if source_initialized == 0 {
-                0
-            } else {
-                offset.checked_add(source_initialized).context("merged initialized size overflows")?
-            }));
-            target.size = offset.checked_add(source_size).context("merged PE directory size overflows")?;
-            target.align = target.align.max(source_align);
-            target.has_raw |= source_raw;
+            let offset = target.append_section(extent).context("merged PE directory size overflows")?;
             target.take_contents_of(source_chars);
             if !BATCH {
                 par.iter_mut(&mut prepared.placements).try_for_each(|placements| -> Result<()> {
@@ -288,7 +278,14 @@ fn repack_native(
         // Generated directories and reserved tails keep their original coordinates.
         return Ok(false);
     }
-    chunks.sort_by_key(|chunk| chunk.old);
+    // An empty section, such as the `.CRT$XCA` that marks the start of a list, comes before what
+    // shares its offset, whatever the input order, and several there go by name, as when they got it.
+    let name = |chunk: &Chunk| chunk.input.map(|(oi, si)| objects[oi].section_name_at(si));
+    chunks.sort_by(|a, b| {
+        (a.old, a.size != 0)
+            .cmp(&(b.old, b.size != 0))
+            .then_with(|| if a.size == 0 { name(a).cmp(&name(b)) } else { std::cmp::Ordering::Equal })
+    });
     if chunks[0].align >= src.align {
         return Ok(false);
     }

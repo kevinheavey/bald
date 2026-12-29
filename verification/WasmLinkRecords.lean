@@ -164,8 +164,8 @@ structure Fits (r : Records) (l : Link) (out : Module) (im : Image) (fields : Na
   /-- A global that stands for a symbol, or holds its address. -/
   globals : ∀ f i c n, Uses fields f i .global → ((r.got (r.at_ f i)).or (r.value (r.at_ f i))) = some n →
     l.claim im f none ⟨0, 7, .symbol i, 0⟩ = .ok c → n < 2^32 ∧ c.Holds out im 32 n
-  tables : ∀ f i t offset s, Uses fields f i .table → l.symbol? (f, i) = some s → s.kind = .table → l.referent f i = .ok (.thing t offset) →
-    r.value (r.at_ f i) = im.at (l.used f i t)
+  tables : ∀ f i t offset s n, Uses fields f i .table → l.symbol? (f, i) = some s → s.kind = .table → l.referent f i = .ok (.thing t offset) →
+    r.value (r.at_ f i) = some n → im.at (l.used f i t) = some n
   tags : ∀ f i t n, Uses fields f i .tag → l.tag f i = .ok t → r.dynamic (r.at_ f i) = false → r.value (r.at_ f i) = some n →
     im.at t = some n
   /-- The table entry of a function whose address is taken. -/
