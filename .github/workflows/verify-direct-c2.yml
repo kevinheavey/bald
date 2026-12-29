@@ -39,6 +39,14 @@ jobs:
            print(cmd('cl','/nologo','/c','/O2','/GL', name+'.c'))
           print(cmd('lib','/nologo','/out:mylib.lib','part.obj'))
           print('IR', [v for v in re.findall(rb'[ -~]{5,}',(work/'app.obj').read_bytes()) if b'lib' in v.lower()][:7])
-          for flags in [['/dump','/directives','app.obj'],['/dump','/symbols','app.obj'],['/ltcg','/verbose:lib','/include:bald_probe_missing','app.obj'],['/ltcg','/verbose:lib','/linkrepro:repro','/out:NUL/stop.exe','app.obj'],['/ltcg','/verbose:lib','/out:app.exe','app.obj']]:
-           log=cmd('link','/nologo',*flags)
-           print('Link',flags, [v for v in log.splitlines() if 'LIB' in v.upper() and 'mylib' in v.lower() or 'error' in v.lower() or 'code' in v.lower() or 'warning' in v.lower()][:20])
+          import struct
+          for f in ['part','extra']:
+           name=f.encode()
+           for typ,section in [('primary',-1),('none',0)]:
+            obj=struct.pack('<HHIIIHH',0x8664,1,0,60,1,0,0)+struct.pack('<8sIIIIIIHHI',b'.text',0,0,0,0,0,0,0,0,0x60100020)+struct.pack('<8sIhHBB',name,0,section,0,2,0)+struct.pack('<I',4)
+            (work/(f+typ+'.obj')).write_bytes(obj)
+          print(cmd('lib','/nologo','/out:dummy.lib','partprimary.obj','extraprimary.obj'))
+          for flags in [['dummy.lib'],['dummy.lib','/include:extra'],['/libpath:.','/defaultlib:dummy.lib']]:
+           log=cmd('link','/nologo','/ltcg','/include:bald_missing_probe','/verbose:lib','app.obj',*flags)
+           print('Result',flags,[l for l in log.splitlines() if any(t in l for t in ('part','dummy','mylib','extra','error','Generating'))][:21])
+          print(cmd('dumpbin','/directives','app.obj')[:440])
