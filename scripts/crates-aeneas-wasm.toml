@@ -126,7 +126,7 @@ include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmReplayCases"
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
-modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"] }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"], WasmWins = ["wins", "definitions_right"] }
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]
@@ -139,3 +139,10 @@ opaque = ["crate::_::offset", "crate::_::outside_tls", "crate::undefined_tls", "
 cases = "WasmPatchCases"
 models = { "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()", "hashbrown_1.set.HashSet" = "List T", "hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)" }
 modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"] }
+
+[wasm-resolution]
+roots = ["crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions"]
+include = ["bald_wasm_object::object::_"]
+arbitrary = true
+cases = "WasmWinnerCases"
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"] }

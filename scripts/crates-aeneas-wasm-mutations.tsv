@@ -101,3 +101,8 @@ ByPriority	wasm-linker-code	src/lib.rs	|&(priority, _)| priority);	|&(priority, 
 EachListed	wasm-linker-code	src/lib.rs	in listed {	in &listed[1..] {	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 2, 3)]	WasmLinkerOrder	constructors_ordered
 OwnPriority	wasm-linker-code	src/lib.rs	found.push((priority, function));	found.push((priority ^ 1, function));	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(4, 2, 3), (8, 1, 0), (8, 2, 2)]	WasmLinkerOrder	constructors_ordered
 OwnFile	wasm-linker-code	src/lib.rs	runs((file, symbol))?	runs((symbol, file))?	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 3, 2), (9, 2, 2)]	WasmLinkerOrder	constructors_ordered
+WinnerFirst	wasm-resolution	src/winner.rs	if after > before {	if after >= before {	some (some 0)	some (some 1)	WasmWinner	ordinary_exact
+WinnerStrong	wasm-resolution	src/winner.rs	after == 2 && !rules.multiple	after == 2 && rules.multiple	some none	some (some 0)	WasmWinner	ordinary_exact
+WinnerGone	wasm-resolution	src/winner.rs	if objects[new.0].discarded(	if !objects[new.0].discarded(	some 1	some 0	WasmWinner	record_exact
+WinnerKept	wasm-resolution	src/winner.rs	rank(symbol) >= rank(other)	rank(symbol) > rank(other)	some true	some false	WasmWinner	keep_exact
+WinnerDropped	wasm-resolution	src/winner.rs	&& !objects[r.0].discarded(symbol)	&& objects[r.0].discarded(symbol)	some true	some false	WasmWinner	keep_exact

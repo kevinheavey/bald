@@ -38,6 +38,7 @@ bald-wasm-options.workspace = true
 bald-wasm-parse.workspace = true
 bald-wasm-replay-variants.workspace = true
 bald-wasm-reports.workspace = true
+bald-wasm-resolution.workspace = true
 bald-wasm-select.workspace = true
 bald-wasm-signature-variants.workspace = true
 bald-wasm-variants.workspace = true
