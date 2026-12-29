@@ -14,14 +14,18 @@ structure Tiny (x : Nat) : Prop where
   low : x < 9
 structure Claims (f : Nat → Nat) : Prop where
   small : ∀ x, Tiny x → Tiny (f x)
-structure Pack where
+-- Importing the batch checker must leave our Known unambiguous.
+namespace Input
+structure Known where
   n : Nat
   small : n < 3
+end Input
+open Input
 theorem tiny : Tiny 3 := ⟨by decide⟩
 theorem some_tiny : ∃ x, Tiny x := ⟨_,tiny⟩
 theorem small (x : Nat) (h : Tiny x) : x < 10 := by have := h.low; omega
 theorem uses (x : Nat) (h : Tiny x) : x < 11 := by have := small x h; omega
-theorem packed (_ : Pack) : 1 = 1 := rfl
+theorem packed (_ : Known) : 1 = 1 := rfl
 theorem many (x : List Nat) (_ : ∀ n ∈ x, n < 4) (_ : x.length = 3) : 1 = 1 := rfl
 theorem wide (_ : System.Platform.numBits = 64) : 1 = 1 := rfl
 theorem direct : 3 < 10 := small _ tiny
@@ -75,7 +79,7 @@ class Unshown(unittest.TestCase):
                 self.assertEqual((done.returncode, done.stdout), (0, ""))
             rows = {row[0]: row for row in (line.split("\t") for line in (folder / "small.tsv").read_text().splitlines())}
         self.assertEqual({name: (rows[name][2], rows[name][4]) for name in ("small", "packed", "many", "wide", "direct", "assumed", "taken")}, {
-            "small": ("open", "own:Tiny"), "packed": ("open", "data:Pack"), "many": ("open", "quantifier shared"), "wide": ("closed", ""),
+            "small": ("open", "own:Tiny"), "packed": ("open", "data:Input.Known"), "many": ("open", "quantifier shared"), "wide": ("closed", ""),
             "direct": ("closed", ""), "assumed": ("inner", ""), "taken": ("closed", "")})
         self.assertEqual({name for name, row in rows.items() if "Small:small" in row[6].split()}, {"uses", "direct", "handed", "taken", "shown"})
         self.assertIn("Small:uses", rows["through"][6].split())

@@ -27,6 +27,7 @@ statement mentions a function that fails on every path because of a model, and `
 open Lean Elab Command
 
 public meta section
+namespace AeneasChain
 
 /-- The constants that `info` mentions, with those of its proof. -/
 def mentioned (info : ConstantInfo) : Array Name :=
@@ -490,4 +491,5 @@ def elabCheckFiles : CommandElab := fun stx => do
   if let some path := stx[4][1].isStrLit? then
     liftTermElabM <| withTheReader Core.Context ({· with maxHeartbeats := 0}) <| writeGraph home own path
 
+end AeneasChain
 end
