@@ -1385,6 +1385,19 @@ pub fn join_paths(parts: [Vec<u8>]) -> Result<Vec<u8>, JoinPathsError> {
     .Ok(move out)
 }
 
+/// What is left of the code is its last byte.
+pub fn exit<T>(code: i32) -> T needs { std.sys.Process } {
+    std.sys.Process.exit((code & 255).to_u8())
+    unreachable<T>()
+}
+
+pub struct Stdout {}
+
+pub fn Stdout.write_all(bytes: [u8]) -> Result<(), IoError> needs { std.sys.Stdio } {
+    let r: Result<(), std.sys.IoError> = try std.sys.Stdio.write_out(bytes)
+    io_result(move r)
+}
+
 pub struct Stderr {}
 
 pub fn Stderr.write_all(bytes: [u8]) -> Result<(), IoError> needs { std.sys.Stdio } {
@@ -1779,6 +1792,60 @@ pub fn File.set_permissions(f: File, mode: u32) -> Result<(), IoError> needs { s
         .Ok(_) => .Ok(())
         .Err(e) => .Err(.Os(e.code))
     }
+}
+
+pub fn File.write_at(f: File, bytes: [u8], at: u64) -> Result<u64, IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<u64, std.sys.IoError> = try std.sys.Fs.write_at(fd, at, bytes)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+/// Blood's own copy puts a new file in the place of the old one, and refuses links.
+pub fn copy(from: [u8], to: [u8]) -> Result<u64, IoError> needs { std.sys.Fs, std.os.Libc } {
+    let source = match File.open(from) {
+        .Ok(f) => move f
+        .Err(e) => { return .Err(move e) }
+    }
+    let result = copy_file(source, to)
+    File.drop(mut source)
+    result
+}
+
+fn copy_file(source: File, to: [u8]) -> Result<u64, IoError> needs { std.sys.Fs, std.os.Libc } {
+    let mode: u32 = match File.metadata(source) {
+        .Ok(m) => {
+            if !(m.kind is .File) {
+                return .Err(.Message(.InvalidInput, "the source path is neither a regular file nor a symlink to a regular file"))
+            }
+            m.mode & 4095
+        }
+        .Err(e) => { return .Err(move e) }
+    }
+    let out = match open(to, .Truncate, mode) {
+        .Ok(f) => move f
+        .Err(e) => { return .Err(move e) }
+    }
+    let result: Result<u64, IoError> = .Ok(0)
+    if File.metadata(out) is .Ok(m) && m.kind is .File && File.set_permissions(out, mode) is .Err(e) { result = .Err(e) }
+    if result is .Ok(_) {
+        let bytes: Vec<u8> = []
+        result = File.read_to_end(source, mut bytes, std.u64.MAX)
+        if result is .Ok(_) && File.write_all(out, bytes) is .Err(e) { result = .Err(e) }
+    }
+    File.drop(mut out)
+    result
+}
+
+pub fn remove_dir(p: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    // Blood removes a file too.
+    match file_kind(p, false) {
+        .Ok(.Dir) => ()
+        .Ok(_) => { return .Err(.Os(20)) }
+        .Err(code) => { return .Err(.Os(code)) }
+    }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.remove_os(os_path(p))
+    io_result(move r)
 }
 
 pub fn File.sync_all(f: File) -> Result<(), IoError> needs { std.sys.Fs } {
