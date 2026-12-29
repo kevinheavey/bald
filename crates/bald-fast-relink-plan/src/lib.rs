@@ -169,6 +169,17 @@ pub struct CacheUpdatePlan {
     pub warnings: Vec<String>,
 }
 
+impl CacheUpdatePlan {
+    /// The path used to index this input in the previous cache generation.
+    #[inline]
+    pub fn cached_path<'a>(&'a self, path: &'a str) -> &'a str {
+        self.rename
+            .as_ref()
+            .and_then(|rename| rename.renamed.iter().find(|(_, new)| new == path))
+            .map_or(path, |(old, _)| old.as_str())
+    }
+}
+
 /// Cache bookkeeping before a patch is chosen. A null verdict can never
 /// carry a replacement code root. Only a patch takes the mutable plan.
 ///

@@ -435,6 +435,23 @@ fn rewrite_endbr_relinks_preserve_the_landing_pad_transformation() {
 }
 
 #[test]
+fn rewrite_endbr_follows_an_edited_object_across_renames() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // Keep the FILE symbol fixed while both the input path and function body change.
+    let source = |value| format!(".file \"unit.s\"\n{}", padded_function(value));
+    t.add_source("a.s", &source("42"));
+    t.add_source("start.s", &format!("{FAST_START_ASM}{IBT}").replace("value", "f"));
+    let args = ["--no-fork", "--stats", "-z", "rewrite-endbr", "--undefined=f"];
+    expect_link(t.link(&args), Verdict::Full);
+    for (name, value) in [("b.s", "43"), ("c.s", "44")] {
+        std::fs::remove_file(&t.objects[0]).unwrap();
+        t.objects[0] = t.object(name, &source(value));
+        let exe = expect_link(t.link(&args), Verdict::Patch);
+        assert_eq!(read_output(&exe).unwrap(), link_image(&t, "scratch", &args, UNCACHED));
+    }
+}
+
+#[test]
 fn comdat_and_relocation_edits_patch_or_fall_back_like_scratch_links() {
     skip_unless!(x86_64_host());
     // Both objects carry the same COMDAT function; the link keeps a.o's.

@@ -4,8 +4,9 @@ use bald_elf_incr_geometry as geometry;
 mod source;
 mod transitions;
 use bald_code_rewrite::{Kind, LandingPads};
-use bald_fast_relink_plan::FastPatchPlan;
-use bald_input_cache_patch::{FieldWrite, PatchMode};
+use bald_fast_relink_plan::{CacheUpdatePlan, FastPatchPlan};
+use bald_input_cache_format::Loaded;
+use bald_input_cache_patch::{FieldWrite, PatchFile, PatchMode};
 use bald_input_cache_state::{CacheRead, CacheRecorder};
 use bald_relink_reuse::{Key, Session};
 use codec::{Head, Member};
@@ -66,6 +67,29 @@ pub fn record(cache: CacheRecorder<'_>, sources: Vec<Source<'_>>, session: Optio
             .collect();
         session.record(key(generation, group.placement, group.content_hash), &codec::encode(&members));
     });
+}
+
+struct Retained<'a> {
+    old_path: &'a str,
+    placement: geometry::Current,
+    bytes: Arc<[u8]>,
+}
+
+// The note and placement identify the old input, even for a renamed file.
+// Both passes require the retained record, but only one needs to decode it.
+fn retained<'a>(
+    cache: CacheRead<'_>,
+    loaded: &Loaded<'_>,
+    session: &Session,
+    update: &'a CacheUpdatePlan,
+    file: &'a PatchFile,
+) -> Option<Retained<'a>> {
+    let at = file.note.hash().checked_sub(loaded.notes_off)?;
+    let hash = bald_binary_read::read_u64_le(loaded.notes, at)?;
+    let old_path = update.cached_path(&file.path);
+    let placement = geometry::current(cache, old_path, file)?;
+    let bytes = session.retained(key(loaded.generation, placement.key, hash))?;
+    Some(Retained { old_path, placement, bytes })
 }
 
 struct Observation {
@@ -148,16 +172,7 @@ pub fn prepare(
         if file.secs.is_empty() {
             continue;
         }
-        let at = file.note.hash().checked_sub(loaded.notes_off)?;
-        let hash = u64::from_le_bytes(loaded.notes.get(at..at.checked_add(8)?)?.try_into().ok()?);
-        let old_path = plan
-            .cache
-            .rename
-            .as_ref()
-            .and_then(|rename| rename.renamed.iter().find(|(_, new)| new == &file.path).map(|(old, _)| old.as_str()))
-            .unwrap_or(&file.path);
-        let placement = geometry::current(cache, old_path, file)?;
-        let bytes = session.retained(key(generation, placement.key, hash))?;
+        let Retained { placement, bytes, .. } = retained(cache, loaded, &session, &plan.cache, file)?;
         let mut members = match changes.members.remove(&fi) {
             Some(members) => members,
             None => codec::decode(&bytes)?,
