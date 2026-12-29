@@ -276,3 +276,46 @@ fn an_exported_bound_goes_with_its_last_reference() {
         }
     }
 }
+
+/// LLD warns of a name in `--keep-unique` or `--symbol-ordering-file` that
+/// nothing defines, and fails with `--fatal-warnings`: so does the link after
+/// the edit that removes it.
+#[test]
+fn a_removed_name_the_options_list_is_reported() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let flags = ["-O1", "-ffunction-sections"];
+    let main = t.obj("main.c", "int g(void); void _start(void){ g(); }", &flags);
+    let order = t.path("order");
+    std::fs::write(&order, "f1\nf3\n").unwrap();
+    let order = format!("--symbol-ordering-file={}", order.display());
+    let (out, cache) = (t.path("out"), t.path("cache"));
+    let link = |option: &str, edit: &std::path::Path| {
+        bald_test_support_elf::elf_harness::bald_ld()
+            .args(["-flavor", "ld.lld", "--incremental", "--icf=all", option, "--fatal-warnings"])
+            .args(["--eh-frame-hdr", "--no-fork"])
+            .args([main.as_path(), edit])
+            .arg("-o")
+            .arg(&out)
+            .env("BALD_CACHE", &cache)
+            .output()
+            .unwrap()
+    };
+    let source = |name: &str| {
+        format!(
+            "int {name}(void){{return 7;}} int (*volatile p)(void) = {name}; static __attribute__((noinline)) int f3(void){{return *(volatile int *)4;}} int g(void){{ return p() + f3(); }}"
+        )
+    };
+    for (option, message) in [
+        ("--keep-unique=f1", "could not find symbol f1 to keep unique"),
+        (order.as_str(), "symbol ordering file: no such symbol: f1"),
+    ] {
+        for _ in 0..2 {
+            let edit = t.obj("edit.c", &source("f1"), &flags);
+            assert!(link(option, &edit).status.success());
+        }
+        let edit = t.obj("edit.c", &source("f2"), &flags);
+        let output = link(option, &edit);
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && log.contains(message), "{log}");
+    }
+}
