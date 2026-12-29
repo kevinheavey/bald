@@ -99,7 +99,7 @@ structure Link where
   strict : HashSet String
   /-- For each piece the optimization hints about instructions in it, by their offsets. -/
   hints : Array (List (Nat × List Nat))
-  /-- Functions that can share an address with others, since nobody can tell. -/
+  /-- Functions and exception tables that can share an address with others, since nobody can tell. -/
   unseen : HashSet Nat
   deriving Inhabited
 
@@ -123,7 +123,7 @@ def _root_.MachoLink.Symbol.anonymous (s : Symbol) : Bool :=
   s.desc &&& 0xc0 == 0xc0 && !s.hidden || s.name.startsWith "_$s" && !s.name.endsWith "To"
 
 /-- Functions that other images do not see, and whose address nothing takes but calls. Linkers for macOS make one of several that do
-the same. -/
+the same. These then have one unwind record, and so one exception table. -/
 def unseenOf (j : Job) (pieces : Pieces) : HashSet Nat := Id.run do
   let r := j.resolved
   -- Names of which some definition isn't anonymous.
@@ -157,7 +157,7 @@ def unseenOf (j : Job) (pieces : Pieces) : HashSet Nat := Id.run do
               | .section_ _ => true
             if own || label && !free.contains i then seen := seen.insert i
   return HashSet.ofList ((List.range pieces.all.size).filter fun i =>
-    pieces.all[i]!.flags &&& 0x80000400 != 0 && !seen.contains i)
+    (pieces.all[i]!.flags &&& 0x80000400 != 0 || pieces.all[i]!.name == "__gcc_except_tab") && !seen.contains i)
 
 def Link.make (j : Job) : Result Link := do
   let pieces ← Pieces.make j.resolved
@@ -631,9 +631,13 @@ def names (p : Piece) : List (String × String) :=
 /-- What matters of a section's type: zeros, functions to run at load and at exit, and the three kinds of thread-local sections. -/
 def kindOf (flags : Nat) : Nat := if [9,0xa,0x11,0x12,0x13].contains (flags%256) then flags%256 else 0
 
+/-- What the address of a piece has to have in common with the one in its file. A string in the middle of an aligned section is only
+known to be aligned as far as its offset there. -/
+def seat (p : Piece) : Nat := if p.flags%256 == 2 then Nat.gcd p.start (max p.align 1) else max p.align 1
+
 /-- A piece at an address is in a section for it. -/
 structure Placed (sections : List OutputSection) (p : Piece) (a : Nat) : Prop where
-  aligned : a%max p.align 1 = p.start%max p.align 1
+  aligned : a%seat p = p.start%seat p
   inside : ∃ s ∈ sections, s.address ≤ a ∧ a+p.size ≤ s.address+s.size ∧ (s.segment,s.name) ∈ names p ∧
     (kindOf s.flags = kindOf p.flags ∨ p.size = 0) ∧ (p.flags &&& 0x80000400 ≠ 0 → s.code = true)
 

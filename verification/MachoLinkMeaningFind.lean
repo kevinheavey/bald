@@ -145,7 +145,8 @@ def Search.run (l : Link) (x : Seen) (functions : HashMap Nat (List Function)) :
         | none => s
         | some r =>
           let s := match f.lsda, r.found.lsda with
-            | some (k,o), some t => s.put k (t-o)
+            -- Merged functions share a table, wherever a symbol says that another one is.
+            | some (k,o), some t => if l.unseen.contains k && s.place[k]? != some (t-o) then { s with place := s.place.erase k }.put k (t-o) else s.put k (t-o)
             | _, _ => s
           match f.personality.bind fun r => l.pieces.of l.job.resolved (l.job.resolved.home r), r.found.personality.bind x.behind with
           | some (k,o), some t => s.put k (t-o)

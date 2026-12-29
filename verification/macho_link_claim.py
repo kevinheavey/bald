@@ -278,6 +278,42 @@ def folding(work):
                     ERRORS.append(f"{arch}, functions compared: {compared}, {more}: {addresses} addresses, {found}")
 
 
+CATCHES = """
+extern "C" int puts(const char *); __attribute__((noinline)) void may(int x) { if (x > 3) throw x; }
+static __attribute__((noinline)) int one(int x) { try { may(x); } catch (int y) { return y; } return 1; }
+static __attribute__((noinline)) int two(int x) { try { may(x); } catch (int y) { return y; } return 1; }
+int main(int n, char **) { return one(n) + two(n); }
+"""
+# Swift aligns all strings of a file together. Equal ones can come from a file that doesn't.
+STRINGS = """
+.section __TEXT,__cstring,cstring_literals
+.p2align 4
+l_a: .asciz "a string that takes up more room than sixteen"
+l_b: .asciz ""
+.section __DATA,__data
+.p2align 3
+.globl _t
+_t: .quad l_a, l_b
+.subsections_via_symbols
+"""
+FIRST = 'extern const char *t[]; int printf(const char *, ...); int main(void) { printf("%s", t[1]); return printf("ab", ""); }'
+
+
+def merging(work):
+    """Merged functions with exception tables, and strings that are aligned differently in each file."""
+    for arch in "arm64", "x86_64":
+        where = work / f"merge-{arch}"
+        where.mkdir()
+        for name, source in (("catches.cc", CATCHES), ("strings.s", STRINGS), ("first.c", FIRST)):
+            (where / name).write_text(source)
+            must("clang", f"--target={arch}-apple-macos13.0", "-O1", "-w", "-c", name, cwd=where)
+        for objects in ["catches.o", "-lc++"], ["first.o", "strings.o"], ["strings.o", "first.o"]:
+            args = ["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, *objects, "-lSystem", "-o", "out"]
+            must(LINKERS["bald"], *args, "-O2", cwd=where)
+            if (found := verdict("out", args, where)) != "right":
+                ERRORS.append(f"{arch}, {objects}: {found}")
+
+
 def main():
     count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
     with tempfile.TemporaryDirectory() as directory:
@@ -285,6 +321,7 @@ def main():
         (Path(directory) / "damage").mkdir()
         damage(Path(directory) / "damage")
         folding(Path(directory))
+        merging(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")
