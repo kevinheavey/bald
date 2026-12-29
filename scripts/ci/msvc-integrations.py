@@ -92,29 +92,38 @@ extern "C" int impl(int x) {
                 if b"pe-c2-replay:" not in log:
                     raise RuntimeError(f"missing /Zi companion replay {log!r}")
             print("Verified BC26 /Zi PGO", arch, flush=True)
-    # The two embedded type tables assign different IDs to the same
-    # static names. C2 can omit their owners during instrumentation.
+    # C2 can omit static procedure owners during instrumentation.
     for side, value, body in [
         ("left", 10, "int left(int n){return local(n);}"),
         ("right", 30, "int left(int); int main(int n,char**v){return left(n)+local(n);}"),
     ]:
         source(side + ".cpp", "static __forceinline int bump(int n){return n+" + str(value) + ";}\n"
                "static __declspec(noinline) int local(int n){return bump(n);}\n" + body)
-    run(*cl, "/GL", "/Z7", "left.cpp", "right.cpp")
-    for label, args in (("vendor", [*link, "/ltcg"]), ("test", driver),
-                        ("inc", [*driver, "/ltcg:incremental"]),
-                        ("explicit", [*driver, "--msvc-ltcg=" + str(tools / "link.exe")])):
-        for phase in ("/genprofile", "/useprofile"):
-            run(*args, "/out:" + label + ".exe", "/debug", "left.obj", "right.obj", phase)
-            run(work / (label + ".exe"), expected=42)
-            records = run("llvm-pdbutil.exe", "dump", "-symbols", "-l", label + ".pdb").lower()
-            for side in (b"left", b"right"):
-                if side + b".cpp" not in records or not any(
-                    side + b".obj" in module and b"`local`" in module and b"(bump)" in module
-                    for module in records.split(b"\nmod ")
-                ):
-                    raise RuntimeError(f"missing procedure, inline site or source for {side} in {label} {phase}")
-        print("Verified same-named local and inline debug PGO", label, arch, flush=True)
+    for types in ("embedded", "separate"):
+        if types == "embedded":
+            run(*cl, "/GL", "/Z7", "left.cpp", "right.cpp")
+        else:
+            # Independent compiler PDBs both start at ID 0x1000. Add a
+            # prior compilation to one so the local procedures are distinct.
+            source("prior.cpp", "int prior(int n){return n+1;}")
+            run(*cl, "/GL", "/Zi", "/Fdleft.pdb", "prior.cpp")
+            for side in ("left", "right"):
+                run(*cl, "/GL", "/Zi", "/Fd" + side + ".pdb", side + ".cpp")
+        for label, args in (("vendor", [*link, "/ltcg"]), ("test", driver),
+                            ("inc", [*driver, "/ltcg:incremental"]),
+                            ("explicit", [*driver, "--msvc-ltcg=" + str(tools / "link.exe")])):
+            label += types
+            for phase in ("/genprofile", "/useprofile"):
+                run(*args, "/out:" + label + ".exe", "/debug", "left.obj", "right.obj", phase)
+                run(work / (label + ".exe"), expected=42)
+                records = run("llvm-pdbutil.exe", "dump", "-symbols", "-l", label + ".pdb").lower()
+                for side in (b"left", b"right"):
+                    if side + b".cpp" not in records or not any(
+                        side + b".obj" in module and b"`local`" in module and b"(bump)" in module
+                        for module in records.split(b"\nmod ")
+                    ):
+                        raise RuntimeError(f"missing procedure, inline site or source for {side} in {label} {phase}")
+            print("Verified same-named local and inline debug PGO", label, arch, flush=True)
 
 
 if __name__ == "__main__":

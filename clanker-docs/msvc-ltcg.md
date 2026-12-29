@@ -868,27 +868,39 @@ Sections with neither symbols nor an associated parent stay with the IOBJ.
   on Z:, Bald accepts a single ASCII case match in the selected directory
   and verifies that the new spelling resolves to the same library. Several
   matches without an exact spelling are ambiguous.
-- Explicit LINK requires ordinary private archives. A complete thin
-  index avoids a librarian pass and allows absent unselected members.
-  Selecting an absent slot fails. Existing members still have to be
-  packaged. Incomplete indexes and `/wholearchive` require every member.
-  Groups use LINK in librarian mode. Optional roots and globs include
-  command-line default libraries and native object directives. During
-  staged LTCG, the driver also follows LINK's search for newly selected
-  default libraries and requests a fresh link only for additional roots.
-  For LINK-owned PGO, name transitive optional libraries explicitly.
-  Use `/time` to report librarian launches, member copies and largest
-  staged batch size.
+- Explicit LINK requires ordinary private archives. On Windows with a
+  standalone `/GL` input and a complete multi-member thin index, Bald
+  asks LINK which slots it needs. Temporary objects advertise each
+  member's indexed names and request distinct unresolved symbols.
+  Bald replaces selected slots with their real bodies and repeats the
+  search for new dependencies. After four rounds of extraction it tries
+  the remaining members together to limit repeated LINK launches.
+  No search object reaches the real link. Selecting a missing member
+  fails. Other complete indexes use eager packaging and tolerate absent
+  unused members. Incomplete indexes and `/wholearchive` require every
+  member. Groups use LINK in librarian mode.
+- Optional roots and globs include command-line defaults and native
+  object directives. Staged LTCG and LINK-owned PGO follow LINK's
+  library search for additional defaults, including ones requested by
+  newly selected members. The PGO discovery pass uses a private response
+  file and an unresolved root to stop LINK before code generation.
+  Only the final invocation receives profile options and user output
+  paths. Bald reads the first linker member of indexed libraries for
+  their names. Use `/time` to report librarian launches, member copies,
+  largest staged batch, selection passes and skipped members.
 - The [Windows matrix](../.github/workflows/msvc-pgo.yml) runs for
   matching main pushes and pull requests. To repeat it manually, run
   `gh workflow run msvc-pgo.yml --ref main`. The x64 and ARM64 builds
   produce binaries once for the project and cross-host tests. The
   MSBuild LZ4 release test uses `/DEBUG:NONE`. In full debug generation
-  C2 may omit the owner of a static function. With embedded types Bald
-  checks the procedure ID and name against every module. It uses a unique
-  match only when all procedure records agree. Repeated IDs and names,
-  external type servers and precompiled headers cannot establish ownership
-  this way. Use explicit Microsoft LINK for ambiguous debug PGO inputs.
+  C2 may omit the owner of a static function. Bald checks the procedure ID and name
+  against every module, including `/Zi` compiler PDBs at their recorded
+  paths. It validates the GUID and age and reads the IPI stream once
+  per server on demand. All procedure records must agree on one module.
+  A shared compiler PDB cannot distinguish two users of the same ID.
+  Conflicting matches, missing types and precompiled type prefixes
+  cannot establish ownership. Use explicit Microsoft LINK for ambiguous
+  debug PGO inputs.
 - This toolset's documented LINK options expose the incremental object
   through `/LTCGOUT` and still perform image layout. The backend exports
   below give no supported code-generation-only interface. The direct C2 backend uses a private
