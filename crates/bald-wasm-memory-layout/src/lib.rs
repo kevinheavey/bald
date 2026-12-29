@@ -71,8 +71,29 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     });
     let mut strings = bald_wasm_strings::strings::Strings::new(opts, objects, &data)?;
     let mut data_addrs = RaggedTable::filled(objects.iter().map(|object| object.data.len()), None);
-    let data_start =
-        bald_wasm_room::data_start(opts.module.global_base, opts.module.stack_first.then_some(opts.module.stack_size));
+    let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
+    // Without section GC every synthetic symbol is kept, but, as in
+    // wasm-ld, only a reference or an export defines __heap_base, and
+    // nothing does in PIC output.
+    let heap_defined = || {
+        if opts.module.gc.enabled() {
+            synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base")
+        } else {
+            let mut named = opts.exports.iter().chain(&opts.export_if_defined);
+            !opts.pic() && (opts.export_all || named.any(|n| n == "__heap_base"))
+        }
+    };
+    let data_start = bald_wasm_room::data_start(
+        opts.module.global_base,
+        opts.module.stack_first.then_some(opts.module.stack_size),
+        || {
+            !data.is_empty()
+                || opts.reserves_memory_room()
+                || heap_referenced
+                || heap_defined()
+                || symbols.iter().any(|r| objects[r.0].symbols[r.1].common())
+        },
+    );
     ensure!(
         !opts.module.stack_first || data_start >= opts.module.stack_size,
         "--global-base cannot be less than stack size when --stack-first is used"
@@ -184,7 +205,6 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let data_end = memory_end;
     let stack = Stack::place(data_end, opts.module.stack_size, opts.module.stack_first, opts.pic())
         .map_err(anyhow::Error::msg)?;
-    let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
     // An `--incremental` image leaves room after its data for a re-placing
     // patch (`bald_wasm_room::DataExtent`).
     let reserved = if opts.reserves_memory_room() {
@@ -198,17 +218,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         .heap_base(
             reserved,
             heap_referenced,
-            // Without section GC every synthetic symbol is kept, but, as in
-            // wasm-ld, only a reference or an export defines __heap_base, and
-            // nothing does in PIC output.
-            || {
-                if opts.module.gc.enabled() {
-                    synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base")
-                } else {
-                    let mut named = opts.exports.iter().chain(&opts.export_if_defined);
-                    !opts.pic() && (opts.export_all || named.any(|n| n == "__heap_base"))
-                }
-            },
+            heap_defined,
             // Memory may end at the last address, where its end wraps to 0.
             resolved.address_limit.saturating_add(1),
         )

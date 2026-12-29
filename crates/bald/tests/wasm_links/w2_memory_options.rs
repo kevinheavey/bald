@@ -230,6 +230,42 @@ fn zero_global_base_is_the_default() {
     }
 }
 
+/// With an empty stack and no base, wasm-ld puts the first variable at address zero, where a pointer to it is
+/// null. The same goes for the heap. Without either, no memory is needed.
+#[test]
+fn nothing_is_at_the_null_address_after_an_empty_stack() {
+    let Some(w) = W::new() else { return };
+    let empty = ["-z", "stack-size=0", "--export=address"];
+    let threads: &[&str] = &["-matomics", "-mbulk-memory"];
+    let cases: [(&str, &str, &[&str], &[&str]); 5] = [
+        ("null_data", "int x = 5; int *address(void) { return &x; }", &[], &[]),
+        ("null_zeros", "int x; int *address(void) { return &x; }", &[], &[]),
+        ("null_string", "const char *address(void) { return \"text\"; }", &[], &["-O2"]),
+        (
+            "null_threads",
+            "int x = 5; int *address(void) { return &x; }",
+            threads,
+            &["--shared-memory", "--max-memory=65536"],
+        ),
+        ("null_heap", "extern char __heap_base; char *address(void) { return &__heap_base; }", &[], &[]),
+    ];
+    for (name, source, target, flags) in cases {
+        let obj = w.obj(name, source, target);
+        for room in [&[][..], &["--incremental"]] {
+            for gc in ["--gc-sections", "--no-gc-sections"] {
+                let out = w.link(&[&obj], &[&empty[..], flags, room, &[gc]].concat(), BALD);
+                assert_ne!(execute(&out, "e.address()"), json!(0), "{name} {room:?} {gc}");
+            }
+        }
+        // A base that the command gives stays, unless it is zero, which means none.
+        let out = w.link(&[&obj], &[&empty[..], flags, &["--global-base=0"]].concat(), BALD);
+        assert_ne!(execute(&out, "e.address()"), json!(0), "{name}");
+    }
+    let obj = w.cc("null_nothing", "int address(int a) { return a; }");
+    let out = w.link(&[&obj], &[&empty[..], &["--initial-memory=0"]].concat(), BALD);
+    assert_eq!(memory_limits(&out, false).1, 0);
+}
+
 /// Data or a stack may end where a wasm32 memory's 4 GiB do: the address of
 /// that end, such as the initial stack pointer, wraps to 0.
 #[test]

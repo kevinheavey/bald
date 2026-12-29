@@ -183,7 +183,8 @@ def value? (s : Settings) (name : String) : Option (String → Result Settings) 
   | "z" => some fun v => match v.splitOn "=" with
     | ["stack-size", n] => return {s with options.stackSize := ← anyNumber n}
     | _ => .error s!"unsupported option -z {v}"
-  | "global-base" => size fun n => {s with globalBase := some n}
+  -- As in wasm-ld and Bald, zero is no base.
+  | "global-base" => size fun n => {s with globalBase := if n = 0 then none else some n}
   | "table-base" => size fun n => {s with tableBase := n}
   | "initial-memory" => size fun n => {s with initialMemory := some n}
   | "initial-heap" => size fun n => {s with initialHeap := n}
