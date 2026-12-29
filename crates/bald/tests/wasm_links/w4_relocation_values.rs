@@ -467,3 +467,38 @@ fn pic_data_has_no_relative_pointers_outside_the_module() {
     // Outside PIC output both addresses are known.
     t.link(&[missing], &["--no-entry", "--no-gc-sections"], Linker::Bald);
 }
+
+/// A list of functions with an attribute is no debug information: an offset
+/// there is that of the definition that replaced a weak one, as in wasm-ld.
+#[test]
+fn function_attributes_follow_replaced_definitions() {
+    let Some(t) = W::new() else { return };
+    let function = |binding: &str, value: u32| {
+        format!(
+            r#"
+.functype f () -> (i32)
+.section .text.f,"",@
+.{binding} f
+.type f,@function
+f:
+.functype f () -> (i32)
+i32.const {value}
+end_function
+"#
+        )
+    };
+    let mentions = r#"
+.section .custom_section.llvm.func_attr.annotate.x,"",@
+.int32 f
+.int32 f@FUNCINDEX
+"#;
+    let weak = t.asm("weak", &(function("weak", 1) + mentions));
+    let strong = t.asm("strong", &function("globl", 2));
+    let found = LINKERS.map(|linker| {
+        let out = t.link(&[weak.clone(), strong.clone()], &["--export=f"], linker);
+        let field = custom_sections(&out)["llvm.func_attr.annotate.x"].clone();
+        assert_ne!(field[..4], [0xff; 4], "{linker:?}");
+        field
+    });
+    assert_eq!(found[0], found[1]);
+}

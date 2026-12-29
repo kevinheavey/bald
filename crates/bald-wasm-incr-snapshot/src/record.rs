@@ -162,7 +162,7 @@ pub fn place_mapped(
         .filter_map(|custom| {
             let offset = custom_at(custom)?;
             let key = probe_hash(custom.name.as_bytes());
-            let own = bald_wasm_patch::tombstone(&custom.name) != bald_wasm_patch::Tombstone::Addend;
+            let own = bald_wasm_patch::describes_own_code(&custom.name);
             hashed(&custom.chunk, Spot::Custom(key, u64::from(offset)), None, own);
             Some(key)
         })

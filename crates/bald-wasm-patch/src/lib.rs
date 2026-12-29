@@ -118,6 +118,11 @@ pub fn tombstone(name: &str) -> Tombstone {
         Tombstone::Addend
     }
 }
+/// Whether a function's offset in this custom section is that of the file's
+/// own copy, and not of a definition that replaced it.
+pub fn describes_own_code(name: &str) -> bool {
+    name.starts_with(".debug_")
+}
 /// A chunk selected from this link's inputs. Its relocation range and local
 /// type indices are meaningful only within the same object.
 ///
@@ -204,8 +209,7 @@ impl<'id, 'p, 'a> CustomSections<'id, 'p, 'a> {
     pub fn patch(self, source: &CustomSource<'id, 'p, 'a>, offsets: &Locations) -> Result<Vec<u8>> {
         let (chunk, name) = (&source.custom.chunk, source.name());
         let mut bytes = chunk.bytes.to_vec();
-        let lengths = bald_wasm_incr_fingerprint::debug_lengths(name);
-        self.patcher.custom_fields(source.owner, chunk, tombstone(name), offsets, &mut bytes, lengths)?;
+        self.patcher.custom_fields(source.owner, chunk, name, offsets, &mut bytes)?;
         Ok(bytes)
     }
 }
@@ -508,17 +512,18 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
         )
     }
     /// Fill in the fields of a custom section, where debug info may name
-    /// functions and data that are not in the output. If `lengths`, a function's
-    /// length follows its address (`bald_wasm_incr_fingerprint::debug_lengths`).
+    /// functions and data that are not in the output.
     fn custom_fields(
         &self,
         oi: usize,
         c: &Chunk<'_>,
-        tombstone: Tombstone,
+        name: &str,
         code_offsets: &Locations,
         bytes: &mut [u8],
-        lengths: bool,
     ) -> Result<()> {
+        let (tombstone, debug) = (tombstone(name), describes_own_code(name));
+        // A function's length follows its address.
+        let lengths = bald_wasm_incr_fingerprint::debug_lengths(name);
         let opts = self.opts;
         let objects = self.inputs.objects();
         // Debug ranges of whole functions cover the room in their bodies.
@@ -542,7 +547,7 @@ impl<'ctx, 'a> Patcher<'ctx, 'a> {
             let target = match matches!(r.kind, 8 | 22) {
                 // Debug sections describe their own copy; other sections
                 // follow resolution, as in wasm-ld.
-                true => self.offset_target(own, tombstone != Tombstone::Addend).unwrap_or_else(|| {
+                true => self.offset_target(own, debug).unwrap_or_else(|| {
                     dropped = true;
                     own
                 }),
