@@ -296,6 +296,100 @@ theorem Level.entries_of {n : Nat} {entries : List (ResourceId × α)}
       | name u => exact absurd ((order _ _ he).mpr ⟨u,rfl⟩) (by omega)
       | id k => rfl
 
+/-! ## What was read -/
+
+/-- The directory at `p` says these entries, in this order. `child` says what is at the offset of each. -/
+structure Memory.Says (m : Memory) (a p : Nat) (deeper : Bool) (entries : List (ResourceId × α)) (child : Nat → α → Prop) : Prop where
+  count : ∃ n k, m.number (a+(p+12)) 2 = .ok n ∧ m.number (a+(p+14)) 2 = .ok k ∧ entries.length = n+k
+  each : ∀ (i : Nat) e, entries[i]? = some e → ∃ w v, m.number (a+(p+16+8*i)) 4 = .ok w ∧ m.number (a+(p+20+8*i)) 4 = .ok v ∧ v.testBit 31 = deeper ∧ child (v%2^31) e.2 ∧
+    match e.1 with
+    | .id n => w = n ∧ n < 65536
+    | .name units => w.testBit 31 = true ∧ m.number (a+w%2^31) 2 = .ok units.length ∧ ∀ (j : Nat) u, units[j]? = some u → m.number (a+(w%2^31+2+2*j)) 2 = .ok u
+
+theorem Memory.Says.mono {m : Memory} {a p : Nat} {deeper : Bool} {entries : List (ResourceId × α)} {child child' : Nat → α → Prop} (h : m.Says a p deeper entries child)
+    (g : ∀ c x, child c x → child' c x) : m.Says a p deeper entries child' :=
+  ⟨h.count,fun i e he => let ⟨w,v,a,b,c,d,f⟩ := h.each i e he; ⟨w,v,a,b,c,g _ _ d,f⟩⟩
+
+private theorem inside_says {m : Memory} {a size p n v : Nat} (h : inside m a size p n = .ok v) : m.number (a+p) n = .ok v := by
+  unfold inside at h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  exact h
+
+private theorem mapM_says {f : β → Result γ} : ∀ {xs : List β} {ys : List γ}, xs.mapM f = .ok ys → ys.length = xs.length ∧ ∀ (i : Nat) x y, xs[i]? = some x → ys[i]? = some y → f x = .ok y
+  | [],ys,h => by rw [List.mapM_nil] at h; cases h; simp
+  | x :: xs,ys,h => by
+    rw [List.mapM_cons] at h
+    obtain ⟨y,hy,h⟩ := bind_ok.mp h
+    obtain ⟨ys',hys,h⟩ := bind_ok.mp h
+    cases h
+    obtain ⟨len,all⟩ := mapM_says hys
+    refine ⟨by simp [len],fun i a b ha hb => ?_⟩
+    cases i with
+    | zero => simp at ha hb; subst ha; subst hb; exact hy
+    | succ i => exact all i a b (by simpa using ha) (by simpa using hb)
+
+private theorem level_says {m : Memory} {a size p : Nat} {deeper : Bool} {f : Nat → Result α} {l : Level α} (h : level m a size p deeper f = .ok l) :
+    m.Says a p deeper l.entries fun c x => f c = .ok x := by
+  unfold level at h
+  obtain ⟨n,hn,h⟩ := bind_ok.mp h
+  obtain ⟨k,hk,h⟩ := bind_ok.mp h
+  obtain ⟨ys,hys,h⟩ := bind_ok.mp h
+  obtain ⟨len,all⟩ := mapM_says hys
+  rw [List.length_range] at len
+  cases h
+  have entries : (⟨ys.toArray.extract 0 n,ys.toArray.extract n ys.toArray.size⟩ : Level α).entries =
+      (ys.take n).map (fun e => (.name e.1,e.2)) ++ (ys.drop n).map (fun e => (.id e.1.head!,e.2)) := by
+    unfold Level.entries
+    simp only [Array.toList_extract,List.extract_eq_take_drop,List.size_toArray,Nat.sub_zero,List.drop_zero]
+    rw [List.take_of_length_le (l := ys.drop n) (by simp)]
+  rw [entries]
+  refine ⟨⟨n,k,inside_says hn,inside_says hk,by simp; omega⟩,fun i e he => ?_⟩
+  have lt : i < n+k := by have := (List.getElem?_eq_some_iff.mp he).1; simp at this; omega
+  obtain ⟨y,hy⟩ : ∃ y, ys[i]? = some y := ⟨_,List.getElem?_eq_getElem (by omega)⟩
+  have run := all i i y (by simp [lt]) hy
+  obtain ⟨w,hw,run⟩ := bind_ok.mp run
+  obtain ⟨v,hv,run⟩ := bind_ok.mp run
+  obtain ⟨_,bit,run⟩ := bind_ok.mp run
+  have bit : v.testBit 31 = deeper := by simpa [require_ok] using bit
+  by_cases first : i < n
+  · rw [List.getElem?_append_left (by simp; omega),List.getElem?_map,List.getElem?_take,ite_eq_left first,hy] at he
+    cases he
+    rw [ite_eq_left first] at run
+    obtain ⟨_,named,run⟩ := bind_ok.mp run
+    obtain ⟨c,hc,run⟩ := bind_ok.mp run
+    obtain ⟨key,hkey,run⟩ := bind_ok.mp run
+    obtain ⟨x,hx,run⟩ := bind_ok.mp run
+    cases run
+    obtain ⟨len,units⟩ := mapM_says hkey
+    rw [List.length_range] at len
+    exact ⟨w,v,inside_says hw,inside_says hv,bit,hx,by simpa [require_ok] using named,by rw [len]; exact inside_says hc,fun j u hj =>
+      inside_says (units j j u (List.getElem?_range (by have : j < key.length := (List.getElem?_eq_some_iff.mp hj).1; omega)) hj)⟩
+  · rw [List.getElem?_append_right (by simp; omega),List.getElem?_map,List.getElem?_drop] at he
+    have : n+(i-(List.map (fun e => (ResourceId.name e.1,e.2)) (List.take n ys)).length) = i := by simp; omega
+    rw [this,hy] at he
+    cases he
+    rw [ite_eq_right first] at run
+    obtain ⟨_,small,run⟩ := bind_ok.mp run
+    obtain ⟨_,single,run⟩ := bind_ok.mp run
+    cases single
+    obtain ⟨x,hx,run⟩ := bind_ok.mp run
+    cases run
+    exact ⟨w,v,inside_says hw,inside_says hv,bit,hx,rfl,by simp [require_ok] at small; exact small⟩
+
+/-- **What Windows found is what the directories say.** -/
+theorem Memory.resourcesAt_says {m : Memory} {a size : Nat} {t : Resources} (h : m.resourcesAt a size = .ok t) :
+    m.Says a 0 true t.entries fun c y => m.Says a c true y.entries fun c z => m.Says a c false z.entries fun c r =>
+      m.number (a+c) 4 = .ok r.address ∧ m.number (a+(c+4)) 4 = .ok r.size ∧ m.number (a+(c+8)) 4 = .ok r.codePage := by
+  refine (level_says h).mono fun c y h => (level_says h).mono fun c z h => (level_says h).mono fun c r h => ?_
+  unfold resource at h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨x,hx,h⟩ := bind_ok.mp h
+  obtain ⟨y,hy,h⟩ := bind_ok.mp h
+  obtain ⟨z,hz,h⟩ := bind_ok.mp h
+  cases h
+  exact ⟨inside_says hx,inside_says hy,inside_says hz⟩
+
 /-- What the resource directory means. -/
 structure ResourceFacts (m : Memory) (a size : Nat) (t : Resources) : Prop where
   read : m.resourcesAt a size = .ok t

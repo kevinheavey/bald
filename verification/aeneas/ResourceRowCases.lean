@@ -1,0 +1,24 @@
+import PeResourcesRead
+
+/-! A tree of one type `A` with one name, 5, and one language, 1033. Its data entry at 72 has the address 96, two bytes and code page 1252. -/
+open Aeneas Aeneas.Std Result bald_pe_resources_read
+namespace ResourceRowCases
+
+def tree1 : List Nat :=
+  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+   88, 0, 0, 128, 24, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0,
+   0, 0, 0, 0, 0, 0, 1, 0, 5, 0, 0, 0, 48, 0, 0, 128,
+   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0,
+   9, 4, 0, 0, 72, 0, 0, 0, 96, 0, 0, 0, 2, 0, 0, 0,
+   228, 4, 0, 0, 0, 0, 0, 0, 1, 0, 65, 0]
+
+/-- For each row the name, language, place of the data entry, address, size and code page. -/
+def rows : Option (List (List Nat)) :=
+  match (tree.rows (.from (tree1.map fun n => ⟨BitVec.ofNat 8 n⟩) (by simp [tree1]; scalar_tac))).match with
+  | .ok (.Ok rs) => some (rs.val.map fun r => (match r.name with | .Id n => n.val | .String _ => 0) :: [r.language,r.addend,r.size,r.codepage].map (·.val) ++ [r.leaf.val])
+  | _ => none
+
+def RowsNamed := rows
+def RowsSize := rows
+
+end ResourceRowCases
