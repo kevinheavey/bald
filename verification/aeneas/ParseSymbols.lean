@@ -212,33 +212,39 @@ theorem noted {rules : SymbolRules} {i x} {f g : SymbolFacts} (machine : rules.m
     exact this
   · cases same h; exact this
 
-theorem checked {rules : SymbolRules} {nm : Str} {i x} {f g : SymbolFacts} {u} (machine : rules.machine.val = 62)
-    (h : SymbolRules.check false rules nm i x f = ok (.Ok u,g)) : g.lds = f.lds ∧
+theorem checked {lld : Bool} {rules : SymbolRules} {nm : Str} {i x} {f g : SymbolFacts} {u} (machine : rules.machine.val = 62)
+    (h : SymbolRules.check (σ := σ) lld rules nm i x f = ok (.Ok u,g)) : g.lds = f.lds ∧
       (f.large_common = true → g.large_common = true) ∧ (x.st_shndx.val = 0xff02 → g.large_common = true) := by
   unfold SymbolRules.check at h
-  replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-  obtain ⟨_,h⟩ := h
-  peel h with sf _sf
-  peel h with b _b
+  -- LLD's rules only refuse more symbols.
   rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
-  · peel h with e _e; cases same h
-  peel h with n _n
-  rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
-  · peel h with e _e; cases same h
-  peel h with b1 _b1
-  rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
-  · peel h with e _e; cases same h
-  peel h with b2 _b2
-  rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
-  · peel h with e _e; cases same h
-  peel h with g1 note
-  cases same h
-  have := noted machine note
-  exact this
+  case' inl =>
+    peel h with r _r
+    peel h with cf go
+    obtain ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
+    case' inr => peel h with r bad; cases same h; exact (residual bad).elim
+  all_goals
+    peel h with sf _sf
+    peel h with b _b
+    rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
+    · peel h with e _e; cases same h
+    peel h with n _n
+    rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
+    · peel h with e _e; cases same h
+    peel h with b1 _b1
+    rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
+    · peel h with e _e; cases same h
+    peel h with b2 _b2
+    rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
+    · peel h with e _e; cases same h
+    peel h with g1 note
+    cases same h
+    have := noted machine note
+    exact this
 
-theorem symbols_step {nm : Str} {names ext fg i m bits it f y} {l : Slice Sym} {k} (machine : m.val = 62)
+theorem symbols_step {lld : Bool} {nm : Str} {names ext fg i m bits it f y} {l : Slice Sym} {k} (machine : m.val = 62)
     (at_ : Before l k it) (seen : Marked l.val k f)
-    (h : parse_symbol_tables_loop0.body (σ := σ) false nm names ext fg i m bits it f = ok y) :
+    (h : parse_symbol_tables_loop0.body (σ := σ) lld nm names ext fg i m bits it f = ok y) :
     (∃ it' f', y = .cont (it',f') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Marked l.val (k+1) f') ∨
     ∃ g o, y = .done (g,o) ∧ (∀ t, o ≠ some (.Ok t)) ∧ (o = none → Marked l.val l.val.length g) := by
   unfold parse_symbol_tables_loop0.body at h
@@ -267,9 +273,9 @@ theorem symbols_step {nm : Str} {names ext fg i m bits it f y} {l : Slice Sym} {
       cases eq
       exact residual bad
 
-theorem symbols_seen {nm : Str} {names ext fg i m bits it f g} {l : Slice Sym} (machine : m.val = 62)
+theorem symbols_seen {lld : Bool} {nm : Str} {names ext fg i m bits it f g} {l : Slice Sym} (machine : m.val = 62)
     (at_ : Before l 0 it) (seen : Marked l.val 0 f) {o}
-    (h : parse_symbol_tables_loop0 (σ := σ) false it nm names ext f fg i m bits = ok (g,o)) :
+    (h : parse_symbol_tables_loop0 (σ := σ) lld it nm names ext f fg i m bits = ok (g,o)) :
     (∀ t, o ≠ some (.Ok t)) ∧ (o = none → Marked l.val l.val.length g) := by
   unfold parse_symbol_tables_loop0 at h
   refine loop_ok
@@ -335,15 +341,24 @@ theorem replaced {storage} {l m : Slice Sym} {f : SymbolFacts} {sf} (seen : Mark
     cases same h
     exact plain fun j x lt get big => no (seen.large j x lt get big)
 
+omit [Foreign σ] [Calls σ] in
+/-- The end of the parser. It only changes a table with versions in its names, and only for LLD. -/
+theorem unnamed {lld named : Bool} {a : Result (core.result.Result SymbolTables anyhow.Error)} {x t : SymbolTables} (plain : lld = true → t.versioned_globals = false)
+    (h : (if lld then if named then a else ok (.Ok x) else ok (.Ok x)) = ok (.Ok t))
+    (keeps : a = ok (.Ok t) → t.versioned_globals = named) : (ok (.Ok x) : Result (core.result.Result SymbolTables anyhow.Error)) = ok (.Ok t) := by
+  rcases tested h with ⟨yes,h⟩ | ⟨_,h⟩
+  · rcases tested h with ⟨some_,h⟩ | ⟨_,h⟩
+    · have := (keeps h).symm.trans (plain yes); rw [some_] at this; cases this
+    · exact h
+  · exact h
+
 set_option maxHeartbeats 1000000 in
-theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows t} (machine : hs.ehdr.e_machine.val = 62)
+theorem parsed_ok {lld : Bool} (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows t} (machine : hs.ehdr.e_machine.val = 62)
     (fits : ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ hs.data.val.length)
     (seen : Seen hs.sections.val hs.sections.val.length scan)
-    (h : symbol_tables (σ := σ) par storage nm hs scan false rows = ok (.Ok t)) :
+    (plain : lld = true → t.versioned_globals = false)
+    (h : parse_symbol_tables (σ := σ) lld par storage nm hs scan rows = ok (.Ok t)) :
     SymbolsOf hs.data hs.sections.val scan t := by
-  unfold symbol_tables at h
-  replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-  obtain ⟨_,h⟩ := h
   unfold parse_symbol_tables at h
   peel h with e1 _1
   cases same _1
@@ -367,8 +382,9 @@ theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows 
     obtain ⟨l,sf⟩ := r
     have all := replaced (l := (Std.Array.empty Sym).to_slice) (m := l) ⟨(first (l := []) (b := false)).other,by simp [Std.Array.to_slice,Std.Array.empty]⟩ all
     peel h with v _v
-    replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-    obtain ⟨_,h⟩ := h
+    replace h := unnamed plain h fun h => by
+      peel h with r _r
+      cases same h; rfl
     cases same h
     exact ⟨fun _ => ⟨by simpa [Std.Array.to_slice,Std.Array.empty] using all,by simp [Std.Array.to_slice,Std.Array.empty]⟩,
       by simp [table],by simp⟩
@@ -466,8 +482,9 @@ theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows 
         obtain ⟨m,sf⟩ := r
         have moved := replaced marked all
         peel h with v _v
-        replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-        obtain ⟨_,h⟩ := h
+        replace h := unnamed plain h fun h => by
+          peel h with r _r
+          cases same h; rfl
         cases same h
         refine finish moved rfl (widened _) rfl strings rfl (fun _ => by simp [Std.Array.to_slice,Std.Array.empty]) ?_
         intro p e; rw [more] at e; cases e
@@ -508,14 +525,32 @@ theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows 
         obtain ⟨m,sf⟩ := r
         have moved := replaced marked all
         peel h with v _v
-        replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-        obtain ⟨_,h⟩ := h
+        replace h := unnamed plain h fun h => by
+          peel h with r _r
+          cases same h; rfl
         cases same h
         refine finish moved rfl (widened _) rfl strings rfl (fun e => by rw [more] at e; cases e) ?_
         intro p e
         cases more.symm.trans e
         exact ⟨y,there,indices⟩
 
+/-- What both modes read in the symbol table. LLD's rules rewrite references to a default version (`f@@V`), so they need a table without versions. -/
+theorem tables_any (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows t} {lld : Bool} (machine : hs.ehdr.e_machine.val = 62)
+    (fits : ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ hs.data.val.length)
+    (seen : Seen hs.sections.val hs.sections.val.length scan) (plain : lld = true → t.versioned_globals = false)
+    (h : symbol_tables (σ := σ) par storage nm hs scan lld rows = ok (.Ok t)) : SymbolsOf hs.data hs.sections.val scan t := by
+  unfold symbol_tables at h
+  rcases tested h with ⟨yes,h⟩ | ⟨_,h⟩
+  · exact parsed_ok layouts machine fits seen (fun _ => plain yes) h
+  · exact parsed_ok layouts machine fits seen (fun no => by cases no) h
+
+theorem tables_ok (layouts : Layouts σ) {par storage} {nm : Str} {hs scan rows t} (machine : hs.ehdr.e_machine.val = 62)
+    (fits : ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ hs.data.val.length)
+    (seen : Seen hs.sections.val hs.sections.val.length scan)
+    (h : symbol_tables (σ := σ) par storage nm hs scan false rows = ok (.Ok t)) :
+    SymbolsOf hs.data hs.sections.val scan t := tables_any layouts machine fits seen (fun no => by cases no) h
+
+#print axioms tables_any
 #print axioms tables_ok
 
 end bald_input_parse

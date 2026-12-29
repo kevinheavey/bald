@@ -21,6 +21,8 @@ This models ordinary Unix ELF commands with default response parsing. Environmen
 The mapping from the Rust driver to these rules is tested. Proving it for Bald remains work for the driver and argument stages.
 The original `Equivalence` takes GNU arguments after driver selection (`.gnu`). Its reference is unchanged by definition (`referenceFor_gnu`).
 
+[The differences between the modes](#where-gnu-ld-and-lld-differ) are listed below, with links that show them.
+
 [A much shorter description](short-program.md) of what a program means in memory is being written. Once it is proved that `Means` implies it, start there.
 
 The claim (`SystemEquivalentIfFor`) says three things. Bald **accepts** what the Lean linker links, with a list of exceptions. It **refuses** inputs that contradict each
@@ -89,6 +91,58 @@ Code that nothing reaches is not checked.
 - **Unwinding.** A search of `.eh_frame_hdr` finds for each function its own record from the input, with its personality routine and
   exception table. The list of records that the startup code of a static program registers is right too, since the unwinder looks there first.
   Every other row of the table leads to a record for the code that it names.
+
+## Where GNU ld and LLD differ
+
+Bald follows LLD by default, so these decide what the claim says about most of its links. `Selection` holds the result of all of them, and `Means` then has the same words for both modes.
+[The test](../verification/link_mode_differences.py) links each case with GNU ld 2.42, LLD 23.1.5, and Bald and the Lean linker in both modes. The outcomes below are those of all three linkers of a mode, except where a note says otherwise.
+
+| | GNU ld | LLD |
+| --- | --- | --- |
+| An archive in front of the object that needs it | not searched again: refused. Bald goes back to it, which `System.beyond` leaves out | its member is loaded |
+| A name in two archives | from the one searched when the name is missing | from the first archive that has it |
+| Tentative storage, and a member with a definition | the member is loaded | the member is not loaded |
+| `--start-group` inside a group | allowed | refused |
+| `--defsym y=f`, with `f` only in an archive before | refused | loads `f` |
+| `--as-needed` library in front of its use | not needed: refused | needed |
+| `--as-needed` library that only removed code uses | needed | not needed |
+| Weak definition, then a unique one (`STB_GNU_UNIQUE`) | the unique one | the weak one. The Lean linker refuses the link |
+| Definition in a section with `SHF_EXCLUDE` | ignored | counts, and using it is an error. The Lean linker refuses the link |
+| Undefined name that only debug information uses | refused | allowed |
+| No entry point | first code | address 0. The claim allows both |
+| `__dso_handle` | undefined | defined |
+| `__GNU_EH_FRAME_HDR` | defined | undefined |
+| Object that defines `_end` | the linker's value wins | the object's wins. The claim allows both |
+| Version script that names something missing | allowed | refused |
+| `local: f` in one version, `f@@V` in the object | exported | hidden |
+| `extern "C++"` in a version script | the text of GNU ld | LLD's own text. The Lean linker refuses it, and in GNU mode `System.beyond` leaves it out |
+| Writable section to merge, or a string without an end | allowed | refused (`Excused.mergeable`) |
+| Two unwind records for one function, with `--eh-frame-hdr` | refused | the table has one. The Lean linker refuses the link |
+| `.eh_frame.extra` | unwind records | data |
+| `PT_GNU_STACK` if an object says nothing about the stack | missing | not executable |
+| PIE without `--dynamic-linker` | the usual loader | no loader |
+| Address in read-only data of a PIE | `DT_TEXTREL` | refused |
+| `--defsym g=f` for a hidden `f` in a library | not exported | exported |
+
+Bald differs from LLD on purpose in three of these cases. It keeps a section for its `__start_x`, as with `-z nostart-stop-gc`, drops a section with `SHF_LINK_ORDER` whose owner lost its group, and
+orders the members that one file brings in [by their place in the command](output-order-policy.md#requirements). The claim allows either order.
+
+**Is the claim true in LLD mode?** About 900 generated links look for a counterexample: each kind of section with a `__start_x`, each name of a linker, and each pair of definitions of one name, in several kinds of output.
+On 2026-12-29 the first run found six kinds in LLD mode, where Bald did what LLD does and the claim asked for something else. Now there is none:
+
+- The Lean linker defined `__GNU_EH_FRAME_HDR`, `__rel_iplt_start` (which only machines with `REL` relocations have) and the limits of removed `SHF_LINK_ORDER` sections.
+- It chose a unique definition over an earlier weak one, and ignored definitions in excluded sections. It refuses both now (`Lazy.strange`), and also limits of sections that are not loaded. No compiler makes such files.
+- `ClashesFor.lazyTwice` asked Bald to refuse two absolute definitions with one value, which all linkers accept (`Lazy.agree`). The Lean linker still refuses them.
+- The limits of a removed section in a shared object, or beside one, are left out: the Lean linker refuses them (`Fate.forsaken`). AddressSanitizer can lead to such a link if `--gc-sections` removes all variables.
+
+The test also found a fault of Bald in both modes: an optional `__start_x` of an excluded section was the load address in a PIE or library, not null.
+
+**In GNU mode the claim is still false** for the cases that `GNU_FAULTS` in the test lists. The first matters most, since such a link needs nothing unusual but two objects:
+
+- `ClashesFor.twice` asks Bald to refuse two absolute definitions with the same value. GNU ld and Bald link them.
+- The Lean linker keeps a section with `SHF_LINK_ORDER` for its `__start_x`. GNU ld and Bald don't.
+- It defines `__rel_iplt_start` on x86-64, and not the limits of a section that is not loaded.
+- Bald exports some absolute names in another way than the claim asks, and refuses a shared object that uses a name from an excluded section, which GNU ld links.
 
 ## What it does not say
 

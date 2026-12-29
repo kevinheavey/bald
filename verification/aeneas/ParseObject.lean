@@ -54,11 +54,15 @@ structure GroupsOf (storage : bald_input_storage.LinkStorage (σ := σ)) (d : Sl
   run : bald_input_parse_groups.comdat_tables o (alloc.vec.Vec.deref scan.groups) record = ok (.Ok ct)
   groups : u.comdat_groups = ct.groups
 
-/-- What the reader of the relocations returned for the object `u`. -/
-def RelocsOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (scan : SectionScan)
+/-- What the reader of the relocations returned for the object `u`, with LLD's rules or without. -/
+def RelocsBy (lld : Bool) (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (scan : SectionScan)
     (t : SymbolTables) (u : bald_input_types.ObjectFile (σ := σ)) : Prop :=
-  ∃ p, bald_input_relocations.parse_with_mode (σ := σ) par storage nm d u.sections (t.symbols.len,scan.symtab) scan.relocation_tables false =
+  ∃ p, bald_input_relocations.parse_with_mode (σ := σ) par storage nm d u.sections (t.symbols.len,scan.symtab) scan.relocation_tables lld =
     ok (.Ok p) ∧ u.relas = p.relas ∧ u.lazy_relas = p.lazy
+
+/-- The same in GNU mode. -/
+abbrev RelocsOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ := σ)) (nm : Str) (d : Slice Std.U8) (scan : SectionScan)
+    (t : SymbolTables) (u : bald_input_types.ObjectFile (σ := σ)) : Prop := RelocsBy false par storage nm d scan t u
 
 /-- What the parser got from the relink cache. Without a key for the file it does not ask. -/
 def Asked (options : ParseOptions (σ := σ)) (hs : Headers) (t : SymbolTables) (lookup : CacheLookup) : Prop :=
@@ -98,12 +102,12 @@ theorem usable_same {options : ParseOptions (σ := σ)} {t key} (run : usable_ca
     · exact .inr rfl
 
 set_option maxHeartbeats 1000000 in
-theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {u}
-    (gnu : options.lld = false) (plain : Plain (bytes d.val))
+theorem object_any (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {u}
+    (mode : options.lld = true → u.versioned_globals = false) (plain : Plain (bytes d.val))
     (sections : ∀ hs, HeadersOf d hs → OneExtra hs.sections.val ∧
       ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ d.val.length)
     (h : object_file (σ := σ) par storage nm d options = ok (.Ok (some u))) :
-    ∃ hs scan t, ObjectOf d hs scan t u ∧ RelocsOf par storage nm d scan t u ∧
+    ∃ hs scan t, ObjectOf d hs scan t u ∧ RelocsBy options.lld par storage nm d scan t u ∧
       ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals u.gsym_meta ∧
         GroupsOf storage d scan t keys lookup u o record ct ∧ Asked options o.headers t lookup ∧ Handed options o.headers t lookup u.gsym_meta record ct := by
   unfold object_file at h
@@ -128,73 +132,89 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
   | Object scan =>
     obtain ⟨⟨l,eq,repaired⟩,seen,_⟩ := scan_ok one scan_
     subst eq
-    replace h := (tested h).resolve_left fun ⟨yes,_⟩ => by rw [gnu] at yes; cases yes
-    obtain ⟨_,h⟩ := h
-    peel h with r tables
-    pass h with t e
-    subst e
-    rw [gnu] at tables
-    have size : 64 ≤ d.val.length := by
-      have := headers.sections.fits
-      have : hs.sections.val.length ≠ 0 := by rw [headers.count]; exact plain.count
-      omega
-    have tables := tables_ok layouts (by
-      dsimp only
-      rw [headers.ehdr.machine,field_field _ _ _ _ _ (by omega),← LinkFields.number_unsigned _ _ _ (by omega)]
-      exact plain.machine) (by
-      intro y mem kind
-      obtain ⟨j,lt,rfl⟩ := List.mem_iff_getElem.mp mem
-      have lt' : j < hs.sections.val.length := by rw [repaired.length_eq]; exact lt
-      have same_ := same_kind ((List.forall₂_iff_get.mp repaired).2 j lt' lt)
-      simp only [List.get_eq_getElem] at same_
-      dsimp only at kind ⊢
-      rw [same_.2.1] at kind
-      rw [same_.2.2.2.2.1,headers.data]
-      exact fits _ (List.getElem_mem lt') kind) seen tables
-    peel h with slim _s
-    peel h with r _r
-    pass h with v e
-    peel h with r relocs
-    pass h with p e
-    subst e
-    peel h with sf _f
-    peel h with i1 _i
-    peel h with r _r
-    pass h with dec e
-    peel h with key key_
-    peel h with cr _c
-    peel h with lookup found
-    peel h with on _o
-    peel h with lens _l
-    peel h with cached _c
-    peel h with meta_ named
-    peel h with codes _v
-    peel h with sigs known
-    peel h with r listed
-    pass h with ct e
-    subst e
-    peel h with r _r
-    pass h with c e
-    peel h with i2 _i
-    peel h with n0 _n
-    peel h with n1 _n
-    peel h with n2 _n
-    peel h with n3 _n
-    peel h with n4 _n
-    peel h with cb _b
-    peel h with rec stored
-    peel h with i3 _i
-    peel h with o _o
-    peel h with nn _n
-    peel h with o1 _o
-    peel h with s1 _s
-    peel h with s2 _s
-    peel h with t1 _t
-    peel h with s3 _s
-    peel h with t2 _t
-    peel h with s4 _s
-    cases same h
-    exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,⟨p,by rw [← headers.data,← gnu]; exact relocs,rfl,rfl⟩,_,_,_,_,ct,metas_ok named,
-      ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,⟨_,_,usable_keyless key_,found⟩,_,_,_,_,(by cases options.cache_key <;> rfl),key_,found,stored⟩
+    -- LLD's rules only refuse a table of versions without symbols here.
+    rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
+    case' inl =>
+      rcases tested h with ⟨_,h⟩ | ⟨_,h⟩
+      case' inl =>
+        peel h with r _r
+        pass h with u0 e
+    all_goals
+      peel h with r tables
+      pass h with t e
+      subst e
+      have size : 64 ≤ d.val.length := by
+        have := headers.sections.fits
+        have : hs.sections.val.length ≠ 0 := by rw [headers.count]; exact plain.count
+        omega
+      peel h with slim _s
+      peel h with r _r
+      pass h with v e
+      peel h with r relocs
+      pass h with p e
+      subst e
+      peel h with sf _f
+      peel h with i1 _i
+      peel h with r _r
+      pass h with dec e
+      peel h with key key_
+      peel h with cr _c
+      peel h with lookup found
+      peel h with on _o
+      peel h with lens _l
+      peel h with cached _c
+      peel h with meta_ named
+      peel h with codes _v
+      peel h with sigs known
+      peel h with r listed
+      pass h with ct e
+      subst e
+      peel h with r _r
+      pass h with c e
+      peel h with i2 _i
+      peel h with n0 _n
+      peel h with n1 _n
+      peel h with n2 _n
+      peel h with n3 _n
+      peel h with n4 _n
+      peel h with cb _b
+      peel h with rec stored
+      peel h with i3 _i
+      peel h with o _o
+      peel h with nn _n
+      peel h with o1 _o
+      peel h with s1 _s
+      peel h with s2 _s
+      peel h with t1 _t
+      peel h with s3 _s
+      peel h with t2 _t
+      peel h with s4 _s
+      cases same h
+      have tables := tables_any layouts (by
+        dsimp only
+        rw [headers.ehdr.machine,field_field _ _ _ _ _ (by omega),← LinkFields.number_unsigned _ _ _ (by omega)]
+        exact plain.machine) (by
+        intro y mem kind
+        obtain ⟨j,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+        have lt' : j < hs.sections.val.length := by rw [repaired.length_eq]; exact lt
+        have same_ := same_kind ((List.forall₂_iff_get.mp repaired).2 j lt' lt)
+        simp only [List.get_eq_getElem] at same_
+        dsimp only at kind ⊢
+        rw [same_.2.1] at kind
+        rw [same_.2.2.2.2.1,headers.data]
+        exact fits _ (List.getElem_mem lt') kind) seen mode tables
+      exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,⟨p,by rw [← headers.data]; exact relocs,rfl,rfl⟩,_,_,_,_,ct,metas_ok named,
+        ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,⟨_,_,usable_keyless key_,found⟩,_,_,_,_,(by cases options.cache_key <;> rfl),key_,found,stored⟩
+
+theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {u}
+    (gnu : options.lld = false) (plain : Plain (bytes d.val))
+    (sections : ∀ hs, HeadersOf d hs → OneExtra hs.sections.val ∧
+      ∀ x ∈ hs.sections.val, x.sh_type.val = 2 ∨ x.sh_type.val = 18 → x.sh_size.val ≤ d.val.length)
+    (h : object_file (σ := σ) par storage nm d options = ok (.Ok (some u))) :
+    ∃ hs scan t, ObjectOf d hs scan t u ∧ RelocsOf par storage nm d scan t u ∧
+      ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals u.gsym_meta ∧
+        GroupsOf storage d scan t keys lookup u o record ct ∧ Asked options o.headers t lookup ∧ Handed options o.headers t lookup u.gsym_meta record ct := by
+  obtain ⟨hs,scan,t,o,relocs,rest⟩ := object_any layouts (fun yes => by rw [gnu] at yes; cases yes) plain sections h
+  exact ⟨hs,scan,t,o,by rw [gnu] at relocs; exact relocs,rest⟩
 
 end bald_input_parse

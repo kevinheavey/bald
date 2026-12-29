@@ -81,6 +81,9 @@ def Clash (c : Choosing) : Prop :=
 
 theorem Clash.twice {c : Choosing} : Clash c → c.Twice := fun ⟨n,f,g,i,j,a,b,s,t,apart,fa,fs,gb,gt,x,y,_⟩ => ⟨n,f,g,i,j,a,b,s,t,apart,fa,fs,gb,gt,x,y⟩
 
+/-- What holds for any two definitions holds for two that clash. -/
+instance {c : Choosing} : CoeOut (Clash c) c.Twice := ⟨Clash.twice⟩
+
 def Duplicate (q : Request) (xs : List Input) : Prop :=
   ∃ c, pass {q with multiple := true} xs = .ok c ∧ Clash c
 
