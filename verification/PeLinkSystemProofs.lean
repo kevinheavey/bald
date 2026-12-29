@@ -37,7 +37,7 @@ private theorem gather_from {files : Files} {g : Gathered} {rules : Rules Snapsh
     split at h
     · obtain ⟨⟨_,_⟩,hs,h⟩ := bind_run.mp h
       cases h
-      exact share_built (Resolved.run_built (lift_run.mp hr)) (lift_run.mp hs)
+      exact share_built (Resolved.choose_built (lift_run.mp hr)) (lift_run.mp hs)
     · obtain ⟨_,_,h⟩ := bind_run.mp h
       exact gather_from h
 

@@ -187,6 +187,10 @@ def one(item):
     if called == "ld" and ("undefined reference" in reasons["other"] or results["other"].startswith("wrong") or
                            "relocation truncated to fit" in reasons["bald"]):
         results.pop("other")
+    # LLD reports a duplicate if a library member is loaded for a name that a later object defines. Bald and the Lean linker leave the
+    # member out, as Microsoft's linker does.
+    if other and called != "ld" and "duplicate symbol" in reasons["other"] and results["bald"] == results["lean"] == "right":
+        results.pop("other")
     if "outside" in results.values():
         results = {"bald": "outside"}
     if len(set(results.values())) != 1 or any(r.startswith("wrong") for r in results.values()):
@@ -216,6 +220,33 @@ def damage(work):
             ERRORS.append(f"{name}, another import: {good}, {bad}")
 
 
+def late(work):
+    """A library member that is loaded for a name which a later object defines."""
+    sources = {"main.c": "extern int n; int start(void) { return n; }", "later.c": "int n = 7;", "member.c": "int n = 1; int more = 2;",
+               "needs.c": "int n = 7; extern int more; int *use(void) { return &more; }"}
+    for name, source in sources.items():
+        (work / name).write_text(source)
+        run(CLANG, "--target=x86_64-w64-mingw32", "-O1", "-c", name, "-o", name.replace(".c", ".o"), where=work)
+    run(LLD / "lld-link", "/lib", "/machine:x64", "/out:member.lib", "member.o", where=work)
+    for called in ("lld-link", "link", "ld.lld", "ld"):
+        for last in ("later.o", "needs.o"):
+            args = (["-m", "i386pep", "-e", "start", "-o", "out.exe"] if called.startswith("ld") else
+                    ["/entry:start", "/subsystem:console", "/nodefaultlib", "/out:out.exe"])
+            args += ["main.o", "member.lib", last]
+            # GNU ld reads in order. With the other file, something else needs the member.
+            wanted = "refused" if called == "ld" or last == "needs.o" else "right"
+            for name, linker in (("bald", BALD / "ld.lld"), ("lean", LEAN / "PeLinkMain")):
+                program = work / name / called
+                program.parent.mkdir(exist_ok=True)
+                program.unlink(missing_ok=True)
+                program.symlink_to(Path(linker).resolve())
+                made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL)
+                found = verdict(work, "out.exe", called, args) if made.returncode == 0 else "refused"
+                if found != wanted:
+                    ERRORS.append(f"{name} as {called}, a definition in {last} after the library: {found}")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -224,6 +255,8 @@ def main():
         root.mkdir(exist_ok=True)
         (root / "damage").mkdir()
         damage(root / "damage")
+        (root / "late").mkdir()
+        late(root / "late")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     for called in sorted({f[0] for f in found}):

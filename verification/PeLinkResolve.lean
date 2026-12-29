@@ -219,6 +219,8 @@ structure Request where
   /-- As in `Resolved`. -/
   lax : Bool := false
   weaks : WeakRule := .first
+  /-- Names that no library member is loaded for. -/
+  skips : List String := []
   deriving Inhabited
 
 /-- LLD keeps a queue. Its work is done in order, and a library member goes
@@ -353,10 +355,10 @@ def Input.names : Input → List String
   | _ => []
 
 /-- Put the members of a library into the pool. Gives the work of reading the input. -/
-def Input.shelve (pool : Pool Task) : Input → Pool Task × List Task
+def Input.shelve (pool : Pool Task) (skips : List String := []) : Input → Pool Task × List Task
   | .archive _ members whole sorted =>
     if whole then (pool,members.toList.map .load) else
-    let rows := (members.toList.mapIdx fun k m => m.names.map (·,pool.size+k)).flatten
+    let rows := (members.toList.mapIdx fun k m => (m.names.filter (!skips.contains ·)).map (·,pool.size+k)).flatten
     (pool ++ members.map fun m => some [.load m],
       [.offer (if sorted then rows.mergeSort fun a b => !decide (b.1 < a.1) else rows)])
   | x => (pool,[.load x])
@@ -365,10 +367,10 @@ def Input.shelve (pool : Pool Task) : Input → Pool Task × List Task
 earlier libraries. -/
 def Resolved.run (q : Request) : Result Resolved := do
   let (pool,work) := q.inputs.foldl (init := (#[],[])) fun (pool,work) x =>
-    let (pool,new) := x.shelve pool
+    let (pool,new) := x.shelve pool q.skips
     (pool,new::work)
   let (pool,places) := q.libraries.foldl (init := (pool,#[])) fun (pool,places) x =>
-    let (pool,new) := x.shelve pool
+    let (pool,new) := x.shelve pool q.skips
     (pool.push (some new),places.push pool.size)
   let libraries := q.positions.fold (init := {}) fun m name i => (places[i]?).elim m (m.insert name)
   let c : Choosing := {resolved := {lax := q.lax, weaks := q.weaks}, libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
@@ -377,6 +379,40 @@ def Resolved.run (q : Request) : Result Resolved := do
   let (c,pool) ← Choosing.walk.run c pool [.ask q.entry]
   let (c,pool) ← Choosing.walk.run c pool [.ask (q.offered.filter c.suppliers.contains)]
   c.settle 1024 pool
+
+/-- Whether an object defines a name for others outside of COMDAT groups, and the value if that is only a number. None if it doesn't define it. -/
+private def ObjectFile.plain (o : ObjectFile) (s : Symbol) : Option (Bool × Option Nat) :=
+  if !s.isGlobal then none else match s.location with
+  | .inside n => some ((o.sections[n]?).all (·.comdat.isNone),none)
+  | .absolute => some (true,some s.value)
+  | _ => none
+
+/-- Names that an object of the command line and another file of the link both define, not both in COMDAT groups. -/
+def Request.twice (q : Request) (r : Resolved) : List String :=
+  let mine : HashMap String (Bool × Option Nat) := .ofList <| q.inputs.flatMap fun
+    | .object o => o.symbols.toList.filterMap fun s => (o.plain s).map (s.name,·)
+    | _ => []
+  let paths := HashSet.ofList (q.inputs.filterMap fun
+    | .object o => some o.path
+    | _ => none)
+  (r.files.toList.flatMap fun
+    | .object o => if paths.contains o.path then [] else o.symbols.toList.filterMap fun s => do
+      let (plain,value) ← o.plain s
+      let (first,known) ← mine[s.name]?
+      if (plain || first) && (value.isNone || value != known) then some s.name else none
+    | .import _ => []).eraseDups
+
+/-- A library member can be loaded for a name that a later object of the command line defines. LLD then has two definitions. Microsoft's linker
+reads the objects first and does not need the member, and so Bald leaves it out too. If something else needs the member, it is an error for all. -/
+def Resolved.choose (q : Request) : Nat → Result Resolved
+  | 0 => .error "too many definitions in libraries are not needed"
+  | fuel+1 => match Resolved.run {q with lax := false} with
+    | .ok r => .ok r
+    | .error e => match Resolved.run {q with lax := true} with
+      | .error _ => .error e
+      | .ok r => match (q.twice r).filter (!q.skips.contains ·) with
+        | [] => if q.lax then .ok r else .error e
+        | more => Resolved.choose {q with skips := q.skips ++ more} fuel
 
 namespace Resolved
 

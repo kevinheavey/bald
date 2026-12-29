@@ -163,6 +163,21 @@ theorem Resolved.run_built {q : Request} {r : Resolved} (ok : Resolved.run q = .
   obtain ⟨⟨_,_⟩,four,ok⟩ := bind_ok.mp ok
   exact settle_built (walk_built (walk_built (walk_built (walk_built start one) two) three) four) ok
 
+theorem Resolved.choose_built {fuel : Nat} {q : Request} {r : Resolved} (ok : Resolved.choose q fuel = .ok r) : r.Built := by
+  induction fuel generalizing q with
+  | zero => cases ok
+  | succ fuel ih =>
+    unfold Resolved.choose at ok
+    split at ok
+    · rename_i done; cases ok; exact run_built done
+    · split at ok
+      · cases ok
+      rename_i done
+      split at ok
+      · split at ok <;> cases ok
+        exact run_built done
+      · exact ih ok
+
 /-- Each symbol that a file needs from elsewhere, if its name is not left undefined, has a definition with its name in a file of the link. -/
 theorem Resolved.Built.exact {r : Resolved} (built : r.Built)
     {i k : Nat} {o : ObjectFile} {s : Symbol} (ho : r.files[i]? = some (.object o)) (hs : o.symbols[k]? = some s)

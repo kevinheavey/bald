@@ -15,7 +15,8 @@ type Member = (usize, u64);
 
 /// The `suspects` lld-link would report as duplicates (LLD #31950): the
 /// member and a command-line object (`eager`) both define the name, not
-/// both in COMDATs. link.exe, reading objects first, leaves the member out.
+/// both in COMDATs or both as the same number. link.exe, reading objects
+/// first, leaves the member out.
 /// `bitcode` gives the names of an object's bitcode and which of them it
 /// defines, as its summary does not tell whether a definition is weak and
 /// whether it is in a COMDAT: lld-link replaces a weak one outside COMDATs.
@@ -44,16 +45,16 @@ pub fn duplicates<'o, 'a: 'o>(
         definers.entry(id).or_default().push(at);
     }
     // One object can define thousands of the suspect names: read it once.
-    let mut read: FxHashMap<*const CoffObject<'a>, FxHashMap<usize, bool>> = FxHashMap::default();
-    let mut plain = |object: &ParsedCoff<'a>, id: usize| {
+    let mut read: FxHashMap<*const CoffObject<'a>, FxHashMap<usize, Definition>> = FxHashMap::default();
+    let mut definition = |object: &ParsedCoff<'a>, id: usize| {
         let read = read.entry(Arc::as_ptr(object)).or_insert_with(|| definitions(object, &reasons, names, &bitcode));
         read.get(&id).copied()
     };
     (suspects.into_iter())
         .filter(|&(loc, reason)| {
-            let Some(member) = member(loc).and_then(|member| plain(member, reason)) else { return false };
+            let Some(member) = member(loc).and_then(|member| definition(member, reason)) else { return false };
             let definers = definers.get(&reason).into_iter().flatten();
-            definers.filter_map(|&at| plain(&objects[at], reason)).any(|object| object || member)
+            definers.filter_map(|&at| definition(&objects[at], reason)).any(|object| object.contradicts(member))
         })
         .collect()
 }
@@ -62,14 +63,29 @@ pub fn duplicates<'o, 'a: 'o>(
 /// is in a COMDAT.
 pub type BitcodeNames<'f> = dyn FnMut(&[u8], Option<(bool, bool)>) + 'f;
 
-/// Which of `wanted` `object` defines as an ordinary external (`true`) or
-/// only in a COMDAT (`false`).
+/// How an object defines a name.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Definition {
+    /// Only in a COMDAT.
+    Comdat,
+    /// An absolute symbol with this value.
+    Number(u32),
+    Plain,
+}
+
+impl Definition {
+    fn contradicts(self, other: Self) -> bool {
+        self != other || self == Self::Plain
+    }
+}
+
+/// How `object` defines those of `wanted` that it does.
 fn definitions<'a>(
     object: &ParsedCoff<'a>,
     wanted: &FxHashSet<usize>,
     names: &ArchiveNames<'_>,
     bitcode: impl Fn(&ParsedCoff<'a>, &mut BitcodeNames<'_>),
-) -> FxHashMap<usize, bool> {
+) -> FxHashMap<usize, Definition> {
     let mut found = FxHashMap::default();
     let wanted = |name: &[u8]| names.lookup(name).filter(|id| wanted.contains(id));
     let external = |symbol: &bald_coff_types::Symbol| {
@@ -79,7 +95,13 @@ fn definitions<'a>(
         if let Some(id) = wanted(object.symbol_name(&symbol)) {
             let section = usize::try_from(symbol.section_number - 1).ok().and_then(|at| object.sections.get(at));
             let comdat = section.is_some_and(|s| s.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0);
-            *found.entry(id).or_insert(false) |= !comdat;
+            let definition = match symbol.section_number {
+                bald_coff_types::IMAGE_SYM_ABSOLUTE => Definition::Number(symbol.value),
+                _ if comdat => Definition::Comdat,
+                _ => Definition::Plain,
+            };
+            let found = found.entry(id).or_insert(definition);
+            *found = definition.max(*found);
         }
     }
     // The first of a name's entries in the bitcode counts.
@@ -88,7 +110,9 @@ fn definitions<'a>(
         let Some(id) = wanted(name).filter(|&id| told.insert(id)) else { return };
         match definition {
             Some((true, false)) => _ = found.remove(&id),
-            Some((_, comdat)) => _ = found.insert(id, !comdat),
+            Some((_, comdat)) => {
+                _ = found.insert(id, if comdat { Definition::Comdat } else { Definition::Plain });
+            }
             None => {}
         }
     });
@@ -245,24 +269,29 @@ mod tests {
                 })
                 .collect();
             let suspects: Vec<(usize, usize)> = (0..12).map(|_| (random(7), random(names))).collect();
-            let plain = |at: usize, name: usize| {
+            // 0 in a COMDAT, 1 a number, which is always 0 here, and 2 otherwise.
+            let kind = |at: usize, name: usize| {
                 let (externals, bitcode): &(_, Bitcode) = inputs.get(at)?;
                 match bitcode.iter().find(|told| told.0 == name).and_then(|told| told.1) {
                     Some((true, false)) => None,
-                    Some((_, comdat)) => Some(!comdat),
+                    Some((_, comdat)) => Some(if comdat { 0 } else { 2 }),
                     None => externals
                         .iter()
                         .filter(|&&(other, section)| other == name && section != 0)
-                        .map(|&(_, section)| section != 2)
-                        .reduce(|a, b| a || b),
+                        .map(|&(_, section)| match section {
+                            2 => 0,
+                            -1 => 1,
+                            _ => 2,
+                        })
+                        .max(),
                 }
             };
             let defines = |at: usize, name| inputs[at].0.iter().any(|&(other, section)| other == name && section != 0);
             let mut one_by_one = suspects.clone();
             one_by_one.retain(|&(member, name)| {
-                let Some(member) = plain(member, name) else { return false };
-                let eager = (0..3).filter(|&at| defines(at, name)).filter_map(|at| plain(at, name));
-                eager.into_iter().any(|eager| eager || member)
+                let Some(member) = kind(member, name) else { return false };
+                let eager = (0..3).filter(|&at| defines(at, name)).filter_map(|at| kind(at, name));
+                eager.into_iter().any(|eager| eager != member || member == 2)
             });
             any += one_by_one.len();
             assert_eq!(found(&inputs, 3, &suspects, names), one_by_one);

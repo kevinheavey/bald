@@ -146,7 +146,7 @@ def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List St
     let positions := names.foldl (init := {}) fun m n =>
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let asked := Std.HashSet.ofList (exported j)
-    let r ← Disk.lift (Resolved.run {
+    let r ← Disk.lift (Resolved.choose (q := {
       inputs, positions, libraries := libraries.map (·.2), defaults := wantedDefaults j
       -- LLD's MinGW driver looks at `-u` when all files are read, and then only for what a library has.
       includes := if j.style == .gnu then [] else j.roots.toList
@@ -154,7 +154,7 @@ def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List St
       offered := j.target.decorate "_load_config_used" :: if j.style == .gnu then j.roots.toList else []
       alternates := j.alternates.toList
       automatic := j.automatic, target := j.target, lax := rules.lax, weaks := j.weaks
-      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || entry == some name || asked.contains name) })
+      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || entry == some name || asked.contains name) }) 1024)
     let k ← Disk.lift (rules.directed j r)
     let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
       return ({ name, path := ← findDefault k name } : Named)
