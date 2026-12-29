@@ -76,9 +76,13 @@ def check(root, bald, tools, runtime, env):
 if __name__ == "__main__":
     bald = Path(sys.argv[1]).resolve()
     for root, arch, tools, env in environments():
-        if arch != "x64":
+        if arch != "x64" and not root.name.startswith("14.44."):
             continue
         print("Testing Ninja with MSVC", root.name, arch, flush=True)
         for crt in ("/MD", "/MT"):
             with tempfile.TemporaryDirectory() as directory:
+                if arch == "x86":
+                    import shutil
+                    shutil.copy(root / "bin/Hostx86/x86/pgort140.dll", directory)
+                    env["PATH"] = directory + ";" + env["PATH"]
                 check(Path(directory), bald, tools, crt, env)

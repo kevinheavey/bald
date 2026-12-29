@@ -51,6 +51,9 @@ def check(bald, tools, env, work, native, helper=None):
         log = link("/ltcg", "--msvc-c2=" + str(helper))
         if b"pe-c2-helper:" not in log:
             raise RuntimeError(f"pinned worker did not run: {log!r}")
+        link("/ltcg", "--msvc-c2=" + str(helper), "/genprofile", "/pgd:helper.pgd")
+        if native:
+            link("/ltcg", "--msvc-c2=" + str(helper), "/useprofile", "/pgd:helper.pgd")
     link("/ltcg")
     link("/ltcg:off")
     link("/ltcg", "--msvc-ltcg=" + str(tools / "link.exe"))
@@ -72,6 +75,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bald", type=Path)
     parser.add_argument("--validate", type=Path, help="validate this pinned worker with the active ARM64 tools")
+    parser.add_argument("--older", action="store_true", help="also stage MSVC 14.42 and 14.43 on x64")
     args = parser.parse_args()
     bald = args.bald.resolve()
     if args.validate:
@@ -93,6 +97,18 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             check(bald, arm, env, Path(directory), arch == "arm64")
         tested.append(root.name)
+    if args.older:
+        import runpy
+        stage = runpy.run_path(str(Path(__file__).with_name("msvc-ltcg-tools.py")))["stage"]
+        for minor in (42, 43):
+            # MSVC can keep a telemetry DLL loaded until the runner exits.
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+                tools = Path(directory) / "tools"
+                stage(tools, f"arm64-14.{minor}")
+                work = Path(directory) / "work"
+                work.mkdir()
+                check(bald, tools, os.environ.copy(), work, False)
+                print("Verified ARM64EC with Hostx64 14." + str(minor), flush=True)
     if not tested:
         raise RuntimeError("missing ARM64EC compiler")
 

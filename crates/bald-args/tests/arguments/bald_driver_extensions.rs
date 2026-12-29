@@ -305,7 +305,7 @@ fn profile_guided_msvc_links_select_only_capable_backends() {
         let args = parse("lld-link", &[mode, &backend, "/PGD:Data.PGD"]);
         assert!(args.pe.msvc_profile.is_some() && args.pe.msvc_pgd.is_some() && !args.pe.msvc_c2);
         assert_eq!(args.common.cache.as_deref(), Some("0"));
-        assert!(crate::support::driver("lld-link", [direct.as_str(), mode, "a.obj"]).is_err());
+        assert!(parse("lld-link", &[&direct, mode, "a.obj"]).pe.direct_profile(Path::new("a.exe")).is_some());
         assert!(parse("lld-link", &["/ltcg", mode]).pe.msvc_c2);
     }
     for bad in ["/ltcg:off", "/pgd:", "/useprofile", "/genprofile:exact"] {

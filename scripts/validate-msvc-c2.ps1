@@ -8,12 +8,12 @@ $target = (Split-Path $bin -Leaf).ToLowerInvariant()
 $tools = Split-Path $bin -Parent
 $compilerHost = (Split-Path $tools -Leaf).ToLowerInvariant()
 if ($target -notin 'x86', 'x64', 'arm64' -or $compilerHost -notin 'hostx64', 'hostarm64' -or
-    ($compilerHost -eq 'hostarm64' -and $target -ne 'arm64') -or
     $bin -ne (Join-Path $env:VCToolsInstallDir "bin\$compilerHost\$target")) {
-    throw "Select Hostx64 x64, x86 or ARM64, or native Hostarm64 ARM64 tools from VCToolsInstallDir"
+    throw "Select Hostx64 or Hostarm64 x64, x86 or ARM64 tools from VCToolsInstallDir"
 }
 $nativeArm = $compilerHost -eq 'hostarm64'
-$platform = if ($nativeArm) { 'arm64-native' } else { $target }
+$crossIntel = $nativeArm -and $target -ne 'arm64'
+$platform = if ($crossIntel) { "arm64-$target" } elseif ($nativeArm) { 'arm64-native' } else { $target }
 if ($Arm64EC) {
     if ($target -ne 'arm64') { throw "Select the ARM64 target tools for -Arm64EC" }
     $platform = if ($nativeArm) { 'arm64ec-native' } else { 'arm64ec' }
@@ -30,7 +30,7 @@ try {
 } finally {
     $reader.Dispose()
 }
-if (-not $Arm64EC) { $pdbutil = (Get-Command llvm-pdbutil.exe -ErrorAction Stop).Source }
+if (-not $Arm64EC -and -not $crossIntel) { $pdbutil = (Get-Command llvm-pdbutil.exe -ErrorAction Stop).Source }
 $version = (Get-Item (Join-Path $bin 'c2.dll')).VersionInfo.FileVersionRaw
 Write-Host "Validating installed MSVC $platform C2 $version in $bin"
 $work = New-Item -ItemType Directory -Path "target/c2-$([guid]::NewGuid())"
@@ -44,7 +44,10 @@ try {
     try {
         # The worker runs on the host even when the selected SDK and CRT
         # libraries in the developer environment are for the target.
-        if (-not $nativeArm -and $target -ne 'x64') {
+        if ($crossIntel) {
+            $env:PATH = "$tools\arm64;$path"
+            $env:LIB = ($lib -split ';' | ForEach-Object { $_ -replace "\\$target\\?$", '\arm64' }) -join ';'
+        } elseif (-not $nativeArm -and $target -ne 'x64') {
             $env:PATH = "$tools\x64;$path"
             $env:LIB = ($lib -split ';' | ForEach-Object { $_ -replace "\\$target\\?$", '\x64' }) -join ';'
         }
@@ -55,7 +58,7 @@ try {
         $env:LIB = $lib
     }
     $helper = Join-Path $work.FullName "$rustTarget\ci-test\bald-c2.exe"
-    if (-not $Arm64EC) {
+    if (-not $Arm64EC -and -not $crossIntel) {
         $options = @('--direct-c2', '--pdbutil', $pdbutil)
         if ($target -eq 'x64') { $options += '--runtime' }
         $checks = @()
@@ -69,13 +72,15 @@ try {
     $staged = Join-Path $work.FullName 'bald-pe.exe'
     Move-Item -LiteralPath $helper -Destination $candidate
     Copy-Item -LiteralPath $bald -Destination $staged
-    if ($Arm64EC) {
+    if ($crossIntel) {
+        python -u scripts/ci/msvc-host-cross.py $staged --validate $candidate
+    } elseif ($Arm64EC) {
         python -u scripts/ci/msvc-arm64ec.py $staged --validate $candidate
     } else {
         python -u scripts/probe-msvc-ltcg.py --bald $staged @options
     }
     if ($LASTEXITCODE) { throw "Automatic /LTCG did not pass validation with C2 $version" }
-    if (-not $Arm64EC -and $target -ne 'x64') {
+    if (-not $Arm64EC -and -not $crossIntel -and $target -ne 'x64') {
         $images = Join-Path $work.FullName 'images'
         python -u scripts/probe-msvc-ltcg.py --bald $staged @options --cross-runtime $images
         if ($LASTEXITCODE) { throw "C++ runtime links failed with C2 $version" }

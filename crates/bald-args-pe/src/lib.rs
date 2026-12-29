@@ -469,7 +469,7 @@ impl PeArgs {
             if self.msvc_ltcg_off {
                 return Err("profile-guided MSVC LTCG is incompatible with /LTCG:OFF");
             }
-            if self.msvc_ltcg.is_none() {
+            if self.msvc_ltcg.is_none() || self.msvc_c2 {
                 let options = profile.as_ref().map_err(|e| *e)?;
                 if let (Some(standalone), Some(inline)) = (&self.msvc_pgd, &options.database)
                     && standalone != inline
@@ -483,8 +483,6 @@ impl PeArgs {
                 if options.mode.training() {
                     self.directives.push("/defaultlib:pgort.lib".into());
                 }
-            } else if self.msvc_c2 {
-                return Err("profile-guided MSVC LTCG requires automatic C2 or Microsoft LINK");
             }
         }
         if self.msvc_ltcg.is_some() && self.msvc_ltcg_off {
@@ -497,7 +495,7 @@ impl PeArgs {
     }
 
     pub fn direct_profile(&self, image: &Path) -> Option<(&Options, PathBuf)> {
-        if self.msvc_ltcg.is_some() {
+        if self.msvc_ltcg.is_some() && !self.msvc_c2 {
             return None;
         }
         let options = self.msvc_profile.as_ref()?.as_ref().ok()?;
