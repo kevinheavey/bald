@@ -108,3 +108,13 @@ roots = ["crate::offsets::PatchField::value"]
 uses = ["wasm-reloc-field"]
 cases = "WasmOffsetCases"
 modules = { WasmOffsetPatch = ["value_ok"] }
+
+# Everything that the roots of a module lead to stays.
+[wasm-gc-walk]
+roots = ["crate::reach::reach", "crate::reach::members"]
+include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_"]
+uses = []
+labels = true
+arbitrary = true
+cases = "WasmReachCases"
+modules = { Straight = [], PartialLoop = [] }

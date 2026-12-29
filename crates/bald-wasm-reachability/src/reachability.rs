@@ -129,8 +129,12 @@ impl Graph<'_, '_> {
             5 => return Some(()),
             _ => return None,
         };
-        for symbol in o.relocs(chunk).iter().filter(|r| r.kind != 9).filter_map(|r| r.symbol_index()) {
-            self.enqueue((r.0, symbol.0 as usize), found);
+        for reloc in o.relocs(chunk) {
+            if reloc.kind != 9
+                && let Some(symbol) = reloc.symbol_index()
+            {
+                self.enqueue((r.0, symbol.0 as usize), found);
+            }
         }
         Some(())
     }
@@ -143,34 +147,63 @@ impl Drop for Job<'_> {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
-fn chase<'sc, 'input: 'sc>(scope: bald_par::Scope<'_, 'sc>, graph: &'sc Graph<'sc, 'input>, mut batch: Vec<Ref>) {
-    let _job = Job(&graph.jobs);
+/// One worker's share of [`mark`]. `expand` empties a batch into an empty list of what that newly marks, or says that
+/// the walk failed. `split` asks whether another job may start, and `spawn` starts one. Returns false after a failure.
+#[inline]
+fn share(
+    mut batch: Vec<Ref>,
+    expand: &mut impl FnMut(&[Ref], &mut Vec<Ref>) -> bool,
+    split: &mut impl FnMut() -> bool,
+    spawn: &mut impl FnMut(Vec<Ref>),
+) -> bool {
     let mut found = Vec::new();
     loop {
-        if graph.failed.load(Ordering::Relaxed) {
-            return;
-        }
-        for r in batch.drain(..) {
-            if graph.expand(r, &mut found).is_none() {
-                graph.failed.store(true, Ordering::Relaxed);
-                return;
-            }
+        if !expand(&batch, &mut found) {
+            return false;
         }
         if found.is_empty() {
-            return;
+            return true;
         }
-        while found.len() > 1 {
-            let jobs = graph.jobs.load(Ordering::Relaxed);
-            if jobs >= graph.job_limit {
-                break;
-            }
-            if graph.jobs.compare_exchange(jobs, jobs + 1, Ordering::Relaxed, Ordering::Relaxed).is_err() {
-                continue;
-            }
-            let tail = found.split_off(found.len() / 2);
-            scope.spawn(move |_, scope| chase(scope, graph, tail));
+        while found.len() > 1 && split() {
+            spawn(found.split_off(found.len() / 2));
         }
         std::mem::swap(&mut found, &mut batch);
+        found.clear();
+    }
+}
+impl Graph<'_, '_> {
+    /// Expand a batch. Returns false if this or another worker met a symbol that only the ordered walk reports.
+    fn expand_batch(&self, batch: &[Ref], found: &mut Vec<Ref>) -> bool {
+        if self.failed.load(Ordering::Relaxed) {
+            return false;
+        }
+        for &r in batch {
+            if self.expand(r, found).is_none() {
+                return false;
+            }
+        }
+        true
+    }
+    /// Count one more job, unless there are enough.
+    fn split(&self) -> bool {
+        loop {
+            let jobs = self.jobs.load(Ordering::Relaxed);
+            if jobs >= self.job_limit {
+                return false;
+            }
+            if self.jobs.compare_exchange(jobs, jobs + 1, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                return true;
+            }
+        }
+    }
+}
+fn chase<'sc, 'input: 'sc>(scope: bald_par::Scope<'_, 'sc>, graph: &'sc Graph<'sc, 'input>, batch: Vec<Ref>) {
+    let _job = Job(&graph.jobs);
+    let done = share(batch, &mut |batch, found| graph.expand_batch(batch, found), &mut || graph.split(), &mut |tail| {
+        scope.spawn(move |_, scope| chase(scope, graph, tail));
+    });
+    if !done {
+        graph.failed.store(true, Ordering::Relaxed);
     }
 }
 
