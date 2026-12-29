@@ -27,7 +27,7 @@ theorem apply_same {r : Reloc.Rule} {p : Reloc.Place} {t u : Reloc.Target} {e : 
     | _ => simp only [Reloc.Formula.compute,rva,fixed]
   simp only [Reloc.Rule.apply,Reloc.Rule.value,Reloc.Rule.constant,compute,rva,fixed]
 
-private theorem reach_at {l : Link} {im : Image} (fresh : im.routes = {}) (f k : Nat) (t : Thing) (offset : Nat) :
+theorem reach_at {l : Link} {im : Image} (fresh : im.routes = {}) (f k : Nat) (t : Thing) (offset : Nat) :
     l.reach im f k t offset = (im.at t).map (·+offset) := by
   unfold Link.reach
   split

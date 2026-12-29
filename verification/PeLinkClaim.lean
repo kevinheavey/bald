@@ -54,7 +54,7 @@ def Gathered.clashes (g : Gathered) : Option String := g.clash <|> g.foreign
 /-- The program has thread-local data, and a directory for them that leads elsewhere. -/
 def Link.untemplated (l : Link) : Bool :=
   !l.threadless && l.template.isNone && (List.range l.resolved.files.size).any fun f => (l.object? f).any fun o => (List.range o.sections.size).any fun n =>
-    o.sections[n]?.any fun s => (s.name == ".tls" || s.name.startsWith ".tls$") && s.size != 0 && !s.dropped && !l.resolved.discarded f o n
+    o.sections[n]?.any fun s => l.threadLocal f n s && s.size != 0
 
 /-- Why the claim is not about a link, if it is not. Files that disagree on whether a name can be missing have no right program if it is:
 LLD and Bald give the file that needs it a null address too, or whatever its fields can hold. For GNU ld such a name is undefined, but so is
