@@ -722,20 +722,18 @@ pub fn image(
     patcher.with_customs(|sections| -> Result<()> {
         let mut patches = Vec::new();
         for source in sections.contributions() {
-            if !custom_offsets.contains_key(&source.key()) {
-                continue;
-            }
+            let Some(&start) = custom_offsets.get(&source.key()) else { continue };
             let at = *custom_index.entry(source.name()).or_insert_with(|| {
                 custom_output.push(Custom::named(source.name()));
                 custom_output.len() - 1
             });
             if custom_strings.pool(source.key()).is_none() {
-                patches.push((at, source));
+                patches.push((at, start, source));
             }
         }
         // Relocate every contribution at once (debug info is most of a -g
         // image), then concatenate them in input order.
-        let patch = |(_, source): &(usize, _)| sections.patch(source, &code_offsets);
+        let patch = |(_, _, source): &(usize, u32, _)| sections.patch(source, &code_offsets);
         let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
             Some(pool) => par.install_in(pool, |par| {
                 use rayon::prelude::*;
@@ -743,14 +741,8 @@ pub fn image(
             }),
             None => patches.iter().map(patch).collect(),
         };
-        for ((at, source), bytes) in patches.into_iter().zip(patched) {
-            let bytes = bytes?;
-            let contents = &mut custom_output[at];
-            if contents.size() != 0 && source.name() == "__llvm_covfun" {
-                let offset = custom_offsets[&source.key()] as usize;
-                contents.push(vec![0; offset - contents.size()].into());
-            }
-            contents.push(bytes.into());
+        for ((at, start, _), bytes) in patches.into_iter().zip(patched) {
+            bald_wasm_customs::parts::join(&mut custom_output[at], start, bytes?);
         }
         Ok(())
     })?;
