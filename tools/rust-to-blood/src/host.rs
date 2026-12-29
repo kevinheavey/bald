@@ -26,7 +26,7 @@ pub enum Dropped<'tcx> {
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 26] = [
+const HANDS_ON: [&str; 27] = [
     "bool::then_some",
     "Try::branch",
     "Result::unwrap",
@@ -43,6 +43,7 @@ const HANDS_ON: [&str; 26] = [
     "Context::with_context",
     "mem::drop",
     "TempDir::close",
+    "Mutex::into_inner",
     "Option::flatten",
     "Option::map",
     "Option::and_then",
@@ -131,7 +132,9 @@ impl<'tcx> Tr<'tcx> {
         // What drops the whole of an enum or a list, if anything in it is dropped.
         let whole = |parts: Vec<Ty<'tcx>>, how: How<'tcx>, around: &mut Around<'tcx>| {
             let parts: Vec<_> = parts.into_iter().map(|t| self.dropped_in(t, around)).collect();
-            if parts.contains(&Dropped::Inside) {
+            // Blood's lists and options of locks would have to be used up as well.
+            let locks = |p: &Dropped| matches!(p, Dropped::Fields(f) if f.iter().any(|f| f.1 == How::Lock));
+            if parts.contains(&Dropped::Inside) || parts.iter().any(locks) {
                 Dropped::Inside
             } else if parts.iter().all(|p| *p == Dropped::Never) {
                 Dropped::Never
@@ -139,7 +142,7 @@ impl<'tcx> Tr<'tcx> {
                 Dropped::Fields(vec![(String::new(), how)])
             }
         };
-        if !t.needs_drop(self.tcx, self.env()) {
+        if !t.needs_drop(self.tcx, self.env()) && !self.owns_lock(t, &mut Vec::new()) {
             // An iterator over what is lent, too.
             return Dropped::Never;
         }
@@ -207,6 +210,9 @@ impl<'tcx> Tr<'tcx> {
                     Dropped::Fields(vec![(String::new(), How::Host(host_type(path).unwrap()))])
                 }
                 "std::marker::PhantomData" | "std::mem::ManuallyDrop" => Dropped::Never,
+                "std::sync::Mutex" if self.dropped_in(args.type_at(0), around) == Dropped::Never => {
+                    Dropped::Fields(vec![(String::new(), How::Lock)])
+                }
                 "std::option::Option" | "std::vec::Vec" => {
                     // Blood's `replace` takes nothing with a view in it.
                     let how = if self.refers(args.type_at(0)) { How::Variants(t) } else { How::Emptied(t) };
@@ -270,7 +276,9 @@ impl Tr<'_> {
 /// Whether a statement drops a value of this module.
 pub fn is_drop(line: &str) -> bool {
     let Some((head, _)) = line.split_once("(mut ").or(line.split_once("(move ")) else { return false };
-    head.ends_with(".drop") || head.split_once(".").map_or(head, |h| h.1).starts_with("drop_")
+    line.starts_with(crate::locks::END)
+        || head.ends_with(".drop")
+        || head.split_once(".").map_or(head, |h| h.1).starts_with("drop_")
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
@@ -343,6 +351,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                     param.ty_span.unwrap_or(self.span(thir.exprs.last_index().unwrap())),
                     format!("a parameter of type `{t}`, which must be dropped"),
                 );
+            }
+        }
+        for (e, expr) in thir.exprs.iter_enumerated() {
+            let t = self.et(e);
+            if matches!(expr.kind, ExprKind::Call { .. }) && self.tr.is_iterator(t) {
+                let item = self.item_of(t);
+                if self.tr.dropped(item) != Dropped::Never {
+                    return no(self.span(e), format!("an iterator that makes values that must be dropped: `{item}`"));
+                }
             }
         }
         let given = thir.params.iter().any(|p| self.tr.dropped(self.mono(p.ty)) != Dropped::Never);

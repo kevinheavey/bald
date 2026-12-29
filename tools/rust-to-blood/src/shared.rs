@@ -103,7 +103,7 @@ impl<'tcx> Tr<'tcx> {
                 self.holds_cell(field, seen)
             }),
             ty::Adt(_, args) => {
-                ["Cell", "OnceCell", "OnceLock", "Atomic"].iter().any(|n| self.adt_is(t, n))
+                ["Cell", "OnceCell", "OnceLock", "Atomic", "Mutex"].iter().any(|n| self.adt_is(t, n))
                     || args.types().any(|t| self.holds_cell(t, seen))
             }
             _ => false,
@@ -143,6 +143,7 @@ impl<'tcx> Tr<'tcx> {
                 }
                 _ => return no(span, format!("type `{t}`")),
             },
+            "std::sync::Mutex" => Some(self.lock_type(args.type_at(0), span)?),
             // Only `in_blocking_section` looks at it, and that is refused.
             "rayon::BlockingSection" | "rayon_core::BlockingSection" | "rayon_core::registry::BlockingSection" => {
                 Some("()".into())
@@ -437,6 +438,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             let value = value.map_or(".None".to_owned(), |v| format!(".Some({v})"));
             return Ok(Some(format!("std.cell.Cell.new(Option<{shown}>{value})")));
+        }
+        if let Some(inner) = self.tr.lock_of(t) {
+            let value = value.map_or_else(|| self.default_of(inner, span), |v| Ok(v.to_owned()))?;
+            return self.lock_made(inner, &value, span).map(Some);
         }
         if self.tr.adt_is(t, "Atomic") {
             let ty::Adt(_, args) = t.kind() else { unreachable!() };

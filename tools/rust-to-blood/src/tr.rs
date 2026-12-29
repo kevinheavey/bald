@@ -160,6 +160,8 @@ pub struct Tr<'tcx> {
     pub writing: Option<(DefId, String)>,
     /// Blocking sections: where, in which function, and what is called there.
     pub blocked: Vec<(Span, String, BTreeSet<String>)>,
+    /// The functions that threads of a scope run.
+    pub quiet: Vec<(Span, String)>,
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -199,6 +201,7 @@ impl<'tcx> Tr<'tcx> {
             sharing: Default::default(),
             writing: None,
             blocked: Vec::new(),
+            quiet: Vec::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
             if tcx.def_kind(id) == DefKind::Fn {
@@ -763,6 +766,8 @@ impl<'tcx> Tr<'tcx> {
             "std::char::DecodeUtf16Error" => "rs.DecodeUtf16Error".into(),
             "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
             "std::cell::RefCell" => one(self)?,
+            // Only a list that is iterated over gives one, and that has joined them all.
+            "std::thread::ScopedJoinHandle" => self.ty(args.types().next().unwrap(), span)?,
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_str() => "str".into(),
             // Shared items never change, so a copy means the same.
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
