@@ -50,7 +50,8 @@ wasm64, from object files, archives, shared libraries and stub libraries. `Link.
 
 - Files that call or define a function with different types, or use a tag with different types. Bald and wasm-ld go by the first type
   and replace the other calls with one that traps. The Lean linker goes by the definition's. A file that only takes the function's address
-  doesn't count, as it need not know the type.
+  doesn't count, as it need not know the type. An undefined function is imported with the type of a file that calls it (`Link.callers`).
+  Under `--wrap`, a definition counts for its own name and for the one that references to it go to.
 - Files that import one name from different modules or under different names.
 - In a module that a loader places, a hidden name that nothing defines.
 
@@ -134,6 +135,26 @@ code is `drop`. No stage says anything about it. The others leave open:
 
 `WasmLinkClaimMain` also asks whether the stages explain each function that it finds a place for (`Link.explains`, which `explains_sound` proves right). They do in every module of all three linkers
 that the tests make.
+
+### Bald's records
+
+[WasmLinkBald](../verification/WasmLinkBald.lean) says how Bald's records are read in the words of the claim. It has two kinds of record in plain types, so that a proof
+of one step needs nothing of another but what these say:
+
+- `Selected` is what selection decides: the place of each file in Bald's list of objects, what each symbol there stands for, and the symbol that
+  it resolves to. `Selected.Fits` says that this is the claim's `Link`. Selection owes it (stream 131, with the reader of stream 139). Liveness, numbers and fields use it.
+- `Assigned` is what layout gives out: the numbers of functions, globals, tables, tags, data, strings, imports, table entries and names of the linker's own, and
+  Bald's `value` for a symbol. `Assigned.Fits` says that these are the claim's `Image`. Layout owes it (stream 138). The writers use it.
+
+Functions and globals go by object and a count without imports, since Bald adds imports to an object when a COMDAT group loses. `bald` makes the
+`Meanings` of `join` from the two, given how each Rust type is read as them.
+
+`Selected.Fits` also has `Link.beyond = none`, as the claim is only about such links. So a call that means a function of a file finds the type that it
+asks for (`Link.callee_file`), and no proof has to follow the trapping functions that Bald makes for mismatched types.
+
+Bald's resolutions, function numbers, addresses, symbol values and table entries were compared with this on 2026-12-29, with a build of Bald that prints them. All 80 modules of the
+corpus fit, as do 11 links made for it: a library, a PIE, shared memory, `--export-all`, `--no-gc-sections`, section bounds, merged strings and `--wrap`. What isn't defined
+because its section has nothing live, and under `--wrap` the extra symbols that Bald adds, are the reasons for the choices in `rest` and `chosen`.
 
 ### Bald's functions
 

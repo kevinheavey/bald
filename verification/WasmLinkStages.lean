@@ -321,8 +321,8 @@ def Pipeline.link {σ κ ι : Type} (p : Pipeline σ κ ι) : Linker := fun file
 /-- What those records stand for in the words of the claim. -/
 structure Meanings (σ κ ι : Type) where
   selected : σ → Settings → Link → Prop
-  kept : σ → κ → Kept → Prop
-  placed : σ → κ → ι → Image → Prop
+  kept : σ → κ → Link → Kept → Prop
+  placed : σ → κ → ι → Link → Image → Prop
 
 /-- What the owner of each stage has to prove, on the links that meet `on`. Each may use what the earlier stages have
 established, and none needs to know how another is proved. -/
@@ -331,10 +331,10 @@ structure Pipeline.Correct {σ κ ι : Type} (p : Pipeline σ κ ι) (on : Files
   selects : ∀ files args j x, on files args → Asks files args j → p.select files args = some x →
     ∃ l, j.Selects l ∧ Chosen l ∧ means.selected x j.settings l
   refuses : ∀ files args j, on files args → Asks files args j → j.Clashes → p.select files args = none
-  marks : ∀ x s l y, means.selected x s l → p.mark x = some y → ∃ k, means.kept x y k ∧ Keeps l k
-  places : ∀ x s l y k z, means.selected x s l → means.kept x y k → Keeps l k → p.place x y = some z →
-    ∃ im, means.placed x y z im ∧ Numbers l k im
-  writes : ∀ x s l y k z im b, means.selected x s l → means.kept x y k → Keeps l k → means.placed x y z im → Numbers l k im →
+  marks : ∀ x s l y, means.selected x s l → p.mark x = some y → ∃ k, means.kept x y l k ∧ Keeps l k
+  places : ∀ x s l y k z, means.selected x s l → means.kept x y l k → Keeps l k → p.place x y = some z →
+    ∃ im, means.placed x y z l im ∧ Numbers l k im
+  writes : ∀ x s l y k z im b, means.selected x s l → means.kept x y l k → Keeps l k → means.placed x y z l im → Numbers l k im →
     p.write x y z = some b → ∃ m q, Written s l im m q b
   /-- Each step succeeds if the Lean linker links the command. -/
   selecting : ∀ files args j, on files args → Asks files args j → (reference files args).isSome →
@@ -380,8 +380,8 @@ def own : Pipeline (Job × Link × ByteArray) Unit Unit where
 
 def ownMeanings : Meanings (Job × Link × ByteArray) Unit Unit where
   selected x s l := x.1.settings = s ∧ x.2.1 = l ∧ Right s l x.2.2
-  kept x _ k := ∃ im m p, Keeps x.2.1 k ∧ Numbers x.2.1 k im ∧ Written x.1.settings x.2.1 im m p x.2.2
-  placed x _ _ im := ∃ m p, Written x.1.settings x.2.1 im m p x.2.2
+  kept x _ _ k := ∃ im m p, Keeps x.2.1 k ∧ Numbers x.2.1 k im ∧ Written x.1.settings x.2.1 im m p x.2.2
+  placed x _ _ _ im := ∃ m p, Written x.1.settings x.2.1 im m p x.2.2
 
 private theorem own_select {files args} : (own.select files args).isSome = (reference files args).isSome ∧
     ∀ x, own.select files args = some x → (Job.read args : Snapshot Job).run files = .ok x.1 ∧
