@@ -6,11 +6,20 @@ open HeaderStore
 namespace HeaderRest
 set_option linter.unusedSimpArgs false
 
-/-- Copying over a range keeps the length and what is before it. -/
+/-- Bytes after a range that is written stay. -/
+theorem past_set (l s : List Std.U8) {k i : Nat} (h : k + s.length ≤ i) : (l.setSlice! k s)[i]? = l[i]? := by
+  simp only [List.setSlice!]
+  by_cases fits : k + s.length ≤ l.length
+  · rw [show min s.length (l.length-k) = s.length by omega,List.getElem?_append_right (by simp; omega),List.getElem?_drop]
+    congr 1
+    simp; omega
+  · rw [List.getElem?_eq_none (l := l) (by omega),List.getElem?_eq_none (by simp; omega)]
+
+/-- Copying over a range keeps the length and what is around it. -/
 private theorem copied (file data : Slice Std.U8) (a b : Std.Usize) (size : a.val + data.val.length = b.val) (room : b.val ≤ file.val.length) :
     ∃ s back r, core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) file {start := a, «end» := b} = ok (s,back) ∧
       core.slice.Slice.copy_from_slice core.marker.CopyU8 s data = ok data ∧ back data = r ∧ r.val.length = file.val.length ∧
-      ∀ i, i < a.val → r.val[i]? = file.val[i]? := by
+      ∀ i, i < a.val ∨ b.val ≤ i → r.val[i]? = file.val[i]? := by
   obtain ⟨⟨s,back⟩,cut,_,len,put⟩ := Straight.result
     (core.slice.index.SliceIndexRangeUsizeSlice.index_mut.step_spec ⟨a,b⟩ file (by change a.val ≤ b.val; omega) (by change b.val ≤ file.val.length; omega))
   obtain ⟨c,copy,same⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 s data (by
@@ -18,8 +27,11 @@ private theorem copied (file data : Slice Std.U8) (a b : Std.Usize) (size : a.va
     have : s.val.length = b.val - a.val := len
     omega))
   subst same
-  refine ⟨s,back,_,cut,copy,rfl,by rw [put]; simp,fun i lt => ?_⟩
+  refine ⟨s,back,_,cut,copy,rfl,by rw [put]; simp,fun i out => ?_⟩
   rw [put,Slice.setSlice!_val]
+  rcases out with lt | past
+  swap
+  · exact past_set _ _ (by change a.val+c.val.length ≤ i; omega)
   simp only [List.setSlice!]
   rw [List.append_assoc,List.getElem?_append_left (by simp; omega),List.getElem?_take_of_lt lt]
 
@@ -30,7 +42,7 @@ def Before (stub : Option (Slice Std.U8)) (gnu : Bool) (pe : Nat) : Prop :=
   | some s => s.val.length ≤ pe
 
 theorem dos_run (file : Slice Std.U8) (stub : Option (Slice Std.U8)) (gnu : Bool) (pe : Std.Usize) (is : Before stub gnu pe.val) (room : pe.val ≤ file.val.length) :
-    ∃ r, write_dos file stub gnu pe = ok r ∧ r.val.length = file.val.length := by
+    ∃ r, write_dos file stub gnu pe = ok r ∧ r.val.length = file.val.length ∧ ∀ i, pe.val ≤ i → r.val[i]? = file.val[i]? := by
   have top : file.val.length ≤ Std.Usize.max := file.property
   cases stub with
   | some s =>
@@ -40,12 +52,14 @@ theorem dos_run (file : Slice Std.U8) (stub : Option (Slice Std.U8)) (gnu : Bool
     obtain ⟨c,copy,same⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 a s (by rw [len]; rfl))
     subst same
     have l1 : (back c).val.length = file.val.length := by rw [put]; simp
-    obtain ⟨⟨b,back'⟩,cut',_,_,put'⟩ := Straight.result (core.slice.index.SliceIndexRangeUsizeSlice.index_mut.step_spec ⟨Slice.len c,pe⟩ (back c)
+    obtain ⟨⟨b,back'⟩,cut',_,bl,put'⟩ := Straight.result (core.slice.index.SliceIndexRangeUsizeSlice.index_mut.step_spec ⟨Slice.len c,pe⟩ (back c)
       (by change c.val.length ≤ pe.val; omega) (by change pe.val ≤ (back c).val.length; omega))
-    obtain ⟨z,fill,_⟩ := Straight.result (core.slice.Slice.fill.spec core.clone.CloneU8 b 0#u8 (by simp))
+    obtain ⟨z,fill,zl⟩ := Straight.result (core.slice.Slice.fill.spec core.clone.CloneU8 b 0#u8 (by simp))
     have cut0 : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) file { «end» := Slice.len c } = ok (a,back) := cut
     have cut1 : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) (back c) { start := Slice.len c, «end» := pe } = ok (b,back') := cut'
-    exact ⟨back' z,by simp only [write_dos,cut0,copy,cut1,fill,bind_ok,bind_tc_ok,uncurry],by rw [put']; simpa using l1⟩
+    exact ⟨back' z,by simp only [write_dos,cut0,copy,cut1,fill,bind_ok,bind_tc_ok,uncurry],by rw [put']; simpa using l1,fun i past => by
+      have zl : z.val.length = pe.val-c.val.length := zl.1.trans bl
+      rw [put',Slice.setSlice!_val,past_set _ _ (by change c.val.length+z.val.length ≤ i; omega),put,past_set _ _ (by omega)]⟩
   | none =>
     change pe.val = if gnu then 128 else 120 at is
     have wide : 120 ≤ pe.val := by rw [is]; split <;> omega
@@ -58,7 +72,12 @@ theorem dos_run (file : Slice Std.U8) (stub : Option (Slice Std.U8)) (gnu : Bool
     have pick : (if gnu then ok (Array.to_slice DOS_STUB) else ok (Array.to_slice LLD_DOS_STUB) : Result (Slice Std.U8)) = ok stub := by simp only [stub]; cases gnu <;> rfl
     obtain ⟨all,add,wadd,av⟩ := Straight.plusSize 64#usize (Slice.len stub) (by simp only [UScalar.ofNatCore_val_eq]; change 64 + stub.val.length ≤ _; rw [size]; split <;> scalar_tac)
     have av : all.val = pe.val := by rw [av]; change 64 + stub.val.length = _; rw [size,is]; split <;> rfl
-    obtain ⟨g3,p3,l3⟩ : ∃ g3, (if gnu then do
+    have b2 : ∀ i, pe.val ≤ i → (back 90#u8).val[i]? = file.val[i]? := fun i past => by
+      rw [put,Slice.set_val_eq,List.getElem?_set_ne (by simp only [UScalar.ofNatCore_val_eq]; omega)]
+      exact s1.rest i fun f m => by obtain rfl := List.mem_singleton.mp m; exact .inr (by dsimp only; omega)
+    have later : ∀ {x y : Slice Std.U8} {o n v : Nat}, Adds 0 [(o,n,v)] x y → o+n ≤ 120 → ∀ i, pe.val ≤ i → y.val[i]? = x.val[i]? := fun h le i past =>
+      h.rest i fun f m => by obtain rfl := List.mem_singleton.mp m; exact .inr (by dsimp only; omega)
+    obtain ⟨g3,p3,l3,b3⟩ : ∃ g3, (if gnu then do
           let file4 ← put16 (back 90#u8) 2#usize 144#u16
           let file5 ← put16 file4 4#usize 3#u16
           let file6 ← put16 file5 12#usize 65535#u16
@@ -67,7 +86,7 @@ theorem dos_run (file : Slice Std.U8) (stub : Option (Slice Std.U8)) (gnu : Bool
           let i1 ← all % 512#usize
           let file4 ← put16 (back 90#u8) 2#usize (UScalar.cast .U16 i1)
           let i3 ← core.num.Usize.div_ceil all 512#usize
-          put16 file4 4#usize (UScalar.cast .U16 i3)) = ok g3 ∧ g3.val.length = file.val.length := by
+          put16 file4 4#usize (UScalar.cast .U16 i3)) = ok g3 ∧ g3.val.length = file.val.length ∧ ∀ i, pe.val ≤ i → g3.val[i]? = file.val[i]? := by
       cases gnu with
       | true =>
         obtain ⟨g4,p4,s4⟩ := put16_at (back 90#u8) 2#usize 144#u16 0 2 (by simp) (by simp only [UScalar.ofNatCore_val_eq]; omega)
@@ -78,7 +97,8 @@ theorem dos_run (file : Slice Std.U8) (stub : Option (Slice Std.U8)) (gnu : Bool
         have l6 := s6.length
         obtain ⟨g7,p7,s7⟩ := put16_at g6 16#usize 184#u16 0 16 (by simp) (by simp only [UScalar.ofNatCore_val_eq]; omega)
         have l7 := s7.length
-        exact ⟨g7,by simp only [ite_true,p4,p5,p6,p7,bind_ok,bind_tc_ok],by omega⟩
+        exact ⟨g7,by simp only [ite_true,p4,p5,p6,p7,bind_ok,bind_tc_ok],by omega,fun i past => by
+          rw [later s7 (by omega) i past,later s6 (by omega) i past,later s5 (by omega) i past,later s4 (by omega) i past,b2 i past]⟩
       | false =>
         obtain ⟨i1,rem,_⟩ := Straight.result (UScalar.rem_spec all (y := 512#usize) (by simp))
         obtain ⟨i3,div,_⟩ := Straight.result (UScalar.div_ceil.spec all 512#usize (by simp))
@@ -86,13 +106,14 @@ theorem dos_run (file : Slice Std.U8) (stub : Option (Slice Std.U8)) (gnu : Bool
         have l4 := s4.length
         obtain ⟨g5,p5,s5⟩ := put16_at g4 4#usize (UScalar.cast .U16 i3) 0 4 (by simp) (by simp only [UScalar.ofNatCore_val_eq]; omega)
         have l5 := s5.length
-        exact ⟨g5,by simp only [Bool.false_eq_true,ite_false,rem,div,core.num.Usize.div_ceil,p4,p5,bind_ok,bind_tc_ok],by omega⟩
+        exact ⟨g5,by simp only [Bool.false_eq_true,ite_false,rem,div,core.num.Usize.div_ceil,p4,p5,bind_ok,bind_tc_ok],by omega,fun i past => by
+          rw [later s5 (by omega) i past,later s4 (by omega) i past,b2 i past]⟩
     obtain ⟨g8,p8,s8⟩ := put16_at g3 8#usize 4#u16 0 8 (by simp) (by simp only [UScalar.ofNatCore_val_eq]; omega)
     have l8 := s8.length
     obtain ⟨g9,p9,s9⟩ := put16_at g8 24#usize 64#u16 0 24 (by simp) (by simp only [UScalar.ofNatCore_val_eq]; omega)
     have l9 := s9.length
-    obtain ⟨s2,back2,r,cut,copy,put2,len,_⟩ := copied g9 stub 64#usize all (by simp only [UScalar.ofNatCore_val_eq]; rw [av,is,size]; split <;> rfl) (by omega)
-    refine ⟨r,?_,by omega⟩
+    obtain ⟨s2,back2,r,cut,copy,put2,len,keeps⟩ := copied g9 stub 64#usize all (by simp only [UScalar.ofNatCore_val_eq]; rw [av,is,size]; split <;> rfl) (by omega)
+    refine ⟨r,?_,by omega,fun i past => by rw [keeps i (.inr (by omega)),later s9 (by omega) i past,later s8 (by omega) i past,b3 i past]⟩
     simp only [write_dos,p1,p2,pick,lift,bind_ok,bind_tc_ok,uncurry,add,wadd,p3,p8,p9,cut,copy,put2]
 
 /-- What the header says of a section's memory is what the plan says. These bits are above those for its contents and alignment. -/
@@ -181,7 +202,7 @@ private theorem one (outsecs : Slice bald_pe_write_plan.OutSec) (e : EncodedSect
   · simp only [write_sections_loop.body,step,bald_pe_write_types.OutputSectionId.index,lift,bind_ok,bind_tc_ok,uncurry,get,flags,q1,q2,q3,q4,cut,copy,put,a1,w1,a2,w2,a3,w3,a4,w4,a5,w5,a6,w6,a7,w7,a8,w8,a9,w9,a10,w10,p1,p2,p3,p4,p5,p6,p7,p8,p9]
   · have keep : ∀ {off n v} {x y : Slice Std.U8}, Adds sh.val [(off,n,v)] x y → y.val[j]? = x.val[j]? := fun a => a.rest j (by
       intro f m; obtain rfl := List.mem_singleton.mp m; dsimp only; omega)
-    rw [keep s9,keep s8,keep s7,keep s6,keep s5,keep s4,keep s3,keep s2,keep s1,before j low]
+    rw [keep s9,keep s8,keep s7,keep s6,keep s5,keep s4,keep s3,keep s2,keep s1,before j (.inl low)]
   · rw [isos,List.getElem?_eq_getElem known]; simp [number]
   · rw [s9.has _ (List.mem_singleton_self _)]; exact same
 

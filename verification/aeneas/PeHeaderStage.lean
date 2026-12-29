@@ -56,7 +56,7 @@ private theorem num_step (l : List Std.U8) (p n : Nat) : num l p (n+1) = ((l[p]?
     simp [this,Stub.unsigned]
 
 /-- A number in the finished file is that in the header, if its bytes are. -/
-private theorem same (b : ByteArray) (l : List Std.U8) (n : Nat) : ∀ p, (∀ i, p ≤ i → i < p+n → Relr.Elf.bytes b i = ((l[i]?).map (·.val)).getD 0) →
+theorem same (b : ByteArray) (l : List Std.U8) (n : Nat) : ∀ p, (∀ i, p ≤ i → i < p+n → Relr.Elf.bytes b i = ((l[i]?).map (·.val)).getD 0) →
     Relr.Elf.number b p n = num l p n := by
   induction n with
   | zero => intro p _; simp [num,Stub.unsigned,Relr.Elf.number,Relr.Store.read,Relr.value]
