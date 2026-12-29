@@ -771,9 +771,6 @@ impl<'tcx> Tr<'tcx> {
         if def.is_union() {
             return no(tcx.def_span(def.did()), "a union");
         }
-        if def.destructor(tcx).is_some() {
-            return no(tcx.def_span(def.did()), "a `Drop` implementation");
-        }
         let mut name = self.base[&def.did()].clone();
         let mut suffix = String::new();
         for arg in args.iter() {
@@ -1004,7 +1001,8 @@ impl<'tcx> Tr<'tcx> {
                             .filter(|t| !self.adt_is(*t, "Global"))
                             .all(|t| self.structural_(t, tr, two, around))
                     }
-                    "std::marker::PhantomData" | "std::num::ParseIntError" | "std::time::SystemTime" => true,
+                    "std::marker::PhantomData" | "std::num::ParseIntError" => true,
+                    "std::time::SystemTime" | "std::time::Duration" | "std::time::Instant" => true,
                     _ => false,
                 }
             }
@@ -1227,6 +1225,9 @@ impl<'tcx> Tr<'tcx> {
             }
             _ => {}
         }
+        if let Some(text) = self.constant_time(value, span)? {
+            return Ok(text);
+        }
         let parts: Vec<ty::Value<'tcx>> = value.to_branch().iter().map(|c| c.to_value()).collect();
         Ok(match t.kind() {
             ty::Array(..) | ty::Slice(_) => {
@@ -1421,6 +1422,18 @@ impl<'tcx> Tr<'tcx> {
         let texts =
             t.peel_refs().walk().any(|a| a.as_type().is_some_and(|t| t.is_ref())) || self.holds_view(t.peel_refs());
         let made = if texts {
+            // One with lists in the items of a list can't leave the function that stands for it.
+            let lists = |t: Ty<'tcx>| {
+                let ty::Adt(def, args) = t.kind() else { return false };
+                def.is_struct()
+                    && def.all_fields().any(|f| {
+                        let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                        of.is_ref() && matches!(of.peel_refs().kind(), ty::Slice(item) if item.is_ref())
+                    })
+            };
+            if t.builtin_index().is_some_and(lists) {
+                return no(span, "a constant list of structs with lists of references");
+            }
             // Blood has no constant with texts inside.
             let name = self.unique(format!("{}_const", safe(&name.to_lowercase())));
             self.constants.insert(name.clone(), format!("\nfn {name}() -> {shown} {{\n{}\n}}\n", unsuffixed(&text)));
@@ -1499,10 +1512,11 @@ impl<'tcx> Tr<'tcx> {
             format!("// Runs one test or benchmark by name.\nnamespace {}\n\npub fn main() -> u8 {{\n", self.package);
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
+        let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
         let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{tasks}{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

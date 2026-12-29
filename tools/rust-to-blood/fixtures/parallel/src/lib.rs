@@ -165,6 +165,39 @@ pub fn cell_in_pool(lengths: &Lengths) -> usize {
     pool.install(|| lengths.known.get_or_init(|| vec![7; 3]).len())
 }
 
+pub struct Counted<'a>(&'a AtomicUsize, u32);
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub fn dropped_in_tasks(xs: &[u32]) -> (Vec<u32>, usize) {
+    let dropped = AtomicUsize::new(0);
+    let doubled = xs
+        .par_iter()
+        .map(|x| {
+            let counted = Counted(&dropped, *x);
+            if counted.1 == 0 {
+                return 100;
+            }
+            counted.1 * 2
+        })
+        .collect();
+    (doubled, dropped.load(Ordering::Relaxed))
+}
+
+pub fn dropped_in_pool(xs: &[u32]) -> (u32, usize) {
+    let dropped = AtomicUsize::new(0);
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+    let sum = pool.install(|| {
+        let counted = Counted(&dropped, 7);
+        counted.1 + xs.len() as u32
+    });
+    (sum, dropped.load(Ordering::Relaxed))
+}
+
 pub fn numbers_below(text: &str) -> Result<Vec<u32>, std::num::ParseIntError> {
     Ok((0..text.parse::<u32>()?).into_par_iter().map(|x| x * 2).collect())
 }
@@ -419,6 +452,8 @@ mod tests {
         let lengths = Lengths { known: Default::default() };
         assert_eq!(one_cell(&lengths, &["a", "bcd"]), [4, 6]);
         assert_eq!(cell_in_pool(&lengths), 3);
+        assert_eq!(dropped_in_tasks(&[1, 0, 3]), (vec![2, 100, 6], 3));
+        assert_eq!(dropped_in_pool(&[1, 2]), (9, 1));
         assert_eq!(lengths.known.get().map(Vec::len), Some(3));
         assert_eq!(numbers_below("3"), Ok(vec![0, 2, 4]));
         assert!(numbers_below("x").is_err());

@@ -187,6 +187,8 @@ impl<'tcx> Tr<'tcx> {
             ty::Bool | ty::Char | ty::Int(_) | ty::Uint(_) | ty::Float(_) | ty::Str | ty::Never => true,
             ty::Ref(_, t, ty::Mutability::Not) | ty::Array(t, _) | ty::Slice(t) => self.shareable(*t, seen),
             ty::Tuple(ts) => ts.iter().all(|t| self.shareable(t, seen)),
+            // It must be dropped once, by its owner.
+            ty::Adt(def, _) if def.destructor(self.tcx).is_some() && def.did().is_local() => false,
             ty::Adt(def, args) if def.did().is_local() => def.all_fields().all(|f| {
                 let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 self.shareable(field, seen)
@@ -740,7 +742,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         self.holders = holders;
         self.ahead = ahead;
-        let left = !self.refills.is_empty();
+        let left = self.refills.iter().any(|r| !r.1.is_empty());
         self.loops = loops;
         self.refills = refills;
         if left { no(span, "a reference to a value that is put back after a task") } else { done }
@@ -750,6 +752,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn apply_whole(&mut self, clo: &Clo<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let text = self.apply(clo, Vec::new(), span)?;
         let last = self.out.last().and_then(|l| l.lines().last()).unwrap_or("");
+        // What was moved for good has nothing to put back.
+        self.refills.retain(|r| !r.1.is_empty());
         let lent = self.tr.refers(t) && self.refills.iter().any(|r| crate::once::is_hold(&r.1));
         if self.refills.is_empty() || lent || ["return", "break", "continue"].iter().any(|k| last.starts_with(k)) {
             return Ok(text);
