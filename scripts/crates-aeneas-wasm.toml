@@ -270,12 +270,12 @@ fun s f => if s.val.length < 2 then ok s else do
 
 # The number of each function.
 [wasm-memory-types]
-roots = ["crate::_::number", "crate::_::prioritize", "crate::_::new"]
-include = []
+roots = ["crate::_::number", "crate::_::prioritize", "crate::_::new", "crate::_::of"]
+include = ["bald_wasm_options::LinkerSymbol"]
 labels = true
 parallel = true
 cases = "WasmFunctionCases"
-modules = { WasmCut = [], OverflowMode = [], Straight = [], PartialLoop = [], KeyedSort = [], WasmFunctionSpace = [], WasmFunctionIds = ["renumber_ok", "prioritize_ok", "number_ok", "new_ok", "layout_ok"] }
+modules = { WasmCut = [], OverflowMode = [], Straight = [], PartialLoop = [], KeyedSort = [], WasmFunctionSpace = [], WasmFunctionIds = ["renumber_ok", "prioritize_ok", "number_ok", "new_ok", "layout_ok"], WasmNamedEdges = ["edges_ok"] }
 
 [wasm-memory-types.models]
 # The key function is not called for a single item.
@@ -381,12 +381,12 @@ fun lengths f => do
 
 # Addresses of data segments and of merged strings.
 [wasm-memory-layout]
-roots = ["crate::place::segments"]
+roots = ["crate::place::segments", "crate::Stack::place", "crate::_::heap_base"]
 include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::ChunkMeta", "bald_layout_sequence::place", "bald_wasm_select::select::align", "bald_wasm_select::select::checked_align", "bald_arithmetic::_", "bald_wasm_strings::strings::_::place", "bald_wasm_strings::strings::_::pool", "bald_wasm_strings::strings::_::get", "bald_wasm_strings::strings::Strings", "bald_wasm_strings::strings::Pool", "bald_wasm_strings::strings::Pieces", "bald_wasm_strings::strings::PieceIndex", "bald_wasm_strings::strings::Placement"]
 labels = true
 arbitrary = true
 cases = "WasmPlaceCases"
-modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceLaid = ["laid"] }
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceLaid = ["laid"], WasmEdges = ["stack_ok", "heap_ok"] }
 [wasm-memory-layout.models]
 "anyhow.error.Error.msg" = "fun _ => ok ()"
 "U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun n => ok (.Ok (UScalar.cast .U64 n))"

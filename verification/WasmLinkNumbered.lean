@@ -175,6 +175,32 @@ theorem Listed.distinct {im : Image} {s : Space} (h : Listed im s) {t u : Thing}
   obtain ⟨first, things, h⟩ := h
   exact Option.some.inj ((h t n st ht).2.symm.trans (h u n su hu).2)
 
+/-- What the linker's own names stand for, by the edges of memory. The last two names are about some of the data only. -/
+structure Named (l : Link) (im : Image) (low high : Nat) : Prop where
+  heap : ∀ n, im.at (.made "__heap_base") = some n → high ≤ n ∧ ∀ top, im.stackTop = some top → top ≤ n
+  data : ∀ n, im.at (.made "__data_end") = some n → high ≤ n
+  start : ∀ n, im.at (.made "__global_base") = some n → n ≤ low
+  top : ∀ n, im.at (.made "__stack_high") = some n → im.stackTop = some n
+  bottom : ∀ n, im.at (.made "__stack_low") = some n → im.stackTop = some (n+l.options.stackSize)
+  table : ∀ n, im.at (.made "__indirect_function_table") = some n → n = im.table
+  first : ∀ n, im.at (.made "__rodata_start") = some n → ∀ t a s, im.at t = some a → l.readOnly t = true → l.span? t a = some s → n ≤ s.start
+  last : ∀ n, im.at (.made "__rodata_end") = some n → ∀ t a s, im.at t = some a → l.readOnly t = true → l.span? t a = some s → s.start+s.size ≤ n
+
+/-- **`Numbers.marks`.** -/
+theorem Laid.marks {l : Link} {im : Image} {low high : Nat} {blocks : List Block} {home : Nat → Nat → Option Nat} (h : Laid l im low high blocks home)
+    (named : Named l im low high) (name : String) (n : Nat) (at_ : im.at (.made name) = some n) : l.Marks im n name := by
+  have ends : high ≤ n → ∀ t a s, im.at t = some a → l.span? t a = some s → s.start+s.size ≤ n :=
+    fun le _ _ _ ht hs => Nat.le_trans (h.within ht hs).2 le
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rintro rfl
+  · exact ⟨ends (named.heap n at_).1, (named.heap n at_).2⟩
+  · exact ends (named.data n at_)
+  · exact fun _ _ _ ht hs => Nat.le_trans (named.start n at_) (h.within ht hs).1
+  · exact named.first n at_
+  · exact named.last n at_
+  · exact named.top n at_
+  · exact named.bottom n at_
+  · exact named.table n at_
+
 /-- **`Numbers`** from what layout says of each table of numbers. -/
 theorem numbers_of {l : Link} {k : Kept} {im : Image} {low high : Nat} {blocks : List Block} {home : Nat → Nat → Option Nat}
     (all : ∀ t, k.things t ↔ (im.at t).isSome = true) (live : im.live = k.live)
@@ -183,7 +209,7 @@ theorem numbers_of {l : Link} {k : Kept} {im : Image} {low high : Nat} {blocks :
     (table : ∀ o ∈ l.files, o.symbols.all (·.kind != .table) = true → im.table = 0)
     (aligned : ∀ f s n info bytes fixups, im.at (.data f s 0) = some n → l.segment? f s = some (info, bytes, fixups) → n%2^info.align = 0)
     (address : l.options.movable = false → ∀ t n, im.at t = some n → (match t with | .data .. | .slot _ => True | _ => False) → 0 < n)
-    (marks : ∀ name n, im.at (.made name) = some n → l.Marks im n name) : Numbers l k im where
+    (named : Named l im low high) : Numbers l k im where
   all
   live
   distinct := fun _ _ _ s ht hu st su => (listed s).distinct ht hu st su
@@ -192,8 +218,9 @@ theorem numbers_of {l : Link} {k : Kept} {im : Image} {low high : Nat} {blocks :
   table
   aligned
   address
-  marks
+  marks := laid.marks named
 
+#print axioms Laid.marks
 #print axioms numbers_of
 
 end WasmLink.Meaning

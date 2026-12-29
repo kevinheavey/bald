@@ -35,21 +35,17 @@ pub fn assign<'ctx, 'a>(laid_out: LaidOut<'ctx, 'a>) -> Result<Memory<'ctx, 'a>>
     let tls_id = init_tls.then_some(tls_start);
     let ctors_id = if reserved_ctors { resolved.imports.len() as u32 } else { tls_start + u32::from(init_tls) };
     use bald_wasm_options::LinkerSymbol as L;
-    let linker_value = |name: &str| match L::of(name)? {
-        L::HeapBase => Some(heap_base & resolved.address_limit),
-        L::HeapEnd => {
-            Some(memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()) & resolved.address_limit)
-        }
-        L::DataEnd => {
-            let end = bald_wasm_room::published_data_end(memory.data_end, heap_base, opts.reserves_memory_room());
-            Some(end & resolved.address_limit)
-        }
-        L::GlobalBase | L::DsoHandle => Some(data_start),
-        L::StackLow => Some(stack_bottom),
-        L::StackHigh => Some(memory.stack_top),
-        L::FirstPageEnd => Some(memory.memory_type.page().bytes()),
-        L::RodataStart | L::RodataEnd => None,
+    let edges = bald_wasm_memory_types::Edges {
+        data_start,
+        data_end: bald_wasm_room::published_data_end(memory.data_end, heap_base, opts.reserves_memory_room()),
+        stack_bottom,
+        stack_top: memory.stack_top,
+        heap_base,
+        heap_end: memory.memory_type.initial().wrapping_mul(memory.memory_type.page().bytes()),
+        first_page_end: memory.memory_type.page().bytes(),
+        address_limit: resolved.address_limit,
     };
+    let linker_value = |name: &str| edges.of(L::of(name)?);
     // The first and last address of each bounded section's live data, and of
     // the .rodata segments under an empty name.
     let bounds = std::cell::LazyCell::new(|| {

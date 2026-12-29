@@ -3636,12 +3636,18 @@ tags](wasm-link-claim.md#table-entries-and-the-modules-own-globals-and-tags).
 **Next:**
 
 1. What `segments_ok` still assumes: merged strings start inside their pool (`Strings::merge`), and the list has existing segments, each once.
-2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. Then where the stack is, and
-   `bald_wasm_memory_values::assign`, with the names that the linker defines.
+   `bald_string_tail::lay_out`, below `merge`, translates, but `SharedInit::write` hides the offsets that it writes. No order of the names matters for where
+   each is: a name either has bytes of its own, or ends the one before it.
+2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. [Where the stack and the heap
+   are](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places) is proved, and `marks` follows from it but for `__rodata_start` and `__rodata_end`.
 3. The other index spaces: tables (`Tables::layout`), a loader's globals that the module has itself (`got` in `prepare`), and which functions get a table entry.
    The functions around them are too long to translate, so give each kind of number a function of its own. If each number is a place in a list,
    `Listed.distinct` gives `Numbers.distinct`.
 4. For functions: how the numbers get to the symbols of objects, and the wrappers of commands.
+
+5. What stage `Data` asks of the numbers, from `Laid`: `Known` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) (addresses are the claim's, aligned, inside
+   memory and not zero). Segments with one address come in order, the empty one first. Then `Owed` in
+   [WasmLinkFieldsBald](../verification/WasmLinkFieldsBald.lean): what the patcher's tables mean, which `Assigned.Fits` could say.
 
 **Done when** the stage is proved about Bald, given the kept things.
 

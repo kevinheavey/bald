@@ -48,4 +48,12 @@ def NumberMoved := plain
 def NumberNew := first
 def NumberPlace := first
 
+/-- The names in the order of the Rust's list. -/
+def named : Option (List (Option Nat)) := do
+  let e : Edges := ⟨1024#u64, 2000#u64, 2000#u64, 3000#u64, 3008#u64, 65536#u64, 65536#u64, 65535#u64⟩
+  [.HeapBase, .HeapEnd, .DataEnd, .GlobalBase, .StackLow, .StackHigh, .DsoHandle, .FirstPageEnd, .RodataStart].mapM fun n => do
+    return (← get (Edges.of e n)).map (·.val)
+def EdgeName := named
+def EdgeWrap := named
+
 end WasmFunctionCases

@@ -80,4 +80,15 @@ def PlacePool := addresses
 def PlaceEnd := addresses
 def PlaceGap := addresses
 
+/-- Where the stack of 48 bytes is behind 1042 bytes of data, and the heap behind both and some room. -/
+def edges : Option (Nat × Nat × Nat) :=
+  match get (Stack.place 1042#u64 48#u64 false false) with
+  | some (.Ok s) => match get (Stack.heap_base (T0 := Unit) ⟨fun _ _ => ok true⟩ s 1110#u64 false () 5000#u64) with
+    | some (.Ok n) => some (s.bottom.val, s.top.val, n.val)
+    | _ => none
+  | _ => none
+def EdgeStack := edges
+def EdgeHeap := edges
+def EdgeRoom := edges
+
 end WasmPlaceCases

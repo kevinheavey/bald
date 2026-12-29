@@ -389,6 +389,15 @@ boundaries span the list, and the segments between two boundaries have one name 
 
 Given, but not proved yet: every segment in the list exists and has an alignment below 2^64, and strings start inside their pool. Links with a saved plan (`replan`) are left out.
 
+### The stack, the heap and the names of these places
+
+[WasmEdges](../verification/aeneas/WasmEdges.lean) says that the stack is at the start of memory or behind the data (`stack_ok`), and that the heap starts behind the stack,
+the data and the room that is kept for more data (`heap_ok`). [WasmNamedEdges](../verification/aeneas/WasmNamedEdges.lean) says which address each of the linker's own names
+stands for (`edges_ok`). If memory is full to its last address, then the heap starts at 0, and `edges_ok` doesn't cover that.
+
+`Laid.marks` in [WasmLinkNumbered](../verification/WasmLinkNumbered.lean) derives `marks` of `Numbers` from this, without Rust. Left are `__rodata_start` and
+`__rodata_end`, which depend on the data.
+
 ## What is assumed
 
 - [What the meaning of a link assumes](wasm-link-meaning.md#what-is-assumed), such as which archive members wasm-ld loads. Tests compare that.
