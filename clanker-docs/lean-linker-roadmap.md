@@ -3719,7 +3719,7 @@ every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) to
 order (`fields_moves`).
 
 1. What the loop's caller does for one relocation, `Fields` in `bald-pe-image-relocations`. [Stream 146](#stream-146-pe-contents) proves it together with the contents of the field.
-2. The writers of imports, jumps and local pointers add only their own places.
+2. `relocations::apply` goes through exactly the sections that are in the file, and the writers of i386 jumps and local pointers add only their own places. For DLLs that are loaded late that is proved.
 3. `reserve` in `bald_pe_pseudo_reloc` lists each use of a DLL's data once. Its rows are proved to reach the startup code (`corrections_written`, `corrections_read`), so `Corrected` is left with that.
 
 **The other stages.** Each needs only its own statement in [PeLinkStages](../verification/PeLinkStages.lean). They meet in the records of [PeLinkBald](../verification/PeLinkBald.lean): `Selected` for

@@ -219,7 +219,9 @@ Still to prove. The first two are about the caller, `Fields` in [relocations.rs]
 
 - `find` gives the step of the relocation's symbol and type. The table that keeps steps is [proved](../verification/aeneas/StepCache.lean), the step itself needs `resolve_target`.
 - `apply` hands over to `bald_pe_reloc_field::apply`, whose base relocation is [proved](../verification/aeneas/PeRelocApply.lean) (`movement`), unless the name is unresolved or discarded.
-- The writers of slots, jumps and pointers add only their own places.
+- The writers of slots, jumps and pointers add only their own places. For DLLs that are loaded late [that is proved](../verification/aeneas/DelayLists.lean) (`moved_adds`). For i386 jumps and
+  local pointers it is not.
+- `apply` in relocations.rs goes through exactly the sections that are in the file, at their addresses, and joins their lists.
 
 A patched Bald printed its list on 2026-12-29. `Collected`, `Covered` and `Lone` held for all programs of the corpus and 381 random links, and the loader found the same places.
 
