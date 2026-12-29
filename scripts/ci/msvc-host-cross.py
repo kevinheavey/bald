@@ -11,7 +11,7 @@ from msvc_profile_tools import environments
 
 def check(bald, tools, arch, env, work, helper=None):
     env = dict(env, PATH=str(tools) + ";" + env["PATH"], BALD_CACHE=str(work / "cache"))
-    env.pop("BALD_C2_DLL", None)
+    env["BALD_C2_DLL"] = str(tools / "c2.dll")
     env["LIB"] = ";".join(str(p.with_name(arch) if p.name.lower() == "arm64" else p)
                           for p in map(Path, env["LIB"].split(";")) if p.name)
 
@@ -39,6 +39,21 @@ def check(bald, tools, arch, env, work, helper=None):
         shutil.copyfile(image, copy)
         run(copy, expected=42)
 
+    if crt and (tools / "pgomgr.exe").is_file():
+        runtime = tools.parents[2] / "bin" / ("Hostx86" if arch == "x86" else "Hostx64") / arch / "pgort140.dll"
+        print("Target runtime", runtime, flush=True)
+        if runtime.is_file():
+            shutil.copy(runtime, work)
+        run(*driver, "/ltcg", "/genprofile")
+        execute()
+        if not list(work.glob("*.pgc")):
+            raise RuntimeError("missing cross-target counts")
+        for _ in range(2):
+            log = run(*driver, "/ltcg", "/useprofile")
+            execute()
+        if b"pe-c2-replay:" not in log:
+            raise RuntimeError(f"expected cross-target PGO reuse: {log!r}")
+        print("Verified cross-target PGO", arch, flush=True)
     if helper:
         log = run(*driver, "--msvc-c2=" + str(helper), "/ltcg")
         if b"pe-c2-helper:" not in log:
@@ -70,6 +85,13 @@ def main():
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
             check(bald, tools, tools.name.lower(), os.environ.copy(), Path(directory), args.validate.resolve())
         return
+    import runpy
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
+        tools = Path(directory) / "bin/Hostarm64/x64"
+        runpy.run_path("scripts/ci/msvc-ltcg-tools.py")["stage"](tools, "arm64-x64-14.43")
+        env = dict(os.environ, VCTOOLSINSTALLDIR=str(tools.parent.parent.parent))
+        check(bald, tools, "x64", env, Path(directory))
+        print("Verified archived Hostarm64 x64", flush=True)
     tested = set()
     for root, host, native, env in environments():
         if host != "arm64" or not root.name.startswith(("14.44.", "14.52.")):

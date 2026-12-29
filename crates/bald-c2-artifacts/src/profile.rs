@@ -44,3 +44,55 @@ fn streams(file: &mut File) -> Option<[u8; 16]> {
     }
     Some(hash.finish_128().to_le_bytes())
 }
+
+use bald_file_ranges::Ranges;
+use bald_msvc_profile::history::{History, Run};
+use std::collections::HashSet;
+
+/// Still inspect every PGC header. Only the already decoded PGD history
+/// can be reused, with the same file identity and write guard as the PGD.
+pub fn history(
+    file: &FileRanges,
+    reader: &Reader<'_, FileRanges>,
+    base: Option<&Path>,
+    database: &Path,
+) -> Option<HashSet<Run>> {
+    let ranges = reader.stream_runs(12)?;
+    let cache = base.and_then(|base| {
+        if ranges.iter().map(|(_, len)| len).sum::<usize>() < 65536 {
+            return None;
+        }
+        let key = super::stamp(file.file(), "c2runs")?;
+        Some(super::Artifact { path: base.with_added_extension("c2runs"), key, magic: b"BC2RUN01" })
+    });
+    if let Some(entry) = &cache
+        && let Some(data) = entry.read()
+        && data.len().is_multiple_of(24)
+        && super::stamp(file.file(), "c2runs") == Some(entry.key)
+    {
+        return data
+            .as_chunks::<24>()
+            .0
+            .iter()
+            .map(|v| Some((v[..8].try_into().ok()?, v[8..].try_into().ok()?)))
+            .collect();
+    }
+    let mut history = History::default();
+    for (offset, len) in ranges {
+        for start in (0..len).step_by(64 * 1024) {
+            history.feed(&file.range(offset + start, (len - start).min(64 * 1024))?)?;
+        }
+    }
+    let runs = history.finish()?;
+    if let Some(entry) = cache
+        && super::stamp(file.file(), "c2runs") == Some(entry.key)
+    {
+        let mut data = Vec::with_capacity(runs.len() * 24);
+        for (stamp, id) in &runs {
+            data.extend_from_slice(stamp);
+            data.extend_from_slice(id);
+        }
+        entry.save(database, &data);
+    }
+    Some(runs)
+}

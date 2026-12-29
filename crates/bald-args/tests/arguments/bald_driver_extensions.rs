@@ -205,6 +205,11 @@ fn msvc_ltcg_modes_do_not_silently_substitute_ordinary_codegen() {
 fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     let tool = std::env::current_dir().unwrap().join("link.exe");
     for mode in ["/LTCG", "/ltcg:incremental"] {
+        let modern = format!("--msvc-c2-bc26={}", tool.display());
+        let explicit = parse("lld-link", &[mode, &modern, "--cache=state"]);
+        assert!(explicit.pe.msvc_c2 && explicit.pe.msvc_bc26);
+        assert_eq!(explicit.common.cache.as_deref(), Some("state"));
+        assert!(parse("lld-link", &[&modern, mode, "--cache=0"]).pe.msvc_cache_disabled);
         let automatic = parse("lld-link", &[mode]);
         assert!(automatic.pe.msvc_c2);
         assert!(automatic.pe.msvc_ltcg.is_none());

@@ -60,7 +60,14 @@ fn run_index(mut cmd: Command) -> Result<()> {
 /// enumerates their symbols. Index all unindexed IR in one private process
 /// so unused definitions and directives never enter the actual link.
 pub fn index(dir: &Path, requests: &[u8], one_shot: bool) -> Result<Vec<u8>> {
-    let mut cmd = worker_command(one_shot, requests)?;
+    index_with(dir, requests, one_shot, None)
+}
+
+pub fn index_with(dir: &Path, requests: &[u8], one_shot: bool, helper: Option<&Path>) -> Result<Vec<u8>> {
+    let mut cmd = match helper {
+        Some(path) => Command::new(path),
+        None => worker_command(one_shot, requests)?,
+    };
     fs::write(dir.join("requests.c2"), requests)?;
     cmd.current_dir(dir);
     run_index(cmd)?;

@@ -96,6 +96,23 @@ fn link_inner<'link>(
             return Ok(false);
         }
     }
+    let proof = if pe.msvc_c2
+        && !implicit_ltcg
+        && input_context.storage().is_one_shot()
+        && input_context.host_input_paths()
+        && !input_context.verbose()
+    {
+        bald_pe_msvc_state::image::Image::new(request, &loaded)
+    } else {
+        None
+    };
+    if proof.as_ref().is_some_and(|p| p.hit(par, request)) {
+        timer.phase("pe-c2-image-replay");
+        if request.common.stats {
+            eprintln!("pe-c2-output: native_links=0 image_writes=0");
+        }
+        return Ok(false);
+    }
     let post_workers = request.worker_route.map(|route| {
         let bytes = loaded.objects.iter().fold(0u64, |total, object| total.saturating_add(object.data.len() as u64));
         finish_workers(route, bytes, pe.pdb.is_some())
@@ -114,7 +131,14 @@ fn link_inner<'link>(
             })?;
             timer.phase("pe-selection-reparse");
         }
-        bald_pe_driver_finish::finish(par, input_context, request, loaded, timer, implicit_ltcg)
+        bald_pe_driver_finish::finish(par, input_context, request, loaded, timer, implicit_ltcg)?;
+        if pe.msvc_c2 && request.common.stats {
+            eprintln!("pe-c2-output: native_links=1 image_writes=1");
+        }
+        if let Some(proof) = proof {
+            proof.record(request);
+        }
+        Ok::<(), anyhow::Error>(())
     };
     if let Some(workers) = post_workers.filter(|&workers| workers != rayon::current_num_threads()) {
         let pool = bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(workers))

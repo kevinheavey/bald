@@ -1358,6 +1358,7 @@ bald-c2-driver = { path = "crates/bald-c2-driver", version = "1.0.0" }
 bald-c2-inputs = { path = "crates/bald-c2-inputs", version = "2.0.0" }
 bald-c2-symbols = { path = "crates/bald-c2-symbols", version = "2.0.0" }
 bald-c2-toolset = { path = "crates/bald-c2-toolset", version = "2.0.0" }
+bald-pe-msvc-state = { path = "crates/bald-pe-msvc-state", version = "1.0.0" }
 bald-pe-msvc-inputs = { path = "crates/bald-pe-msvc-inputs", version = "8.0.0" }
 bald-pe-msvc-ltcg = { path = "crates/bald-pe-msvc-ltcg", version = "9.0.0" }
 bald-pe-msvc-dirs = { path = "crates/bald-pe-msvc-dirs", version = "1.1.0" }

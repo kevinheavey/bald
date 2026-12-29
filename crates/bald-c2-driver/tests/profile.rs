@@ -169,7 +169,7 @@ fn check_training_arguments_before_merging_counts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("app.pgd");
     fs::write(&path, database(640)).unwrap();
-    let check = |args: &[&str], input: &str| merge_for_link(&path, X64, Some(args), [input]);
+    let check = |args: &[&str], input: &str| merge_for_link(&path, X64, Some(args), [input], None);
     assert!(!check(&["/OPT:REF"], "old.obj").unwrap());
     bald_test_support_par::par(|par| {
         contribution(par, &path, X64, [None; 2], Some(&["/opt:ref", "/GENPROFILE"]), ["a b.obj"])
@@ -223,4 +223,72 @@ echo ok > merged
         assert!(result.status.success(), "{result:?}");
         fs::remove_file(work.join("merged")).unwrap();
     }
+}
+
+#[test]
+fn large_history_cache_reduces_reads_and_invalidates_on_clear() {
+    use bald_file_ranges::FileRanges;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("retained.pgd");
+    let base = dir.path().join("state");
+    let mut streams = vec![Vec::new(); 13];
+    for n in 1..=2048u64 {
+        let mut entry = [0; 40];
+        entry[8..16].copy_from_slice(&n.to_le_bytes());
+        entry[16..32].fill(1);
+        entry[32] = 1;
+        streams[12].extend_from_slice(&entry);
+    }
+    let save = |streams: &[Vec<u8>]| {
+        let msf = bald_test_support_par::par(|par| build_msf_with_block_size(par, streams, 512).unwrap());
+        fs::write(&path, msf).unwrap();
+    };
+    let count = || {
+        let file = FileRanges::open(&path).unwrap();
+        let reader = Reader::from_ranges(&file).unwrap();
+        bald_c2_artifacts::profile::history(&file, &reader, Some(&base), &path).map(|runs| runs.len())
+    };
+    save(&streams);
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    assert_eq!(count(), Some(2048));
+    let artifact = base.with_added_extension("c2runs");
+    if artifact.exists() {
+        assert_eq!(artifact.metadata().unwrap().len(), 40 + 2048 * 24);
+        assert_eq!(count(), Some(2048));
+        fs::OpenOptions::new().write(true).open(&artifact).unwrap().set_len(46).unwrap();
+        assert_eq!(count(), Some(2048));
+    }
+    let last = streams[12].len() - 8;
+    streams[12][last] = 0;
+    save(&streams);
+    assert_eq!(count(), Some(0));
+    streams[12][last] = 9;
+    save(&streams);
+    assert_eq!(count(), None);
+}
+
+#[test]
+fn profile_destination_cannot_alias_a_declared_input_or_output() {
+    use bald_c2_driver::profile::check_paths;
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("state.pgd");
+    let path = dir.path().join("main.obj");
+    let child = dir.path().join("child");
+    fs::create_dir(&child).unwrap();
+    assert!(check_paths(&db)(&child.join("../state.pgd")).is_err());
+    fs::write(&path, b"input").unwrap();
+    fs::hard_link(&path, &db).unwrap();
+    assert!(check_paths(&db)(&path).is_err());
+    fs::remove_file(&db).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&path, &db).unwrap();
+        assert!(check_paths(&db)(&path).is_err());
+        fs::remove_file(&db).unwrap();
+        std::os::unix::fs::symlink(&child, dir.path().join("alias")).unwrap();
+        assert!(check_paths(&child.join("out.pdb"))(&dir.path().join("alias/out.pdb")).is_err());
+    }
+    fs::write(&db, b"other").unwrap();
+    assert!(check_paths(&db)(&path).is_ok());
+    assert_eq!(fs::read(&path).unwrap(), b"input");
 }

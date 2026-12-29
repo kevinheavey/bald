@@ -29,7 +29,12 @@ impl<'a, R: Resolver> Session<'a, R> {
         let version = std::array::from_fn(|i| u16::from_le_bytes([version[2 * i], version[2 * i + 1]]));
         let inputs = bald_c2_inputs::Inputs::parse(manifest).ok()?;
         let dll = cache.compiler_path(version)?;
-        Fingerprint::start(&inputs, version, dll, manifest).replay(version, trace, self.resolver, &mut self.answers)
+        Fingerprint::start(&inputs, version, dll, manifest).with_pdb_cache(cache.pdb_cache()).replay(
+            version,
+            trace,
+            self.resolver,
+            &mut self.answers,
+        )
     }
 
     pub fn key(&self) -> Option<[u8; 16]> {

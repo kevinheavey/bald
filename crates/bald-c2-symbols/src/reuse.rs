@@ -24,7 +24,21 @@ fn compatible_header(header: &[u8; 24], version: [u16; 4]) -> bool {
         && header[12..].as_chunks::<4>().0.iter().zip(version).all(|(a, b)| *a == u32::from(b).to_le_bytes())
 }
 
-type Servers = rustc_hash::FxHashMap<std::path::PathBuf, (std::fs::File, [u8; 16])>;
+#[derive(Clone, Default)]
+pub struct PdbCache {
+    base: Option<std::path::PathBuf>,
+    reads: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+}
+impl PdbCache {
+    pub fn new(base: &Path, reads: std::sync::Arc<std::sync::atomic::AtomicU64>) -> Self {
+        Self { base: Some(base.to_owned()), reads: Some(reads) }
+    }
+}
+#[derive(Default)]
+struct Servers {
+    files: rustc_hash::FxHashMap<std::path::PathBuf, (std::fs::File, [u8; 16])>,
+    cache: PdbCache,
+}
 
 #[derive(Default)]
 pub struct Fingerprint {
@@ -48,7 +62,7 @@ fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Opt
     } else {
         path
     };
-    if let Some((_, digest)) = servers.get(path) {
+    if let Some((_, digest)) = servers.files.get(path) {
         hash.write(digest);
         return Some(());
     }
@@ -75,19 +89,34 @@ fn pin_server(servers: &mut Servers, hash: &mut XxHash3_128, data: &[u8]) -> Opt
     if !meta.is_file() || meta.len() == 0 {
         return None;
     }
-    let mut content = XxHash3_128::new();
-    content.write(&meta.len().to_le_bytes());
-    let mut block = vec![0; 256 * 1024];
-    let mut left = meta.len();
-    while left != 0 {
-        let len = left.min(block.len() as u64) as usize;
-        file.read_exact(&mut block[..len]).ok()?;
-        content.write(&block[..len]);
-        left -= len as u64;
-    }
-    let digest = content.finish_128().to_le_bytes();
+    let role = servers
+        .cache
+        .base
+        .as_ref()
+        .map(|_| format!("c2pdb.{:032x}", XxHash3_128::oneshot(path.as_os_str().as_encoded_bytes())));
+    let digest = bald_c2_artifacts::memo(
+        &mut file,
+        servers.cache.base.as_deref(),
+        role.as_deref().unwrap_or_default(),
+        |file| {
+            if let Some(counter) = &servers.cache.reads {
+                counter.fetch_add(meta.len(), std::sync::atomic::Ordering::Relaxed);
+            }
+            let mut content = XxHash3_128::new();
+            content.write(&meta.len().to_le_bytes());
+            let mut block = vec![0; 256 * 1024];
+            let mut left = meta.len();
+            while left != 0 {
+                let len = left.min(block.len() as u64) as usize;
+                file.read_exact(&mut block[..len]).ok()?;
+                content.write(&block[..len]);
+                left -= len as u64;
+            }
+            Some(content.finish_128().to_le_bytes())
+        },
+    )?;
     hash.write(&digest);
-    servers.insert(path.to_owned(), (file, digest));
+    servers.files.insert(path.to_owned(), (file, digest));
     Some(())
 }
 
@@ -100,28 +129,33 @@ fn field(hash: &mut XxHash3_128, tag: u8, bytes: &[u8]) {
 /// Keep shared compiler PDBs pinned until the indexing worker returns.
 /// Length prefixes distinguish different partitions of the same bytes.
 pub struct IndexKey {
-    pub members: Vec<[u8; 16]>,
+    pub members: Vec<Option<[u8; 16]>>,
     _guards: Servers,
 }
 
 impl IndexKey {
-    pub fn new(inputs: &[&[u8]]) -> Option<Self> {
+    pub fn new(inputs: &[&[u8]], cache: PdbCache) -> Self {
         let mut members = Vec::with_capacity(inputs.len());
-        let mut servers = rustc_hash::FxHashMap::default();
+        let mut servers = Servers { cache, ..Default::default() };
         for data in inputs {
             let mut hash = XxHash3_128::new();
             use bald_c2_inputs::producer::{TypeSource, type_source};
-            if type_source(data) != TypeSource::Embedded {
-                pin_server(&mut servers, &mut hash, data)?;
+            if type_source(data) != TypeSource::Embedded && pin_server(&mut servers, &mut hash, data).is_none() {
+                members.push(None);
+                continue;
             }
             field(&mut hash, b'I', data);
-            members.push(hash.finish_128().to_le_bytes());
+            members.push(Some(hash.finish_128().to_le_bytes()));
         }
-        Some(Self { members, _guards: servers })
+        Self { members, _guards: servers }
     }
 }
 
 impl Fingerprint {
+    pub fn with_pdb_cache(mut self, cache: PdbCache) -> Self {
+        self.servers.cache = cache;
+        self
+    }
     pub fn start(inputs: &Inputs, version: [u16; 4], dll: &Path, manifest: &[u8]) -> Self {
         // Profile use has a separate object cache. Training must always
         // generate instrumentation and write the requested database.
@@ -167,7 +201,7 @@ impl Fingerprint {
             input.get(unit.offset as usize..).and_then(|s| s.get(..unit.size as usize)).context("invalid IR range")?;
         if type_server && pin_server(&mut self.servers, hash, data).is_none() {
             self.hash = None;
-            self.servers.clear();
+            self.servers.files.clear();
             return Ok(());
         }
         if let Some(trace) = &mut self.trace {

@@ -208,6 +208,17 @@ fn copied_groups(obj: &CoffObject<'_>, db: &[u8], previous: &[u8]) -> Result<Vec
 }
 
 pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>, owners: &[u8]) -> Result<Vec<Vec<u8>>> {
+    split_with(bytes, ipdb, previous, owners, None, |_| {})
+}
+
+pub fn split_with(
+    bytes: &mut [u8],
+    ipdb: Option<&[u8]>,
+    previous: Option<&[u8]>,
+    owners: &[u8],
+    cached: Option<Vec<Vec<usize>>>,
+    record: impl FnOnce(&[Vec<usize>]),
+) -> Result<Vec<Vec<u8>>> {
     let obj = CoffObject::parse("generated.iobj", bytes).map_err(|e| e.into_anyhow())?;
     // A single type stream can still have siblings without any types.
     let mut headers = (0..obj.sections.len()).filter(|&i| scopes::header(&obj, i).is_some());
@@ -217,17 +228,33 @@ pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>, own
     let header =
         if bald_coff_archive::is_bigobj(bytes) { 56 } else { 20 + usize::from(obj.header.size_of_optional_header) };
     let mut unknown = Vec::new();
-    let units = match ipdb {
-        // The previous database may be untouched if C2 reused all code.
-        // A new data-only module can then lack an entry in that database.
-        Some(db) if db.get(10..12) == Some(&[1, 0]) => match previous {
-            Some(old) => copied_groups(&obj, db, old),
-            None => groups(&obj, db),
+    let units = if let Some(units) = cached {
+        let mut claimed = vec![false; obj.sections.len()];
+        for &section in units.iter().flatten() {
+            ensure!(
+                section < claimed.len()
+                    && !std::mem::replace(&mut claimed[section], true)
+                    && (is_types(obj.section_name_at(section)) || obj.section_name_at(section) == SYMBOLS),
+                "invalid cached CodeView section"
+            );
         }
-        .or_else(|_| scopes::full_groups(&obj, owners, &mut unknown))?,
-        Some(db) => groups(&obj, db)?,
-        None => scopes::full_groups(&obj, owners, &mut unknown)?,
+        units
+    } else {
+        match ipdb {
+            // The previous database may be untouched if C2 reused all code.
+            // A new data-only module can then lack an entry in that database.
+            Some(db) if db.get(10..12) == Some(&[1, 0]) => match previous {
+                Some(old) => copied_groups(&obj, db, old),
+                None => groups(&obj, db),
+            }
+            .or_else(|_| scopes::full_groups(&obj, owners, &mut unknown))?,
+            Some(db) => groups(&obj, db)?,
+            None => scopes::full_groups(&obj, owners, &mut unknown)?,
+        }
     };
+    if ipdb.is_some() && unknown.is_empty() {
+        record(&units);
+    }
     // Keep cross-scope references intact until the PDB writer has both
     // the embedded records and the external compiler PDBs' type maps.
     let parts = units.iter().map(|sections| debug_object(&obj, sections)).collect::<Result<Vec<_>>>()?;

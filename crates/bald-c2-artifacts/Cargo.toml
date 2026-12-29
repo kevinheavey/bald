@@ -11,6 +11,7 @@ include.workspace = true
 workspace = true
 
 [dependencies]
+bald-msvc-profile.workspace = true
 bald-default-cache.workspace = true
 bald-file-ranges.workspace = true
 bald-pdb-msf.workspace = true
