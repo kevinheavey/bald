@@ -25,11 +25,17 @@ fn end_of(lines: &[String], at: usize) -> Option<usize> {
 fn gathered(lines: &[String], name: &str) -> bool {
     lines.iter().enumerate().any(|(n, line)| {
         let line = line.trim();
-        if line.contains(".push(") && line.ends_with(&format!(".push({name})")) {
+        let added = line.contains(".insert(mut ") && line.ends_with(&format!(", {name})"));
+        if added || [format!(".push({name})"), format!(".push({name}.clone())")].iter().any(|end| line.ends_with(end)) {
             return true;
         }
-        let other = line.strip_prefix("let ").and_then(|l| l.split_once(": view "));
-        let other = other.filter(|(_, rest)| rest.ends_with(&format!(" = {name}")));
+        let other = line.strip_prefix("let ").and_then(|l| l.split_once(": "));
+        let other = other.filter(|(_, rest)| {
+            let part = rest.split_once(&format!(" = {name}")).map(|(_, part)| part);
+            // Views of texts are the other way around: those last only from a `for x in list`.
+            let kept = rest.starts_with(['v', '[']) && !rest.starts_with("view str");
+            kept && part.is_some_and(|p| p.is_empty() || p.starts_with(['.', '[']))
+        });
         other.is_some_and(|(other, _)| gathered(&lines[n + 1..], other))
     })
 }
@@ -53,9 +59,15 @@ impl<'tcx> Cx<'_, 'tcx> {
             return;
         }
         let mut lines: Vec<String> = own.iter().flat_map(|l| l.split('\n')).map(str::to_owned).collect();
-        // What the caller lends to change, with views in it.
+        // What the caller lends to change, with views in it that are not of texts alone.
+        let texts = |t: Ty<'tcx>| {
+            self.tr.adt_is(t, "Vec") && crate::models::generic_first(t).is_ref() && {
+                crate::models::generic_first(t).peel_refs().is_str()
+            }
+        };
         let lent: Vec<String> = (self.params.iter())
             .filter(|(_, t)| t.ref_mutability() == Some(Mutability::Mut) && self.tr.holds_view(t.peel_refs()))
+            .filter(|(_, t)| !texts(t.peel_refs()))
             .map(|(name, _)| name.clone())
             .collect();
         let head = |line: &str| {

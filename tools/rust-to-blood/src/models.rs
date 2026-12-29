@@ -2683,7 +2683,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return no(span, format!("{what} kept in what a function is lent"));
                     }
                 }
-                let x = self.stored(&a[1], of, span)?;
+                let list = of.is_ref() && (of.peel_refs().is_str() || of.peel_refs().is_slice());
+                // `&x.name[..]`
+                let field = a[1].split_once("[..").filter(|(field, end)| *end == format!("{field}.len()]"));
+                let field = field.map_or(a[1].as_str(), |(field, _)| field);
+                let x = if list && field.contains('.') && self.is_path(field) {
+                    // Blood takes a field for what it owns, not for a view of that.
+                    let shown = self.tr.ty(of, span)?;
+                    self.temp("part", &shown, field)
+                } else {
+                    self.stored(&a[1], of, span)?
+                };
                 let x = self.passed(&x, of);
                 return unit(self, format!("{}.push({x})", a[0]));
             }

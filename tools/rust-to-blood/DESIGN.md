@@ -110,8 +110,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `check.py` builds with `--symbols` | Rust's test programs keep their symbols, and one test reads its own file | B, C |
 | `remove` on a hash map or set that holds references is refused, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
 | A function that takes a closure says with `from` which arguments its result refers to, by Rust's lifetimes | Else Blood ties the result to whatever the function may change | R, P |
-| A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list` | P |
-| A name from a slice pattern is a copy where its place can change later | Rust copies the value when it matches | R |
+| A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list`; with texts it is the other way around | P |
+| A name from a pattern in a condition is a copy or a view of its own where its place, or a variable or index on the way there, can change later | Rust finds the place once, when it matches | R |
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
