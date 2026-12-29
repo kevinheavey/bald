@@ -48,7 +48,13 @@ pub fn lay_out(par: Option<&Par>, names: &[&[u8]], start: usize) -> (Vec<u8>, Ve
 fn map<T: Send, R: Send>(par: Option<&Par>, items: Vec<T>, f: impl Fn(T) -> R + Send + Sync) -> Vec<R> {
     match par {
         Some(par) => par.into_iter(items).map(f).collect(),
-        None => items.into_iter().map(f).collect(),
+        None => {
+            let mut all = Vec::with_capacity(items.len());
+            for item in items {
+                all.push(f(item));
+            }
+            all
+        }
     }
 }
 
@@ -121,22 +127,24 @@ fn pack(par: Option<&Par>, names: &[&[u8]], keys: &[Key], start: usize) -> (Vec<
     let mut chunks = Vec::with_capacity(keys.len().div_ceil(CHUNK));
     let mut first = 0;
     while first < keys.len() {
-        let end = keys.len().min(first + CHUNK);
+        let end = first + (keys.len() - first).min(CHUNK);
         chunks.push(first..end);
         first = end;
     }
     // A chunk may start with names that share the tail of an earlier chunk's last owner.
-    let sizes: Vec<usize> = map(par, chunks.clone(), |chunk| sorted.size(chunk));
-    let mut strings = UninitVec::<u8>::new(start + sizes.iter().sum::<usize>());
+    let sized: Vec<(Range<usize>, usize)> = map(par, chunks, |chunk| (chunk.clone(), sorted.size(chunk)));
+    let mut placed = Vec::with_capacity(sized.len());
+    let mut end = start;
+    for (chunk, size) in &sized {
+        placed.push((chunk.clone(), end));
+        end += *size;
+    }
+    let mut strings = UninitVec::<u8>::new(end);
     let (prefix, mut room) = strings.slots_mut().split_at_mut(start);
     prefix.fill(MaybeUninit::new(0));
-    let mut placed = Vec::with_capacity(chunks.len());
-    let mut rooms = Vec::with_capacity(chunks.len());
-    let mut base = start;
-    for (chunk, size) in chunks.into_iter().zip(sizes) {
-        placed.push((chunk, base));
-        rooms.push(room.split_off_mut(..size).expect("room for every name"));
-        base += size;
+    let mut rooms = Vec::with_capacity(sized.len());
+    for (_, size) in &sized {
+        rooms.push(room.split_off_mut(..*size).expect("room for every name"));
     }
     let offsets = place(par, sorted, placed, rooms);
     // SAFETY: each chunk filled its part (asserted), after the prefix.
