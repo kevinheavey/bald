@@ -97,6 +97,13 @@ theorem Filled.each {qs : List Fixup} {b d : ByteArray} (h : Filled width gives 
       rw [number_same fun i lo hi => put.others i (by omega)] at ok
       exact ⟨room,ok⟩
 
+theorem Filled.weaken {other : Fixup → Nat → Nat → Prop} {qs : List Fixup} {b d : ByteArray} (h : Filled width gives qs b d)
+    (all : ∀ q ∈ qs, ∀ old v, gives q old v → other q old v) : Filled width other qs b d := by
+  induction h with
+  | done => exact .done
+  | skip none_ _ ih => exact .skip none_ (ih fun q mem => all q (.tail _ mem))
+  | field some_ put right _ ih => exact .field some_ put (all _ (.head _) _ _ right) (ih fun q mem => all q (.tail _ mem))
+
 end
 
 /-! ## Comparing contents outside of fields -/
