@@ -481,22 +481,11 @@ impl<'link> Definitions<'link> {
     ) -> Self {
         let list = keys.finish(par, storage);
         let records = Records::new(storage, lookup.symbols().len());
-        let source = Source {
-            lookup,
-            records,
-            sections,
-            relro,
-            any,
-            exact: Once::new(),
-            filled: bald_par::RaceOnce::new(),
-            list,
-        };
-        Definitions {
-            map: MapCell::new(),
-            source: Some(Arc::new(source)),
-            edited: false,
-            confirms: bald_par::RaceOnce::new(),
-        }
+        let exact = Once::new();
+        let filled = bald_par::RaceOnce::new();
+        let source = Source { lookup, records, sections, relro, any, exact, filled, list };
+        let map = MapCell::new();
+        Definitions { map, source: Some(Arc::new(source)), edited: false, confirms: bald_par::RaceOnce::new() }
     }
 
     /// The address of the first record. The others follow in the order of the symbols.
@@ -597,6 +586,16 @@ impl<'link> Definitions<'link> {
     pub fn hashed(&self, name: &[u8]) -> Option<Option<usize>> {
         let source = self.source.as_deref().filter(|source| source.lookup.hashed())?;
         Some(source.lookup.find(name))
+    }
+
+    /// Confirm a spelling in the unversioned part of [`Self::key_slice`].
+    /// A miss is inconclusive, including for a stale GNU hash table.
+    pub fn lists_base_key(&self, name: &[u8]) -> bool {
+        let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
+        let Some(index) = source.lookup.find(name) else { return false };
+        let list = &source.list;
+        // A hash hit can name a different spelling of the same symbol.
+        list.symbols[..list.plain].binary_search(&(index as u32)).is_ok_and(|at| list.keys[at] == name)
     }
 
     /// Check for a stale GNU table on failure. Builds the eager map.
