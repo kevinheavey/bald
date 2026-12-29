@@ -6002,6 +6002,7 @@ dependencies = [
  "bald-gnu-default-order",
  "bald-input-origin",
  "bald-layout-default-names",
+ "bald-script-file-match",
  "bald-script-linker-made",
  "bald-script-sections",
  "bald-script-sort-kind",

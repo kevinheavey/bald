@@ -214,11 +214,20 @@ fn matches_name(pattern: &Pattern, name: &[u8]) -> bool {
 
 impl ScopedExclusions {
     pub fn section_matches(&self, index: usize, file: Source<'_>) -> bool {
-        self.sections
-            .iter()
-            .find(|(at, _)| *at == index)
-            .is_none_or(|(_, patterns)| !patterns.iter().any(|p| p.matches_exclusion(file)))
+        !self.of_section(index).is_some_and(|patterns| excludes(patterns, file))
     }
+
+    /// The files that the section pattern at `index` leaves out.
+    #[inline]
+    pub fn of_section(&self, index: usize) -> Option<&[FilePattern]> {
+        self.sections.iter().find(|(at, _)| *at == index).map(|(_, patterns)| patterns.as_slice())
+    }
+}
+
+/// Whether a list of exclusions names `file`.
+#[inline]
+pub fn excludes(patterns: &[FilePattern], file: Source<'_>) -> bool {
+    patterns.iter().any(|pattern| pattern.matches_exclusion(file))
 }
 
 // GNU archive qualification uses the first colon, even inside a class.

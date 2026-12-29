@@ -50,3 +50,33 @@ fn other_questions_about_a_file_try_the_rules_of_others_once() {
         }
     }
 }
+
+/// Long lists of excluded files, before a rule's file and on its section
+/// patterns, say the same of each section of a file as they do of one alone.
+#[test]
+fn long_exclusion_lists_hold_for_every_section_of_a_file() {
+    let list: String = (0..FILES).map(|i| format!("*q{i}.o ")).collect();
+    for lld in [false, true] {
+        let script = parse(
+            &format!(
+                ".a : {{ *(EXCLUDE_FILE({list}) .text.a* EXCLUDE_FILE(*q3.o {list}) .text.b* .text.c*) }}
+                 .b : {{ EXCLUDE_FILE({list}) *(.text.x*) }} .c : {{ *(.text*) }}"
+            ),
+            lld,
+        );
+        for (file, home) in [("d/q7.o", ".c"), ("d/other.o", "")] {
+            let mut claims = FileClaims::new(&script, file.into());
+            for section in 0..FILES {
+                let kind = ["a", "b", "c", "x"][section % 4];
+                let name = format!(".text.{kind}{section}");
+                let place = claims.place(name.as_bytes(), 6);
+                assert_eq!(place, script.place(file, name.as_bytes(), 6), "{file} {name}");
+                let own = if kind == "x" { ".b" } else { ".a" };
+                // LLD's exclusions hold for the patterns up to the next ones.
+                let expected = if home.is_empty() || kind == "c" && !lld { own } else { home };
+                let Some(bald_script_sections::Place::Into { name: found, .. }) = place else { panic!("{name}") };
+                assert_eq!(found, expected.as_bytes(), "{file} {name}");
+            }
+        }
+    }
+}

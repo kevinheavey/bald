@@ -11,6 +11,7 @@ description.workspace = true
 bald-gnu-default-order.workspace = true
 bald-input-origin.workspace = true
 bald-layout-default-names.workspace = true
+bald-script-file-match.workspace = true
 bald-script-linker-made.workspace = true
 bald-script-sections.workspace = true
 bald-script-sort-kind.workspace = true
