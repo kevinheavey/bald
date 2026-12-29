@@ -1,0 +1,138 @@
+{
+  "dev-embedded/jal-0.4.62-r1": {
+    "archive": "distfiles/e3/jal-0.4.62.tar.gz",
+    "sha256": "c285dbbe4b587293cc4608d9f020d2ffb5ed3ecf7131980fbc2ee4f83e0e86de",
+    "root": "jal",
+    "license": "GPL-2",
+    "whole": [
+      "AUTHORS",
+      "COPYING",
+      "MAINTAINERS"
+    ],
+    "exceptions": [
+      "Compare Wouter van Ooijen's v2-or-later headers with GPL-2. Check separate jal/lib terms if libraries enter scope."
+    ],
+    "members_sha256": "83c61ed3cce7483a6be0aa01230e29e7da6e5d6ec6dc11a8ae6ce3fcc32d1747"
+  },
+  "mail-filter/milter-regex-2.7-r3": {
+    "archive": "distfiles/7f/milter-regex-2.7.tar.gz",
+    "sha256": "030417d302a7eadf1963a2b8b5f8e56870704b4327f780bed1dff41c0dc95bdc",
+    "root": "milter-regex-2.7",
+    "license": "BSD GPL-2",
+    "whole": [],
+    "exceptions": [
+      "Retain Hartmeier's two conditions and Miller's strl* permission. Check Gentoo init and actual yacc output for GPL terms and exceptions."
+    ],
+    "members_sha256": "d5bd64441b207d4a53db4439a68c203f95bfec5c6b3036fa1105218ab6c32f4f"
+  },
+  "net-dns/maradns-3.5.0036": {
+    "archive": "distfiles/a5/maradns-3.5.0036.tar.xz",
+    "sha256": "6cdbeb588c636ca2c19511af49ce56c8903ac264fcfed5fd759fdbedfea1b3a0",
+    "root": "maradns-3.5.0036",
+    "license": "BSD-2 GPL-2",
+    "whole": [
+      "COPYING",
+      "doc/en/credits.txt",
+      "deadwood-3.5.0036/Copying.txt",
+      "coLunacyDNS/lunacy/COPYING"
+    ],
+    "exceptions": [
+      "GPL-2 covers init per ebuild. Check Sam Trenholme, RNG public-domain credits, Deadwood, Lua and COPYING carve-outs against linked paths."
+    ],
+    "members_sha256": "215e61d76f29f2f3e15e1e4ddfff620972471770845a931da2cf32c797ab30f2"
+  },
+  "net-libs/libircclient-1.10-r1": {
+    "archive": "distfiles/7d/libircclient-1.10.tar.gz",
+    "sha256": "bbb26f3af348b252c5204917a7f91cfdf172f1b6afbf4df1e561b03e20503c2d",
+    "root": "libircclient-1.10",
+    "license": "LGPL-2+",
+    "whole": [
+      "LICENSE",
+      "cocoa/LICENSE"
+    ],
+    "additional_texts": [
+      "LGPL-3",
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Resolve Library GPL v2 LICENSE and LGPL-2+ metadata against LGPL v3+ core. Keep example waiver and Cocoa terms separate. Check OpenSSL linkage."
+    ],
+    "members_sha256": "32c8e71a61461c1d11f5b69627cc8d6faa9b303c7f37fef99bc28c585a1924e3"
+  },
+  "net-libs/libtlsrpt-0.5.0": {
+    "archive": "distfiles/eb/libtlsrpt-0.5.0.tar.gz",
+    "sha256": "90a266d6be3dc3390342614e1f54e1eddf13b0ea208b900740ec01f28f30cd9f",
+    "root": "libtlsrpt-0.5.0",
+    "license": "LGPL-3+",
+    "whole": [
+      "COPYING"
+    ],
+    "additional_texts": [
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Review sys4 AG LGPL v3+ headers with incorporated GPL v3 and generated JSON table."
+    ],
+    "members_sha256": "1d89e55309ab19708082b38c3919ca5f9b957616f14fe2a43f824c39d478f1c1"
+  },
+  "net-mail/renattach-1.2.4-r1": {
+    "archive": "distfiles/42/renattach-1.2.4.tar.gz",
+    "sha256": "05b6a7dfde17165a35cdb60a7909899bc8060cbc3468f06ce31745e285153155",
+    "root": "renattach-1.2.4",
+    "license": "GPL-2",
+    "whole": [
+      "AUTHORS",
+      "COPYING"
+    ],
+    "exceptions": [
+      "Compare Jem Berkes v2-or-later headers with GPL-2. Check header-only inputs."
+    ],
+    "members_sha256": "f2b17274520d49202d0a1d95672d2b4c2f67781712f2d9cb94605a51f4ca3a6f"
+  },
+  "net-misc/connman-json-client-1.0_p20150721-r3": {
+    "archive": "distfiles/2b/connman-json-client-1.0_p20150721.tar.gz",
+    "sha256": "d8f7cb4c2a94ef8c497760835dae32279997534ed9c2be08024306498247ab30",
+    "root": "connman-json-client-3c34b2ee62d2e188090d20e7ed2fd94bab9c47f2",
+    "license": "GPL-2+",
+    "whole": [
+      "LICENSE",
+      "packaging/debian/copyright"
+    ],
+    "exceptions": [
+      "Compare Eurogiciel v2-or-later headers with Debian packaging v2 wording and Gentoo patches."
+    ],
+    "members_sha256": "9b78b2f3463cd73d9ad8097b12ca010f2a3e60f761f8800dba0742c5efe1d1b7"
+  },
+  "net-misc/oidentd-3.1.0": {
+    "archive": "distfiles/cb/oidentd-3.1.0.tar.xz",
+    "sha256": "feaa1f5e23df9a0a6b351bffd75345d575a209d5908f60cb3aaf4349f38cb0b0",
+    "root": "oidentd-3.1.0",
+    "license": "BSD-2 GPL-2 LGPL-2+",
+    "whole": [
+      "AUTHORS",
+      "COPYING"
+    ],
+    "additional_texts": [
+      "LGPL-2.1",
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Check Bison 3.7.5 exception against regenerated output, Flex, Linux netlink and selected fallbacks including Berkeley advertising, DEC, OpenSSH, getopt and libiberty."
+    ],
+    "members_sha256": "5aa93ba89b1b7fd2b43ba5dac36d031f420773f82e525d0eb5e82f49f53bd930"
+  },
+  "net-misc/whatmask-1.2-r1": {
+    "archive": "distfiles/0d/whatmask-1.2.tar.gz",
+    "sha256": "7dca0389e22e90ec1b1c199a29838803a1ae9ab34c086a926379b79edb069d89",
+    "root": "whatmask-1.2",
+    "license": "GPL-2+",
+    "whole": [
+      "AUTHORS",
+      "COPYING"
+    ],
+    "exceptions": [
+      "Review Joe Laffey headers and generated configuration against actual objects."
+    ],
+    "members_sha256": "21ec6a08abc7ada520273c8e5b0f6137f3b83b39cc58d00a23243722473d5f7a"
+  }
+}
