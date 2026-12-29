@@ -18,6 +18,8 @@ private theorem lift_run {x : Result α} {files : Files} {y : α} :
 /-- Settling the exports only adds names to keep. -/
 private theorem share_built {j k : Job} {r s : Resolved} (built : r.Built) (h : share j r = .ok (k,s)) : s.Built := by
   obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
   cases h
   exact .other built _ _
 

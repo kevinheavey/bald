@@ -84,7 +84,7 @@ def write : Result ByteArray := do
   let mut tables := []
   if !x.rebased.isEmpty then tables := (← Tables.writeRelocations x.relocations.1 x.rebased).pieces
   if !x.job.exports.isEmpty then
-    tables := tables ++ (← Tables.writeExports x.exports.1 ⟨x.job.name,← x.offers⟩).pieces
+    tables := tables ++ (← Tables.writeExports x.exports.1 ⟨x.job.title,← x.offers⟩).pieces
   let rows ← x.rows
   if !rows.isEmpty then
     if let some (a,_) := (rows.zip (rows.drop 1)).find? fun (a,b) => b.start < a.stop then

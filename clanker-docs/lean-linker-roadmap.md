@@ -3742,19 +3742,13 @@ Stages `Imported` and `Exported` of [the PE claim](pe-link-claim.md#stages). The
 **Proved:** for the entries that `bald-pe-export` gets, a loader finds exactly those exports (`table_reads` in [ExportRead](../verification/aeneas/ExportRead.lean)).
 [PeLinkExported](../verification/PeLinkExported.lean) says which rows make `Exported` true.
 
-**The claim is wrong about some exports**, where Bald agrees with LLD or GNU ld. Random DLLs showed this on 2026-12-29:
-
-- Several exports of one name: the claim takes the first, with the command line before directives. `lld-link` reads directives first and lets
-  a forwarder win. GNU ld merges all of them.
-- LLD names a DLL after `/out`, even if the definition file has a `LIBRARY` line.
-- GNU ld ignores most directives with a number or a forwarder. The claim still asks for them.
-- `--export-all-symbols` with an explicit `h=g`: every linker exports h once, as g. The claim wants h itself as well.
+The claim was wrong about names that are exported twice and about the DLL's own name. [It now has the rules of each linker](pe-link-claim.md#exports-that-are-asked-for-twice), and
+random DLLs test them.
 
 **Next:**
 
-1. Correct the claim and the Lean linker there, and make the random DLLs a test.
-2. The entries that `bald_pe_write_exports::plan` chooses: how requests merge, ordinals, `--kill-at` and automatic exports. Then join them with `Planned`.
-3. The import plan: one slot for each imported name or ordinal, by DLL, with delayed imports, and the thunk or address that each use gets.
+1. The entries that `bald_pe_write_exports::plan` chooses: how requests merge, ordinals, `--kill-at` and automatic exports. Then join them with `Planned`.
+2. The import plan: one slot for each imported name or ordinal, by DLL, with delayed imports, and the thunk or address that each use gets.
 
 **Takes as given** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean) and the addresses of sections. **It gives** the slot and jump of each import record by the name of its symbol (`Assigned.slot`, `Assigned.jump`).
 

@@ -76,6 +76,18 @@ Bald takes after the linker whose name it has.
 duplicate ([#31950](https://github.com/llvm/llvm-project/issues/31950)). Bald leaves the member out, and so the claim does (`Resolved.choose`), for all names but `ld`. If something
 else needs the member too, all linkers refuse. If both definitions are in COMDAT groups, or are the same number, there is no duplicate, and the member stays.
 
+### Exports that are asked for twice
+
+If options, definition files and objects ask for several exports by one name, only one counts. [PeLinkMerging](../verification/PeLinkMerging.lean) has the rules, for the claim and for the Lean linker:
+
+- **LLD and `link`:** The first counts, and objects come before the command line. The command line replaces what an object says of the same symbol. A name
+  in another DLL replaces a symbol. The last is Bald's rule and that of Microsoft's linker, by what Bald's authors wrote. LLD 23 keeps the symbol, so the claim calls its file wrong there.
+- **GNU `ld`:** All count together: the first target by its spelling, the last number and every flag. It can't read numbers in directives, nor what comes after them, and exports the name without.
+- **`--export-all-symbols`** doesn't add an export whose name was asked for. LLD forgets what only an object says of a name that it exports anyway.
+- **The DLL's name** in the export table is that of the file. Only GNU `ld` takes the one after `LIBRARY`, if both are given.
+
+[pe_link_exports.py](../verification/pe_link_exports.py) compares Bald with the claim on random DLLs. On 2026-12-29 the claim followed none of these rules, and called right files of Bald, LLD and GNU ld wrong.
+
 ### Rules that nobody has checked
 
 No copy of `link.exe` was available. These rules for the name `link` come from its documentation or from what Bald's authors wrote about it, and **no run of the program confirms them**. The tests
@@ -87,6 +99,7 @@ compare only Bald and the Lean linker there, which have the same source, so they
 | `/incremental` turns them off too, unless `/opt` asks for them | `parseOptions` | Bald. By the documentation of `/OPT`, `/opt:ref` and incremental links exclude each other |
 | Two weak definitions of a name: an alias wins over a dependency that is not one, and two aliases have to be for the same symbol | `WeakRule.alias` | Bald. The documentation of the format names the kinds, but not which wins |
 | A member that is loaded for a name which a later object defines is left out | `Resolved.choose` | Bald and LLD's bug report |
+| An export that a name in another DLL replaces | `Merged.add` | Bald |
 | Everything else is as for `lld-link` | | Assumed |
 
 The last row is known to be wrong in one place: by its documentation, `link.exe` starts its search for a name in the library that asks for it, where LLD and Bald take the first library that has it
@@ -100,6 +113,7 @@ On 2026-12-29 with LLD 23.1.5, GNU ld 2.41.90, Bald and the Lean linker, all fil
 | --- | --- |
 | [The corpus](pe-link-programs.md): C, C++ and Rust for all three machines, 97 programs, Bald with both layouts | All right, also those of GNU ld apart from the two in `REFUSED` |
 | 80 of its programs with random options | All right |
+| Random DLLs of `pe_link_exports.py`, by Bald and the Lean linker | 1,200 links: 987 right, 213 refused by both |
 | Random links of `pe_link_claim.py`: weak names, COMDAT groups, common symbols, libraries, groups, constructors, DLLs | 1,200 links: 1,109 right, 73 refused by all, 18 outside |
 
 The random links found these faults, all on the side of the Lean linker or the checker:

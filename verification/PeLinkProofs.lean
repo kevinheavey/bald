@@ -631,7 +631,7 @@ symbol that was asked for: its address, or the export of another DLL. With
 theorem offer_exact (h : Facts x b v r) {e : Offered} (he : e ∈ x.job.exports.toList) (has : e.nameless = false) :
     ∃ targets names row place t, nameRow (names.map (·.1)) e.name names.length 0 names.length = some row ∧
       names[row]? = some (e.name,place) ∧ targets[place]? = some (some t) ∧
-      Exported (v.mapped b) (v.directory 0) x.job.name v.exports.toList targets names ∧
+      Exported (v.mapped b) (v.directory 0) x.job.title v.exports.toList targets names ∧
       e.ordinal.getD 0 = (v.mapped b).number ((v.directory 0).1+16) 4+place ∧
       match e.forward with
       | some s => t = .forward s

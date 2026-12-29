@@ -122,9 +122,21 @@ private def spelled (j : Job) (r : Resolved) (e : Offered) : Offered :=
 /-- Settle what is exported, and keep it in the image. -/
 def share (j : Job) (r : Resolved) : Result (Job × Resolved) := do
   let all := j.exportAll.getD (j.style == .gnu && j.library && j.exports.isEmpty)
-  let named := Std.HashSet.ofList (j.exports.toList.map (·.name))
-  let more := if all then (exportAll j.target j.unexported j.privates r).filter fun e => !named.contains e.name else #[]
-  let j := {j with exports := ← numberExports ((j.exports ++ more).map (spelled j r))}
+  let whole := fun (name : String) => (do
+    let (f,k) ← r.named name
+    let .object o ← r.files[f]? | none
+    return (← o.symbols[k]?).name : Option String).getD name
+  let merged ← mergeExports j.bfd whole j.exports
+  for name in merged.dropped do
+    require (((r.table.find? name).bind (·.chosen)).isSome) s!"undefined symbol {name}, which an export that does not count leads to"
+  let own := if all then exportAll j.target j.unexported j.privates r else #[]
+  -- LLD forgets what only an object says of a definition that is exported anyway.
+  let replaced := if j.bfd then ∅ else Std.HashSet.ofList (own.toList.map (·.name))
+  let chosen := merged.chosen.filter fun e => !(e.directive && replaced.contains e.name)
+  let chosen := renamed Offered.wish (spelled j r) chosen
+  let named := Std.HashSet.ofList (chosen.map (·.name))
+  let more := (renamed Offered.wish (spelled j r) own.toList).toArray.filter fun e => !named.contains e.name
+  let j := {j with exports := ← numberExports (chosen.toArray ++ more)}
   return (j,{r with roots := exported j ++ r.roots})
 
 /-- Choices that `gatherFrom` leaves to its caller. Without

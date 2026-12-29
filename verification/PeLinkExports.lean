@@ -1,5 +1,6 @@
 import PeLinkView
 import CoreLinkCommand
+import PeLinkMerging
 
 /-! What a DLL is asked to offer: `/export` options and directives, and
 module definition files. -/
@@ -22,9 +23,14 @@ structure Offered where
   kind : ImportKind := .code
   /-- Not in the import library. -/
   hidden : Bool := false
+  /-- Only an object asks for it. -/
+  directive : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 namespace Offered
+
+def wish (e : Offered) : Wish := ⟨e.name,e.forward.getD e.symbol,e.forward.isSome,e.ordinal,e.nameless,
+  (if e.kind == .data then ["data"] else []) ++ (if e.kind == .const then ["constant"] else []) ++ if e.hidden then ["private"] else [],e.directive⟩
 
 /-- `NAME` or `NAME=SYMBOL`, where a symbol with a dot names another DLL. -/
 def of (name : String) (symbol : Option String) : Offered :=
@@ -84,8 +90,25 @@ def parse (s : String) : Result Offered := do
 
 end Offered
 
-/-- Later requests for a name that is already exported do nothing. -/
-def addExport (all : Array Offered) (e : Offered) : Array Offered := if all.any (·.name == e.name) then all else all.push e
+/-- Objects are read more than once, so what they ask for counts once. -/
+def addExport (all : Array Offered) (e : Offered) : Array Offered := if e.directive && all.contains e then all else all.push e
+
+/-- GNU ld can't read a forwarder to a number. -/
+def gnuTarget (target : String) : Result Unit := require (!target.contains '#') s!"unsupported export of {target}"
+
+/-- GNU ld can't read a number in a directive, and leaves it out with all that follows. -/
+def gnuDirective (value : String) : Result String := do
+  let first::rest := value.splitOn "," | return value
+  gnuTarget first
+  return ",".intercalate (first :: rest.takeWhile fun w => !w.startsWith "@")
+
+/-- One request for each name. The targets of the others have to be defined too. `whole` gives the symbol that a name leads to, which on i386
+can have the size of the arguments. -/
+def mergeExports (bfd : Bool) (whole : String → String) (all : Array Offered) : Result (Merged Offered) := do
+  let view := fun (e : Offered) => let w := e.wish; {w with target := if w.forward then w.target else whole w.target}
+  if bfd then return mergeGnu view (fun e r => {e with ordinal := r.ordinal, nameless := r.nameless}) all.toList
+  if let some n := repeated view all.toList then throw s!"two exports have one ordinal, {n}"
+  return mergeWindows view ({· with directive := false}) all.toList
 
 /-- Give each export without an ordinal one after all that were asked for,
 in the order of the names, and put them in order of ordinal. -/
