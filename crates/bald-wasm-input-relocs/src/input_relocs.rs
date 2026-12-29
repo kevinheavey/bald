@@ -15,32 +15,37 @@ struct ValidatedOperand {
 
 impl ValidatedOperand {
     #[inline(always)]
-    fn read(
-        s: &mut Reader<'_>,
-        symbols: &[crate::Symbol<'_>],
-        types: usize,
-        section: u8,
-        custom_type_relocs: &mut bool,
-    ) -> Result<Self> {
+    fn read(s: &mut Reader<'_>, symbols: &[crate::Symbol<'_>], types: usize) -> Result<Self> {
         let kind = s.byte()?;
         let operand = Operand::decode(kind).with_context(|| format!("unsupported WebAssembly relocation {kind}"))?;
         let offset = s.u32()? as usize;
         let index = s.u32()? as usize;
-        let addend = match operand.addend() {
-            Addend::Bits32 => i64::from(s.i32()?),
-            Addend::Bits64 => s.i64()?,
-            Addend::Absent => 0,
-        };
-        if operand == Operand::Type {
-            ensure!(index < types, "invalid relocation type index");
-            *custom_type_relocs |= section == 0;
-        } else {
-            let sym = symbols.get(index).context("invalid relocation symbol index")?;
-            ensure!(operand.accepts(sym.kind), "relocation/symbol kind mismatch");
-        }
+        let addend = read_addend(s, operand)?;
+        check_target(operand, index, symbols, types)?;
         Ok(Self { kind, offset, index, addend })
     }
 }
+
+#[inline(always)]
+fn read_addend(s: &mut Reader<'_>, operand: Operand) -> Result<i64> {
+    match operand.addend() {
+        Addend::Bits32 => Ok(i64::from(s.i32()?)),
+        Addend::Bits64 => s.i64(),
+        Addend::Absent => Ok(0),
+    }
+}
+
+#[inline(always)]
+fn check_target(operand: Operand, index: usize, symbols: &[crate::Symbol<'_>], types: usize) -> Result<()> {
+    if operand == Operand::Type {
+        ensure!(index < types, "invalid relocation type index");
+    } else {
+        let sym = symbols.get(index).context("invalid relocation symbol index")?;
+        ensure!(operand.accepts(sym.kind), "relocation/symbol kind mismatch");
+    }
+    Ok(())
+}
+
 pub fn parse_relocations(
     object: &mut Object<'_>,
     sections: &[u8],
@@ -70,9 +75,6 @@ pub fn parse_relocations(
     Ok(())
 }
 
-// Keep the relocation loop's live state separate from section/type parsing.
-// Large objects spend most parser time here; sharing its register pressure
-// with the full object decoder causes repeated spills in optimized builds.
 #[inline(never)]
 fn decode_relocations<R: relocations::Representation>(
     o: &mut Object<'_>,
@@ -86,10 +88,8 @@ fn decode_relocations<R: relocations::Representation>(
     let data_base = o.code.len();
     let global_base = data_base + o.data.len();
     let custom_base = global_base + o.defined_globals.len();
-    let mut decoded = Vec::new();
+    let mut out = Decoded::default();
     let mut seen_targets = vec![false; sections.len()];
-    let mut disjoint = true;
-    let mut extra_runs: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
     for bytes in relocations {
         let mut s = Reader::new(bytes);
         let target = s.u32()? as usize;
@@ -115,89 +115,15 @@ fn decode_relocations<R: relocations::Representation>(
         // A monotonic list proves disjointness while its bounds are hot.
         // Repeated target sections and unordered records keep the general
         // per-chunk check below, including its diagnostic precedence.
-        disjoint &= !std::mem::replace(&mut seen_targets[target], true);
-        let mut previous_end = 0;
-        let mut last_chunk: Option<(usize, usize, usize)> = None;
-        let count = s.u32()? as usize;
-        // Every record needs at least kind, offset and index bytes. Do not
-        // let an unchecked declared count request an enormous allocation.
-        decoded.reserve(count.min((s.bytes.len() - s.pos) / 3));
-        for _ in 0..count {
-            let ValidatedOperand { kind, offset, index, addend } =
-                ValidatedOperand::read(&mut s, &o.symbols, o.type_info.len(), section, &mut o.custom_type_relocs)?;
-            let width = Reloc::width_for(kind);
-            let end = offset.checked_add(width).context("relocation offset overflow")?;
-            disjoint &= previous_end <= offset;
-            previous_end = end;
-            // Relocations usually cluster within a function or segment.
-            // Reuse its checked range or the adjacent chunk's range before
-            // binary search. Compiler output commonly advances one body
-            // at a time; arbitrary order and skipped bodies still work.
-            let chunk = match last_chunk {
-                Some((index, start, limit)) if start <= offset && end <= limit => index,
-                previous => {
-                    let chunk = previous
-                        .filter(|_| section == 10)
-                        .and_then(|(index, _, _)| {
-                            let next = index + 1;
-                            let c = chunks.get(next)?;
-                            (c.start as usize <= offset && end <= c.start as usize + c.bytes.len()).then_some(next)
-                        })
-                        .or_else(|| {
-                            chunks
-                                .partition_point(|c| c.start as usize <= offset)
-                                .checked_sub(1)
-                                .filter(|&index| end <= chunks[index].start as usize + chunks[index].bytes.len())
-                        })
-                        .context("relocation outside function/data body")?;
-                    let c = &chunks[chunk];
-                    last_chunk = Some((chunk, c.start as usize, c.start as usize + c.bytes.len()));
-                    chunk
-                }
-            };
-            let c = &mut chunks[chunk];
-            // Alignment uses at most six bits, even for memory64. Retain
-            // this classification in the same byte for later layout scans.
-            if matches!(kind, 1 | 2 | 7 | 12 | 13 | 18 | 19 | 24) {
-                c.alignment_and_flags.require_table_or_got();
-            }
-            let offset = offset - c.start as usize;
-            // A valid ref.func operand is relocated just after opcode 0xd2.
-            // Classify it while its field is hot, avoiding another code scan
-            // for ordinary objects that only make direct calls.
-            if section == 10 && kind == 0 && offset != 0 && c.bytes[offset - 1] == 0xd2 {
-                o.code_ref_funcs = true;
-            }
-            if width == 5 || width == 10 {
-                let field = &c.bytes[offset..offset + width];
-                ensure!(
-                    field[..width - 1].iter().all(|b| b & 128 != 0) && field[width - 1] & 128 == 0,
-                    "relocation requires padded LEB128"
-                );
-            }
-            let position = decoded.len();
-            if c.relocs.is_empty() {
-                c.relocs = position..position + 1;
-            } else if c.relocs.end == position {
-                c.relocs.end += 1;
-            } else if let Some((key, range)) = extra_runs.last_mut()
-                && *key == base + chunk
-                && range.end == position
-            {
-                range.end += 1;
-            } else {
-                extra_runs.push((base + chunk, position..position + 1));
-            }
-            // Both section-relative positions are ULEB32; the checked
-            // containing range above proves start <= offset. Their
-            // difference therefore retains the encoded u32 domain.
-            let Some(record) = R::encode(kind, offset as u32, index as u32, addend) else {
-                return Ok(false);
-            };
-            decoded.push(record);
+        out.overlap |= std::mem::replace(&mut seen_targets[target], true);
+        if !decode_section::<R>(&mut s, &o.symbols, o.type_info.len(), section, base, chunks, &mut out)? {
+            return Ok(false);
         }
         s.finish()?;
     }
+    let Decoded { records: mut decoded, overlap, extra_runs, code_ref_funcs, custom_type_relocs } = out;
+    o.code_ref_funcs |= code_ref_funcs;
+    o.custom_type_relocs |= custom_type_relocs;
     // Ordinary chunks already have ranges into the final allocation.
     // Only inputs that revisit a chunk need regrouping. Sort runs, rather
     // than individual relocations, preserving original per-chunk order.
@@ -242,7 +168,7 @@ fn decode_relocations<R: relocations::Representation>(
         decoded = regrouped;
     }
     o.relocations = R::finish(decoded);
-    if disjoint {
+    if !overlap {
         return Ok(true);
     }
     // Preserve input relocation order, but validate overlap in offset
@@ -268,6 +194,184 @@ fn decode_relocations<R: relocations::Representation>(
         ensure!(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0), "overlapping relocations");
     }
     Ok(true)
+}
+
+/// What the relocation sections read so far say.
+struct Decoded<T> {
+    records: Vec<T>,
+    /// Fields could overlap: they are not in the order of their offsets.
+    overlap: bool,
+    /// More runs of records, for chunks that have others already.
+    extra_runs: Vec<(usize, std::ops::Range<usize>)>,
+    code_ref_funcs: bool,
+    custom_type_relocs: bool,
+}
+impl<T> Default for Decoded<T> {
+    fn default() -> Self {
+        Self {
+            records: Vec::new(),
+            overlap: false,
+            extra_runs: Vec::new(),
+            code_ref_funcs: false,
+            custom_type_relocs: false,
+        }
+    }
+}
+
+/// Read the relocations of one section, whose items are `chunks`. The first
+/// has number `base` among all chunks of the object. Returns false if a
+/// record does not fit the representation.
+// Keep the loop's live state separate from section/type parsing. Large
+// objects spend most parser time here; sharing its register pressure with
+// the full object decoder causes repeated spills in optimized builds.
+#[inline(never)]
+fn decode_section<R: relocations::Representation>(
+    s: &mut Reader<'_>,
+    symbols: &[crate::Symbol<'_>],
+    types: usize,
+    section: u8,
+    base: usize,
+    chunks: &mut [Chunk<'_>],
+    out: &mut Decoded<R::Record>,
+) -> Result<bool> {
+    let count = s.u32()? as usize;
+    // Every record needs at least kind, offset and index bytes. Do not
+    // let an unchecked declared count request an enormous allocation.
+    out.records.reserve(count.min((s.bytes.len() - s.pos) / 3));
+    let mut previous_end = 0;
+    // An empty range that holds no field, as chunks begin after a count.
+    let mut home = Home { index: usize::MAX, start: 1, end: 0 };
+    for _ in 0..count {
+        let ValidatedOperand { kind, offset, index, addend } = ValidatedOperand::read(s, symbols, types)?;
+        // R_WASM_TYPE_INDEX_LEB
+        out.custom_type_relocs |= section == 0 && kind == 6;
+        let width = Reloc::width_for(kind);
+        let end = offset.checked_add(width).context("relocation offset overflow")?;
+        out.overlap |= offset < previous_end;
+        previous_end = end;
+        home = home.or_find(chunks, section == 10, offset, end).context("relocation outside function/data body")?;
+        let position = out.records.len();
+        let offset = offset - home.start;
+        let field = add_field(&mut chunks[home.index], section == 10, kind, offset, width, position)?;
+        out.code_ref_funcs |= field.ref_func;
+        if field.apart {
+            extend_runs(&mut out.extra_runs, base + home.index, position);
+        }
+        // Both section-relative positions are ULEB32; the checked
+        // containing range above proves start <= offset. Their
+        // difference therefore retains the encoded u32 domain.
+        let Some(record) = R::encode(kind, offset as u32, index as u32, addend) else {
+            return Ok(false);
+        };
+        out.records.push(record);
+    }
+    Ok(true)
+}
+
+/// What a field says beyond its record.
+struct Field {
+    /// It is the operand of a `ref.func` instruction.
+    ref_func: bool,
+    /// The chunk has a run of records already, which ended before this one.
+    apart: bool,
+}
+
+/// Give a chunk the field at `offset` in it, whose record has number
+/// `position` among those of the object.
+#[inline(always)]
+fn add_field(c: &mut Chunk<'_>, code: bool, kind: u8, offset: usize, width: usize, position: usize) -> Result<Field> {
+    // Alignment uses at most six bits, even for memory64. Retain
+    // this classification in the same byte for later layout scans.
+    if matches!(kind, 1 | 2 | 7 | 12 | 13 | 18 | 19 | 24) {
+        c.alignment_and_flags.require_table_or_got();
+    }
+    // A valid ref.func operand is relocated just after opcode 0xd2.
+    // Classify it while its field is hot, avoiding another code scan
+    // for ordinary objects that only make direct calls.
+    let ref_func = code && kind == 0 && offset != 0 && c.bytes[offset - 1] == 0xd2;
+    ensure!(padded(c.bytes, offset, width), "relocation requires padded LEB128");
+    let mut apart = false;
+    if c.relocs.is_empty() {
+        c.relocs = position..position + 1;
+    } else if c.relocs.end == position {
+        c.relocs.end = position + 1;
+    } else {
+        apart = true;
+    }
+    Ok(Field { ref_func, apart })
+}
+
+/// A chunk and its range in the contents of its section.
+#[derive(Clone, Copy)]
+struct Home {
+    index: usize,
+    start: usize,
+    end: usize,
+}
+impl Home {
+    #[inline(always)]
+    fn of(chunks: &[Chunk<'_>], index: usize) -> Self {
+        let c = &chunks[index];
+        Self { index, start: c.start as usize, end: c.start as usize + c.bytes.len() }
+    }
+    #[inline(always)]
+    fn holds(self, offset: usize, end: usize) -> bool {
+        self.start <= offset && end <= self.end
+    }
+    /// The chunk that holds a field, which is often the same as before.
+    #[inline(always)]
+    fn or_find(self, chunks: &[Chunk<'_>], code: bool, offset: usize, end: usize) -> Option<Self> {
+        if self.holds(offset, end) { Some(self) } else { Self::find(chunks, self.index, code, offset, end) }
+    }
+    /// The chunk that holds a field.
+    // Relocations usually cluster within a function or segment, and the
+    // caller reuses its checked range. Compiler output commonly advances
+    // one body at a time, so try the one after `last` before a binary
+    // search. Arbitrary order and skipped bodies still work.
+    #[inline(always)]
+    fn find(chunks: &[Chunk<'_>], last: usize, code: bool, offset: usize, end: usize) -> Option<Self> {
+        let next = last.wrapping_add(1);
+        if code && next < chunks.len() {
+            let home = Self::of(chunks, next);
+            if home.holds(offset, end) {
+                return Some(home);
+            }
+        }
+        Self::search(chunks, offset, end)
+    }
+    #[inline(always)]
+    fn search(chunks: &[Chunk<'_>], offset: usize, end: usize) -> Option<Self> {
+        let after = chunks.partition_point(|c| c.start as usize <= offset);
+        if after == 0 {
+            return None;
+        }
+        let home = Self::of(chunks, after - 1);
+        home.holds(offset, end).then_some(home)
+    }
+}
+
+/// Whether a field that holds a LEB128 number has the longest spelling. Its
+/// width tells the kind of field.
+#[inline(always)]
+fn padded(bytes: &[u8], offset: usize, width: usize) -> bool {
+    if width != 5 && width != 10 {
+        return true;
+    }
+    let field = &bytes[offset..offset + width];
+    field[..width - 1].iter().all(|b| b & 128 != 0) && field[width - 1] & 128 == 0
+}
+
+/// Note a record for a chunk whose first run has ended.
+#[cold]
+fn extend_runs(runs: &mut Vec<(usize, std::ops::Range<usize>)>, chunk: usize, position: usize) {
+    if let Some((key, range)) = runs.last_mut()
+        && *key == chunk
+        && range.end == position
+    {
+        range.end += 1;
+    } else {
+        runs.push((chunk, position..position + 1));
+    }
 }
 
 #[test]

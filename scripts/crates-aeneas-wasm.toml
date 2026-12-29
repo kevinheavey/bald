@@ -49,6 +49,12 @@ roots = ["crate::write_uleb128", "crate::write_sleb128"]
 cases = "LebCases"
 modules = { Straight = [], WireDigits = [], WireBits = [], SignedLeb = ["write_sleb128_encodes"], LinkBytes = [], LebPut = ["write_uleb128_put", "write_sleb128_put"] }
 
+[binary-read]
+roots = ["crate::leb128::read_uleb128", "crate::leb128::read_sleb128", "crate::leb128::uleb128_2_or_3"]
+cases = "WasmNumberCases"
+models = { "I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))" }
+modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_uleb128_decodes"], LebSigned = ["read_sleb128_decodes"], LebShort = ["uleb128_2_or_3_agrees"], LinkBytes = [], LebReference = ["uleb_reference"], LebSignedReference = ["sleb_reference"] }
+
 [wasm-value-types]
 roots = ["crate::write_value", "crate::write_global", "crate::concrete", "crate::remap_value"]
 include = ["bald_binary_write::_"]
@@ -189,6 +195,27 @@ roots = ["crate::names::export_names"]
 arbitrary = true
 cases = "WasmNamesCases"
 modules = { Straight = [], PartialLoop = [], WasmNamesCases = [], WasmNames = ["names_exact"] }
+
+# Object files. `WasmLinkParse` says in plain terms what each part reads.
+[wasm-parse]
+roots = ["crate::symbols::read_table", "bald_wasm_input_relocs::input_relocs::decode_section", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Narrow}::encode", "{impl bald_wasm_object::object::relocations::Representation for bald_wasm_object::object::relocations::Wide}::encode", "bald_wasm_object::object::relocations::Compact::decode"]
+include = ["bald_wasm_object::_", "bald_wasm_binary::_", "bald_binary_read::_", "bald_wasm_input_relocs::_", "bald_wasm_reloc_field::_"]
+uses = ["binary-read"]
+cases = "WasmParseCases"
+modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmParseReader = ["name_ref_reads"], WasmParseSigned = ["i32_reads", "i64_reads"], WasmParseSymbols = ["table_reads", "symbols_held"], WasmParseRecord = ["reloc_reads"], WasmParsePlace = ["or_find_found", "padded_ok"], WasmParseFields = ["field_added", "runs_extended"], WasmParseLoop = ["section_reads"], WasmParseRelocs = ["narrow_encodes", "wide_encodes", "relocs_held"] }
+
+[wasm-parse.models]
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"I64.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 64))"
+"I32.Insts.CoreConvertFromU8.from" = "fun x => ok (IScalar.mk (x.bv.setWidth 32))"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some v => .Ok v | none => .Err ())"
+"P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once" = "fun f x => f x"
 
 # Everything that the roots of a module lead to stays.
 [wasm-gc-walk]

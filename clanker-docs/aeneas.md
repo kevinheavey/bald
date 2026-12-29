@@ -2429,6 +2429,9 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmRuntimeLoad](../verification/aeneas/WasmRuntimeLoad.lean): the same for the relocator and for a start function that clears memory. [WasmRuntimeValid](../verification/aeneas/WasmRuntimeValid.lean)
   proves that all of them are valid WebAssembly. For the types of another function that a linker writes, show `GoodCode` of its instructions, last to first
   ([WasmLinkValidCodes](../verification/WasmLinkValidCodes.lean)), and use `coded_valid`.
+- [WasmParseSymbols](../verification/aeneas/WasmParseSymbols.lean) and
+  [WasmParseRelocs](../verification/aeneas/WasmParseRelocs.lean): Bald reads the symbols and
+  relocations of an object as the Lean linker does ([how](link-wasm.md#what-is-proved-about-balds-parser)).
 
 The reference has only function types. Recursion groups, structs and
 arrays have no theorem. The reader of type sections (`InputTypes::read`) does not

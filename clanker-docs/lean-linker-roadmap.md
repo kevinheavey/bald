@@ -202,7 +202,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
 | [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Now |
-| [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does | Now |
+| [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Symbols and relocations are proved | Now |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | After 134, by its session |
 | [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Now, with base relocations |
@@ -3668,8 +3668,17 @@ tags](wasm-link-claim.md#table-entries-and-the-modules-own-globals-and-tags).
 
 `join` in [WasmLinkStages](../verification/WasmLinkStages.lean) takes for granted that Bald's records say what is in the command line and the files. This proves it.
 
-**Next:** `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses. Then archives, and the parser of objects against `readObject`: first
-the symbol table and the relocations, since all other stages use them.
+**Proved** ([how](link-wasm.md#what-is-proved-about-balds-parser)), if the rest of the file was read alike:
+
+- The symbol table (`symbols_held`). `Holds` says what Bald's `Symbol` means.
+- The relocations of each function body, segment and custom section (`relocs_held`). `Is` says what Bald's `Reloc` means.
+
+**Next:**
+
+1. The sections that these rest on: imports, function types, bodies, segments and their names, constructors and COMDAT groups. Each gets a function of its
+   own in `bald-wasm-parse`. Then the loop over the sections, and `parse_relocations`, which picks the target of each list.
+2. Archives (`bald_wasm_archive`) and `load::run`.
+3. `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses.
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file that both accept.
 

@@ -227,6 +227,30 @@ A local run skips libraries that are not installed. On Ubuntu they are
 `wasi-libc`, `libc++-18-dev-wasm32` and `libclang-rt-18-dev-wasm32`, and
 `rustup target add` installs Rust's. The test also needs PyYAML.
 
+### What is proved about Bald's parser
+
+If Bald and the Lean linker both accept a file, they read the same symbols and relocations in it:
+
+- [`symbols_held`](../verification/aeneas/WasmParseSymbols.lean): the symbol table has the same symbols in the same order,
+  with equal kind, flags, name and definition. `Holds` says what Bald's `Symbol` means.
+- [`relocs_held`](../verification/aeneas/WasmParseRelocs.lean): each function body, data segment and custom section has the
+  same relocations in the same order, with offsets from its start (`Item.share`, which
+  `divide_share` proves to be what the Lean linker's `divide` gives). `Is` says what Bald's `Reloc` means.
+  The theorem also gives the flags that later steps use: whether a chunk needs a table or a GOT, and whether code uses `ref.func`.
+
+They are proved in two steps. [WasmLinkParse](../verification/WasmLinkParse.lean) and
+[WasmLinkParseRelocs](../verification/WasmLinkParseRelocs.lean) say in plain Lean what Bald's Rust does. The Rust does exactly
+that, and refuses what they refuse (`table_reads`, `section_reads`). That they give what `readObject` gives needs no Rust.
+[20 changes to the Rust](../scripts/crates-aeneas-wasm-mutations.tsv) make a proof fail. The theorems assume that the
+rest of the file was read alike: imports, counts, segments, bodies (`Spread`, `Fits`, `Laid`). That is not proved yet.
+Also left are how `parse_relocations` chooses the section for each list, and the pass
+for lists out of order, which the Lean linker refuses.
+
+`WasmLinkParseMain FILE...` compares both readings on files. The test above runs it on all of its objects.
+
+Bald refuses some files that the Lean linker accepts: names that are not UTF-8, undefined local
+symbols, two symbols for one import that take its name, and addresses that don't fit the memory. None of the objects that the test reads has one of these.
+
 ## Writing tables
 
 | Module | Work |

@@ -1,4 +1,7 @@
 case	crate	file	before	after	clean	mutant	module	theorem
+NumberLimit	binary-read	src/leb128.rs	shift == 63 && payload > 1 {	shift == 63 && payload > 2 {	(none, 10)	(some 0, 10)	LebUnsigned	read_uleb128_decodes
+NumberSign	binary-read	src/leb128.rs	if consumed < 64 &&	if consumed < 63 &&	(some (-4611686018427387904), 9)	(some 4611686018427387904, 9)	LebSigned	read_sleb128_decodes
+NumberShort	binary-read	src/leb128.rs	bytes[2] < 0x80 {	bytes[2] < 0x81 {	none	some (2097152, 3)	LebShort	uleb128_2_or_3_agrees
 LebUnsigned	binary-write	src/lib.rs	if value >= 0x80 {	if value > 0x80 {	some [128, 1]	some [128]	LebPut	write_uleb128_put
 LebSigned	binary-write	src/lib.rs	while !(-8192..8192)	while !(-8193..8192)	some [255, 191, 127]	some [255, 63]	SignedLeb	write_sleb128_encodes
 ValueHeap	wasm-value-types	src/lib.rs	i64::from(ty >> 9) - 64);	i64::from(ty >> 9) - 63);	some [100, 5]	some [100, 6]	WasmValues	write_value_put
@@ -103,6 +106,26 @@ ByPriority	wasm-linker-code	src/lib.rs	|&(priority, _)| priority);	|&(priority, 
 EachListed	wasm-linker-code	src/lib.rs	in listed {	in &listed[1..] {	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 2, 3)]	WasmLinkerOrder	constructors_ordered
 OwnPriority	wasm-linker-code	src/lib.rs	found.push((priority, function));	found.push((priority ^ 1, function));	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(4, 2, 3), (8, 1, 0), (8, 2, 2)]	WasmLinkerOrder	constructors_ordered
 OwnFile	wasm-linker-code	src/lib.rs	runs((file, symbol))?	runs((symbol, file))?	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 3, 2), (9, 2, 2)]	WasmLinkerOrder	constructors_ordered
+SymbolMark	wasm-parse	src/symbols.rs	&mut named[space.base + at]	&mut named[space.base * 0 + at]	some ([(0, 0, 0), (0, 0, 0)], [])	none	WasmParseSymbols	table_reads
+SymbolTwice	wasm-parse	src/symbols.rs	true), "duplicate symbol name	false), "duplicate symbol name	none	some ([(0, 0, 0), (0, 0, 0)], [])	WasmParseSymbols	table_reads
+SymbolIndex	wasm-parse	src/symbols.rs	at - first < space.defined	at - first <= space.defined	none	some ([(3, 0, 0)], [])	WasmParseSymbols	table_reads
+SymbolModule	wasm-parse	src/symbols.rs	import.module != "env"	import.module == "env"	some ([(1, 0, 0)], [0])	some ([(1, 0, 0)], [])	WasmParseSymbols	table_reads
+SymbolEnd	wasm-parse	src/symbols.rs	symbol.offset <= segment	symbol.offset < segment	some ([(0, 4, 9)], [])	none	WasmParseSymbols	table_reads
+SymbolCommon	wasm-parse	src/symbols.rs	if memory64 { 64 } else { 32 }	if memory64 { 64 } else { 33 }	none	some ([(0, 0, 4)], [])	WasmParseSymbols	table_reads
+SymbolLocal	wasm-parse	src/symbols.rs	undefined && flags & 3 == 2	undefined && flags & 3 == 3	none	some ([(0, 0, 0)], [])	WasmParseSymbols	table_reads
+SymbolWeak	wasm-parse	src/symbols.rs	matches!(kind, 2 | 4 | 5)	matches!(kind, 2 | 5)	none	some ([(0, 0, 0)], [])	WasmParseSymbols	table_reads
+SymbolSection	wasm-parse	binary-read:src/leb128.rs	(low | (u32::from(bytes[1]) << 7), 2)	(low | (u32::from(bytes[1]) << 6), 2)	some ([(200, 0, 0)], [])	some ([(72, 0, 0)], [])	WasmParseReader	name_ref_reads
+SymbolName	wasm-parse	wasm-binary:src/binary.rs	self.pos += n;	self.pos += n.min(1);	some ([(2, 0, 0), (1, 0, 0)], [])	none	WasmParseReader	name_ref_reads
+RelocRef	wasm-parse	wasm-input-relocs:src/input_relocs.rs	== 0xd2	== 0xd0	some ([(1, 0, 0)], [(0, 0, 1), (0, 0, 0)], true)	some ([(1, 0, 0)], [(0, 0, 1), (0, 0, 0)], false)	WasmParseFields	field_added
+RelocThree	wasm-parse	wasm-input-relocs:src/input_relocs.rs	c.relocs = position..position + 1;	c.relocs = position..position + 2;	some ([(1, 0, 0), (5, 0, 0), (10, 1, -1)], [(0, 0, 1), (128, 1, 3)], true)	some ([(1, 0, 0), (5, 0, 0), (10, 1, -1)], [(0, 0, 2), (128, 1, 3)], true)	WasmParseFields	field_added
+RelocOffset	wasm-parse	wasm-input-relocs:src/input_relocs.rs	let offset = offset - home.start;	let offset = offset - home.start.min(8);	some ([(5, 0, 0)], [(0, 0, 0), (128, 0, 1)], false)	none	WasmParseLoop	section_reads
+RelocStart	wasm-parse	wasm-input-relocs:src/input_relocs.rs	c.start as usize <= offset	(c.start as usize) < offset	some ([(0, 0, 0)], [(0, 0, 0), (128, 0, 1)], false)	none	WasmParsePlace	or_find_found
+RelocEnd	wasm-parse	wasm-input-relocs:src/input_relocs.rs	end <= self.end	end <= self.end + 1	none	some ([(4, 0, 0)], [(128, 0, 1), (0, 0, 0)], false)	WasmParsePlace	or_find_found
+RelocPadded	wasm-parse	wasm-input-relocs:src/input_relocs.rs	b & 128 != 0	b & 128 != 1	none	some ([(0, 0, 0)], [(0, 0, 0), (0, 0, 1)], false)	WasmParsePlace	padded_ok
+RelocTable	wasm-parse	wasm-input-relocs:src/input_relocs.rs	12 | 13 | 18 | 19 | 24) {	12 | 18 | 19 | 24) {	some ([(10, 1, 0)], [(0, 0, 0), (128, 0, 1)], false)	some ([(10, 1, 0)], [(0, 0, 0), (0, 0, 1)], false)	WasmParseFields	field_added
+RelocType	wasm-parse	wasm-input-relocs:src/input_relocs.rs	index < types	index <= types	none	some ([(5, 2, 0)], [(0, 0, 0), (0, 0, 1)], false)	WasmParseRecord	reloc_reads
+RelocKind	wasm-parse	wasm-reloc-field:src/lib.rs	symbol <= 2	symbol < 2	some ([(5, 2, 0)], [(0, 0, 0), (128, 0, 1)], false)	none	WasmParseRecord	reloc_reads
+RelocWide	wasm-parse	wasm-object:src/object/relocations.rs	addend: addend.try_into().ok()?	addend: addend as i32	none	some ([(5, 1, -2147483648)], [(0, 0, 0), (0, 0, 1)], false)	WasmParseRelocs	narrow_encodes
 ReachNamed	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some [1, 11]	some [3, 0]	WasmReachEdges	relocs_exact
 ReachSegment	wasm-gc-walk	src/reach.rs	push_relocs(queue, object, oi, &object.code[ci]);	push_relocs(queue, object, oi, &object.code[0 * ci + 1]);	some [1, 3]	some [0, 0]	WasmReachStep	expand_exact
 ReachTag	wasm-gc-walk	src/reach.rs	if marks.data.insert((oi, di)) {	if !marks.data.insert((oi, di)) {	some [(0, 0)]	some []	WasmReachStep	expand_exact
