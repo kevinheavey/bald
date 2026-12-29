@@ -120,14 +120,15 @@ def RoundLast : Option (List Nat) :=
   | .ok (.Ok _,_,_,_,aliased) => some (aliased.keys.map (·.val))
   | _ => none
 
-/-- The names that took their fallbacks because a chain leads to a name that is there: 1 over 5 to 2. Name 0 leads nowhere, and 6 to itself. -/
+/-- The names that took their fallbacks because a chain leads to a name that is there: 1 over 5 to 2. Name 0 leads nowhere, 6 to itself,
+and a library has 3. -/
 def followed : Option (List Nat) :=
   let spelling_ (b : Std.U8) : Slice Std.U8 := (Array.make 1#usize [b]).to_slice
   let q := {start with
     selection := {start.selection with
-      state := ⟨few [2#u8,2#u8,1#u8,0#u8,0#u8,0#u8,2#u8,0#u8],few []⟩
+      state := ⟨few [2#u8,2#u8,1#u8,2#u8,0#u8,0#u8,2#u8,0#u8],few []⟩
       declared := few [(spelling_ 97#u8,(1#usize,5#usize)),(spelling_ 98#u8,(5#usize,2#usize)),(spelling_ 99#u8,(6#usize,6#usize)),
-        (spelling_ 100#u8,(0#usize,7#usize))] }}
+        (spelling_ 100#u8,(0#usize,7#usize)),(spelling_ 101#u8,(3#usize,2#usize))] }}
   match (Drain.follow_chains (Clause0_Loaded := Unit) loading indexes spelling drain q ⟨[]⟩ (Array.make 0#usize []).to_slice).match with
   | .ok (.Ok _,_,_,_,aliased) => some (aliased.keys.map (·.val))
   | _ => none
@@ -136,6 +137,7 @@ def ChainNowhere := followed
 def ChainThere := followed
 def ChainCycle := followed
 def ChainAll := followed
+def ChainWaits := followed
 
 /-- The libraries that count as read once the command line is queued. -/
 def FillRead : Option (List Nat) :=

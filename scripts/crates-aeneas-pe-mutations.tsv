@@ -265,6 +265,7 @@ ChainNowhere	pe-extract-queue	src/lib.rs	fallback.get(&name).copied().ok_or(fals
 ChainThere	pe-extract-queue	src/lib.rs	return Err(true);	return Err(false);	some [5, 1]	some []	PeQueueChains	follow_ok
 ChainCycle	pe-extract-queue	src/lib.rs	chains::end(resolves, name, false, |name| {	chains::end(resolves, name, true, |name| {	some [5, 1]	some [6, 5, 1]	PeQueueChains	follow_ok
 ChainAll	pe-extract-queue	src/lib.rs	|| !chains.resolve(&queue.selection, to)	|| (false && !chains.resolve(&queue.selection, to))	some [5, 1]	some [0, 6, 5, 1]	PeQueueChains	follow_ok
+ChainWaits	pe-extract-queue	src/lib.rs	|| queue.selection.lazy.provides(from)	|| (false && queue.selection.lazy.provides(from))	some [5, 1]	some [3, 5, 1]	PeQueueChains	follow_ok
 FillRead	pe-extract-queue	src/lib.rs	queue.selection.read.insert(slot);	_ = slot;	some [2, 0]	some [0]	PeQueueFill	fill_ok
 StageLibraries	pe-extract-queue	src/lib.rs	queue.queue_libraries(deferred_libraries);	_ = deferred_libraries;	some [2, 0]	some [0]	PeQueueWalk	walk_ok
 StageLate	pe-extract-queue	src/lib.rs	queue.references(stage_two.iter().copied())?;	_ = stage_two;	some [0, 2, 1, 0, 0, 0, 0, 2]	some [0, 2, 1, 0, 0, 0, 0, 0]	PeQueueWalk	walk_ok

@@ -602,9 +602,140 @@ theorem follow_same (fair : Fair g M L libs P key) {W : PeQueue.Member → Prop}
           unfold Choosing.guesses
           rw [show d3.guessed = fun _ => false from funext after.plain.guessed]; simp
         rw [after.plain.automatic,quiet] at ok
-        refine (ih after rest (by obtain ⟨x,ok,e⟩ := bind_ok.mp ok; cases e; exact ok)).after (jobs := jobs) (more := e :: more ++ g.loads jobs) ?_ ?_ ?_
+        refine (ih after rest ok).after (jobs := jobs) (more := e :: more ++ g.loads jobs) ?_ ?_ ?_
         · rw [loaded,wish_loaded]; exact congrArg (· ++ jobs) (pass_loaded _ _ s)
         · rw [files3,files2,files,List.append_assoc]
         · exact (Woven.extras extra).append (.all _)
+
+theorem turn_fresh {s : State} (h : Fresh s) (l : List (Nat × Nat)) (optional : List Nat) : Fresh (turn s [] l optional) := by
+  unfold turn
+  exact fold_fresh (fun h a => h.wish a) _ (fold_fresh (f := fun s (p : Nat × Nat) => if s.ready p.1 p.2 then s.alias p.1 p.2 else s) (fun h p => by
+    split <;> [exact h.alias p.1 p.2; exact h]) l h)
+
+/-- **All rounds.** Bald's walk and the Lean linker's selection go through the same ones, and load the same files in the same order. -/
+theorem rounds_same (fair : Fair g M L libs P key) {W : PeQueue.Member → Prop} (true_ : g.w.True W) {optional : List Nat} (small : ∀ id ∈ optional, id < g.names)
+    {fuel : Nat} : ∀ {s v r : State} {c : Choosing} {pool : Pool PeLink.Task} {work : List PeLink.Task} {res : Resolved}, Between g M L libs P key W s c pool work →
+      Fresh s → Settles g.w key optional s v → Follow g.w key optional v r → c.settle (optional.map g.spell) fuel false pool work = .ok res →
+        Ends g M L libs P s r c res := by
+  induction fuel with
+  | zero => intro s v r c pool work res _ _ _ _ ok; cases ok
+  | succ fuel ih =>
+    intro s v r c pool work res h fresh settles follow ok
+    unfold Choosing.settle at ok
+    obtain ⟨⟨d,asked⟩,round,ok⟩ := bind_ok.mp ok
+    obtain ⟨sim,filed,more,files,extra,any_,none_⟩ := ready_round fair h.sim h.filed round
+    have plain := step_plain _ _ _ _ h.plain round
+    have taken := ready_taken (sorted_one h.sim) h.taken
+    have sizes : (d.resolved.files.size != c.resolved.files.size) = !more.isEmpty := by
+      have := congrArg List.length files
+      simp only [Array.length_toList,List.length_append] at this
+      cases more with
+      | nil => simp at this; simp [this]
+      | cons => simp at this; simp [this]
+    dsimp only at ok
+    rw [sizes] at ok
+    replace ok := otherwise (by simp) ok
+    obtain ⟨⟨d2,asked2⟩,offered,ok⟩ := bind_ok.mp ok
+    obtain ⟨sim2,filed2,files2⟩ := offered_round fair sim filed small offered
+    have plain2 := step_plain _ _ _ _ plain offered
+    dsimp only at ok
+    have before : Between g M L libs P key W (turn s [] (sorted key s) optional) d2 (pool.take (asked ++ asked2)).1 (work ++ (pool.take (asked ++ asked2)).2) :=
+      ⟨by rw [PeQueue.take_append,← List.append_assoc]; exact sim2,filed2,plain2,wishes_asked _ (pass_asked (fun s p => s.ready p.1 p.2) _ h.asked),
+        taken.wishes (sorted_one sim) _⟩
+    have turned : (turn s [] (sorted key s) optional).loaded = s.loaded := by
+      unfold turn; rw [wish_loaded]; exact pass_loaded (fun s p => s.ready p.1 p.2) _ s
+    have fresh := turn_fresh fresh (sorted key s) optional
+    generalize (pool.take (asked ++ asked2)).1 = pool2 at before ok
+    generalize work ++ (pool.take (asked ++ asked2)).2 = todo at before ok
+    split at ok
+    · rename_i busy
+      cases settles with
+      | last none__ empty =>
+        exfalso
+        cases any_.mpr none__
+        have work_ := before.sim.pooled.work
+        rw [empty] at work_
+        cases work_
+        simp at busy
+      | @more _ t _ _ run rest =>
+        obtain ⟨⟨d3,pool3⟩,ran,ok⟩ := bind_ok.mp ok
+        obtain ⟨after,jobs,loaded,files3⟩ := before.run fair true_ run ran
+        refine (ih after (fun j m => by rw [drains_empty run] at m; cases m) rest follow ok).after (jobs := jobs) (more := more ++ g.loads jobs) ?_ ?_ ?_
+        · rw [loaded,turned]
+        · rw [files3,files2,files,List.append_assoc]
+        · exact (Woven.extras extra).append (.all _)
+    · rename_i idle
+      have go := ok
+      clear ok
+      simp only [Bool.or_eq_true,Bool.not_eq_true',List.isEmpty_eq_false_iff,not_or,not_not] at idle
+      obtain ⟨rfl,rfl⟩ := idle
+      have empty := fresh.empty before.asked before.sim
+      cases settles with
+      | more some_ => exact absurd some_ (by rw [any_.mp rfl,empty]; simp)
+      | last _ _ =>
+        obtain ⟨⟨e,pool3⟩,ran,go⟩ := bind_ok.mp go
+        cases quiet_plain plain2 ran
+        refine (follow_same fair true_ small before follow (by simpa using go)).after (jobs := []) (more := []) (by rw [turned]; simp) (by rw [files2,files]) .nil
+#print axioms rounds_same
+
+theorem asks_plain {l : List Nat} {s : State} (h : Taken key s) (one : ∀ p ∈ sorted key s, ∀ q ∈ sorted key s, p.1 = q.1 → p = q) : Taken key (l.foldl State.ask s) := by
+  have declared : (l.foldl State.ask s).declared = s.declared := PeQueue.fold_same State.declared (fun s a => by unfold State.ask; split <;> rfl) l s
+  have same_ : sorted key (l.foldl State.ask s) = sorted key s := by unfold sorted; rw [declared]
+  exact h.grows (fold_grows (fun s a => by unfold State.ask; split <;> [exact .refl s; exact same_grows rfl rfl rfl]) l s) one (by rw [same_]; exact one)
+    (PeQueue.asks_same l s).2.1
+
+theorem refers_taken {l : List Nat} {s : State} (h : Taken key s) (one : ∀ p ∈ sorted key s, ∀ q ∈ sorted key s, p.1 = q.1 → p = q) : Taken key (l.foldl State.refer s) := by
+  have declared : (l.foldl State.refer s).declared = s.declared := PeQueue.fold_same State.declared (f := State.refer) PeQueue.refer_declared l s
+  have same_ : sorted key (l.foldl State.refer s) = sorted key s := by unfold sorted; rw [declared]
+  exact h.grows (fold_grows refer_grows l s) one (by rw [same_]; exact one) (PeQueue.refers_same l s).2.1
+
+/-- What `Resolved.run` does once the command line is read: `work` are the files and libraries that it names. -/
+def selects (q : Request) (c : Choosing) (pool : Pool PeLink.Task) (work : List PeLink.Task) : CoreLink.Result Resolved := do
+  let (c,pool) ← Choosing.walk.run c pool work
+  let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
+  let (c,asked) ← c.step (.ask q.entry)
+  let (pool,work) := pool.take asked
+  c.settle q.offered 1024 false pool work
+
+/-- **The Lean linker loads what Bald's walk loads.** From a state in which both know the same, the Lean linker's selection loads the files of the
+model's walk, which are those that Bald loads (`walk_ok`), in the same order. Its own files for alternate names are among them. -/
+theorem selects_same (fair : Fair g M L libs P key) {W : PeQueue.Member → Prop} (true_ : g.w.True W) {q : Request} {x : Rest}
+    (entry : q.entry = x.late.map g.spell) (offered : q.offered = x.optional.map g.spell) (defaults : q.defaults.filterMap (libs[·]?) = x.deferred.map g.shelf)
+    (late : ∀ id ∈ x.late, id < g.names) (optional : ∀ id ∈ x.optional, id < g.names) (deferred : ∀ l ∈ x.deferred, L l)
+    {s r : State} (walks : Walks g.w key x s r) {c : Choosing} {pool : Pool PeLink.Task} {work : List PeLink.Task} {res : Resolved}
+    (h : Between g M L libs P key W s c pool work) (ok : selects q c pool work = .ok res) : Ends g M L libs P s r c res := by
+  obtain ⟨files,libraries,rounds,chains⟩ := walks
+  unfold selects at ok
+  obtain ⟨⟨c1,pool1⟩,ran1,ok⟩ := bind_ok.mp ok
+  obtain ⟨⟨c2,pool2⟩,ran2,ok⟩ := bind_ok.mp ok
+  obtain ⟨⟨c3,asked⟩,asks,ok⟩ := bind_ok.mp ok
+  obtain ⟨one,jobs1,loaded1,files1⟩ := h.run fair true_ files ran1
+  obtain ⟨d,asked2,shelf,ran2⟩ := Runs.step ran2
+  obtain ⟨sim,same_files,table,_⟩ := one.sim.shelves fair.placed deferred defaults shelf
+  have filed : Filed P d.resolved := by
+    refine ⟨by rw [table,same_files]; exact one.filed.size,by rw [table,same_files]; exact one.filed.led,by rw [table,same_files]; exact one.filed.has,
+      by rw [same_files]; exact one.filed.among⟩
+  have two : Between g M L libs P key W (x.deferred.foldl State.ask _) d (pool1.take asked2).1 ([] ++ (pool1.take asked2).2) :=
+    ⟨sim,filed,step_plain _ _ _ _ one.plain shelf,asks_asked _ one.asked,asks_plain one.taken (sorted_one one.sim)⟩
+  obtain ⟨three,jobs2,loaded2,files2⟩ := two.run fair true_ libraries ran2
+  replace asks : c2.ask (x.late.map g.spell) = .ok (c3,asked) := entry ▸ asks
+  obtain ⟨sim,filed,files3,_⟩ := three.sim.asks fair.placed fair.spells three.filed late asks
+  have four : Between g M L libs P key W (x.late.foldl State.refer _) c3 (pool2.take asked).1 ([] ++ (pool2.take asked).2) :=
+    ⟨sim,filed,step_plain _ (.ask (x.late.map g.spell)) _ _ three.plain asks,PeQueue.fold_asked (f := State.refer) (fun h a => h.refer a) _ three.asked,
+      refers_taken three.taken (sorted_one three.sim)⟩
+  have fresh : Fresh (x.late.foldl State.refer _) := fold_fresh (f := State.refer) (fun h a => h.refer a) x.late (s := _)
+    (fun j m => by rw [drains_empty libraries] at m; cases m)
+  dsimp only at ok
+  rw [offered] at ok
+  refine (rounds_same fair true_ optional four fresh rounds chains ok).after (jobs := jobs1 ++ jobs2) (more := g.loads jobs1 ++ g.loads jobs2) ?_ ?_ ?_
+  · rw [PeQueue.fold_same State.loaded (f := State.refer) (fun s a => by
+      unfold State.refer; split
+      · rfl
+      · dsimp only; split
+        · rfl
+        · split <;> rfl),loaded2,PeQueue.fold_same State.loaded (f := State.ask) (fun s a => by unfold State.ask; split <;> rfl),loaded1,List.append_assoc]
+  · rw [files3,files2,same_files,files1,List.append_assoc]
+  · rw [show g.loads (jobs1 ++ jobs2) = g.loads jobs1 ++ g.loads jobs2 from List.filterMap_append]; exact .all _
+#print axioms selects_same
 
 end PeQueueJoin

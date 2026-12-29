@@ -512,7 +512,7 @@ labels = true
 arbitrary = true
 parallel = true
 cases = "PeQueueCases"
-modules = { Straight = [], PeQueue = ["drains_same"], PeQueueNames = [], PartialLoop = [], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueRun = ["begin_ok", "run_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"], PeQueueChains = ["end_ok", "chain_ok", "follow_ok"], PeQueueFill = ["fill_ok"], PeQueueWalk = ["walk_ok"] }
+modules = { Straight = [], PeQueue = ["drains_same"], PeQueueNames = [], PartialLoop = [], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueRun = ["begin_ok", "run_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"], PeQueueChains = ["end_ok", "chain_ok", "follow_ok"], PeQueueFill = ["fill_ok"], PeQueueWalk = ["walk_ok"], PeQueueParts = ["runs_same"], PeQueueOrder = [], PeQueueJoin = ["rounds_same", "selects_same"] }
 
 [pe-extract-queue.models]
 "Slice.Insts.CoreCmpOrd.cmp" = """

@@ -3855,7 +3855,9 @@ Bald's own walk loads the members that this one loads, in the same order, from t
 
 ARM64EC is left out.
 
-**Next:** join the walk with `Resolved.run` of the Lean linker, which goes through chains of alternate names and optional names a little differently. Then the shortcuts, and the order for GNU `ld`.
+The Lean linker's selection loads the files of this walk, in the same order ([selects_same](../verification/aeneas/PeQueueJoin.lean)).
+
+**Next:** the state after the command line itself, from which both start. Then the shortcuts, and the order for GNU `ld`.
 Then weak and alternate names, COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).
