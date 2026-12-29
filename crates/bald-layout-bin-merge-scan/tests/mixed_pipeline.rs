@@ -149,3 +149,82 @@ fn scratch_scans_pick_the_pipelined_shard_regime() {
         assert_eq!(scratch, pipelined, "scratch and pipelined scans must agree (extracted: {extracted})");
     }
 }
+
+#[test]
+fn whole_section_representatives_keep_their_archive_scans() {
+    if Command::new("clang").arg("--version").output().is_err() {
+        eprintln!("skipping: clang required for merge fixtures");
+        return;
+    }
+    use std::fmt::Write as _;
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("many.s");
+    let object = temp.path().join("many.o");
+    // More than 256 sections select whole-section dedup. Some names
+    // repeat, and non-merge sections leave gaps in the header indices.
+    let mut assembly = String::new();
+    for at in 0..300 {
+        writeln!(assembly, ".section .rodata.str1.1,\"aMS\",@progbits,1,unique,{at}\n.asciz \"str{}\"", at % 257)
+            .unwrap();
+        if at % 10 == 0 {
+            writeln!(assembly, ".section .rodata.gap{at},\"a\",@progbits\n.byte 0").unwrap();
+        }
+    }
+    fs::write(&source, assembly).unwrap();
+    let result = Command::new("clang")
+        .args(["--target=x86_64-linux-gnu", "-c", "-o"])
+        .arg(&object)
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let bytes = fs::read(object).unwrap();
+    let storage = LinkStorage::new();
+    let member = bald_test_support_par::par(|par| parse_object(par, &storage, "member", &bytes)).unwrap();
+    member.origin = member.origin.try_with_load_order(1, true).unwrap();
+    let files: [FileRef<'_>; 1] = [member];
+    let inputs: Vec<_> = files[0]
+        .sections
+        .iter()
+        .enumerate()
+        .filter(|(_, sh)| files[0].section_name(sh) == b".rodata.str1.1")
+        .map(|(i, _)| InputSectionId::from_usize_unchecked(0, i))
+        .collect();
+    assert_eq!(inputs.len(), 300);
+    let cache = CacheHandles::new(None).recorder().read();
+    for archive_bytes in [8 << 20, 32 << 20] {
+        let pipeline = MergePipeline::new(2, DebugOutput::Keep, archive_bytes);
+        bald_test_support_par::par(|par| pipeline.fill(par, &storage, cache, 1, files[0]));
+        let collect = |loaded| {
+            let scanned = bald_test_support_par::par(|par| {
+                scan_merge_sections_dispatch_pipelined(
+                    par,
+                    &storage,
+                    cache,
+                    &files,
+                    &inputs,
+                    OrphanNaming::of(false, None, false),
+                    &[loaded],
+                    &pipeline,
+                )
+            })
+            .unwrap();
+            let ScannedSectionsAny::Large(scans) = scanned else { panic!("expected archive shards") };
+            scans
+        };
+        let ready = collect(1);
+        let again = collect(1);
+        let missing = collect(0);
+        for at in 0..inputs.len() {
+            let rep = at % 257;
+            assert_eq!(ready.representatives[at].index(), rep);
+            let (scan, hit, hash2) = ready.sections[at];
+            assert!(!hit);
+            assert_eq!(hash2, archive_bytes == 32 << 20);
+            assert_eq!(scan.frags.len(), 1);
+            assert_eq!(scan.frags[0].id(), missing.sections[at].0.frags[0].id());
+            assert!(std::ptr::eq(scan.frags, again.sections[rep].0.frags));
+            assert!(!std::ptr::eq(scan.frags, missing.sections[at].0.frags));
+        }
+    }
+}
