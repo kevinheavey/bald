@@ -1,0 +1,6 @@
+--- a/meson.build
++++ b/meson.build
+@@ -9,3 +9,2 @@
+ build_args = [
+-  '-O2',
+   '-Wno-missing-braces',

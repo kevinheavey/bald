@@ -1,0 +1,992 @@
+{
+  "app-admin/sud-1.3-r3": {
+    "file": "distfiles/3c/sud-1.3.tar.gz",
+    "size": 117542,
+    "sha256": "c4fdf9dfc7a58daf75cb37d2bc4d10d3767216e2b8e4861a87c2d274bac252a0",
+    "license": "BSD GPL-2",
+    "root": "sud-1.3",
+    "review": "Check shipped Bison 1.35 skeleton exception against the actual parser and flex output. Gentoo removes the bundled Berkeley queue.h with advertising clause. Identify the system header provider and keep the removed header separate on review.",
+    "members": {
+      "1-1 499-527": [
+        "sud/conf_lexer.c"
+      ],
+      "1-2 37-65 295-323": [
+        "sud/conf_parser.c"
+      ],
+      "1-29": [
+        "login/login.c",
+        "su/su.c",
+        "sud/conf.c",
+        "sud/conf.h",
+        "sud/control.c",
+        "sud/control.h",
+        "sud/extern.h",
+        "sud/interactive.c",
+        "sud/main.c",
+        "sud/noninteractive.c",
+        "sud/popen.c",
+        "sud/request.c",
+        "sud/service.c",
+        "sud/session.c",
+        "sud/session.h",
+        "sud/utility.c"
+      ],
+      "1-35": [
+        "sud/queue.h"
+      ],
+      "2-30": [
+        "sud/conf_lexer.l",
+        "sud/conf_parser.y"
+      ],
+      "all": [
+        "AUTHORS",
+        "COPYING"
+      ]
+    }
+  },
+  "app-editors/jupp-3.1_p41-r1": {
+    "file": "distfiles/63/joe-3.1jupp41.tgz",
+    "size": 505002,
+    "sha256": "7bb8ea8af519befefff93ec3c9e32108d7f2b83216c9bc7b01aef5098861c82f",
+    "license": "GPL-1",
+    "root": "jupp",
+    "review": "Review GPL v1 combined-binary permission in main.c and HINTS against ncurses and SELinux linkage. Retain mirabilos, Miller, Berkeley and Unicode UCD 15.0.0 terms. Check conditional popen and string replacements. Check jupprc terms for the filtered builtins.c resource.",
+    "members": {
+      "1-10": [
+        "help.c"
+      ],
+      "1-19": [
+        "win32.c"
+      ],
+      "1-29": [
+        "main.c"
+      ],
+      "1-30": [
+        "compat.c"
+      ],
+      "1-6": [
+        "ushell.h"
+      ],
+      "1-7": [
+        "b.c",
+        "b.h",
+        "blocks.c",
+        "blocks.h",
+        "builtin.c",
+        "bw-lgen.inc",
+        "bw.c",
+        "bw.h",
+        "charmap.h",
+        "cmd.c",
+        "cmd.h",
+        "dir.c",
+        "hash.c",
+        "hash.h",
+        "kbd.c",
+        "kbd.h",
+        "macro.c",
+        "macro.h",
+        "main.h",
+        "menu.c",
+        "menu.h",
+        "path.c",
+        "path.h",
+        "poshist.c",
+        "poshist.h",
+        "pw.c",
+        "pw.h",
+        "queue.c",
+        "queue.h",
+        "qw.c",
+        "qw.h",
+        "rc.h",
+        "regex.c",
+        "regex.h",
+        "scrn.c",
+        "scrn.h",
+        "syntax.c",
+        "syntax.h",
+        "tab.c",
+        "tab.h",
+        "termcap.c",
+        "termcap.h",
+        "termidx.c",
+        "tty.c",
+        "tty.h",
+        "tw.h",
+        "ublock.c",
+        "ublock.h",
+        "uedit.c",
+        "uedit.h",
+        "uerror.c",
+        "uerror.h",
+        "ufile.c",
+        "ufile.h",
+        "uformat.c",
+        "uformat.h",
+        "uisrch.c",
+        "uisrch.h",
+        "umath.c",
+        "umath.h",
+        "undo.c",
+        "undo.h",
+        "usearch.c",
+        "usearch.h",
+        "ushell.c",
+        "utag.c",
+        "utag.h",
+        "utf8.h",
+        "va.c",
+        "va.h",
+        "vfile.c",
+        "vfile.h",
+        "vs.c",
+        "vs.h",
+        "w.c",
+        "w.h"
+      ],
+      "1-8": [
+        "help.h",
+        "utf8.c",
+        "utils.c"
+      ],
+      "1-9": [
+        "rc.c",
+        "tw.c",
+        "utils.h"
+      ],
+      "135-253": [
+        "HINTS"
+      ],
+      "2-32": [
+        "popen.inc"
+      ],
+      "4-10": [
+        "charmap.c"
+      ],
+      "4-12 19-52 57-57 67-70": [
+        "i18n.c"
+      ],
+      "4-29 116-130": [
+        "strlfun.inc"
+      ],
+      "8-27": [
+        "types.h"
+      ],
+      "all": [
+        "COPYING"
+      ],
+      "1-14": [
+        "jupprc"
+      ]
+    }
+  },
+  "dev-lang/yasm-1.3.0-r2": {
+    "file": "distfiles/a0/yasm-1.3.0.tar.gz",
+    "size": 1492156,
+    "sha256": "3dce6601b495f5b3d45b59f7d2492a340ee7e84b5beca17e48f862502bd5603f",
+    "license": "BSD-2 BSD || ( Artistic GPL-2 LGPL-2 )",
+    "root": "yasm-1.3.0",
+    "review": "Resolve NASM Licence referenced by preprocessor headers independently of COPYING. Review BitVector alternatives, generated x86 tables, re2c output permission and genstring license.c. Separate build utilities from target modules.",
+    "members": {
+      "1-1": [
+        "libyasm/md5.h",
+        "x86insn_gas.gperf",
+        "x86insn_nasm.gperf",
+        "x86insns.c"
+      ],
+      "1-1 4-10": [
+        "libyasm/phash.c"
+      ],
+      "1-2": [
+        "tools/re2c/bootstrap/scanner.c",
+        "tools/re2c/scanner.c"
+      ],
+      "1-24": [
+        "libyasm/md5.c"
+      ],
+      "1-25": [
+        "frontends/yasm/genstring.py",
+        "libyasm/tests/bitvect_test.c",
+        "libyasm/tests/combpath_test.c",
+        "libyasm/tests/floatnum_test.c",
+        "libyasm/tests/leb128_test.c",
+        "libyasm/tests/splitpath_test.c",
+        "libyasm/tests/uncstring_test.c",
+        "modules/arch/x86/gen_x86_insn.py",
+        "modules/arch/x86/x86cpu.gperf",
+        "modules/arch/x86/x86regtmod.gperf",
+        "tools/python-yasm/setup.py"
+      ],
+      "1-26": [
+        "frontends/tasm/tasm-options.h",
+        "frontends/yasm/yasm-options.h",
+        "frontends/yasm/yasm-plugin.c",
+        "frontends/yasm/yasm-plugin.h",
+        "libyasm/assocdat.c",
+        "libyasm/bc-align.c",
+        "libyasm/bc-data.c",
+        "libyasm/bc-incbin.c",
+        "libyasm/bc-org.c",
+        "libyasm/bc-reserve.c",
+        "libyasm/bytecode.c",
+        "libyasm/cmake-module.c",
+        "libyasm/errwarn.c",
+        "libyasm/expr.c",
+        "libyasm/file.c",
+        "libyasm/insn.c",
+        "libyasm/intnum.c",
+        "libyasm/linemap.c",
+        "libyasm/module.h",
+        "libyasm/section.c",
+        "libyasm/symrec.c",
+        "libyasm/valparam.c",
+        "libyasm/value.c",
+        "libyasm/xmalloc.c",
+        "modules/arch/lc3b/lc3barch.c",
+        "modules/arch/lc3b/lc3barch.h",
+        "modules/arch/lc3b/lc3bbc.c",
+        "modules/arch/lc3b/lc3bid.re",
+        "modules/arch/x86/x86arch.c",
+        "modules/arch/x86/x86arch.h",
+        "modules/arch/x86/x86bc.c",
+        "modules/arch/x86/x86expr.c",
+        "modules/arch/x86/x86id.c",
+        "modules/dbgfmts/codeview/cv-dbgfmt.c",
+        "modules/dbgfmts/codeview/cv-dbgfmt.h",
+        "modules/dbgfmts/dwarf2/dwarf2-aranges.c",
+        "modules/dbgfmts/dwarf2/dwarf2-dbgfmt.c",
+        "modules/dbgfmts/dwarf2/dwarf2-dbgfmt.h",
+        "modules/dbgfmts/dwarf2/dwarf2-info.c",
+        "modules/dbgfmts/null/null-dbgfmt.c",
+        "modules/dbgfmts/stabs/stabs-dbgfmt.c",
+        "modules/listfmts/nasm/nasm-listfmt.c",
+        "modules/objfmts/bin/bin-objfmt.c",
+        "modules/objfmts/coff/coff-objfmt.c",
+        "modules/objfmts/coff/coff-objfmt.h",
+        "modules/objfmts/coff/win64-except.c",
+        "modules/objfmts/dbg/dbg-objfmt.c",
+        "modules/objfmts/elf/elf-machine.h",
+        "modules/objfmts/elf/elf-objfmt.c",
+        "modules/objfmts/elf/elf-x86-amd64.c",
+        "modules/objfmts/elf/elf-x86-x32.c",
+        "modules/objfmts/elf/elf-x86-x86.c",
+        "modules/objfmts/elf/elf.c",
+        "modules/objfmts/elf/elf.h",
+        "modules/objfmts/rdf/rdf-objfmt.c",
+        "modules/objfmts/xdf/xdf-objfmt.c",
+        "modules/parsers/nasm/nasm-parse.c",
+        "modules/parsers/nasm/nasm-parser-struct.h",
+        "modules/parsers/nasm/nasm-parser.c",
+        "modules/parsers/nasm/nasm-parser.h",
+        "modules/preprocs/gas/gas-preproc.c",
+        "modules/preprocs/nasm/nasm-preproc.c",
+        "modules/preprocs/raw/raw-preproc.c",
+        "plugins/dbg/dbg-objfmt.c"
+      ],
+      "1-26 221-222": [
+        "frontends/yasm/yasm.c"
+      ],
+      "1-26 224-225": [
+        "frontends/vsyasm/vsyasm.c"
+      ],
+      "1-27": [
+        "genstring.c",
+        "libyasm/genmodule.c",
+        "modules/objfmts/macho/macho-objfmt.c",
+        "modules/preprocs/cpp/cpp-preproc.c",
+        "modules/preprocs/nasm/genversion.c",
+        "test_hd.c",
+        "tools/genmacro/genmacro.c",
+        "tools/genperf/genperf.c"
+      ],
+      "1-27 232-233": [
+        "frontends/tasm/tasm.c"
+      ],
+      "1-28": [
+        "libyasm/floatnum.c",
+        "modules/parsers/nasm/nasm-token.re"
+      ],
+      "1-29": [
+        "frontends/tasm/tasm-options.c",
+        "frontends/yasm/yasm-options.c",
+        "libyasm.h",
+        "libyasm/arch.h",
+        "libyasm/assocdat.h",
+        "libyasm/bytecode.h",
+        "libyasm/coretype.h",
+        "libyasm/dbgfmt.h",
+        "libyasm/errwarn.h",
+        "libyasm/expr.h",
+        "libyasm/file.h",
+        "libyasm/hamt.h",
+        "libyasm/insn.h",
+        "libyasm/intnum.h",
+        "libyasm/linemap.h",
+        "libyasm/listfmt.h",
+        "libyasm/objfmt.h",
+        "libyasm/parser.h",
+        "libyasm/preproc.h",
+        "libyasm/section.h",
+        "libyasm/symrec.h",
+        "libyasm/valparam.h",
+        "libyasm/value.h",
+        "modules/dbgfmts/codeview/cv-symline.c",
+        "modules/dbgfmts/codeview/cv-type.c",
+        "modules/dbgfmts/dwarf2/dwarf2-line.c",
+        "modules/parsers/gas/gas-parse-intel.c",
+        "modules/parsers/gas/gas-parse.c",
+        "modules/parsers/gas/gas-parser.c",
+        "modules/parsers/gas/gas-parser.h",
+        "modules/parsers/gas/gas-token.re",
+        "util.h"
+      ],
+      "1-3": [
+        "tools/re2c/mbo_getopt.c",
+        "tools/re2c/mbo_getopt.h"
+      ],
+      "1-30": [
+        "libyasm/strsep.c",
+        "libyasm/xstrdup.c"
+      ],
+      "1-31": [
+        "libyasm/floatnum.h",
+        "libyasm/hamt.c",
+        "libyasm/strcasecmp.c"
+      ],
+      "1-33": [
+        "libyasm/compat-queue.h",
+        "libyasm/mergesort.c"
+      ],
+      "1-6 132-145": [
+        "tools/re2c/README"
+      ],
+      "1-7": [
+        "modules/preprocs/gas/gas-eval.h",
+        "modules/preprocs/nasm/nasm-eval.h",
+        "modules/preprocs/nasm/nasm-pp.h",
+        "modules/preprocs/nasm/nasmlib.c",
+        "modules/preprocs/nasm/nasmlib.h"
+      ],
+      "1-9": [
+        "modules/preprocs/gas/gas-eval.c",
+        "modules/preprocs/nasm/nasm-eval.c",
+        "modules/preprocs/nasm/nasm.h",
+        "tools/genperf/perfect.h",
+        "libyasm/phash.h"
+      ],
+      "2-10": [
+        "modules/preprocs/nasm/nasm-pp.c"
+      ],
+      "3850-4045": [
+        "libyasm/bitvect.c"
+      ],
+      "469-666": [
+        "libyasm/bitvect.h"
+      ],
+      "all": [
+        "AUTHORS",
+        "Artistic.txt",
+        "BSD.txt",
+        "COPYING",
+        "GNU_GPL-2.0",
+        "GNU_LGPL-2.0",
+        "tools/re2c/NO_WARRANTY"
+      ],
+      "1-48": [
+        "tools/genperf/perfect.c"
+      ]
+    }
+  },
+  "dev-libs/libelf-0.8.13-r4": {
+    "file": "distfiles/80/libelf-0.8.13.tar.gz",
+    "size": 148529,
+    "sha256": "591a9b4ec81c1f2042a97aa60564e0cb79d041c52faa7416acb38bc95bd2c76d",
+    "license": "LGPL-2+",
+    "root": "libelf-0.8.13",
+    "review": "Check LGPL library v2 or later, shared versus archive objects, configured sys_elf.h and multilib wrappers after the build patch. Confirm relinking materials.",
+    "members": {
+      "1-18": [
+        "acconfig.h",
+        "lib/32.fsize.c",
+        "lib/32.getehdr.c",
+        "lib/32.getphdr.c",
+        "lib/32.getshdr.c",
+        "lib/32.newehdr.c",
+        "lib/32.newphdr.c",
+        "lib/32.xlatetof.c",
+        "lib/64.xlatetof.c",
+        "lib/assert.c",
+        "lib/begin.c",
+        "lib/byteswap.h",
+        "lib/checksum.c",
+        "lib/cntl.c",
+        "lib/cook.c",
+        "lib/data.c",
+        "lib/elf_repl.h",
+        "lib/end.c",
+        "lib/errmsg.c",
+        "lib/errno.c",
+        "lib/errors.h",
+        "lib/ext_types.h",
+        "lib/fill.c",
+        "lib/flag.c",
+        "lib/gelf.h",
+        "lib/gelfehdr.c",
+        "lib/gelfphdr.c",
+        "lib/gelfshdr.c",
+        "lib/gelftrans.c",
+        "lib/getarhdr.c",
+        "lib/getaroff.c",
+        "lib/getarsym.c",
+        "lib/getbase.c",
+        "lib/getdata.c",
+        "lib/getident.c",
+        "lib/getscn.c",
+        "lib/hash.c",
+        "lib/input.c",
+        "lib/kind.c",
+        "lib/libelf.h",
+        "lib/memset.c",
+        "lib/ndxscn.c",
+        "lib/newdata.c",
+        "lib/newscn.c",
+        "lib/next.c",
+        "lib/nextscn.c",
+        "lib/nlist.c",
+        "lib/nlist.h",
+        "lib/opt.delscn.c",
+        "lib/private.h",
+        "lib/rand.c",
+        "lib/rawdata.c",
+        "lib/rawfile.c",
+        "lib/strptr.c",
+        "lib/swap64.c",
+        "lib/sys_elf.h.in",
+        "lib/update.c",
+        "lib/verdef.h",
+        "lib/verdef_32_tof.c",
+        "lib/verdef_32_tom.c",
+        "lib/verdef_64_tof.c",
+        "lib/verdef_64_tom.c",
+        "lib/verneed.h",
+        "lib/version.c",
+        "lib/x.elfext.c",
+        "lib/x.movscn.c",
+        "lib/x.remscn.c",
+        "po/gmo2msg.c"
+      ],
+      "all": [
+        "COPYING.LIB"
+      ]
+    }
+  },
+  "media-gfx/psftools-1.0.10": {
+    "file": "distfiles/ac/psftools-1.0.10.tar.gz",
+    "size": 764867,
+    "sha256": "1bc03214a29c4fc461a7aa11b9a3debde419b1271fa5110273ded961774e2b6f",
+    "license": "GPL-2",
+    "root": "psftools-1.0.10",
+    "review": "Keep Unicode 8859 notices attached. Establish permission separately for Linux kbd .uni and UNICODE.ORG mappings including Microsoft tables. Check which generated tables and conversion tools entered the link.",
+    "members": {
+      "1-14": [
+        "lib/CP437.c"
+      ],
+      "1-15": [
+        "lib/CP1250.c",
+        "lib/CP1251.c",
+        "lib/CP1252.c",
+        "lib/CP1253.c",
+        "lib/CP1254.c",
+        "lib/CP1255.c",
+        "lib/CP1256.c",
+        "lib/CP1257.c",
+        "lib/CP1258.c"
+      ],
+      "1-16": [
+        "lib/CP874.c"
+      ],
+      "1-17": [
+        "lib/CP852.c",
+        "lib/CP855.c",
+        "lib/CP857.c",
+        "lib/CP860.c",
+        "lib/CP861.c",
+        "lib/CP862.c",
+        "lib/CP863.c",
+        "lib/CP864.c",
+        "lib/CP869.c"
+      ],
+      "1-18": [
+        "include/psflib.h",
+        "include/psfutils.h",
+        "lib/dumpcps.c",
+        "lib/mappings.c",
+        "lib/psferror.c",
+        "lib/psfio.c",
+        "lib/psfio.h",
+        "lib/psflib.c",
+        "lib/psfpix.c",
+        "lib/psfucs.c",
+        "lib/psfucs2.c",
+        "lib/psfutil1.c",
+        "lib/psfutil2.c",
+        "lib/psfutil3.c",
+        "lib/psfver.c",
+        "tools/bbc2psf.c",
+        "tools/cnvmulti.c",
+        "tools/cnvshell.c",
+        "tools/cnvshell.inc",
+        "tools/cpi.h",
+        "tools/cpi2psf.c",
+        "tools/cpialloc.c",
+        "tools/cpicomp.c",
+        "tools/cpidcomp.c",
+        "tools/cpidump.c",
+        "tools/cpiload.c",
+        "tools/cpisave.c",
+        "tools/ldshell.c",
+        "tools/load_pc.c",
+        "tools/loadpsf.c",
+        "tools/mda2psf.c",
+        "tools/page2cp2.c",
+        "tools/psf2bbc.c",
+        "tools/psf2bdf.c",
+        "tools/psf2bsd.c",
+        "tools/psf2inc.c",
+        "tools/psf2raw.c",
+        "tools/psf2txt.c",
+        "tools/psf2wof.c",
+        "tools/psf2wyse.c",
+        "tools/psf2xbm.c",
+        "tools/psf2zx.c",
+        "tools/psfjoin.c",
+        "tools/psfmerge.c",
+        "tools/psfpages.c",
+        "tools/psfs2cpi.c",
+        "tools/psfs2mda.c",
+        "tools/psfxform.c",
+        "tools/raw2psf.c",
+        "tools/txt2psf.c",
+        "tools/wof2psf.c",
+        "tools/wyse2psf.c",
+        "tools/zx2psf.c",
+        "tools/zxflib.c",
+        "winfonts/cnvmulti.c",
+        "winfonts/cnvshell.c",
+        "winfonts/cnvshell.inc",
+        "winfonts/fnt2psf.c",
+        "winfonts/fnts2fon.c",
+        "winfonts/mswfnt.h",
+        "winfonts/mswfntw.c",
+        "winfonts/psf2fnt.c"
+      ],
+      "1-35": [
+        "lib/8859-13.c",
+        "lib/8859-16.c"
+      ],
+      "1-36": [
+        "lib/8859-14.c"
+      ],
+      "1-5": [
+        "lib/8859-1.c",
+        "lib/8859-10.c",
+        "lib/8859-15.c",
+        "lib/8859-2.c",
+        "lib/8859-3.c",
+        "lib/8859-4.c",
+        "lib/8859-5.c",
+        "lib/8859-6.c",
+        "lib/8859-7.c",
+        "lib/8859-8.c",
+        "lib/8859-9.c",
+        "lib/BBCMICRO.c",
+        "lib/CP775.c",
+        "lib/CP866.c",
+        "lib/PPC860.c",
+        "lib/PPC865.c"
+      ],
+      "1-6": [
+        "lib/AMSTRAD.c",
+        "lib/CP367.c",
+        "lib/CP737.c",
+        "lib/CP850.c",
+        "lib/CP858.c",
+        "lib/CP865.c",
+        "lib/PCGEM.c",
+        "lib/PPCGREEK.c"
+      ],
+      "1-7": [
+        "lib/PPC437.c"
+      ],
+      "2-19": [
+        "winfonts/mswfntr.c"
+      ],
+      "all": [
+        "AUTHORS",
+        "COPYING"
+      ]
+    }
+  },
+  "net-libs/libmnl-1.0.5": {
+    "file": "distfiles/30/libmnl-1.0.5.tar.bz2",
+    "size": 314791,
+    "sha256": "274b9b919ef3152bfb3da3a13c950dd60d6e2bcd54230ffeca298d03b40d0525",
+    "license": "LGPL-2.1",
+    "root": "libmnl-1.0.5",
+    "review": "Library headers in src allow LGPL 2.1 or later versus Gentoo LGPL-2.1. Distinguish public domain examples and check kernel header provenance.",
+    "members": {
+      "1-1": [
+        "examples/genl/genl-family-get.c",
+        "examples/genl/genl-group-events.c",
+        "examples/kobject/kobject-event.c",
+        "examples/netfilter/nf-log.c",
+        "examples/netfilter/nf-queue.c",
+        "examples/netfilter/nfct-create-batch.c",
+        "examples/netfilter/nfct-dump.c",
+        "examples/netfilter/nfct-event.c",
+        "examples/rtnl/rtnl-addr-add.c",
+        "examples/rtnl/rtnl-addr-dump.c",
+        "examples/rtnl/rtnl-link-dump.c",
+        "examples/rtnl/rtnl-link-dump2.c",
+        "examples/rtnl/rtnl-link-dump3.c",
+        "examples/rtnl/rtnl-link-event.c",
+        "examples/rtnl/rtnl-link-set.c",
+        "examples/rtnl/rtnl-neigh-dump.c",
+        "examples/rtnl/rtnl-route-add.c",
+        "examples/rtnl/rtnl-route-dump.c",
+        "examples/rtnl/rtnl-route-event.c"
+      ],
+      "1-5": [
+        "examples/netfilter/nfct-daemon.c"
+      ],
+      "1-8": [
+        "src/attr.c",
+        "src/callback.c",
+        "src/nlmsg.c",
+        "src/socket.c"
+      ],
+      "all": [
+        "COPYING"
+      ]
+    }
+  },
+  "net-mail/mpop-1.4.21": {
+    "file": "distfiles/44/mpop-1.4.21.tar.xz",
+    "size": 405468,
+    "sha256": "4ca0d1e0d01366fe3e0cf490d88d154df511278fb595638713be3ca675665855",
+    "license": "GPL-3",
+    "root": "mpop-1.4.21",
+    "review": "Compare GPL v3 or later README with GPL-3 and verify fetchmail 6.3.26 netrc COPYING reference. Check MD5 fallback terms, GNU helpers and actual TLS backend including OpenSSL linkage.",
+    "members": {
+      "1-12": [
+        "src/netrc.c"
+      ],
+      "1-16": [
+        "src/base64.h",
+        "src/gettext.h"
+      ],
+      "1-20": [
+        "src/eval.c",
+        "src/eval.h",
+        "src/mtls-libtls.c",
+        "src/password.h"
+      ],
+      "1-20 830-833": [
+        "src/mpopd.c"
+      ],
+      "1-21": [
+        "src/delivery.c",
+        "src/delivery.h",
+        "src/list.c",
+        "src/list.h",
+        "src/password.c",
+        "src/readbuf.c",
+        "src/readbuf.h",
+        "src/stream.c",
+        "src/stream.h",
+        "src/uidls.c",
+        "src/uidls.h",
+        "src/xalloc.c",
+        "src/xalloc.h"
+      ],
+      "1-22": [
+        "src/md5-apps.c",
+        "src/md5-apps.h",
+        "src/mtls-gnutls.c",
+        "src/mtls.c",
+        "src/mtls.h",
+        "src/net.c",
+        "src/net.h",
+        "src/pop3.h",
+        "src/tools.c",
+        "src/tools.h"
+      ],
+      "1-22 155-168": [
+        "src/mtls-openssl.c"
+      ],
+      "1-23": [
+        "src/conf.c",
+        "src/conf.h",
+        "src/pop3.c"
+      ],
+      "1-24": [
+        "src/md5.h"
+      ],
+      "1-24 2242-2247": [
+        "src/mpop.c"
+      ],
+      "1-36": [
+        "src/md5.c"
+      ],
+      "1-4": [
+        "src/netrc.h"
+      ],
+      "1-40": [
+        "src/base64.c"
+      ],
+      "26-29": [
+        "README"
+      ],
+      "all": [
+        "AUTHORS",
+        "COPYING",
+        "THANKS"
+      ]
+    }
+  },
+  "net-misc/lksctp-tools-1.0.21": {
+    "file": "distfiles/08/lksctp-tools-1.0.21.tar.gz",
+    "size": 569526,
+    "sha256": "8738bf17ecffbbe2440a6e2ffaf1cbcebb633fc99d63d88761af35c02a571893",
+    "license": "|| ( GPL-2+ LGPL-2.1 )",
+    "root": "lksctp-tools-1.0.21",
+    "review": "Review per object. GPL applications, LGPL 2.1 libsctp, BSD withsctp and Otis table permission cannot be resolved by one package-wide choice. Check configured sctp.h, tests and static linkage. Preserve non-UTF-8 bindx_test.c credit. Check its GPL v2.0 wording.",
+    "members": {
+      "1-14": [
+        "src/apps/bindx_test.c"
+      ],
+      "1-20": [
+        "src/lib/connectx.c",
+        "src/lib/peeloff.c",
+        "src/lib/sendmsg.c"
+      ],
+      "1-21": [
+        "src/lib/opt_info.c"
+      ],
+      "1-23": [
+        "src/lib/addrs.c"
+      ],
+      "1-24": [
+        "src/lib/bindx.c"
+      ],
+      "1-30": [
+        "src/withsctp/checksctp.c",
+        "src/withsctp/sctp_load_libs.c"
+      ],
+      "1-31": [
+        "src/func_tests/test_sctp_sendvrecvv.c",
+        "src/include/netinet/sctp.h.in"
+      ],
+      "1-33": [
+        "src/apps/sctp_status.c",
+        "src/apps/sctp_xconnect.c"
+      ],
+      "1-34": [
+        "src/func_tests/test_connect.c",
+        "src/func_tests/test_connectx.c",
+        "src/func_tests/test_getname.c",
+        "src/withsctp/sctp_sockopt.c"
+      ],
+      "1-35": [
+        "src/func_tests/test_1_to_1_events.c"
+      ],
+      "1-36": [
+        "src/func_tests/test_1_to_1_initmsg_connect.c",
+        "src/func_tests/test_1_to_1_threads.c",
+        "src/func_tests/test_recvmsg.c",
+        "src/func_tests/test_tcp_style.c"
+      ],
+      "1-37": [
+        "src/func_tests/test_assoc_shutdown.c",
+        "src/func_tests/test_autoclose.c",
+        "src/func_tests/test_peeloff.c",
+        "src/withsctp/sctp_bind.c",
+        "src/withsctp/sctp_socket.c"
+      ],
+      "1-38": [
+        "src/apps/myftp.c",
+        "src/apps/nagle_rcv.c",
+        "src/apps/nagle_snd.c",
+        "src/func_tests/test_assoc_abort.c",
+        "src/func_tests/test_sctp_sendrecvmsg.c",
+        "src/func_tests/test_timetolive.c"
+      ],
+      "1-39": [
+        "src/func_tests/test_1_to_1_rtoinfo.c",
+        "src/func_tests/test_1_to_1_sendto.c"
+      ],
+      "1-4 37-42": [
+        "README"
+      ],
+      "1-40": [
+        "src/apps/sctp_test.c"
+      ],
+      "1-41": [
+        "src/apps/sctp_darn.c",
+        "src/func_tests/test_1_to_1_shutdown.c",
+        "src/func_tests/test_basic.c",
+        "src/func_tests/test_fragments.c",
+        "src/func_tests/test_sockopt.c"
+      ],
+      "1-42": [
+        "src/func_tests/test_1_to_1_nonblock.c",
+        "src/func_tests/test_1_to_1_recvfrom.c",
+        "src/func_tests/test_inaddr_any.c",
+        "src/testlib/sctputil.c"
+      ],
+      "1-43": [
+        "src/func_tests/test_1_to_1_recvmsg.c",
+        "src/func_tests/test_1_to_1_send.c"
+      ],
+      "1-45": [
+        "src/func_tests/test_1_to_1_connect.c",
+        "src/func_tests/test_1_to_1_connectx.c"
+      ],
+      "1-46": [
+        "src/testlib/sctputil.h"
+      ],
+      "1-48": [
+        "src/lib/recvmsg.c"
+      ],
+      "1-50": [
+        "src/func_tests/test_1_to_1_sendmsg.c"
+      ],
+      "1-51": [
+        "src/func_tests/test_1_to_1_accept_close.c"
+      ],
+      "1-57": [
+        "src/func_tests/test_1_to_1_addrs.c",
+        "src/withsctp/sctp_socket.h"
+      ],
+      "1-59": [
+        "src/func_tests/test_1_to_1_socket_bind_listen.c"
+      ],
+      "1-61": [
+        "src/func_tests/test_1_to_1_sockopt.c"
+      ],
+      "1-64 97-98": [
+        "src/apps/peel_client.c"
+      ],
+      "1-65 98-99": [
+        "src/apps/peel_server.c"
+      ],
+      "all": [
+        "AUTHORS",
+        "COPYING",
+        "COPYING.lib"
+      ]
+    }
+  },
+  "net-misc/pen-0.34.1-r1": {
+    "file": "distfiles/a7/pen-0.34.1.tar.gz",
+    "size": 184622,
+    "sha256": "2b640795029df9d1672e17202c109cc5d42538f6754a6070dc27da640881e864",
+    "license": "GPL-2+",
+    "root": "pen-0.34.1",
+    "review": "Check GPL v2 or later coverage for unmarked helpers including ssl.c. Verify OpenSSL and GeoIP selection and compatibility. COPYING lines 166-177 give a conditional OpenSSL exception for portions only. Establish file-specific coverage before relying on it.",
+    "members": {
+      "1-18": [
+        "pen.c",
+        "penctl.c",
+        "penlog.c",
+        "penlogd.c"
+      ],
+      "1-20": [
+        "mergelogs.c"
+      ],
+      "all": [
+        "AUTHORS",
+        "COPYING"
+      ],
+      "341-341": [
+        "ChangeLog"
+      ]
+    }
+  },
+  "net-misc/vrrpd-1.18": {
+    "file": "distfiles/39/vrrpd-1.18.tar.bz2",
+    "size": 242752,
+    "sha256": "fb6af691d4538a91182b93b22d7dc32d71786dc225fd32bcde5e59116cbad850",
+    "license": "GPL-2+",
+    "root": "Vrrpd-v1.18-4fdb0d95fd6a09a229a31e975b01271f6245ab5b",
+    "review": "Trace unmarked vrrpd.c and atropos.c separately. Check JME SOFT and POIPOI SOFT terms and actual inclusion of ll_map.c. Manual author credit alone gives no grant. Exclude RFC documents from target inference.",
+    "members": {
+      "1-11": [
+        "libnetlink.c",
+        "ll_map.c"
+      ],
+      "1-13": [
+        "proto.h"
+      ],
+      "1-8": [
+        "ipaddr.c",
+        "ipaddr.h"
+      ],
+      "72-74": [
+        "vrrpd.8"
+      ],
+      "all": [
+        "COPYING"
+      ]
+    }
+  },
+  "sys-apps/seedfiles-1.7": {
+    "file": "distfiles/42/seedfiles-1.7.tar.gz",
+    "size": 59981,
+    "sha256": "a1e9c2e25dfec94a3fe01ed86004943b941d230a411166d120672c37e664f237",
+    "license": "GPL-3+",
+    "root": "seedfiles-1.7",
+    "review": "Meson declares 1.4.2 inside the 1.7 archive. Confirm snapshot, selected platform sources and ACL linkage. SPDX lines specify GPL v3 or later without naming a holder.",
+    "members": {
+      "1-1": [
+        "src/chase.h",
+        "src/clean.c",
+        "src/clean.h",
+        "src/create.c",
+        "src/create.h",
+        "src/execute.c",
+        "src/execute.h",
+        "src/glob_portable.c",
+        "src/glob_portable.h",
+        "src/hashmap.c",
+        "src/hashmap.h",
+        "src/main.c",
+        "src/offline-password.c",
+        "src/offline-password.h",
+        "src/parse.c",
+        "src/parse.h",
+        "src/perms.c",
+        "src/perms.h",
+        "src/platform/linux.c",
+        "src/platform/linux_chase.c",
+        "src/platform/platform.h",
+        "src/platform/posix.c",
+        "src/platform/posix_chase.c",
+        "src/specifier.c",
+        "src/specifier.h",
+        "src/util.c",
+        "src/util.h",
+        "test/test-hashmap.c",
+        "test/test-parse.c",
+        "test/test-util.c"
+      ],
+      "1-3": [
+        "meson.build"
+      ],
+      "all": [
+        "COPYING"
+      ]
+    }
+  }
+}
