@@ -1,0 +1,10 @@
+{
+  "app-editors/shed-1.16": "69cbdc8cfe5b2c6a1e06b9081ef0c674acc51a1c11b905b6896c83dff51d0733",
+  "app-misc/tpipe-1.6-r2": "cb4340bd148fff77ca85050b0b6eeb61419a8443e74aea1d2abf6aa15ec5aeb1",
+  "app-text/bogosort-0.4.2-r1": "69a3a30ee26c3425c741fa44eff520b611c6f1436a0acc17d901ddc5b9337f52",
+  "app-text/lv-4.51-r5": "12f4354ad80b53d486c1fe6cfd68e1fdf96f4d344c8ff04ebff65ec0689e2cd9",
+  "dev-embedded/jal-0.4.62-r1": "e48e39603a405784a29f988c04942c99e481b6a02380ce6be7caeb082d74c0de",
+  "dev-libs/libowfat-0.33-r1": "b57bd7106ca245676dccd48797138a526501b99a927e21658e989722c6801c23",
+  "media-sound/chordii-4.5.3": "abffd2c4d343002b40f6da4e6dd75da00fc4b311fae75398c8f21d912525ca5f",
+  "media-sound/cvoicecontrol-0.9_alpha-r2": "51d21b970f5da502edef18f362f80562baa1b898f2e98b2c359237f8cb1e2fe0"
+}

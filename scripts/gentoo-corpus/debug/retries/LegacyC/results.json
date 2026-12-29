@@ -1,0 +1,55 @@
+{
+  "app-editors/shed-1.16": {
+    "error": "shed.c:475:13: error: too many arguments to function ‘cursorleft’",
+    "links": {
+      "shed": 2
+    }
+  },
+  "app-misc/tpipe-1.6-r2": {
+    "error": "tpipe.c:55:22: error: conflicting types for ‘popen’",
+    "links": {
+      "tap": 1,
+      "tpipe": 1
+    }
+  },
+  "app-text/bogosort-0.4.2-r1": {
+    "error": "bogosort.c:276:25: error: too many arguments to function ‘xstrdup’",
+    "links": {
+      "bogosort": 4,
+      "zbogotest": 4
+    }
+  },
+  "app-text/lv-4.51-r5": {
+    "error": "src/console.c:218:13: error: too many arguments to function ‘tgetnum’",
+    "links": {
+      "lv": 38
+    }
+  },
+  "dev-embedded/jal-0.4.62-r1": {
+    "error": "global.h:27:16: error: cannot use keyword ‘false’ as enumeration constant",
+    "links": {
+      "jal": 20
+    }
+  },
+  "dev-libs/libowfat-0.33-r1": {
+    "error": "./buffer.h:40:65: error: initialization of ‘ssize_t (*)(void)’",
+    "links": {
+      "t": 1
+    }
+  },
+  "media-sound/chordii-4.5.3": {
+    "error": "chordii.c:622:9: error: number of arguments doesn’t match prototype",
+    "links": {
+      "chordii": 6,
+      "a2crd": 2
+    }
+  },
+  "media-sound/cvoicecontrol-0.9_alpha-r2": {
+    "error": "model.c:510:6: error: conflicting types for ‘activateAllSamples’",
+    "links": {
+      "cvoicecontrol": 11,
+      "microphone_config": 7,
+      "model_editor": 9
+    }
+  }
+}

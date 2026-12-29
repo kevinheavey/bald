@@ -1,0 +1,213 @@
+[
+  {
+    "cpv": "app-admin/ranpwd-1.2",
+    "file": "distfiles/53/ranpwd-1.2.tar.gz",
+    "size": 41018,
+    "sha256": "b63cc1a621966a3bfabc83803c32617ef8caf5b7687042ac1b0eee04b8b79507",
+    "license": "GPL-2",
+    "root": "ranpwd-1.2",
+    "exceptions": [
+      "No COPYING. Anvin headers incorporate GPL v2 or later by reference. Check version choice against GPL-2. MIT install-sh has separate advertising and preservation terms."
+    ],
+    "members": {
+      "ranpwd.c": "1-11",
+      "ranpwd.1": "1-11",
+      "configure.in": "1-11",
+      "Makefile.in": "1-11",
+      "install-sh": "3-16"
+    },
+    "texts": [
+      "GPL-2"
+    ]
+  },
+  {
+    "cpv": "app-admin/tmpwatch-2.11-r3",
+    "file": "distfiles/63/tmpwatch-2.11.tar.bz2",
+    "size": 145609,
+    "sha256": "93168112b2515bc4c7117e8113b8d91e06b79550d2194d62a0c174fe6c2aa8d4",
+    "license": "GPL-2",
+    "root": "tmpwatch-2.11",
+    "exceptions": [
+      "Red Hat excludes trademarks from GPL v2. Check gnulib selection, especially LGPL 2.1+ inttypes.in.h versus GPL 2+ files. Autoconf distribution exception concerns build files only."
+    ],
+    "members": {
+      "COPYING": "all",
+      "AUTHORS": "all",
+      "tmpwatch.8": "1-23",
+      "lib/Makefile.am": "1-11",
+      "lib/Makefile.in": "1-14 18-24",
+      "m4/gnulib-comp.m4": "1-10",
+      "bind-mount.c": "1-20",
+      "bind-mount.h": "1-19",
+      "lib/error.c": "1-17",
+      "lib/error.h": "1-17",
+      "lib/exitfail.c": "1-18",
+      "lib/exitfail.h": "1-18",
+      "lib/getopt.c": "1-21",
+      "lib/getopt.in.h": "1-18",
+      "lib/getopt1.c": "1-18",
+      "lib/getopt_int.h": "1-18",
+      "lib/gettext.h": "1-16",
+      "lib/inttypes.in.h": "1-17",
+      "lib/progname.c": "1-17",
+      "lib/progname.h": "1-17",
+      "lib/stdint.in.h": "1-17",
+      "lib/stdlib.in.h": "1-17",
+      "lib/stpcpy.c": "1-19",
+      "lib/strerror.c": "1-18",
+      "lib/string.in.h": "1-17",
+      "lib/strtoimax.c": "1-18",
+      "lib/strtol.c": "1-22",
+      "lib/strtoll.c": "1-17",
+      "lib/unistd.in.h": "1-16",
+      "lib/verify.h": "1-17",
+      "lib/wchar.in.h": "1-17",
+      "lib/xalloc-die.c": "1-18",
+      "lib/xalloc.h": "1-18",
+      "lib/xmalloc.c": "1-19",
+      "tmpwatch.c": "1-23"
+    },
+    "texts": [
+      "GPL-2",
+      "LGPL-2.1"
+    ]
+  },
+  {
+    "cpv": "app-admin/verynice-1.1-r3",
+    "file": "distfiles/e7/verynice-1.1.tar.gz",
+    "size": 37576,
+    "sha256": "5830fd4ac14ba3677e49159adbb7cd61e3d42d1f0b9aa73e4ed0aa154af6cd8d",
+    "license": "GPL-2",
+    "root": "verynice",
+    "exceptions": [
+      "Check Parsifal AnaGram engine redistribution rights separately. config.c says All Rights Reserved. See README.SYN for regeneration. Holland specifies GPL v2, but linklist and stringstack specify LGPL 2.1."
+    ],
+    "members": {
+      "COPYING": "all",
+      "README.SYN": "all",
+      "config.syn": "2-18",
+      "Makefile": "1-17",
+      "config.c": "1-17 54-60",
+      "linklist.c": "1-18",
+      "linklist.h": "1-19",
+      "stringstack.c": "1-20",
+      "stringstack.h": "1-19",
+      "verynice.c": "1-17 44-44",
+      "verynice.h": "1-17"
+    },
+    "texts": [
+      "GPL-2",
+      "LGPL-2.1"
+    ]
+  },
+  {
+    "cpv": "app-admin/whowatch-1.8.6-r2",
+    "file": "distfiles/60/whowatch-1.8.6.tar.gz",
+    "size": 141801,
+    "sha256": "9bdf0338850fd66036cb4db1f7a61b35f502158c315981f7176d8f834a0b5a02",
+    "license": "GPL-2",
+    "root": "whowatch-1.8.6",
+    "exceptions": [
+      "Check Linux kernel provenance of src/list.h. No version or grant there. AUTHORS and COPYING provide package evidence."
+    ],
+    "members": {
+      "COPYING": "all",
+      "AUTHORS": "all",
+      "src/kbd.c": "1-1",
+      "src/proctree.c": "1-4",
+      "src/list.h": "1-3"
+    },
+    "texts": [
+      "GPL-2"
+    ]
+  },
+  {
+    "cpv": "app-admin/xstow-1.1.1",
+    "file": "distfiles/b4/xstow-1.1.1.tar.bz2",
+    "size": 188334,
+    "sha256": "191535eb430f0456a5de3d82ff6a5f8c4a155ad3c6a65ecf80de7acf11065278",
+    "license": "GPL-2",
+    "root": "xstow-1.1.1",
+    "exceptions": [
+      "Check inclusion of TupleReverse.h (listed in src/Makefile.am), Stack Overflow attribution, CC BY-SA version and compatibility for Mitha and Wakely snippets. Manuals say GPL v2 or later."
+    ],
+    "members": {
+      "COPYING": "all",
+      "AUTHORS": "all",
+      "doc/xstow.s.pod": "411-433",
+      "doc/merge-info.s.pod": "119-141",
+      "src/main.cpp": "352-352",
+      "src/merge_info.cpp": "455-455",
+      "src/colored_output.cpp": "1-6",
+      "src/colored_output.h": "1-6",
+      "src/cpputils/cpputilsshared/TupleReverse.h": "1-9 26-31 53-59",
+      "src/cpputils/cpputilsshared/arg.h": "1-4",
+      "src/cpputils/cpputilsshared/backtrace.cc": "1-4",
+      "src/cpputils/cpputilsshared/backtrace.h": "1-4",
+      "src/cpputils/cpputilsshared/cppdir.cc": "1-4",
+      "src/cpputils/cpputilsshared/cppdir.h": "1-4",
+      "src/cpputils/cpputilsshared/cpputilsformat/cformat.h": "1-5",
+      "src/cpputils/cpputilsshared/cpputilsformat/cwformat.cc": "1-5",
+      "src/cpputils/cpputilsshared/cpputilsformat/cwformat.h": "1-5",
+      "src/cpputils/cpputilsshared/cpputilsformat/format.h": "1-14",
+      "src/cpputils/cpputilsshared/cpputilsformat/format1.h": "1-9",
+      "src/cpputils/cpputilsshared/cpputilsformat/format2.cc": "1-11",
+      "src/cpputils/cpputilsshared/cpputilsformat/format2.h": "1-11",
+      "src/cpputils/cpputilsshared/cpputilsformat/wformat2.cc": "1-4",
+      "src/cpputils/cpputilsshared/cpputilsformat/wformat2.h": "1-10",
+      "src/cpputils/cpputilsshared/iterator.h": "1-4",
+      "src/cpputils/cpputilsshared/leoini.cc": "1-4",
+      "src/cpputils/cpputilsshared/leoini.h": "1-4",
+      "src/cpputils/cpputilsshared/pairs.h": "1-4",
+      "src/cpputils/cpputilsshared/range.h": "1-5",
+      "src/cpputils/cpputilsshared/ref.h": "1-4",
+      "src/cpputils/cpputilsshared/stderr_exception.h": "1-4",
+      "src/cpputils/cpputilsshared/string_utils.cc": "1-4",
+      "src/cpputils/cpputilsshared/string_utils.h": "1-4",
+      "src/cpputils/cpputilsshared/xml.cc": "1-4",
+      "src/cpputils/cpputilsshared/xml.h": "1-4"
+    },
+    "texts": [
+      "GPL-2"
+    ]
+  },
+  {
+    "cpv": "app-arch/afio-2.5.2",
+    "file": "distfiles/4e/afio-2.5.2.tar.gz",
+    "size": 194030,
+    "sha256": "c64ca14109df547e25702c9f3a9ca877881cd4bf38dcbe90fbd09c8d294f42b9",
+    "license": "Artistic LGPL-2",
+    "root": "afio-2.5.2",
+    "exceptions": [
+      "Review all four afio.c notices. Lachman prohibits profit and requires intact credit and no additional charge for commercial bundling. Remainder references notice 1. Check MYTEMPNAM conditions and optional bundled LGPL 2+ fnmatch versus libc. Artistic LGPL-2 and the historical discussion cannot replace these terms."
+    ],
+    "members": {
+      "afio.c": "1-160 5433-5447",
+      "Makefile": "50-61",
+      "gnu.fnmatch.tar.gz!fnmatch.c": "1-16",
+      "gnu.fnmatch.tar.gz!fnmatch.h": "1-16",
+      "gnu.fnmatch.tar.gz!COPYING.LIB": "all"
+    },
+    "texts": [
+      "Artistic",
+      "LGPL-2"
+    ]
+  },
+  {
+    "cpv": "media-gfx/crwinfo-0.2",
+    "file": "distfiles/82/CRWInfo-0.2.tar.gz",
+    "size": 10717,
+    "sha256": "a7b0572e96cfa895d2ca04c10618514f7c86c038332d900dcf5715463c851478",
+    "license": "GPL-2",
+    "root": "CRWInfo-0.2",
+    "exceptions": [
+      "No upstream license grant or copyright notice found across README, Makefile, crwinfo.c, info.h and spec. README supplies contact and rip credit only. Obtain independent evidence for GPL-2."
+    ],
+    "members": {
+      "README": "70-75 94-95"
+    },
+    "texts": [
+      "GPL-2"
+    ]
+  }
+]

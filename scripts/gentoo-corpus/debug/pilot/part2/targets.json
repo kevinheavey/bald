@@ -1,0 +1,68 @@
+{
+  "app-admin/ide-smart-1.4-r3": {
+    "package": "ide-smart",
+    "archive": "distfiles/e6/ide-smart-1.4.tar.gz",
+    "sha256": "e1f051a28fd0b563f2c41ebeffd94557f460a6280cb0123dbf7bcb1dc62652c9",
+    "root": "ide-smart-1.4",
+    "license": "GPL-2",
+    "members": ["COPYING", "ide-smart.c:1-19", "ide-smart.c:258-259", "ide-smart-1.4.lsm"],
+    "review": "Espinosa's C header allows GPL v2 or later. Check that the capture uses the ebuild's fresh compile, since the archive also contains ide-smart and ide-smart.o."
+  },
+  "app-admin/logrotate-3.22.0-r1": {
+    "package": "logrotate",
+    "archive": "distfiles/62/logrotate-3.22.0.tar.xz",
+    "sha256": "42b4080ee99c9fb6a7d12d8e787637d057a635194e25971997eebbe8d5e57618",
+    "root": "logrotate-3.22.0",
+    "license": "GPL-2",
+    "members": [
+      "COPYING", "queue.h:1-30", "logrotate.c:3254-3258", "Makefile.am:1-10",
+      "logrotate.spec.in:5-5", "logrotate.8.in:787-790"
+    ],
+    "review": "config.c and logrotate.c include Berkeley queue.h. Preserve its three conditions and disclaimer for binary review. Reconcile Red Hat's unversioned GPL message, Makefile.am v2 and spec GPLv2+."
+  },
+  "app-admin/mei-amt-check-0_p20170515": {
+    "package": "mei-amt-check",
+    "archive": "distfiles/5a/mei-amt-check-0_p20170515.tar.gz",
+    "sha256": "d84d8b25b60cc434236cad0c5a59ac0763ab3e61fe5c563c300e72b2a1860e34",
+    "root": "mei-amt-check-d07672120ce7a0c79e949e537f3d19efecec1700",
+    "license": "|| ( BSD GPL-2 )",
+    "members": ["LICENSE", "mei-amt-check.c:1-66", "README.md:52-52"],
+    "review": "Intel/Google dual grant with distinct dates. Check the actual BSD conditions and Linux sample credit. The header names LICENSE.GPL but the archive supplies LICENSE. The public BSD template has placeholders."
+  },
+  "app-admin/metalog-20260902": {
+    "package": "metalog",
+    "archive": "distfiles/07/metalog-20260902.gh.tar.gz",
+    "sha256": "aa8fd12c9bdcd42772876ea544f53c0067306f68a164c24d588761a5a8df7273",
+    "root": "metalog-20260902",
+    "license": "GPL-2",
+    "members": ["COPYING", "AUTHORS", "metalog.lsm.in"],
+    "review": "GPL in the LSM, v2 text in COPYING. No separate grant found in src C or headers. README lines 296-301 credit Lukas Ruf for an example script. Verify exclusion of that example from inputs."
+  },
+  "app-admin/procinfo-ng-2.0.304-r2": {
+    "package": "procinfo-ng",
+    "archive": "distfiles/bb/procinfo-ng-2.0.304.tar.bz2",
+    "sha256": "0cd944df90c1ea55b489ea64ec4863fe7f1a158f16660c58f94067e4f96786b0",
+    "root": "procinfo-ng-2.0.304",
+    "license": "|| ( GPL-2 LGPL-2.1 )",
+    "members": [
+      "LICENSE.txt", "GPL-2.txt", "LGPL-2.1.txt", "procinfo.8:183-184",
+      "procinfo.cpp:1-16", "interrupts.cpp:1-18", "linux26_netstat.cpp:1-18",
+      "linux26_procstat.cpp:1-18", "linux26_rendercpupagestat.cpp:1-18",
+      "lib/prettyPrint.cpp:1-18", "lib/routines.cpp:1-18", "lib/timeRoutines.cpp:1-18"
+    ],
+    "review": "LICENSE.txt splits files despite Gentoo's alternative. Its libs/ means apparent lib/ matches directly included at procinfo.cpp:43-45 (LGPL v2.1 only). Remaining program GPL v2 only. Review combined object and relinking obligations. Check Linux selection over Cygwin."
+  },
+  "app-admin/pwgen-2.08-r2": {
+    "package": "pwgen",
+    "archive": "distfiles/81/pwgen-2.08.tar.gz",
+    "sha256": "dab03dd30ad5a58e578c5581241a6e87e184a18eb2c3b2e0fffa8a9cf105c97b",
+    "root": "pwgen-2.08",
+    "license": "GPL-2",
+    "members": [
+      "debian/copyright", "pwgen.1:123-132", "pwgen.c:1-8", "pwgen.h:1-8",
+      "pw_phonemes.c:1-8", "pw_rand.c:1-9", "randnum.c:1-8", "sha1.c:1-19",
+      "sha1num.c:1-8"
+    ],
+    "review": "No top-level COPYING. Debian's blanket Ts'o GPL-2 entry omits Guerrier (sha1num.c) and Devine (sha1.c, v2 or later). Check unversioned GPL headers, unmarked sha1.h and rewrite history."
+  }
+}

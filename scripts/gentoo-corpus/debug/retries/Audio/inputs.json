@@ -1,0 +1,216 @@
+{
+  "packages": {
+    "games-action/snipes-1.0.4-r1": {
+      "archive": {
+        "cpv": "games-action/snipes-1.0.4-r1",
+        "file": "snipes-1.0.4.tar.gz",
+        "license": "GPL-2+",
+        "sha256": "61096e82e2467e3b8ada0560e08d0745022cfe674cdf333e2ee7e140e841a913",
+        "size": 39150,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/38/snipes-1.0.4.tar.gz"
+      },
+      "files": {
+        "games-action/snipes/Manifest": "3654219de8fdf0474272ea029a0968b9282dca1907c5951c7da5a66e31b9ea11",
+        "games-action/snipes/files/snipes-1.0.4-ldflags.patch": "0366a837d855be52c2a0df6a8bb33f017fd7ae8a2308de8faec68c23cad997e9",
+        "games-action/snipes/metadata.xml": "b55f9c00e397a8d416dd267b5d3c7eb0fdea97f09c4b9ddbf6b4126be85eb72a",
+        "games-action/snipes/snipes-1.0.4-r1.ebuild": "442bb223e2c718bf367eb6b3f18cfca7c96f2caa7b6f629d6c62220696415878"
+      },
+      "release_ok": true,
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "release_ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "dependencies": [
+        "media-libs/libsdl-1.2.68",
+        "media-libs/libsdl2-2.32.10"
+      ],
+      "tree_manifest_sha256": "47c067ead111686df11b39f3b9bdc954a2f3deb315cf6ffa612f8f8b1f628db1",
+      "flags": "-O0 -g -pipe"
+    },
+    "games-puzzle/lpairs-1.0.5": {
+      "archive": {
+        "cpv": "games-puzzle/lpairs-1.0.5",
+        "file": "lpairs-1.0.5.tar.gz",
+        "license": "GPL-2+",
+        "sha256": "57afe33d2a83229c3cff5efa6512fd2eeac4eacb92d37dd3070db6bbb024dc16",
+        "size": 557997,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/54/lpairs-1.0.5.tar.gz"
+      },
+      "files": {
+        "games-puzzle/lpairs/Manifest": "0ebacb1b7aff8513a1f4edca89df51f0a67679201a5886c247b38af74fa17be3",
+        "games-puzzle/lpairs/lpairs-1.0.5.ebuild": "c4bf7b243fe3d209e3fc40dc4b769352f804d7735fa788b53929240f8105c2e8",
+        "games-puzzle/lpairs/metadata.xml": "34e4b45a1780c028089bb553a8ae171d962e1b0834737d7e853914d44626dd48"
+      },
+      "release_ok": true,
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux sound",
+      "release_ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "dependencies": [
+        "media-libs/libsdl-1.2.68",
+        "media-libs/libsdl2-2.32.10"
+      ],
+      "tree_manifest_sha256": "9fdd7936a9c18ae85ecbd89b1a413cc7a60db961a51532f4adc6d96065cfa282",
+      "flags": "-O0 -g -pipe -include locale.h"
+    },
+    "games-puzzle/mures-0.5-r2": {
+      "archive": {
+        "cpv": "games-puzzle/mures-0.5-r2",
+        "file": "mures-0.5.tar.gz",
+        "license": "GPL-2+",
+        "sha256": "84da71b52b6fc16587fae776f0ede1cf20ab08ea2f3ce1aaa220ed187cd757e2",
+        "size": 638528,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/c7/mures-0.5.tar.gz"
+      },
+      "files": {
+        "games-puzzle/mures/Manifest": "57bee4d6f01e34ee4dc2a7761f3618bd154ed54022cc75483c11b830439330ed",
+        "games-puzzle/mures/files/mures-0.5-fix-fno-common.patch": "6d60efdf7cb706b19d9efd2bcef67fd2ebb164e4f3fb3554861919fbcd99802b",
+        "games-puzzle/mures/files/mures-0.5-save.patch": "c765ecad605ee6a3bb3dfaad5e714f8edeb085b378bbc330cb183c659aec95ce",
+        "games-puzzle/mures/files/mures-0.5-underlink.patch": "f26910a1e0dcb8542fea7ca9fac0c6275570864f2bea6a0084c3a31078beb8f5",
+        "games-puzzle/mures/metadata.xml": "4dff9615802589b3ce254f94191af0a8d359f04c78ccd265dc7040bef2f1d0df",
+        "games-puzzle/mures/mures-0.5-r2.ebuild": "e7a4fdd1ba90e671048d04a1b9a5b15fed8cf201ec2624854e52b5d20d02c21e"
+      },
+      "release_ok": true,
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "release_ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "dependencies": [
+        "media-libs/freetype-2.15.0",
+        "media-libs/libpng-1.6.59-r1",
+        "media-libs/libsdl-1.2.68",
+        "media-libs/sdl-image-1.2.12_p20220527-r1",
+        "media-libs/sdl-net-1.2.8_p20221010",
+        "media-libs/sdl-ttf-2.0.11_p20220525",
+        "media-libs/libsdl2-2.32.10"
+      ],
+      "tree_manifest_sha256": "068a516e0088182fb4d294ad6787b60854eaba03d26f154623d7f6a35fd2ed74",
+      "flags": "-O0 -g -pipe -g3 -fno-eliminate-unused-debug-symbols -fno-eliminate-unused-debug-types"
+    },
+    "media-sound/brutefir-1.0o": {
+      "archive": {
+        "cpv": "media-sound/brutefir-1.0o",
+        "file": "brutefir-1.0o.tar.gz",
+        "license": "GPL-2",
+        "sha256": "caae4a933b53b55b29d6cb7e2803e20819f31def6d0e4e12f9a48351e6dbbe9f",
+        "size": 246504,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/b0/brutefir-1.0o.tar.gz"
+      },
+      "files": {
+        "media-sound/brutefir/Manifest": "fa9eb7fdea3a07842b9e921240f3e2d6dd103a31d1bae12da6216d2ca2e2ca4d",
+        "media-sound/brutefir/brutefir-1.0o.ebuild": "b908bc3b1298986f8c6a2e1a6269600452bfb9dcaeaa4d03ca4ea2aa403582d1",
+        "media-sound/brutefir/files/brutefir-1.0o-ld.patch": "32c2de94b3e24ae0d95cbd3a6c4450e988117964dc96d9807f7d742e5c786476",
+        "media-sound/brutefir/metadata.xml": "fa8c78330594cf31390a824e31ec7d1df91608eca029129a5ff65fb39f55777b"
+      },
+      "release_ok": true,
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "release_ldflags": "-Wl,-O1 -Wl,--as-needed -Wl,-z,pack-relative-relocs",
+      "dependencies": [
+        "media-libs/alsa-lib-1.2.16.1",
+        "media-sound/jack2-1.9.22",
+        "sci-libs/fftw-3.3.10-r1"
+      ],
+      "tree_manifest_sha256": "7bc6ba3d8965026fd861491b5fe397d9bcaf17ef390e828923ba937319c0b8e2",
+      "flags": "-O0 -g -pipe"
+    },
+    "media-sound/gom-0.29.103-r1": {
+      "archive": {
+        "cpv": "media-sound/gom-0.29.103-r1",
+        "file": "gom-0.29.103.tar.gz",
+        "license": "GPL-2",
+        "sha256": "9ae883906f61009d404977bcb4da7a7f67df8bac7ab3be5a14c477843b206a9c",
+        "size": 88269,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/25/gom-0.29.103.tar.gz"
+      },
+      "files": {
+        "media-sound/gom/Manifest": "af88a02a3e168088faac411e4e9c948f74a34271b0c653508fef986c38156907",
+        "media-sound/gom/files/gom-0.29.103-fno-common.patch": "2bba074f7c264f6e2e277d40a4d323ffe1232aa2b6bb3811bf33d9ef091791ee",
+        "media-sound/gom/files/gom-0.29.103-tinfo.patch": "9ed380e967326220ec60735f6493ca54b4e0b47435667532fbbf374b6ebcfc93",
+        "media-sound/gom/gom-0.29.103-r1.ebuild": "2f83f59f344e5bb9459d8584bd62705df1ef90242f83a9719c2324e4272d5313",
+        "media-sound/gom/metadata.xml": "fa8c78330594cf31390a824e31ec7d1df91608eca029129a5ff65fb39f55777b"
+      },
+      "release_ok": false,
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "release_ldflags": "",
+      "dependencies": [],
+      "tree_manifest_sha256": "01c32928234e469e134146b090c6898c5b34ca6ab9ba04c7b7e90189ae8cedd8",
+      "flags": "-O0 -g -pipe -g3 -fno-eliminate-unused-debug-symbols -fno-eliminate-unused-debug-types -std=gnu17"
+    }
+  },
+  "objects": {
+    "media-libs/libsdl-1.2.68": {
+      "pack": "data/pack-00204.tar",
+      "offset": 256488960,
+      "size": 155278,
+      "sha256": "ee558f71337267a70507a125d828687e42b039b1b39c11cb4ffdf95f33bd2c0d",
+      "md5": "84ff2d21cea15508a7b700bd10d88847",
+      "use": "abi_x86_64 amd64 elibc_glibc joystick kernel_linux sound video"
+    },
+    "media-libs/libsdl2-2.32.10": {
+      "pack": "data/pack-00204.tar",
+      "offset": 262675456,
+      "size": 1054079,
+      "sha256": "f5a067eb013800635be840252f26f4bce5d32af08d15a222c2dca7b3422a9783",
+      "md5": "eb2b79b58deded20bd1baaf90ec6b697",
+      "use": "abi_x86_64 amd64 cpu_flags_x86_mmx cpu_flags_x86_sse cpu_flags_x86_sse2 elibc_glibc haptic joystick kernel_linux sound video"
+    },
+    "media-libs/freetype-2.15.0": {
+      "pack": "data/pack-00204.tar",
+      "offset": 268123648,
+      "size": 616851,
+      "sha256": "febc9ffcea60c132beabf29cc59e9ad285d7cc7ead4ff89179fb5cd0c842e810",
+      "md5": "0bd6d3ccefd9c4bbdac042902c523b35",
+      "use": "abi_x86_64 adobe-cff amd64 bzip2 cleartype-hinting elibc_glibc kernel_linux png"
+    },
+    "media-libs/libpng-1.6.59-r1": {
+      "pack": "data/pack-00201.tar",
+      "offset": 340791808,
+      "size": 382338,
+      "sha256": "8a6e6c8a211a44706186553d195be90b6618993d4f12d709e9e354f4b498c371",
+      "md5": "8718d24bb78292be0a06be3791b54335",
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc kernel_linux"
+    },
+    "media-libs/sdl-image-1.2.12_p20220527-r1": {
+      "pack": "data/pack-00007.tar",
+      "offset": 93306880,
+      "size": 56664,
+      "sha256": "a5fb59089230882be04a471031eb829c59f68316100cc47a6860fec5fc173138",
+      "md5": "3582ed66c446b0ea5340233f4f7dac18",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/sdl-net-1.2.8_p20221010": {
+      "pack": "data/pack-00007.tar",
+      "offset": 175947264,
+      "size": 35967,
+      "sha256": "c143803d9357bfb388f25c132a49ccde44e24afb476e5cea1d7645d1feaf18b2",
+      "md5": "bddde9a9861c46f20d0329897bf5ec89",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/sdl-ttf-2.0.11_p20220525": {
+      "pack": "data/pack-00002.tar",
+      "offset": 259350528,
+      "size": 46399,
+      "sha256": "555bcc4bb23ada78aa61a43e318adb35b837d7dc6eb599711f1438f20ee6ea86",
+      "md5": "30755fac4318f211aa0285060bf23f9d",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+    },
+    "media-libs/alsa-lib-1.2.16.1": {
+      "pack": "data/pack-00007.tar",
+      "offset": 31518720,
+      "size": 523107,
+      "sha256": "9a52850ab68d6ff843743bdd4b59bb8eb0fe0ce4ab7a071d40e2bc97cb244358",
+      "md5": "d4fab32fec3a7c8d2b723a0984139130",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux python_single_target_python3_14"
+    },
+    "media-sound/jack2-1.9.22": {
+      "pack": "data/pack-00005.tar",
+      "offset": 100872192,
+      "size": 571159,
+      "sha256": "8dc8255d38ca3c59c86d675dfc50c088c1ce9df18d733d1c9f980cc26f812719",
+      "md5": "2022c5dd600ee632a37b65be36683c78",
+      "use": "abi_x86_64 alsa amd64 classic elibc_glibc kernel_linux pam python_single_target_python3_14 tools"
+    },
+    "sci-libs/fftw-3.3.10-r1": {
+      "pack": "data/pack-00204.tar",
+      "offset": 261147136,
+      "size": 1527697,
+      "sha256": "f3e322ddec92a888319d28f9cdf0a44c2d7cd4a79ee819567fd116031f7ed2fc",
+      "md5": "3c67c9075673ab89dc4855f724e7c5e2",
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse cpu_flags_x86_sse2 elibc_glibc kernel_linux openmp"
+    }
+  }
+}

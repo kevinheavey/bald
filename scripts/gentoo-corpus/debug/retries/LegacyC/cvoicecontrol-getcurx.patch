@@ -1,0 +1,37 @@
+--- a/cvoicecontrol/ncurses_tools.c
++++ b/cvoicecontrol/ncurses_tools.c
+@@ -178 +178 @@
+-	if (win->_curx > x)
++	if (getcurx(win) > x)
+@@ -182 +182 @@
+-	  wmove (win, y, win->_curx - 1);
++	  wmove (win, y, getcurx(win) - 1);
+@@ -207 +207 @@
+-      if (win->_curx < (x + max - 1))
++      if (getcurx(win) < (x + max - 1))
+@@ -211 +211 @@
+-	wmove (win, y, win->_curx + 1);
++	wmove (win, y, getcurx(win) + 1);
+@@ -242 +242 @@
+-	if (win->_curx > x)
++	if (getcurx(win) > x)
+@@ -251 +251 @@
+-	  oldx = win->_curx;
++	  oldx = getcurx(win);
+@@ -288,2 +288,2 @@
+-      oldx = win->_curx;
+-      if ((win->_curx < x + max - 1)
++      oldx = getcurx(win);
++      if ((getcurx(win) < x + max - 1)
+@@ -309 +309 @@
+-      else if ((win->_curx == x + max - 1)
++      else if ((getcurx(win) == x + max - 1)
+@@ -334 +334 @@
+-      else if ((win->_curx == x + max - 1)
++      else if ((getcurx(win) == x + max - 1)
+@@ -364 +364 @@
+-	if (win->_curx != (x + max - 1))
++	if (getcurx(win) != (x + max - 1))
+@@ -369 +369 @@
+-	  oldx = win->_curx;
++	  oldx = getcurx(win);

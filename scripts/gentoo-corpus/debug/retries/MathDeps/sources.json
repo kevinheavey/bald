@@ -1,0 +1,29 @@
+{
+  "sci-libs/btf-1.2.6": {
+    "tree/sci-libs/btf/Manifest": "a8d1042c40ed07208443ae55bc91159a53e1af72de31eec406227466056f5bdf",
+    "tree/sci-libs/btf/btf-1.2.6.ebuild": "0c627ce3299aa58645ef28c14f4eb95df522c286d93b636650d85bdbe14dc5b1",
+    "tree/sci-libs/btf/metadata.xml": "aa70bb5c072d0f8f3fcc3c3197dc9515c509476f2a8a71ec8bc9e701801c710c",
+    "build/distfiles/btf-1.2.6.tar.bz2": "df096e77fc21b08a2d9d1c1d3a21e86e7f5aec7ec37c525e5599ae0cf623e21a"
+  },
+  "sci-libs/cgcode-1.0-r2": {
+    "tree/sci-libs/cgcode/Manifest": "8f5dcd4a814b437253c0e0d60b01c9c6380938e0398eba8cb7d3af27e7c1621c",
+    "tree/sci-libs/cgcode/cgcode-1.0-r2.ebuild": "ddb989e3493e3e2aededf10400b193d0a4cbc5e5199028d41db67f16eddc12e5",
+    "tree/sci-libs/cgcode/files/1.0-gentoo.patch": "a89e682ab312aaab3880d4ca4bccf879b767b9231956f6afe957201fb9154c68",
+    "tree/sci-libs/cgcode/metadata.xml": "339249b8e0c9d32193e06c586db4fd8816cc438c8a8155fde478b0eaeec9fabc",
+    "build/distfiles/cgcode-1.0.tar.gz": "41dd5a8d388b234c26dbc514f61883530be3d0bd56abdbbde94b8724d266f594"
+  },
+  "sci-libs/ldl-2.2.6-r1": {
+    "tree/sci-libs/ldl/Manifest": "cf99e99e8cf495d4d8f5cf44f0f38f02da06e4029389d146adaf50c9ea1794ae",
+    "tree/sci-libs/ldl/ldl-2.2.6-r1.ebuild": "c8808e2ff2fecfe71bed1a9a815fa4c824afa8314922666e9714ffa3795e6b6f",
+    "tree/sci-libs/ldl/metadata.xml": "4ef25d1c0e90d4343d402679c448bb4563de9fe7bc7372f072f0fe0d892894f1",
+    "build/distfiles/ldl-2.2.6.tar.bz2": "f9d007ad8e2591f0b2ad1f97b275843387ce11a784645f90c59ec753a6809617"
+  },
+  "sci-mathematics/calc-2.13.0.1": {
+    "tree/sci-mathematics/calc/Manifest": "8ca4cce1fe442f1c4e4edbd9a1a55b8408958965a5d4aeb6c5431f650feb7faf",
+    "tree/sci-mathematics/calc/calc-2.13.0.1.ebuild": "18ab3e792bd98fde3d31f93040f43a92daa369e50ef22e1296822d16ac044050",
+    "tree/sci-mathematics/calc/files/calc-2.13.0.1-RPATH.patch": "93956d8f09dd600d0f6002adab5a82c3cc28e0441ad4c13118f798ed386502e6",
+    "tree/sci-mathematics/calc/files/calc-2.13.0.1-respect-LDFLAGS.patch": "15c565cfe7a4747afc4996da09feb220c9da14efa3a5979f4f32e36962f3aafe",
+    "tree/sci-mathematics/calc/metadata.xml": "ab23296e6951390144e9a5bec7beed23fe62289f052fe4ec1be670ca8e2ae74c",
+    "build/distfiles/calc-2.13.0.1.tar.bz2": "6ae538f57785c5701a70112ccf007ab5553abd332ae2deaadaf564f401c734ad"
+  }
+}
