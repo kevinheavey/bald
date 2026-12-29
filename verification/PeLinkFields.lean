@@ -56,26 +56,38 @@ structure Meant.Is (base : Nat) (m : Meant) (t : Reloc.Target) : Prop where
   rva : t.rva = match m with | .address v | .corrected v => (v : Int) | .number n => (n : Int)-base
   fixed : t.absolute = (m matches .number _)
 
-/-- **What to show of the Rust for one relocation** `q` of an object: the number that it stores is that of the rule, for what the relocation leads to.
-`home` says that the output section is right, where it counts. -/
-structure Computed (l : Link) (x : Selected) (a : Assigned) (out : Output) (im : Image) (f o at_ : Nat) (q : Fixup) (old v : Nat) : Prop where
-  is : ∃ rule m t, l.rule? q = .ok (some rule) ∧ (x.to o q.target).bind (a.meant x) = some m ∧ m.Is out.view.base t ∧
+/-- The number that a field gets for `m`. `home` says that the output section is right, where it counts. -/
+structure Computed (l : Link) (out : Output) (im : Image) (f at_ : Nat) (q : Fixup) (m : Meant) (old v : Nat) : Prop where
+  is : ∃ rule t, l.rule? q = .ok (some rule) ∧ m.Is out.view.base t ∧
     (sectional rule = true → ∀ u c, l.target out im f q = .ok (u,c) → t.origin = u.origin ∧ t.number = u.number) ∧
     (rule.apply ⟨out.view.base,at_+q.offset⟩ t q.addend old = .ok v ∨
       -- A branch of ARM64 that is too far goes to a jump that leads there.
       (rule = ⟨.relative 0,.branch26⟩ ∧ rule.field.rest v = rule.field.rest old ∧ 0 ≤ ((at_+q.offset : Nat) : Int)+rule.field.read v ∧
         (out.hop (((at_+q.offset : Nat) : Int)+rule.field.read v).toNat).map Int.ofNat = some (t.rva+(rule.field.read old+q.addend))))
 
-/-- Then the claim accepts the number. -/
-theorem computed_gives {l : Link} {x : Selected} {a : Assigned} {out : Output} {im : Image} (hx : x.Fits l) (ha : a.Fits x l im) {f o at_ : Nat}
-    {q : Fixup} {old v : Nat} (hf : x.object f = some o) (there : ((l.object? f).bind (·.symbols[q.target]?)).isSome = true)
-    (leads : ∃ to, l.referent f q.target = .ok to ∧ to.Kept fun t => (im.at t).isSome) (h : Computed l x a out im f o at_ q old v) :
+/-- What the relocation `q` of file `f` leads to in Bald: by the symbol of an object, or by the name that a pointer of the linker is for. -/
+def Selected.Leads (x : Selected) (a : Assigned) (l : Link) (f : Nat) (q : Fixup) (m : Meant) : Prop :=
+  (∃ o, x.object f = some o ∧ (x.to o q.target).bind (a.meant x) = some m) ∨
+    ∃ name, l.object? f = some (localImport l.options.machine name) ∧ q.target = 1 ∧ (x.names name).bind (a.meant x) = some m
+
+/-- **A field that holds the number for what Bald takes it to lead to is right.** -/
+theorem computed_gives {l : Link} {x : Selected} {a : Assigned} {out : Output} {im : Image} (hx : x.Fits l) (ha : a.Fits x l im) {f at_ : Nat}
+    {q : Fixup} {m : Meant} {old v : Nat} (from_ : x.Leads a l f q m) (there : ((l.object? f).bind (·.symbols[q.target]?)).isSome = true)
+    (kept : ∃ to, l.referent f q.target = .ok to ∧ to.Kept fun t => (im.at t).isSome) (h : Computed l out im f at_ q m old v) :
     l.Gives out im f at_ q old v := by
-  obtain ⟨rule,m,t,hr,hm,is,home,right⟩ := h
-  obtain ⟨to,ht,kept⟩ := leads
+  obtain ⟨rule,t,hr,is,home,right⟩ := h
+  obtain ⟨to,ht,kept⟩ := kept
   obtain ⟨⟨u,c⟩,hu⟩ := target_there (x := out) ha.fresh ht kept
-  obtain ⟨m',hm',for_⟩ := target_meant hx ha hf there hu
-  cases hm.symm.trans hm'
+  have for_ : m.For out.view.base (u,c) := by
+    rcases from_ with ⟨o,ho,hm⟩ | ⟨name,hf,one,hm⟩
+    · obtain ⟨m',hm',for_⟩ := target_meant hx ha ho there hu
+      cases hm.symm.trans hm'
+      exact for_
+    · obtain ⟨held,hn,sense⟩ := hx.cells f name to hf (one ▸ ht)
+      obtain ⟨m',hm',for_⟩ := target_sense hx ha ht sense hu
+      rw [hn,Option.bind_some] at hm
+      cases hm.symm.trans hm'
+      exact for_
   have same : t.rva = u.rva ∧ t.absolute = u.absolute := by
     rw [is.rva,is.fixed]
     cases m with
@@ -85,24 +97,5 @@ theorem computed_gives {l : Link} {x : Selected} {a : Assigned} {out : Output} {
   rcases right with h | ⟨branch,rest,pos,hop⟩
   · exact .inl (by rw [← apply_same same.1 same.2 fun s => home s u c hu]; simp [h,Except.toOption])
   · exact .inr (.inl ⟨branch,rest,pos,by rw [← same.1]; exact hop⟩)
-
-/-- **The contents of a section of an object.** Its fixups were filled in one after another with what Bald computes, and afterwards
-nothing but the alignment of thread-local storage changed. -/
-theorem section_copied {l : Link} {x : Selected} {a : Assigned} {out : Output} {im : Image} (hx : x.Fits l) (ha : a.Fits x l im) {f n o at_ : Nat}
-    {s : Section} {d' d : ByteArray} (hf : x.object f = some o) (tidy : l.Tidy f n s)
-    (symbols : ∀ q ∈ s.fixups.toList, ((l.object? f).bind (·.symbols[q.target]?)).isSome = true)
-    (leads : ∀ q ∈ s.fixups.toList, ∀ rule, l.rule? q = .ok (some rule) → l.lists f q = false →
-      ∃ to, l.referent f q.target = .ok to ∧ to.Kept fun t => (im.at t).isSome)
-    (filled : Filled l.width (fun q old v => l.lists f q = true ∨ Computed l x a out im f o at_ q old v) s.fixups.toList s.data d')
-    (size : d.size = d'.size) (later : ∀ j, (∀ t ∈ l.finishing f n, j < t.1 ∨ t.1+t.2 ≤ j) → d.data[j]? = d'.data[j]?) :
-    Copied l out im f n s at_ d := by
-  refine copied tidy (filled.weaken fun q mem old v h => ?_) size later
-  cases own : l.lists f q with
-  | true => exact .inl own
-  | false =>
-    rcases h with h | h
-    · rw [own] at h; cases h
-    obtain ⟨rule,_,_,hr,_⟩ := h.is
-    exact computed_gives hx ha hf (symbols q mem) (leads q mem rule hr own) h
 
 end PeLink.Meaning
