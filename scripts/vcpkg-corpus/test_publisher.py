@@ -25,6 +25,20 @@ class Copyright(unittest.TestCase):
         self.assertEqual(self.installed(copy % "${PORT}/copyright"), ("the terms", []))
         self.assertEqual(self.installed(copy % "${PORT}/usage"), (None, ["no copyright text"]))
 
+    def test_unreadable_text(self):
+        dataset = pub.dataset
+        about = dict(version="1", license="MIT", sources=[], problems=[])
+        with (patch.object(dataset.licences, "about", return_value=about),
+              patch.object(dataset.licences, "fetch_sources", return_value={}) as fetch,
+              patch.object(dataset.licences, "copyright_text", return_value=(None, ["no copyright text"])) as text):
+            self.assertIn("no copyright text", dataset.open_port("", "some", None, texts=True)[1])
+            self.assertIsNone(dataset.open_port("", "some", None)[1])
+            fetch.return_value = {"sha": "timed out"}
+            with self.assertRaises(SystemExit):
+                dataset.open_port("", "some", None, texts=True)
+            text.return_value = ("the terms", [])
+            self.assertIsNone(dataset.open_port("", "some", None, texts=True)[1])
+
 
 class Publisher(unittest.TestCase):
     def setUp(self):
