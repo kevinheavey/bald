@@ -3465,13 +3465,14 @@ Still to be joined: the notes, the unwind tables and an image without large data
 linker in Lean](link-wasm.md), which meets it on every command (`reference_equivalent`). [Its stages](wasm-link-claim.md#stages) together say exactly what the claim does (`right_iff`),
 and proofs of the stages prove the claim (`join`). On real and random links, each module of Bald that the checker sees is right.
 
-**Proved about Bald's Rust:** [the order in which it reads files and loads archive members](wasm-link-claim.md#the-order-of-the-files) is the Lean linker's (`order_right`).
+**Proved about Bald's Rust:** [the order in which it reads files and loads archive members](wasm-link-claim.md#the-order-of-the-files) is the Lean linker's (`order_right`),
+and [the definition that it picks for each name](wasm-link-claim.md#the-definition-of-each-name) is the one that the Lean linker chose (`definitions_right`, `winner_right`).
 [Its records](wasm-link-claim.md#balds-records) are read in one way by all streams (`WasmLinkBald`), and real links fit that reading.
 
 **Next:** the rest of selection, which ends in `Selected.Fits`.
 
-1. `archive_resolve::run`, which calls `load_order::order`: that what it passes describes the files, and that it ends once `order` asks for no more members.
-2. The winner of each name (`select::definitions`) and COMDAT groups (`select_comdats`), and with them `Job.Selects`.
+1. COMDAT groups (`select_comdats`), and the small functions that move definitions to the new order (`Symbols::first_definitions`, `move_definitions`).
+2. `archive_resolve::run`, which calls all of them: that what it passes describes the files, and that it ends once `order` asks for no more members. With that, `Job.Selects`.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
 

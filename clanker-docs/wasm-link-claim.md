@@ -164,7 +164,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | --- | --- | --- |
 | Arguments | `bald_wasm_args::parse_link` | [Option histories, limits, output kinds, entry point](aeneas.md#webassembly-runtime-options-and-backend-readers). None says that the result is that of `Settings.parse` |
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | Numbers and [custom sections](../verification/aeneas/WasmCustom.lean). None for objects |
-| Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
+| Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)** and **[the winner of each name](#the-definition-of-each-name)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
 | Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Order of segments](../verification/aeneas/StableOrder.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
 | Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies, and `bald_wasm_segments::segments` places data | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
@@ -223,7 +223,21 @@ The replay knows which names are in groups, but not which groups there are. If f
 dropped. Then Bald reports an undefined symbol where wasm-ld loads one more archive member. Compilers don't write such files. For example, `a.o` has the
 group `G` with `f`, the first archive member has `G` with `f` and `g`, and the second has `g`. The Lean linker refuses this link too.
 
-Next is the caller: `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more.
+### The definition of each name
+
+Bald fills a table of definitions file by file in the order in which wasm-ld finished them (`record_definition`). A stronger definition replaces a weaker one. Of two weak ones
+the first stays. That is wrong if a member that ended earlier was loaded in the middle of the file whose definition wasm-ld met first. The replay notes these names, and
+`keep_first_definitions` gives them back to that file. These functions are in [winner.rs](../crates/bald-wasm-resolution/src/winner.rs).
+
+- `definitions_right` in [WasmWins](../verification/aeneas/WasmWins.lean): what `order` returns says which definition the Lean linker chose. All other definitions of the name
+  are weak. If the chosen one is weak too, the replay noted its file, or that file ended before all others that define the name. This has the premises of `order_right`.
+- `winner_right` in [WasmWinner](../verification/aeneas/WasmWinner.lean): if that holds (`Wins`), then the two functions of Bald end with this definition. It needs a map from names to
+  definitions that works (`Lookup`), no definitions from bitcode (`Native`), and files that agree on the kind and type of the name.
+
+Definitions that a COMDAT group takes away count for neither. `Object::discarded` has to mean what `Link.keeps` does for that, which is for `select_comdats`.
+
+**Next:** what joins the two. `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more. It puts the objects in the new
+order, and `Symbols::first_definitions` and `move_definitions` change file numbers and rows to match. Then `select_comdats`.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

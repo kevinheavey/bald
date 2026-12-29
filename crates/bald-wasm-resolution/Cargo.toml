@@ -13,6 +13,7 @@ bald-input-archive.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-definitions.workspace = true
+hashbrown.workspace = true
 anyhow.workspace = true
 
 [lints]
