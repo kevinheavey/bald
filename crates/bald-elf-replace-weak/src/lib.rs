@@ -133,10 +133,12 @@ pub fn shadowed(
 /// Whether the names of `unbound`, which the changed objects refer to
 /// weakly and nothing defines, become weak imports. An image whose own
 /// such names tell both ways or neither, and a reference the link may
-/// bind either way, take a full link to decide.
+/// bind either way, take a full link to decide. A weak import that a shared
+/// library defines, as libc.so does `__cxa_finalize`, tells nothing.
 pub fn published(
     par: &bald_par::Par,
     image: &Image<'_>,
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
     table: usize,
     symbols: &[Symbol],
     changed: &[Changed<'_>],
@@ -149,16 +151,24 @@ pub fn published(
             .filter_map(|symbol| image.elf.symbol_name(dynamic, *symbol))
             .collect();
     let unresolved = |symbol: &&Symbol| symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() == STB_WEAK;
-    let (mut left, mut bound) = (0, 0);
+    let (mut left, mut bound) = (FxHashSet::default(), 0);
     for name in symbols.iter().filter(unresolved).filter_map(|symbol| image.elf.symbol_name(table, *symbol)) {
         // The symbol table names an import with its version.
         let name = name.split(|&byte| byte == b'@').next().unwrap_or_default();
         if name.is_empty() {
             continue;
         }
-        *(if imported.contains(name) { &mut left } else { &mut bound }) += 1;
+        if imported.contains(name) {
+            left.insert(name.to_vec());
+        } else {
+            bound += 1;
+        }
     }
-    match (left, bound) {
+    if !left.is_empty() {
+        let provided = shelf.others.dsos(par, &left)?.defined;
+        left.retain(|name| !provided.contains_key(name));
+    }
+    match (left.len(), bound) {
         (0, 0) => return Err("the image does not show how its link binds a weak reference nothing defines".into()),
         (0, _) => return Ok(false),
         (_, 0) => {}
