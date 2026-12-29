@@ -366,6 +366,16 @@ Bald copies the row sections (`.pdata`) next to each other, fills in their field
 it always returns, sorts the rows by address and changes nothing else, whatever the schedule of the sort. The proof is about links that keep no order from an earlier one (`reuse`).
 Reading the headers gives the rest (`Finished`): the directory and the section are where the function was told, and nothing writes to the table later.
 
+**`Rowed`** is proved from two facts about each row section (`rowed` in [PeLinkRowsFilled](../verification/PeLinkRowsFilled.lean), `table_rowed` for the bytes that `exceptions::write` gets):
+
+- `RowsIn`: the section lies whole in the table, before the sort, and each of its fields got the address that its relocation asks for. The first is owed by the places. The second follows
+  from what [the contents](#contents) say of any field (`gives_row`).
+- A row section with a function that has an address is in the table, and the table has nothing but row sections and the linker's own rows. So a row section stays exactly if its functions do.
+  Liveness owes that.
+
+`RowsIn` also says what row sections look like: whole rows, one relocation for each number at most, none at another place, and one for the start of each function. All 37,230 row sections of
+the 182,449 objects for x64 and ARM64 on the machine of this proof are like that (MinGW, LLVM-MinGW, Rust and the corpus, 2026-12-29).
+
 On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files of the corpus for x64 and ARM64, 93 with each layout.
 
 ### Tables of the C runtime
@@ -385,7 +395,13 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 - `enough` in [PeTlsStage](../verification/aeneas/PeTlsStage.lean): it is, for each section that [`largest`](../crates/bald-pe-tls-alignment/src/lib.rs) counted, if `characteristics` wrote the
   field. Full links and relinks use the same two functions. `counted` is left: that `set_tls_alignment` passes each placed thread-local section of each object to them.
 
-Nobody has proved yet `Registered` of [`Security`](../crates/bald-pe-security/src/lib.rs).
+- `registered` in [GuardStage](../verification/aeneas/GuardStage.lean): `Registered` holds for the table that [bald-pe-guard-rows](../crates/bald-pe-guard-rows/src/lib.rs) makes. It has every address
+  that the entries of the objects resolved to, in order and once each (`add_all`, `finish_sorts`), and the file stores it (`store_rows`). It assumes that
+
+  - `resolved`: the entry for each handler resolves to the handler's address. `target_rva` in [`Security`](../crates/bald-pe-security/src/lib.rs) does that. It runs before weak names are published, so it
+    can't use [`resolve_target`](../verification/aeneas/ResolveMeant.lean), which is proved. Nobody has proved it yet.
+  - `config`: the two fields of the load configuration have the address and the number of rows. The contents owe that, for the names `___safe_se_handler_table` and `___safe_se_handler_count`.
+  - `asked`: the header doesn't say that the program has no handlers.
 
 ### Places
 
