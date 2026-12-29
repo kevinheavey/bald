@@ -4,6 +4,26 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Check both ends of export names before hashing (2026-12-29)
+
+A small program can link against libraries with tens of thousands
+of symbols. Length alone lets many of them through. For each length
+modulo 256, mark a bit chosen by the first and last bytes of a
+program name. Overlapping bits can only send more names to the
+ordinary lookup. The index may contain aliases. Use this filter
+only if every entry agrees with its global's name under the index's
+identity check. Keep the existing lookup for indexes with archive
+keys, more than 1,024 entries or over 64 KiB of names to check.
+
+With prebuilt FFmpeg and ffprobe inputs, the GNU driver commands
+retired 7.6% and 7.3% fewer user-mode instructions respectively.
+In LLD mode, the same links used 3.3% and 4.0% fewer. These local
+Linux counts used five repetitions per executable, one worker,
+no fork, no cache or incremental linking and release builds without
+debug info at `638a1bf455`. The two builds also produced identical
+executables and dependency files on 48 tests of exports with one
+and six workers, including aliases, versions and large indexes.
+
 ## Map references directly when large libraries supply export names
 
 When a link uses a large library with contiguous definition keys,

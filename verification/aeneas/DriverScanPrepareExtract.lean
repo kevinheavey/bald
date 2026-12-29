@@ -530,7 +530,7 @@ def catalog : List Slice := [
         "let r291 := ExportSource.cache"),
       (185,"_426 = const true",""),
       (186,"_295 = (copy _3, copy _296); _298 = Resolution::<'_>::batch_lookup(copy _4) -> return",""),
-      (187,"_291 = map_export_names::<'_, GlobalId, {closure@bald_resolve_names::NameIndex<'_>::filter_by_shard<'_, GlobalId, for<'a> fn(&'a [u8]) -> u64 {name_hash}, fn(u64) -> usize {shard_of_hash}, {closure@Resolution<'_>::batch_lookup::{closure#0}}>::{closure#0}}>(copy _1, move _295, move _298) -> return",
+      (187,"_291 = map_export_names::<'_, GlobalId, {closure@bald_resolve_names::NameIndex<'_>::batch_lookup<'_, GlobalId, {closure@Resolution<'_>::batch_lookup::{closure#0}}, for<'a> fn(&'a [u8]) -> u64 {name_hash}, fn(u64) -> usize {shard_of_hash}, {closure@Resolution<'_>::batch_lookup::{closure#1}}, fn(u32) -> GlobalId {GlobalId::from_u32}>::{closure#1}}>(copy _1, move _295, move _298) -> return",
         "let r291 := ExportSource.batch"),
       (188,"_426 = const true","")] },
   ]
