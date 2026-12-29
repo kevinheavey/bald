@@ -162,6 +162,17 @@ impl<'a> Image<'a> {
         Some(u32::from_le_bytes(self.read(at, 4)?[..].try_into().unwrap()))
     }
 
+    /// Read a required PE header field from the current overlay.
+    #[inline]
+    pub fn read_header_u32(&self, at: usize) -> Result<u32, String> {
+        self.read_u32(at).ok_or_else(|| "unreadable PE header".into())
+    }
+
+    #[inline]
+    pub fn write_u32(&mut self, at: usize, value: u32) -> Result<(), String> {
+        self.write(at, &value.to_le_bytes())
+    }
+
     pub fn write(&mut self, at: usize, bytes: &[u8]) -> Result<(), String> {
         let end =
             at.checked_add(bytes.len()).filter(|&end| end <= self.len).ok_or("a patch write is outside the image")?;
@@ -331,6 +342,18 @@ mod tests {
         assert_eq!(image.pages.keys().copied().collect::<Vec<_>>(), [0, 1, 3]);
         image.discard_unchanged_pages();
         assert_eq!(image.pages.keys().copied().collect::<Vec<_>>(), [0, 3]);
+    }
+
+    #[test]
+    fn header_words_follow_overlay_writes_across_pages() {
+        let base = vec![0; PAGE + 2];
+        let mut image = Image::new(&base);
+        image.write_u32(PAGE - 2, 0x1234_5678).unwrap();
+        assert_eq!(image.read_header_u32(PAGE - 2).unwrap(), 0x1234_5678);
+        assert_eq!(&*image.read(PAGE - 2, 4).unwrap(), &[0x78, 0x56, 0x34, 0x12]);
+        assert_eq!(image.read_header_u32(PAGE - 1).unwrap_err(), "unreadable PE header");
+        assert!(image.write_u32(PAGE - 1, 0).is_err());
+        assert_eq!(image.read_u32(PAGE - 2), Some(0x1234_5678));
     }
 
     #[test]

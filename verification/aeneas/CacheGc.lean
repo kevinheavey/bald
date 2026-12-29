@@ -46,9 +46,18 @@ theorem count_of (v : Std.U32) : le32 v = count v.val := by
   have : (⟨BitVec.ofNat 32 v.val⟩ : Std.U32) = v := (UScalar.eq_equiv _ _).mpr (Nat.mod_eq_of_lt v.hBounds)
   rw [count,this]
 
+/-- GNU keeps the original frame graph. LLD handles dotted frame names differently. -/
+def revisionWord (lld : Bool) : Std.U32 := if lld then 8#u32 else 7#u32
+
+private theorem revision_exact (lld : Bool) : revision lld = ok (revisionWord lld) := by
+  cases lld <;> rfl
+
+private theorem revision_injective (a b : Bool) : (revisionWord a).val = (revisionWord b).val → a = b := by
+  cases a <;> cases b <;> decide
+
 /-- The counts: sections, edges, words of the bit set, pinned sections, words about frames, and the revision. -/
 def head (p : GcPreParts) : Bytes :=
-  count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length ++ count 7
+  count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length ++ count (revisionWord p.lld).val
 /-- The bytes of the tables. -/
 def layout (p : GcPreParts) : Bytes :=
   head p ++ words8 p.referenced.val ++ words4 p.edges.val ++ words4 p.offsets.val ++ words4 p.rank.val ++ words4 p.pinned.val ++ words4 p.fdes.val ++
@@ -74,8 +83,9 @@ theorem layout_unique {p q : GcPreParts} (wp : Whole p) (wq : Whole q) (h : layo
   obtain ⟨n2,hh⟩ := List.append_inj hh (by rw [count_length,count_length])
   obtain ⟨n3,hh⟩ := List.append_inj hh (by rw [count_length,count_length])
   obtain ⟨n4,hh⟩ := List.append_inj hh (by rw [count_length,count_length])
-  obtain ⟨n5,_⟩ := List.append_inj hh (by rw [count_length,count_length])
+  obtain ⟨n5,n6⟩ := List.append_inj hh (by rw [count_length,count_length])
   have back : ∀ {a b : Nat}, a < 2 ^ 32 → b < 2 ^ 32 → count a = count b → a = b := fun x y e => by rw [← count_value x,e,count_value y]
+  have mode := revision_injective p.lld q.lld (back (revisionWord p.lld).hBounds (revisionWord q.lld).hBounds n6)
   have m1 := back wp.offsets.2 wq.offsets.2 n1
   have m2 := back wp.edges wq.edges n2
   have m3 := back wp.referenced wq.referenced n3
@@ -88,11 +98,11 @@ theorem layout_unique {p q : GcPreParts} (wp : Whole p) (wq : Whole q) (h : layo
   obtain ⟨t4,h⟩ := List.append_inj h (by rw [words4_length,words4_length]; omega)
   obtain ⟨t5,h⟩ := List.append_inj h (by rw [words4_length,words4_length,m4])
   obtain ⟨t6,t7⟩ := List.append_inj h (by rw [words4_length,words4_length,m5])
-  obtain ⟨a,b,c,d,e,f,g⟩ := p
-  obtain ⟨a',b',c',d',e',f',g'⟩ := q
-  simp only at t1 t2 t3 t4 t5 t6 t7
+  obtain ⟨lld,a,b,c,d,e,f,g⟩ := p
+  obtain ⟨lld',a',b',c',d',e',f',g'⟩ := q
+  simp only at mode t1 t2 t3 t4 t5 t6 t7
   have eq : ∀ {α : Type} {x y : Slice α}, x.val = y.val → x = y := fun h => (Slice.eq_iff _ _).mpr h
-  rw [eq (words8_unique t1),eq (words4_unique t2),eq (words4_unique t3),eq (words4_unique t4),eq (words4_unique t5),eq (words4_unique t6),eq (words4_unique t7)]
+  rw [mode,eq (words8_unique t1),eq (words4_unique t2),eq (words4_unique t3),eq (words4_unique t4),eq (words4_unique t5),eq (words4_unique t6),eq (words4_unique t7)]
 
 /-! ### The casts -/
 
@@ -282,8 +292,8 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
   obtain ⟨d5,e5⟩ : ∃ y, y = b5 (some (Array.to_slice (core.num.U32.to_le_bytes (UScalar.cast .U32 p.fdes.len)))) := ⟨_,rfl⟩
   rw [← e5] at h5
   have l5 : d5.val.length = d.val.length := by rw [h5,put_length,l4]
-  obtain ⟨u6,b6,f6,g6,h6⟩ := field d5 20#usize 24#usize 7#u32 rfl (by simp only [UScalar.ofNatCore_val_eq]; omega)
-  obtain ⟨d6,e6⟩ : ∃ y, y = b6 (some (Array.to_slice (core.num.U32.to_le_bytes 7#u32))) := ⟨_,rfl⟩
+  obtain ⟨u6,b6,f6,g6,h6⟩ := field d5 20#usize 24#usize (revisionWord p.lld) rfl (by simp only [UScalar.ofNatCore_val_eq]; omega)
+  obtain ⟨d6,e6⟩ : ∃ y, y = b6 (some (Array.to_slice (core.num.U32.to_le_bytes (revisionWord p.lld)))) := ⟨_,rfl⟩
   rw [← e6] at h6
   have l6 : d6.val.length = d.val.length := by rw [h6,put_length,l5]
   have s1 := words8_length p.referenced.val
@@ -317,7 +327,7 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
       rw [this]; simp
     have ends_ : o13 = a7 := UScalar.eq_of_val_eq (by rw [ov13,v7]; omega)
     simp only [global_simps]
-    follow [fit,Bool.false_eq_true,↓reduceIte,↓known f1,↓known (branch_some u1),↓known g1,← e1,↓known f2,↓known (branch_some u2),↓known g2,← e2,↓known f3,↓known (branch_some u3),↓known g3,← e3,
+    follow [revision_exact,fit,Bool.false_eq_true,↓reduceIte,↓known f1,↓known (branch_some u1),↓known g1,← e1,↓known f2,↓known (branch_some u2),↓known g2,← e2,↓known f3,↓known (branch_some u3),↓known g3,← e3,
       ↓known f4,↓known (branch_some u4),↓known g4,← e4,↓known f5,↓known (branch_some u5),↓known g5,← e5,↓known f6,↓known (branch_some u6),↓known g6,← e6,
       ↓known y1,↓known p7,↓known y2,↓known p8,↓known y3,↓known p9,↓known y4,↓known p10,↓known y5,↓known p11,↓known y6,↓known p12,↓known y7,↓known p13,↓known (then_run _),ends_,decide_true]
   · have cl : ∀ n, (count n).length = 4 := count_length
@@ -332,7 +342,7 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
       simp only [List.length_append,cl,Nat.zero_add] at j3
       have j4 := put_put d.val (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length) (count p.fdes.val.length) 0 (by simp only [List.length_append,cl]; omega)
       simp only [List.length_append,cl,Nat.zero_add] at j4
-      have j5 := put_put d.val (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length) (count 7) 0 (by simp only [List.length_append,cl]; omega)
+      have j5 := put_put d.val (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length) (count (revisionWord p.lld).val) 0 (by simp only [List.length_append,cl]; omega)
       simp only [List.length_append,cl,Nat.zero_add] at j5
       rw [j1,j2,j3,j4]; exact j5
     have join : ∀ (x y : Bytes) (o : Nat), o = x.length → x.length + y.length ≤ d.val.length → CacheWrites.put (CacheWrites.put d.val 0 x) o y = CacheWrites.put d.val 0 (x ++ y) :=
@@ -350,11 +360,12 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
 
 /-! ### Reading -/
 
-/-- Tables for `sections` sections with a bit set of `words` words. -/
-structure Wanted (p : GcPreParts) (sections words : Nat) : Prop where
+/-- Tables for this linker mode with the requested section and bit set sizes. -/
+structure Wanted (p : GcPreParts) (sections words : Nat) (lld : Bool) : Prop where
   whole : Whole p
   sections : p.offsets.val.length = sections + 1
   words : p.referenced.val.length = words
+  mode : p.lld = lld
 
 private theorem piece (x y z : Bytes) (a n : Nat) (ha : a = x.length) (hn : n = y.length) : part (x ++ (y ++ z)) a n = y := by
   subst ha hn
@@ -362,11 +373,11 @@ private theorem piece (x y z : Bytes) (a n : Nat) (ha : a = x.length) (hn : n = 
 
 /-- What the header of stored tables says. -/
 private theorem told {d : Bytes} {p : GcPreParts} (w : Whole p) (is : d = layout p) : num d 0 4 = p.offsets.val.length - 1 ∧ num d 4 4 = p.edges.val.length ∧
-    num d 8 4 = p.referenced.val.length ∧ num d 12 4 = p.pinned.val.length ∧ num d 16 4 = p.fdes.val.length ∧ num d 20 4 = 7 := by
+    num d 8 4 = p.referenced.val.length ∧ num d 12 4 = p.pinned.val.length ∧ num d 16 4 = p.fdes.val.length ∧ num d 20 4 = (revisionWord p.lld).val := by
   have cl := count_length
   have go : ∀ (x z : Bytes) (n a : Nat), n < 2 ^ 32 → d = x ++ (count n ++ z) → a = x.length → num d a 4 = n := fun x z n a small e ha => by
     rw [num,e,piece x (count n) z a 4 ha (cl n).symm,count_value small]
-  have form : d = count (p.offsets.val.length - 1) ++ (count p.edges.val.length ++ (count p.referenced.val.length ++ (count p.pinned.val.length ++ (count p.fdes.val.length ++ (count 7 ++
+  have form : d = count (p.offsets.val.length - 1) ++ (count p.edges.val.length ++ (count p.referenced.val.length ++ (count p.pinned.val.length ++ (count p.fdes.val.length ++ (count (revisionWord p.lld).val ++
       (words8 p.referenced.val ++ (words4 p.edges.val ++ (words4 p.offsets.val ++ (words4 p.rank.val ++ (words4 p.pinned.val ++ (words4 p.fdes.val ++ words4 p.personalities.val))))))))))) := by
     rw [is]; simp only [layout,head,List.append_assoc]
   refine ⟨go [] _ _ _ w.offsets.2 (by rw [List.nil_append]; exact form) rfl,?_,?_,?_,?_,?_⟩
@@ -374,28 +385,29 @@ private theorem told {d : Bytes} {p : GcPreParts} (w : Whole p) (is : d = layout
   · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length) _ _ _ w.referenced (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
   · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length) _ _ _ w.pinned (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
   · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length) _ _ _ w.fdes (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
-  · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length) _ 7 _ (by decide) (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
+  · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length) _ (revisionWord p.lld).val _ (revisionWord p.lld).hBounds (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
 
 private theorem num_count (d : Slice Std.U8) (a : Nat) (h : a + 4 ≤ d.val.length) : part d.val a 4 = count (num d.val a 4) := by
   refine unsigned_inj (by rw [part_length _ _ _ h,count_length]) ?_
   rw [count_value (num_lt _ _ 4)]; rfl
 
 /-- **The reader gives the tables that the bytes store, and nothing else.** It refuses all other bytes. -/
-theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usize) {b : Bool} (place : aligned (σ := σ) d = ok b) :
-    ∃ o, GcPreParts.decode (σ := σ) d sections words = ok o ∧
-      ((∃ p, o = some p ∧ d.val = layout p ∧ Wanted p sections.val words.val) ∨
-        (o = none ∧ ¬ (b = true ∧ ∃ p, d.val = layout p ∧ Wanted p sections.val words.val))) := by
+theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usize) (lld : Bool) {b : Bool} (place : aligned (σ := σ) d = ok b) :
+    ∃ o, GcPreParts.decode_for (σ := σ) d sections words lld = ok o ∧
+      ((∃ p, o = some p ∧ d.val = layout p ∧ Wanted p sections.val words.val lld) ∨
+        (o = none ∧ ¬ (b = true ∧ ∃ p, d.val = layout p ∧ Wanted p sections.val words.val lld))) := by
   have top : d.val.length ≤ Std.Usize.max := d.property
-  have facts : ∀ {p}, d.val = layout p → Wanted p sections.val words.val → num d.val 0 4 = sections.val ∧ num d.val 4 4 = p.edges.val.length ∧ num d.val 8 4 = words.val ∧
-      num d.val 12 4 = p.pinned.val.length ∧ num d.val 16 4 = p.fdes.val.length ∧ num d.val 20 4 = 7 ∧
+  have facts : ∀ {p}, d.val = layout p → Wanted p sections.val words.val lld → num d.val 0 4 = sections.val ∧ num d.val 4 4 = p.edges.val.length ∧ num d.val 8 4 = words.val ∧
+      num d.val 12 4 = p.pinned.val.length ∧ num d.val 16 4 = p.fdes.val.length ∧ num d.val 20 4 = (revisionWord lld).val ∧
       d.val.length = 24 + words.val * 8 + p.edges.val.length * 4 + (sections.val + 1) * 4 + (words.val + 1) * 4 + p.pinned.val.length * 4 + p.fdes.val.length * 4 + p.personalities.val.length * 4 :=
     fun {p} is w => by
       obtain ⟨a,b,c,e,f,g⟩ := told w.whole is
+      rw [w.mode] at g
       have := w.sections; have := w.words; have := w.whole.rank; have l := layout_length p
       rw [← is] at l
       exact ⟨by omega,b,by omega,e,f,g,by rw [l]; omega⟩
-  unfold GcPreParts.decode
-  simp only [global_simps]
+  unfold GcPreParts.decode_for
+  simp only [global_simps,revision_exact]
   by_cases long : 24 ≤ d.val.length
   swap
   · have t : d.len < 24#usize := by change d.len.val < 24; simpa using long
@@ -405,14 +417,14 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
   have g0 := rd 0#usize (by decide); have g4 := rd 4#usize (by decide); have g8 := rd 8#usize (by decide)
   have g12 := rd 12#usize (by decide); have g16 := rd 16#usize (by decide); have g20 := rd 20#usize (by decide)
   simp only [UScalar.ofNatCore_val_eq] at g0 g4 g8 g12 g16 g20
-  by_cases rev : num d.val 20 4 = 7
+  by_cases rev : num d.val 20 4 = (revisionWord lld).val
   swap
-  · have n : (w32 d 20 != 7#u32) = true := by
-      have : w32 d 20 ≠ 7#u32 := fun h => rev (by rw [← w32_val,h]; rfl)
+  · have n : (w32 d 20 != revisionWord lld) = true := by
+      have : w32 d 20 ≠ revisionWord lld := fun h => rev (by rw [← w32_val,h])
       simpa using this
     exact ⟨none,by follow [t,↓reduceIte,↓known g20,n],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => rev (facts is w).2.2.2.2.2.1⟩⟩
-  have n : (w32 d 20 != 7#u32) = false := by
-    have : w32 d 20 = 7#u32 := UScalar.eq_of_val_eq (by rw [w32_val,rev]; rfl)
+  have n : (w32 d 20 != revisionWord lld) = false := by
+    have : w32 d 20 = revisionWord lld := UScalar.eq_of_val_eq (by rw [w32_val,rev])
     rw [this]; simp
   cases b with
   | false => exact ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place],.inr ⟨rfl,fun h => absurd h.1 (by decide)⟩⟩
@@ -434,8 +446,8 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
     exact ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,m],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => s2 (facts is w).2.2.1⟩⟩
   have e2 : UScalar.cast .Usize (w32 d 8) = words := UScalar.eq_of_val_eq (by rw [cv,s2])
   have m2 : (words != words) = false := by simp
-  have room : ∀ {k : Nat}, d.val.length < k → (∀ p, d.val = layout p → Wanted p sections.val words.val → k ≤ d.val.length) →
-      ¬ (true = true ∧ ∃ p, d.val = layout p ∧ Wanted p sections.val words.val) := fun h1 h2 ⟨_,p,is,w⟩ => by have := h2 p is w; omega
+  have room : ∀ {k : Nat}, d.val.length < k → (∀ p, d.val = layout p → Wanted p sections.val words.val lld → k ≤ d.val.length) →
+      ¬ (true = true ∧ ∃ p, d.val = layout p ∧ Wanted p sections.val words.val lld) := fun h1 h2 ⟨_,p,is,w⟩ => by have := h2 p is w; omega
   obtain ⟨o,o1,r1,⟨x1,rfl,v1,i1,b1⟩ | ⟨rfl,short⟩⟩ := table_exact d 24#usize words 8#usize
   swap
   · refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
@@ -515,7 +527,7 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
     have h4 := part_length d.val 24 (words.val * 8) i1
     rw [← b1,w1,words8_length] at h4; omega
   have low : ∀ a, num d.val a 4 < 2 ^ 32 := fun a => num_lt _ _ 4
-  refine ⟨some ⟨y2,y3,y1,y4,y5,y6,y7⟩,?_,.inl ⟨_,rfl,?_,⟨⟨⟨by simp only [n3']; omega,by simp only [n3']; have := low 0; omega⟩,by simp only [n4',n1'],by simp only [n2']; exact low _,by simp only [n1']; have := low 8; omega,by simp only [n5']; exact low _,by simp only [n6']; exact low _⟩,n3',n1'⟩⟩⟩
+  refine ⟨some ⟨lld,y2,y3,y1,y4,y5,y6,y7⟩,?_,.inl ⟨_,rfl,?_,⟨⟨⟨by simp only [n3']; omega,by simp only [n3']; have := low 0; omega⟩,by simp only [n4',n1'],by simp only [n2']; exact low _,by simp only [n1']; have := low 8; omega,by simp only [n5']; exact low _,by simp only [n6']; exact low _⟩,n3',n1',rfl⟩⟩⟩
   · have d4 : (4 ∣ x7.val.length) := ⟨k,kv⟩
     follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5,↓known r6,↓known r7,↓known test,d4,decide_true,
       ↓known z1,↓known z2,↓known z3,↓known z4,↓known z5,↓known z6,↓known z7]
@@ -525,13 +537,30 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
     have c8 : count words.val = part d.val 8 4 := by rw [num_count d 8 (by omega),s2]
     have c12 := num_count d 12 (by omega)
     have c16 := num_count d 16 (by omega)
-    have c20 : count 7 = part d.val 20 4 := by rw [num_count d 20 (by omega),rev]
+    have c20 : count (revisionWord lld).val = part d.val 20 4 := by rw [num_count d 20 (by omega),rev]
     simp only [layout,head,n1',n2',n3',n5',n6',← w1,← w2,← w3,← w4,← w5,← w6,← w7,Nat.add_sub_cancel,c0,← c4,c8,← c12,← c16,c20]
     rw [b1,b2,b3,b4,b5,b6,b7,join 0 4 4 4 rfl,join 0 _ 8 4 rfl,join 0 _ 12 4 rfl,join 0 _ 16 4 rfl,join 0 _ 20 4 rfl,join 0 _ 24 _ rfl,join 0 _ _ _ (by omega),join 0 _ _ _ (by omega),
       join 0 _ _ _ (by omega),join 0 _ _ _ (by omega),join 0 _ _ _ (by omega),join 0 _ _ _ (by omega)]
     exact (part_all _ _ (by omega)).symm
 
+/-- The convenience reader always asks for GNU mode. -/
+theorem gc_default (d : Slice Std.U8) (sections words : Std.Usize) :
+    GcPreParts.decode (σ := σ) d sections words = GcPreParts.decode_for (σ := σ) d sections words false := by
+  rfl
+
+/-- A GC table cannot be replayed under the other linker's frame rules. -/
+theorem gc_wrong_mode (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usize) (lld : Bool)
+    {b : Bool} (place : aligned (σ := σ) d = ok b) {p : GcPreParts} (whole : Whole p)
+    (bytes : d.val = layout p) (other : p.lld ≠ lld) :
+    GcPreParts.decode_for (σ := σ) d sections words lld = ok none := by
+  obtain ⟨o,read,⟨q,_,stored,wanted⟩ | ⟨rfl,_⟩⟩ := gc_read casts d sections words lld place
+  · have same := layout_unique whole wanted.whole (bytes.symm.trans stored)
+    exact (other (same ▸ wanted.mode)).elim
+  · exact read
+
 #print axioms layout_unique
 #print axioms gc_written
 #print axioms gc_read
+#print axioms gc_default
+#print axioms gc_wrong_mode
 end CacheGc

@@ -46,6 +46,19 @@ pub struct Target {
 }
 
 impl Target {
+    /// A direct relocation needs a definition in the image. The full link
+    /// handles imports and decides how to bind an undefined weak reference.
+    #[inline]
+    pub fn require_definition(&self) -> Result<(), String> {
+        if self.import.is_some() {
+            return Err("a direct reference to an import needs a full link".into());
+        }
+        if self.weak_undefined {
+            return Err("a direct reference to an undefined weak name needs a full link".into());
+        }
+        Ok(())
+    }
+
     /// The target of a reference that is a call or jump, if `calls`.
     #[inline]
     #[must_use]

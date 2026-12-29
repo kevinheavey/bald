@@ -3,10 +3,6 @@ use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::{DIRECTORY_EXCEPTION, Headers};
 use bald_pe_incr_tables::tables;
 
-fn put32(image: &mut image::Image<'_>, at: usize, value: u32) -> Result<(), String> {
-    image.write(at, &value.to_le_bytes())
-}
-
 /// Replace the changed objects' records in the sorted exception table.
 pub fn rewrite(
     state: &mut State,
@@ -44,8 +40,8 @@ pub fn rewrite(
         image.fill(start + table.len(), used_len - table.len(), 0)?;
     }
     let at = headers.directory_at(DIRECTORY_EXCEPTION);
-    put32(image, at, if table.is_empty() { 0 } else { o.rva as u32 })?;
-    put32(image, at + 4, table.len() as u32)?;
+    image.write_u32(at, if table.is_empty() { 0 } else { o.rva as u32 })?;
+    image.write_u32(at + 4, table.len() as u32)?;
     state.pdata = Some((out, table.len() as u64));
     Ok(())
 }

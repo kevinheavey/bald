@@ -34,10 +34,11 @@ theorem vetoReturn : vetoPath data_fn_veto false = true := by decide +kernel
 
 theorem scriptsReturn : scriptsPath data_fn_scripts false true false = true ∧
     (fn_scripts[52]?.join.map (fun b => b.ops.take 2)) =
-      some [.assign "_66" "move _28", .assign "_0" "core::result::Result::Ok { _0: move _66 }"] :=
+      some [.assign "_66" "move _29", .assign "_0" "core::result::Result::Ok { _0: move _66 }"] :=
   by decide +kernel
 
-theorem viewReturn : viewPath data_fn_view = true := by decide +kernel
+theorem viewReturn : scriptedPath data_fn_scripted = true ∧
+    unchangedPath data_fn_unchanged = true ∧ viewPath data_fn_view = true := by decide +kernel
 
 #print axioms replayReturn
 #print axioms mutateReturn

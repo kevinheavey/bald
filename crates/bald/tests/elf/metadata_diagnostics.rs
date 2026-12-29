@@ -1039,19 +1039,23 @@ fn no_documented_option_of_another_linker_is_an_unknown_flag() {
             continue;
         }
         let text = String::from_utf8_lossy(&help.stdout);
-        let mut options: Vec<&str> = text
+        // Probe the bare spelling when offered. For joined-only options
+        // such as --bp-compression-sort-section=GLOB, keep the required '='.
+        let mut options: Vec<_> = text
             .lines()
             .filter_map(|line| {
-                let word = line.trim_start().split([' ', '\t', '=', ',', '[']).next()?;
-                (word.starts_with('-') && word.len() > 1).then_some(word)
+                let word = line.trim_start().split([' ', '\t', ',', '[']).next()?;
+                let option = word.split_inclusive('=').next()?;
+                let name = option.trim_end_matches('=');
+                (name.starts_with('-') && name.len() > 1).then_some((name, option))
             })
             .collect();
         options.sort_unstable();
-        options.dedup();
-        for option in options {
+        options.dedup_by_key(|(name, _)| *name);
+        for (name, option) in options {
             // -o/-h/-v and the help itself would consume the probe or print
             // instead of parsing.
-            if matches!(option, "-o" | "-h" | "--help" | "--version" | "-v" | "-V") {
+            if matches!(name, "-o" | "-h" | "--help" | "--version" | "-v" | "-V") {
                 continue;
             }
             let out = bald_ld().arg(option).output().expect("run bald");

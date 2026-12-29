@@ -30,6 +30,34 @@ pub fn blob_check(bytes: &[u8]) -> u32 {
     fold(twox_hash::XxHash3_128::oneshot(bytes))
 }
 
+/// Write a generation-bound side record directly into its final buffer.
+/// The checksum covers the magic, generation and payload together.
+#[inline]
+pub fn encode_side_record(
+    magic: &[u8; 8],
+    generation: [u8; 16],
+    payload_len: usize,
+    write: impl FnOnce(&mut Vec<u8>),
+) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(24 + payload_len + 4);
+    bytes.extend_from_slice(magic);
+    bytes.extend_from_slice(&generation);
+    write(&mut bytes);
+    debug_assert_eq!(bytes.len(), 24 + payload_len);
+    let check = blob_check(&bytes);
+    bytes.extend_from_slice(&check.to_le_bytes());
+    bytes
+}
+
+/// Reject unrelated or stale records before hashing a potentially large body.
+/// The returned slice contains only the format-specific payload.
+#[inline]
+pub fn side_record<'a>(bytes: &'a [u8], magic: &[u8; 8], generation: &[u8; 16]) -> Option<&'a [u8]> {
+    let (record, check) = bytes.split_last_chunk::<4>()?;
+    let payload = record.strip_prefix(magic)?.strip_prefix(generation)?;
+    (blob_check(record).to_le_bytes() == *check).then_some(payload)
+}
+
 /// [`blob_check`] of a region given piece by piece.
 #[derive(Default)]
 pub struct BlobCheck(twox_hash::XxHash3_128);
@@ -181,6 +209,26 @@ pub fn rewritten_file_check(old: &[u8], writes: &[(u64, Vec<u8>)], len: u64) -> 
 #[cfg(test)]
 mod tests {
     use super::{blob_check, key_check, names_check, table_check};
+
+    #[test]
+    fn side_record_checks_the_header_and_the_entire_body() {
+        let magic = b"BALDTEST";
+        let generation = [7; 16];
+        let mut bytes = super::encode_side_record(magic, generation, 3, |out| out.extend_from_slice(b"abc"));
+        let mut expected = [magic.as_slice(), &generation, b"abc"].concat();
+        expected.extend_from_slice(&blob_check(&expected).to_le_bytes());
+        assert_eq!(bytes, expected);
+        assert_eq!(super::side_record(&bytes, magic, &generation), Some(b"abc".as_slice()));
+        assert_eq!(super::side_record(&bytes, b"BALDELSE", &generation), None);
+        assert_eq!(super::side_record(&bytes, magic, &[8; 16]), None);
+        for i in 0..bytes.len() {
+            assert_eq!(super::side_record(&bytes[..i], magic, &generation), None);
+            bytes[i] ^= 1;
+            assert_eq!(super::side_record(&bytes, magic, &generation), None);
+            bytes[i] ^= 1;
+        }
+    }
+
     #[test]
     fn table_checks_bind_the_keys_and_every_table() {
         let words = [0x0123456789abcdef, 0xfedcba9876543210];

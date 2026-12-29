@@ -540,6 +540,8 @@ single client_name
 single commons
 single compat-implib
 single compatibility_version
+single compression-sort
+single compression-sort-startup-functions
 single cs-profile-generate
 single cs-profile-path
 single current_version
@@ -638,6 +640,7 @@ single ios_simulator_version_min
 single ios_version_min
 single iosmac_version_min
 single iphoneos_version_min
+single irpgo-profile-sort
 single keep-icf-stabs
 single keep_private_externs
 single kill-at
@@ -674,6 +677,7 @@ single multiply_defined
 single multiply_defined_unused
 single needed
 single no-call-graph-profile-sort
+single no-compression-sort-startup-functions
 single no-deduplicate-strings
 single no-detach
 single no-dynamicbase
@@ -684,6 +688,7 @@ single no-pgo-warn-mismatch
 single no-pie
 single no-quick-exit
 single no-separate-cstring-literal-sections
+single no-tail-merge-strings
 single no-undefined
 single no-warn-duplicate-rpath
 single no-warn-dylib-install-name
@@ -772,6 +777,7 @@ single sub_library
 single sub_umbrella
 single support-old-code
 single syslibroot
+single tail-merge-strings
 single thinlto-cache-policy
 single thread_count
 single thumb-entry

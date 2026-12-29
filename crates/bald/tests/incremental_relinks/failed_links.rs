@@ -11,8 +11,7 @@ use std::process::{Command, Output};
 const ELF: &str = "x86_64-linux-gnu";
 const MACH_O: &str = "arm64-apple-macos11";
 const WASM: &str = "wasm32-unknown-unknown";
-/// Linker, target and flags. GNU ld and ld64 remove their output when they
-/// fail; the others leave one that was there.
+/// Linker, target and flags.
 const LINKS: [(&str, &str, &[&str]); 6] = [
     ("ld.bfd", ELF, &["-e", "start"]),
     ("ld.lld", ELF, &["-e", "start"]),
@@ -137,10 +136,12 @@ fn a_failed_link_leaves_no_output_that_the_build_deleted() {
         build.good(8);
         // An output that was there is no such output.
         build.patch();
+        // A Mach-O link may reuse an idle dylib's inode. Keep it open so
+        // rollback must leave the old image intact on every filesystem.
+        let _dylib = (link.1 == MACH_O).then(|| std::fs::File::open(build.path("deps/out")).unwrap());
         let before = build.left();
         build.fails(&[]);
-        let removes = ["ld.bfd", "ld64.lld"].contains(&link.0);
-        assert_eq!(build.left(), before.filter(|_| !removes), "{link:?}: nothing was deleted");
+        assert_eq!(build.left(), before.filter(|_| link.0 != "ld.bfd"), "{link:?}: nothing was deleted");
     }
 }
 

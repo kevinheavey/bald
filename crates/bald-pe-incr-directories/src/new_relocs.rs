@@ -2,12 +2,6 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_tables::headers::{DIRECTORY_BASERELOC, Headers};
 use bald_pe_incr_tables::tables;
-fn read32(image: &Image<'_>, at: usize) -> Result<u32, String> {
-    image.read_u32(at).ok_or_else(|| "unreadable PE header".into())
-}
-fn put32(image: &mut Image<'_>, at: usize, value: u32) -> Result<(), String> {
-    image.write(at, &value.to_le_bytes())
-}
 pub(crate) fn create(
     par: &bald_par::Par,
     headers: &Headers,
@@ -17,7 +11,7 @@ pub(crate) fn create(
     let table = tables::rebuild_relocs(par, &[], &[], added).ok_or("cannot encode first base relocations")?;
     let first = headers.sections.first().ok_or("the image has no section header table")?.at;
     let at = first + headers.sections.len() * 40;
-    let limit = read32(image, headers.optional + 60)? as usize;
+    let limit = image.read_header_u32(headers.optional + 60)? as usize;
     if at.checked_add(40).is_none_or(|end| end > limit)
         || image.read(at, 40).is_none_or(|bytes| bytes.iter().any(|&byte| byte != 0))
     {
@@ -57,7 +51,7 @@ pub(crate) fn create(
         .and_then(|end| end.checked_next_multiple_of(headers.section_alignment.max(1)))
         .ok_or("relocation image size overflows")?;
     let initialized =
-        read32(image, headers.optional + 8)?.checked_add(raw_size).ok_or("initialized data size overflows")?;
+        image.read_header_u32(headers.optional + 8)?.checked_add(raw_size).ok_or("initialized data size overflows")?;
     let count = u16::try_from(headers.sections.len() + 1).map_err(|_| "too many PE sections")?;
     let mut section = [0; 40];
     section[..8].copy_from_slice(b".reloc\0\0");
@@ -70,10 +64,10 @@ pub(crate) fn create(
     image.write(start, &table)?;
     image.write(at, &section)?;
     image.write(headers.optional - 18, &count.to_le_bytes())?;
-    put32(image, headers.directory_at(DIRECTORY_BASERELOC), rva)?;
-    put32(image, headers.directory_at(DIRECTORY_BASERELOC) + 4, size)?;
-    put32(image, headers.size_of_image_at(), end)?;
-    put32(image, headers.optional + 8, initialized)
+    image.write_u32(headers.directory_at(DIRECTORY_BASERELOC), rva)?;
+    image.write_u32(headers.directory_at(DIRECTORY_BASERELOC) + 4, size)?;
+    image.write_u32(headers.size_of_image_at(), end)?;
+    image.write_u32(headers.optional + 8, initialized)
 }
 
 /// A section followed by a newly materialized output keeps its original raw
@@ -93,12 +87,12 @@ pub(crate) fn bounded(
     }
     let start = section.raw_offset as usize;
     image.write(start, table)?;
-    let previous = read32(image, headers.directory_at(DIRECTORY_BASERELOC) + 4)? as usize;
+    let previous = image.read_header_u32(headers.directory_at(DIRECTORY_BASERELOC) + 4)? as usize;
     if previous > table.len() {
         image.fill(start + table.len(), previous - table.len(), 0)?;
     }
-    put32(image, section.at + 8, section.virtual_size.max(table.len() as u32))?;
-    put32(image, headers.directory_at(DIRECTORY_BASERELOC), if table.is_empty() { 0 } else { section.rva })?;
-    put32(image, headers.directory_at(DIRECTORY_BASERELOC) + 4, table.len() as u32)?;
+    image.write_u32(section.at + 8, section.virtual_size.max(table.len() as u32))?;
+    image.write_u32(headers.directory_at(DIRECTORY_BASERELOC), if table.is_empty() { 0 } else { section.rva })?;
+    image.write_u32(headers.directory_at(DIRECTORY_BASERELOC) + 4, table.len() as u32)?;
     Ok(())
 }

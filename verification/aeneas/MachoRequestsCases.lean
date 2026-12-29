@@ -39,8 +39,8 @@ def none_ : MachoArgs := by
     | exact UndefinedTreatment.Error
     | exact Commons.IgnoreDylibs
     | exact PlatformOptions.mk (1#u32,0#u32,0#u32) none none .Default
-    | exact option_policy.BalancedOrder.mk none none none
-    | exact option_policy.NegatableRefusals.mk (Array.repeat 3#usize false)
+    | exact bald_balanced_order_types.BalancedOrder.mk .None (.new _) false false false none
+    | exact option_policy.NegatableRefusals.mk (Array.repeat _ false)
 
 def words : core.iter.traits.iterator.Iterator (List Str) Str := { next := fun rest => ok (rest.head?,rest.tail) }
 

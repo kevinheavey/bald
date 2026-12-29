@@ -85,20 +85,6 @@ pub fn reads_directly(kind: u32, fixed: bool) -> bool {
     matches!(kind, R_RISCV_HI20 | R_RISCV_PCREL_HI20) || fixed && matches!(kind, R_RISCV_64 | R_RISCV_32)
 }
 
-/// Fail unless the reference is to a definition in the image: code that
-/// reaches an import or an unbound weak name directly is a full link's to
-/// bind (a copy of the variable, a canonical procedure linkage entry, the
-/// place itself).
-fn defined(target: &Target) -> Result<(), String> {
-    if target.import.is_some() {
-        return Err("a direct reference to an import needs a full link".into());
-    }
-    if target.weak_undefined {
-        return Err("a direct reference to an undefined weak name needs a full link".into());
-    }
-    Ok(())
-}
-
 fn field<const N: usize>(section: &mut [u8], at: usize) -> Result<&mut [u8; N], String> {
     section
         .get_mut(at..)
@@ -137,7 +123,7 @@ fn split(value: i64) -> Result<i64, String> {
 fn high(kind: u32, place: u64, addend: i64, target: &Target, context: &Context) -> Result<Option<i64>, String> {
     let value = match kind {
         R_RISCV_PCREL_HI20 => {
-            defined(target)?;
+            target.require_definition()?;
             if context.pie && target.absolute {
                 return Err("a PC-relative reference to an absolute symbol in a position-independent image".into());
             }
@@ -172,7 +158,7 @@ pub fn paired(base: u64, relocations: &mut dyn Iterator<Item = Resolved>, contex
         if let Some(value) = high(kind, place, addend, &target, context)? {
             paired.record_high(place, value);
         } else if kind == R_RISCV_SET_ULEB128 {
-            defined(&target)?;
+            target.require_definition()?;
             paired.sets.insert(place, target.address.wrapping_add(addend as u64));
         }
     }
@@ -209,7 +195,7 @@ pub fn apply(
         }
         R_RISCV_64 => return bald_elf_replace_reloc::absolute64(section, at, addend, target, context.pie),
         R_RISCV_32 => {
-            defined(target)?;
+            target.require_definition()?;
             if context.pie && !target.absolute {
                 return Err("a narrow absolute relocation in a position-independent image".into());
             }
@@ -221,7 +207,7 @@ pub fn apply(
             write32(section, at, value as u32)?;
         }
         R_RISCV_32_PCREL => {
-            defined(target)?;
+            target.require_definition()?;
             if context.pie && target.absolute {
                 return Err("a PC-relative reference to an absolute symbol in a position-independent image".into());
             }
@@ -231,7 +217,7 @@ pub fn apply(
         R_RISCV_BRANCH | R_RISCV_RVC_BRANCH | R_RISCV_JAL | R_RISCV_RVC_JUMP => {
             // To an import or a weak name nothing defines, a link's
             // choices differ: a procedure linkage entry, or none.
-            defined(target)?;
+            target.require_definition()?;
             let distance = entry.wrapping_add(addend).wrapping_sub(p);
             let (bits, narrow) = match kind {
                 R_RISCV_BRANCH => (12, false),
@@ -307,23 +293,23 @@ pub fn apply(
             absolute(section, at, kind == R_RISCV_TPREL_HI20, kind == R_RISCV_TPREL_LO12_I, offset)?;
         }
         R_RISCV_ADD8 | R_RISCV_SUB8 | R_RISCV_SET8 | R_RISCV_SET6 | R_RISCV_SUB6 => {
-            defined(target)?;
+            target.require_definition()?;
             let [byte] = field::<1>(section, at)?;
             *byte = bald_riscv_encoding::label8(kind, *byte, value as u8);
         }
         R_RISCV_ADD16 | R_RISCV_SUB16 | R_RISCV_SET16 => {
-            defined(target)?;
+            target.require_definition()?;
             let field = field::<2>(section, at)?;
             let now = u16::from_le_bytes(*field);
             *field = bald_riscv_encoding::label16(kind, now, value as u16).to_le_bytes();
         }
         R_RISCV_ADD32 | R_RISCV_SUB32 | R_RISCV_SET32 => {
-            defined(target)?;
+            target.require_definition()?;
             let now = read32(section, at)?;
             write32(section, at, bald_riscv_encoding::label32(kind, now, value as u32))?;
         }
         R_RISCV_ADD64 | R_RISCV_SUB64 => {
-            defined(target)?;
+            target.require_definition()?;
             let field = field::<8>(section, at)?;
             let (now, value) = (u64::from_le_bytes(*field), value as u64);
             let out = if kind == R_RISCV_ADD64 { now.wrapping_add(value) } else { now.wrapping_sub(value) };
@@ -332,7 +318,7 @@ pub fn apply(
         // A difference of two labels in the bytes the assembler left for
         // it: the first relocation sets one, the second subtracts the other.
         R_RISCV_SET_ULEB128 | R_RISCV_SUB_ULEB128 => {
-            defined(target)?;
+            target.require_definition()?;
             let mut end = at;
             let now = read_uleb128(section, &mut end).map_err(|_| "a ULEB128 field is malformed")?;
             let field = &mut section[at..end];

@@ -260,8 +260,8 @@ modules = { CliText = [], CliByteBoundary = [], WorkerNumbers = [], WorkerCounts
 
 [macho-driver-ld64]
 roots = ["crate::namespace_error", "crate::rpaths"]
-include = ["bald_args_macho::_::undefined_treatment_error", "bald_args_macho::_::flat_only"]
-types = ["bald_symbol_pattern.bytes.BytePattern", "bald_args_macho.option_policy.BalancedOrder", "bald_args_macho.option_policy.NegatableRefusals"]
+include = ["bald_args_macho::_::undefined_treatment_error", "bald_args_macho::_::flat_only", "bald_balanced_order_types::CompressionSection"]
+types = ["bald_symbol_pattern.bytes.BytePattern", "bald_args_macho.option_policy.NegatableRefusals"]
 functions = ["bald_input_file_name.decode"]
 cases = "Ld64ChecksCases"
 modules = { Straight = [], Ld64Checks = ["namespace_exact", "rpaths_exact"] }
@@ -285,7 +285,7 @@ modules = { CliByteBoundary = [], LoaderFlags = ["size_exact", "history", "ignor
 [args-parse-macho]
 seconds = 170
 roots = ["crate::dylib_versions::_::take_option", "crate::dylib_versions::_::settle", "crate::dylib_versions::_::missing_operand", "crate::dylib_versions::_::for_driver", "crate::dylib_versions::_::unless_known", "bald_args_macho_switches::take"]
-include = ["bald_args_macho_switches::_", "bald_args_macho::_", "bald_args_output_mode::_", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable", "bald_args_elf::_::resolve", "bald_driver_options::Driver", "bald_driver_options::{impl core::cmp::PartialEq<bald_driver_options::Driver> for bald_driver_options::Driver}::eq", "bald_input_format::{impl core::cmp::PartialEq<bald_input_format::InputFormat> for bald_input_format::InputFormat}::eq", "bald_args_values::required_value"]
+include = ["bald_args_macho_switches::_", "bald_args_macho::_", "bald_balanced_order_types::CompressionSection", "bald_args_output_mode::_", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable", "bald_args_elf::_::resolve", "bald_driver_options::Driver", "bald_driver_options::{impl core::cmp::PartialEq<bald_driver_options::Driver> for bald_driver_options::Driver}::eq", "bald_input_format::{impl core::cmp::PartialEq<bald_input_format::InputFormat> for bald_input_format::InputFormat}::eq", "bald_args_values::required_value"]
 opaque = ["crate::dylib_versions::Detector", "crate::dylib_versions::_::read", "bald_args_state::InputState", "bald_args_state::ElfLayoutState", "bald_args_state::ElfLinkState", "bald_args_state::ElfDynamicState", "bald_args_state::DiagnosticsState", "bald_args_state::ScriptState", "bald_args_state::OptimizationState", "bald_args_pe::PeArgs", "bald_args_common::CommonArgs"]
 types = ["anyhow.Error", "bald_args_common.IgnoredArgs", "bald_args_common.CommonArgs", "bald_args_common.side_output.SideOutput", "bald_args_last_wins.Deferred", "bald_symbol_pattern.bytes.BytePattern", "bald_args_pe.PeArgs", "bald_args_state.pe_sizes.SizeErrors", "bald_args_state.OptimizationState", "bald_args_state.ScriptState", "bald_args_state.DiagnosticsState", "bald_args_state.ElfDynamicState", "bald_args_state.ElfLinkState", "bald_args_state.ElfLayoutState", "bald_args_threads.Threads", "bald_args_state.ordering.Orders", "bald_args_state.InputState", "bald_args_state.SavedInputState"]
 functions = ["bald_args_values.parse_dylib_version", "bald_args_values.missing_operand"]

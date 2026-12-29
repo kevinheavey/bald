@@ -107,49 +107,39 @@ impl Folds {
     }
 
     fn encode(&self, generation: [u8; 16]) -> Vec<u8> {
-        let size = 52 + self.held.len() * 16 + self.folded.len() * 4 + self.names.len() * RECORD;
-        let mut bytes = Vec::with_capacity(size);
-        bytes.extend_from_slice(MAGIC);
-        bytes.extend_from_slice(&generation);
-        bytes.extend_from_slice(&(self.held.len() as u64).to_le_bytes());
-        bytes.extend_from_slice(&(self.folded.len() as u64).to_le_bytes());
-        for &(offset, size) in &self.held {
-            bytes.extend_from_slice(&offset.to_le_bytes());
-            bytes.extend_from_slice(&size.to_le_bytes());
-        }
-        for symbol in &self.folded {
-            bytes.extend_from_slice(&symbol.to_le_bytes());
-        }
-        bytes.extend_from_slice(&(self.names.len() as u64).to_le_bytes());
-        for named in &self.names {
-            for word in [named.key.0, named.key.1, named.address, named.size] {
-                bytes.extend_from_slice(&word.to_le_bytes());
+        let payload_len = 24 + self.held.len() * 16 + self.folded.len() * 4 + self.names.len() * RECORD;
+        bald_input_cache_check::encode_side_record(MAGIC, generation, payload_len, |bytes| {
+            bytes.extend_from_slice(&(self.held.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(&(self.folded.len() as u64).to_le_bytes());
+            for &(offset, size) in &self.held {
+                bytes.extend_from_slice(&offset.to_le_bytes());
+                bytes.extend_from_slice(&size.to_le_bytes());
             }
-            bytes.extend_from_slice(&named.key.2.to_le_bytes());
-            bytes.extend_from_slice(&named.owner.to_le_bytes());
-            bytes.extend_from_slice(&[named.info, named.other, 0, 0, 0, 0, 0, 0]);
-        }
-        let check = bald_input_cache_check::blob_check(&bytes);
-        bytes.extend_from_slice(&check.to_le_bytes());
-        bytes
+            for symbol in &self.folded {
+                bytes.extend_from_slice(&symbol.to_le_bytes());
+            }
+            bytes.extend_from_slice(&(self.names.len() as u64).to_le_bytes());
+            for named in &self.names {
+                for word in [named.key.0, named.key.1, named.address, named.size] {
+                    bytes.extend_from_slice(&word.to_le_bytes());
+                }
+                bytes.extend_from_slice(&named.key.2.to_le_bytes());
+                bytes.extend_from_slice(&named.owner.to_le_bytes());
+                bytes.extend_from_slice(&[named.info, named.other, 0, 0, 0, 0, 0, 0]);
+            }
+        })
     }
 
     fn decode(par: &bald_par::Par, bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
-        let (bytes, check) = bytes.split_last_chunk::<4>()?;
-        let word = |at: usize| Le::read::<u64>(bytes, at);
-        if bytes.get(..8)? != MAGIC || bytes.get(8..24)? != generation {
-            return None;
-        }
         // A fold missing from the record would let the patch write over a
         // function another symbol still names.
-        if bald_input_cache_check::blob_check(bytes).to_le_bytes() != *check {
-            return None;
-        }
-        let (held, folded) = (usize::try_from(word(24)?).ok()?, usize::try_from(word(32)?).ok()?);
-        let symbols = 40usize.checked_add(held.checked_mul(16)?)?;
+        let bytes = bald_input_cache_check::side_record(bytes, MAGIC, generation)?;
+        let word = |at: usize| Le::read::<u64>(bytes, at);
+        let (held, folded) = (usize::try_from(word(0)?).ok()?, usize::try_from(word(8)?).ok()?);
+        let symbols = 16usize.checked_add(held.checked_mul(16)?)?;
         let mut at = symbols.checked_add(folded.checked_mul(4)?)?;
         let folded_bytes = bytes.get(symbols..at)?;
-        let held = (0..held).map(|i| Some((word(40 + i * 16)?, word(48 + i * 16)?))).collect::<Option<_>>()?;
+        let held = (0..held).map(|i| Some((word(16 + i * 16)?, word(24 + i * 16)?))).collect::<Option<_>>()?;
         let folded = folded_bytes.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
         let count = usize::try_from(word(at)?).ok()?;
         at += 8;

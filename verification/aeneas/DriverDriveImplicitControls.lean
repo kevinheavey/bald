@@ -30,17 +30,25 @@ theorem rejectReplay : replayPath changedReplay true false = false ∧
 /-- Keep the same function and operands except for the two mutable
 borrows passed into implicit_script_args_mut. -/
 private def swapped := data_fn_scripts.withRow 14
-  [⟨"_31", .other "&(*(*_2).common)"⟩,
-   ⟨"_32", .other "&two-phase-mut (*(*_2).elf)"⟩,
-   ⟨"_34", .other "&mut (*_3).scripts"⟩,
-   ⟨"_33", .other "&two-phase-mut (*_34)"⟩,
-   ⟨"_30", .call "bald_args_script::implicit_script_args_mut"
-     [.move "_31" .other, .move "_33" .other, .move "_32" .other]⟩]
+  [⟨"_32", .other "&(*(*_2).common)"⟩,
+   ⟨"_33", .other "&two-phase-mut (*(*_2).elf)"⟩,
+   ⟨"_35", .other "&mut (*_3).scripts"⟩,
+   ⟨"_34", .other "&two-phase-mut (*_35)"⟩,
+   ⟨"_31", .call "bald_args_script::implicit_script_args_mut"
+     [.move "_32" .other, .move "_34" .other, .move "_33" .other]⟩]
 
 theorem rejectScripts : scriptsPath swapped false true false = false ∧
     scriptsPath data_fn_scripts false true true = false ∧
     vetoPath data_fn_veto true = false ∧ removeSide data_fn_mark true true = false :=
   by decide +kernel
+
+/-- Swap the default and replacement closures without changing the call. -/
+private def reversedViews := data_fn_scripted.withRow 0
+  (((data_fn_scripted.row? 0).getD []).dropLast ++
+    [⟨"_0", .call "core::option::{core::option::Option<T>}::map_or_else"
+      [.move "_3" .other, .move "_6" .other, .move "_4" .other]⟩])
+
+theorem rejectViews : scriptedPath reversedViews = false := by decide +kernel
 
 private def refuses (t : Table) (pc : Nat) : Bool :=
   (t.row? pc).any (fun ws => ws.any (fun w => !framed w))
@@ -54,5 +62,6 @@ theorem excludedSites : refuses data_fn_mutate 8 && refuses data_fn_scripts 5 &&
 #print axioms reachable
 #print axioms rejectReplay
 #print axioms rejectScripts
+#print axioms rejectViews
 #print axioms excludedSites
 end LinkReference.Equivalence.DriverDriveImplicit

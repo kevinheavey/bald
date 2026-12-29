@@ -39,7 +39,7 @@ def fullRows (p : Program) (t : Table) : Bool :=
   check p t 19 (.jump 20) [⟨"_43", .use (.copy "_6" .bool)⟩,
       ⟨"_45", .other "&(*_1)"⟩,
       ⟨"_46", .other "&(*_10)"⟩,
-      ⟨"_44", .construct "bald_elf_driver::link_full::{closure#1}<'866, '867, '868, '869, '870, '871, '872, '873, '874, '875, '876, '877>" none
+      ⟨"_44", .construct "bald_elf_driver::link_full::{closure#1}<'818, '819, '820, '821, '822, '823, '824, '825, '826, '827, '828, '829>" none
         (moves [45,46])⟩,
       ⟨"_42", .call "core::bool::{bool}::then" [(.move "_43" .bool), (.move "_44" .other)]⟩] &&
   check p t 20 (.jump 21) [⟨"_41", .call "core::option::{core::option::Option<core::option::Option<T>>}::flatten" (moves [42])⟩] &&
@@ -50,7 +50,7 @@ def fullRows (p : Program) (t : Table) : Bool :=
       ⟨"_52", .other "&_12"⟩,
       ⟨"_53", .other "&_5"⟩,
       ⟨"_54", .other "&_47"⟩,
-      ⟨"_48", .construct "bald_elf_driver::link_full::{closure#2}<'1093, '1094, '1095, '1096, '1097, '1098, '1099, '1100, '1101, '1102, '1103, '1104, '1105, '1106, '1107, '1108, '1109, '1110>" none
+      ⟨"_48", .construct "bald_elf_driver::link_full::{closure#2}<'1045, '1046, '1047, '1048, '1049, '1050, '1051, '1052, '1053, '1054, '1055, '1056, '1057, '1058, '1059, '1060, '1061, '1062>" none
         (moves [49,50,51,52,53,54])⟩,
       ⟨"_57", .other "&(*(*_7).common).inputs"⟩,
       ⟨"_56", .call "alloc::vec::{alloc::vec::Vec<T>}::len" (moves [57])⟩] &&
@@ -61,14 +61,14 @@ def fullRows (p : Program) (t : Table) : Bool :=
       ⟨"_61", .call "bald_elf_driver::link_full::{impl core::ops::function::Fn<(), core::result::Result<core::option::Option<bald_output_prepopulate::LayoutPrepopulate>, anyhow::Error>> for bald_elf_driver::link_full::{closure#2}<'arg, 'link, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, '_13, '_14, '_15, '_16, '_17>}::call"
         (moves [62,63])⟩] &&
   check p t 27 (.jump 28) [⟨"_60", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [61])⟩] &&
-  check p t 28 (.switch (.variant "_60") [("core::ops::control_flow::ControlFlow::Continue", 29), ("core::ops::control_flow::ControlFlow::Break", 164)] none) [] &&
+  check p t 28 (.switch (.variant "_60") [("core::ops::control_flow::ControlFlow::Continue", 29), ("core::ops::control_flow::ControlFlow::Break", 161)] none) [] &&
   check p t 29 (.jump 30) [⟨"_66", .use (.move "(_60 as variant core::ops::control_flow::ControlFlow::Continue)._0" .other)⟩,
       ⟨"_58", mv 66⟩] &&
   check p t 30 (.jump 31) [] &&
   check p t 31 (.jump 32) [] &&
   check p t 32 (.jump 33) [⟨"_68", .other "&_12.primed_sizes"⟩,
       ⟨"_69", .other "&(*(*_7).common)"⟩,
-      ⟨"_67", .construct "bald_elf_driver::link_full::{closure#3}<'1360, '1361, '1362, '1363, '1364, '1365, '1366, '1367, '1368, '1369, '1370, '1371, '1372>" none
+      ⟨"_67", .construct "bald_elf_driver::link_full::{closure#3}<'1312, '1313, '1314, '1315, '1316, '1317, '1318, '1319, '1320, '1321, '1322, '1323, '1324>" none
         (moves [68,69])⟩,
       ⟨"_73", .other "&(*_1)"⟩,
       ⟨"_74", .other "&(*_10)"⟩,
@@ -76,10 +76,10 @@ def fullRows (p : Program) (t : Table) : Bool :=
       ⟨"_76", .use (.copy "_5.prefer_known_len" .bool)⟩,
       ⟨"_79", .other "&_67"⟩,
       ⟨"_78", .other "&(*_79)"⟩,
-      ⟨"_77", .other "unsize_cast<&'1389 (dyn core::ops::function::Fn<(usize,), core::option::Option<u64>> + core::marker::Sync + '1390), &bald_elf_driver::link_full::{impl core::ops::function::Fn<(usize,), core::option::Option<u64>> for bald_elf_driver::link_full::{closure#3}<'arg, 'link, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12>}::{vtable}<'1456, '1457, '1458, '1459, '1460, '1461, '1462, '1463, '1464, '1465, '1466, '1467, '1468>>(move _78)"⟩,
+      ⟨"_77", .other "unsize_cast<&'1341 (dyn core::ops::function::Fn<(usize,), core::option::Option<u64>> + core::marker::Sync + '1342), &bald_elf_driver::link_full::{impl core::ops::function::Fn<(usize,), core::option::Option<u64>> for bald_elf_driver::link_full::{closure#3}<'arg, 'link, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12>}::{vtable}<'1408, '1409, '1410, '1411, '1412, '1413, '1414, '1415, '1416, '1417, '1418, '1419, '1420>>(move _78)"⟩,
       ⟨"_72", .call "bald_elf_driver_inputs::expand_inputs" [(.move "_73" .other), (.move "_74" .other), (.move "_75" .other), (.move "_76" .bool), (.move "_77" .other)]⟩] &&
   check p t 33 (.jump 34) [⟨"_71", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [72])⟩] &&
-  check p t 34 (.switch (.variant "_71") [("core::ops::control_flow::ControlFlow::Continue", 35), ("core::ops::control_flow::ControlFlow::Break", 149)] none) [] &&
+  check p t 34 (.switch (.variant "_71") [("core::ops::control_flow::ControlFlow::Continue", 35), ("core::ops::control_flow::ControlFlow::Break", 146)] none) [] &&
   check p t 35 (.jump 36) [⟨"_82", .use (.move "(_71 as variant core::ops::control_flow::ControlFlow::Continue)._0" .other)⟩,
       ⟨"_70", mv 82⟩] &&
   check p t 36 (.jump 37) [] &&
@@ -88,108 +88,95 @@ def fullRows (p : Program) (t : Table) : Bool :=
       ⟨"_95", .other "&bald_elf_driver::link_full::{promoted_const#1} with_metadata(const 6usize)"⟩,
       ⟨"_94", .other "&(*_95) with_metadata(read _95.metadata)"⟩,
       ⟨"_92", .call "bald_timing::{bald_timing::Timer}::phase" (moves [93,94])⟩] &&
-  check p t 61 (.jump 62) [⟨"_99", .other "&(*_10)"⟩,
+  check p t 61 (.jump 62) [⟨"_99", .other "&(*_2)"⟩,
       ⟨"_100", .other "&two-phase-mut (*_3)"⟩,
       ⟨"_102", .other "&mut _70"⟩,
       ⟨"_101", .other "&two-phase-mut (*_102)"⟩,
-      ⟨"_103", .other "&(*_11)"⟩,
-      ⟨"_105", .other "&mut _58"⟩,
-      ⟨"_104", .other "&two-phase-mut (*_105)"⟩,
-      ⟨"_98", .call "bald_elf_driver::apply_expanded_scripts" (moves [99,100,101,103,104])⟩] &&
+      ⟨"_104", .other "&mut _58"⟩,
+      ⟨"_103", .other "&two-phase-mut (*_104)"⟩,
+      ⟨"_98", .call "bald_elf_driver::apply_expanded_scripts" (moves [99,100,101,103])⟩] &&
   check p t 62 (.jump 63) [⟨"_97", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [98])⟩] &&
-  check p t 63 (.switch (.variant "_97") [("core::ops::control_flow::ControlFlow::Continue", 64), ("core::ops::control_flow::ControlFlow::Break", 133)] none) [] &&
-  check p t 64 (.jump 65) [⟨"_108", .use (.move "(_97 as variant core::ops::control_flow::ControlFlow::Continue)._0" .other)⟩,
-      ⟨"_96", mv 108⟩] &&
+  check p t 63 (.switch (.variant "_97") [("core::ops::control_flow::ControlFlow::Continue", 64), ("core::ops::control_flow::ControlFlow::Break", 130)] none) [] &&
+  check p t 64 (.jump 65) [⟨"_107", .use (.move "(_97 as variant core::ops::control_flow::ControlFlow::Continue)._0" .other)⟩,
+      ⟨"_96", mv 107⟩] &&
   check p t 65 (.jump 66) [] &&
-  check p t 66 (.jump 67) [⟨"_111", .other "&(*_3)"⟩,
-      ⟨"_110", .call "bald_args_script::{bald_args_script::LinkConfiguration<'_1, 'arg>}::view" (moves [111])⟩] &&
-  check p t 67 (.jump 68) [⟨"_109", .other "&_110"⟩,
-      ⟨"_114", .other "&_96"⟩,
-      ⟨"_113", .call "core::option::{core::option::Option<T>}::as_ref" (moves [114])⟩] &&
-  check p t 68 (.jump 69) [⟨"_115", .construct "bald_elf_driver::link_full::{closure#4}<'1966, '1967, '1968, '1969, '1970, '1971, '1972, '1973, '1974, '1975, '1976, '1977, '1978>" none
-        []⟩,
-      ⟨"_112", .call "core::option::{core::option::Option<T>}::map" (moves [113,115])⟩] &&
-  check p t 69 (.jump 70) [⟨"_118", .other "&_112"⟩,
-      ⟨"_117", .call "core::option::{core::option::Option<T>}::as_ref" (moves [118])⟩] &&
-  check p t 70 (.jump 71) [⟨"_119", .other "&(*_109)"⟩,
-      ⟨"_116", .call "core::option::{core::option::Option<T>}::unwrap_or" (moves [117,119])⟩] &&
-  check p t 71 (.jump 72) [⟨"_120", .use (.move "_70.units" .other)⟩,
-      ⟨"_123", .other "&(*_1)"⟩,
-      ⟨"_124", .other "&(*_10)"⟩,
-      ⟨"_125", .other "&(*_116)"⟩,
-      ⟨"_127", .other "&mut _120"⟩,
-      ⟨"_126", .other "&two-phase-mut (*_127)"⟩,
-      ⟨"_122", .call "bald_elf_driver::append_implied_inputs" (moves [123,124,125,126])⟩] &&
-  check p t 72 (.jump 73) [⟨"_121", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [122])⟩] &&
-  check p t 73 (.switch (.variant "_121") [("core::ops::control_flow::ControlFlow::Continue", 74), ("core::ops::control_flow::ControlFlow::Break", 115)] none) [] &&
-  check p t 74 (.jump 75) [⟨"_130", .use (.copy "(_121 as variant core::ops::control_flow::ControlFlow::Continue)._0" .other)⟩] &&
-  check p t 75 (.jump 76) [⟨"_134", .other "&_12"⟩,
-      ⟨"_133", .other "&(*_134)"⟩,
-      ⟨"_135", .other "&(*_116)"⟩,
-      ⟨"_136", .use (.copy "_70.object_bytes" .u64)⟩,
-      ⟨"_132", .call "bald_elf_driver::transcoded_workers" [(.move "_133" .other), (.move "_135" .other), (.move "_136" .u64)]⟩] &&
-  check p t 76 (.jump 77) [⟨"_138", .other "&_12.workers"⟩,
-      ⟨"_139", .other "&(*(*_116).common)"⟩,
-      ⟨"_140", .other "&(*(*_116).elf)"⟩,
-      ⟨"_141", .other "&_47"⟩,
-      ⟨"_142", .other "&_120"⟩,
-      ⟨"_143", .other "&_70.object_bytes"⟩,
-      ⟨"_137", .construct "bald_elf_driver::link_full::{closure#5}<'2404, '2405, '2406, '2407, '2408, '2409, '2410, '2411, '2412, '2413, '2414, '2415, '2416, '2417, '2418, '2419>" none
-        (moves [138,139,140,141,142,143])⟩,
-      ⟨"_131", .call "core::option::{core::option::Option<T>}::or_else" (moves [132,137])⟩] &&
-  check p t 77 (.switch (.variant "_131") [("core::option::Option::Some", 78)] (some 103)) [⟨"_145", .other "&(*_2)"⟩,
-      ⟨"_146", .other "&(*_116)"⟩,
-      ⟨"_147", .other "&uniq (*_4)"⟩,
-      ⟨"_148", .other "&_70.input_positions"⟩,
-      ⟨"_144", .construct "bald_elf_driver::link_full::{closure#6}<'2682, '2683, '2684, '2685, '2686, '2687, '2688, '2689, '2690, '2691, '2692, '2693, '2694, '2695, '2696, '2697, '2698>" none
-        (moves [145,146,147,120,148,58])⟩] &&
-  check p t 103 (.jump 104) [⟨"_162", mv 144⟩,
-      ⟨"_164", .other "&(*_1)"⟩,
-      ⟨"_163", .construct "()<&'2702 bald_par::Par>" none (moves [164])⟩,
-      ⟨"_0", .call "bald_elf_driver::link_full::{impl core::ops::function::FnOnce<(&'_17 bald_par::Par,), core::result::Result<(), anyhow::Error>> for bald_elf_driver::link_full::{closure#6}<'arg, 'link, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, '_13, '_14, '_15, '_16>}::call_once"
-        (moves [162,163])⟩] &&
+  check p t 66 (.jump 67) [⟨"_110", .other "&(*_3)"⟩,
+      ⟨"_112", .other "&_96"⟩,
+      ⟨"_111", .call "core::option::{core::option::Option<T>}::as_ref" (moves [112])⟩] &&
+  check p t 67 (.jump 68) [⟨"_109", .call "bald_args_script::{bald_args_script::LinkConfiguration<'_1, 'arg>}::scripted_view" (moves [110,111])⟩] &&
+  check p t 68 (.jump 69) [⟨"_108", .other "&_109"⟩,
+      ⟨"_113", .use (.move "_70.units" .other)⟩,
+      ⟨"_116", .other "&(*_1)"⟩,
+      ⟨"_117", .other "&(*_10)"⟩,
+      ⟨"_118", .other "&(*_108)"⟩,
+      ⟨"_120", .other "&mut _113"⟩,
+      ⟨"_119", .other "&two-phase-mut (*_120)"⟩,
+      ⟨"_115", .call "bald_elf_driver::append_implied_inputs" (moves [116,117,118,119])⟩] &&
+  check p t 69 (.jump 70) [⟨"_114", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [115])⟩] &&
+  check p t 70 (.switch (.variant "_114") [("core::ops::control_flow::ControlFlow::Continue", 71), ("core::ops::control_flow::ControlFlow::Break", 112)] none) [] &&
+  check p t 71 (.jump 72) [⟨"_123", .use (.copy "(_114 as variant core::ops::control_flow::ControlFlow::Continue)._0" .other)⟩] &&
+  check p t 72 (.jump 73) [⟨"_127", .other "&_12"⟩,
+      ⟨"_126", .other "&(*_127)"⟩,
+      ⟨"_128", .other "&(*_108)"⟩,
+      ⟨"_129", .use (.copy "_70.object_bytes" .u64)⟩,
+      ⟨"_125", .call "bald_elf_driver::transcoded_workers" [(.move "_126" .other), (.move "_128" .other), (.move "_129" .u64)]⟩] &&
+  check p t 73 (.jump 74) [⟨"_131", .other "&_12.workers"⟩,
+      ⟨"_132", .other "&(*(*_108).common)"⟩,
+      ⟨"_133", .other "&(*(*_108).elf)"⟩,
+      ⟨"_134", .other "&_47"⟩,
+      ⟨"_135", .other "&_113"⟩,
+      ⟨"_136", .other "&_70.object_bytes"⟩,
+      ⟨"_130", .construct "bald_elf_driver::link_full::{closure#4}<'1997, '1998, '1999, '2000, '2001, '2002, '2003, '2004, '2005, '2006, '2007, '2008, '2009, '2010, '2011, '2012>" none
+        (moves [131,132,133,134,135,136])⟩,
+      ⟨"_124", .call "core::option::{core::option::Option<T>}::or_else" (moves [125,130])⟩] &&
+  check p t 74 (.switch (.variant "_124") [("core::option::Option::Some", 75)] (some 100)) [⟨"_138", .other "&(*_2)"⟩,
+      ⟨"_139", .other "&(*_108)"⟩,
+      ⟨"_140", .other "&uniq (*_4)"⟩,
+      ⟨"_141", .other "&_70.input_positions"⟩,
+      ⟨"_137", .construct "bald_elf_driver::link_full::{closure#5}<'2275, '2276, '2277, '2278, '2279, '2280, '2281, '2282, '2283, '2284, '2285, '2286, '2287, '2288, '2289, '2290, '2291>" none
+        (moves [138,139,140,113,141,58])⟩] &&
+  check p t 100 (.jump 101) [⟨"_155", mv 137⟩,
+      ⟨"_157", .other "&(*_1)"⟩,
+      ⟨"_156", .construct "()<&'2295 bald_par::Par>" none (moves [157])⟩,
+      ⟨"_0", .call "bald_elf_driver::link_full::{impl core::ops::function::FnOnce<(&'_17 bald_par::Par,), core::result::Result<(), anyhow::Error>> for bald_elf_driver::link_full::{closure#5}<'arg, 'link, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9, '_10, '_11, '_12, '_13, '_14, '_15, '_16>}::call_once" (moves [155,156])⟩] &&
+  check p t 101 (.jump 102) [] &&
+  check p t 102 (.jump 103) [] &&
+  check p t 103 (.jump 104) [] &&
   check p t 104 (.jump 105) [] &&
   check p t 105 (.jump 106) [] &&
   check p t 106 (.jump 107) [] &&
-  check p t 107 (.jump 108) [] &&
-  check p t 108 (.jump 109) [] &&
-  check p t 109 (.jump 110) [] &&
-  check p t 110 (.jump 169) [] &&
-  check p t 115 (.jump 116) [⟨"_128", .use (.move "(_121 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
-      ⟨"_129", mv 128⟩,
-      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual"
-        (moves [129])⟩] &&
+  check p t 107 (.jump 166) [] &&
+  check p t 112 (.jump 113) [⟨"_121", .use (.move "(_114 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
+      ⟨"_122", mv 121⟩,
+      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual" (moves [122])⟩] &&
+  check p t 113 (.jump 114) [] &&
+  check p t 114 (.jump 115) [] &&
+  check p t 115 (.jump 116) [] &&
   check p t 116 (.jump 117) [] &&
-  check p t 117 (.jump 118) [] &&
-  check p t 118 (.jump 119) [] &&
-  check p t 119 (.jump 120) [] &&
-  check p t 120 (.jump 137) [] &&
-  check p t 133 (.jump 134) [⟨"_106", .use (.move "(_97 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
-      ⟨"_107", mv 106⟩,
-      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual"
-        (moves [107])⟩] &&
+  check p t 117 (.jump 134) [] &&
+  check p t 130 (.jump 131) [⟨"_105", .use (.move "(_97 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
+      ⟨"_106", mv 105⟩,
+      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual" (moves [106])⟩] &&
+  check p t 131 (.jump 132) [] &&
+  check p t 132 (.jump 133) [] &&
+  check p t 133 (.jump 134) [] &&
   check p t 134 (.jump 135) [] &&
-  check p t 135 (.jump 136) [] &&
-  check p t 136 (.jump 137) [] &&
-  check p t 137 (.jump 138) [] &&
-  check p t 138 (.jump 153) [] &&
-  check p t 149 (.jump 150) [⟨"_80", .use (.move "(_71 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
+  check p t 135 (.jump 150) [] &&
+  check p t 146 (.jump 147) [⟨"_80", .use (.move "(_71 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
       ⟨"_81", mv 80⟩,
-      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual"
-        (moves [81])⟩] &&
-  check p t 150 (.jump 151) [] &&
-  check p t 151 (.jump 152) [] &&
-  check p t 152 (.jump 153) [] &&
-  check p t 153 (.jump 168) [] &&
-  check p t 164 (.jump 165) [⟨"_64", .use (.move "(_60 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
+      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual" (moves [81])⟩] &&
+  check p t 147 (.jump 148) [] &&
+  check p t 148 (.jump 149) [] &&
+  check p t 149 (.jump 150) [] &&
+  check p t 150 (.jump 165) [] &&
+  check p t 161 (.jump 162) [⟨"_64", .use (.move "(_60 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
       ⟨"_65", mv 64⟩,
-      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual"
-        (moves [65])⟩] &&
+      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual" (moves [65])⟩] &&
+  check p t 162 (.jump 163) [] &&
+  check p t 163 (.jump 164) [] &&
+  check p t 164 (.jump 165) [] &&
   check p t 165 (.jump 166) [] &&
-  check p t 166 (.jump 167) [] &&
-  check p t 167 (.jump 168) [] &&
-  check p t 168 (.jump 169) [] &&
-  check p t 169 .ret []
+  check p t 166 .ret []
 
 theorem fullOperands : fullRows fn_full data_fn_full = true := by decide +kernel
 #print axioms fullOperands
@@ -320,37 +307,43 @@ theorem locateOperands : locateRows fn_locate data_fn_locate = true := by decide
 #print axioms locateOperands
 
 def scriptsRows (p : Program) (t : Table) : Bool :=
-  check p t 14 (.jump 15) [⟨"_31", .other "&(*(*_2).common)"⟩,
-      ⟨"_32", .other "&two-phase-mut (*(*_2).elf)"⟩,
-      ⟨"_34", .other "&mut (*_3).scripts"⟩,
-      ⟨"_33", .other "&two-phase-mut (*_34)"⟩,
-      ⟨"_30", .call "bald_args_script::implicit_script_args_mut" (moves [31,32,33])⟩] &&
-  check p t 15 (.jump 16) [⟨"_29", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [30])⟩] &&
-  check p t 16 (.switch (.variant "_29") [("core::ops::control_flow::ControlFlow::Continue", 17), ("core::ops::control_flow::ControlFlow::Break", 57)] none) [] &&
-  check p t 17 (.jump 18) [⟨"_37", .use (.move "(_29 as variant core::ops::control_flow::ControlFlow::Continue)._0" .other)⟩,
-      ⟨"_28", mv 37⟩] &&
-  check p t 19 (.switch (.variant "(*_38)") [("core::option::Option::Some", 20)] (some 46)) [⟨"_38", .other "&_28"⟩] &&
-  check p t 22 (.switch (.value "move _40") [("true", 23), ("false", 45)] none) [] &&
-  check p t 23 (.jump 24) [⟨"_45", .construct "core::option::Option<bald_output_prepopulate::LayoutPrepopulate>" (some 0) []⟩] &&
-  check p t 24 (.jump 25) [⟨"(*_5)", mv 45⟩] &&
-  check p t 25 (.jump 26) [⟨"_48", .other "&(*_4)"⟩,
-      ⟨"_52", .other "&(*(*_2).common).output"⟩,
-      ⟨"_51", .other "&(*_52)"⟩,
-      ⟨"_50", .call "std::path::{impl core::ops::deref::Deref<std::path::Path> for std::path::PathBuf}::deref" (moves [51])⟩] &&
-  check p t 26 (.jump 27) [⟨"_49", .other "&(*_50) with_metadata(read _50.metadata)"⟩,
-      ⟨"_47", .call "bald_output_io::{bald_output_io::OutputTransaction}::discard" (moves [48,49])⟩] &&
-  check p t 27 (.jump 28) [⟨"_46", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [47])⟩] &&
-  check p t 28 (.switch (.variant "_46") [("core::ops::control_flow::ControlFlow::Continue", 29), ("core::ops::control_flow::ControlFlow::Break", 31)] none) [] &&
-  check p t 31 (.jump 32) [⟨"_53", .use (.move "(_46 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
-      ⟨"_54", mv 53⟩,
-      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual"
-        (moves [54])⟩] &&
-  check p t 52 (.jump 53) [⟨"_66", mv 28⟩,
-      ⟨"_0", .construct "core::result::Result<core::option::Option<(alloc::borrow::Cow<'1230, bald_args_common::CommonArgs<'1231>, bald_args_common::CommonArgs<'1232>>, bald_args_elf::ElfArgs)>, anyhow::Error>" (some 0) (moves [66])⟩] &&
-  check p t 57 (.jump 58) [⟨"_35", .use (.move "(_29 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
-      ⟨"_36", mv 35⟩,
-      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual"
-        (moves [36])⟩]
+  check p t 0 (.jump 1) [⟨"_5", .use (.copy "(*_1).input_context" .other)⟩,
+      ⟨"_6", .use (.copy "(*_1).output_transaction" .other)⟩,
+      ⟨"_12", .other "&(*_3).scripts"⟩,
+      ⟨"_11", .call "alloc::vec::{impl core::ops::deref::Deref<[T]> for alloc::vec::Vec<T>}::deref" (moves [12])⟩] &&
+  check p t 14 (.jump 15) [⟨"_32", .other "&(*(*_2).common)"⟩,
+      ⟨"_33", .other "&two-phase-mut (*(*_2).elf)"⟩,
+      ⟨"_35", .other "&mut (*_3).scripts"⟩,
+      ⟨"_34", .other "&two-phase-mut (*_35)"⟩,
+      ⟨"_31", .call "bald_args_script::implicit_script_args_mut" (moves [32,33,34])⟩] &&
+  check p t 15 (.jump 16) [⟨"_30", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [31])⟩] &&
+  check p t 16 (.switch (.variant "_30") [("core::ops::control_flow::ControlFlow::Continue", 17), ("core::ops::control_flow::ControlFlow::Break", 57)] none) [] &&
+  check p t 17 (.jump 18) [⟨"_38", .use (.move "(_30 as variant core::ops::control_flow::ControlFlow::Continue)._0" .other)⟩,
+      ⟨"_29", mv 38⟩] &&
+  check p t 19 (.switch (.variant "(*_39)") [("core::option::Option::Some", 20)] (some 46)) [⟨"_39", .other "&_29"⟩] &&
+  check p t 22 (.switch (.value "move _41") [("true", 23), ("false", 45)] none) [] &&
+  check p t 23 (.jump 24) [⟨"_46", .construct "core::option::Option<bald_output_prepopulate::LayoutPrepopulate>" (some 0) []⟩] &&
+  check p t 24 (.jump 25) [⟨"(*_4)", mv 46⟩] &&
+  check p t 25 (.jump 26) [⟨"_49", .other "&(*_6)"⟩,
+      ⟨"_53", .other "&(*(*_2).common).output"⟩,
+      ⟨"_52", .other "&(*_53)"⟩,
+      ⟨"_51", .call "std::path::{impl core::ops::deref::Deref<std::path::Path> for std::path::PathBuf}::deref" (moves [52])⟩] &&
+  check p t 26 (.jump 27) [⟨"_50", .other "&(*_51) with_metadata(read _51.metadata)"⟩,
+      ⟨"_48", .call "bald_output_io::{bald_output_io::OutputTransaction}::discard" (moves [49,50])⟩] &&
+  check p t 27 (.jump 28) [⟨"_47", .call "core::result::{impl core::ops::try_trait::Try for core::result::Result<T, E>}::branch" (moves [48])⟩] &&
+  check p t 28 (.switch (.variant "_47") [("core::ops::control_flow::ControlFlow::Continue", 29), ("core::ops::control_flow::ControlFlow::Break", 31)] none) [] &&
+  check p t 31 (.jump 32) [⟨"_54", .use (.move "(_47 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
+      ⟨"_55", mv 54⟩,
+      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual" (moves [55])⟩] &&
+  check p t 47 (.jump 48) [⟨"_58", .other "&(*_2)"⟩,
+      ⟨"_60", .other "&_29"⟩,
+      ⟨"_59", .call "core::option::{core::option::Option<T>}::as_ref" (moves [60])⟩] &&
+  check p t 48 (.jump 49) [⟨"_57", .call "bald_args_script::{bald_args_script::LinkConfiguration<'_1, 'arg>}::scripted_view" (moves [58,59])⟩] &&
+  check p t 52 (.jump 53) [⟨"_66", mv 29⟩,
+      ⟨"_0", .construct "core::result::Result<core::option::Option<(alloc::borrow::Cow<'924, bald_args_common::CommonArgs<'925>, bald_args_common::CommonArgs<'926>>, bald_args_elf::ElfArgs)>, anyhow::Error>" (some 0) (moves [66])⟩] &&
+  check p t 57 (.jump 58) [⟨"_36", .use (.move "(_30 as variant core::ops::control_flow::ControlFlow::Break)._0" .other)⟩,
+      ⟨"_37", mv 36⟩,
+      ⟨"_0", .call "core::result::{impl core::ops::try_trait::FromResidual<core::result::Result<!, E>> for core::result::Result<T, F>}::from_residual" (moves [37])⟩]
 
 theorem scriptsOperands : scriptsRows fn_scripts data_fn_scripts = true := by decide +kernel
 #print axioms scriptsOperands

@@ -38,25 +38,16 @@ impl Routes {
     }
 
     fn encode(&self, generation: [u8; 16]) -> Vec<u8> {
-        let mut bytes = MAGIC.to_vec();
-        bytes.extend_from_slice(&generation);
-        for destination in &self.destinations {
-            bytes.extend_from_slice(&destination.to_le_bytes());
-        }
-        let check = bald_input_cache_check::blob_check(&bytes);
-        bytes.extend_from_slice(&check.to_le_bytes());
-        bytes
+        let payload_len = self.destinations.len() * 8;
+        bald_input_cache_check::encode_side_record(MAGIC, generation, payload_len, |bytes| {
+            for destination in &self.destinations {
+                bytes.extend_from_slice(&destination.to_le_bytes());
+            }
+        })
     }
 
     fn decode(bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
-        let (bytes, check) = bytes.split_last_chunk::<4>()?;
-        if bald_input_cache_check::blob_check(bytes).to_le_bytes() != *check {
-            return None;
-        }
-        if bytes.get(..8)? != MAGIC || bytes.get(8..24)? != generation {
-            return None;
-        }
-        let words = bytes.get(24..)?;
+        let words = bald_input_cache_check::side_record(bytes, MAGIC, generation)?;
         if words.len() % 8 != 0 {
             return None;
         }
