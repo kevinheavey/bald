@@ -61,13 +61,13 @@ jobs:
           scripts/check-lean-version.sh
           mkdir "$LEAN_PATH"
           cd verification
-          python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain --opt 2
+          python3 ../scripts/compile-lean.py MachoLinkMain --deps --exe MachoLinkMain --exe MachoLinkClaimMain --opt 2
       - name: Link and run the programs
         env:
           ONLY: ${{ inputs.only }}
         run: |
           python3 verification/macho_link_programs.py --only "$ONLY" \
-            --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean
+            --linker "lean=$LEAN_PATH/MachoLinkMain" --linkers lean,bald
 
   apps:
     # Large programs, each given some work. Their links were captured with Xcode
