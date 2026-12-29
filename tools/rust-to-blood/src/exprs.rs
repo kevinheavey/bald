@@ -3262,6 +3262,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
         let made = self.tr.carries(sig.output());
         let bound = bound || self.tr.runs_thread(def, sig.inputs());
+        let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");

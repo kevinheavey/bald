@@ -1226,6 +1226,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if !def.is_local() {
             return no(span, format!("converting `{from}` to `{to}`"));
         }
+        if self.tr.copies_text(def) {
+            return self.apply_item(def, args, vec![(text.to_owned(), from)], span);
+        }
         let name = self.tr.lone_instance(def, args, span)?;
         self.calls.insert(name.clone());
         Ok(format!("{name}({})", self.passed(text, from)))
