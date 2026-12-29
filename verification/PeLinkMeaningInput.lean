@@ -107,14 +107,15 @@ private def wordsOf (line : String) : List String :=
       else go false (c::word) out cs
   go false [] [] line.toList
 
-private def exportLine (style : Style) : List String → Result Ask
+private def exportLine (style : Style) (bfd : Bool) : List String → Result Ask
   | name::rest => do
     let (ask,rest) := match rest with
       | "="::target::rest => (readTarget s!"{name}={target}",rest)
       | rest => (readTarget name,rest)
     let rec flags (ask : Ask) : List String → Result Ask
       | [] => .ok ask
-      | "="::"="::_::rest => flags ask rest
+      -- Only GNU ld's DLL has the other name.
+      | "="::"="::other::rest => if bfd then .error s!"unsupported other name {other} for export {name}" else flags ask rest
       | "@"::n::rest => do flags {ask with ordinal := some (← readOrdinal n)} rest
       | w::rest =>
         if w.startsWith "@" then do flags {ask with ordinal := some (← readOrdinal (w.drop 1).toString)} rest
@@ -130,7 +131,7 @@ private def exportLine (style : Style) : List String → Result Ask
 /-- A module definition file. -/
 def Options.define (o : Options) (text : String) : Result Options := do
   let offer := fun words => do
-    let a ← exportLine o.job.style words
+    let a ← exportLine o.job.style o.bfd words
     if o.bfd then gnuTarget a.wish.target
     return a
   let mut o := o

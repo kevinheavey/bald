@@ -3755,7 +3755,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | Stream | Stage | Takes as given | Begin with | Size |
 | --- | --- | --- | --- | --- |
 | A. Base relocations and corrections | `Rebased`, `Corrected` | `Selected.Fits`, `Assigned.Fits`, C's proof about one relocation | The lists that the other writers add, above | Medium. This stream goes on with it |
-| B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | The rows that `bald_pe_write_exports::plan` and the import plan choose. The writers of the tables are proved | Medium |
+| B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | The rows that the import plan chooses, and exports that nobody names. The writers of the tables and the choice between requests are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
 | D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | `place_sections_at`, then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | `retain_reachable`: everything that its roots lead to stays | Medium |
@@ -3773,13 +3773,15 @@ Stages `Imported` and `Exported` of [the PE claim](pe-link-claim.md#stages). The
 
 **Proved:** for the entries that `bald-pe-export` gets, a loader finds exactly those exports (`table_reads` in [ExportRead](../verification/aeneas/ExportRead.lean)).
 [PeLinkExported](../verification/PeLinkExported.lean) says which rows make `Exported` true.
+Those entries are the ones that the claim asks for: `windows_ok` for the rules of LLD and `gnu_ok` for those of GNU `ld`, in [ChosenExports](../verification/aeneas/ChosenExports.lean).
+`planned_windows` and `planned_gnu` of PeLinkExported make `Planned` out of them, if Bald reads the same requests as the claim.
 
 The claim was wrong about names that are exported twice and about the DLL's own name. [It now has the rules of each linker](pe-link-claim.md#exports-that-are-asked-for-twice), and
 random DLLs test them.
 
 **Next:**
 
-1. The entries that `bald_pe_write_exports::plan` chooses: how requests merge, ordinals, `--kill-at` and automatic exports. Then join them with `Planned`.
+1. The exports that `--export-all-symbols` adds, `--kill-at`, and the decorated names of targets (`add_all_symbols`, `stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
 2. The import plan: one slot for each imported name or ordinal, by DLL, with delayed imports, and the thunk or address that each use gets.
 
 **Takes as given** `Selected.Fits` in [PeLinkBald](../verification/PeLinkBald.lean) and the addresses of sections. **It gives** the slot and jump of each import record by the name of its symbol (`Assigned.slot`, `Assigned.jump`).

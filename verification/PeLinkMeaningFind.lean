@@ -264,8 +264,14 @@ def find (l : Link) (x : Output) : Search :=
   let start := [(9,l.threads),(10,l.options.machine.decorate "_load_config_used")].foldl (init := start) fun st (i,name) =>
     if (x.view.directory i).1 = 0 then st else Find.putName l x st name (x.view.directory i).1
   let named : HashMap String Export := .ofList (x.view.exports.toList.flatMap fun e => e.names.map (·,e))
+  -- GNU ld makes up numbers for the others without a name, in the order of the names that they would have.
+  let numbers := l.asked.filterMap (·.ordinal)
+  let free := (x.view.exports.toList.filter fun e => e.names.isEmpty && !numbers.contains e.ordinal).mergeSort fun a b => a.ordinal ≤ b.ordinal
+  let made := (l.asked.filter fun a => a.nameless && a.ordinal.isNone).mergeSort fun a b => decide (a.name ≤ b.name)
+  let unnamed : HashMap String Export := .ofList ((made.map (·.name)).zip free)
   let start := l.asked.foldl (init := start) fun st a =>
-    match a.target, (if a.nameless then x.view.exports.find? fun e => a.ordinal == some e.ordinal else named[a.name]?) with
+    match a.target, (if !a.nameless then named[a.name]? else if a.ordinal.isNone then unnamed[a.name]? else
+      x.view.exports.find? fun e => a.ordinal == some e.ordinal) with
     | .inr name, some e => match e.target with
       | .address b => Find.putName l x st name b
       | .forward _ => st
