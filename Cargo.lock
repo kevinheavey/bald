@@ -13211,8 +13211,6 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
- "bald-archive-extract",
- "bald-archive-providers",
  "bald-args-diagnostics",
  "bald-error",
  "bald-error-core",
@@ -13345,6 +13343,7 @@ dependencies = [
  "bald-lto-profile",
  "bald-macho-driver-archive",
  "bald-macho-driver-paths",
+ "bald-macho-driver-selection",
  "bald-macho-input",
  "bald-macho-load-types",
  "bald-macho-lto-live",

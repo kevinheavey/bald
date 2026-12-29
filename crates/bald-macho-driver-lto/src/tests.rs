@@ -10,7 +10,7 @@ fn select(
     roots: &[NameId],
 ) -> Vec<bool> {
     let forced = if forced.is_empty() { &[0; 2] } else { forced };
-    let selected = archive::select(symbols, positions, forced, providers, &[], roots, 2).unwrap();
+    let selected = archive::select(symbols, positions, forced, providers, &[], roots, 2);
     selected.iter().map(Option::is_some).collect()
 }
 

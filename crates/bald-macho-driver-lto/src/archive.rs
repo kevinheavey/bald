@@ -2,7 +2,8 @@
 //! beside lazy registration.
 use anyhow::Result;
 use bald_llvm_lto::Session;
-use bald_macho_driver_archive::{lto::Symbols, ordered};
+use bald_macho_driver_archive::lto::Symbols;
+use bald_macho_driver_selection::ordered;
 use bald_macho_load_types::LoadedState;
 use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, NameTable};
@@ -63,45 +64,39 @@ pub fn select(
     eager: &[Eager],
     roots: &[NameId],
     count: usize,
-) -> Result<Vec<Option<usize>>> {
-    let objects: Vec<_> = eager
-        .iter()
-        .map(|(_, symbols)| {
-            (
-                symbols.defined.iter().map(|name| name.index()).collect(),
-                symbols.undefined.iter().map(|name| name.index()).collect(),
-            )
-        })
-        .collect();
-    let members: Vec<_> = symbols
-        .iter()
-        .map(|symbols| {
-            Some(bald_archive_providers::Symbols {
-                defined: symbols.defined.iter().map(|name| name.index()).collect(),
-                undefined: symbols.undefined.iter().map(|name| name.index()).collect(),
-            })
-        })
-        .collect();
+) -> Vec<Option<usize>> {
+    // Archive members come first.
+    let files = || symbols.iter().chain(eager.iter().map(|(_, symbols)| symbols));
+    let ids = |names: &[NameId]| names.iter().map(|name| name.index()).collect::<Vec<_>>();
+    let defined: Vec<_> = files().map(|symbols| ids(&symbols.defined)).collect();
+    let undefined: Vec<_> = files().map(|symbols| ids(&symbols.undefined)).collect();
     let mut definers = vec![usize::MAX; count];
     for (&name, &member) in providers {
         definers[name.index()] = member;
     }
-    let forced: Vec<_> = (0..symbols.len()).map(|index| forced.get(index).is_some_and(|rank| *rank != 0)).collect();
+    let forced: Vec<_> = (0..symbols.len())
+        .map(|index| forced.get(index).is_some_and(|rank| *rank != 0))
+        .chain(eager.iter().map(|_| true))
+        .collect();
     // -ObjC forced members precede ordinary lazy names within their archive.
     let mut order: Vec<_> = eager
         .iter()
         .enumerate()
-        .map(|(index, (position, _))| ((*position, false), index))
-        .chain(positions.iter().map(|&(position, index)| ((position, !forced[index]), objects.len() + index)))
+        .map(|(index, (position, _))| ((*position, false), symbols.len() + index))
+        .chain(positions.iter().map(|&(position, index)| ((position, !forced[index]), index)))
         .collect();
     order.sort_by_key(|&((position, lazy), _)| (position.0, lazy, position.1));
     let order: Vec<_> = order.into_iter().map(|(_, index)| index).collect();
     let roots: Vec<_> = roots.iter().map(|name| name.index()).collect();
     let mut selected = vec![None; symbols.len()];
     ordered::extract(
-        ordered::Inputs { objects: &objects, members: &members, order: &order, definers: &definers, forced: &forced },
+        &ordered::Line { definers: &definers, defined: &defined, undefined: &undefined, order: &order, eager: &forced },
         &roots,
-        |member, reason| selected[member] = Some(reason),
-    )?;
-    Ok(selected)
+        |file, reason| {
+            if let Some(selected) = selected.get_mut(file) {
+                *selected = Some(reason.unwrap_or(usize::MAX));
+            }
+        },
+    );
+    selected
 }

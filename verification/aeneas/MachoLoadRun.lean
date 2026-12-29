@@ -252,6 +252,18 @@ theorem others_same {known : Nat → Bool} {reading : List Nat} {es : List Task}
     rw [is] at this
     simpa [List.range'_succ,Nat.add_assoc] using this
 
+/-- Before anything is read, both have the same. -/
+theorem start_like {start : Resolved} {lax : Bool} (new : start.table = {}) (none_ : start.files = #[]) :
+    Like (setting start e z) lax [] [] [] { resolved := start, lax } (z.map fun c => some c.tasks).toArray {} ((setting start e z).w.pool z.length) := by
+  refine ⟨rfl,⟨by rw [new]; exact Table.empty_settled,by simp,by simp⟩,fun n => ?_,fun _ _ => rfl,fun m => ?_,by simp,by simp [none_],by simp,rfl,rfl,rfl⟩
+  · cases (setting start e z).number n <;> simp
+  · unfold World.pool Pool.work?
+    by_cases lt : m < z.length
+    · refine .inr ⟨?_,by simp [lt]⟩
+      rw [show (setting start e z).file m = file e z m from rfl,file_member (List.getElem?_eq_getElem lt)]
+      simp [lt]
+    · exact .inl ⟨by simp [Nat.not_lt.mp lt],by simp [lt]⟩
+
 /-- **The Lean linker loads and places the files as the walk on numbers does**, if no object follows an archive. -/
 theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List String} {rules : Rules} (few : rules.overrides = false) (line : rules.byPlace = false)
     (split : pools.flatten.zipIdx.map (fun (c,place) => { c with place }) = e ++ z) (he : ∀ c ∈ e, c.always = true) (hz : ∀ c ∈ z, c.always = false)
@@ -282,17 +294,7 @@ theorem run_is {start : Resolved} {pools : List (List Candidate)} {roots : List 
     rw [List.map_map,List.filterMap_map] at this
     rw [List.range_eq_range']
     exact this
-  have like : Like (setting start e z) rules.lax [] [] [] { resolved := start, lax := rules.lax } (z.map fun c => some c.tasks).toArray {}
-      ((setting start e z).w.pool z.length) := by
-    refine ⟨rfl,⟨by rw [new]; exact Table.empty_settled,by simp,by simp⟩,fun n => ?_,fun _ _ => rfl,fun m => ?_,by simp,by simp [none_],by simp,rfl,rfl⟩
-    · cases (setting start e z).number n <;> simp
-    · unfold World.pool Pool.work?
-      by_cases lt : m < z.length
-      · refine .inr ⟨?_,by simp [lt]⟩
-        rw [numbers,file_member (List.getElem?_eq_getElem lt)]
-        simp [lt]
-      · exact .inl ⟨by simp [Nat.not_lt.mp lt],by simp [lt]⟩
-  obtain ⟨ss,ds,reading,t,left,run,like'⟩ := go_is fine like front go
+  obtain ⟨ss,ds,reading,t,left,run,like'⟩ := go_is fine (start_like new none_) front go
   refine ⟨t,left,run,?_⟩
   simp only [Resolved.reorder,Choosing.order,line,Bool.false_eq_true,ite_false,Array.toList_filterMap]
   have done := like'.done

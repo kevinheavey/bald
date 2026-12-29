@@ -1,6 +1,7 @@
 import MachoLoadAll
+import MachoLoadListed
 
-/-! Archives of any size meet what `extract_is` assumes, if their tables name only what is there. -/
+/-! Archives of any size meet what `extract_is` and `ordered_is` assume, if their tables name only what is there. -/
 open Aeneas Aeneas.Std Result bald_macho_driver_selection
 open MachoLoading (World)
 open MachoLoadAll MachoLoads
@@ -49,5 +50,25 @@ theorem archives (input : Inputs) (defines : Slice (Slice Std.Usize)) (eager roo
     (first := each) (it1 := ⟨eager,0⟩) rfl (IteratorStream.slice eager) eager_ (asked := each) (it2 := ⟨roots,0⟩) rfl (IteratorStream.slice roots) roots_ once fine
   exact ⟨v,t,run,loads,by simpa [values,Function.comp_def] using placed⟩
 
+/-- The same for files whose names are in vectors. -/
+def crowd (line : ordered.Line) : World :=
+  let w := world line.definers (.new _) line.undefined
+  { w with defines := fun m => ((line.defined.val[m]?).map (values ·.val)).getD [] }
+
+theorem lines (line : ordered.Line) (defines : line.defined.val.length = line.undefined.val.length) (eager : line.eager.val.length = line.undefined.val.length)
+    (inside : ∀ d ∈ line.defined.val, ∀ i ∈ d.val, i.val < line.definers.val.length) (refers : ∀ r ∈ line.undefined.val, ∀ i ∈ r.val, i.val < line.definers.val.length)
+    (definers : ∀ d ∈ line.definers.val, d.val = Std.Usize.max ∨ d.val < line.undefined.val.length) :
+    MachoLoadListed.Input silent (crowd line) line.definers.val.length line.undefined.val.length line :=
+  ⟨defines,rfl,eager,rfl,fun m v at_ => ⟨by simp [crowd,values,at_],inside v (List.mem_of_getElem? at_)⟩,fun m v at_ => ⟨by simp [crowd,world,values,at_],refers v (List.mem_of_getElem? at_)⟩,
+    fun i d at_ => by simp [crowd,world,at_],fun i m h => by
+      simp only [crowd,world,Option.bind_eq_some_iff] at h
+      obtain ⟨d,at_,h⟩ := h
+      split at h
+      · cases h
+      · rename_i no
+        obtain rfl := Option.some.inj h
+        exact (definers d (List.mem_of_getElem? at_)).resolve_left no,fun l a => ⟨_,rfl⟩⟩
+
 #print axioms archives
+#print axioms lines
 end MachoLoadExample

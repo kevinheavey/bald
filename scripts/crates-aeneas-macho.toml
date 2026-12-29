@@ -91,9 +91,24 @@ modules = { Straight = [], WideInts = [], LoopRounds = [], MachoHintWords = ["sa
 "bald_macho_section_name.SectionName" = "Str"
 
 [macho-driver-selection]
-roots = ["crate::extract"]
+roots = ["crate::extract", "crate::ordered::extract"]
 cases = "MachoLoadCases"
-modules = { Straight = [], MachoLoading = [], IteratorStream = [], LoopRounds = [], MachoLoadNames = ["pull_is", "wait_is", "register_is"], MachoLoads = ["refer_is", "follow_is"], MachoLoadAll = ["forced_is", "extract_is"], MachoLoadExample = ["archives"], MachoLoadWalk = ["go_is"], MachoLoadRun = ["files_are"], MachoLoadLink = ["link_is"] }
+
+[macho-driver-selection.modules]
+Straight = []
+MachoLoading = []
+IteratorStream = []
+LoopRounds = []
+MachoLoadNames = ["pull_is", "wait_is", "register_is"]
+MachoLoads = ["follow_is"]
+MachoLoadRising = ["refer_is"]
+MachoLoadAll = ["forced_is", "extract_is"]
+MachoLoadListed = ["lawful", "ordered_is"]
+MachoLoadExample = ["archives", "lines"]
+MachoLoadWalk = ["go_is"]
+MachoLoadRun = ["files_are"]
+MachoLoadMixed = ["run_is"]
+MachoLoadLink = ["link_is", "mixed_is"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.

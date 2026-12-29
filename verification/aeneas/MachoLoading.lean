@@ -57,6 +57,10 @@ def loads (names members : Nat) (eager roots forced : List Nat) : Result State :
   let (s,_) ← w.walk.run { s with registered := fun _ => false } pool ((List.range names).map .register)
   return s
 
+/-- What to do with a file of the command line: read it, or register the names that it is the first to define. -/
+def entry (eager : Nat → Bool) (f : Nat) : List Task :=
+  if eager f then w.work f else ((w.defines f).filter fun i => decide (w.definer i = some f)).map .register
+
 end World
 
 theorem go_cons {σ ε : Type} {x : Walk σ ε} (deep : x.deep = true) {s t : σ} {pool : Pool ε} {e : ε} {asked : List Nat}

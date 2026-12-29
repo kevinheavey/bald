@@ -37,6 +37,11 @@ inductive Same (g : Setting) : (Nat → Bool) → List Nat → List Task → Lis
       Same g known reading (.offer n m p::es) (.register i::fs)
   | again {known reading n m p i es fs} (is : g.number n = some i) (old : known i = true) (later : g.provided n p = true ∨ g.w.definer i ≠ none)
       (rest : Same g known reading es fs) : Same g known reading (.offer n m p::es) fs
+  /-- A library has the name. -/
+  | given {known reading n m p es fs} (is : g.provided n p = true) (rest : Same g known reading es fs) : Same g known reading (.offer n m p::es) fs
+  /-- A member can list a name twice. -/
+  | twice {known reading n m p i es fs} (is : g.number n = some i) (old : known i = true) (there : g.w.definer i ≠ none)
+      (rest : Same g known reading es fs) : Same g known reading (.offer n m p::es) (.register i::fs)
 
 theorem Same.needs {g : Setting} {known reading es fs} (h : Same g known reading es fs) (ds : List Demand) :
     Same g known reading (ds.map .need ++ es) ((ds.filterMap g.asked).map .refer ++ fs) := by
@@ -78,6 +83,7 @@ structure Like (g : Setting) (lax : Bool) (ss : List (Summary Claim)) (ds : List
   files : ∀ (k m : Nat), s.loaded[k]? = some m → ∃ f, (g.file m).file = .ok f ∧ c.resolved.files[k]? = some f
   reading : c.reading.map (fun k : Nat => s.loaded[k]?) = reading.map some
   done : c.done.toList.map (fun k : Nat => s.loaded[k]?) = s.placed.map some
+  places : c.places.toList = s.loaded.map fun m => (g.file m).place
 
 variable {g : Setting} {lax : Bool} {ss : List (Summary Claim)} {ds : List Demand} {reading : List Nat} {c c' : Choosing} {pool : Pool Task}
   {s : MachoLoading.State} {left : Pool MachoLoading.Task}
@@ -133,6 +139,22 @@ theorem calm_more (ms : List Nat) {m : Nat} (h : left.work? m = none) : (left.ta
   obtain ⟨taken,_,_,_,rest⟩ := Pool.take_exact (p := left) (is := ms)
   rw [rest m,h,ite_self]
 
+/-- A name that a library has, or that an earlier member offered, is not offered again. -/
+theorem nothing (h : Like g lax ss ds reading c pool s left) {n : String} {m p : Nat} {asked : List Nat}
+    (why : g.provided n p = true ∨ ∃ i, g.number n = some i ∧ s.registered i = true ∧ g.w.definer i ≠ none)
+    (ok : c.step (.offer n m p) = .ok (c',asked)) : c' = c ∧ asked = [] := by
+  simp only [Choosing.step,h.provided] at ok
+  by_cases prov : g.provided n p = true
+  · rw [ite_eq_left prov] at ok; cases ok; exact ⟨rfl,rfl⟩
+  · rw [ite_eq_right prov] at ok
+    obtain ⟨i,num,old,there⟩ := why.resolve_left prov
+    have there : c.suppliers.contains n = true := by
+      rw [Std.HashMap.contains_eq_isSome_getElem?,h.suppliers,num]
+      simp only [Option.bind_some,old,ite_true]
+      exact Option.isSome_iff_ne_none.mpr there
+    simp only [Table.offer,List.foldl_cons,List.foldl_nil,there,ite_true] at ok
+    cases ok; exact ⟨rfl,rfl⟩
+
 /-- A step of the Lean linker is a step of the other walk, or changes nothing there. -/
 theorem step_is (fine : g.Fine) (h : Like g lax ss ds reading c pool s left) {e : Task} {es : List Task} {fs : List MachoLoading.Task}
     (same : Same g s.registered reading (e::es) fs) {asked : List Nat} (ok : c.step e = .ok (c',asked)) :
@@ -148,7 +170,7 @@ theorem step_is (fine : g.Fine) (h : Like g lax ss ds reading c pool s left) {e 
     refine ⟨ss ++ [{ (g.file m).summary with demands := #[] }],ds,m::reading,(g.w.step s (.start m)).1,left,fs,?_,rest,MachoLoading.go_step _ _ _ _⟩
     have settled := Table.add_settled h.names.table add
     simp only [List.append_nil] at settled
-    refine ⟨h.mode,⟨settled,fun n i is => ?_,h.names.wanted⟩,h.suppliers,h.provided,h.pool,fun i r want a ha => ?_,?_,fun k a ha => ?_,?_,?_⟩
+    refine ⟨h.mode,⟨settled,fun n i is => ?_,h.names.wanted⟩,h.suppliers,h.provided,h.pool,fun i r want a ha => ?_,?_,fun k a ha => ?_,?_,?_,?_⟩
     · simp only [World.step,Bool.or_eq_true,decide_eq_true_eq,h.names.defined n i is,fine.defines m n i is,List.mem_append,List.mem_singleton]
       constructor
       · rintro (a | ⟨x,hx,a⟩)
@@ -176,6 +198,7 @@ theorem step_is (fine : g.Fine) (h : Like g lax ss ds reading c pool s left) {e 
     · simp only [World.step,List.map_cons,still h.reading m]
       rw [h.size]; simp
     · exact still h.done m
+    · simp [World.step,h.places]
   | @finish _ _ m _ fs rest =>
     have reads := h.reading
     simp only [Choosing.step] at ok
@@ -185,7 +208,7 @@ theorem step_is (fine : g.Fine) (h : Like g lax ss ds reading c pool s left) {e 
       cases ok
       rw [is,List.map_cons,List.map_cons,List.cons.injEq] at reads
       refine ⟨ss,ds,_,(g.w.step s (.finish m)).1,left,fs,?_,rest,MachoLoading.go_step _ _ _ _⟩
-      exact ⟨h.mode,⟨h.names.table,h.names.defined,h.names.wanted⟩,h.suppliers,h.provided,h.pool,h.calm,h.size,h.files,reads.2,by simp [World.step,h.done,reads.1]⟩
+      exact ⟨h.mode,⟨h.names.table,h.names.defined,h.names.wanted⟩,h.suppliers,h.provided,h.pool,h.calm,h.size,h.files,reads.2,by simp [World.step,h.done,reads.1],h.places⟩
   | @refer _ _ d i _ fs is rest =>
     obtain ⟨pulls,num⟩ : d.pulls = true ∧ g.number d.name = some i := by
       unfold Setting.asked at is; split at is
@@ -212,7 +235,7 @@ theorem step_is (fine : g.Fine) (h : Like g lax ss ds reading c pool s left) {e 
     rw [asks]
     obtain ⟨work,pools⟩ := taken fine rest h.pool (g.w.step s (.refer i)).2
     refine ⟨ss,ds ++ [d],reading,(g.w.step s (.refer i)).1,_,_,?_,work,MachoLoading.go_step _ _ _ _⟩
-    refine ⟨h.mode,knows,h.suppliers,h.provided,pools,fun j r want => ?_,h.size,h.files,h.reading,h.done⟩
+    refine ⟨h.mode,knows,h.suppliers,h.provided,pools,fun j r want => ?_,h.size,h.files,h.reading,h.done,h.places⟩
     have r' : s.registered j = true := r
     by_cases e : j = i
     · subst e
@@ -252,7 +275,7 @@ theorem step_is (fine : g.Fine) (h : Like g lax ss ds reading c pool s left) {e 
           · simp at hm
       · simp at hm
     rw [MachoLoading.take_settled none_]
-    exact ⟨ss,ds ++ [d],reading,s,left,fs,⟨h.mode,knows,h.suppliers,h.provided,h.pool,h.calm,h.size,h.files,h.reading,h.done⟩,rest,rfl⟩
+    exact ⟨ss,ds ++ [d],reading,s,left,fs,⟨h.mode,knows,h.suppliers,h.provided,h.pool,h.calm,h.size,h.files,h.reading,h.done,h.places⟩,rest,rfl⟩
   | @register _ _ n m p i _ fs num new first rest =>
     have nobody : c.suppliers[n]? = none := by rw [h.suppliers,num]; simp [new]
     have known (sup : Suppliers) (now : ∀ n' : String, sup[n']? = if n' = n then g.w.definer i else c.suppliers[n']?) : ∀ n' : String,
@@ -287,7 +310,7 @@ theorem step_is (fine : g.Fine) (h : Like g lax ss ds reading c pool s left) {e 
       exact ⟨h.mode,⟨h.names.table,h.names.defined,h.names.wanted⟩,known _ fun n' => by
         split
         · rename_i e; rw [e,nobody,first]
-        · rfl,h.provided,h.pool,calm,h.size,h.files,h.reading,h.done⟩
+        · rfl,h.provided,h.pool,calm,h.size,h.files,h.reading,h.done,h.places⟩
     · rw [ite_eq_right prov] at ok first
       have fresh : c.suppliers.contains n = false := by
         rw [Std.HashMap.contains_eq_isSome_getElem?,nobody]; rfl
@@ -304,21 +327,28 @@ theorem step_is (fine : g.Fine) (h : Like g lax ss ds reading c pool s left) {e 
         rw [Std.HashMap.getElem?_insert,first]
         by_cases e : n' = n
         · simp [e]
-        · simp [e,Ne.symm e],h.provided,pools,calm,h.size,h.files,h.reading,h.done⟩
+        · simp [e,Ne.symm e],h.provided,pools,calm,h.size,h.files,h.reading,h.done,h.places⟩
   | @again _ _ n m p i _ _ num old later rest =>
-    have same : c' = c ∧ asked = [] := by
-      simp only [Choosing.step,h.provided] at ok
-      by_cases prov : g.provided n p = true
-      · rw [ite_eq_left prov] at ok; cases ok; exact ⟨rfl,rfl⟩
-      · rw [ite_eq_right prov] at ok
-        have there : c.suppliers.contains n = true := by
-          rw [Std.HashMap.contains_eq_isSome_getElem?,h.suppliers,num]
-          simp only [Option.bind_some,old,ite_true]
-          exact Option.isSome_iff_ne_none.mpr (later.resolve_left prov)
-        simp only [Table.offer,List.foldl_cons,List.foldl_nil,there,ite_true] at ok
-        cases ok; exact ⟨rfl,rfl⟩
-    obtain ⟨rfl,rfl⟩ := same
+    obtain ⟨rfl,rfl⟩ := nothing h (later.imp id fun x => ⟨i,num,old,x⟩) ok
     exact ⟨ss,ds,reading,s,left,fs,h,rest,rfl⟩
+  | given is rest =>
+    obtain ⟨rfl,rfl⟩ := nothing h (.inl is) ok
+    exact ⟨ss,ds,reading,s,left,fs,h,rest,rfl⟩
+  | @twice _ _ n m p i _ fs num old there rest =>
+    obtain ⟨rfl,rfl⟩ := nothing h (.inr ⟨i,num,old,there⟩) ok
+    refine ⟨ss,ds,reading,s,left,fs,h,rest,(MachoLoading.go_step _ _ _ _).trans ?_⟩
+    have asks : left.take (g.w.step s (.register i)).2 = (left,[]) := by
+      simp only [World.step]; split
+      · rename_i want; exact MachoLoading.take_settled (h.calm i old want)
+      · rfl
+    have state : (g.w.step s (.register i)).1 = s := by
+      have : mark s.registered i = s.registered := by
+        funext j; unfold mark
+        by_cases e : j = i
+        · subst e; simp [old]
+        · simp [e]
+      simp only [World.step,this]
+    rw [asks,state]; rfl
 
 /-- **The Lean linker loads the files of `World`'s walk**, in the same order, and finishes them in the same order. -/
 theorem go_is {g : Setting} (fine : g.Fine) {lax : Bool} {ss : List (Summary Claim)} {ds : List Demand} {reading : List Nat} {c c' : Choosing}

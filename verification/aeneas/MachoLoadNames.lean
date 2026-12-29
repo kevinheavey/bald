@@ -92,35 +92,32 @@ theorem lowest (b : Std.U64) (some_ : b.val ≠ 0) : ∃ z : Nat, (UScalar.cast 
 
 /-! ## What the names stand for -/
 
-variable {w : World} {names members : Nat} {s : MachoLoading.State} {left : CoreLink.Pool MachoLoading.Task} {n : Names}
+variable {w : World} {names members : Nat} {s : MachoLoading.State} {left : CoreLink.Pool MachoLoading.Task} {n : Known}
 
 /-- Nothing is left to load for a name. -/
 def Settled (w : World) (s : MachoLoading.State) (left : CoreLink.Pool MachoLoading.Task) (i : Nat) : Prop :=
   ∀ m ∈ w.asks s i, left.work? m = none
 
 /-- `n` has the names of `s`, and the members that are gone from `left` are loaded. -/
-structure Holds (w : World) (names members : Nat) (s : MachoLoading.State) (left : CoreLink.Pool MachoLoading.Task) (n : Names) : Prop where
+structure Holds (w : World) (names members : Nat) (s : MachoLoading.State) (left : CoreLink.Pool MachoLoading.Task) (n : Known) : Prop where
   count : n.definers.val.length = names
   definers : ∀ i d, n.definers.val[i]? = some d → w.definer i = if d.val = Std.Usize.max then none else some d.val
   able : ∀ i m, w.definer i = some m → m < members
   defined : Flags n.defined names s.defined
   pulled : Flags n.pulled members (fun m => (left.work? m).isNone)
   work : ∀ m < members, left.work? m = none ∨ left.work? m = some (w.work m)
-  room : names ≤ 64*n.pending.val.length
 
 /-- The names that wait are wanted, and `r` or more. Such names wait or are settled. -/
 def Waiting (w : World) (names : Nat) (s : MachoLoading.State) (left : CoreLink.Pool MachoLoading.Task) (v : alloc.vec.Vec Std.U64) (r : Nat) : Prop :=
   (∀ i, waits v i = true → i < names ∧ r ≤ i ∧ s.wanted i = true) ∧
   ∀ i < names, r ≤ i → s.wanted i = true → waits v i = true ∨ Settled w s left i
 
-theorem Holds.frame (h : Holds w names members s left n) {t : MachoLoading.State} {v : alloc.vec.Vec Std.U64}
-    (same : ∀ i, t.defined i = s.defined i) (size : v.val.length = n.pending.val.length) :
-    Holds w names members t left { n with pending := v } :=
-  ⟨h.count,h.definers,h.able,h.defined.same fun i _ => (same i).symm,h.pulled,h.work,by rw [size]; exact h.room⟩
+theorem Holds.frame (h : Holds w names members s left n) {t : MachoLoading.State} (same : ∀ i, t.defined i = s.defined i) : Holds w names members t left n :=
+  ⟨h.count,h.definers,h.able,h.defined.same fun i _ => (same i).symm,h.pulled,h.work⟩
 
 /-- `pull` asks for a member as the walk does. -/
 theorem pull_is (h : Holds w names members s left n) {id : Std.Usize} (lt : id.val < names) :
-    ∃ o n', Names.pull n id = ok (o,n') ∧ n'.pending = n.pending ∧ Holds w names members s (left.take (w.asks s id.val)).1 n' ∧
+    ∃ o n', Known.pull n id = ok (o,n') ∧ Holds w names members s (left.take (w.asks s id.val)).1 n' ∧
       match o with
       | none => left.take (w.asks s id.val) = (left,[]) ∧ Settled w s left id.val
       | some m => m.val < members ∧ w.asks s id.val = [m.val] ∧ left.work? m.val = some (w.work m.val) := by
@@ -133,15 +130,15 @@ theorem pull_is (h : Holds w names members s left n) {id : Std.Usize} (lt : id.v
     induction ms with
     | nil => rfl
     | cons m ms ih => rw [CoreLink.Pool.take]; simp only [e m (by simp)]; exact ih fun m' h => e m' (by simp [h])
-  unfold Names.pull
+  unfold Known.pull
   rw [read]
   simp only [lift,bind_ok,bind_tc_ok,h.defined.get lt]
-  have none_ (e : ∀ m ∈ w.asks s id.val, left.work? m = none) : ∃ o n', (ok (none,n) : Result (Option Std.Usize × Names)) = ok (o,n') ∧
-      n'.pending = n.pending ∧ Holds w names members s (left.take (w.asks s id.val)).1 n' ∧
+  have none_ (e : ∀ m ∈ w.asks s id.val, left.work? m = none) : ∃ o n', (ok (none,n) : Result (Option Std.Usize × Known)) = ok (o,n') ∧
+      Holds w names members s (left.take (w.asks s id.val)).1 n' ∧
       match o with
       | none => left.take (w.asks s id.val) = (left,[]) ∧ Settled w s left id.val
       | some m => m.val < members ∧ w.asks s id.val = [m.val] ∧ left.work? m.val = some (w.work m.val) :=
-    ⟨_,_,rfl,rfl,by rw [quiet e]; exact h,quiet e,e⟩
+    ⟨_,_,rfl,by rw [quiet e]; exact h,quiet e,e⟩
   by_cases def_ : s.defined id.val = true
   · simp only [def_,ite_true]
     exact none_ (by simp [World.asks,def_])
@@ -163,11 +160,11 @@ theorem pull_is (h : Holds w names members s left n) {id : Std.Usize} (lt : id.v
         exact none_ (by simp [asks,gone])
       · simp only [there,Option.isNone_some,Bool.false_eq_true,ite_false]
         obtain ⟨x,run,flags⟩ := h.pulled.put small
-        refine ⟨some d,{ n with pulled := n.pulled.set d true },by simp only [run,lift,bind_ok,bind_tc_ok]; rfl,rfl,?_,small,asks,there⟩
+        refine ⟨some d,{ n with pulled := n.pulled.set d true },by simp only [run,lift,bind_ok,bind_tc_ok]; rfl,?_,small,asks,there⟩
         have taken : (left.take (w.asks s id.val)).1 = left.setIfInBounds d.val none := by
           rw [asks,CoreLink.Pool.take]; simp only [there]; rfl
         rw [taken]
-        refine ⟨h.count,h.definers,h.able,h.defined,flags.same fun i _ => ?_,fun m lt => ?_,h.room⟩
+        refine ⟨h.count,h.definers,h.able,h.defined,flags.same fun i _ => ?_,fun m lt => ?_⟩
         · rw [CoreLink.Pool.work?_taken]; unfold mark
           by_cases e : i = d.val <;> simp [e]
         · rw [CoreLink.Pool.work?_taken]
@@ -183,10 +180,10 @@ theorem waits_put {v : alloc.vec.Vec Std.U64} {k : Std.Usize} (lt : k.val < v.va
   · simp [← e,lt]
   · rw [ite_eq_right e,ite_eq_right (Ne.symm e)]
 
-theorem wait_is (n : Names) {id : Std.Usize} (lt : id.val < 64*n.pending.val.length) :
-    ∃ v, Names.wait n id = ok { n with pending := v } ∧ v.val.length = n.pending.val.length ∧
+theorem wait_is (n : Rising) {id : Std.Usize} (lt : id.val < 64*n.pending.val.length) :
+    ∃ v, Rising.wait n id = ok { n with pending := v } ∧ v.val.length = n.pending.val.length ∧
       ∀ i, waits v i = (decide (i = id.val) || waits n.pending i) := by
-  unfold Names.wait
+  unfold Rising.wait
   obtain ⟨a,modular,is⟩ := Straight.result (UScalar.rem_spec id (y := 64#usize) (by decide))
   obtain ⟨b,over,quot⟩ := UScalar.div_spec id (y := 64#usize) (by decide)
   have six : (64#usize : Std.Usize).val = 64 := rfl
@@ -257,43 +254,41 @@ theorem settled_self (i : Nat) : Settled w s (left.take (w.asks s i)).1 i := by
     exact no ((which m).mpr ⟨hm,Option.isSome_iff_ne_none.mpr some_⟩)
 
 /-- What `register` finds: the first waiting name that loads a member, or none. -/
-def Found (w : World) (names members : Nat) (s : MachoLoading.State) (left : CoreLink.Pool MachoLoading.Task) (r : Nat) (n' : Names)
-    (word : Std.Usize) : Option (Std.Usize × Std.Usize) → Prop
+def Found (w : World) (names members : Nat) (s : MachoLoading.State) (left : CoreLink.Pool MachoLoading.Task) (r : Nat) (n' : Known)
+    (v' : alloc.vec.Vec Std.U64) (last word : Std.Usize) : Option (Std.Usize × Std.Usize) → Prop
   | none => Holds w names members s left n' ∧ ∀ i < names, r ≤ i → s.wanted i = true → Settled w s left i
-  | some (m,id) => r ≤ id.val ∧ id.val < names ∧ (∀ i < id.val, r ≤ i → s.wanted i = true → Settled w s left i) ∧ s.wanted id.val = true ∧
+  | some (m,id) => last = id ∧ r ≤ id.val ∧ id.val < names ∧ (∀ i < id.val, r ≤ i → s.wanted i = true → Settled w s left i) ∧ s.wanted id.val = true ∧
       m.val < members ∧ w.asks s id.val = [m.val] ∧ left.work? m.val = some (w.work m.val) ∧ 64*word.val ≤ id.val+1 ∧
-      Holds w names members s (left.take (w.asks s id.val)).1 n' ∧ Waiting w names s (left.take (w.asks s id.val)).1 n'.pending (id.val+1)
+      Holds w names members s (left.take (w.asks s id.val)).1 n' ∧ Waiting w names s (left.take (w.asks s id.val)).1 v' (id.val+1)
 
-theorem register_is (k : Nat) : ∀ {n : Names} {r : Nat} {word : Std.Usize}, Holds w names members s left n → Waiting w names s left n.pending r →
-    64*word.val ≤ r → (n.pending.val.length - word.val) + (names - r) ≤ k → names ≤ Std.Usize.max →
-    ∃ o n' word', Names.register n word = ok (o,n',word') ∧ n'.pending.val.length = n.pending.val.length ∧ Found w names members s left r n' word' o := by
+theorem register_is (k : Nat) : ∀ {n : Known} {v : alloc.vec.Vec Std.U64} {top : Std.Usize} {r : Nat} {word : Std.Usize}, Holds w names members s left n → Waiting w names s left v r →
+    64*word.val ≤ r → (v.val.length - word.val) + (names - r) ≤ k → names ≤ Std.Usize.max → names ≤ 64*v.val.length →
+    ∃ o n' v' last word', Rising.register_loop n v top word = ok (o,n',v',last,word') ∧ v'.val.length = v.val.length ∧ Found w names members s left r n' v' last word' o := by
   induction k with
   | zero =>
-    intro n r word h wait low small _
-    have := h.room
-    have end_ : ¬ word < alloc.vec.Vec.len n.pending := by
-      intro lt; have : word.val < n.pending.val.length := lt; omega
-    refine ⟨none,n,word,LoopRounds.last (by simp only [Names.register_loop.body,end_,ite_false]),rfl,h,fun i lt le _ => by omega⟩
+    intro n v top r word h wait low small _ room
+    have end_ : ¬ word < alloc.vec.Vec.len v := by
+      intro lt; have : word.val < v.val.length := lt; omega
+    refine ⟨none,n,v,top,word,LoopRounds.last (by simp only [Rising.register_loop.body,end_,ite_false]),rfl,h,fun i lt le _ => by omega⟩
   | succ k ih =>
-    intro n r word h wait low small few
-    have room := h.room
-    by_cases lt : word < alloc.vec.Vec.len n.pending
+    intro n v top r word h wait low small few room
+    by_cases lt : word < alloc.vec.Vec.len v
     swap
-    · have : ¬ word.val < n.pending.val.length := lt
-      exact ⟨none,n,word,LoopRounds.last (by simp only [Names.register_loop.body,lt,ite_false]),rfl,h,fun i lt le _ => by omega⟩
-    have at_ : word.val < n.pending.val.length := lt
-    have cap := n.pending.property
-    obtain ⟨bits,get⟩ : ∃ b, n.pending.val[word.val]? = some b := ⟨_,List.getElem?_eq_getElem at_⟩
-    have here (j : Nat) (hj : j/64 = word.val) : waits n.pending j = bits.val.testBit (j%64) := by simp [waits,hj,get]
+    · have : ¬ word.val < v.val.length := lt
+      exact ⟨none,n,v,top,word,LoopRounds.last (by simp only [Rising.register_loop.body,lt,ite_false]),rfl,h,fun i lt le _ => by omega⟩
+    have at_ : word.val < v.val.length := lt
+    have cap := v.property
+    obtain ⟨bits,get⟩ : ∃ b, v.val[word.val]? = some b := ⟨_,List.getElem?_eq_getElem at_⟩
+    have here (j : Nat) (hj : j/64 = word.val) : waits v j = bits.val.testBit (j%64) := by simp [waits,hj,get]
     by_cases zero : bits = 0#u64
     · obtain ⟨next,run,run',is⟩ := Straight.plusSize word 1#usize (by scalar_tac)
       have is : next.val = word.val+1 := is
-      have none_ : ∀ i, r ≤ i → i < max r (64*(word.val+1)) → waits n.pending i = false := fun i le lt => by
+      have none_ : ∀ i, r ≤ i → i < max r (64*(word.val+1)) → waits v i = false := fun i le lt => by
         rw [here i (by omega),zero]; exact Nat.zero_testBit _
       obtain ⟨wait',done⟩ := settled_pending wait (Nat.le_max_left r (64*(word.val+1))) none_
-      obtain ⟨o,n',word',go,size,found⟩ := ih (word := next) h wait' (by omega) (by omega) few
-      refine ⟨o,n',word',(LoopRounds.more ?_).trans go,size,?_⟩
-      · simp only [Names.register_loop.body,lt,ite_true,alloc.vec.Vec.index_slice_index,alloc.vec.Vec.index_usize,alloc.vec.Vec.getElem?_Nat_eq,get,
+      obtain ⟨o,n',v',last,word',go,size,found⟩ := ih (word := next) h wait' (by omega) (by omega) few room
+      refine ⟨o,n',v',last,word',(LoopRounds.more ?_).trans go,size,?_⟩
+      · simp only [Rising.register_loop.body,lt,ite_true,alloc.vec.Vec.index_slice_index,alloc.vec.Vec.index_usize,alloc.vec.Vec.getElem?_Nat_eq,get,
           zero,run,run',lift,bind_ok,bind_tc_ok]
       · match o with
         | none =>
@@ -302,13 +297,13 @@ theorem register_is (k : Nat) : ∀ {n : Names} {r : Nat} {word : Std.Usize}, Ho
           · exact done i li le b want
           · exact found.2 i li (by omega) want
         | some (m,id) =>
-          obtain ⟨a,b,c,rest⟩ := found
-          refine ⟨by omega,b,fun i li le want => ?_,rest⟩
+          obtain ⟨last_,a,b,c,rest⟩ := found
+          refine ⟨last_,by omega,b,fun i li le want => ?_,rest⟩
           by_cases b' : i < max r (64*(word.val+1))
           · exact done i (by omega) le b' want
           · exact c i li (by omega) want
     · obtain ⟨z,tz,z64,on,low',c,sub,sub',others⟩ := lowest bits (fun e => zero (UScalar.eq_of_val_eq e))
-      have is : waits n.pending (64*word.val+z) = true := by
+      have is : waits v (64*word.val+z) = true := by
         rw [here _ (by omega),show (64*word.val+z)%64 = z by omega]; exact on
       obtain ⟨small',le,want⟩ := wait.1 _ is
       obtain ⟨p,mul,mul',pv⟩ := Straight.timesSize word 64#usize (by change word.val*64 ≤ _; omega)
@@ -316,7 +311,7 @@ theorem register_is (k : Nat) : ∀ {n : Names} {r : Nat} {word : Std.Usize}, Ho
       obtain ⟨id,add,add',iv⟩ := Straight.plusSize p (UScalar.cast .Usize (core.num.U64.trailing_zeros bits)) (by rw [tz,pv]; omega)
       rw [tz,pv] at iv
       have iv : id.val = 64*word.val+z := by omega
-      have new (i : Nat) : waits (n.pending.set word (bits &&& c)) i = (waits n.pending i && decide (i ≠ id.val)) := by
+      have new (i : Nat) : waits (v.set word (bits &&& c)) i = (waits v i && decide (i ≠ id.val)) := by
         rw [waits_put at_]
         by_cases e : i/64 = word.val
         · rw [ite_eq_left e,others,here i e]
@@ -324,13 +319,12 @@ theorem register_is (k : Nat) : ∀ {n : Names} {r : Nat} {word : Std.Usize}, Ho
           simp [this]
         · have : i ≠ id.val := by omega
           simp [e,this]
-      obtain ⟨o,n',pull,pend,hold,found⟩ := pull_is (h.frame (v := n.pending.set word (bits &&& c)) (t := s) (fun _ => rfl) (by simp)) (id := id) (by omega)
+      obtain ⟨o,n',pull,hold,found⟩ := pull_is h (id := id) (by omega)
       have before : ∀ i < id.val, r ≤ i → s.wanted i = true → Settled w s left i := fun i li le' want' => by
         rcases wait.2 i (by omega) le' want' with on' | done
         · rw [here i (by omega),low' _ (by omega)] at on'; exact Bool.noConfusion on'
         · exact done
-      have wait' : Waiting w names s (left.take (w.asks s id.val)).1 n'.pending (id.val+1) := by
-        rw [pend]
+      have wait' : Waiting w names s (left.take (w.asks s id.val)).1 (v.set word (bits &&& c)) (id.val+1) := by
         refine ⟨fun i on' => ?_,fun i li le' want' => ?_⟩
         · simp only [new,Bool.and_eq_true,decide_eq_true_eq] at on'
           obtain ⟨li,le',want'⟩ := wait.1 i on'.1
@@ -341,12 +335,12 @@ theorem register_is (k : Nat) : ∀ {n : Names} {r : Nat} {word : Std.Usize}, Ho
         · rcases wait.2 i li (by omega) want' with on' | done
           · exact .inl (by simp only [new,on']; simp; omega)
           · exact .inr done.taken
-      have body : Names.register_loop.body n word = (do
-          let (o,n') ← Names.pull { n with pending := n.pending.set word (bits &&& c) } id
+      have body : Rising.register_loop.body top n v word = (do
+          let (o,n') ← Known.pull n id
           match o with
-          | none => ok (ControlFlow.cont (n',word))
-          | some member => ok (ControlFlow.done (some (member,id),n',word))) := by
-        simp only [Names.register_loop.body,lt,ite_true,alloc.vec.Vec.index_slice_index,alloc.vec.Vec.index_mut_slice_index,alloc.vec.Vec.index_mut_usize,
+          | none => ok (ControlFlow.cont (n',v.set word (bits &&& c),word))
+          | some member => ok (ControlFlow.done (some (member,id),n',v.set word (bits &&& c),id,word))) := by
+        simp only [Rising.register_loop.body,lt,ite_true,alloc.vec.Vec.index_slice_index,alloc.vec.Vec.index_mut_slice_index,alloc.vec.Vec.index_mut_usize,
           alloc.vec.Vec.index_usize,alloc.vec.Vec.getElem?_Nat_eq,get,zero,ite_false,sub,sub',mul,mul',add,add',lift,bind_ok,bind_tc_ok]
         rfl
       rw [pull] at body
@@ -354,8 +348,8 @@ theorem register_is (k : Nat) : ∀ {n : Names} {r : Nat} {word : Std.Usize}, Ho
       | none =>
         obtain ⟨same,done⟩ := found
         rw [same] at hold wait'
-        obtain ⟨o,n'',word',go,size,found⟩ := ih (word := word) hold wait' (by omega) (by rw [pend]; simp only [alloc.vec.Vec.set_val_eq,List.length_set]; omega) few
-        refine ⟨o,n'',word',(LoopRounds.more (body.trans (by simp only [lift,bind_ok,bind_tc_ok]; rfl))).trans go,by rw [size,pend]; simp,?_⟩
+        obtain ⟨o,n'',v'',last,word',go,size,found⟩ := ih (word := word) hold wait' (by omega) (by simp only [alloc.vec.Vec.set_val_eq,List.length_set]; omega) few (by simpa using room)
+        refine ⟨o,n'',v'',last,word',(LoopRounds.more (body.trans (by simp only [lift,bind_ok,bind_tc_ok]; rfl))).trans go,by rw [size]; simp,?_⟩
         have all : ∀ i < id.val+1, r ≤ i → s.wanted i = true → Settled w s left i := fun i li le' want' => by
           by_cases e : i = id.val
           · rw [e]; exact done
@@ -367,14 +361,14 @@ theorem register_is (k : Nat) : ∀ {n : Names} {r : Nat} {word : Std.Usize}, Ho
           · exact all i b le' want'
           · exact found.2 i li (by omega) want'
         | some (m,id') =>
-          obtain ⟨a,b,c',rest⟩ := found
-          refine ⟨by omega,b,fun i li le' want' => ?_,rest⟩
+          obtain ⟨last_,a,b,c',rest⟩ := found
+          refine ⟨last_,by omega,b,fun i li le' want' => ?_,rest⟩
           by_cases b' : i < id.val+1
           · exact all i b' le' want'
           · exact c' i li (by omega) want'
       | some m =>
-        refine ⟨some (m,id),n',word,LoopRounds.last (body.trans (by simp only [lift,bind_ok,bind_tc_ok]; rfl)),by rw [pend]; simp,?_⟩
-        exact ⟨by omega,by omega,before,by rw [iv]; exact want,found.1,found.2.1,found.2.2,by omega,hold,wait'⟩
+        refine ⟨some (m,id),n',v.set word (bits &&& c),id,word,LoopRounds.last (body.trans (by simp only [lift,bind_ok,bind_tc_ok]; rfl)),by simp,?_⟩
+        exact ⟨rfl,by omega,by omega,before,by rw [iv]; exact want,found.1,found.2.1,found.2.2,by omega,hold,wait'⟩
 
 #print axioms pull_is
 #print axioms wait_is

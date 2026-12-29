@@ -1,6 +1,5 @@
 pub mod lto;
 use anyhow::Result;
-use bald_archive_providers::Symbols;
 use bald_input_archive as archive;
 use bald_input_load::InputContext;
 use bald_input_storage::par_collect_ok;
@@ -12,7 +11,6 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod order;
-pub mod ordered;
 pub mod visibility;
 
 pub fn extract_archive_members<'link>(
@@ -84,7 +82,8 @@ pub fn extract_archive_members_in<'link>(
     });
     enum Selection {
         Suffix(Vec<selection::Selected>),
-        Interleaved(ordered::LoadOrder, Vec<usize>),
+        /// By number, with the archive members after the objects.
+        Interleaved(Vec<usize>, Vec<usize>),
     }
     // The members that were parsed while others were still being selected.
     let mut parsed: Vec<bald_par::Once<Result<macho_input::MachoObject<'link>>>> = Vec::new();
@@ -164,23 +163,24 @@ pub fn extract_archive_members_in<'link>(
         let mut causes = Vec::new();
         parsed.resize_with(members.len(), bald_par::Once::new);
         let pulled = if let Some((places, reading)) = orders {
-            let member_ids: Vec<_> = (demands.into_iter().enumerate())
-                .map(|(member, undefined)| Some(Symbols { defined: defined.of(member).collect(), undefined }))
-                .collect();
-            Selection::Interleaved(
-                ordered::extract(
-                    ordered::Inputs {
-                        objects: &object_ids,
-                        members: &member_ids,
-                        order: &reading,
-                        definers: &definers,
-                        forced: &[],
-                    },
-                    &roots,
-                    |member, id| causes.push((member, id)),
-                )?,
-                places,
-            )
+            // Archive members come first here.
+            let count = members.len();
+            let (eager_defined, eager_undefined): (Vec<_>, Vec<_>) = object_ids.into_iter().unzip();
+            let files = selection::ordered::extract(
+                &selection::ordered::Line {
+                    definers: &definers,
+                    defined: &(0..count).map(|m| defined.of(m).collect()).chain(eager_defined).collect::<Vec<_>>(),
+                    undefined: &demands.into_iter().chain(eager_undefined).collect::<Vec<_>>(),
+                    order: &(reading.iter())
+                        .map(|&node| node.checked_sub(eager).unwrap_or(node + count))
+                        .collect::<Vec<_>>(),
+                    eager: &(0..count + eager).map(|file| file >= count).collect::<Vec<_>>(),
+                },
+                &roots,
+                |member, id| causes.extend(id.map(|id| (member, id))),
+            );
+            let nodes = files.into_iter().map(|file| file.checked_sub(count).unwrap_or(file + eager)).collect();
+            Selection::Interleaved(nodes, places)
         } else {
             // Other threads parse the members as this one selects them.
             let (view, first) = (&members, &parsed);
@@ -262,8 +262,11 @@ pub fn extract_archive_members_in<'link>(
             }
             (Vec::new(), None)
         }
-        Selection::Interleaved(order, places) => {
-            let (selected, nodes) = order.take(&mut members);
+        Selection::Interleaved(nodes, places) => {
+            let selected = (nodes.iter())
+                .filter_map(|node| node.checked_sub(eager))
+                .map(|member| members[member].take().expect("each file is loaded once"))
+                .collect();
             (selected, Some((places, nodes)))
         }
     };

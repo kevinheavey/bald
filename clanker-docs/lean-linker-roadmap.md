@@ -3732,10 +3732,10 @@ the first of a link: it needs no other stage.
 
 [Its records](macho-link-claim.md#balds-records) are read in one way by all streams (`MachoLinkBald`), and real links fit that reading.
 
-**Next:** stage A, selection. [Which archive members are loaded](macho-link-claim.md#loading-archive-members) is proved for `extract`, if no object follows an archive (`link_is`).
+**Next:** stage A, selection. [Which archive members are loaded, and in what order](macho-link-claim.md#loading-archive-members) is proved for `extract` and `ordered::extract` (`link_is`, `mixed_is`).
 
-1. The driver gives `extract` the names of the files: `extract_archive_members_in` in `bald-macho-driver-archive` and `Numbers` in `bald-macho-archive-numbers`, whose threads share a table. A test or a model has to stand for those threads.
-2. `ordered::extract` loads members when objects follow an archive. `go_is` already covers that order. `load_overrides` does it for tentative names (`Choosing.improve`), and `extract_is` covers its part of `extract`.
+1. The driver gives them the names of the files: `extract_archive_members_in` in `bald-macho-driver-archive` and `Numbers` in `bald-macho-archive-numbers`, whose threads share a table. A test or a model has to stand for those threads.
+2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`.
 3. `defined_symbols` in `bald-macho-symbol-plan` chooses the first strong definition of a name, else the first weak one, and `common_symbols` the largest tentative one. That and aliases give `Selected.Fits.names`.
 
 **The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). They meet in the records of [MachoLinkBald](../verification/MachoLinkBald.lean): `Selected` for
