@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{"arch": "x64", "suite": "owners"}]
+        include: [{"arch": "x64", "suite": "staging"}]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -609,34 +609,38 @@ jobs:
           github-token: ${{ github.token }}
           name: bald-${{ matrix.arch }}
           path: target/debug
-      - name: Compare static function and inline records with LINK
+      - name: Measure mixed native and IR archive staging work
         shell: python
         run: |
           from pathlib import Path
-          import subprocess as sp, shutil
+          import subprocess as sp, shutil, ctypes as c, re
+          from ctypes import wintypes as w
           bald=Path('target/debug/bald-pe.exe').resolve()
-          work=Path('D:/owners')
+          work=Path('D:/measure')
           work.mkdir()
-          def run(*args,allow=False,code=0):
-           p=sp.run(args,cwd=work,capture_output=True,timeout=90)
-           if p.returncode!=code and not allow: raise RuntimeError(f'{args} {p.stdout[-250:]} {p.stderr[-250:]}')
-           return p
-          for idx,(name,body) in enumerate([('left','int left(int n){return local(n);}'),('right','int left(int); int main(int n,char**v){return left(n)+local(n);}')]):
-           (work/(name+'.cpp')).write_text('static __forceinline int bump(int n) { return n+'+str(10+20*idx)+'; }\nstatic __declspec(noinline) int local(int n){return bump(n);}\n'+body)
-          run('cl.exe','/nologo','/c','/O2','/Z7','/GL','left.cpp','right.cpp')
-          for name,cmd in [('link',['link.exe','/ltcg']),('inc',[bald,'--flavor','lld-link','/ltcg:incremental']),('full',[bald,'--flavor','lld-link','/ltcg']),('save',[bald,'--flavor','lld-link','/ltcg','/ltcgout:full.iobj'])]:
+          class Stats(c.Structure):
+           _fields_=[('cb',w.DWORD), ('PageFaultCount',w.DWORD), ('PeakWorkingSetSize',c.c_size_t),('others',c.c_size_t*7)]
+          def call(*args):
+           with sp.Popen(args,cwd=work,stdout=sp.PIPE,stderr=sp.STDOUT) as proc:
+            out=proc.communicate(timeout=120)[0]
+            if proc.returncode:raise RuntimeError(f'{args} {out[-780:]}')
+            info=Stats()
+            info.cb=c.sizeof(info)
+            if not c.windll.psapi.GetProcessMemoryInfo(w.HANDLE(int(proc._handle)), c.byref(info),info.cb):raise c.WinError()
+            return out, info.PeakWorkingSetSize
+          (work/'main.c').write_text('int step(void);int main(void){return step();}')
+          (work/'part.c').write_text('int step(void){return 42;}')
+          (work/'cold.c').write_text('int unused(void){return 14;}')
+          call('cl.exe','/nologo','/GL','/O2','/c','main.c')
+          call('cl.exe','/nologo','/O2','/c','part.c','cold.c')
+          call('llvm-ar.exe','rcsT','index.lib','part.obj','cold.obj')
+          expected=sum((work/name).stat().st_size for name in ['part.obj','cold.obj'])
+          for name,inputs in [('indexed',['index.lib']),('group',['/start-lib','part.obj','cold.obj','/end-lib'])]:
            for phase in ['/genprofile','/useprofile']:
             image=work/(name+'.exe')
-            p=run(*cmd,'left.obj','right.obj','/out:'+image.name,phase,*(['/debug'] if name!='save' else []),allow=True)
-            print('Case',name,phase,p.returncode,p.stderr[-250:],flush=True)
-            if p.returncode:
-             if b'C2 does not say which object' not in p.stderr:raise RuntimeError(p.stdout[-350:])
-             break
-            run(image,code=42)
-            if name!='save':
-             info=run('llvm-pdbutil.exe','dump','-symbols','-l',name+'.pdb').stdout.decode(errors='replace').splitlines()
-             print('Locals',name,[x for x in info if any(k in x for k in ['.cpp','local','S_INLINESITE','bump','left.obj','right.obj'])][:20],flush=True)
-            else:
-             dump=run('llvm-readobj.exe','--codeview','full.iobj',allow=True)
-             lines=dump.stdout.decode(errors='replace').splitlines()
-             print('Metadata',phase,dump.returncode,len(lines),[x.strip() for x in lines if any(k in x for k in ['.cpp','local','S_INLINESITE','bump','left.obj','right.obj','FileID:','Filename:','FunctionType:','FileChecksum','LinkageName:'])][:65],dump.stderr[:120],flush=True)
+            log,peak=call(bald,'--flavor','lld-link','--msvc-ltcg='+shutil.which('link.exe'),'/time','/ltcg','main.obj',*inputs,'/out:'+image.name,phase)
+            stats=re.search(rb'librarian_launches=(\d+) member_copies=(\d+) member_bytes=(\d+) largest_batch=(\d+)',log)
+            if not stats:raise RuntimeError(log[:900])
+            print('Work',name,phase,'PeakWorkingSetSize',peak,stats.group(),expected,flush=True)
+            assert list(map(int,stats.groups()))==[int(name=='group'),2,expected,expected]
+            assert sp.run([image],cwd=work).returncode==42
