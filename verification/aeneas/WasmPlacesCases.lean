@@ -1,0 +1,3 @@
+import WasmImportNames
+namespace WasmPlacesCases
+end WasmPlacesCases

@@ -23,7 +23,11 @@ pub fn arrange<T: Clone>(items: &mut Vec<T>, order: &[u32]) -> Vec<u32> {
     for (new, &old) in order.iter().enumerate() {
         places[old as usize] = new as u32;
     }
-    *items = order.iter().map(|&old| items[old as usize].clone()).collect();
+    let mut moved = Vec::with_capacity(items.len());
+    for &old in order {
+        moved.push(items[old as usize].clone());
+    }
+    *items = moved;
     places
 }
 
