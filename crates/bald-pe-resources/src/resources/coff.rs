@@ -3,14 +3,9 @@
 //! Wire layouts:
 //! https://learn.microsoft.com/en-us/windows/win32/menurc/resourceheader
 //! https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-rsrc-section
-use bald_pe_resource_values::names::{EncounterOrder, Name};
-use bald_pe_resource_values::tree::{Leaf, Named, Typed};
+use bald_pe_resource_values::merge::{Piece, Rules, merge};
+use bald_pe_resource_values::names::Name;
 use bald_pe_resources_read::{Resource, res_resources};
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-
-type Languages<'a> = BTreeMap<u32, (Cow<'a, [u8]>, u32, usize, String)>;
-type Names<'a> = BTreeMap<Name, Languages<'a>>;
 
 #[inline(never)]
 fn describe_id(id: u32, typ: bool) -> String {
@@ -60,97 +55,39 @@ pub(super) fn object<'a>(
         sources.push((name, res_resources(bytes)?));
     }
     sources.extend(precompiled);
-    // Windows looks for an exact name with a binary search. So names that
-    // differ only in case stay apart, in the order of their units. GNU ld
-    // joins them under the first spelling and sorts them without case, which
-    // can hide resources from `FindResource`.
-    let mut types: BTreeMap<Name, Names<'_>> = BTreeMap::new();
-    let mut string_order = EncounterOrder::default();
-    let mut next_data = 0;
-    let manifest = |r: &Resource<'_>| r.typ == Name::Id(24) && r.name == Name::Id(1);
-    let nondefault = gnu && sources.iter().any(|(_, rs)| rs.iter().any(|r| manifest(r) && r.language != 0));
-    for (source, resources) in sources {
-        let ignore_default = nondefault && !resources.iter().any(|r| manifest(r) && r.language != 0);
-        for resource in resources {
-            if ignore_default && resource.language == 0 && resource.typ == Name::Id(24) && resource.name == Name::Id(1)
-            {
-                continue;
-            }
-            if !gnu {
-                string_order.note(&resource.typ, &resource.name);
-            }
-            // GNU ld and lld's MinGW mode drop a repeated default manifest.
-            let default_manifest = (gnu || mingw)
-                && resource.typ == Name::Id(24)
-                && resource.name == Name::Id(1)
-                && resource.language == 0;
-            let string_table = gnu && resource.typ == Name::Id(6);
-            let names = types.entry(resource.typ.clone()).or_default();
-            let languages = names.entry(resource.name.clone()).or_default();
-            match languages.entry(resource.language) {
-                std::collections::btree_map::Entry::Vacant(slot) => {
-                    slot.insert((Cow::Borrowed(resource.data), resource.codepage, next_data, source.clone()));
-                    next_data += 1;
-                }
-                std::collections::btree_map::Entry::Occupied(mut slot) => {
-                    if default_manifest {
-                        continue;
-                    }
-                    if string_table
-                        && let Some(merged) =
-                            bald_pe_resource_values::strings::merge_strings(&slot.get().0, resource.data)
-                    {
-                        slot.get_mut().0 = Cow::Owned(merged);
-                    } else {
-                        duplicates.push(format!(
-                            "duplicate resource: type {}/name {}/language {}, in {} and in {source}",
-                            describe::<true>(&resource.typ),
-                            describe::<false>(&resource.name),
-                            resource.language,
-                            slot.get().3,
-                        ));
-                    }
-                }
-            }
-        }
+    let mut pieces = Vec::with_capacity(sources.iter().map(|(_, resources)| resources.len()).sum());
+    for (source, (_, resources)) in sources.iter().enumerate() {
+        pieces.extend(resources.iter().map(|resource| Piece {
+            typ: &resource.typ,
+            name: &resource.name,
+            language: resource.language,
+            data: resource.data,
+            codepage: resource.codepage,
+            source,
+        }));
     }
-    // lld's MinGW cleanUpManifests: CREATEPROCESS_MANIFEST_RESOURCE_ID (1)
-    // loses its language-0 default beside another, and may then hold one.
-    if mingw && let Some(languages) = types.get_mut(&Name::Id(24)).and_then(|names| names.get_mut(&Name::Id(1))) {
-        if languages.len() > 1 {
-            languages.remove(&0);
-        }
-        if let (Some((&first, _)), Some((&last, _))) = (languages.first_key_value(), languages.last_key_value())
-            && first != last
-        {
-            let owner = |language| languages[&language].3.clone();
-            duplicates.push(format!(
-                "duplicate non-default manifests with languages {first} in {} and {last} in {}",
-                owner(first),
-                owner(last)
-            ));
-        }
+    let mut merged = merge(&pieces, Rules { gnu, mingw });
+    // LLD reports them in the order of the inputs.
+    merged.clashes.sort_unstable();
+    for (later, first) in merged.clashes {
+        let (later, first) = (&pieces[later], &pieces[first]);
+        duplicates.push(format!(
+            "duplicate resource: type {}/name {}/language {}, in {} and in {}",
+            describe::<true>(later.typ),
+            describe::<false>(later.name),
+            later.language,
+            sources[first.source].0,
+            sources[later.source].0,
+        ));
     }
-    let types: Vec<_> = types
-        .iter()
-        .map(|(typ, names)| {
-            let names = names.iter().map(|(name, languages)| Named {
-                name,
-                order: string_order.name_at(typ, name),
-                leaves: languages
-                    .iter()
-                    .map(|(&language, (data, codepage, order, _))| Leaf {
-                        language,
-                        data: data.as_ref(),
-                        codepage: *codepage,
-                        order: *order,
-                    })
-                    .collect(),
-            });
-            Typed { name: typ, order: string_order.type_at(typ), names: names.collect() }
-        })
-        .collect();
-    let (resource, relocations) = bald_pe_resource_values::tree::write(&types, gnu)?;
+    if let Some((first, last)) = merged.manifests {
+        let (first, last) = (&pieces[first], &pieces[last]);
+        duplicates.push(format!(
+            "duplicate non-default manifests with languages {} in {} and {} in {}",
+            first.language, sources[first.source].0, last.language, sources[last.source].0
+        ));
+    }
+    let (resource, relocations) = merged.tree?;
     bald_pe_resource_values::object::wrap(&resource, &relocations, machine, timestamp)
 }
 
