@@ -310,7 +310,7 @@ fun lengths value => do
 
 [wasm-resolution]
 uses = ["wasm-load-order"]
-roots = ["crate::link::resolve", "crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions", "crate::comdat::select_comdats", "crate::comdat::reselect_comdats", "crate::reorder::replay_definitions", "crate::reorder::first_definitions", "crate::reorder::activate", "crate::reorder::positions", "crate::reorder::permute"]
+roots = ["crate::link::resolve", "crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions", "crate::comdat::select_comdats", "crate::comdat::reselect_comdats", "crate::reorder::replay_definitions", "crate::reorder::first_definitions", "crate::reorder::activate", "crate::reorder::positions", "crate::reorder::permute", "crate::rows::record"]
 include = ["bald_wasm_object::object::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmWinnerCases"
