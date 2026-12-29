@@ -17,7 +17,9 @@ theorem Preserves.function {l : Link} {out im f i n} (h : Preserves l out im)
       ∀ p ∈ values, ∃ c format role, field? p.1.kind = some (format, role) ∧
         l.claim im f none p.1 = .ok c ∧ c.Holds out im format.bits p.2 := by
   obtain ⟨o, g, type, fixups, m, body, ho, _, hg, hx, ht, hr, hb, values, hs, hv⟩ := h.placed _ _ hn
-  exact ⟨o, g, type, fixups, m, body, values, ho, hg, hx, ht, hr, hb, hs, hv⟩
+  exact ⟨o, g, type, fixups, m, body, values, ho, hg, hx, ht, hr, hb, hs, fun p hp =>
+    have ⟨c, format, role, known, claim, fills⟩ := hv p hp
+    ⟨c, format, role, known, claim, fills.1⟩⟩
 
 /-- A claim about a symbol's own number, such as that of a direct call's
 callee, gives the number at which its definition is. -/

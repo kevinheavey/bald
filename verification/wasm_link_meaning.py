@@ -815,6 +815,26 @@ def arrays(work):
             stale[name] = data
 
 
+def offsets(work):
+    """The offset of a load counts up from an address, without dropping a carry. LLD writes one below zero as if it wrapped."""
+    source = """int x = 7;
+__attribute__((export_name("entry"))) int entry(int i) {
+  int v;
+  __asm__("local.get %1\\ni32.load x+OFFSET\\nlocal.set %0" : "=r"(v) : "r"(i));
+  return v;
+}
+"""
+    args = ["--no-entry"]
+    link(work, "offset", [*args, compile_(work, "offset", source.replace("OFFSET", "0"), "-O1")])
+    args.append(compile_(work, "below", source.replace("OFFSET", "-70000"), "-O1"))
+    output = work / "below.wasm"
+    run(LINKERS["lld"], *args, "-o", output)
+    reject("offset below zero", work, output.read_bytes(), args, "is no unsigned address")
+    result = subprocess.run([LINKERS["bald"], *args, "-o", output], text=True, capture_output=True)
+    if not result.returncode or "memory relocation overflow" not in result.stderr:
+        ERRORS.append(f"offset below zero: Bald says {result.stderr}")
+
+
 def widths(work):
     """The host sees the type of an exported memory or address, which the
     code of these programs does not depend on."""
@@ -900,7 +920,7 @@ def main():
     if sys.argv[1:2] == ["--linker"]:
         return as_linker(sys.argv[2:])
     with tempfile.TemporaryDirectory() as root:
-        parts = [freestanding, threads, resolution, relinked, stubs, damaged, calls, indices, arrays, widths, wasi, rust]
+        parts = [freestanding, threads, resolution, relinked, stubs, damaged, calls, indices, arrays, offsets, widths, wasi, rust]
         with ThreadPoolExecutor(len(parts)) as pool:
             tasks = []
             for part in parts:

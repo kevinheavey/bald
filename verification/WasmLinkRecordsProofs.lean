@@ -396,11 +396,12 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
       | _ => base = 0)
     (found : ∀ t, c.thing? = some t → (im.at t).isSome = true)
     (run : r.addressField (r.object f) (r.at_ f i) format role data fx.offset fx.addend = some v) :
-    c.Holds out im format.bits (v % 2^format.bits).toNat := by
+    c.Fills out im format role (v % 2^format.bits).toNat := by
   have names : Records.Names fields f i := ⟨fx, mine, target⟩
   obtain ⟨s, hs, kind, cases_⟩ := pointer_cases is
   rcases cases_ with ⟨x, y⟩ | rest
-  · exact stored_holds h place known claim x y
+  · refine ⟨stored_holds h place known claim x y, fun _ _ => ?_⟩
+    cases c <;> first | trivial | cases x
   unfold Records.addressField at run
   simp only [] at run
   split at run
@@ -465,7 +466,7 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
           if r.inRange format role (n+fx.addend-base) then some (n+fx.addend-base) else none) = some v →
       r.value (r.at_ f i) = some n → n = a → (r.symbol (r.at_ f i)).threadLocal = own → (r.symbol (r.at_ f i)).missing = false →
       (l.options.shared = true → role = .fromHere → own = false) →
-      v = a+fx.addend-(if l.options.shared = true ∧ own = true then im.threadBase else base : Nat) := by
+      v = a+fx.addend-(if l.options.shared = true ∧ own = true then im.threadBase else base : Nat) ∧ r.inRange format role v = true := by
     intro n a own run hn same own_ there here_
     subst same own_
     simp only [hn, Option.bind_some, there, Bool.false_eq_true, ite_false] at run
@@ -475,8 +476,12 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
     · cases run
     obtain ⟨b, hb, run⟩ := Option.bind_eq_some_iff.mp run
     split at run
-    · cases run; rw [base_ hb here_]
+    · next inside => cases run; exact ⟨by rw [base_ hb here_], inside⟩
     · cases run
+  have exact_ : format.encoding = .uleb → r.inRange format role v = true → (((v % 2^format.bits).toNat : Nat) : Int) = v := by
+    intro unsigned inside
+    have : 0 ≤ v ∧ v < 2^format.bits ∧ v ≤ r.limit := by simpa [Records.inRange, unsigned] using inside
+    rw [low, Int.emod_eq_of_lt this.1 this.2.1]
   rcases rest with ⟨t, offset, ha, no, m, own, rfl⟩ | ⟨a, ha, _, m, rfl⟩ | ⟨_, ha, _⟩ | ⟨ha, null⟩
   · rw [still _ ha nofun (fun x => .inl (m x)) (fun _ _ e => by cases e; exact no)] at run
     simp only [Bool.false_eq_true, ite_false] at run
@@ -484,8 +489,9 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
     obtain ⟨at_, thread, there⟩ := h.addresses f i near t offset n s names hs kind ha no hn
     obtain ⟨p, hp⟩ := Option.isSome_iff_exists.mp (found _ rfl)
     have value := number run hn (at_ p hp) thread there (fun x => (own x).2)
-    refine thing_holds _ hp ?_
-    rw [value]; omega
+    have same : v = p+(offset+fx.addend-(if l.options.shared = true ∧ l.threadLocal t = true then im.threadBase else base : Nat)) := by
+      rw [value.1]; omega
+    exact ⟨thing_holds _ hp same, fun unsigned _ => ⟨p, hp, by rw [exact_ unsigned value.2]; exact same⟩⟩
   · have movable : l.options.movable = false ∨ here = none := by
       cases x : l.options.movable with
       | false => exact .inl rfl
@@ -495,8 +501,12 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
     obtain ⟨n, hn, _⟩ := Option.bind_eq_some_iff.mp run
     obtain ⟨same, thread, there⟩ := h.numbers f i near a n names ha hn
     have value := number run hn same thread there (fun _ _ => rfl)
-    show ((_ : Nat) : Int) = _
-    rw [low, value]; simp
+    have same : v = a+fx.addend-base := by rw [value.1]; simp
+    refine ⟨?_, fun unsigned _ => ?_⟩
+    · show ((_ : Nat) : Int) = _
+      rw [low, same]
+    · show ((_ : Nat) : Int) = _
+      rw [exact_ unsigned value.2, same]
   · exact (data_address hs kind ha).elim
   · have zero : v = 0 ∧ (l.options.movable = true → here ≠ none) := by
       split at run
@@ -529,10 +539,16 @@ private theorem address_holds (h : r.Fits l out im fields) {f i fx data here c f
         cases x : l.options.movable with
         | false => rfl
         | true => exact absurd (m x) (there x)
-      show ((_ : Nat) : Int) = _
-      rw [low, zero, this]; rfl
-    · show ((_ : Nat) : Int) = _
-      rw [low, zero, b.resolve_right nofun]; rfl
+      refine ⟨?_, fun _ _ => ?_⟩
+      · show ((_ : Nat) : Int) = _
+        rw [low, zero, this]; rfl
+      · show ((_ : Nat) : Int) = _
+        rw [low, zero, this]; simp
+    · refine ⟨?_, fun _ _ => ?_⟩
+      · show ((_ : Nat) : Int) = _
+        rw [low, zero, b.resolve_right nofun]; rfl
+      · show ((_ : Nat) : Int) = _
+        rw [low, zero, b.resolve_right nofun]; simp
 
 /-- The relocation record has an addend only for addresses. -/
 def Plain (fx : Fixup) : Prop := ∀ format role, field? fx.kind = some (format, role) → role = .slot ∨ role = .slotFromBase → fx.addend = 0
@@ -541,7 +557,7 @@ def Plain (fx : Fixup) : Prop := ∀ format role, field? fx.kind = some (format,
 theorem Records.Fits.field_holds (h : r.Fits l out im fields) {f fx data here c format role} {v : Int}
     (place : FieldIn l im f fx data here) (known : field? fx.kind = some (format, role)) (mine : fields f fx)
     (claim : l.claim im f here fx = .ok c) (plain : Plain fx) (found : ∀ t, c.thing? = some t → (im.at t).isSome = true)
-    (run : r.field (r.object f) data fx = some v) : c.Holds out im format.bits (v % 2^format.bits).toNat := by
+    (run : r.field (r.object f) data fx = some v) : c.Fills out im format role (v % 2^format.bits).toNat := by
   have whole := claim
   have index : role ∈ [.func, .global, .table, .tag, .type] → format.bits = 32 := index_bits known
   have nat : ∀ {o : Option Nat}, o.map Int.ofNat = some v → ∃ n : Nat, o = some n ∧ v = n := by
@@ -566,8 +582,7 @@ theorem Records.Fits.field_holds (h : r.Fits l out im fields) {f fx data here c 
       cases claim
       obtain ⟨m, hm, rfl⟩ := nat run
       obtain ⟨small, same⟩ := h.types f fx n m o mine target hm (must_ok ho) (by simp [must_ok ht])
-      rw [index (by simp), nat_low small]
-      exact same.trans (must_ok ht)
+      exact ⟨by rw [index (by simp), nat_low small]; exact same.trans (must_ok ht), fun _ is => nomatch is⟩
     · cases run
   | symbol i =>
     simp only [target] at run claim
@@ -581,10 +596,9 @@ theorem Records.Fits.field_holds (h : r.Fits l out im fields) {f fx data here c 
       obtain ⟨n, rfl, small, means⟩ := both
       split at claim
       · cases claim
-        exact thing_holds _ means (by simp)
+        exact ⟨thing_holds _ means (by simp), fun _ is => nomatch is⟩
       · cases claim
-        rw [index (by simp), nat_low small]
-        exact means
+        exact ⟨by rw [index (by simp), nat_low small]; exact means, fun _ is => nomatch is⟩
       · cases claim
     | global =>
       obtain ⟨n, hn, rfl⟩ := nat run
@@ -593,8 +607,7 @@ theorem Records.Fits.field_holds (h : r.Fits l out im fields) {f fx data here c 
         simp only [field?, must, bind, Except.bind]
         exact claim
       obtain ⟨small, holds⟩ := h.globals f i c n ⟨fx, _, mine, target, known⟩ hn same
-      rw [index (by simp), nat_low small]
-      exact holds
+      exact ⟨by rw [index (by simp), nat_low small]; exact holds, fun _ is => nomatch is⟩
     | table =>
       obtain ⟨n, hn, rfl⟩ := nat run
       unfold Link.claim.named at claim
@@ -603,7 +616,7 @@ theorem Records.Fits.field_holds (h : r.Fits l out im fields) {f fx data here c 
       obtain ⟨x, hx, claim⟩ := bind_ok.mp claim
       split at claim
       · cases claim
-        exact thing_holds _ ((h.tables f i _ _ s ⟨fx, _, mine, target, known⟩ (must_ok hs) (by simpa using require_ok.mp kind) hx).symm.trans hn) (by simp)
+        exact ⟨thing_holds _ ((h.tables f i _ _ s ⟨fx, _, mine, target, known⟩ (must_ok hs) (by simpa using require_ok.mp kind) hx).symm.trans hn) (by simp), fun _ is => nomatch is⟩
       · cases claim
     | tag =>
       obtain ⟨t, ht, claim⟩ := bind_ok.mp claim
@@ -613,9 +626,9 @@ theorem Records.Fits.field_holds (h : r.Fits l out im fields) {f fx data here c 
       · cases run
       next dynamic =>
         obtain ⟨n, hn, rfl⟩ := nat run
-        exact thing_holds _ (h.tags f i t n ⟨fx, _, mine, target, known⟩ ht (by simpa using dynamic) hn) (by simp)
-    | slot => exact slot_holds h false ⟨fx, mine, target⟩ ⟨fx, _, mine, target, known⟩ place known whole claim (plain _ _ known (.inl rfl)) found run
-    | slotFromBase => exact slot_holds h true ⟨fx, mine, target⟩ ⟨fx, _, mine, target, known⟩ place known whole claim (plain _ _ known (.inr rfl)) found run
+        exact ⟨thing_holds _ (h.tags f i t n ⟨fx, _, mine, target, known⟩ ht (by simpa using dynamic) hn) (by simp), fun _ is => nomatch is⟩
+    | slot => exact ⟨slot_holds h false ⟨fx, mine, target⟩ ⟨fx, _, mine, target, known⟩ place known whole claim (plain _ _ known (.inl rfl)) found run, fun _ is => nomatch is⟩
+    | slotFromBase => exact ⟨slot_holds h true ⟨fx, mine, target⟩ ⟨fx, _, mine, target, known⟩ place known whole claim (plain _ _ known (.inr rfl)) found run, fun _ is => nomatch is⟩
     | address => exact address_holds h mine target place known whole claim (by simp) nofun rfl found run
     | fromBase => exact address_holds h mine target place known whole claim (by simp) nofun rfl found run
     | fromThread => exact address_holds h mine target place known whole claim (by simp) nofun rfl found run

@@ -149,11 +149,27 @@ theorem Claim.check_sound {out im bits value} {c : Claim} (h : c.check out (prep
     obtain ⟨i, hi, h⟩ := bind_ok.mp h
     exact .inr ⟨i, require_iff h1, must_ok hi, checkTrap_sound h⟩
 
+def Claim.checkExact (im : Image) (value : Nat) : Claim → Result Unit
+  | .thing t offset => do
+    let n ← must (im.at t) s!"{repr t} has no number"
+    require ((value : Int) = n+offset) s!"holds {value}, as {n}+{offset} is no unsigned address"
+  | .number n => require ((value : Int) = n) s!"holds {value}, as {n} is no unsigned address"
+  | _ => .ok ()
+
+theorem Claim.checkExact_sound {im value} {c : Claim} (h : c.checkExact im value = .ok ()) : c.Exact im value := by
+  cases c with
+  | thing t offset =>
+    obtain ⟨n, hn, h⟩ := bind_ok.mp h
+    exact ⟨n, must_ok hn, require_iff h⟩
+  | number n => exact require_iff h
+  | _ => trivial
+
 def Link.checkField (l : Link) (out : Module) (s : Preparation) (im : Image) (f : Nat) (here : Option Nat) (p : Fixup × Nat) : Result Unit :=
   label s!"field at {p.1.offset}" do
-    let (format, _) ← must (field? p.1.kind) "unknown relocation"
+    let (format, role) ← must (field? p.1.kind) "unknown relocation"
     let c ← l.claim im f here p.1
     c.check out s im format.bits p.2
+    if format.encoding = .uleb ∧ role = .address then c.checkExact im p.2 else .ok ()
 
 def Link.checkContents (l : Link) (out : Module) (s : Preparation) (im : Image) (code : Bool) (f here : Nat)
     (input : Bytes) (fixups : List Fixup) (output : Bytes) : Result Unit := do
@@ -172,7 +188,10 @@ theorem Link.checkContents_sound {l : Link} {out im code f here input fixups out
   refine ⟨values, same_sound hv, fun p hp => ?_⟩
   obtain ⟨⟨format, role⟩, hf, h⟩ := bind_ok.mp (label_ok (checkAll_sound h p hp))
   obtain ⟨c, hc, h⟩ := bind_ok.mp h
-  exact ⟨c, format, role, must_ok hf, hc, Claim.check_sound h⟩
+  obtain ⟨⟨⟩, held, h⟩ := bind_ok.mp h
+  refine ⟨c, format, role, must_ok hf, hc, Claim.check_sound held, fun unsigned address => ?_⟩
+  rw [ite_eq_left ⟨unsigned, address⟩] at h
+  exact Claim.checkExact_sound h
 
 /-! ## Placed things -/
 

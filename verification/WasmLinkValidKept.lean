@@ -797,7 +797,11 @@ theorem kept_valid {l : Link} {im : Image} {out : Module} {f k : Nat} {o : Objec
     (valid : g.Valid ((linked o.module).context c)) (rel : related o g.body fixups = true) (ht : typeAt o.module g.type = some type)
     (hh : defined? out isFunc out.functions k = some h) (at_ : functionAt out k = some (type, body))
     (contents : l.Contents out im true f 0 g.body.toList fixups body) : h.Valid (out.context d) := by
-  obtain ⟨vals, same, claims⟩ := contents
+  obtain ⟨vals, same, filled⟩ := contents
+  have claims : ∀ p ∈ vals, ∃ c format role, field? p.1.kind = some (format, role) ∧ l.claim im f none p.1 = .ok c ∧
+      c.Holds out im format.bits p.2 := fun p m =>
+    have ⟨c, format, role, known, claim, fills⟩ := filled p m
+    ⟨c, format, role, known, claim, fills.1⟩
   obtain ⟨_, flat, h', hh', th, rfl⟩ := functionAt_type (c := d) at_
   cases hh.symm.trans hh'
   obtain ⟨t, locals, code, tt, dec, within, typed⟩ := valid
