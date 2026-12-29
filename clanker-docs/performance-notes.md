@@ -4,6 +4,33 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Checking for duplicate GNU hash keys in one pass (2026-12-29)
+
+[Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
+tracks unresolved names so it can stop loading libraries as soon
+as it satisfies the required names. In Bald, a different question
+also admits an early answer. Can we rule out duplicate keys without
+building a list for each GNU hash bucket?
+
+Read the chain words in order, preserving a bit per six-bit hash
+prefix until the end of each run. The existing bucket walk only
+compares symbols with the same hash, so each pair it would compare
+must first repeat a prefix within a run.
+On a repeated bit, check up to 16 previous words for the same hash
+and key. If a pair looks possible or the search needs more words,
+use the existing bucket walk. Only the bucket starts can tell which
+chains the library uses. Keep the existing rules for weak definitions
+and symbol versions.
+
+On x86-64 Linux, CPUs 0–5, gdalinfo linked 1.3% faster in LLD mode
+over 192 pairs with prebuilt inputs, fresh outputs, empty caches
+and 12 copies of each build. Git, curl and libqpdf changed by less
+than 0.5%. A second test used the full release build with the import
+check enabled in both builds. Over 216 pairs per case, a JSON example
+linked 2.3% faster in GNU mode and 2.9% faster in LLD mode. A Qt
+example improved by 1.2% and 2.1%, respectively.
+Changes are geometric means of paired elapsed-time ratios.
+
 ## Confirming late GNU exports in the retained libraries (2026-12-28)
 
 [Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
