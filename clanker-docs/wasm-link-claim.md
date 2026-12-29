@@ -270,6 +270,12 @@ for names of exports. `begin_exact` in [WasmReachBegin](../verification/aeneas/W
 With these as checks at run time, the tests of `wasm_links` passed on 2026-12-29 (3,344 walks, 138 with `--wrap`). `Owns.free` failed only in tests with files that disagree on the type of
 a function. The claim isn't about those links.
 
+The names in `--entry`, `--export` and `--export-if-defined` come before that, in `gc_roots::prepare`. [`export_names`](../crates/bald-wasm-gc-roots/src/names.rs) queues
+exactly the definitions that they lead to (`names_exact` in [WasmNames](../verification/aeneas/WasmNames.lean)). With `begin_exact`, these are marked (`asked_exact`).
+
+If a link has `__start_` or `__stop_` symbols of sections without a live segment, `walk` makes them undefined and calls itself. The last call is the one
+that returns, and the theorems are about any call. The queue that it starts with loses only such symbols.
+
 **In parallel.** Links with 16,384 symbols and several threads take another walk. Its workers are the functions of [`worker`](../crates/bald-wasm-reachability/src/worker.rs),
 which see the shared marks through a trait. `Contract` in [WasmShareWorker](../verification/aeneas/WasmShareWorker.lean) is what they rely on: marks stay, and one
 call is the first to make each. Marks of other workers can appear between any two steps.
@@ -283,7 +289,10 @@ drops the marks if one failed. From Rust's atomics, it takes the contract. [Aene
 
 The walk doesn't check that a reference has a meaning. Bald reports undefined names after it, so `Closed.means` is for that step.
 
-**Not proved yet:** that `gc_roots::prepare` queues what `--entry` and `--export` name, and the second walk without the bounds of sections that have no live segment.
+A required name that no symbol has can be the linker's own. Otherwise it is the `export_name` of a function, and that function has to be marked (`Marks.exports_other`,
+`Walked.Roots.renamed`). `walk` queues it in a loop that is not translated.
+
+**Not proved yet:** that loop.
 
 ### The order of the files
 

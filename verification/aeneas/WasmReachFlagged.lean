@@ -84,6 +84,19 @@ theorem flagged_exact {m : Marks} {l : Link} {object : Nat → Nat} {made} {acti
     unfold Undefined
     rw [like]; exact own
 
+omit [Calls σ] in
+/-- **Each definition that an option names is marked** (`Walked.Roots.asked`). `names_exact` in `WasmNames` gives its place in the queue `q0`, and `begin_exact`
+that all of the queue is marked. Selection owes that the queued symbol leads to what was chosen for the name. -/
+theorem asked_exact {m : Marks} {l : Link} {object : Nat → Nat} {made}
+    {objs : List Object} {q0 : List Ref} (queued : ∀ r ∈ q0, held m.symbols (res r))
+    (leads : ∀ text r, text ∈ l.options.entry.toList ++ l.options.exports ++ l.options.exportsIfDefined → l.chosen[text]? = some r →
+      ∃ q ∈ q0, (row (res q)).1 = object r.1 ∧ (selected objs res object made).symbol (row (res q)) = (selected objs res object made).symbol (object r.1, r.2)) :
+    ∀ text r, text ∈ l.options.entry.toList ++ l.options.exports ++ l.options.exportsIfDefined → l.chosen[text]? = some r →
+      (marksOf m).reaches (selected objs res object made) (object r.1, r.2) := by
+  intro text r asks chosen
+  obtain ⟨q, mem, file, same⟩ := leads text r asks chosen
+  exact ⟨_, ⟨_, rfl, queued q mem⟩, file, same⟩
+
 /-- **A file with anything marked has its roots, and its constructors run.** The premise `files` is a part of `begin_exact`. -/
 theorem runs_exact {m : Marks} {l : Link} {object : Nat → Nat} {made} {active : Slice Bool} {gc : Bool} {promoted : List Bool} {live : List Nat}
     {t : WasmLink.Meaning.Thing} {f : Nat} (has : ((marksOf m).marks (selected objects.val res object made) l live).has t) (file : t.file? = some f)
@@ -118,5 +131,6 @@ theorem runs_exact {m : Marks} {l : Link} {object : Nat → Nat} {made} {active 
   · exact (h.elim none_ quiet).elim
 
 #print axioms flagged_exact
+#print axioms asked_exact
 #print axioms runs_exact
 end WasmReach

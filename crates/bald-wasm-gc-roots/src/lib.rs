@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod names;
 use anyhow::{Result, bail, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::binary::{blob, name, section, uint};
@@ -7,12 +8,14 @@ use hashbrown::{HashMap, HashSet};
 use std::collections::{BTreeMap, BTreeSet};
 
 use bald_wasm_binary::Ref;
+use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_gc_types::{LiveInputs, Prepared, SelectionState};
 use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use bald_wasm_resolution::link::{kind_mismatch, resolve, type_mismatch};
 use bald_wasm_select::select::{add_export, add_function_export};
 use bald_wasm_signature_stubs::{function_signature_is, recover_signature_mismatches};
 use bald_wasm_types::table_type::INDIRECT;
+use names::Naming;
 
 /// Report the stub-library dependencies nothing defines, in the libraries'
 /// order, each with its library and a symbol this link uses that needs it.
@@ -58,6 +61,161 @@ pub fn missing_exports(
     errors.extend(later.iter().flat_map(|e| format!("{e:#}").split("\n\n").map(str::to_owned).collect::<Vec<_>>()));
     let shown = bald_wasm_output_kind::limit_errors(errors.into_iter(), opts.diagnostics.error_limit);
     bald_error::resolution(shown.collect::<Vec<_>>().join("\n\n"))
+}
+
+/// The exports that options ask for.
+struct Exporting<'x, 'a> {
+    opts: &'x bald_wasm_options::Options,
+    defs: &'x Definitions<'a>,
+    objects: &'x [Object<'a>],
+    active: &'x [bool],
+    libraries: &'x [bald_wasm_dso::dso::Library],
+    suppressed_exports: &'x HashSet<String>,
+    diagnostics: &'x bald_args_diagnostics::Diagnostics,
+    runtime: [RuntimeExport; 4],
+    /// For `--export-if-defined`, which may find nothing.
+    optional: bool,
+    entry_exported: bool,
+    found: Found,
+    /// Built at the first missing export: the requested exports, and whether
+    /// each undefined name has only weak references to a function.
+    missing: Option<(HashSet<&'x str>, HashMap<&'x str, bool>)>,
+}
+
+struct Found {
+    runtime_exports: BTreeSet<RuntimeExport>,
+    exports: BTreeMap<String, Ref>,
+    want_ctors: bool,
+    missing_stubs: BTreeSet<String>,
+    errors: Vec<String>,
+}
+
+impl Exporting<'_, '_> {
+    /// Undefined runtime entry points are synthesized instead of exported.
+    fn synthesized(&mut self, name: &str) -> bool {
+        let opts = self.opts;
+        if self.defs.contains_key(name) {
+            return false;
+        }
+        if name == "__wasm_call_ctors" {
+            self.found.want_ctors = true;
+            return true;
+        }
+        let export = if opts.multithreaded()
+            && let Some(export) = self.runtime.iter().find(|e| e.name() == name)
+        {
+            *export
+        } else if name == "__tls_base" && !opts.relocatable() && !opts.cooperative_threading() {
+            RuntimeExport::Global(SyntheticGlobal::TlsBase)
+        } else if !opts.pic() {
+            match name {
+                INDIRECT if !opts.table.imported() => RuntimeExport::IndirectTable,
+                "__memory_base" => RuntimeExport::Global(SyntheticGlobal::MemoryBase),
+                "__table_base" => RuntimeExport::Global(SyntheticGlobal::TableBase),
+                n if n == opts.stack_pointer_name() => RuntimeExport::Global(opts.stack_pointer()),
+                _ => return false,
+            }
+        } else {
+            return false;
+        };
+        self.found.runtime_exports.insert(export);
+        true
+    }
+
+    /// A --wrap'ed name looks up its wrapper, which wasm-ld does not find
+    /// when no input defines it.
+    fn defined(&self, (object, symbol): Ref) -> bool {
+        !self.objects[object].symbols[symbol].undefined()
+    }
+
+    /// A shared library's export is a definition to wasm-ld: --export and
+    /// --entry find it, and export nothing, the name staying an import.
+    fn shared(&self, name: &str) -> bool {
+        self.libraries.iter().any(|lib| lib.exports.contains_key(name))
+    }
+
+    fn is_entry(&self, name: &str) -> bool {
+        self.opts.module.entry.as_deref() == Some(name)
+    }
+}
+
+impl Naming for Exporting<'_, '_> {
+    fn settled(&mut self, name: &str) -> bool {
+        let requested = |name: &str| self.opts.exports.iter().any(|export| export == name);
+        if self.optional {
+            return self.suppressed_exports.contains(name) || self.synthesized(name);
+        }
+        if name == "__wasm_call_dtors" && !requested(name) && !self.is_entry(name) {
+            return true;
+        }
+        self.synthesized(name)
+            || self.entry_exported && self.is_entry(name) && self.opts.wrap.contains(name) && !requested(name)
+    }
+
+    fn definition(&self, name: &str) -> Option<(Ref, String)> {
+        let (key, export) = bald_wasm_wrap::wrap::exported(self.opts, name);
+        let r = self.defs.get(key.as_str()).copied().filter(|&r| self.defined(r))?;
+        Some((r, export))
+    }
+
+    fn export(&mut self, r: Ref, export: String) -> Result<()> {
+        // Export naming belongs to the resolved body, even when its original
+        // symbol lost and an explicitly requested alias still defines that body.
+        let object = &self.objects[r.0];
+        let symbol = &object.symbols[r.1];
+        if symbol.kind == 0
+            && let Some(body_name) = object.export_name(symbol.index)
+        {
+            add_function_export(&mut self.found.exports, self.objects, body_name.to_owned(), r)
+        } else if self.optional {
+            add_export(&mut self.found.exports, export, r)
+        } else {
+            self.found.exports.insert(export, r);
+            Ok(())
+        }
+    }
+
+    fn missing(&mut self, name: &str) -> Result<()> {
+        let opts = self.opts;
+        if self.optional || self.shared(name) {
+            return Ok(());
+        }
+        let (requested, weak_functions) = self.missing.get_or_insert_with(|| {
+            let mut weak_functions = HashMap::new();
+            for (o, _) in self.objects.iter().zip(self.active).filter(|(_, active)| **active) {
+                for s in o.symbols.iter().filter(|s| s.undefined()) {
+                    *weak_functions.entry(s.name).or_insert(true) &= s.kind == 0 && s.weak();
+                }
+            }
+            (opts.exports.iter().map(String::as_str).collect(), weak_functions)
+        });
+        let entry = opts.module.entry.as_deref() == Some(name);
+        // The other roots are stub-library dependencies, which wasm-ld
+        // requires whatever the unresolved-symbol policy.
+        if !(entry || requested.contains(name)) {
+            self.found.missing_stubs.insert(name.to_owned());
+            return Ok(());
+        }
+        let entry = entry && !self.entry_exported;
+        // wasm-ld 18 defines a weak undefined function in a final non-PIC
+        // link as a hidden stub, which --export finds but cannot export.
+        if !entry
+            && !opts.pic()
+            && !opts.relocatable()
+            && weak_functions.get(name) == Some(&true)
+            // Weak only as a call to a lazy function --wrap left unwrapped.
+            && !name.strip_prefix("__real_").is_some_and(|w| opts.wrap.contains(w) && !self.defs.contains_key(w))
+        {
+            return Ok(());
+        }
+        // wasm-ld 18 holds a missing --export (not the entry) to the
+        // unresolved-symbol policy: ignored, imported or warned about.
+        if entry {
+            bail!("entry symbol not defined (pass --no-entry to suppress): {name}");
+        }
+        bald_wasm_select::select::missing_export(opts, self.diagnostics, name, &mut self.found.errors);
+        Ok(())
+    }
 }
 
 /// The roots, the output's features, and an error for each missing `--export`, which the caller reports with those
@@ -320,170 +478,72 @@ pub fn prepare<'ctx, 'a>(
         RuntimeExport::Global(SyntheticGlobal::TlsAlign),
     ];
     let runtime_names = runtime.map(RuntimeExport::name);
-    let mut runtime_exports = BTreeSet::new();
-    let mut exports: BTreeMap<String, Ref> = BTreeMap::new();
-    // --export-all exports __wasm_call_ctors, which wasm-ld always defines.
-    let mut want_ctors = opts.pic() || opts.export_all || ctors_used;
-    // Undefined runtime entry points are synthesized instead of exported.
-    let mut synthesized = |name: &str| {
-        if defs.contains_key(name) {
-            false
-        } else if name == "__wasm_call_ctors" {
-            want_ctors = true;
-            true
-        } else {
-            let export = if opts.multithreaded()
-                && let Some(export) = runtime.iter().find(|e| e.name() == name)
-            {
-                *export
-            } else if name == "__tls_base" && !opts.relocatable() && !opts.cooperative_threading() {
-                RuntimeExport::Global(SyntheticGlobal::TlsBase)
-            } else if !opts.pic() {
-                match name {
-                    INDIRECT if !opts.table.imported() => RuntimeExport::IndirectTable,
-                    "__memory_base" => RuntimeExport::Global(SyntheticGlobal::MemoryBase),
-                    "__table_base" => RuntimeExport::Global(SyntheticGlobal::TableBase),
-                    n if n == opts.stack_pointer_name() => RuntimeExport::Global(opts.stack_pointer()),
-                    _ => return false,
-                }
-            } else {
-                return false;
-            };
-            runtime_exports.insert(export);
-            true
-        }
-    };
-    // Export naming belongs to the resolved body, even when its original
-    // symbol lost and an explicitly requested alias still defines that body.
-    let renamed = |(object, symbol): Ref| {
-        let s = &objects[object].symbols[symbol];
-        (s.kind == 0).then(|| objects[object].export_name(s.index)).flatten()
-    };
-    // The entry's definition before any --wrap.
-    let entry_name = |name: &str| {
-        if opts.wrap.contains(name) && defs.contains_key(format!("__real_{name}").as_str()) {
-            format!("__real_{name}")
-        } else {
-            name.to_owned()
-        }
-    };
-    // A --wrap'ed name looks up its wrapper, which wasm-ld does not find
-    // when no input defines it.
-    let defined = |(object, symbol): Ref| !objects[object].symbols[symbol].undefined();
-    // A shared library's export is a definition to wasm-ld: --export and
-    // --entry find it, and export nothing, the name staying an import.
-    let shared = |name: &str| libraries.iter().any(|lib| lib.exports.contains_key(name));
-    // wasm-ld stops at a missing entry before it checks the exports.
-    if let Some(entry) = opts.module.entry.as_deref().filter(|entry| roots.iter().any(|n| n == entry)) {
-        ensure!(
-            ((entry == "__wasm_call_ctors"
-                || entry == opts.stack_pointer_name()
-                || (opts.multithreaded() && runtime_names.contains(&entry)))
-                && synthesized(entry))
-                || defs.get(&entry_name(entry)).is_some_and(|&r| r.0 != synthetic_object && defined(r))
-                || shared(entry),
-            "entry symbol not defined (pass --no-entry to suppress): {entry}"
-        );
-    }
-    // wasm-ld exports the entry it found before wrapping: the wrapped
-    // definition under its own name. It keeps the wrapper, which the name
-    // now finds, too, and an --export of the name exports the wrapper.
-    let mut wrapped_entry = None;
-    let mut entry_exported = false;
-    if let Some(entry) = opts.module.entry.as_deref().filter(|entry| opts.wrap.contains(entry))
-        && roots.iter().any(|n| n == entry)
-        && let Some(&r) = defs.get(entry_name(entry).as_str())
-    {
-        exports.insert(entry.to_owned(), r);
-        entry_exported = true;
-        let (key, _) = bald_wasm_wrap::wrap::exported(opts, entry);
-        wrapped_entry = defs.get(key.as_str()).copied().filter(|&r| defined(r));
-    }
-    let mut export_errors = Vec::new();
-    // Built at the first missing export: the requested exports, and whether
-    // each undefined name has only weak references to a function.
-    let mut missing: Option<(HashSet<&str>, HashMap<&str, bool>)> = None;
-    let mut missing_stubs = BTreeSet::new();
-    for name in roots {
-        if name == "__wasm_call_dtors"
-            && !opts.exports.contains(&name)
-            && opts.module.entry.as_deref() != Some(name.as_str())
-        {
-            continue;
-        }
-        if synthesized(&name)
-            || entry_exported
-                && opts.module.entry.as_deref() == Some(name.as_str())
-                && opts.wrap.contains(&name)
-                && !opts.exports.contains(&name)
-        {
-            continue;
-        }
-        let (key, export) = bald_wasm_wrap::wrap::exported(opts, &name);
-        let Some(&r) = defs.get(key.as_str()).filter(|&&r| defined(r)) else {
-            if shared(&name) {
-                continue;
-            }
-            let (requested, weak_functions) = missing.get_or_insert_with(|| {
-                let mut weak_functions = HashMap::new();
-                for (o, _) in objects.iter().zip(&active).filter(|(_, active)| **active) {
-                    for s in o.symbols.iter().filter(|s| s.undefined()) {
-                        *weak_functions.entry(s.name).or_insert(true) &= s.kind == 0 && s.weak();
-                    }
-                }
-                (opts.exports.iter().map(String::as_str).collect(), weak_functions)
-            });
-            // The other roots are stub-library dependencies, which wasm-ld
-            // requires whatever the unresolved-symbol policy.
-            if !(opts.module.entry.as_deref() == Some(name.as_str()) || requested.contains(name.as_str())) {
-                missing_stubs.insert(name);
-                continue;
-            }
-            let entry = opts.module.entry.as_deref() == Some(name.as_str()) && !entry_exported;
-            // wasm-ld 18 defines a weak undefined function in a final non-PIC
-            // link as a hidden stub, which --export finds but cannot export.
-            if !entry
-                && !opts.pic()
-                && !opts.relocatable()
-                && weak_functions.get(name.as_str()) == Some(&true)
-                // Weak only as a call to a lazy function --wrap left unwrapped.
-                && !name.strip_prefix("__real_").is_some_and(|w| opts.wrap.contains(w) && !defs.contains_key(w))
-            {
-                continue;
-            }
-            // wasm-ld 18 holds a missing --export (not the entry) to the
-            // unresolved-symbol policy: ignored, imported or warned about.
-            if entry {
-                bail!("entry symbol not defined (pass --no-entry to suppress): {name}");
-            }
-            bald_wasm_select::select::missing_export(opts, diagnostics, &name, &mut export_errors);
-            continue;
+    let mut queue: Vec<Ref> = Vec::new();
+    let (found, features) = {
+        let mut naming = Exporting {
+            opts,
+            defs: &defs,
+            objects: &objects,
+            active: &active,
+            libraries: &libraries,
+            suppressed_exports: &suppressed_exports,
+            diagnostics,
+            runtime,
+            optional: false,
+            entry_exported: false,
+            missing: None,
+            found: Found {
+                runtime_exports: BTreeSet::new(),
+                exports: BTreeMap::new(),
+                // --export-all exports __wasm_call_ctors, which wasm-ld always defines.
+                want_ctors: opts.pic() || opts.export_all || ctors_used,
+                missing_stubs: BTreeSet::new(),
+                errors: Vec::new(),
+            },
         };
-        if let Some(body_name) = renamed(r) {
-            add_function_export(&mut exports, &objects, body_name.to_owned(), r)?;
-        } else {
-            exports.insert(export, r);
-        }
-    }
-    let inputs = &objects[..synthetic_object];
-    let features = bald_wasm_features::features::collect(opts, inputs, &active).or_else(|_| {
-        bald_wasm_features::features::collect_after(opts, inputs, &active, std::mem::take(&mut export_errors))
-    })?;
-    for name in opts.export_if_defined.iter().filter(|name| !suppressed_exports.contains(*name)) {
-        if synthesized(name) {
-            continue;
-        }
-        let (key, export) = bald_wasm_wrap::wrap::exported(opts, name);
-        if let Some(&r) = defs.get(key.as_str())
-            && defined(r)
-        {
-            if let Some(body_name) = renamed(r) {
-                add_function_export(&mut exports, &objects, body_name.to_owned(), r)?;
+        // The entry's definition before any --wrap.
+        let entry_name = |name: &str| {
+            if opts.wrap.contains(name) && defs.contains_key(format!("__real_{name}").as_str()) {
+                format!("__real_{name}")
             } else {
-                add_export(&mut exports, export, r)?;
+                name.to_owned()
             }
+        };
+        // wasm-ld stops at a missing entry before it checks the exports.
+        if let Some(entry) = opts.module.entry.as_deref().filter(|entry| roots.iter().any(|n| n == entry)) {
+            ensure!(
+                ((entry == "__wasm_call_ctors"
+                    || entry == opts.stack_pointer_name()
+                    || (opts.multithreaded() && runtime_names.contains(&entry)))
+                    && naming.synthesized(entry))
+                    || defs.get(&entry_name(entry)).is_some_and(|&r| r.0 != synthetic_object && naming.defined(r))
+                    || naming.shared(entry),
+                "entry symbol not defined (pass --no-entry to suppress): {entry}"
+            );
         }
-    }
+        // wasm-ld exports the entry it found before wrapping: the wrapped
+        // definition under its own name. It keeps the wrapper, which the name
+        // now finds, too, and an --export of the name exports the wrapper.
+        if let Some(entry) = opts.module.entry.as_deref().filter(|entry| opts.wrap.contains(entry))
+            && roots.iter().any(|n| n == entry)
+            && let Some(&r) = defs.get(entry_name(entry).as_str())
+        {
+            naming.found.exports.insert(entry.to_owned(), r);
+            naming.entry_exported = true;
+            queue.push(r);
+            let (key, _) = bald_wasm_wrap::wrap::exported(opts, entry);
+            queue.extend(defs.get(key.as_str()).copied().filter(|&r| naming.defined(r)));
+        }
+        names::export_names(&mut naming, &roots, &mut queue)?;
+        let inputs = &objects[..synthetic_object];
+        let features = bald_wasm_features::features::collect(opts, inputs, &active).or_else(|_| {
+            bald_wasm_features::features::collect_after(opts, inputs, &active, std::mem::take(&mut naming.found.errors))
+        })?;
+        naming.optional = true;
+        names::export_names(&mut naming, &opts.export_if_defined, &mut queue)?;
+        (naming.found, features)
+    };
+    let Found { mut runtime_exports, exports, want_ctors, missing_stubs, errors: mut export_errors } = found;
     if !missing_stubs.is_empty() {
         export_errors.extend(missing_dependencies(missing_stubs, stub_requirements, &objects));
         let errors = export_errors;
@@ -537,7 +597,6 @@ pub fn prepare<'ctx, 'a>(
         }
     }
     let heap_referenced = heap_referenced && linker_names.contains("__heap_base");
-    let mut queue: Vec<Ref> = exports.values().copied().chain(wrapped_entry).collect();
     let dtors = opts.command_dtors(ctors_used).then(|| defs.get("__wasm_call_dtors").copied()).flatten();
     if let Some(r) = dtors {
         ensure!(function_signature_is(&objects, r, &[])?, "destructor dispatcher must have type () -> ()");
@@ -547,7 +606,9 @@ pub fn prepare<'ctx, 'a>(
     // functions its startup code calls to set and find the TLS block.
     if opts.cooperative_threading() && !opts.relocatable() {
         for name in ["__wasm_set_tls_base", "__wasm_get_tls_base"] {
-            queue.extend(defs.get(name).copied().filter(|&r| defined(r)));
+            queue.extend(
+                defs.get(name).copied().filter(|&(object, symbol)| !objects[object].symbols[symbol].undefined()),
+            );
         }
     }
     timer.phase("wasm-roots");
