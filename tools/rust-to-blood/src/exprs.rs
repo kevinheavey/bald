@@ -157,6 +157,8 @@ pub struct Cx<'a, 'tcx> {
     pub beside: HashMap<String, Option<crate::fields::Places>>,
     /// The same for the structs that the expression at hand was made from.
     pub sources: Vec<Option<crate::fields::Places>>,
+    /// The ends of locks that have moved, which their old places don't need.
+    pub scope: Option<crate::scopes::Scope<'tcx>>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -516,6 +518,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             outlives: false,
             beside: HashMap::new(),
             sources: Vec::new(),
+            scope: None,
         }
     }
 
@@ -674,6 +677,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             outlives: self.outlives,
             beside: self.beside.clone(),
             sources: self.sources.clone(),
+            scope: self.scope.clone(),
         })
     }
 
@@ -814,6 +818,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn discard(&mut self, e: ExprId) -> R<()> {
+        if self.loose_thread(e)? {
+            return Ok(());
+        }
         if self.begins_exit(e) {
             return self.in_exit(e, |cx| cx.discard(e));
         }
@@ -1164,6 +1171,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if i + 1 == block.stmts.len() && block.expr.is_none() {
                 self.never = never.clone();
             }
+            if let Some(value) = self.locked(*stmt, &block.stmts[i + 1..], block.expr)? {
+                self.never = never;
+                return self.close(open, held, value.zip(block.expr));
+            }
             match &thir[*stmt].kind {
                 thir::StmtKind::Expr { expr, .. } => {
                     let (open, held) = (self.refills.len(), self.held.len());
@@ -1203,7 +1214,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Put back what `lend` took out since there were `open` refills.
-    fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
+    pub fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
         self.held.truncate(held);
         let last = self.out.last().and_then(|l| l.lines().last()).unwrap_or("").to_owned();
         let left = ["return", "break", "continue"].iter().any(|k| last.starts_with(k));
@@ -1299,6 +1310,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         if let Some(other) = other {
             return self.let_else(pat, init, other);
+        }
+        if self.let_thread(pat, init)? {
+            return Ok(());
         }
         self.bind_expr(pat, init)?;
         self.note_lent(pat, init);
@@ -3014,6 +3028,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let vector = self.is_view(&place) && self.tr.adt_is(t, "Vec");
                     return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
+                if self.tr.adt_is(t, "MutexGuard") {
+                    return self.place(args[0]).map(Some);
+                }
                 if self.tr.is_anyhow(t) {
                     return Ok(Some(format!("{}.links[..]", atom(&self.place(args[0])?))));
                 }
@@ -3765,8 +3782,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
         let made = self.tr.carries(sig.output());
-        let bound =
-            bound || self.tr.runs_thread(def, sig.inputs()) || self.tr.stores_given(&sig) && !self.tr.recurs(def);
+        let bound = bound
+            || self.tr.runs_thread(def, sig.inputs())
+            || self.tr.lends_locked(def, generic)
+            || self.tr.stores_given(&sig) && !self.tr.recurs(def);
         let bound = bound || self.wants_expansion(def, &sig);
         let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
