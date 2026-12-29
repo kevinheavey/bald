@@ -1044,6 +1044,7 @@ impl<'tcx> Tr<'tcx> {
                             .all(|t| self.structural_(t, tr, two, around))
                     }
                     "std::marker::PhantomData" | "std::num::ParseIntError" => true,
+                    "std::env::VarError" => two,
                     "std::time::SystemTime" | "std::time::Duration" | "std::time::Instant" => true,
                     _ => false,
                 }

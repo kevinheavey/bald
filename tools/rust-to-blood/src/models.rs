@@ -1,6 +1,7 @@
 //! Calls into Rust's std, by name. One without a model here is refused.
 use crate::exprs::{Clo, Cx, Env, atom, braces, is_literal};
 use crate::iters::negated;
+use crate::paths::Named;
 use crate::tr::{FnOut, R, no, quote, unsuffixed};
 use rustc_hir::def::DefKind;
 use rustc_middle::mir::BinOp;
@@ -860,6 +861,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.name_item(&name, &args, span)? {
             return Ok(text);
         }
+        if let Some(text) = self.host_item(def, &name, &args, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.gap_item(&name, &args, output, span)? {
             return Ok(text);
         }
@@ -1380,6 +1384,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ty::Tuple(_) => "()".into(),
             ty::Ref(_, i, _) if i.is_str() => "\"\"".into(),
+            ty::Ref(_, i, _) if self.tr.named(*i) == Some(Named::OsStr) => return Ok(self.no_bytes()),
             ty::Ref(_, i, _) if i.is_slice() => {
                 if i.builtin_index() == Some(self.tr.tcx.types.u8) {
                     return Ok(self.no_bytes());
@@ -1756,6 +1761,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 let at = self.fresh("at");
                 self.temp("parts", &shown, &format!("match {find} {{\n.Some({at}) => .Some(({s}[0..{at}], {s}[{at} + {n}.len()..{s}.len()]))\n.None => .None\n}}"))
+            }
+            ("split_once" | "rsplit_once", Needle::Test(n)) => {
+                let (at, end) = (self.fresh("at"), self.fresh("end"));
+                let find = if method == "split_once" {
+                    format!("rs.find_char({s}, 0, {n})")
+                } else {
+                    format!("rs.rfind_char({s}, {n})")
+                };
+                self.temp("parts", &shown, &format!("match {find} {{\n.Some({at}) => {{\nlet {end} = {at} + rs.char_len(std.text.scalar_at({s}, {at}))\n.Some(({s}[0..{at}], {s}[{end}..{s}.len()]))\n}}\n.None => .None\n}}"))
             }
             ("trim_matches" | "trim_start_matches" | "trim_end_matches", n) => {
                 let test = match n {
@@ -2347,6 +2361,38 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     |_, _| Ok(".None".into()),
                 )?;
                 self.kept("flat", &shown, &text, output)
+            }
+            "transpose" => {
+                let ty::Adt(_, parts) = item.kind() else { unreachable!() };
+                let parts: Vec<_> = parts.types().collect();
+                let (yes, bad_one) = if result { (("Some", "v"), ("None", "")) } else { (("Ok", "v"), ("Err", "e")) };
+                let text = self.fork(
+                    &subject,
+                    (good, "part"),
+                    |cx, part| {
+                        cx.fork(
+                            part,
+                            yes,
+                            |cx, v| {
+                                let v = give(cx, v, parts[0]);
+                                Ok(if result { format!(".Some(.Ok({v}))") } else { format!(".Ok(.Some({v}))") })
+                            },
+                            bad_one,
+                            |cx, e| {
+                                Ok(if result { ".None".into() } else { format!(".Err({})", give(cx, e, parts[1])) })
+                            },
+                        )
+                    },
+                    bad,
+                    |cx, e| {
+                        Ok(if result {
+                            format!(".Some(.Err({}))", give(cx, e, error.unwrap()))
+                        } else {
+                            ".Ok(.None)".into()
+                        })
+                    },
+                )?;
+                self.kept("turned", &shown, &text, output)
             }
             _ => return no(span, format!("`{}::{method}`", if result { "Result" } else { "Option" })),
         }))
@@ -3307,8 +3353,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 format!("std.mem.replace(mut {place}, {})", unsuffixed(&empty))
             }
-            "mem::size_of" => {
-                let of = generic.type_at(0);
+            "mem::size_of" | "mem::size_of_val" => {
+                let whole = generic.type_at(0);
+                let list = whole.is_slice() || whole.is_str();
+                let of = whole.builtin_index().filter(|_| list).unwrap_or(whole);
+                if !of.is_sized(self.tr.tcx, self.tr.env()) && !of.is_str() {
+                    return no(span, format!("the size of a `{of}`"));
+                }
+                let of = if of.is_str() { self.tr.tcx.types.u8 } else { of };
                 let size = self
                     .tr
                     .tcx
@@ -3316,6 +3368,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     .map_err(|_| (span, "a size".to_owned()))?
                     .size
                     .bytes();
+                if name == "mem::size_of_val" {
+                    let x = texts!().remove(0);
+                    if list {
+                        return Ok(Some(format!("{}.len() * {size}", atom(&x))));
+                    }
+                }
                 format!("{size}u64")
             }
             "RangeInclusive::new" => {

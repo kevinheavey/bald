@@ -19,6 +19,7 @@ bald-code-addresses
 bald-code-rewrite
 bald-codeview-incremental
 bald-codeview-types
+bald-coff-directive-option
 bald-driver-options
 bald-driver-options-trie
 bald-dso-interface-record
@@ -62,8 +63,10 @@ bald-id
 bald-incremental-slots
 bald-indexed-names
 bald-input-archive
+bald-input-cache-merge-scan
 bald-input-expansion-units
 bald-input-file-name
+bald-input-generation-note
 bald-input-window-proof
 bald-itanium-context
 bald-itanium-demangle
@@ -75,6 +78,7 @@ bald-jobserver-tokens
 bald-layout-address-dependence
 bald-layout-unloaded
 bald-library-target
+bald-llvm-locate
 bald-lto-control
 bald-macho-atom-pieces
 bald-macho-driver-selection

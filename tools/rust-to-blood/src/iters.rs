@@ -441,6 +441,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 Ok(with(Src::Maybe { value }, item))
             }
+            "std::result::Result" if !t.is_ref() => {
+                let value = self.val(e)?;
+                Ok(with(Src::Maybe { value: format!("std.Result.ok({value})") }, args.type_at(0)))
+            }
             "std::collections::VecDeque" if t.is_ref() && !is_mut(t) => {
                 let place = self.place(e)?;
                 Ok(slice(
@@ -2022,6 +2026,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn item_pipe(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         let tcx = self.tr.tcx;
         let of = t.peel_refs();
+        if !t.is_ref() && self.tr.stored_iterator(t) {
+            let shown = self.tr.ty(t, span)?;
+            let place = self.temp("iter", &shown, &text);
+            let item = self.item_of(t);
+            let src = Src::Local { call: format!("rs.IntoIter.next(mut {place})") };
+            return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: false });
+        }
         let item = match of.kind() {
             ty::Array(item, _) | ty::Slice(item) => *item,
             ty::Adt(_, args) if ["Vec", "Option", "Result"].iter().any(|n| self.tr.adt_is(of, n)) => args.type_at(0),

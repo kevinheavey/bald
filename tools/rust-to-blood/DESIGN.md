@@ -68,6 +68,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A panic runs no `Drop` implementation and leaves temporary files behind, so `catch_unwind` of a function that makes such values is refused | A trap ends the process without unwinding | B, P |
 | `Duration` and `Instant` are nanoseconds in a `u64`, `SystemTime` in an `i64`; what does not fit stops the program | Blood's `Timestamp` holds the years 1677 to 2262, and its `Duration` is signed | B, R |
 | `available_parallelism` is `std.os.cpu_count`, which leaves out a CPU quota of a control group | It is Blood's equivalent. Rust itself calls the number an estimate | B, R |
+| `slice::from_ref` of a value that is not `Copy` makes a copy of it | Blood has no slice of one value elsewhere. A value with a cell or a drop is refused, so nobody can tell | E |
+| `process::Child`, `renameat2` and file systems' numbers are refused | Blood's `exchange` takes only UTF-8, and it has no `statvfs`. Bald's libraries with a `Child` also need signals, process groups or sockets | B, E |
 | `fs::set_permissions` calls C's `chmod`, declared only in packages that need it | Blood's library changes only an open file, and a file need not be readable | B |
 | `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
 | An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |

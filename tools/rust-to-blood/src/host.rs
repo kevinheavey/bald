@@ -26,7 +26,7 @@ pub enum Dropped<'tcx> {
 }
 
 /// `Result` and `Option` methods that hand on such a value, and the ones that take it.
-const HANDS_ON: [&str; 27] = [
+const HANDS_ON: [&str; 29] = [
     "bool::then_some",
     "Try::branch",
     "Result::unwrap",
@@ -45,6 +45,8 @@ const HANDS_ON: [&str; 27] = [
     "TempDir::close",
     "Mutex::into_inner",
     "Option::flatten",
+    "Option::transpose",
+    "Result::transpose",
     "Option::map",
     "Option::and_then",
     "Result::map",
@@ -674,14 +676,18 @@ impl<'tcx> Cx<'_, 'tcx> {
                     let to = self.val(args[1])?;
                     needs!(format!("rs.File.seek({}, {to})", handle(&x)), "std.os.Libc")
                 }
+                ("rewind", 1) => {
+                    let x = self.owner(args[0])?;
+                    needs!(format!("rs.File.rewind({})", handle(&x)), "std.os.Libc")
+                }
                 ("stream_position", 1) => {
                     let x = self.owner(args[0])?;
                     needs!(format!("rs.File.seek({}, .Current(0))", handle(&x)), "std.os.Libc")
                 }
-                ("read_to_end", 2) => {
+                ("read_to_end" | "read_to_string", 2) => {
                     let x = self.owner(args[0])?;
                     let into = self.mut_place(args[1])?;
-                    needs!(format!("rs.File.read_to_end({}, mut {into}, std.u64.MAX)", handle(&x)), "std.sys.Fs")
+                    needs!(format!("rs.File.{method}({}, mut {into}, std.u64.MAX)", handle(&x)), "std.sys.Fs")
                 }
                 ("read_exact", 2) => {
                     let x = self.owner(args[0])?;
@@ -727,7 +733,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(Some(text));
         }
         Ok(Some(match name.as_str() {
-            "Read::read_to_end" => {
+            "Read::read_to_end" | "Read::read_to_string" => {
                 // The file, or a `&File`, of `file.take(n)`.
                 let mut taken = self.peel(args[0]);
                 while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[taken].kind {
@@ -736,7 +742,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let Some((inner, parts)) = self.lookup_call(taken) else { return Ok(None) };
                 let source = parts.first().map(|&p| self.et(p).peel_refs());
                 if inner != "Read::take" || !source.is_some_and(|t| self.tr.ty(t, span).is_ok_and(|t| t == "rs.File")) {
-                    return no(span, "`read_to_end` of this");
+                    return no(span, format!("`{name}` of this"));
                 }
                 if self.tr.dropped(self.et(parts[0])) != Dropped::Never {
                     return no(span, "`take` of an owned file");
@@ -745,7 +751,8 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let limit = self.val(parts[1])?;
                 let limit = self.hold(&limit, self.tr.tcx.types.u64, "limit", span)?;
                 let into = self.mut_place(args[1])?;
-                needs!(format!("rs.File.read_to_end({x}, mut {into}, {limit})"), "std.sys.Fs")
+                let method = name.trim_start_matches("Read::");
+                needs!(format!("rs.File.{method}({x}, mut {into}, {limit})"), "std.sys.Fs")
             }
             "File::open" | "File::create" | "File::create_new" => {
                 let p = self.name_of(args[0])?;
