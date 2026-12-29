@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  ec:
+  dll:
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -601,32 +601,26 @@ jobs:
           work=Path('D:/proof')
           work.mkdir(exist_ok=True)
 
-          tools=Path('target/Hostx64/arm64').resolve()
-          stage(tools,'arm64-14.41')
-          os.environ["BALD_C2_DLL"]=str(tools/'c2.dll')
-          os.environ["PATH"]=str(tools)+';'+os.environ['PATH']
-          os.environ['LIB']=';'.join(str(p.with_name('arm64') if p.name.lower()=='x64' else p)
-              for p in map(Path,os.environ['LIB'].split(';')) if p.name)
-          (work/'main.c').write_text("int main(int n, char **v) { return n == 1 ? 42 : 43; }")
-          sp.run([tools/'cl.exe','/nologo','/arm64EC','/Z7','/GL','/O2','/c','main.c'],cwd=work,check=True)
-          flags=['/machine:arm64ec','/subsystem:console','main.obj']
-          for variant,mode in [('full',['/ltcg']),('inc',['/ltcg:incremental','/debug']),('off',['/ltcg:off']),('train',['/ltcg','/genprofile'])]:
-           exe=variant+'.exe'
-           sp.run([bald,'--flavor','lld-link',*flags,*mode,'/out:'+exe],cwd=work,check=True)
-           log=sp.check_output([tools/'link.exe','/dump','/headers','/loadconfig','/imports',exe],cwd=work).lower()
-           print(variant,[line for line in log.splitlines() if any(x in line for x in (b'arm64',b'chpe',b'hybrid',b'kernel32.dll',b'pgort'))][:15], flush=True)
-           if b'kernel32.dll' not in log: raise RuntimeError('missing imports')
-          sp.run(['llvm-pdbutil.exe','dump','-modules','-l','inc.pdb'],cwd=work,check=True,stdout=sp.DEVNULL)
+          def run(*args, status=0):
+              r=sp.run(args,cwd=work, capture_output=True, timeout=90)
+              if r.returncode != status: raise RuntimeError(f"{args} {r.returncode} {r.stderr[-530:]!r}")
+              return r.stdout+r.stderr
+          driver=[bald,"--flavor","lld-link","/time"]
+          (work/'dll.c').write_text("int answer(void){return 42;}")
+          run('cl.exe','/GL','/O2','/GS-','/c','dll.c')
+          flags=[*driver,'/ltcg','/dll','/nodefaultlib','/noentry','/export:answer','/out:p.dll','/implib:p.lib','/brepro','--cache=proof','dll.obj']
+          for case in ('cold','repeat','missing','repeat','damaged'):
+           if case=='missing': (work/'p.lib').unlink()
+           if case=='damaged': (work/'p.lib').write_bytes(b'corrupt')
+           log=run(*flags)
+           print(case,[l for l in log.splitlines() if b'pe-c2-' in l][-4:],flush=True)
+           if (b'pe-c2-image-replay:' in log)!=(case=='repeat'): raise RuntimeError('unexpected DLL work')
+           if b'answer' not in run('dumpbin.exe','/exports','p.dll') or b'answer' not in run('dumpbin.exe','/linkermember','p.lib'): raise RuntimeError('missing answer')
+          print("Verified DLL and import library cold, hits, deletion and corruption")
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: old-ec
-          path: D:/proof/*.exe
-          retention-days: 1
-  execute:
-    runs-on: windows-11-arm
+  perfile:
+    runs-on: windows-2025
     timeout-minutes: 15
-    needs: ec
     steps:
       - uses: actions/checkout@v7
         with:
@@ -1202,17 +1196,13 @@ jobs:
           sp.run(['git','checkout-index','-af'],check=True)
       - uses: ./.github/actions/pinned-windows
         with:
-          arch: arm64
+          arch: x64
       - uses: actions/download-artifact@v8
         with:
           run-id: 52491739917
           github-token: ${{ github.token }}
-          name: bald-arm64
+          name: bald-x64
           path: target/debug
-      - uses: actions/download-artifact@v8
-        with:
-          name: old-ec
-          path: D:/proof
       - shell: python
         run: |
           import os, subprocess as sp, sys, runpy, shutil
@@ -1223,13 +1213,26 @@ jobs:
           work=Path('D:/proof')
           work.mkdir(exist_ok=True)
 
-          for variant in ("full","inc","off","train"):
-           for extra,expected in [([],42),(["branch"],43)]:
-            proc=sp.run([work/(variant+".exe"),*extra],cwd=work,timeout=60)
-            print(variant,expected,proc.returncode,flush=True)
-            if proc.returncode!=expected:raise RuntimeError("incorrect EC output")
+          def run(*args, status=0):
+              r=sp.run(args,cwd=work, capture_output=True, timeout=90)
+              if r.returncode != status: raise RuntimeError(f"{args} {r.returncode} {r.stderr[-530:]!r}")
+              return r.stdout+r.stderr
+          for name,code in [('main','int part(void); int add(void); int main(void){return part()+add();}'),('part','int part(void){return 22;}'),('add','int add(void){return 20;}')]:
+           (work/(name+'.c')).write_text(code)
+          run('cl.exe','/GL','/O2','/Zi','/Fdshared.pdb','/c','main.c','part.c','add.c')
+          run('lib.exe','/out:helper.lib','add.obj')
+          args=[bald,'--flavor','lld-link','/time','/ltcg:off','/debug','/out:app.exe','--cache=slot']
+          for reverse in (False,True):
+           for hit in (False,True):
+            items=['main.obj','part.obj','helper.lib']
+            if reverse: items.reverse()
+            log=run(*args,*items)
+            print(reverse,hit,[line for line in log.splitlines() if b'converted=' in line],flush=True)
+            if hit and b'converted=0 ' not in log: raise RuntimeError("conversion cache miss")
+            run(work/'app.exe',status=42)
+          print("Verified reordered archive conversions with shared /Zi")
 
-  intel:
+  crosshelpers:
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
@@ -1826,14 +1829,37 @@ jobs:
 
           from msvc_profile_tools import environments
           for root,arch,installed,env in environments():
-           if arch=='arm64' and root.name.startswith("14.52."):
-            tools=Path("target/archived/bin/Hostarm64/x64").resolve()
-            stage(tools,"arm64-x64-14.43")
-            target=root/'bin/Hostx64/x64/pgort140.dll'
-            shutil.copy(target,work)
-            print("pgomgr:",(tools/'pgomgr.exe').is_file(),"CRT:",target,flush=True)
-            runpy.run_path("scripts/ci/msvc-host-cross.py")["check"](bald,tools,"x64",env,work)
-            if not list(work.glob("*.pgc")): raise RuntimeError("missing counts")
-            break
+           if arch!='arm64' or not root.name.startswith("14.52."):continue
+           for target in ['x64','x86']:
+              tools=installed.with_name(target)
+              directory=work/target
+              directory.mkdir()
+              runtime=root/'bin'/('Host'+target)/target/'pgort140.dll'
+              shutil.copy(runtime,directory)
+              opts=dict(env,PATH=str(tools)+';'+env['PATH'],BALD_C2_DLL=str(tools/'c2.dll'))
+              opts['LIB']=';'.join(str(p.with_name(target) if p.name.lower()=='arm64' else p) for p in map(Path,env['LIB'].split(';')) if p.name)
+              def run(*args, status=0):
+                  r=sp.run(args,cwd=directory,env=opts,capture_output=True,timeout=90)
+                  if r.returncode!=status: raise RuntimeError(f"{args} {r.returncode} {r.stderr[-510:]!r}")
+                  return r.stdout+r.stderr
+              (directory/'app.c').write_text('int plus(int); int main(int n,char **v){return plus(n);}')
+              (directory/'plus.c').write_text('int plus(int n){return n+41;}')
+              run(tools/'cl.exe','/GL','/O2','/Zi','/Fdbuild.pdb','/c','app.c','plus.c')
+              args=[bald,'--flavor','lld-link','/time','/debug','/out:app.exe','app.obj','/start-lib','plus.obj','/end-lib','--msvc-c2-bc26='+str(bald.with_name('bald-c2.exe')),'--cache=explicit']
+              for mode in ('/ltcg','/ltcg:incremental'):
+                  run(*args,mode,'/genprofile')
+                  def execute():
+                      copy=directory/('copy'+str(len(list(directory.glob('copy*.exe'))))+'.exe')
+                      shutil.copy(directory/'app.exe',copy)
+                      run(copy,status=42)
+                  execute()
+                  for _ in range(2):
+                      log=run(*args,mode,'/useprofile')
+                      execute()
+                  if b'pe-c2-replay:' not in log:raise RuntimeError('no worker replay')
+                  print('Verified explicit helper',target,mode,flush=True)
+                  for pgc in directory.glob("*.pgc"):pgc.unlink()
+                  (directory/'app.pgd').unlink()
+           break
           else: raise RuntimeError("missing runtime")
 
