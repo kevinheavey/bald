@@ -72,6 +72,15 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     if elf.layout.gc_sections && elf.linking.gc_keep_exported && !shared {
         return Some("--gc-keep-exported in an executable is not re-placed");
     }
+    // LLD warns of a listed symbol whose section the collection drops, which
+    // any reference that goes can bring about.
+    if elf.layout.gc_sections
+        && elf.linking.ld_lld
+        && elf.layout.warn_symbol_ordering
+        && !(elf.layout.symbol_order.is_empty() && elf.optimization.call_graph_order.is_empty())
+    {
+        return Some("a warning of discarded symbols in an ordering file is not re-placed");
+    }
     // The report reads every placed code section's flags, new ones included.
     if elf.linking.z_flags.cet.execute_only_report != bald_args_elf::CetReport::None {
         return Some("-z execute-only-report is not re-placed");

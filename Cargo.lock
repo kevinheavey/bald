@@ -4309,7 +4309,6 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-par",
  "bald-rayon",
- "bald-symbol-list",
  "rustc-hash",
 ]
 
