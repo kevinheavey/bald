@@ -47,7 +47,6 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Such a struct whose `&mut` could refer to one of two places is refused, and so is exchanging two of them | The place is known only when the program runs | T |
 | An `Option<&mut T>` into an enum, for a `Copy` value, is a copy that the same lookup puts back. For another value the payload is taken out. A lookup that changes anything is refused | A part of an enum is no place in Blood. Rust lets nothing else touch the value meanwhile, so a second lookup finds the same place | P |
 | An `Index` written by hand that only names a part is written out where it is used | Blood's `[]` takes only numbers | P |
-| A cell that is filled once with other than a small `Copy` value is refused | Blood's cells give out copies | B, P |
 | A `&mut` into a `Box`, or from an atomic's `get_mut`, takes the value out and puts it back | `std.Box` lends only a view | B, P |
 | A `mut` variable that holds a `&mut [T]` is a list with two positions, which `split_off_mut` and an assignment move | Blood has no reference that can point elsewhere | R, B |
 | `map.entry(k).or_insert(v)`, or what `get_mut` finds in a hash map, is an item of `std.Map.values_view_mut`. In a tree, or with references as keys, the value is taken out and put back, and `get_mut` is refused | A hash map lends the list of its values, but not if it holds views. A tree lends none | B, P |
@@ -72,7 +71,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
 | `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if the content must be closed or owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
 | An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
-| `OnceCell` and `OnceLock` are a `Cell` of an `Option`, for small `Copy` values only | Blood's cells take nothing else. A `std.hot` box would hold a larger value without references, but lends it only to a callback: each read would copy it, or stop the program when nested | B, P |
+| `OnceCell` and `OnceLock` of a small `Copy` value are a `Cell` of an `Option`; of another value, a `Cell` with the number of a `std.hot` box | Blood's cells take only `Copy` values, and `Shared` must be released by hand | B, P |
+| The value of such a box is taken out where Rust borrows it and goes back after the last statement that can refer to it. A function that returns a reference into one is written out | Blood lends nothing from a box but to a callback. This makes no copy | B, P |
+| Refused meanwhile: a second cell with the same type of value, and calls that could look into one | It could be the same cell, and taking a value out twice stops the program | P |
+| Such a cell whose value holds references is refused | Blood keeps none in a box | P |
+| A box stays when its cell is dropped, and the program stops at 65,535 of them | Rust shows no difference: a value with a destructor is refused. The rest is only memory | B, P |
 | A second owner of a value that can change is refused | Blood's `Shared` lends its value only to a callback, and must be released by hand | B, P |
 | A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
 | A `static` that can change is refused | Blood has no globals. A service can hold one, but every caller must name it, and it would complete no crate by itself | B, P |
@@ -106,6 +109,13 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function that returns references found by a tree's `range` is written out where it is called | Blood takes them for views of the bounds | P |
 | A closure that leads back to the function it is written in is refused | Blood allows no such callback (`bad_callback`) | B, P |
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
+| What Blood rejects is listed by `check.py` with the Rust function's place, and the crate stays `build` | The translator needs no Blood to run; `origins.tsv` says what each Blood function was written for | T |
+| `check.py` builds with `--symbols` | Rust's test programs keep their symbols, and one test reads its own file | B, C |
+| `remove` on a hash map or set that holds references is refused, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
+| A function that takes a closure says with `from` which arguments its result refers to, by Rust's lifetimes | Else Blood ties the result to whatever the function may change | R, P |
+| A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list` | P |
+| A name from a slice pattern is a copy where its place can change later | Rust copies the value when it matches | R |
+| A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
 
 ## Rejected alternatives

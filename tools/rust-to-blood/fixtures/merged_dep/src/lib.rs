@@ -29,6 +29,17 @@ pub fn largest<T: Copy + PartialOrd>(xs: &[T], or: T) -> T {
     best
 }
 
+#[macro_export]
+macro_rules! doubled {
+    ($x:expr) => {
+        $x * 2
+    };
+}
+
+pub fn four() -> u32 {
+    doubled!(2)
+}
+
 /// Nothing in `merged` calls it, so nothing has to be said about it.
 pub fn unused(f: impl Fn(u8) -> u8) -> std::io::Result<Vec<u8>> {
     f(1);

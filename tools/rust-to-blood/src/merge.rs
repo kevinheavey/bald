@@ -75,6 +75,8 @@ impl Dependency {
 struct Home<'a> {
     /// What `crate` means in it.
     path: String,
+    /// Whether that is a way up from the file's own module, as several crates have it.
+    up: bool,
     /// The dependency it is part of, which is built without its tests.
     dependency: Option<&'a Dependency>,
 }
@@ -82,7 +84,7 @@ struct Home<'a> {
 impl Merged {
     fn home(&self, file: &Path) -> Home<'_> {
         if let Some(found) = self.crates.iter().find(|c| c.holds(file)) {
-            return Home { path: format!("crate::{}", found.name), dependency: Some(found) };
+            return Home { path: format!("crate::{}", found.name), up: false, dependency: Some(found) };
         }
         // Each integration test and benchmark is a crate of its own.
         let own = self.root.parent().unwrap().parent().unwrap();
@@ -92,11 +94,13 @@ impl Merged {
                 let whole = rest.components().count() == 1 || own.join(directory).join(first).join("main.rs").exists();
                 if whole {
                     let stem = first.file_stem().unwrap().to_str().unwrap().replace('-', "_");
-                    return Home { path: format!("crate::{kind}_{stem}"), dependency: None };
+                    return Home { path: format!("crate::{kind}_{stem}"), up: false, dependency: None };
                 }
+                let depth = rest.components().count() - usize::from(rest.ends_with("mod.rs"));
+                return Home { path: vec!["super"; depth].join("::"), up: true, dependency: None };
             }
         }
-        Home { path: "crate".into(), dependency: None }
+        Home { path: "crate".into(), up: false, dependency: None }
     }
 
     fn rewrite(&self, file: &Path, text: &str) -> Result<String, String> {
@@ -119,6 +123,9 @@ impl Merged {
             .collect();
         let word = |n: usize| solid.get(n).map_or("", |&i| tokens[i].1);
         let mut out: Vec<String> = tokens.iter().map(|(_, s)| (*s).to_owned()).collect();
+        let macros = home.dependency.map(|from| (from, exported_macros(&from.directory.join("src"))));
+        // For each open brace, whether it is that of a module.
+        let mut braces = Vec::new();
         // How many parentheses of a `cfg` are open.
         let mut cfg = 0;
         for n in 0..solid.len() {
@@ -165,6 +172,15 @@ impl Merged {
                 "option_env" if home.dependency.is_some() => {
                     return bad("reading the build's environment in a dependency");
                 }
+                "{" => braces.push(before(2) == "mod"),
+                "}" => drop(braces.pop()),
+                "crate" if home.up && before(1) != "extern" => {
+                    if before(1) == "$" {
+                        return bad("a macro in a file that several tests or benchmarks have");
+                    }
+                    let path = "super::".repeat(braces.iter().filter(|&&module| module).count()) + &home.path;
+                    out[solid[n]] = if before(1) == "(" && word(n + 1) == ")" { format!("in {path}") } else { path };
+                }
                 "crate" if before(1) == "extern" || home.path == "crate" => {}
                 "crate" if before(1) == "$" => {
                     out[solid[n - 1]].clear();
@@ -172,6 +188,12 @@ impl Merged {
                 }
                 "crate" if before(1) == "(" && word(n + 1) == ")" => out[solid[n]] = format!("in {}", home.path),
                 "crate" => out[solid[n]].clone_from(&home.path),
+                name if let Some((from, _)) = macros.as_ref().filter(|(_, all)| all.contains(name))
+                    && (before(1) == "!" && before(2) == "macro_rules" || word(n + 1) == "!" && before(1) != ":") =>
+                {
+                    let root = if word(n + 1) == "!" { "crate::" } else { "" };
+                    out[solid[n]] = format!("{root}{}", macro_name(from, name));
+                }
                 name => {
                     let own = name == self.package && home.dependency.is_some();
                     if !own && !self.crates.iter().any(|c| c.name == name) {
@@ -204,12 +226,18 @@ impl Merged {
         {
             // An exported macro is at the root, whichever file it is in.
             for name in exported_macros(&from.directory.join("src")) {
-                out.push_str(&format!("\n#[allow(unused_imports)] pub use crate::{name};"));
+                let at_root = macro_name(from, &name);
+                out.push_str(&format!("\n#[allow(unused_imports)] pub use crate::{at_root} as {name};"));
             }
             out.push('\n');
         }
         Ok(out)
     }
+}
+
+/// The name at the root, where the crate that is translated may have the same one.
+fn macro_name(from: &Dependency, name: &str) -> String {
+    format!("{}_{name}", from.name)
 }
 
 fn exported_macros(directory: &Path) -> BTreeSet<String> {

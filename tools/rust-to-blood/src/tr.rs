@@ -116,6 +116,8 @@ pub struct Tr<'tcx> {
     pub translated: HashSet<LocalDefId>,
     /// The functions whose body is part of each instance.
     bodies: HashMap<String, Vec<LocalDefId>>,
+    /// The function that each Blood function was written for.
+    written_for: Vec<(String, DefId)>,
     /// The dependencies that are modules here.
     merged: Vec<String>,
     /// The enum of what errors hold, once it is used, and its variants.
@@ -131,6 +133,8 @@ pub struct Tr<'tcx> {
     copies: HashMap<DefId, bool>,
     /// See `moves_lent`.
     pub moved: HashMap<DefId, bool>,
+    /// See `lends_once`.
+    pub once_lent: HashMap<DefId, bool>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
     instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
@@ -158,6 +162,7 @@ impl<'tcx> Tr<'tcx> {
             errors: Vec::new(),
             translated: HashSet::new(),
             bodies: HashMap::new(),
+            written_for: Vec::new(),
             merged,
             cause_name: String::new(),
             causes: BTreeMap::new(),
@@ -167,6 +172,7 @@ impl<'tcx> Tr<'tcx> {
             expanded: Vec::new(),
             copies: HashMap::new(),
             moved: HashMap::new(),
+            once_lent: HashMap::new(),
             pointed: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
@@ -288,6 +294,7 @@ impl<'tcx> Tr<'tcx> {
             // out where it is called.
             let sig = self.signature(id.to_def_id(), args);
             let made = self.lends(sig.output()) || self.carries(sig.output());
+            let made = made || self.lends_once(id.to_def_id());
             if self.expands(&sig) || made || self.copies_text(id.to_def_id()) || self.moves_lent(id.to_def_id()) {
                 let path = self.path(id.to_def_id());
                 self.expanded.push(path);
@@ -317,6 +324,11 @@ impl<'tcx> Tr<'tcx> {
         self.instances.insert((def, args), name.clone());
         self.queue.push_back((def.expect_local(), args, name.clone()));
         name
+    }
+
+    /// The function that was given a name.
+    pub fn instance_def(&self, name: &str) -> Option<DefId> {
+        self.instances.iter().find(|i| i.1 == name).map(|i| i.0.0)
     }
 
     fn instance_name(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> String {
@@ -887,6 +899,7 @@ impl<'tcx> Tr<'tcx> {
                 let of = args.type_at(0);
                 self.lacks(of.builtin_index().unwrap_or(of), order)
             }
+            ty::Adt(..) if self.boxed_once(t).is_some() => true,
             ty::Adt(_, args) => args.types().any(|t| self.lacks(t, order)),
             _ => false,
         }
@@ -1045,6 +1058,32 @@ impl<'tcx> Tr<'tcx> {
         })
     }
 
+    /// Whether the `i`th argument is a struct of `Copy` values and some references, that is not `Copy` just
+    /// because nobody said so, and the function neither changes it nor lets a reference out of it.
+    /// Giving it away is then no different from lending it, and Blood ties less to it.
+    pub fn is_lent_whole(&self, def: DefId, sig: &ty::FnSig<'tcx>, i: usize) -> bool {
+        let t = sig.inputs()[i];
+        let ty::Adt(of, args) = t.kind() else { return false };
+        let copied =
+            |f: &ty::FieldDef| self.is_copy(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
+        if !of.is_struct()
+            || !of.did().is_local()
+            || self.dropped(t) != crate::host::Dropped::Never
+            || !self.refers(t)
+            || self.refers(sig.output())
+            || self.stores_views(sig.inputs())
+            || !of.all_fields().all(copied)
+        {
+            return false;
+        }
+        let Some(body) = def.as_local().map(|def| self.tcx.hir_body_owned_by(def)) else { return false };
+        let mut changed = false;
+        body.params[i].pat.walk_always(|p| {
+            changed |= matches!(p.kind, rustc_hir::PatKind::Binding(mode, ..) if mode.1.is_mut());
+        });
+        !changed
+    }
+
     fn fn_pointer_type(&mut self, pointer: Ty<'tcx>, span: Span) -> R<String> {
         let sig = self.tcx.instantiate_bound_regions_with_erased(pointer.fn_sig(self.tcx));
         if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) || self.carries(sig.output()) {
@@ -1080,6 +1119,7 @@ impl<'tcx> Tr<'tcx> {
 
     pub fn run(&mut self) {
         while let Some((def, args, name)) = self.queue.pop_front() {
+            let known = self.fns.len();
             let before = std::mem::take(&mut self.translated);
             let made = crate::exprs::function(self, def, args, &name);
             let bodies = std::mem::replace(&mut self.translated, before);
@@ -1092,6 +1132,7 @@ impl<'tcx> Tr<'tcx> {
                     self.failed.insert(name);
                 }
             }
+            self.written_for.extend(self.fns.iter().skip(known).map(|f| (f.name.clone(), def.to_def_id())));
         }
         self.drop_failed();
     }
@@ -1134,6 +1175,16 @@ impl<'tcx> Tr<'tcx> {
             .filter(|&&id| self.is_merged(id) && matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn))
             .map(|&id| self.tcx.sess.source_map().span_to_diagnostic_string(self.tcx.def_span(id).shrink_to_lo()))
             .map(|at| at.rsplitn(4, ':').last().unwrap().to_owned())
+            .collect()
+    }
+
+    /// By Blood function: the place and name of the function that it was written for.
+    pub fn origins(&self) -> Vec<String> {
+        (self.written_for.iter())
+            .map(|(name, def)| {
+                let at = self.tcx.sess.source_map().span_to_diagnostic_string(self.tcx.def_span(*def));
+                format!("{name}\t{at}\t{}", self.tcx.def_path_str(*def))
+            })
             .collect()
     }
 

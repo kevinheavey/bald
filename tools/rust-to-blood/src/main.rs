@@ -35,6 +35,7 @@ mod lent;
 mod merge;
 mod models;
 mod moved;
+mod once;
 mod or_insert;
 mod order;
 mod outside;
@@ -49,6 +50,7 @@ mod statics;
 mod tables;
 mod threads;
 mod tr;
+mod turns;
 mod utf16;
 
 use rustc_attr_ir::AttributeKind;
@@ -100,6 +102,7 @@ impl Callbacks for Translate {
         tr.public_roots();
         tr.run();
         tr.check_trapped();
+        tr.check_held();
         let known = tr.errors.len();
         self.uncalled = tr.report_uncalled() > 0;
         self.refused = tr.errors.len();
@@ -157,6 +160,7 @@ impl Callbacks for Translate {
         write(&self.out.join("tests.tsv"), &list);
         let lines = |all: Vec<String>| all.into_iter().map(|line| line + "\n").collect::<String>();
         write(&self.out.join("reached.txt"), &lines(tr.reached().into_iter().collect()));
+        write(&self.out.join("origins.tsv"), &lines(tr.origins()));
         write(&self.out.join("refused.txt"), &seen.into_iter().map(|line| line + "\n").collect::<String>());
         Compilation::Stop
     }
@@ -239,7 +243,10 @@ fn main() {
                 let name = directory.file_name().unwrap().to_str().unwrap().replace('-', "_");
                 crates.push(merge::Dependency { name, directory, features: Vec::new(), env: Vec::new() });
             }
-            "--feature" => crates.last_mut().expect("--feature after --merge").features.push(value().clone()),
+            "--feature" => match crates.last_mut() {
+                Some(merged) => merged.features.push(value().clone()),
+                None => given.push(format!("--cfg=feature={:?}", value())),
+            },
             "--env" => {
                 let (key, value) = value().split_once('=').expect("--env NAME=VALUE");
                 match crates.last_mut() {

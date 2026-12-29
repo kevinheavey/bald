@@ -915,6 +915,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let a = read(self, false)?;
                 format!("{owner}.replace(mut {}, {}, ()).is_none()", a[0], a[1])
             }
+            ("remove", "HashMap" | "HashSet") if kinds.types().take(2).any(|t| self.tr.refers(t)) => {
+                return no(span, format!("`{name}` on a table that holds references, which Blood can't compile"));
+            }
             ("remove", "HashSet") if by_text => {
                 let a = read(self, true)?;
                 format!("{owner}.remove(mut {}, {}).is_some()", a[0], a[1])

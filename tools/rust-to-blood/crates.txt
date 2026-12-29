@@ -29,6 +29,8 @@ bald-elf-amdgpu
 bald-elf-arm-pc
 bald-elf-hash
 bald-elf-i386
+bald-elf-image-headers
+bald-elf-image-headers
 bald-elf-incr-route
 bald-elf-loongarch
 bald-elf-lto-relink
@@ -52,6 +54,7 @@ bald-file-ranges
 bald-folded-sections
 bald-gcc-lto-policy
 bald-gcc-options
+bald-graph-components
 bald-icf-relocations
 bald-id
 bald-incremental-slots
@@ -60,6 +63,7 @@ bald-input-archive
 bald-input-cache-check
 bald-input-expansion-units
 bald-input-file-name
+bald-input-window-proof
 bald-itanium-context
 bald-itanium-demangle
 bald-itanium-demangle-ast

@@ -667,7 +667,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         if inputs.iter().any(|&t| self.tr.carries(t)) {
             return no(span, "a closure that takes a struct with a `&mut` field");
         }
-        self.closure_text(clo, span)
+        // It captures nothing, so this can't be a variable of the function.
+        let outside = self.tables.insert("no bytes".into(), "b\"\"".into());
+        let text = self.closure_text(clo, span);
+        self.tables.remove("no bytes");
+        self.tables.extend(outside.map(|name| ("no bytes".to_owned(), name)));
+        text
     }
 
     /// The function that a variable stands for, as a value.

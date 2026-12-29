@@ -230,3 +230,38 @@ fn lists_of_texts() {
     assert_eq!(shown, ["<12.2>", "<12.8>", "<-0.0>", "<1000000000000000000000.0>"]);
     assert_eq!(format!("{:.0} {:.3}", 2.5f64, 1.0 / 3.0), "2 0.333");
 }
+
+type Change = fn(&mut Vec<Vec<u8>>);
+#[test]
+fn bytes_from_one_of_two() {
+    let changes: &[(u64, Change)] = &[(2, |l| l.push(b"".to_vec())), (3, |l| l.push(b"abc".to_vec()))];
+    let (names, mut out, none) = (vec![7u8, 8], Vec::new(), &b""[..]);
+    for (at, (more, change)) in changes.iter().enumerate() {
+        let mut parts = vec![none.to_vec()];
+        change(&mut parts);
+        let body = if at == 0 { &names } else { &parts[1] };
+        out.extend(body);
+        out.extend_from_slice(body);
+        assert_eq!(body.len() as u64, *more);
+    }
+    assert_eq!(out, b"\x07\x08\x07\x08abcabc");
+}
+
+fn sorted<T>(rows: &[T], number: impl Fn(&T) -> u16) -> Vec<&T> {
+    let mut rows: Vec<&T> = rows.iter().collect();
+    rows.sort_by_key(|row| number(row));
+    rows
+}
+#[test]
+fn references_to_tuples() {
+    let rows: [(u16, &[u8]); 3] = [(3, b"c"), (1, b"abc"), (3, b"")];
+    let sorted = sorted(&rows, |&(n, _)| n);
+    let mut long = Vec::new();
+    for row in &rows {
+        if !row.1.is_empty() {
+            long.push(row);
+        }
+    }
+    assert_eq!(long.len() as u16 + long[1].0, 3);
+    assert_eq!(sorted.iter().map(|(n, b)| *n as usize * 10 + b.len()).collect::<Vec<_>>(), [13, 31, 30]);
+}
