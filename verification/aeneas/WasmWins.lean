@@ -168,6 +168,7 @@ structure Setting.Found (g : Setting) (l : Link) (parsed listed : List Nat) (fir
   files : l.files.toList = parsed.map g.file
   once : parsed.Nodup
   within : ∀ f ∈ parsed, f < g.w.objects
+  eager : ∀ f < g.w.eager, f ∈ parsed
   same : listed.Perm parsed
   /-- A group is with the first file that has it. -/
   groups : ∀ z, l.groups[z]? = parsed.findIdx? fun f => (g.file f).comdats.any (·.name == z)
@@ -190,12 +191,30 @@ theorem definitions_right {i : bald_wasm_load_order.bald_wasm_load_order_types.I
     (run : Loading.walk.run {multiple := multiple} pool (work.reverse.flatten ++ needs.map fun i => .need i.2) = .ok (s,pool'))
     {l : Link} (files : l.files = s.files) (groups : l.groups = s.groups) (chosen : ∀ z, l.chosen[z]? = (s.names.getD z {}).row) (right : Chosen l) :
     ∃ parsed listed others, o.list.val.map (·.val) = listed ++ others ∧ o.parse.val.map (·.val) = parsed ++ others ∧
-      g.Found l parsed listed (o.first_definitions.val.map pair) := by
-  obtain ⟨v,v',follows,rooted,parse,list,first,none_⟩ := order_exact ran native provides fresh
+      g.Found l parsed listed (o.first_definitions.val.map pair) ∧
+      (i.complete = true → ∀ m, m ∈ o.unreached.val.map (·.val) ↔ ∃ f, g.w.member m = some f ∧ f ∉ parsed) := by
+  obtain ⟨v,v',follows,rooted,parse,list,first,none_,left_⟩ := order_exact ran native provides fresh
   rw [← world_,← names] at follows
-  rw [← world_] at rooted parse list
+  rw [← world_] at rooted parse list left_
   obtain ⟨sim,empty⟩ := same_order good lists placed named numbers follows rooted (by rw [← none_,selected]; rfl) shelved run
-  refine ⟨v'.parsed,v'.listed,_,list,parse,by rw [files]; exact sim.files,sim.once,sim.within,by simpa [empty] using sim.sorted,
+  have eager_ : ∀ f < g.w.eager, f ∈ v'.parsed := fun f lt => Classical.byContradiction fun no =>
+    (each_grows Rooted.grows rooted).begun f (follows.eager f (Nat.zero_le _) lt) ((sim.fresh f (Nat.lt_of_lt_of_le lt good.eager)).mpr no)
+  refine ⟨v'.parsed,v'.listed,_,list,parse,?_,fun complete m => ?_⟩
+  rotate_left
+  · have small : ∀ f, g.w.member m = some f → m < i.members.val.length := by
+      intro f h
+      rw [world_] at h
+      cases e : i.members.val[m]? with
+      | none => simp [world,e] at h
+      | some => exact (List.getElem?_eq_some_iff.mp e).1
+    rw [left_ complete,View.left,List.mem_filter,List.mem_range]
+    constructor
+    · rintro ⟨_,h⟩
+      obtain ⟨f,hf,h⟩ := (Option.any_eq_true _ _).mp h
+      exact ⟨f,hf,(sim.fresh f (good.member m f hf).2.2).mp (of_decide_eq_true h)⟩
+    · rintro ⟨f,hf,no⟩
+      exact ⟨small f hf,(Option.any_eq_true _ _).mpr ⟨f,hf,decide_eq_true ((sim.fresh f (good.member m f hf).2.2).mpr no)⟩⟩
+  refine ⟨by rw [files]; exact sim.files,sim.once,sim.within,eager_,by simpa [empty] using sim.sorted,
     by rw [groups]; exact sim.groups,by rw [first]; exact sim.notes,fun id a k lt c => ?_,fun id e i sy b none_ o => ?_⟩
   rotate_left
   · obtain ⟨at_,offers⟩ := sim.known_chosen files groups (by rw [← groups]; exact o)

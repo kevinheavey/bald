@@ -34,7 +34,7 @@ def state : load_order.Replay where
     trace := false, eager := 1#usize, positions := slice [], definitions := slice [], provider, members := slice []
     symbols := ⟨vec [⟨0#u32,0#u32,true,true,true⟩,⟨0#u32,0#u32,true,true,true⟩],vec [(0#u32,1#u32),(1#u32,2#u32)]⟩
     bitcode := ⟨vec [],vec []⟩, bitcode_positions := slice [], bitcode_members := slice [], selected_for := slice [], roots := slice []
-    generated := slice [], active := slice [true,true], names := 1#usize, libraries := slice [], variants := slice [], met := slice []
+    complete := true, generated := slice [], active := slice [true,true], names := 1#usize, libraries := slice [], variants := slice [], met := slice []
     met_names := ⟨[]⟩ }
   state := vec [.Absent]
   members := vec []
@@ -63,5 +63,9 @@ def ReplayClaims : Option Nat := result (load_order.Replay.end {state with claim
 def ReplayWeak : Option Bool :=
   result (load_order.Replay.define {state with state := vec [.Provided]} 2#usize 1#usize ⟨0#u32,0#u32,true,true,false⟩) fun r =>
     r.2.state.val.any fun | .Defined .. => true | _ => false
+
+/-- File 1 was begun and file 0 wasn't, so member 1, which is file 0, is left out. -/
+def ReplayLeft : Option (List Nat) :=
+  result (load_order.unplaced (slice [some 1#usize,some 0#usize]) (slice [.Unplaced,.Listed])) fun v => v.val.map (·.val)
 
 end WasmReplayCases

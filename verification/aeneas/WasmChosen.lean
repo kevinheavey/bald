@@ -1,4 +1,5 @@
 import WasmFirsts
+import WasmActive
 import WasmWins
 
 /-! What the proofs about selection say together: Bald's table of definitions is what the Lean linker chose. The replay's side is
@@ -682,6 +683,36 @@ theorem nobody_right (good : g.Good) (found : g.Found l parsed listed first) {os
   rw [start,WasmWinner.filled (id := id) (start := none) h.table rfl,empty_]; rfl
 #print axioms arranged
 #print axioms nobody_right
+/-- **An object is active exactly if the Lean linker read its file.** `covers` says that objects which the command doesn't name are members. -/
+theorem active_right (found : g.Found l parsed listed first) {act0 : Slice Bool} {members : Slice (Option Std.Usize)} {unreached : Slice Std.Usize}
+    (run : reorder.activate act0 members unreached = ok act) (all : ∀ f < g.w.objects, act0.val[f]? = some true) (size : act0.val.length = g.w.objects)
+    (members_ : ∀ m, g.w.member m = (members.val[m]?).join.map (·.val)) (covers : ∀ f, g.w.eager ≤ f → f < g.w.objects → ∃ m, g.w.member m = some f)
+    (left_ : ∀ m, m ∈ unreached.val.map (·.val) ↔ ∃ f, g.w.member m = some f ∧ f ∉ parsed) (f : Nat) : act.val[f]? = some true ↔ f ∈ parsed := by
+  obtain ⟨length,exact_⟩ := WasmActive.activate_exact run
+  have holds : ∀ {f m : Nat}, WasmActive.Holds members.val f m ↔ g.w.member m = some f := by
+    intro f m
+    rw [members_]
+    unfold WasmActive.Holds
+    rcases members.val[m]? with _ | _ | s <;> simp
+  by_cases lt : f < g.w.objects
+  · rw [exact_ f (by omega)]
+    simp only [holds]
+    constructor
+    · rintro ⟨_,no⟩
+      refine Classical.byContradiction fun out => no ?_
+      have late : g.w.eager ≤ f := Nat.not_lt.mp fun e => out (found.eager f e)
+      obtain ⟨m,hm⟩ := covers f late lt
+      obtain ⟨x,mx,rfl⟩ := List.mem_map.mp ((left_ m).mpr ⟨f,hm,out⟩)
+      exact ⟨x,mx,hm⟩
+    · refine fun mem => ⟨.inl (all f lt),?_⟩
+      rintro ⟨x,mx,hx⟩
+      obtain ⟨f',hf,out⟩ := (left_ x.val).mp (List.mem_map.mpr ⟨x,mx,rfl⟩)
+      rw [hx] at hf; cases hf
+      exact out mem
+  · constructor
+    · intro h; have := (List.getElem?_eq_some_iff.mp h).1; omega
+    · intro mem; exact absurd (found.within f mem) lt
+#print axioms active_right
 end
 
 end WasmChosen

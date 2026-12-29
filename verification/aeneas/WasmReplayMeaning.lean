@@ -1804,30 +1804,58 @@ theorem At.next {g : Setting} {late turn left begun rest r} {v : View} (h : At g
 
 /-! ## Whole parses -/
 
-/-- `unselected` only grows. -/
-def Grows (v v' : View) : Prop := v'.unselected = [] → v.unselected = []
+/-- `unselected` only grows, and what was begun stays so. -/
+structure Grows (v v' : View) : Prop where
+  chosen : v'.unselected = [] → v.unselected = []
+  begun : ∀ f : Nat, v.progress[f]? ≠ some .Unplaced → v'.progress[f]? ≠ some .Unplaced
 
-theorem Grows.then {a b c : View} (h : Grows a b) (k : Grows b c) : Grows a c := fun e => h (k e)
+theorem Grows.same {v v' : View} (a : v'.unselected = v.unselected := by rfl) (b : v'.progress = v.progress := by rfl) : Grows v v' :=
+  ⟨fun e => a ▸ e,fun _ m => b ▸ m⟩
+
+theorem Grows.then {a b c : View} (h : Grows a b) (k : Grows b c) : Grows a c := ⟨fun e => h.chosen (k.chosen e),fun f m => k.begun f (h.begun f m)⟩
+
+theorem set_begun {l : List load_order.Parse} {f k : Nat} {x : load_order.Parse} (ne : x ≠ .Unplaced) (h : l[f]? ≠ some .Unplaced) :
+    (l.set k x)[f]? ≠ some .Unplaced := by
+  rw [List.getElem?_set]
+  split
+  · split
+    · simpa using ne
+    · simp
+  · exact h
+
+theorem begun_grows (v : View) (f : Nat) : Grows v (v.begun f) := by
+  refine ⟨fun e => by rw [(View.begun_lists _ _).1] at e; exact e,fun e m => ?_⟩
+  unfold View.begun
+  split
+  · exact set_begun (by simp) m
+  · exact m
+
+theorem begun_begins (v : View) (f : Nat) : (v.begun f).progress[f]? ≠ some .Unplaced := by
+  unfold View.begun
+  split
+  · simp only [List.getElem?_set,ite_true]
+    split <;> simp
+  · assumption
 
 theorem extracted_grows (w : World) (v : View) (m id : Nat) : Grows v (v.extracted w m id) := by
-  unfold Grows View.extracted
+  unfold View.extracted
   split
-  · exact fun e => e
+  · exact .same
   · simp only
     split
-    · rw [(View.begun_lists _ _).1]; exact fun e => e
-    · simp
+    · exact .then .same (begun_grows _ _)
+    · exact ⟨by simp,fun _ m => m⟩
 
 theorem referred_grows (w : World) (v : View) (id : Nat) : Grows v (v.referred w id) := by
   unfold View.referred
   split
-  · exact fun e => e
+  · exact .same
   · simp only
     split
-    · exact fun e => e
+    · exact .same
     · split
-      · exact extracted_grows w {v with state := v.state.set id .undefined} _ _
-      all_goals exact fun e => e
+      · exact .then .same (extracted_grows w {v with state := v.state.set id .undefined} _ _)
+      all_goals exact .same
 
 theorem defined_grows (w : World) (v : View) (f : Nat) (x : Sym) : Grows v (v.defined w f x) := by
   unfold View.defined
@@ -1835,37 +1863,41 @@ theorem defined_grows (w : World) (v : View) (f : Nat) (x : Sym) : Grows v (v.de
   · simp only
     split
     · split
-      · exact fun e => e
-      · exact referred_grows w (v.scanned w) x.id
-    · exact fun e => e
-  · exact fun e => e
+      · exact .same
+      · exact .then .same (referred_grows w (v.scanned w) x.id)
+    · exact .same
+  · exact .same
+
+theorem ended_grows (v : View) (f : Nat) : Grows v (v.ended f) := by
+  refine ⟨fun e => e,fun e m => ?_⟩
+  exact set_begun (by simp) m
 
 theorem next_grows (w : World) (v : View) (f k : Nat) : Grows v (v.next w f k) := by
   unfold View.next
   split
-  · exact fun e => e
+  · exact ended_grows v f
   · simp only
     split
     · split
-      · exact fun e => e
+      · exact .same
       · split
-        · exact fun e => e
-        · exact defined_grows w _ f _
-      · exact defined_grows w _ f _
+        · exact .same
+        · exact .then .same (defined_grows w _ f _)
+      · exact .then .same (defined_grows w _ f _)
     · split
-      · exact fun e => e
-      · exact referred_grows w _ _
+      · exact .same
+      · exact .then .same (referred_grows w _ _)
 
 theorem Drains.grows {w : World} {v v' : View} (h : Drains w v v') : Grows v v' := by
   induction h with
-  | done => exact fun e => e
+  | done => exact .same
   | next _ _ ih => exact (next_grows w _ _ _).then ih
 
 theorem At.drain {g : Setting} {late turn left begun rest r} {v v' : View} (h : At g late turn left begun rest r v) (good : g.Good)
     (run : Drains g.w v v') (chosen : v'.unselected = []) : At g late turn left begun rest r v' ∧ v'.stack = [] := by
   induction run with
   | done empty => exact ⟨h,empty⟩
-  | next top rest ih => exact ih (h.next good top (rest.grows chosen)) chosen
+  | next top rest ih => exact ih (h.next good top (rest.grows.chosen chosen)) chosen
 
 /-- Between two inputs nothing is being read. -/
 def Idle (g : Setting) (late : Bool) (turn : Nat) (left : List Nat) (begun : Nat) (rest : List Task) (r : Loading × Pool Task) (v : View) : Prop :=
@@ -2095,12 +2127,12 @@ theorem OffersName.grows {w : World} {m : Nat} {pending : Bool} {v v' : View} {i
   unfold OffersName at h
   split at h
   · exact (extracted_grows w v m id).then h.grows
-  · rw [h]; exact fun e => e
+  · rw [h]; exact Grows.same
 
 theorem each_grows {T : Type} {step : View → T → View → Prop} (one : ∀ {v x v'}, step v x v' → Grows v v') {v v' : View} {l : List T} (h : Each step v l v') :
     Grows v v' := by
   induction h with
-  | nil => exact fun e => e
+  | nil => exact Grows.same
   | cons a _ ih => exact (one a).then ih
 
 theorem first_provider (w : World) (good : ∀ id m, w.provider id = some m ↔ id ∈ w.definitions m ∧ ∀ m' < m, id ∉ w.definitions m') {id m : Nat}
@@ -2130,7 +2162,7 @@ theorem offers_sim {g : Setting} {m begun rest r} (good : g.Good) {pending : Boo
     rintro v v' member waits ⟨empty,s,pool,sim,run,arrived,early⟩ each chosen
     cases each with
     | cons offers more =>
-    have chosen1 := each_grows OffersName.grows more chosen
+    have chosen1 := (each_grows OffersName.grows more).chosen chosen
     have defines := member id (List.mem_cons_self ..)
     have ⟨lt,lm⟩ := good.defined m id defines
     have members' := fun i m' => member i (List.mem_cons_of_mem _ m')
@@ -2173,7 +2205,7 @@ theorem offers_sim {g : Setting} {m begun rest r} (good : g.Good) {pending : Boo
       have loaded := (sim.load good lazy).offer good lt prov (.inr gone) (fun _ => gone)
       have loaded := loaded.pass (by intro m' e p f; rw [prov] at p; cases p; simp [Setting.known])
       have not_ : ¬v.members[m]? = some .Extracted := by rw [lazy]; simp
-      have chosen2 := offers.grows chosen1
+      have chosen2 := offers.grows.chosen chosen1
       have entered : At g false (m+1) ids begun ((ids.map fun id => .offer (g.spell id) (g.place m)) ++ rest) r (v.extracted g.w m id) := by
         unfold View.extracted at chosen2 ⊢
         rw [ite_eq_right not_] at chosen2 ⊢
@@ -2314,19 +2346,29 @@ theorem Placed.member {w : World} : ∀ {es o m l o'}, w.Placed es o m l → w.p
 theorem Offers.grows {w : World} {m : Nat} {v v' : View} (h : Offers w m v v') : Grows v v' := by
   unfold Offers at h
   have grows := each_grows OffersName.grows h
-  exact fun e => grows e
+  exact Grows.then .same (grows.then .same)
 
 theorem Precedes.grows {w : World} {o v t v' t'} (h : Precedes w o v t v' t') : Grows v v' := by
   induction h with
-  | library _ _ ih => exact ih
+  | library _ _ ih => exact .then .same ih
   | member _ _ offers _ ih => exact offers.grows.then ih
-  | stop => exact fun e => e
+  | stop => exact Grows.same
 
 theorem Follows.grows {w : World} {o v t v'} (h : Follows w o v t v') : Grows v v' := by
   induction h with
   | object _ before parse _ ih =>
-    exact before.grows.then ((show Grows _ _ from fun e => by rw [(View.begun_lists _ _).1] at e; exact e).then (parse.grows.then ih))
+    exact before.grows.then ((begun_grows _ _).then (parse.grows.then ih))
   | last before => exact before.grows
+
+/-- All objects that the command names are read. -/
+theorem Follows.eager {w : World} {o v t v'} (h : Follows w o v t v') : ∀ k : Nat, o ≤ k → k < w.eager → v'.progress[k]? ≠ some .Unplaced := by
+  induction h with
+  | @object o _ _ _ _ _ _ _ _ parse rest ih =>
+    intro k le lt
+    rcases Nat.lt_or_eq_of_le le with l | rfl
+    · exact ih k l lt
+    · exact rest.grows.begun _ (parse.grows.begun _ (begun_begins _ _))
+  | last => intro k le lt; omega
 
 /-- What is left of the inputs once something had its turn. -/
 theorem Follows.split {w : World} {o v t v'} (h : Follows w o v t v') : ∃ u t', Precedes w o v t u t' ∧
@@ -2381,7 +2423,7 @@ theorem inputs_sim {g : Setting} {rest r} (good : g.Good) {es : List Event} : �
       | object _ before parse more =>
         obtain ⟨rfl,rfl⟩ := stop before
         simp only [Setting.tasks,List.append_assoc] at idle
-        exact ih named' placed more (idle.object good lt parse (more.grows chosen)) chosen
+        exact ih named' placed more (idle.object good lt parse (more.grows.chosen chosen)) chosen
       | last => omega
     | member =>
       obtain ⟨here,placed⟩ := placed
@@ -2400,7 +2442,7 @@ theorem inputs_sim {g : Setting} {rest r} (good : g.Good) {es : List Event} : �
       | member _ _ offers more =>
         have follows := join more
         simp only [Setting.tasks,List.append_assoc] at idle
-        exact ih named' placed follows (idle.offer good (List.getElem?_eq_some_iff.mp here).1 offers (follows.grows chosen)) chosen
+        exact ih named' placed follows (idle.offer good (List.getElem?_eq_some_iff.mp here).1 offers (follows.grows.chosen chosen)) chosen
     | library items =>
       obtain ⟨here,placed⟩ := placed
       have some_ : g.w.library? o ⟨m,l⟩ = some (items.filterMap (·.1)) := by
@@ -2433,10 +2475,10 @@ theorem Sim.after {g : Setting} {late turn left v s pool} (h : Sim g late turn l
 theorem Rooted.grows {w : World} {v v' : View} {id : Nat} (h : Rooted w v id v') : Grows v v' := by
   unfold Rooted at h
   split at h
-  · rw [h]; exact fun e => e
+  · rw [h]; exact Grows.same
   · split at h
     · exact (extracted_grows w v _ _).then h.grows
-    · rw [h]; exact fun e => e
+    · rw [h]; exact Grows.same
 
 theorem Idle.root {g : Setting} {id begun rest r} {v v' : View} (h : Idle g true g.w.positions.length [] begun (.need (g.spell id) :: rest) r v)
     (good : g.Good) (lt : id < g.names) (run : Rooted g.w v id v') (chosen : v'.unselected = []) :
@@ -2487,7 +2529,7 @@ theorem Idle.root {g : Setting} {id begun rest r} {v v' : View} (h : Idle g true
       have off := (sim.turns m lm).mpr lm
       have mem := sim.offers id m p off (by simp) (by rw [found]; simpa using done_)
       rw [mem] at go
-      have chosen' := run.grows chosen
+      have chosen' := run.grows.chosen chosen
       rcases off with lazy | gone
       · have there : pool.work? (g.place m) = some (Meaning.read (g.member m) false) := by rw [sim.pool m lm,ite_eq_right (by rw [lazy]; simp)]
         simp only [Option.toList_some,taken there] at go
@@ -2541,7 +2583,7 @@ theorem roots_sim {g : Setting} {begun rest r} (good : g.Good) {needs : List (Op
       obtain ⟨lt,rfl⟩ := named
       rw [show List.filterMap (·.1) ((some id,g.spell id)::needs) = id::needs.filterMap (·.1) from rfl] at h
       cases h with
-      | cons one more => exact ih all' more (Idle.root idle good lt one (each_grows Rooted.grows more chosen)) chosen
+      | cons one more => exact ih all' more (Idle.root idle good lt one ((each_grows Rooted.grows more).chosen chosen)) chosen
 
 /-! ## The whole order -/
 
@@ -2764,7 +2806,7 @@ theorem same_order {g : Setting} (good : g.Good) {inputs es} (lists : g.Lists in
   have idle : Idle g false 0 [] 0 (g.tasks es 0 0 ++ (needs.map (fun i => .need i.2) ++ [])) (s,pool') (g.w.start g.names) := by
     refine ⟨rfl,_,_,start,by simpa [Runs] using run,⟨fun _ _ c => absurd rfl c,fun m e => ?_,fun f m => by simp [World.start] at m⟩⟩
     simp [World.start,List.getElem?_replicate] at e
-  have mid := inputs_sim good (lists_named lists) placed follows idle ((each_grows Rooted.grows rooted) chosen)
+  have mid := inputs_sim good (lists_named lists) placed follows idle ((each_grows Rooted.grows rooted).chosen chosen)
   obtain ⟨empty,s1,p1,sim,run1,calm⟩ := mid
   obtain ⟨empty2,s2,p2,sim2,run2,_⟩ := roots_sim good named (numbers ▸ rooted) ⟨empty,s1,p1,sim.after,run1,calm⟩ chosen
   cases run2.done
@@ -2792,7 +2834,7 @@ theorem order_right {i : bald_wasm_load_order.bald_wasm_load_order_types.Input} 
       o.parse.val.map (·.val) = begun ++ others ∧ o.list.val.map (·.val) = ended ++ others ∧
       s.files.toList = begun.map g.file ∧ s.listed.toList.map (begun[·]?) = ended.map some ∧
       others = (List.range g.w.objects).filter (· ∉ begun) := by
-  obtain ⟨v,v',follows,rooted,parse,list,_,none_⟩ := order_exact ran native provides fresh
+  obtain ⟨v,v',follows,rooted,parse,list,_,none_,_⟩ := order_exact ran native provides fresh
   rw [← world_,← names] at follows
   rw [← world_] at rooted parse list
   have chosen : v'.unselected = [] := by rw [← none_,selected]; rfl
@@ -2814,7 +2856,7 @@ theorem order_layout {i : bald_wasm_load_order.bald_wasm_load_order_types.Input}
     (shelved : shelveAll (#[],[]) inputs = .ok (pool,work))
     (run : Loading.walk.run {multiple := multiple} pool (work.reverse.flatten ++ needs.map fun i => .need i.2) = .ok (s,pool')) :
     (o.parse.val.map (·.val)).Perm (List.range i.active.val.length) ∧ (o.list.val.map (·.val)).Perm (List.range i.active.val.length) := by
-  obtain ⟨v,v',follows,rooted,parse,list,_,none_⟩ := order_exact ran native provides fresh
+  obtain ⟨v,v',follows,rooted,parse,list,_,none_,_⟩ := order_exact ran native provides fresh
   rw [← world_,← names] at follows
   rw [← world_] at rooted parse list
   obtain ⟨sim,empty⟩ := same_order good lists placed named numbers follows rooted (by rw [← none_,selected]; rfl) shelved run

@@ -238,12 +238,14 @@ EdgeName	wasm-memory-types	src/lib.rs	LinkerSymbol::StackLow => Some(self.stack_
 EdgeWrap	wasm-memory-types	src/lib.rs	Some(self.data_end & self.address_limit)	Some(self.data_end & (self.address_limit >> 6))	some [some 3008, some 0, some 2000, some 1024, some 2000, some 3000, some 1024, some 65536, none]	some [some 3008, some 0, some 976, some 1024, some 2000, some 3000, some 1024, some 65536, none]	WasmNamedEdges	edges_ok
 GroupsTaken	wasm-resolution	src/comdat.rs	selected.insert(group.name);	selected.insert(group.name) && false;	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
 GroupsAgain	wasm-resolution	src/comdat.rs	    if changed {	    if !changed {	some [false, false, false]	some [true, true, true]	WasmGroups	regroups_right
-ReorderCycle	wasm-resolution	src/reorder.rs	            index = source;	            index = start;	some [30, 10, 20]	some [30, 20, 10]	WasmPermute	permute_exact
+ReorderCycle	wasm-resolution	src/reorder.rs	            index = source;	            index = start;	some [30, 10, 20]	some [20, 10, 30]	WasmPermute	permute_exact
 ReorderPlace	wasm-resolution	src/reorder.rs	position[object] = index;	position[index] = object;	some [1, 2, 0]	some [2, 0, 1]	WasmPermute	positions_exact
 ReorderMoves	wasm-resolution	src/reorder.rs	&& definition == (old	&& definition != (old	some [0]	some [1]	WasmReorder	follows
 ReorderAgain	wasm-resolution	src/reorder.rs	if active[index] {	if !active[index] {	some 1	some 0	WasmReorder	follows
 FirstsScan	wasm-resolution	src/reorder.rs	|symbol| symbol.definition && symbol.id	|symbol| !symbol.definition && symbol.id	some [7]	some [5]	WasmFirsts	firsts_right
 FirstsRepeat	wasm-resolution	src/reorder.rs	!= Some(file)	== Some(file)	some [7]	some []	WasmFirsts	firsts_right
-ResolveLocal	wasm-resolution	src/link.rs	if s.local() { r }	if !s.local() { r }	some (0, 1)	some (1, 1)	WasmChosen	resolve_exact
+ResolveLocal	wasm-resolution	src/link.rs	if s.local() { r }	if !s.local() { r }	some (0, 1)	some (1, 0)	WasmChosen	resolve_exact
 DiscardedChunk	wasm-resolution	wasm-object:src/object.rs	.is_some_and(|chunk| chunk.discarded)	.is_some_and(|chunk| chunk.grouped)	some true	some false	WasmChosen	discarded_is
 DiscardedTag	wasm-resolution	wasm-object:src/object.rs	self.discarded_tags[s.index as usize - self.tag_imports.len()]	!self.discarded_tags[s.index as usize - self.tag_imports.len()]	some true	some false	WasmChosen	discarded_is
+ReplayLeft	wasm-load-order	src/load_order.rs	&& progress[object] == Parse::Unplaced	&& progress[object] != Parse::Unplaced	some [1]	some [0]	WasmReplay	order_exact
+Activate	wasm-resolution	src/reorder.rs	            active[object] = false;	            active[object] = true;	some [true, false]	some [true, true]	WasmActive	activate_exact
