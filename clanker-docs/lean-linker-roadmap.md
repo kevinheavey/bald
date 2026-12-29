@@ -209,6 +209,10 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Now |
 | [145](#stream-145-reading-pe-links) | Prove that Bald reads the command line, libraries and objects of a PE link as the Lean linker does | Now |
+| [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
+| [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Now |
+| [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Now |
+| [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3666,30 +3670,20 @@ every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) to
 4. `bald_pe_pseudo_reloc::Table` lists each use of a DLL's data once: `Corrected`.
 
 **The other stages.** Each needs only its own statement in [PeLinkStages](../verification/PeLinkStages.lean). They meet in the records of [PeLinkBald](../verification/PeLinkBald.lean): `Selected` for
-what is read and chosen, `Assigned` for addresses. B, F and H are streams 143 to 145. C, D, E and G are not started.
+what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the others.
 
 | Stream | Stage | Takes as given | Begin with | Size |
 | --- | --- | --- | --- | --- |
 | A. Base relocations and corrections | `Rebased`, `Corrected` | `Selected.Fits`, `Assigned.Fits`, C's address of a target | `apply_section`, above | Medium. This stream goes on with it |
 | B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | The rows that `bald_pe_write_exports::plan` and the import plan choose. The writers of the tables are proved | Medium |
-| C. Contents | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
-| D. Places | `Places` | `Selected.Fits`, the kept sections | `place_sections_at`, then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
-| E. Liveness | `Keeps` | `Selected.Fits` | `retain_reachable`: everything that its roots lead to stays | Medium |
+| C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
+| D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | `place_sections_at`, then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
+| E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | `retain_reachable`: everything that its roots lead to stays | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
-| G. Tables, exceptions and resources | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
+| G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
 | H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | The options that reach `HeaderInputs`, since the headers stage waits for them (`Means`) | Large |
 
-F and H decide what the records of the others mean. A and B gain most from what is proved. For the four that are not started:
-
-- **C.** (1) `resolve_name` in [bald-pe-resolve-target](../crates/bald-pe-resolve-target/src/lib.rs) finds `Selected.names`, given what its tables hold. Try it with Aeneas on its own: with all types that `resolve_target`
-  touches, the translation took more than 7 GB. (2) `resolve_target` for local symbols, and that both together are `Assigned.meant`. (3) The numbers that `target_section` adds; it translates as it is. (4) The fields:
-  [PeRelocApply](../verification/aeneas/PeRelocApply.lean) has formula, range and bytes of each type, so what is left is that `apply_section` calls it once for each relocation and leaves other bytes alone.
-- **D.** (1) `place_sections_at` in [bald-pe-image-section-layout](../crates/bald-pe-image-section-layout/src/lib.rs) puts sections apart and aligned. Aeneas stops at it ("Not implemented yet"), so look for a rewrite that costs nothing.
-  (2) The order by name after `$` and by file in `bald_pe_section_placement::place`, for `Link.Ranked`. (3) That slots, jumps and tentative storage get places of their own. (4) Sections that ICF folds share an address, which `Places` allows for read-only contents.
-- **E.** (1) `retain_reachable` in [bald-pe-section-gc](../crates/bald-pe-section-gc/src/gc.rs) marks all that its roots lead to; [the ELF walk](aeneas.md) and `bald_wasm_gc_walk` are the same kind of proof. (2) Its roots: entry point, exports, `/include`, the names of the
-  C runtime and whole lists such as `.CRT`. (3) Its edges are the relocations, the associated COMDAT sections and the exception rows. With `/opt:noref` everything stays, which is a good first case.
-- **G.** (1) `exception_directory` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) covers `.pdata` and leaves the rows in order. (2) `tls` and the load configuration, with the handlers of i386. (3) `Link.Follows` for
-  lists of functions, given the order from D. (4) `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs) merges the resource trees of the inputs.
+F and H decide what the records of the others mean. A and B gain most from what is proved.
 
 **Done when** each stage has a tested statement that follows from the claim's parts, and the first is proved about Bald. Both hold, and A is left.
 
@@ -3726,6 +3720,57 @@ then libraries, import members and `.drectve` options.
 **It gives** `Means` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) and `Selected.Fits.same` in [PeLinkBald](../verification/PeLinkBald.lean): that a file in Bald's list has the sections and symbols of the claim's.
 
 **Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.
+
+## Stream 146: PE contents
+
+Stage `Contents` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+
+**Next:**
+
+1. `resolve_name` in [bald-pe-resolve-target](../crates/bald-pe-resolve-target/src/lib.rs) finds `Selected.names`, given what its tables hold. Try it with Aeneas on its own: with all types that `resolve_target` touches, the translation took more than 7 GB.
+2. `resolve_target` for local symbols, and that both together are `Assigned.meant`.
+3. The numbers that `target_section` adds; it translates as it is.
+4. The fields: [PeRelocApply](../verification/aeneas/PeRelocApply.lean) has formula, range and bytes of each type, so what is left is that `apply_section` calls it once for each relocation and leaves other bytes alone.
+
+**Done when** the stage is proved about Bald, given `Selected.Fits` and `Assigned.Fits`.
+
+## Stream 147: PE places
+
+Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+
+**Next:**
+
+1. `place_sections_at` in [bald-pe-image-section-layout](../crates/bald-pe-image-section-layout/src/lib.rs) puts sections apart and aligned. Aeneas stops at it ("Not implemented yet"), so look for a rewrite that costs nothing.
+2. The order by name after `$` and by file in `bald_pe_section_placement::place`, for `Link.Ranked`.
+3. That slots, jumps and tentative storage get places of their own.
+4. Sections that ICF folds share an address, which `Places` allows for read-only contents.
+
+**Done when** the stage and `Assigned.Fits` are proved about Bald, given the kept sections.
+
+## Stream 148: PE liveness
+
+Stage `Keeps` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+
+**Next:**
+
+1. `retain_reachable` in [bald-pe-section-gc](../crates/bald-pe-section-gc/src/gc.rs) marks all that its roots lead to; [the ELF walk](aeneas.md) and `bald_wasm_gc_walk` are the same kind of proof.
+2. Its roots: entry point, exports, `/include`, the names of the C runtime and whole lists such as `.CRT`.
+3. Its edges are the relocations, the associated COMDAT sections and the exception rows. With `/opt:noref` everything stays, which is a good first case.
+
+**Done when** the stage is proved about Bald, given `Selected.Fits`.
+
+## Stream 149: PE tables, exceptions and resources
+
+Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
+
+**Next:**
+
+1. `exception_directory` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) covers `.pdata` and leaves the rows in order.
+2. `tls` and the load configuration, with the handlers of i386.
+3. `Link.Follows` for lists of functions, given the order from D.
+4. `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs) merges the resource trees of the inputs.
+
+**Done when** the three stages are proved about Bald, given the places and contents.
 
 ## Not planned
 
