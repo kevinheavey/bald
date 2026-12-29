@@ -232,3 +232,90 @@ fn keeps_added_definitions(option: &str, all: bool) {
         assert!(has(" keep_a") && has(" keep_b") && has(" other") == all, "{option} {out}: {symbols}\n{log}");
     }
 }
+
+/// A link defines `end` for a reference alone, and LLD `_end` too: an edit
+/// that drops the last one takes it out of the names the image exports.
+#[test]
+fn an_exported_bound_goes_with_its_last_reference() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let flags = ["-O1", "-fPIE"];
+    for (flavor, name, goes) in
+        [("ld.lld", "_end", true), ("ld.lld", "etext", true), ("ld.bfd", "end", true), ("ld.bfd", "_end", false)]
+    {
+        let main = t.obj("main.c", "int g(void); void _start(void){ g(); }", &flags);
+        let library = t.obj("library.c", "int unused(void){ return 1; }", &["-fPIC"]);
+        let dir = t.path(&format!("{flavor}{name}"));
+        std::fs::create_dir(&dir).unwrap();
+        bald_test_support_elf::elf_harness::bald_ld()
+            .args(["-shared", "--no-fork", "-o"])
+            .arg(dir.join("libx.so"))
+            .arg(library)
+            .checked_as("library");
+        let mut link = |source: &str, out: &str, cache: &str| {
+            let edit = t.obj("edit.c", source, &flags);
+            let output = bald_test_support_elf::elf_harness::bald_ld()
+                .args(["-flavor", flavor, "-pie", "-E", "--incremental", "--eh-frame-hdr", "--no-fork", "--stats"])
+                .args([&main, &edit, &dir.join("libx.so")])
+                .arg("-o")
+                .arg(dir.join(out))
+                .env("BALD_CACHE", cache)
+                .checked_as("bound relink");
+            String::from_utf8_lossy(&output.stderr).into_owned()
+        };
+        let cache = dir.join("cache").display().to_string();
+        let uses = format!("extern char {name}[]; int w; int g(void){{ return (char *)&w < {name}; }}");
+        link(&uses, "out", &cache);
+        link(&uses, "out", &cache);
+        let edited = "int w; int g(void){ return w + 2; }";
+        let log = link(edited, "out", &cache);
+        link(edited, "fresh", "0");
+        for out in ["out", "fresh"] {
+            let symbols = bald_test_support_elf::elf_harness::readelf_ok(&["-W", "--dyn-syms"], &dir.join(out));
+            let exported = symbols.lines().any(|l| l.ends_with(&format!(" {name}")));
+            assert_eq!(exported, !goes, "{flavor} {name} {out}: {symbols}\n{log}");
+        }
+    }
+}
+
+/// LLD warns of a name in `--keep-unique` or `--symbol-ordering-file` that
+/// nothing defines, and fails with `--fatal-warnings`: so does the link after
+/// the edit that removes it.
+#[test]
+fn a_removed_name_the_options_list_is_reported() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let flags = ["-O1", "-ffunction-sections"];
+    let main = t.obj("main.c", "int g(void); void _start(void){ g(); }", &flags);
+    let order = t.path("order");
+    std::fs::write(&order, "f1\nf3\n").unwrap();
+    let order = format!("--symbol-ordering-file={}", order.display());
+    let (out, cache) = (t.path("out"), t.path("cache"));
+    let link = |option: &str, edit: &std::path::Path| {
+        bald_test_support_elf::elf_harness::bald_ld()
+            .args(["-flavor", "ld.lld", "--incremental", "--icf=all", option, "--fatal-warnings"])
+            .args(["--eh-frame-hdr", "--no-fork"])
+            .args([main.as_path(), edit])
+            .arg("-o")
+            .arg(&out)
+            .env("BALD_CACHE", &cache)
+            .output()
+            .unwrap()
+    };
+    let source = |name: &str| {
+        format!(
+            "int {name}(void){{return 7;}} int (*volatile p)(void) = {name}; static __attribute__((noinline)) int f3(void){{return *(volatile int *)4;}} int g(void){{ return p() + f3(); }}"
+        )
+    };
+    for (option, message) in [
+        ("--keep-unique=f1", "could not find symbol f1 to keep unique"),
+        (order.as_str(), "symbol ordering file: no such symbol: f1"),
+    ] {
+        for _ in 0..2 {
+            let edit = t.obj("edit.c", &source("f1"), &flags);
+            assert!(link(option, &edit).status.success());
+        }
+        let edit = t.obj("edit.c", &source("f2"), &flags);
+        let output = link(option, &edit);
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && log.contains(message), "{log}");
+    }
+}

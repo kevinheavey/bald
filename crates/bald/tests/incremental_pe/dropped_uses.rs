@@ -547,3 +547,35 @@ fn new_matches_of_an_undefined_glob_are_kept() {
         assert_eq!([0x22, 0x33, 0x44].map(has), [true, true, false], "{out}: {log}");
     }
 }
+
+/// The link warns of an `/aligncomm` name that no object has, and fails with
+/// `/wx`: so does the link after the edit that removes it.
+#[test]
+fn a_removed_aligncomm_name_is_reported() {
+    let Some(t) = P::with_extra_tools(&[]) else { return };
+    let link = || {
+        Command::new(bald_executable())
+            .args(["-flavor", "lld-link", "--no-fork", "/incremental", "/nodefaultlib", "/entry:entry"])
+            .args(["/subsystem:console", "/aligncomm:named,4", "/wx"])
+            .arg(format!("/out:{}", t.path("app.exe").display()))
+            .args([t.path("entry.obj"), t.path("edit.obj")])
+            .output()
+            .unwrap()
+    };
+    assemble(&t, "entry", ".text\n.globl entry\nentry: call used\nret\n");
+    let edit = |more: &str| {
+        assemble(
+            &t,
+            "edit",
+            &format!(".text\n.globl used\nused: movl $1, %eax\nret\n.data\n.globl other\nother: .long 1\n{more}"),
+        );
+    };
+    edit(".globl named\nnamed: .long 2\n");
+    for _ in 0..2 {
+        assert!(link().status.success());
+    }
+    edit("");
+    let output = link();
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && log.contains("/aligncomm symbol named not found"), "{log}");
+}

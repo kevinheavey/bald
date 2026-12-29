@@ -146,6 +146,16 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let indexes = |chunk| object.relocs(chunk).iter().any(|r| matches!(r.kind, 6 | 20));
     let table32 = (object.memory64 && object.table_types.iter().any(|ty| !ty.wide) && object.code.iter().any(indexes))
         .then(|| hash(&[b"table32", unit.as_bytes()]));
+    // The state's data has an address in memory. It lists a thread-local, a
+    // passive or an absolute definition among those the link left out,
+    // though the link exports it: an edit that drops one links in full.
+    let unaddressed = (object.symbols.iter())
+        .filter(|s| s.kind == 1 && !s.undefined() && !s.local())
+        .filter(|s| {
+            let at = s.index as usize;
+            s.absolute() || object.data_passive.get(at) == Some(&true) || object.data.get(at).is_some_and(|d| d.tls)
+        })
+        .map(|s| hash(&[b"unaddressed", s.name.as_bytes()]));
     let lost = object.comdats.iter().filter(|group| object.comdat_discarded(group) == Some(true));
     let lost = lost.map(|group| hash(&[b"comdat", unit.as_bytes(), group.name.as_bytes()]));
     let mut items: Vec<u64> = (constructors.chain(exports).chain(exported).chain(bounded))
@@ -156,6 +166,7 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         .chain(own_table)
         .chain(tags)
         .chain(table32)
+        .chain(unaddressed)
         .chain(lost)
         .collect();
     items.sort_unstable();

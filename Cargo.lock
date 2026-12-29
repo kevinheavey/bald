@@ -4309,6 +4309,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-par",
  "bald-rayon",
+ "bald-symbol-list",
  "rustc-hash",
 ]
 
@@ -5775,6 +5776,7 @@ dependencies = [
  "bald-elf-replace-imports",
  "bald-elf-replace-inputs",
  "bald-elf-replace-object",
+ "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-par",
  "rustc-hash",

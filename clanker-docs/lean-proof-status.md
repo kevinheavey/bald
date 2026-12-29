@@ -9,6 +9,13 @@ Audited origin/main at `b5c0bcecc20d299b5fae0fc3f899d6b100758651`. **The [whole-
 3. **M** [DriverOwesUnified.correct, singleton, command, cleared](../verification/DriverOwesUnified.lean) give Correct and SystemEquivalentIfFor for Stage.link on one snapshot. The [calls](../verification/DriverStaticOpenFinishExample.lean) inject a fixed run, layout and file. Clearing byte 4099 preserves opening and unwinding but breaks contents. [DriverRouteMix.shown](../verification/DriverRouteMixMeaning.lean) gives two distinct valid model outputs for any Threads mix on a cache miss.
 4. **Integration.** [DriverProductionRoot.calls](../verification/DriverProductionRoot.lean) performs eager work in openInputs. Its select and parse just pass results on. [sameProgram, reached](../verification/aeneas/DriverProductionRootBald.lean) recover the BaldStage program and stamped objects after successful selection. Relate this front to the command adapter’s leaves and the same tail through binding, scan, assignment and publication.
 
+**The full GNU claim is false for two kinds of links, both outside this pilot (stream 132, 2026-12-29).** An earlier version of this note said that the first is in `DriverGnuDomain.Domain`. That was wrong: the domain admits no
+absolute symbols (`smallSection`), and no sections but `.text`, `.data`, `.rodata` and `.bss`. The target and the results below are not affected. Whoever widens the domain to such inputs meets both:
+
+- Two objects that both say `.globl v` and `v=5`: `ClashesFor.twice` asks the linker to refuse them, since `Choosing.Twice` counts any two strong definitions. GNU ld 2.42, LLD 23.1.5 and Bald in both modes link them.
+  With `v=6` in one of them, all four refuse. The statement needs an exception for two absolute definitions with the same value. Stream 132 prepares it on the branch `claude/stream-132`. `Choosing.Twice` and its theorems stay.
+- A program that needs `__start_x` of a section `x` that is not loaded: `ClashesFor.missing` calls the name undefined, and GNU ld and Bald make it zero.
+
 **R** reference · **M** model or example · **C** conditional · **I** translated operation under contracts · **T** executable check · **U** open. This is a source audit. Aeneas links describe merged statements and controls. The translation target is the locked ELF library without default features, with debug assertions and overflow checks on/on and off/off. Standalone Lean excludes these adapters. Neither profile establishes execution of the shipped binary. Owners follow the [roadmap](lean-linker-roadmap.md). [Inventory check](../scripts/check-lean-proof-status.py).
 
 ## One production linker on the two reads

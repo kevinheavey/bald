@@ -50,7 +50,8 @@ jobs:
     defaults:
       run:
         shell: bash
-    timeout-minutes: 75
+    # The longest suite takes 50 minutes, but 85 on a slow runner.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu

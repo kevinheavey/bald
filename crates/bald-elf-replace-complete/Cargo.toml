@@ -38,6 +38,7 @@ bald-elf-replace-revived.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
+bald-symbol-list.workspace = true
 bald-input-fingerprint.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
