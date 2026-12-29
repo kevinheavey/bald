@@ -20,7 +20,6 @@ type Key = (u64, u32);
 /// on this thread alone without a `par`.
 pub fn lay_out(par: Option<&Par>, names: &[&[u8]], start: usize) -> (Vec<u8>, Vec<u64>) {
     assert!(u32::try_from(names.len()).is_ok(), "fewer than 2^32 names");
-    let key = |(id, name): (usize, &&[u8])| (last_word(name), id as u32);
     // Equal keys compare only the prefix before those already-equal bytes.
     let compare = |a: &Key, b: &Key| {
         let rest = |id: u32| {
@@ -31,12 +30,20 @@ pub fn lay_out(par: Option<&Par>, names: &[&[u8]], start: usize) -> (Vec<u8>, Ve
     };
     let sorted: Vec<Key> = match par {
         Some(par) => {
-            let mut keys: Vec<Key> = par.iter(names).enumerate().with_min_len(CHUNK).map(key).collect();
+            let mut keys: Vec<Key> = par
+                .iter(names)
+                .enumerate()
+                .with_min_len(CHUNK)
+                .map(|(id, name)| (last_word(name), id as u32))
+                .collect();
             par.sort_unstable_by(&mut keys, compare);
             keys
         }
         None => {
-            let mut keys: Vec<Key> = names.iter().enumerate().map(key).collect();
+            let mut keys = Vec::with_capacity(names.len());
+            for name in names {
+                keys.push((last_word(name), keys.len() as u32));
+            }
             keys.sort_unstable_by(compare);
             keys
         }
