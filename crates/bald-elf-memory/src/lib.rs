@@ -350,22 +350,7 @@ fn compact_layout_prepopulate_mib(
         route @ (CompactPrepopulateRoute::Archive | CompactPrepopulateRoute::ArchiveWide) => {
             // Non-GC links are much less predictable: restrict this route to
             // explicit large archives, the common winning shape.
-            let archive_bytes = inputs.iter().fold(0u64, |bytes, input| {
-                let path = match &input.kind {
-                    InputKind::File(path) => std::path::Path::new(path.as_ref()),
-                    InputKind::ScriptFile(file) => &file.path,
-                    InputKind::Lib(name) => {
-                        return bytes.saturating_add(library_archive_bytes(name, input.link_static, lib_dirs));
-                    }
-                    InputKind::NativeFile(_) | InputKind::Framework(_) => {
-                        return bytes;
-                    }
-                };
-                if !path.extension().is_some_and(|extension| extension == "a") {
-                    return bytes;
-                }
-                bytes.saturating_add(std::fs::metadata(path).map(|metadata| metadata.len()).unwrap_or(0))
-            });
+            let archive_bytes = archive_input_bytes(inputs, lib_dirs);
             if matches!(route, CompactPrepopulateRoute::ArchiveWide) {
                 MEMORY_POLICY.compact_archive_wide_prepopulate_mib(archive_bytes).map(|mib| (mib, None)).or_else(|| {
                     MEMORY_POLICY.held_archive_wide_prepopulate_mib(archive_bytes).map(|(mib, held)| (mib, Some(held)))
@@ -377,6 +362,32 @@ fn compact_layout_prepopulate_mib(
     }
 }
 
+/// Count each occurrence, including repeated libraries. The directories
+/// stay fixed throughout this estimate, so only the spelling and static
+/// mode can change the price of a `-l`.
+fn archive_input_bytes(inputs: &[Input<'_>], lib_dirs: &[std::path::PathBuf]) -> u64 {
+    let mut prices = std::collections::BTreeMap::new();
+    inputs.iter().fold(0u64, |bytes, input| {
+        let path = match &input.kind {
+            InputKind::File(path) => std::path::Path::new(path.as_ref()),
+            InputKind::ScriptFile(file) => &file.path,
+            InputKind::Lib(name) => {
+                let key = (name.as_str(), input.link_static);
+                let price =
+                    prices.entry(key).or_insert_with(|| library_archive_bytes(name, input.link_static, lib_dirs));
+                return bytes.saturating_add(*price);
+            }
+            InputKind::NativeFile(_) | InputKind::Framework(_) => {
+                return bytes;
+            }
+        };
+        if !path.extension().is_some_and(|extension| extension == "a") {
+            return bytes;
+        }
+        bytes.saturating_add(std::fs::metadata(path).map(|metadata| metadata.len()).unwrap_or(0))
+    })
+}
+
 /// The archive a `-l` names, priced as GNU ld and ld.lld search for it:
 /// each directory in turn, a shared library first unless linking statically.
 /// Zero when it names a shared library or nothing.
@@ -384,13 +395,18 @@ fn library_archive_bytes(name: &str, link_static: bool, dirs: &[std::path::PathB
     let archive = |path: std::path::PathBuf| std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file);
     if let Some(file) = name.strip_prefix(':') {
         let is_archive = std::path::Path::new(file).extension().is_some_and(|extension| extension == "a");
-        return dirs.iter().find_map(|dir| archive(dir.join(file))).filter(|_| is_archive).map_or(0, |m| m.len());
-    }
-    for dir in dirs {
-        if !link_static && archive(dir.join(format!("lib{name}.so"))).is_some() {
+        if !is_archive {
             return 0;
         }
-        if let Some(metadata) = archive(dir.join(format!("lib{name}.a"))) {
+        return dirs.iter().find_map(|dir| archive(dir.join(file))).map_or(0, |m| m.len());
+    }
+    let shared = (!link_static).then(|| format!("lib{name}.so"));
+    let static_name = format!("lib{name}.a");
+    for dir in dirs {
+        if shared.as_ref().is_some_and(|file| archive(dir.join(file)).is_some()) {
+            return 0;
+        }
+        if let Some(metadata) = archive(dir.join(&static_name)) {
             return metadata.len();
         }
     }
@@ -654,6 +670,48 @@ mod tests {
         assert_eq!(library_archive_bytes("both", true, &dirs), 7);
         assert_eq!(library_archive_bytes(":exact.a", false, &dirs), 7);
         assert_eq!(library_archive_bytes("missing", false, &dirs), 0);
+    }
+
+    #[test]
+    fn repeated_libraries_count_in_each_mode_and_search() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        std::fs::write(first.path().join("libx.so"), b"shared").unwrap();
+        std::fs::write(second.path().join("libx.a"), b"archive").unwrap();
+        let mut dirs = [first.path().to_owned(), second.path().to_owned()];
+        let lib = |name: &str, link_static| Input {
+            kind: InputKind::Lib(name.to_owned()),
+            direct: false,
+            script_applied: false,
+            as_needed: false,
+            copy_needed: false,
+            whole_archive: false,
+            weak: false,
+            lazy: false,
+            binary: false,
+            link_static,
+            group: 0,
+        };
+        let find = lib("x", false);
+        let archive = lib("x", true);
+        let mut inputs = [
+            find.clone(),
+            archive.clone(),
+            lib(":libx.so", true),
+            lib(":libx.a", false),
+            lib("missing", false),
+            find,
+            archive,
+        ];
+        // Only the two static requests and the exact archive find seven bytes.
+        assert_eq!(archive_input_bytes(&inputs, &dirs), 3 * 7);
+        inputs.reverse();
+        assert_eq!(archive_input_bytes(&inputs, &dirs), 3 * 7);
+        // An earlier archive wins even for a dynamic lookup.
+        dirs.reverse();
+        assert_eq!(archive_input_bytes(&inputs, &dirs), 5 * 7);
+        std::fs::write(second.path().join("libx.a"), b"new").unwrap();
+        assert_eq!(archive_input_bytes(&inputs, &dirs), 5 * 3);
     }
 
     #[test]
