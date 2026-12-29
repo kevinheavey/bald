@@ -202,6 +202,18 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 
 Three kinds of body are left out: those that name data or element segments, whose length may change, those with room for later edits, and `--compress-relocations`.
 
+**Where data goes.** `data_placed` in [WasmDataPlaced](../verification/aeneas/WasmDataPlaced.lean) proves stage `Data` for each segment without strings, given its address:
+
+- `join_ok` in [WasmSegmentGather](../verification/aeneas/WasmSegmentGather.lean): `bald_wasm_image_data::join` patches each kept segment once, and adds common symbols and
+  pools of strings. The output segments then have each byte at its address and zeros between them. They are in order and don't overlap
+  (`finish_ok` in [WasmSegmentJoin](../verification/aeneas/WasmSegmentJoin.lean)).
+- `emit_ok` and `emit_movable_ok` ([WasmSegmentWrite](../verification/aeneas/WasmSegmentWrite.lean), [WasmSegmentMove](../verification/aeneas/WasmSegmentMove.lean)): the
+  data section that Bald appends. It reads as these segments (`pieces_read`, `moved_read`).
+- `static_memory` and `movable_memory`: so memory has these bytes when the module starts, if what the start function clears is zero (`Clears`).
+
+They assume that layout gives segments disjoint addresses. An empty segment may share the address of the next one, but has to come first. Otherwise joining the two would drop the
+bytes of the other. `Known` has the rest: which segment of Bald's belongs to a file's, and that there is room for it.
+
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 
 - **Translate as they are:** `bald_wasm_resolution::link::resolve` and `same_function_type`.

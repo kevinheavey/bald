@@ -6,7 +6,6 @@ use bald_wasm_object::object::{Reloc, TRAP_BODY};
 use bald_wasm_output::output::Linked;
 use bald_wasm_reloc_field::RelocEncoding;
 use bald_wasm_resolution::link::{function_type_index, symbol_ref};
-use std::borrow::Cow;
 
 /// A snapshot addresses bodies by CODE ordinal, excluding imported functions.
 /// Only the constructor can turn a finalized function index into an ordinal.
@@ -332,56 +331,25 @@ pub fn image(
             Some(global) => Address::BasePlus { global, offset },
         })
     };
-    // Ordinary data acquired addresses monotonically in layout order. Pooled
-    // strings and common symbols are appended separately and still need sorting.
-    let mut pending_segments =
-        bald_wasm_segments::segments::Pending::new(strings.pools().is_empty() && commons.is_empty());
     let zeroed = (!opts.pic() || opts.pie()) && !opts.memory_interface.imported();
     // As in wasm-ld, only BSS is left out of the data section: TLS zeros
     // stay in the one TLS segment that each thread's block copies.
     let zero_fill = !opts.emit_relocs && (init_memory_id.is_some() || zeroed);
-    let mut function_offsets = bald_wasm_patch::FunctionOffsets::new();
     let names = bald_wasm_segments::segments::Names::new(opts, objects)?;
-    // Pooled strings are emitted once per pool. Resolve ordinary addresses
-    // only for direct chunks and stores that actually survive filtering.
+    // Only stores that survive filtering need the address of their segment.
     let address = |oi: usize, di: usize| data_addrs[oi][di].context("missing data address");
-    let direct = data
-        .iter()
-        .copied()
-        .filter(|&(oi, di)| !objects[oi].data_strings[di] || strings.pool((oi, di)).is_none())
-        .map(|(oi, di)| address(oi, di).map(|start| (oi, di, start)));
-    for chunk in direct {
-        let (oi, di, start) = chunk?;
-        let d = &objects[oi].data[di];
-        let name = names.get(objects, (oi, di));
-        let previous_offsets = function_offsets.len();
-        pending_segments.push((
-            name,
-            start,
-            if d.relocs.is_empty() {
-                Cow::Borrowed(d.bytes)
-            } else {
-                Cow::Owned(patcher.patch_data(oi, di, &code_offsets, &mut function_offsets)?)
-            },
-            d.tls,
-            // A function-relative initializer may become nonzero once the
-            // synthetic CODE prefix is added; retain its storage until then.
-            name.starts_with(".bss") && zero_fill && function_offsets.len() == previous_offsets,
-        ));
-    }
-    for &(address, size) in commons.values() {
-        pending_segments.push((".bss", address, Cow::Owned(vec![0; usize::try_from(size)?]), false, zero_fill));
-    }
-    for pool in strings.pools() {
-        pending_segments.push((
-            pool.name.as_str(),
-            pool.base.unwrap(),
-            Cow::Borrowed(pool.bytes.as_slice()),
-            false,
-            false,
-        ));
-    }
-    let mut output_segments = pending_segments.finish()?;
+    let (mut output_segments, function_offsets) = bald_wasm_image_data::join(
+        &bald_wasm_image_data::Input {
+            patcher: &patcher,
+            strings: &strings,
+            data: &data,
+            names: &names,
+            code_offsets: &code_offsets,
+            commons: commons.len(),
+            zero_fill,
+        },
+        commons.values().copied(),
+    )?;
     let mut data_count = passive_data.len() as u32;
     for segment in &mut output_segments {
         if segment.runtime.index.is_some() {
@@ -688,33 +656,15 @@ pub fn image(
             bald_wasm_segments::segments::emit_data(&mut output, segments, memory64)?;
         }
     } else if output_data_count != 0 {
-        p.clear();
-        uint(&mut p, output_data_count);
-        for &(oi, di) in &passive_data {
-            p.push(1);
-            blob(&mut p, objects[oi].data[di].bytes);
-        }
-        let combined =
-            || (output_segments.iter()).filter(|s| s.runtime.index.is_some() && !(pic_templates && s.runtime.tls));
-        if combined_data {
-            let stored_end = combined().map(|s| s.runtime.address + s.bytes.len() as u64).max().unwrap_or(0);
-            let mut merged = vec![0; usize::try_from(stored_end)?];
-            for segment in combined() {
-                let start = segment.runtime.address as usize;
-                merged[start..start + segment.bytes.len()].copy_from_slice(&segment.bytes);
-            }
-            p.extend([0, 0x23]);
-            uint(&mut p, memory_base);
-            p.push(0x0b);
-            blob(&mut p, &merged);
-        }
-        for segment in (output_segments.iter()).filter(|s| pic_templates && s.runtime.tls) {
-            if segment.runtime.index.is_some() {
-                p.push(1);
-                blob(&mut p, &segment.bytes);
-            }
-        }
-        section(&mut output, 11, &p);
+        let passive = passive_data.iter().map(|&(oi, di)| objects[oi].data[di].bytes);
+        bald_wasm_segments::segments::emit_movable(
+            &mut output,
+            output_data_count,
+            passive,
+            &output_segments,
+            pic_templates,
+            memory_base,
+        )?;
     }
     // As in wasm-ld, custom sections keep the order in which the inputs
     // first name them.

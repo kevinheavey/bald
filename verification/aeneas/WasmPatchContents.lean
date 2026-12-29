@@ -43,7 +43,7 @@ private theorem filled_ok (laid : Laid p object l out im used) {code : Bool} {f 
     (start : s.val = c.bytes.val)
     (place : ∀ fx ∈ fixups, FieldIn l im f fx (d.map (·.val)) (if code then none else some here))
     (run : Patcher.image_fields p oi c d places s offs = ok (.Ok (), t, offs')) :
-    offs' = offs ∧ l.Contents out im code f here (WasmField.bytes c.bytes.val) fixups (WasmField.bytes t.val) := by
+    offs' = offs ∧ l.Contents out im code f here (WasmField.bytes c.bytes.val) fixups (WasmField.bytes t.val) ∧ t.val.length = c.bytes.val.length := by
   obtain ⟨o, relocs, at_, list, rfl⟩ := read.list
   obtain ⟨_, limit⟩ := laid.limit
   obtain ⟨same, filled, names, values, bytes⟩ := fields_ok (object := object) at_ list limit laid.types (fun r hr =>
@@ -55,8 +55,11 @@ private theorem filled_ok (laid : Laid p object l out im used) {code : Bool} {f 
     (fun x hx => read.claims _ (inside x hx)) (fun x hx => read.plain _ (inside x hx)) (fun x hx => read.mine _ (inside x hx))
     (fun x hx => by rw [show (records p object).object f = oi.val from read.file]; exact values x hx)
   rw [names] at this
-  rw [bytes, start]
-  exact this
+  refine ⟨by rw [bytes, start]; exact this, ?_⟩
+  have length := (put_same code (b := WasmField.bytes c.bytes.val) (l := filled) (by rw [names]; exact read.whole) (Nat.zero_le _)).1
+  rw [← start, ← bytes] at length
+  rw [← start]
+  simpa [WasmField.bytes] using length
 
 /-- **Code.** A copy of a function body has the contents that the claim asks for once `in_place` returns without an error. -/
 theorem body_ok (laid : Laid p object l out im used) {source : PatchSource} (mine : source.patcher = p) {f : Nat} {fixups}
@@ -68,7 +71,7 @@ theorem body_ok (laid : Laid p object l out im used) {source : PatchSource} (min
   obtain ⟨⟨r, t', o⟩, h, h1⟩ := bind_ok_ex run
   have := ok_inj h1
   cases this
-  exact (filled_ok laid (code := true) read copy (fun _ _ => .inl ⟨rfl, rfl⟩) h).2
+  exact (filled_ok laid (code := true) read copy (fun _ _ => .inl ⟨rfl, rfl⟩) h).2.1
 
 /-- The same for `write`, which copies the body first. -/
 theorem write_ok (laid : Laid p object l out im used) {source : PatchSource} (mine : source.patcher = p) {f : Nat} {fixups}
@@ -90,7 +93,7 @@ theorem data_ok (laid : Laid p object l out im used) {f n : Nat} {oi di : Std.Us
     (read : Read p object l im used f oi c (some n) fixups)
     (placed : im.at (.data f di.val 0) = some n) (segment : l.segment? f di.val = some (info, bytes, fixups))
     {places offs offs'} {v : alloc.vec.Vec Std.U8} (run : Patcher.patch_data p oi di places offs = ok (.Ok v, offs')) :
-    offs' = offs ∧ l.Contents out im false f n (WasmField.bytes c.bytes.val) fixups (WasmField.bytes v.val) := by
+    offs' = offs ∧ l.Contents out im false f n (WasmField.bytes c.bytes.val) fixups (WasmField.bytes v.val) ∧ v.val.length = c.bytes.val.length := by
   unfold Patcher.patch_data at run
   obtain ⟨os, hos, h1⟩ := bind_ok_ex run
   have : os = p.inputs.objects := by simpa [bald_wasm_object.numbering.FinalInputs.impl.objects, eq_comm] using hos
@@ -113,13 +116,13 @@ theorem data_ok (laid : Laid p object l out im used) {f n : Nat} {oi di : Std.Us
   | Ok u =>
   simp at h6
   obtain ⟨made, moved⟩ := h6
-  obtain ⟨same, contents⟩ := filled_ok laid (code := false) (here := n) read copy
+  obtain ⟨same, contents, length⟩ := filled_ok laid (code := false) (here := n) read copy
     (fun fx mem => .inr ⟨di.val, n, info, bytes, fixups, rfl, rfl, placed, segment, mem⟩) h
   subst same
   refine ⟨moved.symm, ?_⟩
   have : v.val = t.val := by rw [← made]; rfl
   rw [this]
-  exact contents
+  exact ⟨contents, length⟩
 
 #print axioms body_ok
 #print axioms write_ok

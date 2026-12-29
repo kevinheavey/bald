@@ -1704,6 +1704,7 @@ bald-wasm-gc-walk = { path = "crates/bald-wasm-gc-walk", version = "3.0.0" }
 bald-wasm-global-order = { path = "crates/bald-wasm-global-order", version = "16.0.0" }
 bald-wasm-image = { path = "crates/bald-wasm-image", version = "3.0.0" }
 bald-wasm-image-code = { path = "crates/bald-wasm-image-code", version = "4.0.0" }
+bald-wasm-image-data = { path = "crates/bald-wasm-image-data", version = "1.0.0" }
 bald-wasm-image-layout = { path = "crates/bald-wasm-image-layout", version = "4.0.0" }
 bald-wasm-image-prefix = { path = "crates/bald-wasm-image-prefix", version = "4.0.0" }
 bald-wasm-image-sections = { path = "crates/bald-wasm-image-sections", version = "4.0.0" }
