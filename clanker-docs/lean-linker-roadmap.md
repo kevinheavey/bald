@@ -213,6 +213,8 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Now |
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Now |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
+| [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
+| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3670,22 +3672,22 @@ the first of a link: it needs no other stage.
 1. Prove that both together choose what `Job.read` does under one of the `Rules`.
 2. Say in `Meanings` what the driver's records stand for, so that the other stages can use them.
 
-**The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean).
+**The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). D and H are streams 151 and 150. B, C, E, F and G are not started.
 
 | Stream | Stage | Begin with | Size |
 | --- | --- | --- | --- |
 | A. Selection | `Selects`, `Chosen` | The loading of archive members, above | Large. This stream goes on with it |
 | B. Liveness | `Keeps` | `bald_macho_live::compute`. Wait for the records of A | Medium |
 | C. Addresses | `Laid`, `Places` | `bald_macho_section_merge::merge`, then `bald_macho_layout::layout` | Large |
-| D. Fields | `Cells`, `Fields`, `Bytes`, and the store of words that `Hinted` assumes | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
+| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes`, and the store of words that `Hinted` assumes | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
 | E. Pointers and startup | `Pointers`, `Exports`, `Starting` | `bald_macho_exports::collect`. The writers of both encodings and of the trie are proved | Medium |
 | F. Unwinding | `Unwinding` | `bald_macho_unwind_write::unwind_info`. Its pages are proved | Medium |
 | G. Header and libraries | `Asked`, `Libraries`, `Readable` | `bald_macho_commands` | Medium |
-| H. Reading | Arguments, archives, objects and stubs | `bald_macho_input` against `ObjectFile.read` | Large, independent of the others |
+| H. [Reading](#stream-150-reading-mach-o-links) | Arguments, archives, objects and stubs | `bald_macho_input` against `ObjectFile.read` | Large, independent of the others |
 
 A and H decide what the records of the others mean, so B and C gain from waiting for the first part of A.
 
-**Done when** the claim and its stages are tested and the first stage is proved about Bald. Both hold. What remains is to divide the other stages.
+**Done when** the claim and its stages are tested and the first stage is proved about Bald. Both hold, and A is left.
 
 ## Stream 142: the claim for PE/COFF
 
@@ -3805,6 +3807,27 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 4. `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs) merges the resource trees of the inputs.
 
 **Done when** the three stages are proved about Bald, given the places and contents.
+
+## Stream 150: reading Mach-O links
+
+The other stages take for granted that Bald's records say what is in the command line and the files. This proves it.
+
+**Next:** `bald_macho_input` against `ObjectFile.read`: sections, symbols and relocations, and the pieces that each section is cut into. Then archives, then dylibs and `.tbd` stubs,
+then the options, with those that objects ask for (`LC_LINKER_OPTION`).
+
+**Done when** Bald's records of each input agree with the Lean linker's, for every file and command that both accept.
+
+## Stream 151: Mach-O fields
+
+Stages `Cells`, `Fields` and `Bytes` of [the Mach-O claim](macho-link-claim.md#stages).
+
+**Next:**
+
+1. The part of `bald-macho-loh` that finds, reads and stores instruction words and looks up GOT slots does what its interface says. [Optimization hints](macho-link-claim.md#optimization-hints) assumes that.
+2. `bald_macho_finish_relocate::relocate` calls the proved formula once for each relocation, with the address that the claim means, and leaves other bytes alone.
+3. Each stub, thunk and cell leads to its symbol.
+
+**Done when** the three stages are proved about Bald, given the addresses and the chosen definitions, and the hints proof assumes nothing about stored words.
 
 ## Not planned
 
