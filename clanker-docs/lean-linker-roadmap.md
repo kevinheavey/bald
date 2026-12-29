@@ -200,6 +200,12 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Now |
 | [135](#stream-135-webassembly-code-and-data) | Prove that Bald fills in the code and data of a WebAssembly module as the claim asks | Now |
 | [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
+| [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
+| [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Now |
+| [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does | Now |
+| [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | After 134, by its session |
+| [141](#stream-141-the-claim-for-mach-o) | State what a correct Mach-O link by Bald is, and divide its proof | Now |
+| [142](#stream-142-the-claim-for-pecoff) | State what a correct PE/COFF link by Bald is, and divide its proof | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3465,18 +3471,18 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 1. Prove that for links without bitcode the order in which it parses and lists files is that of `resolveIn`, and that it loads the same archive members.
 2. Then the winner of each name (`select::definitions`) and COMDAT groups (`select_comdats`), and with them `Job.Selects`.
 
-**The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). B, E and F are streams 134 to 136. C, D, G and H are not started.
+**The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
 
 | Stream | Stage | Begin with | Size |
 | --- | --- | --- | --- |
 | A. Selection | `Job.Selects`, `Chosen` | The order of loading, above | Large. This stream goes on with it |
 | B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Only Lean: a right module made of valid files is valid. The typing rules are in `WasmLinkValidSpec` | Medium, independent of Rust |
-| C. Liveness | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
-| D. Numbers | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
+| C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
+| D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | `Patcher::value`, which should compute what `Link.claim` asks. Range and bytes of fields are proved | Large |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that `bald_wasm_image_sections` chooses. The writers are proved | Medium |
-| G. Startup and custom sections | `Starting`, `Customs` | `__wasm_call_ctors` and wrapped commands | Medium |
-| H. Reading | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
+| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors` and wrapped commands | Medium |
+| H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
 A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
 
@@ -3547,6 +3553,65 @@ rows that they get. Nothing says that these are the right rows.
 Then the order and framing of the sections in the finished file.
 
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.
+
+## Stream 137: WebAssembly liveness
+
+Stage `Keeps` of [the WebAssembly claim](wasm-link-claim.md#stages): everything that kept things need is kept.
+
+**Next:** prove that `bald_wasm_gc_walk::walk` marks all that its roots lead to, on top of the proved bitmaps of marks, also when several threads mark at once.
+Then that `bald_wasm_gc_roots::prepare` gives it all roots of the claim, and the edges are the relocations of the files.
+
+**Done when** the stage is proved about Bald, given the chosen files and definitions.
+
+## Stream 138: WebAssembly numbers
+
+Stage `Numbers` of [the WebAssembly claim](wasm-link-claim.md#stages): indices, table entries and addresses are in range, aligned and apart.
+
+**Next:** `bald_wasm_memory_layout::layout` and `bald_wasm_memory_values::assign`. Then the index spaces of functions, globals, tables, tags and types in
+`bald_wasm_imports::imports::run` and `bald_wasm_image_layout::layout::prepare`.
+
+**Done when** the stage is proved about Bald, given the kept things.
+
+## Stream 139: reading WebAssembly links
+
+`join` in [WasmLinkStages](../verification/WasmLinkStages.lean) takes for granted that Bald's records say what is in the command line and the files. This proves it.
+
+**Next:** `bald_wasm_args::parse_link` gives what `Settings.parse` gives, or refuses. Then archives, and the parser of objects against `readObject`: first
+the symbol table and the relocations, since all other stages use them.
+
+**Done when** Bald's records of each input agree with the Lean linker's, for every file that both accept.
+
+## Stream 140: WebAssembly startup and custom sections
+
+Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#stages).
+
+**Next:** `__wasm_call_ctors`: all constructors once and in order. Then wrapped commands, the start function, thread-locals and the linker's own names,
+and last the custom sections of the inputs.
+
+**Done when** both stages are proved about Bald, given the numbers.
+
+## Stream 141: the claim for Mach-O
+
+[The Mach-O linker in Lean](macho-linker.md) has a theorem about its own files (`command_sound`), and checkers of [the image](macho-image-check.md) and [its
+runtime data](macho-runtime.md) take files from any linker. [The catalog](../scripts/crates-aeneas-macho.toml) proves parts of Bald. No theorem says that a whole link by Bald is correct.
+
+**Next:** as stream 131 did [for WebAssembly](wasm-link-claim.md):
+
+1. State the claim for executables and dylibs on arm64 and x86-64, from the command line and files to the finished file: what is accepted, what refused, and what a right file is.
+2. Prove it of the Lean linker. Test it on every Mach-O program and on random links by Bald and LLD, and on damaged files.
+3. Cut it into stages that together say exactly the claim. List Bald's functions behind each, which translate, and what is proved.
+4. Propose the streams, and prove the first stage about Bald.
+
+**Done when** the claim and its stages are tested and the first stage is proved about Bald.
+
+## Stream 142: the claim for PE/COFF
+
+[`PeLinkMeaning*`](pe-link-meaning.md) says what a finished file has to keep of its inputs, and a proved checker decides it for x64, i386 and ARM64.
+[The catalog](../scripts/crates-aeneas-pe.toml) proves parts of Bald. No theorem says that a whole link by Bald is correct.
+
+**Next:** the four steps of [stream 141](#stream-141-the-claim-for-mach-o), for `.exe` and `.dll` files. Say how far `lld-link`, `link.exe` and GNU ld's command lines share one statement.
+
+**Done when** as stream 141.
 
 ## Not planned
 
