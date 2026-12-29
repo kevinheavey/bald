@@ -1,9 +1,10 @@
+import DriverArchiveVoid
 import DriverMissingPairInput
 import DriverDomainMissingDiagnostic
 
 /-! Selection before the undefined-symbol check. In a static link with
 a strong undefined global, System.passed consults the archive walker
-even on two direct objects. Its private partial definition is opaque. -/
+even on two direct objects. -/
 section
 reach members from LinkReferenceSystemLimits in LinkReference.System
 private abbrev archiveMembers : SystemLink.Input → List SystemLink.ObjectFile := members
@@ -52,8 +53,10 @@ evaluated weak : List (String × Nat) := defs.filter (·.2 == 0)
 /-- Only the object cases of the archive walk are needed. -/
 def NoMembers : Prop := inputs.flatMap archiveMembers = []
 
--- Exercise the opaque function on the very same decoded inputs. This is
--- an executable check only and is not used as a proof of NoMembers.
+theorem noMembers : NoMembers :=
+  DriverArchiveVoid.directObjects [a,SystemExample.b]
+
+-- Also check the executable walk on the decoded inputs.
 #guard (do
   let s ← (inv.interpret args : Snapshot _).run files
   let (_,_,xs) ← (System.opened s.job : Snapshot _).run files
@@ -81,6 +84,7 @@ theorem within (direct : NoMembers) : System.beyond inputs program = none := by
 theorem asks (direct : NoMembers) : AsksSystemFor inv files args program :=
   .intro hands ((go_is _ _).symm.trans opens) ((go_is _ _).symm.trans programs) covers (within direct)
 
+#print axioms noMembers
 #print axioms programs
 #print axioms asks
 end LinkReference.Equivalence.DriverGnuDomain.MissingPair
