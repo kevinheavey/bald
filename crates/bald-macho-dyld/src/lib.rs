@@ -479,10 +479,6 @@ impl FunctionStart {
     pub fn next(self, delta: u64) -> Self {
         Self(self.0 + delta)
     }
-    #[inline]
-    pub fn offset(self) -> u64 {
-        self.0
-    }
 }
 
 /// `LC_FUNCTION_STARTS`: ULEB128 deltas between function addresses.

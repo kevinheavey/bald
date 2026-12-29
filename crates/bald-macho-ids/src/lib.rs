@@ -52,11 +52,6 @@ impl DylibOrdinal {
     pub const fn raw(self) -> i64 {
         self.0
     }
-
-    #[inline]
-    pub const fn is_special(self) -> bool {
-        self.0 < 0
-    }
 }
 
 const _: [(); 8] = [(); std::mem::size_of::<DylibOrdinal>()];

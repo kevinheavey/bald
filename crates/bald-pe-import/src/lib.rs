@@ -188,11 +188,6 @@ impl Idata {
         self.detached = true;
     }
 
-    /// Each DLL's name and its imports' names, in table order.
-    pub fn dlls(&self) -> impl Iterator<Item = (&BStr, impl Iterator<Item = &BStr>)> {
-        self.dlls.iter().map(|dll| (dll.name.as_bstr(), dll.imports.iter().map(|import| import.name.as_bstr())))
-    }
-
     /// GNU SORT(*) may interleave synthesized and traditional descriptors.
     pub fn set_descriptor_offset(&mut self, index: usize, offset: u64) {
         self.dlls[index].descriptor_off = offset;

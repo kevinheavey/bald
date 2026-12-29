@@ -52,10 +52,6 @@ pub fn is_riscv_attributes_section(name: &[u8], machine: u16) -> bool {
                     | bald_elf_types::EM_SPARCV9
             ))
 }
-#[inline(always)]
-pub fn is_eh_frame_section(name: &[u8]) -> bool {
-    bald_input_types::is_eh_frame_section(name)
-}
 /// --incremental: the padded slot a section of `size` bytes occupies (see `incremental_slot_of`).
 pub fn incremental_slot(size: u64) -> u64 {
     incremental_slot_of(size)

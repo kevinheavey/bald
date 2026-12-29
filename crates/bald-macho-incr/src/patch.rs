@@ -792,6 +792,7 @@ pub fn patch(
         && tail.code_limit > 2 << 20
         && overlay.changed().map(|(_, bytes)| bytes.len() as u64).sum::<u64>() > tail.code_limit / 4;
     let replacement = if dense {
+        #[cfg(target_os = "macos")]
         drop(prepared);
         bald_output_io::fresh_signed_patch(request.output, request.transaction).map(Some)
     } else {

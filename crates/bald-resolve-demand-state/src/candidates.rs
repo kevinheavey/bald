@@ -73,12 +73,7 @@ impl Referrers {
         let at = pairs.into_iter().map(|(_, at)| at).collect();
         Definitions { referrers, at }
     }
-    /// Build, in parallel, what [`Self::collect`] keeps for libraries asked
-    /// about again. No library may have edited definitions.
-    pub fn prepare(&self, par: &bald_par::Par, libraries: &[(usize, &SharedObject<'_>)]) {
-        par.iter(libraries).for_each(|&(library, dso)| self.prepare_one(library, dso, |_| true));
-    }
-    /// As in [`Self::prepare`], given each library's slots in key order and
+    /// Prepare referrers in parallel given each library's slots in key order and
     /// [`Self::referenced_slots`] for the same catalog. Only a clear bit
     /// rules a key out. Matching slots still need the exact name comparison.
     pub fn prepare_referenced(

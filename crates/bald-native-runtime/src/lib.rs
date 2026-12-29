@@ -879,6 +879,7 @@ fn run(
                     bald_priced_inputs::total(Some(path), &parsed.common.inputs, || bytes);
                 }
                 drop(tearing_down);
+                #[cfg(windows)]
                 bald_output_unmap::run_after_release(forked);
                 #[cfg(target_os = "linux")]
                 let sweep = if elf_input {

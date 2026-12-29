@@ -41,7 +41,7 @@ pub struct EmitRelocInputs<'a, 'link> {
     /// Output insertion order, or empty for resolution order.
     pub global_order: &'a [usize],
     pub placements: &'a [&'link mut [Placement]],
-    /// --icf: folded copies, whose records `plan_sections` left out.
+    /// --icf: folded copies, whose records `plan_sections_with_pool` left out.
     pub icf_folded: &'a bald_folded_sections::FoldedSections,
     pub merge: &'a [FragMap<'link>],
     pub values: &'a [&'link [bald_input_types::SymbolValue]],

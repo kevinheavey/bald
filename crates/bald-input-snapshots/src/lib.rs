@@ -50,9 +50,6 @@ impl<'source> Read<'source> {
             bald_input_note::Bytes::Verified(self.data, self.hash)
         }
     }
-    pub fn racy(&self) -> bool {
-        self.racy_noted(bald_input_name::changed_recently(&self.metadata))
-    }
     /// The note `proven` for this read and whether it is racy, or else the
     /// ctime note of its metadata. A snapshot hit proved the disk file's
     /// time equal to its note, and a handoff read its note from the open
@@ -62,17 +59,12 @@ impl<'source> Read<'source> {
             (bald_input_name::note_time(&self.metadata), bald_input_name::changed_recently(&self.metadata))
         })
     }
-    /// [`Self::racy`] where `recent` says whether the file's note is racy.
+    /// Whether this read needs a snapshot given the recency of its file note.
     pub fn racy_noted(&self, recent: bool) -> bool {
         self.hash == 0 && (self.stable || recent)
     }
     /// Freeze a racy routing view before the parser consumes it. A private
     /// generation can then be hashed after linking without trusting mmap writes.
-    pub fn capture(self, storage: &'source bald_input_storage::LinkStorage, required: bool) -> Self {
-        let recent = bald_input_name::changed_recently(&self.metadata);
-        self.capture_noted(storage, required, recent)
-    }
-    /// [`Self::capture`] where `recent` says whether the file's note is racy.
     pub fn capture_noted(
         self,
         storage: &'source bald_input_storage::LinkStorage,
