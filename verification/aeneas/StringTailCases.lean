@@ -15,13 +15,15 @@ def place (offsets : Std.Usize → Std.U64 → Bool) : Option (List (Option Std.
   | .ok (room, _) => some room.val
   | _ => none
 
-/-- The bytes, and the only offset with which `place` returns for each name. -/
-def table : Option (List Nat) × List (Option Nat) :=
-  ((place fun _ _ => true).map fun room => room.map fun x => (x.map (·.val)).getD 256,
+/-- How much the names add, the bytes, and the only offset with which `place` returns for each name. -/
+def table : Option Nat × Option (List Nat) × List (Option Nat) :=
+  ((match (Sorted.size sorted ⟨0#usize, 3#usize⟩).match with | .ok n => some n.val | _ => none),
+    (place fun _ _ => true).map fun room => room.map fun x => (x.map (·.val)).getD 256,
     (List.range 3).map fun id => (List.range 16).find? fun q => (place fun slot x => slot.val != id || x.val == q).isSome)
 
 def TailOffset := table
 def TailNul := table
 def TailOwner := table
+def TailSize := table
 
 end StringTailCases

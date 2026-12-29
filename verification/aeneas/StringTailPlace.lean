@@ -345,5 +345,6 @@ theorem place_ok (s : Sorted) (r : core.ops.range.Range Std.Usize) (le : r.start
     have := congrArg UScalar.val e
     rw [List.take_of_length_le (by simp at this ⊢; omega)]
 
+#print axioms size_ok
 #print axioms place_ok
 end StringTailPlace

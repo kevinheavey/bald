@@ -492,7 +492,7 @@ include = []
 labels = true
 parallel = true
 cases = "StringTailCases"
-modules = { Straight = [], PartialLoop = [], WasmCut = [], StringTailPlace = ["place_ok"], StringTailPack = ["pack_ok", "lay_out_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], StringTailPlace = ["size_ok", "place_ok"], TailBytes = [], StubBytes = [], StringTailOrder = ["ordered"], StringTailPack = ["pack_ok", "lay_out_ok"] }
 
 [string-tail.models]
 "core.slice.Slice.sort_unstable_by" = "fun s f => bald_par.sort.unstable (fun a b => do let (o, _) ← opsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"

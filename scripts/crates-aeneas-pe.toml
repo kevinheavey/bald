@@ -36,7 +36,7 @@ modules = { Straight = [], DirectoryAlias = ["placed"] }
 [coff-tail-merge]
 roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
 cases = "TailPackCases"
-modules = { Straight = [], StubBytes = [], TailOrder = ["reversed", "keyed", "compared"], TailPack = ["packed", "shared"] }
+modules = { Straight = [], StubBytes = [], TailBytes = [], TailOrder = ["reversed", "keyed", "compared"], TailPack = ["packed", "shared"] }
 
 [pe-incr-weak-frontier]
 roots = [
