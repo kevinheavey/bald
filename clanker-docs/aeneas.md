@@ -169,6 +169,9 @@ more things keep a catalog short:
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
   other.
+- A run stops at the first failure. With `--keep-going`, as in CI, it checks everything else
+  too, prints each error once, and ends with a line `Failed:` for each, with
+  the crates and edits that could not be checked because of it.
 
 With `AENEAS_CARGO_TARGET_DIR` set, runs share what Cargo compiled. A crate under
 mutation gets the version suffix `+edited`, so that no later run takes it for

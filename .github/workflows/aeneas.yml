@@ -238,7 +238,7 @@ jobs:
           FORMATS: ${{ matrix.formats }}
           SHARD: ${{ matrix.shard }}
         run: |
-          args=(--shard "$SHARD")
+          args=(--keep-going --shard "$SHARD")
           for format in $FORMATS; do args+=(--format "$format"); done
           export BALD_LEAN_MODULES="$RUNNER_TEMP/lean-modules"
           scripts/check-crates-aeneas.py "${args[@]}" "$RUNNER_TEMP/aeneas"
