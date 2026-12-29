@@ -40,6 +40,7 @@ miniz_oxide = "0.9.1"
 zlib-rs = { version = "0.6.9", default-features = false, features = ["std"] }
 adler2 = "2.0.1"
 ruzstd = "0.8.3"
+zrip = { version = "0.8.38", default-features = false, features = ["frame", "simd"] }
 tempfile = "3.27.0"
 crc32fast = "1.5.0"
 # The std feature enables runtime SIMD dispatch for large XXH3 inputs.
