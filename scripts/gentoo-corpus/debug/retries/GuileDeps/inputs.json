@@ -1,0 +1,163 @@
+{
+  "base": {
+    "dev-build/autoconf-2.73-r2": "e2827701dc503ed5cf8884cdcd662afb",
+    "dev-build/autoconf-archive-2024.10.16-r2": "86f75cd325f999dfe41e574dc603314a",
+    "dev-build/autoconf-wrapper-20260320": "d8a41e702b26e7b65401b73aa0412b97",
+    "dev-build/automake-1.19": "852193cdb35eb5c4569da5ee6e4d6cdf",
+    "dev-build/automake-wrapper-20260920": "7f4ac3a6de7102ada159539b4b513c25",
+    "dev-libs/libunistring-1.4.2": "18ba7c1c2424d4b53415c93c2405399f",
+    "dev-util/pkgconf-3.0.7": "1818d010625af80c5cf472950f20c367",
+    "net-libs/gnutls-3.8.13": "2a1d1837d9727ca26e0fdfbeff248cc7",
+    "sys-apps/texinfo-7.3": "1ef2b4541fd2f64cdcb3ebc10daa391c",
+    "sys-libs/ncurses-6.5_p20251220": "b69fc751c47e9209117de5d4a5bcd750"
+  },
+  "objects": {
+    "app-arch/lzlib-1.16": {
+      "md5": "c72ab6b5b52b407b7f78296062e34d06",
+      "offset": 88986624,
+      "pack": "data/pack-00012.tar",
+      "sha256": "1c9a03e6bd318054deddf77f51e4b544d1715a15a6e7dcc3876b64a1239eb671",
+      "size": 102400,
+      "stored_size": 96252
+    },
+    "dev-libs/boehm-gc-8.2.12": {
+      "md5": "9bda7239bdab6eefc860413103778c26",
+      "offset": 10633728,
+      "pack": "data/pack-00000.tar",
+      "sha256": "039c5321de0dce930d38fde67cc94e9085312b079b5e8e0e927a278efc45f3b5",
+      "size": 450560,
+      "stored_size": 436957
+    },
+    "dev-libs/libatomic_ops-7.10.0": {
+      "md5": "d27468b9f22cf812f027a9415306a9f9",
+      "offset": 311389184,
+      "pack": "data/pack-00201.tar",
+      "sha256": "7b11257e0dcddcc1213c1fbfa59efc578c7b92fa7df0b3791f5a045598807ea4",
+      "size": 122880,
+      "stored_size": 116556
+    },
+    "dev-libs/libgit2-1.9.7": {
+      "md5": "acdc31c97bc1046ea6b86e30b25fc58e",
+      "offset": 292306944,
+      "pack": "data/pack-00007.tar",
+      "sha256": "c6972613a0a780f0f670058cdb66f75a45f7e62a53a63e81f335516923961aab",
+      "size": 890880,
+      "stored_size": 875840
+    },
+    "dev-scheme/guile-3.0.11-r1": {
+      "md5": "1c6467177dc914eafc0b89f1f7e681be",
+      "offset": 60112896,
+      "pack": "data/pack-00003.tar",
+      "sha256": "6e209356c04ecf92d60f6c5a51bef0c437ade7d9df80ea87ccb3d1161a6b9f87",
+      "size": 9502720,
+      "stored_size": 9488047
+    },
+    "net-libs/libssh2-1.11.1-r2": {
+      "md5": "6e401fdd0407ee7c6d06cadd8d7132e2",
+      "offset": 241737216,
+      "pack": "data/pack-00008.tar",
+      "sha256": "dd3b07b725c3be689fb1508a5b089593aa9bbaa9d0dbeb77944287bd0a01f12c",
+      "size": 399360,
+      "stored_size": 387999
+    },
+    "net-libs/llhttp-9.4.3": {
+      "md5": "4ad308389b9761728c82f226d19c98d0",
+      "offset": 71103488,
+      "pack": "data/pack-00003.tar",
+      "sha256": "700afcb47b7e331f3823dfb348ec4fcef9c6d282deb80a97c390c5b4e939de51",
+      "size": 71680,
+      "stored_size": 59208
+    }
+  },
+  "packages": {
+    "dev-scheme/guile-git-0.11.0": {
+      "archive": {
+        "cpv": "dev-scheme/guile-git-0.11.0",
+        "file": "distfiles/23/guile-git-v0.11.0.tar.bz2",
+        "license": "LGPL-3+",
+        "sha256": "40a33e0f00be990e92951ffb4b47d2bacf0be879b212246745c97b896f529cb8",
+        "size": 110689
+      },
+      "dependencies": [
+        "dev-libs/boehm-gc-8.2.12",
+        "dev-libs/libatomic_ops-7.10.0",
+        "dev-libs/libgit2-1.9.7",
+        "dev-scheme/guile-3.0.11-r1",
+        "net-libs/libssh2-1.11.1-r2",
+        "net-libs/llhttp-9.4.3"
+      ],
+      "ebuild": "dev-scheme/guile-git/guile-git-0.11.0.ebuild",
+      "ebuild_sha256": "dc8be992e396734f7911a7d8107c8b7b8b69b4908bc10580a3c293e39c7a384e",
+      "use": "abi_x86_64 amd64 elibc_glibc guile_targets_3-0 kernel_linux"
+    },
+    "dev-scheme/guile-gnutls-4.0.1": {
+      "archive": {
+        "cpv": "dev-scheme/guile-gnutls-4.0.1",
+        "file": "distfiles/35/guile-gnutls-4.0.1.tar.bz2",
+        "license": "LGPL-2.1+",
+        "sha256": "07ca579617486a45c1d4c11d8ec02a8249848e8ec3693d4a4aba63308efe1bad",
+        "size": 179830
+      },
+      "dependencies": [
+        "dev-libs/boehm-gc-8.2.12",
+        "dev-libs/libatomic_ops-7.10.0",
+        "dev-scheme/guile-3.0.11-r1"
+      ],
+      "ebuild": "dev-scheme/guile-gnutls/guile-gnutls-4.0.1.ebuild",
+      "ebuild_sha256": "e99ae629f08416d1cddc7d7e1480194eb92cde41e9184ee651a8c96db9e565ca",
+      "use": "abi_x86_64 amd64 elibc_glibc guile_targets_3-0 kernel_linux"
+    },
+    "dev-scheme/guile-lib-0.2.8.1": {
+      "archive": {
+        "cpv": "dev-scheme/guile-lib-0.2.8.1",
+        "file": "distfiles/44/guile-lib-0.2.8.1.tar.gz",
+        "license": "GPL-2",
+        "sha256": "1374c2d839e6a33d190cd1dabd9c7f87753f8384f55b866f3e142155c22b49b1",
+        "size": 461345
+      },
+      "dependencies": [
+        "dev-libs/boehm-gc-8.2.12",
+        "dev-libs/libatomic_ops-7.10.0",
+        "dev-scheme/guile-3.0.11-r1"
+      ],
+      "ebuild": "dev-scheme/guile-lib/guile-lib-0.2.8.1.ebuild",
+      "ebuild_sha256": "228f5125c65b1bfdb2029e7b77fa399620194ec7591f00d93d7ec48af287ef65",
+      "use": "abi_x86_64 amd64 elibc_glibc guile_targets_3-0 kernel_linux"
+    },
+    "dev-scheme/guile-lzlib-0.0.2-r100": {
+      "archive": {
+        "cpv": "dev-scheme/guile-lzlib-0.0.2-r100",
+        "file": "distfiles/43/guile-lzlib-0.0.2.tar.gz",
+        "license": "GPL-3+",
+        "sha256": "8623db77d447e7b9ffbfcbc288390e706a6b1a89b1171daed60874cfec7e4f87",
+        "size": 13291
+      },
+      "dependencies": [
+        "app-arch/lzlib-1.16",
+        "dev-libs/boehm-gc-8.2.12",
+        "dev-libs/libatomic_ops-7.10.0",
+        "dev-scheme/guile-3.0.11-r1"
+      ],
+      "ebuild": "dev-scheme/guile-lzlib/guile-lzlib-0.0.2-r100.ebuild",
+      "ebuild_sha256": "73664b4faf0c64446df3cca542be99bc9d63ea9eb0696a7b51c979ec42c345f8",
+      "use": "abi_x86_64 amd64 elibc_glibc guile_targets_3-0 kernel_linux"
+    },
+    "dev-scheme/guile-ncurses-3.1-r100": {
+      "archive": {
+        "cpv": "dev-scheme/guile-ncurses-3.1-r100",
+        "file": "distfiles/3e/guile-ncurses-3.1.tar.gz",
+        "license": "LGPL-3+",
+        "sha256": "ee89e8ceafcab9dd0ef3fc1acc9b10f4d21ba4b256d329d842d6183e63f8d733",
+        "size": 921257
+      },
+      "dependencies": [
+        "dev-libs/boehm-gc-8.2.12",
+        "dev-libs/libatomic_ops-7.10.0",
+        "dev-scheme/guile-3.0.11-r1"
+      ],
+      "ebuild": "dev-scheme/guile-ncurses/guile-ncurses-3.1-r100.ebuild",
+      "ebuild_sha256": "20e2edcbfe6509472f0c16b5329631fd230a186b1af96a322a5d0105fb29893c",
+      "use": "abi_x86_64 amd64 elibc_glibc guile_targets_3-0 kernel_linux"
+    }
+  }
+}
