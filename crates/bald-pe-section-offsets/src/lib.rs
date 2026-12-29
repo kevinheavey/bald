@@ -3,7 +3,6 @@
 //! The offsets of a link's contributions in their output sections.
 
 use bald_arithmetic::align_up_pow2 as align_up;
-use bald_par::ParIteratorExt as _;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rayon::prelude::*;
@@ -40,7 +39,7 @@ pub fn is_by_output(par: &bald_par::Par, contributions: &[(InputSectionRef, Outp
 }
 
 /// Each contribution's offset, where those of an output section are
-/// together: the sections are laid out beside each other.
+/// together.
 pub fn offsets_by_output(
     par: &bald_par::Par,
     contributions: &[(InputSectionRef, OutputSectionId, u64)],
@@ -49,30 +48,48 @@ pub fn offsets_by_output(
 ) -> Vec<u64> {
     // By every worker: one would fault its pages in for as long as the rest takes.
     let mut offsets: Vec<u64> = par.into_iter(0..needs.len()).map(|_| 0).collect();
-    let mut rest = (contributions, needs, &mut offsets[..]);
-    let runs: Vec<_> = (outsecs.iter_mut().enumerate())
-        .map(|(index, os)| {
-            let count = rest.0.partition_point(|contribution| contribution.1.index() <= index);
-            rest.0 = &rest.0[count..];
-            let needs = rest.1.split_off(..count).expect("as many needs as contributions");
-            (os, needs, rest.2.split_off_mut(..count).expect("as many offsets as contributions"))
-        })
-        .collect();
-    par.into_iter(runs).with_max_len(1).for_each_par(|par, (os, needs, offsets)| {
-        // Early merges' caps depend on what comes before.
-        if needs.len() < 2 * RUN || os.initialized_size.is_some() {
-            for (needs, offset) in needs.iter().zip(offsets) {
-                *offset = give_room(os, os.size, 1 << needs.align, needs);
-            }
-        } else {
-            (os.size, os.has_raw) = lay_out(par, needs, offsets, (os.size, os.has_raw));
-        }
-    });
+    let (mut contributions, mut needs, mut rest) = (contributions, needs, &mut offsets[..]);
+    // One after another: a large one takes every worker, and the rest are quick.
+    for (index, os) in outsecs.iter_mut().enumerate() {
+        let count = contributions.partition_point(|contribution| contribution.1.index() <= index);
+        contributions = &contributions[count..];
+        let (own, others) = needs.split_at(count);
+        needs = others;
+        let (offsets, others) = std::mem::take(&mut rest).split_at_mut(count);
+        rest = others;
+        fill(par, os, own, offsets);
+    }
     offsets
 }
 
+/// Give each of `needs` room in `os`, one after another.
+fn fill(par: &bald_par::Par, os: &mut OutSec, needs: &[Needs], offsets: &mut [u64]) {
+    // Early merges' caps depend on what comes before.
+    if needs.len() < 2 * RUN || os.initialized_size.is_some() {
+        for (needs, offset) in needs.iter().zip(offsets) {
+            *offset = give_room(os, os.size, 1 << needs.align, needs);
+        }
+    } else {
+        (os.size, os.has_raw) = lay_out(par, needs, offsets, (os.size, os.has_raw));
+    }
+}
+
 /// Contributions that one worker lays out.
-const RUN: usize = 1 << 14;
+const RUN: usize = 1 << 13;
+
+/// The first of `needs` with the largest alignment.
+fn strictest(needs: &[Needs]) -> usize {
+    let mut largest = 0;
+    for needs in needs {
+        largest = largest.max(needs.align);
+    }
+    for (at, needs) in needs.iter().enumerate() {
+        if needs.align == largest {
+            return at;
+        }
+    }
+    0
+}
 
 /// `give_room` to each of `needs`, by every worker: the end of the last, and
 /// whether any has file data. From a run's first contribution with its
@@ -83,8 +100,7 @@ fn lay_out(par: &bald_par::Par, needs: &[Needs], offsets: &mut [u64], (mut end, 
     // Where that one is, and how far after its offset the run ends.
     let runs: Vec<(usize, u64, bool)> = (par.chunks(needs, RUN))
         .map(|run| {
-            let align = run.iter().map(|needs| needs.align).max().unwrap_or(0);
-            let first = run.iter().position(|needs| needs.align == align).unwrap_or(0);
+            let first = strictest(run);
             let end = run[first + 1..].iter().fold(run[first].reserved, |end, needs| next(end, needs) + needs.reserved);
             (first, end, run.iter().any(|needs| needs.raw))
         })
@@ -95,7 +111,7 @@ fn lay_out(par: &bald_par::Par, needs: &[Needs], offsets: &mut [u64], (mut end, 
         end = run[..first].iter().fold(end, |end, needs| next(end, needs) + needs.reserved);
         end = next(end, &run[first]) + length;
     }
-    par.chunks(needs, RUN).zip(par.chunks_mut(offsets, RUN)).zip(starts).for_each(|((run, offsets), mut end)| {
+    par.chunks_mut(offsets, RUN).zip(par.chunks(needs, RUN)).zip(starts).for_each(|((offsets, run), mut end)| {
         for (needs, offset) in run.iter().zip(offsets) {
             *offset = next(end, needs);
             end = *offset + needs.reserved;

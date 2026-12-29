@@ -1,6 +1,14 @@
 case	crate	file	before	after	clean	mutant	module	theorem
 AliasCut	pe-directory-merge	src/lib.rs	Some(initialized.min(source.size))	Some(initialized)	some (true, some 8)	some (true, some 60)	DirectoryAlias	placed
 AliasEnd	pe-directory-merge	src/lib.rs	let initialized = raw.saturating_sub(offset);	let initialized = raw;	some (false, some 0)	some (true, some 4)	DirectoryAlias	placed
+AddressPage	pe-image-section-layout	src/addresses.rs	let rva = checked_align_up(room.rva, align)?;	let rva = checked_align_up(alignments.section, align)?;	some [8192, 4096]	some [4096, 4096]	PeAddresses	in_order
+AddressLarge	pe-image-section-layout	src/addresses.rs	let align = alignments.section.max(section.align);	let align = alignments.section;	some [16384, 4096]	some [12288, 4096]	PeAddresses	in_order
+AddressEmpty	pe-image-section-layout	src/addresses.rs	section.rva = checked_align_up(first, section.align)?;	section.rva = first;	some [8192, 0]	some [4096, 0]	PeAddresses	empty_ok
+OffsetEnd	pe-section-offsets	src/lib.rs	os.size = off + needs.reserved;	os.size = start + needs.reserved;	some (8, 16)	some (8, 13)	PeOffsets	fill_ok
+OffsetPiece	pe-section-offsets	src/lib.rs	largest = largest.max(needs.align);	largest = largest.min(needs.align);	some (22, [5, 16, 20])	some (27, [5, 16, 20])	PeOffsets	fill_ok
+OffsetSection	pe-section-offsets	src/lib.rs	contribution.1.index() <= index)	contribution.1.index() < index)	some ([0, 8], [3, 10])	some ([8, 0], [0, 11])	PeOffsets	offsets_ok
+AppendRoom	pe-write-plan	src/lib.rs	self.align = self.align.max(align);	self.align = self.align.min(align);	some (some 16, 18, 16, some 3)	some (some 16, 18, 4, some 3)	PeAppend	append_ok
+AppendSection	pe-write-plan	src/lib.rs	let offset = self.append(source.align, source.size)?;	let offset = self.append(source.align, source.size / 2)?;	some (some 8, 14, 8, some 9)	some (some 8, 11, 8, some 9)	PeAppend	section_ok
 TailRest	coff-tail-merge	src/lib.rs	(a, b) = (a_rest, b_rest)	(a, b) = (b_rest, a_rest)	some 1	some (-1)	TailOrder	reversed
 TailFill	coff-tail-merge	src/lib.rs	word[8 - tail.len()..]	word[..tail.len()]	some 1	some (-1)	TailOrder	reversed
 TailLength	coff-tail-merge	src/lib.rs	a.len().cmp(&b.len())	b.len().cmp(&a.len())	some (-1)	some 1	TailOrder	reversed
@@ -184,3 +192,8 @@ ChosenFlag	pe-export-merge	src/lib.rs	first.noname() || request.noname()	first.n
 ChosenNumber	pe-export-merge	src/lib.rs	Some(ordinal) => ordinal,	Some(ordinal) => ordinal + 1,	some [("e", none, 8, false, none), ("f", none, 7, false, none)]	some [("e", none, 8, false, none), ("f", none, 8, false, none)]	ChosenNumbers	assigned_ok
 ChosenTarget	pe-export-merge	src/lib.rs	target: if *target == name { None } else { Some(target.clone()) },	target: if *target == name { Some(target.clone()) } else { None },	some [("e", none, 1, false, none), ("f", some "g", 2, false, none)]	some [("e", some "e", 1, false, none), ("f", none, 2, false, none)]	ChosenNumbers	entries_ok
 ChosenForward	pe-export-merge	src/lib.rs	forwarder: if request.is_forwarder() {	forwarder: if !request.is_forwarder() {	some [("e", none, 1, false, none), ("f", some "o.g", 2, false, some "o.g")]	some [("e", none, 1, false, some "e"), ("f", some "o.g", 2, false, none)]	ChosenNumbers	entries_ok
+ResolveNull	pe-resolve-target	src/lib.rs	fallback_name.strip_prefix(b"__imp_") != Some(name)	fallback_name.strip_prefix(b"__imp_") == Some(name)	some (true, 7)	some (false, 6000)	ResolveName	name_finds
+ResolveOuter	pe-resolve-target	src/lib.rs	if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {	if sym.section_number == IMAGE_SYM_ABSOLUTE {	some (false, 5000)	some (true, 9)	ResolveTarget	target_from
+ResolveKept	pe-resolve-target	pe-local-rvas:src/lib.rs	.filter(|placement| !placement.dropped())?;	.filter(|placement| placement.dropped())?;	(some (false, 4100), none)	(none, some (false, 4116))	ResolveTarget	in_image_ok
+ResolveThunk	pe-resolve-target	src/lib.rs	return Ok(RelocTarget::image(t, None));	return Ok(RelocTarget::absolute_value(t));	some (false, 8000)	some (true, 8000)	ResolveName	name_finds
+ResolveSlot	pe-resolve-target	src/lib.rs	context.import_slot_rvas.get(x)	context.import_slot_rvas.get(name)	some (false, 7000)	none	ResolveName	name_finds

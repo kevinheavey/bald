@@ -1,0 +1,404 @@
+{
+  "dev-libs/libowfat-0.33-r1": {
+    "archive": "distfiles/b8/libowfat-0.33.tar.xz",
+    "sha256": "311ec8b3f4b72bb442e323fb013a98f956fa745547f2bc9456287b20d027cd7d",
+    "root": "libowfat-0.33",
+    "scope": "",
+    "members_sha256": "63f826315879b6fb661bacfd29040fdf8194e40bdc287d05d383ecc679304b08",
+    "license": "GPL-2",
+    "review": "README says GPL v2 only for these implementations and credits Dan Bernstein. Check copied public-domain DNS/support routines and derived manuals separately. Author contact only, no individual C grants identified.",
+    "ranges": {
+      "all": [
+        "COPYING",
+        "README"
+      ]
+    }
+  },
+  "mail-filter/rblcheck-1.5-r3": {
+    "archive": "distfiles/be/rblcheck-1.5.tar.gz",
+    "sha256": "c0f28cb0ec215ce2244e2a2008dac76bb6426adf0804f53c6784e6baeec13a47",
+    "root": "rblcheck-1.5",
+    "scope": "",
+    "members_sha256": "fbf8f05f04ca468b4b99d8b328e5d82a63ad2f60783b9a7bca4b1d718d0ff5db",
+    "license": "GPL-2",
+    "review": "Marshall headers say GPL v2 or later. Separate origip utility, MIT install script and GFDL 1.1+ manual (no invariant sections or cover texts). Check whether any accompany the target. Verify borrowed BIND 8.1.1 definitions, no separate grant there.",
+    "ranges": {
+      "all": [
+        "COPYING",
+        "AUTHORS"
+      ],
+      "1-22": [
+        "rblcheck.c"
+      ],
+      "1-17": [
+        "utils/qmail/origip.c"
+      ],
+      "1-16": [
+        "README",
+        "config/install-sh"
+      ],
+      "1-12": [
+        "docs/rblcheck.sgml"
+      ],
+      "1504-2159": [
+        "docs/rblcheck.sgml"
+      ],
+      "55-56": [
+        "rblcheck.c"
+      ]
+    }
+  },
+  "net-dns/ndu-0.4-r4": {
+    "archive": "distfiles/c1/ndu-0.4.tar.gz",
+    "sha256": "27a2f523cee765db142b5582087866a90050fa00f1b365c800305204fc0c6d40",
+    "root": "ndu-0.4",
+    "scope": "",
+    "members_sha256": "90961d2ef414310083fa9eabf666542a49337b1d45b2ad22dfc257854eb0ffb7",
+    "license": "GPL-2",
+    "review": "Newbigin headers and spec say GPL without a version. No bundled full grant. Verify version and headerless files independently of Gentoo GPL-2.",
+    "ranges": {
+      "1-4": [
+        "src/dnstouch.cpp",
+        "src/ndu.cpp",
+        "src/string.cpp",
+        "src/string.h",
+        "src/tlist.cpp",
+        "src/token.cpp",
+        "src/token.h",
+        "src/token2.cpp",
+        "src/token2.h"
+      ],
+      "1-5": [
+        "src/dnsedit",
+        "ndu.spec"
+      ]
+    }
+  },
+  "net-libs/libnetfilter_acct-1.0.3-r1": {
+    "archive": "distfiles/7b/libnetfilter_acct-1.0.3.tar.bz2",
+    "sha256": "4250ceef3efe2034f4ac05906c3ee427db31b9b0a2df41b2744f4bf79a959a1a",
+    "root": "libnetfilter_acct-1.0.3",
+    "scope": "",
+    "members_sha256": "4b863ba9d147f79f569e51424c478ccb829f913d6a72e255fcfb56565cac830f",
+    "license": "LGPL-2.1",
+    "review": "Ayuso and Intra2net header and README allow LGPL 2.1 or later. Examples declare public domain. Check provenance of Linux netfilter headers and other unmarked headers.",
+    "ranges": {
+      "all": [
+        "COPYING"
+      ],
+      "66-68": [
+        "README"
+      ],
+      "1-9": [
+        "src/libnetfilter_acct.c"
+      ],
+      "55-56": [
+        "src/libnetfilter_acct.c"
+      ],
+      "1-1": [
+        "examples/nfacct-add.c",
+        "examples/nfacct-del.c",
+        "examples/nfacct-get.c"
+      ]
+    }
+  },
+  "net-libs/rpc2-2.37": {
+    "archive": "distfiles/43/rpc2-2.37.tar.gz",
+    "sha256": "44d486a350e5827cf27d6c3ea79a658e09d51b3f958351859bba509c69d16ef1",
+    "root": "coda-rpc2-2.37",
+    "scope": "lib-src/rpc2/",
+    "members_sha256": "85708e701de75bd84c7a4f681e8b8d13c2c02a947531b6a9958e738e1ccfeb9a",
+    "license": "LGPL-2.1",
+    "review": "Reconcile Gentoo LGPL-2.1 with CMU Library GPL v2 and GPL v2 (rp2gen and tests), IBM AFS disclaimers, Nokia IPv6 and COPYING interface guidance. Check generated outputs and missing CREDITS. secure/Makefile.am lists public-domain alg-fst for the library and Scott conditional grant code as EXTRA_DIST. Confirm actual selection.",
+    "ranges": {
+      "all": [
+        "AUTHORS",
+        "lib-src/rpc2/COPYING"
+      ],
+      "1-3": [
+        "lib-src/rpc2/README.ipv6"
+      ],
+      "1-14": [
+        "lib-src/rpc2/rpc2-src/pack_helper.c",
+        "lib-src/rpc2/secure/aes.h",
+        "lib-src/rpc2/secure/auth_aes_xcbc.c",
+        "lib-src/rpc2/secure/auth_none.c",
+        "lib-src/rpc2/secure/encr_aes_cbc.c",
+        "lib-src/rpc2/secure/encr_aes_ccm.c",
+        "lib-src/rpc2/secure/encr_null.c",
+        "lib-src/rpc2/secure/grunt.h",
+        "lib-src/rpc2/secure/rijndael-mikescott.h",
+        "lib-src/rpc2/secure/secure_init.c",
+        "lib-src/rpc2/secure/secure_pbkdf.c",
+        "lib-src/rpc2/secure/secure_random.c",
+        "lib-src/rpc2/secure/secure_recvfrom.c",
+        "lib-src/rpc2/secure/secure_sendto.c",
+        "lib-src/rpc2/secure/secure_setup.c",
+        "lib-src/rpc2/secure/secure_test.c"
+      ],
+      "1-15": [
+        "lib-src/rpc2/include/rpc2/pack_helper.h",
+        "lib-src/rpc2/include/rpc2/secure.h",
+        "lib-src/rpc2/rpc2-src/delay.c",
+        "lib-src/rpc2/rpc2-src/lua.c",
+        "lib-src/rpc2/secure/secure_aes.c"
+      ],
+      "1-16": [
+        "lib-src/rpc2/codatunnel/codatunnel.c",
+        "lib-src/rpc2/codatunnel/codatunnel.private.h",
+        "lib-src/rpc2/codatunnel/codatunnel.stub.c",
+        "lib-src/rpc2/codatunnel/codatunneld.c",
+        "lib-src/rpc2/codatunnel/remotedest.c",
+        "lib-src/rpc2/codatunnel/wrapper.h",
+        "lib-src/rpc2/include/rpc2/codatunnel.h",
+        "lib-src/rpc2/include/rpc2/rpc2_addrinfo.h",
+        "lib-src/rpc2/rpc2-src/compat.c",
+        "lib-src/rpc2/rpc2-src/rpc2_addrinfo.c"
+      ],
+      "1-17": [
+        "lib-src/rpc2/rpc2-src/dllist.c",
+        "lib-src/rpc2/rpc2-src/dllist.h",
+        "lib-src/rpc2/rpc2-src/errors.c",
+        "lib-src/rpc2/rpc2-src/test.h"
+      ],
+      "1-26": [
+        "lib-src/rpc2/secure/rijndael-alg-fst.c",
+        "lib-src/rpc2/secure/rijndael-alg-fst.h"
+      ],
+      "1-36": [
+        "lib-src/rpc2/secure/rijndael-mikescott.c"
+      ],
+      "1-37": [
+        "lib-src/rpc2/rpc2-src/packet.c"
+      ],
+      "1-38": [
+        "lib-src/rpc2/include/rpc2/multi.h",
+        "lib-src/rpc2/include/rpc2/rpc2.h",
+        "lib-src/rpc2/include/rpc2/se.h",
+        "lib-src/rpc2/include/rpc2/sftp.h",
+        "lib-src/rpc2/rp2gen/crout.c",
+        "lib-src/rpc2/rp2gen/rp2.h",
+        "lib-src/rpc2/rp2gen/rp2gen.h",
+        "lib-src/rpc2/rp2gen/rp2gen_parser.y",
+        "lib-src/rpc2/rp2gen/rp2main.c",
+        "lib-src/rpc2/rp2gen/symtab.c",
+        "lib-src/rpc2/rp2gen/test.c",
+        "lib-src/rpc2/rp2gen/util.c",
+        "lib-src/rpc2/rpc2-src/cbuf.c",
+        "lib-src/rpc2/rpc2-src/cbuf.h",
+        "lib-src/rpc2/rpc2-src/conn.c",
+        "lib-src/rpc2/rpc2-src/ct.c",
+        "lib-src/rpc2/rpc2-src/ctest.c",
+        "lib-src/rpc2/rpc2-src/debug.c",
+        "lib-src/rpc2/rpc2-src/ffs.c",
+        "lib-src/rpc2/rpc2-src/fxor.s",
+        "lib-src/rpc2/rpc2-src/globals.c",
+        "lib-src/rpc2/rpc2-src/host.c",
+        "lib-src/rpc2/rpc2-src/lists.c",
+        "lib-src/rpc2/rpc2-src/mkcall.c",
+        "lib-src/rpc2/rpc2-src/multi1.c",
+        "lib-src/rpc2/rpc2-src/multi2.c",
+        "lib-src/rpc2/rpc2-src/multi3.c",
+        "lib-src/rpc2/rpc2-src/rpc2.private.h",
+        "lib-src/rpc2/rpc2-src/rpc2a.c",
+        "lib-src/rpc2/rpc2-src/rpc2b.c",
+        "lib-src/rpc2/rpc2-src/rpc2test.c",
+        "lib-src/rpc2/rpc2-src/se.c",
+        "lib-src/rpc2/rpc2-src/secure.c",
+        "lib-src/rpc2/rpc2-src/sftp1.c",
+        "lib-src/rpc2/rpc2-src/sftp2.c",
+        "lib-src/rpc2/rpc2-src/sftp3.c",
+        "lib-src/rpc2/rpc2-src/sftp4.c",
+        "lib-src/rpc2/rpc2-src/sftp5.c",
+        "lib-src/rpc2/rpc2-src/sftp6.c",
+        "lib-src/rpc2/rpc2-src/sl.c",
+        "lib-src/rpc2/rpc2-src/stest.c",
+        "lib-src/rpc2/rpc2-src/trace.h"
+      ],
+      "1-39": [
+        "lib-src/rpc2/rp2gen/rp2gen_lexer.l"
+      ]
+    }
+  },
+  "net-mail/ytnef-2.1.2": {
+    "archive": "distfiles/35/ytnef-2.1.2.tar.gz",
+    "sha256": "340f03f495884611209e9c0bc943fad06ce920e8c79655aa228d5ca7418dc360",
+    "root": "ytnef-2.1.2",
+    "scope": "",
+    "members_sha256": "a0a63bfcb9314b6beab9d01324450734d8455e15f5c5c2c17f9aa3f39cb0d98c",
+    "license": "GPL-2+",
+    "review": "Hand headers say GPL v2 or later. Confirm generated files, ancillary scripts and any test data separately.",
+    "ranges": {
+      "all": [
+        "COPYING"
+      ],
+      "1-20": [
+        "lib/mapi.h",
+        "lib/mapidefs.h",
+        "lib/mapitags.h",
+        "lib/tnef-errors.h",
+        "lib/tnef-types.h",
+        "lib/ytnef.c",
+        "lib/ytnef.h",
+        "ytnef/main.c",
+        "ytnef/settings.c",
+        "ytnef/settings.h",
+        "ytnef/utility.c",
+        "ytnef/vcal.c",
+        "ytnef/vcard.c",
+        "ytnef/vtask.c",
+        "ytnefprint/main.c"
+      ]
+    }
+  },
+  "net-misc/gvrpcd-1.3-r1": {
+    "archive": "distfiles/00/gvrpcd-1.3.tar.gz",
+    "sha256": "9069e3f97478498b849122c8306fdb76879bb7010fb2a393f815a8e74d3a1209",
+    "root": "gvrpcd-1.3",
+    "scope": "",
+    "members_sha256": "dda4a3ae6796576b5f4be95654eef51a542c35cfdb19df30e2976637418d5f99",
+    "license": "GPL-2",
+    "review": "Zagrodzki daemon says GPL v2 or later. Capel/Stone-IT init script says version 2. Gentoo installs separate init and config files.",
+    "ranges": {
+      "all": [
+        "COPYING"
+      ],
+      "1-6": [
+        "gvrpcd.init"
+      ],
+      "1-20": [
+        "gvrpcd.c"
+      ],
+      "60-60": [
+        "README"
+      ]
+    }
+  },
+  "net-misc/omnisync-1.0_p20200130-r1": {
+    "archive": "distfiles/ff/omnisync-1.0_p20200130.tar.bz2",
+    "sha256": "ab2f197df9303fbd1e38d5a83f92c9bb634f39bc496a3e57835fe0072a9c68bf",
+    "root": "omnisync-c55215330b1e8a61af6d34d57d3d8236c8cc7d5b",
+    "scope": "",
+    "members_sha256": "4171800ca3a590c9a74519faceb567a0708fd2a9c68d045f4dc2dcf493c544ca",
+    "license": "GPL-2",
+    "review": "Check Andersen and Regents/Muuss terms including advertising in icmp.c. OpenSSL exception in mssl.c and mssl.h is file-specific. CMake defaults to GnuTLS, verify actual backend and unmarked files. Main banner supplies attribution only.",
+    "ranges": {
+      "all": [
+        "license.txt"
+      ],
+      "133-133": [
+        "main.c"
+      ],
+      "1-14": [
+        "mssl.c",
+        "mssl.h"
+      ],
+      "1-41": [
+        "icmp.c"
+      ],
+      "196-235": [
+        "icmp.c"
+      ]
+    }
+  },
+  "net-print/mtink-1.0.16-r2": {
+    "archive": "distfiles/c8/mtink-1.0.16.tar.gz",
+    "sha256": "187e8d145e818b4b56be203403f5fe28c02f899d30d92c58e82bcef311555ba2",
+    "root": "mtink-1.0.16",
+    "scope": "",
+    "members_sha256": "b3b167827d7317dd07fdb8bf7b53a89165fbb24a46282f6e860df99b5d51a97e",
+    "license": "GPL-2",
+    "review": "LICENCE says GPL v2 or later. Review Sarton, Waugh ppdev and askPrinter, unmarked parport, Krawitz Gimp-Print, Kamppeter, SANE and Horn backend credits against actual build. Check localized resources, legacy encodings and generated files.",
+    "ranges": {
+      "all": [
+        "html/LICENCE"
+      ],
+      "1161-1212": [
+        "mainSrc/resource.c"
+      ],
+      "86-86": [
+        "mainSrc/model.h"
+      ],
+      "636-636": [
+        "server/mtinkd.c"
+      ],
+      "21-27": [
+        "mainSrc/usbHlp.c"
+      ],
+      "1-21": [
+        "etc/mtink-cups",
+        "mainSrc/cfg1.c",
+        "mainSrc/model.h"
+      ],
+      "1-13": [
+        "detect/ppdev.h"
+      ],
+      "1-16": [
+        "mainSrc/d4lib.h"
+      ],
+      "1-17": [
+        "chooser/mtinkc.c",
+        "mainSrc/alignbt.h",
+        "mainSrc/d4lib.c",
+        "mainSrc/micon.c",
+        "mainSrc/micon.h",
+        "mainSrc/scrtxt.h",
+        "server/mtinkd.c"
+      ],
+      "1-18": [
+        "mainSrc/cfg1.h",
+        "mainSrc/checkenv.c",
+        "mainSrc/checkenv.h",
+        "mainSrc/fsb.h"
+      ],
+      "1-19": [
+        "mainSrc/mtink.c",
+        "mainSrc/mtink.h",
+        "mainSrc/scrtxt.c",
+        "mainSrc/ttink.c",
+        "mainSrc/usbHlp.c",
+        "mainSrc/version.h"
+      ],
+      "1-20": [
+        "mainSrc/cfg2.c",
+        "mainSrc/fsb.c",
+        "mainSrc/rcfile.c",
+        "mainSrc/rcfile.h",
+        "mainSrc/rdPrtDesc.h",
+        "mainSrc/rdRes.h",
+        "mainSrc/wheelmouse.h"
+      ],
+      "1-22": [
+        "mainSrc/alignbt.c",
+        "mainSrc/gimp-mtink.c"
+      ],
+      "1-23": [
+        "mainSrc/al820.c",
+        "mainSrc/alC82.c",
+        "mainSrc/bldpcode.c",
+        "mainSrc/cmd.c",
+        "mainSrc/cmd.h",
+        "mainSrc/rdPrtDesc.c",
+        "mainSrc/wheelmouse.c"
+      ],
+      "1-24": [
+        "utils/bldRes.c"
+      ],
+      "1-26": [
+        "mainSrc/rdRes.c"
+      ],
+      "1-30": [
+        "mainSrc/tooltip.h"
+      ],
+      "1-76": [
+        "mainSrc/tooltip.c"
+      ],
+      "335-341": [
+        "CHANGE.LOG"
+      ],
+      "77-82": [
+        "pyink/README"
+      ]
+    }
+  }
+}

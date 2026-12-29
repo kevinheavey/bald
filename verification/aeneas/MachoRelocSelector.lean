@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result bald_macho_reloc_field
 namespace MachoRelocSelector
 open MachoRelocPointer
 
-variable {N E T : Type} (find : Names N E) {call : core.ops.function.FnOnce T Std.U64 (core.result.Result Std.U64 E)} {names : N}
+variable {N E T : Type} (find : Names N E) {sites : section.Sites T N E} {names : N} {index : Std.Usize}
 
 /-- The answers about an ordinary symbol at `stub`. -/
 def at_ (stub : Std.U64) : Names N E :=
@@ -26,10 +26,10 @@ theorem unmoved (u : Std.U64) : U64.wrapping_add_signed u 0#i64 = u := by
   omega
 
 /-- Bald treats the call as one of a symbol at the stub, for any addend. -/
-theorem arm64_selector {out : Slice Std.U8} {f : Fixup} {route : T} {stub : Std.U64} {b : Bool} (kind : f.kind = 2#u8)
+theorem arm64_selector {out : Slice Std.U8} {f : Fixup} {v : T} {stub : Std.U64} {b : Bool} (kind : f.kind = 2#u8)
     (imported : find.imported names = ok b) (own : f.addend = 0#i64 → b = false ∧ find.weak_stub names = ok none)
     (selector : find.selector_stub names = ok (some stub)) :
-    arm64.apply find call out f names route = arm64.apply (at_ find stub) call out f names route := by
+    arm64.apply find sites out f names index v = arm64.apply (at_ find stub) sites out f names index v := by
   have first : arm64.aim find f.kind f.addend names = ok (.Ok (.Cell stub)) := by
     by_cases zero : f.addend = 0#i64
     · obtain ⟨rfl,weak⟩ := own zero
@@ -43,7 +43,7 @@ theorem arm64_selector {out : Slice Std.U8} {f : Fixup} {route : T} {stub : Std.
     · simp [offset,zero,unmoved]
     · simp [offset,zero,at_]
   simp only [arm64.apply,first,second,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,moved,lift]
-  have no : ∀ g : Bool → Result (core.result.Result Unit (Failure E) × Slice Std.U8),
+  have no : ∀ g : Bool → Result (core.result.Result Unit (Failure E) × Slice Std.U8 × T),
       (do let b ← (match f.kind with
             | 0#uscalar => ok true
             | 11#uscalar => ok true

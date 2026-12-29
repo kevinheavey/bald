@@ -73,17 +73,22 @@ pub enum TableIndices {
 }
 impl TableIndices {
     pub fn new(functions: &[u64], table_base: u64) -> Self {
-        let first = functions.iter().copied().min().unwrap_or(0);
-        let last = functions.iter().copied().max().unwrap_or(0);
-        if let Some(mut entries) = DenseRange::with_bounds(first, last, functions.len().saturating_mul(2)) {
+        let (mut first, mut last) = (u64::MAX, 0);
+        for &function in functions {
+            first = first.min(function);
+            last = last.max(function);
+        }
+        if let Some(mut range) = DenseRange::with_bounds(first, last, functions.len().saturating_mul(2)) {
+            for (index, &function) in functions.iter().enumerate() {
+                range.insert(function, table_base + index as u64);
+            }
+            Self::Dense(range)
+        } else {
+            let mut entries = hashbrown::HashMap::with_capacity(functions.len());
             for (index, &function) in functions.iter().enumerate() {
                 entries.insert(function, table_base + index as u64);
             }
-            Self::Dense(entries)
-        } else {
-            Self::Sparse(
-                functions.iter().enumerate().map(|(index, &function)| (function, table_base + index as u64)).collect(),
-            )
+            Self::Sparse(entries)
         }
     }
     /// Distinct undefined symbols may share one import, but not a table slot.
@@ -137,6 +142,20 @@ impl<T> IndexedValues<T> {
     #[inline]
     pub fn contains_key(&self, key: &Ref) -> bool {
         self.get(key).is_some()
+    }
+}
+impl IndexedValues<u32> {
+    /// Number the items one after another, from `first` on.
+    pub fn numbered(
+        lengths: impl IntoIterator<Item = usize>,
+        items: impl IntoIterator<Item = Ref>,
+        first: u32,
+    ) -> Self {
+        let mut result = Self::new(lengths);
+        for (index, item) in items.into_iter().enumerate() {
+            result.insert(item, first + index as u32);
+        }
+        result
     }
 }
 impl<T> Index<&Ref> for IndexedValues<T> {

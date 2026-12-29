@@ -134,6 +134,11 @@ MachoLeaOpcode	macho-reloc-field	src/x86_64.rs	const LEA: u8 = 0x8d;	const LEA: 
 MachoFieldPlace	macho-reloc-field	src/x86_64.rs	i128::from(input) + 4 + i128::from(addend)	i128::from(input) + i128::from(addend)	some 8	some 4	MachoRelocX64Aim	section_exact
 MachoSectionEnd	macho-reloc-field	src/difference.rs	i128::from(explicit) + i128::from(ends.from_input)	i128::from(explicit)	some 4096	some 4048	MachoRelocDifference	ends_symbol
 MachoFieldBehind	macho-reloc-field	src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	value_retargeted
+MachoTableAddend	macho-reloc-field	src/section.rs	if ARM64 { paired.addend() } else { 0 }	if ARM64 { 0 } else { paired.addend() }	some 2483028994	some 2483028992	MachoRelocSection	section_is
+MachoTablePlace	macho-reloc-field	src/section.rs	place: self.output + reloc.r_address as u64	place: self.output	some 10664528313847907328	some 10664528318142874624	MachoRelocTable	placed_is
+MachoTableRefused	macho-reloc-field	src/section.rs	Err(failure) => link.refuse(out, reloc, Some(fixup.place), failure),	Err(_) => Ok(()),	none	some 2483027968	MachoRelocEach	single_meets
+MachoTableSecond	macho-reloc-field	src/section.rs	link.ends(from, to)?	link.ends(to, from)?	some 8192	some 0	MachoRelocEach	pair_meets
+MachoTableHalf	macho-reloc-field	src/section.rs	out, from.r_address as usize,	out, 0,	some 35184372088832	some 8192	MachoRelocEach	pair_meets
 MachoPairAddend	macho-read	src/pairs.rs	value: reloc.arm64_addend()	value: i64::from(reloc.symbolnum())	some [(1, -16, false)]	some [(1, 16777200, false)]	MachoRelocPairs	pairs_exact
 MachoPairHalf	macho-read	src/pairs.rs	self.after_subtractor = true;	self.after_subtractor = arm64;	some [(0, 0, false), (1, 0, true)]	some [(0, 0, false), (1, 0, false)]	MachoRelocPairs	pairs_exact
 MachoTargetOffset	macho-reloc-target	src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals

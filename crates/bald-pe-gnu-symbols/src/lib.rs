@@ -196,10 +196,10 @@ fn define<'a>(
             .get(b".CRT".as_slice())
             .map(|id| prepared.outsecs[id.index()].rva)
             .or_else(|| {
-                prepared.symbols.dtor_list_out.map(|id| {
+                prepared.symbols.dtor_list.map(|list| {
                     // GNU's constructor lists live in .text. Empty CRT
                     // bounds in .rdata must use their own section's cursor.
-                    let id = if prepared.canonical(id) == crt { id } else { crt };
+                    let id = if prepared.canonical(list.out) == crt { list.out } else { crt };
                     let section = &prepared.outsecs[id.index()];
                     section.rva + section.size
                 })

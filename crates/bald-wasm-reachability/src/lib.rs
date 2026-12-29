@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 pub mod reachability;
+mod worker;
 
 use bald_wasm_definitions::definitions;
 

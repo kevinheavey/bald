@@ -72,12 +72,13 @@ fn fill_code_padding(par: &bald_par::Par, file: &mut [u8], prepared: &Prepared<'
 }
 
 fn write_list_sentinels(file: &mut [u8], prepared: &Prepared<'_>) -> Result<()> {
-    for out in [prepared.symbols.ctor_list_out, prepared.symbols.dtor_list_out].into_iter().flatten() {
+    for list in [prepared.symbols.ctor_list, prepared.symbols.dtor_list].into_iter().flatten() {
+        let (out, start) = (list.out, list.start);
         let section =
             prepared.outsecs.get(out.index()).context("PE constructor list references a missing output section")?;
         // A pointer of all ones: 4 bytes in a 32-bit x86 image.
         let width = if prepared.i386 { 4 } else { 8 };
-        let range = output_range(file.len(), section.file_off, width, "constructor-list sentinel")?;
+        let range = output_range(file.len(), section.file_off + start, width, "constructor-list sentinel")?;
         file[range].fill(0xff);
         let used = prepared
             .reserves

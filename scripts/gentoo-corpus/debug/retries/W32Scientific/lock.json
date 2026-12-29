@@ -1,0 +1,179 @@
+{
+  "app-misc/gcal-4.1-r3": {
+    "A": "gcal-4.1.tar.xz",
+    "recipe": "01bfc491ff4930c1b6d971170f220ea34330470fcc04fd1c86e4210338d36751",
+    "deps": {},
+    "sha256": "91b56c40b93eee9bda27ec63e95a6316d848e3ee047b5880ed71e5e8e60f61ab",
+    "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ncurses nls unicode"
+  },
+  "dev-scheme/skribilo-0.10.0-r101": {
+    "A": "skribilo-0.10.0.tar.gz",
+    "recipe": "84c955b831fd319f8a56c66fde4a8c3e721f515171caf9629899a8b105fa07c4",
+    "deps": {
+      "dev-scheme/guile-3.0.11-r1": [
+        "data/pack-00003.tar",
+        60112896,
+        9488047,
+        "6e209356c04ecf92d60f6c5a51bef0c437ade7d9df80ea87ccb3d1161a6b9f87"
+      ],
+      "dev-libs/boehm-gc-8.2.12": [
+        "data/pack-00000.tar",
+        10633728,
+        436957,
+        "039c5321de0dce930d38fde67cc94e9085312b079b5e8e0e927a278efc45f3b5"
+      ],
+      "dev-libs/libatomic_ops-7.10.0": [
+        "data/pack-00201.tar",
+        311389184,
+        116556,
+        "7b11257e0dcddcc1213c1fbfa59efc578c7b92fa7df0b3791f5a045598807ea4"
+      ],
+      "dev-scheme/guile-reader-0.6.3-r100": [
+        "data/pack-00084.tar",
+        98808320,
+        153798,
+        "90b96da266610fa8c9f59d3f37b1351c7eadbff8256b85f9dce5f71b53254a7a"
+      ],
+      "app-text/ghostscript-gpl-10.08.1": [
+        "data/pack-00039.tar",
+        304097280,
+        23921458,
+        "272e33ff1dd564fd39e75f234af3a3df819e8bf9500cf4971a1b57bbcc933e4d"
+      ],
+      "media-gfx/imagemagick-7.1.2.38": [
+        "data/pack-00130.tar",
+        156774912,
+        9714485,
+        "babf441625237fe45db8d2fee99d119e94770bf09e43e7e4792d33838cd64312"
+      ]
+    },
+    "sha256": "8cff48ee176cedfd5032649a349a46952bea50ec06720f829c1ccca29212f50e",
+    "use": "abi_x86_64 amd64 elibc_glibc guile_targets_3-0 kernel_linux"
+  },
+  "sci-electronics/ghdl-6.0.0": {
+    "A": "ghdl-6.0.0.gh.tar.gz",
+    "recipe": "c987c9a6713d355f831636ba33a58bf00e9c17e5e91d33602298dbe09b0b5ee3",
+    "deps": {
+      "sys-devel/gcc-15.3.0": [
+        "data/pack-00001.tar",
+        512,
+        169572758,
+        "24933792b5b66182e2e4b9729b8df0b936debc958ce89a2112c41d91c1bde6ab"
+      ]
+    },
+    "sha256": "2d84fbd0b238a26928e89a0256274072c6b40af1969a4f4c7be57ec3515bc622",
+    "use": "abi_x86_64 ada_target_gcc_15 amd64 elibc_glibc kernel_linux llvm_slot_22 static-libs"
+  },
+  "sci-libs/punc-1.5-r1": {
+    "A": "punc-1.5.tar.gz",
+    "recipe": "95d3809a44e86e07eb42953ed71aec0f4a9f45004ad00497f9d4a6d89cbdf784",
+    "deps": {
+      "dev-libs/maloc-1.5-r1": [
+        "data/pack-00135.tar",
+        374126592,
+        156342,
+        "450f929d9bfdce03b88e396225d2f52fec2e0a47823da8359b4c73db17d49c8c"
+      ],
+      "sci-libs/cgcode-1.0-r2": [
+        "data/pack-00164.tar",
+        128746496,
+        81588,
+        "1ba93ffa271dac569c3089dcd5dcbc16aedf927c1361cb4c94c0ed5af76093b8"
+      ],
+      "sci-libs/amd-2.4.6-r1": [
+        "data/pack-00204.tar",
+        265990144,
+        51409,
+        "f73dc985e8d91325900dbfed00766fc76744878de9f98789b0e3719fc34f4a3b"
+      ],
+      "sci-libs/umfpack-5.7.9-r1": [
+        "data/pack-00217.tar",
+        111825408,
+        304204,
+        "a47d99b5d99cd4864f49153a357be6a7420e88e444d4552352f0b30032f795d9"
+      ],
+      "sci-libs/arpack-3.9.1": [
+        "data/pack-00233.tar",
+        217766912,
+        140560,
+        "2ec36af59015a6306cc4089c1a596350593aae9a5b020e1e8356d3adb5826fd5"
+      ],
+      "dev-libs/libf2c-20240130": [
+        "data/pack-00068.tar",
+        47714304,
+        83172,
+        "f85c43bc321daf576ed96cb21cdbf4f19e75c07567f045073642ed53b7c0ab14"
+      ],
+      "sci-libs/blas-lapack-aux-wrapper-6-r1": [
+        "data/pack-00201.tar",
+        399550976,
+        76394,
+        "a2763a96e79bc59b7e2332bbe97772493a25e8d3aa33e6028475bc5d18f75422"
+      ],
+      "sci-libs/suitesparseconfig-5.4.0": [
+        "data/pack-00201.tar",
+        12067840,
+        23972,
+        "121f221aa381af931596c93db4281b6a4ea9644c3341dc2aaf9b285a4829cb26"
+      ],
+      "sci-libs/colamd-2.9.6": [
+        "data/pack-00201.tar",
+        292978688,
+        28136,
+        "7478b4bbeb7c77e423b3023e46325f01c801de6828afb9927cb334f3c8dc14b1"
+      ],
+      "sci-libs/cholmod-3.0.14-r1": [
+        "data/pack-00217.tar",
+        111306752,
+        390177,
+        "3f5e3f9771d44fe39c15851d21d5bb1d1fc8457c7fa264a378b67c47a652ddb6"
+      ],
+      "sci-libs/camd-2.4.6-r1": [
+        "data/pack-00217.tar",
+        111261184,
+        44908,
+        "1382479339dec0ad09fbabfb97500caa0ab8d93436cad1b03e9ed1ce9bf0ac4d"
+      ],
+      "sci-libs/ccolamd-2.9.6": [
+        "data/pack-00217.tar",
+        112130560,
+        33787,
+        "b0ea98574e079d0fb6babfa3c2b41cf1b790f6a2f042df8db524a709ac77656e"
+      ],
+      "sci-libs/metis-5.2.1-r2": [
+        "data/pack-00217.tar",
+        112164864,
+        521382,
+        "fd9a0286e5faa029c48b17e3cc4fdadc615b1ddc16bb0e23b42a3093fee46af4"
+      ],
+      "sci-libs/gklib-5.1.1_p20230327-r1": [
+        "data/pack-00217.tar",
+        111697920,
+        126784,
+        "85871f299dee2dbff273fb395bf77865bb51080f744a0a8e77f23fc02a08d9d5"
+      ]
+    },
+    "sha256": "6a63e4caf5dcd0529c09cd429cc94b4443ca4ba893b98b68962c0549c2a8246f",
+    "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+  },
+  "sci-physics/reduze-2.4-r1": {
+    "A": "reduze-2.4.tar.gz",
+    "recipe": "99bdf2588255f2946c063b0319674510a662fc79cbe9a66d050c75fe89e818bc",
+    "deps": {
+      "sci-libs/cln-1.3.7": [
+        "data/pack-00237.tar",
+        34745856,
+        596371,
+        "b1306a643bde52f52db7ba700461a1cf80ad3877b12b533054c533e8a98bb524"
+      ],
+      "sci-mathematics/ginac-1.8.10": [
+        "data/pack-00178.tar",
+        361467904,
+        1620800,
+        "7dbb61b4cba5daa1fe8f84016157443b11e74083825b2c6145a2075ac77c43b3"
+      ]
+    },
+    "sha256": "107d6875104f464d677410aebee6d06737c11c5ba21c2bc85e8fab7d500076f6",
+    "use": "abi_x86_64 amd64 elibc_glibc kernel_linux"
+  }
+}

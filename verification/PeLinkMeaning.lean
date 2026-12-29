@@ -356,6 +356,10 @@ def completed (f n : Nat) (s : Section) : List (Nat × Nat) :=
     | _ => []) ++
   if l.options.machine = .i386 then (s.fixups.toList.filter (l.lists f)).map fun q => (q.offset,4) else []
 
+/-- Whether symbol `k` of file `f` is a weak name that nothing defines. -/
+def absent (f k : Nat) : Bool :=
+  ((l.object? f).bind (·.symbols[k]?)).any fun s => ((l.resolved.table.find? s.name).bind (·.chosen)).any (·.claim matches .fallback _ true _)
+
 /-- S, and the numbers of its section. An address that the image has no
 place for is an error. -/
 def target (x : Output) (im : Image) (f : Nat) (q : Fixup) : Result (Reloc.Target × Option Nat) := do
@@ -382,6 +386,8 @@ structure Field where
   old : Nat
   /-- The slot whose value has to be added when the program starts. -/
   correction : Option Nat
+  /-- The symbol is a weak name that nothing defines. -/
+  absent : Bool
   deriving Repr, Inhabited
 
 def Field.span (f : Field) : Nat × Nat := (f.offset,f.rule.field.width)
@@ -394,7 +400,7 @@ def Link.fields (l : Link) (x : Output) (im : Image) (f : Nat) (s : Section) : R
     | some rule =>
       if l.lists f q then return none
       let (target,correction) ← label s!"field at {q.offset}" (l.target x im f q)
-      return some ⟨q.offset,rule,target,q.addend,← CoreLink.field s.data q.offset rule.field.width,correction⟩
+      return some ⟨q.offset,rule,target,q.addend,← CoreLink.field s.data q.offset rule.field.width,correction,l.absent f q.target⟩
 
 /-- How far behind its field a direct call or jump counts from. `none` for any other field, such as a pointer. -/
 def Field.calls? (x : Output) (a : Nat) (f : Field) : Option Nat :=
@@ -404,7 +410,8 @@ def Field.calls? (x : Output) (a : Nat) (f : Field) : Option Nat :=
 
 /-- The value `w` of a field is what the relocation asks for. A branch may also
 go to a jump that leads there. If the relocation asks for the jump to a function that was
-moved, as pointers do, a call may go to the function itself. -/
+moved, as pointers do, a call may go to the function itself. A program never makes a direct call to a
+weak name that nothing defines, since address zero is out of its reach. All linkers cut the distance to 32 bits. -/
 def Field.Holds (x : Output) (a : Nat) (f : Field) (w : Nat) : Prop :=
   (f.rule.apply ⟨x.view.base,a+f.offset⟩ f.target f.addend f.old).toOption = some w ∨
     (f.rule = ⟨.relative 0,.branch26⟩ ∧ f.rule.field.rest w = f.rule.field.rest f.old ∧
@@ -413,9 +420,11 @@ def Field.Holds (x : Output) (a : Nat) (f : Field) (w : Nat) : Prop :=
         some (f.target.rva+(f.rule.field.read f.old+f.addend))) ∨
     (f.rule.field.read f.old+f.addend = 0 ∧ f.rule.field.rest w = f.rule.field.rest f.old ∧ 0 ≤ f.target.rva ∧
       ((f.calls? x a).any fun n =>
-        (x.hop f.target.rva.toNat).map Int.ofNat == some (((a+f.offset : Nat) : Int)+n+f.rule.field.read w)) = true)
+        (x.hop f.target.rva.toNat).map Int.ofNat == some (((a+f.offset : Nat) : Int)+n+f.rule.field.read w)) = true) ∨
+    (f.absent = true ∧ f.target.absolute = true ∧ f.target.rva = -(x.view.base : Int) ∧ f.calls? x a = some 4 ∧
+      ((⟨.relative 4,.bytes 4 .wrap⟩ : Reloc.Rule).apply ⟨x.view.base,a+f.offset⟩ f.target f.addend f.old).toOption = some w)
 
-instance (x : Output) (a : Nat) (f : Field) (w : Nat) : Decidable (f.Holds x a w) := inferInstanceAs (Decidable (_ ∨ _ ∨ _))
+instance (x : Output) (a : Nat) (f : Field) (w : Nat) : Decidable (f.Holds x a w) := inferInstanceAs (Decidable (_ ∨ _ ∨ _ ∨ _))
 
 /-- The loader corrects a field exactly if its value moves with the image. -/
 def Field.Moves (x : Output) (a : Nat) (f : Field) : Prop :=

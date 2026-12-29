@@ -114,9 +114,9 @@ def run(*args, where, **kwargs):
     return result.stdout
 
 
-def expect(work, name, passes, output, args):
+def expect(work, name, passes, output, args, called="lld-link"):
     """Check a file, and note it if the checker disagrees."""
-    result = subprocess.run([REPLAY, output, "lld-link", *args], cwd=work, text=True, stdout=subprocess.PIPE,
+    result = subprocess.run([REPLAY, output, called, *args], cwd=work, text=True, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, timeout=100)
     if result.returncode not in (0, 1) or (result.returncode == 0) != passes:
         ERRORS.append(f"{work.name}: {'rejected' if passes else 'accepted'} {name}: {result.stdout}")
@@ -539,6 +539,50 @@ int start(void) { return first(1) + same(2) * 3 + other(3) * 5; }
     return f"folds: {2 * len(LINKERS)} programs rejected"
 
 
+def weak_calls(root):
+    """GCC writes `if (f) return f(1);` for a weak `f` with a direct call, which never runs if nothing defines `f`."""
+    work = root / "weak-calls"
+    work.mkdir()
+    source = """.text
+.globl start
+start: cmpq $0, .refptr.f(%rip)
+je 1f
+CALL
+1: movl $7, %eax
+ret
+.weak f
+.section .rdata$.refptr.f,"dr",discard,.refptr.f
+.globl .refptr.f
+.refptr.f: .quad f
+"""
+    for name, text in {"main": source.replace("CALL", "jmp f"), "called": source.replace("CALL", "call f"),
+                       "address": source.replace("CALL", "leaq f(%rip), %rax"), "zero": ".globl f\n.set f, 0\n"}.items():
+        (work / f"{name}.s").write_text(text)
+        run(CLANG, "--target=x86_64-w64-windows-gnu", "-c", f"{name}.s", "-o", f"{name}.o", where=work)
+    count = 0
+    for linker, path in LINKERS.items():
+        link = path.with_name("ld.lld")
+        for name in "main", "called":
+            args = ["-m", "i386pep", "-e", "start", "-o", "app.exe", f"{name}.o"]
+            run(link, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            expect(work, f"{name} by {linker}", True, "app.exe", args, "ld.lld")
+            image = Image(work / "app.exe")
+            _, start, size, _ = image.sections[".text"]
+            field = image.raw.index(b"\xe9" if name == "main" else b"\xe8", start, start + size) + 1
+            opcode = bytearray(image.raw)
+            opcode[field - 1] = 0x90
+            for change, raw in {"another distance": image.add(field, 16), "another opcode": opcode}.items():
+                (work / "bad.exe").write_bytes(raw)
+                expect(work, f"{name} by {linker} with {change}", False, "bad.exe", args, "ld.lld")
+                count += 1
+            # A file that defines it as zero could mean a call that runs.
+            expect(work, f"{name} by {linker} with a definition", False, "app.exe", [*args, "zero.o"], "ld.lld")
+            # The address itself has to be right.
+            expect(work, f"{name} by {linker} for an address", False, "app.exe", [*args[:-1], "address.o"], "ld.lld")
+            count += 2
+    return f"weak calls: {count} changes rejected"
+
+
 def main():
     os.environ["PATH"] += f"{os.pathsep}{arm64_windows.llvm_mingw()}"
     needed = [CLANG, "llvm-ar", *(f"{clang}-w64-mingw32-windres" for clang in MACHINES.values())]
@@ -549,7 +593,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
-        jobs += [pool.submit(test, root) for test in (tables, malformed, folds)]
+        jobs += [pool.submit(test, root) for test in (tables, malformed, folds, weak_calls)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:

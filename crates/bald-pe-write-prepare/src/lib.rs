@@ -490,8 +490,11 @@ pub fn prepare_timed<'a>(
 /// An ARM64EC image's import address tables, which start `.rdata`, its other
 /// contents starting the next page (lld-link's `appendECImportTables`).
 fn reserve_ec_iat(sections: &mut bald_pe_section_plan::SectionPlan<'_>, size: u64) {
-    let page = bald_arithmetic::align_up_pow2(size, 4096);
-    let Some(&rdata) = sections.out_index.get(b".rdata".as_slice()) else {
+    let rdata = sections.out_index.get(b".rdata".as_slice()).copied();
+    // Its contents keep an alignment past a page.
+    let align = rdata.map_or(4096, |rdata| sections.outsecs[rdata.index()].align.max(4096));
+    let page = bald_arithmetic::align_up_pow2(size, align);
+    let Some(rdata) = rdata else {
         let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len());
         sections.outsecs.push(OutSec::unplaced(b".rdata", 0x4000_0040, 8, page, true));
         sections.out_index.insert(b".rdata", index);
@@ -521,10 +524,7 @@ pub fn reserve_rdata(prepared: &mut Prepared<'_>, size: u64) -> Result<(OutputSe
         index
     };
     let section = &mut prepared.outsecs[index.index()];
-    let offset =
-        bald_arithmetic::checked_align_up(section.size, 4).context("PE read-only table alignment overflows u64")?;
-    section.size = offset.checked_add(size).context("PE read-only table size overflows u64")?;
-    section.align = section.align.max(4);
+    let offset = section.append(4, size).context("PE read-only table size overflows u64")?;
     section.has_raw = true;
     section.initialized_size = None;
     Ok((index, offset))

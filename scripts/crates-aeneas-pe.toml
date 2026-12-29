@@ -64,6 +64,29 @@ include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
 cases = "ImportCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"] }
 
+[pe-image-section-layout]
+roots = ["crate::addresses::place_in_order", "crate::addresses::place_empty"]
+include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size"]
+cases = "AddressCases"
+modules = { Straight = [], PartialLoop = [], PeAddresses = ["in_order", "empty_ok", "addresses_ok"], AddressesWitness = ["example_addresses"] }
+
+[pe-image-section-layout.models]
+"anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"bald_error.implementation.integer_context_message" = "fun _ _ => ok ()"
+
+[pe-section-offsets]
+roots = ["crate::offsets_by_output", "crate::is_by_output", "crate::give_room", "crate::lay_out"]
+include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec"]
+parallel = true
+cases = "OffsetCases"
+modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "packed_sound"], OffsetsWitness = ["example_offsets"] }
+
+[pe-section-offsets.models]
+"core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.fold" = "fail"
+"core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+
 [pe-export]
 roots = ["crate::encode", "crate::plan_inner", "crate::addresses", "crate::validate_strings"]
 include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
@@ -197,6 +220,17 @@ include = ["bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_
 cases = "GnuReachCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], GnuReach = ["overflows_exact", "relative_exact"] }
 
+# What a relocation's symbol leads to, by the tables of the layout.
+[pe-resolve-target]
+roots = ["crate::resolve_name", "crate::resolve_target"]
+include = ["bald_pe_write_plan::Def", "bald_pe_write_plan::InputSource", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::_::image", "bald_pe_write_types::_::absolute_value", "bald_pe_write_types::_::placeholder", "bald_pe_write_types::_::absolute", "bald_pe_write_types::TargetKind", "bald_pe_write_types::OutputSectionId", "bald_coff_types::Symbol", "bald_coff_types::SymbolId", "bald_coff_types::_::index", "bald_coff_types::_::get", "bald_coff_types::ObjectHeader", "bald_coff_types::SectionHeader", "bald_coff_types::IMAGE_FILE_MACHINE_AMD64", "bald_coff_types::IMAGE_SCN_LNK_REMOVE", "bald_coff_types::IMAGE_SCN_LNK_INFO", "bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL", "bald_coff_types::IMAGE_SYM_CLASS_SECTION", "bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL", "bald_coff_types::IMAGE_SYM_ABSOLUTE", "bald_coff::CoffObject", "bald_pe_local_rvas::Locals", "bald_pe_local_rvas::_::in_image", "bald_pe_local_rvas::_::placed", "bald_pe_local_rvas::_::get", "bald_pe_local_rvas::value", "bald_pe_write_plan::NO_RVA", "bald_pe_write_types::Placement", "bald_pe_write_plan::Placement", "bald_pe_write_types::Disposition", "bald_pe_write_plan::Disposition", "bald_pe_write_plan::_::dropped", "bald_pe_write_plan::_::eq", "bald_pe_write_plan::_::discarded", "bald_pe_write_types::_::index"]
+labels = true
+arbitrary = true
+cases = "ResolveNameCases"
+models = { "Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (UScalar.ofNatCore x.val.toNat (by have := x.hBounds; scalar_tac)) else .Err ())" }
+opaque = ["crate::discarded_symbol", "crate::dropped_local", "crate::listed", "crate::fallback_dropped"]
+modules = { Straight = [], PartialLoop = [], ResolveName = ["name_finds"], ResolveTarget = ["in_image_ok", "target_from"], ResolveMeant = ["target_right"] }
+
 [pe-image-relocations]
 roots = ["crate::relocations::Pairs::find", "crate::relocations::Pairs::insert", "crate::relocations::Slots::start", "bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number"]
 include = ["bald_pe_image_section_layout::next_section_number", "bald_pe_relocation_routing::absolute_section_number", "bald_pe_write_types::RelocTarget", "bald_pe_write_types::OutputSectionId", "bald_pe_fast_reloc::Fast"]
@@ -209,10 +243,10 @@ cases = "ExtendedBitsCases"
 modules = { Straight = [], ExtendedBits = ["set_exact", "encoded_exact", "padding_exact"] }
 
 [pe-write-plan]
-roots = ["crate::image_base::auto_image_base", "crate::section_at_rva"]
-include = ["bald_pe_write_types::_"]
+roots = ["crate::image_base::auto_image_base", "crate::section_at_rva", "crate::OutSec::append", "crate::OutSec::append_section", "crate::OutSec::extent"]
+include = ["bald_pe_write_types::_", "bald_arithmetic::_"]
 cases = "ImagePlanCases"
-modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"] }
+modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"], RunPacking = [], AlignUp = [], PeAppend = ["append_ok", "section_ok"] }
 
 [pe-definition-types]
 roots = ["crate::override_sizes", "crate::ModuleDefinition::merge", "crate::DefinitionSize::declared", "crate::DefinitionSize::image", "crate::ModuleDefinition::output_name", "crate::ModuleDefinition::image_name"]

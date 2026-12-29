@@ -1,0 +1,205 @@
+[
+  {
+    "cpv": "app-text/lv-4.51-r5",
+    "file": "distfiles/27/lv451.tar.gz",
+    "size": 605082,
+    "sha256": "e1cd2e27109fbdbc6d435f2c3a99c8a6ef2898941f5d2f7bacf0c1ad70158bcf",
+    "license": "GPL-2",
+    "root": "lv451",
+    "members_sha256": "4fbdf28afbc5a9c7429943149359288e7df1f3e7df423b0bcdffec60cc8e631e",
+    "whole": [
+      "README",
+      "GPL.txt"
+    ],
+    "lines": {
+      "lv.1": "322-339"
+    },
+    "texts": [
+      "GPL-2"
+    ],
+    "exceptions": [
+      "Check GPL v2 or later in README and Kubota guesslocale against attribution-only Narita headers. Trace generated map and reverse tables to their data sources."
+    ]
+  },
+  {
+    "cpv": "mail-filter/couriersrs-0.1.2-r1",
+    "file": "distfiles/99/couriersrs-0.1.2.tar.gz",
+    "size": 521868,
+    "sha256": "44890a3348f3c6630ec6eca0cc9b2d755d5cce44e100439d22acbb3da6f94109",
+    "license": "GPL-2",
+    "root": "couriersrs-0.1.2",
+    "members_sha256": "0f2a0bcccef1325e10c7aa150e2a9453604203c1338444affc8a05efebfc5bc6",
+    "whole": [
+      "COPYING",
+      "AUTHORS"
+    ],
+    "lines": {},
+    "texts": [
+      "GPL-2"
+    ],
+    "exceptions": [
+      "Wimmer headers grant GPL v2 or later but COPYING is v3. Check gettext selection and Library GPL v2 or later headers (v2 Library text missing). Preserve the Bison output exception in intl/plural.c separately."
+    ]
+  },
+  {
+    "cpv": "media-sound/upmpdcli-1.9.14",
+    "file": "distfiles/48/upmpdcli-1.9.14.tar.gz",
+    "size": 941495,
+    "sha256": "157fd89034bad0a7c8264661408d5f74de509e293717a95ed884f84f5eecb589",
+    "license": "GPL-2",
+    "root": "upmpdcli-1.9.14",
+    "members_sha256": "3fb32ee59b8d62eee4d007011f9fa8876a9d49a4f7c7edcad6887c42a8931fa4",
+    "whole": [
+      "COPYING",
+      "AUTHORS",
+      "rdpl2stream/AUTHORS",
+      "rdpl2stream/CONTRIBUTORS",
+      "rdpl2stream/COPYING",
+      "rdpl2stream/README"
+    ],
+    "lines": {
+      "web/init/scweb-service": "1-18",
+      "man/upmpdcli.1": "1-3"
+    },
+    "texts": [
+      "GPL-2",
+      "GPL-3",
+      "LGPL-2.1"
+    ],
+    "exceptions": [
+      "Reconcile GPL-2 with LGPL 2.1 COPYING and mixed core headers. Check bundled JsonCpp disclaimer and fallback, picoxml BSD terms, Radio Tray GPL v1+, GPL v3 plugins, BBC MIT and Oracle init code. Both Bottle copies refer to missing MIT text. Confirm Qobuz LICENSE and unmarked curlfetch.cpp.",
+      "Resolve literal GPL 2.1 versus Lesser wording in xmltoconfgui and uprclfolderscreate. Check pathut.cpp flock attribution."
+    ]
+  },
+  {
+    "cpv": "net-libs/aqbanking-6.9.1",
+    "file": "distfiles/a0/aqbanking-6.9.1.tar.gz",
+    "size": 2726483,
+    "sha256": "fc94a2bebfbb4fc26b98dc93c8fa36a8026298cd7995f79821c480db35587f6b",
+    "license": "GPL-2",
+    "root": "aqbanking-6.9.1",
+    "members_sha256": "47097c4925d75cfb6692cfed20d2b6602cf4974a76238d1e8ce624cc3b4946f8",
+    "whole": [
+      "COPYING",
+      "AUTHORS"
+    ],
+    "lines": {},
+    "texts": [
+      "GPL-2",
+      "GPL-3"
+    ],
+    "exceptions": [
+      "COPYING offers GPL v2 or v3 and lists Modified BSD contributors, Lenk choice and Preuss GPL. Map contributions to the named Stimming terms and trace typemaker2 outputs to XML and templates."
+    ]
+  },
+  {
+    "cpv": "net-libs/libnxml-0.18.6",
+    "file": "distfiles/9e/libnxml-0.18.6.tar.gz",
+    "size": 37420,
+    "sha256": "c6de3c486f37c064eeae7d94e74f8dd25328e23effd8409a26a1170c19203ab4",
+    "license": "LGPL-2.1+",
+    "root": "libnxml-0.18.6",
+    "members_sha256": "f4122d260aa08f738aa02ef225ef6f42a64872da9a11b2b73a06c60d5fcbbf3f",
+    "whole": [
+      "COPYING",
+      "AUTHORS"
+    ],
+    "lines": {},
+    "texts": [
+      "LGPL-2.1"
+    ],
+    "exceptions": [
+      "Check LGPL 2.1 or later choice and generated nxml.h against nxml.h.in. Verify actual library and relinking obligations."
+    ]
+  },
+  {
+    "cpv": "net-mail/mboxgrep-0.7.13",
+    "file": "distfiles/16/mboxgrep-0.7.13.tar.gz",
+    "size": 154779,
+    "sha256": "df810104db34c28821a6159ce12b7b9b4c439f1dc83f1e8c6c7b6f1526fd689c",
+    "license": "GPL-2+",
+    "root": "mboxgrep-0.7.13",
+    "members_sha256": "b9b99b9723c3bf54717ff881ab113cc254e3f132eb6754b24d83b12ff1c50ae2",
+    "whole": [
+      "COPYING.md",
+      "AUTHORS.md"
+    ],
+    "lines": {
+      "doc/mboxgrep.texi": "18-23"
+    },
+    "texts": [
+      "GPL-2",
+      "LGPL-2.1"
+    ],
+    "exceptions": [
+      "Check bundled GNU getopt and MD5 selection. md5.c says LGPL 2.1 or later while md5.h says GPL 2 or later. Verify generated inputs and linked regex libraries."
+    ]
+  },
+  {
+    "cpv": "net-misc/bridge-utils-1.7.1-r1",
+    "file": "distfiles/8b/bridge-utils-1.7.1.tar.xz",
+    "size": 29632,
+    "sha256": "a61d8be4f1a1405c60c8ef38d544f0c18c05b33b9b07e5b4b31033536165e60e",
+    "license": "GPL-2+",
+    "root": "bridge-utils-1.7.1",
+    "members_sha256": "f8be87a8110ce6b9bbd77430f696e2e2a570bbda21c1ad8f9a080294740eaff3",
+    "whole": [
+      "COPYING",
+      "AUTHORS",
+      "THANKS"
+    ],
+    "lines": {
+      "doc/brctl.8": "1-14"
+    },
+    "texts": [
+      "GPL-2"
+    ],
+    "exceptions": [
+      "Check GPL v2 or later brctl and libbridge headers against built objects. Preserve contributor credits and review generated headers and external kernel inputs."
+    ]
+  },
+  {
+    "cpv": "net-misc/mosh-1.4.0-r2",
+    "file": "distfiles/86/mosh-1.4.0.tar.gz",
+    "size": 393465,
+    "sha256": "872e4b134e5df29c8933dff12350785054d2fd2839b5ae6b5587b14db1465ddd",
+    "license": "GPL-3",
+    "root": "mosh-1.4.0",
+    "members_sha256": "acc77cac2f12c8ad7b8c4191024cc815ef208d2589144f10a7af84bcba135a84",
+    "whole": [
+      "COPYING",
+      "AUTHORS",
+      "THANKS",
+      "COPYING.iOS",
+      "ocb-license.html"
+    ],
+    "lines": {},
+    "texts": [
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Check GPL v3 or later and the per-file OpenSSL exception including modification conditions. Do not extend it by inference to ocb_openssl.cc or generated protobufs. Review OCB patent grant, Krovetz and Google terms and ae.h public domain statement. COPYING.iOS concerns App Store distribution only."
+    ]
+  },
+  {
+    "cpv": "net-misc/ucarp-1.5.2-r7",
+    "file": "distfiles/6d/ucarp-1.5.2.tar.gz",
+    "size": 429089,
+    "sha256": "f3cc77e28481fd04f62bb3d4bc03104a97dd316c80c0ed04ad7be24b544112f3",
+    "license": "GPL-2",
+    "root": "ucarp-1.5.2",
+    "members_sha256": "20ad7ec901ee585c6971d288508e6340100bad0de32569b5da4878a8a69bfa9f",
+    "whole": [
+      "COPYING",
+      "AUTHORS"
+    ],
+    "lines": {},
+    "texts": [
+      "GPL-2"
+    ],
+    "exceptions": [
+      "Resolve GPL-2 versus Denis permissive COPYING. Trace Pure-FTPd imports, both getopt grants, OpenBSD carp and ip_carp, public domain SHA-1 and gettext.h separately. Check unmarked files and fallback selection.",
+      "gettext.h says Library GPL v2 or later. The pilot lacks the v2 Library text."
+    ]
+  }
+]

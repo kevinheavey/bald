@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 mod reach;
+mod roots;
 mod table;
 use anyhow::{Result, ensure};
+use bald_wasm_binary::Ref;
+use bald_wasm_object::object::{Object, Symbol};
 use bald_wasm_values::reachable::Reachable;
 use std::collections::{BTreeSet, HashSet};
 
@@ -9,7 +12,8 @@ use bald_wasm_gc_types::{Live, Prepared, SelectionState};
 use bald_wasm_reachability::reachability;
 use bald_wasm_resolution::link::function_type_index;
 use bald_wasm_select::select::{add_export, add_function_export};
-use reach::{Marks, local_no_strip, push_relocs, root_file};
+use reach::Marks;
+use roots::{Names, Policy};
 
 #[derive(Clone, Copy)]
 enum ExportSymbol {
@@ -62,6 +66,72 @@ fn unbound_sections(selection: &mut SelectionState<'_>, live_symbols: &Reachable
     true
 }
 
+/// Answers questions about names from what selection decided.
+struct Lookup<'x, 'a> {
+    selection: &'x SelectionState<'a>,
+    opts: &'x bald_wasm_options::Options,
+}
+
+impl Names for Lookup<'_, '_> {
+    #[inline]
+    fn resolve(&self, at: Ref) -> Ref {
+        let selection = self.selection;
+        (selection.resolution_cache)
+            .resolve(at, || bald_wasm_resolution::link::resolve(&selection.objects, &selection.defs, at))
+    }
+
+    /// Wrapping redirects references, while object exports keep the original body.
+    #[inline]
+    fn original(&self, at: Ref) -> Option<Ref> {
+        if self.opts.wrap.is_empty() {
+            return None;
+        }
+        let selection = self.selection;
+        let s = &selection.objects[at.0].symbols[at.1];
+        s.name
+            .strip_prefix("__wrap_")
+            .filter(|name| self.opts.wrap.contains(name))
+            .and_then(|name| selection.defs.get(format!("__real_{name}").as_str()).copied())
+            .filter(|&alias| {
+                !s.undefined() && alias.0 == at.0 && selection.objects[alias.0].symbols[alias.1].index == s.index
+            })
+    }
+
+    /// PIC output defines only __dso_handle, __wasm_first_page_end and
+    /// the section bounds of the linker's data symbols, and a PIE
+    /// __data_end and the __rodata_* bounds too.
+    #[inline]
+    fn internal(&self, at: Ref, s: &Symbol<'_>) -> bool {
+        self.opts.pic()
+            && at.0 == self.selection.synthetic_object
+            && !(matches!(s.name, "__dso_handle" | "__wasm_first_page_end")
+                || s.name.starts_with("__start_")
+                || s.name.starts_with("__stop_")
+                || (matches!(s.name, "__data_end" | "__rodata_start" | "__rodata_end") && !self.opts.shared()))
+    }
+
+    #[inline]
+    fn suppressed(&self, s: &Symbol<'_>) -> bool {
+        !self.selection.suppressed_exports.is_empty() && self.selection.suppressed_exports.contains(s.name)
+    }
+
+    fn stays(&self, object: &Object<'_>, s: &Symbol<'_>) -> bool {
+        bald_wasm_wrap::wrap::keeps_missing(self.opts, object, s.name)
+    }
+
+    /// Another file's definition that lost to the wrapped one, or an input's
+    /// own __real_ function, which stands for the original.
+    #[inline]
+    fn unwrapped(&self, s: &Symbol<'_>, r: Ref) -> bool {
+        if self.opts.wrap.is_empty() {
+            return false;
+        }
+        let owner = &self.selection.objects[r.0];
+        bald_wasm_wrap::wrap::is_missing_wrapper(owner)
+            || (owner.symbols[r.1].undefined() && bald_wasm_wrap::wrap::output_name(self.opts, s.name) != s.name)
+    }
+}
+
 pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Result<Live<'a>> {
     let Prepared { mut selection, mut queue, opts, diagnostics, timer } = prepared;
     // Links that may define section bounds keep their roots, to walk again
@@ -69,32 +139,24 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
     let retry = (!selection.section_bounds.is_empty()).then(|| (queue.clone(), selection.exports.clone()));
     // Archive extraction, LTO, and synthetic object creation are complete: the
     // object/item indices remain stable throughout reachability.
-    let resolve = |r| {
-        selection
-            .resolution_cache
-            .resolve(r, || bald_wasm_resolution::link::resolve(&selection.objects, &selection.defs, r))
-    };
-    // Wrapping redirects references, while object exports keep the original body.
-    let original_export = |r: (usize, usize)| {
-        let s = &selection.objects[r.0].symbols[r.1];
-        s.name
-            .strip_prefix("__wrap_")
-            .filter(|name| opts.wrap.contains(name))
-            .and_then(|name| selection.defs.get(format!("__real_{name}").as_str()).copied())
-            .filter(|&alias| {
-                !s.undefined() && alias.0 == r.0 && selection.objects[alias.0].symbols[alias.1].index == s.index
-            })
-    };
+    let mut exports = std::mem::take(&mut selection.exports);
+    let names = Lookup { selection: &selection, opts };
     // Static output orders functions, symbols and data independently of GC
     // discovery. Keep the ordered representation for PIC diagnostics/GOTs and
     // small links, whose sparse lists are cheaper than scanning all slots.
     let dense_reachability =
         !opts.pic() && selection.objects.iter().map(|object| object.symbols.len()).sum::<usize>() >= 16 * 1024;
-    let mut live_code = Reachable::new(selection.objects.iter().map(|object| object.code.len()), dense_reachability);
-    let mut live_data = Reachable::new(selection.objects.iter().map(|object| object.data.len()), dense_reachability);
-    let mut live_globals = BTreeSet::new();
-    let mut live_tags = BTreeSet::new();
-    let mut pending = Vec::new();
+    let mut marks = Marks {
+        symbols: Reachable::new(selection.objects.iter().map(|object| object.symbols.len()), dense_reachability),
+        code: Reachable::new(selection.objects.iter().map(|object| object.code.len()), dense_reachability),
+        data: Reachable::new(selection.objects.iter().map(|object| object.data.len()), dense_reachability),
+        globals: BTreeSet::new(),
+        tags: BTreeSet::new(),
+    };
+    let policy =
+        Policy { gc: opts.module.gc.enabled(), export_all: opts.export_all, export_dynamic: opts.export_dynamic };
+    let exported = roots::symbols(&mut queue, &names, policy, &selection.objects, &selection.active);
+    let mut exported = &exported[..];
     // Export names of bodies only local symbols name, offered once every
     // global symbol has claimed its export name.
     let mut local_exports = Vec::new();
@@ -112,7 +174,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                             if o.symbols[*first].flags & 0x20 == 0
                                 && !symbol.undefined()
                                 && !o.discarded(symbol)
-                                && (original_export((i, si)).is_some() || resolve((i, si)) == (i, si)) =>
+                                && (names.original((i, si)).is_some() || names.resolve((i, si)) == (i, si)) =>
                         {
                             *slot = ExportSymbol::RetainedAlias(si);
                         }
@@ -139,69 +201,15 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                 }
             }
         }
-        for (si, s) in o.symbols.iter().enumerate() {
-            if s.kind == 3 || o.discarded(s) {
-                continue;
-            }
-            let mut dynamic_definition = None;
-            // PIC output defines only __dso_handle, __wasm_first_page_end and
-            // the section bounds of the linker's data symbols, and a PIE
-            // __data_end and the __rodata_* bounds too.
-            let export = !(opts.pic()
-                && i == selection.synthetic_object
-                && !(matches!(s.name, "__dso_handle" | "__wasm_first_page_end")
-                    || s.name.starts_with("__start_")
-                    || s.name.starts_with("__stop_")
-                    || (matches!(s.name, "__data_end" | "__rodata_start" | "__rodata_end") && !opts.shared())))
-                && !s.undefined()
-                && !s.local()
-                && (selection.suppressed_exports.is_empty() || !selection.suppressed_exports.contains(s.name))
-                && ((s.flags & 0x20 != 0 && (original_export((i, si)).is_some() || resolve((i, si)) == (i, si)))
-                    || opts.export_all
-                    || (opts.export_dynamic && {
-                        // Export the chosen definition's visibility, rather
-                        // than a discarded weak copy's input visibility.
-                        let r = original_export((i, si)).unwrap_or_else(|| resolve((i, si)));
-                        dynamic_definition = Some(r);
-                        selection.objects[r.0].symbols[r.1].flags & 4 == 0
-                    }));
-            // Local NO_STRIP roots with its file (see `root_file`), so it
-            // cannot promote a deferred archive member.
-            // Nor does a losing variant's NO_STRIP keep its body (wasm-ld
-            // roots only the symbol that holds the name).
-            let keep = (s.flags & 0x80 != 0
-                && !s.local()
-                && resolve((i, si)) == (i, si)
-                && (selection.suppressed_exports.is_empty() || !selection.suppressed_exports.contains(s.name)))
-                || (!opts.module.gc.enabled()
-                    && (!s.undefined() || s.kind == 5 || bald_wasm_wrap::wrap::keeps_missing(opts, o, s.name)));
-            if !export && !keep {
-                continue;
-            }
-            let original = original_export((i, si));
-            let r = original.or(dynamic_definition).unwrap_or_else(|| resolve((i, si)));
-            // A --wrap'ed definition now names a wrapper that may be missing.
-            // As in wasm-ld, which exports only definitions, that does not
-            // export or pull in the undefined wrapper.
-            let export = export && !selection.objects[r.0].symbols[r.1].undefined();
-            if !export && !keep {
-                continue;
-            }
-            // Nor does another file's definition that lost to the wrapped one,
-            // or an input's own __real_ function, which stands for the original.
-            if !s.undefined()
-                && (bald_wasm_wrap::wrap::is_missing_wrapper(&selection.objects[r.0])
-                    || (selection.objects[r.0].symbols[r.1].undefined()
-                        && bald_wasm_wrap::wrap::output_name(opts, s.name) != s.name))
-            {
-                continue;
-            }
+        let own = exported.iter().take_while(|(at, _)| at.0 == i).count();
+        let (own, rest) = exported.split_at(own);
+        exported = rest;
+        for &((_, si), r) in own {
             // A nominated alias exports its own resolved body under that
             // body's explicit name, even if the original named symbol lost.
             let owner = &selection.objects[r.0];
             let winner = &owner.symbols[r.1];
-            if export
-                && winner.kind == 0
+            if winner.kind == 0
                 && let Some(body_name) = owner.export_name(winner.index)
             {
                 if r.0 == i
@@ -214,17 +222,12 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                         *slot = ExportSymbol::Nominated(r.1);
                     }
                 } else {
-                    add_function_export(&mut selection.exports, &selection.objects, body_name.to_string(), r)?;
+                    add_function_export(&mut exports, &selection.objects, body_name.to_string(), r)?;
                 }
-            } else if export {
-                add_export(
-                    &mut selection.exports,
-                    bald_wasm_wrap::wrap::output_name(opts, if original.is_some() { winner.name } else { s.name })
-                        .into(),
-                    r,
-                )?;
+            } else {
+                let name = if names.original((i, si)).is_some() { winner.name } else { o.symbols[si].name };
+                add_export(&mut exports, bald_wasm_wrap::wrap::output_name(opts, name).into(), r)?;
             }
-            queue.push(r);
         }
         for (name, index) in &o.exports {
             let (si, retained_alias) = match export_symbols.get(*index as usize) {
@@ -237,8 +240,8 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                 // Signature recovery may remove this body and its old index.
                 _ => continue,
             };
-            let original = original_export((i, si));
-            let r = original.unwrap_or_else(|| resolve((i, si)));
+            let original = names.original((i, si));
+            let r = original.unwrap_or_else(|| names.resolve((i, si)));
             // A losing definition contributes no name unless another alias
             // retains its body and the first alias did not itself own the
             // explicit export. A losing export_name definition never lends
@@ -246,7 +249,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             if !retained_alias && original.is_none() && !o.symbols[si].undefined() && r != (i, si) {
                 continue;
             }
-            add_function_export(&mut selection.exports, &selection.objects, (*name).to_owned(), r)?;
+            add_function_export(&mut exports, &selection.objects, (*name).to_owned(), r)?;
             queue.push(r);
         }
         for (_, element) in o.runtime_elements() {
@@ -256,68 +259,25 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
                 }
             }
         }
-        // An archive member's constructors and retained segments wait until
-        // one of its definitions is live, as in wasm-ld.
-        let defer = opts.module.gc.enabled() && o.lazy;
-        if defer
-            && (!o.constructors.is_empty()
-                || o.data.iter().any(|d| d.retain)
-                || o.symbols.iter().any(|s| local_no_strip(o, s)))
-        {
-            pending.push(i);
-        }
-        if !defer {
-            root_file(&mut queue, &mut live_data, o, i, |name| selection.defs.get(name).copied());
-        }
-        if !opts.module.gc.enabled() {
-            for (ci, c) in o.code.iter().enumerate() {
-                if !c.discarded {
-                    live_code.insert((i, ci));
-                    push_relocs(&mut queue, o, i, c);
-                }
-            }
-            for (ti, discarded) in o.discarded_tags.iter().enumerate() {
-                if !discarded {
-                    live_tags.insert((i, ti));
-                }
-            }
-            for (gi, global) in o.defined_globals.iter().enumerate() {
-                if global.discarded {
-                    continue;
-                }
-                live_globals.insert((i, gi));
-                for reference in &o.global_refs[gi] {
-                    if reference.kind != 6 {
-                        queue.push((i, o.global_symbol(gi, reference)?));
-                    }
-                }
-                push_relocs(&mut queue, o, i, global);
-            }
-        }
-        if !opts.module.gc.enabled() {
-            for custom in &o.custom {
-                // DWARF describes discarded COMDAT locals too. It does not
-                // retain those definitions; emission writes their tombstones.
-                if !custom.chunk.discarded && !custom.name.starts_with(".debug_") && opts.keep_custom(&custom.name) {
-                    push_relocs(&mut queue, o, i, &custom.chunk);
-                }
-            }
-            for (di, d) in o.data.iter().enumerate() {
-                if !d.discarded {
-                    live_data.insert((i, di));
-                    push_relocs(&mut queue, o, i, d);
-                }
-            }
-        }
     }
     for (name, r) in local_exports {
-        if !selection.exports.contains_key(&name) {
-            add_function_export(&mut selection.exports, &selection.objects, name, r)?;
+        if !exports.contains_key(&name) {
+            add_function_export(&mut exports, &selection.objects, name, r)?;
             queue.push(r);
         }
     }
-    let mut live_symbols =
-        Reachable::new(selection.objects.iter().map(|object| object.symbols.len()), dense_reachability);
+    let pending = roots::files(
+        &mut queue,
+        &mut marks,
+        policy.gc,
+        &selection.objects,
+        &selection.active,
+        |name| selection.defs.get(name).copied(),
+        // DWARF describes discarded COMDAT locals too. It does not
+        // retain those definitions; emission writes their tombstones.
+        |name| name.starts_with(".debug_") || !opts.keep_custom(name),
+    )?;
+    selection.exports = exports;
     if let Some(pool) = selection
         .archive_pool
         .as_deref()
@@ -333,11 +293,11 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             &frozen,
             &queue,
             pool,
-            &mut live_symbols,
-            &mut live_code,
-            &mut live_data,
-            &mut live_globals,
-            &mut live_tags,
+            &mut marks.symbols,
+            &mut marks.code,
+            &mut marks.data,
+            &mut marks.globals,
+            &mut marks.tags,
         );
         selection.resolution_cache = frozen.thaw();
         if complete {
@@ -351,8 +311,6 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             .resolution_cache
             .resolve(r, || bald_wasm_resolution::link::resolve(&selection.objects, &selection.defs, r))
     };
-    let mut marks =
-        Marks { symbols: live_symbols, code: live_code, data: live_data, globals: live_globals, tags: live_tags };
     let mut members = reach::members(&marks, &selection.objects, &pending);
     reach::reach(&mut queue, &mut marks, &mut members, &selection.objects, resolve, |name| {
         selection.defs.get(name).copied()

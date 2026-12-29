@@ -85,8 +85,8 @@ partial def Link.reach (l : Link) (locals : Bool) (roots : List Thing) : List Na
         go (seen.insert t) live (more ++ l.leads live t ++ rest)
   go {} l.direct (l.destructors.toList ++ l.direct.flatMap (fun f => run f ++ retained f) ++ roots)
 
-/-- Give numbers to the things that `t` leads to, knowing its own. -/
-def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) (t : Thing)
+/-- Give numbers to the things that `t` leads to, knowing its own. `kept` says what the module has, as far as `reach` can tell. -/
+def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray) (im : Image) (kept : Thing → Bool) (t : Thing)
     (n : Nat) : List (Thing × Nat) :=
   let through (code : Bool) (f here : Nat) (input : Bytes) (fixups : List Fixup) (output : Bytes) :=
     match same code 0 input fixups output with
@@ -99,7 +99,7 @@ def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray)
     | .call i => some i
     | _ => none
   let walk (a : Nat) (section_ : String) : List (Thing × Nat) × Nat :=
-    ((l.section_ section_).filter kept).foldl (fun (found, a) (f, s) => match l.segment? f s with
+    ((l.section_ section_).filter fun (f, s) => kept (.data f s 0)).foldl (fun (found, a) (f, s) => match l.segment? f s with
       | some (info, bytes, _) =>
         let a := (a+2^info.align-1)/2^info.align*2^info.align
         ((.data f s 0, a) :: found, a+bytes.size)
@@ -125,7 +125,7 @@ def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray)
     let ends := t :: l.destructors.toList
     if calls.length > ends.length then (.made "__wasm_call_ctors" :: ends).zip calls else ends.zip calls
   | .made "__wasm_call_ctors" =>
-    ((l.running im.live im.has).zip calls).filterMap fun (r, n) => (l.constructor? r).map (·, n)
+    ((l.running im.live kept).zip calls).filterMap fun (r, n) => (l.constructor? r).map (·, n)
   | .made name =>
     if name.startsWith "__start_" then
       let section_ := (name.drop 8).toString
@@ -156,7 +156,7 @@ def Link.threads (l : Link) (out : Module) (im : Image) : Image := Id.run do
     threadSize := (value "__tls_size" <|> copied).getD (own.foldl (fun a s => max a (s.2.1-base)) 0)
     threadAlign := (value "__tls_align").getD (own.foldl (fun a s => max a s.2.2) 0) }
 
-partial def Link.follow (l : Link) (out : Module) (s : Preparation) (memory : ByteArray) (im : Image) (kept : Nat × Nat → Bool) :
+partial def Link.follow (l : Link) (out : Module) (s : Preparation) (memory : ByteArray) (im : Image) (kept : Thing → Bool) :
     List (Thing × Nat) → Image
   | [] => im
   | (t, n) :: rest =>
@@ -203,14 +203,14 @@ def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.r
       let all := (l.exportClaims wraps e).filterMap fun c => c.solve out s im 32 e.index
       (all.find? fun (t, n) => l.resembles out t n) <|> all.head?
   let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all (fun _ => true) (preparation out ({} : Image)) ({} : Image)).map (·.1)) else (all, {})
-  let kept (p : Nat × Nat) := !l.options.gc || seen.contains (.data p.1 p.2 0)
+  let kept (t : Thing) := !l.options.gc || seen.contains t
   let memory := startMemory out
   let pinned := l.things (l.rows.filter fun r => live.contains r.1 && l.pins r) ++ (l.running live fun _ => false).filterMap l.constructor?
   let mut im : Image := {live}
   -- Bases are found on the way, so follow everything again after a change.
   for _ in [0:6] do
     let s := preparation out im
-    let found := l.follow out s memory {im with place := {}} kept (roots live (fun t => !l.options.gc || seen.contains t) s im)
+    let found := l.follow out s memory {im with place := {}} kept (roots live kept s im)
     -- Nothing leads to a function that stays only because it is `used`, nor to constructors in a module without other code.
     -- So look for their code.
     let found := pinned.foldl (init := found) fun found t =>

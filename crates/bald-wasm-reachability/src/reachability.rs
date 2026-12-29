@@ -4,6 +4,7 @@ use crate::reachable::Reachable;
 use crate::definitions::Definitions;
 use crate::object::Object;
 use crate::values::FrozenResolution;
+use crate::worker::{Shared, seed, work};
 use bald_wasm_binary::Ref;
 use std::{
     collections::BTreeSet,
@@ -60,81 +61,6 @@ struct Graph<'a, 'input> {
     jobs: AtomicUsize,
     job_limit: usize,
 }
-impl Graph<'_, '_> {
-    #[inline]
-    fn enqueue(&self, r: Ref, found: &mut Vec<Ref>) {
-        let r = self.cache.resolve(r, || crate::link::resolve(self.objects, self.defs, r));
-        if self.symbols.mark(r) {
-            let object = &self.objects[r.0];
-            let symbol = &object.symbols[r.1];
-            // Literal data has no outgoing edges. Mark it on the discovering
-            // worker instead of creating a frontier item (and potentially a
-            // separate task) solely to mark the segment in the next round.
-            if symbol.kind == 1
-                && !symbol.undefined()
-                && !symbol.common()
-                && !symbol.absolute()
-                && !object.discarded(symbol)
-                && object.data[symbol.index as usize].relocs.is_empty()
-            {
-                self.data.mark((r.0, symbol.index as usize));
-            } else {
-                found.push(r);
-            }
-        }
-    }
-    fn expand(&self, r: Ref, found: &mut Vec<Ref>) -> Option<()> {
-        let o = &self.objects[r.0];
-        let s = &o.symbols[r.1];
-        if s.undefined() {
-            return Some(());
-        }
-        if o.discarded(s) {
-            return None;
-        }
-        if s.common() || s.absolute() {
-            return Some(());
-        }
-        let chunk = match s.kind {
-            0 => {
-                let index = s.index as usize - o.imports.len();
-                if !self.code.mark((r.0, index)) {
-                    return Some(());
-                }
-                &o.code[index]
-            }
-            1 => {
-                let index = s.index as usize;
-                if !self.data.mark((r.0, index)) {
-                    return Some(());
-                }
-                &o.data[index]
-            }
-            2 => {
-                let index = s.index as usize - o.globals.len();
-                if !self.globals.mark((r.0, index)) {
-                    return Some(());
-                }
-                for reference in &o.global_refs[index] {
-                    if reference.kind != 6 {
-                        self.enqueue((r.0, o.global_symbol(index, reference).ok()?), found);
-                    }
-                }
-                &o.defined_globals[index]
-            }
-            4 => {
-                self.tags.mark((r.0, s.index as usize - o.tag_imports.len()));
-                return Some(());
-            }
-            5 => return Some(()),
-            _ => return None,
-        };
-        for symbol in o.relocs(chunk).iter().filter(|r| r.kind != 9).filter_map(|r| r.symbol_index()) {
-            self.enqueue((r.0, symbol.0 as usize), found);
-        }
-        Some(())
-    }
-}
 // A bounded number of live tasks can split small frontiers across workers,
 // while long narrow chains stay in their current task without per-edge spawns.
 struct Job<'a>(&'a AtomicUsize);
@@ -143,34 +69,63 @@ impl Drop for Job<'_> {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
-fn chase<'sc, 'input: 'sc>(scope: bald_par::Scope<'_, 'sc>, graph: &'sc Graph<'sc, 'input>, mut batch: Vec<Ref>) {
-    let _job = Job(&graph.jobs);
-    let mut found = Vec::new();
-    loop {
-        if graph.failed.load(Ordering::Relaxed) {
-            return;
-        }
-        for r in batch.drain(..) {
-            if graph.expand(r, &mut found).is_none() {
-                graph.failed.store(true, Ordering::Relaxed);
-                return;
-            }
-        }
-        if found.is_empty() {
-            return;
-        }
-        while found.len() > 1 {
+struct Worker<'par, 'sc, 'input> {
+    graph: &'sc Graph<'sc, 'input>,
+    scope: bald_par::Scope<'par, 'sc>,
+}
+impl<'sc, 'input: 'sc> Shared for Worker<'_, 'sc, 'input> {
+    #[inline]
+    fn resolve(&self, r: Ref) -> Ref {
+        self.graph.cache.resolve(r, || crate::link::resolve(self.graph.objects, self.graph.defs, r))
+    }
+    #[inline]
+    fn symbol(&mut self, r: Ref) -> bool {
+        self.graph.symbols.mark(r)
+    }
+    #[inline]
+    fn code(&mut self, r: Ref) -> bool {
+        self.graph.code.mark(r)
+    }
+    #[inline]
+    fn data(&mut self, r: Ref) -> bool {
+        self.graph.data.mark(r)
+    }
+    #[inline]
+    fn global(&mut self, r: Ref) -> bool {
+        self.graph.globals.mark(r)
+    }
+    #[inline]
+    fn tag(&mut self, r: Ref) -> bool {
+        self.graph.tags.mark(r)
+    }
+    #[inline]
+    fn failed(&self) -> bool {
+        self.graph.failed.load(Ordering::Relaxed)
+    }
+    #[inline]
+    fn split(&mut self) -> bool {
+        let graph = self.graph;
+        loop {
             let jobs = graph.jobs.load(Ordering::Relaxed);
             if jobs >= graph.job_limit {
-                break;
+                return false;
             }
-            if graph.jobs.compare_exchange(jobs, jobs + 1, Ordering::Relaxed, Ordering::Relaxed).is_err() {
-                continue;
+            if graph.jobs.compare_exchange(jobs, jobs + 1, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+                return true;
             }
-            let tail = found.split_off(found.len() / 2);
-            scope.spawn(move |_, scope| chase(scope, graph, tail));
         }
-        std::mem::swap(&mut found, &mut batch);
+    }
+    #[inline]
+    fn spawn(&mut self, batch: Vec<Ref>) {
+        let graph = self.graph;
+        self.scope.spawn(move |_, scope| job(Worker { graph, scope }, batch));
+    }
+}
+fn job(mut worker: Worker<'_, '_, '_>, batch: Vec<Ref>) {
+    let graph = worker.graph;
+    let _job = Job(&graph.jobs);
+    if !work(&mut worker, graph.objects, batch) {
+        graph.failed.store(true, Ordering::Relaxed);
     }
 }
 
@@ -216,18 +171,14 @@ pub fn mark(
     for &r in tags.iter() {
         graph.tags.mark(r);
     }
-    let mut pending = Vec::new();
-    for &seed in seeds {
-        graph.enqueue(seed, &mut pending);
-    }
-    let batch_size = pending.len().div_ceil(graph.job_limit).max(1);
-    graph.jobs.store(pending.len().div_ceil(batch_size), Ordering::Relaxed);
     par.install_in(pool, |par| {
         par.scope(|_, scope| {
-            for seeds in pending.chunks(batch_size) {
-                let batch = seeds.to_vec();
-                let graph = &graph;
-                scope.spawn(move |_, scope| chase(scope, graph, batch));
+            let mut worker = Worker { graph: &graph, scope };
+            let pending = seed(&mut worker, objects, seeds);
+            let batch_size = pending.len().div_ceil(graph.job_limit).max(1);
+            graph.jobs.store(pending.len().div_ceil(batch_size), Ordering::Relaxed);
+            for batch in pending.chunks(batch_size) {
+                worker.spawn(batch.to_vec());
             }
         })
     });

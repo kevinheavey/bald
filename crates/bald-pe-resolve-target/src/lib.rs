@@ -1,7 +1,7 @@
 #![forbid(clippy::pub_use)]
 mod discarded;
 pub mod import_rva;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_ABSOLUTE, Symbol, SymbolId};
 use bald_error::implementation::integer_context_message as int_context_message;
@@ -109,97 +109,149 @@ pub fn resolve_target(
         return Ok(RelocTarget::image(rva, Some(placement.out)));
     }
     if absent_symbol(o, sym, context.placements) {
-        bail!(
-            "{}: relocation against symbol `{}` in a discarded section",
-            o.name,
-            String::from_utf8_lossy(o.symbol_name(sym))
-        );
+        return Err(discarded_symbol(o, sym, "symbol"));
     }
     // Bound the parallel local-symbol table independently.
     let rva = context.local_rvas.get(idx.index()).with_context(|| {
         format!("{}: relocation names symbol {} but the table has {}", o.name, idx.get(), context.local_rvas.len())
     })?;
     if rva != NO_RVA {
-        let input = usize::try_from(sym.section_number - 1).map_err(|conversion_error| {
-            int_context_message(conversion_error, format!("{}: local relocation target has no section", o.name))
-        })?;
-        let placement = context.placements.get(input).with_context(|| {
-            format!(
-                "{}: relocation target names section {} but the object has {}",
-                o.name,
-                sym.section_number,
-                context.placements.len()
-            )
-        })?;
-        return Ok(RelocTarget::image(rva, Some(placement.out)));
+        return listed(o, sym, context, rva);
     }
-    if sym.section_number == IMAGE_SYM_ABSOLUTE && sym.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
+    let external = sym.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+    if sym.section_number == IMAGE_SYM_ABSOLUTE && !external {
         return Ok(RelocTarget::absolute_value(sym.value as u64));
     }
-    if sym.section_number > 0
-        && sym.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-        && sym.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
-    {
-        if discarded_local == DiscardedLocal::Ignore && ignored_local(sym, context.placements) {
-            return Ok(RelocTarget::absolute_value(0));
-        }
-        if discarded_local == DiscardedLocal::Winner
-            && let Some(target) = discarded::resolve(o, sym, context)
-        {
-            return Ok(target);
-        }
-        bail!(
-            "{}: relocation against local symbol `{}` in a discarded section",
-            o.name,
-            String::from_utf8_lossy(o.symbol_name(sym))
-        );
+    if sym.section_number > 0 && !external && sym.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+        return dropped_local(o, sym, context, discarded_local);
     }
-    // GNU COFF uses IMAGE_WEAK_EXTERN_SEARCH_NOLIBRARY with an
-    // absolute-zero fallback for optional hooks such as
-    // `__cxa_pure_virtual`. Absolute symbols are intentionally absent
-    // from `defs` (they have no output section), so resolve that aux
-    // target directly instead of reporting the weak name undefined.
-    let absolute_fallback = || {
-        let fallback = o.symbols.get(o.weak_fallback_index(idx)?.index())?;
-        (fallback.section_number == IMAGE_SYM_ABSOLUTE).then_some(fallback.value as u64)
-    };
-    // A definition `resolve_name` would find first, found by the symbol's
-    // name ID where the definitions index them.
-    let id = context.definitions.id_table().and_then(|table| o.name_ids(table)?.get(idx.index()).copied());
-    if let Some(id) = id.filter(|&id| id != u32::MAX)
-        && let Some(d) = context.definitions.get_at(Some(id as usize), || o.symbol_name(sym))
+    named(o, sym, idx, context, discarded_local)
+}
+
+/// The target of a symbol that an earlier link gave the address `rva`.
+#[cold]
+fn listed(o: &CoffObject, sym: &Symbol, context: &RelocTargetContext<'_, '_>, rva: u64) -> Result<RelocTarget> {
+    let input = usize::try_from(sym.section_number - 1).map_err(|conversion_error| {
+        int_context_message(conversion_error, format!("{}: local relocation target has no section", o.name))
+    })?;
+    let placement = context.placements.get(input).with_context(|| {
+        format!(
+            "{}: relocation target names section {} but the object has {}",
+            o.name,
+            sym.section_number,
+            context.placements.len()
+        )
+    })?;
+    Ok(RelocTarget::image(rva, Some(placement.out)))
+}
+
+/// The error for a relocation to a symbol whose section the link drops.
+#[cold]
+fn discarded_symbol(o: &CoffObject, sym: &Symbol, kind: &str) -> anyhow::Error {
+    let name = String::from_utf8_lossy(o.symbol_name(sym));
+    anyhow::anyhow!("{}: relocation against {kind} `{name}` in a discarded section", o.name)
+}
+
+/// The target of a local symbol whose section has no address.
+#[cold]
+fn dropped_local(
+    o: &CoffObject,
+    sym: &Symbol,
+    context: &RelocTargetContext<'_, '_>,
+    discarded_local: DiscardedLocal,
+) -> Result<RelocTarget> {
+    if discarded_local == DiscardedLocal::Ignore && ignored_local(sym, context.placements) {
+        return Ok(RelocTarget::absolute_value(0));
+    }
+    if discarded_local == DiscardedLocal::Winner
+        && let Some(target) = discarded::resolve(o, sym, context)
     {
+        return Ok(target);
+    }
+    Err(discarded_symbol(o, sym, "local symbol"))
+}
+
+/// The target of a symbol that goes by its name.
+fn named(
+    o: &CoffObject,
+    sym: &Symbol,
+    idx: SymbolId,
+    context: &RelocTargetContext<'_, '_>,
+    discarded_local: DiscardedLocal,
+) -> Result<RelocTarget> {
+    if let Some(d) = defined(o, sym, idx, context) {
         return Ok(RelocTarget::image(d.rva, Some(d.out)));
     }
-    if let Some(slots) = context.x64_import_slots
-        && o.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
-        && let Some(&slot) = o.symbol_name(sym).strip_prefix(b"__imp_").and_then(|import| slots.get(import))
-        && context.definitions.get(o.symbol_name(sym)).is_none()
-    {
+    if let Some(slot) = x64_slot(o, sym, context) {
         return Ok(RelocTarget::image(slot, None));
     }
-    let resolved = resolve_name(o.symbol_name(sym), context, absolute_fallback);
-    // Only an absolute target can be a null default, and few targets are.
-    if !context.null_weak.is_empty()
-        && resolved.as_ref().is_ok_and(|target| target.absolute() && target.rva == 0)
+    match resolve_name(o.symbol_name(sym), context, || absolute_fallback(o, idx)) {
+        Ok(target) => {
+            if null_only(o, sym, context, target) {
+                return Err(bald_error::resolution(bald_pe_names::undefined_symbol(o.symbol_name(sym), "", PLAIN)));
+            }
+            Ok(target)
+        }
+        // A non-allocated debug reference to a collected weak definition has
+        // the same null tombstone as a direct reference to its dead section.
+        Err(_) if discarded_local == DiscardedLocal::Ignore && fallback_dropped(o, idx, context) => {
+            Ok(RelocTarget::absolute_value(0))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether a strong reference found only the null default of a weak one.
+/// Only an absolute target can be a null default, and few targets are.
+fn null_only(o: &CoffObject, sym: &Symbol, context: &RelocTargetContext<'_, '_>, target: RelocTarget) -> bool {
+    !context.null_weak.is_empty()
+        && target.absolute()
+        && target.rva == 0
         && sym.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
         && context.null_weak.contains(o.symbol_name(sym))
         && !context.unresolved.contains(o.symbol_name(sym))
-    {
-        return Err(bald_error::resolution(bald_pe_names::undefined_symbol(o.symbol_name(sym), "", PLAIN)));
+}
+
+/// Whether the definition that a weak symbol falls back to has no address.
+#[cold]
+fn fallback_dropped(o: &CoffObject, idx: SymbolId, context: &RelocTargetContext<'_, '_>) -> bool {
+    o.weak_fallback_index(idx).and_then(|fallback| o.symbols.get(fallback.index())).is_some_and(|fallback| {
+        fallback.section_number > 0
+            && context.placements.get(fallback.section_number as usize - 1).is_some_and(|p| p.dropped())
+    })
+}
+
+/// GNU COFF uses IMAGE_WEAK_EXTERN_SEARCH_NOLIBRARY with an
+/// absolute-zero fallback for optional hooks such as
+/// `__cxa_pure_virtual`. Absolute symbols are intentionally absent
+/// from `defs` (they have no output section), so resolve that aux
+/// target directly instead of reporting the weak name undefined.
+fn absolute_fallback(o: &CoffObject, idx: SymbolId) -> Option<u64> {
+    let fallback = o.symbols.get(o.weak_fallback_index(idx)?.index())?;
+    (fallback.section_number == IMAGE_SYM_ABSOLUTE).then_some(fallback.value as u64)
+}
+
+/// A definition `resolve_name` would find first, found by the symbol's
+/// name ID where the definitions index them.
+#[inline]
+fn defined(o: &CoffObject, sym: &Symbol, idx: SymbolId, context: &RelocTargetContext<'_, '_>) -> Option<Def> {
+    let table = context.definitions.id_table()?;
+    let id = *o.name_ids(table)?.get(idx.index())?;
+    if id == u32::MAX {
+        return None;
     }
-    if resolved.is_err()
-        && discarded_local == DiscardedLocal::Ignore
-        && o.weak_fallback_index(idx).and_then(|fallback| o.symbols.get(fallback.index())).is_some_and(|fallback| {
-            fallback.section_number > 0
-                && context.placements.get(fallback.section_number as usize - 1).is_some_and(|p| p.dropped())
-        })
-    {
-        // A non-allocated debug reference to a collected weak definition has
-        // the same null tombstone as a direct reference to its dead section.
-        return Ok(RelocTarget::absolute_value(0));
+    context.definitions.get_at(Some(id as usize), || o.symbol_name(sym)).copied()
+}
+
+/// The slot of an ARM64EC image that x64 code uses for the symbol's import, if it is another.
+#[inline]
+fn x64_slot(o: &CoffObject, sym: &Symbol, context: &RelocTargetContext<'_, '_>) -> Option<u64> {
+    let slots = context.x64_import_slots?;
+    if o.header.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
+        return None;
     }
-    resolved
+    let slot = *slots.get(o.symbol_name(sym).strip_prefix(b"__imp_")?)?;
+    context.definitions.get(o.symbol_name(sym)).is_none().then_some(slot)
 }
 
 /// How this crate's errors spell a name.

@@ -2936,6 +2936,11 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   [FinalSections](../verification/aeneas/FinalSections.lean): some debug sections are
   written again after `.reloc` is counted. Their SECTION fields do not
   grow twice, for any fields and any disjoint ranges in any order.
+- [ResolveTarget](../verification/aeneas/ResolveTarget.lean): what a relocation of an object leads to is the place of the symbol, a number, or
+  what a search for its name finds. [ResolveName](../verification/aeneas/ResolveName.lean) proves that search for any tables, as
+  [PeLinkNames](../verification/PeLinkNames.lean) describes it. If the tables hold what they should, the result is
+  [what the claim asks for](pe-link-claim.md#contents) (`target_right` in [ResolveMeant](../verification/aeneas/ResolveMeant.lean)). Lookups are arbitrary functions in
+  the proofs. Dropped sections, addresses from an earlier link and error texts are left out.
 - [StepCache](../verification/aeneas/StepCache.lean): the steps that a section's
   relocations share are never those of another section, even after the 32-bit
   generation wraps. A symbol keeps its first two types and refuses the
@@ -2967,6 +2972,9 @@ Smaller PE rules include the following.
 - [AutoBase](../verification/aeneas/AutoBase.lean): the automatic image base is a 64 KiB slot
   of GNU ld's range, chosen by the output's name. [SectionAt](../verification/aeneas/SectionAt.lean):
   the section search finds the first that holds the address.
+- [PeOffsets](../verification/aeneas/PeOffsets.lean): `offsets_by_output` puts the contributions of each output section behind each other at multiples of their alignment, for any number of threads, and never fails if the sizes fit 64 bits.
+  [PeAddresses](../verification/aeneas/PeAddresses.lean): output sections are in the given order, aligned and apart, also with a file mapping. 
+  [PeAppend](../verification/aeneas/PeAppend.lean): what goes to the end of an output section, one thing or all of another section, is behind all that is there and aligned. All with the overflow checks on and off. [What they are for](pe-link-claim.md#places).
 - [ModuleSizes](../verification/aeneas/ModuleSizes.lean): a module-definition file's sizes override
   only what they state. [ModuleNames](../verification/aeneas/ModuleNames.lean): the image and output
   names for any bytes.

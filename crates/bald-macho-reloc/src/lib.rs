@@ -3,7 +3,6 @@ pub mod arm;
 use anyhow::{Context, Result, anyhow, bail};
 use bald_macho_name_map::NameMap;
 use bald_parallel_write::image::ImageMut;
-use std::cell::Cell;
 
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement, is_tlvp_reloc};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
@@ -11,8 +10,9 @@ use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_known_addresses::KnownAddresses;
 use bald_macho_loh::{relocation_field, relocation_field32};
 use bald_macho_names::{NameId, ObjectNames};
-use bald_macho_read::pairs::{Pairing, paired_relocations};
-use bald_macho_reloc_field::{Failure, Fixup, Names, arm64, difference, difference::Ends, x86_64};
+use bald_macho_read::pairs::paired_relocations;
+use bald_macho_reloc_field::section::{self, Link, Place, Sites};
+use bald_macho_reloc_field::{Failure, Names, difference::Ends};
 use bald_macho_reloc_target::{
     RelocTargetContext, check_literal_target, difference_ends, got_extern, reloc_target, section_in_addr,
 };
@@ -179,14 +179,24 @@ impl<'a> RelocContext<'a> {
 
 /// What the section's last relocation to a symbol found: an address is
 /// mostly made by two instructions in a row, each with a relocation.
-#[derive(Default)]
+#[derive(Clone, Copy)]
 struct Last {
-    symbol: Cell<Option<SymbolId>>,
-    import: Cell<Option<NameId>>,
-    address: Cell<Option<u64>>,
-    /// Whether the address came from the tables, so is no thread-local
+    symbol: Option<SymbolId>,
+    found: Found,
+}
+
+#[derive(Clone, Copy)]
+enum Found {
+    /// The name dyld looks up.
+    Import(NameId),
+    /// The address, if it came from the tables, so is no thread-local
     /// variable's.
-    known: Cell<bool>,
+    Address(u64),
+    Nothing,
+}
+
+impl Last {
+    const NONE: Self = Self { symbol: None, found: Found::Nothing };
 }
 
 /// A relocation, and the tables that say what it names.
@@ -194,53 +204,42 @@ struct Site<'a, 'c> {
     context: &'c RelocContext<'a>,
     object: ObjectId,
     reloc: RelocationInfo,
-    symbol: Option<SymbolId>,
-    /// The name dyld looks up.
-    import: Option<NameId>,
-    last: &'c Last,
+    /// What it found itself.
+    own: Last,
 }
 
 impl<'a, 'c> Site<'a, 'c> {
     #[inline]
-    fn new(context: &'c RelocContext<'a>, object: ObjectId, reloc: RelocationInfo, last: &'c Last) -> Self {
+    fn new(context: &'c RelocContext<'a>, object: ObjectId, reloc: RelocationInfo, last: &mut Last) -> Self {
         let symbol = reloc.is_extern().then(|| SymbolId::from_raw(reloc.symbolnum()));
-        if symbol.is_none() || last.symbol.get() != symbol {
-            let import = symbol.and_then(|symbol| context.import_name(object, symbol));
-            last.symbol.set(symbol);
-            last.import.set(import);
-            // A section's address is this relocation's alone.
-            let address = if import.is_some() { None } else { context.known_target(object, reloc) };
-            last.address.set(address);
-            last.known.set(address.is_some());
+        if symbol.is_none() || last.symbol != symbol {
+            let found = match symbol.and_then(|symbol| context.import_name(object, symbol)) {
+                Some(name) => Found::Import(name),
+                // A section's address is this relocation's alone.
+                None => context.known_target(object, reloc).map_or(Found::Nothing, Found::Address),
+            };
+            *last = Last { symbol, found };
         }
-        Self { context, object, reloc, symbol, import: last.import.get(), last }
+        Self { context, object, reloc, own: *last }
+    }
+
+    /// The name that dyld looks up, which there has to be.
+    fn import(&self) -> NameId {
+        let Found::Import(name) = self.own.found else { unreachable!("an imported name") };
+        name
     }
 
     /// Note a relocation with no known address that may reach a thread-local
     /// variable without being for one.
     #[inline]
     fn look_for_thread_local(&self, arch: Arch) {
-        let may_reach = match self.import {
-            Some(name) => self.context.imports.tlv.contains_key(&name),
-            None => true,
+        let may_reach = match self.own.found {
+            Found::Address(_) => false,
+            Found::Import(name) => self.context.imports.tlv.contains_key(&name),
+            Found::Nothing => true,
         };
         if may_reach && !is_tlvp_reloc(arch, self.reloc.r_type()) {
             self.context.thread_local.store(true, Relaxed);
-        }
-    }
-
-    /// The relocation in a section at these addresses in the output and in
-    /// the object file.
-    #[inline]
-    fn fixup(&self, output: u64, input: u64, addend: i64) -> Fixup {
-        let r = self.reloc;
-        Fixup {
-            kind: r.r_type(),
-            width: r.field_width(),
-            at: r.r_address as usize,
-            addend,
-            place: output + r.r_address as u64,
-            input: input.wrapping_add(r.r_address as u64),
         }
     }
 }
@@ -249,13 +248,13 @@ impl Names for Site<'_, '_> {
     type Error = anyhow::Error;
     #[inline]
     fn imported(&self) -> bool {
-        self.import.is_some()
+        matches!(self.own.found, Found::Import(_))
     }
     fn import_stub(&self) -> u64 {
-        self.context.imports.stub[&self.import.expect("an imported name")]
+        self.context.imports.stub[&self.import()]
     }
     fn import_slot(&self) -> u64 {
-        self.context.imports.got[&self.import.expect("an imported name")]
+        self.context.imports.got[&self.import()]
     }
     #[inline]
     fn weak_stub(&self) -> Option<u64> {
@@ -263,7 +262,7 @@ impl Names for Site<'_, '_> {
         if stubs.is_empty() {
             return None;
         }
-        stubs.get(&self.context.global_name(self.object, self.symbol?)?).copied()
+        stubs.get(&self.context.global_name(self.object, self.own.symbol?)?).copied()
     }
     #[inline]
     fn selector_stub(&self) -> Option<u64> {
@@ -271,31 +270,29 @@ impl Names for Site<'_, '_> {
         if stubs.is_empty() {
             return None;
         }
-        stubs.get(&self.context.global_name(self.object, self.symbol?)?).copied()
+        stubs.get(&self.context.global_name(self.object, self.own.symbol?)?).copied()
     }
     #[inline]
     fn slot(&self) -> Option<u64> {
-        self.context.slot::<false>(self.object, self.symbol?)
+        self.context.slot::<false>(self.object, self.own.symbol?)
     }
     #[inline]
     fn thread_slot(&self) -> Option<u64> {
-        self.context.slot::<true>(self.object, self.symbol?)
+        self.context.slot::<true>(self.object, self.own.symbol?)
     }
     fn thread_local(&self) -> Result<()> {
-        self.symbol.map_or(Ok(()), |symbol| self.context.validate_tlv(self.object, symbol))
+        self.own.symbol.map_or(Ok(()), |symbol| self.context.validate_tlv(self.object, symbol))
     }
     #[inline]
     fn address(&self) -> Result<u64> {
-        if let Some(address) = self.last.address.get() {
-            return Ok(address);
+        match self.own.found {
+            Found::Address(address) => Ok(address),
+            Found::Import(_) | Found::Nothing => reloc_target(&self.context.target_context(), self.object, self.reloc),
         }
-        let address = reloc_target(&self.context.target_context(), self.object, self.reloc)?;
-        self.last.address.set(Some(address));
-        Ok(address)
     }
     #[inline]
     fn apart(&self, addend: i64) -> Option<u64> {
-        self.context.symbol_plus(self.object, self.symbol, addend)
+        self.context.symbol_plus(self.object, self.own.symbol, addend)
     }
     #[inline]
     fn section(&self) -> Option<u64> {
@@ -308,7 +305,7 @@ impl Names for Site<'_, '_> {
 }
 
 /// `difference_ends`, if both ends are known.
-#[inline]
+#[inline(always)]
 fn known_ends(
     context: &RelocContext<'_>,
     oi: ObjectId,
@@ -325,35 +322,101 @@ fn known_ends(
     Some(Ends { to, from: start, from_input: section_in_addr(context.objects, oi, from) })
 }
 
-/// Store the difference that the SUBTRACTOR `from` and the UNSIGNED `to`
-/// state, which has its addend in the field. An FDE's pc_begin, for one, is
-/// `func - .` against the section-start label, the field holding -(offset of
-/// the field within the section).
-fn apply_difference(
-    out: &mut [u8],
-    context: &RelocContext<'_>,
-    (oi, si): (ObjectId, InputSectionId),
-    from: RelocationInfo,
-    to: RelocationInfo,
-    explicit: i64,
-) -> Result<()> {
-    let obj = &context.objects[oi.index()];
-    let sec = &obj.sections[si.index()];
-    let ends = match known_ends(context, oi, sec, from, to) {
-        Some(ends) => ends,
-        None => {
-            context.thread_local.store(true, Relaxed);
-            difference_ends(&context.target_context(), oi, sec, from, to)?
+/// A section, and the link that its relocations are for.
+#[derive(Clone, Copy)]
+struct SectionLink<'a, 'c, const ARM64: bool> {
+    context: &'c RelocContext<'a>,
+    object: ObjectId,
+    section: InputSectionId,
+}
+
+impl<const ARM64: bool> SectionLink<'_, '_, ARM64> {
+    const ARCH: Arch = if ARM64 { Arch::Arm64 } else { Arch::X86_64 };
+}
+
+impl<'a, 'c, const ARM64: bool> Link<Site<'a, 'c>, anyhow::Error> for SectionLink<'a, 'c, ARM64> {
+    #[inline(always)]
+    fn check(self, reloc: RelocationInfo) -> Result<()> {
+        let object = &self.context.objects[self.object.index()];
+        got_extern(Self::ARCH, object, &object.sections[self.section.index()], reloc)
+    }
+
+    /// An FDE's pc_begin, for one, is `func - .` against the section-start
+    /// label, the field holding -(offset of the field within the section).
+    #[inline(always)]
+    fn ends(self, from: RelocationInfo, to: RelocationInfo) -> Result<(Ends, i128)> {
+        let (context, oi) = (self.context, self.object);
+        let obj = &context.objects[oi.index()];
+        let sec = &obj.sections[self.section.index()];
+        let ends = match known_ends(context, oi, sec, from, to) {
+            Some(ends) => ends,
+            None => {
+                context.thread_local.store(true, Relaxed);
+                difference_ends(&context.target_context(), oi, sec, from, to)?
+            }
+        };
+        let place = i128::from(sec.addr.wrapping_add(from.r_address as u64));
+        let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
+        let behind = subtrahend.map_or(0, |symbol| place - i128::from(symbol.n_value));
+        let behind = if (0..i128::from(sec.size)).contains(&behind) { behind } else { 0 };
+        Ok((ends, behind))
+    }
+
+    #[inline(always)]
+    fn second(self, to: RelocationInfo) -> Site<'a, 'c> {
+        Site::new(self.context, self.object, to, &mut { Last::NONE })
+    }
+
+    #[cold]
+    fn unpaired(self) -> anyhow::Error {
+        anyhow!("SUBTRACTOR without its paired relocation")
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn refuse(
+        self,
+        out: &mut [u8],
+        reloc: RelocationInfo,
+        place: Option<u64>,
+        failure: Failure<anyhow::Error>,
+    ) -> Result<()> {
+        let object = &self.context.objects[self.object.index()];
+        if place.is_some() && dtrace::<ARM64>(out, reloc.r_address as usize, object, reloc)? {
+            return Ok(());
         }
-    };
-    let place = i128::from(sec.addr.wrapping_add(from.r_address as u64));
-    let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
-    let behind = subtrahend.map_or(0, |symbol| place - i128::from(symbol.n_value));
-    let behind = if (0..i128::from(sec.size)).contains(&behind) { behind } else { 0 };
-    let last = Last::default();
-    let (len, names) = (out.len(), Site::new(context, oi, to, &last));
-    difference::store(out, from.r_address as usize, from.field_width(), ends, explicit, behind, &names)
-        .or_else(|failure| refusal(failure, context, (oi, si), from, 0, len))
+        refusal(failure, self.context, (self.object, self.section), reloc, place.unwrap_or(0), out.len())
+    }
+}
+
+/// What the relocations of a section change besides its bytes.
+struct SectionSites<'a, 'c, 'i, 'o, const ARM64: bool> {
+    link: SectionLink<'a, 'c, ARM64>,
+    last: Last,
+    /// Holds the branch thunks that this section owns, which lie outside it.
+    /// None for a section without branches that may need one.
+    thunks: Option<&'i mut ImageMut<'o>>,
+}
+
+impl<'a, 'c, const ARM64: bool> Sites<Site<'a, 'c>, anyhow::Error> for SectionSites<'a, 'c, '_, '_, ARM64> {
+    #[inline(always)]
+    fn site(&mut self, reloc: RelocationInfo) -> Site<'a, 'c> {
+        let names = Site::new(self.link.context, self.link.object, reloc, &mut self.last);
+        names.look_for_thread_local(SectionLink::<ARM64>::ARCH);
+        names
+    }
+
+    #[inline(always)]
+    fn route(&mut self, index: usize, place: u64, target: u64) -> Result<u64> {
+        let SectionLink { context, object, section } = self.link;
+        let atom = bald_macho_ids::AtomId::new(object, section);
+        match &mut self.thunks {
+            None => Ok(target),
+            Some(image) => {
+                bald_macho_thunks::route(image, context.out_secs, context.thunks, (atom, index), place, target)
+            }
+        }
+    }
 }
 
 /// Say why the relocation `r` of a `len`-byte section was refused. Its field
@@ -423,55 +486,8 @@ pub fn apply_relocs_arm64(
     si: InputSectionId,
     pl: Placement,
 ) -> Result<()> {
-    let out_secs = context.out_secs;
-    let objects = context.objects;
-    let obj = &objects[oi.index()];
-    let sec = &obj.sections[si.index()];
-    let out_addr = out_secs[pl.out_sec.index()].addr + pl.offset;
-    let out_len = out.len();
-    let last = Last::default();
-    let atom = bald_macho_ids::AtomId::new(oi, si);
-    let routes = context.thunks.routes(atom);
-
-    // Process in FILE order: a pair's pseudo-entry (ADDEND, SUBTRACTOR)
-    // precedes its partner in array order, not by address. An
-    // ARM64_RELOC_ADDEND carries an explicit addend for the *next* relocation.
-    for paired in paired_relocations(&sec.relocs, obj.cputype) {
-        let (idx, r) = (paired.index, paired.reloc);
-        let pending_addend = paired.addend();
-        let minuend = match paired.pairing {
-            Pairing::Single => None,
-            Pairing::Subtrahend(minuend) => Some(minuend),
-            // Applied with its SUBTRACTOR.
-            Pairing::Minuend => continue,
-        };
-
-        // ARM64_RELOC_SUBTRACTOR is a pair: (SUBTRACTOR from, UNSIGNED to).
-        if let Some(minuend) = minuend {
-            let r2 = minuend.context("ARM64_RELOC_SUBTRACTOR without its paired relocation")?;
-            apply_difference(out, context, (oi, si), r, r2, pending_addend)?;
-            continue;
-        }
-
-        got_extern(Arch::Arm64, obj, sec, r)?;
-        let names = Site::new(context, oi, r, &last);
-        if !last.known.get() {
-            names.look_for_thread_local(Arch::Arm64);
-        }
-        let fixup = names.fixup(out_addr, sec.addr, pending_addend);
-        let route = |target| {
-            if !routes {
-                return Ok(target);
-            }
-            bald_macho_thunks::route(image, out_secs, context.thunks, (atom, idx), fixup.place, target)
-        };
-        if let Err(failure) = arm64::apply(out, fixup, &names, route)
-            && !dtrace::<true>(out, fixup.at, obj, r)?
-        {
-            refusal(failure, context, (oi, si), r, fixup.place, out_len)?;
-        }
-    }
-    Ok(())
+    let routes = context.thunks.routes(bald_macho_ids::AtomId::new(oi, si));
+    apply_relocs::<true>(out, routes.then_some(image), context, oi, si, pl)
 }
 
 /// Relocate section `si`, whose output bytes are `out`.
@@ -482,44 +498,24 @@ pub fn apply_relocs_x86_64(
     si: InputSectionId,
     pl: Placement,
 ) -> Result<()> {
-    let out_secs = context.out_secs;
-    let objects = context.objects;
-    let obj = &objects[oi.index()];
-    let sec = &obj.sections[si.index()];
-    let out_addr = out_secs[pl.out_sec.index()].addr + pl.offset;
-    let out_len = out.len();
-    let last = Last::default();
-    // File order, for the pairing reason documented in apply_relocs_arm64.
-    for paired in paired_relocations(&sec.relocs, obj.cputype) {
-        let r = paired.reloc;
-        let field = r.r_address as usize;
-        let minuend = match paired.pairing {
-            Pairing::Single => None,
-            Pairing::Subtrahend(minuend) => Some(minuend),
-            // Applied with its SUBTRACTOR.
-            Pairing::Minuend => continue,
-        };
+    apply_relocs::<false>(out, None, context, oi, si, pl)
+}
 
-        // SUBTRACTOR pair (SUBTRACTOR from, then UNSIGNED to): to - from.
-        if let Some(minuend) = minuend {
-            let r2 = minuend.context("X86_64_RELOC_SUBTRACTOR without its paired relocation")?;
-            apply_difference(out, context, (oi, si), r, r2, 0)?;
-            continue;
-        }
-
-        got_extern(Arch::X86_64, obj, sec, r)?;
-        let names = Site::new(context, oi, r, &last);
-        if !last.known.get() {
-            names.look_for_thread_local(Arch::X86_64);
-        }
-        let fixup = names.fixup(out_addr, sec.addr, 0);
-        if let Err(failure) = x86_64::apply(out, fixup, &names)
-            && !dtrace::<false>(out, field, obj, r)?
-        {
-            refusal(failure, context, (oi, si), r, fixup.place, out_len)?;
-        }
-    }
-    Ok(())
+#[inline(always)]
+fn apply_relocs<const ARM64: bool>(
+    out: &mut [u8],
+    thunks: Option<&mut ImageMut<'_>>,
+    context: &RelocContext<'_>,
+    object: ObjectId,
+    section: InputSectionId,
+    pl: Placement,
+) -> Result<()> {
+    let obj = &context.objects[object.index()];
+    let sec = &obj.sections[section.index()];
+    let place = Place { output: context.out_secs[pl.out_sec.index()].addr + pl.offset, input: sec.addr };
+    let link = SectionLink::<ARM64> { context, object, section };
+    let mut sites = SectionSites { link, last: Last::NONE, thunks };
+    section::apply::<ARM64, _, _, _, _>(out, link, &mut sites, paired_relocations(&sec.relocs, obj.cputype), place)
 }
 
 /// Write what a DTrace probe site holds in place of its call. It calls an

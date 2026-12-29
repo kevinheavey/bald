@@ -7281,6 +7281,7 @@ dependencies = [
  "bald-wasm-instructions",
  "bald-wasm-linker-code",
  "bald-wasm-object",
+ "bald-wasm-options",
  "bald-wasm-reachability",
  "bald-wasm-resolution",
  "bald-wasm-select",
@@ -7461,6 +7462,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-resolution",
  "bald-wasm-value-types",
+ "bald-wasm-values",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]

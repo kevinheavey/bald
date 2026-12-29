@@ -3,7 +3,7 @@ use bald_ragged_table::RaggedTable;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_inputs::inputs::ArchivePool;
 use bald_wasm_object::object::Import;
-use bald_wasm_options::Options;
+use bald_wasm_options::{LinkerSymbol, Options};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Resolved input data carried through memory placement and symbol assignment.
@@ -154,6 +154,36 @@ impl FinalFunctions {
             + u32::from(self.initializer.is_some())
             + u32::from(self.global_relocs_id.is_some())
             + u32::from(self.start_id.is_some())
+    }
+}
+
+/// The edges of memory, which the linker's own names stand for.
+pub struct Edges {
+    /// Where the data starts.
+    pub data_start: u64,
+    pub data_end: u64,
+    pub stack_bottom: u64,
+    pub stack_top: u64,
+    pub heap_base: u64,
+    /// Where the initial memory ends.
+    pub heap_end: u64,
+    pub first_page_end: u64,
+    /// The last address. One past it is 0.
+    pub address_limit: u64,
+}
+impl Edges {
+    /// The address that a name stands for. That of read-only data depends on the data.
+    pub fn of(&self, name: LinkerSymbol) -> Option<u64> {
+        match name {
+            LinkerSymbol::HeapBase => Some(self.heap_base & self.address_limit),
+            LinkerSymbol::HeapEnd => Some(self.heap_end & self.address_limit),
+            LinkerSymbol::DataEnd => Some(self.data_end & self.address_limit),
+            LinkerSymbol::GlobalBase | LinkerSymbol::DsoHandle => Some(self.data_start),
+            LinkerSymbol::StackLow => Some(self.stack_bottom),
+            LinkerSymbol::StackHigh => Some(self.stack_top),
+            LinkerSymbol::FirstPageEnd => Some(self.first_page_end),
+            LinkerSymbol::RodataStart | LinkerSymbol::RodataEnd => None,
+        }
     }
 }
 
