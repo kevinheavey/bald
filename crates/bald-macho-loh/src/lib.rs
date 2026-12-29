@@ -157,12 +157,19 @@ fn adrp_page(instruction: u32, pc: u64) -> Option<u64> {
     Some(((pc & !0xfff) as i64).wrapping_add(pages << 12) as u64)
 }
 
+/// How far `adr` and loads reach in bytes, and `adrp` in pages.
+const REACH: i128 = 1 << 20;
+
+fn within_reach(distance: i128) -> bool {
+    (-REACH..REACH).contains(&distance)
+}
+
 fn encode_adr(pc: u64, target: u64, register: u32) -> Option<u32> {
     if register == 31 {
         return None;
     }
     let displacement = i128::from(target) - i128::from(pc);
-    if !(-(1i128 << 20)..(1i128 << 20)).contains(&displacement) {
+    if !within_reach(displacement) {
         return None;
     }
     Some(bald_aarch64_encoding::patch_adr(0x1000_0000 | register, displacement as i64))
@@ -173,7 +180,7 @@ fn encode_adrp_add(pc: u64, target: u64, register: u32) -> Option<(u32, u32)> {
         return None;
     }
     let pages = (i128::from(target & !0xfff) - i128::from(pc & !0xfff)) >> 12;
-    if !(-(1i128 << 20)..(1i128 << 20)).contains(&pages) {
+    if !within_reach(pages) {
         return None;
     }
     let adrp = bald_aarch64_encoding::patch_adr(0x9000_0000 | register, pages as i64);
@@ -231,59 +238,79 @@ fn same_page(first: u32, first_pc: u64, second: u32, second_pc: u64) -> bool {
     first_page == second_page
 }
 
-fn literal_load(instruction: u32, pc: u64, target: u64) -> Option<u32> {
-    let (scale, literal_opcode) = match instruction & 0xffc0_0000 {
-        0xb940_0000 => (2, 0x1800_0000),
-        0xf940_0000 => (3, 0x5800_0000),
-        0xb980_0000 => (2, 0x9800_0000),
-        _ => return None,
-    };
-    let effective_target = target.checked_add((((instruction >> 10) & 0xfff) as u64).checked_shl(scale)?)?;
-    let displacement = i128::from(effective_target) - i128::from(pc);
-    if displacement & 3 != 0 || !(-(1i128 << 20)..(1i128 << 20)).contains(&displacement) {
+/// The log2 size of a load, and its opcode with an address relative to its own.
+fn literal_form(instruction: u32) -> Option<(u32, u32)> {
+    match instruction & 0xffc0_0000 {
+        0xb940_0000 => Some((2, 0x1800_0000)),
+        0xf940_0000 => Some((3, 0x5800_0000)),
+        0xb980_0000 => Some((2, 0x9800_0000)),
+        _ => None,
+    }
+}
+
+/// The load `instruction` from its offset to `base`, with an address relative to its own.
+fn literal_load(instruction: u32, pc: u64, base: u64) -> Option<u32> {
+    let (scale, opcode) = literal_form(instruction)?;
+    let target = base.checked_add((((instruction >> 10) & 0xfff) as u64) << scale)?;
+    let displacement = i128::from(target) - i128::from(pc);
+    if displacement & 3 != 0 || !within_reach(displacement) {
         return None;
     }
     let immediate = ((displacement >> 2) as u32) & 0x7ffff;
-    Some(literal_opcode | (immediate << 5) | (instruction & 31))
+    Some(opcode | (immediate << 5) | (instruction & 31))
+}
+
+/// The log2 size of an access whose offset counts its size, and whether it is a load.
+fn scaled_access(instruction: u32) -> Option<(u32, bool)> {
+    match instruction & 0xffc0_0000 {
+        0x3900_0000 => Some((0, false)),
+        0x3940_0000 | 0x3980_0000 | 0x39c0_0000 => Some((0, true)),
+        0x7900_0000 => Some((1, false)),
+        0x7940_0000 | 0x7980_0000 | 0x79c0_0000 => Some((1, true)),
+        0xb900_0000 => Some((2, false)),
+        0xb940_0000 | 0xb980_0000 => Some((2, true)),
+        0xf900_0000 => Some((3, false)),
+        0xf940_0000 => Some((3, true)),
+        0x3d00_0000 => Some((0, false)),
+        0x3d40_0000 => Some((0, true)),
+        0x7d00_0000 => Some((1, false)),
+        0x7d40_0000 => Some((1, true)),
+        0xbd00_0000 => Some((2, false)),
+        0xbd40_0000 => Some((2, true)),
+        0xfd00_0000 => Some((3, false)),
+        0xfd40_0000 => Some((3, true)),
+        0x3d80_0000 => Some((4, false)),
+        0x3dc0_0000 => Some((4, true)),
+        _ => None,
+    }
+}
+
+/// An access whose offset counts its size, with another offset.
+fn with_offset(instruction: u32, scale: u32, offset: u64) -> Option<u32> {
+    let units = offset >> scale;
+    if units << scale != offset || units > 0xfff {
+        return None;
+    }
+    Some((instruction & !(0xfff << 10)) | ((units as u32) << 10))
+}
+
+/// Whether an access moves the integer register that holds its address. SIMD registers have a separate bank.
+fn moves_base(instruction: u32) -> bool {
+    instruction & (1 << 26) == 0 && instruction & 31 == (instruction >> 5) & 31
 }
 
 fn fold_pageoff_into_memory(instruction: u32, target: u64, is_load: bool) -> Option<u32> {
-    let (scale, instruction_is_load) = match instruction & 0xffc0_0000 {
-        0x3900_0000 => (0, false),
-        0x3940_0000 | 0x3980_0000 | 0x39c0_0000 => (0, true),
-        0x7900_0000 => (1, false),
-        0x7940_0000 | 0x7980_0000 | 0x79c0_0000 => (1, true),
-        0xb900_0000 => (2, false),
-        0xb940_0000 | 0xb980_0000 => (2, true),
-        0xf900_0000 => (3, false),
-        0xf940_0000 => (3, true),
-        0x3d00_0000 => (0, false),
-        0x3d40_0000 => (0, true),
-        0x7d00_0000 => (1, false),
-        0x7d40_0000 => (1, true),
-        0xbd00_0000 => (2, false),
-        0xbd40_0000 => (2, true),
-        0xfd00_0000 => (3, false),
-        0xfd40_0000 => (3, true),
-        0x3d80_0000 => (4, false),
-        0x3dc0_0000 => (4, true),
-        _ => return None,
-    };
+    let (scale, instruction_is_load) = scaled_access(instruction)?;
     if instruction_is_load != is_load {
         return None;
     }
-    // Removing a nonzero ADD changes Xn's value. An integer store that also
-    // reads Xn/Wn as data must keep it; SIMD registers have a separate bank.
-    if !is_load && target & 0xfff != 0 && instruction & (1 << 26) == 0 && instruction & 31 == (instruction >> 5) & 31 {
+    let low = target & 0xfff;
+    // Removing a nonzero ADD changes Xn's value, which a store of Xn needs.
+    if !is_load && low != 0 && moves_base(instruction) {
         return None;
     }
     let existing = u64::from((instruction >> 10) & 0xfff) << scale;
-    let offset = (target & 0xfff).checked_add(existing)?;
-    let alignment = 1u64 << scale;
-    if offset & (alignment - 1) != 0 || offset / alignment > 0xfff {
-        return None;
-    }
-    Some((instruction & !(0xfff << 10)) | ((offset as u32 >> scale) << 10))
+    with_offset(instruction, scale, low + existing)
 }
 
 /// `adrp; ldr` as a load relative to its own address, before which the `adrp` does nothing.
@@ -365,11 +392,19 @@ fn got_target<C: Code>(code: &C, adrp: u32, adrp_pc: u64, load: u32) -> Option<(
     Some((register, target))
 }
 
+/// Whether the third instruction of a kind of hint has to be a load.
+fn needs_load(kind: u8) -> bool {
+    kind == LOH_ARM64_ADRP_ADD_LDR || kind == LOH_ARM64_ADRP_LDR_GOT_LDR
+}
+
+/// Whether a kind of hint is about three instructions.
+fn has_three(kind: u8) -> bool {
+    needs_load(kind) || kind == LOH_ARM64_ADRP_ADD_STR || kind == LOH_ARM64_ADRP_LDR_GOT_STR
+}
+
 /// Carry out one hint if that is possible, and say whether it was.
 fn carry_out<C: Code>(code: &mut C, kind: u8, args: [u64; 3]) -> bool {
-    let is_load = kind == LOH_ARM64_ADRP_ADD_LDR || kind == LOH_ARM64_ADRP_LDR_GOT_LDR;
-    let three = is_load || kind == LOH_ARM64_ADRP_ADD_STR || kind == LOH_ARM64_ADRP_LDR_GOT_STR;
-    let Some(Places { first, second, third }) = code.locate(args, three) else {
+    let Some(Places { first, second, third }) = code.locate(args, has_three(kind)) else {
         return false;
     };
     if second.pc <= first.pc {
@@ -387,7 +422,7 @@ fn carry_out<C: Code>(code: &mut C, kind: u8, args: [u64; 3]) -> bool {
         if third.pc <= second.pc {
             return false;
         }
-        let access = code.word(third);
+        let (access, is_load) = (code.word(third), needs_load(kind));
         let new = if kind == LOH_ARM64_ADRP_ADD_LDR || kind == LOH_ARM64_ADRP_ADD_STR {
             short_adrp_add_memory(adrp, first.pc, middle, access, third.pc, is_load)
         } else {
