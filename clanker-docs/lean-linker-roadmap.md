@@ -3611,14 +3611,16 @@ Stage `Keeps` of [the WebAssembly claim](wasm-link-claim.md#stages): everything 
 
 **Proved:** closed marks give the stage (`Closed.keeps`), also in terms of Bald's rows (`Reached.closed`), and [the ordered walk](wasm-link-claim.md#what-stays) closes its marks (`walk_exact`, `reached_exact`),
 if Bald's objects have the relocations of their files (`Reads`, for stream 139). The walk starts with the exports that flags and options ask for, and
-with what each file keeps (`begin_exact`, `flagged_exact`). A file with anything live has its constructors run (`runs_exact`). [The parallel walk](wasm-link-claim.md#what-stays) of large links
+with what each file keeps (`begin_exact`, `flagged_exact`). A file with anything live has its constructors run (`runs_exact`). The names in
+`--entry` and `--export` lead to marked definitions (`asked_exact`). [The parallel walk](wasm-link-claim.md#what-stays) of large links
 marks what the ordered one would (`jobs_exact`).
 
 **Next:**
 
-1. The names in `--entry` and `--export`, which `bald_wasm_gc_roots::prepare` queues (`Walked.Roots.asked` and `other`).
-2. Each live reference has a meaning, which Bald checks after the walk.
-3. The second walk, after `unbound_sections`.
+1. A function whose `export_name` an option asks for, if no symbol has that name (`Walked.Roots.renamed`). `walk` queues it in the loop over `Object::exports`.
+2. Each live reference has a meaning (`Closed.means`). The stages for code and data already say so, and the garbage collector doesn't check it. Stream 131 decides
+   whether the stage keeps it.
+3. The premises that the other streams owe: `Reads`, `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131).
 
 **Done when** the stage is proved about Bald, given the chosen files and definitions.
 

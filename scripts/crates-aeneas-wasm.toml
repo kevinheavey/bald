@@ -156,6 +156,13 @@ cases = "WasmPatchCases"
 models = { "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()", "hashbrown_1.set.HashSet" = "List T", "hashbrown_1.set.HashSet.contains" = "fun s q => s.foldr (fun k rest => do let same ← equivalentEquivalentInst.equivalent q k; if same then ok true else rest) (ok false)" }
 modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"] }
 
+# The names that options ask to export lead to roots.
+[wasm-gc-roots]
+roots = ["crate::names::export_names"]
+arbitrary = true
+cases = "WasmNamesCases"
+modules = { Straight = [], PartialLoop = [], WasmNamesCases = [], WasmNames = ["names_exact"] }
+
 # Everything that the roots of a module lead to stays.
 [wasm-gc-walk]
 roots = ["crate::reach::reach", "crate::reach::members", "crate::roots::symbols", "crate::roots::files", "bald_wasm_reachability::worker::work", "bald_wasm_reachability::worker::seed"]
@@ -163,7 +170,7 @@ include = ["bald_wasm_reachability::worker::_", "bald_wasm_object::_", "bald_rag
 labels = true
 arbitrary = true
 cases = "WasmReachCases"
-modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "runs_exact"], WasmReachCases = [], WasmReachWitness = ["walked", "begun"], WasmShareWitness = ["board_contract", "shared_walk"] }
+modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "asked_exact", "runs_exact"], WasmReachCases = [], WasmReachWitness = ["walked", "begun"], WasmShareWitness = ["board_contract", "shared_walk"] }
 
 [wasm-gc-walk.models]
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"

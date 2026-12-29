@@ -28443,10 +28443,13 @@ name = "bald-wasm-gc-roots"
 version = "3.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-error",
  "bald-input-archive",
  "bald-par",
  "bald-wasm-binary",
+ "bald-wasm-definitions",
+ "bald-wasm-dso",
  "bald-wasm-features",
  "bald-wasm-gc-types",
  "bald-wasm-import-names",
