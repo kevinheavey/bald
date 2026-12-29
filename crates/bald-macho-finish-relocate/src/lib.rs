@@ -12,6 +12,7 @@ use bald_macho_names::{ObjectNames, SymbolKey};
 use bald_macho_reloc::{RelocContext, apply_relocs_arm64, apply_relocs_x86_64};
 use bald_macho_types::{S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, SECTION_TYPE};
 use bald_macho_unwind::Fde;
+use bald_macho_unwind_write::Room;
 use bald_parallel_write::image::ImageMut;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
@@ -545,13 +546,7 @@ fn unwind_info(
     let ordered: Vec<bool> = (input.sections.iter())
         .map(|section| !compressed && section.parts.is_sorted_by_key(|&(_, offset)| offset))
         .collect();
-    let room_end = |atom: AtomId| {
-        let placement = input.placements.get(atom).filter(|placement| ordered[placement.out_sec.index()])?;
-        let section = &input.sections[placement.out_sec.index()];
-        let next = section.parts.partition_point(|&(_, offset)| offset <= placement.offset);
-        let &(_, offset) = section.parts.get(next).filter(|_| !islands.contains(&atom))?;
-        section.addr.checked_add(offset)
-    };
+    let room = if compressed { Room::Unknown } else { Room::Placed { ordered: &ordered, islands: &islands } };
     let records = bald_macho_unwind_write::unwind_info(
         par,
         &bald_macho_unwind_write::UnwindInfoInputs {
@@ -568,7 +563,7 @@ fn unwind_info(
             base,
             folds: Some(input.folds),
             compressed,
-            room_end: (!compressed).then_some(&room_end),
+            room,
         },
     )?;
     let offset = usize::try_from(input.sections[section.index()].offset)

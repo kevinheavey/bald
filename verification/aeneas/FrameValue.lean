@@ -1,15 +1,15 @@
 import LinkFields
-import MachoUnwind
+import MachoUnwindWrite
 import MachoLinkRuntimeFrames
 
 /-! The pointers in `__eh_frame` as the reference reads them, and the address that a relocated field names. -/
-open Aeneas Aeneas.Std Result bald_macho_unwind
+open Aeneas Aeneas.Std Result bald_macho_unwind_write bald_macho_unwind
 open MachoLink.Runtime.Frames (width value)
 namespace FrameValue
 set_option linter.unusedSimpArgs false
 
 /-- The `n` bytes at `k`, if they are all there. -/
-private theorem cut (d : Slice Std.U8) (k n : Std.Usize) :
+theorem cut (d : Slice Std.U8) (k n : Std.Usize) :
     (d.val.length < k.val + n.val ∧ bald_binary_read.slice d k n = ok none) ∨
     (k.val + n.val ≤ d.val.length ∧ ∃ a : Std.Array Std.U8 n, a.val = Stub.field d.val k.val n.val ∧
       ∃ s, bald_binary_read.slice d k n = ok (some s) ∧
@@ -341,6 +341,21 @@ theorem symbol_placed {T : Type} (place : core.ops.function.FnOnce T Unit (Optio
         obtain ⟨_,_,_⟩ := sub
         rw [Option.some.injEq,UScalar.eq_equiv]
         omega
+
+/-- A number of 8 bytes, if they are all there. -/
+theorem word_read {d : Slice Std.U8} {k : Std.Usize} {r : Option Std.U64} (h : bald_binary_read.read_u64_le d k = ok r) :
+    match (generalizing := false) r with
+    | none => d.val.length < k.val+8
+    | some v => k.val+8 ≤ d.val.length ∧ v.val = Stub.unsigned (Stub.field d.val k.val 8) := by
+  rcases cut d k 8#usize with ⟨short,got⟩ | ⟨fits,a,is,s,got,copy⟩
+  · have read : bald_binary_read.read_u64_le d k = ok none := by
+      simp [bald_binary_read.read_u64_le,got,core.option.Try.branch,core.option.FromResidual.from_residual]
+    rw [read,ok.injEq] at h
+    subst h; exact short
+  · have read : bald_binary_read.read_u64_le d k = ok (some (core.num.U64.from_le_bytes a)) := by
+      simp [bald_binary_read.read_u64_le,got,core.option.Try.branch,copy,core.result.Result.ok,lift]
+    rw [read,ok.injEq] at h
+    subst h; exact ⟨fits,by rw [Stub.word64 a,is]; rfl⟩
 
 #print axioms value_read
 #print axioms size_read

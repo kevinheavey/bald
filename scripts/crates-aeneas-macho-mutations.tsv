@@ -24,18 +24,18 @@ ImportMany	macho-chain-encoding	src/imports.rs	row.ordinal > 240	row.ordinal > 2
 SelectorBranch	macho-stubs	src/lib.rs	if branch & 3 != 0 ||	if branch & 1 != 0 ||	some none	some (some 335544320)	MachoSelectorStub	selector_small
 SelectorNext	macho-stubs	src/lib.rs	Pc::at(stub, 7)	Pc::at(stub, 8)	some 0	some 4294967295	MachoSelectorStub	selector_x86_64
 SelectorPool	macho-stubs	src/lib.rs	Pc::at(stub, 24)	Pc::at(stub, 20)	some 0	some 4	MachoSelectorStub	selector_arm
-UnwindIndexRows	macho-unwind-table	src/write.rs	w32(&mut out, page_count + 1);	w32(&mut out, page_count);	some 2	some 1	UnwindTable	table_written
-UnwindSentinel	macho-unwind-table	src/lib.rs	next > u64::from(end_off) + 1	next >= u64::from(end_off) + 1	some 68	none	UnwindRegular	regular_written
-UnwindSize	macho-unwind-table	src/lib.rs	.pages + 8 * u64::from(pages)	.pages + 4 * u64::from(pages)	some 68	some 64	UnwindRegular	regular_sized
-UnwindLocal	macho-unwind-table	src/plan.rs	indexes.push(known.len() as u8);	indexes.push(0);	some [0,1]	some [0,0]	UnwindPlan	pages_divide
-UnwindFoldLsda	macho-unwind-table	src/lib.rs	&& next.lsda_off.is_none()	&& true	some 2	some 1	UnwindCompressed	compressed_written
+UnwindIndexRows	macho-unwind-write	macho-unwind-table:src/write.rs	w32(&mut out, page_count + 1);	w32(&mut out, page_count);	some 2	some 1	UnwindTable	table_written
+UnwindSentinel	macho-unwind-write	macho-unwind-table:src/lib.rs	next > u64::from(end_off) + 1	next >= u64::from(end_off) + 1	some 68	none	UnwindRegular	regular_written
+UnwindSize	macho-unwind-write	macho-unwind-table:src/lib.rs	.pages + 8 * u64::from(pages)	.pages + 4 * u64::from(pages)	some 68	some 64	UnwindRegular	regular_sized
+UnwindLocal	macho-unwind-write	macho-unwind-table:src/plan.rs	indexes.push(known.len() as u8);	indexes.push(0);	some [0,1]	some [0,0]	UnwindPlan	pages_divide
+UnwindFoldLsda	macho-unwind-write	macho-unwind-table:src/lib.rs	&& next.lsda_off.is_none()	&& true	some 2	some 1	UnwindCompressed	compressed_written
 UnwindRepeat	macho-unwind-write	src/lib.rs	is_empty(entry) && is_empty(&last)	is_empty(entry)	some 2	some 1	UnwindFinish	compacted
 UnwindNumber	macho-unwind-write	src/lib.rs	(personality << UNWIND_PERSONALITY_SHIFT)	(personality << 29)	some 268435456	some 536870912	UnwindEncoding	linked_loads
 UnwindFarFrame	macho-unwind-write	src/lib.rs	{ offset } else { 0 }	{ offset } else { offset }	some 50331648	some 50331649	UnwindEncoding	deferred_finds
-PadVersion	macho-unwind	src/lib.rs	.copy_from_slice(&[1, 0, 1, 0x78, 16])	.copy_from_slice(&[2, 0, 1, 0x78, 16])	some 1	some 2	UnwindPad	padded
-PadGrow	macho-unwind	src/lib.rs	length.checked_add(gap)	length.checked_add(gap - 1)	some 8	some 7	UnwindPad	padded
-PadLength	macho-unwind	src/lib.rs	gap.len().checked_sub(4)	gap.len().checked_sub(5)	some 10	some 9	UnwindPad	padded
-PadCarry	macho-unwind	src/lib.rs	return last;	return None;	some 9	some 5	UnwindPad	padded
+PadVersion	macho-unwind-write	macho-unwind:src/lib.rs	.copy_from_slice(&[1, 0, 1, 0x78, 16])	.copy_from_slice(&[2, 0, 1, 0x78, 16])	some 1	some 2	UnwindPad	padded
+PadGrow	macho-unwind-write	macho-unwind:src/lib.rs	length.checked_add(gap)	length.checked_add(gap - 1)	some 8	some 7	UnwindPad	padded
+PadLength	macho-unwind-write	macho-unwind:src/lib.rs	gap.len().checked_sub(4)	gap.len().checked_sub(5)	some 10	some 9	UnwindPad	padded
+PadCarry	macho-unwind-write	macho-unwind:src/lib.rs	return last;	return None;	some 9	some 5	UnwindPad	padded
 ThunkPage	macho-thunks	src/lib.rs	(i128::from(target & !0xfff) - i128::from(at & !0xfff)) >> 12	(i128::from(target) - i128::from(at)) >> 12	some (some 2953052176)	some (some 2416181264)	MachoThunk	thunk
 ThunkRange	macho-thunks	src/lib.rs	(-(1 << 20)..(1 << 20)).contains(&pages)	(-(1 << 20)..=(1 << 20)).contains(&pages)	some none	some (some 2424307728)	MachoThunk	thunk
 ThunkReach	macho-thunks	src/lib.rs	(-i128::from(REACH)..i128::from(REACH)).contains(&distance)	(-i128::from(REACH)..=i128::from(REACH)).contains(&distance)	some false	some true	MachoThunk	direct_iff
@@ -89,10 +89,21 @@ FrameFlags	macho-eh-prune	src/implicit.rs	(length << 25)	(length << 24)	[1442840
 FrameWidth	macho-eh-prune	src/implicit.rs	0x00 | 0x04 | 0x0c =>	0x00 | 0x04 =>	true	false	FramePair	decode_exact
 FrameKind	macho-eh-prune	src/implicit.rs	cputype == CPU_TYPE_X86_64	cputype != CPU_TYPE_X86_64	5	1	FramePair	subtractor_kind
 ChainSigner	macho-chain-encoding	src/lib.rs	key: ((field >> 49) & 3) as u8,	key: ((field >> 50) & 3) as u8,	some 1	some 0	MachoChainAuth	decoded
-MAC6	macho-unwind	src/lib.rs	sec_addr.wrapping_add(at as u64).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	some 6	some 5	FrameValue	value_read
-FrameSize	macho-unwind	src/lib.rs	0x03 | 0x0b => Some(4),        // udata4, sdata4	0x03 | 0x0b => Some(8),	some 4	some 8	FrameValue	size_read
-X151	macho-unwind	src/lib.rs	let (out, input) = placement()?;	let Some((out, input)) = placement() else { return 0u64.checked_sub(base) };	some false	some true	FrameValue	symbol_placed
-UnwindStop	macho-unwind-table	src/lib.rs	Self { func_off, encoding: 0, lsda_off: None }	Self { func_off, ..self }	some 0	some 1	UnwindEnd	ended
+MAC6	macho-unwind-write	macho-unwind:src/lib.rs	sec_addr.wrapping_add(at as u64).wrapping_add_signed(raw)	sec_addr.wrapping_add_signed(raw)	some 6	some 5	FrameValue	value_read
+FrameSize	macho-unwind-write	macho-unwind:src/lib.rs	0x03 | 0x0b => Some(4),        // udata4, sdata4	0x03 | 0x0b => Some(8),	some 4	some 8	FrameValue	size_read
+X151	macho-unwind-write	macho-unwind:src/lib.rs	let (out, input) = placement()?;	let Some((out, input)) = placement() else { return 0u64.checked_sub(base) };	some false	some true	FrameValue	symbol_placed
+UnwindStop	macho-unwind-write	macho-unwind-table:src/lib.rs	Self { func_off, encoding: 0, lsda_off: None }	Self { func_off, ..self }	some 0	some 1	UnwindEnd	ended
+UnwindHas	macho-unwind-write	src/lib.rs	return entry.func_off == func_off && !is_empty(entry);	return entry.func_off == func_off;	some false	some true	UnwindAdded	has_entry_run
+UnwindMet	macho-unwind-write	src/lib.rs	&& !is_empty(next)	&& true	some 1	some 0	UnwindObject	object_run
+UnwindPlace	macho-unwind-write	src/lib.rs	kept[at + i] = entry;	kept[at] = entry;	some [1,2,3]	some [1,2,9]	UnwindMerging	merge_run
+UnwindFrameEnd	macho-unwind-write	src/lib.rs	entries.push(UnwindEntry { func_off: end, encoding: 0, lsda_off: None });	entries.push(UnwindEntry { func_off: end - 1, encoding: 0, lsda_off: None });	some [20,28]	some [20,27]	UnwindAdded	added_run
+UnwindNothing	macho-unwind-write	src/lib.rs	if length == 0 {	if length == 1 {	some []	some [20,20]	UnwindEntry	entry_run
+UnwindRuleless	macho-unwind-write	src/lib.rs	deferred(encoding | dwarf_mode(arch), offset)	deferred(encoding | dwarf_mode(arch) & 0, offset)	some 1140850695	some 1073741831	UnwindRecord	encoding_run
+UnwindCell	macho-unwind-write	src/lib.rs	slot.checked_sub(base)	slot.checked_sub(base - base)	some [8]	some [24]	UnwindNames	names_run
+UnwindPersonNumber	macho-unwind-write	src/lib.rs	Ok(index + 1)	Ok(index)	some 1	some 0	UnwindPerson	personality_run
+UnwindRebase	macho-unwind-write	src/lib.rs	field_val.checked_sub(in_sec.addr)?	field_val.checked_sub(in_sec.addr & 0)?	some 22	some 26	UnwindFields	resolve_run
+UnwindTableField	macho-unwind-write	src/lib.rs	match self.resolve(at + 24) {	match self.resolve(at) {	some 22	some 0	UnwindFields	lsda_run
+UnwindRoom	macho-unwind-write	src/lib.rs	Ok(room) => end.max(room),	Ok(room) => room,	some [20,28]	some [20,24]	UnwindWhole	whole_run
 LebTooLarge	binary-read	src/leb128.rs	shift == 63 && payload > 1	shift == 63 && payload > 3	some none	some (some 0)	LebUnsigned	read_uleb128_decodes
 MAC4	macho-incr-exports	src/lib.rs	!label.is_empty() && rest.starts_with(label)	!label.is_empty() && rest.len() >= label.len()	some none	some (some 2)	MachoExportEdges	edges_read
 ExportWeak	macho-incr-exports	src/lib.rs	flags & !(3 | WEAK_DEFINITION) != 0	flags & !7 & !8 != 0	none	some (some 2)	MachoExportNode	decode_read

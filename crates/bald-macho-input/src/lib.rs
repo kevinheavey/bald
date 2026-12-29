@@ -60,6 +60,40 @@ pub struct SectionExtras {
 #[cfg(target_pointer_width = "64")]
 const _: [(); 104] = [(); std::mem::size_of::<MachoSection>()];
 
+type Pointed = (InputSectionId, u64);
+
+/// [`MachoObject::pointer_symbol`] for a walk over one object's records,
+/// which tend to name the same few personalities. Cache misses too,
+/// bypassing the map entirely for relocations that give the symbol index
+/// directly.
+#[derive(Default)]
+pub struct PointerSymbols {
+    /// The usual single personality needs neither hashing nor a heap allocation.
+    first: Option<(Pointed, Option<SymbolId>)>,
+    others: Option<std::collections::HashMap<Pointed, Option<SymbolId>>>,
+}
+
+impl PointerSymbols {
+    #[inline]
+    pub fn find(&mut self, object: &MachoObject<'_>, bytes: &[u8], r: &RelocationInfo) -> Option<SymbolId> {
+        if r.is_extern() {
+            return Some(SymbolId::from_raw(r.symbolnum()));
+        }
+        let (section, address) = MachoObject::pointed(bytes, r)?;
+        self.known(object, section, address)
+    }
+
+    fn known(&mut self, object: &MachoObject<'_>, section: InputSectionId, address: u64) -> Option<SymbolId> {
+        let key = (section, address);
+        let (initial, symbol) = *self.first.get_or_insert_with(|| (key, object.symbol_at(section, address)));
+        if key == initial {
+            return symbol;
+        }
+        let known = self.others.get_or_insert_with(std::collections::HashMap::new);
+        *known.entry(key).or_insert_with(|| object.symbol_at(section, address))
+    }
+}
+
 impl MachoObject<'_> {
     /// A local ARM relocation can name a section instead of a symbol. Its
     /// encoded address lacks the Thumb bit even when used as a function pointer.
@@ -485,37 +519,15 @@ impl<'link> MachoObject<'link> {
     /// names: its own for an extern relocation, else a defined symbol at
     /// the in-object address the field holds.
     pub fn pointer_symbol(&self, bytes: &[u8], r: &RelocationInfo) -> Option<SymbolId> {
-        Self::resolve_pointer(bytes, r, |section, address| self.symbol_at(section, address))
-    }
-
-    /// One lookup per object walk. Compact unwind records tend to name
-    /// the same few personalities. Cache misses too, bypassing the map
-    /// entirely for relocations that give the symbol index directly.
-    pub fn pointer_symbols(&self) -> impl FnMut(&[u8], &RelocationInfo) -> Option<SymbolId> + '_ {
-        // The usual single personality needs neither hashing nor a heap allocation.
-        let mut first = None;
-        let mut others = None;
-        move |bytes, r| {
-            Self::resolve_pointer(bytes, r, |section, address| {
-                let key = (section, address);
-                let (initial, symbol) = *first.get_or_insert_with(|| (key, self.symbol_at(section, address)));
-                if key == initial {
-                    return symbol;
-                }
-                let known = others.get_or_insert_with(std::collections::HashMap::new);
-                *known.entry(key).or_insert_with(|| self.symbol_at(section, address))
-            })
-        }
-    }
-
-    fn resolve_pointer(
-        bytes: &[u8],
-        r: &RelocationInfo,
-        lookup: impl FnOnce(InputSectionId, u64) -> Option<SymbolId>,
-    ) -> Option<SymbolId> {
         if r.is_extern() {
             return Some(SymbolId::from_raw(r.symbolnum()));
         }
+        let (section, address) = Self::pointed(bytes, r)?;
+        self.symbol_at(section, address)
+    }
+
+    /// Where a pointer goes whose relocation names a section.
+    fn pointed(bytes: &[u8], r: &RelocationInfo) -> Option<Pointed> {
         let section = InputSectionId::from_macho_ordinal(r.symbolnum())?;
         let at = usize::try_from(r.r_address).ok()?;
         let address = match r.field_width() {
@@ -523,7 +535,7 @@ impl<'link> MachoObject<'link> {
             4 => u64::from(bald_binary_read::read_u32_le(bytes, at)?),
             _ => return None,
         };
-        lookup(section, address)
+        Some((section, address))
     }
 
     fn symbol_at(&self, section: InputSectionId, address: u64) -> Option<SymbolId> {

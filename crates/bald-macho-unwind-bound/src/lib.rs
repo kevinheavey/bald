@@ -317,7 +317,7 @@ impl Reader<'_, '_, '_> {
                 }
             }
         }
-        let mut pointer_symbol = self.object.pointer_symbols();
+        let mut pointer_symbols = bald_macho_input::PointerSymbols::default();
         for (record, relocation) in function.into_iter().enumerate() {
             let at = record * 32;
             let target = relocation.and_then(|r| self.target(r, read_u64_le(bytes, at)?));
@@ -346,7 +346,7 @@ impl Reader<'_, '_, '_> {
             let mut encoding = encoding & !(UNWIND_IS_NOT_FUNCTION_START | UNWIND_HAS_LSDA | UNWIND_PERSONALITY_MASK);
             let mut kind = Kind::Fold;
             if let Some(r) = personality[record] {
-                match self.personality(bytes, r, &mut pointer_symbol) {
+                match self.personality(bytes, r, &mut pointer_symbols) {
                     Some(Some(index)) => encoding |= index << UNWIND_PERSONALITY_SHIFT,
                     Some(None) => {}
                     None => kind = Kind::Unique,
@@ -378,9 +378,9 @@ impl Reader<'_, '_, '_> {
         &self,
         bytes: &[u8],
         r: &RelocationInfo,
-        pointer_symbol: &mut impl FnMut(&[u8], &RelocationInfo) -> Option<SymbolId>,
+        pointer_symbols: &mut bald_macho_input::PointerSymbols,
     ) -> Option<Option<u32>> {
-        let symbol = pointer_symbol(bytes, r)?;
+        let symbol = pointer_symbols.find(self.object, bytes, r)?;
         let input_symbol = InputSymbolId::new(self.object_id, symbol);
         let name = self.inputs.object_names.get(input_symbol);
         let key = SymbolKey::new(name, input_symbol, self.object.symbols.get(symbol.index())?.is_ext());

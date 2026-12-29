@@ -3175,8 +3175,19 @@ within the end of the code.
   reads back the entries left after folding, and every address finds the
   rules that it had before.
 
-The entries themselves, from `bald-macho-unwind-write`:
+The entries themselves, from `bald-macho-unwind-write`. These theorems are about any link that Bald accepts:
 
+- [UnwindFits](../verification/aeneas/UnwindFits.lean): the unwinder finds the record of each function in the finished image, as the stage `Unwinding` of
+  [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). `Fits` is what the steps before owe: where sections and cells are, what the compact records of the
+  objects say, and the records of the finished `__eh_frame`. It holds on [real links](macho-link-claim.md#unwinding).
+- [UnwindWhole](../verification/aeneas/UnwindWhole.lean): `unwind_info` returns a table in which a lookup finds each function's own entry: that of its compact record,
+  or else one that leads to its record in `__eh_frame` (`whole_run`). An entry without any rules only stands if there is neither.
+- [UnwindFields](../verification/aeneas/UnwindFields.lean) and [UnwindPerson](../verification/aeneas/UnwindPerson.lean): the function, exception table and
+  personality function of a compact record, from its relocations and the object's symbols. The symbols that Bald keeps for later records change nothing.
+  [UnwindEntry](../verification/aeneas/UnwindEntry.lean) and [UnwindObject](../verification/aeneas/UnwindObject.lean) put a record's fields together, then those of all objects.
+- [UnwindSort](../verification/aeneas/UnwindSort.lean), [UnwindAdded](../verification/aeneas/UnwindAdded.lean), [UnwindMerging](../verification/aeneas/UnwindMerging.lean) and
+  [UnwindComplete](../verification/aeneas/UnwindComplete.lean): `complete_entries` sorts the entries, adds those of functions that only have a record in `__eh_frame`,
+  and at each address keeps the one that counts.
 - [UnwindMerge](../verification/aeneas/UnwindMerge.lean): kept and added compact
   unwind entries merge in the order of a stable sort, for any number of entries. The first entry at each address is a
   function if there is one.
@@ -3207,11 +3218,8 @@ The frames themselves, also from `bald-macho-unwind`:
 
 These functions of the same part have no theorem yet. Tests cover them:
 
-- `write_unwind_info`, `object_entries`, `complete_entries`, `complete_added` and
-  `personalities` in `bald-macho-unwind-write` collect the entries and pass them to
-  the proved functions. They use `FxHashMap`, `dyn Fn`, Rayon's sort and the types of
-  the whole link, which Aeneas does not translate. No theorem says that they find
-  every entry. `UnwindFinish` assumes that its input is sorted.
+- `complete_added` in `bald-macho-unwind-write` adds the entries of changed functions to an old table. Only its parts are proved.
+- `symbol_at` in `bald-macho-input` finds the symbol at an address. `UnwindPerson` holds for any answers that it gives.
 - `publish_table` in `bald-macho-incr-tables` copies the proved table into an
   image, and `pad_frames` in `bald-macho-incr-clear` pads a patched one. Both work on an
   `Overlay` of a mapped file. `pad_frames` writes the CIE that `UnwindPad` covers, but has its

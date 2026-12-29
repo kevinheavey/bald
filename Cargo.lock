@@ -15730,7 +15730,6 @@ version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
- "bald-error",
  "bald-macho-core",
  "bald-macho-folds",
  "bald-macho-ids",

@@ -38,7 +38,7 @@ pub fn object(
     let mut scan = Scan::default();
     let is_live = |section| live.is_none_or(|live| live.get(AtomId::new(object_id, section)).unwrap_or(true));
     let (mut frames, mut dwarf, mut records, mut whole, mut atoms) = (0usize, 0usize, 0usize, 0usize, 0usize);
-    let mut pointer_symbol = obj.pointer_symbols();
+    let mut pointer_symbols = bald_macho_input::PointerSymbols::default();
     for (index, sec) in obj.sections.iter().enumerate() {
         if sec.flags & (S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS) != 0 {
             atoms += usize::from(is_live(InputSectionId::from_usize_unchecked(index)));
@@ -86,7 +86,7 @@ pub fn object(
             if within == 24 {
                 scan.lsdas += 1; // lsda field
             } else if within == 16
-                && let Some(symbol_id) = pointer_symbol(bytes, r)
+                && let Some(symbol_id) = pointer_symbols.find(obj, bytes, r)
             {
                 // A personality defined in this object may be named
                 // by section, by its address.

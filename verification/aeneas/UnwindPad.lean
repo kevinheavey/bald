@@ -1,10 +1,10 @@
 import LeFields
 import MachoLinkRuntimePadding
-import MachoUnwind
+import MachoUnwindWrite
 
 /-! Bald pads what one object's frames leave before the next one's, so that
 the reference reads the whole section and finds every object's frames. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind
+open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_write bald_macho_unwind
 open Relr.Elf (bytes number)
 open MachoLink.Runtime (Table)
 open MachoLink.Runtime.Frames (Commons Record Run Padded walk)

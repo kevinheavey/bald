@@ -3975,11 +3975,13 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 
 Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given. The crates are `bald-macho-unwind-write` and `bald-macho-unwind-table`.
 
+**Proved:** [the whole stage](macho-link-claim.md#unwinding) for the table that `unwind_info` returns (`UnwindFits.unwinding`), given `Fits`: what the objects' records say, where Bald put
+sections and cells, and what the finished `__eh_frame` has.
+
 **Next:**
 
-1. `complete_entries` sorts the entries, keeps one for each address, and fills the ends of functions. `merge_prefix`, `keep` and `entry_key` are proved. So a lookup in the result finds each function's own entry.
-2. `encode_compressed` and `encode` in `bald-macho-unwind-table` are read back as these entries. Their pages are proved.
-3. `object_entries` makes the entry that `Unwinds` asks for from each compact record, or one that leads to the record in `__eh_frame`.
+1. Give the part of `Fits` about compact records from [what reading proves](macho-link-claim.md#reading-objects), `Selected.Fits` and `Assigned.Fits`.
+2. The records of `__eh_frame`: `fde_offsets` lists those in the file, and pruning and padding keep the ones that functions need.
 
 **Done when** the stage is proved about Bald, given what the table lists.
 

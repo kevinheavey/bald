@@ -2,7 +2,7 @@ import UnwindTable
 
 /-! The regular encoder: its table reads back as the entries that it was
 given, and its size is known from their counts. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_table UnwindBytes UnwindTable
+open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_write bald_macho_unwind_table UnwindBytes UnwindTable
 open MachoLink (Unwind)
 open MachoLink.Tables (file readUnwind)
 open MachoLink.Tables.Unwinding (Stored bytes lsdaFields rowsOf hasLsda load ordered)
@@ -218,6 +218,19 @@ theorem ordered_rows {base finish : Nat} {names : List Nat} : ∀ {l : List Item
       simp only [ordered,su,sv,Bool.and_eq_true,decide_eq_true_eq]
       exact ⟨by omega,rest⟩
 
+/-- Each page has some entries, and can hold them. -/
+theorem groups_fit {common : List Nat} : ∀ {ps : List write.Page} {es : List Item}, Divides common es ps →
+    (∀ e ∈ es, e.lsda_off.isSome = hasLsda e.encoding.val) → ∀ g ∈ cut es ps,
+      (∀ r ∈ g.1, r.Fits ∧ r.lsda.isSome = hasLsda r.code) ∧ g.Fits common ∧ g.1 ≠ []
+  | [], _, _, _, g, mem => by simp [cut] at mem
+  | p :: ps, es, ⟨pos,le,fit,later⟩, flags, g, mem => by
+    rcases List.mem_cons.mp mem with rfl | mem
+    · refine ⟨?_,fit,List.ne_nil_of_length_pos (by rw [group_length le]; exact pos)⟩
+      intro r inside
+      obtain ⟨e,taken,rfl⟩ := List.mem_map.mp inside
+      exact ⟨entry_fits e,by simpa [entry] using flags e (List.mem_of_mem_take taken)⟩
+    · exact groups_fit later (fun e m => flags e (List.mem_of_mem_drop m)) g mem
+
 /-- What the reference reader finds in a table that the writer made. -/
 theorem reads {es : List Item} {common personalities : List Std.U32} {ps : List write.Page} {finish : Std.U32}
     {base : Nat} {rows : List Unwind} (good : Divides (common.map (·.val)) es ps)
@@ -233,20 +246,7 @@ theorem reads {es : List Item} {common personalities : List Std.U32} {ps : List 
   rw [← names] at loaded
   refine MachoLink.Tables.readUnwind_table small finish.hBounds (words common) (words personalities) ?_
     (by rw [rows_cut good]; exact loaded) (ordered_rows sorted.1 sorted.2 loaded)
-  suffices ∀ {es : List Item} {ps : List write.Page}, Divides (common.map (·.val)) es ps →
-      (∀ e ∈ es, e.lsda_off.isSome = hasLsda e.encoding.val) → ∀ g ∈ cut es ps,
-        (∀ r ∈ g.1, r.Fits ∧ r.lsda.isSome = hasLsda r.code) ∧ g.Fits (common.map (·.val)) from this good flags
-  intro es ps
-  induction ps generalizing es with
-  | nil => intro _ _ g mem; simp [cut] at mem
-  | cons p ps ih =>
-    rintro ⟨_,_,fit,later⟩ flags g mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · refine ⟨?_,fit⟩
-      intro r inside
-      obtain ⟨e,taken,rfl⟩ := List.mem_map.mp inside
-      exact ⟨entry_fits e,by simpa [entry] using flags e (List.mem_of_mem_take taken)⟩
-    · exact ih later (fun e m => flags e (List.mem_of_mem_drop m)) g mem
+  exact fun g mem => ⟨(groups_fit good flags g mem).1,(groups_fit good flags g mem).2.1⟩
 
 /-- The regular table's size. -/
 def size (entries lsdas personalities : Nat) : Nat :=

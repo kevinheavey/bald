@@ -98,6 +98,27 @@ theorem bisect_eq {key : Nat → Nat} {last q i : Nat} (step : ∀ i, i < last �
       rw [ite_eq_right (by omega)]
       exact ih _ _ (by omega) a gt (by omega)
 
+/-- Everything before the position that a bisection finds is at or below `q`. -/
+theorem bisect_below {key : Nat → Nat} {last q : Nat} (step : ∀ i j, i ≤ j → j ≤ last → key i ≤ key j) :
+    ∀ fuel lo hi, hi ≤ last+1 → (∀ k < lo, key k ≤ q) → ∀ k < bisect key q last fuel lo hi, key k ≤ q := by
+  intro fuel
+  induction fuel with
+  | zero => intro lo hi _ h; exact h
+  | succ fuel ih =>
+    intro lo hi top h
+    unfold bisect
+    split
+    · dsimp only
+      split
+      · next low =>
+        have all : ∀ k < (lo+hi)/2+1, key k ≤ q := fun k lt =>
+          Nat.le_trans (step k ((lo+hi)/2) (by omega) (by omega)) low
+        split
+        · exact fun k lt => all k (by omega)
+        · exact ih _ _ top all
+      · exact ih _ _ (by omega) h
+    · exact h
+
 /-- The position of an exact key, or none. -/
 def exact_ (key : Nat → Nat) (q : Nat) : Nat → Nat → Nat → Option Nat
   | 0, _, _ => none

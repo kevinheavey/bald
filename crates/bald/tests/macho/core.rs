@@ -348,6 +348,40 @@ fn compact_unwind_symbol_fields_keep_their_addends() {
     );
 }
 
+/// A record can name a personality and an LSDA without saying how to unwind.
+/// The unwinder needs the function's FDE then, which has all of it. Clang
+/// leaves such records out, so this one is assembled by hand.
+#[test]
+fn compact_unwind_without_rules_leads_to_the_frame() {
+    let Some(t) = Md::with_tools() else { return };
+    let o = t.cc_for(
+        "x86_64-apple-macos11",
+        "bare.s",
+        ".section __TEXT,__text,regular,pure_instructions\n\
+         .globl _personality\n_personality:\n retq\n\
+         .globl _g\n_g:\n .cfi_startproc\n .cfi_personality 155, _personality\n\
+         .cfi_lsda 16, Ltable\n retq\n .cfi_endproc\n\
+         .section __TEXT,__gcc_except_tab\nLtable:\n .long 1\n\
+         .section __LD,__compact_unwinX\n\
+         .quad _g\n.long 1\n.long 0\n.quad _personality\n.quad Ltable\n\
+         .subsections_via_symbols\n",
+    );
+    let mut bytes = std::fs::read(&o).unwrap();
+    let at = bytes.windows(16).position(|name| name == b"__compact_unwinX").expect("no section to rename");
+    bytes[at + 15] = b'd';
+    std::fs::write(&o, bytes).unwrap();
+    let dylib = t.link_to_ok("libbare.dylib", &[&o], &["-dylib", "-arch", "x86_64"]);
+    let g = sym_addr(&dylib, "_g");
+    let entries = unwind_entries(&dylib);
+    let &(_, encoding) = entries.iter().find(|&&(at, _)| at == g).expect("no entry for _g");
+    assert_eq!(encoding >> 24, 0x54, "not DWARF mode with a personality and an LSDA: {entries:x?}");
+    let image = std::fs::read(&dylib).unwrap();
+    let frames = section(&image, "__eh_frame").expect("no __eh_frame");
+    let begin = u64::from(encoding & 0x00ff_ffff) + 8;
+    let distance = Le::get_at::<u64>(&image, (u64::from(frames.file_offset) + begin) as usize);
+    assert_eq!((frames.address + begin).wrapping_add(distance), g, "the entry names another function's FDE");
+}
+
 /// A personality defined in the same object is named by section: clang
 /// resolves the compact-unwind record's reference to the personality to its
 /// address in `__text`. The record takes the personality of the global

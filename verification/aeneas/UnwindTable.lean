@@ -2,7 +2,7 @@ import UnwindBytes
 
 /-! The table that the shipped writer makes for any sound division of its
 entries into pages is the one that the reference reads. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_table UnwindBytes
+open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_write bald_macho_unwind_table UnwindBytes
 open MachoLink.Tables (file)
 open MachoLink.Tables.Unwinding (Stored Page Group bytes bytes_cons bytes_append bytes_length short first lsdaFields
   pageFields heads heads_length rowsOf table hasLsda)

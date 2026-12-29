@@ -2,7 +2,7 @@ import UnwindRegular
 
 /-! Whatever the planner's probe table and counts do, the pages that it
 makes hold all entries, and each page names its entries' encodings. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_table UnwindBytes UnwindTable
+open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_write bald_macho_unwind_table UnwindBytes UnwindTable
 open MachoLink.Tables.Unwinding (Stored Group first)
 namespace UnwindPlan
 

@@ -163,7 +163,7 @@ theorem outer (kept : List Item) (i : J) (s : Peekable T1 Item) (added : List It
     (hk : into.iteratorInst.Yields i kept) (h : (IteratorPeekable it).Yields s added) :
     ∃ t, (IteratorPeekable it).Yields t (merged kept added).2 ∧
       ∀ out, merge_prefix_loop0 into it sink i s out =
-        send sink out (merged kept added).1 >>= fun _ => ok t := by
+        send sink out (merged kept added).1 >>= fun out => ok (t,out) := by
   induction kept generalizing i s added with
   | nil =>
     cases hk with
@@ -195,12 +195,12 @@ theorem outer (kept : List Item) (i : J) (s : Peekable T1 Item) (added : List It
       exact more p.2
 
 /-- Every entry is sent once in merged order, and the added entries past
-the last kept one stay in the iterator, whatever the sink does with them. -/
+the last kept one stay in the iterator, whatever the sink does with them. The sink is returned as they leave it. -/
 theorem prefix_run (kept : T0) (i : J) (start : into.into_iter kept = ok i) (s : Peekable T1 Item)
     (ks added : List Item) (hk : into.iteratorInst.Yields i ks) (h : (IteratorPeekable it).Yields s added) :
     ∃ t, (IteratorPeekable it).Yields t (merged ks added).2 ∧
       ∀ out, merge_prefix into it sink kept s out =
-        send sink out (merged ks added).1 >>= fun _ => ok t := by
+        send sink out (merged ks added).1 >>= fun out => ok (t,out) := by
   obtain ⟨t,left,run⟩ := outer into it sink ks i s added hk h
   refine ⟨t,left,fun out => ?_⟩
   unfold merge_prefix
