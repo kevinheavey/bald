@@ -63,7 +63,7 @@ def checkPlaced (t : Thing) (a : Nat) : Result (PLift (l.Placed x im t a)) :=
       return ⟨.inr ⟨s,hs,ok.down⟩⟩
   | .slot f n => do
     let ⟨(library,source),hs⟩ ← keep? (l.slotOf f n) "not an import"
-    let bound ← rule (((x.imports[a]?).any fun i => i.1 == library && i.2.1 == l.options.delayed.contains library && sameSource source i.2.2) = true)
+    let bound ← rule (((x.imports[a]?).any fun i => i.1 == library && i.2.1 == l.options.delayed.contains library && sameSource (l.options.delayed.contains library) source i.2.2) = true)
       s!"the slot at {a} is for {repr x.imports[a]?} instead of {repr (library,l.options.delayed.contains library,source)}"
     if late : l.options.delayed.contains library = true then
       let ⟨(row,helper),hl⟩ ← keep? (x.late a) "the first contents of a delayed slot do not load it"

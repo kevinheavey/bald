@@ -12,12 +12,19 @@ structure Need where
   source : ImportName
   deriving DecidableEq, Repr, Inhabited
 
+/-- What the file has for an import. A DLL that is loaded late is asked by name alone, so there is no hint. -/
+def shown (late : Bool) : ImportName → ImportName
+  | .named a h => .named a (if late then 0 else h)
+  | .ordinal n => .ordinal n
+
+theorem shown_now (s : ImportName) : shown false s = s := by cases s <;> rfl
+
 /-- **What the libraries of a file have to be for `needs`.** The slot of a symbol is at `slot`. Nothing comes without need, since Windows does not
 start a program if a DLL or a name is missing. -/
 structure Need.Grants (libraries : List Import) (needs : List Need) (slot : String → Option Nat) (delayed : Bool) : Prop where
-  every : ∀ n ∈ needs, ∃ a, slot n.symbol = some a ∧ ∃ m ∈ libraries, m.library.toLower = n.library.toLower ∧ (a,n.source) ∈ m.slots
+  every : ∀ n ∈ needs, ∃ a, slot n.symbol = some a ∧ ∃ m ∈ libraries, m.library.toLower = n.library.toLower ∧ (a,shown delayed n.source) ∈ m.slots
   nothing_else : ∀ m ∈ libraries, m.delayed = delayed ∧ m.slots ≠ #[] ∧
-    ∀ s ∈ m.slots, ∃ n ∈ needs, slot n.symbol = some s.1 ∧ m.library.toLower = n.library.toLower ∧ s.2 = n.source
+    ∀ s ∈ m.slots, ∃ n ∈ needs, slot n.symbol = some s.1 ∧ m.library.toLower = n.library.toLower ∧ s.2 = shown delayed n.source
 
 /-- A symbol has one meaning and a slot of its own. -/
 structure Need.Apart (needs : List Need) (slot : String → Option Nat) : Prop where
@@ -57,8 +64,8 @@ theorem output_imports {b : ByteArray} {v : View} {r : Runtime} {x : Output} (re
   obtain ⟨s,hs,rfl⟩ := List.mem_map.mp hp
   exact only k hk s (Array.mem_toList_iff.mp hs) here
 
-private theorem same_source (s : ImportName) : sameSource s s = true := by
-  cases s <;> simp [sameSource]
+private theorem same_source (late : Bool) (s : ImportName) : sameSource late s (shown late s) = true := by
+  cases s <;> cases late <;> simp [sameSource,shown]
 
 /-- What an import record offers. -/
 theorem slot_of {l : Link} {f : Nat} {i : ImportFile} (at_ : l.resolved.files[f]? = some (.import i)) : l.slotOf f 0 = some (i.library.toLower,i.source) := by
@@ -75,32 +82,32 @@ structure Need.Split (l : Link) (early late : List Need) : Prop where
 
 private theorem origin (all : v.imports.toList = now ++ later) (one : Need.Grants now early slot false) (two : Need.Grants later late slot true)
     (split_ : Need.Split l early late) {k : Import} (hk : k ∈ v.imports.toList) : k.slots ≠ #[] ∧ ∀ s ∈ k.slots, ∃ n ∈ early ++ late,
-      slot n.symbol = some s.1 ∧ k.library.toLower = n.library.toLower ∧ s.2 = n.source ∧ k.delayed = l.options.delayed.contains n.library.toLower := by
+      slot n.symbol = some s.1 ∧ k.library.toLower = n.library.toLower ∧ s.2 = shown k.delayed n.source ∧ k.delayed = l.options.delayed.contains n.library.toLower := by
   rw [all] at hk
   rcases List.mem_append.mp hk with hk | hk
   · obtain ⟨slow,full,each⟩ := one.nothing_else k hk
     refine ⟨full,fun s hs => ?_⟩
     obtain ⟨n,hn,at',lib,src⟩ := each s hs
-    exact ⟨n,List.mem_append_left _ hn,at',lib,src,by rw [slow,split_.now n hn]⟩
+    exact ⟨n,List.mem_append_left _ hn,at',lib,by rw [slow]; exact src,by rw [slow,split_.now n hn]⟩
   · obtain ⟨slow,full,each⟩ := two.nothing_else k hk
     refine ⟨full,fun s hs => ?_⟩
     obtain ⟨n,hn,at',lib,src⟩ := each s hs
-    exact ⟨n,List.mem_append_right _ hn,at',lib,src,by rw [slow,split_.later n hn]⟩
+    exact ⟨n,List.mem_append_right _ hn,at',lib,by rw [slow]; exact src,by rw [slow,split_.later n hn]⟩
 
 /-- **A slot has the import of its record.** -/
 theorem slot_binds (read : output b v r = .ok x) (all : v.imports.toList = now ++ later) (one : Need.Grants now early slot false)
     (two : Need.Grants later late slot true) (split_ : Need.Split l early late) (apart : Need.Apart (early ++ late) slot) {i : ImportFile}
     (needed : (⟨i.library,i.symbol,i.source⟩ : Need) ∈ early ++ late) :
-    ∃ a, slot i.symbol = some a ∧ x.imports[a]? = some (i.library.toLower,l.options.delayed.contains i.library.toLower,i.source) := by
-  obtain ⟨a,has,m,hm,name_,entry⟩ : ∃ a, slot i.symbol = some a ∧ ∃ m ∈ v.imports.toList, m.library.toLower = i.library.toLower ∧ (a,i.source) ∈ m.slots := by
+    ∃ a, slot i.symbol = some a ∧ x.imports[a]? = some (i.library.toLower,l.options.delayed.contains i.library.toLower,shown (l.options.delayed.contains i.library.toLower) i.source) := by
+  obtain ⟨a,has,m,hm,name_,entry⟩ : ∃ a, slot i.symbol = some a ∧ ∃ m ∈ v.imports.toList, m.library.toLower = i.library.toLower ∧ (a,shown (l.options.delayed.contains i.library.toLower) i.source) ∈ m.slots := by
     rw [all]
     rcases List.mem_append.mp needed with needed | needed
     · obtain ⟨a,has,m,hm,name_,entry⟩ := one.every _ needed
-      exact ⟨a,has,m,List.mem_append_left _ hm,name_,entry⟩
+      exact ⟨a,has,m,List.mem_append_left _ hm,name_,by rw [split_.now _ needed]; exact entry⟩
     · obtain ⟨a,has,m,hm,name_,entry⟩ := two.every _ needed
-      exact ⟨a,has,m,List.mem_append_right _ hm,name_,entry⟩
+      exact ⟨a,has,m,List.mem_append_right _ hm,name_,by rw [split_.later _ needed]; exact entry⟩
   have same_ : ∀ k ∈ v.imports.toList, ∀ s ∈ k.slots, s.1 = a →
-      (k.library.toLower,k.delayed,s.2) = (i.library.toLower,l.options.delayed.contains i.library.toLower,i.source) := by
+      (k.library.toLower,k.delayed,s.2) = (i.library.toLower,l.options.delayed.contains i.library.toLower,shown (l.options.delayed.contains i.library.toLower) i.source) := by
     intro k hk s hs here
     obtain ⟨n,hn,at',lib,src,slow⟩ := (origin all one two split_ hk).2 s hs
     rw [here] at at'
@@ -137,7 +144,7 @@ theorem invites (all : v.imports.toList = now ++ later) (one : Need.Grants now e
   obtain ⟨n,hn,_,lib,_,slow⟩ := each s hs
   refine ⟨by rw [slow,lib],⟨_,offered n hn,lib.symm⟩,fun s hs => ?_⟩
   obtain ⟨n,hn,_,lib,src,_⟩ := each s (Array.mem_toList_iff.mp hs)
-  exact ⟨_,offered n hn,lib.symm,by rw [src]; exact same_source _⟩
+  exact ⟨_,offered n hn,lib.symm,by rw [src]; exact same_source _ _⟩
 
 end
 

@@ -2,6 +2,7 @@
 
 use bstr::{BString, ByteSlice};
 mod arm64;
+mod place;
 mod write;
 mod x86;
 use anyhow::{Context, Result, ensure};
@@ -56,74 +57,7 @@ pub fn plan_with_guard(needed: &[Needed], arm64: bool, i386: bool, guard_cf: boo
     plan_for(needed, machine, guard_cf)
 }
 pub fn plan_for(needed: &[Needed], machine: Machine, guard_cf: bool) -> Result<Plan> {
-    let i386 = machine == Machine::I386;
-    let word = if i386 { 4 } else { 8 };
-    let groups = group(needed, false);
-    let directory_size = if groups.is_empty() {
-        0
-    } else {
-        u64::try_from(groups.len() + 1)?.checked_mul(32).context("delay import directory overflow")?
-    };
-    let mut size = directory_size;
-    let mut writable_size = groups.len() as u64 * 8;
-    let mut int_cursor = size;
-    size += groups.iter().map(|(_, imports)| imports.len() as u64 * word + 8).sum::<u64>();
-    let mut text_size = 0;
-    let mut slots = FxHashMap::default();
-    let mut load_thunks = FxHashMap::default();
-    let mut dlls = Vec::new();
-    for (i, (name, imports)) in groups.into_iter().enumerate() {
-        let module = i as u64 * 8;
-        let iat = writable_size;
-        writable_size += imports.len() as u64 * word + 8;
-        let int = int_cursor;
-        int_cursor += imports.len() as u64 * word + 8;
-        let mut entries = Vec::new();
-        for (j, needed) in imports.into_iter().enumerate() {
-            slots.insert(needed.symbol.clone(), iat + j as u64 * word);
-            let name_off = size;
-            if !needed.by_ordinal {
-                size += (needed.name.len() as u64 + 3 + 1) & !1;
-            }
-            if guard_cf {
-                text_size =
-                    bald_arithmetic::checked_align_up_pow2(text_size, 16).context("delay thunk alignment overflow")?;
-            }
-            let thunk = text_size;
-            load_thunks.insert(needed.symbol.clone(), thunk);
-            text_size += if i386 { 10 } else { 12 };
-            entries.push(Import {
-                name: needed.name.clone(),
-                hint: needed.hint,
-                by_ordinal: needed.by_ordinal,
-                hint_name_off: name_off,
-                thunk,
-            });
-        }
-        let resolver = text_size;
-        text_size += resolver_size(machine);
-        let name_off = 0;
-        dlls.push(Dll {
-            descriptor: i as u64 * 32,
-            module,
-            iat,
-            int,
-            unload: None,
-            resolver,
-            name: name.to_owned(),
-            name_off,
-            imports: entries,
-        });
-    }
-    for dll in &mut dlls {
-        dll.name_off = size;
-        size += dll.name.len() as u64 + 1;
-    }
-    ensure!(
-        size <= u32::MAX as u64 && writable_size <= u32::MAX as u64 && text_size <= u32::MAX as u64,
-        "delay import table exceeds PE limits"
-    );
-    Ok(Plan { machine, size, writable_size, directory_size, text_size, slots, load_thunks, dlls })
+    Ok(place::place(&group(needed, false), machine, guard_cf)?)
 }
 fn resolver_size(machine: Machine) -> u64 {
     match machine {

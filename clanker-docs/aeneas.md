@@ -3005,6 +3005,9 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   x64, ARM64 and x86, and both forms of ARM64EC's check thunk, are fixed
   instructions with the values that the reference's relocations put in their
   fields. A refused thunk leaves the output unchanged.
+- [DelayGranted](../verification/aeneas/DelayGranted.lean) is about the planner of delayed imports (`place`) together with the writers below. By `planned_grants`,
+  the helper finds the imports that were asked for and nothing else, each in the slot that the plan says. It takes the groups that `group` of `bald-pe-import` makes, as
+  translated there; `plan_for` only calls one with the result of the other. `/DELAY:UNLOAD` (`with_unload`) is not covered.
 - [DelayTables](../verification/aeneas/DelayTables.lean): the reader of delay
   import directories, which is what the load helper sees, finds each
   library, its handle, its imports and the copy of its slots. Every slot starts at its

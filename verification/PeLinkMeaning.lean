@@ -565,10 +565,10 @@ instance (l : Link) (x : Output) (im : Image) (name : String) (a : Nat) : Decida
   unfold Link.Made
   infer_instance
 
-/-- Whether two imports get the same address. -/
-def sameSource : ImportName → ImportName → Bool
-  -- The hint is where the loader looks for the name first.
-  | .named a h, .named b k => a == b && (h == 0 || h == k)
+/-- Whether two imports get the same address. The hint is where the loader looks for a name first. A DLL that is loaded `late` is asked by name alone,
+and linkers leave the hint out. -/
+def sameSource (late : Bool) : ImportName → ImportName → Bool
+  | .named a h, .named b k => a == b && (h == 0 || h == k || (late && k == 0))
   | a, b => a == b
 
 /-- What memory has at the address of each thing. -/
@@ -578,7 +578,7 @@ def Link.Placed (l : Link) (x : Output) (im : Image) (t : Thing) (a : Nat) : Pro
     ((l.pointer? f n).any fun slot => im.at slot == some a) = true ∨
       ∃ s, l.section? f n = some s ∧ Held l x im f n s a
   | .slot f n => ∃ library source, l.slotOf f n = some (library,source) ∧
-    ((x.imports[a]?).any fun i => i.1 == library && i.2.1 == l.options.delayed.contains library && sameSource source i.2.2) = true ∧
+    ((x.imports[a]?).any fun i => i.1 == library && i.2.1 == l.options.delayed.contains library && sameSource (l.options.delayed.contains library) source i.2.2) = true ∧
       (l.options.delayed.contains library = true → ∃ row helper, x.late a = some (row,helper) ∧
         (x.delays.any fun d => d.1 == row && d.2.slots.any (·.1 == a)) = true ∧
         ∃ t offset, l.named l.options.helper = .ok (.place t offset) ∧ im.reach t offset = some helper)

@@ -9,6 +9,7 @@ use std::fmt;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Fault {
     Room,
+    Size,
     Address,
     Width(u64),
     Reach,
@@ -21,6 +22,7 @@ impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Room => f.write_str("a delay import is outside its planned section"),
+            Self::Size => f.write_str("delay import table exceeds PE limits"),
             Self::Address => f.write_str("delay import address overflow"),
             Self::Width(value) => write!(f, "delay import address {value:#x} exceeds 32 bits"),
             Self::Reach => f.write_str("delay import thunk target is outside REL32 range"),
@@ -78,7 +80,7 @@ fn rel32(bytes: &mut [u8], at: u64, rva: u64, target: u64) -> Checked<()> {
         Err(_) => Err(Fault::Reach),
     }
 }
-fn width(machine: Machine) -> u64 {
+pub(crate) fn width(machine: Machine) -> u64 {
     match machine {
         Machine::I386 => 4,
         Machine::Amd64 | Machine::Arm64 => 8,
