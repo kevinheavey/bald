@@ -145,6 +145,26 @@ fn ordered<'a>(equal: bool, names: impl FnOnce() -> (&'a [u8], &'a [u8])) -> std
     a.cmp(b)
 }
 
+fn word((at, len): (u8, u8)) -> &'static str {
+    &"onetwosix"[usize::from(at)..usize::from(at + len)]
+}
+
+pub fn words(spans: &[(u8, u8)]) -> Vec<Vec<&'static str>> {
+    spans.chunks(2).map(|pair| pair.iter().copied().map(word).collect()).collect()
+}
+
+#[derive(Clone, Copy)]
+pub struct Tool {
+    pub name: &'static str,
+    pub flags: &'static [&'static str],
+}
+
+const TOOLS: [Tool; 2] = [Tool { name: "a", flags: &[] }, Tool { name: "bc", flags: &["-x"] }];
+
+pub fn tool(i: usize) -> usize {
+    TOOLS[i].name.len() + TOOLS[i].flags.len()
+}
+
 pub fn room(size: usize) -> bool {
     let list: Vec<u16> = Vec::with_capacity(size - 1);
     let text = String::with_capacity(size);
@@ -209,6 +229,7 @@ mod tests {
         assert_eq!((one_kind(&[1, 2, 1, 2]), one_kind(&[1, 2, 2, 1]), one_kind(&[])), (Some(2), None, None));
         assert_eq!(after_all("x.o\nall: y\n a.c\n b.o \nc.o"), Some("b.o"));
         assert_eq!(after_all("all: y"), None);
+        assert_eq!(words(&[(0, 3), (6, 3), (3, 3)]), [vec!["one", "six"], vec!["two"]]);
     }
 
     #[test]

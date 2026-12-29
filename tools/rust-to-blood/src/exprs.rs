@@ -3313,6 +3313,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let texts: Vec<_> = args.iter().map(|(a, t)| given(a, *t)).collect();
                 Ok(format!("{name}({})", texts.join(", ")))
             }
+            // Blood ties a part of a constant text to the turn of the loop when a function gives it back.
+            Clo::Item { def, args: generic }
+                if def.is_local()
+                    && self.tr.gives_static(*def)
+                    && self.passes_on_text(&self.tr.signature(*def, generic))
+                    && !self.tr.recurs(*def) =>
+            {
+                let (thir, body) = thir_of(self.tr, def.expect_local())?;
+                let output = self.tr.signature(*def, generic).output();
+                let returns = has_return(&thir);
+                self.inside(thir, generic, HashMap::new(), |cx| {
+                    let params: Vec<_> = cx.thir.params.iter().map(|p| p.pat.clone()).collect();
+                    for (pat, (text, t)) in params.iter().zip(&args) {
+                        if let Some(pat) = pat {
+                            cx.bind(pat, text, *t)?;
+                        }
+                    }
+                    cx.expanded(body, returns, output, span)
+                })
+            }
             Clo::Item { def, args: generic } => self.apply_item(*def, generic, args, span),
             Clo::Inline { def, args: generic, env } => {
                 let (thir, body) = thir_of(self.tr, *def)?;
@@ -3566,6 +3586,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(self.checked_text("str", "\"\"", &format!("rs.own_text({made})")));
         }
         Ok(made)
+    }
+
+    /// Whether a function makes a text from numbers.
+    fn passes_on_text(&self, sig: &ty::FnSig<'tcx>) -> bool {
+        sig.output().is_ref() && sig.output().peel_refs().is_str() && sig.inputs().iter().all(|&t| self.tr.is_copy(t))
     }
 
     /// Whether a function takes or returns an iterator, and so has no Blood form.
