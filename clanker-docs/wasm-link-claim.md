@@ -199,7 +199,9 @@ Tried with the Aeneas pin 189389ad97 on 2026-12-29:
   method without a result, if the structure holds borrows. It accepts the same loop if the method returns a value. Code after a branch is copied into each arm,
   so a long method is easier to prove as several short ones.
   `Patcher::value` and `patch_data` needed [smaller functions](aeneas.md#rust-that-aeneas-rejects), and links got faster.
-- **Don't translate:** `select_comdats` ("Unreachable"), `select_definitions` (needs the body of `Lto`) and `segments::layout` ("Can't find abstraction").
+- **Translate after a rewrite:** `select_comdats`. A loop that calls a method of a whole `Object`, or a function that changes some of its fields first, gives "Unreachable", or a
+  translation with an argument for each of its 50 fields. Loops over the fields that change translate well.
+- **Don't translate:** `select_definitions` (needs the body of `Lto`) and `segments::layout` ("Can't find abstraction").
 - **Not known:** the entry points of the other steps. Their crates take minutes and gigabytes to extract, so start with the functions inside.
 
 ### What stays
@@ -265,10 +267,13 @@ the first stays. That is wrong if a member that ended earlier was loaded in the 
 - `winner_right` in [WasmWinner](../verification/aeneas/WasmWinner.lean): if that holds (`Wins`), then the two functions of Bald end with this definition. It needs a map from names to
   definitions that works (`Lookup`), no definitions from bitcode (`Native`), and files that agree on the kind and type of the name.
 
-Definitions that a COMDAT group takes away count for neither. `Object::discarded` has to mean what `Link.keeps` does for that, which is for `select_comdats`.
+Definitions that a COMDAT group takes away count for neither. In Bald, `select_comdats` in [comdat.rs](../crates/bald-wasm-resolution/src/comdat.rs) says which these are.
+`groups_right` in [WasmGroups](../verification/aeneas/WasmGroups.lean) proves that an object loses a member of a group exactly if an earlier object of the link has the group, as
+`Link.keeps` says. It is about functions, data, globals and tags, not custom sections, and about files that have each group once and each member in one group (`Tidy`). LLVM
+refuses files with a member in two groups. Bald reads them.
 
-**Next:** what joins the two. `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more. It puts the objects in the new
-order, and `Symbols::first_definitions` and `move_definitions` change file numbers and rows to match. Then `select_comdats`.
+**Next:** what joins these. `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more. It puts the objects in the new
+order, and `Symbols::first_definitions` and `move_definitions` change file numbers and rows to match. `reselect_comdats` corrects the groups to the order in which files begin.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
-use bald_wasm_object::object::ComdatKind;
+use bald_wasm_resolution::comdat::select_comdats;
 use bald_wasm_resolution::winner::{Rules, ordinary_winner, rank};
 use hashbrown::{HashMap, HashSet};
 use std::collections::BTreeMap;
@@ -60,45 +60,6 @@ pub fn reselect_comdats(
         }
     }
     changed
-}
-
-pub fn select_comdats<'a>(objects: &mut [Object<'a>], active: &[bool], selected: &mut HashSet<&'a str>) {
-    for (o, _) in objects.iter_mut().zip(active).filter(|(_, active)| **active) {
-        if o.comdats.is_empty() {
-            continue;
-        }
-        for c in o
-            .code
-            .iter_mut()
-            .chain(o.data.iter_mut())
-            .chain(o.defined_globals.iter_mut())
-            .chain(o.custom.iter_mut().map(|custom| &mut custom.chunk))
-        {
-            c.discarded = false;
-        }
-        o.discarded_tags.fill(false);
-        for group in &o.comdats {
-            let discard = o.rejected_comdats.contains(group.name) || !selected.insert(group.name);
-            for &(kind, index) in &group.entries {
-                let chunk = match kind {
-                    ComdatKind::Data => &mut o.data[index as usize],
-                    ComdatKind::Function => &mut o.code[index as usize - o.imports.len()],
-                    ComdatKind::Global => &mut o.defined_globals[index as usize - o.globals.len()],
-                    ComdatKind::Tag => {
-                        o.discarded_tags[index as usize - o.tag_imports.len()] = discard;
-                        continue;
-                    }
-                    // Linker metadata sections (name, producers, ...) are not
-                    // input chunks and have nothing to discard.
-                    ComdatKind::Custom => match o.custom_at(index as usize) {
-                        Some(at) => &mut o.custom[at].chunk,
-                        None => continue,
-                    },
-                };
-                (chunk.grouped, chunk.discarded) = (true, discard);
-            }
-        }
-    }
 }
 
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]

@@ -145,3 +145,8 @@ WinnerStrong	wasm-resolution	src/winner.rs	after == 2 && !rules.multiple	after =
 WinnerGone	wasm-resolution	src/winner.rs	if objects[new.0].discarded(	if !objects[new.0].discarded(	some 1	some 0	WasmWinner	record_exact
 WinnerKept	wasm-resolution	src/winner.rs	rank(symbol) >= rank(other)	rank(symbol) > rank(other)	some true	some false	WasmWinner	keep_exact
 WinnerDropped	wasm-resolution	src/winner.rs	&& !objects[r.0].discarded(symbol)	&& objects[r.0].discarded(symbol)	some true	some false	WasmWinner	keep_exact
+GroupsKept	wasm-resolution	src/comdat.rs	(true, !kept);	(true, kept);	some [false, false, false]	some [true, false, false]	WasmGroups	groups_right
+GroupsTag	wasm-resolution	src/comdat.rs	[index - tags] = !kept	[index - tags] = kept	some [false, false, false]	some [false, false, true]	WasmGroups	groups_right
+GroupsRefused	wasm-resolution	src/comdat.rs	!object.rejected_comdats	object.rejected_comdats	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
+GroupsReset	wasm-resolution	src/comdat.rs	 chunk.discarded = false;	 chunk.discarded = true;	some [false, false, false]	some [false, true, false]	WasmGroups	groups_right
+GroupsActive	wasm-resolution	src/comdat.rs	if active &&	if !active &&	some [true, true, true]	some [false, false, false]	WasmGroups	groups_right
