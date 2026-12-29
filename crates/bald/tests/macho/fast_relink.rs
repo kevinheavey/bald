@@ -1716,13 +1716,14 @@ fn initializers_of_a_member_loaded_for_a_tentative_name_keep_their_order() {
     };
     let order = |image: &Path| {
         let data = std::fs::read(image).unwrap();
-        let table = section(&data, "__init_offsets").expect("initializers");
+        let table = section(&data, "__mod_init_func").expect("initializers");
         let start = table.file_offset as usize;
-        let offsets = data[start..start + table.size as usize].as_chunks::<4>().0;
+        let slots = data[start..start + table.size as usize].as_chunks::<8>().0;
         let symbols = symbol_table(&data);
-        (offsets.iter())
-            .filter_map(|&offset| {
-                let address = 0x1_0000_0000 + u64::from(u32::from_le_bytes(offset));
+        (slots.iter())
+            .filter_map(|&slot| {
+                // A chained pointer holds its distance from the image base.
+                let address = 0x1_0000_0000 + (u64::from_le_bytes(slot) & 0xf_ffff_ffff);
                 symbols.iter().find(|s| s.name.starts_with("_ctor_") && s.n_value == address).map(|s| s.name.clone())
             })
             .collect::<Vec<_>>()
