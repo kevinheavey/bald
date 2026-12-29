@@ -23479,6 +23479,7 @@ dependencies = [
  "bald-pe-pdb",
  "bald-pe-pdb-prepared",
  "bald-pe-pseudo-reloc",
+ "bald-pe-resolve-target",
  "bald-pe-script-placement",
  "bald-pe-script-synthetic",
  "bald-pe-section-plan",
