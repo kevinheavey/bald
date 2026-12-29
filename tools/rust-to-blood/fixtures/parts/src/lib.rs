@@ -225,6 +225,29 @@ pub fn all_counted(bytes: &[u8]) -> Result<Vec<&[u8]>, usize> {
     counted(bytes).collect()
 }
 
+/// The names refer to parts of what `rest` was before it went on.
+pub fn ends(mut rest: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let [first, middle @ .., last] = rest {
+        rest = middle;
+        out.push(first ^ last);
+        out.push(middle.len() as u8);
+    }
+    out
+}
+
+pub fn next_first<'a>(mut rest: &'a [&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    while let [first, tail @ ..] = rest {
+        rest = tail;
+        if let [next, ..] = rest {
+            out.push(*next);
+        }
+        out.push(*first);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,5 +376,11 @@ mod tests {
         assert_eq!(all_counted(&[1, 5, 0, 2, 7, 8]), Ok(vec![&[5][..], &[], &[7, 8]]));
         assert_eq!(all_counted(&[1, 5, 3, 1]), Err(2));
         assert_eq!(counted(&[9]).count(), 1);
+    }
+
+    #[test]
+    fn a_slice_that_goes_on() {
+        assert_eq!(ends(&[1, 2, 3, 4, 5]), [4, 3, 6, 1]);
+        assert_eq!(next_first(&["a", "b", "c"]), ["b", "a", "c", "b", "c"]);
     }
 }

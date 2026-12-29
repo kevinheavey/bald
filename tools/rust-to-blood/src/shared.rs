@@ -53,7 +53,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// `T` of a `OnceCell<T>` or `OnceLock<T>`.
-    fn once_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+    pub fn once_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         let ty::Adt(def, args) = t.kind() else { return None };
         matches!(self.path(def.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock").then(|| args.type_at(0))
     }
@@ -127,9 +127,8 @@ impl<'tcx> Tr<'tcx> {
             return Ok(Some(format!("rs.Arc<{}>", self.ty(inner, span)?)));
         }
         if let Some(inner) = self.once_of(t) {
-            // Blood's cells hold only `Copy` values, and give them out as copies.
-            if !self.by_value(inner) || inner.is_ref() || self.holds_view(inner) {
-                return no(span, format!("a cell that is filled once with other than a small `Copy` value: `{t}`"));
+            if self.boxed_once(t).is_some() {
+                return self.once_type(t, inner, span).map(Some);
             }
             return Ok(Some(format!("std.cell.Cell<Option<{}>>", self.ty(inner, span)?)));
         }
@@ -300,6 +299,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     ) -> R<Option<String>> {
         // Refuses what has no Blood type.
         self.tr.ty(of, span)?;
+        if self.tr.boxed_once(of).is_some() {
+            return self.boxed_once_call(method, args, inner, span);
+        }
         let shown = self.tr.ty(inner, span)?;
         Ok(Some(match method {
             "new" => format!("std.cell.Cell.new(Option<{shown}>.None)"),
@@ -402,7 +404,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             {
                 self.shared_place(args[0], span)?
             }
-            "Clone" if self.tr.once_of(of).is_some() => {
+            "Clone" if self.tr.once_of(of).is_some() && self.tr.boxed_once(of).is_none() => {
                 self.tr.ty(of, span)?;
                 format!("std.cell.Cell.new({}.get())", atom(&self.place(args[0])?))
             }
@@ -423,6 +425,12 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some(inner) = self.tr.once_of(t) {
             self.tr.ty(t, span)?;
             let shown = self.tr.ty(inner, span)?;
+            if self.tr.boxed_once(t).is_some() {
+                return Ok(Some(match value {
+                    Some(v) => format!("rs.Once.full<{shown}>({v})"),
+                    None => format!("rs.Once.new<{shown}>()"),
+                }));
+            }
             let value = value.map_or(".None".to_owned(), |v| format!(".Some({v})"));
             return Ok(Some(format!("std.cell.Cell.new(Option<{shown}>{value})")));
         }
