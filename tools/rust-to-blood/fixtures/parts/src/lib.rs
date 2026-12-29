@@ -132,6 +132,16 @@ fn largest(entries: &std::collections::BTreeMap<u32, Entry>) -> Vec<u32> {
     ordered.iter().map(|(k, _)| *k).collect()
 }
 
+/// A text that is only looked at, and one that ends in quotes.
+fn quoted(word: &str) -> String {
+    let shown = word.replace('\'', "+");
+    format!("'{shown}'")
+}
+
+fn head(bytes: &[u8]) -> [u8; 2] {
+    *bytes.first_chunk::<2>().unwrap()
+}
+
 fn count(lists: &[Option<Vec<u32>>]) -> Option<usize> {
     let list: &[u32] = lists.first()?.as_ref()?;
     Some(list.len())
@@ -295,6 +305,14 @@ mod tests {
         assert_eq!((packed("3.4"), packed("2"), packed("1.6")), (Some(0x304), Some(0x200), None));
         let entries = [(1, Entry { size: 5 }), (2, Entry { size: 9 })].into_iter().collect();
         assert_eq!(largest(&entries), [2, 1]);
+    }
+
+    #[test]
+    fn copies() {
+        assert_eq!(quoted("a'b"), "'a+b'");
+        assert_eq!(head(&[1, 2, 3]), [1, 2]);
+        let words: [u8; 4] = *[[1u8, 2], [3, 4]].as_flattened().first_chunk::<4>().unwrap();
+        assert_eq!(words, [1, 2, 3, 4]);
     }
 
     #[test]

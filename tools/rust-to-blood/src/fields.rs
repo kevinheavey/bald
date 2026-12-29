@@ -383,6 +383,17 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// What went back with `line` was lent in a variable, which a `&mut` field can't refer to from here on.
+    pub fn end_places(&mut self, line: &str) {
+        let Some(name) = line.split_once(" = .Some(").and_then(|(_, back)| back.strip_suffix(')')) else { return };
+        let name = name.trim_start_matches("move ").to_owned();
+        let gone = |known: &Option<Places>| {
+            known.as_ref().is_some_and(|p| p.list.iter().any(|at| at.split(['.', '[']).next() == Some(&name)))
+        };
+        self.sources.iter_mut().filter(|s| gone(s)).for_each(|s| *s = None);
+        self.beside.values_mut().filter(|s| gone(s)).for_each(|s| *s = None);
+    }
+
     /// Note that `new` takes the value of the variable `old`.
     pub fn same_places(&mut self, old: &str, new: &str) {
         if let Some(known) = self.beside.get(old).cloned() {

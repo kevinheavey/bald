@@ -97,6 +97,9 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&[T]` field is a `Vec<T>` in a struct that a function pointer may change | Blood lends no struct with a slice in it to a function that it doesn't know | P |
 | A text parameter whose lifetime is nowhere else in the signature is `str`, not `view str` | Rust shows that the function can't store or return it, which Blood asks of the caller otherwise | R, P |
 | A function is written out where it is called if it takes `&mut &[T]` or `&mut &str`, if it points a view in a lent struct to a part of that view, or if its `'static` result comes beside something of the caller's that it may change | Blood takes the new view, or the result, for one of what is lent, whatever `from {}` says; on a variable of the caller's it sees that they are apart | P |
+| A function that returns references found by a tree's `range` is written out where it is called | Blood takes them for views of the bounds | P |
+| A closure that leads back to the function it is written in is refused | Blood allows no such callback (`bad_callback`) | B, P |
+| A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
 
 ## Rejected alternatives

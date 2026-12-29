@@ -1718,7 +1718,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ("replace", Needle::Text(n)) => {
                 let to = self.view(args[2])?;
                 // Blood takes the result for a view of `s` if that is a view.
-                let s = if self.is_view(&s) { format!("{s}.to_owned()") } else { s };
+                let viewed = self.is_view(&s) || self.is_view(&format!("{s}: str"));
+                let s = if viewed { format!("{s}.to_owned()") } else { s };
                 format!("std.text.replace({s}, {n}, {to})")
             }
             _ => return no(span, format!("`str::{method}` with this pattern")),
@@ -1743,6 +1744,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let name = if hint.is_empty() { String::new() } else { cx.fresh(hint) };
             if !name.is_empty() {
                 cx.items.insert(name.clone());
+                if variant == "Some" && subject.starts_with("rs.text_view(") {
+                    cx.see_view(&format!("{name}: str"));
+                }
                 if variant == "Some" && cx.is_view(&format!("{subject}?")) {
                     cx.see_view(&name);
                 }
@@ -1865,6 +1869,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "as_deref"
                 if !result
                     && (self.tr.adt_is(item, "Vec")
+                        || self.tr.named(item) == Some(crate::paths::Named::OsString)
                         || self.tr.adt_is(item, "Box") && generic_first(item).is_slice()) =>
             {
                 return Ok(Some(format!("rs.list_view({})", self.steady(args[0])?)));

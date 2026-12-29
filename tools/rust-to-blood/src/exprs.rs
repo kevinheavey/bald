@@ -218,6 +218,9 @@ fn written<'tcx>(
         if mode.is_empty() {
             cx.fixed.insert(shown.clone());
         }
+        if text == "view str" {
+            cx.see_view(&format!("{shown}: str"));
+        }
         if text.starts_with("Option<view ") && crate::models::generic_first(t).peel_refs().is_array() {
             // What an arm finds in it is a view.
             cx.see_view(&format!("{shown}?"));
@@ -1067,6 +1070,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         while self.refills.len() > open {
             let (_, line) = self.refills.pop().unwrap();
+            self.end_places(&line);
             if !left {
                 self.push(line);
             }
@@ -1961,6 +1965,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 if let Some(text) = self.moved_out(&text, t, span)? {
                     return Ok(text);
+                }
+                if let ty::Array(_, n) = t.kind()
+                    && text.starts_with("match ")
+                    && text.contains("rs.panic<view [")
+                {
+                    // Blood copies no array out of a view of it.
+                    let n = n.try_to_target_usize(self.tr.tcx).filter(|&n| n <= 64);
+                    let n = n.ok_or((span, "copying an array of more than 64 items".to_owned()))?;
+                    let shown = self.tr.ty(t, span)?;
+                    let list = self.temp("list", &format!("view {shown}"), &text);
+                    return Ok(format!("[{}]", (0..n).map(|i| format!("{list}[{i}]")).collect::<Vec<_>>().join(", ")));
                 }
                 let owned = !self.tr.is_copy(t) && !t.is_ref();
                 if owned && let Some(made) = self.made_again(&text, t, span)? {
