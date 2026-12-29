@@ -29,6 +29,9 @@ pub struct Bindings<'a> {
     /// `--discard-all`: the link lists no input's locals, and nor does
     /// the patch.
     pub discard_locals: bool,
+    /// `--no-gnu-unique` turns this off: a GNU link then writes an
+    /// STB_GNU_UNIQUE definition as a global one, and LLD's as a weak one.
+    pub gnu_unique: bool,
     /// Hidden names whose callers the patch has come from none (`true`):
     /// a GNU link writes them local, with their visibility cleared as it
     /// writes a local's; or to none, global and hidden again.
@@ -301,19 +304,25 @@ pub fn rewrite(
     rebind(strings, &mut locals, &mut globals, bindings.called)?;
     let (mut defined, mut jumps) = (Vec::new(), Vec::new());
     let thunk_size = definition::JumpSize::for_image(image);
+    let plain_unique =
+        if bindings.hidden == Hidden::Local { bald_elf_types::STB_WEAK } else { bald_elf_types::STB_GLOBAL };
     for (k, (object, _)) in objects.iter().enumerate() {
         let laid = &plan.objects[k];
         // STT_FILE has no placement of its own. Carry it with the first
         // surviving local from each source file, even when slots move.
         let mut output = locals::Input::new(&mut locals, strings, &mut added);
         for (i, symbol) in object.symbols.iter().enumerate().skip(1) {
+            let mut symbol = *symbol;
+            if !bindings.gnu_unique && symbol.binding() == bald_elf_types::STB_GNU_UNIQUE {
+                symbol.info = (plain_unique << 4) | symbol.kind();
+            }
             if symbol.kind() == STT_FILE {
-                output.marker(i, *symbol);
+                output.marker(i, symbol);
                 continue;
             }
             let pin = |name: &[u8]| plan.defined[k].get(name).map(|p| p.address);
             let Some(definition) =
-                definition::locate(*symbol, &laid.address, &laid.live, || object.symbol_name(i), pin)?
+                definition::locate(symbol, &laid.address, &laid.live, || object.symbol_name(i), pin)?
             else {
                 continue;
             };
@@ -423,7 +432,8 @@ pub fn rewrite(
     let gnu = |symbol: &Symbol| symbol.binding() == bald_elf_types::STB_GNU_UNIQUE || symbol.kind() == 10;
     // A GNU link marks the image by its table's symbols. LLD's marks it by
     // any loaded input's, kept or not: each changed object's count too, and
-    // a symbol the table has came from an input that has it.
+    // a symbol the table has came from an input that has it. So does either
+    // link that does not write unique symbols as such.
     let inputs = || {
         let input = |symbol: &bald_elf_replace_elf::Symbol| {
             symbol.binding() == bald_elf_types::STB_GNU_UNIQUE || symbol.kind() == bald_elf_types::STT_GNU_IFUNC
@@ -431,7 +441,8 @@ pub fn rewrite(
         objects.iter().any(|(object, _)| object.symbols.iter().any(input))
     };
     let tabled = || par.iter(&locals).chain(&globals).any(gnu);
-    let gnu_abi = Some(if bindings.hidden == Hidden::Local { inputs() || tabled() } else { tabled() });
+    let by_inputs = bindings.hidden == Hidden::Local || !bindings.gnu_unique;
+    let gnu_abi = Some(if by_inputs { inputs() || tabled() } else { tabled() });
     let first = u32::try_from(locals.len() + 1).map_err(|_| "too many symbols")?;
     // Encoded on every core too: a million entries took one 10 ms.
     let width = Symbol::default().encode().len();

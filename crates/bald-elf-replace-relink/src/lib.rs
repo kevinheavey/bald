@@ -110,6 +110,7 @@ pub struct Attempt<'a> {
     localizes: bool,
     /// `--discard-all`: `.symtab` lists no input's locals.
     discard_locals: bool,
+    gnu_unique: bool,
     named_order: bool,
     output: FinalImage,
     loaded_words: bald_elf_replace::LoadedWords,
@@ -320,6 +321,7 @@ fn attempt<'cmd>(
         miss,
         stats: args.common.stats,
         discard_locals: args.common.discard_locals,
+        gnu_unique: elf.linking.gnu_unique,
         parallel: args.common.threads != Some(1),
         localizes: elf.output_kind == OutputKind::Pie
             || elf.linking.ld_lld
@@ -841,6 +843,7 @@ fn place(
                 relax: attempt.relax,
                 lld: attempt.lld,
                 discard_locals: attempt.discard_locals,
+                gnu_unique: attempt.gnu_unique,
                 dead_reloc: &attempt.dead_reloc,
                 unused: &unused,
                 exports,

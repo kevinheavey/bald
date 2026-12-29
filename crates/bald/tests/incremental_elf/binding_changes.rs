@@ -133,3 +133,54 @@ fn default_version_can_move_between_implementations() {
         42,
     );
 }
+
+/// `--no-gnu-unique` makes unique symbols global (weak in LLD's links), those
+/// of an edited object too, so the loader does not pin the library for them.
+#[test]
+fn patches_write_no_unique_symbols_under_no_gnu_unique() {
+    let unique = |name: &str| {
+        format!(
+            "__asm__(\".pushsection .data.{name},\\\"aw\\\"; .balign 8; .type {name},@gnu_unique_object; \
+             .size {name},8; {name}: .quad 3; .popsection\");"
+        )
+    };
+    for (mode, binding) in [("ld.bfd", " GLOBAL "), ("ld.lld", " WEAK ")] {
+        let Some(mut t) = TestDir::x86_64() else { return };
+        let flags = ["-O1", "-ffunction-sections", "-fasynchronous-unwind-tables", "-fPIC"];
+        let first = t.obj("first.c", &format!("{}int a(void){{return 1;}}", unique("u")), &flags);
+        let edit = t.obj("edit.c", "int g(void){return 1;}", &flags);
+        let dir = t.path("");
+        let link = |out: &str, cache: &str| {
+            let output = bald_test_support_elf::elf_harness::bald_ld()
+                .args(["-flavor", mode])
+                .args([
+                    "-shared",
+                    "--incremental",
+                    "--no-gnu-unique",
+                    "--hash-style=gnu",
+                    "--eh-frame-hdr",
+                    "--no-fork",
+                    "--stats",
+                ])
+                .args([&first, &edit])
+                .arg("-o")
+                .arg(dir.join(out))
+                .env("BALD_CACHE", cache)
+                .checked_as("unique relink");
+            String::from_utf8_lossy(&output.stderr).into_owned()
+        };
+        let cache = t.path("cache").display().to_string();
+        link("out", &cache);
+        link("out", &cache);
+        t.obj("edit.c", &format!("{}int g(void){{return 2;}} int h(void){{return 3;}}", unique("v")), &flags);
+        let log = link("out", &cache);
+        assert!(log.contains("replace-link:"), "{mode}: {log}");
+        link("fresh", "0");
+        for out in ["out", "fresh"] {
+            let symbols = bald_test_support_elf::elf_harness::readelf_ok(&["-W", "-s"], &t.path(out));
+            assert!(!symbols.contains("UNIQUE"), "{mode} {out}: {symbols}");
+            let plain = |name: &str| symbols.lines().filter(|l| l.contains(binding) && l.ends_with(name)).count();
+            assert_eq!((plain(" u"), plain(" v")), (2, 2), "{mode} {out}: {symbols}");
+        }
+    }
+}
