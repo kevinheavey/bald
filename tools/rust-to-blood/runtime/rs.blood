@@ -3227,7 +3227,7 @@ pub fn finds_text<K, V>(m: std.Map<K, V>, text: str, shown: |K| -> str) -> bool 
     } catch { std.NotFound { .. } => false }
 }
 
-// rustc-hash's hasher
+// rustc-hash's hasher (https://github.com/rust-lang/rustc-hash, MIT licence in LICENSE-rustc-hash)
 
 pub struct FxHasher { hash: u64 }
 
@@ -3296,7 +3296,7 @@ fn fx_word(bytes: [u8], at: u64, size: u64) -> u64 {
 }
 
 // twox-hash's 128-bit XXH3, without its SIMD code
-// (https://github.com/shepmaster/twox-hash, copyright (c) 2015 Jake Goulding, MIT licence)
+// (https://github.com/shepmaster/twox-hash, copyright (c) 2015 Jake Goulding, MIT licence in LICENSE-twox-hash)
 
 const XXH3_SECRET: [u8; 192] = [
     184, 254, 108, 57, 35, 164, 75, 190, 124, 1, 129, 44, 247, 33, 173, 28, 222, 212, 109, 233, 131, 144, 151, 219,
