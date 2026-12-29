@@ -4,6 +4,29 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Confirming late GNU exports in the retained libraries (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows requested names. [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares existing tables. On a qpdf link Bald was mapping 36,008
+library keys again to decide which of six exports to keep.
+
+Check the additional exports when there are at most 128 and the
+probe count is at most 8,192 and at most a quarter of the keys.
+Require the same global lookup and alias mapping as the full walk.
+A GNU hash hit suggests a symbol index. Check the actual spelling
+at that index in the base key list, since another spelling of the
+same symbol does not prove a match. Also check the references
+of retained libraries. If even one export remains unconfirmed,
+or any library lacks an exact key list, run the usual filter.
+
+With prebuilt inputs, fresh outputs and empty caches in GNU mode
+on x86-64 Linux, CPUs 0–5, qpdf took 5.5% less time across 216
+pairs on 12 copies of each build. Git and libqpdf changed by less
+than 0.5%. In 212 paired driver links each, the geometric mean of
+paired times fell 6.7% for a Go JSON reader, 4.9% for a D program
+sorting words and 3.9% for C++ Unicode normalization.
+
 ## Prepare a library query once (2026-12-28)
 
 [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)

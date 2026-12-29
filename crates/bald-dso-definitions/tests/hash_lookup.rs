@@ -30,6 +30,7 @@ fn hashed_and_plain_keys_agree_before_and_after_an_edit() {
         let mut defs = bald_test_support_par::par(|par| Definitions::lazy(par, &storage, lookup, &[], &[], true, keys));
         for name in [b"live".as_slice(), b"hidden", b"absent"] {
             assert_eq!(defs.contains_key_hashed(name, name_hash(name)), name == b"live");
+            assert_eq!(defs.lists_base_key(name), table.is_some() && name == b"live");
             assert_eq!(defs.contains_key(name), name == b"live");
         }
         std::thread::scope(|scope| {
@@ -45,6 +46,7 @@ fn hashed_and_plain_keys_agree_before_and_after_an_edit() {
         assert_eq!(defs.base_key_slice().is_some(), table.is_some());
         defs.map_mut().remove(b"live".as_slice());
         assert!(defs.base_key_slice().is_none());
+        assert!(!defs.lists_base_key(b"live"));
         assert!(!defs.contains_key(b"live"));
         assert!(!defs.contains_key_hashed(b"live", name_hash(b"live")));
         assert!(matches!(defs.version_of_with(b"live", || unreachable!()), Version::Missing));
@@ -92,6 +94,12 @@ fn growing_version_storage_preserves_names_and_owners_in_one_or_more_runs() {
                 let defs = Definitions::lazy(par, &storage, lookup, &[], &[], true, keys);
                 let version = |name| defs.version_of_with(name, || name_hash(name));
                 assert!(version(b"alpha").matches(b"X"));
+                // A versioned spelling finds the same symbol as its base,
+                // but cannot stand in for its base key.
+                assert!(defs.lists_base_key(b"alpha"));
+                assert!(defs.lists_base_key(b"gamma"));
+                assert!(!defs.lists_base_key(b"alpha@X"));
+                assert!(!defs.lists_base_key(&beta));
                 assert!(version(b"alpha@X").matches(b"X"));
                 assert!(matches!(version(b"beta"), Version::Missing));
                 assert!(version(&beta).matches(&long));
