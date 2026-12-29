@@ -400,8 +400,14 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
       split
       · exact ⟨_,(Straight.pass rfl _).trans ((Straight.pass product _).trans rfl),(Straight.pass rfl _).trans ((Straight.pass (x := p) (congrArg ok wraps') _).trans rfl)⟩
       · exact ⟨_,rfl,rfl⟩
-    obtain ⟨not_,not__⟩ : ∃ h : Bool, (if heavy = true then ok (decide ¬(scans.hashed2 = true)) else ok false) = ok h := by split <;> exact ⟨_,rfl⟩
-    obtain ⟨long,long_⟩ : ∃ l, bald_performance_policy.merge.MergePolicy.long_compare policy fragments not_ = ok l := by
+    obtain ⟨skip,skip_⟩ : ∃ h : Bool,
+        (if heavy = true then
+          if scans.hashed2 = true then ok (decide (SHARDS = SMALL_MERGE_SHARDS)) else ok true
+        else ok false) = ok h := by
+      split
+      · split <;> exact ⟨_,rfl⟩
+      · exact ⟨_,rfl⟩
+    obtain ⟨long,long_⟩ : ∃ l, bald_performance_policy.merge.MergePolicy.long_compare policy fragments skip = ok l := by
       unfold bald_performance_policy.merge.MergePolicy.long_compare
       split <;> exact ⟨_,rfl⟩
     obtain ⟨compact,compact_⟩ : ∃ c, (if long = true then bald_performance_policy.merge.MergePolicy.compact_radix policy fragments else ok false) = ok c := by split <;> exact ⟨_,rfl⟩
@@ -454,7 +460,7 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
           exact go _ _ (by rw [v_is]; exact run sh lt))
       unfold dedup_named
       refine Ends.take (x := n) (by first | exact plus | exact congrArg ok wraps) (Ends.take offsets (Ends.take numbers_ (Ends.take rfl (Ends.take (x := fragments) (by first | exact fragments_.1 | exact fragments_.2) (Ends.take rfl (Ends.take rfl (Ends.take best_ (Ends.take rfl (Ends.take counted ?_)))))))))
-      refine Ends.take (x := heavy) (by first | exact heavy_.1 | exact heavy_.2) (Ends.take not__ (Ends.take policy_ (Ends.take long_ (Ends.take compact_ (Ends.take estimate_ (Ends.take rfl (Ends.take rfl (Ends.take caps_ ?_))))))))
+      refine Ends.take (x := heavy) (by first | exact heavy_.1 | exact heavy_.2) (Ends.take skip_ (Ends.take policy_ (Ends.take long_ (Ends.take compact_ (Ends.take estimate_ (Ends.take rfl (Ends.take rfl (Ends.take caps_ ?_))))))))
       refine Ends.take starts_ (Ends.take last_ (Ends.take (x := total_) rfl ?_))
       refine Ends.take (x := total_) rfl (Ends.take v_ (Ends.take (x := 0#usize) rfl (Ends.take n64_ ?_)))
       refine Ends.take (x := ⟨par,⟨0#usize,SHARDS⟩⟩) rfl (Ends.take rfl (Ends.take shards_ ?_))
@@ -535,7 +541,7 @@ theorem named_returns {SHARDS OFFSETS : Std.Usize} (hashable : Hashable (σ := �
           exact go _ _ (by rw [v_is]; exact run sh lt))
       unfold dedup_named
       refine Ends.take (x := n) (by first | exact plus | exact congrArg ok wraps) (Ends.take offsets (Ends.take numbers_ (Ends.take rfl (Ends.take (x := fragments) (by first | exact fragments_.1 | exact fragments_.2) (Ends.take rfl (Ends.take rfl (Ends.take best_ (Ends.take rfl (Ends.take counted ?_)))))))))
-      refine Ends.take (x := heavy) (by first | exact heavy_.1 | exact heavy_.2) (Ends.take not__ (Ends.take policy_ (Ends.take long_ (Ends.take compact_ (Ends.take (x := false) rfl (Ends.take rfl (Ends.take rfl (Ends.take caps_ ?_))))))))
+      refine Ends.take (x := heavy) (by first | exact heavy_.1 | exact heavy_.2) (Ends.take skip_ (Ends.take policy_ (Ends.take long_ (Ends.take compact_ (Ends.take (x := false) rfl (Ends.take rfl (Ends.take rfl (Ends.take caps_ ?_))))))))
       refine Ends.take starts_ (Ends.take last_ (Ends.take (x := total_) rfl ?_))
       refine Ends.take (x := 0#usize) rfl (Ends.take n32_ (Ends.take (x := total_) rfl (Ends.take v_ ?_)))
       refine Ends.take (x := ⟨par,⟨0#usize,SHARDS⟩⟩) rfl (Ends.take rfl (Ends.take shards_ ?_))
