@@ -118,6 +118,24 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
+| A parameter that is `&dyn Fn` or `&mut dyn FnMut` is a Blood closure | Every `Fn` parameter is one already | B, P |
+| `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
+| `iter_mut().find(f)` as a place, and `and_then` with a lookup in its closure, are loops and `if`s that keep the index | Blood has no `mut` reference as a value | P |
+| `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
+| A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
+| `first_chunk_mut` copies the array and puts it back | Blood has no array inside a slice | B, P |
+| A tree of structs with references holds copies that own what they refer to, made by two functions for each type | Blood's trees refuse views | P |
+| A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |
+| `Wrapping<T>` is `T` | All the code wraps already | B, P |
+| The hashers of `twox_hash` keep what is written until the end | The result is the same as in parts | C |
+| A parallel iterator runs its closures with `std.tasks.par_map`, `run_workers`, `par_for`, `parallel_for` or `par_for_chunks_mut` and puts the results together in the order of the items | Rayon keeps that order too. If several items panic, Rayon raises the first in order, and Blood prints the first in time | B, R, P |
+| It is a loop where a closure changes or moves what it captures, gives back a view, leads back to the function it is in, or both changes a list and gives results; so are `any`, `all`, `find_first` and `position_first` | Blood lets no task do that, and its tasks don't stop at the first hit. Rayon may run every item on one thread, so it could have done the same | B, P |
+| `join` is `all` where both sides can be tasks. Other joins, and the tasks of a `scope`, run one after the other, each as soon as it is spawned | Nearly all of them change what they borrow | P |
+| `fold` and the `_init` forms make one state for each task, or one for all in a loop | Rayon makes one wherever it splits the items, so callers can't rely on their number | R |
+| Parallel sorts are Blood's sorts | Blood has none that is parallel. The stable ones give the same order | B, P |
+| A `ThreadPool` is a number that `install` gives to `Tasks.width()`; its other options are refused | Blood has one pool | B, P |
+| `find_any`, `current_thread_index`, a sum of floats, `spawn` without a scope, `broadcast` and `yield_now` are refused | They show the threads or how Rayon splits the items | R |
+| `in_blocking_section()` is `false`, and a section from which parallel work can be reached is refused | Rayon panics there. The calls are known, so nothing has to be counted when the program runs | R |
 
 ## Rejected alternatives
 

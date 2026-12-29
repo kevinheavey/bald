@@ -135,12 +135,14 @@ pub struct Tr<'tcx> {
     pub moved: HashMap<DefId, bool>,
     /// See `lends_once`.
     pub once_lent: HashMap<DefId, bool>,
+    /// Whether a function shares out work.
+    pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
     instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
     types: HashMap<(DefId, GenericArgsRef<'tcx>), R<String>>,
-    type_text: BTreeMap<String, String>,
+    pub type_text: BTreeMap<String, String>,
     pub constants: BTreeMap<String, String>,
     pub constant_names: HashMap<DefId, Option<String>>,
     pub constant_types: HashMap<String, String>,
@@ -152,6 +154,10 @@ pub struct Tr<'tcx> {
     pub fns: Vec<FnOut>,
     /// Calls inside a `catch_unwind`, and where that is.
     pub trapped: Vec<(Span, BTreeSet<String>)>,
+    /// The function that is being written, and its Blood name.
+    pub writing: Option<(DefId, String)>,
+    /// Blocking sections: where, in which function, and what is called there.
+    pub blocked: Vec<(Span, String, BTreeSet<String>)>,
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -187,6 +193,9 @@ impl<'tcx> Tr<'tcx> {
             hashed: HashSet::new(),
             fns: Vec::new(),
             trapped: Vec::new(),
+            sharing: Default::default(),
+            writing: None,
+            blocked: Vec::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
             if tcx.def_kind(id) == DefKind::Fn {
@@ -388,7 +397,7 @@ impl<'tcx> Tr<'tcx> {
                     _ => name,
                 }
             }
-            ty::Closure(..) | ty::FnDef(..) => "f".to_owned(),
+            _ if self.is_fn(t) => "f".to_owned(),
             ty::Tuple(ts) if ts.is_empty() => "unit".to_owned(),
             ty::Tuple(ts) => ts.iter().map(|t| self.short(t)).collect::<Vec<_>>().join("_"),
             _ => t.to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect(),
@@ -411,6 +420,16 @@ impl<'tcx> Tr<'tcx> {
         self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= 32)
     }
 
+    /// Whether this is a `Vec` or slice of `&mut [T]`.
+    pub fn is_rows(&self, t: Ty<'tcx>) -> bool {
+        let item = match t.kind() {
+            ty::Adt(_, args) if self.adt_is(t, "Vec") => args.type_at(0),
+            ty::Slice(item) => *item,
+            _ => return false,
+        };
+        matches!(item.kind(), ty::Ref(_, of, ty::Mutability::Mut) if of.is_slice())
+    }
+
     pub fn adt_is(&self, t: Ty<'tcx>, name: &str) -> bool {
         matches!(t.kind(), ty::Adt(def, _) if !def.did().is_local() && self.tcx.item_name(def.did()).as_str() == name)
     }
@@ -430,6 +449,7 @@ impl<'tcx> Tr<'tcx> {
             ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
                 self.lends(self.signature(*def, args.no_bound_vars().unwrap()).output())
             }
+            ty::Dynamic(..) => self.dyn_fn(t).is_some_and(|f| self.lends(f.1)),
             _ => false,
         }
     }
@@ -447,6 +467,10 @@ impl<'tcx> Tr<'tcx> {
         let views = |t: Ty<'tcx>| t.is_ref() || self.holds_view(t);
         views(sig.output())
             && sig.inputs().iter().any(|t| {
+                // What it captures is not known.
+                if self.dyn_fn(*t).is_some() {
+                    return true;
+                }
                 let ty::Closure(_, args) = t.peel_refs().kind() else { return false };
                 let mut held = args.as_closure().upvar_tys().iter();
                 held.any(|t| !views(t.builtin_deref(true).unwrap_or(t)))
@@ -603,10 +627,11 @@ impl<'tcx> Tr<'tcx> {
     pub fn is_iterator(&self, t: Ty<'tcx>) -> bool {
         let t = if let ty::Ref(_, inner, ty::Mutability::Mut) = t.kind() { *inner } else { t };
         match t.kind() {
+            ty::Adt(def, _) if self.is_rayon(def.did().krate) => self.is_parallel(t),
             ty::Adt(def, _) if !def.did().is_local() => {
                 let path = self.path(def.did());
                 let known = path.contains("::iter::")
-                    || path.starts_with("std::slice::")
+                    || path.starts_with("std::slice::") && !path.ends_with("::EscapeAscii")
                     || path.starts_with("std::str::")
                     || path.starts_with("std::vec::") && !path.ends_with("::Vec")
                     || path.starts_with("std::array::")
@@ -622,7 +647,10 @@ impl<'tcx> Tr<'tcx> {
                         path.as_str(),
                         "anyhow::Chain" | "std::path::Components" | "std::path::Ancestors" | "std::fs::ReadDir"
                     )
-                    || matches!(path.as_str(), "std::char::ToUppercase" | "memchr::Memchr" | "memchr::Memchr2");
+                    || matches!(
+                        path.as_str(),
+                        "std::char::ToUppercase" | "std::char::ToLowercase" | "memchr::Memchr" | "memchr::Memchr2"
+                    );
                 path.contains("::iter::")
                     || known
                         && !path.ends_with("Map")
@@ -661,6 +689,9 @@ impl<'tcx> Tr<'tcx> {
                 let Some(n) = n.try_to_target_usize(self.tcx) else { return no(span, "array length") };
                 format!("[{}; {n}]", self.ty(*t, span)?)
             }
+            ty::Slice(of) if self.is_rows(t) => {
+                format!("[Vec<{}>]", self.ty(of.peel_refs().builtin_index().unwrap(), span)?)
+            }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
@@ -668,6 +699,10 @@ impl<'tcx> Tr<'tcx> {
                 ty::Slice(_) => self.ty(*t, span)?,
                 ty::Adt(..) if self.is_unsized_name(*t) || self.adt_is(*t, "CStr") => "[u8]".into(),
                 ty::Ref(_, _, ty::Mutability::Not) => self.ty(*t, span)?,
+                // Nothing changes behind a shared reference.
+                ty::Ref(_, of, ty::Mutability::Mut) => {
+                    self.ty(Ty::new_imm_ref(self.tcx, self.tcx.lifetimes.re_erased, *of), span)?
+                }
                 _ if self.by_value(*t) => self.ty(*t, span)?,
                 _ => format!("view {}", self.ty(*t, span)?),
             },
@@ -691,6 +726,11 @@ impl<'tcx> Tr<'tcx> {
             "std::option::Option" => format!("Option<{}>", one(self)?),
             "std::result::Result" => format!("Result<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::string::String" => "str".into(),
+            // Only this list refers to them, so it owns them.
+            "std::vec::Vec" if self.is_rows(t) => {
+                let item = args.type_at(0).peel_refs().builtin_index().unwrap();
+                format!("Vec<Vec<{}>>", self.ty(item, span)?)
+            }
             "std::vec::Vec" => format!("Vec<{}>", one(self)?),
             "std::collections::VecDeque" => format!("std.VecDeque<{}>", one(self)?),
             "std::boxed::Box" => match args.type_at(0).kind() {
@@ -702,14 +742,18 @@ impl<'tcx> Tr<'tcx> {
             "std::ops::RangeInclusive" => format!("rs.RangeInclusive<{}>", one(self)?),
             "std::cmp::Ordering" => "Ordering".into(),
             "std::cell::Cell" => format!("std.cell.Cell<{}>", one(self)?),
-            "std::num::NonZero" => one(self)?,
+            // Arithmetic wraps in all the code.
+            "std::num::NonZero" | "std::num::Wrapping" => one(self)?,
             "std::marker::PhantomData" => "()".into(),
             "std::fmt::Error" => "rs.FmtError".into(),
             "std::fmt::Formatter" => "rs.Formatter".into(),
+            "std::slice::EscapeAscii" => "str".into(),
             "std::num::ParseIntError" => "rs.ParseIntError".into(),
             "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
             "std::collections::TryReserveError" => "rs.TryReserveError".into(),
             "rustc_hash::FxHasher" => "rs.FxHasher".into(),
+            path if path.starts_with("twox_hash::") && path.ends_with("::OneshotWithSecretError") => "()".into(),
+            "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.Xxh3".into(),
             "std::str::Utf8Error" => "rs.Utf8Error".into(),
             "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
             "std::string::FromUtf16Error" => "rs.FromUtf16Error".into(),
@@ -736,6 +780,7 @@ impl<'tcx> Tr<'tcx> {
             "std::convert::Infallible" => "rs.Infallible".into(),
             "std::cmp::Reverse" => format!("std.Reverse<{}>", one(self)?),
             _ if let Some(shown) = self.collection_type(t, span)? => shown,
+            _ if let Some(shown) = self.rayon_type(&path) => shown.into(),
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
@@ -1226,6 +1271,11 @@ impl<'tcx> Tr<'tcx> {
             ty::Tuple(_) => {
                 format!("({})", parts.into_iter().map(|p| self.valtree(p, span)).collect::<R<Vec<_>>>()?.join(", "))
             }
+            // Its field has a type of its own.
+            ty::Adt(..) if self.adt_is(t, "NonZero") => {
+                let bits = parts[0].to_branch()[0].to_value().valtree.to_leaf().to_bits_unchecked();
+                self.scalar(t.walk().nth(1).unwrap().expect_ty(), bits)
+            }
             ty::Adt(def, _) => {
                 let (index, parts) = if def.is_enum() {
                     (parts[0].valtree.to_leaf().to_u32() as usize, &parts[1..])
@@ -1503,8 +1553,9 @@ impl<'tcx> Tr<'tcx> {
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
+        let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{child}{libc}{mode} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.
