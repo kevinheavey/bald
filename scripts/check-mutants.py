@@ -123,18 +123,29 @@ def main():
     args = parser.parse_args()
     rev = None if args.all else args.rev or git("merge-base", "HEAD", "origin/main").strip()
     touched = set() if args.all else set(git("diff", "--name-only", rev).splitlines())
-    rows = []
+    # Entries, also of several catalogs, can share an edit.
+    users = {}
     for form in args.format or ["shared", *runner.FORMATS]:
-        form = "" if form == "shared" else form
-        path = f"scripts/crates-aeneas{form and '-' + form}-mutations.tsv"
-        found = runner.catalog(form)[1]
-        rows += found if args.all else affected(found, rows_at(rev, path), touched)
-    # Entries of several catalogs share edits.
-    rows = list({edit(row): row for row in rows}.values())
-    failed = check(rows) if rows else []
+        stem = "" if form == "shared" else form
+        found = runner.catalog(stem)[1]
+        if not args.all:
+            found = affected(found, rows_at(rev, f"scripts/crates-aeneas{stem and '-' + stem}-mutations.tsv"), touched)
+        for row in found:
+            users.setdefault(edit(row), []).append((form, row))
+    failed = check([shared[0][1] for shared in users.values()]) if users else []
+    entries = {}
     for row, errors in failed:
-        print(f"{row['case']} of {row['crate']} does not compile:\n{errors}", file=sys.stderr)
-    print(f"mutants: {len(rows) - len(failed)} of {len(rows)} compile")
+        for form, user in users[edit(row)]:
+            print(f"{user['case']} of the {form} entry {user['crate']} does not compile:", file=sys.stderr)
+            entries.setdefault(form, set()).add(user["crate"])
+        print(errors, file=sys.stderr)
+    if failed:
+        print("Change `after` in the rows of these mutants in scripts/crates-aeneas*-mutations.tsv, so that the edit compiles and still\n"
+              "breaks the theorem. `mutant` is what the case gives after the edit. Then run this script again, and check that the\n"
+              "proofs reject the mutants:", file=sys.stderr)
+        for form, names in entries.items():
+            print(f"  scripts/check-crates-aeneas.py --format {form} ~/aeneas {' '.join(sorted(names))}", file=sys.stderr)
+    print(f"mutants: {len(users) - len(failed)} of {len(users)} compile")
     return bool(failed)
 
 

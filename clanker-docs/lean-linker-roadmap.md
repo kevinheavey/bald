@@ -90,6 +90,9 @@ have all passed on a recent `proofs`, fetch and see what changed since:
 Add `--clean-only` to the commands that `changed-proofs.py` prints to leave the mutants out:
 
 - Before the push, every proof on your list passes in both overflow modes without its mutants, and all other checks above pass.
+- The mutants compile. The full `scripts/check-before-commit.sh` compiles those that are new or whose Rust file changed since you left
+  `origin/main`, and proves nothing about them. `--quick` and `--lean-only` skip that, so run `scripts/check-mutants.py` again after a rebase that
+  touched a mutation table or a file that your mutants edit.
 - Start the mutants of your list right after the push, on `proofs` with your commits, before you begin other work. A mutant
   that was already rejected with the same code and proofs needs no second run.
 - A mutant that isn't rejected means that a proof is too weak. Fix that at once, or revert your commits if it takes more
