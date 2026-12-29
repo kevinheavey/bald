@@ -176,6 +176,169 @@ theorem contains_held {s : Reachable} {p : Ref} {b} (good : Good s) (run : bald_
     rw [zero] at e
     exact absurd (show (0#64).getLsbD (p.2.val%64) = true from e) (by simp)
 
+theorem table_from {t : Table} {r c : Std.Usize} {s} (run : bald_ragged_table.RaggedTable.get t r = ok (some s)) (on : s.val[c.val]? = some true) :
+    ∃ n, Table.at? t r.val c.val = some n ∧ t.entries.val[n]? = some true := by
+  unfold bald_ragged_table.RaggedTable.get at run
+  obtain ⟨m, _, run⟩ := bound run
+  split at run
+  swap
+  · cases ok_inj run
+  obtain ⟨s', hs, run⟩ := bound run
+  cases ok_inj run
+  unfold bald_ragged_table.RaggedTable.row at hs
+  obtain ⟨i, hi, hs⟩ := bound hs
+  obtain ⟨r1, hr, hs⟩ := bound hs
+  obtain ⟨j, hj, hs⟩ := bound hs
+  have hi := index_ok hi
+  have hj := index_ok hj
+  have most := t.starts.property
+  have far := (List.getElem?_eq_some_iff.mp hi).1
+  have next : r1.val = r.val+1 := by
+    obtain ⟨z, one, two, val⟩ := Straight.plusSize r 1#usize (by change _+1 ≤ _; omega)
+    have : r1 = z := by
+      first
+      | exact ok_inj (hr.symm.trans one)
+      | (rw [← ok_inj hr]; exact two)
+    rw [this, val]; rfl
+  rw [next] at hj
+  rw [range_get hs] at on
+  simp only [List.slice, List.getElem?_take, List.getElem?_drop] at on
+  split at on
+  swap
+  · cases on
+  next lt =>
+  refine ⟨i.val+c.val, ?_, on⟩
+  unfold Table.at?
+  rw [hi, hj]
+  dsimp only
+  rw [ite_eq_left (by omega)]
+
+/-- And only what is marked is found. -/
+theorem contains_marked {s : Reachable} {p : Ref} (good : Good s) (run : bald_wasm_values.reachable.Reachable.contains s p = ok true) : held s p := by
+  have table : ∀ {t : Table} {o o1 o2 : _}, bald_ragged_table.RaggedTable.get t p.1 = ok o →
+      (∀ s, o = some s → o1 = s.val[p.2.val]?) → (o = none → o1 = none) → core.option.Option.copied core.marker.CopyBool o1 = ok o2 →
+      ok (core.option.Option.unwrap_or o2 false) = ok true → ∃ n, Table.at? t p.1.val p.2.val = some n ∧ t.entries.val[n]? = some true := by
+    intro t o o1 o2 h1 h2 h2' h3 h4
+    cases o with
+    | none =>
+      rw [h2' rfl] at h3
+      simp [core.option.Option.copied] at h3
+      subst h3
+      simp [core.option.Option.unwrap_or] at h4
+    | some s =>
+      rw [h2 s rfl] at h3
+      refine table_from h1 ?_
+      cases e : s.val[p.2.val]? with
+      | none =>
+        simp [e, core.option.Option.copied] at h3
+        subst h3
+        simp [core.option.Option.unwrap_or] at h4
+      | some b =>
+        simp [e, core.option.Option.copied] at h3
+        subst h3
+        simp [core.option.Option.unwrap_or] at h4
+        rw [h4]
+  unfold bald_wasm_values.reachable.Reachable.contains at run
+  cases s with
+  | Ordered set =>
+    dsimp only [uncurry] at run
+    unfold bald_ragged_table.RaggedSet.contains at run
+    obtain ⟨o, h1, run⟩ := bound run
+    obtain ⟨o1, h2, run⟩ := bound run
+    obtain ⟨o2, h3, run⟩ := bound run
+    refine table h1 (fun s e => ?_) (fun e => ?_) h3 run <;> subst e <;>
+    simpa [core.option.Option.and_then, bald_ragged_table.RaggedSet.contains.closure.Insts.CoreOpsFunctionFnOnceTupleShared2SliceBoolOptionShared3Bool.call_once,
+      core.slice.Slice.get] using h2.symm
+  | Dense t n =>
+    dsimp only [uncurry] at run
+    obtain ⟨o, h1, run⟩ := bound run
+    obtain ⟨o1, h2, run⟩ := bound run
+    obtain ⟨o2, h3, run⟩ := bound run
+    refine table h1 (fun s e => ?_) (fun e => ?_) h3 run <;> subst e <;>
+    simpa [core.option.Option.and_then, bald_wasm_values.reachable.Reachable.contains.closure.Insts.CoreOpsFunctionFnOnceTupleShared2SliceBoolOptionShared3Bool.call_once,
+      core.slice.Slice.get] using h2.symm
+  | Bits rows words count =>
+    dsimp only [uncurry] at run
+    obtain ⟨o, h1, run⟩ := bound run
+    have h1 : o = rows.val[p.1.val]? := by
+      have : ok (rows.val[p.1.val]?) = ok o := by simpa [core.slice.Slice.get, alloc.vec.Vec.deref] using h1
+      exact (ok_inj this).symm
+    cases hr : rows.val[p.1.val]? with
+    | none => rw [hr] at h1; subst h1; simp [core.option.Option.is_some_and] at run
+    | some row =>
+    obtain ⟨base, len⟩ := row
+    rw [hr] at h1
+    subst h1
+    simp only [core.option.Option.is_some_and] at run
+    unfold bald_wasm_values.reachable.Reachable.contains.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared2PairUsizeUsizeBool.call_once at run
+    simp only [uncurry] at run
+    split at run
+    swap
+    · cases ok_inj run
+    next lt =>
+    obtain ⟨i2, h2, run⟩ := bound run
+    obtain ⟨_, div, val2⟩ := Straight.result (Std.Usize.div_spec p.2 (y := 64#usize) (by simp))
+    cases ok_inj (h2.symm.trans div)
+    have val2 : i2.val = p.2.val/64 := by simpa using val2
+    obtain ⟨i3, h3, run⟩ := bound run
+    have room := good.2 _ (List.mem_of_getElem? hr)
+    dsimp only at room
+    have most := words.property
+    have lt : p.2.val < len.val := lt
+    have val3 : i3.val = base.val+p.2.val/64 := by
+      obtain ⟨z, one, two, val⟩ := Straight.plusSize base i2 (by rw [val2]; omega)
+      have : i3 = z := by
+        first
+        | exact ok_inj (h3.symm.trans one)
+        | (rw [← ok_inj h3]; exact two)
+      rw [this, val, val2]
+    obtain ⟨w, h4, run⟩ := bound run
+    have h4 := vec_ok h4
+    rw [val3] at h4
+    obtain ⟨i4, h5, run⟩ := bound run
+    obtain ⟨_, rem, val4⟩ := Straight.result (Std.Usize.rem_spec p.2 (y := 64#usize) (by simp))
+    cases ok_inj (h5.symm.trans rem)
+    have val4 : i4.val = p.2.val%64 := by simpa using val4
+    obtain ⟨bit, h6, run⟩ := bound run
+    have small : p.2.val%64 < 64 := Nat.mod_lt _ (by decide)
+    have bit_ : bit.bv = 1#64 <<< (p.2.val%64) := by
+      first
+      | (have h6 : UScalar.shiftLeft 1#u64 i4.val = _ := h6
+         simp only [UScalar.shiftLeft, val4, UScalarTy.numBits, small, ite_true] at h6
+         rw [← ok_inj h6]; rfl)
+      | (have same : (UScalar.cast .U32 i4 : Std.U32).val = p.2.val%64 := by
+           rw [UScalar.cast_val_eq, val4]
+           exact Nat.mod_eq_of_lt (Nat.lt_trans small (by decide))
+         have h6 := ok_inj h6
+         rw [Straight.shlU64By _ _ (by rw [same]; exact small), same] at h6
+         rw [← h6]; rfl)
+    obtain ⟨i5, h7, run⟩ := bound run
+    have h7 : i5.bv = (w.bv &&& (1#64 <<< (p.2.val%64)) : BitVec 64) := by rw [← bit_, ← ok_inj h7]; rfl
+    have run := ok_inj run
+    rw [bne_iff_ne] at run
+    refine ⟨base.val*64+p.2.val, w, ?_, by rw [show (base.val*64+p.2.val)/64 = base.val+p.2.val/64 by omega]; exact h4, ?_⟩
+    · unfold bit?
+      rw [hr]
+      dsimp only
+      rw [ite_eq_left lt]
+    · rw [show (base.val*64+p.2.val)%64 = p.2.val%64 by omega]
+      by_contra off
+      refine run (UScalar.eq_of_val_eq ?_)
+      have : i5.bv = 0#64 := by
+        rw [h7]
+        apply BitVec.eq_of_getLsbD_eq
+        intro k hk
+        rw [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft]
+        by_cases e : k = p.2.val%64
+        · subst e; simp [Bool.eq_false_iff.mpr off]
+        · by_cases lt : k < p.2.val%64
+          · simp [lt]
+          · have : (1#64).getLsbD (k-p.2.val%64) = false := by
+              rw [BitVec.getLsbD_one]; simp; omega
+            simp [this]
+      change i5.bv.toNat = 0
+      rw [this]; rfl
+
 omit [Calls σ] in
 theorem touched_exact {m : Marks} {o : Object} {oi : Std.Usize} (good : Good m.symbols) (run : reach.touched m o oi = ok false) :
     ∀ (si : Std.Usize) s, o.symbols.val[si.val]? = some s → ¬Undefined s → ¬held m.symbols (oi, si) := by
@@ -225,10 +388,46 @@ theorem touched_exact {m : Marks} {o : Object} {oi : Std.Usize} (good : Good m.s
       exact finish fun _ h => no (contains_held good hc h)
 
 omit [Calls σ] in
+/-- A member that counts as live has a live definition. -/
+theorem touched_live {m : Marks} {o : Object} {oi : Std.Usize} (good : Good m.symbols) (run : reach.touched m o oi = ok true) :
+    ∃ (si : Std.Usize) (s : Symbol), o.symbols.val[si.val]? = some s ∧ ¬Undefined s ∧ held m.symbols (oi, si) := by
+  unfold reach.touched at run
+  obtain ⟨it, h1, run⟩ := bound run
+  obtain ⟨it1, h2, run⟩ := bound run
+  cases ok_inj h1
+  cases ok_inj h2
+  unfold reach.touched_loop at run
+  refine PartialLoop.returns (fun it : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Symbol) =>
+      it.iter.slice.val = o.symbols.val ∧ it.count.val = it.iter.i)
+    (fun b => b = true → ∃ (si : Std.Usize) (s : Symbol), o.symbols.val[si.val]? = some s ∧ ¬Undefined s ∧ held m.symbols (oi, si)) ?_
+    ⟨by simp [alloc.vec.Vec.deref], rfl⟩ run rfl
+  rintro it x ⟨same, count⟩ step
+  unfold reach.touched_loop.body at step
+  obtain ⟨⟨o4, it1⟩, hn, step⟩ := bound step
+  rcases next_counted count hn with ⟨rfl, _⟩ | ⟨s1, rfl, at_, next, count1⟩
+  · cases ok_inj step
+    exact nofun
+  rw [same] at at_
+  simp only [uncurry] at step
+  have again : it1.iter.slice.val = o.symbols.val ∧ it1.count.val = it1.iter.i := ⟨by rw [next]; exact same, by rw [count1, next]⟩
+  obtain ⟨b, hu, step⟩ := bound step
+  split at step
+  next => cases ok_inj step; exact again
+  next own =>
+    obtain ⟨b1, hc, step⟩ := bound step
+    split at step
+    next yes =>
+      subst yes
+      cases ok_inj step
+      exact fun _ => ⟨it.count, s1, by rw [count]; exact at_, mt (undefined_ok hu).mpr own, contains_marked good hc⟩
+    next => cases ok_inj step; exact again
+
+omit [Calls σ] in
 /-- **Before the walk, each of the pending members waits, unless it has a live definition.** -/
 theorem members_exact {objects : Slice Object} {pending : Slice Std.Usize} {m : Marks} {a : reach.Members} (good : Good m.symbols)
     (run : reach.members m objects pending = ok a) : Waits objects.val m a.waiting ∧
-      (∀ i ∈ pending.val, a.waiting.val[i.val]? = some true ∨ i ∈ a.reached.val) ∧ ∀ i : Nat, a.promoted.val[i]? ≠ some true := by
+      (∀ i ∈ pending.val, a.waiting.val[i.val]? = some true ∨ i ∈ a.reached.val) ∧ (∀ i : Nat, a.promoted.val[i]? ≠ some true) ∧
+      ∀ i ∈ a.reached.val, Touched objects.val m i := by
   unfold reach.members at run
   obtain ⟨b, hb, run⟩ := bound run
   obtain ⟨n, hn, run⟩ := bound run
@@ -246,14 +445,15 @@ theorem members_exact {objects : Slice Object} {pending : Slice Std.Usize} {m : 
     simp_all
   cases ok_inj hi
   unfold reach.members_loop at hl
-  suffices Waits objects.val m w1 ∧ ∀ i ∈ pending.val, w1.val[i.val]? = some true ∨ i ∈ r1.val from ⟨this.1, this.2, clear hv⟩
+  suffices Waits objects.val m w1 ∧ (∀ i ∈ pending.val, w1.val[i.val]? = some true ∨ i ∈ r1.val) ∧ ∀ i ∈ r1.val, Touched objects.val m i from
+    ⟨this.1, this.2.1, clear hv, this.2.2⟩
   refine PartialLoop.returns (fun x : core.slice.iter.Iter Std.Usize × alloc.vec.Vec Bool × alloc.vec.Vec Std.Usize =>
       x.1.slice.val = pending.val ∧ Waits objects.val m x.2.1 ∧
-      ∀ j i, j < x.1.i → pending.val[j]? = some i → x.2.1.val[i.val]? = some true ∨ i ∈ x.2.2.val)
-    (fun y => Waits objects.val m y.1 ∧ ∀ i ∈ pending.val, y.1.val[i.val]? = some true ∨ i ∈ y.2.val) ?_
-    ⟨rfl, fun i e => (clear hw _ e).elim, fun _ _ lt => (Nat.not_lt_zero _ lt).elim⟩ hl
-  rintro ⟨it, w2, r2⟩ x ⟨same, waits, past⟩ step
-  dsimp only at same waits past step
+      (∀ j i, j < x.1.i → pending.val[j]? = some i → x.2.1.val[i.val]? = some true ∨ i ∈ x.2.2.val) ∧ ∀ i ∈ x.2.2.val, Touched objects.val m i)
+    (fun y => Waits objects.val m y.1 ∧ (∀ i ∈ pending.val, y.1.val[i.val]? = some true ∨ i ∈ y.2.val) ∧ ∀ i ∈ y.2.val, Touched objects.val m i) ?_
+    ⟨rfl, fun i e => (clear hw _ e).elim, fun _ _ lt => (Nat.not_lt_zero _ lt).elim, fun _ h => by simp at h⟩ hl
+  rintro ⟨it, w2, r2⟩ x ⟨same, waits, past, live⟩ step
+  dsimp only at same waits past live step
   unfold reach.members_loop.body at step
   obtain ⟨⟨o, it1⟩, hn, step⟩ := bound step
   obtain ⟨at_, next⟩ := next_slice hn
@@ -261,7 +461,7 @@ theorem members_exact {objects : Slice Object} {pending : Slice Std.Usize} {m : 
   cases o with
   | none =>
     cases ok_inj step
-    refine ⟨waits, fun i mem => ?_⟩
+    refine ⟨waits, fun i mem => ?_, live⟩
     obtain ⟨j, hj⟩ := List.getElem?_of_mem mem
     exact past j i (Nat.lt_of_lt_of_le (List.getElem?_eq_some_iff.mp hj).1 (List.getElem?_eq_none_iff.mp at_)) hj
   | some oi =>
@@ -271,15 +471,21 @@ theorem members_exact {objects : Slice Object} {pending : Slice Std.Usize} {m : 
     have ho := index_ok ho
     obtain ⟨b1, ht, step⟩ := bound step
     split at step
-    next =>
+    next yes =>
       obtain ⟨r3, hr, step⟩ := bound step
       have hr := push_ok hr
       cases ok_inj step
-      refine ⟨same, waits, fun j i lt hj => ?_⟩
+      refine ⟨same, waits, fun j i lt hj => ?_, fun i h => ?_⟩
       rcases Nat.lt_succ_iff_lt_or_eq.mp lt with lt | rfl
       · exact (past j i lt hj).imp id fun h => by rw [hr]; exact List.mem_append_left _ h
       · cases Option.some.inj (hj.symm.trans at_)
         exact .inr (by rw [hr]; simp)
+      · rw [hr, List.mem_append, List.mem_singleton] at h
+        rcases h with h | rfl
+        · exact live i h
+        · subst yes
+          obtain ⟨si, s, hs, own, h⟩ := touched_live good ht
+          exact ⟨(i, si), o1, s, rfl, h, ho, hs, own⟩
     next quiet =>
       have quiet : b1 = false := by simpa using quiet
       subst quiet
@@ -294,7 +500,7 @@ theorem members_exact {objects : Slice Object} {pending : Slice Std.Usize} {m : 
           simp [(List.getElem?_eq_some_iff.mp old).1]
         · rw [ite_eq_right fun h => e (UScalar.eq_of_val_eq h)]
           simp [Ne.symm e]
-      refine ⟨same, fun i w => ?_, fun j i lt hj => ?_⟩
+      refine ⟨same, fun i w => ?_, fun j i lt hj => ?_, live⟩
       · rcases (set i).mp w with rfl | w
         · rintro ⟨r, o, s, rfl, h, ho', hs', own⟩
           cases Option.some.inj (ho'.symm.trans ho)
@@ -309,16 +515,17 @@ variable {objects : Slice Object} {res : Ref → Ref} {find : Str → Option Ref
   {look : core.ops.function.Fn K Str (Option Ref)} {kept : K}
 
 /-- **The ordered walk,** from the marks and the queue that the roots leave. All that is queued is marked, with everything it leads to, and a
-pending archive member has its own roots marked too, unless none of its definitions is live. -/
+pending archive member has its own roots marked too, unless none of its definitions is live. No other file gets anything marked. -/
 theorem walk_exact {pending : Slice Std.Usize} (numbered : ∀ o ∈ objects.val, Numbered o)
     (resolves : ∀ r r', inst.call resolve r = ok r' → r' = res r) (finds : ∀ n r, look.call kept n = ok r → r = find n)
     {q q' : Queue} {m m' : Marks} {a b : reach.Members} (inv : Inv objects.val res q.val m) (before : reach.members m objects pending = ok a)
     (run : reach.reach inst look q m a objects resolve kept = ok (.Ok (), q', m', b)) :
     Inv objects.val res [] m' ∧ Le m m' ∧ (∀ r ∈ q.val, held m'.symbols (res r)) ∧ Promoted objects.val res find [] m' b.promoted ∧
-      ∀ i ∈ pending.val, b.promoted.val[i.val]? = some true ∨ ¬Touched objects.val m' i := by
-  obtain ⟨waits, all, none⟩ := members_exact inv.sound.symbols before
-  have w := reach_exact numbered resolves finds inv waits (fun i _ h => (none i.val h).elim) run
-  exact ⟨w.inv, w.le, w.queued, w.promoted, fun i mem => w.members i (all i mem)⟩
+      (∀ i ∈ pending.val, b.promoted.val[i.val]? = some true ∨ ¬Touched objects.val m' i) ∧
+      ∀ first, Home objects.val first m → Home objects.val first m' := by
+  obtain ⟨waits, all, none, live⟩ := members_exact inv.sound.symbols before
+  have w := reach_exact numbered resolves finds inv waits (fun i _ h => (none i.val h).elim) live run
+  exact ⟨w.inv, w.le, w.queued, w.promoted, fun i mem => w.members i (all i mem), w.home⟩
 
 #print axioms contains_held
 #print axioms walk_exact

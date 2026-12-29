@@ -1,7 +1,7 @@
-import WasmReachMembers
+import WasmReachBegin
 import WasmReachCases
 
-/-! The theorem about the ordered walk on the small link of `WasmReachCases`. All that it assumes holds there. That the functions return is
+/-! The theorems about the ordered walk on the small links of `WasmReachCases`. All that they assume holds there. That the functions return is
 observed: the checker runs them. -/
 open Aeneas Aeneas.Std Result bald_wasm_gc_walk
 namespace WasmReach.Example
@@ -33,7 +33,7 @@ theorem walked {q' : Queue} {m' : Marks} {a b : reach.Members} (before : reach.m
     intro o mem s _ _
     simp only [objects, slice, Slice.from_val, List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl <;> exact ⟨fun _ => Nat.zero_le _, fun _ => ⟨fun _ => Nat.zero_le _, fun _ => Nat.zero_le _⟩⟩
-  obtain ⟨closed, _, queued, rooted, members⟩ := walk_exact (find := fun _ => none) numbered
+  obtain ⟨closed, _, queued, rooted, members, _⟩ := walk_exact (find := fun _ => none) numbered
     (fun r r' h => (ok_inj h).symm) (fun _ r h => (ok_inj h).symm) inv before run
   have done : ∀ {r}, Covered target [] m' r → held m'.symbols (target r) := fun h => h.resolve_left (by simp)
   have entry : held m'.symbols (0#usize, 0#usize) := queued (0#usize, 0#usize) (by simp [queue, vec_val])
@@ -71,5 +71,44 @@ theorem walked {q' : Queue} {m' : Marks} {a b : reach.Members} (before : reach.m
   have root := (rooted 1#usize member promoted rfl).constructors (0#u32, 1#usize) (by simp [member, vec_val]) _ rfl
   exact done (root.1 fun dropped => dropped.1 rfl)
 
+/-- What `names` answers. -/
+private def follow (r : WasmReach.Ref) : WasmReach.Ref := if r = (0#usize, 3#usize) then (0#usize, 2#usize) else r
+
+private def follows : core.ops.function.Fn Unit WasmReach.Ref WasmReach.Ref :=
+  { FnMutInst := { FnOnceInst := { call_once := fun _ r => ok (follow r) }, call_mut := fun _ r => ok (follow r, ()) }, call := fun _ r => ok (follow r) }
+
+/-- **From the options on.** The function with the export flag is marked. The member stays out, since nothing leads to it. -/
+theorem begun {q1 q3 q5 : Queue} {m1 m2 : Marks} {a b : reach.Members} {out : alloc.vec.Vec (WasmReach.Ref × WasmReach.Ref)} {pending : alloc.vec.Vec Std.Usize}
+    (asks : roots.symbols WasmReachCases.names (.new _) () ⟨true, false, false⟩ (slice [eager, later]) (slice [true, true]) = ok (out, q1))
+    (keeps : roots.files kept every q1 none_ true (slice [eager, later]) (slice [true, true]) () () = ok (.Ok pending, q3, m1))
+    (before : reach.members m1 (slice [eager, later]) pending.slice = ok a)
+    (run : reach.reach follows kept q3 m1 a (slice [eager, later]) () () = ok (.Ok (), q5, m2, b)) :
+    held m2.symbols (0#usize, 0#usize) ∧ Rooted eager 0#usize (fun _ => none) (fun r => held m2.symbols (follow r)) m2.data := by
+  have empty : ∀ {rows : List WasmReach.Ref} {words : List Std.U64} {h h'}, (∀ w ∈ words, w = 0#u64) → ∀ q, ¬held (bits rows words h h') q := by
+    rintro rows words h h' zero q ⟨n, w, _, hw, on⟩
+    have : w = 0#u64 := zero w (by simpa [bits, vec_val] using List.mem_of_getElem? hw)
+    rw [this] at on
+    exact absurd (show (0#64).getLsbD (n%64) = true from on) (by simp)
+  have fresh : Fresh none_ := by
+    refine ⟨⟨?_, ?_, ?_⟩, empty (by simp), empty (by simp), empty (by simp),
+      fun r ⟨_, h, _⟩ => (List.not_mem_nil h).elim, fun r ⟨_, h, _⟩ => (List.not_mem_nil h).elim⟩ <;>
+    · refine ⟨?_, ?_⟩ <;> simp [vec_val, Rows.Good, Rows.Fits]
+  have numbered : ∀ o ∈ (slice [eager, later]).val, Numbered o := by
+    intro o mem s _ _
+    simp only [slice, Slice.from_val, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl <;> exact ⟨fun _ => Nat.zero_le _, fun _ => ⟨fun _ => Nat.zero_le _, fun _ => Nat.zero_le _⟩⟩
+  have answers : Answers WasmReachCases.names () follow (fun _ => none) := ⟨fun _ _ h => (ok_inj h).symm, fun _ _ h => (ok_inj h).symm⟩
+  obtain ⟨_, _, files, asked⟩ := begin_exact (find := fun _ => none) numbered answers (fun _ _ h => (ok_inj h).symm) (fun _ _ h => (ok_inj h).symm)
+    (fun _ _ h => (ok_inj h).symm) fresh asks (fun _ h => h) keeps (fun _ h => h) before run
+  have not : ¬Dropped eager { symbol with kind := 0#u8, flags := 32#u32 } := fun h => h.1 rfl
+  refine ⟨(asked (0#usize, 0#usize) eager { symbol with kind := 0#u8, flags := 32#u32 } rfl rfl rfl (by simp) (by simp [Undefined]) not (by simp)
+    (by simp [WasmReachCases.names]) (by simp [WasmReachCases.names]) (by simp [WasmReachCases.names]) (.inr (.inl ⟨by simp, .inr rfl⟩)) ?_).2, ?_⟩
+  · intro o t ho ht
+    cases ho
+    cases ht
+    simp [Undefined]
+  · exact ((files 0#usize eager rfl rfl).resolve_right fun h => by cases h.2.1).1
+
 #print axioms walked
+#print axioms begun
 end WasmReach.Example

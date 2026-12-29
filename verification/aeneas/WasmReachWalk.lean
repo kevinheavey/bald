@@ -40,25 +40,28 @@ theorem Seeded.inv {o : Object} {oi : Std.Usize} {q q' : List Ref} {m : Marks} {
 
 /-- What promoting the reached members leaves. -/
 structure Promotion (objs : List Object) (res : Ref → Ref) (find : Str → Option Ref) (q q' : List Ref) (m m' : Marks)
-    (v v' : alloc.vec.Vec Bool) : Prop where
+    (v v' : alloc.vec.Vec Bool) (list : List Std.Usize) : Prop where
   inv : Inv objs res q' m'
   le : Le m m'
   symbols : m'.symbols = m.symbols
   covers : ∀ r, Covered res q m r → Covered res q' m' r
   promoted : Promoted objs res find q' m' v'
   grows : ∀ i : Std.Usize, v.val[i.val]? = some true → v'.val[i.val]? = some true
+  /-- Only the promoted members have more marked. -/
+  home : ∀ i, Present m' i → Present m i ∨ v'.val[i.val]? = some true ∧ i ∈ list
 
 theorem promote_exact (numbered : ∀ o ∈ objects.val, Numbered o) (finds : ∀ n r, look.call kept n = ok r → r = find n) {q q' : Queue} {m m' : Marks} {v v' : alloc.vec.Vec Bool}
     {it : alloc.vec.Vec Std.Usize} (inv : Inv objects.val res q.val m) (promoted : Promoted objects.val res find q.val m v)
     (run : reach.reach_loop0_loop0 look it q m v objects kept = ok (q', m', v')) :
-    Promotion objects.val res find q.val q'.val m m' v v' ∧ ∀ i ∈ it.val, v'.val[i.val]? = some true := by
+    Promotion objects.val res find q.val q'.val m m' v v' it.val ∧ ∀ i ∈ it.val, v'.val[i.val]? = some true := by
   unfold reach.reach_loop0_loop0 at run
   refine PartialLoop.returns (fun x : alloc.vec.Vec Std.Usize × Queue × Marks × alloc.vec.Vec Bool =>
-      Promotion objects.val res find q.val x.2.1.val m x.2.2.1 v x.2.2.2 ∧ ∀ i ∈ it.val, x.2.2.2.val[i.val]? = some true ∨ i ∈ x.1.val)
-    (fun y => Promotion objects.val res find q.val y.1.val m y.2.1 v y.2.2 ∧ ∀ i ∈ it.val, y.2.2.val[i.val]? = some true) ?_
-    ⟨⟨inv, .refl _, rfl, fun _ h => h, promoted, fun _ h => h⟩, fun _ h => .inr h⟩ run
-  rintro ⟨it1, q1, m1, v1⟩ x ⟨here, left⟩ step
-  dsimp only at here left step
+      Promotion objects.val res find q.val x.2.1.val m x.2.2.1 v x.2.2.2 it.val ∧ (∀ i ∈ it.val, x.2.2.2.val[i.val]? = some true ∨ i ∈ x.1.val) ∧
+        ∀ i ∈ x.1.val, i ∈ it.val)
+    (fun y => Promotion objects.val res find q.val y.1.val m y.2.1 v y.2.2 it.val ∧ ∀ i ∈ it.val, y.2.2.val[i.val]? = some true) ?_
+    ⟨⟨inv, .refl _, rfl, fun _ h => h, promoted, fun _ h => h, fun _ h => .inl h⟩, fun _ h => .inr h, fun _ h => h⟩ run
+  rintro ⟨it1, q1, m1, v1⟩ x ⟨here, left, listed⟩ step
+  dsimp only at here left listed step
   unfold reach.reach_loop0_loop0.body at step
   obtain ⟨⟨o, it2⟩, hn, step⟩ := bound step
   unfold alloc.vec.into_iter.IteratorIntoIter.next at hn
@@ -85,12 +88,21 @@ theorem promote_exact (numbered : ∀ o ∈ objects.val, Numbered o) (finds : �
         simp [(List.getElem?_eq_some_iff.mp old).1]
       · rw [ite_eq_right fun h => e (UScalar.eq_of_val_eq h)]
         simp [Ne.symm e]
-    refine ⟨⟨inv2, here.le.trans le, here.symbols, fun r c => up r (here.covers r c), fun i o hw ho' => ?_, fun i h => (set i).mpr (.inr (here.grows i h))⟩,
-      fun i mem => ?_⟩
+    refine ⟨⟨inv2, here.le.trans le, here.symbols, fun r c => up r (here.covers r c), fun i o hw ho' => ?_, fun i h => (set i).mpr (.inr (here.grows i h)), fun i h => ?_⟩,
+      fun i mem => ?_, fun i mem => listed i (by rw [more]; exact List.mem_cons_of_mem _ (by simpa using mem))⟩
     · rcases (set i).mp hw with rfl | hw
       · cases Option.some.inj (ho'.symm.trans ho)
         exact rooted.mono (fun r mem => .inl mem) fun _ h => h
       · exact (here.promoted i o hw ho').mono up le.data
+    · have old : Present m1 i → Present m i ∨ (back true).val[i.val]? = some true ∧ i ∈ it.val := fun h =>
+        (here.home i h).imp id fun h => ⟨(set i).mpr (.inr h.1), h.2⟩
+      obtain ⟨r, rfl, h⟩ := h
+      rcases h with h | h | h
+      · exact old ⟨r, rfl, .inl h⟩
+      · rcases seeded.new r h with h | ⟨e, _⟩
+        · exact old ⟨r, rfl, .inr (.inl h)⟩
+        · exact .inr ⟨(set _).mpr (.inl e), e ▸ listed oi (by rw [more]; simp)⟩
+      · exact old ⟨r, rfl, .inr (.inr h)⟩
     · rcases left i mem with h | h
       · exact .inl ((set i).mpr (.inr h))
       · rw [more, List.mem_cons] at h
@@ -109,23 +121,26 @@ structure Walked (objs : List Object) (res : Ref → Ref) (find : Str → Option
   members : ∀ i : Std.Usize, a.waiting.val[i.val]? = some true ∨ i ∈ a.reached.val → b.promoted.val[i.val]? = some true ∨ ¬Touched objs m' i
   promoted : Promoted objs res find [] m' b.promoted
   kept : ∀ i : Std.Usize, a.promoted.val[i.val]? = some true → b.promoted.val[i.val]? = some true
+  /-- Files with something marked have a live definition, except those that had it before. -/
+  home : ∀ first, Home objs first m → Home objs first m'
 
 theorem reach_exact (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : ∀ r r', inst.call resolve r = ok r' → r' = res r)
     (finds : ∀ n r, look.call kept n = ok r → r = find n) {q q' : Queue} {m m' : Marks} {a b : reach.Members}
     (inv : Inv objects.val res q.val m) (waits : Waits objects.val m a.waiting) (promoted : Promoted objects.val res find q.val m a.promoted)
-    (run : reach.reach inst look q m a objects resolve kept = ok (.Ok (), q', m', b)) : Walked objects.val res find q.val m m' a b := by
+    (early : ∀ i ∈ a.reached.val, Touched objects.val m i) (run : reach.reach inst look q m a objects resolve kept = ok (.Ok (), q', m', b)) : Walked objects.val res find q.val m m' a b := by
   unfold reach.reach reach.reach_loop0 at run
   let K (q1 : List Ref) (m1 : Marks) (a1 : reach.Members) : Prop :=
     Inv objects.val res q1 m1 ∧ Le m m1 ∧ (∀ r, Covered res q.val m r → Covered res q1 m1 r) ∧ Waits objects.val m1 a1.waiting ∧
     Promoted objects.val res find q1 m1 a1.promoted ∧
     (∀ i : Std.Usize, a.waiting.val[i.val]? = some true ∨ i ∈ a.reached.val →
       a1.waiting.val[i.val]? = some true ∨ i ∈ a1.reached.val ∨ a1.promoted.val[i.val]? = some true) ∧
-    ∀ i : Std.Usize, a.promoted.val[i.val]? = some true → a1.promoted.val[i.val]? = some true
+    (∀ i : Std.Usize, a.promoted.val[i.val]? = some true → a1.promoted.val[i.val]? = some true) ∧
+    (∀ first, Home objects.val first m → Home objects.val first m1) ∧ ∀ i ∈ a1.reached.val, Touched objects.val m1 i
   refine PartialLoop.returns (fun x : Queue × Marks × reach.Members => K x.1.val x.2.1 x.2.2)
     (fun y => y.1 = .Ok () → Walked objects.val res find q.val m y.2.2.1 a y.2.2.2) ?_
-    ⟨inv, .refl _, fun _ h => h, waits, promoted, fun i h => h.imp id .inl, fun _ h => h⟩ run rfl
-  rintro ⟨q1, m1, a1⟩ x ⟨inv, le, covers, waits, promoted, status, keep⟩ step
-  dsimp only at inv le covers waits promoted status keep step
+    ⟨inv, .refl _, fun _ h => h, waits, promoted, fun i h => h.imp id .inl, fun _ h => h, fun _ h => h, early⟩ run rfl
+  rintro ⟨q1, m1, a1⟩ x ⟨inv, le, covers, waits, promoted, status, keep, home, early⟩ step
+  dsimp only at inv le covers waits promoted status keep home early step
   unfold reach.reach_loop0.body at step
   obtain ⟨⟨r, q2, m2, a2⟩, hd, step⟩ := bound step
   obtain ⟨cf, hcf, step⟩ := bound step
@@ -161,7 +176,7 @@ theorem reach_exact (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
     intro _
     have inv2 := round.inv
     rw [empty] at inv2 promoted2
-    refine ⟨inv2, le.trans round.le, fun r mem => ?_, fun i h => ?_, promoted2, keep2⟩
+    refine ⟨inv2, le.trans round.le, fun r mem => ?_, fun i h => ?_, promoted2, keep2, fun first h => round.home first (home first h)⟩
     · have := round.covers r (covers r (.inl mem))
       rw [empty] at this
       exact this.resolve_left (by simp)
@@ -184,11 +199,16 @@ theorem reach_exact (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
       unfold core.mem.take at ht
       obtain ⟨d, _, ht⟩ := bound ht
       cases ok_inj ht; rfl
+    have emptied : v2.val = [] := by
+      unfold core.mem.take at ht
+      obtain ⟨d, hd, ht⟩ := bound ht
+      cases ok_inj ht
+      cases ok_inj hd; rfl
     cases ok_inj hi
     obtain ⟨p, all⟩ := promote_exact numbered finds round.inv promoted2 hp
     have same : ∀ i, i ∈ a2.reached.val ↔ i ∈ v1.val := fun i => by rw [taken]; exact perm.mem_iff.symm
     refine ⟨p.inv, (le.trans round.le).trans p.le, fun r c => p.covers r (round.covers r (covers r c)), fun i w => ?_, p.promoted, fun i h => ?_,
-      fun i h => p.grows i (keep2 i h)⟩
+      fun i h => p.grows i (keep2 i h), fun first h i there => ?_, fun i h => by rw [emptied] at h; cases h⟩
     · rintro ⟨r, o, s, e, h, ho, hs, own⟩
       rw [p.symbols] at h
       exact round.waits i w ⟨r, o, s, e, h, ho, hs, own⟩
@@ -196,6 +216,13 @@ theorem reach_exact (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
       · exact .inl h
       · exact .inr (.inr (all i ((same i).mp h)))
       · exact .inr (.inr (p.grows i h))
+    · have live : ∀ {i}, Touched objects.val m2 i → Touched objects.val m3 i := fun h => h.mono p.le.symbols
+      rcases p.home i there with there | ⟨_, mem⟩
+      · exact (round.home first (home first h) i there).imp id live
+      · refine .inr (live ?_)
+        rcases round.live i ((same i).mpr mem) with mem | h
+        · exact (early i mem).mono round.le.symbols
+        · exact h
 
 #print axioms reach_exact
 end WasmReach

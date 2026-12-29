@@ -28480,6 +28480,7 @@ dependencies = [
  "bald-wasm-instructions",
  "bald-wasm-linker-code",
  "bald-wasm-object",
+ "bald-wasm-options",
  "bald-wasm-reachability",
  "bald-wasm-resolution",
  "bald-wasm-select",
