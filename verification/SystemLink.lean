@@ -38,7 +38,7 @@ def roots (o : Options) : List String :=
 /-- What the options ask of the choice of files. -/
 def request (o : Options) : Request := {
   machine := o.machine, roots := roots o ++ o.pulled, early := if o.lazy then o.undefined else [], source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple, lld := o.lazy
-  form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static}, gc := o.gc}
+  form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static, rel := o.machine matches .i386 | .arm}, gc := o.gc}
 
 /-- Choose the files and definitions of the link, and the PROVIDE
 assignments of a script that it uses. -/
@@ -181,7 +181,8 @@ def Resolved.release (r : Resolved) (stays : Nat → Bool) (gone : String → Bo
       | .layout moves => {g with owner := if gone g.name then .undefined else .layout moves}
       | _ => g}
 
-/-- The limits of sections that all went away. LLD doesn't define them, unless a relocation still needs them. -/
+/-- The limits of sections that all went away. LLD doesn't define them. A relocation can still use them if the sections describe others
+(SHF_LINK_ORDER), since their limits do not keep them. The link then fails, or the name is optional. -/
 def Fate.vacant (x : Fate) (atoms : List Atom) : List String :=
   if x.table.isSome then [] else
     let limits := x.link.source.globals.toList.filterMap fun g => (Live.Graph.bounds g.name).bind fun s => match g.owner with
@@ -189,9 +190,7 @@ def Fate.vacant (x : Fate) (atoms : List Atom) : List String :=
       | _ => none
     if limits.isEmpty then [] else
       let kept := HashSet.ofList (atoms.map (·.data.name))
-      let used := HashSet.ofList (atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).map fun s =>
-        x.link.name (x.link.key a.file s))
-      (limits.filter fun (name,s) => !kept.contains s && !used.contains name).map (·.1)
+      (limits.filter fun (_,s) => !kept.contains s).map (·.1)
 
 /-- With section collection, LLD keeps an --as-needed library only if a section that stays needs it, and defines the limits only
 of a section that stays. -/
@@ -227,10 +226,22 @@ def Resolved.deserted (r : Resolved) (ignored : List String) : Option Global :=
   r.globals.toList.find? fun g => g.wanted && g.owner == .undefined && (Live.Graph.bounds g.name).isSome && !ignored.contains g.name &&
     !(r.libraries.toList ++ r.outside).any fun l => l.symbols.any fun s => s.defined && s.name == g.name
 
+/-- Code that stays uses the limit of a section that went away, and the loader can still give the name a value. LLD then asks for it without the
+visibility that its own limits have. We do not. If only a library or removed code uses the name, LLD writes nothing for it. -/
+def Fate.forsaken (x : Fate) (atoms : List Atom) : Option Global :=
+  if x.options.kind != .shared && x.link.source.libraries.isEmpty then none else
+    let gone := x.link.source.globals.toList.filter fun g => g.owner == .undefined && g.visibility == 3 && (Live.Graph.bounds g.name).isSome
+    if gone.isEmpty then none else
+      let used := HashSet.ofList <| atoms.flatMap fun a => a.data.relocs.toList.flatMap fun r => (r.symbol :: r.less.toList).map fun s =>
+        x.link.name (x.link.key a.file s)
+      gone.find? (used.contains ·.name)
+
 /-- What GNU ld refuses once files and sections are chosen. The loader only runs the .preinit_array of the program, and
 the libraries of a program have to find all names that they need. LLD allows both. -/
 def early (fate : Fate) (atoms : List Atom) : Result Unit := do
   let _ ← ({options := fate.options, link := fate.link, atoms := atoms.toArray} : Plan).traces
+  if fate.options.lazy then
+    if let some g := fate.forsaken atoms then throw s!"{g.name}: limit of a section that nothing uses"
   if fate.options.lazy && !fate.options.loose.getD (fate.options.kind == .shared) then
     if let some g := fate.link.source.deserted fate.options.ignored then throw s!"undefined reference to `{g.name}' in a library"
   if fate.options.kind != .shared && !fate.options.lazy then

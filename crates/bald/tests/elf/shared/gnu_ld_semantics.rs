@@ -1013,3 +1013,38 @@ fn a_library_that_a_kept_one_needs_leaves_shared_references_to_archives() {
         assert_eq!(defined.contains(" member"), archive, "{others:?}: {defined}");
     }
 }
+
+/// An excluded section has no output, so an optional `__start_` is null.
+/// It once became the load address in a PIE and a library.
+#[test]
+fn bounds_of_an_excluded_section_stay_undefined() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    for (flags, defined) in [("ae", false), ("a", true)] {
+        let t = TestDir::new();
+        t.write(
+            "main.s",
+            format!(
+                ".globl main\n.type main,@function\nmain: mov field(%rip), %rax\ntest %rax, %rax\n\
+                 setne %al\nmovzbl %al, %eax\nret\n\
+                 .data\n.weak __start_kept\nfield: .quad __start_kept\n\
+                 .section kept,\"{flags}\"\n.quad 5\n.section .note.GNU-stack,\"\",@progbits\n"
+            ),
+        );
+        command_in("gcc", t.dir.path()).args(["-c", "main.s"]).checked_as("assemble");
+        for lld in [false, true] {
+            personality_driver(&t, "gcc", lld)
+                .current_dir(t.dir.path())
+                .args(["-pie", "main.o", "-o", "program"])
+                .checked_as("link a PIE");
+            let status = Command::new(t.path("program")).status().unwrap();
+            assert_eq!(status.code(), Some(i32::from(defined)), "{flags} {lld}");
+            personality_driver(&t, "gcc", lld)
+                .current_dir(t.dir.path())
+                .args(["-shared", "main.o", "-o", "library.so"])
+                .checked_as("link a library");
+            let relocations = readelf_stdout(&["-rW"], &t.path("library.so"));
+            let field = relocations.lines().filter(|line| line.contains("R_X86_64_64")).count();
+            assert_eq!(field, usize::from(!defined), "{flags} {lld}: {relocations}");
+        }
+    }
+}

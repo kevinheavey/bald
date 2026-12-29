@@ -107,6 +107,39 @@ def firm (inputs : List Input) (lib : SharedFile) : Bool :=
     | .shared l asNeeded => l.soname == lib.soname && !asNeeded
     | _ => false
 
+/-- What we do not link in LLD's mode, since GNU ld and our search treat it differently. No compiler makes such a file:
+- A definition in a section that never enters the output (SHF_EXCLUDE). In LLD it counts, and a use of the name is an error.
+- A weak definition of a name and a unique one (STB_GNU_UNIQUE). In LLD the first one counts, whichever it is. Copies in one section group do not meet.
+- `__start_x` of a section that is not loaded. In LLD it has the value zero, or that of the first byte of the file. -/
+def strange (r : Resolved) : Option String :=
+  let all := r.files.toList.zipIdx.flatMap fun (f,n) => (f.symbols.toList.filter fun s => s.binding != 0 && s.location != .undefined).map (f,r.dropped[n]!,·)
+  let excluded := all.find? fun (f,lost,s) => match s.location with
+    | .inside n => !lost.contains n && f.loses lost s
+    | _ => false
+  let unique := all.filter fun (f,lost,s) => s.binding == 10 && !f.loses lost s
+  let twice := if unique.isEmpty then none else
+    let weak := HashSet.ofList <| all.flatMap fun (f,lost,s) => if s.binding == 2 && !f.loses lost s then definedNames s.name else []
+    unique.find? fun (_,_,s) => (definedNames s.name).any weak.contains
+  let limits := r.globals.toList.filterMap fun g => ((g.name.dropPrefix? "__start_").or (g.name.dropPrefix? "__stop_")).map fun s => (g.name,s.toString)
+  let sections := if limits.isEmpty then [] else r.files.toList.flatMap fun f => f.sections.toList.filter fun d => identifier d.name
+  let idle := limits.find? fun (_,s) => !sections.any (fun d => d.name == s && d.alloc) && sections.any fun d => d.name == s && d.flags &&& 0x80000000 == 0
+  if let some (name,_) := idle then some s!"{name}: limit of a section that is not loaded" else
+  match excluded,twice with
+  | some (f,_,s),_ => some s!"{f.path}: definition of `{s.name}' in an excluded section"
+  | _,some (f,_,s) => some s!"{f.path}: unique and weak definitions of `{s.name}'"
+  | _,_ => none
+
+/-- The last step of the search. -/
+def close (q : Request) (r : Resolved) : Result (Resolved × Option Scripted.Source) :=
+  match strange r with
+  | some e => .error e
+  | none => .ok (q.finish r)
+
+theorem close_ok {q : Request} {r : Resolved} {out : Resolved × Option Scripted.Source} (ok : close q r = .ok out) : out = q.finish r := by
+  unfold close at ok
+  split at ok <;> cases ok
+  rfl
+
 def run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripted.Source) := do
   let inputs := inputs.flatMap flatten
   let all := inputs.map fun
@@ -117,8 +150,8 @@ def run (q : Request) (inputs : List Input) : Result (Resolved × Option Scripte
     | .shared lib _ => needed first lib || firm inputs lib
     | _ => true
   -- Weak references to an unneeded library find nothing.
-  if kept.length == all.length then return q.finish first
-  return q.finish (q.collect (← pass q kept))
+  if kept.length == all.length then return ← close q first
+  close q (q.collect (← pass q kept))
 
 /-! ## --wrap
 

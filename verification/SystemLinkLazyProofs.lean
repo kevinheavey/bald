@@ -554,11 +554,11 @@ theorem run_chooses {inputs : List Input} {out : Resolved × Option Scripted.Sou
   dsimp only at ok
   obtain ⟨a,one,ok⟩ := bind_ok.mp ok
   split at ok
-  · cases ok
+  · cases close_ok (by simpa using ok)
     obtain ⟨es,_,h,_,_⟩ := pass_chooses one
     exact ⟨_,a,es,List.Sublist.refl _,h,rfl⟩
   · obtain ⟨b,two,ok⟩ := bind_ok.mp ok
-    cases ok
+    cases close_ok ok
     obtain ⟨es,_,h,_,_⟩ := pass_chooses two
     exact ⟨_,b,es,List.filter_sublist,h,rfl⟩
 

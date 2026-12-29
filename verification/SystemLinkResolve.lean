@@ -120,16 +120,21 @@ structure OutputForm where
   pic : Bool := false
   static : Bool := false
   lld : Bool := false
+  /-- The machine keeps the addends of relocations in the fields. LLD gives the table of a static program the name that fits. -/
+  rel : Bool := false
 
 /-- The names that the layout gives, with the visibility that they have at least. Other modules see those with zero, as with
 GNU ld and LLD. Shared libraries can export their own `_end`, which must not be used. A shared object of GNU ld finds the names of
 the startup tables elsewhere, if at all. -/
 def OutputForm.names (f : OutputForm) : List (String × Nat) :=
-  ([moduleBase,"_GLOBAL_OFFSET_TABLE_","_DYNAMIC","__ehdr_start","__GNU_EH_FRAME_HDR"].map (·,2)) ++
+  -- LLD has a header for the search table of `.eh_frame`, but no name for it.
+  ((if f.lld then [moduleBase,"_GLOBAL_OFFSET_TABLE_","_DYNAMIC","__ehdr_start"] else
+    [moduleBase,"_GLOBAL_OFFSET_TABLE_","_DYNAMIC","__ehdr_start","__GNU_EH_FRAME_HDR"]).map (·,2)) ++
   (["_etext","etext","_edata","edata","__bss_start","_end","end"].map (·,0)) ++
   (if f.lld || !f.shared then ["__preinit_array_start","__preinit_array_end","__init_array_start","__init_array_end",
     "__fini_array_start","__fini_array_end"].map (·,2) else []) ++
-  (if f.static || !f.pic then ["__rela_iplt_start","__rela_iplt_end","__rel_iplt_start","__rel_iplt_end"].map (·,2) else []) ++
+  (if f.static || !f.pic then (if !f.lld then ["__rela_iplt_start","__rela_iplt_end","__rel_iplt_start","__rel_iplt_end"]
+    else if f.rel then ["__rel_iplt_start","__rel_iplt_end"] else ["__rela_iplt_start","__rela_iplt_end"]).map (·,2) else []) ++
   if f.lld then [("__executable_start",2),("__dso_handle",2)] else
     ("__etext",0)::if f.shared then [] else [("__executable_start",0),("__tdata_start",2)]
 

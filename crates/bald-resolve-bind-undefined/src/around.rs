@@ -103,12 +103,14 @@ impl<'link> Surroundings<'link> for Around<'_, 'link> {
             return true;
         }
         sections
-            .get_or_insert_with(|| section_names::present_in(par, inputs.files, marker_names, inputs.script_layout))
+            .get_or_insert_with(|| {
+                section_names::present_in(par, inputs.files, marker_names, inputs.script_layout, inputs.relocatable)
+            })
             .contains(name)
     }
 
     fn has_input_section(&mut self, name: &'link [u8]) -> bool {
-        section_names::present(self.par, self.inputs.files, &[name]).contains(name)
+        section_names::present(self.par, self.inputs.files, &[name], self.inputs.relocatable).contains(name)
     }
 
     fn has_output_section(&mut self, name: &'link [u8]) -> bool {

@@ -274,6 +274,7 @@ check_dynamic_programs() {
     python3 verification/excused_links.py "$out/ExcusedMain" "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/contents_stage.py "$out/ContentsStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     cargo build --locked -p bald-args --example show_options && python3 verification/argument_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_options" "$out/ArgumentStageMain" && python3 verification/system_link_modes.py "$out" "$linker" "${CARGO_TARGET_DIR:-target}/debug/examples/show_options"
+    python3 verification/link_mode_differences.py "$out/LinkReferenceLinker" "$linker" "$(command -v ld.lld)"
     python3 verification/selection_stage.py "$out/SelectionStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     python3 verification/unwind_stage.py "$out/UnwindStageMain" --bald "$linker" --only sort-pie start-static start-pie start-shared aimed cxx-pie --random 60 --seed 2000000
     python3 verification/library_assertions.py "$out/LinkReferenceCompare" "$out/SystemLinkMeaningMain" "$linker"
