@@ -12,8 +12,8 @@ set_option maxHeartbeats 4000000
 
 open Flow Op
 
-def dropSite : Bool := decide (fn_full[153]? = some (some
-  ⟨[.drop "conditional_drop[core::option::Option::{impl core::marker::Destruct for core::option::Option<T>}::drop_glue<'1653, bald_output_prepopulate::LayoutPrepopulate>] _58 -> bb168 (unwind: bb178)"], .jump 168⟩))
+def dropSite : Bool := decide (fn_full[150]? = some (some
+  ⟨[.drop "conditional_drop[core::option::Option::{impl core::marker::Destruct for core::option::Option<T>}::drop_glue<'1606, bald_output_prepopulate::LayoutPrepopulate>] _58 -> bb165 (unwind: bb175)"], .jump 165⟩))
 
 theorem dropChecked : dropSite = true := by decide +kernel
 

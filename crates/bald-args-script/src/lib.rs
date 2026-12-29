@@ -1,17 +1,8 @@
 mod configured;
-use configured::Configured;
-pub struct LinkConfiguration<'view, 'arg> {
-    pub common: &'view bald_args_common::CommonArgs<'arg>,
-    pub elf: &'view mut bald_args_elf::ElfArgs,
-}
-impl<'arg> LinkConfiguration<'_, 'arg> {
-    pub fn view(&self) -> bald_args_elf::LinkArgs<'_, 'arg> {
-        bald_args_elf::LinkArgs { common: self.common, elf: self.elf }
-    }
-}
 use anyhow::Result;
-use bald_args_common::{Input, InputKind};
+use bald_args_common::{CommonArgs, Input, InputKind};
 use bald_args_defsym_order::append_assignments;
+use bald_args_elf::{ElfArgs, LinkArgs};
 use bald_args_implicit_directives::Replay;
 use bald_args_values::fnv1a;
 use bald_error::ResultExt as _;
@@ -19,7 +10,27 @@ use bald_error::implementation::{boundary_context_message, io_context_message, m
 use bald_error_core::ErrorKind;
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_sections::{Command, Sections};
+use configured::Configured;
 use std::path::{Path, PathBuf};
+
+/// The replacement arguments owned by a link that replays input script directives.
+pub type ScriptedArgs<'view, 'arg> = (std::borrow::Cow<'view, CommonArgs<'arg>>, ElfArgs);
+
+pub struct LinkConfiguration<'view, 'arg> {
+    pub common: &'view CommonArgs<'arg>,
+    pub elf: &'view mut ElfArgs,
+}
+impl<'arg> LinkConfiguration<'_, 'arg> {
+    pub fn view(&self) -> LinkArgs<'_, 'arg> {
+        LinkArgs { common: self.common, elf: self.elf }
+    }
+
+    /// Bindings alone update the configuration in place. Directives can replace it.
+    pub fn scripted_view<'a>(&'a self, scripted: Option<&'a ScriptedArgs<'_, 'arg>>) -> LinkArgs<'a, 'arg> {
+        scripted.map_or_else(|| self.view(), |(common, elf)| LinkArgs { common, elf })
+    }
+}
+
 fn chroot<'p, P: AsRef<Path> + ?Sized>(root: Option<&Path>, path: &'p P) -> std::borrow::Cow<'p, Path> {
     bald_chroot::resolve(root, path.as_ref())
 }
@@ -542,19 +553,19 @@ pub fn add_defsym_assignments(
 /// Apply input scripts' ENTRY, EXTERN and assignment directives to link options.
 /// A plain GROUP script, such as libc.so, costs no copy.
 pub fn implicit_script_args<'view, 'arg>(
-    args: &bald_args_elf::LinkArgs<'view, 'arg>,
+    args: &LinkArgs<'view, 'arg>,
     scripts: &mut Vec<bald_input_script::ImplicitScript>,
-) -> Result<Option<(std::borrow::Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs)>> {
+) -> Result<Option<ScriptedArgs<'view, 'arg>>> {
     let replay = implicit_replay(args.common, args.elf, scripts)?;
     implicit_script_args_for(args.common, args.elf, scripts, replay)
 }
 /// Bind invocation-owned layouts without copying immutable argument groups.
 /// Other directives retain the complete owned replay and its validation.
 pub fn implicit_script_args_mut<'view, 'arg>(
-    common: &'view bald_args_common::CommonArgs<'arg>,
-    elf: &mut bald_args_elf::ElfArgs,
+    common: &'view CommonArgs<'arg>,
+    elf: &mut ElfArgs,
     scripts: &mut Vec<bald_input_script::ImplicitScript>,
-) -> Result<Option<(std::borrow::Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs)>> {
+) -> Result<Option<ScriptedArgs<'view, 'arg>>> {
     let replay = implicit_replay(common, elf, scripts)?;
     if matches!(replay, Replay::Bindings) {
         bind_implicit_inputs(elf, scripts);
@@ -562,7 +573,7 @@ pub fn implicit_script_args_mut<'view, 'arg>(
     }
     implicit_script_args_for(common, elf, scripts, replay)
 }
-fn bind_implicit_inputs(elf: &mut bald_args_elf::ElfArgs, scripts: &mut Vec<bald_input_script::ImplicitScript>) {
+fn bind_implicit_inputs(elf: &mut ElfArgs, scripts: &mut Vec<bald_input_script::ImplicitScript>) {
     if let Some(bindings) = std::mem::take(scripts).into_iter().filter_map(|script| script.bindings).last()
         && let Some(sections) = &mut elf.script.script_sections
     {
@@ -570,8 +581,8 @@ fn bind_implicit_inputs(elf: &mut bald_args_elf::ElfArgs, scripts: &mut Vec<bald
     }
 }
 fn implicit_replay(
-    common: &bald_args_common::CommonArgs<'_>,
-    elf: &bald_args_elf::ElfArgs,
+    common: &CommonArgs<'_>,
+    elf: &ElfArgs,
     scripts: &mut Vec<bald_input_script::ImplicitScript>,
 ) -> Result<Replay> {
     scripts.retain(bald_input_script::ImplicitScript::has_directives);
@@ -590,11 +601,11 @@ fn implicit_replay(
     bald_args_implicit_directives::replay(common, elf, scripts)
 }
 fn implicit_script_args_for<'view, 'arg>(
-    common: &'view bald_args_common::CommonArgs<'arg>,
-    elf: &bald_args_elf::ElfArgs,
+    common: &'view CommonArgs<'arg>,
+    elf: &ElfArgs,
     scripts: &mut Vec<bald_input_script::ImplicitScript>,
     replay: Replay,
-) -> Result<Option<(std::borrow::Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs)>> {
+) -> Result<Option<ScriptedArgs<'view, 'arg>>> {
     match replay {
         Replay::None => {
             scripts.clear();
@@ -619,8 +630,8 @@ fn implicit_script_args_for<'view, 'arg>(
 /// A `-r` link takes constants only, as numeric `--defsym`s.
 #[expect(clippy::wildcard_enum_match_arm)]
 pub fn apply_implicit_scripts(
-    common: &mut bald_args_common::CommonArgs<'_>,
-    elf: &mut bald_args_elf::ElfArgs,
+    common: &mut CommonArgs<'_>,
+    elf: &mut ElfArgs,
     mut scripts: Vec<bald_input_script::ImplicitScript>,
 ) -> Result<()> {
     scripts.sort_by_key(|script| script.position);
@@ -733,7 +744,7 @@ pub fn apply_implicit_scripts(
 }
 /// GNU appends positional SECTIONS after its default script, retaining the tail cursor.
 /// LLD applies the positional layout as `-T`.
-fn replace_layout(elf: &mut bald_args_elf::ElfArgs, common: &bald_args_common::CommonArgs<'_>, mut layout: Sections) {
+fn replace_layout(elf: &mut ElfArgs, common: &CommonArgs<'_>, mut layout: Sections) {
     let previous = elf.script.script_sections.take();
     let explicit = previous.is_some() && !elf.script.defsyms_only;
     if let Some(previous) = previous {

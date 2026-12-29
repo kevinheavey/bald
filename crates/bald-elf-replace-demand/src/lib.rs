@@ -121,12 +121,14 @@ fn lost(old: &bald_elf_replace_state::Object, data: &[u8], keys: &NameHashKeys, 
 }
 
 /// Strong requests, in symbol order: weak references cannot extract a member.
+#[inline]
 pub fn strong_requests(object: &bald_elf_replace_state::Object) -> impl Iterator<Item = &[u8]> {
     let weak: FxHashSet<&[u8]> = object.weak_undefined.iter().map(Vec::as_slice).collect();
     object.undefined.iter().map(Vec::as_slice).filter(move |name| !weak.contains(name))
 }
 
 /// Strong undefined names in the current symbol table, retaining order and duplicates.
+#[inline]
 pub fn requests<'a>(object: &'a Object<'_>) -> impl Iterator<Item = &'a [u8]> {
     object
         .symbols

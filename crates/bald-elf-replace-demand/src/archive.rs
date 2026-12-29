@@ -632,6 +632,8 @@ fn first_unselected(
     Ok(false)
 }
 
+/// A cached reference that can pull in an archive member or keep a shared library.
+#[inline]
 pub fn strong_reference(meta: &bald_input_types::GsymMeta) -> bool {
     use bald_input_types::GsymMeta;
     meta.flags

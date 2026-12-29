@@ -10,6 +10,7 @@
 //! certainly what they were.
 mod ahead;
 use bald_elf_replace::Changed;
+use bald_elf_replace_demand::{archive::strong_reference, requests, strong_requests};
 use bald_elf_replace_elf::{Elf, string, u16_at};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
@@ -19,13 +20,6 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A name as the cache keeps it: its length and its keyed hash.
 type Key = (u32, u64);
-
-/// As `bald_elf_replace_demand` tells a strong reference in a record.
-fn strong(meta: &bald_input_types::GsymMeta) -> bool {
-    use bald_input_types::GsymMeta;
-    let other = GsymMeta::GROUPED_DEFINITION | GsymMeta::REPLACE_FULL_LINK | GsymMeta::PLUGIN_IR_DEFINITION;
-    meta.flags & (other | 1 << 19 | 1 << 20) == 0
-}
 
 /// Fail unless the strong references the changed objects had and have no
 /// longer, or have now and had not, leave each shared library needed or
@@ -65,11 +59,11 @@ pub fn unchanged(
     let gnu = !shelf.context.lld();
     let (mut left, mut joined): (FxHashSet<Key>, FxHashSet<Key>) = Default::default();
     for c in &whole {
-        let asks: FxHashSet<Key> = ahead::asks(&c.object).map(key).collect();
+        let asks: FxHashSet<Key> = requests(&c.object).map(key).collect();
         let placed = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
         let asked: FxHashSet<Key> = match (placed, entries.get(&c.key)) {
-            (Some(object), _) => ahead::asked(object).map(key).collect(),
-            (None, Some(entry)) => entry.meta().iter().filter(|m| strong(m)).map(|m| (m.len, m.c)).collect(),
+            (Some(object), _) => strong_requests(object).map(key).collect(),
+            (None, Some(entry)) => entry.meta().iter().filter(|m| strong_reference(m)).map(|m| (m.len, m.c)).collect(),
             (None, None) => FxHashSet::default(),
         };
         if gnu && whole.len() > 1 {

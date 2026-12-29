@@ -10,12 +10,6 @@ use bald_pe_incr_model::OutputState;
 use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::{Headers, SectionHeader};
 
-fn read32(image: &Image<'_>, at: usize) -> Result<u32, String> {
-    image.read_u32(at).ok_or_else(|| "unreadable PE header".into())
-}
-fn put32(image: &mut Image<'_>, at: usize, value: u32) -> Result<(), String> {
-    image.write(at, &value.to_le_bytes())
-}
 fn narrow(value: u64) -> Result<u32, String> {
     u32::try_from(value).map_err(|_| "new section exceeds PE's 32-bit image limits".into())
 }
@@ -92,19 +86,20 @@ fn reserve_reloc(state: &mut State, image: &mut Image<'_>, headers: &mut Headers
     };
     if &section.name != b".reloc\0\0"
         || section.raw_offset as usize + section.raw_size as usize != image.len()
-        || read32(image, directory_at)? != section.rva
+        || image.read_header_u32(directory_at)? != section.rva
     {
         return Ok(());
     }
     let size = section.raw_size.max(64 << 10);
     let raw = size.checked_next_multiple_of(headers.file_alignment.max(1)).ok_or("relocation reserve overflows")?;
-    let initialized = read32(image, headers.optional + 8)?
+    let initialized = image
+        .read_header_u32(headers.optional + 8)?
         .checked_add(raw - section.raw_size)
         .ok_or("initialized data size overflows")?;
     image.resize(section.raw_offset as usize + raw as usize);
-    put32(image, section.at + 8, size)?;
-    put32(image, section.at + 16, raw)?;
-    put32(image, headers.optional + 8, initialized)?;
+    image.write_u32(section.at + 8, size)?;
+    image.write_u32(section.at + 16, raw)?;
+    image.write_u32(headers.optional + 8, initialized)?;
     section.virtual_size = size;
     section.raw_size = raw;
     if let Some(out) = state.outputs.iter_mut().find(|o| o.name == b".reloc" && o.rva == u64::from(section.rva)) {
@@ -124,7 +119,7 @@ fn create(
 ) -> Result<(), bald_relink_reason::Decline> {
     let first = headers.sections.first().ok_or("the image has no section headers")?.at;
     let at = first + headers.sections.len() * 40;
-    let limit = read32(image, headers.optional + 60)? as usize;
+    let limit = image.read_header_u32(headers.optional + 60)? as usize;
     if headers.section_alignment >= 0x1000 && alignment > u64::from(headers.section_alignment) {
         // A gap before the section would keep Windows from loading the image.
         return Err("a new section is aligned past the image's sections".into());
@@ -185,12 +180,14 @@ fn create(
     image.write(at, &record)?;
     image.write(headers.optional - 18, &count.to_le_bytes())?;
     let sizes_at = headers.optional + if bss { 12 } else { 8 };
-    put32(
-        image,
+    image.write_u32(
         sizes_at,
-        read32(image, sizes_at)?.checked_add(if bss { size } else { raw_size }).ok_or("PE data size overflows")?,
+        image
+            .read_header_u32(sizes_at)?
+            .checked_add(if bss { size } else { raw_size })
+            .ok_or("PE data size overflows")?,
     )?;
-    put32(image, headers.size_of_image_at(), end)?;
+    image.write_u32(headers.size_of_image_at(), end)?;
     let output = OutputState {
         name: name.to_vec(),
         chars,

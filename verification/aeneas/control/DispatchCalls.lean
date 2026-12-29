@@ -244,35 +244,37 @@ def items : List Item := [
   { called := "link_full_two_stage", program := fn_staged, sets := ["_0"], tests := ["check","fast_relink#1","fast_relink#2"]
     params := names ["par","driver","configuration","timer","input_estimate","plan","check"], known := ["check","[const true | const false]"]
     together := [asked "PrecreatedPostPool" "*",asked "*" "BootstrapPool",asked "*" "*"]
-    watch := ["fast_relink(","install(","apply_expanded_scripts(","append_implied_inputs("]
+    watch := ["fast_relink(","install(","apply_expanded_scripts(","scripted_view(","append_implied_inputs("]
     words :=
       let built := "[build_route_pool#2? | take_if?]"
       let ready := "[None | call#1? | call#2?]"
-      let check (pool : String) := s!"fast_relink(par, driver, view#1, timer, Some\{{pool}})"
+      let check (pool : String) := s!"fast_relink(par, driver, view, timer, Some\{{pool}})"
       let late := "_0 := Err{format_err#2}"
       ["check = PrecreatedPostPool","_0 := Err{format_err#1}"] ::
       ["check = PrecreatedPostPool",check "[Some | None]?","fast_relink#1 = Some","_0 := fast_relink#1?"] ::
       ["check = *","check = BootstrapPool",check built,"fast_relink#2 = Some","_0 := fast_relink#2?"] ::
       each [[["check = PrecreatedPostPool",check "[Some | None]?","fast_relink#1 = *","check = *"],
           ["check = *","check = BootstrapPool",check built,"fast_relink#2 = *"],["check = *","check = *"]],
-        [[s!"install({built}, closure\{compact_wide_arena, driver.input_context, driver.execution.runtime.primed_sizes, view#1, " ++
+        [[s!"install({built}, closure\{compact_wide_arena, driver.input_context, driver.execution.runtime.primed_sizes, view, " ++
             "input_estimate.prefer_known_len})",
-          s!"apply_expanded_scripts(driver.input_context, configuration, install#1.1?, driver.output_transaction, {ready})",
-          "append_implied_inputs(par, driver.input_context, unwrap_or#1, install#1.1?.units)"]],
-        [[late],[s!"install(retain_executor, closure\{driver, unwrap_or#1, timer, install#1.1?.units, install#1.1?.input_positions, {ready}, " ++
+          s!"apply_expanded_scripts(driver, configuration, install#1.1?, {ready})",
+          "scripted_view(configuration, apply_expanded_scripts?)",
+          "append_implied_inputs(par, driver.input_context, scripted_view, install#1.1?.units)"]],
+        [[late],[s!"install(retain_executor, closure\{driver, scripted_view, timer, install#1.1?.units, install#1.1?.input_positions, {ready}, " ++
           "[None{} | plan.write_workers]})"]]] },
   { called := "link_full_two_stage, the inputs", program := fn_stagedExpand, params := closure, watch := ["expand_inputs("]
     words := [["expand_inputs(args.0, self._1, self._3, self._4, closure{self._2, self._3.common})"]] },
   { called := "link_full_two_stage, the link", program := fn_stagedRun, params := closure, watch := ["link_expanded("]
     words := [["link_expanded(args.0, self._0, self._1, self._2, {self._3, self._4}, self._5, self._6)"]] },
   { called := "link_full", program := fn_full, params := names ["par","driver","configuration","timer","input_estimate","compact"]
-    watch := ["expand_inputs(","apply_expanded_scripts(","append_implied_inputs(","install(","call_once("]
+    watch := ["expand_inputs(","apply_expanded_scripts(","scripted_view(","append_implied_inputs(","install(","call_once("]
     words :=
       let ready := "[None | call#1? | call#2?]"
-      let run := s!"closure\{driver, unwrap_or, timer, expand_inputs?.units, expand_inputs?.input_positions, {ready}}"
-      each [[["expand_inputs(par, driver.input_context, view#1, input_estimate.prefer_known_len, closure{driver.execution.runtime.primed_sizes, " ++
-          "view#1.common})",s!"apply_expanded_scripts(driver.input_context, configuration, expand_inputs?, driver.output_transaction, {ready})",
-          "append_implied_inputs(par, driver.input_context, unwrap_or, expand_inputs?.units)"]],
+      let run := s!"closure\{driver, scripted_view, timer, expand_inputs?.units, expand_inputs?.input_positions, {ready}}"
+      each [[["expand_inputs(par, driver.input_context, view, input_estimate.prefer_known_len, closure{driver.execution.runtime.primed_sizes, " ++
+          "view.common})",s!"apply_expanded_scripts(driver, configuration, expand_inputs?, {ready})",
+          "scripted_view(configuration, apply_expanded_scripts?)",
+          "append_implied_inputs(par, driver.input_context, scripted_view, expand_inputs?.units)"]],
         [[s!"install(retain_executor, {run})"],[s!"call_once({run}, \{par})"]]] },
   { called := "link_full, the link", program := fn_fullRun, params := closure, watch := ["link_expanded("]
     words := [["link_expanded(args.0, self._0, self._1, self._2, {self._3, self._4}, self._5, None{})"]] },

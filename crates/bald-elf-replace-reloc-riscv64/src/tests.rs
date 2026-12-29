@@ -152,6 +152,8 @@ fn branches_reach_what_they_can_and_only_definitions() {
     assert!(apply(&mut code, 0x1000, (R_RISCV_JAL, 4, 0), &at(0x20_0000), &context(true, None), &none).is_err());
     let import = Target { import: Some(1), ..at(0x1100) };
     assert!(apply(&mut code, 0x1000, (R_RISCV_JAL, 4, 0), &import, &context(true, None), &none).is_err());
+    let weak = Target { weak_undefined: true, ..at(0) };
+    assert!(apply(&mut code, 0x1000, (R_RISCV_JAL, 4, 0), &weak, &context(false, None), &none).is_err());
 }
 
 #[test]
@@ -165,6 +167,11 @@ fn absolute_and_thread_pointer_pairs_hold_their_values() {
     assert_eq!(apply(&mut code, 0x1000, (R_RISCV_LO12_I, 4, 0), &value, &context(false, None), &none), Ok(None));
     assert_eq!(read(&code), [0x0001_37b7, 0xfff7_8793]);
     assert!(apply(&mut code, 0x1000, (R_RISCV_HI20, 0, 0), &value, &context(true, None), &none).is_err());
+    // A fixed image can encode the zero address of an undefined weak symbol.
+    let weak = Target { weak_undefined: true, ..at(0) };
+    assert_eq!(apply(&mut code, 0x1000, (R_RISCV_HI20, 0, 0), &weak, &context(false, None), &none), Ok(None));
+    assert_eq!(apply(&mut code, 0x1000, (R_RISCV_LO12_I, 4, 0), &weak, &context(false, None), &none), Ok(None));
+    assert_eq!(read(&code), pair);
     // Local-exec: the thread pointer is at the template's start.
     let mut code = words(&pair);
     let local = at(0x5010);
