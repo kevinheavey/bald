@@ -3695,6 +3695,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
+    /// Blood takes the result of some functions for a view of the text they get, if that is a view.
+    pub fn no_view(&self, s: String) -> String {
+        let viewed = self.is_view(&s) || self.is_view(&format!("{s}: str")) || self.items.contains(&s);
+        if viewed { format!("{s}.to_owned()") } else { s }
+    }
+
     pub fn copy_of(&self, text: &str) -> String {
         format!("{}.{}()", atom(text), if self.views.contains(text) { "to_owned" } else { "clone" })
     }

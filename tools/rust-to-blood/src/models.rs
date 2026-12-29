@@ -1779,9 +1779,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ("replace", Needle::Text(n)) => {
                 let to = self.view(args[2])?;
-                // Blood takes the result for a view of `s` if that is a view.
-                let viewed = self.is_view(&s) || self.is_view(&format!("{s}: str"));
-                let s = if viewed { format!("{s}.to_owned()") } else { s };
+                let s = self.no_view(s);
                 format!("std.text.replace({s}, {n}, {to})")
             }
             ("split_once" | "rsplit_once", Needle::Test(n)) => {
@@ -3212,7 +3210,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "str::repeat" => {
                 let a = texts!();
-                format!("std.text.repeat({}, {})", a[0], a[1])
+                format!("std.text.repeat({}, {})", self.no_view(a[0].clone()), a[1])
             }
             "vec::from_elem" => {
                 let a = texts!();
