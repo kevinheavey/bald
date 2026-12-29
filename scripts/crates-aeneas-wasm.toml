@@ -165,15 +165,17 @@ modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], 
 [wasm-image-sections]
 roots = ["crate::emit"]
 opaque = ["crate::export_order::_::_"]
-include = ["bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_options::_::name", "bald_wasm_options::_::eq", "bald_wasm_options::_::pic", "bald_wasm_options::_::shared_memory", "bald_wasm_options::_::multithreaded", "bald_wasm_options::_::startup_tls_base", "bald_wasm_output_kind::_"]
-uses = ["binary-write", "wasm-binary"]
+include = ["bald_wasm_index_sections::_", "bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_options::_::name", "bald_wasm_options::_::eq", "bald_wasm_options::_::pic", "bald_wasm_options::_::shared_memory", "bald_wasm_options::_::multithreaded", "bald_wasm_options::_::startup_tls_base", "bald_wasm_output_kind::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
 labels = true
 parallel = true
 arbitrary = true
 cases = "WasmExportCases"
-modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["constant_exact", "symbol_exact"], WasmExportList = ["each_exact"], WasmExportOrder = ["in_order_perm", "sort_perm"], WasmExportOwn = ["memory_exact", "table_exact", "functions_exact", "constructors_exact", "runtime_exact", "export_exact"], WasmExportAll = ["choose_exact"], WasmGlobalsOwn = ["of_exact", "own_exact"] }
+modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["constant_exact", "symbol_exact"], WasmExportList = ["each_exact"], WasmExportOrder = ["in_order_perm", "sort_perm"], WasmExportOwn = ["memory_exact", "table_exact", "functions_exact", "constructors_exact", "runtime_exact", "export_exact"], WasmExportAll = ["choose_exact"], WasmTail = ["write_globals_exact", "write_exports_exact", "write_start_exact"], WasmExportClaim = ["exports_refer", "exports_right"], WasmGlobalsOwn = ["of_exact", "own_exact"] }
 
 [wasm-image-sections.models]
+"alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
+"alloc.string.String.as_str" = "alloc.string.String.Insts.CoreOpsDerefDerefStr.deref"
 # Neither calls the key function for a single item, and both call it for each of several.
 "alloc.slice.Slice.sort_by_key" = """
 fun s f => if s.val.length < 2 then ok s else do

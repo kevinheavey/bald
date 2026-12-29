@@ -39,6 +39,14 @@ theorem from_named {n : Str} {s : String} (h : alloc.string.String.Insts.CoreCon
     · cases e
   · simp at h
 
+theorem named_eq {s : String} {n : Str} (h : alloc.string.String.bytes s = n.val) : Named s n := by
+  apply ByteArray.ext
+  apply Array.toList_inj.mp
+  simp only [Str.utf8,← h,alloc.string.String.bytes,List.map_map]
+  refine ((List.map_congr_left fun b _ => ?_).trans (List.map_id _)).symm
+  change UInt8.ofNat b.toNat = b
+  simp
+
 theorem memory_exact {n : Option Str} {taken : Bool} {rows rows' : alloc.vec.Vec Row}
     (run : exports.memory n taken rows = ok (.Ok (),rows')) : Adds (n.toList.map fun n => (n,2#u8,0#u32)) rows.val rows'.val := by
   unfold exports.memory at run
@@ -54,12 +62,15 @@ theorem memory_exact {n : Option Str} {taken : Bool} {rows rows' : alloc.vec.Vec
       cases same run
       exact .one (from_named name_) pushed
 
+/-- A symbol with the name of the table has to be a table. -/
 theorem table_exact {t : Option Std.U32} {memory : Option Str} {symbol : Option Ref} {patcher} {rows rows' : alloc.vec.Vec Row}
     (run : exports.table t memory symbol patcher rows = ok (.Ok (),rows')) :
-    Adds (if symbol.isNone then t.toList.map fun t => (exports.TABLE,1#u8,t) else []) rows.val rows'.val := by
+    Adds (if symbol.isNone then t.toList.map fun t => (exports.TABLE,1#u8,t) else []) rows.val rows'.val ∧
+      ∀ r, symbol = some r → t.isSome = true → ∃ v o y, bald_wasm_object.numbering.FinalInputs.objects patcher.inputs = ok v ∧
+        v.val[r.1.val]? = some o ∧ o.symbols.val[r.2.val]? = some y ∧ y.kind = 5#u8 := by
   unfold exports.table at run
   cases t with
-  | none => cases same run; simpa using Adds.none _
+  | none => cases same run; exact ⟨by simpa using Adds.none _,by simp⟩
   | some t =>
     iterate 2 obtain ⟨_,_,run⟩ := bind_ok.mp run
     split at run
@@ -70,15 +81,25 @@ theorem table_exact {t : Option Std.U32} {memory : Option Str} {symbol : Option 
         obtain ⟨s,name_,run⟩ := bind_ok.mp run
         obtain ⟨_,pushed,run⟩ := bind_ok.mp run
         cases same run
-        exact .one (from_named name_) pushed
+        exact ⟨.one (from_named name_) pushed,by simp⟩
       | some r =>
-        obtain ⟨_,_,run⟩ := bind_ok.mp run
-        iterate 4 obtain ⟨_,_,run⟩ := bind_ok.mp run
+        obtain ⟨v,hv,run⟩ := bind_ok.mp run
+        obtain ⟨o,ho,run⟩ := bind_ok.mp run
+        obtain ⟨y,hy,run⟩ := bind_ok.mp run
+        obtain ⟨b,is,run⟩ := bind_ok.mp run
+        obtain ⟨c,not,run⟩ := bind_ok.mp run
+        cases same not
         split at run
         · iterate 3 obtain ⟨_,_,run⟩ := bind_ok.mp run
           cases same run
-        · cases same run
-          exact .none _
+        · rename_i no
+          cases same run
+          refine ⟨.none _,fun r' e _ => ?_⟩
+          cases e
+          refine ⟨v,o,y,hv,at_vec ho,at_vec hy,?_⟩
+          split at is
+          · assumption
+          · cases same is; simp at no
 
 theorem function_exact {T : Type} {inst : core.ops.function.Fn T Str Bool} {n : Str} {id : Option Std.U32} {taken : T}
     {rows rows' : alloc.vec.Vec Row} (run : exports.function inst n id taken rows = ok (.Ok (),rows')) :
@@ -138,23 +159,62 @@ theorem functions_exact {T : Type} {inst : core.ops.function.Fn T Str Bool} {lay
         exact (same init).symm
     exact this ▸ function_exact step
 
+theorem any_back {T : Type} {pred : core.ops.function.FnMut Unit T Bool} {s : Slice T} {i i' b}
+    (start : core.slice.Slice.iter s = ok i) (h : core.slice.iter.IteratorSliceIter.any pred i () = ok (b,i')) :
+    b = true → ∃ t ∈ s.val, pred.call_mut () t = ok (true,()) := by
+  cases same start
+  unfold core.slice.iter.IteratorSliceIter.any core.iter.traits.iterator.Iterator.any.default at h
+  obtain ⟨⟨o,rest⟩,find,h⟩ := bind_ok.mp h
+  cases same h
+  unfold core.iter.traits.iterator.Iterator.find.default at find
+  have := walk (view := fun v : core.slice.iter.Iter T => v.slice.val.drop v.i)
+    (fun ts (_ : Unit) (x : Option T × core.slice.iter.Iter T) => x.1.isSome = true → ∃ t ∈ ts, pred.call_mut () t = ok (true,())) ?_ ?_ _ _ _ _ rfl find
+  · simpa using this
+  · intro i b r here go
+    obtain ⟨_,next⟩ := slice_nil here
+    obtain ⟨⟨_,_⟩,step,go⟩ := bind_ok.mp go
+    cases same (next.symm.trans step)
+    cases same go
+    exact ⟨_,rfl,by simp⟩
+  · intro i b r t ts here go
+    obtain ⟨_,next,left⟩ := slice_cons here
+    obtain ⟨⟨_,_⟩,step,go⟩ := bind_ok.mp go
+    cases same (next.symm.trans step)
+    obtain ⟨⟨b,u⟩,test,go⟩ := bind_ok.mp go
+    cases b with
+    | true =>
+      cases same go
+      exact .inl ⟨_,rfl,fun _ => ⟨t,by simp,test⟩⟩
+    | false =>
+      cases same go
+      refine .inr ⟨_,_,rfl,left,fun x h yes => ?_⟩
+      obtain ⟨t,ht,is⟩ := h yes
+      exact ⟨t,.tail _ ht,is⟩
+
 /-- Nothing is added if a row has the name already. -/
 theorem constructors_exact {id : Option Std.U32} {memory : Option Str} {rows rows' : alloc.vec.Vec Row}
     (run : exports.constructors id memory rows = ok (.Ok (),rows')) :
-    rows'.val = rows.val ∨ ∃ i, id = some i ∧ Adds [(exports.CTORS,0#u8,i)] rows.val rows'.val := by
+    (rows'.val = rows.val ∧ (id.isSome = true → ∃ x ∈ rows.val, Named x.1 exports.CTORS)) ∨
+      ∃ i, id = some i ∧ Adds [(exports.CTORS,0#u8,i)] rows.val rows'.val := by
   unfold exports.constructors at run
   cases id with
-  | none => cases same run; exact .inl rfl
+  | none => cases same run; exact .inl ⟨rfl,by simp⟩
   | some i =>
     iterate 2 obtain ⟨_,_,run⟩ := bind_ok.mp run
     split at run
     · iterate 3 obtain ⟨_,_,run⟩ := bind_ok.mp run
       cases same run
-    · obtain ⟨_,_,run⟩ := bind_ok.mp run
-      obtain ⟨⟨b,_⟩,_,run⟩ := bind_ok.mp run
+    · obtain ⟨_,start,run⟩ := bind_ok.mp run
+      obtain ⟨⟨b,_⟩,any,run⟩ := bind_ok.mp run
       change (if b = true then _ else _) = _ at run
       split at run
-      · cases same run; exact .inl rfl
+      · rename_i yes
+        cases same run
+        obtain ⟨x,hx,is⟩ := any_back start any yes
+        refine .inl ⟨rfl,fun _ => ⟨x,by unfold alloc.vec.Vec.deref at hx; rwa [Slice.from_val] at hx,?_⟩⟩
+        obtain ⟨c,eq,is⟩ := bind_ok.mp is
+        cases same is
+        exact named_eq (of_decide_eq_true (same eq))
       · obtain ⟨s,name_,run⟩ := bind_ok.mp run
         obtain ⟨_,pushed,run⟩ := bind_ok.mp run
         cases same run

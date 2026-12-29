@@ -83,7 +83,12 @@ theorem choose_exact {input : Input} {es : alloc.collections.btree.map.BTreeMap 
       (∀ x ∈ rows.val, Why input es.entries rs.entries memory table runtime symbols globals'.val x) ∧
       (∀ e ∈ es.entries, ∃ x ∈ rows.val, Exports symbols globals'.val e x) ∧
       (∀ n, memory = some n → ∃ x ∈ rows.val, Named x.1 n) ∧
+      (table.isSome = true → (∃ r, alloc.collections.btree.map.BTreeMap.get core.alloc.AllocatorCloneGlobal
+          alloc.string.String.Insts.CoreBorrowBorrowStr alloc.string.String.Insts.CoreCmpOrd Str.Insts.CoreCmpOrd es exports.TABLE = ok (some r) ∧
+          ∃ o y, symbols.objects.val[r.1.val]? = some o ∧ o.symbols.val[r.2.val]? = some y ∧ y.kind = 5#u8) ∨
+        ∃ x ∈ rows.val, Named x.1 exports.TABLE ∧ x.2.1 = 1#u8) ∧
       (∀ f ∈ ownFunctions input.function_layout input.patcher.opts.export_all, ∃ x ∈ rows.val, Named x.1 f.1) ∧
+      (asked = true → input.function_layout.ctors_id.isSome = true → ∃ x ∈ rows.val, Named x.1 exports.CTORS) ∧
       (∀ e ∈ rs.entries, Omits runtime e.1 ∨ ∃ x ∈ rows.val, ∃ n, bald_wasm_options.RuntimeExport.name e.1 = ok n ∧ Named x.1 n) := by
   unfold choose_exports at run
   obtain ⟨objects,hobjects,run⟩ := bind_ok.mp run
@@ -92,8 +97,8 @@ theorem choose_exact {input : Input} {es : alloc.collections.btree.map.BTreeMap 
   obtain ⟨⟨r,rows1⟩,h1,run⟩ := bind_ok.mp run
   ask r as ⟨⟩ from run
   obtain ⟨own,hown,run⟩ := bind_ok.mp run
-  obtain ⟨_,_,run⟩ := bind_ok.mp run
-  obtain ⟨symbol,_,run⟩ := bind_ok.mp run
+  obtain ⟨there,hthere,run⟩ := bind_ok.mp run
+  obtain ⟨symbol,hsymbol,run⟩ := bind_ok.mp run
   obtain ⟨table,htable,run⟩ := bind_ok.mp run
   obtain ⟨⟨r,rows2⟩,h2,run⟩ := bind_ok.mp run
   ask r as ⟨⟩ from run
@@ -140,12 +145,19 @@ theorem choose_exact {input : Input} {es : alloc.collections.btree.map.BTreeMap 
   obtain ⟨more,new3,hg,hr3,why3,all3,-⟩ := export_exact h3
   obtain ⟨new6,hr6,why6,all6⟩ := runtime_exact h6
   obtain ⟨new1,hr1,n1⟩ := memory_exact h1
-  obtain ⟨new2,hr2,n2⟩ := table_exact h2
+  obtain ⟨new2,hr2,n2⟩ := (table_exact h2).1
   obtain ⟨new4,hr4,n4⟩ := functions_exact h4
   have h5 := constructors_exact h5
+  have called : ctors.isSome = true → ∃ x ∈ rows5.val, Named x.1 exports.CTORS := by
+    intro some_
+    rcases h5 with ⟨all,there⟩ | ⟨i,_,new,h5,n⟩
+    · obtain ⟨x,hx,is⟩ := there some_
+      exact ⟨x,all ▸ hx,is⟩
+    · cases n with
+      | @cons _ x _ _ h n => exact ⟨x,by rw [h5]; simp,h.1⟩
   obtain ⟨new5,hr5,why5⟩ : ∃ new5, rows5.val = rows4.val ++ new5 ∧ ∀ x ∈ new5, ∃ i, ctors = some i ∧ Named x.1 exports.CTORS ∧ x.2 = (0#u8,i) := by
     rcases h5 with h5 | ⟨i,is,new,h5,n⟩
-    · exact ⟨[],by simpa using h5,by simp⟩
+    · exact ⟨[],by simpa using h5.1,by simp⟩
     · refine ⟨new,h5,fun x hx => ⟨i,is,?_⟩⟩
       cases n with
       | cons h n =>
@@ -169,7 +181,7 @@ theorem choose_exact {input : Input} {es : alloc.collections.btree.map.BTreeMap 
     ⟨input.patcher.opts,input.function_layout.tls_id,other,input.synthetic_global_ids,a.imported,features⟩,
     ⟨alloc.vec.Vec.deref objects,input.patcher.values,input.wrapper_ids,a⟩,
     ⟨hmemory,hown,hasked,htable,rfl,?_,rfl,rfl,rfl,⟨objects,hobjects,rfl⟩,rfl,rfl⟩,rfl,⟨more,hg⟩,
-    fun x hx => ?_,fun e he => ?_,fun n is => ?_,fun f hf => ?_,fun e he => ?_⟩
+    fun x hx => ?_,fun e he => ?_,fun n is => ?_,fun some_ => ?_,fun f hf => ?_,fun yes there => ?_,fun e he => ?_⟩
   · cases own <;> simpa using hother
   · have hx := (here x).mp hx
     simp only [List.mem_append] at hx
@@ -218,8 +230,21 @@ theorem choose_exact {input : Input} {es : alloc.collections.btree.map.BTreeMap 
     exact ⟨x,(here x).mpr (by simp [hx]),is⟩
   · obtain ⟨x,hx,is,_⟩ := (back2 n1).2 (n,2#u8,0#u32) (by simp [is])
     exact ⟨x,(here x).mpr (by simp [hx]),is⟩
+  · obtain ⟨t,is⟩ := Option.isSome_iff_exists.mp some_
+    cases there with
+    | some r =>
+      cases same hsymbol
+      obtain ⟨v,o,y,hv,ho,hy,kind⟩ := (table_exact h2).2 r rfl some_
+      cases same (hobjects.symm.trans hv)
+      exact .inl ⟨r,hthere,o,y,by unfold alloc.vec.Vec.deref; rwa [Slice.from_val],hy,kind⟩
+    | none =>
+      cases same hsymbol
+      obtain ⟨x,hx,name_,rest⟩ := (back2 n2).2 (exports.TABLE,1#u8,t) (by simp [is])
+      exact .inr ⟨x,(here x).mpr (by simp [hx]),name_,by rw [rest]⟩
   · obtain ⟨x,hx,is,_⟩ := (back2 n4).2 f hf
     exact ⟨x,(here x).mpr (by simp [hx]),is⟩
+  · obtain ⟨x,hx,is⟩ := called (by rw [hctors,yes]; simpa using there)
+    exact ⟨x,(here x).mpr (by rw [← rows_,hr6]; exact List.mem_append_left _ hx),is⟩
   · rcases all6 e he with why | ⟨x,hx,more⟩
     · exact .inl why
     · exact .inr ⟨x,(here x).mpr (by simp [hx]),more⟩

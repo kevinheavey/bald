@@ -3493,7 +3493,7 @@ COMDAT groups go to the first file with them (`groups_right`).
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | `Code` is proved, given the numbers. Next, where `Pending` and `emit_data` put segments | Medium |
-| F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. Exports have a reason each, and the writers are proved | Medium |
+| F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. The writers are proved, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
 | G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
@@ -3578,7 +3578,7 @@ Left out so far: bodies whose segment indices change (`rewrite_code`), `--compre
 ## Stream 136: WebAssembly sections
 
 Stages `Spaces`, `Exports`, `Limited` and `Encoded` of [the WebAssembly claim](wasm-link-claim.md#stages). The writers of the sections are proved for the
-rows that they get. Nothing says that these are the right rows.
+rows that they get. That these are the right rows is only proved for exports.
 
 For `Encoded`, [WasmLinkFrames](../verification/WasmLinkFrames.lean) says when a file made of sections decodes to a module and where its bodies are
 (`decode_file`, `located_file`), and Bald's room for edits [is proved](../verification/aeneas/RoomReserve.lean) to change neither.
@@ -3586,8 +3586,8 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
 
 **Next:**
 
-1. What Bald's tables mean, from stream 131's shared file, turns [the reason for each export](../verification/aeneas/WasmExportAll.lean) into `Exports`.
-   Then the globals of the inputs and those with addresses.
+1. `Exports` is [proved](../verification/aeneas/WasmExportClaim.lean), and the rows go into the section, if `Stands` and `Asks` hold for Bald's tables. Selection and
+   layout owe those. Next are the globals of the inputs and those with addresses, for `Spaces`.
 2. The imports, functions, tables and tags of `bald_wasm_image_prefix`. Memory limits: the proof of
    `MemoryConfig::limits` is done, but not joined to `Limited`.
 3. The order of the sections in the finished file, with `decode_file`.

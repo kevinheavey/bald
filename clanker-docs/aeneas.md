@@ -2412,6 +2412,14 @@ from the types that it returns.
   functions, a symbol of the list of exports, the flag for initializing memory, a function of the linker's own, or a name that the runtime asks for. Its
   kind and index are what the tables of the link say, and the export of data is a constant global with the address. No symbol
   of the list is missing, nor memory, nor the functions that a loader calls. A name of the runtime is only left out for one of the reasons in `Omits`.
+- [WasmTail](../verification/aeneas/WasmTail.lean): the sections with globals, exports and the start function have exactly the bytes of the Lean linker's codecs,
+  and are left out if they would be empty. The caller has to show that sizes fit.
+- [WasmExportClaim](../verification/aeneas/WasmExportClaim.lean)`.exports_right`: a module whose export section has these rows meets the stage
+  [`Exports`](wasm-link-claim.md#stages) of the claim. So each export is what the inputs mean by its name, and no required one is missing. `Stands` and `Asks` say
+  what Bald's tables have to mean for that. They are for selection and layout to prove.
+  A patched Bald wrote out its tables for about 640 links of `wasm_link_claim.py`, `wasm_link_shared.py` and programs in C and Rust, and all of these conditions held.
+  [WasmLinkExportRows](../verification/WasmLinkExportRows.lean) is the part without Rust. The claim spells names with one letter for each byte, so
+  names that aren't ASCII go through `CoreLink.named`.
 - [WasmGlobalsOwn](../verification/aeneas/WasmGlobalsOwn.lean)`.own_exact`: type and initial value of each global that the linker makes.
 
 The theorems hold for whatever order `ExportOrder` gives, and assume nothing about what the tables mean. They say nothing yet about the
