@@ -170,4 +170,6 @@ theorem sort_perm {rows rows' : Slice Row} {ranks order wraps} (h : sort rows ra
     obtain ⟨_,_,h⟩ := bind_ok.mp h
     exact cached_perm (pair_lawful bool_lawful rank_lawful) h
 
+#print axioms in_order_perm
+#print axioms sort_perm
 end WasmExportOrder

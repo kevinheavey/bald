@@ -393,4 +393,10 @@ theorem export_exact {s : exports.Symbols} {es : alloc.vec.Vec (String × Ref)} 
       · obtain ⟨x,hx,more⟩ := (sides each3).2 e he
         exact ⟨x,List.mem_append_right _ (.tail _ hx),more⟩
 
+#print axioms memory_exact
+#print axioms table_exact
+#print axioms functions_exact
+#print axioms constructors_exact
+#print axioms runtime_exact
+#print axioms export_exact
 end WasmExportOwn

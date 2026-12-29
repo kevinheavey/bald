@@ -225,5 +225,4 @@ theorem choose_exact {input : Input} {es : alloc.collections.btree.map.BTreeMap 
     · exact .inr ⟨x,(here x).mpr (by simp [hx]),more⟩
 
 #print axioms choose_exact
-
 end WasmExportAll

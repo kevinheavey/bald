@@ -3481,7 +3481,7 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | `Patcher::value`, which should compute what `Link.claim` asks. Range and bytes of fields are proved | Large |
-| F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that `bald_wasm_image_sections` chooses. The writers are proved | Medium |
+| F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. Exports have a reason each, and the writers are proved | Medium |
 | G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors` and wrapped commands | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
@@ -3556,9 +3556,12 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
 
 **Next:**
 
-1. The rows that `bald_wasm_image_sections` chooses for exports, and memory limits. The proof of `MemoryConfig::limits` is done, but not joined to `Limited`.
-2. The imports, globals, tables and tags of `bald_wasm_image_prefix`.
+1. What Bald's tables mean, from stream 131's shared file, turns [the reason for each export](../verification/aeneas/WasmExportAll.lean) into `Exports`.
+   Then the globals of the inputs and those with addresses.
+2. The imports, functions, tables and tags of `bald_wasm_image_prefix`, which is cut into functions on `claude/stream-136-prefix`. Memory limits: the proof of
+   `MemoryConfig::limits` is done, but not joined to `Limited`.
 3. The order of the sections in the finished file, with `decode_file`.
+4. What validity (`Tidy`) asks of these sections, by agreement with stream 134: indices in range, names of exports distinct and UTF-8, and offsets that are constants.
 
 [The checker](wasm-link-claim.md#checking-a-module) calls some modules of LLD and Bald wrong that are right, so these stages can't be proved for them. Found on
 2026-12-29 with LLD 23.1.5, and left to stream 131:

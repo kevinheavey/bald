@@ -245,5 +245,6 @@ theorem symbol_exact {label : String} {s : exports.Exported} {a : exports.Addres
   iterate 3 obtain ⟨_,_,run⟩ := bind_ok.mp run
   cases same run
 
+#print axioms constant_exact
 #print axioms symbol_exact
 end WasmExportRow

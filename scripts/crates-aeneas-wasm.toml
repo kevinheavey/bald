@@ -128,7 +128,7 @@ labels = true
 parallel = true
 arbitrary = true
 cases = "WasmExportCases"
-modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["symbol_exact"], WasmExportList = ["each_exact"] }
+modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["constant_exact", "symbol_exact"], WasmExportList = ["each_exact"], WasmExportOrder = ["in_order_perm", "sort_perm"], WasmExportOwn = ["memory_exact", "table_exact", "functions_exact", "constructors_exact", "runtime_exact", "export_exact"], WasmExportAll = ["choose_exact"], WasmGlobalsOwn = ["of_exact", "own_exact"] }
 
 [wasm-image-sections.models]
 # Neither calls the key function for a single item, and both call it for each of several.

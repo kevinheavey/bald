@@ -2057,7 +2057,7 @@ and leave Bald's faster code as it is.
 | A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
 | An associated type with a lifetime, if it has a trait bound (`type Routes<'a>: Lookup`) or its value holds a mutable borrow. Others translate, such as `RelocScan::Section` | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes: Lookup; }` |
 | Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
-| One lifetime for a `&mut` and for the borrows behind it, as in `rows: &'l mut [MaybeUninit<Row<'l>>]` ("Unreachable") | Tables that a function fills | Two lifetimes: `rows: &'t mut [MaybeUninit<Row<'l>>]` |
+| One lifetime for a `&mut` and for the borrows behind it, as in `rows: &'l mut [MaybeUninit<Row<'l>>]` ("Unreachable") | Tables that a function fills. A struct that has both, such as the input of `bald_wasm_image_sections::emit` | Two lifetimes: `rows: &'t mut [MaybeUninit<Row<'l>>]`. Take what is written as an argument of its own |
 | A foreign type with a lifetime, such as `ImageMut<'_>`, whose method returns `&mut` ("Unreachable" in every caller). Aeneas has to assume that a type without a definition stores `&'a mut` | `clear_header_tail` | Nothing: put the type, and the types of its fields, in `include`. Its methods can stay opaque |
 | Reading `self.b` while a value from a `match` still borrows `self.a` mutably ("Can not apply a projection to the ⊥ value") | `GotTable::add` | Read it before the `match`: `let b = self.b;` |
 | A borrowed closure that itself borrows mutably, passed on to a function that takes `&mut impl FnMut`. The caller expects a function that the callee does not return | `split` in `bald-layout-bin-merge-scan` | Pass the outer callback on, and share a helper that does the closure's work |
@@ -2360,11 +2360,22 @@ arrays have no theorem. The reader of type sections (`InputTypes::read`) does no
 translate: Aeneas rejects closures over a generic `Reader`. The theorems start
 from the types that it returns.
 
-The `emit` functions of `bald-wasm-image-prefix`, `bald-wasm-image-sections` and
-`bald-wasm-partial-emit`, which choose the rows from objects and options, have no
+`bald_wasm_image_sections::emit` chooses the globals and exports from objects and options:
+
+- [WasmExportAll](../verification/aeneas/WasmExportAll.lean)`.choose_exact`: each row of the export section has a reason (`Why`). It stands for memory, the table of
+  functions, a symbol of the list of exports, the flag for initializing memory, a function of the linker's own, or a name that the runtime asks for. Its
+  kind and index are what the tables of the link say, and the export of data is a constant global with the address. No symbol
+  of the list is missing, nor memory, nor the functions that a loader calls. A name of the runtime is only left out for one of the reasons in `Omits`.
+- [WasmGlobalsOwn](../verification/aeneas/WasmGlobalsOwn.lean)`.own_exact`: type and initial value of each global that the linker makes.
+
+The theorems hold for whatever order `ExportOrder` gives, and assume nothing about what the tables mean. They say nothing yet about the
+globals that inputs define, those with addresses for position-independent code, or that no two exports have one name.
+Charon and Aeneas take about two minutes for the whole function. This took functions of the size of one step each, and output buffers
+that are arguments of their own: the struct of inputs had one lifetime for them and for its tables.
+
+The `emit` functions of `bald-wasm-image-prefix` and `bald-wasm-partial-emit` have no
 theorem. Aeneas stops on the first with "Not implemented", where it joins the two sides of
-a branch that hold shared borrows (`InterpJoin.ml`). On the other two, Charon needs
-more than 13 GB of memory and is killed. The theorems start from the rows. The
+a branch that hold shared borrows (`InterpJoin.ml`). The theorems start from the rows. The
 [linker comparison](link-wasm.md#linking) and the proved
 [checker of whole links](wasm-link-meaning.md) cover the choice of rows on programs. `imports::run`,
 which orders and merges imports, writes no bytes.

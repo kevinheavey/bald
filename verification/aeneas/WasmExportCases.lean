@@ -1,4 +1,45 @@
 import WasmImageSections
+
+/-! Single exports and globals on which each fault shows. -/
+open Aeneas Aeneas.Std Result bald_wasm_image_sections
 namespace WasmExportCases
-def ExportGlobal := (1, 3)
+
+def seen {α : Type _} {β : Type} (m : Result α) (f : α → β) : Option β :=
+  match m.match with
+  | .ok x => some (f x)
+  | _ => none
+
+/-- The kind and index of each row. -/
+def kinds (rows : alloc.vec.Vec (String × Std.U8 × Std.U32)) : List (Nat × Nat) := rows.val.map fun r => (r.2.1.val,r.2.2.val)
+
+/-- The packed type and the bytes of each global. -/
+def contents (globals : alloc.vec.Vec (Std.U32 × alloc.vec.Vec Std.U8)) : List (Nat × List Nat) :=
+  globals.val.map fun g => (g.1.val,g.2.val.map (·.val))
+
+def addresses : exports.Addresses := ⟨3#u32,127#u8,false,1024#u64⟩
+
+def symbol (kind : Std.U8) (tls : Bool) (value : Std.U64) (wrapper : Option Std.U32) :=
+  exports.symbol "x" ⟨kind,tls,value,wrapper⟩ addresses (.new _) (.new _)
+
+def ExportGlobal := seen (symbol 2#u8 false 7#u64 none) fun r => kinds r.2.2
+/-- Function 9 runs constructors around function 7. -/
+def ExportWrapper := seen (symbol 0#u8 false 7#u64 (some 9#u32)) fun r => kinds r.2.2
+/-- An offset of 6 in each thread's block. -/
+def ExportThread := seen (symbol 1#u8 true 1030#u64 none) fun r => contents r.2.1
+def ExportConstant := seen (exports.Addresses.constant addresses (.new _) 5#u64) fun r => contents r.2
+def ExportMemory := seen (exports.memory (some (toStr "memory")) false (.new _)) fun r => kinds r.2
+
+def never : core.ops.function.Fn Unit Str Bool :=
+  ⟨⟨⟨fun _ _ => ok false⟩,fun _ _ => ok (false,())⟩,fun _ _ => ok false⟩
+
+/-- Function 4 applies relocations, and function 5 starts. -/
+def ExportStart := seen (exports.functions never
+  ⟨none,none,0#usize,0#u32,none,none,some 4#u32,some 5#u32,9#u32⟩ true () (.new _)) fun r => kinds r.2
+
+def initial : globals.Initial := ⟨512#u64,1#u64,1024#u64,8#u64,some 3#u32,false,false⟩
+
+def GlobalStack := seen (globals.Initial.of initial .StackPointer false) fun r => (r.1,r.2.val)
+def GlobalThread := seen (globals.Initial.of initial .TlsBase false) fun r => (r.1,r.2.val)
+def GlobalAlign := seen (globals.Initial.of initial .TlsAlign false) fun r => (r.1,r.2.val)
+
 end WasmExportCases

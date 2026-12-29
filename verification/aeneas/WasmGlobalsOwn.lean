@@ -127,5 +127,6 @@ theorem own_exact {own : Slice (SyntheticGlobal × Bool)} {i : globals.Initial} 
       obtain ⟨new,all,each⟩ := rest ok_
       exact ⟨n :: new,by rw [all,grown]; simp,.cons (by rw [← value]; exact holds) each⟩
 
+#print axioms of_exact
 #print axioms own_exact
 end WasmGlobalsOwn
