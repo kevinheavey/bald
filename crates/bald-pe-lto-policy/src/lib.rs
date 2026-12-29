@@ -60,12 +60,12 @@ impl Selection {
         Ok(())
     }
 }
-/// If a symbol with libLTO's `attributes` is a definition: whether it is
-/// weak, and whether it is in a COMDAT.
+/// If a symbol with libLTO's `attributes` is a definition: whether it gives
+/// way to another one (a weak or common symbol), and whether it is in a COMDAT.
 pub fn definition(attributes: u32) -> Option<(bool, bool)> {
     // LTO_SYMBOL_DEFINITION_REGULAR, _TENTATIVE and _WEAK, and LTO_SYMBOL_COMDAT.
     let kind = attributes & 0x700;
-    matches!(kind, 0x100 | 0x200 | 0x300).then_some((kind == 0x300, attributes & 0x4000 != 0))
+    matches!(kind, 0x100 | 0x200 | 0x300).then_some((kind != 0x100, attributes & 0x4000 != 0))
 }
 
 /// `modules` maps each summary's address to its module and strong IR names.
