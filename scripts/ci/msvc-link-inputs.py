@@ -12,6 +12,7 @@ def check(bald, work):
         proc = subprocess.run(args, cwd=work, capture_output=True, timeout=90)
         if proc.returncode != expected:
             raise RuntimeError(f"{args}: {proc!r}")
+        return proc.stdout + proc.stderr
 
     (work / "main.c").write_text("int step(void); int main(void) {return step();}")
     (work / "part.c").write_text("int step(void) {return 42;}")
@@ -64,7 +65,25 @@ def check(bald, work):
         run(work / "large file.exe", expected=42)
     run("cl.exe", "/nologo", "/c", "/O2", "part.c", "plugin.c")
     run("llvm-ar.exe", "rcsT", "indexed.lib", "part.obj", "plugin.obj")
+    (work / "chain.c").write_text("int more(void); int step(void) {return more() + 1;}")
+    (work / "leaf.c").write_text("int more(void) {return 41;}")
+    run("cl.exe", "/nologo", "/c", "/O2", "chain.c", "leaf.c")
+    run("llvm-ar.exe", "rcsT", "chain.lib", "chain.obj", "plugin.obj", "leaf.obj")
+    # An existing but unreadable member proves that lookup does not open
+    # unused bodies. A directory is deliberately present at its pathname.
     (work / "plugin.obj").unlink()
+    (work / "plugin.obj").mkdir()
+    for mode in ([], ["/genprofile"], ["/useprofile"]):
+        log = run(*driver, "indexed.lib", "/time", "/out:lazy.exe", *mode)
+        if b"skipped_members=1" not in log or b"member_copies=1 " not in log:
+            raise RuntimeError(f"expected one selected member: {log[:800]!r}")
+        run(work / "lazy.exe", expected=42)
+        print("Verified lazy archive", mode, [l for l in log.splitlines() if b"skipped_members=" in l], flush=True)
+        log = run(*driver, "chain.lib", "/time", "/out:chain.exe", *mode)
+        if b"skipped_members=1" not in log or b"member_copies=2 " not in log:
+            raise RuntimeError(f"expected two selected members: {log[:800]!r}")
+        run(work / "chain.exe", expected=42)
+    (work / "plugin.obj").rmdir()
     for mode in ([], ["/genprofile"], ["/useprofile"]):
         run(*driver, "indexed.lib", "/out:indexed.exe", *mode)
         run(work / "indexed.exe", expected=42)
@@ -80,10 +99,27 @@ def check(bald, work):
             raise RuntimeError(f"optional default library was not selected: {result!r}")
     (work / "main.c").write_text('#pragma comment(lib,"defaults")\nint step(void); int main(void){return step();}')
     run("cl.exe", "/nologo", "/c", "/O2", "/GL", "main.c")
-    result = subprocess.run([*driver, "/libpath:libraries", "/out:transitive.exe",
-                             "/includeoptional:unused"], cwd=work, capture_output=True, timeout=90)
-    if not result.returncode or b"absent" not in result.stdout + result.stderr:
-        raise RuntimeError(f"transitive root was not selected: {result!r}")
+    for mode in ([], ["/genprofile"]):
+        result = subprocess.run([*driver, "/libpath:libraries", "/out:transitive.exe",
+                                 "/includeoptional:unused", *mode], cwd=work, capture_output=True, timeout=90)
+        if not result.returncode or b"absent" not in result.stdout + result.stderr:
+            raise RuntimeError(f"transitive root was not selected: {result!r}")
+    # The first optional member itself requests another default library.
+    (work / "plugin.c").write_text('#pragma comment(lib,"later")\n__declspec(dllexport) int first_plugin(void){return 1;}')
+    (work / "later.c").write_text('__declspec(dllexport) int next_plugin(void){return 2;}')
+    run("cl.exe", "/nologo", "/c", "/O2", "/GL", "plugin.c", "later.c")
+    run("lib.exe", "/nologo", "/out:libraries/defaults.lib", "part.obj", "plugin.obj")
+    run("lib.exe", "/nologo", "/out:libraries/later.lib", "later.obj")
+    for label, roots in [("exact", ["/includeoptional:first_plugin", "/includeoptional:next_plugin"]),
+                         ("glob", ["/includeglob:*_plugin"]), ("suppressed", ["/nodefaultlib:later", "/includeglob:*_plugin"])]:
+        exe = work / (label + ".exe")
+        for mode in ("/genprofile", "/useprofile"):
+            log = run(*driver, "/libpath:libraries", "/out:" + exe.name, "/time", *roots, mode)
+            run(exe, expected=42)
+            exports = run("dumpbin.exe", "/exports", exe)
+            if b"first_plugin" not in exports or (b"next_plugin" in exports) != (label != "suppressed"):
+                raise RuntimeError(f"incorrect default-library roots {exports[-900:]!r} {log[:600]!r}")
+            print(label, mode, [line for line in log.splitlines() if b"selection_passes=" in line], flush=True)
     print("Verified explicit and transitive default libraries", flush=True)
 
 

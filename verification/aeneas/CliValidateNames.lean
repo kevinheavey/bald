@@ -21,7 +21,7 @@ def common : List Str :=
    toStr "--no-incremental", toStr "--incremental-full", toStr "--incremental-record", toStr "--lto-library",
    toStr "--lto-worker", toStr "--mmap-output-file", toStr "--no-mmap-output-file"]
 
-def coff : List Str := [toStr "--verbose", toStr "--msvc-ltcg", toStr "--msvc-c2"]
+def coff : List Str := [toStr "--verbose", toStr "--msvc-ltcg", toStr "--msvc-c2", toStr "--msvc-c2-bc26"]
 
 def layout : List Str :=
   [toStr "--spare-program-headers", toStr "--section-order", toStr "--section-align",

@@ -84,6 +84,7 @@ fn generate<'a>(
     let pe = request.options;
     let direct = pe.msvc_c2 || implicit_ltcg;
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
+    let mut batch = bald_msvc_librarian::lazy::Batch::default();
     let mut staging = bald_msvc_librarian::Work::default();
     if let Some(link) = pe.msvc_ltcg.as_deref().filter(|_| !direct) {
         let mut i = 0;
@@ -98,15 +99,24 @@ fn generate<'a>(
                 datas.drain(i + 1..end);
                 modes.drain(i + 1..end);
             } else if thin::is_thin(datas[i]) {
-                let archive = bald_msvc_librarian::materialize(
-                    &mut staging,
-                    link,
-                    work.path(),
-                    &paths[i],
-                    datas[i],
-                    modes[i].whole,
-                    |p| bald_input_load::mmap_input(par, context, p),
-                )?;
+                let archive = if cfg!(windows)
+                    && !modes[i].whole
+                    && let Some(machine) = datas.iter().find_map(|d| bald_msvc_librarian::lazy::machine(d))
+                    && let Some(data) =
+                        batch.prepare(machine, i, &paths[i], work.path().join(format!("{i}.lib")), datas[i])?
+                {
+                    data
+                } else {
+                    bald_msvc_librarian::materialize(
+                        &mut staging,
+                        link,
+                        work.path(),
+                        &paths[i],
+                        datas[i],
+                        modes[i].whole,
+                        |p| bald_input_load::mmap_input(par, context, p),
+                    )?
+                };
                 datas[i] = context.storage().retain(archive).as_slice();
             }
             i += 1;
@@ -494,6 +504,33 @@ fn generate<'a>(
         (result.object, selected, Vec::new(), result.owners)
     } else {
         let cmd = command.as_mut().context("missing MSVC LINK command")?;
+        if !batch.is_empty() {
+            fs::write(work.path().join("inputs.rsp"), &files)?;
+            let discover = !pe.no_default_libraries && (!pe.include_optional.is_empty() || !pe.include_glob.is_empty());
+            batch.resolve(
+                cmd,
+                work.path(),
+                &mut staging,
+                |p| Ok(bald_input_load::mmap_input(par, context, p)?.to_vec()),
+                |i, bytes| {
+                    datas[i] = context.storage().retain(bytes).as_slice();
+                    kinds[i] = classify(datas[i], &mut Some(machine))?;
+                    Ok(())
+                },
+                (discover, |cmd, log| {
+                    if discover {
+                        discovery.extend(
+                            cmd,
+                            bald_msvc_librarian::verify_search(log, dirs)?,
+                            &pe.include_optional,
+                            &pe.include_glob,
+                        )
+                    } else {
+                        Ok(false)
+                    }
+                }),
+            )?;
+        }
         if request.common.stats {
             staging.report();
         }
@@ -509,6 +546,12 @@ fn generate<'a>(
             if pe.no_default_libraries {
                 break result;
             }
+            #[cfg(unix)]
+            let result = {
+                let (object, mut log) = result;
+                bald_msvc_librarian::normalize_wine_search(&mut log)?;
+                (object, log)
+            };
             let libraries = bald_msvc_librarian::verify_search(&result.1, dirs)?;
             if !discovery.extend(cmd, libraries, &pe.include_optional, &pe.include_glob)? {
                 break result;

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-file-ranges.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true
 bald-pdb-msf.workspace = true
@@ -20,6 +21,9 @@ memmap2.workspace = true
 twox-hash.workspace = true
 
 [dev-dependencies]
+bald-pdb-msf-file.workspace = true
+bald-test-support-par.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

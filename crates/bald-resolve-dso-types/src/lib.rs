@@ -269,7 +269,8 @@ fn apply<'a>(
         resolution.dso_name_globals = cache;
         return Ok(());
     }
-    let history = if shared { FxHashMap::default() } else { history::collect(par, resolution, files, &cache) };
+    let history =
+        if shared || !regular { FxHashMap::default() } else { history::collect(par, resolution, files, &cache) };
     // Each definition is judged on its own; only the first of a name, in
     // library order, becomes a candidate. Large libraries (libLLVM exports
     // tens of thousands of names) are judged in parallel, in order.
@@ -313,16 +314,46 @@ fn apply<'a>(
         .iter(&libraries)
         .zip(&offsets)
         .map_par(|par, (&library, &offset)| {
-            // In an executable, only a TLS definition can collide with
-            // another library without a global in the cache. Use raw symbol
-            // types when few keys are likely to need full records. Advance
-            // the ordinal for every key, including version aliases.
+            // In an executable, kind and history only see native definitions.
+            // A library with no TLS can therefore skip all other records.
+            // The cache follows exact key order, including version aliases.
+            // Edited maps have no such order and use the full walk below.
             let keys = library.defs.key_count();
-            if !shared && keys >= PARALLEL_DEFINITIONS && resolution.globals.len() < keys / 8 {
+            if !shared && keys != 0 && !library.has_tls_definitions {
+                if !regular {
+                    return Vec::new();
+                }
+                let hits = &cache[offset..offset + keys];
+                let flag = |(ordinal, &id): (usize, &Option<GlobalId>)| {
+                    if !id.is_some_and(native) {
+                        return None;
+                    }
+                    let (name, index) = library.defs.key_at(ordinal)?;
+                    judge(offset, ordinal, name, library.defs.record(index)?)
+                };
+                if keys >= PARALLEL_DEFINITIONS {
+                    return par
+                        .iter(hits)
+                        .with_min_len(PARALLEL_DEFINITIONS / 4)
+                        .enumerate()
+                        .filter_map(flag)
+                        .collect();
+                }
+                return hits.iter().enumerate().filter_map(flag).collect();
+            }
+            // TLS can conflict across libraries with no native reference.
+            // Read the raw type for every key when hits are sparse or the
+            // library is too small to split the full walk across threads.
+            if !shared
+                && keys != 0
+                && (keys < PARALLEL_DEFINITIONS
+                    || resolution.globals.len() < keys / 8
+                    || cache[offset..offset + keys].iter().filter(|h| h.is_some()).count() < keys / 8)
+            {
                 let mut ordinal = 0;
                 let mut candidates = Vec::new();
                 if library.defs.for_each_raw_key(|name, index, raw| {
-                    if (cache[offset + ordinal].is_some() || raw.sym_type() == STT_TLS)
+                    if (raw.sym_type() == STT_TLS || regular && cache[offset + ordinal].is_some_and(native))
                         && let Some(symbol) = library.defs.record(index)
                         && let Some(flagged) = judge(offset, ordinal, name, symbol)
                     {

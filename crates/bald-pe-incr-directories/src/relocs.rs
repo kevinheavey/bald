@@ -2,10 +2,6 @@ use bald_pe_incr_image::image;
 use bald_pe_incr_tables::headers::{DIRECTORY_BASERELOC, Headers};
 use bald_pe_incr_tables::tables;
 
-fn put32(image: &mut image::Image<'_>, at: usize, value: u32) -> Result<(), String> {
-    image.write(at, &value.to_le_bytes())
-}
-
 /// Rebuild `.reloc`, the image's last section, which may grow or shrink.
 pub fn rewrite(
     par: &bald_par::Par,
@@ -52,10 +48,10 @@ pub fn rewrite(
         image.write(coff_sections_at, &count.to_le_bytes())?;
         image.fill(section.at, 40, 0)?;
         image.resize(start);
-        put32(image, headers.directory_at(DIRECTORY_BASERELOC), 0)?;
-        put32(image, headers.directory_at(DIRECTORY_BASERELOC) + 4, 0)?;
-        put32(image, headers.size_of_image_at(), rva)?;
-        put32(image, initialized_at, others)?;
+        image.write_u32(headers.directory_at(DIRECTORY_BASERELOC), 0)?;
+        image.write_u32(headers.directory_at(DIRECTORY_BASERELOC) + 4, 0)?;
+        image.write_u32(headers.size_of_image_at(), rva)?;
+        image.write_u32(initialized_at, others)?;
         return Ok(());
     }
     let raw = (table.len() as u32).next_multiple_of(headers.file_alignment.max(1));
@@ -64,12 +60,12 @@ pub fn rewrite(
     }
     image.write(start, &table)?;
     image.fill(start + table.len(), raw as usize - table.len(), 0)?;
-    put32(image, section.at + 8, table.len() as u32)?;
-    put32(image, section.at + 16, raw)?;
-    put32(image, headers.directory_at(DIRECTORY_BASERELOC) + 4, table.len() as u32)?;
+    image.write_u32(section.at + 8, table.len() as u32)?;
+    image.write_u32(section.at + 16, raw)?;
+    image.write_u32(headers.directory_at(DIRECTORY_BASERELOC) + 4, table.len() as u32)?;
     let end = (rva + table.len() as u32).next_multiple_of(headers.section_alignment.max(1));
-    put32(image, headers.size_of_image_at(), end)?;
-    put32(image, initialized_at, others + raw)?;
+    image.write_u32(headers.size_of_image_at(), end)?;
+    image.write_u32(initialized_at, others + raw)?;
     Ok(())
 }
 

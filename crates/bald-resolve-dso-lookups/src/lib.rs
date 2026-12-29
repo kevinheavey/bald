@@ -66,7 +66,8 @@ pub fn collect(
         let mut found = Vec::with_capacity(capacity);
         let mut regular = false;
         for library in dsos.iter().chain(needed) {
-            let confirms = library.defs.confirms(par, keys);
+            // The versioned path resolves spellings without using cached hashes.
+            let confirms = if defaults.is_none() { library.defs.confirms(par, keys) } else { None };
             for (at, &name) in library.defs.keys().enumerate() {
                 let confirm = confirms.map(|hashes| hashes[at]);
                 let id = defaults
@@ -130,12 +131,19 @@ fn definition(
     lookup: &impl Fn(&[u8], Option<u64>) -> Option<GlobalId>,
     defaults: &rustc_hash::FxHashMap<Vec<u8>, GlobalId>,
 ) -> Option<GlobalId> {
-    let Some(at) = name.iter().position(|&byte| byte == b'@') else { return lookup(name, None) };
+    // A library record matters only if the program can override this
+    // spelling. Keep the actual definition lookup for a possible match.
+    let exact = lookup(name, None);
+    if exact.is_none() && defaults.is_empty() {
+        return None;
+    }
+    let Some(at) = name.iter().position(|&byte| byte == b'@') else { return exact };
+    let id = exact.or_else(|| defaults.get(name).copied())?;
     let symbol = library.defs.get(name)?;
     if library.defs.get(&name[..at]).is_some_and(|default| default.version == symbol.version) {
         return None;
     }
-    lookup(name, None).or_else(|| defaults.get(name).copied())
+    Some(id)
 }
 
 #[cfg(test)]

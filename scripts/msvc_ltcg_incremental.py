@@ -6,6 +6,11 @@ import re
 REUSED = b"Bald reused the unchanged MSVC LTCG object"
 
 
+def compiled_nothing(log):
+    """Whether Bald reused the whole object, or C2 every function in it."""
+    return REUSED in log or re.search(rb"\b0 of [1-9]\d* functions", log) is not None
+
+
 def incremental_links(directory, tools, driver, env, pdbutil, run, verify_pe, pdb_check):
     env = dict(env, VSLANG="1033")
     common = ["/nologo", "/entry:entry", "/nodefaultlib", "/subsystem:console", "/opt:ref",
@@ -41,7 +46,7 @@ def incremental_links(directory, tools, driver, env, pdbutil, run, verify_pe, pd
         stats = re.search(rb"(\d+) of (\d+) functions", log)
         if REUSED in log and (mode in ("cold", "edit") or extra or name == "ref"):
             raise RuntimeError(f"{name} unexpectedly bypassed code generation: {log!r}")
-        if mode == "warm" and REUSED not in log and (not stats or int(stats[1]) != 0):
+        if mode == "warm" and not compiled_nothing(log):
             raise RuntimeError(f"{name} did not reuse unchanged code: {log!r}")
         if mode == "edit" and (not stats or not 0 < int(stats[1]) < int(stats[2])):
             raise RuntimeError(f"{name} did not partially recompile: {log!r}")
@@ -162,7 +167,7 @@ def zlib_edits(directory, tools, driver, env, pdbutil, run, pdb_check, reference
         run(directory, [directory / "edit.exe", "edit.gz"], env,
             diagnostic=b"large_inflate(): edited" if step >= 2 else b"large_inflate(): OK")
         stats = re.search(rb"(\d+) of (\d+) functions", log)
-        if step % 2 and (not stats or int(stats[1]) != 0):
+        if step % 2 and not compiled_nothing(log):
             raise RuntimeError(f"unchanged zlib functions were not reused: {log!r}")
         if step == 2 and (not stats or not 0 < int(stats[1]) < int(stats[2])):
             raise RuntimeError(f"expected a partial rebuild of zlib: {log!r}")
@@ -239,7 +244,7 @@ __declspec(noinline) int check(const std::vector<std::string>& items) {
             run(directory, [exe], env, 42)
             if full and any(exe.with_suffix(ext).exists() for ext in (".iobj", ".ipdb")):
                 raise RuntimeError(f"full debug link left incremental state for {exe.name}")
-            if not fallback and step > 1 and not re.search(rb"\b0 of [1-9]\d* functions", log):
+            if not fallback and step > 1 and not compiled_nothing(log):
                 raise RuntimeError(f"expected unchanged C++ code on pass {step}: {log!r}")
             observed = pdb_check(directory, name, pdbutil, files)
             info = (directory / (name + ".txt")).read_bytes()

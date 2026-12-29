@@ -36,6 +36,56 @@ These are known and were left, as no real link is known to reach them:
 - A cycle of assignments that grows for ever is still followed for as many
   rounds as the script allows. Only layouts that come back are found.
 
+## Look up versioned library records on demand
+
+A library can list a versioned name that no definition in the
+executable can override. Look for an exact match or a default
+version in the executable before fetching the library records.
+For a possible match, keep both library lookups that distinguish
+the default from an independent version. A single worker no
+longer fills a confirmation cache that this path does not use.
+
+With prebuilt x86-64 objects and both libedit and libbsd linked
+from archives, the GNU link took 2.5% less time for SQLite, 3.1%
+less for Dash and 3.0% less for GNU bc. All twelve copies improved
+for each program, with 504 pairs for SQLite and 360 for each of
+the others on CPUs 0–5. The comparison includes sparse type checks
+in both builds and uses fresh outputs with linker caches disabled.
+The shared-library variants were within 1% in either direction.
+
+## Skip shared-library records that cannot cause a type conflict
+
+In a GNU executable link, Bald checks symbol types against the
+program's definitions and against definitions in other shared
+libraries. For a library without thread-local definitions, use
+the program's cached matches to find the records worth checking.
+For a library with thread-local definitions, also check those
+symbols even when the program never mentions them. Edited maps
+still take the full walk.
+
+Across 12 GNU links of prebuilt x86-64 inputs, the geometric
+mean of paired elapsed times fell 2.18%. Each program had 280
+pairs on CPUs 0–5, using ten copies per release build with fresh
+outputs and linker caches disabled. FFmpeg fell 3.9%, ffprobe
+4.7%, FeatherPad 4.0% and Tesseract 2.4%. All ten copies improved
+for each of those programs. Git, Ninja and qpdf changed little.
+
+## Reserve room for the first shared definition of a name
+
+Large links can index each group of libraries by name so that
+lookups need only ask each group. Start each map with room for
+the sum of the key counts in its group, capped at 16,384 keys.
+The cap limits wasted space when the same names occur in many
+libraries. The map can still grow as needed.
+
+Of nine x86-64 GNU links with prebuilt inputs, Surf was the one
+clear win. Its elapsed time fell 2.7% across 192 paired runs with
+eight copies of each release build on CPUs 0–5, fresh outputs
+and empty linker caches. A higher cap of 32,768 saved 3.7% on
+Surf but slowed a six-worker test with 128 libraries repeating
+the same 2,048 names by 3.7%. With the lower cap that test ran
+2.6% faster and the case with distinct names ran 4.0% faster.
+
 ## Limit discarded-definition checks to possible referrers
 
 In a GNU static link, a single local symbol in a discarded section

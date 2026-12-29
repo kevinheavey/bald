@@ -290,4 +290,10 @@ def GcTable := got do
   let (t,next) ← bald_cache_gc_codec.table l 1#usize 2#usize 4#usize
   ok (t.map (·.val.map (·.val)),next.val)
 
+/-- Header revisions for GNU and LLD mode. -/
+def GcRevision := got do
+  let gnu ← bald_cache_gc_codec.revision false
+  let lld ← bald_cache_gc_codec.revision true
+  ok (gnu.val,lld.val)
+
 end CacheStageCases

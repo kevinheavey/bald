@@ -141,43 +141,35 @@ impl Proof {
 }
 impl Proof {
     fn encode(&self, generation: [u8; 16]) -> Vec<u8> {
-        let mut bytes = MAGIC.to_vec();
-        bytes.extend_from_slice(&generation);
-        bytes.extend_from_slice(&(self.aliases.len() as u32).to_le_bytes());
-        bytes.extend_from_slice(&(self.groups.len() as u32).to_le_bytes());
-        for &((len, hash, confirm), group) in &self.aliases {
-            bytes.extend_from_slice(&len.to_le_bytes());
-            bytes.extend_from_slice(&hash.to_le_bytes());
-            bytes.extend_from_slice(&confirm.to_le_bytes());
-            bytes.extend_from_slice(&group.to_le_bytes());
-        }
-        for &(group, count, fixed) in &self.groups {
-            bytes.extend_from_slice(&group.to_le_bytes());
-            bytes.extend_from_slice(&count.to_le_bytes());
-            bytes.extend_from_slice(&u32::from(fixed).to_le_bytes());
-        }
-        let check = bald_input_cache_check::blob_check(&bytes);
-        bytes.extend_from_slice(&check.to_le_bytes());
-        bytes
+        let payload_len = 8 + self.aliases.len() * 24 + self.groups.len() * 12;
+        bald_input_cache_check::encode_side_record(MAGIC, generation, payload_len, |bytes| {
+            bytes.extend_from_slice(&(self.aliases.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&(self.groups.len() as u32).to_le_bytes());
+            for &((len, hash, confirm), group) in &self.aliases {
+                bytes.extend_from_slice(&len.to_le_bytes());
+                bytes.extend_from_slice(&hash.to_le_bytes());
+                bytes.extend_from_slice(&confirm.to_le_bytes());
+                bytes.extend_from_slice(&group.to_le_bytes());
+            }
+            for &(group, count, fixed) in &self.groups {
+                bytes.extend_from_slice(&group.to_le_bytes());
+                bytes.extend_from_slice(&count.to_le_bytes());
+                bytes.extend_from_slice(&u32::from(fixed).to_le_bytes());
+            }
+        })
     }
     fn decode(bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
-        let end = bytes.len().checked_sub(4)?;
+        let bytes = bald_input_cache_check::side_record(bytes, MAGIC, generation)?;
         let u32_at = |at| Le::read::<u32>(bytes, at);
         let u64_at = |at| Le::read::<u64>(bytes, at);
-        if bytes.get(..8)? != MAGIC
-            || bytes.get(8..24)? != generation
-            || bald_input_cache_check::blob_check(bytes.get(..end)?) != u32_at(end)?
-        {
-            return None;
-        }
-        let (aliases, groups) = (u32_at(24)? as usize, u32_at(28)? as usize);
-        let grouped = 32usize.checked_add(aliases.checked_mul(24)?)?;
-        if grouped.checked_add(groups.checked_mul(12)?)? != end {
+        let (aliases, groups) = (u32_at(0)? as usize, u32_at(4)? as usize);
+        let grouped = 8usize.checked_add(aliases.checked_mul(24)?)?;
+        if grouped.checked_add(groups.checked_mul(12)?)? != bytes.len() {
             return None;
         }
         let aliases: Vec<_> = (0..aliases)
             .map(|i| {
-                let at = 32 + i * 24;
+                let at = 8 + i * 24;
                 Some(((u32_at(at)?, u64_at(at + 4)?, u64_at(at + 12)?), u32_at(at + 20)?))
             })
             .collect::<Option<_>>()?;

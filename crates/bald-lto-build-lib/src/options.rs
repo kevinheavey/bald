@@ -17,7 +17,7 @@ pub struct Options {
 
 pub enum Action {
     Help,
-    Build { options: Options, target: Option<String>, runtime_image: Option<PathBuf> },
+    Build { options: Box<Options>, target: Option<String>, runtime_image: Option<PathBuf> },
 }
 
 impl Options {
@@ -85,6 +85,6 @@ impl Options {
         if target.is_none() && options.llvm_config.is_empty() {
             options.llvm_config = "llvm-config".into();
         }
-        Ok(Action::Build { options, target, runtime_image })
+        Ok(Action::Build { options: Box::new(options), target, runtime_image })
     }
 }

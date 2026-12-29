@@ -57,7 +57,10 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
             par.chunks(&dsos, run)
                 .enumerate()
                 .map(|(at, dsos)| {
-                    let mut first = FxHashMap::default();
+                    // Libraries can export the same names. Bound the initial reservation
+                    // for each run and let the map grow if most keys are distinct.
+                    let capacity = dsos.iter().map(|dso| dso.key_count()).sum::<usize>().min(16_384);
+                    let mut first = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
                     for (offset, dso) in dsos.iter().enumerate() {
                         add_keys(&mut first, dso, (at * run + offset) as u32);
                     }

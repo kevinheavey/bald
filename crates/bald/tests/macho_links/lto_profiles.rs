@@ -22,7 +22,9 @@ fn context_sensitive_profiles_reach_full_and_thin_lto() {
     let t = TestDir::new();
     let dir = t.dir.path();
     let tool = |name: &str| {
-        let mut command = Command::new(bin.join(name));
+        // The Windows SDK of the LTO helper has no `llvm-profdata`: PATH has the installer's.
+        let own = bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        let mut command = Command::new(if own.is_file() { own } else { name.into() });
         command.current_dir(dir);
         command
     };

@@ -80,6 +80,29 @@ fn an_index_answers_as_the_walk_does() {
 }
 
 #[test]
+fn the_index_can_grow_past_its_initial_reservation() {
+    let storage = LinkStorage::new();
+    let image = bald_test_support_elf_images::shared_image(0x12);
+    let names: Vec<_> = (0..32_000).map(|i| format!("name{i}")).collect();
+    bald_test_support_par::par(|par| {
+        let one = SharedObject::parse(par, &storage, "l.so".into(), "l.so", &image, false).unwrap();
+        let symbol = *one.defs.get(b"f1").unwrap();
+        let mut defs = Map::default();
+        for name in &names {
+            defs.insert(name.as_bytes(), symbol);
+        }
+        let many = one.with_defs(defs);
+        let index = FirstDefinitions::new(par, vec![&many, &one, &many], usize::MAX);
+        assert!(index.is_indexed());
+        for name in &names {
+            assert_eq!(index.get(name.as_bytes()).unwrap().0, 0);
+        }
+        assert_eq!(index.get(b"f1").unwrap().0, 1);
+        assert!(!index.has_key(b"missing"));
+    });
+}
+
+#[test]
 fn gathered_requests_answer_as_the_walk_does() {
     let storage = LinkStorage::new();
     let image = bald_test_support_elf_images::shared_image(0x12);

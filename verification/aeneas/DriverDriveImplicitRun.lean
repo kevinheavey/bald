@@ -83,10 +83,21 @@ def mark (path : Option String) (layout : Bool) : Option (Option String) := do
 theorem markEmpty (path : Option String) : mark path false = some path := by
   cases path <;> simp [mark,guard,markReturn.1,markReturn.2]
 
+/-- For an empty replay, map_or_else calls the closure that borrows both
+records from the original configuration. The owned arm is outside this path. -/
+def scriptedView (s : State) (scripted : Option (C × E × Option Unit)) :
+    Option (C × E × Option Unit) := do
+  guard scripted.isNone
+  guard (scriptedPath data_fn_scripted && unchangedPath data_fn_unchanged && viewPath data_fn_view)
+  return (s.common, s.elf, s.sections)
+
+theorem borrowed (s : State) : scriptedView s none = some (s.common, s.elf, s.sections) := by
+  simp [scriptedView,viewReturn.1,viewReturn.2.1,viewReturn.2.2,guard]
+
 /-- bb3 checks the version predicate, bb16 the success of mutate, bb19
 the actual returned Option. Only the fallthrough from bb19 bypasses the
 entire output comparison and its layout overwrite and discard. bb48
-selects the ELF whose sections feed the veto. -/
+borrows the arguments whose ELF sections feed the veto. -/
 def applyScripts (s : State) :
     Option (Option (C × E × Option Unit) × State × Option String) := do
   let version ← anyEmpty s.scripts
@@ -94,34 +105,32 @@ def applyScripts (s : State) :
   let removal ← mark s.cachePath layout
   let (scripted, after) ← mutate s
   guard (scriptsPath data_fn_scripts version true scripted.isSome)
-  let elf := (scripted.map Prod.snd).getD (after.elf, after.sections)
-  guard (vetoPath data_fn_veto elf.2.isSome)
+  let (_, _, sections) ← scriptedView after scripted
+  guard (vetoPath data_fn_veto sections.isSome)
   return (scripted, after, removal)
 
 theorem applyEmpty (s : State) (h : Fresh s) :
     applyScripts s = some (none, s, s.cachePath) := by
   simp [applyScripts, mutateEmpty s h.1 h.2.1,h.1,anyEmpty,markEmpty,scriptsReturn.1,
-    h.2.2,vetoReturn,guard]
+    borrowed,h.2.2,vetoReturn,guard]
 
-/-- Stop at the arguments to append_implied_inputs in link_full bb71.
+/-- Stop at the arguments to append_implied_inputs in link_full bb68.
 The reused fullRows check covers the actual bb61 call, Continue payload,
-view, map, unwrap_or, units move and both borrows to append. -/
+scripted_view call, units move and both borrows to append. -/
 def original (s : State) : Option (State × (C × E) × List U × Option String) := do
   let (scripted, after, removal) ← applyScripts s
-  guard (DriverDriveSites.fullRows fn_full data_fn_full && viewPath data_fn_view)
-  let args := (after.common, after.elf)
-  let mapped := scripted.map (fun (c,e,_) => (c,e))
-  return (after, mapped.getD args, after.units, removal)
+  guard (DriverDriveSites.fullRows fn_full data_fn_full)
+  let (common, elf, _) ← scriptedView after scripted
+  return (after, (common, elf), after.units, removal)
 
 theorem originalArgs (s : State) (h : Fresh s) :
     original s = some (s, (s.common,s.elf), s.units, s.cachePath) := by
-  unfold original
-  rw [applyEmpty s h, DriverDriveSites.fullOperands, viewReturn]
-  rfl
+  simp [original, applyEmpty s h, DriverDriveSites.fullOperands, borrowed, guard]
 
 #print axioms replayEmpty
 #print axioms mutateEmpty
 #print axioms markEmpty
+#print axioms borrowed
 #print axioms applyEmpty
 #print axioms originalArgs
 

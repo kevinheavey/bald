@@ -1,0 +1,87 @@
+name: Publish vcpkg corpus
+on:
+  workflow_run:
+    workflows: [vcpkg corpus]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Successful main vcpkg corpus run IDs separated by spaces
+        required: true
+      upload:
+        description: Publish after validation
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: vcpkg-publish
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+      base: ${{ steps.prepare.outputs.base }}
+    steps:
+      - run: echo "VCPKG_CORPUS=$RUNNER_TEMP/corpus" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y ripgrep zstd
+      - name: Collect main captures and system inventories
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNS: ${{ inputs.runs || github.event.workflow_run.id }}
+        run: python3 scripts/vcpkg-corpus/publisher.py collect
+      - id: prepare
+        run: python3 scripts/vcpkg-corpus/publisher.py prepare
+      - id: bundle
+        if: steps.prepare.outputs.base
+        uses: actions/upload-artifact@v7
+        with:
+          name: checked-vcpkg
+          path: ${{ runner.temp }}/corpus/checked
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.artifact && (github.event_name == 'workflow_run' || inputs.upload)
+    environment: vcpkg-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/hub"
+          "$RUNNER_TEMP/hub/bin/pip" install huggingface-hub==2.8.0
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/corpus/checked
+      - name: Publish checked files under vcpkg/
+        env:
+          VCPKG_CORPUS: ${{ runner.temp }}/corpus
+          BASE: ${{ needs.prepare.outputs.base }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: '"$RUNNER_TEMP/hub/bin/python" -I scripts/vcpkg-corpus/publisher.py upload'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vcpkg-replay-pin
+          path: scripts/vcpkg-corpus/dataset.json

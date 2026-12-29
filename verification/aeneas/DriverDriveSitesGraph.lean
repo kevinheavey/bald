@@ -17,9 +17,9 @@ open Op Flow
 /-- Nonincremental, below the deferral threshold at both reads,
 and no post-expansion replacement pool. -/
 def full (p : Program) : Flow Op :=
-  lower p [(26,warm),(32,expand),(61,scripts),(71,implied),(103,enter),
-    (164,residual),(149,residual),(133,residual),(115,residual),(153,cleanup)]
-    [(3,flag false),(24,flag false),(37,flag false),(77,.other)] 96 0
+  lower p [(26,warm),(32,expand),(61,scripts),(68,implied),(100,enter),
+    (161,residual),(146,residual),(130,residual),(112,residual),(150,cleanup)]
+    [(3,flag false),(24,flag false),(37,flag false),(74,.other)] 96 0
 
 def handoff := lower fn_fullExpanded [(2,forward)] [] 8 0
 

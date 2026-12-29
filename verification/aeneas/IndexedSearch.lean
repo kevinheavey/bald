@@ -228,7 +228,7 @@ theorem index_same {content} (cells : _root_.bald_dynamic.bald_dso_definitions.C
     exact ⟨rfl,rfl⟩
   replace large := large (by omega)
   have parsed := fun u mem => (large u mem).parsed
-  obtain ⟨same,index⟩ := new_ok (σ := Real σ) rfl (fun u mem => listed_walks cells (large u mem)) made
+  obtain ⟨same,index⟩ := new_ok (σ := Real σ) (fun u mem => listed_walks cells (large u mem)) made
   refine ⟨same,?_⟩
   subst same
   obtain ⟨h,hash⟩ := hashes

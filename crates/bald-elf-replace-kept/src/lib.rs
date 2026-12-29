@@ -62,44 +62,36 @@ impl Kept {
     }
 
     fn encode(&self, generation: [u8; 16]) -> Vec<u8> {
-        let mut bytes = MAGIC.to_vec();
-        bytes.extend_from_slice(&generation);
-        bytes.extend_from_slice(&(self.ranges.len() as u64).to_le_bytes());
-        bytes.extend_from_slice(&(self.owners.len() as u64).to_le_bytes());
-        bytes.extend_from_slice(&(self.tables.len() as u64).to_le_bytes());
-        for &(start, size) in &self.ranges {
-            bytes.extend_from_slice(&start.to_le_bytes());
-            bytes.extend_from_slice(&size.to_le_bytes());
-        }
-        for table in &self.tables {
-            bytes.extend_from_slice(&table.to_le_bytes());
-        }
-        for owner in &self.owners {
-            bytes.extend_from_slice(&owner.to_le_bytes());
-        }
-        let check = bald_input_cache_check::blob_check(&bytes);
-        bytes.extend_from_slice(&check.to_le_bytes());
-        bytes
+        let payload_len = 24 + self.ranges.len() * 16 + self.tables.len() * 8 + self.owners.len() * 4;
+        bald_input_cache_check::encode_side_record(MAGIC, generation, payload_len, |bytes| {
+            bytes.extend_from_slice(&(self.ranges.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(&(self.owners.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(&(self.tables.len() as u64).to_le_bytes());
+            for &(start, size) in &self.ranges {
+                bytes.extend_from_slice(&start.to_le_bytes());
+                bytes.extend_from_slice(&size.to_le_bytes());
+            }
+            for table in &self.tables {
+                bytes.extend_from_slice(&table.to_le_bytes());
+            }
+            for owner in &self.owners {
+                bytes.extend_from_slice(&owner.to_le_bytes());
+            }
+        })
     }
 
     fn decode(bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
-        let (bytes, check) = bytes.split_last_chunk::<4>()?;
-        if bald_input_cache_check::blob_check(bytes).to_le_bytes() != *check {
-            return None;
-        }
+        let bytes = bald_input_cache_check::side_record(bytes, MAGIC, generation)?;
         let word = |at: usize| Le::read::<u64>(bytes, at);
-        if bytes.get(..8)? != MAGIC || bytes.get(8..24)? != generation {
-            return None;
-        }
         let count = |at: usize| usize::try_from(word(at)?).ok();
-        let (ranges, owners, tables) = (count(24)?, count(32)?, count(40)?);
-        let tabled = 48usize.checked_add(ranges.checked_mul(16)?)?;
+        let (ranges, owners, tables) = (count(0)?, count(8)?, count(16)?);
+        let tabled = 24usize.checked_add(ranges.checked_mul(16)?)?;
         let at = tabled.checked_add(tables.checked_mul(8)?)?;
         let owned = bytes.get(at..)?.as_chunks::<4>();
         if owned.0.len() != owners || !owned.1.is_empty() {
             return None;
         }
-        let ranges = (0..ranges).map(|i| Some((word(48 + i * 16)?, word(56 + i * 16)?))).collect::<Option<_>>()?;
+        let ranges = (0..ranges).map(|i| Some((word(24 + i * 16)?, word(32 + i * 16)?))).collect::<Option<_>>()?;
         let tables = (0..tables).map(|i| word(tabled + i * 8)).collect::<Option<_>>()?;
         Some(Self { ranges, owners: owned.0.iter().map(|word| u32::from_le_bytes(*word)).collect(), tables })
     }

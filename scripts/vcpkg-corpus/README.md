@@ -118,3 +118,22 @@ scripts/vcpkg-corpus/dataset.py publish DIR --upload  # public at once; needs a 
 
 Ports are untrusted. Their jobs have a read-only token that no step passes to them, no
 secrets, and no cache that other jobs read. Everything runs on GitHub's machines.
+
+### GitHub publisher
+
+`vcpkg-publish.yml` follows successful captures dispatched from main. The
+first Linux job collects those artifacts and looks back through up to 50
+successful captures for missing system inventories. It extends the current
+Hugging Face dataset, runs the same checks as local publication, and passes
+only the checked increment to a fresh runner. The second job uses the
+`vcpkg-publish` environment on main. Set its `HF_TOKEN` environment secret
+to a token with write access to the corpus dataset. Only the upload step
+receives it. Windows jobs and the preparation job have no Hub credentials.
+
+For earlier runs or a retry, dispatch **Publish vcpkg corpus** with one or
+more space-separated capture run IDs. Manual dispatch defaults to checking
+without publication. Enable **Publish after validation** to upload. If the
+dataset changes during upload, rerun both jobs to start from the new state.
+The publisher adds files under `vcpkg/` only. Existing packs are immutable.
+The resulting `vcpkg-replay-pin` artifact contains the new `dataset.json`.
+Update the Git replay pin separately when adopting that revision.

@@ -333,7 +333,7 @@ def snapshot_bald():
     try:
         os.link(config.BALD, snap)
     except OSError:
-        snap = config.BALD
+        snap = os.path.abspath(config.BALD)  # The links beside it are in another directory.
     for name in ("lld-link", "ld", "ld.lld"):
         link = os.path.join(BIN, name)
         if os.path.lexists(link):

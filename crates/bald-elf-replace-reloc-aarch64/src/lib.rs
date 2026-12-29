@@ -77,20 +77,6 @@ fn is_local_exec(kind: u32) -> bool {
     )
 }
 
-/// Fail unless the reference is to a definition in the image: code that
-/// reaches an import or an unbound weak name directly is a full link's to
-/// bind (a copy of the variable, a canonical procedure linkage entry, the
-/// place itself).
-fn defined(target: &Target) -> Result<(), String> {
-    if target.import.is_some() {
-        return Err("a direct reference to an import needs a full link".into());
-    }
-    if target.weak_undefined {
-        return Err("a direct reference to an undefined weak name needs a full link".into());
-    }
-    Ok(())
-}
-
 fn word(section: &mut [u8], at: usize) -> Result<&mut [u8], String> {
     at.checked_add(4)
         .and_then(|end| section.get_mut(at..end))
@@ -155,7 +141,7 @@ pub fn apply(
         R_AARCH64_NONE => Ok(None),
         R_AARCH64_ABS64 => bald_elf_replace_reloc::absolute64(section, at, addend, target, context.pie),
         R_AARCH64_ABS32 | R_AARCH64_ABS16 | R_AARCH64_MOVW_UABS_G0..=R_AARCH64_MOVW_SABS_G2 => {
-            defined(target)?;
+            target.require_definition()?;
             if context.pie && !target.absolute {
                 return Err("a narrow absolute relocation in a position-independent image".into());
             }
@@ -176,7 +162,7 @@ pub fn apply(
         | R_AARCH64_LDST32_ABS_LO12_NC
         | R_AARCH64_LDST64_ABS_LO12_NC
         | R_AARCH64_LDST128_ABS_LO12_NC => {
-            defined(target)?;
+            target.require_definition()?;
             if context.pie && target.absolute {
                 return Err("a PC-relative reference to an absolute symbol in a position-independent image".into());
             }

@@ -2,7 +2,7 @@
 //! Match object names and export keys here. After PDB type merging the
 //! symbol writer can translate each slot using the exporting module's map.
 use anyhow::{Context, Result, ensure};
-use bald_codeview_types::{FIRST, cstring_end, record_iter, u16_at, u32_at};
+use bald_codeview_types::{cstring_end, record_iter, u16_at, u32_at};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_STATIC, Symbol};
 use bald_pdb_model::TypeImport;
@@ -158,14 +158,12 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
         }
         i += 1;
     }
-    if extra.is_empty() {
-        return Ok(units);
-    }
-    if !sections.is_empty() {
+    if !extra.is_empty() && !sections.is_empty() {
         ensure!(
             sections.len() == 4 * (obj.sections.len() + 1) && u32_at(sections, 0)? as usize == units.len(),
             "inconsistent C2 module map"
         );
+        let lookup = std::cell::OnceCell::new();
         for section in extra {
             let first = obj.relocs(section).next().context("unowned C2 debug section")?;
             let symbol = obj.symbols.get(first.symbol.index()).context("invalid C2 debug relocation")?;
@@ -177,10 +175,16 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
             {
                 index = u32_at(sections, 4 * original)? as usize;
             }
-            let data = obj.sections[target - 1].characteristics & IMAGE_SCN_MEM_EXECUTE == 0;
-            if index == 0 && data && symbol.storage_class == IMAGE_SYM_CLASS_STATIC {
-                unknown.push(section);
-                continue;
+            if index == 0 && symbol.storage_class == IMAGE_SYM_CLASS_STATIC {
+                if obj.sections[target - 1].characteristics & IMAGE_SCN_MEM_EXECUTE == 0 {
+                    unknown.push(section);
+                    continue;
+                }
+                // PGO can omit static code owners. Index types only on the first omission.
+                let resolve = lookup.get_or_init(|| procedures(obj, &units, true));
+                if let Some(unit) = resolve.as_ref().ok().and_then(|find| find(section).ok()) {
+                    index = unit + 1;
+                }
             }
             ensure!(
                 index != 0 && index <= units.len(),
@@ -190,29 +194,31 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
             );
             units[index - 1].push(section);
         }
-        return Ok(units);
-    }
-    // Legacy helpers lack a section map. Only accept an unambiguous
-    // function ID and name from a single embedded type table.
-    let mut owners = FxHashMap::default();
-    for (index, unit) in units.iter().enumerate() {
-        let Some(&slot) = unit.get(1) else { continue };
-        let types = obj.section_data(&obj.sections[slot]);
-        ensure!(u32_at(types, 0)? == 4, "expected C13 types in MSVC LTCG object");
-        let mut id = FIRST;
-        for (slot, record) in record_iter(&types[4..]).enumerate() {
-            let record = record?;
-            let leaf = u16_at(record, 2)?;
-            if matches!(leaf, 0x1601 | 0x1602) {
-                let key = (id, string(record, 12)?);
-                owners.entry(key).and_modify(|v| *v = None).or_insert(Some(index));
-            }
-            // LF_PRECOMP expands to the entire imported prefix.
-            let step = if slot == 0 && leaf == 0x1509 { u32_at(record, 8)? } else { 1 };
-            id = id.checked_add(step).context("too many LTCG CodeView types")?;
+    } else if !extra.is_empty() {
+        let find = procedures(obj, &units, false)?;
+        for section in extra {
+            units[find(section)?].push(section);
         }
     }
-    for section in extra {
+    Ok(units)
+}
+
+// Never infer uniqueness across missing or precompiled type
+// streams. Legacy helpers without any module map retain their old rules.
+fn procedures<'a>(
+    obj: &'a CoffObject<'_>,
+    units: &[Vec<usize>],
+    strict: bool,
+) -> Result<impl Fn(usize) -> Result<usize> + 'a> {
+    let mut owners = bald_pdb_type_server::procedures::Procedures::default();
+    for (index, unit) in units.iter().enumerate() {
+        let has_types = unit.get(1).is_some_and(|&i| obj.section_name_at(i) == b".debug$T");
+        ensure!(!strict || has_types, "incomplete CodeView types");
+        let Some(&slot) = unit.get(1) else { continue };
+        let types = obj.section_data(&obj.sections[slot]);
+        owners.add(index, types, strict)?;
+    }
+    Ok(move |section: usize| {
         let symbols = obj.section_data(&obj.sections[section]);
         let mut owner = None;
         subsections(symbols, |kind, _, body| {
@@ -220,9 +226,7 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
                 for record in record_iter(body) {
                     let record = record?;
                     if matches!(u16_at(record, 2)?, 0x1146 | 0x1147) {
-                        let key = (u32_at(record, 28)?, string(record, 39)?);
-                        let unit =
-                            owners.get(&key).copied().flatten().context("ambiguous LTCG procedure without IPDB")?;
+                        let unit = owners.owner(u32_at(record, 28)?, string(record, 39)?)?;
                         ensure!(owner.is_none_or(|old| old == unit), "conflicting LTCG procedure owners");
                         owner = Some(unit);
                     }
@@ -230,9 +234,8 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
             }
             Ok(())
         })?;
-        units[owner.context("unowned LTCG debug section without IPDB")?].push(section);
-    }
-    Ok(units)
+        owner.context("unowned LTCG debug section without IPDB")
+    })
 }
 
 #[cfg(test)]

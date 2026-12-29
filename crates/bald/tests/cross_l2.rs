@@ -3,13 +3,26 @@
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::elf_image::Image;
 
+/// What `la.tls.desc $a0, symbol` stands for, which Clang 18 does not know.
+fn descriptor(symbol: &str) -> String {
+    [
+        ("PC_HI20", "pcalau12i $a0, 0"),
+        ("PC_LO12", "addi.d $a0, $a0, 0"),
+        ("LD", "ld.d $ra, $a0, 0"),
+        ("CALL", "jirl $ra, $ra, 0"),
+    ]
+    .map(|(kind, instruction)| format!(".reloc ., R_LARCH_TLS_DESC_{kind}, {symbol}\n{instruction}\n"))
+    .concat()
+        + &format!(".type {symbol}, @tls_object\n")
+}
+
 #[test]
 fn imported_tls_must_reach_the_loader_slot() {
     let Some(t) = AsmLinks::ready(&["clang"], false) else { return };
     let target = "loongarch64-linux-gnu";
     let provider = t.obj_for("provider", target, &[], ".section .tdata,\"awT\",@progbits\n.globl imp\nimp: .word 7\n");
-    let input =
-        t.obj_for("input", target, &[], ".text\n.globl _start\n_start: la.tls.desc $a0, imp\nadd.d $a0, $a0, $tp\n");
+    let source = format!(".text\n.globl _start\n_start:\n{}add.d $a0, $a0, $tp\n", descriptor("imp"));
+    let input = t.obj_for("input", target, &[], &source);
     for driver in ["ld.bfd", "ld.lld"] {
         let linker = t.bald(driver);
         t.link_to_ok(&linker, "lib.so", &["-shared", &provider], false);
@@ -49,8 +62,9 @@ fn local_tls_offset_must_survive_word_sign_extension() {
     // NOBITS puts the symbol at the limit without a large file.
     for gap in [0x7fff_ffff_u32, 0x8000_0000] {
         let source = format!(
-            ".text\n.globl _start\n_start: la.tls.desc $a0, own\nadd.d $a0, $a0, $tp\n\
-                              .section .tbss,\"awT\",@nobits\n.space {gap}\nown: .space 1\n"
+            ".text\n.globl _start\n_start:\n{}add.d $a0, $a0, $tp\n\
+             .section .tbss,\"awT\",@nobits\n.space {gap}\nown: .space 1\n",
+            descriptor("own")
         );
         let input = t.obj_for("local", "loongarch64-linux-gnu", &[], &source);
         for driver in ["ld.bfd", "ld.lld"] {

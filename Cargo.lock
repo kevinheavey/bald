@@ -4901,16 +4901,14 @@ name = "bald-elf-replace-needed"
 version = "2.0.0"
 dependencies = [
  "bald-elf-replace",
+ "bald-elf-replace-demand",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
- "bald-elf-replace-object",
  "bald-elf-replace-old",
  "bald-elf-replace-places",
- "bald-elf-replace-state",
  "bald-elf-types",
  "bald-input-name",
- "bald-input-types",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
@@ -15837,6 +15835,7 @@ name = "bald-msvc-librarian"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-ar",
  "bald-coff",
  "bald-coff-archive",
  "bald-env",
@@ -19052,10 +19051,14 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-file-ranges",
  "bald-par",
  "bald-pdb-msf",
+ "bald-pdb-msf-file",
+ "bald-test-support-par",
  "memmap2",
  "rustc-hash",
+ "tempfile",
  "twox-hash",
 ]
 
@@ -22471,6 +22474,7 @@ dependencies = [
  "bald-coff-types",
  "bald-par",
  "bald-pdb-model",
+ "bald-pdb-type-server",
  "rustc-hash",
 ]
 

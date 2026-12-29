@@ -2,7 +2,7 @@ mod script_errors;
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{BuildId, LinkArgs};
-use bald_args_script::LinkConfiguration;
+use bald_args_script::{LinkConfiguration, ScriptedArgs};
 use bald_elf_driver_inputs::expand_inputs;
 use bald_elf_driver_state::TwoStagePlan;
 use bald_elf_estimate::InputEstimate;
@@ -31,7 +31,6 @@ use bald_pool as pool;
 use bald_pool_policy::AutomaticRoute;
 use bald_process_lifetime::LinkLifetime;
 use bald_timing::Timer;
-use std::borrow::Cow;
 
 fn two_stage_plan(
     requested_threads: Option<usize>,
@@ -340,16 +339,14 @@ fn prepopulate_full_link(
     })
 }
 
-type ScriptedArgs<'view, 'arg> = (Cow<'view, bald_args_common::CommonArgs<'arg>>, bald_args_elf::ElfArgs);
-
 #[inline(always)]
 fn apply_expanded_scripts<'view, 'arg>(
-    input_context: &InputContext<'_>,
+    driver: &Driver<'_, '_>,
     configuration: &mut LinkConfiguration<'view, 'arg>,
     expanded: &mut ExpandedInputs<'_>,
-    output_transaction: &OutputTransaction,
     layout_prepopulate: &mut Option<LayoutPrepopulate>,
 ) -> Result<Option<ScriptedArgs<'view, 'arg>>> {
+    let Driver { input_context, output_transaction, .. } = *driver;
     if expanded.scripts.iter().any(|script| !script.version.is_empty() || script.implicit_version.is_some()) {
         input_context.storage().invalidate_name_classes();
     }
@@ -363,10 +360,10 @@ fn apply_expanded_scripts<'view, 'arg>(
         *layout_prepopulate = None;
         output_transaction.discard(&configuration.common.output)?;
     }
-    let elf = scripted.as_ref().map_or(&*configuration.elf, |(_, elf)| elf);
+    let args = configuration.scripted_view(scripted.as_ref());
     bald_fast_relink_probe::veto_rename_for_script(
         input_context.cache_recorder(),
-        elf.script.script_sections.as_deref(),
+        args.elf.script.script_sections.as_deref(),
     );
     Ok(scripted)
 }
@@ -479,16 +476,8 @@ fn link_full<'arg: 'link, 'link>(
         layout_prepopulate = start_preparation()?;
     }
     timer.phase("expand");
-    let scripted = apply_expanded_scripts(
-        input_context,
-        configuration,
-        &mut expanded,
-        output_transaction,
-        &mut layout_prepopulate,
-    )?;
-    let args = &configuration.view();
-    let scripted = scripted.as_ref().map(|(common, elf)| LinkArgs { common, elf });
-    let args = scripted.as_ref().unwrap_or(args);
+    let scripted = apply_expanded_scripts(driver, configuration, &mut expanded, &mut layout_prepopulate)?;
+    let args = &configuration.scripted_view(scripted.as_ref());
     let mut raw = expanded.units;
     append_implied_inputs(par, input_context, args, &mut raw)?;
     let post_workers = transcoded_workers(&runtime, args, expanded.object_bytes).or_else(|| {
@@ -636,16 +625,8 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     if deferred {
         layout_prepopulate = start_preparation()?;
     }
-    let scripted = apply_expanded_scripts(
-        input_context,
-        configuration,
-        &mut expanded,
-        output_transaction,
-        &mut layout_prepopulate,
-    )?;
-    let args = &configuration.view();
-    let scripted = scripted.as_ref().map(|(common, elf)| LinkArgs { common, elf });
-    let args = scripted.as_ref().unwrap_or(args);
+    let scripted = apply_expanded_scripts(driver, configuration, &mut expanded, &mut layout_prepopulate)?;
+    let args = &configuration.scripted_view(scripted.as_ref());
     // Measure the fixed-width expansion itself before dropping its executor.
     timer.phase("expand-work");
     let pending_post_pool = if plan.bootstrap_workers == plan.post_workers && precreated_post_pool.is_none() {
