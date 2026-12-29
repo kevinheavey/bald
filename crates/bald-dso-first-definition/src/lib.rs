@@ -2,6 +2,7 @@
 //! `bald_dynamic::first_definition` finds it by asking each in turn. Enough
 //! names in enough libraries are answered from an index instead.
 #![forbid(unsafe_code)]
+pub mod imports;
 pub mod mention;
 pub mod request;
 use bald_dso_definitions::{DsoSym, name_hash};
@@ -33,11 +34,23 @@ fn add_keys<'a>(first: &mut FxHashMap<&'a [u8], u32>, dso: &'a SharedObject<'_>,
 }
 
 impl<'a, 'link> FirstDefinitions<'a, 'link> {
+    /// Number of keys that would go into an index, if one is warranted.
+    fn index_size(par: &bald_par::Par, dsos: &[&SharedObject<'_>], names: usize) -> Option<usize> {
+        let probes = names.saturating_mul(dsos.len());
+        if probes < MIN_PROBES {
+            return None;
+        }
+        let count = par.iter(dsos).map(|dso| dso.key_count()).sum::<usize>();
+        (count.saturating_mul(PROBES_PER_KEY) < probes).then_some(count)
+    }
+
     /// For about `names` questions about `dsos`.
     pub fn new(par: &bald_par::Par, dsos: Vec<&'a SharedObject<'link>>, names: usize) -> Self {
-        let probes = names.saturating_mul(dsos.len());
-        let indexed = probes >= MIN_PROBES
-            && par.iter(&dsos).map(|dso| dso.key_count()).sum::<usize>().saturating_mul(PROBES_PER_KEY) < probes;
+        let indexed = Self::index_size(par, &dsos, names).is_some();
+        Self::build(par, dsos, indexed)
+    }
+
+    fn build(par: &bald_par::Par, dsos: Vec<&'a SharedObject<'link>>, indexed: bool) -> Self {
         let index = indexed.then(|| {
             // A lookup asks each run, so a wide pool does not get one each.
             let run = dsos.len().div_ceil(rayon::current_num_threads().min(8));

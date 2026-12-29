@@ -108,6 +108,8 @@ fn growing_version_storage_preserves_names_and_owners_in_one_or_more_runs() {
                 assert_eq!(defs.key_count(), want.len());
                 assert_eq!(defs.base_key_slice().unwrap(), [b"alpha".as_slice(), b"gamma"]);
                 for (i, &pair) in want.iter().enumerate() {
+                    assert!(Definitions::lists_key(pair.0, i >= 2)(&defs));
+                    assert!(!Definitions::lists_key(pair.0, i < 2)(&defs));
                     assert_eq!(defs.key_at(i), Some(pair));
                 }
             }
