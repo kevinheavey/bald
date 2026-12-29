@@ -2,9 +2,10 @@
 
 use crate::exprs::{Cx, Var, is_name};
 use crate::gaps::mentions;
+use crate::order::root;
 use crate::tr::{R, field_name};
 use rustc_hir::def_id::DefId;
-use rustc_middle::thir::{ExprId, ExprKind};
+use rustc_middle::thir::{ExprId, ExprKind, Pat, PatKind, StmtKind};
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
@@ -71,6 +72,38 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
         }
         value
+    }
+
+    /// Whether `list.push(x)` with a list of references gets a part of something that came from
+    /// `list.pop()`. Blood takes that for a view of the list in every form.
+    pub fn puts_back(&self, args: &[ExprId]) -> bool {
+        let Some(list) = root(&self.thir, args[0]) else { return false };
+        if !crate::models::generic_first(self.et(args[0]).peel_refs()).is_ref() {
+            return false;
+        }
+        let given = self.span(args[1]);
+        let popped = |e: ExprId| {
+            self.lookup_call(e).is_some_and(|(name, of)| name == "Vec::pop" && root(&self.thir, of[0]) == Some(list))
+        };
+        let used = |pat: &Pat<'tcx>| {
+            let mut found = false;
+            pat.walk_always(|p| {
+                let PatKind::Binding { var, .. } = p.kind else { return };
+                found |= self.thir.exprs.iter().any(|e| {
+                    matches!(e.kind, ExprKind::VarRef { id } if id == var) && given.contains(e.span.source_callsite())
+                });
+            });
+            found
+        };
+        self.thir.exprs.iter().any(|e| match &e.kind {
+            ExprKind::Let { expr, pat } => popped(*expr) && used(pat),
+            ExprKind::Match { scrutinee, arms, .. } => {
+                popped(*scrutinee) && arms.iter().any(|&a| used(&self.thir[a].pattern))
+            }
+            _ => false,
+        }) || self.thir.stmts.iter().any(|s| {
+            matches!(&s.kind, StmtKind::Let { pattern, initializer: Some(from), .. } if popped(*from) && used(pattern))
+        })
     }
 
     /// `while let Some(name) = list.pop()` with a list of views that the caller gave away, and

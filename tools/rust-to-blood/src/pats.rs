@@ -258,7 +258,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if is_mut_ref(ty) || mode.1.is_mut() || (!self.tr.is_copy(ty) && !ty.is_ref()) {
                     return no(span, "this binding inside a slice pattern");
                 }
-                out.binds.push((var.0, text.to_owned(), ty, false));
+                let copied = self.tr.is_copy(ty) && self.can_change(text, mode.0 == ByRef::No && ty.is_ref());
+                out.binds.push((var.0, text.to_owned(), ty, copied));
                 if let Some(sub) = subpattern {
                     conds.extend(self.probe(sub, text, t, out)?);
                 }
@@ -764,6 +765,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let mut lines = lines;
             if value {
                 self.say_slice(&mut lines, a.body);
+                if let Some(last) = lines.last().filter(|l| l.starts_with("rs.text_view(checked")).cloned() {
+                    self.checked_before(&mut lines, &last);
+                }
             }
             guarded |= !conds.is_empty();
             let shown = if conds.is_empty() { text } else { format!("{text} if {}", conds.join(" && ")) };
@@ -872,7 +876,25 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
-    /// Copies of the bindings that Rust declares `mut`.
+    /// Whether a place that a slice pattern names can get another value while the name is used. What a
+    /// reference is to can't, but the index that the place is found by can. So can a variable that is
+    /// itself a reference: a name for a part of what it refers to stays when it goes on.
+    fn can_change(&self, place: &str, lent: bool) -> bool {
+        let root = |text: &str| {
+            text.trim_start_matches('(').split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap().to_owned()
+        };
+        let varies = |text: &str| {
+            let name = root(text);
+            !name.is_empty() && !is_literal(&name) && !self.fixed.contains(&name) && !self.items.contains(&name)
+        };
+        if !place.contains('[') || place.starts_with('[') {
+            return false;
+        }
+        let bounds = place.split('[').skip(1).flat_map(|part| part.split(']').next().unwrap().split(".."));
+        !lent && varies(place) || bounds.into_iter().any(varies)
+    }
+
+    /// Copies of the bindings that Rust declares `mut`, and of those whose place can change.
     pub fn changeable(&mut self, binds: &[(HirId, String, Ty<'tcx>, bool)], span: Span) -> R<Vec<String>> {
         let mut lines = Vec::new();
         for (var, name, t, mutable) in binds {
@@ -963,6 +985,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 conds = self.probe(pat, &text, t, &mut out)?;
             }
             self.keep(&out);
+            let copied = out.binds.into_iter().filter(|b| b.3);
+            self.pending_copies.extend(copied.map(|(var, name, t, _)| (var, name, t)));
             return Ok(if conds.is_empty() { "true".into() } else { conds.join(" && ") });
         }
         let moves = self.moves(pat);

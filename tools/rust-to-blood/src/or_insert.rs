@@ -81,6 +81,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             self.push(format!("let {values} = std.Map.values_view_mut(mut {place})"));
             return Ok(Some(format!("{values}[{at}]")));
         }
+        if !tree && !self.tr.is_copy(value) {
+            return no(span, format!("`{how}` on a table that holds references, which Blood can't compile"));
+        }
         let take = if self.tr.is_copy(value) {
             format!("{owner}.get_cloned({place}, {name})")
         } else {
