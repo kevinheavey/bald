@@ -58,6 +58,12 @@ SegmentShort	wasm-const-expr	src/lib.rs	out.extend([1, 0]);	out.extend([2, 0]);	
 SegmentLong	wasm-const-expr	src/lib.rs	out.push(5);	out.push(7);	some [5, 112, 1, 1, 11, 11]	some [7, 112, 1, 1, 11, 11]	WasmElements	element_put
 SegmentTyped	wasm-const-expr	src/lib.rs	bald_wasm_value_types::remap_value(self.ty, types)?	self.ty	some [5, 99, 199, 0, 1, 1, 11, 11]	some [5, 99, 1, 1, 1, 11, 11]	WasmElements	element_put
 RoomEnd	wasm-room	src/lib.rs	if i < 4 { 0x80 }	if i < 5 { 0x80 }	some [133, 128, 128, 128, 0]	some [133, 128, 128, 128, 128]	WasmRoomSize	padded_ok
+RoomSections	wasm-room	src/lib.rs	shift += 7;	shift += 8;	some [(1, 8, 11, 141), (10, 141, 143, 144)]	none	RoomRead	uleb_reads
+RoomStart	wasm-room	src/lib.rs	out.push(Section { id, start, payload, end });	out.push(Section { id, start, payload: start, end });	some [(1, 8, 11, 141), (10, 141, 143, 144)]	some [(1, 8, 8, 141), (10, 141, 141, 144)]	RoomRead	sections_exact
+RoomZeros	wasm-room	src/lib.rs	size.checked_add(1 + NAME.len())?	size.checked_add(NAME.len())?	some [0, 140, 128, 128, 128, 0, 9, 98, 97, 108, 100, 46, 114, 111, 111, 109, 0, 0]	some [0, 139, 128, 128, 128, 0, 9, 98, 97, 108, 100, 46, 114, 111, 111, 109, 0, 0]	RoomWrite	push_room_exact
+RoomPlain	wasm-room	src/lib.rs	let mut body = s.payload;	let mut body = s.start;	some [1, 130, 128, 128, 128, 0, 0, 7]	some [1, 132, 128, 128, 128, 0, 1, 2, 0, 7]	RoomWrite	push_plain
+RoomCounted	wasm-room	src/lib.rs	if COUNTED { 5 } else { 0 }	if COUNTED { 4 } else { 0 }	some [11, 134, 128, 128, 128, 0, 128, 128, 128, 128, 0, 7]	some [11, 133, 128, 128, 128, 0, 128, 128, 128, 128, 0, 7]	RoomWrite	push_counted
+RoomCopy	wasm-room	src/lib.rs	_ => out.extend_from_slice(&image[s.start..s.end]),	_ => out.extend_from_slice(&image[s.payload..s.end]),	some [1, 2, 0, 7]	some [0, 7]	RoomReserve	grow_exact
 FieldKind	wasm-reloc-field	src/lib.rs	13 | 23 | 26 =>	13 | 23 =>	some 4	some 5	WasmFieldKinds	encoding_ok
 FieldHeap	wasm-reloc-field	src/lib.rs	kind, 1 | 4 | 6 |	kind, 1 | 4 |	some true	some false	WasmFieldKinds	signed_ok
 FieldOperand	wasm-reloc-field	src/lib.rs	symbol <= 2	symbol <= 1	some true	some false	WasmFieldKinds	operand_ok

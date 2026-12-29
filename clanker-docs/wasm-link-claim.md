@@ -119,7 +119,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers), not the choice of rows |
 | Startup | `bald_wasm_runtime`, `bald_wasm_image` | [The code of wrapped commands](../verification/aeneas/WireWrapper.lean) |
 | Custom sections | `bald_wasm_customs`, `bald_wasm_finish::finish::finish` | |
-| Encoding | `bald_wasm_finish::finish::finish`, `bald_wasm_room::reserve` | [Section frames](../verification/aeneas/WasmBytes.lean) and [room for edits](../verification/aeneas/WasmRoomSize.lean) |
+| Encoding | `bald_wasm_finish::finish::finish`, `bald_wasm_room::reserve` | [Section frames](../verification/aeneas/WasmBytes.lean). [Room for edits](../verification/aeneas/RoomReserve.lean) keeps the module and `Located` |
 
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 

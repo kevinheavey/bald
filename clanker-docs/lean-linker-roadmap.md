@@ -3550,8 +3550,23 @@ doesn't translate yet), then where `bald_wasm_emit::emit::append` puts them. Tak
 Stages `Spaces`, `Exports`, `Limited` and `Encoded` of [the WebAssembly claim](wasm-link-claim.md#stages). The writers of the sections are proved for the
 rows that they get. Nothing says that these are the right rows.
 
-**Next:** the rows that `bald_wasm_image_sections` and `bald_wasm_image_prefix` choose, first exports and memory limits, then imports, globals, tables and tags.
-Then the order and framing of the sections in the finished file.
+For `Encoded`, [WasmLinkFrames](../verification/WasmLinkFrames.lean) says when a file made of sections decodes to a module and where its bodies are
+(`decode_file`, `located_file`), and Bald's room for edits [is proved](../verification/aeneas/RoomReserve.lean) to change neither.
+Stream 135 proves what the code and data sections hold, and this stream all others, their order and the data count.
+
+**Next:**
+
+1. The rows that `bald_wasm_image_sections` chooses for exports, and memory limits. The proof of `MemoryConfig::limits` is done, but not joined to `Limited`.
+2. The imports, globals, tables and tags of `bald_wasm_image_prefix`.
+3. The order of the sections in the finished file, with `decode_file`.
+
+[The checker](wasm-link-claim.md#checking-a-module) calls some modules of LLD and Bald wrong that are right, so these stages can't be proved for them. Found on
+2026-12-29 with LLD 23.1.5, and left to stream 131:
+
+- `--no-growable-memory` with `-shared` or `-pie`, or for a memory of 0 pages: another maximum.
+- `--import-memory` after `--import-memory=a,b`, and the same for `--export-memory`: both linkers keep the names.
+- `--initial-memory=0`: both take it as not given.
+- An input that defines a global of type `f64` or `externref`.
 
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.
 

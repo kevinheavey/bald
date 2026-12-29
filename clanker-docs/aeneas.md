@@ -2305,6 +2305,13 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   holds the shortest encoding.
 - [WasmRoomSize](../verification/aeneas/WasmRoomSize.lean): sizes that leave room for
   growth are written as `CoreLink.padded`.
+  [RoomReserve](../verification/aeneas/RoomReserve.lean)`.reserve_exact`: if `bald_wasm_room::reserve` adds room to an image that decodes to a module,
+  the result decodes to the same module, but for custom sections named `bald.room`, and each function's body keeps its place in the
+  code section (`Located`). It holds for every image and both overflow modes. [RoomRead](../verification/aeneas/RoomRead.lean) finds the
+  sections, and [RoomWrite](../verification/aeneas/RoomWrite.lean) is about what is appended. The part without Rust is
+  [WasmLinkFrames](../verification/WasmLinkFrames.lean), on what a file made of sections decodes to, whatever bytes spell their sizes, and
+  [WasmLinkRoom](../verification/WasmLinkRoom.lean). That `reserve` returns a result is tested, not proved. No observation runs it as a whole, since Lean
+  takes minutes for the zeros.
 - [WasmFieldKinds](../verification/aeneas/WasmFieldKinds.lean),
   [WasmFieldWrite](../verification/aeneas/WasmFieldWrite.lean),
   [WasmFieldRange](../verification/aeneas/WasmFieldRange.lean) and
