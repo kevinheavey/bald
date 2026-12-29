@@ -495,7 +495,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                         };
                         entries.push((kind, index));
                     }
-                    o.comdats.push(Comdat { name, entries });
+                    o.comdats.push(Comdat { name, entries, discarded: false });
                 }
             }
             8 => {

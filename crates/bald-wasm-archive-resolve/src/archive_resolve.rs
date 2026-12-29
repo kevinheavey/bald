@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_wasm_archive::archive::Lazy;
 use bald_wasm_archive::archive::pending::{Pending, scoped};
-use bald_wasm_archive_lto::order::{extract_as_wasm_ld, replay_definitions};
+use bald_wasm_archive_lto::order::extract_as_wasm_ld;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_got_module::GotModule;
 use bald_wasm_inputs::inputs::{ArchivePool, PARSE_MIN_BYTES};
@@ -10,7 +10,8 @@ use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_parse::parse;
 use bald_wasm_reports::reports;
-use bald_wasm_resolution::comdat::select_comdats;
+use bald_wasm_resolution::comdat::{reselect_comdats, select_comdats};
+use bald_wasm_resolution::reorder::{self, permute, positions, replay_definitions};
 use bald_wasm_resolution::winner::{keep_first_definitions, record_definition};
 use bald_wasm_select::select::{definitions, rules};
 use bald_wasm_wrap::wrap;
@@ -914,18 +915,15 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     extract_as_wasm_ld(active, members, unreached);
     *suspensions = order.suspensions;
     *bitcode_met = (order.bitcode_met, order.bitcode_suspensions);
-    *first_definitions = symbols.first_definitions(&order.first_definitions);
+    *first_definitions = reorder::first_definitions(symbols, &order.first_definitions);
     // Parse starts can differ even when all objects finish in input order.
     let rebound = (!unreached.is_empty() || !order.parse.comdats().is_sorted())
-        && bald_wasm_select::select::reselect_comdats(objects, active, &order.parse);
+        && reselect_comdats(objects, active, order.parse.comdats(), &mut HashSet::new());
     if order.list.layout().is_sorted() {
         record_suspensions(objects, suspensions);
         return rebound.then(|| (order.list.into_layout(), true));
     }
-    let mut position = vec![0; objects.len()];
-    for (index, &object) in order.list.layout().iter().enumerate() {
-        position[object] = index;
-    }
+    let position = positions(order.list.layout());
     for (object, _) in first_definitions.iter_mut() {
         *object = position[*object];
     }
@@ -935,21 +933,7 @@ fn wasm_ld_order(input: Reorder<'_, '_>) -> Option<(Vec<usize>, bool)> {
     for (object, _) in bitcode_met.0.iter_mut().flatten().filter_map(|(_, outer)| outer.as_mut()) {
         *object = position[*object];
     }
-    // Follow each cycle of the permutation with swaps, in place.
-    let mut done = vec![false; objects.len()];
-    for start in 0..objects.len() {
-        let mut index = start;
-        while !done[index] {
-            done[index] = true;
-            let source = order.list.layout()[index];
-            if source == start {
-                break;
-            }
-            objects.swap(index, source);
-            active.swap(index, source);
-            index = source;
-        }
-    }
+    permute(objects, active, order.list.layout());
     for object in &mut lto.generated {
         *object = position[*object];
     }

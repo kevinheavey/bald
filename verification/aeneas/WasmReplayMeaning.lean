@@ -244,6 +244,8 @@ structure Sim (g : Setting) (late : Bool) (turn : Nat) (left : List Nat) (v : Vi
   counted : ∀ id b e k, g.Read v.parsed v.stack s.groups id b e k → ∀ x, (g.w.rows e)[k]? = some x → v.settled x
   ended : ∀ f ∈ v.parsed, v.progress[f]? = some .Open ∨ f ∈ v.listed
   reads : ∀ e ∈ v.stack, e.1 ∉ v.listed
+  /-- Each file that was begun either ended or is still being read. -/
+  sorted : (v.listed ++ v.stack.map (·.1)).Perm v.parsed
 
 /-- The work that is left of the files that are being read, innermost first. -/
 inductive Work (g : Setting) (rest : List Task) : List (Nat × Nat) → List Task → Prop
@@ -355,7 +357,7 @@ theorem Sim.learn {g : Setting} {late turn left v s pool} (h : Sim g late turn l
     · rename_i ne; rw [other i li ne]; exact h.holds i y e
   case counted => intro i b e n read y at_; exact still y (h.counted i b e n read y at_)
   all_goals first | exact h.strange | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.members | exact h.pool | exact h.progress |
-    exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.loaded | exact h.turns | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.loaded | exact h.turns | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 theorem taken {p : Pool Task} {m : Nat} {t : List Task} (h : p.work? m = some t) : p.take [m] = (p.setIfInBounds m none,t) := by
   simp [Pool.take,h]
@@ -413,7 +415,7 @@ theorem Sim.load {g : Setting} {late turn left v s pool} (h : Sim g late turn le
     · rfl
     · exact h.loads i m' e p
   all_goals first | exact h.strange | exact h.size | exact h.names | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.progress |
-    exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 theorem findIdx?_snoc {α : Type _} {p : α → Bool} {l : List α} {x : α} :
     (l ++ [x]).findIdx? p = (l.findIdx? p).or (if p x then some l.length else none) := by
@@ -597,6 +599,7 @@ theorem Sim.start {g : Setting} {late turn left v s pool} (h : Sim g late turn l
     rcases List.mem_append.mp m with m | m
     · exact h.reads e m
     · rw [List.mem_singleton.mp m]; exact fun c => new (h.finished c)
+  case sorted => simpa [← List.append_assoc] using h.sorted.append_right [f]
   all_goals first | exact h.strange | exact h.size | exact h.names | exact h.members | exact h.pool | exact h.turns | exact h.supplier | exact h.offers |
     exact h.pending | exact h.loads
 
@@ -707,6 +710,12 @@ theorem Sim.finish {g : Setting} {late turn left v s pool} (h : Sim g late turn 
     · have apart := h.apart
       rw [is,List.map_append,List.nodup_append] at apart
       exact absurd (List.mem_singleton.mp c) (apart.2.2 e.1 (List.mem_map_of_mem m) f (by simp))
+  case sorted =>
+    have := h.sorted
+    rw [is,List.map_append] at this
+    refine List.Perm.trans ?_ this
+    rw [List.append_assoc]
+    exact List.perm_append_comm.append_left _
   case covers =>
     intro i e at' c id l
     simp only at c at'
@@ -821,6 +830,7 @@ theorem Sim.advance {g : Setting} {late turn left v s pool} (h : Sim g late turn
     rcases List.mem_append.mp m with m | m
     · exact h.reads e (is ▸ List.mem_append_left _ m)
     · cases List.mem_singleton.mp m; exact h.reads (f,k) (is ▸ List.mem_append_right _ (List.mem_singleton.mpr rfl))
+  case sorted => have := h.sorted; rw [is] at this; simpa using this
   case covers =>
     intro i e at' c id l
     simp only at at' c
@@ -953,7 +963,7 @@ theorem Sim.scan {g : Setting} {late turn left v s pool} (h : Sim g late turn le
       | some d => cases v.claimed id <;> simp
   all_goals first | exact h.strange | exact h.size | exact h.names | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.members | exact h.pool |
     exact h.progress | exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.loaded | exact h.turns | exact h.supplier |
-    exact h.offers | exact h.pending | exact h.loads | exact h.settled | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.offers | exact h.pending | exact h.loads | exact h.settled | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 /-- The rows of a file and its symbols. -/
 theorem Setting.Good.row {g : Setting} (good : g.Good) {f : Nat} (lt : f < g.w.objects) :
@@ -1224,7 +1234,7 @@ theorem Sim.wait {g : Setting} {late turn left v s pool} (h : Sim g late turn le
     · exact h.pending i m' e p fun c => o ((offered m').mpr c)
   case loads => intro i m' e p; exact loaded m' (h.loads i m' e p)
   all_goals first | exact h.strange | exact h.size | exact h.names | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.progress |
-    exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 theorem settled_set {v : View} {id : Nat} {y : Sym} (yi : y.id = id) (undone : (v.state[id]?).any Seen.done = false) : ¬v.settled y := by
   rintro (⟨f,k,e⟩ | ⟨_,e⟩) <;> rw [yi] at e <;> rw [e] at undone <;> cases undone
@@ -1446,7 +1456,7 @@ theorem Sim.relabel {g : Setting} {late turn left v s pool} (h : Sim g late turn
     · exact .inr a
   all_goals first | exact h.strange | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.members | exact h.pool | exact h.progress |
     exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.loaded | exact h.turns | exact h.supplier | exact h.offers |
-    exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 theorem set_twice {α : Type _} {l : List α} {i : Nat} {x : α} : (l.set i x).set i x = l.set i x := List.set_set ..
 
@@ -1878,7 +1888,7 @@ theorem Sim.stray {g : Setting} {late turn left v s pool} (h : Sim g late turn l
   case loads => intro id m e p; rw [same id (below id _ e)] at p; exact h.loads id m e p
   all_goals first | exact h.size | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.members | exact h.pool |
     exact h.progress | exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.loaded | exact h.turns | exact h.pending |
-    exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 theorem supply_sim {g : Setting} {late turn left begun rest r} (good : g.Good) {items : List (Option Nat × String × Supplied)} : ∀ {v : View},
     (∀ i ∈ items, g.Named i.1 i.2.1) → Idle g late turn left begun ((items.map fun i => .supply i.2.1 i.2.2) ++ rest) r v →
@@ -1966,7 +1976,7 @@ theorem Sim.pass {g : Setting} {late turn id left v s pool} (h : Sim g late turn
       exact ⟨fun e' => c ⟨e',e⟩,l e⟩
   all_goals first | exact h.strange | exact h.size | exact h.names | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.members | exact h.pool |
     exact h.progress | exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.loaded | exact h.turns | exact h.supplier |
-    exact h.pending | exact h.loads | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.pending | exact h.loads | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 /-- A member is the first to offer a name. -/
 theorem Sim.offer {g : Setting} {late turn left v s pool} (h : Sim g late turn left v s pool) (good : g.Good) {id m : Nat} (lt : id < g.names)
@@ -2015,7 +2025,7 @@ theorem Sim.offer {g : Setting} {late turn left v s pool} (h : Sim g late turn l
     · rw [other i (below i _ e) c] at p; exact h.loads i m' e p
   all_goals first | exact h.strange | exact h.size | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.members | exact h.pool |
     exact h.progress | exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.loaded | exact h.turns |
-    exact h.pending | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.pending | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 /-- A member begins to offer its names. -/
 theorem Sim.lazy {g : Setting} {late turn v s pool} (h : Sim g late turn [] v s pool) (good : g.Good) (lt : turn < g.w.positions.length) :
@@ -2062,7 +2072,7 @@ theorem Sim.lazy {g : Setting} {late turn v s pool} (h : Sim g late turn [] v s 
     exact h.pending i m' e p o.2
   case loads => intro i m' e p; exact loaded m' (h.loads i m' e p)
   all_goals first | exact h.strange | exact h.size | exact h.names | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.progress |
-    exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 theorem OffersName.grows {w : World} {m : Nat} {pending : Bool} {v v' : View} {id : Nat} (h : OffersName w m pending v id v') : Grows v v' := by
   unfold OffersName at h
@@ -2401,7 +2411,7 @@ theorem Sim.after {g : Setting} {late turn left v s pool} (h : Sim g late turn l
     | _ => exact this
   all_goals first | exact h.strange | exact h.size | exact h.files | exact h.listed | exact h.reading | exact h.groups | exact h.members | exact h.pool |
     exact h.progress | exact h.fresh | exact h.within | exact h.once | exact h.stack | exact h.loaded | exact h.turns | exact h.supplier |
-    exact h.offers | exact h.pending | exact h.loads | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads
+    exact h.offers | exact h.pending | exact h.loads | exact h.settled | exact h.claimed | exact h.few | exact h.covers | exact h.holds | exact h.counted | exact h.ended | exact h.reads | exact h.sorted
 
 theorem Rooted.grows {w : World} {v v' : View} {id : Nat} (h : Rooted w v id v') : Grows v v' := by
   unfold Rooted at h
@@ -2776,8 +2786,47 @@ theorem order_right {i : bald_wasm_load_order.bald_wasm_load_order_types.Input} 
   refine ⟨v'.parsed,v'.listed,_,parse,list,files,listed,?_⟩
   refine List.filter_congr fun f m => ?_
   simpa using left_ f (by simpa using m)
+/-- **Each object is there once,** in the order in which wasm-ld begins the files and in the one in which it ends them. -/
+theorem order_layout {i : bald_wasm_load_order.bald_wasm_load_order_types.Input} {o : bald_wasm_load_order.bald_wasm_load_order_types.Order} {p}
+    (ran : bald_wasm_load_order.load_order.order i = Aeneas.Std.Result.ok o) (native : Native i) (provides : Provides i p)
+    (fresh : NewIsEmpty σ) (selected : o.unselected.val = [])
+    {g : Setting} (world_ : g.w = world i p) (names : g.names = i.names.val) (good : g.Good) {inputs es} (lists : g.Lists inputs 0 0 0 es)
+    (placed : g.w.Placed es 0 0 0)
+    {needs : List (Option Nat × String)} (named : ∀ i ∈ needs, g.Named i.1 i.2) (numbers : g.w.roots = needs.filterMap (·.1))
+    {multiple : Bool} {pool pool' : Pool Task} {work : List (List Task)} {s : Loading}
+    (shelved : shelveAll (#[],[]) inputs = .ok (pool,work))
+    (run : Loading.walk.run {multiple := multiple} pool (work.reverse.flatten ++ needs.map fun i => .need i.2) = .ok (s,pool')) :
+    (o.parse.val.map (·.val)).Perm (List.range i.active.val.length) ∧ (o.list.val.map (·.val)).Perm (List.range i.active.val.length) := by
+  obtain ⟨v,v',follows,rooted,parse,list,_,none_⟩ := order_exact ran native provides fresh
+  rw [← world_,← names] at follows
+  rw [← world_] at rooted parse list
+  obtain ⟨sim,empty⟩ := same_order good lists placed named numbers follows rooted (by rw [← none_,selected]; rfl) shelved run
+  have n_ : g.w.objects = i.active.val.length := by rw [world_]; rfl
+  have both : v'.listed.Perm v'.parsed := by simpa [empty] using sim.sorted
+  have rest_ : v'.rest g.w = (List.range g.w.objects).filter (· ∉ v'.parsed) := by
+    refine List.filter_congr fun f m => ?_
+    simpa using sim.fresh f (by simpa using m)
+  have all : (v'.parsed ++ v'.rest g.w).Perm (List.range g.w.objects) := by
+    refine (List.perm_ext_iff_of_nodup ?_ List.nodup_range).mpr fun f => ?_
+    · rw [List.nodup_append]
+      refine ⟨sim.once,by rw [rest_]; exact List.nodup_range.filter _,fun a ha b hb e => ?_⟩
+      rw [rest_] at hb
+      subst e
+      simpa [ha] using (List.mem_filter.mp hb).2
+    · rw [rest_,List.mem_append,List.mem_filter,List.mem_range]
+      constructor
+      · rintro (h | h)
+        · exact sim.within f h
+        · exact h.1
+      · intro lt
+        by_cases c : f ∈ v'.parsed
+        · exact .inl c
+        · exact .inr ⟨lt,by simpa using c⟩
+  rw [parse,list,← n_]
+  exact ⟨all,(both.append_right _).trans all⟩
 end
 
+#print axioms order_layout
 #print axioms order_right
 #print axioms same_order
 #print axioms inputs_sim

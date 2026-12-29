@@ -156,7 +156,7 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
             s.absolute() || object.data_passive.get(at) == Some(&true) || object.data.get(at).is_some_and(|d| d.tls)
         })
         .map(|s| hash(&[b"unaddressed", s.name.as_bytes()]));
-    let lost = object.comdats.iter().filter(|group| object.comdat_discarded(group) == Some(true));
+    let lost = object.comdats.iter().filter(|group| group.discarded);
     let lost = lost.map(|group| hash(&[b"comdat", unit.as_bytes(), group.name.as_bytes()]));
     let mut items: Vec<u64> = (constructors.chain(exports).chain(exported).chain(bounded))
         .chain(custom)

@@ -17,7 +17,6 @@ bald-wasm-variants.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-names.workspace = true
 bald-wasm-lto.workspace = true
-bald-wasm-load-order-types.workspace = true
 bald-wasm-definitions.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-options.workspace = true

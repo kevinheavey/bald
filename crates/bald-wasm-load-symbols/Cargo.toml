@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-hashbrown.workspace = true
 
 [lints]
 workspace = true
