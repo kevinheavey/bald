@@ -490,13 +490,23 @@ impl<'tcx> Tr<'tcx> {
             at += 1;
         }
         let bodies: Vec<_> = bodies.iter().map(|b| b.borrow()).collect();
+        // A closure that only points a variable at `&[]`, as an iterator does at its end, gives none away.
+        let ended: HashSet<_> = (bodies.iter().skip(1))
+            .flat_map(|b| b.exprs.iter().map(move |e| (b, e)))
+            .filter_map(|(b, e)| {
+                let rustc_middle::thir::ExprKind::Assign { rhs, .. } = e.kind else { return None };
+                Some(&raw const b[crate::exprs::inner(b, rhs)])
+            })
+            .collect();
         // Blood lets no view of a constant leave a function, nor one of `&[]`.
         let constant = bodies.iter().flat_map(|b| b.exprs.iter()).any(|e| match &e.kind {
             rustc_middle::thir::ExprKind::NamedConst { .. } | rustc_middle::thir::ExprKind::StaticRef { .. } => {
                 let t = e.ty.builtin_deref(true).unwrap_or(e.ty);
                 !t.is_scalar() && lent.contains(&part(t))
             }
-            rustc_middle::thir::ExprKind::Array { fields } => fields.is_empty() && lent.contains(&part(e.ty)),
+            rustc_middle::thir::ExprKind::Array { fields } => {
+                fields.is_empty() && !ended.contains(&(&raw const *e)) && lent.contains(&part(e.ty))
+            }
             // What a range of a tree finds are copies in Blood.
             rustc_middle::thir::ExprKind::Call { ty, .. }
                 if matches!(ty.kind(), ty::FnDef(def, _) if self.path(*def).starts_with("std::collections::BTree")

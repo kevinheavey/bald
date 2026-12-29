@@ -160,6 +160,18 @@ fn static_name<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, t: Ty<'tcx>, span: Span
     Ok(name)
 }
 
+/// What is inside the borrows and conversions of an expression.
+pub fn inner(thir: &Thir<'_>, mut e: ExprId) -> ExprId {
+    while let ExprKind::Scope { value: of, .. }
+    | ExprKind::Borrow { arg: of, .. }
+    | ExprKind::Deref { arg: of }
+    | ExprKind::PointerCoercion { source: of, .. } = thir[e].kind
+    {
+        e = of;
+    }
+    e
+}
+
 fn closure_inputs_refer<'tcx>(cx: &Cx<'_, 'tcx>, clo: &Clo<'tcx>) -> bool {
     matches!(clo, Clo::Param { inputs, .. } if inputs.iter().any(|&t| cx.tr.refers(t)))
 }

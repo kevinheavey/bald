@@ -207,6 +207,24 @@ fn none_kept() {
     assert_eq!(lists.all.len(), 2);
 }
 
+/// Counted parts. At an error the closure points its bytes at `&[]`, which it gives no one.
+pub fn counted(mut bytes: &[u8]) -> impl Iterator<Item = Result<&[u8], usize>> {
+    std::iter::from_fn(move || {
+        let size = usize::from(*bytes.first()?);
+        let Some(part) = bytes.get(1..1 + size) else {
+            let left = bytes.len();
+            bytes = &[];
+            return Some(Err(left));
+        };
+        bytes = &bytes[1 + size..];
+        Some(Ok(part))
+    })
+}
+
+pub fn all_counted(bytes: &[u8]) -> Result<Vec<&[u8]>, usize> {
+    counted(bytes).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,5 +346,12 @@ mod tests {
             out.extend_from_slice(if long { b"zR\0" } else { b"\0" });
             assert_eq!(out.len(), if long { 4 } else { 2 });
         }
+    }
+
+    #[test]
+    fn counted_parts() {
+        assert_eq!(all_counted(&[1, 5, 0, 2, 7, 8]), Ok(vec![&[5][..], &[], &[7, 8]]));
+        assert_eq!(all_counted(&[1, 5, 3, 1]), Err(2));
+        assert_eq!(counted(&[9]).count(), 1);
     }
 }
