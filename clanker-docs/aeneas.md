@@ -2970,6 +2970,14 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
 - [DelayGranted](../verification/aeneas/DelayGranted.lean) is about the planner of delayed imports (`place`) together with the writers below. By `planned_grants`,
   the helper finds the imports that were asked for and nothing else, each in the slot that the plan says. It takes the groups that `group` of `bald-pe-import` makes, as
   translated there; `plan_for` only calls one with the result of the other. `/DELAY:UNLOAD` (`with_unload`) is not covered.
+- [NeededImports](../verification/aeneas/NeededImports.lean) is about the list of needed imports (`Chosen` in `bald-pe-import-selection`). By `add_ok`, each row is a record of an
+  import library, no symbol comes twice, and a function that is called by name gets a thunk. By `split_ok`, `/DELAYLOAD` splits the list by DLL.
+  [NeededGranted](../verification/aeneas/NeededGranted.lean) shows that both planners may have such lists. Which names lead to an import (`import_of`) and which uses are looked
+  at (`select_relocation_imports` in `bald-pe-write-symbols`) is not covered, nor are the sorts between, which only change the order.
+- [ThunkJumps](../verification/aeneas/ThunkJumps.lean): the import thunks that `FastThunks` describes jump through their slots, as the PE claim reads code
+  (`Output.through`). [LateCode](../verification/aeneas/LateCode.lean): the thunks and resolvers of delayed imports load the DLL of their slot (`Output.late`).
+  Both are for x64, ARM64 and x86. They assume addresses below 2 GiB, and on x86 that absolute addresses have base relocations. What these patterns of instructions do
+  is part of the claim, in [PeLinkMeaning](../verification/PeLinkMeaning.lean).
 - [DelayTables](../verification/aeneas/DelayTables.lean): the reader of delay
   import directories, which is what the load helper sees, finds each
   library, its handle, its imports and the copy of its slots. Every slot starts at its

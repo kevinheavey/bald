@@ -138,6 +138,18 @@ modules = { Straight = [], StubBytes = [], PeNameOrder = ["key_order_ok", "crt_o
 "core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq" = "fun a b => ok (decide (a = b))"
 "Slice.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← cmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
 
+[pe-import-selection]
+roots = ["crate::chosen::_::add", "crate::chosen::_::add_thunk", "crate::chosen::split_late"]
+include = ["bstr::bstring::_", "bstr::impls::_", "bald_pe_import::Needed", "bald_coff_archive::_"]
+opaque = ["bstr::impls::bstr::_::deref"]
+uses = ["pe-import"]
+cases = "NeededCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = [], NeededImports = ["thunk_ok", "add_ok", "split_ok"], NeededGranted = ["good_ok", "from_ok", "sorted_out"] }
+
+[pe-import-selection.models]
+"alloc.string.String.as_bytes" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun a b => ok (decide (a.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val) = b.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val)))"
+
 [pe-export]
 roots = ["crate::encode", "crate::plan_inner", "crate::addresses", "crate::validate_strings"]
 include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
@@ -258,7 +270,7 @@ include = ["bstr::bstring::_", "bstr::impls::_", "bald_aarch64_encoding::_", "ba
 opaque = ["bstr::impls::bstr::_::deref"]
 uses = ["pe-import"]
 cases = "DelayCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"], PartialLoop = [], ParseRun = [], MapLooks = [], MutWalk = [], RunPacking = [], AlignUp = [], TableCells = [], DelayPlaces = ["directory_ok", "size_ok", "name_ok", "imports_ok", "names_ok"], DelayArranged = ["libraries_ok", "place_ok"], DelayLayout = ["tables_laid", "code_laid", "slots_laid"], DelayGranted = ["planned_grants"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], DelayStore = ["rel_runs"], DelayArm64 = ["address_runs"], DelayCode = [], DelayWrites = ["stubs_runs", "row_runs", "thunks_runs"], DelayRead = [], DelayTables = ["write_total", "write_reads"], DelayLists = ["unwind_row_adds", "unwind_refines", "moved_code_adds", "moved_adds"], PartialLoop = [], ParseRun = [], MapLooks = [], MutWalk = [], RunPacking = [], AlignUp = [], TableCells = [], DelayPlaces = ["directory_ok", "size_ok", "name_ok", "imports_ok", "names_ok"], DelayArranged = ["libraries_ok", "place_ok"], DelayLayout = ["tables_laid", "code_laid", "slots_laid"], DelayGranted = ["planned_grants"], ThunkFields = ["near_ok", "page_ok", "offset_ok", "access_ok", "branch_ok"], LateCode = ["late_ok"] }
 
 [pe-delay-import.models]
 "bstr.bstr.BStr" = "Slice Std.U8"
@@ -299,7 +311,7 @@ roots = ["crate::loaded_amd64", "crate::apply_fast", "crate::fields::apply_field
 include = ["bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_coff_types::IMAGE_REL_AMD64_ADDR64", "bald_coff_types::IMAGE_REL_AMD64_ADDR32NB", "bald_coff_types::IMAGE_REL_AMD64_REL32", "bald_coff_types::IMAGE_REL_AMD64_REL32_5", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64", "bald_coff_types::Reloc", "bald_coff_types::SymbolId"]
 uses = ["pe-delay-import"]
 cases = "FastCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"], ThunkJumps = ["amd64_jumps", "i386_jumps", "arm64_jumps"] }
 
 [pe-gnu-reach]
 roots = ["crate::overflows", "crate::apply_relative"]

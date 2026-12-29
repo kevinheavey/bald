@@ -463,7 +463,7 @@ pub(crate) fn check_import_duplicates(
     imports: &[ShortImport],
     defined: &NameMap<'_, ()>,
     gnu_direct: bool,
-    live: impl Fn(&[u8]) -> bool,
+    live: impl Fn(&bstr::BString) -> bool,
 ) -> Result<()> {
     let mut slot = Vec::new();
     for import in imports {
