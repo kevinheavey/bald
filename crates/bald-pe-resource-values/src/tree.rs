@@ -45,14 +45,22 @@ struct Data {
     leaf: usize,
 }
 
+fn put16(out: &mut [u8], at: usize, value: u16) {
+    Le::put_at::<u16>(out, at, value);
+}
+
+fn put32(out: &mut [u8], at: usize, value: u32) {
+    Le::put_at::<u32>(out, at, value);
+}
+
 /// Adds a directory of `count` entries, the first `named` with strings.
 fn directory(out: &mut Vec<u8>, count: usize, named: usize) -> Option<usize> {
     let count = u16::try_from(count).ok()?;
     let named = u16::try_from(named).ok()?;
     let at = out.len();
     out.resize(at.checked_add(16 + usize::from(count) * 8)?, 0);
-    Le::put_at::<u16>(out, at + 12, named);
-    Le::put_at::<u16>(out, at + 14, count - named);
+    put16(out, at + 12, named);
+    put16(out, at + 14, count - named);
     Some(at)
 }
 
@@ -69,8 +77,8 @@ fn entry(out: &mut [u8], at: usize, name: &Name, child: usize) -> Option<()> {
         Name::Id(id) => *id,
         Name::String(_) => 0,
     };
-    Le::put_at::<u32>(out, at, id);
-    Le::put_at::<u32>(out, at + 4, offset(child)? | 0x8000_0000);
+    put32(out, at, id);
+    put32(out, at + 4, offset(child)? | 0x8000_0000);
     Some(())
 }
 
@@ -124,16 +132,17 @@ fn name_level(
 /// the field that leads to the data is the first word of that entry, an
 /// offset until relocated.
 fn data_entries(out: &mut Vec<u8>, types: &[Typed<'_>], leaves: &mut [Data], codepages: bool) -> Option<()> {
-    for data in leaves {
+    for index in 0..leaves.len() {
+        let data = &leaves[index];
         let leaf = &types[data.typ].names[data.name].leaves[data.leaf];
         let place = out.len();
         out.resize(place.checked_add(16)?, 0);
-        Le::put_at::<u32>(out, data.at, leaf.language);
-        Le::put_at::<u32>(out, data.at + 4, offset(place)?);
-        Le::put_at::<u32>(out, place + 4, u32::try_from(leaf.data.len()).ok()?);
+        put32(out, data.at, leaf.language);
+        put32(out, data.at + 4, offset(place)?);
+        put32(out, place + 4, u32::try_from(leaf.data.len()).ok()?);
         // GNU ld keeps each leaf's code page; lld's writer stores zero.
-        Le::put_at::<u32>(out, place + 8, if codepages { leaf.codepage } else { 0 });
-        data.at = place;
+        put32(out, place + 8, if codepages { leaf.codepage } else { 0 });
+        leaves[index].at = place;
     }
     Some(())
 }
@@ -141,7 +150,7 @@ fn data_entries(out: &mut Vec<u8>, types: &[Typed<'_>], leaves: &mut [Data], cod
 fn string(out: &mut Vec<u8>, at: usize, name: &Name) -> Option<()> {
     let Name::String(chars) = name else { return Some(()) };
     let place = offset(out.len())?;
-    Le::put_at::<u32>(out, at, place | 0x8000_0000);
+    put32(out, at, place | 0x8000_0000);
     out.extend_from_slice(&u16::try_from(chars.len()).ok()?.to_le_bytes());
     for ch in chars {
         out.extend_from_slice(&ch.to_le_bytes());
@@ -167,7 +176,7 @@ fn contents(out: &mut Vec<u8>, types: &[Typed<'_>], entries: &[Data]) -> Option<
     for entry in entries {
         pad(out, 8)?;
         let place = u32::try_from(out.len()).ok()?;
-        Le::put_at::<u32>(out, entry.at, place);
+        put32(out, entry.at, place);
         out.extend_from_slice(types[entry.typ].names[entry.name].leaves[entry.leaf].data);
     }
     pad(out, 8)
