@@ -12,12 +12,16 @@ open CoreLink
 
 open Tables
 
-private def byte : Get Nat := do return (← Get.byte).toNat
+/-! `Decode` holds the parts of the decoder that proofs about it need. -/
 
-private def u32 : Get Nat := Codec.u32.get
+def Decode.byte : Get Nat := do return (← Get.byte).toNat
+
+def Decode.u32 : Get Nat := Codec.u32.get
 
 /-- A count and then that many items. -/
-private def vector (item : Get α) : Get (Array α) := do item.many (← u32) #[]
+def Decode.vector (item : Get α) : Get (Array α) := do item.many (← u32) #[]
+
+open Decode (byte u32 vector)
 
 inductive BlockType where
   | empty
@@ -412,13 +416,15 @@ def readCatch : Get Catch := do
   | 3 => return {tag := none, ref := true, label := ← u32}
   | _ => Get.fail "unknown catch clause"
 
-/-- Finished instructions, last first, each waiting for what follows. -/
-private abbrev Pieces := List (Code → Code)
+namespace Decode
 
-private def Pieces.close (pieces : Pieces) : Code := pieces.foldl (fun rest f => f rest) .nil
+/-- Finished instructions, last first, each waiting for what follows. -/
+abbrev Pieces := List (Code → Code)
+
+def Pieces.close (pieces : Pieces) : Code := pieces.foldl (fun rest f => f rest) .nil
 
 /-- An instruction whose body is being read. -/
-private inductive Frame where
+inductive Frame where
   | block (type : BlockType)
   | loop (type : BlockType)
   | thenBody (type : BlockType)
@@ -428,10 +434,10 @@ private inductive Frame where
   /-- In the clause for `tag`, after the clauses in `done`, last first. -/
   | handler (type : BlockType) (body : Code) (done : List (Option Nat × Code)) (tag : Option Nat)
 
-private def handlers (done : List (Option Nat × Code)) : Handlers :=
+def handlers (done : List (Option Nat × Code)) : Handlers :=
   done.foldl (fun rest (tag,body) => .on tag body rest) .nil
 
-private def Frame.finish : Frame → Code → Code → Code
+def Frame.finish : Frame → Code → Code → Code
   | .block t, body => .block t body
   | .loop t, body => .loop t body
   | .thenBody t, body => .cond t body .nil
@@ -441,7 +447,7 @@ private def Frame.finish : Frame → Code → Code → Code
   | .handler t inner done tag, body => .tryCatch t inner (handlers ((tag,body)::done))
 
 /-- Start the next clause of a `try`. -/
-private def nextHandler (tag : Option Nat) (now : Pieces) : Frame → Option Frame
+def nextHandler (tag : Option Nat) (now : Pieces) : Frame → Option Frame
   | .tryBody t => some (.handler t now.close [] tag)
   | .handler t body done (some old) => some (.handler t body ((some old,now.close)::done) tag)
   | _ => none
@@ -449,7 +455,7 @@ private def nextHandler (tag : Option Nat) (now : Pieces) : Frame → Option Fra
 /-- Get up to the `end` that closes the sequence. `now` belongs to the
 innermost open body and `open_` to the bodies around it. Each instruction
 takes a byte, so the size of the input bounds the number of steps. -/
-private def codeFrom : Nat → Pieces → List (Frame × Pieces) → Get Code
+def code : Nat → Pieces → List (Frame × Pieces) → Get Code
   | 0, _, _ => Get.fail "unexpected end of code"
   | fuel+1, now, open_ => fun b p =>
     match byte b p with
@@ -457,14 +463,14 @@ private def codeFrom : Nat → Pieces → List (Frame × Pieces) → Get Code
     | .ok (0x0b,q) =>
       match open_ with
       | [] => .ok (now.close,q)
-      | (frame,before)::outer => codeFrom fuel (frame.finish now.close::before) outer b q
+      | (frame,before)::outer => code fuel (frame.finish now.close::before) outer b q
     | .ok (0x02,q) => enter fuel .block now open_ b q
     | .ok (0x03,q) => enter fuel .loop now open_ b q
     | .ok (0x04,q) => enter fuel .thenBody now open_ b q
     | .ok (0x06,q) => enter fuel .tryBody now open_ b q
     | .ok (0x05,q) =>
       match open_ with
-      | (.thenBody t,before)::outer => codeFrom fuel [] ((.elseBody t now.close,before)::outer) b q
+      | (.thenBody t,before)::outer => code fuel [] ((.elseBody t now.close,before)::outer) b q
       | _ => .error s!"else without if at {p}"
     | .ok (0x07,q) =>
       match u32 b q with
@@ -475,7 +481,7 @@ private def codeFrom : Nat → Pieces → List (Frame × Pieces) → Get Code
       match open_, u32 b q with
       | _, .error e => .error e
       | (.tryBody t,before)::outer, .ok (label,q) =>
-        codeFrom fuel (.tryDelegate t now.close label::before) outer b q
+        code fuel (.tryDelegate t now.close label::before) outer b q
       | _, _ => .error s!"delegate without try at {p}"
     | .ok (0x1f,q) =>
       match readBlockType b q with
@@ -483,17 +489,17 @@ private def codeFrom : Nat → Pieces → List (Frame × Pieces) → Get Code
       | .ok (t,q) =>
         match vector readCatch b q with
         | .error e => .error e
-        | .ok (catches,q) => codeFrom fuel [] ((.tryTable t catches.toList,now)::open_) b q
+        | .ok (catches,q) => code fuel [] ((.tryTable t catches.toList,now)::open_) b q
     | .ok (x,q) =>
       match readOp x b q with
       | .error e => .error e
-      | .ok (op,q) => codeFrom fuel (.op op::now) open_ b q
+      | .ok (op,q) => code fuel (.op op::now) open_ b q
 where
   enter (fuel : Nat) (frame : BlockType → Frame) (now : Pieces) (open_ : List (Frame × Pieces)) :
       Get Code := fun b p =>
     match readBlockType b p with
     | .error e => .error e
-    | .ok (t,q) => codeFrom fuel [] ((frame t,now)::open_) b q
+    | .ok (t,q) => code fuel [] ((frame t,now)::open_) b q
   clause (fuel : Nat) (tag : Option Nat) (now : Pieces) (open_ : List (Frame × Pieces)) :
       Get Code := fun b p =>
     match open_ with
@@ -501,10 +507,12 @@ where
     | (frame,before)::outer =>
       match nextHandler tag now frame with
       | none => .error s!"catch without try at {p}"
-      | some frame => codeFrom fuel [] ((frame,before)::outer) b p
+      | some frame => code fuel [] ((frame,before)::outer) b p
+
+end Decode
 
 /-- Instructions up to and including the `end` that closes them. -/
-def readCode : Get Code := fun b p => codeFrom (b.size+1-p) [] [] b p
+def readCode : Get Code := fun b p => Decode.code (b.size+1-p) [] [] b p
 
 /-- An expression must fill its bytes exactly. -/
 def decodeExpr (e : Expr) : Result Code := do
@@ -515,7 +523,7 @@ def decodeExpr (e : Expr) : Result Code := do
 /-- Engines refuse a function with more locals than this. -/
 def maxLocals : Nat := 50000
 
-private def localsFrom : Nat → Array ValType → Get (Array ValType)
+def localsFrom : Nat → Array ValType → Get (Array ValType)
   | 0, found => pure found
   | n+1, found => do
     let count ← u32

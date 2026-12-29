@@ -197,7 +197,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved | Now |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Run every proof on the current `main`, repair those that no longer match Bald and make them last | Now |
-| [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Now |
+| [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Finished |
 | [135](#stream-135-webassembly-code-and-data) | Prove that Bald fills in the code and data of a WebAssembly module as the claim asks | Now |
 | [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
 | [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
@@ -3477,7 +3477,7 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 | Stream | Stage | Begin with | Size |
 | --- | --- | --- | --- |
 | A. Selection | `Job.Selects`, `Chosen` | The caller of the loading order, above | Large. This stream goes on with it |
-| B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Only Lean: a right module made of valid files is valid. The typing rules are in `WasmLinkValidSpec` | Medium, independent of Rust |
+| B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Function bodies are done. `Agrees` for kept functions, then the rest of `Tidy` with stage F | Small |
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | `Patcher::value`, which should compute what `Link.claim` asks. Range and bytes of fields are proved | Large |
@@ -3527,13 +3527,17 @@ Someone else's unfinished proof isn't yours to repair: tell them if you can, and
 
 ## Stream 134: valid WebAssembly modules
 
-Stage `Sane` of [the WebAssembly claim](wasm-link-claim.md#stages): a module that meets the other stages and is made of valid files (`Link.Healthy`) is valid.
-This is about Lean only. `WasmLinkValidSpec` has the typing rules, and [the validity checker](link-wasm.md#checking-validity) is proved exact.
+Finished. [Validity](wasm-link-claim.md#validity) of a module now mostly follows in Lean from the other stages of [the WebAssembly claim](wasm-link-claim.md#stages)
+and from the validity of the files (`tidy_valid`). As first stated, `Sane` did not follow: no stage says anything of a function that nothing uses. So `Sane` now asks only for what
+the others leave open (`Tidy`, and `Agrees` for kept functions). This remains to be proved about Bald:
 
-**Next:** list which of the other stages each typing rule needs. Prove first that a function body stays valid when its indices are renumbered
-consistently, then globals, tables, segments and exports. If a stage says too little for this, settle the change with stream 131.
+| Part | With |
+| --- | --- |
+| Files agree on the types of the globals and tables that a kept function uses, and on the width of memory (`Agrees`). Bald refuses other files | Selection, stream 131 |
+| Types, imports, tables, memories, tags, globals, exports, elements and data are well formed. Constant expressions have the right type. Names are UTF-8, and exported ones differ | Sections, proposed to [stream 136](#stream-136-webassembly-sections) |
+| The start function, the relocator, `__wasm_init_memory` and `__wasm_init_tls` are well typed, and names of custom sections are UTF-8 | [Stream 140](#stream-140-webassembly-startup-and-custom-sections) |
 
-**Done when** `Sane` follows from the other stages, so that nobody has to prove it about Bald.
+The typing of code that comes from files is settled for every linker.
 
 ## Stream 135: WebAssembly code and data
 

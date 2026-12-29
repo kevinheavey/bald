@@ -18,8 +18,10 @@ A linker is a function from the files and the arguments to a module, or nothing 
 `Right` is what the Lean linker promises of its own files, [`Sound`](link-wasm.md#what-a-successful-link-means), with two differences:
 
 - It says nothing of debug information. wasm-ld and Bald merge equal strings there, so its sections are not those of the inputs one after another.
-- The module has to be valid only if the object files are (`Link.Healthy`). No linker checks the code that it is given. Clang 18 gives the address
-  globals of wasm64 objects 32 bits, and linkers don't mind, so these count with the right width.
+- The module has to be valid only if the object files are as compilers make them (`Link.Healthy`), since no linker checks the code that it is given:
+  - They are valid. Clang 18 gives the address globals of wasm64 objects 32 bits, and linkers don't mind, so these count with the right width.
+  - Each index in a function that a linker renumbers has a relocation, and that names what the field already holds (`Related`). Without one,
+    a linker can't know that a number is an index. Only calls through table 0 can do without.
 
 So a right module does what the inputs say ([`Preserves`](wasm-link-meaning.md#the-statement)), can start (`Starts`), and has the custom sections of the inputs.
 
@@ -64,7 +66,8 @@ Measured on 2026-12-29 with LLD 23.1.5, Bald and the Lean linker:
 | Links that `wasm_link_meaning.py`, `wasm_link_basic.py`, `wasm_link_exceptions.py` and `wasm_link_shared.py` make | All of Bald's right, with incremental relinks |
 | 300 links of `difftest-wasm-resolution.py`, whose files contradict each other on purpose, with native code only | 292 outside |
 
-In all of these the object files and archive members that were linked are valid, so the premise of the part about validity holds.
+In all of these the object files and archive members that were linked are valid. `Related` holds for them too, and for all 21,751 functions of wasi-libc, libc++, Clang's
+runtime and Rust's libraries for five WebAssembly targets. [`wasm_link_related.py`](../verification/wasm_link_related.py) checks the installed ones.
 
 ## Checking a module
 
@@ -96,13 +99,41 @@ So no stage has to show more than the claim needs, and each module that the chec
 | Limits | `Limited` | Size and limits of memory and the table, `dylink.0` |
 | Custom sections | `Customs` | Those of the inputs, without debug information |
 | Encoding | `Encoded` | The file is an encoding of the module |
-| Validity | `Sane` | Valid files give a valid module |
+| Validity | `Sane` | [What the other stages leave open](#validity): the tables of the module, constant expressions and functions of a linker's own |
 
 `join` proves the claim for a linker with four steps (`Pipeline`: `select`, `mark`, `place`, `write`) from what each step owes
 (`Pipeline.Correct`). `Meanings` says what the linker's records stand for, and whoever proves a stage about Bald fills it in. `own_correct` shows that all
 assumptions of `join` can hold at once, for steps made up from the Lean linker. That says nothing about Bald's.
 
-Validity need not be about Rust at all. It should follow in Lean from the other stages and the validity of the inputs.
+### Validity
+
+Most of it is proved in Lean for every linker. `tidy_valid` says that a module which meets the other stages and is `Tidy` is valid. `Tidy` has the typing rules of
+[`Valid`](link-wasm.md#checking-validity), but it asks nothing of functions that the stages explain (`Explained`):
+
+| Function | Why it is valid |
+| --- | --- |
+| Kept from a file | It was valid there. `Code` says that its body is the same with other numbers, and `body_moved` that an engine reads it so. `Numbers`, `Spaces` and `Code` say that each number stands for something of the same type (`kept_renumbers`), and `Typed.moved` that this is enough |
+| A trap, or a call that passes on its arguments | Its code is known (`explained_valid`) |
+| `__wasm_call_ctors`, wrapped commands | `Starting` gives their code, and they call functions with the types that the files say |
+
+So a proof about Bald never looks at the types of the code that it links. For a kept function it shows `Agrees` instead: the files agree on the types of the globals and
+tables that the function uses, and memory has the width that they expect. Bald refuses files that don't.
+
+The rest does not follow from the other stages, and has to be shown. Smallest example: a right module with one more function that nothing uses, whose
+code is `drop`. No stage says anything about it. The others leave open:
+
+| Rule | What the other stages say |
+| --- | --- |
+| Types | Nothing about types that no kept function has |
+| Imports, tables, memories, tags | The items that kept things use, and the size and limit of memory |
+| Globals | The number that a kept one starts with, not whether an `i32.const` or `i64.const` gives it |
+| Exports | What each stands for, but nothing of the parts of wasm-ld's start-up code that `--export-all` shows, nor that names differ |
+| Start function | What it does, not its type |
+| Elements, data | Where they go, but not the type of the elements |
+| Names | Nothing about UTF-8. Symbol names in an object needn't be valid. Bald refuses those, and wasm-ld copies them |
+
+`WasmLinkClaimMain` also asks whether the stages explain each function that it finds a place for (`Link.explains`, which `explains_sound` proves right). They do in every module of all three linkers
+that the tests make.
 
 ### Bald's functions
 
