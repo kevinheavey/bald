@@ -7,6 +7,9 @@ structure Dump where
   parts : HashMap (Nat × Nat) Nat := {}
   targets : HashMap (Nat × Nat) (Bool × Nat × String) := {}
   slots : HashMap String Nat := {}
+  rows : HashMap String (List String) := {}
+  own : Array (Nat × String) := #[]
+  odd : Array String := #[]
   jumps : HashMap String Nat := {}
   moves : HashMap Nat (List Nat) := {}
   head : ByteArray := .empty
@@ -20,6 +23,9 @@ def Dump.read (text : String) : Dump := (text.splitOn "\n").foldl (init := {}) f
   | ["I",a,name] => {d with slots := d.slots.insert name a.toNat!}
   | ["B",a,k] => {d with moves := d.moves.insert a.toNat! (k.toNat! :: d.moves.getD a.toNat! []), length := d.length+1}
   | "H" :: bytes => {d with head := .mk (bytes.map (·.toNat!.toUInt8)).toArray}
+  | "N" :: name :: rest => {d with rows := d.rows.insert name rest}
+  | ["Y",a,name] => {d with own := d.own.push (a.toNat!,name)}
+  | ["X",what] => {d with odd := d.odd.push what}
   | ["J",a,name] => {d with jumps := d.jumps.insert name a.toNat!}
   | _ => d
 
@@ -75,6 +81,54 @@ def main : List String → IO UInt32
           if (absolute,value) != (false,a+offset) then bad := bad.push s!"{o.path}: {name} is {a+offset} and {(absolute,value)}"
       | .ok (.imported t) => if let some a := im.at t then
           if (absolute,value) != (false,a) then bad := bad.push s!"{o.path}: {name} is imported at {a} and {(absolute,value)}"
+    -- What each name means, by the claim: an address or a number. Only what stays has an address.
+    let mut means : HashMap String (Bool × Nat) := {}
+    for f in [:l.resolved.files.size] do
+      if !object.contains f then continue
+      let some o := l.object? f | continue
+      for k in [:o.symbols.size] do
+        let s := o.symbols[k]!
+        if !s.isGlobal then continue
+        let value : Option (Bool × Nat) := match l.referent f k with
+          | .ok (.number n) => some (true,n)
+          | .ok (.place t offset) => (im.at t).map fun a => (false,a+offset)
+          | .ok (.imported t) => (im.at t).map fun a => (false,a)
+          | .error _ => none
+        if let some v := value then
+          if (means[s.name]?).any (· != v) then bad := bad.push s!"{s.name} means {v} and {means[s.name]?}"
+          means := means.insert s.name v
+    -- Import records name their slot and jump.
+    for f in [:l.resolved.files.size] do
+      if let some (.import i) := l.resolved.files[f]? then
+        if let some a := im.at (.slot f 0) then if !means.contains ("__imp_" ++ i.symbol) then means := means.insert ("__imp_" ++ i.symbol) (false,a)
+    if !means.contains "__ImageBase" then means := means.insert "__ImageBase" (false,0)
+    bad := bad ++ d.odd
+    for (a,name) in d.own do if let some v := means[name]? then if v != (false,a) then bad := bad.push s!"{name} keeps its address {a} but means {v}"
+    let mut steps := 0
+    for (name,row) in d.rows do
+      let some v := means[name]? | continue
+      let [definition,absolute,missing,slot,thunk,weak,alternate] := row | bad := bad.push "row"
+      let same := fun (w : String) => match means[w]? with
+        | some u => if u != v then some s!"{name} means {v} but {w} {u}" else none
+        | none => some s!"{name} means {v} but {w} nothing"
+      if missing != "0" then bad := bad.push s!"{name} is missing"
+      steps := steps+1
+      let wrong := if definition != "-" then if v != (false,definition.toNat!) then some s!"{name} means {v}, defined at {definition}" else none
+        else if absolute != "-" then if v != (true,absolute.toNat!) then some s!"{name} means {v}, the number {absolute}" else none
+        else if name == "__ImageBase" then if v != (false,0) then some "base" else none
+        else if slot != "-" then if v != (false,slot.toNat!) then some s!"{name} means {v}, slot {slot}" else none
+        else if weak != "-" then same weak
+        else if thunk != "-" then if v != (false,thunk.toNat!) then some s!"{name} means {v}, jump {thunk}" else none
+        else if alternate != "-" then same alternate
+        else some s!"{name} means {v}, not found"
+      if let some e := wrong then bad := bad.push s!"table: {e}"
+    -- `Tidy`: no two fields share a byte.
+    for (f,_) in object do
+      for s in (l.object? f).get!.sections do
+        let spans := s.fixups.toList.filterMap fun q => (l.rule? q).toOption.join.map fun r => (q.offset,r.field.width)
+        let sorted := (spans.toArray.qsort fun a b => a.1 < b.1).toList
+        if (sorted.zip sorted.tail).any fun (a,b) => a.1+a.2 > b.1 then bad := bad.push s!"fields of {s.name} overlap"
+        if s.size == 0 && !s.fixups.isEmpty then bad := bad.push s!"empty {s.name} has fields"
     for f in [:l.resolved.files.size] do
       if let some (.import i) := l.resolved.files[f]? then
         if let some a := im.at (.slot f 0) then if d.slots[i.symbol]? != some a then bad := bad.push s!"slot {i.symbol}: {a} and {d.slots[i.symbol]?}"
@@ -125,6 +179,6 @@ def main : List String → IO UInt32
         later := later+1
         if !(pe+8 ≤ i && i < pe+20 || pe+88 ≤ i && i < pe+92 || table ≤ i && (i-table)%40 < 8) then bad := bad.push s!"header byte {i} changed (pe {pe})"
     for e in bad.toList.take 6 do IO.eprintln s!"  {(e.take 300).toString}"
-    IO.println s!"{if bad.isEmpty then "fits" else s!"{bad.size} differ"}: {counts.1} sections, {counts.2.1} targets, {counts.2.2.1} without meaning, {counts.2.2.2} compared, {fields} fields, {d.length} moves, {later} header bytes changed"
+    IO.println s!"{if bad.isEmpty then "fits" else s!"{bad.size} differ"}: {counts.1} sections, {counts.2.1} targets, {counts.2.2.1} without meaning, {counts.2.2.2} compared, {fields} fields, {steps} names, {d.length} moves, {later} header bytes changed"
     return if bad.isEmpty then 0 else 1
   | _ => return 2

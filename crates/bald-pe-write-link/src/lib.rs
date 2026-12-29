@@ -500,6 +500,7 @@ where
     if let Some(path) = std::env::var_os("BALD_DUMP") {
         use std::fmt::Write as _;
         let mut out = String::new();
+        let mut named = std::collections::BTreeSet::new();
         for (oi, object) in objects.iter().enumerate() {
             let mut rows = std::collections::BTreeMap::new();
             let mut at = 0;
@@ -516,6 +517,49 @@ where
                 placements,
                 ..symbols.name_context(&prepared, &import_addresses)
             };
+            // The rows of the tables that `resolve_name` reads for the names of this object, and for those that they lead to.
+            for (index, symbol) in object.symbols.iter().enumerate() {
+                if !matches!(symbol.storage_class, 2 | 105) {
+                    continue;
+                }
+                let name = object.symbol_name(&symbol);
+                if symbol.storage_class == 105 && symbol.section_number == -1 {
+                    _ = writeln!(out, "X\tweak number {}", String::from_utf8_lossy(name));
+                }
+                let by_id = symbols.definitions.id_table().and_then(|table| object.name_ids(table)?.get(index).copied());
+                if let Some(id) = by_id.filter(|&id| id != u32::MAX) {
+                    let one = symbols.definitions.get_at(Some(id as usize), || name).map(|d| (d.rva, d.out.index()));
+                    let other = symbols.definitions.get(name).map(|d| (d.rva, d.out.index()));
+                    if one.is_some() && one != other {
+                        _ = writeln!(out, "X\tid of {}", String::from_utf8_lossy(name));
+                    }
+                }
+                let mut next = vec![name];
+                while let Some(name) = next.pop() {
+                    if !named.insert(name) {
+                        continue;
+                    }
+                    let text = |name: &[u8]| String::from_utf8_lossy(name).into_owned();
+                    let number = |n: Option<u64>| n.map_or("-".into(), |n: u64| n.to_string());
+                    let bare = name.strip_prefix(b"__imp_");
+                    let weak = context.coff_weak.get(name);
+                    let alternate = context.alternate_names.get(name);
+                    _ = writeln!(
+                        out,
+                        "N\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                        text(name),
+                        number(context.definitions.get(name).map(|d| d.rva)),
+                        number(context.absolutes.get(name).copied()),
+                        u8::from(context.unresolved.contains(name)),
+                        number(bare.and_then(|bare| context.import_slot_rvas.get(bare).copied())),
+                        number(context.thunk_rvas.get(name).copied()),
+                        weak.map_or("-".into(), |name| text(name)),
+                        alternate.map_or("-".into(), |name| text(name)),
+                    );
+                    next.extend(weak.copied());
+                    next.extend(alternate.copied());
+                }
+            }
             let mut seen = std::collections::BTreeSet::new();
             for si in 0..object.sections.len() {
                 let Some(place) = placements.get(si) else { continue };
@@ -532,6 +576,11 @@ where
                     }
                     let symbol = object.symbols.at(reloc.symbol.index());
                     let name = String::from_utf8_lossy(object.symbol_name(&symbol)).into_owned();
+                    if matches!(symbol.storage_class, 2 | 105)
+                        && let Some((rva, _)) = local_rvas.in_image(reloc.symbol.index(), &symbol, placements)
+                    {
+                        _ = writeln!(out, "Y\t{rva}\t{name}");
+                    }
                     let target = bald_pe_resolve_target::resolve_target(
                         object,
                         &symbol,
