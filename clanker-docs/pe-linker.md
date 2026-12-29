@@ -204,6 +204,7 @@ code and the same theorems, except for these:
 [pe_link_system.py](../verification/pe_link_system.py) covers options, directives and errors with small
 programs. Their headers must be as LLD writes them, or GNU ld for its command line, and
 all linkers' programs must return the same number.
+[pe_link_headers.py](../verification/pe_link_headers.py) compares all linkers on random header options, definition files and directives.
 [pe_link_dlls.py](../verification/pe_link_dlls.py) compares export tables and import libraries with
 LLD's for each machine. On x64 and i386, programs that every linker makes with the libraries of every other have to run.
 It also covers DLLs as inputs, data without `dllimport` and delayed loading.

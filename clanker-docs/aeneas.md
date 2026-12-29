@@ -1645,6 +1645,9 @@ The following properties are checked by the suite.
     library and side files for paths of any bytes. [PeConflicts](../verification/aeneas/PeConflicts.lean): which conflict
     or bad size is reported. [PeEmulation](../verification/aeneas/PeEmulation.lean): the first option that the
     emulation refuses. [PeParserMode](../verification/aeneas/PeParserMode.lean): what the parser asks of its mode.
+  - [PeOptions](../verification/aeneas/PeOptions.lean) and [PeSettle](../verification/aeneas/PeSettle.lean) prove that the header options of
+    `lld-link` and the settings made from them are [what the Lean linker's are](pe-link-claim.md#from-the-command-to-the-headers).
+    [WordText](../verification/aeneas/WordText.lean) relates a Rust `str` to a Lean `String`: splitting at a character, comparing without case, and numbers.
   - [PeDll](../verification/aeneas/PeDll.lean), [PeCharacteristics](../verification/aeneas/PeCharacteristics.lean) and
     [PeDefinitions](../verification/aeneas/PeDefinitions.lean): the output mode after `/dll`, the header bits of the
     resolved options, and the section directives of any number of definition files that merge

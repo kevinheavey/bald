@@ -284,6 +284,28 @@ Other stages need two more facts about the headers. Both are proved of `write_he
 - [`directory_read`](../verification/aeneas/PeDirectories.lean): a loader finds each data directory as the writer got it, or empty if it has size zero. The one of the address slots is left out.
 - [`regions_read`](../verification/aeneas/PeSections.lean): the regions are the planned output sections in the order that the writer got, with the planned address, size and place in the file.
 
+### From the command to the headers
+
+[PeLinkHeadings](../verification/PeLinkHeadings.lean) has what a command, a definition file and `.drectve` ask of the headers in plain types (`Headings`): sizes, versions, base,
+machine, subsystem and the switches. It is proved for `lld-link` and `link.exe` from both sides:
+
+- **The Lean linker.** `line`, `defined`, `all_said` and `finished` follow its job through the options, the definition file and the objects. `ends` says what the job has when the
+  addresses are given out, and `Ends.asked` that headers written from these settings are what the claim asks for.
+- **Bald.** `command_exact` in [PeOptions](../verification/aeneas/PeOptions.lean): each option that the Lean linker takes does the same to Bald's `PeArgs`, in any order and number.
+  A size that is too large stays an error unless a later option replaces it (`Sized`). `settled` in [PeSettle](../verification/aeneas/PeSettle.lean): `bald_pe_image_settings::settle`
+  joins them with the file and the objects as LLD does. `asked_for` puts both together and gives most option fields of `Means`.
+
+What it takes for granted, so what is left:
+
+- The loop in `bald-args-pe-options` that cuts an argument into its name and value and calls `option` or `choice`.
+- That `ImageSettings` has what the objects say (`Said`), and `DefinitionFile` what the file says (`Filed`).
+- The options of `ld.lld` and GNU ld.
+- The subsystem that `lld-link` finds from the names of functions if nothing gives it.
+- `/fixed` with `/dynamicbase` is refused, and `/appcontainer`, `/driver:wdm` and `/integritycheck` are not given.
+
+[pe_link_headers.py](../verification/pe_link_headers.py) tests all of it with random options, definition files and directives for all four names. LLD, GNU ld, Bald and the Lean linker have to take
+the same commands, and the checker has to accept each file. It found rules that the Lean linker or the checker had wrong, such as which of a definition file, `.drectve` and the command wins, and none in Bald.
+
 ### Base relocations
 
 [PeLinkRebase](../verification/PeLinkRebase.lean) reduces the stage to the list of places that Bald collects while it writes the file. `rebased` says that the stage holds if:
@@ -458,7 +480,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 
 | Stage | Functions of Bald | Theorems |
 | --- | --- | --- |
-| Selection | `bald_pe_driver_load::load`, which calls [`walk_with_optional`](../crates/bald-pe-extract-queue/src/lib.rs), `bald_pe_weak::Selection` and `bald_pe_comdat_select::select_comdats` | [Options](aeneas.md) one by one (`Pe*` in [the catalog of arguments](../scripts/crates-aeneas-args.toml)). None for the choice of files or definitions |
+| Selection | `bald_pe_driver_load::load`, which calls [`walk_with_optional`](../crates/bald-pe-extract-queue/src/lib.rs), `bald_pe_weak::Selection` and `bald_pe_comdat_select::select_comdats` | [Options](aeneas.md) one by one (`Pe*` in [the catalog of arguments](../scripts/crates-aeneas-args.toml)). [Header options](#from-the-command-to-the-headers) as the Lean linker reads them. None for the choice of files or definitions |
 | Places | `bald_pe_section_placement::place`, [`offsets_by_output`](../crates/bald-pe-section-offsets/src/lib.rs), [`place_in_order`](../crates/bald-pe-image-section-layout/src/addresses.rs) | [Offsets](../verification/aeneas/PeOffsetsSound.lean), [addresses](../verification/aeneas/PeAddresses.lean) and [what is left](#places). [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
 | Liveness | [`retain_reachable`](../crates/bald-pe-section-gc/src/gc.rs) and [the walk](../crates/bald-pe-section-gc/src/walk.rs) | [The walk](#what-stays), in parallel. Not its start yet |
 | Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |

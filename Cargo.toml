@@ -92,6 +92,7 @@ bald-args-pe-compat = { path = "crates/bald-args-pe-compat", version = "56.0.0" 
 bald-args-pe-defaults = { path = "crates/bald-args-pe-defaults", version = "54.0.0" }
 bald-args-pe-gnu = { path = "crates/bald-args-pe-gnu", version = "32.0.0" }
 bald-args-pe-conflicts = { path = "crates/bald-args-pe-conflicts", version = "48.0.0" }
+bald-args-pe-header = { path = "crates/bald-args-pe-header", version = "1.0.0" }
 bald-args-pe-lld = { path = "crates/bald-args-pe-lld", version = "23.0.0" }
 bald-args-pe-mingw = { path = "crates/bald-args-pe-mingw", version = "54.0.0" }
 bald-args-pe-options = { path = "crates/bald-args-pe-options", version = "34.0.0" }
@@ -1256,6 +1257,7 @@ bald-pe-image-layout = { path = "crates/bald-pe-image-layout", version = "3.0.0"
 bald-pe-image-metadata = { path = "crates/bald-pe-image-metadata", version = "2.0.0" }
 bald-pe-image-relocations = { path = "crates/bald-pe-image-relocations", version = "1.0.0" }
 bald-pe-pseudo-reloc = { path = "crates/bald-pe-pseudo-reloc", version = "2.0.0" }
+bald-pe-image-settings = { path = "crates/bald-pe-image-settings", version = "1.0.0" }
 bald-pe-implib = { path = "crates/bald-pe-implib", version = "18.0.0" }
 bald-pe-implib-archive = { path = "crates/bald-pe-implib-archive", version = "1.1.0" }
 bald-pe-implib-names = { path = "crates/bald-pe-implib-names", version = "18.0.0" }

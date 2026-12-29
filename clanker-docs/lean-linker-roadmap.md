@@ -3783,7 +3783,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk is proved. Left: that `retain_reachable` starts it with every root, and its names | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
-| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | The options that reach `HeaderInputs`, since the headers stage waits for them (`Means`) | Large |
+| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link` are done. Next the sections, symbols and relocations of objects | Large |
 
 F and H decide what the records of the others mean. A and B gain most from what is proved.
 
@@ -3848,8 +3848,11 @@ Then weak and alternate names, COMDAT selection and duplicates.
 
 The other stages take for granted that Bald's records say what is in the command line and the files (`Means`). This proves it.
 
-**Next:** the options that reach `HeaderInputs`, since the headers stage waits for them. Then the symbols, sections and relocations of objects, which all stages use,
-then libraries, import members and `.drectve` options.
+**Done:** the header options of `lld-link` and `link.exe`, one by one and as a whole command, and what the driver makes of them together with definition files and `.drectve`.
+[The claim's document](pe-link-claim.md#from-the-command-to-the-headers) says what that takes for granted.
+
+**Next:** the symbols, sections and relocations of objects, which all stages use. Then libraries, import members, and the readers of `.drectve` and definition files.
+Then the options of `ld.lld` and GNU ld.
 
 **It gives** `Means` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) and `Selected.Fits.same` in [PeLinkBald](../verification/PeLinkBald.lean): that a file in Bald's list has the sections and symbols of the claim's.
 

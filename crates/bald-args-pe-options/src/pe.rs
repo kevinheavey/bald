@@ -1,7 +1,7 @@
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_output_mode::OutputMode;
-use bald_args_pe_values::{boolean, number, version_pair};
+use bald_args_pe_values::{boolean, number};
 use bald_args_state::ParseState;
 use bald_error::implementation::message as msg;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -123,29 +123,6 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             }
             state.pe.pdb_page_size = Some(size as u32);
         }
-        "machine" => {
-            state.pe.machine = Some(match required()?.to_ascii_lowercase().as_str() {
-                "x64" | "amd64" => 0x8664,
-                "arm64" => 0xaa64,
-                "arm64ec" => 0xa641,
-                "x86" | "i386" => 0x14c,
-                other => return Err(msg(format!("unsupported PE machine: {other}"))),
-            })
-        }
-        "subsystem" => {
-            let (name, version) = bald_args_pe_values::subsystem(required()?)?;
-            state.pe.subsystem = name;
-            state.pe.header.subsystem_version = version.unwrap_or((6, 0));
-        }
-        "osversion" => state.pe.header.os_version = version_pair(required()?)?,
-        "version" => state.pe.header.image_version = version_pair(required()?)?,
-        "base" => state.common.args.image_base = Some(bald_args_pe_values::numbers::<false>(required()?)?.0),
-        "stack" | "heap" => {
-            use bald_args_state::pe_sizes::SizeField;
-            let field = if key.eq_ignore_ascii_case("stack") { SizeField::Stack } else { SizeField::Heap };
-            let value = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
-            state.pe_size_errors.set_llvm(&mut state.pe, field, bald_args_pe_values::size_pair(value));
-        }
         "timestamp" | "rad_time_stamp" => {
             state.pe.timestamp = u32::try_from(number(required()?)?)?;
             state.pe.timestamp_explicit = true;
@@ -257,17 +234,6 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             state.pe.profile = true;
         }
         "incremental" => state.elf_link.set_incremental(boolean(value)?),
-        "noseh" => {
-            no_value()?;
-            state.pe.no_seh = true;
-        }
-        "align" => {
-            state.pe.note_section_alignment();
-            state.pe.header.section_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
-        }
-        "filealign" => {
-            state.pe.header.file_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
-        }
         "call-graph-ordering-file" => state.common.orders.coff.call_graph(value.unwrap_or_default()),
         "call-graph-profile-sort" => {
             state.optimization.args.call_graph_profile_sort = if boolean(value)? {
@@ -283,7 +249,10 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
                 state.pe.ignore_warning(warning);
             }
         }
-        _ => return bald_args_pe_values::switch(&lower, value, &mut state.pe),
+        _ => {
+            let base = &mut state.common.args.image_base;
+            return bald_args_pe_header::option((arg, &lower, value), &mut state.pe, base, &mut state.pe_size_errors);
+        }
     }
     Ok(true)
 }

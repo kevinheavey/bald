@@ -862,6 +862,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-pe-header"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-pe",
+ "bald-args-pe-values",
+ "bald-args-state",
+ "bald-error",
+]
+
+[[package]]
 name = "bald-args-pe-lld"
 version = "23.0.0"
 dependencies = [
@@ -899,6 +910,7 @@ dependencies = [
  "bald-args-pe-compat",
  "bald-args-pe-conflicts",
  "bald-args-pe-defaults",
+ "bald-args-pe-header",
  "bald-args-pe-mingw",
  "bald-args-pe-values",
  "bald-args-spelling",
@@ -19595,6 +19607,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pe-gnu-directives",
+ "bald-pe-image-settings",
  "bald-pe-warning",
  "bald-rayon",
  "bald-test-support-par",
@@ -19696,6 +19709,7 @@ dependencies = [
  "bald-pe-driver-types",
  "bald-pe-gnu-defaults",
  "bald-pe-image-buf",
+ "bald-pe-image-settings",
  "bald-pe-implib",
  "bald-pe-incr-archive",
  "bald-pe-incr-files",
@@ -20852,6 +20866,17 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bald-test-support-pe-prepared",
+]
+
+[[package]]
+name = "bald-pe-image-settings"
+version = "1.0.0"
+dependencies = [
+ "bald-args-pe",
+ "bald-coff-types",
+ "bald-pe-definition-types",
+ "bald-pe-write-plan",
+ "bstr",
 ]
 
 [[package]]

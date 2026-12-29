@@ -50,6 +50,7 @@ bald-output-io.workspace = true
 bald-pe-driver-directives.workspace = true
 bald-pe-driver-types.workspace = true
 bald-pe-driver-lld-options.workspace = true
+bald-pe-image-settings.workspace = true
 bald-pe-implib.workspace = true
 bald-pe-gnu-defaults.workspace = true
 bald-pe-map.workspace = true

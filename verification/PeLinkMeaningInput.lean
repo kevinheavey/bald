@@ -145,8 +145,9 @@ def Options.define (o : Options) (text : String) : Result Options := do
       if !rest.isEmpty then o := {o with exports := o.exports ++ [← offer rest]}
     | "LIBRARY"::rest =>
       inside := false
-      o := {o with library := true, title := (rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".dll"}
-    | "NAME"::rest => inside := false; o := {o with title := rest.head?.filter (· != "BASE") <|> o.title}
+      -- LLD only names the import library after it.
+      if o.bfd then o := {o with library := true, title := (rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".dll"}
+    | "NAME"::rest => inside := false; if o.bfd then o := {o with title := ((rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".exe") <|> o.title}
     | "VERSION"::_ | "HEAPSIZE"::_ | "STACKSIZE"::_ => inside := false; sizes := true
     | words =>
       if !inside then throw s!"unsupported statement in a definition file: {" ".intercalate words}"
@@ -155,7 +156,7 @@ def Options.define (o : Options) (text : String) : Result Options := do
   if !sizes then return o
   -- Our own linker's reader knows these.
   let d ← Definition.parse text
-  return {o with job := ← Link.define o.job {d with name := none, exports := #[]}, based := o.based || d.base.isSome}
+  return {o with job := ← Link.define o.job {d with name := none, exports := #[]}, based := o.based || d.base.any (· != 0)}
 
 /-! ## Options
 
@@ -180,7 +181,7 @@ private partial def splitGnu (s : Split) : List String → Result Split
   | arg::rest => do
     let keep := fun (s : Split) => splitGnu {s with rest := arg::s.rest} rest
     if !arg.startsWith "-" then
-      return ← if arg.toLower.endsWith ".def" then splitGnu {s with definitions := s.definitions ++ [arg]} rest else keep s
+      return ← if arg.toLower.endsWith ".def" then splitGnu {s with definitions := (if s.options.bfd then s.definitions else []) ++ [arg]} rest else keep s
     let bare := (arg.drop (if arg.startsWith "--" then 2 else 1)).toString
     let key::more := bare.splitOn "=" | keep s
     let value := if more.isEmpty then none else some ("=".intercalate more)
@@ -225,7 +226,7 @@ private def splitWindows (s : Split) (arg : String) : Result Split := do
   | "lldmingw", none => return {s with options := {o with job := {o.job with mingw := true}}}
   | "noentry", none => return {s with options := {o with noEntry := true}}
   | "export", some v => return {s with options := {o with exports := o.exports ++ (← readExport v).toList}}
-  | "def", some v | "deffile", some v => return {s with definitions := s.definitions ++ [v]}
+  | "def", some v | "deffile", some v => return {s with definitions := [v]}
   | "delayload", some v => return {s with options := o.lower [v]}
   | "guard", some v => if v.toLower == "no" then return keep else throw s!"unsupported option {arg}"
   | "stats", none | "no-fork", none => return s
@@ -378,7 +379,7 @@ def Options.gather [Disk m] (o : Options) (lax : Bool := false) : m Gathered := 
   let exports := if o.job.killAt && all.machine == .i386 then renamed Ask.wish (fun a => {a with name := Offered.killAt a.name}) exports else exports
   let job := if o.library && !o.based then
       {final.job with base := if final.job.target = .i386 then 0x10000000 else 0x180000000} else final.job
-  let job ← Disk.lift (movable job)
+  let job ← Disk.lift (movable job (all.library || !exports.isEmpty || all.exportAll))
   return ⟨{all with job, exports, folds := all.folds},final.entry,final.resolved,none⟩
 
 /-- Read the inputs of the link that `args` describes. With `bfd` they are for GNU ld and with `visual` for Microsoft's
