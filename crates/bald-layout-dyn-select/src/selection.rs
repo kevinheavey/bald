@@ -100,6 +100,15 @@ pub fn select_needed<'link>(
         loaded: (!options.lld && !state.kept.is_sorted()).then_some(state.kept),
     })
 }
+/// The globals that a COMMON definition once defined.
+fn displaced_commons(history: &[PositionalHistory]) -> FxHashSet<GlobalId> {
+    (history.iter())
+        .filter_map(|event| match *event {
+            PositionalHistory::CommonDefinition { global, .. } => Some(global),
+            PositionalHistory::Demand { .. } | PositionalHistory::WeakDefinition { .. } => None,
+        })
+        .collect()
+}
 fn collect_initial_demands<'link>(
     (files, resolution): (&[FileRef<'link>], &Resolution<'link>),
     (order, lld): (InputOrder<'_>, bool),
@@ -110,6 +119,7 @@ fn collect_initial_demands<'link>(
     schedule: &mut RegularSchedule<'link>,
 ) {
     let mut forced_files = None;
+    let mut commons = None;
     for &global_index in import_order {
         let global = &resolution.globals[global_index.index()];
         collect_common_provider(global, state);
@@ -120,10 +130,9 @@ fn collect_initial_demands<'link>(
             if order.positional {
                 let position = match global.strong_reference() {
                     Some(StrongReference::File(file)) => order.file_position(file).unwrap_or(0),
-                    None if resolution.positional_history.iter().any(|event| {
-                        matches!(
-                        event, PositionalHistory::CommonDefinition { global, .. } if *global == global_index)
-                    }) =>
+                    None if commons
+                        .get_or_insert_with(|| displaced_commons(&resolution.positional_history))
+                        .contains(&global_index) =>
                     {
                         continue;
                     }
