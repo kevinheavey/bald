@@ -245,6 +245,10 @@ class Portfile:
             if groups.get("RENAME") == ["copyright"]:
                 self.install(groups[None])
 
+    def on_configure_file(self, arguments):
+        if len(arguments) > 1 and arguments[1].endswith(f"/share/{self.name}/copyright"):
+            self.install(arguments[:1])
+
     def on_vcpkg_install_copyright(self, arguments):
         groups = grouped(arguments)
         self.install(groups["FILE_LIST"], "".join(groups.get("COMMENT", [])))
