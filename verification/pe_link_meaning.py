@@ -583,6 +583,59 @@ ret
     return f"weak calls: {count} changes rejected"
 
 
+# Sections of tables that nothing refers to, and whether GNU ld's scripts keep them (`KEEP`).
+UNUSED = {**dict.fromkeys((".ctors", ".ctor", ".ctors.65000", ".dtors", ".dtor", ".dtors.65000", ".jcr", ".rdata_runtime_pseudo_reloc",
+                           ".gcc_except_table", ".CRT$XCU", ".CRT$XIU", ".CRT$XLB", ".CRT$XPU", ".CRT$XTU", ".tls", ".tls$x"), True),
+          ".fuzz": False, ".fuzz$b": False, ".init_array": False}
+
+
+def unused(root):
+    """Called `ld`, linkers drop the unused members of a table that the program made itself. All others have to stay."""
+    marker = (0x5CA1AB1E).to_bytes(4, "little")
+    count = 0
+    for machine, gnu, emulation, word in (("x64", "x86_64-w64-mingw32-ld", "i386pep", "long long"), ("x86", "i686-w64-mingw32-ld", "i386pe", "int")):
+        for number, (section, stays) in enumerate(UNUSED.items()):
+            work = root / f"unused-{machine}-{number}"
+            work.mkdir()
+            # The template of thread-local storage can be written to, and the others here are constant.
+            const = "" if section.startswith(".tls") else "const"
+            for name, value in ("first", 1), ("second", 0x5CA1AB1E):
+                use = f"int start(void) {{ return *({const} {word} volatile *)&first; }}" if name == "first" else ""
+                (work / f"{name}.c").write_text(f'__attribute__((used, section("{section}"))) {const} {word} {name} = {value}; {use}')
+                run(CLANG, f"--target={MACHINES[machine]}-w64-mingw32", "-O1", "-c", f"{name}.c", "-o", f"{name}.o", where=work)
+            start = ["-m", emulation, "-e", "_start" if machine == "x86" else "start", "--gc-sections"]
+            for linker, program in ("gnu", gnu), ("bald", LINKERS["bald"]), ("lean", REPLAY.with_name("PeLinkMain")):
+                if linker != "gnu":
+                    (work / linker).mkdir()
+                    called = work / linker / "ld"
+                    called.symlink_to(Path(program).resolve())
+                    program = called
+                # Without a directory there is no template, and the Lean linker says so.
+                if linker == "lean" and section.startswith(".tls"):
+                    continue
+                args = [*start, "first.o", "second.o", "-o", f"{linker}.exe"]
+                run(program, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+                # The Lean linker drops nothing.
+                if linker != "lean" and (marker in (work / f"{linker}.exe").read_bytes()) != stays:
+                    ERRORS.append(f"{linker} {machine}: {section} {'is gone' if stays else 'stays'} though nothing refers to it")
+                if section.startswith(".tls"):
+                    continue
+                # GNU ld makes constants of some of these writable, or pads them.
+                if linker != "gnu":
+                    expect(work, f"{linker} {machine}: unused {section}", True, f"{linker}.exe", args, "ld")
+                # Of this one, only code tells which parts are needed.
+                if section == ".gcc_except_table":
+                    continue
+                # The same command, but the linker never saw the second file.
+                run(program, *start, "first.o", "-o", f"{linker}-less.exe", where=work, env={**os.environ, "BALD_CACHE": "0"})
+                found = expect(work, f"{linker} {machine}: {section} left out", not stays, f"{linker}-less.exe",
+                               [*start, "first.o", "second.o", "-o", f"{linker}-less.exe"], "ld")
+                if stays and "second.o" not in found.stdout:
+                    ERRORS.append(f"{linker} {machine}: {section} left out is refused for another reason: {found.stdout}")
+                count += 1
+    return f"{count} links with unused members of tables"
+
+
 def main():
     os.environ["PATH"] += f"{os.pathsep}{arm64_windows.llvm_mingw()}"
     needed = [CLANG, "llvm-ar", *(f"{clang}-w64-mingw32-windres" for clang in MACHINES.values())]
@@ -593,7 +646,7 @@ def main():
         jobs = [pool.submit(damages, root, m, linker) for m in MACHINES for linker in LINKERS]
         jobs += [pool.submit(edits, root, m, linker, i) for m in MACHINES for linker, i in (("lld", False), ("bald", False), ("bald", True))]
         jobs += [pool.submit(moves, root, m) for m in MACHINES]
-        jobs += [pool.submit(test, root) for test in (tables, malformed, folds, weak_calls)]
+        jobs += [pool.submit(test, root) for test in (tables, malformed, folds, weak_calls, unused)]
         for job in jobs:
             print(job.result(), flush=True)
     if ERRORS:

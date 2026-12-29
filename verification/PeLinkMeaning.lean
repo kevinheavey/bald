@@ -717,6 +717,13 @@ of the lists in `.CRT`, which may be in any order. -/
 def tableName (j : Job) (name : String) : String :=
   if name.startsWith ".CRT$" then (name.take 7).toString else ownName j name
 
+/-- What GNU ld keeps under `--gc-sections` though nothing refers to it: the `KEEP` patterns of its scripts for i386pep and i386pe, as
+`ld --verbose` of 2.41.90 prints them. -/
+def scriptKeeps (name : String) : Bool :=
+  [".init",".fini",".ctors",".ctor",".dtors",".dtor",".gcc_except_table",".jcr",".rdata_runtime_pseudo_reloc",".tls",".rsrc"].contains name ||
+    [".ctors.",".dtors.",".eh_frame",".pdata",".xdata",".idata$2",".idata$3",".idata$4",".idata$6",".idata$7",".CRT$XC",".CRT$XI",".CRT$XL",
+      ".CRT$XP",".CRT$XT",".tls$",".rsrc$"].any fun (p : String) => name.startsWith p
+
 /-- A section of such a table. -/
 structure Member where
   file : Nat
@@ -725,6 +732,11 @@ structure Member where
   /-- It has to be there if any of the table is. -/
   needed : Bool
   deriving Inhabited
+
+/-- Whether a section outside of groups stays in its table without a reference. Called `ld` with `--gc-sections`, a linker drops a member of a
+table that the program made itself, such as `.fuzz`, as GNU ld does. -/
+def Link.fixed (l : Link) (s : Section) : Bool :=
+  !l.options.job.collect || s.flags &&& 0x1000 == 0 && (!l.options.bfd || scriptKeeps s.name)
 
 /-- The tables of a link by name, given what stays. A section of a group that lost, or whose parent is
 not in the image, is not part of one. -/
@@ -739,7 +751,7 @@ def Link.tablesOf (l : Link) (kept : Thing → Bool) : HashMap String (List Memb
       if s.dropped || s.discardable || s.flags &&& 0x20000000 != 0 || !listed l.options.job s.name || l.resolved.discarded f o n then continue
       let needed := s.size != 0 && match s.parent leaders with
         | some p => kept (.part f p)
-        | none => s.flags &&& 0x1000 == 0 || !l.options.job.collect
+        | none => l.fixed s
       if !needed && !kept (.part f n) then continue
       let name := tableName l.options.job s.name
       out := out.insert name (⟨f,n,s,needed⟩ :: out.getD name [])

@@ -11,7 +11,7 @@ def Link.member? (l : Link) (kept : Thing → Bool) (f : Nat) (o : ObjectFile) (
   if s.dropped || s.discardable || s.flags &&& 0x20000000 != 0 || !listed l.options.job s.name || l.resolved.discarded f o n then none else
   let needed := s.size != 0 && match s.parent o.leaders with
     | some p => kept (.part f p)
-    | none => s.flags &&& 0x1000 == 0 || !l.options.job.collect
+    | none => l.fixed s
   if !needed && !kept (.part f n) then none else some (tableName l.options.job s.name,⟨f,n,s,needed⟩)
 
 private theorem loop_rec {β : Type} {motive : List Nat → β → Prop} {body : Nat → β → Id (ForInStep β)} : ∀ {xs pre : List Nat} {init : β}, motive pre init →
