@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{"arch": "x64", "suite": "dll"}]
+        include: [{"arch": "x64", "suite": "failure"}]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -609,103 +609,58 @@ jobs:
           github-token: ${{ github.token }}
           name: bald-${{ matrix.arch }}
           path: target/debug
-      - name: Inventory tests
-        if: matrix.suite == 'inventory'
-        run: python -u scripts/ci/msvc-inventory.py target/debug/bald-pe.exe
-      - name: Check ARM64EC LTCG with the hybrid CRT
-        if: matrix.suite == 'targets' && matrix.arch == 'arm64'
-        run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe
-      - name: Check installed and archived ARM64EC toolsets
-        if: matrix.suite == 'targets' && matrix.arch == 'x64'
-        run: python scripts/ci/msvc-arm64ec.py target/debug/bald-pe.exe --older
-      - name: Check Intel targets on native ARM64
-        if: matrix.suite == 'targets' && matrix.arch == 'arm64'
-        run: python scripts/ci/msvc-host-cross.py target/debug/bald-pe.exe
-      - name: Check explicit LINK lazy inputs
-        if: matrix.suite == 'targets' && matrix.arch == 'x64'
-        run: python scripts/ci/msvc-link-inputs.py target/debug/bald-pe.exe
-      - name: Check profile options, exception handling and legacy LTCG modes
-        if: matrix.suite == 'profile'
-        run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
-      - name: Train and optimize a GL object with Bald and Microsoft LINK
-        if: matrix.suite == 'profile'
-        shell: pwsh
+      - name: Compare late failures and two retries
+        shell: python
         run: |
-          $bald = Resolve-Path target/debug/bald-pe.exe
-          $link = (Get-Command link.exe).Source
-          Set-Location $env:RUNNER_TEMP
-          @'
-          __declspec(noinline) int branch(int n) { return n == 1 ? 0 : 1; }
-          int main(int argc, char **argv) { return branch(argc); }
-          '@ | Set-Content -Encoding ascii main.c
-          cl /nologo /GL /O2 /c main.c
-          if ($LASTEXITCODE) { throw 'compile failed' }
-          foreach ($mode in 'GENPROFILE','FASTGENPROFILE') {
-            foreach ($driver in 'bald','link') {
-              $dir = "$driver-$mode"
-              New-Item -ItemType Directory $dir | Out-Null
-              Push-Location $dir
-              $flags = @('--flavor','lld-link','/nologo','/LTCG','/OUT:app.exe','..\main.obj')
-              if ($driver -eq 'link') { $flags += "--msvc-ltcg=$link" }
-              $database = 'app.pgd'
-              if ($mode -eq 'GENPROFILE') {
-                $database = 'Training Data.pgd'
-                $flags += "/PGD:$database"
-                $flags += '/LTCGOUT:app.iobj'
-              }
-              if ($driver -eq 'bald') {
-                & $bald @flags /USEPROFILE
-                if (!$LASTEXITCODE -or (Test-Path app.exe)) { throw 'accepted missing PGD' }
-              }
-              & $bald @flags "/$mode"
-              if ($LASTEXITCODE -or !(Test-Path $database)) { throw 'no training database' }
-              if ($driver -eq 'bald') {
-                $empty = & $bald @flags /USEPROFILE 2>&1
-                $empty
-                if (!$LASTEXITCODE -or !($empty -match 'no execution counts merged')) {
-                  throw 'expected an untrained database diagnostic'
-                }
-              }
-              $training = Start-Process -FilePath .\app.exe -PassThru -NoNewWindow
-              if (!$training.WaitForExit(30000)) {
-                $training.Kill()
-                throw 'training executable timed out'
-              }
-              if ($training.ExitCode -or !(Get-ChildItem *.pgc)) { throw 'no execution counts' }
-              $report = & $bald @flags /USEPROFILE 2>&1
-              $report
-              if ($LASTEXITCODE) { throw 'profile use failed' }
-              if ($driver -eq 'bald' -and !($report -match '2 of 2 .*profiled functions')) {
-                throw 'C2 did not apply the profile to both functions'
-              }
-              $summary = pgomgr /summary $database
-              if ($LASTEXITCODE -or !($summary -match 'main\s+[1-9]')) { throw 'missing main execution count' }
-              if (dumpbin /imports app.exe | Select-String 'pgort') { throw 'optimized image still instrumented' }
-              .\app.exe
-              if ($LASTEXITCODE) { throw 'optimized executable failed' }
-              .\app.exe reverse
-              if ($LASTEXITCODE -ne 1) { throw 'optimized executable lost its cold branch' }
-              Pop-Location
-            }
-          }
-          exit 0
-
-      - name: Check full and incremental PGO on Ninja
-        if: matrix.suite == 'ninja'
-        run: python scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe
-
-      - if: matrix.suite == 'debug'
-        run: python -u scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe --debug
-      - if: matrix.suite == 'cmake' || matrix.suite == 'msbuild'
-        run: python -u scripts/ci/msvc-project-pgo.py target/debug/bald-pe.exe ${{ matrix.suite }}
-
-      - if: matrix.suite == 'dll' || matrix.suite == 'pdb'
-        run: python -u scripts/ci/msvc-integrations.py target/debug/bald-pe.exe ${{ matrix.suite }}
-
-      - if: matrix.suite == 'selection'
-        run: python -u scripts/ci/msvc-selection.py target/debug/bald-pe.exe
-
-      - if: matrix.suite == 'patch'
-        run: python -u scripts/ci/msvc-patch.py target/debug/bald-pe.exe arm64-x64-14.42
-      - if: matrix.suite == 'libraries'
-        run: python -u scripts/ci/msvc-link-inputs.py target/debug/bald-pe.exe
+          from pathlib import Path
+          import subprocess as sp, os, re, hashlib, ctypes as c
+          from ctypes import wintypes as w
+          bald=Path('target/debug/bald-pe.exe').resolve()
+          kernel=c.WinDLL('kernel32',use_last_error=True)
+          op=kernel.CreateFileW
+          op.restype=w.HANDLE
+          op.argtypes=[w.LPCWSTR,w.DWORD,w.DWORD,w.LPVOID,w.DWORD,w.DWORD,w.HANDLE]
+          errors=[]
+          for name,driver in [('bald',[bald,'--flavor','lld-link','/time']),('LINK',['link.exe'])]:
+           for case in ['locked','unresolved']:
+            work=Path('D:/test')/name/case
+            work.mkdir(parents=True)
+            def run(*args,status=0):
+             p=sp.run(args,cwd=work,capture_output=True,timeout=90)
+             out=p.stdout+p.stderr
+             if p.returncode!=status and (status!=None or not p.returncode): raise RuntimeError(f'{args} {p.returncode} {out[-800:]}')
+             return out
+            def snap():
+             return {p.name:hashlib.sha256(p.read_bytes()).hexdigest()[:10] for p in work.iterdir() if p.suffix in ('.pgd','.pgc','.iobj','.ipdb','.exe')}
+            try:
+             (work/'app.c').write_text("int main(int n,char **v){return n==1?42:43;}")
+             (work/'late.c').write_text('#pragma comment(linker, "/include:late")\nint absent(void); int late(void){return absent();}')
+             run('cl.exe','/nologo','/GL','/O2','/c','app.c')
+             run('cl.exe','/nologo','/c','late.c')
+             flags=[*driver,'/nologo','/ltcg:incremental','/out:app.exe','/pgd:app.pgd','app.obj']
+             run(*flags,'/genprofile')
+             image=work/'app.exe'
+             run(image,status=42)
+             before=snap()
+             if case=='locked':
+              h=op(str(image),0x80000000,1,None,3,0,None)
+              if h==w.HANDLE(-1).value:raise c.WinError(c.get_last_error())
+              try:failed=run(*flags,'/useprofile',status=None)
+              finally:kernel.CloseHandle(w.HANDLE(h))
+             else:
+              failed=run(*flags,'/useprofile','late.obj',status=None)
+              if b'absent' not in failed:raise RuntimeError(failed[-400:])
+             after=snap()
+             print('Comparison',name,case,before,after,failed[-230:],flush=True)
+             if name=='bald' and after.get('app.exe')!=before['app.exe']:raise RuntimeError('image changed')
+             for i in range(2):
+              log=run(*flags,'/useprofile')
+              run(image,status=42)
+              run(image,'other',status=43)
+              counts=run('pgomgr.exe','/summary','app.pgd')
+              print('Retry',name,case,i,snap(),[x for x in counts.splitlines() if b'main' in x][:2],flush=True)
+              if not re.search(rb'main\s+1\b',counts):raise RuntimeError(counts[:500])
+            except Exception as e:
+             print('Failure',name,case,e,flush=True)
+             errors.append((name,case))
+          if errors:raise RuntimeError(errors)
