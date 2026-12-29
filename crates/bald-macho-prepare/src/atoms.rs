@@ -195,7 +195,9 @@ pub fn plan(
             (weak_folds, live)
         },
     );
+    // (Without -dead_strip, coalescing weak copies marks atoms live too.)
     if let Some(live) = &live
+        && opts.dead_strip
         && !opts.why_live.is_empty()
     {
         let mut out = std::io::BufWriter::new(std::io::stderr());
