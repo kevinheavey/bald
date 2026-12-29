@@ -1,5 +1,4 @@
-import CoreLinkCommand
-import MachoLinkAudit
+import MachoLinkClaim
 
 /-! A Mach-O linker for arm64 and x86-64, which takes the arguments that Clang and
 rustc pass to Apple's `ld` or to `ld64.lld`. -/
@@ -11,7 +10,7 @@ private def run (args : List String) : IO Unit := do
     return ()
   let o ← get (Options.parse (← Command.expand .llvm 16 args))
   let j ← Job.read o
-  let b ← get (do Output.link (← Write.arrange (← Plan.make j)))
+  let b ← get (Meaning.deliver j)
   -- A new file, since the kernel may still know the signature of an old one.
   let part := s!"{o.output}.part"
   IO.FS.writeBinFile part b

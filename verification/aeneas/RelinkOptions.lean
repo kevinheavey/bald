@@ -69,16 +69,12 @@ theorem refusal_known {args} (run : bald_elf_replace_admit.refusal args = ok non
   simp only [kind_eq,temporaries_eq,empty,
     ne_of (eq := bald_args_elf.Bsymbolic.Insts.CoreCmpPartialEqBsymbolic) (symbolic_eq _ _),
     ne_of (eq := bald_args_elf.CetReport.Insts.CoreCmpPartialEqCetReport) (report_eq _ _)] at run
-  -- The structure of all options is large. Only these values matter.
+  -- Only the options of the statement. Others that refuse, now or later, stay as they are.
   generalize args.elf.output_kind = kind, args.elf.script.script_sections = script,
     args.elf.dynamic.wrap = wrap, args.elf.optimization.emit_relocs = emitted,
     args.elf.layout.content.zero_to_bss = zeroed, args.common.map_file = map,
     args.elf.optimization.fix_cortex_a53_835769 = fixed, args.elf.linking.retain_symbols = kept,
-    args.elf.dynamic.bsymbolic = symbolic, args.elf.dynamic.dynamic_list = listed,
-    args.elf.linking.z_flags.unique_locals = unique,
-    args.elf.linking.z_flags.cet.execute_only_report = report, args.common.temporaries = labels,
-    args.common.strip_all = stripped at run ⊢
-  clear args
+    args.elf.dynamic.bsymbolic = symbolic, args.elf.dynamic.dynamic_list = listed at run ⊢
   cases kind <;> simp [refuses_first,refuses_last] at run ⊢
   all_goals simp [run]
 

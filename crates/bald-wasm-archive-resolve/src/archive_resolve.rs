@@ -10,7 +10,9 @@ use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use bald_wasm_parse::parse;
 use bald_wasm_reports::reports;
-use bald_wasm_select::select::{definitions, keep_first_definitions, record_definition, select_comdats};
+use bald_wasm_resolution::comdat::select_comdats;
+use bald_wasm_resolution::winner::{keep_first_definitions, record_definition};
+use bald_wasm_select::select::{definitions, rules};
 use bald_wasm_wrap::wrap;
 use hashbrown::{HashMap, HashSet};
 use std::collections::BTreeMap;
@@ -265,7 +267,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         };
                         if let Some(slots) = &mut retained_definitions {
                             duplicate_definitions |= slots.get(id).is_some_and(Option::is_some);
-                            if record_definition(slots, id, &objects, opts, &lto, (i, si)).is_none() {
+                            if record_definition(slots, id, &objects, rules(opts, &lto), (i, si)).is_none() {
                                 retained_definitions = None;
                             }
                         }
@@ -569,8 +571,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         &symbol_ids,
                         &objects,
                         &active,
-                        opts,
-                        &lto,
+                        rules(opts, &lto),
                     )
                     .is_none()
                 {
@@ -608,7 +609,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 met_bitcode.clone_from(&bitcode_met.0);
                 if let Some(slots) = retained_definitions {
                     let mut defs = Definitions::Interned { names, slots };
-                    keep_first_definitions(&objects, &lto, &mut defs, &first_definitions);
+                    keep_first_definitions(&objects, rules(opts, &lto), &mut defs, &first_definitions);
                     break (defs, BTreeMap::new(), duplicate_warnings, lazy_data);
                 }
                 // An archive member's bitcode has no command-line position:
@@ -632,7 +633,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     &met_positions,
                     (&bitcode_met.0, &bitcode_met.1),
                 )?;
-                keep_first_definitions(&objects, &lto, &mut defs, &first_definitions);
+                keep_first_definitions(&objects, rules(opts, &lto), &mut defs, &first_definitions);
                 break (defs, variants, duplicate_warnings, lazy_data);
             }
         };

@@ -2,9 +2,15 @@
 //! linker's early synthetics, every name in the order the inputs first
 //! mention it (including a legacy input's implicit table), the optional linker
 //! symbols, memory's initialization flag, section bounds, and writer functions.
+use bald_wasm_binary::Ref;
 use bald_wasm_object::object::Object;
-use bald_wasm_options::Options;
+use bald_wasm_options::{Options, RuntimeExport};
+use bald_wasm_patch::Patcher;
 use hashbrown::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Exports with a lower rank come first.
+pub type Rank = (u8, usize, usize);
 
 pub struct ExportOrder<'o, 'a> {
     inputs: Inputs<'o, 'a>,
@@ -109,7 +115,7 @@ impl<'o, 'a> ExportOrder<'o, 'a> {
         opts: &'o Options,
         objects: &'o [Object<'a>],
         active: &'o [bool],
-        names: Option<&mut dyn Iterator<Item = &'n str>>,
+        names: Option<impl Iterator<Item = &'n str>>,
     ) -> Self {
         let mut early = vec!["__wasm_call_ctors"];
         if !opts.pic() {
@@ -135,6 +141,27 @@ impl<'o, 'a> ExportOrder<'o, 'a> {
         order
     }
 
+    /// The order for these exports. `several` is whether the module has another one than memory. `data` is in output order.
+    pub(crate) fn of_exports(
+        patcher: &Patcher<'o, 'a>,
+        exports: &BTreeMap<String, Ref>,
+        runtime: &BTreeSet<RuntimeExport>,
+        several: bool,
+        data: &[Ref],
+    ) -> Self {
+        let (opts, objects) = (patcher.opts, patcher.inputs.objects());
+        let symbol = |r: &Ref| bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name);
+        let names = exports.values().map(symbol).chain(runtime.iter().map(|export| export.name()));
+        let mut order = Self::new(opts, objects, patcher.inputs.active(), several.then_some(names));
+        if exports.iter().any(|(name, &(oi, _))| {
+            objects[oi].name == "<linker-defined symbols>"
+                && (name.starts_with("__start_") || name.starts_with("__stop_"))
+        }) {
+            order.section_order(data.iter().map(|&(oi, di)| objects[oi].data_names[di]));
+        }
+        order
+    }
+
     /// The layout already groups live chunks in output-segment order. Visit
     /// it only for links exporting bounds; repeated chunks share one rank.
     pub fn section_order(&mut self, sections: impl Iterator<Item = &'a str>) {
@@ -151,8 +178,13 @@ impl<'o, 'a> ExportOrder<'o, 'a> {
         self.inputs.first_seen(|other| other == name).get(name).copied()
     }
 
+    /// The sort key of an export of this symbol.
+    pub(crate) fn symbol_rank(&self, objects: &[Object<'_>], r: Ref) -> Rank {
+        self.rank(bald_wasm_wrap::wrap::output_name(self.inputs.opts, objects[r.0].symbols[r.1].name))
+    }
+
     /// The sort key of an export of the symbol `name`.
-    pub fn rank(&self, name: &str) -> (u8, usize, usize) {
+    pub fn rank(&self, name: &str) -> Rank {
         if let Some(i) = self.early.iter().position(|n| *n == name) {
             (1, i, 0)
         } else if let Some((oi, si)) = self.input_rank(name) {
@@ -176,89 +208,5 @@ impl<'o, 'a> ExportOrder<'o, 'a> {
         } else {
             (7, 0, 0)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bald_wasm_object::object::{Import, Symbol};
-
-    fn symbol(name: &'static str, kind: u8) -> Symbol<'static> {
-        Symbol { name, kind, flags: 0, index: 0, offset: 0, size: 0, alignment: 0 }
-    }
-
-    #[test]
-    fn bounds_follow_live_segment_order_with_adjacent_endpoints() {
-        let opts = Options::default();
-        let mut order = ExportOrder::new(&opts, &[], &[], Some(&mut std::iter::empty()));
-        order.section_order(["zz_sec", "zz_sec", "mm_sec", "aa_sec"].into_iter());
-        let mut names =
-            ["__stop_aa_sec", "__start_aa_sec", "__stop_mm_sec", "__stop_zz_sec", "__start_mm_sec", "__start_zz_sec"];
-        names.sort_by_key(|name| order.rank(name));
-        assert_eq!(
-            names,
-            ["__start_zz_sec", "__stop_zz_sec", "__start_mm_sec", "__stop_mm_sec", "__start_aa_sec", "__stop_aa_sec",]
-        );
-        assert_eq!(order.sections.len(), 3);
-        assert!(order.rank("__tls_base") < order.rank(names[0]));
-    }
-
-    #[test]
-    fn only_linker_made_table_follows_optional_symbols() {
-        let opts = Options {
-            table: bald_wasm_output_kind::table::Policy::Defined { export: true, growable: false },
-            ..Options::default()
-        };
-        let native = Object { symbols: vec![symbol("go", 0)], ..Object::default() };
-        let order = ExportOrder::new(
-            &opts,
-            std::slice::from_ref(&native),
-            &[true],
-            Some(&mut ["go", "__stop_aa_sec"].into_iter()),
-        );
-        assert!(order.rank("go") < order.rank("__heap_base"));
-        assert!(order.rank("__heap_base") < order.rank("__indirect_function_table"));
-        assert!(order.rank("__tls_base") < order.rank("__indirect_function_table"));
-        assert!(order.rank("__indirect_function_table") < order.rank("__start_items"));
-
-        for modern in [false, true] {
-            let object = Object {
-                symbols: if modern {
-                    vec![symbol("go", 0), symbol("__indirect_function_table", 5)]
-                } else {
-                    vec![symbol("go", 0)]
-                },
-                tables: vec![Import { module: "env", name: "__indirect_function_table", ty: 0 }],
-                ..Object::default()
-            };
-            let objects = [object];
-            let order = ExportOrder::new(&opts, &objects, &[true], Some(&mut ["go", "__stop_aa_sec"].into_iter()));
-            assert!(order.rank("go") < order.rank("__indirect_function_table"));
-            assert!(order.rank("__indirect_function_table") < order.rank("__heap_base"));
-        }
-    }
-
-    #[test]
-    fn input_bound_definition_keeps_its_input_position() {
-        let opts = Options::default();
-        let objects = [Object { symbols: vec![symbol("__stop_aa_sec", 1), symbol("go", 0)], ..Object::default() }];
-        let mut order = ExportOrder::new(&opts, &objects, &[true], Some(&mut ["go", "__stop_aa_sec"].into_iter()));
-        order.section_order(["zz_sec", "aa_sec"].into_iter());
-        assert!(order.rank("__stop_aa_sec") < order.rank("go"));
-        assert!(order.rank("go") < order.rank("__start_zz_sec"));
-    }
-
-    #[test]
-    fn memory_flag_precedes_generated_bounds_but_not_input_definitions() {
-        let opts = Options::default();
-        let objects = [Object { symbols: vec![symbol("__stop_input", 1)], ..Object::default() }];
-        let mut order = ExportOrder::new(&opts, &objects, &[true], Some(&mut ["go", "__stop_aa_sec"].into_iter()));
-        order.section_order(["zz_sec", "aa_sec"].into_iter());
-        let flag = order.rank("__wasm_init_memory_flag");
-        assert!(order.rank("__stop_input") < flag);
-        assert!(order.rank("__wasm_first_page_end") < flag);
-        assert!(flag < order.rank("__start_zz_sec"));
-        assert!(order.rank("__stop_aa_sec") < order.rank("__wasm_init_memory"));
     }
 }

@@ -58,7 +58,7 @@ private theorem has_strong {g : Global (σ := σ)} {o} (ran : bald_resolve_types
   rw [← equal ran] at some_; simp at some_
 
 /-- A declaration that needs the name leaves a strong reference. -/
-private theorem seen {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} {d : bald_resolve_shard_state.undefined.Declaration}
+private theorem wanted_seen {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} {d : bald_resolve_shard_state.undefined.Declaration}
     (ran : bald_resolve_shard_state.undefined.UndefinedTypes.observe types lld gid g d = ok (types',g')) :
     Stronger g g' ∧ (d.weak = false → g'.strong ≠ 0#u32) := by
   obtain ⟨o,asked,ran⟩ := unbind ran
@@ -83,7 +83,7 @@ private theorem seen {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} 
        have k := typed_strong set)
     | obtain ⟨_,_,ran⟩ := unbind ran
 
-private theorem observed {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} {d : bald_resolve_shard_state.undefined.Declaration} {touched touched'}
+private theorem wanted_observed {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} {d : bald_resolve_shard_state.undefined.Declaration} {touched touched'}
     (ran : bald_resolve_binding.observe_reference lld types gid g d touched = ok (types',g',touched')) :
     Stronger g g' ∧ (d.weak = false → g'.strong ≠ 0#u32) := by
   have body {m : Result (Std.U8 × alloc.vec.Vec Std.U32)} (ran : (do
@@ -94,7 +94,7 @@ private theorem observed {lld : Bool} {types types' gid} {g g' : Global (σ := �
     obtain ⟨⟨u,g1⟩,see,ran⟩ := unbind ran
     have e : g1 = g' := congrArg (·.2.1) (equal ran)
     rw [← e]
-    exact seen (g := {g with tls := i}) see
+    exact wanted_seen (g := {g with tls := i}) see
   rw [bald_resolve_binding.observe_reference] at ran
   split at ran
   · obtain ⟨o,asked,ran⟩ := unbind ran
@@ -109,7 +109,7 @@ private theorem observed {lld : Bool} {types types' gid} {g g' : Global (σ := �
     · exact body ran
   · exact body ran
 
-private theorem noted {files : Slice (ObjectFile (σ := σ))} {f : ObjectFile (σ := σ)} {i : Std.Usize} {g g' : Global (σ := σ)} {gid} {touched touched'}
+private theorem wanted_noted {files : Slice (ObjectFile (σ := σ))} {f : ObjectFile (σ := σ)} {i : Std.Usize} {g g' : Global (σ := σ)} {gid} {touched touched'}
     (ran : bald_resolve_shard_state.tls.record_definition files f i g gid touched = ok (g',touched')) : g'.strong = g.strong := by
   unfold bald_resolve_shard_state.tls.record_definition at ran
   -- Discard intermediate computations before splitting. Their internal branches
@@ -192,7 +192,7 @@ local macro "every_strong" : tactic => `(tactic| repeat' first
   | (refine Ends.step (Q := fun x : Global (σ := σ) => x.strong ≠ 0#u32) (fun _ e => set_file e) fun x h => ?_)
   | (refine Ends.step (Q := fun x : Global (σ := σ) => x.strong ≠ 0#u32) (fun _ e => on (typed_strong e) (by first | assumption | (dsimp only; assumption))) fun x h => ?_)
   | (refine Ends.step (Q := fun x : Global (σ := σ) × alloc.vec.Vec Std.U32 => x.1.strong ≠ 0#u32) (fun y e =>
-        on (noted (g' := y.1) (touched' := y.2) e) (by first | assumption | (dsimp only; assumption))) fun x h => ?_
+        on (wanted_noted (g' := y.1) (touched' := y.2) e) (by first | assumption | (dsimp only; assumption))) fun x h => ?_
      obtain ⟨g1,v⟩ := x
      dsimp only [uncurry] at h ⊢)
   | (refine Ends.step (Q := fun x : Global (σ := σ) × Slice Std.U32 => x.1.strong ≠ 0#u32) (fun y e =>
@@ -251,7 +251,7 @@ theorem symbol_needs {files : Slice (ObjectFile (σ := σ))} {fi i : Std.Usize} 
     obtain ⟨⟨ut,g1,v⟩,see,ran⟩ := unbind ran
     simp only [uncurry] at ran
     rw [← equal ran]
-    obtain ⟨on,new⟩ := observed (g := {g with visibility := visible, variant_cc := variant}) see
+    obtain ⟨on,new⟩ := wanted_observed (g := {g with visibility := visible, variant_cc := variant}) see
     refine ⟨on,fun _ strong => new (decide_eq_false fun weak => strong ?_)⟩
     have value : binding.val = x.st_info.val / 16 := by
       obtain ⟨z,shift,is,_⟩ := Straight.result (U8.ShiftRight_IScalar_spec x.st_info 4#i32 (by decide) (by decide))

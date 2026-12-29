@@ -63,8 +63,20 @@ fn parallel_export_ranges_preserve_the_order_of_every_nomination() {
         ];
         dso
     };
-    let direct = [read("first.so".into()), read("second.so".into())];
+    let mut second = read("second.so".into());
+    let skip = second.refs[1];
+    // The dependency records do not nominate names. Leave empty runs
+    // around a parallel run of strong and weak references and a short tail.
+    let mut refs = vec![skip, skip];
+    for (i, &name) in second.defs.key_slice().unwrap()[..4097].iter().enumerate() {
+        let template = if i % 2 == 0 { second.refs[0] } else { second.refs[2] };
+        refs.push(DsoRef { name, versioned: name.contains(&b'@'), ..template });
+    }
+    refs.extend([skip, skip, second.refs[2], skip]);
+    second.refs = refs;
+    let direct = [read("first.so".into()), second];
     let mut needed = [read("needed.so".into())];
+    needed[0].refs = vec![skip; 4096];
     for edited in [false, true] {
         if edited {
             let key = needed[0].defs.key_slice().unwrap()[0];
@@ -82,6 +94,8 @@ fn parallel_export_ranges_preserve_the_order_of_every_nomination() {
             bald_test_support_par::install(&pool, |par| {
                 let results = map_export_names(par, (&direct, &needed), |name| keep(name).then_some(name));
                 assert_eq!(results, expected);
+                let all = map_export_names(par, (&direct, &needed), Some);
+                assert!(all.into_iter().eq(names.iter().copied().map(Some)));
                 assert_eq!(export_candidates_where(par, (&direct, &needed), keep), filtered);
                 assert_eq!(export_bounds_where(par, (&direct, &needed), plain), bounds);
             });

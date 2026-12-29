@@ -1,11 +1,10 @@
-import PeLinkMeaningCheck
-import PeLinkMeaningFind
+import PeLinkClaim
 
-/-! Check a file that some linker has linked, given its command:
+/-! Check a file that some linker has linked, given its command, against what the claim about whole links asks of it:
 
     PeLinkMeaningReplay out.exe ld.lld -m i386pep -o out.exe main.o -lkernel32
 
-A file that cannot be checked is an error. With `--places FILE` first, it also writes what
+A file that cannot be checked is an error, and so is one that is not right. For a command that the claim is not about it says `outside` and why. With `--places FILE` first, it also writes what
 `bald-validate-pdb` compares debug information with: for each section of an object, a line with its
 address, or `-` if nothing leads to it, its size, checksum and number, and the object. -/
 namespace PeLink.Meaning
@@ -35,18 +34,15 @@ private def places (l : Link) (im : Image) : String := Id.run do
   return out
 
 def verify (path linker : String) (args : List String) (to : Option String) : IO Unit := do
-  let name := ((System.FilePath.mk linker).fileName.getD "").toLower
-  let style : Style := if name.startsWith "lld-link" || name.startsWith "link" then .microsoft else .gnu
-  let searches := match style, ← IO.getEnv "LIB" with
-    | .microsoft, some dirs => (dirs.splitOn ";").filter (!·.isEmpty)
-    | _, _ => []
-  let g ← load (m := IO) style (name == "ld" || name.endsWith "-ld") (name.startsWith "link") searches args
+  let g ← Call.load (m := IO) ⟨linker,((← IO.getEnv "LIB").getD "").splitOn ";" |>.filter (!·.isEmpty),args⟩ true
+  if let some reason := g.beyond then IO.println s!"outside: {reason}"; return
+  if let some e := g.clashes then throw (IO.userError s!"no linker should link this: {e}")
   let b ← IO.FS.readBinFile path
   let ⟨(v,r),_⟩ ← CoreLink.get (examine b)
   let l := g.link
   let x ← CoreLink.get (output b v r)
   let st := find l x
-  match l.check x st.im (Find.describe l) with
+  match audit (fun _ _ => st.im) l b with
   | .error e => throw (IO.userError (e ++ (st.conflict.map ("; " ++ ·)).getD ""))
   | .ok _ =>
     if let some to := to then IO.FS.writeFile to (places l st.im)

@@ -22,20 +22,34 @@ inductive Claim where
   | absolute (value : Nat)
   /-- From a short import record. -/
   | imported
-  /-- A weak external, which stands for its fallback. -/
-  | fallback
+  /-- A weak external, which stands for its fallback. That has a name if other files can see it, and is `null` for a name that
+  only this file can do without. `search` is IMAGE_WEAK_EXTERN_*. -/
+  | fallback (name : Option String) (null : Bool) (search : Nat)
   deriving Inhabited
+
+/-- The second fallback of a name. -/
+def WeakRule.join (rule : WeakRule) (name : String) (old new : Option String × Bool × Nat) : Result Bool :=
+  let same := old.1.isSome && old.1 == new.1
+  let clash := .error s!"duplicate symbol {name}"
+  match rule with
+  | .first => .ok false
+  | .defined => .ok (old.2.1 && !new.2.1)
+  | .single => if same || new.2.2 == 4 then .ok false else if old.2.2 == 4 then .ok true else clash
+  | .alias => if new.2.2 != 3 then .ok false else if old.2.2 == 4 then .ok true else if same then .ok false else clash
 
 /-- The first definition stands unless the newcomer is a larger member of
 a `largest` group or a larger tentative one. Anything defined beats tentative
 storage, and an object's own definition beats an import. Every other
 definition beats a fallback, but as in LLD none is loaded from a library
 once there is a fallback. -/
-def Claim.join : Join Claim := fun name old new =>
+def Claim.join (rule : WeakRule) : Join Claim := fun name old new =>
   let clash := .error s!"duplicate symbol {name}"
   match old, new with
-  | _, .fallback => .ok (false,old)
-  | .fallback, _ => .ok (true,new)
+  | .fallback a b c, .fallback d e f => do
+    let replace ← rule.join name (a,b,c) (d,e,f)
+    return (replace,if replace then new else old)
+  | _, .fallback .. => .ok (false,old)
+  | .fallback .., _ => .ok (true,new)
   | .comdat s a n k c, .comdat t b m l d =>
     -- Clang lets a group of the C++ library be any copy, where GCC asks for equal sizes.
     let mixed := [s,t].contains .any && ([s,t].contains .largest || [s,t].contains .sameSize)
@@ -55,6 +69,12 @@ def Claim.join : Join Claim := fun name old new =>
   | .imported, _ => .ok (true,new)
   | _, .imported => .ok (false,old)
   | _, _ => clash
+
+/-- The same, but where two definitions contradict each other the first one stands. -/
+def Claim.lax (rule : WeakRule) : Join Claim := fun name old new =>
+  match Claim.join rule name old new with
+  | .ok x => .ok x
+  | .error _ => .ok (false,old)
 
 /-- The section whose group the symbol leads. -/
 def ObjectFile.leads (o : ObjectFile) (k : Nat) : Option Comdat :=
@@ -80,7 +100,11 @@ def ObjectFile.offer (o : ObjectFile) (lost : HashSet Nat) (k : Nat) : Option (O
   let s ← o.symbols[k]?
   if !s.isGlobal then none else
   match s.location with
-  | .undefined => if s.weak.isSome then some ⟨s.name,k,.fallback⟩ else none
+  | .undefined => match s.weak with
+    | some w =>
+      let t := o.symbols[w.fallback]!
+      some ⟨s.name,k,.fallback (if t.isGlobal then some t.name else none) (t.location == .absolute && t.value == 0) w.search⟩
+    | none => none
   | .absolute => some ⟨s.name,k,.absolute s.value⟩
   | .common => some ⟨s.name,k,.common s.value⟩
   | .debug => none
@@ -123,18 +147,24 @@ structure Resolved where
   roots : List String := []
   /-- The files that give a name of a DLL's data the place of its import slot. -/
   automatic : HashSet Nat := {}
+  /-- Go on after definitions that contradict each other. No linker does so without an option for it, but
+  it shows what the files of such a link are. -/
+  lax : Bool := false
+  weaks : WeakRule := .first
   deriving Inhabited
 
 namespace Resolved
+
+def join (r : Resolved) : Join Claim := if r.lax then Claim.lax r.weaks else Claim.join r.weaks
 
 def ask (r : Resolved) (names : List String) : Result Resolved := do
   return {r with table := ← r.table.need (names.map fun name => ⟨name,0,true,true⟩), roots := names ++ r.roots}
 
 def load (r : Resolved) : Input → Result Resolved
   | .object f => do
-    let table ← r.table.add Claim.join (f.summary (f.losers r.table))
+    let table ← r.table.add r.join (f.summary (f.losers r.table))
     ask {r with table, files := r.files.push (.object f)} (f.values "include")
-  | .import f => return {r with table := ← r.table.add Claim.join f.summary, files := r.files.push (.import f)}
+  | .import f => return {r with table := ← r.table.add r.join f.summary, files := r.files.push (.import f)}
   | .other path reason => .error s!"{path}: {reason}"
   | .archive path .. => .error s!"{path}: a library inside another library"
 
@@ -186,6 +216,11 @@ structure Request where
   /-- Import data that no file defines, if a library has it. -/
   automatic : Bool := false
   target : Machine := .x64
+  /-- As in `Resolved`. -/
+  lax : Bool := false
+  weaks : WeakRule := .first
+  /-- Names that no library member is loaded for. -/
+  skips : List String := []
   deriving Inhabited
 
 /-- LLD keeps a queue. Its work is done in order, and a library member goes
@@ -196,8 +231,11 @@ inductive Task where
   | offer (rows : List (String × Nat))
   | ask (names : List String)
   | libraries (names : List String)
-  /-- Let the names that are still missing mean something else. -/
-  | alternates
+  /-- Let the names that are still missing mean something else, if that is there. With `last` it need not be, since
+  it can have an alternate too. -/
+  | alternates (last : Bool)
+  /-- Only those of `/alternatename:` whose meaning is there. -/
+  | ready
   /-- Import the data that is still missing. -/
   | automatic
   /-- Make slots for the definitions that only imports are missing of. -/
@@ -258,6 +296,21 @@ def guess (c : Choosing) (name : String) : Option String :=
 def guesses (c : Choosing) : List (String × String) :=
   (c.resolved.table.undefined.filter c.guessed).filterMap fun name => (c.guess name).map (name,·)
 
+/-- Whether a name has a meaning, or a library that was read can give it one. -/
+def offers (c : Choosing) (name : String) : Bool :=
+  c.suppliers.contains name || ((c.resolved.table.find? name).bind (·.chosen)).isSome
+
+/-- `substitute` for the names whose alternate is there, unless a library has the name itself, whose member waits to be loaded. LLD tries the others again when more has been read, since a library
+that comes later can define the name itself. -/
+def substituteReady (c : Choosing) : List (String × String) → Result (Choosing × List Nat)
+  | [] => .ok (c,[])
+  | a::as => do
+    if c.resolved.table.missing a.1 && !c.suppliers.contains a.1 && c.offers a.2 then
+      let (c,asked) ← c.load (.object (alternate a))
+      let (c,more) ← c.substituteReady as
+      return (c,asked ++ more)
+    else c.substituteReady as
+
 /-- Load one more file for each of these names. -/
 def supply (c : Choosing) (file : String → ObjectFile) : List String → Result (Choosing × List Nat)
   | [] => .ok (c,[])
@@ -281,6 +334,9 @@ def slotless (c : Choosing) : List String :=
       if ((c.resolved.table.find? name).bind (·.chosen)).isSome then some name else none
     else none
 
+/-- LLD goes through alternates by name. -/
+def sorted (c : Choosing) : List (String × String) := c.alternates.mergeSort fun a b => !decide (b.1 < a.1)
+
 def step (c : Choosing) : Task → Result (Choosing × List Nat)
   | .load x => c.load x
   | .offer rows =>
@@ -290,8 +346,9 @@ def step (c : Choosing) : Task → Result (Choosing × List Nat)
     let r ← c.resolved.ask names
     return ({c with resolved := r},names.flatMap (r.table.supplier c.suppliers))
   | .libraries names => .ok (c,names.filterMap (c.libraries[·]?))
-  | .alternates => do
-    let (c,asked) ← c.substitute (c.alternates.mergeSort fun a b => !decide (b.1 < a.1))
+  | .ready => c.substituteReady c.sorted
+  | .alternates last => do
+    let (c,asked) ← if last then c.substitute c.sorted else c.substituteReady c.sorted
     let (c,more) ← c.substitute c.guesses
     return (c,asked ++ more)
   | .automatic =>
@@ -306,8 +363,10 @@ def walk : Walk Choosing Task := ⟨step,false⟩
 def settle : Nat → Choosing → Pool Task → Result Resolved
   | 0, _, _ => .error "files keep adding alternate names"
   | fuel+1, c, pool => do
-    let (d,pool) ← walk.run c pool [.alternates]
+    let (d,pool) ← walk.run c pool [.alternates false]
     let (d,pool) ← walk.run d pool [.automatic]
+    if d.resolved.files.size != c.resolved.files.size then settle fuel d pool else
+    let (d,pool) ← walk.run d pool [.alternates true]
     if d.resolved.files.size != c.resolved.files.size then settle fuel d pool
     else return (← walk.run d pool [.locals]).1.resolved
 
@@ -320,10 +379,10 @@ def Input.names : Input → List String
   | _ => []
 
 /-- Put the members of a library into the pool. Gives the work of reading the input. -/
-def Input.shelve (pool : Pool Task) : Input → Pool Task × List Task
+def Input.shelve (pool : Pool Task) (skips : List String := []) : Input → Pool Task × List Task
   | .archive _ members whole sorted =>
     if whole then (pool,members.toList.map .load) else
-    let rows := (members.toList.mapIdx fun k m => m.names.map (·,pool.size+k)).flatten
+    let rows := (members.toList.mapIdx fun k m => (m.names.filter (!skips.contains ·)).map (·,pool.size+k)).flatten
     (pool ++ members.map fun m => some [.load m],
       [.offer (if sorted then rows.mergeSort fun a b => !decide (b.1 < a.1) else rows)])
   | x => (pool,[.load x])
@@ -332,18 +391,53 @@ def Input.shelve (pool : Pool Task) : Input → Pool Task × List Task
 earlier libraries. -/
 def Resolved.run (q : Request) : Result Resolved := do
   let (pool,work) := q.inputs.foldl (init := (#[],[])) fun (pool,work) x =>
-    let (pool,new) := x.shelve pool
+    let (pool,new) := x.shelve pool q.skips
     (pool,new::work)
   let (pool,places) := q.libraries.foldl (init := (pool,#[])) fun (pool,places) x =>
-    let (pool,new) := x.shelve pool
+    let (pool,new) := x.shelve pool q.skips
     (pool.push (some new),places.push pool.size)
   let libraries := q.positions.fold (init := {}) fun m name i => (places[i]?).elim m (m.insert name)
-  let c : Choosing := {libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
+  let c : Choosing := {resolved := {lax := q.lax, weaks := q.weaks}, libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
-  let (c,pool) ← Choosing.walk.run c pool [.ask q.entry]
+  -- LLD sets fallbacks before it loads what the entry point needs. A library that comes with that is too late for them.
+  let (c,pool) ← Choosing.walk.run c pool [.ask q.entry,.ready]
   let (c,pool) ← Choosing.walk.run c pool [.ask (q.offered.filter c.suppliers.contains)]
   c.settle 1024 pool
+
+/-- Whether an object defines a name for others outside of COMDAT groups, and the value if that is only a number. None if it doesn't define it. -/
+private def ObjectFile.plain (o : ObjectFile) (s : Symbol) : Option (Bool × Option Nat) :=
+  if !s.isGlobal then none else match s.location with
+  | .inside n => some ((o.sections[n]?).all (·.comdat.isNone),none)
+  | .absolute => some (true,some s.value)
+  | _ => none
+
+/-- Names that an object of the command line and another file of the link both define, not both in COMDAT groups. -/
+def Request.twice (q : Request) (r : Resolved) : List String :=
+  let mine : HashMap String (Bool × Option Nat) := .ofList <| q.inputs.flatMap fun
+    | .object o => o.symbols.toList.filterMap fun s => (o.plain s).map (s.name,·)
+    | _ => []
+  let paths := HashSet.ofList (q.inputs.filterMap fun
+    | .object o => some o.path
+    | _ => none)
+  (r.files.toList.flatMap fun
+    | .object o => if paths.contains o.path then [] else o.symbols.toList.filterMap fun s => do
+      let (plain,value) ← o.plain s
+      let (first,known) ← mine[s.name]?
+      if (plain || first) && (value.isNone || value != known) then some s.name else none
+    | .import _ => []).eraseDups
+
+/-- A library member can be loaded for a name that a later object of the command line defines. LLD then has two definitions. Microsoft's linker
+reads the objects first and does not need the member, and so Bald leaves it out too. If something else needs the member, it is an error for all. -/
+def Resolved.choose (q : Request) : Nat → Result Resolved
+  | 0 => .error "too many definitions in libraries are not needed"
+  | fuel+1 => match Resolved.run {q with lax := false} with
+    | .ok r => .ok r
+    | .error e => match Resolved.run {q with lax := true} with
+      | .error _ => .error e
+      | .ok r => match (q.twice r).filter (!q.skips.contains ·) with
+        | [] => if q.lax then .ok r else .error e
+        | more => Resolved.choose {q with skips := q.skips ++ more} fuel
 
 namespace Resolved
 
@@ -385,6 +479,15 @@ symbol stands for. -/
 def isAutomatic (r : Resolved) (file row : Nat) : Bool :=
   !r.automatic.isEmpty && r.leadsToSlot (2*r.table.globals.size+2) (file,row)
 
+/-- Why the files of a link contradict each other, if they do: loaded one after the other, one defines
+a name that an earlier one has defined too, and nothing says which of them counts. -/
+def clash (r : Resolved) : Option String :=
+  match r.files.foldlM (init := ({} : Table Claim)) (fun t => fun
+    | .object o => t.add (Claim.join r.weaks) (o.summary (o.losers t))
+    | .import i => t.add (Claim.join r.weaks) i.summary) with
+  | .ok _ => none
+  | .error e => some e
+
 def named (r : Resolved) (name : String) : Option (Nat × Nat) :=
   ((r.table.find? name).bind (·.chosen)).bind fun d => r.definition d.file d.symbol
 
@@ -394,6 +497,19 @@ def uses (r : Resolved) (name : String) : Bool :=
     | .object o => o.sections.any fun s => s.fixups.any fun q =>
       (o.symbols[q.target]?).any fun s => s.isGlobal && s.name == name
     | .import _ => false
+
+/-- Names that a file needs, though the link has only weak definitions of them. With `null` they are those of files that can do without. -/
+def disputed (r : Resolved) (null : Bool) : List String :=
+  (r.table.globals.toList.filter fun g => g.strict && g.chosen.any fun d => match d.claim with
+    | .fallback _ n _ => n == null
+    | _ => false).map (·.name)
+
+/-- Whether symbol `row` of a file needs a name for which there is only a null fallback. For GNU ld that is as good as none. -/
+def unmet (r : Resolved) (file row : Nat) : Bool :=
+  r.weaks == .first && match r.files[file]? with
+    | some (.object o) => (o.symbols[row]?).any fun s => s.needs &&
+      ((r.table.find? s.name).bind (·.chosen)).any (·.claim matches .fallback _ true _)
+    | _ => false
 
 /-- Whether a section lost to another file. -/
 def discarded (r : Resolved) (file : Nat) (o : ObjectFile) (n : Nat) : Bool :=

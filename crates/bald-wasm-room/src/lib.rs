@@ -135,8 +135,15 @@ fn checked_span(len: usize) -> Option<usize> {
 }
 
 /// Start of static data after applying the configured base and stack order.
-pub fn data_start(global_base: Option<u64>, stack_first: Option<u64>) -> u64 {
-    global_base.or(stack_first).unwrap_or(1024)
+///
+/// Nothing that a program can point to may be at address zero, which is null. An empty stack
+/// doesn't keep that address free, so data then starts at the next aligned one if `addressed`
+/// says that something needs an address. A module without data needs no memory.
+pub fn data_start(global_base: Option<u64>, stack_first: Option<u64>, addressed: impl FnOnce() -> bool) -> u64 {
+    match global_base.or(stack_first).unwrap_or(1024) {
+        0 if global_base.is_none() && addressed() => 16,
+        start => start,
+    }
 }
 
 /// A stack-first image with room for later segments publishes the heap
@@ -229,14 +236,17 @@ pub fn code_room(len: usize) -> usize {
     code_span(len) - len - FRAMING
 }
 
-fn push_room(out: &mut Vec<u8>, size: usize) {
+/// Append a room section with `size` zeros, or `None` if a module cannot hold it.
+fn push_room(out: &mut Vec<u8>, size: usize) -> Option<()> {
     // The section's payload: the name, then zeros; its size padded too.
-    let contents = 1 + NAME.len() + size;
+    let contents = u32::try_from(size.checked_add(1 + NAME.len())?).ok()?;
     out.push(0);
-    out.extend(padded(contents as u32));
+    out.extend(padded(contents));
     out.push(NAME.len() as u8);
     out.extend(NAME.as_bytes());
-    out.resize(out.len() + size, 0);
+    let end = out.len().checked_add(size)?;
+    out.resize(end, 0);
+    Some(())
 }
 
 /// Copy section `s` with its size field, and for DATA the count that
@@ -252,6 +262,51 @@ fn push_padded<const COUNTED: bool>(out: &mut Vec<u8>, image: &[u8], s: Section)
         out.extend(padded(count));
     }
     out.extend_from_slice(rest);
+    Some(())
+}
+
+/// Copy section `s` of `image`, with room after it if a patch can grow it.
+/// Without data the code is `bare`.
+fn grow(out: &mut Vec<u8>, image: &[u8], s: Section, bare: bool) -> Option<()> {
+    match s.id {
+        10 => {
+            // CODE's count stays as it is: debug info and other code
+            // offsets count from the payload's start, the count included.
+            let before = out.len();
+            push_padded::<false>(out, image, s)?;
+            let spare = code_room(out.len() - before);
+            push_room(out, spare)?;
+            // A module with no data gets an empty DATA, for a patch to
+            // add segments to.
+            if bare {
+                out.push(11);
+                out.extend(padded(5));
+                out.extend(padded(0));
+                push_room(out, room(Kind::Grown, 5))?;
+            }
+        }
+        11 => {
+            push_padded::<true>(out, image, s)?;
+            push_room(out, room(Kind::Grown, s.end - s.payload))?;
+        }
+        0 => {
+            let name = custom_name(image, s)?.0;
+            let kind = if name == b".debug_info" || name == b".debug_str" {
+                Some(Kind::Grown)
+            } else if name.starts_with(b".debug_") {
+                Some(Kind::Appended)
+            } else {
+                None
+            };
+            if let Some(kind) = kind {
+                push_padded::<false>(out, image, s)?;
+                push_room(out, room(kind, s.end - s.payload))?;
+            } else {
+                out.extend_from_slice(&image[s.start..s.end]);
+            }
+        }
+        _ => out.extend_from_slice(&image[s.start..s.end]),
+    }
     Some(())
 }
 
@@ -276,44 +331,12 @@ pub fn reserve(image: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(image.len() + room_total + (1 << 20));
     out.extend_from_slice(&image[..8]);
     let prefix = sections[code].start - 8;
+    let bare = !sections.iter().any(|s| s.id == 11);
     for (i, &s) in sections.iter().enumerate() {
         if i == code {
-            push_room(&mut out, room(Kind::Prefix, prefix));
+            push_room(&mut out, room(Kind::Prefix, prefix))?;
         }
-        match s.id {
-            10 => {
-                // CODE's count stays as it is: debug info and other code
-                // offsets count from the payload's start, the count included.
-                let before = out.len();
-                push_padded::<false>(&mut out, image, s)?;
-                let spare = code_room(out.len() - before);
-                push_room(&mut out, spare);
-                // A module with no data gets an empty DATA, for a patch to
-                // add segments to.
-                if !sections.iter().any(|s| s.id == 11) {
-                    out.push(11);
-                    out.extend(padded(5));
-                    out.extend(padded(0));
-                    push_room(&mut out, room(Kind::Grown, 5));
-                }
-            }
-            11 => {
-                push_padded::<true>(&mut out, image, s)?;
-                push_room(&mut out, room(Kind::Grown, s.end - s.payload));
-            }
-            0 => match custom_name(image, s)?.0 {
-                b".debug_info" | b".debug_str" => {
-                    push_padded::<false>(&mut out, image, s)?;
-                    push_room(&mut out, room(Kind::Grown, s.end - s.payload));
-                }
-                name if name.starts_with(b".debug_") => {
-                    push_padded::<false>(&mut out, image, s)?;
-                    push_room(&mut out, room(Kind::Appended, s.end - s.payload));
-                }
-                _ => out.extend_from_slice(&image[s.start..s.end]),
-            },
-            _ => out.extend_from_slice(&image[s.start..s.end]),
-        }
+        grow(&mut out, image, s, bare)?;
     }
     u32::try_from(out.len()).ok()?;
     Some(out)
@@ -350,9 +373,15 @@ fn last_leb_byte_cannot_discard_significant_bits() {
 
 #[test]
 fn data_base_precedes_stack_and_reserved_end_includes_growth() {
-    assert_eq!(data_start(None, None), 1024);
-    assert_eq!(data_start(None, Some(8192)), 8192);
-    assert_eq!(data_start(Some(0), Some(8192)), 0);
+    for addressed in [false, true] {
+        let start = |base, stack| data_start(base, stack, || addressed);
+        assert_eq!(start(None, None), 1024);
+        assert_eq!(start(None, Some(8192)), 8192);
+        assert_eq!(start(None, Some(16)), 16);
+        assert_eq!(start(Some(0), Some(8192)), 0);
+        assert_eq!(start(Some(8), Some(0)), 8);
+        assert_eq!(start(None, Some(0)), if addressed { 16 } else { 0 });
+    }
     let extent = DataExtent::for_image(1024, 1025, u64::MAX).unwrap();
     assert_eq!(extent.occupied, 1025);
     assert!(extent.reserved > extent.occupied);

@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Check the claim about whole Mach-O links on random programs.
+
+Files define, use and override a few names, partly weak, tentative, hidden or thread-local, in C and C++, loose, in archives
+and in a dylib. Bald and the Lean linker must agree on whether a link succeeds, and every image of theirs and LLD's must be right
+for the command (`MachoLinkClaimMain`). Images with one thing changed must not be. An argument sets how
+many random links there are.
+"""
+
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import macho_link_programs as corpus
+
+LEAN = Path(os.environ["LEAN_PATH"]).resolve()
+CLAIM, REPLAY = LEAN / "MachoLinkClaimMain", LEAN / "MachoLinkMeaningReplay"
+BALD = Path(os.environ["BALD_DIR"], "ld64.lld").resolve()
+LINKERS = {"bald": Path(os.environ["BALD_DIR"], "ld64.lld").absolute(), "lean": LEAN / "MachoLinkMain",
+           "lld": Path(os.environ["LLD_DIR"], "ld64.lld").absolute()}
+SDK = corpus.SOURCES / "sdk"
+NAMES = ("f", "g", "h", "k")
+ERRORS = []
+# What LLD does otherwise, by what the checker or LLD says.
+LLD = {
+    "gives a function that follows an empty __text no unwind record (LLD #216154)": r"with encoding 0 from",
+    "does not say in the flags that an image passes on weak definitions": "the flags do not mention weak definitions",
+    "cannot look for a thread-local variable at run time": r"relocation requires that symbol _slot be thread-local",
+    "does not know -stack_size": "wrong entry point",
+    "cannot rename a symbol of another image": "support aliasing to symbols",
+    "hides an alias with its target": "_other is not exported",
+    "passes on names that it should look up at run time": "a re-export from no library",
+    "lets programs and bundles pass on names of libraries": "ExportTarget.reexport .* is not none",
+    "exports tentative definitions against the command": r'the export \{ name := "_value"',
+    "does not say that tentative storage replaces a library's weak definition": "_value replaces a weak definition",
+    "aligns a function only as far as its place in the object is aligned": "misplaced",
+}
+
+
+def run(*args, **options):
+    return subprocess.run([str(a) for a in args], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
+
+
+def must(*args, **options):
+    r = run(*args, **options)
+    if r.returncode:
+        sys.exit(f"{' '.join(map(str, args))}: {r.stdout}")
+    return r.stdout
+
+
+def unit(rnd, i, many):
+    """A file. `many` makes strong definitions of the same names likely."""
+    out = ["int printf(const char *, ...);"]
+    own = [n for n in NAMES if rnd.random() < 0.35]
+    for n in NAMES:
+        weak = "__attribute__((weak_import)) " if n not in own and rnd.random() < 0.2 else ""
+        out.append(f"{weak}int {n}(int);")
+    for n in own:
+        marks = ["weak"] if rnd.random() > many else []
+        marks += ['visibility("hidden")'] if rnd.random() < 0.15 else []
+        other = rnd.choice([x for x in NAMES if x != n])
+        body = f"{other}(x) + " if rnd.random() < 0.6 else ""
+        out.append(f"__attribute__(({','.join(marks) or 'noinline'})) int {n}(int x) {{ return {body}{i * 10}; }}")
+    uses = []
+    for n in NAMES:
+        if rnd.random() < 0.6:
+            use = rnd.choice((f'printf("%d", {n}(3));', f'{{ int (*volatile p)(int) = {n}; printf("%d", p != 0); }}',
+                              f'{{ static int (*const table[])(int) = {{ {n}, {n} }}; printf("%d", table[x & 1](x)); }}'))
+            out.append(f"void use_{n}_{i}(int x) {{ {use} }}")
+            uses.append(f"use_{n}_{i}")
+    kind = rnd.random()
+    if kind < 0.2:
+        out.append(f"__attribute__((weak)) int value = {i + 7};")
+    elif kind < 0.4:
+        out.append(f"__attribute__((common)) int value{rnd.choice(('', '[4]'))};")
+    elif kind < 0.7:
+        out.append(f'extern int value; void use_value_{i}(void) {{ printf("%d", value); }} int *point_{i} = &value;')
+        uses.append(f"use_value_{i}")
+    kind = rnd.random()
+    if kind < 0.3:
+        out.append(f"__attribute__((weak)) _Thread_local long slot = {rnd.choice((0, i + 3))};")
+    elif kind < 0.55:
+        out.append(f"extern _Thread_local long slot; static _Thread_local char own{rnd.choice(('', ' = 2'))}; "
+                   f'void use_slot_{i}(void) {{ printf("%ld %d", slot++, own++); }}')
+        uses.append(f"use_slot_{i}")
+    if rnd.random() < 0.3:
+        out.append(f'__attribute__((constructor)) static void begin(void) {{ printf("{i}"); }}')
+    if rnd.random() < 0.2:
+        out.append(f'__attribute__((destructor)) static void end(void) {{ printf("{i}"); }}')
+    if rnd.random() < 0.3:
+        out.append(f"static const char *const words[] = {{\"one\", \"two {i % 2}\", \"one\"}}; double half(int); "
+                   f"const char *word_{i}(int k) {{ return words[k % 3]; }} double number_{i}(double x) {{ return x * 0.3 + {i % 3}.7; }}")
+    if rnd.random() < 0.15:
+        out.append(f'__attribute__((section("__DATA,__list"), used)) static int listed_{i} = {i};')
+    if rnd.random() < 0.2:
+        out.append(f"static int quiet_{i}(int x) {{ return x * 77; }} int (*volatile kept_{i})(int) = quiet_{i};")
+    if rnd.random() < 0.3:
+        out = [line.replace("_Thread_local", "__thread").replace("((common))", "((weak))") for line in out]
+        out = ['extern "C" {', *out, "}", f"inline __attribute__((noinline)) int same(int x) {{ return x + {i}; }}",
+               "struct Guard { int n; ~Guard(); };", f"inline Guard::~Guard() {{ printf(\"%d\", n); }}",
+               f'extern "C" void use_same_{i}(int x) {{ Guard g{{x}}; f(same(x)); }}']
+        return "cc", out, [*uses, f"use_same_{i}"]
+    return "c", out, uses
+
+
+def command(work, seed):
+    """Write files, and return the arguments that link them, for each linker."""
+    rnd = random.Random(seed)
+    arch, minimum = rnd.choice(("arm64", "x86_64")), rnd.choice(("11.0", "13.0"))
+    level, many = rnd.choice(("-O0", "-O1", "-O2")), rnd.choice((0.05, 0.05, 0.3))
+    units, count = [], rnd.randint(2, 6)
+    for i in range(count):
+        suffix, source, uses = unit(rnd, i, many)
+        path = work / f"u{i}.{suffix}"
+        path.write_text("\n".join(source) + "\n")
+        units.append((path, uses))
+    main = work / "main.c"
+    used = [u for _, uses in units for u in uses if rnd.random() < 0.7]
+    main.write_text("\n".join([*(f"void {u}(int);" for u in used), "int main(void) {", *(f"{u}(2);" for u in used), "return 0; }"]))
+    must("clang", f"--target={arch}-apple-macos{minimum}", "-w", level, "-c", *(p for p, _ in units), main, cwd=work)
+    objects = [p.with_suffix(".o").name for p, _ in units]
+    rnd.shuffle(objects)
+    base = ["-arch", arch, "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK]
+    items, dylib = [], []
+    if rnd.random() < 0.4:
+        dylib, objects = objects[:1], objects[1:]
+    while objects:
+        n = rnd.choice((1, 1, 2, 3))
+        some, objects = objects[:n], objects[n:]
+        how = rnd.choice(("plain", "plain", "archive", "force"))
+        if how == "plain":
+            items += some
+        else:
+            archive = f"lib{len(items)}.a"
+            must("llvm-ar", "rcs", archive, *some, cwd=work)
+            items += [archive] if how == "archive" else ["-force_load", archive]
+    asked = rnd.sample([f"_use_{n}_{i}" for n in (*NAMES, "value", "same") for i in range(6)], 3)
+    options = [o for group, p in [
+        (["-dead_strip"], .4), (["-x"], .2), (["-S"], .2), (["-dead_strip_dylibs"], .1), (["-no_fixup_chains"], .2), (["-fixup_chains"], .1),
+        (["-headerpad", "0x100"], .1), (["-rpath", "@loader_path/x"], .2), (["-u", "_" + rnd.choice(NAMES)], .15),
+        (["-U", "_f"], .1), (["-undefined", "dynamic_lookup"], .7), (["-all_load"], .1), (["-no_adhoc_codesign"], .1), (["-adhoc_codesign"], .1),
+    ] if rnd.random() < p for o in group]
+    kind = rnd.random()
+    if kind < 0.45:
+        options += [*(["-export_dynamic"] if rnd.random() < 0.2 else []), *(["-stack_size", "0x100000"] if rnd.random() < 0.2 else [])]
+        items.insert(rnd.randint(0, len(items)), "main.o")
+    elif kind < 0.85:
+        options += ["-dylib", "-install_name", "@rpath/out", "-current_version", "3.2", "-compatibility_version", "1.1",
+                    *(["-mark_dead_strippable_dylib"] if rnd.random() < 0.1 else [])]
+    else:
+        options += ["-bundle"]
+    how = rnd.random()
+    if how < 0.15:
+        options += [o for n in rnd.sample(NAMES, 2) for o in ("-unexported_symbol", f"_{n}")]
+    elif how < 0.3:
+        options += [o for n in ("_use_*", *rnd.sample([f"_{n}" for n in NAMES], 1)) for o in ("-exported_symbol", n)]
+    if rnd.random() < 0.1:
+        options += ["-alias", "_" + rnd.choice(NAMES), "_other"]
+    link = [*base, *items, *(["liblib.dylib"] if dylib else []), *options, "-lSystem"]
+    before = [*base, *dylib, "-dylib", "-undefined", "dynamic_lookup", "-install_name", "@rpath/liblib.dylib", "-lSystem"] if dylib else None
+    return before, link
+
+
+def verdict(image, args, cwd):
+    r = run(CLAIM, image, *args, cwd=cwd)
+    return "right" if r.stdout.strip() == "right" else f"wrong: {r.stdout.strip()}"
+
+
+def one(item):
+    root, seed = item
+    work = root / str(seed)
+    work.mkdir()
+    before, args = command(work, seed)
+    results = {}
+    if before:
+        must(LINKERS["bald"], *before, "-o", "liblib.dylib", cwd=work)
+    for name, linker in LINKERS.items():
+        out = work / name
+        out.mkdir()
+        made = run(linker, *args, "-o", f"{name}/out", cwd=work)
+        results[name] = verdict(f"{name}/out", [*args, "-o", f"{name}/out"], work) if made.returncode == 0 else "refused"
+        if results[name] == "refused":
+            results[name + " says"] = made.stdout[:300]
+    says = results["lld"] + results.get("lld says", "")
+    known = next((what for what, why in LLD.items() if re.search(why, says)), None)
+    # An alias of a name that nothing defines is an error for the Lean linker only. For tentative storage, only Bald loads archive
+    # members that define the name as data, which here can need the C++ library.
+    better = results["lean"] == "right" and "undefined symbol: ___gxx_personality_v0" in results.get("bald says", "")
+    fine = results["bald"] == results["lean"] or better or results["bald"] == "right" and "referenced by -alias" in results["lean says"]
+    if not fine or results["bald"].startswith("wrong") or not known and not better and results["lld"] != results["bald"]:
+        ERRORS.append(f"seed {seed}: {results}")
+    else:
+        shutil.rmtree(work)
+    return results["bald"].split(":")[0], known
+
+
+# Changes that nobody needs to notice: in padding, spare fields and flags of tables, records of unwinding that a compact one replaces,
+# and what dyld overwrites in cells, constants and descriptors of thread-local variables. The helper code of LLD's lazy
+# binding is not checked. Bald and the Lean linker have none.
+QUIET = re.compile(r"header |.* padding |names |symbols |function starts |indirect symbols |__TEXT,__(unwind_info|eh_frame) "
+                   r"|(chained fixups|(weak |lazy )?bind|rebase|exports) |__DATA(_CONST)?,__(got|thread_ptrs|const|thread_vars) ")
+SOURCE = """
+int printf(const char *, ...);
+extern int far[]; static int seen[4] = {1, 2}; const char *word = "text"; int tentative;
+__attribute__((noinline)) int one(int x) { return x + 1; } __attribute__((noinline)) int two(int x) { return x + 2; }
+__attribute__((weak)) int three(int x) { return x * 3; } int (*const table[])(int) = {one, two, three};
+static _Thread_local int own = 5; __attribute__((constructor)) static void begin(void) { own = 6; }
+int main(int n, char **v) { seen[n & 3]++; printf("%s %d", word, tentative++); return table[n & 1](n) + two(n) + three(own) + seen[1]; }
+"""
+
+
+def damage(work):
+    """Images that dyld accepts, but that are not what the command says."""
+    (work / "main.c").write_text(SOURCE)
+    for arch, minimum in (("arm64", "13.0"), ("x86_64", "13.0"), ("arm64", "11.0"), ("x86_64", "11.0")):
+        where = work / f"{arch}-{minimum}"
+        where.mkdir()
+        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", work / "main.c", cwd=where)
+        base = ["-arch", arch, "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK, "main.o", "-lSystem"]
+        for name, linker in LINKERS.items():
+            args = [*base, "-no_adhoc_codesign", "-o", name]
+            must(linker, *args, cwd=where)
+            # The same image, but another command.
+            for more, why in ((["-dylib"], "wrong file type"), (["-rpath", "@loader_path"], "wrong run paths"),
+                              (["-exported_symbol", "_main"], "does not lead to .*_three"), (["-e", "_one"], "wrong entry point"),
+                              (["-u", "_nothing"], "asks for it|undefined|is missing|right"), (["-adhoc_codesign"], "signature"),
+                              (["-stack_size", "0x100000"], "wrong entry point")):
+                if not re.search(why, found := verdict(name, [*args, *more], where)):
+                    ERRORS.append(f"{arch}, {name} with {more}: expected {why}, got {found}")
+            *missed, last = must(REPLAY, 1200, name, *args, cwd=where).splitlines()
+            if loud := [line for line in missed if not QUIET.match(line) and (name != "lld" or "__stub_helper" not in line)]:
+                ERRORS.append(f"{arch} {minimum}, {name}: nobody notices {loud}")
+            noticed = int(last.split()[0])
+            if noticed < 300:
+                ERRORS.append(f"{arch} {minimum}, {name}: {last}")
+            print(f"{arch} {minimum} {name}: {last}")
+
+
+def main():
+    count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(os.environ.get("KEEP", directory))
+        (Path(directory) / "damage").mkdir()
+        damage(Path(directory) / "damage")
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
+    print(f"random links: {dict(Counter(r for r, _ in found))}")
+    for what, n in Counter(known for _, known in found if known).items():
+        print(f"{n} times LLD {what}")
+    if ERRORS:
+        sys.exit("\n".join(ERRORS))
+
+
+if __name__ == "__main__":
+    main()

@@ -282,6 +282,110 @@ fn units<'a>(dwarf: &gimli::Dwarf<Reader<'a>>) -> impl Iterator<Item = gimli::Un
     units.into_iter().flatten()
 }
 
+enum UnitMatch {
+    NoRow,
+    Row { address: u64, location: Option<(u64, u64)> },
+}
+
+// A GNU warning often asks for just one location in a large unit. Track
+// only the three registers that can affect it. Use gimli's reader and
+// replay the original program for any layout or operation we cannot
+// handle, including changes to the file table and tombstone addresses.
+fn lookup(header: &gimli::LineProgramHeader<Reader<'_>>, mut lower: u64, upper: u64) -> Option<UnitMatch> {
+    use gimli::{
+        Reader as _,
+        constants::{DwLne, DwLns},
+    };
+    if !matches!(header.version(), 4 | 5)
+        || header.address_size() != 8
+        || header.minimum_instruction_length() != 1
+        || header.maximum_operations_per_instruction() != 1
+        || header.line_base() != -5
+        || header.line_range() != 14
+        || header.opcode_base() != 13
+    {
+        return None;
+    }
+    let mut best = UnitMatch::NoRow;
+    let (mut address, mut file, mut line) = (0u64, 1u64, 1u64);
+    let mut input = header.raw_program_buf();
+    while !input.is_empty() {
+        let end = match DwLns(input.read_u8().ok()?) {
+            // DWARF 6.2.5.1. With one byte per instruction and one
+            // operation per instruction each advance is in bytes.
+            DwLns(code @ 13..) => {
+                let adjusted = code - 13;
+                address = address.checked_add(u64::from(adjusted / 14))?;
+                line = line.checked_add_signed(i64::from(adjusted % 14) - 5)?;
+                false
+            }
+            gimli::DW_LNS_copy => false,
+            gimli::DW_LNS_advance_pc => {
+                address = address.checked_add(input.read_uleb128().ok()?)?;
+                continue;
+            }
+            gimli::DW_LNS_advance_line => {
+                line = line.checked_add_signed(input.read_sleb128().ok()?)?;
+                continue;
+            }
+            gimli::DW_LNS_set_file => {
+                file = input.read_uleb128().ok()?;
+                continue;
+            }
+            gimli::DW_LNS_set_column | gimli::DW_LNS_set_isa => {
+                if input.slice().first().is_some_and(|b| *b < 128) {
+                    input.skip(1).ok()?;
+                } else {
+                    input.read_uleb128().ok()?;
+                }
+                continue;
+            }
+            gimli::DW_LNS_negate_stmt
+            | gimli::DW_LNS_set_basic_block
+            | gimli::DW_LNS_set_prologue_end
+            | gimli::DW_LNS_set_epilogue_begin => continue,
+            gimli::DW_LNS_const_add_pc => {
+                address = address.checked_add((255 - 13) / 14)?;
+                continue;
+            }
+            gimli::DW_LNS_fixed_advance_pc => {
+                address = address.checked_add(u64::from(input.read_u16().ok()?))?;
+                continue;
+            }
+            DwLns(0) => {
+                let length = usize::try_from(input.read_uleb128().ok()?).ok()?;
+                let mut payload = input.split(length).ok()?;
+                match DwLne(payload.read_u8().ok()?) {
+                    gimli::DW_LNE_end_sequence => true,
+                    gimli::DW_LNE_set_address => {
+                        let next = payload.read_u64().ok()?;
+                        if next < address || next >= u64::MAX - 1 {
+                            return None;
+                        }
+                        address = next;
+                        continue;
+                    }
+                    gimli::DW_LNE_set_discriminator => {
+                        payload.read_uleb128().ok()?;
+                        continue;
+                    }
+                    _ => return None,
+                }
+            }
+        };
+        // Include equal addresses. The last row wins even if it ends
+        // a sequence, and another sequence can start at any address.
+        if (lower..=upper).contains(&address) {
+            lower = address;
+            best = UnitMatch::Row { address, location: (!end).then_some((file, line)) };
+        }
+        if end {
+            (address, file, line) = (0, 1, 1);
+        }
+    }
+    Some(best)
+}
+
 fn rows(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool, at: Option<u64>) -> Rows {
     let mut lower = FIRST_BASE;
     let upper = at.unwrap_or(u64::MAX);
@@ -291,9 +395,23 @@ fn rows(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool, at: Option<u64>) -> 
     }
     let dwarf = dwarf(data, big_endian);
     for unit in units(&dwarf) {
-        let Some(program) = unit.line_program.clone() else { continue };
+        let Some(program) = &unit.line_program else { continue };
         let mut known = Known::default();
-        let mut program_rows = program.rows();
+        if let Some(upper) = at
+            && let Some(result) = lookup(program.header(), lower, upper)
+        {
+            if let UnitMatch::Row { address, location } = result {
+                lower = address;
+                let location = location.and_then(|(file, line)| {
+                    let file = source_file(&dwarf, &unit, program.header(), file, (&mut rows.files, &mut known))?;
+                    Some((file, line))
+                });
+                rows.lines.clear();
+                rows.lines.push((address, location));
+            }
+            continue;
+        }
+        let mut program_rows = program.clone().rows();
         while let Ok(Some((header, row))) = program_rows.next_row() {
             let address = row.address();
             if address < lower || address > upper {
@@ -498,5 +616,91 @@ mod tests {
         assert_eq!((line.line, line.name.len()), (8, 100_000 - 6));
         assert_eq!(line.full, Some(format!("dir/{}", line.name)));
         assert_eq!(line.gnu, format!("/c/dir/{}", line.name));
+    }
+
+    #[test]
+    fn one_warning_tracks_only_the_address_file_and_line() {
+        let mut data = sections(&["src".into()], 0);
+        let program = &mut data[2];
+        program.truncate(program.len() - 3);
+        program.extend([1, 2, 0x81, 1, 3, 0xc1, 0, 3, 0x7e]); // copy, advance by 129 bytes and 65 - 2 lines
+        program.extend([5, 0xa0, 1, 6, 7, 10, 11, 12, 4, 0, 2, 4, 3, 1]); // column, flags, ISA, discriminator, copy
+        program.extend([8, 9, 2, 0, 33]); // constant advance, fixed advance, special opcode
+        program.extend([4, 2, 2, 1, 1, 4, 1, 2, 1, 1]); // switch files for one row
+        program.extend([2, 1, 0, 1, 1]);
+        let length = program.len() as u32 - 4;
+        program[..4].copy_from_slice(&length.to_le_bytes());
+        let dwarf = super::dwarf(&data, false);
+        let unit = super::units(&dwarf).next().unwrap();
+        let program = unit.line_program.unwrap();
+        let all = LineTable::read(data.clone(), false, SectionBases::new([160]));
+        for (offset, start, location) in [
+            (128, 0, Some((1, 1))),
+            (129, 129, Some((1, 64))),
+            (148, 129, Some((1, 64))),
+            (149, 149, Some((1, 65))),
+            (150, 150, Some((2, 65))),
+            (151, 151, Some((1, 65))),
+            (153, 152, None),
+        ] {
+            let result = super::lookup(program.header(), FIRST_BASE, FIRST_BASE + offset);
+            let Some(super::UnitMatch::Row { address, location: found }) = result else { panic!("no row at {offset}") };
+            assert_eq!((address, found), (FIRST_BASE + start, location));
+            let at = (17, 0, offset);
+            let mut cache = SourceLines::for_sites([at].into_iter());
+            let read =
+                || Some(DebugSections { data: data.clone(), big_endian: false, bases: SectionBases::new([160]) });
+            let one = cache.find(at, read, || None);
+            assert_eq!(one.map(|row| row.line), all.find(0, offset).map(|row| row.line));
+        }
+    }
+
+    #[test]
+    fn incomplete_or_unsupported_programs_restart_with_the_original_reader() {
+        for tail in [
+            &[3, 0x7c, 1][..],                     // line number would go negative
+            &[0, 9, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1], // backwards address
+            &[0, 2, 0x80, 1, 1],                   // unknown extended opcode
+            &[2, 0x80],                            // incomplete operand
+        ] {
+            let mut data = sections(&["src".into()], 1);
+            let program = &mut data[2];
+            program.truncate(program.len() - 3);
+            program.extend(tail);
+            let length = program.len() as u32 - 4;
+            program[..4].copy_from_slice(&length.to_le_bytes());
+            let dwarf = super::dwarf(&data, false);
+            let unit = super::units(&dwarf).next().unwrap();
+            let header = unit.line_program.as_ref().unwrap().header();
+            assert!(super::lookup(header, FIRST_BASE, FIRST_BASE + 1).is_none());
+            let all = LineTable::read(data.clone(), false, SectionBases::new([8]));
+            let at = (17, 0, 1);
+            let mut cache = SourceLines::for_sites([at].into_iter());
+            let read = || Some(DebugSections { data: data.clone(), big_endian: false, bases: SectionBases::new([8]) });
+            let one = cache.find(at, read, || None);
+            assert_eq!(one.unwrap().line, all.find(0, 1).unwrap().line);
+        }
+    }
+
+    #[test]
+    fn a_later_file_definition_does_not_name_an_earlier_row() {
+        let mut data = sections(&["src".into()], 0);
+        let program = &mut data[2];
+        program.truncate(program.len() - 3);
+        // File 2 is missing at offset 0. Define it before the next row.
+        program.extend([4, 2, 1, 2, 1]); // set_file, copy, advance_pc
+        program.extend(b"\0\x08\x03b.c\0\0\0\0"); // DW_LNE_define_file
+        program.extend([1, 2, 1, 0, 1, 1]); // copy, advance_pc, end_sequence
+        let length = program.len() as u32 - 4;
+        program[..4].copy_from_slice(&length.to_le_bytes());
+        let all = LineTable::read(data.clone(), false, SectionBases::new([8]));
+        for (offset, expected) in [(0, None), (1, Some("b.c")), (2, None)] {
+            let at = (17, 0, offset);
+            let mut cache = SourceLines::for_sites([at].into_iter());
+            let read = || Some(DebugSections { data: data.clone(), big_endian: false, bases: SectionBases::new([8]) });
+            let one = cache.find(at, read, || None);
+            assert_eq!(one.as_ref().map(|row| row.name.as_str()), expected);
+            assert_eq!(all.find(0, offset).as_ref().map(|row| row.name.as_str()), expected);
+        }
     }
 }

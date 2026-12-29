@@ -65,10 +65,42 @@ cases = "ImportCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"] }
 
 [pe-export]
-roots = ["crate::encode"]
+roots = ["crate::encode", "crate::plan_inner", "crate::addresses", "crate::validate_strings"]
 include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
+opaque = ["crate::malformed", "crate::repeated_ordinal", "crate::unresolved", "crate::far"]
+parallel = true
 cases = "ExportCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"], ExportLayout = ["laid_room", "laid_clear"], PartialLoop = [], ParseRun = [], MapRun = [], ExportSlots = ["after_ok", "range_ok", "slots_ok"], ExportNames = ["named_ok", "names_ok", "repeats_ok"], ExportPlan = ["forwards_ok", "plan_ok"], ExportRead = ["strings_ok", "addresses_ok", "table_reads"] }
+
+[pe-export.models]
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreCloneClone.clone" = "fun x => ok x"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+"alloc.rcs.arc.ArcSlice.Insts.CoreConvertFromShared0Slice.from" = "fun s => do let v ← alloc.slice.Slice.to_vec corecloneCloneInst s; ok v.deref"
+"BoxSlice.Insts.CoreConvertFromShared0Slice.from" = "fun s => do let v ← alloc.slice.Slice.to_vec corecloneCloneInst s; ok v.deref"
+"BoxSlice.Insts.CoreCloneClone.clone" = "fun s => do let v ← alloc.slice.Slice.to_vec corecloneCloneInst s; ok v.deref"
+"alloc.vec.Vec.as_slice" = "fun v => ok v.deref"
+"alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"bstr.bstr.BStr" = "Slice Std.U8"
+"bstr.bstr.BStr.new" = "fun b => coreconvertAsRefBSliceU8Inst.as_ref b"
+"bstr.bstr.BStr.as_bytes" = "fun s => ok s"
+"bstr.ext_slice.ByteSlice.as_bstr.default" = "fun s => ByteSliceInst.as_bytes s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes" = "fun s => ok s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes_mut" = "fun s => ok (s, id)"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = """
+fun a b => go a.val b.val
+where
+  go : List T → List T → Result (Option Ordering)
+  | x :: xs, y :: ys => do
+    let found ← cmpPartialOrdInst.partial_cmp x y
+    if found = some .eq then go xs ys else ok found
+  | [], [] => ok (some .eq)
+  | [], _ => ok (some .lt)
+  | _, [] => ok (some .gt)"""
+"malformed" = "fun _ => ok ()"
+"repeated_ordinal" = "fun _ => ok ()"
+"unresolved" = "fun _ => ok ()"
+"far" = "fun _ => ok ()"
 
 [pe-delay-import]
 roots = ["crate::write::tables", "crate::write::slots", "crate::write::code", "crate::write::unwind", "crate::write::moved"]
@@ -170,7 +202,7 @@ modules = { HeaderWidths = ["wide_exact"] }
 roots = ["crate::write_headers_inner", "crate::write_dependent_load_flags"]
 include = ["bald_coff_types::_", "bald_binary_read::endian::_", "bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size", "bald_pe_warning::_", "bstr::bstring::_"]
 cases = "HeaderCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = [], HeaderEncode = ["offset_run", "encode_says"], HeaderWrites = ["headers_exact"], LoadFlags = ["flags_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], HeaderStore = [], IteratorStream = [], HeaderFields = ["options_run"], HeaderParts = ["memory_run", "directories_run"], HeaderRest = ["sections_run"], HeaderEncode = ["offset_run", "encode_says"], HeaderWrites = ["headers_exact"], PeHeaderStage = ["headers_stage"], LoadFlags = ["flags_exact"] }
 
 [codeview-reindex]
 roots = ["crate::check_indices", "crate::rewrite_references"]

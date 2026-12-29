@@ -103,6 +103,10 @@ the others. They do nothing. -/
 def room (n : Nat) : Bytes :=
   if n < 4 then .replicate n 0x01 else [0x41, 0x80, 0x00, 0x1a] ++ .replicate (n-4) 0x01
 
+/-- Whether the byte before a field starts a block, a loop, an `if`, a `try` or a `try_table`. The type after it is read as a signed
+number, as small negative ones stand for types that need no index. -/
+def opens (before : Bytes) : Bool := before.getLast?.any fun c => [0x02, 0x03, 0x04, 0x06, 0x1f].contains c
+
 /-- `Same code at input fixups output values`: from position `at`, `output` is
 `input` with each field replaced by an encoding of the value listed for it.
 In code, `room` may come before the final `end`. -/
@@ -114,6 +118,7 @@ inductive Same (code : Bool) : Nat → Bytes → List Fixup → Bytes → List (
       (field? fx.kind).map (·.1) = some f →
       f.read old = some (was, []) →
       f.read new = some (value, []) →
+      (fx.kind = 6 → opens gap = true → sleb 5 new = some ((value : Int), [])) →
       Same code (fx.offset+old.length) input fixups output values →
       Same code start (gap++old++input) (fx :: fixups) (gap++new++output) ((fx, value) :: values)
 
@@ -142,6 +147,8 @@ def same (code : Bool) : Nat → Bytes → List Fixup → Bytes → Result (List
     let f ← must ((field? fx.kind).map (·.1)) s!"unsupported relocation type {fx.kind}"
     let old ← must (f.read (input.drop n)) s!"malformed input field at {fx.offset}"
     let new ← must (f.read (output.drop n)) s!"malformed field at {fx.offset}"
+    require (fx.kind = 6 → opens (input.take n) = true → sleb 5 (output.drop n) = some ((new.1 : Int), new.2))
+      s!"the type of a block reads as something else at {fx.offset}"
     let values ← same code (fx.offset+f.length (input.drop n)) old.2 fixups new.2
     .ok ((fx, new.1) :: values)
 
@@ -298,6 +305,7 @@ theorem same_sound {code start input fixups output values}
     obtain ⟨f, hf, h⟩ := bind_ok.mp h
     obtain ⟨⟨was, input'⟩, hi, h⟩ := bind_ok.mp h
     obtain ⟨⟨value, output'⟩, ho, h⟩ := bind_ok.mp h
+    obtain ⟨_, h3, h⟩ := bind_ok.mp h
     obtain ⟨rest, hrest, h⟩ := bind_ok.mp h
     cases h
     have hle : start ≤ fx.offset := by simpa using require_ok.mp h1
@@ -316,8 +324,11 @@ theorem same_sound {code start input fixups output values}
       omega
     have hrest' := ih hrest
     simp only [hlen] at hrest'
+    have signed : fx.kind = 6 → opens (input.take (fx.offset-start)) = true → sleb 5 new = some ((value : Int), []) := fun k o => by
+      obtain ⟨p, hp, hs⟩ := sleb_split (of_decide_eq_true (require_ok.mp h3) k o)
+      rwa [List.append_cancel_right (hnew.symm.trans hp)]
     have := Same.field (gap := input.take (fx.offset-start)) (start := start) (fx := fx)
-      (by rw [List.length_take]; omega) (must_ok hf) hor hnr hrest'
+      (by rw [List.length_take]; omega) (must_ok hf) hor hnr signed hrest'
     rw [← hin, ← hout] at this
     exact this
 

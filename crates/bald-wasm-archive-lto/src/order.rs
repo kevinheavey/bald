@@ -1,7 +1,6 @@
 //! Apply replayed input order to live objects and selected native definitions.
 use bald_wasm_object::object::Object;
-use bald_wasm_options::Options;
-use bald_wasm_select::select::record_definition;
+use bald_wasm_resolution::winner::{Rules, record_definition};
 
 pub fn extract_as_wasm_ld(active: &mut [bool], members: &[Option<usize>], unreached: &[usize]) {
     for &object in members.iter().flatten() {
@@ -17,7 +16,6 @@ pub fn extract_as_wasm_ld(active: &mut [bool], members: &[Option<usize>], unreac
 /// Move the recorded definitions to the new object indices. When a name was
 /// defined twice, record them again in the new order instead, where equally
 /// strong ones keep the first; the recorded IDs make that a cheap replay.
-#[allow(clippy::too_many_arguments)]
 pub fn replay_definitions<'a>(
     slots: &mut Vec<Option<(&'a str, (usize, usize))>>,
     order: &[usize],
@@ -25,8 +23,7 @@ pub fn replay_definitions<'a>(
     symbols: &bald_wasm_load_symbols::Symbols,
     objects: &[Object<'a>],
     active: &[bool],
-    opts: &Options,
-    lto: &bald_wasm_lto::lto::Lto,
+    rules: Rules<'_>,
 ) -> Option<()> {
     if !rebind {
         symbols.move_definitions(slots, order);
@@ -41,7 +38,7 @@ pub fn replay_definitions<'a>(
         }
         for symbol in symbols.get(old).iter() {
             if symbol.definition {
-                record_definition(slots, symbol.id as usize, objects, opts, lto, (index, symbol.index as usize))?;
+                record_definition(slots, symbol.id as usize, objects, rules, (index, symbol.index as usize))?;
             }
         }
     }

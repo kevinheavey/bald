@@ -12,6 +12,7 @@ linker joins in. See clanker-docs/macho-programs.md.
 """
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 import importlib.util
@@ -359,7 +360,11 @@ class Setup:
     def __init__(self, root, args):
         self.root = root
         self.clang, self.sdk = args.clang, root / "sdk"
-        self.audits = 0
+        # Checks the claim of clanker-docs/macho-link-claim.md, if it was built.
+        claim = Path(os.environ.get("LEAN_PATH") or "/none", "MachoLinkClaimMain").absolute()
+        self.claim = claim if claim.exists() else None
+        # Images by linker, and those of LLD that are not what the claim asks for.
+        self.right, self.others = Counter(), {}
         if MAC:
             self.sdk = run(["xcrun", "--sdk", "macosx", "--show-sdk-path"]).strip()
         else:
@@ -441,6 +446,18 @@ class Setup:
         if result.returncode or result.stderr.strip():
             raise Failure(f"llvm-objdump {path}\n{result.stderr[:2000]}")
 
+    def compare(self, program, linker, arch, where, link):
+        """The image must be what the command and the inputs say."""
+        args = [line[1:-1] for line in (where / f"link-{link}/args").read_text().splitlines()]
+        output = args[len(args) - 1 - args[::-1].index("-o") + 1]
+        result = subprocess.run([self.claim, output, *args], cwd=where, capture_output=True, text=True, errors="replace")
+        if result.stdout.strip() == "right":
+            self.right[linker.name] += 1
+        elif linker.name == "lld":
+            self.others[f"{program.name} {arch}: {output}"] = result.stderr.strip()
+        else:
+            raise Failure(f"{output} is not right: {result.stderr[:2000]}")
+
     def start(self, program, arch, where):
         """Run `out`, and return its output and exit status."""
         if MAC:
@@ -463,6 +480,8 @@ class Setup:
             now = len(list(where.glob("link-*")))
             if now != links + (" -c " not in step and not step.startswith("ar ") and "staticlib" not in step):
                 raise Failure(f"{step}: the driver did not call {linker.name} once")
+            if self.claim and now > links and not fails:
+                self.compare(program, linker, arch, where, now)
             links = now
         for path in where.iterdir():
             if path.suffix in (".dylib", ".bundle") or path.name == "out":
@@ -549,6 +568,10 @@ def main():
     ran = sum(MAC or p.linux == RUN for p in chosen)
     print(f"{len(chosen)} programs ({ran} run, {len(chosen) - ran} only linked, {left_out} left to a Mac) agree for "
           f"{', '.join(arches)} with {', '.join(l.name for l in linkers)}")
+    if setup.claim:
+        print(f"right images: {dict(setup.right)}")
+        for image, why in sorted(setup.others.items()):
+            print(f"not right, by LLD: {image}: {why[:200]}")
 
 
 if __name__ == "__main__":

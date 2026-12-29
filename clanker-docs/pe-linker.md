@@ -2,7 +2,7 @@
 
 `PeLinkMain` links Windows programs and DLLs for x64, i386 and ARM64 from the command that `clang` or MinGW
 `gcc` passes to its linker. It acts as `lld-link` if called by that name and as
-GNU `ld` or `ld.lld` otherwise. It joins the [readers, resolution and table writers](link-pe.md),
+GNU `ld` or `ld.lld` otherwise. Which library members it loads and which weak definition counts also [depends on the name](pe-link-claim.md#names-of-linkers). It joins the [readers, resolution and table writers](link-pe.md),
 the [relocations](pe-relocations.md) and the checkers of
 [images](link-pe-image.md) and [runtime tables](pe-runtime.md). The machine comes from `-m` or `/machine`, or else from the first object.
 
@@ -20,7 +20,7 @@ clang --target=x86_64-w64-mingw32 -fuse-ld=lld -B"$LEAN_PATH" hello.c -o hello.e
 | --- | --- |
 | `PeLinkOptions` | Both command lines and `.drectve` directives, read into one `Job` |
 | `PeLinkGather` | Find and read files, choose definitions, and repeat while files ask for more libraries |
-| `PeLinkExports`, `PeLinkExportAll` | Read `/export` and module definition files, and choose what a MinGW DLL exports by default |
+| `PeLinkExports`, `PeLinkMerging`, `PeLinkExportAll` | Read `/export` and module definition files, and choose what a MinGW DLL exports by default |
 | `PeLinkDelay` | The tables and code for a DLL that is loaded at the first call |
 | `PeLinkPrepare` | Turn everything that a linker makes up into sections and symbols of ordinary objects |
 | `PeLinkReach` | Add [stubs](#arm64) for ARM64 branches that are too far from their targets |
@@ -28,7 +28,8 @@ clang --target=x86_64-w64-mingw32 -fuse-ld=lld -B"$LEAN_PATH" hello.c -o hello.e
 | `PeLinkWrite` | Write headers, sections, base relocations and exception rows |
 | `PeLinkAudit` | Read the finished bytes back and check them against the plan |
 | `PeLinkLibrary` | Write the import library of a DLL |
-| `PeLinkSystem` | All of these steps as one function, `link`, that `PeLinkMain` runs |
+| `PeLinkSystem` | All of these steps as one function, `link` |
+| `PeLinkClaim` | `Call.link`: this function, and [a check](pe-link-claim.md) of the file against the command and the inputs. `PeLinkMain` runs it |
 
 `PeLinkPrepare` keeps the later steps simple. A short import record becomes the
 `.idata$` sections and the thunk that an older import library would contain. Common symbols
@@ -55,7 +56,7 @@ and section-relative relocations.
 ## DLLs
 
 An export comes from `/export`, a module definition file or a `.drectve`
-directive, and the first of these to give a name wins. A MinGW DLL without any of them exports
+directive. [If several give one name](pe-link-claim.md#exports-that-are-asked-for-twice), the rules depend on the linker. A MinGW DLL without any of them exports
 every definition, except those that LLD leaves out: the names and libraries
 in `PeLinkExportAll`. An export keeps its symbol in the image. Exports without an ordinal are
 numbered in order of name from one after the highest ordinal that was asked for.
@@ -107,6 +108,9 @@ callers use, with the name that the DLL shows. That is so with `--kill-at` too. 
 `_f`, which calls to `_f@8` do not find in every linker.
 
 ## What a successful link means
+
+Every file that `PeLinkMain` writes is right in the sense of [the claim about whole links](pe-link-claim.md) (`Call.link_right`). That compares it with the inputs without using the
+plan of this linker. The rest of this section is about the plan.
 
 `Plan.emit` returns bytes only together with a proof of `Facts`, so nothing is
 written that failed the audit. The audit reads the file from its headers on, as Windows does.
@@ -172,8 +176,6 @@ These trust the models of MinGW's startup code (`correct`) and of the loader in 
 meaning of input files. It is tested and not proved that:
 
 - option parsing, library search and `/alternatename` do what LLD does
-- the choice of live sections is right. An omitted section that something refers to is an
-  error, but one that nothing refers to would go unnoticed, unless it holds exception rows
 - `PeLinkPrepare` builds the right sections for an import record. The audit does check the resulting import
 - the shared code of delayed DLLs keeps the arguments. A test's helper destroys all of their registers
 

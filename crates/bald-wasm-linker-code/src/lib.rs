@@ -1,0 +1,125 @@
+//! Functions that the linker writes itself.
+#![forbid(unsafe_code)]
+
+use bald_wasm_binary::binary::uint;
+
+/// A file and a symbol of it.
+pub type Row = (usize, usize);
+
+/// The constructors in the order that they run: by priority, then file by file as
+/// listed. `runs` gives the function that a listed symbol stands for, if any.
+#[inline]
+pub fn constructors<'files, E>(
+    files: impl Iterator<Item = (usize, &'files [(u32, usize)])>,
+    runs: impl Fn(Row) -> Result<Option<Row>, E>,
+) -> Result<Vec<(u32, Row)>, E> {
+    let mut found = Vec::new();
+    for (file, listed) in files {
+        for &(priority, symbol) in listed {
+            if let Some(function) = runs((file, symbol))? {
+                found.push((priority, function));
+            }
+        }
+    }
+    found.sort_by_key(|&(priority, _)| priority);
+    Ok(found)
+}
+
+/// The body of `__wasm_call_ctors`. It calls each function in turn and, like
+/// wasm-ld, drops its results, of which `calls` has the number.
+pub fn call_constructors(calls: &[(u32, usize)]) -> Vec<u8> {
+    let mut body = vec![0];
+    for &(function, results) in calls {
+        call_and_drop(&mut body, function, results);
+    }
+    body.push(0x0b);
+    body
+}
+
+/// The body of an exported command. As in wasm-ld, it calls `constructors`, which is
+/// `__wasm_call_ctors` if the module has it, then `target` with its own parameters, then `destructors`.
+pub fn command(constructors: Option<u32>, parameters: u32, target: u32, destructors: Option<u32>) -> Vec<u8> {
+    let mut code = vec![0];
+    if let Some(function) = constructors {
+        call(&mut code, function);
+    }
+    for parameter in 0..parameters {
+        code.push(0x20);
+        uint(&mut code, parameter);
+    }
+    call(&mut code, target);
+    if let Some(function) = destructors {
+        call(&mut code, function);
+    }
+    code.push(0x0b);
+    code
+}
+
+fn call(body: &mut Vec<u8>, function: u32) {
+    body.push(0x10);
+    uint(body, function);
+}
+
+fn call_and_drop(body: &mut Vec<u8>, function: u32, results: usize) {
+    call(body, function);
+    for _ in 0..results {
+        body.push(0x1a);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constructors_run_by_priority_then_in_input_order() {
+        let files: [&[_]; 3] = [&[(9, 0), (5, 1), (9, 2)], &[], &[(5, 3), (1, 4)]];
+        let listed = files.into_iter().enumerate();
+        let found = constructors(listed.clone(), |r| Ok::<_, ()>((r != (0, 2)).then_some((r.0 + 10, r.1))));
+        assert_eq!(found, Ok(vec![(1, (12, 4)), (5, (10, 1)), (5, (12, 3)), (9, (10, 0))]));
+        assert_eq!(constructors(listed, |r| if r.1 == 3 { Err("no") } else { Ok(Some(r)) }), Err("no"));
+    }
+
+    #[test]
+    fn constructors_run_in_turn_and_leave_nothing() {
+        assert_eq!(call_constructors(&[]), [0, 0x0b]);
+        assert_eq!(call_constructors(&[(200, 0), (3, 2)]), [0, 0x10, 200, 1, 0x10, 3, 0x1a, 0x1a, 0x0b]);
+    }
+
+    #[test]
+    fn wrapper_calls_constructors_only_when_emitted() {
+        assert_eq!(command(Some(3), 1, 9, Some(4)), [0, 0x10, 3, 0x20, 0, 0x10, 9, 0x10, 4, 0x0b]);
+        // Without __wasm_call_ctors there is nothing to call, and the index
+        // it would have had belongs to another function.
+        assert_eq!(command(None, 0, 9, None), [0, 0x10, 9, 0x0b]);
+    }
+
+    #[test]
+    fn command_forwards_multibyte_locals_and_function_indices() {
+        use bald_wasm_binary::binary::Reader;
+
+        for (before, after) in [(None, None), (Some(128), None), (None, Some(255)), (Some(u32::MAX), Some(1 << 28))] {
+            for arity in [0, 1, 2, 3, 129, 16385] {
+                let body = command(before, arity, u32::MAX, after);
+                let mut r = Reader::new(&body);
+                assert_eq!(r.byte().unwrap(), 0);
+                if let Some(n) = before {
+                    assert_eq!(r.byte().unwrap(), 0x10);
+                    assert_eq!(r.u32().unwrap(), n);
+                }
+                for local in 0..arity {
+                    assert_eq!(r.byte().unwrap(), 0x20);
+                    assert_eq!(r.u32().unwrap(), local);
+                }
+                assert_eq!(r.byte().unwrap(), 0x10);
+                assert_eq!(r.u32().unwrap(), u32::MAX);
+                if let Some(n) = after {
+                    assert_eq!(r.byte().unwrap(), 0x10);
+                    assert_eq!(r.u32().unwrap(), n);
+                }
+                assert_eq!(r.byte().unwrap(), 0x0b);
+                r.finish().unwrap();
+            }
+        }
+    }
+}

@@ -93,6 +93,18 @@ structure ObjectFile where
   handlers : Array Nat
   deriving Inhabited
 
+/-- Which of several fallbacks of one name counts. The linkers differ. -/
+inductive WeakRule where
+  /-- GNU ld takes the first. -/
+  | first
+  /-- LLD does the same with MinGW, but one that defines something replaces a null one. -/
+  | defined
+  /-- For `lld-link` they have to be the same symbol. -/
+  | single
+  /-- So they do for Microsoft's linker, if both files ask for an alias. It takes one over a dependency that is not one. -/
+  | alias
+  deriving DecidableEq, Repr, Inhabited
+
 /-- How the loader finds an imported symbol in its DLL. -/
 inductive ImportName where
   | ordinal (n : Nat)

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
+pub mod comdat;
 pub mod link;
+pub mod winner;
 
 use bald_wasm_definitions::definitions;
 

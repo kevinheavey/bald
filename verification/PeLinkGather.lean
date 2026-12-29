@@ -1,12 +1,14 @@
 import PeLinkReadArchive
 import PeLinkReach
 import PeLinkExportAll
+import CoreLinkSearch
 
 /-! Find and read the inputs of a job, and choose the files that take part.
 A file that is loaded can ask for more libraries and change options, so this
 repeats until nothing new is asked for. -/
 namespace PeLink.Link
 open CoreLink
+open Std
 
 /-- The first of several paths that exists. -/
 def firstPresent [Disk m] : List String → m (Option String)
@@ -120,9 +122,21 @@ private def spelled (j : Job) (r : Resolved) (e : Offered) : Offered :=
 /-- Settle what is exported, and keep it in the image. -/
 def share (j : Job) (r : Resolved) : Result (Job × Resolved) := do
   let all := j.exportAll.getD (j.style == .gnu && j.library && j.exports.isEmpty)
-  let named := Std.HashSet.ofList (j.exports.toList.map (·.name))
-  let more := if all then (exportAll j.target j.unexported j.privates r).filter fun e => !named.contains e.name else #[]
-  let j := {j with exports := ← numberExports ((j.exports ++ more).map (spelled j r))}
+  let whole := fun (name : String) => (do
+    let (f,k) ← r.named name
+    let .object o ← r.files[f]? | none
+    return (← o.symbols[k]?).name : Option String).getD name
+  let merged ← mergeExports j.bfd whole j.exports
+  for name in merged.dropped do
+    require (((r.table.find? name).bind (·.chosen)).isSome) s!"undefined symbol {name}, which an export that does not count leads to"
+  let own := if all then exportAll j.target j.unexported j.privates r else #[]
+  -- LLD forgets what only an object says of a definition that is exported anyway.
+  let replaced := if j.bfd then ∅ else Std.HashSet.ofList (own.toList.map (·.name))
+  let chosen := merged.chosen.filter fun e => !(e.directive && replaced.contains e.name)
+  let chosen := renamed Offered.wish (spelled j r) chosen
+  let named := Std.HashSet.ofList (chosen.map (·.name))
+  let more := (renamed Offered.wish (spelled j r) own.toList).toArray.filter fun e => !named.contains e.name
+  let j := {j with exports := ← numberExports (chosen.toArray ++ more)}
   return (j,{r with roots := exported j ++ r.roots})
 
 /-- Choices that `gatherFrom` leaves to its caller. Without
@@ -131,6 +145,8 @@ structure Rules (m : Type → Type) where
   start : Job → List Input → Result (Option String × Nat)
   directed : Job → Resolved → Result Job
   read : String → ByteArray → Bool → m Input
+  /-- As in `Resolved`. -/
+  lax : Bool := false
 
 /-- `paths` are the files on the command line, `libraries` the others read so
 far, by path, and `names` the libraries asked for so far. -/
@@ -142,11 +158,15 @@ def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List St
     let positions := names.foldl (init := {}) fun m n =>
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let asked := Std.HashSet.ofList (exported j)
-    let r ← Disk.lift (Resolved.run {
-      inputs, positions, libraries := libraries.map (·.2), includes := j.roots.toList, defaults := wantedDefaults j
-      entry := entry.toList ++ exported j, offered := [j.target.decorate "_load_config_used"], alternates := j.alternates.toList
-      automatic := j.automatic, target := j.target
-      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || entry == some name || asked.contains name) })
+    let r ← Disk.lift (Resolved.choose (q := {
+      inputs, positions, libraries := libraries.map (·.2), defaults := wantedDefaults j
+      -- LLD's MinGW driver looks at `-u` when all files are read, and then only for what a library has.
+      includes := if j.style == .gnu then [] else j.roots.toList
+      entry := entry.toList ++ exported j
+      offered := j.target.decorate "_load_config_used" :: if j.style == .gnu then j.roots.toList else []
+      alternates := j.alternates.toList
+      automatic := j.automatic, target := j.target, lax := rules.lax, weaks := j.weaks
+      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || entry == some name || asked.contains name) }) 1024)
     let k ← Disk.lift (rules.directed j r)
     let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
       return ({ name, path := ← findDefault k name } : Named)
@@ -185,10 +205,107 @@ def openInput [Disk m] (j : Job) (path : String) (b : ByteArray) (whole : Bool) 
   if j.style == .microsoft && b.extract 0 2 == plain "MZ" then Disk.fail s!"{path}: a DLL in place of its import library"
   readInput path b whole
 
+/-! ## GNU ld's way
+
+It goes through libraries in the order of the command. -/
+
+/-- For GNU ld a name on the command line needs a definition even if objects can do without. `lenient` are names that no library has. -/
+def strengthen (roots : Array String) (lenient : List String) : Input → Input
+  | .object f => .object { f with symbols := f.symbols.map fun s =>
+      if s.weak.isSome && roots.contains s.name && !lenient.contains s.name then {s with weak := none} else s }
+  | x => x
+
+/-- A file that GNU ld may load. -/
+structure Candidate where
+  file : Input
+  /-- Load it even if nothing needs it. -/
+  whole : Bool
+  /-- The names by which the library lists it. -/
+  names : List String
+  /-- The library, and the position in it. -/
+  id : String × Nat
+
+/-- What GNU ld loads. It goes through each library where the command names it, and through a
+group until that gives nothing more. A name that is still missing afterwards is an error, and so it is for Bald. -/
+def bfdSearch : Search (Resolved × HashSet (String × Nat)) Candidate where
+  wants | (r,loaded), x => x.whole || !loaded.contains x.id && x.names.any fun name =>
+    -- Unlike LLD, it takes a definition from a library over the fallback of a weak external.
+    let open_ := fun name => (r.table.find? name).any fun g => g.chosen.all (·.claim matches .fallback ..) && g.strict
+    open_ name || name.startsWith "__imp_" && open_ (name.drop 6).toString && !(r.table.find? name).any (·.chosen.isSome)
+  load | (r,loaded), x => return (← r.load x.file,loaded.insert x.id)
+
+/-- Files between the ends of groups. -/
+private def grouped (all : List (List α)) (now : Option (List α)) : List (α ⊕ Bool) → List (List α)
+  | [] => (match now with | some g => g.reverse::all | none => all).reverse
+  | .inl x :: rest => match now with
+    | some g => grouped all (some (x::g)) rest
+    | none => grouped ([x]::all) none rest
+  | .inr open_ :: rest => grouped (match now with | some g => g.reverse::all | none => all) (if open_ then some [] else none) rest
+
+/-- Choose among the files of the command line, where the ends of groups are marked. `added` are files of the linker's own, and
+`names` are asked for before anything is read. -/
+def chooseBfd (j : Job) (lax : Bool) (added : List ObjectFile) (names : List String) (files : List (Input ⊕ Bool)) : Result Resolved := do
+  let members := fun (path : String) (ms : Array Input) (whole sorted : Bool) =>
+    -- The sorted index of a Windows library lists only the first member with a name.
+    (ms.foldl (init := (([] : List Candidate),({} : HashSet String))) fun (l,seen) x =>
+      let names := if sorted then x.names.filter (!seen.contains ·) else x.names
+      (⟨x,whole,names,path,l.length⟩::l,if sorted then seen.insertMany names else seen)).1.reverse
+  let pool : Input → List Candidate := fun
+    | .archive path ms whole sorted => members path ms whole sorted
+    | x => [⟨x,true,[],"",0⟩]
+  let r ← added.foldlM (fun r o => r.load (.object o)) ({lax, weaks := j.weaks} : Resolved)
+  let r ← r.ask names
+  let s ← bfdSearch.run (r,{}) (grouped [] none (files.map (·.map pool id)))
+  let c : Choosing := {resolved := s.1, alternates := j.alternates.toList, guessed := fun _ => j.target == .i386 && j.conventions}
+  return (← c.substitute (c.alternates ++ c.guesses)).1.resolved
+
+def gatherBfd [Disk m] (rules : Rules m) (added : Machine → List ObjectFile) (j : Job) : m Gathered := do
+  let mut cache : HashMap String Input := {}
+  let mut found : List (Input ⊕ Bool) := []
+  for o in j.inputs do
+    let whole := match o with
+      | .file _ w | .library _ _ w => w
+    if let .file path _ := o then
+      if path == opens || path == closes then found := .inr (path == opens) :: found; continue
+    let path ← find j o
+    let x ← match cache[path]? with
+      | some x => pure x
+      | none => rules.read path (← Disk.read path) false
+    cache := cache.insert path x
+    found := .inl (match x with | .archive p ms _ s => .archive p ms whole s | x => x) :: found
+  let files := found.reverse
+  let inputs := files.filterMap (·.getLeft?)
+  let machine := j.machine <|> (inputs.findSome? fun
+    | .object o => o.machine
+    | _ => none)
+  let j ← Disk.lift (j.settle (machine.getD .x64))
+  let (entry,subsystem) ← Disk.lift (rules.start j inputs)
+  let r ← Disk.lift (chooseBfd j rules.lax (added j.target) (j.roots.toList ++ entry.toList) files)
+  let k ← Disk.lift (rules.directed j r)
+  return ⟨{k with subsystem := some subsystem},entry,r⟩
+
+/-- `last` is the result, unless there is a reason to gather `again`. -/
+def orAgain [Disk m] (settled : Bool) (last : Gathered) (again : m Gathered) : m Gathered := if settled then pure last else again
+
+/-- Gather in GNU ld's way, and then find data of DLLs and make slots as `Resolved.run` does. -/
+def gatherGnu [Disk m] (j : Job) : m Gathered := do
+  let rules := fun (lenient : List String) => (⟨start,directed,fun path b whole => do
+    return strengthen j.roots lenient (← openInput j path b whole),false⟩ : Rules m)
+  let added := fun (t : Machine) => linker j.style t :: j.delayed.toList.map (delayStart t)
+  let first ← gatherBfd (rules []) added j
+  let lenient := first.resolved.table.undefined.filter j.roots.contains
+  let first ← orAgain lenient.isEmpty first (gatherBfd (rules lenient) added j)
+  let known := fun n => (first.resolved.table.find? n).any (·.chosen.isSome)
+  let more := (exported first.job).filter (!known ·)
+  let last ← orAgain more.isEmpty first (gatherBfd (rules lenient) added {j with roots := j.roots ++ more.toArray})
+  let r ← Disk.lift (({resolved := last.resolved, automatic := j.automatic, target := last.job.target} : Choosing).settle 1024 #[])
+  let (k,r) ← Disk.lift (share last.job r)
+  return ⟨k,last.entry,r⟩
+
 def gather [Disk m] (j : Job) : m Gathered := do
   let j ← j.definitions.foldlM (init := j) fun j path => do
     Disk.lift (define j (← Disk.lift (label path (Definition.parse (← Disk.text path)))))
   let j ← Disk.lift (finish j)
-  gatherWith ⟨start,directed,openInput j⟩ (linker j.style) j
+  if j.bfd then gatherGnu j else gatherWith ⟨start,directed,openInput j,false⟩ (linker j.style) j
 
 end PeLink.Link

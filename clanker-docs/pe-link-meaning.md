@@ -2,7 +2,7 @@
 
 `PeLinkMeaning*` under `verification/` states what a finished `.exe` or `.dll` has to
 keep of the files it was linked from. A proved checker decides it for x64, i386 and ARM64
-files from any linker, given the linker's command. The [image checker](link-pe-image.md) sees
+files from any linker, given the linker's command. [The claim about whole links](pe-link-claim.md) builds on it. The [image checker](link-pe-image.md) sees
 only the finished file, so it cannot tell that a call goes to the wrong function. This one can.
 
 ## Run it
@@ -17,7 +17,7 @@ lld-link /entry:start /out:out.exe main.obj kernel32.lib
 ```
 
 The name decides how the arguments are read and which library members are loaded: `lld-link`, `ld.lld`,
-or GNU's `ld`. The command prints how many sections and imports it followed. An option or input that it does
+or GNU's `ld`. The command prints how many sections and imports it followed, or `outside` with the reason if [the claim](pe-link-claim.md#which-links) is not about the link. An option or input that it does
 not know is an error that says so.
 
 Three tests run in `scripts/check-lean-formats.py --format pe`:
@@ -54,7 +54,7 @@ says that one choice of addresses (`Image`) explains the whole file:
 - MinGW's list of pseudo relocations corrects each field that needs it, once.
 - The exception handlers of i386 objects are allowed to run.
 - Resources are the same as a tree of types, names and languages, with the same contents.
-- Machine, base, subsystem, stack, heap and protections are the ones that the command asks for.
+- Machine, base, subsystem with its version, stack, heap, protections and whether the program can use addresses above 2 GiB are the ones that the command asks for.
 
 [`check`](../verification/PeLinkMeaningCheck.lean) returns a proof of `Preserves` with each file that it accepts.
 `PeLinkMeaningFind` finds the addresses by following the file from its entry point, exports and directories. It is not trusted.
@@ -70,15 +70,15 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
 - The import address table in the file. Windows fills it from the other table before the program starts.
   Letters in the names of DLLs may change case.
 - Import hints, if the import library has none.
-- The stack size may be LLD's default, GNU ld may choose the base of a DLL, and flags without an effect are ignored.
+- The stack size may be LLD's default, GNU ld may choose the base of a DLL, and flags without an effect are ignored. A program for x64 that cannot
+  use addresses above 2 GiB may have the base 0x400000, as Bald gives it. Unless the command names a version of Windows, it can be an older one than LLD's.
 - More alignment of thread-local storage than needed.
 
 ## Behavior worth knowing
 
 - GNU ld goes through libraries in the order of the command, and through a group until nothing more is needed. LLD
   asks libraries as each name comes up. They choose different members of `libstdc++.a`, so the checker has
-  both ways. Bald does as the linker does whose name it is called by. If GNU ld's way leaves a name
-  undefined, Bald looks in all libraries once more.
+  both ways. Bald does as the linker does whose name it is called by.
 - GNU ld searches libraries until it has a strong definition of a name that something needs, going past objects and members
   that define it weakly. It sees only what the index lists, and Windows libraries list each name once. LLD takes the first.
 - A section with a name of its own, such as `.fuzz` or `.CRT$XCU`, is a table: its parts are in order and next to each
@@ -88,6 +88,8 @@ Neither reads symbol tables or debug information, so stripped files are no diffe
   directive can ask for more.
 - The name `link` stands for Microsoft's linker, whose defaults Bald has under its own name. Its `/incremental` keeps
   unused sections, and `/opt:ref` folds equal ones unless `/opt:noicf` is given. LLD ignores both rules.
+- If several files have a weak definition of a name, GNU ld takes the first. LLD's MinGW driver does too, but replaces a null one by one that defines something.
+  `lld-link` and Microsoft's linker refuse them unless they mean the same symbol.
 - `-u name` makes GNU ld load a library member even if objects have only weak references to the name. LLD
   leaves those zero.
 - Debian strips `libstdc++.a`, so its COMDAT `.pdata$` sections have no symbol. LLD then drops them, and a program loses 417

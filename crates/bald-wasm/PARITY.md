@@ -387,7 +387,10 @@ as well as numeric diagnostics and information requests.
   output has more than one `.rodata` segment it sets `__rodata_start` to the
   second one's address and leaves the first outside the bounds. Bald bounds
   every `.rodata` segment and gives 0 (reachable with
-  `-z stack-size=0 --global-base=0 --no-merge-data-segments`).
+  `--pie --no-merge-data-segments`, where addresses count from `__memory_base`).
+- **Data at the null address.** With `-z stack-size=0` and no `--global-base`, wasm-ld 23
+  (LLD 23.1.5) starts data, thread-locals and the heap at address 0, so a pointer to the first variable
+  is null. Bald starts them at 16. A module without any of these keeps a memory of no pages.
 - **Merged strings in PIC output without merged segments.** With `-shared` or
   `--pie` and `--no-merge-data-segments`, wasm-ld 23 counts the offset of a string in
   a merged string segment twice in code that takes its address, so it reads a

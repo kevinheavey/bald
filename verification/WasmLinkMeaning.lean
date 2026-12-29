@@ -187,11 +187,16 @@ def Link.declared (l : Link) (f i : Nat) : Option FuncType := do
     | _ => none
   | _, _ => none
 
+/-- The type of an undefined function called `name`, for symbol `i` of file `f`. A file that calls it knows. -/
+def Link.missingType (l : Link) (f i : Nat) (name : String) : Option FuncType :=
+  let r := l.callers.getD name (f, i)
+  l.declared r.1 r.2
+
 /-- The meaning of symbol `s`, number `i` of file `f`, which no input defines as `name`. -/
 def Link.undefined (l : Link) (f i : Nat) (s : Symbol) (name : String) : Result Referent :=
   let load : Result Referent := do
     if s.kind = .func then
-      return .thing (.outside "env" name (.func (← must (l.declared f i) s!"unsupported type of {s.name}"))) 0
+      return .thing (.outside "env" name (.func (← must (l.missingType f i name) s!"unsupported type of {s.name}"))) 0
     return .thing (l.options.loaderAddress s.kind name) 0
   if l.makes s.kind name ∧ name ≠ "__wasm_init_memory" then do
     -- This is not an address in the module's own memory.
@@ -214,7 +219,7 @@ def Link.undefined (l : Link) (f i : Nat) (s : Symbol) (name : String) : Result 
     | some imp =>
       require (Symbol.explicit s || l.options.allowUndefined || l.options.dynamic || l.options.stubs.contains name)
         s!"undefined symbol {s.name} in {o.path}"
-      let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
+      let shape ← must (if s.kind = .func then (l.missingType r.1 r.2 name).map .func else shape? o.module imp.item) s!"unsupported type of {s.name}"
       -- `--wrap` changes the name that a file did not spell out.
       .ok (.thing (.outside imp.module (if Symbol.explicit s then imp.name else name) shape) 0)
     | none => match s.definition with
@@ -564,30 +569,39 @@ def Link.Contents (l : Link) (out : Module) (im : Image) (code : Bool) (f here :
 
 /-! ## Constructors and exports -/
 
+/-- Whether a file's list of constructors has this one. A local function goes with its discarded group: the file
+that keeps the group lists its own copy. Any other symbol is a name, and runs what the link chose for it. -/
+def Link.lists (l : Link) (r : Row) : Bool := l.defines r || (l.symbol? r).any (!Symbol.isLocal ·)
+
 /-- Constructors in the order that they run: by priority, then file by file.
 Each is a file and a symbol. -/
 def Link.constructors (l : Link) : List Row :=
   let all := l.listed.flatMap fun f =>
     ((l.files[f]?.map (·.inits)).getD []).filterMap fun (priority, s) =>
-      -- A constructor in a discarded group runs from the file that keeps it.
-      if l.defines (f, s) then some (priority, f, s) else none
+      if l.lists (f, s) then some (priority, f, s) else none
   (all.mergeSort fun a b => a.1 ≤ b.1).map (·.2)
 
 /-- The constructors that run, given the live files. -/
 def Link.running (l : Link) (live : List Nat) : List Row :=
   l.constructors.filter fun r => live.contains r.1
 
-/-- Call one constructor, dropping any results. -/
-def Link.construct (l : Link) (im : Image) (r : Row) : Option (List Op) :=
+/-- Call one constructor, dropping any results. `stub` numbers the functions that trap
+in place of missing weak constructors. -/
+def Link.construct (l : Link) (im : Image) (stub : Row → Option Nat) (r : Row) : Option (List Op) :=
   match l.callee r.1 r.2 with
   | .ok (.thing t _) => do
     let type ← l.typeOf t
     if type.params = [] then return .call (← im.at t) :: type.results.map fun _ => .drop else none
+  | .ok (.trap type) => if type.params = [] then return .call (← stub r) :: type.results.map fun _ => .drop else none
   | _ => none
 
 /-- Call the constructors of live files. -/
-def Link.construction (l : Link) (im : Image) : Option (List Op) :=
-  ((l.running im.live).mapM (l.construct im)).map (·.flatten)
+def Link.construction (l : Link) (im : Image) (stub : Row → Option Nat) : Option (List Op) :=
+  ((l.running im.live).mapM (l.construct im stub)).map (·.flatten)
+
+/-- `stub` numbers functions that only trap. -/
+def Link.Stubs (l : Link) (out : Module) (im : Image) (stub : Row → Option Nat) : Prop :=
+  ∀ r ∈ l.running im.live, ∀ t n, l.callee r.1 r.2 = .ok (.trap t) → stub r = some n → n < 2^32 ∧ Traps out n t
 
 /-- The destructors to run after a command, if libc has any. -/
 def Link.destructors (l : Link) : Option Thing :=
@@ -781,8 +795,8 @@ def Leads (out : Module) (n m : Nat) : Prop :=
 /-- A symbol of the linker's own holds what programs rely on. -/
 def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) : Prop :=
   match name with
-  | "__wasm_call_ctors" => ∃ body code, functionAt out n = some (⟨[], []⟩, body) ∧
-      ops? body = some code ∧ l.construction im = some code
+  | "__wasm_call_ctors" => ∃ body code stub, functionAt out n = some (⟨[], []⟩, body) ∧
+      ops? body = some code ∧ l.Stubs out im stub ∧ l.construction im stub = some code
   | "__stack_pointer" => ∃ top, im.stackTop = some top ∧ StartsAt out n top true ∧
       top%16 = 0 ∧ l.options.stackSize ≤ top ∧ top ≤ memorySize out
   | "__memory_base" => StartsAt out n 0 false
@@ -859,8 +873,7 @@ def Link.Placed (l : Link) (out : Module) (im : Image) (n : Nat) : Thing → Pro
         ((List.range size).map fun i => byteAt out (n+i))
   | .global f i => ∃ o g h, l.files[f]? = some o ∧
       defined? o.module isGlobal o.module.globals i = some g ∧
-      defined? out isGlobal out.globals n = some h ∧ h.type = g.type ∧
-      (constant? g.init).isSome = true ∧ constant? h.init = constant? g.init
+      defined? out isGlobal out.globals n = some h ∧ h.type = g.type ∧ SameStart g.init h.init
   | .table f i => ∃ o t, l.files[f]? = some o ∧
       defined? o.module isTable o.module.tables i = some t ∧
       defined? out isTable out.tables n = some t

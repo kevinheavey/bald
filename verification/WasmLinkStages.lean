@@ -1,4 +1,5 @@
 import WasmLinkClaimProofs
+import WasmLinkValidMade
 
 /-! The claim about whole WebAssembly links, cut into what each stage of a linker owes. See clanker-docs/wasm-link-claim.md.
 
@@ -104,9 +105,83 @@ def Customs (s : Settings) (l : Link) (im : Image) (m : Module) (p : Positions) 
 def Encoded (s : Settings) (l : Link) (m : Module) (p : Positions) (b : ByteArray) : Prop :=
   Tables.decode b = .ok m ∧ Located b m (l.joins s.strip) p
 
-/-- **Validity.** Of files that are valid themselves, the linker makes one that is. -/
-def Sane (l : Link) (m : Module) (b : ByteArray) : Prop :=
-  l.Healthy → ∃ c, counted b = .ok c ∧ Valid m c
+/-- What is left of the typing rules once the other stages hold: those for the tables of the module, for its constant expressions, and
+for functions that no stage explains. The bodies of all others are valid by `explained_valid`. The rules are those of `Valid`. -/
+structure Tidy (l : Link) (im : Image) (m : Module) (counted : Bool) : Prop where
+  functions : ∀ k f, defined? m isFunc m.functions k = some f → Explained l im m k ∨ f.Valid (m.context counted)
+  names : ∀ n ∈ m.names, utf8 (letters n)
+  types : ∀ p ∈ m.types.toList.zipIdx, p.1.within (p.2+1)
+  imports : ∀ i ∈ m.imports.toList, i.item.valid (m.context counted)
+  tables : ∀ t ∈ m.tables.toList, t.valid (m.context counted) && t.element.hasDefault
+  memories : ∀ l ∈ m.memories.toList, l.memoryValid
+  tags : ∀ t ∈ m.tags.toList, tagValid (m.context counted) t
+  globals : ∀ p ∈ m.globals.toList.zipIdx ((m.context counted).globals.size-m.globals.size), p.1.Valid (m.context counted) p.2
+  exports : ∀ e ∈ m.exports.toList, e.valid (m.context counted)
+  exportNames : (m.exports.toList.map (·.name)).Nodup
+  start : ∀ f ∈ m.start, (m.context counted).funcType f = some {params := [], results := []}
+  elements : ∀ e ∈ m.elements.toList, e.Valid (m.context counted)
+  data : ∀ d ∈ m.data.toList, d.Valid (m.context counted)
+
+theorem Tidy.of_valid {l : Link} {im m c} (h : Valid m c) : Tidy l im m c where
+  functions := fun k f hf => .inr (h.functions f (by
+    unfold defined? at hf
+    dsimp only at hf
+    split at hf
+    · cases hf
+    · exact Array.mem_toList_iff.mpr (Array.mem_of_getElem? hf)))
+  names := h.names
+  types := h.types
+  imports := h.imports
+  tables := h.tables
+  memories := h.memories
+  tags := h.tags
+  globals := h.globals
+  exports := h.exports
+  exportNames := h.exportNames
+  start := h.start
+  elements := h.elements
+  data := h.data
+
+/-- **Validity.** Of files that are valid themselves, the linker makes a module that is `Tidy`. With the other stages, that makes it valid
+(`tidy_valid`). -/
+def Sane (l : Link) (im : Image) (m : Module) (b : ByteArray) : Prop :=
+  l.Healthy → ∃ c, counted b = .ok c ∧ Tidy l im m c
+
+theorem related_function {o : ObjectFile} (h : o.Related) {i g fixups} (hg : defined? o.module isFunc o.module.functions i = some g)
+    (hf : defined? o.module isFunc o.code i = some fixups) : related o g.body fixups.toList = true := by
+  unfold defined? at hg hf
+  dsimp only at hg hf
+  split at hg
+  · cases hg
+  · rename_i large
+    rw [ite_eq_right large] at hf
+    refine h (g, fixups) (List.mem_of_getElem? (i := i-(importsOf o.module isFunc).size) ?_)
+    rw [List.getElem?_zip_eq_some]
+    exact ⟨by simpa using hg, by simpa using hf⟩
+
+/-- **A tidy module that meets the other stages is valid.** -/
+theorem tidy_valid {l : Link} {im m c} (healthy : l.Healthy) (st : Stands.Whole l im m) (h : Tidy l im m c) : Valid m c where
+  functions := fun f mem => by
+    obtain ⟨k, hk⟩ := Array.getElem?_of_mem (Array.mem_toList_iff.mp mem)
+    have hf : defined? m isFunc m.functions ((importsOf m isFunc).size+k) = some f := by
+      unfold defined?
+      dsimp only
+      rw [ite_eq_right (by omega), Nat.add_sub_cancel_left, hk]
+    rcases h.functions _ _ hf with e | v
+    · exact explained_valid st (fun o m => ⟨(healthy o m).1, fun _ _ _ => related_function (healthy o m).2⟩) hf e
+    · exact v
+  names := h.names
+  types := h.types
+  imports := h.imports
+  tables := h.tables
+  memories := h.memories
+  tags := h.tags
+  globals := h.globals
+  exports := h.exports
+  exportNames := h.exportNames
+  start := h.start
+  elements := h.elements
+  data := h.data
 
 /-- All that the last step owes, given the numbers. -/
 structure Written (s : Settings) (l : Link) (im : Image) (m : Module) (p : Positions) (b : ByteArray) : Prop where
@@ -118,7 +193,7 @@ structure Written (s : Settings) (l : Link) (im : Image) (m : Module) (p : Posit
   limited : Limited s l im m
   customs : Customs s l im m p
   bytes : Encoded s l m p b
-  sane : Sane l m b
+  sane : Sane l im m b
 
 theorem Link.Made.marks {l : Link} {m im n name} (h : l.Made m im n name) : l.Marks im n name := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rintro rfl
@@ -183,9 +258,18 @@ theorem right_iff {s : Settings} {l : Link} {b : ByteArray} :
         sane := fun healthy => by
           obtain ⟨m', hm, c, hc, hv⟩ := valid healthy
           cases decoded.symm.trans hm
-          exact ⟨c, hc, hv⟩ }
+          exact ⟨c, hc, .of_valid hv⟩ }
   · rintro ⟨chosen, k, im, m, p, keeps, numbers, w⟩
-    refine ⟨fun healthy => ⟨m, w.bytes.1, w.sane healthy⟩, m, im, p, w.bytes.1, ?_, ?_, w.bytes.2, w.customs⟩
+    have st : Stands.Whole l im m := {
+      placed := fun t n hn kind => by
+        cases t with
+        | func => exact w.code _ _ _ hn
+        | made => exact w.starting.placed _ _ hn trivial
+        | data | slot | command => cases kind
+        | _ => exact w.spaces.placed _ _ hn trivial
+      width := w.limited.width
+      commands := fun t n hn => w.starting.placed _ _ hn trivial }
+    refine ⟨fun healthy => ⟨m, w.bytes.1, (w.sane healthy).imp fun _ h => ⟨h.1, tidy_valid healthy st h.2⟩⟩, m, im, p, w.bytes.1, ?_, ?_, w.bytes.2, w.customs⟩
     · exact {
         chosen
         placed := fun t n hn => by
@@ -237,8 +321,8 @@ def Pipeline.link {σ κ ι : Type} (p : Pipeline σ κ ι) : Linker := fun file
 /-- What those records stand for in the words of the claim. -/
 structure Meanings (σ κ ι : Type) where
   selected : σ → Settings → Link → Prop
-  kept : σ → κ → Kept → Prop
-  placed : σ → κ → ι → Image → Prop
+  kept : σ → κ → Link → Kept → Prop
+  placed : σ → κ → ι → Link → Image → Prop
 
 /-- What the owner of each stage has to prove, on the links that meet `on`. Each may use what the earlier stages have
 established, and none needs to know how another is proved. -/
@@ -247,10 +331,10 @@ structure Pipeline.Correct {σ κ ι : Type} (p : Pipeline σ κ ι) (on : Files
   selects : ∀ files args j x, on files args → Asks files args j → p.select files args = some x →
     ∃ l, j.Selects l ∧ Chosen l ∧ means.selected x j.settings l
   refuses : ∀ files args j, on files args → Asks files args j → j.Clashes → p.select files args = none
-  marks : ∀ x s l y, means.selected x s l → p.mark x = some y → ∃ k, means.kept x y k ∧ Keeps l k
-  places : ∀ x s l y k z, means.selected x s l → means.kept x y k → Keeps l k → p.place x y = some z →
-    ∃ im, means.placed x y z im ∧ Numbers l k im
-  writes : ∀ x s l y k z im b, means.selected x s l → means.kept x y k → Keeps l k → means.placed x y z im → Numbers l k im →
+  marks : ∀ x s l y, means.selected x s l → p.mark x = some y → ∃ k, means.kept x y l k ∧ Keeps l k
+  places : ∀ x s l y k z, means.selected x s l → means.kept x y l k → Keeps l k → p.place x y = some z →
+    ∃ im, means.placed x y z l im ∧ Numbers l k im
+  writes : ∀ x s l y k z im b, means.selected x s l → means.kept x y l k → Keeps l k → means.placed x y z l im → Numbers l k im →
     p.write x y z = some b → ∃ m q, Written s l im m q b
   /-- Each step succeeds if the Lean linker links the command. -/
   selecting : ∀ files args j, on files args → Asks files args j → (reference files args).isSome →
@@ -296,8 +380,8 @@ def own : Pipeline (Job × Link × ByteArray) Unit Unit where
 
 def ownMeanings : Meanings (Job × Link × ByteArray) Unit Unit where
   selected x s l := x.1.settings = s ∧ x.2.1 = l ∧ Right s l x.2.2
-  kept x _ k := ∃ im m p, Keeps x.2.1 k ∧ Numbers x.2.1 k im ∧ Written x.1.settings x.2.1 im m p x.2.2
-  placed x _ _ im := ∃ m p, Written x.1.settings x.2.1 im m p x.2.2
+  kept x _ _ k := ∃ im m p, Keeps x.2.1 k ∧ Numbers x.2.1 k im ∧ Written x.1.settings x.2.1 im m p x.2.2
+  placed x _ _ _ im := ∃ m p, Written x.1.settings x.2.1 im m p x.2.2
 
 private theorem own_select {files args} : (own.select files args).isSome = (reference files args).isSome ∧
     ∀ x, own.select files args = some x → (Job.read args : Snapshot Job).run files = .ok x.1 ∧

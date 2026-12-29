@@ -1066,6 +1066,21 @@ fn a_later_definition_does_not_cancel_a_queued_member() {
     let data = pe_section_bytes(&image, b".data");
     assert!(!contains_bytes(&data, &0x5a5a_5a5au32.to_le_bytes()), "the member was loaded");
     assert!(contains_bytes(&data, &7u32.to_le_bytes()));
+
+    // Two absolute symbols with one value agree, so the member stays.
+    let absolute = |name: &str, more: &str| t.cc(name, &format!("__asm__(\".globl s_ma\\n.set s_ma, 5\\n\");\n{more}"));
+    let member = absolute("late_na.c", "int ma_marker = 0x5a5a5a5a;\n");
+    let library = t.llvm_lib("late_n.lib", &[&member]);
+    let later = absolute("late_nz.c", "");
+    let start = t.cc("late_nmain.c", "extern char s_ma[]; char *p = s_ma; int entry(void) { return p != 0; }\n");
+    for (command, image) in [(bald(), &image), (lld_link("entry", &reference), &reference)] {
+        let mut command = command;
+        let output =
+            command.arg("/opt:noref").path_arg("/out", image).args([&start, &library, &later]).output().unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+        let data = pe_section_bytes(image, b".data");
+        assert!(contains_bytes(&data, &0x5a5a_5a5au32.to_le_bytes()), "{}", image.display());
+    }
 }
 
 /// An import library that exports `DllMain` never provides it: lld-link

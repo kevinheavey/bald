@@ -118,6 +118,9 @@ structure Link where
   supplied : Std.HashMap String Supplied := {}
   /-- The file names of those libraries. -/
   needed : List String := []
+  /-- For each name that some file leaves undefined and calls, the first such symbol. Its type counts for all of them. A file that only
+  takes a function's address need not know its type. -/
+  callers : Std.HashMap String Row := {}
   deriving Inhabited
 
 /-- A complaint about the first file whose memory has another width than the options say. -/
@@ -316,6 +319,9 @@ def step (s : Loading) : Task → Result (Loading × List Nat)
 
 def walk : Walk Loading Task := ⟨step, true⟩
 
+/-- Whether a file has a symbol of this name. -/
+def mentions (s : Loading) (name : String) : Bool := s.files.any fun o => o.symbols.any fun x => x.name == name && !Symbol.isLocal x
+
 end Loading
 
 /-- Put archive members into the pool. Gives the work of reading the input. -/
@@ -349,6 +355,17 @@ def loadStubs (stubs : Std.HashMap String (List String)) : Nat → Std.HashSet S
     let (more, s) ← loadStubs stubs fuel (done.insertMany used) s pool
     return (exports ++ more, s)
 
+/-- `Link.callers` of these files. -/
+def callersOf (options : Options) (files : Array ObjectFile) : Std.HashMap String Row :=
+  (List.range files.size).foldl (init := {}) fun known f => match files[f]? with
+    | none => known
+    | some o => o.code.foldl (init := known) fun known fixups => fixups.foldl (init := known) fun known fx =>
+      match fx.target, (field? fx.kind).any (·.2 = .func) with
+      | .symbol i, true => match o.symbols[i]? with
+        | some s => if s.definition = .undefined ∧ !Symbol.isLocal s then known.insertIfNew (options.means s.name) (f, i) else known
+        | none => known
+      | _, _ => known
+
 /-- Select files and definitions. After the inputs, the names in `asked` can load archive members, in this order.
 They are those of `--export` and `--export-if-defined`. -/
 def resolveIn (asked : List String) (options : Options) (inputs : List Input) : Result Link := do
@@ -356,9 +373,11 @@ def resolveIn (asked : List String) (options : Options) (inputs : List Input) : 
     let (pool, new) ← shelve pool x
     return (pool, new :: work)
   let names := options.undefined ++ asked ++ options.entry.toList
-  -- libc's destructors are looked up by name for command exports.
-  let (s, pool) ← Loading.walk.run {multiple := options.multiple} pool (work.reverse.flatten ++ names.map .need ++ options.wraps.map .wrap ++
-    [.need "__wasm_call_dtors"])
+  let (s, pool) ← Loading.walk.run {multiple := options.multiple} pool (work.reverse.flatten ++ names.map .need)
+  -- libc's destructors are looked up by name for commands that don't call its constructors themselves.
+  let (s, pool) ← Loading.walk.run s pool
+    ((if options.output = .library ∨ names.contains "__wasm_call_ctors" ∨ s.mentions "__wasm_call_ctors" then [] else [.need "__wasm_call_dtors"]) ++
+      options.wraps.map .wrap)
   let (stubbed, s) ← loadStubs options.stubs (options.stubs.size + 1) {} s pool
   let chosen := s.names.fold (fun c name k => match k.row with
     | some r => c.insert name r
@@ -372,7 +391,7 @@ def resolveIn (asked : List String) (options : Options) (inputs : List Input) : 
   let options := {options with exports := options.exports ++ stubbed.filter (!options.exports.contains ·)}
   return {
     options, files := s.files, listed := s.listed.toList, direct := s.direct, groups := s.groups, chosen, wanted := s.wanted
-    supplied, needed }
+    supplied, needed, callers := callersOf options s.files }
 
 def Options.asked (o : Options) : List String := o.exports ++ o.exportsIfDefined
 

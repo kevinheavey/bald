@@ -388,11 +388,14 @@ pub fn emit(
                 customs.len() - 1
             });
             let (payload, rels) = &mut customs[slot];
-            custom_bases.insert((oi, custom.section), (slot, payload.size()));
+            let mut size = u32::try_from(payload.size())?;
+            let start = bald_wasm_customs::parts::place(&custom.name, &mut size, bytes.len())
+                .context("custom section overflow")?;
+            custom_bases.insert((oi, custom.section), (slot, start as usize));
             for r in &mut relocs {
-                r.offset += payload.size();
+                r.offset += start as usize;
             }
-            payload.push(bytes.into());
+            bald_wasm_customs::parts::join(payload, start, bytes);
             rels.extend(relocs);
         }
     }
@@ -426,8 +429,11 @@ pub fn emit(
     let mut ctors = vec![];
     for &(oi, object) in live {
         for &(priority, si) in &object.constructors {
-            if !object.discarded(&object.symbols[si]) {
-                ctors.push((priority, symbol_ids[&resolve((oi, si))]));
+            // A global constructor in a discarded COMDAT is the kept copy, also
+            // if only the discarded one is listed. A local one has no other copy.
+            let r = resolve((oi, si));
+            if !objects[r.0].discarded(&objects[r.0].symbols[r.1]) {
+                ctors.push((priority, symbol_ids[&r]));
             }
         }
     }

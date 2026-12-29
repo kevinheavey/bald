@@ -103,12 +103,17 @@ private theorem directories_end (e : Encoded) : ∀ f ∈ directories e, f.1 + f
 /-- The header holds these fields, `at_` bytes into the file. -/
 def Holds (file : Slice Std.U8) (at_ : Nat) (fields : List Field) : Prop := ∀ f ∈ fields, num file.val (at_ + f.1) f.2.1 = f.2.2
 
+/-- Each row of the section table gives the memory of a section of the plan the access that the plan does. -/
+def Rows (file : Slice Std.U8) (at_ : Nat) (outsecs : Slice bald_pe_write_plan.OutSec) (count : Nat) : Prop :=
+  ∀ k < count, ∃ os ∈ outsecs.val, HeaderRest.SameAccess (num file.val (at_ + 40*k + 36) 4) os.chars.val
+
 private theorem encoded_run (file : Slice Std.U8) (inputs : HeaderInputs) (e : Encoded) (program : Program inputs.dos_stub) (plan : Encodes inputs e file.val.length) :
     ∃ a r, write_encoded file inputs e = ok (a,r) ∧ (a = .Ok () → r.val.length = file.val.length ∧
       num r.val 0x3c 4 = offset inputs.dos_stub inputs.options.gnu_ld ∧
       Holds r (offset inputs.dos_stub inputs.options.gnu_ld) (coff inputs.options (narrow_image inputs.options.image) inputs.section_order.val.length) ∧
       (∃ data, Holds r (offset inputs.dos_stub inputs.options.gnu_ld + 24) (optional_header inputs e data)) ∧
-      Holds r (offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs) (directories e)) := by
+      Holds r (offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs) (directories e) ∧
+      Rows r (offset inputs.dos_stub inputs.options.gnu_ld + 24 + tail inputs + 136) inputs.output_sections inputs.section_order.val.length) := by
   have top : file.val.length ≤ Std.Usize.max := file.property
   obtain ⟨past,_,before⟩ := offset_past inputs.options.gnu_ld program
   obtain ⟨count,known⟩ := plan.sections
@@ -165,12 +170,12 @@ private theorem encoded_run (file : Slice Std.U8) (inputs : HeaderInputs) (e : E
   have l8 := s8.length
   obtain ⟨sh,ash,ws,shv⟩ := Straight.plusSize dd 128#usize (by simp only [UScalar.ofNatCore_val_eq]; omega)
   simp only [UScalar.ofNatCore_val_eq] at shv
-  obtain ⟨f9,r9,l9,keep⟩ := sections_run inputs.output_sections (alloc.vec.Vec.deref e.content.sections) (by rw [deref]; exact known) f8 sh (by rw [deref]; omega)
+  obtain ⟨f9,r9,l9,keep,rows⟩ := sections_run inputs.output_sections (alloc.vec.Vec.deref e.content.sections) (by rw [deref]; exact known) f8 sh (by rw [deref]; omega)
   -- Later parts write nothing before the optional header.
   have late : ∀ i, i < opt.val → f9.val[i]? = f3.val[i]? := fun i lt => by
     rw [keep i (by omega),s8.rest i (fun _ _ => .inl (by omega)),s7.rest i (fun _ _ => .inl (by omega)),s6.rest i (fun _ _ => .inl (by omega)),
       s5.rest i (fun _ _ => .inl (by omega)),s4.rest i (fun _ _ => .inl (by omega))]
-  refine ⟨.Ok (),f9,?_,fun _ => ⟨by omega,?_,?_,⟨d.val,?_⟩,?_⟩⟩
+  refine ⟨.Ok (),f9,?_,fun _ => ⟨by omega,?_,?_,⟨d.val,?_⟩,?_,?_⟩⟩
   · simp only [write_encoded,lift,bind_ok,bind_tc_ok,uncurry,flag_,pickd,p,ao,wo,r1,r2,r3,r4,rd,r5,r6,r7,ad,wd,r8,ash,ws,r9,core.result.Result.Insts.CoreOpsTry.branch]
   · rw [num_same (l := f2.val) fun i lo hi => by rw [late i (by omega),s3.rest i (fun _ _ => .inl (by omega))]]
     have := s2.has _ (List.mem_singleton_self _)
@@ -196,6 +201,10 @@ private theorem encoded_run (file : Slice Std.U8) (inputs : HeaderInputs) (e : E
     have ends := directories_end e f m
     rw [show pe + 24 + tail inputs = opt.val + tail inputs by omega,← s8.has f m]
     exact num_same fun i lo hi => keep i (by omega)
+  · intro k lt
+    rw [← count,← deref] at lt
+    obtain ⟨os,at_,same⟩ := rows k _ (List.getElem?_eq_getElem lt)
+    exact ⟨os,List.mem_of_getElem? at_,by rwa [show pe + 24 + tail inputs + 136 + 40*k + 36 = sh.val + 40*k + 36 by omega]⟩
 
 /-- What a loader reads after the writer succeeds, for any image. The DOS program may be the user's. -/
 theorem headers_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (program : Program inputs.dos_stub)
@@ -203,7 +212,8 @@ theorem headers_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (progr
     let pe := offset inputs.dos_stub inputs.options.gnu_ld
     file'.val.length = file.val.length ∧ num file'.val 0x3c 4 = pe ∧
       Holds file' pe (coff inputs.options (narrow_image inputs.options.image) inputs.section_order.val.length) ∧
-      ∃ e data, Encodes inputs e file.val.length ∧ Holds file' (pe + 24) (optional_header inputs e data) ∧ Holds file' (pe + 24 + tail inputs) (directories e) := by
+      ∃ e data, Encodes inputs e file.val.length ∧ Holds file' (pe + 24) (optional_header inputs e data) ∧ Holds file' (pe + 24 + tail inputs) (directories e) ∧
+        Rows file' (pe + 24 + tail inputs + 136) inputs.output_sections inputs.section_order.val.length := by
   unfold write_headers_inner at run
   obtain ⟨r,enc,run⟩ := got run
   cases r with
@@ -215,8 +225,8 @@ theorem headers_exact (file file' : Slice Std.U8) (inputs : HeaderInputs) (progr
     rw [go] at run
     simp at run
     obtain ⟨rfl,rfl⟩ := run
-    obtain ⟨len,place,c,⟨d,o⟩,t⟩ := are rfl
-    exact ⟨len,place,c,e,d,plan,o,t⟩
+    obtain ⟨len,place,c,⟨d,o⟩,t,rows⟩ := are rfl
+    exact ⟨len,place,c,e,d,plan,o,t,rows⟩
 
 #print axioms headers_exact
 

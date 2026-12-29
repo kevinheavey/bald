@@ -32,7 +32,7 @@ translate() {
     local crate=$1 module=${1^}
     local -a roots=() options=()
     if [[ $crate == wire ]]; then
-        roots=(--start-from crate::wrapper_body --start-from crate::memory_type)
+        roots=(--start-from crate::memory_type)
         options=(-all-computable)
     fi
     "$fork/charon/bin/charon" rustc --preset=aeneas "${roots[@]}" --dest-file "$PWD/$crate.llbc" -- \
@@ -40,14 +40,9 @@ translate() {
         -A dead_code -A unused_variables "$crate.rs"
     "$fork/bin/aeneas" -backend lean -sequential -filter-trait-methods -checks \
         -abort-on-error -no-progress-bar "${options[@]}" "$crate.llbc"
-    # Charon reaches the type in Box allocation while expanding vec![0].
-    # It occurs only in its own declaration. All operations must compute
-    # and the dependencies of the proofs below must exclude this type.
     local external
     external=$(grep -E '^(axiom|opaque) ' "$module.lean" || :)
-    if [[ $crate == wire && $external == 'axiom core.mem.maybe_uninit.MaybeUninit (T : Type _) : Type' ]]; then
-        [[ $(grep -c 'MaybeUninit' "$module.lean") == 4 ]]
-    elif [[ -n $external ]]; then
+    if [[ -n $external ]]; then
         echo "$external" >&2
         echo "Unexpected external declaration in $module" >&2
         exit 1
@@ -121,12 +116,6 @@ check_fault() (
         UlebFinal)
             proofs WireDigits WireBits WireWrite
             proof=WireEnd; target=write ;;
-        CommandLocal)
-            proofs WasmIndex WireDigits WireBits WireWrite WireEnd
-            proof=WireLocals; target=forward ;;
-        CommandTarget|CommandDispatch)
-            proofs WasmIndex WireDigits WireBits WireWrite WireEnd WireLocals
-            proof=WireWrapper; target=shape ;;
         MemoryFlags|MemoryMaximum|MemoryExponent)
             proofs WireDigits WireBits WireWrite WireEnd
             proof=WireFlags; target=order ;;
@@ -164,9 +153,9 @@ check_mode() (
         WasmMask WasmArithmetic WasmPlace WasmHeap WasmReserve WasmPublish WasmStep WasmCandidates \
         WasmSearch WasmScale WasmSpan WasmFraming WasmRoom \
         WasmCommon WasmCell WasmWriteback WasmSequence WasmLayout WasmWide \
-        WasmIndex WireDigits WireBits WireWrite WireEnd WireRound WireLocals WireWrapper WireFlags WireMemory
+        WasmIndex WireDigits WireBits WireWrite WireEnd WireRound WireFlags WireMemory
     for theorem in width length_eq position marked bare pair pending write index decodeDigits consume \
-        roundTrip instruction extent forward bracket shape wrapper order single maximum exponent memoryType memoryBound
+        roundTrip order single maximum exponent memoryType memoryBound
     do
         grep -F "'Wasm.Wire.$theorem' depends on axioms: " audit.log |
             grep -Eq 'depends on axioms: \[propext, (Classical[.]choice, )?Quot[.]sound\]$' || {

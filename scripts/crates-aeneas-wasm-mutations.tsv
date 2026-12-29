@@ -2,7 +2,6 @@ case	crate	file	before	after	clean	mutant	module	theorem
 LebUnsigned	binary-write	src/lib.rs	if value >= 0x80 {	if value > 0x80 {	some [128, 1]	some [128]	LebPut	write_uleb128_put
 LebSigned	binary-write	src/lib.rs	while !(-8192..8192)	while !(-8193..8192)	some [255, 191, 127]	some [255, 63]	SignedLeb	write_sleb128_encodes
 ValueHeap	wasm-value-types	src/lib.rs	i64::from(ty >> 9) - 64);	i64::from(ty >> 9) - 63);	some [100, 5]	some [100, 6]	WasmValues	write_value_put
-GlobalFlag	wasm-value-types	src/lib.rs	(ty >> 8) & 1	(ty >> 8) & 3	some [100, 1, 0]	some [100, 1, 2]	WasmValues	write_global_put
 ConcreteZero	wasm-value-types	src/lib.rs	ty >> 9 >= 64)	ty >> 9 > 64)	some (some 0)	some none	WasmValues	concrete_refers
 RemapGlobal	wasm-value-types	src/lib.rs	(ty & 0x1ff)	(ty & 0xff)	some 36708	some 36452	WasmValues	remap_value_renames
 UintByte	wasm-binary	src/binary.rs	write_uleb128(out, u64::from(n));	write_uleb128(out, u64::from(n) ^ 1);	some [5]	some [4]	WasmBytes	uint_put
@@ -42,7 +41,6 @@ SectionTags	wasm-index-sections	src/lib.rs	tag(out, row);	uint(out, row);	some [
 SectionGlobal	wasm-index-sections	src/lib.rs	out.extend_from_slice(init);	out.extend_from_slice(&init[1..]);	some [127, 0, 65, 1, 11]	some [127, 0, 1, 11]	WasmSections	global_put
 SectionGlobals	wasm-index-sections	src/lib.rs	global(out, ty, init);	global(out, ty ^ 1, init);	some [1, 127, 0, 65, 1, 11]	some [1, 126, 0, 65, 1, 11]	WasmSections	globals_put
 Initializer	wasm-index-sections	src/lib.rs	copied = operand.end;	copied = operand.end + 1;	some [1, 64, 4, 192, 0, 6]	some [1, 64, 192, 0]	WasmSections	initializer_put
-GlobalValue	wasm-index-sections	src/lib.rs	out.push(0x23);	out.push(0x24);	some [35, 3, 11]	some [36, 3, 11]	WasmSections	global_value_put
 SectionExports	wasm-index-sections	src/lib.rs	out.push(kind);	out.push(kind & 1);	some [1, 1, 97, 3, 7]	some [1, 1, 97, 1, 7]	WasmSections	exports_put
 ElementsTable	wasm-index-sections	src/lib.rs	uint(out, 2);	uint(out, 6);	some [2, 1, 65, 1, 11, 0, 2, 3, 200, 1]	some [6, 1, 65, 1, 11, 0, 2, 3, 200, 1]	WasmSections	table_functions_put
 ElementsDeclared	wasm-index-sections	src/lib.rs	indices(out, count, 0..count);	indices(out, count, 1..count);	some [3, 0, 2, 0, 1]	some [3, 0, 2, 1]	WasmSections	declared_functions_put
@@ -58,6 +56,12 @@ SegmentShort	wasm-const-expr	src/lib.rs	out.extend([1, 0]);	out.extend([2, 0]);	
 SegmentLong	wasm-const-expr	src/lib.rs	out.push(5);	out.push(7);	some [5, 112, 1, 1, 11, 11]	some [7, 112, 1, 1, 11, 11]	WasmElements	element_put
 SegmentTyped	wasm-const-expr	src/lib.rs	bald_wasm_value_types::remap_value(self.ty, types)?	self.ty	some [5, 99, 199, 0, 1, 1, 11, 11]	some [5, 99, 1, 1, 1, 11, 11]	WasmElements	element_put
 RoomEnd	wasm-room	src/lib.rs	if i < 4 { 0x80 }	if i < 5 { 0x80 }	some [133, 128, 128, 128, 0]	some [133, 128, 128, 128, 128]	WasmRoomSize	padded_ok
+RoomSections	wasm-room	src/lib.rs	shift += 7;	shift += 8;	some [(1, 8, 11, 141), (10, 141, 143, 144)]	none	RoomRead	uleb_reads
+RoomStart	wasm-room	src/lib.rs	out.push(Section { id, start, payload, end });	out.push(Section { id, start, payload: start, end });	some [(1, 8, 11, 141), (10, 141, 143, 144)]	some [(1, 8, 8, 141), (10, 141, 141, 144)]	RoomRead	sections_exact
+RoomZeros	wasm-room	src/lib.rs	size.checked_add(1 + NAME.len())?	size.checked_add(NAME.len())?	some [0, 140, 128, 128, 128, 0, 9, 98, 97, 108, 100, 46, 114, 111, 111, 109, 0, 0]	some [0, 139, 128, 128, 128, 0, 9, 98, 97, 108, 100, 46, 114, 111, 111, 109, 0, 0]	RoomWrite	push_room_exact
+RoomPlain	wasm-room	src/lib.rs	let mut body = s.payload;	let mut body = s.start;	some [1, 130, 128, 128, 128, 0, 0, 7]	some [1, 132, 128, 128, 128, 0, 1, 2, 0, 7]	RoomWrite	push_plain
+RoomCounted	wasm-room	src/lib.rs	if COUNTED { 5 } else { 0 }	if COUNTED { 4 } else { 0 }	some [11, 134, 128, 128, 128, 0, 128, 128, 128, 128, 0, 7]	some [11, 133, 128, 128, 128, 0, 128, 128, 128, 128, 0, 7]	RoomWrite	push_counted
+RoomCopy	wasm-room	src/lib.rs	_ => out.extend_from_slice(&image[s.start..s.end]),	_ => out.extend_from_slice(&image[s.payload..s.end]),	some [1, 2, 0, 7]	some [0, 7]	RoomReserve	grow_exact
 FieldKind	wasm-reloc-field	src/lib.rs	13 | 23 | 26 =>	13 | 23 =>	some 4	some 5	WasmFieldKinds	encoding_ok
 FieldHeap	wasm-reloc-field	src/lib.rs	kind, 1 | 4 | 6 |	kind, 1 | 4 |	some true	some false	WasmFieldKinds	signed_ok
 FieldOperand	wasm-reloc-field	src/lib.rs	symbol <= 2	symbol <= 1	some true	some false	WasmFieldKinds	operand_ok
@@ -72,3 +76,102 @@ OffsetRange	wasm-incr-state	src/offsets.rs	ensure!(value <= u64::from(u32::MAX),
 LocationZero	wasm-compress	src/compress/locations.rs	(location.start == 0 || !location.removed.is_empty())	!location.removed.is_empty()	some (some 0)	some none	WasmLocations	insert_exact
 LocationHole	wasm-compress	src/compress/locations.rs	(start != 0).then(||	(start != 1).then(||	some none	some (some 0)	WasmLocations	insert_exact
 LocationShift	wasm-compress	src/compress/locations.rs	start.checked_add(delta)?	start.checked_sub(delta)?	some (some 7)	some (some 3)	WasmLocations	shift_exact
+ReplayLazy	wasm-load-order	src/load_order.rs	Self::Lazy => true,	Self::Lazy => false,	some true	some false	WasmReplay	order_exact
+ReplayWaiting	wasm-load-order	src/load_order.rs	*self == Self::Pending;	*self != Self::Pending;	some false	some true	WasmReplay	order_exact
+ReplayProvided	wasm-load-order	src/load_order.rs	if !matches!(self, Self::Defined(..)) {	if matches!(self, Self::Defined(..)) {	some false	some true	WasmReplay	order_exact
+ReplayClaimed	wasm-load-order	src/load_order.rs	claim != u32::MAX && claim != file as u32	claim != u32::MAX && claim == file as u32	some false	some true	WasmReplay	order_exact
+ReplayClaims	wasm-load-order	src/load_order.rs	self.claims = self.claims.min(self.stack.len());	self.claims = self.claims.max(self.stack.len());	some 1	some 2	WasmReplay	order_exact
+ReplayWeak	wasm-load-order	src/load_order.rs	Name::Provided if weak => {	Name::Provided if !weak => {	some false	some true	WasmReplay	order_exact
+PatchBase	wasm-patch	src/lib.rs	+ i128::from(r.addend) - self.base(	+ i128::from(r.addend) + self.base(	some (some 6)	some (some 2086)	WasmPatchSteps	address_ok
+PatchStub	wasm-patch	src/lib.rs	let slot = if self.is_stub(value) {	let slot = if debug && self.is_stub(value) {	some (some 0)	some none	WasmPatchSteps	slot_ok
+PatchCall	wasm-patch	src/lib.rs	if matches!(r.kind, 0 | 26) {	if matches!(r.kind, 0) {	some (some 0)	some none	WasmPatchValue	value_ok
+PatchGlobal	wasm-patch	src/lib.rs	7 | 13 => Ok(self.got	7 => Ok(self.got	some (some 2)	some (some 1028)	WasmPatchValue	value_ok
+PatchImport	wasm-patch	src/lib.rs	matches!(kind, 7 | 13 | 20)	matches!(kind, 1 | 7 | 13 | 20)	some none	some (some 6)	WasmPatchSteps	reachable_ok
+PatchStore	wasm-patch	src/lib.rs	let value = if matches!(r.kind, 8 | 9 | 22) {	let value = if matches!(r.kind, 8 | 9 | 21 | 22) {	some (some [1, 131, 128, 128, 128, 0, 1, 134, 128, 128, 128, 0, 1, 137, 128, 128, 128, 0, 1, 132, 128, 128, 128, 0, 1, 128, 128, 128, 128, 0, 1])	some none	WasmPatchLoop	fields_ok
+PatchBody	wasm-patch	src/lib.rs	self.chunk, None, code_offsets	self.chunk, Some(0), code_offsets	some none	some (some [1, 1, 1, 1, 1, 1, 1, 1, 252, 255, 255, 255, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1])	WasmPatchContents	body_ok
+PatchData	wasm-patch	src/lib.rs	chunk, Some(di), code_offsets	chunk, None, code_offsets	some (some [252, 3, 0, 0, 5, 0, 0, 0, 252, 255, 255, 255, 7])	some none	WasmPatchContents	data_ok
+NoLocals	wasm-linker-code	src/lib.rs	let mut body = vec![0];	let mut body = vec![1];	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [1, 16, 3, 26, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+FirstCalled	wasm-linker-code	src/lib.rs	in calls {	in &calls[1..] {	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+CallOpcode	wasm-linker-code	src/lib.rs	body.push(0x10);	body.push(0x12);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 18, 3, 26, 26, 18, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+EachDropped	wasm-linker-code	src/lib.rs	0..results	1..results	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 3, 26, 16, 200, 1, 11]	WasmLinkerBodies	call_constructors_reads
+EndOfBody	wasm-linker-code	src/lib.rs	body.push(0x0b);	body.push(0x0f);	some [0, 16, 3, 26, 26, 16, 200, 1, 11]	some [0, 16, 3, 26, 26, 16, 200, 1, 15]	WasmLinkerBodies	call_constructors_reads
+ByPriority	wasm-linker-code	src/lib.rs	|&(priority, _)| priority);	|&(priority, _)| !priority);	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(9, 1, 0), (9, 2, 2), (5, 2, 3)]	WasmLinkerOrder	constructors_ordered
+EachListed	wasm-linker-code	src/lib.rs	in listed {	in &listed[1..] {	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 2, 3)]	WasmLinkerOrder	constructors_ordered
+OwnPriority	wasm-linker-code	src/lib.rs	found.push((priority, function));	found.push((priority ^ 1, function));	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(4, 2, 3), (8, 1, 0), (8, 2, 2)]	WasmLinkerOrder	constructors_ordered
+OwnFile	wasm-linker-code	src/lib.rs	runs((file, symbol))?	runs((symbol, file))?	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 3, 2), (9, 2, 2)]	WasmLinkerOrder	constructors_ordered
+ReachNamed	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some [1, 11]	some [3, 0]	WasmReachEdges	relocs_exact
+ReachSegment	wasm-gc-walk	src/reach.rs	push_relocs(queue, object, oi, &object.code[ci]);	push_relocs(queue, object, oi, &object.code[0 * ci + 1]);	some [1, 3]	some [0, 0]	WasmReachStep	expand_exact
+ReachTag	wasm-gc-walk	src/reach.rs	if marks.data.insert((oi, di)) {	if !marks.data.insert((oi, di)) {	some [(0, 0)]	some []	WasmReachStep	expand_exact
+ReachDefined	wasm-gc-walk	src/reach.rs	s.common() || s.absolute()	s.common() || !s.absolute()	some [21, 23]	some [1, 0]	WasmReachStep	expand_exact
+ReachConstructor	wasm-gc-walk	src/reach.rs	if !object.discarded(symbol) {	if object.discarded(symbol) {	some [21, 23]	some [21, 21]	WasmReachRoots	root_file_exact
+ReachUsed	wasm-gc-walk	src/reach.rs	s.flags & 0x80 != 0	s.flags & 0x80 == 0	some [21, 23]	some [21, 19]	WasmReachRoots	root_file_exact
+ReachRetained	wasm-gc-walk	src/reach.rs	d.retain && !d.discarded	d.retain && d.discarded	some [1, 3]	some [1, 1]	WasmReachRoots	root_file_exact
+ReachPromoted	wasm-gc-walk	src/reach.rs	members.promoted[oi] = true;	members.promoted[oi] = false;	some [false, true]	some [false, false]	WasmReachWalk	reach_exact
+ReachWaits	wasm-gc-walk	src/reach.rs	members.reached.push(r.0);	members.reached.clear();	some [false, true]	some [false, false]	WasmReachDrain	drain_exact
+ReachBefore	wasm-gc-walk	src/reach.rs	if !s.undefined() &&	if s.undefined() &&	some [1]	some []	WasmReachMembers	members_exact
+ReachTwice	wasm-gc-walk	wasm-values:src/reachable.rs	if *word & bit != 0	if *word & bit == 0	some (true, false, [0, 4])	some (false, false, [0, 0])	WasmReachMarks	insert_exact
+ReachDropped	wasm-gc-walk	wasm-object:src/object.rs	is_some_and(|chunk| chunk.discarded)	is_some_and(|chunk| chunk.grouped)	some true	some false	WasmReachRoots	discarded_ok
+CommandLocal	wasm-linker-code	src/lib.rs	uint(&mut code, parameter);	uint(&mut code, parameter ^ 1);	some [0, 32, 0, 32, 1, 16, 9, 11]	some [0, 32, 1, 32, 0, 16, 9, 11]	WasmLinkerBodies	command_reads
+CommandTarget	wasm-linker-code	src/lib.rs	call(&mut code, target);	call(&mut code, target ^ 1);	some [0, 16, 255, 255, 255, 255, 15, 11]	some [0, 16, 254, 255, 255, 255, 15, 11]	WasmLinkerBodies	command_reads
+CommandDispatch	wasm-linker-code	src/lib.rs	if let Some(function) = constructors {	if let Some(function) = destructors.or(constructors) {	some [0, 16, 128, 1, 16, 1, 16, 255, 1, 11]	some [0, 16, 255, 1, 16, 1, 16, 255, 1, 11]	WasmLinkerBodies	command_reads
+ExportGlobal	wasm-image-sections	src/exports.rs	2 => rows.push((name, 3,	2 => rows.push((name, 0,	some [(3, 7)]	some [(0, 7)]	WasmExportRow	symbol_exact
+ExportWrapper	wasm-image-sections	src/exports.rs	wrapper.unwrap_or(value.try_into()?)	if wrapper.is_some() { value.try_into()? } else { value.try_into()? }	some [(0, 9)]	some [(0, 7)]	WasmExportRow	symbol_exact
+ExportThread	wasm-image-sections	src/exports.rs	if tls { value.wrapping_sub(addresses.tls_base) } else { value }	if tls { value } else { value.wrapping_sub(addresses.tls_base) }	some [(127, [65, 6, 11])]	some [(127, [65, 134, 8, 11])]	WasmExportRow	symbol_exact
+ExportConstant	wasm-image-sections	src/exports.rs	self.push(globals, address, false)?	self.push(globals, address, true)?	some [(127, [65, 5, 11])]	some [(383, [65, 5, 11])]	WasmExportRow	constant_exact
+ExportMemory	wasm-image-sections	src/exports.rs	rows.push((name.to_owned(), 2, 0));	rows.push((name.to_owned(), 1, 0));	some [(2, 0)]	some [(1, 0)]	WasmExportOwn	memory_exact
+ExportStart	wasm-image-sections	src/exports.rs	function("__wasm_start", layout.start_id,	function("__wasm_start", layout.ctors_id,	some [(0, 4), (0, 5)]	some [(0, 4)]	WasmExportOwn	functions_exact
+GlobalStack	wasm-image-sections	src/globals.rs	SyntheticGlobal::StackPointer => (true,	SyntheticGlobal::StackPointer => (mutable,	some (true, 512)	some (false, 512)	WasmGlobalsOwn	of_exact
+GlobalThread	wasm-image-sections	src/globals.rs	if self.late_tls_base {	if !self.late_tls_base {	some (false, 1024)	some (false, 0)	WasmGlobalsOwn	of_exact
+GlobalAlign	wasm-image-sections	src/globals.rs	1u64 << log2	u64::from(log2)	some (false, 8)	some (false, 3)	WasmGlobalsOwn	of_exact
+PlaceAlign	wasm-memory-layout	src/lib.rs	bald_wasm_select::select::align(address, self.0)	bald_wasm_select::select::align(address, self.0 + 1)	some (some 24)	some (some 32)	WasmPlaceSteps	align_ok
+PlaceSize	wasm-memory-layout	src/place.rs	d.bytes.len() as u64)	0)	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1032, some 1032, some 1036, some 1040], 1042)	WasmPlaceRun	run_ok
+PlaceSequence	wasm-memory-layout	layout-sequence:src/lib.rs	end = end.checked_add(size)	end = end.checked_add(size / 2)	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1040, some 1041, some 1045, some 1050], 1052)	WasmPlaceSteps	sequence_ok
+PlacePool	wasm-memory-layout	wasm-strings:src/strings.rs	pool.base = Some(end);	pool.base = None;	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1040, some 1043, some 1055, some 1060], 1062)	WasmPlacePool	place_ok
+PlaceEnd	wasm-memory-layout	src/place.rs	end = placed.end;	let _ = placed.end;	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1040, some 1043, some 1047, some 1044], 1046)	WasmPlacePool	pooled_ok
+PlaceGap	wasm-memory-layout	src/place.rs	AlignmentPower(alignment).align(end)?	AlignmentPower(alignment).align(from)?	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1040, some 1030, some 1034, some 1038], 1040)	WasmPlaceAll	segments_ok
+ThreadPointer	wasm-runtime	src/runtime.rs	uint(body, self.global);	uint(body, global);	some [35, 2, 65, 4, 106, 36, 3]	some [35, 3, 65, 4, 106, 36, 3]	WasmRuntimeCode	init_tls_reads
+ThreadClear	wasm-runtime	src/runtime.rs	if !covered(segments, tls) {	if covered(segments, tls) {	some [32, 0, 65, 0, 65, 16, 252, 11, 0]	some [32, 0, 65, 0, 65, 12, 252, 8, 1]	WasmRuntimeCode	init_tls_reads
+ThreadTemplate	wasm-runtime	src/runtime.rs	if segment.address != base {	if segment.address == base {	some [32, 0, 65, 0, 65, 12, 252]	some [32, 0, 65, 0, 106, 65, 0]	WasmRuntimeCode	init_tls_reads
+ThreadStores	wasm-runtime	src/runtime.rs	tls.stores, Some(tls.global), memory64	tls.stores, Some(tls.global ^ 1), memory64	some [65, 8, 35, 2, 106]	some [65, 8, 35, 3, 106]	WasmRuntimeCode	init_tls_reads
+StartParts	wasm-runtime	src/runtime.rs	for &function in functions {	for &function in &functions[1..] {	some [0, 16, 7, 16, 172, 2, 11]	some [0, 16, 172, 2, 11]	WasmRuntimeCode	start_reads
+OnceLocals	wasm-runtime	src/runtime.rs	1 + u8::from(has_tls)	1 + u8::from(!has_tls)	some [1, 2, 127]	some [1, 1, 127]	WasmRuntimeCode	init_memory_reads
+OnceClaim	wasm-runtime	src/runtime.rs	atomic::<0x48>(body);	atomic::<0x17>(body);	some [254, 72, 2, 0]	some [254, 23, 2, 0]	WasmRuntimeCode	init_memory_reads
+OnceBase	wasm-runtime	src/runtime.rs	&& !tls_set;	&& tls_set;	some [65, 192, 0, 35, 1, 106, 34, 1]	some [65, 192, 0, 35, 1, 106, 65, 0]	WasmRuntimeCode	init_memory_reads
+OncePublish	wasm-runtime	src/runtime.rs	i32(body, 2);	i32(body, 1);	some [32, 0, 65, 2]	some [32, 0, 65, 1]	WasmRuntimeCode	init_memory_reads
+OnceWake	wasm-runtime	src/runtime.rs	atomic::<0>(body);	atomic::<0x17>(body);	some [254, 0, 2, 0]	some [254, 23, 2, 0]	WasmRuntimeCode	init_memory_reads
+OnceDrop	wasm-runtime	src/runtime.rs	if !segment.tls	if segment.tls	some [252, 9, 0, 11]	some [252, 9, 1, 11]	WasmRuntimeCode	init_memory_reads
+WinnerFirst	wasm-resolution	src/winner.rs	if after > before {	if after >= before {	some (some 0)	some (some 1)	WasmWinner	ordinary_exact
+WinnerStrong	wasm-resolution	src/winner.rs	after == 2 && !rules.multiple	after == 2 && rules.multiple	some none	some (some 0)	WasmWinner	ordinary_exact
+WinnerGone	wasm-resolution	src/winner.rs	if objects[new.0].discarded(	if !objects[new.0].discarded(	some 1	some 0	WasmWinner	record_exact
+WinnerKept	wasm-resolution	src/winner.rs	rank(symbol) >= rank(other)	rank(symbol) > rank(other)	some true	some false	WasmWinner	keep_exact
+WinnerDropped	wasm-resolution	src/winner.rs	&& !objects[r.0].discarded(symbol)	&& objects[r.0].discarded(symbol)	some true	some false	WasmWinner	keep_exact
+GroupsKept	wasm-resolution	src/comdat.rs	(true, !kept);	(true, kept);	some [false, false, false]	some [true, false, false]	WasmGroups	groups_right
+GroupsTag	wasm-resolution	src/comdat.rs	[index - tags] = !kept	[index - tags] = kept	some [false, false, false]	some [false, false, true]	WasmGroups	groups_right
+GroupsRefused	wasm-resolution	src/comdat.rs	!object.rejected_comdats	object.rejected_comdats	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
+GroupsReset	wasm-resolution	src/comdat.rs	 chunk.discarded = false;	 chunk.discarded = true;	some [false, false, false]	some [false, true, false]	WasmGroups	groups_right
+GroupsActive	wasm-resolution	src/comdat.rs	if active &&	if !active &&	some [true, true, true]	some [false, false, false]	WasmGroups	groups_right
+LoadGlobal	wasm-runtime	src/runtime.rs	uint(body, *index);	uint(body, *index ^ 1);	some [36, 3]	some [36, 2]	WasmRuntimeLoad	apply_relocations_reads
+LoadWidth	wasm-runtime	src/runtime.rs	emit_stores(&mut body, stores, base, memory64)	emit_stores(&mut body, stores, base, !memory64)	some [65, 8, 35, 1, 106]	some [66, 8, 35, 1, 124]	WasmRuntimeLoad	apply_relocations_reads
+LoadClear	wasm-runtime	src/runtime.rs	if segment.index.is_none() {	if segment.index.is_some() {	some [65, 204, 0, 35, 1]	some [65, 32, 35, 1, 106]	WasmRuntimeLoad	init_bss_reads
+BodyId	wasm-image-code	src/lib.rs	section(output, 10, p);	section(output, 11, p);	some (some [9, 10, 21, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 3, 0, 1, 11, 2, 0, 11, 2, 1, 11])	some (some [9, 11, 21, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 3, 0, 1, 11, 2, 0, 11, 2, 1, 11])	WasmBodySection	emit_ok
+BodyTail	wasm-image-code	src/lib.rs	extend_from_slice(input.code_tail);	extend_from_slice(input.code_middle);	some (some [9, 10, 21, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 3, 0, 1, 11, 2, 0, 11, 2, 1, 11])	some (some [9, 10, 22, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 3, 0, 1, 11, 2, 0, 11, 3, 0, 0, 11])	WasmBodySection	emit_ok
+BodyEnd	wasm-image-code	src/bodies.rs	Ok(range.end)	Ok(range.start)	some (some [9, 10, 21, 6, 2, 0, 11, 2, 0, 11, 3, 0, 0, 11, 3, 0, 1, 11, 2, 0, 11, 2, 1, 11])	some none	WasmBodyFill	fill_ok
+BodyStart	wasm-image-code	src/bodies.rs	starts.push((at, end	starts.push((start, end	some (some [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 1, 11, 2, 0, 11])	some none	WasmBodyShare	share_ok
+BodyNothing	wasm-image-code	src/bodies.rs	ensure!(end == start, "code bytes	ensure!(end >= start, "code bytes	some false	some true	WasmBodyCode	code_bodies_ok
+RankSeed	wasm-data-order	src/data_order.rs	if !segments.is_sorted_by_key	order[0] = 1; if !segments.is_sorted_by_key	some [0,1,2]	some [1,1,2]	StableOrder	order
+RankKey	wasm-data-order	src/data_order.rs	|&(rank, _)| rank)	|&(rank, _)| rank / 3)	some [1,3,0,2]	some [0,1,2,3]	StableOrder	check
+RankWhen	wasm-data-order	src/data_order.rs	if !segments.is_sorted_by_key	if segments.is_sorted_by_key	some [1,3,0,2]	some [0,1,2,3]	StableOrder	order
+RankBucket	wasm-data-order	src/data_order.rs	counts[usize::from(rank)]	counts[usize::from(rank) + 1]	some [1,3,0,2]	some [3,0,2,3]	StableCounts	tally
+RankCount	wasm-data-order	src/data_order.rs	from(rank)] += 1;	from(rank)] += 0;	some [1,3,0,2]	some [3,2,2,3]	StableCounts	tally
+RankPrefix	wasm-data-order	src/data_order.rs	next_by_rank[rank] = total;	next_by_rank[rank] = total / 2;	some [1,3,0,2]	some [3,0,2,3]	StablePrefix	offset
+RankTotal	wasm-data-order	src/data_order.rs	total += count;	total += count / 2;	some [1,3,0,2]	some [3,2,2,3]	StablePrefix	offset
+RankSlot	wasm-data-order	src/data_order.rs	next_by_rank[usize::from(rank)]	next_by_rank[usize::from(rank) / 3]	some [1,3,0,2]	some [0,1,2,3]	StableScatter	scatterOne
+RankStore	wasm-data-order	src/data_order.rs	order[*next]	order[*next / 2]	some [1,3,0,2]	some [3,2,2,3]	StableScatter	scatterOne
+RankId	wasm-data-order	src/data_order.rs	order[*next] = id as u32	order[*next] = (id / 2) as u32	some [1,3,0,2]	some [0,1,0,1]	StableScatter	scatterOne
+RankAdvance	wasm-data-order	src/data_order.rs	*next += 1;	*next += 0;	some [1,3,0,2]	some [1,3,2,3]	StableScatter	scatterOne
+GroupCount	wasm-data-order	src/data_order.rs	segments[id as usize].1 += 1;	segments[id as usize].1 += 0;	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 5, 2, 3, 4, 5], [0, 0, 0, 0, 0])	WasmDataMembers	members_ok
+GroupKey	wasm-data-order	src/data_order.rs	new.insert(id);	new.insert(id / 2);	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 2, 0, 3, 1, 5], [0, 1, 2, 4, 6])	WasmDataMembers	members_ok
+GroupStart	wasm-data-order	src/data_order.rs	end += segments[id as usize].1;	end += segments[id as usize].1 / 2;	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 5, 3, 3, 4, 5], [0, 0, 1, 2, 2])	WasmDataGroups	starts_ok
+GroupPlace	wasm-data-order	src/data_order.rs	next[id as usize] = start;	next[id as usize] = start / 2;	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 5, 3, 3, 4, 5], [0, 1, 3, 5, 6])	WasmDataGroups	reset_ok
+GroupStore	wasm-data-order	src/data_order.rs	data[next[id as usize]] = r;	data[next[id as usize] / 2] = r;	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([4, 5, 3, 3, 4, 5], [0, 1, 3, 5, 6])	WasmDataGroups	scatter_ok
+GroupStay	wasm-data-order	src/data_order.rs	if !in_place {	if in_place {	some ([4, 2, 5, 0, 3, 1], [0, 1, 3, 5, 6])	some ([0, 1, 2, 3, 4, 5], [0, 1, 3, 5, 6])	WasmDataGroups	grouped

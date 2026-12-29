@@ -1,0 +1,141 @@
+"""Look through all of a dataset before it is published: nothing of Apple's, no secrets, no personal data."""
+
+from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+import gzip
+import hashlib
+import json
+import os
+import re
+import sys
+import tarfile
+
+import dataset
+import licences
+import machine
+from corpus_scan import KNOWN, domains, endings, no_address, scan, works
+from corpus_store import INDEX, fresh, objects_in, sha256, unpacked
+
+# A build directory, which debug information and assertions name.
+BUILT_FROM = re.compile(rb"/private/tmp/(?:s-\w+/)?([a-z0-9][a-z0-9@+._-]*?)-\d{8}-\d+-\w+/")
+ARCHIVE_LIMIT = 16 << 30
+
+
+def one_pack(job):
+    place, name, rows, files, members = job
+    work = fresh(dataset.ROOT/"work"/f"check.{os.getpid()}")
+    with tarfile.open(place/name) as tar:
+        tar.extractall(work, filter="data")
+    if {path.stem for path in work.glob("*.zst")} != set(rows):
+        return [(name, "does not have the files that the index says")], set(), {}
+    wrong, formulae = [], defaultdict(set)
+    for sha, (true, _) in unpacked(work, keep=True).items():
+        data = (work/"plain"/sha).read_bytes()
+        if true != sha:
+            wrong.append((sha, "does not have its contents"))
+        if rows[sha] != "file":
+            continue
+        if not machine.kind_of(data):
+            wrong.append((sha, "is neither an object, a library, bitcode nor text"))
+        # A member that Apple's libraries have too can be an empty object. Those hold nothing of anybody's.
+        if sha in files or (hashlib.sha256(data.rstrip(b"\0")).hexdigest() in members and len(data) > 1024):
+            wrong.append((sha, "is a file of Apple's"))
+        if data[:8] == b"!<arch>\n" and any(len(member) > 1024 and hashlib.sha256(member.rstrip(b"\0")).hexdigest() in members for member in machine.members(data)):
+            wrong.append((sha, "has a member of a library of Apple's"))
+        for formula in set(BUILT_FROM.findall(data)):
+            formulae[formula.decode()].add(sha)
+    hits = scan(work/"plain")
+    fresh(work).rmdir()
+    return wrong, hits, formulae
+
+
+def in_source(job):
+    """Which of some byte strings stand in a file of a source archive."""
+    path, needles = job
+    left, total = set(needles), 0
+    overlap, found = max(map(len, left), default=0), set()
+    for _, file in licences.members(path):
+        tail = b""
+        while left and (data := file.read(1 << 20)):
+            total += len(data)
+            data = tail+data
+            seen = {needle for needle in left if needle in data}
+            found |= seen
+            left -= seen
+            tail = data[-overlap:]
+        if not left:
+            break
+        if total > ARCHIVE_LIMIT:
+            raise ValueError(f"{path} unpacks to too much")
+    return found
+
+
+def check(place):
+    """Exits with an error if anything is found that is not known to be public."""
+    apple, members = dataset.apple_digests()
+    index = objects_in(gzip.decompress((place/INDEX).read_bytes()).decode())
+    listed = dict(reversed(line.split("  ", 1)) for line in (place/"SHA256SUMS").read_text().splitlines())
+    here = {path.relative_to(place).as_posix(): path for path in place.rglob("*") if path.is_file() and path.name != "SHA256SUMS"}
+    wrong = [(name, "is not listed in SHA256SUMS" if name not in listed else "is not what SHA256SUMS says")
+             for name, path in here.items() if listed.get(name) != sha256(path)]
+    works(dataset.ROOT/"work")
+    packs = defaultdict(dict)
+    for sha, row in index.items():
+        packs[row["pack"]][sha] = row["kind"]
+    jobs = [(place, name, packs[name], apple, members) for name in here if name.startswith("data/")]
+    hits, made_of = set(), defaultdict(set)
+    with ProcessPoolExecutor(max(1, os.cpu_count()//2)) as pool:
+        for bad, seen, formulae in pool.map(one_pack, jobs):
+            wrong += bad
+            hits |= seen
+            for formula, names in formulae.items():
+                made_of[formula] |= names
+    texts = list(dataset.json_lines(gzip.decompress((place/"licenses.jsonl.gz").read_bytes()).decode()))
+    for row in texts:
+        if not licences.licence_is_free(row["license"]) or not (row["text"] or "").strip():
+            wrong.append((row["formula"], "has no free licence or no licence text"))
+    # A library that another formula built has the other's code, and its licence.
+    for formula, names in sorted(made_of.items()):
+        if formula not in {row["formula"] for row in texts}:
+            wrong.append((min(names), f"was built from {formula}, of which licenses.jsonl.gz has no text ({len(names)} files)"))
+    work = fresh(dataset.ROOT/"work"/"tables")
+    for name, path in here.items():
+        if not name.startswith("data/"):
+            (work/name).write_bytes(gzip.decompress(path.read_bytes()) if name.endswith(".gz") else path.read_bytes())
+    # The licence texts are in the public sources. They have the addresses of authors.
+    hits |= {hit for hit in scan(work) if hit[2] not in ("licenses.jsonl.gz",)}
+    fresh(work).rmdir()
+    files = defaultdict(set)
+    for what, text, name in hits:
+        if not KNOWN.fullmatch(text):
+            files[what, text].add(name)
+    # What stands in a formula's public sources is no secret, wherever a compiler or an include put it.
+    known, left = domains(), set(files)
+    sources = {}
+    for row in texts:
+        info = dict(name=row["formula"], source=dict(url=row["source"], checksum=row["sha256"]))
+        if problem := dataset.fetch_source(info):
+            sys.exit(f"{row['formula']}: {problem}")
+        sources[row["sha256"]] = dataset.source_path(info)
+    for shorter in (False, True):
+        needles = {key: endings(*key) if shorter else [key[1]] for key in left}
+        wanted = sorted({text for found in needles.values() for text in found})
+        found = set()
+        with ProcessPoolExecutor() as pool:
+            for there in pool.map(in_source, [(path, wanted) for path in sources.values() if wanted]):
+                found |= there
+        left = {key for key in left if found.isdisjoint(needles[key])}
+    noise = {(what, text) for what, text in left if what == "address" and no_address(text, known)}
+    left -= noise
+    for what, text in sorted(left):
+        names = sorted(files[what, text])
+        wrong.append((names[0], f"{what}: {text.decode('latin-1')!r}, which no source has ({len(names)} files)"))
+    print(f"{len(jobs)} packs with {sum(len(job[2]) for job in jobs)} objects: {len(files)} texts, of which {len(files)-len(noise)-len(left)} are in the sources "
+          f"of the {len(texts)} formulae and {len(noise)} cannot be an address")
+    for _, text in sorted(noise):
+        print(f"  no address: {text.decode('latin-1')!r}")
+    for name, what in wrong:
+        print(f"  {name}: {what}")
+    if wrong:
+        sys.exit(f"{len(wrong)} problems: nothing may be published")
+    print("nothing private and nothing of Apple's was found")

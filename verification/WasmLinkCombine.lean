@@ -218,10 +218,10 @@ def Link.HasJoin (l : Link) (o : ObjectFile) (mv : Moves) (k : Nat) (j : Join) :
 
 /-! ## The rest -/
 
-/-- The constructors that are not in a discarded group. -/
+/-- The constructors, without the local ones of discarded groups. -/
 def Link.movedInits (l : Link) (mv : Moves) : List (Nat × Nat) :=
   l.listed.flatMap fun f => ((l.files[f]?.map (·.inits)).getD []).filterMap fun (priority, s) =>
-    if l.defines (f, s) then mv.symbols[(f, s)]?.map (priority, ·) else none
+    if l.lists (f, s) then mv.symbols[(f, s)]?.map (priority, ·) else none
 
 /-- Each group from the file that keeps it. Its custom sections may be stripped. -/
 def Link.movedComdats (l : Link) (mv : Moves) : List Comdat :=

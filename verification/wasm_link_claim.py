@@ -55,6 +55,11 @@ def unit(rnd, i):
     if rnd.random() < 0.3:
         return "cc", out + [f"inline __attribute__((noinline)) int same(int x) {{ return x + {i}; }}",
                             f'extern "C" void use_same_{i}(void) {{ print(same(1)); }}']
+    if rnd.random() < 0.4:
+        # Files keep one copy of `shared`, and only some list it as a constructor.
+        begins = rnd.choice(("constructor, ", ""))
+        return "cc", out + [f"inline __attribute__(({begins}noinline)) void shared() {{ print(500); }}",
+                            f'extern "C" void use_shared_{i}(void) {{ shared(); }}']
     return "c", out
 
 
@@ -86,7 +91,7 @@ def command(work, seed):
                           ["--no-stack-first"], ["--max-memory=1048576"], ["--wrap=f"]))
     options = [*options, *(["--allow-undefined"] if rnd.random() < 0.8 else []), *(["-u", rnd.choice(NAMES)] if rnd.random() < 0.3 else [])]
     # The command does not say which of these names loads its file first, and the checker tries the orders of at most five.
-    asked = rnd.sample([f"use_{n}_{i}" for n in (*NAMES, "value", "same") for i in range(6)], 8)
+    asked = rnd.sample([f"use_{n}_{i}" for n in (*NAMES, "value", "same", "shared") for i in range(6)], 8)
     return [*items, "--no-entry", "--export-dynamic", *options, *(f"--export-if-defined={name}" for name in asked)]
 
 
@@ -167,12 +172,76 @@ __attribute__((export_name("other"))) int other(int x) { return x; }
     print(f"{len(changes)} changes to each linker's module")
 
 
+GLOBALS = """
+.globaltype number, f64, immutable
+.globaltype text, externref
+.globl number
+.hidden text
+.globl text
+number:
+text:
+.globl get
+.type get,@function
+get:
+  .functype get () -> (f64)
+  global.get text
+  global.set text
+  global.get number
+  end_function
+"""
+
+
+def options(work):
+    """Options whose meaning in LLD is easy to get wrong, and globals that hold no integers."""
+    source = work / "main.c"
+    source.write_text('extern int print(int);\nint seen[3] = {1};\n__attribute__((visibility("default"))) int one(int x) { return print(seen[x]); }\n')
+    run(CLANG, "--target=wasm32", "-O1", "-c", source, "-o", work / "main.o")
+    run(CLANG, "--target=wasm32", "-O1", "-fPIC", "-c", source, "-o", work / "pic.o")
+    source.write_text('__attribute__((visibility("default"))) int one(int x) { return x; }\n')
+    run(CLANG, "--target=wasm32", "-O1", "-c", source, "-o", work / "empty.o")
+    (work / "globals.s").write_text(GLOBALS)
+    run(CLANG, "--target=wasm32", "-mreference-types", "-mmutable-globals", "-c", work / "globals.s", "-o", work / "globals.o")
+    common = ["--no-entry", "--allow-undefined", "--export-dynamic"]
+    pic = ["--experimental-pic", work / "pic.o"]
+    cases = (
+        ["--no-growable-memory", work / "main.o"], ["--no-growable-memory", "-pie", *pic], ["--no-growable-memory", "--shared", *pic],
+        ["-pie", *pic], ["--shared", *pic],
+        # This module needs no memory.
+        ["--no-growable-memory", "-zstack-size=0", "--global-base=0", work / "empty.o"], ["-zstack-size=0", "--global-base=0", work / "empty.o"],
+        ["--import-memory=here,store", "--import-memory", work / "main.o"], ["--import-memory", "--import-memory=here,store", work / "main.o"],
+        ["--export-memory=store", "--export-memory", work / "main.o"], ["--export-memory", "--export-memory=store", work / "main.o"],
+        ["--initial-memory=0", work / "main.o"], ["--initial-memory=1048576", "--initial-memory=0", work / "main.o"],
+        ["--export=number", "--export=get", work / "globals.o"])
+    for i, case in enumerate(cases):
+        spaces = {}
+        for name, linker in ALL.items():
+            output = work / f"{name}{i}.wasm"
+            run(linker, *common, *case, "-o", output)
+            if (found := verdict(output, [*common, *case])) != "right":
+                ERRORS.append(f"{name} {case}: {found}")
+            data = output.read_bytes()
+            found = sections(data)
+            # Memory itself, and what is imported.
+            spaces[name] = [data[slice(*found[k])] if k in found else None for k in (2, 5)]
+        if spaces["bald"] != spaces["lld"]:
+            ERRORS.append(f"{case}: memory differs between Bald and LLD")
+    number_ = work / "changed.wasm"
+    data = output.read_bytes()
+    zero = b"\x44" + bytes(8)
+    number_.write_bytes(data.replace(zero, b"\x44" + bytes(7) + b"\x40"))
+    if data.count(zero) != 1 or "wrong initial value" not in (found := verdict(number_, [*common, *case])):
+        ERRORS.append(f"another number: {found}")
+    print(f"{len(cases)} commands with special options")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "damage").mkdir()
         damage(root / "damage")
+        (root / "options").mkdir()
+        options(root / "options")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = Counter(pool.map(one, ((root, seed) for seed in range(count))))
     print(f"random links: {dict(found)}")

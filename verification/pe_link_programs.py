@@ -418,9 +418,7 @@ def compare(case, linker, command, linked, where, env):
     """Require PeLinkMeaningReplay to find the inputs' meaning in the output, if it is built."""
     if "LEAN_PATH" not in os.environ or linker in REFUSED.get(case.name, ()):
         return
-    # Lean's linker searches libraries as LLD does, whatever its name.
-    name = "ld.lld" if linker == "lean" and Path(linked).name == "ld" else Path(linked).name
-    result = succeed([Path(os.environ["LEAN_PATH"], "PeLinkMeaningReplay"), output(command), name,
+    result = succeed([Path(os.environ["LEAN_PATH"], "PeLinkMeaningReplay"), output(command), Path(linked).name,
                       *command[1:]], where, env, 300)
     # Only LLD loses the rows of nameless COMDAT sections.
     if linker != "lld" and b" 0 lost exception rows" not in result.stdout:

@@ -185,8 +185,8 @@ private def checkEntry : Result (PLift (match l.entry with
 /-- Check a file with the addresses that `describe` can name in messages. -/
 def check (describe : Thing → String) : Result (PLift (Preserves l x im)) := do
   let headed ← rule (l.Headed x) (s!"the headers do not say what was asked for: " ++
-    toString (repr (x.view.machine,x.view.library,x.view.base,x.view.subsystem,x.view.protections,x.view.fixed,x.view.stack,x.view.heap)) ++ " instead of " ++
-    toString (repr (l.options.machine,l.options.library,l.options.job.base,l.options.job.subsystem,l.options.job.protections,l.options.job.fixed,l.options.job.stack,l.options.job.heap)))
+    toString (repr (x.view.machine,x.view.library,x.view.base,x.view.subsystem,x.view.protections,x.view.fixed,x.view.stack,x.view.heap,x.version,x.view.characteristics)) ++ " instead of " ++
+    toString (repr (l.options.machine,l.options.library,l.options.job.base,l.options.job.subsystem,l.options.job.protections,l.options.job.fixed,l.options.job.stack,l.options.job.heap,l.options.job.version,l.options.job.large)))
   let guarded ← rule (l.Guarded x) "the program can write to its code"
   let titled ← rule (l.Titled x) s!"the export table says {repr x.view.exportName} instead of {repr l.title}"
   let entry ← l.checkEntry x im

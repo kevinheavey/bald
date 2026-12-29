@@ -14768,6 +14768,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-name-map",
  "bald-macho-names",
+ "bald-macho-read",
  "bald-macho-types",
  "bald-output-field",
  "bald-par",
@@ -28116,6 +28117,7 @@ dependencies = [
  "bald-wasm-parse",
  "bald-wasm-replay-variants",
  "bald-wasm-reports",
+ "bald-wasm-resolution",
  "bald-wasm-select",
  "bald-wasm-signature-variants",
  "bald-wasm-symbol-ranks",
@@ -28471,8 +28473,10 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
+ "bald-wasm-binary",
  "bald-wasm-gc-types",
  "bald-wasm-instructions",
+ "bald-wasm-linker-code",
  "bald-wasm-object",
  "bald-wasm-reachability",
  "bald-wasm-resolution",
@@ -28519,6 +28523,7 @@ dependencies = [
  "bald-wasm-import-witness",
  "bald-wasm-incr-snapshot",
  "bald-wasm-incr-state",
+ "bald-wasm-linker-code",
  "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-output",
@@ -28543,7 +28548,6 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-incr-fingerprint",
- "bald-wasm-inputs",
  "bald-wasm-patch",
  "bald-wasm-segments",
  "hashbrown 0.15.5",
@@ -28560,10 +28564,12 @@ dependencies = [
  "bald-timing",
  "bald-wasm-binary",
  "bald-wasm-compress",
+ "bald-wasm-customs",
  "bald-wasm-dso",
  "bald-wasm-image-sections",
  "bald-wasm-import-names",
  "bald-wasm-incr-fingerprint",
+ "bald-wasm-linker-code",
  "bald-wasm-memory-types",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -28615,6 +28621,7 @@ dependencies = [
  "bald-wasm-patch",
  "bald-wasm-tables",
  "bald-wasm-value-types",
+ "bald-wasm-values",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
@@ -28875,6 +28882,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-linker-code"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-binary",
+]
+
+[[package]]
 name = "bald-wasm-load"
 version = "3.0.0"
 dependencies = [
@@ -28959,10 +28973,12 @@ dependencies = [
  "anyhow",
  "bald-layout-sequence",
  "bald-ragged-table",
+ "bald-relink-reuse",
  "bald-wasm-data-order",
  "bald-wasm-dwarf",
  "bald-wasm-global-order",
  "bald-wasm-memory-types",
+ "bald-wasm-object",
  "bald-wasm-resolution",
  "bald-wasm-room",
  "bald-wasm-segments",
@@ -29149,6 +29165,7 @@ dependencies = [
  "bald-binary-write",
  "bald-par",
  "bald-wasm-binary",
+ "bald-wasm-customs",
  "bald-wasm-index-sections",
  "bald-wasm-metadata",
  "bald-wasm-object",
@@ -29528,6 +29545,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-definitions",
  "bald-wasm-object",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

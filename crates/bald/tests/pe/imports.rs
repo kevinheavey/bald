@@ -234,6 +234,59 @@ fn locally_defined_imports_become_pointers_like_lld() {
     assert!(error.contains("undefined symbol `__imp_foo`"), "{error}");
 }
 
+/// The pointer that stands for `__imp_x` holds a plain number if `x` is an
+/// absolute symbol, and null if `x` is weak and nothing defines it. Neither
+/// moves with the image. lld-link 23 relocates both, so a program that is
+/// loaded elsewhere reads other values. Two DLLs with one base show it: the
+/// second has to move.
+#[test]
+fn pointers_to_numbers_stay_when_the_image_moves() {
+    let Some(t) = P::with_tools() else { return };
+    let probe = "extern char *IMP(number), *IMP(hook), *IMP(data);\n\
+                 extern char __ImageBase, hook __attribute__((weak));\n\
+                 char data;\nchar *weak = &hook, *own = &__ImageBase;\n\
+                 __declspec(dllexport) char *PROBE(void) {\n\
+                   int right = IMP(number) == (char *)0x12345 && !IMP(hook) && !weak && IMP(data) == &data;\n\
+                   return right && own == &__ImageBase ? own : 0;\n}\n";
+    let main = "char *one(void), *two(void);\n\
+                int start(void) { char *a = one(), *b = two(); return a && b && a != b ? 42 : 1; }\n";
+    for (target, machine, imp, prefix, relocations) in [
+        ("x86_64-pc-windows-msvc", "/machine:x64", "__imp_", "", Some(2)),
+        ("i686-pc-windows-msvc", "/machine:x86", "_imp__", "_", None),
+    ] {
+        let stem = &target[..4];
+        let number = write_fixture(
+            t.path(&format!("number_{stem}.s")),
+            format!(".globl {prefix}number\n.set {prefix}number, 0x12345\n"),
+        );
+        let number_object = t.path(&format!("number_{stem}.obj"));
+        run(assembler(target).arg("-o").arg(&number_object).arg(&number));
+        let mut libraries = Vec::new();
+        for name in ["one", "two"] {
+            let source = format!("#define IMP(name) {imp}##name\n#define PROBE {name}\n{probe}");
+            let object = t.cc_target(target, &format!("{name}_{stem}.c"), &source);
+            let dll = t.path(&format!("{name}_{stem}.dll"));
+            let library = t.path(&format!("{name}_{stem}.lib"));
+            let mut link = t.as_lld_link();
+            link.args(["/dll", "/noentry", "/nodefaultlib", "/base:0x10000000", machine]);
+            link.args((prefix == "_").then_some("/safeseh:no"));
+            run(link.path_arg("/out", &dll).path_arg("/implib", &library).args([&object, &number_object]));
+            if let Some(expected) = relocations {
+                let listed = readobj(&["--coff-basereloc"], &dll);
+                assert_eq!(listed.lines().filter(|line| line.contains("Type: DIR64")).count(), expected, "{listed}");
+            }
+            libraries.push(library);
+        }
+        let object = t.cc_target(target, &format!("moved_{stem}.c"), main);
+        let exe = t.path(&format!("moved_{stem}.exe"));
+        let mut link = t.as_lld_link();
+        link.args(["/entry:start", "/subsystem:console", "/nodefaultlib", machine]);
+        link.args((prefix == "_").then_some("/safeseh:no"));
+        run(link.path_arg("/out", &exe).arg(&object).args(&libraries));
+        assert_runs_42(&exe);
+    }
+}
+
 /// lld-link 23 makes a local import of `__imp_x` through an alias of `x`
 /// only while `x` is in its symbol table, and its LNK4217 warning names
 /// the alias's target and a common's object.

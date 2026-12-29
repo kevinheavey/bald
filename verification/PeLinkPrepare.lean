@@ -297,6 +297,7 @@ def missing (j : Job) (r : Resolved) : List String :=
 
 /-- Whether all files are for the machine, and all names have a definition. -/
 def complete (j : Job) (r : Resolved) : Result Unit := do
+  require (r.weaks != .first || !(r.disputed true).any r.uses) s!"undefined symbol {((r.disputed true).find? r.uses).getD ""}"
   let m := j.target
   for f in r.files do
     if let .object o := f then
@@ -308,12 +309,24 @@ def complete (j : Job) (r : Resolved) : Result Unit := do
   | [name] => throw s!"undefined symbol {name}"
   | name::more => throw s!"undefined symbol {name} and {more.length} more"
 
+/-- Without the fields of call frame records that lead to code of a group that lost to another file. MinGW compilers write
+one `.eh_frame` for a file and its groups. As with other linkers for Windows, such a record then describes no code. -/
+def lowerFrames (r : Resolved) : Array Loaded :=
+  (r.files.mapIdx fun f x => match x with
+    | .object o => if !o.sections.any (·.name == ".eh_frame") then x else
+      .object {o with sections := o.sections.map fun s => if s.name != ".eh_frame" then s else
+        {s with fixups := s.fixups.filter fun q => match (o.symbols[q.target]!).location with
+          | .inside n => (o.symbols[q.target]!).isGlobal || !r.discarded f o n
+          | _ => true}}
+    | .import _ => x)
+
 def prepare (j : Job) (r : Resolved) : Result Prepared := do
   complete j r
   let j ← movable j
   checkDelayed j r.files
   let (files,records) := lowerImports j r.files
   let files := lowerCommons 32 j.alignments r.table files
+  let files := if j.style == .gnu then lowerFrames {r with files} else files
   let r ← lowerTls j.target (lowerAutomatic j.target {r with files})
   let (job,resolved) ← lowerHandlers j r
   return ⟨job,resolved,records⟩

@@ -475,7 +475,8 @@ pub fn record(
 ) {
     let memory = match room {
         Some((end, limit)) => {
-            bald_wasm_room::DataExtent::for_image(bald_wasm_room::data_start(global_base, stack_first), end, limit)
+            let start = bald_wasm_room::data_start(global_base, stack_first, || true);
+            bald_wasm_room::DataExtent::for_image(start, end, limit)
         }
         None => Some(bald_wasm_room::DataExtent::default()),
     };

@@ -22,7 +22,8 @@ fn invariant(message: impl Into<String>) -> Diagnostic {
 
 /// The offset past a NUL-terminated `text` placed at `offset`.
 fn after_string(offset: u64, text: &[u8]) -> DiagnosticResult<u64> {
-    offset.checked_add(text.len() as u64 + 1).ok_or_else(|| malformed("PE export-table layout overflows u64"))
+    let end = offset.checked_add(text.len() as u64).and_then(|end| end.checked_add(1));
+    end.ok_or_else(|| malformed("PE export-table layout overflows u64"))
 }
 use rustc_hash::FxHashMap;
 
@@ -54,6 +55,10 @@ enum Destination {
     Local(Option<Box<[u8]>>),
     Forward { name: BString, offset: u64 },
 }
+
+type Name = Arc<[u8]>;
+/// A row of the address table. A hole of a sparse ordinal range is `None`.
+type Row = Option<FunctionPlan<Name>>;
 
 /// The offset layout of a planned `.edata`, RVA-independent until `write`.
 /// `N` holds an export's name.
@@ -140,65 +145,27 @@ fn plan_inner<const DLL_FIRST: bool>(
     dll_name: &[u8],
     duplicate_names: bool,
 ) -> DiagnosticResult<Edata> {
-    let base_ordinal = exports.iter().map(|entry| entry.ordinal).min().unwrap_or(1);
-    let max_ordinal = exports.iter().map(|entry| entry.ordinal).max().unwrap_or(base_ordinal);
-    let function_count = if exports.is_empty() { 0 } else { usize::from(max_ordinal - base_ordinal) + 1 };
-    let mut functions = vec![None; function_count];
-    for entry in exports {
-        let index = usize::from(entry.ordinal - base_ordinal);
-        if functions[index].is_some() {
-            return Err(malformed(format!("duplicate PE export ordinal {}", entry.ordinal)));
-        }
-        functions[index] = Some(FunctionPlan {
-            name: Arc::from(entry.name.as_slice()),
-            destination: match &entry.forwarder {
-                Some(name) => Destination::Forward { name: name.clone(), offset: 0 },
-                None => Destination::Local(entry.target.as_ref().map(|s| Box::from(s.as_slice()))),
-            },
-        });
-    }
+    let (base_ordinal, function_count) = ordinal_range(exports);
+    let mut functions = functions_by_ordinal(exports, base_ordinal, function_count)?;
 
     let mut named: Vec<&Entry> = exports.iter().filter(|entry| !entry.noname).collect();
     named.sort_by(|a, b| a.name.cmp(&b.name));
-    if !duplicate_names && named.windows(2).any(|pair| pair[0].name == pair[1].name) {
-        return Err(malformed("duplicate PE export name"));
-    }
+    refuse_repeats(&named, duplicate_names)?;
 
     // Ordinals are distinct u16s, so neither count exceeds 65536 and the
     // tables cannot overflow. Every table size is even: the strings that
     // follow need no alignment.
     let dir_off = 0u64;
-    let eat_off = if DLL_FIRST { after_string(40, dll_name)? } else { 40 };
+    let eat_off = address_table_offset::<DLL_FIRST>(dll_name)?;
     let nameptr_off = eat_off + 4 * function_count as u64;
     let ord_off = nameptr_off + 4 * named.len() as u64;
-    let mut cur = ord_off + 2 * named.len() as u64;
-
-    let mut names = Vec::new();
-    for entry in named {
-        names.push(NamePlan {
-            // The address and name tables own the same immutable string.
-            name: Arc::clone(&functions[usize::from(entry.ordinal - base_ordinal)].as_ref().unwrap().name),
-            name_off: cur,
-            ordinal_index: entry.ordinal - base_ordinal,
-        });
-        cur = after_string(cur, &entry.name)?;
-    }
-    // Forwarder RVAs are recognized because they point back inside the export
-    // directory's advertised byte range. Keep every destination string in
-    // this same synthesized section and remember its section-relative offset.
-    for function in functions.iter_mut().flatten() {
-        if let Destination::Forward { name: forwarder, offset } = &mut function.destination {
-            *offset = cur;
-            cur = after_string(cur, forwarder)?;
-        }
-    }
-    let dllname_off = if DLL_FIRST { 40 } else { cur };
-    if !DLL_FIRST {
-        cur = after_string(cur, dll_name)?;
-    }
+    let strings = ord_off + 2 * named.len() as u64;
+    let (names, forwarders) = place_names(&named, &functions, base_ordinal, strings)?;
+    let end = place_forwarders(&mut functions, forwarders)?;
+    let (dllname_off, size) = place_dll_name::<DLL_FIRST>(end, dll_name)?;
 
     Ok(Edata {
-        size: cur,
+        size,
         dir_off,
         eat_off,
         nameptr_off,
@@ -209,6 +176,101 @@ fn plan_inner<const DLL_FIRST: bool>(
         dllname_off,
         dllname: dll_name.into(),
     })
+}
+
+fn refuse_repeats(named: &[&Entry], allowed: bool) -> DiagnosticResult<()> {
+    if allowed {
+        return Ok(());
+    }
+    if named.windows(2).any(|pair| pair[0].name == pair[1].name) {
+        return Err(malformed("duplicate PE export name"));
+    }
+    Ok(())
+}
+
+/// The address table follows the 40-byte directory, or LLD's DLL name after that.
+fn address_table_offset<const DLL_FIRST: bool>(dll_name: &[u8]) -> DiagnosticResult<u64> {
+    if DLL_FIRST { after_string(40, dll_name) } else { Ok(40) }
+}
+
+/// Where the DLL name goes, and the size of the table, whose other strings end at `end`.
+fn place_dll_name<const DLL_FIRST: bool>(end: u64, dll_name: &[u8]) -> DiagnosticResult<(u64, u64)> {
+    if DLL_FIRST {
+        return Ok((40, end));
+    }
+    Ok((end, after_string(end, dll_name)?))
+}
+
+/// The lowest ordinal, and how many the address table covers from there on.
+fn ordinal_range(exports: &[Entry]) -> (u16, usize) {
+    if exports.is_empty() {
+        return (1, 0);
+    }
+    let (mut base, mut last) = (u16::MAX, 0);
+    for entry in exports {
+        base = base.min(entry.ordinal);
+        last = last.max(entry.ordinal);
+    }
+    (base, usize::from(last - base) + 1)
+}
+
+/// The address table's rows, without the offsets of forwarders.
+fn functions_by_ordinal(exports: &[Entry], base_ordinal: u16, count: usize) -> DiagnosticResult<Vec<Row>> {
+    let mut functions = vec![None; count];
+    for entry in exports {
+        let index = usize::from(entry.ordinal - base_ordinal);
+        if functions[index].is_some() {
+            return Err(repeated_ordinal(entry.ordinal));
+        }
+        functions[index] = Some(FunctionPlan {
+            name: Arc::from(entry.name.as_slice()),
+            destination: match &entry.forwarder {
+                Some(name) => Destination::Forward { name: name.clone(), offset: 0 },
+                None => Destination::Local(entry.target.as_ref().map(|s| Box::from(s.as_slice()))),
+            },
+        });
+    }
+    Ok(functions)
+}
+
+#[cold]
+fn repeated_ordinal(ordinal: u16) -> Diagnostic {
+    malformed(format!("duplicate PE export ordinal {ordinal}"))
+}
+
+/// The name table's rows, with their strings from `cur` on, and the offset past those.
+fn place_names(
+    named: &[&Entry],
+    functions: &[Row],
+    base_ordinal: u16,
+    mut cur: u64,
+) -> DiagnosticResult<(Vec<NamePlan<Name>>, u64)> {
+    let mut names = Vec::new();
+    for entry in named {
+        let ordinal_index = entry.ordinal - base_ordinal;
+        names.push(NamePlan {
+            // The address and name tables own the same immutable string.
+            name: Arc::clone(&functions[usize::from(ordinal_index)].as_ref().unwrap().name),
+            name_off: cur,
+            ordinal_index,
+        });
+        cur = after_string(cur, &entry.name)?;
+    }
+    Ok((names, cur))
+}
+
+/// Put the forwarders' strings from `cur` on, and return the offset past them.
+/// Forwarder RVAs are recognized because they point back inside the export
+/// directory's advertised byte range. Keep every destination string in
+/// this same synthesized section and remember its section-relative offset.
+fn place_forwarders(functions: &mut [Row], mut cur: u64) -> DiagnosticResult<u64> {
+    for function in functions {
+        if let Some(FunctionPlan { destination: Destination::Forward { name, offset }, .. }) = function {
+            *offset = cur;
+            cur = after_string(cur, name)?;
+        }
+    }
+    Ok(cur)
 }
 
 /// Serialize `.edata` at image RVA `rva`; `rva_of` gives each export's
@@ -223,15 +285,34 @@ fn write_inner(ed: &Edata, rva: u64, rva_of: &FxHashMap<BString, u64>) -> Diagno
 
 /// The RVA of each address-table row's target, zero for a hole or a forwarder.
 fn addresses(ed: &Edata, rva_of: &FxHashMap<BString, u64>) -> DiagnosticResult<Vec<u32>> {
-    let address = |function: &Option<FunctionPlan<Arc<[u8]>>>| {
-        let Some(FunctionPlan { name, destination: Destination::Local(target) }) = function else { return Ok(0) };
-        let key = target.as_deref().unwrap_or(name);
-        let rva = rva_of
-            .get(key.as_bstr())
-            .ok_or_else(|| invariant(format!("PE export `{}` has no resolved target RVA", name.as_bstr())))?;
-        u32::try_from(*rva).map_err(|_| invariant(format!("PE export `{}` target RVA exceeds u32", name.as_bstr())))
+    let mut addresses = Vec::with_capacity(ed.functions.len());
+    for function in &ed.functions {
+        let address = match function {
+            Some(FunctionPlan { name, destination: Destination::Local(target) }) => {
+                address(name, target.as_deref(), rva_of)?
+            }
+            _ => 0,
+        };
+        addresses.push(address);
+    }
+    Ok(addresses)
+}
+
+fn address(name: &[u8], target: Option<&[u8]>, rva_of: &FxHashMap<BString, u64>) -> DiagnosticResult<u32> {
+    let Some(&rva) = rva_of.get(target.unwrap_or(name).as_bstr()) else {
+        return Err(unresolved(name));
     };
-    ed.functions.iter().map(address).collect()
+    u32::try_from(rva).map_err(|_| far(name))
+}
+
+#[cold]
+fn unresolved(name: &[u8]) -> Diagnostic {
+    invariant(format!("PE export `{}` has no resolved target RVA", name.as_bstr()))
+}
+
+#[cold]
+fn far(name: &[u8]) -> Diagnostic {
+    invariant(format!("PE export `{}` target RVA exceeds u32", name.as_bstr()))
 }
 
 /// Why a planned table cannot be encoded. Only [`Diagnostic::from`] formats

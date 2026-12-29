@@ -338,10 +338,31 @@ const FOREGROUND_HASH_LIMIT: usize = 4 << 20;
 /// hashes for the first patch: more is left to that patch's proofs.
 const FOREGROUND_MEMBER_BYTES: usize = 64 << 20;
 
+// A directory can appear empty without changing a single input file.
+// Keeping the old negative probe would make every later proof fail.
+// Interface records are derived from the files after this decision.
+fn same_probes(stored: &[u8], offset: usize, current: &[String]) -> Option<()> {
+    let mut previous = bald_input_cache_notes::DecodedCacheNotes::decode(stored, offset)?;
+    if previous.counts.misses == 0 {
+        return current.is_empty().then_some(());
+    }
+    for _ in 0..previous.counts.notes {
+        previous.cursor.next_note()?;
+    }
+    let mut names = current.iter();
+    for _ in 0..previous.counts.misses {
+        let path = previous.cursor.next_path()?.path;
+        if !path.starts_with(bald_input_cache_notes::null_only::INTERFACE_RECORD) && names.next()? != path {
+            return None;
+        }
+    }
+    names.next().is_none().then_some(())
+}
+
 fn try_persist(
     par: &bald_par::Par,
     cache: CacheCommit<'_>,
-    pending: PendingCacheData<'_>,
+    mut pending: PendingCacheData<'_>,
     foreground: bool,
 ) -> std::io::Result<()> {
     let (Some(path), Some(output_path), Some(name_hash_keys)) =
@@ -367,6 +388,9 @@ fn try_persist(
     let rename_args_hash = arguments.rename_args_hash();
     let eff_args = if null_allowed(read) && out_stat.is_some() { args_hash } else { 0 };
     let eff_rename_args = if eff_args != 0 { rename_args_hash } else { 0 };
+    let library_detail = bald_dso_interface_record::take_word(&mut pending.misses);
+    pending.misses.sort_unstable();
+    pending.misses.dedup();
     // A rewrite is due when any input changed, or the stored null-path
     // state (args hash, notes) doesn't describe this invocation. Otherwise
     // only the output's identity moved — patch it in place.
@@ -379,7 +403,7 @@ fn try_persist(
                 l.notes,
                 l.notes_off,
                 pending.notes.iter().map(|n| (n.path.as_str(), n.size, n.time, n.racy)),
-            )
+            ) || eff_args != 0 && same_probes(l.notes, l.notes_off, &pending.misses).is_none()
         });
     if !needs_rewrite {
         return {
@@ -406,9 +430,6 @@ fn try_persist(
     notes.dedup_by(|a, b| a.path == b.path);
     bald_elf_archive_patch::tell_apart(&notes, &mut records);
     records.extend(bald_elf_archive_patch::archive_records(&notes));
-    let library_detail = bald_dso_interface_record::take_word(&mut misses);
-    misses.sort_unstable();
-    misses.dedup();
     if records.is_empty() && eff_args == 0 {
         return Err(std::io::Error::other("no cache is worth storing"));
     }

@@ -38,6 +38,15 @@ def HeaderReloc := written true none [(144+96+32,8),(144+96+40,4),(144+96+44,4)]
 /-- A program of 65 bytes puts the header at 72. -/
 def HeaderPlace := written false (some (filled 65 (by scalar_tac))) [(0x3c,4),(72,4)]
 
+/-- The flags in the header of a section `.x` that programs can read, write and run. Its row is 120 + 24 + 240 bytes in. -/
+def HeaderAccess :=
+  let plan := inputs false none
+  match (write_headers_inner (filled 1024 (by scalar_tac)) {plan with
+      output_sections := .from [⟨none,⟨.from [46#u8,120#u8] (by simp; scalar_tac)⟩,0xe0000020#u32,16#u64,4#u64,0x1000#u64,512#u64,true,none⟩] (by simp; scalar_tac)
+      section_order := .from [0#u32] (by simp; scalar_tac)}).match with
+  | .ok (.Ok _,file) => some (read file [(120+6,2),(120+24+240+12,4),(120+24+240+36,4)])
+  | _ => none
+
 /-- The warning and the bytes that change, from a load configuration at byte 1 of a file of `n` bytes. -/
 def flags (pe32 : Bool) (size : Std.U8) (n : Nat) (h : n + 6 ≤ Std.Usize.max) : Option (Bool × List (Nat × Nat)) :=
   match (write_dependent_load_flags (.from (0#u8 :: size :: 0#u8 :: 0#u8 :: 0#u8 :: List.replicate n 0#u8) (by simp; omega)) (some 1#usize) ⟨⟨0x201#u16,by decide⟩⟩ pe32).match with

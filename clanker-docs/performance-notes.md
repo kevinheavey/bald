@@ -4,6 +4,95 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Map references directly when large libraries supply export names
+
+When a link uses a large library with contiguous definition keys,
+Bald can map those keys into the library's slice of the result.
+A long reference list used to send every library back through a
+temporary vector of names. Split the references at dependency
+records instead. Each nonempty run fills the next part of that
+library's slice in parallel, in the original order.
+
+In LLD mode, Surf linked 3.1% faster with WebKit on x86-64.
+The other eight applications were within 0.6% either way.
+Each comparison used 192 pairs across eight executable copies on
+CPUs 0–5 with fresh outputs and no linker cache. Generated links
+with 4,096 plain, weak or versioned references were 3.1–5.6%
+faster with six workers. Larger lists varied, including a
+65,535-reference link that was flat with six workers and 9.4%
+faster with one.
+
+## Replacing an obsolete directory miss (2026-12-29)
+
+[Faber's executable cache](https://github.com/faberlang/faber/blob/e7f4a018f760d5183d167968b3085743bc7f1ba1/crates/faber/src/commands/ir_cache_clif.rs#L1-L24)
+prompted a check of which inputs decide whether a previous output
+can be reused. For a linker, they include the paths that did not
+produce a library. A new search directory can appear empty. After a
+full link, the directory exists and the relevant miss is now a file
+inside it. Updating only the output stamp left the old directory
+miss in place, forcing a full link every time.
+
+Compare the sorted, deduplicated probes on a full link before taking
+the stamp-only path. Exclude the library interface records that the
+writer adds later. Rebuild the cache if the probes differ or cannot
+be read. The first link after a directory appears still checks it.
+A library that arrives there later must be considered.
+
+On Linux x86-64, add an initially absent directory to the GNU
+`-rpath-link` search, link, then create the empty directory and
+link again. Subsequent invocations for Surf, gdalinfo, FFmpeg and
+ffprobe reused the output in all 360 trials. Before this change
+they repeated the full link in all 360. Elapsed time fell by 81.45–85.15%.
+With unchanged search paths across eight programs, the geometric
+mean moved by +0.03% for hits and +0.26% after deleting just the
+output. Building a new cache took +0.27% and linking with caching
+off took +0.46%. Those controls use `--no-incremental` for direct
+output comparisons and 60 pairs per case.
+These measurements include the compiler driver on CPUs 0–5 with
+six linker threads and `--no-fork`.
+
+## Reading three line registers for one warning (2026-12-29)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows outstanding names. [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+keeps a compact event stream in `compiler/link_ops.ren`. In Bald, a
+single GNU warning can still require walking a long stream of DWARF
+line instructions even after we stopped building a full table for it.
+
+For a common DWARF 4 or 5 encoding, read the stream with gimli's
+checked reader and track just address, file and line. Look up the
+file after finding the last winning row in each unit. A later
+sequence can start earlier, so stopping at the first higher address
+would be wrong. Start over with gimli's line engine on an unsupported
+operation or encoding, a read failure or arithmetic outside the range
+of the registers. This also covers changes to the file table.
+
+On Linux x86-64, GNU link time for the SQLite shell fell by 9.5%
+with `-static` and 8.9% with `-static-pie`. The two glibc warnings
+each need one location in a large object. Static Git and Ninja
+changed by less than 1% in either direction. These are geometric
+means of paired time ratios over 160 pairs per case on CPUs 0–5
+with ten copies per release build, fresh outputs, empty caches and
+the compiler driver on prebuilt inputs.
+
+## Reuse archive scans when grouping identical sections
+
+The archive reader already finds the fragments in a mergeable
+section. When identical sections share a scan, look up the first
+representative's prepared scan before reading its bytes again.
+Keep the same representative and use the ordinary scan if it has
+no prepared result. With 32 or more scans in a member, search by
+section index in the header order used by the reader. A linear
+search for every section could make the lookup cost quadratic.
+
+For three static SQLite builds on x86-64, paired elapsed times
+fell 1.4–1.8% in LLD mode and 0.6–1.0% in GNU mode. Each comparison
+used 160 pairs across ten executable copies, CPUs 0–5, fresh
+outputs and no linker cache. The benefit was smaller or absent
+with section GC. A generated 8,192-section member linked 10.4%
+faster with one worker in LLD mode. Reusing scans with a linear
+search throughout had made that same link 2.4 times as slow.
+
 ## Inputs that grew quadratically or never settled (2026-12-29)
 
 Generated links at N and 4N, beside LLD 18, looked for work that grows
@@ -13828,3 +13917,7 @@ reach. That leaves one scan and two rounds. A first link with the default cache 
 At `--threads=1`, Bald writes on its one thread since `d391bca70f`. Before, it
 wrote on threads of its own beside it, so one-thread times from before that
 commit are 3 to 7% lower than one CPU allows.
+
+WebAssembly links with debug information resolved the symbol of every function offset in it to find the objects whose
+code must not grow. In libc++ 89% of these name the same symbol as the one before, which are now skipped. C++ programs
+with libc++ 18 link with 0.3 to 1.6% fewer instructions (callgrind, one thread).

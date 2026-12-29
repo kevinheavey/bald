@@ -281,8 +281,13 @@ def start : Option String → Result (Option Nat)
 
 /-! ## Exports -/
 
-/-- What the image calls itself. -/
-def _root_.PeLink.Link.Job.name (j : Job) : String := CoreLink.named (j.module.getD (((System.FilePath.mk j.output).fileName).getD j.output))
+private def _root_.PeLink.Link.Job.fileName (j : Job) : String := ((System.FilePath.mk j.output).fileName).getD j.output
+
+/-- What programs that are linked with the import library ask for. -/
+def _root_.PeLink.Link.Job.name (j : Job) : String := CoreLink.named (j.module.getD j.fileName)
+
+/-- What the image calls itself. LLD only looks at the file's name. -/
+def _root_.PeLink.Link.Job.title (j : Job) : String := if j.bfd then j.name else CoreLink.named j.fileName
 
 /-- What an export leads to. -/
 def aim (e : Offered) : Result ExportTarget :=
@@ -438,7 +443,7 @@ def placeExports (x : Plan) : Result Plan :=
   if x.job.exports.isEmpty then .ok x else do
     require (!x.names.contains ".edata") "an input has an export directory of its own"
     let start := up x.job.sectionAlign ((x.outputs.back?.map fun o => o.address+o.size).getD x.headerSize)
-    let n := Tables.exportSize ⟨x.job.name,← x.offers⟩
+    let n := Tables.exportSize ⟨x.job.title,← x.offers⟩
     return { x with outputs := x.outputs.push ⟨".edata",0x40000040,start,n,n⟩, exports := (start,n) }
 
 /-- Debug information, and everything else. -/

@@ -286,6 +286,7 @@ def meaning (g j : Nat) : Result Referent :=
 
 /-- What symbol `k` of file `f` stands for there. -/
 def referent (f k : Nat) : Result Referent :=
+  if l.resolved.unmet f k then .error "undefined symbol that other files can do without" else
   match l.resolved.definition f k with
   | some (g,j) => l.meaning g j
   | none => do
@@ -695,9 +696,9 @@ structure Member where
   needed : Bool
   deriving Inhabited
 
-/-- The tables of a link by name. A section of a group that lost, or whose parent is
+/-- The tables of a link by name, given what stays. A section of a group that lost, or whose parent is
 not in the image, is not part of one. -/
-def Link.tables (l : Link) (im : Image) : HashMap String (List Member) := Id.run do
+def Link.tablesOf (l : Link) (kept : Thing → Bool) : HashMap String (List Member) := Id.run do
   let mut out : HashMap String (List Member) := {}
   for f in (List.range l.resolved.files.size).reverse do
     let some o := l.object? f | continue
@@ -707,12 +708,14 @@ def Link.tables (l : Link) (im : Image) : HashMap String (List Member) := Id.run
       let some s := o.sections[n]? | continue
       if s.dropped || s.discardable || s.flags &&& 0x20000000 != 0 || !listed l.options.job s.name || l.resolved.discarded f o n then continue
       let needed := s.size != 0 && match s.parent leaders with
-        | some p => (im.at (.part f p)).isSome
+        | some p => kept (.part f p)
         | none => s.flags &&& 0x1000 == 0 || !l.options.job.collect
-      if !needed && (im.at (.part f n)).isNone then continue
+      if !needed && !kept (.part f n) then continue
       let name := tableName l.options.job s.name
       out := out.insert name (⟨f,n,s,needed⟩ :: out.getD name [])
   return out
+
+def Link.tables (l : Link) (im : Image) : HashMap String (List Member) := l.tablesOf fun t => (im.at t).isSome
 
 /-- `p` may come before `q`. Groups are in no order within a file. -/
 def Member.before (p q : Member) : Bool :=
@@ -791,11 +794,24 @@ def isAutomatic (name : String) (f k : Nat) : Bool :=
 /-- A name as a DLL exports it. -/
 def bare (name : String) : String := if l.options.machine = .i386 && name.startsWith "_" then (name.drop 1).toString else name
 
+/-- The definitions that nobody has to name. -/
+def automatic : List Ask :=
+  if !l.exportsAll then [] else l.resolved.table.globals.toList.filterMap fun g => do
+    let (f,k) ← l.resolved.named g.name
+    -- LLD leaves out weak definitions.
+    if g.chosen.any (·.claim matches .fallback ..) then none
+    let name := l.bare g.name
+    if l.isAutomatic g.name f k then
+      some { name := if l.options.job.killAt && l.options.machine == .i386 then Offered.killAt name else name, target := .inr g.name } else none
+
 /-- What the DLL has to export. -/
 def asked : List Ask :=
-  l.options.exports ++ if !l.exportsAll then [] else l.resolved.table.globals.toList.filterMap fun g => do
-    let (f,k) ← l.resolved.named g.name
-    if l.isAutomatic g.name f k then some { name := l.bare g.name, target := .inr g.name } else none
+  let own := l.automatic
+  -- An export with a name that was asked for comes before one that nobody named. LLD forgets what only an object says of it.
+  let replaced := if l.options.bfd then ∅ else HashSet.ofList (own.map (·.name))
+  let chosen := l.options.exports.filter fun a => !(a.directive && replaced.contains a.name)
+  let named := HashSet.ofList (chosen.map (·.name))
+  chosen ++ own.filter fun a => !named.contains a.name
 
 /-- An export leads to what was asked for. -/
 def Serves (im : Image) (e : Export) (a : Ask) : Prop :=
@@ -841,9 +857,10 @@ def protections (p : Nat) : Nat :=
   -- `Handled` says when i386 programs with safe handlers must not have 0x400.
   p-(if l.options.machine != .i386 || l.options.job.safe then p &&& 0x400 else 0)-(if p &&& 0x40 = 0 then p &&& 0x20 else 0)-(if l.options.library || l.options.job.style == .gnu then p &&& 0x8000 else 0)
 
-/-- GNU ld makes up an address for each DLL. -/
+/-- GNU ld makes up an address for each DLL. A program that cannot use addresses above 2 GiB may be below that at once. -/
 def Base (found : Nat) : Prop :=
-  found = l.options.job.base ∨ l.options.library = true ∧ l.options.based = false ∧ l.options.job.style = .gnu
+  found = l.options.job.base ∨
+    l.options.library = false ∧ l.options.based = false ∧ l.options.job.large = some false ∧ found = 0x400000 ∨ l.options.library = true ∧ l.options.based = false ∧ l.options.job.style = .gnu
 
 instance (n : Nat) : Decidable (l.Base n) := inferInstanceAs (Decidable (_ ∨ _))
 
@@ -926,7 +943,9 @@ def Guarded (x : Output) : Prop :=
 
 /-- Programs that are linked with the import library ask for a DLL by this name. -/
 def title : Option String :=
-  l.options.title <|> l.options.job.out.map fun path => (path.splitOn "/").getLastD path
+  let file := l.options.job.out.map fun path => (path.splitOn "/").getLastD path
+  -- Only GNU ld takes the name in the definition file if the command names the file.
+  if l.options.bfd then l.options.title <|> file else file <|> l.options.title
 
 def Titled (x : Output) : Prop :=
   match x.view.exportName, l.title with
@@ -935,6 +954,18 @@ def Titled (x : Output) : Prop :=
 
 instance (x : Output) : Decidable (l.Guarded x) := inferInstanceAs (Decidable (_ → _))
 instance (x : Output) : Decidable (l.Titled x) := by unfold Titled; split <;> infer_instance
+
+/-- The oldest version of Windows that takes the file. -/
+def _root_.PeLink.Meaning.Output.version (x : Output) : Nat × Nat :=
+  (Elf.number x.bytes (optional x.bytes+48) 2,Elf.number x.bytes (optional x.bytes+50) 2)
+
+/-- Linkers have different defaults for each of the two numbers, and none asks for a newer Windows than here. -/
+def Version (found : Nat × Nat) : Prop :=
+  let asked := l.options.job.version
+  let usual := l.options.job.style.job.version
+  (found.1 = asked.1 ∨ asked.1 = usual.1 ∧ found.1 < asked.1) ∧ (found.2 = asked.2 ∨ asked.2 = usual.2)
+
+instance (n : Nat × Nat) : Decidable (l.Version n) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- What the headers have to say. -/
 structure Headed (x : Output) : Prop where
@@ -946,12 +977,16 @@ structure Headed (x : Output) : Prop where
   fixed : x.view.fixed = l.options.job.fixed
   stack : l.Stack x.view.stack
   heap : x.view.heap = l.options.job.heap
+  version : l.Version x.version
+  /-- IMAGE_FILE_LARGE_ADDRESS_AWARE: the program can use addresses above 2 GiB. -/
+  large : x.view.characteristics.testBit 5 = l.options.job.large.getD (l.options.machine.width == 8)
 
 instance (x : Output) : Decidable (l.Headed x) :=
   decidable_of_iff (x.view.machine = l.options.machine ∧ x.view.library = l.options.library ∧ l.Base x.view.base ∧
       l.Subsystem x.view.subsystem ∧ l.protections x.view.protections = l.protections l.options.job.protections ∧
-      x.view.fixed = l.options.job.fixed ∧ l.Stack x.view.stack ∧ x.view.heap = l.options.job.heap)
-    ⟨fun ⟨a,b,c,d,e,f,g,h⟩ => ⟨a,b,c,d,e,f,g,h⟩,fun ⟨a,b,c,d,e,f,g,h⟩ => ⟨a,b,c,d,e,f,g,h⟩⟩
+      x.view.fixed = l.options.job.fixed ∧ l.Stack x.view.stack ∧ x.view.heap = l.options.job.heap ∧
+      l.Version x.version ∧ x.view.characteristics.testBit 5 = l.options.job.large.getD (l.options.machine.width == 8))
+    ⟨fun ⟨a,b,c,d,e,f,g,h,i,j⟩ => ⟨a,b,c,d,e,f,g,h,i,j⟩,fun ⟨a,b,c,d,e,f,g,h,i,j⟩ => ⟨a,b,c,d,e,f,g,h,i,j⟩⟩
 
 /-- Memory that the system or the startup code writes or gives a meaning, and that the
 inputs do not account for: slots, base relocations, corrections, the functions of exception rows and handlers. -/

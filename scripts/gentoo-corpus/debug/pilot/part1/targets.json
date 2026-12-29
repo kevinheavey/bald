@@ -1,0 +1,64 @@
+{
+  "app-admin/chrpath-0.16-r1": {
+    "archive": "distfiles/00/chrpath-0.16.tar.gz",
+    "sha256": "bb0d4c54bac2990e1bdf8132f2c9477ae752859d523e141e72b3b11a12c26e7b",
+    "license": "GPL-2+",
+    "members": {
+      "COPYING": null, "AUTHORS": null, "README": [18, 22], "deb/copyright": null,
+      "main.c": [1, 9], "chrpath.c": [1, 35], "killrpath.c": [1, 12], "chrpath.1": [1, 13]
+    },
+    "exceptions": [
+      "GPL v2 COPYING and unversioned README/deb wording. Check the scope of the man page's later-version option and the two mailing-list contributions, including personal addresses."
+    ]
+  },
+  "app-admin/cpulimit-3.1": {
+    "archive": "distfiles/b1/cpulimit-3.1.tar.gz",
+    "sha256": "946994ec60f39f03095b89bd74e660b89c14c82aba7545669398e302bc7b234c",
+    "license": "GPL-2",
+    "members": {"LICENSE": null, "README": [17, 25], "cpulimit.c": [1, 24]},
+    "exceptions": ["Review the request to send modifications in cpulimit.c alongside the explicit v2 wording."]
+  },
+  "app-admin/cronolog-1.6.2-r7": {
+    "archive": "distfiles/03/cronolog-1.6.2.tar.gz",
+    "sha256": "65e91607643e5aa5b336f17636fa474eb6669acc89288e72feb2f54a27edb88e",
+    "license": "GPL-2+ Apache-1.0",
+    "additional_texts": ["LGPL-2"],
+    "members": {
+      "COPYING": null, "AUTHORS": null,
+      "src/cronolog.c": [1, 83], "src/cronotest.c": [1, 73],
+      "src/cronoutils.c": [1, 70], "src/cronoutils.h": [1, 72], "src/config.h": [1, 17],
+      "lib/getopt.c": [1, 25], "lib/getopt1.c": [1, 20], "lib/getopt.h": [1, 20],
+      "lib/strptime.c": [1, 19], "lib/localtime_r.c": [1, 6]
+    },
+    "exceptions": [
+      "Check Apache clauses 3 and 6, naming limits and Ford & Mason original contributor acknowledgment. Reconcile with GPL v2 COPYING, Gentoo GPL-2+ and the missing LICENSE referenced by config.h.",
+      "Check libutil.a membership and linked objects for each program. GNU getopt and strptime files say Library GPL v2 or later (COPYING.LIB absent), localtime_r.c says public domain."
+    ]
+  },
+  "app-admin/fetchlog-1.6": {
+    "archive": "distfiles/5b/fetchlog-1.6.tar.gz",
+    "sha256": "b6afa2b8e55ab560e1fcc30f4af945d54ebfb8935fee967bcd5c26b65666eff2",
+    "license": "GPL-2+",
+    "members": {"LICENSE": null, "fetchlog.c": [1, 23], "fetchlog.1": [1, 6]},
+    "exceptions": []
+  },
+  "app-admin/fifo-cronolog-1.3.0": {
+    "archive": "distfiles/c4/fifo-cronolog-1.3.0.tar.gz",
+    "sha256": "c649c9e21bbd2b535a03ed520d453d9dc0f586aa187503e208212e8b0655a3ac",
+    "license": "BSD-2 GPL-2",
+    "members": {
+      "COPYING": null, "AUTHORS": null, "fifo-cronolog.c": [1, 4],
+      "fifo-cronolog-setup": [1, 3], "openrc/fifo-cronolog.initd": [1, 3]
+    },
+    "exceptions": [
+      "Retain both Gentoo Foundation date ranges. C and setup say BSD-2-Clause. Check package GPL-2 against the OpenRC script's GPL-2.0-or-later and distinguish installed scripts from linked code."
+    ]
+  },
+  "app-admin/genromfs-0.5.7": {
+    "archive": "distfiles/d4/genromfs-0.5.7.gh.tar.gz",
+    "sha256": "2d16d217b11a28809454ddab0cd7c1c0865af8ea79ac0e86af03ab82320f02ab",
+    "license": "GPL-2+",
+    "members": {"COPYING": null, "genromfs.c": [1, 17], "genromfs.lsm": null},
+    "exceptions": []
+  }
+}

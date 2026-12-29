@@ -19,14 +19,27 @@ structure Ask where
   nameless : Bool := false
   /-- An object file or `/export` gave the name, as i386 symbols have it. -/
   decorated : Bool := false
+  /-- What only import libraries need: `data`, `constant` and `private`, in this order. -/
+  marks : List String := []
+  /-- Only an object asks for it. -/
+  directive : Bool := false
   deriving Repr
+
+def Ask.wish (a : Ask) : Wish :=
+  let (target,forward) := match a.target with
+    | .inl (.forward t) => (t,true)
+    | .inl (.address n) => (toString n,true)
+    | .inr s => (s,false)
+  ⟨a.name,target,forward,a.ordinal,a.nameless,a.marks,a.directive⟩
+
+def Ask.mark (a : Ask) (word : String) : Ask := {a with marks := ["data","constant","private"].filter fun m => m == word || a.marks.contains m}
 
 /-- The name that others import. LLD leaves only `__stdcall` names of i386 as they are. -/
 def Ask.plain (a : Ask) (style : Style) (m : Machine) : Ask :=
   if a.decorated && style == .microsoft && m == .i386 && a.name.startsWith "_" && !a.name.contains '@' then
     {a with name := (a.name.drop 1).toString} else a
 
-instance : Inhabited Ask := ⟨⟨"",.inr "",none,false,false⟩⟩
+instance : Inhabited Ask := ⟨⟨"",.inr "",none,false,false,[],false⟩⟩
 
 structure Options where
   job : Job
@@ -65,8 +78,8 @@ private def readOrdinal (s : String) : Result Nat := match s.toNat? with
 private def readTarget (s : String) : Ask :=
   match s.splitOn "=" with
   | [name,target] =>
-    ⟨name,if (target.splitOn ".").length > 1 && !target.startsWith "." then .inl (.forward target) else .inr target,none,false,false⟩
-  | _ => ⟨s,.inr s,none,false,false⟩
+    ⟨name,if (target.splitOn ".").length > 1 && !target.startsWith "." then .inl (.forward target) else .inr target,none,false,false,[],false⟩
+  | _ => ⟨s,.inr s,none,false,false,[],false⟩
 
 /-- The value of `/export`. None for one that only import libraries mention. -/
 def readExport (s : String) : Result (Option Ask) := do
@@ -76,7 +89,7 @@ def readExport (s : String) : Result (Option Ask) := do
     if r.startsWith "@" then ask := {ask with ordinal := some (← readOrdinal (r.drop 1).toString)}
     else match r.toLower with
       | "noname" => ask := {ask with nameless := true}
-      | "data" | "constant" | "private" => pure ()
+      | "data" | "constant" | "private" => ask := ask.mark r.toLower
       | _ => throw s!"unsupported export {s}"
   return some ask
 
@@ -106,7 +119,7 @@ private def exportLine (style : Style) : List String → Result Ask
       | w::rest =>
         if w.startsWith "@" then do flags {ask with ordinal := some (← readOrdinal (w.drop 1).toString)} rest
         else if w == "NONAME" then flags {ask with nameless := true} rest
-        else if ["DATA","CONSTANT","PRIVATE"].contains w then flags ask rest
+        else if ["DATA","CONSTANT","PRIVATE"].contains w then flags (ask.mark w.toLower) rest
         else .error s!"unsupported export {name} {w}"
     let ask ← flags ask rest
     -- GNU ld drops the suffix of a function that pops its arguments only on request.
@@ -116,31 +129,37 @@ private def exportLine (style : Style) : List String → Result Ask
 
 /-- A module definition file. -/
 def Options.define (o : Options) (text : String) : Result Options := do
+  let offer := fun words => do
+    let a ← exportLine o.job.style words
+    if o.bfd then gnuTarget a.wish.target
+    return a
   let mut o := o
   let mut inside := false
+  let mut sizes := false
   for line in text.splitOn "\n" do
     match wordsOf line with
     | [] => pure ()
     | "EXPORTS"::rest =>
       inside := true
-      if !rest.isEmpty then o := {o with exports := o.exports ++ [← exportLine o.job.style rest]}
+      if !rest.isEmpty then o := {o with exports := o.exports ++ [← offer rest]}
     | "LIBRARY"::rest =>
       inside := false
-      o := {o with library := true, title := rest.head?.map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".dll"}
-    | "NAME"::rest => inside := false; o := {o with title := rest.head? <|> o.title}
+      o := {o with library := true, title := (rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".dll"}
+    | "NAME"::rest => inside := false; o := {o with title := rest.head?.filter (· != "BASE") <|> o.title}
+    | "VERSION"::_ | "HEAPSIZE"::_ | "STACKSIZE"::_ => inside := false; sizes := true
     | words =>
       if !inside then throw s!"unsupported statement in a definition file: {" ".intercalate words}"
-      o := {o with exports := o.exports ++ [← exportLine o.job.style words]}
-  return o
+      o := {o with exports := o.exports ++ [← offer words]}
+    if (wordsOf line).contains "BASE" then sizes := true
+  if !sizes then return o
+  -- Our own linker's reader knows these.
+  let d ← Definition.parse text
+  return {o with job := ← Link.define o.job {d with name := none, exports := #[]}, based := o.based || d.base.isSome}
 
 /-! ## Options
 
 Everything that `PeLinkOptions` refuses and this understands is taken out of
 the arguments. The rest goes there. -/
-
-/-- Operands that stand for the ends of a group. No path is like them. -/
-def opens : String := "(\n"
-def closes : String := ")\n"
 
 /-- What remains to be parsed, and the definition files to read. -/
 structure Split where
@@ -149,8 +168,8 @@ structure Split where
   definitions : List String := []
 
 private def gnuIgnored : List String :=
-  ["kill-at","enable-auto-image-base","disable-auto-image-base","insert-timestamp","build-id","strip-all-symbols","verbose","v","t","trace",
-   "k","leading-underscore","no-leading-underscore","no-demangle","demangle","incremental","no-incremental","appcontainer"]
+  ["enable-auto-image-base","disable-auto-image-base","insert-timestamp","build-id","strip-all-symbols","verbose","v","t","trace",
+   "leading-underscore","no-leading-underscore","no-demangle","demangle","incremental","no-incremental","appcontainer"]
 private def gnuIgnoredValues : List String := ["Map","pdb","threads","reproduce","error-limit","mllvm","Xlink","dependency-file","implib","out-implib"]
 
 private def Options.lower (o : Options) (names : List String) : Options := {o with delayed := o.delayed ++ names.map (·.toLower)}
@@ -191,7 +210,7 @@ private partial def splitGnu (s : Split) : List String → Result Split
 
 private def windowsIgnored : List String :=
   ["debug","map","mapinfo","manifest","manifestuac","manifestfile","manifestdependency","manifestinput","lldmap","implib","release",
-   "build-id","debugtype","opt:lldtailmerge","order","call-graph-profile-sort","stub","noexp","noimplib","functionpadmin","lldmingw",
+   "build-id","debugtype","opt:lldtailmerge","order","call-graph-profile-sort","stub","noexp","noimplib","functionpadmin",
    "auto-import","runtime-pseudo-reloc","demangle","pdbstream","pdbsourcepath","swaprun","reproduce","linkrepro","delay","driver","emitpogophaseinfo"]
 
 private def splitWindows (s : Split) (arg : String) : Result Split := do
@@ -202,6 +221,7 @@ private def splitWindows (s : Split) (arg : String) : Result Split := do
   let (name,value) := splitOption (if arg.startsWith "--" then (arg.drop 1).toString else arg)
   match name, value with
   | "dll", none => return {s with options := {o with library := true}}
+  | "lldmingw", none => return {s with options := {o with job := {o.job with mingw := true}}}
   | "noentry", none => return {s with options := {o with noEntry := true}}
   | "export", some v => return {s with options := {o with exports := o.exports ++ (← readExport v).toList}}
   | "def", some v | "deffile", some v => return {s with definitions := s.definitions ++ [v]}
@@ -216,15 +236,14 @@ private def splitWindows (s : Split) (arg : String) : Result Split := do
   | _, _ => return if windowsIgnored.contains name then s else keep
 
 def parseOptions (style : Style) (bfd visual : Bool) (args : List String) : Result (Options × List String) := do
-  -- `lld-link` folds equal functions unless it writes debug information.
   let debugs := args.any fun a => ["/debug","-debug"].contains a.toLower || (a.toLower.startsWith "/debug:" || a.toLower.startsWith "-debug:") && !a.toLower.endsWith ":none"
   let incremental := args.any fun a => ["/incremental","-incremental","--incremental"].contains a.toLower
   let patches := visual && incremental
-  -- Microsoft's linker folds them whenever it drops what is unused.
+  -- Equal functions are folded if what is unused is dropped. With debug information that takes an option.
   let drops := args.foldl (init := !debugs && !patches) fun on a =>
     if !(a.toLower.startsWith "/opt:" || a.toLower.startsWith "-opt:") then on else
       (a.toLower.drop 5).toString.splitOn "," |>.foldl (init := on) fun on w => if w == "ref" then true else if w == "noref" then false else on
-  let start : Split := ⟨{bfd, incremental, job := style.job, folds := style == .microsoft && if visual then drops else !debugs},[],[]⟩
+  let start : Split := ⟨{bfd, incremental, job := style.job, folds := style == .microsoft && drops},[],[]⟩
   let s ← match style with
     | .gnu => splitGnu start args
     | .microsoft => args.foldlM splitWindows start
@@ -232,7 +251,8 @@ def parseOptions (style : Style) (bfd visual : Bool) (args : List String) : Resu
   let rest := s.rest.reverse
   -- With `/debug` alone nothing is left out or folded, and for Microsoft's linker with `/incremental` too.
   let rest := if style == .microsoft && (debugs || patches) then "/opt:noref"::rest else rest
-  let j ← finish (← parse style rest)
+  let j ← finish (← parse style rest bfd visual)
+  let j := {j with mingw := o.job.mingw}
   -- `Gathered.referent` finds data of DLLs itself.
   return ({o with job := {j with automatic := false}, based := j.base != 0},s.definitions)
 
@@ -240,7 +260,10 @@ def parseOptions (style : Style) (bfd visual : Bool) (args : List String) : Resu
 def Options.directive (o : Options) (arg : String) : Result Options := do
   let (name,value) := splitOption arg
   match name, value with
-  | "export", some v => return {o with exports := o.exports ++ (← readExport v).toList}
+  | "export", some v => do
+    let v ← if o.bfd then gnuDirective v else pure v
+    let new := (← readExport v).toList
+    return {o with exports := o.exports ++ new.map ({· with directive := true})}
   | "exclude-symbols", some v => return {o with excluded := o.excluded ++ v.splitOn ","}
   | "guardsym", _ | "guard", _ | "defaultlib", none => return o
   | _, _ => return {o with job := ← Link.directive o.job arg}
@@ -250,7 +273,8 @@ def Options.directive (o : Options) (arg : String) : Result Options := do
 /-- The import records that a library for a DLL would have. MinGW linkers take the DLL itself. -/
 def importsOf (path : String) (b : ByteArray) : Result (Array Input) := do
   let ⟨v,_⟩ ← inspect b
-  let some library := v.exportName | throw s!"{path} exports nothing"
+  require v.library "a program cannot be linked against"
+  let some library := v.exportName | throw "it exports nothing"
   return v.exports.flatMap fun x => (x.names.map fun name =>
     let code := match x.target with
       | .address a => v.regions.any fun r => r.execute && r.address ≤ a && a < r.address+r.size
@@ -272,7 +296,7 @@ def ownFile (style : Style) (m : Machine) : ObjectFile :=
   let file := linker style m
   let bare := fun (name : String) => if m = .i386 then (name.drop 1).toString else name
   let w := m.width
-  let word := fun (n : Nat) (s : Section) => {s with size := w, align := some w, data := le w (if n = 0 then 0 else 2^(8*w)-1)}
+  let word := fun (n : Nat) (s : Section) => {s with size := w, align := some 1, data := le w (if n = 0 then 0 else 2^(8*w)-1)}
   let list := ".ctors .ctors.~ .dtors .dtors.~".splitOn " "
   let sections := (file.sections.filter fun s => s.name == Link.headers || list.contains s.name).map fun s =>
     if s.name == Link.headers then s else word (if s.name.endsWith "~" then 0 else 1) s
@@ -293,6 +317,8 @@ structure Gathered where
   /-- The symbol of the entry point, if there is one. -/
   entry : Option String
   resolved : Resolved
+  /-- Why there can be no such link, if the files contradict each other. Only a link that was read with `lax` can have this. -/
+  clash : Option String := none
   deriving Inhabited
 
 /-- The entry point and subsystem. -/
@@ -309,91 +335,13 @@ def Options.start (o : Options) (j : Job) (inputs : List Input) : Result (Option
   else Link.start j inputs
 
 /-- The spelling of a name in object files: with the underscore of i386, and there
-perhaps with the size of the arguments. -/
+perhaps with the size of the arguments. A `__fastcall` function has an `@` in place of the underscore. -/
 def spelling (m : Machine) (known : String → Bool) (names : List String) (name : String) : String :=
   if known name || m ≠ .i386 then name else
     let plain := "_" ++ name
-    if known plain then plain else (names.find? fun n => n.startsWith (plain ++ "@")).getD plain
+    if known plain then plain else (names.find? fun n => isStdcall plain n || isStdcall ("@" ++ name) n).getD plain
 
-/-- For GNU ld a name on the command line needs a definition even if objects can do without. -/
-def Options.strengthen (o : Options) (lenient : List String) : Input → Input
-  | .object f => .object { f with symbols := f.symbols.map fun s =>
-      if o.bfd && s.weak.isSome && o.job.roots.contains s.name && !lenient.contains s.name then {s with weak := none} else s }
-  | x => x
-
-private def missing (r : Resolved) : List String := r.table.undefined
-
-/-- A file that GNU ld may load. -/
-structure Candidate where
-  file : Input
-  /-- Load it even if nothing needs it. -/
-  whole : Bool
-  /-- The names by which the library lists it. -/
-  names : List String
-  /-- The library, and the position in it. -/
-  id : String × Nat
-
-/-- What GNU ld loads. It goes through each library where the command names it, and through a
-group until that gives nothing more. A name that is still missing afterwards is an error for it. Bald then
-looks in all libraries. -/
-def bfdSearch : Search (Resolved × HashSet (String × Nat)) Candidate where
-  wants | (r,loaded), x => x.whole || !loaded.contains x.id && x.names.any fun name =>
-    -- Unlike LLD, it takes a definition from a library over the fallback of a weak external.
-    let open_ := fun name => (r.table.find? name).any fun g => g.chosen.all (·.claim matches .fallback) && g.strict
-    open_ name || name.startsWith "__imp_" && open_ (name.drop 6).toString && !(r.table.find? name).any (·.chosen.isSome)
-  load | (r,loaded), x => return (← r.load x.file,loaded.insert x.id)
-
-/-- Files between the ends of groups. -/
-private def grouped (all : List (List α)) (now : Option (List α)) : List (α ⊕ Bool) → List (List α)
-  | [] => (match now with | some g => g.reverse::all | none => all).reverse
-  | .inl x :: rest => match now with
-    | some g => grouped all (some (x::g)) rest
-    | none => grouped ([x]::all) none rest
-  | .inr open_ :: rest => grouped (match now with | some g => g.reverse::all | none => all) (if open_ then some [] else none) rest
-
-def gatherBfd [Disk m] (rules : Rules m) (added : Machine → ObjectFile) (j : Job) : m Link.Gathered := do
-  let mut cache : HashMap String Input := {}
-  let mut found : List (Input ⊕ Bool) := []
-  for o in j.inputs do
-    let whole := match o with
-      | .file _ w | .library _ _ w => w
-    if let .file path _ := o then
-      if path == opens || path == closes then found := .inr (path == opens) :: found; continue
-    let path ← Link.find j o
-    let x ← match cache[path]? with
-      | some x => pure x
-      | none => rules.read path (← Disk.read path) false
-    cache := cache.insert path x
-    found := .inl (match x with | .archive p ms _ s => .archive p ms whole s | x => x) :: found
-  let files := found.reverse
-  let inputs := files.filterMap (·.getLeft?)
-  let machine := j.machine <|> (inputs.findSome? fun
-    | .object o => o.machine
-    | _ => none)
-  let j ← Disk.lift (j.settle (machine.getD .x64))
-  let (entry,subsystem) ← Disk.lift (rules.start j inputs)
-  let members := fun (path : String) (ms : Array Input) (whole sorted : Bool) =>
-    -- The sorted index of a Windows library lists only the first member with a name.
-    (ms.foldl (init := (([] : List Candidate),({} : HashSet String))) fun (l,seen) x =>
-      let names := if sorted then x.names.filter (!seen.contains ·) else x.names
-      (⟨x,whole,names,path,l.length⟩::l,if sorted then seen.insertMany names else seen)).1.reverse
-  let pool : Input → List Candidate := fun
-    | .archive path ms whole sorted => members path ms whole sorted
-    | x => [⟨x,true,[],"",0⟩]
-  let groups := grouped [] none (files.map (·.map pool id))
-  let r ← Disk.lift (do (← ({} : Resolved).load (.object (added j.target))).ask (j.roots.toList ++ entry.toList))
-  let (r,loaded) ← Disk.lift (bfdSearch.run (r,{}) groups)
-  let libraries := files.filterMap fun
-    | .inl (.archive path ms false sorted) => some (members path ms false sorted)
-    | _ => none
-  let r ← if (r.table.undefined).isEmpty then pure r else
-    Disk.lift do return (← bfdSearch.run (r,loaded) [libraries]).1
-  let c : Choosing := {resolved := r, alternates := j.alternates.toList, guessed := fun _ => j.target == .i386 && j.conventions}
-  let (c,_) ← Disk.lift (c.substitute (c.alternates ++ c.guesses))
-  let k ← Disk.lift (rules.directed j c.resolved)
-  return ⟨{k with subsystem := some subsystem},entry,c.resolved⟩
-
-def Options.gather [Disk m] (o : Options) : m Gathered := do
+def Options.gather [Disk m] (o : Options) (lax : Bool := false) : m Gathered := do
   -- Directives add options, which a job has no room for. They are read again at the end.
   let quiet := fun (j : Job) (r : Resolved) => do
     let o ← r.files.foldlM (init := {o with job := j}) fun o => fun
@@ -401,11 +349,12 @@ def Options.gather [Disk m] (o : Options) : m Gathered := do
       | .import _ => .ok o
     return o.job
   let rules := fun (lenient : List String) => (⟨o.start,quiet,fun path b whole => do
-    return o.strengthen lenient (← readFile path b whole)⟩ : Rules m)
+    let x ← readFile path b whole
+    return if o.bfd then strengthen o.job.roots lenient x else x,lax⟩ : Rules m)
   let own := ownFile o.job.style
-  let gatherWith := if o.bfd then gatherBfd else Link.gatherWith
+  let gatherWith := fun rules own => if o.bfd then gatherBfd rules fun m => [own m] else Link.gatherWith rules own
   let first ← gatherWith (rules []) own o.job
-  let lenient := if o.bfd then (missing first.resolved).filter o.job.roots.contains else []
+  let lenient := if o.bfd then first.resolved.table.undefined.filter o.job.roots.contains else []
   let rules := rules lenient
   let first ← if lenient.isEmpty then pure first else gatherWith rules own o.job
   let all ← Disk.lift (first.resolved.files.foldlM (init := {o with job := first.job}) fun o => fun
@@ -415,28 +364,32 @@ def Options.gather [Disk m] (o : Options) : m Gathered := do
   let names := first.resolved.table.globals.toList.map (·.name)
   let all := {all with job := first.job}
   let spell := spelling all.machine known names
-  -- MinGW finds data of a DLL under the name of its address slot.
-  let slots := if o.job.style == .gnu then (missing first.resolved).map ("__imp_" ++ ·) else []
+  -- MinGW finds data of a DLL under the name of its address slot. `bfdSearch` does so itself.
+  let slots := if o.job.style == .gnu && !o.bfd then first.resolved.table.undefined.map ("__imp_" ++ ·) else []
   let asked := all.exports.filterMap fun a => a.target.getRight?.map spell
   let helper := if all.delayed.isEmpty then [] else [all.helper]
   let more := (slots ++ asked ++ helper).filter (!known ·)
   let final ← if more.isEmpty then pure first else gatherWith rules own {o.job with roots := o.job.roots ++ more.toArray}
-  let exports := all.exports.map fun a => {a.plain o.job.style all.machine with target := a.target.map id spell}
+  let exports := all.exports.map fun a =>
+    {a.plain o.job.style all.machine with target := a.target.map id spell}
+  let exports := if o.bfd then (mergeGnu Ask.wish (fun a r => {a with ordinal := r.ordinal, nameless := r.nameless}) exports).chosen else
+    (mergeWindows Ask.wish ({· with directive := false}) exports).chosen
+  let exports := if o.job.killAt && all.machine == .i386 then renamed Ask.wish (fun a => {a with name := Offered.killAt a.name}) exports else exports
   let job := if o.library && !o.based then
       {final.job with base := if final.job.target = .i386 then 0x10000000 else 0x180000000} else final.job
   let job ← Disk.lift (movable job)
-  return ⟨{all with job, exports, folds := all.folds},final.entry,final.resolved⟩
+  return ⟨{all with job, exports, folds := all.folds},final.entry,final.resolved,none⟩
 
 /-- Read the inputs of the link that `args` describes. With `bfd` they are for GNU ld and with `visual` for Microsoft's
-linker, where LLD would read them differently. -/
-def load [Disk m] (style : Style) (bfd visual : Bool) (searches args : List String) : m Gathered := do
+linker, where LLD would read them differently. With `lax`, definitions that contradict each other are no error. -/
+def load [Disk m] (style : Style) (bfd visual : Bool) (searches args : List String) (lax : Bool := false) : m Gathered := do
   let args ← Command.expand (if style == .gnu then .gnu else .windows) 16 args
   let (o,definitions) ← Disk.lift (parseOptions style bfd visual args)
   let mut o := {o with job.searches := o.job.searches ++ searches.toArray}
   for path in definitions do
     o ← Disk.lift (label path (o.define (← Disk.text path)))
-  let g ← o.gather
+  let g ← o.gather lax
   let limit := if !bfd then 32 else if g.options.job.target == .x64 then 16 else 4
-  return {g with resolved.files := lowerCommons limit g.options.job.alignments g.resolved.table g.resolved.files}
+  return {g with clash := g.resolved.clash, resolved.files := lowerCommons limit g.options.job.alignments g.resolved.table g.resolved.files}
 
 end PeLink.Meaning

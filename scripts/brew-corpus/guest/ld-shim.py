@@ -2,7 +2,7 @@
 
 /opt/corpus/mode selects:
   (absent)  run Apple ld only
-  capture   Apple ld's result is used; bald links the same inputs beside it
+  capture   Apple ld's result is used; bald, if there is one, links the same inputs beside it
   bald      bald's result is used; Apple ld is not run
 
 Each link adds records/ID.json, its inputs by SHA-256 in store/, and both
@@ -92,6 +92,23 @@ def dependency_inputs(path):
     return [os.fsdecode(e[1:]) for e in data.split(b"\0") if e[:1] == b"\x10"]
 
 
+def named(args, output):
+    """Files that the arguments name: Apple's list lacks those of options, such as -exported_symbols_list."""
+    names = ("-o", "-install_name", "-dylib_install_name", "-final_output", "-rpath", "-dylib_file", *WRITES)
+    return [a for before, a in zip(["", *args], args) if before not in names and a != output and os.path.isfile(a)]
+
+
+def searched(args):
+    """The files that `-l` options mean, by the names that they are looked up with: Apple's list has the target of a symbolic link."""
+    folders, out = [a[2:] for a in args if a.startswith("-L") and a != "-L"], []
+    for a in args:
+        name = re.match(r"-(?:l|(?:weak|hidden|needed|reexport|upward|delay|merge)-l)(.+)", a)
+        if name and not a.startswith("-lto"):
+            places = (os.path.join(folder, f"lib{name[1]}{end}") for folder in folders for end in (".tbd", ".dylib", ".a"))
+            out += [path for path in places if os.path.isfile(path)][:1]
+    return out
+
+
 def redirect(args, output, scratch):
     out, i, seen = [], 0, False
     while i < len(args):
@@ -153,17 +170,19 @@ def main():
             code, err, record["apple_seconds"] = timed([APPLE, *argv, *extra], env)
             theirs = os.path.join(scratch, "bald", os.path.basename(output))
             os.makedirs(os.path.dirname(theirs))
+            bald, bald_err = None, b""
             try:
-                bald, bald_err, record["bald_seconds"] = timed(
-                    [BALD, *redirect(args, theirs, os.path.dirname(theirs))], bald_env,
-                    stdout=subprocess.DEVNULL, timeout=600)
+                if os.path.exists(BALD):  # without it, only Apple's ld is recorded
+                    bald, bald_err, record["bald_seconds"] = timed(
+                        [BALD, *redirect(args, theirs, os.path.dirname(theirs))], bald_env,
+                        stdout=subprocess.DEVNULL, timeout=600)
             except subprocess.TimeoutExpired:
-                bald, bald_err = "timeout", b""
+                bald = "timeout"
             record.update(apple_exit=code, apple_stderr=err[-20000:].decode(errors="replace"),
                           bald_exit=bald, bald_stderr=bald_err[-20000:].decode(errors="replace"))
-            agree = (code == 0) == (bald == 0)
+            agree = bald is None or (code == 0) == (bald == 0)
             if not record["probe"] or not agree:
-                found = dependency_inputs(deps) or [a for a in args if os.path.isfile(a) and a != output]
+                found = dependency_inputs(deps) + named(args, output) + searched(args)
                 record["inputs"] = keep(found, cwd)
                 folder = f"{WORK}/out/{ident}"
                 os.makedirs(folder)
@@ -195,6 +214,8 @@ def keep(paths, cwd):
             continue
         sha = digest(real)
         entry = {"path": path, "sha256": sha, "size": os.path.getsize(real)}
+        if real != os.path.normpath(os.path.join(cwd, path)):
+            entry["real"] = real
         if real.startswith(SYSTEM):
             entry["system"] = True  # Apple's files: matched by hash, never copied
         else:

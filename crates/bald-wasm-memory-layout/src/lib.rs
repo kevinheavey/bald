@@ -1,10 +1,10 @@
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, ensure};
-use bald_ragged_table::RaggedTable;
 use bald_wasm_dwarf::dwarf;
 use bald_wasm_memory_types::{LaidOut, MemoryInputs, MemoryState};
 use bald_wasm_segments::segments;
 mod common;
+mod place;
 use common::{Collecting, CommonTable};
 #[derive(Clone, Copy)]
 struct AlignmentPower(u32);
@@ -70,62 +70,36 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         (names.get(objects, (oi, di)), objects[oi].data[di].tls)
     });
     let mut strings = bald_wasm_strings::strings::Strings::new(opts, objects, &data)?;
-    let mut data_addrs = RaggedTable::filled(objects.iter().map(|object| object.data.len()), None);
-    let data_start =
-        bald_wasm_room::data_start(opts.module.global_base, opts.module.stack_first.then_some(opts.module.stack_size));
+    let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
+    // Without section GC every synthetic symbol is kept, but, as in
+    // wasm-ld, only a reference or an export defines __heap_base, and
+    // nothing does in PIC output.
+    let heap_defined = || {
+        if opts.module.gc.enabled() {
+            synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base")
+        } else {
+            let mut named = opts.exports.iter().chain(&opts.export_if_defined);
+            !opts.pic() && (opts.export_all || named.any(|n| n == "__heap_base"))
+        }
+    };
+    let data_start = bald_wasm_room::data_start(
+        opts.module.global_base,
+        opts.module.stack_first.then_some(opts.module.stack_size),
+        || {
+            !data.is_empty()
+                || opts.reserves_memory_room()
+                || heap_referenced
+                || heap_defined()
+                || symbols.iter().any(|r| objects[r.0].symbols[r.1].common())
+        },
+    );
     ensure!(
         !opts.module.stack_first || data_start >= opts.module.stack_size,
         "--global-base cannot be less than stack size when --stack-first is used"
     );
     ensure!(data_start <= resolved.address_limit, "linear memory overflow");
-    let mut memory_end = data_start;
-    let mut tls_bounds = None;
-    for bounds in segment_starts.windows(2) {
-        let segment = &data[bounds[0]..bounds[1]];
-        // Each output segment starts at its largest alignment.
-        let alignment = segment.iter().map(|&(oi, di)| objects[oi].data[di].alignment()).max().unwrap_or(0);
-        memory_end = AlignmentPower(alignment).align(memory_end)?;
-        let start = memory_end;
-        // Ordinary segments depend on lengths and alignments, so body edits
-        // preserve their address plan. String pools retain their content proof.
-        if segment.iter().all(|&(oi, di)| !objects[oi].data_strings[di] || strings.pool((oi, di)).is_none()) {
-            let shape: Vec<_> = segment
-                .iter()
-                .map(|&(oi, di)| {
-                    let d = &objects[oi].data[di];
-                    (AlignmentPower(d.alignment()).bytes().0, d.bytes.len() as u64)
-                })
-                .collect();
-            let (end, addresses) =
-                bald_layout_sequence::place(opts.replan.as_deref(), b"wasm-data", memory_end, &shape)?;
-            for (&(oi, di), address) in segment.iter().zip(addresses) {
-                data_addrs[oi][di] = Some(address);
-            }
-            memory_end = end;
-            if segment.first().is_some_and(|&(oi, di)| objects[oi].data[di].tls) {
-                tls_bounds = Some((start, memory_end, alignment));
-            }
-            continue;
-        }
-        for &(i, di) in segment {
-            let d = &objects[i].data[di];
-            // Native string pools only admit segments carrying the string flag.
-            // Other data needs no sparse-index lookup here or during relocation.
-            if objects[i].data_strings[di]
-                && let Some(placed) = strings.place((i, di), memory_end)?
-            {
-                memory_end = placed.end;
-                data_addrs[i][di] = Some(placed.address);
-                continue;
-            }
-            memory_end = AlignmentPower(d.alignment()).align(memory_end)?;
-            data_addrs[i][di] = Some(memory_end);
-            memory_end = memory_end.checked_add(d.bytes.len().try_into()?).context("linear memory overflow")?;
-        }
-        if segment.first().is_some_and(|&(oi, di)| objects[oi].data[di].tls) {
-            tls_bounds = Some((start, memory_end, alignment));
-        }
-    }
+    let place::Placed { addresses: data_addrs, end: mut memory_end, tls: tls_bounds } =
+        place::segments(objects, &data, &segment_starts, &mut strings, opts.replan.as_deref(), data_start)?;
     // Without TLS, __tls_base is the start of the data, as in wasm-ld.
     use bald_wasm_memory_types::TlsLayout;
     let tls = match tls_bounds {
@@ -184,7 +158,6 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let data_end = memory_end;
     let stack = Stack::place(data_end, opts.module.stack_size, opts.module.stack_first, opts.pic())
         .map_err(anyhow::Error::msg)?;
-    let synthetic = &symbols[symbols.partition_point(|r| r.0 < resolved.synthetic_object)..];
     // An `--incremental` image leaves room after its data for a re-placing
     // patch (`bald_wasm_room::DataExtent`).
     let reserved = if opts.reserves_memory_room() {
@@ -198,17 +171,7 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
         .heap_base(
             reserved,
             heap_referenced,
-            // Without section GC every synthetic symbol is kept, but, as in
-            // wasm-ld, only a reference or an export defines __heap_base, and
-            // nothing does in PIC output.
-            || {
-                if opts.module.gc.enabled() {
-                    synthetic.iter().any(|r| objects[r.0].symbols[r.1].name == "__heap_base")
-                } else {
-                    let mut named = opts.exports.iter().chain(&opts.export_if_defined);
-                    !opts.pic() && (opts.export_all || named.any(|n| n == "__heap_base"))
-                }
-            },
+            heap_defined,
             // Memory may end at the last address, where its end wraps to 0.
             resolved.address_limit.saturating_add(1),
         )

@@ -4,7 +4,7 @@ import StableScatter
 /-! The same specification applies to both paths. A nondecreasing
 input needs no counting passes. Otherwise, the histogram, exclusive
 prefixes and scatter supply the exact stable destination of every ID. -/
-open Aeneas Aeneas.Std Result counting core.iter.traits.iterator
+open Aeneas Aeneas.Std Result bald_wasm_data_order data_order core.iter.traits.iterator
 namespace Wasm.Stable
 
 abbrev getKey := counting_order.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairU8UsizeU8

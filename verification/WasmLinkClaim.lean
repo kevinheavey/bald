@@ -1,4 +1,5 @@
 import WasmLinkFinish
+import WasmLinkValidFields
 
 /-! What it means that a linker is correct for WebAssembly: `Equivalent`, about whole links from the
 command line and the files on the disk to the finished module. See clanker-docs/wasm-link-claim.md.
@@ -18,8 +19,13 @@ def linked (m : Module) : Module :=
     | .global g => if i.module.startsWith "GOT." then {i with item := .global {g with type := pointerType m}} else i
     | _ => i}
 
-/-- The object files are modules that an engine accepts, as those of compilers are. -/
-def Link.Healthy (l : Link) : Prop := ∀ o ∈ l.files, ∃ c, Valid (linked o.module) c
+/-- Each index of something that a linker renumbers has a relocation in each function, which names what stands there. Without one, a
+linker cannot know that a number is an index. -/
+def _root_.WasmLink.ObjectFile.Related (o : ObjectFile) : Prop :=
+  ∀ x ∈ o.module.functions.toList.zip o.code.toList, related o x.1.body x.2.toList = true
+
+/-- The object files are as compilers make them: modules that an engine accepts, whose indices have relocations. -/
+def Link.Healthy (l : Link) : Prop := ∀ o ∈ l.files, (∃ c, Valid (linked o.module) c) ∧ o.Related
 
 /-- What every linker owes for a finished module. It is `Sound`, except that other linkers merge equal strings in debug
 information and do not check the code that they are given. -/
@@ -41,7 +47,7 @@ def Link.healthy (l : Link) : Bool :=
 theorem Link.Healthy.checked {l : Link} (h : l.Healthy) : l.healthy = true := by
   simp only [healthy, Array.all_eq_true_iff_forall_mem]
   intro o mem
-  obtain ⟨c, valid⟩ := h o mem
+  obtain ⟨⟨c, valid⟩, _⟩ := h o mem
   have := validate_exact.mpr valid
   cases c <;> simp [this, Except.toBool]
 
@@ -117,16 +123,21 @@ def Link.imports (l : Link) (r : Row) : Option (String × String) := do
   let i ← o.module.imports[← s.import_]?
   return (i.module, if Symbol.explicit s then i.name else s.name)
 
-/-- A name for which `f` gives two different values, over all rows with that name. -/
+/-- The names that a symbol speaks for. Under `--wrap`, a definition does for its own name and for the one that references to it go to,
+since wasm-ld compares types before it wraps names. -/
+def Link.speaks (l : Link) (s : Symbol) : List String :=
+  let name := l.options.means s.name
+  if Symbol.isLocal s then [] else if s.definition = .undefined then [name] else if name = s.name then [name] else [s.name, name]
+
+/-- A name for which `f` gives two different values, over all symbols that speak for it. -/
 def Link.split [DecidableEq α] (l : Link) (f : Row → Option α) : Option String :=
-  (l.rows.foldl (init := (({} : Std.HashMap String α), (none : Option String))) fun (known, found) r =>
-    match (l.symbol? r).filter (!Symbol.isLocal ·), f r with
-    | some s, some x =>
-      let name := l.options.means s.name
-      match known[name]? with
-      | some y => (known, if x = y then found else found <|> some name)
-      | none => (known.insert name x, found)
-    | _, _ => (known, found)).2
+  let pairs := l.rows.flatMap fun r => match l.symbol? r, f r with
+    | some s, some x => (l.speaks s).map (·, x)
+    | _, _ => []
+  (pairs.foldl (init := (({} : Std.HashMap String α), (none : Option String))) fun (known, found) (name, x) =>
+    match known[name]? with
+    | some y => (known, if x = y then found else found <|> some name)
+    | none => (known.insert name x, found)).2
 
 /-- A hidden name that nothing defines, though a loader is to supply other names. -/
 def Link.hides (l : Link) : Option String :=
@@ -287,9 +298,11 @@ theorem resolve_lax {asked} {o : Options} {inputs l} (h : resolveIn asked o inpu
     resolveIn asked {o with multiple := true} inputs = .ok {l with options.multiple := true} := by
   obtain ⟨⟨pool, work⟩, shelved, h⟩ := bind_ok.mp h
   obtain ⟨⟨s, pool⟩, ran, h⟩ := bind_ok.mp h
-  obtain ⟨⟨names, t⟩, stubbed, h⟩ := bind_ok.mp h
+  obtain ⟨⟨t, pool⟩, after, h⟩ := bind_ok.mp h
+  obtain ⟨⟨names, u⟩, stubbed, h⟩ := bind_ok.mp h
   cases h
-  exact bind_ok.mpr ⟨_, shelved, bind_ok.mpr ⟨_, Loading.run_lax ran, bind_ok.mpr ⟨_, loadStubs_lax stubbed, rfl⟩⟩⟩
+  exact bind_ok.mpr ⟨_, shelved, bind_ok.mpr ⟨_, Loading.run_lax ran, bind_ok.mpr ⟨_, Loading.run_lax after,
+    bind_ok.mpr ⟨_, loadStubs_lax stubbed, rfl⟩⟩⟩⟩
 
 theorem Link.Chosen.once {l : Link} (h : Chosen l) : ¬ l.Twice := by
   rintro ⟨name, r, q, s, t, ne, hr, hq, hs, ht, sr, st⟩

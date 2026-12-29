@@ -55,6 +55,22 @@ def constant? (e : Expr) : Option Nat :=
     | _ => none
   | _ => none
 
+/-- Whether an expression means the same in every module, because it mentions nothing that a module numbers. -/
+def portable (e : Expr) : Bool :=
+  match Tables.constants.block.get e with
+  | .ok is => is.all fun
+    | .global _ | .refFunc _ => false
+    -- Types of the module have numbers from 0. The others are negative.
+    | .refNull heap => heap < 0
+    | _ => true
+  | .error _ => false
+
+/-- Two modules start a global with the same value. An integer can be spelled in several ways. -/
+def SameStart (e e' : Expr) : Prop :=
+  (constant? e).isSome = true ∧ constant? e' = constant? e ∨ portable e = true ∧ e' = e
+
+instance (e e' : Expr) : Decidable (SameStart e e') := inferInstanceAs (Decidable (_ ∨ _))
+
 /-- The function that a `ref.func` expression names. -/
 def funcRef? (e : Expr) : Option Nat :=
   match e.toList with
