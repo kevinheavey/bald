@@ -71,6 +71,21 @@ fn only_waited_for() {
     thread::Builder::new().stack_size(2 * 1024 * 1024).spawn(|| assert_eq!(deep(100), 100)).unwrap().join().unwrap();
 }
 
+fn a_named_one() -> usize {
+    "abc".len()
+}
+
+#[test]
+fn by_its_name() {
+    let done = thread::Builder::new().stack_size(1 << 20).spawn(a_named_one).unwrap().join().unwrap();
+    assert_eq!(done, 3);
+    let done = thread::scope(|scope| {
+        let thread = scope.spawn(a_named_one);
+        thread.join().unwrap()
+    });
+    assert_eq!(done, 3);
+}
+
 fn beside() -> usize {
     let handle = thread::Builder::new().stack_size(1 << 20).spawn(|| deep(5)).unwrap();
     let other = deep(3);

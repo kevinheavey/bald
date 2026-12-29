@@ -864,6 +864,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let [(x, t)] = &args[..]
+            && let Some(text) = self.changing_item(&name, x, *t, span)?
+        {
+            return Ok(text);
+        }
+        if let [(x, t)] = &args[..]
             && let Some(text) = self.shared_item(&name, &self.passed(x, *t), output, span)?
         {
             return Ok(text);
@@ -2434,6 +2439,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.lock_call(e, &name, args, span)? {
             return Ok(text);
         }
         if let Some(text) = self.thread_call(&name, args, span)? {
