@@ -355,9 +355,19 @@ def destructors(work):
     same([pair for pair in pairs if pair[1]])
 
 
+def callers(work):
+    """An undefined function has the type of a file that calls it, not of one that only takes its address."""
+    c = lambda name, source: compile_(work, name, source, "-O1", "-ffreestanding")
+    address = c("address", 'void h(void); __attribute__((export_name("get"))) void *get(void) { return h; }')
+    call = c("call", 'int h(int); __attribute__((export_name("call"))) int call(int x) { return h(x)+1; }')
+    pairs = [(f"order {i}", compare(work, f"callers{i}", ["--no-entry", "--allow-undefined", *objects]))
+             for i, objects in enumerate([[address, call], [call, address]])]
+    same([pair for pair in pairs if pair[1]])
+
+
 def main():
     with tempfile.TemporaryDirectory() as root:
-        parts = [options, threads, randoms, combined, type_indices, destructors]
+        parts = [options, threads, randoms, combined, type_indices, destructors, callers]
         with ThreadPoolExecutor(len(parts)) as pool:
             tasks = []
             for part in parts:

@@ -187,11 +187,16 @@ def Link.declared (l : Link) (f i : Nat) : Option FuncType := do
     | _ => none
   | _, _ => none
 
+/-- The type of an undefined function called `name`, for symbol `i` of file `f`. A file that calls it knows. -/
+def Link.missingType (l : Link) (f i : Nat) (name : String) : Option FuncType :=
+  let r := l.callers.getD name (f, i)
+  l.declared r.1 r.2
+
 /-- The meaning of symbol `s`, number `i` of file `f`, which no input defines as `name`. -/
 def Link.undefined (l : Link) (f i : Nat) (s : Symbol) (name : String) : Result Referent :=
   let load : Result Referent := do
     if s.kind = .func then
-      return .thing (.outside "env" name (.func (← must (l.declared f i) s!"unsupported type of {s.name}"))) 0
+      return .thing (.outside "env" name (.func (← must (l.missingType f i name) s!"unsupported type of {s.name}"))) 0
     return .thing (l.options.loaderAddress s.kind name) 0
   if l.makes s.kind name ∧ name ≠ "__wasm_init_memory" then do
     -- This is not an address in the module's own memory.
@@ -214,7 +219,7 @@ def Link.undefined (l : Link) (f i : Nat) (s : Symbol) (name : String) : Result 
     | some imp =>
       require (Symbol.explicit s || l.options.allowUndefined || l.options.dynamic || l.options.stubs.contains name)
         s!"undefined symbol {s.name} in {o.path}"
-      let shape ← must (shape? o.module imp.item) s!"unsupported type of {s.name}"
+      let shape ← must (if s.kind = .func then (l.missingType r.1 r.2 name).map .func else shape? o.module imp.item) s!"unsupported type of {s.name}"
       -- `--wrap` changes the name that a file did not spell out.
       .ok (.thing (.outside imp.module (if Symbol.explicit s then imp.name else name) shape) 0)
     | none => match s.definition with

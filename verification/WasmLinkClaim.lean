@@ -123,16 +123,21 @@ def Link.imports (l : Link) (r : Row) : Option (String × String) := do
   let i ← o.module.imports[← s.import_]?
   return (i.module, if Symbol.explicit s then i.name else s.name)
 
-/-- A name for which `f` gives two different values, over all rows with that name. -/
+/-- The names that a symbol speaks for. Under `--wrap`, a definition does for its own name and for the one that references to it go to,
+since wasm-ld compares types before it wraps names. -/
+def Link.speaks (l : Link) (s : Symbol) : List String :=
+  let name := l.options.means s.name
+  if Symbol.isLocal s then [] else if s.definition = .undefined then [name] else if name = s.name then [name] else [s.name, name]
+
+/-- A name for which `f` gives two different values, over all symbols that speak for it. -/
 def Link.split [DecidableEq α] (l : Link) (f : Row → Option α) : Option String :=
-  (l.rows.foldl (init := (({} : Std.HashMap String α), (none : Option String))) fun (known, found) r =>
-    match (l.symbol? r).filter (!Symbol.isLocal ·), f r with
-    | some s, some x =>
-      let name := l.options.means s.name
-      match known[name]? with
-      | some y => (known, if x = y then found else found <|> some name)
-      | none => (known.insert name x, found)
-    | _, _ => (known, found)).2
+  let pairs := l.rows.flatMap fun r => match l.symbol? r, f r with
+    | some s, some x => (l.speaks s).map (·, x)
+    | _, _ => []
+  (pairs.foldl (init := (({} : Std.HashMap String α), (none : Option String))) fun (known, found) (name, x) =>
+    match known[name]? with
+    | some y => (known, if x = y then found else found <|> some name)
+    | none => (known.insert name x, found)).2
 
 /-- A hidden name that nothing defines, though a loader is to supply other names. -/
 def Link.hides (l : Link) : Option String :=

@@ -133,7 +133,7 @@ private theorem definition_usual {l : Link} {f s x} (h : l.definition f s = .ok 
 private theorem undefined_usual {l : Link} {f i s name x} (h : l.undefined f i s name = .ok x) : Usual s.kind x := by
   have load : ∀ {y : Referent}, (do
       if s.kind = .func then
-        return .thing (.outside "env" name (.func (← must (l.declared f i) (toString "unsupported type of " ++ toString s.name)))) 0
+        return .thing (.outside "env" name (.func (← must (l.missingType f i name) (toString "unsupported type of " ++ toString s.name)))) 0
       return .thing (l.options.loaderAddress s.kind name) 0 : Result Referent) = .ok y → Usual s.kind y := by
     intro y h
     split at h
