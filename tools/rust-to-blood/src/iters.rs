@@ -566,6 +566,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let text = self.steady(args[0])?;
                 slice(format!("rs.bytes({text})"))
             }
+            "str::encode_utf16" => {
+                let text = self.steady(args[0])?;
+                slice(self.temp("units", "Vec<u16>", &format!("std.utf16.utf8_to_utf16({text})")))
+            }
             "str::match_indices" => {
                 let ty::Tuple(_) = item.kind() else { return no(span, "`match_indices`") };
                 let text = self.steady(args[0])?;
@@ -1965,6 +1969,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if !known.contains(&method) {
             return no(span, format!("`Iterator::{method}`"));
         }
+        if method == "collect"
+            && let Some(text) = self.decoded(args[0], t, span)?
+        {
+            return Ok(Some(text));
+        }
         let mut pipe =
             if matches!(method, "eq" | "ne") { self.into_pipe_any(args[0])? } else { self.pipeline(args[0])? };
         pipe = self.ended(pipe, method, e, span)?;
@@ -2360,6 +2369,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             _ => return no(span, format!("`Iterator::{method}`")),
         }))
+    }
+
+    /// The items as a list.
+    pub fn collected(&mut self, pipe: Pipe<'tcx>, span: Span) -> R<String> {
+        let vec = self.tr.tcx.get_diagnostic_item(rustc_span::sym::Vec).unwrap();
+        let list = Ty::new_adt(
+            self.tr.tcx,
+            self.tr.tcx.adt_def(vec),
+            self.tr.tcx.mk_args(&[pipe.item.into(), self.tr.tcx.types.unit.into()]),
+        );
+        let list = self.collect(pipe, list, span)?;
+        Ok(list.trim_start_matches("move ").to_owned())
     }
 
     fn collect(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {

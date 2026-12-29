@@ -27,7 +27,8 @@ fn on(text: &str) -> String {
 }
 
 fn extend(bytes: bool, to: &str, items: &str) -> String {
-    if bytes { format!("{to}.push_bytes({items})") } else { format!("rs.extend(mut {to}, {items})") }
+    let read = items.strip_prefix("move ").unwrap_or(items);
+    if bytes { format!("{to}.push_bytes({read})") } else { format!("rs.extend(mut {to}, {items})") }
 }
 
 impl<'a, 'tcx> Cx<'a, 'tcx> {
@@ -94,7 +95,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.tr.adt_is(self.et(e), "Option")
             && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
             && (self.is_split_off(e)
-                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut")))
+                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "HashMap::get_mut")))
     }
 
     /// The condition under which a lookup finds something, and its place.
@@ -107,6 +108,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.split_off(e, span).map(Some);
         }
         let (name, args) = self.lookup_call(e).unwrap();
+        if name == "HashMap::get_mut" {
+            return self.map_value(&args, span).map(Some);
+        }
         let base = self.mut_place(args[0])?;
         let base = self.settled_place(&base)?;
         Ok(Some(match name.as_str() {
@@ -463,6 +467,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.equal_items(ta, tb, a, b, span)? {
             return Ok(text);
         }
+        if self.tr.equal_tables(ta, tb) {
+            return Ok(format!("{} == {}", atom(a), atom(b)));
+        }
         if !self.tr.derived_eq(ta)
             && let (Some((a, ta)), Some((b, tb))) = (self.shared_content(a, ta), self.shared_content(b, tb))
         {
@@ -618,12 +625,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if t.is_str() || self.tr.adt_is(t, "String") {
                 return Ok(format!("std.slice.cmp(rs.bytes({a}), rs.bytes({b}))"));
             }
-            if !matches!(t.kind(), ty::Tuple(_)) {
+            if !matches!(t.kind(), ty::Tuple(_) | ty::Array(..) | ty::Slice(_)) && !self.tr.adt_is(t, "Vec") {
                 return no(span, format!("ordering `{t}`"));
             }
         }
         match t.kind() {
-            ty::Array(..) | ty::Slice(_) => Ok(format!("std.slice.cmp({a}, {b})")),
+            ty::Array(item, _) | ty::Slice(item) if self.tr.derived_ord(*item) => {
+                Ok(format!("std.slice.cmp({a}, {b})"))
+            }
+            ty::Array(item, _) | ty::Slice(item) => self.order_items(*item, a, b, span),
+            ty::Adt(_, args) if self.tr.adt_is(t, "Vec") && !self.tr.derived_ord(t) => {
+                self.order_items(args.type_at(0), &format!("{}[..]", atom(a)), &format!("{}[..]", atom(b)), span)
+            }
             ty::Tuple(ts) => {
                 let shown = self.tr.ty(t, span)?;
                 let ts: Vec<_> = ts.iter().collect();
@@ -633,6 +646,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     None => {
                         let short = self.tr.short(t);
                         let name = self.tr.reserve_helper(key, format!("order_{short}"));
+                        let saved = std::mem::take(&mut self.calls);
                         let mut lines = Vec::new();
                         for (i, t) in ts.iter().enumerate() {
                             let part = self.order(*t, &format!("a.{i}"), &format!("b.{i}"), span)?;
@@ -642,21 +656,56 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                                 format!("let o{i} = {part}\nif o{i} != .Equal {{ return o{i} }}")
                             });
                         }
+                        let calls = std::mem::replace(&mut self.calls, saved);
                         self.tr.fns.push(FnOut {
                             name: name.clone(),
                             head: format!("@inline\npub fn {name}(a: {shown}, b: {shown})"),
                             result: " -> Ordering".into(),
                             body: braces(&lines),
-                            calls: BTreeSet::new(),
+                            calls,
                             needs: BTreeSet::new(),
                         });
                         name
                     }
                 };
+                self.calls.insert(name.clone());
                 Ok(format!("{name}({a}, {b})"))
             }
             _ => Ok(format!("{}.cmp({b})", atom(a))),
         }
+    }
+
+    /// The order of two sequences whose items Blood can't order.
+    fn order_items(&mut self, item: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
+        let shown = self.tr.ty(item, span)?;
+        let key = format!("order [{shown}]");
+        let name = match self.tr.known_helper(&key) {
+            Some(name) => name,
+            None => {
+                let short = self.tr.short(item);
+                let name = self.tr.reserve_helper(key, format!("order_items_{short}"));
+                let saved = std::mem::take(&mut self.calls);
+                let made = self.buffer(|cx| cx.order(item, "a[i]", "b[i]", span));
+                let calls = std::mem::replace(&mut self.calls, saved);
+                let (mut lines, order) = made?;
+                lines.push(format!("let order: Ordering = {order}"));
+                lines.push("if order != .Equal { return order }".into());
+                self.tr.fns.push(FnOut {
+                    name: name.clone(),
+                    head: format!("fn {name}(a: [{shown}], b: [{shown}])"),
+                    result: " -> Ordering".into(),
+                    body: format!(
+                        "{{\nfor i in 0..(if a.len() < b.len() {{ a.len() }} else {{ b.len() }}) {}\na.len().cmp(b.len())\n}}",
+                        braces(&lines)
+                    ),
+                    calls,
+                    needs: BTreeSet::new(),
+                });
+                name
+            }
+        };
+        self.calls.insert(name.clone());
+        Ok(format!("{name}({a}, {b})"))
     }
 
     /// Bind a closure's parameters and run `f` on its body.
@@ -1037,6 +1086,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("rs.string_from_utf8({})", a[0].strip_prefix("move ").unwrap_or(&a[0]))
             }
             "String::from_utf8_lossy" => format!("rs.from_utf8_lossy({})", a[0]),
+            "String::from_utf16" => format!("rs.string_from_utf16({})", a[0]),
+            "DecodeUtf16Error::unpaired_surrogate" => format!("{}.code", atom(&a[0])),
+            "String::from_utf16_lossy" => format!("std.utf16.utf16_to_utf8_lossy({})", a[0]),
             "Cow::into_owned" if output.is_adt() && self.tr.adt_is(output, "String") => {
                 format!("rs.CowStr.into_owned({})", self.passed(&a[0], ts[0]))
             }
@@ -1748,6 +1800,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "as_deref" if !result && self.tr.adt_is(item, "String") => {
                 return Ok(Some(format!("rs.text_view({})", self.steady(args[0])?)));
             }
+            "as_deref"
+                if !result
+                    && (self.tr.adt_is(item, "Vec")
+                        || self.tr.adt_is(item, "Box") && generic_first(item).is_slice()) =>
+            {
+                return Ok(Some(format!("rs.list_view({})", self.steady(args[0])?)));
+            }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
                 if method == "as_slice" {
@@ -1765,6 +1824,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(Some(text));
                 }
                 let copied = matches!(method, "copied" | "cloned");
+                // What is lent of a value made here must stay after the `match`.
+                let from = self.borrowed_arg(args[0]);
+                let whole = self.et(from);
+                let made = !copied && !whole.is_ref() && !self.is_path(&text) && !self.is_place(from);
+                let text = if made {
+                    if self.tr.dropped(whole) != crate::host::Dropped::Never {
+                        return no(span, format!("`{method}` of a value that is dropped after it"));
+                    }
+                    let shown = self.tr.ty(whole, span)?;
+                    self.temp("whole", &shown, &text)
+                } else {
+                    text
+                };
                 let inner = item.builtin_deref(true).unwrap_or(item);
                 let text = self.fork(
                     &text,
@@ -2563,9 +2635,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 return unit(self, format!("rs.copy_from(mut {}, {})", a[0], a[1]));
             }
+            "slice::copy_within" => {
+                let to = self.mut_place(args[0])?;
+                let (low, high) = self.bounds(args[1], span)?;
+                let low = if low.is_empty() { "0".into() } else { self.temp("low", "u64", &low) };
+                let high = if high.is_empty() { format!("{to}.len()") } else { high };
+                let high = self.temp("high", "u64", &high);
+                let at = self.val(args[2])?;
+                return unit(self, format!("rs.copy_within(mut {to}, {low}, {high}, {})", unsuffixed(&at)));
+            }
             "slice::contains" => {
                 let a = texts!();
-                format!("rs.contains({}, {})", a[0], unsuffixed(&a[1]))
+                let lent = item(self, args[0]).is_ref() && !is_literal(&a[1]);
+                let of = if lent { "contains_view" } else { "contains" };
+                format!("rs.{of}({}, {})", a[0], unsuffixed(&a[1]))
             }
             "slice::starts_with" | "slice::ends_with" => {
                 let a = texts!();
@@ -3127,7 +3210,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         "std.text.push(mut {text}, \"\\n{}{label}: \")",
                         if label == "left" { "  " } else { " " }
                     ));
-                    self.show_plain("debug", &x, of, &text, span)?;
+                    self.tr.failing = true;
+                    let shown = self.show_plain("debug", &x, of, &text, span);
+                    self.tr.failing = false;
+                    shown?;
                 }
                 text
             }

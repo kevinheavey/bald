@@ -127,6 +127,9 @@ pub struct Cx<'a, 'tcx> {
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
+    if tr.tcx.hir_maybe_body_owned_by(def).is_none() {
+        return no(tr.tcx.def_span(def), "a function without a body");
+    }
     tr.translated.insert(def);
     match tr.tcx.thir_body(def) {
         Ok((thir, expr)) => Ok((Rc::new(thir.borrow().clone()), expr)),
@@ -1401,7 +1404,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(t, span)?;
                     self.temp("whole", &shown, text)
                 };
-                let item = t.builtin_index().unwrap();
+                let Some(item) = t.builtin_index() else { return no(span, format!("an array pattern for `{t}`")) };
                 for (i, sub) in prefix.iter().enumerate() {
                     self.bind(sub, &format!("{base}[{i}]"), item)?;
                 }
@@ -2592,6 +2595,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let path = self.tr.path(*def);
         match path.as_str() {
             "std::ops::Index::index" | "std::ops::IndexMut::index_mut" => {
+                if let Some(place) = self.own_index(fun, args, path.ends_with("mut"), span)? {
+                    return Ok(place);
+                }
                 let container = self.et(args[0]).peel_refs();
                 let index = self.et(args[1]);
                 let sequence = matches!(container.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)

@@ -39,6 +39,7 @@ mod regions;
 mod shared;
 mod threads;
 mod tr;
+mod utf16;
 
 use rustc_attr_ir::AttributeKind;
 use rustc_driver::{Callbacks, Compilation};

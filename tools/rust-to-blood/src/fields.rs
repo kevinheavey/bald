@@ -142,6 +142,17 @@ impl<'tcx> Tr<'tcx> {
         let (mut seen, mut next) = (HashSet::new(), vec![def]);
         while let Some(at) = next.pop() {
             let Some(id) = at.as_local() else { continue };
+            if self.tcx.hir_maybe_body_owned_by(id).is_none() {
+                // Any implementation of this method could be the one called.
+                for of in self.tcx.opt_parent(at).into_iter().flat_map(|of| self.tcx.all_impls(of)) {
+                    let found = self.tcx.impl_item_implementor_ids(of).get(&at).copied();
+                    if found == Some(def) {
+                        return true;
+                    }
+                    next.extend(found.filter(|d| d.is_local() && seen.insert(*d)));
+                }
+                continue;
+            }
             let Ok((thir, _)) = self.tcx.thir_body(id) else { continue };
             for e in &thir.borrow().exprs {
                 if let thir::ExprKind::ZstLiteral { .. } = e.kind

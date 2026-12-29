@@ -321,6 +321,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// The place that the lookup in `body` finds, with the indices in variables.
     fn found_place(&mut self, body: ExprId, span: Span) -> R<(String, String)> {
         self.looking(body, |cx, body| {
+            if let Some(found) = cx.whole_lookup(body, span)? {
+                return Ok(found);
+            }
             let mut sought = Sought { known: cx.names(), refills: cx.refills.len(), ..Sought::default() };
             sought.found = cx.fresh("found");
             let (lines, ()) = cx.buffer(|cx| cx.seek(body, &mut sought))?;
