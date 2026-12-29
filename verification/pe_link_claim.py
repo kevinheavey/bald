@@ -223,6 +223,39 @@ def damage(work):
             ERRORS.append(f"{name}, another import: {good}, {bad}")
 
 
+def hinted(work, machine):
+    """An import whose library has a hint, as Microsoft's do. A DLL that is loaded late is asked by name alone, so linkers leave the hint out."""
+    (work / "main.c").write_text("__declspec(dllimport) int nearby(int);\nint start(void) { return nearby(1); }\n"
+                                 "void *__stdcall __delayLoadHelper2(const void *row, void **slot) { return 0; }\n")
+    run(CLANG, f"--target={MACHINES[machine][0]}-pc-windows-msvc", "-O1", "-c", "main.c", "-o", "main.o", where=work)
+    (work / "far.def").write_text("LIBRARY far.dll\nEXPORTS\n nearby\n")
+    run(LLD / "lld-link", "/lib", "/def:far.def", f"/machine:{machine}", "/out:far.lib", where=work)
+    # An import record starts with 0, 0xffff and version 0, and has the hint at 16.
+    library = bytearray((work / "far.lib").read_bytes())
+    record = library.index(b"\0\0\xff\xff\0\0")
+    library[record + 16:record + 18] = (7).to_bytes(2, "little")
+    (work / "far.lib").write_bytes(library)
+    for delayed in (False, True):
+        args = ["/entry:start", "/subsystem:console", "/safeseh:no", *(["/delayload:far.dll"] if delayed else []), "/out:out.exe", "main.o", "far.lib"]
+        for name, linker in (("lld", LLD / "lld-link"), ("bald", BALD / "lld-link"), ("lean", LEAN / "PeLinkMain")):
+            program = work / name / "lld-link"
+            program.parent.mkdir(exist_ok=True)
+            program.unlink(missing_ok=True)
+            program.symlink_to(linker.resolve())
+            subprocess.run([program, *args], cwd=work, check=True, env={**os.environ, "BALD_CACHE": "0"})
+            made = (work / "out.exe").read_bytes()
+            place = made.index(b"nearby\0") - 2
+            for hint in (0, 7, 9):
+                (work / "out.exe").write_bytes(made[:place] + hint.to_bytes(2, "little") + made[place + 2:])
+                found = verdict(work, "out.exe", "lld-link", args)
+                if hint == 7 or delayed and hint == 0:
+                    good = found == "right"
+                else:
+                    good = found.startswith("wrong") and "the slot at" in found
+                if not good:
+                    ERRORS.append(f"{name} {machine}, hint {hint} for a DLL that is loaded {'late' if delayed else 'at once'}: {found}")
+
+
 def late(work):
     """A library member that is loaded for a name which a later object defines."""
     sources = {"main.c": "extern int n; int start(void) { return n; }", "later.c": "int n = 7;", "member.c": "int n = 1; int more = 2;",
@@ -543,6 +576,9 @@ def main():
         damage(root / "damage")
         (root / "late").mkdir()
         late(root / "late")
+        for machine in MACHINES:
+            (root / f"hint-{machine}").mkdir()
+            hinted(root / f"hint-{machine}", machine)
         for i, what in enumerate(FALLBACKS):
             (root / f"fallback{i}").mkdir()
             fallback(root / f"fallback{i}", what)

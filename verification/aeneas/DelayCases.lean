@@ -51,4 +51,40 @@ def DelayMoved : Option (List Nat) :=
   | .ok (.Ok (),out) => some ((out.val.take 3).map (·.1.val))
   | _ => none
 
+/-! ## The planner -/
+
+private def word (s : String) : bstr.bstring.BString :=
+  ⟨alloc.vec.Vec.from ((s.toList.map fun c => ⟨BitVec.ofNat _ c.toNat⟩).take 9) (by simp only [List.length_take]; scalar_tac)⟩
+
+private def said (n : bstr.bstring.BString) : String := String.ofList (n.bytes.val.map fun b => Char.ofNat b.val)
+
+private def needs (symbol called : String) (hint : Std.U16) (by_ordinal : Bool := false) : bald_pe_import.Needed :=
+  ⟨word "",word symbol,word called,hint,by_ordinal⟩
+
+/-- Two libraries, with two names and a number. -/
+def groups : Slice (bstr.bstr.BStr × alloc.vec.Vec bald_pe_import.Needed) :=
+  .from [((word "a.dll").bytes.deref,.from [needs "f" "ff" 2#u16,needs "g" "gg" 1#u16] (by simp; scalar_tac)),
+    ((word "b.dll").bytes.deref,.from [needs "n" "" 9#u16 true] (by simp; scalar_tac))] (by simp; scalar_tac)
+
+/-- The plan with control flow guard, whose thunks start at multiples of 16. -/
+def planned : Option Plan := match (place.place groups .Amd64 true).match with
+  | .ok (.Ok t) => some t
+  | _ => none
+
+/-- The directory with its rows and lookup tables. -/
+def DelayRows := planned.map fun t => (t.directory_size.val,t.dlls.val.map fun d => (d.descriptor.val,d.int.val))
+def DelayLookups := DelayRows
+/-- The sizes of the read-only and the writable data, and where the handles and slots are. -/
+def DelayHandles := planned.map fun t => (t.size.val,t.writable_size.val,t.dlls.val.map fun d => (d.module.val,d.iat.val))
+def DelaySlots := DelayHandles
+def DelayTables := DelayHandles
+def DelaySymbols := planned.map fun t => t.slots.entries.map fun e => (said e.1,e.2.val)
+/-- Hints and the libraries' names. -/
+def DelayHints := planned.map fun t => (t.size.val,t.dlls.val.map fun d => (d.name_off.val,d.imports.val.map fun i => i.hint_name_off.val))
+def DelayNames := DelayHints
+def DelayDirectory := DelayHints
+/-- The thunks and the resolver of each library. -/
+def DelayThunks := planned.map fun t => (t.text_size.val,t.dlls.val.map fun d => (d.imports.val.map fun i => i.thunk.val,d.resolver.val))
+def DelayResolvers := DelayThunks
+
 end DelayCases

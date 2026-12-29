@@ -32,7 +32,7 @@ structure Good (needed : List Needed) : Prop where
   libraries : ∀ n ∈ needed, Short n.dll ∧ Clean n.dll.bytes.val
   apart : needed.Pairwise fun a b => a.symbol ≠ b.symbol
 
-private theorem lowered (l : List Std.U8) : (spelled l).toLower = String.ofList ((lower l).map Char.ofNat) := by
+theorem lowered (l : List Std.U8) : (spelled l).toLower = String.ofList ((lower l).map Char.ofNat) := by
   apply String.toList_inj.mp
   simp only [spelled,String.toLower,String.toList_map,String.toList_ofList,List.map_map,lower]
   refine List.map_congr_left fun b _ => ?_
@@ -43,7 +43,7 @@ private theorem copied {n : Needed} {p : ImportPlan} (h : Copies n p) : ImportRe
   unfold ImportRead.nameOf called
   rw [h.called,h.hint,h.ordinal]
 
-private theorem slot_mem {w first : Nat} {names : List PeLink.ImportName} {s} :
+theorem slot_mem {w first : Nat} {names : List PeLink.ImportName} {s} :
     s ∈ PeLink.Tables.slotsAt w first names ↔ ∃ k, names[k]? = some s.2 ∧ s.1 = first+w*k := by
   unfold PeLink.Tables.slotsAt
   rw [List.mem_toArray,List.mem_iff_getElem?]

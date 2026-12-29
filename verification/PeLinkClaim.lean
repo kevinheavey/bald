@@ -80,7 +80,7 @@ program if one is missing, even if nothing uses it. -/
 def Link.Invites (l : Link) (v : View) : Prop :=
   ∀ m ∈ v.imports.toList, m.delayed = l.options.delayed.contains m.library.toLower ∧
     (∃ s ∈ l.sources, s.1 = m.library.toLower) ∧
-    ∀ s ∈ m.slots.toList, ∃ t ∈ l.sources, t.1 = m.library.toLower ∧ sameSource t.2 s.2 = true
+    ∀ s ∈ m.slots.toList, ∃ t ∈ l.sources, t.1 = m.library.toLower ∧ sameSource m.delayed t.2 s.2 = true
 
 /-- The file `b` is the program or DLL that the link `l` asks for: Windows can load it, and with some choice of
 addresses it has the contents of the inputs. -/

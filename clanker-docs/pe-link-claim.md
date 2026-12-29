@@ -220,6 +220,8 @@ Things to know:
 - Bald can leave out a pointer to data of a DLL (`.refptr`), since the import slot does as well. `Assigned.part` then has the address of the slot.
 - Import records and the linker's own files have no place in the list. Bald finds slots and jumps by the name of the symbol.
 - The claim gives the tentative definition that counts a section of its own, after those of the file. Bald keeps its address apart (`Assigned.common`).
+- The hint of an import is where the loader looks for its name first, and the file has to have the one of the library. The helper that loads a delayed DLL looks for the name alone.
+  LLD and Bald then leave the hint out, so there it may also be 0 (`sameSource`).
 - In an import library of the older kind the slots are sections of its objects, and the claim calls them `Thing.slot`.
 - `Fits` is about fresh links (`Assigned.Fits.fresh`). Patched files have jumps where functions were.
 
@@ -421,7 +423,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |
 | Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
-| Imports | `bald_pe_import::plan` and `write`, `bald_pe_delay_import::plan_for` and `write` | [The tables from the needed imports](../verification/aeneas/ImportGranted.lean), and [what this means for the stage](../verification/PeLinkImported.lean). For [delayed DLLs](../verification/aeneas/DelayTables.lean) only the tables from their rows. None for which imports are needed |
+| Imports | `bald_pe_import::plan` and `write`, `bald_pe_delay_import::plan_for` and `write` | [The tables from the needed imports](../verification/aeneas/ImportGranted.lean), also for [delayed DLLs](../verification/aeneas/DelayGranted.lean), and [what this means for the stage](../verification/PeLinkImported.lean). None for which imports are needed |
 | Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
 | Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean), and [which entries there are](../verification/aeneas/ChosenExports.lean). Not yet `--export-all-symbols`, `--kill-at`, and how targets are spelled |
 | Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs), `tree::write` | [Reading the trees, merging them and writing the result](#resources). Not yet the code between |

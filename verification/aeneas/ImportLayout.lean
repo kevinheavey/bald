@@ -1,12 +1,13 @@
 import ImportArranged
 import ImportTable
+import TableCells
 
 /-! The parts of an import table that is arranged one after another have room, and none overlaps another. -/
 open Aeneas Aeneas.Std Result bald_pe_import
 open PeBytes (raw)
 open PeParts ImportWrites
 open ImportTable (table nullPart)
-open ImportSizes ImportGroups ImportPlaces ImportArranged
+open ImportSizes ImportGroups ImportPlaces ImportArranged TableCells
 namespace ImportLayout
 set_option linter.unusedSimpArgs false
 
@@ -50,54 +51,6 @@ theorem string_cells : ∀ {ds : List DllPlan} {a b : Nat}, Strung a ds b → �
         cases Option.some.inj there
         exact ⟨at_,by simp [start]⟩
       | succ i => exact each i e (by simpa using there)
-
-/-! ## Cells -/
-
-/-- The places of the libraries: rows, lookup tables, address tables, hints and names. -/
-structure Cells (R I A H N : Nat → Nat) (n size : Nat) : Prop where
-  rows : Monotone R
-  lookups : Monotone I
-  addresses : Monotone A
-  hints : Monotone H
-  names : Monotone N
-  first : R (n+1) ≤ I 0
-  second : I n ≤ A 0
-  third : A n ≤ H 0
-  fourth : H n ≤ N 0
-  last : N n ≤ size
-
-/-- A part is in one of the places of library `j`. -/
-def Inside (R I A H N : Nat → Nat) (j : Nat) (p : Part) : Prop :=
-  (R j ≤ p.off ∧ p.off+p.bytes.length ≤ R (j+1)) ∨ (I j ≤ p.off ∧ p.off+p.bytes.length ≤ I (j+1)) ∨ (A j ≤ p.off ∧ p.off+p.bytes.length ≤ A (j+1)) ∨
-    (H j ≤ p.off ∧ p.off+p.bytes.length ≤ H (j+1)) ∨ (N j ≤ p.off ∧ p.off+p.bytes.length ≤ N (j+1))
-
-variable {R I A H N : Nat → Nat} {n size : Nat}
-
-theorem Inside.clear (c : Cells R I A H N n size) {i j : Nat} {p q : Part} (h : Inside R I A H N i p) (k : Inside R I A H N j q) (lt : i < j) (small : j < n) :
-    Clear p q := by
-  have all {F : Nat → Nat} (up : Monotone F) : F 0 ≤ F i ∧ F (i+1) ≤ F j ∧ F (j+1) ≤ F n := ⟨up (by omega),up (by omega),up (by omega)⟩
-  have r := all c.rows
-  have rn := c.rows (show n ≤ n+1 by omega)
-  have l := all c.lookups
-  have a := all c.addresses
-  have h' := all c.hints
-  have n' := all c.names
-  have := c.first
-  have := c.second
-  have := c.third
-  have := c.fourth
-  have := c.rows (show j ≤ j+1 by omega)
-  have := c.lookups (show j ≤ j+1 by omega)
-  have := c.addresses (show j ≤ j+1 by omega)
-  have := c.hints (show j ≤ j+1 by omega)
-  have := c.names (show j ≤ j+1 by omega)
-  have := c.lookups (show i ≤ i+1 by omega)
-  have := c.addresses (show i ≤ i+1 by omega)
-  have := c.hints (show i ≤ i+1 by omega)
-  have := c.names (show i ≤ i+1 by omega)
-  have := c.rows (show i ≤ i+1 by omega)
-  unfold Clear
-  rcases h with h | h | h | h | h <;> rcases k with k | k | k | k | k <;> omega
 
 /-! ## The parts of one library -/
 
@@ -401,5 +354,4 @@ theorem table_clear {size ilt iat w : Nat} {gs : List Library} {t : Idata} (h : 
 #print axioms own_in
 #print axioms hint_cells
 #print axioms string_cells
-#print axioms Inside.clear
 end ImportLayout

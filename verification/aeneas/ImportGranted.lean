@@ -33,12 +33,12 @@ theorem grants {libraries : List PeLink.Import} {needed : List Needed} {from_ : 
   · intro n mem
     obtain ⟨n',mem',rfl⟩ := List.mem_map.mp mem
     obtain ⟨v,at_,l,hl,lib,entry⟩ := h.every n' mem'
-    exact ⟨_,by rw [slot_eq mem',at_]; rfl,l,hl,lib,entry⟩
+    exact ⟨_,by rw [slot_eq mem',at_]; rfl,l,hl,lib,by rw [PeLink.Meaning.shown_now]; exact entry⟩
   · intro l hl
     obtain ⟨soon,full,each⟩ := h.nothing_else l hl
     refine ⟨soon,full,fun s hs => ?_⟩
     obtain ⟨n,mem,v,at_,lib,rfl⟩ := each s hs
-    exact ⟨_,List.mem_map_of_mem mem,by rw [slot_eq mem,at_]; rfl,lib,rfl⟩
+    exact ⟨_,List.mem_map_of_mem mem,by rw [slot_eq mem,at_]; rfl,lib,(PeLink.Meaning.shown_now _).symm⟩
 
 /-- Slots come one after another, so each has its own. -/
 theorem slots_apart {dir size ilt iat w : Nat} {gs : List Library} {t : Idata} (h : Arranged dir size ilt iat w gs t) (pos : 0 < w) {n m : Needed}

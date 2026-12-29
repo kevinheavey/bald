@@ -71,6 +71,17 @@ DelaySlot	pe-delay-import	src/write.rs	slot = sum(slot, width(machine))?;	slot =
 DelayPage	pe-delay-import	src/arm64.rs	0x9000_0000 | register, page)	0x9000_0000 | register, page + 1)	some [241, 255, 255, 240]	some [17, 0, 0, 144]	DelayArm64	address_runs
 DelayUnwind	pe-delay-import	src/write.rs	sum(start, x86::RESOLVER.len() as u64)?	sum(start, x86::TAIL_MERGE.len() as u64)?	some [0, 48, 0, 0, 119, 48, 0, 0, 0, 64, 0, 0]	some [0, 48, 0, 0, 17, 48, 0, 0, 0, 64, 0, 0]	DelayLists	unwind_row_adds
 DelayMoved	pe-delay-import	src/write.rs	sum(import.thunk, 1)?	sum(import.thunk, 2)?	some [12292, 12409, 12421]	some [12292, 12410, 12422]	DelayLists	moved_code_adds
+DelayRows	pe-delay-import	src/place.rs	int: sum(directory_size, used)?,	int: used,	some (96, [(0, 96), (32, 120)])	some (96, [(0, 0), (32, 24)])	DelayArranged	libraries_ok
+DelayLookups	pe-delay-import	src/place.rs	sum(product(count as u64, word)?, 8)	product(count as u64, word)	some (96, [(0, 96), (32, 120)])	some (96, [(0, 96), (32, 112)])	DelayPlaces	size_ok
+DelayHandles	pe-delay-import	src/place.rs	module: product(index, 8)?,	module: product(index, 4)?,	some (160, 56, [(0, 16), (8, 40)])	some (160, 56, [(0, 16), (4, 40)])	DelayArranged	libraries_ok
+DelaySlots	pe-delay-import	src/place.rs	let iat = sum(modules, used)?;	let iat = used;	some (160, 56, [(0, 16), (8, 40)])	some (160, 56, [(0, 0), (8, 24)])	DelayArranged	libraries_ok
+DelayTables	pe-delay-import	src/place.rs	names: sum(directory_size, tables)?,	names: tables,	some (160, 56, [(0, 16), (8, 40)])	some (64, 56, [(0, 16), (8, 40)])	DelayArranged	place_ok
+DelaySymbols	pe-delay-import	src/place.rs	placed.slots.insert(needed.symbol.clone(), slot);	placed.slots.insert(needed.name.clone(), slot);	some [("n", 40), ("g", 24), ("f", 16)]	some [("", 40), ("gg", 24), ("ff", 16)]	DelayPlaces	imports_ok
+DelayHints	pe-delay-import	src/place.rs	(needed.name.len() as u64 / 2 + 2) * 2	(needed.name.len() as u64 / 2 + 1) * 2	some (160, [(148, [136, 142]), (154, [148])])	some (156, [(144, [136, 140]), (150, [144])])	DelayPlaces	name_ok
+DelayNames	pe-delay-import	src/place.rs	dll.name.len() as u64 + 1	dll.name.len() as u64	some (160, [(148, [136, 142]), (154, [148])])	some (158, [(148, [136, 142]), (153, [148])])	DelayPlaces	names_ok
+DelayDirectory	pe-delay-import	src/place.rs	product(sum(count, 1)?, 32)	product(count, 32)	some (160, [(148, [136, 142]), (154, [148])])	some (128, [(116, [104, 110]), (122, [116])])	DelayPlaces	directory_ok
+DelayThunks	pe-delay-import	src/place.rs	placed.code = sum(thunk, thunk_size(machine))?;	placed.code = sum(placed.code, thunk_size(machine))?;	some (291, [([0, 16], 28), ([160], 172)])	some (274, [([0, 16], 24), ([144], 155)])	DelayPlaces	imports_ok
+DelayResolvers	pe-delay-import	src/place.rs	placed.code = sum(resolver, resolver_size(machine))?;	placed.code = resolver;	some (291, [([0, 16], 28), ([160], 172)])	some (44, [([0, 16], 28), ([32], 44)])	DelayArranged	libraries_ok
 FastRva	pe-fast-reloc	src/lib.rs	i64::from(target) + i64::from(addend);	i64::from(target) - i64::from(addend);	some (true, [255, 255, 255, 255])	some (true, [3, 0, 0, 0])	FastFields	local_links
 FastPointer	pe-fast-reloc	src/lib.rs	Le::put_at::<u32>(file, field, value);	Le::put_at::<u32>(file, field, value + 1);	some (true, [0, 32, 64, 0])	some (true, [1, 32, 64, 0])	FastFields	address_stored
 FastJump	pe-fast-reloc	src/thunk.rs	i32::try_from(slot - end)	i32::try_from(end - slot)	some [255, 37, 2, 32, 0, 0, 204, 204]	some [255, 37, 254, 223, 255, 255, 204, 204]	FastThunks	amd64_writes
