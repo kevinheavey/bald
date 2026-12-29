@@ -82,23 +82,36 @@ pub fn resolver<'a>(
     }))
 }
 
-/// Refuse if a changed object names what `--defsym` defines and the image holds as a local: the link's records tell
-/// only of an object's own definition of the name, which `--defsym` replaced.
+/// Refuse if a changed object defines what `--defsym` does: the patch would bind its own references to that
+/// definition, not to the one that replaces it. Where the link `localizes`, refuse also if one names what `--defsym`
+/// defines and the image holds as a local: the link's records tell only of an object's own definition of the name.
 pub fn assigned<'o, 'a: 'o>(
     par: &bald_par::Par,
     image: &Image<'_>,
     changed: impl Iterator<Item = &'o Object<'a>>,
-    assigned: &[Vec<u8>],
+    (assigned, localizes): (&[Vec<u8>], bool),
 ) -> Result<(), String> {
     if assigned.is_empty() {
         return Ok(());
     }
     let assigned: FxHashSet<&[u8]> = assigned.iter().map(Vec::as_slice).collect();
-    let named = changed.flat_map(|object| {
-        let globals = object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL);
-        globals.map(|(i, _)| object.symbol_name(i)).filter(|name| assigned.contains(name))
-    });
-    let named: FxHashSet<&[u8]> = named.collect();
+    let mut named: FxHashSet<&[u8]> = FxHashSet::default();
+    for object in changed {
+        for (i, symbol) in object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL) {
+            let name = object.symbol_name(i);
+            if !assigned.contains(name) {
+                continue;
+            }
+            if symbol.shndx != u32::from(bald_elf_types::SHN_UNDEF) {
+                let name = String::from_utf8_lossy(name);
+                return Err(format!("--defsym replaces the definition of {name} in an edited object"));
+            }
+            named.insert(name);
+        }
+    }
+    if !localizes {
+        return Ok(());
+    }
     let held = image.globals(par, &named);
     let global = |name: &[u8]| held.get(name).copied().flatten().is_some_and(|symbol| symbol.binding() != STB_LOCAL);
     match named.into_iter().find(|name| !global(name)) {

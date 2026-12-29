@@ -394,3 +394,29 @@ fn a_weak_name_bound_to_zero_stays_so_beside_weak_imports_of_libc() {
         assert_eq!(ran.code(), Some(status));
     }
 }
+
+/// `--defsym` replaces an object's own definition of the name. An edit of
+/// both that object and one that calls the name bound the call to the object's.
+#[test]
+fn a_name_that_defsym_defines_stays_replaced_after_edits() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let flags = ["-O1", "-ffunction-sections", "-fPIC", "-fcf-protection=none"];
+    let main = t.obj("main.c", "int g(void); int main(void){ return g(); }", &flags);
+    let exe = t.path("out");
+    for (own, g, status) in [
+        ("", "return 1;", 1),
+        ("int name(void){ return 9; }", "return name() + 1;", 8),
+        ("int more(void){ return 3; } int name(void){ return more() * 5; }", "return name() * 2;", 14),
+    ] {
+        let other = t.obj("other.c", &format!("int real(void){{ return 7; }} {own}"), &flags);
+        let edit = t.obj("edit.c", &format!("int name(void); int g(void){{ {g} }}"), &flags);
+        driver(&t, "cc")
+            .args(["-pie", "-Wl,--incremental,--no-fork,--eh-frame-hdr,--defsym=name=real"])
+            .args([&main, &other, &edit])
+            .arg("-o")
+            .arg(&exe)
+            .env("BALD_CACHE", t.path("cache"))
+            .checked_as("replaced definition relink");
+        assert_eq!(run(&exe).status.code(), Some(status), "{own} {g}");
+    }
+}

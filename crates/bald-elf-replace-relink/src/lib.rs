@@ -753,9 +753,8 @@ fn place(
             bald_elf_replace_ctf::unchanged(&parsed.elf, loaded, changed)?;
         }
         exports::check((par, &parsed, &shelf), changed, &attempt.exports, (attempt.lld, attempt.excluded, &directly))?;
-        if attempt.localizes {
-            bald_elf_replace_localized::assigned(par, &parsed, changed.iter().map(|c| &c.object), &attempt.assigned)?;
-        }
+        let assigned = (attempt.assigned.as_slice(), attempt.localizes);
+        bald_elf_replace_localized::assigned(par, &parsed, changed.iter().map(|c| &c.object), assigned)?;
         let replan = bald_elf_replace_replan::Slot::default();
         let names = 'plan: loop {
             let mut imports = imports.clone();
