@@ -92,8 +92,8 @@ impl Relocations {
     #[inline]
     pub(crate) fn slice(&self, range: Range<usize>) -> Relocs<'_> {
         match &self.0 {
-            Storage::Compact(v) => Relocs(Slice::Compact(&v[range])),
-            Storage::Wide(v) => Relocs(Slice::Wide(&v[range])),
+            Storage::Compact(v) => Relocs(Records::Compact(&v[range])),
+            Storage::Wide(v) => Relocs(Records::Wide(&v[range])),
         }
     }
 }
@@ -128,12 +128,12 @@ impl Representation for Wide {
 }
 
 #[derive(Clone, Copy)]
-enum Slice<'a> {
+enum Records<'a> {
     Compact(&'a [Compact]),
     Wide(&'a [Reloc]),
 }
 #[derive(Clone, Copy)]
-pub struct Relocs<'a>(Slice<'a>);
+pub struct Relocs<'a>(Records<'a>);
 impl<'a> Relocs<'a> {
     pub fn iter(self) -> Iter<'a> {
         self.into_iter()
@@ -141,8 +141,8 @@ impl<'a> Relocs<'a> {
     /// Visit only the indices of one kind without expanding compact records.
     pub fn each_of_kind<const KIND: u8>(self, mut f: impl FnMut(u32)) {
         match self.0 {
-            Slice::Compact(v) => v.iter().filter(|r| r.kind == KIND).for_each(|r| f(r.index)),
-            Slice::Wide(v) => v.iter().filter(|r| r.kind == KIND).for_each(|r| f(r.index)),
+            Records::Compact(v) => v.iter().filter(|r| r.kind == KIND).for_each(|r| f(r.index)),
+            Records::Wide(v) => v.iter().filter(|r| r.kind == KIND).for_each(|r| f(r.index)),
         }
     }
 }
@@ -153,18 +153,18 @@ impl<'a> IntoIterator for Relocs<'a> {
         Iter(self.0)
     }
 }
-pub struct Iter<'a>(Slice<'a>);
+pub struct Iter<'a>(Records<'a>);
 impl Iterator for Iter<'_> {
     type Item = Reloc;
     #[inline]
     fn next(&mut self) -> Option<Reloc> {
         match &mut self.0 {
-            Slice::Compact(v) => {
+            Records::Compact(v) => {
                 let (r, rest) = v.split_first()?;
                 *v = rest;
                 Some(r.decode())
             }
-            Slice::Wide(v) => {
+            Records::Wide(v) => {
                 let (r, rest) = v.split_first()?;
                 *v = rest;
                 Some(r.clone())
@@ -173,8 +173,8 @@ impl Iterator for Iter<'_> {
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
         let len = match self.0 {
-            Slice::Compact(v) => v.len(),
-            Slice::Wide(v) => v.len(),
+            Records::Compact(v) => v.len(),
+            Records::Wide(v) => v.len(),
         };
         (len, Some(len))
     }

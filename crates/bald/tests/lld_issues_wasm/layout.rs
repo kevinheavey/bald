@@ -205,3 +205,33 @@ fn lld_146923_pie_function_index_in_data_for_an_import() {
     assert!(t.validates("out.wasm"));
     assert!(t.imports("out.wasm").contains(&"env.ext:function".to_owned()));
 }
+
+/// A function index in data is the one that calls use: in a shared library that
+/// of the import, for a weak function that another module can replace. Taking
+/// the address of an imported function as well does not take its index away.
+#[test]
+fn shared_function_index_in_data_is_that_of_calls() {
+    let Some(t) = setup(&["llvm-mc"]) else { return };
+    let object = t.mc(
+        "funcindex_shared",
+        "  .functype w () -> (i32)\n  .functype ext () -> (i32)\n  .functype use () -> (i32)\n\
+         \x20 .section .text.w,\"\",@\n  .globl w\n  .weak w\n  .type w,@function\nw:\n  .functype w () -> (i32)\n\
+         \x20 i32.const 1\n  end_function\n\
+         \x20 .section .text.use,\"\",@\n  .globl use\n  .type use,@function\nuse:\n  .functype use () -> (i32)\n\
+         \x20 call w\n  call ext\n  i32.add\n  end_function\n\
+         \x20 .section .data.d,\"\",@\n  .globl d\n  .p2align 2\nd:\n\
+         \x20 .ascii \"index\"\n  .int32 w@FUNCINDEX\n  .int32 ext@FUNCINDEX\n  .int32 ext\n  .size d, 17\n",
+        &[],
+    );
+    let out =
+        t.link(&["--export-all", "--experimental-pic", "--allow-undefined", "-shared", &object, "-o", "indices.wasm"]);
+    assert!(out.ok(), "{:?}: {}", out.code, out.stderr);
+    assert!(t.validates("indices.wasm"));
+    let imports = t.imports("indices.wasm");
+    let functions: Vec<_> = imports.iter().filter(|name| name.ends_with(":function")).collect();
+    let index = |name: &str| functions.iter().position(|import| *import == name).unwrap() as u32;
+    let bytes = std::fs::read(t.path("indices.wasm")).unwrap();
+    let data = bytes.windows(5).rposition(|window| window == b"index").unwrap() + 5;
+    let field = |at: usize| u32::from_le_bytes(bytes[data + at..data + at + 4].try_into().unwrap());
+    assert_eq!((field(0), field(4)), (index("env.w:function"), index("env.ext:function")));
+}
