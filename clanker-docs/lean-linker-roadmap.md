@@ -3507,17 +3507,22 @@ A and H decide what the records of the others mean, so C and D gain from waiting
 
 ## Stream 132: the claim in LLD mode
 
-[The claim](link-claim.md) is about GNU mode. Bald follows LLD unless it is called `ld.bfd` or gets `--flavor ld.bfd`, so
-the claim leaves out most of its use. Other sessions work on the GNU proof that [the inventory](lean-proof-status.md)
+Bald follows LLD unless it is called `ld.bfd` or gets `--flavor ld.bfd`. [The claim](link-claim.md) covers this mode: `EquivalenceFor (.driver "bald")` states it,
+and `reference_system_for` proves it for the Lean linker. Other sessions work on the GNU proof that [the inventory](lean-proof-status.md)
 describes. Leave their modules (`Driver*` and those that the inventory names) to them, and tell them before changing a definition that they use.
+
+- [Where GNU ld and LLD differ](link-claim.md#where-gnu-ld-and-lld-differ) lists the differences. [The test](../verification/link_mode_differences.py) compares them on real links and looks for links that contradict the claim.
+  It found six kinds in LLD mode, which are repaired or refused by the Lean linker now, and others in GNU mode, which are open.
+- [SystemLazyExampleClaim](../verification/SystemLazyExampleClaim.lean): the claim speaks about `bald -static -o out lib.a c.o`, which GNU ld's order of search can't link (`asks`, `passed_over`).
+  That the Lean linker writes a file for it is only tested.
+- [What each stage lacks](claim-stages.md#lld-mode). The first, reading objects, is proved for sections, symbols and names (`object_file_reads_any`, `object_file_names_any`).
 
 **Next:**
 
-1. List where the two modes may give different programs or refuse different links: archive members, common symbols, unwind sections,
-   versions, exports, defaults and errors. Compare LLD, Bald and the Lean linker on real links for each.
-2. Give the claim a mode, so that what both share is stated once and the GNU theorems stay as they are.
-3. Prove it of the Lean linker in LLD mode, with links that show that it isn't vacuous.
-4. Say for each stage which theorems about Bald already hold in LLD mode, and prove the first that doesn't.
+1. Relocations and section groups of an object in LLD mode, then `complete`: which objects may Bald refuse there?
+2. Shared libraries (`DsoClaim.sound`) and the choice of definitions (`same_library`) in LLD mode.
+3. The GNU half of the faults that `GNU_FAULTS` in the test lists. The first concerns `Choosing.Twice`, which many `Driver*` modules use.
+4. Let the Lean linker link what it refuses only in LLD mode: two equal absolute definitions, two unwind records for one function, and optional limits of removed sections in a shared object.
 
 **Done when** the claim covers the default mode, and the list says what each stage still lacks there.
 

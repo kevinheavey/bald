@@ -278,6 +278,23 @@ so it needs facts from the others:
 Two more facts have no condition of their own. `File.open` has to succeed (`Completes.opens`): 124 owes tags and version tables in the right form, 125 segments that do not overlap and the lemma that puts the parts together,
 and 126 readable relocation tables. And the `Extends` of the last step belongs to [89](aeneas.md#headers-of-an-ordinary-elf-file), whose proof should hold for every kind of output.
 
+## LLD mode
+
+The statements of all stages take the mode from the `Selection`, and `Meanings.invocation` names the driver, so `join` holds in both. The tests run Bald in both modes, except that of the options.
+The theorems about Bald's Rust mostly assume GNU mode (`lld = false`). On 2026-12-29, from the hypotheses of the main theorems:
+
+| Stage | In LLD mode | Assumes GNU mode |
+| --- | --- | --- |
+| Options (128) | | all of `CommandClaim`, through `Plain` (`More.flavor`) |
+| Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), if no name has a version: LLD's rules shorten references such as `f@@V`. None of 2,556 objects of glibc, libstdc++, libgcc and Rust's `std` has one | relocations (`object_file_relocations`), groups (`object_file_groups`), and that the parser accepts what it should (`object_accepts`) |
+| Libraries (121) | the definitions of a library (`Read` in `DsoLibrary`) | the names that it needs, and so `sound` and `complete` |
+| Selection (122) | version rules for a finite family of scripts (`VersionRuleJoin`) | archives (`scan_loads`), the library of a name (`same_library`), names of the linker (`MarkedNames`) |
+| Slots (123) | names of one resolver (`one_slot_lld`) | which undefined names are reported (`CollectedUses`) |
+| Tables (124) | hash and version tables | the list of tags (`DynamicTags`) |
+| Layout (125) | program headers (`HeaderKinds`) | the order and addresses (`LayoutOrdinary`). LLD mode takes `bald_layout_builtin_segments::layout`, which Aeneas doesn't finish |
+| Contents (126) | how a relocation changes code (`GotForms`, `ApplyTlsModule`) | the whole image (`ApplyImage`, `ApplyStatic`) |
+| Unwinding (127) | | which records stay (`FrameFile`, `FrameTrack`) and their sizes (`FrameSizes`) |
+
 ## Stack traces
 
 `TraceWhole.delivers` in [TraceWhole](../verification/aeneas/TraceWhole.lean) proves the only condition of the stage `traces` for `bald-sframe`: the joined table is sorted and says about each function
