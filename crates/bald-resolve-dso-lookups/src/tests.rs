@@ -138,3 +138,46 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
         });
     }
 }
+
+#[test]
+fn versioned_lookup_prefers_exact_names_and_leaves_confirmations_unused() {
+    let storage = LinkStorage::new();
+    let bytes = image(b"\0foo@V\0foo@VX\0");
+    let exact = GlobalId::from_usize_unchecked(1);
+    let fallback = GlobalId::from_usize_unchecked(2);
+    let defaults = [(b"foo@V".to_vec(), fallback), (b"foo@VX".to_vec(), fallback)].into_iter().collect();
+    for workers in [1, 2] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            let dso = SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &bytes, false).unwrap();
+            let libraries = [dso];
+            let names = export_candidate_names(&libraries, &[]);
+            assert_eq!(names.len(), 2);
+            let context = bald_input_name::NameHashContext::default();
+            let lookup = |name: &[u8], confirm: Option<u64>| {
+                assert!(confirm.is_none());
+                (name == b"foo@V").then_some(exact)
+            };
+            for use_defaults in [false, true] {
+                let empty = rustc_hash::FxHashMap::default();
+                let (found, regular) = collect(
+                    par,
+                    &libraries,
+                    &[],
+                    (context.keys(), lookup),
+                    |id| id == fallback,
+                    Some(if use_defaults { &defaults } else { &empty }),
+                );
+                for (id, name) in found.iter().zip(&names) {
+                    let expected = if *name == b"foo@V" { Some(exact) } else { use_defaults.then_some(fallback) };
+                    assert_eq!(*id, expected);
+                }
+                assert_eq!(found.len(), names.len());
+                assert_eq!(regular, use_defaults);
+            }
+            // Only the first link that asks for confirmations can cache them.
+            let other = bald_input_name::NameHashContext::default();
+            assert!(libraries[0].defs.confirms(par, other.keys()).is_some());
+        });
+    }
+}
