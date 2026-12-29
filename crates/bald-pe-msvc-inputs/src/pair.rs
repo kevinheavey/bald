@@ -120,6 +120,17 @@ impl Trailer {
         profile: Option<[u8; 16]>,
         release: Option<[u8; 16]>,
     ) -> Option<(Self, Vec<u8>, Option<Vec<u8>>)> {
+        Self::cached(object, database, tag, profile, release, None)
+    }
+
+    pub fn cached(
+        object: &Path,
+        database: &Path,
+        tag: [u8; 8],
+        profile: Option<[u8; 16]>,
+        release: Option<[u8; 16]>,
+        base: Option<&Path>,
+    ) -> Option<(Self, Vec<u8>, Option<Vec<u8>>)> {
         let regular_size = |path: &Path| {
             let meta = fs::symlink_metadata(path).ok()?;
             (meta.is_file() && meta.len() <= u64::from(u32::MAX)).then_some(meta.len())
@@ -139,18 +150,11 @@ impl Trailer {
         if bytes.len() as u64 != length || !trailer.matches_object(&bytes) {
             return None;
         }
-        let mut db = File::open(database).ok()?;
+        let mut db = bald_c2_artifacts::open(database)?;
         if size >= 24 && release == Some(trailer.selection()) && trailer.selection() != [0; 16] {
-            let mut hash = XxHash3_128::new();
-            let mut buffer = vec![0; (size as usize).min(64 * 1024)];
-            let mut left = size as usize;
-            while left != 0 {
-                let n = left.min(buffer.len());
-                db.read_exact(&mut buffer[..n]).ok()?;
-                hash.write(&buffer[..n]);
-                left -= n;
-            }
-            return (hash.finish_128().to_le_bytes() == trailer.0[32..48] && db.metadata().ok()?.len() == size)
+            let digest =
+                bald_c2_artifacts::memo(&mut db, base, "c2ipdb", |file| bald_c2_artifacts::stream(file, size, 65536))?;
+            return (digest == trailer.0[32..48] && db.metadata().ok()?.len() == size)
                 .then_some((trailer, bytes, None));
         }
         let mut data = Vec::with_capacity(size as usize);

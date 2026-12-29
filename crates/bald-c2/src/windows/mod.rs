@@ -445,7 +445,9 @@ pub(super) fn generate(
         }
         return Ok(super::Generated { selection: Vec::new(), object: None, owners: Vec::new() });
     }
-    job.fingerprint = bald_c2_symbols::reuse::Fingerprint::start(&inputs, version, &dll, manifest);
+    if inputs.incremental || inputs.profile.is_some() || resolver.transcript().is_some() {
+        job.fingerprint = bald_c2_symbols::reuse::Fingerprint::start(&inputs, version, &dll, manifest);
+    }
     if resolver.transcript().is_some() {
         job.fingerprint.record(version);
     }

@@ -39,22 +39,29 @@ impl Outputs {
         Ok(Some(Self { object, database, key, ..Self::default() }))
     }
 
-    fn digest(&self) -> Result<Option<[u8; 16]>> {
+    fn digest(&self, base: Option<&Path>) -> Result<Option<[u8; 16]>> {
         self.profile
             .as_ref()
-            .map(|(mode, path)| bald_c2_driver::profile::cache::incremental_digest(*mode, path))
+            .map(|(mode, path)| bald_c2_driver::profile::cache::incremental_cached(*mode, path, base))
             .transpose()
     }
 
-    pub(super) fn restore(&mut self, dir: &Path, debug: bool, key: Option<[u8; 16]>) -> Result<Option<Inlinees>> {
+    pub(super) fn restore(
+        &mut self,
+        dir: &Path,
+        debug: bool,
+        key: Option<[u8; 16]>,
+        base: Option<&Path>,
+    ) -> Result<Option<Inlinees>> {
         if let Some(path) = &self.database
             && (self.profile.is_none() || self.object.is_file())
-            && let Some((pair, mut object, database)) = Trailer::read_for_link(
+            && let Some((pair, mut object, database)) = Trailer::cached(
                 &self.object,
                 path,
                 self.key,
-                self.digest()?,
+                self.digest(base)?,
                 key.filter(|_| self.key[7] & DEBUG == 0),
+                base,
             )
         {
             let Some(mut database) = database else {
@@ -119,7 +126,7 @@ impl Outputs {
         // Rebind identical output without comparing symbols or rewriting the IPDB.
         let trailer = prior.map(|s| s.trailer);
         // C2 can rewrite the PGD even when it leaves the IPDB intact.
-        let profile = if database.is_some() { self.digest()? } else { None };
+        let profile = if database.is_some() { self.digest(None)? } else { None };
         let new_selection = trailer.is_some_and(|old| {
             old.profile() != profile || self.candidate.selected.is_some_and(|key| key != old.selection())
         });
@@ -161,7 +168,7 @@ impl Outputs {
                 file.write_all(old.bind(profile, bytes, selected).bytes())?;
             }
         } else if let (Some(path), Some(data)) = (&self.database, database) {
-            if request.options.msvc_ltcg.is_none() {
+            if request.options.msvc_ltcg.is_none() || self.profile.is_some() {
                 file.write_all(Trailer::new_profiled(self.key, bytes, data, selected, profile).bytes())?;
             }
             bald_output_io::write_artifact(par, path, data, transaction)?;
@@ -188,7 +195,7 @@ mod tests {
         let restore = || {
             let mut state =
                 Outputs { object: object.clone(), database: Some(database.clone()), key, ..Outputs::default() };
-            state.restore(dir.path(), false, None).unwrap();
+            state.restore(dir.path(), false, None, None).unwrap();
             state
         };
         assert!(restore().candidate.replay().is_none());
