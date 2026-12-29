@@ -240,6 +240,8 @@ and the width, no field twice, and its two names lead to it.
 
 - [CorrectionRows](../verification/aeneas/CorrectionRows.lean) proves that [`write_corrections`](../crates/bald-pe-fast-reloc/src/corrections.rs) writes the version of the format and then all of its rows in order.
   `corrections_read` in PeLinkRebase proves that the startup code reads those words back as the rows.
+- `Link.Made` finds the list only if the program uses both of its names, `__RUNTIME_PSEUDO_RELOC_LIST__` and `__RUNTIME_PSEUDO_RELOC_LIST_END__`. A file whose code uses one of them alone is called wrong,
+  whoever linked it. MinGW's startup code uses both.
 - Not proved: that `reserve` and `write` of [`bald_pe_pseudo_reloc::Table`](../crates/bald-pe-pseudo-reloc/src/lib.rs) give it each use once, with the right slot and address.
 
 ### Exception rows
