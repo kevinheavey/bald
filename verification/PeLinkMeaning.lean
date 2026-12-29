@@ -122,6 +122,13 @@ def around (a : Nat) : Option (Nat × Region) :=
     x.view.regions.findIdx? fun r => a == r.address+r.size
   found.bind fun i => (x.view.regions[i]?).map (i+1,·)
 
+/-- Where the offset of address `a` in its section counts from. For thread-local data that is the start of the template, even if `/merge` has put
+it into another section, since code adds the offset to the thread's copy. LLD counts from the section then, and its programs miss the variable. -/
+def origin (a : Nat) : Option Nat :=
+  match x.view.tls with
+  | some t => if t.start ≤ a ∧ a ≤ t.stop+t.zeros then some t.start else (x.around a).map (·.2.address)
+  | none => (x.around a).map (·.2.address)
+
 /-- Memory from `a` holds `d` and then zeros, `size` bytes in all. -/
 structure Shows (a size : Nat) (d : ByteArray) (r : Region) : Prop where
   region : x.mapped.region a size = some r
@@ -341,6 +348,20 @@ def pointer? (f n : Nat) : Option Thing := do
 /-- The name of the directory for thread-local storage. -/
 def threads : String := l.options.machine.decorate "_tls_used"
 
+/-- The name of the load configuration. -/
+def config : String := l.options.machine.decorate "_load_config_used"
+
+/-- No loaded file has the directory for thread-local storage. Linkers write none then, and thread-local variables can't be used. A library
+that has it doesn't count if nothing asks for that member. -/
+def threadless : Bool := (l.resolved.named l.threads).isNone
+
+/-- Linkers leave out the load configuration if its name is only a weak or alternate one for something else. GNU ld never writes it. -/
+def unconfigured : Bool :=
+  l.options.bfd || ((l.resolved.table.find? l.config).bind (·.chosen)).any (·.claim matches .fallback ..)
+
+/-- The names whose directories have to be there if they are defined. -/
+def directories : List String := l.threads :: if l.unconfigured then [] else [l.config]
+
 /-- A field with the address or the length of the list of exception handlers. -/
 def lists (f : Nat) (q : Fixup) : Bool :=
   l.options.machine == .i386 && match l.referent f q.target with
@@ -365,8 +386,8 @@ place for is an error. -/
 def target (x : Output) (im : Image) (f : Nat) (q : Fixup) : Result (Reloc.Target × Option Nat) := do
   let place := fun (t : Thing) (offset : Nat) => do
     let a ← must (l.reach im f q.target t offset) s!"{repr t} has no address"
-    let o := x.around (if im.at t = some (a-offset) then a-offset else a)
-    return (({ rva := a, origin := o.map (·.2.address), number := o.map (·.1) } : Reloc.Target),a)
+    let inside := if im.at t = some (a-offset) then a-offset else a
+    return (({ rva := a, origin := (x.origin inside).map (Int.ofNat ·), number := (x.around inside).map (·.1) } : Reloc.Target),a)
   match ← l.referent f q.target with
   | .number n => return ({ rva := (n : Int)-x.view.base, absolute := true },none)
   | .place t offset => return ((← place t offset).1,none)
@@ -891,11 +912,11 @@ def handlers (im : Image) : List Nat :=
     | .ok (.place t offset) => l.reach im f k t offset
     | _ => none
 
-/-- Windows calls the handlers, unless the program asks for no such list or the runtime has no
-place for it. -/
+/-- Windows calls the handlers, unless the program asks for no such list or the load configuration has no
+place for it, or is left out (`Link.unconfigured`). -/
 def Handled (x : Output) (im : Image) : Prop :=
   l.options.machine = .i386 → l.options.job.safe = true →
-    (l.named (l.options.machine.decorate "_load_config_used")).toOption.isNone = true ∨
+    (l.named l.config).toOption.isNone = true ∨ (l.unconfigured = true ∧ (x.view.directory 10).1 = 0) ∨
     ∀ a ∈ l.handlers im, x.view.protections &&& 0x400 = 0 ∧ a ∈ x.handlers
 
 instance (x : Output) (im : Image) : Decidable (l.Handled x im) := inferInstanceAs (Decidable (_ → _ → _))
@@ -936,11 +957,31 @@ def resources : Result (List Stocked) := do
 def _root_.PeLink.Meaning.ResourceKey.replaced (k : ResourceKey) (all : List Stocked) : Bool :=
   k.type == .id 24 && k.language == .id 0 && all.any fun r => r.key.type == k.type && r.key.name == k.name && r.key != k
 
-/-- `found` has every resource of `all`, and nothing else. -/
-def Stocks (all found : List Stocked) : Prop :=
-  (∀ r ∈ all, (∃ f ∈ found, f.key = r.key) ∨ r.key.replaced all = true) ∧ ∀ f ∈ found, f ∈ all
+/-- The sixteen strings of a block, as UTF-16 units. None if the block is not exactly that. -/
+def strings : Nat → List UInt8 → Option (List (List UInt8))
+  | 0, [] => some []
+  | n+1, a :: b :: rest => do
+    let size := 2*(a.toNat+256*b.toNat)
+    if rest.length < size then none else return rest.take size :: (← strings n (rest.drop size))
+  | _, _ => none
 
-instance (a b : List Stocked) : Decidable (Stocks a b) := inferInstanceAs (Decidable (_ ∧ _))
+/-- A block of strings has those of all `parts`, each in its place, and no others. Two different strings with one number can't be joined. -/
+def Joined (parts : List (List UInt8)) (block : List UInt8) : Prop :=
+  ∃ ss ∈ strings 16 block, ∃ pss ∈ parts.mapM (strings 16), ∀ i < 16, (∀ ps ∈ pss, ps.getD i [] = [] ∨ ps.getD i [] = ss.getD i []) ∧
+    (ss.getD i [] = [] ∨ ∃ ps ∈ pss, ps.getD i [] = ss.getD i [])
+
+instance (parts : List (List UInt8)) (block : List UInt8) : Decidable (Joined parts block) := inferInstanceAs (Decidable (∃ _ ∈ _, _))
+
+/-- `found` has every resource of `all`, and nothing else. GNU ld joins blocks of strings (type 6) from several files. LLD and its followers
+write no code page, which nothing in Windows is known to read, so only GNU ld has to keep it. -/
+def Stocks (all found : List Stocked) : Prop :=
+  (∀ r ∈ all, (∃ f ∈ found, f.key = r.key) ∨ r.key.replaced all = true) ∧ ∀ f ∈ found,
+    (∃ r ∈ all, r.key = f.key ∧ r.data = f.data ∧ (l.options.bfd = true → r.codePage = f.codePage)) ∧
+        (f.key.type = .id 6 → ∀ r ∈ all, r.key = f.key → r.data = f.data) ∨
+      l.options.bfd = true ∧ f.key.type = .id 6 ∧ (∃ r ∈ all, r.key = f.key ∧ r.codePage = f.codePage) ∧
+        Joined ((all.filter (·.key = f.key)).map (·.data)) f.data
+
+instance (a b : List Stocked) : Decidable (l.Stocks a b) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- Code that the program can write to comes from the inputs, or from `/merge`. -/
 def Guarded (x : Output) : Prop :=
@@ -1012,11 +1053,11 @@ def strays (x : Output) (im : Image) (rows : List (Nat × Nat × Nat)) : List Sp
     ((x.handlers.filter (!handlers.contains ·)).map (⟨·,1,.system⟩))
 
 /-- Every thread's copy of the template has a part at a good address, and offsets into the template
-start where it does. GNU ld gives no alignment, and then a copy has that of the heap. -/
+start where it does (`Output.origin`). GNU ld gives no alignment, and then a copy has that of the heap. -/
 def Threaded (x : Output) (p : Member × Nat) : Prop :=
   let w := x.view.machine.width
-  (x.view.tls.any fun t => decide (t.start ≤ p.2 ∧ p.2+p.1.section_.size ≤ t.stop+t.zeros+w ∧
-    (l.align p.1.section_ ≤ t.align ∨ l.align p.1.section_ ≤ 2*w ∧ x.number? ((x.view.directory 9).1+4*w+4) 4 = some 0)) && (x.around p.2).any fun r => r.2.address == t.start) = true
+  x.view.tls.any fun t => decide (t.start ≤ p.2 ∧ p.2+p.1.section_.size ≤ t.stop+t.zeros+w ∧
+    (l.align p.1.section_ ≤ t.align ∨ l.align p.1.section_ ≤ 2*w ∧ x.number? ((x.view.directory 9).1+4*w+4) 4 = some 0))
 
 instance (x : Output) (p : Member × Nat) : Decidable (l.Threaded x p) := inferInstanceAs (Decidable (_ = true))
 
@@ -1044,12 +1085,12 @@ structure Preserves (l : Link) (x : Output) (im : Image) : Prop where
     (im.place.toList.filterMap (l.span? im) ++ im.jumps x.view.machine ++ l.strays x im rows).Pairwise Compatible
   tables : ∀ t ∈ (l.tables im).toList, (∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true) →
     ∃ places, l.Listed x im t.1 t.2 places
-  threaded : ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p
+  threaded : l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p
   handled : l.Handled x im
   threads : l.Directed x im 9 l.threads
-  config : l.Directed x im 10 (l.options.machine.decorate "_load_config_used")
+  config : l.Directed x im 10 l.config ∨ l.unconfigured = true ∧ (x.view.directory 10).1 = 0
   /-- Windows finds the same resources. -/
-  resources : ∃ all, l.resources = .ok all ∧ Link.Stocks all x.resources
+  resources : ∃ all, l.resources = .ok all ∧ l.Stocks all x.resources
   exported : (∀ a ∈ l.asked, ∃ e ∈ x.view.exports.toList, l.Serves im e a) ∧ ∀ e ∈ x.view.exports.toList, l.Asked im e
 
 end PeLink.Meaning

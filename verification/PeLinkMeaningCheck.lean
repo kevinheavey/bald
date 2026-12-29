@@ -210,13 +210,13 @@ def check (describe : Thing → String) : Result (PLift (Preserves l x im)) := d
       let ok ← l.checkListed x im t.1 t.2 places
       return ⟨fun _ => ⟨places,ok.down⟩⟩
     else return ⟨fun k => absurd k h⟩) (l.tables im).toList
-  let threaded ← rule (∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p)
-    "the template of thread-local storage is incomplete, not aligned or does not start its section"
+  let threaded ← rule (l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p)
+    "the template of thread-local storage is incomplete or not aligned"
   let handled ← rule (l.Handled x im) "Windows refuses an exception handler"
   let threads ← rule (l.Directed x im 9 l.threads) s!"the directory of thread-local storage is not {l.threads}"
-  let config ← rule (l.Directed x im 10 (l.options.machine.decorate "_load_config_used")) "the load configuration is not _load_config_used"
+  let config ← rule (l.Directed x im 10 l.config ∨ l.unconfigured = true ∧ (x.view.directory 10).1 = 0) "the load configuration is not _load_config_used"
   let ⟨all,ha⟩ ← keep l.resources
-  let resources ← rule (Link.Stocks all x.resources) "the resources are not those of the inputs"
+  let resources ← rule (l.Stocks all x.resources) "the resources are not those of the inputs"
   let present ← every (fun a : Ask => rule (∃ e ∈ x.view.exports.toList, l.Serves im e a) s!"{a.name} is not exported, or leads elsewhere") l.asked
   let asked ← every (fun e : Export => rule (l.Asked im e) s!"export {e.names} was not asked for, or leads elsewhere") x.view.exports.toList
   return ⟨headed.down,guarded.down,titled.down,entry.down,fun t a h => placed.down (t,a) (HashMap.mem_toList_iff_getElem?_eq_some.mpr h),routed.down,corrected.down,

@@ -55,6 +55,8 @@ structure Plan where
   relocations : Nat × Nat
   /-- Address and size of the export directory. -/
   exports : Nat × Nat := (0,0)
+  /-- The start and the end of what each thread gets a copy of. -/
+  template : Option (Nat × Nat) := none
   deriving Inhabited
 
 /-! ## Names of output sections -/
@@ -181,7 +183,9 @@ def locate (d : Nat × Nat) : Result (Option Reloc.Target) :=
         | none => .ok none
         | some a =>
           let place := x.around a
-          .ok (some { rva := (a+s.value : Nat), origin := place.map (·.2), number := place.map (·.1) })
+          -- Code adds the offset of a thread-local variable to the copy, also if the template is part of another section.
+          let start := (x.template.filter fun t => t.1 ≤ a && a ≤ t.2).map (·.1) <|> place.map (·.2)
+          .ok (some { rva := (a+s.value : Nat), origin := start.map (Int.ofNat ·), number := place.map (·.1) })
       | _ => .error s!"undefined symbol {s.name}"
   | _ => .error "reference to an import record"
 
@@ -461,7 +465,9 @@ def begin_ (p : Prepared) : Plan × List Group :=
   let x := placeGroups j blank first
   let x := { x with headerSize := up j.fileAlign (0x40+24+optionalSize j.target+40*count) }
   let (last,main) := apartFromDebug rest
-  (placeGroups j x main,last)
+  let x := placeGroups j x main
+  let locals := x.parts.filter fun p => ownName j p.section_.name == ".tls"
+  ({ x with template := do return ((← locals[0]?).address,(← locals.back?).stop) },last)
 
 /-- The addresses of all that is loaded. -/
 def loaded (p : Prepared) : Plan := (begin_ p).1

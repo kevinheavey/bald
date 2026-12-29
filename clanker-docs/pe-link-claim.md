@@ -101,6 +101,27 @@ isn't part of the claim. `lea` and `mov` of the name must still hold the right v
 is wrong for the claim, but all three linkers write it. On ARM64, LLD and Bald send such a call through a stub, which the claim refuses. Clang doesn't write
 such calls, and no ARM64 GCC was at hand to see what it does. On i386 every distance fits.
 
+### Where linkers leave something out
+
+In these cases Bald does the same as the linker whose name it has, and the claim doesn't ask for more. Each frees only what the row says, and
+`directories` and `resources` in [pe_link_claim.py](../verification/pe_link_claim.py) have a program for each.
+
+| Case | What isn't claimed |
+| --- | --- |
+| No loaded file defines `_tls_used` (`Link.threadless`). It doesn't matter if a library has it in a member that nothing asks for. LLD and GNU ld don't load that either | That thread-local data are in a template. There is no directory for one, so **such a program can't use its thread-local variables**. If a loaded file does define `_tls_used`, the directory has to be there and right |
+| `_load_config_used` is only a weak or alternate name for something else (`Link.unconfigured`) | That the load configuration is there, and with it the list of i386 exception handlers |
+| The link is called `ld` (`Link.unconfigured`) | The same. GNU ld never writes a load configuration |
+| Resources in links that aren't called `ld` | Their code page. LLD writes 0, and no use of the field by Windows is known. GNU ld keeps it, and so must a link called `ld` |
+
+If a load configuration is written all the same, it has to be right.
+
+**Offsets of thread-local data** count from the start of the template (`Output.origin`), since code adds them to the thread's copy. That makes a difference if `/merge` puts `.tls`
+into another section: Bald's program works, LLD counts from that section, and the claim calls its file wrong.
+
+**String tables.** Resources come in blocks of 16 strings, and several files can have strings of one block. Called `ld`, the block has to have all of them, each in its place, and no others
+(`Link.Joined`). Two different strings with one number are an error in Bald. GNU ld 2.41.90 writes a file that Windows can't search, and the claim calls it wrong. The other names refuse
+any resource that comes twice.
+
 ### Rules that nobody has checked
 
 No copy of `link.exe` was available. These rules for the name `link` come from its documentation or from what Bald's authors wrote about it, and **no run of the program confirms them**. The tests
@@ -282,7 +303,6 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 
 - `tables_listed`: the lists of functions are right if `Places` holds and any gap in a list is zero (`Link.Blank`).
 - `directed`: the directory for `_tls_used` or `_load_config_used` is right if it is what Bald's own meaning of the name gives. It takes `Selected.Fits`, `Assigned.Fits`, `Keeps` and `Places`.
-
 - `handled` in [PeLinkHandled](../verification/PeLinkHandled.lean): Windows accepts every exception handler of an i386 program (`Handled`) if the table of handlers is right (`Registered`): it has the address of each
   handler that is in the image, and the load configuration leads to it. An object with an older load configuration, of less than 72 bytes, has no room for that.
 

@@ -25,7 +25,7 @@ structure Keeps (l : Link) (kept : Thing → Bool) : Prop where
   entry : ∀ name, l.entry = some name → l.Named kept name
   exports : ∀ a ∈ l.asked, ∀ name, a.target = .inr name → l.Named kept name
   /-- The directories that the C runtime defines. -/
-  directories : ∀ name ∈ [l.threads,l.options.machine.decorate "_load_config_used"], ∀ t offset,
+  directories : ∀ name ∈ l.directories, ∀ t offset,
     l.named name = .ok (.place t offset) → kept t = true
   /-- What a relocated field leads to. `lists` are fields that the linker fills in for itself. -/
   fields : ∀ f n s, kept (.part f n) = true → l.section? f n = some s → ∀ q ∈ s.fixups.toList, ∃ rule, l.rule? q = .ok rule ∧
@@ -113,9 +113,10 @@ structure Excepted (l : Link) (x : Output) (im : Image) : Prop where
 /-- **Tables of the C runtime.** Lists of functions, the thread-local template and the load configuration. -/
 structure Tabled (l : Link) (x : Output) (im : Image) : Prop where
   listed : ∀ t ∈ (l.tables im).toList, (∃ m ∈ t.2, (im.at (.part m.file m.number)).isSome = true) → ∃ places, l.Listed x im t.1 t.2 places
-  threaded : ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p
+  /-- Unless no loaded file has the directory for it. Then the program can't use such data. -/
+  threaded : l.threadless = false → ∀ p ∈ im.places ((l.tables im).getD ".tls" []), l.Threaded x p
   threads : l.Directed x im 9 l.threads
-  config : l.Directed x im 10 (l.options.machine.decorate "_load_config_used")
+  config : l.Directed x im 10 l.config ∨ l.unconfigured = true ∧ (x.view.directory 10).1 = 0
 
 /-- **Exports.** They are the ones that were asked for. -/
 structure Exported (l : Link) (x : Output) (im : Image) : Prop where
@@ -124,7 +125,7 @@ structure Exported (l : Link) (x : Output) (im : Image) : Prop where
   titled : l.Titled x
 
 /-- **Resources.** They are those of the inputs. -/
-def Resourced (l : Link) (x : Output) : Prop := ∃ all, l.resources = .ok all ∧ Link.Stocks all x.resources
+def Resourced (l : Link) (x : Output) : Prop := ∃ all, l.resources = .ok all ∧ l.Stocks all x.resources
 
 /-- **Headers.** They say what the command asks for. -/
 structure Fronted (l : Link) (x : Output) (im : Image) : Prop where
@@ -301,10 +302,14 @@ theorem right_iff {l : Link} {b : ByteArray} :
             unfold Link.Directed at h
             rw [named] at h
             exact reach_kept routed h
-          simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
-          rcases mem with rfl | rfl
+          unfold Link.directories at mem
+          rcases List.mem_cons.mp mem with rfl | mem
           · exact step 9 p.threads
-          · exact step 10 p.config
+          · split at mem
+            · cases mem
+            · rename_i there
+              obtain rfl := List.mem_singleton.mp mem
+              exact step 10 (p.config.resolve_right fun h => there h.1)
         fields := fun f n s kept hs => by
           obtain ⟨a,ha⟩ := Option.isSome_iff_exists.mp kept
           obtain slot | ⟨s',hs',h⟩ := placed _ _ ha
@@ -422,7 +427,7 @@ theorem right_iff {l : Link} {b : ByteArray} :
 inductive Link.Needs (l : Link) : Thing → Prop
   | entry {name t offset} (asked : l.entry = some name) (is : l.named name = .ok (.place t offset)) : l.Needs t
   | «export» {a name t offset} (asked : a ∈ l.asked) (target : a.target = .inr name) (is : l.named name = .ok (.place t offset)) : l.Needs t
-  | directory {name t offset} (asked : name ∈ [l.threads,l.options.machine.decorate "_load_config_used"])
+  | directory {name t offset} (asked : name ∈ l.directories)
       (is : l.named name = .ok (.place t offset)) : l.Needs t
   | field {f n s q rule t offset} (from_ : l.Needs (.part f n)) (section_ : l.section? f n = some s) (mem : q ∈ s.fixups.toList)
       (does : l.rule? q = .ok (some rule)) (own : l.lists f q = false) (is : l.referent f q.target = .ok (.place t offset)) : l.Needs t
