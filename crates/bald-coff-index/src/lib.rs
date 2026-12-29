@@ -116,17 +116,6 @@ impl SymbolIndex {
         (0u32..).zip(symbols).for_each(|(at, symbol)| index.note(at, &symbol));
         index.finish()
     }
-
-    /// The indices of the external and weak external symbols, ascending.
-    pub fn named(&self) -> impl Iterator<Item = u32> + Clone + '_ {
-        let (mut externals, mut weaks) = (&self.externals[..], &self.weaks[..]);
-        std::iter::from_fn(move || match (externals.first(), weaks.first()) {
-            (Some(external), weak) if weak.is_none_or(|&weak| external.index < weak) => {
-                externals.split_off_first().map(|external| external.index)
-            }
-            _ => weaks.split_off_first().copied(),
-        })
-    }
 }
 
 /// Which families of rarely present sections an object has.
@@ -228,8 +217,8 @@ mod tests {
         assert_eq!(weak, SymbolIndex { weaks: [0].into(), ..Default::default() });
         let weak = |at| symbol(IMAGE_SYM_CLASS_WEAK_EXTERNAL, 0, at);
         let mixed = SymbolIndex::of([weak(0), defined, local, weak(3), weak(4), undefined, weak(6)]);
-        assert_eq!(mixed.named().collect::<Vec<_>>(), [0, 1, 3, 4, 5, 6]);
-        assert_eq!(plain.named().collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(mixed.externals.iter().map(|symbol| symbol.index).collect::<Vec<_>>(), [1, 5]);
+        assert_eq!(&*mixed.weaks, &[0, 3, 4, 6]);
         let named = |name_raw, section| Symbol { name_raw, ..symbol(IMAGE_SYM_CLASS_STATIC, section, 1) };
         let long = [0, 0, 0, 0, 9, 0, 0, 0];
         let features =

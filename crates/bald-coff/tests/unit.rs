@@ -239,7 +239,7 @@ fn rejects_symbol_name_after_last_string_terminator() {
 
 #[test]
 fn caches_directives_with_quoted_values() {
-    let options = b"/include:anchor /FAILIFMISMATCH:\"kind=a value\"";
+    let options = b"/include:anchor /FAILIFMISMATCH:\"kind=a value\" -export:kept";
     let mut bytes = object(60 + options.len(), 1, 0, 0);
     bytes[20..28].copy_from_slice(b".drectve");
     Le::put_at::<u32>(&mut bytes, 20 + 16, options.len() as u32);
@@ -247,13 +247,18 @@ fn caches_directives_with_quoted_values() {
     Le::put_at::<u32>(&mut bytes, 20 + 36, IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ);
     bytes[60..].copy_from_slice(options);
 
-    let object = CoffObject::parse("directives.obj", &bytes).unwrap();
-    assert_eq!(object.directives().len(), 2);
+    let mut object = CoffObject::parse("directives.obj", &bytes).unwrap();
+    assert_eq!(object.directives().len(), 3);
     assert_eq!(object.directive_values(DirectiveOption::Include).collect::<Vec<_>>(), [b"anchor".as_slice()]);
     assert_eq!(
         object.directive_values(DirectiveOption::FailIfMismatch).collect::<Vec<_>>(),
         [b"kind=a value".as_slice()]
     );
+    assert!(object.has_non_gnu_directives());
+    object.retain_gnu_directives();
+    assert!(!object.has_non_gnu_directives());
+    assert_eq!(object.directives().collect::<Vec<_>>(), [(b"export".as_slice(), Some(b"kept".as_slice()))]);
+    assert_eq!(object.raw_directives().next(), Some(options.as_slice()));
 }
 
 #[test]
