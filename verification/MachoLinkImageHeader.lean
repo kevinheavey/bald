@@ -21,32 +21,34 @@ def commands (b : ByteArray) (stop : Nat) : Nat → Nat → Result (List Command
     return ⟨code,p,size⟩ :: (← commands b stop n (p+size))
 
 /-- A name that a command holds, found by the offset stored at `at_`. -/
-private def held (b : ByteArray) (c : Command) (at_ least : Nat) : Result String := do
+def held (b : ByteArray) (c : Command) (at_ least : Nat) : Result String := do
   let offset ← field b (c.start+at_) 4
   require (least ≤ offset) s!"load command at {c.start} has its name at {offset}"
   name b (c.start+c.size) (c.start+offset)
 
-private def readable (n : Nat) : Bool × Bool × Bool := (bit n 0,bit n 1,bit n 2)
+def readable (n : Nat) : Bool × Bool × Bool := (bit n 0,bit n 1,bit n 2)
 
-private def segment (b : ByteArray) (c : Command) : Result (Segment × List OutputSection) := do
+/-- The record of a section at `q`. -/
+def row (b : ByteArray) (q : Nat) : Result OutputSection := do
+  let relocations ← field b (q+60) 4
+  require (relocations == 0) "a linked image has section relocations"
+  let align ← field b (q+52) 4
+  require (align < 64) s!"section alignment 2^{align}"
+  return { segment := text b (q+16) 16, name := text b q 16, address := ← field b (q+32) 8,
+           size := ← field b (q+40) 8, offset := ← field b (q+48) 4, align := 2^align,
+           flags := ← field b (q+64) 4, reserved1 := ← field b (q+68) 4, reserved2 := ← field b (q+72) 4 }
+
+def segment (b : ByteArray) (c : Command) : Result (Segment × List OutputSection) := do
   let p := c.start
   let count ← field b (p+64) 4
   require (c.size = 72+80*count) s!"segment command at {p} has size {c.size} and {count} sections"
   let (read,write,execute) := readable (← field b (p+60) 4)
   let region : Region := ⟨text b (p+8) 16,← field b (p+24) 8,← field b (p+32) 8,← field b (p+40) 8,
     ← field b (p+48) 8,read,write,execute⟩
-  let sections ← (List.range count).mapM fun i => do
-    let q := p+72+80*i
-    let relocations ← field b (q+60) 4
-    require (relocations == 0) "a linked image has section relocations"
-    let align ← field b (q+52) 4
-    require (align < 64) s!"section alignment 2^{align}"
-    return { segment := text b (q+16) 16, name := text b q 16, address := ← field b (q+32) 8,
-             size := ← field b (q+40) 8, offset := ← field b (q+48) 4, align := 2^align,
-             flags := ← field b (q+64) 4, reserved1 := ← field b (q+68) 4, reserved2 := ← field b (q+72) 4 }
+  let sections ← (List.range count).mapM fun i => row b (p+72+80*i)
   return ({ region, maximum := ← field b (p+56) 4, flags := ← field b (p+68) 4 },sections)
 
-private def dependency (b : ByteArray) (c : Command) (loading : Loading) : Result Dependency := do
+def dependency (b : ByteArray) (c : Command) (loading : Loading) : Result Dependency := do
   -- `dylib_use_command` marks itself here and then has flags that dyld obeys.
   require ((← field b (c.start+12) 4) ≠ 0x1a741800) "unsupported dylib_use_command"
   return ⟨← held b c 8 24,loading,← field b (c.start+16) 4,← field b (c.start+20) 4⟩
@@ -70,18 +72,18 @@ structure Draft where
   deriving Inhabited
 
 /-- Fail if a command that may only occur once has already occurred. -/
-private def fresh (old : Option α) (what : String) : Result Unit := require old.isNone s!"repeated {what}"
+def fresh (old : Option α) (what : String) : Result Unit := require old.isNone s!"repeated {what}"
 
 /-- Record a table unless it is empty. -/
-private def Draft.table (d : Draft) (t : Table) : Draft × Option Table :=
+def Draft.table (d : Draft) (t : Table) : Draft × Option Table :=
   if t.size == 0 then (d,none) else ({ d with view.tables := d.view.tables.push t },some t)
 
-private def linkedit (b : ByteArray) (c : Command) (name : String) : Result Table := do
+def linkedit (b : ByteArray) (c : Command) (name : String) : Result Table := do
   require (c.size = 16) s!"{name} command has size {c.size}"
   return ⟨name,← field b (c.start+8) 4,← field b (c.start+12) 4⟩
 
 /-- The start address in LC_UNIXTHREAD. -/
-private def thread (b : ByteArray) (c : Command) (arch : Arch) : Result Nat := do
+def thread (b : ByteArray) (c : Command) (arch : Arch) : Result Nat := do
   let flavor ← field b (c.start+8) 4
   let count ← field b (c.start+12) 4
   require (c.size = 16+4*count) s!"thread command has size {c.size}"
@@ -90,7 +92,7 @@ private def thread (b : ByteArray) (c : Command) (arch : Arch) : Result Nat := d
   | .arm64, 6, 68 | .arm64e, 6, 68 => field b (c.start+16+32*8) 8
   | _, _, _ => .error s!"unknown thread state {flavor}"
 
-private def infoTables (b : ByteArray) (c : Command) (d : Draft) : Result Draft := do
+def infoTables (b : ByteArray) (c : Command) (d : Draft) : Result Draft := do
   require (c.size = 48) s!"dyld info command has size {c.size}"
   let at_ := fun (i : Nat) (name : String) => do
     return (⟨name,← field b (c.start+8+8*i) 4,← field b (c.start+12+8*i) 4⟩ : Table)
@@ -103,9 +105,9 @@ private def infoTables (b : ByteArray) (c : Command) (d : Draft) : Result Draft 
 
 /-- Commands that say nothing about how the image loads: LC_SOURCE_VERSION
 and LC_NOTE. -/
-private def silent : List Nat := [0x2a,0x31]
+def silent : List Nat := [0x2a,0x31]
 
-private def Draft.add (b : ByteArray) (d : Draft) (c : Command) : Result Draft := do
+def Draft.add (b : ByteArray) (d : Draft) (c : Command) : Result Draft := do
   let v := d.view
   let p := c.start
   let library := fun loading => do

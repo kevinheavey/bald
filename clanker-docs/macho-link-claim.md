@@ -146,7 +146,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Unwinding | `bald_macho_unwind_write::unwind_info`, `bald_macho_unwind_table` | The pages of the table |
 | Startup | `bald_macho_init_offsets::convert`, `bald_macho_link_image` | None |
 | Exports | `bald_macho_exports::collect`, `bald_macho_trie_node` | [The trie](../verification/aeneas/MachoTrieWhole.lean) of the exports that it gets, not the choice of exports |
-| Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [Segment commands](../verification/aeneas/MachoSegmentCommand.lean), [run paths](../verification/aeneas/MachoRpath.lean), [which libraries stay](../verification/aeneas/MachoDylibKeep.lean) |
+| Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [The whole header](#header-and-load-commands), but not that its libraries are the right ones. [Which libraries stay](../verification/aeneas/MachoDylibKeep.lean) |
 | Validity | `bald_macho_linkedit`, `bald_macho_sign` | [Places of tables](../verification/aeneas/MachoLinkeditPlace.lean), [the signature](../verification/aeneas/MachoSeal.lean) |
 
 ### Bald's records
@@ -244,6 +244,23 @@ It assumes:
 
 On 2026-12-29 a temporary build of Bald checked this in [the corpus](macho-programs.md) on Linux: 14,956 hints in placed code, 166 slots, no exception.
 An image that meets all of it at once is in [MachoHintExample](../verification/aeneas/MachoHintExample.lean).
+
+### Header and load commands
+
+`header_asked` in [MachoHeaderStage](../verification/aeneas/MachoHeaderStage.lean) proves the stage `Asked` about `write_commands` in
+[bald-macho-commands](../crates/bald-macho-commands/src/lib.rs): if it succeeds, what the system finds in the file is what the command asks for. The
+libraries in the image are those of the writer's list, in its order and with its versions. The proof has three parts:
+
+- [MachoLinkLoads](../verification/MachoLinkLoads.lean) and [MachoLinkCommands](../verification/MachoLinkCommands.lean) say what the checker reads from load
+  commands with given numbers (`read_view`), and [MachoLinkBaldHeader](../verification/MachoLinkBaldHeader.lean) that this is what `Asked` wants.
+- `commands_written` in [MachoCommandWhole](../verification/aeneas/MachoCommandWhole.lean) says that the Rust writes these commands.
+- `stamp`: a file with another UUID is still right. Bald fills that in when it signs.
+
+It assumes `Stands`: the writer gets the kind, platform, name, versions, run paths and flags of the command, sections are listed under the segment that they
+name, and names have no zero byte. The file has to be `Readable`. Options that the claim leaves out are left out here as well (`Plain`).
+
+One case is left out (`Stands.own`): Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform. Bald and LLD both do that,
+and the claim calls it wrong.
 
 ## What is assumed
 

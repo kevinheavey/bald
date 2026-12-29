@@ -2866,8 +2866,17 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   segment command and its section records, for any number of sections. The size in a record leaves
   out the private tail. In a 32-bit image a number that needs more bits is refused. For 64 bits,
   these are the bytes of `segmentRecords` in the reference, which has no 32-bit images. The
-  theorem assumes that the records' names were cut to 16 bytes. The writers of the other load
-  commands have no theorem.
+  theorem assumes that the records' names were cut to 16 bytes.
+- The whole header, from the same crate. If `write_commands` succeeds, the file starts with the header and the load commands
+  that its input asks for, and keeps all other bytes (`commands_written` in
+  [MachoCommandWhole](../verification/aeneas/MachoCommandWhole.lean)). The modules before it have one theorem for each writer:
+  [MachoCommandPuts](../verification/aeneas/MachoCommandPuts.lean),
+  [MachoCommandSegments](../verification/aeneas/MachoCommandSegments.lean),
+  [MachoCommandWriter](../verification/aeneas/MachoCommandWriter.lean) and
+  [MachoCommandHeader](../verification/aeneas/MachoCommandHeader.lean).
+  [MachoHeaderStage](../verification/aeneas/MachoHeaderStage.lean) goes on to
+  [the claim about links](macho-link-claim.md#header-and-load-commands). It is about 64-bit images that dyld loads, without the
+  options in `Plain`.
 - [MachoRpath](../verification/aeneas/MachoRpath.lean), from `bald-macho-core`: the command for a run
   path of any bytes has the reserved size and the reference's bytes.
 - The arm64 and x86-64 relocations, from `bald-macho-reloc-field`, `bald-macho-reloc-target` and

@@ -468,7 +468,7 @@ The expansion harness runs the production expander from a single tagged span und
 [MachoRpath](../verification/aeneas/MachoRpath.lean) covers the Mach-O writer for paths of any bytes whose command size fits 32 bits. `size_exact` gives the reserved size, and `rpath_exact` every byte of the command, the final write cursor and the unchanged bytes on each side. `rpath_reference` shows that the reference linker writes the same command. Mutations of the padding and the reservation are rejected.
 
 ```sh
-scripts/check-crates-aeneas.py --format macho ~/aeneas macho-core
+scripts/check-crates-aeneas.py --format macho ~/aeneas macho-commands
 ```
 
 In an uncommitted integration with main at `49cfdadb87`, 21 inventory, table-equivalence, operand-role and effect tests passed for the native and Wasm drivers.

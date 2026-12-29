@@ -216,17 +216,18 @@ roots = ["crate::drops", "crate::renumber", "crate::keep"]
 cases = "MachoDylibCases"
 modules = { Straight = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"] }
 
-[macho-core]
-include = ["bald_macho_types::_"]
-roots = ["crate::put_rpath", "crate::padded_string_size"]
-cases = "MachoRpathCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"] }
-
 [macho-commands]
 include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
-roots = ["crate::put_segment_with_sects"]
-cases = "MachoSegmentCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"] }
+roots = ["crate::put_segment_with_sects", "crate::write_commands"]
+cases = "MachoCommandCases"
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "header_asked"] }
+
+[macho-commands.models]
+"bald_symbol_pattern.bytes.BytePattern" = "Unit"
+"alloc.string.String.as_str" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
+"alloc.string.String.as_bytes" = "fun s => alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s"
+"core.option.Option.unwrap_or_else" = "fun x f => match x with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
+"I32.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 31 then .Ok (IScalar.ofIntCore x.val ⟨by simp, by simpa using h⟩) else .Err ())"
 
 # The text of an error is not observed.
 [macho-reloc]
