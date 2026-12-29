@@ -73,6 +73,7 @@ struct Lookup<'x, 'a> {
 }
 
 impl Names for Lookup<'_, '_> {
+    #[inline]
     fn resolve(&self, at: Ref) -> Ref {
         let selection = self.selection;
         (selection.resolution_cache)
@@ -80,7 +81,11 @@ impl Names for Lookup<'_, '_> {
     }
 
     /// Wrapping redirects references, while object exports keep the original body.
+    #[inline]
     fn original(&self, at: Ref) -> Option<Ref> {
+        if self.opts.wrap.is_empty() {
+            return None;
+        }
         let selection = self.selection;
         let s = &selection.objects[at.0].symbols[at.1];
         s.name
@@ -95,6 +100,7 @@ impl Names for Lookup<'_, '_> {
     /// PIC output defines only __dso_handle, __wasm_first_page_end and
     /// the section bounds of the linker's data symbols, and a PIE
     /// __data_end and the __rodata_* bounds too.
+    #[inline]
     fn internal(&self, at: Ref, s: &Symbol<'_>) -> bool {
         self.opts.pic()
             && at.0 == self.selection.synthetic_object
@@ -104,6 +110,7 @@ impl Names for Lookup<'_, '_> {
                 || (matches!(s.name, "__data_end" | "__rodata_start" | "__rodata_end") && !self.opts.shared()))
     }
 
+    #[inline]
     fn suppressed(&self, s: &Symbol<'_>) -> bool {
         !self.selection.suppressed_exports.is_empty() && self.selection.suppressed_exports.contains(s.name)
     }
@@ -114,7 +121,11 @@ impl Names for Lookup<'_, '_> {
 
     /// Another file's definition that lost to the wrapped one, or an input's
     /// own __real_ function, which stands for the original.
+    #[inline]
     fn unwrapped(&self, s: &Symbol<'_>, r: Ref) -> bool {
+        if self.opts.wrap.is_empty() {
+            return false;
+        }
         let owner = &self.selection.objects[r.0];
         bald_wasm_wrap::wrap::is_missing_wrapper(owner)
             || (owner.symbols[r.1].undefined() && bald_wasm_wrap::wrap::output_name(self.opts, s.name) != s.name)
