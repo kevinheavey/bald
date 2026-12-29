@@ -112,23 +112,52 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | --- | --- | --- |
 | Arguments | `bald_wasm_args::parse_link` | [Option histories, limits, output kinds, entry point](aeneas.md#webassembly-runtime-options-and-backend-readers). None says that the result is that of `Settings.parse` |
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | Numbers and [custom sections](../verification/aeneas/WasmCustom.lean). None for objects |
-| Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
+| Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
 | Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Order of segments](../verification/aeneas/StableOrder.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
 | Code, Data | `bald_wasm_patch::Patcher`, `bald_wasm_emit::emit::append` | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers), not the choice of rows |
 | Startup | `bald_wasm_runtime`, `bald_wasm_image` | [The code of wrapped commands](../verification/aeneas/WireWrapper.lean) |
 | Custom sections | `bald_wasm_customs`, `bald_wasm_finish::finish::finish` | |
-| Encoding | `bald_wasm_finish::finish::finish`, `bald_wasm_room::reserve` | [Section frames](../verification/aeneas/WasmBytes.lean) and [room for edits](../verification/aeneas/WasmRoomSize.lean) |
+| Encoding | `bald_wasm_finish::finish::finish`, `bald_wasm_room::reserve` | [Section frames](../verification/aeneas/WasmBytes.lean). [Room for edits](../verification/aeneas/RoomReserve.lean) keeps the module and `Located` |
 
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 
 - **Translate as they are:** `bald_wasm_resolution::link::resolve` and `same_function_type`.
-- **Translates after a rewrite:** `load_order::order`. Aeneas reports an internal error for a loop that calls a `&mut self` method without a result, if the
-  structure holds borrows. It accepts the same loop if the method returns a value.
+- **Translates after a rewrite,** which also saved 6 to 12% of its instructions: `load_order::order`. Aeneas reports an internal error for a loop that calls a `&mut self`
+  method without a result, if the structure holds borrows. It accepts the same loop if the method returns a value. Code after a branch is copied into each arm,
+  so a long method is easier to prove as several short ones.
 - **Don't translate:** `select_comdats` ("Unreachable"), `select_definitions` (needs the body of `Lto`), `segments::layout` ("Can't find abstraction") and
   `patch_data` (internal error).
 - **Not known:** the entry points of the other steps. Their crates take minutes and gigabytes to extract, so start with the functions inside.
+
+### The order of the files
+
+`load_order::order` finds the order in which wasm-ld begins and ends reading files, and which archive members it loads. For links without LTO, `order_right`
+in [WasmReplayMeaning](../verification/aeneas/WasmReplayMeaning.lean) proves that this is the Lean linker's order: if `order` returns and asks for no
+more members, its lists begin with the files that `Loading.walk` reads for the same inputs, in the same order. Objects that neither reads come last.
+The proof has two layers:
+
+- [WasmReplay](../verification/aeneas/WasmReplay.lean) says what the Rust does as a short procedure on plain lists (`order_exact`): `View.next` for a symbol,
+  `Offers` for an archive member and `Follows` for all inputs.
+- `WasmReplayMeaning` matches each step of that procedure with steps of the Lean linker (`Sim`, `At.next`, `same_order`).
+
+The theorem assumes:
+
+- What the caller passes describes the files (`Setting.Good`, `Lists`, `Placed`). That is for the proof about `archive_resolve::run`. Names that no file mentions and
+  members that define nothing may be missing.
+- Each name has one signature, and nothing asks for a trace (`Native`).
+- **Files agree about COMDAT groups that they share** (`Agree`): a group has the same names in each file, equally strong.
+- The Lean linker's walk succeeds, with later strong definitions allowed. The roots have the same order.
+
+On 2026-12-29 all of this held, and so did the conclusion, for each of the 47 links of the corpus that call `order`: C++ with up to 1,948 definitions in groups, Rust with up to 1,241
+archive members. A scratch copy of Bald wrote down the arguments and results, and a Lean program compared them with the files. None of these links has a shared library.
+
+The replay knows which names are in groups, but not which groups there are. If files disagree about a group, it can take a definition for present that was
+dropped. Then Bald reports an undefined symbol where wasm-ld loads one more archive member. Compilers don't write such files. For example, `a.o` has the
+group `G` with `f`, the first archive member has `G` with `f` and `g`, and the second has `g`. The Lean linker refuses this link too.
+
+Next is the caller: `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

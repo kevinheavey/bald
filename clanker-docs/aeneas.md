@@ -2305,6 +2305,13 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   holds the shortest encoding.
 - [WasmRoomSize](../verification/aeneas/WasmRoomSize.lean): sizes that leave room for
   growth are written as `CoreLink.padded`.
+  [RoomReserve](../verification/aeneas/RoomReserve.lean)`.reserve_exact`: if `bald_wasm_room::reserve` adds room to an image that decodes to a module,
+  the result decodes to the same module, but for custom sections named `bald.room`, and each function's body keeps its place in the
+  code section (`Located`). It holds for every image and both overflow modes. [RoomRead](../verification/aeneas/RoomRead.lean) finds the
+  sections, and [RoomWrite](../verification/aeneas/RoomWrite.lean) is about what is appended. The part without Rust is
+  [WasmLinkFrames](../verification/WasmLinkFrames.lean), on what a file made of sections decodes to, whatever bytes spell their sizes, and
+  [WasmLinkRoom](../verification/WasmLinkRoom.lean). That `reserve` returns a result is tested, not proved. No observation runs it as a whole, since Lean
+  takes minutes for the zeros.
 - [WasmFieldKinds](../verification/aeneas/WasmFieldKinds.lean),
   [WasmFieldWrite](../verification/aeneas/WasmFieldWrite.lean),
   [WasmFieldRange](../verification/aeneas/WasmFieldRange.lean) and
@@ -2330,6 +2337,9 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
   table gives every type the index that the reference's `intern` and `mergeFile`
   give it, and fails only past a million types.
+- [WasmReplayMeaning](../verification/aeneas/WasmReplayMeaning.lean): Bald reads files, and loads archive members, in the
+  Lean linker's order. [What it says and assumes](wasm-link-claim.md#the-order-of-the-files). A structure that holds a `dyn Fn` lives in a
+  higher universe, so [WasmReplay](../verification/aeneas/WasmReplay.lean) has its own `bind_ok`, and `folds` and `walks` for loops over slices.
 - [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
   written as `tableType` writes them, and a file's moved type section as
   `funcType.vec` writes the renamed types. When only used types are kept, each

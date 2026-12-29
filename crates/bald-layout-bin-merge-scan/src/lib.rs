@@ -119,7 +119,14 @@ impl<'link> MergePipeline<'link> {
     }
 
     fn get(&self, idx: usize, section: SectionId) -> Option<LargeScan<'link>> {
-        self.slots[idx].get()?.iter().find(|(stored, _)| *stored == section).map(|(_, x)| *x)
+        // fill visits every retained section in header order. Bound
+        // repeated lookups for members with a section per function.
+        let scans = self.slots[idx].get()?;
+        if scans.len() < INDEXED {
+            return scans.iter().find(|(id, _)| *id == section).map(|(_, x)| *x);
+        }
+        let at = scans.binary_search_by_key(&section.index(), |(id, _)| id.index()).ok()?;
+        Some(scans[at].1)
     }
 }
 
@@ -564,7 +571,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     files: &[FileRef<'link>],
     merge_inputs: &[InputSectionId],
     naming: OrphanNaming,
-    hash2: bool,
+    (hash2, prepared): (bool, impl Fn(InputSectionId) -> Option<ScanResult<'link, OFFSETS>> + Sync),
 ) -> Result<ScannedSections<'link, OFFSETS>> {
     // Most compiler-generated merge sections are exact whole-section
     // duplicates (`.comment` is the extreme case). When the entire candidate
@@ -578,21 +585,23 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     let whole_enabled = bald_performance_policy::merge::PRODUCTION.whole_dedup(merge_inputs.len(), total_bytes)
         && !files.iter().any(|file| file.section_features.has_gnu_mbind());
     let records = Records::new::<OFFSETS>(par, cache_session, files, merge_inputs);
-    if !whole_enabled {
-        let sections = par_collect_ok(
+    let scan = |par: &Par, section: InputSectionId| {
+        if let Some(ready) = prepared(section) {
+            return Ok(ready);
+        }
+        let file = section.file().index();
+        scan_merge_section_obj::<SHARDS, OFFSETS>(
             par,
-            par.iter(merge_inputs).map_par(|par, &section| {
-                scan_merge_section_obj::<SHARDS, OFFSETS>(
-                    par,
-                    storage,
-                    (&records, section.file().index()),
-                    files[section.file().index()],
-                    section.section(),
-                    None,
-                    hash2,
-                )
-            }),
-        )?;
+            storage,
+            (&records, file),
+            files[file],
+            section.section(),
+            None,
+            hash2,
+        )
+    };
+    if !whole_enabled {
+        let sections = par_collect_ok(par, par.iter(merge_inputs).map_par(|par, &section| scan(par, section)))?;
         return Ok(ScannedSections {
             sections,
             representatives: MergeInputId::range(merge_inputs.len()).collect(),
@@ -624,21 +633,8 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
         )?;
         group_equal(keys.len(), &mut WholeTable::new(&keys))
     };
-    let unique_scans: Vec<ScanResult<'link, OFFSETS>> = par_collect_ok(
-        par,
-        par.iter(&unique).map_par(|par, &si| {
-            let section = merge_inputs[si.index()];
-            scan_merge_section_obj::<SHARDS, OFFSETS>(
-                par,
-                storage,
-                (&records, section.file().index()),
-                files[section.file().index()],
-                section.section(),
-                None,
-                hash2,
-            )
-        }),
-    )?;
+    let unique_scans: Vec<ScanResult<'link, OFFSETS>> =
+        par_collect_ok(par, par.iter(&unique).map_par(|par, &si| scan(par, merge_inputs[si.index()])))?;
     let sections = representatives
         .iter()
         .zip(scan_indices)
@@ -670,18 +666,16 @@ fn scan_merge_sections_large_pipelined<'link>(
     loaded_indices: &[usize],
     pipeline: &MergePipeline<'link>,
 ) -> Result<ScannedSections<'link, LARGE_MERGE_OFFSETS>> {
-    // The whole-section shortcut is for small links only.
+    let prepared = |section: InputSectionId| {
+        let &loaded = loaded_indices.get(section.file().index())?;
+        pipeline.get(loaded, section.section())
+    };
     let total_bytes = merge_input_bytes(files, merge_inputs);
+    // Keep the first representative even if a duplicate is already
+    // scanned. We can reuse that representative's own scan.
     if bald_performance_policy::merge::PRODUCTION.whole_dedup(merge_inputs.len(), total_bytes) {
-        return scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
-            par,
-            storage,
-            cache_session,
-            files,
-            merge_inputs,
-            naming,
-            pipeline.hash2,
-        );
+        let scan = scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>;
+        return scan(par, storage, cache_session, files, merge_inputs, naming, (pipeline.hash2, prepared));
     }
     // Small lazy archives can accompany giant eager merge inputs. Their
     // early byte estimate must not disable recorded second hashes globally.
@@ -693,8 +687,7 @@ fn scan_merge_sections_large_pipelined<'link>(
     let sections = par_collect_ok(
         par,
         par.iter(merge_inputs).with_max_len(16).map_par(|par, &section| -> Result<LargeScan<'link>> {
-            if let Some(&loaded_idx) = loaded_indices.get(section.file().index())
-                && let Some(scan) = pipeline.get(loaded_idx, section.section())
+            if let Some(scan) = prepared(section)
                 && (!hash2 || scan.2)
             {
                 return Ok(scan);
@@ -749,7 +742,7 @@ pub fn scan_merge_sections_dispatch<'link>(
             files,
             merge_inputs,
             naming,
-            policy.second_hash_for_merge(bytes),
+            (policy.second_hash_for_merge(bytes), |_| None),
         )
         .map(ScannedSectionsAny::Large)
     } else {
@@ -777,7 +770,7 @@ pub fn scan_merge_sections_dispatch<'link>(
             files,
             merge_inputs,
             naming,
-            policy.second_hash_for_small(bytes, estimate),
+            (policy.second_hash_for_small(bytes, estimate), |_| None),
         )
         .map(ScannedSectionsAny::Small)
     }

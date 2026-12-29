@@ -110,6 +110,14 @@ uses = ["wasm-reloc-field"]
 cases = "WasmOffsetCases"
 modules = { WasmOffsetPatch = ["value_ok"] }
 
+[wasm-load-order]
+roots = ["crate::load_order::order"]
+include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
+arbitrary = true
+cases = "WasmReplayCases"
+models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"] }
+
 # What a theorem about the rows does not describe is arbitrary, such as the order of the exports.
 [wasm-image-sections]
 roots = ["crate::emit"]
@@ -120,7 +128,7 @@ labels = true
 parallel = true
 arbitrary = true
 cases = "WasmExportCases"
-modules = { OverflowMode = [], Straight = [], ParseRun = [], ExportRows = ["symbol_exact"], ExportList = [] }
+modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["symbol_exact"], WasmExportList = ["each_exact"] }
 
 [wasm-image-sections.models]
 # Neither calls the key function for a single item, and both call it for each of several.

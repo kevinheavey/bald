@@ -78,4 +78,10 @@ OffsetRange	wasm-incr-state	src/offsets.rs	ensure!(value <= u64::from(u32::MAX),
 LocationZero	wasm-compress	src/compress/locations.rs	(location.start == 0 || !location.removed.is_empty())	!location.removed.is_empty()	some (some 0)	some none	WasmLocations	insert_exact
 LocationHole	wasm-compress	src/compress/locations.rs	(start != 0).then(||	(start != 1).then(||	some none	some (some 0)	WasmLocations	insert_exact
 LocationShift	wasm-compress	src/compress/locations.rs	start.checked_add(delta)?	start.checked_sub(delta)?	some (some 7)	some (some 3)	WasmLocations	shift_exact
-ExportGlobal	wasm-image-sections	src/exports.rs	2 => rows.push((name, 3,	2 => rows.push((name, 0,	(1, 3)	(1, 0)	ExportRows	symbol_exact
+ReplayLazy	wasm-load-order	src/load_order.rs	Self::Lazy => true,	Self::Lazy => false,	some true	some false	WasmReplay	order_exact
+ReplayWaiting	wasm-load-order	src/load_order.rs	*self == Self::Pending;	*self != Self::Pending;	some false	some true	WasmReplay	order_exact
+ReplayProvided	wasm-load-order	src/load_order.rs	if !matches!(self, Self::Defined(..)) {	if matches!(self, Self::Defined(..)) {	some false	some true	WasmReplay	order_exact
+ReplayClaimed	wasm-load-order	src/load_order.rs	claim != u32::MAX && claim != file as u32	claim != u32::MAX && claim == file as u32	some false	some true	WasmReplay	order_exact
+ReplayClaims	wasm-load-order	src/load_order.rs	self.claims = self.claims.min(self.stack.len());	self.claims = self.claims.max(self.stack.len());	some 1	some 2	WasmReplay	order_exact
+ReplayWeak	wasm-load-order	src/load_order.rs	Name::Provided if weak => {	Name::Provided if !weak => {	some false	some true	WasmReplay	order_exact
+ExportGlobal	wasm-image-sections	src/exports.rs	2 => rows.push((name, 3,	2 => rows.push((name, 0,	(1, 3)	(1, 0)	WasmExportRow	symbol_exact

@@ -287,9 +287,11 @@ theorem resolve_lax {asked} {o : Options} {inputs l} (h : resolveIn asked o inpu
     resolveIn asked {o with multiple := true} inputs = .ok {l with options.multiple := true} := by
   obtain ⟨⟨pool, work⟩, shelved, h⟩ := bind_ok.mp h
   obtain ⟨⟨s, pool⟩, ran, h⟩ := bind_ok.mp h
-  obtain ⟨⟨names, t⟩, stubbed, h⟩ := bind_ok.mp h
+  obtain ⟨⟨t, pool⟩, after, h⟩ := bind_ok.mp h
+  obtain ⟨⟨names, u⟩, stubbed, h⟩ := bind_ok.mp h
   cases h
-  exact bind_ok.mpr ⟨_, shelved, bind_ok.mpr ⟨_, Loading.run_lax ran, bind_ok.mpr ⟨_, loadStubs_lax stubbed, rfl⟩⟩⟩
+  exact bind_ok.mpr ⟨_, shelved, bind_ok.mpr ⟨_, Loading.run_lax ran, bind_ok.mpr ⟨_, Loading.run_lax after,
+    bind_ok.mpr ⟨_, loadStubs_lax stubbed, rfl⟩⟩⟩⟩
 
 theorem Link.Chosen.once {l : Link} (h : Chosen l) : ¬ l.Twice := by
   rintro ⟨name, r, q, s, t, ne, hr, hq, hs, ht, sr, st⟩

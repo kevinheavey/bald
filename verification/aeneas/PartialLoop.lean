@@ -14,18 +14,30 @@ theorem bound {α β : Type} {m : Result α} {f : α → Result β} {y : β} (ra
   | div => simp at ran
 
 unseal Result in
-private theorem low {α : Type} (x : Result α) : (div : Result α) ⊑ x := by
+private theorem low {α : Type u} (x : Result α) : (div : Result α) ⊑ x := by
   have h : (Lean.Order.bot : Data.Coinductive.ITree RustEffect α) ⊑ x := Lean.Order.bot_le _
   rw [Data.Coinductive.ITree.div_is_bot] at h
   exact h
 
-private theorem no_div {α : Type} {x : α} (h : (ok x : Result α) ⊑ div) : False := by
+private theorem no_div {α : Type u} {x : α} (h : (ok x : Result α) ⊑ div) : False := by
   have := PartialOrder.rel_antisymm h (low _)
   simp at this
 
+/-- As `bound`, for any universes. -/
+private theorem bound_any {α : Type u} {β : Type v} {m : Result α} {f : α → Result β} {y : β} (ran : Aeneas.Std.bind m f = ok y) :
+    ∃ x, m = ok x ∧ f x = ok y := by
+  cases m using Result.cases with
+  | ret x => exact ⟨x,rfl,by simpa using ran⟩
+  | vis e k => simp at ran
+  | div => simp at ran
+
+private theorem further {α : Type u} {β : Type v} (m : Result α) {f g : α → Result β} (h : ∀ x, f x ⊑ g x) :
+    Aeneas.Std.bind m f ⊑ Aeneas.Std.bind m g :=
+  Aeneas.Std.bind_mono (fun _ : α → Result β => m) (fun f => f) (fun _ _ _ => PartialOrder.rel_refl) (fun _ _ h => h) f g h
+
 open Classical in
-/-- An invariant holds when the loop ends. -/
-theorem returns {α β : Type} {body : α → Result (ControlFlow α β)} (inv : α → Prop) (post : β → Prop)
+/-- An invariant holds when the loop ends. A structure that holds a `dyn Fn` is not in `Type`, so this is for any universe. -/
+theorem returns_any {α : Type u} {β : Type v} {body : α → Result (ControlFlow α β)} (inv : α → Prop) (post : β → Prop)
     (step : ∀ x r, inv x → body x = ok r → match r with | cont y => inv y | done y => post y) {x : α} {y : β}
     (start : inv x) (ran : loop body x = ok y) : post y := by
   -- The loop is below the function that runs forever where the claim is wrong.
@@ -45,7 +57,7 @@ theorem returns {α β : Type} {body : α → Result (ControlFlow α β)} (inv :
         have : kept x = div := ite_eq_left ⟨here,y,eq,no⟩
         rw [this]
         rw [loop] at eq
-        obtain ⟨r,run,rest⟩ := bound eq
+        obtain ⟨r,run,rest⟩ := bound_any eq
         have next := step x r here run
         dsimp only
         rw [run]
@@ -58,7 +70,7 @@ theorem returns {α β : Type} {body : α → Result (ControlFlow α β)} (inv :
           exact absurd (this ▸ next) no
       · have : kept x = loop body x := ite_eq_right wrong
         rw [this,loop]
-        refine MonoBind.bind_mono_right (m := Result) (a := body x) fun r => ?_
+        refine further (body x) fun r => ?_
         cases r with
         | cont z => exact PartialOrder.rel_trans (below z) (small z)
         | done z => exact PartialOrder.rel_refl
@@ -67,6 +79,11 @@ theorem returns {α β : Type} {body : α → Result (ControlFlow α β)} (inv :
   · have : kept x = div := ite_eq_left ⟨start,y,ran,good⟩
     have := this ▸ ran ▸ least x
     exact (no_div this).elim
+
+/-- An invariant holds when the loop ends. -/
+theorem returns {α β : Type} {body : α → Result (ControlFlow α β)} (inv : α → Prop) (post : β → Prop)
+    (step : ∀ x r, inv x → body x = ok r → match r with | cont y => inv y | done y => post y) {x : α} {y : β}
+    (start : inv x) (ran : loop body x = ok y) : post y := returns_any inv post step start ran
 
 /-- Whatever this computation returns has the property. -/
 def Gives {α : Type} (m : Result α) (post : α → Prop) : Prop := ∀ x, m = ok x → post x
@@ -161,4 +178,5 @@ macro "maybe_mul" : tactic => `(tactic| try refine Gives.step (m := (_ * _ : Res
 macro "maybe_shl" : tactic => `(tactic| try refine Gives.step (m := (_ <<< _ : Result _)) fun _ _ => ?_)
 
 #print axioms returns
+#print axioms returns_any
 end PartialLoop

@@ -1,11 +1,11 @@
-import ExportList
+import WasmExportList
 
 /-! Sorting the exports moves them, and does nothing else. -/
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_sections LinkBytes ParseRun ExportRows ExportList
-namespace ExportOrdered
+open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_sections LinkBytes ParseRun WasmExportRow WasmExportList
+namespace WasmExportOrder
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- A comparison that always returns, by an order. -/
@@ -84,4 +84,4 @@ theorem triple_lawful {A B C : Type} {a : core.cmp.Ord A} {b : core.cmp.Ord B} {
     (hb : Lawful b.cmp) (hc : Lawful c.cmp) : Lawful (core.tuple.OrdTriple.cmp a b c) :=
   pair_lawful (b := ⟨(sorry),sorry,core.tuple.OrdPair.cmp b c⟩) ha (pair_lawful hb hc)
 
-end ExportOrdered
+end WasmExportOrder

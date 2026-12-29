@@ -1,11 +1,11 @@
-import ExportRows
+import WasmExportRow
 
 /-! All exports that `bald_wasm_image_sections` makes, each with what it is for. -/
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_sections LinkBytes ParseRun ExportRows
-namespace ExportList
+open Aeneas Aeneas.Std Result ControlFlow bald_wasm_image_sections LinkBytes ParseRun WasmExportRow
+namespace WasmExportList
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- A loop over a list. `P` relates the items to come, the state and the result. -/
@@ -213,4 +213,5 @@ theorem each_exact {s : exports.Symbols} {es : alloc.vec.Vec (String × Ref)} {g
         rw [globals_,grown]
         exact ⟨rfl,o,y,v,at_slice ho,at_vec hy,hv,(target_of shows).more more⟩
 
-end ExportList
+#print axioms each_exact
+end WasmExportList

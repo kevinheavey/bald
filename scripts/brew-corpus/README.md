@@ -83,3 +83,37 @@ The linkers take turns to go first, in one guest without a network. `--match`
 picks links by output. Only JSON comes back. A link whose inputs include a file
 the capture leaves out, such as an `-exported_symbols_list`, fails with every
 linker.
+
+## The dataset
+
+The links of formulae with free licences are in [`homebrew/` of the Gentoo linker corpus's
+dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/tree/main/homebrew), once as Homebrew builds
+them and once as debug builds (`-O0 -g`). `dataset.json` pins the revision that is used.
+[The dataset's card](dataset/README.md) describes the files.
+
+Everything but the upload runs in the guests above. To add formulae:
+
+```sh
+./plan.py snapshot snapshot.json
+./plan.py batches CORE ANALYTICS snapshot.json --count 150 --skip fmt lz4   # a list with one entry for each guest
+caffeinate -i ./guests.py capture ~/brew-corpus/dataset/2026122901 --core CORE "fmt lz4" "curl"
+./guests.py pack ~/brew-corpus/dataset/2026122901 --out ~/brew-corpus/dataset/checked
+./dataset.py upload ~/brew-corpus/dataset/checked                            # public at once
+./guests.py replay --bald target/release/bald                                # links the pinned revision again
+```
+
+They need Python 3.12 or newer. A finished guest leaves an archive, which this Mac does not unpack, and is not repeated. macOS allows two guests at once.
+
+- `plan.py` chooses formulae in C and C++ with a free licence, one source archive and no other sources (`resource`). CORE is a
+  checkout of homebrew-core, read as text.
+- `capture.py` puts `guest/ld-shim.py` in the place of Apple's `ld`. In a debug build it changes Homebrew's compiler wrapper to
+  `-O0 -g`, and CMake's and Meson's build type to debug. Afterwards it moves `/opt/homebrew` and the build directories away and
+  does each link again from the kept files. A link that fails or gives other facts is left out.
+- `dataset.py publish` adds to the pinned revision. Earlier packs stay. A formula needs a licence file at the top of
+  its source archive, and so does each one whose library it links. `left-out.csv.gz` has the reasons.
+- `dataset.py check` reads every object: its hash and kind, Apple's files and members of archives, tokens, keys, environment
+  variables, home directories and mail addresses. What stands in the formulae's public sources is allowed. Anything else is an error.
+- `upload` compares the hashes of the checked packs and uploads them. It needs `hf auth login` and does not look into the
+  packs. Commit `dataset.json` afterwards.
+- `replay.py` links the dataset's links with Apple's `ld` and other linkers, on any Mac with Apple silicon. Inputs come from strangers'
+  code, so prefer `guests.py replay`.
