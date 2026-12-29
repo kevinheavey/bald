@@ -3,7 +3,7 @@
 //! Wire layouts:
 //! https://learn.microsoft.com/en-us/windows/win32/menurc/resourceheader
 //! https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#the-rsrc-section
-use bald_pe_resource_values::names::{EncounterOrder, GnuNames, Name, ordered};
+use bald_pe_resource_values::names::{EncounterOrder, Name};
 use bald_pe_resource_values::tree::{Leaf, Named, Typed};
 use bald_pe_resources_read::{Resource, res_resources};
 use std::borrow::Cow;
@@ -60,32 +60,24 @@ pub(super) fn object<'a>(
         sources.push((name, res_resources(bytes)?));
     }
     sources.extend(precompiled);
+    // Windows looks for an exact name with a binary search. So names that
+    // differ only in case stay apart, in the order of their units. GNU ld
+    // joins them under the first spelling and sorts them without case, which
+    // can hide resources from `FindResource`.
     let mut types: BTreeMap<Name, Names<'_>> = BTreeMap::new();
     let mut string_order = EncounterOrder::default();
-    let mut type_sources = BTreeMap::new();
-    let merge_types = gnu && sources.len() > 1;
-    let mut gnu_types = GnuNames::default();
-    let mut gnu_names = BTreeMap::<Name, GnuNames>::new();
     let mut next_data = 0;
     let manifest = |r: &Resource<'_>| r.typ == Name::Id(24) && r.name == Name::Id(1);
     let nondefault = gnu && sources.iter().any(|(_, rs)| rs.iter().any(|r| manifest(r) && r.language != 0));
-    for (source_index, (source, resources)) in sources.into_iter().enumerate() {
+    for (source, resources) in sources {
         let ignore_default = nondefault && !resources.iter().any(|r| manifest(r) && r.language != 0);
-        for mut resource in resources {
-            // GNU ld merges names that differ only in case, as it orders them.
-            if merge_types {
-                resource.typ = gnu_types.merged(resource.typ);
-            }
-            let typ = resource.typ.clone();
+        for resource in resources {
             if ignore_default && resource.language == 0 && resource.typ == Name::Id(24) && resource.name == Name::Id(1)
             {
                 continue;
             }
             if !gnu {
                 string_order.note(&resource.typ, &resource.name);
-            } else {
-                let origin = type_sources.entry(resource.typ.clone()).or_insert((source_index, false));
-                origin.1 |= origin.0 != source_index;
             }
             // GNU ld and lld's MinGW mode drop a repeated default manifest.
             let default_manifest = (gnu || mingw)
@@ -93,14 +85,8 @@ pub(super) fn object<'a>(
                 && resource.name == Name::Id(1)
                 && resource.language == 0;
             let string_table = gnu && resource.typ == Name::Id(6);
-            let spelled = resource.name;
-            let name = if merge_types {
-                gnu_names.entry(typ.clone()).or_default().merged(spelled.clone())
-            } else {
-                spelled.clone()
-            };
-            let names = types.entry(typ).or_default();
-            let languages = names.entry(name).or_default();
+            let names = types.entry(resource.typ.clone()).or_default();
+            let languages = names.entry(resource.name.clone()).or_default();
             match languages.entry(resource.language) {
                 std::collections::btree_map::Entry::Vacant(slot) => {
                     slot.insert((Cow::Borrowed(resource.data), resource.codepage, next_data, source.clone()));
@@ -119,7 +105,7 @@ pub(super) fn object<'a>(
                         duplicates.push(format!(
                             "duplicate resource: type {}/name {}/language {}, in {} and in {source}",
                             describe::<true>(&resource.typ),
-                            describe::<false>(&spelled),
+                            describe::<false>(&resource.name),
                             resource.language,
                             slot.get().3,
                         ));
@@ -145,11 +131,10 @@ pub(super) fn object<'a>(
             ));
         }
     }
-    let types: Vec<_> = ordered(&types, merge_types)
-        .into_iter()
+    let types: Vec<_> = types
+        .iter()
         .map(|(typ, names)| {
-            let merge = gnu && type_sources.get(typ).is_some_and(|&(_, merged)| merged);
-            let names = ordered(names, merge).into_iter().map(|(name, languages)| Named {
+            let names = names.iter().map(|(name, languages)| Named {
                 name,
                 order: string_order.name_at(typ, name),
                 leaves: languages

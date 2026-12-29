@@ -230,10 +230,12 @@ fn a34_peres_05_mingw_res_files_merge_before_resource_objects() {
     );
 }
 
-/// GNU ld sorts named entries case-insensitively (`rsrc_cmp`: `towlower` of
-/// each UTF-16 unit, then length), so `_x` precedes `b` precedes `Ba`.
+/// Windows looks a name up with a binary search in the order of its units.
+/// GNU ld sorts named entries without case (`rsrc_cmp`: `towlower` of each
+/// UTF-16 unit, then length), so `FindResource` cannot find `Ba` behind `_x`
+/// and `b`. Bald did the same until 2026-12.
 #[test]
-fn a34_peres_06_gnu_merge_sorts_names_case_insensitively() {
+fn a34_peres_06_gnu_merge_sorts_names_as_windows_looks_them_up() {
     let dir = tempfile::tempdir().unwrap();
     let c1 = resource_object(
         dir.path(),
@@ -243,7 +245,7 @@ fn a34_peres_06_gnu_merge_sorts_names_case_insensitively() {
     let c2 = resource_object(dir.path(), "c2.res", &[(Key::Id(10), Key::Name("Ba"), 1033, b"Ba")]);
     let (merged, _) = link(&[], &[("c1.o", &c1), ("c2.o", &c2)], &PeArgs::default()).unwrap();
     let names: Vec<_> = leaves(&section(&merged)).into_iter().map(|leaf| leaf.1).collect();
-    assert_eq!(names, ["_x", "b", "Ba"]);
+    assert_eq!(names, ["Ba", "_x", "b"]);
 }
 
 /// GNU ld writes all directory tables, then every data entry, then the name

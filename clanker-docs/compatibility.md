@@ -2057,6 +2057,13 @@ prefix and takes three bytes when replaced by a NOP.
   fuzzing, left as is).
 - GNU-style links reject duplicate resource leaves, as lld does; GNU ld 2.44
   prints ".rsrc merge failure: duplicate leaf" and writes both.
+- Every PE link writes the largest alignment of thread-local data into
+  `_tls_used`, as lld does. GNU ld leaves the field at zero, so Windows may
+  give a thread a misaligned copy of data aligned to more than the heap is.
+- GNU-style links keep resource names that differ only in case apart, and sort
+  names by their UTF-16 units, as lld does and as Windows looks them up. GNU ld
+  2.41 joins such names under the first spelling and sorts without case, so
+  `FindResource` misses some of them (tested under Wine on 2026-12-29).
 
 ### DLLs and exports
 
