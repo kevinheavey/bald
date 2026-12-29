@@ -32,7 +32,7 @@ structure Given (input : Input) (k : Key) (e : Entry) : Prop where
     s.val[k.2.val]? = some (some e.2.1)
   bytes : ∃ o c, input.patcher.inputs.objects.val[k.1.val]? = some o ∧ o.data.val[k.2.val]? = some c ∧ e.2.2.2.1 = c.tls ∧
     (e.2.2.1 = .Borrowed c.bytes ∧ core.ops.range.Range.is_empty core.cmp.PartialOrdUsize core.cmp.PartialOrdUsize c.relocs = ok true ∨
-      ∃ v before after, e.2.2.1 = .Owned v ∧
+      core.ops.range.Range.is_empty core.cmp.PartialOrdUsize core.cmp.PartialOrdUsize c.relocs = ok false ∧ ∃ v before after, e.2.2.1 = .Owned v ∧
         bald_wasm_patch.Patcher.patch_data input.patcher k.1 k.2 input.code_offsets before = ok (.Ok v, after))
 
 theorem patched_loop_ok {input : Input} {b : Bool} {ks : List Key} {i : Iter Key} (all : (IteratorSliceIter _).Yields i ks) {p q : pending.Pending}
@@ -122,7 +122,7 @@ theorem patched_loop_ok {input : Input} {b : Bool} {ks : List Key} {i : Iter Key
         unbind hx with starts, h11
         unbind hx with omit_, h12
         unbind hx with p', h13
-        exact ⟨_, p', _, h13, (same hx).symm, ⟨row, h4, at_⟩, o, c, h1, h7, rfl, .inr ⟨v, _, _, rfl, h10⟩⟩
+        exact ⟨_, p', _, h13, (same hx).symm, ⟨row, h4, at_⟩, o, c, h1, h7, rfl, .inr ⟨h9, v, _, _, rfl, h10⟩⟩
     obtain ⟨e, p', offs1, push, rfl, given_⟩ := pushed_
     obtain ⟨holds', kind'⟩ := push_ok push h
     obtain ⟨own, new, given, sub, holds, kind, every⟩ := ih rest run holds'

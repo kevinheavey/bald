@@ -473,7 +473,7 @@ theorem data_placed {patcher : bald_wasm_image_data.bald_wasm_patch.Patcher → 
   have size : body.toList.length = body.size := by rw [WasmLink.Meaning.toList_data]; simp
   have contents : l.Contents m im false f n body.toList fixups (WasmField.bytes (WasmSegment.text e.2.2.1)) ∧
       (WasmSegment.text e.2.2.1).length = body.size := by
-    rcases bytes with ⟨is, empty⟩ | ⟨v, before, after, is, run⟩
+    rcases bytes with ⟨is, empty⟩ | ⟨-, v, before, after, is, run⟩
     · cases none_ empty
       rw [is]
       refine ⟨⟨[], ?_, nofun⟩, ?_⟩

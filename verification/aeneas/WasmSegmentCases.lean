@@ -45,12 +45,11 @@ def slice {α : Type} (l : List α) (h : l.length ≤ Std.Usize.max := by small)
 instance calls : Calls Unit where
   function0 _ := ok (slice [])
   function1 _ _ := ok true
-  function2 _ v := ok v.slice
-  function3 _ _ _ _ := ok ()
-  function4 _ _ _ _ offsets := ok (.Ok (vec [7#u8]), offsets)
-  function5 _ _ _ := ok (toStr ".data")
-  function6 l := ok (.from (l.take 1) (by have := l.length_take_le 1; scalar_tac))
-  function7 _ _ := ok (some 0#usize)
+  function2 _ _ _ _ := ok ()
+  function3 _ _ _ _ offsets := ok (.Ok (vec [7#u8]), offsets)
+  function4 _ _ _ := ok (toStr ".data")
+  function5 l := ok (.from (l.take 1) (by have := l.length_take_le 1; scalar_tac))
+  function6 _ _ := ok (some 0#usize)
 
 def object : bald_wasm_object.object.Object := by any
 def chunk : bald_wasm_object.object.Chunk := by any

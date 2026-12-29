@@ -111,4 +111,21 @@ theorem data_placed {l : Link} {m : Module} {im : Image} {f s n : Nat} {info : S
   rw [List.drop_zero, List.take_of_length_le (by simp [toList_data])]
   exact contents
 
+/-- **What `Data` asks of a string,** which may be part of a longer one or of a pool. Such segments have no fields. -/
+theorem string_placed {l : Link} {m : Module} {im : Image} {f s p n : Nat} {info : Segment} {bytes : ByteArray}
+    (segment : l.segment? f s = some (info, bytes, [])) (place : 0 < n ∨ isMovable m = true)
+    (room : n+pieceSize (Segment.strings info) bytes p ≤ memorySize m) (aligned : p = 0 → n%2^info.align = 0)
+    (align : isMovable m = true → info.align ≤ memoryAlign m)
+    (here : ∀ i, i < pieceSize (Segment.strings info) bytes p → bytes.toList[p+i]? = some (byteAt m (n+i))) : l.Placed m im n (.data f s p) := by
+  refine ⟨info, bytes, [], segment, place, room, aligned, align, fun _ => rfl, [], ?_, nofun⟩
+  have all : (List.range (pieceSize (Segment.strings info) bytes p)).map (fun i => byteAt m (n+i)) =
+      (bytes.toList.drop p).take (pieceSize (Segment.strings info) bytes p) := by
+    refine List.ext_getElem? fun i => ?_
+    by_cases lt : i < pieceSize (Segment.strings info) bytes p
+    · rw [List.getElem?_take_of_lt lt, List.getElem?_drop, here i lt]
+      simp [lt]
+    · rw [List.getElem?_eq_none (by simpa using lt), List.getElem?_eq_none (by simp; omega)]
+  rw [all]
+  exact .rest
+
 end WasmLink.Meaning

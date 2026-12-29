@@ -3574,7 +3574,7 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
 **Next:**
 
 1. Derive `Known` from the shared records `Selected` and `Assigned`, so that the stages can be joined.
-2. Pools of strings: each string is in its pool, at the address that its symbol has.
+2. `bald_wasm_strings::merge`: each string is in its pool, at the offset that is recorded for it (`Holds`). `pooled_placed` has the rest.
 3. Bodies whose segment indices change (`rewrite_code`).
 
 With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
