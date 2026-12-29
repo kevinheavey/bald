@@ -2973,8 +2973,9 @@ Smaller PE rules include the following.
   [PeExceptionStage](../verification/aeneas/PeExceptionStage.lean): so [the exception stage](pe-link-claim.md#exception-rows) holds if the rows before were right.
 - [HeaderWrites](../verification/aeneas/HeaderWrites.lean): if the PE header writer succeeds, every
   field of the options and every data directory is where the format puts it, for any sections
-  and DOS program. The theorem does not say what the section headers and the totals of
-  code and data hold. [LoadFlags](../verification/aeneas/LoadFlags.lean): `/DEPENDENTLOADFLAG`
+  and DOS program. The theorem does not say what the names of sections and the totals of
+  code and data hold. So Windows reads [the directories](../verification/aeneas/PeDirectories.lean) and
+  [the section table](../verification/aeneas/PeSections.lean) as planned. [LoadFlags](../verification/aeneas/LoadFlags.lean): `/DEPENDENTLOADFLAG`
   changes only its field.
 - [OrderedDecode](../verification/aeneas/OrderedDecode.lean): an incremental link accepts saved
   TLS and CRT rows exactly when the bytes are the number and the encoding of valid rows, and then gets

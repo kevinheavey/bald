@@ -87,14 +87,56 @@ theorem directory_says {a : Std.Array Std.U64 2#usize} {n : Str} {b : Std.Array 
         have z' : s.val ≠ 0 := fun e => z (UScalar.eq_of_val_eq e)
         exact ⟨by simpa [size,Array.make] using fitted e3,by rw [ite_eq_right z']; simpa [rva,Array.make] using fitted e1⟩
 
-/-- Every section of the header is one of the output, and there are as many as the order names. -/
-def Listed (inputs : HeaderInputs) (c : Content) : Prop :=
-  c.sections.val.length = inputs.section_order.val.length ∧ ∀ e ∈ c.sections.val, e.output_index.val < inputs.output_sections.val.length
+/-- What the header says of a section of the plan. In the file it takes up whole blocks of `block` bytes. -/
+structure Told (os : bald_pe_write_plan.OutSec) (e : EncodedSection) : Prop where
+  size : e.virtual_size.val = os.size.val
+  rva : e.rva.val = os.rva.val
+  /-- Where the plan says, if the file has anything of it. -/
+  raw : ∃ raw : Std.U64, bald_pe_write_plan.OutSec.raw_size os = ok raw ∧ (raw.val = 0 → e.raw_size.val = 0) ∧
+    (raw.val ≠ 0 → raw.val ≤ e.raw_size.val ∧ e.file_offset.val = os.file_off.val)
 
-theorem section_names {i : bald_pe_write_types.OutputSectionId} {os : bald_pe_write_plan.OutSec} {a : Std.U64} {d : Bool} {e : EncodedSection}
-    (h : encode_section i os a d = ok (.Ok e)) : e.output_index = i := by
+/-- Each section header is about the section that the order names at its place. -/
+def Tells (outsecs : Slice bald_pe_write_plan.OutSec) (order : Slice bald_pe_write_types.OutputSectionId) (sections : List EncodedSection) : Prop :=
+  ∀ (k : Nat) e, sections[k]? = some e → order.val[k]? = some e.output_index ∧ ∃ os, outsecs.val[e.output_index.val]? = some os ∧ Told os e
+
+/-- Every section of the header is one of the output, in the order that is asked for. -/
+def Listed (inputs : HeaderInputs) (c : Content) : Prop :=
+  c.sections.val.length = inputs.section_order.val.length ∧ (∀ e ∈ c.sections.val, e.output_index.val < inputs.output_sections.val.length) ∧
+    Tells inputs.output_sections inputs.section_order c.sections.val
+
+/-- Whole blocks have room for what is in them. -/
+theorem blocks {v a r : Std.U64} (h : align_section v a = ok (.Ok r)) : v.val ≤ r.val := by
+  unfold align_section at h
+  by_cases z : a = 0#u64
+  · rw [ite_eq_left z] at h
+    obtain ⟨_,_,h⟩ := got h
+    simp at h
+  rw [ite_eq_right z] at h
+  obtain ⟨o,ho,h⟩ := got h
+  have some_ : o = some r := by
+    cases o with
+    | none =>
+      unfold core.option.Option.ok_or_else at h
+      obtain ⟨_,_,h⟩ := got h
+      simp at h
+    | some x => simpa [core.option.Option.ok_or_else] using h
+  subst some_
+  unfold bald_arithmetic.checked_align_up at ho
+  rw [ite_eq_right z] at ho
+  obtain ⟨m,_,ho⟩ := got ho
+  split at ho
+  · simp at ho; rw [ho]
+  · obtain ⟨i,_,ho⟩ := got ho
+    have added := U64.checked_add_bv_spec v i
+    simp at ho
+    rw [ho] at added
+    dsimp only at added
+    omega
+
+theorem section_told {i : bald_pe_write_types.OutputSectionId} {os : bald_pe_write_plan.OutSec} {a raw : Std.U64} {d : Bool} {e : EncodedSection}
+    (size_ : bald_pe_write_plan.OutSec.raw_size os = ok raw) (room : raw.val ≤ a.val) (h : encode_section i os a d = ok (.Ok e)) : e.output_index = i ∧ Told os e := by
   unfold encode_section at h
-  obtain ⟨_,_,h⟩ := got h
+  simp only [size_,bind_ok] at h
   obtain ⟨t1,rt1,h⟩ := got h
   cases t1 with
   | Err e => simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at h
@@ -105,13 +147,13 @@ theorem section_names {i : bald_pe_write_types.OutputSectionId} {os : bald_pe_wr
     | Err e => simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at h
     | Ok t2 =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at h
-      obtain ⟨_,_,h⟩ := got h
+      obtain ⟨a',ha,h⟩ := got h
       obtain ⟨t3,rt3,h⟩ := got h
       cases t3 with
       | Err e => simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at h
       | Ok t3 =>
         simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at h
-        obtain ⟨_,_,h⟩ := got h
+        obtain ⟨o,ho,h⟩ := got h
         obtain ⟨t4,rt4,h⟩ := got h
         cases t4 with
         | Err e => simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from] at h
@@ -119,17 +161,28 @@ theorem section_names {i : bald_pe_write_types.OutputSectionId} {os : bald_pe_wr
           simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at h
           simp at h
           rw [← h]
+          refine ⟨rfl,field rt1,field rt2,raw,size_,fun z => ?_,fun nz => ?_⟩
+          · have : raw = 0#u64 := UScalar.eq_of_val_eq z
+            simp [this] at ha
+            dsimp only
+            rw [field rt3,← ha]; rfl
+          · have : (raw != 0#u64) = true := by simpa using fun e : raw = 0#u64 => nz (by rw [e]; rfl)
+            rw [ite_eq_left this] at ha ho
+            simp at ha ho
+            dsimp only
+            rw [field rt3,field rt4,← ha,← ho]
+            exact ⟨room,rfl⟩
 
 private theorem sections_loop (inputs : HeaderInputs) (b : Bool) (i i1 : Std.U32) (b1 b2 : Bool) (o : Option (Slice Std.U8)) (o1 : Option bald_pe_write_types.OutputSectionId)
     (i2 i3 i4 i5 i6 : Std.U64) (a : Std.Array Std.U64 4#usize) (a1 a2 a3 a4 a5 a6 a7 : Std.Array Std.U64 2#usize) (outsecs : Slice bald_pe_write_plan.OutSec)
     (al : Std.U64) (dm : Bool) (order : Slice bald_pe_write_types.OutputSectionId) (c : Content) (n : Nat) :
     ∀ (k : Nat) (sections : alloc.vec.Vec EncodedSection) (t : Totals), order.val.length - k = n → k ≤ order.val.length → sections.val.length = k →
-      (∀ e ∈ sections.val, e.output_index.val < outsecs.val.length) →
+      (∀ e ∈ sections.val, e.output_index.val < outsecs.val.length) → Tells outsecs order sections.val →
       encode_sections_loop inputs ⟨order,k⟩ b i i1 b1 b2 o o1 i2 i3 i4 i5 i6 a a1 a2 a3 a4 a5 a6 a7 outsecs al dm sections t = ok (.Ok c) →
-      c.sections.val.length = order.val.length ∧ ∀ e ∈ c.sections.val, e.output_index.val < outsecs.val.length := by
+      c.sections.val.length = order.val.length ∧ (∀ e ∈ c.sections.val, e.output_index.val < outsecs.val.length) ∧ Tells outsecs order c.sections.val := by
   induction n with
   | zero =>
-    intro k sections t left le count known h
+    intro k sections t left le count known told h
     unfold encode_sections_loop at h
     rw [loop.eq_def] at h
     obtain ⟨flow,step,h⟩ := got h
@@ -168,9 +221,9 @@ private theorem sections_loop (inputs : HeaderInputs) (b : Bool) (i i1 : Std.U32
             rw [← step] at h
             simp at h
             rw [← h]
-            exact ⟨by dsimp only; omega,known⟩
+            exact ⟨by dsimp only; omega,known,told⟩
   | succ n ih =>
-    intro k sections t left le count known h
+    intro k sections t left le count known told h
     have lt : k < order.val.length := by omega
     unfold encode_sections_loop at h
     rw [loop.eq_def] at h
@@ -187,7 +240,7 @@ private theorem sections_loop (inputs : HeaderInputs) (b : Bool) (i i1 : Std.U32
       rw [← step] at h; simp at h
     | Ok w1 =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at step
-      obtain ⟨_,_,step⟩ := got step
+      obtain ⟨raw,hraw,step⟩ := got step
       obtain ⟨w2,rw2,step⟩ := got step
       cases w2 with
       | Err e =>
@@ -216,8 +269,8 @@ private theorem sections_loop (inputs : HeaderInputs) (b : Bool) (i i1 : Std.U32
             obtain ⟨v,run,are⟩ := Straight.result (alloc.vec.Vec.push_spec sections w4 room)
             have same : v = sections' := by rw [run] at push; simpa using push
             subst same
-            have mine : w4.output_index = order.val[k] := section_names rw4
-            have inside : order.val[k].val < outsecs.val.length := by
+            obtain ⟨mine,told4⟩ := section_told hraw (blocks rw2) rw4
+            have there : outsecs.val[order.val[k].val]? = some w1 := by
               have some_ : os = some w1 := by
                 cases os with
                 | none =>
@@ -226,17 +279,26 @@ private theorem sections_loop (inputs : HeaderInputs) (b : Bool) (i i1 : Std.U32
                   simp at rw1
                 | some x => simpa [core.option.Option.ok_or_else] using rw1
               rw [some_] at get
-              by_contra out
-              simp only [core.slice.Slice.get,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.get,Slice.getElem?_Usize_eq] at get
-              rw [List.getElem?_eq_none (by simp; omega)] at get
-              simp at get
-            refine ih (k+1) v t' (by omega) (by omega) (by rw [are]; simp; omega) ?_ h
-            intro e m
-            rw [are] at m
-            rcases List.mem_append.mp m with m | m
-            · exact known e m
-            · obtain rfl := List.mem_singleton.mp m
-              rw [mine]; exact inside
+              simpa [core.slice.Slice.get,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.get,Slice.getElem?_Usize_eq] using get
+            have inside : order.val[k].val < outsecs.val.length := (List.getElem?_eq_some_iff.mp there).1
+            refine ih (k+1) v t' (by omega) (by omega) (by rw [are]; simp; omega) ?_ ?_ h
+            · intro e m
+              rw [are] at m
+              rcases List.mem_append.mp m with m | m
+              · exact known e m
+              · obtain rfl := List.mem_singleton.mp m
+                rw [mine]; exact inside
+            · intro j e is
+              rw [are] at is
+              by_cases old : j < sections.val.length
+              · exact told j e (by rwa [List.getElem?_append_left old] at is)
+              · rw [List.getElem?_append_right (by omega)] at is
+                obtain ⟨z,is⟩ := List.getElem?_eq_some_iff.mp is
+                have z : j = k := by simp at z; omega
+                subst z
+                have is : w4 = e := by simpa using is
+                subst is
+                exact ⟨by rw [mine]; exact List.getElem?_eq_getElem lt,w1,by rw [mine]; exact there,told4⟩
 
 /-- Where the PE header is: after the DOS program, which a user's takes up to a multiple of eight. -/
 def offset (stub : Option (Slice Std.U8)) (gnu : Bool) : Nat :=
@@ -310,7 +372,7 @@ private theorem sections_listed {inputs : HeaderInputs} {c : Content} (h : encod
   simp only [lift,bind_ok,bind_tc_ok] at h
   obtain ⟨dm,_,h⟩ := got h
   simp only [SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,core.slice.Slice.iter,bind_ok,bind_tc_ok] at h
-  exact sections_loop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ c _ 0 _ _ rfl (Nat.zero_le _) (by simp [alloc.vec.Vec.with_capacity]) (by simp [alloc.vec.Vec.with_capacity]) h
+  exact sections_loop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ c _ 0 _ _ rfl (Nat.zero_le _) (by simp [alloc.vec.Vec.with_capacity]) (by simp [alloc.vec.Vec.with_capacity]) (by simp [Tells,alloc.vec.Vec.with_capacity]) h
 
 set_option maxHeartbeats 2000000 in
 theorem encode_says {len : Std.Usize} {inputs : HeaderInputs} {e : Encoded} (program : Program inputs.dos_stub) (h : encode len inputs = ok (.Ok e)) :

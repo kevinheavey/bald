@@ -198,6 +198,11 @@ builds on `headers_exact`, which says where a loader finds each field. Two assum
 
 It says nothing about whether the writer succeeds, which `writing` in `Pipeline.Correct` asks for.
 
+Other stages need two more facts about the headers. Both are proved of `write_headers`:
+
+- [`directory_read`](../verification/aeneas/PeDirectories.lean): a loader finds each data directory as the writer got it, or empty if it has size zero. The one of the address slots is left out.
+- [`regions_read`](../verification/aeneas/PeSections.lean): the regions are the planned output sections in the order that the writer got, with the planned address, size and place in the file.
+
 ### Base relocations
 
 [PeLinkRebase](../verification/PeLinkRebase.lean) reduces the stage to the list of places that Bald collects while it writes the file. `rebased` says that the stage holds if:
@@ -255,6 +260,15 @@ it always returns, sorts the rows by address and changes nothing else, whatever 
 Reading the headers gives the rest (`Finished`): the directory and the section are where the function was told, and nothing writes to the table later.
 
 On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files of the corpus for x64 and ARM64, 93 with each layout.
+
+### Tables of the C runtime
+
+[PeLinkTabled](../verification/PeLinkTabled.lean) reduces parts of the stage to Bald's records:
+
+- `tables_listed`: the lists of functions are right if `Places` holds and any gap in a list is zero (`Link.Blank`).
+- `directed`: the directory for `_tls_used` or `_load_config_used` is right if it is what Bald's own meaning of the name gives. It takes `Selected.Fits`, `Assigned.Fits`, `Keeps` and `Places`.
+
+Nobody has proved yet that thread-local sections are in the template (`Threaded`), or `Handled` for i386.
 
 ### Bald's functions
 

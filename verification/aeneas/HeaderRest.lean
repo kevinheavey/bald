@@ -119,6 +119,10 @@ theorem dos_run (file : Slice Std.U8) (stub : Option (Slice Std.U8)) (gnu : Bool
 /-- What the header says of a section's memory is what the plan says. These bits are above those for its contents and alignment. -/
 def SameAccess (v chars : Nat) : Prop := ∀ i, 25 ≤ i → i < 32 → v.testBit i = chars.testBit i
 
+/-- The section header at `at_` has the numbers of `e`. -/
+def Numbers (file : List Std.U8) (at_ : Nat) (e : EncodedSection) : Prop :=
+  num file (at_+8) 4 = e.virtual_size.val ∧ num file (at_+12) 4 = e.rva.val ∧ num file (at_+16) 4 = e.raw_size.val ∧ num file (at_+20) 4 = e.file_offset.val
+
 private theorem flags_run (os : bald_pe_write_plan.OutSec) : ∃ v, section_flags os = ok v ∧ SameAccess v.val os.chars.val := by
   have bits : ∀ v : Std.U32, (∀ i ∈ [25,26,27,28,29,30,31], v.bv.getLsbD i = os.chars.bv.getLsbD i) → SameAccess v.val os.chars.val := by
     intro v h i lo hi
@@ -149,7 +153,7 @@ private theorem one (outsecs : Slice bald_pe_write_plan.OutSec) (e : EncodedSect
     (s : Slice EncodedSection) (i : Nat) (next : s.val[i]? = some e) (sh : Std.Usize) (room : sh.val + 40 ≤ file.val.length) :
     ∃ r sh', write_sections_loop.body outsecs ⟨s,i⟩ file sh = ok (cont (⟨s,i+1⟩,r,sh')) ∧ sh'.val = sh.val + 40 ∧ r.val.length = file.val.length ∧
       (∀ i, i < sh.val → r.val[i]? = file.val[i]?) ∧
-      ∃ os, outsecs.val[e.output_index.val]? = some os ∧ SameAccess (num r.val (sh.val + 36) 4) os.chars.val := by
+      ∃ os, outsecs.val[e.output_index.val]? = some os ∧ SameAccess (num r.val (sh.val + 36) 4) os.chars.val ∧ Numbers r.val sh.val e := by
   have top : file.val.length ≤ Std.Usize.max := file.property
   obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp next
   have step : core.slice.iter.IteratorSliceIter.next ⟨s,i⟩ = ok (some e,⟨s,i+1⟩) := by
@@ -198,21 +202,30 @@ private theorem one (outsecs : Slice bald_pe_write_plan.OutSec) (e : EncodedSect
   have l8 := s8.length
   obtain ⟨f9,p9,s9⟩ := put32_at f8 k9 fl sh.val 36 e9 (by omega)
   have l9 := s9.length
-  refine ⟨f9,k10,?_,e10,by omega,fun j low => ?_,os,?_,?_⟩
+  refine ⟨f9,k10,?_,e10,by omega,fun j low => ?_,os,?_,?_,?_⟩
   · simp only [write_sections_loop.body,step,bald_pe_write_types.OutputSectionId.index,lift,bind_ok,bind_tc_ok,uncurry,get,flags,q1,q2,q3,q4,cut,copy,put,a1,w1,a2,w2,a3,w3,a4,w4,a5,w5,a6,w6,a7,w7,a8,w8,a9,w9,a10,w10,p1,p2,p3,p4,p5,p6,p7,p8,p9]
   · have keep : ∀ {off n v} {x y : Slice Std.U8}, Adds sh.val [(off,n,v)] x y → y.val[j]? = x.val[j]? := fun a => a.rest j (by
       intro f m; obtain rfl := List.mem_singleton.mp m; dsimp only; omega)
     rw [keep s9,keep s8,keep s7,keep s6,keep s5,keep s4,keep s3,keep s2,keep s1,before j (.inl low)]
   · rw [isos,List.getElem?_eq_getElem known]; simp [number]
   · rw [s9.has _ (List.mem_singleton_self _)]; exact same
+  · have keep : ∀ {off n v} {x y : Slice Std.U8}, Adds sh.val [(off,n,v)] x y → ∀ p, p+4 ≤ off → num y.val (sh.val+p) 4 = num x.val (sh.val+p) 4 := fun a p le =>
+      num_same fun j lo hi => a.rest j (by intro f m; obtain rfl := List.mem_singleton.mp m; dsimp only; omega)
+    have late : ∀ p, p+4 ≤ 24 → num f9.val (sh.val+p) 4 = num f4.val (sh.val+p) 4 := fun p le => by
+      rw [keep s9 p (by omega),keep s8 p (by omega),keep s7 p (by omega),keep s6 p (by omega),keep s5 p le]
+    refine ⟨?_,?_,?_,?_⟩
+    · rw [late 8 (by omega),keep s4 8 (by omega),keep s3 8 (by omega),keep s2 8 (by omega)]; exact s1.has _ (List.mem_singleton_self _)
+    · rw [late 12 (by omega),keep s4 12 (by omega),keep s3 12 (by omega)]; exact s2.has _ (List.mem_singleton_self _)
+    · rw [late 16 (by omega),keep s4 16 (by omega)]; exact s3.has _ (List.mem_singleton_self _)
+    · rw [late 20 (by omega)]; exact s4.has _ (List.mem_singleton_self _)
 
 theorem sections_run (outsecs : Slice bald_pe_write_plan.OutSec) (sections : Slice EncodedSection) (known : ∀ e ∈ sections.val, e.output_index.val < outsecs.val.length)
     (file : Slice Std.U8) (at_ : Std.Usize) (room : at_.val + 40 * sections.val.length ≤ file.val.length) :
     ∃ r, write_sections file at_ outsecs sections = ok r ∧ r.val.length = file.val.length ∧ (∀ i, i < at_.val → r.val[i]? = file.val[i]?) ∧
-      ∀ k e, sections.val[k]? = some e → ∃ os, outsecs.val[e.output_index.val]? = some os ∧ SameAccess (num r.val (at_.val + 40*k + 36) 4) os.chars.val := by
+      ∀ k e, sections.val[k]? = some e → ∃ os, outsecs.val[e.output_index.val]? = some os ∧ SameAccess (num r.val (at_.val + 40*k + 36) 4) os.chars.val ∧ Numbers r.val (at_.val + 40*k) e := by
   have main : ∀ n i (file : Slice Std.U8) (sh : Std.Usize), sections.val.length - i = n → sh.val + 40 * n ≤ file.val.length →
       ∃ r, write_sections_loop ⟨sections,i⟩ file outsecs sh = ok r ∧ r.val.length = file.val.length ∧ (∀ i, i < sh.val → r.val[i]? = file.val[i]?) ∧
-        ∀ k e, sections.val[i+k]? = some e → ∃ os, outsecs.val[e.output_index.val]? = some os ∧ SameAccess (num r.val (sh.val + 40*k + 36) 4) os.chars.val := by
+        ∀ k e, sections.val[i+k]? = some e → ∃ os, outsecs.val[e.output_index.val]? = some os ∧ SameAccess (num r.val (sh.val + 40*k + 36) 4) os.chars.val ∧ Numbers r.val (sh.val + 40*k) e := by
     intro n
     induction n with
     | zero =>
@@ -235,11 +248,15 @@ theorem sections_run (outsecs : Slice bald_pe_write_plan.OutSec) (sections : Sli
       | zero =>
         rw [Nat.add_zero,List.getElem?_eq_getElem lt] at he
         cases he
-        obtain ⟨os,at_,same⟩ := row
-        exact ⟨os,at_,by rwa [Nat.mul_zero,Nat.add_zero,num_same fun j _ hi => before' j (by omega)]⟩
+        obtain ⟨os,at_,same,said⟩ := row
+        refine ⟨os,at_,by rwa [Nat.mul_zero,Nat.add_zero,num_same fun j _ hi => before' j (by omega)],?_⟩
+        unfold Numbers at said ⊢
+        rw [Nat.mul_zero,Nat.add_zero,num_same fun j _ hi => before' j (by omega),num_same fun j _ hi => before' j (by omega),
+          num_same fun j _ hi => before' j (by omega),num_same fun j _ hi => before' j (by omega)]
+        exact said
       | succ k =>
-        obtain ⟨os,at_,same⟩ := rows k e (by rwa [show i+1+k = i+(k+1) by omega])
-        exact ⟨os,at_,by rwa [show sh.val+40*(k+1)+36 = sh'.val+40*k+36 by omega]⟩
+        obtain ⟨os,at_,same,said⟩ := rows k e (by rwa [show i+1+k = i+(k+1) by omega])
+        exact ⟨os,at_,by rwa [show sh.val+40*(k+1)+36 = sh'.val+40*k+36 by omega],by rwa [show sh.val+40*(k+1) = sh'.val+40*k by omega]⟩
   obtain ⟨r,go,are⟩ := main _ 0 file at_ rfl (by simpa using room)
   obtain ⟨len,before,rows⟩ := are
   refine ⟨r,by simp only [write_sections,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,core.slice.Slice.iter,bind_ok,bind_tc_ok]; exact go,len,before,fun k e h => rows k e (by rwa [Nat.zero_add])⟩

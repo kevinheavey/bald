@@ -203,7 +203,7 @@ private theorem reach_fresh {l : Link} {im : Image} (fresh : im.routes = {}) (f 
     cases t <;> simp [fresh]
 
 /-- What a `Sense` is, has the address that Bald computes with. -/
-private theorem meant_place {x : Selected} {a : Assigned} {l : Link} {im : Image} (hx : x.Fits l) (ha : a.Fits x l im) {held : Sense} {t : Thing}
+theorem meant_place {x : Selected} {a : Assigned} {l : Link} {im : Image} (hx : x.Fits l) (ha : a.Fits x l im) {held : Sense} {t : Thing}
     {offset v : Nat} (is : held.Is x l (.place t offset)) (at_ : im.at t = some v) : a.meant x held = some (.address (v+offset)) := by
   cases held with
   | symbol o k =>
