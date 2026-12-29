@@ -1,5 +1,4 @@
 //! Symbol spelling is interned once; extraction carries dense IDs.
-use bald_name_table::NameEntry;
 use hashbrown::HashTable;
 use std::borrow::Cow;
 
@@ -7,18 +6,6 @@ use std::borrow::Cow;
 struct Entry {
     id: usize,
     hash: u64,
-}
-impl<'input> NameEntry<Vec<Cow<'input, str>>> for Entry {
-    type Id = usize;
-    fn name<'a>(&'a self, storage: &'a Vec<Cow<'input, str>>) -> &'a [u8] {
-        storage[self.id].as_bytes()
-    }
-    fn hash(&self, _: &Vec<Cow<'input, str>>) -> u64 {
-        self.hash
-    }
-    fn id(&self) -> usize {
-        self.id
-    }
 }
 
 /// Shard selection for a power-of-two shard count.
@@ -178,12 +165,14 @@ impl<'input> Names<'input> {
     }
     fn intern_with(&mut self, name: &str, store: impl FnOnce() -> Cow<'input, str>) -> usize {
         let hash = bald_name_table::hash_bytes(name.as_bytes());
-        bald_name_table::intern(self.table.for_hash(hash), &mut self.values, hash, name, |values, _, _| {
-            let id = values.len();
-            values.push(store());
-            Some(Entry { id, hash })
-        })
-        .expect("usize symbol IDs cannot be exhausted before allocation")
+        let table = self.table.for_hash(hash);
+        if let Some(entry) = table.find(hash, |entry| *self.values[entry.id] == *name) {
+            return entry.id;
+        }
+        let id = self.values.len();
+        self.values.push(store());
+        table.insert_unique(hash, Entry { id, hash }, |entry| entry.hash);
+        id
     }
     pub fn get(&self, id: usize) -> &str {
         &self.values[id]

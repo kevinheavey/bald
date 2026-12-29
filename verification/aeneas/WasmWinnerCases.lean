@@ -1,12 +1,12 @@
-import WasmResolution
+import WasmArchiveResolve
 
 /-! Small files on which each fault shows: two definitions of one name, and COMDAT groups. -/
-open Aeneas Aeneas.Std Result bald_wasm_resolution
+open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution
 namespace WasmWinnerCases
 
-instance : Foreign Unit := ⟨fun _ => Unit,Unit,Unit,Unit,Unit,fun _ _ _ => Unit,Unit⟩
+instance : Foreign Unit := ⟨Unit,Unit,fun _ => Unit,Unit,Unit,Unit,Unit,fun _ _ _ => Unit,Unit⟩
 
-/-- The table has the second definition, no name is from bitcode, and no other object has a COMDAT group. -/
+/-- The table has the second definition, no name is from bitcode, no other object has a COMDAT group, and all names have one hash. -/
 instance : Calls Unit where
   function0 _ _ h := ok h
   function1 _ _ h := ok h
@@ -18,12 +18,21 @@ instance : Calls Unit where
   function7 _ _ h := ok h
   function8 := ok ()
   function9 _ _ _ := ok ()
-  function10 _ _ := ok (some (1#usize,0#usize))
-  function11 _ z r := ok (none,.Serial [(z,r)])
-  function12 _ _ _ _ := ok true
-  function13 := ok ()
-  function14 _ _ _ _ _ _ _ _ := ok false
-  function15 _ _ _ _ _ _ := ok (true,())
+  function10 _ s _ := ok (.Ok (),s)
+  function11 s _ := ok (.Ok true,s)
+  function12 _ _ := ok none
+  function13 _ := ok 7#u64
+  function14 n _ ids := ok (n,ids)
+  function15 _ w _ := ok w
+  function16 _ _ := ok (some (1#usize,0#usize))
+  function17 _ z r := ok (none,.Serial [(z,r)])
+  function18 _ _ _ _ _ _ := ok (true,())
+  function19 _ _ _ _ _ _ _ _ := ok false
+  function20 _ _ _ _ := ok true
+  function21 := ok ()
+  function22 _ _ _ _ _ _ _ _ := ok false
+  function23 _ _ _ _ _ _ _ _ := ok (false,())
+  function24 s _ _ _ _ := ok (false,s)
 
 def vec {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec α := .from l h
 def slice {α : Type} (l : List α) (h : l.length ≤ Usize.max := by scalar_tac) : Slice α := .from l h
@@ -142,6 +151,9 @@ def lost (discarded active : Bool) : Option (List Bool) :=
   result (comdat.select_comdats (slice [grouped discarded]) (slice [active]) ()) fun r =>
     r.1.val.flatMap fun o => o.code.val.map (·.discarded) ++ o.discarded_tags.val
 
+/-- Which functions of the object are marked as members of a group. -/
+def GroupsMember : Option (List Bool) :=
+  result (comdat.select_comdats (slice [grouped false]) (slice [true]) ()) fun r => r.1.val.flatMap fun o => o.code.val.map (·.grouped)
 def GroupsKept := lost false true
 def GroupsTag := lost false true
 def GroupsRefused := lost false true
@@ -159,6 +171,8 @@ def GroupsAgain : Option (List Bool) :=
 def member (kind : Std.U8) : Option Bool :=
   result (bald_wasm_object.object.Object.discarded (grouped true) {symbol 0#u32 with kind}) id
 def DiscardedChunk := member 0#u8
+/-- Nobody has marked it as a member yet. -/
+def GroupedChunk : Option Bool := result (bald_wasm_object.object.Object.grouped (grouped true) {symbol 0#u32 with kind := 0#u8}) id
 def DiscardedTag := member 4#u8
 
 /-- The definitions hold a name for another object, but the symbol is local. -/
@@ -176,6 +190,10 @@ def ReorderPlace : Option (List Nat) := result (reorder.positions order) fun v =
 
 /-- The second object belongs to a member that wasm-ld doesn't extract. -/
 def Activate : Option (List Bool) := result (reorder.activate (slice [true,true]) (slice [none,some 1#usize]) (slice [1#usize])) (·.val)
+
+/-- The first member gets the object behind the only one of the command. -/
+def AdmitPlace : Option (List (Option Nat)) :=
+  result (reorder.admit (vec [10#usize],vec [true],slice [none,none]) 0#usize 20#usize) fun r => r.2.2.val.map (·.map (·.val))
 
 /-- A symbol with the first name. -/
 def global (index : Std.U32) (definition : Bool) : bald_wasm_load_symbols.Symbol := ⟨0#u32,index,definition,false,false⟩
@@ -198,13 +216,49 @@ def FirstsScan := firsts
 def FirstsRepeat := firsts
 
 /-- All names get the number 0. -/
-def numbers : rows.Numbers Unit Unit := ⟨fun _ _ => ok (.Ok 0#usize,()),fun _ _ _ _ => ok (.Ok 0#usize,())⟩
+def numbers : rows.Numbers Unit Unit Unit := ⟨fun _ _ _ => ok (.Ok 0#usize,()),fun _ _ _ _ _ => ok (.Ok 0#usize,())⟩
 def recorded (symbols : List bald_wasm_object.object.Symbol) (h : symbols.length ≤ Usize.max := by scalar_tac) : Option (List bald_wasm_load_symbols.Symbol) :=
-  result (rows.record numbers ⟨vec [],vec []⟩ (slice [{object 0#u32 with symbols := vec symbols h}]) 0#usize ()) (·.2.1.symbols.val)
+  result (rows.record numbers () ⟨vec [],vec []⟩ (slice [{object 0#u32 with symbols := vec symbols h}]) 0#usize ()) (·.2.2.symbols.val)
 
 /-- Only the first symbol is global. -/
 def RowsLocal : Option (List Nat) := (recorded [symbol 0#u32,symbol 2#u32]).map fun l => l.map (·.index.val)
 /-- A reference is no definition. -/
 def RowsUndefined : Option (List (Nat × Bool)) := (recorded [symbol 16#u32]).map fun l => l.map fun r => (r.index.val,r.definition)
+
+/-! Numbers of names. -/
+
+def noNames : bald_wasm_names.names.Names := ⟨.Single [],.new _⟩
+
+def named (y z : Str) : Option (List Nat) :=
+  result (do
+    let (i,n) ← bald_wasm_names.names.Names.intern_input noNames y
+    let (j,_) ← bald_wasm_names.names.Names.intern_input n z
+    ok [i.val,j.val]) id
+
+def NamesTwice := named (toStr "a") (toStr "a")
+def NamesNumber := named (toStr "a") (toStr "b")
+
+/-- An archive member that defines one name. -/
+def offers (z : Str) : bald_wasm_archive.archive.Lazy := ⟨toStr "m",slice [],.Native (vec [z])⟩
+
+/-- Two members have one name each. -/
+def OffersLength : Option (List Nat) :=
+  result (bald_wasm_archive_index.number_all noNames (slice [offers (toStr "a"),offers (toStr "b")]) (.new _)) fun r => r.1.val.map (·.val)
+
+/-- Three members have two names each. -/
+def OffersCut : Option (List (List Nat)) :=
+  result (bald_wasm_archive_index.rows (slice [1#usize,2#usize,3#usize,4#usize,5#usize,6#usize]) (slice [2#usize,2#usize,2#usize])) fun r =>
+    r.val.map fun s => s.val.map (·.val)
+
+/-- The numbers that are recorded for two symbols, "a" and "b". -/
+def met (flags : Std.U32) (provided : Option (Slice Std.Usize)) : Option (List Nat) :=
+  let o := {object flags with symbols := vec [symbol flags,{symbol flags with «name» := toStr "b"}]}
+  result (meet.record ⟨vec [],vec []⟩ ⟨slice [o],0#usize,[],false,0#usize,0#usize,(),slice [],provided,rules⟩
+    ⟨noNames,(),(),(),none,⟨.new _,false,(),.new _,false,false,false⟩,0#usize⟩) fun r => r.2.2.symbols.val.map (·.id.val)
+
+/-- They refer to the names. -/
+def MeetName := met 16#u32 none
+/-- They define them, and the file's archive member has numbers for them. -/
+def MeetOffered := met 0#u32 (some (slice [5#usize,6#usize]))
 
 end WasmWinnerCases

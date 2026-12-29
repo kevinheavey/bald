@@ -209,7 +209,84 @@ theorem selected_exact (o : IdMemberOrder) (i : Std.Usize) (h : i.val < o.select
   unfold IdMemberOrder.is_selected
   rw [run,← e,Bool.not_not]
 
+private theorem first_row (xs : List (List Std.Usize)) (id : Nat) :
+    (row (claims 0 xs) id).head? = (List.range xs.length).find? fun m => defines xs m id := by
+  have := find_claims id (fun _ => true) xs 0
+  simp only [Bool.true_and,Nat.sub_zero,← List.range_eq_range'] at this
+  rw [← this]
+  cases row (claims 0 xs) id <;> rfl
+
+/-- The first provider is the first member that defines the ID, whether it is selected or not. -/
+theorem first_exact (o : IdMemberOrder) (xs : List (List Std.Usize)) (n : Nat) (id : Std.Usize)
+    (g : Groups o.providers (claims 0 xs) n) (fits : xs.length ≤ Usize.max) (room : (claims 0 xs).length ≤ Usize.max) :
+    ∃ r, IdMemberOrder.first_provider o id = ok r ∧ r.map (·.val) = (List.range xs.length).find? fun m => defines xs m id.val := by
+  have small : ∀ c ∈ claims 0 xs, c.2 < xs.length := by intro c hc; have := claims_small xs 0 c hc; omega
+  rw [← first_row]
+  have outside (inside : ∀ c ∈ claims 0 xs, c.1 < n) (h : ¬ id.val < n) : row (claims 0 xs) id.val = [] :=
+    List.eq_nil_iff_forall_not_mem.mpr fun m hm => h (inside _ (row_member hm))
+  unfold IdMemberOrder.first_provider
+  cases hp : o.providers with
+  | Single v =>
+    rw [hp] at g
+    obtain ⟨u,r⟩ := g
+    have sized := r.size
+    by_cases h : id.val < n
+    · obtain ⟨x,read,ex⟩ := r.read id h
+      have at_ : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) (alloc.vec.Vec.deref v) id = ok (some x) := by
+        have lt : id.val < v.slice.val.length := by omega
+        have e : v.slice.val[id.val] = x := by
+          obtain ⟨y,run,ey⟩ := Straight.result (Slice.index_usize_spec v.slice id lt)
+          have same : x = y := by simpa [read] using run
+          rw [← ey,same]
+        simp [core.slice.Slice.get,core.slice.index.SliceIndexUsizeSlice,alloc.vec.Vec.deref,alloc.vec.Vec.val,lt,e]
+      have vac := vacant (claims 0 xs) (fun c hc => by have := small c hc; omega) id.val
+      refine ⟨if x != core.num.Usize.MAX then some x else none,?_,?_⟩
+      · simp [at_,core.option.Option.copied,core.option.Option.filter,
+          IdMemberOrder.first_provider.closure.Insts.CoreOpsFunctionFnOnceTupleShared1UsizeBool.call_once]
+      by_cases free : row (claims 0 xs) id.val = []
+      · have is : x = core.num.Usize.MAX := (UScalar.eq_equiv _ _).mpr (by rw [ex,vac.mpr free]; simp [core.num.Usize.MAX])
+        rw [free]; simp [is]
+      · have is : (x != core.num.Usize.MAX) = true := by
+          refine bne_iff_ne.mpr fun e => free (vac.mp ?_)
+          rw [← ex,e]; simp [core.num.Usize.MAX]
+        obtain ⟨m,hm⟩ : ∃ m, row (claims 0 xs) id.val = [m] := by
+          have := u.2 id.val
+          match hr : row (claims 0 xs) id.val with
+          | [] => exact absurd hr free
+          | [m] => exact ⟨m,rfl⟩
+          | _ :: _ :: _ => rw [hr] at this; simp at this
+        have xm : x.val = m := by rw [ex]; unfold sole; rw [hm]; rfl
+        rw [is,hm,ite_eq_left rfl]; simp [xm]
+    · have at_ : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.Usize) (alloc.vec.Vec.deref v) id = ok none := by
+        have ge : v.slice.val.length ≤ id.val := by omega
+        simp [core.slice.Slice.get,core.slice.index.SliceIndexUsizeSlice,alloc.vec.Vec.deref,alloc.vec.Vec.val,ge]
+      refine ⟨none,?_,by rw [outside u.1 h]; rfl⟩
+      simp [at_,core.option.Option.copied,core.option.Option.filter]
+  | Multiple t =>
+    rw [hp] at g
+    obtain ⟨inside,s⟩ := g
+    unfold bald_ragged_table.RaggedTable.get
+    by_cases h : id.val < n
+    · have e := congrArg (·[id.val]?) s
+      simp only [List.getElem?_map,table_get _ h] at e
+      obtain ⟨x,hx,ex⟩ := Option.map_eq_some_iff.mp e
+      have len : x.length ≤ Usize.max := by
+        have := congrArg List.length ex
+        rw [List.length_map] at this
+        have := row_le (claims 0 xs) id.val; omega
+      refine ⟨x.head?,?_,by rw [← ex,List.head?_map]⟩
+      simp only [hx,Option.map_some,len,_root_.dite_true]
+      cases x <;> simp [core.option.Option.and_then,core.slice.Slice.first,core.option.Option.copied,
+        IdMemberOrder.first_provider.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1SliceUsizeOptionUsize.call_once]
+    · have none_ : t[id.val]? = none := by
+        have := congrArg List.length s
+        rw [List.length_map,table_length] at this
+        exact List.getElem?_eq_none (by omega)
+      refine ⟨none,?_,by rw [outside inside h]; rfl⟩
+      simp [none_,core.option.Option.and_then]
+
 #print axioms choose_exact
+#print axioms first_exact
 #print axioms select_exact
 #print axioms release_exact
 #print axioms selected_exact

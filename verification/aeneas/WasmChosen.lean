@@ -6,9 +6,9 @@ import WasmWins
 /-! What the proofs about selection say together: Bald's table of definitions is what the Lean linker chose. The replay's side is
 `WasmReplay.Setting.Found`, which speaks of files. The rest of Bald speaks of objects, first in the order in which it read them and then in
 wasm-ld's. -/
-open Aeneas Aeneas.Std Result bald_wasm_resolution
+open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution
 open WasmWinner (Each Object Row row Records Native Counts definers force strength KeepsFirst Named Typed symbol? winner_right)
-open WasmGroups (Place lostOf members Tidy Marked Same Settled Has)
+open WasmGroups (Place groupedOf Grouped lostOf members Tidy Marked Same Settled Has)
 open WasmReorder (Syms symsOf callsOf Call plain)
 open WasmReplay (Setting groupsOf isGlobal isDefinition Ended)
 namespace WasmChosen
@@ -16,7 +16,7 @@ set_option linter.unusedSectionVars false
 -- The overflow modes differ in some steps.
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-variable {σ : Type} [bald_wasm_resolution.Foreign σ] [bald_wasm_resolution.Calls σ]
+variable {σ : Type} [bald_wasm_archive_resolve.Foreign σ] [bald_wasm_archive_resolve.Calls σ]
 
 /-- The same name in Bald and in Lean. -/
 def Spelled (z : Str) (n : String) : Prop := z.val.map (·.val) = n.toUTF8.data.toList.map UInt8.toNat
@@ -84,7 +84,7 @@ theorem index_ok {α : Type} {v : alloc.vec.Vec α} {i : Std.Usize} {x : α} (h 
 /-- The chunk of a definition that is not a tag. -/
 theorem groupable_is {o : Object} {s : WasmWinner.Symbol} (own : Owned o s) (some_ : o.comdats.val ≠ []) (tag : s.kind.val ≠ 4) :
     ∃ c, bald_wasm_object.object.Object.groupable o s = ok c ∧ (placeOf o s = none → c = none) ∧
-      ∀ p, placeOf o s = some p → ∃ ch, c = some ch ∧ lostOf o p = some ch.discarded := by
+      ∀ p, placeOf o s = some p → ∃ ch, c = some ch ∧ lostOf o p = some ch.discarded ∧ groupedOf o p = some ch.grouped := by
   have empty_ : alloc.vec.Vec.is_empty o.comdats = ok false := by
     simp only [alloc.vec.Vec.is_empty]
     exact congrArg ok (by simpa using some_)
@@ -126,7 +126,7 @@ theorem groupable_is {o : Object} {s : WasmWinner.Symbol} (own : Owned o s) (som
     obtain ⟨w,⟨w1,w2⟩,w3⟩ := minus (x := UScalar.cast .Usize s.index) (y := alloc.vec.Vec.len o.imports) (by rw [cast_]; exact own.functions (by rw [place']; rfl) k)
     have w4 : w.val = s.index.val-o.imports.val.length := by rw [w3,cast_]; rfl
     obtain ⟨ch,hc⟩ := get (own.there _ place')
-    refine ⟨some ch,?_,by rw [place']; simp,fun p h => ⟨ch,rfl,by rw [place'] at h; cases h; exact (congrArg (Option.map (·.discarded)) hc).trans rfl⟩⟩
+    refine ⟨some ch,?_,by rw [place']; simp,fun p h => ⟨ch,rfl,by rw [place'] at h; cases h; exact ⟨congrArg (Option.map fun c : bald_wasm_object.object.Chunk => c.discarded) hc,congrArg (Option.map fun c : bald_wasm_object.object.Chunk => c.grouped) hc⟩⟩⟩
     simp only [k0]
     have := index_ok (v := o.code) (i := w) (x := ch) (by rw [w4]; exact hc)
     exact ParseRun.bind_ok.mpr ⟨false,rfl,ParseRun.bind_ok.mpr ⟨_,rfl,ParseRun.bind_ok.mpr ⟨w,(by first | exact w1 | exact congrArg ok w2),ParseRun.bind_ok.mpr ⟨ch,this,rfl⟩⟩⟩⟩
@@ -134,7 +134,7 @@ theorem groupable_is {o : Object} {s : WasmWinner.Symbol} (own : Owned o s) (som
   · have k : s.kind.val = 1 := by rw [k1]; rfl
     rw [k] at place'
     obtain ⟨ch,hc⟩ := get (own.there _ place')
-    refine ⟨some ch,?_,by rw [place']; simp,fun p h => ⟨ch,rfl,by rw [place'] at h; cases h; exact (congrArg (Option.map (·.discarded)) hc).trans rfl⟩⟩
+    refine ⟨some ch,?_,by rw [place']; simp,fun p h => ⟨ch,rfl,by rw [place'] at h; cases h; exact ⟨congrArg (Option.map fun c : bald_wasm_object.object.Chunk => c.discarded) hc,congrArg (Option.map fun c : bald_wasm_object.object.Chunk => c.grouped) hc⟩⟩⟩
     simp only [k1]
     have := index_ok (v := o.data) (i := UScalar.cast .Usize s.index) (x := ch) (by rw [cast_]; exact hc)
     exact ParseRun.bind_ok.mpr ⟨false,rfl,ParseRun.bind_ok.mpr ⟨_,rfl,ParseRun.bind_ok.mpr ⟨ch,this,rfl⟩⟩⟩
@@ -144,7 +144,7 @@ theorem groupable_is {o : Object} {s : WasmWinner.Symbol} (own : Owned o s) (som
     obtain ⟨w,⟨w1,w2⟩,w3⟩ := minus (x := UScalar.cast .Usize s.index) (y := alloc.vec.Vec.len o.globals) (by rw [cast_]; exact own.globals (by rw [place']; rfl) k)
     have w4 : w.val = s.index.val-o.globals.val.length := by rw [w3,cast_]; rfl
     obtain ⟨ch,hc⟩ := get (own.there _ place')
-    refine ⟨some ch,?_,by rw [place']; simp,fun p h => ⟨ch,rfl,by rw [place'] at h; cases h; exact (congrArg (Option.map (·.discarded)) hc).trans rfl⟩⟩
+    refine ⟨some ch,?_,by rw [place']; simp,fun p h => ⟨ch,rfl,by rw [place'] at h; cases h; exact ⟨congrArg (Option.map fun c : bald_wasm_object.object.Chunk => c.discarded) hc,congrArg (Option.map fun c : bald_wasm_object.object.Chunk => c.grouped) hc⟩⟩⟩
     simp only [k2]
     have := index_ok (v := o.defined_globals) (i := w) (x := ch) (by rw [w4]; exact hc)
     exact ParseRun.bind_ok.mpr ⟨false,rfl,ParseRun.bind_ok.mpr ⟨_,rfl,ParseRun.bind_ok.mpr ⟨w,(by first | exact w1 | exact congrArg ok w2),ParseRun.bind_ok.mpr ⟨ch,this,rfl⟩⟩⟩⟩
@@ -206,7 +206,7 @@ theorem discarded_is {o : Object} {s : WasmWinner.Symbol} (own : Owned o s) (som
         cases none_ h
         exact ⟨false,ParseRun.bind_ok.mpr ⟨none,run,rfl⟩,by simp⟩
       | some p =>
-        obtain ⟨ch,rfl,l⟩ := at_ p h
+        obtain ⟨ch,rfl,l,_⟩ := at_ p h
         refine ⟨ch.discarded,ParseRun.bind_ok.mpr ⟨_,run,rfl⟩,?_⟩
         constructor
         · intro d; exact ⟨p,rfl,by rw [l,d]⟩
@@ -224,6 +224,47 @@ theorem nothing_discarded {o : Object} {s : WasmWinner.Symbol} (none_ : o.comdat
   split
   · exact ParseRun.bind_ok.mpr ⟨true,empty_,ParseRun.bind_ok.mpr ⟨none,run,rfl⟩⟩
   · exact ParseRun.bind_ok.mpr ⟨none,run,rfl⟩
+
+theorem place_tag {o : Object} {s : WasmWinner.Symbol} {p} (h : placeOf o s = some p) (k : s.kind.val ≠ 4) : p.1 ≠ .Tag := by
+  unfold placeOf at h
+  repeat' split at h
+  all_goals cases h <;> simp_all
+
+/-- **When Bald takes a definition for a member of a group.** It doesn't say so of a tag. -/
+theorem grouped_is {o : Object} {s : WasmWinner.Symbol} (own : Owned o s) :
+    ∃ b, bald_wasm_object.object.Object.grouped o s = ok b ∧
+      (b = true ↔ o.comdats.val ≠ [] ∧ s.kind.val ≠ 4 ∧ ∃ p, placeOf o s = some p ∧ groupedOf o p = some true) := by
+  unfold bald_wasm_object.object.Object.grouped
+  by_cases none_ : o.comdats.val = []
+  · have empty_ : alloc.vec.Vec.is_empty o.comdats = ok true := by
+      simp only [alloc.vec.Vec.is_empty]
+      exact congrArg ok (by simpa using none_)
+    have run : bald_wasm_object.object.Object.groupable o s = ok none := by
+      unfold bald_wasm_object.object.Object.groupable
+      exact ParseRun.bind_ok.mpr ⟨true,empty_,rfl⟩
+    exact ⟨false,ParseRun.bind_ok.mpr ⟨none,run,rfl⟩,by simp [none_]⟩
+  by_cases tag : s.kind.val = 4
+  · have run : bald_wasm_object.object.Object.groupable o s = ok none := by
+      have empty_ : alloc.vec.Vec.is_empty o.comdats = ok false := by
+        simp only [alloc.vec.Vec.is_empty]
+        exact congrArg ok (by simpa using none_)
+      have k : s.kind = 4#u8 := UScalar.eq_of_val_eq tag
+      unfold bald_wasm_object.object.Object.groupable
+      refine ParseRun.bind_ok.mpr ⟨false,empty_,?_⟩
+      simp only [undefined_is,common_is,absolute_is,k]
+      repeat' split
+      all_goals first
+        | rfl
+        | (rename_i e; exact absurd (congrArg UScalar.val e) (by decide))
+        | (by_cases u : s.flags.val &&& 0x10 = 0 <;> by_cases c : s.flags.val &&& 3 = 3 <;> by_cases a : s.flags.val &&& 0x200 = 0 <;> simp [u,c,a])
+    exact ⟨false,ParseRun.bind_ok.mpr ⟨none,run,rfl⟩,by simp [tag]⟩
+  · obtain ⟨c,run,no,at_⟩ := groupable_is own none_ tag
+    cases h : placeOf o s with
+    | none => cases no h; exact ⟨false,ParseRun.bind_ok.mpr ⟨none,run,rfl⟩,by simp⟩
+    | some p =>
+      obtain ⟨ch,rfl,_,l⟩ := at_ p h
+      refine ⟨ch.grouped,ParseRun.bind_ok.mpr ⟨_,run,rfl⟩,fun d => ⟨none_,tag,p,rfl,by rw [l,d]⟩,?_⟩
+      rintro ⟨_,_,q,h',l'⟩; cases h'; rw [l] at l'; exact Option.some.inj l'
 
 /-- **Where a symbol leads.** Bald looks up the name of any symbol that other files see. -/
 theorem resolve_exact {os : Slice Object} {defs} {r r' : Std.Usize × Std.Usize} {look} (lookup : WasmWinner.Lookup look) (run : link.resolve os defs r = ok r') :
@@ -293,7 +334,7 @@ theorem kept_is (found : g.Found l parsed listed first) (settled : Settled act.v
     bald_wasm_object.object.Object.discarded o s = ok false ↔ ∀ z ∈ groupsOf (g.file f) sy, l.groups[z]? = some b := by
   have lt := (List.getElem?_eq_some_iff.mp hb).1
   have hb' : (parsed ++ others)[b]? = some f := by rw [List.getElem?_append_left lt]; exact hb
-  obtain ⟨o0,h0,same_,marked,there,lost,groups_,which⟩ := settled.object hb' ((active f).mpr (List.mem_of_getElem? hb)) ho
+  obtain ⟨o0,h0,same_,marked,there,_,lost,groups_,which⟩ := settled.object hb' ((active f).mpr (List.mem_of_getElem? hb)) ho
   have st := stands f o0 h0
   have hs0 : o0.symbols.val[i]? = some s := by rw [same_] at hs; exact hs
   have member := st.member i sy s hy hs0 seen def_
@@ -380,24 +421,32 @@ structure Rows (spell : Nat → String) (names : Nat) (file : WasmLink.ObjectFil
   of_row : ∀ x ∈ rows, x.definition = true → x.id.val < names ∧ ∃ sy, file.symbols[x.index.val]? = some sy ∧ isGlobal sy = true ∧ isDefinition sy = true ∧ spell x.id.val = sy.name
   to_row : ∀ (i : Nat) sy, file.symbols[i]? = some sy → isGlobal sy = true → isDefinition sy = true → ∃ x ∈ rows, x.definition = true ∧ x.index.val = i ∧ spell x.id.val = sy.name
 
-/-- **What `record` makes are such rows,** if whoever numbers the names spells them as the replay does. `kinds` and `undefined_` are for the
-reader of objects. LLVM has no undefined symbols that are local or sections. -/
-theorem rows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : Nat → String} {names : Nat} {file : WasmLink.ObjectFile} {o : Object} {rows : List WasmReorder.Sym}
-    (stands : Stands file o) (size : o.symbols.val.length = file.symbols.size)
-    (kinds : ∀ (i : Nat) sy s, file.symbols[i]? = some sy → o.symbols.val[i]? = some s →
-      (s.kind.val = 3 ↔ sy.kind = .section_) ∧ (WasmRows.undefined s = true ↔ sy.definition = .undefined) ∧ (sy.definition = .undefined → isGlobal sy = true))
-    (spells : ∀ i z, P m i z → i < names ∧ Spelled z (spell i))
-    (made : List.Forall₂ (WasmRows.Row P m o) rows (WasmRows.seenOf o)) : Rows spell names file rows := by
+/-- What else the reader of objects owes. LLVM has no undefined symbols that are local or sections. -/
+structure Read (file : WasmLink.ObjectFile) (o : Object) : Prop where
+  size : o.symbols.val.length = file.symbols.size
+  kinds : ∀ (i : Nat) sy s, file.symbols[i]? = some sy → o.symbols.val[i]? = some s →
+    (s.kind.val = 3 ↔ sy.kind = .section_) ∧ (WasmRows.undefined s = true ↔ sy.definition = .undefined) ∧ (sy.definition = .undefined → isGlobal sy = true)
+  /-- LLVM puts no tag into a group. -/
+  tags : ∀ (i : Nat) sy s, file.symbols[i]? = some sy → o.symbols.val[i]? = some s → s.kind.val = 4 → groupsOf file sy = []
+  /-- Nothing is marked as a member of a group yet. -/
+  fresh : ∀ p : Place, p.1 ≠ .Custom ∧ p.1 ≠ .Tag → groupedOf o p ≠ some true
+
+/-- **What `record` makes are such rows,** if whoever numbers the names spells them as the replay does. -/
+theorem rows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : Nat → String} {names : Nat} {file : WasmLink.ObjectFile} {o o' : Object} {rows : List WasmReorder.Sym}
+    (stands : Stands file o) (read : Read file o) (same_ : Same o o') (spells : ∀ i z, P m i z → i < names ∧ Spelled z (spell i))
+    (made : List.Forall₂ (WasmRows.Row P m o') rows (WasmRows.seenOf o')) : Rows spell names file rows := by
+  have seen_same : WasmRows.seenOf o' = WasmRows.seenOf o := by rw [same_]; rfl
+  rw [seen_same] at made
   -- A symbol in the object and in the file.
   have both : ∀ {i : Nat} {s}, o.symbols.val[i]? = some s → ∃ sy, file.symbols[i]? = some sy ∧ Spelled s.«name» sy.name ∧
       (WasmRows.undefined s = false → (WasmRows.seen s = true ↔ isGlobal sy = true) ∧ isDefinition sy = true) ∧ (WasmRows.undefined s = true → isDefinition sy = false) := by
     intro i s hs
-    have lt : i < file.symbols.size := by rw [← size]; exact (List.getElem?_eq_some_iff.mp hs).1
+    have lt : i < file.symbols.size := by rw [← read.size]; exact (List.getElem?_eq_some_iff.mp hs).1
     have hy : file.symbols[i]? = some file.symbols[i] := Array.getElem?_eq_getElem lt
     generalize file.symbols[i] = sy at hy
     obtain ⟨s',hs',sp,flags,_⟩ := stands.symbol i sy hy
     rw [hs] at hs'; cases hs'
-    obtain ⟨k,u,_⟩ := kinds i sy s hy hs
+    obtain ⟨k,u,_⟩ := read.kinds i sy s hy hs
     refine ⟨sy,hy,sp,fun un => ⟨?_,?_⟩,fun un => ?_⟩
     · unfold WasmRows.seen isGlobal WasmLink.Meaning.Symbol.isLocal
       rw [un,flags]
@@ -431,6 +480,111 @@ theorem rows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : 
     obtain ⟨x,mx,row⟩ := forall₂_right made (in_seen.mpr ⟨hs,(known un).1.mpr seen_⟩)
     obtain ⟨_,sp'⟩ := spells _ _ row.number
     exact ⟨x,mx,by rw [row.definition]; simp [un],row.index,sp'.name sp⟩
+
+theorem forall₂_filter {α β : Type} {R : α → β → Prop} {p : α → Bool} {q : β → Bool} (same_ : ∀ a b, R a b → p a = q b) {l : List α} {k : List β}
+    (h : List.Forall₂ R l k) : List.Forall₂ R (l.filter p) (k.filter q) := by
+  induction h with
+  | nil => exact .nil
+  | @cons a b _ _ one _ ih =>
+    rw [List.filter_cons,List.filter_cons,same_ a b one]
+    split
+    · exact .cons one ih
+    · exact ih
+
+theorem forall₂_through {α β γ : Type} {R : α → β → Prop} {Q : β → γ → Prop} {T : α → γ → Prop} (both : ∀ a b c, R a b → Q b c → T a c) {l : List α} {m : List β}
+    (h : List.Forall₂ R l m) : ∀ {k : List γ}, List.Forall₂ Q m k → List.Forall₂ T l k := by
+  induction h with
+  | nil => intro k h'; cases h'; exact .nil
+  | cons one _ ih => intro k h'; cases h' with | cons two rest => exact .cons (both _ _ _ one two) (ih rest)
+
+/-- The row that the replay is given. Its translation has a copy of the type. -/
+def replayed (x : WasmReorder.Sym) : WasmReplay.Sym := ⟨x.id.val,x.definition,x.weak,x.grouped⟩
+
+/-- **The replay's rows for a file are those of the Lean linker's file** (`Setting.Good.rows`): a row for each symbol that others see, in their
+order, with its name, whether it is a definition, weak, and in a COMDAT group. -/
+theorem shows_right {N : Type} {P : N → Nat → Str → Prop} {m : N} {spell : Nat → String} {file : WasmLink.ObjectFile} {o o' : Object} {rows : List WasmReorder.Sym}
+    (stands : Stands file o) (read : Read file o) (groups_ : Grouped o o') (spells : ∀ i z, P m i z → Spelled z (spell i))
+    (made : List.Forall₂ (WasmRows.Row P m o') rows (WasmRows.seenOf o')) :
+    List.Forall₂ (WasmReplay.Shows spell file) (rows.map replayed) (WasmReplay.seenOf file) := by
+  have symbols_ : o'.symbols = o.symbols := by rw [groups_.same_]
+  -- The symbols of both, in pairs.
+  have pairs : List.Forall₂ (fun (e : WasmWinner.Symbol × Nat) sy => o.symbols.val[e.2]? = some e.1 ∧ file.symbols[e.2]? = some sy) o.symbols.val.zipIdx file.symbols.toList := by
+    refine List.forall₂_iff_get.mpr ⟨by simp [read.size],fun i h1 h2 => ?_⟩
+    simp at h1 h2
+    simp [h1,h2]
+  have pairs := forall₂_filter (p := fun e => WasmRows.seen e.1) (q := isGlobal) (by
+    rintro ⟨s,i⟩ sy ⟨hs,hy⟩
+    simp only at hs hy ⊢
+    obtain ⟨s',hs',_,flags,_⟩ := stands.symbol i sy hy
+    rw [hs] at hs'; cases hs'
+    obtain ⟨k,u,g⟩ := read.kinds i sy s hy hs
+    unfold WasmRows.seen
+    cases un : WasmRows.undefined s with
+    | true => rw [g (u.mp un)]; rfl
+    | false =>
+      unfold isGlobal WasmLink.Meaning.Symbol.isLocal
+      rw [flags,Bool.eq_iff_iff]
+      simp only [Bool.false_or,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not,not_or]
+      exact and_congr Iff.rfl (not_congr k)) pairs
+  rw [List.forall₂_map_left_iff]
+  unfold WasmRows.seenOf at made
+  rw [symbols_] at made
+  -- Which ones others see matters below.
+  have seen_ : ∀ sy ∈ WasmReplay.seenOf file, isGlobal sy = true := fun sy m => (List.mem_filter.mp m).2
+  have pairs : List.Forall₂ (fun (e : WasmWinner.Symbol × Nat) sy => (o.symbols.val[e.2]? = some e.1 ∧ file.symbols[e.2]? = some sy) ∧ isGlobal sy = true)
+      (o.symbols.val.zipIdx.filter fun e => WasmRows.seen e.1) (WasmReplay.seenOf file) := by
+    refine List.forall₂_iff_get.mpr ⟨pairs.length_eq,fun i h1 h2 => ⟨(List.forall₂_iff_get.mp pairs).2 i h1 h2,seen_ _ (List.get_mem ..)⟩⟩
+  refine forall₂_through ?_ made pairs
+  rintro x ⟨s,i⟩ sy row ⟨⟨hs,hy⟩,global⟩
+  simp only at hs hy
+  obtain ⟨s',hs',sp,flags,own⟩ := stands.symbol i sy hy
+  rw [hs] at hs'; cases hs'
+  obtain ⟨_,u,_⟩ := read.kinds i sy s hy hs
+  have def_ : (!WasmRows.undefined s) = isDefinition sy := by
+    rw [Bool.eq_iff_iff]; simp only [isDefinition,bne_iff_ne,Bool.not_eq_true',← Bool.not_eq_true]; exact not_congr u
+  refine ⟨(spells _ _ row.number).name sp,row.definition.trans def_,?_,?_⟩
+  · refine row.weak.trans ?_
+    simp [WasmLink.Meaning.Symbol.weak,flags]
+  · have place_ := place_same groups_.same_ s
+    have marked_ := row.grouped
+    simp only at marked_
+    show x.grouped = true ↔ _
+    split at marked_
+    · rename_i un
+      rw [marked_]
+      simp only [Bool.false_eq_true,false_iff]
+      rintro ⟨z,hz⟩
+      have := WasmReplay.groups_defined hz
+      rw [← def_,un] at this; cases this
+    · rename_i known
+      have own' : Owned o' s := by
+        obtain ⟨i1,i2,i3⟩ : o'.imports = o.imports ∧ o'.globals = o.globals ∧ o'.tag_imports = o.tag_imports := by rw [groups_.same_]; exact ⟨rfl,rfl,rfl⟩
+        constructor
+        · rw [place_,i1]; exact own.functions
+        · rw [place_,i2]; exact own.globals
+        · rw [place_,i3]; exact own.tags
+        · intro p hp; rw [place_] at hp; exact groups_.there p (place_kind hp) (own.there p hp)
+      obtain ⟨b,run,is_⟩ := grouped_is own'
+      rw [run] at marked_
+      cases ParseRun.same marked_
+      rw [is_,place_]
+      constructor
+      · rintro ⟨_,tag,p,hp,mark⟩
+        have np := And.intro (place_kind hp) (place_tag hp tag)
+        by_contra no
+        refine read.fresh p np ?_
+        rw [← groups_.alone p np fun c mc mp => ?_]; exact mark
+        obtain ⟨d,_,sp'⟩ := forall₂_left stands.groups mc
+        have real : isDefinition sy = true := by
+          rw [← def_]; simp only [Bool.not_eq_true']; simpa using known
+        exact no ⟨d.name,(stands.member i sy s hy hs global real _).mpr ⟨c,mc,sp',p,hp,mp⟩⟩
+      · rintro ⟨z,hz⟩
+        have tag : s.kind.val ≠ 4 := fun k => by rw [read.tags i sy s hy hs k] at hz; cases hz
+        obtain ⟨c,mc,_,p,hp,mp⟩ := (stands.member i sy s hy hs global (WasmReplay.groups_defined hz) z).mp hz
+        refine ⟨fun e => ?_,tag,p,hp,groups_.member c mc p mp ⟨place_kind hp,place_tag hp tag⟩⟩
+        have := groups_.size
+        rw [e] at this
+        exact absurd (List.length_eq_zero_iff.mp this.symm) (List.ne_nil_of_mem mc)
 
 theorem in_definers {os : Slice Object} {calls : List Call} {id : Nat} {c : Std.Usize × Std.Usize} :
     c ∈ definers os calls id ↔ (id,row c) ∈ calls.map plain ∧ Counts os c := by
@@ -674,7 +828,9 @@ theorem chosen_right (good : g.Good) (found : g.Found l parsed listed first) {os
     exact ⟨a,s,ha,hs,e1,e2⟩
 #print axioms discarded_is
 #print axioms resolve_exact
+#print axioms grouped_is
 #print axioms rows_right
+#print axioms shows_right
 #print axioms chosen_right
 /-- What Bald's functions return is arranged so: the groups are given out in parse order (`regroups_right`), the objects are permuted
 (`permute_exact`), and the table follows (`follows`). -/

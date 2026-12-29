@@ -23,6 +23,7 @@ bald-pool.workspace = true
 bald-timing.workspace = true
 bald-wasm-archive.workspace = true
 bald-wasm-inputs.workspace = true
+bald-wasm-load-symbols.workspace = true
 bald-wasm-lto.workspace = true
 bald-wasm-names.workspace = true
 bald-wasm-object.workspace = true

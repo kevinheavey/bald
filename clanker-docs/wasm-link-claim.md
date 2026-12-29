@@ -386,10 +386,11 @@ So `follows` gives `winner_right` its table, and `firsts_right` its notes.
 (`chosen_right`). If none does, the table has nothing for the name (`nobody_right`). `resolve`, which every later step calls, takes a local symbol to itself and any other
 to what the table has for its name (`resolve_exact`). The premises are left for others to prove:
 
-- `Stands`, `Owned`: an object says what its file says, with the same symbols, flags and groups. This is for the [reader of objects](lean-linker-roadmap.md#stream-139-reading-webassembly-links).
+- `Stands`, `Owned` and `Read`: an object says what its file says, with the same symbols, flags and groups, and marks no part as a member of a group yet. This is for the [reader of objects](lean-linker-roadmap.md#stream-139-reading-webassembly-links).
 - `Rows`: the rows that Bald recorded for a file are its global definitions. `record` in [rows.rs](../crates/bald-wasm-resolution/src/rows.rs) makes one row for each symbol
-  that other files see, in their order (`rows_exact` in [WasmRows](../verification/aeneas/WasmRows.lean)), and from that follows `Rows` (`rows_right`). It is left to show that
-  the caller's numbers stand for the names (`Fair`), and that the replay's `grouped` marks the members of COMDAT groups.
+  that other files see, in their order (`rows_exact` in [WasmRows](../verification/aeneas/WasmRows.lean)), and from that follows `Rows` (`rows_right`).
+  They are also the rows that `order_right` asks for (`Setting.Good.rows`, proved by `shows_right`): `select_comdats` marks exactly the members of groups (`grouped_right`), and `Object.grouped` reads
+  that off (`grouped_is`).
 - Definitions of one name have one kind and type, as in every link that the claim is about.
 - No library offers the name, for `nobody_right`.
 
@@ -397,9 +398,18 @@ to what the table has for its name (`resolve_exact`). The premises are left for 
 Without bitcode and stub libraries (`Input::complete`), these are the members whose objects the replay did not reach. Then an object is active exactly if the Lean
 linker read its file (`active_right`). Objects of the command line are always read (`Follows.eager`). For other links the search in `unreached` is not proved.
 
-**Next:** the caller. `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more. It is too large to translate whole. So the
-parts that build what `order` reads move into small functions, as `record` did. Left are the numbers of names (`Names`), the names that each member offers
-(`bald_wasm_archive_index::intern`), and which object belongs to which member.
+**Numbers of names.** The replay knows names by numbers. `Names` gives them out: a name keeps its number, and no other name gets it (`Interned` in
+[WasmNamed](../verification/aeneas/WasmNamed.lean)). `met_exact` in [WasmMeet](../verification/aeneas/WasmMeet.lean) proves that a file's rows have the numbers of its symbols' names
+and that the numbers of earlier files stay right, as long as there are at most 2^32 names. The row of each native archive member has the numbers of the names that its symbol table
+defines, in their order (`offers_exact` in [WasmOffers](../verification/aeneas/WasmOffers.lean)), as `Setting.Good.definitions` asks. The first member that offers a name is the one
+that `IdMemberOrder.first_provider` gives (`first_exact` in [ProviderChoice](../verification/aeneas/ProviderChoice.lean)). For many members Bald first numbers their names with several
+threads (`parallel_inputs`). That is not proved.
+
+**Members and objects.** A loaded member gets the next object (`admit_exact` in [WasmAdmitted](../verification/aeneas/WasmAdmitted.lean)). So each object that the command doesn't
+name belongs to one member, as `active_right` and `Setting.Good` ask.
+
+**Next:** `archive_resolve::run` itself. It chooses members, calls `order`, and starts again while `order` asks for more. It is too large to translate whole. So its parts move into
+small functions with theorems of their own, as above. Left are that one round after the other keeps all of this, which gives `Setting.Good`, and that `order` is asked in the end.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

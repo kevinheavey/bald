@@ -2405,6 +2405,12 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmPermute](../verification/aeneas/WasmPermute.lean): a permutation carried out in place by following its cycles, for any two slices.
   [WasmReorder](../verification/aeneas/WasmReorder.lean) and [WasmFirsts](../verification/aeneas/WasmFirsts.lean): the table of definitions
   follows. The second derives what `hashbrown` maps do from the model in the catalog (`inserts`, `finds`).
+- [WasmNamed](../verification/aeneas/WasmNamed.lean): an interner over a `hashbrown` table, or several of them (`Made`, `Interned`). In the catalog's
+  model an entry is only found by the hash that it was given. [WasmOffers](../verification/aeneas/WasmOffers.lean): lists put one after another in
+  one `Vec`, and cut apart again.
+- [WasmMeet](../verification/aeneas/WasmMeet.lean): the numbers of a file's names. A trait that is implemented for a structure with `&mut` fields has a wrong
+  type in Lean. So `Numbers` has its state as an associated type and passes it on its own. A function that hands two `&mut` parameters on returns them in another
+  order than one that is generic over the state, unless the state comes first.
 - [WasmChosen](../verification/aeneas/WasmChosen.lean): the results about selection in one theorem, over two translations (`uses`).
 - [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
   written as `tableType` writes them, and a file's moved type section as
