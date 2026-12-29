@@ -27,18 +27,19 @@ structure Merged (α : Type) where
 
 variable {α : Type} (view : α → Wish)
 
-/-- One more request, in the order of `lld-link`. The first one for a name counts, except that a name in another DLL replaces a symbol, as
-Microsoft's linker has it, and that the command line replaces what an object says of the same symbol. -/
-private def Merged.add (m : Merged α) (a : α) : Merged α :=
+/-- Whether a later request for a name counts instead of an earlier one. A name in another DLL replaces a symbol, as Microsoft's linker has it,
+and the command line replaces what an object says of the same symbol. A request that says the same again changes nothing, not even who asked. -/
+def Wish.beats (r p : Wish) : Bool :=
+  r.forward && !p.forward || p.target == r.target && p.directive && !r.directive && {p with directive := false} != r
+
+/-- One more request, in the order of `lld-link`. -/
+def Merged.add (m : Merged α) (a : α) : Merged α :=
   let r := view a
   match m.chosen.find? fun b => (view b).name == r.name with
   | none => {m with chosen := m.chosen ++ [a]}
   | some b =>
-    let p := view b
-    if p.target != r.target && !r.forward then {m with dropped := m.dropped ++ [r.target]}
-    -- A request that says the same again changes nothing, not even who asked.
-    else if r.forward && !p.forward || p.target == r.target && p.directive && !r.directive && {p with directive := false} != r then
-      {m with chosen := m.chosen.map fun c => if (view c).name == r.name then a else c}
+    if r.beats (view b) then {m with chosen := m.chosen.map fun c => if (view c).name == r.name then a else c}
+    else if (view b).target != r.target && !r.forward then {m with dropped := m.dropped ++ [r.target]}
     else m
 
 /-- LLD and Microsoft's linker look at the objects first. `own` says that a request is not only one of an object. -/
@@ -48,16 +49,28 @@ def mergeWindows (own : α → α) (all : List α) : Merged α :=
   let named := Std.HashSet.ofList (others.map fun a => (view a).name)
   {m with chosen := m.chosen.map fun a => if named.contains (view a).name then own a else a}
 
-/-- GNU ld looks at the objects last, sorts, and joins all requests for a name: the first target, the last number and every flag. -/
+/-- What two requests have in common if one of them says nothing new for GNU ld. -/
+def Wish.key (r : Wish) : String × String × Nat := (r.name,r.target,r.ordinal.elim 0 (·+1))
+
+/-- The order of GNU ld's list. -/
+def Wish.upTo (p r : Wish) : Bool := decide (p.name < r.name) || p.name == r.name &&
+  (decide (p.target < r.target) || p.target == r.target && decide (p.key.2.2 ≤ r.key.2.2))
+
+/-- The first one for each key. -/
+def firsts : List α → List α
+  | [] => []
+  | a :: rest => a :: (firsts rest).filter fun b => (view b).key != (view a).key
+
+/-- The later of two requests for a name adds its number and its flags. -/
+def Wish.joined (p r : Wish) : Wish := {p with ordinal := r.ordinal <|> p.ordinal, nameless := p.nameless || r.nameless}
+
+/-- GNU ld looks at the objects last, forgets requests that it has already, whatever flags they have, sorts, and joins those for one name:
+the first target, the last number and every flag. -/
 def mergeGnu (join : α → Wish → α) (all : List α) : Merged α :=
   let (directives,others) := all.partition fun a => (view a).directive
-  let key := fun (a : α) => let r := view a; (r.name,r.target,r.ordinal.elim 0 (·+1))
-  let less := fun (x y : String × String × Nat) => x.1 < y.1 || x.1 == y.1 && (x.2.1 < y.2.1 || x.2.1 == y.2.1 && x.2.2 ≤ y.2.2)
-  let sorted := (others ++ directives).mergeSort fun a b => less (key a) (key b)
+  let sorted := (firsts view (others ++ directives)).mergeSort fun a b => (view a).upTo (view b)
   {chosen := (sorted.foldl (init := []) fun out a => match out with
-    | b :: rest => if (view b).name == (view a).name then
-        let (p,r) := (view b,view a)
-        join b {p with ordinal := r.ordinal <|> p.ordinal, nameless := p.nameless || r.nameless} :: rest else a :: out
+    | b :: rest => if (view b).name == (view a).name then join b ((view b).joined (view a)) :: rest else a :: out
     | [] => [a]).reverse}
 
 /-- A number that two requests give. Those of objects count once if they are the same. -/

@@ -2921,6 +2921,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):
   the loader finds exactly one export for each entry that `plan_lld` or `plan_with` gets, with its number, name and target. It
   assumes that no name is listed twice, which only GNU mode allows, and that no exported address is zero or inside the table.
+- [ChosenExports](../verification/aeneas/ChosenExports.lean): those entries are what [the PE claim](pe-link-claim.md#exports-that-are-asked-for-twice)
+  leaves of all requests. There is one for each wish, with its name, target and number, and none for anything else, by the rules of
+  LLD (`windows_ok`) and of GNU ld (`gnu_ok`). `windows_ok` assumes that the claim tells apart requests that Bald tells apart, which `plain_faithful` shows for requests without
+  other names, as on x86-64. `gnu_ok` assumes that no request has `== name`. What `--export-all-symbols` and `--kill-at` do is not covered.
 - [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
   relocations that touch only their field writes the reference's value and
   records its base relocation, or changes nothing and leaves the field to the full path. The short form

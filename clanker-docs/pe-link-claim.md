@@ -89,7 +89,7 @@ If options, definition files and objects ask for several exports by one name, on
 
 - **LLD and `link`:** The first counts, and objects come before the command line. The command line replaces what an object says of the same symbol. A name
   in another DLL replaces a symbol. The last is Bald's rule and that of Microsoft's linker, by what Bald's authors wrote. LLD 23 keeps the symbol, so the claim calls its file wrong there.
-- **GNU `ld`:** All count together: the first target by its spelling, the last number and every flag. It can't read numbers in directives, nor what comes after them, and exports the name without.
+- **GNU `ld`:** A request that repeats name, target and number changes nothing, whatever flags it has. All others count together: the first target by its spelling, the last number and every flag. The command line comes before the objects. It can't read numbers in directives, nor what comes after them, and exports the name without. The claim refuses `name == other`, with which GNU `ld` exports `other`.
 - **`--export-all-symbols`** doesn't add an export whose name was asked for. LLD forgets what only an object says of a name that it exports anyway.
 - **The DLL's name** in the export table is that of the file. Only GNU `ld` takes the one after `LIBRARY`, if both are given.
 
@@ -293,7 +293,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
 | Imports | `bald_pe_import::write`, `bald_pe_delay_import::write` | [The tables from their rows](../verification/aeneas/ImportTables.lean), also for [delayed DLLs](../verification/aeneas/DelayTables.lean) |
 | Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
-| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean): planner and writer. Not yet which entries there are |
+| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean), and [which entries there are](../verification/aeneas/ChosenExports.lean). Not yet `--export-all-symbols`, `--kill-at`, and how targets are spelled |
 | Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs) | None |
 | Headers | [`write_headers`](../crates/bald-pe-write-headers/src/lib.rs) | [The stage](../verification/aeneas/PeHeaderStage.lean) |
 

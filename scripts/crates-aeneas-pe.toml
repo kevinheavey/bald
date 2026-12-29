@@ -70,7 +70,7 @@ include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
 opaque = ["crate::malformed", "crate::repeated_ordinal", "crate::unresolved", "crate::far"]
 parallel = true
 cases = "ExportCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"], ExportLayout = ["laid_room", "laid_clear"], PartialLoop = [], ParseRun = [], MapRun = [], ExportSlots = ["after_ok", "range_ok", "slots_ok"], ExportNames = ["named_ok", "names_ok", "repeats_ok"], ExportPlan = ["forwards_ok", "plan_ok"], ExportRead = ["strings_ok", "addresses_ok", "table_reads"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"], ExportLayout = ["laid_room", "laid_clear"], PartialLoop = [], ParseRun = [], MapRun = [], ExportSlots = ["after_ok", "range_ok", "slots_ok"], SpelledOrder = [], ExportNames = ["named_ok", "names_ok", "repeats_ok"], ExportPlan = ["forwards_ok", "plan_ok"], ExportRead = ["strings_ok", "addresses_ok", "table_reads", "found_rows"] }
 
 [pe-export.models]
 "alloc.rcs.arc.Arc" = "T"
@@ -101,6 +101,82 @@ where
 "repeated_ordinal" = "fun _ => ok ()"
 "unresolved" = "fun _ => ok ()"
 "far" = "fun _ => ok ()"
+
+[pe-export-merge]
+roots = ["crate::merge_requests", "crate::merge_gnu_requests", "crate::assign_ordinals", "crate::table_entries"]
+include = ["bald_pe_export_request::_", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_", "bstr::bstring::_", "bstr::impls::_"]
+opaque = ["bstr::impls::bstr::_::deref", "crate::repeated", "crate::repeated_ordinal", "crate::repeated_gnu", "crate::other_ordinal", "crate::claimed_ordinal", "crate::no_ordinal"]
+parallel = true
+labels = true
+cases = "ChosenCases"
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"] }
+
+[pe-export-merge.models]
+"bstr.bstr.BStr" = "Slice Std.U8"
+"bstr.bstr.BStr.new" = "fun b => coreconvertAsRefBSliceU8Inst.as_ref b"
+"bstr.bstr.BStr.Insts.CoreOpsDerefDerefSliceU8.deref" = "fun s => ok s"
+"bstr.bstr.BStr.as_bytes" = "fun s => ok s"
+"bstr.ext_slice.ByteSlice.as_bstr.default" = "fun s => ByteSliceInst.as_bytes s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes" = "fun s => ok s"
+"SliceU8.Insts.BstrExt_sliceByteSlice.as_bytes_mut" = "fun s => ok (s, id)"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = """
+fun a b => go a.val b.val
+where
+  go : List T → List T → Result (Option Ordering)
+  | x :: xs, y :: ys => do
+    let found ← cmpPartialOrdInst.partial_cmp x y
+    if found = some .eq then go xs ys else ok found
+  | [], [] => ok (some .eq)
+  | [], _ => ok (some .lt)
+  | _, [] => ok (some .gt)"""
+"Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
+"U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun n => ok (if h : n.val < 2^16 then .Ok (UScalar.ofNatCore n.val h) else .Err ())"
+"core.num.nonzero.NonZero.Insts.CoreCmpPartialEqNonZero.eq" = "fun a b => cmpPartialEqInst.eq (ZeroablePrimitiveInst.fromInner a.inner) (ZeroablePrimitiveInst.fromInner b.inner)"
+"P.Insts.CoreOpsFunctionFnOnceTupleNonZeroT.call_once" = "fun f x => f x"
+"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
+"core.option.Option.Insts.CoreCmpOrd.cmp" = "fun a b => match a, b with | none, none => ok .eq | none, some _ => ok .lt | some _, none => ok .gt | some a, some b => cmpOrdInst.cmp a b"
+"core.slice.Slice.sort_unstable_by" = "fun s f => bald_par.sort.unstable (fun a b => do let (o, _) ← opsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
+"core.slice.Slice.rotate_left" = "fun s n => if n.val ≤ s.val.length then ok (.from (s.val.drop n.val ++ s.val.take n.val) (by have := s.property; simp only [List.length_append, List.length_drop, List.length_take]; omega)) else fail .panic"
+"std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher" = "fun _ _ => ok ⟨[]⟩"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+# A key has one entry, which `insert` replaces.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"std.collections.hash.map.HashMap.get_mut" = """
+fun m q => do
+  let (o, back) ← go q m.entries
+  ok (o, fun x => ⟨back x⟩)
+where
+  go (q : Q) : List (K × V) → Result (Option V × (Option V → List (K × V)))
+  | [] => ok (none, fun _ => [])
+  | (k, v) :: es => do
+    let j ← coreborrowBorrowInst.borrow k
+    let b ← corecmpEqInst1.partialEqInst.eq q j
+    if b then ok (some v, fun x => (k, x.getD v) :: es) else do
+      let (o, back) ← go q es
+      ok (o, fun x => (k, v) :: back x)"""
+# A map gives its entries in an unknown order.
+"std.collections.hash.map.IntoIter" = "List (K × V)"
+"std.collections.hash.map.HashMap.Insts.CoreIterTraitsCollectIntoIteratorPairIntoIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.IntoIter.Insts.CoreIterTraitsIteratorIteratorPair.next" = "fun h => ok (h.head?, h.tail)"
+"std.collections.hash.map.IntoValues" = "List V"
+"std.collections.hash.map.HashMap.into_values" = "fun m => ok ((core.slice.Slice.ties m.entries).val.map (·.2))"
+"std.collections.hash.map.IntoValues.Insts.CoreIterTraitsIteratorIterator.next" = "fun h => ok (h.head?, h.tail)"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"U16.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"anyhow.Error" = "Unit"
+"repeated" = "fun _ _ => ok (.Other \"\")"
+"repeated_ordinal" = "fun _ _ _ => ok ()"
+"repeated_gnu" = "fun _ => ok (.Other \"\")"
+"other_ordinal" = "fun _ _ _ => ok ()"
+"claimed_ordinal" = "fun _ _ _ => ok ()"
+"no_ordinal" = "ok ()"
 
 [pe-delay-import]
 roots = ["crate::write::tables", "crate::write::slots", "crate::write::code", "crate::write::unwind", "crate::write::moved"]

@@ -20092,6 +20092,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-export-merge"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-pe-export",
+ "bald-pe-export-request",
+ "bald-pe-warning",
+ "bald-pe-write-types",
+ "bstr",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-export-request"
 version = "27.0.0"
 dependencies = [
@@ -23382,6 +23395,7 @@ dependencies = [
  "bald-pe-arm64ec-names",
  "bald-pe-auto-export",
  "bald-pe-export",
+ "bald-pe-export-merge",
  "bald-pe-export-request",
  "bald-pe-gnu-directives",
  "bald-pe-names",
