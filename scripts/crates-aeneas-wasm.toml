@@ -138,7 +138,7 @@ modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmR
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]
-roots = ["crate::_::value", "crate::_::image_fields", "crate::_::patch_data", "crate::_::in_place"]
+roots = ["crate::_::value", "crate::_::image_fields", "crate::_::patch_data", "crate::_::in_place", "crate::_::write", "crate::_::size", "crate::_::code"]
 include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_", "bald_wasm_reloc_field::_", "bald_wasm_options::_", "bald_wasm_output_kind::_"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress"]
 labels = true
@@ -228,3 +228,16 @@ include = ["bald_wasm_object::object::_"]
 arbitrary = true
 cases = "WasmWinnerCases"
 modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right"] }
+
+# Where the bodies of functions go. What a body is stays open until WasmCodePlaced: the patcher is any type with these functions.
+[wasm-image-code]
+roots = ["crate::emit"]
+include = ["bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_compress::compress::locations::_", "bald_wasm_compress::compress::_", "bald_ragged_table::_"]
+uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress", "wasm-patch"]
+labels = true
+arbitrary = true
+parallel = true
+models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?", "alloc.vec.Vec.try_reserve" = "fun v _ => ok (.Ok (), v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())" }
+opaque = ["crate::room", "crate::padding", "crate::_::rewrite", "crate::_::names_segments", "bald_wasm_patch::Patcher", "bald_wasm_segments::segments::Output"]
+cases = "WasmBodyCases"
+modules = { Straight = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = ["code_placed"] }

@@ -1957,6 +1957,14 @@ loops, but not `dyn` or parallel iterators.
   kind of a relocation. Move each step into a small function that returns a number or a `bool`. Then no branch keeps a borrow (`bald-wasm-patch`).
 - **`let done = a && b; if done { return .. }`** instead of `if a && b { return .. }` in such a function: the translation then has the rest of it once, not
   once for each condition.
+- **A callback that writes to its argument,** as in `write: impl Fn(Ref, &mut [u8]) -> Result<()>` ("call of a callback which writes to its arguments"), if the function
+  can't be inlined. Take a trait with that method instead. It is as fast, and the proof can leave the method open (`Bodies` in `bald-wasm-image-code`).
+- **`remaining = rest` in a loop that returns early with `?` and cuts `&mut` parts** ("Internal error"). First find the sizes in a loop without borrows. Then cut the
+  parts with `sizes.iter().map(|&size| { let (part, tail) = std::mem::take(&mut rest).split_at_mut(size); rest = tail; part }).collect()`.
+- **Workers that consume a list of `&mut` parts:** make each a structure with the borrow, not a tuple, and use `par.into_iter(parts).map(..).collect()`.
+  `zip` of such a list with others has no model.
+- **A closure for `install_in` that writes through a captured `&mut`** loses the change in the model, which then doesn't compile. Move the vector in and return it.
+- **`context` on an option of a `&mut` borrow** has no model that gives it back. Write `let Some(x) = .. else { bail!(..) }`.
 - **Private types named `Slice`, `Vec` or `Result`** clash with the library's in the generated Lean. Rename them.
 - **`extend` of a vector of mutable borrows,** as in `v.extend(a.chunks_mut(2))`: write `for r in a.chunks_mut(2) { v.push(r) }`.
 
@@ -2335,6 +2343,13 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean): the number that Bald
   looks up for each field of code and data, and the bytes of a whole body or segment,
   as [the claim about links](wasm-link-claim.md#balds-functions) wants them.
+- [WasmBodyFill](../verification/aeneas/WasmBodyFill.lean),
+  [WasmBodyShare](../verification/aeneas/WasmBodyShare.lean),
+  [WasmBodyCode](../verification/aeneas/WasmBodyCode.lean) and
+  [WasmBodySection](../verification/aeneas/WasmBodySection.lean): the code section, with its
+  bodies where layout planned them, whether one thread or several write them.
+  [WasmCodePlaced](../verification/aeneas/WasmCodePlaced.lean) concludes that each kept
+  function has the body that the claim wants.
 - [WasmLocations](../verification/aeneas/WasmLocations.lean): where each function's body went. The
   compact table, in which zero means that there is none, and the general one act as the same
   map from object and index to a start and its removed bytes. This holds for `insert`, `get`,

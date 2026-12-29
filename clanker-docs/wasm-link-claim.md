@@ -192,6 +192,16 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
   `patch_data` make the contents that the claim wants, if the tables fit.
 - `Records.Fits.contents` proves the rest: if the tables fit, a body or segment with these numbers written over its fields has the contents that `Code` and `Data` want.
 
+**Where bodies go.** `code_placed` in [WasmCodePlaced](../verification/aeneas/WasmCodePlaced.lean) proves stage `Code` for each function, given its number:
+
+- `emit_ok` in [WasmBodySection](../verification/aeneas/WasmBodySection.lean): `bald_wasm_image_code::emit` appends one code section with the shortest size.
+  It has the linker's own bodies and those of the inputs, each where layout planned it. Several threads write what one would (`share_ok`).
+- `contents_read`: this section reads as all bodies in order. So function `j` of the inputs has the number after the imports, the linker's first
+  bodies and the functions before it, and after the traps if it comes behind them (`Known`). On 2026-12-29 that held for 614 links with functions of the same test scripts.
+- `Linked` says that the patcher that `emit` calls is the one of the other proof. Each translation has its own copy of the types.
+
+Three kinds of body are left out: those that name data or element segments, whose length may change, those with room for later edits, and `--compress-relocations`.
+
 Tried with the Aeneas pin 189389ad97 on 2026-12-29:
 
 - **Translate as they are:** `bald_wasm_resolution::link::resolve` and `same_function_type`.

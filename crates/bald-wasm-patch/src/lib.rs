@@ -148,6 +148,17 @@ impl PatchSource<'_, '_, '_> {
         self.in_place(code_offsets, &mut bytes)?;
         Ok(bytes)
     }
+    /// The size of the contents.
+    #[inline]
+    pub fn size(&self) -> usize {
+        self.chunk.bytes.len()
+    }
+    /// Write the patched contents over `bytes`, which has their size.
+    #[inline]
+    pub fn write(&self, code_offsets: &Locations, bytes: &mut [u8]) -> Result<()> {
+        bytes.copy_from_slice(self.chunk.bytes);
+        self.in_place(code_offsets, bytes)
+    }
     #[inline]
     pub fn in_place(&self, code_offsets: &Locations, bytes: &mut [u8]) -> Result<()> {
         self.patcher.image_fields(self.owner, self.chunk, None, code_offsets, bytes, None)

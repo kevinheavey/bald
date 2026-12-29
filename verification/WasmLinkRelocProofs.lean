@@ -213,7 +213,7 @@ theorem fill_sound {q : Request} {bytes : List UInt8} (h : q.fill = .ok bytes) :
     exact ⟨r,v,settle_sound hs,encode_length _ _,read_encode _ _⟩
 
 /-- The same for bytes that another linker wrote. -/
-theorem check_sound {q : Request} {bytes : List UInt8} (h : q.check bytes = true) :
+theorem Request.check_sound {q : Request} {bytes : List UInt8} (h : q.check bytes = true) :
     ∃ r v, q.Holds r v ∧ r.field.read bytes = some (r.field.number v) := by
   unfold Request.check at h
   cases hs : q.settle with

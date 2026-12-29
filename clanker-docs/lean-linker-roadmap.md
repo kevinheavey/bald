@@ -3492,7 +3492,7 @@ COMDAT groups go to the first file with them (`groups_right`).
 | B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Function bodies are done. `Agrees` for kept functions, then the rest of `Tidy` with stage F | Small |
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
-| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Filling in fields is proved. Next, where `image_code::emit` and `emit_data` put bodies and segments | Large |
+| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | `Code` is proved, given the numbers. Next, where `Pending` and `emit_data` put segments | Medium |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. Exports have a reason each, and the writers are proved | Medium |
 | G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
@@ -3557,16 +3557,21 @@ The typing of code that comes from files is settled for every linker.
 
 Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): each kept function body and segment is in the module, with its fields filled in.
 
-**Proved:** `Patcher::value` computes the number that the claim asks for in each field, and `in_place` and `patch_data` fill in a whole body or segment with
-them ([how](wasm-link-claim.md#balds-functions)). They assume `Records.Fits`: what each table of the patcher means. Eight mutants of the Rust are rejected.
+**Proved:**
 
-**Next:**
+- `Patcher::value` computes the number that the claim asks for in each field, and `in_place` and `patch_data` fill in a whole body or segment with
+  them ([how](wasm-link-claim.md#balds-functions)). They assume `Records.Fits`: what each table of the patcher means.
+- `bald_wasm_image_code::emit` appends one code section with these bodies, and each kept function has the claim's body under its number (`code_placed`).
+  That is stage `Code`, given the numbers.
 
-1. Where bodies and segments go: `bald_wasm_image_code::emit` appends one code section with the filled bodies, and `segments::Pending` and `emit_data` one data
-   section whose bytes are those of the segments at their addresses. Stream 136 proves the frames of sections around that.
-2. `Code` and `Data` from both parts. Links of strings are pooled, so a string's bytes come from its pool.
+**Next:** stage `Data`.
 
-Left out so far: bodies whose segment indices change (`rewrite_code`), `--compress-relocations`, and padding for incremental links.
+1. `segments::Pending` joins segments that follow each other. Show that the bytes of each input are at its address, and zeros between them.
+2. `emit_data` writes them as one data section, and movable modules get one segment for all of them. The loops are in `bald-wasm-image`, whose main function is too
+   long to translate, so give them a function of their own.
+3. With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
+
+Left out so far: bodies whose segment indices change (`rewrite_code`), `--compress-relocations`, padding for incremental links, and pools of strings.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

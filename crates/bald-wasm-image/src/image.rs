@@ -640,7 +640,7 @@ pub fn image(
     }
     bald_wasm_image_code::emit(
         par,
-        bald_wasm_image_code::Input {
+        &bald_wasm_image_code::Input {
             code_prefix: &code_prefix,
             code_middle: &code_middle,
             signature_prefix,
@@ -650,16 +650,17 @@ pub fn image(
             code_offsets: &code_offsets,
             passive_ids: &passive_ids,
             element_ids: &element_ids,
-            archive_pool: &archive_pool,
+            pool: archive_pool.as_deref(),
             passive_data: &passive_data,
             patcher: &patcher,
-            output: &mut output,
-            p: &mut p,
-            code_tail: Ok(code_tail),
+            code_tail: &code_tail,
+            compressed: opts.sections.compressed(),
             compressed_bodies: &compressed_bodies,
             output_data_count,
             output_segments: &output_segments,
         },
+        &mut output,
+        &mut p,
     )?;
     let mut staged = None;
     if !opts.pic() || opts.shared_memory() {

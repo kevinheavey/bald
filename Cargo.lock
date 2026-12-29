@@ -28547,7 +28547,6 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-incr-fingerprint",
- "bald-wasm-inputs",
  "bald-wasm-patch",
  "bald-wasm-segments",
  "hashbrown 0.15.5",
