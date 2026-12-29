@@ -1,6 +1,5 @@
 //! Apply replayed input order to live objects and selected native definitions.
 use bald_wasm_object::object::Object;
-use bald_wasm_resolution::winner::{Rules, record_definition};
 
 pub fn extract_as_wasm_ld(active: &mut [bool], members: &[Option<usize>], unreached: &[usize]) {
     for &object in members.iter().flatten() {
@@ -11,38 +10,6 @@ pub fn extract_as_wasm_ld(active: &mut [bool], members: &[Option<usize>], unreac
             active[object] = false;
         }
     }
-}
-
-/// Move the recorded definitions to the new object indices. When a name was
-/// defined twice, record them again in the new order instead, where equally
-/// strong ones keep the first; the recorded IDs make that a cheap replay.
-pub fn replay_definitions<'a>(
-    slots: &mut Vec<Option<(&'a str, (usize, usize))>>,
-    order: &[usize],
-    rebind: bool,
-    symbols: &bald_wasm_load_symbols::Symbols,
-    objects: &[Object<'a>],
-    active: &[bool],
-    rules: Rules<'_>,
-) -> Option<()> {
-    if !rebind {
-        symbols.move_definitions(slots, order);
-        return Some(());
-    }
-    // A discarded-only name may never have had a slot. Clear the
-    // existing slots and let record_definition grow them for new winners.
-    slots.clear();
-    for (index, &old) in order.iter().enumerate() {
-        if !active[index] {
-            continue;
-        }
-        for symbol in symbols.get(old).iter() {
-            if symbol.definition {
-                record_definition(slots, symbol.id as usize, objects, rules, (index, symbol.index as usize))?;
-            }
-        }
-    }
-    Some(())
 }
 
 /// COMDAT ownership and LLVM module submission use parse starts, including

@@ -171,7 +171,7 @@ WinnerKept	wasm-resolution	src/winner.rs	rank(symbol) >= rank(other)	rank(symbol
 WinnerDropped	wasm-resolution	src/winner.rs	&& !objects[r.0].discarded(symbol)	&& objects[r.0].discarded(symbol)	some true	some false	WasmWinner	keep_exact
 GroupsKept	wasm-resolution	src/comdat.rs	(true, !kept);	(true, kept);	some [false, false, false]	some [true, false, false]	WasmGroups	groups_right
 GroupsTag	wasm-resolution	src/comdat.rs	[index - tags] = !kept	[index - tags] = kept	some [false, false, false]	some [false, false, true]	WasmGroups	groups_right
-GroupsRefused	wasm-resolution	src/comdat.rs	!object.rejected_comdats	object.rejected_comdats	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
+GroupsRefused	wasm-resolution	src/comdat.rs	!rejected.contains(	rejected.contains(	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
 GroupsReset	wasm-resolution	src/comdat.rs	 chunk.discarded = false;	 chunk.discarded = true;	some [false, false, false]	some [false, true, false]	WasmGroups	groups_right
 GroupsActive	wasm-resolution	src/comdat.rs	if active &&	if !active &&	some [true, true, true]	some [false, false, false]	WasmGroups	groups_right
 LoadGlobal	wasm-runtime	src/runtime.rs	uint(body, *index);	uint(body, *index ^ 1);	some [36, 3]	some [36, 2]	WasmRuntimeLoad	apply_relocations_reads
@@ -236,3 +236,11 @@ EdgeHeap	wasm-memory-layout	src/lib.rs	let end = self.top.max(reserved);	let end
 EdgeRoom	wasm-memory-layout	src/lib.rs	if first || pic { 0 }	if first || !pic { 0 }	some (1056, 1104, 1120)	some (0, 48, 1120)	WasmEdges	stack_ok
 EdgeName	wasm-memory-types	src/lib.rs	LinkerSymbol::StackLow => Some(self.stack_bottom)	LinkerSymbol::StackLow => Some(self.stack_top)	some [some 3008, some 0, some 2000, some 1024, some 2000, some 3000, some 1024, some 65536, none]	some [some 3008, some 0, some 2000, some 1024, some 3000, some 3000, some 1024, some 65536, none]	WasmNamedEdges	edges_ok
 EdgeWrap	wasm-memory-types	src/lib.rs	Some(self.data_end & self.address_limit)	Some(self.data_end & (self.address_limit >> 6))	some [some 3008, some 0, some 2000, some 1024, some 2000, some 3000, some 1024, some 65536, none]	some [some 3008, some 0, some 976, some 1024, some 2000, some 3000, some 1024, some 65536, none]	WasmNamedEdges	edges_ok
+GroupsTaken	wasm-resolution	src/comdat.rs	selected.insert(group.name);	selected.insert(group.name) && false;	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
+GroupsAgain	wasm-resolution	src/comdat.rs	    if changed {	    if !changed {	some [false, false, false]	some [true, true, true]	WasmGroups	regroups_right
+ReorderCycle	wasm-resolution	src/reorder.rs	            index = source;	            index = start;	some [30, 10, 20]	some [30, 20, 10]	WasmPermute	permute_exact
+ReorderPlace	wasm-resolution	src/reorder.rs	position[object] = index;	position[index] = object;	some [1, 2, 0]	some [2, 0, 1]	WasmPermute	positions_exact
+ReorderMoves	wasm-resolution	src/reorder.rs	&& definition == (old	&& definition != (old	some [0]	some [1]	WasmReorder	follows
+ReorderAgain	wasm-resolution	src/reorder.rs	if active[index] {	if !active[index] {	some 1	some 0	WasmReorder	follows
+FirstsScan	wasm-resolution	src/reorder.rs	|symbol| symbol.definition && symbol.id	|symbol| !symbol.definition && symbol.id	some [7]	some [5]	WasmFirsts	firsts_right
+FirstsRepeat	wasm-resolution	src/reorder.rs	!= Some(file)	== Some(file)	some [7]	some []	WasmFirsts	firsts_right

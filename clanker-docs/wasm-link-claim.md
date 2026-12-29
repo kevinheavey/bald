@@ -290,6 +290,7 @@ The walk doesn't check that a reference has a meaning. Bald reports undefined na
 `load_order::order` finds the order in which wasm-ld begins and ends reading files, and which archive members it loads. For links without LTO, `order_right`
 in [WasmReplayMeaning](../verification/aeneas/WasmReplayMeaning.lean) proves that this is the Lean linker's order: if `order` returns and asks for no
 more members, its lists begin with the files that `Loading.walk` reads for the same inputs, in the same order. Objects that neither reads come last.
+Each object is in each list once (`order_layout`).
 The proof has two layers:
 
 - [WasmReplay](../verification/aeneas/WasmReplay.lean) says what the Rust does as a short procedure on plain lists (`order_exact`): `View.next` for a symbol,
@@ -327,8 +328,22 @@ Definitions that a COMDAT group takes away count for neither. In Bald, `select_c
 `Link.keeps` says. It is about functions, data, globals and tags, not custom sections, and about files that have each group once and each member in one group (`Tidy`). LLVM
 refuses files with a member in two groups. Bald reads them.
 
-**Next:** what joins these. `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more. It puts the objects in the new
-order, and `Symbols::first_definitions` and `move_definitions` change file numbers and rows to match. `reselect_comdats` corrects the groups to the order in which files begin.
+After `order`, Bald brings its records into the order of wasm-ld. These functions are in [comdat.rs](../crates/bald-wasm-resolution/src/comdat.rs) and
+[reorder.rs](../crates/bald-wasm-resolution/src/reorder.rs):
+
+- `reselect_comdats` gives the groups out again in the order in which wasm-ld begins to read the files. `regroups_right` proves of it what `groups_right` says of the first
+  time. Bald marks the members only of objects whose groups changed.
+- `permute` puts the objects in the new order in place, and `positions` says where each one is (`permute_exact` and `positions_exact` in
+  [WasmPermute](../verification/aeneas/WasmPermute.lean)).
+- `replay_definitions` updates the table. Usually it only moves the definitions with their objects. `follows` in [WasmReorder](../verification/aeneas/WasmReorder.lean) proves that
+  this gives the table that `record_definition` would have made in the new order, if no name has two definitions that count. Otherwise Bald does record them again.
+- `first_definitions` finds the symbols of the definitions that the replay noted: all of them and no others (`firsts_right` in
+  [WasmFirsts](../verification/aeneas/WasmFirsts.lean)).
+
+So `follows` gives `winner_right` its table, and `firsts_right` its notes.
+
+**Next:** the caller. `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more. To prove: what it passes to `order` and to these
+functions describes the files.
 
 Incremental links are not part of the claim. They need an argument of their own, as [for ELF](lean-linker-roadmap.md#stream-11-incremental-equivalence).
 

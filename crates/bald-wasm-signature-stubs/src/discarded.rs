@@ -10,7 +10,7 @@ pub(crate) fn normalize<'a>(
     mut function: impl FnMut(&'a str, usize),
 ) {
     let mut missing = Vec::new();
-    let lost_group = object.comdats.iter().any(|g| object.comdat_discarded(g) == Some(true));
+    let lost_group = object.comdats.iter().any(|group| group.discarded);
     for (si, s) in object.symbols.iter().enumerate() {
         // A losing group can have names absent from its winner. Only
         // those non-locals need new declarations, with the same binding.
@@ -113,7 +113,7 @@ mod tests {
         object.code.push(chunk);
         object.functions.push(0);
         object.data.push(Chunk::new(&[], 0));
-        object.comdats.push(Comdat { name: "group", entries: vec![(ComdatKind::Function, 0)] });
+        object.comdats.push(Comdat { name: "group", entries: vec![(ComdatKind::Function, 0)], discarded: true });
         for (name, flags) in [("lost", 0), ("local", 2), ("resolved", 0)] {
             object.symbols.push(Symbol { name, flags, kind: 0, index: 0, size: 0, offset: 0, alignment: 0 });
         }

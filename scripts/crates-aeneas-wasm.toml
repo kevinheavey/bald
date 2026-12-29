@@ -142,7 +142,7 @@ include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmReplayCases"
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
-modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"], WasmWins = ["wins", "definitions_right"] }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right", "order_layout"], WasmWins = ["wins", "definitions_right"] }
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]
@@ -400,11 +400,14 @@ fun lengths value => do
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
 
 [wasm-resolution]
-roots = ["crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions", "crate::comdat::select_comdats"]
-include = ["bald_wasm_object::object::_"]
+roots = ["crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions", "crate::comdat::select_comdats", "crate::comdat::reselect_comdats", "crate::reorder::replay_definitions", "crate::reorder::first_definitions", "crate::reorder::positions", "crate::reorder::permute"]
+include = ["bald_wasm_object::object::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmWinnerCases"
-modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right"] }
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right", "regroups_right"], WasmPermute = ["permute_exact", "positions_exact"], WasmReorder = ["follows"], WasmFirsts = ["firsts_right"] }
+[wasm-resolution.models]
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.HashMap.Insts.CoreDefaultDefault.default" = "ok []"
 
 # Where the bodies of functions go. What a body is stays open until WasmCodePlaced: the patcher is any type with these functions.
 [wasm-image-code]
