@@ -1,0 +1,225 @@
+[
+  {
+    "cpv": "app-misc/tpipe-1.6-r2",
+    "file": "distfiles/ae/tpipe-1.6.tar.gz",
+    "size": 12425,
+    "sha256": "d7eac07b862399d6d92a854c49635f9b2b24bda436c5c426f2eca59857168795",
+    "license": "GPL-2",
+    "root": "tpipe-1.6",
+    "ranges": {
+      "all": "COPYING",
+      "10-19": "README.txt",
+      "1-20": "tap.c",
+      "1-19": "tpipe.c"
+    },
+    "additional": [],
+    "review": "Garcia's rewrite credits Rosen. Both C grants say GPL v2 or later but refer to the Library GPL in warranty and copy instructions. Resolve wording and which of tap and tpipe was linked.",
+    "members_sha256": "9c818ba91930801aa39337d00a0e6ae4d17a6bdb1b64008e5e4d5ddacdbb26a9"
+  },
+  {
+    "cpv": "games-puzzle/mures-0.5-r2",
+    "file": "distfiles/c7/mures-0.5.tar.gz",
+    "size": 638528,
+    "sha256": "84da71b52b6fc16587fae776f0ede1cf20ab08ea2f3ce1aaa220ed187cd757e2",
+    "license": "GPL-2+",
+    "root": "mures-0.5",
+    "ranges": {
+      "all": "COPYING AUTHORS",
+      "214-247": "src/lua/lua.h",
+      "1-21": "src/SDL_rotozoom.c",
+      "1-18": "src/ai.c src/anim.c src/anim.h src/audio.c src/audio.h src/client.h src/defines.h src/game.c src/game.h src/game_input.c src/game_input.h src/game_output.c src/game_output.h src/gi_sdl.c src/gi_sdl.h src/go_gl.c src/go_gl.h src/go_sdl.c src/go_sdl.h src/gui.c src/gui.h src/input_queue.c src/input_queue.h src/lib.c src/lib.h src/main.c src/main.h src/map.c src/map.h src/menu.c src/menu.h src/net_common.c src/net_common.h src/output.c src/output.h src/pregame.c src/pregame.h src/protocol.h src/root.h src/server.c src/server.h src/sim.c src/sim.h src/types.h",
+      "1-16": "src/ai.h src/client.c",
+      "1-5": "src/lua/lapi.c src/lua/lapi.h src/lua/lauxlib.h src/lua/lcode.c src/lua/lcode.h src/lua/ldebug.c src/lua/ldebug.h src/lua/ldo.c src/lua/ldo.h src/lua/lfunc.c src/lua/lfunc.h src/lua/lgc.c src/lua/lgc.h src/lua/llex.c src/lua/llex.h src/lua/llimits.h src/lua/lmem.c src/lua/lmem.h src/lua/lobject.c src/lua/lobject.h src/lua/lopcodes.h src/lua/lparser.c src/lua/lparser.h src/lua/lstate.c src/lua/lstate.h src/lua/lstring.c src/lua/lstring.h src/lua/ltable.c src/lua/ltable.h src/lua/ltests.c src/lua/ltm.c src/lua/ltm.h src/lua/luadebug.h src/lua/lualib.h src/lua/lundump.c src/lua/lundump.h src/lua/lvm.c src/lua/lvm.h src/lua/lzio.c src/lua/lzio.h",
+      "1-8": "src/lua/lua.h"
+    },
+    "additional": [
+      "LGPL-2"
+    ],
+    "review": "Check SDL_rotozoom.c (Lesser GPL v2 or later), its unmarked header and audio_sdl.c. Bundled Lua refers to lua.h, which requires notice retention and marking altered sources. Check linked modules and separate game assets.",
+    "members_sha256": "fa0c2236497fd15b171bbaa68375f7b63d05675ae87849993126ffa32685b827"
+  },
+  {
+    "cpv": "media-sound/cvoicecontrol-0.9_alpha-r2",
+    "file": "distfiles/d3/cvoicecontrol-0.9alpha.tar.bz2",
+    "size": 78081,
+    "sha256": "dbcb03ae8370c400b7d398c7715e100b5b719f109e1955a40042cd268df981ad",
+    "license": "GPL-2+",
+    "root": "cvoicecontrol-0.9alpha",
+    "ranges": {
+      "all": "COPYING AUTHORS",
+      "1-16": "cvoicecontrol/audio.c cvoicecontrol/audio.h cvoicecontrol/configuration.c cvoicecontrol/configuration.h cvoicecontrol/cvoicecontrol.c cvoicecontrol/cvoicecontrol.h cvoicecontrol/mixer.c cvoicecontrol/mixer.h cvoicecontrol/model.c cvoicecontrol/model.h cvoicecontrol/model_editor.c cvoicecontrol/model_editor.h cvoicecontrol/queue.h cvoicecontrol/realfftf.c cvoicecontrol/realfftf.h",
+      "1-17": "cvoicecontrol/bb_queue.c cvoicecontrol/bb_queue.h cvoicecontrol/keypressed.c cvoicecontrol/keypressed.h cvoicecontrol/microphone_config.c cvoicecontrol/microphone_config.h cvoicecontrol/ncurses_tools.h cvoicecontrol/preprocess.c cvoicecontrol/preprocess.h cvoicecontrol/score.c cvoicecontrol/score.h",
+      "1-26": "cvoicecontrol/ncurses_tools.c cvoicecontrol/semaphore.c cvoicecontrol/semaphore.h",
+      "1373-1373": "cvoicecontrol/microphone_config.c",
+      "806-806": "cvoicecontrol/model_editor.c"
+    },
+    "additional": [],
+    "review": "Preserve both UMASS semaphore headers intact and check publication references. ncurses_tools.c credits hexedit under GPL. AUTHORS and realfftf.[ch] identify VanBaren without a clear FFT grant. Resolve before use.",
+    "members_sha256": "22233b051c2275f8198848fe477d4e097c14ef1b41e2fc168e095bafbe912089"
+  },
+  {
+    "cpv": "net-ftp/pure-ftpd-1.0.54",
+    "file": "distfiles/a8/pure-ftpd-1.0.54.tar.bz2",
+    "size": 532622,
+    "sha256": "c2bef41f9635c3a87efd65f089c16ca5df9fd02db199d9fdcf12b206b93d41a6",
+    "license": "BSD GPL-2",
+    "root": "pure-ftpd-1.0.54",
+    "ranges": {
+      "all": "COPYING AUTHORS THANKS",
+      "163-163": "src/ipstack.c",
+      "1-2": "src/fakesnprintf.c puredb/src/example_read.c puredb/src/example_write.c puredb/src/puredb_p.h puredb/src/puredb_read.c puredb/src/puredb_read.h puredb/src/puredb_write.c puredb/src/puredb_write.h puredb/src/regression.c",
+      "657-659": "src/ftpd.c",
+      "5250-5250": "src/ftpd.c",
+      "3-3": "src/log_pgsql.c",
+      "731-733": "ChangeLog",
+      "1-43": "src/bsd-getopt_long.c",
+      "1-54": "src/bsd-getopt_long.h",
+      "1-32": "src/bsd-glob.c src/bsd-glob.h",
+      "1-46": "src/bsd-realpath.c",
+      "1-3": "src/log_ldap_p.h",
+      "1-14": "src/log_pam.c"
+    },
+    "additional": [],
+    "review": "Reconcile BSD GPL-2 with the permissive COPYING, historical AUTHORS grant and ChangeLog. Check BSD fallback selection, especially NetBSD advertising in bsd-getopt_long.h, inherited Red Hat IMAP code in log_pam.c, Stevens examples in ftpd.c, PureDB and translations.",
+    "members_sha256": "4bbd45bf816458e65b4a4d004ce96de240e8d0dc07b7c841355955e5d83e7045"
+  },
+  {
+    "cpv": "net-libs/libnetfilter_queue-1.0.5-r1",
+    "file": "distfiles/bf/libnetfilter_queue-1.0.5.tar.bz2",
+    "size": 313856,
+    "sha256": "f9ff3c11305d6e03d81405957bdc11aea18e0d315c3e3f48da53a24ba251b9f5",
+    "license": "GPL-2",
+    "root": "libnetfilter_queue-1.0.5",
+    "ranges": {
+      "all": "COPYING",
+      "1-11": "include/libnetfilter_queue/libnetfilter_queue.h",
+      "1-10": "src/extra/checksum.c src/extra/ipv4.c src/extra/ipv6.c src/extra/pktbuff.c src/extra/tcp.c src/extra/udp.c",
+      "1-21": "src/libnetfilter_queue.c",
+      "1-8": "src/nlmsg.c"
+    },
+    "additional": [],
+    "review": "Library sources say GPL v2 or later. The public header incorporates GPL without a version. Verify bundled Linux headers and unmarked examples/nf-queue.c and utils/nfqnl_test.c separately.",
+    "members_sha256": "0be8d17e28d81cbcb78035752bc09b9557e943044ab030094b9746ef951b87d6"
+  },
+  {
+    "cpv": "net-mail/fetchmail-6.6.8",
+    "file": "distfiles/53/fetchmail-6.6.8.tar.xz",
+    "size": 1130232,
+    "sha256": "fff279d7ffbf4d9449110f715c0deb5ff5a2b13b317914b6f2c810ea12a0b7e1",
+    "license": "GPL-2 public-domain",
+    "root": "fetchmail-6.6.8",
+    "ranges": {
+      "all": "COPYING gpl-3.0.txt m4-local/ac-archive-license.txt",
+      "135-149": "fetchmail.c",
+      "449-451": "socket.c",
+      "1321-1321": "socket.c",
+      "27-29": "mxget.c",
+      "1-10": "README.NTLM sdump.c",
+      "23-30": "README.packaging",
+      "382-391": "imap.c",
+      "79-88": "pop3.c",
+      "14-23": "ntlmsubr.c",
+      "12-19": "smbutil.c",
+      "4-6": "fetchmail.h",
+      "1399-1403": "rcfile_l.c",
+      "7-11": "rcfile_l.l",
+      "4-8": "rcfile_y.y",
+      "1-9": "base64.c socket.c uid_db.c uid_db.h",
+      "1-83": "beos/beos_nameser.h",
+      "1-36": "beos/beos_nameser_compat.h rcfile_y.h",
+      "1-6": "checkalias.c driver.c env.c imap.c options.c pop2.c pop3.c transact.c xmalloc.c",
+      "1-5": "conf.c cram.c daemon.c etrn.c fetchmail.c gssapi.c idlist.c kerberos.c kerberos.h lock.c odmr.c opie.c rfc822valid.c smtp.h socket.h uid.c",
+      "1-7": "contrib/gai.c mxget.c servport.c tunable.h",
+      "1-13": "getpass.c interface.c report.c",
+      "1-16": "gettext.h md5c.c",
+      "1-18": "idle.c lib/stpcpy.c lib/strlcat.c lib/strlcpy.c",
+      "1-24": "lib/getopt.c",
+      "1-17": "lib/getopt.h lib/getopt1.c rfc2047e.c",
+      "1-11": "md5ify.c netrc.c",
+      "1-3": "mx.h netrc.h util.c",
+      "1-32": "rcfile_y.c",
+      "1-21": "rfc822.c smbencrypt.c",
+      "1-14": "rpa.c unmime.c",
+      "1-12": "sink.c",
+      "1-20": "smbbyteorder.h smbmd4.c",
+      "1-23": "smbdes.c",
+      "1-15": "smtp.c",
+      "1-4": "starttls.c util.h",
+      "1-25": "ucs/norm_charmap.c",
+      "34-35": "rcfile_y.c",
+      "119-120": "smtp.c",
+      "76-77": "kerberos.c",
+      "151-151": "env.c",
+      "377-380": "fetchmail.c"
+    },
+    "additional": [
+      "MIT",
+      "GPL-3",
+      "LGPL-2.1"
+    ],
+    "review": "Check actual TLS linkage and modifications. COPYING limits the OpenSSL/SSLeay exception to old terms and excludes Apache-licensed OpenSSL 3. Verify wolfSSL separately. Resolve uid_db.[ch] references to 6.3.17 OpenSSL terms, rfc822valid.c GPL v2 and sdump.c LGPL 2.1+. Check sendmail and Postfix provenance, Tridgell's SMB exemption scope, GPLv3+ gettext.h, Bison skeleton exception, MIT idle.c, strl*, UCS and BeOS headers. COPYING names md5.h and acconfig.h, verify fm_md5.h separately from public-domain md5c.c.",
+    "members_sha256": "51cb877d7f01ac896c0566880f1427da70a5dbd88f527ff99a9a64d715ae2acb"
+  },
+  {
+    "cpv": "net-misc/batctl-2022.2",
+    "file": "distfiles/2d/batctl-2022.2.tar.gz",
+    "size": 116876,
+    "sha256": "5c6fd7a1f3764bdef629558088a8b4ed7ca19c62f9a66c5c341e56da26e165bb",
+    "license": "GPL-2 MIT ISC",
+    "root": "batctl-2022.2",
+    "ranges": {
+      "all": "LICENSES/preferred/GPL-2.0 LICENSES/preferred/MIT LICENSES/deprecated/ISC",
+      "1-7": "aggregation.c allocate.h ap_isolation.c backbonetable.c bat-hosts.c bat-hosts.h bisect_iv.c bisect_iv.h bla_backbone_json.c bla_claim_json.c bonding.c bridge_loop_avoidance.c claimtable.c dat_cache.c dat_cache_json.c debug.c debug.h distributed_arp_table.c elp_interval.c event.c fragmentation.c functions.c functions.h gateways.c gateways_json.c genl.h genl_json.c genl_json.h gw_mode.c hardif_json.c hardifs_json.c hash.c hash.h hop_penalty.c icmp_helper.c icmp_helper.h interface.c isolation_mark.c list.h loglevel.c main.c main.h mcast_flags.c mcast_flags_json.c mesh_json.c multicast_fanout.c multicast_forceflood.c multicast_mode.c neighbors.c neighbors_json.c netlink.c netlink.h network_coding.c orig_interval.c originators_json.c ping.c routing_algo.c statistics.c sys.c sys.h tcpdump.c tcpdump.h throughput_override.c throughputmeter.c traceroute.c translate.c transtable_global_json.c transtable_local_json.c vlan_json.c",
+      "1-5": "batadv_packet.h batman_adv.h",
+      "1-11": "genl.c",
+      "1-8": "originators.c transglobal.c translocal.c"
+    },
+    "additional": [
+      "Linux-syscall-note"
+    ],
+    "review": "Check batadv_packet.h WITH Linux-syscall-note against the supplemental kernel text. Distinguish MIT batman_adv.h and list.h from ISC genl.c borrowed from iw. Verify selected objects.",
+    "members_sha256": "d61cb972735fc7b8d445ff2b518bf4178e6027d8dd5b5f2f2fe7a7b023502315"
+  },
+  {
+    "cpv": "net-misc/linux-eoip-0.5",
+    "file": "distfiles/d7/linux-eoip-0.5.tgz",
+    "size": 657013,
+    "sha256": "97fa59518353fa91b032b651ace60e94c31f18613ea695dea3154d932bf1a8ff",
+    "license": "GPL-2",
+    "root": "linux-eoip-0.5",
+    "ranges": {
+      "all": "COPYING AUTHORS",
+      "6-7": "Makefile.am",
+      "1-17": "eoip.c",
+      "1-23": "minGlue.h",
+      "1-21": "minIni.c",
+      "1-18": "minIni.h vip.c",
+      "57-57": "minIni.h"
+    },
+    "additional": [
+      "Apache-2.0",
+      "GPL-3"
+    ],
+    "review": "Resolve GPL-2 metadata and COPYING versus GPL v3 or later in eoip.c and vip.c. Makefile.am includes Apache-2.0 minIni.c in both. Check minIni.h and minGlue.h too.",
+    "members_sha256": "e46752894a77e5ca2df7f38fb1d37d99bf2d589131272834e6f9960af83c65d7"
+  },
+  {
+    "cpv": "net-misc/sntpd-3.1-r1",
+    "file": "distfiles/21/sntpd-3.1.tar.gz",
+    "size": 157608,
+    "sha256": "f8020edddd91d9b99a454c56a0c1dfce3c2c214d911c97083f55dbe3c729e482",
+    "license": "GPL-2",
+    "root": "sntpd-3.1",
+    "ranges": {
+      "all": "COPYING",
+      "251-259": "README.md",
+      "1-36": "src/adjtimex.c",
+      "1-23": "src/phaselock.c",
+      "1-26": "src/sntpd.c",
+      "1-17": "src/sntpd.h"
+    },
+    "additional": [],
+    "review": "Check GPL v2 ntpclient provenance, adjtimex.c independent implementation history and fork contributions. logit.c and server.c lack separate notices. Verify actual linked sources.",
+    "members_sha256": "4617e79935e3bc32e87483576ce43343de8a8c57b65abdb853a995bda0312d2e"
+  }
+]
