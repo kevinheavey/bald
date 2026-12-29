@@ -440,8 +440,10 @@ structure Tidy (o : Object) : Prop where
   once : o.comdats.val.Pairwise fun c d => ∀ p ∈ members o c, p ∉ members o d
   after : ∀ c ∈ o.comdats.val, ∀ e ∈ c.entries.val, After o.imports.val.length o.globals.val.length o.tag_imports.val.length e
 
-/-- The members of each group say what was decided about it. -/
-def Marked (o : Object) : Prop := ∀ c ∈ o.comdats.val, ∀ p ∈ members o c, p.1 ≠ .Custom → lostOf o p = some c.discarded
+/-- The members of each group say what was decided about it, and nothing else is lost. -/
+structure Marked (o : Object) : Prop where
+  lost : ∀ c ∈ o.comdats.val, ∀ p ∈ members o c, p.1 ≠ .Custom → lostOf o p = some c.discarded
+  rest : o.comdats.val ≠ [] → ∀ p : Place, p.1 ≠ .Custom → (∀ c ∈ o.comdats.val, p ∉ members o c) → lostOf o p ≠ some true
 
 theorem marked {n1 n2 n3 : Nat} {cs : List Comdat} : ∀ {f g : Place → Option Bool}, Each (Marks n1 n2 n3) f cs g →
     (cs.Pairwise fun c d => ∀ p ∈ c.entries.val.map (place n1 n2 n3), p ∉ d.entries.val.map (place n1 n2 n3)) →
@@ -489,6 +491,7 @@ structure Takes (s : Str → Prop) (o o' : Object) (t : Str → Prop) : Prop whe
   same_ : Same o o'
   groups : o'.comdats.val = o.comdats.val.map fun c => {c with discarded := decide (s c.«name»)}
   marked : Marked o'
+  there : ∀ p : Place, p.1 ≠ .Custom → (lostOf o p).isSome = true → (lostOf o' p).isSome = true
 
 theorem Same.members {o o' : Object} (h : Same o o') (c : Comdat) : members o' c = members o c := by rw [h]; rfl
 
@@ -512,10 +515,18 @@ theorem taken {o o1 o' : Object} {v : alloc.vec.Vec Comdat} {s gs : Slice Comdat
     rw [d,List.pairwise_map]
     exact tidy.once.imp fun {a b} h => by rw [members_,members_]; exact h
   have same' : Same o o' := by rw [same_,o1_]; rfl
-  refine ⟨a,same',by rw [groups_]; exact d,fun c m p mp np => ?_⟩
-  rw [groups_] at m
-  rw [same_.members] at mp
-  exact (marked marks once).2 c m p mp np
+  refine ⟨a,same',by rw [groups_]; exact d,⟨fun c m p mp np => ?_,fun _ p np no => ?_⟩,fun p np is_ => ?_⟩
+  · rw [groups_] at m
+    rw [same_.members] at mp
+    exact (marked marks once).2 c m p mp np
+  · rw [groups_] at no
+    rw [(marked marks once).1 p np fun c m => by have := no c m; rw [same_.members] at this; exact this]
+    cases lostOf o1 p <;> simp
+  · by_cases mem : ∃ c ∈ o1.comdats.val, p ∈ members o1 c
+    · obtain ⟨c,m,mp⟩ := mem
+      rw [(marked marks once).2 c m p mp np]; rfl
+    · rw [(marked marks once).1 p np fun c m mp => mem ⟨c,m,mp⟩]
+      rw [o1_]; simpa [lostOf] using is_
 
 /-! ## All objects -/
 
@@ -531,12 +542,14 @@ structure Settled (active : List Bool) (os os' : List Object) (order : List Nat)
   length : os'.length = os.length
   others : ∀ i, i ∉ order ∨ active[i]? ≠ some true → os'[i]? = os[i]?
   object : ∀ {k i : Nat} {o' : Object}, order[k]? = some i → active[i]? = some true → os'[i]? = some o' → ∃ o, os[i]? = some o ∧ Same o o' ∧ Marked o' ∧
+    (∀ p : Place, p.1 ≠ .Custom → (lostOf o p).isSome = true → (lostOf o' p).isSome = true) ∧
     ∃ f : Str → Bool, o'.comdats.val = (o.comdats.val.map fun c => {c with discarded := f c.«name»}) ∧
       ∀ c ∈ o.comdats.val, (f c.«name» = true ↔ ∃ k' < k, ∃ j, order[k']? = some j ∧ Has active os j c.«name»)
 
 theorem settled {active : List Bool} {l : List Nat} : ∀ {os os' : List Object} {s t : Str → Prop}, Each (Next active) (os,s) l (os',t) → l.Nodup →
     os'.length = os.length ∧ (∀ i, i ∉ l ∨ active[i]? ≠ some true → os'[i]? = os[i]?) ∧ ∀ (k i : Nat) (o' : Object), l[k]? = some i → active[i]? = some true →
-      os'[i]? = some o' → ∃ o, os[i]? = some o ∧ Same o o' ∧ Marked o' ∧ ∃ f : Str → Bool, o'.comdats.val = (o.comdats.val.map fun c => {c with discarded := f c.«name»}) ∧
+      os'[i]? = some o' → ∃ o, os[i]? = some o ∧ Same o o' ∧ Marked o' ∧
+        (∀ p : Place, p.1 ≠ .Custom → (lostOf o p).isSome = true → (lostOf o' p).isSome = true) ∧ ∃ f : Str → Bool, o'.comdats.val = (o.comdats.val.map fun c => {c with discarded := f c.«name»}) ∧
         ∀ c ∈ o.comdats.val, (f c.«name» = true ↔ s c.«name» ∨ ∃ k' < k, ∃ j, l[k']? = some j ∧ Has active os j c.«name») := by
   classical
   induction l with
@@ -577,13 +590,13 @@ theorem settled {active : List Bool} {l : List Nat} : ∀ {os os' : List Object}
         simp only at e at_ takes
         rw [b i (.inl n1),e,List.getElem?_set,ite_eq_left rfl,ite_eq_left (List.getElem?_eq_some_iff.mp at_).1] at ho'
         cases ho'
-        exact ⟨o,at_,takes.same_,takes.marked,fun z => decide (s z),takes.groups,fun c _ => by simp⟩
+        exact ⟨o,at_,takes.same_,takes.marked,takes.there,fun z => decide (s z),takes.groups,fun c _ => by simp⟩
       | succ k =>
         have hj' : l[k]? = some j := by simpa using hj
         have ne : j ≠ i := by rintro rfl; exact n1 (List.mem_of_getElem? hj')
-        obtain ⟨o,ho,same_,marked_,f,f1,f2⟩ := c k j o' hj' on ho'
+        obtain ⟨o,ho,same_,marked_,there_,f,f1,f2⟩ := c k j o' hj' on ho'
         rw [first.2.1 j (.inl ne)] at ho
-        refine ⟨o,ho,same_,marked_,f,f1,fun c m => (f2 c m).trans ?_⟩
+        refine ⟨o,ho,same_,marked_,there_,f,f1,fun c m => (f2 c m).trans ?_⟩
         rw [first.2.2,or_assoc]
         refine or_congr Iff.rfl ⟨?_,?_⟩
         · rintro (h | ⟨k',lk,j',hj',h,x,hx,d⟩)
@@ -718,7 +731,7 @@ theorem objects_exact {os os' : Slice Object} {active : Slice Bool} {selected se
       · refine ⟨x,sel,?_,(same one).symm⟩
         rw [ite_eq_left on]
         have none_ := empty_.mp e
-        exact ⟨by simp [none_],rfl,by simp [none_],by simp [Marked,none_]⟩
+        exact ⟨by simp [none_],rfl,by simp [none_],⟨by simp [none_],fun c => absurd none_ c⟩,fun _ _ h => h⟩
       · obtain ⟨⟨s,b2⟩,d,one⟩ := bind_ok.mp one
         have := same d
         simp only [alloc.vec.Vec.deref_mut,Prod.mk.injEq] at this
@@ -764,7 +777,7 @@ theorem again {o o' : Object} {selected selected' b} {has} (sets : Sets has) (ti
     obtain ⟨through,still⟩ := choose_exact sets choose
     cases still (by simpa using quiet)
     obtain ⟨a,d⟩ := chosen through tidy.names
-    exact ⟨a,rfl,d,before⟩
+    exact ⟨a,rfl,d,before,fun _ _ h => h⟩
 
 /-- **The same when Bald selects again** in another order, that in which wasm-ld parses the files. -/
 theorem regroups_right {os os' : Slice Object} {active : Slice Bool} {parse : Slice Std.Usize} {selected selected' b} {has} (sets : Sets has)

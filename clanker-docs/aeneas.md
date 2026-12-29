@@ -2377,6 +2377,7 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmPermute](../verification/aeneas/WasmPermute.lean): a permutation carried out in place by following its cycles, for any two slices.
   [WasmReorder](../verification/aeneas/WasmReorder.lean) and [WasmFirsts](../verification/aeneas/WasmFirsts.lean): the table of definitions
   follows. The second derives what `hashbrown` maps do from the model in the catalog (`inserts`, `finds`).
+- [WasmChosen](../verification/aeneas/WasmChosen.lean): the results about selection in one theorem, over two translations (`uses`).
 - [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
   written as `tableType` writes them, and a file's moved type section as
   `funcType.vec` writes the renamed types. When only used types are kept, each

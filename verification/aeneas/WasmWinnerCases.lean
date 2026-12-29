@@ -155,6 +155,16 @@ def GroupsAgain : Option (List Bool) :=
   result (comdat.reselect_comdats (slice [grouped true]) (slice [true]) (slice [0#usize]) ()) fun r =>
     r.2.1.val.flatMap fun o => o.code.val.map (·.discarded) ++ o.discarded_tags.val
 
+/-- A symbol of the group: the first function, or the tag. -/
+def member (kind : Std.U8) : Option Bool :=
+  result (bald_wasm_object.object.Object.discarded (grouped true) {symbol 0#u32 with kind}) id
+def DiscardedChunk := member 0#u8
+def DiscardedTag := member 4#u8
+
+/-- The definitions hold a name for another object, but the symbol is local. -/
+def ResolveLocal : Option (Nat × Nat) :=
+  result (link.resolve (slice [{object 2#u32 with symbols := vec [symbol 2#u32,symbol 2#u32]}]) (.Serial []) (0#usize,1#usize)) fun r => (r.1.val,r.2.val)
+
 /-! Putting objects in another order. -/
 
 def order : Slice Std.Usize := slice [2#usize,0#usize,1#usize]
