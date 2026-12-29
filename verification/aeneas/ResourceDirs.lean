@@ -403,4 +403,5 @@ theorem type_directory_step {s : State} {out out' : alloc.vec.Vec Std.U8} {names
   obtain ⟨s',is',g,_,_,a,b,w⟩ := directory_step (fun j => .name i j) is (by rw [cv,len]; exact strings_le _ _) h
   exact ⟨s',is',g,⟨by rw [← cv]; exact a,by rw [← cv,← len]; exact b⟩,fun j lt => w j (by rw [len]; exact lt)⟩
 
+#print axioms names_run
 end ResourceDirs

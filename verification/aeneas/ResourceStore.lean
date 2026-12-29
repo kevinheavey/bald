@@ -85,6 +85,16 @@ theorem Holds.num {s : State} {p n v : Nat} (h : Holds s p n v) : num s.out p n 
 theorem Holds.room {s : State} {p n v : Nat} (h : Holds s p n v) : p+n ≤ s.out.length := by
   obtain ⟨x,has,rfl,_⟩ := h; exact has.room
 
+/-- These bytes are at `p`, but whoever does `t` will change them. -/
+structure Keeps (s : State) (p : Nat) (x : List Std.U8) (t : Tag) : Prop where
+  waits : Waits s p x.length t
+  same : ∀ i < x.length, s.out[p+i]? = x[i]?
+
+theorem Keeps.grow {T : Tag → Prop} {s s' : State} {p : Nat} {x : List Std.U8} {t : Tag} (h : Keeps s p x t) (g : Grows T s s') (other : ¬ T t) : Keeps s' p x t := by
+  have room := h.waits.room
+  refine ⟨h.waits.grow g other,fun i lt => ?_⟩
+  exact (g.keeps (p+i) (by omega) (by rw [h.waits.own _ (by omega) (by omega)]; rintro _ ⟨⟩; exact other)).1.trans (h.same i lt)
+
 /-! ## Steps -/
 
 /-- Bytes at the end. `own` says which of them wait, by their place in the file. -/
@@ -126,6 +136,10 @@ theorem put_has {s : State} {p : Nat} {x : List Std.U8} {t : Tag} (h : Waits s p
 theorem put_waits {s : State} {p : Nat} {x : List Std.U8} {t u : Tag} (h : Waits s p x.length t) : Waits (s.put p x (some u)) p x.length u := by
   refine ⟨by simp only [State.put]; rw [PeStore.store_length h.room]; exact h.room,fun b lo hi => ?_⟩
   simp only [State.put]; rw [ite_eq_left ⟨lo,hi⟩]
+
+theorem put_keeps {s : State} {p : Nat} {x : List Std.U8} {t u : Tag} (h : Waits s p x.length t) : Keeps (s.put p x (some u)) p x u := by
+  refine ⟨put_waits h,fun i lt => ?_⟩
+  simp only [State.put]; rw [PeStore.store_get h.room,ite_eq_left (by omega)]; congr 1; omega
 
 /-- The rest of a field stays as it was. -/
 theorem put_beside {s : State} {p q n : Nat} {x : List Std.U8} {t : Tag} {new : Option Tag} (h : Waits s p x.length t) (w : Waits s q n t)

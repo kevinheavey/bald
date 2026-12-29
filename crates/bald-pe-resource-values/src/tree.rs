@@ -1,6 +1,6 @@
 //! The bytes of a resource directory: types, their names, the languages of
 //! each, the name strings and the data. The proof that Windows reads back
-//! what is given is in `verification/aeneas/ResourceTree.lean`.
+//! what is given is in `verification/aeneas/ResourceFill.lean`.
 use crate::names::Name;
 use bald_binary_read::endian::{ByteOrder, Le};
 
