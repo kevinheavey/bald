@@ -73,6 +73,9 @@ proof_plan() {
 }
 
 proofs() {
+    # The Lean linkers for the formats may import only their own modules and the shared ones.
+    echo "check-before-commit: check-lean-formats --imports"
+    python3 scripts/check-lean-formats.py --imports || fail "the imports of the Lean linkers"
     unit_test test_changed_proofs
 
     # Only a note: whether the generated programs changed takes a build and the Aeneas fork to see.

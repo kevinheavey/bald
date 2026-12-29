@@ -1,5 +1,5 @@
 import CoreLinkPatch
-import RelrElf
+import RelrNumber
 
 /-! What contents hold after a linker copied them and then wrote one number after another over them. The formats share this. -/
 namespace CoreLink.Patch
