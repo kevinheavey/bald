@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   # The account runs about 20 jobs at once, in no useful order, and the long ones of `crates`
-  # and `lean` waited up to 20 minutes. Those are 19 jobs. The others, which take up to 15
+  # and `lean` waited up to 20 minutes. Those are 27 jobs. The others, which take up to 15
   # minutes, wait for this one, so they queue later.
   start:
     runs-on: ubuntu-24.04
@@ -190,20 +190,24 @@ jobs:
           - {formats: macho, shard: 2/2}
           - {formats: pe, shard: 1/1}
           - {formats: wasm, shard: 1/1}
-          - {formats: args relink elf, shard: 1/14}
-          - {formats: args relink elf, shard: 2/14}
-          - {formats: args relink elf, shard: 3/14}
-          - {formats: args relink elf, shard: 4/14}
-          - {formats: args relink elf, shard: 5/14}
-          - {formats: args relink elf, shard: 6/14}
-          - {formats: args relink elf, shard: 7/14}
-          - {formats: args relink elf, shard: 8/14}
-          - {formats: args relink elf, shard: 9/14}
-          - {formats: args relink elf, shard: 10/14}
-          - {formats: args relink elf, shard: 11/14}
-          - {formats: args relink elf, shard: 12/14}
-          - {formats: args relink elf, shard: 13/14}
-          - {formats: args relink elf, shard: 14/14}
+          - {formats: args relink elf, shard: 1/18}
+          - {formats: args relink elf, shard: 2/18}
+          - {formats: args relink elf, shard: 3/18}
+          - {formats: args relink elf, shard: 4/18}
+          - {formats: args relink elf, shard: 5/18}
+          - {formats: args relink elf, shard: 6/18}
+          - {formats: args relink elf, shard: 7/18}
+          - {formats: args relink elf, shard: 8/18}
+          - {formats: args relink elf, shard: 9/18}
+          - {formats: args relink elf, shard: 10/18}
+          - {formats: args relink elf, shard: 11/18}
+          - {formats: args relink elf, shard: 12/18}
+          - {formats: args relink elf, shard: 13/18}
+          - {formats: args relink elf, shard: 14/18}
+          - {formats: args relink elf, shard: 15/18}
+          - {formats: args relink elf, shard: 16/18}
+          - {formats: args relink elf, shard: 17/18}
+          - {formats: args relink elf, shard: 18/18}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
