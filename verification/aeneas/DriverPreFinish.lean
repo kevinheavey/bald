@@ -82,7 +82,36 @@ private def compile (p : Slice) (rows : List (List String)) : Nat → Nat → IO
     return if code.isEmpty then tail else
       "(" ++ code ++ (if code.endsWith "=>" then " " else ";\n") ++ tail ++ ")"
 
-def catalog : List Slice := [
+private def coordinate? (s : String) : Option Nat := do
+  let n ← s.toNat?
+  guard (n > 0 && toString n == s)
+  return n
+
+/-- Tie the local, constructor and find specialization to the predicate
+whose body the catalog checks. Only the source coordinates may drift. -/
+private def wordsClosure? (src : String) : Option String := do
+  let [_, tail] := src.splitOn "\nfn words_value(" | none
+  let decls :: _ := tail.splitOn "\n    bb0: {" | none
+  let [decl] := (decls.splitOn "\n").filter (·.startsWith "    let mut _16: ") | none
+  let base := "{closure@crates/bald-env/src/lib.rs:"
+  let [lhs, span] := decl.splitOn base | none
+  guard (lhs == "    let mut _16: " && span.endsWith "};")
+  let loc := (span.dropEnd 2).toString
+  let [start, stop] := loc.splitOn ": " | none
+  let [l, c] := start.splitOn ":" | none
+  let [r, d] := stop.splitOn ":" | none
+  let first ← coordinate? l
+  let last ← coordinate? r
+  let col ← coordinate? c
+  let endCol ← coordinate? d
+  guard (first < last || (first == last && col < endCol))
+  let tag := base ++ loc ++ "}"
+  let [sig] := (src.splitOn "\n").filter (fun line =>
+    line.startsWith "fn " && line.contains ("(_1: &mut " ++ tag ++ ",")) | none
+  guard (sig == "fn words_value::{closure#0}(_1: &mut " ++ tag ++ ", _2: &&(&str, T)) -> bool {")
+  return tag
+
+def catalog (predicate : String) : List Slice := [
   -- Driver::Native and Driver::Gnu have tags zero and one.
   { file := "driver-options", name := "fn <impl at crates/bald-driver-options/src/lib.rs:7:30: 7:39>::eq("
     header := "driverEq (r1 r2 : Nat) : Bool"
@@ -388,7 +417,7 @@ def catalog : List Slice := [
       (6,"_5 = Option::<T>::None; _0 = Result::<Option<T>, EnvError>::Ok(move _5); goto bb14","let r0 := false"),
       (7,"_23 = const true; _6 = copy ((_11 as Some).0: std::ffi::OsString); _15 = core::slice::<impl [(&str, T)]>::iter(copy _3) -> return bb8",
         "let r23 := true; let r6 := env.getD []; let r15 := table"),
-      (8,"_14 = &mut _15; _17 = &_6; _16 = {closure@crates/bald-env/src/lib.rs:326:31: 326:44} { value: move _17 }; _13 = <std::slice::Iter<'_, (&str, T)> as Iterator>::find::<{closure@crates/bald-env/src/lib.rs:326:31: 326:44}>(move _14, move _16) -> return bb9",
+      (8,"_14 = &mut _15; _17 = &_6; _16 = " ++ predicate ++ " { value: move _17 }; _13 = <std::slice::Iter<'_, (&str, T)> as Iterator>::find::<" ++ predicate ++ ">(move _14, move _16) -> return bb9",
         "let r13 := r15.find? (same r6)"),
       (9,"_18 = discriminant(_13); switchInt(move _18) -> [0: bb10, 1: bb11, otherwise: bb3]","let r18 := r13.isSome"),
       (10,"_23 = const false; _21 = move _6; _0 = refuse::<Option<T>>(copy _1, move _21, copy _4) -> return bb19",
@@ -510,7 +539,7 @@ def catalog : List Slice := [
       (198,"_290 = &((_124.2: bald_args_state::CommonState<'_>).3: bald_args_output_mode::OutputMode); _289 = bald_args_output_mode::OutputMode::lld(move _290) -> return bb199",
         "gnuLld.bind fun r289 =>"),
       (199,"switchInt(move _289) -> [0: bb200, otherwise: bb210]",""),
-      (200,"_291 = copy ((_124.9: bald_args_pe::PeArgs).105: bool); switchInt(move _291) -> [0: bb201, otherwise: bb210]","let r291 := s.peLink"),
+      (200,"_291 = copy ((_124.9: bald_args_pe::PeArgs).106: bool); switchInt(move _291) -> [0: bb201, otherwise: bb210]","let r291 := s.peLink"),
       (201,"_292 = copy ((_124.7: bald_args_macho::MachoArgs).77: bool); switchInt(move _292) -> [0: bb202, otherwise: bb210]","let r292 := s.ld64"),
       (202,"_297 = &(((_124.2: bald_args_state::CommonState<'_>).0: bald_args_common::CommonArgs<'_>).2: std::path::PathBuf); _296 = <PathBuf as Deref>::deref(move _297) -> return bb203",
         "let r296 := s.output"),
@@ -527,7 +556,7 @@ def catalog : List Slice := [
         "let r301 := s.emulation")] },
   ]
 
-private def edits : List (String × Nat × String × String) := [
+private def edits (predicate other : String) : List (String × Nat × String × String) := [
   ("fn <impl at crates/bald-driver-options/src/lib.rs:7:30: 7:39>::eq(",0,"move _4","move _3"),
   ("fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::lld(",1,"const false","const true"),
   ("fn <impl at crates/bald-args-output-mode/src/lib.rs:24:1: 24:9>::kind(",5,"Executable","Shared"),
@@ -586,6 +615,10 @@ private def edits : List (String × Nat × String × String) := [
   ("fn <impl at crates/bald-env/src/lib.rs:20:9: 20:17>::name(",67,"BALD_INCREMENTAL","BALD_CACHE"),
   ("fn refuse(",0,"::Err","::Ok"),
   ("fn present(",3,"is_empty","len"),
+  ("fn words_value::{closure#0}(",0,"::eq(","::ne("),
+  ("fn words_value(",8,"value: move _17","value: move _6"),
+  ("fn words_value(",8,"_16 = " ++ predicate,"_16 = " ++ other),
+  ("fn words_value(",8,"::find::<" ++ predicate,"::find::<" ++ other),
   ("fn words_value(",8,"::find","::last"),
   ("fn switch_value(",0,"promoted[0]","promoted[1]"),
   ("fn check_incremental(",1,"::Incremental","::Cache"),
@@ -607,8 +640,9 @@ private def edits : List (String × Nat × String × String) := [
   ("fn parse_with_diagnostics_inner(",195,"_281","_283"),
   ("fn parse_with_diagnostics_inner(",198,"::lld","::shared"),
   -- The former lld_link slot now selects no_default_libraries, also a bool.
-  ("fn parse_with_diagnostics_inner(",200,".105:",".104:"),
-  ("fn parse_with_diagnostics_inner(",200,".105:",".102:"),
+  ("fn parse_with_diagnostics_inner(",200,".106:",".105:"),
+  ("fn parse_with_diagnostics_inner(",200,".106:",".104:"),
+  ("fn parse_with_diagnostics_inner(",200,".106:",".102:"),
   ("fn parse_with_diagnostics_inner(",201,".77:",".76:"),
   ("fn parse_with_diagnostics_inner(",202,".2: std::path",".1: std::path"),
   ("fn parse_with_diagnostics_inner(",204,"[3]","[2]"),
@@ -658,10 +692,24 @@ private def reject (p : Slice) (rows : List (List String)) (pc : Nat)
 
 def generate (dir : System.FilePath) : IO Unit := do
   anchors dir
+  let env ← IO.FS.readFile (dir / "env.mir")
+  let some predicate := wordsClosure? env
+    | throw (IO.userError "unexpected words_value closure")
+  -- Moving every occurrence together must work. Moving just the signature
+  -- or changing the file even consistently must fail.
+  let moved := (predicate.replace "lib.rs:" "lib.rs:1").replace ": " ": 1"
+  unless wordsClosure? (env.replace predicate moved) == some moved &&
+      (wordsClosure? (env.replace ("&mut " ++ predicate) ("&mut " ++ moved))).isNone &&
+      (wordsClosure? (env.replace predicate (predicate.replace "lib.rs" "other.rs"))).isNone &&
+      (wordsClosure? (env.replace predicate (predicate.replace "lib.rs:" "lib.rs:x"))).isNone do
+    throw (IO.userError "words_value closure location controls")
+  let catalog := catalog predicate
+  let edits := edits predicate moved
   let mut defs := "import DriverPreFinishTypes\nnamespace DriverPreFinish\n"
   let mut count := 0
   for p in catalog do
-    let rows ← body (← IO.FS.readFile (dir / (p.file ++ ".mir"))) p.name
+    let src ← if p.file == "env" then pure env else IO.FS.readFile (dir / (p.file ++ ".mir"))
+    let rows ← body src p.name
     let term ← compile p rows 128 p.start
     for (name,pc,before,after) in edits do
       if name == p.name && (p.dict.lookup pc).isSome then
