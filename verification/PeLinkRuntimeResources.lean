@@ -131,6 +131,171 @@ end
 def Memory.resourcesAt (m : Memory) (a size : Nat) : Result Resources :=
   level m a size 0 true fun p => level m a size p true fun p => level m a size p false (resource m a size)
 
+/-! ## Reading what is there -/
+
+/-- The first word of an entry, for a string or a number. -/
+def Memory.Key (m : Memory) (a size p : Nat) : ResourceId → Prop
+  | .name units => ∃ s < 2^31, p+4 ≤ size ∧ m.number (a+p) 4 = .ok (s+2^31) ∧ s+2+2*units.length ≤ size ∧ m.number (a+s) 2 = .ok units.length ∧
+      ∀ (j : Nat) u, units[j]? = some u → m.number (a+(s+2+2*j)) 2 = .ok u
+  | .id n => n < 65536 ∧ p+4 ≤ size ∧ m.number (a+p) 4 = .ok n
+
+/-- The directory at `p` has these entries. The strings are the first `n`. `child` says what is at the offset of an entry. -/
+structure Memory.LevelAt (m : Memory) (a size p : Nat) (deeper : Bool) (n : Nat) (entries : List (ResourceId × α)) (child : Nat → α → Prop) : Prop where
+  room : p+16 ≤ size
+  named : m.number (a+(p+12)) 2 = .ok n
+  numbered : m.number (a+(p+14)) 2 = .ok (entries.length-n)
+  few : n ≤ entries.length
+  order : ∀ (i : Nat) e, entries[i]? = some e → (i < n ↔ ∃ u, e.1 = .name u)
+  each : ∀ (i : Nat) e, entries[i]? = some e → m.Key a size (p+16+8*i) e.1 ∧ ∃ c < 2^31, p+24+8*i ≤ size ∧
+    m.number (a+(p+20+8*i)) 4 = .ok (c+if deeper then 2^31 else 0) ∧ child c e.2
+
+/-- The entries as the reader gives them. -/
+def Level.of (n : Nat) (entries : List (ResourceId × α)) : Level α :=
+  let all := (entries.map fun e => ((match e.1 with | .name u => u | .id k => [k]),e.2)).toArray
+  ⟨all.extract 0 n,all.extract n all.size⟩
+
+private theorem inside_ok {m : Memory} {a size p n v : Nat} (room : p+n ≤ size) (h : m.number (a+p) n = .ok v) : inside m a size p n = .ok v := by
+  unfold inside require
+  simp [room,h]; rfl
+
+private theorem mapM_range {f : Nat → Result β} {ys : List β} (h : ∀ (i : Nat) y, ys[i]? = some y → f i = .ok y) : (List.range ys.length).mapM f = .ok ys := by
+  have main : ∀ n k, k+n = ys.length → (List.range' k n).mapM f = .ok (ys.drop k) := by
+    intro n
+    induction n with
+    | zero => intro k e; rw [List.drop_eq_nil_of_le (by omega)]; rfl
+    | succ n ih =>
+      intro k e
+      have lt : k < ys.length := by omega
+      rw [List.range'_succ,List.mapM_cons,h k _ (List.getElem?_eq_getElem lt),ih (k+1) (by omega),List.drop_eq_getElem_cons lt]
+      rfl
+  rw [List.range_eq_range']
+  exact main ys.length 0 (by omega)
+
+private theorem marked {c : Nat} (small : c < 2^31) : (c+2^31).testBit 31 = true ∧ (c+2^31)%2^31 = c := by
+  simp only [Nat.reducePow] at small ⊢
+  refine ⟨?_,by omega⟩
+  rw [Nat.testBit_eq_decide_div_mod_eq,show (2:Nat)^31 = 2147483648 from rfl]
+  simp only [decide_eq_true_eq]; omega
+
+private theorem plain {c : Nat} (small : c < 2^31) : c.testBit 31 = false ∧ c%2^31 = c := ⟨Nat.testBit_lt_two_pow small,Nat.mod_eq_of_lt small⟩
+
+private theorem ok_bind (x : α) (f : α → Result β) : ((.ok x : Result α) >>= f) = f x := rfl
+
+private theorem yes {b : Bool} {reason : String} (h : b = true) : require b reason = .ok () := by unfold require; rw [h]; rfl
+
+private theorem level_ok {m : Memory} {a size p n : Nat} {deeper : Bool} {entries : List (ResourceId × α)} {child : Nat → α → Prop} {f : Nat → Result α}
+    (h : m.LevelAt a size p deeper n entries child) (below : ∀ c x, child c x → f c = .ok x) : level m a size p deeper f = .ok (.of n entries) := by
+  have room := h.room
+  unfold level
+  rw [inside_ok (by omega) h.named,ok_bind,inside_ok (by omega) h.numbered,ok_bind]
+  dsimp only
+  have len : n+(entries.length-n) = (entries.map fun e => ((match e.1 with | .name u => u | .id k => [k]),e.2)).length := by have := h.few; simp only [List.length_map]; omega
+  rw [len,mapM_range fun i y hy => ?_]
+  · rfl
+  · rw [List.getElem?_map] at hy
+    obtain ⟨e,he,rfl⟩ := Option.map_eq_some_iff.mp hy
+    obtain ⟨key,c,small,far,lead,ch⟩ := h.each i e he
+    have order := h.order i e he
+    obtain ⟨id,x⟩ := e
+    have bit : (c+if deeper then 2^31 else 0).testBit 31 = deeper ∧ (c+if deeper then 2^31 else 0)%2^31 = c := by
+      cases deeper with
+      | true => exact marked small
+      | false => exact plain small
+    generalize (c+if deeper then 2^31 else 0) = w at bit lead
+    cases id with
+    | name u =>
+      obtain ⟨s,ss,r,w1,all,count,units⟩ := key
+      have first : i < n := order.mpr ⟨u,rfl⟩
+      obtain ⟨sb,sm⟩ := marked ss
+      generalize s+2^31 = z at w1 sb sm
+      rw [inside_ok (by omega) w1,ok_bind,inside_ok (by omega) lead,ok_bind,bit.1,bit.2,yes (beq_self_eq_true _),ok_bind,ite_eq_left first,sb,sm,yes rfl,ok_bind,
+        inside_ok (by omega) count,ok_bind,mapM_range fun j u hj => inside_ok (by have := (List.getElem?_eq_some_iff.mp hj).1; omega) (units j u hj),ok_bind,below c x ch,ok_bind]
+      rfl
+    | id k =>
+      obtain ⟨small',r,w1⟩ := key
+      have last : ¬ i < n := fun lt => by obtain ⟨_,e⟩ := order.mp lt; cases e
+      rw [inside_ok (by omega) w1,ok_bind,inside_ok (by omega) lead,ok_bind,bit.1,bit.2,yes (beq_self_eq_true _),ok_bind,ite_eq_right last,yes (decide_eq_true small'),ok_bind,below c x ch]
+      rfl
+
+/-- The entry of the data at `p`. -/
+structure Memory.LeafAt (m : Memory) (a size p : Nat) (r : Resource) : Prop where
+  room : p+16 ≤ size
+  address : m.number (a+p) 4 = .ok r.address
+  length : m.number (a+(p+4)) 4 = .ok r.size
+  page : m.number (a+(p+8)) 4 = .ok r.codePage
+  zero : m.number (a+(p+12)) 4 = .ok 0
+
+private theorem resource_ok {m : Memory} {a size p : Nat} {r : Resource} (h : m.LeafAt a size p r) : resource m a size p = .ok r := by
+  have room := h.room
+  unfold resource
+  rw [inside_ok (by omega) h.zero,inside_ok (by omega) h.address,inside_ok (by omega) h.length,inside_ok (by omega) h.page]
+  rfl
+
+/-- A directory that is there, with what is in its entries. Each level has the number of its strings beside it. -/
+def Memory.TreeAt (m : Memory) (a size n : Nat) (tree : List (ResourceId × Nat × List (ResourceId × List (ResourceId × Resource)))) : Prop :=
+  m.LevelAt a size 0 true n tree fun c t => m.LevelAt a size c true t.1 t.2 fun c t => m.LevelAt a size c false 0 t fun c r => m.LeafAt a size c r
+
+def treeOf (n : Nat) (tree : List (ResourceId × Nat × List (ResourceId × List (ResourceId × Resource)))) : Resources :=
+  .of n (tree.map fun t => (t.1,.of t.2.1 (t.2.2.map fun t => (t.1,.of 0 t.2))))
+
+private theorem LevelAt.map {m : Memory} {a size p n : Nat} {deeper : Bool} {entries : List (ResourceId × α)} {child : Nat → α → Prop} {child' : Nat → β → Prop} (f : α → β)
+    (h : m.LevelAt a size p deeper n entries child) (g : ∀ c x, child c x → child' c (f x)) : m.LevelAt a size p deeper n (entries.map fun e => (e.1,f e.2)) child' where
+  room := h.room
+  named := h.named
+  numbered := by rw [List.length_map]; exact h.numbered
+  few := by rw [List.length_map]; exact h.few
+  order := fun i e he => by
+    rw [List.getElem?_map] at he
+    obtain ⟨e',he',rfl⟩ := Option.map_eq_some_iff.mp he
+    exact h.order i e' he'
+  each := fun i e he => by
+    rw [List.getElem?_map] at he
+    obtain ⟨e',he',rfl⟩ := Option.map_eq_some_iff.mp he
+    obtain ⟨key,c,a,b,d,ch⟩ := h.each i e' he'
+    exact ⟨key,c,a,b,d,g c _ ch⟩
+
+/-- **Windows reads the tree that is there.** -/
+theorem Memory.resourcesAt_ok {m : Memory} {a size n : Nat} {tree : List (ResourceId × Nat × List (ResourceId × List (ResourceId × Resource)))}
+    (h : m.TreeAt a size n tree) : m.resourcesAt a size = .ok (treeOf n tree) := by
+  unfold Memory.resourcesAt treeOf
+  refine level_ok (LevelAt.map (fun t => .of t.1 (t.2.map fun t => (t.1,.of 0 t.2))) h (child' := fun c y =>
+    level m a size c true (fun p => level m a size p false (resource m a size)) = .ok y) fun c t ht => ?_) fun _ _ h => h
+  refine level_ok (LevelAt.map (fun t => .of 0 t) ht (child' := fun c y => level m a size c false (resource m a size) = .ok y) fun c t ht => ?_) fun _ _ h => h
+  exact level_ok ht fun _ _ h => resource_ok h
+
+/-- The entries are those that are there, in their order. -/
+theorem Level.entries_of {n : Nat} {entries : List (ResourceId × α)}
+    (order : ∀ (i : Nat) e, entries[i]? = some e → (i < n ↔ ∃ u, e.1 = .name u)) : (Level.of n entries).entries = entries := by
+  unfold Level.of Level.entries
+  simp only [Array.toList_extract,List.extract_eq_take_drop,List.size_toArray,List.length_map,Nat.sub_zero,List.drop_zero]
+  refine Eq.trans ?_ (List.take_append_drop n entries)
+  congr 1
+  · apply List.ext_getElem?
+    intro i
+    simp only [List.getElem?_map,List.getElem?_take]
+    split
+    · rename_i lt
+      cases he : entries[i]? with
+      | none => rfl
+      | some e =>
+        obtain ⟨u,hu⟩ := (order i e he).mp lt
+        obtain ⟨id,x⟩ := e
+        simp only at hu
+        subst hu
+        rfl
+    · rfl
+  · rw [List.take_of_length_le (by simp)]
+    apply List.ext_getElem?
+    intro i
+    simp only [List.getElem?_map,List.getElem?_drop]
+    cases he : entries[n+i]? with
+    | none => rfl
+    | some e =>
+      obtain ⟨id,x⟩ := e
+      cases id with
+      | name u => exact absurd ((order _ _ he).mpr ⟨u,rfl⟩) (by omega)
+      | id k => rfl
+
 /-- What the resource directory means. -/
 structure ResourceFacts (m : Memory) (a size : Nat) (t : Resources) : Prop where
   read : m.resourcesAt a size = .ok t
