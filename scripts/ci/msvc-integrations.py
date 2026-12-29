@@ -92,33 +92,29 @@ extern "C" int impl(int x) {
                 if b"pe-c2-replay:" not in log:
                     raise RuntimeError(f"missing /Zi companion replay {log!r}")
             print("Verified BC26 /Zi PGO", arch, flush=True)
-    # The two static functions have identical names but different owners.
-    source("left.cpp", "static __declspec(noinline) int local(int n){return n+10;} int left(int n){return local(n);}")
-    source("right.cpp", "static __declspec(noinline) int local(int n){return n+30;} int left(int); "
-           "int main(int n,char **v){return left(n)+local(n);}")
+    # The two embedded type tables assign different IDs to the same
+    # static names. C2 can omit their owners during instrumentation.
+    for side, value, body in [
+        ("left", 10, "int left(int n){return local(n);}"),
+        ("right", 30, "int left(int); int main(int n,char**v){return left(n)+local(n);}"),
+    ]:
+        source(side + ".cpp", "static __forceinline int bump(int n){return n+" + str(value) + ";}\n"
+               "static __declspec(noinline) int local(int n){return bump(n);}\n" + body)
     run(*cl, "/GL", "/Z7", "left.cpp", "right.cpp")
-    # C2 can omit both module IDs while instrumenting. A name alone
-    # cannot disambiguate these functions. Require a diagnostic in that
-    # case, then verify the same sources via LINK-owned profile generation.
     for label, args in (("vendor", [*link, "/ltcg"]), ("test", driver),
+                        ("inc", [*driver, "/ltcg:incremental"]),
                         ("explicit", [*driver, "--msvc-ltcg=" + str(tools / "link.exe")])):
         for phase in ("/genprofile", "/useprofile"):
-            flags = [*args, "/out:" + label + ".exe", "/debug", "left.obj", "right.obj", phase]
-            if label == "test":
-                result = subprocess.run(flags, cwd=work, env=env, capture_output=True, timeout=120)
-                if result.returncode:
-                    if b"C2 does not say which object" not in result.stderr or b"local" not in result.stderr:
-                        raise RuntimeError(f"unexpected failure {result!r}")
-                    print("Verified ambiguous owner diagnostic", arch, phase, flush=True)
-                    break
-            else:
-                run(*flags)
+            run(*args, "/out:" + label + ".exe", "/debug", "left.obj", "right.obj", phase)
             run(work / (label + ".exe"), expected=42)
             records = run("llvm-pdbutil.exe", "dump", "-symbols", "-l", label + ".pdb").lower()
-            if b"left.cpp" not in records or b"right.cpp" not in records or records.count(b"local") < 2:
-                raise RuntimeError("missing local function or source line")
-        else:
-            print("Verified same-named local debug PGO", label, arch, flush=True)
+            for side in (b"left", b"right"):
+                if side + b".cpp" not in records or not any(
+                    side + b".obj" in module and b"`local`" in module and b"(bump)" in module
+                    for module in records.split(b"\nmod ")
+                ):
+                    raise RuntimeError(f"missing procedure, inline site or source for {side} in {label} {phase}")
+        print("Verified same-named local and inline debug PGO", label, arch, flush=True)
 
 
 if __name__ == "__main__":
