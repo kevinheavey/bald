@@ -3492,7 +3492,7 @@ COMDAT groups go to the first file with them (`groups_right`).
 | B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Function bodies are done. `Agrees` for kept functions, then the rest of `Tidy` with stage F | Small |
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
-| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved, given the numbers. Next, `Records.Fits` from the shared records, and pools of strings | Medium |
+| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved, given the numbers. Next, `Known` from the shared records, and pools of strings | Medium |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. The writers are proved, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
 | G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
@@ -3568,10 +3568,12 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
 
 - `bald_wasm_image_data::join` gathers all data into output segments, `emit_data` writes them, and movable modules get one segment for all (`emit_movable`).
   When the module starts, each kept segment has its address and the claim's bytes (`data_placed`). That is stage `Data`, given the numbers.
+- `Records.Fits` follows from the shared records `Selected` and `Assigned` (`Records.Reads.fits`). `Owed` lists what they don't say yet, mostly table entries,
+  GOT globals and imports, which are for [stream 138](#stream-138-webassembly-numbers).
 
 **Next:**
 
-1. Derive `Records.Fits` and `Known` from the shared records `Selected` and `Assigned`, so that the stages can be joined.
+1. Derive `Known` from the shared records `Selected` and `Assigned`, so that the stages can be joined.
 2. Pools of strings: each string is in its pool, at the address that its symbol has.
 3. Bodies whose segment indices change (`rewrite_code`).
 

@@ -616,7 +616,7 @@ theorem Records.Fits.field_holds (h : r.Fits l out im fields) {f fx data here c 
       obtain ⟨x, hx, claim⟩ := bind_ok.mp claim
       split at claim
       · cases claim
-        exact ⟨thing_holds _ ((h.tables f i _ _ s ⟨fx, _, mine, target, known⟩ (must_ok hs) (by simpa using require_ok.mp kind) hx).symm.trans hn) (by simp), fun _ is => nomatch is⟩
+        exact ⟨thing_holds _ (h.tables f i _ _ s n ⟨fx, _, mine, target, known⟩ (must_ok hs) (by simpa using require_ok.mp kind) hx hn) (by simp), fun _ is => nomatch is⟩
       · cases claim
     | tag =>
       obtain ⟨t, ht, claim⟩ := bind_ok.mp claim
