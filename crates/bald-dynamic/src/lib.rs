@@ -156,9 +156,7 @@ pub fn map_export_names<'link, T: Send + Copy>(
     // Keep the flat parallel walk for small inputs and for long lists
     // that the range walk below would have to process serially.
     if !libraries.clone().any(|dso| dso.defs.key_count() >= LARGE)
-        || libraries
-            .clone()
-            .any(|dso| dso.refs.len() >= LARGE || (dso.defs.key_slice().is_none() && dso.defs.len() >= LARGE))
+        || libraries.clone().any(|dso| dso.defs.key_slice().is_none() && dso.defs.len() >= LARGE)
     {
         return par.iter(&export_candidate_names(dsos, needed)).map(|&name| lookup(name)).collect();
     }
@@ -176,8 +174,10 @@ pub fn map_export_names<'link, T: Send + Copy>(
                 *id = lookup(name);
             }
         }
-        for (id, r) in references.iter_mut().zip(dso.refs.iter().filter(refs)) {
-            *id = lookup(r.name);
+        let mut rest = references;
+        for names in dso.refs.split(|r| r.kind == DsoRefKind::Needed).filter(|x| !x.is_empty()) {
+            let slots = rest.split_off_mut(..names.len()).unwrap();
+            par.iter_mut(slots).zip(names).with_min_len(256).for_each(|(id, r)| *id = lookup(r.name));
         }
     });
     result

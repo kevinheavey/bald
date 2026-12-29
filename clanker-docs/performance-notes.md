@@ -4,6 +4,24 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Map references directly when large libraries supply export names
+
+When a link uses a large library with contiguous definition keys,
+Bald can map those keys into the library's slice of the result.
+A long reference list used to send every library back through a
+temporary vector of names. Split the references at dependency
+records instead. Each nonempty run fills the next part of that
+library's slice in parallel, in the original order.
+
+In LLD mode, Surf linked 3.1% faster with WebKit on x86-64.
+The other eight applications were within 0.6% either way.
+Each comparison used 192 pairs across eight executable copies on
+CPUs 0–5 with fresh outputs and no linker cache. Generated links
+with 4,096 plain, weak or versioned references were 3.1–5.6%
+faster with six workers. Larger lists varied, including a
+65,535-reference link that was flat with six workers and 9.4%
+faster with one.
+
 ## Inputs that grew quadratically or never settled (2026-12-29)
 
 Generated links at N and 4N, beside LLD 18, looked for work that grows
