@@ -135,6 +135,8 @@ pub struct Tr<'tcx> {
     pub moved: HashMap<DefId, bool>,
     /// See `lends_once`.
     pub once_lent: HashMap<DefId, bool>,
+    /// Those of them that refer to a shared map.
+    pub map_lent: HashSet<DefId>,
     /// Whether a function shares out work.
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
@@ -181,6 +183,7 @@ impl<'tcx> Tr<'tcx> {
             copies: HashMap::new(),
             moved: HashMap::new(),
             once_lent: HashMap::new(),
+            map_lent: Default::default(),
             pointed: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),

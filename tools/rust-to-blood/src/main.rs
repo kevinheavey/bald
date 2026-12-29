@@ -33,6 +33,7 @@ mod ints;
 mod iters;
 mod lent;
 mod locks;
+mod maps;
 mod merge;
 mod models;
 mod moved;

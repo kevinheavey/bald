@@ -1070,7 +1070,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | "str::as_ref" | "array::as_slice" => {
                 let t = first.unwrap();
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)
-                    || ["Vec", "String", "Box", "Arc", "Rc"].iter().any(|n| self.tr.adt_is(t, n));
+                    || ["Vec", "String", "Box", "Arc", "Rc", "Mmap"].iter().any(|n| self.tr.adt_is(t, n));
                 let out = output.peel_refs();
                 if let Some(inner) = self.tr.cow_of(t) {
                     let x = self.hold(&a[0], t, "cow", span)?;
@@ -1090,7 +1090,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "Default::default" => self.default_of(output, span)?,
             "slice::len" | "Vec::len" | "str::len" | "String::len" | "VecDeque::len" => {
-                format!("{}.len()", atom(&a[0]))
+                self.map_len(&a[0]).unwrap_or_else(|| format!("{}.len()", atom(&a[0])))
             }
             "slice::is_empty" | "Vec::is_empty" | "str::is_empty" | "String::is_empty" | "VecDeque::is_empty" => {
                 format!("{}.len() == 0", atom(&a[0]))
@@ -2432,6 +2432,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if let Some((def, args_of)) = self.copying_from(&name, args, t, span)? {
             return self.call_local(def, args_of, args, span);
+        }
+        if let Some(text) = self.tried(span, |cx| cx.map_call(def, args, t, span))? {
+            return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.host_call(def, args, t, span))? {
             return Ok(text);
