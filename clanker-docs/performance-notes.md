@@ -4,6 +4,32 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## LLD extraction with no archive roots (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows outstanding names. [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+starts from required definitions in `platforms/elf/core_select.ren`.
+In Bald's LLD mode, building the one-pass archive plan could visit
+72,321 shared-library names on a FeatherPad link even though no
+archive member could load.
+
+Record the libraries in input order. Collect object references and
+include the entry point and forced undefined names before looking
+at the libraries' definitions. An empty list of roots leaves only
+eager inputs live. Keep the existing checks for library references,
+COMMON symbols and non-default visibility, including weak references
+that add no root. A library without an exact key list still needs
+the walk that builds its map.
+
+On x86-64 Linux, CPUs 0–5, 192 paired runs per case with prebuilt
+inputs and the GCC or G++ driver used fresh outputs and empty caches.
+Across 12 copies of each build the geometric mean of paired LLD-mode
+times fell 4.1% for qpdf and 4.0% for FeatherPad. For Git and
+Xarchiver the change was under 0.5%. A second test with 216 pairs
+saved 3.8% and 4.5% for qpdf and FeatherPad. Another variant filtered
+active searches by name length and archive bucket. It gave similar
+results on those two links.
+
 ## Filtering GNU library names when an archive comes first (2026-12-28)
 
 An archive can make Bald check a shared library before the first group

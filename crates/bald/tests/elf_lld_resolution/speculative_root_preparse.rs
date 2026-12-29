@@ -136,3 +136,58 @@ fn a_provider_proposed_too_early_does_not_refuse_the_one_pass_plan() {
         assert!(diagnostics.contains("verified one-pass extraction: 4 inputs live"), "{diagnostics}");
     }
 }
+
+/// A COMMON or a weak hidden reference can require the ordinary engine
+/// without adding a root. The entry and `-u` can start an archive chain.
+#[test]
+fn shared_definitions_are_considered_when_an_archive_can_load() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let idle = t.object("idle.s", ".globl _start\n_start: ret\n");
+    let entry = t.object("entry.s", ".globl _start\n_start: jmp pick@PLT\n");
+    let common = t.object("common.s", ".comm pick,4,4\n.globl _start\n_start: ret\n");
+    let local = t.object("local.s", ".globl _start\n.weak pick\n.hidden pick\n_start: jmp pick@PLT\n");
+    let member = t.object("pick.s", ".globl pick\n.type pick,@function\npick: ret\n");
+    let indirect = t.object("via.s", ".globl via\nvia: jmp pick@PLT\n");
+    let archive = t.archive("providers.a", &[&member, &indirect], "crs");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    let shared = t.path("lib.so");
+    let image = t.path("result");
+
+    for style in ["--hash-style=gnu", "--hash-style=sysv"] {
+        uncached(&linker).args(["--no-fork", "-shared", style]).arg(&member).arg("-o").arg(&shared).checked_output();
+        for threads in [1, 4] {
+            for (root, first, flags, count) in [
+                (&idle, &shared, &[][..], Some(2)),
+                (&entry, &shared, &[], Some(2)),
+                (&entry, &archive, &[], Some(3)),
+                (&idle, &shared, &["-u", "via"], Some(3)),
+                (&idle, &shared, &["-e", "via"], Some(3)),
+                (&common, &shared, &[], None),
+                (&local, &shared, &[], None),
+            ] {
+                let last = if first == &shared { &archive } else { &shared };
+                let link = || {
+                    let mut command = uncached(&linker);
+                    command
+                        .args(["--no-fork", "--no-incremental", "--no-as-needed"])
+                        .arg(format!("--threads={threads}"))
+                        .args(flags)
+                        .args([root, first, last])
+                        .arg("-o")
+                        .arg(&image);
+                    command
+                };
+                link().checked_output();
+                let ordinary = std::fs::read(&image).unwrap();
+                let result = link().env("BALD_INTERNAL_VERIFY_ONEPASS", "1").checked_output();
+                let text = String::from_utf8_lossy(&result.stderr);
+                if let Some(count) = count {
+                    assert!(text.contains(&format!("verified one-pass extraction: {count} inputs live")), "{text}");
+                } else {
+                    assert!(!text.contains("verified one-pass extraction"), "{text}");
+                }
+                assert!(ordinary == std::fs::read(&image).unwrap(), "{root:?} {first:?} {style} {flags:?}");
+            }
+        }
+    }
+}
