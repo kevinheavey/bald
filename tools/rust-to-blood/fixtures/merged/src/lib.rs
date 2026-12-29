@@ -28,3 +28,20 @@ fn generic() {
 fn types() {
     assert_eq!(format!("{:?}", Shown::new(4)), "Shown(4)");
 }
+
+/// An exported macro is at the root of its own crate, not of this one.
+mod imported {
+    use merged_dep::doubled;
+
+    #[test]
+    fn macros() {
+        assert_eq!((doubled!(4), merged_dep::four()), (8, 4));
+    }
+}
+
+use merged_dep::doubled;
+
+#[test]
+fn at_the_root() {
+    assert_eq!(doubled!(5), 10);
+}
