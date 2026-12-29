@@ -28,6 +28,11 @@ catalog="$root/scripts/wasm-limits-aeneas-mutations.tsv"
 
 python3 "$project" --check
 
+# What the claim about whole links asks of a memory.
+mkdir reference
+(cd "$root/verification" && PATH="$(dirname "$lean"):$PATH" LEAN_PATH="$out/reference" \
+    python3 "$root/scripts/compile-lean.py" --deps WasmLinkLimited)
+
 translate() {
     local roots=()
     if [[ ${1:-} != Arg* ]]; then
@@ -141,11 +146,12 @@ check_mode() (
     translate_writer
     proofs "${baseline[@]}" WireDigits WireBits WireWrite WireEnd WireFlags WireMemory \
         LimitWire LimitBoundary
+    LEAN_PATH="$PWD:$out/reference:$libs" proofs LimitClaim
     for theorem in push collect new round divide heapCount heap initialCount initial maximumCount \
         growthCheck formatCheck count all fast limits_eq length recorded diagnostics evaluate_eq \
         checkHeap clean format_ok silent accepts rejects scale growthCap pageCap byteCap cursor \
         initial_exact covers maximum_exact grows_iff valid heap_valid initial_valid explicit_bounds \
-        enough accepts_iff layout access publicLayout sameFields encodedLayout longest
+        enough accepts_iff layout access publicLayout sameFields encodedLayout longest limits_sized
     do
         grep -F "'Wasm.Limits.$theorem' depends on axioms: " audit.log |
             grep -Eq 'depends on axioms: \[propext, (Classical[.]choice, )?Quot[.]sound\]$' || {

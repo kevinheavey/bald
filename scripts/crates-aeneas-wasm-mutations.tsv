@@ -141,6 +141,12 @@ NamesSettled	wasm-gc-roots	src/names.rs	if naming.settled(name) {	if !naming.set
 CommandLocal	wasm-linker-code	src/lib.rs	uint(&mut code, parameter);	uint(&mut code, parameter ^ 1);	some [0, 32, 0, 32, 1, 16, 9, 11]	some [0, 32, 1, 32, 0, 16, 9, 11]	WasmLinkerBodies	command_reads
 CommandTarget	wasm-linker-code	src/lib.rs	call(&mut code, target);	call(&mut code, target ^ 1);	some [0, 16, 255, 255, 255, 255, 15, 11]	some [0, 16, 254, 255, 255, 255, 15, 11]	WasmLinkerBodies	command_reads
 CommandDispatch	wasm-linker-code	src/lib.rs	if let Some(function) = constructors {	if let Some(function) = destructors.or(constructors) {	some [0, 16, 128, 1, 16, 1, 16, 255, 1, 11]	some [0, 16, 255, 1, 16, 1, 16, 255, 1, 11]	WasmLinkerBodies	command_reads
+PrefixTables	wasm-image-prefix	src/lib.rs	if !definitions.is_empty() {	if definitions.len() > 1 {	some [4, 4, 1, 112, 0, 2]	some []	WasmPrefix	write_tables_exact
+PrefixMemory	wasm-image-prefix	src/lib.rs	section(output, 5, p);	section(output, 4, p);	some [5, 3, 1, 0, 2]	some [4, 3, 1, 0, 2]	WasmPrefix	write_memory_exact
+PrefixBases	wasm-image-prefix	src/lib.rs	write_globals(&self.globals[..bases], p);	write_globals(&self.globals[bases..], p);	some [2, 8, 1, 1, 97, 1, 98, 3, 127, 0]	some [2, 15, 1, 1, 97, 1, 98, 3, 127, 0, 1, 97, 1, 98, 3, 127, 0]	WasmPrefixImports	write_exact
+PrefixOrder	wasm-image-prefix	src/lib.rs	if kind == 0 {	if kind != 0 {	some [2, 14, 2, 1, 97, 1, 98, 0, 3, 1, 97, 1, 99, 4, 0, 4]	some [2, 14, 2, 1, 97, 1, 99, 4, 0, 4, 1, 97, 1, 98, 0, 3]	WasmPrefixImports	picked_append
+PrefixFunctions	wasm-image-prefix	src/lib.rs	for _ in 0..layout.runtime_void_count() {	for _ in 0..layout.function_count {	some [3, 3, 2, 2, 2]	some [3, 4, 2, 2, 2, 2]	WasmPrefixFunctions	write_functions_exact
+PrefixTags	wasm-image-prefix	src/lib.rs	if tags.is_empty() {	if tags.len() > 1 {	some []	some [13, 1, 0]	WasmPrefixFunctions	write_tags_exact
 ExportGlobal	wasm-image-sections	src/exports.rs	2 => rows.push((name, 3,	2 => rows.push((name, 0,	some [(3, 7)]	some [(0, 7)]	WasmExportRow	symbol_exact
 ExportWrapper	wasm-image-sections	src/exports.rs	wrapper.unwrap_or(value.try_into()?)	if wrapper.is_some() { value.try_into()? } else { value.try_into()? }	some [(0, 9)]	some [(0, 7)]	WasmExportRow	symbol_exact
 ExportThread	wasm-image-sections	src/exports.rs	if tls { value.wrapping_sub(addresses.tls_base) } else { value }	if tls { value } else { value.wrapping_sub(addresses.tls_base) }	some [(127, [65, 6, 11])]	some [(127, [65, 134, 8, 11])]	WasmExportRow	symbol_exact
@@ -153,6 +159,9 @@ GlobalAlign	wasm-image-sections	src/globals.rs	1u64 << log2	u64::from(log2)	some
 TailGlobals	wasm-image-sections	src/lib.rs	if !globals.is_empty() {	if globals.len() > 1 {	some [6, 6, 1, 127, 0, 65, 5, 11]	some []	WasmTail	write_globals_exact
 TailExports	wasm-image-sections	src/lib.rs	if !export_rows.is_empty() {	if export_rows.len() > 1 {	some [7, 5, 1, 1, 120, 3, 7]	some []	WasmTail	write_exports_exact
 TailStart	wasm-image-sections	src/lib.rs	layout.start_id.or(layout.init_memory_id()).or(layout.global_relocs_id)	layout.start_id.or(layout.global_relocs_id).or(layout.init_memory_id())	some [8, 1, 3]	some [8, 1, 4]	WasmTail	write_start_exact
+TailCount	wasm-image-sections	src/lib.rs	if count != 0 && copies_data {	if count != 0 || copies_data {	some []	some [12, 1, 3]	WasmTail	write_data_count_exact
+ElementCount	wasm-image-sections	src/elements.rs	+ u32::from(declares)	+ u32::from(!declares)	some 1	some 0	WasmElementSection	count_exact
+ElementBase	wasm-image-sections	src/elements.rs	i.module == "env" && i.name == "__table_base"	i.module == "env" && i.name == "__memory_base"	some true	some false	WasmElementSection	offset_exact
 PlaceAlign	wasm-memory-layout	src/lib.rs	bald_wasm_select::select::align(address, self.0)	bald_wasm_select::select::align(address, self.0 + 1)	some (some 24)	some (some 32)	WasmPlaceSteps	align_ok
 PlaceSize	wasm-memory-layout	src/place.rs	d.bytes.len() as u64)	0)	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1032, some 1032, some 1036, some 1040], 1042)	WasmPlaceRun	run_ok
 PlaceSequence	wasm-memory-layout	layout-sequence:src/lib.rs	end = end.checked_add(size)	end = end.checked_add(size / 2)	some ([some 1032, some 1040, some 1043, some 1047, some 1052], 1054)	some ([some 1032, some 1040, some 1041, some 1045, some 1050], 1052)	WasmPlaceSteps	sequence_ok

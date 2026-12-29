@@ -142,7 +142,7 @@ impl<'o, 'a> ExportOrder<'o, 'a> {
     }
 
     /// The order for these exports. `several` is whether the module has another one than memory. `data` is in output order.
-    pub(crate) fn of_exports(
+    pub fn of_exports(
         patcher: &Patcher<'o, 'a>,
         exports: &BTreeMap<String, Ref>,
         runtime: &BTreeSet<RuntimeExport>,
@@ -179,7 +179,8 @@ impl<'o, 'a> ExportOrder<'o, 'a> {
     }
 
     /// The sort key of an export of this symbol.
-    pub(crate) fn symbol_rank(&self, objects: &[Object<'_>], r: Ref) -> Rank {
+    #[inline]
+    pub fn symbol_rank(&self, objects: &[Object<'_>], r: Ref) -> Rank {
         self.rank(bald_wasm_wrap::wrap::output_name(self.inputs.opts, objects[r.0].symbols[r.1].name))
     }
 

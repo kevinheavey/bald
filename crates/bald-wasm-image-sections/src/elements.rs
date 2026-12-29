@@ -66,6 +66,18 @@ impl Elements<'_> {
         Ok(())
     }
 
+    /// How many segments there are, with one that declares functions.
+    fn count(&self, declares: bool) -> u32 {
+        self.passive.len() as u32 + u32::from(!self.functions.is_empty()) + u32::from(declares)
+    }
+
+    fn write_passives(&self, patcher: &Patcher<'_, '_>, p: &mut Vec<u8>) -> Result<()> {
+        for &(oi, _, element) in self.passive {
+            write_passive(oi, element, patcher, p)?;
+        }
+        Ok(())
+    }
+
     /// `declared` counts all functions.
     pub(crate) fn write(
         &self,
@@ -75,21 +87,21 @@ impl Elements<'_> {
         output: &mut Vec<u8>,
         p: &mut Vec<u8>,
     ) -> Result<()> {
-        let declare_functions = declares_functions(patcher);
-        if !self.functions.is_empty() || declare_functions || !self.passive.is_empty() {
-            p.clear();
-            uint(p, self.passive.len() as u32 + u32::from(!self.functions.is_empty()) + u32::from(declare_functions));
-            for &(oi, _, element) in self.passive {
-                write_passive(oi, element, patcher, p)?;
-            }
-            if !self.functions.is_empty() {
-                self.write_active(imports, patcher, p)?;
-            }
-            if declare_functions {
-                sections::declared_functions(p, declared);
-            }
-            section(output, 9, p);
+        let declares = declares_functions(patcher);
+        let count = self.count(declares);
+        if count == 0 {
+            return Ok(());
         }
+        p.clear();
+        uint(p, count);
+        self.write_passives(patcher, p)?;
+        if !self.functions.is_empty() {
+            self.write_active(imports, patcher, p)?;
+        }
+        if declares {
+            sections::declared_functions(p, declared);
+        }
+        section(output, 9, p);
         Ok(())
     }
 }

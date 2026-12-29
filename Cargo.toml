@@ -1699,6 +1699,7 @@ bald-wasm-definitions = { path = "crates/bald-wasm-definitions", version = "8.0.
 bald-wasm-dso = { path = "crates/bald-wasm-dso", version = "11.0.0" }
 bald-wasm-dwarf = { path = "crates/bald-wasm-dwarf", version = "13.0.0" }
 bald-wasm-emit = { path = "crates/bald-wasm-emit", version = "6.0.0" }
+bald-wasm-export-order = { path = "crates/bald-wasm-export-order", version = "1.0.0" }
 bald-wasm-features = { path = "crates/bald-wasm-features", version = "11.0.0" }
 bald-wasm-finish = { path = "crates/bald-wasm-finish", version = "4.0.0" }
 bald-wasm-frontend = { path = "crates/bald-wasm-frontend", version = "1.0.0" }

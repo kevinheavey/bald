@@ -2446,16 +2446,45 @@ from the types that it returns.
   [WasmLinkExportRows](../verification/WasmLinkExportRows.lean) is the part without Rust. The claim spells names with one letter for each byte, so
   names that aren't ASCII go through `CoreLink.named`.
 - [WasmGlobalsOwn](../verification/aeneas/WasmGlobalsOwn.lean)`.own_exact`: type and initial value of each global that the linker makes.
+- [WasmGlobalsLive](../verification/aeneas/WasmGlobalsLive.lean)`.live_exact`: each global of the inputs that is kept, with its type and initial value. The value has the
+  input's bytes unless it names a function, a global or a type.
+- [WasmGlobalsAddress](../verification/aeneas/WasmGlobalsAddress.lean)`.addresses_exact`: one global for each address that position-independent code loads.
+- [WasmElementSection](../verification/aeneas/WasmElementSection.lean)`.write_exact`: segments that fill tables. First come those of the inputs, then the functions whose
+  addresses are taken (`offset_exact` says where they start), then a segment that declares all functions. It takes from
+  [the writer of one segment](../verification/aeneas/WasmElements.lean) what a segment of an input becomes (`Copies`).
+- [WasmSectionSteps](../verification/aeneas/WasmSectionSteps.lean)`.emit_laid`: behind a valid start of a file, `emit` adds globals, exports, the start function and
+  elements in this order. `count_laid` adds the count of data segments. [WasmLinkAssembled](../verification/WasmLinkAssembled.lean)`.Laid.decode` then says what the whole file
+  decodes to, from what the code and data sections read as.
+- [WasmTableEntries](../verification/aeneas/WasmTableEntries.lean)`.entries_exact`: when the module starts, entry `k` of its own has function `k` of Bald's list, and no active segment
+  goes elsewhere. The entries start at `__table_base` or at `--table-base`. Left out are modules with 64-bit memory that take `__table_base32` from a loader, which the claim doesn't know.
+- [WasmGlobalSpace](../verification/aeneas/WasmGlobalSpace.lean)`.global_placed`: a global that Bald copies is the one of its file, and its number counts imports, the linker's own
+  globals and those copied before it. `Reads` says what the reader of objects and relocations owe.
 
-The theorems hold for whatever order `ExportOrder` gives, and assume nothing about what the tables mean. They say nothing yet about the
-globals that inputs define, those with addresses for position-independent code, or that no two exports have one name.
+The theorems hold for whatever order `ExportOrder` gives, and assume nothing about what the tables mean. They say nothing yet about
+globals whose initial value names something, or that no two exports have one name.
 Charon and Aeneas take about two minutes for the whole function. This took functions of the size of one step each, and output buffers
 that are arguments of their own: the struct of inputs had one lifetime for them and for its tables.
 
-The `emit` functions of `bald-wasm-image-prefix` and `bald-wasm-partial-emit` have no
-theorem. Aeneas stops on the first with "Not implemented", where it joins the two sides of
-a branch that hold shared borrows (`InterpJoin.ml`). The theorems start from the rows. The
-[linker comparison](link-wasm.md#linking) and the proved
+The entry `wasm-image-prefix` is about what `bald-wasm-image-prefix` writes before the globals. Each section has the bytes of the Lean linker's codec for these rows,
+and is left out if it would be empty:
+
+- [WasmPrefix](../verification/aeneas/WasmPrefix.lean): types, tables and memory.
+- [WasmPrefixImports](../verification/aeneas/WasmPrefixImports.lean)`.write_exact`: imports of memory, tables, the loader's bases, functions and tags in the order that
+  was chosen, and other globals.
+- [WasmPrefixFunctions](../verification/aeneas/WasmPrefixFunctions.lean): the types of functions, first the linker's own, then those of the inputs around the stubs for weak
+  functions, then wrappers of commands. Also the types of tags.
+- [WasmPrefixLoader](../verification/aeneas/WasmPrefixLoader.lean)`.describe_exact`: `dylink.0` has the sizes, the needed libraries, the run paths, and whatever flags
+  `tls_exports` and `weak_imports` give.
+- [WasmPrefixSteps](../verification/aeneas/WasmPrefixSteps.lean): when `dylink.0` is written, and the order of all of these after the header.
+  By `emit_laid`, these bytes start a file that decodes to exactly these sections.
+- [WasmImportSpaces](../verification/aeneas/WasmImportSpaces.lean): a module counts its imports of each kind apart. By `spaces`, those of one kind are Bald's list of it, if the
+  chosen order has each function and tag once, and both in their order (`InOrder`). So the place in the list is the number that the claim asks for, and
+  tables, tags and globals of the module's own come after.
+
+Nothing says yet that these lists have the imports that the claim wants. No mutant is about the last three modules, since a run of them needs all options of a link.
+`bald-wasm-partial-emit` has no theorem. Aeneas
+stopped on both `emit` functions with "Not implemented", where it joins the two sides of a branch that hold shared borrows (`InterpJoin.ml`).
+Cutting the first into functions was enough. The [linker comparison](link-wasm.md#linking) and the proved
 [checker of whole links](wasm-link-meaning.md) cover the choice of rows on programs. `imports::run`,
 which orders and merges imports, writes no bytes.
 
@@ -3615,6 +3644,11 @@ saturation. The [two reporters](../verification/aeneas/LimitReport.lean)
 stop on the first field error or collect all of them. A format error is
 visible only when there are no field errors. At most eight entries are
 pushed, assuming allocation succeeds.
+
+[LimitClaim](../verification/aeneas/LimitClaim.lean)`.limits_sized` joins this to [the claim](wasm-link-claim.md#stages): the memory has room for the
+initial heap, the requested size, and the maximum that the options ask for or wasm-ld would choose (`Sized`).
+[WasmLinkLimited](../verification/WasmLinkLimited.lean) turns that into `Limited`, if everything with a fixed place is below the heap's start (`Below`). The caller has to show that, and
+that options are read as the claim reads them (`Speaks`).
 
 For every fitting layout the [encoder proof](../verification/aeneas/LimitWire.lean)
 identifies the two translations of the descriptor by constructor and field.

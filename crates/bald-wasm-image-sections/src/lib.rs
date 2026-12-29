@@ -2,6 +2,7 @@
 use anyhow::{Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{section, uint};
+use bald_wasm_export_order::{ExportOrder, Rank};
 use bald_wasm_index_sections as sections;
 use bald_wasm_memory_types::{FinalFunctions, Initialization};
 use bald_wasm_object::object::Object;
@@ -9,10 +10,7 @@ use bald_wasm_options::{RuntimeExport, SyntheticGlobal};
 use hashbrown::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
 
-use export_order::{ExportOrder, Rank};
-
 mod elements;
-pub mod export_order;
 mod exports;
 mod globals;
 
@@ -180,6 +178,15 @@ fn write_start(layout: &FinalFunctions, output: &mut Vec<u8>, p: &mut Vec<u8>) {
         p.clear();
         uint(p, start);
         section(output, 8, p);
+    }
+}
+
+/// The number of data segments, for code that copies from them. Like wasm-ld, a module without data has no such section.
+pub fn write_data_count(count: u32, copies_data: bool, output: &mut Vec<u8>, p: &mut Vec<u8>) {
+    if count != 0 && copies_data {
+        p.clear();
+        uint(p, count);
+        section(output, 12, p);
     }
 }
 

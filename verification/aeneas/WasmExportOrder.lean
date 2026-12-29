@@ -120,7 +120,7 @@ theorem cached_perm {T F K : Type} {key : core.ops.function.FnMut F T K} {ord : 
   sorted_perm (key := key) law h
 
 /-- Ranking keeps every export with its symbol. -/
-theorem in_order_perm {exports : alloc.collections.btree.map.BTreeMap String Ref alloc.alloc.Global} {order : export_order.ExportOrder}
+theorem in_order_perm {exports : alloc.collections.btree.map.BTreeMap String Ref alloc.alloc.Global} {order : bald_wasm_export_order.ExportOrder}
     {objects : Slice bald_wasm_object.object.Object} {out}
     (h : in_order exports order objects = ok out) : (out.val.map Prod.snd).Perm exports.entries := by
   unfold in_order at h

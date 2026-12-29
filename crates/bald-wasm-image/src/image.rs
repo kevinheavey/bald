@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
-use bald_wasm_binary::binary::{Custom, blob, section, uint, uint_len};
+use bald_wasm_binary::binary::{Custom, blob, uint_len};
 use bald_wasm_image_layout::layout::Image;
 use bald_wasm_object::object::{Reloc, TRAP_BODY};
 use bald_wasm_output::output::Linked;
@@ -446,13 +446,9 @@ pub fn image(
     } else {
         data_count
     };
-    // As in wasm-ld, threads need the data count for their TLS templates;
-    // without data segments there is no count section.
-    if output_data_count != 0 && (opts.shared_memory() || !passive_data.is_empty() || opts.cooperative_threading()) {
-        p.clear();
-        uint(&mut p, output_data_count);
-        section(&mut output, 12, &p);
-    }
+    // As in wasm-ld, threads need the data count for their TLS templates.
+    let copies_data = opts.shared_memory() || !passive_data.is_empty() || opts.cooperative_threading();
+    bald_wasm_image_sections::write_data_count(output_data_count, copies_data, &mut output, &mut p);
     // Linker functions precede native code; command wrappers follow it.
     // Build their small prefix before reserving the native body span.
     let code_tail = (|| -> Result<(Vec<u8>, usize)> {

@@ -1,0 +1,76 @@
+import LimitFits
+import WasmLinkLimited
+
+/-! The limits that Bald gives a memory are those that the claim about whole links asks for (`WasmLink.Meaning.Limited`),
+given what it read from the command line and where the heap may begin. -/
+open Aeneas Aeneas.Std Result limits
+open WasmLink.Meaning (Sized)
+namespace Wasm.Limits
+
+/-- The request holds what the settings of a link say. Memory with pages of one byte is not in the claim. -/
+structure Speaks (s : WasmLink.Settings) (x : LimitErrors) : Prop where
+  page : x.config.page = .Standard
+  heap : x.config.heap.val = s.initialHeap
+  initial : x.config.initial.map (fun n => (bytes n).val) = s.initialMemory
+  maximum : match x.config.maximum with
+    | .Bytes n => s.maxMemory = some (bytes n).val
+    | .Fixed => s.maxMemory = none ∧ s.growableMemory = false
+    | .Automatic => s.maxMemory = none ∧ s.growableMemory = true
+  wide : x.memory64 = s.options.wide
+  shared : x.shared = s.options.shared
+  pic : x.pic = s.options.movable
+
+/-- The reference's limits for a memory. -/
+def meaning (m : MemoryType) : WasmLink.Limits where
+  min := m.initial.val
+  max := (cap m.growth).map (·.val)
+  shared := match m.growth with | .Shared _ => true | _ => false
+  wide := m.memory64
+  page := match m.page with | .Byte => some 0 | .Standard => none
+
+/-- **A memory that Bald accepts is as the claim asks,** if what has a fixed place ends where Bald lets the heap begin. -/
+theorem limits_sized {s : WasmLink.Settings} {x : LimitErrors} (speaks : Speaks s x) {m : MemoryType}
+    (run : MemoryConfig.limits x.config x.heap_base x.memory64 x.shared x.pic = ok (.Ok m)) :
+    Sized s x.heap_base.val (meaning m) ∧ (meaning m).shared = s.options.shared := by
+  obtain ⟨page,heap,first,maximum,wide,shared,pic⟩ := speaks
+  rcases layout x with ⟨fit,run',lo,hi,p,w,sh⟩ | ⟨_,run',_⟩
+  swap
+  · rw [run'] at run; simp at run
+  obtain rfl : descriptor x = m := by simpa [run'] using run
+  have unit : span x = 65536 := by simp [span,page,pageSize]
+  have min_ : (meaning (descriptor x)).min = initialPages x := lo
+  have max_ : (meaning (descriptor x)).max = maxPages x := hi
+  refine ⟨⟨w.trans wide,by simp [meaning,page],?_,?_,?_⟩,sh.trans shared⟩
+  · -- Room for what is there and for the heap.
+    rw [min_,initialPages,unit,← heap]
+    change required x ≤ _ * 65536
+    split
+    · rw [Nat.ceilDiv_eq_add_pred_div]
+      omega
+    · rename_i n e
+      obtain ⟨whole,low,_⟩ := fit.requested n e
+      rw [unit] at whole
+      omega
+  · intro n h
+    rw [← first] at h
+    obtain ⟨k,e,rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨whole,_⟩ := fit.requested k e
+    rw [unit] at whole
+    rw [min_,initialPages,e,unit]
+    change _ * 65536 = _
+    simp only
+    omega
+  · rw [max_,min_,maxPages]
+    have pages : top x = s.options.mostMemory/WasmLink.Meaning.pageSize := by
+      unfold top WasmLink.Meaning.Options.mostMemory
+      rw [page,wide]
+      cases s.options.wide <;> decide
+    cases e : x.config.maximum <;> simp only [e] at maximum
+    · simp only [maximum.1,maximum.2,WasmLink.Settings.usualLimit,fixed,shared,pic,pages,WasmLink.Meaning.pageSize]
+      simp
+    · simp only [maximum.1,maximum.2,WasmLink.Settings.usualLimit,fixed,shared,pic,pages,WasmLink.Meaning.pageSize]
+      simp
+    · simp only [maximum,unit,WasmLink.Meaning.pageSize]
+
+#print axioms limits_sized
+end Wasm.Limits

@@ -11,7 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-wasm-memory-types.workspace = true
 bald-wasm-memory-policy.workspace = true
-bald-wasm-value-types.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-tables.workspace = true
 bald-wasm-object.workspace = true
@@ -19,7 +18,7 @@ bald-wasm-dso.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-index-sections.workspace = true
 bald-wasm-options.workspace = true
-bald-wasm-image-sections.workspace = true
+bald-wasm-export-order.workspace = true
 bald-wasm-wrap.workspace = true
 anyhow.workspace = true
 

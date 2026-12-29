@@ -7125,6 +7125,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-export-order"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-binary",
+ "bald-wasm-object",
+ "bald-wasm-options",
+ "bald-wasm-patch",
+ "bald-wasm-wrap",
+ "hashbrown 0.15.5",
+]
+
+[[package]]
 name = "bald-wasm-features"
 version = "11.0.0"
 dependencies = [
@@ -7398,7 +7410,7 @@ dependencies = [
  "bald-wasm-compress",
  "bald-wasm-customs",
  "bald-wasm-dso",
- "bald-wasm-image-sections",
+ "bald-wasm-export-order",
  "bald-wasm-import-names",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-linker-code",
@@ -7424,7 +7436,7 @@ dependencies = [
  "anyhow",
  "bald-wasm-binary",
  "bald-wasm-dso",
- "bald-wasm-image-sections",
+ "bald-wasm-export-order",
  "bald-wasm-index-sections",
  "bald-wasm-memory-policy",
  "bald-wasm-memory-types",
@@ -7432,7 +7444,6 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-tables",
  "bald-wasm-types",
- "bald-wasm-value-types",
  "bald-wasm-wrap",
 ]
 
@@ -7444,6 +7455,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-compress",
  "bald-wasm-const-expr",
+ "bald-wasm-export-order",
  "bald-wasm-got-module",
  "bald-wasm-index-sections",
  "bald-wasm-memory-types",
@@ -7453,7 +7465,6 @@ dependencies = [
  "bald-wasm-tables",
  "bald-wasm-value-types",
  "bald-wasm-values",
- "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
 

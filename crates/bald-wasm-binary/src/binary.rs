@@ -244,10 +244,12 @@ impl Pointer {
         out.push(0x0b);
     }
 }
+#[inline]
 pub fn blob(out: &mut Vec<u8>, bytes: &[u8]) {
     uint(out, bytes.len().try_into().expect("wasm32 output length"));
     out.extend_from_slice(bytes);
 }
+#[inline]
 pub fn name(out: &mut Vec<u8>, s: &str) {
     blob(out, s.as_bytes());
 }

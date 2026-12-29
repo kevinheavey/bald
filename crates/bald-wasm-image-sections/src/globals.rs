@@ -73,26 +73,39 @@ pub(crate) fn live(
     Ok(())
 }
 
+/// The symbols whose addresses are in globals of this module, by the index of the global.
+fn address_rows(patcher: &Patcher<'_, '_>) -> Vec<(u32, Ref)> {
+    let own = patcher.got.iter().filter(|(r, _)| !patcher.dynamic_got.contains_key(r));
+    let mut rows: Vec<_> = own.map(|(&r, &index)| (index, r)).collect();
+    rows.sort_unstable();
+    rows
+}
+
+/// What the global for the address of a symbol starts with, and whether it changes later.
+fn address(r: Ref, patcher: &Patcher<'_, '_>) -> Result<(u64, bool)> {
+    let opts = patcher.opts;
+    let symbol = &patcher.inputs.objects()[r.0].symbols[r.1];
+    let value = patcher.values[&r];
+    let tls = opts.shared_memory() && symbol.flags & 0x100 != 0;
+    if symbol.kind != 0 {
+        return Ok((value, opts.pic() || tls));
+    }
+    // As in wasm-ld, a stub function's null address is a constant.
+    let stub = patcher.is_stub(value);
+    Ok((patcher.direct_function(r, value)?.absolute(), (opts.pic() && !stub) || tls))
+}
+
 /// Make the globals that hold addresses for position-independent code.
 pub(crate) fn addresses(addresses: Addresses, patcher: &Patcher<'_, '_>, globals: &mut Vec<Global>) -> Result<()> {
-    let (opts, objects) = (patcher.opts, patcher.inputs.objects());
-    let own = patcher.got.iter().filter(|(r, _)| !patcher.dynamic_got.contains_key(r));
-    let mut got_rows: Vec<_> = own.map(|(&r, &index)| (index, r)).collect();
-    got_rows.sort_unstable();
     let mut last = None;
-    for (index, r) in got_rows {
+    for (index, r) in address_rows(patcher) {
         // Undefined references to one symbol share an entry.
         if last == Some(index) {
             continue;
         }
         last = Some(index);
-        let value = patcher.values[&r];
-        let function = objects[r.0].symbols[r.1].kind == 0;
-        // As in wasm-ld, a stub function's null address is a constant.
-        let stub = function && patcher.is_stub(value);
-        let value = if function { patcher.direct_function(r, value)?.absolute() } else { value };
-        let tls = opts.shared_memory() && objects[r.0].symbols[r.1].flags & 0x100 != 0;
-        addresses.push(globals, value, (opts.pic() && !stub) || tls)?;
+        let (value, mutable) = address(r, patcher)?;
+        addresses.push(globals, value, mutable)?;
     }
     Ok(())
 }

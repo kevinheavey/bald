@@ -227,12 +227,8 @@ pub fn prepare<'ctx, 'a>(
             let symbol = |r: &Ref| bald_wasm_wrap::wrap::output_name(opts, objects[r.0].symbols[r.1].name);
             // wasm-ld makes the wrappers in its symbol table's order, the
             // order the export section follows too, not by export name.
-            let order = bald_wasm_image_sections::export_order::ExportOrder::new(
-                opts,
-                objects,
-                active,
-                Some(&mut targets.iter().map(symbol)),
-            );
+            let order =
+                bald_wasm_export_order::ExportOrder::new(opts, objects, active, Some(&mut targets.iter().map(symbol)));
             targets.sort_by_cached_key(|r| order.rank(symbol(r)));
         }
         for r in targets {

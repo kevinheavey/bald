@@ -1,5 +1,5 @@
 //! The order of exports, as in wasm-ld.
-use bald_wasm_image_sections::export_order::ExportOrder;
+use bald_wasm_export_order::ExportOrder;
 use bald_wasm_object::object::{Import, Object, Symbol};
 use bald_wasm_options::Options;
 
