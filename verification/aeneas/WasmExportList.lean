@@ -93,6 +93,23 @@ theorem at_vec {T : Type} {v : alloc.vec.Vec T} {i : Std.Usize} {x : T}
     (h : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = ok x) : v.val[i.val]? = some x := by
   exact at_slice h
 
+theorem fold_found {K V : Type} [DecidableEq K] {same_ : K → K → Result Bool} (is : ∀ {a b c}, same_ a b = ok c → c = decide (a = b))
+    {m : List (K × V)} {k : K} {o : Option V}
+    (h : m.foldr (fun (l,v) rest => do let b ← same_ k l; if b then ok (some v) else rest) (ok none) = ok o) : o = found m k := by
+  induction m generalizing o with
+  | nil => cases same h; rfl
+  | cons x m ih =>
+    rw [List.foldr_cons] at h
+    obtain ⟨b,eq,h⟩ := bind_ok.mp h
+    cases is eq
+    by_cases here : k = x.1
+    · simp only [here,decide_true,ite_true] at h
+      cases same h
+      simp [found,here]
+    · simp only [here,decide_false,Bool.false_eq_true,ite_false] at h
+      rw [ih h]
+      simp [found,here]
+
 theorem wrapper_is {m : List (Ref × Std.U32)} {r : Ref} {o}
     (h : hashbrown_1.map.HashMap.get (Pair.Insts.CoreCmpEq core.cmp.EqUsize core.cmp.EqUsize)
       (Pair.Insts.CoreHashHash Usize.Insts.CoreHashHash Usize.Insts.CoreHashHash)
@@ -101,25 +118,11 @@ theorem wrapper_is {m : List (Ref × Std.U32)} {r : Ref} {o}
       (Pair.Insts.CoreHashHash Usize.Insts.CoreHashHash Usize.Insts.CoreHashHash)
       (equivalent.Equivalent.Blanket (Pair.Insts.CoreCmpEq core.cmp.EqUsize core.cmp.EqUsize)
         (core.borrow.Borrow.Blanket Ref)) m r = ok o) : o = found m r := by
-  induction m generalizing o with
-  | nil => cases same h; rfl
-  | cons x m ih =>
-    unfold hashbrown_1.map.HashMap.get at h
-    rw [List.foldr_cons] at h
-    obtain ⟨b,eq,h⟩ := bind_ok.mp h
-    have eq : b = decide (r = x.1) := by
-      obtain ⟨_,go,eq⟩ := bind_ok.mp eq
-      cases same go
-      simp [core.tuple.PartialEqPair.eq] at eq
-      split at eq <;> cases same eq <;> simp_all [Prod.ext_iff]
-    subst eq
-    by_cases here : r = x.1
-    · simp only [here,decide_true,ite_true] at h
-      cases same h
-      simp [found,here]
-    · simp only [here,decide_false,Bool.false_eq_true,ite_false] at h
-      rw [ih h]
-      simp [found,here]
+  refine fold_found (fun {a b c} eq => ?_) h
+  obtain ⟨_,go,eq⟩ := bind_ok.mp eq
+  cases same go
+  simp [core.tuple.PartialEqPair.eq] at eq
+  split at eq <;> cases same eq <;> simp_all [Prod.ext_iff]
 
 theorem next_nil {T : Type} {v : alloc.vec.into_iter.IntoIter T} (h : (show alloc.vec.Vec T from v).val = []) :
     alloc.vec.into_iter.IteratorIntoIter.next v = ok (none,v) := by

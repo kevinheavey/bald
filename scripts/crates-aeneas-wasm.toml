@@ -122,7 +122,7 @@ modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmR
 [wasm-image-sections]
 roots = ["crate::emit"]
 opaque = ["crate::export_order::_::_"]
-include = ["bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_options::_::name"]
+include = ["bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_options::_::name", "bald_wasm_options::_::eq", "bald_wasm_options::_::pic", "bald_wasm_options::_::shared_memory", "bald_wasm_options::_::multithreaded", "bald_wasm_options::_::startup_tls_base", "bald_wasm_output_kind::_"]
 uses = ["binary-write", "wasm-binary"]
 labels = true
 parallel = true
