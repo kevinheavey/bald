@@ -25,6 +25,10 @@ struct Found<'a> {
     shards: Vec<Vec<(u64, &'a [u8])>>,
 }
 
+/// The distinct strings of one shard, and the number of each batch's strings
+/// among them.
+type Unique<'a> = (Vec<&'a [u8]>, Vec<Vec<u32>>);
+
 /// The merged bytes of `inputs`, and the offsets of each one's strings. Each
 /// input is empty or ends with a NUL. The result does not depend on `par`.
 pub fn merge(par: Option<&Par>, inputs: &[&[u8]]) -> (Vec<u8>, Vec<Offsets>) {
@@ -33,48 +37,34 @@ pub fn merge(par: Option<&Par>, inputs: &[&[u8]]) -> (Vec<u8>, Vec<Offsets>) {
     // The batches of each input.
     let mut ends = Vec::with_capacity(inputs.len());
     for &input in inputs {
-        let mut at = 0;
-        while at < input.len() {
-            let least = at + BATCH.min(input.len() - at);
-            let end = least + bald_input_name::find_nul(&input[least - 1..]).expect("a final NUL");
-            batches.push(Batch { start: at as u64, bytes: &input[at..end] });
-            at = end;
-        }
+        cut(input, &mut batches);
         ends.push(batches.len());
     }
     let found = map(par, batches, |batch| find(&batch, shards));
-    let tables =
-        map(par, (0..shards).collect(), |shard| unique(found.iter().map(|batch| batch.shards[shard].as_slice())));
+    let tables = map(par, (0..shards).collect(), |shard| unique(&found, shard));
     // Number the shards' strings one after the other.
     let mut first = Vec::with_capacity(shards);
     let mut strings: Vec<&[u8]> = Vec::with_capacity(tables.iter().map(|(strings, _)| strings.len()).sum());
     for (unique, _) in &tables {
         first.push(strings.len());
-        strings.extend(unique);
+        strings.extend_from_slice(unique);
     }
     let (bytes, placed) = bald_string_tail::lay_out(par, &strings, 0);
     let numbered = (found.into_iter().enumerate()).collect();
-    let mut offsets = map(par, numbered, |(batch, found): (usize, Found<'_>)| {
-        let mut next: Vec<_> = tables.iter().map(|(_, ids)| ids[batch].iter()).collect();
-        let place = |(start, shard): (u64, u8)| {
-            let shard = usize::from(shard);
-            let id = next[shard].next().expect("an ID for each string");
-            (start, placed[first[shard] + *id as usize])
-        };
-        found.strings.into_iter().map(place).collect::<Offsets>()
-    })
-    .into_iter();
-    let mut start = 0;
-    let offsets = (ends.into_iter())
-        .map(|end| {
-            let count = end - std::mem::replace(&mut start, end);
-            let mut parts = offsets.by_ref().take(count);
-            let mut all = parts.next().unwrap_or_default();
-            parts.for_each(|more| all.extend(more));
-            all
-        })
-        .collect();
-    (bytes, offsets)
+    let offsets =
+        map(par, numbered, |(batch, found): (usize, Found<'_>)| place(&found.strings, batch, &tables, &first, &placed));
+    (bytes, join(offsets, ends))
+}
+
+/// Cut an input into batches after strings.
+fn cut<'a>(input: &'a [u8], batches: &mut Vec<Batch<'a>>) {
+    let mut at = 0;
+    while at < input.len() {
+        let least = at + BATCH.min(input.len() - at);
+        let end = least + bald_input_name::find_nul(&input[least - 1..]).expect("a final NUL");
+        batches.push(Batch { start: at as u64, bytes: &input[at..end] });
+        at = end;
+    }
 }
 
 fn find<'a>(batch: &Batch<'a>, shards: usize) -> Found<'a> {
@@ -93,38 +83,78 @@ fn find<'a>(batch: &Batch<'a>, shards: usize) -> Found<'a> {
     found
 }
 
-/// The distinct strings of one shard, and the number of each batch's strings
-/// among them.
-fn unique<'a, 'f>(batches: impl Iterator<Item = &'f [(u64, &'a [u8])]>) -> (Vec<&'a [u8]>, Vec<Vec<u32>>)
-where
-    'a: 'f,
-{
-    let mut table: HashTable<(u64, u32)> = HashTable::new();
-    let mut strings: Vec<&[u8]> = Vec::new();
-    let ids = batches
-        .map(|batch| {
-            (batch.iter())
-                .map(|&(hash, string)| {
-                    let known = |&(other, id): &(u64, u32)| other == hash && strings[id as usize] == string;
-                    let entry = table.entry(hash, known, |&(hash, _)| hash);
-                    let new = u32::try_from(strings.len()).expect("fewer than 2^32 strings");
-                    let id = entry.or_insert((hash, new)).get().1;
-                    if id == new {
-                        strings.push(string);
-                    }
-                    id
-                })
-                .collect()
-        })
-        .collect();
+fn unique<'a>(found: &[Found<'a>], shard: usize) -> Unique<'a> {
+    let mut table = HashTable::new();
+    let mut strings = Vec::new();
+    let mut ids = Vec::with_capacity(found.len());
+    for batch in found {
+        let batch = &batch.shards[shard];
+        let mut numbers = Vec::with_capacity(batch.len());
+        for &(hash, string) in batch {
+            numbers.push(number(&mut table, &mut strings, hash, string));
+        }
+        ids.push(numbers);
+    }
     (strings, ids)
+}
+
+/// The number of a string, which is new or one of `strings`.
+#[inline]
+fn number<'a>(table: &mut HashTable<(u64, u32)>, strings: &mut Vec<&'a [u8]>, hash: u64, string: &'a [u8]) -> u32 {
+    let new = u32::try_from(strings.len()).expect("fewer than 2^32 strings");
+    let known = |&(other, id): &(u64, u32)| other == hash && strings[id as usize] == string;
+    let id = table.entry(hash, known, |&(hash, _)| hash).or_insert((hash, new)).get().1;
+    if id == new {
+        strings.push(string);
+    }
+    id
+}
+
+/// Where each string of a batch starts, there and in the merged bytes. `first`
+/// has the number of each shard's first string, and `placed` where each is.
+fn place(strings: &[(u64, u8)], batch: usize, tables: &[Unique<'_>], first: &[usize], placed: &[u64]) -> Offsets {
+    let mut next = vec![0; tables.len()];
+    let mut offsets = Vec::with_capacity(strings.len());
+    for &(start, shard) in strings {
+        let shard = usize::from(shard);
+        let id = tables[shard].1[batch][next[shard]];
+        next[shard] += 1;
+        offsets.push((start, placed[first[shard] + id as usize]));
+    }
+    offsets
+}
+
+/// The offsets of each input's strings, from those of its batches.
+fn join(mut offsets: Vec<Offsets>, ends: Vec<usize>) -> Vec<Offsets> {
+    let mut joined = Vec::with_capacity(ends.len());
+    let mut at = 0;
+    for end in ends {
+        let mut all = Vec::new();
+        while at < end {
+            let part = std::mem::take(&mut offsets[at]);
+            if all.is_empty() {
+                all = part;
+            } else {
+                all.extend_from_slice(&part);
+            }
+            at += 1;
+        }
+        joined.push(all);
+    }
+    joined
 }
 
 /// `f` of each of `items`, on the pool if there is one.
 fn map<T: Send, R: Send>(par: Option<&Par>, items: Vec<T>, f: impl Fn(T) -> R + Send + Sync) -> Vec<R> {
     match par {
         Some(par) => par.into_iter(items).map(f).collect(),
-        None => items.into_iter().map(f).collect(),
+        None => {
+            let mut all = Vec::with_capacity(items.len());
+            for item in items {
+                all.push(f(item));
+            }
+            all
+        }
     }
 }
 
