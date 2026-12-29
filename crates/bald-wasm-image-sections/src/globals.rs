@@ -78,10 +78,14 @@ pub(crate) fn addresses(addresses: Addresses, patcher: &Patcher<'_, '_>, globals
     let (opts, objects) = (patcher.opts, patcher.inputs.objects());
     let own = patcher.got.iter().filter(|(r, _)| !patcher.dynamic_got.contains_key(r));
     let mut got_rows: Vec<_> = own.map(|(&r, &index)| (index, r)).collect();
-    // Undefined references to one symbol share an entry.
     got_rows.sort_unstable();
-    got_rows.dedup_by_key(|&mut (index, _)| index);
-    for (_, r) in got_rows {
+    let mut last = None;
+    for (index, r) in got_rows {
+        // Undefined references to one symbol share an entry.
+        if last == Some(index) {
+            continue;
+        }
+        last = Some(index);
         let value = patcher.values[&r];
         let function = objects[r.0].symbols[r.1].kind == 0;
         // As in wasm-ld, a stub function's null address is a constant.

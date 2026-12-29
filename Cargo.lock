@@ -28614,6 +28614,7 @@ dependencies = [
  "bald-wasm-patch",
  "bald-wasm-tables",
  "bald-wasm-value-types",
+ "bald-wasm-values",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
