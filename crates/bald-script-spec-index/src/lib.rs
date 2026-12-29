@@ -29,8 +29,17 @@ pub struct SpecIndex {
 pub struct ScriptIndex {
     pub all: SpecIndex,
     pub by_file: Option<ByFile>,
-    /// Those that take common symbols, and those of them that can take any file's.
-    pub commons: Option<(FileIndex<SpecAt>, Vec<SpecAt>)>,
+    pub commons: Option<Commons>,
+}
+
+/// The specs of a script that take common symbols.
+#[derive(Clone, Debug)]
+pub struct Commons {
+    pub files: FileIndex<SpecAt>,
+    /// Those that `files` does not hold.
+    pub others: Vec<SpecAt>,
+    /// In document order. Even one that names a file can take what no other takes.
+    pub all: Vec<SpecAt>,
 }
 
 /// The specs of a script by the files they can take sections of.

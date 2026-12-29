@@ -50,6 +50,14 @@ fn homes_among_the_rules_of_many_files() {
         for last in ["*(COMMON)", "*(EXCLUDE_FILE(*unit88.o) COMMON)", "*(.bss)"] {
             let text = format!("SECTIONS {{ {rules} .last : {{ {last} }} }}");
             let script = bald_script_parse::parse_linking_for(&text, None, false, lld).unwrap().sections.unwrap();
+            // GNU ld gives what no rule takes to the first that spells `COMMON`, whatever file that names.
+            if last == "*(.bss)" {
+                let home = script.common_home("other.o".into());
+                let first = script.commands()[0].input_specs().next().unwrap().rank;
+                let left = matches!(home, Some(bald_script_sections::Place::Into { rank, .. }) if rank == first);
+                assert_eq!(left, !lld);
+                assert_eq!(CommonHomes::new(&script, &|_| false).of("other.o".into()), home);
+            }
             let gone = |command: usize| command.is_multiple_of(11);
             let homes = CommonHomes::new(&script, &gone);
             for unit in 0..100 {

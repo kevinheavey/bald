@@ -8,7 +8,7 @@ use bald_script_linker_made::default_input;
 use bald_script_sections::{Command, InputSpec, OutputSection, Place, Sections};
 use bald_script_sort_kind::SortKind;
 use bald_script_spec_index::{
-    ByFile, Merged, ScriptIndex, SpecAt, SpecIndex, SpecIndexBuilder, name_bit, pattern_bits,
+    ByFile, Commons, Merged, ScriptIndex, SpecAt, SpecIndex, SpecIndexBuilder, name_bit, pattern_bits,
 };
 use bald_symbol_pattern::Pattern;
 use rustc_hash::FxHashMap;
@@ -80,8 +80,9 @@ fn common_specs(script: &Sections, file: Option<Source<'_>>) -> Vec<SpecAt> {
     if !script.claim_state().has_common {
         return Vec::new();
     }
-    let Some((files, others)) = &index(script).commons else { return Vec::new() };
-    let mut specs = file.map_or_else(Vec::new, |file| files.candidates(file));
+    let Some(Commons { files, others, all }) = &index(script).commons else { return Vec::new() };
+    let Some(file) = file else { return all.clone() };
+    let mut specs = files.candidates(file);
     specs.extend_from_slice(others);
     specs.sort_unstable();
     specs
@@ -664,6 +665,7 @@ fn build_index(commands: &[Command], source_order: bool) -> ScriptIndex {
             ByFile { files, others: index.finish() }
         })
     });
-    let commons = Some(FileIndex::new(commons.iter().copied()));
+    let (files, others) = FileIndex::new(commons.iter().copied());
+    let commons = Some(Commons { files, others, all: commons.into_iter().map(|(_, at)| at).collect() });
     ScriptIndex { all: index.finish(), by_file: by_file.flatten(), commons }
 }
