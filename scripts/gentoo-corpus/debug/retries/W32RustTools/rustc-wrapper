@@ -1,0 +1,7 @@
+#!/bin/bash
+set -eu
+if [[ " $* " == *" --crate-name "* && " $* " != *" --print"* ]]; then
+    set -- "$@" -Copt-level=0 -Cdebuginfo=2 -Cstrip=none -Clinker-features=-lld -Clink-arg=-fuse-ld=bfd
+    printf '%s\0' "$@" >"$(mktemp /corpus/rustc.XXXXXXXX)"
+fi
+exec "$@"
