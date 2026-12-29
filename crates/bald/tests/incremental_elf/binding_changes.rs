@@ -186,9 +186,16 @@ fn patches_write_no_unique_symbols_under_no_gnu_unique() {
 }
 
 /// `--undefined-glob` keeps each definition it matches in an archive from
-/// section garbage collection, one that an edit adds too.
+/// section garbage collection, one that an edit adds too, and
+/// `--gc-keep-exported` every global one.
 #[test]
-fn new_matches_of_an_undefined_glob_are_kept() {
+fn definitions_an_edit_adds_are_kept_by_options() {
+    for (option, all) in [("--undefined-glob=keep_*", false), ("--gc-keep-exported", true)] {
+        keeps_added_definitions(option, all);
+    }
+}
+
+fn keeps_added_definitions(option: &str, all: bool) {
     let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-O1", "-ffunction-sections", "-fasynchronous-unwind-tables"];
     let main = t.obj("main.c", "int g(void); void _start(void){ g(); }", &flags);
@@ -202,7 +209,7 @@ fn new_matches_of_an_undefined_glob_are_kept() {
     edit("int g(void){return 1;} int keep_a(void){return 5;}");
     let link = |out: &str, cache: &str| {
         let output = bald_test_support_elf::elf_harness::bald_ld()
-            .args(["-flavor", "ld.bfd", "--incremental", "--gc-sections", "--undefined-glob=keep_*"])
+            .args(["-flavor", "ld.bfd", "--incremental", "--gc-sections", option])
             .args(["--eh-frame-hdr", "--no-fork", "--stats"])
             .args([main.as_ref(), archive.as_path()])
             .arg("-o")
@@ -215,13 +222,13 @@ fn new_matches_of_an_undefined_glob_are_kept() {
     link("out", &cache);
     link("out", &cache);
     let more =
-        "int g(void){return 2;} int keep_a(void){return 6;} int keep_b(void){return 7;} int drop(void){return 8;}";
+        "int g(void){return 2;} int keep_a(void){return 6;} int keep_b(void){return 7;} int other(void){return 8;}";
     edit(more);
     let log = link("out", &cache);
     link("fresh", "0");
     for out in ["out", "fresh"] {
         let symbols = bald_test_support_elf::elf_harness::readelf_ok(&["-W", "-s"], &dir.join(out));
         let has = |name: &str| symbols.lines().any(|l| l.ends_with(name));
-        assert!(has(" keep_a") && has(" keep_b") && !has(" drop"), "{out}: {symbols}\n{log}");
+        assert!(has(" keep_a") && has(" keep_b") && has(" other") == all, "{option} {out}: {symbols}\n{log}");
     }
 }

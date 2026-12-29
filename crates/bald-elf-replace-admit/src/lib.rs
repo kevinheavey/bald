@@ -68,6 +68,10 @@ pub fn refusal(args: &LinkArgs<'_, '_>) -> Option<&'static str> {
     if elf.layout.gc_sections && !elf.dynamic.undefined_glob.is_empty() {
         return Some("--undefined-glob with --gc-sections is not re-placed");
     }
+    // It keeps every global definition, in an executable that exports none too.
+    if elf.layout.gc_sections && elf.linking.gc_keep_exported && !shared {
+        return Some("--gc-keep-exported in an executable is not re-placed");
+    }
     // The report reads every placed code section's flags, new ones included.
     if elf.linking.z_flags.cet.execute_only_report != bald_args_elf::CetReport::None {
         return Some("-z execute-only-report is not re-placed");
