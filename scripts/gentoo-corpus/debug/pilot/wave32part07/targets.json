@@ -1,0 +1,60 @@
+{
+  "dev-db/postgresql-18.7": {
+    "root": "postgresql-18.7",
+    "members": {"COPYRIGHT": null, "src/bin/psql/help.c": [[1, 7], [758, 775]], "src/pl/plperl/ppport.h": [[421, 430]], "src/backend/regex/COPYRIGHT": null, "src/backend/jit/llvm/SectionMemoryManager.LICENSE": null},
+    "extra": ["Boost-1.0", "Artistic"],
+    "review": "Trace GPL-2 scope and readline linkage separately. Check regex/Tcl, Ryu Boost terms, Perl terms for ppport.h, port replacements and LLVM JIT configuration including SectionMemoryManager modifications and LLVM exceptions.",
+    "inventory": "7fcf314c6c8a091a8c86316812a0d2287ac906c504e919ca4d1fb15bae835244"
+  },
+  "mail-filter/mailfilter-0.8.9": {
+    "root": "mailfilter-0.8.9",
+    "members": {"AUTHORS": null, "COPYING": null, "README": [[19, 21]], "configure.ac": [[30, 34]], "src/mailfilter.cc": [[1, 17], [255, 260]]},
+    "extra": ["GPL-3", "LGPL-2.1"],
+    "review": "Resolve GPL-2 metadata, v2-or-later headers and GPLv3 COPYING. Check patched RSA MD5 identification, optional LGPL getopt, README and socket.cc OpenSSL exemption scope, selected TLS inputs and generated Bison skeleton exceptions.",
+    "inventory": "ecd02b9f23286ef33d8ab93571aa2732ecc6cadd490e7619bbe009e28dbc06d8"
+  },
+  "net-dns/inadyn-2.13.0": {
+    "root": "inadyn-2.13.0",
+    "members": {"AUTHORS": null, "COPYING": null, "README.md": [[542, 559]]},
+    "review": "Check selected TLS backend. README discusses OpenSSL system libraries without granting an explicit exception. Review jsmn, queue.h and lib replacements separately.",
+    "inventory": "05b997ff7b9f01d675dd97dd42981ee6ed75640ced846577df1612f6e7466bd8"
+  },
+  "net-libs/libasyncns-0.8-r5": {
+    "root": "libasyncns-0.8",
+    "members": {"LICENSE": null, "README": [[1, 25]]},
+    "review": "Compare LGPL-2.1 with README and source 2.1-or-later grants. Confirm resolver configuration, test linkage and relinking obligations.",
+    "inventory": "7ae3862c8d5dfb77cfcd2874c86863091bae39dead5a8592d262560f2d82b73f"
+  },
+  "net-libs/libosmo-dsp-0.5.0-r1": {
+    "root": "libosmo-dsp-0.5.0",
+    "members": {"AUTHORS": null, "COPYING": null, "debian/copyright": null},
+    "review": "Check GPL-2 against v2-or-later source headers. Separate Debian packaging credits and confirm FFT dependency ownership.",
+    "inventory": "fbaecdc9227120d95f6e0ade020fe5910569f0efcdbc88d2e5d276ea15f49165"
+  },
+  "net-mail/relay-ctrl-3.2": {
+    "root": "relay-ctrl-3.2",
+    "members": {"COPYING": null, "README": [[108, 111]]},
+    "review": "README gives Guenter attribution and GPLv2 or later. Confirm coverage of unmarked C files and generated inputs. Check bglibs separately.",
+    "inventory": "53c646befad762597a41846864edc88b57bdec3ae054e8af386aeba9ae5d80b7"
+  },
+  "net-misc/chrony-4.9-r1": {
+    "root": "chrony-4.9",
+    "members": {"COPYING": null, "README": [[52, 156]], "client.c": [[1, 29], [3588, 3591]]},
+    "extra": ["GPL-3"],
+    "review": "Distinguish version 2 headers, public-domain getdate.y and GPLv3-or-later Bison skeleton with special exception in getdate.c. Check regeneration and selected crypto backend.",
+    "inventory": "da56bb79bf86f9cd7443418d6a2ee72154ddc368dc84e14992cd7cb6e6ab6ae2"
+  },
+  "net-misc/netmask-2.5.0": {
+    "root": "netmask-2.5.0",
+    "members": {"AUTHORS": null, "COPYING": null},
+    "review": "Check GPL-2 against v2-or-later grants and both Stone and Lear credits. Verify coverage of u128.h and other unmarked headers.",
+    "inventory": "7d9df3829d6a02addebbe75e8d629717bac2b68eb4fae2ed57596cf9a8d19e54"
+  },
+  "net-misc/vconfig-1.9": {
+    "root": "vlan",
+    "members": {"README": null},
+    "extra": ["LGPL-2"],
+    "review": "Resolve GPL-2 metadata versus Library GPL v2 or later in vconfig.c. README discusses MAC VLAN separately. Verify purge and rebuild, exclude bundled binaries and unrelated trees from attribution decisions.",
+    "inventory": "47fe06088f8d1d842bc76491e4417c4f51f32836814a7967112d877243dd3f4f"
+  }
+}

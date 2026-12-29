@@ -1,0 +1,468 @@
+{
+  "packages": {
+    "app-editors/xvile-9.8z-r1": {
+      "archive": {
+        "cpv": "app-editors/xvile-9.8z-r1",
+        "file": "vile-9.8z.tgz",
+        "license": "GPL-2",
+        "sha256": "0b3286c327b70a939f21992d22e42b5c1f8a6e953bd9ab9afa624ea2719272f7",
+        "size": 2491799,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/52/vile-9.8z.tgz"
+      },
+      "files": {
+        "app-editors/xvile/Manifest": "0b4b83052c21a72d7bd6f440510f166473a1018287b9effd18784553cb59d6c3",
+        "app-editors/xvile/metadata.xml": "ac17d53c4687a309e68ae83a87ecff1c31756850c2ffdc44399196f994e10993",
+        "app-editors/xvile/xvile-9.8z-r1.ebuild": "6fd5ea99bf69eac594a46630f3e3516f639402549dafdfe18dc759f867ffb3e6"
+      },
+      "flags": "-O0 -g -pipe",
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "package_use": "",
+      "dependencies": [
+        "x11-libs/libICE-1.1.2",
+        "x11-libs/libSM-1.2.6",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXaw-1.0.16",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXext-1.3.7",
+        "x11-libs/libXmu-1.3.1",
+        "x11-libs/libXpm-3.5.20",
+        "x11-libs/libXt-1.3.1-r1",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "tree_manifest_sha256": "8058e84482d0f944d353e8f5056f3e255f65814b0b5ea07454aa40ed935f7e6b"
+    },
+    "games-arcade/gnujump-1.0.8-r2": {
+      "archive": {
+        "cpv": "games-arcade/gnujump-1.0.8-r2",
+        "file": "gnujump-1.0.8.tar.gz",
+        "license": "GPL-3+",
+        "sha256": "13c3fe5f430eb0c010560c7e438123a573ca61a55c6708aa750cfbf56bf25e17",
+        "size": 2508641,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/20/gnujump-1.0.8.tar.gz"
+      },
+      "files": {
+        "games-arcade/gnujump/Manifest": "0bcb1295d172871cd6bcb3aaf954b54e6039ae1cd02ba90342026d791908f492",
+        "games-arcade/gnujump/files/gnujump-1.0.8-musl.patch": "751d4aa8367d0975f83f05c83e596147e88dc810959448ad7fae56d0bb23f65f",
+        "games-arcade/gnujump/gnujump-1.0.8-r2.ebuild": "aca9ed06a71dbf668d769699ae09bd2bfdbb5650d7b323e83106b82cafc3808f",
+        "games-arcade/gnujump/metadata.xml": "0624da07eec22fa72f8c03afb168ded3108c4bc0a63543d54ecb5c471a64ed8d"
+      },
+      "flags": "-O0 -g -pipe -std=gnu17",
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "package_use": "=media-libs/libglvnd-1.7.0 X\n=media-libs/libsdl-1.2.68 opengl\n=media-libs/libsdl2-2.32.10 opengl\n=media-libs/sdl-image-1.2.12_p20220527-r1 png\n=media-libs/sdl-mixer-1.2.12_p20260511 vorbis\n",
+      "dependencies": [
+        "media-libs/flac-1.5.0",
+        "media-libs/glu-9.0.3",
+        "media-libs/libglvnd-1.7.0",
+        "media-libs/libmodplug-0.8.9.1",
+        "media-libs/libogg-1.3.6",
+        "media-libs/libpng-1.6.59-r1",
+        "media-libs/libsdl-1.2.68",
+        "media-libs/libsdl2-2.32.10",
+        "media-libs/libsndfile-1.2.2-r2",
+        "media-libs/libvorbis-1.3.7-r2",
+        "media-libs/opus-1.5.2",
+        "media-libs/sdl-image-1.2.12_p20220527-r1",
+        "media-libs/sdl-mixer-1.2.12_p20260511",
+        "media-sound/fluidsynth-2.5.7",
+        "media-sound/lame-3.100-r3",
+        "media-sound/mpg123-base-1.33.7",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXext-1.3.7",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "tree_manifest_sha256": "e88458a3dc29b3edb9028156cb8fb398316bd89beda386bd19c2d034f643bf93"
+    },
+    "games-simulation/micropolis-1.0_p20250710": {
+      "archive": {
+        "cpv": "games-simulation/micropolis-1.0_p20250710",
+        "file": "micropolis-c24fb94b88efa4689338543a8f7bb046fe5a1aaf.tar.bz2",
+        "license": "GPL-3+",
+        "sha256": "7e96bcc07b6eaf1b77edf5fa82e0324e0195718e3957fef274d6e2dbc53f26a4",
+        "size": 4110292,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/5f/micropolis-c24fb94b88efa4689338543a8f7bb046fe5a1aaf.tar.bz2"
+      },
+      "files": {
+        "games-simulation/micropolis/Manifest": "75d7f49893ede2d2d1eb36b766cc057af7d1addea7f94a8094a881b27884d57b",
+        "games-simulation/micropolis/metadata.xml": "a020e52c789f853dd85f35b1339fdb01d3761a684961e79903ace4a45904c3bf",
+        "games-simulation/micropolis/micropolis-1.0_p20250710.ebuild": "e8a5f4e41eddbade9a1c2bded713b18c386f2a5cc6299f4fb636a54df284cf52"
+      },
+      "flags": "-O0 -g -pipe -ftoplevel-reorder",
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "package_use": "",
+      "dependencies": [
+        "media-libs/flac-1.5.0",
+        "media-libs/libmodplug-0.8.9.1",
+        "media-libs/libogg-1.3.6",
+        "media-libs/libsdl-1.2.68",
+        "media-libs/libsdl2-2.32.10",
+        "media-libs/libsndfile-1.2.2-r2",
+        "media-libs/libvorbis-1.3.7-r2",
+        "media-libs/opus-1.5.2",
+        "media-libs/sdl-mixer-1.2.12_p20260511",
+        "media-sound/fluidsynth-2.5.7",
+        "media-sound/lame-3.100-r3",
+        "media-sound/mpg123-base-1.33.7",
+        "x11-libs/libICE-1.1.2",
+        "x11-libs/libSM-1.2.6",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXext-1.3.7",
+        "x11-libs/libXpm-3.5.20",
+        "x11-libs/libXt-1.3.1-r1",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "tree_manifest_sha256": "71eb73e178b8bdf45c43a21d0d8103e9c16f5a0fc53c6d348bb08828db9e634d",
+      "variants": {
+        "media-libs/libsdl-1.2.68": {
+          "sha256": "ee558f71337267a70507a125d828687e42b039b1b39c11cb4ffdf95f33bd2c0d",
+          "pack": "data/pack-00204.tar",
+          "offset": 256488960,
+          "size": 155278,
+          "use": "abi_x86_64 amd64 elibc_glibc joystick kernel_linux sound video",
+          "md5": "84ff2d21cea15508a7b700bd10d88847"
+        },
+        "media-libs/libsdl2-2.32.10": {
+          "sha256": "f5a067eb013800635be840252f26f4bce5d32af08d15a222c2dca7b3422a9783",
+          "pack": "data/pack-00204.tar",
+          "offset": 262675456,
+          "size": 1054079,
+          "use": "abi_x86_64 amd64 cpu_flags_x86_mmx cpu_flags_x86_sse cpu_flags_x86_sse2 elibc_glibc haptic joystick kernel_linux sound video",
+          "md5": "eb2b79b58deded20bd1baaf90ec6b697"
+        },
+        "media-libs/sdl-mixer-1.2.12_p20260511": {
+          "sha256": "c4427e93141a3596dc008d3f4f458a24488083ea81b944fa6b2f211ee6817a19",
+          "pack": "data/pack-00007.tar",
+          "offset": 266552320,
+          "size": 72941,
+          "use": "abi_x86_64 amd64 elibc_glibc fluidsynth kernel_linux midi mod modplug wav",
+          "md5": "c0dbb2eb9d31760b3b65cf6be991c5b9"
+        }
+      }
+    },
+    "x11-wm/ratpoison-1.4.9-r3": {
+      "archive": {
+        "cpv": "x11-wm/ratpoison-1.4.9-r3",
+        "file": "ratpoison-1.4.9.tar.xz",
+        "license": "GPL-2+ || ( GPL-2+ FDL-1.2+ )",
+        "sha256": "d98fa4be025ecca453c407ff311ab3949f29f20d6d8abedf8f0716b85fc8d1f1",
+        "size": 315584,
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/44/ratpoison-1.4.9.tar.xz"
+      },
+      "files": {
+        "x11-wm/ratpoison/Manifest": "4ec8f34fcb318dc6d95f229b048b762335ad63e3774a7a479a62c7024643b1cd",
+        "x11-wm/ratpoison/files/50ratpoison-gentoo.el": "193f54a752f2143d6c915f374e9ecd1ee134c0f1194226d0e160dc9438eb76a7",
+        "x11-wm/ratpoison/files/ratpoison.desktop": "a3946195eaba2ba852000e4f3ca4c70cf73010a84ae559a1c0c6c23c187103e6",
+        "x11-wm/ratpoison/files/ratpoison.el-gentoo.patch": "0caf37c15fd3ef6780e76fa4fdd49deca80385e41740b8e63d1f3b73d85ca47a",
+        "x11-wm/ratpoison/files/ratpoison.xsession": "6b8677e8eae6043ebe4e5785b0cdf14e78d070cdcc7c9652640f88fbd58d8424",
+        "x11-wm/ratpoison/metadata.xml": "163608dcbd70e64c001e128c59f31558e4d9d5552f10d9570f3a6a6ceba7a46b",
+        "x11-wm/ratpoison/ratpoison-1.4.9-r3.ebuild": "639a1793836d9d15199ea8eeb4f96e40f9178cd940d19a68f6940791f0a81839"
+      },
+      "flags": "-O0 -g -pipe",
+      "release_use": "abi_x86_64 amd64 elibc_glibc history kernel_linux xft xrandr",
+      "package_use": "",
+      "dependencies": [
+        "media-libs/fontconfig-2.18.4",
+        "media-libs/freetype-2.15.0",
+        "media-libs/libpng-1.6.59-r1",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXext-1.3.7",
+        "x11-libs/libXfixes-6.0.2",
+        "x11-libs/libXft-2.3.9",
+        "x11-libs/libXi-1.8.4",
+        "x11-libs/libXrandr-1.5.5",
+        "x11-libs/libXrender-0.9.13",
+        "x11-libs/libXtst-1.2.6",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "tree_manifest_sha256": "36b84dcd3d1bb76dc85e5ee13cb12fb24ba3b93e236543d252651d5300395c82"
+    }
+  },
+  "objects": {
+    "x11-libs/libICE-1.1.2": {
+      "sha256": "e6d28c0b15d47fdfe84aa0d6934b7d93664507b1074b14fb1fddf2ce4282b73a",
+      "pack": "data/pack-00204.tar",
+      "offset": 211973632,
+      "size": 97132,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "a69664761671fd0aa1da80856725eccb"
+    },
+    "x11-libs/libSM-1.2.6": {
+      "sha256": "e4576457d5017e6abfed586890709790be2a187ccd688b8b7072ed632eadc2c0",
+      "pack": "data/pack-00204.tar",
+      "offset": 209689600,
+      "size": 64122,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux uuid",
+      "md5": "b596a915ddec8a377e341316a660de3a"
+    },
+    "x11-libs/libX11-1.8.14": {
+      "sha256": "9284d2ace53ef6bb33ab6a014b507b6a772d39cc389b29d6718de15d043c72f3",
+      "pack": "data/pack-00007.tar",
+      "offset": 7102976,
+      "size": 836041,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "d242c07dbffd020424a4ed1eed7147d9"
+    },
+    "x11-libs/libXau-1.0.12": {
+      "sha256": "5a133862abf3181b63c03794c4845ed28d52818933b7fd32039d69d37db1f820",
+      "pack": "data/pack-00201.tar",
+      "offset": 192415232,
+      "size": 51112,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "75e64da990361b65d09f6b673e1474b7"
+    },
+    "x11-libs/libXaw-1.0.16": {
+      "sha256": "9873fe855966e42bae5a20b7aa164d3bd4f080150f14ef840c706c868d093382",
+      "pack": "data/pack-00201.tar",
+      "offset": 382360576,
+      "size": 261198,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "405b7d481a119030b2b7334aaf2e59d0"
+    },
+    "x11-libs/libXdmcp-1.1.5": {
+      "sha256": "2db4621d726f95167d22599fc70677a9fb635f1e491217fb138f692a32559cbb",
+      "pack": "data/pack-00201.tar",
+      "offset": 33083392,
+      "size": 53780,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "1c4ccdc91d9616f79b93c3b1ef492dab"
+    },
+    "x11-libs/libXext-1.3.7": {
+      "sha256": "7d6bb8b75d2a49f9cef70eeb1a00d2f5451d95eb3d368e24e84d6ec79f19781d",
+      "pack": "data/pack-00003.tar",
+      "offset": 115655680,
+      "size": 84328,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "fc5cf4b8d764ac2662462e9ebd4d686a"
+    },
+    "x11-libs/libXmu-1.3.1": {
+      "sha256": "aed6dffbab003a171996987f22b81345f95e1f5ef4881ab027d698603410307e",
+      "pack": "data/pack-00007.tar",
+      "offset": 108712960,
+      "size": 100774,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "0b53f82c28f769b6d2da123640290431"
+    },
+    "x11-libs/libXpm-3.5.20": {
+      "sha256": "93be889759431a7f00f6e84b3781e1069863ced783d404b4c2204d90ebeae38b",
+      "pack": "data/pack-00007.tar",
+      "offset": 11868672,
+      "size": 103058,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "f75fda5be8f10e1553caa869a21189b6"
+    },
+    "x11-libs/libXt-1.3.1-r1": {
+      "sha256": "4d9bca5eb1e38cb1f183c4962c3738b56496dbe102b0b66f0172c8099a01c345",
+      "pack": "data/pack-00201.tar",
+      "offset": 166485504,
+      "size": 259324,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "83d0ca2f1ac4f3d86b6da20818a4ae3a"
+    },
+    "x11-libs/libxcb-1.17.0": {
+      "sha256": "6d0298caf4886551811134bd7d21dced28f72bb0212ff145834ececb96df65fa",
+      "pack": "data/pack-00201.tar",
+      "offset": 283244544,
+      "size": 463964,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux xkb",
+      "md5": "1b2c19ca61b05952abdaedf28f940eb8"
+    },
+    "media-libs/flac-1.5.0": {
+      "sha256": "a0d8648abaad66a36e2a5e2bf8b5a581127a6a3183de44cbf2a5d562be5fa17d",
+      "pack": "data/pack-00201.tar",
+      "offset": 397492736,
+      "size": 426920,
+      "use": "abi_x86_64 amd64 cxx elibc_glibc kernel_linux",
+      "md5": "1c10f29db7cb8df5477da4c5c41f3c79"
+    },
+    "media-libs/glu-9.0.3": {
+      "sha256": "37aa87e9ff859eac3133852e7ea9840bfc84c7905a303578c68bcd9898cd207a",
+      "pack": "data/pack-00201.tar",
+      "offset": 124918272,
+      "size": 223407,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "9ab6f6d39993f7f08e619c3bec21232c"
+    },
+    "media-libs/libglvnd-1.7.0": {
+      "sha256": "8eb76fb37b869a02e61beaaef100e7a3730fc219dcd4a741d4d27cdb4ddf9736",
+      "pack": "data/pack-00201.tar",
+      "offset": 343598592,
+      "size": 356794,
+      "use": "X abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "276fb008d3cd4923cc16fb95d9565dd3"
+    },
+    "media-libs/libmodplug-0.8.9.1": {
+      "sha256": "6d15b3c976d8aa0e6c0df4386031476733fcbd3dbbf9ca62447c010c1c8749e7",
+      "pack": "data/pack-00003.tar",
+      "offset": 58769408,
+      "size": 248074,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "4c339115c7a604c0d793e4327b7f73d1"
+    },
+    "media-libs/libogg-1.3.6": {
+      "sha256": "52393f87e1253419245ffbbbe704f68e237be13747e9b11209b10ab31438600a",
+      "pack": "data/pack-00201.tar",
+      "offset": 188740608,
+      "size": 212155,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "d56855f1127f3d1e000ad1b4ef9f43ed"
+    },
+    "media-libs/libpng-1.6.59-r1": {
+      "sha256": "8a6e6c8a211a44706186553d195be90b6618993d4f12d709e9e354f4b498c371",
+      "pack": "data/pack-00201.tar",
+      "offset": 340791808,
+      "size": 382338,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc kernel_linux",
+      "md5": "8718d24bb78292be0a06be3791b54335"
+    },
+    "media-libs/libsdl-1.2.68": {
+      "sha256": "25cf1c687e09c78dd1ca18ff89d4f0b28884f883ca89123922fef6e55ce4fd5f",
+      "pack": "data/pack-00201.tar",
+      "offset": 19319808,
+      "size": 197924,
+      "use": "abi_x86_64 amd64 elibc_glibc joystick kernel_linux opengl sound video",
+      "md5": "23afbaea5df6371b9c2f8670df7bab51"
+    },
+    "media-libs/libsdl2-2.32.10": {
+      "sha256": "f9ad9f3441e09b068be7724645a1779ee063ae2341afdb78e31a888194655861",
+      "pack": "data/pack-00009.tar",
+      "offset": 4746240,
+      "size": 1220174,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_mmx cpu_flags_x86_sse cpu_flags_x86_sse2 elibc_glibc haptic joystick kernel_linux opengl sound video",
+      "md5": "c461b183f547abd696d228c925c778fe"
+    },
+    "media-libs/libsndfile-1.2.2-r2": {
+      "sha256": "2daf8bc3499e2eacfe0a136e24a26e4c852d7dd440ee3d5a360de82bc9b7cf84",
+      "pack": "data/pack-00201.tar",
+      "offset": 32737280,
+      "size": 345422,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "a6668e09a8d81b7179a29a300731b43a"
+    },
+    "media-libs/libvorbis-1.3.7-r2": {
+      "sha256": "7d7ee42cab9b76c6672a13c0e954b83fc02d3cb1e2ae2c9e192d15fa96081e52",
+      "pack": "data/pack-00201.tar",
+      "offset": 312862208,
+      "size": 301896,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "d1ab748ca4b0bdba594578792806279f"
+    },
+    "media-libs/opus-1.5.2": {
+      "sha256": "7f1a76c8f7cec47c8699e01f774d2227f85ebe2bfd60d109480e175d3593d8ee",
+      "pack": "data/pack-00201.tar",
+      "offset": 329439232,
+      "size": 271041,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc kernel_linux",
+      "md5": "4f7f293113284462df8df0c672c02161"
+    },
+    "media-libs/sdl-image-1.2.12_p20220527-r1": {
+      "sha256": "505db5aa4ba669402dc46a982817e674573c45134ea9be08beba18af8ec3a6fd",
+      "pack": "data/pack-00002.tar",
+      "offset": 244861440,
+      "size": 58423,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux png",
+      "md5": "5873ae1e9256db46dec9458a0497cc40"
+    },
+    "media-libs/sdl-mixer-1.2.12_p20260511": {
+      "sha256": "bdfe0508c89629467ae451ad3c30116d2c689a0f61f50fcbe06e5bccafddeb3a",
+      "pack": "data/pack-00204.tar",
+      "offset": 115159552,
+      "size": 75265,
+      "use": "abi_x86_64 amd64 elibc_glibc fluidsynth kernel_linux midi mod modplug vorbis wav",
+      "md5": "4901e757731774f1389494284189884c"
+    },
+    "media-sound/fluidsynth-2.5.7": {
+      "sha256": "ce868f72da8f7d556d1f4b7a68ca2620af6809f75cbd6a72186317bfc16d4e06",
+      "pack": "data/pack-00008.tar",
+      "offset": 19396608,
+      "size": 674945,
+      "use": "abi_x86_64 amd64 elibc_glibc ipv6 kernel_linux openmp readline sndfile",
+      "md5": "8b00f404c52e3c96b92d036843a87260"
+    },
+    "media-sound/lame-3.100-r3": {
+      "sha256": "3277964d5b0547c6cd83163b8fcc33e17010d9d7da4b1a7a46eb35dd899c5bff",
+      "pack": "data/pack-00201.tar",
+      "offset": 35783680,
+      "size": 448250,
+      "use": "abi_x86_64 amd64 elibc_glibc frontend kernel_linux",
+      "md5": "1a20ee4d7cb2ccd8426d5ef9a7dc533d"
+    },
+    "media-sound/mpg123-base-1.33.7": {
+      "sha256": "1e83cb015893cf763bb69efa08c513ef360222e03d173352c69ee53d7e44136a",
+      "pack": "data/pack-00000.tar",
+      "offset": 131899392,
+      "size": 392481,
+      "use": "abi_x86_64 amd64 cpu_flags_x86_sse elibc_glibc ipv6 kernel_linux",
+      "md5": "d9166f2a047410ae4ce9bc91ddf1acbe"
+    },
+    "media-libs/fontconfig-2.18.4": {
+      "sha256": "8940e7cb229cc46acd47a0c743bfab1ddce29638fc27abaef311b63ab45086f4",
+      "pack": "data/pack-00201.tar",
+      "offset": 339504640,
+      "size": 535029,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux nls",
+      "md5": "f28a9cb0218bc307872238d6330be51d"
+    },
+    "media-libs/freetype-2.15.0": {
+      "sha256": "febc9ffcea60c132beabf29cc59e9ad285d7cc7ead4ff89179fb5cd0c842e810",
+      "pack": "data/pack-00204.tar",
+      "offset": 268123648,
+      "size": 616851,
+      "use": "abi_x86_64 adobe-cff amd64 bzip2 cleartype-hinting elibc_glibc kernel_linux png",
+      "md5": "0bd6d3ccefd9c4bbdac042902c523b35"
+    },
+    "x11-libs/libXfixes-6.0.2": {
+      "sha256": "0379054b9abd7f38e717b5a1107ab0d2dc5e0badbdcd9afa6b242138dd9a9898",
+      "pack": "data/pack-00201.tar",
+      "offset": 73216,
+      "size": 56609,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "a6e6dcf879d664c84bb15e4c7f63abed"
+    },
+    "x11-libs/libXft-2.3.9": {
+      "sha256": "dff8c2671e87607f7ab36d74526f0555aad0233247847c73cf9f2cbaad2f3203",
+      "pack": "data/pack-00204.tar",
+      "offset": 194395648,
+      "size": 91256,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "19ab17627930ca5bea505be6c159f67a"
+    },
+    "x11-libs/libXi-1.8.4": {
+      "sha256": "fd8e193f853b4d8ccd5ba861272126f5ebce103cb5d928d40636066ba41c53c0",
+      "pack": "data/pack-00009.tar",
+      "offset": 23618560,
+      "size": 111545,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "2cf80b6a3afbcacb38acdff12a668ea7"
+    },
+    "x11-libs/libXrandr-1.5.5": {
+      "sha256": "a90bc7a2a658e6329bef94b4d997260de55c213d49a8693335e46ff95da199cd",
+      "pack": "data/pack-00202.tar",
+      "offset": 17686528,
+      "size": 72271,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "5a68d3ffc24fd923ac2fbff441a307de"
+    },
+    "x11-libs/libXrender-0.9.13": {
+      "sha256": "cc41fea520d8f8464f6e2ea392a19a93202ff7e74c9d87125f8f6d11e843048b",
+      "pack": "data/pack-00007.tar",
+      "offset": 303197696,
+      "size": 67338,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "920e5cf0343e1db5a731e6d36bed15a5"
+    },
+    "x11-libs/libXtst-1.2.6": {
+      "sha256": "6e757de72b73523ae9f7b5eb19cb78c041045e679b82e179ab77c89b4c7dc4a3",
+      "pack": "data/pack-00003.tar",
+      "offset": 69733888,
+      "size": 69441,
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "md5": "78ca74ab9b238b0dc05a6ea96964a3be"
+    }
+  }
+}
