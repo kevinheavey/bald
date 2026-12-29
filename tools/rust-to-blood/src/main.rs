@@ -32,6 +32,7 @@ mod host;
 mod ints;
 mod iters;
 mod lent;
+mod maps;
 mod merge;
 mod models;
 mod moved;

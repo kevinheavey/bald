@@ -152,6 +152,9 @@ pub struct Cx<'a, 'tcx> {
     pub holders: Vec<String>,
     /// Those that a reference left a function with, which is written out.
     pub leaving: HashSet<String>,
+    /// See `maps`.
+    pub unread: HashMap<String, crate::maps::Unread>,
+    pub parts: Vec<String>,
     outlives: bool,
     /// What the `&mut` fields of variables refer to; `None` if that is not known.
     pub beside: HashMap<String, Option<crate::fields::Places>>,
@@ -337,6 +340,10 @@ fn written<'tcx>(
     cx.part_params(&mut own, span)?;
     cx.count_turns(&mut own);
     lines.extend(own);
+    let parts = cx.holders.iter().any(|h| h.ends_with("rs.Part.none()"));
+    if parts && cx.tr.refers(sig.output()) && cx.tr.map_lent.contains(&def.to_def_id()) {
+        return no(span, "a function that returns a reference into a shared map");
+    }
     if cx.refills.iter().any(|r| crate::once::is_hold(&r.1)) {
         return no(span, "a function that returns a reference into a cell");
     }
@@ -349,6 +356,9 @@ fn written<'tcx>(
     });
     if several && hints != "@inline(never)\n" {
         hints = "";
+    }
+    if cx.kept_part(&braces(&lines)) {
+        return no(span, "a part of a shared map that is kept while a loop reads the next");
     }
     let head = format!("@overflow(wrap)\n{hints}pub fn {name}({})", params.join(", "));
     let (calls, needs) = (std::mem::take(&mut cx.calls), std::mem::take(&mut cx.needs));
@@ -512,6 +522,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             nest: Vec::new(),
             holders: Vec::new(),
             leaving: HashSet::new(),
+            unread: HashMap::new(),
+            parts: Vec::new(),
             outlives: false,
             beside: HashMap::new(),
             sources: Vec::new(),
@@ -670,6 +682,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             nest: self.nest.clone(),
             holders: self.holders.clone(),
             leaving: self.leaving.clone(),
+            unread: self.unread.clone(),
+            parts: self.parts.clone(),
             outlives: self.outlives,
             beside: self.beside.clone(),
             sources: self.sources.clone(),
@@ -1152,7 +1166,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn block(&mut self, id: thir::BlockId, discard: bool) -> R<Option<String>> {
         let thir = self.thir.clone();
         let block = &thir[id];
-        if matches!(block.safety_mode, thir::BlockSafety::ExplicitUnsafe(_)) && !block.span.from_expansion() {
+        if matches!(block.safety_mode, thir::BlockSafety::ExplicitUnsafe(_))
+            && !block.span.from_expansion()
+            && !self.only_maps(block.span)
+        {
             return no(block.span, "an `unsafe` block");
         }
         let (open, held) = (self.refills.len(), self.held.len());
@@ -2978,9 +2995,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let base = atom(&self.row(base, container, span)?);
                 if index.is_usize() {
                     let index = self.val(args[1])?;
+                    if let Some(item) = self.map_item(&base, &index) {
+                        return Ok(Some(item));
+                    }
                     return Ok(Some(format!("{base}[{}]", unsuffixed(&index))));
                 }
                 let (low, high) = self.bounds(args[1], span)?;
+                if let Some(part) = self.map_range(&base, &low, &high) {
+                    return Ok(Some(part));
+                }
                 let whole = low.is_empty() && high.is_empty();
                 if whole && container.is_array() {
                     return Ok(Some(format!("{base}[..]")));
@@ -2990,7 +3013,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "std::ops::Deref::deref" | "std::ops::DerefMut::deref_mut" => {
                 let t = self.et(args[0]).peel_refs();
-                if ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n)) {
+                if self.tr.is_shared_map(t) && !path.ends_with("mut") {
+                    let map = self.steady(args[0])?;
+                    return Ok(Some(self.read_map(&map)));
+                }
+                // It is read already.
+                if self.tr.is_map(t)
+                    && let place = self.place(args[0])?
+                    && self.unread.contains_key(&place)
+                {
+                    return Ok(Some(place));
+                }
+                if ["Vec", "String", "Mmap"].iter().any(|n| self.tr.adt_is(t, n)) {
                     if path.ends_with("mut") {
                         return self.mut_place(args[0]).map(Some);
                     }
@@ -3010,7 +3044,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let shown = format!("view {}", self.tr.ty(t, span)?);
                         return Ok(Some(format!("{}[..]", self.temp("list", &shown, &place))));
                     }
-                    let vector = self.is_view(&place) && self.tr.adt_is(t, "Vec");
+                    let vector = self.is_view(&place) && !self.tr.adt_is(t, "String");
                     return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
                 if self.tr.is_anyhow(t) {
@@ -3658,7 +3692,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.in_closure = closure;
         self.output = old;
         self.leaving = leaving;
-        done
+        // The arms may be a list and a slice.
+        match done {
+            Ok(text) if text.starts_with("match ") && output.is_ref() && output.peel_refs().is_slice() => {
+                let shown = self.tr.ty(output, span)?;
+                Ok(self.temp("found", &shown, &text))
+            }
+            done => done,
+        }
     }
 
     /// A copy of a variable, which may be a view of the value.
@@ -3889,6 +3930,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 && mode.1.is_not()
                 && let Some(Var::Text(text)) = self.vars.get(&id.0)
                 && self.fixed.contains(text)
+                && (self.is_view(text) || !self.tr.map_lent.contains(&def))
             {
                 let text = text.clone();
                 self.vars.insert(var.0, Var::Text(text));

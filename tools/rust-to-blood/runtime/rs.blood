@@ -4083,3 +4083,92 @@ pub layer Threads(threads: u64): std.tasks.Tasks needs { std.tasks.Tasks } {
 pub fn run_length(count: u64) -> u64 needs { std.tasks.Tasks } {
     max_u64(chunk_count(count, std.tasks.Tasks.width() * 4), 1)
 }
+
+// Files that are mapped to be read
+
+/// What a map of a file asks for. Without `len` it goes to the file's end.
+pub struct MapOptions { offset: u64, len: Option<u64> }
+
+pub fn MapOptions.new() -> MapOptions { MapOptions { offset: 0, len: .None } }
+
+/// The bytes that the file has now, with the errors of a map.
+pub fn map_file(f: File, o: MapOptions) -> Result<Vec<u8>, IoError> needs { std.os.Libc } {
+    let fd = std.os.from_raw(f.fd)
+    let r = map_open(fd, o)
+    let _ = std.os.into_raw(move fd)
+    move r
+}
+
+fn map_open(fd: std.os.Fd, o: MapOptions) -> Result<Vec<u8>, IoError> needs { std.os.Libc } {
+    let stat: Result<std.sys.CStat, std.os.Errno> = try fd.borrow().fstat()
+    let (size, kind): (u64, u16) = match stat {
+        .Ok(s) => (std.sys.stat_size(s).to_u64(), std.sys.stat_mode(s) & 0o170000)
+        .Err(e) => { return .Err(.Os(e.code)) }
+    }
+    if o.len is .None && size < o.offset {
+        return .Err(.Message(.InvalidData, "memory map offset is larger than length"))
+    }
+    let len: u64 = match o.len {
+        .Some(n) => n
+        .None => size - o.offset
+    }
+    if len > 9223372036854775807 { return .Err(.Message(.InvalidData, "memory map length overflows isize")) }
+    // A directory, a pipe or a socket.
+    if kind == 0o040000 || kind == 0o010000 || kind == 0o140000 { return .Err(.Os(19)) }
+    if kind != 0o100000 { panic<()>("a map of a device is not translated") }
+    if o.offset > size || len > size - o.offset { panic<()>("a map that goes past its file is not translated") }
+    if len == 0 {
+        // The system would map a page, for which the file must be readable.
+        let one: [u8; 1] = [0u8]
+        let r: Result<u64, std.os.Errno> = try fd.borrow().pread(mut one[..], 0)
+        return if r is .Err(_) { .Err(.Os(13)) } else { .Ok(Vec.new()) }
+    }
+    // Blood maps from the start of a page.
+    let before = o.offset % 65536
+    let r: Result<std.ReadMap, std.os.Errno> = try std.os.mmap_ro_fd_at(fd.borrow(), o.offset - before, before + len)
+    match move r {
+        .Ok(m) => {
+            let bytes = std.slice.to_vec(m.view_of()[before..])
+            let _: Result<(), std.os.Errno> = try std.ReadMap.close(move m)
+            .Ok(move bytes)
+        }
+        .Err(e) => .Err(.Os(e.code))
+    }
+}
+
+/// An `Arc` of a map: the number of a `std.hot` box, which stays when the last owner is gone.
+@derive(Copy)
+pub struct SharedMap { raw: u64 }
+
+pub fn SharedMap.new(move bytes: Vec<u8>) -> SharedMap { SharedMap { raw: std.hot.box_new<Vec<u8>>(move bytes) } }
+
+pub fn SharedMap.len(m: SharedMap) -> u64 { std.hot.with_box<Vec<u8>, u64>(m.raw, |v: Vec<u8>| -> u64 { v.len() }) }
+
+pub fn SharedMap.at(m: SharedMap, i: u64) -> u8 { std.hot.with_box<Vec<u8>, u8>(m.raw, |v: Vec<u8>| -> u8 { v[i] }) }
+
+/// A copy of what a function reads of a shared map. `raw` is that map if this is all of it.
+pub struct Part { raw: Option<u64>, bytes: Vec<u8> }
+
+pub fn Part.none() -> Part { Part { raw: .None, bytes: Vec.new() } }
+
+pub fn Part.whole(mut p: Part, m: SharedMap) {
+    if p.raw is .Some(raw) && raw == m.raw { return }
+    Part.range(mut p, m, 0, SharedMap.len(m))
+    p.raw = .Some(m.raw)
+}
+
+/// `map[from..to]`
+pub fn Part.range(mut p: Part, m: SharedMap, from: u64, to: u64) {
+    p.raw = .None
+    p.bytes = std.hot.with_box<Vec<u8>, Vec<u8>>(m.raw, |v: Vec<u8>| -> Vec<u8> { std.slice.to_vec(v[from..to]) })
+}
+
+/// `map[from..]`
+pub fn Part.tail(mut p: Part, m: SharedMap, from: u64) { Part.range(mut p, m, from, SharedMap.len(m)) }
+
+/// `map[from..][..len]`
+pub fn Part.after(mut p: Part, m: SharedMap, from: u64, len: u64) {
+    let all = SharedMap.len(m)
+    if from <= all && len > all - from { panic<()>("range end index out of range for slice") }
+    Part.range(mut p, m, from, if from <= all { from + len } else { all })
+}
