@@ -53,7 +53,8 @@ def source (v : View) : Origin → Source
 def word (v : View) (p : Pointer) : Word :=
   match p.word with
   | .rebase a => .here a p.high
-  | .bind o name addend optional => .name (source v o) name addend optional
+  -- Only at the start does it matter whether a name may be missing. Later, a missing one leaves the pointer as it is.
+  | .bind o name addend optional => .name (source v o) name addend (optional && p.stage.rank != 1)
 
 /-- What is in a file, given what the two checkers find there. -/
 def seen (b : ByteArray) (v : View) (c : Runtime.Contents) : Seen where
@@ -100,12 +101,6 @@ structure Link where
   hints : Array (List (Nat × List Nat))
   deriving Inhabited
 
-/-- Names that the program cannot start without. -/
-def strictNames (j : Job) : HashSet String :=
-  j.resolved.files.foldl (init := HashSet.ofList (j.reexports.map (·.2.1))) fun out f =>
-    f.symbols.foldl (init := out) fun out s =>
-      if s.external && s.location matches .undefined && !s.weakReference then out.insert (j.resolved.follow s.name) else out
-
 /-- Share out the hints of all files among the pieces. A linker cannot use one about several pieces. -/
 def hintsOf (j : Job) (pieces : Pieces) : Array (List (Nat × List Nat)) := Id.run do
   let mut out := Array.replicate pieces.all.size []
@@ -122,7 +117,20 @@ def hintsOf (j : Job) (pieces : Pieces) : Array (List (Nat × List Nat)) := Id.r
 
 def Link.make (j : Job) : Result Link := do
   let pieces ← Pieces.make j.resolved
-  return ⟨j,pieces,strictNames j,hintsOf j pieces⟩
+  return ⟨j,pieces,j.strict,hintsOf j pieces⟩
+
+/-- A definition that no other file can have as well: neither weak nor tentative. -/
+def _root_.MachoLink.Symbol.strong (s : Symbol) : Bool := s.claim.any fun c => !c.weak && c.common.isNone
+
+def Link.symbol? (l : Link) (file symbol : Nat) : Option Symbol := (l.job.resolved.files[file]?).bind (·.symbols[symbol]?)
+
+/-- **Selection.** Each name has the definition that counts. Files that do not contradict each other have at most one strong one. -/
+structure Link.Chosen (l : Link) : Prop where
+  strong : ∀ f k s, l.symbol? f k = some s → s.strong = true → ∃ c ∈ l.job.resolved.chosen s.name, c.file = f ∧ c.symbol = k
+  /-- Each chosen definition is one, and has that name. -/
+  honest : ∀ g ∈ l.job.resolved.table.globals.toList, l.job.resolved.Honest g
+  /-- An alias means the same as its target. -/
+  follows : ∀ g ∈ l.job.resolved.table.globals.toList, l.job.resolved.Follows g
 
 /-! ## The choices of a linker -/
 
@@ -144,6 +152,9 @@ structure Image where
   deriving Inhabited
 
 def Image.at (im : Image) (i : Nat) : Option Nat := (im.place[i]?).join
+
+/-- What fixup `k` of piece `i` uses. -/
+def Image.choice (im : Image) (i k : Nat) : Choice := ((im.choices[i]?).bind (·[k]?)).getD {}
 
 /-- The address of an offset in a piece. -/
 def Image.spot (im : Image) : Nat × Nat → Option Nat
@@ -209,7 +220,7 @@ def asks (im : Image) (base : Nat) (r : Referent) (addend : Int) : List Words :=
   | .global name, .outside p =>
     let plain := Word.name (l.supplier p) name addend (l.optional name)
     let weak := Word.name .weak name addend (l.optional name)
-    if p.weak then [[(0,weak)],[(0,plain),(1,weak)]] else [[(0,plain)]]
+    if p.weak then [[(0,weak)],[(0,plain),(1,.name .weak name addend false)]] else [[(0,plain)]]
   | _, _ => match l.address im base r with
     | none => []
     | some a =>
@@ -308,15 +319,27 @@ def wanted (im : Image) (base file : Nat) : Reloc.Output → Option (List Words)
     | .here a => some [[(0,here a)]]
     | .bound i addend => some (l.asks im base (l.job.resolved.referent file i) addend)
 
+/-- The symbol of a fixup that is not a difference. -/
+def symbolOf (q : Fixup) : Option Nat :=
+  match q.target, q.kind.minus with
+  | .symbol i, none => some i
+  | _, _ => none
+
 /-- Whether a fixup is for the place where a call goes. -/
 def calls (q : Fixup) : Bool := ((Reloc.rule l.job.arch q.kind).map (·.reach)) = some .call
 
-/-- One field: what it uses is right, and dyld fills it in if it holds an address. -/
-structure Holds (x : Seen) (im : Image) (p : Piece) (file a : Nat) (q : Fixup) (c : Choice) (out : Reloc.Output) : Prop where
-  fits : ∀ i, q.target = .symbol i → q.kind.minus = none →
-    Choice.Fits l x im (l.job.resolved.referent file i) (l.calls q) c
-  means : l.field x im p file a q c = .ok out
-  pointer : ∀ ws ∈ l.wanted im x.view.base file out, x.words (a+q.offset) ∈ ws
+/-- The pieces that a field refers to. -/
+def leadsTo (p : Piece) (file : Nat) (q : Fixup) : List Nat :=
+  (ends l.files[file]! q (p.address+q.offset) ((CoreLink.field p.data q.offset q.kind.width).toOption.getD 0)).filterMap fun e =>
+    (l.pieces.reach l.job.resolved file e).map (·.1)
+
+/-- What the fields of a piece at an address have to hold. -/
+def outputs (x : Seen) (im : Image) (i a : Nat) : Result (List Reloc.Output) :=
+  let p := l.pieces.all[i]!
+  match p.file with
+  | none => if p.fixups.isEmpty then .ok [] else .error "a common symbol with relocations"
+  | some file => p.fixups.toList.zipIdx.mapM fun (q,k) =>
+    label s!"field at {q.offset}" (l.field x im p file a q (im.choice i k))
 
 end Link
 
@@ -439,24 +462,41 @@ def fixed (x : Seen) (a : Nat) : Option Int :=
     | _ => none
   else none
 
-/-- Memory from `a` holds the piece: its bytes with each field filled in, or zeros. -/
-structure Shows (x : Seen) (im : Image) (i : Nat) (p : Piece) (a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Prop where
-  fields : match p.file with
-    | none => p.fixups = #[] ∧ outs = []
-    | some file => outs.length = p.fixups.size ∧
-      ∀ k, ∀ h : k < p.fixups.size, ∃ out ∈ outs[k]?, l.Holds x im p file a p.fixups[k] (((im.choices[i]?).bind (·[k]?)).getD {}) out
-  filled : patched p.data outs = .ok d
-  /-- Pointers to fill in, and words that hints are about, are left out here. -/
-  same : p.size = 0 ∨
+/-- **Cells.** What each field uses belongs to its symbol, and what it refers to is there. -/
+def Cells (x : Seen) (im : Image) : Prop :=
+  ∀ i a, im.at i = some a → let p := l.pieces.all[i]!
+    ∀ file ∈ p.file, ∀ y ∈ p.fixups.toList.zipIdx, (∀ t ∈ l.leadsTo p file y.1, (im.at t).isSome = true) ∧
+      ∀ s ∈ symbolOf y.1, Choice.Fits l x im (l.job.resolved.referent file s) (l.calls y.1) (im.choice i y.2)
+
+/-- **Fields.** Each relocation can be carried out. `outputs` says what then has to be in the field. -/
+def Fields (x : Seen) (im : Image) : Prop := ∀ i a, im.at i = some a → ∃ outs, l.outputs x im i a = .ok outs
+
+/-- dyld fills in the pointers of a piece, and changes nothing else in it. -/
+structure Filled (x : Seen) (im : Image) (p : Piece) (a : Nat) (outs : List Reloc.Output) : Prop where
+  pointers : ∀ y ∈ p.fixups.toList.zip outs, ∀ file ∈ p.file, ∀ ws ∈ l.wanted im x.view.base file y.2, x.words (a+y.1.offset) ∈ ws
+  alone : ∀ q ∈ x.view.pointers.toList, a < q.address+8 → q.address < a+p.size → ∃ o ∈ filled outs, q.address = a+o
+
+/-- **Pointers.** dyld is asked for the addresses that the fields need, and for no others there. -/
+def Pointers (x : Seen) (im : Image) : Prop :=
+  ∀ i a outs, im.at i = some a → l.outputs x im i a = .ok outs → l.Filled x im l.pieces.all[i]! a outs
+
+/-- Memory from `a` holds the bytes `d`, or zeros if there are none. -/
+def Holds (x : Seen) (im : Image) (i a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Prop :=
+  let p := l.pieces.all[i]!
+  p.size = 0 ∨
     (d.size = p.size ∧ ∃ at_ ∈ x.view.position a p.size,
       let hints := (l.hints[i]?).getD []
-      let free := (Meaning.filled outs).map (·,8) ++ (hints.flatMap (·.2)).map (·,4)
+      -- Pointers to fill in, and words that hints are about, are left out here.
+      let free := (filled outs).map (·,8) ++ (hints.flatMap (·.2)).map (·,4)
       (Patch.wipe (x.bytes.extract at_ (at_+p.size)) free).data = (Patch.wipe d free).data ∧
         Loosened (fixed x) hints a (fun o => Relr.Elf.number d o 4) (fun o => Relr.Elf.number x.bytes (at_+o) 4) ((im.skipped[i]?).getD [])) ∨
     (d.size = 0 ∧ ((∃ s ∈ x.view.sections.toList, s.zero = true ∧ s.address ≤ a ∧ a+p.size ≤ s.address+s.size) ∨
       ∃ at_ ∈ x.view.position a p.size, zeros x.bytes at_ p.size = true))
-  /-- dyld writes nothing else into the piece. -/
-  alone : ∀ q ∈ x.view.pointers.toList, a < q.address+8 → q.address < a+p.size → ∃ o ∈ Meaning.filled outs, q.address = a+o
+
+/-- **Bytes.** Each piece is there, with its fields filled in. -/
+def Bytes (x : Seen) (im : Image) : Prop :=
+  ∀ i a outs, im.at i = some a → l.outputs x im i a = .ok outs →
+    ∃ d, patched l.pieces.all[i]!.data outs = .ok d ∧ l.Holds x im i a outs d
 
 end Link
 
@@ -471,19 +511,26 @@ def isStart (p : Piece) : Bool := p.flags%256 == 9
 namespace Link
 variable (l : Link)
 
+/-- The pieces that the unwinder needs for a function. -/
+def handlers (f : Function) : List Nat :=
+  (f.lsda.map (·.1)).toList ++ ((f.personality.bind fun r => l.pieces.of l.job.resolved (l.job.resolved.home r)).map (·.1)).toList
+
 /-- Whether a piece has to stay although nothing refers to it. -/
 def root (p : Piece) : Bool := l.job.root p && !constant p && !isStart p && p.size != 0
 
-/-- **Liveness.** What the program needs is there. More can be. That the targets of fields are
-there follows from their values. -/
-structure Keeps (im : Image) : Prop where
-  size : im.place.size = l.pieces.all.size
-  asked : ∀ i ∈ l.job.asked l.pieces, (im.at i).isSome = true
-  roots : ∀ i < l.pieces.all.size, l.root l.pieces.all[i]! = true → (im.at i).isSome = true
+/-- **Liveness.** `kept` has what the program needs. It can have more. -/
+structure Keeps (kept : Nat → Prop) : Prop where
+  known : ∀ i, kept i → i < l.pieces.all.size
+  asked : ∀ i ∈ l.job.asked l.pieces, kept i
+  roots : ∀ i < l.pieces.all.size, l.root l.pieces.all[i]! = true → kept i
+  /-- What the fields of kept pieces refer to. -/
+  fields : ∀ i, kept i → ∀ file ∈ l.pieces.all[i]!.file, ∀ q ∈ l.pieces.all[i]!.fixups.toList, ∀ t ∈ l.leadsTo l.pieces.all[i]! file q, kept t
+  /-- The personality and exception table of a kept function. -/
+  unwinds : ∀ f ∈ l.pieces.functions, f.length ≠ 0 → kept f.piece → ∀ t ∈ l.handlers f, kept t
   /-- S_ATTR_LIVE_SUPPORT: such a piece stays if something that it refers to does. -/
   supports : ∀ i < l.pieces.all.size, let p := l.pieces.all[i]!
     p.flags &&& 0x8000000 ≠ 0 → p.isFrame = false → l.job.lost p = false →
-      ∀ t ∈ l.job.targets l.pieces p, (im.at t).isSome = true → (im.at i).isSome = true
+      ∀ t ∈ l.job.targets l.pieces p, kept t → kept i
 
 /-! ## Addresses -/
 
@@ -506,17 +553,20 @@ def names (p : Piece) : List (String × String) :=
 /-- What matters of a section's type: zeros, functions to run at load and at exit, and the three kinds of thread-local sections. -/
 def kindOf (flags : Nat) : Nat := if [9,0xa,0x11,0x12,0x13].contains (flags%256) then flags%256 else 0
 
-/-- **Addresses.** Each piece that stays is in a section for it. -/
-structure Placed (x : Seen) (p : Piece) (a : Nat) : Prop where
+/-- A piece at an address is in a section for it. -/
+structure Placed (sections : List OutputSection) (p : Piece) (a : Nat) : Prop where
   aligned : a%max p.align 1 = p.start%max p.align 1
-  inside : ∃ s ∈ x.view.sections.toList, s.address ≤ a ∧ a+p.size ≤ s.address+s.size ∧ (s.segment,s.name) ∈ names p ∧
+  inside : ∃ s ∈ sections, s.address ≤ a ∧ a+p.size ≤ s.address+s.size ∧ (s.segment,s.name) ∈ names p ∧
     (kindOf s.flags = kindOf p.flags ∨ p.size = 0) ∧ (p.flags &&& 0x80000400 ≠ 0 → s.code = true)
 
 /-- Whether two pieces may have bytes in common. -/
 def May (p q : Piece) (a c : Nat) : Prop := Apart a p.size c q.size ∨ constant p = true ∧ constant q = true
 
-def Apart (im : Image) : Prop :=
-  ∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j → May l.pieces.all[i]! l.pieces.all[j]! a c
+/-- **Addresses.** Exactly the kept pieces have one, in a section for them and apart from each other. -/
+structure Places (kept : Nat → Prop) (sections : List OutputSection) (im : Image) : Prop where
+  all : ∀ i, (im.at i).isSome = true ↔ kept i
+  placed : ∀ i a, im.at i = some a → Placed sections l.pieces.all[i]! a
+  apart : ∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j → May l.pieces.all[i]! l.pieces.all[j]! a c
 
 /-! ## Startup -/
 
@@ -625,7 +675,8 @@ structure Unwinds (x : Seen) (im : Image) (f : Function) (start : Nat) (r : Runt
     | none, none => True
     | some s, some a => l.Cell x im s a
     | _, _ => False
-  lsda : r.found.lsda = f.lsda.bind im.spot ∧ (f.lsda.isSome = true → r.found.lsda.isSome = true)
+  lsda : r.found.lsda = f.lsda.bind im.spot
+  there : ∀ t ∈ l.handlers f, (im.at t).isSome = true
   /-- Exception tables, unwind programs and x86-64's UNWIND_X86_64_MODE_STACK_IND count from the start of the function. -/
   start : f.lsda.isSome = true ∨ f.frame.isSome = true ∨ l.job.arch = .x64 ∧ f.encoding/2^24%16 = 3 → r.found.start = start
 
@@ -673,10 +724,13 @@ structure Libraries (x : Seen) : Prop where
 
 /-- **One choice of addresses accounts for the whole file.** -/
 structure Explains (x : Seen) (im : Image) : Prop where
-  keeps : l.Keeps im
-  placed : ∀ i a, im.at i = some a → Placed x l.pieces.all[i]! a
-  apart : l.Apart im
-  contents : ∀ i a, im.at i = some a → ∃ outs d, l.Shows x im i l.pieces.all[i]! a outs d
+  chosen : l.Chosen
+  keeps : l.Keeps fun i => (im.at i).isSome = true
+  places : l.Places (fun i => (im.at i).isSome = true) x.view.sections.toList im
+  cells : l.Cells x im
+  fields : l.Fields x im
+  pointers : l.Pointers x im
+  bytes : l.Bytes x im
   unwinding : l.Unwinding x im
   starting : l.Starting x im
   exports : l.Exports x im

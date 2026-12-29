@@ -110,9 +110,7 @@ def make (j : Job) : Result Plan := do
   for g in r.table.globals do
     if (r.aliased g.name).isSome && r.home (r.named g.name) == .missing then
       missing := missing.push (r.follow g.name,r.table.files[g.chosen.elim 0 (·.file)]!)
-  for (name,target,p) in j.reexports do
-    require (p.origin matches .library _) s!"{Archive.readable name} cannot be passed on, since no library has it"
-    x := x.refer (.global target) {}
+  for (_,target,_) in j.reexports do x := x.refer (.global target) {}
   for p in pieces.all, live in x.live do
     let some file := p.file | continue
     if !live then continue
@@ -136,10 +134,7 @@ def make (j : Job) : Result Plan := do
     throw ("\n".intercalate (names.map fun name =>
       let files := (missing.toList.filter (·.1 == name)).map (·.2) |>.eraseDups
       s!"undefined symbol: {Archive.readable name}, referenced by {", ".intercalate (files.take 3)}"))
-  let strict := r.files.foldl (init := HashSet.ofList (j.reexports.map (·.2.1))) fun out f =>
-    f.symbols.foldl (init := out) fun out s =>
-      if s.external && s.location matches .undefined && !s.weakReference then out.insert (r.follow s.name) else out
-  return { x with strict, loaded := loadedLibraries j x.loaded }
+  return { x with strict := j.strict, loaded := loadedLibraries j x.loaded }
 
 variable (x : Plan)
 

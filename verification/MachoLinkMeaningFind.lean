@@ -24,8 +24,8 @@ def follow : Nat → Nat → Option Nat
       match (x.view.position a Layout.thunkSize).bind (Thunks.target x.bytes a) with
       | some t => follow n t
       | none => match Link.jump x a with
-        -- A function can start with a jump of its own, so this is only a guess.
-        | some t => if (x.around t).any (fun s => s.type == 8) then follow n t else some a
+        -- Bald fills the rest of a thunk with `brk`. A function can start with a jump of its own.
+        | some t => if x.number (a+4) 8 == some 0xd4200000d4200000 then follow n t else some a
         | none => some a
 
 /-- What a field of an instruction or number refers to, on its own. -/
@@ -38,12 +38,13 @@ variable (l : Link)
 
 /-- The pieces found so far, and those whose fields are still to be followed. -/
 structure Search where
-  place : Array (Option Nat)
+  place : HashMap Nat Nat := {}
   todo : List Nat := []
 
 def Search.put (s : Search) (i : Nat) (a : Int) : Search :=
-  if a < 0 || (s.place[i]?).join.isSome || i ≥ s.place.size then s
-  else { place := s.place.set! i (some a.toNat), todo := i :: s.todo }
+  if a < 0 || s.place.contains i then s else { place := s.place.insert i a.toNat, todo := i :: s.todo }
+
+def Search.placed (l : Link) (s : Search) : Array (Option Nat) := (Array.range l.pieces.all.size).map (s.place[·]?)
 
 /-- The target of a fixup with its addend is at an address. -/
 def Search.aim (l : Link) (s : Search) (file : Nat) (e : Target × Int) (t : Int) : Search :=
@@ -73,7 +74,7 @@ def Search.follow (l : Link) (x : Seen) (s : Search) (i a : Nat) : Search := Id.
     | [e,m] =>
       let some v := x.read r.form here | continue
       let at_ := fun (s : Search) (e : Target × Int) => (l.pieces.reach l.job.resolved file e).bind fun (i,o) =>
-        ((s.place[i]?).join).map fun b => ((b+o : Nat) : Int)+(match e.1 with | .section_ _ => 0 | .symbol _ => e.2)
+        (s.place[i]?).map fun b => ((b+o : Nat) : Int)+(match e.1 with | .section_ _ => 0 | .symbol _ => e.2)
       match at_ s m, at_ s e with
       | some b, none => s := s.aim l file e (v+b)
       | none, some b => s := s.aim l file m (b-v)
@@ -136,7 +137,7 @@ def Search.run (l : Link) (x : Seen) (functions : HashMap Nat (List Function)) :
   | n+1, s => match s.todo with
     | [] => s
     | i::rest =>
-      let a := (s.place[i]?).join.getD 0
+      let a := s.place.getD i 0
       let s := Search.follow l x { s with todo := rest } i a
       -- The unwinder finds the exception table and the personality function.
       let s := (functions.getD i []).foldl (init := s) fun s f =>
@@ -154,33 +155,45 @@ def Search.run (l : Link) (x : Seen) (functions : HashMap Nat (List Function)) :
 /-- Whether an address may be that of a piece, by the bytes that no relocation changes. -/
 def suits (x : Seen) (i a : Nat) : Bool :=
   let p := l.pieces.all[i]!
-  decide (Placed x p a) && if p.data.size == 0 then (x.around a).any (·.zero) else match x.view.position a p.size with
+  decide (Placed x.view.sections.toList p a) && if p.data.size == 0 then (x.around a).any (·.zero) else match x.view.position a p.size with
     | none => false
     | some at_ =>
       let free := p.fixups.toList.flatMap (fun q => (q.offset-2,q.kind.width+2) :: []) ++ (((l.hints[i]?).getD []).flatMap (·.2)).map (·,4)
       Patch.wipe (x.bytes.extract at_ (at_+p.size)) free == Patch.wipe p.data free
 
+/-- Whether the fields of a piece at that address agree with the places known so far. -/
+def Search.agrees (l : Link) (x : Seen) (s : Search) (i a : Nat) : Bool :=
+  (Search.follow l x {} i a).place.toList.all fun (j,b) =>
+    let q := l.pieces.all[j]!
+    if constant q then decide (Placed x.view.sections.toList q b) else (s.place[j]?).elim (decide (Placed x.view.sections.toList q b)) (· == b)
+
 /-- Places for needed pieces that no reference leads to: beside their neighbours in the input, or else in gaps. -/
 def Search.guess (l : Link) (x : Seen) (s : Search) : Search := Id.run do
   let mut s := s
-  let missing := (List.range l.pieces.all.size).filter fun i => (s.place[i]?).join.isNone && l.root l.pieces.all[i]!
+  let asked := HashSet.ofList (l.job.asked l.pieces)
+  let missing := (List.range l.pieces.all.size).filter fun i => !s.place.contains i && (l.root l.pieces.all[i]! || asked.contains i)
   if missing.isEmpty then return s
+  -- Whether nothing else is there, as far as is known.
+  let taken := ((l.spans { place := s.placed l }).filter (!·.constant)).mergeSort (fun s t => s.start ≤ t.start) |>.toArray
+  let empty := fun (a n : Nat) =>
+    let k := Read.lastBefore (taken[·]!.start) taken.size a
+    n == 0 || (taken[k]?.all fun t => t.start+t.size ≤ a || a+n ≤ t.start) && taken[k+1]?.all fun t => a+n ≤ t.start || t.start+t.size ≤ a
   for i in missing ++ missing.reverse do
-    if (s.place[i]?).join.isSome then continue
+    if s.place.contains i then continue
     let p := l.pieces.all[i]!
     for (j,near) in [(i-1,decide (i > 0)),(i+1,true)] do
       if !near then continue
       let some q := l.pieces.all[j]? | continue
       if q.file != p.file || q.section_ != p.section_ then continue
-      if let some b := (s.place[j]?).join then
+      if let some b := s.place[j]? then
         let a := (b : Int)+p.start-q.start
-        if a ≥ 0 && l.suits x i a.toNat then s := s.put i a
+        if a ≥ 0 && empty a.toNat p.size && l.suits x i a.toNat && s.agrees l x i a.toNat then s := s.put i a
         else
           let after := Layout.fit (b+q.size) p.start (max p.align 1)
-          if j < i && l.suits x i after then s := s.put i after
-  let missing := missing.filter fun i => (s.place[i]?).join.isNone
+          if j < i && empty after p.size && l.suits x i after && s.agrees l x i after then s := s.put i after
+  let missing := missing.filter fun i => !s.place.contains i
   if missing.isEmpty then return s
-  let spans := (l.spans { place := s.place }).mergeSort fun s t => s.start ≤ t.start
+  let spans := (l.spans { place := s.placed l }).mergeSort fun s t => s.start ≤ t.start
   for t in x.view.sections do
     let own := missing.filter fun i => (names l.pieces.all[i]!).contains (t.segment,t.name)
     if own.isEmpty then continue
@@ -200,7 +213,7 @@ def Search.guess (l : Link) (x : Seen) (s : Search) : Search := Id.run do
         let first := Layout.fit low p.start (max p.align 1)
         let step := max p.align 1
         let tries := if first+p.size ≤ high then min 4096 ((high-first-p.size)/step+1) else 0
-        match (List.range tries).find? fun k => l.suits x i (first+step*k) with
+        match (List.range tries).find? fun k => l.suits x i (first+step*k) && s.agrees l x i (first+step*k) with
         | some k =>
           s := s.put i (first+step*k : Nat)
           found := true
@@ -281,7 +294,7 @@ def choose (x : Seen) (place : Array (Option Nat)) : Image := Id.run do
 def find (x : Seen) : Image := Id.run do
   let base := x.view.base
   let r := l.job.resolved
-  let mut s : Search := { place := Array.replicate l.pieces.all.size none }
+  let mut s : Search := {}
   let mut locals : HashMap String (List (Nat × Nat)) := {}
   for i in [0:l.pieces.all.size] do
     let p := l.pieces.all[i]!
@@ -311,10 +324,10 @@ def find (x : Seen) : Image := Id.run do
   let functions := l.pieces.functions.foldl (init := {}) fun (m : HashMap Nat (List Function)) f => m.insert f.piece (f :: m.getD f.piece [])
   s := s.run l x functions fuel
   for _ in [0:4] do
-    let before := s.place.countP (·.isSome)
+    let before := s.place.size
     s := (s.guess l x).run l x functions fuel
-    if s.place.countP (·.isSome) == before then break
-  return l.choose x s.place
+    if s.place.size == before then break
+  return l.choose x (s.placed l)
 
 end Link
 end MachoLink.Meaning

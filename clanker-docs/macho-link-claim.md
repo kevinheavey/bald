@@ -1,0 +1,154 @@
+# The claim about a whole Mach-O link
+
+`EquivalentIf` in [MachoLinkClaim](../verification/MachoLinkClaim.lean) says what it means that a linker is correct for
+Mach-O, from the command line and the files on the disk to the finished image. It is proved for the [Lean linker](macho-linker.md)
+(`reference_equivalent`), on every command and without exceptions. Nobody has proved it for Bald yet.
+[The stages](#stages) divide that work, for [stream 141](lean-linker-roadmap.md#stream-141-the-claim-for-mach-o) and those after it.
+
+## What it says
+
+A linker is a function from the files and the arguments to an image, or nothing if it refuses. For each command that can
+be read (`Asks`):
+
+- **It accepts** what the Lean linker links. A proof about Bald can name exceptions (`excused`). None is known.
+- **It refuses** files that contradict each other: two strong definitions of one name (`Link.Twice`).
+- **Each image that it writes is right** (`Link.Right`), whether or not the Lean linker takes the command.
+
+[MachoLinkMeaning](../verification/MachoLinkMeaning.lean) defines `Right`. It names no linker and no layout. The inputs are cut into
+pieces, which are the functions, variables and constants that Mach-O lets a linker move. An image is right if dyld, the
+kernel and the unwinder can read it ([`Facts`](macho-image-check.md) and [`Valid`](macho-runtime.md)), and one choice of addresses for the pieces explains the rest:
+
+- Memory at each address holds the piece. Each relocated field holds what [its formula](macho-link-relocations.md) gives, as a number or as
+  a pointer that dyld fills in. dyld changes nothing else there.
+- Everything that the program needs is in the image. Pieces overlap only if they are constants.
+- Calls and loads go through any cell, stub or thunk that leads to the right symbol. A definition that dyld may replace by another image's is only used that way.
+- The program starts at its entry point. Initializers and terminators run once each, in order.
+- Other images find the names that the command says, and what these mean. dyld learns which definitions replace a library's weak ones.
+- The unwinder finds each function's record, personality function and exception table.
+- Libraries, run paths, platform, file type, stack size and signature are those that the command asks for.
+
+So a program that needs a name which nothing defines has no right image, and a linker that meets the claim refuses it.
+
+## What is left free
+
+- Order, padding, room for later edits, and anything that no piece accounts for.
+- Pieces that nothing needs. Without `-dead_strip` all have to stay, apart from constants and definitions that lost to another.
+- Whether equal constants are merged, and initializers are pointers or `__init_offsets`.
+- Which optimization hints are used. A group of arm64 instructions may differ from what its relocations say if it has the same effect
+  (`Loosened`). The compiler promises with the hint that nothing else uses the registers in between.
+- Unwind programs may end in more `DW_CFA_nop`.
+- Symbol tables, as far as dyld doesn't read them. So `-x` and `-S` say nothing here, and neither do lists of data in code.
+
+Linkers for macOS differ on what some commands select. `Selects` allows each way (`Rules`):
+
+| Rule | The Lean linker and LLD | Apple's linker | Bald |
+| --- | --- | --- | --- |
+| An archive member has data for a name that is only tentative storage so far | Stays out | Loaded | Loaded |
+| Contents and initializers of archive members | In the order of loading | As on the command line | As on the command line if an object follows an archive, else in the order of loading |
+| Names that `-alias` renames load archive members | After the files | | Before them |
+
+If the first rule makes a link impossible, since that member needs something undefined, Bald refuses what the Lean linker links. Hence `accepts` asks only for
+links that work under every rule.
+
+## Can a wrong image pass?
+
+[The test](../verification/macho_link_claim.py) and `MachoLinkMeaningReplay` change one bit at a time in unsigned images of Bald and LLD. No
+change of code, data, constants, stubs or relocated fields goes unnoticed. What nobody notices is padding, spare fields of headers and tables, names of unused sections, and:
+
+- `__eh_frame` records of functions whose compact record already says how to unwind,
+- values in cells that dyld overwrites,
+- rows of the symbol table that only debuggers read.
+
+`Link.Right.once` proves that no image is right if a name has two strong definitions.
+
+## Which links
+
+The claim is about programs, dylibs and bundles for arm64 and x86-64, with [the options of the Lean linker](macho-linker.md) and from the files that it reads. Commands
+that it cannot read are outside: arm64e, LTO, `-r`, universal output, 32-bit files, and options that it does not know, such as `-init`, `-no_pie`, `-static`,
+`-sectcreate` and `-order_file`. Links over an earlier output, which Bald patches, are not part of the claim either.
+
+Measured on 2026-12-29 with LLD 23, Bald and the Lean linker:
+
+| Links | Bald | Lean linker | LLD |
+| --- | --- | --- | --- |
+| [The corpus](macho-programs.md) on Linux: C, C++, Objective-C and Rust | All right | All right | [Some differ](#where-lld-differs) |
+| 5,000 random links of `macho_link_claim.py`, about 3,400 of which succeed | All right after one fix | All right after two fixes | |
+
+The fixes:
+
+- Bald: tentative storage that replaces the weak definition of a library which `-dead_strip_dylibs` leaves out was not announced to dyld.
+- The Lean linker: with `-undefined dynamic_lookup`, a pattern of `-exported_symbol` counted as a name, and exporting a name of no library was an error.
+- The Lean linker: a name on the command line now counts as needed, even if all files can do without it. Bald and LLD already did that.
+
+### Where LLD differs
+
+By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them (`LLD`). The main ones:
+
+- A function after an empty `__text` section gets no unwind record ([LLD #216154](https://github.com/llvm/llvm-project/issues/216154)).
+- Functions are aligned as far as their own offset, not their section, asks. A loop or table inside one can then lose its alignment.
+- Objective-C method lists become relative, and images with selector stubs have no `__objc_imageinfo`.
+- Tentative definitions are exported although the command hides them.
+
+## Checking an image
+
+```sh
+cd verification
+python3 ../scripts/compile-lean.py --deps --exe MachoLinkClaimMain --opt 2 MachoLinkStages
+"$LEAN_PATH/MachoLinkClaimMain" a.out -arch arm64 -platform_version macos 13.0 13.0 main.o -lSystem
+```
+
+It prints `right`, or what is wrong. `Link.audit` proves that an image that passes is right. The addresses come from a search
+(`MachoLinkMeaningFind`) that isn't trusted, so an error can also mean that the search failed. The Lean linker runs the same check on each
+image before it delivers it, with its own addresses.
+
+## Stages
+
+[MachoLinkStages](../verification/MachoLinkStages.lean) cuts `Right` into conditions. `right_iff` proves that an image is right **exactly** if they all hold, so
+no stage has to show more than the claim needs, and each image that the checker accepts meets all of them.
+
+| Stage | Statement | About |
+| --- | --- | --- |
+| Selection | `Selects`, `Chosen` | The files that are linked, and the definition of each name |
+| Liveness | `Keeps` | Everything that kept pieces need is kept |
+| Addresses | `Laid`, `Places` | Aligned, apart, and in a section for them |
+| Cells | `Cells` | Stubs, thunks and cells lead to their symbols |
+| Fields | `Fields` | Each relocation can be carried out |
+| Bytes | `Bytes` | The input's bytes with the numbers of `Fields`, and optimized groups (`Loosened`) |
+| Pointers | `Pointers` | dyld is asked for the addresses that fields need |
+| Unwinding | `Unwinding` | |
+| Startup | `Starting` | Entry point, initializers and terminators |
+| Exports | `Exports` | |
+| Header | `Asked` | File type, platform, name, run paths, flags, signature |
+| Libraries | `Libraries` | |
+| Validity | `Readable` | dyld, the kernel and the unwinder can read the file |
+
+`join` proves the claim for a linker with four steps (`Pipeline`: `select`, `mark`, `place`, `write`) from what each step owes (`Pipeline.Correct`).
+`Meanings` says what the linker's records stand for, and whoever proves a stage about Bald fills it in. `own_correct` shows that all assumptions of
+`join` can hold at once, for steps made up from the Lean linker. That says nothing about Bald's.
+
+### Bald's functions
+
+The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/lib.rs). It calls one function for each step.
+
+| Stage | Functions of Bald | Theorems |
+| --- | --- | --- |
+| Arguments | `bald_args_parse_macho`, `bald_macho_driver_ld64` | [Single options](../scripts/crates-aeneas-macho.toml). None says that the result is that of `Options.parse` |
+| Reading | `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [Paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
+| Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | None |
+| Liveness | `bald_macho_live::compute`, `bald_macho_atoms` | None |
+| Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
+| Cells | `bald_macho_discover::discover`, `bald_macho_link_image::addresses::resolve`, `bald_macho_thunks` | [The code of stubs](../verification/aeneas/MachoStubTable.lean) and [thunks](../verification/aeneas/MachoThunk.lean) |
+| Fields, Bytes | `bald_macho_finish_relocate::relocate`, `bald_macho_reloc_field`, `bald_macho_loh` | [Each relocation type](macho-link-relocations.md): formula, range and bytes |
+| Pointers | `bald_macho_finish_dyld::plan`, `bald_macho_chained`, `bald_macho_opcodes` | Both encodings are read back as the pointers that went in ([chains](../verification/aeneas/MachoChainedSegment.lean)) |
+| Unwinding | `bald_macho_unwind_write::unwind_info`, `bald_macho_unwind_table` | The pages of the table |
+| Startup | `bald_macho_init_offsets::convert`, `bald_macho_link_image` | None |
+| Exports | `bald_macho_exports::collect`, `bald_macho_trie_node` | [The trie](../verification/aeneas/MachoTrieWhole.lean) of the exports that it gets, not the choice of exports |
+| Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [Segment commands](../verification/aeneas/MachoSegmentCommand.lean), [run paths](../verification/aeneas/MachoRpath.lean), [which libraries stay](../verification/aeneas/MachoDylibKeep.lean) |
+| Validity | `bald_macho_linkedit`, `bald_macho_sign` | [Places of tables](../verification/aeneas/MachoLinkeditPlace.lean), [the signature](../verification/aeneas/MachoSeal.lean) |
+
+## What is assumed
+
+- The readers of command lines, archives, objects and stubs in Lean say what the files mean.
+- dyld and the unwinder work as [the image check](macho-image-check.md) and [the runtime check](macho-runtime.md) describe.
+- An optimization hint tells the truth about registers.
+- The files don't change during a link (`Snapshot`).

@@ -87,7 +87,8 @@ theorem spans_mem {im : Image} {i a : Nat} (h : im.at i = some a) (big : l.piece
   · exact lt
   · simp [Image.at,Array.getElem?_eq_none (Nat.le_of_not_lt lt)] at h
 
-def checkApart (im : Image) : Result (PLift (l.Apart im)) :=
+def checkApart (im : Image) : Result (PLift (∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j →
+    May l.pieces.all[i]! l.pieces.all[j]! a c)) :=
   let spans := l.spans im
   let sorted := spans.mergeSort fun s t => s.start ≤ t.start
   if h : sweep 0 0 sorted = true then .ok ⟨by
@@ -129,48 +130,6 @@ def show_ (i : Nat) : String :=
     | some f => p.symbols.toList.filterMap fun k => (l.files[f]?).bind fun f => (f.symbols[k]?).map fun (s : Symbol) => s.name
     | none => []
   s!"{file}: {p.segment},{p.name}+{p.start} ({", ".intercalate (names.take 2)})"
-
-def checkFits (x : Seen) (im : Image) (file : Nat) (q : Fixup) (c : Choice) :
-    Result (PLift (∀ i, q.target = .symbol i → q.kind.minus = none → Choice.Fits l x im (l.job.resolved.referent file i) (l.calls q) c)) :=
-  match h : q.target with
-  | .section_ _ => .ok ⟨fun _ no => by cases no⟩
-  | .symbol i => do
-    let ⟨t⟩ ← need (q.kind.minus = none → Choice.Fits l x im (l.job.resolved.referent file i) (l.calls q) c)
-      s!"{repr c} does not lead to {repr (l.job.resolved.referent file i)}"
-    return ⟨fun j e g => by cases e; exact t g⟩
-
-/-- One field of a piece. -/
-def checkField (x : Seen) (im : Image) (p : Piece) (file a : Nat) (q : Fixup) (c : Choice) :
-    Result {out : Reloc.Output // l.Holds x im p file a q c out} :=
-  match h : l.field x im p file a q c with
-  | .error e => .error e
-  | .ok out => do
-    let ⟨fits⟩ ← l.checkFits x im file q c
-    let ⟨pointer⟩ ← need (∀ ws ∈ l.wanted im x.view.base file out, x.words (a+q.offset) ∈ ws)
-      s!"dyld stores {repr (x.words (a+q.offset))}, not {repr (l.wanted im x.view.base file out)}"
-    return ⟨out,fits,h,pointer⟩
-
-/-- All fields of a piece. -/
-def checkFields (x : Seen) (im : Image) (p : Piece) (file a : Nat) (c : Nat → Choice) :
-    (k : Nat) → Result {outs : Array Reloc.Output // outs.size = min k p.fixups.size ∧
-      ∀ j, ∀ h : j < min k p.fixups.size, ∃ out ∈ outs[j]?, l.Holds x im p file a (p.fixups[j]'(by omega)) (c j) out}
-  | 0 => .ok ⟨#[],by simp⟩
-  | k+1 => do
-    let ⟨outs,size,holds⟩ ← checkFields x im p file a c k
-    if h : k < p.fixups.size then
-      let ⟨out,ok⟩ ← label s!"field at {p.fixups[k].offset}" (l.checkField x im p file a p.fixups[k] (c k))
-      return ⟨outs.push out,by simp only [Array.size_push]; omega,fun j lt => by
-        by_cases e : j = k
-        · subst e
-          refine ⟨out,?_,ok⟩
-          have : outs.size = j := by omega
-          rw [← this,Array.getElem?_push_size]; rfl
-        · obtain ⟨o,ho,good⟩ := holds j (by omega)
-          refine ⟨o,?_,good⟩
-          simp only [Option.mem_def] at ho ⊢
-          rw [Array.getElem?_push,ite_eq_right (by omega)]
-          exact ho⟩
-    else return ⟨outs,by omega,fun j lt => holds j (by omega)⟩
 
 /-- The addresses of pointers, by page. -/
 structure Buckets (ps : List Pointer) where
@@ -220,33 +179,46 @@ def differs (x : Seen) (im : Image) (i a : Nat) (outs : List Reloc.Output) (d : 
       s!"wrong optimization: {hints.filterMap fun h => if h.2.all fun o => want o == have_ o then none else
         some (h.1,h.2.map fun o => (o,want o,have_ o))}, skipping {skipped}"
 
-/-- One piece at an address. -/
-def checkPiece (x : Seen) (buckets : Buckets x.view.pointers.toList) (im : Image) (i a : Nat) :
-    Result (PLift (∃ outs d, l.Shows x im i l.pieces.all[i]! a outs d)) :=
+/-- The cells and stubs that the fields of a piece use. -/
+def checkCells (x : Seen) (im : Image) (i : Nat) : Result (PLift (let p := l.pieces.all[i]!
+    ∀ file ∈ p.file, ∀ y ∈ p.fixups.toList.zipIdx, (∀ t ∈ l.leadsTo p file y.1, (im.at t).isSome = true) ∧
+      ∀ s ∈ symbolOf y.1, Choice.Fits l x im (l.job.resolved.referent file s) (l.calls y.1) (im.choice i y.2))) :=
   let p := l.pieces.all[i]!
-  let fields : Result {outs : List Reloc.Output // match p.file with
-      | none => p.fixups = #[] ∧ outs = []
-      | some file => outs.length = p.fixups.size ∧
-        ∀ k, ∀ h : k < p.fixups.size, ∃ out ∈ outs[k]?, l.Holds x im p file a p.fixups[k] (((im.choices[i]?).bind (·[k]?)).getD {}) out} :=
-    match p.file with
-    | none => do
-      let ⟨h⟩ ← need (p.fixups = #[]) "a common symbol with relocations"
-      return ⟨[],h,rfl⟩
-    | some file => do
-      let ⟨outs,size,holds⟩ ← l.checkFields x im p file a (fun k => ((im.choices[i]?).bind (·[k]?)).getD {}) p.fixups.size
-      return ⟨outs.toList,by simpa using size,fun k h => by simpa using holds k (by omega)⟩
-  do
-  let ⟨outs,hf⟩ ← fields
-  match hd : patched p.data outs with
+  match h : p.file with
+  | none => .ok ⟨by simp only [show l.pieces.all[i]!.file = none from h]; intro _ no; cases no⟩
+  | some file => do
+    let ⟨ok⟩ ← needAll p.fixups.toList.zipIdx (fun y => (∀ t ∈ l.leadsTo p file y.1, (im.at t).isSome = true) ∧
+      ∀ s ∈ symbolOf y.1, Choice.Fits l x im (l.job.resolved.referent file s) (l.calls y.1) (im.choice i y.2)) fun y =>
+      s!"field at {y.1.offset}: {repr (im.choice i y.2)} does not lead to {repr ((symbolOf y.1).map (l.job.resolved.referent file))}, or {l.leadsTo p file y.1} are missing"
+    return ⟨by
+      simp only [show l.pieces.all[i]!.file = some file from h]
+      intro _ e
+      cases e
+      exact ok⟩
+
+instance (x : Seen) (im : Image) (i a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Decidable (l.Holds x im i a outs d) := by
+  unfold Holds; infer_instance
+
+/-- One piece at an address: its fields, pointers and bytes. -/
+def checkPiece (x : Seen) (buckets : Buckets x.view.pointers.toList) (im : Image) (i a : Nat) :
+    Result (PLift (∃ outs, l.outputs x im i a = .ok outs ∧ l.Filled x im l.pieces.all[i]! a outs ∧
+      ∃ d, patched l.pieces.all[i]!.data outs = .ok d ∧ l.Holds x im i a outs d)) :=
+  let p := l.pieces.all[i]!
+  match l.outputs x im i a with
   | .error e => .error e
-  | .ok d => do
-    let ⟨same⟩ ← need _ (l.differs x im i a outs d)
-    let ⟨alone⟩ ← need (∀ q ∈ buckets.near a p.size, ∃ o ∈ filled outs, q = a+o) "dyld changes other bytes"
-    return ⟨outs,d,hf,hd,same,fun q hq low high => alone _ (buckets.near_all hq low high)⟩
+  | .ok outs => (match hd : patched p.data outs with
+    | .error e => .error e
+    | .ok d => do
+      let ⟨pointers⟩ ← needAll (p.fixups.toList.zip outs) (fun y => ∀ file ∈ p.file, ∀ ws ∈ l.wanted im x.view.base file y.2,
+        x.words (a+y.1.offset) ∈ ws) fun y => s!"field at {y.1.offset}: dyld stores {repr (x.words (a+y.1.offset))}, not {
+          repr (p.file.map fun file => l.wanted im x.view.base file y.2)}"
+      let ⟨holds⟩ ← need (l.Holds x im i a outs d) (l.differs x im i a outs d)
+      let ⟨alone⟩ ← need (∀ q ∈ buckets.near a p.size, ∃ o ∈ filled outs, q = a+o) "dyld changes other bytes"
+      return ⟨outs,rfl,⟨pointers,fun _ hq low high => alone _ (buckets.near_all hq low high)⟩,d,hd,holds⟩)
 
 /-! ### The rest -/
 
-instance (x : Seen) (p : Piece) (a : Nat) : Decidable (Placed x p a) :=
+instance (ss : List OutputSection) (p : Piece) (a : Nat) : Decidable (Placed ss p a) :=
   decidable_of_iff (_ ∧ _) ⟨fun h => ⟨h.1,h.2⟩,fun h => ⟨h.aligned,h.inside⟩⟩
 
 instance (x : Seen) (im : Image) (f : Function) (start : Nat) (r : Runtime.Compact.Row) : Decidable (l.Unwinds x im f start r) :=
@@ -257,7 +229,8 @@ instance (x : Seen) (im : Image) (f : Function) (start : Nat) (r : Runtime.Compa
     | none, none => True
     | some s, some a => l.Cell x im s a
     | _, _ => False) := by split <;> infer_instance
-  decidable_of_iff (_ ∧ _ ∧ _ ∧ _ ∧ _) ⟨fun h => ⟨h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2⟩,fun h => ⟨h.covers,h.rule,h.personality,h.lsda,h.start⟩⟩
+  decidable_of_iff (_ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _) ⟨fun h => ⟨h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2⟩,
+    fun h => ⟨h.covers,h.rule,h.personality,h.lsda,h.there,h.start⟩⟩
 
 /-- The last row that starts before an address or there, if the rows are in order. -/
 def rowAt (rows : Array Runtime.Compact.Row) (a : Nat) : Option Runtime.Compact.Row :=
@@ -277,13 +250,16 @@ def checkFunction (x : Seen) (im : Image) (f : Function) :
         exact ⟨r,Array.mem_of_getElem? found,ok⟩⟩
       else .error s!"{l.show_ f.piece}: unwinds from {start} with encoding {r.found.encoding} from {r.found.start} to {r.stop}, not {f.encoding} for {f.length}; {r.found.lsda} for {f.lsda.bind im.spot}, {r.found.personality} for {repr f.personality}"
 
-instance (x : Seen) (im : Image) : Decidable (l.Starting x im) :=
+def checkStarting (x : Seen) (im : Image) : Result (PLift (l.Starting x im)) := do
   have : Decidable (match x.view.entry with
     | none => l.job.options.kind ≠ .program
     | some (.main a stack) => l.job.options.kind = .program ∧ stack = l.job.options.stack ∧
       l.Leads x im (l.job.resolved.named l.job.options.entry) 3 a
     | some (.thread _) => False) := by split <;> infer_instance
-  decidable_of_iff (_ ∧ _ ∧ _) ⟨fun h => ⟨h.1,h.2.1,h.2.2⟩,fun h => ⟨h.entry,h.begins,h.ends⟩⟩
+  let ⟨entry⟩ ← need _ s!"wrong entry point {repr x.view.entry}"
+  let ⟨begins⟩ ← need _ s!"initializers run in another way: {repr (called x 9)}, not {repr ((l.runs 9).map (l.starts x im))}"
+  let ⟨ends⟩ ← need _ "terminators run in another way"
+  return ⟨entry,begins,ends⟩
 
 theorem contains_mem [BEq α] [Hashable α] [LawfulBEq α] [LawfulHashable α] {l : List α} {a : α} :
     (HashSet.ofList l).contains a = true ↔ a ∈ l := by
@@ -331,16 +307,33 @@ def checkLibraries (x : Seen) : Result (PLift (l.Libraries x)) := do
   let ⟨order⟩ ← need _ "libraries are not in the order of the command"
   return ⟨⟨known,needed,optional,order⟩⟩
 
+def checkChosen : Result (PLift l.Chosen) := do
+  let ⟨strong⟩ ← needAll (List.range l.files.size) (fun f => ∀ k < l.files[f]!.symbols.size, let s := l.files[f]!.symbols[k]!
+    s.strong = true → ∃ c ∈ l.job.resolved.chosen s.name, c.file = f ∧ c.symbol = k) fun f =>
+      s!"{l.files[f]!.path}: a name has another definition"
+  let ⟨honest⟩ ← needAll l.job.resolved.table.globals.toList l.job.resolved.Honest fun g => s!"{g.name} has the wrong definition"
+  let ⟨follows⟩ ← needAll l.job.resolved.table.globals.toList l.job.resolved.Follows fun g => s!"{g.name} is not its target"
+  return ⟨fun f k s found yes => by
+    obtain ⟨o,ho,hs⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨lf,rfl⟩ := Array.getElem?_eq_some_iff.mp ho
+    obtain ⟨lk,rfl⟩ := Array.getElem?_eq_some_iff.mp hs
+    have := strong f (List.mem_range.mpr lf) k
+    simp only [files] at this
+    rw [getElem!_pos l.job.resolved.files f lf,getElem!_pos l.job.resolved.files[f].symbols k lk] at this
+    exact this lk yes,honest,follows⟩
+
 /-- Check one way to explain an image. -/
 def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
+  let ⟨chosen⟩ ← l.checkChosen
   let pieces := List.range l.pieces.all.size
   let ⟨size⟩ ← need (im.place.size = l.pieces.all.size) "wrong number of pieces"
   let places := pieces.filterMap fun i => (im.at i).map (i,·)
-  have listed : ∀ i a, im.at i = some a → (i,a) ∈ places := fun i a h => by
-    refine List.mem_filterMap.mpr ⟨i,List.mem_range.mpr ?_,by simp [h]⟩
+  have known : ∀ i, (im.at i).isSome = true → i < l.pieces.all.size := fun i h => by
     by_cases lt : i < im.place.size
     · omega
     · simp [Image.at,Array.getElem?_eq_none (Nat.le_of_not_lt lt)] at h
+  have listed : ∀ i a, im.at i = some a → (i,a) ∈ places := fun i a h =>
+    List.mem_filterMap.mpr ⟨i,List.mem_range.mpr (known i (by simp [h])),by simp [h]⟩
   let ⟨asked⟩ ← l.checkAsked x
   let ⟨libraries⟩ ← l.checkLibraries x
   let ⟨named⟩ ← needAll (l.job.asked l.pieces) (fun i => (im.at i).isSome = true) fun i => s!"{l.show_ i} is missing, but the command asks for it"
@@ -348,22 +341,44 @@ def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
   let ⟨supports⟩ ← needAll pieces (fun i => l.pieces.all[i]!.flags &&& 0x8000000 ≠ 0 → l.pieces.all[i]!.isFrame = false →
     l.job.lost l.pieces.all[i]! = false → ∀ t ∈ l.job.targets l.pieces l.pieces.all[i]!, (im.at t).isSome = true → (im.at i).isSome = true)
       fun i => s!"{l.show_ i} is missing, but supports something"
-  let ⟨placed⟩ ← needAll places (fun y => Placed x l.pieces.all[y.1]! y.2) fun y =>
+  let ⟨placed⟩ ← needAll places (fun y => Placed x.view.sections.toList l.pieces.all[y.1]! y.2) fun y =>
     s!"{l.show_ y.1} is misplaced at {y.2} in {(x.around y.2).map fun s => (s.segment,s.name,s.flags)}"
   let ⟨apart⟩ ← l.checkApart im
+  let ⟨cells⟩ ← checkEach places _ fun y => label s!"{l.show_ y.1} at {y.2}" (l.checkCells x im y.1)
   let buckets := buckets x.view.pointers.toList
-  let ⟨contents⟩ ← checkEach places (fun y => ∃ outs d, l.Shows x im y.1 l.pieces.all[y.1]! y.2 outs d) fun y =>
-    label s!"{l.show_ y.1} at {y.2}" (l.checkPiece x buckets im y.1 y.2)
+  let ⟨contents⟩ ← checkEach places _ fun y => label s!"{l.show_ y.1} at {y.2}" (l.checkPiece x buckets im y.1 y.2)
   let ⟨unwinding⟩ ← checkEach l.pieces.functions.toList _ (l.checkFunction x im)
-  let ⟨starting⟩ ← need (l.Starting x im) s!"the program starts in another way: {repr (called x 9)}, not {repr ((l.runs 9).map (l.starts x im))}"
+  let ⟨starting⟩ ← l.checkStarting x im
   let ⟨exports⟩ ← l.checkExports x im
+  have cells : l.Cells x im := fun i a h => cells _ (listed i a h)
+  have unwinding : l.Unwinding x im := fun f hf => unwinding f (Array.mem_toList_iff.mpr hf)
   return ⟨{
-    keeps := ⟨size,named,fun i lt => roots i (List.mem_range.mpr lt),fun i lt => supports i (List.mem_range.mpr lt)⟩
-    placed := fun i a h => placed _ (listed i a h)
-    apart
-    contents := fun i a h => contents _ (listed i a h)
-    unwinding := fun f hf => unwinding f (Array.mem_toList_iff.mpr hf)
-    starting, exports, asked, libraries }⟩
+    chosen
+    keeps := {
+      known
+      asked := named
+      roots := fun i lt => roots i (List.mem_range.mpr lt)
+      fields := fun i h file hf q hq t ht => by
+        obtain ⟨a,ha⟩ := Option.isSome_iff_exists.mp h
+        obtain ⟨k,lt,rfl⟩ := List.getElem_of_mem hq
+        exact (cells i a ha file hf (_,k) (List.mk_mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem lt))).1 t ht
+      unwinds := fun f hf big h t ht => by
+        obtain ⟨a,ha⟩ := Option.isSome_iff_exists.mp h
+        obtain ⟨_,_,u⟩ := unwinding f hf big (a+f.offset) (by simp [Image.spot,ha])
+        exact u.there t ht
+      supports := fun i lt => supports i (List.mem_range.mpr lt) }
+    places := ⟨fun _ => .rfl,fun i a h => placed _ (listed i a h),apart⟩
+    cells
+    fields := fun i a h => let ⟨outs,ok,_⟩ := contents _ (listed i a h); ⟨outs,ok⟩
+    pointers := fun i a outs h ok => by
+      obtain ⟨_,again,filled,_⟩ := contents _ (listed i a h)
+      cases ok.symm.trans again
+      exact filled
+    bytes := fun i a outs h ok => by
+      obtain ⟨_,again,_,bytes⟩ := contents _ (listed i a h)
+      cases ok.symm.trans again
+      exact bytes
+    unwinding, starting, exports, asked, libraries }⟩
 
 /-- Check a file, given a way to find an explanation, which is not trusted. -/
 def audit (find : Seen → Result Image) (b : ByteArray) : Result (PLift (l.Right b)) :=

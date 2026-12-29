@@ -635,7 +635,13 @@ fn definitions_can_override_a_weak_export_of_a_dylib_the_link_left_out() {
     t.compile("weak", "arm64", ".text\n.globl _value\n.weak_definition _value\n_value: ret\n");
     t.dylib("weak.o", "libweak.dylib", "/test/weak.dylib");
     let args = ["anchor.o", "-dead_strip_dylibs", "libweak.dylib"];
-    for extra in ["", ".globl _value\n_value: ret\n", ".globl _value\n_value: ret\n.globl _more\n_more: ret\n"] {
+    for extra in [
+        "",
+        ".globl _value\n_value: ret\n",
+        ".globl _value\n_value: ret\n.globl _more\n_more: ret\n",
+        "",
+        ".comm _value,8,3\n",
+    ] {
         t.compile("anchor", "arm64", &format!(".text\n.globl _anchor\n_anchor: ret\n{extra}"));
         let log = success(t.link(&args, true, false)).stderr;
         success(t.link(&args, true, true));

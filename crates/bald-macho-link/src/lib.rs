@@ -414,7 +414,8 @@ fn link_unique<'link>(
                             && object.sym_name(symbol) == &names[*name]
                     })
             }),
-            _ => false,
+            // Tentative storage gets its definition once it has an address.
+            _ => commons.contains_key(name),
         })
         .map(|name| &names[name])
         .collect();

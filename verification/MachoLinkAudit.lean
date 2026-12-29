@@ -118,9 +118,6 @@ def Sound (b : ByteArray) : Prop :=
 private def need (p : Prop) [Decidable p] (what : String) : Result (PLift p) :=
   CoreLink.need p s!"internal error: the output fails its {what} check"
 
-instance (g : Global Claim) : Decidable (x.job.resolved.Honest g) := by
-  unfold Resolved.Honest; split <;> infer_instance
-
 def audit (b : ByteArray) : Result (PLift (x.Sound b)) :=
   match read : check b with
   | .error e => .error s!"internal error: the output is not a valid image: {e}"

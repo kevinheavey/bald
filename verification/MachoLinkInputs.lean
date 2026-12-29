@@ -293,29 +293,39 @@ def offered (x : Inputs) (loader : List (String × Offered)) : HashMap String Of
 def owned (r : Resolved) (needs : Objc.Needs) : Resolved :=
   { r with made := if needs == {} then none else some (r.files.size-1) }
 
+/-- The selector stubs that objects need, as another file. -/
+def stubs (o : Options) (want : Wanted) (x : Inputs) (needs : Objc.Needs) : Result (List (List Candidate)) := do
+  if needs == {} then return [] else
+  let f ← Objc.object want.arch o.smallStubs needs
+  return [[Candidate.new f.path (.ok f) true (x.pools.size+x.linked.size)]]
+
+/-- Add the libraries that the objects ask for, apart from those in `done`. The result says whether there were any. -/
+def grow (o : Options) (p : Platform) (want : Wanted) (x : Inputs) (done : HashSet (List String)) (files : Array ObjectFile) :
+    m (Inputs × HashSet (List String) × Bool) := do
+  let mut x := x
+  let mut done := done
+  let mut more := false
+  for f in files do
+    for args in f.options do
+      if done.contains args then continue
+      done := done.insert args
+      more := true
+      for q in ← Disk.lift (label f.path (Options.requests_ args)) do x ← x.add o p want true q
+  return (x,done,more)
+
 /-- Resolve, then add the libraries that the objects ask for and the selector
 stubs that they need, until they ask for nothing new. -/
-def settle (o : Options) (p : Platform) (want : Wanted) (loader : List (String × Offered)) (roots : List String) :
+def settle (o : Options) (p : Platform) (want : Wanted) (loader : List (String × Offered)) (roots : List String) (rules : Rules := {}) :
     Nat → Inputs → HashSet (List String) → Objc.Needs → m (Inputs × Resolved)
   | 0, _, _, _ => Disk.fail "objects keep asking for more libraries"
   | fuel+1, x, done, needs => do
     let start : Resolved := { offered := x.offered loader, lookup := o.lookup, dynamic := o.dynamic }
-    let last ← if needs == {} then pure [] else do
-      let f ← Disk.lift (Objc.object want.arch o.smallStubs needs)
-      pure [[Candidate.new f.path (.ok f) true (x.pools.size+x.linked.size)]]
-    let r ← Disk.lift (Resolved.run start (x.pools.toList.map (·.2) ++ last) roots)
+    let last ← Disk.lift (stubs o want x needs)
+    let r ← Disk.lift (Resolved.run start (x.pools.toList.map (·.2) ++ last) roots rules)
     let r := owned r needs
-    let mut x := x
-    let mut done := done
-    let mut more := false
-    for f in r.files do
-      for args in f.options do
-        if done.contains args then continue
-        done := done.insert args
-        more := true
-        for q in ← Disk.lift (label f.path (Options.requests_ args)) do x ← x.add o p want true q
+    let (x,done,more) ← x.grow o p want done r.files
     let next ← Disk.lift (Objc.needs r.given)
-    if more || next != needs then settle o p want loader roots fuel x done next else return (x,r)
+    if more || next != needs then settle o p want loader roots rules fuel x done next else return (x,r)
 
 end Inputs
 
@@ -347,7 +357,18 @@ def aliasObject (arch : Arch) (p : Platform) (aliases : List (String × String))
     symbols := aliases.toArray.map fun (target,name) =>
       { name, location := .alias target, value := 0, external := true, hidden := false, desc := 0 } }
 
-def read (o : Options) : m Job := do
+/-- What a command names, before definitions are chosen. -/
+structure Named where
+  options : Options
+  arch : Arch
+  platform : Platform
+  loader : List (String × Offered)
+  inputs : Inputs
+
+def Named.want (n : Named) : Wanted := ⟨n.arch,n.platform.id⟩
+
+/-- Read the files on the command line. -/
+def named (o : Options) (rules : Rules) : m Named := do
   let some arch := o.arch | Disk.fail "missing -arch"
   let some platform := o.platform | Disk.fail "missing -platform_version"
   -- An empty list still means that nothing else is exported.
@@ -364,10 +385,16 @@ def read (o : Options) : m Job := do
   for q in o.requests do inputs ← inputs.add o platform want false q
   Disk.lift (require (!inputs.pools.isEmpty) "no object files")
   if !aliases.isEmpty then
-    inputs := { inputs with pools := inputs.pools.push ("-alias",[.new "-alias" (.ok (aliasObject arch platform aliases)) true 0]) }
-  let (x,resolved) ← inputs.settle o platform want loader (roots o) 256 {} {}
+    let own := ("-alias",[Candidate.new "-alias" (.ok (aliasObject arch platform aliases)) true 0])
+    inputs := { inputs with pools := if rules.aliasFirst then #[own] ++ inputs.pools else inputs.pools.push own }
+  return ⟨o,arch,platform,loader,inputs⟩
+
+/-- Find and read everything that a command asks for. -/
+def read (o : Options) (rules : Rules := {}) : m Job := do
+  let n ← named o rules
+  let (x,resolved) ← n.inputs.settle n.options n.platform n.want n.loader (roots n.options) rules 256 {} {}
   let files ← Disk.lift (resolved.files.mapM ObjectFile.explicit)
-  return ⟨o,arch,platform,x.linked,{ resolved with files }⟩
+  return ⟨n.options,n.arch,n.platform,x.linked,{ resolved with files }⟩
 
 end Job
 end MachoLink

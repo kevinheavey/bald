@@ -49,6 +49,12 @@ def Claim.join : Join Claim := fun name old new =>
     | false, true => .ok (false,old)
     | true, true => .ok (false,{ old with hidden := old.hidden && new.hidden })
 
+/-- The same, but the first of two strong definitions stands, where `Claim.join` fails. -/
+def Claim.first : Join Claim := fun name old new =>
+  match Claim.join name old new with
+  | .ok x => .ok x
+  | .error _ => .ok (false,old)
+
 def Symbol.claim (s : Symbol) : Option Claim :=
   if !s.external then none else
   match s.location with
@@ -75,6 +81,18 @@ structure Provider where
   threadLocal : Bool := false
   deriving Repr, Inhabited, DecidableEq
 
+/-- Where linkers for macOS differ on what a command selects. This linker follows LLD in each. -/
+structure Rules where
+  /-- The first of several strong definitions stands. Without this they are an error. -/
+  lax : Bool := false
+  /-- Apple's linker loads archive members for names that have only tentative storage, if they define them as data. -/
+  overrides : Bool := false
+  /-- Contents and initializers are in the order of the command, and not in that of loading. -/
+  byPlace : Bool := false
+  /-- Names that `-alias` renames are looked up before the files are read. -/
+  aliasFirst : Bool := false
+  deriving DecidableEq, Repr, Inhabited
+
 /-- Names from the libraries, each from the first that has it. `position`
 counts the inputs, since an archive between two libraries comes before the second. -/
 structure Offered where
@@ -89,9 +107,11 @@ structure Candidate where
   summary : Summary Claim
   always : Bool
   position : Nat
+  /-- In the order of the command. -/
+  place : Nat := 0
 
 def Candidate.new (path : String) (file : Result ObjectFile) (always : Bool) (position : Nat) : Candidate :=
-  ⟨path,file,match file with | .ok f => f.summary | .error _ => ⟨path,#[],#[]⟩,always,position⟩
+  { path, file, summary := match file with | .ok f => f.summary | .error _ => ⟨path,#[],#[]⟩, always, position }
 
 structure Resolved where
   table : CoreLink.Table Claim := {}
@@ -140,6 +160,10 @@ structure Choosing where
   /-- The others, in the order in which reading them ended. LLD puts their contents
   in this order, so a member comes before the file that asked for it. -/
   done : Array Nat := #[]
+  /-- Of each file in `resolved`. -/
+  places : Array Nat := #[]
+  /-- Two strong definitions of a name are no error. -/
+  lax : Bool := false
 
 namespace Choosing
 
@@ -152,8 +176,8 @@ def step (c : Choosing) : Task → Result (Choosing × List Nat)
   | .start x => do
     let f ← x.file
     let r := c.resolved
-    let table ← r.table.add Claim.join { x.summary with demands := #[] }
-    return ({ c with resolved := { r with table, files := r.files.push f }, reading := r.files.size :: c.reading },[])
+    let table ← r.table.add (if c.lax then Claim.first else Claim.join) { x.summary with demands := #[] }
+    return ({ c with resolved := { r with table, files := r.files.push f }, places := c.places.push x.place, reading := r.files.size :: c.reading },[])
   | .need d => do
     let table ← c.resolved.table.need [d]
     return ({ c with resolved := { c.resolved with table } },table.supplier c.suppliers d.name)
@@ -170,16 +194,58 @@ def walk : Walk Choosing Task := ⟨step,true⟩
 
 end Choosing
 
+/-- Whether a file has data under a name, and not code or only tentative storage. -/
+def ObjectFile.isData (f : ObjectFile) (name : String) : Bool :=
+  f.symbols.any fun s => s.external && s.name == name && match s.location with
+    | .inside k => (f.sections[k]?).any (·.flags &&& 0x80000400 == 0)
+    | _ => false
+
+/-- The members that hold data for names with only tentative storage so far. In each archive only the first one that has the name counts. -/
+def Choosing.better (c : Choosing) (pool : Pool Task) : List Nat := Id.run do
+  let mut wanted := HashSet.ofList ((c.resolved.table.globals.toList.filter fun g => (g.chosen.bind (·.claim.common)).isSome).map (·.name))
+  let mut asked : HashSet (Nat × String) := {}
+  let mut out := []
+  if wanted.isEmpty then return []
+  for i in [0:pool.size] do
+    let some (.start x :: _) := pool.work? i | continue
+    let names := (x.summary.offers.toList.map (·.name)).filter fun n => wanted.contains n && !asked.contains (x.position,n)
+    asked := names.foldl (fun s n => s.insert (x.position,n)) asked
+    let .ok f := x.file | continue
+    if names.any f.isData then
+      wanted := f.symbols.foldl (fun s y => if y.external && y.location matches .inside _ then s.erase y.name else s) wanted
+      out := i :: out
+  return out.reverse
+
+/-- Load such members and what they need, until there are no more. -/
+def Choosing.improve : Nat → Choosing → Pool Task → Result Choosing
+  | 0, c, _ => .ok c
+  | fuel+1, c, pool =>
+    match c.better pool with
+    | [] => .ok c
+    | more => do
+      let (pool,work) := pool.take more
+      let (c,pool) ← Choosing.walk.run c pool work
+      improve fuel c pool
+
+def Choosing.finish (c : Choosing) (rules : Rules) (pool : Pool Task) : Result Choosing :=
+  if rules.overrides then c.improve (pool.size+1) pool else .ok c
+
+/-- The order of the files in the output. -/
+def Choosing.order (c : Choosing) (byPlace : Bool) : Array Nat :=
+  if byPlace then c.done.toList.mergeSort (fun f g => c.places.getD f 0 ≤ c.places.getD g 0) |>.toArray else c.done
+
 /-- Read all files, going back to earlier archives as Apple's linkers do. `roots` are
 names that the command line asks for, which comes first. A member that cannot
 be read supplies nothing. -/
-def Resolved.run (start : Resolved) (pools : List (List Candidate)) (roots : List String) : Result Resolved := do
-  let (pool,work) := pools.flatten.foldl (init := (#[],[])) fun (pool,work) c =>
+def Resolved.run (start : Resolved) (pools : List (List Candidate)) (roots : List String) (rules : Rules := {}) : Result Resolved := do
+  let all := pools.flatten.zipIdx.map fun (c,place) => { c with place }
+  let (pool,work) := all.foldl (init := (#[],[])) fun (pool,work) c =>
     if c.always then (pool,c.tasks :: work)
     else (pool.push (some c.tasks),(c.summary.offers.toList.map fun o => .offer o.name pool.size c.position) :: work)
   let names := roots.map fun name => .need ⟨name,0,true,true⟩
-  let (c,_) ← Choosing.walk.run { resolved := start } pool (names ++ work.reverse.flatten)
-  return c.resolved.reorder c.done
+  let (c,pool) ← Choosing.walk.run { resolved := start, lax := rules.lax } pool (names ++ work.reverse.flatten)
+  let c ← c.finish rules pool
+  return c.resolved.reorder (c.order rules.byPlace)
 
 /-- What a symbol of some file means to the whole link. -/
 inductive Referent where
@@ -273,6 +339,8 @@ def Honest (r : Resolved) (g : Global Claim) : Prop :=
   | none => True
   | some c => ∃ s, (r.files[c.file]?).bind (·.symbols[c.symbol]?) = some s ∧ s.name = g.name ∧ s.external = true ∧
       s.claim.isSome = true
+
+instance (r : Resolved) (g : Global Claim) : Decidable (r.Honest g) := by unfold Honest; split <;> infer_instance
 
 end Resolved
 end MachoLink
