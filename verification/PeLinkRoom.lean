@@ -113,6 +113,55 @@ theorem Sound.merge (h : y.Sound need) {s d n g m f by_ n' g' : Nat} {o : Nat ×
       exact .inl (by omega)
     · exact h.apart j j' _ _ _ neq hp hp' full full'
 
+/-- **One section behind another, each thing with a new offset.** Bald packs a section again if `d` ends at a worse aligned place. -/
+theorem Sound.repack (h : y.Sound need) {s d n g m f n' g' : Nat} {o : Nat × Nat} (to_ : Key → Nat) (ne : s ≠ d) (hs : y.outs[s]? = some (n,g)) (hd : y.outs[d]? = some (m,f))
+    (room : ∀ k p, y.spot k = some (s,p) → m ≤ to_ k ∧ to_ k+(need k).size ≤ n' ∧ (need k).align ∣ to_ k ∧ (need k).align ∣ g') (more : m ≤ n') (keeps : f ∣ g')
+    (order : ∀ k k' p p', y.spot k = some (s,p) → y.spot k' = some (s,p') → (need k).size ≠ 0 → (need k').size ≠ 0 → p+(need k).size ≤ p' → to_ k+(need k).size ≤ to_ k') :
+    ({outs := (y.outs.set d (n',g')).set s o, spot := fun j => (y.spot j).map fun (i,p) => if i = s then (d,to_ j) else (i,p)} : Packed).Sound need := by
+  have ld := (List.getElem?_eq_some_iff.mp hd).1
+  constructor
+  · intro j i q hj
+    obtain ⟨⟨i',p⟩,hp,e⟩ := Option.map_eq_some_iff.mp hj
+    obtain ⟨m',f',ho,hm,hq,hf⟩ := h.room j i' p hp
+    dsimp only at e ⊢
+    split at e
+    · rename_i same
+      subst same
+      cases e
+      obtain ⟨_,fits,offset,aligned⟩ := room j p hp
+      exact ⟨n',g',by simp [ne,ld],fits,offset,aligned⟩
+    · rename_i other
+      cases e
+      by_cases same : d = i
+      · subst same
+        cases hd.symm.trans ho
+        exact ⟨n',g',by simp [ne,ld],by omega,hq,Nat.dvd_trans hf keeps⟩
+      · exact ⟨m',f',by simp [same,Ne.symm other,ho],hm,hq,hf⟩
+  · intro j j' i q q' neq hj hj' full full'
+    obtain ⟨⟨a,p⟩,hp,e⟩ := Option.map_eq_some_iff.mp hj
+    obtain ⟨⟨a',p'⟩,hp',e'⟩ := Option.map_eq_some_iff.mp hj'
+    obtain ⟨_,_,ho,hm,_⟩ := h.room j a p hp
+    obtain ⟨_,_,ho',hm',_⟩ := h.room j' a' p' hp'
+    dsimp only at e e'
+    split at e <;> split at e' <;> cases e <;> cases e'
+    · rename_i sa sa'
+      subst sa; subst sa'
+      rcases h.apart j j' _ p p' neq hp hp' full full' with h | h | h
+      · exact .inl (order j j' p p' hp hp' full full' h)
+      · exact .inr (.inl (order j' j p' p hp' hp full' full h))
+      · exact .inr (.inr h)
+    · have sa : a = s := by assumption
+      subst sa
+      cases hd.symm.trans ho'
+      have := (room j p hp).1
+      exact .inr (.inl (by omega))
+    · have sa' : a' = s := by assumption
+      subst sa'
+      cases hd.symm.trans ho
+      have := (room j' p' hp').1
+      exact .inl (by omega)
+    · exact h.apart j j' _ _ _ neq hp hp' full full'
+
 /-- **Room before the end.** What `moves` in section `i` goes up by `by_`, and all else there is over before it, or empty. -/
 theorem Sound.shift (h : y.Sound need) {i n g start by_ n' g' : Nat} (moves : Key → Bool) (at_ : y.outs[i]? = some (n,g))
     (up : ∀ k p, y.spot k = some (i,p) → moves k = true → start ≤ p) (down : ∀ k p, y.spot k = some (i,p) → moves k = false → p+(need k).size ≤ start ∨ (need k).size = 0)
@@ -201,6 +250,44 @@ theorem Sound.fold (h : y.Sound need) {j k : Key} {i p : Nat} (new : y.spot j = 
       · exact .inr (.inr ⟨h,sj⟩)
     · exact h.apart l l' o q q' ne hl hl' full full'
 
+/-- **What Bald does to a layout** between the offsets and the addresses, one thing at a time. -/
+inductive Step (need : Key → Need) (y : Packed) : Packed → Prop
+  | give {k i n g p n' g'} (at_ : y.outs[i]? = some (n,g)) (after : n ≤ p) (fits : p+(need k).size ≤ n') (offset : (need k).align ∣ p) (align : (need k).align ∣ g')
+      (keeps : g ∣ g') : Step need y {outs := y.outs.set i (n',g'), spot := fun j => if j = k then some (i,p) else y.spot j}
+  | grow {i n g n' g'} (at_ : y.outs[i]? = some (n,g)) (more : n ≤ n') (keeps : g ∣ g') : Step need y {y with outs := y.outs.set i (n',g')}
+  | open_ (o) : Step need y {y with outs := y.outs ++ [o]}
+  | merge {s d n g m f by_ n' g' o} (ne : s ≠ d) (hs : y.outs[s]? = some (n,g)) (hd : y.outs[d]? = some (m,f)) (after : m ≤ by_) (offset : g ∣ by_) (fits : by_+n ≤ n')
+      (aligned : g ∣ g') (keeps : f ∣ g') :
+      Step need y {outs := (y.outs.set d (n',g')).set s o, spot := fun j => (y.spot j).map fun (i,p) => if i = s then (d,by_+p) else (i,p)}
+  | repack {s d n g m f n' g' o} (to_ : Key → Nat) (ne : s ≠ d) (hs : y.outs[s]? = some (n,g)) (hd : y.outs[d]? = some (m,f))
+      (room : ∀ k p, y.spot k = some (s,p) → m ≤ to_ k ∧ to_ k+(need k).size ≤ n' ∧ (need k).align ∣ to_ k ∧ (need k).align ∣ g') (more : m ≤ n') (keeps : f ∣ g')
+      (order : ∀ k k' p p', y.spot k = some (s,p) → y.spot k' = some (s,p') → (need k).size ≠ 0 → (need k').size ≠ 0 → p+(need k).size ≤ p' → to_ k+(need k).size ≤ to_ k') :
+      Step need y {outs := (y.outs.set d (n',g')).set s o, spot := fun j => (y.spot j).map fun (i,p) => if i = s then (d,to_ j) else (i,p)}
+  | shift {i n g start by_ n' g'} (moves : Key → Bool) (at_ : y.outs[i]? = some (n,g)) (up : ∀ k p, y.spot k = some (i,p) → moves k = true → start ≤ p)
+      (down : ∀ k p, y.spot k = some (i,p) → moves k = false → p+(need k).size ≤ start ∨ (need k).size = 0) (offset : g ∣ by_) (fits : n+by_ ≤ n') (keeps : g ∣ g') :
+      Step need y {outs := y.outs.set i (n',g'), spot := fun j => (y.spot j).map fun (o,p) => if o = i ∧ moves j = true then (o,p+by_) else (o,p)}
+  | fold {j k i p} (new : y.spot j = none) (hk : y.spot k = some (i,p)) (size : (need j).size = (need k).size) (align : (need j).align ∣ (need k).align)
+      (sj : (need j).shared = true) (sk : (need k).shared = true) : Step need y {y with spot := fun l => if l = j then some (i,p) else y.spot l}
+
+/-- Any number of them. -/
+inductive Steps (need : Key → Need) : Packed → Packed → Prop
+  | none (u : Packed) : Steps need u u
+  | step {u v w : Packed} (first : Step need u v) (rest : Steps need v w) : Steps need u w
+
+theorem Steps.sound {z : Packed} (steps : Steps need y z) (h : y.Sound need) : z.Sound need := by
+  induction steps with
+  | none _ => exact h
+  | step first _ ih =>
+    refine ih ?_
+    cases first with
+    | give at_ after fits offset align keeps => exact h.give at_ after fits offset align keeps
+    | grow at_ more keeps => exact h.grow at_ more keeps
+    | open_ o => exact h.open_ o
+    | merge ne hs hd after offset fits aligned keeps => exact h.merge ne hs hd after offset fits aligned keeps
+    | repack to_ ne hs hd room more keeps order => exact h.repack to_ ne hs hd room more keeps order
+    | shift moves at_ up down offset fits keeps => exact h.shift moves at_ up down offset fits keeps
+    | fold new hk size align sj sk => exact h.fold new hk size align sj sk
+
 /-- **The sections get their addresses.** Each has a multiple of its alignment, and they are apart. -/
 theorem Sound.laid (h : y.Sound need) {z : Laid} (spot : z.spot = y.spot)
     (addresses : ∀ (i n g : Nat), y.outs[i]? = some (n,g) → ∃ a, z.outs[i]? = some (a,n) ∧ g ∣ a)
@@ -211,6 +298,15 @@ theorem Sound.laid (h : y.Sound need) {z : Laid} (spot : z.spot = y.spot)
     exact ⟨a,n,ha,hn,hp,Nat.dvd_trans hg dvd⟩
   outs := apart
   apart k k' i p p' ne hk hk' := h.apart k k' i p p' ne (spot ▸ hk) (spot ▸ hk')
+
+/-- **The stage of places, from what Bald does.** The offsets are sound, only such steps follow, and then the sections get addresses. -/
+theorem placed {z : Packed} {w : Laid} {x : Selected} {l : Link} {kept : Thing → Bool} (hx : x.Fits l) (hk : Kinds x l) (offsets : y.Sound need) (steps : Steps need y z)
+    (spot : w.spot = z.spot) (addresses : ∀ (i n g : Nat), z.outs[i]? = some (n,g) → ∃ a, w.outs[i]? = some (a,n) ∧ g ∣ a)
+    (apart : w.outs.Pairwise fun s t => s.2 ≠ 0 → t.2 ≠ 0 → s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1)
+    (needs : Needs x l w need) (keeps : ∀ t, (∃ v, Stands x l w.assigned t v) ↔ kept t = true) (lined : Lined x l w kept)
+    (base : ∀ name a, w.made.lookup name = some a → (name = l.options.machine.decorate "__ImageBase" ∨ name = "__image_base__") → a = 0) :
+    w.assigned.Fits x l (w.image x l) ∧ Places l kept (w.image x l) :=
+  Laid.placed hx hk ((steps.sound offsets).laid spot addresses apart) needs keeps lined base
 
 end Packed
 end PeLink.Meaning

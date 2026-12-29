@@ -104,13 +104,14 @@ pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
     // the common symbols, are lld-link's own chunks (in lld-link's MinGW
     // mode too); the commons join the `.bss` group.
     let width = if prepared.i386 { 4 } else { 8 };
-    for out in [prepared.symbols.ctor_list_out, prepared.symbols.dtor_list_out].into_iter().flatten() {
+    for list in [prepared.symbols.ctor_list, prepared.symbols.dtor_list].into_iter().flatten() {
+        let (out, start) = (list.out, list.start);
         let section = &prepared.outsecs[out.index()];
         let used = (prepared.reserves.get(out.index()))
             .filter(|reserve| reserve.1 != 0)
             .map_or(prepared.original_size(out), |reserve| reserve.0);
-        if used >= 2 * width {
-            chunks.push(Chunk::new(section.rva, width));
+        if used >= start + 2 * width {
+            chunks.push(Chunk::new(section.rva + start, width));
             chunks.push(Chunk::new(section.rva + used - width, width));
         }
     }

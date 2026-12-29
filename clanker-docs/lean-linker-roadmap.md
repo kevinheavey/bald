@@ -3834,7 +3834,7 @@ Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 
 
 **Next:**
 
-1. The steps between `offsets_by_output` and `place_in_order`, which are proved: folding, merging sections (`merge::apply`, `regroup`, `repack_native`) and adding tables to them. [What each has to be](pe-link-claim.md#places).
+1. The rows that say "Not yet" in [the table of what Bald does](pe-link-claim.md#places) between giving offsets and addresses.
 2. The order by name after `$` and by file in `bald_pe_section_placement::place`, for `Link.Ranked`.
 3. That slots, jumps and tentative storage get places of their own.
 4. Sections that ICF folds share an address, which `Places` allows for read-only contents.

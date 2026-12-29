@@ -1,5 +1,4 @@
-use anyhow::Result;
-use bald_arithmetic::align_up_pow2 as align_up;
+use anyhow::{Context, Result};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{
@@ -28,8 +27,8 @@ pub struct OutputSymbols<'a> {
     pub blocked_anti_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub local_weak: Vec<bald_pe_weak::Alias<'a>>,
     pub coff_weak_by_source: FxHashMap<&'a [u8], &'a [u8]>,
-    pub ctor_list_out: Option<OutputSectionId>,
-    pub dtor_list_out: Option<OutputSectionId>,
+    pub ctor_list: Option<RuntimeList>,
+    pub dtor_list: Option<RuntimeList>,
     pub common_place: FxHashMap<&'a [u8], u64>,
     pub common_out: Option<OutputSectionId>,
     /// Each common symbol's (offset, size) in `common_out`.
@@ -134,8 +133,8 @@ pub fn plan<'a>(
             None
         }
     };
-    let ctor_list_out = runtime_list(b".ctors", ctor, script_ctor, references_ctor_list);
-    let dtor_list_out = runtime_list(b".dtors", dtor, script_dtor, references_dtor_list);
+    let ctor_list = runtime_list(b".ctors", ctor, script_ctor, references_ctor_list);
+    let dtor_list = runtime_list(b".dtors", dtor, script_dtor, references_dtor_list);
     let (common_place, common_out, common_spans, script_commons) = if kinds.common {
         allocate_commons(
             par,
@@ -197,10 +196,10 @@ pub fn plan<'a>(
     }
     // BFD supplies both C-prefix spellings of the runtime lists.
     if !stdcall.msvc {
-        if ctor_list_out.is_some() {
+        if ctor_list.is_some() {
             directive_aliases.push((if i386 { b"__CTOR_LIST__" } else { b"___CTOR_LIST__" }, ctor));
         }
-        if dtor_list_out.is_some() {
+        if dtor_list.is_some() {
             directive_aliases.push((if i386 { b"__DTOR_LIST__" } else { b"___DTOR_LIST__" }, dtor));
         }
     }
@@ -215,8 +214,8 @@ pub fn plan<'a>(
             blocked_anti_aliases,
             local_weak,
             coff_weak_by_source,
-            ctor_list_out,
-            dtor_list_out,
+            ctor_list,
+            dtor_list,
             common_place,
             common_out,
             common_spans,
@@ -243,13 +242,21 @@ pub fn constant_import_aliases<'a>(
         alternate_by_source.insert(name, slot);
     }
 }
+/// A list of constructors or destructors, between two words of the linker.
+#[derive(Clone, Copy)]
+pub struct RuntimeList {
+    pub out: OutputSectionId,
+    /// The offset of its first word, right ahead of the first entry.
+    pub start: u64,
+}
+
 fn synthesize_runtime_list<'a>(
     sections: &mut SectionPlan<'a>,
     defined: &mut NameMap<'a, ()>,
     section_name: &'static [u8],
     symbol_name: &'static [u8],
     width: u64,
-) -> OutputSectionId {
+) -> RuntimeList {
     // As in GNU ld's script, the linker's list takes precedence over an
     // input's definition (libgcc's `_ctors.o` defines one in `.bss`).
     let index = output_section::<true>(sections, section_name, width);
@@ -264,11 +271,9 @@ fn synthesize_runtime_list<'a>(
         if source_size == 0 {
             continue;
         }
-        let source_align = sections.outsecs[source].align;
+        let extent = sections.outsecs[source].extent();
         let target = &mut sections.outsecs[index.index()];
-        let base = align_up(target.size, source_align);
-        target.size = base + source_size;
-        target.align = target.align.max(source_align);
+        let base = target.append_section(extent).expect("the lists fit");
         target.has_raw = true;
         target.initialized_size = None;
         for placements in &mut sections.placements {
@@ -282,21 +287,24 @@ fn synthesize_runtime_list<'a>(
         sections.outsecs[source].size = 0;
         sections.outsecs[source].has_raw = false;
     }
+    // Up by a multiple of the alignment, so that every entry stays aligned.
+    let output = &mut sections.outsecs[index.index()];
+    output.align = output.align.max(width);
+    let first = output.align;
+    output.size += first + width;
     for object_placements in &mut sections.placements {
         for placement in object_placements.each_mut() {
             if !placement.dropped() && placement.out == index {
-                placement.off += width;
+                placement.off += first;
             }
         }
     }
     let output = &mut sections.outsecs[index.index()];
-    output.size += 2 * width;
-    output.align = output.align.max(width);
     output.chars |= IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
     output.has_raw = true;
     output.initialized_size = None;
     defined.insert(symbol_name, ());
-    index
+    RuntimeList { out: index, start: first - width }
 }
 
 /// Each common symbol's `.bss` offset, that section when any exist, and
@@ -411,9 +419,7 @@ fn allocate_commons<'a>(
     for (at, &(name, size, align, active)) in commons.iter().enumerate() {
         let out = outs.as_ref().map_or(main, |outs| outs[at]);
         let output = &mut sections.outsecs[out.index()];
-        let offset = align_up(output.size, align);
-        output.size = offset + size;
-        output.align = output.align.max(align);
+        let offset = output.append(align, size).context("common symbols overflow u64")?;
         if active {
             defined.insert(name, ());
             // Without a script there are no owners, and so nothing to place.

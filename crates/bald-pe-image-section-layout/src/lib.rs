@@ -171,7 +171,7 @@ fn place_sections_impl<const EXPLICIT: bool>(
     };
     let first = Room { rva: first_rva, file_offset: headers_size };
     let end = if EXPLICIT {
-        place_at_addresses(prepared, (starts, ids, image_base), first, alignments)?
+        place_at_addresses(prepared, starts, ids, image_base, first, alignments)?
     } else {
         place_in_order(&mut prepared.outsecs, &prepared.order, first, alignments)?
     };
@@ -195,7 +195,9 @@ fn place_sections_impl<const EXPLICIT: bool>(
 /// Place the sections with an address of their own there, and the others after those before them. Returns the end of all.
 fn place_at_addresses(
     prepared: &mut Prepared<'_>,
-    (starts, ids, image_base): (&[(String, u64)], &[(OutputSectionId, u64)], u64),
+    starts: &[(String, u64)],
+    ids: &[(OutputSectionId, u64)],
+    image_base: u64,
     first: Room,
     alignments: Alignments,
 ) -> Result<Room> {

@@ -293,19 +293,28 @@ for each thing the output section and the offset there. `Laid.placed` assumes:
 A key (`Key`) is a section, tentative storage, a local pointer, a table of the linker, or a section whose bytes don't stay together, such as exception rows. The last two have a place
 that nothing else may use, but no `Thing` of the claim stands for them. Slots and jumps come from their tables.
 
-[PeLinkRoom](../verification/PeLinkRoom.lean) has the layout before addresses are known, `Packed`, and proves that each kind of step keeps it `Sound`: giving something a place at the end, a larger section, a new section,
-moving everything in a section, merging one section into another and folding. `Sound.laid` then adds the addresses. So each function of Bald only has to be shown to be such a step. Proved so far:
+[PeLinkRoom](../verification/PeLinkRoom.lean) has the layout before addresses are known, `Packed`. `Step` lists all that Bald does to it, and `placed` gives the stage: sound offsets, any number of such steps, then addresses.
+Each function of Bald only has to be shown to be such a step. The theorems about single functions say what `Step` asks for:
 
-- `offsets_by_output` gives the offsets: [`packed_sound`](../verification/aeneas/PeOffsetsSound.lean), from what discovery owes (`Discovered`). `laid_at` also says that neighbors in the list are neighbors in the file, which `Lined` needs.
-- `place_in_order` and `place_empty` give the addresses: [`addresses_ok`](../verification/aeneas/PeAddresses.lean).
+| What Bald does | Step | Theorem |
+| --- | --- | --- |
+| `offsets_by_output` gives the offsets | the start | [`packed_sound`](../verification/aeneas/PeOffsetsSound.lean), from what discovery owes (`Discovered`). `laid_at` also says that neighbors in the list are neighbors in the file, which `Lined` needs |
+| `OutSec::append`: common symbols, tables in `.rdata` | `give` | [`append_ok`](../verification/aeneas/PeAppend.lean), `Behind.give` |
+| `OutSec::append_section`: `/merge`, directories that go to `.rdata`, lists of constructors | `merge` | `section_ok`, `Behind.merge` |
+| `repack_native`, for a section whose new place is worse aligned | `repack` | Not yet |
+| Import thunks and the debug directory at the end of a section | `give` | Not yet. They compute the end themselves |
+| Import descriptors in the middle of `.idata`, ARM64 range thunks, data ahead of zero storage | `shift` | Not yet |
+| ICF | `fold` | Not yet |
+| `place_in_order` and `place_empty` give the addresses | the end | [`addresses_ok`](../verification/aeneas/PeAddresses.lean) |
 
-Not yet: everything between the two that merges sections or adds something to them, and the order by name. Layouts by a linker script are outside the claim.
+Not proved either: that the driver does nothing else, that it moves the offset of each section in the same way as the section that has it, and the order by name. For ARM64EC, and in GNU mode with an `.idata`, a loop over `give_room` takes the place of `offsets_by_output`. Layouts by a linker script are outside the claim.
 
-Three things to know about the Rust:
+Things to know about the Rust:
 
 - An empty section can be a marker, such as `.CRT$XCA`. With `/merge:.CRT=.rdata` its offset can equal that of the list behind it, so `repack_native` keeps empty ones ahead, in the order of their names. Until 2026-12-29 a marker
   from a later object ended up behind the first entry of the list.
 - An empty output section also gets an address that is a multiple of its alignment, even past a page. LLD refuses such links (#65855).
+- A list of constructors that asks for more than the alignment of a pointer starts right ahead of its first entry, not at the start of the section (`RuntimeList`). Until 2026-12-29 its entries lost their alignment.
 - The address of a section is cheaper to compute than to look up from the last link, so a relink computes it.
 
 ### Bald's functions

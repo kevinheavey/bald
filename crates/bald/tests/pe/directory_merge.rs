@@ -364,3 +364,25 @@ fn an_empty_section_keeps_its_alignment() {
     let (text, code) = pe_section(&image, b".text");
     assert_eq!((text + 7 + u64::from(Le::get_at::<u32>(&code, 3))) % 8192, 0);
 }
+
+/// MinGW's startup code takes the word right ahead of the first constructor
+/// for the start of the list, also where a constructor's section asks for more
+/// than the alignment of a pointer.
+#[test]
+fn an_aligned_constructor_list_starts_right_ahead_of_its_entries() {
+    let Some(t) = P::with_tools() else { return };
+    let source =
+        ".globl entry\nentry: lea __CTOR_LIST__(%rip), %rax\nret\n.section .ctors,\"dw\"\n.p2align 5\n.quad 0x1111\n";
+    let image = t.path("ctors.exe");
+    run(Command::new(bald_executable()).args(["-m", "i386pep", "-e", "entry", "-o"]).arg(&image).arg(t.assemble(
+        "ctors.s",
+        "x86_64-w64-windows-gnu",
+        source,
+    )));
+    let (text, code) = pe_section(&image, b".text");
+    let list = text + 7 + u64::from(Le::get_at::<u32>(&code, 3));
+    let (rdata, bytes) = pe_section(&image, b".rdata");
+    let words: Vec<u64> = (0..3).map(|at| Le::get_at::<u64>(&bytes, (list - rdata) as usize + 8 * at)).collect();
+    assert_eq!(words, [u64::MAX, 0x1111, 0]);
+    assert_eq!((list + 8) % 32, 0);
+}
