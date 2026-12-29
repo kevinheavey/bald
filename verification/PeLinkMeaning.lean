@@ -622,7 +622,7 @@ def Link.corrected (l : Link) (im : Image) : HashSet Nat :=
 /-! ## Exception rows -/
 
 /-- Fields by their position. -/
-def Section.byOffset (s : Section) : HashMap Nat Fixup := s.fixups.foldl (fun m q => m.insert q.offset q) {}
+def byOffset (s : Section) : HashMap Nat Fixup := s.fixups.foldl (fun m q => m.insert q.offset q) {}
 
 /-- A section of a group that no symbol names, so that nothing tells which group it is.
 `strip` makes such rows from GCC's `.pdata$NAME`, as in Debian's `libstdc++.a`. -/
@@ -639,7 +639,7 @@ def Link.rows (l : Link) (x : Output) (im : Image) (strict : Bool := false) : Re
     let parts ← (List.range o.sections.size).mapM fun n => do
       let some s := o.sections[n]? | return []
       if !isRows l.options.job s.name || l.resolved.discarded f o n then return []
-      let fields := Section.byOffset s
+      let fields := byOffset s
       -- S + A, and none if S has no address.
       let read := fun (p : Nat) => label s!"{o.path}: {s.name}+{p}" do
         let w ← CoreLink.field s.data p 4

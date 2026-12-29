@@ -11,7 +11,7 @@ open CoreLink PeLink.Link Relr
 
 /-- Four bytes at `p` of a row section are for `v`: as the input has them, or the address that the relocation there asks for. -/
 def Link.Word (l : Link) (im : Image) (f : Nat) (s : Section) (p v : Nat) : Prop :=
-  ∃ w, CoreLink.field s.data p 4 = .ok w ∧ match (Section.byOffset s)[p]? with
+  ∃ w, CoreLink.field s.data p 4 = .ok w ∧ match (byOffset s)[p]? with
     | none => v = w
     | some q => ∃ g k offset a, l.referent f q.target = .ok (.place (.part g k) offset) ∧ im.at (.part g k) = some a ∧
       ((a+offset : Nat) : Int)+Reloc.extend 32 w+q.addend = v
@@ -29,7 +29,7 @@ structure Link.RowOf (l : Link) (im : Image) (f n : Nat) (s : Section) (i : Nat)
   file : ∃ o, l.object? f = some o ∧ o.sections[n]? = some s ∧ l.resolved.discarded f o n = false
   rows : isRows l.options.job s.name = true
   inside : i < s.data.size/rowSize l.options.machine
-  function : ∃ q g k offset, (Section.byOffset s)[rowSize l.options.machine*i]? = some q ∧ l.referent f q.target = .ok (.place (.part g k) offset) ∧
+  function : ∃ q g k offset, (byOffset s)[rowSize l.options.machine*i]? = some q ∧ l.referent f q.target = .ok (.place (.part g k) offset) ∧
     (im.at (.part g k)).isSome = true
 
 /-- **The table that Bald sorts.** -/
@@ -97,7 +97,7 @@ theorem Link.Word.unique {l : Link} {im : Image} {f : Nat} {s : Section} {p v w 
 private theorem word_read {l : Link} {im : Image} {f : Nat} {s : Section} {p v : Nat} {reason : String} (h : l.Word im f s p v) :
     (label reason do
       let w ← CoreLink.field s.data p 4
-      let some q := (Section.byOffset s)[p]? | return some (w,false)
+      let some q := (byOffset s)[p]? | return some (w,false)
       match ← l.referent f q.target with
       | .place (.part g k) offset => match im.at (.part g k) with
         | some a =>
@@ -105,9 +105,9 @@ private theorem word_read {l : Link} {im : Image} {f : Nat} {s : Section} {p v :
           require (0 ≤ v) "negative address"
           return some (v.toNat,true)
         | none => return none
-      | _ => throw "not a function" : Result (Option (Nat × Bool))) = .ok (some (v,((Section.byOffset s)[p]?).isSome)) := by
+      | _ => throw "not a function" : Result (Option (Nat × Bool))) = .ok (some (v,((byOffset s)[p]?).isSome)) := by
   obtain ⟨w,hw,h⟩ := h
-  cases e : (Section.byOffset s)[p]? with
+  cases e : (byOffset s)[p]? with
   | none =>
     simp only [e] at h
     subst h
