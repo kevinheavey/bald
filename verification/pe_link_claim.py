@@ -430,7 +430,7 @@ def templates(work):
     # `.tls.NAME` goes behind the end, or into a section of its own under GNU ld's name.
     (work / "dot.s").write_text('.section .tls.far,"dw"\n.p2align 6\nfar: .long 7\n.text\n.globl start\nstart: movl $far@SECREL32, %eax\n movl _tls_index(%rip), %ecx\n ret\n')
     run(CLANG, "--target=x86_64-w64-mingw32", "-c", "dot.s", "-o", "dot.o", where=work)
-    for called, linker, left in (("ld.lld", LLD / "ld.lld", 1), ("ld.lld", BALD / "ld.lld", 1), ("ld", BALD / "ld", 0)):
+    for called, linker, left in (("ld.lld", LLD / "ld.lld", 1), ("ld.lld", BALD / "ld.lld", 1), ("ld", BALD / "ld.lld", 0)):
         args = ["-m", "i386pep", "-e", "start", "-o", "out.exe", "dot.o", "end.o"]
         program = work / called
         program.unlink(missing_ok=True)
