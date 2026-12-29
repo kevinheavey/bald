@@ -191,8 +191,8 @@ fn wide_cycles_and_live_support_match_the_breadth_first_walk() {
     }
 }
 
-/// A chain of support atoms joins one link per round. Without parents it is
-/// walked at once, and must reach what the rounds reach.
+/// A chain of support atoms joins one link per round. Asked of every atom in
+/// each round, a long one took minutes.
 #[test]
 fn chained_live_support_matches_the_rounds() {
     use bald_macho_live::{compute_rooted, roots::Globals};
@@ -263,8 +263,108 @@ fn chained_live_support_matches_the_rounds() {
         let marks = live(links, false);
         assert!(marks[..links + 4].iter().all(|&marked| marked), "{links}");
         assert_eq!(marks[links + 4..], [false; 2]);
-        if links < 1000 {
-            assert_eq!(marks, live(links, true));
-        }
+        assert_eq!(marks, live(links, true));
     }
+}
+
+/// The parents that `-why_live` prints are those of a walk that asks every
+/// waiting support atom again in each round.
+#[test]
+fn support_atoms_that_wait_keep_the_parents_of_the_rounds() {
+    use bald_macho_live::{compute_rooted, roots::Globals};
+    use bald_macho_types::{S_ATTR_LIVE_SUPPORT, S_ATTR_NO_DEAD_STRIP};
+    use rayon::ThreadPoolBuilder;
+
+    let mut data = [0u8; 32];
+    Le::put_at::<u32>(&mut data, 0, MH_MAGIC_64);
+    Le::put_at(&mut data, 4, CPU_TYPE_ARM64);
+    Le::put_at::<u32>(&mut data, 12, MH_OBJECT);
+    Le::put_at(&mut data, 24, MH_SUBSECTIONS_VIA_SYMBOLS);
+    let pool = ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    let mut state = 1u64;
+    let mut random = |below: usize| {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
+        (state >> 33) as usize % below
+    };
+    let mut longest = 0;
+    for case in 0..300 {
+        let count = 2 + random(120);
+        // Section 0 is the root. Most references of support atoms go to a neighbor, for long waits.
+        let graph: Vec<(bool, Vec<usize>)> = (0..count)
+            .map(|at| {
+                let support = at != 0 && random(4) != 0;
+                let targets = (0..1 + random(2)).map(|_| match random(8) {
+                    0 => random(count),
+                    _ => (at + 1 + 2 * random(2)).min(count - 1),
+                });
+                let targets = targets.collect();
+                (support, if case % 2 == 0 && at == 0 { vec![count - 1] } else { targets })
+            })
+            .collect();
+        let mut live = vec![false; count];
+        let mut parents = vec![None; count];
+        let mut frontier = vec![0];
+        live[0] = true;
+        let mut rounds = 0;
+        while !frontier.is_empty() {
+            rounds += 1;
+            while !frontier.is_empty() {
+                let mut next = Vec::new();
+                for at in frontier {
+                    for &target in &graph[at].1 {
+                        if !std::mem::replace(&mut live[target], true) {
+                            parents[target] = Some(at);
+                            next.push(target);
+                        }
+                    }
+                }
+                frontier = next;
+            }
+            let waits = |at: &usize| !live[*at] && graph[*at].0 && graph[*at].1.iter().any(|&target| live[target]);
+            frontier = (0..count).filter(waits).collect();
+            frontier.iter().for_each(|&at| live[at] = true);
+        }
+        longest = longest.max(rounds);
+
+        let mut object = parse_bytes("support.o".into(), &data).unwrap();
+        object.sections = (graph.iter().enumerate())
+            .map(|(index, (support, targets))| MachoSection {
+                alignment_offset: 0,
+                input_section: InputSectionId::from_usize_unchecked(index),
+                segname: bald_macho_section_name::SectionName::literal("__DATA"),
+                sectname: bald_macho_section_name::SectionName::literal("__support"),
+                addr: 0,
+                size: 4,
+                offset: 0,
+                align_pow2: 2,
+                flags: match (index, support) {
+                    (0, _) => S_ATTR_NO_DEAD_STRIP,
+                    (_, true) => S_ATTR_LIVE_SUPPORT,
+                    (_, false) => 0,
+                },
+                relocs: targets.iter().map(|&t| RelocationInfo { r_address: 0, r_info: t as u32 + 1 }).collect(),
+                extras: None,
+            })
+            .collect();
+        let objects = [object];
+        let (names, object_names) = index_names(&objects);
+        bald_test_support_par::install(&pool, |par| {
+            let found = compute_rooted(
+                par,
+                &objects,
+                &[],
+                Globals { all: false, exported: None, auto_hidden: false },
+                (&names, &object_names),
+                unwind_edges(par, &objects),
+                true,
+                &[],
+            );
+            assert_eq!(found.sections[0], live[..], "{graph:?}");
+            for (at, parent) in parents.iter().enumerate() {
+                let found = found.parent(AtomId::from_indices_unchecked(0, at)).map(|atom| atom.section().index());
+                assert_eq!(found, *parent, "{at} of {graph:?}");
+            }
+        });
+    }
+    assert!(longest > 8, "{longest}");
 }
