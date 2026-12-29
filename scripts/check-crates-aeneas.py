@@ -916,6 +916,8 @@ class Mode:
             # longer selects it. This replaces Cargo's directory, where the edited one must not be either.
             command = list(command)
             command[command.index("--out-dir") + 1] = str(tree)
+            # The workspace denies warnings, but an edit may well leave a variable unused.
+            command.append("--cap-lints=allow")
             self.run(tree, self.tools["charon"], "rustc", *flags, "--", *command, **env)
             return
         # Charon runs Cargo twice, which takes a second each to read the whole workspace.
@@ -1205,7 +1207,8 @@ class Mode:
         manifest, path = copy / "Cargo.toml", copy / file
         shipped = {path: path.read_text() for path in (manifest, path)}
         path.write_text(shipped[path].replace(row["before"], row["after"]))
-        manifest.write_text(mark_edited(shipped[manifest], source))
+        # Without the lints of the workspace, which deny warnings.
+        manifest.write_text(re.sub(r"^\[lints[.\]].*\n(?:(?!\[).*\n?)*", "", mark_edited(shipped[manifest], source), flags=re.M))
         try:
             self.extract(name, crate, cwd, edited=source)
         finally:

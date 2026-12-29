@@ -164,7 +164,8 @@ more things keep a catalog short:
   of their own for this reason.
 - Charon translates an edited crate with the compiler command that Cargo printed
   for the shipped one. An edit in another crate than the translated one still
-  goes through Cargo.
+  goes through Cargo. Lints don't apply to the edited crate, so an edit may leave
+  a variable unused.
 - `--format A --format B` checks catalogs in turn with one build of the workspace,
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
