@@ -3,9 +3,11 @@
 //! reversed bytes, so the result depends on neither their order nor threads.
 
 use bald_par::Par;
-use bald_parallel_write::UninitVec;
+use bald_parallel_write::{SharedInit, UninitVec};
 use rayon::prelude::*;
 use std::cmp::Ordering;
+use std::mem::MaybeUninit;
+use std::ops::Range;
 
 /// Names a thread handles at once.
 const CHUNK: usize = 1 << 14;
@@ -17,8 +19,8 @@ type Key = (u64, u32);
 /// end another within it; and each name's offset. The names hold no NUL. Runs
 /// on this thread alone without a `par`.
 pub fn lay_out(par: Option<&Par>, names: &[&[u8]], start: usize) -> (Vec<u8>, Vec<u64>) {
-    let count = u32::try_from(names.len()).expect("fewer than 2^32 names");
-    let key = |id: u32| (last_word(names[id as usize]), id);
+    assert!(u32::try_from(names.len()).is_ok(), "fewer than 2^32 names");
+    let key = |(id, name): (usize, &&[u8])| (last_word(name), id as u32);
     // Equal keys compare only the prefix before those already-equal bytes.
     let compare = |a: &Key, b: &Key| {
         let rest = |id: u32| {
@@ -29,12 +31,12 @@ pub fn lay_out(par: Option<&Par>, names: &[&[u8]], start: usize) -> (Vec<u8>, Ve
     };
     let sorted: Vec<Key> = match par {
         Some(par) => {
-            let mut keys: Vec<Key> = par.into_iter(0..count).with_min_len(CHUNK).map(key).collect();
+            let mut keys: Vec<Key> = par.iter(names).enumerate().with_min_len(CHUNK).map(key).collect();
             par.sort_unstable_by(&mut keys, compare);
             keys
         }
         None => {
-            let mut keys: Vec<Key> = (0..count).map(key).collect();
+            let mut keys: Vec<Key> = names.iter().enumerate().map(key).collect();
             keys.sort_unstable_by(compare);
             keys
         }
@@ -50,33 +52,39 @@ fn map<T: Send, R: Send>(par: Option<&Par>, items: Vec<T>, f: impl Fn(T) -> R + 
     }
 }
 
-/// Lay out sorted names: those that end the one before them share its tail.
-/// (A name that ends any earlier name ends the one before it, as all names
-/// sorted between them end with it too.)
-fn pack(par: Option<&Par>, names: &[&[u8]], sorted: &[Key], start: usize) -> (Vec<u8>, Vec<u64>) {
-    let name = |at: usize| names[sorted[at].1 as usize];
-    let owner = |at: usize| at == 0 || !name(at - 1).ends_with(name(at));
-    let chunks: Vec<_> = (0..sorted.len()).step_by(CHUNK).map(|first| first..sorted.len().min(first + CHUNK)).collect();
-    // The bytes that each chunk's own names add. A chunk may start with
-    // names that share the tail of an earlier chunk's last owner.
-    let sizes: Vec<usize> =
-        map(par, chunks.clone(), |chunk| chunk.filter(|&at| owner(at)).map(|at| name(at).len() + 1).sum());
-    let mut strings = UninitVec::<u8>::new(start + sizes.iter().sum::<usize>());
-    let mut offsets = UninitVec::<u64>::new(names.len());
-    let placed = offsets.writer();
-    let (prefix, mut room) = strings.slots_mut().split_at_mut(start);
-    prefix.fill(std::mem::MaybeUninit::new(0));
-    let mut jobs = Vec::with_capacity(chunks.len());
-    let mut base = start;
-    for (chunk, size) in chunks.into_iter().zip(sizes) {
-        jobs.push((chunk, base, room.split_off_mut(..size).expect("room for every name")));
-        base += size;
+/// Names in the order of their reversed bytes, the greatest first.
+#[derive(Clone, Copy)]
+struct Sorted<'a> {
+    names: &'a [&'a [u8]],
+    keys: &'a [Key],
+}
+impl<'a> Sorted<'a> {
+    fn name(self, at: usize) -> &'a [u8] {
+        self.names[self.keys[at].1 as usize]
     }
-    map(par, jobs, |(chunk, base, room)| {
+    /// Whether a name needs bytes of its own: it doesn't end the one before
+    /// it. (A name that ends any earlier name ends the one before it, as all
+    /// names sorted between them end with it too.)
+    fn owner(self, at: usize) -> bool {
+        at == 0 || !self.name(at - 1).ends_with(self.name(at))
+    }
+    /// The bytes that the names of a chunk add.
+    fn size(self, chunk: Range<usize>) -> usize {
+        let mut size = 0;
+        for at in chunk {
+            if self.owner(at) {
+                size += self.name(at).len() + 1;
+            }
+        }
+        size
+    }
+    /// Write what the names of a chunk add to the table, which is `room`,
+    /// from `base` on, and the offset of each.
+    fn place(self, chunk: Range<usize>, base: usize, room: &mut [MaybeUninit<u8>], placed: SharedInit<'_, u64>) {
         let mut used = 0;
         for at in chunk {
-            let name = name(at);
-            if owner(at) {
+            let name = self.name(at);
+            if self.owner(at) {
                 room[used..used + name.len()].write_copy_of_slice(name);
                 used += name.len() + 1;
                 room[used - 1].write(0);
@@ -84,14 +92,55 @@ fn pack(par: Option<&Par>, names: &[&[u8]], sorted: &[Key], start: usize) -> (Ve
             // The last owner's NUL is the last byte written, by this chunk or
             // before it, and every name that shares its tail ends there.
             let offset = base + used - 1 - name.len();
-            // SAFETY: `sorted` holds each index of `names` once.
-            unsafe { placed.write(sorted[at].1 as usize, offset as u64) };
+            // SAFETY: `keys` holds each index of `names` once.
+            unsafe { placed.write(self.keys[at].1 as usize, offset as u64) };
         }
         assert_eq!(used, room.len());
-    });
-    // SAFETY: each chunk filled its part of `strings` (asserted), after the
-    // prefix, and wrote its names' offsets; the chunks cover all names.
-    unsafe { (strings.assume_init(), offsets.assume_init()) }
+    }
+}
+
+/// The offset of every name, after each chunk has placed its own. A chunk
+/// comes with where its bytes start, and `rooms` has room for them.
+fn place(
+    par: Option<&Par>,
+    sorted: Sorted<'_>,
+    chunks: Vec<(Range<usize>, usize)>,
+    rooms: Vec<&mut [MaybeUninit<u8>]>,
+) -> Vec<u64> {
+    let mut offsets = UninitVec::<u64>::new(sorted.names.len());
+    let placed = offsets.writer();
+    let jobs = chunks.into_iter().zip(rooms).collect();
+    map(par, jobs, |((chunk, base), room): (_, &mut [_])| sorted.place(chunk, base, room, placed));
+    // SAFETY: the chunks cover all names, and each wrote the offsets of its own.
+    unsafe { offsets.assume_init() }
+}
+
+/// Lay out sorted names: those that end the one before them share its tail.
+fn pack(par: Option<&Par>, names: &[&[u8]], keys: &[Key], start: usize) -> (Vec<u8>, Vec<u64>) {
+    let sorted = Sorted { names, keys };
+    let mut chunks = Vec::with_capacity(keys.len().div_ceil(CHUNK));
+    let mut first = 0;
+    while first < keys.len() {
+        let end = keys.len().min(first + CHUNK);
+        chunks.push(first..end);
+        first = end;
+    }
+    // A chunk may start with names that share the tail of an earlier chunk's last owner.
+    let sizes: Vec<usize> = map(par, chunks.clone(), |chunk| sorted.size(chunk));
+    let mut strings = UninitVec::<u8>::new(start + sizes.iter().sum::<usize>());
+    let (prefix, mut room) = strings.slots_mut().split_at_mut(start);
+    prefix.fill(MaybeUninit::new(0));
+    let mut placed = Vec::with_capacity(chunks.len());
+    let mut rooms = Vec::with_capacity(chunks.len());
+    let mut base = start;
+    for (chunk, size) in chunks.into_iter().zip(sizes) {
+        placed.push((chunk, base));
+        rooms.push(room.split_off_mut(..size).expect("room for every name"));
+        base += size;
+    }
+    let offsets = place(par, sorted, placed, rooms);
+    // SAFETY: each chunk filled its part (asserted), after the prefix.
+    (unsafe { strings.assume_init() }, offsets)
 }
 
 /// `a` and `b` compared from their last byte back, as reversed byte
