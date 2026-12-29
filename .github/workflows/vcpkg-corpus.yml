@@ -28,11 +28,6 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  # A new run replaces one that waits in the same group: only the same ports queue.
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.ports }}
-  cancel-in-progress: false
-
 env:
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_CI_TEST_DEBUG: '0'

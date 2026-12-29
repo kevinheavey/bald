@@ -61,8 +61,9 @@ class Publisher(unittest.TestCase):
         run = dict(path=".github/workflows/vcpkg-corpus.yml", head_branch="main", event="workflow_dispatch",
                    head_repository={"full_name": pub.REPO}, conclusion="success")
         self.assertTrue(pub.trusted(run))
+        self.assertTrue(pub.trusted({**run, "conclusion": "failure"}))
         for key, bad in dict(path="other", head_branch="dev", event="pull_request",
-                             head_repository={"full_name": "other"}, conclusion="failure").items():
+                             head_repository={"full_name": "other"}, conclusion="cancelled").items():
             self.assertFalse(pub.trusted({**run, key: bad}))
 
     def test_increment(self):

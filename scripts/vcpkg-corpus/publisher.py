@@ -21,9 +21,10 @@ def api(path):
 
 
 def trusted(run):
+    # One port that does not build or that differs makes a run fail. The links of its other ports are still whole.
     return (run["path"] == ".github/workflows/vcpkg-corpus.yml" and run["head_branch"] == "main"
             and run["head_repository"]["full_name"] == REPO and run["event"] == "workflow_dispatch"
-            and run["conclusion"] == "success")
+            and run["conclusion"] in ("success", "failure"))
 
 
 def artifacts(number):
@@ -47,7 +48,7 @@ def collect():
     probes = set()
     for number in dict.fromkeys(numbers):
         if not trusted(api(f"runs/{number}")):
-            sys.exit(f"not a successful main capture: {number}")
+            sys.exit(f"not a finished main capture: {number}")
         names = artifacts(number)
         if any(name.startswith("vcpkg-corpus-links-") for name in names):
             download(number, "vcpkg-corpus-links-*", "vcpkg-corpus-results-*")
