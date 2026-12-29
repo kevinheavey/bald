@@ -161,3 +161,6 @@ ReorderMoves	wasm-resolution	src/reorder.rs	&& definition == (old	&& definition 
 ReorderAgain	wasm-resolution	src/reorder.rs	if active[index] {	if !active[index] {	some 1	some 0	WasmReorder	follows
 FirstsScan	wasm-resolution	src/reorder.rs	|symbol| symbol.definition && symbol.id	|symbol| !symbol.definition && symbol.id	some [7]	some [5]	WasmFirsts	firsts_right
 FirstsRepeat	wasm-resolution	src/reorder.rs	!= Some(file)	== Some(file)	some [7]	some []	WasmFirsts	firsts_right
+ResolveLocal	wasm-resolution	src/link.rs	if s.local() { r }	if !s.local() { r }	some (0, 1)	some (1, 1)	WasmChosen	resolve_exact
+DiscardedChunk	wasm-resolution	wasm-object:src/object.rs	.is_some_and(|chunk| chunk.discarded)	.is_some_and(|chunk| chunk.grouped)	some true	some false	WasmChosen	discarded_is
+DiscardedTag	wasm-resolution	wasm-object:src/object.rs	self.discarded_tags[s.index as usize - self.tag_imports.len()]	!self.discarded_tags[s.index as usize - self.tag_imports.len()]	some true	some false	WasmChosen	discarded_is
