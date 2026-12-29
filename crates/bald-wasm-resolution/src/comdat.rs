@@ -22,15 +22,15 @@ fn select<'a>(object: &mut Object<'a>, selected: &mut HashSet<&'a str>) {
     object.discarded_tags.fill(false);
     let (functions, globals, tags) = (object.imports.len(), object.globals.len(), object.tag_imports.len());
     for group in &object.comdats {
-        let discard = object.rejected_comdats.contains(group.name) || !selected.insert(group.name);
+        let kept = !object.rejected_comdats.contains(group.name) && selected.insert(group.name);
         for &(kind, index) in &group.entries {
             let index = index as usize;
             match kind {
-                ComdatKind::Data => mark(&mut object.data[index], discard),
-                ComdatKind::Function => mark(&mut object.code[index - functions], discard),
-                ComdatKind::Global => mark(&mut object.defined_globals[index - globals], discard),
-                ComdatKind::Tag => object.discarded_tags[index - tags] = discard,
-                ComdatKind::Custom => mark_custom(&mut object.custom, index, discard),
+                ComdatKind::Data => mark(&mut object.data[index], kept),
+                ComdatKind::Function => mark(&mut object.code[index - functions], kept),
+                ComdatKind::Global => mark(&mut object.defined_globals[index - globals], kept),
+                ComdatKind::Tag => object.discarded_tags[index - tags] = !kept,
+                ComdatKind::Custom => mark_custom(&mut object.custom, index, kept),
             }
         }
     }
@@ -43,14 +43,14 @@ fn keep(chunks: &mut [Chunk<'_>]) {
 }
 
 /// Say of a member of a group whether its object keeps it.
-fn mark(chunk: &mut Chunk<'_>, discard: bool) {
-    (chunk.grouped, chunk.discarded) = (true, discard);
+fn mark(chunk: &mut Chunk<'_>, kept: bool) {
+    (chunk.grouped, chunk.discarded) = (true, !kept);
 }
 
 /// Linker metadata sections (name, producers, ...) are not input chunks and
 /// have nothing to discard.
-fn mark_custom(custom: &mut [Custom<'_>], section: usize, discard: bool) {
+fn mark_custom(custom: &mut [Custom<'_>], section: usize, kept: bool) {
     if let Some(at) = crate::object::custom_at(custom, section) {
-        mark(&mut custom[at].chunk, discard);
+        mark(&mut custom[at].chunk, kept);
     }
 }

@@ -141,8 +141,8 @@ models = { "core.option.Option.unwrap_or_else" = "fun o f => match o with | some
 modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], WasmPatchSteps = ["slot_ok", "reachable_ok", "address_ok"], WasmPatchValue = ["value_ok"], WasmPatchLoop = ["fields_ok"], WasmPatchContents = ["body_ok", "data_ok"] }
 
 [wasm-resolution]
-roots = ["crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions"]
+roots = ["crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions", "crate::comdat::select_comdats"]
 include = ["bald_wasm_object::object::_"]
 arbitrary = true
 cases = "WasmWinnerCases"
-modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"] }
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right"] }
