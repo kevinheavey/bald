@@ -74,9 +74,12 @@ pub fn protected_objects(
                 continue;
             }
             protected[oi] = true;
+            // Most references name the same function as the one before.
+            let mut last = usize::MAX;
             for reloc in objects[oi].relocs(&custom.chunk) {
-                if matches!(reloc.kind, 8 | 22) {
-                    protected[resolve((oi, reloc.index())).0] = true;
+                if matches!(reloc.kind, 8 | 22) && reloc.index() != last {
+                    last = reloc.index();
+                    protected[resolve((oi, last)).0] = true;
                 }
             }
         }

@@ -13903,3 +13903,7 @@ reach. That leaves one scan and two rounds. A first link with the default cache 
 At `--threads=1`, Bald writes on its one thread since `d391bca70f`. Before, it
 wrote on threads of its own beside it, so one-thread times from before that
 commit are 3 to 7% lower than one CPU allows.
+
+WebAssembly links with debug information resolved the symbol of every function offset in it to find the objects whose
+code must not grow. In libc++ 89% of these name the same symbol as the one before, which are now skipped. C++ programs
+with libc++ 18 link with 0.3 to 1.6% fewer instructions (callgrind, one thread).
