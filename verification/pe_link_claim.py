@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -243,7 +244,8 @@ def late(work):
                 made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL)
                 found = verdict(work, "out.exe", called, args) if made.returncode == 0 else "refused"
-                if found != wanted:
+                # The Lean linker writes any load configuration that has a name. The claim leaves that open.
+                if found != wanted and (maker != "lean" or found != {10}):
                     ERRORS.append(f"{name} as {called}, a definition in {last} after the library: {found}")
 
 
@@ -353,6 +355,134 @@ def banned(work, said, found):
             ERRORS.append(f"{name}, files that say {said}: {result}")
 
 
+# Directories, thread-local data and resources that linkers treat in ways of their own.
+LOCALS = """
+int volatile moves = 5;
+extern unsigned _tls_index;
+__declspec(thread) int here = 9;
+int start(void) { return here++ + moves; }
+"""
+INDEX = "unsigned _tls_index;"
+DESCRIBED = """
+#pragma section(".tls", read, write)
+#pragma section(".tls$ZZZ", read, write)
+__declspec(allocate(".tls")) char tls_start[4] = {42};
+__declspec(allocate(".tls$ZZZ")) char tls_end = 0;
+unsigned _tls_index;
+const struct { const void *x[4]; unsigned a, b; } _tls_used = {{tls_start, &tls_end, &_tls_index, 0}, 0, 0};
+"""
+CONFIG = "const struct { unsigned size, a[80]; } %s = {112};\n"
+PLAIN = "int start(void) { return 3; }"
+WEAK = '__asm__(".weak _load_config_used\\n.set _load_config_used, other");'
+# The files that are linked, those that are only in a library, the options, the names that the link is made under, and the directories that the
+# file has. LLD gets thread-local data wrong that `/merge` moves: this shows that the claim refuses a file whose offsets count from the section.
+DIRECTORIES = {
+    "thread-local data": ({"main.c": LOCALS, "described.c": DESCRIBED}, {}, [], ("lld-link", "link", "ld.lld", "ld"), {9}),
+    "thread-local data that a library describes": ({"main.c": LOCALS}, {"described.c": DESCRIBED}, [], ("lld-link", "link", "ld.lld", "ld"), {9}),
+    # Such programs can't use the data. In the second, nothing asks for the library member with the directory.
+    "thread-local data without a directory": ({"main.c": LOCALS, "index.c": INDEX}, {}, [], ("lld-link", "link", "ld.lld", "ld"), set()),
+    "thread-local data that nothing asks a library to describe": ({"main.c": LOCALS, "index.c": INDEX}, {"described.c": DESCRIBED.replace(INDEX, "extern " + INDEX)},
+                                                                  [], ("lld-link", "link", "ld.lld", "ld"), set()),
+    "merged thread-local data": ({"main.c": LOCALS, "described.c": DESCRIBED}, {}, ["/merge:.tls=.data"], ("lld-link", "link"), {9}),
+    "a load configuration": ({"main.c": PLAIN, "config.c": CONFIG % "_load_config_used"}, {}, [], ("lld-link", "link", "ld.lld"), {10}),
+    "a load configuration under GNU ld's name": ({"main.c": PLAIN, "config.c": CONFIG % "_load_config_used"}, {}, [], ("ld",), set()),
+    "a weak load configuration": ({"main.c": PLAIN, "config.c": CONFIG % "other" + WEAK}, {}, [], ("lld-link", "link", "ld.lld"), set()),
+}
+
+
+def directories(work, what):
+    """Bald and the Lean linker must write the directories that the claim wants, and LLD too, except for merged thread-local data."""
+    sources, spare, more, names, wanted = DIRECTORIES[what]
+    for name, source in (sources | spare).items():
+        (work / name).write_text(source)
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-ffreestanding", "-c", name, "-o", name.replace(".c", ".o"), where=work)
+    files = [name.replace(".c", ".o") for name in sources]
+    if spare:
+        run(AR, "rcs", "spare.lib", *(name.replace(".c", ".o") for name in spare), where=work)
+        files.append("spare.lib")
+    for called in names:
+        args = (["-m", "i386pep", "-e", "start", "-o", "out.exe"] if called.startswith("ld") else
+                ["/entry:start", "/subsystem:console", "/nodefaultlib", "/out:out.exe"]) + more + files
+        makers = {"bald": BALD / "ld.lld", "lean": LEAN / "PeLinkMain", **({"lld": LLD / called} if called in ("lld-link", "ld.lld") else {})}
+        for maker, linker in makers.items():
+            program = work / maker / called
+            program.parent.mkdir(exist_ok=True)
+            program.symlink_to(Path(linker).resolve())
+            (work / "out.exe").unlink(missing_ok=True)
+            made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, text=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT)
+            result = verdict(work, "out.exe", called, args) if made.returncode == 0 else f"refused: {made.stdout.strip()}"
+            if maker == "lld" and more:
+                if not result.startswith("wrong"):
+                    ERRORS.append(f"lld as {called}, {what}: the offsets count from the section, and the file is {result}")
+                continue
+            if result == "right":
+                raw = (work / "out.exe").read_bytes()
+                table = int.from_bytes(raw[60:64], "little") + 24 + 112
+                found = {i for i in (9, 10) if any(raw[table + 8 * i:table + 8 * i + 4])}
+                # The Lean linker writes any load configuration that has a name. The claim leaves that open.
+                if found != wanted and (maker != "lean" or found != {10}):
+                    result = f"with the directories {found}"
+            if result != "right":
+                ERRORS.append(f"{maker} as {called}, {what}: {result}")
+
+
+# Two resource files, a change to the object of the second, and the names under which they can be linked.
+RESOURCES = {
+    # GNU ld joins blocks of strings, and LLD's name refuses two with one number.
+    "strings": ('STRINGTABLE { 1, "one" }\n7 RCDATA { "seven" }', 'STRINGTABLE { 2, "two" }\n8 RCDATA { "eight" }', None, {"ld"}),
+    "equal strings": ('STRINGTABLE { 1, "one" }\n7 RCDATA { "seven" }', 'STRINGTABLE { 1, "one" }\n8 RCDATA { "eight" }', None, {"ld"}),
+    "different strings": ('STRINGTABLE { 1, "one" }\n7 RCDATA { "seven" }', 'STRINGTABLE { 1, "two" }\n8 RCDATA { "eight" }', None, set()),
+    # windres writes no names in lower case and no code pages.
+    "names that differ in case": ('beta RCDATA { "x" }', 'beta RCDATA { "z" }', ("BETA".encode("utf-16-le"), "Beta".encode("utf-16-le")), {"ld", "ld.lld"}),
+    "a code page": ('7 RCDATA { "seven" }', '8 RCDATA { "eight" }', (struct.pack("<II", 5, 0), struct.pack("<II", 5, 1252)), {"ld", "ld.lld"})}
+
+
+def resources(work, what):
+    """Resources of two files that need more than to be put into one tree."""
+    one, two, change, wanted = RESOURCES[what]
+    (work / "main.c").write_text(PLAIN)
+    run(CLANG, "--target=x86_64-w64-mingw32", "-O1", "-c", "main.c", "-o", "main.o", where=work)
+    for name, source in (("one", one), ("two", two)):
+        (work / f"{name}.rc").write_text(source)
+        run("x86_64-w64-mingw32-windres", f"{name}.rc", f"{name}.o", where=work)
+    if change:
+        raw = (work / "two.o").read_bytes()
+        assert raw.count(change[0]) == 1
+        (work / "two.o").write_bytes(raw.replace(*change))
+    args = ["-m", "i386pep", "-e", "start", "-o", "out.exe", "main.o", "one.o", "two.o"]
+
+    def link(called, maker, args):
+        (work / "out.exe").unlink(missing_ok=True)
+        program = work / called
+        if maker == "bald":
+            program.unlink(missing_ok=True)
+            program.symlink_to((BALD / "ld.lld").resolve())
+        made = subprocess.run([program if maker == "bald" else LLD / "ld.lld" if called == "ld.lld" else MACHINES["x64"][2], *args], cwd=work,
+                              env={**os.environ, "BALD_CACHE": "0"}, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return made.returncode == 0
+
+    for called in ("ld", "ld.lld"):
+        for maker in ("bald", "other"):
+            result = verdict(work, "out.exe", called, args) if link(called, maker, args) else "refused"
+            # GNU ld goes on after different strings with one number, and puts names in an order that hides one from Windows.
+            if maker == "other" and called == "ld" and what in ("different strings", "names that differ in case") and result.startswith("wrong"):
+                continue
+            if result != ("right" if called in wanted else "refused"):
+                ERRORS.append(f"{maker} as {called}, {what}: {result}")
+    # The claim refuses a file with the strings of one input, and under GNU ld's name one without the code page.
+    if what == "strings":
+        assert link("ld", "bald", args[:-1])
+        wrong = verdict(work, "out.exe", "ld", args)
+    elif what == "a code page":
+        assert link("ld.lld", "bald", args)
+        wrong = verdict(work, "out.exe", "ld", args)
+    else:
+        return
+    if "resources are not those" not in wrong:
+        ERRORS.append(f"{what} that are lost: {wrong}")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -369,6 +499,12 @@ def main():
         for i, (said, found) in enumerate(BANS.items()):
             (root / f"ban{i}").mkdir()
             banned(root / f"ban{i}", said, found)
+        for i, what in enumerate(DIRECTORIES):
+            (root / f"directories{i}").mkdir()
+            directories(root / f"directories{i}", what)
+        for i, what in enumerate(RESOURCES):
+            (root / f"resources{i}").mkdir()
+            resources(root / f"resources{i}", what)
         (root / "own").mkdir()
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             list(pool.map(owned, ((root / "own", item) for item in OWN)))

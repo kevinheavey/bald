@@ -80,6 +80,9 @@ def putName (st : Search) (name : String) (a : Nat) : Search :=
   | .ok (.place t offset) => put l x st t ((a : Int)-offset) name offset
   | _ => st
 
+/-- Where thread-local data starts. Without a directory for it, only its section says so. -/
+def locals : Option Nat := x.view.tls.map (·.start) <|> (x.view.regions.find? (·.name == ".tls")).map (·.address)
+
 /-- S + A as a field gives it. Fields of ARM64 can need another one for that. -/
 def solve (a : Nat) (fields : List (Fixup × Reloc.Rule)) (old : Fixup × Reloc.Rule → Int) (q : Fixup × Reloc.Rule) : Option Int := do
   let p := a+q.1.offset
@@ -100,11 +103,11 @@ def solve (a : Nat) (fields : List (Fixup × Reloc.Rule)) (old : Fixup × Reloc.
     let u ← x.number? (a+low.1.offset) 4
     some (((p : Int)/4096+v)*4096+low.2.field.read u)
   -- Programs only need the offsets of thread-local storage.
-  | .sectionOffset => x.view.tls.map fun t => t.start+whole
+  | .sectionOffset => (locals x).map fun a => a+whole
   | .sectionLow =>
     let high ← fields.find? fun r => r.2.formula = .sectionHigh && r.1.target == q.1.target
     let u ← x.number? (a+high.1.offset) 4
-    x.view.tls.map fun t => t.start+high.2.field.read u*4096+v
+    (locals x).map fun a => a+high.2.field.read u*4096+v
   | _ => none
 
 /-- Follow the fields of a part. -/
@@ -261,7 +264,7 @@ def find (l : Link) (x : Output) : Search :=
   let start := match l.entry, x.view.entry with
     | some name, some a => Find.putName l x {} name a
     | _, _ => {}
-  let start := [(9,l.threads),(10,l.options.machine.decorate "_load_config_used")].foldl (init := start) fun st (i,name) =>
+  let start := [(9,l.threads),(10,l.config)].foldl (init := start) fun st (i,name) =>
     if (x.view.directory i).1 = 0 then st else Find.putName l x st name (x.view.directory i).1
   let named : HashMap String Export := .ofList (x.view.exports.toList.flatMap fun e => e.names.map (·,e))
   let start := l.asked.foldl (init := start) fun st a =>

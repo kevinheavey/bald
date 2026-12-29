@@ -18,7 +18,7 @@ structure Registered (l : Link) (x : Output) (im : Image) (m : Memory) (values :
 theorem handled {l : Link} {x : Output} {im : Image} {b : ByteArray} {r : Runtime} {values : List Nat} (formed : Formed x r b) (machine : x.view.machine = l.options.machine)
     (h : Registered l x im (x.view.memory b) values) : l.Handled x im := by
   intro narrow _
-  refine .inr fun a mem => ?_
+  refine .inr (.inr fun a mem => ?_)
   have inside := h.all a mem
   have some_ : values ≠ [] := List.ne_nil_of_mem inside
   refine ⟨h.asked some_,?_⟩

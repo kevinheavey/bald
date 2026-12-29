@@ -49,7 +49,7 @@ def Assigned.directory (a : Assigned) (x : Selected) (name : String) : Nat :=
 /-- **A directory is right** if Bald takes the name for what it stands for. -/
 theorem directed {l : Link} {x : Selected} {a : Assigned} {im : Image} {out : Output} {kept : Thing → Bool} {i : Nat} {name : String}
     (hx : x.Fits l) (ha : a.Fits x l im) (keeps : Keeps l kept) (places : Places l kept im)
-    (asked : name ∈ [l.threads,l.options.machine.decorate "_load_config_used"])
+    (asked : name ∈ l.directories)
     (names : ∀ r, l.named name = .ok r → ∃ h, x.names name = some h ∧ h.Is x l r)
     (undefined : ∀ e, l.named name = .error e → (x.names name).bind (a.meant x) = none)
     (given : (out.view.directory i).1 = a.directory x name) : l.Directed out im i name := by
