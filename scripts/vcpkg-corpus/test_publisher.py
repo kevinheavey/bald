@@ -1,0 +1,82 @@
+"""Run with python3 scripts/vcpkg-corpus/test_publisher.py."""
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import publisher as pub
+
+
+class Publisher(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        replace = patch.object(pub, "CHECKED", self.root)
+        replace.start()
+        self.addCleanup(replace.stop)
+        for name in (*pub.dataset.TABLES, "LICENSES.md", "README.md", "data/pack-00001.tar"):
+            path = self.root / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(name)
+        self.old = b"a" * 64 + b"  data/pack-00000.tar\n"
+        self.manifest = self.root / "SHA256SUMS"
+        self.manifest.write_bytes(self.old + b"".join(
+            f"{pub.sha256(p)}  {p.relative_to(self.root)}\n".encode() for p in self.root.rglob("*") if p.is_file()))
+
+    def test_trust(self):
+        run = dict(path=".github/workflows/vcpkg-corpus.yml", head_branch="main", event="workflow_dispatch",
+                   head_repository={"full_name": pub.REPO}, conclusion="success")
+        self.assertTrue(pub.trusted(run))
+        for key, bad in dict(path="other", head_branch="dev", event="pull_request",
+                             head_repository={"full_name": "other"}, conclusion="failure").items():
+            self.assertFalse(pub.trusted({**run, key: bad}))
+
+    def test_increment(self):
+        files = pub.payload(self.old)
+        self.assertIn("data/pack-00001.tar", files)
+        self.assertNotIn("data/pack-00000.tar", files)
+        with self.assertRaises(SystemExit):
+            pub.payload(self.old.replace(b"a" * 64, b"b" * 64))
+
+    def test_tamper(self):
+        (self.root / "README.md").write_text("changed")
+        with self.assertRaises(SystemExit):
+            pub.payload(self.old)
+
+    def test_unexpected_path(self):
+        with self.manifest.open("ab") as out:
+            out.write(b"a" * 64 + b"  ../other\n")
+        with self.assertRaises(SystemExit):
+            pub.payload(self.old)
+
+    def test_missing_pack(self):
+        (self.root / "data/pack-00001.tar").unlink()
+        with self.assertRaises(SystemExit):
+            pub.payload(self.old)
+
+    def test_upload(self):
+        try:
+            import huggingface_hub
+        except ImportError:
+            self.skipTest("needs huggingface_hub")
+        with (patch.dict(os.environ, HF_TOKEN="test", BASE=hashlib.sha256(self.old).hexdigest()),
+              patch.object(pub, "current", return_value=("parent", self.old)),
+              patch.object(pub, "ask_hub", return_value=(self.manifest.read_bytes(), "")),
+              patch.object(pub.dataset.CORPUS, "pin", self.root.parent / (self.root.name + "-pin")),
+              patch.object(huggingface_hub.HfApi, "create_commit") as commit):
+            self.addCleanup(pub.dataset.CORPUS.pin.unlink, missing_ok=True)
+            commit.return_value.oid = "committed"
+            pub.upload()
+            self.assertEqual(commit.call_args.kwargs["parent_commit"], "parent")
+            self.assertTrue(all(op.path_in_repo.startswith("vcpkg/") for op in commit.call_args.kwargs["operations"]))
+            os.environ["BASE"] = "stale"
+            with self.assertRaises(SystemExit):
+                pub.upload()
+            commit.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()
