@@ -23,7 +23,8 @@ def none_ : bald_args_macho.MachoArgs := by
     | exact 0#u64
     | exact UndefinedTreatment.Error
     | exact Commons.IgnoreDylibs
-    | exact ⟨(1#u32,0#u32,0#u32),none,none,.Default⟩
+    | exact PlatformOptions.mk (1#u32,0#u32,0#u32) none none .Default
+    | exact bald_balanced_order_types.BalancedOrder.mk .None (alloc.vec.Vec.new _) false false false none
 
 def reason (r : Result (Option Str)) : Option Nat :=
   match r.match with

@@ -11,8 +11,8 @@ use std::process::{Command, Output};
 const ELF: &str = "x86_64-linux-gnu";
 const MACH_O: &str = "arm64-apple-macos11";
 const WASM: &str = "wasm32-unknown-unknown";
-/// Linker, target and flags. GNU ld and ld64 remove their output when they
-/// fail; the others leave one that was there.
+/// Linker, target and flags. GNU ld removes its output when it fails; the
+/// others leave one that was there.
 const LINKS: [(&str, &str, &[&str]); 6] = [
     ("ld.bfd", ELF, &["-e", "start"]),
     ("ld.lld", ELF, &["-e", "start"]),
@@ -139,8 +139,12 @@ fn a_failed_link_leaves_no_output_that_the_build_deleted() {
         build.patch();
         let before = build.left();
         build.fails(&[]);
-        let removes = ["ld.bfd", "ld64.lld"].contains(&link.0);
-        assert_eq!(build.left(), before.filter(|_| !removes), "{link:?}: nothing was deleted");
+        let left = build.left();
+        // A Mach-O link has begun to write by then: to the old file, if it can
+        // prove that unused at that moment, and else to a new one.
+        if link.1 != MACH_O || left.is_some() {
+            assert_eq!(left, before.filter(|_| link.0 != "ld.bfd"), "{link:?}: nothing was deleted");
+        }
     }
 }
 

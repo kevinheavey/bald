@@ -31,8 +31,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--bp-compression-sort-startup-functions" => state.common.orders.balanced.startup_compression = true,
         "--no-bp-compression-sort-startup-functions" => state.common.orders.balanced.startup_compression = false,
         "--verbose-bp-section-orderer" => state.common.orders.balanced.verbose = true,
-        s if s.starts_with("--bp-compression-sort-section=") => {
-            state.common.orders.balanced.add_section(&s["--bp-compression-sort-section=".len()..])?;
+        s if s == "--bp-compression-sort-section" || s.starts_with("--bp-compression-sort-section=") => {
+            state.common.orders.balanced.add_section(value()?)?;
         }
         s if s == "--bp-compression-sort" || s.starts_with("--bp-compression-sort=") => {
             use bald_balanced_order_types::Compression;

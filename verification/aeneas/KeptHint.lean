@@ -155,20 +155,15 @@ theorem general (shdr : bald_elf_abi.Shdr) (s : Slice Std.U8) (machine : Std.U16
   have zero : ∀ p : Std.U32 → Prop, ∃ w, (ok 0#u32 : Result Std.U32) = ok w ∧ (w = 0#u32 ∨ p w) := fun _ => ⟨_,rfl,.inl rfl⟩
   have debug : (Array.make 7#usize [46#u8,122#u8,100#u8,101#u8,98#u8,117#u8,103#u8]).to_slice.val.isPrefixOf s.val = false := low _ ⟨122#u8,rfl,by decide,by decide⟩ (by decide)
   have gnu : (Array.make 5#usize [46#u8,103#u8,110#u8,117#u8,46#u8]).to_slice.val.isPrefixOf s.val = false := low _ ⟨103#u8,rfl,by decide,by decide⟩ (by decide)
-  have frame : bald_layout_bin_names.is_eh_frame_section s = ok false := by
-    have p : (Array.make 10#usize [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8,46#u8]).to_slice.val.isPrefixOf s.val = false := low _ ⟨101#u8,rfl,by decide,by decide⟩ (by decide)
-    have q : ¬ s.val = (Array.make 9#usize [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8]).val := by
-      intro e
-      have two := o.second
-      rw [e] at two
-      have := Option.some.inj (show some 101#u8 = some c from two)
-      rcases cs with rfl | rfl <;> exact absurd this (by decide)
-    unfold bald_layout_bin_names.is_eh_frame_section bald_input_types.is_eh_frame_section
-    rw [arrays]
-    simp only [q,decide_false,Bool.false_eq_true,ite_false,bind_ok,bind_tc_ok,lift,starts,p]
+  have frame : ¬ s.val = (Array.make 9#usize [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8]).val := by
+    intro e
+    have two := o.second
+    rw [e] at two
+    have := Option.some.inj (show some 101#u8 = some c from two)
+    rcases cs with rfl | rfl <;> exact absurd this (by decide)
   unfold general_hint
   simp only [shf_merge,shf_link,shf_compressed,shf_alloc,shf_tls,alloc_bit,tls_bit,lift,bind_ok,bind_tc_ok,byte,one,o.second,options,
-    Option.some.injEq,c1,decide_false,Bool.false_eq_true,ite_false,starts,debug,gnu,frame,run,krun]
+    Option.some.injEq,c1,decide_false,Bool.false_eq_true,ite_false,starts,debug,gnu,arrays,frame,run,krun]
   split
   · exact zero _
   · have last : ∃ w, (match k with

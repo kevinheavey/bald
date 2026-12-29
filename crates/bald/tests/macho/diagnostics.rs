@@ -871,11 +871,13 @@ fn every_missing_library_is_reported() {
     let dirs = (0..1_000).map(|at| {
         let dir = t.path(&format!("libs/{at}"));
         std::fs::create_dir_all(&dir).unwrap();
-        format!("-L{}", dir.display())
+        format!("-L{}", dir.display().to_string().replace('\\', "/"))
     });
+    // Too long for a command line on Windows.
     let many: Vec<_> = dirs.chain((0..20_000).map(|at| format!("-lgone{at}"))).collect();
-    let flags: Vec<_> = many.iter().map(String::as_str).chain(["--error-limit=2"]).collect();
-    let error = error_text(&t.link_to("missing.out", &[&object], &flags).1);
+    std::fs::write(t.path("many.rsp"), many.join("\n")).unwrap();
+    let many = format!("@{}", t.path("many.rsp").display());
+    let error = error_text(&t.link_to("missing.out", &[&object], &[&many, "--error-limit=2"]).1);
     assert!(error.contains("-lgone0 not found") && error.contains("-lgone1 not found"), "{error}");
     assert!(!error.contains("-lgone2 not found") && error.contains("too many errors"), "{error}");
 }

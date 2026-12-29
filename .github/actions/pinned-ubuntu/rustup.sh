@@ -9,7 +9,7 @@ case "$(uname -m)" in
            sum=9f608c142e0e38a78957d0661ba1dfaf0b6fb37184cfaa4b9a0aa57af6184282 ;;
   *) echo "no pinned rustup for $(uname -m)" >&2; exit 1 ;;
 esac
-curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "$RUNNER_TEMP/rustup-init" \
+curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/rustup-init" \
   "https://static.rust-lang.org/rustup/archive/1.29.3/$target/rustup-init"
 echo "$sum  $RUNNER_TEMP/rustup-init" | sha256sum -c --quiet
 chmod +x "$RUNNER_TEMP/rustup-init"

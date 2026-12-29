@@ -524,10 +524,11 @@ def debug_links(directory, tools, driver, env, pdbutil):
         prefix = "_" if tools.name.lower() == "x86" else ""
         flags += ["/ltcg:incremental", "/debug:full", "/opt:ref", "/out:cross.exe",
                   "/pdb:cross.pdb", f"/include:{prefix}f", f"/include:{prefix}g"]
+        from msvc_ltcg_incremental import compiled_nothing
         for warm in (False, True):
             log = bytearray()
             run(directory, [*driver, *flags, "caller.obj", "fg.lib"], dict(env, VSLANG="1033"), capture=log)
-            if warm and b"0 of " not in log:
+            if warm and not compiled_nothing(log):
                 raise RuntimeError(f"expected unchanged cross-target code: {log!r}")
             cross_entry(directory / "cross.exe", tools, env)
             lines, procedures, _ = pdb_check(directory, "cross", pdbutil, ["caller.c", "f.c", "g.c"])

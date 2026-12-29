@@ -156,7 +156,8 @@ store (`notes_said`). Its paths have to be UTF-8.
 
 Two of an entry's tables are packed. [CacheGc](../verification/aeneas/CacheGc.lean) proves
 that the reader of the GC table gives exactly the lists that its bytes store and refuses
-all other bytes (`gc_read`), and that the writer stores them (`gc_written`).
+all other bytes (`gc_read`), and that the writer stores them (`gc_written`). `ld.lld`'s mode
+and GNU ld's have a revision each, and neither reads the other's table.
 [MergeScanBlob](../verification/aeneas/MergeScanBlob.lean) does this for merged sections.
 Both take from `bytemuck` that a cast keeps the bytes.
 

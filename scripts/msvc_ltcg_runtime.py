@@ -4,6 +4,7 @@ import struct
 import subprocess
 from hashlib import sha256
 
+from msvc_ltcg_incremental import compiled_nothing
 from pe_verify import Checker, DELAY_IMPORT, Image
 
 
@@ -20,7 +21,7 @@ def cross_edits(directory, tools, driver, env, pdbutil, run, pdb_check, publish)
         log = bytearray()
         run(directory, [*driver, "/ltcg:incremental", "/incremental:no", "/opt:ref", "/debug:full",
                         "/out:cross.exe", "/pdb:cross.pdb", "main.obj", "twice.lib"], env, capture=log)
-        if name in ("warm", "repeat") and not re.search(rb"\b0 of [1-9]\d* functions", log):
+        if name in ("warm", "repeat") and not compiled_nothing(log):
             raise RuntimeError(f"{name} did not reuse unchanged cross-target code: {log!r}")
         pdb_check(directory, "cross", pdbutil, ["main.cpp"])
         # C2 can inline twice into main. Both LINK and Bald then record

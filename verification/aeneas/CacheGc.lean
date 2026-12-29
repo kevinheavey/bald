@@ -46,9 +46,18 @@ theorem count_of (v : Std.U32) : le32 v = count v.val := by
   have : (⟨BitVec.ofNat 32 v.val⟩ : Std.U32) = v := (UScalar.eq_equiv _ _).mpr (Nat.mod_eq_of_lt v.hBounds)
   rw [count,this]
 
+/-- The revision of the tables. `ld.lld` and GNU ld read dotted frame names differently, so each has its own. -/
+def mode (lld : Bool) : Nat := if lld then 8 else 7
+theorem mode_small (lld : Bool) : mode lld < 2 ^ 32 := by cases lld <;> decide
+theorem mode_unique {a b : Bool} (h : mode a = mode b) : a = b := by revert h; cases a <;> cases b <;> decide
+theorem mode_run (lld : Bool) : ∃ v, revision lld = ok v ∧ v.val = mode lld := by
+  cases lld
+  · exact ⟨7#u32,by simp [revision],rfl⟩
+  · exact ⟨8#u32,by simp [revision],rfl⟩
+
 /-- The counts: sections, edges, words of the bit set, pinned sections, words about frames, and the revision. -/
 def head (p : GcPreParts) : Bytes :=
-  count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length ++ count 7
+  count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length ++ count (mode p.lld)
 /-- The bytes of the tables. -/
 def layout (p : GcPreParts) : Bytes :=
   head p ++ words8 p.referenced.val ++ words4 p.edges.val ++ words4 p.offsets.val ++ words4 p.rank.val ++ words4 p.pinned.val ++ words4 p.fdes.val ++
@@ -74,13 +83,14 @@ theorem layout_unique {p q : GcPreParts} (wp : Whole p) (wq : Whole q) (h : layo
   obtain ⟨n2,hh⟩ := List.append_inj hh (by rw [count_length,count_length])
   obtain ⟨n3,hh⟩ := List.append_inj hh (by rw [count_length,count_length])
   obtain ⟨n4,hh⟩ := List.append_inj hh (by rw [count_length,count_length])
-  obtain ⟨n5,_⟩ := List.append_inj hh (by rw [count_length,count_length])
+  obtain ⟨n5,n6⟩ := List.append_inj hh (by rw [count_length,count_length])
   have back : ∀ {a b : Nat}, a < 2 ^ 32 → b < 2 ^ 32 → count a = count b → a = b := fun x y e => by rw [← count_value x,e,count_value y]
   have m1 := back wp.offsets.2 wq.offsets.2 n1
   have m2 := back wp.edges wq.edges n2
   have m3 := back wp.referenced wq.referenced n3
   have m4 := back wp.pinned wq.pinned n4
   have m5 := back wp.fdes wq.fdes n5
+  have m6 := mode_unique (back (mode_small _) (mode_small _) n6)
   have := wp.offsets.1; have := wq.offsets.1; have := wp.rank; have := wq.rank
   obtain ⟨t1,h⟩ := List.append_inj h (by rw [words8_length,words8_length,m3])
   obtain ⟨t2,h⟩ := List.append_inj h (by rw [words4_length,words4_length,m2])
@@ -88,11 +98,11 @@ theorem layout_unique {p q : GcPreParts} (wp : Whole p) (wq : Whole q) (h : layo
   obtain ⟨t4,h⟩ := List.append_inj h (by rw [words4_length,words4_length]; omega)
   obtain ⟨t5,h⟩ := List.append_inj h (by rw [words4_length,words4_length,m4])
   obtain ⟨t6,t7⟩ := List.append_inj h (by rw [words4_length,words4_length,m5])
-  obtain ⟨a,b,c,d,e,f,g⟩ := p
-  obtain ⟨a',b',c',d',e',f',g'⟩ := q
-  simp only at t1 t2 t3 t4 t5 t6 t7
+  obtain ⟨z,a,b,c,d,e,f,g⟩ := p
+  obtain ⟨z',a',b',c',d',e',f',g'⟩ := q
+  simp only at t1 t2 t3 t4 t5 t6 t7 m6
   have eq : ∀ {α : Type} {x y : Slice α}, x.val = y.val → x = y := fun h => (Slice.eq_iff _ _).mpr h
-  rw [eq (words8_unique t1),eq (words4_unique t2),eq (words4_unique t3),eq (words4_unique t4),eq (words4_unique t5),eq (words4_unique t6),eq (words4_unique t7)]
+  rw [m6,eq (words8_unique t1),eq (words4_unique t2),eq (words4_unique t3),eq (words4_unique t4),eq (words4_unique t5),eq (words4_unique t6),eq (words4_unique t7)]
 
 /-! ### The casts -/
 
@@ -282,9 +292,10 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
   obtain ⟨d5,e5⟩ : ∃ y, y = b5 (some (Array.to_slice (core.num.U32.to_le_bytes (UScalar.cast .U32 p.fdes.len)))) := ⟨_,rfl⟩
   rw [← e5] at h5
   have l5 : d5.val.length = d.val.length := by rw [h5,put_length,l4]
-  obtain ⟨u6,b6,f6,g6,h6⟩ := field d5 20#usize 24#usize 7#u32 rfl (by simp only [UScalar.ofNatCore_val_eq]; omega)
-  obtain ⟨d6,e6⟩ : ∃ y, y = b6 (some (Array.to_slice (core.num.U32.to_le_bytes 7#u32))) := ⟨_,rfl⟩
-  rw [← e6] at h6
+  obtain ⟨v,vr,vv⟩ := mode_run p.lld
+  obtain ⟨u6,b6,f6,g6,h6⟩ := field d5 20#usize 24#usize v rfl (by simp only [UScalar.ofNatCore_val_eq]; omega)
+  obtain ⟨d6,e6⟩ : ∃ y, y = b6 (some (Array.to_slice (core.num.U32.to_le_bytes v))) := ⟨_,rfl⟩
+  rw [← e6,vv] at h6
   have l6 : d6.val.length = d.val.length := by rw [h6,put_length,l5]
   have s1 := words8_length p.referenced.val
   have s2 := words4_length p.edges.val; have s3 := words4_length p.offsets.val; have s4 := words4_length p.rank.val
@@ -316,9 +327,8 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
       have : d.len = a7 := UScalar.eq_of_val_eq (by rw [ln,v7,dl,total])
       rw [this]; simp
     have ends_ : o13 = a7 := UScalar.eq_of_val_eq (by rw [ov13,v7]; omega)
-    simp only [global_simps]
     follow [fit,Bool.false_eq_true,↓reduceIte,↓known f1,↓known (branch_some u1),↓known g1,← e1,↓known f2,↓known (branch_some u2),↓known g2,← e2,↓known f3,↓known (branch_some u3),↓known g3,← e3,
-      ↓known f4,↓known (branch_some u4),↓known g4,← e4,↓known f5,↓known (branch_some u5),↓known g5,← e5,↓known f6,↓known (branch_some u6),↓known g6,← e6,
+      ↓known f4,↓known (branch_some u4),↓known g4,← e4,↓known f5,↓known (branch_some u5),↓known g5,← e5,↓known vr,↓known f6,↓known (branch_some u6),↓known g6,← e6,
       ↓known y1,↓known p7,↓known y2,↓known p8,↓known y3,↓known p9,↓known y4,↓known p10,↓known y5,↓known p11,↓known y6,↓known p12,↓known y7,↓known p13,↓known (then_run _),ends_,decide_true]
   · have cl : ∀ n, (count n).length = 4 := count_length
     rw [c0] at h1; rw [c1] at h2; rw [c2] at h3; rw [c3] at h4; rw [c4] at h5
@@ -332,7 +342,7 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
       simp only [List.length_append,cl,Nat.zero_add] at j3
       have j4 := put_put d.val (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length) (count p.fdes.val.length) 0 (by simp only [List.length_append,cl]; omega)
       simp only [List.length_append,cl,Nat.zero_add] at j4
-      have j5 := put_put d.val (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length) (count 7) 0 (by simp only [List.length_append,cl]; omega)
+      have j5 := put_put d.val (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length) (count (mode p.lld)) 0 (by simp only [List.length_append,cl]; omega)
       simp only [List.length_append,cl,Nat.zero_add] at j5
       rw [j1,j2,j3,j4]; exact j5
     have join : ∀ (x y : Bytes) (o : Nat), o = x.length → x.length + y.length ≤ d.val.length → CacheWrites.put (CacheWrites.put d.val 0 x) o y = CacheWrites.put d.val 0 (x ++ y) :=
@@ -350,11 +360,12 @@ theorem gc_written (casts : Casts σ) {p : GcPreParts} (whole : Whole p) (top : 
 
 /-! ### Reading -/
 
-/-- Tables for `sections` sections with a bit set of `words` words. -/
-structure Wanted (p : GcPreParts) (sections words : Nat) : Prop where
+/-- Tables of one mode for `sections` sections with a bit set of `words` words. -/
+structure Wanted (p : GcPreParts) (lld : Bool) (sections words : Nat) : Prop where
   whole : Whole p
   sections : p.offsets.val.length = sections + 1
   words : p.referenced.val.length = words
+  lld : p.lld = lld
 
 private theorem piece (x y z : Bytes) (a n : Nat) (ha : a = x.length) (hn : n = y.length) : part (x ++ (y ++ z)) a n = y := by
   subst ha hn
@@ -362,11 +373,11 @@ private theorem piece (x y z : Bytes) (a n : Nat) (ha : a = x.length) (hn : n = 
 
 /-- What the header of stored tables says. -/
 private theorem told {d : Bytes} {p : GcPreParts} (w : Whole p) (is : d = layout p) : num d 0 4 = p.offsets.val.length - 1 ∧ num d 4 4 = p.edges.val.length ∧
-    num d 8 4 = p.referenced.val.length ∧ num d 12 4 = p.pinned.val.length ∧ num d 16 4 = p.fdes.val.length ∧ num d 20 4 = 7 := by
+    num d 8 4 = p.referenced.val.length ∧ num d 12 4 = p.pinned.val.length ∧ num d 16 4 = p.fdes.val.length ∧ num d 20 4 = mode p.lld := by
   have cl := count_length
   have go : ∀ (x z : Bytes) (n a : Nat), n < 2 ^ 32 → d = x ++ (count n ++ z) → a = x.length → num d a 4 = n := fun x z n a small e ha => by
     rw [num,e,piece x (count n) z a 4 ha (cl n).symm,count_value small]
-  have form : d = count (p.offsets.val.length - 1) ++ (count p.edges.val.length ++ (count p.referenced.val.length ++ (count p.pinned.val.length ++ (count p.fdes.val.length ++ (count 7 ++
+  have form : d = count (p.offsets.val.length - 1) ++ (count p.edges.val.length ++ (count p.referenced.val.length ++ (count p.pinned.val.length ++ (count p.fdes.val.length ++ (count (mode p.lld) ++
       (words8 p.referenced.val ++ (words4 p.edges.val ++ (words4 p.offsets.val ++ (words4 p.rank.val ++ (words4 p.pinned.val ++ (words4 p.fdes.val ++ words4 p.personalities.val))))))))))) := by
     rw [is]; simp only [layout,head,List.append_assoc]
   refine ⟨go [] _ _ _ w.offsets.2 (by rw [List.nil_append]; exact form) rfl,?_,?_,?_,?_,?_⟩
@@ -374,28 +385,29 @@ private theorem told {d : Bytes} {p : GcPreParts} (w : Whole p) (is : d = layout
   · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length) _ _ _ w.referenced (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
   · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length) _ _ _ w.pinned (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
   · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length) _ _ _ w.fdes (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
-  · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length) _ 7 _ (by decide) (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
+  · exact go (count (p.offsets.val.length - 1) ++ count p.edges.val.length ++ count p.referenced.val.length ++ count p.pinned.val.length ++ count p.fdes.val.length) _ _ _ (mode_small _) (by rw [form]; simp only [List.append_assoc]; rfl) (by simp only [List.length_append,cl])
 
 private theorem num_count (d : Slice Std.U8) (a : Nat) (h : a + 4 ≤ d.val.length) : part d.val a 4 = count (num d.val a 4) := by
   refine unsigned_inj (by rw [part_length _ _ _ h,count_length]) ?_
   rw [count_value (num_lt _ _ 4)]; rfl
 
-/-- **The reader gives the tables that the bytes store, and nothing else.** It refuses all other bytes. -/
-theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usize) {b : Bool} (place : aligned (σ := σ) d = ok b) :
-    ∃ o, GcPreParts.decode (σ := σ) d sections words = ok o ∧
-      ((∃ p, o = some p ∧ d.val = layout p ∧ Wanted p sections.val words.val) ∨
-        (o = none ∧ ¬ (b = true ∧ ∃ p, d.val = layout p ∧ Wanted p sections.val words.val))) := by
+/-- **The reader gives the tables that the bytes store, and nothing else.** It refuses all other bytes, and so the
+tables of the other mode. -/
+theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usize) (lld : Bool) {b : Bool} (place : aligned (σ := σ) d = ok b) :
+    ∃ o, GcPreParts.decode_for (σ := σ) d sections words lld = ok o ∧
+      ((∃ p, o = some p ∧ d.val = layout p ∧ Wanted p lld sections.val words.val) ∨
+        (o = none ∧ ¬ (b = true ∧ ∃ p, d.val = layout p ∧ Wanted p lld sections.val words.val))) := by
   have top : d.val.length ≤ Std.Usize.max := d.property
-  have facts : ∀ {p}, d.val = layout p → Wanted p sections.val words.val → num d.val 0 4 = sections.val ∧ num d.val 4 4 = p.edges.val.length ∧ num d.val 8 4 = words.val ∧
-      num d.val 12 4 = p.pinned.val.length ∧ num d.val 16 4 = p.fdes.val.length ∧ num d.val 20 4 = 7 ∧
+  have facts : ∀ {p}, d.val = layout p → Wanted p lld sections.val words.val → num d.val 0 4 = sections.val ∧ num d.val 4 4 = p.edges.val.length ∧ num d.val 8 4 = words.val ∧
+      num d.val 12 4 = p.pinned.val.length ∧ num d.val 16 4 = p.fdes.val.length ∧ num d.val 20 4 = mode lld ∧
       d.val.length = 24 + words.val * 8 + p.edges.val.length * 4 + (sections.val + 1) * 4 + (words.val + 1) * 4 + p.pinned.val.length * 4 + p.fdes.val.length * 4 + p.personalities.val.length * 4 :=
     fun {p} is w => by
       obtain ⟨a,b,c,e,f,g⟩ := told w.whole is
       have := w.sections; have := w.words; have := w.whole.rank; have l := layout_length p
-      rw [← is] at l
+      rw [← is] at l; rw [w.lld] at g
       exact ⟨by omega,b,by omega,e,f,g,by rw [l]; omega⟩
-  unfold GcPreParts.decode
-  simp only [global_simps]
+  obtain ⟨v,vr,vv⟩ := mode_run lld
+  unfold GcPreParts.decode_for
   by_cases long : 24 ≤ d.val.length
   swap
   · have t : d.len < 24#usize := by change d.len.val < 24; simpa using long
@@ -405,17 +417,17 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
   have g0 := rd 0#usize (by decide); have g4 := rd 4#usize (by decide); have g8 := rd 8#usize (by decide)
   have g12 := rd 12#usize (by decide); have g16 := rd 16#usize (by decide); have g20 := rd 20#usize (by decide)
   simp only [UScalar.ofNatCore_val_eq] at g0 g4 g8 g12 g16 g20
-  by_cases rev : num d.val 20 4 = 7
+  by_cases rev : num d.val 20 4 = mode lld
   swap
-  · have n : (w32 d 20 != 7#u32) = true := by
-      have : w32 d 20 ≠ 7#u32 := fun h => rev (by rw [← w32_val,h]; rfl)
+  · have n : (w32 d 20 != v) = true := by
+      have : w32 d 20 ≠ v := fun h => rev (by rw [← w32_val,h,vv])
       simpa using this
-    exact ⟨none,by follow [t,↓reduceIte,↓known g20,n],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => rev (facts is w).2.2.2.2.2.1⟩⟩
-  have n : (w32 d 20 != 7#u32) = false := by
-    have : w32 d 20 = 7#u32 := UScalar.eq_of_val_eq (by rw [w32_val,rev]; rfl)
+    exact ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => rev (facts is w).2.2.2.2.2.1⟩⟩
+  have n : (w32 d 20 != v) = false := by
+    have : w32 d 20 = v := UScalar.eq_of_val_eq (by rw [w32_val,rev,vv])
     rw [this]; simp
   cases b with
-  | false => exact ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place],.inr ⟨rfl,fun h => absurd h.1 (by decide)⟩⟩
+  | false => exact ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place],.inr ⟨rfl,fun h => absurd h.1 (by decide)⟩⟩
   | true =>
   have cv : ∀ a, (UScalar.cast .Usize (w32 d a)).val = num d.val a 4 := fun a => by rw [count_val,w32_val]
   by_cases s1 : num d.val 0 4 = sections.val
@@ -423,7 +435,7 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
   · have m : (UScalar.cast .Usize (w32 d 0) != sections) = true := by
       have : UScalar.cast .Usize (w32 d 0) ≠ sections := fun h => s1 (by rw [← cv,h])
       simpa using this
-    exact ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,m],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => s1 (facts is w).1⟩⟩
+    exact ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,m],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => s1 (facts is w).1⟩⟩
   have e1 : UScalar.cast .Usize (w32 d 0) = sections := UScalar.eq_of_val_eq (by rw [cv,s1])
   have m1 : (sections != sections) = false := by simp
   by_cases s2 : num d.val 8 4 = words.val
@@ -431,58 +443,58 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
   · have m : (UScalar.cast .Usize (w32 d 8) != words) = true := by
       have : UScalar.cast .Usize (w32 d 8) ≠ words := fun h => s2 (by rw [← cv,h])
       simpa using this
-    exact ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,m],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => s2 (facts is w).2.2.1⟩⟩
+    exact ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,m],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => s2 (facts is w).2.2.1⟩⟩
   have e2 : UScalar.cast .Usize (w32 d 8) = words := UScalar.eq_of_val_eq (by rw [cv,s2])
   have m2 : (words != words) = false := by simp
-  have room : ∀ {k : Nat}, d.val.length < k → (∀ p, d.val = layout p → Wanted p sections.val words.val → k ≤ d.val.length) →
-      ¬ (true = true ∧ ∃ p, d.val = layout p ∧ Wanted p sections.val words.val) := fun h1 h2 ⟨_,p,is,w⟩ => by have := h2 p is w; omega
+  have room : ∀ {k : Nat}, d.val.length < k → (∀ p, d.val = layout p → Wanted p lld sections.val words.val → k ≤ d.val.length) →
+      ¬ (true = true ∧ ∃ p, d.val = layout p ∧ Wanted p lld sections.val words.val) := fun h1 h2 ⟨_,p,is,w⟩ => by have := h2 p is w; omega
   obtain ⟨o,o1,r1,⟨x1,rfl,v1,i1,b1⟩ | ⟨rfl,short⟩⟩ := table_exact d 24#usize words 8#usize
   swap
-  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
+  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
     have := (facts is w).2.2.2.2.2.2; simp only [UScalar.ofNatCore_val_eq]; omega
   simp only [UScalar.ofNatCore_val_eq] at v1 i1 b1
   have c4 := cv 4; have c12 := cv 12; have c16 := cv 16
   obtain ⟨o,o2,r2,⟨x2,rfl,v2,i2,b2⟩ | ⟨rfl,short⟩⟩ := table_exact d o1 (UScalar.cast .Usize (w32 d 4)) 4#usize
   swap
-  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
+  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
     obtain ⟨_,f1,_,_,_,_,f2⟩ := facts is w; rw [c4,v1]; simp only [UScalar.ofNatCore_val_eq]; omega
   rw [c4,v1] at v2 i2; rw [c4] at b2
   simp only [UScalar.ofNatCore_val_eq] at v2 i2 b2
   rcases add_or sections 1#usize with ⟨_,n1,q1,nv1⟩ | ⟨over,q1⟩
   swap
   · rw [← e1] at q1
-    refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => ?_⟩⟩
+    refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => ?_⟩⟩
     have := (facts is w).2.2.2.2.2.2; simp only [UScalar.ofNatCore_val_eq] at over; omega
   simp only [UScalar.ofNatCore_val_eq] at nv1
   have q1 : lift (Std.Usize.checked_add (UScalar.cast .Usize (w32 d 0)) 1#usize) = ok (some n1) := by rw [e1]; exact q1
   obtain ⟨o,o3,r3,⟨x3,rfl,v3,i3,b3⟩ | ⟨rfl,short⟩⟩ := table_exact d o2 n1 4#usize
   swap
-  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
+  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
     obtain ⟨_,f1,_,_,_,_,f2⟩ := facts is w; rw [v2,nv1]; simp only [UScalar.ofNatCore_val_eq]; omega
   rw [nv1,v2] at v3 i3; rw [nv1] at b3
   simp only [UScalar.ofNatCore_val_eq] at v3 i3 b3
   rcases add_or words 1#usize with ⟨_,n2,q2,nv2⟩ | ⟨over,q2⟩
   swap
   · rw [← e2] at q2
-    refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => ?_⟩⟩
+    refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => ?_⟩⟩
     have := (facts is w).2.2.2.2.2.2; simp only [UScalar.ofNatCore_val_eq] at over; omega
   simp only [UScalar.ofNatCore_val_eq] at nv2
   have q2 : lift (Std.Usize.checked_add (UScalar.cast .Usize (w32 d 8)) 1#usize) = ok (some n2) := by rw [e2]; exact q2
   obtain ⟨o,o4,r4,⟨x4,rfl,v4,i4,b4⟩ | ⟨rfl,short⟩⟩ := table_exact d o3 n2 4#usize
   swap
-  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
+  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
     obtain ⟨_,f1,_,_,_,_,f2⟩ := facts is w; rw [v3,nv2]; simp only [UScalar.ofNatCore_val_eq]; omega
   rw [nv2,v3] at v4 i4; rw [nv2] at b4
   simp only [UScalar.ofNatCore_val_eq] at v4 i4 b4
   obtain ⟨o,o5,r5,⟨x5,rfl,v5,i5,b5⟩ | ⟨rfl,short⟩⟩ := table_exact d o4 (UScalar.cast .Usize (w32 d 12)) 4#usize
   swap
-  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
+  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
     obtain ⟨_,f1,_,f3,_,_,f2⟩ := facts is w; rw [v4,c12]; simp only [UScalar.ofNatCore_val_eq]; omega
   rw [c12,v4] at v5 i5; rw [c12] at b5
   simp only [UScalar.ofNatCore_val_eq] at v5 i5 b5
   obtain ⟨o,o6,r6,⟨x6,rfl,v6,i6,b6⟩ | ⟨rfl,short⟩⟩ := table_exact d o5 (UScalar.cast .Usize (w32 d 16)) 4#usize
   swap
-  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5,↓known r6],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
+  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5,↓known r6],.inr ⟨rfl,room short fun p is w => ?_⟩⟩
     obtain ⟨_,f1,_,f3,f4,_,f2⟩ := facts is w; rw [v5,c16]; simp only [UScalar.ofNatCore_val_eq]; omega
   rw [c16,v5] at v6 i6; rw [c16] at b6
   simp only [UScalar.ofNatCore_val_eq] at v6 i6 b6
@@ -495,7 +507,7 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
     simp [core.num.Usize.is_multiple_of,UScalar.is_multiple_of,Nat.dvd_iff_mod_eq_zero]; rfl
   by_cases even : 4 ∣ x7.val.length
   swap
-  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5,↓known r6,↓known r7,↓known test,even,decide_false],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => ?_⟩⟩
+  · refine ⟨none,by follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5,↓known r6,↓known r7,↓known test,even,decide_false],.inr ⟨rfl,fun ⟨_,p,is,w⟩ => ?_⟩⟩
     obtain ⟨_,f1,_,f3,f4,_,f2⟩ := facts is w
     exact even ⟨p.personalities.val.length,by omega⟩
   obtain ⟨k,kv⟩ := even
@@ -515,9 +527,9 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
     have h4 := part_length d.val 24 (words.val * 8) i1
     rw [← b1,w1,words8_length] at h4; omega
   have low : ∀ a, num d.val a 4 < 2 ^ 32 := fun a => num_lt _ _ 4
-  refine ⟨some ⟨y2,y3,y1,y4,y5,y6,y7⟩,?_,.inl ⟨_,rfl,?_,⟨⟨⟨by simp only [n3']; omega,by simp only [n3']; have := low 0; omega⟩,by simp only [n4',n1'],by simp only [n2']; exact low _,by simp only [n1']; have := low 8; omega,by simp only [n5']; exact low _,by simp only [n6']; exact low _⟩,n3',n1'⟩⟩⟩
+  refine ⟨some ⟨lld,y2,y3,y1,y4,y5,y6,y7⟩,?_,.inl ⟨_,rfl,?_,⟨⟨⟨by simp only [n3']; omega,by simp only [n3']; have := low 0; omega⟩,by simp only [n4',n1'],by simp only [n2']; exact low _,by simp only [n1']; have := low 8; omega,by simp only [n5']; exact low _,by simp only [n6']; exact low _⟩,n3',n1',rfl⟩⟩⟩
   · have d4 : (4 ∣ x7.val.length) := ⟨k,kv⟩
-    follow [t,↓reduceIte,↓known g20,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5,↓known r6,↓known r7,↓known test,d4,decide_true,
+    follow [t,↓reduceIte,↓known g20,↓known vr,n,Bool.false_eq_true,↓known place,↓known g0,↓known g4,↓known g8,↓known g12,↓known g16,e1,m1,e2,m2,↓known r1,↓known r2,↓known q1,↓known r3,↓known q2,↓known r4,↓known r5,↓known r6,↓known r7,↓known test,d4,decide_true,
       ↓known z1,↓known z2,↓known z3,↓known z4,↓known z5,↓known z6,↓known z7]
   · have join : ∀ a n b m, b = a + n → part d.val a n ++ part d.val b m = part d.val a (n + m) := fun a n b m h => by subst h; exact part_join _ _ _ _
     have c0 : count sections.val = part d.val 0 4 := by rw [num_count d 0 (by omega),s1]
@@ -525,11 +537,16 @@ theorem gc_read (casts : Casts σ) (d : Slice Std.U8) (sections words : Std.Usiz
     have c8 : count words.val = part d.val 8 4 := by rw [num_count d 8 (by omega),s2]
     have c12 := num_count d 12 (by omega)
     have c16 := num_count d 16 (by omega)
-    have c20 : count 7 = part d.val 20 4 := by rw [num_count d 20 (by omega),rev]
+    have c20 : count (mode lld) = part d.val 20 4 := by rw [num_count d 20 (by omega),rev]
     simp only [layout,head,n1',n2',n3',n5',n6',← w1,← w2,← w3,← w4,← w5,← w6,← w7,Nat.add_sub_cancel,c0,← c4,c8,← c12,← c16,c20]
     rw [b1,b2,b3,b4,b5,b6,b7,join 0 4 4 4 rfl,join 0 _ 8 4 rfl,join 0 _ 12 4 rfl,join 0 _ 16 4 rfl,join 0 _ 20 4 rfl,join 0 _ 24 _ rfl,join 0 _ _ _ (by omega),join 0 _ _ _ (by omega),
       join 0 _ _ _ (by omega),join 0 _ _ _ (by omega),join 0 _ _ _ (by omega),join 0 _ _ _ (by omega)]
     exact (part_all _ _ (by omega)).symm
+
+/-- `decode` reads what GNU ld needs. -/
+theorem gc_read_gnu (d : Slice Std.U8) (sections words : Std.Usize) :
+    GcPreParts.decode (σ := σ) d sections words = GcPreParts.decode_for (σ := σ) d sections words false := by
+  unfold GcPreParts.decode; rfl
 
 #print axioms layout_unique
 #print axioms gc_written
