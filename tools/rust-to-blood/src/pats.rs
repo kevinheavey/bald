@@ -50,6 +50,13 @@ pub fn irrefutable(pat: &Pat<'_>) -> bool {
     }
 }
 
+fn borrows(pat: &Pat<'_>) -> bool {
+    let mut found = false;
+    let by_reference = |p: &Pat<'_>| matches!(p.kind, PatKind::Binding { mode, .. } if mode.0 != rustc_hir::ByRef::No);
+    pat.walk_always(|p| found |= by_reference(p));
+    found
+}
+
 pub fn binds(pat: &Pat<'_>) -> bool {
     let mut found = false;
     pat.walk_always(|p| found |= matches!(p.kind, PatKind::Binding { .. }));
@@ -173,6 +180,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let field = &variant.fields[sub.field];
                     let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
                     let text = self.pattern_text(&sub.pattern, t, out)?;
+                    if self.tr.has_boxed_once(t) && borrows(&sub.pattern) {
+                        return no(span, format!("a pattern that refers to a `{t}`, a cell that Blood would copy"));
+                    }
                     parts[sub.field.as_usize()] = Some(text).filter(|t| t != "_");
                 }
                 let name = variant_name(variant);

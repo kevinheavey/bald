@@ -4011,6 +4011,45 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
     }
 }
 
+/// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
+/// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.
+pub struct Lock<T> { raw: std.cell.Cell<u64> }
+
+pub fn Lock.new<T: std.Storable>(move value: Option<T>) -> Lock<T> {
+    let made = Lock<T> { raw: std.cell.Cell.new(std.u64.MAX) }
+    Lock.back<T>(made, move value)
+    move made
+}
+
+pub fn Lock.is_held<T>(lock: Lock<T>) -> bool { lock.raw.get() == std.u64.MAX }
+
+/// Rust waits for ever if the thread has the lock already.
+pub fn Lock.take<T: std.Storable>(lock: Lock<T>) -> Option<T> {
+    let raw = lock.raw.get()
+    if raw == std.u64.MAX { panic<()>("a lock that its own thread holds") }
+    lock.raw.set(std.u64.MAX)
+    if raw == 0 { .None } else { .Some(std.hot.box_into_inner<T>(raw)) }
+}
+
+/// One of a lock whose value is no `Option`.
+pub fn Lock.value<T: std.Storable>(lock: Lock<T>) -> T {
+    match Lock.take<T>(lock) {
+        .Some(v) => v
+        .None => unreachable<T>()
+    }
+}
+
+pub fn Lock.into_option<T: std.Storable>(move lock: Lock<T>) -> Option<T> { Lock.take<T>(lock) }
+
+pub fn Lock.into_inner<T: std.Storable>(move lock: Lock<T>) -> T { Lock.value<T>(lock) }
+
+pub fn Lock.back<T: std.Storable>(lock: Lock<T>, move value: Option<T>) {
+    lock.raw.set(match move value {
+        .Some(v) => std.hot.box_new<T>(move v)
+        .None => 0
+    })
+}
+
 /// The hashers of `twox_hash`, which give the same for all that was written as for its parts.
 pub struct Xxh3 {
     seed: u64

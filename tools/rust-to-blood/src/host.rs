@@ -118,7 +118,11 @@ struct Around<'tcx> {
 
 impl<'tcx> Tr<'tcx> {
     pub fn dropped(&self, t: Ty<'tcx>) -> Dropped<'tcx> {
-        self.dropped_in(t, &mut Around::default())
+        let how = self.dropped_in(t, &mut Around::default());
+        if how != Dropped::Never {
+            self.note_locks(t);
+        }
+        how
     }
 
     fn dropped_in(&self, t: Ty<'tcx>, around: &mut Around<'tcx>) -> Dropped<'tcx> {
@@ -147,6 +151,7 @@ impl<'tcx> Tr<'tcx> {
             return Dropped::Never;
         }
         match t.kind() {
+            _ if self.cell_lock(t).is_some() => Dropped::Never,
             ty::Tuple(ts) => {
                 let mut found = Vec::new();
                 for (i, of) in ts.iter().enumerate() {
