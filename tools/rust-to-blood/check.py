@@ -12,6 +12,7 @@ could not be run.
 """
 import argparse
 import concurrent.futures
+import functools
 import json
 import os
 import re
@@ -73,7 +74,9 @@ def rust_binaries(crates):
             keep(builds.setdefault(path.name, {}), "features", message["features"])
             for file in () if message.get("executable") else message["filenames"]:
                 if file.endswith((".rlib", ".so")):
-                    keep(libraries, message["target"]["name"].replace("-", "_"), file)
+                    name = message["target"]["name"].replace("-", "_")
+                    if versions().get(name) in (None, message["package_id"].rpartition("@")[2]):
+                        keep(libraries, name, file)
         if message.get("executable") and message["target"]["kind"] == ["bin"] and not message["profile"]["test"]:
             program = f"CARGO_BIN_EXE_{message['target']['name']}={message['executable']}"
             programs.setdefault(path.name, []).append(program)
@@ -87,6 +90,14 @@ def rust_binaries(crates):
         builds.setdefault(crate, {})["programs"] = env
     given = {c: externs(c, libraries, builds) for c in crates}
     return found, given, {c: for_rustc(c, libraries, builds) for c in crates}
+
+
+@functools.cache
+def versions():
+    """The versions that Bald's crates use, of dependencies that `Cargo.lock` has several of."""
+    packages = tomllib.loads((BALD / "Cargo.lock").read_text())["package"]
+    uses = [u.split() for p in packages if (BALD / "crates" / p["name"]).is_dir() for u in p.get("dependencies", [])]
+    return {u[0].replace("-", "_"): u[1] for u in uses if len(u) > 1}
 
 
 def manifest(crate):
@@ -231,7 +242,7 @@ def check(crate, binaries, libraries):
     package = crate.replace("-", "_")
     program = out / "program"
     program.unlink(missing_ok=True)
-    done = run(["blood", "build", f"{package}.main", "--release", "-o", program], env=ENV, cwd=out)
+    done = run(["blood", "build", f"{package}.main", "--release", "--symbols", "-o", program], env=ENV, cwd=out)
     if done.returncode or not program.exists():
         said = done.stdout + done.stderr
         result["rejected"] = rejections(said, out)

@@ -11,6 +11,12 @@ pub fn panic<T>(message: str) -> T {
     panic<T>(message)
 }
 
+/// The capacity for `n` items of `size` bytes. Blood takes any number.
+pub fn capacity(n: u64, size: u64) -> u64 {
+    if n > 9223372036854775807 / size { panic<()>("capacity overflow") }
+    n
+}
+
 /// Stands where Rust has a value that control never reaches.
 @cold
 pub fn unreachable<T>() -> T {

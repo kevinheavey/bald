@@ -4,7 +4,7 @@
 //! translator and not by the program. A consumer expands it into a loop. One
 //! that is kept in a variable is `live`: its position is in Blood locals, and
 //! `next` advances them.
-use crate::exprs::{Clo, Cx, Target, Var, atom, braces, is_literal, split_tuple};
+use crate::exprs::{Clo, Cx, Target, Var, atom, braces, is_literal, split_slice, split_tuple};
 use crate::tr::{R, no, unsuffixed};
 use rustc_middle::thir::{self, ExprId, ExprKind, PatKind};
 use rustc_middle::ty::consts::ConstExt;
@@ -1752,7 +1752,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let text =
                             self.enclosed(&format!("for {i} in {start}..{end}"), breaks, Some(skip), None, |cx| {
                                 cx.heads(&rest, done, span)?;
-                                let item = if is_mut(t) {
+                                // A name for an array would be a copy, which no view of it outlives.
+                                let item = if is_mut(t) || t.is_ref() && t.peel_refs().is_array() {
                                     format!("{base}[{i}]")
                                 } else {
                                     cx.hold(&format!("{base}[{i}]"), t, "x", span)?
@@ -1781,11 +1782,31 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         name
                     });
                 }
+                if let Some((list, start, end)) = split_slice(&whole_base).filter(|(list, ..)| self.is_path(list))
+                    && of.is_ref()
+                    && of.peel_refs().is_str()
+                    && self.output.is_some_and(|t| self.tr.refers(t))
+                {
+                    // Blood takes a view that leaves the function for one of the part, not of the text.
+                    let i = self.fresh("i");
+                    let start = if start.is_empty() { "0" } else { &start };
+                    let end = if end.is_empty() { format!("{list}.len()") } else { end };
+                    // Rust checks the bounds first.
+                    self.push(format!("let _ = {whole_base}.len()"));
+                    lines!(format!("for {i} in {start}..{end}"), |cx| {
+                        cx.push(format!("let {name}: view str = {list}[{i}]"));
+                        name
+                    });
+                }
                 self.items.insert(name.clone());
                 let refs = format!("let {whole_base}: [view ");
                 let refs = t.is_ref() && self.out.iter().any(|l| l.starts_with(&refs));
                 if (of.is_ref() || refs) && !of.peel_refs().is_str() && !of.peel_refs().is_slice() {
                     self.see_view(&name);
+                }
+                if t.is_ref() {
+                    let shown = self.tr.ty(of, span)?;
+                    self.note_turn(&name, t, shown);
                 }
                 lines!(format!("for {name} in {whole_base}"), |_cx| name)
             }
@@ -2530,6 +2551,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             failure = format!("match move {failure} {{\n.Some(f) => f\n.None => .{some}(move {result})\n}}");
             return Ok(format!("move {}", self.temp("collected", &shown, &failure)));
         }
+        if name == "Vec"
+            && pipe.stages.is_empty()
+            && let Src::Slice { base, lo, hi, back: false } = &pipe.src
+            && lo.is_empty()
+            && hi.is_empty()
+            && let Some(made) = self.out.last().and_then(|l| l.strip_prefix(&format!("let {base}: {shown} = ")))
+            && made.starts_with("rs.lines(")
+        {
+            // The lines are a list already.
+            let made = made.to_owned();
+            self.out.pop();
+            return Ok(made);
+        }
         let sized = if name == "Vec" { self.length(&pipe)? } else { None };
         let result = match sized {
             Some(n) if !pipe.live && !is_literal(&n) => self.temp(
@@ -2579,8 +2613,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // An item of a loop is only lent, and a variable is not.
             let shown = self.tr.ty(item, span)?;
             self.temp("part", &shown, x)
-        } else if item.is_ref() && item.peel_refs().is_str() && is_literal(x) {
-            // A literal is text of its own, not a view.
+        } else if item.is_ref() && item.peel_refs().is_str() && (is_literal(x) || x.contains('.') && self.is_path(x)) {
+            // A literal is text of its own, not a view, and so can a field be.
             self.temp("part", "view str", x)
         } else {
             self.passed(x, item)

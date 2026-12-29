@@ -42,6 +42,7 @@ mod replaced;
 mod shared;
 mod threads;
 mod tr;
+mod turns;
 mod utf16;
 
 use rustc_attr_ir::AttributeKind;

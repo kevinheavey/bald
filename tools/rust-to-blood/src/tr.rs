@@ -1031,6 +1031,32 @@ impl<'tcx> Tr<'tcx> {
         })
     }
 
+    /// Whether the `i`th argument is a struct of `Copy` values and some references, that is not `Copy` just
+    /// because nobody said so, and the function neither changes it nor lets a reference out of it.
+    /// Giving it away is then no different from lending it, and Blood ties less to it.
+    pub fn is_lent_whole(&self, def: DefId, sig: &ty::FnSig<'tcx>, i: usize) -> bool {
+        let t = sig.inputs()[i];
+        let ty::Adt(of, args) = t.kind() else { return false };
+        let copied =
+            |f: &ty::FieldDef| self.is_copy(self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)));
+        if !of.is_struct()
+            || !of.did().is_local()
+            || self.dropped(t) != crate::host::Dropped::Never
+            || !self.refers(t)
+            || self.refers(sig.output())
+            || self.stores_views(sig.inputs())
+            || !of.all_fields().all(copied)
+        {
+            return false;
+        }
+        let Some(body) = def.as_local().map(|def| self.tcx.hir_body_owned_by(def)) else { return false };
+        let mut changed = false;
+        body.params[i].pat.walk_always(|p| {
+            changed |= matches!(p.kind, rustc_hir::PatKind::Binding(mode, ..) if mode.1.is_mut());
+        });
+        !changed
+    }
+
     fn fn_pointer_type(&mut self, pointer: Ty<'tcx>, span: Span) -> R<String> {
         let sig = self.tcx.instantiate_bound_regions_with_erased(pointer.fn_sig(self.tcx));
         if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) || self.carries(sig.output()) {
