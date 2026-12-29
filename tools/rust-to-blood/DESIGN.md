@@ -101,6 +101,16 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A closure that leads back to the function it is written in is refused | Blood allows no such callback (`bad_callback`) | B, P |
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
+| A parameter that is `&dyn Fn` or `&mut dyn FnMut` is a Blood closure | Every `Fn` parameter is one already | B, P |
+| `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
+| `iter_mut().find(f)` as a place, and `and_then` with a lookup in its closure, are loops and `if`s that keep the index | Blood has no `mut` reference as a value | P |
+| `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
+| A parameter `Option<&mut T>` is a `bool` and a `mut T` beside it, which gets an empty value for `None` | Blood has no `mut` reference as a value; the function changes the `T` only if it is there | B, P |
+| `first_chunk_mut` copies the array and puts it back | Blood has no array inside a slice | B, P |
+| A tree of structs with references holds copies that own what they refer to, made by two functions for each type | Blood's trees refuse views | P |
+| A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |
+| `Wrapping<T>` is `T` | All the code wraps already | B, P |
+| The hashers of `twox_hash` keep what is written until the end | The result is the same as in parts | C |
 
 ## Rejected alternatives
 

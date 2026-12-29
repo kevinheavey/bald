@@ -7,8 +7,8 @@ use crate::exprs::{Clo, Cx, braces};
 use crate::iters::{Pipe, Src, Stage};
 use crate::tr::{FnOut, R, no, unsuffixed};
 use rustc_middle::thir::{ExprId, ExprKind};
-use rustc_middle::ty;
 use rustc_middle::ty::consts::ConstExt;
+use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
 impl<'tcx> Cx<'_, 'tcx> {
@@ -17,6 +17,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         let Some(how) = name.strip_prefix("Entry::").or(name.strip_prefix("EntryRef::")) else { return Ok(None) };
         let ("or_insert" | "or_insert_with" | "or_default", Some((made, of))) = (how, self.lookup_call(args[0])) else {
             return Ok(None);
+        };
+        let (made, of, modify) = match made.as_str() {
+            "Entry::and_modify" => match self.lookup_call(of[0]) {
+                Some((made, inner)) => (made, inner, Some(of[1])),
+                None => return no(span, "an entry that is not used where it is made"),
+            },
+            _ => (made, of, None),
         };
         let by_ref = made == "HashMap::entry_ref";
         if !by_ref && made != "HashMap::entry" && made != "BTreeMap::entry" {
@@ -48,6 +55,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let name = self.temp("key", &key_type, &given);
         let key = if tree && self.tr.refers(key) { format!("move {name}") } else { self.passed(&name, key) };
+        if let Some(change) = modify {
+            let found = (owner, place, name, key);
+            return self.changed_entry(found, value, in_place, change, (how, args), span).map(Some);
+        }
         let (lines, new) = match how {
             "or_insert" => {
                 // Rust makes it even if there is a value.
@@ -92,6 +103,107 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.refills.push((self.loops.len(), back));
         Ok(Some(entry))
     }
+
+    /// The value that `make` gives to a vacant entry.
+    fn entry_value(&mut self, how: &str, args: &[ExprId], value: Ty<'tcx>, span: Span) -> R<String> {
+        let new = match how {
+            "or_insert" => self.val(args[1])?,
+            "or_insert_with" => {
+                let clo = self.closure_of(args[1])?;
+                self.apply(&clo, Vec::new(), span)?
+            }
+            _ => self.default_of(value, span)?,
+        };
+        Ok(unsuffixed(&new))
+    }
+
+    /// `map.entry(k).and_modify(change).or_insert(v)` and its kind.
+    fn changed_entry(
+        &mut self,
+        (owner, map, name, key): (&str, String, String, String),
+        value: Ty<'tcx>,
+        in_place: bool,
+        change: ExprId,
+        (how, args): (&str, &[ExprId]),
+        span: Span,
+    ) -> R<String> {
+        let clo = self.closure_of(change)?;
+        let of = self.closure_sig(&clo, span)?.0[0];
+        let changed = |cx: &mut Self, place: &str| {
+            let open = cx.refills.len();
+            cx.discard_call(&clo, vec![(place.to_owned(), of)], span)?;
+            cx.put_back(open);
+            Ok(())
+        };
+        let shown = self.tr.ty(value, span)?;
+        let values = self.fresh("values");
+        let view = format!("let {values} = std.Map.values_view_mut(mut {map})");
+        if in_place {
+            let at = self.temp("at", "u64", &format!("std.Map.index_of_opt({map}, {name}) ?? std.u64.MAX"));
+            let place = format!("{values}[{at}]");
+            let (mut lines, ()) = self.buffer(|cx| changed(cx, &place))?;
+            lines.insert(0, view.clone());
+            self.push(format!("if {at} != std.u64.MAX {}", braces(&lines)));
+            // Rust makes the value of `or_insert` even if there is one.
+            let given = if how == "or_insert" {
+                let new = self.entry_value(how, args, value, span)?;
+                let new = self.hold(&new, value, "value", span)?;
+                Some(self.passed(&new, value))
+            } else {
+                None
+            };
+            let (lines, ()) = self.buffer(|cx| {
+                let new = given.map_or_else(|| cx.entry_value(how, args, value, span), Ok)?;
+                cx.push(format!("{at} = std.Map.put(mut {map}, {key}, {new})"));
+                Ok(())
+            })?;
+            self.push(format!("if {at} == std.u64.MAX {}", braces(&lines)));
+            self.push(view);
+            return Ok(place);
+        }
+        let take = if self.tr.is_copy(value) {
+            format!("{owner}.get_cloned({map}, {name})")
+        } else {
+            format!("{owner}.remove(mut {map}, {name})")
+        };
+        let taken = self.temp("taken", &format!("Option<{shown}>"), &take);
+        let v = self.fresh("v");
+        let (lines, ()) = self.buffer(|cx| {
+            let given = cx.passed(&v, value);
+            let lent = cx.temp("lent", &shown, &given);
+            changed(cx, &lent)?;
+            let back = cx.passed(&lent, value);
+            cx.push(format!("{taken} = .Some({back})"));
+            Ok(())
+        })?;
+        let whole = if self.tr.is_copy(value) { taken.clone() } else { format!("move {taken}") };
+        self.push(format!("match {whole} {{\n.Some({v}) => {}\n.None => {{ {taken} = .None }}\n}}", braces(&lines)));
+        let given = if how == "or_insert" {
+            let new = self.entry_value(how, args, value, span)?;
+            let new = self.hold(&new, value, "value", span)?;
+            Some(self.passed(&new, value))
+        } else {
+            None
+        };
+        let (mut lines, new) = self.buffer(|cx| given.map_or_else(|| cx.entry_value(how, args, value, span), Ok))?;
+        lines.push(new);
+        let new = if lines.len() == 1 { lines[0].clone() } else { braces(&lines) };
+        let entry = self.temp("entry", &shown, &format!("match {whole} {{\n.Some(v) => v\n.None => {new}\n}}"));
+        let back = format!("{owner}.insert(mut {map}, {key}, {})", self.passed(&entry, value));
+        self.found_in.insert(back.clone(), vec![map]);
+        self.refills.push((self.loops.len(), back));
+        Ok(entry)
+    }
+
+    /// Call a closure for what it does.
+    fn discard_call(&mut self, clo: &Clo<'tcx>, args: Vec<(String, Ty<'tcx>)>, span: Span) -> R<()> {
+        let text = self.apply(clo, args, span)?;
+        if text != "()" {
+            self.push(text);
+        }
+        Ok(())
+    }
+
     /// The items of a constant list of texts, in a function that can store them in what it was lent.
     /// Blood takes a text from the list for a part of it, but not one that a function returns.
     pub fn stored_texts(&mut self, e: ExprId, span: Span) -> R<Option<Pipe<'tcx>>> {

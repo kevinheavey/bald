@@ -1719,6 +1719,32 @@ pub fn slice_piece<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<[T
     .Some(xs[start..xs.len()])
 }
 
+/// `chunk_by`.
+pub fn slice_group<T>(mut p: Pieces, xs: [T], same: (T, T) -> bool) -> Option<[T]> {
+    let start = p.from
+    if start >= xs.len() { return .None }
+    let end = start + 1
+    while end < xs.len() && same(xs[end - 1], xs[end]) { end += 1 }
+    p.from = end
+    .Some(xs[start..end])
+}
+
+/// `rsplit`: `left` starts as the length, and `from` is 1 after the last piece.
+pub fn slice_piece_back<T>(mut p: Pieces, xs: [T], separator: T -> bool) -> Option<[T]> {
+    if p.from == 1 { return .None }
+    let end = p.left
+    let i = end
+    while i > 0 {
+        i -= 1
+        if separator(xs[i]) {
+            p.left = i
+            return .Some(xs[i + 1..end])
+        }
+    }
+    p.from = 1
+    .Some(xs[0..end])
+}
+
 pub fn text_piece(mut p: Pieces, s: view str, separator: u32 -> bool) -> Option<view str> {
     if p.left == 0 { return .None }
     p.left -= 1
@@ -2094,6 +2120,29 @@ pub fn push_number(mut out: str, minus: bool, digits: str, prefix: str, spec: Sp
     push_aligned(mut out, head, spec, 1)
 }
 
+/// `[u8]::escape_ascii`.
+pub fn escape_ascii(bytes: [u8]) -> str {
+    let out: str = ""
+    for b in bytes {
+        if b == 9 {
+            std.text.push(mut out, "\\t")
+        } else if b == 10 {
+            std.text.push(mut out, "\\n")
+        } else if b == 13 {
+            std.text.push(mut out, "\\r")
+        } else if b == 34 || b == 39 || b == 92 {
+            std.text.push(mut out, "\\")
+            std.text.push_scalar(mut out, b.to_u32())
+        } else if b >= 32 && b < 127 {
+            std.text.push_scalar(mut out, b.to_u32())
+        } else {
+            std.text.push(mut out, if b < 16 { "\\x0" } else { "\\x" })
+            std.text.push(mut out, digits(b.to_u64(), 16, false))
+        }
+    }
+    out
+}
+
 fn push_escaped(mut out: str, c: u32, quote: u32) {
     if c == 9 {
         std.text.push(mut out, "\\t")
@@ -2176,6 +2225,10 @@ pub fn eprint(s: str) needs { std.sys.Stdio } {
 pub struct U128 {
     hi: u64
     lo: u64
+}
+
+impl std.Hash for U128 {
+    fn hash(x: U128) -> u64 { std.Hash.hash((x.hi, x.lo)) }
 }
 
 @inline
@@ -2761,6 +2814,10 @@ pub struct I128 {
     lo: u64
 }
 
+impl std.Hash for I128 {
+    fn hash(x: I128) -> u64 { std.Hash.hash((x.hi, x.lo)) }
+}
+
 @inline
 @overflow(wrap)
 pub fn I128.bits(hi: u64, lo: u64) -> I128 {
@@ -3114,6 +3171,25 @@ pub fn to_uppercase(c: u32) -> Vec<u32> {
     for i in row + 1..row + 4 {
         if UPPER[i] != 0 { out.push(UPPER[i]) }
     }
+    out
+}
+
+/// Only one char has two for its lower case.
+pub fn to_lowercase(c: u32) -> Vec<u32> {
+    if c == 0x130 { return [0x69, 0x307] }
+    let one: u32 = std.text.lower_char(std.text.Char(c))
+    [one]
+}
+
+pub fn lower_bytes(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes { out.push(std.text.ascii_lower(b)) }
+    out
+}
+
+pub fn upper_bytes(bytes: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for b in bytes { out.push(std.text.ascii_upper(b)) }
     out
 }
 
@@ -3551,4 +3627,53 @@ fn xxh3_long(secret: [u8; 192], input: [u8]) -> U128 {
         xxh3_merge(acc, len * 0x9e3779b185ebca87, secret, 11),
         xxh3_merge(acc, (len * 0xc2b2ae3d27d4eb4f) ^ std.u64.MAX, secret, 117),
     )
+}
+
+/// The hashers of `twox_hash`, which give the same for all that was written as for its parts.
+pub struct Xxh3 {
+    seed: u64
+    data: Vec<u8>
+}
+
+/// `XxHash3_64::oneshot_with_seed`; `oneshot` has the seed 0.
+@overflow(wrap)
+pub fn xxh3_64(seed: u64, input: [u8]) -> u64 {
+    let len: u64 = input.len()
+    // Only the 64-bit hash of a short input is no half of the other.
+    if len > 240 { return xxh3_128(seed, input).lo }
+    if len > 16 {
+        let acc: u64 = len * 0x9e3779b185ebca87
+        if len > 128 {
+            for i in 0..len / 16 {
+                if i == 8 { acc = xxh3_avalanche(acc) }
+                let secret: u64 = if i < 8 { 16 * i } else { 3 + 16 * (i - 8) }
+                acc += xxh3_mix_step(input, 16 * i, secret, seed)
+            }
+            if len / 16 == 8 { acc = xxh3_avalanche(acc) }
+            return xxh3_avalanche(acc + xxh3_mix_step(input, len - 16, 119, seed))
+        }
+        for i in 0..4 {
+            if len > 32 * i {
+                acc += xxh3_mix_step(input, 16 * i, 32 * i, seed)
+                acc += xxh3_mix_step(input, len - 16 * (i + 1), 32 * i + 16, seed)
+            }
+        }
+        return xxh3_avalanche(acc)
+    }
+    if len > 8 {
+        let low: u64 = std.bytes.load_u64_le(input, 0) ^ ((xxh3_word(24) ^ xxh3_word(32)) + seed)
+        let high: u64 = std.bytes.load_u64_le(input, len - 8) ^ ((xxh3_word(40) ^ xxh3_word(48)) - seed)
+        return xxh3_avalanche(len + low.swap_bytes() + high + std.hash.wymix(low, high))
+    }
+    if len > 3 {
+        let changed: u64 = seed ^ ((seed & 0xffffffff).to_u32().swap_bytes().to_u64() << 32)
+        let combined: u64 = fx_word(input, len - 4, 4) + (fx_word(input, 0, 4) << 32)
+        let x: u64 = combined ^ ((xxh3_word(8) ^ xxh3_word(16)) - changed)
+        x = (x ^ x.rotate_left(49) ^ x.rotate_left(24)) * 0x9fb21c651e98df25
+        x = (x ^ ((x >> 35) + len)) * 0x9fb21c651e98df25
+        return x ^ (x >> 28)
+    }
+    if len == 0 { return xxh64_avalanche(seed ^ xxh3_word(56) ^ xxh3_word(64)) }
+    let combined: u32 = input[len - 1].to_u32() | (len.to_u32() << 8) | (input[0].to_u32() << 16) | (input[len / 2].to_u32() << 24)
+    xxh64_avalanche(combined.to_u64() ^ ((fx_word(XXH3_SECRET, 0, 4) ^ fx_word(XXH3_SECRET, 4, 4)) + seed))
 }
