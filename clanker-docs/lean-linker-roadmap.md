@@ -215,6 +215,9 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints are done | Now |
+| [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Now |
+| [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Now |
+| [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3702,7 +3705,7 @@ the first of a link: it needs no other stage.
 3. `defined_symbols` in `bald-macho-symbol-plan` chooses the first strong definition of a name, else the first weak one, and `common_symbols` the largest tentative one. That and aliases give `Selected.Fits.names`.
 
 **The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). They meet in the records of [MachoLinkBald](../verification/MachoLinkBald.lean): `Selected` for
-what is read and chosen, `Assigned` for addresses. D and H are streams 151 and 150. B, C, E, F and G are not started.
+what is read and chosen, `Assigned` for addresses. D to H are streams 150 to 154. B and C are not started.
 
 | Stream | Stage | Takes as given | Size |
 | --- | --- | --- | --- |
@@ -3710,9 +3713,9 @@ what is read and chosen, `Assigned` for addresses. D and H are streams 151 and 1
 | B. Liveness | `Keeps` | `Selected.Fits` | Medium |
 | C. Addresses | `Laid`, `Places` | `Selected.Fits`, the kept pieces. It gives `Assigned.Fits` | Large |
 | D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes` | `Selected.Fits`, `Assigned.Fits`, `Assigned.Written` | Large |
-| E. Pointers and startup | `Pointers`, `Exports`, `Starting` | `Selected.Fits`, `Assigned.Fits`. It gives the cells of `Assigned.Written` | Medium |
-| F. Unwinding | `Unwinding` | `Selected.Fits`, `Assigned.Fits`, and the cells of personality functions | Medium |
-| G. Header and libraries | `Asked`, `Libraries`, `Readable` | `Selected.Fits`, the addresses of sections. It gives the libraries of `Assigned.Written` | Medium |
+| E. [Pointers and startup](#stream-152-mach-o-pointers-exports-and-startup) | `Pointers`, `Exports`, `Starting` | `Selected.Fits`, `Assigned.Fits`. It gives the cells of `Assigned.Written` | Medium |
+| F. [Unwinding](#stream-153-mach-o-unwinding) | `Unwinding` | `Selected.Fits`, `Assigned.Fits`, and the cells of personality functions | Medium |
+| G. [Header and libraries](#stream-154-mach-o-header-and-libraries) | `Asked`, `Libraries`, `Readable` | `Selected.Fits`, the addresses of sections. It gives the libraries of `Assigned.Written` | Medium |
 | H. [Reading](#stream-150-reading-mach-o-links) | Arguments, archives, objects and stubs | Nothing. It gives `Selected.Fits.rows` | Large, independent of the others |
 
 First steps of B, liveness (`bald-macho-live`):
@@ -3726,24 +3729,6 @@ First steps of C, addresses:
 1. `place_within` and `store` in `bald-macho-section-merge` give each atom an aligned offset after the one before. That is `Laid` within a section. A folded atom gets the place of its representative.
 2. `output_section` puts each atom in a section that `names` and `kindOf` allow.
 3. `layout` in `bald-macho-layout` places sections one after another, aligned and apart. Then `Assigned.Fits` follows from both.
-
-First steps of E, pointers, exports and startup:
-
-1. The rows that `plan` in `bald-macho-finish-dyld` collects are `Link.asks` for each cell and pointer, and no others. Both encodings of the rows are proved.
-2. `collect_exports` and `filter_exports` in `bald-macho-exports` give the names of `Link.Exports`. The trie of these rows is proved. Rust's mangled names stay out of programs, so begin with whether the claim allows that for each command.
-3. `convert` in `bald-macho-init-offsets` keeps every initializer once and in order (`Starting`).
-
-First steps of F, unwinding (`bald-macho-unwind-write`):
-
-1. `complete_entries` sorts the entries, keeps one for each address, and fills the ends of functions. `merge_prefix`, `keep` and `entry_key` are proved. So a lookup in the result finds each function's own entry.
-2. `encode_compressed` and `encode` in `bald-macho-unwind-table` are read back as these entries. Their pages are proved.
-3. `object_entries` makes the entry that `Unwinds` asks for from each compact record, or one that leads to the record in `__eh_frame`.
-
-First steps of G, header and libraries:
-
-1. `strip`, `weaken_optional` and `plan` in `bald-macho-dylib-plan` give the list that `Libraries` asks for. `drops`, `keep` and `renumber` are proved. This gives `Assigned.library`.
-2. `write_dependencies` and `write_dynamic_executable_commands` in `bald-macho-commands` write that list, run paths and the entry point (`Asked`). Segment commands and run paths are proved.
-3. `Readable` last, since it is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
 
 **Done when** the claim and its stages are tested and the first stage is proved about Bald. Both hold, and A is left.
 
@@ -3904,6 +3889,42 @@ puts code sections apart.
 3. Each stub, thunk and cell leads to its symbol.
 
 **Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
+
+## Stream 152: Mach-O pointers, exports and startup
+
+Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given.
+
+**Next:**
+
+1. The rows that `plan` in `bald-macho-finish-dyld` collects are `Link.asks` for each cell and pointer, and no others. Both encodings of the rows are proved.
+2. `collect_exports` and `filter_exports` in `bald-macho-exports` give the names of `Link.Exports`. The trie of these rows is proved. Rust's mangled names stay out of programs, so begin with whether the claim allows that for each command.
+3. `convert` in `bald-macho-init-offsets` keeps every initializer once and in order (`Starting`).
+
+**Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.
+
+## Stream 153: Mach-O unwinding
+
+Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given. The crates are `bald-macho-unwind-write` and `bald-macho-unwind-table`.
+
+**Next:**
+
+1. `complete_entries` sorts the entries, keeps one for each address, and fills the ends of functions. `merge_prefix`, `keep` and `entry_key` are proved. So a lookup in the result finds each function's own entry.
+2. `encode_compressed` and `encode` in `bald-macho-unwind-table` are read back as these entries. Their pages are proved.
+3. `object_entries` makes the entry that `Unwinds` asks for from each compact record, or one that leads to the record in `__eh_frame`.
+
+**Done when** the stage is proved about Bald, given what the table lists.
+
+## Stream 154: Mach-O header and libraries
+
+Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given.
+
+**Next:**
+
+1. `strip`, `weaken_optional` and `plan` in `bald-macho-dylib-plan` give the list that `Libraries` asks for. `drops`, `keep` and `renumber` are proved. This gives `Assigned.library`.
+2. `write_dependencies` and `write_dynamic_executable_commands` in `bald-macho-commands` write that list, run paths and the entry point (`Asked`). Segment commands and run paths are proved.
+3. `Readable` last, since it is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
+
+**Done when** the three stages and the libraries of `Assigned.Written` are proved about Bald, given what the table lists.
 
 ## Not planned
 
