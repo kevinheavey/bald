@@ -94,7 +94,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.tr.adt_is(self.et(e), "Option")
             && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
             && (self.is_split_off(e)
-                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut")))
+                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "HashMap::get_mut")))
     }
 
     /// The condition under which a lookup finds something, and its place.
@@ -107,6 +107,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.split_off(e, span).map(Some);
         }
         let (name, args) = self.lookup_call(e).unwrap();
+        if name == "HashMap::get_mut" {
+            return self.map_value(&args, span).map(Some);
+        }
         let base = self.mut_place(args[0])?;
         let base = self.settled_place(&base)?;
         Ok(Some(match name.as_str() {
@@ -2553,6 +2556,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return no(span, format!("`{name}` of values that are not `Copy`"));
                 }
                 return unit(self, format!("rs.copy_from(mut {}, {})", a[0], a[1]));
+            }
+            "slice::copy_within" => {
+                let to = self.mut_place(args[0])?;
+                let (low, high) = self.bounds(args[1], span)?;
+                let low = if low.is_empty() { "0".into() } else { self.temp("low", "u64", &low) };
+                let high = if high.is_empty() { format!("{to}.len()") } else { high };
+                let high = self.temp("high", "u64", &high);
+                let at = self.val(args[2])?;
+                return unit(self, format!("rs.copy_within(mut {to}, {low}, {high}, {})", unsuffixed(&at)));
             }
             "slice::contains" => {
                 let a = texts!();

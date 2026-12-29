@@ -87,3 +87,34 @@ fn found_by_text() {
     assert!(names.remove(&Name::new("text")) && !names.remove(&Name::new("text")));
     assert!(!names.contains("text") && !names.is_empty());
 }
+
+type Names = hashbrown::HashMap<Box<[u8]>, u32, rustc_hash::FxBuildHasher>;
+
+fn bound_or(names: &mut Names, name: &[u8], added: u32) -> u32 {
+    *names.entry_ref(name).or_insert(added)
+}
+
+/// `and_modify` changes the entry on the way.
+fn changed_and_added(names: &mut Names, name: &[u8]) {
+    names.entry_ref(name).and_modify(|n| *n += 1).or_insert(0);
+}
+
+#[test]
+fn an_entry_by_reference() {
+    let mut names = Names::default();
+    let key = b"text".to_vec();
+    assert_eq!((bound_or(&mut names, &key, 1), bound_or(&mut names, &key, 2)), (1, 1));
+    assert_eq!((bound_or(&mut names, b"", 3), names.len()), (3, 2));
+    *names.entry_ref(&key[1..]).or_insert_with(|| 5) += 1;
+    *names.entry_ref(&key[1..]).or_insert_with(|| 7) += 1;
+    *names.get_mut(&key[..]).unwrap() = 9;
+    assert_eq!((names[&b"ext"[..]], names[&b"text"[..]], names.get(&b"none"[..])), (7, 9, None));
+}
+
+#[test]
+fn an_entry_changed_on_the_way() {
+    let mut names = Names::default();
+    changed_and_added(&mut names, b"a");
+    changed_and_added(&mut names, b"a");
+    assert_eq!(names[&b"a"[..]], 1);
+}

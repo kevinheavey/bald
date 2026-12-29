@@ -17,7 +17,7 @@ from mutants import verdicts
 OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed derived derived_list derived_unwrapped lent_tree owned_tree".split()
 # Each could show the order of a hash table or heap.
 ORDER = "takes takes_deep ties loose unsorted early found looped pushes counts cells deep_cells prints numbered some read_first sometimes lent picky turns last_wins heap_list heap_first given chained".split()
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last"], "collections": [], "looked_up": [], "order": ORDER, "hashes": ["hash", "borrow", "found_by_text_only"]}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "hashes": ["hash", "borrow", "found_by_text_only", "changed_and_added"]}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -50,13 +50,11 @@ def main():
             if name in ("errors", "asked"):
                 anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
                 more = [["--extern", anyhow]] * 2
-            if name == "hashes":
-                given = rust_binaries(["bald-codeview-types"])[1]["bald-codeview-types"]
-                more = [["--extern", next(a for a in given if a.startswith("rustc_hash="))]] * 2
-            if name == "processes":
-                given = rust_binaries(["bald-file-ranges"])[1]["bald-file-ranges"]
-                wanted = [a for a in given if a.startswith(("tempfile=", "dependency="))]
-                more = [[x for a in wanted for x in ("--extern" if a.startswith("tempfile") else "-L", a)]] * 2
+            externs = {"hashes": ("bald-layout-script-types", "rustc_hash=", "hashbrown="), "processes": ("bald-file-ranges", "tempfile=")}
+            if name in externs:
+                crate, *names = externs[name]
+                wanted = [a for a in rust_binaries([crate])[1][crate] if a.startswith((*names, "dependency="))]
+                more = [[x for a in wanted for x in ("-L" if a.startswith("dependency=") else "--extern", a)]] * 2
             verdict, why = verdicts(root, (1,) if name in ("owners", "gaps", "order", "hashes") else (4,) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"

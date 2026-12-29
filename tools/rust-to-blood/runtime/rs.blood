@@ -1584,6 +1584,12 @@ pub fn copy_from<T: std.Copy>(mut to: [T], from: [T]) {
     let _ = std.slice.copy_from(mut to, from)
 }
 
+pub fn copy_within<T: std.Copy>(mut xs: [T], low: u64, high: u64, to: u64) {
+    check_range(low, high, xs.len())
+    if to > xs.len() - (high - low) { panic<()>("dest is out of bounds") }
+    std.slice.copy_within(mut xs, to, low, high - low)
+}
+
 pub fn resize<T: std.Copy>(mut v: Vec<T>, len: u64, x: T) {
     if len <= v.len() {
         v.truncate(len)
