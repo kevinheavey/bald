@@ -4,6 +4,30 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## A second string hash beside a small archive (2026-12-29)
+
+[Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+widens its compact link events when their IDs require it. Our
+earlier density estimate decides when it pays to fill a second
+hash field during a merge scan. A single prepared archive member
+could keep that estimate from running for all the loose objects.
+
+Sample the loose strings even on the pipelined path. If the
+estimate calls for a second hash, cap the bytes we might have
+to rescan at 1/32 of the total. Count every extracted section
+against that budget. Require exact decoded sizes and an uncached
+link for this extra work. Existing decisions to collect a second
+hash stand, and prepared scans that have it can still be reused.
+
+Across five GCC builds of Ninja on Linux x86-64, GNU link time
+fell by 2.5–3.6% and LLD link time by 2.7–5.1%. These include
+static, static PIE and static libstdc++ links. A Clang build of
+Ninja, static Git and static SQLite changed by less than 0.5%
+in each mode. Measurements are geometric means of paired elapsed
+time ratios over 200 pairs per case on CPUs 0–5, including the
+compiler driver on prebuilt inputs with fresh outputs, empty
+caches and ten copies of each release build.
+
 ## Map references directly when large libraries supply export names
 
 When a link uses a large library with contiguous definition keys,
