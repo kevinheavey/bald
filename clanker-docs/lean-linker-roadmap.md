@@ -3881,7 +3881,8 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
    row stays with its function. The stage follows from them for x64 and ARM64.
 2. `Threaded` for thread-local sections, and `Registered` for the handlers of i386. [Their directories](pe-link-claim.md#tables-of-the-c-runtime) follow from Bald's records.
 3. `Link.Follows` for lists of functions, given the order from D.
-4. `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs) merges the resource trees of the inputs. [The reader and the writer are proved](pe-link-claim.md#resources), so the merge is left.
+4. The rest of `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs). [The reader, the merge and the writer of the trees are proved](pe-link-claim.md#resources). Left are the data that
+   relocations lead to, the code that joins the three, and the object around the tree.
 
 **Done when** the three stages are proved about Bald, given the places and contents.
 

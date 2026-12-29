@@ -392,7 +392,13 @@ When a program has several resource inputs, Bald merges them into one tree and w
 read the tree of an object, they find the same resources in the same order, with the same size and code page. It assumes that relocations change nothing in the tree but the
 words that lead to data (`Apart`), which holds for objects by windres and by cvtres.
 
-Not proved: that the merge keeps the resources of the inputs, and that Bald takes their data from where the relocations lead. A single resource object is linked as it is, which is about contents.
+[`merge::merge`](../crates/bald-pe-resource-values/src/merge.rs) is between them. It sorts the resources by type, name and language, takes the first of each key, and makes the tree for `write`.
+`merge_reads` in [ResourceMerge](../verification/aeneas/ResourceMerge.lean): **if nothing clashes, Windows finds in the finished tree what the claim asks for** (`Link.Stocks`). Each resource of the
+inputs is there with its data, and nothing else. It covers the default manifests that others replace, and blocks of strings that are joined under the name `ld` (`merge_joins`).
+It assumes that the image has the tree (`Placed`) and that numbers have 16 bits (`Small`). A clash is an error of the link, unless `/force:multipleres` is given.
+
+Not proved: that Bald takes the data of a resource from where its relocation leads, that `coff::object` hands over all rows and reports each clash, and that the merged object is linked as it is.
+A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions
 
@@ -409,7 +415,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Imports | `bald_pe_import::plan` and `write`, `bald_pe_delay_import::plan_for` and `write` | [The tables from the needed imports](../verification/aeneas/ImportGranted.lean), and [what this means for the stage](../verification/PeLinkImported.lean). For [delayed DLLs](../verification/aeneas/DelayTables.lean) only the tables from their rows. None for which imports are needed |
 | Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
 | Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean), and [which entries there are](../verification/aeneas/ChosenExports.lean). Not yet `--export-all-symbols`, `--kill-at`, and how targets are spelled |
-| Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs), `tree::write` | [Reading the trees and writing the merged one](#resources), not yet the merge |
+| Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs), `tree::write` | [Reading the trees, merging them and writing the result](#resources). Not yet the code between |
 | Headers | [`write_headers`](../crates/bald-pe-write-headers/src/lib.rs) | [The stage](../verification/aeneas/PeHeaderStage.lean) |
 
 Tried with the Aeneas pin 92fc2af12b on 2026-12-29, with the types of other crates (`--include`):
