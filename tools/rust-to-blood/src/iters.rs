@@ -1782,6 +1782,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         name
                     });
                 }
+                if self.tr.has_boxed_once(of.peel_refs()) && self.is_path(&whole_base) {
+                    // Blood passes such an item to a function only by its place.
+                    let i = self.fresh("i");
+                    lines!(format!("for {i} in 0..{whole_base}.len()"), |_cx| format!("{whole_base}[{i}]"));
+                }
                 if let Some((list, start, end)) = split_slice(&whole_base).filter(|(list, ..)| self.is_path(list))
                     && of.is_ref()
                     && of.peel_refs().is_str()
@@ -1797,11 +1802,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         cx.push(format!("let {name}: view str = {list}[{i}]"));
                         name
                     });
-                }
-                if self.tr.boxed_once(of.peel_refs()).is_some() && self.is_path(&whole_base) {
-                    // Blood passes such an item to a function only by its place.
-                    let i = self.fresh("i");
-                    lines!(format!("for {i} in 0..{whole_base}.len()"), |_cx| format!("{whole_base}[{i}]"));
                 }
                 self.items.insert(name.clone());
                 let refs = format!("let {whole_base}: [view ");

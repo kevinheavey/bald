@@ -252,6 +252,15 @@ impl Place<'_> {
     }
 }
 
+pub fn replaced<'a>(first: &'a [Pair], second: &'a [Pair]) -> u32 {
+    let mut place = Place { list: first, at: 0, pair: (0, 0) };
+    if let Pair { a: 1, b } = &place.list[0] {
+        place.list = second;
+        return *b * 10 + place.list[0].b;
+    }
+    0
+}
+
 pub fn digits(link: &Link) -> u32 {
     let mut at = link;
     let mut out = 0;
@@ -311,6 +320,7 @@ mod tests {
         let list = [Pair { a: 1, b: 2 }, Pair { a: 3, b: 4 }];
         let mut place = Place { list: &list, at: 0, pair: (1, 5) };
         assert_eq!((place.by_index(), place.at, list[1].a), (2, 1, 3));
+        assert_eq!(replaced(&list, &list[1..]), 24);
         assert_eq!((place.whole(), place.pair), (5, (1, 9)));
         place.pair.1 = 7;
         assert_eq!((place.parts(), place.pair), (7, (1, 9)));
