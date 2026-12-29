@@ -162,6 +162,8 @@ pub struct Cx<'a, 'tcx> {
     pub iterators: HashMap<String, Pipe<'tcx>>,
     /// The function in the `Option<&dyn Fn>` that a pattern is for.
     pub asked: String,
+    /// The ends of locks that have moved, which their old places don't need.
+    pub scope: Option<crate::scopes::Scope<'tcx>>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -223,7 +225,9 @@ fn bare_literals(line: &mut String) {
 pub fn function<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId, args: GenericArgsRef<'tcx>, name: &str) -> R<FnOut> {
     let (thir, body) = thir_of(tr, def)?;
     let mut cx = Cx::new(tr, thir, args);
+    let before = cx.tr.writing.replace((def.to_def_id(), name.to_owned()));
     let made = written(&mut cx, def, args, name, body);
+    cx.tr.writing = before;
     // A refusal without a place of its own is in the last expression seen.
     made.map_err(|(span, message)| if span.is_dummy() { (cx.at, message) } else { (span, message) })
 }
@@ -516,6 +520,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             functions: HashMap::new(),
             iterators: HashMap::new(),
             asked: String::new(),
+            scope: None,
         }
     }
 
@@ -676,6 +681,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             functions: self.functions.clone(),
             iterators: self.iterators.clone(),
             asked: self.asked.clone(),
+            scope: self.scope.clone(),
         })
     }
 
@@ -816,6 +822,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn discard(&mut self, e: ExprId) -> R<()> {
+        if self.loose_thread(e)? {
+            return Ok(());
+        }
         if self.begins_exit(e) {
             return self.in_exit(e, |cx| cx.discard(e));
         }
@@ -1165,15 +1174,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (open, held) = (self.refills.len(), self.held.len());
         let never = std::mem::replace(&mut self.never, "()".into());
         let mut loans = Vec::new();
+        let mut section = None;
         for (i, stmt) in block.stmts.iter().enumerate() {
             if i + 1 == block.stmts.len() && block.expr.is_none() {
                 self.never = never.clone();
+            }
+            if let Some(value) = self.locked(*stmt, &block.stmts[i + 1..], block.expr)? {
+                self.never = never;
+                return self.close(open, held, value.zip(block.expr));
             }
             match &thir[*stmt].kind {
                 thir::StmtKind::Expr { expr, .. } => {
                     let (open, held) = (self.refills.len(), self.held.len());
                     self.discard(*expr)?;
                     self.close(open, held, None)?;
+                }
+                thir::StmtKind::Let { initializer, .. } if self.opens_section(*initializer)? => {
+                    let outer = std::mem::take(&mut self.calls);
+                    section.get_or_insert_with(BTreeSet::new).extend(outer);
                 }
                 thir::StmtKind::Let { pattern, initializer, else_block, .. } => {
                     let (open, held) = (self.refills.len(), self.held.len());
@@ -1197,11 +1215,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             Some(e) => Some((self.val(e)?, e)),
         };
+        if let Some(outer) = section {
+            self.end_section(outer, block.span);
+        }
         self.close(open, held, value)
     }
 
     /// Put back what `lend` took out since there were `open` refills.
-    fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
+    pub fn close(&mut self, open: usize, held: usize, value: Option<(String, ExprId)>) -> R<Option<String>> {
         self.held.truncate(held);
         let last = self.out.last().and_then(|l| l.lines().last()).unwrap_or("").to_owned();
         let left = ["return", "break", "continue"].iter().any(|k| last.starts_with(k));
@@ -1300,6 +1321,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         if let Some(other) = other {
             return self.let_else(pat, init, other);
+        }
+        if self.let_thread(pat, init)? {
+            return Ok(());
         }
         self.bind_expr(pat, init)?;
         self.note_lent(pat, init);
@@ -1742,7 +1766,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if is_literal(index) || !indexes {
                 out.push_str(index);
             } else {
-                let parts: Vec<_> = index.split("..").map(str::to_owned).collect();
+                let parts =
+                    split_slice(&format!("x[{index}]")).map_or_else(|| vec![index.to_owned()], |p| vec![p.1, p.2]);
                 let parts: Vec<_> = parts
                     .into_iter()
                     .map(|p| {
@@ -3070,6 +3095,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let vector = self.is_view(&place) && self.tr.adt_is(t, "Vec");
                     return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
+                if self.tr.adt_is(t, "MutexGuard") {
+                    return self.place(args[0]).map(Some);
+                }
                 if self.tr.is_anyhow(t) {
                     return Ok(Some(format!("{}.links[..]", atom(&self.place(args[0])?))));
                 }
@@ -3868,8 +3896,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
         let made = self.tr.carries(sig.output());
-        let bound =
-            bound || self.tr.runs_thread(def, sig.inputs()) || self.tr.stores_given(&sig) && !self.tr.recurs(def);
+        let bound = bound
+            || self.tr.runs_thread(def, sig.inputs())
+            || self.tr.lends_locked(def, generic)
+            || self.tr.stores_given(&sig) && !self.tr.recurs(def);
         let bound = bound || self.wants_expansion(def, &sig);
         let bound = bound || !self.tr.recurs(def) && self.seems_lent(def, &sig, args, span);
         if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {

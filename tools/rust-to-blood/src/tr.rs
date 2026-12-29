@@ -135,6 +135,8 @@ pub struct Tr<'tcx> {
     pub moved: HashMap<DefId, bool>,
     /// See `lends_once`.
     pub once_lent: HashMap<DefId, bool>,
+    /// Whether a function shares out work.
+    pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
     instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
@@ -154,6 +156,12 @@ pub struct Tr<'tcx> {
     pub fns: Vec<FnOut>,
     /// Calls inside a `catch_unwind`, and where that is.
     pub trapped: Vec<(Span, BTreeSet<String>)>,
+    /// The function that is being written, and its Blood name.
+    pub writing: Option<(DefId, String)>,
+    /// Blocking sections: where, in which function, and what is called there.
+    pub blocked: Vec<(Span, String, BTreeSet<String>)>,
+    /// The functions that threads of a scope run.
+    pub quiet: Vec<(Span, String)>,
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -191,6 +199,10 @@ impl<'tcx> Tr<'tcx> {
             hashed: HashSet::new(),
             fns: Vec::new(),
             trapped: Vec::new(),
+            sharing: Default::default(),
+            writing: None,
+            blocked: Vec::new(),
+            quiet: Vec::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
             if tcx.def_kind(id) == DefKind::Fn {
@@ -628,6 +640,7 @@ impl<'tcx> Tr<'tcx> {
         let t = if let ty::Ref(_, inner, ty::Mutability::Mut) = t.kind() { *inner } else { t };
         match t.kind() {
             ty::Dynamic(..) => self.dyn_item(t).is_some(),
+            ty::Adt(def, _) if self.is_rayon(def.did().krate) => self.is_parallel(t),
             ty::Adt(def, _) if !def.did().is_local() => {
                 let path = self.path(def.did());
                 let known = path.contains("::iter::")
@@ -765,6 +778,8 @@ impl<'tcx> Tr<'tcx> {
             "std::char::DecodeUtf16Error" => "rs.DecodeUtf16Error".into(),
             "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
             "std::cell::RefCell" => one(self)?,
+            // Only a list that is iterated over gives one, and that has joined them all.
+            "std::thread::ScopedJoinHandle" => self.ty(args.types().next().unwrap(), span)?,
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_str() => "str".into(),
             // Shared items never change, so a copy means the same.
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
@@ -786,6 +801,7 @@ impl<'tcx> Tr<'tcx> {
             "std::convert::Infallible" => "rs.Infallible".into(),
             "std::cmp::Reverse" => format!("std.Reverse<{}>", one(self)?),
             _ if let Some(shown) = self.collection_type(t, span)? => shown,
+            _ if let Some(shown) = self.rayon_type(&path) => shown.into(),
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
@@ -1594,8 +1610,9 @@ impl<'tcx> Tr<'tcx> {
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
+        let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{child}{libc}{mode} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

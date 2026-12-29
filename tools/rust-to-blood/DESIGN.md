@@ -79,7 +79,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
 | An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
-| `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if the content must be closed or owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
+| `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
+| An `Arc<T>` or `Rc<T>` of what must be closed is a `T`, and a clone of one is refused | With one owner, it ends when its content does | B, P |
 | An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
 | `OnceCell` and `OnceLock` of a small `Copy` value are a `Cell` of an `Option`; of another value, a `Cell` with the number of a `std.hot` box | Blood's cells take only `Copy` values, and `Shared` must be released by hand | B, P |
 | The value of such a box is taken out where Rust borrows it and goes back after the last statement that can refer to it. A function that returns a reference into one is written out | Blood lends nothing from a box but to a callback. This makes no copy | B, P |
@@ -117,8 +118,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `check.py` builds with `--symbols` | Rust's test programs keep their symbols, and one test reads its own file | B, C |
 | `remove` on a hash map or set that holds references is refused, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
 | A function that takes a closure says with `from` which arguments its result refers to, by Rust's lifetimes | Else Blood ties the result to whatever the function may change | R, P |
-| A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list` | P |
-| A name from a slice pattern is a copy where its place can change later | Rust copies the value when it matches | R |
+| A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list`; with texts it is the other way around | P |
+| A name from a pattern in a condition is a copy or a view of its own where its place, or a variable or index on the way there, can change later | Rust finds the place once, when it matches | R |
 | A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | A constant list of structs with lists of references is refused | Blood keeps none after the function that stands for it | P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
@@ -131,6 +132,24 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A field `Vec<&mut [T]>` is a list of lists, and nothing may put a `&mut` in it or take one out | The list would own a copy, so changes would be lost | P |
 | `Wrapping<T>` is `T` | All the code wraps already | B, P |
 | The hashers of `twox_hash` keep what is written until the end | The result is the same as in parts | C |
+| A parallel iterator runs its closures with `std.tasks.par_map`, `run_workers`, `par_for`, `parallel_for` or `par_for_chunks_mut` and puts the results together in the order of the items | Rayon keeps that order too. If several items panic, Rayon raises the first in order, and Blood prints the first in time | B, R, P |
+| It is a loop where a closure changes or moves what it captures, gives back a view, leads back to the function it is in, or both changes a list and gives results; so are `any`, `all`, `find_first` and `position_first` | Blood lets no task do that, and its tasks don't stop at the first hit. Rayon may run every item on one thread, so it could have done the same | B, P |
+| `join` is `all` where both sides can be tasks. Other joins, and the tasks of a `scope`, run one after the other, each as soon as it is spawned | Nearly all of them change what they borrow | P |
+| `fold` and the `_init` forms make one state for each task, or one for all in a loop | Rayon makes one wherever it splits the items, so callers can't rely on their number | R |
+| Parallel sorts are Blood's sorts | Blood has none that is parallel. The stable ones give the same order | B, P |
+| A `ThreadPool` is a number that `install` gives to `Tasks.width()`; its other options are refused | Blood has one pool | B, P |
+| `find_any`, `current_thread_index`, a sum of floats, `spawn` without a scope, `broadcast` and `yield_now` are refused | They show the threads or how Rayon splits the items | R |
+| `in_blocking_section()` is `false`, and a section from which parallel work can be reached is refused | Rayon panics there. The calls are known, so nothing has to be counted when the program runs | R |
+| `Mutex` is Blood's `Mutex`. A guard that a `let` takes is the block of `with`, up to the end of the guard's block; the lock is used up at each exit of its own block | Blood's lock is linear and lends its value only to a block | B, P |
+| No lock is ever poisoned, so `lock()` and `into_inner()` are accepted only with an `unwrap`, `expect` or `unwrap_or_else(PoisonError::into_inner)` | Only a panic poisons one, and a trap ends the process | B, R |
+| A function that calls a given closure under a lock, such as `bald_par::Mutex::with`, is written out where it is called | Blood refuses to pass a closure parameter on into `with` | P |
+| A lock of something that refers to a value or must be dropped, one that moves on some paths only before more code, a `return` under a lock and a guard that moves are refused | Blood's lock holds only what may cross to another thread, must be used up on every path, and can't be left early | B, P |
+| A clone of an `Arc<Mutex<T>>` and a list of locks are refused | Blood's `Shared` and a list of locks must be used up by hand on every path. In Bald, closures that are stored or run in parallel share them | B, P, C |
+| The lock in `CoffObject::ahead`, a `Mutex<Option<Box<dyn Any + Send>>>`, is refused | It holds no panic, but facts that a later phase takes back by their type, so it can't be left out. As a `Mutex` it would make every object, and every list of them, linear, and `dyn Any` would need the set of types put into it | B, C, T |
+| `thread::scope` is Blood's `scope`, each thread a `fork` that calls a function with what the closure captures, and a `join` is `Task.join_ok`. The threads that nothing joins are joined at the end | Each `fork` gives a linear task. A panic in one ends the process, as it ends the test in Rust | B, P |
+| A list of threads is joined whole where the program starts to go over it | A thread does nothing else that shows, so the order of the joins doesn't either | P |
+| Threads may share something that changes only if one thread runs alone, or if all changes in reach are atomic operations of one kind whose results nobody uses; a thread may call no service, such as printing or files | Otherwise the result could depend on the order of the threads | P, T |
+| A thread that owns a value it captures, or whose failure is looked at, and `thread::spawn` without a `join` are refused | A `fork` only borrows, a trap ends the process, and the thread could outlive its function | B, P |
 
 ## Rejected alternatives
 

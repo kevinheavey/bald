@@ -165,6 +165,122 @@ pub fn tool(i: usize) -> usize {
     TOOLS[i].name.len() + TOOLS[i].flags.len()
 }
 
+pub struct Named {
+    name: String,
+    data: Vec<u8>,
+    n: u32,
+    subs: Vec<Named>,
+}
+
+pub fn large_names(list: &[Named]) -> Vec<&str> {
+    let mut out = Vec::new();
+    for x in list {
+        if x.n > 1 {
+            out.push(x.name.as_str());
+        }
+    }
+    out
+}
+
+pub fn whole_names(list: &[Named]) -> Vec<&str> {
+    let mut out = Vec::new();
+    for x in list {
+        out.push(&x.name[..]);
+    }
+    out
+}
+
+pub fn all_data(list: &[Named]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    for x in list {
+        out.push(x.data.as_slice());
+    }
+    out
+}
+
+pub fn all_names<'a>(list: &'a [Named], out: &mut Vec<&'a str>) {
+    for x in list {
+        out.push(&x.name);
+        all_names(&x.subs, out);
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Pair {
+    a: u32,
+    b: u32,
+}
+
+pub struct Link<'a> {
+    v: u32,
+    next: Option<&'a Link<'a>>,
+}
+
+/// What a pattern names stays when the place that it was found by changes.
+pub struct Place<'a> {
+    list: &'a [Pair],
+    at: usize,
+    pair: (u32, u32),
+}
+
+impl Place<'_> {
+    pub fn by_index(&mut self) -> u32 {
+        if let Pair { a: 1, b } = &self.list[self.at] {
+            self.at += 1;
+            *b
+        } else {
+            0
+        }
+    }
+
+    pub fn whole(&mut self) -> u32 {
+        if let (1, b) = self.pair {
+            self.pair.1 = 9;
+            b
+        } else {
+            0
+        }
+    }
+
+    pub fn parts(&mut self) -> u32 {
+        if let (1, b) = (self.pair.0, self.pair.1) {
+            self.pair.1 = 9;
+            b
+        } else {
+            0
+        }
+    }
+}
+
+pub fn replaced<'a>(first: &'a [Pair], second: &'a [Pair]) -> u32 {
+    let mut place = Place { list: first, at: 0, pair: (0, 0) };
+    if let Pair { a: 1, b } = &place.list[0] {
+        place.list = second;
+        return *b * 10 + place.list[0].b;
+    }
+    0
+}
+
+pub fn digits(link: &Link) -> u32 {
+    let mut at = link;
+    let mut out = 0;
+    while let Link { v, next: Some(next) } = at {
+        at = next;
+        out = out * 10 + v;
+    }
+    out * 10 + at.v
+}
+
+pub fn ends(list: &[u8]) -> Vec<u8> {
+    let mut list = list;
+    let mut out = vec![];
+    while let [first, middle @ .., end] = list {
+        list = middle;
+        out.push(first ^ end);
+    }
+    out
+}
+
 pub fn room(size: usize) -> bool {
     let list: Vec<u16> = Vec::with_capacity(size - 1);
     let text = String::with_capacity(size);
@@ -197,6 +313,33 @@ mod tests {
         reader.at = 0;
         assert_eq!(reader.header(), Some((7, 513)));
         assert_eq!((reader.at, reader.header()), (3, None));
+    }
+
+    #[test]
+    fn places() {
+        let list = [Pair { a: 1, b: 2 }, Pair { a: 3, b: 4 }];
+        let mut place = Place { list: &list, at: 0, pair: (1, 5) };
+        assert_eq!((place.by_index(), place.at, list[1].a), (2, 1, 3));
+        assert_eq!(replaced(&list, &list[1..]), 24);
+        assert_eq!((place.whole(), place.pair), (5, (1, 9)));
+        place.pair.1 = 7;
+        assert_eq!((place.parts(), place.pair), (7, (1, 9)));
+        let last = Link { v: 3, next: None };
+        let middle = Link { v: 2, next: Some(&last) };
+        assert_eq!(digits(&Link { v: 1, next: Some(&middle) }), 123);
+        assert_eq!(ends(&[1, 2, 3, 4, 5]), [4, 6]);
+    }
+
+    #[test]
+    fn names() {
+        let named = |name: &str, n: u32| Named { name: name.into(), data: vec![7], n, subs: vec![] };
+        let mut list = vec![named("a", 1), named("bc", 2)];
+        list[0].subs.push(named("in", 3));
+        assert_eq!((large_names(&list), whole_names(&list)), (vec!["bc"], vec!["a", "bc"]));
+        assert_eq!(all_data(&list), [[7], [7]]);
+        let mut out = vec![];
+        all_names(&list, &mut out);
+        assert_eq!(out, ["a", "in", "bc"]);
     }
 
     #[test]

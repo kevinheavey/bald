@@ -4077,3 +4077,27 @@ pub fn xxh3_64(seed: u64, input: [u8]) -> u64 {
     let combined: u32 = input[len - 1].to_u32() | (len.to_u32() << 8) | (input[0].to_u32() << 16) | (input[len / 2].to_u32() << 24)
     xxh64_avalanche(combined.to_u64() ^ ((fx_word(XXH3_SECRET, 0, 4) ^ fx_word(XXH3_SECRET, 4, 4)) + seed))
 }
+
+// Rayon: a pool only says how many threads there are
+
+@derive(Copy)
+pub struct ThreadPool {
+    threads: u64
+}
+
+pub struct ThreadPoolBuildError {}
+
+/// No number means as many as there are outside.
+pub fn ThreadPool.new(threads: u64) -> ThreadPool needs { std.tasks.Tasks } {
+    ThreadPool { threads: if threads == 0 { std.tasks.Tasks.width() } else { threads } }
+}
+
+pub layer Threads(threads: u64): std.tasks.Tasks needs { std.tasks.Tasks } {
+    fn width() -> u64 { threads }
+    ..
+}
+
+/// How many items of a list a task changes, so that each thread gets several of those.
+pub fn run_length(count: u64) -> u64 needs { std.tasks.Tasks } {
+    max_u64(chunk_count(count, std.tasks.Tasks.width() * 4), 1)
+}

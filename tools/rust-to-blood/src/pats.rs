@@ -272,6 +272,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Bind the whole value and test it in the guard.
     fn guarded(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<String> {
         let name = self.fresh(if matches!(t.kind(), ty::Slice(_) | ty::Array(..)) { "items" } else { "n" });
+        self.fixed.insert(name.clone());
         let before = out.binds.len();
         self.known_by(&name);
         let conds = self.probe(pat, &name, t, out)?;
@@ -297,7 +298,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if is_mut_ref(ty) || mode.1.is_mut() || (!self.tr.is_copy(ty) && !ty.is_ref()) {
                     return no(span, "this binding inside a slice pattern");
                 }
-                let copied = self.tr.is_copy(ty) && self.can_change(text, mode.0 == ByRef::No && ty.is_ref());
+                let by_ref = mode.0 != ByRef::No;
+                let copied = (by_ref || self.tr.is_copy(ty)) && self.can_change(text, ty, by_ref);
                 out.binds.push((var.0, text.to_owned(), ty, copied));
                 if let Some(sub) = subpattern {
                     conds.extend(self.probe(sub, text, t, out)?);
@@ -923,10 +925,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
     }
 
-    /// Whether a place that a slice pattern names can get another value while the name is used. What a
-    /// reference is to can't, but the index that the place is found by can. So can a variable that is
-    /// itself a reference: a name for a part of what it refers to stays when it goes on.
-    fn can_change(&self, place: &str, lent: bool) -> bool {
+    /// Whether a place that a pattern names can get another value while the name is used. What a reference
+    /// is to can't, but the variable or index that the place is found by can.
+    fn can_change(&self, place: &str, ty: Ty<'tcx>, by_ref: bool) -> bool {
         let root = |text: &str| {
             text.trim_start_matches('(').split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap().to_owned()
         };
@@ -934,11 +935,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let name = root(text);
             !name.is_empty() && !is_literal(&name) && !self.fixed.contains(&name) && !self.items.contains(&name)
         };
-        if !place.contains('[') || place.starts_with('[') {
+        if place.starts_with(['[', '"']) || is_literal(place) || is_mut_ref(ty) {
             return false;
         }
         let bounds = place.split('[').skip(1).flat_map(|part| part.split(']').next().unwrap().split(".."));
-        !lent && varies(place) || bounds.into_iter().any(varies)
+        // A place in what a variable owns stays, but one behind a reference is lost with that.
+        let name = root(place);
+        let owned = by_ref
+            && self.thir.exprs.iter().any(|e| {
+                matches!(&e.kind, ExprKind::VarRef { id } if !self.tr.refers(e.ty) && matches!(self.vars.get(&id.0), Some(Var::Text(text)) if *text == name))
+            });
+        !owned && varies(place) || bounds.into_iter().any(varies)
     }
 
     /// Copies of the bindings that Rust declares `mut`, and of those whose place can change.
@@ -950,7 +957,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let base =
                     if crate::exprs::is_name(name) { name.clone() } else { self.tr.tcx.hir_name(*var).to_string() };
                 let local = self.fresh(&base);
-                lines.push(format!("let {local}: {shown} = {}", self.passed(name, *t)));
+                let lent = t.is_ref() && shown.starts_with(['[', 'v']) && self.is_path(name) && !t.peel_refs().is_str();
+                let value = if lent { name.clone() } else { self.passed(name, *t) };
+                lines.push(format!("let {local}: {shown} = {value}"));
                 self.same_places(name, &local);
                 self.vars.insert(*var, Var::Text(local));
             }
