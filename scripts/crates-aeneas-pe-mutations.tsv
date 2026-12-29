@@ -242,6 +242,8 @@ MergeClash	pe-resource-values	src/merge.rs	if !repeat(&mut kept[last], pieces, r
 MergeLanguage	pe-resource-values	src/merge.rs	numbers(a.language as usize, b.language as usize)	numbers(a.language as usize, a.language as usize)	some (2, 0)	some (1, 1)	ResourceKeys	by_key_says
 MergeManifest	pe-resource-values	src/merge.rs	(rules.gnu || rules.mingw) && piece.language == 0 && manifest(piece)	(rules.gnu || rules.mingw) && manifest(piece)	some (1, 1)	some (1, 0)	ResourceKept	repeat_ok
 MergeString	pe-resource-values	src/strings.rs	first != second	first.len() != second.len()	some (1, 1)	some (1, 0)	ResourceStrings	merge_joins
+ObjectType	pe-resource-values	src/object.rs	0x14c => 7,	0x14c => 3,	some [1, 7]	some [1, 3]	ResourceObject	wrap_writes
+ObjectPlaces	pe-resource-values	src/object.rs	word(&mut out, u32::try_from(reloc_table).ok()?);	word(&mut out, u32::try_from(symbols).ok()?);	some [62, 72]	some [72, 72]	ResourceObject	wrap_writes
 RowsNamed	pe-resources-read	src/tree.rs	0..usize::from(named) + usize::from(ids)	0..usize::from(named) * usize::from(ids)	some [[5, 1033, 96, 2, 1252, 72]]	some []	ResourceRows	rows_run
 RowsSize	pe-resources-read	src/tree.rs	size: u32_at(tree, leaf + 4)	size: u32_at(tree, leaf + 8)	some [[5, 1033, 96, 2, 1252, 72]]	some [[5, 1033, 96, 1252, 1252, 72]]	ResourceRows	rows_run
 PeVisitGives	pe-section-gc	src/walk.rs	worker.spawn(std::mem::replace(&mut stack, rest));	worker.spawn(Vec::new()); stack = rest;	some (25, [16])	some (25, [0])	PeWalkVisit	visit_exact

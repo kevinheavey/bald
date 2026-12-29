@@ -400,6 +400,8 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 
   - `resolved`: the entry for each handler resolves to the handler's address. `target_rva` in [`Security`](../crates/bald-pe-security/src/lib.rs) does that. It runs before weak names are published, so it
     can't use [`resolve_target`](../verification/aeneas/ResolveMeant.lean), which is proved. Nobody has proved it yet.
+    On 2026-12-29 Bald and LLD listed the same addresses for handlers that are local, in another object, weak, renamed by `/alternatename` (also through a weak name), in a COMDAT group that
+    two objects have, imported, or removed as unused.
   - `config`: the two fields of the load configuration have the address and the number of rows. The contents owe that, for the names `___safe_se_handler_table` and `___safe_se_handler_count`.
   - `asked`: the header doesn't say that the program has no handlers.
 
@@ -492,7 +494,11 @@ words that lead to data (`Apart`), which holds for objects by windres and by cvt
 inputs is there with its data, and nothing else. It covers the default manifests that others replace, and blocks of strings that are joined under the name `ld` (`merge_joins`).
 It assumes that the image has the tree (`Placed`) and that numbers have 16 bits (`Small`). A clash is an error of the link, unless `/force:multipleres` is given.
 
-Not proved: that Bald takes the data of a resource from where its relocation leads, that `coff::object` hands over all rows and reports each clash, and that the merged object is linked as it is.
+[`object::wrap`](../crates/bald-pe-resource-values/src/object.rs) puts the tree into an object of its own, which Bald then links like any other. `wrap_reads` in
+[ResourceObject](../verification/aeneas/ResourceObject.lean): the Lean linker reads that object as one section `.rsrc` with exactly the tree, and an image-relative relocation for each word that leads to data.
+[PeLinkWrapped](../verification/PeLinkWrapped.lean) has its bytes (`wrapped_reads`). So `Placed` follows from the places and contents of an ordinary section.
+
+Not proved: that Bald takes the data of a resource from where its relocation leads, and that `coff::object` hands over all rows and reports each clash.
 A single resource object isn't merged, and is only about contents.
 
 ### Bald's functions
