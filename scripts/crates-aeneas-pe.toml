@@ -251,3 +251,13 @@ PeRelocDebug = ["kind_entry", "apply_debug", "rva_same"]
 PeRelocDiscarded = ["width_entry", "clear_follows"]
 PeRelocGnu = ["form_entry", "gnu_follows"]
 PeRelocThunk = ["range_follows", "absolute_follows", "jump_follows", "branch_bits", "branch_offset_fits"]
+
+[pe-image-metadata]
+roots = ["crate::exceptions::write"]
+include = ["bald_binary_read::endian::_"]
+parallel = true
+opaque = ["crate::exceptions::reuse_or_sort"]
+types = ["bald_relink_reuse.Session"]
+functions = ["exceptions.reuse_or_sort"]
+cases = "ExceptionCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], ExceptionSort = ["write_sorts"], PeExceptionStage = ["exceptions_stage"] }

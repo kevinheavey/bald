@@ -1,4 +1,5 @@
 import PeLinkBald
+import PeLinkStored
 
 /-! What the stage of exceptions owes, in terms of the rows that Bald sorts. See clanker-docs/pe-link-claim.md.
 
@@ -246,6 +247,106 @@ theorem rows_read {l : Link} {x : Output} {im : Image} {table own : List (Nat ×
     obtain ⟨q,g,k,offset,hq,hr,_⟩ := row.function
     unfold rowSize at hq
     exact absurd (by rw [hq]; exact congrArg some hr) (no g k offset)
+
+/-! ## The rows of the finished file -/
+
+private theorem mapM_map {f : α → Result β} {g : β → γ} {h : α → γ} : ∀ {xs : List α} {ys : List β}, xs.mapM f = .ok ys →
+    (∀ x ∈ xs, ∀ y, f x = .ok y → g y = h x) → ys.map g = xs.map h
+  | [], _, e, _ => by cases e; rfl
+  | x :: xs, ys, e, one => by
+    rw [List.mapM_cons] at e
+    obtain ⟨y,hy,e⟩ := bind_ok.mp e
+    obtain ⟨zs,hz,e⟩ := bind_ok.mp e
+    cases e
+    rw [List.map_cons,List.map_cons,one x (.head _) y hy,mapM_map hz fun x mem => one x (.tail _ mem)]
+
+/-- The row at `p` in a file, as `rowKey` has it. -/
+def rowAt (m : Machine) (b : ByteArray) (p : Nat) : Nat × Nat × Nat :=
+  (Elf.number b p 4,if m = .arm64 then 0 else Elf.number b (p+4) 4,Elf.number b (p+rowSize m-4) 4)
+
+/-- Without a directory Windows finds no rows. -/
+theorem no_rows {x : Output} {r : Runtime} {b : ByteArray} (formed : Formed x r b) (none_ : (x.view.directory 3).1 = 0) : x.view.unwind.toList = [] := by
+  have read := formed.runtime.frames.read
+  have gone : (x.view.memory b).directory 3 = none := by
+    unfold Memory.directory
+    change (do let (d : Nat × Nat) ← x.view.directories[3]?; if d.1 = 0 then none else some d) = none
+    unfold View.directory at none_
+    rw [Array.getD_eq_getD_getElem?] at none_
+    cases e : x.view.directories[3]? with
+    | none => rfl
+    | some d => rw [e] at none_; simp only [Option.getD_some] at none_; simp [none_]
+  unfold Memory.functions at read
+  rw [gone] at read
+  injection read with read
+  rw [formed.unwind,← read]
+
+/-- Windows finds the rows that a section of the file stores where the directory says. -/
+theorem rows_stored {x : Output} {r : Runtime} {b : ByteArray} (formed : Formed x r b) (some_ : (x.view.directory 3).1 ≠ 0) {s : Region}
+    (mem : s ∈ x.view.regions.toList) (low : s.address ≤ (x.view.directory 3).1)
+    (high : (x.view.directory 3).1+(x.view.directory 3).2 ≤ s.address+min s.size s.stored) :
+    x.view.unwind.toList.map (rowKey x.view.machine) = (List.range ((x.view.directory 3).2/rowSize x.view.machine)).map
+      fun i => rowAt x.view.machine b (s.offset+((x.view.directory 3).1-s.address)+rowSize x.view.machine*i) := by
+  have read := formed.runtime.frames.read
+  have there : (x.view.memory b).directory 3 = some (x.view.directory 3) := by
+    unfold Memory.directory
+    change (do let (d : Nat × Nat) ← x.view.directories[3]?; if d.1 = 0 then none else some d) = _
+    unfold View.directory at some_ ⊢
+    rw [Array.getD_eq_getD_getElem?] at some_ ⊢
+    cases e : x.view.directories[3]? with
+    | none => rw [e] at some_; simp at some_
+    | some d => rw [e] at some_; simp only [Option.getD_some] at some_; simp [some_]
+  generalize x.view.directory 3 = d at *
+  obtain ⟨a,n⟩ := d
+  dsimp only at *
+  unfold Memory.functions at read
+  rw [there] at read
+  dsimp only at read
+  have word : ∀ p, a ≤ p → p+4 ≤ a+n → (x.view.memory b).number p 4 = .ok (Elf.number b (s.offset+(p-s.address)) 4) := fun p lo hi =>
+    stored_number formed.sound mem (by omega) (by omega) (by omega)
+  have machine : (x.view.memory b).machine = x.view.machine := rfl
+  rw [machine] at read
+  cases hm : x.view.machine with
+  | i386 => simp only [hm] at read; cases read
+  | x64 =>
+    simp only [hm] at read
+    obtain ⟨⟨_,_⟩,e,read⟩ := bind_ok.mp read
+    cases e
+    obtain ⟨_,_,read⟩ := bind_ok.mp read
+    obtain ⟨rows,hr,read⟩ := bind_ok.mp read
+    injection read with read
+    rw [formed.unwind,← read]
+    refine mapM_map hr fun i hi u hu => ?_
+    have inside : 12*i+12 ≤ n := by have := List.mem_range.mp hi; simp only [rowSize,reduceCtorEq,ite_false] at this; omega
+    obtain ⟨u1,h1,hu⟩ := bind_ok.mp hu
+    obtain ⟨u2,h2,hu⟩ := bind_ok.mp hu
+    obtain ⟨u3,h3,hu⟩ := bind_ok.mp hu
+    cases hu
+    cases (word _ (by omega) (by omega)).symm.trans h1
+    cases (word _ (by omega) (by omega)).symm.trans h2
+    cases (word _ (by omega) (by omega)).symm.trans h3
+    simp only [rowKey,rowAt,rowSize,reduceCtorEq,ite_false,Prod.mk.injEq]
+    refine ⟨?_,?_,?_⟩ <;> congr 1 <;> omega
+  | arm64 =>
+    simp only [hm] at read
+    obtain ⟨⟨_,_⟩,e,read⟩ := bind_ok.mp read
+    cases e
+    obtain ⟨_,_,read⟩ := bind_ok.mp read
+    obtain ⟨rows,hr,read⟩ := bind_ok.mp read
+    injection read with read
+    rw [formed.unwind,← read]
+    refine mapM_map hr fun i hi u hu => ?_
+    have inside : 8*i+8 ≤ n := by have := List.mem_range.mp hi; simp only [rowSize,ite_true] at this; omega
+    obtain ⟨u1,h1,hu⟩ := bind_ok.mp hu
+    obtain ⟨u2,h2,hu⟩ := bind_ok.mp hu
+    cases (word _ (by omega) (by omega)).symm.trans h1
+    cases (word _ (by omega) (by omega)).symm.trans h2
+    have is : u.start = Elf.number b (s.offset+(a+8*i-s.address)) 4 ∧ u.data = Elf.number b (s.offset+(a+8*i+4-s.address)) 4 := by
+      split at hu
+      · obtain ⟨_,_,hu⟩ := bind_ok.mp hu; cases hu; exact ⟨rfl,rfl⟩
+      · cases hu
+      · cases hu; exact ⟨rfl,rfl⟩
+    simp only [rowKey,rowAt,rowSize,ite_true,Prod.mk.injEq,is,true_and]
+    refine ⟨?_,?_⟩ <;> congr 1 <;> omega
 
 /-! ## The stage -/
 
