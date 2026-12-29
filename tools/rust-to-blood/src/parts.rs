@@ -1,6 +1,6 @@
 //! Values taken apart, where Blood does not let a part leave a variable that holds views.
 
-use crate::exprs::Cx;
+use crate::exprs::{Cx, Var, is_name};
 use crate::gaps::mentions;
 use crate::tr::{R, field_name};
 use rustc_hir::def_id::DefId;
@@ -48,6 +48,52 @@ impl<'tcx> Cx<'_, 'tcx> {
             *line = format!("match move {name} {{\n{shown} {{ {} }} => {text}\n}}", patterns.join(", "));
         }
         Ok(())
+    }
+
+    /// A list that leaves several loops at once. Blood doesn't see that the code after the
+    /// loops is then skipped, so an empty one stays behind.
+    pub fn leaves_loops(&self, value: String, span: Span) -> String {
+        let mut value = value;
+        for (id, var) in &self.vars {
+            let Var::Text(name) = var else { continue };
+            let moved = format!("move {name}");
+            if !is_name(name) || !value.trim_end_matches(')').ends_with(&moved) || !self.is_used_after(*id, span) {
+                continue;
+            }
+            let list = self.thir.exprs.iter().any(|e| {
+                matches!(e.kind, ExprKind::VarRef { id: of } if of.0 == *id)
+                    && (self.tr.adt_is(e.ty, "Vec") || self.tr.adt_is(e.ty, "String"))
+            });
+            if list {
+                let ends = value.trim_end_matches(')').len();
+                value.replace_range(ends - moved.len()..ends, &format!("std.mem.take(mut {name})"));
+                return value;
+            }
+        }
+        value
+    }
+
+    /// `while let Some(name) = list.pop()` with a list of views that the caller gave away, and
+    /// that only this loop uses. Blood takes a popped view for one of the list, and lets it be kept
+    /// from a `for`.
+    pub fn emptied(&self, head: &str, cond: ExprId, span: Span) -> Option<(String, String)> {
+        let (list, name) = head.strip_suffix(')')?.split_once(".try_pop() is .Some(")?;
+        let (_, t) = self.params.iter().find(|(name, _)| name == list)?;
+        if !is_name(name)
+            || !self.loops.is_empty()
+            || !self.tr.adt_is(*t, "Vec")
+            || !crate::models::generic_first(*t).is_ref()
+        {
+            return None;
+        }
+        let (cond, span) = (self.span(cond), span.source_callsite());
+        let used = self.thir.exprs.iter().any(|e| {
+            let there = e.span.source_callsite();
+            matches!(e.kind, ExprKind::VarRef { id } if self.var_text(id.0).as_deref() == Some(list))
+                && !cond.contains(there)
+                && there.hi() > span.lo()
+        });
+        (!used).then(|| (list.to_owned(), name.to_owned()))
     }
 
     /// What an arm found, as the value of the arm. Blood takes no `clone()` there of a

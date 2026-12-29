@@ -1287,10 +1287,14 @@ impl<'tcx> Tr<'tcx> {
         };
         let id = rustc_middle::mir::interpret::GlobalId { instance, promoted: None };
         // rustc reads no longer list as a value, and says so in an error.
-        if let Ok(rustc_middle::mir::ConstValue::Slice { meta, .. }) = tcx.const_eval_global_id(self.env(), id, span)
-            && meta > 50_000
+        let bytes = t.is_ref() && matches!(t.peel_refs().kind(), ty::Str | ty::Slice(_));
+        if bytes
+            && (t.peel_refs().is_str() || t.peel_refs().builtin_index() == Some(tcx.types.u8))
+            && let Ok(known) = tcx.const_eval_global_id(self.env(), id, span)
+            && let Some(len) = known.try_get_slice_bytes_for_diagnostics(tcx).map(<[u8]>::len)
+            && len > 50_000
         {
-            return no(span, format!("a constant with a list of {meta} items"));
+            return no(span, format!("a constant with a list of {len} items"));
         }
         if let ty::Array(_, len) = t.peel_refs().kind()
             && let Some(len) = len.try_to_target_usize(tcx).filter(|&n| n > 50_000)

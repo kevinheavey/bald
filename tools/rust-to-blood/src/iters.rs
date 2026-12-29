@@ -1714,7 +1714,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && whole
                     && !base.starts_with("rs.")
                     // Blood ties the views of texts in `base[i]` to the turn of the loop.
-                    && !matches!(t.peel_refs().kind(), ty::Tuple(_) if !is_mut(t) && self.tr.owns_text(t.peel_refs()));
+                    && !matches!(t.peel_refs().kind(), ty::Tuple(ts) if !is_mut(t)
+ && (self.tr.owns_text(t.peel_refs()) || ts.iter().any(|t| self.tr.adt_is(t, "String"))));
                 if is_mut(t) || counted {
                     let i = self.fresh("i");
                     let end = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };

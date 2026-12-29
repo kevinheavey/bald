@@ -158,6 +158,10 @@ impl Merged {
                     out[solid[n]] = "concat".into();
                     out[solid[n + 3]] = format!("{value:?}");
                 }
+                // Each benchmark has its own, and here they are one crate.
+                "global_allocator" if before(1) == "[" && home.path.starts_with("crate::bench_") => {
+                    out[solid[n]] = "allow(dead_code)".into();
+                }
                 "option_env" if home.dependency.is_some() => {
                     return bad("reading the build's environment in a dependency");
                 }

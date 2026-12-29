@@ -886,6 +886,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let slot = match value {
             None => None,
             Some(v) => {
+                let v = self.leaves_loops(v, span);
                 let slot = match self.loops[at].slot.clone() {
                     Some(slot) => slot,
                     None => {
@@ -1752,7 +1753,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let (vars, pending) = (self.vars.clone(), self.pending_copies.len());
             let (lines, text) = self.buffer(|cx| if cx.takes_out(cond) { Ok(None) } else { cx.cond(cond) })?;
             if let (true, Some(text)) = (lines.is_empty(), text) {
-                let text = self.enclosed(&format!("while {text}"), targets.0, targets.1, None, |cx| {
+                let head = match self.emptied(&text, cond, span) {
+                    Some((list, name)) => {
+                        self.push(format!("{list}.reverse()"));
+                        format!("for {name} in {list}")
+                    }
+                    None => format!("while {text}"),
+                };
+                let text = self.enclosed(&head, targets.0, targets.1, None, |cx| {
                     let mut lines = cx.copies(span)?;
                     lines.extend(cx.body(then, true)?);
                     cx.out.extend(lines);
