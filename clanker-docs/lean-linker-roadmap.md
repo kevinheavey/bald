@@ -3631,9 +3631,7 @@ marks what the ordered one would (`jobs_exact`).
 **Next:**
 
 1. A function whose `export_name` an option asks for, if no symbol has that name (`Walked.Roots.renamed`). `walk` queues it in the loop over `Object::exports`.
-2. Each live reference has a meaning (`Closed.means`). The stages for code and data already say so, and the garbage collector doesn't check it. Stream 131 decides
-   whether the stage keeps it.
-3. The premises that the other streams owe: `Reads`, `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131).
+2. The premises that the other streams owe: `Reads`, `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131).
 
 **Done when** the stage is proved about Bald, given the chosen files and definitions.
 

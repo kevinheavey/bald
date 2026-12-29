@@ -95,7 +95,7 @@ So no stage has to show more than the claim needs, and each module that the chec
 | Stage | Statement | About |
 | --- | --- | --- |
 | Selection | `Job.Selects`, `Chosen` | The files that are linked, and the definition of each name |
-| Liveness | `Keeps` | Everything that kept things need is kept |
+| Liveness | `Keeps` | Everything that kept things need is kept. `Code` and `Data` owe that every field has a claim |
 | Numbers | `Numbers` | Indices, table entries and addresses that are aligned and apart |
 | Code | `Code` | Function bodies with their fields filled in |
 | Data | `Data` | The same for data, as it is in memory when the module starts |
@@ -307,7 +307,9 @@ call is the first to make each. Marks of other workers can appear between any tw
 This takes from [`reachability::mark`](../crates/bald-wasm-reachability/src/reachability.rs) that it starts a job for each batch, waits for all of them, and
 drops the marks if one failed. From Rust's atomics, it takes the contract. [Aeneas can't translate `scope`](aeneas.md#parallel-code).
 
-The walk doesn't check that a reference has a meaning. Bald reports undefined names after it, so `Closed.means` is for that step.
+The walk doesn't check that a reference has a meaning, and `Keeps` doesn't ask for it. `Code` and `Data` owe that: every field of kept code and data has a claim
+(`Link.Contents`). **Still open, for stream 135:** the proof of these stages assumes it (`Read.claims` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean)). Bald reports undefined names after the walk, and
+relocations that can't be done when it writes the field.
 
 A required name that no symbol has can be the linker's own. Otherwise it is the `export_name` of a function, and that function has to be marked (`Marks.exports_other`,
 `Walked.Roots.renamed`). `walk` queues it in a loop that is not translated.

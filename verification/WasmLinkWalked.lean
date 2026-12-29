@@ -127,16 +127,13 @@ theorem Walked.Reached.referent (h : w.Reached x l (w.marks x l live)) (fits : x
     exact h.marked fits counted (must_ok at') offered.1 ⟨_, mark, object, held⟩ means
   · exact Marks.has_of_none (undefined_nowhere means).2
 
-/-- **The marks of the walk are closed**, if it has the roots of the claim and each reference that it follows has a meaning. -/
+/-- **The marks of the walk are closed**, if it has the roots of the claim. -/
 theorem Walked.Reached.closed (h : w.Reached x l (w.marks x l live)) (fits : x.Fits l) (counted : l.Counted) (picks : Chosen l)
     (direct : ∀ f ∈ l.direct, f ∈ live) (lives : ∀ t f, (w.marks x l live).has t → t.file? = some f → f ∈ live)
-    (means : ∀ t f fixups fx, (w.marks x l live).has t → l.fields? t = some (f, fixups) → fx ∈ fixups →
-      ∃ im here c, l.claim im f here fx = .ok c)
     (exports : ∀ name ∈ l.required, (w.marks x l live).Exports l name) : (w.marks x l live).Closed l where
   direct
   live := lives
   leads _ _ _ _ _ _ _ _ _ _ marked fields mem target r _ _ := h.referent fits counted picks (h.named _ _ _ _ _ marked fields mem target) r
-  means
   exports
 
 /-! ## Exports -/

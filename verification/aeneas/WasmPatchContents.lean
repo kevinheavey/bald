@@ -17,7 +17,7 @@ structure Read (p : Patcher) (object : Nat → Nat) (l : Link) (im : Image) (use
   whole : Whole (WasmField.bytes c.bytes.val) 0 fixups
   plain : ∀ fx ∈ fixups, Plain fx
   mine : ∀ fx ∈ fixups, used f fx
-  /-- `Keeps.fields` and `Numbers.all` say this of every kept thing. -/
+  /-- That there is a claim is for this stage to show: Bald refuses the link if not. `Keeps.fields` and `Numbers.all` say the rest of every kept thing. -/
   claims : ∀ fx ∈ fixups, ∃ c, l.claim im f here fx = .ok c ∧ ∀ t, c.thing? = some t → (im.at t).isSome = true
 
 private theorem whole_known {b : Bytes} {n : Nat} {fs : List WasmLink.Fixup} (h : Whole b n fs) : ∀ fx ∈ fs, (field? fx.kind).isSome = true := by

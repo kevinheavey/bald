@@ -63,8 +63,6 @@ structure Marks.Closed (l : Link) (k : Marks) : Prop where
   uses nothing, since it traps. -/
   leads : ∀ t f fixups fx i u offset im here c, k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → fx.target = .symbol i →
     l.referent f i = .ok (.thing u offset) → l.claim im f here fx = .ok c → c.thing? = some u ∨ c.thing? = some (.slot u) → k.has u
-  /-- And has a meaning. This is about undefined names and names used in two ways, for which linkers have errors. -/
-  means : ∀ t f fixups fx, k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → ∃ im here c, l.claim im f here fx = .ok c
   exports : ∀ name ∈ l.required, name ∈ l.options.memoryNames ∨ name = relocator ∨ l.exported name = [] ∨
     ∃ space, ∃ r ∈ l.exported name, ∃ c, l.exportClaim (l.wrapsCommands k.live k.holds) space r = some c ∧
       ∀ u offset, r = .thing u offset → k.has u
@@ -413,7 +411,7 @@ theorem Marks.Closed.keeps (h : k.Closed l) (made : String → Prop) : Keeps l (
   direct := h.direct
   live t f ht hf := h.live t f ht.1 hf
   fields t f fixups fx ht hf hx := by
-    obtain ⟨im, here, c, claim⟩ := h.means t f fixups fx ht.1 hf hx
+    rintro ⟨im, here, c, claim⟩
     exact ⟨im, here, c, claim, fun u hu => h.stays (.field ht.1 hf hx claim hu)⟩
   inner t ht := by
     rcases ht with ⟨_, ask⟩ | ⟨_, ask⟩
