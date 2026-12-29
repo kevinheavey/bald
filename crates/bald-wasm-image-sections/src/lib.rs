@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{Pointer, section, uint};
 use bald_wasm_index_sections as sections;
@@ -8,6 +8,7 @@ use hashbrown::HashSet;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod export_order;
+mod exports;
 
 pub struct Input<'ctx, 'a> {
     pub function_layout: &'ctx bald_wasm_memory_types::FinalFunctions,
@@ -190,33 +191,15 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     let export_ranks: hashbrown::HashMap<String, _> =
         (exports.iter()).map(|(rank, (name, _))| (name.clone(), *rank)).collect();
     let exports: Vec<_> = exports.into_iter().map(|(_, export)| export).collect();
-    let emit_export = |(name, r): (String, Ref),
-                       globals: &mut Vec<(u32, Vec<u8>)>,
-                       rows: &mut Vec<(String, u8, u32)>|
-     -> Result<()> {
-        let s = &objects[r.0].symbols[r.1];
-        let value = *values.get(&r).context("missing export value")?;
-        match s.kind {
-            0 => rows.push((name, 0, wrapper_ids.get(&r).copied().unwrap_or(value.try_into()?))),
-            1 => {
-                let id = global_imports.len() as u32 + globals.len() as u32;
-                let mut init = Vec::new();
-                // As in wasm-ld, TLS exports are offsets from __tls_base,
-                // with or without a per-thread TLS block.
-                let value = if s.flags & 0x100 != 0 { value.wrapping_sub(tls_base) } else { value };
-                Pointer::checked(value, memory64)
-                    .map_err(|_| anyhow::anyhow!("export {name} address does not fit wasm32"))?
-                    .expression(&mut init);
-                globals.push((u32::from(pointer_type), init));
-                rows.push((name, 3, id));
-            }
-            2 => rows.push((name, 3, value.try_into()?)),
-            4 => rows.push((name, 4, value.try_into()?)),
-            5 => rows.push((name, 1, value.try_into()?)),
-            _ => bail!("unsupported export {name}"),
-        }
-        Ok(())
-    };
+    let addresses = exports::Addresses { imported: global_imports.len() as u32, pointer_type, memory64, tls_base };
+    let emit_export =
+        |(name, r): (String, Ref), globals: &mut Vec<exports::Global>, rows: &mut Vec<exports::Row>| -> Result<()> {
+            let s = &objects[r.0].symbols[r.1];
+            let value = *values.get(&r).context("missing export value")?;
+            let wrapper = wrapper_ids.get(&r).copied();
+            let symbol = exports::Exported { kind: s.kind, tls: s.flags & 0x100 != 0, value, wrapper };
+            exports::symbol(name, symbol, addresses, globals, rows)
+        };
     if opts.export_all
         && let Some(bald_wasm_memory_types::Initialization::Shared { flag: init_flag }) =
             function_layout.initializer.map(|init| init.action)
@@ -234,10 +217,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
         for export in exports.by_ref().take(before) {
             emit_export(export, &mut globals, &mut export_rows)?;
         }
-        let id = global_imports.len() as u32 + globals.len() as u32;
-        let mut init = Vec::new();
-        Pointer::checked(init_flag, memory64)?.expression(&mut init);
-        globals.push((u32::from(pointer_type), init));
+        let id = addresses.constant(&mut globals, init_flag)?;
         export_rows.push((flag.into(), 3, id));
         for export in exports {
             emit_export(export, &mut globals, &mut export_rows)?;
