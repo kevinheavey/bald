@@ -81,10 +81,25 @@ theorem based_elements {before after : List Element} {t p : Nat} {o : Expr} {typ
     cases active
     rw [start]; rfl
 
+/-- Each segment has room in its table, or does nothing when the module starts. -/
+theorem lands_elements {before after : List Element} {t p : Nat} {b : Base} {o : Expr} {type : ValType} {items : Array Expr}
+    (elements : m.elements.toList = before ++ ⟨.active t o, type, items⟩ :: after) (idle : ∀ e ∈ before ++ after, Idle e)
+    (start : value? m o = some ⟨b, p⟩) (room : p+items.size ≤ tableSize m t) :
+    ∀ e ∈ m.elements, Idle e ∨ Lands m (tableSize m) e.items.size e.placement := by
+  intro e mem
+  have mem : e ∈ m.elements.toList := by simpa using mem
+  rw [elements] at mem
+  rcases List.mem_append.mp mem with h | h
+  · exact .inl (idle e (List.mem_append_left _ h))
+  rcases List.mem_cons.mp h with rfl | h
+  · exact .inr ⟨t, o, p, rfl, by simp [origin?, start], room⟩
+  · exact .inl (idle e (List.mem_append_right _ h))
+
 theorem slot_placed {t : Thing} {n f : Nat} (place : 0 < n ∨ isMovable m = true) (has : im.at t = some f) (entry : entryAt m im.table n = some f) :
     l.Placed m im n (.slot t) := ⟨place, f, has, entry⟩
 
 #print axioms value_base
 #print axioms entry_at
 #print axioms based_elements
+#print axioms lands_elements
 end WasmLink.Meaning

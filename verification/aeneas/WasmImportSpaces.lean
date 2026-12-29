@@ -1,5 +1,5 @@
 import WasmPrefixSteps
-import WasmLinkMeaning
+import WasmLinkFinish
 
 /-! Which number each import has. A module counts its imports of each kind apart, and these are Bald's lists. -/
 set_option linter.unusedSimpArgs false
@@ -148,6 +148,30 @@ theorem table_defined {ts : List bald_wasm_image_prefix.bald_wasm_types.table_ty
   rw [show importsOf m isTable = _ from (spaces imports order).2.1,tables]
   simp [at_]
 
+/-- A table has as many entries as Bald's list says, unless a loader makes room for them in table 0. -/
+theorem table_size {ts : List bald_wasm_image_prefix.bald_wasm_types.table_type.TableType} (tables : m.tables = (ts.map meant).toArray) {k t}
+    (at_ : (x.tables.val.map (·.2) ++ ts)[k]? = some t) (fixed : ¬(WasmLink.Meaning.isMovable m = true ∧ k = 0)) :
+    WasmLink.Meaning.tableSize m k = t.minimum.val := by
+  have all : (m.imports.toList.filterMap fun i => match i.item with | .table t => some t | _ => none) = x.tables.val.map fun t => meant t.2 := by
+    have sieved (l : List WasmLink.Import) : l.filterMap (fun i => match i.item with | .table t => some t | _ => none) =
+        (l.filter (isTable ·.item)).filterMap (fun i => match i.item with | .table t => some t | _ => none) := by
+      induction l with
+      | nil => rfl
+      | cons i l ih => cases h : i.item <;> simp [h,isTable,ih]
+    have kept := congrArg Array.toList (show importsOf m isTable = _ from (spaces imports order).2.1)
+    rw [sieved]
+    simp only [importsOf,Array.toList_filter] at kept
+    rw [kept]
+    simp [List.filterMap_map,Function.comp_def,tableRow,entry,WasmSections.row,WasmSections.item,same_row,item,meant]
+  unfold WasmLink.Meaning.tableSize
+  rw [ite_eq_right fixed]
+  show (match ((m.imports.toList.filterMap fun i => match i.item with | .table t => some t | _ => none) ++ m.tables.toList)[k]? with
+    | some t => t.limits.min | none => 0) = _
+  rw [all,tables]
+  have : (x.tables.val.map fun t => meant t.2) ++ (ts.map meant) = (x.tables.val.map (·.2) ++ ts).map meant := by simp
+  simp only [this,List.getElem?_map,at_]
+  rfl
+
 /-- So do tags. -/
 theorem tag_defined {ks : List Std.U32} (tags : m.tags = (ks.map (·.val)).toArray) {k t} (at_ : ks[k]? = some t) :
     defined? m isTag m.tags (x.tags.val.length+k) = some t.val := by
@@ -171,5 +195,6 @@ end
 #print axioms table_outside
 #print axioms table_defined
 #print axioms tag_defined
+#print axioms table_size
 #print axioms global_defined
 end WasmImportSpaces

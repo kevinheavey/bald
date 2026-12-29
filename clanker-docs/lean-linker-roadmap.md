@@ -3497,7 +3497,7 @@ is left: `archive_resolve::run`. What it passes describes the files, and it ends
 | C. [Liveness](#stream-137-webassembly-liveness) | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Both are proved, given the numbers. Next, `Known` from the shared records | Medium |
-| F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | That Bald's imports are those that the claim wants. All sections but code, data and custom ones are proved from Bald's tables, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
+| F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | That Bald's imports are those that the claim wants. `Encoded` is proved up to custom sections, and exports are [those of the claim](../verification/aeneas/WasmExportClaim.lean) if Bald's tables mean what they should | Medium |
 | G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid. So are the places and fields of custom sections | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
@@ -3609,11 +3609,10 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
    [each table entry](../verification/aeneas/WasmTableEntries.lean) the function of its place. [A global of an input](../verification/aeneas/WasmGlobalSpace.lean)
    is that of its file, if the reader of objects is right. `Based` holds for elements. Next: that Bald imports only what the claim wants (`Wanted`), and that layout
    gives these numbers (with stream 138).
-   For `Limited`, [the memory's limits](../verification/aeneas/LimitClaim.lean) are those of the claim. Data, elements and the stack are left.
-3. The order of the sections in the finished file. It is proved [up to the tags](../verification/aeneas/WasmPrefixSteps.lean), then
-   [up to the data count](../verification/aeneas/WasmSectionSteps.lean) (`emit_laid`, `count_laid`). `encoded_whole` in
-   [WasmLinkWhole](../verification/WasmLinkWhole.lean) gives the stage from all sections in a row. Next, use it for Bald, with code and data from stream 135 and
-   custom sections from stream 140.
+   For `Limited`, [the memory's limits](../verification/aeneas/LimitClaim.lean) are those of the claim, and segments fit in a table that is large enough. Data and the stack
+   are left, and that layout makes the table large enough.
+3. `Encoded` is [proved](../verification/aeneas/WasmFileWhole.lean) (`file_encoded`), given what the code and data sections read as (stream 135). Left are
+   custom sections after them: that Bald appends each as a section (stream 140).
 4. What validity (`Tidy`) asks of these sections, by agreement with stream 134: indices in range, names of exports distinct and UTF-8, and offsets that are constants.
 
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.

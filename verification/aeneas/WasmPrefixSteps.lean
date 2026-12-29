@@ -1,6 +1,7 @@
 import WasmPrefixImports
 import WasmPrefixFunctions
 import WasmPrefixLoader
+import WasmLinkWhole
 import WasmLinkAssembled
 
 /-! The order of the sections before the globals. -/
@@ -234,8 +235,17 @@ theorem emit_laid {x : Prefix} {out p : Buffer} (run : emit x = ok (.Ok (out,p))
   obtain ⟨o0,o1,o2,o3,o4,o5,o6,p1,p2,p3,p4,p5,p6,groups,memory,objects,maps,imported,h0,h1,hg,h2,hm,h3,ho,ht,h4,h5,hi,h6,h7⟩ := emit_exact run
   exact ⟨o0,o1,p1,groups,memory,objects,maps,imported,h0,h1,hg,hm,ho,ht,hi,fun start ok_ room => steps_laid h2 h3 h4 h5 h6 h7 start ok_ room⟩
 
+/-- A module with these tables has these sections. -/
+theorem first_early {m : WasmLink.Module} {y : Imports} {tables : Slice bald_wasm_image_prefix.bald_wasm_types.table_type.TableType} {imported : Bool} {ts ns}
+    {ks : List Std.U32} {n : Nat} (types : m.types = ts.toArray) (imports : m.imports = (WasmPrefixImports.rows y n).toArray) (functions : m.functions.map (·.type) = ns.toArray)
+    (defined : m.tables = (tables.val.map meant).toArray) (memories : m.memories = (if imported = true then [] else [limits y.memory_type]).toArray)
+    (tags : m.tags = (ks.map (·.val)).toArray) : first y tables imported ts ns ks n = WasmLink.Tables.early m := by
+  unfold first WasmLink.Tables.early
+  rw [types,imports,functions,defined,memories,tags]
+
 #print axioms loader_exact
 #print axioms loader_laid
 #print axioms emit_exact
 #print axioms emit_laid
+#print axioms first_early
 end WasmPrefixSteps

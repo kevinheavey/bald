@@ -52,18 +52,22 @@ theorem start_value {m : WasmLink.Module} {e : elements.Elements} {imports : Lis
 
 omit [Calls σ] in
 /-- **Entry `k` of the module's own entries has function `k` of Bald's list.** They start at the base that a loader gives, or at the
-option `--table-base`. No segment goes elsewhere. -/
+option `--table-base`. No segment goes elsewhere, and each that fills a table fits in it. -/
 theorem entries_exact {m : WasmLink.Module} {e : elements.Elements} {imports : Slice Import} {patcher : bald_wasm_patch.Patcher}
     {cs a rest : List WasmLink.Element} (taken : Taken e imports patcher a) (elements : m.elements = (cs ++ (a ++ rest)).toArray)
     (idle : ∀ c ∈ cs ++ rest, Idle c) (few : imports.val.length < 2^32) (globals : Imported m imports.val)
     (movable : bald_wasm_options.Options.pic patcher.opts = ok (isMovable m)) (wide : isMovable m = true → e.memory64 = true → e.table64 = true) :
     (∀ s ∈ m.elements, ∀ i o, s.placement = .active i o → (value? m o).map (·.base) = some (if isMovable m then .table else .fixed)) ∧
-    ∀ k f, e.functions.val[k]? = some f → ∃ t, e.table = some t ∧
-      entryAt m t.val ((if isMovable m then 0 else patcher.opts.module.table_base.val)+k) = some f.val := by
+    (∀ k f, e.functions.val[k]? = some f → ∃ t, e.table = some t ∧
+      entryAt m t.val ((if isMovable m then 0 else patcher.opts.module.table_base.val)+k) = some f.val) ∧
+    ((∀ t, e.table = some t → (if isMovable m then 0 else patcher.opts.module.table_base.val)+e.functions.val.length ≤ WasmLink.Meaning.tableSize m t.val) →
+      ∀ s ∈ m.elements, Idle s ∨ WasmLink.Meaning.Lands m (WasmLink.Meaning.tableSize m) s.items.size s.placement) := by
   rcases taken with ⟨none_,rfl⟩ | ⟨_,t,v,table,off,fit,rfl⟩
-  · refine ⟨fun s mem i o active => ?_,fun k f at_ => by simp [none_] at at_⟩
-    rw [elements] at mem
-    exact absurd active (idle s (by simpa using mem) i o)
+  · refine ⟨fun s mem i o active => ?_,fun k f at_ => by simp [none_] at at_,fun _ s mem => .inl ?_⟩
+    · rw [elements] at mem
+      exact absurd active (idle s (by simpa using mem) i o)
+    · rw [elements] at mem
+      exact idle s (by simpa using mem)
   · obtain ⟨pic,hpic,based,small,is⟩ := offset_exact few off
     cases same (hpic.symm.trans movable)
     have whole : m.elements.toList = cs ++ active t.val (bytes v.val) e.functions.val :: rest := by rw [elements]; simp
@@ -72,7 +76,8 @@ theorem entries_exact {m : WasmLink.Module} {e : elements.Elements} {imports : S
       | true => simp only [ite_true]; scalar_tac
       | false => simpa using small h kind)
     rw [← is] at value
-    refine ⟨WasmLink.Meaning.based_elements whole idle value,fun k f at_ => ⟨t,table,?_⟩⟩
+    refine ⟨WasmLink.Meaning.based_elements whole idle value,fun k f at_ => ⟨t,table,?_⟩,fun room =>
+      WasmLink.Meaning.lands_elements whole idle value (by simpa using room t table)⟩
     refine WasmLink.Meaning.entry_at (type := functionType) (fs := e.functions.val.map (·.val)) (by rw [whole]; simp [active,List.map_map,Function.comp_def]) idle value (by simp [at_])
       (fit f (List.mem_of_getElem? at_))
 
