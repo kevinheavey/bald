@@ -3619,15 +3619,16 @@ Stage `Numbers` of [the WebAssembly claim](wasm-link-claim.md#stages): indices, 
 So is the order: every live segment stays in the list, and thread-local data is not mixed with other data.
 
 [The numbers of functions are proved](wasm-link-claim.md#which-numbers-functions-have) too: each is a place in one list of all functions.
+So are [the numbers of imports](wasm-link-claim.md#which-numbers-imports-have).
 
 **Next:**
 
 1. What `segments_ok` still assumes: merged strings start inside their pool (`Strings::merge`), and the list has existing segments, each once.
 2. The numbers of [`Assigned`](../verification/WasmLinkBald.lean) for data and strings, read from `data_addrs` and the pools. Then where the stack is, and
    `bald_wasm_memory_values::assign`, with the names that the linker defines.
-3. The other index spaces: globals, tables, tags and types, and imports of each kind, in `bald_wasm_imports::imports::run` and
-   `bald_wasm_image_layout::layout::prepare`. Both are too long to translate, so give each kind of number a function of its own. If each number is a
-   place in a list, `Listed.distinct` gives `Numbers.distinct`.
+3. The other index spaces: the module's own globals and tags (`bald_wasm_memory_values::assign`), tables and types, and table entries (`TableIndices`).
+   The functions around them are too long to translate, so give each kind of number a function of its own. If each number is a place in a list,
+   `Listed.distinct` gives `Numbers.distinct`.
 4. For functions: how the numbers get to the symbols of objects, and the wrappers of commands.
 
 **Done when** the stage is proved about Bald, given the kept things.

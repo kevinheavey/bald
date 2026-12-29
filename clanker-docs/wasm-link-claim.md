@@ -171,7 +171,7 @@ The driver is `link_impl` in [link.rs](../crates/bald-wasm-frontend/src/link.rs)
 | Reading | `bald_wasm_load::load::run`, `bald_wasm_parse`, `bald_wasm_archive` | Numbers and [custom sections](../verification/aeneas/WasmCustom.lean). None for objects |
 | Selection | `archive_resolve::run`, which calls [`load_order::order`](../crates/bald-wasm-load-order/src/load_order.rs) and `select::definitions` | **[The order of the files](#the-order-of-the-files)** and **[the winner of each name](#the-definition-of-each-name)**. [Names under `--wrap`](../verification/aeneas/WrapHistory.lean) |
 | Liveness | `bald_wasm_gc_roots::prepare`, `bald_wasm_gc_walk::walk` | **[The ordered walk](#what-stays)**. [The bitmaps of marks](../verification/aeneas/MarkEnd.lean) |
-| Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Functions](#which-numbers-functions-have), [data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
+| Numbers | `bald_wasm_imports::imports::run`, `bald_wasm_memory_layout::layout`, `bald_wasm_memory_values::assign`, `bald_wasm_image_layout::layout::prepare` | [Functions](#which-numbers-functions-have), [imports](#which-numbers-imports-have), [data](#where-bald-places-data), [order of segments](../verification/aeneas/WasmDataGroups.lean), [stack and heap](../verification/aeneas/WasmPlace.lean), [merged types](../verification/aeneas/WasmTypeMerge.lean) |
 | Code, Data | `bald_wasm_patch::Patcher` fills in the fields. `bald_wasm_image_code::emit` places bodies, and `bald_wasm_segments::segments` places data | [Each relocation type](link-wasm-reloc.md#what-is-proved-about-bald): formula, range and bytes. [Compressed fields](../verification/aeneas/WasmShortenFill.lean) |
 | Index spaces, Exports, Limits | `bald_wasm_image_prefix`, `bald_wasm_image_sections`, `bald_wasm_index_sections` | [Each section from its rows](aeneas.md#crates-against-the-reference-linkers). [Why each export is there](../verification/aeneas/WasmExportAll.lean), in terms of Bald's tables, and the values of [the linker's globals](../verification/aeneas/WasmGlobalsOwn.lean). Not the choice of imports, tables and tags |
 | Startup | `bald_wasm_linker_code`, `bald_wasm_runtime`, `bald_wasm_image` | [Which constructors run, and in what order](../verification/aeneas/WasmLinkerOrder.lean), [the code that calls them, and that of wrapped commands](../verification/aeneas/WasmLinkerBodies.lean), [the code that fills shared memory and sets up threads](../verification/aeneas/WasmRuntimeCode.lean), [the relocator](../verification/aeneas/WasmRuntimeLoad.lean), what [these](../verification/WasmLinkPrepareBoot.lean) [do](../verification/WasmLinkPrepareLoad.lean), and [that they are valid](../verification/aeneas/WasmRuntimeValid.lean) |
@@ -304,6 +304,18 @@ It also says that the module has as many functions as that. `Before.number` is t
 
 Given, but not proved yet: the list of live functions has each once. How these numbers get to the symbols of objects, and the wrappers of
 commands after the end, are also left.
+
+### Which numbers imports have
+
+`imports::run` numbers imported functions, globals and tags with `numbers::intern`, which finds the import with some key in a list or adds it at the end.
+`intern_ok` in [WasmPlaces](../verification/aeneas/WasmPlaces.lean) says that the number is the place of an import with that key, that each key has one
+number, and that no other import moves.
+
+Imports can move later: a loader's globals go after the others (`got_order::reorder`), and functions and tags get the order of the symbol table. All three end in
+`numbers::arrange`. `arrange_ok` says that each import is then at the place that the returned table gives, and `reorder_ok` that this holds for a loader's globals.
+
+Given, but not proved yet: the order of functions and tags has each once (it is a sorted range), and `imports::run` changes the numbers of all symbols by the
+returned table. It adds a few imports without `intern`: the bases of a movable module, and weak definitions of a shared library.
 
 ### Where Bald places data
 
