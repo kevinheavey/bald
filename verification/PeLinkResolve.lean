@@ -231,8 +231,9 @@ inductive Task where
   | offer (rows : List (String × Nat))
   | ask (names : List String)
   | libraries (names : List String)
-  /-- Let the names that are still missing mean something else. -/
-  | alternates
+  /-- Let the names that are still missing mean something else, if that is there. With `last` it need not be, since
+  it can have an alternate too. -/
+  | alternates (last : Bool)
   /-- Import the data that is still missing. -/
   | automatic
   /-- Make slots for the definitions that only imports are missing of. -/
@@ -293,6 +294,21 @@ def guess (c : Choosing) (name : String) : Option String :=
 def guesses (c : Choosing) : List (String × String) :=
   (c.resolved.table.undefined.filter c.guessed).filterMap fun name => (c.guess name).map (name,·)
 
+/-- Whether a name has a meaning, or a library that was read can give it one. -/
+def offers (c : Choosing) (name : String) : Bool :=
+  c.suppliers.contains name || ((c.resolved.table.find? name).bind (·.chosen)).isSome
+
+/-- `substitute` for the names whose alternate is there. LLD tries the others again when more has been read, since a library
+that comes later can define the name itself. -/
+def substituteReady (c : Choosing) : List (String × String) → Result (Choosing × List Nat)
+  | [] => .ok (c,[])
+  | a::as => do
+    if c.resolved.table.missing a.1 && c.offers a.2 then
+      let (c,asked) ← c.load (.object (alternate a))
+      let (c,more) ← c.substituteReady as
+      return (c,asked ++ more)
+    else c.substituteReady as
+
 /-- Load one more file for each of these names. -/
 def supply (c : Choosing) (file : String → ObjectFile) : List String → Result (Choosing × List Nat)
   | [] => .ok (c,[])
@@ -325,8 +341,9 @@ def step (c : Choosing) : Task → Result (Choosing × List Nat)
     let r ← c.resolved.ask names
     return ({c with resolved := r},names.flatMap (r.table.supplier c.suppliers))
   | .libraries names => .ok (c,names.filterMap (c.libraries[·]?))
-  | .alternates => do
-    let (c,asked) ← c.substitute (c.alternates.mergeSort fun a b => !decide (b.1 < a.1))
+  | .alternates last => do
+    let sorted := c.alternates.mergeSort fun a b => !decide (b.1 < a.1)
+    let (c,asked) ← if last then c.substitute sorted else c.substituteReady sorted
     let (c,more) ← c.substitute c.guesses
     return (c,asked ++ more)
   | .automatic =>
@@ -341,8 +358,10 @@ def walk : Walk Choosing Task := ⟨step,false⟩
 def settle : Nat → Choosing → Pool Task → Result Resolved
   | 0, _, _ => .error "files keep adding alternate names"
   | fuel+1, c, pool => do
-    let (d,pool) ← walk.run c pool [.alternates]
+    let (d,pool) ← walk.run c pool [.alternates false]
     let (d,pool) ← walk.run d pool [.automatic]
+    if d.resolved.files.size != c.resolved.files.size then settle fuel d pool else
+    let (d,pool) ← walk.run d pool [.alternates true]
     if d.resolved.files.size != c.resolved.files.size then settle fuel d pool
     else return (← walk.run d pool [.locals]).1.resolved
 
