@@ -14768,6 +14768,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-name-map",
  "bald-macho-names",
+ "bald-macho-read",
  "bald-macho-types",
  "bald-output-field",
  "bald-par",

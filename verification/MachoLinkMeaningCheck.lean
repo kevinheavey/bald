@@ -196,13 +196,15 @@ def checkCells (x : Seen) (im : Image) (i : Nat) : Result (PLift (let p := l.pie
       cases e
       exact ok⟩
 
-instance (x : Seen) (im : Image) (i a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Decidable (l.Holds x im i a outs d) := by
+instance (x : Seen) (i a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Decidable (l.Holds x i a outs d) := by
   unfold Holds; infer_instance
 
 /-- One piece at an address: its fields, pointers and bytes. -/
 def checkPiece (x : Seen) (buckets : Buckets x.view.pointers.toList) (im : Image) (i a : Nat) :
     Result (PLift (∃ outs, l.outputs x im i a = .ok outs ∧ l.Filled x im l.pieces.all[i]! a outs ∧
-      ∃ d, patched l.pieces.all[i]!.data outs = .ok d ∧ l.Holds x im i a outs d)) :=
+      ∃ d, patched l.pieces.all[i]!.data outs = .ok d ∧ l.Holds x i a outs d ∧ ∀ at_ ∈ x.view.position a l.pieces.all[i]!.size,
+        Loosened (fixed x) ((l.hints[i]?).getD []) a (fun o => Relr.Elf.number d o 4) (fun o => Relr.Elf.number x.bytes (at_+o) 4)
+          ((im.skipped[i]?).getD []))) :=
   let p := l.pieces.all[i]!
   match l.outputs x im i a with
   | .error e => .error e
@@ -212,9 +214,11 @@ def checkPiece (x : Seen) (buckets : Buckets x.view.pointers.toList) (im : Image
       let ⟨pointers⟩ ← needAll (p.fixups.toList.zip outs) (fun y => ∀ file ∈ p.file, ∀ ws ∈ l.wanted im x.view.base file y.2,
         x.words (a+y.1.offset) ∈ ws) fun y => s!"field at {y.1.offset}: dyld stores {repr (x.words (a+y.1.offset))}, not {
           repr (p.file.map fun file => l.wanted im x.view.base file y.2)}"
-      let ⟨holds⟩ ← need (l.Holds x im i a outs d) (l.differs x im i a outs d)
+      let ⟨holds⟩ ← need (l.Holds x i a outs d) (l.differs x im i a outs d)
+      let ⟨hinted⟩ ← need (∀ at_ ∈ x.view.position a p.size, Loosened (fixed x) ((l.hints[i]?).getD []) a (fun o => Relr.Elf.number d o 4)
+        (fun o => Relr.Elf.number x.bytes (at_+o) 4) ((im.skipped[i]?).getD [])) (l.differs x im i a outs d)
       let ⟨alone⟩ ← need (∀ q ∈ buckets.near a p.size, ∃ o ∈ filled outs, q = a+o) "dyld changes other bytes"
-      return ⟨outs,rfl,⟨pointers,fun _ hq low high => alone _ (buckets.near_all hq low high)⟩,d,hd,holds⟩)
+      return ⟨outs,rfl,⟨pointers,fun _ hq low high => alone _ (buckets.near_all hq low high)⟩,d,hd,holds,hinted⟩)
 
 /-! ### The rest -/
 
@@ -375,9 +379,14 @@ def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
       cases ok.symm.trans again
       exact filled
     bytes := fun i a outs h ok => by
-      obtain ⟨_,again,_,bytes⟩ := contents _ (listed i a h)
+      obtain ⟨_,again,_,d,hd,bytes,_⟩ := contents _ (listed i a h)
       cases ok.symm.trans again
-      exact bytes
+      exact ⟨d,hd,bytes⟩
+    hinted := fun i a outs d at_ h ok hd there => by
+      obtain ⟨_,again,_,_,hd',_,hinted⟩ := contents _ (listed i a h)
+      cases ok.symm.trans again
+      cases hd.symm.trans hd'
+      exact hinted at_ there
     unwinding, starting, exports, asked, libraries }⟩
 
 /-- Check a file, given a way to find an explanation, which is not trusted. -/

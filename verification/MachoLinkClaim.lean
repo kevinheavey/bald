@@ -24,19 +24,22 @@ def deliver (j : Job) : Result ByteArray := do
 def readJob [Disk m] (rules : Rules) (args : List String) : m Job := do
   Job.read (← Disk.lift (Options.parse (← Command.expand .llvm 16 args))) rules
 
+/-- The same on a fixed set of files. -/
+def jobOf (rules : Rules) (files : Files) (args : List String) : Result Job := (readJob rules args : Snapshot Job).run files
+
 /-- The arguments after the program's name, and the files that a link can see. The result is the image that
 the command writes, if it succeeds. -/
 abbrev Linker := Files → List String → Option ByteArray
 
 /-- The Lean linker as a function of the files. It goes by the first rules, but could go by others. -/
 def reference (rules : Rules := {}) : Linker := fun files args =>
-  ((readJob rules args : Snapshot Job).run files >>= deliver).toOption
+  (jobOf rules files args >>= deliver).toOption
 
 /-! ## The claim -/
 
 /-- What a command can select. Linkers for macOS differ on some of it (`Rules`), and each way is right. -/
 def Selects (files : Files) (args : List String) (l : Link) : Prop :=
-  ∃ rules j, rules.lax = true ∧ (readJob rules args : Snapshot Job).run files = .ok j ∧ Link.make j = .ok l
+  ∃ rules j, rules.lax = true ∧ jobOf rules files args = .ok j ∧ Link.make j = .ok l
 
 /-- The claim is about commands and files that can be read. -/
 def Asks (files : Files) (args : List String) : Prop := ∃ l, Selects files args l
@@ -235,9 +238,9 @@ theorem Link.Right.once {l : Link} {b : ByteArray} (h : l.Right b) : ¬l.Twice :
 /-- What the Lean linker writes is right for the files that it selects. -/
 theorem reference_job {rules : Rules} {files : Files} {args : List String} {b : ByteArray} (strict : rules.lax = false)
     (ok : reference rules files args = some b) :
-    ∃ j l, (readJob { rules with lax := true } args : Snapshot Job).run files = .ok j ∧ Link.make j = .ok l ∧ l.Right b := by
+    ∃ j l, jobOf { rules with lax := true } files args = .ok j ∧ Link.make j = .ok l ∧ l.Right b := by
   unfold reference at ok
-  cases read : (readJob rules args : Snapshot Job).run files with
+  cases read : jobOf rules files args with
   | error => simp [read,bind,Except.bind,Except.toOption] at ok
   | ok j =>
     simp only [read,bind,Except.bind] at ok

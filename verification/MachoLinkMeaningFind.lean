@@ -284,10 +284,20 @@ def choose (x : Seen) (place : Array (Option Nat)) : Image := Id.run do
     choices := choices.set! i own
     let hints := (l.hints[i]?).getD []
     if !hints.isEmpty then
-      let gone := (hints.filter isPages).filterMap fun h => h.2.getLast?.filter fun o =>
-        x.number (a+o) 4 == some 0xd503201f && Relr.Elf.number p.data o 4 &&& 0x9f000000 == 0x90000000 &&
-          !hints.any fun g => !isPages g && g.2.contains o && (run (fixed x) (g.2.map fun o => (a+o,(x.number (a+o) 4).getD 0))).isSome
-      skipped := skipped.set! i gone.eraseDups
+      -- What each skipped instruction was follows from the page that the register holds.
+      let pages := ((hints.filter isPages).filterMap fun h => match h.2 with | [first,o] => some (first,o) | _ => none).mergeSort
+        fun g h => g.2 ≤ h.2
+      let mut gone : List (Nat × Nat) := []
+      for (first,o) in pages do
+        if x.number (a+o) 4 != some 0xd503201f || (gone.lookup o).isSome then continue
+        let old := Relr.Elf.number p.data o 4
+        let w := (gone.lookup first).getD ((x.number (a+first) 4).getD 0)
+        if old &&& 0x9f000000 != 0x90000000 || w &&& 0x9f000000 != 0x90000000 || w%32 != old%32 then continue
+        -- The `adrp` of another group can be left out for a different reason.
+        if hints.any fun g => !isPages g && g.2.contains o && (run (fixed x) (g.2.map fun o => (a+o,(x.number (a+o) 4).getD 0))).isSome then continue
+        if let some page := Reloc.Form.page.read w (a+first) then
+          if let .ok was := Reloc.Form.page.write (0x90000000+old%32) (a+o) page then gone := (o,was) :: gone
+      skipped := skipped.set! i gone
   return { place, choices, skipped }
 
 /-- Look for the pieces, starting from names. -/

@@ -147,8 +147,8 @@ structure Image where
   place : Array (Option Nat)
   /-- For each fixup of each piece. -/
   choices : Array (Array Choice) := #[]
-  /-- For each piece, instructions `adrp` that became `nop`, since the register holds that page already. -/
-  skipped : Array (List Nat) := #[]
+  /-- For each piece, instructions `adrp` that became `nop`, since the register holds that page already, with what they were. -/
+  skipped : Array (List (Nat × Nat)) := #[]
   deriving Inhabited
 
 def Image.at (im : Image) (i : Nat) : Option Nat := (im.place[i]?).join
@@ -371,6 +371,8 @@ inductive Effect where
   | value (register : Nat) (value : Value)
   /-- A load or store, by its opcode for an address in a register. A store also says what is known of the value. -/
   | access (code register : Nat) (address : Value) (stored : Option Value)
+  /-- A load or store in another addressing mode, and what is known of the registers that its fields may name. -/
+  | through (word : Nat) (registers : List (Option Value))
   deriving DecidableEq, Repr, Inhabited
 
 structure Registers where
@@ -396,6 +398,10 @@ def Registers.touch (s : Registers) (cell : Nat → Option Int) (code register :
   else if load then ⟨s.known.filter (·.1 != register),some (.access code register a none)⟩
   else ⟨s.known,some (.access code register a (s.known.lookup register))⟩
 
+/-- An access in another addressing mode. -/
+def Registers.through (s : Registers) (w : Nat) : Registers :=
+  ⟨[],some (.through w ([w%32,w/32%32,Image.bits w 10 5,Image.bits w 16 5].map fun r => s.known.lookup r))⟩
+
 /-- One instruction at an address. -/
 def Registers.step (cell : Nat → Option Int) (s : Registers) (at_ w : Nat) : Option Registers :=
   let d := w%32
@@ -410,8 +416,10 @@ def Registers.step (cell : Nat → Option Int) (s : Registers) (at_ w : Nat) : O
     if d = 31 then none else some (s.set d { a with offset := a.offset+Image.bits w 10 12 })
   else if w &&& 0x3b000000 = 0x39000000 then do
     let a ← s.known.lookup n
-    let scale ← Reloc.scale (BitVec.ofNat 32 w)
-    return s.touch cell (w &&& 0xffc00000) d { a with offset := a.offset+2^scale*Image.bits w 10 12 }
+    match Reloc.scale (BitVec.ofNat 32 w) with
+    | some scale => return s.touch cell (w &&& 0xffc00000) d { a with offset := a.offset+2^scale*Image.bits w 10 12 }
+    | none => return s.through w
+  else if w &&& 0x3b000000 = 0x38000000 then some (s.through w)
   else do return s.touch cell (← literal w) d ⟨none,at_+4*extend 19 (Image.bits w 5 19)⟩
 
 /-- The effect of the last of some instructions, given with their addresses. -/
@@ -428,26 +436,29 @@ def Alike (cell : Nat → Option Int) (a : Nat) (want now : Nat → Nat) (group 
 
 instance (cell) (a) (want now) (group) : Decidable (Alike cell a want now group) := inferInstanceAs (Decidable (_ ∨ _))
 
-/-- The instruction at `o` would make the page that the one at `first` has left in the same register. -/
-def Repeats (a : Nat) (want have_ : Nat → Nat) (o first : Nat) : Prop :=
-  first < o ∧ have_ first &&& 0x9f000000 = 0x90000000 ∧ want o &&& 0x9f000000 = 0x90000000 ∧
-    have_ first%32 = want o%32 ∧ Reloc.Form.page.read (have_ first) (a+first : Nat) = Reloc.Form.page.read (want o) (a+o : Nat)
+/-- The words before instructions were skipped. -/
+def before (skipped : List (Nat × Nat)) (have_ : Nat → Nat) (o : Nat) : Nat := (skipped.lookup o).getD (have_ o)
 
-instance (a) (want have_) (o first) : Decidable (Repeats a want have_ o first) := inferInstanceAs (Decidable (_ ∧ _))
+/-- The instruction at `o` makes the page that the one at `first` has left in the same register. -/
+def Repeats (a : Nat) (now : Nat → Nat) (o first : Nat) : Prop :=
+  first < o ∧ now first &&& 0x9f000000 = 0x90000000 ∧ now o &&& 0x9f000000 = 0x90000000 ∧
+    now first%32 = now o%32 ∧ Reloc.Form.page.read (now first) (a+first : Nat) = Reloc.Form.page.read (now o) (a+o : Nat)
 
-/-- A hint about pages allows that. -/
-def Skips (hints : List (Nat × List Nat)) (a : Nat) (want have_ : Nat → Nat) (o : Nat) : Prop :=
-  have_ o = 0xd503201f ∧ ∃ h ∈ hints, isPages h = true ∧ h.2.getLast? = some o ∧ ∃ first ∈ h.2, Repeats a want have_ o first
+instance (a) (now) (o first) : Decidable (Repeats a now o first) := inferInstanceAs (Decidable (_ ∧ _))
 
-instance (hints) (a) (want have_) (o) : Decidable (Skips hints a want have_ o) := inferInstanceAs (Decidable (_ ∧ _))
+/-- A hint about pages allows that. The first instruction can be left out as well, if an earlier one makes its page. -/
+def Skips (hints : List (Nat × List Nat)) (a : Nat) (now have_ : Nat → Nat) (o : Nat) : Prop :=
+  have_ o = 0xd503201f ∧ ∃ h ∈ hints, isPages h = true ∧ h.2.getLast? = some o ∧ ∃ first ∈ h.2, Repeats a now o first
 
-/-- The words of a piece at `a` that hints let a linker change. `want` is what they would be otherwise, and `skipped` are
-the offsets of the instructions that a page made earlier replaces. -/
-structure Loosened (cell : Nat → Option Int) (hints : List (Nat × List Nat)) (a : Nat) (want have_ : Nat → Nat) (skipped : List Nat) : Prop where
+instance (hints) (a) (now have_) (o) : Decidable (Skips hints a now have_ o) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- The words of a piece at `a` that hints let a linker change. `want` is what they would be otherwise. -/
+structure Loosened (cell : Nat → Option Int) (hints : List (Nat × List Nat)) (a : Nat) (want have_ : Nat → Nat)
+    (skipped : List (Nat × Nat)) : Prop where
   /-- Before that, each group had its effect. -/
-  groups : ∀ h ∈ hints, isPages h = false → Alike cell a want (fun o => if o ∈ skipped then want o else have_ o) h.2
-  others : ∀ h ∈ hints, ∀ o ∈ h.2, o ∉ skipped → (hints.any fun g => !isPages g && g.2.contains o) = false → have_ o = want o
-  skips : ∀ o ∈ skipped, Skips hints a want have_ o
+  groups : ∀ h ∈ hints, isPages h = false → Alike cell a want (before skipped have_) h.2
+  others : ∀ h ∈ hints, ∀ o ∈ h.2, (hints.any fun g => !isPages g && g.2.contains o) = false → before skipped have_ o = want o
+  skips : ∀ s ∈ skipped, Skips hints a (before skipped have_) have_ s.1
 
 instance (cell) (hints) (a) (want have_) (skipped) : Decidable (Loosened cell hints a want have_ skipped) :=
   decidable_of_iff (_ ∧ _ ∧ _) ⟨fun h => ⟨h.1,h.2.1,h.2.2⟩,fun h => ⟨h.groups,h.others,h.skips⟩⟩
@@ -481,22 +492,28 @@ def Pointers (x : Seen) (im : Image) : Prop :=
   ∀ i a outs, im.at i = some a → l.outputs x im i a = .ok outs → l.Filled x im l.pieces.all[i]! a outs
 
 /-- Memory from `a` holds the bytes `d`, or zeros if there are none. -/
-def Holds (x : Seen) (im : Image) (i a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Prop :=
+def Holds (x : Seen) (i a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Prop :=
   let p := l.pieces.all[i]!
   p.size = 0 ∨
     (d.size = p.size ∧ ∃ at_ ∈ x.view.position a p.size,
       let hints := (l.hints[i]?).getD []
       -- Pointers to fill in, and words that hints are about, are left out here.
       let free := (filled outs).map (·,8) ++ (hints.flatMap (·.2)).map (·,4)
-      (Patch.wipe (x.bytes.extract at_ (at_+p.size)) free).data = (Patch.wipe d free).data ∧
-        Loosened (fixed x) hints a (fun o => Relr.Elf.number d o 4) (fun o => Relr.Elf.number x.bytes (at_+o) 4) ((im.skipped[i]?).getD [])) ∨
+      (Patch.wipe (x.bytes.extract at_ (at_+p.size)) free).data = (Patch.wipe d free).data) ∨
     (d.size = 0 ∧ ((∃ s ∈ x.view.sections.toList, s.zero = true ∧ s.address ≤ a ∧ a+p.size ≤ s.address+s.size) ∨
       ∃ at_ ∈ x.view.position a p.size, zeros x.bytes at_ p.size = true))
 
 /-- **Bytes.** Each piece is there, with its fields filled in. -/
 def Bytes (x : Seen) (im : Image) : Prop :=
   ∀ i a outs, im.at i = some a → l.outputs x im i a = .ok outs →
-    ∃ d, patched l.pieces.all[i]!.data outs = .ok d ∧ l.Holds x im i a outs d
+    ∃ d, patched l.pieces.all[i]!.data outs = .ok d ∧ l.Holds x i a outs d
+
+/-- **Hints.** Instructions that a linker may optimize are as the fields say, or do the same. -/
+def Hinted (x : Seen) (im : Image) : Prop :=
+  ∀ i a outs d at_, im.at i = some a → l.outputs x im i a = .ok outs → patched l.pieces.all[i]!.data outs = .ok d →
+    x.view.position a l.pieces.all[i]!.size = some at_ →
+      Loosened (fixed x) ((l.hints[i]?).getD []) a (fun o => Relr.Elf.number d o 4) (fun o => Relr.Elf.number x.bytes (at_+o) 4)
+        ((im.skipped[i]?).getD [])
 
 end Link
 
@@ -731,6 +748,7 @@ structure Explains (x : Seen) (im : Image) : Prop where
   fields : l.Fields x im
   pointers : l.Pointers x im
   bytes : l.Bytes x im
+  hinted : l.Hinted x im
   unwinding : l.Unwinding x im
   starting : l.Starting x im
   exports : l.Exports x im

@@ -105,6 +105,12 @@ include = ["bald_aarch64_encoding::_", "bald_binary_read::endian::_"]
 cases = "MachoThunkCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoWords = [], MachoThunk = ["direct_iff", "thunk"] }
 
+[macho-loh]
+roots = ["crate::carry_out_all"]
+include = ["bald_aarch64_encoding::_", "bald_macho_types::_", "bald_macho_read::hints::MachoLoh"]
+cases = "MachoHintCases"
+modules = { Straight = [], MachoHintWords = ["near"] }
+
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.
 [macho-sign]

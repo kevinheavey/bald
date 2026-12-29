@@ -8,6 +8,7 @@ use bald_macho_core::{MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, DylibOrdinal, InputSectionId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::NameId;
+use bald_macho_read::hints::MachoLoh;
 use bald_macho_types::{
     FieldWidth, LOH_ARM64_ADRP_ADD, LOH_ARM64_ADRP_ADD_LDR, LOH_ARM64_ADRP_ADD_STR, LOH_ARM64_ADRP_ADRP,
     LOH_ARM64_ADRP_LDR, LOH_ARM64_ADRP_LDR_GOT, LOH_ARM64_ADRP_LDR_GOT_LDR, LOH_ARM64_ADRP_LDR_GOT_STR, RelocationInfo,
@@ -34,11 +35,31 @@ pub fn relocation_field32<'a>(out: &'a mut [u8], offset: usize, object_name: &st
     })
 }
 
+const NOP: u32 = 0xd503_201f;
+
 /// An instruction a hint names, by its place in the output and its address.
 #[derive(Clone, Copy)]
-struct HintLocation {
+struct Place {
     field: usize,
     pc: u64,
+}
+
+/// The two or three instructions of a hint.
+#[derive(Clone, Copy)]
+struct Places {
+    first: Place,
+    second: Place,
+    third: Option<Place>,
+}
+
+/// The code that hints are about, as [`carry_out`] needs it.
+trait Code {
+    /// Where the instructions at `args` are, if a hint may change them: the first two, or all three.
+    fn locate(&mut self, args: [u64; 3], three: bool) -> Option<Places>;
+    fn word(&self, place: Place) -> u32;
+    fn put(&mut self, place: Place, word: u32);
+    /// What the GOT slot at an address holds, if that is certain.
+    fn pointer(&self, slot: u64) -> Option<u64>;
 }
 
 /// The dylib ordinal for an extern relocation targeting an import, if any.
@@ -100,7 +121,7 @@ impl Placed {
     }
 
     /// Where the instruction at `address` is, if this section holds it.
-    fn locate(&self, out_len: usize, address: u64) -> Option<HintLocation> {
+    fn locate(&self, out_len: usize, address: u64) -> Option<Place> {
         if address & 3 != 0 || address < self.start || address.checked_add(4)? > self.end {
             return None;
         }
@@ -109,7 +130,7 @@ impl Placed {
         if field.checked_add(4)? > out_len {
             return None;
         }
-        Some(HintLocation { field, pc: pc.checked_add(offset)? })
+        Some(Place { field, pc: pc.checked_add(offset)? })
     }
 }
 
@@ -190,47 +211,24 @@ fn adrp_add_target(adrp: u32, adrp_pc: u64, add: u32) -> Option<(u32, u64)> {
     Some((register, target))
 }
 
-fn word(out: &ImageMut<'_>, at: usize) -> u32 {
-    Le::get_at(&out[at..at + 4], 0)
+/// `adrp; add` as an `adr`, after which the `add` does nothing.
+fn short_adrp_add(adrp: u32, adrp_pc: u64, add: u32) -> Option<(u32, u32)> {
+    let (register, target) = adrp_add_target(adrp, adrp_pc, add)?;
+    Some((encode_adr(adrp_pc, target, register)?, NOP))
 }
 
-fn relax_adrp_add(out: &mut ImageMut<'_>, adrp_field: usize, adrp_pc: u64, add_field: usize) -> bool {
-    let adrp = word(out, adrp_field);
-    let add = word(out, add_field);
-    let Some((register, target)) = adrp_add_target(adrp, adrp_pc, add) else {
-        return false;
-    };
-    let Some(adr) = encode_adr(adrp_pc, target, register) else {
-        return false;
-    };
-    Le::put_at::<u32>(out, adrp_field, adr);
-    Le::put_at::<u32>(out, add_field, 0xd503_201f);
-    true
-}
-
-fn relax_adrp_adrp(
-    out: &mut ImageMut<'_>,
-    first_field: usize,
-    first_pc: u64,
-    second_field: usize,
-    second_pc: u64,
-) -> bool {
-    if second_field <= first_field {
-        return false;
-    }
-    let first = word(out, first_field);
-    let second = word(out, second_field);
+/// Whether the second `adrp` makes the page that the first left in the same register.
+fn same_page(first: u32, first_pc: u64, second: u32, second_pc: u64) -> bool {
     if first & 31 == 31 || first & 31 != second & 31 {
         return false;
     }
-    let (Some(first_page), Some(second_page)) = (adrp_page(first, first_pc), adrp_page(second, second_pc)) else {
+    let Some(first_page) = adrp_page(first, first_pc) else {
         return false;
     };
-    if first_page != second_page {
+    let Some(second_page) = adrp_page(second, second_pc) else {
         return false;
-    }
-    Le::put_at::<u32>(out, second_field, 0xd503_201f);
-    true
+    };
+    first_page == second_page
 }
 
 fn literal_load(instruction: u32, pc: u64, target: u64) -> Option<u32> {
@@ -288,139 +286,208 @@ fn fold_pageoff_into_memory(instruction: u32, target: u64, is_load: bool) -> Opt
     Some((instruction & !(0xfff << 10)) | ((offset as u32 >> scale) << 10))
 }
 
-fn relax_adrp_ldr(out: &mut ImageMut<'_>, adrp_field: usize, adrp_pc: u64, load_field: usize, load_pc: u64) -> bool {
-    let adrp = word(out, adrp_field);
-    let load = word(out, load_field);
+/// `adrp; ldr` as a load relative to its own address, before which the `adrp` does nothing.
+fn short_adrp_ldr(adrp: u32, adrp_pc: u64, load: u32, load_pc: u64) -> Option<(u32, u32)> {
     if adrp & 31 == 31 || (load >> 5) & 31 != adrp & 31 {
-        return false;
+        return None;
     }
-    let Some(page) = adrp_page(adrp, adrp_pc) else {
-        return false;
-    };
-    let Some(literal) = literal_load(load, load_pc, page) else {
-        return false;
-    };
-    Le::put_at::<u32>(out, adrp_field, 0xd503_201f);
-    Le::put_at::<u32>(out, load_field, literal);
-    true
+    let page = adrp_page(adrp, adrp_pc)?;
+    Some((NOP, literal_load(load, load_pc, page)?))
 }
 
-fn relax_adrp_add_memory(
-    out: &mut ImageMut<'_>,
-    adrp_field: usize,
-    adrp_pc: u64,
-    add_field: usize,
-    memory_field: usize,
-    memory_pc: u64,
-    is_load: bool,
-) -> bool {
-    let adrp = word(out, adrp_field);
-    let add = word(out, add_field);
-    let Some((target_register, target)) = adrp_add_target(adrp, adrp_pc, add) else {
-        return false;
-    };
-    let memory = word(out, memory_field);
-    if (memory >> 5) & 31 != target_register {
-        return false;
-    }
-    if is_load && let Some(literal) = literal_load(memory, memory_pc, target) {
-        Le::put_at::<u32>(out, adrp_field, 0xd503_201f);
-        Le::put_at::<u32>(out, add_field, 0xd503_201f);
-        Le::put_at::<u32>(out, memory_field, literal);
-        return true;
-    }
-    let Some(folded) = fold_pageoff_into_memory(memory, target, is_load) else {
-        return false;
-    };
-    Le::put_at::<u32>(out, add_field, 0xd503_201f);
-    Le::put_at::<u32>(out, memory_field, folded);
-    true
-}
-
-fn got_target(
-    out: &ImageMut<'_>,
-    out_secs: &[OutSec],
-    rebased_slots: &FxHashSet<u64>,
+/// `adrp; add` and an access.
+fn short_adrp_add_memory(
     adrp: u32,
     adrp_pc: u64,
-    load: u32,
-) -> Option<(u32, u64)> {
+    add: u32,
+    memory: u32,
+    memory_pc: u64,
+    is_load: bool,
+) -> Option<(u32, u32, u32)> {
+    let (register, target) = adrp_add_target(adrp, adrp_pc, add)?;
+    if (memory >> 5) & 31 != register {
+        return None;
+    }
+    if is_load && let Some(literal) = literal_load(memory, memory_pc, target) {
+        return Some((NOP, NOP, literal));
+    }
+    Some((adrp, NOP, fold_pageoff_into_memory(memory, target, is_load)?))
+}
+
+/// The register and the slot of a load from the GOT.
+fn got_slot(adrp: u32, adrp_pc: u64, load: u32) -> Option<(u32, u64)> {
     if load & 0xffc0_0000 != 0xf940_0000 {
         return None;
     }
-    let adrp_register = adrp & 31;
-    let target_register = load & 31;
-    if adrp_register == 31 || target_register != adrp_register || (load >> 5) & 31 != adrp_register {
+    let register = adrp & 31;
+    if register == 31 || load & 31 != register || (load >> 5) & 31 != register {
         return None;
     }
-    let got_address = adrp_page(adrp, adrp_pc)?.checked_add((((load >> 10) & 0xfff) as u64) << 3)?;
-    // Only a slot dyld merely slides holds the load's result: an absolute
-    // value stays put while the code moves, and dyld re-points a bound or
-    // weak-bound slot at whichever definition wins.
-    if !rebased_slots.contains(&got_address) {
-        return None;
-    }
-    let (got_field, section) = got_location(out.len(), out_secs, got_address)?;
-    if !section.is_section(bald_macho_types::SectionKind::Got) {
-        return None;
-    }
-    let target = Le::get_at::<u64>(&out[got_field..got_field + 8], 0);
-    (target != 0).then_some((target_register, target))
+    let slot = adrp_page(adrp, adrp_pc)?.checked_add((((load >> 10) & 0xfff) as u64) << 3)?;
+    Some((register, slot))
 }
 
-fn relax_adrp_ldr_got(
-    out: &mut ImageMut<'_>,
-    out_secs: &[OutSec],
-    rebased_slots: &FxHashSet<u64>,
-    adrp_field: usize,
+/// `adrp` and a GOT load that give an address of this image.
+fn short_got(adrp_pc: u64, register: u32, target: u64) -> Option<(u32, u32)> {
+    if let Some(adr) = encode_adr(adrp_pc, target, register) {
+        return Some((adr, NOP));
+    }
+    encode_adrp_add(adrp_pc, target, register)
+}
+
+/// The same with an access through that address.
+fn short_got_memory(
     adrp_pc: u64,
-    got_load_field: usize,
-    tail: Option<GotTail>,
-) -> bool {
-    let adrp = word(out, adrp_field);
-    let got_load = word(out, got_load_field);
+    register: u32,
+    target: u64,
+    memory: u32,
+    memory_pc: u64,
+    is_load: bool,
+) -> Option<(u32, u32, u32)> {
+    if memory & 0x3a00_0000 != 0x3800_0000 || (memory >> 5) & 31 != register {
+        return None;
+    }
+    if is_load && let Some(literal) = literal_load(memory, memory_pc, target) {
+        return Some((NOP, NOP, literal));
+    }
+    let (first, second) = short_got(adrp_pc, register, target)?;
+    Some((first, second, memory))
+}
+
+/// The register and the address that `adrp` and a GOT load put into it.
+fn got_target<C: Code>(code: &C, adrp: u32, adrp_pc: u64, load: u32) -> Option<(u32, u64)> {
     // A load already relaxed to `add` (no slot) names its target directly.
-    let found = match adrp_add_target(adrp, adrp_pc, got_load) {
-        Some(direct) => Some(direct),
-        None => got_target(out, out_secs, rebased_slots, adrp, adrp_pc, got_load),
-    };
-    let Some((target_register, target)) = found else {
+    if let Some(direct) = adrp_add_target(adrp, adrp_pc, load) {
+        return Some(direct);
+    }
+    let (register, slot) = got_slot(adrp, adrp_pc, load)?;
+    let target = code.pointer(slot)?;
+    Some((register, target))
+}
+
+/// Carry out one hint if that is possible, and say whether it was.
+fn carry_out<C: Code>(code: &mut C, kind: u8, args: [u64; 3]) -> bool {
+    let is_load = kind == LOH_ARM64_ADRP_ADD_LDR || kind == LOH_ARM64_ADRP_LDR_GOT_LDR;
+    let three = is_load || kind == LOH_ARM64_ADRP_ADD_STR || kind == LOH_ARM64_ADRP_LDR_GOT_STR;
+    let Some(Places { first, second, third }) = code.locate(args, three) else {
         return false;
     };
-
-    if let Some(tail) = tail {
-        let tail_instruction = word(out, tail.field);
-        if tail_instruction & 0x3a00_0000 != 0x3800_0000 || (tail_instruction >> 5) & 31 != target_register {
+    if second.pc <= first.pc {
+        return false;
+    }
+    let (adrp, middle) = (code.word(first), code.word(second));
+    if kind == LOH_ARM64_ADRP_ADRP {
+        if !same_page(adrp, first.pc, middle, second.pc) {
             return false;
         }
-        if tail.is_load
-            && let Some(literal) = literal_load(tail_instruction, tail.pc, target)
-        {
-            Le::put_at::<u32>(out, adrp_field, 0xd503_201f);
-            Le::put_at::<u32>(out, got_load_field, 0xd503_201f);
-            Le::put_at::<u32>(out, tail.field, literal);
-            return true;
+        code.put(second, NOP);
+        return true;
+    }
+    if let Some(third) = third {
+        if third.pc <= second.pc {
+            return false;
         }
+        let access = code.word(third);
+        let new = if kind == LOH_ARM64_ADRP_ADD_LDR || kind == LOH_ARM64_ADRP_ADD_STR {
+            short_adrp_add_memory(adrp, first.pc, middle, access, third.pc, is_load)
+        } else {
+            let Some((register, target)) = got_target(code, adrp, first.pc, middle) else {
+                return false;
+            };
+            short_got_memory(first.pc, register, target, access, third.pc, is_load)
+        };
+        let Some((new_first, new_second, new_third)) = new else {
+            return false;
+        };
+        code.put(first, new_first);
+        code.put(second, new_second);
+        code.put(third, new_third);
+        return true;
     }
-
-    if let Some(adr) = encode_adr(adrp_pc, target, target_register) {
-        Le::put_at::<u32>(out, adrp_field, adr);
-        Le::put_at::<u32>(out, got_load_field, 0xd503_201f);
-    } else if let Some((adrp, add)) = encode_adrp_add(adrp_pc, target, target_register) {
-        Le::put_at::<u32>(out, adrp_field, adrp);
-        Le::put_at::<u32>(out, got_load_field, add);
+    let new = if kind == LOH_ARM64_ADRP_ADD {
+        short_adrp_add(adrp, first.pc, middle)
+    } else if kind == LOH_ARM64_ADRP_LDR {
+        short_adrp_ldr(adrp, first.pc, middle, second.pc)
+    } else if kind == LOH_ARM64_ADRP_LDR_GOT {
+        let Some((register, target)) = got_target(code, adrp, first.pc, middle) else {
+            return false;
+        };
+        short_got(first.pc, register, target)
     } else {
+        None
+    };
+    let Some((new_first, new_second)) = new else {
         return false;
-    }
+    };
+    code.put(first, new_first);
+    code.put(second, new_second);
     true
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct GotTail {
-    field: usize,
-    pc: u64,
-    is_load: bool,
+/// Carry out the hints that are about pages, or the others.
+fn carry_out_some<C: Code>(code: &mut C, hints: &[MachoLoh], pages: bool) -> usize {
+    let mut applied = 0usize;
+    for hint in hints {
+        if (hint.kind == LOH_ARM64_ADRP_ADRP) == pages && carry_out(code, hint.kind, hint.args) {
+            applied += 1;
+        }
+    }
+    applied
+}
+
+/// Carry out all hints, and count those that changed code.
+fn carry_out_all<C: Code>(code: &mut C, hints: &[MachoLoh]) -> usize {
+    // Redundant-page hints depend on their first ADRP surviving the other
+    // rewrites.
+    let groups = carry_out_some(code, hints, false);
+    groups + carry_out_some(code, hints, true)
+}
+
+/// The code of an object in the output.
+struct ObjectCode<'a, 'o> {
+    out: ImageMut<'o>,
+    inputs: &'a HintInputs<'a>,
+    folds: &'a Folds,
+    object: ObjectId,
+    sections: Vec<(u64, u64, usize)>,
+    last: Option<Placed>,
+}
+
+impl Code for ObjectCode<'_, '_> {
+    fn locate(&mut self, args: [u64; 3], three: bool) -> Option<Places> {
+        let section = placed(&mut self.last, self.inputs, &self.sections, self.object, args[0])?;
+        if !section.output.is_some_and(|(field, _)| self.inputs.within.contains(&field))
+            || self.folds.contains_key(&AtomId::new(self.object, section.section))
+        {
+            return None;
+        }
+        let find = |address| section.locate(self.out.len(), address);
+        let third = if three { Some(find(args[2])?) } else { None };
+        Some(Places { first: find(args[0])?, second: find(args[1])?, third })
+    }
+
+    fn word(&self, place: Place) -> u32 {
+        Le::get_at(&self.out[place.field..place.field + 4], 0)
+    }
+
+    fn put(&mut self, place: Place, word: u32) {
+        Le::put_at::<u32>(&mut self.out, place.field, word);
+    }
+
+    fn pointer(&self, slot: u64) -> Option<u64> {
+        // Only a slot dyld merely slides holds the load's result: an absolute
+        // value stays put while the code moves, and dyld re-points a bound or
+        // weak-bound slot at whichever definition wins.
+        if !self.inputs.rebased_slots.contains(&slot) {
+            return None;
+        }
+        let (field, section) = got_location(self.out.len(), self.inputs.out_secs, slot)?;
+        if !section.is_section(bald_macho_types::SectionKind::Got) {
+            return None;
+        }
+        let target = Le::get_at::<u64>(&self.out[field..field + 8], 0);
+        (target != 0).then_some(target)
+    }
 }
 
 /// Apply every object's safe ARM64 linker optimization hints, after
@@ -451,8 +518,8 @@ pub unsafe fn apply_optimization_hints_arm64(
             // SAFETY: each object's hints access only instructions inside
             // its own placed code atoms that share no bytes, and GOT
             // slots, which no hint writes.
-            let mut out = unsafe { ImageMut::from_shared(view) };
-            apply_object(&mut out, inputs, ObjectId::from_usize_unchecked(oi), object, folds)
+            let out = unsafe { ImageMut::from_shared(view) };
+            apply_object(out, inputs, ObjectId::from_usize_unchecked(oi), object, folds)
         })
         .sum()
 }
@@ -480,90 +547,13 @@ fn any_within(inputs: &HintInputs, oi: ObjectId, object: &MachoObject) -> bool {
 
 /// Apply an object's hints but those in folded atoms, and return how many
 /// changed code.
-fn apply_object(
-    out: &mut ImageMut<'_>,
-    inputs: &HintInputs,
-    oi: ObjectId,
-    object: &MachoObject,
-    folds: &Folds,
-) -> usize {
+fn apply_object(out: ImageMut<'_>, inputs: &HintInputs, oi: ObjectId, object: &MachoObject, folds: &Folds) -> usize {
     if object.optimization_hints.is_empty() || !any_within(inputs, oi, object) {
         return 0;
     }
-    let mut applied = 0usize;
-    let code = code_ranges(object);
-    let hints = &object.optimization_hints;
-    // Redundant-page hints depend on their first ADRP surviving the other
-    // rewrites. Two filtered passes preserve order without allocating.
-    let order = (0..hints.len())
-        .filter(|&index| hints[index].kind != LOH_ARM64_ADRP_ADRP)
-        .chain((0..hints.len()).filter(|&index| hints[index].kind == LOH_ARM64_ADRP_ADRP));
-    let mut last = None;
-    for index in order {
-        let hint = &hints[index];
-        let Some(section) = placed(&mut last, inputs, &code, oi, hint.args[0]) else {
-            continue;
-        };
-        if !section.output.is_some_and(|(field, _)| inputs.within.contains(&field)) {
-            continue;
-        }
-        if folds.contains_key(&AtomId::new(oi, section.section)) {
-            continue;
-        }
-        applied += usize::from(apply_hint(out, inputs, (hint.kind, hint.args), &section));
-    }
-    applied
-}
-
-/// Apply one hint, whose instructions must all be in `section`, in order;
-/// true if it changed code.
-fn apply_hint(out: &mut ImageMut<'_>, inputs: &HintInputs, (kind, args): (u8, [u64; 3]), section: &Placed) -> bool {
-    let HintInputs { out_secs, rebased_slots, .. } = *inputs;
-    let out_len = out.len();
-    let (Some(first), Some(second)) = (section.locate(out_len, args[0]), section.locate(out_len, args[1])) else {
-        return false;
-    };
-    if second.pc <= first.pc {
-        return false;
-    }
-    let third = || section.locate(out_len, args[2]).filter(|third| third.pc > second.pc);
-    match kind {
-        LOH_ARM64_ADRP_ADRP => relax_adrp_adrp(out, first.field, first.pc, second.field, second.pc),
-        LOH_ARM64_ADRP_ADD => relax_adrp_add(out, first.field, first.pc, second.field),
-        LOH_ARM64_ADRP_LDR => relax_adrp_ldr(out, first.field, first.pc, second.field, second.pc),
-        LOH_ARM64_ADRP_ADD_LDR | LOH_ARM64_ADRP_ADD_STR => {
-            let Some(third) = third() else {
-                return false;
-            };
-            relax_adrp_add_memory(
-                out,
-                first.field,
-                first.pc,
-                second.field,
-                third.field,
-                third.pc,
-                kind == LOH_ARM64_ADRP_ADD_LDR,
-            )
-        }
-        LOH_ARM64_ADRP_LDR_GOT => {
-            relax_adrp_ldr_got(out, out_secs, rebased_slots, first.field, first.pc, second.field, None)
-        }
-        LOH_ARM64_ADRP_LDR_GOT_LDR | LOH_ARM64_ADRP_LDR_GOT_STR => {
-            let Some(third) = third() else {
-                return false;
-            };
-            relax_adrp_ldr_got(
-                out,
-                out_secs,
-                rebased_slots,
-                first.field,
-                first.pc,
-                second.field,
-                Some(GotTail { field: third.field, pc: third.pc, is_load: kind == LOH_ARM64_ADRP_LDR_GOT_LDR }),
-            )
-        }
-        _ => false,
-    }
+    let sections = code_ranges(object);
+    let mut code = ObjectCode { out, inputs, folds, object: oi, sections, last: None };
+    carry_out_all(&mut code, &object.optimization_hints)
 }
 
 #[cfg(test)]

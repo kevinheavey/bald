@@ -21,6 +21,7 @@ structure Filling (x : Seen) (im : Image) : Prop where
   fields : l.Fields x im
   pointers : l.Pointers x im
   bytes : l.Bytes x im
+  hinted : l.Hinted x im
 
 /-- What it owes for the tables and load commands. -/
 structure Describing (x : Seen) (im : Image) : Prop where
@@ -46,7 +47,7 @@ theorem right_iff {b : ByteArray} :
   constructor
   · rintro ⟨v,c,im,read,facts,valid,e⟩
     refine ⟨e.chosen,_,im.at,e.keeps,⟨e.places.all,fun i a h => (e.places.placed i a h).aligned,e.places.apart⟩,
-      ⟨seen b v c,im,rfl,⟨v,c,read,facts,valid,rfl⟩,e.places,⟨e.cells,e.fields,e.pointers,e.bytes⟩,
+      ⟨seen b v c,im,rfl,⟨v,c,read,facts,valid,rfl⟩,e.places,⟨e.cells,e.fields,e.pointers,e.bytes,e.hinted⟩,
         ⟨e.unwinding,e.starting,e.exports,e.asked,e.libraries⟩⟩⟩
   · rintro ⟨chosen,kept,_,keeps,_,⟨_,im,rfl,⟨v,c,read,facts,valid,rfl⟩,places,f,d⟩⟩
     have same : (fun i => (im.at i).isSome = true) = kept := funext fun i => propext (places.all i)
@@ -54,7 +55,7 @@ theorem right_iff {b : ByteArray} :
       chosen
       keeps := same ▸ keeps
       places := same ▸ places
-      cells := f.cells, fields := f.fields, pointers := f.pointers, bytes := f.bytes
+      cells := f.cells, fields := f.fields, pointers := f.pointers, bytes := f.bytes, hinted := f.hinted
       unwinding := d.unwinding, starting := d.starting, exports := d.exports, asked := d.asked, libraries := d.libraries }⟩
 
 end Link
@@ -122,12 +123,25 @@ theorem join {σ κ ι : Type} {p : Pipeline σ κ ι} {on excused means} (h : p
 
 /-! ## The assumptions hold together -/
 
+/-- An image with what it was linked from. -/
+def with_ (b : Option ByteArray) (j : Result Job) : Option (Link × ByteArray) := do
+  return (← (Link.make (← j.toOption)).toOption,← b)
+
+private theorem with_some {b : Option ByteArray} {j : Result Job} {c i l} (hb : b = some c) (hj : j = .ok i) (hl : Link.make i = .ok l) :
+    with_ b j = some (l,c) := by
+  subst hb hj
+  simp [with_,hl,Except.toOption]
+
+private theorem with_image {b : Option ByteArray} {j : Result Job} {x} (h : with_ b j = some x) : b = some x.2 := by
+  obtain ⟨_,_,h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_,_,h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_,hb,h⟩ := Option.bind_eq_some_iff.mp h
+  cases h
+  exact hb
+
 /-- The Lean linker cut into steps, though it does all of its work in the first. -/
 def own : Pipeline (Link × ByteArray) Unit Unit where
-  select files args := do
-    let b ← reference {} files args
-    let j ← ((readJob { lax := true } args : Snapshot Job).run files).toOption
-    return (← (Link.make j).toOption,b)
+  select files args := with_ (reference {} files args) (jobOf { ({} : Rules) with lax := true } files args)
   mark _ := some ()
   place _ _ := some ()
   write x _ _ := some x.2
@@ -140,17 +154,14 @@ def ownMeanings : Meanings (Link × ByteArray) Unit Unit where
 private theorem own_select {files : Files} {args : List String} {b : ByteArray} (ok : reference {} files args = some b) :
     ∃ l, own.select files args = some (l,b) ∧ Selects files args l ∧ l.Right b := by
   obtain ⟨j,l,read,made,right⟩ := reference_job rfl ok
-  refine ⟨l,?_,⟨_,j,rfl,read,made⟩,right⟩
-  simp only [own,ok,Option.bind_eq_bind,Option.bind_some]
-  rw [show (readJob { lax := true } args : Snapshot Job).run files = .ok j from read]
-  simp [made,Except.toOption]
+  exact ⟨l,with_some ok read made,⟨_,j,rfl,read,made⟩,right⟩
 
 private theorem own_selected {files : Files} {args : List String} {x : Link × ByteArray} (ok : own.select files args = some x) :
     Selects files args x.1 ∧ x.1.Right x.2 := by
-  obtain ⟨b,made,_⟩ := Option.bind_eq_some_iff.mp ok
-  obtain ⟨l,again,selected,right⟩ := own_select made
-  cases ok.symm.trans again
-  exact ⟨selected,right⟩
+  obtain ⟨l,again,selected,right⟩ := own_select (with_image ok)
+  have same : x = (l,x.2) := Option.some.inj (ok.symm.trans again)
+  have : x.1 = l := congrArg Prod.fst same
+  exact this ▸ ⟨selected,right⟩
 
 /-- All that `join` assumes can hold at once, on every link: the steps of `own` meet it. Those are made up, so this says nothing
 about Bald's. -/
