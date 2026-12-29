@@ -191,7 +191,10 @@ fn a_member_loaded_for_a_tentative_name_follows_those_it_loads() {
             cc("data", &format!("int need(void);\nint value = 5;\nint (*use)(void) = need;\n{}", initializer("data")));
         let need = cc("need", &format!("int need(void) {{ return 3; }}\n{}", initializer("need")));
         for (tag, members) in [("before", [&need, &data]), ("after", [&data, &need])] {
-            let archive = t.archive(&format!("lib{tag}_{arch}.a"), &members.map(|m| m.as_path())).display().to_string();
+            // Without an index of symbols, ld64.lld loads every member.
+            let archive = t.path(&format!("lib{tag}_{arch}.a"));
+            crate::support::llvm_archive(&archive, &members.map(|m| m.as_path()));
+            let archive = archive.display().to_string();
             let (tentative, named) = (tentative.display().to_string(), named.display().to_string());
             let reference = t.path(&format!("ref_{tag}_{arch}"));
             let out = link(&reference_lld_path(Flavor::Ld64Lld), arch, &root, &reference, &[&archive, &named], false);
