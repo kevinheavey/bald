@@ -133,6 +133,8 @@ pub struct Tr<'tcx> {
     copies: HashMap<DefId, bool>,
     /// See `moves_lent`.
     pub moved: HashMap<DefId, bool>,
+    /// See `lends_once`.
+    pub once_lent: HashMap<DefId, bool>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
     instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
@@ -170,6 +172,7 @@ impl<'tcx> Tr<'tcx> {
             expanded: Vec::new(),
             copies: HashMap::new(),
             moved: HashMap::new(),
+            once_lent: HashMap::new(),
             pointed: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
@@ -287,6 +290,7 @@ impl<'tcx> Tr<'tcx> {
             // out where it is called.
             let sig = self.signature(id.to_def_id(), args);
             let made = self.lends(sig.output()) || self.carries(sig.output());
+            let made = made || self.lends_once(id.to_def_id());
             if self.expands(&sig) || made || self.copies_text(id.to_def_id()) || self.moves_lent(id.to_def_id()) {
                 let path = self.path(id.to_def_id());
                 self.expanded.push(path);
@@ -316,6 +320,11 @@ impl<'tcx> Tr<'tcx> {
         self.instances.insert((def, args), name.clone());
         self.queue.push_back((def.expect_local(), args, name.clone()));
         name
+    }
+
+    /// The function that was given a name.
+    pub fn instance_def(&self, name: &str) -> Option<DefId> {
+        self.instances.iter().find(|i| i.1 == name).map(|i| i.0.0)
     }
 
     fn instance_name(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> String {
@@ -879,6 +888,7 @@ impl<'tcx> Tr<'tcx> {
                 let of = args.type_at(0);
                 self.lacks(of.builtin_index().unwrap_or(of), order)
             }
+            ty::Adt(..) if self.boxed_once(t).is_some() => true,
             ty::Adt(_, args) => args.types().any(|t| self.lacks(t, order)),
             _ => false,
         }

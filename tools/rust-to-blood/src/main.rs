@@ -32,6 +32,7 @@ mod lent;
 mod merge;
 mod models;
 mod moved;
+mod once;
 mod or_insert;
 mod order;
 mod parts;
@@ -94,6 +95,7 @@ impl Callbacks for Translate {
         tr.public_roots();
         tr.run();
         tr.check_trapped();
+        tr.check_held();
         let known = tr.errors.len();
         self.uncalled = tr.report_uncalled() > 0;
         self.refused = tr.errors.len();
