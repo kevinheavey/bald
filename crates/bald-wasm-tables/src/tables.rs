@@ -4,6 +4,7 @@ use crate::object::{Import, Object};
 use crate::table_type::{INDIRECT, TableType};
 use anyhow::{Result, ensure};
 use bald_wasm_binary::Ref;
+use bald_wasm_values::numbers::intern;
 use hashbrown::HashMap;
 
 /// Legacy calls have no table relocation. A partial link that also
@@ -53,12 +54,6 @@ pub struct Tables<'a> {
     pub values: HashMap<Ref, u32>,
     pub indirect: Option<u32>,
 }
-#[inline(always)]
-fn shift_definitions<'a>(index: u32, values: impl Iterator<Item = &'a mut u32>) {
-    for value in values.filter(|value| **value >= index) {
-        *value += 1;
-    }
-}
 
 impl<'a> Tables<'a> {
     pub fn layout(
@@ -104,13 +99,8 @@ impl<'a> Tables<'a> {
                     return Err(bald_wasm_resolution::link::import_mismatch(objects, "table import type", refs, r));
                 }
                 index
-            } else if let Some(&index) = imports.get(&key) {
-                index
             } else {
-                let index = out.imports.len() as u32;
-                out.imports.push((import.clone(), ty.clone()));
-                imports.insert(key, index);
-                index
+                intern(&mut imports, &mut out.imports, key, || (import, ty))
             };
             symbols.insert(s.name, index);
             out.values.insert(r, index);
@@ -123,53 +113,47 @@ impl<'a> Tables<'a> {
                 out.imports.push((Import { module: "env", name: s.name, ty: 0 }, output_type(r, s.index)?));
             }
         }
-        let mut definitions = HashMap::new();
-        for &r in refs {
-            let o = &objects[r.0];
-            let s = &o.symbols[r.1];
-            if s.kind != 5 {
-                continue;
-            }
-            if s.name == INDIRECT {
-                ensure!(s.undefined(), "reserved indirect function table must not be defined in input");
-                if let Some(index) = out.indirect {
-                    out.values.insert(r, index);
+        // Legacy MVP objects pin the function table to index zero.
+        // Explicit table symbols permit input tables to come first.
+        let base = out.imports.len() as u32;
+        let defined = |r: Ref| {
+            let s = &objects[r.0].symbols[r.1];
+            s.kind == 5 && !s.undefined()
+        };
+        let own = indirect.filter(|(import, _)| !import).map(|(_, ty)| ty);
+        let mut first = false;
+        if own.is_some() && base == 0 && refs.iter().any(|&r| defined(r)) {
+            for o in objects {
+                if pins_indirect(o)? {
+                    first = true;
+                    break;
                 }
-            } else if !s.undefined() {
-                let ty = output_type(r, s.index)?;
-                let index = *definitions.entry((r.0, s.index)).or_insert_with(|| {
-                    let index = (out.imports.len() + out.definitions.len()) as u32;
-                    out.definitions.push(ty);
-                    index
-                });
-                out.values.insert(r, index);
             }
         }
-        if let Some((false, ty)) = indirect {
-            // Legacy MVP objects pin the function table to index zero.
-            // Explicit table symbols permit input tables to come first.
-            let mut legacy = false;
-            if !out.definitions.is_empty() && out.imports.is_empty() {
-                for o in objects {
-                    if pins_indirect(o)? {
-                        legacy = true;
-                        break;
-                    }
-                }
+        let (before, after) = if first { (own, None) } else { (None, own) };
+        if let Some(ty) = before {
+            out.indirect = Some(base);
+            out.definitions.push(ty);
+        }
+        let mut definitions = HashMap::new();
+        for &r in refs {
+            let s = &objects[r.0].symbols[r.1];
+            if s.kind == 5 && !s.undefined() {
+                ensure!(s.name != INDIRECT, "reserved indirect function table must not be defined in input");
+                let ty = output_type(r, s.index)?;
+                let place = intern(&mut definitions, &mut out.definitions, (r.0, s.index), || ty);
+                out.values.insert(r, base + place);
             }
-            let index = out.imports.len() as u32;
-            if legacy {
-                shift_definitions(index, out.values.values_mut());
-                out.indirect = Some(index);
-                out.definitions.insert(0, ty);
-            } else {
-                out.indirect = Some(index + out.definitions.len() as u32);
-                out.definitions.push(ty);
-            }
+        }
+        if let Some(ty) = after {
+            out.indirect = Some(base + out.definitions.len() as u32);
+            out.definitions.push(ty);
+        }
+        if let Some(index) = out.indirect {
             for &r in refs {
                 let s = &objects[r.0].symbols[r.1];
                 if s.kind == 5 && s.name == INDIRECT {
-                    out.values.insert(r, out.indirect.unwrap());
+                    out.values.insert(r, index);
                 }
             }
         }
