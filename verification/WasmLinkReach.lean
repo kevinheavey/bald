@@ -22,7 +22,7 @@ structure Offered where
 structure Reached where
   things : Array Thing := #[]
   seen : Std.HashSet Thing := {}
-  /-- Files whose constructors run, last first. -/
+  /-- Files whose constructors stay, last first. -/
   live : List Nat := []
   /-- The types of the functions that only trap, and of those that also
   have an address. -/
@@ -217,7 +217,7 @@ def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
   let mut r := r
   let mut work := work
   unless l.callsConstructors do work := work ++ l.destructors.toList
-  let wraps := l.wrapsCommands []
+  let wraps := l.wrapsCommands [] fun _ => false
   for o in offers do
     -- Wrappers of commands get their numbers later.
     if let some c := l.exportClaim wraps o.space o.what then
@@ -230,7 +230,7 @@ def Link.gather (l : Link) (offers : List Offered) : Result Reached := do
   if l.options.movable then
     work := work ++ ["__memory_base", "__table_base"].map fun n => .outside "env" n (.global (l.options.pointer false))
   let found ← l.reachFrom constructors r work
-  if l.wrapsCommands found.live ∧ !(l.running found.live).isEmpty then
+  if l.wrapsCommands found.live found.seen.contains ∧ !(l.running found.live found.seen.contains).isEmpty then
     l.reachFrom constructors found [.made "__wasm_call_ctors"]
   else return found
 

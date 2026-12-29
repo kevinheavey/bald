@@ -581,9 +581,18 @@ def Link.constructors (l : Link) : List Row :=
       if l.lists (f, s) then some (priority, f, s) else none
   (all.mergeSort fun a b => a.1 ≤ b.1).map (·.2)
 
-/-- The constructors that run, given the live files. -/
-def Link.running (l : Link) (live : List Nat) : List Row :=
-  l.constructors.filter fun r => live.contains r.1
+/-- Whether a constructor runs, given the live files and what else the module has. A file that is not live keeps none of its own. But if its
+constructor is a name for a function that the module has anyway, as when files share an inline one, then the function runs for this file too. -/
+def Link.runs (l : Link) (live : List Nat) (kept : Thing → Bool) (r : Row) : Bool :=
+  live.contains r.1 || match l.callee r.1 r.2 with
+    | .ok (.thing (.func f i) _) => kept (.func f i)
+    | _ => false
+
+/-- The constructors that run. -/
+def Link.running (l : Link) (live : List Nat) (kept : Thing → Bool) : List Row := l.constructors.filter (l.runs live kept)
+
+/-- Whether the module has a thing. -/
+def Image.has (im : Image) (t : Thing) : Bool := (im.at t).isSome
 
 /-- Call one constructor, dropping any results. `stub` numbers the functions that trap
 in place of missing weak constructors. -/
@@ -595,13 +604,13 @@ def Link.construct (l : Link) (im : Image) (stub : Row → Option Nat) (r : Row)
   | .ok (.trap type) => if type.params = [] then return .call (← stub r) :: type.results.map fun _ => .drop else none
   | _ => none
 
-/-- Call the constructors of live files. -/
+/-- Call the constructors. -/
 def Link.construction (l : Link) (im : Image) (stub : Row → Option Nat) : Option (List Op) :=
-  ((l.running im.live).mapM (l.construct im stub)).map (·.flatten)
+  ((l.running im.live im.has).mapM (l.construct im stub)).map (·.flatten)
 
 /-- `stub` numbers functions that only trap. -/
 def Link.Stubs (l : Link) (out : Module) (im : Image) (stub : Row → Option Nat) : Prop :=
-  ∀ r ∈ l.running im.live, ∀ t n, l.callee r.1 r.2 = .ok (.trap t) → stub r = some n → n < 2^32 ∧ Traps out n t
+  ∀ r ∈ l.running im.live im.has, ∀ t n, l.callee r.1 r.2 = .ok (.trap t) → stub r = some n → n < 2^32 ∧ Traps out n t
 
 /-- The destructors to run after a command, if libc has any. -/
 def Link.destructors (l : Link) : Option Thing :=
@@ -619,8 +628,8 @@ def Link.callsConstructors (l : Link) : Bool :=
 
 /-- Whether exported functions have to run constructors and destructors. Whoever loads a
 library or a program without a fixed address calls `__wasm_call_ctors`. -/
-def Link.wrapsCommands (l : Link) (live : List Nat) : Bool :=
-  !l.options.movable && !l.callsConstructors && (!(l.running live).isEmpty || l.destructors.isSome)
+def Link.wrapsCommands (l : Link) (live : List Nat) (kept : Thing → Bool) : Bool :=
+  !l.options.movable && !l.callsConstructors && (!(l.running live kept).isEmpty || l.destructors.isSome)
 
 /-- What an exported name can stand for. An `export_name` attribute gives a
 function another name, which its file lists as an export. -/
@@ -839,7 +848,7 @@ def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) :
 def Link.IsCommand (l : Link) (im : Image) (t : Thing) (type : FuncType) (code : List Op) : Prop :=
   let arguments := (List.range type.params.length).map Op.localGet
   ∃ before run after, code = before ++ arguments ++ [run] ++ after ∧
-    (l.running im.live = [] ∧ before = [] ∨
+    (l.running im.live im.has = [] ∧ before = [] ∨
       ∃ n, im.at (.made "__wasm_call_ctors") = some n ∧ before = [.call n]) ∧
     (∃ n, im.at t = some n ∧ run = .call n) ∧
     match l.destructors with
@@ -989,7 +998,7 @@ structure Preserves (l : Link) (out : Module) (im : Image) : Prop where
   exports : ∀ e ∈ out.exports,
     (e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
     (e.space = .func ∧ e.name = relocator ∧ (startup out).loaded.isSome = true) ∨ l.Internal e ∨
-      ∃ c ∈ l.exportClaims (l.wrapsCommands im.live) e, c.Holds out im 32 e.index
+      ∃ c ∈ l.exportClaims (l.wrapsCommands im.live im.has) e, c.Holds out im 32 e.index
   required : ∀ name ∈ l.required, ∃ e ∈ out.exports, e.name = name
   /-- Code without a relocation for them uses memory 0 and table 0. -/
   memory : (memory? out).map (·.wide) = some l.options.wide

@@ -10,10 +10,14 @@ than the claim needs. `join` puts the proofs of the stages together. -/
 namespace WasmLink.Meaning
 open CoreLink
 
-/-- What stays in a module, and the files whose constructors run. -/
+/-- What stays in a module, and the files whose constructors stay. -/
 structure Kept where
   things : Thing → Prop
   live : List Nat
+
+open Classical in
+/-- `things`, as a value. -/
+noncomputable def Kept.has (k : Kept) (t : Thing) : Bool := decide (k.things t)
 
 /-- **Liveness.** Everything that the kept things need is kept. More can be. -/
 structure Keeps (l : Link) (k : Kept) : Prop where
@@ -25,7 +29,7 @@ structure Keeps (l : Link) (k : Kept) : Prop where
   inner : ∀ t, k.things (.slot t) ∨ k.things (.command t) → k.things t
   /-- A required name is that of memory, of a function that a loader calls, or of something that stays. -/
   exports : ∀ name ∈ l.required, name ∈ l.options.memoryNames ∨ name = relocator ∨ l.exported name = [] ∨
-    ∃ space, ∃ c ∈ l.exportClaims (l.wrapsCommands k.live) ⟨name, space, 0⟩, ∀ u, c.thing? = some u → k.things u
+    ∃ space, ∃ c ∈ l.exportClaims (l.wrapsCommands k.live k.has) ⟨name, space, 0⟩, ∀ u, c.thing? = some u → k.things u
 
 /-- What the numbers have to say of a name that the linker defines, as far as they can. The last step gives these names their
 values, so it can only be right if this holds. -/
@@ -70,7 +74,7 @@ structure Spaces (s : Settings) (l : Link) (im : Image) (m : Module) : Prop wher
 structure Exports (s : Settings) (l : Link) (im : Image) (m : Module) : Prop where
   exports : ∀ e ∈ m.exports, (e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
     (e.space = .func ∧ e.name = relocator ∧ (startup m).loaded.isSome = true) ∨ l.Internal e ∨
-      ∃ c ∈ l.exportClaims (l.wrapsCommands im.live) e, c.Holds m im 32 e.index
+      ∃ c ∈ l.exportClaims (l.wrapsCommands im.live im.has) e, c.Holds m im 32 e.index
   required : ∀ name ∈ l.required, ∃ e ∈ m.exports, e.name = name
   table : s.exportTable = true → ∃ e ∈ m.exports, e.name = tableName ∧ e.space = .table
 
@@ -231,7 +235,10 @@ theorem right_iff {s : Settings} {l : Link} {b : ByteArray} :
         · exact .inl hn
         · exact .inr (.inl hn)
         · exact .inr (.inr (.inl hn))
-        · refine .inr (.inr (.inr ⟨e.space, c, hc, fun u hu => ?_⟩))
+        · have same : Kept.has ⟨fun t => (im.at t).isSome = true, im.live⟩ = im.has := by
+            funext t
+            simp [Kept.has, Image.has]
+          refine .inr (.inr (.inr ⟨e.space, c, same.symm ▸ hc, fun u hu => ?_⟩))
           obtain ⟨_, hu⟩ := hh.placed hu
           simp [hu]
     · refine ⟨fun _ => .rfl, rfl, h.distinct, h.apart, h.stack, h.table, fun f s n info bytes fixups hn hs => ?_,

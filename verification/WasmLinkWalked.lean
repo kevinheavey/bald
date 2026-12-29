@@ -47,7 +47,7 @@ def Link.Counted (l : Link) : Prop := ∀ (f : Nat) (o : ObjectFile) (i : Nat) (
 /-- What a required name owes in `Marks.Closed`. -/
 def Marks.Exports (l : Link) (k : Marks) (name : String) : Prop :=
   name ∈ l.options.memoryNames ∨ name = relocator ∨ l.exported name = [] ∨
-    ∃ space, ∃ r ∈ l.exported name, ∃ c, l.exportClaim (l.wrapsCommands k.live) space r = some c ∧
+    ∃ space, ∃ r ∈ l.exported name, ∃ c, l.exportClaim (l.wrapsCommands k.live k.holds) space r = some c ∧
       ∀ u offset, r = .thing u offset → k.has u
 
 variable {w : Walked} {x : Selected} {l : Link} {live : List Nat}
@@ -169,7 +169,7 @@ theorem Walked.Reached.exports_symbol (h : w.Reached x l (w.marks x l live)) (fi
     exact ⟨r, chosen, Option.bind_eq_some_iff.mpr ⟨s, sym, by rw [hx]; rfl⟩⟩
   have has : ∀ u offset, d = .thing u offset → (w.marks x l live).has u :=
     fun u offset e => h.marked fits counted (f := r.1) (i := r.2) sym defines mark (e ▸ hx)
-  have : ∃ space c, l.exportClaim (l.wrapsCommands (w.marks x l live).live) space d = some c := by
+  have : ∃ space c, l.exportClaim (l.wrapsCommands (w.marks x l live).live (w.marks x l live).holds) space d = some c := by
     unfold Link.definition at hx
     split at hx
     · cases hx; exact ⟨.func, _, rfl⟩

@@ -182,7 +182,7 @@ def Writer.function (w : Writer) (s : Source) : Result (FuncType × ByteArray) :
     return (⟨[], []⟩, codeOf (← must (l.construction w.image stub) "a constructor takes arguments"))
   | .thing (.command t) =>
     let type ← must (l.typeOf t) "an exported function has no type"
-    let constructs := !(l.running w.image.live).isEmpty
+    let constructs := !(l.running w.image.live w.image.has).isEmpty
     return (type, codeOf (← must (l.commandCode w.image t type constructs) "cannot wrap an exported function"))
   | .thing t => throw s!"{repr t} is not a function"
 
@@ -318,7 +318,7 @@ def Plan.write (p : Plan) : Result (Writer × Module × Array String) := do
       type (← must ((defined? o.module isTag o.module.tags i).bind (Meaning.typeAt o.module)) s!"{o.path}: no tag {i}")
     | _ => throw "not a tag"
   let globals ← p.globals.mapM w.global
-  let exports ← p.offers.toArray.mapM (w.export_ (w.link.wrapsCommands w.image.live))
+  let exports ← p.offers.toArray.mapM (w.export_ (w.link.wrapsCommands w.image.live w.image.has))
   let first := (outsideFunctions p.imports)
   let own (f : Source → Bool) := (p.functions.findIdx? f).map (first+·)
   let relocators := (own fun | .relocator => true | _ => false).toArray.map fun n => (⟨relocator, .func, n⟩ : Export)

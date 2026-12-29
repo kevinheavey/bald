@@ -48,35 +48,16 @@ def Link.listing (l : Link) (f : Nat) : List (Nat × Row) :=
   ((l.files[f]?.map (·.inits)).getD []).filterMap fun (priority, s) =>
     if l.lists (f, s) then some (priority, f, s) else none
 
-/-- It is enough to sort the constructors of live files. -/
-theorem Link.running_eq (l : Link) (live : List Nat) :
-    l.running live = (((l.listed.filter live.contains).flatMap l.listing).mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.2) := by
+/-- It is enough to sort the constructors that run. -/
+theorem Link.running_eq (l : Link) (live : List Nat) (kept : Thing → Bool) :
+    l.running live kept =
+      ((l.listed.flatMap fun f => (l.listing f).filter (l.runs live kept ∘ (·.2))).mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.2) := by
   have same : l.constructors = ((l.listed.flatMap l.listing).mergeSort fun a b => decide (a.1 ≤ b.1)).map (·.2) := rfl
-  rw [Link.running, same, List.filter_map, filter_mergeSort (fun a : Nat × Row => a.1)]
-  congr 2
-  induction l.listed with
-  | nil => rfl
-  | cons f fs ih =>
-    rw [List.flatMap_cons, List.filter_append, ih, List.filter_cons]
-    have each : (l.listing f).filter ((fun r : Row => live.contains r.1) ∘ (·.2)) = if live.contains f then l.listing f else [] := by
-      have mine : ∀ x ∈ l.listing f, x.2.1 = f := by
-        intro x m
-        obtain ⟨c, _, h⟩ := List.mem_filterMap.mp m
-        by_cases k : l.lists (f, c.2) = true
-        · simp only [k, ite_true, Option.some.injEq] at h
-          rw [← h]
-        · simp [k] at h
-      split
-      · rename_i h
-        exact List.filter_eq_self.mpr fun x m => by simpa [mine x m] using h
-      · rename_i h
-        exact List.filter_eq_nil_iff.mpr fun x m => by simpa [mine x m] using h
-    rw [each]
-    split <;> simp
+  rw [Link.running, same, List.filter_map, filter_mergeSort (fun a : Nat × Row => a.1), List.filter_flatMap]
 
 /-- If each constructor has its code, all of them have it, one after the other. -/
 theorem Link.construction_calls {l : Link} {im : Image} {stub : Row → Option Nat} {calls : List α} {code : α → List Op}
-    (each : (l.running im.live).map (l.construct im stub) = calls.map fun c => some (code c)) :
+    (each : (l.running im.live im.has).map (l.construct im stub) = calls.map fun c => some (code c)) :
     l.construction im stub = some (calls.flatMap code) := by
   have go : ∀ {rs : List Row} {calls : List α}, rs.map (l.construct im stub) = calls.map (fun c => some (code c)) →
       rs.mapM (l.construct im stub) = some (calls.map code) := by
@@ -95,7 +76,7 @@ theorem Link.construction_calls {l : Link} {im : Image} {stub : Row → Option N
 
 /-- A command is right if its code runs the constructors when there are any, then the function, then the destructors. -/
 theorem Link.isCommand {l : Link} {im : Image} {t : Thing} {type : FuncType} {before after : Option Nat} {n : Nat}
-    (constructs : match before with | some c => im.at (.made "__wasm_call_ctors") = some c | none => l.running im.live = [])
+    (constructs : match before with | some c => im.at (.made "__wasm_call_ctors") = some c | none => l.running im.live im.has = [])
     (target : im.at t = some n)
     (ends : l.destructors.map im.at = after.map some) :
     l.IsCommand im t type ((before.map Op.call).toList++(List.range type.params.length).map .localGet++[.call n]++(after.map Op.call).toList) := by

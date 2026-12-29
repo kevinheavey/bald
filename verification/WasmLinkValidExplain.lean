@@ -131,7 +131,7 @@ def Link.checkOwn (l : Link) (im : Image) (out : Module) (s : Preparation) (k : 
       require ((l.symbol? r).any (·.kind = .func)) "a constructor is not a function"
       match l.callee r.1 r.2 with
       | .ok (.thing t 0) => require ((im.at t).all (· < 2^32)) "a number is too large"
-      | _ => .ok ()) (l.running im.live)
+      | _ => .ok ()) (l.running im.live im.has)
   | .command (.func f i) => do
     let type ← must (l.typeOf (.func f i)) "no type"
     require (type.params.length < 2^32) "too many parameters"

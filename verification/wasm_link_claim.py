@@ -12,6 +12,7 @@ many random links there are.
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import os
+from itertools import product
 from pathlib import Path
 import random
 import subprocess
@@ -298,14 +299,23 @@ def slots(data, name):
 
 def mentions(work):
     """What custom sections hold for functions and data that are kept, dropped, replaced or missing."""
-    code = "i32.const 1\n call kept\n call over\n call called\n call outside\n i32.const taken\n i32.add\n i32.const object\n i32.add"
+    def code(slot, address):
+        return (f"i32.const 1\n call kept\n call over\n call called\n call outside\n i32.const taken{slot}\n i32.add\n"
+                f" i32.const object{address}\n i32.add")
+
     head = "".join(f".functype {name} (i32) -> (i32)\n" for name in FUNCTIONS) + ".weak missing\n.weak called\n.weak missingobject\n"
     weak = lambda text: text.replace(".globl", ".weak")
-    source = head + assembly("main", code) + "".join(assembly(name, "local.get 0") for name in ("kept", "dead", "taken"))
+    source = "".join(assembly(name, "local.get 0") for name in ("kept", "dead", "taken"))
     source += weak(assembly("over", "local.get 0")) + datum("object") + datum("deadobject") + weak(datum("overobject"))
     commands = 0
-    for name in ("notes", "llvm.func_attr.annotate.x"):
-        text = source + f'\n.section .custom_section.{name},"",@\n'
+    ways = {"": ([], ["--table-base=5"], ["--export=dead", "--export=overobject"]),
+            "pic": (["-shared"], ["-pie"], ["-shared", "-Bsymbolic"])}
+    for name, way in product(("notes", "llvm.func_attr.annotate.x"), ways):
+        if way:
+            # The loader can replace the others.
+            source = source.replace(".hidden", ".globl").replace(".globl taken\n", ".hidden taken\n", 1)
+        text = head + assembly("main", code(*("@TBREL", "@MBREL") if way else ("", ""))) + source
+        text +=  f'\n.section .custom_section.{name},"",@\n'
         text += "".join(f".int32 {f}{what}\n" for f in FUNCTIONS for what in ("", "+3", "@FUNCINDEX")) + "".join(f".int32 {o}+1\n" for o in OBJECTS)
         (work / "a.s").write_text(text)
         (work / "b.s").write_text(assembly("over", "i32.const 7") + datum("overobject"))
@@ -315,8 +325,8 @@ def mentions(work):
         for form in (offsets, slots(offsets, name)):
             (work / "a.o").write_bytes(form)
             # With --no-gc-sections, the checker would not find the functions that nothing but these sections names.
-            for options in ([], ["--table-base=5"], ["--export=dead", "--export=overobject"]):
-                args = ["--no-entry", "--export=main", "--allow-undefined", *options, work / "a.o", work / "b.o"]
+            for options in ways[way]:
+                args = ["--no-entry", *(["--experimental-pic"] if way else []), "--export=main", "--allow-undefined", *options, work / "a.o", work / "b.o"]
                 commands += 1
                 for linker, path in ALL.items():
                     output = work / f"{linker}.wasm"

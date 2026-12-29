@@ -200,7 +200,7 @@ inductive Explained (l : Link) (im : Image) (out : Module) (k : Nat) : Prop
   | forwards {type n body} : Forwards out type k n → functionAt out n = some (type, body) → n < 2^32 → type.params.length < 2^32 → Explained l im out k
   /-- It runs the constructors. -/
   | constructors : im.at (.made "__wasm_call_ctors") = some k →
-      (∀ r ∈ l.running im.live, (l.symbol? r).any (·.kind = .func) = true ∧ ∀ t n, l.callee r.1 r.2 = .ok (.thing t 0) → im.at t = some n → n < 2^32) →
+      (∀ r ∈ l.running im.live im.has, (l.symbol? r).any (·.kind = .func) = true ∧ ∀ t n, l.callee r.1 r.2 = .ok (.thing t 0) → im.at t = some n → n < 2^32) →
       Explained l im out k
   /-- It wraps an exported command. -/
   | command {f i type} : im.at (.command (.func f i)) = some k → l.typeOf (.func f i) = some type → type.params.length < 2^32 →

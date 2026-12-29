@@ -3647,8 +3647,8 @@ Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#st
 
 **Proved about Bald's Rust,** in [bald-wasm-linker-code](../crates/bald-wasm-linker-code/src/lib.rs):
 
-- `constructors` gives the constructors that `Link.running` asks for, each once and in order (`constructors_running`). It assumes that the caller passes the live files in the
-  order of the link, and that its closure finds a function for exactly the symbols that `Link.lists` counts.
+- `constructors` gives the constructors that `Link.running` asks for, each once and in order (`constructors_running`). It assumes that the caller passes the files in the
+  order of the link, and that its closure finds a function for exactly the symbols that `Link.lists` and `Link.runs` count.
 - The bytes of `call_constructors` are what `Link.Made` asks of `__wasm_call_ctors` (`call_constructors_made`), if each call has the number and results of
   the constructor in its place.
 - The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls.

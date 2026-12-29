@@ -43,7 +43,7 @@ says that one choice of numbers (`Image`) explains the whole module:
   `export_name` takes the place of the symbol's name.
 - Memory and the globals that hold addresses are as wide as `-m` and every input say. Code need not
   depend on that, but the host sees the type of an exported memory or global.
-- Constructors of live files run once each, in order of priority, either
+- Each constructor that a live file lists runs once, in order of priority, either
   through `__wasm_call_ctors` or in the wrapper of each exported command.
 - Symbols that the linker defines hold what programs rely on. For example,
   `__heap_base` is above all data, and `__start_x` to `__stop_x` covers
@@ -146,9 +146,9 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - wasm-ld runs the constructors of every object named on the command line and of
   `--whole-archive` members. Those of a member that was loaded to supply a symbol run only if
   something in it is live after garbage collection. `Image.live` is that set of files.
-- When two files define the same weak constructor and one of them is a loaded archive member with nothing live
-  in it, wasm-ld runs the constructor twice: it checks whether the function is live, and the other file's copy
-  makes it so. Bald runs it once, as neither linker runs that member's other constructors.
+- A loaded archive member with nothing live in it keeps no constructor of its own. But if it lists a function that the module has anyway, as when it shares
+  an `inline` constructor with a live file, wasm-ld runs that function for the member too: it checks whether the function is live, not the file.
+  `Link.runs` says so, and Bald does the same since 2026-12-29.
 - An `inline` function can be a constructor in one file and an ordinary function in another. The file that keeps the COMDAT group may be the one that
   does not list it. A list of constructors names functions, so each entry runs what the link chose for the name, also if its own copy was discarded, and
   two entries run it twice (`Link.lists`). Only a local function goes with its group. A missing weak constructor traps.
