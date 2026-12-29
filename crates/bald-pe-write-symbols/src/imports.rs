@@ -6,7 +6,8 @@ use bald_coff_types::{IMAGE_FILE_MACHINE_ARM64, IMAGE_SYM_UNDEFINED};
 use bald_pe_externals::Externals;
 use bald_pe_gnu_import_order as gnu_order;
 use bald_pe_import as import;
-use bald_pe_import_selection::{ImportSelection, add_import, import_of, select_import};
+use bald_pe_import_selection::chosen::{Chosen, split_late};
+use bald_pe_import_selection::{ImportSelection, import_of, select_import};
 use bald_pe_placements::Placements;
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::collect_forced_symbols;
@@ -42,20 +43,14 @@ pub fn plan<'a>(
     let ec = machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC;
     let forced_symbols = collect_forced_symbols(objects, gnu_ld)?;
     let mut forced_imports = FxHashSet::default();
-    let mut needed = Vec::new();
-    let mut needed_seen = FxHashSet::default();
-    let mut thunk_syms = Vec::new();
-    let mut thunk_seen = FxHashSet::default();
+    let mut chosen = Chosen::default();
     let mut selection = ImportSelection {
         alternate_names: alternate_by_source,
         defined,
         coff_weak: coff_weak_by_source,
         available: &available,
         ends: Default::default(),
-        needed: &mut needed,
-        needed_seen: &mut needed_seen,
-        thunk_symbols: &mut thunk_syms,
-        thunk_seen: &mut thunk_seen,
+        chosen: &mut chosen,
     };
     select_relocation_imports(par, objects, (&sections.placements, &sections.externals), (gc, ec), &mut selection)?;
     for object in objects.iter().filter(|_| !gc && (safe_seh || guard_cf)) {
@@ -91,13 +86,13 @@ pub fn plan<'a>(
             select(name, &mut selection, ec);
         }
     }
-    if gnu_ld && selection.needed_seen.len() < available.len() {
+    if gnu_ld && selection.chosen.needed.len() < available.len() {
         // A data import extracted before a native definition still supplies
         // its IAT slot. GNU keeps the import even when all bare uses bind locally.
         for import in imports {
             let name = import.name.as_slice();
             if import.import_type == bald_coff_archive::IMPORT_TYPE_DATA
-                && !selection.needed_seen.contains(name)
+                && !selection.chosen.needs(&import.name)
                 && defined.contains_key(name)
             {
                 select(&[b"__imp_", name].concat(), &mut selection, ec);
@@ -114,7 +109,7 @@ pub fn plan<'a>(
                 let slot = name.strip_prefix(b"__imp_");
                 available.get(slot.unwrap_or(name)).is_some_and(|import| {
                     (slot.is_some() || import.import_type != bald_coff_archive::IMPORT_TYPE_DATA)
-                        && (keep_unused || needed_seen.contains(import.name.as_slice()))
+                        && (keep_unused || chosen.needs(&import.name))
                         && !(gnu_ld && import.direct_dll && slot.is_none())
                 })
             };
@@ -127,24 +122,24 @@ pub fn plan<'a>(
             }
         } else {
             super::symbols::check_import_duplicates(imports, defined, gnu_ld, |name| {
-                keep_unused || needed_seen.contains(name)
+                keep_unused || chosen.needs(name)
             })?;
         }
     }
     // Every loaded code import keeps its thunk when section GC is disabled.
     if !gc && !gnu_ld {
         for import in imports {
-            if import.import_type == 0 && needed_seen.contains(import.name.as_slice()) {
+            if import.import_type == 0 && chosen.needs(&import.name) {
                 // And in an ARM64EC link, its ARM64EC thunk too.
                 let aux = bald_pe_arm64ec_imports::aux_thunk(ec, import.name.as_slice());
-                for name in std::iter::once(import.name.clone()).chain(aux.map(BString::from)) {
-                    if thunk_seen.insert(name.clone()) {
-                        thunk_syms.push(name);
-                    }
+                chosen.add_thunk(&import.name);
+                if let Some(aux) = aux {
+                    chosen.add_thunk(&BString::from(aux));
                 }
             }
         }
     }
+    let Chosen { mut needed, thunk_symbols: thunk_syms, .. } = chosen;
     // GNU SORT(*) compares archive names, then the DLL-named synthetic ILF
     // member. LLD uses the extractor's import-file discovery order.
     if gnu_ld {
@@ -154,8 +149,7 @@ pub fn plan<'a>(
         // therefore preserves its discovery ranks, not archive member offsets.
         needed.sort_by_cached_key(|import| std::ptr::from_ref(available[import.symbol.as_slice()]).addr());
     }
-    let (delayed, needed): (Vec<_>, Vec<_>) =
-        needed.into_iter().partition(|n| delay_load.iter().any(|dll| dll.as_bytes().eq_ignore_ascii_case(&n.dll)));
+    let (delayed, needed) = split_late(needed, delay_load);
     if let Some(invalid) = delayed.iter().filter(|n| available[n.symbol.as_slice()].import_type != 0).min_by(|a, b| {
         let (a, b) = (available[a.symbol.as_slice()], available[b.symbol.as_slice()]);
         if gnu_ld {
@@ -213,8 +207,8 @@ fn select(name: &[u8], selection: &mut ImportSelection<'_>, ec: bool) -> bool {
         && role != Role::Thunk
     {
         let selected = select_import(&[b"__imp_".as_slice(), &import].concat(), selection);
-        if role == Role::AuxThunk && selected && selection.thunk_seen.insert(BString::from(name)) {
-            selection.thunk_symbols.push(BString::from(name));
+        if role == Role::AuxThunk && selected {
+            selection.chosen.add_thunk(&BString::from(name));
         }
         return selected;
     }
@@ -408,8 +402,8 @@ fn select_relocation_imports(
     let found: Vec<Vec<_>> = (par.into_iter(candidates))
         .map(|names| Ok(names?.into_iter().filter_map(|name| import_of(name, shared)).collect()))
         .collect::<Result<_>>()?;
-    for import in found.into_iter().flatten() {
-        add_import(import, selection);
+    for (import, slot) in found.into_iter().flatten() {
+        selection.chosen.add(import, slot);
     }
     Ok(())
 }

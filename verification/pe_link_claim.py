@@ -279,8 +279,7 @@ def late(work):
                 made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL)
                 found = verdict(work, "out.exe", called, args) if made.returncode == 0 else "refused"
-                # The Lean linker writes any load configuration that has a name. The claim leaves that open.
-                if found != wanted and (maker != "lean" or found != {10}):
+                if found != wanted:
                     ERRORS.append(f"{name} as {called}, a definition in {last} after the library: {found}")
 
 

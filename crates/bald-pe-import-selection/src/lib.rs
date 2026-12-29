@@ -2,11 +2,12 @@
 
 //! Which imports a link's references use.
 
-use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
-use bald_pe_import as import;
+pub mod chosen;
+
+use bald_coff_archive::ShortImport;
 use bald_pe_names::names;
-use bstr::BString;
-use rustc_hash::{FxHashMap, FxHashSet};
+use chosen::Chosen;
+use rustc_hash::FxHashMap;
 
 pub struct ImportSelection<'a> {
     pub alternate_names: &'a FxHashMap<&'a [u8], &'a [u8]>,
@@ -17,10 +18,7 @@ pub struct ImportSelection<'a> {
     /// What long chains of the two maps' aliases lead to: an import, and
     /// whether to its slot.
     pub ends: bald_pe_names::chains::Ends<Option<(&'a ShortImport, bool)>>,
-    pub needed: &'a mut Vec<import::Needed>,
-    pub needed_seen: &'a mut FxHashSet<BString>,
-    pub thunk_symbols: &'a mut Vec<BString>,
-    pub thunk_seen: &'a mut FxHashSet<BString>,
+    pub chosen: &'a mut Chosen,
 }
 
 /// The import that `name` leads to, if any, and whether to its slot.
@@ -45,30 +43,11 @@ pub fn import_of<'a>(name: &[u8], selection: &ImportSelection<'a>) -> Option<(&'
     selection.ends.follow(name, None, step, aliases)
 }
 
+/// Whether `name` leads to an import, which is then kept.
 pub fn select_import(name: &[u8], selection: &mut ImportSelection<'_>) -> bool {
     let found = import_of(name, selection);
-    found.is_some_and(|found| add_import(found, selection))
-}
-
-/// Keep `import`, whose slot or else its function is used.
-pub fn add_import((import, slot): (&ShortImport, bool), selection: &mut ImportSelection<'_>) -> bool {
-    let base = import.name.as_slice();
-    if !selection.needed_seen.contains(base) {
-        selection.needed_seen.insert(BString::from(base));
-        selection.needed.push(import::Needed {
-            dll: import.dll.clone(),
-            symbol: BString::from(base),
-            name: import.import_name.clone(),
-            hint: import.ordinal_or_hint,
-            by_ordinal: import.ordinal().is_some(),
-        });
+    if let Some((import, slot)) = found {
+        selection.chosen.add(import, slot);
     }
-    // A bare code reference (no __imp_ prefix) needs a thunk. A forced
-    // data import has no relocation to resolve, but still keeps its
-    // IAT entry and import descriptor live.
-    if !slot && import.import_type == IMPORT_TYPE_CODE && !selection.thunk_seen.contains(base) {
-        selection.thunk_seen.insert(BString::from(base));
-        selection.thunk_symbols.push(BString::from(base));
-    }
-    true
+    found.is_some()
 }

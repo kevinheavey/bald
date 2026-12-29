@@ -30,6 +30,41 @@ structure Need.Grants (libraries : List Import) (needs : List Need) (slot : Stri
 structure Need.Apart (needs : List Need) (slot : String → Option Nat) : Prop where
   slots : ∀ n ∈ needs, ∀ m ∈ needs, ∀ a, slot n.symbol = some a → slot m.symbol = some a → n = m
 
+/-- The addresses of two tables as one. -/
+def Need.both (one two : String → Option Nat) (name : String) : Option Nat := one name <|> two name
+
+/-- **Ordinary and delayed imports are in two tables**, each with slots of its own. Together they are as one, if no symbol is in both. -/
+theorem Need.join {early late : List Need} {now later : List Import} {one two : String → Option Nat} (first : Need.Grants now early one false)
+    (second : Need.Grants later late two true) (a : Need.Apart early one) (b : Need.Apart late two) (other : ∀ n ∈ late, one n.symbol = none)
+    (away : ∀ n ∈ early, ∀ m ∈ late, ∀ p, one n.symbol = some p → two m.symbol ≠ some p) :
+    Need.Grants now early (Need.both one two) false ∧ Need.Grants later late (Need.both one two) true ∧ Need.Apart (early ++ late) (Need.both one two) := by
+  have left_ : ∀ n ∈ early, Need.both one two n.symbol = one n.symbol := by
+    intro n hn
+    obtain ⟨p,at_,_⟩ := first.every n hn
+    simp [Need.both,at_]
+  have right_ : ∀ n ∈ late, Need.both one two n.symbol = two n.symbol := by
+    intro n hn
+    simp [Need.both,other n hn]
+  refine ⟨⟨fun n hn => by rw [left_ n hn]; exact first.every n hn,fun m hm => ?_⟩,⟨fun n hn => by rw [right_ n hn]; exact second.every n hn,fun m hm => ?_⟩,⟨?_⟩⟩
+  · obtain ⟨slow,full,each⟩ := first.nothing_else m hm
+    refine ⟨slow,full,fun s hs => ?_⟩
+    obtain ⟨n,hn,at_,rest⟩ := each s hs
+    exact ⟨n,hn,by rw [left_ n hn]; exact at_,rest⟩
+  · obtain ⟨slow,full,each⟩ := second.nothing_else m hm
+    refine ⟨slow,full,fun s hs => ?_⟩
+    obtain ⟨n,hn,at_,rest⟩ := each s hs
+    exact ⟨n,hn,by rw [right_ n hn]; exact at_,rest⟩
+  · intro n hn m hm p one_ two_
+    rcases List.mem_append.mp hn with hn | hn <;> rcases List.mem_append.mp hm with hm | hm
+    · rw [left_ n hn] at one_; rw [left_ m hm] at two_
+      exact a.slots n hn m hm p one_ two_
+    · rw [left_ n hn] at one_; rw [right_ m hm] at two_
+      exact absurd two_ (away n hn m hm p one_)
+    · rw [right_ n hn] at one_; rw [left_ m hm] at two_
+      exact absurd one_ (away m hm n hn p two_)
+    · rw [right_ n hn] at one_; rw [right_ m hm] at two_
+      exact b.slots n hn m hm p one_ two_
+
 /-- The needs come from import records of the link. -/
 def Need.From (l : Link) (needs : List Need) : Prop :=
   ∀ n ∈ needs, ∃ (f : Nat) (i : ImportFile), l.resolved.files[f]? = some (.import i) ∧ n = ⟨i.library,i.symbol,i.source⟩
@@ -146,8 +181,57 @@ theorem invites (all : v.imports.toList = now ++ later) (one : Need.Grants now e
   obtain ⟨n,hn,_,lib,src,_⟩ := each s (Array.mem_toList_iff.mp hs)
   exact ⟨_,offered n hn,lib.symm,by rw [src]; exact same_source _ _⟩
 
+/-- The first contents of a delayed slot load the DLL that the slot is of, with the row of number `j`. -/
+def Loads (l : Link) (x : Output) (im : Image) (later : List Import) (a : Nat) : Prop :=
+  ∃ (j : Nat) (m : Import) (s : ImportName) (helper : Nat), later[j]? = some m ∧ (a,s) ∈ m.slots ∧ x.late a = some ((x.view.directory 13).1+32*j,helper) ∧
+    ∃ t offset, l.named l.options.helper = .ok (.place t offset) ∧ im.reach t offset = some helper
+
+/-- A delayed slot is as the claim wants it. -/
+theorem late_placed (read : output b v r = .ok x) (all : v.imports.toList = now ++ later) (one : Need.Grants now early slot false)
+    (two : Need.Grants later late slot true) (split_ : Need.Split l early late) (apart : Need.Apart (early ++ late) slot) {f : Nat} {i : ImportFile}
+    (at_ : l.resolved.files[f]? = some (.import i)) (needed : (⟨i.library,i.symbol,i.source⟩ : Need) ∈ late) {a : Nat} (here : slot i.symbol = some a)
+    (loads : Loads l x im later a) : l.Placed x im (.slot f 0) a := by
+  obtain ⟨a',has,binds⟩ := slot_binds (i := i) read all one two split_ apart (List.mem_append_right _ needed)
+  cases here.symm.trans has
+  have slow := split_.later _ needed
+  dsimp only at slow
+  obtain ⟨j,m,s,helper,nth,entry,code,t,offset,named,there⟩ := loads
+  refine ⟨_,_,slot_of at_,by rw [binds]; simp [same_source],fun _ => ⟨_,helper,code,?_,t,offset,named,there⟩⟩
+  have view : x.view = v := by
+    unfold output at read
+    split at read <;> obtain ⟨_,_,read⟩ := bind_ok.mp read <;> cases read <;> rfl
+  have listed : x.view.imports.toList.filter (·.delayed) = later := by
+    rw [view,all,List.filter_append,List.filter_eq_nil_iff.mpr fun m hm => by simp [(one.nothing_else m hm).1],List.nil_append]
+    exact List.filter_eq_self.mpr fun m hm => (two.nothing_else m hm).1
+  unfold Output.delays
+  rw [listed]
+  refine List.any_eq_true.mpr ⟨((x.view.directory 13).1+32*j,m),List.mem_map.mpr ⟨(m,j),?_,rfl⟩,?_⟩
+  · rw [List.mem_zipIdx_iff_getElem?]; exact nth
+  · simp only [beq_self_eq_true,Bool.true_and]
+    rw [Array.any_eq_true']
+    exact ⟨_,entry,by simp⟩
+
+/-- **The stage for imports**, if each slot that has an address is that of an import record. The libraries of the older kind are not such. -/
+theorem imported (read : output b v r = .ok x) (all : v.imports.toList = now ++ later) (one : Need.Grants now early slot false)
+    (two : Need.Grants later late slot true) (split_ : Need.Split l early late) (apart : Need.Apart (early ++ late) slot) (from_ : Need.From l (early ++ late))
+    (slots : ∀ f n a, im.at (.slot f n) = some a → n = 0 ∧ ∃ i, l.resolved.files[f]? = some (.import i) ∧ (⟨i.library,i.symbol,i.source⟩ : Need) ∈ early ++ late ∧
+      slot i.symbol = some a)
+    (loads : ∀ n ∈ late, ∀ a, slot n.symbol = some a → Loads l x im later a)
+    (jumps : ∀ f a, im.at (.jump f) = some a → ∃ slot, im.at (.slot f 0) = some slot ∧ x.through a = some slot) : Imported l x im := by
+  have view : x.view = v := by
+    unfold output at read
+    split at read <;> obtain ⟨_,_,read⟩ := bind_ok.mp read <;> cases read <;> rfl
+  refine ⟨fun f n a here => ?_,jumps,by rw [view]; exact invites all one two split_ from_⟩
+  obtain ⟨rfl,i,at_,needed,has⟩ := slots f n a here
+  rcases List.mem_append.mp needed with needed | needed
+  · exact slot_placed read all one two split_ apart at_ needed has
+  · exact late_placed read all one two split_ apart at_ needed has (loads _ needed a has)
+
 end
 
+#print axioms late_placed
+#print axioms imported
+#print axioms Need.join
 #print axioms slot_binds
 #print axioms slot_placed
 #print axioms invites
