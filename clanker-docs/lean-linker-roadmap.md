@@ -196,7 +196,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
 | [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved | Now |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
-| [133](#stream-133-proofs-that-keep-passing) | Run every proof on the current `main`, repair those that no longer match Bald and make them last | Now |
+| [133](#stream-133-proofs-that-keep-passing) | Keep every proof passing on `main`, repair those that no longer match Bald and make them last | Now |
 | [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Finished |
 | [135](#stream-135-webassembly-code-and-data) | Prove that Bald fills in the code and data of a WebAssembly module as the claim asks | Now |
 | [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
@@ -3519,19 +3519,21 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
 
 ## Stream 133: proofs that keep passing
 
-On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brought their proofs along.
-They are repaired: on 2026-12-29 [a full run](https://github.com/kevinheavey/bald/actions/runs/52534218281) on 7407d7623a passed the whole catalog, with the mutants, and every
-other job but `lean (control)`. There Aeneas itself crashed, in the fork's own test, and Bald's control proofs passed locally. The pin 92fc2af12b
-fixes that crash. All 360 entries translate the same with it as with 189389ad97, in both overflow modes. It has yet to pass a full run.
+On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brought their proofs along. They are repaired. That evening the whole
+catalog passed, in both overflow modes and with the mutants, and so did every other job of both workflows:
+[`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52581631373) on d1ba265237, with the pin 92fc2af12b, and
+[`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52565835073) on a89eb597b8. No nightly run has passed both since.
+
+`scripts/changed-proofs.py` now names each proof that broke that week for the change that broke it. It had missed the WebAssembly suites whose crates only
+their Python script names. In its second list a proof can break too, as `elf-relink` did, so run the comparison that it prints.
 
 **Next:**
 
-1. Run every proof on a recent `main`, in both overflow modes and with the mutants, and repair what fails. Keep each statement as strong
-   as it was. If Bald is wrong, fix Bald.
-2. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report until a nightly run passes.
-3. For each repair, ask whether an ordinary edit would break the proof again. Prove what the function returns rather than follow its
-   code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks.
-4. Make `scripts/changed-proofs.py` name what a change breaks, wherever a break of the last week escaped it.
+1. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report until two nightly runs in a row pass.
+   Keep each statement as strong as it was. If Bald is wrong, fix Bald. The slowest shard took 74 to 92 of its 120 minutes, so add shards when catalogs grow.
+2. For each repair, ask whether an ordinary edit would break the proof again. Prove what the function returns rather than follow its
+   code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks. `refusal_known` now names only the options of its statement. The repairs of
+   `CacheGc`, `KeptHint` and `PatchHeader` have not been looked at for this.
 
 Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
 
