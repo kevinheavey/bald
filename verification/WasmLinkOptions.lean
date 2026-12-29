@@ -135,8 +135,9 @@ def flag? (s : Settings) : String → Option Settings
   | "no-whole-archive" => some {s with whole := false}
   | "start-lib" => some {s with lib := true}
   | "end-lib" => some {s with lib := false}
-  | "import-memory" => some {s with importMemory := some ("env", "memory")}
-  | "export-memory" => some {s with exportMemory := some "memory"}
+  -- As in wasm-ld, these don't replace the names that another option gives.
+  | "import-memory" => some {s with importMemory := s.importMemory <|> some ("env", "memory")}
+  | "export-memory" => some {s with exportMemory := s.exportMemory <|> some "memory"}
   | "import-table" => some {s with importTable := true}
   | "export-table" => some {s with exportTable := true}
   | "growable-table" => some {s with growableTable := true}
@@ -186,7 +187,8 @@ def value? (s : Settings) (name : String) : Option (String → Result Settings) 
   -- As in wasm-ld and Bald, zero is no base.
   | "global-base" => size fun n => {s with globalBase := if n = 0 then none else some n}
   | "table-base" => size fun n => {s with tableBase := n}
-  | "initial-memory" => size fun n => {s with initialMemory := some n}
+  -- As in wasm-ld, 0 leaves the size to the linker.
+  | "initial-memory" => size fun n => {s with initialMemory := if n = 0 then none else some n}
   | "initial-heap" => size fun n => {s with initialHeap := n}
   -- As in wasm-ld, 0 means no maximum.
   | "max-memory" => size fun n => {s with maxMemory := if n = 0 then none else some n}

@@ -3575,14 +3575,6 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
 2. The imports, globals, tables and tags of `bald_wasm_image_prefix`.
 3. The order of the sections in the finished file, with `decode_file`.
 
-[The checker](wasm-link-claim.md#checking-a-module) calls some modules of LLD and Bald wrong that are right, so these stages can't be proved for them. Found on
-2026-12-29 with LLD 23.1.5, and left to stream 131:
-
-- `--no-growable-memory` with `-shared` or `-pie`, or for a memory of 0 pages: another maximum.
-- `--import-memory` after `--import-memory=a,b`, and the same for `--export-memory`: both linkers keep the names.
-- `--initial-memory=0`: both take it as not given.
-- An input that defines a global of type `f64` or `externref`.
-
 **Done when** the four stages are proved about Bald, given the numbers and the kept names.
 
 ## Stream 137: WebAssembly liveness

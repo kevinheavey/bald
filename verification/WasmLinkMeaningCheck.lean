@@ -536,8 +536,7 @@ def Link.checkPlaced (l : Link) (out : Module) (s : Preparation) (memory : ByteA
     let g ← must (defined? o.module isGlobal o.module.globals i) "not defined"
     let h ← must (defined? out isGlobal out.globals n) s!"no global {n}"
     require (h.type = g.type) "wrong type"
-    require (constant? g.init).isSome "initial value is not constant"
-    require (constant? h.init = constant? g.init) "wrong initial value"
+    require (SameStart g.init h.init) "wrong initial value"
   | .table f i => do
     let o ← must l.files[f]? "no such file"
     let t ← must (defined? o.module isTable o.module.tables i) "not defined"
@@ -608,8 +607,7 @@ theorem Link.checkPlaced_sound {l : Link} {out im t n}
     obtain ⟨g, hg, h⟩ := bind_ok.mp h
     obtain ⟨k, hk, h⟩ := bind_ok.mp h
     obtain ⟨_, h1, h⟩ := bind_ok.mp h
-    obtain ⟨_, h2, h⟩ := bind_ok.mp h
-    exact ⟨o, g, k, must_ok ho, must_ok hg, must_ok hk, require_iff h1, require_ok.mp h2, require_iff h⟩
+    exact ⟨o, g, k, must_ok ho, must_ok hg, must_ok hk, require_iff h1, require_iff h⟩
   | table f i =>
     obtain ⟨o, ho, h⟩ := bind_ok.mp h
     obtain ⟨t, ht, h⟩ := bind_ok.mp h

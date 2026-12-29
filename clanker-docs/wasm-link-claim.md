@@ -43,6 +43,11 @@ it. Now something in the module has to use it (`Link.Imports`).
 [The test](../verification/wasm_link_claim.py) exchanges two exports, renames an import, drops the export of memory, removes the limit of memory, shrinks
 memory and changes a byte of data, in a module of each linker. Each is refused for the right reason. [`wasm_link_meaning.py`](../verification/wasm_link_meaning.py) flips single bits.
 
+The test also links with options whose meaning is easy to get wrong, compares the size and limit of memory between Bald and LLD, and asks whether each linker's
+module is right: `--no-growable-memory` leaves empty memory without a limit, a bare `--import-memory` or `--export-memory` keeps the names that the same option gave
+before, and `--initial-memory=0` counts as not given. A global that an input defines can also hold a floating-point number or a reference. Then its initial
+value must be spelled the same and mention nothing that a module numbers (`SameStart`).
+
 ## Which links
 
 The claim is about final links with [the options of the Lean linker](link-wasm.md): programs, shared libraries, PIEs and threads, for wasm32 and

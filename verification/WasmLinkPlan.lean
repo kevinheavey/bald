@@ -114,10 +114,10 @@ def _root_.WasmLink.Settings.dataStart (s : Settings) : Result Nat := do
 def Options.mostMemory (o : Options) : Nat := if o.wide then 2^34 else 2^32
 
 /-- The limit of memory if no option gives one. Shared memory always has one, and a module that a loader places must
-accept the loader's, however large that is. -/
+accept the loader's, however large that is, unless memory may not grow. As in wasm-ld, empty memory may. -/
 def _root_.WasmLink.Settings.usualLimit (s : Settings) (min : Nat) : Option Nat :=
-  if s.options.movable then (if s.options.shared then some (s.options.mostMemory/pageSize) else none)
-  else if s.growableMemory ∧ !s.options.shared then none else some min
+  if (!s.growableMemory ∧ min ≠ 0) ∨ (s.options.shared ∧ !s.options.movable) then some min
+  else if s.options.shared then some (s.options.mostMemory/pageSize) else none
 
 def pages (most : Nat) (what : String) (n : Nat) : Result Nat := do
   require (n%pageSize == 0) s!"{what} must be aligned to the page size ({pageSize} bytes)"

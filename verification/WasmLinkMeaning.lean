@@ -873,8 +873,7 @@ def Link.Placed (l : Link) (out : Module) (im : Image) (n : Nat) : Thing → Pro
         ((List.range size).map fun i => byteAt out (n+i))
   | .global f i => ∃ o g h, l.files[f]? = some o ∧
       defined? o.module isGlobal o.module.globals i = some g ∧
-      defined? out isGlobal out.globals n = some h ∧ h.type = g.type ∧
-      (constant? g.init).isSome = true ∧ constant? h.init = constant? g.init
+      defined? out isGlobal out.globals n = some h ∧ h.type = g.type ∧ SameStart g.init h.init
   | .table f i => ∃ o t, l.files[f]? = some o ∧
       defined? o.module isTable o.module.tables i = some t ∧
       defined? out isTable out.tables n = some t
