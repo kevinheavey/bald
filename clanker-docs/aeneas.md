@@ -3002,6 +3002,7 @@ Smaller PE rules include the following.
   [PeExceptionStage](../verification/aeneas/PeExceptionStage.lean): so [the exception stage](pe-link-claim.md#exception-rows) holds if the rows before were right.
 - [ResourceFill](../verification/aeneas/ResourceFill.lean): a merged tree of PE resources has every entry that the writer got.
   [ResourceRead](../verification/aeneas/ResourceRead.lean): so Windows finds those resources with their data.
+  [ResourceMatch](../verification/aeneas/ResourceMatch.lean): Bald reads the same resources from an object as the Lean linker.
   [ResourceStore](../verification/aeneas/ResourceStore.lean) is for writers that fill fields in later: it says which bytes still wait, so what is final needs no other argument.
 - [HeaderWrites](../verification/aeneas/HeaderWrites.lean): if the PE header writer succeeds, every
   field of the options and every data directory is where the format puts it, for any sections
