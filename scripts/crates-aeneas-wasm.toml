@@ -158,14 +158,15 @@ modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], Wa
 
 # Everything that the roots of a module lead to stays.
 [wasm-gc-walk]
-roots = ["crate::reach::reach", "crate::reach::members"]
-include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_"]
+roots = ["crate::reach::reach", "crate::reach::members", "crate::roots::symbols", "crate::roots::files", "bald_wasm_reachability::worker::work", "bald_wasm_reachability::worker::seed"]
+include = ["bald_wasm_reachability::worker::_", "bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_"]
 labels = true
 arbitrary = true
 cases = "WasmReachCases"
-modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachRecords = ["reached_exact"], WasmReachCases = [], WasmReachWitness = ["walked"] }
+modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "runs_exact"], WasmReachCases = [], WasmReachWitness = ["walked", "begun"], WasmShareWitness = ["board_contract", "shared_walk"] }
 
 [wasm-gc-walk.models]
+"alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
 "alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"
 "alloc.collections.btree.set.BTreeSet.insert" = "fun s x => do let (old, s) ← alloc.collections.btree.map.BTreeMap.insert coreallocAllocatorCloneInst corecmpOrdInst s x (); ok (old.isNone, s)"
 
