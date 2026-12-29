@@ -27,6 +27,13 @@ def Touched (objs : List Object) (m : Marks) (i : Std.Usize) : Prop :=
 def Waits (objs : List Object) (m : Marks) (w : alloc.vec.Vec Bool) : Prop :=
   ∀ i : Std.Usize, w.val[i.val]? = some true → ¬Touched objs m i
 
+/-- Something of file `i` is marked, besides symbols. -/
+def Present (m : Marks) (i : Std.Usize) : Prop :=
+  ∃ r : Ref, r.1 = i ∧ (held m.code r ∨ held m.data r ∨ Marked.has m.globals r ∨ Marked.has m.tags r)
+
+/-- A file with something marked has a live definition, or was there from the start. -/
+def Home (objs : List Object) (first : Std.Usize → Prop) (m : Marks) : Prop := ∀ i, Present m i → first i ∨ Touched objs m i
+
 /-- What a round of the worklist does to the members: some that waited are reached. -/
 structure Moves (a b : reach.Members) : Prop where
   promoted : b.promoted = a.promoted
@@ -37,6 +44,12 @@ theorem Moves.trans {a b c : reach.Members} (h : Moves a b) (h' : Moves b c) : M
   promoted := h'.promoted.trans h.promoted
   reached i mem := h'.reached i (h.reached i mem)
   waiting i w := (h.waiting i w).elim (h'.waiting i) fun mem => .inr (h'.reached i mem)
+
+omit [Calls σ] in
+theorem Touched.mono {objs : List Object} {m m' : Marks} {i : Std.Usize} (h : Touched objs m i) (le : ∀ r, held m.symbols r → held m'.symbols r) :
+    Touched objs m' i := by
+  obtain ⟨r, o, s, e, h, rest⟩ := h
+  exact ⟨r, o, s, e, le r h, rest⟩
 
 theorem Le.trans {a b c : Marks} (h : Le a b) (h' : Le b c) : Le a c :=
   ⟨fun r x => h'.symbols r (h.symbols r x), fun r x => h'.code r (h.code r x), fun r x => h'.data r (h.data r x),
@@ -61,6 +74,8 @@ structure Round (objs : List Object) (res : Ref → Ref) (q q' : List Ref) (m m'
   covers : ∀ r, Covered res q m r → Covered res q' m' r
   waits : Waits objs m' b.waiting
   moves : Moves a b
+  home : ∀ first, Home objs first m → Home objs first m'
+  live : ∀ i ∈ b.reached.val, i ∈ a.reached.val ∨ Touched objs m' i
 
 /-- What one turn of the loop leaves, or its end. -/
 def Next (objs : List Object) (res : Ref → Ref) (q : List Ref) (m : Marks) (a : reach.Members) :
@@ -77,7 +92,7 @@ theorem drain_step (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
   obtain ⟨⟨o, q1⟩, hq, step⟩ := bound step
   rcases pop_ok hq with ⟨rfl, e, e'⟩ | ⟨r, rfl, e⟩
   · cases ok_inj step
-    exact fun _ => ⟨e', by rw [e, e']; exact ⟨e ▸ inv, .refl _, fun _ h => h, waits, rfl, fun _ h => h, fun _ h => .inl h⟩⟩
+    exact fun _ => ⟨e', by rw [e, e']; exact ⟨e ▸ inv, .refl _, fun _ h => h, waits, ⟨rfl, fun _ h => h, fun _ h => .inl h⟩, fun _ h => h, fun _ h => .inl h⟩⟩
   simp only [uncurry] at step
   obtain ⟨r1, hr, step⟩ := bound step
   cases resolves _ _ hr
@@ -100,7 +115,7 @@ theorem drain_step (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
         Undefined s) → Round objects.val res q.val q1.val m { m with symbols := marked } a a := by
     intro now quiet
     refine ⟨⟨⟨good, inv.sound.code, inv.sound.data⟩, fun r2 o s h ho hs own => ?_, fun r2 o c h ho hc n mem => ?_, fun r2 o c h ho hc n mem => ?_⟩,
-      le, cover, fun i w => ?_, rfl, fun _ h => h, fun _ h => .inl h⟩
+      le, cover, fun i w => ?_, ⟨rfl, fun _ h => h, fun _ h => .inl h⟩, fun _ home i h => (home i h).imp id fun t => t.mono le.symbols, fun _ h => .inl h⟩
     · refine Defined.le le ?_
       by_cases same : r2 = res r
       · subst same; exact now o s ho hs own
@@ -148,13 +163,13 @@ theorem drain_step (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
     rw [← ok_inj hw] at hc
     cases e : a.waiting.val[(res r).1.val]? <;> simp [e, core.option.Option.copied] at hc <;> exact hc.symm
   -- A member that waited for this is reached.
-  obtain ⟨rfl, rfl, reached, waiting, still⟩ : q2 = q1 ∧ r3 = marked ∧ (∀ i ∈ a.reached.val, i ∈ v1.val) ∧
+  obtain ⟨rfl, rfl, reached, waiting, still, added⟩ : q2 = q1 ∧ r3 = marked ∧ (∀ i ∈ a.reached.val, i ∈ v1.val) ∧
       (∀ i : Std.Usize, a.waiting.val[i.val]? = some true → v.val[i.val]? = some true ∨ i ∈ v1.val) ∧
-      ∀ i : Std.Usize, v.val[i.val]? = some true → a.waiting.val[i.val]? = some true ∧ i ≠ (res r).1 := by
+      (∀ i : Std.Usize, v.val[i.val]? = some true → a.waiting.val[i.val]? = some true ∧ i ≠ (res r).1) ∧ ∀ i ∈ v1.val, i ∈ a.reached.val ∨ i = (res r).1 := by
     cases o3 with
     | none =>
       cases ok_inj hm
-      exact ⟨rfl, rfl, fun _ h => h, fun _ h => .inl h, fun i h => ⟨h, by rintro rfl; rw [← found] at h; cases h⟩⟩
+      exact ⟨rfl, rfl, fun _ h => h, fun _ h => .inl h, fun i h => ⟨h, by rintro rfl; rw [← found] at h; cases h⟩, fun _ h => .inl h⟩
     | some b2 =>
       obtain ⟨⟨v2, v3⟩, h1, h2⟩ := bound hm
       cases ok_inj h2
@@ -165,7 +180,8 @@ theorem drain_step (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
         cases ok_inj h1
         obtain ⟨_, put⟩ := vec_set h3
         have h4 := push_ok h4
-        refine ⟨rfl, rfl, fun i h => by rw [h4]; exact List.mem_append_left _ h, fun i h => ?_, fun i h => ?_⟩
+        refine ⟨rfl, rfl, fun i h => by rw [h4]; exact List.mem_append_left _ h, fun i h => ?_, fun i h => ?_,
+          fun i h => by rw [h4, List.mem_append, List.mem_singleton] at h; exact h⟩
         · by_cases same : i = (res r).1
           · subst same; exact .inr (by rw [h4]; simp)
           · refine .inl ?_
@@ -177,7 +193,7 @@ theorem drain_step (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
           next ne => exact ⟨h, fun e => ne (by rw [e])⟩
       next no =>
         cases ok_inj h1
-        refine ⟨rfl, rfl, fun _ h => h, fun _ h => .inl h, fun i h => ⟨h, ?_⟩⟩
+        refine ⟨rfl, rfl, fun _ h => h, fun _ h => .inl h, fun i h => ⟨h, ?_⟩, fun _ h => .inl h⟩
         rintro rfl
         rw [← found] at h
         exact no (Option.some.inj h)
@@ -199,8 +215,11 @@ theorem drain_step (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
       rintro r1 (mem | h)
       · exact .inl (done.queue _ mem)
       · exact .inr (by rw [done.symbols]; exact h)
+    have here : Touched objects.val m1 (res r).1 :=
+      ⟨res r, _, s, rfl, by rw [done.symbols]; exact (exact_ _).mpr (.inl rfl), ho, hs, own⟩
     refine ⟨⟨done.sound, fun r2 o s' h ho' hs' own' => ?_, fun r2 o c h ho' hc n mem => ?_, fun r2 o c h ho' hc n mem => ?_⟩, le.trans done.le,
-      fun r1 h => up _ (cover _ h), fun i w => ?_, rfl, reached, waiting⟩
+      fun r1 h => up _ (cover _ h), fun i w => ?_, ⟨rfl, reached, waiting⟩, fun first home i h => ?_,
+      fun i h => (added i h).imp id fun e => by rw [e]; exact here⟩
     · rw [done.symbols] at h
       by_cases same : r2 = res r
       · subst same
@@ -226,6 +245,16 @@ theorem drain_step (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
       rcases (exact_ _).mp h with rfl | h
       · exact ne rfl
       · exact waits _ w ⟨r2, o, s', rfl, h, ho', hs', own'⟩
+    · obtain ⟨r2, rfl, h⟩ := h
+      have old : ∀ {p : Prop}, (p → Present m r2.1) → p ∨ r2.1 = (res r).1 → first r2.1 ∨ Touched objects.val m1 r2.1 := by
+        rintro p there (h | e)
+        · exact (home _ (there h)).imp id fun t => t.mono (le.trans done.le).symbols
+        · exact .inr (e ▸ here)
+      rcases h with h | h | h | h
+      · exact old (fun h => ⟨r2, rfl, .inl h⟩) ((done.code r2 h).imp id And.left)
+      · exact old (fun h => ⟨r2, rfl, .inr (.inl h)⟩) ((done.data r2 h).imp id And.left)
+      · exact old (fun h => ⟨r2, rfl, .inr (.inr (.inl h))⟩) (done.globals r2 h)
+      · exact old (fun h => ⟨r2, rfl, .inr (.inr (.inr h))⟩) (done.tags r2 h)
 
 /-- **The queue runs empty, and all that it leads to is marked.** -/
 theorem drain_exact (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : ∀ r r', inst.call resolve r = ok r' → r' = res r)
@@ -235,11 +264,12 @@ theorem drain_exact (numbered : ∀ o ∈ objects.val, Numbered o) (resolves : �
   unfold reach.drain reach.drain_loop at run
   refine PartialLoop.returns (fun x : Queue × Marks × reach.Members => Round objects.val res q.val x.1.val m x.2.1 a x.2.2)
     (fun y => y.1 = .Ok () → y.2.1.val = [] ∧ Round objects.val res q.val y.2.1.val m y.2.2.1 a y.2.2.2) ?_
-    ⟨inv, .refl _, fun _ h => h, waits, rfl, fun _ h => h, fun _ h => .inl h⟩ run rfl
+    ⟨inv, .refl _, fun _ h => h, waits, ⟨rfl, fun _ h => h, fun _ h => .inl h⟩, fun _ h => h, fun _ h => .inl h⟩ run rfl
   rintro ⟨q1, m1, a1⟩ x here step
   have next := drain_step numbered resolves here.inv here.waits step
   have join : ∀ {q2 m2 a2}, Round objects.val res q1.val q2 m1 m2 a1 a2 → Round objects.val res q.val q2 m m2 a a2 := fun r =>
-    ⟨r.inv, here.le.trans r.le, fun x h => r.covers x (here.covers x h), r.waits, here.moves.trans r.moves⟩
+    ⟨r.inv, here.le.trans r.le, fun x h => r.covers x (here.covers x h), r.waits, here.moves.trans r.moves, fun first h => r.home first (here.home first h),
+      fun i h => (r.live i h).elim (fun h => (here.live i h).imp id fun t => t.mono r.le.symbols) .inr⟩
   cases x with
   | cont y => exact join next
   | done y => exact fun e => ⟨(next e).1, join (next e).2⟩

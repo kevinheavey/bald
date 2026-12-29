@@ -77,6 +77,8 @@ structure Expanded (o : Object) (oi : Std.Usize) (s : Symbol) (q q' : Queue) (m 
   defined : Defined m' o oi s
   code : ∀ r, held m'.code r → held m.code r ∨ r.1 = oi ∧ ∃ c, o.code.val[r.2.val]? = some c ∧ ∀ n ∈ named (relocsOf o c), (oi, n) ∈ q'.val
   data : ∀ r, held m'.data r → held m.data r ∨ r.1 = oi ∧ ∃ c, o.data.val[r.2.val]? = some c ∧ ∀ n ∈ named (relocsOf o c), (oi, n) ∈ q'.val
+  globals : ∀ r, Marked.has m'.globals r → Marked.has m.globals r ∨ r.1 = oi
+  tags : ∀ r, Marked.has m'.tags r → Marked.has m.tags r ∨ r.1 = oi
 
 theorem push_initializer_ok {q q' : Queue} {o : Object} {oi gi : Std.Usize} {e}
     (run : reach.push_initializer q o oi gi = ok (e, q')) : ∀ r ∈ q.val, r ∈ q'.val := by
@@ -154,7 +156,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
       ok (.Ok (), q', m') → Expanded o oi s q q' m m' := by
     intro d h
     cases ok_inj h
-    exact ⟨sound, rfl, .refl _, fun _ h => h, d, fun _ h => .inl h, fun _ h => .inl h⟩
+    exact ⟨sound, rfl, .refl _, fun _ h => h, d, fun _ h => .inl h, fun _ h => .inl h, fun _ h => .inl h, fun _ h => .inl h⟩
   split at run
   · obtain ⟨_, _, run⟩ := bound run
     obtain ⟨_, _, run⟩ := bound run
@@ -199,7 +201,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
       have h6 := relocs_exact h6
       cases ok_inj run
       refine ⟨{ sound with code := good }, rfl, { Le.refl m with code := fun r h => (exact_ _).mpr (.inr h) },
-        fun r mem => by rw [h6]; exact List.mem_append_left _ mem, .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), ?_, ?_⟩
+        fun r mem => by rw [h6]; exact List.mem_append_left _ mem, .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), ?_, ?_, fun _ h => .inl h, fun _ h => .inl h⟩
       <;> intro r h
       <;> first
       | exact .inl h
@@ -209,7 +211,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
     next same =>
       cases ok_inj run
       refine ⟨{ sound with code := good }, rfl, { Le.refl m with code := fun r h => (exact_ _).mpr (.inr h) },
-        fun _ mem => mem, .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), ?_, ?_⟩ <;> intro r h <;> first
+        fun _ mem => mem, .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), ?_, ?_, fun _ h => .inl h, fun _ h => .inl h⟩ <;> intro r h <;> first
       | exact .inl h
       | rcases (exact_ _).mp h with rfl | h
         · exact .inl (old (by simpa using same))
@@ -229,7 +231,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
       have h6 := relocs_exact h6
       cases ok_inj run
       refine ⟨{ sound with data := good }, rfl, { Le.refl m with data := fun r h => (exact_ _).mpr (.inr h) },
-        fun r mem => by rw [h6]; exact List.mem_append_left _ mem, .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), ?_, ?_⟩
+        fun r mem => by rw [h6]; exact List.mem_append_left _ mem, .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), ?_, ?_, fun _ h => .inl h, fun _ h => .inl h⟩
       <;> intro r h
       <;> first
       | exact .inl h
@@ -239,7 +241,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
     next same =>
       cases ok_inj run
       refine ⟨{ sound with data := good }, rfl, { Le.refl m with data := fun r h => (exact_ _).mpr (.inr h) },
-        fun _ mem => mem, .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), ?_, ?_⟩ <;> intro r h <;> first
+        fun _ mem => mem, .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), ?_, ?_, fun _ h => .inl h, fun _ h => .inl h⟩ <;> intro r h <;> first
       | exact .inl h
       | rcases (exact_ _).mp h with rfl | h
         · exact .inl (old (by simpa using same))
@@ -261,7 +263,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
     simp only [uncurry] at run
     have settle : ∀ q1 : Queue, (∀ r ∈ q.val, r ∈ q1.val) → Expanded o oi s q q1 m { m with globals := r } := fun q1 grows =>
       ⟨⟨sound.symbols, sound.code, sound.data⟩, rfl, { Le.refl m with globals := fun r h => (exact_ _).mpr (.inr h) }, grows,
-        .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), fun _ h => .inl h, fun _ h => .inl h⟩
+        .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), fun _ h => .inl h, fun _ h => .inl h, fun r h => ((exact_ _).mp h).symm.imp id fun e => by rw [e], fun _ h => .inl h⟩
     split at run
     · obtain ⟨⟨r1, q1⟩, h5, run⟩ := bound run
       obtain ⟨cf, _, run⟩ := bound run
@@ -297,7 +299,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
     simp only [uncurry] at run
     have settle : ∀ q1 : Queue, (∀ r ∈ q.val, r ∈ q1.val) → Expanded o oi s q q1 m { m with tags := r } := fun q1 grows =>
       ⟨⟨sound.symbols, sound.code, sound.data⟩, rfl, { Le.refl m with tags := fun r h => (exact_ _).mpr (.inr h) }, grows,
-        .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), fun _ h => .inl h, fun _ h => .inl h⟩
+        .inr (by rw [kind]; exact ⟨ci, by omega, new⟩), fun _ h => .inl h, fun _ h => .inl h, fun _ h => .inl h, fun r h => ((exact_ _).mp h).symm.imp id fun e => by rw [e]⟩
     cases ok_inj run
     exact settle _ fun _ mem => mem
   next kind =>

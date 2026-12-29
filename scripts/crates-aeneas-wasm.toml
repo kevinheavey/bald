@@ -142,12 +142,12 @@ modules = { Straight = [], StubBytes = [], LeFields = [], WasmPatchView = [], Wa
 
 # Everything that the roots of a module lead to stays.
 [wasm-gc-walk]
-roots = ["crate::reach::reach", "crate::reach::members"]
+roots = ["crate::reach::reach", "crate::reach::members", "crate::roots::symbols", "crate::roots::files"]
 include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_"]
 labels = true
 arbitrary = true
 cases = "WasmReachCases"
-modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachRecords = ["reached_exact"], WasmReachCases = [], WasmReachWitness = ["walked"] }
+modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "runs_exact"], WasmReachCases = [], WasmReachWitness = ["walked", "begun"] }
 
 [wasm-gc-walk.models]
 "alloc.collections.btree.set.BTreeSet" = "alloc.collections.btree.map.BTreeMap T Unit A"

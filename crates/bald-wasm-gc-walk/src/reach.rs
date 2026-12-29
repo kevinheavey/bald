@@ -77,7 +77,7 @@ pub(crate) fn root_file(
 }
 
 /// Queue the symbols that a global's initializer names.
-fn push_initializer(queue: &mut Vec<Ref>, object: &Object<'_>, oi: usize, gi: usize) -> Result<()> {
+pub(crate) fn push_initializer(queue: &mut Vec<Ref>, object: &Object<'_>, oi: usize, gi: usize) -> Result<()> {
     for reference in &object.global_refs[gi] {
         if reference.kind != 6 {
             queue.push((oi, object.global_symbol(gi, reference)?));

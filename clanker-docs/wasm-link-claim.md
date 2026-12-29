@@ -214,7 +214,7 @@ Tried with the Aeneas pin 189389ad97 on 2026-12-29:
   `Walked.Roots` says which symbols the exports need.
 - [WasmReachWalk](../verification/aeneas/WasmReachWalk.lean): the ordered walk ([`reach`](../crates/bald-wasm-gc-walk/src/reach.rs)). If it returns without an error,
   the queue is empty and the marks are closed (`Inv`). All that was queued is marked. Each promoted archive member has its constructors, retained segments and local `used`
-  symbols marked (`Rooted`). A member that waits has no live definition. `walk_exact` in [WasmReachMembers](../verification/aeneas/WasmReachMembers.lean) says all of
+  symbols marked (`Rooted`). A member that waits has no live definition. Only files that were there from the start or have a live definition get anything marked (`Home`). `walk_exact` in [WasmReachMembers](../verification/aeneas/WasmReachMembers.lean) says all of
   this from the state before the walk.
 
 `walk_exact` assumes three things: that an object's definitions are numbered after its imports (`Numbered`), which is for the reader of objects,
@@ -223,9 +223,23 @@ that `resolve` always gives the same answer for a symbol, and that what is marke
 `reached_exact` in [WasmReachRecords](../verification/aeneas/WasmReachRecords.lean) joins the last two layers: `Inv` gives `Walked.Reached` for Bald's objects and marks,
 read as `Selected` and `Walked`. It assumes that each kept function and segment has the relocations of its file (`Reads`), which is for the reader of objects.
 
+**From the options on.** `walk` first queues its roots, in two functions of [`roots`](../crates/bald-wasm-gc-walk/src/roots.rs). Between and after them it only queues more,
+for names of exports. `begin_exact` in [WasmReachBegin](../verification/aeneas/WasmReachBegin.lean) joins them with the walk:
+
+- `symbols` queues the definitions that flags, `--export-all` and `--export-dynamic` ask for (`root_exact`). `flagged_exact` in
+  [WasmReachFlagged](../verification/aeneas/WasmReachFlagged.lean) says this as `Walked.Roots.flagged`. It takes from the reader that Bald's symbols are those of
+  the files (`Mirrors`), and from selection what happens to the names of chosen definitions (`Owns`).
+- `files` queues what each file keeps (`files_exact`), and without `--gc-sections` marks all that no COMDAT group drops. An archive member waits under
+  `--gc-sections`. So in the end, each file has its roots, or it is a member without a live definition (`Standing`).
+  A file with anything marked is not such a member, so its constructors run (`runs_exact`).
+  `walk` leaves out only archive members that it didn't promote, and those with something marked and no promotion have no constructors.
+
+With these as checks at run time, the tests of `wasm_links` passed on 2026-12-29 (3,344 walks, 138 with `--wrap`). `Owns.free` failed only in tests with files that disagree on the type of
+a function. The claim isn't about those links.
+
 The walk doesn't check that a reference has a meaning. Bald reports undefined names after it, so `Closed.means` is for that step.
 
-**Not proved yet:** what `gc_roots::prepare` and the first half of `walk` mark and queue, the parallel walk that large links with several threads take
+**Not proved yet:** that `gc_roots::prepare` queues what `--entry` and `--export` name, the parallel walk that large links with several threads take
 (`reachability::mark`), and the second walk without the bounds of sections that have no live segment.
 
 ### The order of the files

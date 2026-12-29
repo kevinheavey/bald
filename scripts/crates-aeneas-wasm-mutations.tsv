@@ -111,6 +111,18 @@ ReachWaits	wasm-gc-walk	src/reach.rs	members.reached.push(r.0);	members.reached.
 ReachBefore	wasm-gc-walk	src/reach.rs	if !s.undefined() &&	if s.undefined() &&	some [1]	some []	WasmReachMembers	members_exact
 ReachTwice	wasm-gc-walk	wasm-values:src/reachable.rs	if *word & bit != 0	if *word & bit == 0	some (true, false, [0, 4])	some (false, false, [0, 0])	WasmReachMarks	insert_exact
 ReachDropped	wasm-gc-walk	wasm-object:src/object.rs	is_some_and(|chunk| chunk.discarded)	is_some_and(|chunk| chunk.grouped)	some true	some false	WasmReachRoots	discarded_ok
+RootFlagged	wasm-gc-walk	src/roots.rs	s.flags & 0x20 != 0	s.flags & 0x20 == 0	some ([0], [(0, 0)])	some ([1, 2], [(1, 1), (2, 2)])	WasmReachFlags	root_exact
+RootVisible	wasm-gc-walk	src/roots.rs	.flags & 4 == 0	.flags & 4 != 0	some ([0, 2, 2], [(0, 0), (2, 2), (3, 2)])	some ([0, 1], [(0, 0), (1, 1)])	WasmReachFlags	root_exact
+RootQueued	wasm-gc-walk	src/roots.rs	queue.push(r);	queue.push((oi, si));	some [0, 1, 2, 2]	some [0, 1, 2, 3]	WasmReachFlags	symbols_exact
+RootListed	wasm-gc-walk	src/roots.rs	if export {	if !export {	some [(0, 0), (1, 1), (2, 2), (3, 2)]	some []	WasmReachFlags	symbols_exact
+RootDefined	wasm-gc-walk	src/roots.rs	export && !objects[r.0]	export && objects[r.0]	some [(0, 0), (1, 1), (2, 2), (3, 2)]	some []	WasmReachFlags	root_exact
+RootWaits	wasm-gc-walk	src/roots.rs	pending.push(oi);	pending.clear();	some [1]	some []	WasmReachFiles	files_exact
+RootNothing	wasm-gc-walk	src/roots.rs	if d.retain {	if !d.retain {	some [1]	some []	WasmReachFiles	files_exact
+RootEager	wasm-gc-walk	src/roots.rs	if gc && o.lazy {	if gc || o.lazy {	some []	some [1]	WasmReachFiles	files_exact
+WholeCode	wasm-gc-walk	src/roots.rs	if !c.discarded {	if c.discarded {	some [2]	some [1]	WasmReachFiles	files_exact
+WholeData	wasm-gc-walk	src/roots.rs	if !d.discarded {	if d.discarded {	some [2, 1]	some [1, 1]	WasmReachFiles	files_exact
+WholeGlobals	wasm-gc-walk	src/roots.rs	if !global.discarded {	if global.discarded {	some [(0, 1)]	some [(0, 0)]	WasmReachFiles	files_exact
+WholeTags	wasm-gc-walk	src/roots.rs	if !discarded {	if discarded {	some [(0, 1)]	some [(0, 0)]	WasmReachFiles	files_exact
 CommandLocal	wasm-linker-code	src/lib.rs	uint(&mut code, parameter);	uint(&mut code, parameter ^ 1);	some [0, 32, 0, 32, 1, 16, 9, 11]	some [0, 32, 1, 32, 0, 16, 9, 11]	WasmLinkerBodies	command_reads
 CommandTarget	wasm-linker-code	src/lib.rs	call(&mut code, target);	call(&mut code, target ^ 1);	some [0, 16, 255, 255, 255, 255, 15, 11]	some [0, 16, 254, 255, 255, 255, 15, 11]	WasmLinkerBodies	command_reads
 CommandDispatch	wasm-linker-code	src/lib.rs	if let Some(function) = constructors {	if let Some(function) = destructors.or(constructors) {	some [0, 16, 128, 1, 16, 1, 16, 255, 1, 11]	some [0, 16, 255, 1, 16, 1, 16, 255, 1, 11]	WasmLinkerBodies	command_reads

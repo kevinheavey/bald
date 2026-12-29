@@ -131,4 +131,72 @@ def ReachDropped := get (bald_wasm_object.object.Object.discarded { object with
   comdats := vec [⟨symbol.name, .new _⟩]
   code := vec [{ chunk with discarded := true }] } { symbol with kind := 0#u8 })
 
+/-! ## Roots -/
+
+/-- A file on the command line. Its first symbol has the export flag, the second is hidden, the third is plain, and the fourth lost its name to
+the third. A COMDAT group drops the first of each kind of its definitions. -/
+def eager : bald_wasm_object.object.Object := { object with
+  symbols := vec [{ symbol with kind := 0#u8, flags := 32#u32 }, { symbol with kind := 0#u8, flags := 4#u32 }, { symbol with kind := 0#u8 },
+    { symbol with kind := 0#u8, flags := 1#u32 }]
+  relocations := .Wide (vec [⟨0#u8, 0#usize, 1#u32, 0#i64⟩])
+  code := vec [{ chunk with discarded := true }, { chunk with relocs := ⟨0#usize, 1#usize⟩ }]
+  data := vec [{ chunk with discarded := true }, chunk]
+  defined_globals := vec [{ chunk with discarded := true }, chunk]
+  global_refs := vec [.new _, .new _]
+  discarded_tags := vec [true, false] }
+
+/-- A member that only has a segment to keep. -/
+def later : bald_wasm_object.object.Object := { object with
+  lazy := true
+  data := vec [{ chunk with retain := true }] }
+
+def names : roots.Names Unit where
+  resolve _ r := ok (if r = (0#usize, 3#usize) then (0#usize, 2#usize) else r)
+  original _ _ := ok none
+  internal _ _ _ := ok false
+  suppressed _ _ := ok false
+  stays _ _ _ := ok false
+  unwrapped _ _ _ := ok false
+
+/-- The queue and the exports, by the number of the symbol. -/
+def asked (policy : roots.Policy) : Option (List Nat × List (Nat × Nat)) := get do
+  let (out, q) ← roots.symbols names (.new _) () policy (slice [eager]) (slice [true])
+  ok (q.val.map fun r => r.2.val, out.val.map fun e => (e.1.2.val, e.2.2.val))
+
+/-- A symbol with the export flag. -/
+def RootFlagged := asked ⟨true, false, false⟩
+/-- The option for shared names leaves out the hidden one. -/
+def RootVisible := asked ⟨true, false, true⟩
+/-- The symbol without its name leads to the one that has it. -/
+def RootQueued := (asked ⟨true, true, false⟩).map (·.1)
+def RootListed := (asked ⟨true, true, false⟩).map (·.2)
+def RootDefined := (asked ⟨true, true, false⟩).map (·.2)
+
+def none_ : reach.Marks := {
+  symbols := bits [(0#usize, 4#usize), (1#usize, 0#usize)] [0#u64]
+  code := bits [(0#usize, 2#usize), (1#usize, 0#usize)] [0#u64]
+  data := bits [(0#usize, 2#usize), (1#usize, 1#usize)] [0#u64, 0#u64]
+  globals := ⟨[], false⟩
+  tags := ⟨[], false⟩ }
+
+def every : core.ops.function.Fn Unit Str Bool :=
+  { FnMutInst := { FnOnceInst := { call_once := fun _ _ => ok true }, call_mut := fun _ _ => ok (true, ()) }, call := fun _ _ => ok true }
+
+/-- The members that wait, and the marks. -/
+def begun (gc : Bool) : Option (List Nat × reach.Marks) := get do
+  let (r, _, m) ← roots.files kept every (.new _) none_ gc (slice [eager, later]) (slice [true, true]) () ()
+  match r with
+  | .Ok pending => ok (pending.val.map (·.val), m)
+  | .Err _ => fail .panic
+
+/-- The member waits under `--gc-sections`, but not a file on the command line. -/
+def RootWaits := (begun true).map (·.1)
+def RootNothing := (begun true).map (·.1)
+def RootEager := (begun false).map (·.1)
+/-- Without it, all of a file is marked that no group drops. -/
+def WholeCode := (begun false).map fun x => words x.2.code
+def WholeData := (begun false).map fun x => words x.2.data
+def WholeGlobals := (begun false).map fun x => x.2.globals.entries.map fun e => (e.1.1.val, e.1.2.val)
+def WholeTags := (begun false).map fun x => x.2.tags.entries.map fun e => (e.1.1.val, e.1.2.val)
+
 end WasmReachCases
