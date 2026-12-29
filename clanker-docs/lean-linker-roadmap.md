@@ -3693,25 +3693,57 @@ the claim does (`right_iff`), and proofs of the stages prove the claim (`join`).
 **Proved about Bald's Rust:** [optimization hints](macho-link-claim.md#optimization-hints) are carried out as the claim allows (`object_hints`). That is the first stage proved, not
 the first of a link: it needs no other stage.
 
-**Next:** selection. `bald_macho_driver_selection::extract` loads archive members, and `bald_macho_symbol_plan::resolve` chooses the definition of each name.
+[Its records](macho-link-claim.md#balds-records) are read in one way by all streams (`MachoLinkBald`), and real links fit that reading.
 
-1. Prove that both together choose what `Job.read` does under one of the `Rules`.
-2. Say in `Meanings` what the driver's records stand for, so that the other stages can use them.
+**Next:** stage A, selection.
 
-**The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). D and H are streams 151 and 150. B, C, E, F and G are not started.
+1. `bald_macho_driver_selection::extract` loads the archive members that `Choosing.walk` does, in the same order. It works on numbers of names and translates best.
+2. `ordered::extract` in `bald-macho-driver-archive` does so for objects that follow an archive, and `load_overrides` for tentative names (`Choosing.improve`).
+3. `defined_symbols` in `bald-macho-symbol-plan` chooses the first strong definition of a name, else the first weak one, and `common_symbols` the largest tentative one. That and aliases give `Selected.Fits.names`.
 
-| Stream | Stage | Begin with | Size |
+**The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). They meet in the records of [MachoLinkBald](../verification/MachoLinkBald.lean): `Selected` for
+what is read and chosen, `Assigned` for addresses. D and H are streams 151 and 150. B, C, E, F and G are not started.
+
+| Stream | Stage | Takes as given | Size |
 | --- | --- | --- | --- |
-| A. Selection | `Selects`, `Chosen` | The loading of archive members, above | Large. This stream goes on with it |
-| B. Liveness | `Keeps` | `bald_macho_live::compute`. Wait for the records of A | Medium |
-| C. Addresses | `Laid`, `Places` | `bald_macho_section_merge::merge`, then `bald_macho_layout::layout` | Large |
-| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes` | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
-| E. Pointers and startup | `Pointers`, `Exports`, `Starting` | `bald_macho_exports::collect`. The writers of both encodings and of the trie are proved | Medium |
-| F. Unwinding | `Unwinding` | `bald_macho_unwind_write::unwind_info`. Its pages are proved | Medium |
-| G. Header and libraries | `Asked`, `Libraries`, `Readable` | `bald_macho_commands` | Medium |
-| H. [Reading](#stream-150-reading-mach-o-links) | Arguments, archives, objects and stubs | `bald_macho_input` against `ObjectFile.read` | Large, independent of the others |
+| A. Selection | `Selects`, `Chosen` | H: what a file says. It gives `Selected.Fits` | Large. This stream goes on with it |
+| B. Liveness | `Keeps` | `Selected.Fits` | Medium |
+| C. Addresses | `Laid`, `Places` | `Selected.Fits`, the kept pieces. It gives `Assigned.Fits` | Large |
+| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes` | `Selected.Fits`, `Assigned.Fits`, `Assigned.Written` | Large |
+| E. Pointers and startup | `Pointers`, `Exports`, `Starting` | `Selected.Fits`, `Assigned.Fits`. It gives the cells of `Assigned.Written` | Medium |
+| F. Unwinding | `Unwinding` | `Selected.Fits`, `Assigned.Fits`, and the cells of personality functions | Medium |
+| G. Header and libraries | `Asked`, `Libraries`, `Readable` | `Selected.Fits`, the addresses of sections. It gives the libraries of `Assigned.Written` | Medium |
+| H. [Reading](#stream-150-reading-mach-o-links) | Arguments, archives, objects and stubs | Nothing. It gives `Selected.Fits.rows` | Large, independent of the others |
 
-A and H decide what the records of the others mean, so B and C gain from waiting for the first part of A.
+First steps of B, liveness (`bald-macho-live`):
+
+1. `drain` and `reachable` mark everything that the marked atoms refer to. State that for any graph first, as [stream 137](#stream-137-webassembly-liveness) did for WebAssembly.
+2. The edges of the graph (`graph.rs`, `UnwindEdges`) include `Link.leadsTo` and `Link.handlers`, and pieces with S_ATTR_LIVE_SUPPORT.
+3. `roots::collect` has the claim's `Link.root` and `Job.asked`. Without `-dead_strip`, nothing but weak copies and constants is left out (`bald-macho-coalesce`).
+
+First steps of C, addresses:
+
+1. `place_within` and `store` in `bald-macho-section-merge` give each atom an aligned offset after the one before. That is `Laid` within a section. A folded atom gets the place of its representative.
+2. `output_section` puts each atom in a section that `names` and `kindOf` allow.
+3. `layout` in `bald-macho-layout` places sections one after another, aligned and apart. Then `Assigned.Fits` follows from both.
+
+First steps of E, pointers, exports and startup:
+
+1. The rows that `plan` in `bald-macho-finish-dyld` collects are `Link.asks` for each cell and pointer, and no others. Both encodings of the rows are proved.
+2. `collect_exports` and `filter_exports` in `bald-macho-exports` give the names of `Link.Exports`. The trie of these rows is proved. Rust's mangled names stay out of programs, so begin with whether the claim allows that for each command.
+3. `convert` in `bald-macho-init-offsets` keeps every initializer once and in order (`Starting`).
+
+First steps of F, unwinding (`bald-macho-unwind-write`):
+
+1. `complete_entries` sorts the entries, keeps one for each address, and fills the ends of functions. `merge_prefix`, `keep` and `entry_key` are proved. So a lookup in the result finds each function's own entry.
+2. `encode_compressed` and `encode` in `bald-macho-unwind-table` are read back as these entries. Their pages are proved.
+3. `object_entries` makes the entry that `Unwinds` asks for from each compact record, or one that leads to the record in `__eh_frame`.
+
+First steps of G, header and libraries:
+
+1. `strip`, `weaken_optional` and `plan` in `bald-macho-dylib-plan` give the list that `Libraries` asks for. `drops`, `keep` and `renumber` are proved. This gives `Assigned.library`.
+2. `write_dependencies` and `write_dynamic_executable_commands` in `bald-macho-commands` write that list, run paths and the entry point (`Asked`). Segment commands and run paths are proved.
+3. `Readable` last, since it is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
 
 **Done when** the claim and its stages are tested and the first stage is proved about Bald. Both hold, and A is left.
 
