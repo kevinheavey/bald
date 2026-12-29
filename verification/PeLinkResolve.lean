@@ -122,11 +122,31 @@ def ObjectFile.summary (o : ObjectFile) (lost : HashSet Nat) : Summary Claim :=
   ⟨o.path,(rows.filterMap (o.offer lost)).toArray,(rows.filterMap fun k =>
     (o.symbols[k]?.filter Symbol.needs).map fun s => ⟨s.name,k,true,true⟩).toArray⟩
 
+/-- What a word of a `.drectve` text gives for an option. -/
+def valueOf (option arg : String) : Option String :=
+  let size := option.length+2
+  if [s!"/{option}:",s!"-{option}:"].contains (arg.take size).toString.toLower then some (arg.drop size).toString else none
+
 /-- What the object's `.drectve` text gives for an option. -/
 def ObjectFile.values (o : ObjectFile) (option : String) : List String :=
-  let size := option.length+2
-  (o.directives.flatMap Command.splitWindows).filterMap fun arg =>
-    if [s!"/{option}:",s!"-{option}:"].contains (arg.take size).toString.toLower then some (arg.drop size).toString else none
+  (o.directives.flatMap Command.splitWindows).filterMap (valueOf option)
+
+/-- Give a library name from a directive its extension. -/
+def withLib (name : String) : String := if (name.splitOn ".").length > 1 then name else name ++ ".lib"
+
+/-- Whether a link leaves out a library. `none` bans all. -/
+def leavesOut (banned : List (Option String)) (name : String) : Bool :=
+  banned.any (·.all fun b => (withLib b).toLower == (withLib name).toLower)
+
+/-- One word of a `.drectve` text: a file asks for a library, or bans one from there on. -/
+def askLibrary (s : List String × List (Option String)) (arg : String) : List String × List (Option String) :=
+  match valueOf "defaultlib" arg with
+  | some v => if leavesOut s.2 v then s else (s.1 ++ [v],s.2)
+  | none => (s.1,s.2 ++ (valueOf "nodefaultlib" arg).toList.map some)
+
+/-- The libraries that an object asks for, and what is banned after it. -/
+def ObjectFile.libraries (o : ObjectFile) (banned : List (Option String)) : List String × List (Option String) :=
+  (o.directives.flatMap Command.splitWindows).foldl askLibrary ([],banned)
 
 /-- Row 0 is the address slot and row 1 the function or constant itself. -/
 def ImportFile.summary (i : ImportFile) : Summary Claim :=
@@ -153,6 +173,8 @@ structure Resolved where
   weaks : WeakRule := .first
   /-- The first file is the linker's, and its names come last. See `Resolved.begin`. -/
   own : Bool := false
+  /-- The libraries that files or the command line have asked for, by the names there. -/
+  wanted : List String := []
   deriving Inhabited
 
 namespace Resolved
@@ -226,6 +248,8 @@ structure Request where
   positions : HashMap String Nat := {}
   /-- Those that the command line asks for. They come after all inputs. -/
   defaults : List String := []
+  /-- Those that the command line leaves out. `none` stands for all. -/
+  banned : List (Option String) := []
   /-- Names that are asked for when all that has been read. -/
   entry : List String := []
   /-- After those, names that are asked for only if a library has them. -/
@@ -269,6 +293,8 @@ structure Choosing where
   suppliers : Suppliers := {}
   /-- Members of the pool that stand for a whole library. -/
   libraries : HashMap String Nat := {}
+  /-- What no file can ask for any more. -/
+  banned : List (Option String) := []
   alternates : List (String × String) := []
   /-- These are as in `Request`. -/
   guessed : String → Bool := fun _ => false
@@ -287,10 +313,11 @@ def load (c : Choosing) (x : Input) : Result (Choosing × List Nat) := do
   let asks := fun names => names.flatMap (r.table.supplier c.suppliers)
   match x with
   | .object o =>
-    let c := {c with resolved := r, alternates := c.alternates ++ (o.values "alternatename").filterMap fun v =>
+    let (names,banned) := o.libraries c.banned
+    let c := {c with resolved := {r with wanted := r.wanted ++ names}, banned, alternates := c.alternates ++ (o.values "alternatename").filterMap fun v =>
       match v.splitOn "=" with | [a,b] => some (a,b) | _ => none}
     return (c,asks ((o.symbols.filter Symbol.needs).toList.map (·.name)) ++ asks (o.values "include") ++
-      (o.values "defaultlib").filterMap (c.libraries[·]?))
+      names.filterMap (c.libraries[·]?))
   | _ => return ({c with resolved := r},[])
 
 /-- LLD goes through these names in order. -/
@@ -368,7 +395,9 @@ def step (c : Choosing) : Task → Result (Choosing × List Nat)
   | .ask names => do
     let r ← c.resolved.ask names
     return ({c with resolved := r},names.flatMap (r.table.supplier c.suppliers))
-  | .libraries names => .ok (c,names.filterMap (c.libraries[·]?))
+  | .libraries names =>
+    let names := names.filter (!leavesOut c.banned ·)
+    .ok ({c with resolved := {c.resolved with wanted := c.resolved.wanted ++ names}},names.filterMap (c.libraries[·]?))
   | .ready => c.substituteReady c.sorted
   | .alternates last => do
     let (c,asked) ← if last then c.substitute c.sorted else c.substituteReady c.sorted
@@ -424,7 +453,7 @@ def Resolved.run (q : Request) : Result Resolved := do
     (pool.push (some new),places.push pool.size)
   let libraries := q.positions.fold (init := {}) fun m name i => (places[i]?).elim m (m.insert name)
   let start : Resolved := {lax := q.lax, weaks := q.weaks}
-  let c : Choosing := {resolved := ← q.own.elim (.ok start) start.begin, libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
+  let c : Choosing := {resolved := ← q.own.elim (.ok start) start.begin, libraries, banned := q.banned, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
   -- LLD sets fallbacks before it loads what the entry point needs. A library that comes with that is too late for them.

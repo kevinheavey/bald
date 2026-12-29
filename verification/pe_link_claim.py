@@ -326,6 +326,33 @@ def owned(item):
                 ERRORS.append(f"{maker} as {called} {machine}, {name} in {given}: {result}")
 
 
+# What the files say about libraries, and whether `f` is found in `x.lib`. A ban counts from where it stands.
+ASK, BAN = "/defaultlib:x.lib", "/nodefaultlib:x.lib"
+BANS = {f"{ASK} | {BAN}": True, f"{BAN} | {ASK}": False, f"{ASK} {BAN}": True, f"{BAN} {ASK}": False, "/nodefaultlib:X | /defaultlib:x": False,
+        f"/nodefaultlib:./x.lib | {ASK}": True, "/nodefaultlib:none.lib | /defaultlib:none.lib " + ASK: True,
+        "/defaultlib:none.lib | /nodefaultlib:none.lib " + ASK: False, f"{ASK} /nodefaultlib": False}
+
+
+def banned(work, said, found):
+    """Linkers must agree on which of the libraries that files name are read."""
+    (work / "x.c").write_text("int f(void) { return 1; }")
+    names = ["main", "other"]
+    for name, source, words in zip(names, ("int f(void); int start(void) { return f(); }", "int g(void) { return 1; }"), said.split(" | ") + [""]):
+        (work / f"{name}.c").write_text(f'#pragma comment(linker, "{words}")\n{source}')
+    for name in ("x", *names):
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-c", f"{name}.c", "-o", f"{name}.o", where=work)
+    run(AR, "rcs", "x.lib", "x.o", where=work)
+    args = ["/entry:start", "/subsystem:console", "/out:out.exe", "main.o", "other.o"]
+    for name, linker in (("lld", LLD / "lld-link"), ("bald", BALD / "lld-link"), ("lean", LEAN / "PeLinkMain")):
+        (work / name).mkdir()
+        program = work / name / "lld-link"
+        program.symlink_to(linker.resolve())
+        made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        result = verdict(work, "out.exe", "lld-link", args) if made.returncode == 0 else "refused"
+        if result != ("right" if found else "refused"):
+            ERRORS.append(f"{name}, files that say {said}: {result}")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -339,6 +366,9 @@ def main():
         for i, what in enumerate(FALLBACKS):
             (root / f"fallback{i}").mkdir()
             fallback(root / f"fallback{i}", what)
+        for i, (said, found) in enumerate(BANS.items()):
+            (root / f"ban{i}").mkdir()
+            banned(root / f"ban{i}", said, found)
         (root / "own").mkdir()
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             list(pool.map(owned, ((root / "own", item) for item in OWN)))

@@ -209,7 +209,8 @@ inductive Resolved.Built : Resolved → Prop
   | begin {r t : Resolved} {o : ObjectFile} (built : Built r) (ok : r.begin o = .ok t) : Built t
   | finish {r t : Resolved} {o : ObjectFile} (built : Built r) (first : r.files[0]? = some (.object o)) (ok : r.finish o = .ok t) : Built t
   | ask {r t : Resolved} {names : List String} (built : Built r) (ok : r.ask names = .ok t) : Built t
-  | other {r : Resolved} (built : Built r) (roots : List String) (automatic : Std.HashSet Nat) : Built {r with roots, automatic}
+  | other {r : Resolved} (built : Built r) (roots : List String) (automatic : Std.HashSet Nat) (wanted : List String) :
+      Built {r with roots, automatic, wanted}
 
 private theorem Resolved.Built.known {r : Resolved} (h : r.Built) : Known r := by
   induction h with
@@ -218,13 +219,15 @@ private theorem Resolved.Built.known {r : Resolved} (h : r.Built) : Known r := b
   | begin _ ok ih => exact ih.begin ok
   | finish _ first ok ih => exact ih.finish first ok
   | ask _ ok ih => exact (ih.ask ok).1
-  | other _ _ _ ih => exact ih
+  | other _ _ _ _ ih => exact ih
 
 private theorem load_built {c d : Choosing} {x : Input} {asked : List Nat} (h : c.resolved.Built)
     (ok : c.load x = .ok (d,asked)) : d.resolved.Built := by
   obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
   have := Resolved.Built.load h hr
-  cases x <;> cases ok <;> exact this
+  cases x <;> cases ok
+  · exact .other this _ _ _
+  all_goals exact this
 
 theorem substitute_built {names : List (String × String)} {c d : Choosing} {asked : List Nat} (h : c.resolved.Built)
     (ok : c.substitute names = .ok (d,asked)) : d.resolved.Built := by
@@ -266,7 +269,8 @@ private theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : Lis
     (ok : Choosing.walk.step c t = .ok (d,asked)) : d.resolved.Built := by
   cases t with
   | load x => exact load_built h ok
-  | offer | libraries => cases ok; exact h
+  | offer => cases ok; exact h
+  | libraries => cases ok; exact .other h _ _ _
   | ask names =>
     obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
     cases ok
@@ -282,7 +286,7 @@ private theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : Lis
       cases ok
       exact substitute_built (substitute_built h one) two
   | ready => exact substituteReady_built h ok
-  | automatic => refine supply_built ?_ ok; exact .other h _ _
+  | automatic => refine supply_built ?_ ok; exact .other h _ _ _
   | own =>
     simp only [Choosing.walk,Choosing.step] at ok
     split at ok

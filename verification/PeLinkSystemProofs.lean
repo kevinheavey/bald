@@ -21,7 +21,7 @@ private theorem share_built {j k : Job} {r s : Resolved} (built : r.Built) (h : 
   obtain ⟨_,_,h⟩ := bind_ok.mp h
   obtain ⟨_,_,h⟩ := bind_ok.mp h
   cases h
-  exact .other built _ _
+  exact .other built _ _ _
 
 /-- The definitions come from loading files one after the other. -/
 private theorem gather_from {files : Files} {g : Gathered} {rules : Rules Snapshot} {own : ObjectFile} : ∀ {inputs : List Input} {paths : List String} {j : Job} {fuel : Nat}

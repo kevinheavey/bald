@@ -35,15 +35,6 @@ def find [Disk m] (j : Job) : Operand → m String
       if let some p ← firstPresent (j.searches.toList.map (inside · path)) then return p
     Disk.fail s!"cannot open {path}"
 
-/-- Give a library name from a directive its extension. -/
-private def withLib (name : String) : String := if (name.splitOn ".").length > 1 then name else name ++ ".lib"
-
-/-- Libraries that are asked for by name and not ignored. -/
-def wantedDefaults (j : Job) : List String :=
-  if j.banned.contains none then [] else
-    let same := fun a b => (withLib a).toLower == (withLib b).toLower
-    j.defaults.toList.filter fun name => !j.banned.any fun b => b.any (same name)
-
 /-- MinGW objects name libraries without an extension. -/
 def findDefault [Disk m] (j : Job) (name : String) : m String :=
   if j.style == .microsoft then find j (.file (withLib name) false)
@@ -159,7 +150,7 @@ def gatherFrom [Disk m] (rules : Rules m) (own : ObjectFile) (inputs : List Inpu
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let asked := Std.HashSet.ofList (exported j)
     let r ← Disk.lift (Resolved.choose (q := {
-      inputs, own := some own, positions, libraries := libraries.map (·.2), defaults := wantedDefaults j
+      inputs, own := some own, positions, libraries := libraries.map (·.2), defaults := j.defaults.toList, banned := j.banned.toList
       -- LLD's MinGW driver looks at `-u` when all files are read, and then only for what a library has.
       includes := if j.style == .gnu then [] else j.roots.toList
       entry := entry.toList ++ exported j
@@ -168,7 +159,7 @@ def gatherFrom [Disk m] (rules : Rules m) (own : ObjectFile) (inputs : List Inpu
       automatic := j.automatic, target := j.target, lax := rules.lax, weaks := j.weaks
       guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || entry == some name || asked.contains name) }) 1024)
     let k ← Disk.lift (rules.directed j r)
-    let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
+    let news ← (r.wanted.eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
       return ({ name, path := ← findDefault k name } : Named)
     if news.isEmpty && k.entry == j.entry && k.subsystem == j.subsystem &&
         (exported k).all fun name => asked.contains name || ((r.table.find? name).bind (·.chosen)).isSome then
