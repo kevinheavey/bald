@@ -126,7 +126,7 @@ fn list_of(item: &str, list: &str) -> String {
 }
 
 /// Whether a text has these words, and not only as the start of longer ones.
-fn has_words(text: &str, words: &str) -> bool {
+pub fn has_words(text: &str, words: &str) -> bool {
     let inside = |c: char| c.is_alphanumeric() || c == '_';
     text.match_indices(words)
         .any(|(at, _)| !text[..at].ends_with(inside) && !text[at + words.len()..].starts_with(inside))
@@ -287,6 +287,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn into_pipe(&mut self, e: ExprId) -> R<Pipe<'tcx>> {
         let span = self.span(e);
         let t = self.et(e);
+        if let Some(pipe) = self.joined_list(e)? {
+            return Ok(pipe);
+        }
         if let Some((call, size)) = self.chunk_groups(e) {
             return self.chunks(call, size, span);
         }
@@ -406,7 +409,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     };
                     return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
                 }
-                let (lo, hi) = self.range_ends(e, span)?;
+                let (mut lo, mut hi) = self.range_ends(e, span)?;
+                for end in [&mut lo, &mut hi] {
+                    // It is used for the length too.
+                    if end.contains("move ") {
+                        *end = self.temp("end", &shown, end);
+                    }
+                }
                 if item.is_char() && !crate::gaps::same_side(&lo, &hi) {
                     return no(span, gap);
                 }
@@ -571,6 +580,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.std_name(def);
         let tcx = self.tr.tcx;
         let item = self.item_of(t);
+        if let Some(pipe) = self.rayon_pipe(&name, args, item, span)? {
+            return Ok(Some(pipe));
+        }
+        let name = crate::parallel::serial_name(&name);
         if let Some(pipe) = self.gap_pipe(&name, args, item)? {
             return Ok(Some(pipe));
         }
@@ -799,6 +812,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn item_of(&self, t: Ty<'tcx>) -> Ty<'tcx> {
         let tcx = self.tr.tcx;
         let of = if is_mut(t) { t.peel_refs() } else { t };
+        if let Some(item) = self.tr.parallel_item(of) {
+            return item;
+        }
         let Some(trait_id) = tcx.get_diagnostic_item(rustc_span::sym::Iterator) else { return t };
         let item = tcx.associated_items(trait_id).in_definition_order().find(|i| !i.is_fn()).unwrap().def_id;
         let projected = Ty::new_projection(tcx, ty::IsRigid::No, item, [of]);
@@ -1257,7 +1273,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// One item through the stages. Returns its text and type.
-    fn through(
+    pub fn through(
         &mut self,
         pipe: &Pipe<'tcx>,
         mut item: String,
@@ -1802,12 +1818,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let name = self.fresh(hint_);
                 let of = t.builtin_deref(true).unwrap_or(t);
-                if whole
-                    && self.tr.adt_is(of, "Vec")
-                    && crate::models::generic_first(of).is_ref()
-                    && self.is_path(&whole_base)
-                {
-                    // Blood takes the lists for what the views in them are of.
+                let of_refs = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of).is_ref();
+                let cells = t.is_ref() && self.tr.holds_cell(of, &mut std::collections::HashSet::new());
+                if whole && (of_refs || cells) && self.is_path(&whole_base) {
+                    // Blood takes the lists for what the views in them are of, and would copy a cell.
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
@@ -1999,7 +2013,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The iterator that a `flat_map` closure returns.
-    fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+    pub fn flat_inner(&mut self, clo: &Clo<'tcx>, item: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         let output = self.closure_sig(clo, span)?.1;
         let whole = self.tr.is_iterator(output) && !self.tr.stored_iterator(output);
         if let Clo::Item { def, .. } = clo
@@ -2018,7 +2032,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The items of a value that is itself an item.
-    fn item_pipe(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+    pub fn item_pipe(&mut self, text: String, t: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
         let tcx = self.tr.tcx;
         let of = t.peel_refs();
         let item = match of.kind() {
@@ -2151,6 +2165,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut pipe =
             if matches!(method, "eq" | "ne" | "cmp") { self.into_pipe_any(args[0])? } else { self.pipeline(args[0])? };
         pipe = self.ended(pipe, method, e, span)?;
+        // What stops early would run closures for nothing.
+        let stops = matches!(method, "any" | "all" | "find" | "find_map" | "position" | "len");
+        if self.tr.is_parallel(self.et(args[0])) && !stops {
+            pipe = self.in_tasks(pipe, span)?;
+            if method == "collect"
+                && self.tr.adt_is(t, "Vec")
+                && let Some(list) = self.done_list(&pipe)
+            {
+                return Ok(Some(list));
+            }
+        }
         let item = pipe.item;
         let copy = self.tr.is_copy(item) || item.is_ref();
         let tcx = self.tr.tcx;
@@ -2747,7 +2772,7 @@ fn condition(text: &str) -> String {
 }
 
 /// `loop { .. break }` around plain statements is only the statements.
-fn single_turn(text: String) -> String {
+pub fn single_turn(text: String) -> String {
     let inner = text.strip_prefix("loop {\n").and_then(|t| t.strip_suffix("\nbreak\n}"));
     match inner {
         Some(inner)

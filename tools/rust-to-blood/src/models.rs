@@ -865,6 +865,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let [(x, t)] = &args[..]
+            && let Some(text) = self.changing_item(&name, x, *t, span)?
+        {
+            return Ok(text);
+        }
+        if let [(x, t)] = &args[..]
             && let Some(text) = self.shared_item(&name, &self.passed(x, *t), output, span)?
         {
             return Ok(text);
@@ -2453,6 +2458,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = self.span(e);
         let t = self.et(e);
         let name = self.std_name(def);
+        if let Some(text) = self.rayon_call(&name, def, args, t, span)? {
+            return Ok(text);
+        }
+        let name = crate::parallel::serial_name(&name);
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
         self.clones(def, generic, span)?;
@@ -2475,6 +2484,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.lock_call(e, &name, args, span)? {
             return Ok(text);
         }
         if let Some(text) = self.thread_call(&name, args, span)? {
@@ -2716,7 +2728,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         return no(span, format!("{what} kept in what a function is lent"));
                     }
                 }
-                let x = self.stored(&a[1], of, span)?;
+                let list = of.is_ref() && (of.peel_refs().is_str() || of.peel_refs().is_slice());
+                // `&x.name[..]`
+                let field = a[1].split_once("[..").filter(|(field, end)| *end == format!("{field}.len()]"));
+                let field = field.map_or(a[1].as_str(), |(field, _)| field);
+                let x = if list && field.contains('.') && self.is_path(field) {
+                    // Blood takes a field for what it owns, not for a view of that.
+                    let shown = self.tr.ty(of, span)?;
+                    self.temp("part", &shown, field)
+                } else {
+                    self.stored(&a[1], of, span)?
+                };
                 let x = self.passed(&x, of);
                 return unit(self, format!("{}.push({x})", a[0]));
             }
