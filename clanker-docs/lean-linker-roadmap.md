@@ -3521,11 +3521,11 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
   It found six kinds in LLD mode and more in GNU mode. All but one are repaired or refused by the Lean linker now.
 - [SystemLazyExampleClaim](../verification/SystemLazyExampleClaim.lean): the claim speaks about `bald -static -o out lib.a c.o`, which GNU ld's order of search can't link (`asks`, `passed_over`).
   That the Lean linker writes a file for it is only tested.
-- [What each stage lacks](claim-stages.md#lld-mode). The first, reading objects, is proved for sections, symbols and names (`object_file_reads_any`, `object_file_names_any`).
+- [What each stage lacks](claim-stages.md#lld-mode). The first, reading objects, is proved for [all but two rare kinds of objects](claim-stages.md#objects-in-lld-mode): sections, symbols, names, relocations and groups.
 
 **Next:**
 
-1. Relocations and section groups of an object in LLD mode, then `complete`: which objects may Bald refuse there?
+1. `complete` in LLD mode: which objects may Bald refuse there? `object_accepts` answers this for GNU mode.
 2. Shared libraries (`DsoClaim.sound`) and the choice of definitions (`same_library`) in LLD mode.
 3. Let the Lean linker link what it refuses only in LLD mode: two unwind records for one function, and optional limits of removed sections in a shared object. In both modes: two equal absolute definitions.
 

@@ -57,10 +57,9 @@ def AllCached (o : Object (σ := σ)) (ids : Slice SectionId) : Prop :=
     o.headers.sections.val[id.val]? = some x → Cached o n (UScalar.cast .Usize x.sh_info)
 
 /-- Each group of the tables is one that was read, unless there is none. -/
-theorem comdats_read {o : Object (σ := σ)} {ids : Slice SectionId} {record ct}
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok false)
+theorem comdats_read_any {o : Object (σ := σ)} {ids : Slice SectionId} {record ct}
     (h : comdat_tables o ids record = ok (.Ok ct)) :
-    (ids.val = [] ∧ ct.groups.val = []) ∨ ∃ ps words kept, places (σ := σ) o.headers ids false = ok (ps,words) ∧
+    (ids.val = [] ∧ ct.groups.val = []) ∨ ∃ lld ps words kept, bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok lld ∧ places (σ := σ) o.headers ids lld = ok (ps,words) ∧
       copies (σ := σ) o.storage o.headers (alloc.vec.Vec.deref ps) words = ok kept ∧
       List.Forall₂ (fun p g => ∃ n row, ps.val[Std.UScalar.val n]? = some p ∧ read_group o n p kept = ok (.Ok (g,row))) ps.val ct.groups.val := by
   unfold comdat_tables at h
@@ -77,7 +76,6 @@ theorem comdats_read {o : Object (σ := σ)} {ids : Slice SectionId} {record ct}
       rw [← same e]
       simp [Std.Array.empty]
   · peel h with lld flag
-    cases same (flag.symm.trans gnu)
     peel h with r listed
     obtain ⟨ps,words⟩ := r
     peel h with kept copied
@@ -95,20 +93,30 @@ theorem comdats_read {o : Object (σ := σ)} {ids : Slice SectionId} {record ct}
         peel h with r _r
         cases same h
         rfl
-    exact .inr ⟨ps,words,kept,listed,copied,by rw [done_]; exact listed_ok run⟩
+    exact .inr ⟨lld,ps,words,kept,flag,listed,copied,by rw [done_]; exact listed_ok run⟩
+
+/-- The same in GNU mode, where the list has no group without a word. -/
+theorem comdats_read {o : Object (σ := σ)} {ids : Slice SectionId} {record ct}
+    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok false)
+    (h : comdat_tables o ids record = ok (.Ok ct)) :
+    (ids.val = [] ∧ ct.groups.val = []) ∨ ∃ ps words kept, places (σ := σ) o.headers ids false = ok (ps,words) ∧
+      copies (σ := σ) o.storage o.headers (alloc.vec.Vec.deref ps) words = ok kept ∧
+      List.Forall₂ (fun p g => ∃ n row, ps.val[Std.UScalar.val n]? = some p ∧ read_group o n p kept = ok (.Ok (g,row))) ps.val ct.groups.val := by
+  refine (comdats_read_any h).imp id fun ⟨lld,ps,words,kept,flag,rest⟩ => ?_
+  cases same (flag.symm.trans gnu)
+  exact ⟨ps,words,kept,rest⟩
 
 /-- The groups that `comdat_tables` returns are those of the reference, in the same order. -/
 theorem comdats_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.ObjectFile (σ := σ)}
     {u : BaldStage.Parsed τ} {o : Object (σ := σ)} (layouts : Layouts σ) (ids_ : Ids σ) (law : Names look o.keys) (ob : ObjectOf d hs scan t a)
     (same_ : Carried a u.file) (reads : BaldStage.ReadsTables u (bytes d.val) f) (small : d.val.length < 4294967296) (feeds : Feeds o d a t)
     {ids : Slice SectionId} {record ct} (cached : AllCached o ids)
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok false)
     (walked : ids.val = scan.groups.val)
     (roomy : ids.val.length * d.val.length ≤ Std.Usize.max)
     (h : comdat_tables o ids record = ok (.Ok ct)) :
     List.Forall₂ (BaldStage.SameGroup look (bytes d.val) f) (ct.groups.val.map groupRow)
       (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size)) := by
-  obtain ⟨empty,none'⟩ | ⟨ps,words,kept,listed,copied,each_⟩ := comdats_read gnu h
+  obtain ⟨empty,none'⟩ | ⟨_,ps,words,kept,_,listed,copied,each_⟩ := comdats_read_any h
   · have found := found_of ob (LinkObjects.tables reads.read) small
     rw [← walked,empty] at found
     have none_ : f.sections.toList.filter (fun s => s.kind == 17 && decide (4 ≤ s.size)) = [] := by
@@ -226,18 +234,18 @@ theorem CacheHolds.fit {storage options} {d : Slice Std.U8} {hs scan t keys look
   have := cache g.hashing (g.data.trans ob.data.symm) looked there
   rwa [ob.data] at this
 
-/-- Bald keeps the section groups that the reference reads, with its names and in its order, with any options except lld's. -/
-theorem object_file_groups {look : BaldStage.Lookup} (layouts : Layouts σ) (ids_ : Ids σ) {par storage options} {nm : Str}
-    {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false)
+/-- Bald keeps the section groups that the reference reads, with its names and in its order. In LLD mode this is about objects without
+versions in their names, as in `object_file_reads_any`. -/
+theorem object_file_groups_any {look : BaldStage.Lookup} (layouts : Layouts σ) (ids_ : Ids σ) {par storage options} {nm : Str}
+    {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (mode : options.lld = true → a.versioned_globals = false)
     (law : ∀ keys, KeysOf (σ := σ) storage keys → Names look keys)
-    (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (cache : CacheHolds storage options a) (before : ScanHolds storage options a)
     (small : d.val.length < 4294967296) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
     (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     List.Forall₂ (BaldStage.SameGroup look (bytes d.val) f) (a.comdat_groups.val.map groupRow)
       (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size)) := by
-  obtain ⟨hs,scan,t,ob,_,keys,lookup,o,record,ct,metas,g,looked⟩ := object_run layouts gnu run ok
+  obtain ⟨hs,scan,t,ob,_,keys,lookup,o,record,ct,metas,g,looked,_⟩ := object_stores_any layouts mode run ok
   have reads := reads_of ob same_ ok
   have fit := cache.fit ob g looked
   have rows := rows_hashed fit before ob metas g ok
@@ -254,11 +262,26 @@ theorem object_file_groups {look : BaldStage.Lookup} (layouts : Layouts σ) (ids
     refine Nat.le_trans ((List.length_filter_le _ _).trans (by simp)) (?_ : a.sections.val.length ≤ _)
     omega
   have plain : (alloc.vec.Vec.deref scan.groups).val = scan.groups.val := by simp [alloc.vec.Vec.deref]
-  refine comdats_same layouts ids_ (law _ (by rw [g.keys]; exact g.hashing)) ob same_ reads small ⟨g.data,g.sections,g.shstrtab,g.symbols,?_⟩ ?_ (g.storage ▸ gnu_)
+  refine comdats_same layouts ids_ (law _ (by rw [g.keys]; exact g.hashing)) ob same_ reads small ⟨g.data,g.sections,g.shstrtab,g.symbols,?_⟩ ?_
     plain (Nat.le_trans (Nat.mul_le_mul_right _ (by rw [plain]; exact fits)) roomy) g.run
   · rw [g.keys,g.globals]
     exact rows
   · exact groups_cached fit ob metas g ok small roomy
 
+/-- Bald keeps the section groups that the reference reads, with its names and in its order, with any options except lld's. -/
+theorem object_file_groups {look : BaldStage.Lookup} (layouts : Layouts σ) (ids_ : Ids σ) {par storage options} {nm : Str}
+    {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false)
+    (law : ∀ keys, KeysOf (σ := σ) storage keys → Names look keys)
+    (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
+    (cache : CacheHolds storage options a) (before : ScanHolds storage options a)
+    (small : d.val.length < 4294967296) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
+    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
+    (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
+    List.Forall₂ (BaldStage.SameGroup look (bytes d.val) f) (a.comdat_groups.val.map groupRow)
+      (f.sections.toList.filter fun s => s.kind == 17 && decide (4 ≤ s.size)) :=
+  have _ := gnu_
+  object_file_groups_any layouts ids_ (fun yes => by rw [gnu] at yes; cases yes) law cache before small roomy run same_ ok
+
 #print axioms object_file_groups
+#print axioms object_file_groups_any
 end bald_input_parse
