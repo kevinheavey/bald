@@ -315,3 +315,36 @@ int entry(void) { return a==1234 && b==77 && pad[1]==8 ? 42 : 1; }
         }
     }
 }
+
+/// The start of a list that its symbol marks, from a later object than the
+/// list's only entry, where a late merge gives every section a new offset.
+#[test]
+fn an_empty_marker_stays_ahead_of_a_merged_list() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |name, source| t.assemble(name, "x86_64-pc-windows-msvc", source);
+    let inputs = [
+        object(
+            "entry.s",
+            ".globl entry\nentry: lea first(%rip), %rax\nlea last(%rip), %rcx\nret\n.section .rdata,\"dr\"\n.long 1\n\
+             .section .CRT$XCU,\"dr\"\n.p2align 3\n.quad 0x1111\n",
+        ),
+        object(
+            "marks.s",
+            ".section .CRT$XCA,\"dr\"\n.globl first\nfirst:\n.section .CRT$XCZ,\"dr\"\n.globl last\nlast:\n",
+        ),
+        // Less aligned than the list, so that the merge places each section again.
+        object("other.s", ".section .CRT$XAA,\"dr\"\n.p2align 2\n.long 5\n.long 6\n"),
+    ];
+    for linker in [bald_executable(), reference_lld_path(Flavor::LldLink)] {
+        let image = t.path("marks.exe");
+        run(Command::new(linker)
+            .args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/merge:.CRT=.rdata"])
+            .path_arg("/out", &image)
+            .args(&inputs));
+        let (text, code) = pe_section(&image, b".text");
+        let lea = |at: usize| text + at as u64 + 7 + u64::from(Le::get_at::<u32>(&code, at + 3));
+        let (rdata, bytes) = pe_section(&image, b".rdata");
+        let entry = rdata + bytes.windows(2).position(|pair| pair == [0x11, 0x11]).unwrap() as u64;
+        assert!(lea(0) <= entry && entry + 8 <= lea(7), "{:x} {entry:x} {:x}", lea(0), lea(7));
+    }
+}

@@ -288,7 +288,14 @@ fn repack_native(
         // Generated directories and reserved tails keep their original coordinates.
         return Ok(false);
     }
-    chunks.sort_by_key(|chunk| chunk.old);
+    // An empty section, such as the `.CRT$XCA` that marks the start of a list, comes before what
+    // shares its offset, whatever the input order, and several there go by name, as when they got it.
+    let name = |chunk: &Chunk| chunk.input.map(|(oi, si)| objects[oi].section_name_at(si));
+    chunks.sort_by(|a, b| {
+        (a.old, a.size != 0)
+            .cmp(&(b.old, b.size != 0))
+            .then_with(|| if a.size == 0 { name(a).cmp(&name(b)) } else { std::cmp::Ordering::Equal })
+    });
     if chunks[0].align >= src.align {
         return Ok(false);
     }
