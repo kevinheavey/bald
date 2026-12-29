@@ -247,6 +247,41 @@ def late(work):
                     ERRORS.append(f"{name} as {called}, a definition in {last} after the library: {found}")
 
 
+FALLBACKS = {
+    # `A` can stand for `A2`, which nothing defines. A library that a member asks for brings `A` itself.
+    "too early": ({"main.c": '#pragma comment(linker, "/alternatename:A=A2 /alternatename:B=B2")\n'
+                             "int A(void); int B(void); int start(void) { return A() * 10 + B(); }",
+                   "b.c": '#pragma comment(lib, "late.lib")\nint B2(void) { return 2; }', "a.c": "int A(void) { return 4; }"}, "b.o", "a.o"),
+    # `A` stands for `A2` before the entry point is loaded, which brings a library with `A` itself.
+    "too late": ({"main.c": '#pragma comment(linker, "/alternatename:A=A2")\nint A(void); int most(void) { return A(); }',
+                  "b.c": '#pragma comment(lib, "late.lib")\nint most(void); int start(void) { return most(); }',
+                  "c.c": "int A2(void) { return 2; }", "a.c": "int A(void) { return 4; }"}, "b.o c.o", "a.o"),
+    # The library has the entry point itself.
+    "for a name that waits": ({"main.c": '#pragma comment(linker, "/alternatename:start=other")\nint other(void) { return 2; }',
+                               "b.c": "int start(void) { return 4; }", "a.c": "int unused(void) { return 1; }"}, "b.o", "a.o")}
+
+
+def fallback(work, what):
+    """Linkers must agree on when a fallback name is used."""
+    sources, first, second = FALLBACKS[what]
+    for name, source in sources.items():
+        (work / name).write_text(source)
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-c", name, "-o", name.replace(".c", ".o"), where=work)
+    run(AR, "rcs", "first.lib", *first.split(), where=work)
+    run(AR, "rcs", "late.lib", *second.split(), where=work)
+    args = ["/entry:start", "/subsystem:console", "/out:out.exe", "main.o", "first.lib"]
+    for name, linker in (("lld", LLD / "lld-link"), ("bald", BALD / "lld-link"), ("lean", LEAN / "PeLinkMain")):
+        (work / name).mkdir()
+        program = work / name / "lld-link"
+        program.symlink_to(linker.resolve())
+        (work / "out.exe").unlink(missing_ok=True)
+        made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT)
+        result = verdict(work, "out.exe", "lld-link", args) if made.returncode == 0 else f"refused: {made.stdout.strip()}"
+        if result != "right":
+            ERRORS.append(f"{name}, a fallback that is used {what}: {result}")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     first = int(sys.argv[2]) if len(sys.argv) > 2 else 0
@@ -257,6 +292,9 @@ def main():
         damage(root / "damage")
         (root / "late").mkdir()
         late(root / "late")
+        for i, what in enumerate(FALLBACKS):
+            (root / f"fallback{i}").mkdir()
+            fallback(root / f"fallback{i}", what)
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     for called in sorted({f[0] for f in found}):
