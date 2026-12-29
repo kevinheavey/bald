@@ -3757,7 +3757,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | A. Base relocations and corrections | `Rebased`, `Corrected` | `Selected.Fits`, `Assigned.Fits`, C's proof about one relocation | The lists that the other writers add, above | Medium. This stream goes on with it |
 | B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | The rows that the import plan chooses, and exports that nobody names. The writers of the tables and the choice between requests are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
-| D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | `place_sections_at`, then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
+| D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | [What merges sections or adds to them](pe-link-claim.md#places), then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | `retain_reachable`: everything that its roots lead to stays | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
@@ -3834,7 +3834,7 @@ Stage `Places` of [the PE claim](pe-link-claim.md#stages). [The table of stream 
 
 **Next:**
 
-1. `place_sections_at` in [bald-pe-image-section-layout](../crates/bald-pe-image-section-layout/src/lib.rs) puts sections apart and aligned. Aeneas stops at it ("Not implemented yet"), so look for a rewrite that costs nothing.
+1. The steps between `offsets_by_output` and `place_in_order`, which are proved: folding, merging sections (`merge::apply`, `regroup`, `repack_native`) and adding tables to them. [What each has to be](pe-link-claim.md#places).
 2. The order by name after `$` and by file in `bald_pe_section_placement::place`, for `Link.Ranked`.
 3. That slots, jumps and tentative storage get places of their own.
 4. Sections that ICF folds share an address, which `Places` allows for read-only contents.

@@ -348,3 +348,19 @@ fn an_empty_marker_stays_ahead_of_a_merged_list() {
         assert!(lea(0) <= entry && entry + 8 <= lea(7), "{:x} {entry:x} {:x}", lea(0), lea(7));
     }
 }
+
+/// A symbol in an empty output section keeps the alignment of its section,
+/// also past a page. LLD refuses the reference (#65855).
+#[test]
+fn an_empty_section_keeps_its_alignment() {
+    let Some(t) = P::with_tools() else { return };
+    let source =
+        ".globl entry\nentry: lea empty(%rip), %rax\nret\n.section .odd,\"dr\"\n.p2align 13\n.globl empty\nempty:\n";
+    let image = t.path("empty.exe");
+    run(Command::new(bald_executable())
+        .args(["/entry:entry", "/subsystem:console", "/nodefaultlib"])
+        .path_arg("/out", &image)
+        .arg(t.assemble("empty.s", "x86_64-pc-windows-msvc", source)));
+    let (text, code) = pe_section(&image, b".text");
+    assert_eq!((text + 7 + u64::from(Le::get_at::<u32>(&code, 3))) % 8192, 0);
+}

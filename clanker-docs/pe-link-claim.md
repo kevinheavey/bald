@@ -279,6 +279,35 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 
 Nobody has proved yet that thread-local sections are in the template (`Threaded`), or `Handled` for i386.
 
+### Places
+
+[PeLinkPlaced](../verification/PeLinkPlaced.lean) reduces `Places` and `Assigned.Fits` to one plain description of Bald's layout, `Laid`: the address and size of each output section, and
+for each thing the output section and the offset there. `Laid.placed` assumes:
+
+- `Selected.Fits`, and that the claim's `Link` keeps what has a place (`keeps`).
+- `Sound`: everything lies in its output section at a multiple of its alignment, apart from everything else with a size, unless ICF gave two equal read-only sections one place.
+- `Needs`: a place has the size of the section and is at least as aligned, only read-only sections share one, and a pointer to data of a DLL that is left out has the address of the slot that it stands for.
+- `Kinds`: local pointers and tentative definitions have a section of their own in the claim. Reading and selection owe it.
+- `Lined`: the order in tables such as `.CRT`.
+
+A key (`Key`) is a section, tentative storage, a local pointer, a table of the linker, or a section whose bytes don't stay together, such as exception rows. The last two have a place
+that nothing else may use, but no `Thing` of the claim stands for them. Slots and jumps come from their tables.
+
+[PeLinkRoom](../verification/PeLinkRoom.lean) has the layout before addresses are known, `Packed`, and proves that each kind of step keeps it `Sound`: giving something a place at the end, a larger section, a new section,
+moving everything in a section, merging one section into another and folding. `Sound.laid` then adds the addresses. So each function of Bald only has to be shown to be such a step. Proved so far:
+
+- `offsets_by_output` gives the offsets: [`packed_sound`](../verification/aeneas/PeOffsetsSound.lean), from what discovery owes (`Discovered`). `laid_at` also says that neighbors in the list are neighbors in the file, which `Lined` needs.
+- `place_in_order` and `place_empty` give the addresses: [`addresses_ok`](../verification/aeneas/PeAddresses.lean).
+
+Not yet: everything between the two that merges sections or adds something to them, and the order by name. Layouts by a linker script are outside the claim.
+
+Three things to know about the Rust:
+
+- An empty section can be a marker, such as `.CRT$XCA`. With `/merge:.CRT=.rdata` its offset can equal that of the list behind it, so `repack_native` keeps empty ones ahead, in the order of their names. Until 2026-12-29 a marker
+  from a later object ended up behind the first entry of the list.
+- An empty output section also gets an address that is a multiple of its alignment, even past a page. LLD refuses such links (#65855).
+- The address of a section is cheaper to compute than to look up from the last link, so a relink computes it.
+
 ### Bald's functions
 
 The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.rs) and `link_output` in [bald-pe-write-link](../crates/bald-pe-write-link/src/lib.rs).
@@ -287,7 +316,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | --- | --- | --- |
 | Selection | `bald_pe_driver_load::load`, which calls [`walk_with_optional`](../crates/bald-pe-extract-queue/src/lib.rs), `bald_pe_weak::Selection` and `bald_pe_comdat_select::select_comdats` | [Options](aeneas.md) one by one (`Pe*` in [the catalog of arguments](../scripts/crates-aeneas-args.toml)). None for the choice of files or definitions |
 | Liveness | [`retain_reachable`](../crates/bald-pe-section-gc/src/gc.rs) | None |
-| Places | `bald_pe_section_placement::place`, [`place_sections_at`](../crates/bald-pe-image-section-layout/src/lib.rs) | [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
+| Places | `bald_pe_section_placement::place`, [`offsets_by_output`](../crates/bald-pe-section-offsets/src/lib.rs), [`place_in_order`](../crates/bald-pe-image-section-layout/src/addresses.rs) | [Offsets](../verification/aeneas/PeOffsetsSound.lean), [addresses](../verification/aeneas/PeAddresses.lean) and [what is left](#places). [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
 | Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |
 | Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
@@ -300,7 +329,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 Tried with the Aeneas pin 92fc2af12b on 2026-12-29, with the types of other crates (`--include`):
 
 - **Translates as it is:** `target_section`, which gives the section of a relocation's target.
-- **Don't translate:** `place_sections_at` ("Not implemented yet") and `number_sections` ("Could not match the contexts").
+- **Doesn't translate:** `number_sections` ("Could not match the contexts").
 - **Not known:** the rest of the table. `resolve_target` with all types that it touches took more than 7 GB, so start with the functions inside.
 
 ## What is assumed

@@ -1,6 +1,12 @@
 case	crate	file	before	after	clean	mutant	module	theorem
 AliasCut	pe-directory-merge	src/lib.rs	Some(initialized.min(source.size))	Some(initialized)	some (true, some 8)	some (true, some 60)	DirectoryAlias	placed
 AliasEnd	pe-directory-merge	src/lib.rs	let initialized = raw.saturating_sub(offset);	let initialized = raw;	some (false, some 0)	some (true, some 4)	DirectoryAlias	placed
+AddressPage	pe-image-section-layout	src/addresses.rs	let rva = checked_align_up(room.rva, align)?;	let rva = checked_align_up(alignments.section, align)?;	some [8192, 4096]	some [4096, 4096]	PeAddresses	in_order
+AddressLarge	pe-image-section-layout	src/addresses.rs	let align = alignments.section.max(section.align);	let align = alignments.section;	some [16384, 4096]	some [12288, 4096]	PeAddresses	in_order
+AddressEmpty	pe-image-section-layout	src/addresses.rs	section.rva = checked_align_up(first, section.align)?;	section.rva = first;	some [8192, 0]	some [4096, 0]	PeAddresses	empty_ok
+OffsetEnd	pe-section-offsets	src/lib.rs	os.size = off + needs.reserved;	os.size = start + needs.reserved;	some (8, 16)	some (8, 13)	PeOffsets	fill_ok
+OffsetPiece	pe-section-offsets	src/lib.rs	largest = largest.max(needs.align);	largest = largest.min(needs.align);	some (22, [5, 16, 20])	some (27, [5, 16, 20])	PeOffsets	fill_ok
+OffsetSection	pe-section-offsets	src/lib.rs	contribution.1.index() <= index)	contribution.1.index() < index)	some ([0, 8], [3, 10])	some ([8, 0], [0, 11])	PeOffsets	offsets_ok
 TailRest	coff-tail-merge	src/lib.rs	(a, b) = (a_rest, b_rest)	(a, b) = (b_rest, a_rest)	some 1	some (-1)	TailOrder	reversed
 TailFill	coff-tail-merge	src/lib.rs	word[8 - tail.len()..]	word[..tail.len()]	some 1	some (-1)	TailOrder	reversed
 TailLength	coff-tail-merge	src/lib.rs	a.len().cmp(&b.len())	b.len().cmp(&a.len())	some (-1)	some 1	TailOrder	reversed

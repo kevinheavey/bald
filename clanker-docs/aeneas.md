@@ -2967,6 +2967,8 @@ Smaller PE rules include the following.
 - [AutoBase](../verification/aeneas/AutoBase.lean): the automatic image base is a 64 KiB slot
   of GNU ld's range, chosen by the output's name. [SectionAt](../verification/aeneas/SectionAt.lean):
   the section search finds the first that holds the address.
+- [PeOffsets](../verification/aeneas/PeOffsets.lean): `offsets_by_output` puts the contributions of each output section behind each other at multiples of their alignment, for any number of threads, and never fails if the sizes fit 64 bits.
+  [PeAddresses](../verification/aeneas/PeAddresses.lean): output sections are in the given order, aligned and apart, also with a file mapping. Both with the overflow checks on and off. [What they are for](pe-link-claim.md#places).
 - [ModuleSizes](../verification/aeneas/ModuleSizes.lean): a module-definition file's sizes override
   only what they state. [ModuleNames](../verification/aeneas/ModuleNames.lean): the image and output
   names for any bytes.

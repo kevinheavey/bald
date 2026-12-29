@@ -20792,7 +20792,6 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-error",
- "bald-layout-sequence",
  "bald-par",
  "bald-pe-directory-merge",
  "bald-pe-image-buf",
@@ -20801,7 +20800,6 @@ dependencies = [
  "bald-pe-write-reloc",
  "bald-pe-write-types",
  "bald-rayon",
- "bald-relink-reuse",
  "bald-test-support-par",
  "bald-test-support-pe-prepared",
 ]
@@ -22904,7 +22902,6 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
- "bald-relink-reuse",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-locations",

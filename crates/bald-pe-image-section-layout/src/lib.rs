@@ -1,6 +1,7 @@
 //! PE output-section placement (RVAs and file offsets), section numbering
 //! and the base-relocation directory appended after layout.
 
+use addresses::{Alignments, Room, place_empty, place_in_order, place_next};
 use anyhow::{Context, Result};
 use bald_coff_types::{IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_DISCARDABLE, IMAGE_SCN_MEM_READ};
 use bald_error::implementation::integer_context as int_context;
@@ -11,6 +12,7 @@ use bald_pe_write_types::OutputSectionId;
 use bounds::{checked_align_up, checked_pe_size};
 use rayon::prelude::*;
 
+mod addresses;
 mod bounds;
 
 pub struct Rva(pub u64);
@@ -24,8 +26,15 @@ pub struct FileOffset(pub u64);
 ///     mapping.place(Rva(0x1000), Rva(0x2000), Ok).unwrap();
 /// }
 /// ```
+#[derive(Clone, Copy)]
 pub struct RawMapping(bool);
 impl RawMapping {
+    /// Where a section at `rva` starts in the file, if the next free place there is `cursor`.
+    #[inline]
+    pub fn start(self, rva: Rva, cursor: FileOffset) -> FileOffset {
+        if self.0 { FileOffset(rva.0) } else { cursor }
+    }
+
     #[inline]
     pub fn new(section_align: u64, file_align: u64) -> Self {
         Self(section_align < 0x1000 && section_align >= file_align)
@@ -86,25 +95,20 @@ pub struct RelocLayout {
     pub image_end: u64,
 }
 /// `pe_offset`: where the PE header starts, after the DOS program.
-fn place_sections(
-    prepared: &mut Prepared<'_>,
-    pe_offset: usize,
-    reuse: Option<&bald_relink_reuse::Session>,
-) -> Result<ImageLayout> {
-    place_sections_impl::<false>(prepared, pe_offset, reuse, &[], &[], 0)
+fn place_sections(prepared: &mut Prepared<'_>, pe_offset: usize) -> Result<ImageLayout> {
+    place_sections_impl::<false>(prepared, pe_offset, &[], &[], 0)
 }
 pub fn place_sections_at(
     prepared: &mut Prepared<'_>,
     pe_offset: usize,
-    reuse: Option<&bald_relink_reuse::Session>,
     starts: &[(String, u64)],
     ids: &[(OutputSectionId, u64)],
     image_base: u64,
 ) -> Result<ImageLayout> {
     if starts.is_empty() && ids.is_empty() {
-        return place_sections(prepared, pe_offset, reuse);
+        return place_sections(prepared, pe_offset);
     }
-    let mut layout = place_sections_impl::<true>(prepared, pe_offset, reuse, starts, ids, image_base)?;
+    let mut layout = place_sections_impl::<true>(prepared, pe_offset, starts, ids, image_base)?;
     let reloc = starts.iter().rev().find(|(name, _)| name == ".reloc").map(|(_, address)| address).or_else(|| {
         ids.iter().find(|(id, _)| prepared.outsecs[id.index()].name == b".reloc").map(|(_, address)| address)
     });
@@ -124,7 +128,6 @@ pub fn place_sections_at(
 fn place_sections_impl<const EXPLICIT: bool>(
     prepared: &mut Prepared<'_>,
     pe_offset: usize,
-    reuse: Option<&bald_relink_reuse::Session>,
     starts: &[(String, u64)],
     ids: &[(bald_pe_write_types::OutputSectionId, u64)],
     image_base: u64,
@@ -160,113 +163,81 @@ fn place_sections_impl<const EXPLICIT: bool>(
         .checked_add(section_headers)
         .context("PE header size overflows u64")?;
     let headers_size = checked_align_up(headers_size, prepared.file_align)?;
-    let mut by_id = if ids.is_empty() { Vec::new() } else { vec![None; prepared.outsecs.len()] };
-    for &(id, address) in ids {
-        by_id[id.index()] = Some(address);
-    }
-    let mut rva = checked_align_up(headers_size, prepared.sect_align)?;
-    let first_rva = rva;
-    let mut file_offset = headers_size;
-    let mut image_end = rva;
-    let mut file_end = headers_size;
-    let mapping = RawMapping::new(prepared.sect_align, prepared.file_align);
-    for &index in &prepared.order {
-        let section = prepared
-            .outsecs
-            .get_mut(index.index())
-            .with_context(|| format!("PE section order references missing section {}", index.index()))?;
-        let explicit = if EXPLICIT {
-            starts
-                .iter()
-                .rev()
-                .find(|(name, _)| name.as_bytes() == section.name)
-                .map(|(_, address)| address)
-                .or_else(|| by_id.get(index.index()).and_then(Option::as_ref))
-                .map(|address| address.checked_sub(image_base).context("PE section address is below the image base"))
-                .transpose()?
-        } else {
-            None
-        };
-        if let Some(address) = explicit {
-            anyhow::ensure!(
-                address >= checked_align_up(headers_size, prepared.sect_align)?,
-                "PE section overlaps image headers"
-            );
-            anyhow::ensure!(
-                address % prepared.sect_align == 0,
-                "PE section address is not a multiple of its alignment"
-            );
-            rva = address;
-        }
-        let (end, addresses) = bald_layout_sequence::place(
-            if explicit.is_some() { None } else { reuse },
-            b"pe-virtual",
-            rva,
-            &[(
-                if explicit.is_some() {
-                    1
-                } else {
-                    // An input section aligned past /ALIGN keeps its
-                    // alignment; LLD #137043 ignores it.
-                    prepared.sect_align.max(section.align)
-                },
-                section.size,
-            )],
-        )?;
-        section.rva = addresses[0];
-        rva = end;
-        if EXPLICIT {
-            image_end = image_end.max(end);
-        }
-        if section.raw_size() != 0 {
-            let size = checked_align_up(section.raw_size(), prepared.file_align)?;
-            // Preserve direct mapping for compatible sub-page alignments. A larger file alignment needs sequential raw blocks to avoid rounding several RVAs to the same file offset.
-            file_offset = mapping.place(Rva(section.rva), FileOffset(file_offset), Ok)?.0;
-            let (end, addresses) =
-                bald_layout_sequence::place(reuse, b"pe-file", file_offset, &[(prepared.file_align, size)])?;
-            section.file_off = addresses[0];
-            file_offset = end;
-            if EXPLICIT {
-                file_end = file_end.max(end);
-            }
-        } else {
-            // Flat-mapped images require this equality even for virtual-only BSS.
-            section.file_off = mapping.place(Rva(section.rva), FileOffset(0), Ok)?.0;
-        }
-        checked_pe_size(section.rva, "section RVA")?;
-        checked_pe_size(section.size, "section size")
-            .with_context(|| format!("output section {}", String::from_utf8_lossy(&section.name)))?;
-        checked_pe_size(section.file_off, "section file offset")?;
-    }
-    if EXPLICIT {
-        file_offset = file_end;
-        prepared.order.sort_by_key(|id| prepared.outsecs[id.index()].rva);
-        for pair in prepared.order.windows(2) {
-            let first = &prepared.outsecs[pair[0].index()];
-            let second = &prepared.outsecs[pair[1].index()];
-            anyhow::ensure!(first.rva + first.size <= second.rva, "PE output sections overlap");
-        }
-    }
-    let image_end = checked_align_up(if EXPLICIT { image_end } else { rva }, prepared.sect_align)?;
-    // An empty output section left out of the image may still hold a
-    // referenced zero-sized object (LLD #65855): give its symbols the first
-    // section's address, aligned, nonzero and stable across relinks.
-    for section in prepared.outsecs.iter_mut().filter(|section| section.size == 0 && section.rva == 0) {
-        section.rva = first_rva;
-    }
+    let first_rva = checked_align_up(headers_size, prepared.sect_align)?;
+    let alignments = Alignments {
+        section: prepared.sect_align,
+        file: prepared.file_align,
+        mapping: RawMapping::new(prepared.sect_align, prepared.file_align),
+    };
+    let first = Room { rva: first_rva, file_offset: headers_size };
+    let end = if EXPLICIT {
+        place_at_addresses(prepared, (starts, ids, image_base), first, alignments)?
+    } else {
+        place_in_order(&mut prepared.outsecs, &prepared.order, first, alignments)?
+    };
+    let image_end = checked_align_up(end.rva, prepared.sect_align)?;
+    place_empty(&mut prepared.outsecs, first_rva)?;
     checked_pe_size(headers_size, "header size")?;
     checked_pe_size(image_end, "image size")?;
-    checked_pe_size(file_offset, "file size")?;
-    usize::try_from(file_offset).map_err(|e| int_context(e, "PE file size exceeds usize"))?;
+    checked_pe_size(end.file_offset, "file size")?;
+    usize::try_from(end.file_offset).map_err(|e| int_context(e, "PE file size exceeds usize"))?;
     bald_pe_directory_merge::place_virtual(prepared)?;
     Ok(ImageLayout {
         explicit_reloc: None,
         reloc_alignment: 1,
         headers_size,
-        next_rva: if EXPLICIT { image_end } else { rva },
-        next_file_offset: file_offset,
+        next_rva: if EXPLICIT { image_end } else { end.rva },
+        next_file_offset: end.file_offset,
         image_end,
     })
+}
+
+/// Place the sections with an address of their own there, and the others after those before them. Returns the end of all.
+fn place_at_addresses(
+    prepared: &mut Prepared<'_>,
+    (starts, ids, image_base): (&[(String, u64)], &[(OutputSectionId, u64)], u64),
+    first: Room,
+    alignments: Alignments,
+) -> Result<Room> {
+    let mut by_id = if ids.is_empty() { Vec::new() } else { vec![None; prepared.outsecs.len()] };
+    for &(id, address) in ids {
+        by_id[id.index()] = Some(address);
+    }
+    let mut room = first;
+    let mut end = first;
+    for &index in &prepared.order {
+        let section = prepared
+            .outsecs
+            .get_mut(index.index())
+            .with_context(|| format!("PE section order references missing section {}", index.index()))?;
+        let explicit = starts
+            .iter()
+            .rev()
+            .find(|(name, _)| name.as_bytes() == section.name)
+            .map(|(_, address)| address)
+            .or_else(|| by_id.get(index.index()).and_then(Option::as_ref));
+        let align = if let Some(address) = explicit {
+            let address = address.checked_sub(image_base).context("PE section address is below the image base")?;
+            anyhow::ensure!(address >= first.rva, "PE section overlaps image headers");
+            anyhow::ensure!(
+                address % prepared.sect_align == 0,
+                "PE section address is not a multiple of its alignment"
+            );
+            room.rva = address;
+            1
+        } else {
+            prepared.sect_align.max(section.align)
+        };
+        room = place_next(section, room, align, alignments)?;
+        end = Room { rva: end.rva.max(room.rva), file_offset: end.file_offset.max(room.file_offset) };
+    }
+    prepared.order.sort_by_key(|id| prepared.outsecs[id.index()].rva);
+    for pair in prepared.order.windows(2) {
+        let first = &prepared.outsecs[pair[0].index()];
+        let second = &prepared.outsecs[pair[1].index()];
+        anyhow::ensure!(first.rva + first.size <= second.rva, "PE output sections overlap");
+    }
+    Ok(end)
 }
 
 /// A header number must fit both at initial layout and when appending .reloc.
