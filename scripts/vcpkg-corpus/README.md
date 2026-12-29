@@ -116,6 +116,13 @@ scripts/vcpkg-corpus/dataset.py publish DIR --upload  # public at once; needs a 
   and records their facts with the present `facts.py`. `collect` and `publish` take them. Captures from before
   2771524d8f need this: their PDB facts lack functions.
 
+## Planning more ports
+
+`plan.py --exclude PORT ...` prints ports that the pinned dataset does not have as values of the workflow's
+`ports`, one run in each line. It needs Python 3.12 and starts nothing. It reads the pinned vcpkg's manifests and portfiles: free licences,
+x64 Windows, and recipes that seem to build a DLL. Some still turn out to have only headers, or fail. `--jobs` sets the
+jobs of each run, of six ports each. The workflow runs three jobs of a run at once.
+
 ## Isolation
 
 Ports are untrusted. Their jobs have a read-only token that no step passes to them, no
@@ -123,7 +130,9 @@ secrets, and no cache that other jobs read. Everything runs on GitHub's machines
 
 ### GitHub publisher
 
-`vcpkg-publish.yml` follows successful captures dispatched from main. The
+`vcpkg-publish.yml` follows finished captures dispatched from main, also those that failed because one of
+their ports did: the links of the others are whole. A link that Bald refuses is not captured, so the dataset
+does not have it: look for those in the run's results. The
 first Linux job collects those artifacts and looks back through up to 50
 successful captures for missing system inventories. It extends the current
 Hugging Face dataset, runs the same checks as local publication, and passes

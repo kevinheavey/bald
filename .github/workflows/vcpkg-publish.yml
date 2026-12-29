@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       runs:
-        description: Successful main vcpkg corpus run IDs separated by spaces
+        description: Finished main vcpkg corpus run IDs separated by spaces
         required: true
       upload:
         description: Publish after validation
@@ -27,7 +27,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' &&
+       (contains(fromJSON('["success", "failure"]'), github.event.workflow_run.conclusion) &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 150
