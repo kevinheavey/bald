@@ -1,0 +1,645 @@
+{
+  "app-admin/gam-server-0.1.10-r3": {
+    "license": "LGPL-2",
+    "extra": ["GPL-2", "LGPL-2.1"],
+    "exceptions": [
+      "Reconcile COPYING (Library v2), the Lesser v2+ banners, SGI and Red Hat v2.1-only headers with patent limits, and missing COPYING.LIB. Check the noinst helper and files without notices.",
+      "Linux enables inotify. Compare John McCutchan's GPL v2 in inotify-kernel.c, inotify-kernel.h and inotify-path.h with the Library v2+ in inotify-path.c.",
+      "Trace code borrowed from D-Bus in gam_channel.c and gam_api.c. The John McCutchan credits in gam_conf.c and gam_eq.c give no separate grant.",
+      "Keep the FreeBSD patch credit changes separate from Linux membership. Check regenerated helpers and pkg.m4's Autoconf exception against actual use."
+    ],
+    "archives": [
+      {
+        "file": "distfiles/f2/gamin-0.1.10.tar.bz2",
+        "size": 452194,
+        "sha256": "a59948b20ce2f14136c013f155abb8c8d51db2ea167c063ff33461e453fec10a",
+        "root": "gamin-0.1.10",
+        "members_sha256": "16ff626acdb015bf6346dc5df9807cd796a7e980b29e66acaa43e0cf73061645",
+        "members": {
+          "all": ["AUTHORS", "Copyright", "COPYING"],
+          "24-34": ["README"],
+          "33-49": ["server/gam_kqueue.c"],
+          "1-30": ["config.guess"],
+          "1-31": ["config.sub"],
+          "1-26": ["depcomp", "py-compile"],
+          "1-25": ["ltmain.sh"],
+          "1-28": ["missing"],
+          "1-24": ["install-sh", "libgamin/fam.h"],
+          "1-8 10273-10302": ["configure"],
+          "1-12 4324-4351 6590-6611": ["aclocal.m4"],
+          "1-9": ["lib/gam_error.c", "libgamin/gam_error.c"],
+          "1-23": [
+            "lib/gam_error.h", "libgamin/gam_data.h", "libgamin/gam_fork.h",
+            "libgamin/gam_protocol.h"
+          ],
+          "1-17": [
+            "lib/gam_event.c", "libgamin/gam_event.c", "server/gam_dnotify.c",
+            "server/gam_inotify.c", "server/gam_listener.c", "server/gam_node.c",
+            "server/gam_subscription.c"
+          ],
+          "1-7": ["python/gamin.c"],
+          "1-19": ["server/gam_hurd_mach_notify.c", "server/gam_poll_basic.c"],
+          "1-18": [
+            "server/gam_poll_dnotify.c", "server/gam_poll_generic.c", "server/gam_server.c",
+            "server/gam_tree.c"
+          ],
+          "3-24": [
+            "server/inotify-diag.c", "server/inotify-helper.c", "server/inotify-missing.c",
+            "server/inotify-path.c", "server/inotify-sub.c"
+          ],
+          "1-21": [
+            "server/inotify-diag.h", "server/inotify-helper.h", "server/inotify-missing.h",
+            "server/inotify-sub.h"
+          ],
+          "1-15": [
+            "server/inotify-kernel.c", "server/inotify-kernel.h", "server/inotify-path.h"
+          ],
+          "1-5": ["server/server_config.h"],
+          "638-645": ["libgamin/gam_api.c"],
+          "80-85": ["server/gam_channel.c"],
+          "1-1": ["server/gam_conf.c", "server/gam_eq.c"]
+        }
+      },
+      {
+        "file": "distfiles/73/gamin-0.1.9-freebsd.patch.bz2",
+        "size": 4635,
+        "sha256": "fcd1a6655d1c7cd86db6102931a4da1c22bc85f1c4692959c1a966fec5231723",
+        "members_sha256": "d9fa10592b15100a7a36bfb98df4214567dc0a8624473c069fe9b7c87374cbdb",
+        "members": {
+          "441-444": ["gamin-0.1.9-freebsd.patch"]
+        }
+      },
+      {
+        "file": "distfiles/04/pkg-config-0.26.tar.gz",
+        "size": 396399,
+        "sha256": "94c1936a797c930fb3e4e5a154165b6268caba22b32d24083dd4c492a533c8af",
+        "root": "pkg-config-0.26",
+        "members_sha256": "f53fe7a9cbf14a4bbc9e9248805dd160a33b57359b0423f893fc9a7d417378f8",
+        "members": {
+          "all": ["AUTHORS", "COPYING"],
+          "1-23": ["pkg.m4"]
+        }
+      }
+    ],
+    "aux": {
+      "1-4": [
+        "gam-server-0.1.10-G_CONST_RETURN-removal.patch", "gam-server-0.1.10-armel-features.patch",
+        "gam-server-0.1.10-ih_sub_cancel-deadlock.patch", "gam-server-0.1.10-noinst-lib.patch"
+      ],
+      "1-7": ["gam-server-0.1.10-fix-build-with-gcc-14-and-clang.patch"]
+    }
+  },
+  "games-strategy/julius-1.7.0": {
+    "license": "AGPL-3",
+    "extra": ["CC0-1.0", "MIT", "ZLIB", "BSD"],
+    "exceptions": [
+      "Project AGPL-3 and metadata CC0 are separate. Check network source obligations, unmarked src and test files, codecs, translations and generated tables. Exclude proprietary Caesar 3 assets.",
+      "Trace tinyfiledialogs and the modified libpng and zlib fallbacks against system choices. Retain alteration and trademark notices. Check Windows dirent and the missing Kitware Copyright.txt."
+    ],
+    "archives": [
+      {
+        "file": "distfiles/9c/julius-1.7.0.tar.gz",
+        "size": 6448466,
+        "sha256": "3ee62699bcbf6c74fe5a9c940c62187141422a9bd98e01747a554fd77483431f",
+        "root": "julius-1.7.0",
+        "members_sha256": "2c31437f5e8d747fa9c07ea654b1ea0a11b04de2c27fda86e1022b6e400a5069",
+        "members": {
+          "all": ["LICENSE.txt", "ext/png/LICENSE"],
+          "1-7": ["ext/png/README"],
+          "13-19": ["README.md"],
+          "3-7 16-16 34-35": ["res/julius.metainfo.xml"],
+          "1-92 7074-7074": ["ext/tinyfiledialogs/tinyfiledialogs.c"],
+          "1-10": ["ext/png/pnglibconf.h", "ext/zlib/crc32.c"],
+          "2-12 331-337": ["ext/png/png.c"],
+          "85-120": ["ext/zlib/README"],
+          "1-4 8-9": ["ext/zlib/deflate.c"],
+          "35-66": ["cmake/FindSDL2.cmake"],
+          "17-33": ["cmake/FindSDL2_mixer.cmake"],
+          "58-60": ["src/platform/arguments.c"],
+          "410-410": ["src/input/joystick.c"],
+          "10-12": ["src/core/smacker.c"],
+          "1-8": ["ext/dirent/dirent.h"],
+          "2-174": ["ext/png/png.h"],
+          "2-19": ["ext/png/pngconf.h"],
+          "2-12": [
+            "ext/png/pngdebug.h", "ext/png/pnginfo.h", "ext/png/pngpriv.h", "ext/png/pngset.c",
+            "ext/png/pngstruct.h", "ext/png/pngwio.c", "ext/png/pngwrite.c", "ext/png/pngwutil.c"
+          ],
+          "2-17": ["ext/png/pngerror.c"],
+          "2-18": ["ext/png/pngmem.c"],
+          "1-87": ["ext/tinyfiledialogs/tinyfiledialogs.h"],
+          "1-4": [
+            "ext/zlib/adler32.c", "ext/zlib/deflate.h", "ext/zlib/gzguts.h", "ext/zlib/zconf.h",
+            "ext/zlib/zutil.c", "ext/zlib/zutil.h"
+          ],
+          "1-5": ["ext/zlib/trees.c"],
+          "1-33": ["ext/zlib/zlib.h"],
+          "1-2": ["gen/version.c.in"]
+        }
+      }
+    ],
+    "aux": {
+      "1-3": ["README.gentoo"]
+    }
+  },
+  "media-gfx/ttfautohint-1.8.4-r4": {
+    "license": "|| ( FTL GPL-2+ )",
+    "extra": ["MIT", "BSD", "GPL-3", "LGPL-2", "LGPL-2.1", "LGPL-3"],
+    "exceptions": [
+      "Resolve the FTL or GPL-2+ choice and citation duties. Compare upstream FTL.TXT with Gentoo FTL. The font bytecode exception is narrow and may change in modified versions.",
+      "Check llrb.h and the Redis non-endorsement clause in sds.c and sds.h despite COPYING's two-clause summary. sds-wrapper.c includes sds.c.",
+      "Trace FreeType adaptations, missing LICENSE.TXT, gnulib versions, Flex output and Bison GLR skeleton terms. Verify regeneration and the scope of build tool exceptions."
+    ],
+    "archives": [
+      {
+        "file": "distfiles/2a/ttfautohint-1.8.4.tar.gz",
+        "size": 3539332,
+        "sha256": "8a876117fa6ebfd2ffe1b3682a9a98c802c0f47189f57d3db4b99774206832e1",
+        "root": "ttfautohint-1.8.4",
+        "members_sha256": "336d73e18c855482c4ccbf109292b49ffb701570a06271c60b58ce81be2f2de2",
+        "members": {
+          "all": ["AUTHORS", "THANKS", "COPYING", "FTL.TXT", "GPLv2.TXT"],
+          "1-13 23-23": ["lib/sds-wrapper.c"],
+          "1-11": [
+            "configure.ac", "lib/local.mk", "frontend/local.mk", "frontend/ddlineedit.cpp",
+            "frontend/ddlineedit.h", "frontend/info.cpp", "frontend/info.h", "frontend/maingui.h",
+            "frontend/ttlineedit.cpp", "frontend/ttlineedit.h"
+          ],
+          "34-42": ["README"],
+          "1-19": [
+            "lib/tablue.c", "lib/tablue.h", "gnulib/src/filename.h", "gnulib/src/getopt.in.h"
+          ],
+          "1-15": [
+            "lib/tablue.dat", "lib/afblue.pl", "gnulib/src/_Noreturn.h", "gnulib/src/arg-nonnull.h",
+            "gnulib/src/asnprintf.c", "gnulib/src/c++defs.h", "gnulib/src/isatty.c",
+            "gnulib/src/msvc-inval.c", "gnulib/src/msvc-inval.h", "gnulib/src/printf-parse.c",
+            "gnulib/src/stdarg.in.h", "gnulib/src/stdbool.in.h", "gnulib/src/strtoul.c",
+            "gnulib/src/unistd.in.h", "gnulib/src/vasnprintf.h", "gnulib/src/vasprintf.c",
+            "gnulib/src/warn-on-use.h", "lib/ttfautohint-coverages.h"
+          ],
+          "1-18 96-97 106-106": ["lib/tatypes.h"],
+          "1-18 30-30": ["lib/taloader.c"],
+          "1-33": ["lib/tacontrol-bison.c"],
+          "1-31": ["lib/tacontrol-bison.h"],
+          "8-13 527-538": ["lib/tacontrol-flex.c"],
+          "12-17": ["lib/tacontrol-flex.h"],
+          "1-11 549-552": ["frontend/main.cpp"],
+          "1-11 235-246": ["frontend/maingui.cpp"],
+          "1-17": [
+            "gnulib/src/str-two-way.h", "gnulib/src/alloca.in.h", "gnulib/src/basename-lgpl.c",
+            "gnulib/src/basename-lgpl.h", "gnulib/src/dirname-lgpl.c", "gnulib/src/dirname.h",
+            "gnulib/src/glthread/threadlib.c", "gnulib/src/stripslash.c", "gnulib/src/strndup.c",
+            "gnulib/src/strtok_r.c", "gnulib/src/strtoull.c"
+          ],
+          "1-40": ["m4/autotroll.m4"],
+          "1-14": ["m4/ltlize_lang.m4"],
+          "1-26": [
+            "m4/pkg.m4", "gnulib/m4/gnulib-cache.m4", "gnulib/ar-lib", "gnulib/depcomp"
+          ],
+          "1-28": ["bootstrap", "gnulib/m4/gnulib-comp.m4"],
+          "1-16": [
+            "bootstrap.conf", "gnulib/src/asprintf.c", "gnulib/src/errno.in.h",
+            "gnulib/src/float+.h", "gnulib/src/float.c", "gnulib/src/float.in.h",
+            "gnulib/src/gettext.h", "gnulib/src/inttypes.in.h", "gnulib/src/itold.c",
+            "gnulib/src/limits.in.h", "gnulib/src/msvc-nothrow.c", "gnulib/src/msvc-nothrow.h",
+            "gnulib/src/printf-args.c", "gnulib/src/printf-args.h", "gnulib/src/printf-parse.h",
+            "gnulib/src/size_max.h", "gnulib/src/stdint.in.h", "gnulib/src/stdio.in.h",
+            "gnulib/src/stdlib.in.h", "gnulib/src/strerror-override.h", "gnulib/src/string.in.h",
+            "gnulib/src/strnlen.c", "gnulib/src/sys_types.in.h", "gnulib/src/unistd.c",
+            "gnulib/src/xalloc-oversized.h", "gnulib/src/xsize.c", "gnulib/src/xsize.h",
+            "lib/tablue.cin", "lib/tablue.hin", "lib/tawrtsys.h", "lib/ttfautohint-scripts.h"
+          ],
+          "1-32": ["gnulib/m4/libtool.m4"],
+          "1-23": ["gnulib/src/gnulib.mk"],
+          "1-25": ["gnulib/compile", "gnulib/missing"],
+          "1-29": ["gnulib/config.guess", "lib/sds.c", "lib/sds.h"],
+          "1-27": ["gnulib/config.sub"],
+          "1-29 69-92 1375-1393": ["gnulib/ltmain.sh"],
+          "1-35": ["gnulib/install-sh"],
+          "1-20": ["gnulib/git-version-gen", "gnulib/src/strtol.c"],
+          "1-37": ["Makefile.in"],
+          "1-13 33107-33134 36465-36492": ["configure"],
+          "1-18": [
+            "gnulib/src/attribute.h", "gnulib/src/fcntl.in.h", "gnulib/src/free.c",
+            "gnulib/src/getopt-cdefs.in.h", "gnulib/src/getopt-core.h", "gnulib/src/getopt-ext.h",
+            "gnulib/src/getopt-pfx-core.h", "gnulib/src/getopt-pfx-ext.h", "gnulib/src/getopt.c",
+            "gnulib/src/getopt1.c", "gnulib/src/getopt_int.h", "gnulib/src/glthread/lock.c",
+            "gnulib/src/glthread/lock.h", "gnulib/src/malloc.c", "gnulib/src/memmem.c",
+            "gnulib/src/stddef.in.h", "gnulib/src/strerror_r.c", "gnulib/src/verify.h",
+            "gnulib/src/wchar.in.h", "gnulib/src/windows-initguard.h", "gnulib/src/windows-mutex.c",
+            "gnulib/src/windows-mutex.h", "gnulib/src/windows-once.c", "gnulib/src/windows-once.h",
+            "gnulib/src/windows-recmutex.c", "gnulib/src/windows-recmutex.h",
+            "gnulib/src/windows-rwlock.c", "gnulib/src/windows-rwlock.h", "lib/tadummy.c",
+            "lib/tadummy.h", "lib/tagloadr.c", "lib/tagloadr.h", "lib/taglobal.c", "lib/taglobal.h",
+            "lib/talatin.c", "lib/talatin.h", "lib/taloader.h", "lib/taranges.c", "lib/taranges.h",
+            "lib/tashaper.c", "lib/tashaper.h", "lib/tasort.c", "lib/tasort.h", "lib/tastyles.h"
+          ],
+          "1-24": ["gnulib/src/memchr.c"],
+          "1-51": ["lib/llrb.h"],
+          "1-13": [
+            "lib/numberset-test.c", "lib/numberset.c", "lib/numberset.h", "lib/ta.h",
+            "lib/tabytecode.c", "lib/tabytecode.h", "lib/tacontrol.bison", "lib/tacontrol.c",
+            "lib/tacontrol.flex", "lib/tacontrol.h", "lib/tacvt.c", "lib/tadsig.c", "lib/tadump.c",
+            "lib/taerror.c", "lib/tafeature.c", "lib/tafile.c", "lib/tafont.c", "lib/tafpgm.c",
+            "lib/tagasp.c", "lib/taglyf.c", "lib/tagpos.c", "lib/tahmtx.c", "lib/taloca.c",
+            "lib/tamaxp.c", "lib/taname.c", "lib/tapost.c", "lib/taprep.c", "lib/tascript.c",
+            "lib/tasfnt.c", "lib/tatables.c", "lib/tatables.h", "lib/tatime.c", "lib/tattc.c",
+            "lib/tattf.c", "lib/tattfa.c", "lib/taversion.c", "lib/ttfautohint-errors.h",
+            "lib/ttfautohint.c"
+          ],
+          "1-18 669-669": ["lib/tahints.c"],
+          "1-18 56-65": ["lib/tahints.h"],
+          "1-13 199-202": ["lib/ttfautohint.h.in"],
+          "1-15 640-641": ["gnulib/src/vasnprintf.c"],
+          "1-18 39-39": ["gnulib/src/strerror-override.c"]
+        }
+      }
+    ]
+  },
+  "media-plugins/calf-0.90.8": {
+    "license": "LGPL-2.1",
+    "extra": ["GPL-2", "LGPL-2", "BSD", "BSD-4", "ISC", "MIT"],
+    "exceptions": [
+      "Reconcile LGPL-2.1, Lesser v2+ source headers, GPL v2+ JACK and GUI code and the manual's mainly GPL claim. Check actual plugin, host and generator membership.",
+      "Preserve the PFFFT and FFTPACK conditions, LV2 grants, Orfanidis and Windows getopt notices. Check module credits, copied DSP routines, unmarked headers and separate soundfont and GUI assets."
+    ],
+    "archives": [
+      {
+        "file": "distfiles/c7/calf-0.90.8.tar.gz",
+        "size": 16119457,
+        "sha256": "b6f9fe41fbfa5e2af0d1214bab9a2b56aa085d90868d4526f9b7886d1487a9c4",
+        "root": "calf-0.90.8",
+        "members_sha256": "86b964e8dd5c32c2c6cbaa304ac6d7600c60c89fca7a0af205f9d2f9aca777bf",
+        "members": {
+          "all": ["AUTHORS", "COPYING", "COPYING.GPL", "cmake/COPYING-CMAKE-SCRIPTS"],
+          "6-10": ["CMakeLists.txt"],
+          "58-63": ["doc/manuals/About.html"],
+          "1-6": ["cmake/ImportedTargetHelpers.cmake"],
+          "1-4": ["cmake/FindFluidSynth.cmake"],
+          "1-19": [
+            "src/analyzer.cpp", "src/benchmark.cpp", "src/calf/analyzer.h", "src/calf/gui.h",
+            "src/calf/gui_controls.h", "src/calf/inertia.h", "src/ctl_tube.cpp",
+            "src/gtk_main_win.cpp", "src/gui.cpp", "src/gui_controls.cpp", "src/lv2gui.cpp",
+            "src/utils.cpp"
+          ],
+          "1-20": [
+            "src/calf/benchmark.h", "src/calf/buffer.h", "src/calf/connector.h",
+            "src/calf/ctl_led.h", "src/calf/ctl_tube.h", "src/calf/delay.h", "src/calf/envelope.h",
+            "src/calf/fixed_point.h", "src/calf/giface.h", "src/calf/gtk_main_win.h",
+            "src/calf/gtk_session_env.h", "src/calf/host_session.h", "src/calf/jackhost.h",
+            "src/calf/lv2helpers.h", "src/calf/lv2wrap.h", "src/calf/modmatrix.h",
+            "src/calf/modules_dev.h", "src/calf/modules_synths.h", "src/calf/multichorus.h",
+            "src/calf/organ.h", "src/calf/osc.h", "src/calf/osctl.h", "src/calf/plugin_tools.h",
+            "src/calf/preset.h", "src/calf/primitives.h", "src/calf/session_mgr.h",
+            "src/calf/shaping_clipper.h", "src/calf/utils.h", "src/calf/vumeter.h",
+            "src/connector.cpp", "src/ctl_buttons.cpp", "src/ctl_combobox.cpp", "src/ctl_fader.cpp",
+            "src/ctl_frame.cpp", "src/ctl_knob.cpp", "src/ctl_led.cpp", "src/ctl_linegraph.cpp",
+            "src/ctl_meterscale.cpp", "src/ctl_notebook.cpp", "src/ctl_pattern.cpp",
+            "src/ctl_phasegraph.cpp", "src/ctl_tuner.cpp", "src/ctl_vumeter.cpp",
+            "src/drawingutils.cpp", "src/fluidsynth.cpp", "src/giface.cpp",
+            "src/gtk_session_env.cpp", "src/host_session.cpp", "src/jack_client.cpp",
+            "src/jackhost.cpp", "src/modmatrix.cpp", "src/modules_pitch.cpp", "src/monosynth.cpp",
+            "src/organ.cpp", "src/plugin.cpp", "src/preset.cpp", "src/session_mgr.cpp",
+            "src/shaping_clipper.cpp", "src/synth.cpp", "src/wavetable.cpp"
+          ],
+          "1-22": ["src/calf/ctl_keyboard.h", "src/ctl_keyboard.cpp"],
+          "1-21": [
+            "src/calf/ctl_buttons.h", "src/calf/ctl_combobox.h", "src/calf/ctl_curve.h",
+            "src/calf/ctl_fader.h", "src/calf/ctl_frame.h", "src/calf/ctl_knob.h",
+            "src/calf/ctl_linegraph.h", "src/calf/ctl_meterscale.h", "src/calf/ctl_notebook.h",
+            "src/calf/ctl_pattern.h", "src/calf/ctl_phasegraph.h", "src/calf/ctl_tuner.h",
+            "src/calf/ctl_vumeter.h", "src/calf/drawingutils.h", "src/calf/metadata.h",
+            "src/calf/orfanidis_eq.h", "src/calf/synth.h", "src/calf/wave.h", "src/ctl_curve.cpp"
+          ],
+          "1-15": [
+            "src/calf/lv2_atom.h", "src/calf/lv2_atom_util.h", "src/calf/lv2_midi.h",
+            "src/calf/lv2_options.h"
+          ],
+          "1-17": ["src/calf/lv2_data_access.h", "src/calf/lv2_ui.h"],
+          "2-13": ["src/calf/lv2_external_ui.h"],
+          "2-19": ["src/calf/lv2_progress.h"],
+          "1-16": ["src/calf/lv2_state.h", "src/calf/lv2_urid.h"],
+          "1-18": ["src/calf/preset_gui.h", "src/preset_gui.cpp"],
+          "1-32": ["src/getopt_windows.cpp"],
+          "1-53": ["src/pffft.c"],
+          "1-46": ["src/pffft.h"],
+          "1-20 33-33": ["src/metadata.cpp"],
+          "1-19 158-182 189-189": ["src/plugin_gui_window.cpp"],
+          "1-19 27-32": ["src/calf/onepole.h"],
+          "1-20 29-31": ["src/calf/fft.h"],
+          "1-22 31-43 84-88": ["src/calf/biquad.h"],
+          "1-20 24-25": ["src/calf/waveshaping.h"],
+          "1-22 43-43": ["src/calf/loudness.h"],
+          "1-20 230-234 346-346": ["src/makerdf.cpp"],
+          "135-135": ["src/calf/wavetable.h"],
+          "1-20 368-368 585-585": ["src/audio_fx.cpp"],
+          "1-20 527-527 555-555": ["src/calf/audio_fx.h"],
+          "1-20 38-38 70-70 103-103 135-135 161-161 208-208 241-241 267-267 326-326 374-374 407-407": ["src/calf/modules_comp.h"],
+          "1-20 42-42 64-64 102-102 136-136": ["src/calf/modules_delay.h"],
+          "1-20 39-39 64-64 89-89 114-114 160-160 197-197 224-224": ["src/calf/modules_dist.h"],
+          "1-20 40-40 138-138 281-281 305-305 335-335 367-367 413-413 450-450": ["src/calf/modules_filter.h"],
+          "1-20 37-37 65-65": ["src/calf/modules_limit.h"],
+          "1-20 38-38 76-76 115-115 167-167 197-197 233-233": ["src/calf/modules_mod.h"],
+          "1-20 42-42 75-75 108-108 146-146 185-185": ["src/calf/modules_tools.h"],
+          "1-20 43-43 110-110 276-276 510-510 585-585 612-612 744-744 863-863 1235-1235 1482-1482 1597-1597 1886-1886 2249-2249 2493-2493": ["src/modules_comp.cpp"],
+          "1-20 43-43 116-116 367-367 487-487": ["src/modules_delay.cpp"],
+          "1-20 63-63 279-279 467-467 666-666 895-895 1181-1181 1294-1294": ["src/modules_dist.cpp"],
+          "1-20 46-46 733-733 834-834 951-951 1099-1099": ["src/modules_filter.cpp"],
+          "1-20 38-38 187-187 583-583": ["src/modules_limit.cpp"],
+          "1-20 39-39 128-128 230-230 457-457 638-638 822-822": ["src/modules_mod.cpp"],
+          "1-20 46-46 260-260 403-403 574-574 794-794": ["src/modules_tools.cpp"]
+        }
+      }
+    ]
+  },
+  "media-sound/sox-14.7.0.9": {
+    "license": "GPL-2",
+    "extra": ["LGPL-2.1", "BSD", "MIT", "GPL-3"],
+    "exceptions": [
+      "Compare GPL v2 COPYING and opus.c with conflicting library summaries and the individual grants, including synth.c's split terms. Trace codec and bundled library choices.",
+      "Check the AIFF Apple terms, Sun code, WOL, ZPL 2.1, libebur128 and libdolbyb provenance. Locate missing mingw-w64 AUTHORS and libgsm COPYRIGHT, and verify LPC10 and f2c.h.",
+      "Trace the Quake reference in wav.c, copied libid3tag code in mp3.c, band.h's different terms, OpenBSD reallocarray and the Stack Overflow helper in coreaudio.c.",
+      "Trace Vorbis and Opus portions and util.c's Android popen derivation. Verify generated tools and optional FFmpeg use separately."
+    ],
+    "archives": [
+      {
+        "file": "distfiles/18/sox_ng-14.7.0.9.tar.gz",
+        "size": 2086694,
+        "sha256": "e69be36f0c843d7f7f21c0abb6526d4c71c348868eddc014be346ffbb7cd683c",
+        "root": "sox_ng-14.7.0.9",
+        "members_sha256": "79882667046b2825983d5f222d2647503b01ccbf5ceee0886c934fc339d6c607",
+        "members": {
+          "all": [
+            "AUTHORS", "COPYING", "wiki/Copyright.md", "debian/copyright", "libdolbyb/COPYING",
+            "libebur128/COPYING"
+          ],
+          "9-14": ["README"],
+          "16-44": ["INSTALL"],
+          "18-32": ["libdolbyb/README"],
+          "1-2": ["lpc10/README"],
+          "1-15 1099-1140": ["src/aiff.c"],
+          "1-19 1735-1745": ["src/formats.c"],
+          "1-16 34-35": ["src/cvsd-fmt.c"],
+          "1-17 381-385": ["src/util.c"],
+          "1-15": [
+            "configure.ac", "Makefile.am", "src/Makefile.am", "src/optional-fmts.am",
+            "m4/optional-fmt.m4", "src/aiff.h"
+          ],
+          "1-8": ["m4/sndfile.m4", "src/echo.c", "src/phaser.c", "src/raw.c", "src/vol.c"],
+          "1-7": ["src/fft4g.c", "src/reverse.c"],
+          "1-16": [
+            "src/sunaudio.c", "src/smp.c", "src/adpcms.c", "src/adpcms.h", "src/aifc-fmt.c",
+            "src/aiff-fmt.c", "src/al-fmt.c", "src/alsa.c", "src/amr-nb.c", "src/amr-wb.c",
+            "src/amr.h", "src/biquad.c", "src/biquad.h", "src/compandt.c", "src/compandt.h",
+            "src/contrast.c", "src/delay.c", "src/dft_filter.c", "src/dither.c", "src/dither.h",
+            "src/dvms-fmt.c", "src/effects.c", "src/effects.h", "src/f4-fmt.c", "src/f8-fmt.c",
+            "src/fft4g.h", "src/fifo.h", "src/fir.c", "src/firfit.c", "src/flac.c", "src/flanger.c",
+            "src/formats.h", "src/gain.c", "src/id3.c", "src/id3.h", "src/ima-fmt.c", "src/input.c",
+            "src/la-fmt.c", "src/loudness.c", "src/lu-fmt.c", "src/mcompand_xover.h",
+            "src/mp3-util.h", "src/output.c", "src/overdrive.c", "src/pad.c", "src/rate_filters.h",
+            "src/rate_half_fir.h", "src/rate_poly_fir.h", "src/rate_poly_fir0.h", "src/raw-fmt.c",
+            "src/raw.h", "src/remix.c", "src/s1-fmt.c", "src/s2-fmt.c", "src/s3-fmt.c",
+            "src/s4-fmt.c", "src/saturation.c", "src/sinc.c", "src/sox-fmt.c",
+            "src/sox_sample_test.c", "src/sox_sample_test.h", "src/soxomp.h", "src/splice.c",
+            "src/stats.c", "src/tremolo.c", "src/u1-fmt.c", "src/u2-fmt.c", "src/u3-fmt.c",
+            "src/u4-fmt.c", "src/ul-fmt.c", "src/vad.c", "src/vox-fmt.c", "src/vox.h",
+            "src/waveaudio.c", "src/wavpack.c", "src/win32-glob.c", "src/win32-glob.h",
+            "src/win32-ltdl.c", "src/win32-ltdl.h"
+          ],
+          "1-48": ["src/prc.c"],
+          "1-13 22032-22059": ["configure"],
+          "1-12 23-48": ["aclocal.m4"],
+          "1-25": ["compile", "src/oss.c"],
+          "1-29": [
+            "config.guess", "src/bend.c", "src/win32-unicode.c", "src/win32-unicode.h"
+          ],
+          "1-27": ["config.sub", "missing"],
+          "1-26": ["depcomp", "src/gsm.c", "src/mcompand.c"],
+          "1-35": ["install-sh"],
+          "1-29 69-82 1522-1535": ["ltmain.sh"],
+          "1-33": ["m4/libtool.m4"],
+          "1-21": [
+            "libdolbyb/Calibrate.c", "src/bit-rot/mad.h", "src/cvsd.h", "src/hcom.c",
+            "src/hilbert.c", "src/trim.c"
+          ],
+          "1-19": [
+            "libdolbyb/DCfilter.c", "libdolbyb/DiodeClip.c", "libdolbyb/HPF2.c",
+            "libdolbyb/HPF2SetVals.c", "libdolbyb/HPFAdj.c", "libdolbyb/LPFAdj.c",
+            "libdolbyb/SidePath.c", "libdolbyb/dolbyb.h", "libdolbyb/libdolbyb.c", "src/effects_i.c",
+            "src/effects_i_dsp.c", "src/formats_i.c", "src/ladspa.h", "src/libsox_i.c",
+            "src/libsox_ng.c", "src/noiseprof.c", "src/noisered.h", "src/sndfile.c", "src/upsample.c"
+          ],
+          "1-20": [
+            "libdolbyb/FindOutSmp.c", "libdolbyb/HPF1.c", "libdolbyb/SetGate.c", "src/downsample.c",
+            "src/sphere.c"
+          ],
+          "1-1": ["libebur128/ebur128.h"],
+          "1-30": ["libebur128/queue.h"],
+          "1-5": [
+            "libgsm/add.c", "libgsm/code.c", "libgsm/decode.c", "libgsm/gsm.h",
+            "libgsm/gsm_create.c", "libgsm/gsm_decode.c", "libgsm/gsm_destroy.c",
+            "libgsm/gsm_encode.c", "libgsm/gsm_option.c", "libgsm/long_term.c", "libgsm/lpc.c",
+            "libgsm/preprocess.c", "libgsm/private.h", "libgsm/proto.h", "libgsm/rpe.c",
+            "libgsm/short_term.c", "libgsm/table.c", "libgsm/unproto.h"
+          ],
+          "1-11": ["libgsm/config.h", "src/compand.c", "src/g711.h", "src/sox_i.h"],
+          "1-10": [
+            "lpc10/analys.c", "lpc10/bsynz.c", "lpc10/chanwr.c", "lpc10/dcbias.c", "lpc10/decode.c",
+            "lpc10/deemp.c", "lpc10/difmag.c", "lpc10/dyptrk.c", "lpc10/encode.c", "lpc10/energy.c",
+            "lpc10/f2clib.c", "lpc10/ham84.c", "lpc10/hp100.c", "lpc10/invert.c", "lpc10/irc2pc.c",
+            "lpc10/ivfilt.c", "lpc10/lpcdec.c", "lpc10/lpcenc.c", "lpc10/lpcini.c", "lpc10/lpfilt.c",
+            "lpc10/median.c", "lpc10/mload.c", "lpc10/onset.c", "lpc10/pitsyn.c", "lpc10/placea.c",
+            "lpc10/placev.c", "lpc10/preemp.c", "lpc10/prepro.c", "lpc10/random.c", "lpc10/rcchk.c",
+            "lpc10/synths.c", "lpc10/tbdm.c", "lpc10/voicin.c", "lpc10/vparms.c", "src/dat.c",
+            "src/echos.c", "src/vox.c"
+          ],
+          "1-18": [
+            "src/8svx.c", "src/dolbyb.c", "src/dsdiff.c", "src/dsf.c", "src/example0.c",
+            "src/example1.c", "src/example2.c", "src/example3.c", "src/example4.c", "src/example5.c",
+            "src/example6.c", "src/ffmpeg.c", "src/getopt.c", "src/gsrt.c", "src/htk.c",
+            "src/ima_rw.c", "src/ima_rw.h", "src/lpc10.c", "src/pulseaudio.c", "src/reverb.c",
+            "src/sf.c", "src/silence.c", "src/softvol.c", "src/softvol.h", "src/speexdsp.c",
+            "src/tempo.c", "src/util.h", "src/wve.c", "src/xmalloc.c", "src/xmalloc.h"
+          ],
+          "1-22": [
+            "src/adpcm.c", "src/adpcm.h", "src/dcshift.c", "src/sox_ng.c", "src/speed.c",
+            "src/swap.c"
+          ],
+          "1-17": [
+            "src/ao.c", "src/cdr.c", "src/dft_filter.h", "src/dop.c", "src/ladspa.c",
+            "src/nulfile.c", "src/repeat.c", "src/sdm.h", "src/sdm_x86.h", "src/sndio.c",
+            "src/sounder.c", "src/soundtool.c", "src/stretch.c"
+          ],
+          "1-39": ["src/band.h"],
+          "1-9": ["src/chorus.c", "src/fade.c", "src/noisered.c", "src/sox_ng.h"],
+          "1-42": ["src/cvsd.c"],
+          "1-24": [
+            "src/cvsdfilt.h", "src/g721.c", "src/g723_24.c", "src/g723_40.c", "src/g72x.h"
+          ],
+          "1-14": ["src/earwax.c", "src/ignore-warning.h"],
+          "1-12": ["src/maud.c"],
+          "1-13": ["src/nsp.c", "src/stat.c"],
+          "1-34": ["src/opus.c", "src/tx16w.c"],
+          "1-28": ["src/synth.c"],
+          "1-1 29-29": ["libebur128/ebur128.c"],
+          "1-10 53-55": ["lpc10/lpc10.h"],
+          "1-17 91-91": ["src/au.c"],
+          "1-17 24-24": ["src/avr.c"],
+          "1-58 322-322 326-326 332-332 367-367": ["src/biquads.c"],
+          "1-18 145-145": ["src/coreaudio.c"],
+          "1-11 2196-2197 2295-2296": ["src/g711.c"],
+          "1-47 75-75": ["src/g72x.c"],
+          "1-49 310-312": ["src/mp3.c"],
+          "1-16 18-20": ["src/rate.c"],
+          "1-17 19-34": ["src/sdm.c"],
+          "1-16 18-24": ["src/spectrogram.c"],
+          "1-34 37-43": ["src/voc.c"],
+          "1-17 238-239 250-251": ["src/vorbis.c"],
+          "1-48 104-104 229-229 256-256 268-268 277-277 286-286 345-345": ["src/wav-formats.h"],
+          "1-21 1300-1300": ["src/wav.c"],
+          "1-18 20-21": ["src/xa.c"]
+        }
+      }
+    ]
+  },
+  "media-video/noad-0.8.8-r1": {
+    "license": "GPL-2+",
+    "extra": [],
+    "exceptions": [
+      "Confirm GPL-2+ versions and VDR-derived files citing absent vdr.c. Locate terms for Bingmann's stacktrace.h, OpenBSD definitions and FFmpeg fragments.",
+      "Trace mpeg2dec and mpeg2.h origins. Compare the selected decoder with the separate mpeg2wrap.cpp. Check noad.cpp and noad.h credits, unmarked utilities and Gentoo scripts."
+    ],
+    "archives": [
+      {
+        "file": "distfiles/1c/noad-0.8.8.tar.gz",
+        "size": 144269,
+        "sha256": "ebc4b0bfa47a6241e29252b0ed7e3e436d581ec173584a7f31cdaaebf9071bc6",
+        "root": "noad-0.8.8",
+        "members_sha256": "bffb7b9d7901f77c76d8fa2ea57613563a2437246c13a2e69eae90f0ea8e62db",
+        "members": {
+          "all": ["AUTHORS", "COPYING"],
+          "1-29 40-42": ["README"],
+          "1-27 38-40": ["README.en"],
+          "1-7": ["configure.ac", "noad.cpp", "noad.h"],
+          "16-16 22-22": ["audiotools.cpp"],
+          "1-8 55-55": ["tools.h"],
+          "393-393": ["libmpeg2_decoder.cpp"],
+          "11-12": ["libmpeg2_decoder.h"],
+          "1-22 147-147 376-376": ["mpeg2wrap.cpp"],
+          "1-1": ["vdr_cl.h"],
+          "1-16": [
+            "cchecklogo.cpp", "ccontrol.cpp", "cgetlogo.cpp", "ctoolbox.cpp", "mpeg2wrap_ffmpeg.h",
+            "noaddata.cpp", "noaddata.h", "svdrpc.cpp", "svdrpc.h"
+          ],
+          "1-18": ["cchecklogo.h", "ccontrol.h", "cgetlogo.h", "ctoolbox.h"],
+          "1-8": ["channels.h", "videodir.h"],
+          "1-17": ["main.cpp"],
+          "1-19": ["tnoad.cpp", "tnoad.h"],
+          "1-12": ["tools.cpp"],
+          "1-16 37-38": ["mpeg2wrap.h"]
+        }
+      }
+    ],
+    "aux": {
+      "1-2": ["confd_vdraddon.noad"],
+      "1-4": ["record-50-noad.sh"]
+    }
+  },
+  "sci-visualization/fityk-1.3.2-r1": {
+    "license": "GPL-2",
+    "extra": ["CC0-1.0", "Boost-1.0", "wxWinLL-3.1", "LGPL-2", "GPL-3"],
+    "exceptions": [
+      "Reconcile GPL-2 with GPL v2+ banners and the v2 SWIG interface. Verify generated bindings, Lua, Numerical Recipes and Bob Wells translations.",
+      "Obtain the missing MPFIT DISCLAIMER and ROOT LICENSE and CREDITS. Verify the C translation and modifications beyond the original MINPACK claim.",
+      "Separate wxWidgets terms and exception versions, AtomEye, icons and data excluded from the table code grants. Trace Catch, NLopt and NIST test inputs and generated tools."
+    ],
+    "archives": [
+      {
+        "file": "distfiles/46/fityk-1.3.2.tar.bz2",
+        "size": 1611794,
+        "sha256": "6da5eb6279d90b241108e36c2d4880cafec82d7225a5d49a28675a07b4360f0b",
+        "root": "fityk-1.3.2",
+        "members_sha256": "2096bdf59734fb72767f8b114ae3d2e7fa02656a52d1612838f2b9ca7bf5f595",
+        "members": {
+          "all": ["COPYING"],
+          "3-7": ["fityk.appdata.xml"],
+          "56-83": ["doc/intro.rst"],
+          "1-13": ["fityk/root/background.hpp"],
+          "1-17": ["fityk/cmpfit/mpfit.c", "fityk/cmpfit/mpfit.h"],
+          "1-2 89-89 244-244": ["fityk/numfuncs.cpp"],
+          "1-2 34-36": ["fityk/numfuncs.h"],
+          "1-6": ["fityk/CMPfit.h", "m4/wxwin.m4"],
+          "2-5": ["fityk/voigt.h", "fityk/voigt.cpp"],
+          "1-15 28-34": ["wxgui/atomtables.c"],
+          "1-22 53-76 93-100": ["wxgui/atomtables.h"],
+          "1-4 11-11 50-50 1279-1282": ["wxgui/sgtables.c"],
+          "1-2 70-77": ["wxgui/about.cpp"],
+          "1-2 2127-2127": ["wxgui/powdifpat.cpp"],
+          "1-3 234-234": ["wxgui/gradient.cpp"],
+          "1-26": ["build-aux/ar-lib", "build-aux/depcomp"],
+          "1-25": ["build-aux/compile", "build-aux/config.sub", "build-aux/missing"],
+          "1-27": ["build-aux/config.guess"],
+          "1-24": ["build-aux/py-compile", "build-aux/test-driver"],
+          "1-35": ["build-aux/install-sh"],
+          "1-29 69-92 1375-1393": ["build-aux/ltmain.sh"],
+          "1-10 21070-21097": ["configure"],
+          "155-182": ["m4/ax_lua.m4"],
+          "1-2": [
+            "m4/ax_cxx_have_isfinite.m4", "cli/gnuplot.cpp", "cli/gnuplot.h", "cli/main.cpp",
+            "fityk/CMPfit.cpp", "fityk/GAfit.cpp", "fityk/GAfit.h", "fityk/LMfit.cpp",
+            "fityk/LMfit.h", "fityk/NLfit.cpp", "fityk/NLfit.h", "fityk/NMfit.cpp", "fityk/NMfit.h",
+            "fityk/ast.cpp", "fityk/ast.h", "fityk/bfunc.h", "fityk/common.cpp", "fityk/common.h",
+            "fityk/cparser.cpp", "fityk/cparser.h", "fityk/data.cpp", "fityk/data.h",
+            "fityk/eparser.cpp", "fityk/eparser.h", "fityk/fit.cpp", "fityk/fit.h",
+            "fityk/fityk.cpp", "fityk/func.cpp", "fityk/func.h", "fityk/guess.cpp", "fityk/guess.h",
+            "fityk/info.cpp", "fityk/info.h", "fityk/lexer.cpp", "fityk/lexer.h", "fityk/logic.cpp",
+            "fityk/logic.h", "fityk/luabridge.h", "fityk/mgr.cpp", "fityk/mgr.h", "fityk/model.cpp",
+            "fityk/model.h", "fityk/runner.cpp", "fityk/runner.h", "fityk/settings.cpp",
+            "fityk/settings.h", "fityk/swig/fityk.i", "fityk/tplate.cpp", "fityk/tplate.h",
+            "fityk/udf.cpp", "fityk/udf.h", "fityk/ui.cpp", "fityk/ui.h", "fityk/ui_api.cpp",
+            "fityk/ui_api.h", "fityk/var.cpp", "fityk/var.h", "fityk/view.cpp", "fityk/view.h",
+            "wxgui/aplot.cpp", "wxgui/aplot.h", "wxgui/app.cpp", "wxgui/app.h", "wxgui/bgm.cpp",
+            "wxgui/bgm.h", "wxgui/ceria.cpp", "wxgui/ceria.h", "wxgui/cmn.cpp", "wxgui/dataedit.cpp",
+            "wxgui/datatable.cpp", "wxgui/defmgr.h", "wxgui/dload.h", "wxgui/drag.cpp",
+            "wxgui/drag.h", "wxgui/editor.cpp", "wxgui/editor.h", "wxgui/exportd.cpp",
+            "wxgui/exportd.h", "wxgui/fitinfo.cpp", "wxgui/fitinfo.h", "wxgui/fitrun.cpp",
+            "wxgui/fitrun.h", "wxgui/frame.cpp", "wxgui/frame.h", "wxgui/gradient.h",
+            "wxgui/history.cpp", "wxgui/listptxt.h", "wxgui/merge.cpp", "wxgui/merge.h",
+            "wxgui/modelinfo.cpp", "wxgui/modelinfo.h", "wxgui/mplot.cpp", "wxgui/mplot.h",
+            "wxgui/plot.h", "wxgui/plotpane.cpp", "wxgui/plotpane.h", "wxgui/powdifpat.h",
+            "wxgui/print.cpp", "wxgui/print.h", "wxgui/recent.cpp", "wxgui/setdlg.cpp",
+            "wxgui/setdlg.h", "wxgui/sgchooser.cpp", "wxgui/sgchooser.h", "wxgui/sidebar.cpp",
+            "wxgui/sidebar.h", "wxgui/statbar.cpp", "wxgui/statbar.h", "wxgui/textpane.cpp",
+            "wxgui/textpane.h"
+          ],
+          "34-65": ["m4/ax_pkg_swig.m4"],
+          "36-68": ["m4/ax_python_devel.m4"],
+          "54-59": ["m4/ax_lib_readline.m4"],
+          "1-32": ["m4/libtool.m4"],
+          "1-3": [
+            "fityk/fityk.h", "fityk/transform.cpp", "fityk/transform.h", "fityk/vm.cpp",
+            "fityk/vm.h", "wxgui/about.h", "wxgui/dataedit.h", "wxgui/datatable.h",
+            "wxgui/defmgr.cpp", "wxgui/dload.cpp", "wxgui/history.h", "wxgui/inputline.cpp",
+            "wxgui/inputline.h", "wxgui/listptxt.cpp", "wxgui/parpan.cpp", "wxgui/parpan.h",
+            "wxgui/plot.cpp", "wxgui/recent.h", "wxgui/uplot.cpp", "wxgui/uplot.h",
+            "wxgui/xybrowser.cpp", "wxgui/xybrowser.h"
+          ],
+          "1-9": [
+            "fityk/swig/fityk_lua.cpp", "fityk/swig/fityk_perl.cpp", "fityk/swig/fityk_python.cpp",
+            "fityk/swig/fityk_ruby.cpp", "fityk/swig/java/java/fityk_java.cpp", "fityk/swig/luarun.h"
+          ],
+          "1-10": ["tests/catch.hpp"],
+          "1-11": ["wxgui/sgtables.h"],
+          "19-19 104-105": ["fityk/luabridge.cpp"],
+          "1-3 651-654 892-893 961-961": ["fityk/bfunc.cpp"],
+          "1-2 303-304": ["fityk/f_fcjasym.cpp"],
+          "1-2 4-10": ["fityk/f_fcjasym.h"],
+          "1-13 65-76": ["fityk/root/background.cpp"],
+          "1-2 106-108 190-190": ["wxgui/cmn.h"],
+          "21-21": ["tests/gradient.cpp"],
+          "13-13": ["tests/guess.cpp"]
+        }
+      }
+    ]
+  }
+}
