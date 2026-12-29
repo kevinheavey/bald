@@ -414,6 +414,10 @@ def suites(known, depends):
         yield f"scripts/check-aeneas.sh FORK {option}", read, files | {"scripts/check-aeneas.sh", "scripts/aeneas-control.sh"}
     for path in sorted((ROOT / "scripts").glob("check-*-aeneas.sh")):
         read, files = suite_reads(path.read_text(), known, crates)
+        # Most of them take the Rust from crates that only their Python script names, and the edits from its table.
+        for text in [(ROOT / name).read_text() for name in sorted(files) if re.fullmatch(r"scripts/[\w-]+\.py", name) and (ROOT / name).exists()]:
+            read |= {word.replace("_", "-") for word in re.findall(r"\bbald[-_][\w-]+", text)} & crates
+            files |= {f"scripts/{name}" for name in re.findall(r"[\w-]+\.tsv\b", text)}
         yield f"scripts/{path.name} FORK", read, files | {f"scripts/{path.name}"}
     linker = {"bald-elf"} | depends["bald-elf"] if "bald-elf" in depends else set()
     for option, text in image_suites((ROOT / "scripts/check-relr-proof.sh").read_text()).items():

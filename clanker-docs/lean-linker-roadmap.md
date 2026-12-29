@@ -122,7 +122,6 @@ Everything that was begun has landed or is replaced. Only `claude/stream-119-sea
 
 Check these first:
 
-- The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again. [Stream 133](#stream-133-proofs-that-keep-passing) runs it.
 - Stream 130 was stopped before its last count of what a reader must review.
 
 **Unwind section names.** With a second function's assembler-generated CFI renamed to `.eh_frame.extra`,
@@ -198,6 +197,9 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated | Now |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Run every proof on the current `main`, repair those that no longer match Bald and make them last | Now |
+| [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Now |
+| [135](#stream-135-webassembly-code-and-data) | Prove that Bald fills in the code and data of a WebAssembly module as the claim asks | Now |
+| [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3463,20 +3465,20 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 1. Prove that for links without bitcode the order in which it parses and lists files is that of `resolveIn`, and that it loads the same archive members.
 2. Then the winner of each name (`select::definitions`) and COMDAT groups (`select_comdats`), and with them `Job.Selects`.
 
-**Proposed streams.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). None is started.
+**The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). B, E and F are streams 134 to 136. C, D, G and H are not started.
 
 | Stream | Stage | Begin with | Size |
 | --- | --- | --- | --- |
 | A. Selection | `Job.Selects`, `Chosen` | The order of loading, above | Large. This stream goes on with it |
-| B. Validity | `Sane` | Only Lean: a right module made of valid files is valid. The typing rules are in `WasmLinkValidSpec` | Medium, independent of Rust |
+| B. [Validity](#stream-134-valid-webassembly-modules) | `Sane` | Only Lean: a right module made of valid files is valid. The typing rules are in `WasmLinkValidSpec` | Medium, independent of Rust |
 | C. Liveness | `Keeps` | `bald_wasm_gc_walk::walk`, on top of the proved bitmaps | Medium |
 | D. Numbers | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
-| E. Fields | `Code`, `Data` | `Patcher::value`, which should compute what `Link.claim` asks. Range and bytes of fields are proved | Large |
-| F. Sections | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that `bald_wasm_image_sections` chooses. The writers are proved | Medium |
+| E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | `Patcher::value`, which should compute what `Link.claim` asks. Range and bytes of fields are proved | Large |
+| F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that `bald_wasm_image_sections` chooses. The writers are proved | Medium |
 | G. Startup and custom sections | `Starting`, `Customs` | `__wasm_call_ctors` and wrapped commands | Medium |
 | H. Reading | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
-B, E and F can start at once, as they build on finished proofs. A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
+A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
 
 **Done when** each stage has a tested statement that follows from the claim's parts, and the first is proved about Bald.
 
@@ -3499,7 +3501,9 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
 ## Stream 133: proofs that keep passing
 
 On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brought their proofs along.
-The whole catalog has not run with the pin 189389ad97 either.
+They are repaired: on 2026-12-29 [a full run](https://github.com/kevinheavey/bald/actions/runs/52534218281) on 7407d7623a passed the whole catalog, with the mutants, and every
+other job but `lean (control)`. There Aeneas itself crashed, in the fork's own test, and Bald's control proofs passed locally. The pin 92fc2af12b
+fixes that crash. All 360 entries translate the same with it as with 189389ad97, in both overflow modes. It has yet to pass a full run.
 
 **Next:**
 
@@ -3513,6 +3517,36 @@ The whole catalog has not run with the pin 189389ad97 either.
 Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
 
 **Done when** the whole catalog and two nightly runs in a row have passed.
+
+## Stream 134: valid WebAssembly modules
+
+Stage `Sane` of [the WebAssembly claim](wasm-link-claim.md#stages): a module that meets the other stages and is made of valid files (`Link.Healthy`) is valid.
+This is about Lean only. `WasmLinkValidSpec` has the typing rules, and [the validity checker](link-wasm.md#checking-validity) is proved exact.
+
+**Next:** list which of the other stages each typing rule needs. Prove first that a function body stays valid when its indices are renumbered
+consistently, then globals, tables, segments and exports. If a stage says too little for this, settle the change with stream 131.
+
+**Done when** `Sane` follows from the other stages, so that nobody has to prove it about Bald.
+
+## Stream 135: WebAssembly code and data
+
+Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): each kept function body and segment is in the module, with its fields filled in.
+The range and bytes of a field are [proved](link-wasm-reloc.md#what-is-proved-about-bald) for each relocation type.
+
+**Next:** prove that `Patcher::value` computes what `Link.claim` asks. Then the loop over the relocations of a body or segment (`patch_data`
+doesn't translate yet), then where `bald_wasm_emit::emit::append` puts them. Take the numbers of functions, globals and addresses as given: stage `Numbers` provides them.
+
+**Done when** both stages are proved about Bald, given the numbers.
+
+## Stream 136: WebAssembly sections
+
+Stages `Spaces`, `Exports`, `Limited` and `Encoded` of [the WebAssembly claim](wasm-link-claim.md#stages). The writers of the sections are proved for the
+rows that they get. Nothing says that these are the right rows.
+
+**Next:** the rows that `bald_wasm_image_sections` and `bald_wasm_image_prefix` choose, first exports and memory limits, then imports, globals, tables and tags.
+Then the order and framing of the sections in the finished file.
+
+**Done when** the four stages are proved about Bald, given the numbers and the kept names.
 
 ## Not planned
 
