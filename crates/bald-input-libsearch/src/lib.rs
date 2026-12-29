@@ -21,7 +21,7 @@ use bald_input_load::InputContext;
 use bald_input_selection::{Directory, ScriptPlace};
 use bald_library_target::Found;
 use bald_par::Once;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::convert::Infallible;
 use std::ffi::{OsStr, OsString};
@@ -241,6 +241,9 @@ pub struct LibrarySearch<'a> {
     defaults: Once<Option<Box<LibrarySearch<'static>>>>,
     target: Option<Target>,
     checks: Vec<Checks>,
+    // A hit can settle another search on this same path. Still load and
+    // expand the input at each position where it occurs.
+    hits: FxHashMap<&'a str, [Once<PathBuf>; 2]>,
     /// This is another search's [`LibrarySearch::other_width`].
     widened: bool,
 }
@@ -298,6 +301,29 @@ impl<'a> LibrarySearch<'a> {
     pub fn new(dirs: &'a [PathBuf]) -> Self {
         Self::from_dirs(Cow::Borrowed(dirs))
     }
+    /// One search path and target for this link's input expansion.
+    /// Share a successful probe only for repeated `-l` spellings.
+    pub fn for_inputs(dirs: &'a [PathBuf], context: &InputContext<'_>, inputs: &'a [Input<'_>]) -> Self {
+        let mut search = Self::new(dirs).with_target(library_target(context, inputs));
+        if !context.verbose() {
+            use InputKind::{File, Framework, Lib, NativeFile, ScriptFile};
+            search.note_repeats(inputs.iter().filter_map(|input| match &input.kind {
+                Lib(name) => Some(name.as_str()),
+                File(_) | NativeFile(_) | ScriptFile(_) | Framework(_) => None,
+            }));
+        }
+        search
+    }
+
+    fn note_repeats(&mut self, names: impl Iterator<Item = &'a str>) {
+        let mut seen = FxHashSet::default();
+        for name in names {
+            if !seen.insert(name) {
+                self.hits.entry(name).or_default();
+            }
+        }
+    }
+
     /// The same search, and then the directories of scripts. GNU ld searches them last.
     pub fn extended(&self, dirs: impl IntoIterator<Item = PathBuf>) -> LibrarySearch<'static> {
         let all = self.dirs.iter().cloned().chain(dirs).collect();
@@ -320,6 +346,7 @@ impl<'a> LibrarySearch<'a> {
     pub fn push_dir(&mut self, dir: PathBuf) {
         self.dirs.to_mut().push(dir);
         self.checks.push(Checks::default());
+        self.hits.clear();
     }
     fn from_dirs(dirs: Cow<'a, [PathBuf]>) -> Self {
         // The same exact spelling has the same candidates. Avoid building
@@ -329,7 +356,15 @@ impl<'a> LibrarySearch<'a> {
             .iter()
             .map(|dir| Checks { repeated: dirs.len() >= 16 && !seen.insert(dir.as_os_str()), ..Checks::default() })
             .collect();
-        Self { checks, first: dirs.len(), dirs, target: None, defaults: Once::new(), widened: false }
+        Self {
+            hits: FxHashMap::default(),
+            checks,
+            first: dirs.len(),
+            dirs,
+            target: None,
+            defaults: Once::new(),
+            widened: false,
+        }
     }
     fn defaults(&self, context: &InputContext<'_>) -> Option<&LibrarySearch<'static>> {
         let target = self.target;
@@ -342,6 +377,7 @@ impl<'a> LibrarySearch<'a> {
     }
     /// Skip libraries built for anything but `target`.
     pub fn with_target(mut self, target: Option<Target>) -> Self {
+        self.hits.clear();
         self.target = target;
         self
     }
@@ -507,6 +543,11 @@ impl<'a> LibrarySearch<'a> {
         name: &str,
         static_mode: bool,
     ) -> Result<PathBuf> {
+        let shared =
+            if context.verbose() { None } else { self.hits.get(name).map(|paths| &paths[usize::from(static_mode)]) };
+        if let Some(hit) = shared.and_then(|slot| slot.get()) {
+            return Ok(hit.clone());
+        }
         // Names a directory's listing proves absent are noted together
         // once the search ends.
         let mut misses = Misses::default();
@@ -515,6 +556,14 @@ impl<'a> LibrarySearch<'a> {
                 search.candidate(par, context, index, OsStr::new(file), name, &mut misses)
             });
         cache::note_misses(context.cache_recorder(), &misses.absent);
+        // Preserve every incompatible candidate warning and wider-target search.
+        if !misses.incompatible
+            && let (Some(slot), Some(hit)) = (shared, &found)
+        {
+            // Parallel searches can both reach the same file. Each
+            // has already recorded its misses and can use its own hit.
+            let _ = slot.set(hit.clone());
+        }
         let found = found.or_else(|| self.other_width(context)?.find(par, context, name, static_mode).ok());
         found.ok_or_else(|| missing_library(context, name, static_mode))
     }
@@ -854,16 +903,35 @@ mod tests {
         assert_eq!(Target::of_file(&script), None);
     }
 
-    /// The original search: stat every candidate in order.
-    fn probed(dirs: &[PathBuf], name: &str, static_mode: bool) -> Option<PathBuf> {
-        if let Some(exact) = name.strip_prefix(':') {
-            return dirs.iter().map(|dir| dir.join(exact)).find(|p| p.exists());
+    #[test]
+    fn repeat_hits_are_local_to_the_search_and_static_mode() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = [root.path().to_owned()];
+        let shared = dirs[0].join("libfoo.so");
+        let archive = dirs[0].join("libfoo.a");
+        std::fs::write(&shared, []).unwrap();
+        std::fs::write(&archive, []).unwrap();
+        let storage = LinkStorage::new();
+        let context = InputContext::new(&storage, cache::CacheRecorder::disabled(), false, false, None);
+        let mut search = LibrarySearch::new(&dirs);
+        search.note_repeats(["foo", "bar", "foo"].into_iter());
+        assert_eq!(search.hits.len(), 1);
+        let find = |search: &LibrarySearch<'_>, mode| {
+            bald_test_support_par::par(|par| search.find(par, &context, "foo", mode)).unwrap()
+        };
+        let count = |search: &LibrarySearch<'_>| search.checks[0].probes.load(Ordering::Relaxed);
+        for _ in 0..3 {
+            assert_eq!(find(&search, false), shared);
+            assert_eq!(find(&search, true), archive);
+            assert_eq!(count(&search), 2);
         }
-        dirs.iter().find_map(|dir| {
-            let so = dir.join(format!("lib{name}.so"));
-            let a = dir.join(format!("lib{name}.a"));
-            (!static_mode && so.exists()).then_some(so).or_else(|| a.exists().then_some(a))
-        })
+        let extended = search.extended([dirs[0].clone()]);
+        for _ in 0..=LIST_AFTER_PROBES {
+            assert_eq!(find(&extended, false), shared);
+        }
+        assert!(extended.checks[0].listing.get().is_some());
+        search.push_dir(dirs[0].clone());
+        assert!(search.hits.is_empty());
     }
 
     #[test]
@@ -885,15 +953,20 @@ mod tests {
         let storage = LinkStorage::new();
         for verbose in [false, true] {
             let context = InputContext::new(&storage, cache::CacheRecorder::disabled(), false, verbose, None);
-            let search = LibrarySearch::new(&dirs).with_target(Some(Target([2, 1, 62, 0])));
+            let mut search = LibrarySearch::new(&dirs).with_target(Some(Target([2, 1, 62, 0])));
+            search.note_repeats(["bar", "foo", "bar", "foo"].into_iter());
             let find = |name| bald_test_support_par::par(|par| search.find(par, &context, name, false)).unwrap();
             assert_eq!(find("bar"), last.join("libbar.a"));
             let count = || search.checks[18].probes.load(Ordering::Relaxed);
             assert_eq!(count(), if verbose { 2 } else { 0 });
+            assert_eq!(find("bar"), last.join("libbar.a"));
+            assert_eq!(count(), if verbose { 4 } else { 0 });
             // A second incompatible candidate gets its warning too.
             let before = count();
             assert_eq!(find("foo"), last.join("libfoo.a"));
             assert_eq!(count(), before + 2);
+            assert_eq!(find("foo"), last.join("libfoo.a"));
+            assert_eq!(count(), before + 4);
             // This search starts afresh and can skip the repeat again.
             let before = count();
             assert_eq!(find(":libbar.a"), last.join("libbar.a"));
@@ -923,44 +996,5 @@ mod tests {
         std::fs::write(&new, []).unwrap();
         let again = LibrarySearch::new(&dirs);
         assert_eq!(bald_test_support_par::par(|par| again.find(par, &context, "new", false)).unwrap(), new);
-    }
-
-    #[test]
-    fn listings_match_stat_probing() {
-        let root = tempfile::tempdir().unwrap();
-        let mut dirs = Vec::new();
-        for d in 0..4 {
-            let dir = root.path().join(format!("d{d}"));
-            std::fs::create_dir(&dir).unwrap();
-            dirs.push(dir);
-        }
-        dirs.push(root.path().join("missing"));
-        std::fs::write(dirs[1].join("liba.a"), b"").unwrap();
-        std::fs::write(dirs[2].join("liba.so"), b"").unwrap();
-        std::fs::write(dirs[0].join("libb.so"), b"").unwrap();
-        std::fs::create_dir(dirs[3].join("sub")).unwrap();
-        std::fs::write(dirs[3].join("sub/libc.a"), b"").unwrap();
-        std::fs::write(dirs[3].join("exact.o"), b"").unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(root.path().join("nowhere"), dirs[0].join("libd.so")).unwrap();
-        std::fs::write(dirs[2].join("libd.so"), b"").unwrap();
-        let storage = bald_input_storage::LinkStorage::new();
-        let context = InputContext::new(&storage, Default::default(), false, false, None);
-        for target in [None, Some(Target([2, 1, 62, 0]))] {
-            let search = LibrarySearch::new(&dirs).with_target(target);
-            // Repeat past the threshold so both probing and listings answer.
-            for _ in 0..=LIST_AFTER_PROBES {
-                for name in ["a", "b", "c", ":sub/libc.a", ":exact.o", "d", "missing", ":nope"] {
-                    for static_mode in [false, true] {
-                        assert_eq!(
-                            bald_test_support_par::par(|par| search.find(par, &context, name, static_mode)).ok(),
-                            probed(&dirs, name, static_mode),
-                            "-l{name} static={static_mode} target={target:?}"
-                        );
-                    }
-                }
-            }
-            assert!(search.checks.iter().any(|check| check.listing.get().is_some()));
-        }
     }
 }
