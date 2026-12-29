@@ -4,7 +4,7 @@ import PeExtractQueue
 open Aeneas Aeneas.Std Result bald_pe_extract_queue bald_pe_extract_queue.bald_pe_extract_selection
 namespace PeQueueCases
 
-instance : Foreign Unit := by constructor <;> exact Unit
+instance : Foreign Unit := by constructor <;> first | exact Unit | exact fun _ => Unit
 /-- No shortcut is taken, and nothing else runs. -/
 instance : Calls Unit := by
   constructor <;> intros <;> first | (rename_i d q n; exact ok (false,d,id,q,n)) | exact fail .panic
@@ -118,6 +118,42 @@ def RoundLast : Option (List Nat) :=
       declared := few [(spelling_ 98#u8,(1#usize,2#usize)),(spelling_ 97#u8,(5#usize,1#usize))] }}
   match (Drain.settle (Clause0_Loaded := Unit) loading indexes spelling drain q ⟨[]⟩ (true,(Array.make 0#usize []).to_slice) (0#usize,none)).match with
   | .ok (.Ok _,_,_,_,aliased) => some (aliased.keys.map (·.val))
+  | _ => none
+
+/-- The names that took their fallbacks because a chain leads to a name that is there: 1 over 5 to 2. Name 0 leads nowhere, and 6 to itself. -/
+def followed : Option (List Nat) :=
+  let spelling_ (b : Std.U8) : Slice Std.U8 := (Array.make 1#usize [b]).to_slice
+  let q := {start with
+    selection := {start.selection with
+      state := ⟨few [2#u8,2#u8,1#u8,0#u8,0#u8,0#u8,2#u8,0#u8],few []⟩
+      declared := few [(spelling_ 97#u8,(1#usize,5#usize)),(spelling_ 98#u8,(5#usize,2#usize)),(spelling_ 99#u8,(6#usize,6#usize)),
+        (spelling_ 100#u8,(0#usize,7#usize))] }}
+  match (Drain.follow_chains (Clause0_Loaded := Unit) loading indexes spelling drain q ⟨[]⟩ (Array.make 0#usize []).to_slice).match with
+  | .ok (.Ok _,_,_,_,aliased) => some (aliased.keys.map (·.val))
+  | _ => none
+
+def ChainNowhere := followed
+def ChainThere := followed
+def ChainCycle := followed
+def ChainAll := followed
+
+/-- The libraries that count as read once the command line is queued. -/
+def FillRead : Option (List Nat) :=
+  match (fill start (few [.Library 2#usize]) (few [])).match with
+  | .ok q => some (q.selection.read.keys.map (·.val))
+  | _ => none
+
+/-- Those read in the first stage, where library 2 is a default library. -/
+def StageLibraries : Option (List Nat) :=
+  match (Drain.first_stage (Clause0_Loaded := Unit) loading indexes spelling drain start (Array.make 1#usize [2#usize]).to_slice).match with
+  | .ok (.Ok _,_,_,q) => some (q.selection.read.keys.map (·.val))
+  | _ => none
+
+/-- The bits of the names in the end, if name 7 is a late root. -/
+def StageLate : Option (List Nat) :=
+  match (Drain.later_rounds (Clause0_Loaded := Unit) loading indexes spelling drain start (Array.make 1#usize [7#usize]).to_slice
+      (true,(Array.make 0#usize []).to_slice) none).match with
+  | .ok (.Ok _,_,_,q) => some (q.selection.state.bits.val.map (·.val))
   | _ => none
 
 def RoundFetching := round

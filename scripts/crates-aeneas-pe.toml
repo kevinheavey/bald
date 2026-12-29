@@ -503,15 +503,16 @@ modules = { Straight = [], PartialLoop = [], PeWalkMarks = ["closed"], PeWalkVis
 
 # The queue in which lld-link reads files and loads library members.
 [pe-extract-queue]
-roots = ["crate::_::run", "crate::fallback_round", "crate::_::settle", "crate::_::follow_chains", "crate::fill"]
+roots = ["crate::_::run", "crate::fallback_round", "crate::_::settle", "crate::_::follow_chains", "crate::fill", "crate::walk_with_optional"]
 include = ["bald_archive_extract::_", "bald_pe_names::chains::end", "bald_pe_extract_fresh::rounds::_", "bald_pe_extract_level::providers::_", "bald_pe_extract_selection::_", "bald_pe_extract_steps::_", "bald_pe_extract_types::ArchiveSymbols", "bald_pe_library_index::LibraryIndex"]
 # Several workers take many tasks at once, and a member is read from its library. A quiet round goes through few fallbacks.
-opaque = ["bald_pe_extract_fresh::rounds::_::visit_changed", "crate::_::take_many", "crate::_::load", "crate::Checkpoint"]
+# Resuming a walk is left out, too.
+opaque = ["bald_pe_extract_fresh::rounds::_::visit_changed", "bald_pe_extract_selection::_::copy", "crate::_::take_many", "crate::_::load", "crate::restore", "crate::_::reach", "crate::_::is_late"]
 labels = true
 arbitrary = true
 parallel = true
 cases = "PeQueueCases"
-modules = { Straight = [], PeQueue = ["drains_same"], PeQueueNames = [], PartialLoop = [], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueRun = ["begin_ok", "run_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"], PeQueueChains = ["end_ok", "chain_ok", "follow_ok"], PeQueueFill = ["fill_ok"] }
+modules = { Straight = [], PeQueue = ["drains_same"], PeQueueNames = [], PartialLoop = [], PeQueueProvide = ["provide_ok"], PeQueueSteps = ["reference_ok"], PeQueueFile = ["parse_ok"], PeQueueSorted = ["offers_sorted"], PeQueueLibrary = ["read_library_ok"], PeQueueRun = ["begin_ok", "run_ok"], PeQueueAsked = [], PeQueueRounds = ["round_ok"], PeQueueSettle = ["order_ok", "rounds_ok"], PeQueueChains = ["end_ok", "chain_ok", "follow_ok"], PeQueueFill = ["fill_ok"], PeQueueWalk = ["walk_ok"] }
 
 [pe-extract-queue.models]
 "Slice.Insts.CoreCmpOrd.cmp" = """
@@ -527,6 +528,9 @@ where
 "U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (.Ok (UScalar.cast .U64 x))"
 "alloc.slice.Slice.sort_by" = "fun s f => bald_par.sort.stable (fun a b => do let (o, _) ← coreopsfunctionFnMutFPairShared0TSharedTOrderingInst.call_mut f (a, b); ok o) s"
 "alloc.collections.vec_deque.VecDeque" = "List T"
+"alloc.collections.vec_deque.VecDequeTGlobal.new" = "ok []"
+# The list only grows.
+"bald_parallel_write.grow_to" = "fun _ v n x => if n.val ≤ v.val.length then ok v else alloc.vec.Vec.resize coremarkerCopyInst.cloneInst v n x"
 "alloc.collections.vec_deque.VecDeque.push_back" = "fun q x => ok (q ++ [x])"
 "alloc.collections.vec_deque.VecDeque.is_empty" = "fun q => ok q.isEmpty"
 "alloc.collections.vec_deque.VecDeque.len" = "fun q => if h : q.length ≤ Usize.max then ok (Usize.ofNatCore q.length (by scalar_tac)) else fail .maximumSizeExceeded"

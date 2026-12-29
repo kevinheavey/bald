@@ -3846,16 +3846,16 @@ random DLLs test them.
 (`drains_same`) if Bald's description of the files fits them (`Setting.Describes`). [pe_link_claim.py](../verification/pe_link_claim.py) checks when fallback names count,
 and what the linker's own names mean.
 
-Bald's own queue does what this one says, one task after another: what it does with each file, library and member
-([run_ok](../verification/aeneas/PeQueueRun.lean)), and the rounds over alternate names between its runs
-([rounds_ok](../verification/aeneas/PeQueueSettle.lean)). These proofs assume
+Bald's own walk loads the members that this one loads, in the same order, from the first file to the last alternate name
+([walk_ok](../verification/aeneas/PeQueueWalk.lean), about `walk_with_optional`). The proof assumes
 
-- that what comes from the shortcuts is right (`Supplied`, `Shortcut`): taking many tasks at once, reading members ahead, and a round that only looks at the names that changed;
-- that Bald's records say what the files do (`Record`, `Indexed`), and that no member exports anything that an earlier pass of Bald noted for it.
+- that what comes from the shortcuts is right (`Supplied`, `Shortcut`, `ShortLinks`): taking many tasks at once, reading members ahead, and a round that only looks at the names that changed;
+- that Bald's records say what the files do (`Record`, `Indexed`), and that no member exports anything that an earlier pass of Bald noted for it;
+- that nothing is resumed from an earlier pass.
 
 ARM64EC is left out.
 
-**Next:** the start of the walk (`walk_with_optional`) and the chains of alternate names at its end, to join both halves. Then the shortcuts, and the order for GNU `ld`.
+**Next:** join the walk with `Resolved.run` of the Lean linker, which goes through chains of alternate names and optional names a little differently. Then the shortcuts, and the order for GNU `ld`.
 Then weak and alternate names, COMDAT selection and duplicates.
 [The WebAssembly proof of the load order](wasm-link-claim.md#the-order-of-the-files) shows one way. A member that is loaded for a name which a later object defines
 [is left out](pe-link-claim.md#names-of-linkers) (`Resolved.choose`).

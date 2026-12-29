@@ -489,14 +489,24 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         checkpoint: None,
         tried: false,
     };
-    let resumed = match resume {
+    let late = match resume {
         Some((saved, parsed)) => {
             let (point, reason) = restore(&mut queue, saved);
             queue.parse::<false>(&parsed, None)?;
             if !queue.selection.state.is_defined(reason) {
                 queue.selection.state.claim(reason);
             }
-            Some(point)
+            match point {
+                Point::Initial => {
+                    drain.first_stage(&mut queue, deferred_libraries)?;
+                    None
+                }
+                Point::Deferred => {
+                    drain.run(&mut queue, Some(&point))?;
+                    None
+                }
+                Point::Fallback { stage_one, aliased, round } => Some((stage_one, aliased, round)),
+            }
         }
         None if continued => None,
         None => {
@@ -508,30 +518,15 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                 .collect();
             let fresh = Fresh::of_command_line(par, &objects, symbol_count);
             fill(&mut queue, command_line, fresh);
+            drain.first_stage(&mut queue, deferred_libraries)?;
             None
         }
     };
-    if !continued && matches!(resumed, None | Some(Point::Initial)) {
-        drain.run(&mut queue, Some(&Point::Initial))?;
-        queue.queue_libraries(deferred_libraries);
-    }
-    if !continued && !matches!(resumed, Some(Point::Fallback { .. })) {
-        drain.run(&mut queue, Some(&Point::Deferred))?;
-        if let Some(stage) = stage {
-            *stage = Some(Stage { inputs: inputs.clone(), selection: queue.selection.copy(par, 0) });
-        }
-    }
-    // Fallbacks are set before the queue runs again, each round.
-    let (stage_one, mut aliased, round) = match resumed {
-        Some(Point::Fallback { stage_one, aliased, round }) => (stage_one, aliased, Some(round)),
-        _ => {
-            queue.references(stage_two.iter().copied())?;
-            (queue.selection.order.len(), FxHashSet::default(), None)
-        }
-    };
-    drain.settle(&mut queue, &mut aliased, (fallbacks, optional), (stage_one, round))?;
-    if fallbacks {
-        drain.follow_chains(&mut queue, &mut aliased, optional)?;
+    let kept = (stage.is_some() && !continued && late.is_none())
+        .then(|| Stage { inputs: inputs.clone(), selection: queue.selection.copy(par, 0) });
+    let stage_one = drain.later_rounds(&mut queue, stage_two, (fallbacks, optional), late)?;
+    if let (Some(stage), Some(kept)) = (stage, kept) {
+        *stage = Some(kept);
     }
     let Selection { order, state, mut missed, suspects, optional, .. } = queue.selection;
     // A name is missed once for each time something asks for it.
@@ -604,6 +599,37 @@ impl<'i, 'n, L: Load, I: Fn(usize) -> Option<&'i LibraryIndex>, N: Fn(usize, usi
                 }
             }
         }
+    }
+
+    /// Everything before the late roots: the files, then the libraries that they ask for by default.
+    fn first_stage(&mut self, queue: &mut Queue<'_>, deferred_libraries: &[usize]) -> Result<()> {
+        self.run(queue, Some(&Point::Initial))?;
+        queue.queue_libraries(deferred_libraries);
+        self.run(queue, Some(&Point::Deferred))
+    }
+
+    /// The late roots and all rounds over the fallbacks. `late` is a first round that was begun before.
+    /// Returns how many members were loaded before the late roots.
+    fn later_rounds(
+        &mut self,
+        queue: &mut Queue<'_>,
+        stage_two: &[usize],
+        (fallbacks, optional): (bool, &[usize]),
+        late: Option<(usize, FxHashSet<usize>, FallbackRound)>,
+    ) -> Result<usize> {
+        // Fallbacks are set before the queue runs again, each round.
+        let (stage_one, mut aliased, round) = match late {
+            Some((stage_one, aliased, round)) => (stage_one, aliased, Some(round)),
+            None => {
+                queue.references(stage_two.iter().copied())?;
+                (queue.selection.order.len(), FxHashSet::default(), None)
+            }
+        };
+        self.settle(queue, &mut aliased, (fallbacks, optional), (stage_one, round))?;
+        if fallbacks {
+            self.follow_chains(queue, &mut aliased, optional)?;
+        }
+        Ok(stage_one)
     }
 
     /// Set fallbacks and run the queue again, until neither does anything.
