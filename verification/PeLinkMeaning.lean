@@ -912,11 +912,19 @@ def handlers (im : Image) : List Nat :=
     | .ok (.place t offset) => l.reach im f k t offset
     | _ => none
 
+/-- The load configuration of the inputs has no field for the list of handlers: it is older than the list, or has something else there. Windows then
+finds no list, and allows every handler. -/
+def unlisted : Bool :=
+  match l.named l.config with
+  | .ok (.place (.part f n) offset) => (l.section? f n).any fun s => !s.fixups.any fun q => q.offset == offset+64 && l.lists f q
+  | _ => false
+
 /-- Windows calls the handlers, unless the program asks for no such list or the load configuration has no
 place for it, or is left out (`Link.unconfigured`). -/
 def Handled (x : Output) (im : Image) : Prop :=
   l.options.machine = .i386 → l.options.job.safe = true →
     (l.named l.config).toOption.isNone = true ∨ (l.unconfigured = true ∧ (x.view.directory 10).1 = 0) ∨
+    (l.unlisted = true ∧ x.handlers = [] ∧ x.view.protections &&& 0x400 = 0) ∨
     ∀ a ∈ l.handlers im, x.view.protections &&& 0x400 = 0 ∧ a ∈ x.handlers
 
 instance (x : Output) (im : Image) : Decidable (l.Handled x im) := inferInstanceAs (Decidable (_ → _ → _))

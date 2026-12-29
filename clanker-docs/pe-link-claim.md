@@ -113,6 +113,7 @@ In these cases Bald does the same as the linker whose name it has, and the claim
 | No loaded file defines `_tls_used` (`Link.threadless`). It doesn't matter if a library has it in a member that nothing asks for. LLD and GNU ld don't load that either | That thread-local data are in a template. There is no directory for one, so **such a program can't use its thread-local variables**. If a loaded file does define `_tls_used`, the directory has to be there and right |
 | A program's own `_tls_used` leaves out sections before the start or behind the end that its first two fields name (`Link.within`). The inputs and `Link.before` decide that, not addresses in the file | That these sections are in the template. No linker makes them work. `pe_link_programs.py` requires that nothing in the corpus is left out |
 | `_load_config_used` is only a weak or alternate name for something else (`Link.unconfigured`) | That the load configuration is there, and with it the list of i386 exception handlers |
+| The load configuration of an i386 program has no field for the list of exception handlers (`Link.unlisted`): it is older than the list, or has zero there | That the handlers are in a list. Windows then allows every handler. If the field is there, the list has to have them |
 | The link is called `ld` (`Link.unconfigured`) | The same. GNU ld never writes a load configuration |
 | Resources in links that aren't called `ld` | Their code page. LLD writes 0, and no use of the field by Windows is known. GNU ld keeps it, and so must a link called `ld` |
 
@@ -308,7 +309,7 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 - `tables_listed`: the lists of functions are right if `Places` holds and any gap in a list is zero (`Link.Blank`).
 - `directed`: the directory for `_tls_used` or `_load_config_used` is right if it is what Bald's own meaning of the name gives. It takes `Selected.Fits`, `Assigned.Fits`, `Keeps` and `Places`.
 - `handled` in [PeLinkHandled](../verification/PeLinkHandled.lean): Windows accepts every exception handler of an i386 program (`Handled`) if the table of handlers is right (`Registered`): it has the address of each
-  handler that is in the image, and the load configuration leads to it. An object with an older load configuration, of less than 72 bytes, has no room for that.
+  handler that is in the image, and the load configuration leads to it. That is for a load configuration with a field for the list. Without one, `Handled` only asks that Windows finds no list.
 
 - `threaded_stage` in [PeLinkThreaded](../verification/PeLinkThreaded.lean): thread-local data are in the template (`Threaded`). It takes the stages of liveness, places and contents, and
   the directory. The loader reads the two ends that the fields of `_tls_used` ask for (`lead_word`), and the order of the table puts every section between them.
