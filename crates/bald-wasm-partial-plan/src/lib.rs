@@ -339,18 +339,11 @@ pub fn plan<'view, 'a>(
         }
     }
     bald_wasm_global_order::order(objects, &mut globals, resolve)?;
-    let function_ids = IndexedValues::from_entries(
-        objects.iter().map(|o| o.code.len()),
-        functions.iter().enumerate().map(|(i, &r)| (r, counts[0] + i as u32)),
-    );
-    let global_ids = IndexedValues::from_entries(
-        objects.iter().map(|o| o.defined_globals.len()),
-        globals.iter().enumerate().map(|(i, &r)| (r, counts[2] + i as u32)),
-    );
-    let tag_ids = IndexedValues::from_entries(
-        objects.iter().map(|o| o.tags.len()),
-        tags.iter().enumerate().map(|(i, &r)| (r, counts[4] + i as u32)),
-    );
+    let function_ids =
+        IndexedValues::numbered(objects.iter().map(|o| o.code.len()), functions.iter().copied(), counts[0]);
+    let global_ids =
+        IndexedValues::numbered(objects.iter().map(|o| o.defined_globals.len()), globals.iter().copied(), counts[2]);
+    let tag_ids = IndexedValues::numbered(objects.iter().map(|o| o.tags.len()), tags.iter().copied(), counts[4]);
     let retained_dwarf = dwarf::protected_objects(opts, objects, live.iter().map(|&(oi, _)| oi), resolve);
     let segment_limits = dwarf::SegmentLimits::new(objects, &functions, &retained_dwarf)?;
     // Output segments take wasm-ld's order in partial output too.
