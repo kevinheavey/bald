@@ -2573,6 +2573,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let path = self.tr.path(*def);
         match path.as_str() {
             "std::ops::Index::index" | "std::ops::IndexMut::index_mut" => {
+                if let Some(place) = self.own_index(fun, args, path.ends_with("mut"), span)? {
+                    return Ok(place);
+                }
                 let container = self.et(args[0]).peel_refs();
                 let index = self.et(args[1]);
                 let sequence = matches!(container.kind(), ty::Slice(_) | ty::Array(..) | ty::Str)

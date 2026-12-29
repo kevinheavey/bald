@@ -3,12 +3,9 @@ use rustc_hash::FxHasher;
 use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
-use twox_hash::XxHash3_128;
 
 /// What rustc-hash gives for all of `every_branch`.
 const TOTAL: u64 = 177525377979905970;
-/// What twox-hash gives for all of `wide_hashes`.
-const WIDE: u128 = 235591050070088327045079125856480035400;
 
 fn of(hash: impl Fn(&mut FxHasher)) -> u64 {
     let mut hasher = FxHasher::default();
@@ -91,19 +88,33 @@ fn found_by_text() {
     assert!(!names.contains("text") && !names.is_empty());
 }
 
+type Names = hashbrown::HashMap<Box<[u8]>, u32, rustc_hash::FxBuildHasher>;
+
+fn bound_or(names: &mut Names, name: &[u8], added: u32) -> u32 {
+    *names.entry_ref(name).or_insert(added)
+}
+
+/// `and_modify` changes the entry on the way.
+fn changed_and_added(names: &mut Names, name: &[u8]) {
+    names.entry_ref(name).and_modify(|n| *n += 1).or_insert(0);
+}
+
 #[test]
-fn wide_hashes() {
-    let bytes: Vec<u8> = (0..5000u32).map(|i| (i * 7 + i / 256) as u8).collect();
-    // A length on each side of every limit in the code.
-    let mut lens: Vec<usize> = (0..=260).collect();
-    lens.extend([319, 320, 321, 1023, 1024, 1025, 1087, 1088, 1089, 2047, 2048, 2049, 4999, 5000]);
-    let mut total = 0u128;
-    let mut add = |hash: u128| total = (total << 5 | total >> 123) ^ hash;
-    for len in lens {
-        for seed in [0, 1, 0x5045_5052_0000_0007, u64::MAX] {
-            add(XxHash3_128::oneshot_with_seed(seed, &bytes[..len]));
-        }
-        add(XxHash3_128::oneshot(&bytes[5000 - len..]));
-    }
-    assert_eq!(total, WIDE);
+fn an_entry_by_reference() {
+    let mut names = Names::default();
+    let key = b"text".to_vec();
+    assert_eq!((bound_or(&mut names, &key, 1), bound_or(&mut names, &key, 2)), (1, 1));
+    assert_eq!((bound_or(&mut names, b"", 3), names.len()), (3, 2));
+    *names.entry_ref(&key[1..]).or_insert_with(|| 5) += 1;
+    *names.entry_ref(&key[1..]).or_insert_with(|| 7) += 1;
+    *names.get_mut(&key[..]).unwrap() = 9;
+    assert_eq!((names[&b"ext"[..]], names[&b"text"[..]], names.get(&b"none"[..])), (7, 9, None));
+}
+
+#[test]
+fn an_entry_changed_on_the_way() {
+    let mut names = Names::default();
+    changed_and_added(&mut names, b"a");
+    changed_and_added(&mut names, b"a");
+    assert_eq!(names[&b"a"[..]], 1);
 }

@@ -14,11 +14,12 @@ use rustc_span::Span;
 impl<'tcx> Cx<'_, 'tcx> {
     /// The place that `or_insert`, `or_insert_with` or `or_default` refers to.
     pub fn entry_place(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
-        let Some(how) = name.strip_prefix("Entry::") else { return Ok(None) };
+        let Some(how) = name.strip_prefix("Entry::").or(name.strip_prefix("EntryRef::")) else { return Ok(None) };
         let ("or_insert" | "or_insert_with" | "or_default", Some((made, of))) = (how, self.lookup_call(args[0])) else {
             return Ok(None);
         };
-        if made != "HashMap::entry" && made != "BTreeMap::entry" {
+        let by_ref = made == "HashMap::entry_ref";
+        if !by_ref && made != "HashMap::entry" && made != "BTreeMap::entry" {
             return no(span, "an entry that is not used where it is made");
         }
         let map = self.et(of[0]).peel_refs();
@@ -33,7 +34,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         let shown = self.tr.ty(value, span)?;
         let texts = self.operands(&of, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
         let place = self.settled_place(&texts[0])?;
-        let given = self.to_keep(tree, &texts[1], key, span)?;
+        if by_ref && !in_place {
+            return no(span, format!("an entry of `{map}`"));
+        }
+        let given = match by_ref {
+            true => self.sought_key(texts[1].clone(), self.et(of[1]), key, false, span)?,
+            false => self.to_keep(tree, &texts[1], key, span)?,
+        };
         let key_type = if tree { self.tr.kept(key, span)? } else { self.tr.ty(key, span)? };
         let name = self.temp("key", &key_type, &given);
         let key = if tree && self.tr.refers(key) { format!("move {name}") } else { self.passed(&name, key) };

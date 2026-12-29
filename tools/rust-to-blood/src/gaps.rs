@@ -399,6 +399,38 @@ impl<'tcx> Cx<'_, 'tcx> {
         name
     }
 
+    /// Whether an `Index` is written by hand, and the place that it names if naming it is all that it does.
+    pub fn own_index(&mut self, fun: ExprId, args: &[ExprId], mutable: bool, span: Span) -> R<Option<Option<String>>> {
+        let ty::FnDef(def, generic) = *self.et(fun).kind() else { return Ok(None) };
+        let (def, generic) = self.resolve(def, generic.no_bound_vars().unwrap(), span)?;
+        let Some(local) = def.as_local() else { return Ok(None) };
+        let (thir, body) = crate::exprs::thir_of(self.tr, local)?;
+        if !self.only_names(&thir, body) {
+            return Ok(Some(None));
+        }
+        self.expand_call(def, generic, args, span, |cx, body| if mutable { cx.mut_place(body) } else { cx.place(body) })
+            .map(|place| Some(Some(place)))
+    }
+
+    /// Whether an expression is a reference to a part of something, without statements before it.
+    fn only_names(&self, thir: &thir::Thir<'_>, mut e: ExprId) -> bool {
+        loop {
+            e = match &thir[e].kind {
+                ExprKind::Scope { value, .. } => *value,
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
+                ExprKind::Field { lhs, .. } | ExprKind::Index { lhs, .. } => *lhs,
+                ExprKind::Block { block } if thir[*block].stmts.is_empty() && thir[*block].expr.is_some() => {
+                    thir[*block].expr.unwrap()
+                }
+                ExprKind::Call { ty, args, .. } if matches!(ty.kind(), ty::FnDef(def, _) if self.tr.path(*def).starts_with("std::ops::Index")) => {
+                    args[0]
+                }
+                ExprKind::VarRef { .. } => return true,
+                _ => return false,
+            }
+        }
+    }
+
     /// Arrays of different lengths as the values of arms are slices only when they are said to be.
     pub fn say_slice(&mut self, lines: &mut Vec<String>, body: ExprId) {
         let t = self.et(body);
@@ -468,6 +500,51 @@ impl<'tcx> Cx<'_, 'tcx> {
                         ExprKind::Array { .. } | ExprKind::VarRef { .. } | ExprKind::NamedConst { .. }
                     )
             })
+    }
+
+    /// `map.get_mut(k)`: the condition under which there is a value, and its place.
+    pub fn map_value(&mut self, args: &[ExprId], span: Span) -> R<(String, String)> {
+        let map = self.et(args[0]).peel_refs();
+        let ty::Adt(_, kinds) = map.kind() else { return no(span, "a `&mut` into this map") };
+        let (key, value) = (kinds.type_at(0), kinds.type_at(1));
+        if self.tr.refers(key) || self.tr.refers(value) {
+            return no(span, format!("a `&mut` to a value in `{map}`"));
+        }
+        let texts = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
+        let place = self.settled_place(&texts[0])?;
+        let sought = self.sought_key(texts[1].clone(), self.et(args[1]), key, false, span)?;
+        let at = format!("std.Map.index_of_opt({place}, {}) ?? std.u64.MAX", unsuffixed(&sought));
+        let at = self.temp("at", "u64", &at);
+        self.fixed.insert(at.clone());
+        let values = self.fresh("values");
+        self.push(format!("let {values} = std.Map.values_view_mut(mut {place})"));
+        Ok((format!("{at} < {values}.len()"), format!("{values}[{at}]")))
+    }
+
+    /// A function's body that ends in `map.get_mut(k)`, with only that to return.
+    pub fn whole_lookup(&mut self, body: ExprId, span: Span) -> R<Option<(String, String)>> {
+        let thir = self.thir.clone();
+        let mut last = self.peel(body);
+        let mut blocks = Vec::new();
+        while let ExprKind::Block { block } = &thir[last].kind
+            && let Some(e) = thir[*block].expr
+        {
+            blocks.push(*block);
+            last = self.peel(e);
+        }
+        let of_map = self.lookup_call(last).is_some_and(|(name, _)| name == "HashMap::get_mut");
+        if !of_map || crate::exprs::has_return(&thir) {
+            return Ok(None);
+        }
+        let open = self.refills.len();
+        for block in blocks {
+            self.statements(&thir[block].stmts)?;
+        }
+        let found = self.mut_lookup(last)?;
+        if self.refills.len() != open {
+            return no(span, "a lookup in a map while a value is taken out");
+        }
+        Ok(found)
     }
 
     // `Some(Some(x))` on a lookup

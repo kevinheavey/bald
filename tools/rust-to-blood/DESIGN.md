@@ -46,9 +46,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&mut` field is left out of its struct and passed beside it as a `mut` parameter. A function that returns such a struct is written out | Writes go straight to the original, so no way out can lose one. Moving the value in and back fails if it holds a view | P |
 | Such a struct whose `&mut` could refer to one of two places is refused, and so is exchanging two of them | The place is known only when the program runs | T |
 | An `Option<&mut T>` into an enum, for a `Copy` value, is a copy that the same lookup puts back. For another value the payload is taken out. A lookup that changes anything is refused | A part of an enum is no place in Blood. Rust lets nothing else touch the value meanwhile, so a second lookup finds the same place | P |
+| An `Index` written by hand that only names a part is written out where it is used | Blood's `[]` takes only numbers | P |
+| A cell that is filled once with other than a small `Copy` value is refused | Blood's cells give out copies | B, P |
 | A `&mut` into a `Box`, or from an atomic's `get_mut`, takes the value out and puts it back | `std.Box` lends only a view | B, P |
 | A `mut` variable that holds a `&mut [T]` is a list with two positions, which `split_off_mut` and an assignment move | Blood has no reference that can point elsewhere | R, B |
-| `map.entry(k).or_insert(v)` is an item of `std.Map.values_view_mut`. In a tree, or with references as keys, the value is taken out and put back | A hash map lends the list of its values, but not if it holds views. A tree lends none | B, P |
+| `map.entry(k).or_insert(v)`, or what `get_mut` finds in a hash map, is an item of `std.Map.values_view_mut`. In a tree, or with references as keys, the value is taken out and put back, and `get_mut` is refused | A hash map lends the list of its values, but not if it holds views. A tree lends none | B, P |
 | What a `let` took out goes back after the last statement that can refer to it | Rust's loans end there | R |
 | A `&mut` binding that is only read is a view | Nothing has to be taken out and put back | P |
 | A `&'static str` in a `Copy` type is a `str` of its own | Blood takes a copy of such a value for a view of what it was copied from | P |

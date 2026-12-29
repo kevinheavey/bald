@@ -702,3 +702,259 @@ fn arrays_in_arms_outlive_them() {
         assert_eq!(all.len(), first.len() + want);
     }
 }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct RowId(u32);
+
+impl RowId {
+    fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+struct Row {
+    name: String,
+    size: u64,
+}
+
+impl std::ops::Index<RowId> for [Row] {
+    type Output = Row;
+    fn index(&self, id: RowId) -> &Row {
+        &self[id.index()]
+    }
+}
+impl std::ops::IndexMut<RowId> for [Row] {
+    fn index_mut(&mut self, id: RowId) -> &mut Row {
+        &mut self[id.index()]
+    }
+}
+impl std::ops::Index<RowId> for Vec<Row> {
+    type Output = Row;
+    fn index(&self, id: RowId) -> &Row {
+        &self[id.index()]
+    }
+}
+impl std::ops::IndexMut<RowId> for Vec<Row> {
+    fn index_mut(&mut self, id: RowId) -> &mut Row {
+        &mut self[id.index()]
+    }
+}
+
+struct Table {
+    rows: Vec<Row>,
+    asked: std::cell::Cell<u32>,
+}
+
+/// Not only a name for a part: it counts, and has a row for what is outside.
+impl std::ops::Index<RowId> for Table {
+    type Output = Row;
+    fn index(&self, id: RowId) -> &Row {
+        self.asked.set(self.asked.get() + 1);
+        let last = self.rows.len() - 1;
+        &self.rows[id.index().min(last)]
+    }
+}
+
+/// The same for a type that Blood indexes itself.
+impl std::ops::Index<RowId> for [u16] {
+    type Output = u16;
+    fn index(&self, id: RowId) -> &u16 {
+        let back = self.len() - 1 - id.index();
+        &self[back]
+    }
+}
+
+fn rows() -> Vec<Row> {
+    ["a", "b", "c"].iter().zip(1..).map(|(n, size)| Row { name: n.to_string(), size }).collect()
+}
+
+fn sizes(rows: &[Row], ids: &[RowId]) -> u64 {
+    ids.iter().map(|&id| rows[id].size).sum()
+}
+
+fn grow(rows: &mut [Row], id: RowId) -> &mut u64 {
+    let row = &mut rows[id];
+    row.name.push('+');
+    &mut row.size
+}
+
+#[test]
+fn an_index_written_by_hand() {
+    let mut list = rows();
+    let mut next = 0;
+    let mut id = || {
+        next += 1;
+        RowId(next)
+    };
+    list[id()].size += 10;
+    list[id()].size *= 2;
+    assert_eq!(next, 2);
+    assert_eq!(list.iter().map(|r| r.size).collect::<Vec<_>>(), [1, 12, 6]);
+    *grow(&mut list, RowId(0)) += 5;
+    assert_eq!((list[RowId(0)].name.as_str(), sizes(&list, &[RowId(0), RowId(2)])), ("a+", 12));
+    let row = &list[RowId(1)];
+    assert_eq!((row.name.len(), row.size), (1, 12));
+    list[RowId(2)] = Row { name: "z".into(), size: 0 };
+    assert_eq!(list[2], Row { name: "z".into(), size: 0 });
+    let table = Table { rows: list, asked: Default::default() };
+    assert_eq!((table[RowId(9)].name.as_str(), table[RowId(0)].size, table.asked.get()), ("z", 6, 2));
+    let words = [1u16, 2, 3];
+    assert_eq!((words[..][RowId(0)], words[..][RowId(2)], words[0]), (3, 1, 1));
+}
+
+#[test]
+#[should_panic(expected = "index out of bounds: the len is 3 but the index is 3")]
+fn an_index_written_by_hand_is_checked() {
+    let list = rows();
+    assert_eq!(list[RowId(3)].size, 0);
+}
+
+struct Books {
+    pages: std::collections::HashMap<Box<[u8]>, Row>,
+    sold: std::collections::HashMap<u32, u64>,
+}
+
+impl Books {
+    fn row(&mut self, name: &[u8]) -> &mut Row {
+        self.pages.get_mut(name).unwrap()
+    }
+
+    fn sell(&mut self, id: u32) -> Option<u64> {
+        let sold = self.sold.get_mut(&id)?;
+        *sold += 1;
+        Some(*sold)
+    }
+}
+
+#[test]
+fn a_value_in_a_map_is_changed_in_place() {
+    let mut books = Books { pages: Default::default(), sold: Default::default() };
+    for row in rows() {
+        books.sold.insert(row.size as u32, 0);
+        books.pages.insert(row.name.as_bytes().into(), row);
+    }
+    let name = b"b".to_vec();
+    *books.pages.get_mut(name.as_slice()).unwrap() = Row { name: "new".into(), size: 7 };
+    books.row(b"b").size += 1;
+    books.row(b"a").name.push('!');
+    assert_eq!((books.sell(2), books.sell(2), books.sell(9)), (Some(1), Some(2), None));
+    for id in [1, 2, 9] {
+        if let Some(sold) = books.sold.get_mut(&id) {
+            *sold += 10;
+        } else {
+            books.sold.insert(id, 100);
+        }
+    }
+    assert_eq!([1, 2, 3, 9].map(|id| books.sold[&id]), [10, 12, 0, 100]);
+    let Some(row) = books.pages.get_mut(&b"c"[..]) else { panic!("no c") };
+    row.size *= 5;
+    let page = |name: &[u8]| (books.pages[name].name.as_str(), books.pages[name].size);
+    assert_eq!((page(b"a"), page(b"b"), page(b"c")), (("a!", 1), ("new", 8), ("c", 15)));
+}
+
+#[test]
+#[should_panic(expected = "called `Option::unwrap()` on a `None` value")]
+fn a_value_that_a_map_does_not_have() {
+    let mut books = Books { pages: Default::default(), sold: Default::default() };
+    books.row(b"b").size += 1;
+}
+
+/// Blood's trees lend no value to change.
+fn sell_in_order(sold: &mut std::collections::BTreeMap<u32, u64>, id: u32) {
+    *sold.get_mut(&id).unwrap() += 1;
+}
+
+#[test]
+fn a_value_in_a_tree() {
+    let mut sold = std::collections::BTreeMap::from([(1, 1)]);
+    sell_in_order(&mut sold, 1);
+    assert_eq!(sold[&1], 2);
+}
+
+/// The table's values may be views.
+#[test]
+fn a_reference_in_a_map() {
+    let words = ["one".to_string(), "two".to_string()];
+    let mut map = std::collections::HashMap::from([(1u8, words[0].as_str())]);
+    *map.get_mut(&1).unwrap() = &words[1];
+    assert_eq!(map[&1], "two");
+}
+
+fn moved(range: std::ops::Range<usize>, to: usize) -> [u8; 6] {
+    let mut bytes = *b"abcdef";
+    bytes.copy_within(range, to);
+    bytes
+}
+
+#[test]
+fn a_part_copied_over_another() {
+    assert_eq!((&moved(0..4, 1), &moved(2..6, 0), &moved(3..3, 6)), (b"aabcdf", b"cdefef", b"abcdef"));
+    let mut words = vec![1u32, 2, 3, 4];
+    words[1..].copy_within(1.., 0);
+    assert_eq!(words, [1, 3, 4, 4]);
+    let end = words.len() - 1;
+    words.copy_within(..end, 1);
+    assert_eq!(words, [1, 1, 3, 4]);
+    words.copy_within(..=1, 2);
+    assert_eq!(words, [1, 1, 1, 1]);
+}
+
+#[test]
+#[should_panic(expected = "dest is out of bounds")]
+fn a_part_copied_too_far() {
+    moved(1..4, 4);
+}
+
+#[test]
+#[should_panic(expected = "range end index 7 out of range for slice of length 6")]
+fn a_part_that_is_not_there() {
+    moved(1..7, 0);
+}
+
+impl Books {
+    fn find(&mut self, name: &[u8]) -> Option<&mut Row> {
+        self.pages.get_mut(name)
+    }
+
+    fn find_sold(&mut self, id: u32) -> Option<&mut u64> {
+        let id = id + 1;
+        self.sold.get_mut(&id)
+    }
+}
+
+#[test]
+fn a_value_in_a_map_from_a_function() {
+    let mut books = Books { pages: Default::default(), sold: [(5, 50)].into_iter().collect() };
+    books.pages.insert(b"b"[..].into(), rows().remove(1));
+    if let Some(row) = books.find(b"b") {
+        row.size += 1;
+    }
+    assert!(books.find(b"c").is_none());
+    *books.find_sold(4).unwrap() += 1;
+    assert_eq!((books.pages[&b"b"[..]].size, books.sold[&5]), (3, 51));
+}
+
+#[test]
+fn a_value_in_a_map_as_a_condition() {
+    let mut next: std::collections::HashMap<u32, u32> = (0..4).map(|i| (i, i + 1)).collect();
+    let (mut at, mut steps) = (0, 0);
+    while let Some(to) = next.get_mut(&at) {
+        at = *to;
+        *to += 10;
+        steps += 1;
+    }
+    assert_eq!((at, steps, next[&0], next[&3]), (4, 4, 11, 14));
+    for id in 0..6 {
+        let small = id < 3;
+        if small
+            && let Some(to) = next.get_mut(&id)
+            && *to != 12
+        {
+            *to = 0;
+        } else if let Some(to) = next.get_mut(&(id - 2)) {
+            *to += 100;
+        }
+    }
+    assert_eq!([0, 1, 2, 3].map(|id| next[&id]), [0, 112, 100, 114]);
+}
