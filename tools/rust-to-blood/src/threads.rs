@@ -36,7 +36,7 @@ impl<'tcx> Tr<'tcx> {
     }
 
     /// Whether Blood lets a value of this type cross to another thread, and Rust sees only a value in it.
-    fn crosses(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> bool {
+    pub fn crosses(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> bool {
         if seen.contains(&t) {
             return true;
         }
@@ -63,8 +63,14 @@ impl<'tcx> Tr<'tcx> {
 
 impl<'tcx> Cx<'_, 'tcx> {
     pub fn thread_call(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
+        if let Some(text) = self.scoped_call(name, args, span)? {
+            return Ok(Some(text));
+        }
         match name {
-            "scoped::scope" => self.scope_call(args[0], span).map(Some),
+            "scoped::scope" => match self.scope_call(args[0], span)? {
+                Some(text) => Ok(Some(text)),
+                None => self.threads_scope(args[0], span).map(Some),
+            },
             "Result::unwrap" | "Result::expect" => {
                 let Some((join, joined)) = self.lookup_call(args[0]) else { return Ok(None) };
                 if join != "JoinHandle::join" {
@@ -103,37 +109,36 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// `thread::scope(|s| { let h = builder.spawn_scoped(s, work)?; Ok(h.join().unwrap_or_else(|p| resume_unwind(p))) })`
-    fn scope_call(&mut self, closure: ExprId, span: Span) -> R<String> {
-        let refused = "a thread scope that does more than wait for one thread";
-        let Clo::Inline { def, args, env } = self.closure_of(closure)? else { return no(span, refused) };
+    fn scope_call(&mut self, closure: ExprId, span: Span) -> R<Option<String>> {
+        let Clo::Inline { def, args, env } = self.closure_of(closure)? else { return Ok(None) };
         let (thir, body) = thir_of(self.tr, def)?;
         self.inside(thir, args, (*env).clone(), |cx| {
             let thir = cx.thir.clone();
-            let ExprKind::Block { block } = thir[cx.peel(body)].kind else { return no(span, refused) };
+            let ExprKind::Block { block } = thir[cx.peel(body)].kind else { return Ok(None) };
             let block = &thir[block];
-            let ([stmt], Some(tail)) = (&*block.stmts, block.expr) else { return no(span, refused) };
+            let ([stmt], Some(tail)) = (&*block.stmts, block.expr) else { return Ok(None) };
             let StmtKind::Let { pattern, initializer: Some(init), else_block: None, .. } = &thir[*stmt].kind else {
-                return no(span, refused);
+                return Ok(None);
             };
             let PatKind::Binding { var: handle, subpattern: None, .. } = &pattern.kind else {
-                return no(span, refused);
+                return Ok(None);
             };
             let ExprKind::Match { scrutinee, match_source: rustc_hir::MatchSource::TryDesugar(_), .. } =
                 &thir[cx.peel(*init)].kind
             else {
-                return no(span, refused);
+                return Ok(None);
             };
-            let ExprKind::Call { args: asked, .. } = &thir[cx.peel(*scrutinee)].kind else { return no(span, refused) };
+            let ExprKind::Call { args: asked, .. } = &thir[cx.peel(*scrutinee)].kind else { return Ok(None) };
             let spawned = asked[0];
             let Some(("Builder::spawn_scoped", parts)) =
                 cx.lookup_call(spawned).as_ref().map(|c| (c.0.as_str(), c.1.clone()))
             else {
-                return no(span, refused);
+                return Ok(None);
             };
             if !cx.waits(tail, handle.0) || error_of(cx.et(spawned)) != error_of(cx.et(tail)) {
-                return no(span, refused);
+                return Ok(None);
             }
-            Ok(cx.started(parts[0], parts[2], span)?.0)
+            Ok(Some(cx.started(parts[0], parts[2], span)?.0))
         })
     }
 
@@ -156,7 +161,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Whether this is `|panic| resume_unwind(panic)`, or that function itself.
-    fn resumes(&self, e: ExprId) -> bool {
+    pub fn resumes(&self, e: ExprId) -> bool {
         let is =
             |t: Ty<'tcx>| matches!(t.kind(), ty::FnDef(def, _) if self.tr.path(*def) == "std::panic::resume_unwind");
         let ExprKind::Closure(clo) = &self.thir[self.peel(e)].kind else { return is(self.et(e)) };
@@ -217,10 +222,18 @@ impl<'tcx> Cx<'_, 'tcx> {
         let size = self.stack_size(builder, span)?;
         let clo = self.closure_of(work)?;
         let output = self.closure_sig(&clo, span)?.1;
-        let Clo::Inline { def, args, env } = clo else { return no(span, "a thread for a function by its name") };
         if !self.tr.crosses(output, &mut Vec::new()) {
             return no(span, format!("a thread that gives back `{output}`, which refers to something or is shared"));
         }
+        let (def, args, env) = match clo {
+            Clo::Inline { def, args, env } => (def, args, env),
+            Clo::Item { def, args } if def.is_local() => {
+                let made = self.item_function(def, args, output, "move given: ()", span)?;
+                self.needs.insert("std.sys.Threads");
+                return Ok((format!("rs.on_stack({size}, (), {made})"), output));
+            }
+            _ => return no(span, "a thread for a function of `std` or a parameter"),
+        };
         let (mut texts, mut captures) = (Vec::new(), Vec::<(HirId, String, String)>::new());
         for capture in self.tr.tcx.closure_captures(def) {
             let root = capture.get_root_variable();
@@ -259,6 +272,32 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ => format!("({})", texts.join(", ")),
         };
         Ok((format!("rs.on_stack({size}, {given}, {made})"), output))
+    }
+
+    /// A function with the parameters `given` that calls one that the program names.
+    pub fn item_function(
+        &mut self,
+        def: DefId,
+        args: GenericArgsRef<'tcx>,
+        output: Ty<'tcx>,
+        given: &str,
+        span: Span,
+    ) -> R<String> {
+        let title = format!("{}_thread", self.tr.tcx.item_name(def));
+        let made = self.tr.helper(format!("thread {def:?} {args:?} {given}"), title, |tr, name| {
+            let (thir, _) = thir_of(tr, def.expect_local())?;
+            let mut cx = Cx::new(tr, thir, args);
+            let (mut lines, value) = cx.buffer(|cx| cx.apply(&Clo::Item { def, args }, Vec::new(), span))?;
+            lines.push(value);
+            cx.place_holders(&mut lines);
+            lines.splice(0..0, std::mem::take(&mut cx.tops));
+            let result = if output.is_unit() { String::new() } else { format!(" -> {}", cx.tr.ty(output, span)?) };
+            let (calls, needs) = (std::mem::take(&mut cx.calls), std::mem::take(&mut cx.needs));
+            let head = format!("@overflow(wrap)\npub fn {name}({given})");
+            Ok(FnOut { name: name.to_owned(), head, result, body: braces(&lines), calls, needs })
+        })?;
+        self.calls.insert(made.clone());
+        Ok(made)
     }
 
     /// An own copy of what a reference or a variable leads to, and its type.
@@ -311,6 +350,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             if !output.is_unit() || value != "()" {
                 lines.push(value);
             }
+            cx.place_holders(&mut lines);
             lines.splice(0..0, std::mem::take(&mut cx.tops));
             let given = match (&names[..], captures) {
                 ([], _) => format!("move {}: ()", cx.fresh("given")),

@@ -13,6 +13,7 @@ bald-balanced-partition
 bald-binary-write
 bald-bumpalloc-classes
 bald-cache-output-identity
+bald-cache-output-metadata
 bald-chroot
 bald-code-addresses
 bald-code-rewrite

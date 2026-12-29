@@ -734,6 +734,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             let spec = Spec::plain_spec().text().replace("alternate: false", "alternate: alternate");
             return self.show_by_hand(id, "x", t, &spec, "out", span);
         }
+        if let Some(inner) = self.tr.lock_of(t) {
+            return self.debug_lock(inner, span);
+        }
         let item = match t.kind() {
             ty::Slice(item) | ty::Array(item, _) => Some(*item),
             ty::Adt(_, args) if self.tr.adt_is(t, "Vec") || self.tr.adt_is(t, "Box") && args.type_at(0).is_slice() => {

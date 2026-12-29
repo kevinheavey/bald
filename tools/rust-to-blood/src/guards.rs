@@ -18,6 +18,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 pub enum How<'tcx> {
     /// A type of the runtime, which has an empty state.
     Host(&'static str),
+    /// A lock, which Blood asks to use up.
+    Lock,
     /// `Drop::drop` of the crate. The fields are parts of their own.
     Guard(Ty<'tcx>),
     /// An `Option` or a `Vec` that Blood can replace by an empty one.
@@ -54,6 +56,7 @@ impl<'tcx> Tr<'tcx> {
                     asks.1.insert("std.sys.Fs");
                     format!("{kind}.drop(mut {place}{at})")
                 }
+                How::Lock => crate::locks::end(&format!("{place}{at}")),
                 How::Guard(t) => {
                     if self.carries(t) {
                         return no(span, format!("dropping a `{t}`, which has a `&mut` field"));
