@@ -6,7 +6,7 @@ use bald_input_load::{InputContext, mmap_input};
 use bald_layout_dyn_common::needed::{Found, NeededLibraries};
 use bald_par::ParIteratorExt;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::VecDeque;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,53 @@ enum Hit<'link> {
     New(Box<SharedObject<'link>>, bool, PathBuf),
     Loaded(usize),
 }
+/// Many indirect libraries can be sought along the same rpath. After
+/// eight distinct probes, try listing a small directory once. Bound both
+/// the predicted cost and the work if its size understates the contents.
+enum Directory {
+    Missing,
+    Probing(u8),
+    Direct,
+    Listed(FxHashSet<Vec<u8>>),
+}
+
+impl Directory {
+    fn excludes(&mut self, dir: &Path, file: &Path) -> bool {
+        if let Self::Probing(count) = self {
+            if *count < 8 {
+                *count += 1;
+                return false;
+            }
+            *self = Self::read(dir).map_or(Self::Direct, Self::Listed);
+        }
+        let Self::Listed(entries) = self else { return false };
+        let Some(name) = file.file_name() else { return false };
+        let bytes = name.as_encoded_bytes();
+        // Keep probing listed names, including symlinks. A volume may
+        // fold ASCII case, and its treatment of other bytes can vary.
+        bytes.is_ascii() && !entries.contains(&bytes.to_ascii_lowercase())
+    }
+
+    fn read(dir: &Path) -> Option<FxHashSet<Vec<u8>>> {
+        if std::fs::metadata(dir).ok()?.len() > 8192 {
+            return None;
+        }
+        Self::collect(std::fs::read_dir(dir).ok()?.map(|entry| entry.map(|entry| entry.file_name())))
+    }
+
+    fn collect(names: impl Iterator<Item = std::io::Result<std::ffi::OsString>>) -> Option<FxHashSet<Vec<u8>>> {
+        let mut entries = FxHashSet::default();
+        for (i, name) in names.enumerate() {
+            let name = name.ok()?;
+            if i >= 256 || !name.as_encoded_bytes().is_ascii() {
+                return None;
+            }
+            entries.insert(name.as_encoded_bytes().to_ascii_lowercase());
+        }
+        Some(entries)
+    }
+}
+
 struct Search<'s, 'link> {
     input_context: &'s InputContext<'link>,
     line: &'s [&'s SharedObject<'link>],
@@ -44,9 +91,9 @@ struct Search<'s, 'link> {
     search_dirs: Vec<PathBuf>,
     ld_so_conf: Option<Vec<PathBuf>>,
     probes: FxHashMap<PathBuf, Probe<'link>>,
-    /// Whether each directory a failed probe was in exists: a missing
-    /// one is not probed again.
-    dirs: FxHashMap<PathBuf, bool>,
+    /// A failed probe can reveal a missing directory. Repeated searches
+    /// of a small directory can also share its listing.
+    dirs: FxHashMap<PathBuf, Directory>,
     /// The (device, inode) of each library on the line, read on first use.
     #[cfg(unix)]
     line_files: Option<Vec<Option<(u64, u64)>>>,
@@ -342,20 +389,28 @@ impl<'link> Search<'_, 'link> {
             }
             None => {}
         }
-        if self.dirs.get(dir) == Some(&false) {
-            return None;
-        }
+        let excluded = match self.dirs.get_mut(dir) {
+            Some(Directory::Missing) => return None,
+            Some(search) => search.excludes(dir, file),
+            None => false,
+        };
         let context = self.input_context;
         bald_elf_needed_paths::note_native(context, file);
-        let Ok(data) = mmap_input(par, context, file) else {
+        let data = if excluded { None } else { mmap_input(par, context, file).ok() };
+        let Some(data) = data else {
             // A library that appears here later changes what the link reads.
             bald_input_cache_state::note_miss(context.cache_recorder(), file);
             if !dir.as_os_str().is_empty() && !self.dirs.contains_key(dir) {
-                let exists = context.resolve(dir).is_dir();
-                if !exists {
+                let search = if !context.resolve(dir).is_dir() {
                     bald_input_cache_state::note_miss(context.cache_recorder(), dir);
-                }
-                self.dirs.insert(dir.to_owned(), exists);
+                    Directory::Missing
+                } else if cfg!(unix) && context.host_input_paths() {
+                    // A host listing cannot answer for a remapped or preopened input.
+                    Directory::Probing(1)
+                } else {
+                    Directory::Direct
+                };
+                self.dirs.insert(dir.to_owned(), search);
             }
             self.probes.insert(file.to_owned(), Probe::Unusable);
             return None;
@@ -614,4 +669,27 @@ fn weak_providers<'link>(
             provider
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_complete_small_ascii_listing_can_rule_out_a_name() {
+        let listed = |names: &[&str]| Directory::collect(names.iter().map(|name| Ok((*name).into())));
+        let mut directory = Directory::Listed(listed(&["libX.so", "other"]).unwrap());
+        let mut excludes = |name| directory.excludes(Path::new("lib"), Path::new(name));
+        assert!(excludes("lib/liby.so"));
+        assert!(!excludes("lib/libX.so"));
+        assert!(!excludes("lib/libx.so"));
+        assert!(!excludes("lib/libé.so"));
+        assert!(!excludes("lib/.."));
+        assert!(listed(&["libX.so", "libK.so"]).is_none());
+        let interrupted = [Ok("other".into()), Err(std::io::ErrorKind::Interrupted.into())];
+        assert!(Directory::collect(interrupted.into_iter()).is_none());
+        let names = |n| Directory::collect((0..n).map(|i| Ok(format!("lib{i}.so").into())));
+        assert!(names(256).is_some());
+        assert!(names(257).is_none());
+    }
 }
