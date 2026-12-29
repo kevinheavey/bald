@@ -93,7 +93,6 @@ fn code_ranges(object: &MachoObject) -> Vec<(u64, u64, usize)> {
 }
 
 /// A code section, and where the output holds it.
-#[derive(Clone, Copy)]
 struct Placed {
     /// Its input addresses.
     start: u64,
@@ -107,6 +106,7 @@ struct Placed {
 
 impl Placed {
     /// The last section that starts at or before `address`.
+    #[inline(always)]
     fn find(inputs: &HintInputs, code: &[(u64, u64, usize)], oi: ObjectId, address: u64) -> Option<Self> {
         let after = code.partition_point(|&(start, _, _)| start <= address);
         let &(start, end, si) = code.get(after.checked_sub(1)?)?;
@@ -120,33 +120,19 @@ impl Placed {
         Some(Self { start, end, next, section, output: output() })
     }
 
-    /// Where the instruction at `address` is, if this section holds it.
-    fn locate(&self, out_len: usize, address: u64) -> Option<Place> {
+    /// Where the instruction at `address` is, if this section holds it and has this `output`.
+    #[inline(always)]
+    fn locate(&self, (field, pc): (u64, u64), out_len: usize, address: u64) -> Option<Place> {
         if address & 3 != 0 || address < self.start || address.checked_add(4)? > self.end {
             return None;
         }
-        let ((field, pc), offset) = (self.output?, address - self.start);
+        let offset = address - self.start;
         let field = usize::try_from(field.checked_add(offset)?).ok()?;
         if field.checked_add(4)? > out_len {
             return None;
         }
         Some(Place { field, pc: pc.checked_add(offset)? })
     }
-}
-
-/// The section [`Placed::find`] gives for `address`. Hints come function by
-/// function, so it is mostly the last hint's.
-fn placed(
-    last: &mut Option<Placed>,
-    inputs: &HintInputs,
-    code: &[(u64, u64, usize)],
-    oi: ObjectId,
-    address: u64,
-) -> Option<Placed> {
-    if last.is_none_or(|last| address < last.start || address >= last.next) {
-        *last = Placed::find(inputs, code, oi, address);
-    }
-    *last
 }
 
 fn adrp_page(instruction: u32, pc: u64) -> Option<u64> {
@@ -403,6 +389,7 @@ fn has_three(kind: u8) -> bool {
 }
 
 /// Carry out one hint if that is possible, and say whether it was.
+#[inline(always)]
 fn carry_out<C: Code>(code: &mut C, kind: u8, args: [u64; 3]) -> bool {
     let Some(Places { first, second, third }) = code.locate(args, has_three(kind)) else {
         return false;
@@ -489,22 +476,32 @@ struct ObjectCode<'a, 'o> {
 }
 
 impl Code for ObjectCode<'_, '_> {
+    #[inline(always)]
     fn locate(&mut self, args: [u64; 3], three: bool) -> Option<Places> {
-        let section = placed(&mut self.last, self.inputs, &self.sections, self.object, args[0])?;
-        if !section.output.is_some_and(|(field, _)| self.inputs.within.contains(&field))
+        // Hints come function by function, so their section is mostly the last hint's.
+        if self.last.as_ref().is_none_or(|last| args[0] < last.start || args[0] >= last.next) {
+            self.last = Placed::find(self.inputs, &self.sections, self.object, args[0]);
+        }
+        let section = self.last.as_ref()?;
+        let output = section.output?;
+        if !self.inputs.within.contains(&output.0)
             || self.folds.contains_key(&AtomId::new(self.object, section.section))
         {
             return None;
         }
-        let find = |address| section.locate(self.out.len(), address);
-        let third = if three { Some(find(args[2])?) } else { None };
-        Some(Places { first: find(args[0])?, second: find(args[1])?, third })
+        let out_len = self.out.len();
+        let first = section.locate(output, out_len, args[0])?;
+        let second = section.locate(output, out_len, args[1])?;
+        let third = if three { Some(section.locate(output, out_len, args[2])?) } else { None };
+        Some(Places { first, second, third })
     }
 
+    #[inline(always)]
     fn word(&self, place: Place) -> u32 {
         Le::get_at(&self.out[place.field..place.field + 4], 0)
     }
 
+    #[inline(always)]
     fn put(&mut self, place: Place, word: u32) {
         Le::put_at::<u32>(&mut self.out, place.field, word);
     }
