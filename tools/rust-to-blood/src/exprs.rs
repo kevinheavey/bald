@@ -128,6 +128,7 @@ pub struct Cx<'a, 'tcx> {
     pub sources: Vec<Option<crate::fields::Places>>,
     /// The ends of locks that have moved, which their old places don't need.
     pub released: Vec<String>,
+    pub scope: Option<crate::scopes::Scope<'tcx>>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -429,6 +430,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             beside: HashMap::new(),
             sources: Vec::new(),
             released: Vec::new(),
+            scope: None,
         }
     }
 
@@ -571,6 +573,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             beside: self.beside.clone(),
             sources: self.sources.clone(),
             released: self.released.clone(),
+            scope: self.scope.clone(),
         })
     }
 
@@ -701,6 +704,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn discard(&mut self, e: ExprId) -> R<()> {
+        if self.loose_thread(e)? {
+            return Ok(());
+        }
         let span = self.span(e);
         if self.drops && self.tr.dropped(self.et(e)) != crate::host::Dropped::Never {
             return self.drop_now(e);
@@ -1165,6 +1171,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         if let Some(other) = other {
             return self.let_else(pat, init, other);
+        }
+        if self.let_thread(pat, init)? {
+            return Ok(());
         }
         self.bind_expr(pat, init)?;
         self.note_lent(pat, init);

@@ -40,6 +40,7 @@ mod paths;
 mod pats;
 mod regions;
 mod replaced;
+mod scopes;
 mod shared;
 mod threads;
 mod tr;
@@ -94,6 +95,7 @@ impl Callbacks for Translate {
         tr.public_roots();
         tr.run();
         tr.check_trapped();
+        tr.check_quiet();
         let known = tr.errors.len();
         self.uncalled = tr.report_uncalled() > 0;
         self.refused = tr.errors.len();

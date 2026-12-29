@@ -285,6 +285,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn into_pipe(&mut self, e: ExprId) -> R<Pipe<'tcx>> {
         let span = self.span(e);
         let t = self.et(e);
+        if let Some(pipe) = self.joined_list(e)? {
+            return Ok(pipe);
+        }
         if let Some((call, size)) = self.chunk_groups(e) {
             return self.chunks(call, size, span);
         }
@@ -1768,12 +1771,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let name = self.fresh(hint_);
                 let of = t.builtin_deref(true).unwrap_or(t);
-                if whole
-                    && self.tr.adt_is(of, "Vec")
-                    && crate::models::generic_first(of).is_ref()
-                    && self.is_path(&whole_base)
-                {
-                    // Blood takes the lists for what the views in them are of.
+                let of_refs = self.tr.adt_is(of, "Vec") && crate::models::generic_first(of).is_ref();
+                let cells = t.is_ref() && self.tr.holds_cell(of, &mut std::collections::HashSet::new());
+                if whole && (of_refs || cells) && self.is_path(&whole_base) {
+                    // Blood takes the lists for what the views in them are of, and would copy a cell.
                     let i = self.fresh("i");
                     let shown = self.tr.ty(of, span)?;
                     lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {

@@ -105,6 +105,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | No lock is ever poisoned, so `lock()` and `into_inner()` are accepted only with an `unwrap`, `expect` or `unwrap_or_else(PoisonError::into_inner)` | Only a panic poisons one, and a trap ends the process | B, R |
 | A function that calls a given closure under a lock, such as `bald_par::Mutex::with`, is written out where it is called | Blood refuses to pass a closure parameter on into `with` | P |
 | A lock of something that refers to a value or must be dropped, one that moves on some paths only, a `return` under a lock and a guard that moves are refused | Blood's lock holds only what may cross to another thread, must be used up on every path, and can't be left early | B, P |
+| `Arc<Mutex<T>>` and a list of locks are refused | Blood's `Shared` and a list of locks must be used up by hand on every path. In Bald, closures that are stored or run in parallel share them | B, P, C |
+| `thread::scope` is Blood's `scope`, each thread a `fork` that calls a function with what the closure captures, and a `join` is `Task.join_ok`. The threads that nothing joins are joined at the end | Each `fork` gives a linear task. A panic in one ends the process, as it ends the test in Rust | B, P |
+| A list of threads is joined whole where the program starts to go over it | A thread does nothing else that shows, so the order of the joins doesn't either | P |
+| Threads may share something that changes only if one thread runs alone, or if all changes in reach are atomic operations of one kind whose results nobody uses; a thread may call no service, such as printing or files | Otherwise the result could depend on the order of the threads | P, T |
+| A thread that owns a value it captures, or whose failure is looked at, and `thread::spawn` without a `join` are refused | A `fork` only borrows, a trap ends the process, and the thread could outlive its function | B, P |
 
 ## Rejected alternatives
 

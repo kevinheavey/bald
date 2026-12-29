@@ -148,6 +148,8 @@ pub struct Tr<'tcx> {
     pub fns: Vec<FnOut>,
     /// Calls inside a `catch_unwind`, and where that is.
     pub trapped: Vec<(Span, BTreeSet<String>)>,
+    /// The functions that threads of a scope run.
+    pub quiet: Vec<(Span, String)>,
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -181,6 +183,7 @@ impl<'tcx> Tr<'tcx> {
             hashed: HashSet::new(),
             fns: Vec::new(),
             trapped: Vec::new(),
+            quiet: Vec::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
             if tcx.def_kind(id) == DefKind::Fn {
@@ -704,6 +707,8 @@ impl<'tcx> Tr<'tcx> {
             "std::char::DecodeUtf16Error" => "rs.DecodeUtf16Error".into(),
             "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
             "std::cell::RefCell" => one(self)?,
+            // Only a list that is iterated over gives one, and that has joined them all.
+            "std::thread::ScopedJoinHandle" => self.ty(args.types().next().unwrap(), span)?,
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_str() => "str".into(),
             // Shared items never change, so a copy means the same.
             "std::sync::Arc" | "std::rc::Rc" if args.type_at(0).is_slice() => {
@@ -1438,8 +1443,9 @@ impl<'tcx> Tr<'tcx> {
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
+        let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.
