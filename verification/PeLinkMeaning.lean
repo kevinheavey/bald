@@ -758,6 +758,9 @@ def Link.tablesOf (l : Link) (kept : Thing → Bool) : HashMap String (List Memb
 
 def Link.tables (l : Link) (im : Image) : HashMap String (List Member) := l.tablesOf fun t => (im.at t).isSome
 
+/-- `p` is one of `ms`, whether it is needed or not. -/
+def Member.Among (p : Member) (ms : List Member) : Prop := ∃ m ∈ ms, m.file = p.file ∧ m.number = p.number ∧ m.section_ = p.section_
+
 /-- `p` may come before `q`. Groups are in no order within a file. -/
 def Member.before (p q : Member) : Bool :=
   decide (p.section_.name < q.section_.name) || p.section_.name == q.section_.name && (decide (p.file < q.file) || p.file == q.file &&
@@ -786,7 +789,7 @@ def Link.Follows (l : Link) (x : Output) (space : Bool) (a : Nat) : List (Member
 /-- A table is complete if some of it is in the image: the members are at the given
 addresses, in order and next to each other. -/
 structure Link.Listed (l : Link) (x : Output) (im : Image) (name : String) (ms : List Member) (places : List (Member × Nat)) : Prop where
-  known : ∀ p ∈ places, l.section? p.1.file p.1.number = some p.1.section_ ∧ im.at (.part p.1.file p.1.number) = some p.2
+  known : ∀ p ∈ places, p.1.Among ms ∧ im.at (.part p.1.file p.1.number) = some p.2
   all : ∀ m ∈ ms, ∃ p ∈ places, p.1.file = m.file ∧ p.1.number = m.number ∧ im.at (.part m.file m.number) = some p.2
   ordered : (places.map (·.1)).Pairwise fun p q => l.before name p q = true
   follows : match places with
