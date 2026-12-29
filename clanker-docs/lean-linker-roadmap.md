@@ -3471,7 +3471,6 @@ and proofs of the stages prove the claim (`join`). On real and random links, eac
 
 1. `archive_resolve::run`, which calls `load_order::order`: that what it passes describes the files, and that it ends once `order` asks for no more members.
 2. The winner of each name (`select::definitions`) and COMDAT groups (`select_comdats`), and with them `Job.Selects`.
-3. The Lean linker looks up `__wasm_call_dtors` in every link. wasm-ld and Bald don't if a file or an option uses `__wasm_call_ctors`. Follow them.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
 
