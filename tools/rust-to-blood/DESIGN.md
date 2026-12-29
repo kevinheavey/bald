@@ -100,6 +100,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function that returns references found by a tree's `range` is written out where it is called | Blood takes them for views of the bounds | P |
 | A closure that leads back to the function it is written in is refused | Blood allows no such callback (`bad_callback`) | B, P |
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
+| What Blood rejects is listed by `check.py` with the Rust function's place, and the crate stays `build` | The translator needs no Blood to run; `origins.tsv` says what each Blood function was written for | T |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
 
 ## Rejected alternatives
