@@ -227,6 +227,7 @@ impl<'tcx> Tr<'tcx> {
     fn has_hash(&mut self, t: Ty<'tcx>, span: Span) -> R<bool> {
         Ok(match t.kind() {
             ty::Ref(_, of, ty::Mutability::Not) => {
+                let of = &self.bytes_type(*of);
                 let plain = of.is_str() || of.is_slice() || of.is_ref() || self.by_value(*of);
                 plain && self.has_hash(*of, span)?
             }
@@ -247,8 +248,11 @@ impl<'tcx> Tr<'tcx> {
                 let item = args.type_at(0);
                 (self.adt_is(t, "Vec") || item.is_slice() || item.is_str()) && self.has_hash(item, span)?
             }
+            ty::Adt(_, args) if self.adt_is(t, "Option") => {
+                !args.type_at(0).is_ref() && self.has_hash(args.type_at(0), span)?
+            }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
-            ty::Adt(..) if self.adt_is(t, "String") => true,
+            ty::Adt(..) if self.adt_is(t, "String") || self.is_byte_text(t) => true,
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
                 if self.hashed.contains(&name) {
@@ -259,6 +263,8 @@ impl<'tcx> Tr<'tcx> {
                 }
                 for f in def.all_fields() {
                     let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                    // A derived `Hash` goes through an array itself.
+                    let field = if let ty::Array(item, _) = *field.kind() { item } else { field };
                     if !self.has_hash(field, span)? {
                         return Ok(false);
                     }
@@ -382,7 +388,7 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// A key to look for in a collection of `key`s.
     pub fn sought_key(&mut self, x: String, given: Ty<'tcx>, key: Ty<'tcx>, tree: bool, span: Span) -> R<String> {
-        let (given, key) = (given.peel_refs(), key.peel_refs());
+        let (given, key) = (self.tr.bytes_type(given.peel_refs()), self.tr.bytes_type(key.peel_refs()));
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
         let x = x.trim_start_matches("move ").to_owned();
         if text(given, self) && (text(key, self) || self.tr.adt_is(key, "Box") && generic_first(key).is_str()) {
@@ -584,6 +590,14 @@ impl<'tcx> Cx<'_, 'tcx> {
             let item = if kind == "HashSet" { key } else { Ty::new_tup(tcx, &[key, of(args.type_at(1))]) };
             return self.table_pipe(e, "iter", item, span).map(Some);
         }
+        if let Some(pipe) = self.hash_items(e, "all", span)? {
+            return Ok(Some(pipe));
+        }
+        if self.tr.table_item_type(t.peel_refs()).is_some() {
+            let tcx = self.tr.tcx;
+            let item = self.tr.table_item_type(t.peel_refs()).unwrap();
+            return self.table_items(e, Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, item), span);
+        }
         if !self.tr.is_tree(t.peel_refs()) || is_mut(t) {
             return Ok(None);
         }
@@ -602,6 +616,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         let Some(&first) = args.first() else { return Ok(None) };
         let t = self.et(first);
         let part = match name {
+            "HashTable::iter" => return self.table_items(first, item, span),
+            "HashMap::iter_mut" => return self.hash_items(first, "all", span),
+            "HashMap::values_mut" | "HashMap::into_values" => return self.hash_items(first, "values", span),
+            "HashMap::into_keys" => return self.hash_items(first, "keys", span),
             "HashMap::iter" | "HashMap::keys" | "HashMap::values" | "HashSet::iter" => {
                 let part = name.split_once("::").unwrap().1;
                 return self.table_pipe(first, part, item, span).map(Some);
@@ -868,6 +886,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         };
         Ok(Some(match (method, kind) {
             ("len" | "is_empty", _) => format!("{owner}.{method}({})", self.place(first)?),
+            ("is_disjoint", "HashSet") if !by_text => {
+                let a = self.operands(args, |cx, _, e| cx.place(e))?;
+                format!("std.Set.is_disjoint({}, {})", a[0], a[1])
+            }
             ("clear", _) => {
                 let place = self.mut_place(first)?;
                 return unit(self, format!("{owner}.clear(mut {place})"));
@@ -947,6 +969,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let a = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
                 return unit(self, format!("{owner}.reserve(mut {}, {})", a[0], unsuffixed(&a[1])));
             }
+            ("retain", "HashMap" | "HashSet") => return self.hash_retain(args, span),
             ("retain", "BTreeMap") => {
                 let place = self.mut_place(first)?;
                 let place = self.settled_place(&place)?;

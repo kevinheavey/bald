@@ -95,7 +95,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.tr.adt_is(self.et(e), "Option")
             && args.type_at(0).ref_mutability() == Some(ty::Mutability::Mut)
             && (self.is_split_off(e)
-                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "HashMap::get_mut")))
+                || matches!(self.lookup_call(e), Some((name, _)) if matches!(name.as_str(), "slice::get_mut" | "slice::first_mut" | "slice::last_mut" | "HashMap::get_mut" | "HashTable::find_mut")))
     }
 
     /// The condition under which a lookup finds something, and its place.
@@ -110,6 +110,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (name, args) = self.lookup_call(e).unwrap();
         if name == "HashMap::get_mut" {
             return self.map_value(&args, span).map(Some);
+        }
+        if name == "HashTable::find_mut" {
+            return self.table_lookup(&args, span).map(Some);
         }
         let base = self.mut_place(args[0])?;
         let base = self.settled_place(&base)?;
@@ -191,6 +194,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if name == "Atomic::get_mut" {
             return self.atomic_place(args[0], span).map(Some);
         }
+        if let Some(place) = self.table_place(&name, args)? {
+            return Ok(Some(place));
+        }
         if let Some(place) = self.entry_place(&name, args, span)? {
             return Ok(Some(place));
         }
@@ -258,7 +264,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let t = self.et(args[0]).peel_refs();
                 let plain = matches!(t.kind(), ty::Slice(_) | ty::Array(..))
-                    || ["Vec", "String"].iter().any(|n| self.tr.adt_is(t, n));
+                    || ["Vec", "String", "BString", "BStr"].iter().any(|n| self.tr.adt_is(t, n));
                 if !plain {
                     return no(span, format!("`{name}` on `{t}`"));
                 }
@@ -1362,7 +1368,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     "Cell" => format!("std.cell.Cell.new({})", self.default_of(args.type_at(0), span)?),
                     "PhantomData" => "()".into(),
-                    "OsString" => "[]".into(),
+                    "OsString" | "BString" => "[]".into(),
+                    "FxBuildHasher" => "()".into(),
+                    _ if crate::outside::outside_type(&self.tr.path(def.did())) == Some("rs.XxHash3") => {
+                        "rs.XxHash3.new(0)".into()
+                    }
                     "PathBuf" => "rs.PathBuf.new([])".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_slice() => "[]".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_str() => "\"\"".into(),
@@ -2347,6 +2357,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
             return Ok(text);
         }
+        if let Some(text) = self.outside_call(def, generic, args, t, span)? {
+            return Ok(text);
+        }
+        if let Some(text) = self.table_call(&name, args, t, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.entry_call(&name, args, t, span)? {
             return Ok(text);
         }
@@ -2804,7 +2820,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     a[0].clone()
                 };
                 let lent = item(self, args[0]).is_ref() && !is_literal(&a[1]);
-                let of = if lent { "contains_view" } else { "contains" };
+                let of = match lent {
+                    true if item(self, args[0]).peel_refs().is_str() => "contains_text",
+                    true => "contains_view",
+                    false => "contains",
+                };
                 let mut wanted = unsuffixed(&a[1]);
                 if lent && item(self, args[0]).peel_refs().is_slice() && self.is_path(&wanted) && !wanted.ends_with(']')
                 {

@@ -7,15 +7,6 @@ use rustc_span::Span;
 
 impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn hash_call(&mut self, name: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
-        // An inherent function, which has the name of the trait that has none like it.
-        if name == "Hasher::oneshot" || name == "Hasher::oneshot_with_seed" {
-            if output != self.tr.tcx.types.u128 {
-                return Ok(None);
-            }
-            let given = self.operands(args, |cx, i, e| if i + 1 == args.len() { cx.view(e) } else { cx.val(e) })?;
-            let (input, seed) = (given.last().unwrap(), if args.len() == 2 { &given[0] } else { "0" });
-            return Ok(Some(format!("rs.xxh3_128({seed}, {input})")));
-        }
         let hasher = match name {
             "FxHasher::default" | "Default::default" => output,
             "Hash::hash" => self.et(args[1]).peel_refs(),
@@ -55,7 +46,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Some("()".into()))
     }
 
-    fn hash_value(&mut self, hasher: &str, x: &str, t: Ty<'tcx>, span: Span) -> R<()> {
+    pub fn hash_value(&mut self, hasher: &str, x: &str, t: Ty<'tcx>, span: Span) -> R<()> {
         let tcx = self.tr.tcx;
         let text = match t.kind() {
             ty::Str => format!("rs.FxHasher.write_str(mut {hasher}, {x})"),

@@ -1983,14 +1983,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Pipe { src, stages: Vec::new(), item: shown, from: shown, live: false })
     }
 
-    /// `for pat in e { body }`
-    pub fn for_loop(&mut self, e: ExprId) -> R<()> {
-        let span = self.span(e);
+    /// What a `for` loop goes through, the pattern for an item, the body and the scopes of the loop.
+    pub fn loop_parts(&self, e: &thir::Expr<'tcx>) -> Option<(ExprId, thir::Pat<'tcx>, ExprId, Vec<Target>)> {
         let thir = self.thir.clone();
-        let ExprKind::Match { scrutinee, arms, .. } = &thir[e].kind else { unreachable!() };
-        let ExprKind::Call { args, .. } = &thir[self.peel(*scrutinee)].kind else { return no(span, "a `for` loop") };
+        let ExprKind::Match { scrutinee, arms, .. } = &e.kind else { return None };
+        let ExprKind::Call { args, .. } = &thir[self.peel(*scrutinee)].kind else { return None };
         let whole = self.peel(thir[arms[0]].body);
-        let ExprKind::Loop { body } = &thir[whole].kind else { return no(span, "a `for` loop") };
+        let ExprKind::Loop { body } = &thir[whole].kind else { return None };
         // loop { match next(&mut iter) { None => break, Some(pat) => body } }
         let mut turn = self.peel(*body);
         while let ExprKind::Block { block } = &thir[turn].kind {
@@ -1999,27 +1998,34 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 (_, Some(e)) => self.peel(e),
                 (Some(s), None) => match &thir[*s].kind {
                     thir::StmtKind::Expr { expr, .. } => self.peel(*expr),
-                    _ => return no(span, "a `for` loop"),
+                    _ => return None,
                 },
-                _ => return no(span, "a `for` loop"),
+                _ => return None,
             };
         }
-        let ExprKind::Match { arms: inner, .. } = &thir[turn].kind else { return no(span, "a `for` loop") };
+        let ExprKind::Match { arms: inner, .. } = &thir[turn].kind else { return None };
         let some = inner
             .iter()
             .map(|a| &thir[*a])
             .find(|a| matches!(&a.pattern.kind, PatKind::Variant { subpatterns, .. } if !subpatterns.is_empty()));
-        let Some(some) = some else { return no(span, "a `for` loop") };
-        let PatKind::Variant { subpatterns, .. } = &some.pattern.kind else { unreachable!() };
-        let pat = &subpatterns[0].pattern;
-        let scopes = self.scopes_of(whole);
-        let pipe = self.into_pipe_any(args[0])?;
+        let some = some?;
+        let PatKind::Variant { subpatterns, .. } = &some.pattern.kind else { return None };
+        Some((args[0], subpatterns[0].pattern.clone(), some.body, self.scopes_of(whole)))
+    }
+
+    /// `for pat in e { body }`
+    pub fn for_loop(&mut self, e: ExprId) -> R<()> {
+        let span = self.span(e);
+        let Some((from, pat, body, scopes)) = self.loop_parts(&self.thir[e]) else { return no(span, "a `for` loop") };
+        let pat = &pat;
+        let pipe = self.into_pipe_any(from)?;
+        let pipe = self.looped(pipe, from, pat, body, &scopes, span)?;
         let item = pipe.item;
         let hint = name_of(pat);
         let vars = self.vars.clone();
         self.each(pipe, scopes.clone(), scopes.first().copied(), &hint, span, &mut |cx, text| {
             cx.bind(pat, &text, item)?;
-            let lines = cx.body(some.body, true)?;
+            let lines = cx.body(body, true)?;
             cx.out.extend(lines);
             Ok(())
         })?;

@@ -25,8 +25,9 @@ impl<'tcx> Tr<'tcx> {
         Some(match self.path(def.did()).as_str() {
             "std::path::Path" => Named::Path,
             "std::path::PathBuf" => Named::PathBuf,
-            "std::ffi::OsStr" => Named::OsStr,
-            "std::ffi::OsString" => Named::OsString,
+            // The text of `bstr` is bytes too, and compares as they do.
+            "std::ffi::OsStr" | "bstr::BStr" => Named::OsStr,
+            "std::ffi::OsString" | "bstr::BString" => Named::OsString,
             _ => return None,
         })
     }
@@ -51,7 +52,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn file_type(&self, path: &str) -> Option<&'static str> {
         Some(match path {
             "std::path::PathBuf" => "rs.PathBuf",
-            "std::ffi::OsString" => "Vec<u8>",
+            "std::ffi::OsString" | "bstr::BString" => "Vec<u8>",
             "std::path::Component" => "rs.Component",
             "std::path::PrefixComponent" => "rs.PrefixComponent",
             "std::path::Prefix" => "rs.Prefix",
@@ -64,7 +65,7 @@ impl<'tcx> Tr<'tcx> {
             "std::fs::FileType" => "std.sys.FileKind",
             "std::fs::DirEntry" => "rs.DirEntry",
             "std::fs::ReadDir" => "rs.IntoIter<Result<rs.DirEntry, rs.IoError>>",
-            _ => return None,
+            _ => return crate::outside::outside_type(path),
         })
     }
 }
@@ -235,6 +236,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         if self.tr.named(t).is_some() {
             let bytes = self.name_bytes(x, t, span)?;
+            if self.tr.is_byte_text(t) {
+                return Ok(format!("rs.push_debug_bytes(mut {out}, {bytes})"));
+            }
             return Ok(format!("rs.push_debug_name(mut {out}, {bytes})"));
         }
         Ok(if self.shows_as_host(t) {

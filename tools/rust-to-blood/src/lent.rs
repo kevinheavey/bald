@@ -375,6 +375,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             ExprKind::Call { args, .. } if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::filter") => {
                 self.seek_filter(args, sought, span)
             }
+            ExprKind::Call { args, .. }
+                if self.lookup_call(e).is_some_and(|(name, _)| name == "Option::map")
+                    && self.is_mut_lookup(args[0]) =>
+            {
+                self.seek_map(args, sought, span)
+            }
             ExprKind::Adt(adt) if adt.fields.is_empty() => Ok(()),
             ExprKind::Adt(adt) => {
                 let place = self.mut_place(adt.fields[0].expr)?;

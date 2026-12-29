@@ -607,6 +607,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let kind = if name.starts_with("Named") { "NamedTempFile" } else { "TempDir" };
                 needs!(format!("rs.{kind}.new_in({p})"), "std.sys.Fs")
             }
+            "tempfile" | "file::tempfile" if path.starts_with("tempfile::") => {
+                self.calls.insert(TEMPORARY.into());
+                needs!("rs.tempfile()".into(), "std.sys.Fs", "std.sys.Env")
+            }
             "NamedTempFile::new" => {
                 self.calls.insert(TEMPORARY.into());
                 needs!("rs.NamedTempFile.new()".into(), "std.sys.Fs", "std.sys.Env")

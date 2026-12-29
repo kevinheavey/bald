@@ -15,6 +15,7 @@ bald-bumpalloc-classes
 bald-chroot
 bald-codeview-incremental
 bald-codeview-types
+bald-ctf-validate
 bald-driver-options
 bald-driver-options-trie
 bald-dso-interface-record
@@ -23,6 +24,7 @@ bald-eh-frame-pc-begin
 bald-eh-frame-rewrite
 bald-eh-frame-runs
 bald-eh-personality
+bald-elf-abi
 bald-elf-amdgpu
 bald-elf-arm-pc
 bald-elf-hash
@@ -55,6 +57,7 @@ bald-id
 bald-incremental-slots
 bald-indexed-names
 bald-input-archive
+bald-input-cache-check
 bald-input-expansion-units
 bald-input-file-name
 bald-itanium-context
@@ -66,6 +69,8 @@ bald-itanium-demangle-print
 bald-jobserver-tokens
 bald-layout-address-dependence
 bald-library-target
+bald-llvm-glob
+bald-llvm-string-set
 bald-lto-control
 bald-macho-atom-pieces
 bald-macho-driver-selection
@@ -79,20 +84,24 @@ bald-macho-live
 bald-macho-rel-symbols
 bald-macho-section-merge
 bald-macho-section-name
+bald-macho-types
 bald-macho-unwind-table
 bald-merge-eligibility
 bald-msvc-profile
 bald-msvc-reader
 bald-msvc-syntax
+bald-output-apply-util
 bald-output-eh-reloc
 bald-output-prepare
 bald-output-prepare-ranges
 bald-output-rel-addends
 bald-output-section-bits
 bald-output-synthetic
+bald-output-tail-compare
 bald-pauth-relr
 bald-pdb-symbols
 bald-pdb-type-facts
+bald-pe-archive-offers
 bald-pe-arm64ec-names
 bald-pe-fast-reloc
 bald-pe-icf-types
@@ -117,6 +126,7 @@ bald-script-number
 bald-script-parse-state
 bald-script-sections
 bald-script-sort-policy
+bald-sha256
 bald-shared-prefix
 bald-test-support-lto
 bald-test-support-python
