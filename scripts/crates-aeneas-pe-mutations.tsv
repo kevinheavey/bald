@@ -102,6 +102,7 @@ HeaderHeap	pe-write-headers	src/lib.rs	put64(file, opt + 88, image.heap_reserve)
 HeaderVersion	pe-write-headers	src/lib.rs	put16(file, opt + 48, image.subsystem_version.0);	put16(file, opt + 48, image.version.0);	some [6, 1, 2, 3, 10, 4, 3]	some [6, 1, 2, 3, 2, 4, 3]	HeaderFields	options_run
 HeaderFlags	pe-write-headers	src/lib.rs	if image.nx_compat { 0x0100 }	if image.nx_compat { 0x0200 }	some [34, 320]	some [34, 576]	HeaderFields	options_run
 HeaderReloc	pe-write-headers	src/lib.rs	put_directory(file, dd + 5 * 8, encoded.reloc);	put_directory(file, dd + 4 * 8, encoded.reloc);	some [18446744073709551615, 20480, 12]	some [51539628032, 4294967295, 4294967295]	HeaderParts	directories_run
+HeaderAccess	pe-write-headers	src/lib.rs	let mut f = chars & 0xFE00_0000;	let mut f = chars & 0x7E00_0000;	some [1, 4096, 3758096416]	some [1, 4096, 1610612768]	HeaderRest	sections_run
 HeaderPlace	pe-write-headers	src/lib.rs	stub.len().next_multiple_of(8)	stub.len().next_multiple_of(16)	some [72, 17744]	some [80, 0]	HeaderEncode	offset_run
 FlagsSize	pe-write-headers	src/lib.rs	size as usize >= offset + 2	size as usize >= offset	some (true, [])	some (false, [(55, 1), (56, 2)])	LoadFlags	flags_exact
 FlagsPlace	pe-write-headers	src/lib.rs	if pe32 { 0x36 } else { 0x4e }	if pe32 { 0x36 } else { 0x4c }	some (false, [(79, 1), (80, 2)])	some (false, [(77, 1), (78, 2)])	LoadFlags	flags_exact
