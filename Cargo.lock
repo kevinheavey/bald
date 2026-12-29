@@ -25205,6 +25205,7 @@ dependencies = [
  "bald-script-name",
  "bald-symbol-pattern",
  "bald-test-support-par",
+ "bald-version-wildcards",
  "rustc-hash",
 ]
 

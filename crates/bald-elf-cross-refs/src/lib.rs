@@ -5,6 +5,7 @@ use bald_input_types::{FileRef, GlobalId, InputSymbolId, SymbolId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
 use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
+use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BoundPolicy {
@@ -50,11 +51,9 @@ pub fn check_after<'link>(
 ) -> Result<()> {
     let outsec_name = |id: OutputSectionId| outsecs[id].name.as_ref();
     for (to_only, sections) in groups {
-        // Output section indices in this group, by their position in it.
-        let member = |osec: OutputSectionId| -> Option<usize> {
-            let name = outsec_name(osec);
-            sections.iter().position(|s| s.as_slice() == name)
-        };
+        // Positions in this group by name: the first, if it is listed again.
+        let positions: FxHashMap<&[u8], usize> =
+            sections.iter().enumerate().rev().map(|(at, name)| (name.as_slice(), at)).collect();
         for (fi, obj) in files.iter().enumerate() {
             let earlier =
                 from.is_some_and(|(start, positions)| positions.get(fi).is_some_and(|position| *position < start));
@@ -63,7 +62,7 @@ pub fn check_after<'link>(
                 let Some(from_section) = placement.out_sec.output_section() else {
                     continue;
                 };
-                let Some(from) = member(from_section) else {
+                let Some(&from) = positions.get(outsec_name(from_section)) else {
                     continue;
                 };
                 // Under NOCROSSREFS_TO only the sections after the first may
@@ -102,7 +101,7 @@ pub fn check_after<'link>(
                         TargetSection::Output(section) => outsec_name(section),
                         TargetSection::Named(name) => name,
                     };
-                    let Some(to) = sections.iter().position(|name| name.as_slice() == target_name) else {
+                    let Some(&to) = positions.get(target_name) else {
                         continue;
                     };
                     if to == from || (*to_only && to != 0) {

@@ -103,3 +103,19 @@ fn already_read_weak_names_follow_actual_frontiers_and_archive_declarations() {
         "reading a member inserts its references before later members publish their names"
     );
 }
+
+#[test]
+fn thousands_of_globs_are_not_each_tried_on_every_name() {
+    const NAMES: usize = 40_000;
+    let names: Vec<String> = (0..NAMES).map(|i| format!("name_{i}_end")).collect();
+    let symbols: Vec<LazySym<'_>> = names.iter().map(|name| LazySym::StrongDef(name.as_bytes())).collect();
+    let mut globs: Vec<String> = (0..10_000).map(|i| format!("other_{i}_*_part")).collect();
+    globs.push("name_39*_end".into());
+    globs.push("name_7_*".into());
+    let start = std::time::Instant::now();
+    let found = expand(true, &[], &globs, [symbols.as_slice()].into_iter());
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+    let mut wanted: Vec<_> = names.iter().filter(|name| name.starts_with("name_39")).collect();
+    wanted.push(&names[7]);
+    assert_eq!(found, wanted.iter().map(|name| Name::from(name.as_bytes())).collect::<Vec<_>>());
+}

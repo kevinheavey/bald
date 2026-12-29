@@ -15,6 +15,7 @@ pub fn expand<'link>(
     let patterns: Vec<bald_symbol_pattern::Pattern> =
         undefined_globs.iter().map(|p| bald_symbol_pattern::Pattern::parse(p)).collect();
     let ordered = lld && patterns.len() > 1;
+    let any = matcher(&patterns);
     let mut ranked = Vec::new();
     let mut seen: rustc_hash::FxHashSet<&[u8]> = Default::default();
     for syms in lazy_symbols {
@@ -25,11 +26,9 @@ pub fn expand<'link>(
                 | bald_input_types::LazySym::Common(n) => *n,
                 bald_input_types::LazySym::StrongUndef(_) | bald_input_types::LazySym::WeakUndef(_) => continue,
             };
-            if let Some(rank) = patterns.iter().position(|p| p.matches(name))
-                && seen.insert(name)
-            {
+            if any.matches(name) && seen.insert(name) {
                 if ordered {
-                    ranked.push((rank, name));
+                    ranked.push((patterns.iter().position(|p| p.matches(name)), name));
                 } else {
                     out.push(name.into());
                 }
@@ -43,6 +42,13 @@ pub fn expand<'link>(
         out.extend(ranked.into_iter().map(|(_, name)| name.into()));
     }
     out
+}
+
+/// Whether any of the patterns matches, without trying each on every name.
+fn matcher(patterns: &[bald_symbol_pattern::Pattern]) -> bald_version_wildcards::any::AnyPattern {
+    let mut any = bald_version_wildcards::any::AnyPattern::default();
+    patterns.iter().for_each(|pattern| any.push(pattern.clone()));
+    any
 }
 
 /// Definition catalog only; insertion ranking is deferred until the read queue closes.
@@ -68,6 +74,7 @@ pub fn catalog_inputs<'link, T: bald_resolve_extract_types::ExtractionInput<'lin
         // just as a reason to keep their provider. Register the demand
         // before resolution so normal import/GC/version rules apply.
         let patterns: Vec<_> = patterns.iter().map(|pattern| bald_symbol_pattern::Pattern::parse(pattern)).collect();
+        let any = matcher(&patterns);
         let mut seen: rustc_hash::FxHashSet<&[u8]> = out.iter().map(|name| name.as_bytes()).collect();
         // An eager weak declaration is already a used SharedSymbol in LLD;
         // matching it must not turn its existing binding into a strong -u.
@@ -95,7 +102,7 @@ pub fn catalog_inputs<'link, T: bald_resolve_extract_types::ExtractionInput<'lin
         for input in inputs {
             if let bald_resolve_extract_types::ExtractionView::Dso(dso) = input.extraction_view() {
                 for &name in dso.defs.keys() {
-                    if patterns.iter().any(|pattern| pattern.matches(name)) && seen.insert(name) {
+                    if any.matches(name) && seen.insert(name) {
                         extra.push(name.into());
                     }
                 }
