@@ -11,6 +11,7 @@ include.workspace = true
 workspace = true
 
 [dependencies]
+bald-ar.workspace = true
 bald-coff.workspace = true
 bald-input-file-name.workspace = true
 bald-pe-implib-archive.workspace = true

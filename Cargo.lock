@@ -15836,6 +15836,7 @@ name = "bald-msvc-librarian"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-ar",
  "bald-coff",
  "bald-coff-archive",
  "bald-env",
@@ -19051,10 +19052,14 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-file-ranges",
  "bald-par",
  "bald-pdb-msf",
+ "bald-pdb-msf-file",
+ "bald-test-support-par",
  "memmap2",
  "rustc-hash",
+ "tempfile",
  "twox-hash",
 ]
 
@@ -22470,6 +22475,7 @@ dependencies = [
  "bald-coff-types",
  "bald-par",
  "bald-pdb-model",
+ "bald-pdb-type-server",
  "rustc-hash",
 ]
 

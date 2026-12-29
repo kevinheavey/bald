@@ -2,7 +2,7 @@
 //! Match object names and export keys here. After PDB type merging the
 //! symbol writer can translate each slot using the exporting module's map.
 use anyhow::{Context, Result, ensure};
-use bald_codeview_types::{FIRST, cstring_end, record_iter, u16_at, u32_at};
+use bald_codeview_types::{cstring_end, record_iter, u16_at, u32_at};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_STATIC, Symbol};
 use bald_pdb_model::TypeImport;
@@ -203,33 +203,20 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
     Ok(units)
 }
 
-// Never infer uniqueness across missing, external or precompiled type
+// Never infer uniqueness across missing or precompiled type
 // streams. Legacy helpers without any module map retain their old rules.
 fn procedures<'a>(
     obj: &'a CoffObject<'_>,
     units: &[Vec<usize>],
     strict: bool,
 ) -> Result<impl Fn(usize) -> Result<usize> + 'a> {
-    let mut owners = FxHashMap::default();
+    let mut owners = bald_pdb_type_server::procedures::Procedures::default();
     for (index, unit) in units.iter().enumerate() {
-        let embedded = unit.get(1).is_some_and(|&i| obj.section_name_at(i) == b".debug$T");
-        ensure!(!strict || embedded, "incomplete CodeView types");
+        let has_types = unit.get(1).is_some_and(|&i| obj.section_name_at(i) == b".debug$T");
+        ensure!(!strict || has_types, "incomplete CodeView types");
         let Some(&slot) = unit.get(1) else { continue };
         let types = obj.section_data(&obj.sections[slot]);
-        ensure!(u32_at(types, 0)? == 4, "expected C13 types in MSVC LTCG object");
-        let mut id = FIRST;
-        for (slot, record) in record_iter(&types[4..]).enumerate() {
-            let record = record?;
-            let leaf = u16_at(record, 2)?;
-            ensure!(!strict || !matches!(leaf, 0x1509 | 0x1515 | 0x1501 | 0x0016), "external CodeView types");
-            if matches!(leaf, 0x1601 | 0x1602) {
-                let key = (id, string(record, 12)?);
-                owners.entry(key).and_modify(|v| *v = None).or_insert(Some(index));
-            }
-            // LF_PRECOMP expands to the entire imported prefix.
-            let step = if slot == 0 && leaf == 0x1509 { u32_at(record, 8)? } else { 1 };
-            id = id.checked_add(step).context("too many LTCG CodeView types")?;
-        }
+        owners.add(index, types, strict)?;
     }
     Ok(move |section: usize| {
         let symbols = obj.section_data(&obj.sections[section]);
@@ -239,9 +226,7 @@ fn procedures<'a>(
                 for record in record_iter(body) {
                     let record = record?;
                     if matches!(u16_at(record, 2)?, 0x1146 | 0x1147) {
-                        let key = (u32_at(record, 28)?, string(record, 39)?);
-                        let unit =
-                            owners.get(&key).copied().flatten().context("ambiguous LTCG procedure without IPDB")?;
+                        let unit = owners.owner(u32_at(record, 28)?, string(record, 39)?)?;
                         ensure!(owner.is_none_or(|old| old == unit), "conflicting LTCG procedure owners");
                         owner = Some(unit);
                     }

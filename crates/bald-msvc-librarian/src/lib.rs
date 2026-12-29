@@ -1,5 +1,7 @@
 //! Translate lazy inputs for the explicitly selected Microsoft LINK.
 //! Use the same tool in librarian mode so the index includes /GL names.
+pub mod lazy;
+mod probe;
 use anyhow::{Context, Result, ensure};
 use bald_coff_archive::{Archive, Member, is_archive};
 use bald_symbol_pattern::Pattern;
@@ -14,6 +16,8 @@ use std::process::Command;
 #[derive(Default)]
 pub struct Work {
     launches: usize,
+    searches: usize,
+    skipped: usize,
     copies: usize,
     bytes: usize,
     largest: usize,
@@ -22,8 +26,8 @@ pub struct Work {
 impl Work {
     pub fn report(&self) {
         eprintln!(
-            "bald: LINK librarian_launches={} member_copies={} member_bytes={} largest_batch={}",
-            self.launches, self.copies, self.bytes, self.largest
+            "bald: LINK librarian_launches={} member_copies={} member_bytes={} largest_batch={} selection_passes={} skipped_members={}",
+            self.launches, self.copies, self.bytes, self.largest, self.searches, self.skipped
         );
     }
 }
@@ -225,6 +229,7 @@ fn response<'a>(args: impl Iterator<Item = &'a std::ffi::OsStr>) -> Result<Vec<u
     Ok(text.encode_utf16().flat_map(u16::to_le_bytes).collect())
 }
 
+/// Return index data for roots, not linkable archive bodies.
 pub fn defaults<'a>(inputs: &[&[u8]], dirs: &[PathBuf], args: impl Iterator<Item = &'a str>) -> Result<Vec<Vec<u8>>> {
     let mut requested = Vec::new();
     let mut skip = BTreeSet::new();
@@ -265,13 +270,22 @@ pub fn defaults<'a>(inputs: &[&[u8]], dirs: &[PathBuf], args: impl Iterator<Item
         if !skip.contains(&name.to_ascii_lowercase())
             && skip.insert(path.to_string_lossy().to_ascii_lowercase())
             && let Some(path) = locate(&path, dirs)
-            && let Ok(bytes) = fs::read(path)
+            && let Ok(bytes) = index_bytes(&path)
             && is_archive(&bytes)
         {
             libraries.push(bytes);
         }
     }
     Ok(libraries)
+}
+
+fn symbols(data: &[u8]) -> Result<Vec<&[u8]>> {
+    if let Some((count, rows)) = bald_ar::gnu_index(data) {
+        let names: Vec<_> = rows.map(|(name, _)| name).collect();
+        ensure!(names.len() == count, "truncated MSVC archive index");
+        return Ok(names);
+    }
+    Ok(Archive::parse_serial(data)?.index.into_iter().map(|(name, _)| name).collect())
 }
 
 pub fn roots(
@@ -289,7 +303,7 @@ pub fn roots(
     let mut selected = BTreeSet::new();
     let mut eager = BTreeSet::new();
     let mut collect = |data: &[u8], lazy: bool| -> Result<()> {
-        for (name, _) in Archive::parse_serial(data)?.index {
+        for name in symbols(data)? {
             let glob = patterns.iter().any(|p| p.matches(name));
             if glob || optional.iter().any(|p| p.as_bytes() == name) {
                 let name = std::str::from_utf8(name)?.to_owned();
@@ -321,6 +335,25 @@ pub fn roots(
     Ok(eager)
 }
 
+// Optional roots need only the names in the first COFF linker member.
+// Bound the read by its declared size, even for a multi-gigabyte CRT.
+fn index_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut file = fs::File::open(path)?;
+    let mut header = [0; 68];
+    if file.read_exact(&mut header).is_ok()
+        && header.starts_with(bald_ar::ARCHIVE_MAGIC)
+        && let Ok(entry) = bald_ar::Header::at(&header, 8)
+        && matches!(entry.name_field().trim_ascii(), b"/" | b"/SYM64/")
+        && let Some(size) = bald_ar::decimal_field(entry.size_field())
+    {
+        let mut bytes = header.to_vec();
+        file.take(size as u64).read_to_end(&mut bytes)?;
+        return Ok(bytes);
+    }
+    fs::read(path)
+}
+
 /// LINK can discover another /DEFAULTLIB inside a selected /GL member.
 /// Add only newly observed roots. Never run a second librarian over the
 /// eager files or revisit a library in the same discovery pass.
@@ -347,9 +380,9 @@ impl Discovery {
             if self.scanned.contains(&path) {
                 continue;
             }
-            let data = fs::read(&path)?;
+            let data = index_bytes(&path)?;
             self.scanned.insert(path);
-            for (name, _) in Archive::parse_serial(&data)?.index {
+            for name in symbols(&data)? {
                 if !patterns.iter().any(|p| p.matches(name)) && !optional.iter().any(|s| s.as_bytes() == name) {
                     continue;
                 }
@@ -385,6 +418,7 @@ pub fn profile(
     }
     let whole = args.iter().any(|a| switch(a, "wholearchive") == Some(""));
     let need_roots = !optional.is_empty() || !globs.is_empty();
+    let mut batch = lazy::Batch::default();
     let mut group = None::<Vec<Vec<u8>>>;
     let mut files = Vec::new();
     let mut staged_inputs = None;
@@ -450,16 +484,28 @@ pub fn profile(
             use std::io::Read;
             let mut header = [0; 8];
             if fs::File::open(&path)?.read_exact(&mut header).is_ok() && &header == b"!<thin>\n" {
-                let data = materialize(
-                    &mut stats,
-                    &link,
-                    dir.path(),
-                    &path,
-                    &fs::read(&path)?,
-                    whole || named.is_some(),
-                    |p| Ok(fs::read(p)?),
-                )?;
                 let staged = stage(&mut staged_inputs, i)?;
+                let archive = fs::read(&path)?;
+                let force = whole || named.is_some();
+                let machine = (!force && cfg!(windows))
+                    .then(|| {
+                        args.iter().find_map(|arg| {
+                            if arg.starts_with(['-', '/']) {
+                                return None;
+                            }
+                            let mut header = [0; 28];
+                            fs::File::open(arg).ok()?.read_exact(&mut header).ok()?;
+                            lazy::machine(&header)
+                        })
+                    })
+                    .flatten();
+                let data = if let Some(machine) = machine
+                    && let Some(data) = batch.prepare(machine, i, &path, staged.clone(), &archive)?
+                {
+                    data
+                } else {
+                    materialize(&mut stats, &link, dir.path(), &path, &archive, force, |p| Ok(fs::read(p)?))?
+                };
                 fs::write(&staged, &data)?;
                 if need_roots {
                     files.push(data);
@@ -478,11 +524,26 @@ pub fn profile(
         cmd.arg(arg);
     }
     ensure!(group.is_none(), "missing /end-lib");
+    let mut discovery = Discovery::default();
     if need_roots {
         let extra = defaults(&files.iter().map(Vec::as_slice).collect::<Vec<_>>(), &dirs, args.iter().copied())?;
         files.extend(extra);
-        roots(&mut stats, cmd, dir.path(), &files.iter().map(Vec::as_slice).collect::<Vec<_>>(), optional, globs)?;
+        discovery.known =
+            roots(&mut stats, cmd, dir.path(), &files.iter().map(Vec::as_slice).collect::<Vec<_>>(), optional, globs)?;
     }
+    let enabled = need_roots && !args.iter().any(|a| switch(a, "nodefaultlib") == Some(""));
+    let search = enabled && (!globs.is_empty() || optional.iter().any(|s| !discovery.known.contains(s)));
+    batch.resolve(
+        cmd,
+        dir.path(),
+        &mut stats,
+        |p| Ok(fs::read(p)?),
+        |_, _| Ok(()),
+        (
+            search,
+            |cmd, log| if enabled { probe::discover(cmd, log, &mut discovery, optional, globs) } else { Ok(false) },
+        ),
+    )?;
     if args.iter().any(|a| switch(a, "time").is_some()) {
         stats.report();
     }

@@ -133,7 +133,7 @@ pub struct Records {
 }
 
 impl Records {
-    fn new(stream: Vec<u8>) -> Result<Self> {
+    pub(super) fn new(stream: Vec<u8>) -> Result<Self> {
         ensure!(u32_at(&stream, 0)? == 20040203, "unsupported type-server TPI/IPI version");
         let header = u32_at(&stream, 4)? as usize;
         ensure!(header >= 56 && header <= stream.len(), "invalid TPI/IPI header size");
