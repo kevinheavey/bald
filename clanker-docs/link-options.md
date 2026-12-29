@@ -224,7 +224,7 @@ Other architectures: `EB` `be8` `be32` `fix-arm1176` `no-fix-arm1176` `fix-corte
 `non-overlapping-opd` `no-pipeline-knowledge` `s390-pgste` `vle-reloc-fixup` `task-link`
 
 Options of PE and Mach-O linkers, or of the driver itself: `fuse-ld` `add-stdcall-alias` `base-file`
-`disable-large-address-aware` `dll` `dll-verbose` `export` `forceinteg` `install_name` `msvc-c2` `msvc-ltcg`
+`disable-large-address-aware` `dll` `dll-verbose` `export` `forceinteg` `install_name` `msvc-c2` `msvc-c2-bc26` `msvc-ltcg`
 `no-bind` `no-isolation` `personality` `subsystem` `undefined-treatment` `wdmdriver` `debug` `rsp-quoting` `lto-` `opt-remarks-`
 
 ## Keywords of `-z`

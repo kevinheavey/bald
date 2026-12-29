@@ -2,6 +2,7 @@
 # This augments native/GNU scans; it does not extend an LLVM driver's vocabulary.
 # General one-dash aliases reuse these canonical entries.
 1 --base-file
+1 --bp-compression-sort-section
 1 --build-id-chunk-size-for-treehash
 1 --build-id-min-file-size-for-treehash
 1 --cache
