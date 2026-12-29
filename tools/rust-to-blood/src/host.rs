@@ -109,6 +109,8 @@ impl<'tcx> Tr<'tcx> {
                     Dropped::Fields(vec![(String::new(), host_type(path).unwrap())])
                 }
                 "std::marker::PhantomData" => Dropped::Never,
+                // These only borrow the items that their types name.
+                "std::slice::Iter" | "std::slice::Chunks" | "std::slice::Windows" => Dropped::Never,
                 "std::sync::Mutex" if self.dropped_in(args.type_at(0), seen) == Dropped::Never => {
                     Dropped::Fields(vec![(String::new(), crate::locks::LOCK)])
                 }
@@ -235,6 +237,15 @@ impl<'tcx> Cx<'_, 'tcx> {
                     param.ty_span.unwrap_or(self.span(thir.exprs.last_index().unwrap())),
                     format!("a parameter of type `{t}`, which must be dropped"),
                 );
+            }
+        }
+        for (e, expr) in thir.exprs.iter_enumerated() {
+            let t = self.et(e);
+            if matches!(expr.kind, ExprKind::Call { .. }) && self.tr.is_iterator(t) {
+                let item = self.item_of(t);
+                if self.tr.dropped(item) != Dropped::Never {
+                    return no(self.span(e), format!("an iterator that makes values that must be dropped: `{item}`"));
+                }
             }
         }
         if !thir.exprs.indices().any(|e| self.tr.dropped(self.et(e)) != Dropped::Never) {

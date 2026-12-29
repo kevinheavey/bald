@@ -103,12 +103,20 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A function that returns references found by a tree's `range` is written out where it is called | Blood takes them for views of the bounds | P |
 | A closure that leads back to the function it is written in is refused | Blood allows no such callback (`bad_callback`) | B, P |
 | A list with a named constant that leaves its function has the constant's value written in | Blood keeps only a list of literals after the call | P |
+| What Blood rejects is listed by `check.py` with the Rust function's place, and the crate stays `build` | The translator needs no Blood to run; `origins.tsv` says what each Blood function was written for | T |
+| `check.py` builds with `--symbols` | Rust's test programs keep their symbols, and one test reads its own file | B, C |
+| `remove` on a hash map or set that holds references is refused, and so is pushing a part of a popped reference back to its list | Blood's `std` doesn't compile with views there, and Blood ties what was popped to the list | P |
+| A function that takes a closure says with `from` which arguments its result refers to, by Rust's lifetimes | Else Blood ties the result to whatever the function may change | R, P |
+| A loop counts through a list of structs, and takes `list[i]`, if views of the items are kept | Blood ties those to the variable of `for x in list` | P |
+| A name from a slice pattern is a copy where its place can change later | Rust copies the value when it matches | R |
+| A capacity is checked with `rs.capacity` unless it is a literal or a length | Rust panics at one that is too large, Blood takes any | R, P |
 | Such a function that calls itself is refused, and so is `&[]` put into a list in a lent struct | There is no caller to write it into; Blood ties the empty list to the function | P |
 | `Mutex` is Blood's `Mutex`. A guard that a `let` takes is the block of `with`, up to the end of the guard's block; the lock is used up at each exit of its own block | Blood's lock is linear and lends its value only to a block | B, P |
 | No lock is ever poisoned, so `lock()` and `into_inner()` are accepted only with an `unwrap`, `expect` or `unwrap_or_else(PoisonError::into_inner)` | Only a panic poisons one, and a trap ends the process | B, R |
 | A function that calls a given closure under a lock, such as `bald_par::Mutex::with`, is written out where it is called | Blood refuses to pass a closure parameter on into `with` | P |
 | A lock of something that refers to a value or must be dropped, one that moves on some paths only, a `return` under a lock and a guard that moves are refused | Blood's lock holds only what may cross to another thread, must be used up on every path, and can't be left early | B, P |
 | `Arc<Mutex<T>>` and a list of locks are refused | Blood's `Shared` and a list of locks must be used up by hand on every path. In Bald, closures that are stored or run in parallel share them | B, P, C |
+| The lock in `CoffObject::ahead`, a `Mutex<Option<Box<dyn Any + Send>>>`, is refused | It holds no panic, but facts that a later phase takes back by their type, so it can't be left out. As a `Mutex` it would make every object, and every list of them, linear, and `dyn Any` would need the set of types put into it | B, C, T |
 | `thread::scope` is Blood's `scope`, each thread a `fork` that calls a function with what the closure captures, and a `join` is `Task.join_ok`. The threads that nothing joins are joined at the end | Each `fork` gives a linear task. A panic in one ends the process, as it ends the test in Rust | B, P |
 | A list of threads is joined whole where the program starts to go over it | A thread does nothing else that shows, so the order of the joins doesn't either | P |
 | Threads may share something that changes only if one thread runs alone, or if all changes in reach are atomic operations of one kind whose results nobody uses; a thread may call no service, such as printing or files | Otherwise the result could depend on the order of the threads | P, T |

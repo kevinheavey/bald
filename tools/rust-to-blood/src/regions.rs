@@ -16,6 +16,87 @@ fn is_text(t: Ty<'_>) -> bool {
 }
 
 impl<'tcx> Tr<'tcx> {
+    /// What the closure that a function takes as parameter `i` returns, in the function's own
+    /// generics. `None` if it can refer to the closure's arguments.
+    pub fn closure_gives(&self, def: DefId, i: usize) -> Option<Ty<'tcx>> {
+        let sig = self.tcx.fn_sig(def).skip_binder().skip_binder();
+        let of = sig.inputs().get(i)?.peel_refs();
+        let mut clauses = self.tcx.param_env(def).caller_bounds();
+        let found = clauses.find_map(|clause| {
+            let bound = clause.as_projection_clause()?;
+            let inner = bound.skip_binder();
+            (inner.projection_term.self_ty() == of).then(|| bound.map_bound(|b| b.term))
+        })?;
+        found.no_bound_vars()?.as_type()
+    }
+
+    /// Whether a method gives a reference that a `Copy` struct has in it. Without a word on that,
+    /// Blood ties the result to the struct where that is a variable of an arm.
+    fn gives_part(&self, def: DefId, sig: &ty::FnSig<'tcx>) -> bool {
+        let [of] = sig.inputs() else { return false };
+        let own = self.tcx.fn_sig(def).skip_binder().skip_binder();
+        let (Some(whole), Some(given)) = (own.inputs()[0].builtin_deref(true), own.output().builtin_deref(true)) else {
+            return false;
+        };
+        let region = |t: Ty<'tcx>| match t.kind() {
+            ty::Ref(region, ..) => Some(*region),
+            _ => None,
+        };
+        let lent = region(own.output());
+        // One that a method changes is needed after that, when Blood must not see it as lent.
+        let changed = || {
+            let ty::Adt(of, _) = whole.kind() else { return true };
+            let methods = self.tcx.inherent_impls(of.did()).iter().flat_map(|&of| self.tcx.associated_item_def_ids(of));
+            methods.filter(|&&def| self.tcx.def_kind(def) == rustc_hir::def::DefKind::AssocFn).any(|&def| {
+                let sig = self.tcx.fn_sig(def).skip_binder().skip_binder();
+                sig.inputs().first().is_some_and(|t| t.ref_mutability() == Some(ty::Mutability::Mut))
+            })
+        };
+        given.is_slice()
+            && !changed()
+            && of.ref_mutability() == Some(ty::Mutability::Not)
+            && self.is_copy(of.peel_refs())
+            && lent != region(own.inputs()[0])
+            && whole.walk().any(|part| part.as_region() == lent)
+    }
+
+    /// The parameters that the views in a function's result can come from, by its lifetimes. Only for a function
+    /// that takes a closure and is lent something to change that they can't come from: Blood takes them for views of it.
+    pub fn sources(&self, def: DefId, sig: &ty::FnSig<'tcx>) -> Option<Vec<usize>> {
+        let closure = |t: &Ty<'tcx>| matches!(t.peel_refs().kind(), ty::Closure(..) | ty::FnDef(..));
+        if self.gives_part(def, sig) {
+            return Some(vec![0]);
+        }
+        if !matches!(self.tcx.def_kind(def), rustc_hir::def::DefKind::Fn | rustc_hir::def::DefKind::AssocFn)
+            || !self.refers(sig.output())
+            || !sig.inputs().iter().any(closure)
+        {
+            return None;
+        }
+        let own = self.tcx.fn_sig(def).skip_binder().skip_binder();
+        let parts = |t: Ty<'tcx>| {
+            t.walk()
+                .filter(|part| match part.kind() {
+                    ty::GenericArgKind::Lifetime(region) => !region.is_static(),
+                    ty::GenericArgKind::Type(t) => matches!(t.kind(), ty::Param(_) | ty::Alias(..)),
+                    _ => false,
+                })
+                .collect::<Vec<_>>()
+        };
+        let wanted = parts(own.output());
+        let gives = |t: Ty<'tcx>| parts(t).iter().any(|part| wanted.contains(part));
+        let mut from = Vec::new();
+        let mut apart = false;
+        for (i, t) in sig.inputs().iter().enumerate() {
+            let given = if closure(t) { gives(self.closure_gives(def, i)?) } else { gives(own.inputs()[i]) };
+            if given {
+                from.push(i);
+            }
+            apart |= !given && t.ref_mutability() == Some(ty::Mutability::Mut) && !closure(t);
+        }
+        apart.then_some(from)
+    }
+
     /// Whether all references that a function returns are to what lives for ever, and no argument may have some:
     /// Blood takes the result for a view of the arguments if nothing is said.
     pub fn gives_static(&self, def: DefId) -> bool {

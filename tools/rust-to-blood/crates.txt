@@ -28,6 +28,7 @@ bald-elf-amdgpu
 bald-elf-arm-pc
 bald-elf-hash
 bald-elf-i386
+bald-elf-image-headers
 bald-elf-incr-route
 bald-elf-loongarch
 bald-elf-lto-relink
@@ -58,6 +59,7 @@ bald-indexed-names
 bald-input-archive
 bald-input-expansion-units
 bald-input-file-name
+bald-input-window-proof
 bald-itanium-context
 bald-itanium-demangle
 bald-itanium-demangle-ast

@@ -258,6 +258,20 @@ struct Shown {
     n: Mutex<Option<u8>>,
 }
 
+pub struct Counted {
+    n: Mutex<u32>,
+    step: u32,
+}
+
+/// Nothing can own such a list in Blood, so no test calls this.
+pub fn counted(all: &[Counted]) -> u32 {
+    for (i, one) in all.iter().enumerate() {
+        let mut n = one.n.lock().unwrap();
+        *n += one.step + i as u32;
+    }
+    all.iter().map(|one| one.step).sum()
+}
+
 #[test]
 fn shown() {
     let shown = Shown { names: Mutex::new(vec!["a".into()]), n: Mutex::default() };
@@ -310,6 +324,10 @@ fn a_list_of_locks(n: u32) -> u32 {
     locks.iter().map(|l| l.with(|n| *n)).sum()
 }
 
+fn locks_on_the_way(steps: &[u32]) -> usize {
+    steps.iter().map(|&step| Counted { n: Mutex::new(1), step }).filter(|c| c.step > 1).count()
+}
+
 #[test]
 fn refused_reference() {
     assert_eq!(a_reference_in_it("a"), 1);
@@ -320,5 +338,5 @@ fn refused_others() {
     let lock = Mutex::new(1);
     assert_eq!((moved_sometimes(4), moved_sometimes(2)), (4, 3));
     assert_eq!((returns_under_it(&lock), a_guard_that_moves(&lock), returns_under_it(&lock)), (7, 2, 2));
-    assert_eq!(a_list_of_locks(4), 6);
+    assert_eq!((a_list_of_locks(4), locks_on_the_way(&[1, 2, 3])), (6, 2));
 }

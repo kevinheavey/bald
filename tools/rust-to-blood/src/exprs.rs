@@ -98,6 +98,8 @@ pub struct Cx<'a, 'tcx> {
     pub windows: HashMap<String, (String, String)>,
     /// Names made for the items of a loop, which patterns may take over.
     pub items: HashSet<String>,
+    /// The Blood types of such items, if they are structs, and their fields that are arrays.
+    pub turns: HashMap<String, (String, Vec<String>)>,
     /// Variables that are views of a value.
     pub views: HashSet<String>,
     /// Set while `{:x?}` or `{:X?}` shows a value: whether in capitals.
@@ -185,6 +187,18 @@ pub fn inner(thir: &Thir<'_>, mut e: ExprId) -> ExprId {
     e
 }
 
+/// A closure gives back literals, but no parts of ones, in a tuple too.
+fn bare_literals(line: &mut String) {
+    let Some(parts) = line.strip_prefix('(').and_then(|l| l.strip_suffix(')')) else { return };
+    let whole = |part: &str| {
+        let text = part.strip_prefix("b\"")?.strip_suffix("\"[..]")?;
+        (!text.contains(['"', '\\'])).then(|| format!("b\"{text}\""))
+    };
+    if let Some(parts) = parts.split(", ").map(whole).collect::<Option<Vec<_>>>() {
+        *line = format!("({})", parts.join(", "));
+    }
+}
+
 fn closure_inputs_refer<'tcx>(cx: &Cx<'_, 'tcx>, clo: &Clo<'tcx>) -> bool {
     matches!(clo, Clo::Param { inputs, .. } if inputs.iter().any(|&t| cx.tr.refers(t)))
 }
@@ -212,6 +226,8 @@ fn written<'tcx>(
     let mut params = Vec::new();
     let mut starts = Vec::new();
     let stores = cx.tr.stores_views(sig.inputs());
+    let sources = cx.tr.sources(def.to_def_id(), &sig);
+    let mut names = Vec::new();
     for (i, (param, &t)) in cx.thir.clone().params.iter().zip(sig.inputs()).enumerate() {
         let hint = param.pat.as_ref().and_then(|p| p.simple_ident()).map_or("arg".to_owned(), |s| s.to_string());
         if let ty::Closure(..) | ty::FnDef(..) = t.peel_refs().kind() {
@@ -223,10 +239,12 @@ fn written<'tcx>(
             }
             let inputs =
                 inputs.iter().map(|&t| cx.param(t, span).map(|(m, t)| format!("{m}{t}"))).collect::<R<Vec<_>>>()?;
-            let apart = cx.tr.refers(*output) && !closure_inputs_refer(cx, &clo);
+            let named = || sources.is_some() && cx.tr.closure_gives(def.to_def_id(), i).is_some();
+            let apart = cx.tr.refers(*output) && (!closure_inputs_refer(cx, &clo) || named());
             // Else Blood would take the result for a view of the arguments.
             let from = if apart { format!(" from {{ {shown} }}") } else { String::new() };
             params.push(format!("{shown}: ({}) -> {}{from}", inputs.join(", "), cx.tr.ty(*output, span)?));
+            names.push(shown);
             let Some(pat) = &param.pat else { continue };
             let thir::PatKind::Binding { var, .. } = pat.kind else { return no(span, "a closure parameter pattern") };
             cx.vars.insert(var.0, Var::Closure(clo));
@@ -239,7 +257,11 @@ fn written<'tcx>(
             text = "str".into();
         }
         let given = stores && cx.tr.holds_view(t) || cx.tr.gives_back(t, sig.output());
-        let mode = if mode.is_empty() && given { "move " } else { mode };
+        let mode = match mode {
+            "" if given => "move ",
+            "move " if cx.tr.is_lent_whole(def.to_def_id(), &sig, i) => "",
+            _ => mode,
+        };
         if mode.is_empty() {
             cx.fixed.insert(shown.clone());
         }
@@ -254,6 +276,7 @@ fn written<'tcx>(
         params.extend(cx.beside_params(&shown, t, span)?);
         cx.given.push((shown.clone(), t));
         cx.params.push((shown.clone(), t));
+        names.push(shown.clone());
         if let Some(pat) = &param.pat {
             // A read parameter cannot be written, so a `mut` one starts as a copy.
             if let thir::PatKind::Binding { mode: b, var, subpattern: None, .. } = &pat.kind
@@ -271,13 +294,20 @@ fn written<'tcx>(
     let result = if sig.output().is_unit() || sig.output().is_never() {
         String::new()
     } else {
-        let from = if cx.tr.gives_static(def.to_def_id()) { " from {}" } else { "" };
+        let from = match &sources {
+            Some(from) => {
+                format!(" from {{ {} }}", from.iter().map(|&i| names[i].as_str()).collect::<Vec<_>>().join(", "))
+            }
+            None if cx.tr.gives_static(def.to_def_id()) => " from {}".to_owned(),
+            None => String::new(),
+        };
         format!(" -> {}{from}", cx.tr.ty(sig.output(), span)?)
     };
     let mut lines = std::mem::take(&mut cx.out);
     let mut own = cx.body(body, false)?;
     crate::gaps::given_back(&mut own);
     cx.part_params(&mut own, span)?;
+    cx.count_turns(&mut own);
     lines.extend(own);
     if cx.refills.iter().any(|r| crate::once::is_hold(&r.1)) {
         return no(span, "a function that returns a reference into a cell");
@@ -428,6 +458,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             pending_copies: Vec::new(),
             windows: HashMap::new(),
             items: HashSet::new(),
+            turns: HashMap::new(),
             views: HashSet::new(),
             hex: None,
             ahead: None,
@@ -580,6 +611,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             pending_copies: self.pending_copies.clone(),
             windows: self.windows.clone(),
             items: self.items.clone(),
+            turns: self.turns.clone(),
             views: self.views.clone(),
             hex: self.hex,
             ahead: self.ahead.clone(),
@@ -1168,7 +1200,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.refills.push((self.loops.len(), format!("{place} = .Some({back})")));
             return Ok(name);
         }
-        if !copy && !place.contains('[') && none.iter().any(|l| l.starts_with("return")) {
+        // A closure can't move what it captured, and what a loop after this uses can't stay moved.
+        let leaves = none.iter().any(|l| l.starts_with("break") || l.starts_with("leave"));
+        let replaced = !copy && !place.contains('[') && (self.in_closure || leaves);
+        if !copy && !replaced && !place.contains('[') && none.iter().any(|l| l.starts_with("return")) {
             // Blood sees that the place was moved from.
             none.insert(0, format!("{place} = .None"));
         }
@@ -1179,9 +1214,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             false if place.contains('[') => {
                 self.temp("whole", &format!("Option<{shown}>"), &format!("std.mem.replace(mut {place}, .None)"))
             }
+            false if replaced => format!("std.mem.replace(mut {place}, .None)"),
             false => place.clone(),
         };
-        let whole = if copy { whole } else { format!("move {whole}") };
+        let whole = if copy || replaced { whole } else { format!("move {whole}") };
         let v = self.fresh("v");
         let name =
             self.temp("lent", &shown, &format!("match {whole} {{\n.Some({v}) => {v}\n.None => {}\n}}", braces(&none)));
@@ -1455,6 +1491,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         self.push(text.to_owned());
                     }
                     self.vars.insert(var.0, Var::Text("()".into()));
+                    return Ok(());
+                }
+                // A name for an array would be a copy, which no view of it outlives.
+                let item = text.strip_suffix(']').and_then(|l| l.split_once('['));
+                if t.is_ref()
+                    && t.peel_refs().is_array()
+                    && mode.0 == rustc_ast::ByRef::No
+                    && mode.1.is_not()
+                    && item.is_some_and(|(list, i)| self.fixed.contains(list) && self.items.contains(i))
+                {
+                    self.vars.insert(var.0, Var::Text(text.to_owned()));
                     return Ok(());
                 }
                 // Blood ties a view of a field of what an arm finds to the arm.
@@ -3181,6 +3228,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             lines.push(value);
         }
         if inputs.is_empty() {
+            if let [line] = &mut lines[..] {
+                bare_literals(line);
+            }
             return Ok(format!("{{ => {} }}", if lines.len() == 1 { lines[0].clone() } else { braces(&lines) }));
         }
         let body = if lines.len() == 1 && !lines[0].contains('\n') { lines[0].clone() } else { braces(&lines) };
@@ -3573,6 +3623,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             if stores && self.tr.is_copy(t) && self.tr.holds_view(t) || self.tr.gives_back(t, sig.output()) {
                 *text = self.passed(text, t);
+            } else if self.tr.is_lent_whole(def, &sig, i) {
+                *text = text.trim_start_matches("move ").to_owned();
             }
         }
         self.lent_beside(&mut texts);

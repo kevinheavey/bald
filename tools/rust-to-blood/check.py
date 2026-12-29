@@ -12,6 +12,7 @@ could not be run.
 """
 import argparse
 import concurrent.futures
+import functools
 import json
 import os
 import re
@@ -58,7 +59,7 @@ def rust_binaries(crates):
     done = run(command + [f"-p={c}" for c in crates], 3600, cwd=BALD)
     if done.returncode:
         sys.exit(done.stderr[-4000:])
-    found, libraries, builds = {}, {}, {}
+    found, libraries, builds, programs = {}, {}, {}, {}
     for line in done.stdout.splitlines():
         message = json.loads(line)
         path = Path(message.get("package_id", "").split("#")[0].removeprefix("path+file://"))
@@ -73,14 +74,30 @@ def rust_binaries(crates):
             keep(builds.setdefault(path.name, {}), "features", message["features"])
             for file in () if message.get("executable") else message["filenames"]:
                 if file.endswith((".rlib", ".so")):
-                    keep(libraries, message["target"]["name"].replace("-", "_"), file)
+                    name = message["target"]["name"].replace("-", "_")
+                    if versions().get(name) in (None, message["package_id"].rpartition("@")[2]):
+                        keep(libraries, name, file)
+        if message.get("executable") and message["target"]["kind"] == ["bin"] and not message["profile"]["test"]:
+            program = f"CARGO_BIN_EXE_{message['target']['name']}={message['executable']}"
+            programs.setdefault(path.name, []).append(program)
         if message.get("executable") and message.get("profile", {}).get("test"):
             crate = Path(message["manifest_path"]).parent.name
             kind = message["target"]["kind"]
             stem = message["target"]["name"].replace("-", "_")
             found.setdefault(crate, []).append(("" if "test" not in kind else f"it_{stem}::", message["executable"]))
+    for crate, env in programs.items():
+        # Only its own integration tests are told where its programs are.
+        builds.setdefault(crate, {})["programs"] = env
     given = {c: externs(c, libraries, builds) for c in crates}
     return found, given, {c: for_rustc(c, libraries, builds) for c in crates}
+
+
+@functools.cache
+def versions():
+    """The versions that Bald's crates use, of dependencies that `Cargo.lock` has several of."""
+    packages = tomllib.loads((BALD / "Cargo.lock").read_text())["package"]
+    uses = [u.split() for p in packages if (BALD / "crates" / p["name"]).is_dir() for u in p.get("dependencies", [])]
+    return {u[0].replace("-", "_"): u[1] for u in uses if len(u) > 1}
 
 
 def manifest(crate):
@@ -105,7 +122,8 @@ def translatable(crate, builds):
 def settings(crate, builds):
     """What Bald's build sets for a crate."""
     env = [f"CARGO_MANIFEST_DIR={BALD / 'crates' / crate}", f"CARGO_PKG_VERSION={manifest(crate)['package']['version']}"]
-    return [a for e in env + builds.get(crate, {}).get("env", []) for a in ("--env", e)]
+    build = builds.get(crate, {})
+    return [a for e in env + build.get("env", []) + build.get("programs", []) for a in ("--env", e)]
 
 
 def externs(crate, libraries, builds):
@@ -125,7 +143,7 @@ def externs(crate, libraries, builds):
         else:
             others.add(name.replace("-", "_"))
     known = sorted(n for n in others if n in libraries)
-    given = settings(crate, builds)
+    given = [a for f in builds.get(crate, {}).get("features", []) for a in ("--feature", f)] + settings(crate, builds)
     for name in sorted(merged):
         features = [a for f in builds.get(name, {}).get("features", []) for a in ("--feature", f)]
         given += ["--merge", str(BALD / "crates" / name), *features, *settings(name, builds)]
@@ -178,6 +196,33 @@ def blood_outcome(program, name, expected, directory):
     return "FAILED", f"wanted a panic with {wanted!r}, got exit {done.returncode}: {done.stderr[-600:]}"
 
 
+def rejections(output, out):
+    """Blood's complaints, each with the Rust function that it is about."""
+    origins = dict(line.split("\t", 1) for line in (out / "origins.tsv").read_text().splitlines())
+    sources = {}
+    found = []
+    for line in output.splitlines():
+        if not re.match(r"\[\w+\] ", line):
+            continue
+        about = None
+        if at := re.search(r"\b(src/\w+\.blood):(\d+)", line):
+            source = sources.setdefault(at[1], (out / at[1]).read_text().splitlines())
+            for above in reversed(source[: int(at[2])]):
+                if head := re.match(r"(?:pub )?fn ([\w.]+)", above):
+                    about = head[1]
+                    break
+        if about not in origins:
+            # No place, or one in the runtime: the message names the caller.
+            names = [n.split(".", 1)[-1] for n in re.findall(r"\((?:\w+:)?(\w+\.[\w.]+)\)", line)]
+            about = next((n for n in names if n in origins), about)
+        place, name = origins.get(about, "\t").split("\t")
+        said = re.sub(r" \((?:\w+:)?\w+\.[\w.]+\)| at src/.*", "", line)
+        said = said if len(said) < 160 else said[:160] + "…"
+        within = f" in `{name or about}`" if name or about else ""
+        found.append(f"{place or 'no Rust function'}: rejected by Blood: {said}{within}")
+    return list(dict.fromkeys(found))
+
+
 def check(crate, binaries, libraries):
     source, out = BALD / "crates" / crate, OUT / crate
     out.mkdir(parents=True, exist_ok=True)
@@ -197,9 +242,11 @@ def check(crate, binaries, libraries):
     package = crate.replace("-", "_")
     program = out / "program"
     program.unlink(missing_ok=True)
-    done = run(["blood", "build", f"{package}.main", "--release", "-o", program], env=ENV, cwd=out)
+    done = run(["blood", "build", f"{package}.main", "--release", "--symbols", "-o", program], env=ENV, cwd=out)
     if done.returncode or not program.exists():
-        result["detail"] = (done.stdout + done.stderr)[:3000] + "\n" + refusals[:3000]
+        said = done.stdout + done.stderr
+        result["rejected"] = rejections(said, out)
+        result["detail"] = "\n".join([*result["rejected"][:20], refusals[:3000], said[:3000]])
         return result
     result["stage"] = "test"
     rust = rust_outcomes(crate, binaries)
