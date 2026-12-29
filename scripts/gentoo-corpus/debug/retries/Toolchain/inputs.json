@@ -1,0 +1,291 @@
+{
+  "dev-embedded/picp-0.6.8": {
+    "archive": {
+      "cpv": "dev-embedded/picp-0.6.8",
+      "file": "distfiles/a8/picp-0.6.8.tar.gz",
+      "size": 125303,
+      "sha256": "869c680ff8137257d635e8ab8fdaacef21175bf98b930cc6aaaa2f935b06c5b6",
+      "license": "GPL-2"
+    },
+    "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+    "deps": {}
+  },
+  "dev-lang/whitespace-0.4": {
+    "archive": {
+      "cpv": "dev-lang/whitespace-0.4",
+      "file": "distfiles/e8/whitespace-0.4.tar.gz",
+      "size": 16428,
+      "sha256": "e9133161bf712cd584334a4e9d75b1eb7dd64e48f956a73fc6e833a6bc5a09f9",
+      "license": "GPL-2"
+    },
+    "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+    "deps": {
+      "dev-haskell/random-1.2.1.3": {
+        "sha256": "8488363fe2e441a76f711056da756c88557b82920bb01018fcd6d18da0b2ef59",
+        "md5": "6059fe4568a2acc6d369ff6d52d82c9e",
+        "pack": "data/pack-00201.tar",
+        "offset": 336566784,
+        "size": 421858
+      },
+      "dev-haskell/splitmix-0.1.3.2": {
+        "sha256": "ecf645e3dc5289e926002f8cc7ff8d8ac15ba222b8a53b9b1c411a73e5eff477",
+        "md5": "9e9f4443cc770471f6e126aea59f776f",
+        "pack": "data/pack-00204.tar",
+        "offset": 254028800,
+        "size": 73402
+      },
+      "dev-lang/ghc-9.8.4-r1": {
+        "sha256": "bb54c1f9346343a3adee69b293a20e5716d25f771e298ad6fb1d3de77d2b8163",
+        "md5": "47b48ffd8b6c88172a3ffe598c11c2bd",
+        "pack": "data/pack-00204.tar",
+        "offset": 44032,
+        "size": 112211927
+      }
+    }
+  },
+  "dev-libs/libiconv-1.17": {
+    "archive": {
+      "cpv": "dev-libs/libiconv-1.17",
+      "file": "distfiles/88/libiconv-1.17.tar.gz",
+      "size": 5413283,
+      "sha256": "8f74213b56238c85a50a5329f77e06198771e70dd9a739779f4c02f65d971313",
+      "license": "LGPL-2.1+ GPL-3+"
+    },
+    "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+    "deps": {}
+  },
+  "dev-libs/libzia-4.75": {
+    "archive": {
+      "cpv": "dev-libs/libzia-4.75",
+      "file": "distfiles/76/libzia-4.75.tar.gz",
+      "size": 661054,
+      "sha256": "1df1cf18917fc81257c7a415e5802a15893d309cf6314d819be8a11c9868ed49",
+      "license": "GPL-2"
+    },
+    "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+    "deps": {
+      "app-accessibility/at-spi2-core-2.60.7": {
+        "sha256": "cbe9fe824d66868af86d0310e3d7bb025b6cf396b4cbf741c5cc56c52ea45a30",
+        "md5": "75c4b560af8da4ede6ab6a0f02afef23",
+        "pack": "data/pack-00204.tar",
+        "offset": 152485376,
+        "size": 584039
+      },
+      "dev-libs/fribidi-1.0.16": {
+        "sha256": "1951f026b7b03efce9357cd5a85b9c373c5ec5274d9ae1914c5d6d776ea19a96",
+        "md5": "19c083042f2e1f36310b1d7565284e03",
+        "pack": "data/pack-00201.tar",
+        "offset": 16017408,
+        "size": 82897
+      },
+      "dev-libs/glib-2.88.4-r1": {
+        "sha256": "ebe2235f913e850f7c574df6203d9c0d0e23eda5e708642705f1f1e1367a79e8",
+        "md5": "53d54e71361346ba1eb0fb1f9b9c97cf",
+        "pack": "data/pack-00204.tar",
+        "offset": 249955328,
+        "size": 4072487
+      },
+      "media-gfx/graphite2-1.3.14_p20210810-r5": {
+        "sha256": "07734484b45472edce424c6d50aaedff231ded6b8ef30a63bd3d003ab582c61c",
+        "md5": "7149601b3d082fd3fd12933e65eb34bc",
+        "pack": "data/pack-00201.tar",
+        "offset": 7889408,
+        "size": 127166
+      },
+      "media-libs/fontconfig-2.18.4": {
+        "sha256": "8940e7cb229cc46acd47a0c743bfab1ddce29638fc27abaef311b63ab45086f4",
+        "md5": "f28a9cb0218bc307872238d6330be51d",
+        "pack": "data/pack-00201.tar",
+        "offset": 339504640,
+        "size": 535029
+      },
+      "media-libs/freetype-2.15.0": {
+        "sha256": "1c807bac8167e9ba91e52c9a11f50c1d3096f0f538327a9f4fc85dbb0fa91b50",
+        "md5": "8f34125ca2dfa471b8c1d6fe264938a2",
+        "pack": "data/pack-00201.tar",
+        "offset": 16359936,
+        "size": 621466
+      },
+      "media-libs/harfbuzz-12.3.2": {
+        "sha256": "26a55486748f321ce47d90ff1c2723a324b481e4728d666218e52860a55c3307",
+        "md5": "6ced209deecf057ad724f3ef613695aa",
+        "pack": "data/pack-00201.tar",
+        "offset": 19622912,
+        "size": 1302761
+      },
+      "media-libs/libepoxy-1.5.10-r3": {
+        "sha256": "bb60ee9370dee596f3fd37712a9cd4caee0d60978b3a6e7d5089f934ff9e9e05",
+        "md5": "9228405479bf72a0f92e9b203b889e5c",
+        "pack": "data/pack-00204.tar",
+        "offset": 112256512,
+        "size": 331878
+      },
+      "media-libs/libpng-1.6.59-r1": {
+        "sha256": "8a6e6c8a211a44706186553d195be90b6618993d4f12d709e9e354f4b498c371",
+        "md5": "8718d24bb78292be0a06be3791b54335",
+        "pack": "data/pack-00201.tar",
+        "offset": 340791808,
+        "size": 382338
+      },
+      "media-libs/libsdl2-2.32.10": {
+        "sha256": "f5a067eb013800635be840252f26f4bce5d32af08d15a222c2dca7b3422a9783",
+        "md5": "eb2b79b58deded20bd1baaf90ec6b697",
+        "pack": "data/pack-00204.tar",
+        "offset": 262675456,
+        "size": 1054079
+      },
+      "media-libs/sdl2-ttf-2.24.0": {
+        "sha256": "3fcb42fdcb930ff28cbb575b01edbea61f85f9d6481d86207ac64237b8b0295f",
+        "md5": "61fbc114b44592edbc0d8b33b05d0b38",
+        "pack": "data/pack-00002.tar",
+        "offset": 174370304,
+        "size": 81671
+      },
+      "sys-apps/dbus-1.16.6": {
+        "sha256": "e6cda45ed481ffdb3876d513a4d67b1fc1f819eb8268f731d609d0ef80111448",
+        "md5": "473e1407c373ae64057c1298ef94e339",
+        "pack": "data/pack-00204.tar",
+        "offset": 211430400,
+        "size": 542224
+      },
+      "x11-libs/cairo-1.18.4-r1": {
+        "sha256": "8f3d6829ad0e9dd5939e12be2efad02e549ae421006c2edaed06d2c76451d966",
+        "md5": "c51fdd9639a726c89c2068c47fd9fdc6",
+        "pack": "data/pack-00201.tar",
+        "offset": 343955968,
+        "size": 768099
+      },
+      "x11-libs/gdk-pixbuf-2.44.8": {
+        "sha256": "d2572cc1b91e65acb97c8881a44a3e5d6a18481277885f8b6d37f4e316bd7ce9",
+        "md5": "8d3acf87fabf975970afcff43063218d",
+        "pack": "data/pack-00204.tar",
+        "offset": 180358144,
+        "size": 518326
+      },
+      "x11-libs/gtk+-3.24.52": {
+        "sha256": "2b4b4280e764771255cb60c2afeddb9ce7463932de764654497843ae3eca87b3",
+        "md5": "6b852a48608fc0ae762cf98844893b98",
+        "pack": "data/pack-00201.tar",
+        "offset": 21680640,
+        "size": 8906366
+      },
+      "x11-libs/libX11-1.8.14": {
+        "sha256": "9284d2ace53ef6bb33ab6a014b507b6a772d39cc389b29d6718de15d043c72f3",
+        "md5": "d242c07dbffd020424a4ed1eed7147d9",
+        "pack": "data/pack-00007.tar",
+        "offset": 7102976,
+        "size": 836041
+      },
+      "x11-libs/libXau-1.0.12": {
+        "sha256": "5a133862abf3181b63c03794c4845ed28d52818933b7fd32039d69d37db1f820",
+        "md5": "75e64da990361b65d09f6b673e1474b7",
+        "pack": "data/pack-00201.tar",
+        "offset": 192415232,
+        "size": 51112
+      },
+      "x11-libs/libXcomposite-0.4.7": {
+        "sha256": "6a0e702f5295feab956da537cefb1544e732012af93a77970e14104dc52c7b44",
+        "md5": "215a88d30c3d7613476f0fd3b2faa7a4",
+        "pack": "data/pack-00201.tar",
+        "offset": 282029568,
+        "size": 50529
+      },
+      "x11-libs/libXcursor-1.2.3": {
+        "sha256": "3894e9cc7cb4219218e6434fe27645ed9a1ea3ae652c3ada66a3a1d9f67d4732",
+        "md5": "87023b523c0437546a5e849c6978cbc4",
+        "pack": "data/pack-00201.tar",
+        "offset": 125191168,
+        "size": 66255
+      },
+      "x11-libs/libXdamage-1.1.7": {
+        "sha256": "9358e0f8f18070847560e22a48f5fdefebaa107f269c6c3a9a545840a4874f22",
+        "md5": "6aac4a7012584803eccdebc138852131",
+        "pack": "data/pack-00201.tar",
+        "offset": 346050048,
+        "size": 49682
+      },
+      "x11-libs/libXdmcp-1.1.5": {
+        "sha256": "2db4621d726f95167d22599fc70677a9fb635f1e491217fb138f692a32559cbb",
+        "md5": "1c4ccdc91d9616f79b93c3b1ef492dab",
+        "pack": "data/pack-00201.tar",
+        "offset": 33083392,
+        "size": 53780
+      },
+      "x11-libs/libXext-1.3.7": {
+        "sha256": "7d6bb8b75d2a49f9cef70eeb1a00d2f5451d95eb3d368e24e84d6ec79f19781d",
+        "md5": "fc5cf4b8d764ac2662462e9ebd4d686a",
+        "pack": "data/pack-00003.tar",
+        "offset": 115655680,
+        "size": 84328
+      },
+      "x11-libs/libXfixes-6.0.2": {
+        "sha256": "0379054b9abd7f38e717b5a1107ab0d2dc5e0badbdcd9afa6b242138dd9a9898",
+        "md5": "a6e6dcf879d664c84bb15e4c7f63abed",
+        "pack": "data/pack-00201.tar",
+        "offset": 73216,
+        "size": 56609
+      },
+      "x11-libs/libXi-1.8.4": {
+        "sha256": "fd8e193f853b4d8ccd5ba861272126f5ebce103cb5d928d40636066ba41c53c0",
+        "md5": "2cf80b6a3afbcacb38acdff12a668ea7",
+        "pack": "data/pack-00009.tar",
+        "offset": 23618560,
+        "size": 111545
+      },
+      "x11-libs/libXrandr-1.5.5": {
+        "sha256": "a90bc7a2a658e6329bef94b4d997260de55c213d49a8693335e46ff95da199cd",
+        "md5": "5a68d3ffc24fd923ac2fbff441a307de",
+        "pack": "data/pack-00202.tar",
+        "offset": 17686528,
+        "size": 72271
+      },
+      "x11-libs/libXrender-0.9.13": {
+        "sha256": "cc41fea520d8f8464f6e2ea392a19a93202ff7e74c9d87125f8f6d11e843048b",
+        "md5": "920e5cf0343e1db5a731e6d36bed15a5",
+        "pack": "data/pack-00007.tar",
+        "offset": 303197696,
+        "size": 67338
+      },
+      "x11-libs/libxcb-1.17.0": {
+        "sha256": "6d0298caf4886551811134bd7d21dced28f72bb0212ff145834ececb96df65fa",
+        "md5": "1b2c19ca61b05952abdaedf28f940eb8",
+        "pack": "data/pack-00201.tar",
+        "offset": 283244544,
+        "size": 463964
+      },
+      "x11-libs/pango-1.58.2": {
+        "sha256": "6386f84ba05ac0f682541028704becd31c002bda103475a66df7e4d4c5c38093",
+        "md5": "ef3c56f071d6b47aa67fe45d3b92b8cf",
+        "pack": "data/pack-00201.tar",
+        "offset": 267899904,
+        "size": 436059
+      },
+      "x11-libs/pixman-0.46.4": {
+        "sha256": "84112d9e5aab2795c3447c71aaf74a4990343b1a8470248fc6eb9907c80459c2",
+        "md5": "bfaf5bf1d8dc10b844990be7224a96b2",
+        "pack": "data/pack-00201.tar",
+        "offset": 335976960,
+        "size": 296866
+      }
+    }
+  },
+  "dev-util/maxcso-1.13.0": {
+    "archive": {
+      "cpv": "dev-util/maxcso-1.13.0",
+      "file": "distfiles/95/maxcso-1.13.0.tar.gz",
+      "size": 3734868,
+      "sha256": "af9c05add1a1d199ec184d3471081af1b91d591b2473800ea989c882fb632730",
+      "license": "ISC MIT LGPL-2.1+ Apache-2.0"
+    },
+    "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+    "deps": {
+      "app-arch/lz4-1.11.1": {
+        "sha256": "a0b86d555d8c8229ec1824315f70f917572a92a4d4627db74ba5c65e08d557dd",
+        "md5": "4013d9eed340757a05f4b35101d35adb",
+        "pack": "data/pack-00201.tar",
+        "offset": 397286400,
+        "size": 205661
+      }
+    }
+  }
+}
