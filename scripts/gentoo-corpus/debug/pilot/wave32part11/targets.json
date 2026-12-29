@@ -1,0 +1,199 @@
+{
+  "dev-perl/perl-headers-0.0.2": {
+    "archive": "distfiles/28/perl-headers-0.0.2.tar.gz",
+    "size": 2153,
+    "sha256": "937bf32dd9a698e28bc837b517cd60336926e6b9b9dc77e728be5beb30ff8440",
+    "license": "|| ( Artistic GPL-1+ )",
+    "root": "perl-headers-0.0.2",
+    "scope": [
+      "specs/",
+      "utils/"
+    ],
+    "documents": [],
+    "additional_texts": [],
+    "exceptions": [
+      "No upstream grant or named author found, including Makefile and README. Obtain provenance for the four compiled probes, h2ph, system headers and generated .ph files. Retain both ebuild alternatives."
+    ],
+    "members_sha256": "0c219d40946f621d27a154d0d5f4c9b4092bbed147a797306e401a6eee9cd025"
+  },
+  "mail-mta/msmtp-1.8.34": {
+    "archive": "distfiles/af/msmtp-1.8.34.tar.xz",
+    "size": 463940,
+    "sha256": "84e8fe2a5a80a1ee7802013b3fbdb846a3f27a4163cf37a1c6d7c7f888873ead",
+    "license": "GPL-3+",
+    "root": "msmtp-1.8.34",
+    "scope": [
+      "src/"
+    ],
+    "documents": [
+      "AUTHORS",
+      "THANKS",
+      "COPYING"
+    ],
+    "additional_texts": [
+      "LGPL-2.1"
+    ],
+    "exceptions": [
+      "Resolve fetchmail 6.3.26 netrc COPYING reference. Check LGPL base64 and gettext headers, Solar Designer MD5 fallback terms, daemon selection and actual TLS backend. No TLS linking exception inferred."
+    ],
+    "members_sha256": "44c01370d3c0f99e0280aaab93fe9c188ceedf028e74d8bc4001efa4495b389c"
+  },
+  "net-dns/redis-knot-3.5.10": {
+    "archive": "distfiles/0d/knot-3.5.10.tar.xz",
+    "size": 1772508,
+    "sha256": "67c45bec22b19589bb2a793911e0fba9a990c84ba18728d0098ed3c66e692aaa",
+    "license": "LGPL-2.1+",
+    "root": "knot-3.5.10",
+    "scope": [
+      "src/redis/"
+    ],
+    "documents": [
+      "COPYING",
+      "src/contrib/musl/LICENSE",
+      "src/contrib/openbsd/LICENSE",
+      "src/contrib/ucw/LICENSE",
+      "src/contrib/licenses/*"
+    ],
+    "additional_texts": [
+      "LGPL-2",
+      "GPL-2"
+    ],
+    "exceptions": [
+      "Reconcile root GPL-2+ with LGPL-2.1+ Redis headers. libs.h includes implementations directly. Check UCW selection, musl and OpenBSD terms, generated scanner and missing redismodule.h grant."
+    ],
+    "members_sha256": "c589fa8642c3b0b23b0fa7507dfcc8ddd11faf417fffd7c3130f5ea22b2981f0"
+  },
+  "net-libs/libnetfilter_conntrack-1.1.1": {
+    "archive": "distfiles/74/libnetfilter_conntrack-1.1.1.tar.xz",
+    "size": 313396,
+    "sha256": "769d3eaf57fa4fbdb05dd12873b6cb9a5be7844d8937e222b647381d44284820",
+    "license": "GPL-2",
+    "root": "libnetfilter_conntrack-1.1.1",
+    "scope": [
+      "src/",
+      "include/",
+      "utils/",
+      "examples/"
+    ],
+    "documents": [
+      "COPYING"
+    ],
+    "additional_texts": [
+      "Linux-syscall-note"
+    ],
+    "exceptions": [
+      "Check GPL version differences and Linux-syscall-note on linux_nf_conntrack_common.h. Verify actual UAPI usage and separate utility and example inputs."
+    ],
+    "members_sha256": "e1b5818581c311aa836c32f7197ea22069a1262c6ea5684b271c85ed8047d615"
+  },
+  "net-libs/rpcsvc-proto-1.4.4-r1": {
+    "archive": "distfiles/90/rpcsvc-proto-1.4.4.tar.xz",
+    "size": 168648,
+    "sha256": "81c3aa27edb5d8a18ef027081ebb984234d5b5860c65bd99d4ac8f03145a558b",
+    "license": "LGPL-2.1+ BSD",
+    "root": "rpcsvc-proto-1.4.4",
+    "scope": [
+      "rpcgen/",
+      "rpcsvc/"
+    ],
+    "documents": [
+      "COPYING"
+    ],
+    "additional_texts": [],
+    "exceptions": [
+      "Check Oracle conditions, Sun attribution in key_prot.x and generated RPC headers. AUTHORS and THANKS are empty. Confirm prebuilt rpcgen patch, cross-build and rquota exclusion."
+    ],
+    "members_sha256": "6fffbcb9ef4b1535c243af441dbbb8e50fd75e43e0d088a455e6741b3f06e80b"
+  },
+  "net-misc/astmanproxy-1.30.0-r1": {
+    "archive": "distfiles/47/astmanproxy-1.30.0.tar.gz",
+    "size": 87402,
+    "sha256": "0a34c7404a31d5f0f1b439d77181fb4788dd3a6eb9cdc9364bdb324ef1aabbe3",
+    "license": "GPL-2",
+    "root": "astmanproxy-1.30.0",
+    "scope": [
+      "src/"
+    ],
+    "documents": [],
+    "additional_texts": [
+      "LGPL-2"
+    ],
+    "exceptions": [
+      "Check Clapper poll binary acknowledgement and modification terms, Solar Designer fallback, Plumb MD5 and Tello ssl.c GPLv2 versus ssl.h LGPL. Verify SSL linkage and patches. Referenced LICENSE absent, Debian copyright is a placeholder."
+    ],
+    "members_sha256": "8f2360e98a8a4081524241e1def8aa203559a952ef240623426755bb2a1431b8"
+  },
+  "net-misc/iaxmodem-1.3.3": {
+    "archive": "distfiles/9e/iaxmodem-1.3.3.tar.gz",
+    "size": 2479022,
+    "sha256": "463f96b4e7e1abf0efc9bdb7cbe3b2f10486a123ca8e2e40a5b04c1abb00d28d",
+    "license": "GPL-2",
+    "root": "iaxmodem-1.3.3",
+    "scope": [
+      "iaxmodem.c",
+      "lib/libiax2/src/",
+      "lib/spandsp/src/"
+    ],
+    "documents": [
+      "lib/libiax2/COPYING*",
+      "lib/libiax2/README",
+      "lib/spandsp/AUTHORS",
+      "lib/spandsp/COPYING",
+      "lib/spandsp/DueDiligence"
+    ],
+    "additional_texts": [
+      "LGPL-2",
+      "LGPL-2.1"
+    ],
+    "exceptions": [
+      "Resolve libiax2/src/iax.c lines 1108, 2370 and 3035 plus SpanDSP awgn and oki_adpcm provenance before use. Both bundled libraries build. Check GPL versus LGPL per object, SpanDSP support generators, Leffler/SGI terms and patent questions."
+    ],
+    "members_sha256": "5403be852414f2dfecc2b4e07f5f11589f206ad76febe3fc30f459614a799849"
+  },
+  "net-misc/openntpd-7.9_p1-r1": {
+    "archive": "distfiles/52/openntpd-7.9p1.tar.gz",
+    "size": 469499,
+    "sha256": "091eeb3f4e358e28c3ab2ea58f93d7a0b5758a20d7c8a0418e162e9b2c27addc",
+    "license": "BSD GPL-2",
+    "root": "openntpd-7.9p1",
+    "scope": [
+      "src/",
+      "compat/",
+      "include/"
+    ],
+    "documents": [
+      "AUTHORS",
+      "COPYING"
+    ],
+    "additional_texts": [
+      "ISC"
+    ],
+    "exceptions": [
+      "COPYING references exceptions without listing them. Check ISC, BSD variants and public domain headers individually, configured portability replacements, parser generation and TLS constraints. Locate GPL-2 scope."
+    ],
+    "members_sha256": "003a4f04f49660fddb4277f293e0913c3d988eb2fc6d333eee00163b85e9a6f0"
+  },
+  "sci-physics/fastjet-contrib-1.101-r2": {
+    "archive": "distfiles/14/fastjet-contrib-1.101.tar.gz",
+    "size": 1096239,
+    "sha256": "dbe8ad2199f72d64dd29f6218f6f53efddc8fb3e5dd9c5d10f2fd1e23d6e44f6",
+    "license": "GPL-2",
+    "root": "fjcontrib-1.101",
+    "scope": [
+      "*"
+    ],
+    "documents": [
+      "AUTHORS",
+      "COPYING",
+      "*/AUTHORS",
+      "*/COPYING"
+    ],
+    "additional_texts": [
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Container GPLv2 defers to plugins. CMPPlugin, GHSAlgo and IFNPlugin COPYING say GPLv3+ and request MCnet guidance. Check every component and version choice in fragile-shared, including GPLv2 wording and later-version headers."
+    ],
+    "members_sha256": "d82617054a364fb5f121cde88751df1984ea08f1efaebf8a6e398d163453304d"
+  }
+}

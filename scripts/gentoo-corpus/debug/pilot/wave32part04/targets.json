@@ -1,0 +1,201 @@
+{
+  "app-text/bogosort-0.4.2-r1": {
+    "file": "distfiles/03/bogosort-0.4.2.tar.gz",
+    "size": 161628,
+    "sha256": "bfd66ce866bb8935088873c52323a06997f627a209da1017491425d93e5510ef",
+    "license": "GPL-2",
+    "root": "bogosort-0.4.2",
+    "inventory_sha256": "4e46257a797de8f7c1c8044f5d79e75d8e3103c0bcb2ffa1d8a2560a50be11aa",
+    "review": "Check GPL v2-or-later headers against GPL-2. GNU error and getopt files say Library GPL v2 or later. Check replacement objects and headers, including getopt1.c. COPYING.LIB absent.",
+    "members": [
+      "AUTHORS", "COPYING", "README", "bogosort.c:301-304", "bogosort.c:2-20", "error.c:2-21",
+      "error.c:23-23", "error.h:1-20", "getlines.c:2-20", "getlines.h:1-19", "getopt.c:1-22",
+      "getopt.h:1-18", "getopt1.c:1-19", "sortedp.c:1-19", "sortedp.h:1-19", "system.h:1-20",
+      "xmalloc.c:1-16", "zbogotest.c:1-19"
+    ]
+  },
+  "mail-filter/bogofilter-1.2.5-r1": {
+    "file": "distfiles/aa/bogofilter-1.2.5.tar.xz",
+    "size": 801240,
+    "sha256": "3248a1373bff552c500834adbea4b6caee04224516ae581fb25a4c6a6dee89ea",
+    "license": "GPL-3+",
+    "root": "bogofilter-1.2.5",
+    "inventory_sha256": "8aa66ddfc6849f5a312533b1b03305b33719f3299ffb93e96f9120c0998e23d4",
+    "review": "Resolve GPL-3+ against COPYING and explicit v2 wording in find_home*, db_lock.*, datastore_sqlite.c, memstr.*, xstrdup* and replacements. Check BSD queue/strl*, Simon Tatham listsort, Trio and GNU getopt. Verify database, lexer and system GSL selection.",
+    "members": [
+      "AUTHORS", "COPYING", "gpl-3.0.txt", "README:197-202", "gsl/AUTHORS", "gsl/README.bogofilter",
+      "trio/AUTHORS", "trio/README:1-15", "doc/README.db:57-60", "src/bogoconfig.c:400-408",
+      "src/bogolexer.c:67-73", "src/bogotune.c:905-910", "src/bogoutil.c:461-468",
+      "contrib/bogogrep.c:1-9", "gnugetopt/getopt.c:1-25", "gnugetopt/getopt.h:1-21",
+      "gnugetopt/getopt1.c:1-21", "gsl/cdf/chisq.c:1-18", "gsl/cdf/gamma.c:1-22",
+      "gsl/err/error.c:1-18", "gsl/err/stream.c:1-18", "gsl/gsl_cdf.h:1-20", "gsl/gsl_errno.h:1-18",
+      "gsl/gsl_machine.h:1-1", "gsl/gsl_math.h:1-18", "gsl/gsl_message.h:1-18", "gsl/gsl_nan.h:1-18",
+      "gsl/gsl_pow_int.h:1-18", "gsl/gsl_precision.h:1-20", "gsl/gsl_sf_elementary.h:1-20",
+      "gsl/gsl_sf_erf.h:1-20", "gsl/gsl_sf_exp.h:1-20", "gsl/gsl_sf_expint.h:1-20",
+      "gsl/gsl_sf_gamma.h:1-20", "gsl/gsl_sf_log.h:1-20", "gsl/gsl_sf_pow_int.h:1-20",
+      "gsl/gsl_sf_psi.h:1-20", "gsl/gsl_sf_result.h:1-20", "gsl/gsl_sf_trig.h:1-20",
+      "gsl/gsl_sf_zeta.h:1-20", "gsl/gsl_sys.h:1-18", "gsl/gsl_types.h:1-18",
+      "gsl/specfunc/chebyshev.h:1-18", "gsl/specfunc/elementary.c:1-20", "gsl/specfunc/erfc.c:1-20",
+      "gsl/specfunc/exp.c:1-20", "gsl/specfunc/expint.c:1-20", "gsl/specfunc/gamma.c:1-20",
+      "gsl/specfunc/gamma_inc.c:1-20", "gsl/specfunc/log.c:1-20", "gsl/specfunc/psi.c:1-20",
+      "gsl/specfunc/trig.c:1-20", "gsl/specfunc/zeta.c:1-20", "gsl/sys/coerce.c:1-18",
+      "gsl/sys/fdiv.c:1-18", "gsl/sys/infnan.c:1-18", "gsl/sys/minmax.c:1-18",
+      "gsl/sys/pow_int.c:1-18", "src/base64.c:1-6", "src/bf_exit.c:1-9", "src/bogoQDBMupgrade.c:1-20",
+      "src/bogoconfig.c:1-32", "src/bogoconfig.h:1-9", "src/bogofilter.c:1-24", "src/bogohist.c:1-9",
+      "src/bogohist.h:1-9", "src/bogolexer.c:1-9", "src/bogomain.c:1-15", "src/bogoreader.c:1-10",
+      "src/bogoreader.h:1-5", "src/bogotune.c:1-11", "src/bogoutil.c:1-10", "src/bool.c:1-9",
+      "src/bsdqueue.h:1-32", "src/buff.c:1-7", "src/buff.h:1-5", "src/charset.c:1-16",
+      "src/charset.h:1-9", "src/configfile.c:1-11", "src/configfile.h:1-9", "src/configtest.c:1-9",
+      "src/convert_charset.c:1-16", "src/convert_charset.h:1-9", "src/convert_unicode.c:1-16",
+      "src/convert_unicode.h:1-9", "src/datastore.c:1-11", "src/datastore.h:1-16",
+      "src/datastore_db.c:1-10", "src/datastore_db.h:1-16", "src/datastore_db_private.h:1-12",
+      "src/datastore_db_trad.c:1-13", "src/datastore_db_trans.c:1-13", "src/datastore_kc.c:1-13",
+      "src/datastore_lmdb.c:1-13", "src/datastore_qdbm.c:1-11", "src/datastore_sqlite.c:1-10",
+      "src/datastore_tc.c:1-12", "src/datastore_txn_dummies.c:1-11", "src/db_lock.c:1-23",
+      "src/db_lock.h:1-7", "src/debug.c:1-9", "src/debug.main.c:1-9", "src/error.c:1-9",
+      "src/error.h:1-9", "src/fgetsl.c:1-6", "src/fgetsl.h:1-5", "src/find_home.c:3-14",
+      "src/find_home.h:8-19", "src/find_home.test.c:3-14", "src/find_home_tildeexpand.c:3-14",
+      "src/find_home_user.c:3-15", "src/globals.c:1-9", "src/iconvert.c:1-9", "src/iconvert.h:1-9",
+      "src/listsort.c:19-42", "src/longoptions.h:1-9", "src/main.c:1-9", "src/maint.c:1-9",
+      "src/memcmp.c:1-22", "src/memdebug.c:1-19", "src/memstr.c:1-6", "src/memstr.h:1-4",
+      "src/mime.c:1-14", "src/msgcounts.c:1-9", "src/msgcounts.h:1-9", "src/mxcat.c:1-2",
+      "src/panicenv.c:1-5", "src/prob.c:1-10", "src/prob.h:1-9", "src/qp.c:1-9", "src/robx.c:1-10",
+      "src/rstats.c:1-9", "src/rstats.h:1-9", "src/sighandler.c:1-9", "src/sighandler.h:1-9",
+      "src/strerror.c:2-2", "src/strlcat.c:1-29", "src/strlcpy.c:1-29", "src/strtoul.c:2-2",
+      "src/system.c:12-14", "src/tests/abortme.c:1-7", "src/tests/ctype.c:1-10",
+      "src/tests/dumbhead.c:3-14", "src/tests/leakmem.c:1-8", "src/tests/spam_header_name.c:2-23",
+      "src/tests/wantcore.c:1-14", "src/token.c:1-11", "src/transaction.c:1-9",
+      "src/transaction.h:1-9", "src/uudecode.c:1-9", "src/word.c:1-5", "src/word.h:1-5",
+      "src/wordhash.c:1-22", "src/xatof.c:1-6", "src/xatoi.c:1-7", "src/xatox.h:1-7",
+      "src/xcalloc.c:1-8", "src/xmalloc.c:1-8", "src/xmemrchr.c:1-3", "src/xrealloc.c:1-8",
+      "src/xstrdup.c:1-3", "src/xstrdup.h:1-3", "trio/trio.c:1-25", "trio/trio.h:1-20",
+      "trio/triodef.h:1-16", "trio/trionan.c:1-32", "trio/trionan.h:1-16", "trio/triop.h:1-24",
+      "trio/triostr.c:1-16", "trio/triostr.h:1-16"
+    ]
+  },
+  "media-sound/gom-0.29.103-r1": {
+    "file": "distfiles/25/gom-0.29.103.tar.gz",
+    "size": 88269,
+    "sha256": "9ae883906f61009d404977bcb4da7a7f67df8bac7ab3be5a14c477843b206a9c",
+    "license": "GPL-2",
+    "root": "gom-0.29.103",
+    "inventory_sha256": "9cacde3a1693b90c0faa14cf97c261444dc0e6b3d2d6a0cceed5317bf1b44fa5",
+    "review": "Check GPL v2-or-later headers and whether the X interface includes the separate Hannu Savolainen xvmixer redistribution conditions and disclaimer.",
+    "members": [
+      "AUTHORS", "COPYING", "README:12-23", "src/gom.h:84-86", "src/gom_action.c:339-359",
+      "src/gom.c:5-27", "src/gom.h:8-30", "src/gom_action.c:5-27", "src/gom_action.h:5-27",
+      "src/gom_driver.h:5-27", "src/gom_driver_oss.c:5-27", "src/gom_file.c:5-27",
+      "src/gom_file.h:5-27", "src/gom_gomii.c:5-27", "src/gom_gomii.h:5-27", "src/gom_iface.h:5-27",
+      "src/gom_iface_c.c:5-27", "src/gom_iface_t.c:5-27", "src/gom_iface_x.c:6-57",
+      "src/gom_info.c:5-27", "src/gom_info.h:5-27", "src/gom_mixer.c:5-27", "src/gom_mixer.h:5-27"
+    ]
+  },
+  "net-ftp/vsftpd-3.0.5-r2": {
+    "file": "distfiles/dc/vsftpd-3.0.5.tar.gz",
+    "size": 197778,
+    "sha256": "26b602ae454b0ba6d99ef44a09b6b9e0dfa7f67228106736df1f278c70bc91d3",
+    "license": "GPL-2",
+    "root": "vsftpd-3.0.5",
+    "inventory_sha256": "048cf7370bcfc9d4e8f57283faee9ac291bd8ca1ba2572b0e2dc029e272eaa01",
+    "review": "Check OpenSSL linkage and GPL v2 obligations in LICENSE and ssl.c. COPYRIGHT defers to individual files. ptracesandbox.c mentions possible future public domain release.",
+    "members": [
+      "COPYRIGHT", "LICENSE", "COPYING", "access.c:1-8", "ascii.c:1-8", "banner.c:1-10",
+      "features.c:1-8", "filestr.c:1-9", "ftpcmdio.c:1-8", "ftpdataio.c:1-10", "ftppolicy.c:1-8",
+      "hash.c:1-8", "ipaddrparse.c:1-9", "logging.c:1-7", "ls.c:1-8", "main.c:1-6", "netstr.c:1-10",
+      "oneprocess.c:1-13", "opts.c:1-8", "parseconf.c:1-9", "postlogin.c:1-6",
+      "postprivparent.c:1-10", "prelogin.c:1-8", "privops.c:1-10", "privsock.c:1-11",
+      "ptracesandbox.c:1-13", "readwrite.c:1-9", "secbuf.c:1-10", "seccompsandbox.c:1-9",
+      "secutil.c:1-6", "ssl.c:1-11", "sslslave.c:1-6", "standalone.c:1-8", "str.c:1-11",
+      "strlist.c:1-6", "sysdeputil.c:1-8", "sysstr.c:1-9", "sysutil.c:1-11", "tcpwrap.c:1-8",
+      "tunables.c:1-6", "twoprocess.c:1-8", "utility.c:1-6"
+    ]
+  },
+  "net-libs/libnfnetlink-1.0.2": {
+    "file": "distfiles/b3/libnfnetlink-1.0.2.tar.bz2",
+    "size": 298844,
+    "sha256": "b064c7c3d426efb4786e60a8e6859b82ee2f2c5e49ffeea640cfe4fe33cbc376",
+    "license": "GPL-2",
+    "root": "libnfnetlink-1.0.2",
+    "inventory_sha256": "06799ff9b5a01c232c7e6ea1d5b0c26d401eed5ef3030471762a2cdac93ab672",
+    "review": "Compare README, rtnl.c and iftable.c GPLv2+ with version 2 wording in libnfnetlink.c. Trace Linux list and nfnetlink headers separately.",
+    "members": [
+      "COPYING", "README:41-43", "include/libnfnetlink/libnfnetlink.h:1-9", "src/iftable.c:1-7",
+      "src/libnfnetlink.c:1-37", "src/rtnl.c:1-9"
+    ]
+  },
+  "net-mail/isync-1.5.1": {
+    "file": "distfiles/ed/isync-1.5.1.tar.gz",
+    "size": 324364,
+    "sha256": "28cc90288036aa5b6f5307bfc7178a397799003b96f7fd6e4bd2478265bb22fa",
+    "license": "GPL-2",
+    "root": "isync-1.5.1",
+    "inventory_sha256": "6f2be8b0f93c25aa5fee9b65df3d3b1358a22065e9f32a82968b80a3cbcd6eee",
+    "review": "Compare SPDX WITH and plain GPL-2.0-or-later files. The upstream mbsync exception limits incompatibility to advertising clauses. Reconcile the different Debian OpenSSL wording before any reliance.",
+    "members": [
+      "AUTHORS", "COPYING", "LICENSES/LicenseRef-isync-GPL-exception.txt", "debian/copyright",
+      "src/main.c:29-31", "src/common.h:1-3", "src/config.c:1-3", "src/config.h:1-3",
+      "src/driver.c:1-3", "src/driver.h:1-3", "src/drv_imap.c:1-4", "src/drv_maildir.c:1-4",
+      "src/drv_proxy.c:1-2", "src/imap_msgs.c:1-5", "src/imap_p.h:1-5", "src/imap_utf7.c:1-6",
+      "src/main.c:1-3", "src/main_list.c:1-5", "src/main_p.h:1-5", "src/main_sync.c:1-6",
+      "src/mdconvert.c:1-2", "src/socket.c:1-4", "src/socket.h:1-3", "src/sync.c:1-3",
+      "src/sync.h:1-3", "src/sync_msg_cvt.c:1-6", "src/sync_p.h:1-5", "src/sync_state.c:1-5",
+      "src/tst_imap_msgs.c:1-5", "src/tst_imap_utf7.c:1-5", "src/tst_msg_cvt.c:1-5",
+      "src/tst_timers.c:1-5", "src/util.c:1-3"
+    ]
+  },
+  "net-misc/bopm-3.1.3-r7": {
+    "file": "distfiles/eb/bopm-3.1.3.tar.gz",
+    "size": 819273,
+    "sha256": "6062e80e57785b7f992f71c1d1b4c99c12ea0f20bd7c4d2c0fe2c1f57fdcbf59",
+    "license": "GPL-2",
+    "root": "bopm-3.1.3",
+    "inventory_sha256": "be6ee7c0c0d49984263125c3feda814243ac0421713285a8bb972cdddda5a019",
+    "review": "Check Bison skeleton exception against actual generated parser, ISC terms in both inet.c copies, GPL v1+ match.c and both snprintf.c copies. Frontier Artistic LICENSE.txt missing, verify the asserted website GPL alternative independently.",
+    "members": [
+      "src/libopm/LICENSE", "src/compat.c:1-20", "src/config-lexer.c:623-647",
+      "src/config-lexer.l:1-25", "src/config-parser.c:1-34", "src/config-parser.h:1-34",
+      "src/config-parser.y:1-22", "src/config.c:1-22", "src/dnsbl.c:3-23", "src/firedns.c:3-23",
+      "src/firedns.h:1-21", "src/inet.c:1-21", "src/inet.c:65-67", "src/inet.c:143-158",
+      "src/inet.c:176-189", "src/inet.c:199-204", "src/inet.c:311-318", "src/inet.c:349-359",
+      "src/inet.c:361-370", "src/inet.c:417-429", "src/irc.c:3-24", "src/libopm/src/compat.c:3-22",
+      "src/libopm/src/config.c:1-22", "src/libopm/src/inet.c:1-21", "src/libopm/src/inet.c:74-76",
+      "src/libopm/src/inet.c:150-165", "src/libopm/src/inet.c:184-197",
+      "src/libopm/src/inet.c:207-212", "src/libopm/src/inet.c:308-315",
+      "src/libopm/src/inet.c:343-353", "src/libopm/src/inet.c:355-364",
+      "src/libopm/src/inet.c:406-418", "src/libopm/src/libopm.c:1-22", "src/libopm/src/list.c:1-22",
+      "src/libopm/src/list.h:5-25", "src/libopm/src/malloc.c:1-22", "src/libopm/src/opm.h:3-7",
+      "src/libopm/src/proxy.c:3-23", "src/libopm/src/snprintf.c:1-26", "src/libopm/src/test.c:1-22",
+      "src/list.c:1-22", "src/list.h:5-25", "src/log.c:3-23", "src/main.c:3-23", "src/malloc.c:1-22",
+      "src/match.c:1-22", "src/match.c:88-110", "src/match.c:193-209", "src/misc.c:3-23",
+      "src/negcache.c:1-21", "src/opercmd.c:1-21", "src/scan.c:3-24", "src/snprintf.c:1-26",
+      "src/stats.c:3-23"
+    ]
+  },
+  "net-misc/liveice-2000530-r3": {
+    "file": "distfiles/e5/liveice-2000530.tar.gz",
+    "size": 85171,
+    "sha256": "d295bc85b925f4e35569e5426968062cc8051ec62bd0528c34727667283eb11c",
+    "license": "GPL-2+",
+    "root": "liveice",
+    "inventory_sha256": "28a3ae5c69be483bef94eb3343572242317c6a7f9e0cd0db00c483550dc59106",
+    "review": "Check missing file grants, particularly mp3info/shout in mpeg.c and lwcast in wav.c, plus livepipe.c module provenance. Review non-UTF-8 attribution before staging.",
+    "members": [
+      "README.liveice:357-357", "audio_proc.c:1-19", "display.c:1-21", "encoders.c:4-4",
+      "get_local_stream.c:1-19", "liveice.c:1-19", "liveice.h:1-20", "livepipe.c:1-7", "mixer.c:1-19",
+      "mixer.h:1-19", "mp3mod.c:1-19", "mpeg.c:1-3", "new_mixer.c:1-19", "null.c:1-19",
+      "serverlib.c:1-19", "serverlib.h:1-19", "setup.c:1-19", "streams.c:1-19", "wav.c:1-2"
+    ]
+  },
+  "net-misc/sock-1.1-r2": {
+    "file": "distfiles/5d/sock-1.1.tar.gz",
+    "size": 21951,
+    "sha256": "92292d80317f1cf2a6697e468352f34fa4d8fad7be2e5db51d5035140e227d85",
+    "license": "GPL-2",
+    "root": "sock-1.1",
+    "inventory_sha256": "1338db3eacaefb5a00cd995759dd2d5e630f5f00046deaae74c30089ec841e2a",
+    "review": "Compare unversioned sock.c header and README v2 or later with Debian wording and GPL-2. No bundled COPYING.",
+    "members": [
+      "README", "debian/copyright", "sock.c:1-8"
+    ]
+  }
+}

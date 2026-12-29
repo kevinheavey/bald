@@ -1,0 +1,183 @@
+{
+  "dev-lang/qore-1.19.2": {
+    "file": "distfiles/a5/qore-1.19.2.tar.gz",
+    "size": 3937953,
+    "sha256": "afc47de99482bc22fa0d01cb076837da72aadb72c09693db3d2e461dcf5c2393",
+    "license": "GPL-2+ LGPL-2.1+ MIT",
+    "root": "qore-release-1.19.2",
+    "members_sha256": "3e8e5335b06d5c97a6f148596e7e0e886cf2f2a9cddf5f677d4e31c22f381e9c",
+    "documents": [
+      "AUTHORS",
+      "COPYING.GPL",
+      "COPYING.LGPL",
+      "COPYING.MIT",
+      "README-LICENSE"
+    ],
+    "additional": [
+      "LGPL-2",
+      "Boost-1.0"
+    ],
+    "review": "Check library initialization and GPL-only modules against the three-way choice. MIT headers also say LGPL 2+ while COPYING.LGPL is 2.1. Verify xxHash, fallback getopt_long and inet routines, generated qpp, Flex and Bison output and OpenSSL linkage. Check Boost minitest.hpp and whether assembly files without notices participate.",
+    "context": {
+      "command-line.cpp": [
+        "53-54",
+        "512-513"
+      ]
+    }
+  },
+  "mail-filter/procmail-3.24-r1": {
+    "file": "distfiles/e5/procmail-3.24.gh.tar.gz",
+    "size": 299704,
+    "sha256": "514ea433339783e95df9321e794771e4887b9823ac55fdb2469702cf69bd3989",
+    "license": "|| ( Artistic GPL-2 )",
+    "root": "procmail-3.24",
+    "members_sha256": "8aab7b2bc7fd93264340b9fdede3caef50d013ce18426e3b9b94333cc3e372e5",
+    "documents": [
+      "Artistic",
+      "COPYING",
+      "README:1-25"
+    ],
+    "additional": [],
+    "review": "README offers Artistic or GPL v2 or later. Retain its procmailrc interpretation and compare bundled Artistic against the template. Check README references, maildir and lazy binding patches.",
+    "context": {
+      "patchlevel.h": [
+        "1-3"
+      ]
+    }
+  },
+  "net-dns/mdns-repeater-1.11": {
+    "file": "distfiles/17/mdns-repeater-1.11.tar.gz",
+    "size": 11220,
+    "sha256": "e9595a75a0511236892f69fde66cbf81bc08f9cec5363b1f726ff56299ad9968",
+    "license": "GPL-2+",
+    "root": "mdns-repeater-1.11",
+    "members_sha256": "73f487a419108e1e2a25fcb4c9f19a456bc1321fa8e854d671ebac13abd96253",
+    "documents": [
+      "LICENSE.txt",
+      "README.txt"
+    ],
+    "additional": [],
+    "review": "Check Tan's v2-or-later grant, compiler options patch and actual daemon inputs.",
+    "context": {
+      "mdns-repeater.c": [
+        "304-304"
+      ]
+    }
+  },
+  "net-libs/libmrss-0.19.4": {
+    "file": "distfiles/6e/libmrss-0.19.4.tar.gz",
+    "size": 43963,
+    "sha256": "28022247056b04ca3f12a9e21134d42304526b2a67b7d6baf139e556af1151c6",
+    "license": "LGPL-2.1+",
+    "root": "libmrss-0.19.4",
+    "members_sha256": "964493e8f0cb0220fffff2e7f7e7ad8eb6579b1db2443decfdb6a9fde70d0141",
+    "documents": [
+      "AUTHORS",
+      "COPYING"
+    ],
+    "additional": [],
+    "review": "Verify Marchesini's LGPL 2.1 or later headers, relinking obligations and whether tests or PHP bindings enter captures. Five test C files lack individual grants."
+  },
+  "net-libs/libupnpp-1.0.3": {
+    "file": "distfiles/17/libupnpp-1.0.3.tar.gz",
+    "size": 129301,
+    "sha256": "d3b201619a84837279dc46eeb7ccaaa7960d4372db11b43cf2b143b5d9bd322e",
+    "license": "GPL-2",
+    "root": "libupnpp-1.0.3",
+    "members_sha256": "4e4c96088c76cd8d2e147e2f8579ac4a5ecaec06b6a63f723a5e784c798bd820",
+    "documents": [
+      "AUTHORS",
+      "COPYING",
+      "LICENSE"
+    ],
+    "additional": [
+      "LGPL-2.1",
+      "curl"
+    ],
+    "review": "Resolve Gentoo GPL-2 versus Dockes LGPL 2.1 or later. Check IntelliTree ExpatMM, Plumb public-domain MD5 and httpdownload.cxx referencing curl COPYING absent here. Verify exact historical curl terms separately."
+  },
+  "net-mail/tnef-1.4.18": {
+    "file": "distfiles/05/tnef-1.4.18.tar.gz",
+    "size": 4650361,
+    "sha256": "fa56dd08649f51b173017911cae277dc4b2c98211721c2a60708bf1d28839922",
+    "license": "GPL-2",
+    "root": "tnef-1.4.18",
+    "members_sha256": "6a20ae31cef72aeb8d8374671723768645083287bbe16ec8b8cfecf972bddef6",
+    "documents": [
+      "AUTHORS",
+      "COPYING",
+      "THANKS",
+      "compile:1-25",
+      "depcomp:1-24",
+      "missing:1-25",
+      "test-driver:1-24"
+    ],
+    "additional": [],
+    "review": "Compare Simpson and Boll v2-or-later headers to GPL-2. Check conditional GNU getopt replacements. Autoconf exceptions concern build helpers only. Trace src/write.c, write.h and replace/dummy.c separately.",
+    "context": {
+      "src/main.c": [
+        "54-58",
+        "254-255"
+      ]
+    }
+  },
+  "net-misc/getdate-1.2-r3": {
+    "file": "distfiles/c4/getdate_rfc868-1.2.tar.gz",
+    "size": 8323,
+    "sha256": "45a9a6bdfe0fcde29a03704ffac2fbcd39014f412eb5f4ad3da943827341fd8d",
+    "license": "GPL-1+",
+    "root": "getdate_rfc868-1.2",
+    "members_sha256": "36c07f753734b55feaf51680ea60b82ca7f09235c2bdd2ba02523d77b83bed51",
+    "documents": [],
+    "additional": [],
+    "review": "Hamilton's GPL v1 or later header credits Tefft and Moore. Trace earlier rdate terms and both Gentoo patches. No bundled GPL text."
+  },
+  "net-misc/olsrd-0.9.8_p20241102": {
+    "file": "distfiles/dc/olsrd-0.9.8_p20241102.tar.gz",
+    "size": 14463841,
+    "sha256": "af7b7a4fa5a91270e55d748cee0eca582de3d0b5342ba318bab4938a7307346f",
+    "license": "BSD LGPL-2.1",
+    "root": "olsrd-3653c47b88653be6c5dcf9e8ce3a5efbb69684a4",
+    "members_sha256": "3d52170b6e5d34146ee7c1d0db8aa07f67d4f68276ac6fef807e3557a0699b53",
+    "documents": [
+      "license.txt",
+      "lib/pud/nmealib/COPYRIGHT",
+      "lib/pud/nmealib/LICENSE",
+      "debian/copyright",
+      "android/regex/NOTICE",
+      "android/regex/COPYRIGHT"
+    ],
+    "additional": [
+      "GPL-2"
+    ],
+    "review": "Check project history for holders, BSD variants, secure MD5 identification terms, GUI and PUD selection, nmealib 2.1 or later and generated parser terms. Debian's historical Bison exception and Android notices are context only."
+  },
+  "net-misc/wol-0.7.1-r5": {
+    "file": "distfiles/b0/wol-0.7.1.tar.gz",
+    "size": 445648,
+    "sha256": "e0086c9b9811df2bdf763ec9016dfb1bcb7dba9fa6d7858725b0929069a12622",
+    "license": "GPL-2+",
+    "root": "wol-0.7.1",
+    "members_sha256": "046246745625c929bd5d6610f0421a74599b429448c3b60d3b53d6e8e0ede1b9",
+    "documents": [
+      "AUTHORS",
+      "COPYING",
+      "debian/copyright",
+      "config.guess:1-25",
+      "config.sub:1-30",
+      "config.rpath:1-26",
+      "depcomp:1-24",
+      "missing:1-24"
+    ],
+    "additional": [],
+    "review": "Check Krennwallner and FSF notices, replacement functions and NLS. Ebuild removes intl and lib/getopt.h before autoreconf. Keep plural.c Bison and Autoconf exceptions as source context only. Trace lib/getpass4.c to glibc 2.2 documentation.",
+    "context": {
+      "src/wol.c": [
+        "132-135"
+      ],
+      "lib/getpass4.c": [
+        "10-10"
+      ]
+    }
+  }
+}

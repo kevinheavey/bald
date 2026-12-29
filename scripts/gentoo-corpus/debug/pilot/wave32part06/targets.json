@@ -1,0 +1,217 @@
+[
+  {
+    "cpv": "app-text/psiconv-0.9.9",
+    "file": "distfiles/61/psiconv-0.9.9.tar.gz",
+    "size": 554882,
+    "sha256": "6d51fe79b502a1e277bea275a574ae2db5b1b9d7daef703a8fa3635ae02a8bb0",
+    "license": "GPL-2",
+    "root": "psiconv-0.9.9",
+    "members": {
+      "AUTHORS": "all",
+      "COPYING": "all",
+      "README": "43-47 92-94"
+    },
+    "extra": [
+      "LGPL-2"
+    ],
+    "texts": [
+      "GPL-2"
+    ],
+    "exceptions": [
+      "Check GPL-2 vs later-version headers, library linking statement and patched compat/getopt* Library GPL fallback selection."
+    ],
+    "inventory_sha256": "e1008d4916018bfaf15d3736e0d2ae8ce16009625ea00ea49625589a307b3ad1"
+  },
+  {
+    "cpv": "mail-filter/libsieve-2.2.7",
+    "file": "distfiles/db/libsieve-2.2.7.tar.gz",
+    "size": 569646,
+    "sha256": "41645ad28d25388925f352858ea23a17ff2a25897b98c72e864d8cde899a6723",
+    "license": "MIT LGPL-2.1",
+    "root": "libsieve-2.2.7",
+    "members": {
+      "AUTHORS": "all",
+      "COPYING": "all",
+      "src/sv_interface/script2.c": "1-10 324-359"
+    },
+    "extra": [
+      "GPL-2"
+    ],
+    "texts": [
+      "MIT",
+      "LGPL-2.1"
+    ],
+    "exceptions": [
+      "Separate legacy CMU conditions, MIT example, public-domain utilities and Bison skeleton exception. Reconcile LGPL version wording in headers, COPYING and sieve2_license()."
+    ],
+    "inventory_sha256": "696877377eeb4647f8e4079f4a2c72e36677087c110bc4f32a5299d7cd6454cd"
+  },
+  {
+    "cpv": "net-dns/dnsmasq-2.93",
+    "file": "distfiles/13/dnsmasq-2.93.tar.xz",
+    "size": 642764,
+    "sha256": "0c00d4e5c97c8306e5fb932b348b34269c9c29a0e7df0e8e82958b407092bc19",
+    "license": "|| ( GPL-2 GPL-3 )",
+    "root": "dnsmasq-2.93",
+    "members": {
+      "COPYING": "all",
+      "COPYING-v3": "all",
+      "doc.html": "73-75",
+      "src/dnsmasq.h": "1-17",
+      "src/option.c": "1-15 6057-6061"
+    },
+    "extra": [],
+    "texts": [
+      "GPL-2",
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Retain GPL-2 and GPL-3 choices. Check feature-specific contributors, public-domain provenance in util.c and unmarked dhcp_release6.c if dhcp-tools and IPv6 enabled."
+    ],
+    "inventory_sha256": "d24a3a4eb23ad79e75785a1b15765e9ee3a3f727c60a9c92e44320051d86d147"
+  },
+  {
+    "cpv": "net-libs/courier-unicode-2.6.0",
+    "file": "distfiles/6a/courier-unicode-2.6.0.tar.bz2",
+    "size": 707445,
+    "sha256": "0aed2349c5b62de0d33ccf8c23527aae41daf95a03c8054c88de4faef8da8a08",
+    "license": "GPL-3",
+    "root": "courier-unicode-2.6.0",
+    "members": {
+      "COPYING": "all",
+      "packaging/debian/copyright": "all",
+      "AUTHORS": "1-4"
+    },
+    "extra": [],
+    "texts": [
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Verify GPL-3 vs later-version packaging wording. Trace Unicode data and generated tables separately, including data terms absent from table headers and unicode_wcwidth.c."
+    ],
+    "inventory_sha256": "d9c3a4f1151562dad86a405c05d29bb5cc0a6736dde91fb4c65fa678b22e878d"
+  },
+  {
+    "cpv": "net-libs/liboauth-1.0.3-r4",
+    "file": "distfiles/b8/liboauth-1.0.3.tar.gz",
+    "size": 504950,
+    "sha256": "0df60157b052f0e774ade8a8bac59d6e8d4b464058cc55f9208d72e41156811f",
+    "license": "|| ( GPL-2 MIT )",
+    "root": "liboauth-1.0.3",
+    "members": {
+      "COPYING": "all",
+      "COPYING.MIT": "all",
+      "COPYING.GPL": "all",
+      "AUTHORS": "all",
+      "LICENSE.OpenSSL": "all",
+      "README": "14-30",
+      "src/hash.c": "1-24 30-35 341-356"
+    },
+    "extra": [],
+    "texts": [
+      "GPL-2",
+      "MIT"
+    ],
+    "exceptions": [
+      "Check MIT/GPL configuration and _GNU_SOURCE guard. Verify each patched file against LICENSE.OpenSSL and actual OpenSSL 3 terms. Check built-in sha1.c public-domain claim and hash.c TODO."
+    ],
+    "inventory_sha256": "a77550aad9a2af8362b8cb2a837907defb499b724f5ec980201eebd9e8b283ca"
+  },
+  {
+    "cpv": "net-mail/mswatch-1.2.0-r1",
+    "file": "distfiles/29/mswatch-1.2.0.tar.gz",
+    "size": 434986,
+    "sha256": "2623514442237e11c91a06ab406d9594669ddb70fd1d55b84371ea613e8ac1a7",
+    "license": "GPL-2",
+    "root": "mswatch-1.2.0",
+    "members": {
+      "AUTHORS": "all",
+      "COPYING": "all",
+      "THANKS": "all",
+      "README": "114-131",
+      "src/inotify.h": "1-10",
+      "src/inotify-syscalls.h": "1-3"
+    },
+    "extra": [
+      "GPL-3"
+    ],
+    "texts": [
+      "GPL-2"
+    ],
+    "exceptions": [
+      "Check GPL-2-only README against GPL-3+ Bison skeleton exception and generated scanner. Verify copied Linux inotify headers and unmarked C++ sources separately."
+    ],
+    "inventory_sha256": "d0222f1c804f868e079a11be08cdc2b27fdcd84182b03a10a183352481bbfdd2"
+  },
+  {
+    "cpv": "net-misc/cadaver-0.26",
+    "file": "distfiles/35/cadaver-0.26.tar.gz",
+    "size": 1075924,
+    "sha256": "9236e43cdf3505d9ef06185fda43252840105c0c02d9370b6e1077d866357b55",
+    "license": "GPL-2",
+    "root": "cadaver-0.26",
+    "members": {
+      "COPYING": "all",
+      "THANKS": "all",
+      "neon/AUTHORS": "all",
+      "neon/THANKS": "all",
+      "neon/src/COPYING.LIB": "all",
+      "neon/test/COPYING": "all",
+      "README.md": "17-21",
+      "lib/getpass.c": "1-13",
+      "lib/expat/expat.html": "14-19"
+    },
+    "extra": [
+      "LGPL-2",
+      "LGPL-2.1"
+    ],
+    "texts": [
+      "GPL-2"
+    ],
+    "exceptions": [
+      "Separate bundled neon from installed neon and removed Expat. Check GNU fallback versions, ncftp sub_timeval credit and fetchmail getpass.c reference to missing lib/COPYING."
+    ],
+    "inventory_sha256": "e339a9630adb9091eb520a17315393558afb374886997b49e96c95765c79aeb2"
+  },
+  {
+    "cpv": "net-misc/ndppd-0.2.6",
+    "file": "distfiles/e3/ndppd-0.2.6.tar.gz",
+    "size": 44956,
+    "sha256": "969d438462e0c65a8c9060d8d263c5c47ba8145fb9aaa663864bbad11ad7eb7a",
+    "license": "GPL-3+",
+    "root": "ndppd-0.2.6",
+    "members": {
+      "LICENSE": "all",
+      "README": "10-23"
+    },
+    "extra": [],
+    "texts": [
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Preserve GPL-3+ option. Confirm which Allied Telesis nd-netlink and standalone nd-proxy sources contribute alongside Daniel Adolfsson files."
+    ],
+    "inventory_sha256": "f9a58924d8de7c0ba8edfe6f471446d67804ba7633dda95bc35222458fa0c1ad"
+  },
+  {
+    "cpv": "net-misc/udpxy-1.0.23.7-r2",
+    "file": "distfiles/d8/udpxy.1.0.23-7-prod.tar.gz",
+    "size": 77591,
+    "sha256": "da13dab43b9b0e10a4f3e606d8b33ad5d0096901d9b59d1196177751cab5e5e0",
+    "license": "GPL-3",
+    "root": "udpxy-1.0.23-7",
+    "members": {
+      "gpl.txt": "all",
+      "README": "1-17",
+      "extrn.c": "1-19 37-38"
+    },
+    "extra": [],
+    "texts": [
+      "GPL-3"
+    ],
+    "exceptions": [
+      "Compare GPL-3 expression and runtime banner with later-version grants. Trace unmarked sloop_p.c and sloop_s.c and the udpxrec symlink to udpxy."
+    ],
+    "inventory_sha256": "30bc79be2667cfd7d5a169dff7070d112bacea6f3568c8f462527b2022caac0d"
+  }
+]

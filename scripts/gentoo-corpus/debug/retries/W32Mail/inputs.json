@@ -1,0 +1,192 @@
+{
+  "packages": {
+    "mail-filter/exim-geoip-0.1-r1": {
+      "archive": {
+        "file": "exim-geoipv6-dlfunc-0.1.tar.gz",
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/1c/exim-geoipv6-dlfunc-0.1.tar.gz",
+        "sha256": "96129c051a835dd5247a5822a6c180c5928f6bb3342a2328bf346be6a3e82b42"
+      },
+      "files": {
+        "mail-filter/exim-geoip/Manifest": "01098a34b92865956ce4c905211c709f215ed551e99682562018ef3371371434",
+        "mail-filter/exim-geoip/exim-geoip-0.1-r1.ebuild": "ff322b51856dd3cadecfba2fd9faab370483d7adf52d89798daf1b07264b5d87",
+        "mail-filter/exim-geoip/metadata.xml": "43e4b5fdb4d332009a5f0573d280c876a998840fd47a93a8e03e32d3c48365fa"
+      },
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "dependencies": [
+        "dev-libs/geoip-1.6.12-r1"
+      ],
+      "flags": "-O0 -g -pipe",
+      "tree_manifest_sha256": "12bbd4bce4ff8693d658d66aa61e2f4769f29ff964335506f24e543b0aaa4b9a",
+      "release_mta": {
+        "cpv": "mail-mta/exim-4.100.2",
+        "use": "abi_x86_64 amd64 dane dkim dlfunc dmarc-opendmarc dnsdb elibc_glibc gdbm kernel_linux prdr ssl tdb tpda",
+        "md5": "34b6194bd2c7ce6d2a774898022b7c4a"
+      },
+      "output": "exim-geoipv6-dlfunc.so"
+    },
+    "mail-filter/gld-1.7-r4": {
+      "archive": {
+        "file": "gld-1.7.tgz",
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/60/gld-1.7.tgz",
+        "sha256": "c0776f6841afa73b6579e355522d79fd15467de2936f1a4464265e6415cae14b"
+      },
+      "files": {
+        "mail-filter/gld/Manifest": "98b2b185aeb3a4ca65f96b7074e522b2ab862f69350887afad722270b58346b6",
+        "mail-filter/gld/files/gld-1.7-configure-strict-prototypes.patch": "4846a0df7c0344edefe12b4653414c409e5bbb373b35ea455ebf2741d7c4cc05",
+        "mail-filter/gld/files/gld.rc": "84aa6b2e733c8b088ef5d82fbefd1fe6385d3db375962731b7cdafa8095b8652",
+        "mail-filter/gld/files/tables.sql": "1432a8b52c55299b17cd0aeaa94076aef65f04db66f02554e83a862c298bfc5d",
+        "mail-filter/gld/gld-1.7-r4.ebuild": "48745f13e9320b0f539f51fcab8d723f4ab2eba90ade33d5807c2193a4b694b9",
+        "mail-filter/gld/metadata.xml": "574550270fd23356458c4b64ebf959342fa1bc06250a1fc58d65f7665e0ff178"
+      },
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "dependencies": [
+        "dev-db/mysql-connector-c-8.0.46"
+      ],
+      "flags": "-O0 -g -pipe",
+      "tree_manifest_sha256": "7453fb4b1c8b393fc76c42b22f327d1d9f84160e20e9c61a2d5286394ba41d66",
+      "output": "gld"
+    },
+    "mail-filter/mapson-3.3.1": {
+      "archive": {
+        "file": "mapson-3.3.1.tar.gz",
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/23/mapson-3.3.1.tar.gz",
+        "sha256": "f8d4ff70b6f15652be31d60fb628f431507c7b0676cd3fe0f4ec647ea1af9538"
+      },
+      "files": {
+        "mail-filter/mapson/Manifest": "b64cba1271b1e6feef5f607726aa31180a915ac263352eb7d1f68cca006e00c0",
+        "mail-filter/mapson/files/mapson-3.3-respect-AR.patch": "34526e2fa06624b302c03e02322db52ce1a0854ae4be05a4704c434b9631af6e",
+        "mail-filter/mapson/mapson-3.3.1.ebuild": "f24eb88975a283afb6ef21181c8d2f4e6989ac8c41139a5496333031aa37b048",
+        "mail-filter/mapson/metadata.xml": "cc92ea7031c45dc5faf97a184b762a148662bf3604d11c27ef3f5d727c55d747"
+      },
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "dependencies": [],
+      "flags": "-O0 -g -pipe",
+      "tree_manifest_sha256": "cafacf10a754153ddb0d2f94bc853d9e466d504c882a2e33f589fc654950bff9",
+      "release_mta": {
+        "cpv": "mail-mta/nullmailer-2.2-r2",
+        "use": "abi_x86_64 amd64 elibc_glibc kernel_linux ssl",
+        "md5": "ed39015ec28768c290fadec644141a4b"
+      },
+      "output": "mapson"
+    },
+    "net-mail/asmail-2.1-r4": {
+      "archive": {
+        "file": "asmail-2.1.tar.gz",
+        "url": "https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/resolve/d816a027f196fc4fa25e17e3fa50815deac0e394/distfiles/f9/asmail-2.1.tar.gz",
+        "sha256": "9b20aff43d61511e9c24af5603a546e3709bad35c769074e2b66d818f33e8191"
+      },
+      "files": {
+        "net-mail/asmail/Manifest": "a8cee5b9577d31677c49217921c2a006a09101c8276d18ec1c3e67f25439de1a",
+        "net-mail/asmail/asmail-2.1-r4.ebuild": "1fcc39b68c58901a88e0b8cefa62c31df068e178d305e4969fb7e50d48d08ede",
+        "net-mail/asmail/files/asmail-2.1-ldflags.patch": "f02d8e04a1b216f45daa007ad93350f9b68b623118782f6bf032d6fd74621fb1",
+        "net-mail/asmail/files/asmail-2.1-update-autotools.patch": "200f9712eab8931d109d650baa42bfb0ac39e6fe49d312e128a300e3ea4efbac",
+        "net-mail/asmail/metadata.xml": "574550270fd23356458c4b64ebf959342fa1bc06250a1fc58d65f7665e0ff178"
+      },
+      "release_use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "dependencies": [
+        "x11-libs/libICE-1.1.2",
+        "x11-libs/libSM-1.2.6",
+        "x11-libs/libX11-1.8.14",
+        "x11-libs/libXau-1.0.12",
+        "x11-libs/libXdmcp-1.1.5",
+        "x11-libs/libXext-1.3.7",
+        "x11-libs/libXpm-3.5.20",
+        "x11-libs/libXt-1.3.1-r1",
+        "x11-libs/libxcb-1.17.0"
+      ],
+      "flags": "-O0 -g -pipe",
+      "tree_manifest_sha256": "36aad95f186fff3be1f1f3235450a82517c46f63cd2b955865e2033d6d2928cb",
+      "output": "asmail"
+    }
+  },
+  "objects": {
+    "dev-libs/geoip-1.6.12-r1": {
+      "md5": "03b6a392ef672acd88a3923b0249d503",
+      "sha256": "b0a7415c0ac767dde3adac40d5575fccf2051bf6500639f676d8155d8b23169e",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00075.tar",
+      "offset": 221597184,
+      "size": 134512
+    },
+    "dev-db/mysql-connector-c-8.0.46": {
+      "md5": "ced44cd3d9cef45babe67dd09293a20e",
+      "sha256": "ad2ca3bb988352ab8ea1246695757967d00f2a49ba4b2cd5e91ff375869815a9",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00007.tar",
+      "offset": 102525952,
+      "size": 2396894
+    },
+    "x11-libs/libICE-1.1.2": {
+      "md5": "a69664761671fd0aa1da80856725eccb",
+      "sha256": "e6d28c0b15d47fdfe84aa0d6934b7d93664507b1074b14fb1fddf2ce4282b73a",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00204.tar",
+      "offset": 211973632,
+      "size": 97132
+    },
+    "x11-libs/libSM-1.2.6": {
+      "md5": "b596a915ddec8a377e341316a660de3a",
+      "sha256": "e4576457d5017e6abfed586890709790be2a187ccd688b8b7072ed632eadc2c0",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux uuid",
+      "pack": "data/pack-00204.tar",
+      "offset": 209689600,
+      "size": 64122
+    },
+    "x11-libs/libX11-1.8.14": {
+      "md5": "d242c07dbffd020424a4ed1eed7147d9",
+      "sha256": "9284d2ace53ef6bb33ab6a014b507b6a772d39cc389b29d6718de15d043c72f3",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00007.tar",
+      "offset": 7102976,
+      "size": 836041
+    },
+    "x11-libs/libXau-1.0.12": {
+      "md5": "75e64da990361b65d09f6b673e1474b7",
+      "sha256": "5a133862abf3181b63c03794c4845ed28d52818933b7fd32039d69d37db1f820",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00201.tar",
+      "offset": 192415232,
+      "size": 51112
+    },
+    "x11-libs/libXdmcp-1.1.5": {
+      "md5": "1c4ccdc91d9616f79b93c3b1ef492dab",
+      "sha256": "2db4621d726f95167d22599fc70677a9fb635f1e491217fb138f692a32559cbb",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00201.tar",
+      "offset": 33083392,
+      "size": 53780
+    },
+    "x11-libs/libXext-1.3.7": {
+      "md5": "fc5cf4b8d764ac2662462e9ebd4d686a",
+      "sha256": "7d6bb8b75d2a49f9cef70eeb1a00d2f5451d95eb3d368e24e84d6ec79f19781d",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00003.tar",
+      "offset": 115655680,
+      "size": 84328
+    },
+    "x11-libs/libXpm-3.5.20": {
+      "md5": "f75fda5be8f10e1553caa869a21189b6",
+      "sha256": "93be889759431a7f00f6e84b3781e1069863ced783d404b4c2204d90ebeae38b",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00007.tar",
+      "offset": 11868672,
+      "size": 103058
+    },
+    "x11-libs/libXt-1.3.1-r1": {
+      "md5": "83d0ca2f1ac4f3d86b6da20818a4ae3a",
+      "sha256": "4d9bca5eb1e38cb1f183c4962c3738b56496dbe102b0b66f0172c8099a01c345",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux",
+      "pack": "data/pack-00201.tar",
+      "offset": 166485504,
+      "size": 259324
+    },
+    "x11-libs/libxcb-1.17.0": {
+      "md5": "1b2c19ca61b05952abdaedf28f940eb8",
+      "sha256": "6d0298caf4886551811134bd7d21dced28f72bb0212ff145834ececb96df65fa",
+      "use": "abi_x86_64 amd64 elibc_glibc kernel_linux xkb",
+      "pack": "data/pack-00201.tar",
+      "offset": 283244544,
+      "size": 463964
+    }
+  }
+}
