@@ -28317,6 +28317,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "bald-wasm-binary",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

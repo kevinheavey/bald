@@ -111,11 +111,38 @@ models = { "core.mem.maybe_uninit.MaybeUninit" = "T" }
 
 # Joining the custom sections of one name.
 [wasm-customs]
-roots = ["crate::parts::place", "crate::parts::join"]
+roots = ["crate::parts::place", "crate::parts::join", "crate::parts::places", "crate::parts::gather"]
 include = ["bald_wasm_binary::binary::Custom", "bald_wasm_binary::binary::_::named", "bald_wasm_binary::binary::_::size", "bald_wasm_binary::binary::_::push"]
+labels = true
+arbitrary = true
 cases = "WasmCustomCases"
-models = { "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref", "Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "fun s => alloc.slice.Slice.to_vec corecloneCloneInst s" }
-modules = { Straight = [], WasmCustomNames = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"] }
+modules = { Straight = [], WasmCustomNames = [], WasmCustomParts = ["place_exact", "join_exact", "parts_exact"], WasmCustomGather = ["places_exact", "gather_exact", "customs_exact"] }
+
+[wasm-customs.models]
+"alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok v.deref"
+"Slice.Insts.AllocBorrowToOwnedVec.to_owned" = "fun s => alloc.slice.Slice.to_vec corecloneCloneInst s"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+# A hash table is the list of its entries. Hashing never runs.
+"Str.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
 
 [wasm-reloc-field]
 roots = ["crate::signed", "crate::module_relative", "crate::write", "crate::store", "crate::read_leb", "crate::address", "crate::slot", "crate::Operand::decode", "crate::Operand::addend", "crate::Operand::accepts"]

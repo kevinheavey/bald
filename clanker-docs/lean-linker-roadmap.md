@@ -3694,8 +3694,11 @@ In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segme
   `Block.Ready.loads` prove all of `Loads` from that, without and with shared memory.
 - All these functions are valid WebAssembly (`init_memory_valid` and four more), if the numbers in them name globals and segments of the right types.
 
-In [bald-wasm-customs](../crates/bald-wasm-customs/src/parts.rs), `place` gives each part of a custom section the place that the claim's `Link.joins` gives it, and `join`
-puts the parts there with zeros between them (`parts_exact`). `Patcher::custom_fields` fills in their fields as the claim asks, given the numbers (`patch_ok`).
+Custom sections other than debug information, whose places the claim has in `Link.joins`:
+
+- `places` and `gather` in [bald-wasm-customs](../crates/bald-wasm-customs/src/parts.rs) make one section for each name, with the part of each file where the claim looks for it
+  (`customs_exact`). They get the inputs' sections as rows, in the order of the link.
+- `CustomSections::patch` in [bald-wasm-patch](../crates/bald-wasm-patch/src/lib.rs) fills in the fields of a part as the claim asks, given the numbers (`patch_ok`).
 
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
@@ -3705,7 +3708,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
 2. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
 3. The linker's own names.
-4. That `image::emit` makes one custom section for each name, of all its parts, and that the names are UTF-8.
+4. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

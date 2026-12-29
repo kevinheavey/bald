@@ -2354,8 +2354,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   looks up for each field of code and data, and the bytes of a whole body or segment,
   as [the claim about links](wasm-link-claim.md#balds-functions) wants them.
   [WasmPatchMention](../verification/aeneas/WasmPatchMention.lean) does the same for
-  custom sections, and [WasmCustomParts](../verification/aeneas/WasmCustomParts.lean) says
-  where each file's part goes.
+  custom sections, and [WasmCustomGather](../verification/aeneas/WasmCustomGather.lean) says
+  that each name gets one section, with each file's part at its place.
 - [WasmBodyFill](../verification/aeneas/WasmBodyFill.lean),
   [WasmBodyShare](../verification/aeneas/WasmBodyShare.lean),
   [WasmBodyCode](../verification/aeneas/WasmBodyCode.lean) and

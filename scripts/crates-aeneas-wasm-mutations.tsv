@@ -226,6 +226,8 @@ NumberPlace	wasm-memory-types	src/lib.rs	Some(index_of(index))	Some(index_of(ind
 CustomAlign	wasm-customs	src/parts.rs	checked_next_multiple_of(8)	checked_next_multiple_of(4)	some (some 16, 21)	some (some 12, 17)	WasmCustomParts	place_exact
 CustomEnd	wasm-customs	src/parts.rs	start.checked_add(	size.checked_add(	some (some 16, 21)	some (some 16, 14)	WasmCustomParts	place_exact
 CustomGap	wasm-customs	src/parts.rs	vec![0; gap]	vec![0; gap ^ 1]	some (2, 9)	some (2, 8)	WasmCustomParts	join_exact
+CustomPlaces	wasm-customs	src/parts.rs	sizes.insert(name, size);	sizes.insert(name, 0);	some (some [0, 0, 5, 5])	some (some [0, 0, 0, 0])	WasmCustomGather	places_exact
+CustomGather	wasm-customs	src/parts.rs	index.insert(name, at);	index.insert(name, 0);	some [1, 3, 0]	some [3, 2, 0]	WasmCustomGather	gather_exact
 DataId	wasm-segments	src/segments.rs	header.push(11);	header.push(10);	some (some [9, 11, 11, 2, 0, 65, 8, 11, 2, 1, 2, 1, 1, 3])	some (some [9, 10, 11, 2, 0, 65, 8, 11, 2, 1, 2, 1, 1, 3])	WasmSegmentWrite	emit_ok
 DataFlag	wasm-segments	src/segments.rs	uint(header, u32::from(address.is_none()))	uint(header, u32::from(address.is_some()))	some (some [9, 11, 11, 2, 0, 65, 8, 11, 2, 1, 2, 1, 1, 3])	some (some [9, 11, 11, 2, 1, 65, 8, 11, 2, 1, 2, 0, 1, 3])	WasmSegmentWrite	emit_ok
 MovedZero	wasm-segments	src/segments.rs	vec![0; usize::try_from(end)?]	vec![1; usize::try_from(end)?]	some (some [9, 11, 15, 2, 1, 1, 3, 0, 35, 4, 11, 6, 0, 1, 2, 0, 0, 7])	some (some [9, 11, 15, 2, 1, 1, 3, 0, 35, 4, 11, 6, 1, 1, 2, 1, 1, 7])	WasmSegmentMove	combined_ok

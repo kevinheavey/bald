@@ -51,7 +51,6 @@ pub struct Layout<'a> {
     pub code_offset: u32,
     pub custom_strings: bald_wasm_strings::strings::CustomStrings,
     pub custom_offsets: HashMap<Ref, u32>,
-    pub custom_sizes: BTreeMap<String, u32>,
 }
 pub fn prepare<'ctx, 'a>(
     par: &bald_par::Par,
@@ -481,22 +480,23 @@ pub fn prepare<'ctx, 'a>(
         crate::strings::Strings::custom(par, pool, opts, objects, active)?
     };
     let mut custom_offsets = HashMap::new();
-    let mut custom_sizes = BTreeMap::<String, u32>::new();
+    let mut customs = Vec::new();
     for (oi, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
         for custom in &object.custom {
             if custom.chunk.discarded || !opts.keep_custom(&custom.name) {
                 continue;
             }
-            if let Some(offset) = custom_strings.address((oi, custom.section), 0) {
-                custom_offsets.insert((oi, custom.section), u32::try_from(offset)?);
+            let key = (oi, custom.section);
+            if let Some(offset) = custom_strings.address(key, 0) {
+                custom_offsets.insert(key, u32::try_from(offset)?);
                 continue;
             }
-            let size = custom_sizes.entry(custom.name.clone()).or_default();
-            let start = bald_wasm_customs::parts::place(&custom.name, size, custom.chunk.bytes.len())
-                .context("custom section overflow")?;
-            custom_offsets.insert((oi, custom.section), start);
+            customs.push((key, custom.name.as_str(), custom.chunk.bytes.len()));
         }
     }
+    let starts = bald_wasm_customs::parts::places(customs.iter().map(|&(_, name, len)| (name, len)))
+        .context("custom section overflow")?;
+    custom_offsets.extend(customs.iter().map(|&(key, ..)| key).zip(starts));
     Ok((
         input,
         Layout {
@@ -516,7 +516,6 @@ pub fn prepare<'ctx, 'a>(
             code_offset,
             custom_strings,
             custom_offsets,
-            custom_sizes,
         },
     ))
 }
