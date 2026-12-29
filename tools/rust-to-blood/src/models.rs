@@ -1145,8 +1145,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 // The value may take what the condition looks at.
                 let cond = if made.is_empty() { a[0].clone() } else { self.temp("holds", "bool", &a[0]) };
                 self.out.extend(made);
+                let mut otherwise = String::new();
+                if self.tr.dropped(ts[1]) != crate::host::Dropped::Never {
+                    for line in self.drops(&x, ts[1], span)? {
+                        otherwise.push_str(&line);
+                        otherwise.push('\n');
+                    }
+                }
                 let x = self.passed(&x, ts[1]);
-                self.temp("chosen", &shown, &format!("if {cond} {{ .Some({x}) }} else {{ .None }}"))
+                self.temp("chosen", &shown, &format!("if {cond} {{ .Some({x}) }} else {{ {otherwise}.None }}"))
             }
             "Not::not" => {
                 if ts[0].peel_refs().is_bool() {
@@ -1185,8 +1192,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.push(format!("std.text.push(mut {text}, {})", a[1]));
                     return Ok(format!("move {text}"));
                 }
-                if self.tr.adt_is(l, "Duration") || self.tr.adt_is(l, "Instant") {
-                    return no(span, format!("`{name}` on time"));
+                if self.tr.is_time(l) || self.tr.is_time(r) {
+                    let given = [(&*a[0], l), (&*a[1], r)];
+                    return self.time_sum(name, given, output, span);
                 }
                 self.binary(op, l, r, &a[0], &a[1], span)?
             }
@@ -1249,6 +1257,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(x.to_owned());
         }
         if (self.int_name(from).is_some() || from.is_bool()) && (self.int_name(to).is_some() || self.is_wide(to)) {
+            // A `NonZero` is its number.
+            let from = if self.tr.adt_is(from, "NonZero") { generic_first(from) } else { from };
             return self.cast(from, to, x, span);
         }
         if self.tr.is_anyhow(to) {
@@ -1369,6 +1379,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "PhantomData" => "()".into(),
                     "OsString" => "[]".into(),
                     "PathBuf" => "rs.PathBuf.new([])".into(),
+                    "Duration" => "0u64".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_slice() => "[]".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_str() => "\"\"".into(),
                     _ => return no(span, format!("the default of `{t}`")),
@@ -1858,6 +1869,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let shown = self.tr.ty(of, span)?;
                     let old = self.temp("old", &shown, &place);
                     self.push(format!("{place} = {new}"));
+                    return Ok(Some(old));
+                }
+                if let Some(old) = self.swapped(&place, &new, self.et(args[0]).peel_refs(), span)? {
                     return Ok(Some(old));
                 }
                 return Ok(Some(format!("std.mem.replace(mut {place}, {new})")));
@@ -3161,12 +3175,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.push(format!("{} = {}", a[0], a[1]));
                     return Ok(Some(old));
                 }
+                if let Some(old) = self.swapped(&a[0], &a[1], t, span)? {
+                    return Ok(Some(old));
+                }
                 format!("std.mem.replace(mut {}, {})", a[0], unsuffixed(&a[1]))
             }
             "mem::take" => {
                 let place = self.mut_place(args[0])?;
                 let of = self.et(args[0]).peel_refs();
                 let empty = self.default_of(of, span)?;
+                if let Some(old) = self.swapped(&place, &empty, of, span)? {
+                    return Ok(Some(old));
+                }
                 format!("std.mem.replace(mut {place}, {})", unsuffixed(&empty))
             }
             "mem::size_of" => {
@@ -3358,7 +3378,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.adt_is(l, "String") {
                     return unit(self, format!("std.text.push(mut {place}, {value})"));
                 }
-                let text = self.binary(op, l, r, &place, &value, span)?;
+                let text = if self.tr.is_time(l) {
+                    self.time_sum(name, [(&place, l), (&value, r)], l, span)?
+                } else {
+                    self.binary(op, l, r, &place, &value, span)?
+                };
                 return unit(self, format!("{place} = {text}"));
             }
             "PartialEq::eq" | "PartialEq::ne" => {
@@ -3373,7 +3397,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The array inside the expansion of `vec![..]`.
-    fn vec_items(&self, e: ExprId, span: Span) -> R<ExprId> {
+    pub fn vec_items(&self, e: ExprId, span: Span) -> R<ExprId> {
         let mut e = self.peel(e);
         loop {
             match &self.thir[e].kind {

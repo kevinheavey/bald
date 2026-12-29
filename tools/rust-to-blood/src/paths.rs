@@ -223,6 +223,8 @@ impl<'tcx> Cx<'_, 'tcx> {
             || self.tr.is_io_error(t)
             || self.tr.adt_is(t, "ErrorKind")
             || self.tr.adt_is(t, "StripPrefixError")
+            || self.tr.adt_is(t, "Duration")
+            || self.tr.adt_is(t, "SystemTime")
             || self.shows_as_host(t)
     }
 
@@ -239,6 +241,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         Ok(if self.shows_as_host(t) {
             format!("{}.debug(mut {out}, {x})", self.tr.ty(t, span)?)
+        } else if self.tr.adt_is(t, "SystemTime") {
+            format!("rs.push_time(mut {out}, {x})")
+        } else if self.tr.adt_is(t, "Duration") {
+            format!("rs.push_duration(mut {out}, {x})")
         } else if self.tr.is_io_error(t) {
             format!("rs.IoError.debug(mut {out}, {x}, {alternate})")
         } else if self.tr.adt_is(t, "ErrorKind") {
@@ -257,6 +263,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             "std::env::JoinPathsError" => Some("\"path segment contains separator `:`\"".into()),
             "std::process::ExitStatus" => Some(format!("rs.ExitStatus.text({x})")),
             "std::path::StripPrefixError" => Some("\"prefix not found\"".into()),
+            "std::time::SystemTimeError" => Some("\"second time provided was later than self\"".into()),
             _ => None,
         }
     }
@@ -360,7 +367,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             (
                 "fs",
                 "read" | "read_to_string" | "create_dir" | "create_dir_all" | "remove_dir_all" | "remove_file"
-                | "metadata" | "read_dir",
+                | "metadata" | "symlink_metadata" | "read_dir",
             ) if path.starts_with("std::fs") => fs!(format!("rs.{method}({})", names!()[0])),
             ("env", "temp_dir") => {
                 self.needs.insert("std.sys.Env");
@@ -406,9 +413,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             (_, "is_empty") => format!("{}.len() == 0", atom(&all)),
             (_, "is_absolute") => format!("rs.Path.has_root({all})"),
             (_, "is_relative") => format!("!rs.Path.has_root({all})"),
-            (_, "exists" | "is_file" | "is_dir" | "metadata" | "read_dir") => {
+            (_, "exists" | "is_file" | "is_dir" | "metadata" | "symlink_metadata" | "read_dir") => {
                 self.needs.insert("std.sys.Fs");
-                let place = if matches!(method, "metadata" | "read_dir") { "rs" } else { "rs.Path" };
+                let place =
+                    if matches!(method, "metadata" | "symlink_metadata" | "read_dir") { "rs" } else { "rs.Path" };
                 format!("{place}.{method}({all})")
             }
             (_, "as_os_str" | "as_path" | "display" | "as_encoded_bytes" | "as_bytes") => all,
@@ -453,6 +461,7 @@ fn name_function(owner: &str, method: &str) -> bool {
                 | "is_file"
                 | "is_dir"
                 | "metadata"
+                | "symlink_metadata"
                 | "read_dir"
         ),
         "PathBuf" => matches!(method, "as_path" | "into_os_string"),

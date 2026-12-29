@@ -17,7 +17,7 @@ from mutants import verdicts
 OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed derived derived_list derived_unwrapped lent_tree owned_tree".split()
 # Each could show the order of a hash table or heap.
 ORDER = "takes takes_deep ties loose unsorted early found looped pushes counts cells deep_cells prints numbered some read_first sometimes lent picky turns last_wins heap_list heap_first given chained".split()
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "once": ["nested", "pair", "with_index", "compared", "shown", "copied", "borrowed"], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "kept": [], "stored": ["old_view"], "parts": ["none", "tree"], "hooks": ["signed", "each"], "threads": ["beside", "run", "run", "size_not_known", "named", "caught", "shared"], "compared": ["by_five", "hashed_five"], "lending": ["put_back", "taken"], "locks": ["a_reference_in_it", "moved_sometimes", "a_guard_that_moves", "returns_under_it", "a_list_of_locks", "locks_on_the_way"], "scopes": ["order_in_a_list", "looks_at_the_sum", "two_kinds", "uses_the_old_value", "prints", "prints", "takes_a_value", "changes_a_variable", "joined_sometimes", "failure_looked_at", "starts", "scope_given_away"], "units": ["arrays", "shown", "a_fixed_order", "early", "from_second"], "wide": [], "hashes": ["hash", "borrow", "found_by_text_only", "changed_and_added"]}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "once": ["nested", "pair", "with_index", "compared", "shown", "copied", "on_a_thread", "changed", "borrowed"], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "kept": [], "stored": ["old_view"], "parts": ["none", "tree"], "hooks": ["signed", "each"], "threads": ["beside", "run", "run", "size_not_known", "named", "caught", "shared"], "compared": ["by_five", "hashed_five"], "units": ["arrays", "shown", "a_fixed_order", "early", "from_second"], "wide": [], "hashes": ["hash", "borrow", "found_by_text_only", "changed_and_added"], "lending": ["put_back", "taken", "tool"], "guards": [], "times": [], "locks": ["a_reference_in_it", "moved_sometimes", "a_guard_that_moves", "returns_under_it", "a_list_of_locks", "locks_on_the_way"], "scopes": ["order_in_a_list", "looks_at_the_sum", "two_kinds", "uses_the_old_value", "prints", "prints", "takes_a_value", "changes_a_variable", "joined_sometimes", "failure_looked_at", "starts", "scope_given_away"]}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -41,6 +41,8 @@ def main():
         sys.exit(built.stderr)
     failed = False
     for name, expected in REPORTED.items():
+        if sys.argv[1:] and name not in sys.argv[1:]:
+            continue
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / name
             shutil.copytree(HERE / "fixtures" / name, root)
@@ -50,7 +52,7 @@ def main():
             if name in ("errors", "asked"):
                 anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
                 more = [["--extern", anyhow]] * 2
-            externs = {"hashes": ("bald-layout-script-types", "rustc_hash=", "hashbrown="), "wide": ("bald-pdb-type-facts", "twox_hash="), "processes": ("bald-file-ranges", "tempfile="), "units": ("bald-file-ranges", "tempfile=")}
+            externs = {"hashes": ("bald-layout-script-types", "rustc_hash=", "hashbrown="), "wide": ("bald-pdb-type-facts", "twox_hash="), "processes": ("bald-file-ranges", "tempfile="), "guards": ("bald-file-ranges", "tempfile="), "units": ("bald-file-ranges", "tempfile="), "times": ("bald-file-ranges", "tempfile=")}
             if name in externs:
                 crate, *names = externs[name]
                 wanted = [a for a in rust_binaries([crate])[1][crate] if a.startswith((*names, "dependency="))]

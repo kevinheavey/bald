@@ -7,14 +7,10 @@ use crate::exprs::{Cx, Var, braces};
 use crate::host::Dropped;
 use crate::tr::{R, Tr, no};
 use rustc_hir::HirId;
-use rustc_middle::thir::visit::{Visitor, walk_expr};
 use rustc_middle::thir::{self, ExprId, ExprKind, PatKind, StmtKind};
 use rustc_middle::ty::{self, GenericArgsRef, Ty};
 use rustc_span::Span;
 use rustc_span::def_id::DefId;
-
-/// What `host.rs` calls the end of a lock.
-pub const LOCK: &str = "Mutex";
 
 /// How the statement that ends a lock starts.
 pub const END: &str = "let _ = Mutex.into_inner(";
@@ -29,6 +25,31 @@ impl<'tcx> Tr<'tcx> {
     pub fn lock_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
         let ty::Adt(def, args) = t.kind() else { return None };
         (self.path(def.did()) == "std::sync::Mutex").then(|| args.type_at(0))
+    }
+
+    /// Whether there is a lock in a value itself, and not only behind a reference. Rust's own locks
+    /// need no drop on Linux.
+    pub fn owns_lock(&self, t: Ty<'tcx>, seen: &mut Vec<Ty<'tcx>>) -> bool {
+        if self.lock_of(t).is_some() {
+            return true;
+        }
+        match t.kind() {
+            ty::Tuple(ts) => ts.iter().any(|t| self.owns_lock(t, seen)),
+            ty::Array(t, _) | ty::Slice(t) => self.owns_lock(*t, seen),
+            ty::Closure(_, args) => args.as_closure().upvar_tys().iter().any(|t| self.owns_lock(t, seen)),
+            ty::Adt(def, args) if def.is_phantom_data() => self.owns_lock(args.type_at(0), seen),
+            ty::Adt(def, args) => {
+                if seen.contains(&t) {
+                    return false;
+                }
+                seen.push(t);
+                def.all_fields().any(|f| {
+                    let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                    self.owns_lock(of, seen)
+                })
+            }
+            _ => false,
+        }
     }
 
     /// Blood's type for a lock.
@@ -234,68 +255,5 @@ impl<'tcx> Cx<'_, 'tcx> {
         let shown = self.tr.ty(t, span)?;
         let result = self.temp("locked", &shown, &text);
         Ok(Some(Some(self.passed(&result, t))))
-    }
-
-    /// Note that the lock in this place moves. Blood asks that it moves on every path or on none,
-    /// so only a `return` may move it from inside an `if`, `match` or loop.
-    pub fn release(&mut self, place: &str, span: Span) -> R<()> {
-        let root = place.split('.').next().unwrap();
-        let Some(var) = self.vars.iter().find(|(_, v)| matches!(v, Var::Text(t) if t == root)).map(|(id, _)| *id)
-        else {
-            // Made for this one use.
-            self.released.push(end(place));
-            return Ok(());
-        };
-        let declared = self.tr.tcx.hir_span(var);
-        let thir = self.thir.clone();
-        let mut parts: Vec<ExprId> = Vec::new();
-        for expr in &thir.exprs {
-            match &expr.kind {
-                ExprKind::If { then, else_opt, .. } => {
-                    parts.push(*then);
-                    parts.extend(else_opt);
-                }
-                ExprKind::Match { arms, .. } if arms.len() > 1 => parts.extend(arms.iter().map(|a| thir[*a].body)),
-                ExprKind::Loop { body } => parts.push(*body),
-                ExprKind::LogicalOp { rhs, .. } => parts.push(*rhs),
-                _ => {}
-            }
-        }
-        let sometimes = parts.into_iter().any(|part| {
-            let mut found = Found { thir: &thir, span, returns: false, moved: false, returned: false };
-            found.visit_expr(&thir[part]);
-            found.moved && !found.returned && !thir[part].span.contains(declared)
-        });
-        if sometimes {
-            return no(span, "moving a lock on some paths only");
-        }
-        self.released.push(end(place));
-        Ok(())
-    }
-}
-
-/// Looks for the move of the place at `span`, and whether that is in a `return`.
-struct Found<'a, 'tcx> {
-    thir: &'a thir::Thir<'tcx>,
-    span: Span,
-    returns: bool,
-    moved: bool,
-    returned: bool,
-}
-
-impl<'a, 'tcx> Visitor<'a, 'tcx> for Found<'a, 'tcx> {
-    fn thir(&self) -> &'a thir::Thir<'tcx> {
-        self.thir
-    }
-
-    fn visit_expr(&mut self, e: &'a thir::Expr<'tcx>) {
-        if matches!(e.kind, ExprKind::VarRef { .. } | ExprKind::Field { .. }) && e.span.source_callsite() == self.span {
-            self.moved = true;
-            self.returned |= self.returns;
-        }
-        let before = self.returns;
-        self.returns |= matches!(e.kind, ExprKind::Return { .. });
-        walk_expr(self, e);
-        self.returns = before;
     }
 }

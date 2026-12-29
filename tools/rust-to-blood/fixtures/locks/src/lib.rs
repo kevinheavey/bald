@@ -1,4 +1,5 @@
 //! Locks whose value is lent to a closure, and what holds them.
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
@@ -275,7 +276,8 @@ pub fn counted(all: &[Counted]) -> u32 {
 #[test]
 fn shown() {
     let shown = Shown { names: Mutex::new(vec!["a".into()]), n: Mutex::default() };
-    let text = "Shown { names: Mutex { data: [\"a\"], poisoned: false, .. }, n: Mutex { data: None, poisoned: false, .. } }";
+    let text =
+        "Shown { names: Mutex { data: [\"a\"], poisoned: false, .. }, n: Mutex { data: None, poisoned: false, .. } }";
     assert_eq!(format!("{shown:?}"), text);
     let text = "Mutex {\n    data: [\n        \"a\",\n    ],\n    poisoned: false,\n    ..\n}";
     assert_eq!(format!("{:#?}", shown.names), text);
@@ -294,14 +296,120 @@ fn shown_from_inside() {
     assert_eq!(format!("{lock:?}"), "Mutex { data: 2, poisoned: false, .. }");
 }
 
+fn seen<T: Copy>(m: &Mutex<T>) -> T {
+    let g = m.lock().unwrap();
+    *g
+}
+
+fn raise(m: &Mutex<u32>, by: u32) {
+    let mut g = m.lock().unwrap();
+    *g += by;
+}
+
+fn length(m: &Mutex<Vec<u32>>) -> usize {
+    let g = m.lock().unwrap();
+    g.len()
+}
+
+struct Guarded<'a> {
+    log: &'a Cell<u32>,
+    n: Mutex<u32>,
+}
+
+impl Drop for Guarded<'_> {
+    fn drop(&mut self) {
+        let n = seen(&self.n);
+        self.log.set(self.log.get() * 10 + n);
+    }
+}
+
+fn guarded(log: &Cell<u32>, early: bool) -> u32 {
+    let a = Guarded { log, n: Mutex::new(1) };
+    let b = Guarded { log, n: Mutex::new(2) };
+    raise(&a.n, 3);
+    if early {
+        return 9;
+    }
+    drop(a);
+    let n = seen(&b.n);
+    n
+}
+
+#[test]
+fn with_a_drop() {
+    let log = Cell::new(0);
+    assert_eq!((guarded(&log, false), log.get()), (2, 42));
+    assert_eq!((guarded(&log, true), log.get()), (9, 4224));
+}
+
+struct Both {
+    a: Mutex<Vec<u32>>,
+    b: u32,
+}
+
+#[test]
+fn assigned() {
+    let mut p = Both { a: Mutex::new(vec![1]), b: 2 };
+    p.a = Mutex::new(vec![4, 5]);
+    p.b += length(&p.a) as u32;
+    p = Both { a: Mutex::new(vec![7]), b: p.b + 1 };
+    assert_eq!((p.b, p.a.into_inner().unwrap()), (5, vec![7]));
+}
+
+fn looped(n: u32) -> u32 {
+    let mut sum = 0;
+    for i in 0..n {
+        let m = Mutex::new(i);
+        if i == 1 {
+            continue;
+        }
+        raise(&m, 1);
+        if i == 4 {
+            sum += m.into_inner().unwrap();
+            break;
+        }
+        sum += seen(&m);
+    }
+    sum
+}
+
+#[test]
+fn in_a_loop() {
+    assert_eq!((looped(3), looped(9)), (4, 13));
+}
+
+#[test]
+fn tuples() {
+    let (m, k) = (Mutex::new(3u32), 4u32);
+    raise(&m, k);
+    let t = (Mutex::new(1u32), m);
+    assert_eq!(seen(&t.1), 7);
+    let (a, _) = t;
+    assert_eq!(a.into_inner().unwrap(), 1);
+}
+
+fn moved_at_the_end(n: u32) -> u32 {
+    let lock = Lock::new(n);
+    if n > 3 { lock.into_inner() } else { lock.with(|n| *n + 1) }
+}
+
+#[test]
+fn moved_last() {
+    assert_eq!((moved_at_the_end(4), moved_at_the_end(2)), (4, 3));
+}
+
 fn a_reference_in_it(text: &str) -> usize {
     let lock = Mutex::new(vec![text]);
     lock.into_inner().unwrap().len()
 }
 
 fn moved_sometimes(n: u32) -> u32 {
-    let lock = Lock::new(n);
-    if n > 3 { lock.into_inner() } else { lock.with(|n| *n + 1) }
+    let lock = Mutex::new(n);
+    let mut got = 0;
+    if n > 3 {
+        got = lock.into_inner().unwrap();
+    }
+    got + 1
 }
 
 fn a_guard_that_moves(lock: &Mutex<u32>) -> u32 {
@@ -336,7 +444,7 @@ fn refused_reference() {
 #[test]
 fn refused_others() {
     let lock = Mutex::new(1);
-    assert_eq!((moved_sometimes(4), moved_sometimes(2)), (4, 3));
+    assert_eq!((moved_sometimes(4), moved_sometimes(2)), (5, 1));
     assert_eq!((returns_under_it(&lock), a_guard_that_moves(&lock), returns_under_it(&lock)), (7, 2, 2));
     assert_eq!((a_list_of_locks(4), locks_on_the_way(&[1, 2, 3])), (6, 2));
 }
