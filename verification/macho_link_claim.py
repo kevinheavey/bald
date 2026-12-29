@@ -226,10 +226,13 @@ def damage(work):
     """Images that dyld accepts, but that are not what the command says."""
     (work / "main.c").write_text(SOURCE)
     (work / "other.c").write_text('int puts(const char *); int other(void) { return puts("other"); }')
+    (work / "early.c").write_text("""int puts(const char *); __attribute__((constructor, weak)) void early(void) { puts("early"); }
+__attribute__((constructor)) static void late(void) { puts("late"); } int main(void) { return 0; }""")
+    (work / "number.c").write_text(r'__asm__(".globl _number\n.weak_definition _number\n_number = 5"); int main(void) { return 0; }')
     for arch, minimum in (("arm64", "13.0"), ("x86_64", "13.0"), ("arm64", "11.0"), ("x86_64", "11.0")):
         where = work / f"{arch}-{minimum}"
         where.mkdir()
-        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", work / "main.c", work / "other.c", cwd=where)
+        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", *(work / f"{n}.c" for n in ("main", "other", "early", "number")), cwd=where)
         base = ["-arch", arch, "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK, "main.o", "-lSystem"]
         for name, linker in LINKERS.items():
             args = [*base, "-no_adhoc_codesign", "-o", name]
@@ -245,6 +248,13 @@ def damage(work):
             must(linker, *args, "other.o", cwd=where)
             if not re.search('"_puts" .* nothing uses it', found := verdict(name, args, where)):
                 ERRORS.append(f"{arch}, {name} with another object: {found}")
+            # LLD always runs its own weak constructor if __init_offsets lists it, and exports a number as if it were an address.
+            for source, lld in (("early", "right" if minimum == "11.0" else "initializers run in another way"),
+                                ("number", "symbol _number is not exported at 5")):
+                weak = [f"{source}.o" if a == "main.o" else a for a in args]
+                must(linker, *weak, cwd=where)
+                if (lld if name == "lld" else "right") not in (found := verdict(name, weak, where)):
+                    ERRORS.append(f"{arch} {minimum}, {name} with a weak {source}: {found}")
             must(linker, *args, cwd=where)
             *missed, last = must(REPLAY, 1200, name, *args, cwd=where).splitlines()
             if loud := [line for line in missed if not QUIET.match(line) and (name != "lld" or "__stub_helper" not in line)]:

@@ -531,7 +531,14 @@ structure Filled (x : Seen) (im : Image) (p : Piece) (a : Nat) (outs : List Relo
   pointers : ∀ y ∈ p.fixups.toList.zip outs, ∀ file ∈ p.file, ∀ ws ∈ l.wanted im x.view.base file y.2, x.words (a+y.1.offset) ∈ ws
   alone : ∀ q ∈ x.view.pointers.toList, a < q.address+8 → q.address < a+p.size → ∃ o ∈ filled outs, q.address = a+o
 
-/-- The names that kept pieces and the unwind records of functions refer to. -/
+/-- Functions that run at load, or for type 10 at exit, as the inputs order them. -/
+def runs (type : Nat) : List (Piece × Nat × Fixup) :=
+  l.pieces.all.toList.flatMap fun p => match p.file with
+    | some file => if p.flags%256 == type && !l.job.lost p then
+        (p.fixups.toList.mergeSort fun a b => a.offset ≤ b.offset).map (p,file,·) else []
+    | none => []
+
+/-- The names that kept pieces, initializers and the unwind records of functions refer to. -/
 def uses (im : Image) : List String :=
   let name (r : Referent) : Option String := match r with
     | .global name => some name
@@ -541,6 +548,9 @@ def uses (im : Image) : List String :=
     p.file.toList.flatMap fun file => p.fixups.toList.flatMap fun q => (q.target :: q.kind.minus.toList).filterMap fun
       | .symbol k => name (l.job.resolved.referent file k)
       | _ => none) ++
+  ((l.runs 9 ++ l.runs 0xa).filterMap fun f => match f.2.2.target with
+    | .symbol k => name (l.job.resolved.referent f.2.1 k)
+    | _ => none) ++
   l.pieces.functions.toList.filterMap fun f => f.personality.bind name
 
 /-- **Pointers.** dyld is asked for the addresses that the fields need. -/
@@ -656,13 +666,6 @@ structure Places (kept : Nat → Prop) (sections : List OutputSection) (im : Ima
 
 /-! ## Startup -/
 
-/-- Functions that run at load, or for type 10 at exit, as the inputs order them. -/
-def runs (type : Nat) : List (Piece × Nat × Fixup) :=
-  l.pieces.all.toList.flatMap fun p => match p.file with
-    | some file => if p.flags%256 == type && !l.job.lost p then
-        (p.fixups.toList.mergeSort fun a b => a.offset ≤ b.offset).map (p,file,·) else []
-    | none => []
-
 /-- What dyld calls at load, or for type 10 at exit, in order. -/
 def called (x : Seen) (type : Nat) : List Words :=
   (if type == 9 then x.view.initializers.toList.map fun a => [(0,Word.here a 0)] else []) ++
@@ -674,6 +677,15 @@ def starts (x : Seen) (im : Image) (f : Piece × Nat × Fixup) : List Words :=
   match l.field x im f.1 f.2.1 0 f.2.2 {} with
   | .ok out => (l.wanted im x.view.base f.2.1 out).getD []
   | .error _ => []
+
+/-- `__init_offsets` can't ask dyld for a name. If another image's definition may replace the function, its entry leads there like a call. -/
+def Through (x : Seen) (im : Image) (f : Piece × Nat × Fixup) : Words → Prop
+  | [(0,.here a 0)] => f.2.2.addend = 0 ∧ (CoreLink.field f.1.data f.2.2.offset 8).toOption = some 0 ∧
+      ∃ k ∈ symbolOf f.2.2, l.Leads x im (l.job.resolved.referent f.2.1 k) 3 a
+  | _ => False
+
+instance (x : Seen) (im : Image) (f : Piece × Nat × Fixup) (ws : Words) : Decidable (l.Through x im f ws) := by
+  unfold Through; split <;> infer_instance
 
 /-- Two lists agree member by member. -/
 def Along (r : α → β → Prop) : List α → List β → Prop
@@ -693,7 +705,7 @@ structure Starting (x : Seen) (im : Image) : Prop where
     | some (.main a stack) => l.job.options.kind = .program ∧ stack = l.job.options.stack ∧
       l.Leads x im (l.job.resolved.named l.job.options.entry) 3 a
     | some (.thread _) => False
-  begins : Along (fun f ws => ws ∈ l.starts x im f) (l.runs 9) (called x 9)
+  begins : Along (fun f ws => ws ∈ l.starts x im f ∨ l.Through x im f ws) (l.runs 9) (called x 9)
   ends : Along (fun f ws => ws ∈ l.starts x im f) (l.runs 0xa) (called x 0xa)
 
 /-! ## Names for other images -/
@@ -714,6 +726,11 @@ def offer (x : Seen) (im : Image) (g : Global Claim) : Option Export := do
       | some f => .resolver a.toNat f
       | none => if thread then .threadLocal a.toNat else .regular a.toNat,weak⟩
   | _ => let _ := c; none
+
+/-- Whether an export is the one offered. No image can replace a number, so that one needs no mark for a weak definition. -/
+def Same (o e : Export) : Prop := e = o ∨ (o.target matches .absolute _) = true ∧ e = { o with weak := false }
+
+instance (o e : Export) : Decidable (Same o e) := inferInstanceAs (Decidable (_ ∨ _))
 
 /-- The same for a name that this image passes on. -/
 def passes (x : Seen) (e : Export) : Prop :=
@@ -736,7 +753,7 @@ structure Exports (x : Seen) (im : Image) : Prop where
     (∃ f ∈ x.view.exports.toList, f.name = e.name) ∨ x.view.kind = 2 ∧ e.weak = false ∧ View.mangled e.name = true
   true_ : ∀ e ∈ x.view.exports.toList, l.passes x e ∨
     (e.name = headerName ∧ x.view.kind = 2 ∧ e.target = .regular x.view.base) ∨
-    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.visible g.name = true ∧ l.offer x im g = some e
+    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.visible g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e
   passed : ∀ r ∈ l.job.reexports, ∃ e ∈ x.view.exports.toList, e.name = r.1
   /-- dyld learns which definitions here replace a library's weak ones. -/
   replaces : ∀ e ∈ x.view.exports.toList, e.weak = false → isPassed e = false →

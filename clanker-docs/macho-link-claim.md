@@ -98,6 +98,8 @@ By the claim, some images of LLD 23 are wrong. `macho_link_claim.py` lists them 
 - Functions are aligned as far as their own offset, not their section, asks. A loop or table inside one can then lose its alignment.
 - Objective-C method lists become relative, and images with selector stubs have no `__objc_imageinfo`.
 - Tentative definitions are exported although the command hides them.
+- `__init_offsets` always names the image's own copy of a weak constructor, even if another image's definition replaces it.
+- An exported number has the image's address subtracted.
 
 ## Checking an image
 
