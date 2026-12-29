@@ -23,6 +23,7 @@ bald-driver-options-trie
 bald-dso-interface-record
 bald-dwarf-retire
 bald-eh-frame-collect
+bald-eh-frame-hdr
 bald-eh-frame-pc-begin
 bald-eh-frame-rewrite
 bald-eh-frame-runs
@@ -101,6 +102,7 @@ bald-output-rel-addends
 bald-output-section-bits
 bald-output-synthetic
 bald-pauth-relr
+bald-pdb-sections
 bald-pdb-symbols
 bald-pdb-type-facts
 bald-pe-arm64ec-names
@@ -119,6 +121,7 @@ bald-ragged-table
 bald-range-index
 bald-relink-cost
 bald-reloc-scan-ppc64-calls
+bald-repeats
 bald-resolve-lazy-providers
 bald-resolve-lazy-table
 bald-resolve-symver-order

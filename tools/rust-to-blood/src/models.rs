@@ -2416,6 +2416,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = self.span(e);
         let t = self.et(e);
         let name = self.std_name(def);
+        if let Some(text) = self.rayon_call(&name, def, args, t, span)? {
+            return Ok(text);
+        }
+        let name = crate::parallel::serial_name(&name);
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
         self.clones(def, generic, span)?;
