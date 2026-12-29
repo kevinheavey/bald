@@ -2393,7 +2393,7 @@ tracks coverage separately, including partial claims and open work.
 | 99 | **Finished.** [ELF and Mach-O option parsing](aeneas.md#small-crates-from-one-catalog) | `args` | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | Finished |
 | 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |
-| 102 | **Finished.** [Mach-O and WebAssembly](aeneas.md#small-crates-from-one-catalog) | `macho` or `wasm` | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` and others |
+| 102 | **Finished.** [Mach-O and WebAssembly](aeneas.md#small-crates-from-one-catalog) | `macho` or `wasm` | `macho-commands`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` and others |
 | 103 | ELF patches: relocations and unwind records | `relink` | Finished |
 | 104 | **Finished.** [ELF patches: symbols, imports and tables](aeneas.md#small-crates-from-one-catalog) | `relink` | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
 | 105 | **Finished.** [ELF layout, scripts and dynamic tables](aeneas.md#small-crates-from-one-catalog) | `elf` | `dynamic` (once `dso-gnu-hash`), `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `input-elf32`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |
@@ -3967,11 +3967,13 @@ Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table 
 
 Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-claim.md#stages). [The table of stream 141](#stream-141-the-claim-for-mach-o) says what is taken as given.
 
+**Proved about Bald's Rust:** [the header and all load commands](macho-link-claim.md#header-and-load-commands) are as `Asked` wants, given what the writer's input
+stands for (`header_asked`). The libraries in the file are those of Bald's list.
+
 **Next:**
 
 1. `strip`, `weaken_optional` and `plan` in `bald-macho-dylib-plan` give the list that `Libraries` asks for. `drops`, `keep` and `renumber` are proved. This gives `Assigned.library`.
-2. `write_dependencies` and `write_dynamic_executable_commands` in `bald-macho-commands` write that list, run paths and the entry point (`Asked`). Segment commands and run paths are proved.
-3. `Readable` last, since it is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
+2. `Readable` last, since it is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
 
 **Done when** the three stages and the libraries of `Assigned.Written` are proved about Bald, given what the table lists.
 

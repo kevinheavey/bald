@@ -1,5 +1,5 @@
 import MachoWriteAt
-import MachoCore
+import MachoCommands
 import MachoLinkWriteCommand
 
 /-! The load command of a run path. -/
@@ -7,6 +7,7 @@ open Aeneas Aeneas.Std Result
 open MachoLink.Tables (le)
 open MachoOctets (octets)
 open MachoWriteAt
+open bald_macho_commands
 open bald_macho_core
 namespace MachoRpath
 set_option linter.unusedSimpArgs false
@@ -85,56 +86,26 @@ theorem align_exact (n : Std.U32) (h : n.val + 8 < 2^32) : ∃ r, align_command_
   rw [b_,a_]
   omega
 
-theorem stop (lo hi : Std.Usize) (h : ¬ lo.val < hi.val) : core.iter.range.IteratorRange.next core.iter.range.StepUsize ⟨lo,hi⟩ = ok (none,⟨lo,hi⟩) := by
-  simp [core.iter.range.IteratorRange.next,core.iter.range.UScalarStep,core.cmp.impls.PartialOrdUsize.lt,h]
-
-theorem advance (lo hi : Std.Usize) (h : lo.val < hi.val) :
-    ∃ j : Std.Usize, j.val = lo.val + 1 ∧ core.iter.range.IteratorRange.next core.iter.range.StepUsize ⟨lo,hi⟩ = ok (some lo,⟨j,hi⟩) := by
-  have small : lo.val < UScalar.max .Usize := by
-    have := UScalar.hmax hi
-    rw [UScalar.max]; omega
-  let j := UScalar.ofNatCore (ty := .Usize) (lo.val + 1) (Nat.lt_of_le_of_lt h hi.bv.isLt)
-  have val : j.val = lo.val + 1 := rfl
-  refine ⟨j,val,?_⟩
-  simp [core.iter.range.IteratorRange.next,core.iter.range.UScalarStep,core.cmp.impls.PartialOrdUsize.lt,
-    core.iter.range.UScalarStep.forward_checked,h,small]
-  apply UScalar.eq_of_val_eq
-  simp [val]
-
-private theorem zeros_run (hi : Std.Usize) : ∀ (left : Nat) (lo off : Std.Usize) (out : Slice Std.U8) (pre rest : List UInt8), hi.val - lo.val = left →
-    left ≤ rest.length → At out off pre rest → ∃ out' off', put_rpath_loop ⟨lo,hi⟩ out off = ok (out',off') ∧
-      At out' off' (pre ++ List.replicate left 0) (rest.drop left) := by
-  intro left
-  induction left with
-  | zero =>
-    intro lo off out pre rest all _ at_
-    refine ⟨out,off,?_,by simpa using at_⟩
-    unfold put_rpath_loop
-    rw [loop.eq_def]
-    simp only [put_rpath_loop.body,stop lo hi (by omega),bind_ok,uncurry]
-  | succ left ih =>
-    intro lo off out pre rest all room at_
-    have less : lo.val < hi.val := by omega
-    obtain ⟨j,j_,next⟩ := advance lo hi less
-    have long : out.val.length = pre.length + rest.length := by simpa using congrArg List.length at_.1
-    have top : out.val.length ≤ Std.Usize.max := out.property
-    have off_ := at_.2
-    obtain ⟨o1,set_,o1_⟩ := Straight.result (Slice.update_spec out off 0#u8 (by change off.val < out.val.length; omega))
-    obtain ⟨e,add,wadd,e_⟩ := Straight.plusSize off 1#usize (by change _+1 ≤ _; omega)
-    have e_ : e.val = off.val+1 := e_
-    match rest, room with
-    | r :: rest, room =>
-      have at1 : At o1 e (pre ++ [0]) rest := by
-        refine ⟨?_,by simp; omega⟩
-        rw [o1_,Slice.set_val_eq,octets,List.map_set,show out.val.map MachoOctets.octet = _ from at_.1,off_,List.set_append_right _ _ (Nat.le_refl _),Nat.sub_self]
-        simp; rfl
-      obtain ⟨out',off',run,done_⟩ := ih j e o1 (pre ++ [0]) rest (by omega) (by simpa using room) at1
-      refine ⟨out',off',?_,by simpa [List.replicate_succ] using done_⟩
-      have body : put_rpath_loop.body ⟨lo,hi⟩ out off = ok (.cont (⟨j,hi⟩,o1,e)) := by
-        simp only [put_rpath_loop.body,next,bind_ok,uncurry,set_,add,wadd,lift]
-      unfold put_rpath_loop at run ⊢
-      rw [loop.eq_def]
-      exact (Straight.pass body _).trans run
+private theorem zeros_run {out : Slice Std.U8} {off n : Std.Usize} {pre rest : List UInt8} (at_ : At out off pre rest) (room : n.val ≤ rest.length) :
+    ∃ out' off', put_zeros out off n = ok (out',off') ∧ At out' off' (pre ++ List.replicate n.val 0) (rest.drop n.val) := by
+  have long : out.val.length = pre.length + rest.length := by simpa using congrArg List.length at_.1
+  have top : out.val.length ≤ Std.Usize.max := out.property
+  have off_ := at_.2
+  obtain ⟨e,add,wadd,e_⟩ := Straight.plusSize off n (by omega)
+  obtain ⟨⟨s,back⟩,cut,_,len,put⟩ := Straight.result
+    (core.slice.index.SliceIndexRangeUsizeSlice.index_mut.step_spec ⟨off,e⟩ out
+      (by change off.val ≤ e.val; omega) (by change e.val ≤ out.val.length; omega))
+  have len : s.val.length = e.val-off.val := len
+  obtain ⟨w,fill,_,w_⟩ := Straight.result (core.slice.Slice.fill.spec core.clone.CloneU8 s 0#u8 (by simp [core.clone.CloneU8]))
+  have w_ : w.val = List.replicate n.val 0#u8 := by rw [w_]; congr 1; change s.val.length = _; omega
+  have cut : core.slice.index.Slice.index_mut (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) out { start := off, «end» := e } = ok (s,back) := cut
+  refine ⟨back w,e,by simp only [put_zeros,add,wadd,lift,bind_ok,cut,uncurry,fill],?_,by simp; omega⟩
+  rw [put,Slice.setSlice!_val]
+  change octets (List.setSlice! out.val off.val w.val) = _
+  have fits : min w.val.length (out.val.length-off.val) = w.val.length := by rw [w_]; simp; omega
+  simp only [List.setSlice!,fits,List.take_length,octets,List.map_append,List.map_take,List.map_drop]
+  rw [show out.val.map MachoOctets.octet = pre ++ rest from at_.1,off_,List.take_left' rfl,List.drop_append,w_,List.map_replicate,show MachoOctets.octet 0#u8 = 0 from rfl]
+  simp
 
 /-- LC_RPATH for a path. -/
 def command (path : List UInt8) : List UInt8 :=
@@ -167,7 +138,7 @@ theorem rpath_exact {out n : Slice Std.U8} {off : Std.Usize} {pre rest : List UI
   rw [word32,size32,List.drop_drop] at at3
   obtain ⟨o4,f4,w4,at4⟩ := put_exact at3 n (by rw [List.length_drop]; omega)
   rw [List.drop_drop] at at4
-  obtain ⟨o5,f5,w5,at5⟩ := zeros_run e e.val 0#usize f4 o4 _ _ (by simp) (by rw [List.length_drop]; omega) at4
+  obtain ⟨o5,f5,w5,at5⟩ := zeros_run (n := e) at4 (by rw [List.length_drop]; omega)
   refine ⟨o5,f5,?_,?_⟩
   · simp only [put_rpath,lift,bind_ok,add1,wadd1,add2,wadd2,align,w1,w2,w3,w4,sub1,wsub1,sub2,wsub2,uncurry]
     exact w5
