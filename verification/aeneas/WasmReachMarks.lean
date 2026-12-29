@@ -152,7 +152,8 @@ theorem range_ok {α : Type} {v : alloc.vec.Vec α} {a b : Std.Usize} {s back}
 
 /-- What `mark` does to the entries. -/
 theorem table_mark {t t' : Table} {r c : Std.Usize} {b} (run : bald_ragged_table.RaggedTableBool.mark t r c = ok (b, t')) :
-    ∃ n, Table.at? t r.val c.val = some n ∧ n < t.entries.val.length ∧ t'.starts = t.starts ∧ t'.entries.val = t.entries.val.set n true := by
+    ∃ n, Table.at? t r.val c.val = some n ∧ n < t.entries.val.length ∧ t'.starts = t.starts ∧ t'.entries.val = t.entries.val.set n true ∧
+      (b = false → t.entries.val[n]? = some true) := by
   unfold bald_ragged_table.RaggedTableBool.mark at run
   obtain ⟨⟨s, back⟩, h1, run⟩ := bound run
   obtain ⟨⟨x, back1⟩, h2, run⟩ := bound run
@@ -186,7 +187,7 @@ theorem table_mark {t t' : Table} {r c : Std.Usize} {b} (run : bald_ragged_table
     rw [cut] at this
     simp only [List.slice, List.length_take, List.length_drop] at this
     omega
-  refine ⟨i.val+c.val, ?_, by omega, ?_, ?_⟩
+  refine ⟨i.val+c.val, ?_, by omega, ?_, ?_, ?_⟩
   · unfold Table.at?
     rw [hi, hj]
     exact ite_eq_left (by omega)
@@ -219,14 +220,22 @@ theorem table_mark {t t' : Table} {r c : Std.Usize} {b} (run : bald_ragged_table
       · rw [ite_eq_right same, ite_eq_right (by omega)]
     · rw [List.getElem?_append_right (by omega), size, List.getElem?_drop, List.getElem?_set, ite_eq_right (by omega)]
       congr 1; omega
+  · intro old
+    simp only [core.mem.replace] at run
+    cases ok_inj run
+    have : x = true := by simpa using old
+    rw [cut, this] at h3
+    simp only [List.slice, List.getElem?_take, List.getElem?_drop] at h3
+    rwa [ite_eq_left long] at h3
 
 /-- Marking in a table marks one position. -/
 theorem table_exact {t t' : Table} {p : Ref} {b} (good : t.Good) (run : bald_ragged_table.RaggedTableBool.mark t p.1 p.2 = ok (b, t')) :
-    t'.Good ∧ ∀ q : Ref, (∃ n, Table.at? t' q.1.val q.2.val = some n ∧ t'.entries.val[n]? = some true) ↔
-      q = p ∨ ∃ n, Table.at? t q.1.val q.2.val = some n ∧ t.entries.val[n]? = some true := by
-  obtain ⟨n, place, inside, starts, entries⟩ := table_mark run
+    t'.Good ∧ (∀ q : Ref, (∃ n, Table.at? t' q.1.val q.2.val = some n ∧ t'.entries.val[n]? = some true) ↔
+      (q = p ∨ ∃ n, Table.at? t q.1.val q.2.val = some n ∧ t.entries.val[n]? = some true)) ∧
+      (b = false → ∃ n, Table.at? t p.1.val p.2.val = some n ∧ t.entries.val[n]? = some true) := by
+  obtain ⟨n, place, inside, starts, entries, old⟩ := table_mark run
   have same : ∀ r c, Table.at? t' r c = Table.at? t r c := fun r c => by unfold Table.at?; rw [starts]
-  refine ⟨by unfold Table.Good; rw [starts]; exact good, fun q => ?_⟩
+  refine ⟨by unfold Table.Good; rw [starts]; exact good, fun q => ?_, fun e => ⟨n, place, old e⟩⟩
   rw [entries]
   constructor
   · rintro ⟨m, hm, set⟩
@@ -273,7 +282,7 @@ theorem word_mark {rows : alloc.vec.Vec Ref} {words : alloc.vec.Vec Std.U64} {co
     (fits : Rows.Fits rows.val words.val.length)
     (run : bald_wasm_values.reachable.Reachable.insert (.Bits rows words count) p = ok (b, s')) :
     ∃ n w words' count', bit? rows.val p.1.val p.2.val = some n ∧ words.val[n/64]? = some w ∧ s' = .Bits rows words' count' ∧
-      words'.val = words.val.set (n/64) ⟨w.bv ||| 1#64 <<< (n%64)⟩ := by
+      words'.val = words.val.set (n/64) ⟨w.bv ||| 1#64 <<< (n%64)⟩ ∧ (b = false → w.bv.getLsbD (n%64) = true) := by
   obtain ⟨r, c⟩ := p
   unfold bald_wasm_values.reachable.Reachable.insert at run
   simp only [uncurry] at run
@@ -330,27 +339,29 @@ theorem word_mark {rows : alloc.vec.Vec Ref} {words : alloc.vec.Vec Std.U64} {co
   split at run
   next on =>
     cases ok_inj run
-    refine ⟨_, _, rfl, hw, rfl, ?_⟩
-    rw [put]
-    congr 1
-    refine (UScalar.eq_equiv_bv_eq _ _).mpr ?_
-    refine (already ?_).symm
-    intro none
-    have : i5 = 0#u64 := (UScalar.eq_equiv_bv_eq _ _).mpr (by rw [h7]; exact none)
-    simp [this] at on
+    have set : w.bv &&& (1#64 <<< (c.val%64)) ≠ (0#64 : BitVec 64) := by
+      intro none
+      have : i5 = 0#u64 := (UScalar.eq_equiv_bv_eq _ _).mpr (by rw [h7]; exact none)
+      simp [this] at on
+    refine ⟨_, _, rfl, hw, rfl, ?_, fun _ => ?_⟩
+    · rw [put]
+      congr 1
+      exact (UScalar.eq_equiv_bv_eq _ _).mpr (already set).symm
+    · rw [← already set]
+      exact (marked_bit small).mpr (.inr rfl)
   next =>
     obtain ⟨w1, h8, run⟩ := bound run
     obtain ⟨count', _, run⟩ := bound run
     cases ok_inj run
-    refine ⟨_, _, rfl, hw, rfl, ?_⟩
+    refine ⟨_, _, rfl, hw, rfl, ?_, nofun⟩
     rw [put]
     congr 1
     refine (UScalar.eq_equiv_bv_eq _ _).mpr ?_
     rw [← ok_inj h8, ← bit_]; rfl
 
-/-- **`insert` marks the position it is given and no other.** -/
+/-- **`insert` marks the position it is given and no other,** and says whether that is new. -/
 theorem insert_exact {s s' : Reachable} {p : Ref} {b} (good : Good s)
-    (run : bald_wasm_values.reachable.Reachable.insert s p = ok (b, s')) : Good s' ∧ ∀ q, held s' q ↔ q = p ∨ held s q := by
+    (run : bald_wasm_values.reachable.Reachable.insert s p = ok (b, s')) : Good s' ∧ (∀ q, held s' q ↔ q = p ∨ held s q) ∧ (b = false → held s p) := by
   cases s with
   | Ordered set =>
     unfold bald_wasm_values.reachable.Reachable.insert at run
@@ -362,8 +373,8 @@ theorem insert_exact {s s' : Reachable} {p : Ref} {b} (good : Good s)
     simp only [uncurry] at h1
     split at h1
     · obtain ⟨v, _, h1⟩ := bound h1
-      cases ok_inj h1; exact this
-    · cases ok_inj h1; exact this
+      cases ok_inj h1; exact ⟨this.1, this.2.1, fun e => by cases e⟩
+    next old => cases ok_inj h1; exact ⟨this.1, this.2.1, fun _ => this.2.2 (by simpa using old)⟩
   | Dense t n =>
     unfold bald_wasm_values.reachable.Reachable.insert at run
     obtain ⟨⟨b2, t'⟩, h2, run⟩ := bound run
@@ -371,11 +382,11 @@ theorem insert_exact {s s' : Reachable} {p : Ref} {b} (good : Good s)
     simp only [uncurry] at run
     split at run
     · obtain ⟨v, _, run⟩ := bound run
-      cases ok_inj run; exact this
-    · cases ok_inj run; exact this
+      cases ok_inj run; exact ⟨this.1, this.2.1, fun e => by cases e⟩
+    next old => cases ok_inj run; exact ⟨this.1, this.2.1, fun _ => this.2.2 (by simpa using old)⟩
   | Bits rows words count =>
-    obtain ⟨n, w, words', count', place, hw, rfl, new⟩ := word_mark good.2 run
-    refine ⟨⟨good.1, by rw [new, List.length_set]; exact good.2⟩, fun q => ?_⟩
+    obtain ⟨n, w, words', count', place, hw, rfl, new, old⟩ := word_mark good.2 run
+    refine ⟨⟨good.1, by rw [new, List.length_set]; exact good.2⟩, fun q => ?_, fun e => ⟨n, w, place, hw, old e⟩⟩
     have inside := (List.getElem?_eq_some_iff.mp hw).1
     unfold held
     dsimp only
@@ -406,5 +417,85 @@ theorem insert_exact {s s' : Reachable} {p : Ref} {b} (good : Good s)
           exact .inl on
         · exact ⟨m, w', hm, by rw [List.getElem?_set, ite_eq_right e]; exact hw', on⟩
 
+abbrev Marked := alloc.collections.btree.set.BTreeSet Ref alloc.alloc.Global
+
+/-- What a set of positions holds. -/
+def Marked.has (s : Marked) (q : Ref) : Prop := ∃ e ∈ s.entries, e.1 = q
+
+abbrev order : core.cmp.Ord Ref := Pair.Insts.CoreCmpOrd core.cmp.OrdUsize core.cmp.OrdUsize
+
+theorem order_eq {a b : Ref} (h : order.cmp a b = ok .eq) : a = b := by
+  obtain ⟨a1, a2⟩ := a
+  obtain ⟨b1, b2⟩ := b
+  change core.tuple.OrdPair.cmp core.cmp.OrdUsize core.cmp.OrdUsize (a1, a2) (b1, b2) = _ at h
+  unfold core.tuple.OrdPair.cmp at h
+  have same : ∀ {x y : Std.Usize}, core.cmp.OrdUsize.cmp x y = ok .eq → x = y := by
+    intro x y e
+    simp [core.cmp.OrdUsize] at e
+    exact UScalar.eq_of_val_eq (by simpa using e)
+  obtain ⟨o, h1, h⟩ := bound h
+  cases o with
+  | eq => exact Prod.ext (same h1) (same h)
+  | lt | gt => cases ok_inj h
+
+theorem split_parts {q : Ref} : ∀ {xs l r : List (Ref × Unit)} {h},
+    alloc.collections.btree.map.split (core.borrow.Borrow.Blanket Ref) order q xs = ok (l, h, r) →
+      xs = l ++ h.toList ++ r ∧ ∀ e ∈ h, e.1 = q
+  | [], l, r, h, run => by
+    cases ok_inj run; simp
+  | e::xs, l, r, h, run => by
+    unfold alloc.collections.btree.map.split at run
+    obtain ⟨k, hk, run⟩ := bound run
+    cases ok_inj hk
+    obtain ⟨o, ho, run⟩ := bound run
+    cases o with
+    | lt =>
+      obtain ⟨⟨l', h', r'⟩, rest, run⟩ := bound run
+      cases ok_inj run
+      obtain ⟨one, two⟩ := split_parts rest
+      exact ⟨by rw [one]; simp, two⟩
+    | eq =>
+      cases ok_inj run
+      exact ⟨by simp, by simpa using order_eq ho⟩
+    | gt => cases ok_inj run; simp
+
+/-- The same for the sets of globals and tags. -/
+theorem set_exact {s s' : Marked} {p : Ref} {b}
+    (run : alloc.collections.btree.set.BTreeSet.insert core.alloc.AllocatorCloneGlobal order s p = ok (b, s')) :
+    ∀ q, s'.has q ↔ q = p ∨ s.has q := by
+  unfold alloc.collections.btree.set.BTreeSet.insert at run
+  obtain ⟨⟨old, m⟩, h1, run⟩ := bound run
+  cases ok_inj run
+  unfold alloc.collections.btree.map.BTreeMap.insert at h1
+  obtain ⟨⟨l, h, r⟩, h2, h1⟩ := bound h1
+  obtain ⟨join, equal⟩ := split_parts h2
+  simp only [uncurry] at h1
+  split at h1
+  swap
+  · simp at h1
+  cases ok_inj h1
+  have stored : (h.map Prod.fst).getD p = p := by
+    cases h with
+    | none => rfl
+    | some e => exact equal e rfl
+  intro q
+  unfold Marked.has
+  rw [join, stored]
+  constructor
+  · rintro ⟨e, mem, rfl⟩
+    simp only [List.mem_append, List.mem_cons] at mem
+    rcases mem with mem | rfl | mem
+    · exact .inr ⟨e, by simp [mem], rfl⟩
+    · exact .inl rfl
+    · exact .inr ⟨e, by simp [mem], rfl⟩
+  · rintro (rfl | ⟨e, mem, rfl⟩)
+    · exact ⟨(_, ()), by simp, rfl⟩
+    · simp only [List.mem_append, Option.mem_toList] at mem
+      rcases mem with (mem | mem) | mem
+      · exact ⟨e, by simp [mem], rfl⟩
+      · exact ⟨(p, ()), by simp, (equal e mem).symm⟩
+      · exact ⟨e, by simp [mem], rfl⟩
+
 #print axioms insert_exact
+#print axioms set_exact
 end WasmReach
