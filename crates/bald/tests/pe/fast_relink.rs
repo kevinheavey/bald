@@ -1857,9 +1857,10 @@ fn re_placed_functions_keep_their_old_address_through_a_jump() {
 }
 
 /// A patch raised the alignment in `_tls_used` only to that of the changed
-/// objects' `.tls` sections, though others needed more: under GNU ld's rules,
-/// whose links leave the field alone, and when the patch itself brought the
-/// directory. The loader then misaligns each thread's copy.
+/// objects' `.tls` sections, though others needed more, when the patch itself
+/// brought the directory. The loader then misaligns each thread's copy. GNU
+/// ld leaves the field at zero, with the same effect, and Bald did too under
+/// that name until 2026-12.
 #[test]
 fn patches_keep_the_tls_alignment_of_a_full_link() {
     let Some(t) = P::with_tools() else { return };
@@ -1915,7 +1916,7 @@ fn patches_keep_the_tls_alignment_of_a_full_link() {
                 "GNU: {gnu}, had a directory: {first}\n{}",
                 stderr(&out)
             );
-            assert_eq!(flags("app.exe").contains("ALIGN_64BYTES"), !gnu);
+            assert!(flags("app.exe").contains("ALIGN_64BYTES"), "GNU: {gnu}");
         }
     }
 }

@@ -1710,10 +1710,12 @@ fn ld_lld_auto_export_skips_the_load_configuration() {
     }
 }
 
-/// GNU ld merges resource names that differ only in case, as it orders
-/// them: one name directory holds both languages.
+/// Windows raises the name that a program asks for to upper case and looks
+/// for exactly that. GNU ld joins `a_` and `A_` under the first spelling,
+/// which can hide a resource (seen with `Beta` and `BETA` under Wine), so the
+/// two have an entry each, as with lld. Bald joined them until 2026-12.
 #[test]
-fn gnu_resource_merge_folds_names_differing_in_case() {
+fn gnu_resource_merge_keeps_names_differing_in_case() {
     let Some(t) = P::with_tools() else { return };
     let res = |name: &str, language: u16, data: &[u8]| {
         let mut out = vec![0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0];
@@ -1744,7 +1746,7 @@ fn gnu_resource_merge_folds_names_differing_in_case() {
     let word = |at: usize| u32::from_le_bytes(rsrc[at..at + 4].try_into().unwrap()) as usize;
     let half = |at: usize| u16::from_le_bytes(rsrc[at..at + 2].try_into().unwrap());
     let names = word(16 + 4) & 0x7fff_ffff;
-    assert_eq!((half(names + 12), half(names + 14)), (1, 0), "one name entry");
-    let languages = word(names + 16 + 4) & 0x7fff_ffff;
-    assert_eq!(half(languages + 14), 2, "with both languages");
+    assert_eq!((half(names + 12), half(names + 14)), (2, 0), "an entry for each spelling");
+    let spellings = [0, 1].map(|entry| half((word(names + 16 + entry * 8) & 0x7fff_ffff) + 2));
+    assert_eq!(spellings, [u16::from(b'A'), u16::from(b'a')], "in the order of a binary search");
 }
