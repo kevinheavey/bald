@@ -4,6 +4,26 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Count repeated archives without repeating the search (2026-12-29)
+
+Some compiler commands repeat the same libraries many times. The
+estimate for populating output pages used to search the same fixed
+directories for each occurrence. Remember the archive size, including
+zero, for each spelling and static mode during that estimate. Still
+count each occurrence. Build each candidate filename once and skip
+exact names without an archive suffix. The linker resolves inputs
+separately, in their original order.
+
+On Linux x86-64 at `86a22e2ffc`, FFmpeg and ffprobe each needed 417
+fewer `statx` calls in both modes. The LLD driver took 3.2% and 3.7%
+less time respectively. The GNU driver took 1.5% less on each.
+Each of those comparisons used 240 balanced pairs across 12 copies
+of each executable. Across 28 other comparisons the geometric mean
+fell by 0.65%. These local timings include the compiler driver on CPUs
+0–5 of a busy host with a fresh output and empty cache per link.
+Both release builds omitted debug info. The outputs matched across
+all 4,224 timing pairs.
+
 ## Map references directly when large libraries supply export names
 
 When a link uses a large library with contiguous definition keys,
