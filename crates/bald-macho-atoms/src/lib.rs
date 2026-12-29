@@ -1,11 +1,8 @@
-use bald_macho_atom_pieces::{find_piece, find_piece_near};
-use bald_macho_ids::InputSectionId;
+use bald_macho_atom_cut::{holds_numbers, number_size};
 use bald_macho_input::{MachoObject, MachoSection};
-use bald_macho_read::pairs::paired_relocations;
 use bald_macho_types::{
-    CPU_TYPE_X86_64, FieldWidth, MH_SUBSECTIONS_VIA_SYMBOLS, N_ALT_ENTRY, N_WEAK_REF, RelocationInfo, S_4BYTE_LITERALS,
-    S_8BYTE_LITERALS, S_16BYTE_LITERALS, S_ATTR_PURE_INSTRUCTIONS, S_LITERAL_POINTERS, X86_64_RELOC_BRANCH,
-    X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_SUBTRACTOR,
+    MH_SUBSECTIONS_VIA_SYMBOLS, N_ALT_ENTRY, N_WEAK_REF, S_4BYTE_LITERALS, S_8BYTE_LITERALS, S_16BYTE_LITERALS,
+    S_ATTR_PURE_INSTRUCTIONS, S_LITERAL_POINTERS,
 };
 use rayon::prelude::*;
 
@@ -63,97 +60,6 @@ fn can_split(sec: &MachoSection) -> bool {
         return false;
     }
     true
-}
-
-/// `*_RELOC_UNSIGNED` — 0 on both arm64 and x86-64. With length 3 this is a
-/// plain 8-byte absolute whose field holds the target's in-object address,
-/// which is what makes such a relocation re-targetable at an atom.
-const UNSIGNED_RELOC: u8 = 0;
-
-/// A section-based x86 displacement stores its target in the input object's
-/// address space. The field stays unchanged when we give that target an atom.
-fn x86_pcrel_target(cputype: i32, data: &[u8], source: &MachoSection, relocation: RelocationInfo) -> Option<u64> {
-    if cputype != CPU_TYPE_X86_64 || !relocation.pcrel() || relocation.length() != 2 {
-        return None;
-    }
-    let extra = match relocation.r_type() {
-        X86_64_RELOC_SIGNED | X86_64_RELOC_BRANCH => 0,
-        X86_64_RELOC_SIGNED_1 => 1,
-        X86_64_RELOC_SIGNED_2 => 2,
-        X86_64_RELOC_SIGNED_4 => 4,
-        _ => return None,
-    };
-    let at = usize::try_from(relocation.r_address).ok()?;
-    if at.checked_add(4)? > usize::try_from(source.size).ok()? {
-        return None;
-    }
-    let addend = bald_binary_read::read_i32_le(data, source.offset as usize + at)?;
-    u64::try_from(i128::from(source.addr) + at as i128 + 4 + extra + i128::from(addend)).ok()
-}
-
-/// A relocation run carries either no side data or one value per entry.
-struct RelocationRun<'a> {
-    entries: &'a [RelocationInfo],
-    values: Option<&'a [i32]>,
-}
-
-impl<'a> RelocationRun<'a> {
-    fn new(source: &'a MachoSection) -> Self {
-        let entries = source.relocs.as_slice();
-        let values = source.reloc_values();
-        let values = (!values.is_empty()).then_some(values);
-        assert!(values.is_none_or(|v| v.len() == entries.len()));
-        Self { entries, values }
-    }
-
-    fn take_prefix(&mut self, count: usize) -> Self {
-        let (entries, rest) = self.entries.split_at(count);
-        self.entries = rest;
-        let values = self.values.as_mut().map(|values| {
-            let (prefix, rest) = values.split_at(count);
-            *values = rest;
-            prefix
-        });
-        Self { entries, values }
-    }
-}
-
-/// Populate newly created atoms, retaining relocation order and paired entries.
-fn distribute_relocations(source: &MachoSection, pieces: &[(u64, u64, usize)], sections: &mut [MachoSection]) {
-    let mut run = RelocationRun::new(source);
-    let relocs = run.entries;
-    // With few relocations, searching just their targets is cheaper than
-    // walking every atom. Otherwise exploit the usual descending order.
-    if relocs.len() >= pieces.len() && relocs.is_sorted_by(|a, b| a.r_address as u64 >= b.r_address as u64) {
-        for &(start, end, index) in pieces.iter().rev() {
-            let outside = run.entries.iter().take_while(|r| r.r_address as u64 >= end).count();
-            run.take_prefix(outside);
-            let count = run.entries.iter().take_while(|r| r.r_address as u64 >= start).count();
-            let piece = run.take_prefix(count);
-            sections[index].relocs = piece
-                .entries
-                .iter()
-                .map(|&r| {
-                    let mut r = r;
-                    r.r_address -= start as i32;
-                    r
-                })
-                .collect();
-            if let Some(values) = piece.values.filter(|v| !v.is_empty()) {
-                sections[index].extras_mut().reloc_values = values.to_vec();
-            }
-        }
-    } else {
-        for (index, mut reloc) in relocs.iter().copied().enumerate() {
-            if let Some(&(start, _, index_)) = find_piece(pieces, reloc.r_address as u64) {
-                reloc.r_address -= start as i32;
-                sections[index_].relocs.push(reloc);
-                if let Some(values) = run.values {
-                    sections[index_].extras_mut().reloc_values.push(values[index]);
-                }
-            }
-        }
-    }
 }
 
 /// Cut every code section into one section per symbol-delimited atom.
@@ -279,21 +185,6 @@ fn runs_of_literals(section: &MachoSection) -> bool {
     section.size != 0 && (section.sect_type() == 0x2 && section.align_pow2 == 0 || holds_numbers(section))
 }
 
-/// The size of each literal of a section of numbers.
-pub fn number_size(sect_type: u32) -> Option<u64> {
-    match sect_type {
-        S_4BYTE_LITERALS => Some(4),
-        S_8BYTE_LITERALS => Some(8),
-        S_16BYTE_LITERALS => Some(16),
-        _ => None,
-    }
-}
-
-/// Whether `section` holds whole numbers and nothing else.
-fn holds_numbers(section: &MachoSection) -> bool {
-    number_size(section.sect_type()).is_some_and(|size| section.size.is_multiple_of(size)) && section.relocs.is_empty()
-}
-
 /// Each literal's range in a section of `sect_type`.
 fn literal_ranges(sect_type: u32, bytes: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
     let size = number_size(sect_type).unwrap_or(1) as usize;
@@ -417,7 +308,7 @@ fn split_object<const KEEP_LSDA: bool>(obj: &mut MachoObject, narrow: Option<Nar
 fn split_prepared_sections(
     obj: &mut MachoObject,
     narrow: Option<Narrow<'_>>,
-    mut old: Vec<MachoSection>,
+    old: Vec<MachoSection>,
     keep_whole: Vec<bool>,
     large_bss: bool,
 ) {
@@ -495,230 +386,7 @@ fn split_prepared_sections(
         }
         cuts[si].push(sym.n_value - sec.addr);
     }
-    // With no cuts, every section and symbol keeps its original index.
-    if cuts.iter().all(Vec::is_empty) {
-        obj.sections = old;
-        return;
-    }
-    // Only proposed cuts need a proof that local relocations can be retargeted.
-    // ADDEND entries carry a value, not a section index.
-    let arm64 = obj.cputype != CPU_TYPE_X86_64;
-    let subtractor = if arm64 { bald_macho_types::ARM64_RELOC_SUBTRACTOR } else { X86_64_RELOC_SUBTRACTOR };
-    // The sections with a relocation that names a section: splitting changes
-    // nothing in the others, which hold most code.
-    let mut names_section = vec![false; old.len()];
-    for (section, names_section) in old.iter().zip(&mut names_section) {
-        for (index, &relocation) in section.relocs.iter().enumerate() {
-            if relocation.is_extern() || arm64 && relocation.r_type() == bald_macho_types::ARM64_RELOC_ADDEND {
-                continue;
-            }
-            *names_section = true;
-            // A minuend's field holds its target's address only when the
-            // subtrahend is a symbol; after a section-relative one it holds
-            // the difference, which locates no piece.
-            let minuend_of_section = index.checked_sub(1).and_then(|at| section.relocs.get(at)).is_some_and(|prev| {
-                prev.r_type() == subtractor && !prev.is_extern() && obj.cputype != bald_macho_types::CPU_TYPE_ARM
-            });
-            let Some(index) = InputSectionId::from_macho_ordinal(relocation.symbolnum()) else { continue };
-            // An address held in data may be the end of one number, not the
-            // start of the next, which could move apart.
-            let end_of_number = old.get(index.index()).is_some_and(holds_numbers);
-            if let Some(cuts) = cuts.get_mut(index.index())
-                && !cuts.is_empty()
-                && (end_of_number
-                    || minuend_of_section
-                    || !(relocation.r_type() == UNSIGNED_RELOC && relocation.length() == 3))
-                && x86_pcrel_target(obj.cputype, obj.data, section, relocation).is_none()
-            {
-                cuts.clear();
-            }
-        }
-    }
-    if cuts.iter().all(Vec::is_empty) {
-        obj.sections = old;
-        return;
-    }
-    for c in cuts.iter_mut() {
-        if c.is_sorted_by(|a, b| a < b) && c.first() != Some(&0) {
-            c.insert(0, 0);
-            continue;
-        }
-        c.push(0);
-        c.sort_unstable();
-        c.dedup();
-    }
-
-    // Where each old section's pieces will land, computed before anything
-    // moves so the relocations can be remapped while their addresses are
-    // still the ones they were written against.
-    // per old section: (start, end, new index)
-    let mut pieces: Vec<Vec<(u64, u64, usize)>> = vec![Vec::new(); old.len()];
-    let mut next = 0usize;
-    for (si, sec) in old.iter().enumerate() {
-        if keep_whole[si] || cuts[si].len() <= 1 {
-            pieces[si].push((0, sec.size, next));
-            next += 1;
-            continue;
-        }
-        for (k, &start) in cuts[si].iter().enumerate() {
-            let end = cuts[si].get(k + 1).copied().unwrap_or(sec.size);
-            if end >= start {
-                pieces[si].push((start, end, next));
-                next += 1;
-            }
-        }
-    }
-
-    // Per old section, the piece that the last search found.
-    let mut near = vec![0; old.len()];
-    // Repoint section-based relocations at the piece they actually mean.
-    for si in (0..old.len()).filter(|&si| names_section[si]) {
-        // The field is in the section HOLDING the relocation, `si`, read
-        // from the object's mapping: `section_bytes` would borrow the
-        // section, which is mutated below, and nothing has rewritten a
-        // section this early.
-        let data = obj.data;
-        let holder = {
-            let sec = &old[si];
-            if sec.is_zerofill() || sec.size == 0 {
-                &[]
-            } else {
-                &data[sec.offset as usize..sec.offset as usize + sec.size as usize]
-            }
-        };
-        let field_at = |at: usize, w: FieldWidth| -> Option<u64> {
-            match w.bytes() {
-                8 => bald_binary_read::read_u64_le(holder, at),
-                4 => bald_binary_read::read_u32_le(holder, at).map(u64::from),
-                _ => None,
-            }
-        };
-        let mut fixed = std::mem::take(&mut old[si].relocs);
-        // ARM64_RELOC_ADDEND is not a relocation in its own right: it
-        // carries the addend for the NEXT entry, and keeps it in
-        // `r_symbolnum` — the same field a section-based relocation uses
-        // for its section index. Rewriting it as if it were an index
-        // corrupts the addend, so it is tracked and skipped here.
-        let mut edits = Vec::new();
-        for paired in paired_relocations(&fixed, obj.cputype) {
-            let (i, r, addend) = (paired.index, paired.reloc, paired.explicit_addend);
-            if obj.cputype == bald_macho_types::CPU_TYPE_ARM && r.r_type() == bald_macho_types::ARM_RELOC_PAIR {
-                continue;
-            }
-            if r.is_extern() {
-                continue; // a symbol index, which splitting does not move
-            }
-            let Some(target_section) = InputSectionId::from_macho_ordinal(r.symbolnum()) else {
-                continue;
-            };
-            let ts = target_section.index();
-            if ts >= old.len() || pieces[ts].is_empty() {
-                continue;
-            }
-            if pieces[ts].len() == 1 {
-                let idx = pieces[ts][0].2;
-                edits.push((i, idx as u32 + 1));
-                continue;
-            }
-            // Where in the target section this points. Two different
-            // places keep it. An absolute stores the target ADDRESS in
-            // the field. An `adrp`/`add` pair stores neither — the field
-            // is instruction encoding, and the offset came in the ADDEND
-            // above; reading the field for one of those interprets
-            // instruction bits as an address.
-            // (clang names the target of such a pair with an EXTERN
-            // relocation in every case observed, so this arm is defensive.)
-            let target = if let Some(target) = x86_pcrel_target(obj.cputype, data, &old[si], r) {
-                target.saturating_sub(old[ts].addr)
-            } else {
-                match addend {
-                    // A negative addend points before the section: its first piece.
-                    Some(addend) => u64::try_from(addend.value).unwrap_or(0),
-                    None => {
-                        field_at(r.r_address as usize, r.width()).unwrap_or(old[ts].addr).saturating_sub(old[ts].addr)
-                    }
-                }
-            };
-            let &(start, _, idx) = find_piece_near(&pieces[ts], target, &mut near[ts])
-                .or_else(|| pieces[ts].last())
-                .unwrap_or(&pieces[ts][0]);
-            edits.push((i, idx as u32 + 1));
-            // The addend was measured from the whole section's base; the
-            // relocation now names a piece that starts later.
-            if let Some(addend) = addend {
-                // Stored back as the signed 24-bit field it came from.
-                let rebased = (addend.value - start as i64) as u32 & 0x00ff_ffff;
-                edits.push((addend.index, rebased));
-            }
-        }
-        for (i, symbolnum) in edits {
-            fixed[i].r_info = with_symbolnum(fixed[i].r_info, symbolnum);
-        }
-        old[si].relocs = fixed;
-    }
-
-    let mut new_secs: Vec<MachoSection> = Vec::with_capacity(next);
-    for (si, sec) in old.into_iter().enumerate() {
-        if pieces[si].len() == 1 {
-            new_secs.push(sec);
-            continue;
-        }
-        for &(start, end, _) in &pieces[si] {
-            // Atoms preserve their section's alignment and address modulus,
-            // as ld64's alignmentForAddress: code may keep aligned data at
-            // an offset from its start. Strings infer their own alignment.
-            let addr = sec.addr + start;
-            let align = if addr == 0 || sec.sect_type() != 0x2 {
-                sec.align_pow2
-            } else {
-                sec.align_pow2.min(addr.trailing_zeros())
-            };
-            new_secs.push(MachoSection {
-                extras: None,
-                segname: sec.segname,
-                sectname: sec.sectname,
-                addr,
-                size: end - start,
-                offset: if sec.is_zerofill() { 0 } else { sec.offset + start as u32 },
-                align_pow2: align,
-                flags: sec.flags,
-                alignment_offset: sec.alignment_offset + start,
-                input_section: sec.input_section,
-                relocs: Vec::new(),
-            });
-        }
-        // Route each relocation once, preserving its original order
-        // within the destination atom. Paired ADDEND/SUBTRACTOR entries
-        // share an address, so they stay together in the same order.
-        distribute_relocations(&sec, &pieces[si], &mut new_secs);
-    }
-
-    // Repoint every symbol at the atom that now contains it. This
-    // updates `sym_sect`, NOT the on-disk n_sect byte, which cannot count
-    // past 255 and would wrap on any object with that many atoms.
-    for syi in 0..obj.symbols.len() {
-        let sym = &obj.symbols[syi];
-        if sym.is_stab() || !sym.is_defined_sect() {
-            continue;
-        }
-        let si = obj.sym_sect[syi].index();
-        let Some(ps) = pieces.get(si) else { continue };
-        if ps.is_empty() {
-            continue;
-        }
-        // The offset is relative to the OLD section, whose base address
-        // the first piece still carries.
-        let base = new_secs[ps[0].2].addr - ps[0].0;
-        let off = sym.n_value.saturating_sub(base);
-        let idx = find_piece_near(ps, off, &mut near[si]).or_else(|| ps.last()).map(|&(_, _, i)| i).unwrap_or(0);
-        obj.sym_sect[syi] = InputSectionId::from_usize_unchecked(idx);
-    }
-    obj.sections = new_secs;
-}
-
-/// `r_info` with its 24-bit `r_symbolnum` field replaced by `value`.
-fn with_symbolnum(r_info: u32, value: u32) -> u32 {
-    (r_info & !0x00ff_ffff) | (value & 0x00ff_ffff)
+    bald_macho_atom_cut::cut(obj, old, &keep_whole, cuts);
 }
 
 /// Cuts around weak definitions: at their start and at the next atom.
@@ -779,70 +447,7 @@ fn weak_function_cuts(
 #[cfg(test)]
 mod tests {
     use bald_binary_read::endian::{ByteOrder, Le};
-
-    #[test]
-    fn relocation_distribution_preserves_pairs_order_and_range_boundaries() {
-        use super::*;
-        use bald_macho_types::ARM64_RELOC_ADDEND;
-        let pieces = [(0, 8, 2), (8, 16, 0), (20, 24, 1)];
-        let ordered: Vec<_> = [-1, 24, 23, 20, 19, 16, 15, 8, 8, 7, 0]
-            .into_iter()
-            .enumerate()
-            .map(|(i, r_address)| RelocationInfo {
-                r_address,
-                r_info: if i == 7 { (ARM64_RELOC_ADDEND as u32) << 28 } else { i as u32 },
-            })
-            .collect();
-        let reversed = ordered.iter().copied().rev().collect();
-        let mut shuffled = ordered.clone();
-        shuffled.rotate_left(3);
-        for relocs in [ordered.clone(), reversed, shuffled, vec![ordered[7]], vec![]] {
-            let mut sections: Vec<_> = (0..4)
-                .map(|_| MachoSection {
-                    segname: bald_macho_section_name::SectionName::literal("__TEXT"),
-                    sectname: bald_macho_section_name::SectionName::literal("__text"),
-                    addr: 0,
-                    size: 0,
-                    offset: 0,
-                    align_pow2: 0,
-                    flags: 0,
-                    alignment_offset: 0,
-                    input_section: InputSectionId::from_u32(0),
-                    relocs: vec![],
-                    extras: None,
-                })
-                .collect();
-            let values: Vec<i32> = (0..relocs.len()).map(|i| 1000 + i as i32).collect();
-            let expected: Vec<Vec<_>> = pieces
-                .iter()
-                .map(|&(start, end, _)| {
-                    relocs
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, r)| {
-                            let at = r.r_address as u64;
-                            (at >= start && at < end).then(|| ((at - start) as i32, r.r_info, values[i]))
-                        })
-                        .collect()
-                })
-                .collect();
-            let mut source = sections.pop().unwrap();
-            source.relocs = relocs;
-            distribute_relocations(&source, &pieces, &mut sections);
-            for sec in &mut sections {
-                assert!(sec.extras.is_none());
-                sec.relocs.clear();
-            }
-            source.extras_mut().reloc_values = values;
-            distribute_relocations(&source, &pieces, &mut sections);
-            for (piece, expected) in pieces.iter().zip(expected) {
-                let sec = &sections[piece.2];
-                let actual: Vec<_> =
-                    sec.relocs.iter().enumerate().map(|(i, r)| (r.r_address, r.r_info, sec.reloc_value(i))).collect();
-                assert_eq!(actual, expected);
-            }
-        }
-    }
+    use bald_macho_ids::InputSectionId;
 
     #[test]
     fn unsplit_aliases_preserve_relocations_and_allow_later_objects_to_split() {

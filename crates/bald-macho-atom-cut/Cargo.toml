@@ -1,0 +1,22 @@
+[package]
+name = "bald-macho-atom-cut"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-binary-read.workspace = true
+bald-macho-atom-pieces.workspace = true
+bald-macho-ids.workspace = true
+bald-macho-input.workspace = true
+bald-macho-types.workspace = true
+
+[dev-dependencies]
+bald-macho-section-name.workspace = true
+
+[lints]
+workspace = true

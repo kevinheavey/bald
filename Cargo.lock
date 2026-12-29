@@ -12921,6 +12921,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-atom-cut"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-macho-atom-pieces",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-section-name",
+ "bald-macho-types",
+]
+
+[[package]]
 name = "bald-macho-atom-lookup"
 version = "3.0.0"
 dependencies = [
@@ -12940,7 +12952,7 @@ name = "bald-macho-atoms"
 version = "13.0.0"
 dependencies = [
  "bald-binary-read",
- "bald-macho-atom-pieces",
+ "bald-macho-atom-cut",
  "bald-macho-folds",
  "bald-macho-ids",
  "bald-macho-input",
@@ -14669,6 +14681,7 @@ version = "7.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-icf-partition",
+ "bald-macho-atom-cut",
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-input",
