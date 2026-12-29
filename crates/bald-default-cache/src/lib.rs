@@ -287,11 +287,6 @@ fn prepare_user_entry(directory: &Path, output: &Path) {
     }
 }
 
-/// Whether `cache` is a default cache in the user's cache directory.
-pub fn in_user_cache(cache: &Path) -> bool {
-    cache.parent().and_then(Path::parent).is_some_and(is_links)
-}
-
 /// Drop, at most once an hour, the user cache entries of outputs gone for a
 /// day and then the least recently used beyond the budget, keeping
 /// `cache`'s. It reads every entry: run it off the link's critical path.

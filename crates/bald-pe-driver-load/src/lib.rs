@@ -204,6 +204,7 @@ fn load_objects<'link>(
             CompactArena::install_current_pool_with_block::<COMPACT_INPUT_ARENA_BLOCK>(par, input_context.storage())
         })
         .flatten();
+    #[cfg(windows)]
     if pe_args.pdb.is_some() {
         input_context.read_medium_windows_inputs();
     }

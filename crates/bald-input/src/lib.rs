@@ -27,7 +27,7 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     preceding: &mut [RawInput<'link>],
 ) -> bald_error_core::Result<Vec<RawInput<'link>>> {
     let base = bald_input_rank::rank_after(preceding);
-    expand_inputs_mode(par, input_context, inputs, lib_dirs, static_mode, Lengths::unpriced(false), Some(base), &[])
+    expand_inputs_mode(par, input_context, inputs, lib_dirs, static_mode, Lengths::unpriced(), Some(base), &[])
         .map(|expanded| bald_input_dedup::without_preceding_dsos(expanded.units, preceding, input_context.lld()))
         .with_kind(ErrorKind::InvalidInput)
 }
@@ -38,17 +38,7 @@ pub fn expand_inputs_with_stats<'arg: 'link, 'link>(
     lib_dirs: &[PathBuf],
     static_mode: bool,
 ) -> bald_error_core::Result<ExpandedInputs<'link>> {
-    expand_inputs_mode(par, input_context, inputs, lib_dirs, static_mode, Lengths::unpriced(false), None, &[])
-        .with_kind(ErrorKind::InvalidInput)
-}
-pub fn expand_inputs_known_lengths_with_stats<'arg: 'link, 'link>(
-    par: &bald_par::Par,
-    input_context: &InputContext<'link>,
-    inputs: &[Input<'arg>],
-    lib_dirs: &[PathBuf],
-    static_mode: bool,
-) -> bald_error_core::Result<ExpandedInputs<'link>> {
-    expand_inputs_mode(par, input_context, inputs, lib_dirs, static_mode, Lengths::unpriced(true), None, &[])
+    expand_inputs_mode(par, input_context, inputs, lib_dirs, static_mode, Lengths::unpriced(), None, &[])
         .with_kind(ErrorKind::InvalidInput)
 }
 pub fn expand_inputs_with_format_events<'arg: 'link, 'link>(
@@ -71,8 +61,8 @@ struct Lengths<'s> {
     priced: &'s PricedSizes<'s>,
 }
 impl Lengths<'_> {
-    fn unpriced(prefer_known: bool) -> Self {
-        Self { prefer_known, priced: &|_| None }
+    fn unpriced() -> Self {
+        Self { prefer_known: false, priced: &|_| None }
     }
 }
 /// [`expand_inputs_with_format_events`], scheduling by the sizes `sizes`
@@ -345,7 +335,7 @@ pub fn rejected_elf_inputs<'arg: 'link, 'link>(
     inputs: &[Input<'arg>],
     directories: &[PathBuf],
 ) -> Result<Vec<Result<()>>> {
-    let opened = open_groups(par, context, inputs, directories, false, Lengths::unpriced(false), None, true)?;
+    let opened = open_groups(par, context, inputs, directories, false, Lengths::unpriced(), None, true)?;
     Ok(opened.groups.into_iter().map(|group| group.map(drop)).collect())
 }
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]

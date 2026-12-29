@@ -95,9 +95,6 @@ impl<'link> DsoSym<'link> {
         self.shndx == bald_elf_types::SHN_COMMON
     }
     /// COPY aliases must designate the same storage, not merely equal values.
-    pub fn same_location(self, other: Self) -> bool {
-        self.shndx == other.shndx && self.value == other.value
-    }
     #[inline]
     pub fn location(self) -> (u16, u64) {
         (self.shndx, self.value)

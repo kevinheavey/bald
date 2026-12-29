@@ -83,6 +83,7 @@ pub struct PendingUnmap(Option<Running>);
 enum Running {
     /// An unmap, done already where no thread could be made.
     Unmap(bald_execution::threads::Join<'static, ()>),
+    #[cfg(target_os = "linux")]
     Thread(std::thread::JoinHandle<()>),
 }
 
@@ -97,6 +98,7 @@ impl PendingUnmap {
         // nothing to recover, and the mapping is gone either way.
         let _ = match self.0.take() {
             Some(Running::Unmap(unmap)) => unmap.join(),
+            #[cfg(target_os = "linux")]
             Some(Running::Thread(thread)) => thread.join(),
             None => Ok(()),
         };
@@ -171,6 +173,7 @@ pub fn defer_until_exit(pending: PendingUnmap) {
 
 /// Keep a teardown thread running until [`join_deferred`], as
 /// [`defer_until_exit`] does an unmap.
+#[cfg(target_os = "linux")]
 pub fn defer_thread_until_exit(thread: std::thread::JoinHandle<()>) {
     defer_until_exit(PendingUnmap(Some(Running::Thread(thread))));
 }
