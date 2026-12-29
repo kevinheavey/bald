@@ -1293,4 +1293,188 @@ theorem drains_same (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.nam
       · simpa [State.step,old] using less s.loaded s.pulled work (fun m' => by simp [State.takes,front]; grind) rest_
       · simpa [State.step,old] using same
 
+/-! ## Fallbacks -/
+
+namespace State
+
+/-- The name gets a fallback, which is referred to. -/
+def alias (s : State) (from_ to : Nat) : State := {s with aliased := mark s.aliased from_, settled := mark s.settled from_}.refer to
+
+/-- Whether a name gets its fallback now: it has no meaning, no library that was read offers it, and the fallback is there. -/
+def ready (s : State) (from_ to : Nat) : Bool :=
+  s.needed from_ && !s.closed from_ && (s.provider from_).isNone && (s.closed to || (s.provider to).isSome)
+
+/-- One round over the fallbacks, in the order of the names. -/
+def fallbacks (s : State) (pairs : List (Nat × Nat)) : State := pairs.foldl (fun s p => if s.ready p.1 p.2 then s.alias p.1 p.2 else s) s
+
+end State
+
+theorem Named.contains {s : State} {t : Table Claim} {by_ : Suppliers} (h : Named g s t by_) {id : Nat} (small : id < g.names)
+    (no : s.defined id = false) : by_.contains (g.spell id) = (s.provider id).isSome := by
+  rw [Std.HashMap.contains_eq_isSome_getElem?]
+  cases p : s.provider id with
+  | some m => rw [h.offered id small m p]; rfl
+  | none =>
+    rcases h.open_ id small p with yes | none_
+    · rw [no] at yes; cases yes
+    · rw [none_]; rfl
+
+theorem Named.offers {s : State} {c : Choosing} (h : Named g s c.resolved.table c.suppliers) {id : Nat} (small : id < g.names) :
+    c.offers (g.spell id) = (s.closed id || (s.provider id).isSome) := by
+  have has : ((c.resolved.table.find? (g.spell id)).bind (·.chosen)).isSome = s.closed id := by
+    rw [← h.has id small]; unfold Has; cases c.resolved.table.find? (g.spell id) <;> rfl
+  unfold Choosing.offers
+  rw [has]
+  cases d : s.defined id with
+  | true => simp [State.closed,d]
+  | false => rw [h.contains small d,Bool.or_comm]
+
+/-- The two decide alike when a name gets its fallback. -/
+theorem Named.ready {s : State} {c : Choosing} (h : Named g s c.resolved.table c.suppliers) {a b : Nat} (sa : a < g.names) (sb : b < g.names) :
+    (c.resolved.table.missing (g.spell a) && !c.suppliers.contains (g.spell a) && c.offers (g.spell b)) = s.ready a b := by
+  unfold State.ready
+  rw [missing_eq,h.has a sa,h.offers sb]
+  cases k : s.closed a with
+  | true => simp
+  | false =>
+    have : s.defined a = false := by simp only [State.closed,Bool.or_eq_false_iff] at k; exact k.1
+    rw [h.asks a sa k,h.contains sa this]
+    cases s.provider a <;> simp
+
+/-- The file that stands for a fallback. -/
+theorem alternate_describes {a b : Nat} (sa : a < g.names) (sb : b < g.names) :
+    g.Describes L libs (.object (alternate (g.spell a,g.spell b))) ⟨[a],[b],[]⟩ := by
+  refine .object (by simpa using ⟨sa,sb⟩) (fun n => ?_) ?_ ?_ (by simp)
+  · simp [ObjectFile.summary,alternate,List.range_succ,ObjectFile.offer,Symbol.isGlobal]
+  · simp [needsOf,alternate,Symbol.needs,Symbol.isGlobal,ObjectFile.values]
+  · simp [alternate,ObjectFile.values]
+
+/-- **A name gets its fallback.** For the Lean linker that is one more file, which has the name. -/
+theorem Sim.alias (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names, g.spell a = g.spell b → a = b) {s : State} {c d : Choosing}
+    {pool : Pool Task} {work : List Task} (h : Sim g M L libs s c pool work) {a b : Nat} (sa : a < g.names) (sb : b < g.names)
+    (ready : s.ready a b = true) {asked : List Nat} (ok : c.load (.object (alternate (g.spell a,g.spell b))) = .ok (d,asked)) :
+    Sim g M L libs (s.alias a b) d (pool.take asked).1 (work ++ (pool.take asked).2) := by
+  have kept : Kept c.resolved.table (.object (alternate (g.spell a,g.spell b))) := by
+    intro n mem
+    refine .inl ?_
+    simp [ObjectFile.summary,alternate,List.range_succ,ObjectFile.offer,Symbol.isGlobal] at mem ⊢
+    exact mem
+  have step := h.load placed spells (alternate_describes sa sb) kept ok
+  simp only [State.ready,Bool.and_eq_true,Bool.not_eq_true',Option.isNone_iff_eq_none,Bool.or_eq_true] at ready
+  obtain ⟨⟨⟨needed,closed⟩,none_⟩,there⟩ := ready
+  obtain ⟨no,noalias⟩ : s.defined a = false ∧ s.aliased a = false := by simpa [State.closed] using closed
+  have new : c.suppliers.contains (g.spell a) = false := by rw [h.named.contains sa no,none_]; rfl
+  have ne : b ≠ a := by
+    rintro rfl
+    rcases there with t | t
+    · rw [closed] at t; cases t
+    · rw [none_] at t; cases t
+  -- Bald's state differs from that after a file only in what it calls the name.
+  let u := s.take ⟨[a],[b],[]⟩
+  have same : (s.alias a b).needed = u.needed ∧ (s.alias a b).provider = u.provider ∧ (s.alias a b).read = u.read ∧ (s.alias a b).pulled = u.pulled ∧
+      (s.alias a b).queue = u.queue ∧ (∀ id, (s.alias a b).closed id = u.closed id) ∧ (∀ id, u.defined id = (decide (id = a) || s.defined id)) ∧
+      (s.alias a b).defined = s.defined ∧ (∀ id, (s.alias a b).settled id = (decide (id = a) || u.settled id)) ∧
+      (∀ id, (s.alias a b).aliased id = (decide (id = a) || s.aliased id)) ∧ u.aliased = s.aliased := by
+    simp only [u,State.take,State.alias,List.foldl_cons,List.foldl_nil,State.refer,State.define,mark,decide_eq_false ne,Bool.false_or,State.closed]
+    split
+    · refine ⟨rfl,rfl,rfl,rfl,rfl,fun id => ?_,fun _ => rfl,rfl,fun _ => rfl,fun _ => rfl,rfl⟩
+      dsimp only [mark]; cases decide (id = a) <;> cases s.defined id <;> cases s.aliased id <;> rfl
+    · split
+      · refine ⟨rfl,rfl,rfl,rfl,rfl,fun id => ?_,fun _ => rfl,rfl,fun _ => rfl,fun _ => rfl,rfl⟩
+        dsimp only [mark]; cases decide (id = a) <;> cases s.defined id <;> cases s.aliased id <;> rfl
+      · cases s.provider b with
+        | none =>
+          refine ⟨rfl,rfl,rfl,rfl,rfl,fun id => ?_,fun _ => rfl,rfl,fun _ => rfl,fun _ => rfl,rfl⟩
+          dsimp only [mark]; cases decide (id = a) <;> cases s.defined id <;> cases s.aliased id <;> rfl
+        | some m =>
+          refine ⟨rfl,rfl,rfl,rfl,rfl,fun id => ?_,fun _ => rfl,rfl,fun id => ?_,fun _ => rfl,rfl⟩
+          · dsimp only [State.fetch,mark]; cases decide (id = a) <;> cases s.defined id <;> cases s.aliased id <;> rfl
+          · dsimp only [State.fetch,mark]; cases decide (id = a) <;> cases decide (id = b) <;> cases s.settled id <;> rfl
+  obtain ⟨e1,e2,e3,e4,e5,e6,e7,e8,e9,e10,e11⟩ := same
+  have takes : ∀ m, (s.alias a b).takes m ↔ u.takes m := fun m => by simp only [State.takes,e4,e5]
+  have suppliers : d.suppliers = c.suppliers := by
+    obtain ⟨_,_,rest⟩ := bind_ok.mp ok
+    cases rest; rfl
+  have offers : u.provider = s.provider := by rw [← e2]; exact (refers_same [b] _).2.2.1
+  refine ⟨⟨step.named.exact_,fun id sm => (step.named.has id sm).trans (e6 id).symm,fun id sm no => ?_,fun id sm m is => ?_,fun id sm none' => ?_⟩,
+    ⟨fun id is => ?_,fun id on none' => ?_,fun id m is => step.pooled.offered id m (by rw [← e2]; exact is),fun m real => ?_,fun l real => ?_,?_,?_⟩,
+    step.libraries⟩
+  · rw [e1]; exact step.named.asks id sm ((e6 id).symm.trans no)
+  · exact step.named.offered id sm m (by rw [← e2]; exact is)
+  · rcases step.named.open_ id sm (by rw [← e2]; exact none') with yes | yes
+    · have yes : u.defined id = true := yes
+      rw [e7] at yes
+      by_cases e : id = a
+      · subst e
+        refine .inr ?_
+        rw [suppliers]
+        rw [Std.HashMap.contains_eq_isSome_getElem?] at new
+        exact Option.not_isSome_iff_eq_none.mp (by rw [new]; simp)
+      · exact .inl (by rw [e8]; simpa [e] using yes)
+    · exact .inr yes
+  · rw [e10] at is; rw [e9]
+    by_cases e : id = a
+    · simp [e]
+    · have : u.settled id = true := step.pooled.aliased id (by rw [show (s.take ⟨[a],[b],[]⟩).aliased = _ from e11]; simpa [e] using is)
+      simp [this]
+  · rw [e10,Bool.or_eq_false_iff] at none'
+    rw [e9,none'.1,Bool.false_or] at on
+    obtain ⟨m,is,taken⟩ := step.pooled.settled id on (by rw [show (s.take ⟨[a],[b],[]⟩).aliased = _ from e11]; exact none'.2)
+    exact ⟨m,by rw [e2]; exact is,(takes m).mpr taken⟩
+  · rw [takes]; exact step.pooled.members m real
+  · rw [e3]; exact step.pooled.shelves l real
+  · rw [e4,e5]; exact step.pooled.work
+  · rw [e5]; exact step.pooled.real
+
+/-- **A round over the fallbacks.** The Lean linker's `ready` step goes through the same names. -/
+theorem Sim.round (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names, g.spell a = g.spell b → a = b)
+    (stands : ∀ a < g.names, ∀ b < g.names, P (alternate (g.spell a,g.spell b))) (pairs : List (Nat × Nat))
+    (small : ∀ p ∈ pairs, p.1 < g.names ∧ p.2 < g.names) : ∀ {s : State} {c d : Choosing} {pool : Pool Task} {work : List Task} {asked : List Nat},
+    Sim g M L libs s c pool work → Filed P c.resolved → c.substituteReady (pairs.map fun p => (g.spell p.1,g.spell p.2)) = .ok (d,asked) →
+      Sim g M L libs (s.fallbacks pairs) d (pool.take asked).1 (work ++ (pool.take asked).2) ∧ Filed P d.resolved ∧
+        ∃ more, d.resolved.files.toList = c.resolved.files.toList ++ more ∧
+          ∀ f ∈ more, ∃ p ∈ pairs, f = .object (alternate (g.spell p.1,g.spell p.2)) := by
+  induction pairs with
+  | nil =>
+    intro s c d pool work asked sim filed ok
+    cases ok
+    exact ⟨by simpa [State.fallbacks,Pool.take] using sim,filed,[],by simp,by simp⟩
+  | cons p pairs ih =>
+    intro s c d pool work asked sim filed ok
+    obtain ⟨sa,sb⟩ := small p List.mem_cons_self
+    have rest := @ih fun q m => small q (List.mem_cons_of_mem _ m)
+    have decide_ := sim.named.ready sa sb
+    simp only [List.map_cons,Choosing.substituteReady] at ok
+    rw [decide_] at ok
+    have next : s.fallbacks (p::pairs) = (if s.ready p.1 p.2 then s.alias p.1 p.2 else s).fallbacks pairs := rfl
+    rw [next]
+    cases ready : s.ready p.1 p.2 with
+    | false =>
+      rw [ready] at ok
+      obtain ⟨a,b,more,same,which⟩ := rest sim filed ok
+      exact ⟨a,b,more,same,fun f m => by obtain ⟨q,m,e⟩ := which f m; exact ⟨q,List.mem_cons_of_mem _ m,e⟩⟩
+    | true =>
+      rw [ready] at ok
+      obtain ⟨⟨e,now⟩,one,ok⟩ := bind_ok.mp ok
+      obtain ⟨⟨f,later⟩,two,ok⟩ := bind_ok.mp ok
+      cases ok
+      have sim' := sim.alias placed spells sa sb ready one
+      obtain ⟨r,loads,rest'⟩ := bind_ok.mp one
+      have kept : Kept c.resolved.table (.object (alternate (g.spell p.1,g.spell p.2))) := by
+        intro n mem
+        refine .inl ?_
+        simp [ObjectFile.summary,alternate,List.range_succ,ObjectFile.offer,Symbol.isGlobal] at mem ⊢
+        exact mem
+      obtain ⟨x,as_,files,filed'⟩ := filed.load sim.named.exact_ (fun o e => by cases e; exact stands _ sa _ sb) kept loads
+      have is : e.resolved = r := by cases rest'; rfl
+      cases as_
+      obtain ⟨a,b,more,same,which⟩ := rest sim' (is ▸ filed') two
+      refine ⟨?_,b,.object (alternate (g.spell p.1,g.spell p.2)) :: more,?_,?_⟩
+      · rw [take_append]; simpa only [List.append_assoc,ite_true] using a
+      · rw [same,is,files]; simp
+      · intro f m
+        rcases List.mem_cons.mp m with rfl | m
+        · exact ⟨p,List.mem_cons_self,rfl⟩
+        · obtain ⟨q,m,e⟩ := which f m; exact ⟨q,List.mem_cons_of_mem _ m,e⟩
+
 end PeQueue

@@ -151,6 +151,7 @@ private theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : Lis
       obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
       cases ok
       exact substitute_built (substitute_built h one) two
+  | ready => exact substituteReady_built h ok
   | automatic => refine supply_built ?_ ok; exact .other h _ _
   | locals => exact supply_built h ok
 

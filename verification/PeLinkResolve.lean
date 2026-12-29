@@ -234,6 +234,8 @@ inductive Task where
   /-- Let the names that are still missing mean something else, if that is there. With `last` it need not be, since
   it can have an alternate too. -/
   | alternates (last : Bool)
+  /-- Only those of `/alternatename:` whose meaning is there. -/
+  | ready
   /-- Import the data that is still missing. -/
   | automatic
   /-- Make slots for the definitions that only imports are missing of. -/
@@ -298,12 +300,12 @@ def guesses (c : Choosing) : List (String × String) :=
 def offers (c : Choosing) (name : String) : Bool :=
   c.suppliers.contains name || ((c.resolved.table.find? name).bind (·.chosen)).isSome
 
-/-- `substitute` for the names whose alternate is there. LLD tries the others again when more has been read, since a library
+/-- `substitute` for the names whose alternate is there, unless a library has the name itself, whose member waits to be loaded. LLD tries the others again when more has been read, since a library
 that comes later can define the name itself. -/
 def substituteReady (c : Choosing) : List (String × String) → Result (Choosing × List Nat)
   | [] => .ok (c,[])
   | a::as => do
-    if c.resolved.table.missing a.1 && c.offers a.2 then
+    if c.resolved.table.missing a.1 && !c.suppliers.contains a.1 && c.offers a.2 then
       let (c,asked) ← c.load (.object (alternate a))
       let (c,more) ← c.substituteReady as
       return (c,asked ++ more)
@@ -332,6 +334,9 @@ def slotless (c : Choosing) : List String :=
       if ((c.resolved.table.find? name).bind (·.chosen)).isSome then some name else none
     else none
 
+/-- LLD goes through alternates by name. -/
+def sorted (c : Choosing) : List (String × String) := c.alternates.mergeSort fun a b => !decide (b.1 < a.1)
+
 def step (c : Choosing) : Task → Result (Choosing × List Nat)
   | .load x => c.load x
   | .offer rows =>
@@ -341,9 +346,9 @@ def step (c : Choosing) : Task → Result (Choosing × List Nat)
     let r ← c.resolved.ask names
     return ({c with resolved := r},names.flatMap (r.table.supplier c.suppliers))
   | .libraries names => .ok (c,names.filterMap (c.libraries[·]?))
+  | .ready => c.substituteReady c.sorted
   | .alternates last => do
-    let sorted := c.alternates.mergeSort fun a b => !decide (b.1 < a.1)
-    let (c,asked) ← if last then c.substitute sorted else c.substituteReady sorted
+    let (c,asked) ← if last then c.substitute c.sorted else c.substituteReady c.sorted
     let (c,more) ← c.substitute c.guesses
     return (c,asked ++ more)
   | .automatic =>
@@ -395,7 +400,8 @@ def Resolved.run (q : Request) : Result Resolved := do
   let c : Choosing := {resolved := {lax := q.lax, weaks := q.weaks}, libraries, alternates := q.alternates, guessed := q.guessed, automatic := q.automatic, target := q.target}
   let (c,pool) ← Choosing.walk.run c pool (.ask q.includes :: work.reverse.flatten)
   let (c,pool) ← Choosing.walk.run c pool [.libraries q.defaults]
-  let (c,pool) ← Choosing.walk.run c pool [.ask q.entry]
+  -- LLD sets fallbacks before it loads what the entry point needs. A library that comes with that is too late for them.
+  let (c,pool) ← Choosing.walk.run c pool [.ask q.entry,.ready]
   let (c,pool) ← Choosing.walk.run c pool [.ask (q.offered.filter c.suppliers.contains)]
   c.settle 1024 pool
 
