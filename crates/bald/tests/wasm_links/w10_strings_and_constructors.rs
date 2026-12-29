@@ -115,6 +115,39 @@ fn global_constructors_in_discarded_comdats_still_run() {
     }
 }
 
+/// A member extracted only for dead code keeps no constructor of its own, but
+/// one that it lists and a live file has runs for the member too, as in wasm-ld.
+#[test]
+fn unused_archive_members_run_the_constructors_that_stay() {
+    let Some(t) = W::new() else { return };
+    let object = |name: &str, attribute: &str, rest: &str| {
+        let source = format!(
+            "extern volatile int count;\n__attribute__(({attribute} weak)) void shared(void) {{ ++count; }}\n{rest}"
+        );
+        t.obj(name, &source, &[])
+    };
+    let member = |name: &str| {
+        let own =
+            format!("__attribute__((constructor)) static void own(void) {{ count += 10; }}\nvoid {name}(void) {{}}\n");
+        object(name, "constructor,", &own)
+    };
+    let library = t.archive("libshared_ctor.a", &[&member("one"), &member("two")]);
+    let main = |name: &str, attribute: &str, code: &str| {
+        let rest = format!(
+            "volatile int count;\nvoid one(void), two(void);\nvoid dead(void) {{ one(); two(); }}\n\
+             int get(void) {{ {code} return count; }}\n"
+        );
+        object(name, attribute, &rest)
+    };
+    let listed = main("shared_ctor_listed", "constructor,", "");
+    let called = main("shared_ctor_called", "", "if (count > 100) shared();");
+    let absent = main("shared_ctor_absent", "", "");
+    let used = main("shared_ctor_used", "", "one();");
+    for (object, expected) in [(&listed, 3), (&called, 2), (&absent, 0), (&used, 12)] {
+        t.compare(&[object, &library], &["--export=get"], "e.get()", json!(expected));
+    }
+}
+
 /// A stub library's dependencies apply only to a symbol that stays
 /// undefined: an archive member defining it needs none of them.
 #[test]

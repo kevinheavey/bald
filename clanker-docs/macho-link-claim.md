@@ -2,7 +2,7 @@
 
 `EquivalentIf` in [MachoLinkClaim](../verification/MachoLinkClaim.lean) says what it means that a linker is correct for
 Mach-O, from the command line and the files on the disk to the finished image. It is proved for the [Lean linker](macho-linker.md)
-(`reference_equivalent`), on every command and without exceptions. For Bald, only [the stage about hints](#optimization-hints) is proved.
+(`reference_equivalent`), on every command and without exceptions. For Bald, only [the stage about hints](#optimization-hints) is proved, given what layout does.
 [The stages](#stages) divide that work, for [stream 141](lean-linker-roadmap.md#stream-141-the-claim-for-mach-o) and those after it.
 
 ## What it says
@@ -140,7 +140,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
 | Cells | `bald_macho_discover::discover`, `bald_macho_link_image::addresses::resolve`, `bald_macho_thunks` | [The code of stubs](../verification/aeneas/MachoStubTable.lean) and [thunks](../verification/aeneas/MachoThunk.lean) |
 | Fields, Bytes | `bald_macho_finish_relocate::relocate`, `bald_macho_reloc_field` | [Each relocation type](macho-link-relocations.md): formula, range and bytes |
-| Hints | `bald_macho_loh` | [All but reading and storing words](#optimization-hints) |
+| Hints | `bald_macho_loh` | [All of an object's hints](#optimization-hints) |
 | Pointers | `bald_macho_finish_dyld::plan`, `bald_macho_chained`, `bald_macho_opcodes` | Both encodings are read back as the pointers that went in ([chains](../verification/aeneas/MachoChainedSegment.lean)) |
 | Unwinding | `bald_macho_unwind_write::unwind_info`, `bald_macho_unwind_table` | The pages of the table |
 | Startup | `bald_macho_init_offsets::convert`, `bald_macho_link_image` | None |
@@ -160,12 +160,22 @@ them by cheaper ones, for example `adrp; add` by `adr; nop`, or leaves out an `a
 - [MachoLinkHints](../verification/MachoLinkHints.lean) and [MachoLinkHintAreas](../verification/MachoLinkHintAreas.lean) follow from one hint to all hints of an object: groups first, then repeated
   pages, and each piece on its own.
 
-The theorem assumes:
+`object_hints` in [MachoHintObject](../verification/aeneas/MachoHintObject.lean) says it for a whole object and the bytes of the image: each section that has
+code there is as `Loosened` asks, and no byte changes but those of instructions that hints name. So the part of `bald_macho_loh` that finds, reads and stores
+instructions is proved too: [MachoHintFind](../verification/aeneas/MachoHintFind.lean) finds the section of an address, also if it remembers the last one,
+[MachoHintSlot](../verification/aeneas/MachoHintSlot.lean) finds a slot, and [MachoHintCode](../verification/aeneas/MachoHintCode.lean) puts both together (`code_lawful`).
 
-- **No instruction belongs to two groups** (`Separate`). That holds for the 33,890 hints in the 92 arm64 links of the corpus by Bald.
-- **The image does what the trait `Code` says** (`Lawful`). `ObjectCode` implements it, and that is not proved: that it finds the instructions of a hint where layout has put
-  their piece, reads and stores words there, and that a slot of the GOT which it reports holds that address when the program runs. Code lies below 2^62.
-- Hints of different objects are about different bytes. Folded functions are skipped for that reason.
+It assumes:
+
+- **No instruction belongs to two groups** (`Separate`), and hints name whole instructions.
+- **Layout** (`Setting.Sound`): code sections don't overlap, neither in the object nor in the file, and lie below 2^62. A slot in `rebased_slots` is
+  outside of the code, and dyld only adds the slide to what it holds. The table of placements can be read
+  ([`placement_get`](../verification/aeneas/MachoPlacedAt.lean)).
+- Hints of different objects are about different bytes, since Bald carries them out at the same time. Folded functions are skipped for that reason.
+- `ImageMut`, which hides a raw pointer, reads and writes the bytes that it is asked for.
+
+On 2026-12-29 a temporary build of Bald checked this in [the corpus](macho-programs.md) on Linux: 14,956 hints in placed code, 166 slots, no exception.
+An image that meets all of it at once is in [MachoHintExample](../verification/aeneas/MachoHintExample.lean).
 
 ## What is assumed
 

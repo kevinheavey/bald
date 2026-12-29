@@ -145,3 +145,10 @@ HintUnits	macho-loh	src/lib.rs	units > 0xfff	units > 0xffff	some none	some (some
 HintWhole	macho-loh	src/lib.rs	displacement & 3 != 0	displacement & 1 != 0	some none	some (some 402653184)	MachoHintWords	literal_load_is
 HintReach	macho-loh	src/lib.rs	(-REACH..REACH)	(-REACH..=REACH)	some none	some (some 276824064)	MachoHintWords	encode_adr_is
 HintRegister	macho-loh	src/lib.rs	first & 31 != second & 31	first & 31 == 31 && second & 31 == 31	some false	some true	MachoHintWords	same_page_is
+HintSection	macho-loh	src/lib.rs	_)| start <= address	_)| start < address	some 1	some 0	MachoHintFind	find_is
+HintPlace	macho-loh	src/lib.rs	pc: pc.checked_add(offset)?	pc: pc.checked_add(offset - offset)?	some 4132	some 4128	MachoHintFind	locate_is
+HintFolded	macho-loh	src/lib.rs	|| self.folds.contains_key(	&& self.folds.contains_key(	some false	some true	MachoHintCode	code_lawful
+HintNext	macho-loh	src/lib.rs	args[0] >= last.next	args[0] > last.next	some true	some false	MachoHintCode	code_lawful
+HintSlide	macho-loh	src/lib.rs	!self.inputs.rebased_slots.contains	self.inputs.rebased_slots.contains	some false	some true	MachoHintCode	code_lawful
+HintSlot	macho-loh	src/lib.rs	.then_some(target)	.then_some(slot)	some 4660	some 8192	MachoHintCode	code_lawful
+HintCode	macho-loh	src/lib.rs	.filter(|(_, sec)| sec.is_code())	.filter(|(_, sec)| !sec.is_code())	some 0	some 1	MachoHintRanges	ranges_is

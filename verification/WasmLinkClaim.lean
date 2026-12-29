@@ -35,7 +35,7 @@ structure Right (s : Settings) (l : Link) (b : ByteArray) : Prop where
   /-- It does what the inputs say, and can start. The host finds the custom sections of the inputs. -/
   preserves : ∃ m im p, Tables.decode b = .ok m ∧ Preserves l m im ∧ Starts s l m im ∧ Located b m (l.joins s.strip) p ∧
     ∀ j ∈ l.joins s.strip, j.name.startsWith ".debug_" = false →
-      ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im j.name c.data x
+      ∃ c ∈ m.customs, c.name = j.name ∧ ∀ x ∈ j.parts, Joined p l im m j.name c.data x
 
 theorem Sound.right {s l b} (h : Sound s l b) : Right s l b := by
   obtain ⟨m, im, p, hd, hp, hs, hl, hj⟩ := h.preserves

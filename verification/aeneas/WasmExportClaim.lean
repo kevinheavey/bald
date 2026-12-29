@@ -125,8 +125,8 @@ structure Stands (input : Input) (es : List (String × Ref)) (rs : List (bald_wa
     ∃ f i s r, l.symbol? (f,i) = some s ∧ l.referent f i = .ok r ∧ r ∈ l.exported (CoreLink.named e.1) ∧ s.kind = kindOf y.kind ∧
       a.value (x.to f i) = some v.val ∧
       (∀ g j, r = .thing (.func g j) 0 → (found symbols.wrapper_ids e.2).map (·.val) =
-        if l.wrapsCommands im.live then im.at (.command (.func g j)) else none) ∧
-      (∀ g j, r = .thing (.func g j) 0 → l.wrapsCommands im.live = true → (im.at (.command (.func g j))).isSome = true) ∧
+        if l.wrapsCommands im.live im.has then im.at (.command (.func g j)) else none) ∧
+      (∀ g j, r = .thing (.func g j) 0 → l.wrapsCommands im.live im.has = true → (im.at (.command (.func g j))).isSome = true) ∧
       (∀ n, r = .thing (.made n) 0 → found symbols.wrapper_ids e.2 = none ∧ (l.vacated im (.made n)).isLoaderAddress = false) ∧
       (∀ t offset, r = .thing t offset → s.kind = .data → (y.flags &&& 256#u32 != 0#u32) = l.threadLocal t) ∧
       (∀ n, r = .number n → (y.flags &&& 256#u32 != 0#u32) = false) ∧
@@ -156,14 +156,14 @@ structure Stands (input : Input) (es : List (String × Ref)) (rs : List (bald_wa
 def Right (l : WasmLink.Meaning.Link) (m : WasmLink.Module) (im : WasmLink.Meaning.Image) (e : WasmLink.Export) : Prop :=
   (e.space = .memory ∧ e.index = 0 ∧ e.name ∈ l.options.memoryNames) ∨
     (e.space = .func ∧ e.name = WasmLink.Meaning.relocator ∧ (WasmLink.Meaning.startup m).loaded.isSome = true) ∨ l.Internal e ∨
-      Meant l m im (l.wrapsCommands im.live) e
+      Meant l m im (l.wrapsCommands im.live im.has) e
 
 theorem why_right {input es rs memory table runtime symbols gs l m im a x} {row : Row}
     (h : Stands input es rs memory table runtime symbols gs l m im a x) (around : Around m symbols.addresses gs)
     (why : Why input es rs memory table runtime symbols gs row) :
     Right l m im ⟨CoreLink.named row.1,WasmSections.space row.2.1,row.2.2.val⟩ := by
   have made_func {n : String} {i : Nat} (small : i < 2^32) (is : n ∈ WasmLink.Meaning.madeFunctions)
-      (h : .thing (.made n) 0 ∈ l.exported n ∧ im.at (.made n) = some i) : Meant l m im (l.wrapsCommands im.live) ⟨n,.func,i⟩ :=
+      (h : .thing (.made n) 0 ∈ l.exported n ∧ im.at (.made n) = some i) : Meant l m im (l.wrapsCommands im.live im.has) ⟨n,.func,i⟩ :=
     WasmLink.Meaning.meant_made_func h.1 (by simpa [WasmLink.Meaning.isMade] using is) h.2 small
   cases why with
   | memory n name_ => exact .inl ⟨by simp [WasmSections.space],rfl,h.memory _ _ n name_⟩

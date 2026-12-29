@@ -398,7 +398,7 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             .resolve(r, || bald_wasm_resolution::link::resolve(&selection.objects, &selection.defs, r))
     };
     let files = (selection.objects.iter().enumerate())
-        .filter(|&(i, o)| selection.active[i] && !(opts.module.gc.enabled() && o.lazy && !promoted[i]))
+        .filter(|&(i, _)| selection.active[i])
         .map(|(i, o)| (i, &o.constructors[..]));
     let constructors = bald_wasm_linker_code::constructors(files, |(i, si)| {
         let o = &selection.objects[i];
@@ -411,6 +411,16 @@ pub fn walk<'ctx, 'a>(par: &bald_par::Par, prepared: Prepared<'ctx, 'a>) -> Resu
             },
             false => resolve((i, si)),
         };
+        // As in wasm-ld, an archive member that is not live keeps no constructor, but
+        // runs those that stay for another reason, such as an inline function that
+        // it shares with a live file.
+        if opts.module.gc.enabled() && o.lazy && !promoted[i] {
+            let kept = &selection.objects[r.0];
+            let function = &kept.symbols[r.1];
+            if function.undefined() || !live_code.contains(&(r.0, function.index as usize - kept.imports.len())) {
+                return Ok(None);
+            }
+        }
         // wasm-ld drops a constructor's results but cannot pass arguments.
         ensure!(
             selection.objects[r.0].type_info.function(function_type_index(&selection.objects, r)?)?.params().is_empty(),

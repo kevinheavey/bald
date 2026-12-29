@@ -62,7 +62,7 @@ def Link.things (l : Link) (rows : List Row) : List Thing :=
     | .ok (.thing t _) => some t
     | _ => none
 
-/-- The files whose constructors run: those that the link was told to
+/-- The files whose constructors stay: those that the link was told to
 include, and those with something that the exports and these constructors reach.
 Also everything that these reach. With `locals`, a live file keeps its local
 definitions that must not be stripped. -/
@@ -125,7 +125,7 @@ def Link.expand (l : Link) (out : Module) (s : Preparation) (memory : ByteArray)
     let ends := t :: l.destructors.toList
     if calls.length > ends.length then (.made "__wasm_call_ctors" :: ends).zip calls else ends.zip calls
   | .made "__wasm_call_ctors" =>
-    ((l.running im.live).zip calls).filterMap fun (r, n) => (l.constructor? r).map (·, n)
+    ((l.running im.live im.has).zip calls).filterMap fun (r, n) => (l.constructor? r).map (·, n)
   | .made name =>
     if name.startsWith "__start_" then
       let section_ := (name.drop 8).toString
@@ -195,22 +195,22 @@ def Link.guessStack (l : Link) (out : Module) (im : Image) : Option Nat :=
 
 def Link.find (l : Link) (out : Module) (locals : Bool := false) : Image := Id.run do
   let all := List.range l.files.size
-  let roots (live : List Nat) (s : Preparation) (im : Image) :=
-    let wraps := l.wrapsCommands live
+  let roots (live : List Nat) (runs : Thing → Bool) (s : Preparation) (im : Image) :=
+    let wraps := l.wrapsCommands live runs
     ((boot? out).bind (·.flag)).toList.map (.made flagName, ·.offset) ++
     out.exports.toList.filterMap fun e =>
       -- Several files can use one `export_name`.
       let all := (l.exportClaims wraps e).filterMap fun c => c.solve out s im 32 e.index
       (all.find? fun (t, n) => l.resembles out t n) <|> all.head?
-  let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all (preparation out ({} : Image)) ({} : Image)).map (·.1)) else (all, {})
+  let (live, seen) := if l.options.gc then l.reach locals (l.things (l.rows.filter l.pins) ++ (roots all (fun _ => true) (preparation out ({} : Image)) ({} : Image)).map (·.1)) else (all, {})
   let kept (p : Nat × Nat) := !l.options.gc || seen.contains (.data p.1 p.2 0)
   let memory := startMemory out
-  let pinned := l.things (l.rows.filter fun r => live.contains r.1 && l.pins r) ++ (l.running live).filterMap l.constructor?
+  let pinned := l.things (l.rows.filter fun r => live.contains r.1 && l.pins r) ++ (l.running live fun _ => false).filterMap l.constructor?
   let mut im : Image := {live}
   -- Bases are found on the way, so follow everything again after a change.
   for _ in [0:6] do
     let s := preparation out im
-    let found := l.follow out s memory {im with place := {}} kept (roots live s im)
+    let found := l.follow out s memory {im with place := {}} kept (roots live (fun t => !l.options.gc || seen.contains t) s im)
     -- Nothing leads to a function that stays only because it is `used`, nor to constructors in a module without other code.
     -- So look for their code.
     let found := pinned.foldl (init := found) fun found t =>

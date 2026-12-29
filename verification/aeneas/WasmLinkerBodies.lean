@@ -141,7 +141,7 @@ the constructor in its place: its number, and how many results it has. -/
 theorem call_constructors_made {l : Link} {im : Image} {out : WasmLink.Module} {n : Nat} {stub} {calls : Slice (Std.U32 × Std.Usize)} {w}
     (ran : call_constructors calls = ok w) (room : ((asked calls).flatMap Op.code).length + 2 ≤ Std.Usize.max)
     (there : functionAt out n = some (⟨[],[]⟩,(bytes w.val).toList)) (stubs : l.Stubs out im stub)
-    (each : (l.running im.live).map (l.construct im stub) = calls.val.map fun c => some (callOps c.1.val c.2.val)) :
+    (each : (l.running im.live im.has).map (l.construct im stub) = calls.val.map fun c => some (callOps c.1.val c.2.val)) :
     l.Made out im n "__wasm_call_ctors" := by
   obtain ⟨w',ran',read⟩ := call_constructors_reads calls room
   rw [ran] at ran'
@@ -215,7 +215,7 @@ theorem command_made {l : Link} {im : Image} {t : Thing} {type : WasmLink.FuncTy
     (ran : command before parameters target after = ok w)
     (room : ((commandOps before parameters target after).flatMap Op.code).length + 2 ≤ Std.Usize.max)
     (arity : parameters.val = type.params.length)
-    (constructs : match before with | some c => im.at (.made "__wasm_call_ctors") = some c.val | none => l.running im.live = [])
+    (constructs : match before with | some c => im.at (.made "__wasm_call_ctors") = some c.val | none => l.running im.live im.has = [])
     (there : im.at t = some target.val)
     (ends : l.destructors.map im.at = after.map fun c => some c.val) :
     ∃ code, ops? (bytes w.val).toList = some code ∧ l.IsCommand im t type code := by

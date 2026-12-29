@@ -198,7 +198,7 @@ def Link.bundles (l : Link) (strip : Strip) : Array Join :=
   let size (x : Part) := ((l.custom? x.file x.custom).map (·.1.data.size)).getD 0
   (l.joins strip).flatMap fun j =>
     let alone := (j.parts.filter grouped).map fun x => ⟨j.name, #[{x with start := 0}]⟩
-    let rest := (j.parts.filter (!grouped ·)).foldl (fun (out, at_) x => (out.push {x with start := at_}, at_+size x)) (#[], 0)
+    let rest := (j.parts.filter (!grouped ·)).foldl (fun (out, at_) x => (out.push {x with start := partStart j.name at_}, partStart j.name at_+size x)) (#[], 0)
     if rest.1.isEmpty then alone else #[⟨j.name, rest.1⟩] ++ alone
 
 /-- Part `x` of the combined section `k`, whose relocations are `outs`. -/

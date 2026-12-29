@@ -198,7 +198,7 @@ def Link.plan (l : Link) (s : Settings) : Result Plan := do
   at_ := number at_ 0 (outside .tag)
   /- Functions. -/
   let made (n : String) := r.things.filter (· == .made n)
-  let wraps := l.wrapsCommands r.live
+  let wraps := l.wrapsCommands r.live r.seen.contains
   let commands := if !wraps then #[] else offers.toArray.filterMap fun o =>
     match l.exportClaim wraps o.space o.what with
     | some (.thing (.command t) _) => some (Thing.command t)

@@ -17,7 +17,7 @@ structure Marks where
   table : Nat → Nat → Prop
   tag : Nat → Nat → Prop
   segment : Nat → Nat → Prop
-  /-- The files whose constructors run. -/
+  /-- The files whose constructors stay. -/
   live : List Nat
 
 /-- Whether the marks say that a thing stays. They only speak of definitions in files. -/
@@ -29,12 +29,16 @@ def Marks.has (k : Marks) : Thing → Prop
   | .data f s _ => k.segment f s
   | _ => True
 
+open Classical in
+/-- `has`, as a value. -/
+noncomputable def Marks.holds (k : Marks) (t : Thing) : Bool := decide (k.has t)
+
 /-- A field of a marked thing, or a required export, asks for `u`. -/
 inductive Marks.Asks (l : Link) (k : Marks) (u : Thing) : Prop
   | field {t f fixups fx im here c} : k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → l.claim im f here fx = .ok c →
       c.thing? = some u → Asks l k u
   | exported {name space t offset c} : name ∈ l.required → .thing t offset ∈ l.exported name → k.has t →
-      l.exportClaim (l.wrapsCommands k.live) space (.thing t offset) = some c → c.thing? = some u → Asks l k u
+      l.exportClaim (l.wrapsCommands k.live k.holds) space (.thing t offset) = some c → c.thing? = some u → Asks l k u
 
 /-- Whether something asks for a thing, its address, or the wrapper that a host calls it through. -/
 def Marks.Wants (l : Link) (k : Marks) (t : Thing) : Prop := k.Asks l t ∨ k.Asks l (.slot t) ∨ k.Asks l (.command t)
@@ -62,7 +66,7 @@ structure Marks.Closed (l : Link) (k : Marks) : Prop where
   /-- And has a meaning. This is about undefined names and names used in two ways, for which linkers have errors. -/
   means : ∀ t f fixups fx, k.has t → l.fields? t = some (f, fixups) → fx ∈ fixups → ∃ im here c, l.claim im f here fx = .ok c
   exports : ∀ name ∈ l.required, name ∈ l.options.memoryNames ∨ name = relocator ∨ l.exported name = [] ∨
-    ∃ space, ∃ r ∈ l.exported name, ∃ c, l.exportClaim (l.wrapsCommands k.live) space r = some c ∧
+    ∃ space, ∃ r ∈ l.exported name, ∃ c, l.exportClaim (l.wrapsCommands k.live k.holds) space r = some c ∧
       ∀ u offset, r = .thing u offset → k.has u
 
 /-- What a claim about a symbol is about: its definition, the table entry of that, or something that no file defines. -/
@@ -390,6 +394,20 @@ theorem Marks.Closed.stays (h : k.Closed l) {made : String → Prop} {u : Thing}
   | slot | command => exact ⟨trivial, ask⟩
   | _ => exact Marks.stays (h.asked ask).1 trivial (.inl ask)
 
+/-- What `Marks.kept` adds changes nothing about constructors. -/
+theorem Marks.wraps (l : Link) (k : Marks) (made : String → Prop) :
+    l.wrapsCommands (k.kept l made).live (k.kept l made).has = l.wrapsCommands k.live k.holds := by
+  have : l.runs k.live (k.kept l made).has = l.runs k.live k.holds := by
+    funext r
+    unfold Link.runs
+    split
+    · congr 1
+      simp only [Kept.has, Marks.holds, decide_eq_decide]
+      exact and_iff_left trivial
+    · rfl
+  unfold Link.wrapsCommands Link.running
+  rw [show (k.kept l made).live = k.live from rfl, this]
+
 /-- **The stage of liveness**, for a collector whose marks are closed. -/
 theorem Marks.Closed.keeps (h : k.Closed l) (made : String → Prop) : Keeps l (k.kept l made) where
   direct := h.direct
@@ -408,7 +426,7 @@ theorem Marks.Closed.keeps (h : k.Closed l) (made : String → Prop) : Keeps l (
     · exact .inl e
     · exact .inr (.inl e)
     · exact .inr (.inr (.inl e))
-    · refine .inr (.inr (.inr ⟨space, c, List.mem_filterMap.mpr ⟨r, hr, claim⟩, fun u hu => ?_⟩))
+    · refine .inr (.inr (.inr ⟨space, c, List.mem_filterMap.mpr ⟨r, hr, (Marks.wraps l k made).symm ▸ claim⟩, fun u hu => ?_⟩))
       cases r with
       | thing t offset => exact h.stays (.exported mem hr (marked t offset rfl) claim hu)
       | number => unfold Link.exportClaim at claim; dsimp only at claim; split at claim <;> cases claim; cases hu

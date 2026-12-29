@@ -187,3 +187,6 @@ NumberFront	wasm-memory-types	src/lib.rs	sort_by_key(|r| !first(r))	sort_by_key(
 NumberMoved	wasm-memory-types	src/lib.rs	signature_stubs != 0 || rest	signature_stubs != 0 && rest	some ([[some 11, none, some 12], [none, some 13]], [some 4, some 5, some 7, some 8, some 9, some 10], 6, 10, true)	some ([[some 4, none, some 5], [none, some 6]], [some 4, some 5, some 7, some 8, some 9, some 10], 6, 10, false)	WasmFunctionIds	number_ok
 NumberNew	wasm-memory-types	src/lib.rs	|index| start + index as u32	|index| start + (index / 2) as u32	some [[some 5, none, some 6], [none, some 7]]	some [[some 5, none, some 5], [none, some 6]]	WasmFunctionIds	new_ok
 NumberPlace	wasm-memory-types	src/lib.rs	Some(index_of(index))	Some(index_of(index / 2))	some [[some 5, none, some 6], [none, some 7]]	some [[some 5, none, some 5], [none, some 6]]	WasmFunctionIds	renumber_ok
+CustomAlign	wasm-customs	src/parts.rs	checked_next_multiple_of(8)	checked_next_multiple_of(4)	some (some 16, 21)	some (some 12, 17)	WasmCustomParts	place_exact
+CustomEnd	wasm-customs	src/parts.rs	start.checked_add(	size.checked_add(	some (some 16, 21)	some (some 16, 14)	WasmCustomParts	place_exact
+CustomGap	wasm-customs	src/parts.rs	vec![0; gap]	vec![0; gap ^ 1]	some (2, 9)	some (2, 8)	WasmCustomParts	join_exact

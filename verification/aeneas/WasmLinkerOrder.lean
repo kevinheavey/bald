@@ -152,24 +152,27 @@ def numbers (listed : List Listed) : List (Nat × Nat) := listed.map fun c => (c
 
 def row (r : Row) : WasmLink.Meaning.Row := (r.1.val,r.2.val)
 
-/-- **These are the constructors that the claim asks for.** Bald looks at the live files in the order of the link, and has a function for
+/-- **These are the constructors that the claim asks for.** Bald looks at the files in the order of the link, and has a function for
 exactly the symbols that the claim counts. Then `rows` are the constructors that have to run, in order, and Bald gives the function of each. -/
 theorem constructors_running {it : Iterator I (Std.Usize × Slice Listed)} {fn : core.ops.function.Fn F Row (core.result.Result (Option Row) E)}
     {f : F} {answer} (knows : Answers fn f answer) {i : I} {files} (yields : it.Yields i files) {v} (ran : constructors it fn i f = ok (.Ok v))
-    {l : WasmLink.Meaning.Link} {live : List Nat}
-    (same : files.map (fun f => (f.1.val,numbers f.2.val)) = (l.listed.filter live.contains).map fun f => (f,(l.files[f]?.map (·.inits)).getD []))
-    (counts : ∀ f ∈ files, ∀ c ∈ f.2.val, (answer (f.1,c.2)).isSome = l.lists (f.1.val,c.2.val)) :
-    ∃ rows : List Row, l.running live = rows.map row ∧ rows.map answer = v.val.map fun c => some c.2 := by
+    {l : WasmLink.Meaning.Link} {live : List Nat} {kept : WasmLink.Meaning.Thing → Bool}
+    (same : files.map (fun f => (f.1.val,numbers f.2.val)) = l.listed.map fun f => (f,(l.files[f]?.map (·.inits)).getD []))
+    (counts : ∀ f ∈ files, ∀ c ∈ f.2.val, (answer (f.1,c.2)).isSome = (l.lists (f.1.val,c.2.val) && l.runs live kept (f.1.val,c.2.val))) :
+    ∃ rows : List Row, l.running live kept = rows.map row ∧ rows.map answer = v.val.map fun c => some c.2 := by
   let joint := files.flatMap fun f => f.2.val.filterMap fun c => (answer (f.1,c.2)).map fun g => (c.1,(f.1,c.2),g)
   have mine : listed answer files = joint.map fun j => (j.1,j.2.2) := by
     simp only [joint,listed,ofFile,List.map_flatMap,List.map_filterMap,Option.map_map]
     rfl
-  have theirs : (l.listed.filter live.contains).flatMap l.listing = joint.map fun j => (j.1.val,row j.2.1) := by
-    have : (l.listed.filter live.contains).flatMap l.listing =
+  have theirs : (l.listed.flatMap fun f => (l.listing f).filter (l.runs live kept ∘ (·.2))) = joint.map fun j => (j.1.val,row j.2.1) := by
+    have : (l.listed.flatMap fun f => (l.listing f).filter (l.runs live kept ∘ (·.2))) =
         (files.map fun f => (f.1.val,numbers f.2.val)).flatMap fun f => f.2.filterMap fun c =>
-          if l.lists (f.1,c.2) then some (c.1,f.1,c.2) else none := by
+          if l.lists (f.1,c.2) && l.runs live kept (f.1,c.2) then some (c.1,f.1,c.2) else none := by
       rw [same,List.flatMap_map]
-      rfl
+      refine List.flatMap_congr fun f _ => ?_
+      simp only [WasmLink.Meaning.Link.listing,List.filter_filterMap]
+      refine List.filterMap_congr fun c _ => ?_
+      cases l.lists (f,c.2) <;> cases b : l.runs live kept (f,c.2) <;> simp [b,Option.filter]
     rw [this,List.flatMap_map,List.map_flatMap]
     refine List.flatMap_congr fun f m => ?_
     simp only [numbers,List.filterMap_map,List.map_filterMap]

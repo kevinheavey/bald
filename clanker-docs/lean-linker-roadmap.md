@@ -214,7 +214,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Now |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
-| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks | Now |
+| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints are done | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3522,7 +3522,8 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
 On 2026-12-29 nine proof jobs of CI were red, since changes to Bald had not brought their proofs along. They are repaired. That evening the whole
 catalog passed, in both overflow modes and with the mutants, and so did every other job of both workflows:
 [`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52581631373) on d1ba265237, with the pin 92fc2af12b, and
-[`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52565835073) on a89eb597b8. No nightly run has passed both since.
+[`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52565835073) on a89eb597b8. The catalog
+[passed again](https://github.com/kevinheavey/bald/actions/runs/52599099484) on f72b7a000c. No nightly run has passed both workflows since.
 
 `scripts/changed-proofs.py` now names each proof that broke that week for the change that broke it. It had missed the WebAssembly suites whose crates only
 their Python script names. In its second list a proof can break too, as `elf-relink` did, so run the comparison that it prints.
@@ -3530,10 +3531,11 @@ their Python script names. In its second list a proof can break too, as `elf-rel
 **Next:**
 
 1. Start and follow the proof workflows as [stream 107](#stream-107-merging-and-ci) describes, and repair what they report until two nightly runs in a row pass.
-   Keep each statement as strong as it was. If Bald is wrong, fix Bald. The slowest shard took 74 to 92 of its 120 minutes, so add shards when catalogs grow.
+   Keep each statement as strong as it was. If Bald is wrong, fix Bald. The slowest shard took 74 to 92 of its 120 minutes in three runs, so add shards when catalogs grow.
 2. For each repair, ask whether an ordinary edit would break the proof again. Prove what the function returns rather than follow its
-   code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks. `refusal_known` now names only the options of its statement. The repairs of
-   `CacheGc`, `KeptHint` and `PatchHeader` have not been looked at for this.
+   code step by step, as [stream 130](#stream-130-proofs-that-survive-edits) asks. That is done for the repairs of 2026-12-29. `refusal_known` names only the
+   options of its statement, and `KeptHint` no longer quotes the code, though a newly called function still needs a fact that it returns. `CacheGc` keeps
+   the two revision numbers, since only they reject the mutant that swaps them. `PatchHeader` proves its field reader once, for any position.
 
 Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
 
@@ -3647,8 +3649,8 @@ Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#st
 
 **Proved about Bald's Rust,** in [bald-wasm-linker-code](../crates/bald-wasm-linker-code/src/lib.rs):
 
-- `constructors` gives the constructors that `Link.running` asks for, each once and in order (`constructors_running`). It assumes that the caller passes the live files in the
-  order of the link, and that its closure finds a function for exactly the symbols that `Link.lists` counts.
+- `constructors` gives the constructors that `Link.running` asks for, each once and in order (`constructors_running`). It assumes that the caller passes the files in the
+  order of the link, and that its closure finds a function for exactly the symbols that `Link.lists` and `Link.runs` count.
 - The bytes of `call_constructors` are what `Link.Made` asks of `__wasm_call_ctors` (`call_constructors_made`), if each call has the number and results of
   the constructor in its place.
 - The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls.
@@ -3662,6 +3664,9 @@ In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segme
   `Block.Ready.loads` prove all of `Loads` from that, without and with shared memory.
 - All these functions are valid WebAssembly (`init_memory_valid` and four more), if the numbers in them name globals and segments of the right types.
 
+In [bald-wasm-customs](../crates/bald-wasm-customs/src/parts.rs), `place` gives each part of a custom section the place that the claim's `Link.joins` gives it, and `join`
+puts the parts there with zeros between them (`parts_exact`).
+
 All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
 threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
 
@@ -3670,7 +3675,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
 2. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
 3. The linker's own names.
-4. The custom sections of the inputs, and that their names are UTF-8.
+4. The fields of custom sections: what `Patcher::custom_fields` stores is what `Positions.request` asks for (`Joined`). Then that their names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 
@@ -3680,7 +3685,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 It is proved for [the Mach-O linker in Lean](macho-linker.md) on every command (`reference_equivalent`). [Its stages](macho-link-claim.md#stages) together say exactly what
 the claim does (`right_iff`), and proofs of the stages prove the claim (`join`). On real and random links, each image of Bald that the checker sees is right.
 
-**Proved about Bald's Rust:** [optimization hints](macho-link-claim.md#optimization-hints) are carried out as the claim allows (`hints_loosened`). That is the first stage proved, not
+**Proved about Bald's Rust:** [optimization hints](macho-link-claim.md#optimization-hints) are carried out as the claim allows (`object_hints`). That is the first stage proved, not
 the first of a link: it needs no other stage.
 
 **Next:** selection. `bald_macho_driver_selection::extract` loads archive members, and `bald_macho_symbol_plan::resolve` chooses the definition of each name.
@@ -3695,7 +3700,7 @@ the first of a link: it needs no other stage.
 | A. Selection | `Selects`, `Chosen` | The loading of archive members, above | Large. This stream goes on with it |
 | B. Liveness | `Keeps` | `bald_macho_live::compute`. Wait for the records of A | Medium |
 | C. Addresses | `Laid`, `Places` | `bald_macho_section_merge::merge`, then `bald_macho_layout::layout` | Large |
-| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes`, and the store of words that `Hinted` assumes | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
+| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes` | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
 | E. Pointers and startup | `Pointers`, `Exports`, `Starting` | `bald_macho_exports::collect`. The writers of both encodings and of the trie are proved | Medium |
 | F. Unwinding | `Unwinding` | `bald_macho_unwind_write::unwind_info`. Its pages are proved | Medium |
 | G. Header and libraries | `Asked`, `Libraries`, `Readable` | `bald_macho_commands` | Medium |
@@ -3847,13 +3852,17 @@ then the options, with those that objects ask for (`LC_LINKER_OPTION`).
 
 Stages `Cells`, `Fields` and `Bytes` of [the Mach-O claim](macho-link-claim.md#stages).
 
+**Proved:** Bald finds, reads and stores the words that [optimization hints](macho-link-claim.md#optimization-hints) are about, for a whole object (`object_hints`), given that layout
+puts code sections apart.
+
 **Next:**
 
-1. The part of `bald-macho-loh` that finds, reads and stores instruction words and looks up GOT slots does what its interface says. [Optimization hints](macho-link-claim.md#optimization-hints) assumes that.
-2. `bald_macho_finish_relocate::relocate` calls the proved formula once for each relocation, with the address that the claim means, and leaves other bytes alone.
+1. The loops of `bald_macho_reloc` call the proved formula once for each relocation and leave other bytes alone. A loop over a small trait, in `bald-macho-reloc-field`,
+   lets [the proofs of each type](macho-link-relocations.md#balds-own-code) apply directly. Then what the trait says about symbols (`Symbol` and `Section`) from Bald's tables.
+2. `MachoLinkBaldPlaces`: how placements, sections and slots are read as the claim's addresses, on top of the records of streams 150 and 141.
 3. Each stub, thunk and cell leads to its symbol.
 
-**Done when** the three stages are proved about Bald, given the addresses and the chosen definitions, and the hints proof assumes nothing about stored words.
+**Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
 
 ## Not planned
 

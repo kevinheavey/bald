@@ -311,13 +311,13 @@ def Link.checkMade (l : Link) (out : Module) (memory : ByteArray) (im : Image) (
     require (type = ⟨[], []⟩) "wrong type"
     let code ← must (ops? body) "unexpected code"
     -- The calls say which functions trap in place of missing constructors.
-    let stub (r : Row) := List.lookup r ((l.running im.live).zip (code.filterMap Op.callee?))
+    let stub (r : Row) := List.lookup r ((l.running im.live im.has).zip (code.filterMap Op.callee?))
     require (l.construction im stub = some code) s!"constructors {repr (l.construction im stub)} are not {repr code}"
     checkAll (fun r => match l.callee r.1 r.2, stub r with
       | .ok (.trap t), some n => do
         require (n < 2^32) "a number is too large"
         checkTrap out n t
-      | _, _ => .ok ()) (l.running im.live)
+      | _, _ => .ok ()) (l.running im.live im.has)
   | "__stack_pointer" => do
     let top ← must im.stackTop "no stack"
     checkGlobal out n top true
@@ -459,7 +459,7 @@ def Link.commandCode (l : Link) (im : Image) (t : Thing) (type : FuncType) (cons
 
 theorem Link.commandCode_sound {l : Link} {im t type constructs code}
     (h : l.commandCode im t type constructs = some code)
-    (hc : constructs = true ∨ l.running im.live = []) : l.IsCommand im t type code := by
+    (hc : constructs = true ∨ l.running im.live im.has = []) : l.IsCommand im t type code := by
   unfold Link.commandCode at h
   split at h
   case h_2 => cases h
@@ -566,7 +566,7 @@ def Link.checkPlaced (l : Link) (out : Module) (s : Preparation) (memory : ByteA
     require (found = type) "wrong type"
     let code ← must (ops? body) "unexpected code"
     require (l.commandCode im t type true = some code ∨
-      l.running im.live = [] ∧ l.commandCode im t type false = some code) s!"wrong code {repr code}"
+      l.running im.live im.has = [] ∧ l.commandCode im t type false = some code) s!"wrong code {repr code}"
   | .made name => label s!"{name} at {n}" (l.checkMade out memory im n name)
 
 theorem Link.checkPlaced_sound {l : Link} {out im t n}
@@ -927,7 +927,7 @@ def check (l : Link) (out : Module) (im : Image) : Result Unit := do
   require (l.direct.all im.live.contains) "a file's constructors do not run"
   checkAll (fun (t, _) => require (t.file?.all im.live.contains) s!"{repr t} is in a file without constructors")
     im.place.toList
-  checkAll (l.checkExport out s im (l.wrapsCommands im.live)) out.exports.toList
+  checkAll (l.checkExport out s im (l.wrapsCommands im.live im.has)) out.exports.toList
   let names := Std.HashSet.ofList (out.exports.toList.map (·.name))
   checkAll (fun name => require (names.contains name) s!"{name} is not exported") l.required
   checkAll (fun o => require (o.symbols.all (·.kind != .table) → im.table = 0)
