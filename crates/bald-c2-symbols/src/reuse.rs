@@ -10,12 +10,14 @@ use twox_hash::XxHash3_128;
 // C2 writes major, minor and build to the IPDB, but writes zero for
 // revision even on 19.35.32217.1 and 19.37.32826.1. The deterministic
 // IOBJ timestamp (-tsiobj) carries that last component in both files.
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub fn compatible_ipdb(path: &Path, version: [u16; 4]) -> bool {
     use std::io::Read;
     let mut header = [0; 24];
     std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut header)).is_ok() && compatible_header(&header, version)
 }
 
+#[cfg(any(test, all(windows, any(target_arch = "x86_64", target_arch = "aarch64"))))]
 fn compatible_header(header: &[u8; 24], version: [u16; 4]) -> bool {
     header[..4] == 0x7f512e48u32.to_le_bytes()
         && header[8..12] == (0x10000 | u32::from(version[3])).to_le_bytes()
