@@ -4,6 +4,23 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Look up versioned library records on demand
+
+A library can list a versioned name that no definition in the
+executable can override. Look for an exact match or a default
+version in the executable before fetching the library records.
+For a possible match, keep both library lookups that distinguish
+the default from an independent version. A single worker no
+longer fills a confirmation cache that this path does not use.
+
+With prebuilt x86-64 objects and both libedit and libbsd linked
+from archives, the GNU link took 2.5% less time for SQLite, 3.1%
+less for Dash and 3.0% less for GNU bc. All twelve copies improved
+for each program, with 504 pairs for SQLite and 360 for each of
+the others on CPUs 0–5. The comparison includes sparse type checks
+in both builds and uses fresh outputs with linker caches disabled.
+The shared-library variants were within 1% in either direction.
+
 ## Skip shared-library records that cannot cause a type conflict
 
 In a GNU executable link, Bald checks symbol types against the
