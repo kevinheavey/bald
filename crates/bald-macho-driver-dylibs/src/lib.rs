@@ -754,11 +754,16 @@ fn parse_inner<const EARLY: bool>(
     } else {
         (inputs.iter()).map(|(_, kind, _, _)| matches!(kind, DylibKind::Tbd)).collect()
     };
+    // The first library of each install name, for those that can join one.
+    let mut by_name = FxHashMap::default();
+    if implicit.iter().any(|(_, _, previous)| !previous) {
+        for (index, dylib) in result.dylibs.iter().enumerate() {
+            by_name.entry(dylib.install_name.clone()).or_insert(index);
+        }
+    }
     for ((library, tbd), parent, previous) in implicit {
         let symbols = previous.then(|| library.exports.clone());
-        let found = (!previous)
-            .then(|| result.dylibs.iter().position(|dylib| dylib.install_name == library.install_name))
-            .flatten();
+        let found = (!previous).then(|| by_name.get(&library.install_name).copied()).flatten();
         let provider = if let Some(index) = found {
             if index < inputs.len() && parent < index {
                 closed.store(false, Ordering::Relaxed);
@@ -777,6 +782,7 @@ fn parse_inner<const EARLY: bool>(
             bald_macho_dylib_merge::merge(&mut result.dylibs[index], library);
             index
         } else {
+            by_name.entry(library.install_name.clone()).or_insert(result.dylibs.len());
             result.dylibs.push(library);
             result.implicit_parents.push(parent);
             if !EARLY {

@@ -3,7 +3,7 @@
 //! ld64 and lld's `DylibFile::handleLDSymbol` apply them.
 
 use bald_macho_dylib::MachoDylib;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 
 /// The target the directives are matched against: its `PLATFORM_*` number
@@ -93,7 +93,7 @@ pub fn apply_with_hidden(
     // document's exports.
     let mut hidden: Vec<FxHashSet<Vec<u8>>> = vec![FxHashSet::default(); dylib.inlined.len() + 1];
     let mut added: Vec<(usize, Vec<u8>)> = Vec::new();
-    let mut moved: Vec<MachoDylib> = Vec::new();
+    let mut moved = Moved::default();
     // Which document lists the export: None for the library's own.
     let document =
         |dylib: &MachoDylib, index: usize| (dylib.inlined.iter()).position(|inlined| inlined.exports.contains(&index));
@@ -189,7 +189,7 @@ pub fn apply_with_hidden(
         inlined.weak_exports = remap(&inlined.weak_exports, &weak_map);
     }
     let own = hidden.swap_remove(0);
-    (moved, own)
+    (moved.libraries, own)
 }
 
 // VersionTuple accepts up to four decimal components, with unsigned wrapping.
@@ -279,6 +279,14 @@ fn packed_version(text: &[u8]) -> Option<u32> {
     parts.next().is_none().then_some(packed)
 }
 
+/// The libraries that `previous` directives move names to.
+#[derive(Default)]
+struct Moved {
+    libraries: Vec<MachoDylib>,
+    /// Where each is, by its install name: one library can name thousands.
+    by_name: FxHashMap<String, usize>,
+}
+
 /// `$ld$previous$<install name>$<compatibility version>$<platform>$<start>$<end>$<symbol>$`:
 /// from `start` up to, not including, `end` on `platform`, the symbol (or,
 /// with none, the whole library) was in the library `install name`.
@@ -288,7 +296,7 @@ fn previous(
     rest: &str,
     target: Target,
     hidden: &mut FxHashSet<Vec<u8>>,
-    moved: &mut Vec<MachoDylib>,
+    moved: &mut Moved,
 ) {
     let mut fields = rest.splitn(6, '$');
     let (Some(install), Some(compat), Some(platform), Some(start), Some(end)) =
@@ -338,10 +346,11 @@ fn previous(
         return;
     }
     hidden.insert(symbol.as_bytes().to_vec());
-    let library = match moved.iter_mut().position(|lib| lib.install_name == install) {
-        Some(index) => &mut moved[index],
+    let library = match moved.by_name.get(install) {
+        Some(&index) => &mut moved.libraries[index],
         None => {
-            moved.push(MachoDylib {
+            moved.by_name.insert(install.to_owned(), moved.libraries.len());
+            moved.libraries.push(MachoDylib {
                 app_extension_unsafe: dylib.app_extension_unsafe,
                 warnings: Vec::new(),
                 dead_strippable: dylib.dead_strippable,
@@ -358,7 +367,7 @@ fn previous(
                 parent_umbrella: None,
                 flat_inherited: Vec::new(),
             });
-            moved.last_mut().unwrap()
+            moved.libraries.last_mut().unwrap()
         }
     };
     if dylib.thread_local_exports.iter().any(|name| name == symbol.as_bytes()) {
@@ -528,6 +537,24 @@ mod tests {
         apply(&mut late, MACOS_13);
         assert_eq!(late.install_name, "/usr/lib/libldm.dylib");
         assert_eq!(names(&late), ["_crfn"]);
+    }
+
+    #[test]
+    fn previous_finds_one_library_among_many() {
+        const LIBRARIES: usize = 30_000;
+        let directives: Vec<String> = (0..2 * LIBRARIES)
+            .map(|i| format!("$ld$previous$/usr/lib/libmoved{}.dylib$$1$10.0$14.0$_s{i}$", i % LIBRARIES))
+            .collect();
+        let symbols: Vec<String> = (0..2 * LIBRARIES).map(|i| format!("_s{i}")).collect();
+        let mut dylib = stub(&symbols.iter().chain(&directives).map(String::as_str).collect::<Vec<_>>());
+        let start = std::time::Instant::now();
+        let moved = apply(&mut dylib, MACOS_13);
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+        assert_eq!(moved.len(), LIBRARIES);
+        for (i, library) in moved.iter().enumerate() {
+            assert_eq!(library.install_name, format!("/usr/lib/libmoved{i}.dylib"));
+            assert_eq!(names(library), [symbols[i].as_str(), &symbols[LIBRARIES + i]]);
+        }
     }
 
     #[test]
