@@ -342,6 +342,15 @@ After `order`, Bald brings its records into the order of wasm-ld. These function
 
 So `follows` gives `winner_right` its table, and `firsts_right` its notes.
 
+[WasmChosen](../verification/aeneas/WasmChosen.lean) joins all of this. If a file defines a name, Bald's table ends with the definition that the Lean linker chose
+(`chosen_right`). If none does, the table has nothing for the name (`nobody_right`). `resolve`, which every later step calls, takes a local symbol to itself and any other
+to what the table has for its name (`resolve_exact`). The premises are left for others to prove:
+
+- `Stands`, `Owned`: an object says what its file says, with the same symbols, flags and groups. This is for the [reader of objects](lean-linker-roadmap.md#stream-139-reading-webassembly-links).
+- `Rows`: the rows that Bald recorded for a file are its global definitions. After the replay, an object is active exactly if the Lean linker read its file. The caller owes both.
+- Definitions of one name have one kind and type, as in every link that the claim is about.
+- No library offers the name, for `nobody_right`.
+
 **Next:** the caller. `archive_resolve::run` chooses members, calls `order`, and starts again while `order` asks for more. To prove: what it passes to `order` and to these
 functions describes the files.
 
