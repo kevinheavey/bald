@@ -72,7 +72,7 @@ Measured on 2026-12-29 with LLD 23, Bald and the Lean linker:
 | Links | Bald | Lean linker | LLD |
 | --- | --- | --- | --- |
 | [The corpus](macho-programs.md) on Linux: C, C++, Objective-C and Rust | All right | All right | [Some differ](#where-lld-differs) |
-| 5,000 random links of `macho_link_claim.py`, about 3,400 of which succeed | All right after one fix | All right after two fixes | |
+| 3,000 random links of `macho_link_claim.py`, 912 of which Bald refuses | All right after one fix | All right after two fixes | |
 
 The fixes:
 
