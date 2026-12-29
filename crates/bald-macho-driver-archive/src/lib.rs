@@ -23,7 +23,7 @@ pub fn extract_archive_members<'link>(
     demangle: bool,
     link_roots: &[&[u8]],
 ) -> Result<Vec<ArchiveMember<'link>>> {
-    extract_archive_members_in(par, objects, members, why_load, demangle, link_roots, (None, None))
+    extract_archive_members_in(par, objects, (members, &[]), why_load, demangle, link_roots, (None, None))
 }
 
 /// Whether a member may not be loaded for a name: a dylib before its
@@ -42,10 +42,12 @@ const TOGETHER: usize = 8;
 
 type ArchiveOrder = FxHashMap<usize, (usize, usize)>;
 
+/// Load the members that the objects need, and first those at the places
+/// `forced`, unless the inputs have an order. Returns the others.
 pub fn extract_archive_members_in<'link>(
     par: &bald_par::Par,
     objects: &mut Vec<macho_input::MachoObject<'link>>,
-    members: Vec<ArchiveMember<'link>>,
+    (members, forced): (Vec<ArchiveMember<'link>>, &[usize]),
     why_load: bool,
     demangle: bool,
     link_roots: &[&[u8]],
@@ -199,8 +201,9 @@ pub fn extract_archive_members_in<'link>(
                     object_ids.iter().flat_map(|(defined, _)| defined.iter().copied()),
                     roots,
                     &definers,
+                    forced,
                     |member, id| {
-                        causes.push((member, id));
+                        causes.extend(id.map(|id| (member, id)));
                         waiting.push(member);
                         if waiting.len() == TOGETHER {
                             parse(std::mem::take(&mut waiting));

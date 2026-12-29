@@ -244,7 +244,7 @@ pub fn load<'link>(
             Ok(())
         };
         let order = state.input_order.as_deref();
-        let mut extract = |objects: &mut Vec<_>, members: Vec<ArchiveMember<'link>>| {
+        let mut extract = |objects: &mut Vec<_>, members: Vec<ArchiveMember<'link>>, forced: &[usize]| {
             // Later calls get the members that are left.
             let left = (preceding.as_ref().filter(|all| all.len() != members.len()))
                 .map(|_| members.iter().map(|member| positions[&member.data().as_ptr()]).collect::<Vec<_>>());
@@ -258,7 +258,7 @@ pub fn load<'link>(
             extract_archive_members_in(
                 par,
                 objects,
-                members,
+                (members, forced),
                 request.options.why_load,
                 request.options.demangle,
                 &roots,
@@ -269,7 +269,7 @@ pub fn load<'link>(
                 ),
             )
         };
-        let remaining = extract(objects, std::mem::take(&mut state.archive_members))?;
+        let remaining = extract(objects, std::mem::take(&mut state.archive_members), &[])?;
         state.archive_members = load_overrides(par, objects, remaining, (order, ROUNDS), &mut extract)?;
         // The members just loaded may name libraries of their own. What
         // those archives or force-loaded objects add is then resolved too.

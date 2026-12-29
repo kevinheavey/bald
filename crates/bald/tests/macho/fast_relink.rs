@@ -1696,6 +1696,44 @@ fn a_patch_does_not_keep_a_member_loaded_for_a_lost_common() {
     assert!(!names.iter().any(|(name, _)| name == "_extra" || name == "_shared"), "{names:?}");
 }
 
+/// A member loaded for its data under a tentative name comes after those that
+/// it loads, and a patch keeps that order of initializers.
+#[test]
+fn initializers_of_a_member_loaded_for_a_tentative_name_keep_their_order() {
+    use bald_test_support_macho::image::{section, symbol_table};
+    let Some(p) = Project::new() else { return };
+    let member = |name: &str, body: &str, value: u32| {
+        let initializer = format!(
+            "volatile int seen_{name};\n__attribute__((constructor)) void ctor_{name}(void) {{ seen_{name} = {value}; }}\n"
+        );
+        p.object(&format!("{name}.c"), &format!("{body}{initializer}"))
+    };
+    let main = p.t.cc_with("main.c", "int value;\nint main(void) { return value; }\n", &["-O1", "-fcommon"]);
+    let archive = |value| {
+        let data = member("data", "int need(void);\nint value = 5;\nint (*use)(void) = need;\n", value);
+        let need = member("need", "int need(void) { return 3; }\n", 1);
+        p.archive("libvalue.a", &[&data, &need])
+    };
+    let order = |image: &Path| {
+        let data = std::fs::read(image).unwrap();
+        let table = section(&data, "__init_offsets").expect("initializers");
+        let start = table.file_offset as usize;
+        let offsets = data[start..start + table.size as usize].as_chunks::<4>().0;
+        let symbols = symbol_table(&data);
+        (offsets.iter())
+            .filter_map(|&offset| {
+                let address = 0x1_0000_0000 + u64::from(u32::from_le_bytes(offset));
+                symbols.iter().find(|s| s.name.starts_with("_ctor_") && s.n_value == address).map(|s| s.name.clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    let (out, _) = link_incremental(&p, &[&main, &archive(1)], true);
+    assert_eq!(order(&out), ["_ctor_need", "_ctor_data"]);
+    p.settle();
+    let out = p.expect_patch(&[&main, &archive(2)], true);
+    assert_eq!(order(&out), ["_ctor_need", "_ctor_data"]);
+}
+
 /// An absolute symbol whose value changes: other objects hold the old value
 /// where they use it, so the edit links in full; one nothing else uses
 /// patches, leaving one symbol and one export with the new value.

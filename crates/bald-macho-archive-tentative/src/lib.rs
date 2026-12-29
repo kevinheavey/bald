@@ -7,7 +7,12 @@ use rustc_hash::FxHashSet;
 
 mod follow;
 
-type Extract<'f, 'link> = dyn FnMut(&mut Vec<macho_input::MachoObject<'link>>, Vec<ArchiveMember<'link>>) -> Result<Vec<ArchiveMember<'link>>>
+/// Loads the members at these places first, if inputs have no order, and what the objects need. Returns the others.
+type Extract<'f, 'link> = dyn FnMut(
+        &mut Vec<macho_input::MachoObject<'link>>,
+        Vec<ArchiveMember<'link>>,
+        &[usize],
+    ) -> Result<Vec<ArchiveMember<'link>>>
     + 'f;
 
 /// The rounds that are all that real libraries need.
@@ -47,7 +52,7 @@ pub fn load_overrides<'link>(
                 if order.is_some() {
                     objects[first..].iter_mut().for_each(|object| object.layout_order = 1);
                 }
-                remaining = extract(objects, remaining)?;
+                remaining = extract(objects, remaining, &[])?;
             }
         }
         rounds += 1;
@@ -117,8 +122,14 @@ pub fn load_overrides<'link>(
         if chosen.is_empty() {
             return Ok(remaining);
         }
-        remaining = load(objects, remaining, chosen)?;
-        remaining = extract(objects, remaining)?;
+        // Without an order on the command line, they are placed as any member
+        // that is loaded: after those that they load.
+        remaining = if order.is_some() {
+            let left = load(objects, remaining, chosen)?;
+            extract(objects, left, &[])?
+        } else {
+            extract(objects, remaining, &chosen)?
+        };
     }
 }
 

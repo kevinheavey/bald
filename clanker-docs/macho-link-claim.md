@@ -72,11 +72,12 @@ Measured on 2026-12-29 with LLD 23, Bald and the Lean linker:
 | Links | Bald | Lean linker | LLD |
 | --- | --- | --- | --- |
 | [The corpus](macho-programs.md) on Linux: C, C++, Objective-C and Rust | All right | All right | [Some differ](#where-lld-differs) |
-| 3,000 random links of `macho_link_claim.py`, 912 of which Bald refuses | All right after one fix | All right after two fixes | |
+| 3,000 random links of `macho_link_claim.py`, 912 of which Bald refuses | All right after two fixes | All right after two fixes | |
 
 The fixes:
 
 - Bald: tentative storage that replaces the weak definition of a library which `-dead_strip_dylibs` leaves out was not announced to dyld.
+- Bald: an archive member that is loaded for its data under a tentative name came before those that it needs, unlike any other member, and so did its initializers.
 - The Lean linker: with `-undefined dynamic_lookup`, a pattern of `-exported_symbol` counted as a name, and exporting a name of no library was an error.
 - The Lean linker: a name on the command line now counts as needed, even if all files can do without it. Bald and LLD already did that.
 
