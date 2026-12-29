@@ -2351,7 +2351,10 @@ pub fn is_sorted_by<T>(xs: [T], ordered: (T, T) -> bool) -> bool {
 pub fn repeat<T: std.Copy>(xs: [T], n: u64) -> Vec<T> {
     let out: Vec<T> = Vec.with_capacity(xs.len() * n)
     for _i in 0..n {
-        for x in xs { out.push(x) }
+        for x in xs {
+            let item: T = x
+            out.push(item)
+        }
     }
     out
 }

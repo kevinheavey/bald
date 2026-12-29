@@ -46,6 +46,17 @@ impl<'tcx> Tr<'tcx> {
             && self.refers(sig.output())
     }
 
+    /// Whether the references in what a function returns live for ever, whatever it is given.
+    pub fn lasts(&self, def: DefId) -> bool {
+        let output = self.tcx.fn_sig(def).skip_binder().skip_binder().output();
+        let fixed = |part: ty::GenericArg<'tcx>| match part.kind() {
+            ty::GenericArgKind::Lifetime(region) => region.is_static(),
+            ty::GenericArgKind::Type(t) => !matches!(t.kind(), ty::Param(_) | ty::Alias(..)),
+            _ => true,
+        };
+        output.walk().all(fixed) && self.refers(output)
+    }
+
     /// Whether a function can neither store nor return its `i`th argument, a reference: its lifetime
     /// is in no other part of the signature. One to a constant may be stored as a copy.
     pub fn only_looked_at(&self, def: DefId, i: usize) -> bool {
@@ -243,7 +254,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// The variable that a place is in, or that a function finds it in.
-    fn lender(&self, e: ExprId) -> Option<HirId> {
+    pub fn lender(&self, e: ExprId) -> Option<HirId> {
         let e = self.peel(e);
         match &self.thir[e].kind {
             ExprKind::Field { lhs: of, .. }
@@ -345,8 +356,36 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Whether a name is that of a parameter which the function only reads.
+    /// Whether a place is in something that a caller lends to be changed.
+    pub fn in_param(&self, place: &str) -> bool {
+        let root = place.split(['.', '[']).next().unwrap();
+        self.params.iter().any(|(given, t)| given == root && t.ref_mutability() == Some(ty::Mutability::Mut))
+    }
+
     pub fn is_param(&self, name: &str) -> bool {
         self.params.iter().any(|(given, t)| given == name && t.ref_mutability() == Some(ty::Mutability::Not))
+    }
+
+    /// A place in a variable that owns it, read through a view of the variable. Blood lets the view that
+    /// `Box.view` gives leave an arm only so.
+    pub fn seen_whole(&mut self, place: ExprId, text: String, span: Span) -> R<String> {
+        let Some((root, rest)) = text.split_once('.') else { return Ok(text) };
+        let Some(var) = crate::order::root(&self.thir, place) else { return Ok(text) };
+        if self.var_text(var).as_deref() != Some(root) || self.is_view(root) || self.is_param(root) {
+            return Ok(text);
+        }
+        let mut e = place;
+        while let ExprKind::Field { lhs, .. } | ExprKind::Deref { arg: lhs } | ExprKind::Borrow { arg: lhs, .. } =
+            self.thir[self.peel(e)].kind
+        {
+            e = lhs;
+        }
+        let t = self.et(e);
+        if t.is_ref() {
+            return Ok(text);
+        }
+        let shown = self.tr.ty(t, span)?;
+        Ok(format!("{}.{rest}", self.temp("whole", &format!("view {shown}"), root)))
     }
 
     /// Refuse to take views out of there.

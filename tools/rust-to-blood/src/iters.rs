@@ -1712,7 +1712,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 let counted = matches!(pipe.stages.first(), Some(Stage::Enumerate(_, false)))
                     && whole
-                    && !base.starts_with("rs.");
+                    && !base.starts_with("rs.")
+                    // Blood ties the views of texts in `base[i]` to the turn of the loop.
+                    && !matches!(t.peel_refs().kind(), ty::Tuple(_) if !is_mut(t) && self.tr.owns_text(t.peel_refs()));
                 if is_mut(t) || counted {
                     let i = self.fresh("i");
                     let end = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };
@@ -1744,7 +1746,26 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     lines!(format!("for {i} in {start}..{end}"), |_cx| format!("{base}[{i}]"));
                 }
                 let name = self.fresh(hint_);
+                let of = t.builtin_deref(true).unwrap_or(t);
+                if whole
+                    && self.tr.adt_is(of, "Vec")
+                    && crate::models::generic_first(of).is_ref()
+                    && self.is_path(&whole_base)
+                {
+                    // Blood takes the lists for what the views in them are of.
+                    let i = self.fresh("i");
+                    let shown = self.tr.ty(of, span)?;
+                    lines!(format!("for {i} in 0..{whole_base}.len()"), |cx| {
+                        cx.push(format!("let {name}: view {shown} = {whole_base}[{i}]"));
+                        name
+                    });
+                }
                 self.items.insert(name.clone());
+                let refs = format!("let {whole_base}: [view ");
+                let refs = t.is_ref() && self.out.iter().any(|l| l.starts_with(&refs));
+                if (of.is_ref() || refs) && !of.peel_refs().is_str() && !of.peel_refs().is_slice() {
+                    self.see_view(&name);
+                }
                 lines!(format!("for {name} in {whole_base}"), |_cx| name)
             }
             Src::Range { lo, hi, inclusive, t: shown, back, .. } => {
@@ -2532,7 +2553,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.put_collection(t, place, x, item, span)? {
             return Ok(());
         }
-        let given = if item.is_ref() && item.peel_refs().is_slice() && self.is_path(x) {
+        let lent = item.is_ref() && !item.peel_refs().is_str() && self.is_path(x);
+        let given = if lent && (item.peel_refs().is_slice() || self.tr.ty(item, span)?.starts_with("view ")) {
             // An item of a loop is only lent, and a variable is not.
             let shown = self.tr.ty(item, span)?;
             self.temp("part", &shown, x)

@@ -564,6 +564,20 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// The type of the variable that a place is in.
+    pub fn root_type(&self, mut e: ExprId) -> Option<Ty<'tcx>> {
+        loop {
+            e = self.peel(e);
+            e = match &self.thir[e].kind {
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
+                ExprKind::PointerCoercion { source, .. } => *source,
+                ExprKind::Field { lhs, .. } => *lhs,
+                ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. } => return Some(self.et(e)),
+                _ => return None,
+            }
+        }
+    }
+
     /// The text of the variable that a `&mut` argument goes into.
     pub fn root_text(&self, mut e: ExprId) -> Option<String> {
         loop {

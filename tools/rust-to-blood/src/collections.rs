@@ -1229,7 +1229,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if self.tr.changes(pipe.item) {
             return no(span, "the groups of `as_chunks` with a cell in them");
         }
-        let group = self.tr.ty(pipe.item, span)?;
+        let group = self.tr.ty(pipe.item.builtin_deref(true).unwrap_or(pipe.item), span)?;
         let list = self.temp("groups", &format!("Vec<{group}>"), "[]");
         self.each(pipe, Vec::new(), None, "group", span, &mut |cx, x| {
             cx.push(format!("{list}.push({x})"));

@@ -10,7 +10,7 @@ use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
 /// Whether `name` is a word of `line`.
-fn mentions(line: &str, name: &str) -> bool {
+pub fn mentions(line: &str, name: &str) -> bool {
     line.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == name)
 }
 
@@ -90,7 +90,20 @@ pub fn given_back(lines: &mut [String]) {
         let lent = line.strip_suffix("[..]").filter(|_| value.starts_with("b\""));
         lent.unwrap_or(line).to_owned()
     };
-    if last.contains("\"[..]") {
+    // Literals of different lengths alone are one type only as slices.
+    let other = |line: &str| {
+        let value = line.trim_start().rsplit_once(" => ").map_or("b\"", |l| l.1);
+        !["b\"", "{", "return", "rs.panic", "break", "continue"].iter().any(|v| value.starts_with(v))
+    };
+    let bare = |line: &str| {
+        let line = line.trim_start();
+        !line.is_empty() && !["b\"", "}", "let ", "return", "break", "rs."].iter().any(|v| line.starts_with(v))
+    };
+    let mut rest = last.lines().skip(1);
+    let said = !last.starts_with("let ")
+        || !last.contains('\n')
+        || if last.contains(" => ") { rest.any(other) } else { rest.any(bare) };
+    if said && last.contains("\"[..]") {
         *last = last.split('\n').map(whole).collect::<Vec<_>>().join("\n");
     }
 }
@@ -518,7 +531,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if slice && self.views.contains(&text) { format!("{text}[..]") } else { text }
     }
 
-    fn uncoerced(&self, e: ExprId) -> ExprId {
+    pub fn uncoerced(&self, e: ExprId) -> ExprId {
         match &self.thir[self.referent(e)].kind {
             ExprKind::PointerCoercion { source, .. } => self.uncoerced(*source),
             _ => self.referent(e),

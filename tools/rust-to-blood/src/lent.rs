@@ -647,7 +647,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         if let Clo::Item { def, args } = clo {
             let (found, args) = self.resolve(*def, args, span)?;
-            if found.is_local() && !self.tr.tcx.is_constructor(found) && !self.tr.copies_text(found) {
+            if found.is_local()
+                && !self.tr.tcx.is_constructor(found)
+                && !self.tr.copies_text(found)
+                && !self.tr.moves_lent(found)
+            {
                 let name = self.tr.instance(found, args);
                 let name = self.as_pointer(name, found, t, &inputs, output, span)?;
                 self.calls.insert(name.clone());

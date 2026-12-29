@@ -245,6 +245,7 @@ fn written<'tcx>(
     let mut lines = std::mem::take(&mut cx.out);
     let mut own = cx.body(body, false)?;
     crate::gaps::given_back(&mut own);
+    cx.part_params(&mut own, span)?;
     lines.extend(own);
     lines.splice(0..0, std::mem::take(&mut cx.tops));
     let mut hints = tr_inline(cx.tr, def);
@@ -453,7 +454,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn push(&mut self, line: impl Into<String>) {
-        let line = line.into();
+        let mut line = line.into();
+        if line.starts_with("let ") && line.lines().next().is_some_and(|l| l.contains(": [u8] = ")) {
+            // The type is said here, and a part of a literal could not leave the function.
+            let mut whole = [line];
+            crate::gaps::given_back(&mut whole);
+            [line] = whole;
+        }
         if let Some((name, _)) = line.strip_prefix("let ").and_then(|l| l.split_once(": view "))
             && is_name(name)
         {
@@ -464,6 +471,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && is_name(name)
         {
             self.views.insert(format!("{name}?"));
+        }
+        // So is what a `let .Some(x)` finds there.
+        if let Some((name, of)) = line.strip_prefix("let .Some(").and_then(|l| l.split_once(") = "))
+            && of.split_once(" else").is_some_and(|(of, _)| self.views.contains(&format!("{of}?")))
+        {
+            self.views.insert(name.to_owned());
         }
         self.out.push(line);
     }
@@ -598,7 +611,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(name.clone());
         }
         let shown = self.tr.constant_types[&text].clone();
-        let base = text.trim_end_matches("()").to_lowercase();
+        let base = text.trim_end_matches("_const()").to_lowercase();
         let mut value = text.clone();
         if let (true, Some(item)) = (made, item) {
             let whole = self.fresh(&format!("all_{base}"));
@@ -749,7 +762,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.out.extend(more);
                 let place = self.out_of_box(*lhs, place, span)?;
                 let place = self.flat(place);
-                if place.ends_with(']') && place.rsplit('[').next().unwrap().contains("..") {
+                if ["if ", "match "].iter().any(|k| place.trim_start_matches('(').starts_with(k)) {
+                    return no(span, "assigning to a place that is chosen by an expression");
+                }
+                if place.ends_with(']') && split_slice(&place).is_some() {
                     // An array inside a longer slice.
                     let value = self.hold(&value, self.et(*rhs), "value", span)?;
                     self.push(format!("rs.copy_from(mut {place}, {value})"));
@@ -2376,6 +2392,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if name == to {
             return Ok(text.to_owned());
         }
+        if text.trim_start_matches('(').starts_with("match ") {
+            // The numbers in the arms have a type only in a variable.
+            let held = self.hold(text, from, "value", span)?;
+            return Ok(format!("{held}.to_{to}()"));
+        }
         let plain = unsuffixed(text);
         if is_literal(text) && !plain.starts_with('-') && plain != text && plain.parse::<u128>().is_ok_and(|n| n < 128)
         {
@@ -2404,6 +2425,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             (ty::Adt(def, _), ty::Int(_) | ty::Uint(_)) if def.is_enum() => {
                 let name = self.discriminant(from, *def, span)?;
+                let text = text.strip_prefix("move ").unwrap_or(text);
                 let to = self.int_name(to).unwrap();
                 Ok(if to == "i64" { format!("{name}({text})") } else { format!("{name}({text}).to_{to}()") })
             }
@@ -2660,7 +2682,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(Some(format!("{base}[{}]", unsuffixed(&index))));
                 }
                 let (low, high) = self.bounds(args[1], span)?;
-                let high = if low.is_empty() && high.is_empty() { format!("{base}.len()") } else { high };
+                let whole = low.is_empty() && high.is_empty();
+                if whole && container.is_array() {
+                    return Ok(Some(format!("{base}[..]")));
+                }
+                let high = if whole { format!("{base}.len()") } else { high };
                 Ok(Some(format!("{base}[{}..{}]", range_end(&low), range_end(&high))))
             }
             "std::ops::Deref::deref" | "std::ops::DerefMut::deref_mut" => {
@@ -2971,6 +2997,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.closure_arg(e);
         }
         let mut text = self.val(e)?;
+        if self.tr.is_copy(t)
+            && let Some(name) = text.strip_prefix("move ")
+        {
+            // What was made for this place, but the function takes a copy.
+            text = name.to_owned();
+        }
+        if t.is_ref() && t.peel_refs().is_slice() && text.starts_with("rs.unwrap(") {
+            // Blood asks for an `Option` of a slice where one of a `Vec` is given.
+            let of = self.listed_in(e);
+            if self.tr.adt_is(of, "Vec") {
+                let shown = self.tr.ty(of, span)?;
+                return Ok(self.temp("list", &shown, &text));
+            }
+        }
         if !t.is_ref() && self.tr.owns_text(t) {
             // It is lent, and the result may be its text.
             text.truncate(text.strip_suffix(".clone()").map_or(text.len(), str::len));
@@ -3329,7 +3369,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 cx.expanded(body, returns, output, span)
             });
         }
-        if self.cuts_view(args, sig.inputs(), span) && !self.tr.recurs(def) {
+        let moves = self.tr.moves_lent(def);
+        if moves && self.tr.recurs(def) {
+            return no(span, "a function that calls itself and points a view in what it is lent further along");
+        }
+        if (moves || self.cuts_view(args, sig.inputs(), span)) && !self.tr.recurs(def) {
             let open = self.cutting.len();
             let roots: Vec<_> = args.iter().filter_map(|&a| self.root_text(a)).collect();
             self.cutting.extend(roots);
@@ -3346,7 +3390,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let inputs = sig.inputs().to_vec();
         let mut texts = self.operands(args, |cx, i, e| cx.arg(e, inputs[i]))?;
         let views = |t: Ty<'tcx>, cx: &Self| t.is_ref() || cx.tr.holds_view(t);
-        if texts.iter().any(|t| t.starts_with("mut lent"))
+        // Blood takes a result that lives for ever for a view of what the function may change.
+        let lasts = !self.tr.recurs(def)
+            && self.tr.lasts(def)
+            && args.iter().zip(&inputs).any(|(&e, t)| {
+                let own = |name: &String| !self.params.iter().any(|(given, _)| given == name);
+                let of = self.lent_from(e);
+                let made_here = || self.root_type(of).is_some_and(|t| !t.is_ref());
+                t.ref_mutability() == Some(ty::Mutability::Mut) && self.root_text(e).as_ref().is_some_and(own)
+                    || t.is_ref() && made_here() && self.root_text(of).is_some_and(|n| own(&n) && !self.is_view(&n))
+            });
+        if (lasts || texts.iter().any(|t| t.starts_with("mut lent")))
             && views(sig.output(), self)
             && self.output.is_some_and(|t| views(t, self))
         {

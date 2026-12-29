@@ -463,6 +463,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// `a == b`
     pub fn equal(&mut self, ta: Ty<'tcx>, tb: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
         let (ta, tb) = (ta.peel_refs(), tb.peel_refs());
+        let b = &match b.trim_start_matches('(').starts_with("match ") && tb.is_str() && b.contains("=> \"") {
+            // Blood gives the arms one type only for a variable.
+            true => self.temp("text", "view str", b),
+            false => b.to_owned(),
+        };
         if ta.is_unit() {
             return Ok("true".into());
         }
@@ -514,11 +519,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// `a < b`
     pub fn less(&mut self, t: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
         let t = t.peel_refs();
+        let (a, b) = (&self.typed_key(t, a, span)?, &self.typed_key(t, b, span)?);
         if self.tr.derived_ord(t) && !matches!(t.kind(), ty::Array(..) | ty::Slice(_)) && !self.holds_array(t) {
             return Ok(format!("{} < {}", atom(a), atom(b)));
         }
         let order = self.order(t, a, b, span)?;
         Ok(format!("{order} == .Less"))
+    }
+
+    /// The numbers in the arms of a `match` have a type only in a variable.
+    fn typed_key(&mut self, t: Ty<'tcx>, text: &str, span: Span) -> R<String> {
+        let arms = t.is_integral() && text.trim_start_matches('(').starts_with("match ");
+        if arms { self.hold(text, t, "key", span) } else { Ok(text.to_owned()) }
     }
 
     fn holds_array(&self, t: Ty<'tcx>) -> bool {
@@ -605,6 +617,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// `a.cmp(b)`
     pub fn order(&mut self, t: Ty<'tcx>, a: &str, b: &str, span: Span) -> R<String> {
         let t = t.peel_refs();
+        let (a, b) = (&self.typed_key(t, a, span)?, &self.typed_key(t, b, span)?);
         if self.tr.adt_is(t, "Reverse") {
             let of = generic_first(t);
             return self.order(of, &format!("{}.value", atom(b)), &format!("{}.value", atom(a)), span);
@@ -787,7 +800,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             let sig = self.tr.signature(found, found_args);
-            if self.expands(&sig) || self.tr.copies_text(found) || self.tr.carries(sig.output()) {
+            if self.expands(&sig)
+                || self.tr.copies_text(found)
+                || self.tr.moves_lent(found)
+                || self.tr.carries(sig.output())
+            {
                 if self.tr.is_iterator(sig.output()) {
                     return no(span, "a function over iterators as a value");
                 }
@@ -1233,6 +1250,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(to, "String") {
             return match of.kind() {
                 ty::Str if x.starts_with('"') => Ok(x.to_owned()),
+                ty::Str if x.starts_with("match ") || x.starts_with("if ") => {
+                    Ok(format!("{}.to_owned()", self.temp("text", "view str", x)))
+                }
                 ty::Str => Ok(format!("{}.to_owned()", atom(x))),
                 ty::Char => Ok(format!("std.text.from_scalar({x})")),
                 _ if self.tr.adt_is(of, "String") => Ok(format!("{}.to_owned()", atom(x))),
@@ -1301,7 +1321,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ty::Array(item, n) => {
                 let Some(n) = n.try_to_target_usize(self.tr.tcx) else { return no(span, "an array length") };
-                format!("[{}; {n}]", self.default_of(*item, span)?)
+                let one = self.default_of(*item, span)?;
+                if !self.tr.is_copy(*item) && n <= 32 {
+                    // Blood repeats only what it can copy, and a default has no effects.
+                    format!("[{}]", vec![one; n as usize].join(", "))
+                } else {
+                    format!("[{one}; {n}]")
+                }
             }
             ty::Adt(def, args) => {
                 if let Some(text) = self.shared_made(t, None, span)? {
@@ -1422,8 +1448,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "count_zeros" => small(format!("(~{x}).popcount()")),
             "trailing_ones" => small(format!("(~{x}).trailing_zeros()")),
             "leading_ones" => small(format!("(~{x}).leading_zeros()")),
-            "swap_bytes" => format!("{x}.swap_bytes()"),
-            "to_be" | "from_be" => format!("{x}.swap_bytes()"),
+            "swap_bytes" | "to_be" | "from_be" => match self.int_name(own).unwrap_or_default().strip_prefix('i') {
+                // Only an unsigned number has it.
+                Some(bits) => format!("{x}.to_u{bits}().swap_bytes().to_i{bits}()"),
+                None => format!("{x}.swap_bytes()"),
+            },
             "to_le" | "from_le" => a[0].clone(),
             "reverse_bits" => format!("{x}.reverse_bits()"),
             "isqrt" => format!("{x}.isqrt()"),
@@ -1851,6 +1880,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 // What is lent of a value made here must stay after the `match`.
                 let from = self.borrowed_arg(args[0]);
                 let whole = self.et(from);
+                let text = if method == "as_deref" && self.tr.adt_is(item, "Box") {
+                    self.seen_whole(from, text, span)?
+                } else {
+                    text
+                };
                 let made = !copied && !whole.is_ref() && !self.is_path(&text) && !self.is_place(from);
                 let text = if made {
                     if self.tr.dropped(whole) != crate::host::Dropped::Never {
@@ -1915,8 +1949,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             subject = format!("{}{subject}", self.tr.ty(whole, span)?);
         }
         subject = self.named_none(subject, whole, span)?;
-        let bare = |l: &str| [".Some(", ".None", ".Ok(", ".Err("].iter().any(|v| l.trim_start().starts_with(v));
-        if subject.starts_with("(if ") && subject.lines().any(bare) {
+        let lent = subject.starts_with("rs.unwrap(") && self.tr.holds_view(whole);
+        if bare_choice(&subject) || lent {
             // Blood knows the type of such arms only from a variable.
             let shown = self.tr.ty(whole, span)?;
             subject = self.temp("found", &shown, &subject);
@@ -1928,6 +1962,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             _ => cx.passed(v, t),
         };
+        let alone = |cx: &mut Self, v: &str| cx.handed(v, output, span);
         Ok(Some(match method {
             "unwrap" | "expect" if !result => {
                 let message = if method == "expect" { Some(self.view(args[1])?) } else { None };
@@ -1962,7 +1997,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.fork(
                     &subject,
                     yes,
-                    |cx, v| Ok(give(cx, v, output)),
+                    |cx, v| alone(cx, v),
                     no_,
                     |cx, e| {
                         let text = cx.temp("message", "str", &message);
@@ -1978,9 +2013,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.fork(
                         &subject,
                         (good, "v"),
-                        |cx, v| Ok(give(cx, v, output)),
+                        |cx, v| alone(cx, v),
                         (bad.0, if result { "_" } else { "" }),
-                        |cx, _| Ok(if is_literal(&other) { unsuffixed(&other) } else { give(cx, &other, output) }),
+                        |cx, _| if is_literal(&other) { Ok(unsuffixed(&other)) } else { alone(cx, &other) },
                     )?
                 } else {
                     // Rust evaluates it either way.
@@ -1988,16 +2023,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.fork(
                         &subject,
                         (good, "v"),
-                        |cx, v| Ok(give(cx, v, output)),
+                        |cx, v| alone(cx, v),
                         (bad.0, if result { "_" } else { "" }),
-                        |cx, _| Ok(give(cx, &other, output)),
+                        |cx, _| alone(cx, &other),
                     )?
                 }
             }
             "unwrap_or_default" => self.fork(
                 &subject,
                 (good, "v"),
-                |cx, v| Ok(give(cx, v, output)),
+                |cx, v| alone(cx, v),
                 (bad.0, if result { "_" } else { "" }),
                 |cx, _| cx.default_of(output, span),
             )?,
@@ -2006,7 +2041,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.fork(
                     &subject,
                     (good, "v"),
-                    |cx, v| Ok(give(cx, v, output)),
+                    |cx, v| alone(cx, v),
                     bad,
                     |cx, e| {
                         let given = if result { vec![(e.to_owned(), error.unwrap())] } else { Vec::new() };
@@ -2236,6 +2271,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(self.temp("part", &shown, text));
         }
         let whole = t.peel_refs();
+        if t.is_ref() && self.is_path(text) && self.items.contains(text.split('.').next().unwrap()) {
+            // The name of a loop's item is no view by itself, nor is a part of it.
+            let shown = self.tr.ty(t, span)?;
+            if shown.starts_with("view ") && !whole.is_str() {
+                return Ok(self.temp("part", &shown, text));
+            }
+            if text.contains('.') {
+                return Ok(format!("{text}.clone()"));
+            }
+        }
         if t.is_ref() && (whole.is_str() || whole.is_slice()) && self.fixed.contains(text) {
             // Blood keeps nothing that a parameter views, but a copy of the view.
             return Ok(format!("{text}.clone()"));
@@ -2500,6 +2545,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Vec::push" => {
                 let a = texts!();
                 let of = self.et(args[1]);
+                if of.is_ref() && of.peel_refs().is_slice() && self.in_param(&a[0]) {
+                    let list = self.uncoerced(args[1]);
+                    if let ExprKind::Array { fields } = &self.thir[list].kind
+                        && of.peel_refs().builtin_index() != Some(self.tr.tcx.types.u8)
+                    {
+                        let what = if fields.is_empty() { "`&[]`" } else { "a list of constants" };
+                        return no(span, format!("{what} kept in what a function is lent"));
+                    }
+                }
                 let x = self.stored(&a[1], of, span)?;
                 let x = self.passed(&x, of);
                 return unit(self, format!("{}.push({x})", a[0]));
@@ -2548,8 +2602,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return unit(self, format!("{}.append_move(std.mem.replace(mut {}, []))", a[0], a[1]));
             }
             "Vec::extend_from_slice" => {
-                let a = texts!();
+                let mut a = texts!();
                 let bytes = item(self, args[0]) == self.tr.tcx.types.u8;
+                if a[1].starts_with("if ") || a[1].starts_with("match ") {
+                    let arms = a[1].lines().map(|l| l.trim_start().rsplit(" => ").next().unwrap());
+                    if arms.filter(|l| l.starts_with("b\"")).count() > 1 {
+                        // Literals of different lengths are one type only where it is said.
+                        a[1] = self.temp("bytes", "[u8]", &a[1]);
+                    }
+                }
                 return unit(self, extend(bytes, &a[0], &a[1]));
             }
             "Vec::resize" => {
@@ -2627,7 +2688,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "Vec::retain" => {
                 let v = self.mut_place(args[0])?;
-                let clo = self.closure_arg_text(args[1])?;
+                let mut clo = self.closure_arg_text(args[1])?;
+                if self.tr.adt_is(item(self, args[0]), "String") {
+                    // Blood lends the texts themselves.
+                    clo = clo.replacen(": view str)", ": str)", 1);
+                }
                 return unit(self, format!("{v}.retain({clo})"));
             }
             "slice::sort" | "slice::sort_unstable" => {
@@ -2703,15 +2768,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let at = self.val(args[2])?;
                 return unit(self, format!("rs.copy_within(mut {to}, {low}, {high}, {})", unsuffixed(&at)));
             }
-            "slice::len"
-                if let ExprKind::PointerCoercion { source, .. } = self.thir[self.peel(args[0])].kind
-                    && matches!(self.thir[self.peel(source)].kind, ExprKind::Call { .. })
-                    && self.et(source).peel_refs().is_array() =>
-            {
-                // Blood counts no items of an array that a call lends.
-                let shown = self.tr.ty(self.et(source), span)?;
-                let text = self.val(source)?;
-                format!("{}.len()", self.temp("items", &shown, &text))
+            "slice::len" if self.et(self.uncoerced(args[0])).peel_refs().is_array() => {
+                // Blood counts the items of a slice, not of a view of an array.
+                let source = self.uncoerced(args[0]);
+                let text = if self.is_place(source) { self.place(source)? } else { self.val(source)? };
+                let text = if self.is_path(&text) {
+                    text
+                } else {
+                    let shown = self.tr.ty(self.et(source), span)?;
+                    self.temp("items", &shown, &text)
+                };
+                format!("{text}{}.len()", if self.is_view(&text) { "[..]" } else { "" })
             }
             "slice::contains" => {
                 let a = texts!();
@@ -2803,11 +2870,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "slice::split_first" | "slice::split_last" => {
                 let base = self.place(args[0])?;
-                let base = if self.is_path(&base) {
+                // Blood keeps no part of a view that is itself changed later.
+                let of = self.lent_from(args[0]);
+                let moves = self.root_type(of).is_some_and(|t| {
+                    let lent = t.is_ref() && self.lender(of).is_some_and(|var| self.is_mutable(var));
+                    lent || crate::pats::is_mut_ref(t)
+                        && t.peel_refs().is_slice()
+                        && !t.builtin_deref(true).unwrap().is_slice()
+                });
+                let base = if self.is_path(&base) && !moves {
                     base
                 } else {
                     let t = self.et(args[0]);
-                    self.hold(&base, t, "items", span)?
+                    let shown = self.tr.ty(t, span)?;
+                    self.temp("items", &shown, &base)
                 };
                 let shown = self.tr.ty(t, span)?;
                 let pair = if name == "slice::split_first" {
@@ -3358,4 +3434,12 @@ fn in_range(low: &str, high: &str, base: &str) -> String {
         (Ok(_), Ok(_)) => "false".to_owned(),
         _ => format!("{low} <= {high} && {high} <= {base}.len()"),
     }
+}
+
+/// Whether a text is an `if` with arms that say no type, like `.None`.
+pub fn bare_choice(text: &str) -> bool {
+    let bare = [".Some(", ".None", ".Ok(", ".Err("];
+    (text.starts_with("(if ") || text.starts_with("if "))
+        && (bare.iter().any(|v| text.contains(&format!("{{ {v}")))
+            || text.lines().any(|l| bare.iter().any(|v| l.trim_start().starts_with(v))))
 }

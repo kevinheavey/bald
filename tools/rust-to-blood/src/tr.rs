@@ -129,6 +129,8 @@ pub struct Tr<'tcx> {
     /// Functions that exist only where they are called.
     expanded: Vec<String>,
     copies: HashMap<DefId, bool>,
+    /// See `moves_lent`.
+    pub moved: HashMap<DefId, bool>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
     instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
@@ -164,6 +166,7 @@ impl<'tcx> Tr<'tcx> {
             base: HashMap::new(),
             expanded: Vec::new(),
             copies: HashMap::new(),
+            moved: HashMap::new(),
             pointed: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
@@ -223,7 +226,7 @@ impl<'tcx> Tr<'tcx> {
                 let path = self.path(id);
                 if shared && path.contains("::") {
                     let modules: Vec<_> =
-                        path.split("::").filter(|p| !p.starts_with('{') && !p.contains('<')).collect();
+                        path.split("::").filter(|p| !p.starts_with('{') && !p.contains(['<', '>'])).collect();
                     let modules = modules[..modules.len() - 1].join("_");
                     let upper = name.starts_with(|c: char| c.is_ascii_uppercase());
                     full = match self.tcx.def_kind(id) {
@@ -281,7 +284,7 @@ impl<'tcx> Tr<'tcx> {
             // out where it is called.
             let sig = self.signature(id.to_def_id(), args);
             let made = self.lends(sig.output()) || self.carries(sig.output());
-            if self.expands(&sig) || made || self.copies_text(id.to_def_id()) {
+            if self.expands(&sig) || made || self.copies_text(id.to_def_id()) || self.moves_lent(id.to_def_id()) {
                 let path = self.path(id.to_def_id());
                 self.expanded.push(path);
                 continue;
@@ -405,7 +408,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
-            || sig.inputs().iter().any(|&t| self.closure_lends(t) || self.closure_takes_lent(t))
+            || sig.inputs().iter().any(|&t| self.closure_lends(t) || self.closure_takes_lent(t) || moves_view(t))
     }
 
     /// Whether this is a closure or function that returns a `&mut`.
@@ -450,6 +453,9 @@ impl<'tcx> Tr<'tcx> {
             return false;
         }
         let output = self.tcx.fn_sig(def).instantiate_identity().skip_norm_wip().skip_binder().output();
+        let env = ty::TypingEnv::post_analysis(self.tcx, def);
+        let known = self.tcx.try_normalize_erasing_regions(env, ty::Unnormalized::new_wip(output));
+        let output = known.unwrap_or(output);
         let text = output.walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() && t.peel_refs().is_str()));
         let part = |t: Ty<'tcx>| t.peel_refs().builtin_index().unwrap_or(t.peel_refs());
         let fields = output.walk().filter_map(|a| a.as_type()).filter_map(|t| match t.kind() {
@@ -463,7 +469,8 @@ impl<'tcx> Tr<'tcx> {
         let lent: Vec<Ty<'tcx>> = (output.walk().chain(fields))
             .filter_map(|a| a.as_type().filter(|t| t.is_ref() && !t.peel_refs().is_str()).map(part))
             .collect();
-        if !text && lent.is_empty() {
+        let deep = text || self.keeps_view_of_text(output, &mut HashSet::new());
+        if !deep && lent.is_empty() {
             return false;
         }
         if self.tcx.hir_maybe_body_owned_by(id).is_none() {
@@ -494,7 +501,10 @@ impl<'tcx> Tr<'tcx> {
                 let empty = |t: Ty<'tcx>| t.peel_refs().builtin_index().is_some_and(|i| i != tcx.types.u8);
                 e.ty.is_ref()
                     && empty(e.ty)
-                    && matches!(ty.kind(), ty::FnDef(def, _) if self.path(*def) == "std::default::Default::default")
+                    && matches!(ty.kind(), ty::FnDef(def, _) if {
+                        let path = self.path(*def);
+                        path == "std::default::Default::default" || path.ends_with("::unwrap_or_default")
+                    })
             }
             _ => false,
         });
@@ -515,7 +525,7 @@ impl<'tcx> Tr<'tcx> {
             if d.is_local() {
                 self.copies_text(d)
             } else {
-                text && matches!(
+                deep && matches!(
                     self.path(d).as_str(),
                     "std::str::from_utf8" | "std::ffi::OsStr::to_str" | "std::path::Path::to_str"
                 )
@@ -523,6 +533,17 @@ impl<'tcx> Tr<'tcx> {
         });
         self.copies.insert(def, copies);
         copies
+    }
+
+    /// Whether there is a `&str` in it at any depth.
+    fn keeps_view_of_text(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        t.walk().filter_map(|a| a.as_type()).any(|t| match t.kind() {
+            ty::Ref(_, of, _) => of.is_str(),
+            ty::Adt(def, args) if def.did().is_local() && seen.insert(t) => {
+                def.all_fields().any(|f| self.keeps_view_of_text(f.ty(self.tcx, args).skip_norm_wip(), seen))
+            }
+            _ => false,
+        })
     }
 
     /// Whether a function can put the views in its arguments into something of its caller's.
@@ -1118,7 +1139,7 @@ impl<'tcx> Tr<'tcx> {
                 let bytes: Vec<u8> = value.to_branch().iter().map(|b| b.to_leaf().to_u8()).collect();
                 return Ok(quote(std::str::from_utf8(&bytes).map_err(|_| (span, "string constant".to_owned()))?));
             }
-            ty::Float(_) => return no(span, format!("a constant with a `{t}`")),
+            ty::Float(_) | ty::RawPtr(..) | ty::FnPtr(..) => return no(span, format!("a constant with a `{t}`")),
             ty::Pat(inner, _) => {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
@@ -1271,6 +1292,11 @@ impl<'tcx> Tr<'tcx> {
         {
             return no(span, format!("a constant with a list of {meta} items"));
         }
+        if let ty::Array(_, len) = t.peel_refs().kind()
+            && let Some(len) = len.try_to_target_usize(tcx).filter(|&n| n > 50_000)
+        {
+            return no(span, format!("a constant with a list of {len} items"));
+        }
         let value = match tcx.const_eval_global_id_for_typeck(self.env(), id, span) {
             Ok(Ok(tree)) => Some(ty::Value { ty: t, valtree: tree }),
             _ => None,
@@ -1304,7 +1330,7 @@ impl<'tcx> Tr<'tcx> {
             t.peel_refs().walk().any(|a| a.as_type().is_some_and(|t| t.is_ref())) || self.holds_view(t.peel_refs());
         let made = if texts {
             // Blood has no constant with texts inside.
-            let name = self.unique(safe(&name.to_lowercase()));
+            let name = self.unique(format!("{}_const", safe(&name.to_lowercase())));
             self.constants.insert(name.clone(), format!("\nfn {name}() -> {shown} {{\n{}\n}}\n", unsuffixed(&text)));
             format!("{name}()")
         } else {
@@ -1484,4 +1510,10 @@ fn indent(text: &str) -> String {
         depth = depth.saturating_add_signed(level);
     }
     out
+}
+
+/// `&mut &[T]` or `&mut &str`: Blood lends no variable that is itself a view, to point it elsewhere.
+fn moves_view(t: Ty<'_>) -> bool {
+    let ty::Ref(_, of, ty::Mutability::Mut) = t.kind() else { return false };
+    of.is_ref() && matches!(of.peel_refs().kind(), ty::Slice(_) | ty::Str)
 }
