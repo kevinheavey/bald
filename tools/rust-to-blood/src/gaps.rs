@@ -131,8 +131,13 @@ impl<'tcx> Cx<'_, 'tcx> {
             return true;
         }
         let t = self.et(scrutinee);
+        let lists = t.is_ref() && (t.peel_refs().is_slice() || t.peel_refs().is_array()) && self.effects(scrutinee);
         arms.iter().any(|&a| {
             let Some(guard) = thir[a].guard else { return false };
+            // Blood compares no lists in a guard.
+            if lists && irrefutable(&thir[a].pattern) && self.calls_in(guard) {
+                return true;
+            }
             alternatives(&thir[a].pattern).into_iter().any(|pat| {
                 let steps = self.trial(|cx| {
                     let (pat, t) = deref(pat, t);
@@ -436,12 +441,18 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The value of an arm may view a text that was made in it: Blood needs the variable before the `match`.
     pub fn checked_before(&mut self, lines: &mut [String], value: &str) {
+        let used = lines.join("\n");
         for line in lines {
             let Some((name, rest)) = line.strip_prefix("let ").and_then(|l| l.split_once(": ")) else { continue };
             let Some((shown, text)) = rest.split_once(" = ") else { continue };
             let none = match shown {
                 "Option<str>" => ".None",
                 "str" => "\"\"",
+                "Result<str, rs.Utf8Error>" if used.contains(&format!("rs.utf8_view({name})")) => {
+                    self.push(format!("let {name}: {shown} = .Ok(\"\")"));
+                    *line = format!("{name} = {text}");
+                    continue;
+                }
                 _ => continue,
             };
             if name.starts_with("checked") && (value == name || value.contains(&format!("({name})"))) {

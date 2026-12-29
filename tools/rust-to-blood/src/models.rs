@@ -1748,7 +1748,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
             let (mut lines, value) = cx.buffer(|cx| f(cx, &name))?;
-            if value.starts_with("checked") || value.starts_with("rs.text_view(checked") {
+            // Or the value is a name for what holds such a view.
+            let named = format!("let {value}: ");
+            let views = |l: &String| l.lines().next().is_some_and(|l| l.starts_with(&named) && l.contains("view str"));
+            if value.starts_with("checked") || value.starts_with("rs.text_view(checked") || lines.iter().any(views) {
                 cx.checked_before(&mut lines, &value);
             }
             let pattern = if name.is_empty() { format!(".{variant}") } else { format!(".{variant}({name})") };

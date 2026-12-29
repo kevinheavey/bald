@@ -85,6 +85,71 @@ enum Kind {
     Data,
 }
 
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    /// Points its own view further along.
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (head, tail) = self.0.split_at_checked(count)?;
+        self.0 = tail;
+        Some(head)
+    }
+
+    fn pair(&mut self) -> Option<(u8, u8)> {
+        let head = self.take(2)?;
+        Some((head[0], head[1]))
+    }
+}
+
+fn count(lists: &[Option<Vec<u32>>]) -> Option<usize> {
+    let list: &[u32] = lists.first()?.as_ref()?;
+    Some(list.len())
+}
+
+/// The list leaves two loops at once, and is used after them.
+fn until(rows: &[&[u32]], stop: u32) -> Vec<u32> {
+    let mut out = Vec::new();
+    for row in rows {
+        for &x in *row {
+            if x == stop {
+                return out;
+            }
+            out.push(x);
+        }
+    }
+    out.push(stop);
+    out
+}
+
+fn backwards<'a>(to: &mut Vec<(usize, &'a str)>, mut names: Vec<&'a str>) {
+    while let Some(name) = names.pop() {
+        to.push((name.len(), name));
+    }
+}
+
+/// Swaps through a function that the caller gives.
+fn pairs(bytes: &mut [u8], mut swap: impl FnMut(&mut [u8], usize) -> bool) -> usize {
+    let mut at = 0;
+    while at + 1 < bytes.len() && swap(bytes, at) {
+        at += 2;
+    }
+    at
+}
+
+fn twice(n: u32, f: impl Fn(u32) -> u32) -> u32 {
+    f(n) + f(n / 2)
+}
+
+/// A near miss: Blood allows no closure that leads back to its function.
+fn tree(n: u32) -> u32 {
+    if n == 0 { 1 } else { twice(n - 1, |x| tree(x)) }
+}
+
+#[test]
+fn round_again() {
+    assert_eq!(tree(3), 6);
+}
+
 /// A near miss: `&[]` lives for ever, and Blood ties it to the function.
 #[test]
 fn none_kept() {
@@ -170,5 +235,41 @@ mod tests {
         let mut words: Vec<String> = rows.iter().flatten().map(|name| (*name).to_owned()).collect();
         words.retain(|word| word != "d");
         assert_eq!(words, ["a", "b", "c", "e"]);
+    }
+
+    #[test]
+    fn readers() {
+        let mut reader = Reader(b"abcde");
+        let first = reader.take(1).unwrap();
+        assert_eq!(reader.pair(), Some((b'b', b'c')));
+        assert_eq!((first, reader.0), (&b"a"[..], &b"de"[..]));
+        assert_eq!(reader.take(3), None);
+        assert_eq!(reader.0.len(), 2);
+    }
+
+    #[test]
+    fn lists() {
+        assert_eq!(count(&[Some(vec![1, 2])]), Some(2));
+        assert_eq!(count(&[None]), None);
+        assert_eq!(until(&[&[1, 2], &[3]], 3), [1, 2]);
+        assert_eq!(until(&[&[1, 2], &[3]], 4), [1, 2, 3, 4]);
+        let mut to = vec![(0, "")];
+        backwards(&mut to, vec!["a", "bc"]);
+        assert_eq!(to, [(0, ""), (2, "bc"), (1, "a")]);
+    }
+
+    #[test]
+    fn given_functions() {
+        let mut bytes = [1, 2, 3, 4, 0, 5];
+        let at = pairs(&mut bytes, |bytes, at| {
+            bytes.swap(at, at + 1);
+            bytes[at + 1] != 0
+        });
+        assert_eq!((at, bytes), (4, [2, 1, 4, 3, 5, 0]));
+        for long in [false, true] {
+            let mut out = vec![9];
+            out.extend_from_slice(if long { b"zR\0" } else { b"\0" });
+            assert_eq!(out.len(), if long { 4 } else { 2 });
+        }
     }
 }

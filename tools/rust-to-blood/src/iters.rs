@@ -588,7 +588,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (call, size) = self.chunk_groups(args[0]).unwrap();
                 self.chunks(call, size, span)?
             }
-            "slice::iter" | "Vec::iter" => slice(self.steady(args[0])?),
+            "slice::iter" | "Vec::iter" => {
+                let base = self.steady(args[0])?;
+                let of = self.et(self.uncoerced(args[0])).peel_refs();
+                match of.builtin_index() {
+                    // A view of an array has no `len()`.
+                    Some(one) if of.is_array() && self.is_view(&base) => {
+                        let shown = self.tr.ty(one, span)?;
+                        slice(self.temp("items", &format!("[{shown}]"), &format!("{base}[..]")))
+                    }
+                    _ => slice(base),
+                }
+            }
             "slice::iter_mut" => {
                 let place = self.mut_place(args[0])?;
                 with(self.mut_items(&place)?)
@@ -1209,6 +1220,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text.to_owned());
         }
         let shown = self.tr.ty(t, span)?;
+        let whole = |t: Ty<'tcx>| t.is_ref() && t.peel_refs().is_adt() && !self.tr.adt_is(t.peel_refs(), "String");
+        let text = match t.kind() {
+            // The pairs of a list may own what the names here are views of.
+            ty::Tuple(ts) if text.ends_with(']') && self.is_path(text) && ts.iter().any(whole) => {
+                let parts: Vec<_> = (0..ts.len()).map(|i| format!("{text}.{i}")).collect();
+                &format!("({})", parts.join(", "))
+            }
+            _ => text,
+        };
         let name = self.temp(hint, &shown, text);
         self.items.insert(name.clone());
         Ok(name)

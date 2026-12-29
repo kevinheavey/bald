@@ -140,7 +140,12 @@ impl<'tcx> Tr<'tcx> {
 
     /// Whether a function can call itself, so that it can't be written out where it is called.
     pub fn recurs(&self, def: DefId) -> bool {
-        let (mut seen, mut next) = (HashSet::new(), vec![def]);
+        self.leads_to(def, def, false)
+    }
+
+    /// Whether what `from` runs can call `def`, also from closures if `inside`.
+    pub fn leads_to(&self, from: DefId, def: DefId, inside: bool) -> bool {
+        let (mut seen, mut next) = (HashSet::new(), vec![from]);
         while let Some(at) = next.pop() {
             let Some(id) = at.as_local() else { continue };
             if self.tcx.hir_maybe_body_owned_by(id).is_none() {
@@ -156,6 +161,12 @@ impl<'tcx> Tr<'tcx> {
             }
             let Ok((thir, _)) = self.tcx.thir_body(id) else { continue };
             for e in &thir.borrow().exprs {
+                if inside
+                    && let thir::ExprKind::Closure(of) = &e.kind
+                    && seen.insert(of.closure_id.to_def_id())
+                {
+                    next.push(of.closure_id.to_def_id());
+                }
                 if let thir::ExprKind::ZstLiteral { .. } = e.kind
                     && let ty::FnDef(called, _) = e.ty.kind()
                 {
@@ -191,6 +202,13 @@ impl<'tcx> Tr<'tcx> {
     pub fn lone_instance(&mut self, def: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<String> {
         if self.signature(def, args).inputs().iter().any(|&t| self.carries(t)) {
             return no(span, "this use of a function that takes a struct with a `&mut` field");
+        }
+        // Such functions are written out where they are called, and here is no call.
+        if self.copies_text(def) {
+            return no(span, format!("this use of `{}`, whose result Blood ties to it", self.path(def)));
+        }
+        if self.moves_lent(def) {
+            return no(span, format!("this use of `{}`, which moves a view in what it is lent", self.path(def)));
         }
         Ok(self.instance(def, args))
     }

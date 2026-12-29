@@ -311,7 +311,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if !self.tr.refers(t) {
             return Ok(unsuffixed(&self.passed(x, t)));
         }
-        if let ty::Tuple(ts) = t.kind() {
+        if let ty::Tuple(ts) = t.peel_refs().kind() {
             let x = self.hold(x, t, "entry", span)?;
             let parts = split_tuple(&x).unwrap_or_else(|| (0..ts.len()).map(|i| format!("{}.{i}", atom(&x))).collect());
             let parts = parts.iter().zip(ts.iter()).map(|(x, t)| self.own(x, t, span)).collect::<R<Vec<_>>>()?;

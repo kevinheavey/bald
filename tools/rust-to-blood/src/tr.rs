@@ -497,6 +497,13 @@ impl<'tcx> Tr<'tcx> {
                 !t.is_scalar() && lent.contains(&part(t))
             }
             rustc_middle::thir::ExprKind::Array { fields } => fields.is_empty() && lent.contains(&part(e.ty)),
+            // What a range of a tree finds are copies in Blood.
+            rustc_middle::thir::ExprKind::Call { ty, .. }
+                if matches!(ty.kind(), ty::FnDef(def, _) if self.path(*def).starts_with("std::collections::BTree")
+                    && self.tcx.item_name(*def).as_str() == "range") =>
+            {
+                e.ty.walk().any(|a| a.as_type().is_some_and(|t| lent.contains(&t)))
+            }
             rustc_middle::thir::ExprKind::Call { ty, .. } => {
                 let empty = |t: Ty<'tcx>| t.peel_refs().builtin_index().is_some_and(|i| i != tcx.types.u8);
                 e.ty.is_ref()

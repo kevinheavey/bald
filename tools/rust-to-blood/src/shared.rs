@@ -510,7 +510,14 @@ impl<'tcx> Cx<'_, 'tcx> {
             if self.cutting.iter().any(|c| c == of) {
                 return true;
             }
-            if self.lent.iter().any(|(var, from, part)| !part && from == of && self.is_used_after(*var, span)) {
+            let given = |var: rustc_hir::HirId| {
+                args.iter().any(|&a| a != arg && crate::order::root(&self.thir, a) == Some(var) && !self.et(a).is_ref())
+            };
+            if self
+                .lent
+                .iter()
+                .any(|(var, from, part)| !part && from == of && (self.is_used_after(*var, span) || given(*var)))
+            {
                 return true;
             }
         }

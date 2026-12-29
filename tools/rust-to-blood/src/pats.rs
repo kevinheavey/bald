@@ -983,7 +983,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             };
             if self.is_view(&format!("{subject}?")) {
                 for (_, name, t, _) in &tested.binds {
-                    if t.is_ref() && t.peel_refs().is_adt() {
+                    if t.is_ref() && (t.peel_refs().is_adt() || t.peel_refs().is_array()) {
                         self.see_view(name);
                     }
                 }

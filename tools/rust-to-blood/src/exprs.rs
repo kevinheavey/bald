@@ -218,6 +218,10 @@ fn written<'tcx>(
         if mode.is_empty() {
             cx.fixed.insert(shown.clone());
         }
+        if text.starts_with("Option<view ") && crate::models::generic_first(t).peel_refs().is_array() {
+            // What an arm finds in it is a view.
+            cx.see_view(&format!("{shown}?"));
+        }
         params.push(format!("{mode}{shown}: {text}"));
         params.extend(cx.beside_params(&shown, t, span)?);
         cx.given.push((shown.clone(), t));
@@ -460,6 +464,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let mut whole = [line];
             crate::gaps::given_back(&mut whole);
             [line] = whole;
+        }
+        // A slice of the list that an `Option` holds a view of.
+        if line.ends_with('?')
+            && let Some((_, of)) = line.strip_prefix("let ").and_then(|l| l.split_once(": [")?.1.split_once("] = "))
+            && self.views.contains(of)
+        {
+            line.push_str("[..]");
         }
         if let Some((name, _)) = line.strip_prefix("let ").and_then(|l| l.split_once(": view "))
             && is_name(name)
@@ -3055,6 +3066,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Clo::Param { name, .. } = clo {
             return Ok(name.clone());
         }
+        if let Clo::Inline { def, .. } = clo {
+            let home = self.tr.tcx.typeck_root_def_id(def.to_def_id());
+            if self.tr.leads_to(def.to_def_id(), home, true) {
+                return no(span, "a closure that calls the function that it is written in");
+            }
+        }
         let (inputs, output) = self.closure_sig(clo, span)?;
         let mut names = Vec::new();
         let mut args = Vec::new();
@@ -3207,7 +3224,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn apply(&mut self, clo: &Clo<'tcx>, args: Vec<(String, Ty<'tcx>)>, span: Span) -> R<String> {
         match clo {
             Clo::Param { name, .. } => {
-                let texts: Vec<_> = args.iter().map(|(a, t)| self.passed(a, *t)).collect();
+                // Blood lends a slice parameter to a function that it doesn't know only as a part.
+                let part = |a: &str, t: Ty<'tcx>| {
+                    let list = t.ref_mutability() == Some(ty::Mutability::Mut) && t.peel_refs().is_slice();
+                    list && self.params.iter().any(|(name, of)| name == a.trim_start_matches("mut ") && *of == t)
+                };
+                let given = |a: &str, t| format!("{}{}", self.passed(a, t), if part(a, t) { "[..]" } else { "" });
+                let texts: Vec<_> = args.iter().map(|(a, t)| given(a, *t)).collect();
                 Ok(format!("{name}({})", texts.join(", ")))
             }
             Clo::Item { def, args: generic } => self.apply_item(*def, generic, args, span),
@@ -3406,7 +3429,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let own = |name: &String| !self.params.iter().any(|(given, _)| given == name);
                 let of = self.lent_from(e);
                 let made_here = || self.root_type(of).is_some_and(|t| !t.is_ref());
-                t.ref_mutability() == Some(ty::Mutability::Mut) && self.root_text(e).as_ref().is_some_and(own)
+                // So is what is made for the call, `&[]` too.
+                let made = self.uncoerced(e);
+                let temporary =
+                    !self.is_place(made) && (self.et(made).is_array() || self.tr.adt_is(self.et(made), "Vec"));
+                let temporary = temporary
+                    && !matches!(self.thir[made].kind, ExprKind::Literal { .. } | ExprKind::NamedConst { .. });
+                let empty = t.is_ref() && temporary;
+                empty
+                    || t.ref_mutability() == Some(ty::Mutability::Mut) && self.root_text(e).as_ref().is_some_and(own)
                     || t.is_ref() && made_here() && self.root_text(of).is_some_and(|n| own(&n) && !self.is_view(&n))
             });
         if (lasts || texts.iter().any(|t| t.starts_with("mut lent")))
