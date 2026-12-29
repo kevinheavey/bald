@@ -89,10 +89,10 @@ impl<'a> GnuHash<'a> {
         }
     }
 
-    /// Indices of the symbols whose GNU hash is `hash`, ascending.
+    /// Indices with the same hash, in order, after the Bloom test passed.
     #[inline(always)]
-    fn candidates(&self, hash: u32) -> Candidates<'a> {
-        let start = if self.may_have(hash) { self.buckets[(hash % self.buckets.len() as u32) as usize] } else { 0 };
+    fn bucket(&self, hash: u32) -> Candidates<'a> {
+        let start = self.buckets[(hash % self.buckets.len() as u32) as usize];
         Candidates {
             chains: self.chains,
             symoffset: self.symoffset as usize,
@@ -104,14 +104,20 @@ impl<'a> GnuHash<'a> {
     /// Whether the bloom filter has both bits of `hash`.
     #[inline]
     fn may_have(&self, hash: u32) -> bool {
+        // GNU tables normally have a power of two words. The reader
+        // also accepts other lengths, which still need the remainder.
+        #[inline(always)]
+        fn word_index(at: u32, len: usize) -> usize {
+            if len.is_power_of_two() { at as usize & (len - 1) } else { at as usize % len }
+        }
         match self.bloom {
             Bloom::Wide(bloom) => {
-                let word = bloom[(hash / 64) as usize % bloom.len()];
+                let word = bloom[word_index(hash / 64, bloom.len())];
                 let mask = (1u64 << (hash % 64)) | (1u64 << ((hash >> self.shift) % 64));
                 word & mask == mask
             }
             Bloom::Narrow(bloom) => {
-                let word = bloom[(hash / 32) as usize % bloom.len()];
+                let word = bloom[word_index(hash / 32, bloom.len())];
                 let mask = (1u32 << (hash % 32)) | (1u32 << ((hash >> self.shift) % 32));
                 word & mask == mask
             }
@@ -398,13 +404,23 @@ impl<'a> Lookup<'a> {
         self.find_parts(base, version, code)
     }
 
-    #[inline]
+    #[inline(always)]
     fn find_parts(&self, base: &[u8], version: Option<&[u8]>, code: u32) -> Option<usize> {
-        let hash = self.hash?;
+        let hash = self.hash.as_ref()?;
+        if !hash.may_have(code) {
+            return None;
+        }
+        self.find_in_bucket(hash, base, version, code)
+    }
+
+    // Most libraries fail the Bloom test. Keep the chain walk and
+    // version checks out of the loop asking each one about a name.
+    #[inline(never)]
+    fn find_in_bucket(&self, hash: &GnuHash<'_>, base: &[u8], version: Option<&[u8]>, code: u32) -> Option<usize> {
         let Some(version) = version else {
-            return self.default_definition(hash.candidates(code), base);
+            return self.default_definition(hash.bucket(code), base);
         };
-        hash.candidates(code).find(|&index| {
+        hash.bucket(code).find(|&index| {
             self.named(index, base).is_some_and(|raw| {
                 let ndx = raw & !VERSYM_HIDDEN;
                 ndx > VER_NDX_GLOBAL && self.version_name(ndx) == Some(version)
@@ -501,12 +517,64 @@ mod tests {
             let words = table(hash, word);
             let bytes: &[u8] = bytemuck::cast_slice(&words);
             let table = GnuHash::parse(bytes, 2, elf32).unwrap();
-            assert_eq!(table.candidates(hash).collect::<Vec<_>>(), [1]);
-            assert_eq!(table.candidates(hash ^ 0x8000_0000).count(), 0);
+            assert!(table.may_have(hash));
+            assert!(!table.may_have(hash ^ 1));
+            assert_eq!(table.bucket(hash).collect::<Vec<_>>(), [1]);
+            assert_eq!(table.bucket(hash ^ 0x8000_0000).count(), 0);
         }
         // Read at the wrong width, a 32-bit table does not cover the symbols.
         let words = table(hash, 4);
         assert!(GnuHash::parse(bytemuck::cast_slice(&words), 2, false).is_none());
+    }
+
+    #[test]
+    fn bloom_positions_match_word_remainders() {
+        for len in [1, 2, 3, 4, 7, 8, 17, 64] {
+            for shift in [0, 5, 19, 31] {
+                for hash in [0, 31, 32, 63, 64, 127, 253, 256, 3571, 0x9876_5432, u32::MAX] {
+                    let mut wide = vec![0u64; len];
+                    let mut narrow = vec![0u32; len];
+                    wide[(hash / 64) as usize % len] = 1 << (hash % 64) | 1 << ((hash >> shift) % 64);
+                    narrow[(hash / 32) as usize % len] = 1 << (hash % 32) | 1 << ((hash >> shift) % 32);
+                    for bloom in [Bloom::Wide(&wide), Bloom::Narrow(&narrow)] {
+                        let table = GnuHash { symoffset: 1, shift, bloom, buckets: &[1], chains: &[hash | 1] };
+                        assert!(table.may_have(hash), "length {len}, hash {hash}, shift {shift}");
+                        // The stored word has at most two bits. One of the
+                        // other two first-bit positions must be absent.
+                        assert!(!table.may_have(hash ^ 1) || !table.may_have(hash ^ 2));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn both_versioned_and_plain_queries_test_bloom_before_the_bucket() {
+        let code = bald_elf_hash::gnu_hash(b"A");
+        let null = Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 0, st_value: 0, st_size: 0 };
+        let sym = Sym { st_name: 1, st_info: 0x10, st_shndx: 1, ..null };
+        let syms = [null, sym, sym];
+        let versions = [None, None, Some(b"V1".as_slice()), Some(b"V2")];
+        let chains = [code & !1, code | 1];
+        for hit in [true, false] {
+            let word = if hit { u64::MAX } else { 0 };
+            let hash = GnuHash { symoffset: 1, shift: 5, bloom: Bloom::Wide(&[word]), buckets: &[1], chains: &chains };
+            let lookup = Lookup {
+                syms: &syms,
+                strtab: b"\0A\0",
+                versym: Some(&[0, VERSYM_HIDDEN | 2, 3]),
+                versions: &versions,
+                first_global: 1,
+                sparc: false,
+                hash: Some(hash),
+            };
+            assert_eq!(Lookup::query(b"A")(&lookup), hit.then_some(2));
+            assert_eq!(lookup.find_hashed(b"A", code), hit.then_some(2));
+            assert_eq!(lookup.find(b"A@V1"), hit.then_some(1));
+            assert_eq!(lookup.find(b"A@V2"), hit.then_some(2));
+            assert_eq!(lookup.find(b"A@V3"), None);
+            assert_eq!(lookup.find_hashed(b"B", code), None);
+        }
     }
 
     #[test]
