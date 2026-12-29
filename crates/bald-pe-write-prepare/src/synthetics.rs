@@ -1,6 +1,5 @@
 use crate::{IdataSection, SyntheticOptions, imports::ImportPlan};
 use anyhow::{Context, Result, bail};
-use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{
@@ -65,7 +64,8 @@ pub(super) fn plan<'a>(
     let thunk_syms: &[BString] =
         if opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC { &[] } else { &imports.thunk_syms };
     let (mut thunk_base, mut text_idx, thunk_offsets) =
-        reserve_import_thunks(sections, thunk_syms, thunk_layout, opts, &targets);
+        reserve_import_thunks(sections, thunk_syms, thunk_layout, opts, &targets)
+            .context("the import thunks overflow")?;
     let idata_section = add_idata_section(sections, imports, thunk_layout.1);
     let edata_idx = add_edata_section(sections, exports);
     let debug_plan = add_debug_section(par, objects, source_imports, sections, opts)?;
@@ -107,7 +107,7 @@ pub(super) fn plan<'a>(
             { IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE },
         >(
             par, sections, &mut moved_zeros, b".data", 8, imports.delay.writable_size
-        );
+        )?;
         let (text, text_off) = reserve::<{ IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE }>(
             par,
             sections,
@@ -121,7 +121,7 @@ pub(super) fn plan<'a>(
                 1
             },
             imports.delay.text_size,
-        );
+        )?;
         // x86 has no table-based unwinding: its resolvers need no records.
         let ((pdata, pdata_off), (xdata, xdata_off)) = if imports.delay.machine == bald_pe_delay_import::Machine::I386 {
             ((data, 0), (data, 0))
@@ -135,7 +135,7 @@ pub(super) fn plan<'a>(
                     4,
                     imports.delay.dlls.len() as u64
                         * if imports.delay.machine == bald_pe_delay_import::Machine::Arm64 { 8 } else { 12 },
-                ),
+                )?,
                 reserve::<{ IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ }>(
                     par,
                     sections,
@@ -143,7 +143,7 @@ pub(super) fn plan<'a>(
                     b".xdata",
                     4,
                     imports.delay.unwind_size(),
-                ),
+                )?,
             )
         };
         Some(crate::DelayLayout { data, writable, writable_off, text, text_off, pdata, pdata_off, xdata, xdata_off })
@@ -184,11 +184,11 @@ fn reserve_import_thunks(
     (thunk_size, gnu_ld): (u64, bool),
     opts: SyntheticOptions<'_>,
     targets: &FxHashSet<&[u8]>,
-) -> (u64, Option<OutputSectionId>, Vec<u64>) {
+) -> Option<(u64, Option<OutputSectionId>, Vec<u64>)> {
     let mut text_idx = sections.out_index.get(b".text".as_slice()).copied();
-    if thunk_symbols.is_empty() {
-        return (0, text_idx, Vec::new());
-    }
+    let Some(last) = thunk_symbols.len().checked_sub(1) else {
+        return Some((0, text_idx, Vec::new()));
+    };
     let index = *text_idx.get_or_insert_with(|| {
         add_output_section::<true>(
             sections,
@@ -206,7 +206,6 @@ fn reserve_import_thunks(
     } else {
         1
     };
-    let base = align_up(sections.outsecs[index.index()].size + padding, alignment);
     let tail = if gnu_ld {
         thunk_size
     } else if opts.machine == IMAGE_FILE_MACHINE_ARM64 {
@@ -214,22 +213,22 @@ fn reserve_import_thunks(
     } else {
         6
     };
+    let output = &mut sections.outsecs[index.index()];
+    output.append(1, padding)?;
     let mut offsets = Vec::new();
-    let end = if opts.guard_cf {
-        let mut next = base;
-        for name in thunk_symbols {
-            let at = align_up(next, if targets.contains(name.as_slice()) { alignment.max(16) } else { alignment });
-            offsets.push(at - base);
-            next = at + thunk_size;
+    let base = if opts.guard_cf {
+        let base = output.append(alignment, 0)?;
+        for (at, name) in thunk_symbols.iter().enumerate() {
+            let alignment = if targets.contains(name.as_slice()) { alignment.max(16) } else { alignment };
+            offsets.push(output.append(alignment, if at == last { tail } else { thunk_size })? - base);
         }
-        base + offsets.last().copied().unwrap_or(0) + tail
+        base
     } else {
-        base + (thunk_symbols.len() as u64 - 1) * thunk_size + tail
+        output.append(alignment, last as u64 * thunk_size + tail)?
     };
-    sections.outsecs[index.index()].size = end;
-    sections.outsecs[index.index()].has_raw = true;
-    sections.outsecs[index.index()].initialized_size = None;
-    (base, text_idx, offsets)
+    output.has_raw = true;
+    output.initialized_size = None;
+    Some((base, text_idx, offsets))
 }
 fn add_idata_section(sections: &mut SectionPlan<'_>, imports: &ImportPlan<'_>, gnu: bool) -> Option<IdataSection> {
     if let Some(out) = imports.mixed_out {
@@ -287,10 +286,8 @@ fn add_debug_section(
         Some(&index) => index,
         None => add_output_section::<true>(sections, name, IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ, 4, 0),
     };
-    let directory_off = align_up(sections.outsecs[index.index()].size, 4);
     let has_record = opts.pdb_path.is_some() || build_id_only;
     let directory_size = (u32::from(has_record) + u32::from(ex != 0) + u32::from(opts.repro)) * 28;
-    let record_off = directory_off + u64::from(directory_size);
     let record_size = if !has_record {
         0
     } else {
@@ -300,11 +297,12 @@ fn add_debug_section(
             .and_then(|size| u32::try_from(size).ok())
             .context("PDB path is too long for a CodeView record")?
     };
-    let cet_off = (ex != 0).then(|| align_up(record_off + u64::from(record_size), 4));
     let output = &mut sections.outsecs[index.index()];
+    let full = "the debug directory overflows";
+    let directory_off = output.append(4, u64::from(directory_size) + u64::from(record_size)).context(full)?;
+    let record_off = directory_off + u64::from(directory_size);
+    let cet_off = if ex != 0 { Some(output.append(4, 4).context(full)?) } else { None };
     output.chars |= IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ;
-    output.align = output.align.max(4);
-    output.size = cet_off.map_or(record_off + u64::from(record_size), |off| off + 4);
     output.has_raw = true;
     output.initialized_size = None;
     // Read whole for it, the objects took a large link 80 ms: most of what
@@ -406,14 +404,14 @@ fn reserve<const CHARS: u32>(
     name: &'static [u8],
     align: u64,
     size: u64,
-) -> (OutputSectionId, u64) {
+) -> Result<(OutputSectionId, u64)> {
     let chars = CHARS;
     let index = sections
         .out_index
         .get(name)
         .copied()
         .unwrap_or_else(|| add_output_section::<true>(sections, name, chars, align, 0));
-    let offset = zeros.append(par, sections, index, align, size);
+    let offset = zeros.append(par, sections, index, align, size).context("a table overflows its section")?;
     let section = &mut sections.outsecs[index.index()];
     // An ordinary /MERGE can already have redirected this name. Reserving
     // synthetic storage must keep the destination's explicit permissions,
@@ -421,7 +419,7 @@ fn reserve<const CHARS: u32>(
     if section.name == name {
         section.chars |= chars;
     }
-    (index, offset)
+    Ok((index, offset))
 }
 
 #[test]

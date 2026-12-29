@@ -659,29 +659,29 @@ impl OutSec {
         Some(offset)
     }
 
+    /// Makes room for `size` bytes at the offset `from` or the next multiple
+    /// of `align`, and returns their offset and how far the caller has to move
+    /// up all that begins at `from` or later: by a multiple of the section's
+    /// alignment, so that everything stays aligned.
+    pub fn insert(&mut self, from: u64, align: u64, size: u64) -> Option<(u64, u64)> {
+        self.align = self.align.max(align);
+        let offset = bald_arithmetic::checked_align_up_pow2(from, align)?;
+        let end = offset.checked_add(size)?;
+        let shift = bald_arithmetic::checked_align_up_pow2(end - from, self.align)?;
+        self.size = self.size.checked_add(shift)?;
+        Some((offset, shift))
+    }
+
     /// Makes room for all of another section behind what is there, and
     /// returns its offset. The caller joins the characteristics.
-    pub fn append_section(&mut self, source: Extent) -> Option<u64> {
+    pub fn append_section(&mut self, source: &Self) -> Option<u64> {
         let initialized = self.raw_size();
         let offset = self.append(source.align, source.size)?;
-        let end = if source.initialized == 0 { 0 } else { offset.checked_add(source.initialized)? };
+        let end = if source.raw_size() == 0 { 0 } else { offset.checked_add(source.raw_size())? };
         self.initialized_size = Some(initialized.max(end));
         self.has_raw |= source.has_raw;
         Some(offset)
     }
-
-    pub fn extent(&self) -> Extent {
-        Extent { align: self.align, size: self.size, initialized: self.raw_size(), has_raw: self.has_raw }
-    }
-}
-
-/// How much room an output section takes, there and in the file.
-#[derive(Clone, Copy)]
-pub struct Extent {
-    align: u64,
-    size: u64,
-    initialized: u64,
-    has_raw: bool,
 }
 
 pub struct DebugPlan {

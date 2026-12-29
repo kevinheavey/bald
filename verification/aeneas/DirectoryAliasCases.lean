@@ -1,6 +1,6 @@
 import PeDirectoryMerge
 
-/-! An eight-byte section at offset 4 of a directory. -/
+/-! An eight-byte section at offset 4 of a directory, and new offsets in one. -/
 open Aeneas Aeneas.Std Result bald_pe_directory_merge
 namespace DirectoryAliasCases
 
@@ -23,5 +23,10 @@ def alias_ (raw : Std.U64) : Option (Bool × Option Nat) :=
 
 def AliasCut := alias_ 64#u64
 def AliasEnd := alias_ 4#u64
+
+/-- One byte with data and two without, each at a multiple of 8, behind the 5 bytes of a section. -/
+def ChunkPack := match (pack (.from [⟨0#u64,0#u64,8#u64,1#u64,true,none⟩,⟨8#u64,0#u64,8#u64,2#u64,false,none⟩] (by simp; scalar_tac)) 5#u64 1#u64).match with
+  | .ok (r,s) => some (r.map fun (x : Std.U64 × Std.U64) => (x.1.val,x.2.val),s.val.map fun (c : Chunk) => c.new.val)
+  | _ => none
 
 end DirectoryAliasCases

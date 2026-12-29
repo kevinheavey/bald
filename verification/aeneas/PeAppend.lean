@@ -68,42 +68,92 @@ theorem append_ok (os : OutSec) (align size : Std.U64) (aligned : Power os.align
 
 /-- **All of a section goes to the end.** -/
 theorem section_ok (os source : OutSec) (aligned : Power os.align) (h : Power source.align) :
-    ∃ e r os', source.extent = ok e ∧ os.append_section e = ok (r,os') ∧ ∀ p : Std.U64, r = some p → Behind os os' source.align.val source.size.val p.val := by
+    ∃ r os', os.append_section source = ok (r,os') ∧ ∀ p : Std.U64, r = some p → Behind os os' source.align.val source.size.val p.val := by
   obtain ⟨i,raw⟩ : ∃ i, source.raw_size = ok i := by unfold OutSec.raw_size; split <;> exact ⟨_,rfl⟩
   obtain ⟨j,raw'⟩ : ∃ i, os.raw_size = ok i := by unfold OutSec.raw_size; split <;> exact ⟨_,rfl⟩
   obtain ⟨r,os1,run,spec⟩ := append_ok os source.align source.size aligned h
-  have start : source.extent = ok ⟨source.align,source.size,i,source.has_raw⟩ := by simp [OutSec.extent,raw]
-  refine ⟨⟨source.align,source.size,i,source.has_raw⟩,?_⟩
   unfold OutSec.append_section
   simp only [raw',run,bind_ok]
   cases r with
-  | none => exact ⟨none,os1,start,by simp [core.option.Try.branch,core.option.FromResidual.from_residual],by simp⟩
+  | none => exact ⟨none,os1,by simp [core.option.Try.branch,core.option.FromResidual.from_residual],by simp⟩
   | some p =>
     obtain ⟨good,_⟩ := spec p rfl
     by_cases zero : i = 0#u64
-    · exact ⟨some p,{os1 with has_raw := os1.has_raw || source.has_raw, initialized_size := some (core.cmp.impls.OrdU64.max j 0#u64)},start,
-        by simp [core.option.Try.branch,zero,lift],by rintro q ⟨⟩; exact ⟨good.after,good.size,good.offset,good.align,good.keeps,good.power⟩⟩
+    · exact ⟨some p,{os1 with has_raw := os1.has_raw || source.has_raw, initialized_size := some (core.cmp.impls.OrdU64.max j 0#u64)},
+        by simp [core.option.Try.branch,zero,lift,raw],by rintro q ⟨⟩; exact ⟨good.after,good.size,good.offset,good.align,good.keeps,good.power⟩⟩
     · cases e : Std.U64.checked_add p i with
-      | none => exact ⟨none,os1,start,by simp [core.option.Try.branch,core.option.FromResidual.from_residual,zero,e,lift],by simp⟩
+      | none => exact ⟨none,os1,by simp [core.option.Try.branch,core.option.FromResidual.from_residual,zero,e,lift,raw],by simp⟩
       | some y =>
-        exact ⟨some p,{os1 with has_raw := os1.has_raw || source.has_raw, initialized_size := some (core.cmp.impls.OrdU64.max j y)},start,
-          by simp [core.option.Try.branch,zero,e,lift],
+        exact ⟨some p,{os1 with has_raw := os1.has_raw || source.has_raw, initialized_size := some (core.cmp.impls.OrdU64.max j y)},
+          by simp [core.option.Try.branch,zero,e,lift,raw],
           by rintro q ⟨⟩; exact ⟨good.after,good.size,good.offset,good.align,good.keeps,good.power⟩⟩
 
+/-- `size` bytes from `p` on have room in `os'`, if all from `start` on goes up by `by_`. -/
+structure Between (os os' : OutSec) (align size start p by_ : Nat) : Prop where
+  from_ : start ≤ p
+  room : p+size ≤ start+by_
+  grown : os'.size.val = os.size.val+by_
+  offset : align ∣ p
+  align : align ∣ os'.align.val
+  keeps : os.align.val ∣ os'.align.val
+  moved : os'.align.val ∣ by_
+  power : Power os'.align
+
+/-- **One thing goes in between.** -/
+theorem insert_ok (os : OutSec) (start align size : Std.U64) (aligned : Power os.align) (h : Power align) :
+    ∃ r os', os.insert start align size = ok (r,os') ∧ ∀ p by_ : Std.U64, r = some (p,by_) → Between os os' align.val size.val start.val p.val by_.val := by
+  obtain ⟨power,keeps,more⟩ := max_power aligned h
+  obtain ⟨r,up,spec⟩ := upward start align h
+  unfold OutSec.insert
+  simp only [lift,bind_ok,up]
+  cases r with
+  | none => exact ⟨none,_,by simp [core.option.Try.branch,core.option.FromResidual.from_residual]; rfl,by simp⟩
+  | some p =>
+    obtain ⟨after,dvd⟩ := spec p rfl
+    have sum := Std.U64.checked_add_bv_spec p size
+    cases e : Std.U64.checked_add p size with
+    | none => exact ⟨none,_,by simp [core.option.Try.branch,core.option.FromResidual.from_residual,e]; rfl,by simp⟩
+    | some y =>
+      rw [e] at sum
+      have yv : y.val = p.val+size.val := sum.2.1
+      obtain ⟨d,minus,minus',dv⟩ := Straight.minus64 y start (by omega)
+      obtain ⟨r2,up2,spec2⟩ := upward d _ power
+      cases r2 with
+      | none => exact ⟨none,_,by simp [core.option.Try.branch,core.option.FromResidual.from_residual,e,minus,minus',up2]; rfl,by simp⟩
+      | some b =>
+        obtain ⟨after2,dvd2⟩ := spec2 b rfl
+        have sum2 := Std.U64.checked_add_bv_spec os.size b
+        cases e2 : Std.U64.checked_add os.size b with
+        | none => exact ⟨none,_,by simp [core.option.Try.branch,core.option.FromResidual.from_residual,e,minus,minus',up2,e2]; rfl,by simp⟩
+        | some z =>
+          rw [e2] at sum2
+          refine ⟨some (p,b),{os with align := core.cmp.impls.OrdU64.max os.align align, size := z},by simp [core.option.Try.branch,e,minus,minus',up2,e2],?_⟩
+          rintro q c ⟨⟩
+          exact ⟨after,by omega,sum2.2.1,dvd,more,keeps,dvd2,power⟩
+
+/-- In the words of the claim: everything from `start` on goes up, and then `k` has its place in between. -/
+theorem Between.step {os os' : OutSec} {align size start p by_ : Nat} (h : Between os os' align size start p by_) {y : Packed} {need : Key → Need} {i : Nat}
+    (moves : Key → Bool) (at_ : y.outs[i]? = some (os.size.val,os.align.val)) (up : ∀ k q, y.spot k = some (i,q) → moves k = true → start ≤ q)
+    (down : ∀ k q, y.spot k = some (i,q) → moves k = false → q+(need k).size ≤ start ∨ (need k).size = 0) :
+    Packed.Step need y {outs := y.outs.set i (os'.size.val,os'.align.val), spot := fun j => (y.spot j).map fun (o,q) => if o = i ∧ moves j = true then (o,q+by_) else (o,q)} :=
+  .shift moves at_ up down (Nat.dvd_trans h.keeps h.moved) (Nat.le_of_eq h.grown.symm) h.keeps
+
 /-- In the words of the claim: `k` has its place there, and all else keeps its own. -/
-theorem Behind.give {os os' : OutSec} {align size p : Nat} (h : Behind os os' align size p) {y : Packed} {need : Key → Need} (sound : y.Sound need) {i : Nat}
+theorem Behind.give {os os' : OutSec} {align size p : Nat} (h : Behind os os' align size p) {y : Packed} {need : Key → Need} {i : Nat}
     (at_ : y.outs[i]? = some (os.size.val,os.align.val)) {k : Key} (fits : (need k).size ≤ size) (aligned : (need k).align ∣ align) :
-    ({outs := y.outs.set i (os'.size.val,os'.align.val), spot := fun j => if j = k then some (i,p) else y.spot j} : Packed).Sound need :=
-  sound.give at_ h.after (by have := h.size; omega) (Nat.dvd_trans aligned h.offset) (Nat.dvd_trans aligned h.align) h.keeps
+    Packed.Step need y {outs := y.outs.set i (os'.size.val,os'.align.val), spot := fun j => if j = k then some (i,p) else y.spot j} :=
+  .give at_ h.after (by have := h.size; omega) (Nat.dvd_trans aligned h.offset) (Nat.dvd_trans aligned h.align) h.keeps
 
 /-- In the words of the claim: all of section `s` is in `d` now. -/
-theorem Behind.merge {os os' source : OutSec} {p : Nat} (h : Behind os os' source.align.val source.size.val p) {y : Packed} {need : Key → Need} (sound : y.Sound need)
+theorem Behind.merge {os os' source : OutSec} {p : Nat} (h : Behind os os' source.align.val source.size.val p) {y : Packed} {need : Key → Need}
     {s d : Nat} {o : Nat × Nat} (ne : s ≠ d) (hs : y.outs[s]? = some (source.size.val,source.align.val)) (hd : y.outs[d]? = some (os.size.val,os.align.val)) :
-    ({outs := (y.outs.set d (os'.size.val,os'.align.val)).set s o, spot := fun j => (y.spot j).map fun (i,q) => if i = s then (d,p+q) else (i,q)} : Packed).Sound need :=
-  sound.merge ne hs hd h.after h.offset (Nat.le_of_eq h.size.symm) h.align h.keeps
+    Packed.Step need y {outs := (y.outs.set d (os'.size.val,os'.align.val)).set s o, spot := fun j => (y.spot j).map fun (i,q) => if i = s then (d,p+q) else (i,q)} :=
+  .merge ne hs hd h.after h.offset (Nat.le_of_eq h.size.symm) h.align h.keeps
 
 #print axioms append_ok
 #print axioms section_ok
+#print axioms insert_ok
+#print axioms Between.step
 #print axioms Behind.give
 #print axioms Behind.merge
 end PeAppend

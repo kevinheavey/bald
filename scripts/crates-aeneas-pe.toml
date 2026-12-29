@@ -28,10 +28,10 @@
 "alloc.vec.Vec.append" = "fun x y => if h : x.val.length + y.val.length ≤ Std.Usize.max then ok (.from (x.val ++ y.val) (by simpa using h), alloc.vec.Vec.new _) else fail .undef"
 
 [pe-directory-merge]
-roots = ["crate::place_alias"]
-include = ["bald_pe_write_plan::OutSec"]
+roots = ["crate::place_alias", "crate::pack"]
+include = ["bald_pe_write_plan::OutSec", "bald_arithmetic::_"]
 cases = "DirectoryAliasCases"
-modules = { Straight = [], DirectoryAlias = ["placed"] }
+modules = { Straight = [], DirectoryAlias = ["placed"], PartialLoop = [], EachMut = [], PePack = ["pack_ok"] }
 
 [coff-tail-merge]
 roots = ["crate::reversed_cmp", "crate::compare", "crate::pack", "crate::name_key"]
@@ -104,7 +104,7 @@ where
 roots = ["crate::addresses::place_in_order", "crate::addresses::place_empty"]
 include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec", "bald_pe_write_plan::_::raw_size"]
 cases = "AddressCases"
-modules = { Straight = [], PartialLoop = [], PeAddresses = ["in_order", "empty_ok", "addresses_ok"], AddressesWitness = ["example_addresses"] }
+modules = { Straight = [], PartialLoop = [], EachMut = [], PeAddresses = ["in_order", "empty_ok", "addresses_ok"], AddressesWitness = ["example_addresses"] }
 
 [pe-image-section-layout.models]
 "anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
@@ -112,16 +112,31 @@ modules = { Straight = [], PartialLoop = [], PeAddresses = ["in_order", "empty_o
 "bald_error.implementation.integer_context_message" = "fun _ _ => ok ()"
 
 [pe-section-offsets]
-roots = ["crate::offsets_by_output", "crate::is_by_output", "crate::give_room", "crate::lay_out"]
+roots = ["crate::offsets_by_output", "crate::is_by_output", "crate::give_room", "crate::lay_out", "crate::offsets_in_turn"]
 include = ["bald_arithmetic::_", "bald_pe_write_types::_", "bald_pe_write_plan::OutSec"]
 parallel = true
 cases = "OffsetCases"
-modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "packed_sound"], OffsetsWitness = ["example_offsets"] }
+modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], OffsetRuns = ["stop_split", "offsets_flatten", "offsets_apart", "offsets_next"], PeOffsets = ["fill_ok", "offsets_ok"], PeOffsetsSound = ["laid_at", "packed_sound"], OffsetsWitness = ["example_offsets"], PartialLoop = [], PeOffsetsTurn = ["in_turn"] }
 
 [pe-section-offsets.models]
 "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.fold" = "fail"
 "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+
+[pe-placements]
+roots = ["crate::Placements::shift", "crate::Placements::join"]
+include = ["bald_pe_write_plan::_", "bald_pe_write_types::_"]
+cases = "PlacementCases"
+modules = { Straight = [], PartialLoop = [], EachMut = [], PeMoves = ["shift_ok", "join_ok"] }
+
+[pe-section-order]
+roots = ["crate::name_key", "crate::key_order"]
+cases = "PeNameCases"
+modules = { Straight = [], StubBytes = [], PeNameOrder = ["key_order_ok", "crt_order_ok"] }
+
+[pe-section-order.models]
+"core.cmp.Ordering.Insts.CoreCmpPartialEqOrdering.eq" = "fun a b => ok (decide (a = b))"
+"Slice.Insts.CoreCmpOrd.cmp" = "fun s t => (List.zip s.val t.val).foldr (fun (p : T × T) rest => do let o ← cmpOrdInst.cmp p.1 p.2; if o = Ordering.eq then rest else ok o) (ok (compare s.val.length t.val.length))"
 
 [pe-export]
 roots = ["crate::encode", "crate::plan_inner", "crate::addresses", "crate::validate_strings"]
@@ -279,10 +294,10 @@ cases = "ExtendedBitsCases"
 modules = { Straight = [], ExtendedBits = ["set_exact", "encoded_exact", "padding_exact"] }
 
 [pe-write-plan]
-roots = ["crate::image_base::auto_image_base", "crate::section_at_rva", "crate::OutSec::append", "crate::OutSec::append_section", "crate::OutSec::extent"]
+roots = ["crate::image_base::auto_image_base", "crate::section_at_rva", "crate::OutSec::append", "crate::OutSec::append_section", "crate::OutSec::insert"]
 include = ["bald_pe_write_types::_", "bald_arithmetic::_"]
 cases = "ImagePlanCases"
-modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"], RunPacking = [], AlignUp = [], PeAppend = ["append_ok", "section_ok"] }
+modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_exact"], SectionAt = ["section_exact"], RunPacking = [], AlignUp = [], PeAppend = ["append_ok", "section_ok", "insert_ok"] }
 
 [pe-definition-types]
 roots = ["crate::override_sizes", "crate::ModuleDefinition::merge", "crate::DefinitionSize::declared", "crate::DefinitionSize::image", "crate::ModuleDefinition::output_name", "crate::ModuleDefinition::image_name"]

@@ -490,26 +490,20 @@ pub fn prepare_timed<'a>(
 /// An ARM64EC image's import address tables, which start `.rdata`, its other
 /// contents starting the next page (lld-link's `appendECImportTables`).
 fn reserve_ec_iat(sections: &mut bald_pe_section_plan::SectionPlan<'_>, size: u64) {
-    let rdata = sections.out_index.get(b".rdata".as_slice()).copied();
-    // Its contents keep an alignment past a page.
-    let align = rdata.map_or(4096, |rdata| sections.outsecs[rdata.index()].align.max(4096));
-    let page = bald_arithmetic::align_up_pow2(size, align);
-    let Some(rdata) = rdata else {
+    let page = bald_arithmetic::align_up_pow2(size, 4096);
+    let Some(&rdata) = sections.out_index.get(b".rdata".as_slice()) else {
         let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len());
         sections.outsecs.push(OutSec::unplaced(b".rdata", 0x4000_0040, 8, page, true));
         sections.out_index.insert(b".rdata", index);
         return;
     };
-    for placement in
-        sections.placements.iter_mut().flat_map(Placements::each_mut).filter(|p| !p.dropped() && p.out == rdata)
-    {
-        placement.off += page;
-    }
     let section = &mut sections.outsecs[rdata.index()];
-    section.size += page;
-    section.align = section.align.max(8);
+    let (_, shift) = section.insert(0, 8, page).expect("the import tables fit");
     section.has_raw = true;
     section.initialized_size = None;
+    for placements in &mut sections.placements {
+        placements.shift(rdata, 0, shift).expect("the import tables fit");
+    }
 }
 
 /// Append a linker-generated table to the read-only data section before layout.

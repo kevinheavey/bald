@@ -1,6 +1,5 @@
 //! Keeping zero storage last in an output section, where it takes no room in the file.
 use crate::SectionPlan;
-use bald_arithmetic::align_up_pow2;
 use bald_coff::CoffObject;
 use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
@@ -47,20 +46,15 @@ impl<'a> Moves<'a> {
         out: OutputSectionId,
         align: u64,
         size: u64,
-    ) -> u64 {
+    ) -> Option<u64> {
         let section = &mut sections.outsecs[out.index()];
         let start = section.raw_size();
-        let zeros = start != section.size;
-        let offset = align_up_pow2(if zeros { start } else { section.size }, align);
-        section.align = section.align.max(align);
         section.has_raw = true;
-        if !zeros {
-            section.size = offset + size;
+        if start == section.size {
             section.initialized_size = None;
-            return offset;
+            return section.append(align, size);
         }
-        let shift = align_up_pow2(offset + size - start, section.align);
-        section.size += shift;
+        let (offset, shift) = section.insert(start, align, size)?;
         section.initialized_size = Some(offset + size);
         par.iter_mut(&mut sections.placements).zip(self.objects).for_each(|(placements, object)| {
             placements.for_each_kept(|index, placement| {
@@ -70,6 +64,6 @@ impl<'a> Moves<'a> {
             });
         });
         self.moves.push(Moved { out, start, shift });
-        offset
+        Some(offset)
     }
 }

@@ -1,10 +1,11 @@
 import PeImageSectionLayout
 import PartialLoop
+import EachMut
 import PeLinkRoom
 
 /-! The addresses of a PE file's output sections. Each is a multiple of the section's alignment, and the sections follow each other in the
 order that Bald gives them. See clanker-docs/pe-link-claim.md. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_pe_image_section_layout PartialLoop
+open Aeneas Aeneas.Std Result ControlFlow bald_pe_image_section_layout PartialLoop EachMut
 open bald_pe_write_plan (OutSec)
 namespace PeAddresses
 -- Each overflow mode has its own spelling of a difference.
@@ -205,28 +206,6 @@ theorem in_order (os : Slice OutSec) (order : Slice bald_pe_write_types.OutputSe
 /-- A section without contents and address gets the least multiple of its alignment from `first` on. All others stay. -/
 def Filled (first : Nat) (s t : OutSec) : Prop :=
   if s.size.val = 0 ∧ s.rva.val = 0 then t = {s with rva := t.rva} ∧ s.align.val ∣ t.rva.val ∧ first ≤ t.rva.val else t = s
-
-private theorem drop_set {α : Type} (xs : List α) (i : Nat) (x : α) (valid : i < xs.length) : (xs.set i x).drop i = x :: xs.drop (i+1) := by
-  rw [List.drop_eq_getElem_cons (by simpa using valid)]
-  simp [List.drop_set]
-
-/-- The next section to change, and what a change does to the slice. -/
-private def put {T : Type} (i : Nat) (it : core.slice.iter.IterMut T) (y : Option T) : core.slice.iter.IterMut T :=
-  y.elim it fun y => {it with slice := it.slice.setAtNat i y}
-
-private theorem next_mut {T : Type} (s : Slice T) (i : Nat) : core.slice.iter.IteratorIterMut.next ⟨s,i⟩ =
-    match s.val[i]? with
-    | some x => ok (some x,⟨s,i+1⟩,put i)
-    | none => ok (none,⟨s,i⟩,fun it _ => it) := by
-  unfold core.slice.iter.IteratorIterMut.next
-  by_cases lt : i < s.val.length
-  · rw [List.getElem?_eq_getElem lt]
-    rw [dite_eq_left (show i < s.len.val by simpa using lt)]
-    refine congrArg ok (Prod.ext rfl (Prod.ext rfl ?_))
-    funext it y
-    cases y <;> rfl
-  · rw [List.getElem?_eq_none (by omega)]
-    rw [dite_eq_right (show ¬i < s.len.val by simpa using lt)]
 
 theorem empty_ok (os : Slice OutSec) (first : Std.U64) :
     Gives (addresses.place_empty os first) fun r => ∀ u, r.1 = .Ok u → List.Forall₂ (Filled first.val) os.val r.2.val := by

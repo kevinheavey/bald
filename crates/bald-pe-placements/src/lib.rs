@@ -192,6 +192,26 @@ impl Placements {
     pub fn each_mut(&mut self) -> std::slice::IterMut<'_, Placement> {
         self.stored.iter_mut()
     }
+    /// Moves up by `by` all that is in the output section `out` at `from` or
+    /// behind it. None if an offset gets too large.
+    pub fn shift(&mut self, out: OutputSectionId, from: u64, by: u64) -> Option<()> {
+        for placement in &mut self.stored {
+            if !placement.dropped() && placement.out == out && placement.off >= from {
+                placement.off = placement.off.checked_add(by)?;
+            }
+        }
+        Some(())
+    }
+    /// Moves all of the output section `from` to the offset `by` in `to`.
+    pub fn join(&mut self, from: OutputSectionId, to: OutputSectionId, by: u64) -> Option<()> {
+        for placement in &mut self.stored {
+            if !placement.dropped() && placement.out == from {
+                placement.out = to;
+                placement.off = placement.off.checked_add(by)?;
+            }
+        }
+        Some(())
+    }
     /// Change the placements of `sections`, which ascend. This makes room for
     /// all of them at once, where indexing would for each.
     pub fn change(&mut self, sections: impl Iterator<Item = usize> + Clone, mut change: impl FnMut(&mut Placement)) {

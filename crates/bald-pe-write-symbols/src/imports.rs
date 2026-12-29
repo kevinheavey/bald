@@ -433,9 +433,12 @@ fn merge_traditional_imports<'a>(
         traditional.dir_off.checked_add(descriptor_end).context("mixed import layout exceeds 64 bits")?;
     let output = &mut sections.outsecs[traditional.out.index()];
     let entry = idata.entry_width();
-    let descriptor_growth = align_up(descriptor_size, output.align.max(entry));
-    shift_placements(&mut sections.placements, traditional.out, descriptor_insert, descriptor_growth)?;
-    output.size = output.size.checked_add(descriptor_growth).context("mixed import layout exceeds 64 bits")?;
+    output.align = output.align.max(entry);
+    let full = "mixed import layout exceeds 64 bits";
+    let (_, descriptor_growth) = output.insert(descriptor_insert, 1, descriptor_size).context(full)?;
+    (sections.placements.iter_mut())
+        .try_for_each(|placements| placements.shift(traditional.out, descriptor_insert, descriptor_growth))
+        .context(full)?;
     traditional.dir_size =
         traditional.dir_size.checked_add(descriptor_size).context("mixed import layout exceeds 64 bits")?;
     traditional.iat_off =
@@ -443,9 +446,10 @@ fn merge_traditional_imports<'a>(
 
     let iat_insert =
         traditional.iat_off.checked_add(traditional.iat_size).context("mixed import layout exceeds 64 bits")?;
-    let iat_growth = align_up(idata.iat_size, output.align.max(entry));
-    shift_placements(&mut sections.placements, traditional.out, iat_insert, iat_growth)?;
-    output.size = output.size.checked_add(iat_growth).context("mixed import layout exceeds 64 bits")?;
+    let (_, iat_growth) = output.insert(iat_insert, 1, idata.iat_size).context(full)?;
+    (sections.placements.iter_mut())
+        .try_for_each(|placements| placements.shift(traditional.out, iat_insert, iat_growth))
+        .context(full)?;
     traditional.iat_size =
         traditional.iat_size.checked_add(iat_growth).context("mixed import layout exceeds 64 bits")?;
 
@@ -455,15 +459,4 @@ fn merge_traditional_imports<'a>(
     output.align = output.align.max(8);
     output.has_raw = true;
     Ok(Some(traditional.out))
-}
-
-fn shift_placements(placements: &mut [Placements], output: OutputSectionId, start: u64, amount: u64) -> Result<()> {
-    for object_placements in placements {
-        for placement in object_placements.each_mut() {
-            if !placement.dropped() && placement.out == output && placement.off >= start {
-                placement.off = placement.off.checked_add(amount).context("mixed import layout exceeds 64 bits")?;
-            }
-        }
-    }
-    Ok(())
 }

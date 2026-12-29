@@ -328,15 +328,26 @@ Each function of Bald only has to be shown to be such a step. The theorems about
 | What Bald does | Step | Theorem |
 | --- | --- | --- |
 | `offsets_by_output` gives the offsets | the start | [`packed_sound`](../verification/aeneas/PeOffsetsSound.lean), from what discovery owes (`Discovered`). `laid_at` also says that neighbors in the list are neighbors in the file, which `Lined` needs |
-| `OutSec::append`: common symbols, tables in `.rdata` | `give` | [`append_ok`](../verification/aeneas/PeAppend.lean), `Behind.give` |
+| `offsets_in_turn` gives them one by one, for ARM64EC and for an `.idata` in GNU mode | `give`, once for each | [`in_turn`](../verification/aeneas/PeOffsetsTurn.lean), `Turns.steps` |
+| `OutSec::append`: common symbols, import thunks, the debug directory, tables in `.rdata` | `give` | [`append_ok`](../verification/aeneas/PeAppend.lean), `Behind.give` |
 | `OutSec::append_section`: `/merge`, directories that go to `.rdata`, lists of constructors | `merge` | `section_ok`, `Behind.merge` |
-| `repack_native`, for a section whose new place is worse aligned | `repack` | Not yet |
-| Import thunks and the debug directory at the end of a section | `give` | Not yet. They compute the end themselves |
-| Import descriptors in the middle of `.idata`, ARM64 range thunks, data ahead of zero storage | `shift` | Not yet |
-| ICF | `fold` | Not yet |
+| `OutSec::insert`: import descriptors and slots in the middle of `.idata`, the word in front of a list of constructors, ARM64 range thunks, data ahead of zero storage | `shift`, then `give` | `insert_ok`, `Between.step` |
+| `pack` in `repack_native`, for a section whose new place is worse aligned | `repack` | [`pack_ok`](../verification/aeneas/PePack.lean), `Packs.step` |
+| `arrange`: GNU mode sorts native and generated import descriptors, which have one size | An exchange of places, which `Step` lacks | Not yet |
+| ICF: a copy gets the place of its class's most aligned member | `fold` | Not yet: that they are read-only and have one size, and which member that is (`folded` in [bald-pe-icf-refine](../crates/bald-pe-icf-refine/src/lib.rs)) |
 | `place_in_order` and `place_empty` give the addresses | the end | [`addresses_ok`](../verification/aeneas/PeAddresses.lean) |
 
-Not proved either: that the driver does nothing else, that it moves the offset of each section in the same way as the section that has it, and the order by name. For ARM64EC, and in GNU mode with an `.idata`, a loop over `give_room` takes the place of `offsets_by_output`. Layouts by a linker script are outside the claim.
+Not proved either:
+
+- That the driver does nothing else to a section.
+- That it moves the offset of each thing there the way the step says. `Placements::shift` and `join` do ([PeMoves](../verification/aeneas/PeMoves.lean)): import descriptors, lists of constructors and a single `/merge` of a directory
+  use them. The loops for several merges, zero storage, range thunks and native import libraries are their own.
+- What discovery owes: an output section is as aligned as each contribution, and lists none twice.
+- The order in tables. `Rows.lined` in [PeLinkLined](../verification/PeLinkLined.lean) gives `Lined` if Bald's list has the sections of a table by name and then by file, nothing else in between, and each right behind the one before
+  (`laid_at` has that for the offsets). [PeNameOrder](../verification/aeneas/PeNameOrder.lean) has the comparison of names: `key_order` is the order of their bytes, also with the groups that GNU mode gives `.CRT`.
+  Left: that the sorts use it and keep the input order of equal names, and that merging keeps neighbors.
+
+Layouts by a linker script are outside the claim.
 
 Things to know about the Rust:
 

@@ -69,16 +69,15 @@ pub fn plan(
             // Shift by an aligned amount, rather than aligning the end of
             // the new descriptor: every following chunk was already aligned.
             // Only twenty of these bytes belong to the import directory.
-            let align = outsecs[idata_out.index()].align;
             // GNU's script aligns the lookup table once, after its LONG(0)s:
             // the move is from the word boundary already taken to that one.
-            let inserted = match gnu_word {
-                Some(word) => {
-                    let moved = align_up(descriptors_end + 20, word) - align_up(descriptors_end, word);
-                    if moved.is_multiple_of(align) { moved } else { align_up(moved, align) }
-                }
-                None => align_up(20, align),
+            let size = match gnu_word {
+                Some(word) => align_up(descriptors_end + 20, word) - align_up(descriptors_end, word),
+                None => 20,
             };
+            let idata = &mut outsecs[idata_out.index()];
+            let (_, inserted) =
+                idata.insert(descriptors_end, 1, size).context("traditional import layout exceeds 64 bits")?;
             for &oi in &importers {
                 let object = &objects[oi];
                 for (si, _) in object.sections.iter().enumerate() {
@@ -93,8 +92,6 @@ pub fn plan(
                     }
                 }
             }
-            let idata = &mut outsecs[idata_out.index()];
-            idata.size = idata.size.checked_add(inserted).context("traditional import layout exceeds 64 bits")?;
         }
         Some(start) if start < descriptors_end || null_end - start < 20 => {
             bail!("traditional import table has an invalid null-descriptor contribution");

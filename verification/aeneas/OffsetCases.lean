@@ -27,4 +27,14 @@ def OffsetSection := match (offsets_by_output .alone (.from [row 0#u32,row 1#u32
   | .ok (offs,oss) => some (offs.val.map fun (o : Std.U64) => o.val,oss.val.map fun (o : bald_pe_write_plan.OutSec) => o.size.val)
   | _ => none
 
+/-- Every contribution may start where its section ends. -/
+def atEnd : core.ops.function.FnMut Unit (Std.Usize × bald_pe_write_types.OutputSectionId × Std.U64) Std.U64 :=
+  ⟨⟨fun _ x => ok x.2.2⟩,fun _ x => ok (x.2.2,())⟩
+
+/-- Two sections in turn. The second contribution begins an import table, whose words have four bytes. -/
+def OffsetTurn := match (offsets_in_turn atEnd (.from [row 1#u32,row 0#u32,row 1#u32] (by simp; scalar_tac))
+    (.from [need 0#u8 3#u64,⟨3#u8,1#u8,true,0#u32,2#u64⟩,need 0#u8 2#u64] (by simp; scalar_tac)) (.from [output 1#u64,output 8#u64] (by simp; scalar_tac)) 4#u64 ()).match with
+  | .ok (offs,oss) => some (offs.val.map fun (o : Std.U64) => o.val,oss.val.map fun (o : bald_pe_write_plan.OutSec) => o.size.val)
+  | _ => none
+
 end OffsetCases
