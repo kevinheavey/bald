@@ -470,6 +470,14 @@ include = ["bald_coff_types::_"]
 cases = "TlsAlignmentCases"
 modules = { Straight = [], TlsAlignment = ["largest_covers", "characteristics_cover"], PeTlsStage = ["enough"] }
 
+[pe-guard-rows]
+roots = ["crate::add", "crate::finish", "crate::store"]
+include = ["bald_binary_read::endian::_"]
+parallel = true
+models = { "alloc.vec.Vec.reserve" = "fun v _ => ok v" }
+cases = "GuardRowsCases"
+modules = { Straight = [], StubBytes = [], LeFields = [], PeBytes = [], PeStore = [], GuardRows = ["add_all", "finish_sorts", "store_rows"], GuardStage = ["registered"] }
+
 [pe-image-metadata]
 roots = ["crate::exceptions::write"]
 include = ["bald_binary_read::endian::_"]

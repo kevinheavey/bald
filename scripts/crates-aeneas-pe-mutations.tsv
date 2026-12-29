@@ -244,6 +244,8 @@ ResourceCount	pe-resource-values	src/tree.rs	put16(out, at + 14, count - named);
 ResourcePage	pe-resource-values	src/tree.rs	if codepages { leaf.codepage }	if !codepages { leaf.codepage }	some [96, 2, 0, 2055]	some [96, 2, 1252, 2055]	ResourceFill	data_run
 TlsLargest	pe-tls-alignment	src/lib.rs	if align > largest {	if align < largest {	some 64	some 0	TlsAlignment	largest_covers
 TlsBits	pe-tls-alignment	src/lib.rs	(align.trailing_zeros() + 1) << 20	align.trailing_zeros() << 20	some 7340038	some 6291462	TlsAlignment	characteristics_cover
+GuardAdd	pe-guard-rows	src/lib.rs	if let Some(rva) = found[index] {	if index != 0 && let Some(rva) = found[index] {	some [9, 7]	some [9]	GuardRows	add_all
+GuardStore	pe-guard-rows	src/lib.rs	index * 4	index * 2	some [1, 1, 0, 0, 2, 0, 0, 0]	some [1, 1, 2, 0, 0, 0, 0, 0]	GuardRows	store_rows
 MergeClash	pe-resource-values	src/merge.rs	if !repeat(&mut kept[last], pieces, rules, &pieces[at]) {	if !repeat(&mut kept[last], pieces, rules, &pieces[at]) && rules.gnu {	some (1, 1)	some (1, 0)	ResourceKept	first_run
 MergeLanguage	pe-resource-values	src/merge.rs	numbers(a.language as usize, b.language as usize)	numbers(a.language as usize, a.language as usize)	some (2, 0)	some (1, 1)	ResourceKeys	by_key_says
 MergeManifest	pe-resource-values	src/merge.rs	(rules.gnu || rules.mingw) && piece.language == 0 && manifest(piece)	(rules.gnu || rules.mingw) && manifest(piece)	some (1, 1)	some (1, 0)	ResourceKept	repeat_ok
