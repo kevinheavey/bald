@@ -614,3 +614,31 @@ mod any {
         assert!(list[2].is::<u8>());
     }
 }
+
+mod early {
+    fn first(at: &dyn Fn(usize) -> usize) -> usize {
+        at(1) + at(3)
+    }
+
+    fn ends_early(at: &dyn Fn(usize) -> Option<usize>, list: &[usize]) -> Vec<usize> {
+        let mut found = Vec::new();
+        for &n in list {
+            let shown = || -> Option<usize> {
+                let start = at(n)?;
+                let known = |x: usize| {
+                    let more = || Some(at(x)? + n);
+                    more().unwrap_or(0)
+                };
+                Some(first(&known) + start)
+            };
+            found.push(shown().unwrap_or(100));
+        }
+        found
+    }
+
+    #[test]
+    fn an_early_end_in_a_function_made_in_a_loop() {
+        let at = |n: usize| if n > 2 { Some(10 - n) } else { None };
+        assert_eq!(ends_early(&at, &[5, 2, 4, 1]), [17, 100, 17, 100]);
+    }
+}

@@ -12,8 +12,10 @@ bald-available-memory
 bald-balanced-partition
 bald-binary-write
 bald-bumpalloc-classes
+bald-cache-output-identity
 bald-chroot
 bald-code-addresses
+bald-code-rewrite
 bald-codeview-incremental
 bald-codeview-types
 bald-driver-options

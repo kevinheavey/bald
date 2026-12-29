@@ -158,6 +158,42 @@ pub fn copied(a: &OnceLock<Vec<u8>>) -> OnceLock<Vec<u8>> {
     a.clone()
 }
 
+/// `?`, `break` and `continue` while the value is lent.
+pub fn sum_until(all: &[Symbols], stop: &[u8]) -> Option<usize> {
+    let mut sum = 0;
+    'all: for symbols in all {
+        let index = symbols.index();
+        let first = index.order.first()?;
+        for name in &index.order {
+            if name.is_empty() {
+                continue 'all;
+            }
+            if name == stop {
+                break 'all;
+            }
+            sum += name.len() * first.len();
+        }
+    }
+    Some(sum)
+}
+
+/// The cell belongs to the thread that made it.
+pub fn on_a_thread(cell: &OnceLock<Vec<u8>>) -> usize {
+    let list = cell.get_or_init(|| vec![1]);
+    let work = || cell.get().map_or(0, |list| list.len());
+    let there: std::io::Result<usize> = std::thread::scope(|scope| {
+        let handle = std::thread::Builder::new().stack_size(1 << 20).spawn_scoped(scope, work)?;
+        Ok(handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    });
+    list.len() + there.unwrap()
+}
+
+pub fn changed(cell: &mut OnceLock<Vec<u8>>) {
+    if let Some(list) = cell.get_mut() {
+        list.push(1);
+    }
+}
+
 /// Holds a cell in what a cell holds.
 pub struct Outer {
     inner: OnceLock<Vec<u8>>,
@@ -228,6 +264,31 @@ mod tests {
         let (a, b) = (Symbols::new(&["a", "bcd", "ef"]), Symbols::new(&["x"]));
         assert_eq!(moved_on(&a, &b), 31);
         assert_eq!(sorted(&a, vec![b"ef".to_vec(), b"zz".to_vec(), b"a".to_vec()]), [&b"zz"[..], b"a", b"ef"]);
+    }
+
+    #[test]
+    fn each_way_out_puts_it_back() {
+        let all = [Symbols::new(&["ab", "c"]), Symbols::new(&["x", "", "y"]), Symbols::new(&["d", "stop", "e"])];
+        for _ in 0..2 {
+            assert_eq!(sum_until(&all, b"stop"), Some(8));
+            assert_eq!(sum_until(&all[..1], b"c"), Some(4));
+        }
+        let none = [Symbols::new(&["a"]), Symbols::new(&[])];
+        assert_eq!(sum_until(&none, b"-"), None);
+        assert_eq!(sum_until(&none, b"-"), None);
+        assert_eq!(all[0].find(b"c"), Some(1));
+        assert_eq!(none[1].index().order.len(), 0);
+        assert_eq!(all[2].runs.get(), 1);
+    }
+
+    #[test]
+    fn a_moved_cell_keeps_its_value() {
+        let (a, b) = (Symbols::new(&["a"]), Symbols::new(&["b", "c"]));
+        assert_eq!((a.twice(), b.twice()), (11, 22));
+        let list = vec![b, a];
+        assert_eq!(list[0].longest(1).unwrap(), b"b");
+        assert_eq!(list[1].longest(1).unwrap(), b"a");
+        assert_eq!(list[0].runs.get() + list[1].runs.get(), 2);
     }
 
     #[test]
