@@ -615,6 +615,7 @@ pub fn write_artifact(par: &Par, path: &Path, bytes: &[u8], transaction: &Output
 }
 
 /// Adopt a private clone only after its caller has proven the patch or payload.
+#[cfg(target_os = "macos")]
 pub fn adopt_prepared_artifact(
     path: &Path,
     ready: bald_output_clone::Ready,
@@ -683,6 +684,7 @@ pub fn fresh_signed_patch(path: &Path, transaction: &OutputTransaction) -> Resul
 }
 
 /// Stage a signed patch without overlapping preparation (see prepare_signed_patch).
+#[cfg(target_os = "macos")]
 pub fn stage_signed_patch(
     path: &Path,
     file: &std::fs::File,

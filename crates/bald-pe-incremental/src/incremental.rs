@@ -431,7 +431,7 @@ pub fn prepare<D: AsRef<[u8]>>(
     changed: &BTreeMap<String, D>,
     image: &[u8],
 ) -> Result<Plan, Miss> {
-    prepare_impl::<_, false>(par, encoded, changed, image, None)
+    prepare_impl::<_, false>(par, encoded, changed, image)
 }
 
 /// Plan only edits that preserve every input contribution and reported symbol.
@@ -441,20 +441,7 @@ pub fn prepare_fixed_geometry<D: AsRef<[u8]>>(
     changed: &BTreeMap<String, D>,
     image: &[u8],
 ) -> Result<Plan, Miss> {
-    prepare_impl::<_, true>(par, encoded, changed, image, None)
-}
-
-/// Use the image digest the narrow writer's page overlay computes, which
-/// `digest` computes when first called: only once every changed object's
-/// proof holds, as most declines need no hash of the whole image.
-pub fn prepare_gc<D: AsRef<[u8]>>(
-    par: &bald_par::Par,
-    encoded: &[u8],
-    changed: &BTreeMap<String, D>,
-    image: &[u8],
-    digest: &dyn Fn() -> [u8; 16],
-) -> Result<Plan, Miss> {
-    prepare_impl::<_, true>(par, encoded, changed, image, Some(digest))
+    prepare_impl::<_, true>(par, encoded, changed, image)
 }
 
 type Parsed<'a> = BTreeMap<String, (CoffObject<'a>, [u8; 16])>;
@@ -477,10 +464,9 @@ fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
-    digest: Option<&dyn Fn() -> [u8; 16]>,
 ) -> Result<Plan, Miss> {
     let mut touched = Vec::new();
-    prepare_recorded(par, encoded, changed, (image, digest), FIXED_GEOMETRY, &mut touched, None)
+    prepare_recorded(par, encoded, changed, (image, None), FIXED_GEOMETRY, &mut touched, None)
         .map_err(|decline| Miss { changed: touched, ..decline.into() })
 }
 

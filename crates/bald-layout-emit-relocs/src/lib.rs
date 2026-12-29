@@ -19,22 +19,9 @@ use bald_layout_types::OutputRelocationPlan;
 /// The relocation sections, and which output sections a kept record names
 /// by a local symbol: those keep their headers (and section symbols) even
 /// when empty, as GNU ld keeps an empty `.tm_clone_table`.
-pub fn plan_sections(
-    options: (bool, bool),
-    arch: Arch,
-    files: &[FileRef],
-    placements: &[&mut [Placement]],
-    outsecs: &mut Vec<OutputSection>,
-    layout: (&Deletions, &FoldedSections, (Option<OutputSectionId>, &bald_layout_script_types::EhFrames)),
-    plans: &[bald_layout_script_types::ScriptSecPlan],
-) -> Result<(Vec<OutputRelocationPlan>, Vec<bool>)> {
-    plan_sections_with_pool(None, options, arch, files, placements, outsecs, layout, plans, |_| false)
-}
-
-/// Distribute [`plan_sections`] over the link pool. Where every target in
-/// a file keeps its header independently of local references, the caller
-/// can omit those marks. The record counts are always complete.
-#[expect(clippy::too_many_arguments, reason = "plan_sections with a pool and the caller's header policy")]
+/// If every target in a file keeps its header independently of local
+/// references, the caller can omit those marks. Record counts are always complete.
+#[expect(clippy::too_many_arguments, reason = "relocation inputs, worker pool and header policy")]
 pub fn plan_sections_with_pool(
     par: Option<&Par>,
     (enabled, lld): (bool, bool),

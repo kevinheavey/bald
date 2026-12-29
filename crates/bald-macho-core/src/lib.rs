@@ -385,12 +385,7 @@ impl HeaderOptions<'_> {
             && self.segment_renames.is_empty()
     }
 
-    /// The image's base address: an executable's starts after __PAGEZERO.
-    pub fn base(&self, mode: OutputMode) -> u64 {
-        self.base_for(mode, Arch::Arm64)
-    }
-
-    /// [`Self::base`] for a target arch: 32-bit executables default to a
+    /// The image starts after `__PAGEZERO` for executables. The 32-bit default is a
     /// one-page `__PAGEZERO` instead of the 64-bit 4 GiB span.
     pub fn base_for(&self, mode: OutputMode, arch: Arch) -> u64 {
         if mode.is_dylib_like() { self.image_base } else { self.pagezero_size.unwrap_or_else(|| arch.pagezero_size()) }
@@ -512,9 +507,6 @@ impl From<u64> for SectionExtent {
     }
 }
 impl SectionExtent {
-    pub fn checked(size: u64, private_tail: u64) -> Option<Self> {
-        (private_tail <= size).then_some(Self { size, private_tail })
-    }
     /// Publish exactly the bytes consumed by the placement cursor.
     pub fn with_used(self, used: u64) -> Option<Self> {
         Some(Self { private_tail: self.size.checked_sub(used)?, ..self })

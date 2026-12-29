@@ -25,15 +25,6 @@ pub enum Names<'p> {
 }
 
 impl Names<'_> {
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-    pub fn len(&self) -> usize {
-        match self {
-            Names::All(ids) => ids.len(),
-            Names::New(ids) => ids.len(),
-        }
-    }
     fn each(&self, mut take: impl FnMut(usize)) {
         match self {
             Names::All(ids) => ids.iter().for_each(|&id| take(id)),

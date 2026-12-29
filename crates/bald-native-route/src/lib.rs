@@ -14,17 +14,6 @@ pub fn driver_target(parsed: &Args<'_>, named_gnu_driver: bool) -> Option<InputF
     }
 }
 
-pub fn detect<'a>(
-    par: &bald_par::Par,
-    parsed: &Args<'_>,
-    inputs: &'a [bald_args_common::Input<'_>],
-    remap: Option<InputRemap<'_>>,
-    infer_wasm: bool,
-) -> (Detection<'a>, Option<bald_elf_types::Arch>, bool) {
-    let (detection, elf) = detect_with_hints(par, parsed, inputs, remap, infer_wasm);
-    (detection, elf.arch, elf.dense)
-}
-
 /// Probe the input format and collect sizing hints in the same header read.
 pub fn detect_with_hints<'a>(
     par: &bald_par::Par,

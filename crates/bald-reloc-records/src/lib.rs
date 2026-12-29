@@ -190,9 +190,6 @@ impl<'a> Relocations<'a> {
         }
     }
 
-    pub fn first(self) -> Option<Rela> {
-        self.get(0)
-    }
     pub fn is_sorted_by_key<K: Ord>(self, mut key: impl FnMut(&Rela) -> K) -> bool {
         self.iter().is_sorted_by_key(|row| key(&row))
     }

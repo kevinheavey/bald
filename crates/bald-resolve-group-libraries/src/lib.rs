@@ -20,18 +20,6 @@ pub struct Libraries {
     scan: Option<Box<Option<DemandScan>>>,
 }
 impl Libraries {
-    pub fn new<'link, T: ExtractionInput<'link>>(
-        par: &bald_par::Par,
-        keys: &NameHashKeys,
-        files: &[T],
-        seeds: &[FileSeed<'link, '_>],
-        lazy: &LazyTable,
-        live: &[bool],
-        scan: &mut Option<DemandScan>,
-    ) -> Self {
-        Self::select(par, keys, files, seeds, lazy, (live, None), scan)
-    }
-
     /// The caller can supply a fixed set of roots for a final native selection.
     pub fn select<'link, T: ExtractionInput<'link>>(
         par: &bald_par::Par,
