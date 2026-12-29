@@ -2388,6 +2388,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     Ok(())
                 })?;
+                if method == "find" {
+                    self.keep_found_text(&found);
+                }
                 if copy { found } else { format!("move {found}") }
             }
             "max" | "min" | "max_by_key" | "min_by_key" | "max_by" | "min_by" => {
@@ -2713,8 +2716,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // An item of a loop is only lent, and a variable is not.
             let shown = self.tr.ty(item, span)?;
             self.temp("part", &shown, x)
-        } else if item.is_ref() && item.peel_refs().is_str() && (is_literal(x) || x.contains('.') && self.is_path(x)) {
-            // A literal is text of its own, not a view, and so can a field be.
+        } else if item.is_ref()
+            && item.peel_refs().is_str()
+            && (is_literal(x) || x.contains('.') && self.is_path(x) || self.items.contains(x))
+        {
+            // A literal is text of its own, not a view, and so can a field or an item of a loop be.
             self.temp("part", "view str", x)
         } else {
             self.passed(x, item)

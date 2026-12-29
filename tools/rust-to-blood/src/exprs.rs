@@ -341,6 +341,7 @@ fn written<'tcx>(
     let mut own = cx.body(body, false)?;
     crate::gaps::given_back(&mut own);
     cx.part_params(&mut own, span)?;
+    cx.read_lent(&mut own);
     cx.count_turns(&mut own);
     lines.extend(own);
     let parts = cx.holders.iter().any(|h| h.ends_with("rs.Part.none()"));
