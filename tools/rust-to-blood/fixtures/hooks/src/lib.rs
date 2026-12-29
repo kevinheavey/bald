@@ -134,6 +134,18 @@ fn wide_digits() {
     assert_eq!(wide(&"9".repeat(40), 10), Err("number too large to fit in target type".into()));
 }
 
+#[test]
+#[should_panic(expected = "radix must lie in the range `[2, 36]` - found 37")]
+fn no_such_radix() {
+    let _ = u128::from_str_radix("1", 37);
+}
+
+#[test]
+#[should_panic(expected = "radix must lie in the range `[2, 36]` - found 1")]
+fn no_such_radix_in_64_bits() {
+    let _ = u64::from_str_radix("", 1);
+}
+
 fn signed(s: &str) -> Option<i128> {
     i128::from_str_radix(s, 16).ok()
 }

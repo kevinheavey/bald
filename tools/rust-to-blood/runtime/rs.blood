@@ -1935,9 +1935,16 @@ fn digit(c: u8) -> u64 {
     if c >= 48 && c <= 57 { (c - 48).to_u64() } else if c >= 97 && c <= 122 { (c - 87).to_u64() } else if c >= 65 && c <= 90 { (c - 55).to_u64() } else { 99 }
 }
 
+fn check_radix(radix: u64) {
+    if radix < 2 || radix > 36 {
+        panic<()>("from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found $radix")
+    }
+}
+
 /// Sign and magnitude, by Rust's rules. `limit` is the greatest value.
 @overflow(wrap)
 fn parse(s: str, radix: u64, limit: u64, signed: bool) -> (Option<ParseIntError>, bool, u64) {
+    check_radix(radix)
     let b: [u8] = s
     if b.len() == 0 { return (.Some(.Empty), false, 0) }
     let at: u64 = 0
@@ -2198,6 +2205,7 @@ pub fn U128.mul(a: U128, b: U128) -> U128 {
 
 @overflow(wrap)
 pub fn U128.from_str_radix(s: str, radix: u32) -> Result<U128, ParseIntError> {
+    check_radix(radix.to_u64())
     let b: [u8] = s
     if b.len() == 0 { return .Err(.Empty) }
     let at: u64 = 0
