@@ -1,0 +1,178 @@
+{
+  "games-action/bzflag-2.4.30-r1": {
+    "archive": "distfiles/2e/bzflag-2.4.30.tar.bz2",
+    "sha256": "bb78b750e7bce7aa7c11bd35906bb08a49acc7c50bf29629af380eecd153894d",
+    "size": 14131760,
+    "license": "LGPL-2.1",
+    "root": "bzflag-2.4.30",
+    "members": {
+      "COPYING": null,
+      "COPYING.LGPL": null,
+      "COPYING.MPL": null,
+      "AUTHORS": null,
+      "src/date/buildDate.cxx": [
+        59,
+        59
+      ],
+      "src/bzflag/playing.cxx": [
+        7811,
+        7811
+      ]
+    },
+    "review": "Reconcile LGPL-2.1 and MPL-2.0 choice and notice instructions. Check base64, MD5, modeltool Id/OGRE code, plugins and assets against actual inputs.",
+    "inventory": "7d0da08973943b18ab1a366d501ee75a406e2b2f29c42d7ca2466d9162ad3a90"
+  },
+  "media-gfx/pstoedit-3.75": {
+    "archive": "distfiles/13/pstoedit-3.75.tar.gz",
+    "sha256": "b7b5d8510b40a5b148f7751268712fcfd0c1ed2bb46f359f655b6fcdc53364cf",
+    "size": 1290057,
+    "license": "GPL-2",
+    "root": "pstoedit-3.75",
+    "members": {
+      "copying": null,
+      "othersrc/gsdllinc/LICENSE": null,
+      "doc/pstoedit.htm": [
+        1715,
+        1895
+      ],
+      "src/drvasy.cpp": [
+        75,
+        77
+      ],
+      "src/drvcfdg.cpp": [
+        39,
+        41
+      ],
+      "src/drvmpost.cpp": [
+        67,
+        69
+      ]
+    },
+    "review": "Trace hp2xx fillpoly and included libemf.cpp. Check GPL-2+ headers, importps and additional plugin carve-out, CWI base64, Sun LGPL-2.1/SISSL, Ghostscript and Windows headers. Establish which drivers and PostScript fragments were embedded.",
+    "inventory": "86c15adad8251b371fd54134e8cdbb448f6aa878af4b6a2e8d22ee07b13c745f"
+  },
+  "net-dns/smartdns-48.5": {
+    "archive": "distfiles/23/smartdns-48.5.tar.gz",
+    "sha256": "6ee3ad6fbf6da63d0fb160dfca649b81c107d93e0658e758495696f0cbaf2216",
+    "size": 933581,
+    "license": "GPL-3",
+    "root": "smartdns-Release48.5",
+    "members": {
+      "LICENSE": null,
+      "package/debian/DEBIAN/copyright": null,
+      "src/smartdns.c": [
+        89,
+        89
+      ]
+    },
+    "review": "Resolve Debian Files: * proprietary conflict with GPL-3+ headers and unmarked HPACK. Review radix Michigan/Merit advertising and Miller terms, Dadgar ART conditions, jhash credits and external linkage. Separate UI, tests and packaging tools.",
+    "inventory": "60d665fdddc300b3b565cb8d95f5e1c1e4d550438c8fd0b038569ea426055ae2"
+  },
+  "net-libs/libnetfilter_cthelper-1.0.1-r1": {
+    "archive": "distfiles/a5/libnetfilter_cthelper-1.0.1.tar.bz2",
+    "sha256": "14073d5487233897355d3ff04ddc1c8d03cc5ba8d2356236aa88161a9f2dc912",
+    "size": 291739,
+    "license": "GPL-2",
+    "root": "libnetfilter_cthelper-1.0.1",
+    "members": {
+      "COPYING": null,
+      "README": [
+        1,
+        3
+      ]
+    },
+    "review": "Ayuso GPL-2+ and Vyatta credit. Separate public-domain examples. Check bundled kernel and API headers lacking explicit grants.",
+    "inventory": "9b7641344cd00a8525c5f7e93eaad855bdde7f320721d0dfffad8a41f5197829"
+  },
+  "net-libs/udns-0.7": {
+    "archive": "distfiles/90/udns-0.7.tar.gz",
+    "sha256": "69df35dc42b6d11710ce1abdf4a0e1613feba8fca009f9c9a93d1716926ccac3",
+    "size": 86471,
+    "license": "LGPL-2.1",
+    "root": "udns-0.7",
+    "members": {
+      "COPYING.LGPL": null
+    },
+    "review": "LGPL-2.1+ headers. Check utility and fallback objects, Tokarev public-domain notices, Jenkins generator and Cascardo and Magnusson credits.",
+    "inventory": "6fa0c40d26a0ec36e9423644690042dbfe98345d146fc1341527402393afc8c6"
+  },
+  "net-misc/autoupnp-0.5.1": {
+    "archive": "distfiles/3d/autoupnp-0.5.1.tar.gz",
+    "sha256": "e06612b93d147b72007fdfde74b18a2a63bb9c4280381f9d03694c66c8be60ab",
+    "size": 14091,
+    "license": "GPL-2+",
+    "root": "autoupnp-0.5.1",
+    "members": {
+      "COPYING": null,
+      "README.rst": [
+        1,
+        6
+      ],
+      "autoupnp": [
+        1,
+        4
+      ],
+      "meson.build": [
+        1,
+        3
+      ]
+    },
+    "review": "README and shell helper claim BSD-3-Clause without full terms. Reconcile with GPL-2.0-or-later C headers and Meson. Check unmarked headers and test inputs.",
+    "inventory": "5f0b5cc9bb62fce37e3001aa7d5d83cdab04e6d6360c61b0dee4efa276eb0de0"
+  },
+  "net-misc/ices-2.0.3": {
+    "archive": "distfiles/9c/ices-2.0.3.tar.bz2",
+    "sha256": "e620c67c8b311520b1d6a8a89d7fd1d1d08f299534d274b8a1a36ed33a7ee4a8",
+    "size": 330591,
+    "license": "GPL-2+",
+    "root": "ices-2.0.3",
+    "members": {
+      "AUTHORS": null,
+      "COPYING": null,
+      "src/common/avl/COPYING": null,
+      "src/common/thread/COPYING": null,
+      "src/common/timing/COPYING": null,
+      "src/ices.c": [
+        50,
+        55
+      ]
+    },
+    "review": "Check Hosie resample.h v2 against unmarked resample.c. Review bundled Library GPL v2 texts and later-version headers alongside GPL-2+. Preserve Rushing AVL conditions and check configured audio modules.",
+    "inventory": "13fd6381495754874006b8e6035603dc11abd4d1f8bf11ef8a4dee516dd245f6"
+  },
+  "net-misc/puf-1.0.0-r2": {
+    "archive": "distfiles/33/puf-1.0.0.tar.gz",
+    "sha256": "3f1602057dc47debeb54effc2db9eadcffae266834389bdbf5ab14fc611eeaf0",
+    "size": 153540,
+    "license": "GPL-2",
+    "root": "puf-1.0.0",
+    "members": {
+      "COPYING": null,
+      "AUTHORS": null,
+      "src/puf.c": [
+        305,
+        307
+      ]
+    },
+    "review": "util_date.c is in puf_SOURCES. Check Apache Group util_date.c acknowledgement, advertising, naming and compatibility with GPL-2. Preserve Gavare and Buddenhagen credits.",
+    "inventory": "8a21a7c3bd3bd5c7a74ee5c802cc44e298239a1088ff4aaf9784ed4e8597eef6"
+  },
+  "sys-apps/hwinfo-23.2-r1": {
+    "archive": "distfiles/0c/hwinfo-23.2.tar.gz",
+    "sha256": "1ffc00d07aa1ad766e861d0d8492e2d2fa52cf537807f34e1c80e8c2d56c7115",
+    "size": 1237565,
+    "license": "GPL-2",
+    "root": "hwinfo-23.2",
+    "members": {
+      "COPYING": null,
+      "MAINTAINER": null,
+      "src/ids/README.md": null,
+      "src/ids/cdb_x11": [
+        1,
+        6
+      ]
+    },
+    "review": "Sparse attribution. Verify unmarked sources, SUSE and Skambraks terms, generated lex and ID tables and upstream PCI/USB/SDIO rights. Separate all-rights-reserved cdb_x11 helper.",
+    "inventory": "afe6838e871f8f4b73c52093c0164b0fb2fc02dd4e0673d522c5e27351024dc2"
+  }
+}
