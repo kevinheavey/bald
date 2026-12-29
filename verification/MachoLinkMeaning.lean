@@ -145,16 +145,16 @@ def unseenOf (j : Job) (pieces : Pieces) : HashSet Nat := Id.run do
       if p.isFrame || p.segment == "__DWARF" then continue
       for q in p.fixups do
         if ((Reloc.rule j.arch q.kind).map (·.reach)) = some .call then continue
-        let own := match q.target with
+        -- A label of the compiler stands for the function that it is in.
+        let (own,label) := match q.target with
           | .symbol k => match r.referent file k with
-            | .global name => named.contains name
-            | .own .. => true
-          | .section_ _ => false
+            | .global name => (named.contains name,false)
+            | .own f k => match (r.files[f]?).bind (·.symbols[k]?) with
+              | some s => (!s.anonymous && !s.name.startsWith "l",s.name.startsWith "l")
+              | none => (true,false)
+          | .section_ _ => (false,true)
         for e in ends r.files[file]! q (p.address+q.offset) ((CoreLink.field p.data q.offset q.kind.width).toOption.getD 0) do
           if let some (i,_) := pieces.reach r file e then
-            let label := match q.target with
-              | .symbol _ => false
-              | .section_ _ => true
             if own || label && !free.contains i then seen := seen.insert i
   return HashSet.ofList ((List.range pieces.all.size).filter fun i =>
     (pieces.all[i]!.flags &&& 0x80000400 != 0 || pieces.all[i]!.name == "__gcc_except_tab") && !seen.contains i)

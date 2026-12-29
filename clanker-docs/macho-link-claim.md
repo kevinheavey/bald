@@ -21,8 +21,8 @@ kernel and the unwinder can read it ([`Facts`](macho-image-check.md) and [`Valid
 - Memory at each address holds the piece. Each relocated field holds what [its formula](macho-link-relocations.md) gives, as a number or as
   a pointer that dyld fills in. dyld changes nothing else there, and needs no name that nothing uses.
 - Everything that the program needs is in the image. Pieces overlap only if they are constants, or functions that
-  no other image sees and whose address nothing takes but calls (`unseen`). Such functions
-  can share an exception table.
+  no other image sees and whose address nothing takes but calls (`unseen`). A Swift function needs no address of its own unless
+  Objective-C calls it. Such functions can share an exception table.
 - Calls and loads go through any cell, stub or thunk that leads to the right symbol. A definition that dyld may replace by another image's is only used that way.
 - The program starts at its entry point. Initializers and terminators run once each, in order.
 - Other images find the names that the command says, and what these mean. dyld learns which definitions replace a library's weak ones.

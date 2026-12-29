@@ -270,22 +270,24 @@ FUNCTIONS = "".join(f"__attribute__((noinline{more})) {kind} int {name}(int x) {
 
 
 def folding(work):
-    """Functions that do the same may share an address if nobody can tell, and otherwise not."""
+    """Functions that do the same may share an address if nobody can tell, or if they are Swift's, and otherwise not."""
     for arch in "arm64", "x86_64":
-        for compared in False, True:
-            where = work / f"fold-{arch}-{compared}"
+        for kind, compared, swift in ("called", False, False), ("compared", True, False), ("swift", True, True):
+            where = work / f"fold-{arch}-{kind}"
             where.mkdir()
-            (where / "main.c").write_text(FUNCTIONS + (
-                "int (*volatile p)(int) = one;\n" if compared else "int (*volatile p)(int);\n") +
+            names = "".join(f'extern int {name}(int) __asm__("_$s4main{name}");\n' for name in ("one", "two", "three")) if swift else ""
+            (where / "main.c").write_text(names.replace("extern", "static", 2) + FUNCTIONS + (
+                "int (*volatile p)(int) = one; int (*volatile q)(int) = three;\n" if compared else "int (*volatile p)(int);\n") +
                 f"int main(int n, char **v) {{ return one(n) + two(n) + three(n) + four(n) + five(n){' + (two == p)' * compared}; }}")
             must("clang", f"--target={arch}-apple-macos13.0", "-O1", "-c", "main.c", cwd=where)
             args = ["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "main.o", "-lSystem", "-o", "out"]
-            for more, why in (["-O2"], "^right"), (["--icf=all"], "_three.*_four.* overlap"):
+            for more, why in (["-O2"], "^right"), (["--icf=all"], "_(\\$s4main)?three.*_four.* overlap"):
                 must(LINKERS["bald"], *args, *more, cwd=where)
                 addresses = len({line.split()[0] for line in must("llvm-nm", "out", cwd=where).splitlines()
-                                 if re.search("_(one|two|three|four|five)$", line)})
-                if not re.search(why, found := verdict("out", args, where)) or (addresses < 5) == (compared and more == ["-O2"]):
-                    ERRORS.append(f"{arch}, functions compared: {compared}, {more}: {addresses} addresses, {found}")
+                                 if re.search("(one|two|three|four|five)$", line)})
+                folds = not compared or swift or more != ["-O2"]
+                if not re.search(why, found := verdict("out", args, where)) or (addresses < 5) != folds:
+                    ERRORS.append(f"{arch}, functions {kind}, {more}: {addresses} addresses, {found}")
 
 
 CATCHES = """
