@@ -1,7 +1,8 @@
 //! Guards with statements, nested patterns, and small functions of `std`.
 use std::cell::Cell;
+use std::cmp::Ordering::{Equal, Greater, Less};
 use std::ffi::CStr;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, Wrapping};
 
 // Guards
 
@@ -957,4 +958,337 @@ fn a_value_in_a_map_as_a_condition() {
         }
     }
     assert_eq!([0, 1, 2, 3].map(|id| next[&id]), [0, 112, 100, 114]);
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    /// Every way out of the loop is a `return`.
+    fn word(&mut self) -> Option<&'static str> {
+        let mut end = None;
+        loop {
+            let word = match self.bytes[self.at] {
+                b'a' => "a",
+                _ if self.at == 0 => return None,
+                _ => {
+                    end.get_or_insert(self.at);
+                    self.at -= 1;
+                    continue;
+                }
+            };
+            self.at = end.unwrap_or(self.at + 1);
+            return Some(word);
+        }
+    }
+}
+
+fn step(at: &mut u64) -> Result<u64, String> {
+    *at += 1;
+    if *at > 100 { Err("too far".to_owned()) } else { Ok(*at) }
+}
+
+fn sum(at: &mut u64, last: u64) -> Result<u64, String> {
+    let mut sum = 0;
+    loop {
+        let (code, more) = match step(at)? {
+            1 => {
+                step(at)?;
+                continue;
+            }
+            n if n == last => return Ok(sum),
+            n => (n, sum + 1),
+        };
+        sum += code + more;
+    }
+}
+
+#[test]
+fn loops_that_only_return() {
+    let mut reader = Reader { bytes: b"xabc", at: 3 };
+    assert_eq!((reader.word(), reader.at), (Some("a"), 3));
+    reader.at = 0;
+    assert_eq!(reader.word(), None);
+    assert_eq!((sum(&mut 0, 5), sum(&mut 0, 200)), (Ok(13), Err("too far".to_owned())));
+}
+
+#[test]
+fn pieces_from_the_back() {
+    let file = |path: &str| path.as_bytes().rsplit(|&b| b == b'/').next().map(<[u8]>::len);
+    assert_eq!((file("a/bcd"), file("ab"), file("a/"), file("")), (Some(3), Some(2), Some(0), Some(0)));
+    let parts: Vec<&[u8]> = b"/a//b".rsplit(|&b| b == b'/').collect();
+    assert_eq!(parts, [&b"b"[..], b"", b"a", b""]);
+    let code = [9, 1, 2, 3, 4, 5, 6];
+    let mut halves = code.rchunks_exact(2).map(|half| half[0] * 10 + half[1]);
+    assert_eq!(halves.next(), Some(56));
+    assert_eq!(halves.clone().take_while(|half| *half > 12).count(), 1);
+    assert_eq!((halves.next(), halves.next(), halves.next()), (Some(34), Some(12), None));
+    assert_eq!(code.rchunks_exact(3).map(|three| three[0]).collect::<Vec<_>>(), [4, 1]);
+    assert_eq!(code[..1].rchunks_exact(2).count(), 0);
+}
+
+#[test]
+fn iterators_in_order() {
+    let order = |a: &[u8], b: &[u8]| a.iter().map(|x| x / 2).cmp(b.iter().map(|x| x / 2));
+    assert_eq!((order(b"", b""), order(b"", b"a"), order(b"a", b"")), (Equal, Less, Greater));
+    assert_eq!((order(b"bz", b"cz"), order(b"bzz", b"cz"), order(b"bz", b"cza")), (Equal, Greater, Less));
+    assert_eq!((order(b"bzz", b"xz"), order(b"xz", b"bzzz")), (Less, Greater));
+}
+
+#[test]
+fn bytes_shown_as_text() {
+    let bytes = [0, 9, 10, 13, 31, 32, b'"', b'\'', b'\\', b'a', 126, 127, 128, 255];
+    assert_eq!(format!("<{}>", bytes.escape_ascii()), r#"<\x00\t\n\r\x1f \"\'\\a~\x7f\x80\xff>"#);
+    let (one, two) = (b"a\n".escape_ascii(), b"".escape_ascii());
+    assert_eq!(format!("{one}{two}{one}"), r"a\na\n");
+}
+
+struct Pc(Wrapping<u64>);
+
+impl Pc {
+    fn at(address: u64, bias: u64) -> Self {
+        Self(Wrapping(address) + Wrapping(bias))
+    }
+    fn distance(&self, target: u64) -> i64 {
+        (Wrapping(target) - self.0).0 as i64
+    }
+}
+
+#[test]
+fn numbers_that_wrap() {
+    let pc = Pc::at(u64::MAX, 5);
+    assert_eq!((pc.0.0, pc.distance(1), pc.distance(10)), (4, -3, 6));
+    let small = Wrapping(200u8) + Wrapping(100);
+    let mask = Wrapping(!0xf);
+    assert_eq!(((small & mask).0, (small * Wrapping(9)).0), (32, 140));
+}
+
+#[test]
+fn arrays_and_tuples() {
+    let sizes: [u64; 2] = (3, 4).into();
+    let pair: (u64, u64) = [sizes[1], sizes[0]].into();
+    assert_eq!((sizes, pair, <[u8; 3]>::from((1, 2, 3))), ([3, 4], (4, 3), [1, 2, 3]));
+    let names = ["a".to_owned(), "bcd".to_owned()];
+    assert_eq!(names.each_ref().map(String::as_str), ["a", "bcd"]);
+    assert_eq!(names.each_ref().map(|name| name.len()), [1, 3]);
+}
+
+#[test]
+fn groups_of_neighbours() {
+    let rows = [(1, 'a'), (1, 'b'), (2, 'c'), (1, 'd')];
+    let sizes: Vec<_> = rows.chunk_by(|a, b| a.0 == b.0).map(|group| (group[0].1, group.len())).collect();
+    assert_eq!(sizes, [('a', 2), ('c', 1), ('d', 1)]);
+    let ordered: Vec<usize> = [3, 4, 4, 1, 2].chunk_by(|a, b| a <= b).map(<[i32]>::len).collect();
+    assert_eq!(ordered, [3, 2]);
+    assert_eq!(rows[..0].chunk_by(|a, b| a == b).count(), 0);
+    let mut twice = vec![1, 2];
+    twice.extend_from_within(..);
+    assert_eq!(twice, [1, 2, 1, 2]);
+}
+
+#[test]
+fn small_letters() {
+    let (mut count, mut sum) = (0u64, 0u64);
+    for c in ('\0'..='\u{D7FF}').chain('\u{E000}'..='\u{10FFFF}') {
+        c.to_lowercase().enumerate().for_each(|(i, d)| {
+            count += 1;
+            sum = sum.wrapping_mul(31).wrapping_add(u64::from(u32::from(d)) + i as u64);
+        });
+    }
+    assert_eq!((count, sum), (1112065, 17989187364998678633));
+    assert_eq!('É'.to_lowercase().next().map_or(0, u32::from), 0xe9);
+    assert_eq!((b"aB\xc9".to_ascii_lowercase(), b"aB\xe9"[..].to_ascii_uppercase()), (b"ab\xc9".to_vec(), b"AB\xe9".to_vec()));
+}
+
+#[test]
+fn whole_chunks_changed() {
+    let mut bytes = [0; 7];
+    for (i, pair) in bytes.chunks_exact_mut(2).enumerate() {
+        pair[1] = i as u8 + 1;
+    }
+    for pair in bytes.chunks_exact_mut(3).take(1) {
+        pair[..1].fill(9);
+    }
+    assert_eq!(bytes, [9, 1, 0, 2, 0, 3, 0]);
+}
+
+fn emptied(entry: &mut [u8]) -> Result<usize, String> {
+    let (code, rest) = entry.split_first_mut().ok_or("truncated")?;
+    if rest.is_empty() {
+        *code = 2;
+        return Ok(1);
+    }
+    *code = rest[0] + 1;
+    rest.fill(7);
+    Ok(rest.len())
+}
+
+fn ends(entry: &mut [u8]) -> Option<u8> {
+    let (last, rest) = entry.split_last_mut()?;
+    *last = rest.first().copied()?;
+    rest[0] = 1;
+    Some(*last)
+}
+
+#[test]
+fn first_and_rest() {
+    let (mut one, mut three) = ([1], [1, 5, 3]);
+    assert_eq!((emptied(&mut []), emptied(&mut one), emptied(&mut three)), (Err("truncated".to_owned()), Ok(1), Ok(2)));
+    assert_eq!((one, three), ([2], [6, 7, 7]));
+    assert_eq!((ends(&mut []), ends(&mut one), ends(&mut three)), (None, None, Some(6)));
+    assert_eq!((one, three), ([2], [1, 7, 6]));
+}
+
+fn from_the_front(mut list: &mut [u8]) {
+    while let Some((first, rest)) = list.split_first_mut() {
+        *first = rest.len() as u8;
+        list = rest;
+    }
+}
+
+fn from_the_back(mut list: &mut [u8]) -> u8 {
+    let mut count = 0;
+    while let Some((last, rest)) = list.split_last_mut() {
+        *last = count;
+        count += 1;
+        list = rest;
+    }
+    count
+}
+
+fn one_end(list: &mut [u8], back: bool) -> u8 {
+    if back {
+        match list.split_last_mut() {
+            Some((last, rest)) => {
+                *last = 1;
+                rest.fill(3);
+            }
+            None => return 9,
+        }
+    } else {
+        let Some((first, rest)) = list.split_first_mut() else { return 8 };
+        *first = 1;
+        rest.fill(4);
+    }
+    list[0]
+}
+
+#[test]
+fn item_by_item() {
+    let (mut list, mut one) = ([5; 3], [5]);
+    from_the_front(&mut list);
+    assert_eq!(list, [2, 1, 0]);
+    assert_eq!((from_the_back(&mut list), list), (3, [2, 1, 0]));
+    assert_eq!((one_end(&mut list, true), list), (3, [3, 3, 1]));
+    assert_eq!((one_end(&mut list, false), list), (1, [1, 4, 4]));
+    assert_eq!((one_end(&mut one, true), one_end(&mut [], true), one_end(&mut [], false)), (1, 9, 8));
+}
+
+fn name_and_dir<'a>(parts: &[(u8, &'a str)]) -> (Option<&'a str>, Option<&'a str>, usize) {
+    let (mut name, mut dir) = (None, None);
+    let (mut names, mut dirs) = (0, 0);
+    for &(kind, text) in parts {
+        let (value, count) = if kind < 2 { (&mut name, &mut names) } else { (&mut dir, &mut dirs) };
+        match text.split_once('=') {
+            Some((_, part)) => *value = Some(part),
+            None if text.is_empty() => *value = None,
+            None => {}
+        }
+        *count += 1;
+    }
+    (name, dir, names * 10 + dirs)
+}
+
+#[test]
+fn one_of_two_texts() {
+    let owned = "a=b".to_owned();
+    assert_eq!(name_and_dir(&[(1, &owned), (2, "x=y"), (2, "z")]), (Some("b"), Some("y"), 12));
+    assert_eq!(name_and_dir(&[(1, "a=b"), (2, "x=y"), (0, "")]), (None, Some("y"), 21));
+}
+
+fn two_texts(swap: bool, a: &str, b: &str) -> (String, String, u32, u32) {
+    let (mut a, mut b, mut m, mut n) = (a.to_owned(), b.to_owned(), 1, 2);
+    let (mut x, mut y) = (String::new(), String::new());
+    let (text, to) = if swap { (&mut a, &mut x) } else { (&mut b, &mut y) };
+    text.push('!');
+    to.push_str("to");
+    let (p, q) = if swap { (&mut m, &mut n) } else { (&mut n, &mut m) };
+    *p += 10;
+    *q *= 7;
+    a.push_str(&x);
+    b.push_str(&y);
+    (a, b, m, n)
+}
+
+/// The translator refuses this function.
+pub fn crossed(swap: bool) -> (String, String) {
+    let (mut a, mut b) = (String::new(), String::new());
+    let (x, y) = if swap { (&mut a, &mut b) } else { (&mut b, &mut a) };
+    x.push('x');
+    y.push('y');
+    (a, b)
+}
+
+#[test]
+fn both_chosen() {
+    assert_eq!(two_texts(true, "a", "b"), ("a!to".into(), "b".into(), 11, 14));
+    assert_eq!(two_texts(false, "a", "b"), ("a".into(), "b!to".into(), 7, 12));
+}
+
+fn middles(set: &mut [u8], width: usize) {
+    let tuples = &mut set[2..];
+    let before = tuples.len() - width;
+    for tuple in tuples[..before].chunks_exact_mut(width) {
+        tuple[tuple.len() / 2] = 1;
+        tuple[1..][1] += 5;
+    }
+}
+
+fn is_there(test: impl Fn(usize) -> bool, n: usize) -> bool {
+    test(n)
+}
+
+fn sorted_late(given: &[usize]) -> impl FnMut(usize) -> bool {
+    let mut given = given.to_vec().into_iter();
+    let mut sorted = None;
+    move |n| {
+        let sorted = sorted.get_or_insert_with(|| {
+            let mut values: Vec<_> = given.by_ref().collect();
+            values.sort_unstable();
+            values
+        });
+        sorted.first() == Some(&n)
+    }
+}
+
+fn asks(mut test: impl FnMut(usize) -> bool) -> (bool, bool) {
+    (test(1), test(3))
+}
+
+fn same_part(all: &[u8], n: usize) -> Option<bool> {
+    let sum = [all[0], 2];
+    if sum != all.get(n..n + 2)? {
+        return Some(false);
+    }
+    Some(true)
+}
+
+fn in_a_row(all: &[u8], at: usize) -> Option<(u8, usize, bool)> {
+    let row = &all.as_chunks::<4>().0[at];
+    let from = usize::from(row[0]);
+    Some((*row.get(from)?, row.get(from..)?.len(), row.get(1..3)? == [2, 3]))
+}
+
+#[test]
+fn parts_and_captures() {
+    let all = [1, 2, 3, 4, 3, 2, 1, 0, 4, 0, 0, 0];
+    assert_eq!([0, 1, 2].map(|at| in_a_row(&all, at)), [Some((2, 3, true)), Some((0, 1, false)), None]);
+    let mut set = [0; 11];
+    middles(&mut set, 3);
+    assert_eq!(set, [0, 0, 0, 1, 5, 0, 1, 5, 0, 0, 0]);
+    assert_eq!(asks(sorted_late(&[3, 1, 2])), (true, false));
+    assert!(is_there(|n| n == 2, 2));
+    assert_eq!([same_part(&[1, 2, 1], 0), same_part(&[1, 2, 1], 1), same_part(&[1, 2, 1], 2)], [Some(true), Some(false), None]);
 }

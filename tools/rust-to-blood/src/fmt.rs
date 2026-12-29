@@ -389,6 +389,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         if kind == "display" {
             let text = match t.kind() {
                 ty::Str => Some(x.to_owned()),
+                // Rust ignores a width here.
+                ty::Adt(..) if spec.plain() && self.tr.adt_is(t, "EscapeAscii") => Some(x.to_owned()),
                 ty::Bool => Some(format!("rs.bool_text({x})")),
                 ty::Char => Some(format!("std.text.from_scalar({x})")),
                 ty::Adt(..)
