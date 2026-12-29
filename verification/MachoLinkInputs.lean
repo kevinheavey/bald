@@ -347,9 +347,11 @@ variable {m : Type → Type} [Disk m]
 private def readPatterns (files : List String) : m (List String) := do
   return (← files.mapM fun f => do return Options.patterns (← Disk.text f)).flatten
 
+/-- Names that the command wants exported. -/
+def exports (o : Options) : List String := (o.exported ++ o.reexported).filter Options.literal
+
 /-- Names that the link needs whatever the objects say. -/
-def roots (o : Options) : List String :=
-  (if o.kind == .program then [o.entry] else []) ++ o.wanted ++ (o.exported ++ o.reexported).filter Options.literal
+def roots (o : Options) : List String := (if o.kind == .program then [o.entry] else []) ++ o.wanted ++ exports o
 
 /-- The aliases of the command line are symbols of an object without sections. -/
 def aliasObject (arch : Arch) (p : Platform) (aliases : List (String × String)) : ObjectFile :=

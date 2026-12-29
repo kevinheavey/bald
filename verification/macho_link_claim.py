@@ -228,7 +228,7 @@ def damage(work):
     (work / "other.c").write_text('int puts(const char *); int other(void) { return puts("other"); }')
     (work / "early.c").write_text("""int puts(const char *); __attribute__((constructor, weak)) void early(void) { puts("early"); }
 __attribute__((constructor)) static void late(void) { puts("late"); } int main(void) { return 0; }""")
-    (work / "number.c").write_text(r'__asm__(".globl _number\n.weak_definition _number\n_number = 5"); int main(void) { return 0; }')
+    (work / "number.c").write_text(r'__asm__(".globl _number\n.weak_definition _number\n_number = 5"); __attribute__((visibility("hidden"))) int hidden(void) { return 1; } int main(void) { return 0; }')
     for arch, minimum in (("arm64", "13.0"), ("x86_64", "13.0"), ("arm64", "11.0"), ("x86_64", "11.0")):
         where = work / f"{arch}-{minimum}"
         where.mkdir()
@@ -249,9 +249,12 @@ __attribute__((constructor)) static void late(void) { puts("late"); } int main(v
             if not re.search('"_puts" .* nothing uses it', found := verdict(name, args, where)):
                 ERRORS.append(f"{arch}, {name} with another object: {found}")
             # LLD always runs its own weak constructor if __init_offsets lists it, and exports a number as if it were an address.
+            # A hidden definition can't be exported, so it need not stay.
             for source, lld in (("early", "right" if minimum == "11.0" else "initializers run in another way"),
                                 ("number", "symbol _number is not exported at 5")):
                 weak = [f"{source}.o" if a == "main.o" else a for a in args]
+                if source == "number":
+                    weak += ["-dead_strip", "-exported_symbol", "_hidden", "-exported_symbol", "_number"]
                 must(linker, *weak, cwd=where)
                 if (lld if name == "lld" else "right") not in (found := verdict(name, weak, where)):
                     ERRORS.append(f"{arch} {minimum}, {name} with a weak {source}: {found}")

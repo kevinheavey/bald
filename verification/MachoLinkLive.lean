@@ -301,11 +301,13 @@ def root (j : Job) (p : Piece) : Bool :=
         !f.atoms || p.symbols.any fun i => (f.symbols[i]?).any fun s => pinned s || j.keeps && s.external && j.visible s.name
 
 /-- The pieces that define the names which the command line asks for, and
-those that other images find by an alias. -/
+those that other images find by an alias. No image finds a hidden definition, even if the command wants to export it. -/
 def asked (j : Job) (x : Pieces) : List Nat :=
   let aliases := if !j.keeps then [] else
     (j.resolved.table.globals.toList.map (·.name)).filter fun name => (j.resolved.aliased name).isSome && j.visible name
-  (roots j.options ++ aliases).filterMap fun name => (x.of j.resolved (j.resolved.home (j.resolved.named name))).map (·.1)
+  let seen := (exports j.options).filter fun name => !(j.resolved.chosen (j.resolved.follow name)).any (·.claim.hidden)
+  let others := if j.options.kind == .program then j.options.entry :: j.options.wanted else j.options.wanted
+  (others ++ seen ++ aliases).filterMap fun name => (x.of j.resolved (j.resolved.home (j.resolved.named name))).map (·.1)
 
 /-- The pieces that each one's fixups lead to. -/
 def targets (j : Job) (x : Pieces) (p : Piece) : List Nat :=
