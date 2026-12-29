@@ -50,6 +50,9 @@ The claim is about commands that [the checker](pe-link-meaning.md) can read, for
 - **LLD's rules:** nothing defines a name, one file needs it and another can do without it (a weak reference). LLD and Bald then link, and give the
   first file a null address or whatever its field can hold. No such program is right.
 - **GNU ld's rules:** a file needs a name that has only a weak definition in another file. GNU ld calls that undefined. Bald and the Lean linker take the definition.
+- **All rules, x64:** a direct call or jump goes to a name that a file defines as the number zero, and the image is too far away for that (its base is 2 GiB or more). LLD,
+  GNU ld and Bald all write the low 32 bits of the distance, and the call goes nowhere useful. The Lean linker refuses. Any other field that can't hold its value is an error. The check doesn't
+  know which sections stay, so a link is also outside if `--gc-sections` drops the call. No program of the corpus and no random link has such a call.
 
 Not covered, because the checker refuses to read them: `/guard`, `.res` files, LTO, `/force`, `-r`, linker scripts and other options
 that it does not know. Also outside, because `Right` says nothing about them:
@@ -97,10 +100,12 @@ If options, definition files and objects ask for several exports by one name, on
 
 [pe_link_exports.py](../verification/pe_link_exports.py) compares Bald with the claim on random DLLs. On 2026-12-29 the claim followed none of these rules, and called right files of Bald, LLD and GNU ld wrong.
 
-**Calls that never run.** GCC compiles `if (f) return f(1);` with a weak `f` to a direct `call f` on x64. If nothing defines `f`, the call never runs, and address zero is out
+### Calls that never run
+
+GCC compiles `if (f) return f(1);` with a weak `f` to a direct `call f` on x64. If nothing defines `f`, the call never runs, and address zero is out
 of its reach. LLD, GNU ld and Bald write the low 32 bits of the distance, and `Field.Holds` accepts exactly these, only in a direct call or jump. The target of such a call
-isn't part of the claim. `lea` and `mov` of the name must still hold the right value, since the test of the address depends on it. A call to a name that a file defines as zero
-is wrong for the claim, but all three linkers write it. On ARM64, LLD and Bald send such a call through a stub, which the claim refuses. Clang doesn't write
+isn't part of the claim. `lea` and `mov` of the name must still hold the right value, since the test of the address depends on it. The Lean linker follows the same rule (`Plan.rule`).
+If a file defines the name as zero, the call could run, so [the claim leaves such a link out](#which-links). On ARM64, LLD and Bald send such a call through a stub, which the claim refuses. Clang doesn't write
 such calls, and no ARM64 GCC was at hand to see what it does. On i386 every distance fits.
 
 ### Where linkers leave something out
@@ -149,7 +154,7 @@ On 2026-12-29 with LLD 23.1.5, GNU ld 2.41.90, Bald and the Lean linker, all fil
 
 | Links | Result |
 | --- | --- |
-| [The corpus](pe-link-programs.md): C, C++ and Rust for all three machines, 97 programs, Bald with both layouts | All right, also those of GNU ld apart from the two in `REFUSED` |
+| [The corpus](pe-link-programs.md): C, C++ and Rust for all three machines, 99 programs, Bald with both layouts | All right, also those of GNU ld apart from the two in `REFUSED` |
 | 80 of its programs with random options | All right |
 | Random DLLs of `pe_link_exports.py`, by Bald and the Lean linker | 1,200 links: 987 right, 213 refused by both |
 | Random links of `pe_link_claim.py`: weak names, COMDAT groups, common symbols, libraries, groups, constructors, DLLs | 1,200 links: 1,109 right, 73 refused by all, 18 outside |

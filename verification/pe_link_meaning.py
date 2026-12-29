@@ -126,6 +126,14 @@ def expect(work, name, passes, output, args, called="lld-link"):
     return result
 
 
+def outside(work, name, args, reason, called):
+    """Require that the claim is not about a link, for a reason with this text."""
+    result = subprocess.run([REPLAY, "app.exe", called, *args], cwd=work, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=100)
+    if result.returncode or not result.stdout.startswith("outside: ") or reason not in result.stdout:
+        ERRORS.append(f"{work.name}: {name} is not outside the claim: {result.stdout}")
+
+
 class Project:
     """A DLL and a program that uses it, in a directory of their own."""
 
@@ -556,7 +564,8 @@ ret
 .refptr.f: .quad f
 """
     for name, text in {"main": source.replace("CALL", "jmp f"), "called": source.replace("CALL", "call f"),
-                       "address": source.replace("CALL", "leaq f(%rip), %rax"), "zero": ".globl f\n.set f, 0\n"}.items():
+                       "address": source.replace("CALL", "leaq f(%rip), %rax"), "zero": ".globl f\n.set f, 0\n",
+                       "sixteen": ".globl f\n.set f, 16\n"}.items():
         (work / f"{name}.s").write_text(text)
         run(CLANG, "--target=x86_64-w64-windows-gnu", "-c", f"{name}.s", "-o", f"{name}.o", where=work)
     count = 0
@@ -575,11 +584,21 @@ ret
                 (work / "bad.exe").write_bytes(raw)
                 expect(work, f"{name} by {linker} with {change}", False, "bad.exe", args, "ld.lld")
                 count += 1
-            # A file that defines it as zero could mean a call that runs.
-            expect(work, f"{name} by {linker} with a definition", False, "app.exe", [*args, "zero.o"], "ld.lld")
+            # A file that defines it as zero could mean a call that runs. The claim is not about that.
+            outside(work, f"{name} by {linker} with a definition", [*args, "zero.o"], "f, which a file defines as zero", "ld.lld")
+            # Only zero, only calls, and only out of reach.
+            expect(work, f"{name} by {linker} with another definition", False, "app.exe", [*args, "sixteen.o"], "ld.lld")
+            expect(work, f"{name} by {linker} for a defined address", False, "app.exe", [*args[:-1], "address.o", "zero.o"], "ld.lld")
+            expect(work, f"{name} by {linker} with a definition below 2 GiB", False, "app.exe",
+                   [*args, "zero.o", "--disable-large-address-aware"], "ld.lld")
+            near = [*args, "zero.o", "--image-base", "0x10000000"]
+            near[near.index("app.exe")] = "near.exe"
+            run(link, *near, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            if "outside" in expect(work, f"{name} by {linker} with a near definition", True, "near.exe", near, "ld.lld").stdout:
+                ERRORS.append(f"{work.name}: a call by {linker} that reaches zero is outside the claim")
             # The address itself has to be right.
             expect(work, f"{name} by {linker} for an address", False, "app.exe", [*args[:-1], "address.o"], "ld.lld")
-            count += 2
+            count += 4
     return f"weak calls: {count} changes rejected"
 
 

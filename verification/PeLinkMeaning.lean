@@ -378,8 +378,7 @@ def completed (f n : Nat) (s : Section) : List (Nat × Nat) :=
   if l.options.machine = .i386 then (s.fixups.toList.filter (l.lists f)).map fun q => (q.offset,4) else []
 
 /-- Whether symbol `k` of file `f` is a weak name that nothing defines. -/
-def absent (f k : Nat) : Bool :=
-  ((l.object? f).bind (·.symbols[k]?)).any fun s => ((l.resolved.table.find? s.name).bind (·.chosen)).any (·.claim matches .fallback _ true _)
+def absent (f k : Nat) : Bool := l.resolved.absent f k
 
 /-- S, and the numbers of its section. An address that the image has no
 place for is an error. -/

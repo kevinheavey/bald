@@ -142,12 +142,38 @@ theorem fields_exact {x : Plan} {p : Part} {fs : List Plan.Field} (h : x.fields 
     | none => exact .inl (label_ok e)
     | some f => exact .inr ⟨f,List.mem_filterMap.mpr ⟨_,hy,rfl⟩,label_ok e⟩
 
+/-- Only the distance of a call that never runs has another rule than its relocation says. -/
+theorem rule_same {x : Plan} {p : Part} {q : Fixup} {k : Reloc.Rule} (h : k ≠ ⟨.relative 4,.bytes 4 .signed⟩ ∨ x.idle p q = false) :
+    x.rule p q k = k := by
+  unfold Plan.rule
+  rw [ite_eq_right]
+  rintro ⟨same,idle⟩
+  rcases h with h | h
+  · exact h same
+  · rw [idle] at h; cases h
+
+theorem rule_width {x : Plan} {p : Part} {q : Fixup} {k : Reloc.Rule} : (x.rule p q k).field.width = k.field.width := by
+  unfold Plan.rule
+  split
+  · rename_i h; rw [h.1]; rfl
+  · rfl
+
+/-- The distance of a call that never runs only has another fit. -/
+theorem rule_fit {x : Plan} {p : Part} {q : Fixup} {n : Nat} {o : Reloc.Fit} :
+    ∃ o', x.rule p q ⟨.relative n,.bytes 4 o⟩ = ⟨.relative n,.bytes 4 o'⟩ := by
+  unfold Plan.rule
+  split
+  · rename_i h
+    obtain ⟨rfl,_⟩ : n = 4 ∧ o = .signed := by simpa using h.1
+    exact ⟨_,rfl⟩
+  · exact ⟨_,rfl⟩
+
 /-- A field holds what its relocation's rule computes. -/
 theorem resolve_exact {x : Plan} {p : Part} {q : Fixup} {f : Plan.Field} (h : x.resolve p q = .ok (some f)) :
     ∃ r t old, Reloc.entry x.dialect x.job.target q.kind = .rule r ∧ x.target p q = .ok (some t) ∧
       f.offset = q.offset ∧ f.width = r.field.width ∧ f.offset+f.width ≤ p.section_.data.size ∧
       old = Elf.number p.section_.data f.offset f.width ∧
-      r.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old = .ok f.value ∧
+      (x.rule p q r).apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old = .ok f.value ∧
       p.rebase r t = .ok f.rebase := by
   unfold Plan.resolve at h
   split at h
@@ -418,7 +444,7 @@ theorem relocated {p : Part} {fs : List Plan.Field} (e : x.fields p = .ok fs) {q
     (hq : q ∈ p.section_.fixups.toList) {k : Reloc.Rule} (hk : Reloc.entry x.dialect x.job.target q.kind = .rule k)
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     ∃ f ∈ fs, f.offset = q.offset ∧ f.width = k.field.width ∧ p.rebase k t = .ok f.rebase ∧
-      k.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend (Elf.number p.section_.data q.offset k.field.width) = .ok f.value := by
+      (x.rule p q k).apply ⟨x.job.base,p.address+q.offset⟩ t q.addend (Elf.number p.section_.data q.offset k.field.width) = .ok f.value := by
   rcases (fields_exact e).2 q hq with none | ⟨f,hf,ok⟩
   · unfold Plan.resolve at none
     simp only [hk,ht,Bind.bind,Except.bind] at none
@@ -432,12 +458,12 @@ theorem relocated {p : Part} {fs : List Plan.Field} (e : x.fields p = .ok fs) {q
     cases ht.symm.trans ht'
     exact ⟨f,hf,offset,width,base,by rw [offset,width] at value; exact value⟩
 
-/-- A call, jump or address relative to the instruction reaches S + A.
+/-- A call, jump or address relative to the instruction reaches S + A, unless it is a call that never runs.
 `n` is the distance from the field to where the processor counts from. -/
 theorem relative_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
     {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false) (still : p.isSlots = false)
     {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) {n : Nat}
-    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.relative n,.bytes 4 .signed⟩)
+    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.relative n,.bytes 4 .signed⟩) (runs : x.idle p q = false)
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     ((at_+(p.address+q.offset)+n : Nat) : Int)+Reloc.extend 32 (value (Store.read mem (p.address+q.offset) 4)) =
       at_+t.rva+(Reloc.extend 32 (Elf.number p.section_.data q.offset 4)+q.addend) := by
@@ -449,6 +475,7 @@ theorem relative_exact {mem : Nat → Nat} {at_ : Nat} {found : String → Impor
     · exact (Except.ok.inj base).symm
   have value := h.values p hp own still fs e f hf fixed
   rw [offset,width] at value
+  rw [rule_same (.inr runs)] at ok
   have reach := Reloc.relative_reaches ok
   have w : (Reloc.Field.bytes 4 .signed).width = 4 := rfl
   rw [w] at value reach
@@ -456,22 +483,24 @@ theorem relative_exact {mem : Nat → Nat} {at_ : Nat} {found : String → Impor
   simp only at reach
   omega
 
-/-- The same for i386, where addresses are modulo 4 GiB. -/
-theorem relative_wraps {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
+/-- The same modulo 4 GiB, as addresses are on i386. This is also true of calls that never run. -/
+theorem relative_wraps {o : Reloc.Fit} {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
     {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false) (still : p.isSlots = false)
     {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) {n : Nat}
-    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.relative n,.bytes 4 .wrap⟩)
+    (hk : Reloc.entry x.dialect x.job.target q.kind = .rule ⟨.relative n,.bytes 4 o⟩)
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     (((at_+(p.address+q.offset)+n+value (Store.read mem (p.address+q.offset) 4) : Nat) : Int)-
       (at_+t.rva+(Reloc.extend 32 (Elf.number p.section_.data q.offset 4)+q.addend)))%2^32 = 0 := by
   obtain ⟨f,hf,offset,width,base,ok⟩ := relocated e hq hk ht
+  obtain ⟨_,same⟩ := rule_fit (x := x) (p := p) (q := q) (n := n) (o := o)
+  rw [same] at ok
   have fixed : f.rebase = none := by
     unfold Part.rebase at base
     split at base
     · exact (Except.ok.inj base).symm
     · exact (Except.ok.inj base).symm
   have value := h.values p hp own still fs e f hf fixed
-  have w : (Reloc.Field.bytes 4 .wrap).width = 4 := rfl
+  have w : (Reloc.Field.bytes 4 o).width = 4 := rfl
   rw [offset,width,w] at value
   obtain ⟨u,hu,⟨hr,_⟩,_⟩ := Reloc.Rule.apply_value ok (.inl (by simp))
   simp only [Reloc.Rule.value,Reloc.Formula.compute,Reloc.Field.read,Except.ok.injEq,w,show 8*4 = 32 from rfl] at hu
@@ -484,6 +513,7 @@ theorem steady_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportN
     {p : Part} (hp : p ∈ x.parts.toList) (own : x.isTable p = false) (still : p.isSlots = false)
     {fs : List Plan.Field} (e : x.fields p = .ok fs) {q : Fixup} (hq : q ∈ p.section_.fixups.toList) {k : Reloc.Rule}
     (hk : Reloc.entry x.dialect x.job.target q.kind = .rule k) (relative : k.formula ≠ .address)
+    (plain : k ≠ ⟨.relative 4,.bytes 4 .signed⟩)
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     k.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend (Elf.number p.section_.data q.offset k.field.width) =
       .ok (value (Store.read mem (p.address+q.offset) k.field.width)) := by
@@ -497,7 +527,7 @@ theorem steady_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportN
       exact (Except.ok.inj base).symm
   have value := h.values p hp own still fs e f hf fixed
   rw [offset,width] at value
-  rw [value]; exact ok
+  rw [value,← rule_same (x := x) (p := p) (q := q) (.inl plain),rule_width]; exact ok
 
 /-- An ARM64 branch reaches S + A. -/
 theorem branch_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportName → Nat} (h : Runs x mem at_ found)
@@ -508,7 +538,7 @@ theorem branch_exact {mem : Nat → Nat} {at_ : Nat} {found : String → ImportN
     {t : Reloc.Target} (ht : x.target p q = .ok (some t)) :
     ((at_+(p.address+q.offset) : Nat) : Int)+k.read (value (Store.read mem (p.address+q.offset) 4)) =
       at_+t.rva+(k.read (Elf.number p.section_.data q.offset 4)+q.addend) := by
-  have ok := steady_exact h hp own still e hq hk (by simp) ht
+  have ok := steady_exact h hp own still e hq hk (by simp) (by simp) ht
   have w : k.width = 4 := by rcases kind with rfl | rfl | rfl <;> rfl
   have reach := Reloc.branch_reaches kind ok
   rw [w] at reach
@@ -533,8 +563,8 @@ theorem page_exact (h : Facts x b v r) {mem : Nat → Nat} {at_ : Nat} {found : 
         Reloc.Field.read .adr (value (Store.read mem (p.address+q.offset) 4))*4096+
         k.read (value (Store.read mem (s.address+u.offset) 4)) =
       at_+t.rva+(k.read (Elf.number s.section_.data u.offset 4)+u.addend) := by
-  have high := steady_exact runs hp ownP stillP ep hq kq (by simp) tq
-  have part := steady_exact runs hs ownS stillS es hu ku (by simp) tu
+  have high := steady_exact runs hp ownP stillP ep hq kq (by simp) (by simp) tq
+  have part := steady_exact runs hs ownS stillS es hu ku (by simp) (by simp) tu
   have w : k.width = 4 := by rcases kind with rfl | rfl <;> rfl
   have base : x.job.base%4096 = 0 := by
     have := h.sound.placed.base.1
@@ -559,6 +589,7 @@ theorem pointer_exact {mem : Nat → Nat} {at_ : Nat} {found : String → Import
       (Reloc.extend (8*w) (Elf.number p.section_.data q.offset w)+q.addend)))%((2^(8*w) : Nat) : Int) = 0 := by
   have cases_ : w = 4 ∨ w = 8 := by rw [hw]; cases x.job.target <;> simp [Machine.width]
   obtain ⟨f,hf,offset,width,base,ok⟩ := relocated e hq hk ht
+  rw [rule_same (.inl (by simp))] at ok
   have some_ : f.rebase.isSome = true := by
     rcases cases_ with rfl | rfl <;>
       (simp only [Part.rebase,loads,Reloc.Rule.rebase,moves] at base; rw [← Except.ok.inj base]; rfl)

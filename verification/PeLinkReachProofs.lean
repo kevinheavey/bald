@@ -177,8 +177,8 @@ theorem stub_exact (h : Facts x b v r) {mem : Nat → Nat} {at_ : Nat} {found : 
       rcases this with rfl | rfl | rfl | rfl <;> decide +kernel) rfl
   have zeroA : Reloc.Field.read .adr 0x90000010 = 0 := by decide +kernel
   have zeroB : Reloc.Field.read .add 0x91000210 = 0 := by decide +kernel
-  have high := steady_exact runs hp own still e (has.fixups q hq) kq (by simp) (ht q hq)
-  have part := steady_exact runs hp own still e (has.fixups u hu) ku (by simp) (ht u hu)
+  have high := steady_exact runs hp own still e (has.fixups q hq) kq (by simp) (by simp) (ht q hq)
+  have part := steady_exact runs hp own still e (has.fixups u hu) ku (by simp) (by simp) (ht u hu)
   obtain ⟨_,_,_,restA⟩ := Reloc.Rule.apply_value high (.inr moves)
   obtain ⟨_,_,_,restB⟩ := Reloc.Rule.apply_value part (.inl (by simp))
   have pair := page_exact h runs whole hp hp own still own still e e (has.fixups q hq) (has.fixups u hu) (.inl rfl)

@@ -210,6 +210,14 @@ def dialect : Reloc.Dialect := if x.job.style == .gnu then .gnu else .microsoft
 def _root_.PeLink.Link.Part.rebase (p : Part) (r : Reloc.Rule) (t : Reloc.Target) : Result (Option Nat) :=
   if p.section_.discardable then .ok none else r.rebase t
 
+/-- Whether a field is the distance of a direct call or jump to a weak name that nothing defines. GCC writes one for
+`if (f) f();`. It never runs. -/
+def idle (p : Part) (q : Fixup) : Bool := p.section_.calls q.offset && x.resolved.absent p.piece.1 q.target
+
+/-- The rule of a relocation. Address zero is out of reach on x64, so the distance of a call that never runs is cut to 32 bits. -/
+def rule (p : Part) (q : Fixup) (r : Reloc.Rule) : Reloc.Rule :=
+  if r = ⟨.relative 4,.bytes 4 .signed⟩ ∧ x.idle p q = true then ⟨.relative 4,.bytes 4 .wrap⟩ else r
+
 /-- The effect of one relocation, if it has any. Debug information about code
 that was left out keeps its field. -/
 def resolve (p : Part) (q : Fixup) : Result (Option Field) :=
@@ -221,7 +229,7 @@ def resolve (p : Part) (q : Fixup) : Result (Option Field) :=
     | none => if p.section_.discardable then return none else throw "reference to a section that was left out"
     | some t =>
       let old ← CoreLink.field p.section_.data q.offset r.field.width
-      let value ← r.apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old
+      let value ← (x.rule p q r).apply ⟨x.job.base,p.address+q.offset⟩ t q.addend old
       return some ⟨q.offset,r.field.width,value,← p.rebase r t⟩
 
 /-- Names for messages. -/

@@ -152,7 +152,7 @@ from the inputs. A name without one has an import instead. The rest follows from
 | `kept_exact` | Each live section is in the image |
 | `link_runs` | `Runs` holds after Windows loads the image at any address it allows and binds its imports. Memory then has the bytes of the inputs, fields that depend on the base have moved with it, and each import record's slot holds the imported address |
 | `Linked.defined` | Each relocation that refers to a name from another file has a definition of it |
-| `relative_exact`, `relative_wraps`, `pointer_exact` | A call or a pointer in the loaded program reaches S + A. On i386 that is modulo 4 GiB |
+| `relative_exact`, `relative_wraps`, `pointer_exact` | A call or a pointer in the loaded program reaches S + A. On i386, and in [calls that never run](pe-link-claim.md#calls-that-never-run), that is modulo 4 GiB |
 | `branch_exact`, `page_exact` | The same for ARM64: a branch, and `adrp` with an `add`, load or store, reach S + A |
 | `stretch_exact` | A stub changes nothing else in its object, and a branch that goes there has a stub for its own S + A |
 | `stub_exact` | In the loaded program the three instructions of a stub jump to S + A |

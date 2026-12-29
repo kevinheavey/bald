@@ -174,6 +174,10 @@ def cases():
                    [f"{cc} ../main.o ../strong.o -L.. -Wl,--start-group -lone -ltwo -Wl,--end-group -o out.exe"],
                    linkers=supported(cc), expect=("1 4", "100", "absent", "101 1", "116"))
 
+    for name, cc in ("gcc", GCC), ("i386", GCC32):
+        yield Case(f"weak-calls-{name}", [f"{cc} -O2 -c S/weak_calls.c -o main.o", f"{cc} -O2 -c S/weak_calls_more.c -o more.o"],
+                   [f"{cc} ../main.o ../more.o -o out.exe"], expect=("called 24", "jumped 9", "defined 0 1"))
+
     # Libraries. An import library is made by the linker under test.
     def library(name, cc, use="", link="", make="", linkers=None, expect=()):
         return Case(name, [f"{cc} -DBUILDING -c S/library.c -o library.o", f"{cc} {use} -c S/user.c -o user.o"],
