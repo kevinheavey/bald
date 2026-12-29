@@ -65,8 +65,7 @@ theorem clash_iff (hands : HandsFor inv files args j)
     (covers : Covers o = true) (eager : o.lazy = false) (strict : o.multiple = false)
     (chosen : Request.choose {SystemLink.request o with multiple := true}
       (supplied o inputs) = .ok c) :
-    ClashesFor inv files args ↔ (¬ ∃ owner, Owns (rows c) owner) ∨ Missing inv files args := by
-  rw [owns_iff,Classical.not_not]
+    ClashesFor inv files args ↔ c.Clash false ∨ Missing inv files args := by
   constructor
   · intro h
     cases h with
@@ -95,7 +94,7 @@ theorem strict_iff_missing (hands : HandsFor inv files args j)
   simp only [Covers,Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at covers
   have single : ¬ c.allowing.Twice :=
     Request.choose_single (c := c) chosen strict (Request.assigned_none (SystemLink.request o) covers.2) covers.1
-  exact or_iff_right (not_not_intro ((owns_iff _).mpr single))
+  exact or_iff_right (fun clash => single clash.twice)
 
 #print axioms strict_iff_missing
 #print axioms owns_iff

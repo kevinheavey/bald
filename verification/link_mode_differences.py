@@ -300,7 +300,6 @@ def pairs_of_definitions():
 KINDS = {"static": "-static", "dynamic": "-dynamic-linker /ld.so", "pie": "-pie -dynamic-linker /ld.so", "static PIE": "-static -pie --no-dynamic-linker", "shared": "-shared"}
 # Links for which the claim is false in GNU mode, and why.
 GNU_FAULTS = {
-    r"^(5|6) and \1 definition|^equal absolute": "GNU ld and Bald accept equal absolute definitions, and ClashesFor.twice does not",
     r"^not loaded section, globl, (static|pie), --no-gc-sections": "GNU ld and Bald give the limits the value zero, and ClashesFor.missing calls them undefined",
 }
 # The Lean linker links these, and Excused says that Bald need not.
@@ -412,8 +411,8 @@ def main():
                     said = "not covered"
                 known = mode == "gnu" and any(re.search(x, name) for x in GNU_FAULTS) or mode == "lld" and name in EXCUSED
                 equal = re.match(r"(5|6) and \1 |equal absolute", name) and "contradiction" in said
-                verdicts[mode, "known fault" if said.startswith("FALSE") else said.partition(":")[0]] += 1
-                # The clause about LLD leaves equal numbers out (Lazy.agree), but the Lean linker still refuses them in the same words.
+                verdicts[mode, "only the Lean linker refuses" if equal else "known fault" if said.startswith("FALSE") else said.partition(":")[0]] += 1
+                # The claim leaves equal numbers out (SystemLink.agree), but the Lean linker still refuses them in the same words.
                 if said.startswith("FALSE") and not known and not equal:
                     bad += 1
                     print(f"{name}: the claim in {mode} mode: {said}")

@@ -86,7 +86,7 @@ theorem clashes : ClashesFor inv files args := by
     exact List.mem_cons_self
   refine .twice hands ((go_is _ _).symm.trans opened) (by rw [DriverRouteEvidence.Witness.agreed_is]; rfl)
     (by kernel_rfl) (by kernel_rfl) both
-    ⟨"f",0,1,1,1,a,b,{},{},.inl (by decide),?_,?_,?_,?_,offer,offer⟩
+    (SystemLink.Choosing.Twice.clash ⟨"f",0,1,1,1,a,b,{},{},.inl (by decide),?_,?_,?_,?_,offer,offer⟩)
   · rw [← Array.getElem?_toList,selected_is]; rfl
   · rw [← Array.getElem?_toList,dropped_is]; rfl
   · rw [← Array.getElem?_toList,selected_is]; rfl

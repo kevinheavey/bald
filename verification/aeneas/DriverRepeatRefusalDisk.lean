@@ -138,7 +138,7 @@ theorem clash (reads : DriverScopeDisk.Reads fs .repeated) : ClashesFor inv fs a
     rw [chosen_is,← choice_is]
     rfl
   exact .twice reads.hands ((go_is _ _).symm.trans reads.opened) (by rw [agreed_is]; rfl)
-    DriverTwicePair.ordinary.2.2.2.1 DriverTwicePair.ordinary.2.2.2.2 chosenPair DriverTwicePair.twice
+    DriverTwicePair.ordinary.2.2.2.1 DriverTwicePair.ordinary.2.2.2.2 chosenPair DriverTwicePair.twice.clash
 
 /-- Both premises of DriverRefusalDisk.clash and its exact native
 result. Only an Entry is required from the script-aware caller. -/

@@ -3512,7 +3512,7 @@ and `reference_system_for` proves it for the Lean linker. Other sessions work on
 describes. Leave their modules (`Driver*` and those that the inventory names) to them, and tell them before changing a definition that they use.
 
 - [Where GNU ld and LLD differ](link-claim.md#where-gnu-ld-and-lld-differ) lists the differences. [The test](../verification/link_mode_differences.py) compares them on real links and looks for links that contradict the claim.
-  It found six kinds in LLD mode and more in GNU mode. All but two are repaired or refused by the Lean linker now.
+  It found six kinds in LLD mode and more in GNU mode. All but one are repaired or refused by the Lean linker now.
 - [SystemLazyExampleClaim](../verification/SystemLazyExampleClaim.lean): the claim speaks about `bald -static -o out lib.a c.o`, which GNU ld's order of search can't link (`asks`, `passed_over`).
   That the Lean linker writes a file for it is only tested.
 - [What each stage lacks](claim-stages.md#lld-mode). The first, reading objects, is proved for sections, symbols and names (`object_file_reads_any`, `object_file_names_any`).
@@ -3521,8 +3521,7 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
 
 1. Relocations and section groups of an object in LLD mode, then `complete`: which objects may Bald refuse there?
 2. Shared libraries (`DsoClaim.sound`) and the choice of definitions (`same_library`) in LLD mode.
-3. Equal absolute definitions in GNU mode: `ClashesFor.twice` is false for them, and at least eight `Driver*` modules build it.
-4. Let the Lean linker link what it refuses only in LLD mode: two equal absolute definitions, two unwind records for one function, and optional limits of removed sections in a shared object.
+3. Let the Lean linker link what it refuses only in LLD mode: two unwind records for one function, and optional limits of removed sections in a shared object. In both modes: two equal absolute definitions.
 
 **Done when** the claim covers the default mode, and the list says what each stage still lacks there.
 

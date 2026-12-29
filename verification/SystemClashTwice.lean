@@ -96,7 +96,7 @@ theorem defines : (⟨"_start",1,.regular false⟩ : Offer SystemLink.Claim) ∈
   rw [← Array.mem_toList_iff,offers_is]; exact List.mem_cons_self
 theorem clashes : Clashes files args := by
   refine .twice hands ((go_is _ _).symm.trans opens) (by rw [agreed_is]; rfl) (by kernel_rfl) (by kernel_rfl) c_
-    ⟨"_start",0,1,1,1,file,file,lost,lost,.inl (by decide),?_,?_,?_,?_,defines,defines⟩
+    (SystemLink.Choosing.Twice.clash ⟨"_start",0,1,1,1,file,file,lost,lost,.inl (by decide),?_,?_,?_,?_,defines,defines⟩)
   · rw [← Array.getElem?_toList,files__is]; rfl
   · rw [← Array.getElem?_toList,dropped__is]; rfl
   · rw [← Array.getElem?_toList,files__is]; rfl

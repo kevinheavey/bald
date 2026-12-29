@@ -3,6 +3,39 @@ import SystemLinkLazyProofs
 
 /-! A duplicate among the objects of either pass of LLD resolution. Permit duplicates only
 in the pass being examined, so that the library filter uses exactly the strict first pass. -/
+namespace SystemLink
+/-- Both definitions are numbers, and the same one. GNU ld, LLD and Bald do not mind, but LLD and Bald in its mode do if it is zero. -/
+def agree (lld : Bool) (a b : ObjectFile) (i j : Nat) : Prop :=
+  a.symbols[i]!.location = .absolute ∧ b.symbols[j]!.location = .absolute ∧ a.symbols[i]!.value = b.symbols[j]!.value ∧ (lld = true → a.symbols[i]!.value ≠ 0)
+
+/-- `Choosing.Twice`, but not for two definitions that agree. -/
+def Choosing.Clash (lld : Bool) (c : Choosing) : Prop :=
+  ∃ (n : String) (f g i j : Nat) (a b : ObjectFile) (s t : Std.HashSet Nat), (f < g ∨ f = g ∧ i ≠ j) ∧
+    c.files[f]? = some a ∧ c.dropped[f]? = some s ∧ c.files[g]? = some b ∧ c.dropped[g]? = some t ∧
+    (⟨n,i,.regular false⟩ : CoreLink.Offer Claim) ∈ (a.summary s).offers ∧ (⟨n,j,.regular false⟩ : CoreLink.Offer Claim) ∈ (b.summary t).offers ∧
+    ¬agree lld a b i j
+
+theorem Choosing.Clash.twice {lld : Bool} {c : Choosing} : c.Clash lld → c.Twice :=
+  fun ⟨n,f,g,i,j,a,b,s,t,apart,fa,fs,gb,gt,x,y,_⟩ => ⟨n,f,g,i,j,a,b,s,t,apart,fa,fs,gb,gt,x,y⟩
+
+/-- What holds for any two definitions holds for two that clash. -/
+instance {lld : Bool} {c : Choosing} : CoeOut (c.Clash lld) c.Twice := ⟨Choosing.Clash.twice⟩
+
+/-- No symbol is a number. This says nothing of whether a name has two definitions. -/
+def Choosing.numberless (c : Choosing) : Bool := c.files.toList.all fun f => f.symbols.toList.all (·.location != .absolute)
+
+/-- Then any two strong definitions clash. The kernel checks `plain` for files that are written out. -/
+theorem Choosing.Twice.clash {lld : Bool} {c : Choosing} (h : c.Twice) (plain : c.numberless = true := by decide +kernel) : c.Clash lld := by
+  obtain ⟨n,f,g,i,j,a,b,s,t,apart,fa,fs,gb,gt,x,y⟩ := h
+  refine ⟨n,f,g,i,j,a,b,s,t,apart,fa,fs,gb,gt,x,y,fun same => ?_⟩
+  have all := List.all_eq_true.mp (List.all_eq_true.mp plain a (Array.mem_toList_iff.mpr (Array.mem_of_getElem? fa)))
+  have number := same.1
+  by_cases lt : i < a.symbols.size
+  · rw [getElem!_pos a.symbols i lt] at number
+    exact absurd number (bne_iff_ne.mp (all _ (Array.mem_toList_iff.mpr (Array.getElem_mem lt))))
+  · rw [getElem!_neg a.symbols i lt] at number; exact absurd number (by decide)
+
+end SystemLink
 namespace SystemLink.Lazy
 open CoreLink (bind_ok)
 
@@ -68,24 +101,8 @@ theorem pass_allowing {q : Request} {xs : List Input} {c : Choosing} (ok : pass 
   exact bind_ok.mpr ⟨_,Request.begin_allowing begun,bind_ok.mpr ⟨e,early,bind_ok.mpr ⟨_,read_allowing all,
     bind_ok.mpr ⟨t,asked,bind_ok.mpr ⟨_,pull_allowing last,rfl⟩⟩⟩⟩⟩
 
-/-- Both definitions are numbers, and the same one. LLD does not mind, unless it is zero, and neither does Bald. GNU ld also allows zero. -/
-def agree (a b : ObjectFile) (i j : Nat) : Prop :=
-  a.symbols[i]!.location = .absolute ∧ b.symbols[j]!.location = .absolute ∧ a.symbols[i]!.value = b.symbols[j]!.value ∧ a.symbols[i]!.value ≠ 0
-
-/-- `Choosing.Twice`, but not for two definitions that agree. -/
-def Clash (c : Choosing) : Prop :=
-  ∃ (n : String) (f g i j : Nat) (a b : ObjectFile) (s t : Std.HashSet Nat), (f < g ∨ f = g ∧ i ≠ j) ∧
-    c.files[f]? = some a ∧ c.dropped[f]? = some s ∧ c.files[g]? = some b ∧ c.dropped[g]? = some t ∧
-    (⟨n,i,.regular false⟩ : CoreLink.Offer Claim) ∈ (a.summary s).offers ∧ (⟨n,j,.regular false⟩ : CoreLink.Offer Claim) ∈ (b.summary t).offers ∧
-    ¬agree a b i j
-
-theorem Clash.twice {c : Choosing} : Clash c → c.Twice := fun ⟨n,f,g,i,j,a,b,s,t,apart,fa,fs,gb,gt,x,y,_⟩ => ⟨n,f,g,i,j,a,b,s,t,apart,fa,fs,gb,gt,x,y⟩
-
-/-- What holds for any two definitions holds for two that clash. -/
-instance {c : Choosing} : CoeOut (Clash c) c.Twice := ⟨Clash.twice⟩
-
 def Duplicate (q : Request) (xs : List Input) : Prop :=
-  ∃ c, pass {q with multiple := true} xs = .ok c ∧ Clash c
+  ∃ c, pass {q with multiple := true} xs = .ok c ∧ c.Clash true
 
 /-- A duplicate in the initial pass, or in the retry after dropping unneeded libraries.
 The retry only counts when run would actually take it. -/
