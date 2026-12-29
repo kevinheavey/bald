@@ -247,7 +247,9 @@ pub fn check_script_discarded_references(
         .iter(files)
         .enumerate()
         .map(|(fi, file)| {
-            if file.common_storage.is_some() {
+            // Without a script, the reader already knows which files have
+            // no exclusions. An empty mask keeps all of their sections.
+            if file.common_storage.is_some() || (definitions_checked && !file.section_features.has_excluded(lld)) {
                 return Vec::new();
             }
             let mut claims = claims_of(script, file);
@@ -302,7 +304,13 @@ pub fn check_script_discarded_references(
     {
         return Ok(());
     }
+    // After restoration, only a discarded global can require checking a
+    // different object's relocations. Keep lazy CREL decoding errors visible.
+    let local_only = definitions_checked && dropped_locals && !par.iter(&resolution.globals).any(defined_in_gone);
     let reports = par.iter(files).enumerate().map(|(fi, file)| -> Result<Vec<String>> {
+        if local_only && file.lazy_relas.is_empty() && !gone[fi].contains(&true) {
+            return Ok(Vec::new());
+        }
         let mut reports = Vec::new();
         let mut claims = claims_of(script, file);
         for si in 0..file.sections.len() {
