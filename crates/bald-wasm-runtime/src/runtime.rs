@@ -1,5 +1,6 @@
 //! Startup for shared static memory. Ordinary data is initialized once across
 //! instances; TLS templates remain available for runtime-allocated thread areas.
+use crate::shared::Address;
 use bald_wasm_binary::binary::{Pointer, sint, uint};
 
 #[derive(Clone)]
@@ -18,7 +19,7 @@ pub struct Tls<'a> {
     /// TLS base instead of `global`.
     pub set: Option<u32>,
     pub got: &'a [(u32, u64)],
-    pub stores: &'a [(u64, crate::shared::Address)],
+    pub stores: &'a [(u64, Address)],
 }
 pub struct Cooperative<'a> {
     tls: &'a Tls<'a>,
@@ -250,6 +251,31 @@ pub fn start(functions: &[u32]) -> Vec<u8> {
     body
 }
 
+/// Recompute from symbols and addends, so repeated application is idempotent.
+/// Store addresses are relative to global `base` (`__memory_base`), or
+/// absolute without one.
+pub fn apply_relocations(
+    globals: &[(u32, Address)],
+    stores: &[(u64, Address)],
+    base: Option<u32>,
+    memory64: bool,
+) -> Checked<Vec<u8>> {
+    let mut body = vec![0]; // no locals
+    set_globals(&mut body, globals, memory64)?;
+    crate::shared::emit_stores(&mut body, stores, base, memory64)?;
+    body.push(0x0b);
+    Ok(body)
+}
+
+fn set_globals(body: &mut Vec<u8>, globals: &[(u32, Address)], memory64: bool) -> Checked<()> {
+    for (index, value) in globals {
+        value.emit(body, memory64)?;
+        body.push(0x24); // global.set
+        uint(body, *index);
+    }
+    Ok(())
+}
+
 pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Checked<Vec<u8>> {
     let mut body = vec![0];
     if tls.size != 0 {
@@ -419,14 +445,21 @@ pub fn init_memory_cooperative(
 /// ranges on every instantiation, after the engine applies active segments.
 pub fn init_bss(segments: &[Segment], memory64: bool, memory_base: Option<u32>) -> Checked<Vec<u8>> {
     let mut body = vec![0];
-    for segment in segments.iter().filter(|s| s.index.is_none()) {
-        address(&mut body, memory_base, segment.address, memory64)?;
-        i32(&mut body, 0);
-        ptr(&mut body, segment.size.into(), memory64)?;
-        body.extend([0xfc, 11, 0]);
-    }
+    clear_omitted(&mut body, segments, memory64, memory_base)?;
     body.push(0x0b);
     Ok(body)
+}
+
+fn clear_omitted(body: &mut Vec<u8>, segments: &[Segment], memory64: bool, memory_base: Option<u32>) -> Checked<()> {
+    for segment in segments {
+        if segment.index.is_none() {
+            address(body, memory_base, segment.address, memory64)?;
+            i32(body, 0);
+            ptr(body, segment.size.into(), memory64)?;
+            body.extend([0xfc, 11, 0]);
+        }
+    }
+    Ok(())
 }
 
 #[test]

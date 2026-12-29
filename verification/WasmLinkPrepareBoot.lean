@@ -305,53 +305,65 @@ theorem Block.firstOps_plain {h : Home} {b : Block} {pieces : List Chunk} : ∀ 
 /-- The segments that every instance drops, last first. -/
 def dropped (pieces : List Chunk) : List Nat := (pieces.filterMap fun p => if p.local_ then none else p.segment).reverse
 
-/-- **Memory is filled once.** This is all that the start function does, in the first thread and in others. -/
-theorem Block.Ready.boot {out : Module} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n : Nat} {body : Bytes}
-    (ready : b.Ready out h flag pieces) (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body))
-    (code : inlined? out body = some (b.startOps h flag pieces)) :
-    ∃ l l', boot? out = some ⟨some ⟨homeBase out, flag⟩, ⟨[], l, (pieces.map (·.store out)).reverse, [], b.firstSets out pieces, dropped pieces⟩,
-      ⟨[], l', [], [], [], dropped pieces⟩⟩ := by
+/-- What may come before: code that every instance runs, which only sets globals to `sets`. -/
+structure Opens (out : Module) (h : Home) (pre : List Op) (sets : List (Nat × Address)) : Prop where
+  plain : ∀ op ∈ pre, op ≠ .block
+  runs : Traces out (bootFrame out) pre {} {sets}
+  /-- It leaves the loader's global alone. -/
+  kept : ∀ g, h.base = some g → sets.lookup g = none
+
+theorem Opens.nil {out : Module} {h : Home} : Opens out h [] [] := ⟨(fun _ m => nomatch m), .nil, fun _ _ => rfl⟩
+
+/-- **Memory is filled once.** This is all that the start function does after `pre`, in the first thread and in others. -/
+theorem Block.Ready.boot_after {out : Module} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n : Nat} {body : Bytes} {pre : List Op}
+    {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (opens : Opens out h pre sets) (start : out.start = some n)
+    (there : functionAt out n = some (⟨[], []⟩, body)) (code : inlined? out body = some (pre ++ b.startOps h flag pieces)) :
+    ∃ l l', boot? out = some ⟨some ⟨homeBase out, flag⟩,
+      ⟨[], l, (pieces.map (·.store out)).reverse, [], b.firstSets out pieces ++ sets, dropped pieces⟩,
+      ⟨[], l', [], [], sets, dropped pieces⟩⟩ := by
   have good := ready.home
   have dropsOk : ∀ p ∈ pieces, ∀ s, p.segment = some s → s < out.data.size := by
     intro p m s is
     obtain ⟨bytes, found, -⟩ := (ready.filled p m).segment s is
     exact (Array.getElem?_eq_some_iff.mp found).1
   -- Finding the flag.
-  obtain ⟨l0, before, named⟩ : ∃ l0, Traces out (bootFrame out) (h.before flag) {} {locals := l0} ∧
+  obtain ⟨l0, before, named⟩ : ∃ l0, Traces out (bootFrame out) (pre ++ h.before flag) {} {locals := l0, sets} ∧
       ∀ e : Work, e.stack = [] → e.locals.lookup 0 = l0.lookup 0 → e.names? out (h.flagOp flag) = some ⟨homeBase out, flag⟩ := by
     unfold Home.before Home.flagOp
     cases is : h.base with
     | none =>
       have fixed := good.base
       rw [is] at fixed
-      refine ⟨[], .nil, fun e empty _ => ?_⟩
+      refine ⟨[], by simpa using opens.runs, fun e empty _ => ?_⟩
       simp only [Option.isSome_none, Bool.false_eq_true, ite_false, Work.names?, empty,
         step_const (m := out) (frame := bootFrame out) (e := e) (fun k => good.wide ▸ k) ready.small, List.head?_cons, fixed]
     | some g =>
       refine ⟨[(0, ⟨homeBase out, flag⟩)], ?_, fun e empty here => ?_⟩
-      · have known := good.known (e := {}) (fun g _ => rfl) is
-        refine .cons (step_global known) (.cons (step_const (fun k => good.wide ▸ k) ready.small) (.cons (e' := {stack := [⟨homeBase out, flag⟩]}) ?_ (.cons rfl .nil)))
-        have := step_add (m := out) (frame := bootFrame out) (e := {}) good.wide (a := ⟨homeBase out, 0⟩) (n := flag) (stack := [])
+      · have known := good.known (e := {sets}) opens.kept is
+        refine opens.runs.append (.cons (step_global known) (.cons (step_const (fun k => good.wide ▸ k) ready.small)
+          (.cons (e' := {stack := [⟨homeBase out, flag⟩], sets}) ?_ (.cons rfl .nil))))
+        have := step_add (m := out) (frame := bootFrame out) (e := {sets}) good.wide (a := ⟨homeBase out, 0⟩) (n := flag) (stack := [])
           (by simpa using ready.small)
         simpa using this
       · simp only [Option.isSome_some, ite_true, Work.names?, empty, Work.step, here]
         simp
   -- What only the first thread does.
-  obtain ⟨l1, keep1, filled⟩ := runs_fillAll good b (fun g is => (ready.other g is).1) (pieces := pieces) (set := false) (e := {locals := l0})
-    (fun _ _ => rfl) rfl ready.filled
-  have first : Traces out (bootFrame out) (b.firstOps h pieces) {locals := l0}
-      {locals := l1, stores := (pieces.map (·.store out)).reverse, sets := b.firstSets out pieces} := by
+  obtain ⟨l1, keep1, filled⟩ := runs_fillAll good b (fun g is => (ready.other g is).1) (pieces := pieces) (set := false) (e := {locals := l0, sets})
+    opens.kept rfl ready.filled
+  have first : Traces out (bootFrame out) (b.firstOps h pieces) {locals := l0, sets}
+      {locals := l1, stores := (pieces.map (·.store out)).reverse, sets := b.firstSets out pieces ++ sets} := by
     unfold Block.firstOps Block.firstSets
     split
     · refine Traces.append filled ?_
-      have := runs_finish good b (e := {locals := l1, stores := (pieces.map (·.store out)).reverse, sets := b.based out false pieces})
+      have := runs_finish good b (e := {locals := l1, stores := (pieces.map (·.store out)).reverse, sets := b.based out false pieces ++ sets})
         (by
           intro g is
           have := (ready.other g is).1
           simp only [Block.based]
           split
-          · rw [List.lookup_cons, show (g == b.global) = false by simpa using fun k => this k.symm]; rfl
-          · rfl) (pieces.any b.starts) ready.base ready.plain ready.pointers (rest := []) (by simp [Block.based])
+          · rw [List.cons_append, List.nil_append, List.lookup_cons, show (g == b.global) = false by simpa using fun k => this k.symm]
+            exact opens.kept g is
+          · exact opens.kept g is) (pieces.any b.starts) ready.base ready.plain ready.pointers (rest := sets) (by simp [Block.based])
       simpa using this
     · rename_i none_
       have : pieces.any b.starts = false := by
@@ -366,12 +378,16 @@ theorem Block.Ready.boot {out : Module} {h : Home} {flag : Nat} {b : Block} {pie
     have := runs_drops out (bootFrame out) (pieces := pieces) (e := e) dropsOk
     rw [none_, List.append_nil] at this
     exact this.run empty
-  have taken : parts? (b.startOps h flag pieces) = some (h.before flag, h.flagOp flag, b.firstOps h pieces, dropOps pieces) := by
-    refine parts_once ?_ (fun op m => (Block.firstOps_plain op m).1) ?_
-    · unfold Home.before
-      cases h.base with
-      | none => intro op m; cases m
-      | some g => intro op m; rintro rfl; simp at m
+  have taken : parts? (pre ++ b.startOps h flag pieces) = some (pre ++ h.before flag, h.flagOp flag, b.firstOps h pieces, dropOps pieces) := by
+    unfold Block.startOps
+    rw [← List.append_assoc]
+    refine parts_once (fun op m => ?_) (fun op m => (Block.firstOps_plain op m).1) ?_
+    · rcases List.mem_append.mp m with m | m
+      · exact opens.plain op m
+      · unfold Home.before at m
+        cases is : h.base with
+        | none => rw [is] at m; cases m
+        | some g => rw [is] at m; rintro rfl; simp at m
     · unfold Home.flagOp; split <;> simp
   refine ⟨l1, l0, ?_⟩
   have away : ((pieces.map (·.store out)).reverse).all (fun s => decide (s.start.offset+s.size ≤ flag ∨ flag+4 ≤ s.start.offset)) = true := by
@@ -379,10 +395,10 @@ theorem Block.Ready.boot {out : Module} {h : Home} {flag : Nat} {b : Block} {pie
     intro s m
     obtain ⟨p, mp, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp m)
     exact decide_eq_true (ready.apart p mp)
-  have named0 := named {locals := l0} rfl rfl
-  have named1 := named {locals := l1, stores := (pieces.map (·.store out)).reverse, sets := b.firstSets out pieces} rfl keep1
-  have always0 := always {locals := l0} rfl rfl
-  have always1 := always {locals := l1, stores := (pieces.map (·.store out)).reverse, sets := b.firstSets out pieces} rfl rfl
+  have named0 := named {locals := l0, sets} rfl rfl
+  have named1 := named {locals := l1, stores := (pieces.map (·.store out)).reverse, sets := b.firstSets out pieces ++ sets} rfl keep1
+  have always0 := always {locals := l0, sets} rfl rfl
+  have always1 := always {locals := l1, stores := (pieces.map (·.store out)).reverse, sets := b.firstSets out pieces ++ sets} rfl rfl
   unfold boot?
   simp only [start, there, code, taken, Option.bind_eq_bind, Option.bind_some, ne_eq, not_true_eq_false, ite_false,
     before.run rfl, first.run rfl, named0, named1, always0, always1]
@@ -491,19 +507,20 @@ structure Laid (out : Module) (b : Block) (pieces : List Chunk) : Prop where
 
 /-- **Shared memory begins as the claim asks.** One thread fills it, and no segment is active. -/
 theorem Block.Ready.begins {out : Module} {im : Image} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n : Nat} {body : Bytes}
-    (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body))
-    (code : inlined? out body = some (b.startOps h flag pieces)) (named : im.at (.made flagName) = some flag) :
+    {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (opens : Opens out h pre sets)
+    (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body)) (code : inlined? out body = some (pre ++ b.startOps h flag pieces))
+    (named : im.at (.made flagName) = some flag) :
     ∃ b, boot? out = some b ∧ (∀ d ∈ out.data, ∀ i e, d.placement ≠ .active i e) ∧
       match b.flag with
       | some a => im.at (.made flagName) = some a.offset
       | none => b.first.stores = [] := by
-  obtain ⟨l, l', boot⟩ := ready.boot start there code
+  obtain ⟨l, l', boot⟩ := ready.boot_after opens start there code
   exact ⟨_, boot, laid.passive, named⟩
 
 /-- **Each new thread gets its thread-locals**, as the first one has them. -/
 theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n k : Nat} {body body' : Bytes}
-    (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body))
-    (code : inlined? out body = some (b.startOps h flag pieces))
+    {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (opens : Opens out h pre sets)
+    (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body)) (code : inlined? out body = some (pre ++ b.startOps h flag pieces))
     (there' : functionAt out k = some (⟨[pointerType out], []⟩, body')) (read : ops? body' = some (b.threadOps h.wide pieces))
     (size : im.threadSize = b.size) (base : im.threadBase = b.base) (small : b.size < 2^(if h.wide then 64 else 32))
     (stores : ∀ s ∈ b.stores, s.1+addressSize out ≤ b.size ∧ s.1 < 2^(if h.wide then 64 else 32) ∧
@@ -511,7 +528,7 @@ theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {fl
     (apart : b.stores.Pairwise (fun s t => s.1+addressSize out ≤ t.1 ∨ t.1+addressSize out ≤ s.1))
     (named : 0 < b.size → im.at (.made "__tls_base") = some b.global) (stored : ∀ s ∈ b.stores, l.StoredIn im (b.base+s.1)) :
     l.SetsUp out im k := by
-  obtain ⟨l1, l2, boot⟩ := ready.boot start there code
+  obtain ⟨l1, l2, boot⟩ := ready.boot_after opens start there code
   have none_ : actives out = [] := by
     unfold actives
     refine List.filterMap_eq_nil_iff.mpr fun d m => ?_

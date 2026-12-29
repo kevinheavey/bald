@@ -3494,7 +3494,7 @@ COMDAT groups go to the first file with them (`groups_right`).
 | D. [Numbers](#stream-138-webassembly-numbers) | `Numbers` | `bald_wasm_memory_layout::layout`, then the index spaces in `imports::run` and `image_layout` | Large |
 | E. [Fields](#stream-135-webassembly-code-and-data) | `Code`, `Data` | Filling in fields is proved. Next, where `image_code::emit` and `emit_data` put bodies and segments | Large |
 | F. [Sections](#stream-136-webassembly-sections) | `Spaces`, `Exports`, `Limited`, `Encoded` | The rows that Bald chooses for imports, tables and tags. Exports have a reason each, and the writers are proved | Medium |
-| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | `__wasm_call_ctors`, wrapped commands, `__wasm_init_memory` and `__wasm_init_tls` are proved up to their records | Medium |
+| G. [Startup and custom sections](#stream-140-webassembly-startup-and-custom-sections) | `Starting`, `Customs` | All code of the linker's own is proved up to its records, and valid | Medium |
 | H. [Reading](#stream-139-reading-webassembly-links) | Arguments, archives and objects | `parse_link` against `Settings.parse`, then the parser of objects against `readObject` | Large |
 
 A and H decide what the records of the others mean, so C and D gain from waiting for the first part of A.
@@ -3547,7 +3547,7 @@ the others leave open (`Tidy`, and `Agrees` for kept functions). This remains to
 | --- | --- |
 | Files agree on the types of the globals and tables that a kept function uses, and on the width of memory (`Agrees`). Bald refuses other files | Selection, stream 131 |
 | Types, imports, tables, memories, tags, globals, exports, elements and data are well formed. Constant expressions have the right type. Names are UTF-8, and exported ones differ | [Stream 136](#stream-136-webassembly-sections) |
-| The start function, the relocator, `__wasm_init_memory` and `__wasm_init_tls` are well typed, and names of custom sections are UTF-8 | [Stream 140](#stream-140-webassembly-startup-and-custom-sections) |
+| The start function, the relocator, `__wasm_init_memory` and `__wasm_init_tls` get numbers that name what they should (their code is then valid), and names of custom sections are UTF-8 | [Stream 140](#stream-140-webassembly-startup-and-custom-sections) |
 
 The typing of code that comes from files is settled for every linker.
 
@@ -3646,17 +3646,20 @@ In [bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs), if the segme
 
 - `init_memory` writes code that fills shared memory once. `boot?` finds that in it, and `Block.Ready.begins` proves the claim's `Begins.boot`.
 - `init_tls` writes a `__wasm_init_tls` that gives each new thread its thread-locals (`init_tls_made`). They are those of the first thread (`Block.Ready.setsUp`).
-- `start` calls its parts in turn (`start_reads`).
+- `start` calls its parts in turn (`start_reads`). They may set globals before memory is filled (`Opens`).
+- `apply_relocations` and `init_bss` set globals, store addresses and clear memory, and nothing else (`apply_relocations_reads`, `init_bss_reads`). `Home.Loaded.loads` and
+  `Block.Ready.loads` prove all of `Loads` from that, without and with shared memory.
+- All these functions are valid WebAssembly (`init_memory_valid` and four more), if the numbers in them name globals and segments of the right types.
 
-All conditions of these theorems held for 130 links of the tests, 69 of them with threads, in programs and shared libraries. That took a dump of the numbers that Bald passes.
+All conditions of the theorems about memory and threads held for 130 links of the tests, 69 of them with threads. Those on the relocator, on start functions without
+threads and on types held for 114 links, half of them with threads. They are programs and shared libraries, and the numbers come from a dump of Bald's or from the module.
 
 **Next:**
 
-1. Types of these functions for `Tidy`, which also needs the locals that `init_memory_reads` counts.
-2. The rest of `Begins`, `Loads` and `init_bss`, and the start function of a program that a loader places.
-3. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
-4. The linker's own names.
-5. The custom sections of the inputs, and that their names are UTF-8.
+1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
+2. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
+3. The linker's own names.
+4. The custom sections of the inputs, and that their names are UTF-8.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

@@ -405,6 +405,16 @@ theorem Block.covered_all {m : Module} {frame : Frame} {wide drops} {b : Block} 
 def threadFrame (out : Module) (im : Image) : Frame :=
   ⟨(startup out).global? out, fun base => if base = .argument then some im.threadSize else none⟩
 
+/-- What `setup?` finds in the code of `Block.threadOps`. -/
+theorem Block.setup_reads {out : Module} {im : Image} {n : Nat} {wide : Bool} {b : Block} {pieces : List Chunk} {boot : Boot} {body}
+    (known : boot? out = some boot) (there : functionAt out n = some (⟨[pointerType out], []⟩, body))
+    (read : ops? body = some (b.threadOps wide pieces)) (good : b.Good out (threadFrame out im) wide boot.first.drops pieces) :
+    setup? out im n = some ⟨[], [(0, ⟨.argument, 0⟩)], b.contents out pieces,
+      (fieldsOf (Work.global? {sets := b.sets} out (threadFrame out im)) b.stores).reverse, b.sets, boot.first.drops⟩ := by
+  unfold setup?
+  simp only [known, there, inlined_plain (code_of_ops read) Block.threadOps_plain, Option.bind_eq_bind, Option.bind_some, ne_eq, not_true_eq_false, ite_false]
+  exact good.runs
+
 /-- **A new thread gets its thread-locals.** `threadOps` is right for `__wasm_init_tls` if its numbers are those of the link. -/
 theorem Block.setsUp {l : Link} {out : Module} {im : Image} {n : Nat} {wide : Bool} {b : Block} {pieces : List Chunk} {boot : Boot} {body}
     (known : boot? out = some boot) (there : functionAt out n = some (⟨[pointerType out], []⟩, body))
@@ -413,10 +423,7 @@ theorem Block.setsUp {l : Link} {out : Module} {im : Image} {n : Nat} {wide : Bo
     (named : 0 < b.size → im.at (.made "__tls_base") = some b.global) (base : im.threadBase = b.base)
     (stored : ∀ s ∈ b.stores, l.StoredIn im (b.base+s.1)) (same : b.Same out pieces) : l.SetsUp out im n := by
   have size : im.threadSize = b.size := by simpa [threadFrame] using good.room
-  refine ⟨⟨[], [(0, ⟨.argument, 0⟩)], b.contents out pieces, (fieldsOf (Work.global? {sets := b.sets} out (threadFrame out im)) b.stores).reverse, b.sets, boot.first.drops⟩, ?_, ?_, ?_, ?_⟩
-  · unfold setup?
-    simp only [known, there, inlined_plain (code_of_ops read) Block.threadOps_plain, Option.bind_eq_bind, Option.bind_some, ne_eq, not_true_eq_false, ite_false]
-    exact good.runs
+  refine ⟨_, Block.setup_reads known there read good, ?_, ?_, ?_⟩
   · intro some_
     rw [size] at some_
     exact ⟨_, named some_, Block.base_set (by omega) good.pointers⟩

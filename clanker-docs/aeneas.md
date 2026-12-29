@@ -2382,6 +2382,9 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmRuntimeCode](../verification/aeneas/WasmRuntimeCode.lean): `__wasm_init_memory`, `__wasm_init_tls` and the start function consist of
   the instructions of `Block.startOps`, `Block.threadOps` and one call for each part, for any numbers that fit in an address. `Does` says what one step appends,
   whether it returns a buffer, a success or a loop's next state. [WasmLinkPrepareBoot](../verification/WasmLinkPrepareBoot.lean) proves what these instructions do.
+- [WasmRuntimeLoad](../verification/aeneas/WasmRuntimeLoad.lean): the same for the relocator and for a start function that clears memory. [WasmRuntimeValid](../verification/aeneas/WasmRuntimeValid.lean)
+  proves that all of them are valid WebAssembly. For the types of another function that a linker writes, show `GoodCode` of its instructions, last to first
+  ([WasmLinkValidCodes](../verification/WasmLinkValidCodes.lean)), and use `coded_valid`.
 
 The reference has only function types. Recursion groups, structs and
 arrays have no theorem. The reader of type sections (`InputTypes::read`) does not

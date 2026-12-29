@@ -22,6 +22,9 @@ def memory := shown (runtime.init_memory segments 16#u64 tls false (some 1#u32))
 def functions := shown (do
   let out ← runtime.start (Array.make 2#usize [7#u32,300#u32]).to_slice
   ok (.Ok out))
+def loaded := shown (runtime.apply_relocations (Array.make 1#usize [(3#u32,.BasePlus 1#u32 5#u64)]).to_slice
+  (Array.make 1#usize [(8#u64,.GotPlus 2#u32 0#u64)]).to_slice (some 1#u32) false)
+def cleared := shown (runtime.init_bss segments false (some 1#u32))
 
 /-- The bytes around one place. -/
 def around (code : Option (List Nat)) (first count : Nat) : Option (List Nat) := code.map fun l => (l.drop first).take count
@@ -37,5 +40,8 @@ def OnceBase := around memory 45 8
 def OncePublish := around memory 85 4
 def OnceWake := around memory 97 4
 def OnceDrop := around memory 117 4
+def LoadGlobal := around loaded 6 2
+def LoadWidth := around loaded 8 5
+def LoadClear := around cleared 1 5
 
 end WasmRuntimeCases

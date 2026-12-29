@@ -29,26 +29,7 @@ impl Address {
         Ok(())
     }
 }
-/// Recompute from symbols and addends, so repeated application is idempotent.
-/// Store addresses are relative to global `base` (`__memory_base`), or
-/// absolute without one.
-pub fn apply_relocations(
-    globals: &[(u32, Address)],
-    stores: &[(u64, Address)],
-    base: Option<u32>,
-    memory64: bool,
-) -> Checked<Vec<u8>> {
-    let mut body = vec![0]; // no locals
-    for (index, value) in globals {
-        value.emit(&mut body, memory64)?;
-        body.push(0x24); // global.set
-        uint(&mut body, *index);
-    }
-    emit_stores(&mut body, stores, base, memory64)?;
-    body.push(0x0b);
-    Ok(body)
-}
-
+/// Store addresses are relative to global `base`, or absolute without one.
 pub fn emit_stores(body: &mut Vec<u8>, stores: &[(u64, Address)], base: Option<u32>, memory64: bool) -> Checked<()> {
     for (offset, value) in stores {
         // As in wasm-ld, the store's address is its offset, then the base.

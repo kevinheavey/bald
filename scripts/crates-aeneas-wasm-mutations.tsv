@@ -150,3 +150,6 @@ GroupsTag	wasm-resolution	src/comdat.rs	[index - tags] = !kept	[index - tags] = 
 GroupsRefused	wasm-resolution	src/comdat.rs	!object.rejected_comdats	object.rejected_comdats	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
 GroupsReset	wasm-resolution	src/comdat.rs	 chunk.discarded = false;	 chunk.discarded = true;	some [false, false, false]	some [false, true, false]	WasmGroups	groups_right
 GroupsActive	wasm-resolution	src/comdat.rs	if active &&	if !active &&	some [true, true, true]	some [false, false, false]	WasmGroups	groups_right
+LoadGlobal	wasm-runtime	src/runtime.rs	uint(body, *index);	uint(body, *index ^ 1);	some [36, 3]	some [36, 2]	WasmRuntimeLoad	apply_relocations_reads
+LoadWidth	wasm-runtime	src/runtime.rs	emit_stores(&mut body, stores, base, memory64)	emit_stores(&mut body, stores, base, !memory64)	some [65, 8, 35, 1, 106]	some [66, 8, 35, 1, 124]	WasmRuntimeLoad	apply_relocations_reads
+LoadClear	wasm-runtime	src/runtime.rs	if segment.index.is_none() {	if segment.index.is_some() {	some [65, 204, 0, 35, 1]	some [65, 32, 35, 1, 106]	WasmRuntimeLoad	init_bss_reads

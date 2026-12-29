@@ -583,14 +583,14 @@ pub fn image(
             if function_layout.data_relocs_id.is_some() {
                 blob(
                     &mut tail,
-                    &bald_wasm_shared::shared::apply_relocations(&[], &stores, Some(memory_base), memory64)?,
+                    &bald_wasm_runtime::runtime::apply_relocations(&[], &stores, Some(memory_base), memory64)?,
                 );
             }
             append_memory_init(&mut tail)?;
             if let Some(global_relocs_id) = function_layout.global_relocs_id {
                 blob(
                     &mut tail,
-                    &bald_wasm_shared::shared::apply_relocations(&initializers, &[], Some(memory_base), memory64)?,
+                    &bald_wasm_runtime::runtime::apply_relocations(&initializers, &[], Some(memory_base), memory64)?,
                 );
                 // As in wasm-ld, __wasm_start applies the global relocations,
                 // then initializes memory.
@@ -620,7 +620,7 @@ pub fn image(
                         }
                     }
                 }
-                blob(&mut tail, &bald_wasm_shared::shared::apply_relocations(&[], &stores, None, memory64)?);
+                blob(&mut tail, &bald_wasm_runtime::runtime::apply_relocations(&[], &stores, None, memory64)?);
             }
             append_memory_init(&mut tail)?;
         }
