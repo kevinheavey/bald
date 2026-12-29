@@ -255,13 +255,23 @@ def reexports (j : Job) : List (String × String × Provider) :=
   let r := j.resolved
   let patterns := o.exported ++ o.reexported
   -- Libraries have many names, so only look through them for patterns.
-  let names := if patterns.all Options.literal then patterns else patterns ++ r.offered.toList.map (·.1)
+  let names := if patterns.all Options.literal then patterns else patterns.filter Options.literal ++ r.offered.toList.map (·.1)
   let aliases := (r.table.globals.toList.map (·.name)).filter (r.aliased · |>.isSome)
   (((names ++ aliases).filter j.reexport).mergeSort (· ≤ ·)).eraseReps.filterMap fun name =>
     let target := r.follow name
     match r.home (.global target) with
-    | .outside p => some (name,target,p)
+    -- A name that dyld looks up anywhere is in no library that an export could lead to.
+    | .outside p => if p.origin matches .library _ then some (name,target,p) else none
     | _ => none
+
+/-- Names that the program cannot start without, because a file or the command line needs them. It can start without
+one that it only passes on, but if that is all it does with the name, nobody said that it may be missing. -/
+def strict (j : Job) : HashSet String :=
+  let named := fun (weakly : Bool) (start : HashSet String) => j.resolved.files.foldl (init := start) fun out f =>
+    f.symbols.foldl (init := out) fun out s =>
+      if s.external && s.location matches .undefined && s.weakReference == weakly then out.insert (j.resolved.follow s.name) else out
+  let weakly := named true {}
+  named false (HashSet.ofList ((roots j.options).map j.resolved.follow ++ (j.reexports.map (·.2.1)).filter (!weakly.contains ·)))
 
 /-- Whether unused code that other images can find has to stay. -/
 def keeps (j : Job) : Bool := j.options.kind != .program || j.options.offering || !j.options.exported.isEmpty

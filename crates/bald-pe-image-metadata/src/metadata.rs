@@ -1,4 +1,5 @@
-use anyhow::{Context, Result, bail, ensure};
+use crate::exceptions;
+use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_index::SectionFamilies;
@@ -126,74 +127,27 @@ pub fn exception_directory(
     mingw: bool,
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Result<[u64; 2]> {
-    let record_size = if prepared.arm64 { 8usize } else { 12usize };
     let Some(&index) = prepared.out_index.get(b".pdata".as_slice()) else {
         return Ok([0, 0]);
     };
     let section = &prepared.outsecs[index.index()];
-    // An incremental link's reserve after the records is not part of the table.
-    let size = prepared
-        .reserves
-        .get(index.index())
-        .filter(|reserve| reserve.1 != 0)
-        .map_or(prepared.original_size(index), |reserve| reserve.0);
-    let section_size = usize::try_from(size).map_err(|e| int_context(e, "PE .pdata size exceeds usize"))?;
-    if prepared.i386 {
-        // x86 has no x64 RUNTIME_FUNCTION format. Preserve the input table
-        // and advertise its range as LLD does, without sorting x64 records.
-        return Ok(if section.rva == 0 || size == 0 { [0, 0] } else { [section.rva, size] });
-    }
-    if !section_size.is_multiple_of(record_size) {
-        let sizes = (size, record_size as u64);
-        return Err(bald_pe_image_layout::pdata::partial_records(objects, prepared, index, sizes, |_, _| true));
-    }
-    if section.rva == 0 || section_size < record_size {
-        return Ok([0, 0]);
-    }
-    let count = section_size / record_size;
-    let base = usize::try_from(section.file_off).map_err(|e| int_context(e, "PE .pdata file offset exceeds usize"))?;
-    let end = count.checked_mul(record_size).and_then(|size| base.checked_add(size));
-    if end.is_none_or(|end| end > file.len()) {
-        bail!(
-            ".pdata claims {count} records of {record_size} bytes at {base:#x}, past the {:#x}-byte image",
-            file.len()
-        );
-    }
-    let records = &mut file[base..end.unwrap()];
-    let key = reuse.map(|_| {
-        let mut key = bald_relink_reuse::Key::default();
-        key.bytes(b"pe-exception-order");
-        key.word(record_size as u64);
-        key.bytes(records);
-        key.finish()
-    });
-    if !reuse.zip(key).is_some_and(|(session, key)| session.reuse::<false>(key, records)) {
-        if prepared.arm64 {
-            sort_exception_records::<8>(par, records);
-        } else {
-            sort_exception_records::<12>(par, records);
+    let table = exceptions::Table {
+        rva: section.rva,
+        file_off: section.file_off,
+        size: prepared.original_size(index),
+        reserve: prepared.reserves.get(index.index()).copied().unwrap_or((0, 0)),
+        arm64: prepared.arm64,
+        i386: prepared.i386,
+    };
+    exceptions::write(par, file, table, mingw, reuse).map_err(|fault| match fault {
+        exceptions::Fault::Partial { size, record_size } => {
+            bald_pe_image_layout::pdata::partial_records(objects, prepared, index, (size, record_size), |_, _| true)
         }
-        if let Some((session, key)) = reuse.zip(key) {
-            session.record(key, records);
-        }
-    }
-    // GNU strip and objcopy take the whole section for the table: repeat the
-    // last record over the reserve, so that it stays sorted.
-    if mingw && let Some(&(start, len)) = prepared.reserves.get(index.index()).filter(|reserve| reserve.1 != 0) {
-        let at = base + usize::try_from(start).map_err(|e| int_context(e, "PE .pdata size exceeds usize"))?;
-        let len = usize::try_from(len).map_err(|e| int_context(e, "PE .pdata size exceeds usize"))?;
-        let (table, reserve) = file.split_at_mut(at);
-        let last = &table[at - record_size..];
-        let len = len.min(reserve.len());
-        reserve[..len].chunks_exact_mut(record_size).for_each(|record| record.copy_from_slice(last));
-    }
-    Ok([section.rva, size])
-}
-
-fn sort_exception_records<const N: usize>(par: &bald_par::Par, bytes: &mut [u8]) {
-    let (records, remainder) = bytes.as_chunks_mut::<N>();
-    debug_assert!(remainder.is_empty());
-    par.sort_by_key(records, |record| Le::get_at::<u32>(record, 0));
+        exceptions::Fault::Wide(error, what) => int_context(error, what),
+        exceptions::Fault::Outside { count, record_size, base, len } => anyhow::anyhow!(
+            ".pdata claims {count} records of {record_size} bytes at {base:#x}, past the {len:#x}-byte image"
+        ),
+    })
 }
 
 pub fn import_directories(prepared: &Prepared<'_>, addresses: &ImportAddresses) -> [u64; 4] {
@@ -438,30 +392,4 @@ pub fn write_delay_imports(
         file[range].copy_from_slice(bytes);
     }
     Ok(output.base_relocations)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parallel_exception_sort_preserves_equal_rva_order_and_payloads() {
-        fn check<const N: usize>() {
-            let mut records: Vec<[u8; N]> = (0..32768u32)
-                .map(|i| {
-                    let mut record = [0xa5; N];
-                    Le::put_at::<u32>(&mut record, 0, i.wrapping_mul(7919) % 8192);
-                    Le::put_at::<u32>(&mut record, 4, i);
-                    record
-                })
-                .collect();
-            let mut expected = records.clone();
-            expected.sort_by_key(|record| Le::get_at::<u32>(record, 0));
-            let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-            bald_test_support_par::install(&pool, |par| sort_exception_records::<N>(par, records.as_flattened_mut()));
-            assert_eq!(records, expected);
-        }
-        check::<8>();
-        check::<12>();
-    }
 }

@@ -11,7 +11,7 @@ open CoreLink
 from the header, to be called in order. -/
 private def offsets (b : ByteArray) (v : View) : Result (List Nat) := do
   let tables ← (v.sections.toList.filter (·.type == 0x16)).mapM fun s => do
-    require (s.size%4 = 0) s!"{s.name} has size {s.size}"
+    require (s.size%4 = 0 && s.offset+s.size ≤ b.size) s!"{s.name} has size {s.size}"
     (List.range (s.size/4)).mapM fun i => do return v.base+(← field b (s.offset+4*i) 4)
   return tables.flatten
 

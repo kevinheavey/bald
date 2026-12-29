@@ -679,7 +679,7 @@ def bind_parallel(path):
     whose traits Lean rejects. One that ParModel lacks is an error in Lean.
     The number of threads stays foreign, for an entry to model or to leave arbitrary."""
     text = path.read_text()
-    foreign = r"\[(?:bald_par|rayon|rayon_core)::(?!current_num_threads\])"
+    foreign = r"\[(?:bald_par|rayon|rayon_core)::(?!(?:\S+::)?current_num_threads\])"
     text = re.sub(rf"^/-- (?:Trait \w+: )?{foreign}(?:.+\n)+\n", "", text, flags=re.M)
     # The accessors of what a closure captures have no such heading.
     text = re.sub(r"^(?:@\[simp\]\n)?(?:def|theorem) bald_par\.\S+\.closure\._\d+(?:\._simpLemma_)? (?:.+\n)+\n", "", text, flags=re.M)
@@ -695,7 +695,7 @@ def bind_parallel(path):
         # Nothing writes through a shared borrow of a `&mut` borrow.
         if re.search(r"&'\w+ mut ", re.sub(r"&'\w+ &'\w+ mut ", "", match[2])):
             return True
-        parts = re.search(r".*: core\.ops\.function\.Fn \S+ (.+?) := \{.*\bcall := (\S+)", " ".join(match[0].split()))
+        parts = re.search(r".*: core\.ops\.function\.Fn (?:\([^()]*\)|\S+) (.+?) := \{.*\bcall := (\S+)", " ".join(match[0].split()))
         call = parts and re.search(rf"^def\s+{re.escape(parts[2])}\s(.*?)\s:= do$", text, re.M | re.S)
         item = call and re.search(r"\(tupled_args : (.+?)\) : Result (.+)", " ".join(call[1].split()))
         return bool(item) and parts[1] == f"{item[1]} {item[2][1:].removesuffix(f' × {item[1]})')}"

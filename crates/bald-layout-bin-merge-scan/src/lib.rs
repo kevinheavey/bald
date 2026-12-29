@@ -679,7 +679,12 @@ fn scan_merge_sections_large_pipelined<'link>(
     }
     // Small lazy archives can accompany giant eager merge inputs. Their
     // early byte estimate must not disable recorded second hashes globally.
-    let hash2 = pipeline.hash2 || bald_performance_policy::merge::PRODUCTION.second_hash_for_merge(total_bytes);
+    let required = pipeline.hash2 || bald_performance_policy::merge::PRODUCTION.second_hash_for_merge(total_bytes);
+    // Spend at most a small share of the merge bytes on prepared scans.
+    let hash2 = required
+        || !cache_session.is_enabled()
+            && dense_loose_strings(files, merge_inputs, total_bytes)
+            && within_budget(files, merge_inputs, total_bytes / 32);
     let records = Records::new::<LARGE_MERGE_OFFSETS>(par, cache_session, files, merge_inputs);
     // Most sections arrive scanned from the archive parse; the rest (loose
     // objects on the command line, typically) cluster in one stretch of the
@@ -720,6 +725,44 @@ fn merge_input_bytes(files: &[FileRef], merge_inputs: &[InputSectionId]) -> u64 
     merge_inputs.iter().map(|&section| files[section.file().index()].sections[section.section().index()].sh_size).sum()
 }
 
+// Estimate string density from loose objects. Archive members can
+// already have scans by the time the linker chooses this policy.
+fn dense_loose_strings(files: &[FileRef], inputs: &[InputSectionId], bytes: u64) -> bool {
+    bald_performance_policy::merge::PRODUCTION.second_hash_for_small(bytes, || {
+        let sections = inputs.iter().map(|section| {
+            let obj = files[section.file().index()];
+            let at = section.section().index();
+            let h = &obj.sections[at];
+            let load = move || {
+                let strings = h.sh_flags & SHF_STRINGS != 0 && h.sh_entsize == 1;
+                if !strings || obj.origin.extraction_order() != 0 || obj.section_geometry(at).0 != h.sh_size {
+                    return None;
+                }
+                obj.section_bytes(at).ok()
+            };
+            (h.sh_size as usize, load)
+        });
+        parts::estimate_strings(bytes as usize, sections)
+    })
+}
+
+// Rescanning a large part of an archive can cost more than the saved
+// hash pass. Use decoded sizes only where the byte estimate is exact.
+fn within_budget(files: &[FileRef], inputs: &[InputSectionId], mut budget: u64) -> bool {
+    inputs.iter().all(|section| {
+        let obj = files[section.file().index()];
+        let at = section.section().index();
+        let size = obj.sections[at].sh_size;
+        if obj.origin.extraction_order() != 0 {
+            if size > budget {
+                return false;
+            }
+            budget -= size;
+        }
+        obj.section_geometry(at).0 == size
+    })
+}
+
 pub fn scan_merge_sections_dispatch<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
@@ -735,44 +778,16 @@ pub fn scan_merge_sections_dispatch<'link>(
     // the large regime archive pipelining scans them in, so a link lays out
     // the same whether or not its scans came from the pipeline.
     if policy.large_shards(bytes) || has_extracted_member(files, merge_inputs) {
-        scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>(
-            par,
-            storage,
-            cache_session,
-            files,
-            merge_inputs,
-            naming,
-            (policy.second_hash_for_merge(bytes), |_| None),
-        )
-        .map(ScannedSectionsAny::Large)
+        let hash2 = policy.second_hash_for_merge(bytes)
+            || !cache_session.is_enabled()
+                && dense_loose_strings(files, merge_inputs, bytes)
+                && within_budget(files, merge_inputs, bytes);
+        let scan = scan_merge_sections::<LARGE_MERGE_SHARDS, LARGE_MERGE_OFFSETS>;
+        scan(par, storage, cache_session, files, merge_inputs, naming, (hash2, |_| None)).map(ScannedSectionsAny::Large)
     } else {
-        // A bad estimate can only change how soon we compute the second hash.
-        let estimate = || {
-            let sections = merge_inputs.iter().map(|section| {
-                let obj = files[section.file().index()];
-                let at = section.section().index();
-                let h = &obj.sections[at];
-                let load = move || {
-                    if h.sh_flags & SHF_STRINGS != 0 && h.sh_entsize == 1 && obj.section_geometry(at).0 == h.sh_size {
-                        obj.section_bytes(at).ok()
-                    } else {
-                        None
-                    }
-                };
-                (h.sh_size as usize, load)
-            });
-            parts::estimate_strings(bytes as usize, sections)
-        };
-        scan_merge_sections::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
-            par,
-            storage,
-            cache_session,
-            files,
-            merge_inputs,
-            naming,
-            (policy.second_hash_for_small(bytes, estimate), |_| None),
-        )
-        .map(ScannedSectionsAny::Small)
+        let hash2 = dense_loose_strings(files, merge_inputs, bytes);
+        let scan = scan_merge_sections::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>;
+        scan(par, storage, cache_session, files, merge_inputs, naming, (hash2, |_| None)).map(ScannedSectionsAny::Small)
     }
 }
 
@@ -799,17 +814,9 @@ pub fn scan_merge_sections_dispatch_pipelined<'link>(
     // ordered replay can discard a member that was already scanned. Keep the
     // shard regime independent of either history so merge order and suffix
     // folding match a scratch link without rescanning populated slots.
-    scan_merge_sections_large_pipelined(
-        par,
-        storage,
-        cache_session,
-        files,
-        merge_inputs,
-        naming,
-        loaded_indices,
-        pipeline,
-    )
-    .map(ScannedSectionsAny::Large)
+    let scan = scan_merge_sections_large_pipelined;
+    scan(par, storage, cache_session, files, merge_inputs, naming, loaded_indices, pipeline)
+        .map(ScannedSectionsAny::Large)
 }
 
 #[inline]

@@ -2,7 +2,12 @@
 mod bodies;
 
 use anyhow::{Context, Result, ensure};
+use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::{blob, section, uint, uint_len};
+use std::ops::Range;
+
+use bodies::{Bodies, code_bodies};
+
 pub struct Input<'ctx, 'a> {
     pub code_offset: u32,
     pub function_count: u32,
@@ -10,187 +15,188 @@ pub struct Input<'ctx, 'a> {
     pub code_offsets: &'ctx bald_wasm_compress::compress::locations::Locations,
     pub passive_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
     pub element_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
-    pub archive_pool: &'ctx Option<bald_wasm_inputs::inputs::ArchivePool>,
+    pub pool: Option<&'ctx rayon::ThreadPool>,
     pub passive_data: &'ctx Vec<(usize, usize)>,
     pub patcher: &'ctx bald_wasm_patch::Patcher<'ctx, 'a>,
-    pub output: &'ctx mut Vec<u8>,
-    pub p: &'ctx mut Vec<u8>,
     pub code_prefix: &'ctx [u8],
     pub code_middle: &'ctx [u8],
     pub signature_prefix: usize,
-    pub code_tail: Result<Vec<u8>>,
+    pub code_tail: &'ctx [u8],
+    /// Fields have the shortest numbers, so bodies were written before.
+    pub compressed: bool,
     pub compressed_bodies: &'ctx [Vec<u8>],
     pub output_data_count: u32,
     pub output_segments: &'ctx [bald_wasm_segments::segments::Output<'ctx>],
 }
-pub fn emit(par: &bald_par::Par, input: Input<'_, '_>) -> Result<()> {
-    let Input {
-        code_offset,
-        function_count,
-        functions,
-        code_offsets,
-        passive_ids,
-        element_ids,
-        archive_pool,
-        passive_data,
-        patcher,
-        output,
-        p,
-        code_prefix,
-        code_middle,
-        signature_prefix,
-        code_tail,
-        compressed_bodies,
-        output_data_count,
-        output_segments,
-    } = input;
+
+/// The bodies of the inputs' functions.
+struct Native<'ctx, 'a> {
+    patcher: &'ctx bald_wasm_patch::Patcher<'ctx, 'a>,
+    code_offsets: &'ctx bald_wasm_compress::compress::locations::Locations,
+    passive_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
+    element_ids: &'ctx hashbrown::HashMap<(usize, usize), u32>,
+    /// Objects whose functions get room to grow in later links. Padding is an
+    /// object property. Scanning all its bodies for each emitted function
+    /// makes large code-only objects quadratic.
+    padded: Vec<bool>,
+    /// Where the section's contents begin in the output.
+    base: usize,
+}
+impl Bodies for Native<'_, '_> {
+    fn range(&self, (oi, ci): Ref) -> Result<Range<usize>> {
+        let location = self.code_offsets.get((oi, ci)).context("missing code layout")?;
+        let size = self.patcher.code(oi, ci).size();
+        let start = self.base + location.start as usize;
+        let end = if self.padded.get(oi) == Some(&true) {
+            start + usize::try_from(bald_wasm_incr_fingerprint::slot(size as u64))?
+        } else {
+            self.base + usize::try_from(location.address(size as i64)?)?
+        };
+        Ok(start..end)
+    }
+    fn write(&self, (oi, ci): Ref, output: &mut [u8]) -> Result<()> {
+        if self.names_segments((oi, ci)) {
+            return self.rewrite((oi, ci), output);
+        }
+        let source = self.patcher.code(oi, ci);
+        let size = source.size();
+        ensure!(output.len() >= size, "code size changed after layout");
+        source.write(self.code_offsets, &mut output[..size])?;
+        if output.len() > size {
+            ensure!(output[..size].last() == Some(&0x0b), "function body does not end");
+            bald_wasm_incr_fingerprint::fill_slot(output, size);
+        }
+        Ok(())
+    }
+}
+impl Native<'_, '_> {
+    /// Whether instructions of a body name data or element segments.
+    fn names_segments(&self, (oi, ci): Ref) -> bool {
+        let object = &self.patcher.inputs.objects()[oi];
+        object.code_data_refs.get(ci).is_some_and(|refs| !refs.is_empty())
+            || object.code_element_refs.get(ci).is_some_and(|refs| !refs.is_empty())
+    }
+    /// Rewriting segment or element indices may change their LEB widths, so
+    /// these bodies cannot be patched in place.
+    fn rewrite(&self, (oi, ci): Ref, output: &mut [u8]) -> Result<()> {
+        let bytes = self.patcher.code(oi, ci).patch(self.code_offsets)?;
+        let (bytes, _) = bald_wasm_segments::segments::rewrite_code::<false>(
+            &self.patcher.inputs.objects()[oi],
+            ci,
+            &bytes,
+            |di| self.passive_ids[&(oi, di)],
+            |ei| self.element_ids[&(oi, ei)],
+        )?;
+        ensure!(output.len() == bytes.len(), "rewritten code size changed after layout");
+        output.copy_from_slice(&bytes);
+        Ok(())
+    }
+}
+
+/// Append the code section. `p` is a buffer to build it in.
+pub fn emit(par: &bald_par::Par, input: &Input<'_, '_>, output: &mut Vec<u8>, p: &mut Vec<u8>) -> Result<()> {
+    p.clear();
     // As in wasm-ld, a module without functions has no code section.
-    if function_count == 0 {
-        code_tail?;
+    if input.function_count == 0 {
         return Ok(());
     }
-    let opts = patcher.opts;
-    let objects = patcher.inputs.objects();
-    // Padding is an object property. Scanning all its bodies for each emitted
-    // function makes large code-only objects quadratic.
-    let padded: Vec<bool> = if opts.incremental && !opts.sections.compressed() {
-        objects.iter().map(|object| bald_wasm_incr_fingerprint::padded(object, true)).collect()
-    } else {
-        Vec::new()
-    };
-    let direct_size = (!opts.sections.compressed() && code_offset >= 128 * 1024)
-        .then(|| code_tail.as_ref().ok())
-        .flatten()
-        .and_then(|tail| (code_offset as usize).checked_add(tail.len()))
-        .and_then(|size| u32::try_from(size).ok());
-    p.clear();
-    let (code_out, code_base) = if let Some(size) = direct_size {
-        // Data and names normally trigger Vec's next geometric growth after
-        // CODE. Reserve that same capacity before filling the code bytes, so
-        // the later append need not copy the complete native section again.
-        if (output_data_count != 0 || opts.keep_metadata("name")) && (!opts.pic() || opts.shared_memory()) {
-            let reserve = (|| {
-                let end = output.len().checked_add(1)?.checked_add(uint_len(size))?.checked_add(size as usize)?;
-                if end <= output.capacity() {
-                    return None;
-                }
-                let data_bytes = passive_data
-                    .iter()
-                    .map(|&(oi, di)| objects[oi].data[di].bytes.len())
-                    .chain(output_segments.iter().filter(|s| s.runtime.index.is_some()).map(|s| s.bytes.len()))
-                    .try_fold(0usize, |total, bytes| total.checked_add(bytes))?;
-                let data_bound =
-                    data_bytes.checked_add((output_data_count as usize).checked_mul(24)?)?.checked_add(16)?;
-                if data_bound > end {
-                    return None;
-                }
-                end.checked_mul(2)?.checked_sub(output.len())
-            })();
-            // Only a capacity hint: on failure, ordinary growth reports errors.
-            if let Some(additional) = reserve {
-                let _ = output.try_reserve(additional);
-            }
+    if let Some(size) = direct_size(input) {
+        // Only a capacity hint: on failure, ordinary growth reports errors.
+        if let Some(additional) = room(input, output.len(), output.capacity(), size) {
+            let _ = output.try_reserve(additional);
         }
         output.push(10);
         uint(output, size);
         let base = output.len();
-        (&mut *output, base)
+        contents(par, input, output, base)
     } else {
-        (&mut *p, 0)
-    };
-    uint(code_out, function_count);
-    code_out.extend_from_slice(code_prefix);
-    if opts.sections.compressed() {
-        for bytes in &compressed_bodies[..signature_prefix] {
-            blob(code_out, bytes);
-        }
-        code_out.extend_from_slice(code_middle);
-        for bytes in &compressed_bodies[signature_prefix..] {
-            blob(code_out, bytes);
-        }
-    } else {
-        for (part, (group, end)) in [
-            (
-                &functions[..signature_prefix],
-                functions
-                    .get(signature_prefix.wrapping_sub(1))
-                    .and_then(|&r| code_offsets.get(r).map(|location| (r, location)))
-                    .map(|(r, location)| {
-                        let len = objects[r.0].code[r.1].bytes.len();
-                        if opts.incremental && padded[r.0] {
-                            Ok(u64::from(location.start) + bald_wasm_incr_fingerprint::slot(len as u64))
-                        } else {
-                            location.address(len as i64)
-                        }
-                    })
-                    .transpose()?
-                    .map_or(code_out.len(), |end| code_base + end as usize),
-            ),
-            (&functions[signature_prefix..], code_base + code_offset as usize),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if part == 1 {
-                code_out.extend_from_slice(code_middle);
-            }
-            {
-                bodies::code_bodies(
-                    par,
-                    code_out,
-                    group,
-                    end,
-                    |(oi, ci)| {
-                        let location = code_offsets.get((oi, ci)).context("missing code layout")?;
-                        let len = objects[oi].code[ci].bytes.len();
-                        let start = code_base + location.start as usize;
-                        if opts.incremental && padded[oi] {
-                            let slot = bald_wasm_incr_fingerprint::slot(len as u64);
-                            return Ok(start..start + usize::try_from(slot)?);
-                        }
-                        Ok(start..code_base + usize::try_from(location.address(len as i64)?)?)
-                    },
-                    |(oi, ci), output| {
-                        let object = &objects[oi];
-                        let source = patcher.code(oi, ci);
-                        let chunk = source.chunk();
-                        if object.code_data_refs.get(ci).is_none_or(Vec::is_empty)
-                            && object.code_element_refs.get(ci).is_none_or(Vec::is_empty)
-                        {
-                            let len = chunk.bytes.len();
-                            ensure!(output.len() >= len, "code size changed after layout");
-                            let body = &mut output[..len];
-                            body.copy_from_slice(chunk.bytes);
-                            source.in_place(code_offsets, body)?;
-                            if output.len() > len {
-                                ensure!(output[..len].last() == Some(&0x0b), "function body does not end");
-                                bald_wasm_incr_fingerprint::fill_slot(output, len);
-                            }
-                            Ok(())
-                        } else {
-                            // Rewriting segment or element indices may change their
-                            // LEB widths, so these bodies cannot be patched in place.
-                            let bytes = source.patch(code_offsets)?;
-                            let (bytes, _) = bald_wasm_segments::segments::rewrite_code::<false>(
-                                object,
-                                ci,
-                                &bytes,
-                                |di| passive_ids[&(oi, di)],
-                                |ei| element_ids[&(oi, ei)],
-                            )?;
-                            ensure!(output.len() == bytes.len(), "rewritten code size changed after layout");
-                            output.copy_from_slice(&bytes);
-                            Ok(())
-                        }
-                    },
-                    archive_pool.as_deref(),
-                )
-            }?;
-        }
-    }
-    code_out.extend(code_tail?);
-    if direct_size.is_none() {
+        contents(par, input, p, 0)?;
         section(output, 10, p);
+        Ok(())
     }
+}
+
+/// The size of a large section, which is written in place.
+fn direct_size(input: &Input<'_, '_>) -> Option<u32> {
+    if input.compressed || input.code_offset < 128 * 1024 {
+        return None;
+    }
+    let size = (input.code_offset as usize).checked_add(input.code_tail.len())?;
+    u32::try_from(size).ok()
+}
+
+/// Data and names normally trigger Vec's next geometric growth after CODE.
+/// Reserve that same capacity before filling the code bytes, so the later
+/// append need not copy the complete native section again.
+fn room(input: &Input<'_, '_>, len: usize, capacity: usize, size: u32) -> Option<usize> {
+    let opts = input.patcher.opts;
+    if (input.output_data_count == 0 && !opts.keep_metadata("name")) || (opts.pic() && !opts.shared_memory()) {
+        return None;
+    }
+    let end = len.checked_add(1)?.checked_add(uint_len(size))?.checked_add(size as usize)?;
+    if end <= capacity {
+        return None;
+    }
+    let objects = input.patcher.inputs.objects();
+    let data_bytes = (input.passive_data.iter())
+        .map(|&(oi, di)| objects[oi].data[di].bytes.len())
+        .chain(input.output_segments.iter().filter(|s| s.runtime.index.is_some()).map(|s| s.bytes.len()))
+        .try_fold(0usize, |total, bytes| total.checked_add(bytes))?;
+    let data_bound = data_bytes.checked_add((input.output_data_count as usize).checked_mul(24)?)?.checked_add(16)?;
+    if data_bound > end {
+        return None;
+    }
+    end.checked_mul(2)?.checked_sub(len)
+}
+
+/// Append the section's contents, which begin at `base`.
+fn contents(par: &bald_par::Par, input: &Input<'_, '_>, output: &mut Vec<u8>, base: usize) -> Result<()> {
+    uint(output, input.function_count);
+    output.extend_from_slice(input.code_prefix);
+    if input.compressed {
+        let (signatures, rest) = input.compressed_bodies.split_at(input.signature_prefix);
+        blobs(output, signatures);
+        output.extend_from_slice(input.code_middle);
+        blobs(output, rest);
+    } else {
+        native(par, input, output, base)?;
+    }
+    output.extend_from_slice(input.code_tail);
     Ok(())
+}
+
+fn blobs(output: &mut Vec<u8>, bodies: &[Vec<u8>]) {
+    for bytes in bodies {
+        blob(output, bytes);
+    }
+}
+
+/// Append the bodies of the inputs, with the linker's traps between them.
+fn native(par: &bald_par::Par, input: &Input<'_, '_>, output: &mut Vec<u8>, base: usize) -> Result<()> {
+    let bodies = Native {
+        patcher: input.patcher,
+        code_offsets: input.code_offsets,
+        passive_ids: input.passive_ids,
+        element_ids: input.element_ids,
+        padded: padding(input.patcher),
+        base,
+    };
+    let (signatures, rest) = input.functions.split_at(input.signature_prefix);
+    let end = match signatures.last() {
+        Some(&last) => bodies.range(last)?.end,
+        None => output.len(),
+    };
+    code_bodies(par, output, signatures, end, &bodies, input.pool)?;
+    output.extend_from_slice(input.code_middle);
+    code_bodies(par, output, rest, base + input.code_offset as usize, &bodies, input.pool)
+}
+
+/// For each object, whether its functions get room to grow. Without
+/// incremental linking there are none.
+fn padding(patcher: &bald_wasm_patch::Patcher<'_, '_>) -> Vec<bool> {
+    if patcher.opts.incremental {
+        patcher.inputs.objects().iter().map(|object| bald_wasm_incr_fingerprint::padded(object, true)).collect()
+    } else {
+        Vec::new()
+    }
 }

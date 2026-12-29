@@ -49,6 +49,9 @@ pub(crate) struct Symbols {
     typed: Vec<Function>,
     /// The last answer of [`Self::preceding`], its end cut at a later symbol.
     last: Cell<Option<Function>>,
+    /// The last answer that ended before its place, for any later place with the
+    /// same first closest symbol: that symbol, the answer's uncut end, and it.
+    passed: Cell<Option<(usize, u64, Function)>>,
 }
 
 impl Symbols {
@@ -162,6 +165,10 @@ impl Symbols {
             Function { end: next.map_or(found.end, |next| next.start.1), ..found }
         };
         let first = closest.partition_point(|f| (f.start.0, f.start.1) < (at, value));
+        if let Some((.., found)) = self.passed.get().filter(|&(at, end, _)| at == first && end <= offset) {
+            self.last.set(Some(found));
+            return Some(found.start.2);
+        }
         let mut found = closest[first];
         for &next in &closest[first + 1..] {
             // One that holds `offset` goes before one that does not, a
@@ -179,7 +186,11 @@ impl Symbols {
                 found = next;
             }
         }
-        self.last.set(Some(cut(found, usize::MAX)));
+        let answer = cut(found, usize::MAX);
+        if found.end <= offset {
+            self.passed.set(Some((first, found.end, answer)));
+        }
+        self.last.set(Some(answer));
         Some(found.start.2)
     }
 }
@@ -291,11 +302,7 @@ mod tests {
     #[test]
     fn a_symbol_is_found_behind_many_inside_it() {
         const INSIDE: usize = 400_000;
-        let function = |value: usize, typed: bool, size: u64| Function {
-            start: (0, value as u64, value),
-            end: value as u64 + size,
-            typed,
-        };
+        let function = |at: usize, typed, size| Function { start: (0, at as u64, at), end: at as u64 + size, typed };
         let mut symbols = Symbols::default();
         symbols.functions.push(function(0, true, INSIDE as u64));
         symbols.functions.extend((1..INSIDE).map(|value| function(value, false, 1)));
@@ -305,6 +312,10 @@ mod tests {
         let start = std::time::Instant::now();
         assert!((0..INSIDE as u64).all(|offset| symbols.function(0, offset) == Some(0)));
         assert!((0..INSIDE as u64).all(|offset| symbols.enclosing(0, offset) == Some(0)));
+        // So did each search after many symbols at one address.
+        let start_of = |index| Function { start: (0, 0, index), end: 1, typed: false };
+        let aliases = Symbols { functions: (0..INSIDE).map(start_of).collect(), ..Default::default() };
+        assert!((1..INSIDE as u64).all(|offset| aliases.preceding(0, offset) == Some(0)));
         assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
         assert_eq!(symbols.function(0, INSIDE as u64), None);
         assert_eq!(symbols.enclosing(0, INSIDE as u64), None);

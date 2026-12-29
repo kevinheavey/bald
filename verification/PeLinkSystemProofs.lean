@@ -18,6 +18,8 @@ private theorem lift_run {x : Result α} {files : Files} {y : α} :
 /-- Settling the exports only adds names to keep. -/
 private theorem share_built {j k : Job} {r s : Resolved} (built : r.Built) (h : share j r = .ok (k,s)) : s.Built := by
   obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
   cases h
   exact .other built _ _
 
@@ -37,7 +39,7 @@ private theorem gather_from {files : Files} {g : Gathered} {rules : Rules Snapsh
     split at h
     · obtain ⟨⟨_,_⟩,hs,h⟩ := bind_run.mp h
       cases h
-      exact share_built (Resolved.run_built (lift_run.mp hr)) (lift_run.mp hs)
+      exact share_built (Resolved.choose_built (lift_run.mp hr)) (lift_run.mp hs)
     · obtain ⟨_,_,h⟩ := bind_run.mp h
       exact gather_from h
 

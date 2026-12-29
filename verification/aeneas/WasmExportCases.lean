@@ -42,4 +42,14 @@ def GlobalStack := seen (globals.Initial.of initial .StackPointer false) fun r =
 def GlobalThread := seen (globals.Initial.of initial .TlsBase false) fun r => (r.1,r.2.val)
 def GlobalAlign := seen (globals.Initial.of initial .TlsAlign false) fun r => (r.1,r.2.val)
 
+/-- The bytes of one section. -/
+def written (m : Result (alloc.vec.Vec Std.U8 × alloc.vec.Vec Std.U8)) := seen m fun r => r.1.val.map (·.val)
+
+/-- One global that holds 5. -/
+def TailGlobals := written (write_globals (.from [(127#u32,.from [65#u8,5#u8,11#u8] (by simp; scalar_tac))] (by simp; scalar_tac)) (.new _) (.new _))
+/-- The name x of global 7. -/
+def TailExports := written (write_exports (.from [("x",3#u8,7#u32)] (by simp; scalar_tac)) (.new _) (.new _))
+/-- Function 3 clears memory, and function 4 relocates globals. -/
+def TailStart := written (write_start ⟨none,none,0#usize,0#u32,none,some ⟨3#u32,.ImportedBss⟩,some 4#u32,none,5#u32⟩ (.new _) (.new _))
+
 end WasmExportCases

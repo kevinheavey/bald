@@ -10,6 +10,7 @@ use bald_pe_write_plan::OutSec;
 use bald_pe_write_prepare::{MergedSection, Prepared};
 use bald_pe_write_types::{CommonAlignment, OutputSectionId};
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+use rustc_hash::FxHashMap;
 
 fn align(value: u64, alignment: u64) -> Result<u64> {
     checked_align_up(value, alignment).context("PE directory merge alignment overflows")
@@ -51,40 +52,40 @@ fn apply_impl<const BATCH: bool>(
     // Keep zero storage last, as for ordinary merges.
     rules.sort_by_key(|(from, _)| *from == b".bss");
     let mut holders = Holders::default();
+    // The output sections each name of a rule has, in order.
+    let mut named: FxHashMap<&[u8], Vec<OutputSectionId>> =
+        rules.iter().flat_map(|&(from, to)| [(from, Vec::new()), (to, Vec::new())]).collect();
+    for (i, section) in prepared.outsecs.iter().enumerate() {
+        if let Some(ids) = named.get_mut(section.name.as_slice()) {
+            ids.push(OutputSectionId::from_usize_unchecked(i));
+        }
+    }
     for (from, to) in rules {
-        let first = prepared.out_index.get(from).copied().or_else(|| {
-            prepared.outsecs.iter().position(|section| section.name == from).map(OutputSectionId::from_usize_unchecked)
-        });
+        let first = prepared.out_index.get(from).or_else(|| named[from].first()).copied();
         let Some(first) = first else {
             continue;
         };
         let chars = prepared.outsecs[first.index()].chars & bald_coff_types::OUTPUT_CHARACTERISTICS_MASK;
-        let sources: Vec<_> = prepared
-            .outsecs
-            .iter()
-            .enumerate()
-            .filter(|(i, section)| {
-                section.name == from
-                    && prepared.merged[*i].is_none()
-                    && section.chars & bald_coff_types::OUTPUT_CHARACTERISTICS_MASK == chars
+        let sources: Vec<_> = (named[from].iter().copied())
+            .filter(|id| {
+                prepared.merged[id.index()].is_none()
+                    && prepared.outsecs[id.index()].chars & bald_coff_types::OUTPUT_CHARACTERISTICS_MASK == chars
             })
-            .map(|(i, _)| OutputSectionId::from_usize_unchecked(i))
             .collect();
         if sources.is_empty() {
             continue;
         }
-        let destination = match prepared.outsecs.iter().enumerate().find(|(i, section)| {
-            section.name == to
-                && prepared.merged[*i].is_none()
-                && prepared.out_index.get(to).is_none_or(|id| id.index() == *i)
+        let destination = match (named[to].iter().copied()).find(|id| {
+            prepared.merged[id.index()].is_none() && prepared.out_index.get(to).is_none_or(|known| known == id)
         }) {
-            Some((i, _)) => OutputSectionId::from_usize_unchecked(i),
+            Some(id) => id,
             None => {
                 let first = &prepared.outsecs[sources[0].index()];
                 let chars = first.chars;
                 let id = OutputSectionId::from_usize_unchecked(prepared.outsecs.len());
                 prepared.outsecs.push(OutSec::unplaced(to, chars, 1, 0, false));
                 prepared.out_index.insert(to, id);
+                named.entry(to).or_default().push(id);
                 prepared.original_sizes.push(0);
                 prepared.merged.push(None);
                 id

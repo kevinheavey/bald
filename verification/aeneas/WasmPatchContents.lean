@@ -70,6 +70,20 @@ theorem body_ok (laid : Laid p object l out im used) {source : PatchSource} (min
   cases this
   exact (filled_ok laid (code := true) read copy (fun _ _ => .inl ⟨rfl, rfl⟩) h).2
 
+/-- The same for `write`, which copies the body first. -/
+theorem write_ok (laid : Laid p object l out im used) {source : PatchSource} (mine : source.patcher = p) {f : Nat} {fixups}
+    (read : Read p object l im used f source.owner source.chunk none fixups) {places} {s t : Slice Std.U8}
+    (run : PatchSource.write source places s = ok (.Ok (), t)) :
+    l.Contents out im true f 0 (WasmField.bytes source.chunk.bytes.val) fixups (WasmField.bytes t.val) := by
+  unfold PatchSource.write at run
+  obtain ⟨s', hs, run⟩ := bind_ok_ex run
+  have copy : s' = source.chunk.bytes := by
+    unfold core.slice.Slice.copy_from_slice at hs
+    split at hs
+    · exact (ok_inj hs).symm
+    · simp at hs
+  exact body_ok laid mine read (by rw [copy]) run
+
 /-- **Data.** So does what `patch_data` returns for segment `di`, which is at address `n`. -/
 theorem data_ok (laid : Laid p object l out im used) {f n : Nat} {oi di : Std.Usize} {o c} {info bytes} {fixups}
     (at_ : p.inputs.objects.val[oi.val]? = some o) (chunk : o.data.val[di.val]? = some c)
@@ -108,6 +122,7 @@ theorem data_ok (laid : Laid p object l out im used) {f n : Nat} {oi di : Std.Us
   exact contents
 
 #print axioms body_ok
+#print axioms write_ok
 #print axioms data_ok
 
 end WasmPatch

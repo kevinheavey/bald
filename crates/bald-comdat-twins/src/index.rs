@@ -96,6 +96,9 @@ fn scan<'link>(
     flags.into_boxed_slice()
 }
 
+/// Look the members of longer groups up by name.
+const MANY_MEMBERS: usize = 16;
+
 /// Add a group unless an earlier file's copy is there.
 fn keep<'link>(kept: &mut HashTable<KeptGroup<'link>>, group: KeptGroup<'link>) {
     kept.entry(
@@ -317,7 +320,16 @@ impl<'link> TwinIndex<'link> {
                 continue;
             }
             let survivor = self.files[kf];
-            let members = kept.members;
+            // By name, for a group of thousands of members.
+            let mut named: FxHashMap<&[u8], Vec<SectionId>> = FxHashMap::default();
+            let many = kept.members.len() > MANY_MEMBERS;
+            if many {
+                for &member in kept.members {
+                    if let Some(section) = survivor.sections.get(member.index()) {
+                        named.entry(survivor.section_name(section)).or_default().push(member);
+                    }
+                }
+            }
             for &member in group.members {
                 let section = member.index();
                 if !asked(section) {
@@ -325,6 +337,7 @@ impl<'link> TwinIndex<'link> {
                 }
                 let name = object.section_name(&object.sections[section]);
                 let size = object.section_geometry(section).0;
+                let members = if many { named.get(name).map_or(&[][..], Vec::as_slice) } else { kept.members };
                 if let Some(&twin) = members.iter().find(|candidate| {
                     let section = candidate.index();
                     section < survivor.sections.len()

@@ -15,6 +15,7 @@ bald-resolve-extract-types.workspace = true
 bald-input-types.workspace = true
 bald-script-name.workspace = true
 bald-symbol-pattern.workspace = true
+bald-version-wildcards.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]

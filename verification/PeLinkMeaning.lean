@@ -622,7 +622,7 @@ def Link.corrected (l : Link) (im : Image) : HashSet Nat :=
 /-! ## Exception rows -/
 
 /-- Fields by their position. -/
-private def byOffset (s : Section) : HashMap Nat Fixup := s.fixups.foldl (fun m q => m.insert q.offset q) {}
+def byOffset (s : Section) : HashMap Nat Fixup := s.fixups.foldl (fun m q => m.insert q.offset q) {}
 
 /-- A section of a group that no symbol names, so that nothing tells which group it is.
 `strip` makes such rows from GCC's `.pdata$NAME`, as in Debian's `libstdc++.a`. -/
@@ -794,15 +794,24 @@ def isAutomatic (name : String) (f k : Nat) : Bool :=
 /-- A name as a DLL exports it. -/
 def bare (name : String) : String := if l.options.machine = .i386 && name.startsWith "_" then (name.drop 1).toString else name
 
-/-- What the DLL has to export. -/
-def asked : List Ask :=
-  l.options.exports ++ if !l.exportsAll then [] else l.resolved.table.globals.toList.filterMap fun g => do
+/-- The definitions that nobody has to name. -/
+def automatic : List Ask :=
+  if !l.exportsAll then [] else l.resolved.table.globals.toList.filterMap fun g => do
     let (f,k) ← l.resolved.named g.name
     -- LLD leaves out weak definitions.
     if g.chosen.any (·.claim matches .fallback ..) then none
     let name := l.bare g.name
     if l.isAutomatic g.name f k then
       some { name := if l.options.job.killAt && l.options.machine == .i386 then Offered.killAt name else name, target := .inr g.name } else none
+
+/-- What the DLL has to export. -/
+def asked : List Ask :=
+  let own := l.automatic
+  -- An export with a name that was asked for comes before one that nobody named. LLD forgets what only an object says of it.
+  let replaced := if l.options.bfd then ∅ else HashSet.ofList (own.map (·.name))
+  let chosen := l.options.exports.filter fun a => !(a.directive && replaced.contains a.name)
+  let named := HashSet.ofList (chosen.map (·.name))
+  chosen ++ own.filter fun a => !named.contains a.name
 
 /-- An export leads to what was asked for. -/
 def Serves (im : Image) (e : Export) (a : Ask) : Prop :=
@@ -934,7 +943,9 @@ def Guarded (x : Output) : Prop :=
 
 /-- Programs that are linked with the import library ask for a DLL by this name. -/
 def title : Option String :=
-  l.options.title <|> l.options.job.out.map fun path => (path.splitOn "/").getLastD path
+  let file := l.options.job.out.map fun path => (path.splitOn "/").getLastD path
+  -- Only GNU ld takes the name in the definition file if the command names the file.
+  if l.options.bfd then l.options.title <|> file else file <|> l.options.title
 
 def Titled (x : Output) : Prop :=
   match x.view.exportName, l.title with

@@ -70,8 +70,40 @@ How far do the command lines share one statement? The statement is the same. Onl
 | `ld.lld` | GNU | the same. `-u` counts when all files are read | the first, but one that defines something replaces a null one |
 | `ld` | GNU | in order, and groups until nothing more is needed | the first |
 
-Bald takes after the linker whose name it has. No copy of `link.exe` was available, so its rules come from Bald and its documentation,
-and only Bald and the Lean linker are compared there.
+Bald takes after the linker whose name it has.
+
+**A late definition.** `lld-link main.obj foo.lib later.obj`: a member of `foo.lib` is loaded for a name that `later.obj` also defines. LLD reports a
+duplicate ([#31950](https://github.com/llvm/llvm-project/issues/31950)). Bald leaves the member out, and so the claim does (`Resolved.choose`), for all names but `ld`. If something
+else needs the member too, all linkers refuse. If both definitions are in COMDAT groups, or are the same number, there is no duplicate, and the member stays.
+
+### Exports that are asked for twice
+
+If options, definition files and objects ask for several exports by one name, only one counts. [PeLinkMerging](../verification/PeLinkMerging.lean) has the rules, for the claim and for the Lean linker:
+
+- **LLD and `link`:** The first counts, and objects come before the command line. The command line replaces what an object says of the same symbol. A name
+  in another DLL replaces a symbol. The last is Bald's rule and that of Microsoft's linker, by what Bald's authors wrote. LLD 23 keeps the symbol, so the claim calls its file wrong there.
+- **GNU `ld`:** All count together: the first target by its spelling, the last number and every flag. It can't read numbers in directives, nor what comes after them, and exports the name without.
+- **`--export-all-symbols`** doesn't add an export whose name was asked for. LLD forgets what only an object says of a name that it exports anyway.
+- **The DLL's name** in the export table is that of the file. Only GNU `ld` takes the one after `LIBRARY`, if both are given.
+
+[pe_link_exports.py](../verification/pe_link_exports.py) compares Bald with the claim on random DLLs. On 2026-12-29 the claim followed none of these rules, and called right files of Bald, LLD and GNU ld wrong.
+
+### Rules that nobody has checked
+
+No copy of `link.exe` was available. These rules for the name `link` come from its documentation or from what Bald's authors wrote about it, and **no run of the program confirms them**. The tests
+compare only Bald and the Lean linker there, which have the same source, so they would not show an error.
+
+| Rule | Where | From |
+| --- | --- | --- |
+| `/debug` turns off `/opt:ref` and `/opt:icf` | `parseOptions` | Documentation of `/OPT` and `/DEBUG`. LLD does the same, and that is tested |
+| `/incremental` turns them off too, unless `/opt` asks for them | `parseOptions` | Bald. By the documentation of `/OPT`, `/opt:ref` and incremental links exclude each other |
+| Two weak definitions of a name: an alias wins over a dependency that is not one, and two aliases have to be for the same symbol | `WeakRule.alias` | Bald. The documentation of the format names the kinds, but not which wins |
+| A member that is loaded for a name which a later object defines is left out | `Resolved.choose` | Bald and LLD's bug report |
+| An export that a name in another DLL replaces | `Merged.add` | Bald |
+| Everything else is as for `lld-link` | | Assumed |
+
+The last row is known to be wrong in one place: by its documentation, `link.exe` starts its search for a name in the library that asks for it, where LLD and Bald take the first library that has it
+([#193627](https://github.com/llvm/llvm-project/issues/193627)). Bald follows LLD on purpose, so the claim does. "`link`" in the claim therefore means Bald under that name, not a promise to match the program.
 
 ## Tests
 
@@ -81,6 +113,7 @@ On 2026-12-29 with LLD 23.1.5, GNU ld 2.41.90, Bald and the Lean linker, all fil
 | --- | --- |
 | [The corpus](pe-link-programs.md): C, C++ and Rust for all three machines, 97 programs, Bald with both layouts | All right, also those of GNU ld apart from the two in `REFUSED` |
 | 80 of its programs with random options | All right |
+| Random DLLs of `pe_link_exports.py`, by Bald and the Lean linker | 1,200 links: 987 right, 213 refused by both |
 | Random links of `pe_link_claim.py`: weak names, COMDAT groups, common symbols, libraries, groups, constructors, DLLs | 1,200 links: 1,109 right, 73 refused by all, 18 outside |
 
 The random links found these faults, all on the side of the Lean linker or the checker:
@@ -126,6 +159,32 @@ So no stage has to show more than the claim needs, and each file that the checke
 what the linker's records stand for, and whoever proves a stage about Bald fills it in. `stages_hold` shows that all assumptions of `join`
 can hold at once, for steps made up from the Lean linker. That says nothing about Bald's.
 
+### Bald's records
+
+[PeLinkBald](../verification/PeLinkBald.lean) says how Bald's records are read in the words of the claim. It has two kinds of record in plain types, so that a proof
+of one step needs nothing of another but what these say:
+
+- `Selected` is what reading and selection decide: the place of each file in Bald's list of objects, what it read there, and what each name means
+  after weak and alternate names (a `Sense`). `Selected.Fits` says that this is the claim's `Link`. Reading and selection owe it (streams 145 and 144).
+- `Assigned` is what the layout gives out: the addresses of sections, tentative storage, import slots, jumps and names of the linker's own, and the list of corrections.
+  `Assigned.Fits` says that these are the claim's `Image`. Places owes it, and imports for the slots (stream 143). The writers use it.
+
+`Selected.to` and `Assigned.meant` say what Bald computes a relocated field for: an address, a number, or a slot whose value is added at startup. `target_meant` proves that this is
+what the claim's `Link.target` asks for. So a proof about fields only has to show that `resolve_target` returns `meant`. `bald` makes the `Meanings` of `Pipeline.join` from the two.
+
+Bald's sections, slots, jumps and the targets of its relocations were compared with this on 2026-12-29, with a build of Bald that prints them: all 97 programs of the corpus
+fit, as do 711 random links of `pe_link_claim.py` for all four names. The target of a relocation there is what `resolve_target` returns, and each name had the same one in every object.
+The dump doesn't have what Bald chose as a `Sense`, only the address that this leads to.
+
+Things to know:
+
+- `Selected` counts rows of symbols as the claim does, without auxiliary records. The numbers in Bald's relocations count them.
+- Bald can leave out a pointer to data of a DLL (`.refptr`), since the import slot does as well. `Assigned.part` then has the address of the slot.
+- Import records and the linker's own files have no place in the list. Bald finds slots and jumps by the name of the symbol.
+- The claim gives the tentative definition that counts a section of its own, after those of the file. Bald keeps its address apart (`Assigned.common`).
+- In an import library of the older kind the slots are sections of its objects, and the claim calls them `Thing.slot`.
+- `Fits` is about fresh links (`Assigned.Fits.fresh`). Patched files have jumps where functions were.
+
 ### The headers stage
 
 `headers_stage` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) proves `Fronted` of `write_headers`, for every machine, DOS program and number of sections. It
@@ -134,9 +193,82 @@ builds on `headers_exact`, which says where a loader finds each field. Two assum
 - `Means`: the options, sections and entry point that the writer gets are those of the command. Reading arguments, places and definitions owe that. An
   example shows that it can hold.
 - `Finished`: afterwards Bald only changes the time, the place of the symbol table, the checksum and long section names. That comes from reading
-  `bald_pe_coff_symtab::append` and `image::finish`, not from a proof.
+  `bald_pe_coff_symtab::append` and `image::finish`, not from a proof. The headers from the writer were compared with those of the finished file on 2026-12-29:
+  no other byte differed in the corpus and 281 random links.
 
 It says nothing about whether the writer succeeds, which `writing` in `Pipeline.Correct` asks for.
+
+Other stages need two more facts about the headers. Both are proved of `write_headers`:
+
+- [`directory_read`](../verification/aeneas/PeDirectories.lean): a loader finds each data directory as the writer got it, or empty if it has size zero. The one of the address slots is left out.
+- [`regions_read`](../verification/aeneas/PeSections.lean): the regions are the planned output sections in the order that the writer got, with the planned address, size and place in the file.
+
+### Base relocations
+
+[PeLinkRebase](../verification/PeLinkRebase.lean) reduces the stage to the list of places that Bald collects while it writes the file. `rebased` says that the stage holds if:
+
+- `Selected.Fits` and `Assigned.Fits` hold, [as above](#balds-records).
+- `Collected`: the list has every field whose value moves with the image, with its type, and none that doesn't move.
+- `Covered`: every section with fields belongs to an object in Bald's list or is a pointer that Bald makes. Reading and selection owe it.
+- A loader finds what is in the list. [`loader_finds_sites`](../verification/aeneas/BaseBlocks.lean) and [`build_reloc_refines`](../verification/aeneas/BaseSort.lean) prove it of the writer.
+
+`collected` gets the second one from smaller parts: each section adds what its fields need, everything else in the list is elsewhere (slots, jumps, tables), and `Lone`, which says that no two fields
+at one address disagree. Places that overlap are only those that ICF has folded.
+
+**What a section adds** is the loop in [`apply_fields`](../crates/bald-pe-fast-reloc/src/fields.rs), which `apply_section` calls. [FieldLoop](../verification/aeneas/FieldLoop.lean) proves of it:
+
+- Each relocation is done once and in order, by a short form or by the caller (`fields_each`). This also serves the stage of contents.
+- The list grows by what the relocations need, if the caller's `find`, `short` and `apply` do what they should for one relocation (`fields_moves`).
+
+Still to prove. The first two are about the caller, `Fields` in [relocations.rs](../crates/bald-pe-image-relocations/src/relocations.rs), and belong to [stream 146](lean-linker-roadmap.md#stream-146-pe-contents):
+
+- `find` gives the step of the relocation's symbol and type. The table that keeps steps is [proved](../verification/aeneas/StepCache.lean), the step itself needs `resolve_target`.
+- `apply` hands over to `bald_pe_reloc_field::apply`, whose base relocation is [proved](../verification/aeneas/PeRelocApply.lean) (`movement`), unless the name is unresolved or discarded.
+- The writers of slots, jumps and pointers add only their own places. For DLLs that are loaded late [that is proved](../verification/aeneas/DelayLists.lean) (`moved_adds`). For i386 jumps and
+  local pointers it is not.
+- `apply` in relocations.rs goes through exactly the sections that are in the file, at their addresses, and joins their lists.
+
+A patched Bald printed its list on 2026-12-29. `Collected`, `Covered` and `Lone` held for all programs of the corpus and 381 random links, and the loader found the same places.
+
+A pointer for `__imp_NAME` where the name is a plain number, or is weak and nothing defines it, must stay as it is. LLD relocates it, and Bald did too until 2026-12-29.
+The claim is only about the plain numbers there: with a weak name `Gathered.beyond` leaves the link out, since the pointer needs a definition.
+
+### Corrections
+
+`corrected` in the same file says that this stage holds if `Corrects` does: the list for MinGW's startup code (`Assigned.corrections`) has every use of a DLL's data that its file doesn't know to be such, with the slot
+and the width, no field twice, and its two names lead to it.
+
+- [CorrectionRows](../verification/aeneas/CorrectionRows.lean) proves that [`write_corrections`](../crates/bald-pe-fast-reloc/src/corrections.rs) writes the version of the format and then all of its rows in order.
+  `corrections_read` in PeLinkRebase proves that the startup code reads those words back as the rows.
+- Not proved: that `reserve` and `write` of [`bald_pe_pseudo_reloc::Table`](../crates/bald-pe-pseudo-reloc/src/lib.rs) give it each use once, with the right slot and address.
+
+### Exception rows
+
+Bald copies the row sections (`.pdata`) next to each other, fills in their fields and then sorts the whole table. So such a section has no address in the claim's
+`Image`, and [PeLinkRowed](../verification/PeLinkRowed.lean) reduces the stage to the table before the sort (`excepted`). It assumes:
+
+- `Places` and `Formed`, and that the link is fresh.
+- `Rowed`: the table has a row for each function that has an address and a row in its object, with the addresses that the relocations there ask for. Any other row is
+  for the code that loads a delayed DLL. Contents, places and liveness owe that together.
+- `Clear`: import slots, corrections, base relocations outside of input fields and the linker's own functions are apart from all sections of the inputs.
+- `Link.Ruled`: the inputs relocate rows with the image-relative type only. The Lean linker refuses others.
+- `Handled` for i386, which is not proved.
+
+`exceptions_stage` in [PeExceptionStage](../verification/aeneas/PeExceptionStage.lean) proves the stage for x64 and ARM64 from `Rowed` and `Clear` for the table that
+[`exceptions::write`](../crates/bald-pe-image-metadata/src/exceptions.rs) gets. `write_sorts` in [ExceptionSort](../verification/aeneas/ExceptionSort.lean) says what this function does:
+it always returns, sorts the rows by address and changes nothing else, whatever the schedule of the sort. The proof is about links that keep no order from an earlier one (`reuse`).
+Reading the headers gives the rest (`Finished`): the directory and the section are where the function was told, and nothing writes to the table later.
+
+On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files of the corpus for x64 and ARM64, 93 with each layout.
+
+### Tables of the C runtime
+
+[PeLinkTabled](../verification/PeLinkTabled.lean) reduces parts of the stage to Bald's records:
+
+- `tables_listed`: the lists of functions are right if `Places` holds and any gap in a list is zero (`Link.Blank`).
+- `directed`: the directory for `_tls_used` or `_load_config_used` is right if it is what Bald's own meaning of the name gives. It takes `Selected.Fits`, `Assigned.Fits`, `Keeps` and `Places`.
+
+Nobody has proved yet that thread-local sections are in the template (`Threaded`), or `Handled` for i386.
 
 ### Bald's functions
 
@@ -148,11 +280,11 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Liveness | [`retain_reachable`](../crates/bald-pe-section-gc/src/gc.rs) | None |
 | Places | `bald_pe_section_placement::place`, [`place_sections_at`](../crates/bald-pe-image-section-layout/src/lib.rs) | [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
 | Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |
-| Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean), not that the list is right |
-| Corrections | `bald_pe_pseudo_reloc::Table` | [The range of a field](../verification/aeneas/PseudoField.lean) |
+| Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
+| Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
 | Imports | `bald_pe_import::write`, `bald_pe_delay_import::write` | [The tables from their rows](../verification/aeneas/ImportTables.lean), also for [delayed DLLs](../verification/aeneas/DelayTables.lean) |
-| Exceptions, tables | `exception_directory` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
-| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its rows](../verification/aeneas/ExportTables.lean) |
+| Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
+| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean): planner and writer. Not yet which entries there are |
 | Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs) | None |
 | Headers | [`write_headers`](../crates/bald-pe-write-headers/src/lib.rs) | [The stage](../verification/aeneas/PeHeaderStage.lean) |
 

@@ -583,14 +583,14 @@ pub fn image(
             if function_layout.data_relocs_id.is_some() {
                 blob(
                     &mut tail,
-                    &bald_wasm_shared::shared::apply_relocations(&[], &stores, Some(memory_base), memory64)?,
+                    &bald_wasm_runtime::runtime::apply_relocations(&[], &stores, Some(memory_base), memory64)?,
                 );
             }
             append_memory_init(&mut tail)?;
             if let Some(global_relocs_id) = function_layout.global_relocs_id {
                 blob(
                     &mut tail,
-                    &bald_wasm_shared::shared::apply_relocations(&initializers, &[], Some(memory_base), memory64)?,
+                    &bald_wasm_runtime::runtime::apply_relocations(&initializers, &[], Some(memory_base), memory64)?,
                 );
                 // As in wasm-ld, __wasm_start applies the global relocations,
                 // then initializes memory.
@@ -620,7 +620,7 @@ pub fn image(
                         }
                     }
                 }
-                blob(&mut tail, &bald_wasm_shared::shared::apply_relocations(&[], &stores, None, memory64)?);
+                blob(&mut tail, &bald_wasm_runtime::runtime::apply_relocations(&[], &stores, None, memory64)?);
             }
             append_memory_init(&mut tail)?;
         }
@@ -640,7 +640,7 @@ pub fn image(
     }
     bald_wasm_image_code::emit(
         par,
-        bald_wasm_image_code::Input {
+        &bald_wasm_image_code::Input {
             code_prefix: &code_prefix,
             code_middle: &code_middle,
             signature_prefix,
@@ -650,16 +650,17 @@ pub fn image(
             code_offsets: &code_offsets,
             passive_ids: &passive_ids,
             element_ids: &element_ids,
-            archive_pool: &archive_pool,
+            pool: archive_pool.as_deref(),
             passive_data: &passive_data,
             patcher: &patcher,
-            output: &mut output,
-            p: &mut p,
-            code_tail: Ok(code_tail),
+            code_tail: &code_tail,
+            compressed: opts.sections.compressed(),
             compressed_bodies: &compressed_bodies,
             output_data_count,
             output_segments: &output_segments,
         },
+        &mut output,
+        &mut p,
     )?;
     let mut staged = None;
     if !opts.pic() || opts.shared_memory() {
@@ -722,20 +723,18 @@ pub fn image(
     patcher.with_customs(|sections| -> Result<()> {
         let mut patches = Vec::new();
         for source in sections.contributions() {
-            if !custom_offsets.contains_key(&source.key()) {
-                continue;
-            }
+            let Some(&start) = custom_offsets.get(&source.key()) else { continue };
             let at = *custom_index.entry(source.name()).or_insert_with(|| {
                 custom_output.push(Custom::named(source.name()));
                 custom_output.len() - 1
             });
             if custom_strings.pool(source.key()).is_none() {
-                patches.push((at, source));
+                patches.push((at, start, source));
             }
         }
         // Relocate every contribution at once (debug info is most of a -g
         // image), then concatenate them in input order.
-        let patch = |(_, source): &(usize, _)| sections.patch(source, &code_offsets);
+        let patch = |(_, _, source): &(usize, u32, _)| sections.patch(source, &code_offsets);
         let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
             Some(pool) => par.install_in(pool, |par| {
                 use rayon::prelude::*;
@@ -743,14 +742,8 @@ pub fn image(
             }),
             None => patches.iter().map(patch).collect(),
         };
-        for ((at, source), bytes) in patches.into_iter().zip(patched) {
-            let bytes = bytes?;
-            let contents = &mut custom_output[at];
-            if contents.size() != 0 && source.name() == "__llvm_covfun" {
-                let offset = custom_offsets[&source.key()] as usize;
-                contents.push(vec![0; offset - contents.size()].into());
-            }
-            contents.push(bytes.into());
+        for ((at, start, _), bytes) in patches.into_iter().zip(patched) {
+            bald_wasm_customs::parts::join(&mut custom_output[at], start, bytes?);
         }
         Ok(())
     })?;

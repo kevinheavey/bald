@@ -3,7 +3,7 @@ import StableCounts
 
 /-! The third loop writes the original input index. An unvisited
 element never overwrites the slot of an already visited one. -/
-open Aeneas Aeneas.Std Result counting core.iter.traits.iterator
+open Aeneas Aeneas.Std Result bald_wasm_data_order data_order core.iter.traits.iterator
 namespace Wasm.Stable
 
 abbrev segments := IteratorSliceIter Seg

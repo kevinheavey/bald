@@ -1,10 +1,10 @@
-import Counting
+import WasmDataOrder
 import StableBins
 import StableIter
 
 /-! Store the running total before adding the current count. Every
 total counts a subset of all segments, including the last addition. -/
-open Aeneas Aeneas.Std Result core.iter.traits.iterator counting
+open Aeneas Aeneas.Std Result core.iter.traits.iterator bald_wasm_data_order data_order
 namespace Wasm.Stable
 
 abbrev binsIt := IteratorIntoIterArray Std.Usize 5#usize

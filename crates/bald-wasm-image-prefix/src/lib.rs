@@ -67,6 +67,10 @@ pub fn emit<'a>(input: Prefix<'a, 'a>) -> Result<(Vec<u8>, Vec<u8>)> {
     // Like wasm-ld, a non-PIC link that leaves symbols to the loader still
     // describes itself to it, with no relocatable memory of its own.
     if opts.pic() || opts.import_dynamic() || !libraries.is_empty() {
+        // Threads agree through an atomic flag on who initializes the data.
+        // wasm-ld forgets its alignment, so the flag traps if the loader
+        // places a library that has only bytes at an odd address.
+        let flag = opts.pic() && opts.shared_memory() && function_layout.initializer.is_some();
         let alignment = data
             .iter()
             .map(|&(oi, di)| objects[oi].data[di].alignment())
@@ -78,6 +82,7 @@ pub fn emit<'a>(input: Prefix<'a, 'a>) -> Result<(Vec<u8>, Vec<u8>)> {
                     .flat_map(|(_, object)| object.symbols.iter())
                     .filter_map(|s| s.common().then_some(s.alignment)),
             )
+            .chain(flag.then_some(2))
             .max()
             .unwrap_or(0);
         let (memory_size, table_entries) =

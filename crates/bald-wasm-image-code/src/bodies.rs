@@ -1,79 +1,145 @@
 //! Write prelaid-out function bodies in parallel.
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use bald_wasm_binary::Ref;
 use bald_wasm_binary::binary::uint_bytes;
+use rayon::prelude::*;
+
+/// Function bodies whose places layout has planned.
+pub(crate) trait Bodies: Sync {
+    /// Where a body goes in the output. Its size is in front of that.
+    fn range(&self, function: Ref) -> Result<std::ops::Range<usize>>;
+    /// Write a body over its place.
+    fn write(&self, function: Ref, body: &mut [u8]) -> Result<()>;
+}
 
 /// Fill the already planned native-function portion of CODE. The count prefix
 /// and synthetic function prefix are already in `output`.
 /// Jobs own disjoint, consecutive output spans, with at most four jobs per
 /// existing worker. No per-function staging buffer or unbounded result queue.
-pub(crate) fn code_bodies(
+pub(crate) fn code_bodies<B: Bodies>(
     par: &bald_par::Par,
     output: &mut Vec<u8>,
     functions: &[Ref],
     end: usize,
-    range: impl Fn(Ref) -> Result<std::ops::Range<usize>> + Sync,
-    write: impl Fn(Ref, &mut [u8]) -> Result<()> + Sync,
+    bodies: &B,
     pool: Option<&rayon::ThreadPool>,
 ) -> Result<()> {
-    use rayon::prelude::*;
     let start = output.len();
     ensure!(end >= start, "invalid planned code size");
     if functions.is_empty() {
         ensure!(end == start, "code bytes without functions");
         return Ok(());
     }
-    let pool = pool.filter(|pool| pool.current_num_threads() > 1 && functions.len() > 1 && end - start >= 128 * 1024);
-    let jobs = pool.map_or(1, |pool| pool.current_num_threads().saturating_mul(4)).min(functions.len());
     output.resize(end, 0);
-    let mut spans = Vec::with_capacity(jobs);
-    let mut remaining = &mut output[start..];
-    let mut cursor = start;
-    for functions in functions.chunks(functions.len().div_ceil(jobs)) {
-        let end = range(*functions.last().unwrap())?.end;
-        let size = end.checked_sub(cursor).context("invalid code span order")?;
-        let (bytes, rest) = remaining.split_at_mut_checked(size).context("code span exceeds planned output")?;
-        spans.push((functions, cursor, bytes));
-        remaining = rest;
-        cursor = end;
+    match pool {
+        Some(pool) if pool.current_num_threads() > 1 && end - start >= 128 * 1024 => {
+            let jobs = pool.current_num_threads().saturating_mul(4);
+            let bytes = std::mem::take(output);
+            *output = par.install_in(pool, |par| share(par, bodies, functions, start, bytes, jobs))?;
+            Ok(())
+        }
+        _ => fill(bodies, functions, start, &mut output[start..]),
     }
-    ensure!(remaining.is_empty(), "code size changed after layout");
-    let fill = |(functions, mut cursor, mut bytes): (&[Ref], usize, &mut [u8])| -> Result<()> {
-        for &key in functions {
-            let range = range(key)?;
-            let size = range.end.checked_sub(range.start).context("invalid code body range")?;
-            let (header, header_len) = uint_bytes(size.try_into()?);
-            let header = &header[..header_len];
-            ensure!(cursor.checked_add(header.len()) == Some(range.start), "code header changed after layout");
-            let (prefix, rest) = bytes.split_at_mut_checked(header.len()).context("invalid code header range")?;
-            prefix.copy_from_slice(header);
-            let (body, rest) = rest.split_at_mut_checked(size).context("invalid code body range")?;
-            write(key, body)?;
-            bytes = rest;
-            cursor = range.end;
-        }
-        ensure!(bytes.is_empty(), "unwritten code span");
-        Ok(())
-    };
-    if let Some(pool) = pool {
-        // Keep errors in original function order, not worker completion order.
-        let results: Vec<_> = par.install_in(pool, |par| par.into_iter(spans).map(fill).collect());
-        for result in results {
-            result?;
-        }
-    } else {
-        for span in spans {
-            fill(span)?;
-        }
+}
+
+/// Functions behind each other, where the size of the first one goes, and the bytes for all of them.
+struct Span<'a> {
+    functions: &'a [Ref],
+    start: usize,
+    bytes: &'a mut [u8],
+}
+
+/// `fill` from `start` to the end of `output`, in up to `jobs` parts at once. Errors keep the order of functions, not that of workers.
+fn share<B: Bodies>(
+    par: &bald_par::Par,
+    bodies: &B,
+    functions: &[Ref],
+    start: usize,
+    mut output: Vec<u8>,
+    jobs: usize,
+) -> Result<Vec<u8>> {
+    let count = functions.len().div_ceil(jobs.min(functions.len()));
+    let starts = starts(bodies, functions, count, start, output.len())?;
+    let mut rest = &mut output[start..];
+    let spans: Vec<Span<'_>> = (functions.chunks(count).zip(&starts))
+        .map(|(functions, &(start, size))| {
+            let (bytes, tail) = std::mem::take(&mut rest).split_at_mut(size);
+            rest = tail;
+            Span { functions, start, bytes }
+        })
+        .collect();
+    let results: Vec<Result<()>> =
+        par.into_iter(spans).map(|span| fill(bodies, span.functions, span.start, span.bytes)).collect();
+    for result in results {
+        result?;
     }
+    Ok(output)
+}
+
+/// Where each part of `count` functions starts, and how many bytes it has. All end at `size`.
+fn starts<B: Bodies>(
+    bodies: &B,
+    functions: &[Ref],
+    count: usize,
+    start: usize,
+    size: usize,
+) -> Result<Vec<(usize, usize)>> {
+    let mut starts = Vec::with_capacity(functions.len().div_ceil(count));
+    let mut at = start;
+    for part in functions.chunks(count) {
+        let end = bodies.range(part[part.len() - 1])?.end;
+        starts.push((at, end.checked_sub(at).context("invalid code span order")?));
+        at = end;
+    }
+    ensure!(at == size, "code size changed after layout");
+    Ok(starts)
+}
+
+/// Write these functions behind each other, each with its size. The first size goes to `start`, and `bytes` begins there.
+fn fill<B: Bodies>(bodies: &B, functions: &[Ref], start: usize, bytes: &mut [u8]) -> Result<()> {
+    let mut end = start;
+    for &function in functions {
+        end = put(bodies, function, start, end, bytes)?;
+    }
+    ensure!(end - start == bytes.len(), "unwritten code span");
     Ok(())
+}
+
+/// Write one function at `at` and return where it ends.
+#[inline]
+fn put<B: Bodies>(bodies: &B, function: Ref, start: usize, at: usize, bytes: &mut [u8]) -> Result<usize> {
+    let range = bodies.range(function)?;
+    let size = range.end.checked_sub(range.start).context("invalid code body range")?;
+    let (header, header_len) = uint_bytes(size.try_into()?);
+    ensure!(at.checked_add(header_len) == Some(range.start), "code header changed after layout");
+    let Some(bytes) = bytes.get_mut(at - start..range.end - start) else {
+        bail!("invalid code body range");
+    };
+    let (prefix, body) = bytes.split_at_mut(header_len);
+    prefix.copy_from_slice(&header[..header_len]);
+    bodies.write(function, body)?;
+    Ok(range.end)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bald_wasm_binary::binary::blob;
+
+    struct Test<R, W>(R, W);
+    impl<R, W> Bodies for Test<R, W>
+    where
+        R: Fn(Ref) -> Result<std::ops::Range<usize>> + Sync,
+        W: Fn(Ref, &mut [u8]) -> Result<()> + Sync,
+    {
+        fn range(&self, function: Ref) -> Result<std::ops::Range<usize>> {
+            self.0(function)
+        }
+        fn write(&self, function: Ref, body: &mut [u8]) -> Result<()> {
+            self.1(function, body)
+        }
+    }
 
     #[test]
     fn planned_code_matches_buffered_headers_and_keeps_error_order() {
@@ -98,14 +164,16 @@ mod tests {
                         &mut output,
                         &functions,
                         expected.len(),
-                        |(_, i)| Ok(ranges[i].clone()),
-                        |(_, i), output| {
-                            if rayon::current_thread_index().is_some() {
-                                in_pool.store(true, Ordering::Relaxed);
-                            }
-                            output.copy_from_slice(&bodies[i]);
-                            Ok(())
-                        },
+                        &Test(
+                            |(_, i): Ref| Ok(ranges[i].clone()),
+                            |(_, i): Ref, output: &mut [u8]| {
+                                if rayon::current_thread_index().is_some() {
+                                    in_pool.store(true, Ordering::Relaxed);
+                                }
+                                output.copy_from_slice(&bodies[i]);
+                                Ok(())
+                            },
+                        ),
                         pool,
                     )
                 })
@@ -120,15 +188,17 @@ mod tests {
                         &mut output,
                         &functions,
                         expected.len(),
-                        |(_, i)| Ok(ranges[i].clone()),
-                        |(_, i), _| {
-                            if i == 0 {
-                                std::thread::sleep(std::time::Duration::from_millis(1));
-                                anyhow::bail!("first body");
-                            }
-                            anyhow::ensure!(i != bodies.len() - 1, "last body");
-                            Ok(())
-                        },
+                        &Test(
+                            |(_, i): Ref| Ok(ranges[i].clone()),
+                            |(_, i): Ref, _: &mut [u8]| {
+                                if i == 0 {
+                                    std::thread::sleep(std::time::Duration::from_millis(1));
+                                    anyhow::bail!("first body");
+                                }
+                                anyhow::ensure!(i != bodies.len() - 1, "last body");
+                                Ok(())
+                            },
+                        ),
                         pool,
                     )
                 })
@@ -146,8 +216,7 @@ mod tests {
                 &mut vec![],
                 &[],
                 1,
-                |_| unreachable!(),
-                |_, _| unreachable!(),
+                &Test(|_: Ref| unreachable!(), |_: Ref, _: &mut [u8]| unreachable!()),
                 None
             ))
             .is_err()
@@ -159,8 +228,7 @@ mod tests {
                     &mut vec![],
                     &[(0, 0)],
                     end,
-                    |_| Ok(range.clone()),
-                    |_, _| Ok(()),
+                    &Test(|_: Ref| Ok(range.clone()), |_: Ref, _: &mut [u8]| Ok(())),
                     None
                 ))
                 .is_err()

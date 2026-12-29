@@ -101,6 +101,14 @@ parallel = true
 # `vec!` declares the type, and nothing here uses it.
 models = { "core.mem.maybe_uninit.MaybeUninit" = "T", "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s" }
 
+[wasm-runtime]
+roots = ["crate::runtime::start", "crate::runtime::init_tls", "crate::runtime::init_memory", "crate::runtime::apply_relocations", "crate::runtime::init_bss"]
+include = ["bald_wasm_binary::binary::uint", "bald_wasm_binary::binary::sint", "bald_wasm_binary::binary::Pointer", "bald_wasm_binary::binary::_::checked", "bald_wasm_binary::binary::_::instruction", "bald_wasm_shared::_", "bald_binary_write::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections", "wasm-linker-code"]
+cases = "WasmRuntimeCases"
+modules = { WasmRuntimeCode = ["init_tls_reads", "init_tls_made", "start_reads", "init_memory_reads"], WasmRuntimeLoad = ["apply_relocations_reads", "init_bss_reads"], WasmRuntimeValid = ["init_tls_valid", "init_memory_valid", "start_valid", "apply_relocations_valid", "init_bss_valid"] }
+models = { "core.mem.maybe_uninit.MaybeUninit" = "T" }
+
 [wasm-reloc-field]
 roots = ["crate::signed", "crate::module_relative", "crate::write", "crate::store", "crate::read_leb", "crate::address", "crate::slot", "crate::Operand::decode", "crate::Operand::addend", "crate::Operand::accepts"]
 cases = "WasmFieldCases"
@@ -126,11 +134,11 @@ include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmReplayCases"
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
-modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"] }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"], WasmWins = ["wins", "definitions_right"] }
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]
-roots = ["crate::_::value", "crate::_::image_fields", "crate::_::patch_data", "crate::_::in_place"]
+roots = ["crate::_::value", "crate::_::image_fields", "crate::_::patch_data", "crate::_::in_place", "crate::_::write", "crate::_::size", "crate::_::code"]
 include = ["bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_", "bald_wasm_reloc_field::_", "bald_wasm_options::_", "bald_wasm_output_kind::_"]
 uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress"]
 labels = true
@@ -157,15 +165,17 @@ modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], 
 [wasm-image-sections]
 roots = ["crate::emit"]
 opaque = ["crate::export_order::_::_"]
-include = ["bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_options::_::name", "bald_wasm_options::_::eq", "bald_wasm_options::_::pic", "bald_wasm_options::_::shared_memory", "bald_wasm_options::_::multithreaded", "bald_wasm_options::_::startup_tls_base", "bald_wasm_output_kind::_"]
-uses = ["binary-write", "wasm-binary"]
+include = ["bald_wasm_index_sections::_", "bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_", "bald_wasm_memory_types::_", "bald_wasm_options::_::name", "bald_wasm_options::_::eq", "bald_wasm_options::_::pic", "bald_wasm_options::_::shared_memory", "bald_wasm_options::_::multithreaded", "bald_wasm_options::_::startup_tls_base", "bald_wasm_output_kind::_"]
+uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
 labels = true
 parallel = true
 arbitrary = true
 cases = "WasmExportCases"
-modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["constant_exact", "symbol_exact"], WasmExportList = ["each_exact"], WasmExportOrder = ["in_order_perm", "sort_perm"], WasmExportOwn = ["memory_exact", "table_exact", "functions_exact", "constructors_exact", "runtime_exact", "export_exact"], WasmExportAll = ["choose_exact"], WasmGlobalsOwn = ["of_exact", "own_exact"] }
+modules = { OverflowMode = [], Straight = [], ParseRun = [], WasmExportRow = ["constant_exact", "symbol_exact"], WasmExportList = ["each_exact"], WasmExportOrder = ["in_order_perm", "sort_perm"], WasmExportOwn = ["memory_exact", "table_exact", "functions_exact", "constructors_exact", "runtime_exact", "export_exact"], WasmExportAll = ["choose_exact"], WasmTail = ["write_globals_exact", "write_exports_exact", "write_start_exact"], WasmExportClaim = ["exports_refer", "exports_right"], WasmGlobalsOwn = ["of_exact", "own_exact"] }
 
 [wasm-image-sections.models]
+"alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"
+"alloc.string.String.as_str" = "alloc.string.String.Insts.CoreOpsDerefDerefStr.deref"
 # Neither calls the key function for a single item, and both call it for each of several.
 "alloc.slice.Slice.sort_by_key" = """
 fun s f => if s.val.length < 2 then ok s else do
@@ -193,3 +203,127 @@ fun s f => if s.val.length < 2 then ok s else do
 "alloc.collections.btree.set.IntoIter" = "List (T × Unit)"
 "alloc.collections.btree.set.BTreeSet.Insts.CoreIterTraitsCollectIntoIteratorTIntoIter.into_iter" = "fun s => ok s.entries"
 "alloc.collections.btree.set.IntoIter.Insts.CoreIterTraitsIteratorIterator.next" = "fun l => ok (l.head?.map Prod.fst, l.tail)"
+
+# Which output segment each piece of data goes to, and the order of output segments.
+[wasm-data-order]
+roots = ["crate::data_order::by_output_segment"]
+include = []
+labels = true
+parallel = true
+arbitrary = true
+cases = "WasmDataOrderCases"
+modules = { WasmCut = [], OverflowMode = [], StableRank = [], StableSlot = [], StableOutput = [], StableBins = [], StableIter = [], StableWrite = [], StableCounts = ["tally"], StablePrefix = ["offset"], StableScatter = ["scatterOne"], StableOrder = ["check", "order", "stable"], Straight = [], PartialLoop = [], WasmScatter = [], WasmDataMembers = ["members_ok"], WasmDataGroups = ["starts_ok", "stay_ok", "reset_ok", "scatter_ok", "grouped"] }
+
+[wasm-data-order.models]
+# A hash table is the list of its entries. Hashing never runs.
+"Bool.Insts.CoreHashHash.hash" = "fail"
+"Str.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.OccupiedEntry" = "List (K × V) × (K × V) × List (K × V)"
+# The key, the other entries, and the value once there is one.
+"hashbrown_1.map.VacantEntry" = "K × List (K × V) × Option V"
+"hashbrown_1.map.HashMap.entry" = """
+fun m k => do
+    let found ← split k [] m
+    match found with
+    | some e => ok (.Occupied e, back)
+    | none => ok (.Vacant (k, m, none), back)
+where
+  back : hashbrown_1.map.Entry K V S A → List (K × V)
+  | .Occupied (l, x, r) => l ++ x :: r
+  | .Vacant (k, m, some v) => (k, v) :: m
+  | .Vacant (_, m, none) => m
+  split (k : K) (before : List (K × V)) : List (K × V) → Result (Option (List (K × V) × (K × V) × List (K × V)))
+  | [] => ok none
+  | x :: rest => do
+    let same ← corecmpEqInst.partialEqInst.eq k x.1
+    if same then ok (some (before, x, rest)) else split k (before ++ [x]) rest"""
+"hashbrown_1.map.OccupiedEntry.get" = "fun (_, x, _) => ok x.2"
+"hashbrown_1.map.VacantEntry.insert" = "fun (k, m, _) v => ok (v, fun v => (k, m, some v))"
+# The key function is not called for a single item.
+"alloc.slice.Slice.sort_by_key" = """
+fun s f => if s.val.length < 2 then ok s else do
+    let keyed ← s.val.mapM fun x => do
+      let (k, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f x
+      ok (k, x)
+    if small : keyed.length ≤ Std.Usize.max then do
+      let sorted ← bald_par.sort.stable (fun a b => corecmpOrdInst.cmp a.1 b.1) (.from keyed small)
+      ok (.from (sorted.val.map Prod.snd) (by simp))
+    else fail .panic"""
+
+# The number of each function.
+[wasm-memory-types]
+roots = ["crate::_::number", "crate::_::prioritize", "crate::_::new"]
+include = []
+labels = true
+parallel = true
+cases = "WasmFunctionCases"
+modules = { WasmCut = [], OverflowMode = [], Straight = [], PartialLoop = [], KeyedSort = [], WasmFunctionSpace = [], WasmFunctionIds = ["renumber_ok", "prioritize_ok", "number_ok", "new_ok", "layout_ok"] }
+
+[wasm-memory-types.models]
+# The key function is not called for a single item.
+"alloc.slice.Slice.sort_by_key" = """
+fun s f => if s.val.length < 2 then ok s else do
+    let keyed ← s.val.mapM fun x => do
+      let (k, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f x
+      ok (k, x)
+    if small : keyed.length ≤ Std.Usize.max then do
+      let sorted ← bald_par.sort.stable (fun a b => corecmpOrdInst.cmp a.1 b.1) (.from keyed small)
+      ok (.from (sorted.val.map Prod.snd) (by simp))
+    else fail .panic"""
+# The catalog entry ragged-table is about the table itself.
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.filled" = """
+fun lengths value => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
+    ok (sizes.map fun n => List.replicate n.val value)"""
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+
+# Addresses of data segments and of merged strings.
+[wasm-memory-layout]
+roots = ["crate::place::segments"]
+include = ["bald_wasm_object::object::_::alignment", "bald_wasm_object::object::ChunkMeta", "bald_layout_sequence::place", "bald_wasm_select::select::align", "bald_wasm_select::select::checked_align", "bald_arithmetic::_", "bald_wasm_strings::strings::_::place", "bald_wasm_strings::strings::_::pool", "bald_wasm_strings::strings::_::get", "bald_wasm_strings::strings::Strings", "bald_wasm_strings::strings::Pool", "bald_wasm_strings::strings::Pieces", "bald_wasm_strings::strings::PieceIndex", "bald_wasm_strings::strings::Placement"]
+labels = true
+arbitrary = true
+cases = "WasmPlaceCases"
+modules = { Straight = [], PartialLoop = [], WasmMask = [], WasmArithmetic = [], WasmPlaceSteps = ["align_ok", "sequence_ok"], WasmPlacing = ["ordered", "pools", "fresh", "at_"], WasmPlaceRun = ["run_ok"], WasmPlacePool = ["place_ok", "pooled_ok"], WasmPlaceAll = ["segments_ok"], WasmPlaceLaid = ["laid"] }
+[wasm-memory-layout.models]
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"U64.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun n => ok (.Ok (UScalar.cast .U64 n))"
+# The catalog entry ragged-table is about the table itself.
+"bald_ragged_table.RaggedTable" = "List (List T)"
+"bald_ragged_table.RaggedTable.filled" = """
+fun lengths value => do
+    let it ← coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.into_iter lengths
+    let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
+    ok (sizes.map fun n => List.replicate n.val value)"""
+"bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+
+[wasm-resolution]
+roots = ["crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions", "crate::comdat::select_comdats"]
+include = ["bald_wasm_object::object::_"]
+arbitrary = true
+cases = "WasmWinnerCases"
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"], WasmGroups = ["groups_right"] }
+
+# Where the bodies of functions go. What a body is stays open until WasmCodePlaced: the patcher is any type with these functions.
+[wasm-image-code]
+roots = ["crate::emit"]
+include = ["bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_compress::compress::locations::_", "bald_wasm_compress::compress::_", "bald_ragged_table::_"]
+uses = ["binary-write", "wasm-binary", "wasm-reloc-field", "wasm-compress", "wasm-patch"]
+labels = true
+arbitrary = true
+parallel = true
+models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?", "alloc.vec.Vec.try_reserve" = "fun v _ => ok (.Ok (), v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())" }
+opaque = ["crate::room", "crate::padding", "crate::_::rewrite", "crate::_::names_segments", "bald_wasm_patch::Patcher", "bald_wasm_segments::segments::Output"]
+cases = "WasmBodyCases"
+modules = { Straight = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = ["code_placed"] }

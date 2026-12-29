@@ -19,14 +19,27 @@ structure Ask where
   nameless : Bool := false
   /-- An object file or `/export` gave the name, as i386 symbols have it. -/
   decorated : Bool := false
+  /-- What only import libraries need: `data`, `constant` and `private`, in this order. -/
+  marks : List String := []
+  /-- Only an object asks for it. -/
+  directive : Bool := false
   deriving Repr
+
+def Ask.wish (a : Ask) : Wish :=
+  let (target,forward) := match a.target with
+    | .inl (.forward t) => (t,true)
+    | .inl (.address n) => (toString n,true)
+    | .inr s => (s,false)
+  ⟨a.name,target,forward,a.ordinal,a.nameless,a.marks,a.directive⟩
+
+def Ask.mark (a : Ask) (word : String) : Ask := {a with marks := ["data","constant","private"].filter fun m => m == word || a.marks.contains m}
 
 /-- The name that others import. LLD leaves only `__stdcall` names of i386 as they are. -/
 def Ask.plain (a : Ask) (style : Style) (m : Machine) : Ask :=
   if a.decorated && style == .microsoft && m == .i386 && a.name.startsWith "_" && !a.name.contains '@' then
     {a with name := (a.name.drop 1).toString} else a
 
-instance : Inhabited Ask := ⟨⟨"",.inr "",none,false,false⟩⟩
+instance : Inhabited Ask := ⟨⟨"",.inr "",none,false,false,[],false⟩⟩
 
 structure Options where
   job : Job
@@ -65,8 +78,8 @@ private def readOrdinal (s : String) : Result Nat := match s.toNat? with
 private def readTarget (s : String) : Ask :=
   match s.splitOn "=" with
   | [name,target] =>
-    ⟨name,if (target.splitOn ".").length > 1 && !target.startsWith "." then .inl (.forward target) else .inr target,none,false,false⟩
-  | _ => ⟨s,.inr s,none,false,false⟩
+    ⟨name,if (target.splitOn ".").length > 1 && !target.startsWith "." then .inl (.forward target) else .inr target,none,false,false,[],false⟩
+  | _ => ⟨s,.inr s,none,false,false,[],false⟩
 
 /-- The value of `/export`. None for one that only import libraries mention. -/
 def readExport (s : String) : Result (Option Ask) := do
@@ -76,7 +89,7 @@ def readExport (s : String) : Result (Option Ask) := do
     if r.startsWith "@" then ask := {ask with ordinal := some (← readOrdinal (r.drop 1).toString)}
     else match r.toLower with
       | "noname" => ask := {ask with nameless := true}
-      | "data" | "constant" | "private" => pure ()
+      | "data" | "constant" | "private" => ask := ask.mark r.toLower
       | _ => throw s!"unsupported export {s}"
   return some ask
 
@@ -106,7 +119,7 @@ private def exportLine (style : Style) : List String → Result Ask
       | w::rest =>
         if w.startsWith "@" then do flags {ask with ordinal := some (← readOrdinal (w.drop 1).toString)} rest
         else if w == "NONAME" then flags {ask with nameless := true} rest
-        else if ["DATA","CONSTANT","PRIVATE"].contains w then flags ask rest
+        else if ["DATA","CONSTANT","PRIVATE"].contains w then flags (ask.mark w.toLower) rest
         else .error s!"unsupported export {name} {w}"
     let ask ← flags ask rest
     -- GNU ld drops the suffix of a function that pops its arguments only on request.
@@ -116,6 +129,10 @@ private def exportLine (style : Style) : List String → Result Ask
 
 /-- A module definition file. -/
 def Options.define (o : Options) (text : String) : Result Options := do
+  let offer := fun words => do
+    let a ← exportLine o.job.style words
+    if o.bfd then gnuTarget a.wish.target
+    return a
   let mut o := o
   let mut inside := false
   let mut sizes := false
@@ -124,7 +141,7 @@ def Options.define (o : Options) (text : String) : Result Options := do
     | [] => pure ()
     | "EXPORTS"::rest =>
       inside := true
-      if !rest.isEmpty then o := {o with exports := o.exports ++ [← exportLine o.job.style rest]}
+      if !rest.isEmpty then o := {o with exports := o.exports ++ [← offer rest]}
     | "LIBRARY"::rest =>
       inside := false
       o := {o with library := true, title := (rest.head?.filter (· != "BASE")).map fun n => if (n.splitOn ".").length > 1 then n else n ++ ".dll"}
@@ -132,7 +149,7 @@ def Options.define (o : Options) (text : String) : Result Options := do
     | "VERSION"::_ | "HEAPSIZE"::_ | "STACKSIZE"::_ => inside := false; sizes := true
     | words =>
       if !inside then throw s!"unsupported statement in a definition file: {" ".intercalate words}"
-      o := {o with exports := o.exports ++ [← exportLine o.job.style words]}
+      o := {o with exports := o.exports ++ [← offer words]}
     if (wordsOf line).contains "BASE" then sizes := true
   if !sizes then return o
   -- Our own linker's reader knows these.
@@ -243,7 +260,10 @@ def parseOptions (style : Style) (bfd visual : Bool) (args : List String) : Resu
 def Options.directive (o : Options) (arg : String) : Result Options := do
   let (name,value) := splitOption arg
   match name, value with
-  | "export", some v => return {o with exports := o.exports ++ (← readExport v).toList}
+  | "export", some v => do
+    let v ← if o.bfd then gnuDirective v else pure v
+    let new := (← readExport v).toList
+    return {o with exports := o.exports ++ new.map ({· with directive := true})}
   | "exclude-symbols", some v => return {o with excluded := o.excluded ++ v.splitOn ","}
   | "guardsym", _ | "guard", _ | "defaultlib", none => return o
   | _, _ => return {o with job := ← Link.directive o.job arg}
@@ -351,11 +371,10 @@ def Options.gather [Disk m] (o : Options) (lax : Bool := false) : m Gathered := 
   let more := (slots ++ asked ++ helper).filter (!known ·)
   let final ← if more.isEmpty then pure first else gatherWith rules own {o.job with roots := o.job.roots ++ more.toArray}
   let exports := all.exports.map fun a =>
-    let a := {a.plain o.job.style all.machine with target := a.target.map id spell}
-    if o.job.killAt && all.machine == .i386 then {a with name := Offered.killAt a.name} else a
-  -- The first that gives a name counts.
-  let exports := (exports.foldl (init := (([] : List Ask),({} : HashSet String))) fun (l,seen) a =>
-    if !a.nameless && seen.contains a.name then (l,seen) else (a::l,if a.nameless then seen else seen.insert a.name)).1.reverse
+    {a.plain o.job.style all.machine with target := a.target.map id spell}
+  let exports := if o.bfd then (mergeGnu Ask.wish (fun a r => {a with ordinal := r.ordinal, nameless := r.nameless}) exports).chosen else
+    (mergeWindows Ask.wish ({· with directive := false}) exports).chosen
+  let exports := if o.job.killAt && all.machine == .i386 then renamed Ask.wish (fun a => {a with name := Offered.killAt a.name}) exports else exports
   let job := if o.library && !o.based then
       {final.job with base := if final.job.target = .i386 then 0x10000000 else 0x180000000} else final.job
   let job ← Disk.lift (movable job)

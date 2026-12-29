@@ -53,6 +53,9 @@ that they then satisfy `Sound`. No proof assumes that the writer is right.
 - The file has a signature exactly if the command or the machine asks for one.
 - Each selector stub passes on its own selector, and the image has one record of its compilers.
 
+The program `MachoLinkMain` also checks each image against [the claim about whole links](macho-link-claim.md), which doesn't mention this linker's
+plan or layout, and writes only images that meet it.
+
 `MachoLinkProofs` and `MachoLinkObjcProofs` say what follows for a running program. Memory there is what
 `Loader.memory` describes, for any slide and any choices of dyld:
 

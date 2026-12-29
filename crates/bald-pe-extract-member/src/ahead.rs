@@ -279,9 +279,10 @@ pub(crate) fn take_run<'a>(
                 let [public, indirect] = crate::import_names(&import);
                 let public = ids[0].unwrap_or_else(|| caches.names.intern_owned(public.into_owned()));
                 let indirect = ids[1].unwrap_or_else(|| caches.names.intern_owned(indirect.into_owned()));
+                let (public, defined) = crate::imported_ids(&import, reason, [public, indirect]);
                 walk.imports.push(import);
                 walk.import_ids.push((public, indirect));
-                let symbols = ArchiveSymbols { defined: vec![reason, public, indirect], ..Default::default() };
+                let symbols = ArchiveSymbols { defined, ..Default::default() };
                 entry = Arc::new(Parsed { symbols: Arc::new(symbols), ..Default::default() });
                 loaded = entry.clone().into();
             }

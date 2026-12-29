@@ -143,6 +143,26 @@ theorem next_cons {T : Type} {v : alloc.vec.into_iter.IntoIter T} {t : T} {ts}
     cases h.symm.trans e
     exact ⟨_,rfl,by simp⟩
 
+theorem slice_nil {T : Type} {i : core.slice.iter.Iter T} (h : i.slice.val.drop i.i = []) :
+    ∃ j, core.slice.iter.IteratorSliceIter.next i = ok (none,j) := by
+  have := core.iter.traits.iterator.Iterator.Yields.ofSlice i.slice i.i
+  rw [h] at this
+  cases this with
+  | nil e => exact ⟨_,e⟩
+
+theorem slice_cons {T : Type} {i : core.slice.iter.Iter T} {t ts} (h : i.slice.val.drop i.i = t :: ts) :
+    ∃ j, core.slice.iter.IteratorSliceIter.next i = ok (some t,j) ∧ j.slice.val.drop j.i = ts := by
+  have lt : i.i < i.slice.val.length := by
+    have := congrArg List.length h
+    simp at this
+    omega
+  rw [List.drop_eq_getElem_cons lt] at h
+  cases h
+  refine ⟨⟨i.slice,i.i+1⟩,?_,rfl⟩
+  unfold core.slice.iter.IteratorSliceIter.next
+  simp [lt]
+  rfl
+
 theorem each_exact {s : exports.Symbols} {es : alloc.vec.Vec (String × Ref)} {globals globals' : alloc.vec.Vec Global}
     {rows rows' : alloc.vec.Vec Row} (run : exports.Symbols.each s es globals rows = ok (.Ok (),globals',rows')) :
     ∃ more new, globals'.val = globals.val ++ more ∧ rows'.val = rows.val ++ new ∧

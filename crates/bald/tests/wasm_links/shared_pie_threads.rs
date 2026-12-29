@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
+use crate::harness::node_json;
 use crate::support::{section_ranges, wasm_compile_o1, wasm_setup};
 use bald_test_support_wasm_objects::wasm_link_output;
 use bald_test_support_wasm_reader::{leb, name};
@@ -116,4 +117,37 @@ fn weak_import_info_follows_symbol_insertion_order() {
         assert_eq!(expected.first().map(String::as_str), Some(first), "{expected:?}");
         assert_eq!(dylink_import_info(&bald), expected);
     }
+}
+
+/// Threads agree through a 4-byte atomic flag after the data on who initializes
+/// it, so `dylink.0` must ask for that alignment even if the data has only
+/// bytes. wasm-ld 23 leaves it out, and the start function then traps when the
+/// loader takes `dylink.0` at its word.
+#[test]
+fn byte_data_leaves_room_for_an_aligned_initialization_flag() {
+    let Some(dir) = wasm_setup() else { return };
+    let dir = dir.path();
+    let source = "char letter = 'x';\nint get(void) { return letter; }\n";
+    let object = wasm_compile_o1(dir, "a", source, &["-fPIC", "-fvisibility=default", "-pthread"]);
+    let output = dir.join("a.wasm");
+    let mut args = ["-shared", "--experimental-pic", "--shared-memory"].map(OsStr::new).to_vec();
+    args.push(object.as_os_str());
+    wasm_link_output(false, &args, &output);
+    let bytes = std::fs::read(&output).unwrap();
+    let (_, dylink) = section_ranges(&bytes, 8..bytes.len()).next().unwrap();
+    let mut at = dylink.start;
+    assert_eq!(name(&bytes, &mut at), "dylink.0");
+    let (kind, sizes) = section_ranges(&bytes, at..dylink.end).next().unwrap();
+    let mut at = sizes.start;
+    let [size, alignment] = std::array::from_fn(|_| leb(&bytes, &mut at));
+    assert_eq!((kind, size, alignment), (1, 8, 2));
+    let script = "const align=1<<+process.argv[2],memory=new WebAssembly.Memory({initial:1,maximum:65536,shared:true}),\
+        global=(value,mutable)=>new WebAssembly.Global({value:'i32',mutable},value),\
+        env={memory,__memory_base:global(1000+align,false),__table_base:global(0,false),\
+        __stack_pointer:global(60000,true),__indirect_function_table:new WebAssembly.Table({initial:0,element:'anyfunc'})},\
+        address=global(1000+align,true),got={get:()=>address},\
+        module=new WebAssembly.Module(require('fs').readFileSync(process.argv[1])),\
+        instance=new WebAssembly.Instance(module,{env,'GOT.mem':new Proxy({},got)});\
+        console.log(JSON.stringify(instance.exports.get()));";
+    assert_eq!(node_json(&[], script, &[output.as_os_str(), OsStr::new(&alignment.to_string())]), 120);
 }

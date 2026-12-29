@@ -30,6 +30,25 @@ fn partial_links_keep_custom_section_comdats() {
     assert_eq!(custom(&out, "metadata"), b"ABC");
 }
 
+/// Coverage records start at multiples of eight in each file's part, through
+/// final and partial links alike.
+#[test]
+fn coverage_records_keep_their_alignment() {
+    let Some(t) = Scratch::new(&[], true) else { return };
+    let objects = [("a", b"AAAAA"), ("b", b"BBBBB"), ("c", b"CCCCC")].map(|(label, bytes)| {
+        t.object(label, &Object { custom: &[("__llvm_covfun", bytes), ("notes", bytes)], ..Object::default() })
+    });
+    for stages in PRODUCER_SEQUENCES {
+        let objects = t.partials(&objects, stages);
+        for linker in LINKERS {
+            let out = t.link_with(linker, &objects, &[], "final.wasm");
+            let found = custom(&out, "__llvm_covfun");
+            assert_eq!(found, b"AAAAA\0\0\0BBBBB\0\0\0CCCCC", "{stages:?} then {linker:?}");
+            assert_eq!(custom(&out, "notes"), b"AAAAABBBBBCCCCC");
+        }
+    }
+}
+
 /// Signed LEB, encoded independently of the linker's helpers.
 fn sleb(mut value: i64) -> Vec<u8> {
     let mut encoded = Vec::new();

@@ -14,7 +14,7 @@ which holds the addresses and indices from the finished module.
 - `Request.check` says whether bytes from another linker hold the right number.
   It also accepts the short forms that `--compress-relocations` writes.
 
-[`fill_sound` and `check_sound`](../verification/WasmLinkRelocProofs.lean) prove
+[`fill_sound` and `Request.check_sound`](../verification/WasmLinkRelocProofs.lean) prove
 that a field accepted by either one reads back as the number of the formula.
 A filled field has the reserved length. The caller supplies the `Meaning`, so its
 values must come from the layout. Nothing here patches the bytes around a

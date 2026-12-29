@@ -247,7 +247,8 @@ impl<'a> LocalImports<'a> {
         }
     }
 
-    /// Write each pointer, X's address, and return its base relocation.
+    /// Write each pointer, X's address, and return the base relocations of
+    /// those that move with the image.
     pub fn write(
         &self,
         file: &mut [u8],
@@ -294,8 +295,12 @@ impl<'a> LocalImports<'a> {
                 "local import pointer lies outside the image"
             );
             let kind = if prepared.i386 { IMAGE_REL_BASED_HIGHLOW } else { IMAGE_REL_BASED_DIR64 };
-            // lld-link relocates every pointer, an absolute value's too.
-            base_relocations.push((section.rva + offset, kind));
+            // An absolute value, or the null of a weak name that nothing
+            // defines, stays. lld-link relocates those pointers too, and the
+            // program then reads another number wherever the image moved.
+            if !target.absolute() {
+                base_relocations.push((section.rva + offset, kind));
+            }
         }
         Ok(base_relocations)
     }

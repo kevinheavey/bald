@@ -1986,6 +1986,11 @@ prefix and takes three bytes when replaced by a NOP.
 - **Librarian mode.** `lld-link /lib` is refused; use `llvm-lib`.
 - **COMDAT** size mismatches are an error in every PE driver (GNU ld only
   warns).
+- **Pointers to numbers.** Where a program names `__imp_x` but defines `x` itself,
+  the linker makes a pointer. If `x` is an absolute symbol, or a weak name that
+  nothing defines, the pointer holds a number, and Bald gives it no base
+  relocation. lld-link 23 does, so the number changes wherever the image is not
+  loaded at its preferred address.
 - `/OPT:LBR`/`NOLBR` and `/OPT:[NO]LLDTAILMERGE` do nothing.
 - **Archives** are extracted lazily in every PE driver, as in lld-link: the
   first archive provider wins regardless of position (`rt.o -lf1 o2.o -lf2`

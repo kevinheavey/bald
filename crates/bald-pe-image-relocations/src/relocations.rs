@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 use bald_coff::CoffObject;
 use bald_error::implementation::integer_context as int_context;
 use bald_parallel_write::SharedMut;
+use bald_pe_fast_reloc::fields::{Steps, apply_fields};
 use bald_pe_fast_reloc::{Fast, apply_fast, loaded_amd64};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_incr_refs::RelocationOptions;
@@ -167,8 +168,7 @@ fn apply_section(
     applied: &mut Applied,
     stage_debug: bool,
 ) -> Result<()> {
-    let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, symbols, imports, ref discarded_names } =
-        *inputs;
+    let RelocationInputs { objects, ref opts, prepared, symbols, imports, ref discarded_names, .. } = *inputs;
     let oi = job.input.object().index();
     let si = job.input.section().index();
     let object = &objects[oi];
@@ -183,7 +183,6 @@ fn apply_section(
         applied.deferred.push(job.input);
         return Ok(());
     }
-    let mut deferred = false;
     let source = object.section_data(&object.sections[si]);
     // SAFETY: section_job derives the destination length from this immutable
     // source and checks image bounds. Both dispatch paths assign each retained
@@ -217,7 +216,6 @@ fn apply_section(
         .with_context(|| format!("{}: PE symbol state is missing object {}", object.name, oi))?;
     let context = RelocTargetContext { objects, local_rvas, placements, ..symbols.name_context(prepared, imports) };
     let roles = &prepared.comdats[oi];
-    let mut proof = opts.proof(object, job.input, roles);
     // Everything up to the field write depends only on the relocation's
     // symbol and type, not its site, so each section decides each pair once.
     // DWARF names a few section symbols tens of thousands of times, and code
@@ -377,57 +375,123 @@ fn apply_section(
             code,
         }))
     };
-    // Pairs beyond a symbol's two slots, by index into the slots' steps.
-    let mut memo: rustc_hash::FxHashMap<(u32, u16), u32> = rustc_hash::FxHashMap::default();
-    // Runs of one pair are common (DWARF fields naming one section symbol),
-    // so the previous pair's step is checked first, then the symbol's slots.
-    let mut last: Option<((u32, u16), usize)> = None;
+    let mut proof = opts.proof(object, job.input, roles);
+    let mut memo = rustc_hash::FxHashMap::default();
     let mut slots = Slots::borrow();
     let generation = slots.start(object.symbols.len());
-    for (reloc_index, reloc) in relocs.enumerate() {
-        let site_rva =
-            job.rva.checked_add(u64::from(reloc.virtual_address)).context("PE relocation site RVA overflows u64")?;
+    let mut fields = Fields {
+        output,
+        inputs,
+        job,
+        object,
+        machine,
+        local_rvas,
+        step: site_independent,
+        proof: &mut proof,
+        memo: &mut memo,
+        last: None,
+        slots: &mut slots,
+        generation,
+        absolute_sections: &mut applied.absolute_sections,
+        deferred: false,
+    };
+    apply_fields(&mut fields, file, relocs, job.rva, base_relocations)?;
+    if fields.deferred {
+        applied.deferred.push(job.input);
+    }
+    Ok(())
+}
+
+/// The fields of one section. `apply_fields` is the only caller of its
+/// methods: out of line, or with whole tables in here, they cost up to 2% of
+/// a large link.
+struct Fields<'m, 's, 'a, F> {
+    output: SharedMut<'s, u8>,
+    inputs: &'s RelocationInputs<'a>,
+    job: &'s SectionJob,
+    object: &'s CoffObject<'a>,
+    machine: u16,
+    local_rvas: bald_pe_local_rvas::Locals<'s>,
+    step: F,
+    proof: &'m mut Option<bald_pe_incr_refs::SectionProof<'a, 's>>,
+    /// Pairs beyond a symbol's two slots, by index into the slots' steps.
+    memo: &'m mut rustc_hash::FxHashMap<(u32, u16), u32>,
+    /// Runs of one pair are common (DWARF fields naming one section symbol),
+    /// so the previous pair's step is checked first, then the symbol's slots.
+    last: Option<((u32, u16), usize)>,
+    slots: &'m mut Slots,
+    generation: u32,
+    absolute_sections: &'m mut Vec<usize>,
+    /// Whether a field waits for the debug tail.
+    deferred: bool,
+}
+
+impl<F: Fn(bald_coff_types::Reloc) -> Result<Step>> Steps<anyhow::Error> for Fields<'_, '_, '_, F> {
+    #[inline(always)]
+    fn find(&mut self, reloc: bald_coff_types::Reloc) -> Result<usize> {
         let key = (reloc.symbol.get(), reloc.rtype);
-        let at = match last {
+        let at = match self.last {
             Some((previous, at)) if previous == key => at,
             _ => {
-                let Slots { pairs, steps, fasts, .. } = &mut *slots;
+                let Slots { pairs, steps, fasts, .. } = &mut *self.slots;
                 let pairs = pairs.get_mut(reloc.symbol.index());
-                let at = match pairs.as_deref().and_then(|pairs| pairs.find(generation, reloc.rtype)) {
+                let at = match pairs.as_deref().and_then(|pairs| pairs.find(self.generation, reloc.rtype)) {
                     Some(at) => at,
-                    None => match memo.get(&key) {
+                    None => match self.memo.get(&key) {
                         Some(&at) => at,
                         None => {
-                            let step = site_independent(reloc)?;
+                            let step = (self.step)(reloc)?;
                             let at = u32::try_from(steps.len()).context("too many PE relocation pairs")?;
-                            if !pairs.is_some_and(|pairs| pairs.insert(generation, reloc.rtype, at)) {
-                                memo.insert(key, at);
+                            if !pairs.is_some_and(|pairs| pairs.insert(self.generation, reloc.rtype, at)) {
+                                self.memo.insert(key, at);
                             }
                             steps.push(step);
-                            // Anything else a plan asks rules out the field-only path.
+                            // Anything else a plan asks rules out the field-only path,
+                            // and the proof has to see each relocation.
+                            let only = self.proof.is_none();
                             fasts.push(match step {
-                                Step::Apply(plan) if !plan.defers && plan.unresolved_base.is_none() => plan.fast,
+                                Step::Apply(plan) if only && !plan.defers && plan.unresolved_base.is_none() => {
+                                    plan.fast
+                                }
                                 Step::Skip | Step::Discarded { .. } | Step::Apply(_) => Fast::No,
                             });
                             at
                         }
                     },
                 } as usize;
-                last = Some((key, at));
+                self.last = Some((key, at));
                 at
             }
         };
+        Ok(at)
+    }
+
+    #[inline(always)]
+    fn short(&self, at: usize) -> Fast {
+        self.slots.fasts[at]
+    }
+
+    #[inline(always)]
+    fn apply(
+        &mut self,
+        file: &mut [u8],
+        reloc_index: usize,
+        reloc: bald_coff_types::Reloc,
+        site_rva: u64,
+        at: usize,
+        base_relocations: &mut Vec<(u64, u16)>,
+    ) -> Result<()> {
+        let Self { output, inputs, job, object, machine, .. } = *self;
+        let RelocationInputs { objects, ref opts, pseudo_relocs, prepared, .. } = *inputs;
+        let (oi, si) = (job.input.object().index(), job.input.section().index());
         let field_at = reloc.virtual_address as usize;
-        if proof.is_none() && apply_fast(slots.fasts[at], file, field_at, site_rva, base_relocations) {
-            continue;
-        }
-        let step = slots.steps[at];
+        let step = self.slots.steps[at];
         let plan = match step {
-            Step::Skip => continue,
+            Step::Skip => return Ok(()),
             Step::Discarded { unloaded } => {
                 let gnu = opts.gnu.then(|| object.section_name_at(si));
                 discarded::field(file, reloc, machine, gnu, unloaded, site_rva, base_relocations)?;
-                continue;
+                return Ok(());
             }
             Step::Apply(plan) => plan,
         };
@@ -444,11 +508,11 @@ fn apply_section(
             code,
             fast,
         } = plan;
-        deferred |= defers;
-        if let Some(proof) = &mut proof {
+        self.deferred |= defers;
+        if let Some(proof) = self.proof {
             proof.record(
                 reloc,
-                local_rvas.get(reloc.symbol.index()).unwrap_or(bald_pe_write_plan::NO_RVA),
+                self.local_rvas.get(reloc.symbol.index()).unwrap_or(bald_pe_write_plan::NO_RVA),
                 target.rva,
                 code,
             );
@@ -457,10 +521,10 @@ fn apply_section(
             base_relocations.push((site_rva, kind));
         }
         if absolute_section {
-            applied.absolute_sections.push(job.file.start + reloc.virtual_address as usize);
+            self.absolute_sections.push(job.file.start + reloc.virtual_address as usize);
         }
         if apply_fast(fast, file, field_at, site_rva, base_relocations) {
-            continue;
+            return Ok(());
         }
         let symbol = &object.symbols.at(reloc.symbol.index());
         let (target_rva, target_absolute) = maybe_write_range_thunk(
@@ -499,7 +563,7 @@ fn apply_section(
                 && machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64
                 && bald_pe_gnu_reach::apply_relative(file, reloc, (target_rva, site_rva))
             {
-                continue;
+                return Ok(());
             }
             check_range(file)?;
         }
@@ -520,7 +584,7 @@ fn apply_section(
             && (0x0f..=0x14).contains(&input.rtype)
             && bald_pe_write_reloc::gnu_extensions::apply(file, &input, base_relocations, opts.fixed)?
         {
-            continue;
+            return Ok(());
         }
         if let Err(error) = bald_pe_write_reloc::apply_reloc_with_weak(file, &input, base_relocations, || {
             object.sections[si].characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0
@@ -532,13 +596,13 @@ fn apply_section(
                     })
         }) {
             if bald_pe_write_reloc::apply_unresolved(file, input, target)? {
-                continue;
+                return Ok(());
             }
             // MinGW's runtime owns these exact fields and adjusts their low
             // word after loading. Keep this exception off the successful path
             // and preserve GNU ld's checked-overflow policy.
             if !opts.gnu && pseudo_relocs.apply_narrow_address(file, input, (oi, si, reloc_index), base_relocations)? {
-                continue;
+                return Ok(());
             }
             // The shared writer checks addresses and RVAs. Preserve GNU's detailed
             // diagnostic on failure without checking every valid field twice.
@@ -549,12 +613,15 @@ fn apply_section(
             let locations = bald_pe_locations::Locations::new(objects, prepared.spelling);
             return Err(error.context(locations.relocation(oi, site, object.symbol_name(symbol))));
         }
+        Ok(())
     }
-    if deferred {
-        applied.deferred.push(job.input);
+
+    #[cold]
+    fn overflow() -> anyhow::Error {
+        anyhow::anyhow!("PE relocation site RVA overflows u64")
     }
-    Ok(())
 }
+
 #[inline]
 fn section_job(
     object_index: usize,

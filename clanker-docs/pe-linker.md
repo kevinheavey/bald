@@ -20,7 +20,7 @@ clang --target=x86_64-w64-mingw32 -fuse-ld=lld -B"$LEAN_PATH" hello.c -o hello.e
 | --- | --- |
 | `PeLinkOptions` | Both command lines and `.drectve` directives, read into one `Job` |
 | `PeLinkGather` | Find and read files, choose definitions, and repeat while files ask for more libraries |
-| `PeLinkExports`, `PeLinkExportAll` | Read `/export` and module definition files, and choose what a MinGW DLL exports by default |
+| `PeLinkExports`, `PeLinkMerging`, `PeLinkExportAll` | Read `/export` and module definition files, and choose what a MinGW DLL exports by default |
 | `PeLinkDelay` | The tables and code for a DLL that is loaded at the first call |
 | `PeLinkPrepare` | Turn everything that a linker makes up into sections and symbols of ordinary objects |
 | `PeLinkReach` | Add [stubs](#arm64) for ARM64 branches that are too far from their targets |
@@ -56,7 +56,7 @@ and section-relative relocations.
 ## DLLs
 
 An export comes from `/export`, a module definition file or a `.drectve`
-directive, and the first of these to give a name wins. A MinGW DLL without any of them exports
+directive. [If several give one name](pe-link-claim.md#exports-that-are-asked-for-twice), the rules depend on the linker. A MinGW DLL without any of them exports
 every definition, except those that LLD leaves out: the names and libraries
 in `PeLinkExportAll`. An export keeps its symbol in the image. Exports without an ordinal are
 numbered in order of name from one after the highest ordinal that was asked for.

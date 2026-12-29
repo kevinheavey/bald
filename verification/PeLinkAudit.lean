@@ -98,7 +98,7 @@ instance (v : View) (p : Part) : Decidable (TlsHeld v p) := inferInstanceAs (Dec
 
 /-- The export directory offers exactly what was asked for. -/
 def Offers (x : Plan) (v : View) : Prop :=
-  if x.job.exports.isEmpty then v.exportName = none else v.exportName = some x.job.name ∧ x.offers = .ok v.exports.toList
+  if x.job.exports.isEmpty then v.exportName = none else v.exportName = some x.job.title ∧ x.offers = .ok v.exports.toList
 
 /-- The slots of imports, which the loader writes. -/
 def Part.isSlots (p : Part) : Bool := p.section_.name.startsWith ".idata$5"
@@ -324,7 +324,7 @@ def audit (x : Plan) (b : ByteArray) : Result {y : View × Runtime // Facts x b 
   let threads ← rule (v.directory 9 = x.threads) "wrong thread-local directory"
   let template ← every (fun p => named x p (rule (TlsHeld v p) "outside the thread-local template")) x.parts.toList
   let exported ← rule (if x.job.exports.isEmpty then v.exportName = none else
-    v.exportName = some x.job.name ∧ x.offers.toOption = some v.exports.toList) "wrong export directory"
+    v.exportName = some x.job.title ∧ x.offers.toOption = some v.exports.toList) "wrong export directory"
   let symbols ← rule ((symbolsOf b).toOption = some x.rowsOfSymbols) "wrong symbol table"
   let corrected ← corrected x b v x.list.1 x.list.2
   have exact {α : Type} {y : Result α} {a : α} (h : y.toOption = some a) : y = .ok a := by

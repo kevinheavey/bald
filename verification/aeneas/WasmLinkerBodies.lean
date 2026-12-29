@@ -89,7 +89,8 @@ def start : Buffer := alloc.slice.Slice.into_vec (Std.Array.to_slice (Array.make
 /-- A body with its instructions written is read as these. -/
 theorem whole {os : List Op} {r : Result Buffer} (puts : Puts start (codes os) r) (fits : ∀ o ∈ os, o.Fits)
     (room : (os.flatMap Op.code).length + 2 ≤ Std.Usize.max) :
-    ∃ w, Std.bind r (fun w => alloc.vec.Vec.push w 11#u8) = ok w ∧ ops? (bytes w.val).toList = some os := by
+    ∃ w, Std.bind r (fun w => alloc.vec.Vec.push w 11#u8) = ok w ∧ (bytes w.val).toList = 0::(os.flatMap Op.code++[0x0b]) ∧
+      ops? (bytes w.val).toList = some os := by
   have first : start.val = [0#u8] := Slice.from_val _ _
   have wrote := puts.bind fun w => Puts.push w 11#u8
   have code : bytes start.val++(codes os++CoreLink.single (raw 11#u8)) = (0::(os.flatMap Op.code++[0x0b])).toByteArray := by
@@ -103,9 +104,8 @@ theorem whole {os : List Op} {r : Result Buffer} (puts : Puts start (codes os) r
     simp only [codes,ByteArray.size_append,List.length_singleton,List.size_toByteArray]
     change _ + (_ + 1) ≤ _
     omega)
-  refine ⟨w,run,?_⟩
-  rw [read,code,toList_data,List.toList_data_toByteArray]
-  exact ops_code fits
+  have is : (bytes w.val).toList = 0::(os.flatMap Op.code++[0x0b]) := by rw [read,code,toList_data,List.toList_data_toByteArray]
+  exact ⟨w,run,is,is ▸ ops_code fits⟩
 
 /-! ### `__wasm_call_ctors` -/
 
@@ -126,7 +126,7 @@ theorem call_constructors_reads (calls : Slice (Std.U32 × Std.Usize)) (room : (
       change core.slice.iter.IteratorSliceIter.next i = _ at h
       simp only [call_constructors_loop.body,h,bind_ok,uncurry])
     (fun c w => call_and_drop_put w c.1 c.2) run start
-  obtain ⟨w,ran,read⟩ := whole puts (fun o m => by
+  obtain ⟨w,ran,_,read⟩ := whole puts (fun o m => by
     obtain ⟨c,-,m⟩ := List.mem_flatMap.mp m
     exact callOps_fits c.1.hBounds o m) room
   refine ⟨w,?_,read⟩
@@ -202,7 +202,7 @@ theorem command_reads (before : Option Std.U32) (parameters target : Std.U32) (a
       exact Nat.lt_trans (List.mem_range.mp inside) parameters.hBounds
     · obtain rfl := List.mem_singleton.mp m; exact target.hBounds
     · exact optional _ o m
-  obtain ⟨w,ran,read⟩ := whole puts fits room
+  obtain ⟨w,ran,_,read⟩ := whole puts fits room
   refine ⟨w,?_,read⟩
   rw [← ran]
   cases before <;> cases after <;> simp [command,lift,start]

@@ -195,3 +195,28 @@ fn zero_storage_writes_only_over_trap_fill() {
     assert_eq!(image[1024..1088], [0; 64]);
     assert!(image[1088..].iter().all(|&byte| byte == 0xcc));
 }
+
+#[test]
+fn many_rules_do_not_each_read_every_section() {
+    const RULES: usize = 20_000;
+    let names: Vec<Vec<u8>> = (0..RULES).map(|i| format!(".s{i}").into_bytes()).collect();
+    let mut p = fixture(0, MergeShape::None);
+    let first = p.outsecs.len();
+    for name in &names {
+        p.out_index.insert(name, OutputSectionId::from_usize_unchecked(p.outsecs.len()));
+        p.outsecs.push(bald_pe_write_plan::OutSec::unplaced(name, 0x4000_0040, 1, 1, true));
+        p.original_sizes.push(1);
+        p.merged.push(None);
+    }
+    p.deferred_merges = names.iter().map(|name| (name.as_slice(), b".all".as_slice())).collect();
+    let start = std::time::Instant::now();
+    bald_test_support_par::par(|par| {
+        bald_pe_directory_merge::apply_objects(par, &mut p, &[], &[], CommonAlignment::Msvc)
+    })
+    .unwrap();
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    let all = p.out_index[b".all".as_slice()];
+    assert_eq!(p.outsecs.len(), first + RULES + 1);
+    assert_eq!(p.outsecs[all.index()].size, RULES as u64);
+    assert!((first..first + RULES).all(|i| p.merged[i].is_some_and(|merge| merge.target == all)));
+}

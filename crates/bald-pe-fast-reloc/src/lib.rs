@@ -1,6 +1,8 @@
 //! Relocations that touch only their field, and fields of debug sections
 //! that wait for the final section count.
 
+pub mod corrections;
+pub mod fields;
 pub mod thunk;
 
 use bald_binary_read::endian::{ByteOrder, Endian, Le};

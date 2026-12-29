@@ -4,6 +4,30 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## A second string hash beside a small archive (2026-12-29)
+
+[Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+widens its compact link events when their IDs require it. Our
+earlier density estimate decides when it pays to fill a second
+hash field during a merge scan. A single prepared archive member
+could keep that estimate from running for all the loose objects.
+
+Sample the loose strings even on the pipelined path. If the
+estimate calls for a second hash, cap the bytes we might have
+to rescan at 1/32 of the total. Count every extracted section
+against that budget. Require exact decoded sizes and an uncached
+link for this extra work. Existing decisions to collect a second
+hash stand, and prepared scans that have it can still be reused.
+
+Across five GCC builds of Ninja on Linux x86-64, GNU link time
+fell by 2.5–3.6% and LLD link time by 2.7–5.1%. These include
+static, static PIE and static libstdc++ links. A Clang build of
+Ninja, static Git and static SQLite changed by less than 0.5%
+in each mode. Measurements are geometric means of paired elapsed
+time ratios over 200 pairs per case on CPUs 0–5, including the
+compiler driver on prebuilt inputs with fresh outputs, empty
+caches and ten copies of each release build.
+
 ## Map references directly when large libraries supply export names
 
 When a link uses a large library with contiguous definition keys,
@@ -107,16 +131,30 @@ faster than its input in ELF, PE, Mach-O and Wasm links. These did:
 | a chain of 20,000 `PROVIDE`s, each reading the next | over 6 s | 0.23 s |
 | `EXCLUDE_FILE` with 80,000 names | 4.8 s | 0.15 s |
 | a script of 4,000 assignments whose layout alternates | over 6 s | 0.08 s, to the error |
+| 12,000 `--undefined-glob`s | over 6 s | 0.08 s |
+| 80,000 `$ld$previous$` symbols, each of its own library | over 6 s | 0.49 s |
+| 16,000 re-exported documents in one `.tbd` | 0.95 s | 0.37 s |
+| 80,000 `/MERGE` rules into one section | 1.7 s | 0.06 s |
+| `NOCROSSREFS` of 8,000 sections | 0.76 s | 0.08 s |
+| GNU ld mode: 80,000 undefined references after as many labels at one address | over 6 s | 0.15 s, to the errors |
+| GNU ld mode: a discarded COMDAT group of 32,000 members | 4.5 s | 0.03 s |
+| GNU ld mode: 80,000 COMMON symbols that a library defines | 2.6 s | 0.29 s |
 
 "Over" is where the run was stopped. These are single runs on a shared
 4-CPU machine, with a release build before and a `ci-test` build after,
 so they show the growth and no more.
 
+`-flavor gnu` is LLD's ELF mode. GNU ld's own paths need `ld.bfd`, so time
+both: the last three rows showed only there.
+
 These are known and were left, as no real link is known to reach them:
 
-- `--section-start` for about 15,000 sections takes 2 s: `address_first`
-  in `bald-layout-builtin-order` and `placed_segments` in
-  `bald-layout-segments` search the list for each section.
+- `--section-start` for about 15,000 sections takes 2.5 s: `address_first`
+  in `bald-layout-builtin-order`, `bald-layout-segments`,
+  `bald-layout-builtin-segments` and `bald-layout-user-placement` search the
+  list for each section. Caching the keys in `address_first` alone took off 1 s
+  in LLD's mode and nothing in GNU ld's.
+- 20,000 `MEMORY` regions take about 4 s to parse and place.
 - Script section globs that start with `*` are tried on every section
   (`always` in `bald-script-spec-index`). LLD does so too.
 - Assignments that read later ones are only sorted within a run of plain
@@ -13903,3 +13941,7 @@ reach. That leaves one scan and two rounds. A first link with the default cache 
 At `--threads=1`, Bald writes on its one thread since `d391bca70f`. Before, it
 wrote on threads of its own beside it, so one-thread times from before that
 commit are 3 to 7% lower than one CPU allows.
+
+WebAssembly links with debug information resolved the symbol of every function offset in it to find the objects whose
+code must not grow. In libc++ 89% of these name the same symbol as the one before, which are now skipped. C++ programs
+with libc++ 18 link with 0.3 to 1.6% fewer instructions (callgrind, one thread).

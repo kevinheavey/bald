@@ -109,6 +109,19 @@ theorem substitute_built {names : List (String × String)} {c d : Choosing} {ask
       exact ih (load_built h he) hf
     · exact ih h ok
 
+private theorem substituteReady_built {names : List (String × String)} {c d : Choosing} {asked : List Nat} (h : c.resolved.Built)
+    (ok : c.substituteReady names = .ok (d,asked)) : d.resolved.Built := by
+  induction names generalizing c asked with
+  | nil => cases ok; exact h
+  | cons a as ih =>
+    unfold Choosing.substituteReady at ok
+    split at ok
+    · obtain ⟨⟨e,_⟩,he,ok⟩ := bind_ok.mp ok
+      obtain ⟨⟨f,_⟩,hf,ok⟩ := bind_ok.mp ok
+      cases ok
+      exact ih (load_built h he) hf
+    · exact ih h ok
+
 private theorem supply_built {file : String → ObjectFile} {names : List String} {c d : Choosing} {asked : List Nat}
     (h : c.resolved.Built) (ok : c.supply file names = .ok (d,asked)) : d.resolved.Built := by
   induction names generalizing c asked with
@@ -128,11 +141,17 @@ private theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : Lis
     obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
     cases ok
     exact .ask h hr
-  | alternates =>
-    obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
-    obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
-    cases ok
-    exact substitute_built (substitute_built h one) two
+  | alternates last =>
+    cases last
+    · obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
+      obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
+      cases ok
+      exact substitute_built (substituteReady_built h one) two
+    · obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
+      obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
+      cases ok
+      exact substitute_built (substitute_built h one) two
+  | ready => exact substituteReady_built h ok
   | automatic => refine supply_built ?_ ok; exact .other h _ _
   | locals => exact supply_built h ok
 
@@ -152,8 +171,13 @@ theorem settle_built {fuel : Nat} {c : Choosing} {pool : Pool Task} {r : Resolve
     split at ok
     · exact ih this ok
     · obtain ⟨⟨_,_⟩,he,ok⟩ := bind_ok.mp ok
-      cases ok
-      exact walk_built this he
+      have := walk_built this he
+      dsimp only at ok
+      split at ok
+      · exact ih this ok
+      · obtain ⟨⟨_,_⟩,he,ok⟩ := bind_ok.mp ok
+        cases ok
+        exact walk_built this he
 
 theorem Resolved.run_built {q : Request} {r : Resolved} (ok : Resolved.run q = .ok r) : r.Built := by
   have start : Resolved.Built {lax := q.lax, weaks := q.weaks} := .start _ _
@@ -162,6 +186,21 @@ theorem Resolved.run_built {q : Request} {r : Resolved} (ok : Resolved.run q = .
   obtain ⟨⟨_,_⟩,three,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,four,ok⟩ := bind_ok.mp ok
   exact settle_built (walk_built (walk_built (walk_built (walk_built start one) two) three) four) ok
+
+theorem Resolved.choose_built {fuel : Nat} {q : Request} {r : Resolved} (ok : Resolved.choose q fuel = .ok r) : r.Built := by
+  induction fuel generalizing q with
+  | zero => cases ok
+  | succ fuel ih =>
+    unfold Resolved.choose at ok
+    split at ok
+    · rename_i done; cases ok; exact run_built done
+    · split at ok
+      · cases ok
+      rename_i done
+      split at ok
+      · split at ok <;> cases ok
+        exact run_built done
+      · exact ih ok
 
 /-- Each symbol that a file needs from elsewhere, if its name is not left undefined, has a definition with its name in a file of the link. -/
 theorem Resolved.Built.exact {r : Resolved} (built : r.Built)

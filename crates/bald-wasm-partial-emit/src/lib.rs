@@ -388,11 +388,14 @@ pub fn emit(
                 customs.len() - 1
             });
             let (payload, rels) = &mut customs[slot];
-            custom_bases.insert((oi, custom.section), (slot, payload.size()));
+            let mut size = u32::try_from(payload.size())?;
+            let start = bald_wasm_customs::parts::place(&custom.name, &mut size, bytes.len())
+                .context("custom section overflow")?;
+            custom_bases.insert((oi, custom.section), (slot, start as usize));
             for r in &mut relocs {
-                r.offset += payload.size();
+                r.offset += start as usize;
             }
-            payload.push(bytes.into());
+            bald_wasm_customs::parts::join(payload, start, bytes);
             rels.extend(relocs);
         }
     }

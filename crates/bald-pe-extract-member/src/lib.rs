@@ -265,7 +265,7 @@ pub fn load<'a>(
             // unresolved after reading ordinary definitions.
             (indirect, vec![indirect])
         } else {
-            (public, vec![reason, public, indirect])
+            imported_ids(&import, reason, [public, indirect])
         };
         let mut symbols = ArchiveSymbols { defined, ..Default::default() };
         if arm64ec {
@@ -351,6 +351,20 @@ fn short_import(paths: &[PathBuf], loc: Member, bytes: &[u8]) -> Result<coff_arc
     import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
     import.member = loc;
     Ok(import)
+}
+
+/// The ID that stands for `import`'s own name, and the names that it defines when lld-link loads it for `reason`. Data
+/// defines only its address slot: a plain reference to the name still needs a definition, which a later library can have.
+fn imported_ids(
+    import: &coff_archive::ShortImport,
+    reason: usize,
+    [public, indirect]: [usize; 2],
+) -> (usize, Vec<usize>) {
+    if import.import_type == coff_archive::IMPORT_TYPE_DATA {
+        (indirect, vec![reason, indirect])
+    } else {
+        (public, vec![reason, public, indirect])
+    }
 }
 
 /// The names `import` defines: its own, and its import address's.

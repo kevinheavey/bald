@@ -16,6 +16,7 @@ bald-pe-resolve-target.workspace = true
 bald-error.workspace = true
 bald-pe-relocation-routing.workspace = true
 bald-pe-incr-refs.workspace = true
+bald-pe-local-rvas.workspace = true
 bald-coff-types.workspace = true
 bald-output-bytes.workspace = true
 bald-pe-image-layout.workspace = true

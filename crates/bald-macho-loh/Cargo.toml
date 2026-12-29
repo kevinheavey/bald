@@ -22,6 +22,7 @@ bald-macho-types.workspace = true
 bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
+bald-macho-read.workspace = true
 bald-macho-names.workspace = true
 bald-output-field.workspace = true
 

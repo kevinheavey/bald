@@ -122,9 +122,21 @@ private def spelled (j : Job) (r : Resolved) (e : Offered) : Offered :=
 /-- Settle what is exported, and keep it in the image. -/
 def share (j : Job) (r : Resolved) : Result (Job × Resolved) := do
   let all := j.exportAll.getD (j.style == .gnu && j.library && j.exports.isEmpty)
-  let named := Std.HashSet.ofList (j.exports.toList.map (·.name))
-  let more := if all then (exportAll j.target j.unexported j.privates r).filter fun e => !named.contains e.name else #[]
-  let j := {j with exports := ← numberExports ((j.exports ++ more).map (spelled j r))}
+  let whole := fun (name : String) => (do
+    let (f,k) ← r.named name
+    let .object o ← r.files[f]? | none
+    return (← o.symbols[k]?).name : Option String).getD name
+  let merged ← mergeExports j.bfd whole j.exports
+  for name in merged.dropped do
+    require (((r.table.find? name).bind (·.chosen)).isSome) s!"undefined symbol {name}, which an export that does not count leads to"
+  let own := if all then exportAll j.target j.unexported j.privates r else #[]
+  -- LLD forgets what only an object says of a definition that is exported anyway.
+  let replaced := if j.bfd then ∅ else Std.HashSet.ofList (own.toList.map (·.name))
+  let chosen := merged.chosen.filter fun e => !(e.directive && replaced.contains e.name)
+  let chosen := renamed Offered.wish (spelled j r) chosen
+  let named := Std.HashSet.ofList (chosen.map (·.name))
+  let more := (renamed Offered.wish (spelled j r) own.toList).toArray.filter fun e => !named.contains e.name
+  let j := {j with exports := ← numberExports (chosen.toArray ++ more)}
   return (j,{r with roots := exported j ++ r.roots})
 
 /-- Choices that `gatherFrom` leaves to its caller. Without
@@ -146,7 +158,7 @@ def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List St
     let positions := names.foldl (init := {}) fun m n =>
       (libraries.findIdx? (·.1 == n.path)).elim m (m.insert n.name)
     let asked := Std.HashSet.ofList (exported j)
-    let r ← Disk.lift (Resolved.run {
+    let r ← Disk.lift (Resolved.choose (q := {
       inputs, positions, libraries := libraries.map (·.2), defaults := wantedDefaults j
       -- LLD's MinGW driver looks at `-u` when all files are read, and then only for what a library has.
       includes := if j.style == .gnu then [] else j.roots.toList
@@ -154,7 +166,7 @@ def gatherFrom [Disk m] (rules : Rules m) (inputs : List Input) (paths : List St
       offered := j.target.decorate "_load_config_used" :: if j.style == .gnu then j.roots.toList else []
       alternates := j.alternates.toList
       automatic := j.automatic, target := j.target, lax := rules.lax, weaks := j.weaks
-      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || entry == some name || asked.contains name) })
+      guessed := fun name => j.target == .i386 && (j.style == .gnu && j.conventions || entry == some name || asked.contains name) }) 1024)
     let k ← Disk.lift (rules.directed j r)
     let news ← ((wantedDefaults k).eraseDups.filter fun name => !names.any (·.name == name)).mapM fun name => do
       return ({ name, path := ← findDefault k name } : Named)

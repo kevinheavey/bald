@@ -199,7 +199,7 @@ def settle (j : Job) (m : Machine) : Result Job := do
     | false, true => 0x10000000
     | false, false => 0x400000
   return { j with machine := some m, base
-                  exports := (j.exports.map (·.decorate m (j.style == .gnu) false)).foldl addExport #[] }
+                  exports := j.exports.map (·.decorate m (j.style == .gnu) false) }
 
 /-- A number that has to be a power of two in a range. -/
 def power (what s : String) (low high : Nat) : Result Nat := do
@@ -493,6 +493,7 @@ def Job.output (j : Job) : String := j.out.getD <| match j.style, (j.inputs[0]? 
 /-- What the command line asks for comes before a definition file, except that
 the file's sizes stand, as in LLD. -/
 def define (j : Job) (d : Definition) : Result Job := do
+  if j.bfd then for e in d.exports do gnuTarget (e.forward.getD "")
   let sizes := fun (old : Nat × Nat) (new : Option (Nat × Option Nat)) => (new.map fun n => (n.1,n.2.getD old.2)).getD old
   let base ← match d.base with
     | some n => if j.base == 0 then Job.checkBase n else pure j.base
@@ -507,7 +508,10 @@ def directive (j : Job) (arg : String) : Result Job := do
   let (name,value) := splitOption arg
   -- The files chosen already contain what `/include` names.
   if name == "include" then return j
-  if let ("export",some v) := (name,value) then return {j with exports := addExport j.exports ((← Offered.parse v).decorate j.target (j.style == .gnu) true)}
+  if let ("export",some v) := (name,value) then do
+    let v ← if j.bfd then gnuDirective v else pure v
+    let e ← Offered.parse v
+    return {j with exports := addExport j.exports {e.decorate j.target (j.style == .gnu) true with directive := true}}
   match microsoft j arg with
   | some r =>
     -- The command line comes first.
