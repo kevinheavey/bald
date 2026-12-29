@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{"arch": "x64", "suite": "owners"}]
+        include: [{"arch": "x64", "suite": "debug"}]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -609,34 +609,41 @@ jobs:
           github-token: ${{ github.token }}
           name: bald-${{ matrix.arch }}
           path: target/debug
-      - name: Compare static function and inline records with LINK
+      - name: Measure debug replay and repair after an IPDB is damaged
         shell: python
         run: |
           from pathlib import Path
-          import subprocess as sp, shutil
+          import subprocess as sp, shutil, ctypes as c, re
+          from ctypes import wintypes as w
           bald=Path('target/debug/bald-pe.exe').resolve()
-          work=Path('D:/owners')
+          work=Path('D:/measure')
           work.mkdir()
-          def run(*args,allow=False,code=0):
-           p=sp.run(args,cwd=work,capture_output=True,timeout=90)
-           if p.returncode!=code and not allow: raise RuntimeError(f'{args} {p.stdout[-250:]} {p.stderr[-250:]}')
-           return p
-          for idx,(name,body) in enumerate([('left','int left(int n){return local(n);}'),('right','int left(int); int main(int n,char**v){return left(n)+local(n);}')]):
-           (work/(name+'.cpp')).write_text('static __forceinline int bump(int n) { return n+'+str(10+20*idx)+'; }\nstatic __declspec(noinline) int local(int n){return bump(n);}\n'+body)
-          run('cl.exe','/nologo','/c','/O2','/Z7','/GL','left.cpp','right.cpp')
-          for name,cmd in [('link',['link.exe','/ltcg']),('explicit',[bald,'--flavor','lld-link','--msvc-ltcg='+shutil.which('link.exe'),'/ltcg']),('inc',[bald,'--flavor','lld-link','/ltcg:incremental']),('full',[bald,'--flavor','lld-link','/ltcg']),('save',[bald,'--flavor','lld-link','/ltcg','/ltcgout:full.iobj'])]:
-           for phase in ['/genprofile','/useprofile']:
-            image=work/(name+'.exe')
-            p=run(*cmd,'left.obj','right.obj','/out:'+image.name,phase,*(['/debug'] if name!='save' else []),allow=True)
-            print('Case',name,phase,p.returncode,p.stderr[-250:],flush=True)
-            if p.returncode:
-             if b'C2 does not say which object' not in p.stderr:raise RuntimeError(p.stdout[-350:])
-             break
-            run(image,code=42)
-            if name!='save':
-             info=run('llvm-pdbutil.exe','dump','-symbols','-l',name+'.pdb').stdout.decode(errors='replace').splitlines()
-             print('Locals',name,[x for x in info if any(k in x for k in ['owners','`local`','bump','left.obj','right.obj'])][:24],flush=True)
-            else:
-             dump=run('llvm-readobj.exe','--codeview','full.iobj',allow=True)
-             lines=dump.stdout.decode(errors='replace').splitlines()
-             print('Metadata',phase,dump.returncode,len(lines),[x.strip() for x in lines if any(k in x for k in ['local','S_INLINESITE','bump','left.obj','right.obj','FileID:','Filename:','FunctionType:','FileChecksum','FuncId','FuncID','Inlinee:'])][:65],dump.stderr[:120],flush=True)
+          class Stats(c.Structure):
+           _fields_=[('cb',w.DWORD), ('PageFaultCount',w.DWORD), ('PeakWorkingSetSize',c.c_size_t),('others',c.c_size_t*7)]
+          def call(*args):
+           with sp.Popen(args,cwd=work,stdout=sp.PIPE,stderr=sp.STDOUT) as proc:
+            out=proc.communicate(timeout=120)[0]
+            if proc.returncode:raise RuntimeError(f'{args} {out[-780:]}')
+            info=Stats()
+            info.cb=c.sizeof(info)
+            if not c.windll.psapi.GetProcessMemoryInfo(w.HANDLE(int(proc._handle)), c.byref(info),info.cb):raise c.WinError()
+            return out, info.PeakWorkingSetSize
+          (work/'app.cpp').write_text('int step(int);int main(int n,char**v){return step(n);}')
+          (work/'part.cpp').write_text('__forceinline int add(int x){return x+41;}\n__declspec(noinline) int step(int x){return add(x);}')
+          call('cl.exe','/nologo','/GL','/O2','/c','/Z7','app.cpp','part.cpp')
+          args=[bald,'--flavor','lld-link','/debug','/ltcg:incremental','/time','/out:app.exe','app.obj','part.obj','--cache=work.cache']
+          for stage in ['cold','warm','damaged','repaired']:
+           ipdb=work/'app.ipdb'
+           if stage=='damaged':ipdb.write_bytes(b'corrupt')
+           log,peak=call(*args)
+           print('Debug',stage,'PeakWorkingSetSize',peak,'IPDB',ipdb.stat().st_size, [x for x in log.splitlines() if b'ipdb_buffered=' in x or b'pe-c2-debug-replay:' in x],flush=True)
+           assert ipdb.stat().st_size>7
+           assert sp.run([work/'app.exe'],cwd=work).returncode==42
+           if stage in ['warm','repaired']:assert b'ipdb_buffered=0 ' in log and b'pe-c2-debug-replay:' in log
+           else:assert b'pe-c2-debug-replay:' not in log
+           symbols,_=call('llvm-pdbutil.exe','dump','-symbols','-l','app.pdb')
+           selected=[l.strip() for l in symbols.lower().splitlines() if b'd:\\measure\\' in l or b'`step`' in l or b'`add`' in l]
+           assert any(b'step' in l for l in selected) and any(b'part.cpp' in l for l in selected)
+           if stage=='cold':original=selected
+           if stage=='warm':assert original==selected
+           print('PDB',stage,selected[:9],flush=True)
