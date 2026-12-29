@@ -2431,6 +2431,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 
 - [WasmLinkerOrder](../verification/aeneas/WasmLinkerOrder.lean): Bald runs the constructors that `Link.running` lists, by priority and
   then in the order of the files. The theorem takes any iterator of files and any closure that says what a symbol stands for.
+  [WasmReachRuns](../verification/aeneas/WasmReachRuns.lean) is about the closure that `walk` passes: it finds a function for the symbols that `Link.lists` and
+  `Link.runs` count (`runs_counted`). `Sources` lists what that takes from the reader of objects and from selection.
 - [WasmLinkerBodies](../verification/aeneas/WasmLinkerBodies.lean): the body of `__wasm_call_ctors` reads back (`ops?`) as one call of each
   constructor and a `drop` for each result, and that of an exported command as what `Link.IsCommand` asks for. For another function that a linker writes,
   show with `Puts` that its bytes are the `Op.code` of some instructions: `ops_code` in [WasmLinkWritten](../verification/WasmLinkWritten.lean) says that these are read back.

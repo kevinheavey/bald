@@ -3696,7 +3696,8 @@ Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#st
 **Proved about Bald's Rust,** in [bald-wasm-linker-code](../crates/bald-wasm-linker-code/src/lib.rs):
 
 - `constructors` gives the constructors that `Link.running` asks for, each once and in order (`constructors_running`). It assumes that the caller passes the files in the
-  order of the link, and that its closure finds a function for exactly the symbols that `Link.lists` and `Link.runs` count.
+  order of the link, and that its closure finds a function for exactly the symbols that `Link.lists` and `Link.runs` count. For the closure of `walk`, `runs_counted` in
+  [WasmReachRuns](../verification/aeneas/WasmReachRuns.lean) proves that from the marks of the walk.
 - The bytes of `call_constructors` are what `Link.Made` asks of `__wasm_call_ctors` (`call_constructors_made`), if each call has the number and results of
   the constructor in its place.
 - The bytes of `command` are what `Link.IsCommand` asks of a wrapped command (`command_made`), if it gets the numbers of the functions that it calls.
@@ -3722,7 +3723,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 **Next:**
 
 1. The rest of `Begins`: memory that is imported, and where thread-locals lie, with [stream 138](#stream-138-webassembly-numbers).
-2. The closure in `bald_wasm_gc_walk::walk`, once the records of symbols are described (`Meanings`), and that `image::append` and `layout::prepare` pass the right numbers.
+2. That `image::append` and `layout::prepare` pass the right numbers. What `runs_counted` asks of the reader of objects (`Sources`).
 3. The linker's own names.
 4. That the rows that `places` and `gather` get are `Link.contributions`, once the reader of objects is described, and that the names are UTF-8.
 

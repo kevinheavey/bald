@@ -595,7 +595,7 @@ def Link.constructors (l : Link) : List Row :=
 /-- Whether a constructor runs, given the live files and what else the module has. A file that is not live keeps none of its own. But if its
 constructor is a name for a function that the module has anyway, as when files share an inline one, then the function runs for this file too. -/
 def Link.runs (l : Link) (live : List Nat) (kept : Thing → Bool) (r : Row) : Bool :=
-  live.contains r.1 || match l.callee r.1 r.2 with
+  live.contains r.1 || match l.referent r.1 r.2 with
     | .ok (.thing (.func f i) _) => kept (.func f i)
     | _ => false
 

@@ -151,6 +151,7 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - A loaded archive member with nothing live in it keeps no constructor of its own. But if it lists a function that the module has anyway, as when it shares
   an `inline` constructor with a live file, wasm-ld runs that function for the member too: it checks whether the function is live, not the file.
   `Link.runs` says so, and Bald does the same since 2026-12-29.
+  The function may also come from a shared library. wasm-ld then calls its import once for each member that lists it.
 - An `inline` function can be a constructor in one file and an ordinary function in another. The file that keeps the COMDAT group may be the one that
   does not list it. A list of constructors names functions, so each entry runs what the link chose for the name, also if its own copy was discarded, and
   two entries run it twice (`Link.lists`). Only a local function goes with its group. A missing weak constructor traps.

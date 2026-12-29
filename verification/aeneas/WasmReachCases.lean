@@ -131,6 +131,10 @@ def ReachDropped := get (bald_wasm_object.object.Object.discarded { object with
   comdats := vec [⟨symbol.name, .new _,true⟩]
   code := vec [{ chunk with discarded := true }] } { symbol with kind := 0#u8 })
 
+/-- What runs for the member's constructor: if the member is live, if only its function stays, and if nothing does. -/
+def ReachRuns := [(true, 0#u64), (false, 2#u64), (false, 0#u64)].map fun (live, code) =>
+  (get (constructor.runs resolve kept objects (bits [(0#usize, 2#usize), (1#usize, 4#usize)] [0#u64, code]) (1#usize, 1#usize) live () ())).map Option.isSome
+
 /-! ## Roots -/
 
 /-- A file on the command line. Its first symbol has the export flag, the second is hidden, the third is plain, and the fourth lost its name to
