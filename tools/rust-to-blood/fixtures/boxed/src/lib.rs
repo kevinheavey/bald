@@ -267,3 +267,47 @@ mod tests {
         assert_eq!(out.iter().map(|o| o.get().len()).sum::<usize>(), 5);
     }
 }
+
+mod taken_out {
+    struct Kept(Option<Box<Vec<u32>>>, Option<Vec<u32>>);
+    impl Kept {
+        fn take(&mut self) -> Option<usize> {
+            let kept = self.0.take()?;
+            let more = self.1.take()?;
+            Some(kept.len() + more.len())
+        }
+        fn out(&mut self) -> Option<Vec<u32>> {
+            self.0.take().map(|facts| *facts)
+        }
+    }
+    #[test]
+    fn a() {
+        let mut kept = Kept(Some(Box::new(vec![1])), Some(vec![2, 3]));
+        assert_eq!(kept.take(), Some(3));
+        assert_eq!(kept.take(), None);
+    }
+    #[test]
+    fn b() {
+        let mut kept = Kept(Some(Box::new(vec![1])), Some(vec![2, 3]));
+        assert_eq!(kept.out(), Some(vec![1]));
+        assert_eq!(kept.out(), None);
+    }
+    struct Pair {
+        a: Box<Vec<u32>>,
+        b: u32,
+    }
+    fn whole(x: Box<Vec<u32>>) -> Vec<u32> {
+        *x
+    }
+    #[test]
+    fn c() {
+        let b = Box::new(vec![1u32, 2]);
+        let mut v = *b;
+        v.push(3);
+        assert_eq!(v, [1, 2, 3]);
+        assert_eq!(whole(Box::new(v)), [1, 2, 3]);
+        let p = Pair { a: Box::new(vec![4]), b: 5 };
+        let a = *p.a;
+        assert_eq!((a, p.b), (vec![4], 5));
+    }
+}

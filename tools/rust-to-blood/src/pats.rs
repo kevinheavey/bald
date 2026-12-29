@@ -1324,7 +1324,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || !option && self.tr.adt_is(output, "Result") && args.type_at(1) == out.type_at(1);
         let arms = ["(match ", "match "].iter().any(|m| text.starts_with(m));
         let bare = arms && ["=> .Some(", "=> .None", "=> .Ok(", "=> .Err("].iter().any(|v| text.contains(v));
-        if bare || crate::models::bare_choice(&text) {
+        if bare || text.starts_with("std.mem.replace(") || crate::models::bare_choice(&text) {
             // Blood knows the type of such arms only from a variable.
             let shown = self.tr.ty(t, span)?;
             text = self.temp("found", &shown, &text);

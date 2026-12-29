@@ -2391,6 +2391,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.tried(span, |cx| cx.collection_call(&name, args, t, span))? {
             return Ok(text);
         }
+        if let Some(text) = self.any_call(def, generic, args, t, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.tried(span, |cx| cx.shared_call(def, args, t, span))? {
             return Ok(text);
         }

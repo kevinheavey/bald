@@ -557,3 +557,60 @@ mod tests {
         assert_eq!(laid_out(&options, 0), "<1><2><3>");
     }
 }
+
+mod any {
+    use std::any::Any;
+
+    #[derive(Debug, Clone, PartialEq)]
+    struct Facts {
+        names: Vec<u32>,
+    }
+
+    #[derive(Default)]
+    struct Kept(Option<Box<dyn Any + Send>>);
+
+    impl Kept {
+        fn keep(&mut self, facts: impl Any + Send) {
+            self.0 = Some(Box::new(facts));
+        }
+        fn take<T: Any + Send>(&mut self) -> Option<T> {
+            let kept = self.0.take()?;
+            kept.downcast().ok().map(|facts| *facts)
+        }
+    }
+
+    fn shown(x: &dyn Any) -> String {
+        if let Some(n) = x.downcast_ref::<u32>() {
+            format!("u32 {n}")
+        } else if let Some(s) = x.downcast_ref::<String>() {
+            format!("text {s}")
+        } else {
+            "other".to_owned()
+        }
+    }
+
+    #[test]
+    fn taken_once() {
+        let mut kept = Kept::default();
+        kept.keep(7u32);
+        assert_eq!((kept.take::<u32>(), kept.take::<u32>()), (Some(7), None));
+    }
+
+    #[test]
+    fn another_type_is_lost() {
+        let mut kept = Kept::default();
+        kept.keep(Facts { names: vec![1, 2] });
+        assert_eq!(kept.take::<u32>(), None);
+        assert_eq!(kept.take::<Facts>(), None);
+        kept.keep(Facts { names: vec![3] });
+        assert_eq!(kept.take::<Facts>(), Some(Facts { names: vec![3] }));
+    }
+
+    #[test]
+    fn seen_in_a_box() {
+        let list: Vec<Box<dyn Any>> = vec![Box::new(5u32), Box::new("five".to_owned()), Box::new(5u8)];
+        let all: Vec<String> = list.iter().map(|x| shown(&**x)).collect();
+        assert_eq!(all, ["u32 5", "text five", "other"]);
+        assert!(list[2].is::<u8>());
+    }
+}

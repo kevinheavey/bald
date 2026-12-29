@@ -142,6 +142,7 @@ pub struct Tr<'tcx> {
     types: HashMap<(DefId, GenericArgsRef<'tcx>), R<String>>,
     pub type_text: BTreeMap<String, String>,
     pub objects: crate::dynamic::Objects<'tcx>,
+    pub any: crate::any::Kinds<'tcx>,
     pub constants: BTreeMap<String, String>,
     pub constant_names: HashMap<DefId, Option<String>>,
     pub constant_types: HashMap<String, String>,
@@ -180,6 +181,7 @@ impl<'tcx> Tr<'tcx> {
             queue: VecDeque::new(),
             types: HashMap::new(),
             type_text: BTreeMap::new(),
+            any: Default::default(),
             objects: Default::default(),
             constants: BTreeMap::new(),
             constant_names: HashMap::new(),
@@ -683,6 +685,7 @@ impl<'tcx> Tr<'tcx> {
             },
             ty::Ref(_, t, ty::Mutability::Mut) => return no(span, format!("`&mut {t}` as a value")),
             ty::Dynamic(..) if self.is_object(t) => self.object_name(t),
+            ty::Dynamic(..) if self.is_any(t) => self.any_name(),
             ty::Dynamic(..) if self.is_dyn_error(t) => format!("[rs.Link<{}>]", self.cause()),
             ty::Adt(..) if self.is_anyhow(t) => format!("rs.Error<{}>", self.cause()),
             ty::Adt(def, args) if def.did().is_local() => self.local_adt(*def, args)?,
@@ -1506,6 +1509,10 @@ impl<'tcx> Tr<'tcx> {
             text.push_str(constant);
         }
         if let Some(def) = self.cause_text() {
+            text.push('\n');
+            text.push_str(&def);
+        }
+        if let Some(def) = self.any_text() {
             text.push('\n');
             text.push_str(&def);
         }

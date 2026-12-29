@@ -48,6 +48,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&dyn Trait` is an enum with a view of each type that becomes one in the crate, and a function with a `match` for each method that is called. Where none becomes one, what uses it has no caller | Blood has no `dyn`. All implementations that can be there are known when the crate is translated | B, P |
 | A function that takes a `&mut dyn Iterator` is written out where it is called | Blood's iterators have no common type, and there the iterator is known | B, P |
 | An `Arc<dyn AsRef<[u8]>>` is a `Vec<u8>`, as an `Arc<[u8]>` is | Bald only reads the bytes. One made from a type of Bald's own is refused | B |
+| A `dyn Any` is an enum of the types that become one in the package. Two that are one type in Blood, or one that must be dropped, are refused | Blood has no `dyn`, and an enum tells the types apart as `TypeId` does | B |
 | A shared `memmap2::Mmap` has a type, but nothing makes one: each function that maps a file is refused | No change or close of a map can be lost where there is no map, and what only mentions one can be translated | B, P |
 | A `&mut` field is left out of its struct and passed beside it as a `mut` parameter. A function that returns such a struct is written out | Writes go straight to the original, so no way out can lose one. Moving the value in and back fails if it holds a view | P |
 | Such a struct whose `&mut` could refer to one of two places is refused, and so is exchanging two of them | The place is known only when the program runs | T |

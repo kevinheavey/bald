@@ -2087,6 +2087,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     return Ok(format!("{boxed}.get()"));
                 }
+                if !self.tr.is_copy(t)
+                    && let ExprKind::Deref { arg } = thir[e].kind
+                    && self.et(arg).boxed_ty().is_some_and(|of| !self.tr.is_object(of))
+                    && let Some(boxed) = text.strip_suffix(".view()")
+                    && self.is_path(boxed)
+                {
+                    return Ok(format!("std.Box.take(mut {boxed})"));
+                }
                 if let Some(text) = self.moved_out(&text, t, span)? {
                     return Ok(text);
                 }
@@ -2220,6 +2228,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::PointerCoercion { source, cast, .. } => {
                 use rustc_middle::ty::adjustment::PointerCoercion::*;
                 match cast {
+                    Unsize
+                        if t.is_ref()
+                            && self.tr.is_any(t.peel_refs())
+                            && self.tr.is_any(self.et(*source).peel_refs()) =>
+                    {
+                        self.val(*source)
+                    }
+                    Unsize if t.boxed_ty().is_some_and(|of| self.tr.is_any(of)) => self.any_box(*source, span),
                     Unsize if self.tr.is_shared_bytes(t) => self.bytes_object(*source, span),
                     Unsize if !matches!(t.builtin_deref(true).map(|t| *t.kind()), Some(ty::Dynamic(..))) => {
                         if self.tr.adt_is(t, "Box") {
