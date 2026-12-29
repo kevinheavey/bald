@@ -38,7 +38,8 @@ DEBUG = {
 }
 ENV = {**os.environ, **{f"HOMEBREW_NO_{name}": "1" for name in (
     "AUTO_UPDATE", "ANALYTICS", "ENV_HINTS", "INSTALL_CLEANUP", "INSTALLED_DEPENDENTS_CHECK", "INSTALL_UPGRADE", "COLOR", "EMOJI")},
-    "HOMEBREW_TEMP": "/private/tmp", "DEVELOPER_DIR": machine.CLT}
+    # Homebrew's own curl stops working while a library that it needs is built.
+    "HOMEBREW_CURL_PATH": "/usr/bin/curl", "HOMEBREW_TEMP": "/private/tmp", "DEVELOPER_DIR": machine.CLT}
 for name in ("GITHUB_TOKEN", "GH_TOKEN", "HOMEBREW_GITHUB_API_TOKEN"):
     ENV.pop(name, None)
 
@@ -81,6 +82,7 @@ def setup(config, out):
     subprocess.run(["sudo", "xcode-select", "-s", machine.CLT], check=True)
     if brew("update", log=out/"update.log"):
         sys.exit("brew update failed")
+    brew("uninstall", "--force", "--ignore-dependencies", "curl", log=out/"update.log")
     package = machine.output_of(["pkgutil", "--pkg-info=com.apple.pkg.CLTools_Executables"])
     tools = dict(macos=machine.output_of(["sw_vers", "-productVersion"]), clt=re.search(r"version: (\S+)", package)[1],
                  ld=re.search(r"PROJECT:(\S+)", machine.output_of([TOOLS/"ld-apple", "-v"]))[1], clang=machine.output_of([TOOLS/"clang", "--version"]).split("\n")[0],
@@ -218,6 +220,9 @@ def main():
             change("formula.rb", types)
         if problem:
             failures[formula] = problem
+            print("    "+"\n    ".join((logs/f"{formula}.log").read_text(errors="replace").splitlines()[-12:]), flush=True)
+            # Others can need it.
+            brew("install", formula, log=logs/f"{formula}.log")
         else:
             units.append({**keep(formula, version, args.config, tools, infos, out), **({"build_type": "release"} if again_plain else {})})
         print(f"{formula} {version or problem}: {len(units[-1]['links']) if not problem else 0} links, {time.time()-start:.0f} s", flush=True)

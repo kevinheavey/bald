@@ -98,6 +98,17 @@ def named(args, output):
     return [a for before, a in zip(["", *args], args) if before not in names and a != output and os.path.isfile(a)]
 
 
+def searched(args):
+    """The files that `-l` options mean, by the names that they are looked up with: Apple's list has the target of a symbolic link."""
+    folders, out = [a[2:] for a in args if a.startswith("-L") and a != "-L"], []
+    for a in args:
+        name = re.match(r"-(?:l|(?:weak|hidden|needed|reexport|upward|delay|merge)-l)(.+)", a)
+        if name and not a.startswith("-lto"):
+            places = (os.path.join(folder, f"lib{name[1]}{end}") for folder in folders for end in (".tbd", ".dylib", ".a"))
+            out += [path for path in places if os.path.isfile(path)][:1]
+    return out
+
+
 def redirect(args, output, scratch):
     out, i, seen = [], 0, False
     while i < len(args):
@@ -171,7 +182,7 @@ def main():
                           bald_exit=bald, bald_stderr=bald_err[-20000:].decode(errors="replace"))
             agree = bald is None or (code == 0) == (bald == 0)
             if not record["probe"] or not agree:
-                found = dependency_inputs(deps) + named(args, output)
+                found = dependency_inputs(deps) + named(args, output) + searched(args)
                 record["inputs"] = keep(found, cwd)
                 folder = f"{WORK}/out/{ident}"
                 os.makedirs(folder)
