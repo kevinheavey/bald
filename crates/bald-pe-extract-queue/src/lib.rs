@@ -23,7 +23,7 @@ use anyhow::Result;
 use bald_archive_extract::{Frontier, IdState};
 use bald_pe_extract_fresh::{
     Fresh,
-    rounds::{FallbackRound, Rounds},
+    rounds::{Alternate, FallbackRound, Rounds},
 };
 use bald_pe_extract_level::providers::{Member, Providers};
 use bald_pe_extract_level::{Names, Turn};
@@ -640,31 +640,12 @@ impl<'i, 'n, L: Load, I: Fn(usize) -> Option<&'i LibraryIndex>, N: Fn(usize, usi
         optional: &[usize],
     ) -> Result<()> {
         let mut rounds = Rounds::default();
-        let (mut fallback, mut resolves) = (FxHashMap::default(), FxHashMap::default());
+        let mut chains = Chains::default();
         loop {
             if !queue.selection.begin(&mut rounds) {
-                fallback = rounds.declared.iter().rev().map(|&(_, from, to)| (from, to)).collect();
-                // Whether each name followed leads to one that resolves.
-                resolves.clear();
+                chains = Chains::new(&rounds.declared);
             }
-            let mut target = |queue: &Queue<'_>, name: usize| {
-                bald_pe_names::chains::end(&mut resolves, name, false, |name| {
-                    if queue.selection.alternate_target(name) {
-                        return Err(true);
-                    }
-                    fallback.get(&name).copied().ok_or(false)
-                })
-            };
-            let new = rounds.next(|from, to| {
-                let set =
-                    queue.selection.state.referenced_undefined(from) && !aliased.contains(&from) && target(queue, to);
-                if set {
-                    aliased.insert(from);
-                    queue.selection.lazy.settle(from);
-                    queue.reference(to)?;
-                }
-                Ok(set)
-            })?;
+            let new = chain_round(queue, aliased, &mut chains, &mut rounds)?;
             if !new && queue.selection.exports.is_empty() {
                 return Ok(());
             }
@@ -723,6 +704,51 @@ impl<'i, 'n, L: Load, I: Fn(usize) -> Option<&'i LibraryIndex>, N: Fn(usize, usi
         if let Some(exports) = self.late_exports.get(&member) {
             queue.selection.exports.extend(exports);
         }
+    }
+}
+
+/// Set the fallbacks that lead to a name that is there. Whether any was new.
+fn chain_round(
+    queue: &mut Queue<'_>,
+    aliased: &mut FxHashSet<usize>,
+    chains: &mut Chains,
+    rounds: &mut Rounds,
+) -> Result<bool> {
+    rounds.next(|from, to| {
+        if !queue.selection.state.referenced_undefined(from)
+            || aliased.contains(&from)
+            || !chains.resolve(&queue.selection, to)
+        {
+            return Ok(false);
+        }
+        aliased.insert(from);
+        queue.selection.lazy.settle(from);
+        queue.reference(to)?;
+        Ok(true)
+    })
+}
+
+/// The fallback of each name, and whether each name followed leads to one that is there.
+#[derive(Default)]
+struct Chains {
+    fallback: FxHashMap<usize, usize>,
+    resolves: FxHashMap<usize, bool>,
+}
+
+impl Chains {
+    fn new(declared: &[Alternate]) -> Self {
+        let fallback = declared.iter().rev().map(|&(_, from, to)| (from, to)).collect();
+        Self { fallback, resolves: FxHashMap::default() }
+    }
+
+    fn resolve(&mut self, selection: &Selection, name: usize) -> bool {
+        let Self { fallback, resolves } = self;
+        bald_pe_names::chains::end(resolves, name, false, |name| {
+            if selection.alternate_target(name) {
+                return Err(true);
+            }
+            fallback.get(&name).copied().ok_or(false)
+        })
     }
 }
 
