@@ -1,5 +1,6 @@
 //! Whether any of many wildcards matches a name.
 
+use crate::index::GramIndex;
 use bald_symbol_pattern::Pattern;
 use std::collections::BTreeSet;
 use std::ops::Bound;
@@ -13,6 +14,8 @@ pub struct AnyPattern {
     suffixes: Affixes,
     longest_suffix: usize,
     others: Vec<Pattern>,
+    /// Finds candidates among `others`, once a name needs them.
+    index: bald_par::Once<Option<GramIndex>>,
 }
 
 /// Prefixes of which none starts with another: the longer one adds no match.
@@ -55,12 +58,20 @@ impl AnyPattern {
             | Pattern::Any
             | Pattern::StarGlob(_)
             | Pattern::Glob(_)
-            | Pattern::LlvmGlob(_) => self.others.push(pattern),
+            | Pattern::LlvmGlob(_) => {
+                self.others.push(pattern);
+                self.index = Default::default();
+            }
         }
     }
 
     pub fn matches(&self, name: &[u8]) -> bool {
-        self.matches_affix(name) || self.others.iter().any(|other| other.matches(name))
+        self.matches_affix(name)
+            || (!self.others.is_empty()
+                && match self.index.get_or_init(|| GramIndex::new(&self.others)) {
+                    Some(index) => index.matches(&self.others, name),
+                    None => self.others.iter().any(|other| other.matches(name)),
+                })
     }
 
     /// Whether a `prefix*` or `*suffix` matches.
