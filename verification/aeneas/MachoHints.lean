@@ -5,6 +5,8 @@ import MachoHintGroups
 open Aeneas Aeneas.Std Result ControlFlow bald_macho_loh MachoHintGroups
 open MachoLink.Meaning
 namespace MachoHints
+-- Some rewrites below are used in only one of the two overflow modes.
+set_option linter.unusedSimpArgs false
 
 abbrev Hint := bald_macho_read.hints.MachoLoh
 
@@ -296,11 +298,12 @@ theorem pass (law : Lawful code words areas cell At) (hints : Slice Hint) (pages
     have is := isPages_told h.kind h.args
     have body : ∃ y k', carry_out_some_loop.body code pages ⟨hints,i⟩ x k = ok (cont (⟨hints,i+1⟩,y,k')) ∧ k'.val ≤ k.val+1 ∧
         (if isPages (told h.kind h.args) == pages then Act cell areas (told h.kind h.args) (words x) (words y) else y = x) := by
+      obtain ⟨k',sum,sum',k_is⟩ := Straight.plusSize k 1#usize (by change k.val+1 ≤ _; omega)
       have is_round : carry_out_some_loop.body code pages ⟨hints,i⟩ x k = if (h.kind = 1#u8) = (pages = true) then
-          Std.bind (carry_out code x h.kind h.args) fun r => if r.1 = true then Std.bind (k + 1#usize) fun k => ok (cont (⟨hints,i+1⟩,r.2,k))
+          Std.bind (carry_out code x h.kind h.args) fun r => if r.1 = true then ok (cont (⟨hints,i+1⟩,r.2,k'))
             else ok (cont (⟨hints,i+1⟩,r.2,k)) else ok (cont (⟨hints,i+1⟩,x,k)) := by
         unfold carry_out_some_loop.body
-        rw [next,kinds.1]; simp only [bind_ok]; rfl
+        rw [next,kinds.1]; simp only [lift,sum,sum',bind_ok]; rfl
       rw [is_round]
       by_cases e : (h.kind = 1#u8) = (pages = true)
       · have e' : (isPages (told h.kind h.args) == pages) = true := by rw [is]; simp [e]
@@ -308,11 +311,7 @@ theorem pass (law : Lawful code words areas cell At) (hints : Slice Hint) (pages
         rw [ite_eq_left e,run,bind_ok,e']
         cases b with
         | false => exact ⟨y,k,rfl,by omega,act⟩
-        | true =>
-          obtain ⟨k',sum,_,k_is⟩ := Straight.plusSize k 1#usize (by change k.val+1 ≤ _; omega)
-          refine ⟨y,k',?_,by rw [k_is]; rfl,act⟩
-          change Std.bind (k + 1#usize) _ = _
-          rw [sum,bind_ok]
+        | true => exact ⟨y,k',rfl,by rw [k_is]; rfl,act⟩
       · have e' : (isPages (told h.kind h.args) == pages) = false := by
           rw [is]; cases pages <;> by_cases k : h.kind = 1#u8 <;> simp_all
         rw [ite_eq_right e,e']
@@ -337,21 +336,49 @@ theorem hints_loosened (law : Lawful code words areas cell At) (apart : ∀ p q,
   obtain ⟨r,y,run,le,acts⟩ := pass law hints false hints.val.length 0 (by omega) x 0#usize (by change 0+_ ≤ _; omega)
   obtain ⟨r',z,run',le',acts'⟩ := pass law hints true hints.val.length 0 (by omega) y 0#usize (by change 0+_ ≤ _; omega)
   have zero : (0#usize : Std.Usize).val = 0 := rfl
-  obtain ⟨n,sum,_,_⟩ := Straight.plusSize r r' (by omega)
+  obtain ⟨n,sum,sum',_⟩ := Straight.plusSize r r' (by omega)
   refine ⟨n,z,?_,fun q mem alone every has rest => ?_⟩
-  · have : carry_out_all code x hints = Std.bind (carry_out_some_loop code ⟨hints,0⟩ x false 0#usize) fun p =>
-        Std.bind (carry_out_some_loop code ⟨hints,0⟩ p.2 true 0#usize) fun p' => Std.bind (p.1 + p'.1) fun i => ok (i,p'.2) := by
-      have start : SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter hints = ok ⟨hints,0⟩ := rfl
-      unfold carry_out_all carry_out_some
-      simp only [start,bind_ok]; rfl
-    rw [this,run,bind_ok]
+  · have start : SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter hints = ok ⟨hints,0⟩ := rfl
+    unfold carry_out_all carry_out_some
+    simp only [start,bind_ok,run]
     change Std.bind (carry_out_some_loop code ⟨hints,0⟩ y true 0#usize) _ = _
     rw [run',bind_ok]
-    change Std.bind (r + r') _ = _
-    rw [sum,bind_ok]
+    change Std.bind _ _ = _
+    simp only [lift,sum,sum',bind_ok]
   · simp only [List.drop_zero,beq_false,beq_true] at acts acts'
     exact acts_loosened apart mem acts acts' alone has rest
 
 end
 
+/-- A megabyte of code at address 0, one word for each address. -/
+def plain : Code (Nat → Std.U32) where
+  locate x args three :=
+    let place (k : Nat) : Place := ⟨0#usize,args.val[k]!⟩
+    ok (if args.val[0]!.val < 2^20 ∧ args.val[1]!.val < 2^20 ∧ args.val[2]!.val < 2^20 then
+      some ⟨place 0,place 1,if three then some (place 2) else none⟩ else none,x)
+  word x p := ok (x p.pc.val)
+  put x p w := ok fun b => if b = p.pc.val then w else x b
+  pointer _ _ := ok none
+
+/-- All that `Lawful` asks can hold at once. -/
+theorem plain_lawful : Lawful plain (fun x a => (x a).val) (· = ⟨0,2^20,0⟩) (fun _ => none)
+    fun p q a => q = ⟨0,2^20,0⟩ ∧ a < 2^20 ∧ p.pc.val = a where
+  at_ := by
+    rintro p q a ⟨rfl,small,is⟩
+    exact ⟨rfl,⟨Nat.zero_le _,by simpa using small⟩,by simp [Area.address,is],by omega⟩
+  locate x args three := by
+    refine ⟨_,x,rfl,rfl,fun ps h => ?_⟩
+    split_ifs at h with small
+    all_goals cases h
+    all_goals refine ⟨_,⟨rfl,small.1,rfl⟩,⟨rfl,small.2.1,rfl⟩,?_,fun p e => ?_⟩
+    all_goals cases three <;> simp_all
+    subst e; rfl
+  word x p q a h := ⟨_,rfl,by rw [h.2.2]⟩
+  put x p q a w h := ⟨_,rfl,by funext b; rw [h.2.2]; split_ifs <;> rfl⟩
+  pointer x slot := ⟨none,rfl,by simp⟩
+
+#print axioms plain_lawful
+#print axioms carry_out_is
+#print axioms pass
+#print axioms hints_loosened
 end MachoHints

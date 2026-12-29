@@ -139,3 +139,9 @@ MachoPairHalf	macho-read	src/pairs.rs	self.after_subtractor = true;	self.after_s
 MachoTargetOffset	macho-reloc-target	src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals
 MachoLiteralEnd	macho-reloc-target	src/lib.rs	target > start + i128::from(section.size)	target >= start + i128::from(section.size)	some true	some false	MachoTargets	literal_is
 MachoOwnCopy	macho-reloc-target	src/lib.rs	own_reloc_target(target_context, oi, to)?	reloc_target(target_context, oi, to)?	some 16420	some 36864	MachoTargets	ends_symbols
+HintOrder	macho-loh	src/lib.rs	ADRP_ADRP) == pages	ADRP_ADRP) != pages	some 268435456	some 3573751839	MachoHints	pass
+HintStore	macho-loh	src/lib.rs	low != 0 && moves_base	low == 0 && moves_base	some none	some (some 4177527808)	MachoHintWords	fold_is
+HintUnits	macho-loh	src/lib.rs	units > 0xfff	units > 0xffff	some none	some (some 960495616)	MachoHintWords	with_offset_is
+HintWhole	macho-loh	src/lib.rs	displacement & 3 != 0	displacement & 1 != 0	some none	some (some 402653184)	MachoHintWords	literal_load_is
+HintReach	macho-loh	src/lib.rs	(-REACH..REACH)	(-REACH..=REACH)	some none	some (some 276824064)	MachoHintWords	encode_adr_is
+HintRegister	macho-loh	src/lib.rs	first & 31 != second & 31	first & 31 == 31 && second & 31 == 31	some false	some true	MachoHintWords	same_page_is

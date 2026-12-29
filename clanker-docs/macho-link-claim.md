@@ -2,7 +2,7 @@
 
 `EquivalentIf` in [MachoLinkClaim](../verification/MachoLinkClaim.lean) says what it means that a linker is correct for
 Mach-O, from the command line and the files on the disk to the finished image. It is proved for the [Lean linker](macho-linker.md)
-(`reference_equivalent`), on every command and without exceptions. Nobody has proved it for Bald yet.
+(`reference_equivalent`), on every command and without exceptions. For Bald, only [the stage about hints](#optimization-hints) is proved.
 [The stages](#stages) divide that work, for [stream 141](lean-linker-roadmap.md#stream-141-the-claim-for-mach-o) and those after it.
 
 ## What it says
@@ -34,8 +34,8 @@ So a program that needs a name which nothing defines has no right image, and a l
 - Order, padding, room for later edits, and anything that no piece accounts for.
 - Pieces that nothing needs. Without `-dead_strip` all have to stay, apart from constants and definitions that lost to another.
 - Whether equal constants are merged, and initializers are pointers or `__init_offsets`.
-- Which optimization hints are used. A group of arm64 instructions may differ from what its relocations say if it has the same effect
-  (`Loosened`). The compiler promises with the hint that nothing else uses the registers in between.
+- Which [optimization hints](#optimization-hints) are used. A group of arm64 instructions may differ from what its relocations say if it has the same effect.
+  The compiler promises with the hint that nothing else uses the registers in between.
 - Unwind programs may end in more `DW_CFA_nop`.
 - Symbol tables, as far as dyld doesn't read them. So `-x` and `-S` say nothing here, and neither do lists of data in code.
 
@@ -113,7 +113,8 @@ no stage has to show more than the claim needs, and each image that the checker 
 | Addresses | `Laid`, `Places` | Aligned, apart, and in a section for them |
 | Cells | `Cells` | Stubs, thunks and cells lead to their symbols |
 | Fields | `Fields` | Each relocation can be carried out |
-| Bytes | `Bytes` | The input's bytes with the numbers of `Fields`, and optimized groups (`Loosened`) |
+| Bytes | `Bytes` | The input's bytes with the numbers of `Fields` |
+| Hints | `Hinted` | Instructions that hints name do what they did before, or have been made redundant (`Loosened`) |
 | Pointers | `Pointers` | dyld is asked for the addresses that fields need |
 | Unwinding | `Unwinding` | |
 | Startup | `Starting` | Entry point, initializers and terminators |
@@ -138,13 +139,33 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Liveness | `bald_macho_live::compute`, `bald_macho_atoms` | None |
 | Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
 | Cells | `bald_macho_discover::discover`, `bald_macho_link_image::addresses::resolve`, `bald_macho_thunks` | [The code of stubs](../verification/aeneas/MachoStubTable.lean) and [thunks](../verification/aeneas/MachoThunk.lean) |
-| Fields, Bytes | `bald_macho_finish_relocate::relocate`, `bald_macho_reloc_field`, `bald_macho_loh` | [Each relocation type](macho-link-relocations.md): formula, range and bytes |
+| Fields, Bytes | `bald_macho_finish_relocate::relocate`, `bald_macho_reloc_field` | [Each relocation type](macho-link-relocations.md): formula, range and bytes |
+| Hints | `bald_macho_loh` | [All but reading and storing words](#optimization-hints) |
 | Pointers | `bald_macho_finish_dyld::plan`, `bald_macho_chained`, `bald_macho_opcodes` | Both encodings are read back as the pointers that went in ([chains](../verification/aeneas/MachoChainedSegment.lean)) |
 | Unwinding | `bald_macho_unwind_write::unwind_info`, `bald_macho_unwind_table` | The pages of the table |
 | Startup | `bald_macho_init_offsets::convert`, `bald_macho_link_image` | None |
 | Exports | `bald_macho_exports::collect`, `bald_macho_trie_node` | [The trie](../verification/aeneas/MachoTrieWhole.lean) of the exports that it gets, not the choice of exports |
 | Header, Libraries | `bald_macho_commands`, `bald_macho_dylib_plan` | [Segment commands](../verification/aeneas/MachoSegmentCommand.lean), [run paths](../verification/aeneas/MachoRpath.lean), [which libraries stay](../verification/aeneas/MachoDylibKeep.lean) |
 | Validity | `bald_macho_linkedit`, `bald_macho_sign` | [Places of tables](../verification/aeneas/MachoLinkeditPlace.lean), [the signature](../verification/aeneas/MachoSeal.lean) |
+
+### Optimization hints
+
+A hint of the compiler names two or three arm64 instructions that make an address and may use it. [bald_macho_loh](../crates/bald-macho-loh/src/lib.rs) replaces
+them by cheaper ones, for example `adrp; add` by `adr; nop`, or leaves out an `adrp` that repeats another. `hints_loosened` in
+[MachoHints](../verification/aeneas/MachoHints.lean) proves about the Rust that afterwards each piece of an object is as `Hinted` asks:
+
+- `run` says what a group achieves: the value that it leaves in a register, or the access that it makes, with its address and what it stores.
+  Each rewrite keeps that. [MachoHintWords](../verification/aeneas/MachoHintWords.lean) proves what the single words mean, and
+  [MachoHintGroups](../verification/aeneas/MachoHintGroups.lean) that the groups do the same.
+- [MachoLinkHints](../verification/MachoLinkHints.lean) and [MachoLinkHintAreas](../verification/MachoLinkHintAreas.lean) follow from one hint to all hints of an object: groups first, then repeated
+  pages, and each piece on its own.
+
+The theorem assumes:
+
+- **No instruction belongs to two groups** (`Separate`). That holds for the 33,890 hints in the 92 arm64 links of the corpus by Bald.
+- **The image does what the trait `Code` says** (`Lawful`). `ObjectCode` implements it, and that is not proved: that it finds the instructions of a hint where layout has put
+  their piece, reads and stores words there, and that a slot of the GOT which it reports holds that address when the program runs. Code lies below 2^62.
+- Hints of different objects are about different bytes. Folded functions are skipped for that reason.
 
 ## What is assumed
 

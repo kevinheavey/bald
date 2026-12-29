@@ -204,7 +204,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Now |
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does | Now |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | After 134, by its session |
-| [141](#stream-141-the-claim-for-mach-o) | State what a correct Mach-O link by Bald is, and divide its proof | Now |
+| [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated, and the stage about optimization hints is proved | Now |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Now, with base relocations |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members and chooses the definitions that the PE claim asks for | Now |
@@ -3649,17 +3649,34 @@ Stages `Starting` and `Customs` of [the WebAssembly claim](wasm-link-claim.md#st
 
 ## Stream 141: the claim for Mach-O
 
-[The Mach-O linker in Lean](macho-linker.md) has a theorem about its own files (`command_sound`), and checkers of [the image](macho-image-check.md) and [its
-runtime data](macho-runtime.md) take files from any linker. [The catalog](../scripts/crates-aeneas-macho.toml) proves parts of Bald. No theorem says that a whole link by Bald is correct.
+[The claim](macho-link-claim.md) says what a correct Mach-O link is, for programs, dylibs and bundles on arm64 and x86-64, from the command line to the finished file.
+It is proved for [the Mach-O linker in Lean](macho-linker.md) on every command (`reference_equivalent`). [Its stages](macho-link-claim.md#stages) together say exactly what
+the claim does (`right_iff`), and proofs of the stages prove the claim (`join`). On real and random links, each image of Bald that the checker sees is right.
 
-**Next:** as stream 131 did [for WebAssembly](wasm-link-claim.md):
+**Proved about Bald's Rust:** [optimization hints](macho-link-claim.md#optimization-hints) are carried out as the claim allows (`hints_loosened`). That is the first stage proved, not
+the first of a link: it needs no other stage.
 
-1. State the claim for executables and dylibs on arm64 and x86-64, from the command line and files to the finished file: what is accepted, what refused, and what a right file is.
-2. Prove it of the Lean linker. Test it on every Mach-O program and on random links by Bald and LLD, and on damaged files.
-3. Cut it into stages that together say exactly the claim. List Bald's functions behind each, which translate, and what is proved.
-4. Propose the streams, and prove the first stage about Bald.
+**Next:** selection. `bald_macho_driver_selection::extract` loads archive members, and `bald_macho_symbol_plan::resolve` chooses the definition of each name.
 
-**Done when** the claim and its stages are tested and the first stage is proved about Bald.
+1. Prove that both together choose what `Job.read` does under one of the `Rules`.
+2. Say in `Meanings` what the driver's records stand for, so that the other stages can use them.
+
+**The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean).
+
+| Stream | Stage | Begin with | Size |
+| --- | --- | --- | --- |
+| A. Selection | `Selects`, `Chosen` | The loading of archive members, above | Large. This stream goes on with it |
+| B. Liveness | `Keeps` | `bald_macho_live::compute`. Wait for the records of A | Medium |
+| C. Addresses | `Laid`, `Places` | `bald_macho_section_merge::merge`, then `bald_macho_layout::layout` | Large |
+| D. Fields | `Cells`, `Fields`, `Bytes`, and the store of words that `Hinted` assumes | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
+| E. Pointers and startup | `Pointers`, `Exports`, `Starting` | `bald_macho_exports::collect`. The writers of both encodings and of the trie are proved | Medium |
+| F. Unwinding | `Unwinding` | `bald_macho_unwind_write::unwind_info`. Its pages are proved | Medium |
+| G. Header and libraries | `Asked`, `Libraries`, `Readable` | `bald_macho_commands` | Medium |
+| H. Reading | Arguments, archives, objects and stubs | `bald_macho_input` against `ObjectFile.read` | Large, independent of the others |
+
+A and H decide what the records of the others mean, so B and C gain from waiting for the first part of A.
+
+**Done when** the claim and its stages are tested and the first stage is proved about Bald. Both hold. What remains is to divide the other stages.
 
 ## Stream 142: the claim for PE/COFF
 

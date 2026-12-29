@@ -8,24 +8,27 @@ open MachoLink.Meaning (far nothing)
 open MachoLink.Reloc (pageOf)
 open MachoLink.Image (bits)
 namespace MachoHintWords
+-- Some rewrites below are used in only one of the two overflow modes.
 set_option linter.unusedSimpArgs false
 
 theorem reg (x : Std.U32) : (x &&& 31#u32).val = x.val % 32 := by
   rw [UScalar.val_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 5
 
-private theorem down {t} (x : UScalar t) (s : Std.I32) (n : Nat) (is : s.toNat = n) (lo : 0 ≤ s.val) (small : n < t.numBits) :
-    ∃ y, x >>> s = ok y ∧ y.val = x.val / 2^n := by
-  refine ⟨_,Straight.shr x s ⟨lo,by omega⟩,?_⟩
+private theorem down (x : Std.U32) (s : Std.I32) (n : Nat) (is : s.toNat = n) (lo : 0 ≤ s.val) (small : n < 32) :
+    ∃ y, x >>> s = ok y ∧ Std.U32.wrapping_shr x (IScalar.hcast .U32 s) = y ∧ y.val = x.val / 2^n := by
+  refine ⟨_,Straight.shr x s ⟨lo,by change _ < 32; omega⟩,Straight.shrU32 x s ⟨lo,by omega⟩,?_⟩
   change (x.bv >>> s.toNat).toNat = _
   rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow,is]; rfl
 
-theorem from_ (x : Std.U32) : ∃ y, x >>> 5#i32 = ok y ∧ (y &&& 31#u32).val = x.val/32%32 := by
-  obtain ⟨y,run,is⟩ := down x 5#i32 5 rfl (by decide) (by decide)
-  exact ⟨y,run,by rw [reg,is]; norm_num⟩
+theorem from_ (x : Std.U32) : ∃ y, x >>> 5#i32 = ok y ∧ Std.U32.wrapping_shr x (IScalar.hcast .U32 5#i32) = y ∧
+    (y &&& 31#u32).val = x.val/32%32 := by
+  obtain ⟨y,run,run',is⟩ := down x 5#i32 5 rfl (by decide) (by decide)
+  exact ⟨y,run,run',by rw [reg,is]; norm_num⟩
 
-theorem units (x : Std.U32) : ∃ y, x >>> 10#i32 = ok y ∧ (y &&& 4095#u32).val = bits x.val 10 12 := by
-  obtain ⟨y,run,is⟩ := down x 10#i32 10 rfl (by decide) (by decide)
-  refine ⟨y,run,?_⟩
+theorem units (x : Std.U32) : ∃ y, x >>> 10#i32 = ok y ∧ Std.U32.wrapping_shr x (IScalar.hcast .U32 10#i32) = y ∧
+    (y &&& 4095#u32).val = bits x.val 10 12 := by
+  obtain ⟨y,run,run',is⟩ := down x 10#i32 10 rfl (by decide) (by decide)
+  refine ⟨y,run,run',?_⟩
   rw [UScalar.val_and,is,bits,Nat.shiftRight_eq_div_pow]; exact Nat.and_two_pow_sub_one_eq_mod _ 12
 
 theorem mask (x c m : Std.U32) : x &&& m = c ↔ x.val &&& m.val = c.val := by
@@ -43,11 +46,12 @@ theorem wide (x : Std.U64) : (core.convert.num.FromI128U64.from x).val = x.val :
   split_ifs <;> omega
 
 theorem apart (x y : Std.U64) : ∃ d : Std.I128,
-    core.convert.num.FromI128U64.from x - core.convert.num.FromI128U64.from y = ok d ∧ d.val = (x.val : Int) - y.val := by
+    core.convert.num.FromI128U64.from x - core.convert.num.FromI128U64.from y = ok d ∧
+      Std.I128.wrapping_sub (core.convert.num.FromI128U64.from x) (core.convert.num.FromI128U64.from y) = d ∧ d.val = (x.val : Int) - y.val := by
   have a : x.val < 2 ^ 64 := x.bv.isLt
   have b : y.val < 2 ^ 64 := y.bv.isLt
-  obtain ⟨d,run,_,is⟩ := WideInts.minus _ _ (wide x) (wide y) (by omega)
-  exact ⟨d,run,is⟩
+  obtain ⟨d,run,run',is⟩ := WideInts.minus _ _ (wide x) (wide y) (by omega)
+  exact ⟨d,run,run',is⟩
 
 theorem within (d : Std.I128) : within_reach d = ok (decide (-2^20 ≤ d.val ∧ d.val < 2^20)) := by
   have a : REACH = ok 1048576#i128 := by unfold REACH; rfl
@@ -170,20 +174,23 @@ theorem encode_adr_is (pc target : Std.U64) (r : Std.U32) (small : r.val < 32) :
   by_cases h : r = 31#u32
   · exact ⟨none,by simp only [encode_adr,h,ite_true],by simp⟩
   have h' : r.val ≠ 31 := fun e => h (UScalar.eq_of_val_eq e)
-  obtain ⟨d,run,is⟩ := apart target pc
+  obtain ⟨d,run,run',is⟩ := apart target pc
   by_cases near : -2^20 ≤ d.val ∧ d.val < 2^20
   · obtain ⟨w,put,top,low,aim⟩ := made 0x10000000#u32 r d (.inl rfl) small near
-    refine ⟨some w,by simp only [encode_adr,h,ite_false,lift,bind_ok,run,within,near,and_self,decide_true,ite_true,put],?_⟩
+    refine ⟨some w,by simp only [encode_adr,h,ite_false,lift,bind_ok,run,run',within,near,and_self,decide_true,ite_true,put],?_⟩
     rintro _ ⟨⟩
     exact ⟨top,low,h',by omega⟩
-  · exact ⟨none,by simp only [encode_adr,h,ite_false,lift,bind_ok,run,within,near,decide_false,Bool.false_eq_true],by simp⟩
+  · exact ⟨none,by simp only [encode_adr,h,ite_false,lift,bind_ok,run,run',within,near,decide_false,Bool.false_eq_true],by simp⟩
 
 private theorem pages (x y : Std.U64) : ∃ d p : Std.I128,
     core.convert.num.FromI128U64.from (x &&& ~~~4095#u64) - core.convert.num.FromI128U64.from (y &&& ~~~4095#u64) = ok d ∧
-      d >>> 12#i32 = ok p ∧ p.val = (pageOf x.val - pageOf y.val) / 4096 := by
-  obtain ⟨d,run,is⟩ := apart (x &&& ~~~4095#u64) (y &&& ~~~4095#u64)
+      Std.I128.wrapping_sub (core.convert.num.FromI128U64.from (x &&& ~~~4095#u64))
+        (core.convert.num.FromI128U64.from (y &&& ~~~4095#u64)) = d ∧
+      d >>> 12#i32 = ok p ∧ Std.I128.wrapping_shr d (IScalar.hcast .U32 12#i32) = p ∧ p.val = (pageOf x.val - pageOf y.val) / 4096 := by
+  obtain ⟨d,run,run',is⟩ := apart (x &&& ~~~4095#u64) (y &&& ~~~4095#u64)
   rw [paged,paged] at is
-  refine ⟨d,⟨d.bv.sshiftRight 12⟩,run,Straight.sar _ _ (by decide),?_⟩
+  refine ⟨d,⟨d.bv.sshiftRight 12⟩,run,run',Straight.sar _ _ (by decide),
+    (IScalar.eq_equiv_bv_eq _ _).mpr (congrArg d.bv.sshiftRight (by decide)),?_⟩
   rw [← is]
   change (d.bv.sshiftRight 12).toInt = d.bv.toInt / 4096
   rw [BitVec.toInt_sshiftRight,Int.shiftRight_eq_div_pow]; rfl
@@ -221,8 +228,8 @@ private theorem join (op r k : Nat) (small : r < 32) (fits : k < 4096) (kind : o
   refine ⟨rfl,?_,?_,?_⟩ <;> omega
 
 private theorem up (x : Std.U32) (s : Std.I32) (n : Nat) (is : s.toNat = n) (lo : 0 ≤ s.val) (small : n < 32) (fits : x.val*2^n < 2^32) :
-    ∃ y, x <<< s = ok y ∧ y.val = x.val*2^n := by
-  refine ⟨_,Straight.shl x s ⟨lo,by change _ < 32; omega⟩,?_⟩
+    ∃ y, x <<< s = ok y ∧ Std.U32.wrapping_shl x (IScalar.hcast .U32 s) = y ∧ y.val = x.val*2^n := by
+  refine ⟨_,Straight.shl x s ⟨lo,by change _ < 32; omega⟩,Straight.shlU32 x s ⟨lo,by omega⟩,?_⟩
   change (x.bv <<< s.toNat).toNat = _
   rw [BitVec.toNat_shiftLeft,Nat.shiftLeft_eq,is]
   exact Nat.mod_eq_of_lt fits
@@ -234,7 +241,7 @@ theorem encode_adrp_add_is (pc target : Std.U64) (r : Std.U32) (small : r.val < 
   by_cases h : r = 31#u32
   · exact ⟨none,by simp only [encode_adrp_add,h,ite_true],by simp⟩
   have h' : r.val ≠ 31 := fun e => h (UScalar.eq_of_val_eq e)
-  obtain ⟨d,p,run,shift,is⟩ := pages target pc
+  obtain ⟨d,p,run,run',shift,shift',is⟩ := pages target pc
   by_cases near : -2^20 ≤ p.val ∧ p.val < 2^20
   · obtain ⟨v,put,top,low,aim⟩ := made 0x90000000#u32 r p (.inr rfl) small near
     have cut : (UScalar.cast .U32 target &&& 4095#u32).val = target.val % 4096 := by
@@ -242,10 +249,10 @@ theorem encode_adrp_add_is (pc target : Std.U64) (r : Std.U32) (small : r.val < 
       have : (UScalar.cast .U32 target).val = target.val % 2^32 := by simp [UScalar.cast_val_eq]
       rw [this]
       exact (Nat.and_two_pow_sub_one_eq_mod _ 12).trans (Nat.mod_mod_of_dvd _ (by decide))
-    obtain ⟨a,first,a_is⟩ := up (UScalar.cast .U32 target &&& 4095#u32) 10#i32 10 rfl (by decide) (by decide) (by omega)
-    obtain ⟨b,second,b_is⟩ := up r 5#i32 5 rfl (by decide) (by decide) (by omega)
+    obtain ⟨a,first,first',a_is⟩ := up (UScalar.cast .U32 target &&& 4095#u32) 10#i32 10 rfl (by decide) (by decide) (by omega)
+    obtain ⟨b,second,second',b_is⟩ := up r 5#i32 5 rfl (by decide) (by decide) (by omega)
     refine ⟨some (v,2432696320#u32 ||| a ||| b ||| r),?_,?_⟩
-    · simp only [encode_adrp_add,h,ite_false,lift,bind_ok,run,shift,within,near,and_self,decide_true,ite_true,put,first,second]
+    · simp only [encode_adrp_add,h,ite_false,lift,bind_ok,run,run',shift,shift',within,near,and_self,decide_true,ite_true,put,first,first',second,second']
     rintro _ _ ⟨⟩
     have j := join 0x91000000 r.val (target.val%4096) small (Nat.mod_lt _ (by decide)) (by decide)
     simp only [UScalar.val_or,a_is,b_is,cut]
@@ -257,7 +264,7 @@ theorem encode_adrp_add_is (pc target : Std.U64) (r : Std.U32) (small : r.val < 
     push_cast
     omega
   · refine ⟨none,?_,by simp⟩
-    simp only [encode_adrp_add,h,ite_false,lift,bind_ok,run,shift,within,near,decide_false,Bool.false_eq_true]
+    simp only [encode_adrp_add,h,ite_false,lift,bind_ok,run,run',shift,shift',within,near,decide_false,Bool.false_eq_true]
 
 /-! ### Reading groups -/
 
@@ -273,11 +280,11 @@ theorem plus (x y : Std.U64) : ∀ z, U64.checked_add x y = some z → z.val = x
 theorem adrp_add_target_is (v w : Std.U32) (pc : Std.U64) : ∃ o, adrp_add_target v pc w = ok o ∧ ∀ r t, o = some (r,t) →
     v.val &&& 0x9f000000 = 0x90000000 ∧ v.val%32 ≠ 31 ∧ r.val = v.val%32 ∧ w.val &&& 0xffc00000 = 0x91000000 ∧ w.val/32%32 = v.val%32 ∧
       w.val%32 = v.val%32 ∧ ∃ k : Int, (t.val : Int) = pageOf pc.val+4096*far v.val+bits w.val 10 12+2^64*k := by
-  obtain ⟨b,shift,b_is⟩ := from_ w
-  obtain ⟨u,shift',u_is⟩ := units w
+  obtain ⟨b,shift,wrap,b_is⟩ := from_ w
+  obtain ⟨u,shift',wrap',u_is⟩ := units w
   obtain ⟨o,page,o_is⟩ := adrp_page_is v pc
   unfold adrp_add_target
-  simp only [lift,bind_ok,shift,shift',page,bne_iff_ne,ne_eq,ite_not]
+  simp only [lift,bind_ok,shift,shift',wrap,wrap',page,bne_iff_ne,ne_eq,ite_not]
   split_ifs with h1 h2 h3 h4
   · exact ⟨none,rfl,by simp⟩
   · cases o with
@@ -304,20 +311,21 @@ theorem adrp_add_target_is (v w : Std.U32) (pc : Std.U64) : ∃ o, adrp_add_targ
 theorem got_slot_is (v w : Std.U32) (pc : Std.U64) : ∃ o, got_slot v pc w = ok o ∧ ∀ r t, o = some (r,t) →
     v.val &&& 0x9f000000 = 0x90000000 ∧ v.val%32 ≠ 31 ∧ r.val = v.val%32 ∧ w.val &&& 0xffc00000 = 0xf9400000 ∧ w.val/32%32 = v.val%32 ∧
       w.val%32 = v.val%32 ∧ ∃ k : Int, (t.val : Int) = pageOf pc.val+4096*far v.val+8*bits w.val 10 12+2^64*k := by
-  obtain ⟨b,shift,b_is⟩ := from_ w
-  obtain ⟨u,shift',u_is⟩ := units w
+  obtain ⟨b,shift,wrap,b_is⟩ := from_ w
+  obtain ⟨u,shift',wrap',u_is⟩ := units w
   obtain ⟨o,page,o_is⟩ := adrp_page_is v pc
   have b : (UScalar.cast .U64 (u &&& 4095#u32)).val = bits w.val 10 12 := by
     rw [← u_is]; exact UScalar.cast_val_mod_pow_greater_numBits_eq .U64 _ (by decide)
   have fits : bits w.val 10 12 < 4096 := Nat.mod_lt _ (by decide)
-  obtain ⟨m,times,m_is⟩ : ∃ m, UScalar.cast .U64 (u &&& 4095#u32) <<< 3#i32 = ok m ∧ m.val = 8*bits w.val 10 12 := by
-    refine ⟨_,Straight.shl _ 3#i32 (by decide),?_⟩
+  obtain ⟨m,times,times',m_is⟩ : ∃ m, UScalar.cast .U64 (u &&& 4095#u32) <<< 3#i32 = ok m ∧
+      Std.U64.wrapping_shl (UScalar.cast .U64 (u &&& 4095#u32)) (IScalar.hcast .U32 3#i32) = m ∧ m.val = 8*bits w.val 10 12 := by
+    refine ⟨_,Straight.shl _ 3#i32 (by decide),Straight.shlU64 _ 3#i32 (by decide),?_⟩
     refine (BitVec.toNat_shiftLeft).trans ?_
     rw [Nat.shiftLeft_eq]
     change (UScalar.cast .U64 (u &&& 4095#u32)).val*8 % 2^64 = _
     rw [b]; omega
   unfold got_slot
-  simp only [lift,bind_ok,shift,shift',page,bne_iff_ne,ne_eq,ite_not,times]
+  simp only [lift,bind_ok,shift,shift',wrap,wrap',page,bne_iff_ne,ne_eq,ite_not,times,times']
   split_ifs with h1 h2 h3 h4
   · exact ⟨none,rfl,by simp⟩
   · cases o with
@@ -425,8 +433,9 @@ private theorem fourth (d : Std.I128) : d &&& 3#i128 = 0#i128 ↔ d.val%4 = 0 :=
   · intro h; apply BitVec.eq_of_toNat_eq; rw [a]; exact_mod_cast h
 
 private theorem quarter (d : Std.I128) : ∃ q, d >>> 2#i32 = ok q ∧
+    Std.I128.wrapping_shr d (IScalar.hcast .U32 2#i32) = q ∧
     ((IScalar.hcast .U32 q &&& 524287#u32).val : Int) = d.val/4%2^19 := by
-  refine ⟨_,Straight.sar d 2#i32 (by decide),?_⟩
+  refine ⟨_,Straight.sar d 2#i32 (by decide),(IScalar.eq_equiv_bv_eq _ _).mpr (congrArg d.bv.sshiftRight (by decide)),?_⟩
   rw [UScalar.val_and]
   refine (congrArg (Nat.cast (R := Int)) (Nat.and_two_pow_sub_one_eq_mod _ 19)).trans ?_
   have a : (d.bv.sshiftRight 2).toInt = d.val/4 := by
@@ -465,11 +474,12 @@ private theorem join8 (op r k : Nat) (small : r < 32) (fits : k < 2^19) (kind : 
   refine ⟨?_,?_,?_⟩ <;> omega
 
 private theorem scaled (m s : Std.U32) (small : s.val < 5) (u : Std.U32) (u_is : (u &&& 4095#u32).val = bits m.val 10 12) :
-    ∃ y, UScalar.cast .U64 (u &&& 4095#u32) <<< s = ok y ∧ y.val = 2^s.val*bits m.val 10 12 := by
+    ∃ y, UScalar.cast .U64 (u &&& 4095#u32) <<< s = ok y ∧
+      Std.U64.wrapping_shl (UScalar.cast .U64 (u &&& 4095#u32)) s = y ∧ y.val = 2^s.val*bits m.val 10 12 := by
   have b : (UScalar.cast .U64 (u &&& 4095#u32)).val = bits m.val 10 12 := by
     rw [← u_is]; exact UScalar.cast_val_mod_pow_greater_numBits_eq .U64 _ (by decide)
   have fits : bits m.val 10 12 < 4096 := Nat.mod_lt _ (by decide)
-  refine ⟨_,Straight.shlBy _ s (by change s.val < 64; omega),?_⟩
+  refine ⟨_,Straight.shlBy _ s (by change s.val < 64; omega),Straight.shlU64By _ s (by omega),?_⟩
   refine (BitVec.toNat_shiftLeft).trans ?_
   rw [Nat.shiftLeft_eq]
   change (UScalar.cast .U64 (u &&& 4095#u32)).val*2^s.val % 2^64 = _
@@ -488,24 +498,24 @@ theorem literal_load_is (m : Std.U32) (pc base : Std.U64) : ∃ o, literal_load 
   | some f =>
   obtain ⟨s,op⟩ := f
   obtain ⟨size,round,whole,small,kind,lit,old,load⟩ := f_is s op rfl
-  obtain ⟨u,shift,u_is⟩ := units m
-  obtain ⟨y,times,y_is⟩ := scaled m s (by omega) u u_is
+  obtain ⟨u,shift,wrap,u_is⟩ := units m
+  obtain ⟨y,times,times',y_is⟩ := scaled m s (by omega) u u_is
   simp only [bind_ok,branch_some]
   change ∃ o, Std.bind _ _ = ok o ∧ _
-  simp only [lift,bind_ok,shift,times]
+  simp only [lift,bind_ok,shift,wrap,times,times']
   cases sum : U64.checked_add base y with
   | none => exact ⟨none,by simp only [bind_ok,branch_none,leave_none],by simp⟩
   | some t =>
-  obtain ⟨d,run,d_is⟩ := apart t pc
-  simp only [bind_ok,branch_some,run,bne_iff_ne,ne_eq,ite_not,within]
+  obtain ⟨d,run,run',d_is⟩ := apart t pc
+  simp only [bind_ok,branch_some,run,run',bne_iff_ne,ne_eq,ite_not,within]
   by_cases four : d &&& 3#i128 = 0#i128
   case neg => exact ⟨none,by simp only [four,ite_false],by simp⟩
   by_cases near : -2^20 ≤ d.val ∧ d.val < 2^20
   case neg => exact ⟨none,by simp only [four,near,ite_true,decide_false,Bool.false_eq_true,ite_false],by simp⟩
-  obtain ⟨q,cut,q_is⟩ := quarter d
-  obtain ⟨z,put,z_is⟩ := up (IScalar.hcast .U32 q &&& 524287#u32) 5#i32 5 rfl (by decide) (by decide) (by omega)
+  obtain ⟨q,cut,cut',q_is⟩ := quarter d
+  obtain ⟨z,put,put',z_is⟩ := up (IScalar.hcast .U32 q &&& 524287#u32) 5#i32 5 rfl (by decide) (by decide) (by omega)
   refine ⟨some (op ||| z ||| (m &&& 31#u32)),?_,?_⟩
-  · simp only [four,near,and_self,ite_true,decide_true,cut,bind_ok,put]
+  · simp only [four,near,and_self,ite_true,decide_true,cut,cut',bind_ok,put,put']
   rintro _ ⟨⟩
   have j := join8 op.val (m.val%32) (IScalar.hcast .U32 q &&& 524287#u32).val (Nat.mod_lt _ (by decide)) (by omega) round whole
   simp only at j
@@ -549,21 +559,26 @@ private theorem swap (m k : Nat) (whole : m < 2^32) (fits : k < 4096) :
   rw [a,b]
   refine ⟨rfl,?_,?_,?_⟩ <;> omega
 
+private theorem shrU64By (x : Std.U64) (s : Std.U32) (h : s.val < 64) : Std.U64.wrapping_shr x s = ⟨x.bv >>> s.val⟩ := by
+  refine (UScalar.eq_equiv_bv_eq _ _).mpr (congrArg x.bv.ushiftRight ?_)
+  exact Nat.mod_eq_of_lt h
+
 theorem with_offset_is (m s : Std.U32) (n : Std.U64) (small : s.val < 5) (low : n.val < 2^20) : ∃ o, with_offset m s n = ok o ∧
     ∀ l, o = some l → l.val &&& 0xffc00000 = m.val &&& 0xffc00000 ∧ l.val%32 = m.val%32 ∧ l.val/32%32 = m.val/32%32 ∧
       2^s.val*bits l.val 10 12 = n.val := by
-  obtain ⟨u,down,u_is⟩ : ∃ u, n >>> s = ok u ∧ u.val = n.val/2^s.val := by
-    refine ⟨_,Straight.shrBy n s (by change s.val < 64; omega),?_⟩
+  obtain ⟨u,down,down',u_is⟩ : ∃ u, n >>> s = ok u ∧ Std.U64.wrapping_shr n s = u ∧ u.val = n.val/2^s.val := by
+    refine ⟨_,Straight.shrBy n s (by change s.val < 64; omega),shrU64By n s (by omega),?_⟩
     exact (BitVec.toNat_ushiftRight ..).trans (Nat.shiftRight_eq_div_pow ..)
   have le : u.val*2^s.val ≤ n.val := by rw [u_is]; exact Nat.div_mul_le_self _ _
-  obtain ⟨b,back,b_is⟩ : ∃ b, u <<< s = ok b ∧ b.val = u.val*2^s.val := by
-    refine ⟨_,Straight.shlBy u s (by change s.val < 64; omega),?_⟩
+  obtain ⟨b,back,back',b_is⟩ : ∃ b, u <<< s = ok b ∧ Std.U64.wrapping_shl u s = b ∧ b.val = u.val*2^s.val := by
+    refine ⟨_,Straight.shlBy u s (by change s.val < 64; omega),Straight.shlU64By u s (by omega),?_⟩
     refine (BitVec.toNat_shiftLeft).trans ?_
     rw [Nat.shiftLeft_eq]
     exact Nat.mod_eq_of_lt (lt_of_le_of_lt le (lt_trans low (by decide)))
   have c : (4095#u32 : Std.U32) <<< 10#i32 = ok 4193280#u32 := rfl
   unfold with_offset
-  simp only [down,back,bind_ok,bne_iff_ne,ne_eq,ite_not,c,lift]
+  have c' : Std.U32.wrapping_shl 4095#u32 (IScalar.hcast .U32 10#i32) = 4193280#u32 := by decide
+  simp only [down,down',back,back',c',bind_ok,bne_iff_ne,ne_eq,ite_not,c,lift]
   by_cases same : b = n
   case neg => exact ⟨none,by simp only [same,ite_false],by simp⟩
   by_cases big : u > 4095#u64
@@ -571,8 +586,8 @@ theorem with_offset_is (m s : Std.U32) (n : Std.U64) (small : s.val < 5) (low : 
   have fits : u.val < 4096 := by have : ¬ 4095 < u.val := big; omega
   have cast : (UScalar.cast .U32 u).val = u.val := by
     rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by change _ < 2^32; omega)
-  obtain ⟨z,put,z_is⟩ := up (UScalar.cast .U32 u) 10#i32 10 rfl (by decide) (by decide) (by omega)
-  refine ⟨some (m &&& ~~~4193280#u32 ||| z),by simp only [same,big,ite_true,ite_false,put,bind_ok],?_⟩
+  obtain ⟨z,put,put',z_is⟩ := up (UScalar.cast .U32 u) 10#i32 10 rfl (by decide) (by decide) (by omega)
+  refine ⟨some (m &&& ~~~4193280#u32 ||| z),by simp only [same,big,ite_true,ite_false,put,put',bind_ok],?_⟩
   rintro _ ⟨⟩
   have is : (m &&& ~~~4193280#u32 ||| z).val = (m.val &&& 0xffc003ff) ||| u.val*1024 := by
     rw [UScalar.val_or,UScalar.val_and,z_is,cast]; rfl
@@ -582,10 +597,11 @@ theorem with_offset_is (m s : Std.U32) (n : Std.U64) (small : s.val < 5) (low : 
   rw [d,Nat.mul_comm,← b_is,same]
 
 theorem moves_base_is (m : Std.U32) : ∃ o, moves_base m = ok o ∧ (o = false → m.val &&& 0x04000000 ≠ 0 ∨ m.val%32 ≠ m.val/32%32) := by
-  obtain ⟨b,shift,b_is⟩ := from_ m
+  obtain ⟨b,shift,wrap,b_is⟩ := from_ m
   have c : (1#u32 : Std.U32) <<< 26#i32 = ok 67108864#u32 := rfl
   unfold moves_base
-  simp only [c,lift,bind_ok,shift]
+  have c' : Std.U32.wrapping_shl 1#u32 (IScalar.hcast .U32 26#i32) = 67108864#u32 := by decide
+  simp only [c,c',lift,bind_ok,shift,wrap]
   split_ifs with h
   · refine ⟨_,rfl,fun e => .inr fun same => ?_⟩
     have : m &&& 31#u32 = b &&& 31#u32 := UScalar.eq_of_val_eq (by rw [reg,b_is,same])
@@ -613,8 +629,8 @@ theorem fold_is (m : Std.U32) (target : Std.U64) (load : Bool) : ∃ o, fold_pag
   | some f =>
   obtain ⟨s,does⟩ := f
   obtain ⟨size,small,old,loads⟩ := f_is s does rfl
-  obtain ⟨u,shift,u_is⟩ := units m
-  obtain ⟨y,times,y_is⟩ := scaled m s small u u_is
+  obtain ⟨u,shift,wrap,u_is⟩ := units m
+  obtain ⟨y,times,times',y_is⟩ := scaled m s small u u_is
   have low : (target &&& 4095#u64).val = target.val%4096 := by
     rw [UScalar.val_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 12
   have fits : bits m.val 10 12 < 4096 := Nat.mod_lt _ (by decide)
@@ -623,13 +639,13 @@ theorem fold_is (m : Std.U32) (target : Std.U64) (load : Bool) : ∃ o, fold_pag
   have room : (target &&& 4095#u64).val+y.val ≤ Std.U64.max := by
     rw [low]; have : Std.U64.max = 2^64-1 := by simp [Std.U64.max,Std.U64.numBits]
     omega
-  obtain ⟨t,sum,_,t_is⟩ := Straight.plus64 (target &&& 4095#u64) y room
+  obtain ⟨t,sum,sum',t_is⟩ := Straight.plus64 (target &&& 4095#u64) y room
   obtain ⟨o,made_,o_is⟩ := with_offset_is m s t small (by rw [t_is,low]; omega)
   obtain ⟨moves,moves_run,moves_is⟩ := moves_base_is m
   have same : core.convert.num.FromU64U32.from (u &&& 4095#u32) = UScalar.cast .U64 (u &&& 4095#u32) := rfl
   simp only [bind_ok,branch_some]
   change ∃ o, (if (does != load) = true then _ else _) = ok o ∧ _
-  simp only [lift,bind_ok,shift,same,times,sum,made_,moves_run,bne_iff_ne,ne_eq,ite_not]
+  simp only [lift,bind_ok,shift,wrap,same,times,times',sum,sum',made_,moves_run,bne_iff_ne,ne_eq,ite_not]
   by_cases kind : does = load
   case neg => exact ⟨none,by simp only [kind,ite_false],by simp⟩
   subst kind
@@ -648,4 +664,9 @@ theorem fold_is (m : Std.U32) (target : Std.U64) (load : Bool) : ∃ o, fold_pag
         exact ⟨o,by simp only [zero,Bool.false_eq_true,ite_false,ite_true],
           fun l h => done_ l h ((moves_is rfl).elim (.inr ∘ .inl) (.inr ∘ .inr ∘ .inl))⟩
 
+#print axioms same_page_is
+#print axioms encode_adr_is
+#print axioms literal_load_is
+#print axioms with_offset_is
+#print axioms fold_is
 end MachoHintWords

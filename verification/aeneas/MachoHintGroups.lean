@@ -6,6 +6,8 @@ open MachoLink.Meaning
 open MachoLink.Reloc (pageOf)
 open MachoLink.Image (bits)
 namespace MachoHintGroups
+-- Each rewrite below is used in only one of the two overflow modes.
+set_option linter.unusedSimpArgs false
 
 /-- The new instructions have an effect that is known, and it is that of the old ones. -/
 def Same (cell : Nat → Option Int) (new old : List (Nat × Nat)) : Prop := (run cell new).isSome = true ∧ run cell new = run cell old
@@ -84,10 +86,10 @@ private theorem stands {t pc : Std.U64} {m l : Std.U32} {a : Int} (low : pc.val 
 theorem short_adrp_ldr_same (v m : Std.U32) (pc at_ : Std.U64) (low : pc.val < 2^62) (low' : at_.val < 2^62) :
     ∃ o, short_adrp_ldr v pc m at_ = ok o ∧ ∀ x y, o = some (x,y) →
       ∀ cell, Same cell [(pc.val,x.val),(at_.val,y.val)] [(pc.val,v.val),(at_.val,m.val)] := by
-  obtain ⟨b,shift,b_is⟩ := from_ m
+  obtain ⟨b,shift,wrap,b_is⟩ := from_ m
   obtain ⟨o,page,o_is⟩ := adrp_page_is v pc
   unfold short_adrp_ldr
-  simp only [lift,bind_ok,shift,page,bne_iff_ne,ne_eq,ite_not]
+  simp only [lift,bind_ok,shift,wrap,page,bne_iff_ne,ne_eq,ite_not]
   split_ifs with h1 h2
   · exact ⟨none,rfl,by simp⟩
   · cases o with
@@ -112,7 +114,7 @@ theorem short_adrp_add_memory_same (v w m : Std.U32) (pc at_ : Std.U64) (load : 
     ∃ o, short_adrp_add_memory v pc w m at_ load = ok o ∧ ∀ x y z, o = some (x,y,z) → ∀ cell b,
       Same cell [(pc.val,x.val),(b,y.val),(at_.val,z.val)] [(pc.val,v.val),(b,w.val),(at_.val,m.val)] := by
   obtain ⟨o,run,o_is⟩ := adrp_add v w pc low
-  obtain ⟨c,shift,c_is⟩ := from_ m
+  obtain ⟨c,shift,wrap,c_is⟩ := from_ m
   unfold short_adrp_add_memory
   rw [run]
   cases o with
@@ -122,7 +124,7 @@ theorem short_adrp_add_memory_same (v w m : Std.U32) (pc at_ : Std.U64) (load : 
   obtain ⟨a,is,rest,page,small,reg_,a_is,old⟩ := o_is r t rfl
   simp only [bind_ok,branch_some]
   change ∃ o, Std.bind (m >>> 5#i32) _ = ok o ∧ _
-  simp only [shift,bind_ok,lift,bne_iff_ne,ne_eq,ite_not]
+  simp only [shift,wrap,bind_ok,lift,bne_iff_ne,ne_eq,ite_not]
   by_cases base : c &&& 31#u32 = r
   case neg => exact ⟨none,by simp only [base,ite_false],by simp⟩
   have base : m.val/32%32 = r.val ∧ c &&& 31#u32 = r := ⟨by rw [← c_is,base],base⟩
@@ -196,9 +198,9 @@ theorem short_got_memory_same (r v w m : Std.U32) (pc t at_ : Std.U64) (load : B
     (small : r.val < 32) {a : Int} (is : Is t a) : ∃ o, short_got_memory pc r t m at_ load = ok o ∧ ∀ x y z, o = some (x,y,z) →
       ∀ cell b, Makes cell pc.val b v.val w.val r.val a →
         Same cell [(pc.val,x.val),(b,y.val),(at_.val,z.val)] [(pc.val,v.val),(b,w.val),(at_.val,m.val)] := by
-  obtain ⟨c,shift,c_is⟩ := from_ m
+  obtain ⟨c,shift,wrap,c_is⟩ := from_ m
   unfold short_got_memory
-  simp only [shift,bind_ok,lift,bne_iff_ne,ne_eq,ite_not]
+  simp only [shift,wrap,bind_ok,lift,bne_iff_ne,ne_eq,ite_not]
   by_cases kind : m &&& 973078528#u32 = 939524096#u32
   case neg => exact ⟨none,by simp only [kind,ite_false],by simp⟩
   by_cases base : c &&& 31#u32 = r
@@ -232,4 +234,9 @@ theorem short_got_memory_same (r v w m : Std.U32) (pc t at_ : Std.U64) (load : B
   rw [nop]
   exact literal_same old base.1 (stands low' is (o_is l rfl))
 
+#print axioms short_adrp_add_same
+#print axioms short_adrp_ldr_same
+#print axioms short_adrp_add_memory_same
+#print axioms short_got_same
+#print axioms short_got_memory_same
 end MachoHintGroups
