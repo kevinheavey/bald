@@ -398,6 +398,58 @@ fn moved_last() {
     assert_eq!((moved_at_the_end(4), moved_at_the_end(2)), (4, 3));
 }
 
+struct Noted<'a>(&'a Cell<u32>, u32);
+
+impl Drop for Noted<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() * 10 + self.1);
+    }
+}
+
+struct Side<'a> {
+    first: Noted<'a>,
+    n: Mutex<u32>,
+    last: Noted<'a>,
+}
+
+fn side_by_side(log: &Cell<u32>, way: u32) -> u32 {
+    let lock = Mutex::new(way);
+    let _noted = Noted(log, 1);
+    let side = Side { first: Noted(log, 2), n: Mutex::new(5), last: Noted(log, 3) };
+    for i in 0..3 {
+        let _each = Noted(log, 4);
+        let inner = Mutex::new(i);
+        raise(&inner, way);
+        if seen(&inner) == 1 {
+            continue;
+        }
+        if seen(&inner) == 4 {
+            return seen(&side.n) + side.first.1;
+        }
+        if i == 2 {
+            break;
+        }
+    }
+    if way == 1 {
+        return lock.into_inner().unwrap() + side.last.1;
+    }
+    drop(side);
+    log.set(log.get() * 10);
+    seen(&lock)
+}
+
+#[test]
+fn beside_a_drop() {
+    let run = |way| {
+        let log = Cell::new(0);
+        (side_by_side(&log, way), log.get())
+    };
+    assert_eq!(run(0), (0, 4442301));
+    assert_eq!(run(1), (4, 444231));
+    assert_eq!(run(2), (7, 444231));
+    assert_eq!(run(4), (7, 4231));
+}
+
 fn a_reference_in_it(text: &str) -> usize {
     let lock = Mutex::new(vec![text]);
     lock.into_inner().unwrap().len()
