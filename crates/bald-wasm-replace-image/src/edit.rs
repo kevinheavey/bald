@@ -9,12 +9,14 @@ pub type Writes = Vec<(u64, Vec<u8>)>;
 
 /// Rewrite the sections before CODE, in the room after them, with the
 /// patch's new types, functions' types and table entries appended.
+/// `alignment` is the largest of the placed data's, as a power of two.
 pub fn prefix(
     image: &Image<'_>,
     bytes: &[u8],
     (types, functions, table): (&[Vec<u8>], &[u32], &[bald_wasm_replace_check::indices::FunctionIndex]),
     (references, uses_table): (bool, bool),
     wrappers: &hashbrown::HashMap<usize, u32>,
+    alignment: u32,
     writes: &mut Writes,
 ) -> Result<(), String> {
     // Placed code's `ref.func`s would need declarations the image lacks.
@@ -27,7 +29,8 @@ pub fn prefix(
     if uses_table && image.limits.is_none() && table.is_empty() {
         return Err("placed code uses a function table the output lacks".into());
     }
-    if types.is_empty() && functions.is_empty() && table.is_empty() {
+    let dylink = image.dylink.filter(|dylink| !table.is_empty() || dylink.sizes[1] < alignment);
+    if types.is_empty() && functions.is_empty() && table.is_empty() && dylink.is_none() {
         return Ok(());
     }
     let code = image.sections.iter().position(|s| s.id == 10).ok_or("no CODE")?;
@@ -58,26 +61,45 @@ pub fn prefix(
     let order = |id: u8| [1u8, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12].iter().position(|&o| o == id).unwrap_or(usize::MAX);
     let mut made: Vec<(u8, Vec<u8>)> = Vec::new();
     if fresh_table {
-        let size = 1 + table.len() as u64;
+        let size = u64::from(image.table_base) + table.len() as u64;
         let mut limits = vec![1, 0x70, 1];
         leb(&mut limits, size);
         leb(&mut limits, size);
         made.push((4, limits));
     }
     if fresh_elements {
-        let mut elements = vec![1, 0, 0x41, 1, 0x0b];
+        let mut elements = vec![1, 0, 0x41];
+        super::I32Const::address(u64::from(image.table_base)).write_leb(&mut elements);
+        elements.push(0x0b);
         leb(&mut elements, table.len() as u64);
         table.iter().for_each(|&f| leb(&mut elements, u64::from(f.0)));
         made.push((9, elements));
     }
     for s in &image.sections[..code - 1] {
-        while let Some(at) = made.iter().position(|(id, _)| order(*id) < order(s.id)) {
+        // (A custom section has no place in the order: `dylink.0` comes first,
+        // ahead of any made here.)
+        while s.id != 0
+            && let Some(at) = made.iter().position(|(id, _)| order(*id) < order(s.id))
+        {
             let (id, payload) = made.remove(at);
             section(&mut out, id, &payload);
         }
         let mut at = s.payload;
         let mut payload = Vec::new();
         match s.id {
+            0 if let Some(dylink) = dylink
+                && bald_wasm_room::custom_name(bytes, *s).is_some_and(|(name, _)| name == b"dylink.0") =>
+            {
+                let [memory, had, entries, table_alignment] = dylink.sizes;
+                let mut sizes = Vec::new();
+                for size in [memory, had.max(alignment), entries + table.len() as u32, table_alignment] {
+                    leb(&mut sizes, u64::from(size));
+                }
+                payload.push(8);
+                payload.extend_from_slice(b"dylink.0");
+                section(&mut payload, 1, &sizes);
+                payload.extend_from_slice(&bytes[dylink.rest..s.end]);
+            }
             1 if !types.is_empty() => {
                 let count = uleb(bytes, &mut at).ok_or("types are unreadable")?;
                 leb(&mut payload, count + types.len() as u64);
@@ -92,8 +114,8 @@ pub fn prefix(
             }
             4 if !table.is_empty() && !fresh_table => {
                 let (flags, min, max) = image.limits.ok_or("the table cannot grow")?;
-                // Its entries end where the element segment's do, past index 0.
-                let used = image.elements.map_or(1, |(base, count)| base + count).max(min);
+                // Its entries end where the element segment's do.
+                let used = image.elements.map_or(image.table_base, |(base, count)| base + count).max(min);
                 let grown = used + table.len() as u32;
                 let max = match max {
                     Some(max) if max == min || max >= grown => Some(max.max(grown)),
