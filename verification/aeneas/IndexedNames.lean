@@ -100,24 +100,23 @@ abbrev fill (c : Std.Usize) (x : Std.Usize × Slice (Library σ)) : Result Names
 def Leads (names : Library σ → List (Slice Std.U8)) (base : Nat) (us : List (Library σ)) (m : Names) : Prop :=
   ∀ q, look m q = (us.findIdx? fun u => decide (q ∈ names u)).map fun j => stored (base + j)
 
+/-- Fill the reserved but still empty map, irrespective of its capacity. -/
+abbrev fillLoop (c at_ : Std.Usize) (s : Slice (Library σ)) : Result Names :=
+  FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call_loop
+    c ⟨⟨s,0⟩,0#usize⟩ at_ ⟨[]⟩
+
 set_option linter.unusedSimpArgs false in
 open Classical in
-theorem fill_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default (σ := σ) (Slice Std.U8) Std.U32
-      rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault = ok ⟨[]⟩)
+theorem fill_ok
     {names : Library σ → List (Slice Std.U8)} (c at_ : Std.Usize) (s : Slice (Library σ)) (walks : ∀ u ∈ s.val, Walks names u)
-    (room : at_.val * c.val + s.val.length ≤ Std.Usize.max) : ∃ m, fill c (at_,s) = ok m ∧ Leads names (at_.val * c.val) s.val m := by
+    (room : at_.val * c.val + s.val.length ≤ Std.Usize.max) : ∃ m, fillLoop c at_ s = ok m ∧ Leads names (at_.val * c.val) s.val m := by
   suffices all : ∀ (us : List (Library σ)) (k : Std.Usize) (m : Names), s.val.drop k.val = us → k.val ≤ s.val.length → ∃ m',
       FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call_loop
         c ⟨⟨s,k.val⟩,k⟩ at_ m = ok m' ∧
       ∀ q, look m' q = (look m q).or ((us.findIdx? fun u => decide (q ∈ names u)).map fun j => stored (at_.val * c.val + k.val + j)) by
     obtain ⟨m,run,is⟩ := all s.val 0#usize ⟨[]⟩ (by simp) (Nat.zero_le _)
-    refine ⟨m,?_,fun q => ?_⟩
-    · show FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call c (at_,s) = _
-      unfold FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call
-      refine (Straight.pass empty _).trans ?_
-      refine (Straight.pass (show core.slice.Slice.iter s = ok ⟨s,0⟩ from rfl) _).trans ?_
-      exact (Straight.pass (x := (⟨⟨s,0⟩,0#usize⟩ : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter (Library σ)))) rfl _).trans run
-    · rw [is q]; simp [look]
+    refine ⟨m,run,fun q => ?_⟩
+    rw [is q]; simp [look]
   intro us
   induction us with
   | nil =>
@@ -159,10 +158,22 @@ theorem fill_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDef
 private theorem passed {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) : ∃ x, m = ok x ∧ f x = ok out := by
   cases m <;> simp_all
 
+/-- After costing the run, the reservation starts the same empty map. -/
+private theorem reserved {c at_ : Std.Usize} {s : Slice (Library σ)} {m : Names}
+    (made : fill c (at_,s) = ok m) : fillLoop c at_ s = ok m := by
+  unfold fill FirstDefinitions.build.closure.closure.Insts.CoreOpsFunctionFnTuplePairUsizeShared6SliceShared7SharedObjectHashMapShared9SliceU8U32FxBuildHasherGlobal.call at made
+  simp only [core.slice.Slice.iter,Std.bind_ok] at made
+  obtain ⟨_,_,made⟩ := passed made
+  obtain ⟨_,_,made⟩ := passed made
+  obtain ⟨_,_,made⟩ := passed made
+  simp only [rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default,
+    std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher,
+    Iterator.enumerate.trait_default,Iterator.enumerate.default,Std.bind_ok] at made
+  exact made
+
 open Classical in
 /-- The maps of all tasks, asked one after the other: each task has the next `n` libraries of the list. -/
-theorem runs_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default (σ := σ) (Slice Std.U8) Std.U32
-      rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault = ok ⟨[]⟩)
+theorem runs_ok
     {names : Library σ → List (Slice Std.U8)} (n : Std.Usize) (v : List (Library σ)) (walks : ∀ u ∈ v, Walks names u) (small : v.length ≤ Std.Usize.max) :
     ∀ (xs : List (Std.Usize × Slice (Library σ))) (i : Nat) (ms : List Names),
       (∀ (j : Nat) x, xs[j]? = some x → x.1.val = i+j ∧ x.2.val = (v.drop ((i+j)*n.val)).take n.val ∧ (i+j)*n.val ≤ v.length) →
@@ -178,10 +189,10 @@ theorem runs_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDef
     obtain ⟨at_,part,low⟩ := places 0 x rfl
     rw [Nat.add_zero] at at_ part low
     have size : x.2.val.length ≤ v.length - i*n.val := by rw [part,List.length_take,List.length_drop]; omega
-    obtain ⟨m',run,leads⟩ := fill_ok empty (names := names) n x.1 x.2 (fun u mem => walks u (by
+    obtain ⟨m',run,leads⟩ := fill_ok (names := names) n x.1 x.2 (fun u mem => walks u (by
       rw [part] at mem; exact List.mem_of_mem_drop (List.mem_of_mem_take mem))) (by rw [at_]; omega)
-    cases ParseRun.same (one.symm.trans run)
-    have later := runs_ok empty n v walks small xs (i+1) rest (fun j y h => by
+    cases ParseRun.same ((reserved (s := x.2) (at_ := x.1) (c := n) one).symm.trans run)
+    have later := runs_ok n v walks small xs (i+1) rest (fun j y h => by
       have := places (j+1) y h
       rwa [show i+(j+1) = i+1+j by omega] at this) go
     intro q
@@ -208,9 +219,7 @@ def Index (names : Library σ → List (Slice Std.U8)) (v : List (Library σ)) (
   ∀ q, ms.findSome? (look · q) = (v.findIdx? fun u => decide (q ∈ names u)).map stored
 
 /-- **The index leads each name to the first library that has it**, if Bald builds one. In any case it keeps the list of libraries. -/
-theorem new_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default (σ := σ) (Slice Std.U8) Std.U32
-      rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault = ok ⟨[]⟩)
-    {names : Library σ → List (Slice Std.U8)} {par} {v : alloc.vec.Vec (Library σ)} {n : Std.Usize} {f} (walks : ∀ u ∈ v.val, Walks names u)
+theorem new_ok {names : Library σ → List (Slice Std.U8)} {par} {v : alloc.vec.Vec (Library σ)} {n : Std.Usize} {f} (walks : ∀ u ∈ v.val, Walks names u)
     (ran : FirstDefinitions.new par v n = ok f) : f.dsos = v ∧ ∀ ms, f.index = some ms → Index names v.val ms.val := by
   unfold FirstDefinitions.new at ran
   obtain ⟨size,_,ran⟩ := passed ran
@@ -257,7 +266,7 @@ theorem new_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefa
       have part := Nat.mod_lt (v.val.length + run.val - 1) pos
       rw [Nat.mul_comm] at whole; omega
     intro q
-    have all := runs_ok empty run v.val walks small xs 0 ms.val (fun j x at_ => by
+    have all := runs_ok run v.val walks small xs 0 ms.val (fun j x at_ => by
       obtain ⟨inside,is⟩ := List.getElem?_eq_some_iff.mp at_
       have one : x.1.val = j := by
         have := congrArg (·[j]?) places

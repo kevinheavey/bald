@@ -4,6 +4,22 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reserve room for the first shared definition of a name
+
+Large links can index each group of libraries by name so that
+lookups need only ask each group. Start each map with room for
+the sum of the key counts in its group, capped at 16,384 keys.
+The cap limits wasted space when the same names occur in many
+libraries. The map can still grow as needed.
+
+Of nine x86-64 GNU links with prebuilt inputs, Surf was the one
+clear win. Its elapsed time fell 2.7% across 192 paired runs with
+eight copies of each release build on CPUs 0–5, fresh outputs
+and empty linker caches. A higher cap of 32,768 saved 3.7% on
+Surf but slowed a six-worker test with 128 libraries repeating
+the same 2,048 names by 3.7%. With the lower cap that test ran
+2.6% faster and the case with distinct names ran 4.0% faster.
+
 ## Limit discarded-definition checks to possible referrers
 
 In a GNU static link, a single local symbol in a discarded section
