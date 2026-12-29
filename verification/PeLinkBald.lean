@@ -80,7 +80,8 @@ structure Fits (x : Selected) (l : Link) : Prop where
   names : ∀ (f o : Nat) (p : ObjectFile) (k : Nat) (s : Symbol) (r : Link.Referent), x.object f = some o → l.object? f = some p → p.symbols[k]? = some s → s.isGlobal = true →
     l.referent f k = .ok r → ∃ h, x.names s.name = some h ∧ h.Is x l r
   /-- For a pointer that the linker makes, the claim has a file, whose only field is for the name. -/
-  cells : ∀ f name r, l.object? f = some (localImport l.options.machine name) → l.referent f 1 = .ok r → ∃ h, x.names name = some h ∧ h.Is x l r
+  cells : ∀ f name, l.object? f = some (localImport l.options.machine name) → x.object f = none ∧
+    ∀ r, l.referent f 1 = .ok r → ∃ h, x.names name = some h ∧ h.Is x l r
 
 end Selected
 

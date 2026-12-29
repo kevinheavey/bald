@@ -3715,18 +3715,19 @@ every command (`reference_equivalent`). [Its stages](pe-link-claim.md#stages) to
 
 **Next:** stage A, base relocations and corrections.
 
-1. The list of places that `apply_section` collects has exactly the fields whose value moves, given `Selected.Fits`, `Assigned.Fits` and that `resolve_target` returns `Assigned.meant`. `movement` in
-   [PeRelocApply](../verification/aeneas/PeRelocApply.lean) already says for each relocation type whether the field writer adds one, and [FastRelocs](../verification/aeneas/FastRelocs.lean) for the fast forms.
-2. The writers of imports, jumps and local pointers add the rest, and nothing else does.
-3. The rest is proved: [if the list is right](pe-link-claim.md#base-relocations) (`Collected`), then so is the stage (`rebased`).
-4. `bald_pe_pseudo_reloc::Table` lists each use of a DLL's data once: `Corrected`.
+**Proved so far:** [the stage holds if Bald's list of places is right](pe-link-claim.md#base-relocations) (`rebased`), a loader finds that list, and the loop over a section's relocations does each once and in
+order (`fields_moves`).
+
+1. What the loop's caller does for one relocation, `Fields` in `bald-pe-image-relocations`. [Stream 146](#stream-146-pe-contents) proves it together with the contents of the field.
+2. The writers of imports, jumps and local pointers add only their own places.
+3. `reserve` in `bald_pe_pseudo_reloc` lists each use of a DLL's data once. Its rows are proved to reach the startup code (`corrections_written`, `corrections_read`), so `Corrected` is left with that.
 
 **The other stages.** Each needs only its own statement in [PeLinkStages](../verification/PeLinkStages.lean). They meet in the records of [PeLinkBald](../verification/PeLinkBald.lean): `Selected` for
 what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the others.
 
 | Stream | Stage | Takes as given | Begin with | Size |
 | --- | --- | --- | --- | --- |
-| A. Base relocations and corrections | `Rebased`, `Corrected` | `Selected.Fits`, `Assigned.Fits`, C's address of a target | `apply_section`, above | Medium. This stream goes on with it |
+| A. Base relocations and corrections | `Rebased`, `Corrected` | `Selected.Fits`, `Assigned.Fits`, C's proof about one relocation | The lists that the other writers add, above | Medium. This stream goes on with it |
 | B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | The rows that `bald_pe_write_exports::plan` and the import plan choose. The writers of the tables are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
 | D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | `place_sections_at`, then the order of sections in an output section. It gives `Assigned.Fits` | Medium |

@@ -200,17 +200,40 @@ It says nothing about whether the writer succeeds, which `writing` in `Pipeline.
 
 ### Base relocations
 
-[PeLinkRebase](../verification/PeLinkRebase.lean) reduces the stage to the list of places that Bald collects while it writes the file (`rebased`). It assumes:
+[PeLinkRebase](../verification/PeLinkRebase.lean) reduces the stage to the list of places that Bald collects while it writes the file. `rebased` says that the stage holds if:
 
-- `Selected.Fits` and `Assigned.Fits`, [as above](#balds-records).
-- `Collected`: the list has every field whose value moves with the image, with its type, and none that doesn't move. That is what is left to prove about `apply_section` and the writers of imports, jumps and local pointers.
+- `Selected.Fits` and `Assigned.Fits` hold, [as above](#balds-records).
+- `Collected`: the list has every field whose value moves with the image, with its type, and none that doesn't move.
 - `Covered`: every section with fields belongs to an object in Bald's list or is a pointer that Bald makes. Reading and selection owe it.
-- That a loader finds what is in the list. [`loader_finds_sites`](../verification/aeneas/BaseBlocks.lean) and [`build_reloc_refines`](../verification/aeneas/BaseSort.lean) prove it of the writer.
+- A loader finds what is in the list. [`loader_finds_sites`](../verification/aeneas/BaseBlocks.lean) and [`build_reloc_refines`](../verification/aeneas/BaseSort.lean) prove it of the writer.
 
-A patched Bald printed its list on 2026-12-29. `Collected` and `Covered` held for all programs of the corpus and 281 random links, and the loader found the same places.
+`collected` gets the second one from smaller parts: each section adds what its fields need, everything else in the list is elsewhere (slots, jumps, tables), and `Lone`, which says that no two fields
+at one address disagree. Places that overlap are only those that ICF has folded.
+
+**What a section adds** is the loop in [`apply_fields`](../crates/bald-pe-fast-reloc/src/fields.rs), which `apply_section` calls. [FieldLoop](../verification/aeneas/FieldLoop.lean) proves of it:
+
+- Each relocation is done once and in order, by a short form or by the caller (`fields_each`). This also serves the stage of contents.
+- The list grows by what the relocations need, if the caller's `find`, `short` and `apply` do what they should for one relocation (`fields_moves`).
+
+Still to prove. The first two are about the caller, `Fields` in [relocations.rs](../crates/bald-pe-image-relocations/src/relocations.rs), and belong to [stream 146](lean-linker-roadmap.md#stream-146-pe-contents):
+
+- `find` gives the step of the relocation's symbol and type. The table that keeps steps is [proved](../verification/aeneas/StepCache.lean), the step itself needs `resolve_target`.
+- `apply` hands over to `bald_pe_reloc_field::apply`, whose base relocation is [proved](../verification/aeneas/PeRelocApply.lean) (`movement`), unless the name is unresolved or discarded.
+- The writers of slots, jumps and pointers add only their own places.
+
+A patched Bald printed its list on 2026-12-29. `Collected`, `Covered` and `Lone` held for all programs of the corpus and 381 random links, and the loader found the same places.
 
 A pointer for `__imp_NAME` where the name is a plain number, or is weak and nothing defines it, must stay as it is. LLD relocates it, and Bald did too until 2026-12-29.
 The claim is only about the plain numbers there: with a weak name `Gathered.beyond` leaves the link out, since the pointer needs a definition.
+
+### Corrections
+
+`corrected` in the same file says that this stage holds if `Corrects` does: the list for MinGW's startup code (`Assigned.corrections`) has every use of a DLL's data that its file doesn't know to be such, with the slot
+and the width, no field twice, and its two names lead to it.
+
+- [CorrectionRows](../verification/aeneas/CorrectionRows.lean) proves that [`write_corrections`](../crates/bald-pe-fast-reloc/src/corrections.rs) writes the version of the format and then all of its rows in order.
+  `corrections_read` in PeLinkRebase proves that the startup code reads those words back as the rows.
+- Not proved: that `reserve` and `write` of [`bald_pe_pseudo_reloc::Table`](../crates/bald-pe-pseudo-reloc/src/lib.rs) give it each use once, with the right slot and address.
 
 ### Bald's functions
 
@@ -223,7 +246,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Places | `bald_pe_section_placement::place`, [`place_sections_at`](../crates/bald-pe-image-section-layout/src/lib.rs) | [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
 | Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |
 | Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
-| Corrections | `bald_pe_pseudo_reloc::Table` | [The range of a field](../verification/aeneas/PseudoField.lean) |
+| Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
 | Imports | `bald_pe_import::write`, `bald_pe_delay_import::write` | [The tables from their rows](../verification/aeneas/ImportTables.lean), also for [delayed DLLs](../verification/aeneas/DelayTables.lean) |
 | Exceptions, tables | `exception_directory` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
 | Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean): planner and writer. Not yet which entries there are |
