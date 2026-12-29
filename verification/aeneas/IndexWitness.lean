@@ -34,7 +34,7 @@ private theorem small : (1#usize : Std.Usize).val * both.val.length < 2^21 := by
 
 /-- **The assumptions of `new_ok` hold together.** -/
 theorem new_ok_holds : ∃ f, FirstDefinitions.new (σ := Real _root_.bald_dynamic.World) default both 1#usize = ok f ∧ f.dsos = both :=
-  ⟨_,small_new _ _ _ small,(new_ok (names := listedNames) rfl
+  ⟨_,small_new _ _ _ small,(new_ok (names := listedNames)
     (fun u mem => by obtain ⟨d,rfl⟩ := members mem; exact listed_walks _root_.bald_dynamic.cells (indexable d)) (small_new default both 1#usize small)).1⟩
 
 private theorem clean : 0#u8 ∉ x.val := by simp [x]
