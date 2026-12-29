@@ -101,3 +101,15 @@ ByPriority	wasm-linker-code	src/lib.rs	|&(priority, _)| priority);	|&(priority, 
 EachListed	wasm-linker-code	src/lib.rs	in listed {	in &listed[1..] {	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 2, 3)]	WasmLinkerOrder	constructors_ordered
 OwnPriority	wasm-linker-code	src/lib.rs	found.push((priority, function));	found.push((priority ^ 1, function));	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(4, 2, 3), (8, 1, 0), (8, 2, 2)]	WasmLinkerOrder	constructors_ordered
 OwnFile	wasm-linker-code	src/lib.rs	runs((file, symbol))?	runs((symbol, file))?	some [(5, 2, 3), (9, 1, 0), (9, 2, 2)]	some [(5, 3, 2), (9, 2, 2)]	WasmLinkerOrder	constructors_ordered
+ReachNamed	wasm-gc-walk	src/reach.rs	if r.kind != 9	if r.kind == 9	some [1, 11]	some [3, 0]	WasmReachEdges	relocs_exact
+ReachSegment	wasm-gc-walk	src/reach.rs	push_relocs(queue, object, oi, &object.code[ci]);	push_relocs(queue, object, oi, &object.code[0 * ci + 1]);	some [1, 3]	some [0, 0]	WasmReachStep	expand_exact
+ReachTag	wasm-gc-walk	src/reach.rs	if marks.data.insert((oi, di)) {	if !marks.data.insert((oi, di)) {	some [(0, 0)]	some []	WasmReachStep	expand_exact
+ReachDefined	wasm-gc-walk	src/reach.rs	s.common() || s.absolute()	s.common() || !s.absolute()	some [21, 23]	some [1, 0]	WasmReachStep	expand_exact
+ReachConstructor	wasm-gc-walk	src/reach.rs	if !object.discarded(symbol) {	if object.discarded(symbol) {	some [21, 23]	some [21, 21]	WasmReachRoots	root_file_exact
+ReachUsed	wasm-gc-walk	src/reach.rs	s.flags & 0x80 != 0	s.flags & 0x80 == 0	some [21, 23]	some [21, 19]	WasmReachRoots	root_file_exact
+ReachRetained	wasm-gc-walk	src/reach.rs	d.retain && !d.discarded	d.retain && d.discarded	some [1, 3]	some [1, 1]	WasmReachRoots	root_file_exact
+ReachPromoted	wasm-gc-walk	src/reach.rs	members.promoted[oi] = true;	members.promoted[oi] = false;	some [false, true]	some [false, false]	WasmReachWalk	reach_exact
+ReachWaits	wasm-gc-walk	src/reach.rs	members.reached.push(r.0);	members.reached.clear();	some [false, true]	some [false, false]	WasmReachDrain	drain_exact
+ReachBefore	wasm-gc-walk	src/reach.rs	if !s.undefined() &&	if s.undefined() &&	some [1]	some []	WasmReachMembers	members_exact
+ReachTwice	wasm-gc-walk	wasm-values:src/reachable.rs	if *word & bit != 0	if *word & bit == 0	some (true, false, [0, 4])	some (false, false, [0, 0])	WasmReachMarks	insert_exact
+ReachDropped	wasm-gc-walk	wasm-object:src/object.rs	is_some_and(|chunk| chunk.discarded)	is_some_and(|chunk| chunk.grouped)	some true	some false	WasmReachRoots	discarded_ok

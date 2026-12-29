@@ -3589,8 +3589,15 @@ Stream 135 proves what the code and data sections hold, and this stream all othe
 
 Stage `Keeps` of [the WebAssembly claim](wasm-link-claim.md#stages): everything that kept things need is kept.
 
-**Next:** prove that `bald_wasm_gc_walk::walk` marks all that its roots lead to, on top of the proved bitmaps of marks, also when several threads mark at once.
-Then that `bald_wasm_gc_roots::prepare` gives it all roots of the claim, and the edges are the relocations of the files.
+**Proved:** closed marks give the stage (`Closed.keeps`), also in terms of Bald's rows (`Reached.closed`), and [the ordered walk](wasm-link-claim.md#what-stays) closes its marks (`walk_exact`).
+
+**Next:**
+
+1. The roots: what the first half of `walk` and `bald_wasm_gc_roots::prepare` queue. Each marked segment has its references queued, and each required name its definition.
+2. The parallel walk, `reachability::mark`. [The ELF drain](aeneas.md#parallel-code) shows how. The branch `claude/stream-137-parallel` has its Rust in functions that should translate.
+3. `Inv` of the ordered walk gives `Walked.Reached` in [WasmLinkWalked](../verification/WasmLinkWalked.lean), if Bald's objects say what the files do (stream 139).
+   And that each live reference has a meaning, which Bald checks after the walk.
+4. The second walk, after `unbound_sections`.
 
 **Done when** the stage is proved about Bald, given the chosen files and definitions.
 

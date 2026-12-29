@@ -7275,6 +7275,7 @@ version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
+ "bald-wasm-binary",
  "bald-wasm-gc-types",
  "bald-wasm-instructions",
  "bald-wasm-linker-code",
