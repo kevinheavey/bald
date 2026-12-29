@@ -155,6 +155,8 @@ pub struct Cx<'a, 'tcx> {
     /// See `maps`.
     pub unread: HashMap<String, crate::maps::Unread>,
     pub parts: Vec<String>,
+    /// The names for what is in a box, by those for views of it.
+    pub opened: HashMap<String, String>,
     outlives: bool,
     /// What the `&mut` fields of variables refer to; `None` if that is not known.
     pub beside: HashMap<String, Option<crate::fields::Places>>,
@@ -526,6 +528,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             leaving: HashSet::new(),
             unread: HashMap::new(),
             parts: Vec::new(),
+            opened: HashMap::new(),
             outlives: false,
             beside: HashMap::new(),
             sources: Vec::new(),
@@ -687,6 +690,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             leaving: self.leaving.clone(),
             unread: self.unread.clone(),
             parts: self.parts.clone(),
+            opened: self.opened.clone(),
             outlives: self.outlives,
             beside: self.beside.clone(),
             sources: self.sources.clone(),
@@ -1936,7 +1940,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let text = self.take_let(
                 pat,
                 *expr,
-                false,
+                (false, self.is_left(*expr, &[self.span(then)])),
                 |cx| Ok(cx.buffer(|cx| cx.with_given(|cx| cx.steps(rest, then, value)))?.0),
                 |_| Ok(Vec::new()),
             )?;
@@ -2911,7 +2915,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if self.tr.adt_is(t, "Box") {
                     let text = self.place_(*arg)?;
                     let whole = matches!(t.boxed_ty(), Some(of) if of.is_slice() || of.is_str());
-                    return Ok(if whole { text } else { format!("{text}.view()") });
+                    let within = self.opened.get(&text).cloned();
+                    return Ok(if whole { text } else { within.unwrap_or_else(|| format!("{text}.view()")) });
                 }
                 if t.is_raw_ptr() {
                     return no(span, "a raw pointer");
