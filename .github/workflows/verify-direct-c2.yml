@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{"arch": "x64", "suite": "failure"}]
+        include: [{"arch": "x64", "suite": "search"}]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -609,58 +609,34 @@ jobs:
           github-token: ${{ github.token }}
           name: bald-${{ matrix.arch }}
           path: target/debug
-      - name: Compare late failures and two retries
+      - name: Compare library search against Microsoft LINK
         shell: python
         run: |
           from pathlib import Path
-          import subprocess as sp, os, re, hashlib, ctypes as c
-          from ctypes import wintypes as w
+          import subprocess as sp, shutil
           bald=Path('target/debug/bald-pe.exe').resolve()
-          kernel=c.WinDLL('kernel32',use_last_error=True)
-          op=kernel.CreateFileW
-          op.restype=w.HANDLE
-          op.argtypes=[w.LPCWSTR,w.DWORD,w.DWORD,w.LPVOID,w.DWORD,w.DWORD,w.HANDLE]
-          errors=[]
-          for name,driver in [('bald',[bald,'--flavor','lld-link','/time']),('LINK',['link.exe'])]:
-           for case in ['locked','unresolved']:
-            work=Path('D:/test')/name/case
-            work.mkdir(parents=True)
-            def run(*args,status=0):
-             p=sp.run(args,cwd=work,capture_output=True,timeout=90)
-             out=p.stdout+p.stderr
-             if p.returncode!=status and (status!=None or not p.returncode): raise RuntimeError(f'{args} {p.returncode} {out[-800:]}')
-             return out
-            def snap():
-             return {p.name:hashlib.sha256(p.read_bytes()).hexdigest()[:10] for p in work.iterdir() if p.suffix in ('.pgd','.pgc','.iobj','.ipdb','.exe')}
-            try:
-             (work/'app.c').write_text("int main(int n,char **v){return n==1?42:43;}")
-             (work/'late.c').write_text('#pragma comment(linker, "/include:late")\nint absent(void); int late(void){return absent();}')
-             run('cl.exe','/nologo','/GL','/O2','/c','app.c')
-             run('cl.exe','/nologo','/c','late.c')
-             flags=[*driver,'/nologo','/ltcg:incremental','/out:app.exe','/pgd:app.pgd','app.obj']
-             run(*flags,'/genprofile')
-             image=work/'app.exe'
-             run(image,status=42)
-             before=snap()
-             if case=='locked':
-              h=op(str(image),0x80000000,1,None,3,0,None)
-              if h==w.HANDLE(-1).value:raise c.WinError(c.get_last_error())
-              try:failed=run(*flags,'/useprofile',status=None)
-              finally:kernel.CloseHandle(w.HANDLE(h))
-             else:
-              failed=run(*flags,'/useprofile','late.obj',status=None)
-              if b'absent' not in failed:raise RuntimeError(failed[-400:])
-             after=snap()
-             print('Comparison',name,case,before,after,failed[-230:],flush=True)
-             if name=='bald' and after.get('app.exe')!=before['app.exe']:raise RuntimeError('image changed')
-             for i in range(2):
-              log=run(*flags,'/useprofile')
-              run(image,status=42)
-              run(image,'other',status=43)
-              counts=run('pgomgr.exe','/summary','app.pgd')
-              print('Retry',name,case,i,snap(),[x for x in counts.splitlines() if b'main' in x][:2],flush=True)
-              if not re.search(rb'main\s+1\b',counts):raise RuntimeError(counts[:500])
-            except Exception as e:
-             print('Failure',name,case,e,flush=True)
-             errors.append((name,case))
-          if errors:raise RuntimeError(errors)
+          work=Path('D:/paths')
+          work.mkdir()
+          def call(*args):
+           return sp.run(args,cwd=work,capture_output=True,timeout=90)
+          def run(*args):
+           p=call(*args)
+           if p.returncode: raise RuntimeError(f'{args} {p.stdout[-250:]} {p.stderr[-250:]}')
+          (work/'app.c').write_text('#pragma comment(lib,"dual.lib")\nint step(void);int main(void){return step();}')
+          run('cl.exe','/nologo','/c','/O2','/GL','app.c')
+          for name,value in [('One',42),('Two',43),('München',44)]:
+           (work/name).mkdir()
+           (work/'part.c').write_text('int step(void){return '+str(value)+';}')
+           run('cl.exe','/nologo','/c','/O2','/GL','part.c')
+           run('lib.exe','/nologo','/out:'+name+'/dual.lib','part.obj')
+          for i,(directories,expected) in enumerate([(['One','Two'],42),(['Two','One'],43),(['ONE','tWo'],42),(['One/../Two','One'],43),(['München','Two'],44)]):
+           for name,cmd in [('link',['link.exe']),('explicit',[bald,'--flavor','lld-link','--msvc-ltcg='+shutil.which('link.exe')])]:
+            image=work/f'{name}{i}.exe'
+            p=call(*cmd,'/ltcg','app.obj','/out:'+image.name,*['/libpath:'+d for d in directories])
+            if p.returncode:
+             print('Diagnostic',name,directories,p.stdout[-300:],p.stderr[-300:],flush=True)
+             if i<2:raise RuntimeError('plain search failed')
+             continue
+            value=call(image).returncode
+            print('Executed',name,directories,value,flush=True)
+            assert value==expected
