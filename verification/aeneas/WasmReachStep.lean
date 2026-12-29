@@ -129,7 +129,7 @@ theorem size_ok (n : Std.U32) : (UScalar.cast .Usize n : Std.Usize).val = n.val 
 
 theorem residual_err {α : Type} {residual} {r : core.result.Result α anyhow.Error}
     (h : core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual α (core.convert.FromSame anyhow.Error) residual = ok r) :
-    ∀ {x}, r ≠ .Ok x := by
+    ∀ x, r ≠ .Ok x := by
   rintro x rfl
   unfold core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual at h
   cases residual with
@@ -276,7 +276,7 @@ theorem expand_exact {q q' : Queue} {m m' : Marks} {o : Object} {oi si : Std.Usi
         obtain ⟨r2, h6, run⟩ := bound run
         have h6 := residual_err h6
         cases ok_inj run
-        exact (h6 (x := ()) rfl).elim
+        exact (h6 () rfl).elim
     · cases ok_inj run
       exact settle _ fun _ mem => mem
   next kind =>
