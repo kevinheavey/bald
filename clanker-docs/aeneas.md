@@ -3019,7 +3019,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
 - [ChosenExports](../verification/aeneas/ChosenExports.lean): those entries are what [the PE claim](pe-link-claim.md#exports-that-are-asked-for-twice)
   leaves of all requests. There is one for each wish, with its name, target and number, and none for anything else, by the rules of
   LLD (`windows_ok`) and of GNU ld (`gnu_ok`). `windows_ok` assumes that the claim tells apart requests that Bald tells apart, which `plain_faithful` shows for requests without
-  other names, as on x86-64. `gnu_ok` assumes that no request has `== name`. What `--export-all-symbols` and `--kill-at` do is not covered.
+  other names, as on x86-64. `gnu_ok` assumes that no request has `== name`. What `--kill-at` does is not covered.
+  [ChosenAutomatic](../verification/aeneas/ChosenAutomatic.lean) adds definitions that nobody named, as `--export-all-symbols` does (`windows_all`, `gnu_all`). The first
+  definition with a name gets it, unless a request has it that doesn't give way. LLD lets those give way that only an object made (`only_objects_ok`). It assumes that no request
+  has another name in the table, and that one name leads to one symbol. Which definitions these are, `add_all_symbols` decides, and nothing is proved about that yet.
 - [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
   relocations that touch only their field writes the reference's value and
   records its base relocation, or changes nothing and leaves the field to the full path. The short form

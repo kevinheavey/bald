@@ -7,6 +7,7 @@ use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
 use bald_pe_export as export;
+use bald_pe_export_merge::automatic::{add_automatic, only_objects};
 use bald_pe_export_merge::{assign_ordinals, merge_gnu_requests, merge_requests, table_entries};
 use bald_pe_export_request::{AssignedExport, ExportNumbering, ExportRequest, collect_exports};
 use bald_pe_names::prefixes::Prefixes;
@@ -166,10 +167,7 @@ pub fn plan(
     // With an input `.edata` the auto-exports still name the import
     // library's and `--output-def`'s symbols; only the table is the input's.
     if opts.all_symbols && opts.filter.lld {
-        replace_directives.extend(requests[..directives].iter().map(|r| r.name.clone()));
-        for request in opts.requests {
-            replace_directives.remove(&request.name);
-        }
+        replace_directives = only_objects(&requests, directives);
     }
     // lld-link warns of exporting a deleting destructor (`??_G`, `??_E`).
     let mut destructors = rustc_hash::FxHashSet::default();
@@ -340,15 +338,7 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
                 .then(|| bald_pe_arm64ec_names::demangled(c_name))
                 .flatten();
             let name = plain.map_or_else(|| BString::from(c_name), BString::from);
-            if replace_directives.remove(&name) {
-                requests.remove(&name);
-            }
-            requests.entry(name.clone()).or_insert_with(|| {
-                let mut request =
-                    ExportRequest::new(name, bald_pe_write_types::ExportTarget::Local(target), ExportNumbering::Auto);
-                request.data = data;
-                request
-            });
+            add_automatic(requests, replace_directives, name, target, data);
         }
     }
 }

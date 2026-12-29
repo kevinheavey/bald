@@ -74,4 +74,29 @@ def ChosenTarget := windows [request "f" "g",request "e" "e"] 0#usize
 /-- A name in another DLL is no symbol. -/
 def ChosenForward := windows [request "f" "o.g" true,request "e" "e"] 0#usize
 
+/-- The names that only the first `n` requests have. -/
+private def ways (l : List ExportRequest) (n : Std.Usize) : List String := match (automatic.only_objects (vector l).deref n).match with
+  | .ok s => s.keys.map text
+  | _ => ["fails"]
+
+/-- A command names `c`, an object names `b` and `c`. -/
+private def named : List ExportRequest := [request "b" "b",request "c" "c",request "c" "c"]
+def UnnamedObjects := ways [request "b" "b",request "c" "c"] 1#usize
+def UnnamedCommand := ways named 2#usize
+
+/-- What Bald exports if an object defines `a` twice, as code and as data, then `b` as `x` and `c` as `y`. -/
+private def unnamed : Option (List (String × Option String × Nat × Bool × Option String)) := match (do
+    let (.Ok m,_,_) ← merge_requests (vector named) 2#usize (.new _) (.new _) | fail .panic
+    let s ← automatic.only_objects (vector named).deref 2#usize
+    let (m,s) ← automatic.add_automatic m s (word "a") (word "_a") false
+    let (m,s) ← automatic.add_automatic m s (word "a") (word "z") true
+    let (m,s) ← automatic.add_automatic m s (word "b") (word "x") false
+    let (m,_) ← automatic.add_automatic m s (word "c") (word "y") false
+    ok m).match with
+  | .ok m => listed (.Ok m) false
+  | _ => none
+def UnnamedWay := unnamed
+def UnnamedOnce := unnamed
+def UnnamedTarget := unnamed
+
 end ChosenCases

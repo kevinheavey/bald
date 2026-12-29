@@ -3797,7 +3797,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | Stream | Stage | Takes as given | Begin with | Size |
 | --- | --- | --- | --- | --- |
 | A. Base relocations and corrections | `Rebased`, `Corrected` | `Selected.Fits`, `Assigned.Fits`, C's proof about one relocation | The lists that the other writers add, above | Medium. This stream goes on with it |
-| B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | Import libraries of the older kind, and exports that nobody names. The tables, their plans, the code and the choice between exports are proved | Medium |
+| B. [Imports and exports](#stream-143-pe-imports-and-exports) | `Imported`, `Exported` | `Selected.Fits`, addresses of sections. It gives those of slots and jumps | Import libraries of the older kind, and which definitions a DLL exports if nobody names any. The tables, their plans, the code and the choice between exports are proved | Medium |
 | C. [Contents](#stream-146-pe-contents) | `Contents` | `Selected.Fits`, `Assigned.Fits` | `resolve_target` returns `Assigned.meant`. Each relocation type is proved | Large |
 | D. [Places](#stream-147-pe-places) | `Places` | `Selected.Fits`, the kept sections | [What merges sections or adds to them](pe-link-claim.md#places), then the order of sections in an output section. It gives `Assigned.Fits` | Medium |
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk and its start are proved. Left: that it finds names as the link does (`Agrees`) | Medium |
@@ -3817,6 +3817,8 @@ Stages `Imported` and `Exported` of [the PE claim](pe-link-claim.md#stages). The
 [PeLinkExported](../verification/PeLinkExported.lean) says which rows make `Exported` true.
 Those entries are the ones that the claim asks for: `windows_ok` for the rules of LLD and `gnu_ok` for those of GNU `ld`, in [ChosenExports](../verification/aeneas/ChosenExports.lean).
 `planned_windows` and `planned_gnu` of PeLinkExported make `Planned` out of them, if Bald reads the same requests as the claim.
+For DLLs that export every definition, `windows_all` and `gnu_all` in [ChosenAutomatic](../verification/aeneas/ChosenAutomatic.lean) do the same, and `planned_all` of PeLinkExported gives
+`Planned` if Bald finds the definitions of `Link.automatic`.
 
 For imports, `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) proves that Bald's plan and table give a loader exactly the imports in the list of needed ones, each in its own slot.
 `planned_grants` in [DelayGranted](../verification/aeneas/DelayGranted.lean) proves the same for DLLs that are loaded late.
@@ -3830,7 +3832,7 @@ random DLLs test them.
 
 **Next:**
 
-1. The exports that `--export-all-symbols` adds, `--kill-at`, and the decorated names of targets (`add_all_symbols`, `stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
+1. Which definitions `--export-all-symbols` exports (`add_all_symbols`, and the filter in `bald-pe-auto-export`), `--kill-at`, and the decorated names of targets (`stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
 2. What `imported` takes from the layout: the bytes of tables and code are at the addresses that they were made for.
 3. Import libraries of the older kind, whose tables Bald's own go between (`plan_mixed`). Many MinGW libraries are such.
 
