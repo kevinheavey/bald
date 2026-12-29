@@ -111,6 +111,68 @@ fn indirect_search_paths_and_dynamic_tags() {
     success(bald_ld().current_dir(root.join("repro")).arg("@response.txt"));
 }
 
+/// A negative answer from a shared directory listing must invalidate a
+/// warm link just like an individual failed open. A listed symlink still
+/// needs a probe, whether its target exists or not.
+#[cfg(target_os = "linux")]
+#[test]
+fn indirect_search_notices_an_earlier_library_after_many_misses() {
+    skip_unless!(available("clang"), "skipping: clang unavailable");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir(root.join("early")).unwrap();
+    std::fs::create_dir(root.join("late")).unwrap();
+
+    let filler = compile_pic(root, "empty", "");
+    let provider = compile_pic(root, "provider", "void provided(void) {}");
+    let parent = compile_pic(root, "parent", "void provided(void); void parent(void) { provided(); }");
+    let main = compile_pic(root, "main", "void parent(void); void _start(void) { parent(); }");
+    let mut indirect = Vec::new();
+    for i in 0..=10 {
+        let soname = format!("libchild{i}.so");
+        let path = root.join("late").join(&soname);
+        let object = if i == 10 { &provider } else { &filler };
+        success(reference_lld(Flavor::LdLld).args(["-shared", "-soname", &soname, "-o"]).arg(&path).arg(object));
+        indirect.push(path);
+    }
+    let wrong = root.join("wrong.so");
+    success(reference_lld(Flavor::LdLld).args(["-shared", "-soname", "libchild10.so", "-o"]).arg(&wrong).arg(&filler));
+    let library = root.join("libparent.so");
+    success(
+        reference_lld(Flavor::LdLld)
+            .args(["-shared", "-soname", "libparent.so", "-o"])
+            .arg(&library)
+            .arg(parent)
+            .arg("--no-as-needed")
+            .args(&indirect),
+    );
+    let link = || {
+        let mut command = Command::new(bald_test_support_base::bald_bfd_executable());
+        command
+            .current_dir(root)
+            .env("BALD_CACHE", root.join("cache"))
+            .args(["--no-fork", "--no-allow-shlib-undefined", "-rpath-link=early:late", "-o", "out"])
+            .arg(&main)
+            .arg(&library);
+        command
+    };
+    success(&mut link());
+    success(&mut link());
+    let first = root.join("early/libchild10.so");
+    let reject = || {
+        let output = link().output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains("provided"), "{error}");
+    };
+    std::fs::copy(&wrong, &first).unwrap();
+    reject();
+    std::fs::remove_file(&first).unwrap();
+    std::os::unix::fs::symlink("target", &first).unwrap();
+    success(&mut link());
+    std::fs::copy(&wrong, root.join("early/target")).unwrap();
+    reject();
+}
+
 /// As in GNU ld, `-l` passes over a library built for another target (an
 /// archive by its first object) and keeps searching.
 #[test]

@@ -4,6 +4,27 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Rule out missing indirect libraries in one directory scan (2026-12-29)
+
+The GNU driver can visit the same search directories for hundreds
+of dependencies of shared libraries. After eight probes of an
+existing directory, try reading it once if its size is at most
+8 KiB. Stop at 256 names. Abandon the listing on errors or non-ASCII
+entries. Probe listed names, including symlinks and ASCII case
+variants. Keep recording each miss so that an earlier provider can
+invalidate a cached link. Only use listings for ordinary host paths,
+without a chroot, preopened inputs or remapping.
+
+FFmpeg made 636 fewer failed opens and OpenCV's video capture example
+made 802 fewer. GNU link time fell by 3.7% and 3.2% respectively,
+with gains on every pair of executable copies. These two comparisons
+cleared the 1% margin after adjustment across 14 comparisons. No
+slowdown cleared it. All 2,496 output pairs matched. The two examples
+each used 240 balanced pairs across 12 copies of each release build
+at `987b12600c` with debug info off. These local Linux timings on a
+busy host include the compiler driver on CPUs 0–5, a fresh output and
+an empty cache per link.
+
 ## Map references directly when large libraries supply export names
 
 When a link uses a large library with contiguous definition keys,
