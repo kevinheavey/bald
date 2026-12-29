@@ -506,8 +506,13 @@ impl<'a> Object<'a> {
     /// The custom section that is the object's `section`th section. The
     /// parser adds them in that order.
     pub fn custom_at(&self, section: usize) -> Option<usize> {
-        self.custom.binary_search_by_key(&section, |c| c.section).ok()
+        custom_at(&self.custom, section)
     }
+}
+
+/// The custom section that is an object's `section`th section.
+pub fn custom_at(custom: &[Custom<'_>], section: usize) -> Option<usize> {
+    custom.binary_search_by_key(&section, |c| c.section).ok()
 }
 
 // Keep the rare bisection/linear fallback independent of the scan's cache

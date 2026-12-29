@@ -10,7 +10,8 @@ use bald_wasm_lto::lto::Lto;
 use bald_wasm_names::names::Names;
 use bald_wasm_object::object::{ComdatKind, Object};
 use bald_wasm_options::Options;
-use bald_wasm_select::select::{definitions, origins, select_comdats};
+use bald_wasm_resolution::comdat::select_comdats;
+use bald_wasm_select::select::{definitions, origins};
 use hashbrown::{HashMap, HashSet};
 #[derive(Default)]
 pub struct Runtime {

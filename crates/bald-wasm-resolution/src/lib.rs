@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod comdat;
 pub mod link;
 pub mod winner;
 
