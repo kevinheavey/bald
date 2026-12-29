@@ -29796,6 +29796,7 @@ dependencies = [
  "bald-wasm-resolution",
  "bald-wasm-types",
  "bald-wasm-value-types",
+ "bald-wasm-values",
  "hashbrown 0.15.5",
 ]
 

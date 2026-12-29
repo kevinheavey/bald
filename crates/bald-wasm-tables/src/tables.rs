@@ -4,6 +4,7 @@ use crate::object::{Import, Object};
 use crate::table_type::{INDIRECT, TableType};
 use anyhow::{Result, ensure};
 use bald_wasm_binary::Ref;
+use bald_wasm_values::numbers::intern;
 use hashbrown::HashMap;
 
 /// Legacy calls have no table relocation. A partial link that also
@@ -53,11 +54,34 @@ pub struct Tables<'a> {
     pub values: HashMap<Ref, u32>,
     pub indirect: Option<u32>,
 }
-#[inline(always)]
-fn shift_definitions<'a>(index: u32, values: impl Iterator<Item = &'a mut u32>) {
-    for value in values.filter(|value| **value >= index) {
-        *value += 1;
+
+/// The type of a table, with its element references in the output's type namespace.
+fn output_type(objects: &[Object<'_>], type_maps: &[Vec<u32>], r: Ref, index: u32) -> Result<TableType> {
+    let mut ty = objects[r.0].table_types[index as usize].clone();
+    ty.element = bald_wasm_value_types::remap_value(ty.element, &type_maps[r.0])?;
+    Ok(ty)
+}
+
+/// Number each table that an object defines after the `base` imports, where it first comes in `refs`.
+fn define(
+    objects: &[Object<'_>],
+    type_maps: &[Vec<u32>],
+    refs: &[Ref],
+    base: u32,
+    definitions: &mut Vec<TableType>,
+    values: &mut HashMap<Ref, u32>,
+) -> Result<()> {
+    let mut places = HashMap::new();
+    for &r in refs {
+        let s = &objects[r.0].symbols[r.1];
+        if s.kind == 5 && !s.undefined() {
+            ensure!(s.name != INDIRECT, "reserved indirect function table must not be defined in input");
+            let ty = output_type(objects, type_maps, r, s.index)?;
+            let place = intern(&mut places, definitions, (r.0, s.index), || ty);
+            values.insert(r, base + place);
+        }
     }
+    Ok(())
 }
 
 impl<'a> Tables<'a> {
@@ -74,18 +98,14 @@ impl<'a> Tables<'a> {
             out.imports.push((Import { module: "env", name: INDIRECT, ty: 0 }, ty.clone()));
             out.indirect = Some(0);
         }
-        // Table types with element references in the output type namespace.
-        let output_type = |r: Ref, index: u32| -> Result<TableType> {
-            let mut ty = objects[r.0].table_types[index as usize].clone();
-            ty.element = bald_wasm_value_types::remap_value(ty.element, &type_maps[r.0])?;
-            Ok(ty)
-        };
+        // Few symbols are tables, so look for them once.
+        let tables: Vec<Ref> = refs.iter().copied().filter(|r| objects[r.0].symbols[r.1].kind == 5).collect();
         let mut imports = HashMap::new();
         let mut symbols = HashMap::<&str, u32>::new();
-        for &r in refs {
+        for &r in &tables {
             let o = &objects[r.0];
             let s = &o.symbols[r.1];
-            if s.kind != 5 || !s.undefined() || s.name == INDIRECT {
+            if !s.undefined() || s.name == INDIRECT {
                 continue;
             }
             let mut import = o.tables[s.index as usize].clone();
@@ -93,7 +113,7 @@ impl<'a> Tables<'a> {
                 import.module = module;
                 import.name = name.unwrap_or(import.name);
             }
-            let ty = output_type(r, s.index)?;
+            let ty = output_type(objects, type_maps, r, s.index)?;
             let key = (import.module, import.name, ty.clone());
             let index = if let Some(&index) = symbols.get(s.name) {
                 // LLVM gives every table import the function table's minimum, so
@@ -104,72 +124,50 @@ impl<'a> Tables<'a> {
                     return Err(bald_wasm_resolution::link::import_mismatch(objects, "table import type", refs, r));
                 }
                 index
-            } else if let Some(&index) = imports.get(&key) {
-                index
             } else {
-                let index = out.imports.len() as u32;
-                out.imports.push((import.clone(), ty.clone()));
-                imports.insert(key, index);
-                index
+                intern(&mut imports, &mut out.imports, key, || (import, ty))
             };
             symbols.insert(s.name, index);
             out.values.insert(r, index);
         }
         // As in wasm-ld, a shared library also imports its public weak
         // tables, for the loader to override, while code uses its own.
-        for &r in refs.iter().filter(|_| shared) {
+        for &r in tables.iter().filter(|_| shared) {
             let s = &objects[r.0].symbols[r.1];
-            if s.kind == 5 && !s.undefined() && s.weak() && !s.local() && s.flags & 4 == 0 && s.name != INDIRECT {
-                out.imports.push((Import { module: "env", name: s.name, ty: 0 }, output_type(r, s.index)?));
+            if !s.undefined() && s.weak() && !s.local() && s.flags & 4 == 0 && s.name != INDIRECT {
+                out.imports.push((
+                    Import { module: "env", name: s.name, ty: 0 },
+                    output_type(objects, type_maps, r, s.index)?,
+                ));
             }
         }
-        let mut definitions = HashMap::new();
-        for &r in refs {
-            let o = &objects[r.0];
-            let s = &o.symbols[r.1];
-            if s.kind != 5 {
-                continue;
+        // Legacy MVP objects pin the function table to index zero.
+        // Explicit table symbols permit input tables to come first.
+        let base = out.imports.len() as u32;
+        let own = indirect.filter(|(import, _)| !import).map(|(_, ty)| ty);
+        let mut first = false;
+        if own.is_some() && base == 0 && tables.iter().any(|r| !objects[r.0].symbols[r.1].undefined()) {
+            for o in objects {
+                if pins_indirect(o)? {
+                    first = true;
+                    break;
+                }
             }
-            if s.name == INDIRECT {
-                ensure!(s.undefined(), "reserved indirect function table must not be defined in input");
-                if let Some(index) = out.indirect {
+        }
+        let (before, after) = if first { (own, None) } else { (None, own) };
+        if let Some(ty) = before {
+            out.indirect = Some(base);
+            out.definitions.push(ty);
+        }
+        define(objects, type_maps, &tables, base, &mut out.definitions, &mut out.values)?;
+        if let Some(ty) = after {
+            out.indirect = Some(base + out.definitions.len() as u32);
+            out.definitions.push(ty);
+        }
+        if let Some(index) = out.indirect {
+            for r in tables {
+                if objects[r.0].symbols[r.1].name == INDIRECT {
                     out.values.insert(r, index);
-                }
-            } else if !s.undefined() {
-                let ty = output_type(r, s.index)?;
-                let index = *definitions.entry((r.0, s.index)).or_insert_with(|| {
-                    let index = (out.imports.len() + out.definitions.len()) as u32;
-                    out.definitions.push(ty);
-                    index
-                });
-                out.values.insert(r, index);
-            }
-        }
-        if let Some((false, ty)) = indirect {
-            // Legacy MVP objects pin the function table to index zero.
-            // Explicit table symbols permit input tables to come first.
-            let mut legacy = false;
-            if !out.definitions.is_empty() && out.imports.is_empty() {
-                for o in objects {
-                    if pins_indirect(o)? {
-                        legacy = true;
-                        break;
-                    }
-                }
-            }
-            let index = out.imports.len() as u32;
-            if legacy {
-                shift_definitions(index, out.values.values_mut());
-                out.indirect = Some(index);
-                out.definitions.insert(0, ty);
-            } else {
-                out.indirect = Some(index + out.definitions.len() as u32);
-                out.definitions.push(ty);
-            }
-            for &r in refs {
-                let s = &objects[r.0].symbols[r.1];
-                if s.kind == 5 && s.name == INDIRECT {
-                    out.values.insert(r, out.indirect.unwrap());
                 }
             }
         }

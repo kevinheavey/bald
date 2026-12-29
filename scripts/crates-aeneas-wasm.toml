@@ -409,6 +409,47 @@ fun lengths f => do
 "bald_ragged_table.RaggedTable.get" = "fun t i => ok ((t[i.val]?).bind fun r => if h : r.length ≤ Usize.max then some (Slice.from r h) else none)"
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexUsizeSlice.index" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h) else fail .panic | none => fail .panic"
 
+# The numbers of tables that objects define.
+[wasm-tables]
+roots = ["crate::tables::define"]
+include = ["bald_wasm_object::object::_::undefined"]
+labels = true
+arbitrary = true
+cases = "WasmTableCases"
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmTablePlaces = ["define_ok"] }
+
+[wasm-tables.models]
+"Usize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"Pair.Insts.CoreHashHash.hash" = "fail"
+"foldhash.fast.FoldHasher" = "Unit"
+"foldhash.fast.RandomState" = "Unit"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.finish" = "fail"
+"foldhash.fast.FoldHasher.Insts.CoreHashHasher.write" = "fail"
+"foldhash.fast.RandomState.Insts.CoreHashBuildHasherFoldHasher.build_hasher" = "fail"
+# A hash table is the list of its insertions, latest first.
+"hashbrown_1.map.HashMap" = "List (K × V)"
+"hashbrown_1.map.HashMapKVRandomStateGlobal.new" = "ok []"
+"hashbrown_1.map.HashMap.insert" = """
+fun m k v => do
+    let old ← m.foldr (fun (l, w) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq k l
+      if same then ok (some w) else rest) (ok none)
+    ok (old, (k, v) :: m)"""
+# WasmIntern in the entry wasm-values is about this function: the place of the item with this key, or a new item at the end.
+"bald_wasm_values.numbers.intern" = """
+fun ids items key item => do
+    let known ← ids.foldr (fun (l, place) rest => do
+      let same ← corecmpEqInst.partialEqInst.eq key l
+      if same then ok (some place) else rest) (ok none)
+    match known with
+    | some place => ok (place, ids, items)
+    | none => do
+      let place ← lift (UScalar.cast .U32 (alloc.vec.Vec.len items))
+      let x ← coreopsfunctionFnOnceT2TupleTInst.call_once item ()
+      let items ← alloc.vec.Vec.push items x
+      ok (place, (key, place) :: ids, items)"""
+
 # Addresses of data segments and of merged strings.
 [wasm-memory-layout]
 roots = ["crate::place::segments", "crate::Stack::place", "crate::_::heap_base"]
