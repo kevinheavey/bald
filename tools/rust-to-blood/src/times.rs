@@ -3,6 +3,7 @@
 //! A `Duration` and an `Instant` are nanoseconds in a `u64`, a `SystemTime`
 //! those since 1970 in an `i64`, as Blood's own `Timestamp` has them.
 
+use rustc_hir::def_id::DefId;
 use rustc_middle::thir::ExprId;
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
@@ -120,6 +121,36 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let into = if into.ends_with(']') { into } else { format!("{into}[..]") };
                 self.needs.insert("std.sys.Fs");
                 format!("rs.File.read_at({x}, mut {into}, {at})")
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// Functions on files that are passed by their name.
+    pub fn host_item(&mut self, def: DefId, name: &str, args: &[(String, Ty<'tcx>)], span: Span) -> R<Option<String>> {
+        let [(x, t)] = args else { return Ok(None) };
+        if self.tr.tcx.crate_name(def.krate) != rustc_span::sym::std {
+            return Ok(None);
+        }
+        Ok(Some(match name {
+            "File::open"
+            | "File::create"
+            | "File::create_new"
+            | "fs::read"
+            | "fs::read_to_string"
+            | "fs::metadata"
+            | "fs::symlink_metadata"
+            | "fs::read_dir"
+            | "fs::remove_file"
+            | "fs::remove_dir_all"
+            | "fs::create_dir"
+            | "fs::create_dir_all" => {
+                let bytes = self.name_bytes(x, *t, span)?;
+                self.needs.insert("std.sys.Fs");
+                format!("rs.{}({bytes})", name.trim_start_matches("fs::").replace("::", "."))
+            }
+            "Metadata::is_file" | "Metadata::is_dir" | "Metadata::len" => {
+                format!("rs.{}({})", name.replace("::", "."), x.trim_start_matches("move "))
             }
             _ => return Ok(None),
         }))

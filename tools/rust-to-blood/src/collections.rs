@@ -249,6 +249,7 @@ impl<'tcx> Tr<'tcx> {
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
             ty::Adt(..) if self.adt_is(t, "String") => true,
+            ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString)) => true,
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
                 if self.hashed.contains(&name) {
@@ -405,6 +406,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         match (self.tr.named(given), self.tr.named(key)) {
             (Some(Named::Path), Some(Named::Path | Named::PathBuf)) => return Ok(format!("rs.PathBuf.new({x})")),
             (Some(Named::PathBuf), Some(Named::PathBuf | Named::Path)) => return Ok(x),
+            (Some(Named::OsStr), Some(Named::OsStr | Named::OsString)) => return Ok(format!("std.slice.to_vec({x})")),
+            (Some(Named::OsString), Some(Named::OsString | Named::OsStr)) => return Ok(x),
             (None, None) => {}
             _ => return no(span, format!("finding a `{key}` by a `{given}`")),
         }
@@ -460,9 +463,6 @@ impl<'tcx> Cx<'_, 'tcx> {
         let key = args.type_at(0);
         // `collect` keeps the last of two paths that are equal but not the same, and `insert` the first.
         let last = tree && self.gathered.contains(place) && key.walk().any(|a| self.is_name(a));
-        if !tree && key.walk().any(|a| self.is_name(a)) {
-            return no(span, format!("collecting into `{t}`"));
-        }
         if name.ends_with("Map") {
             let ty::Tuple(ts) = item.kind() else { return no(span, "collecting into a map") };
             let x = self.hold(x, item, "entry", span)?;

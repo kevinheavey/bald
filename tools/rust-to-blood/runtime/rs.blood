@@ -971,6 +971,7 @@ pub fn IoError.code(e: IoError) -> Option<i32> {
     }
 }
 
+@derive(std.Eq)
 pub enum VarError { NotPresent, NotUnicode(Vec<u8>) }
 
 pub fn VarError.debug(mut out: str, e: VarError) {
@@ -1264,7 +1265,27 @@ pub fn File.read_to_end(f: File, mut out: Vec<u8>, limit: u64) -> Result<u64, Io
     if result is .Ok(_) { .Ok(got.len()) } else { result }
 }
 
+/// Bytes that are no text add nothing; text that came before an error stays read.
+pub fn File.read_to_string(f: File, mut out: str, limit: u64) -> Result<u64, IoError> needs { std.sys.Fs } {
+    let all: Vec<u8> = []
+    let result = File.read_to_end(f, mut all, limit)
+    match valid_text(all) {
+        .Some(text) => {
+            std.text.push(mut out, text)
+            result
+        }
+        .None => if result is .Ok(_) { .Err(.Message(.InvalidData, "stream did not contain valid UTF-8")) } else { result }
+    }
+}
+
 pub enum SeekFrom { Start(u64), End(i64), Current(i64) }
+
+pub fn File.rewind(f: File) -> Result<(), IoError> needs { std.os.Libc } {
+    match File.seek(f, .Start(0)) {
+        .Ok(_) => .Ok(())
+        .Err(e) => .Err(move e)
+    }
+}
 
 pub fn File.seek(f: File, to: SeekFrom) -> Result<u64, IoError> needs { std.os.Libc } {
     if to is .Start(n) && n > 9223372036854775807 { return .Err(.Os(22)) }
@@ -3351,6 +3372,12 @@ pub fn is_boundary(s: str, at: u64) -> bool {
 }
 
 /// `std.bytes.trim_ascii_end` also takes vertical tabs away.
+pub fn trim_ascii_start(b: [u8]) -> [u8] {
+    let at: u64 = 0
+    while at < b.len() && std.text.is_ascii_space(b[at]) { at += 1 }
+    b[at..b.len()]
+}
+
 pub fn trim_ascii_end(b: [u8]) -> [u8] {
     let end = b.len()
     while end > 0 && std.text.is_ascii_space(b[end - 1]) { end -= 1 }

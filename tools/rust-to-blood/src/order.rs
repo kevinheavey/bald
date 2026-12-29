@@ -96,7 +96,15 @@ impl<'tcx> Acts<'_, 'tcx> {
         }
         match tcx.crate_name(id.krate).as_str() {
             "core" | "alloc" | "hashbrown" => false,
-            "std" => !path.starts_with("std::collections::"),
+            "std" if path.trim_start_matches('<').starts_with("std::path::") => {
+                // These ask the file system.
+                let last = path.rsplit("::").next().unwrap();
+                ["metadata", "canonicalize", "exists", "is_", "read_", "absolute"].iter().any(|n| last.contains(n))
+            }
+            "std" => {
+                let path = path.trim_start_matches('<');
+                !["std::collections::", "std::ffi::"].iter().any(|start| path.starts_with(start))
+            }
             _ => true,
         }
     }
