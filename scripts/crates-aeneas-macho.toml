@@ -106,10 +106,22 @@ cases = "MachoThunkCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], MachoBytes = [], MachoWords = [], MachoThunk = ["direct_iff", "thunk"] }
 
 [macho-loh]
-roots = ["crate::carry_out_all"]
-include = ["bald_aarch64_encoding::_", "bald_macho_types::_", "bald_macho_read::hints::MachoLoh"]
+roots = ["crate::carry_out_all", "crate::object_code", "crate::apply_object"]
+include = ["bald_aarch64_encoding::_", "bald_macho_types::_", "bald_macho_read::hints::MachoLoh", "bald_binary_read::endian::_", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::_::is_section", "bald_macho_core::SectionExtent", "bald_macho_core::_::allocated", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::is_code", "bald_ragged_table::_", "bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_parallel_write::image::_::len"]
 cases = "MachoHintCases"
-modules = { Straight = [], WideInts = [], LoopRounds = [], MachoHintWords = ["same_page_is", "encode_adr_is", "literal_load_is", "with_offset_is", "fold_is"], MachoHintGroups = ["short_adrp_add_same", "short_adrp_ldr_same", "short_adrp_add_memory_same", "short_got_same", "short_got_memory_same"], MachoHints = ["plain_lawful", "carry_out_is", "pass", "hints_loosened"] }
+modules = { Straight = [], WideInts = [], LoopRounds = [], MachoHintWords = ["same_page_is", "encode_adr_is", "literal_load_is", "with_offset_is", "fold_is"], MachoHintGroups = ["short_adrp_add_same", "short_adrp_ldr_same", "short_adrp_add_memory_same", "short_got_same", "short_got_memory_same"], MachoHints = ["plain_lawful", "carry_out_is", "pass", "hints_loosened"], StubBytes = [], LeFields = [], IteratorStream = [], MachoHintSpots = ["words_set"], MachoHintFind = ["find_is", "after_stays", "locate_is"], MachoHintSlot = ["location_is"], MachoHintCode = ["code_lawful"], MachoHintRanges = ["ranges_is"], MachoHintObject = ["object_hints"], MachoPlacedAt = ["placement_get"], MachoHintExample = ["sound", "carried_out"] }
+
+# `ImageMut` is a view of the whole image, whose bytes the model has as one slice. A set of folds is a test for its members.
+[macho-loh.models]
+"bald_parallel_write.SharedMut.impl.len" = "fun bytes => ok bytes.ptr.len"
+"bald_parallel_write.image.ImageMut.Insts.CoreOpsIndexIndexRangeUsizeSliceU8.index" = "fun out range => core.slice.index.SliceIndexRangeUsizeSlice.index range out.bytes.ptr"
+"bald_parallel_write.image.ImageMut.Insts.CoreOpsIndexIndexMutRangeUsizeSliceU8.index_mut" = "fun out range => do let (bytes,back) ← core.slice.index.SliceIndexRangeUsizeSlice.index_mut range out.bytes.ptr; ok (bytes,fun bytes => { bytes := { out.bytes with ptr := back bytes } })"
+"bald_macho_folds.Folds" = "bald_macho_ids.AtomId → Bool"
+"bald_macho_folds.Folds.contains_key" = "fun folds atom => ok (folds atom)"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (.new T)"
+"bald_input_copy_hash.Plans" = "Unit"
+"bald_macho_references.References" = "Unit"
+"bald_macho_section_name.SectionName" = "Str"
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.

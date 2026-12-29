@@ -214,7 +214,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Now |
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
-| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks | Now |
+| [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints are done | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -3680,7 +3680,7 @@ threads and on types held for 114 links, half of them with threads. They are pro
 It is proved for [the Mach-O linker in Lean](macho-linker.md) on every command (`reference_equivalent`). [Its stages](macho-link-claim.md#stages) together say exactly what
 the claim does (`right_iff`), and proofs of the stages prove the claim (`join`). On real and random links, each image of Bald that the checker sees is right.
 
-**Proved about Bald's Rust:** [optimization hints](macho-link-claim.md#optimization-hints) are carried out as the claim allows (`hints_loosened`). That is the first stage proved, not
+**Proved about Bald's Rust:** [optimization hints](macho-link-claim.md#optimization-hints) are carried out as the claim allows (`object_hints`). That is the first stage proved, not
 the first of a link: it needs no other stage.
 
 **Next:** selection. `bald_macho_driver_selection::extract` loads archive members, and `bald_macho_symbol_plan::resolve` chooses the definition of each name.
@@ -3695,7 +3695,7 @@ the first of a link: it needs no other stage.
 | A. Selection | `Selects`, `Chosen` | The loading of archive members, above | Large. This stream goes on with it |
 | B. Liveness | `Keeps` | `bald_macho_live::compute`. Wait for the records of A | Medium |
 | C. Addresses | `Laid`, `Places` | `bald_macho_section_merge::merge`, then `bald_macho_layout::layout` | Large |
-| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes`, and the store of words that `Hinted` assumes | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
+| D. [Fields](#stream-151-mach-o-fields) | `Cells`, `Fields`, `Bytes` | `bald_macho_finish_relocate::relocate`. The formula and bytes of each relocation type are proved | Large |
 | E. Pointers and startup | `Pointers`, `Exports`, `Starting` | `bald_macho_exports::collect`. The writers of both encodings and of the trie are proved | Medium |
 | F. Unwinding | `Unwinding` | `bald_macho_unwind_write::unwind_info`. Its pages are proved | Medium |
 | G. Header and libraries | `Asked`, `Libraries`, `Readable` | `bald_macho_commands` | Medium |
@@ -3847,13 +3847,17 @@ then the options, with those that objects ask for (`LC_LINKER_OPTION`).
 
 Stages `Cells`, `Fields` and `Bytes` of [the Mach-O claim](macho-link-claim.md#stages).
 
+**Proved:** Bald finds, reads and stores the words that [optimization hints](macho-link-claim.md#optimization-hints) are about, for a whole object (`object_hints`), given that layout
+puts code sections apart.
+
 **Next:**
 
-1. The part of `bald-macho-loh` that finds, reads and stores instruction words and looks up GOT slots does what its interface says. [Optimization hints](macho-link-claim.md#optimization-hints) assumes that.
-2. `bald_macho_finish_relocate::relocate` calls the proved formula once for each relocation, with the address that the claim means, and leaves other bytes alone.
+1. The loops of `bald_macho_reloc` call the proved formula once for each relocation and leave other bytes alone. A loop over a small trait, in `bald-macho-reloc-field`,
+   lets [the proofs of each type](macho-link-relocations.md#balds-own-code) apply directly. Then what the trait says about symbols (`Symbol` and `Section`) from Bald's tables.
+2. `MachoLinkBaldPlaces`: how placements, sections and slots are read as the claim's addresses, on top of the records of streams 150 and 141.
 3. Each stub, thunk and cell leads to its symbol.
 
-**Done when** the three stages are proved about Bald, given the addresses and the chosen definitions, and the hints proof assumes nothing about stored words.
+**Done when** the three stages are proved about Bald, given the addresses and the chosen definitions.
 
 ## Not planned
 

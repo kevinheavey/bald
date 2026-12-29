@@ -577,15 +577,29 @@ fn any_within(inputs: &HintInputs, oi: ObjectId, object: &MachoObject) -> bool {
     })
 }
 
+/// The code that an object's hints are about, unless there are none here.
+#[inline]
+fn object_code<'a, 'o>(
+    out: ImageMut<'o>,
+    inputs: &'a HintInputs<'a>,
+    oi: ObjectId,
+    object: &MachoObject,
+    folds: &'a Folds,
+) -> Option<ObjectCode<'a, 'o>> {
+    if object.optimization_hints.is_empty() || !any_within(inputs, oi, object) {
+        return None;
+    }
+    let sections = code_ranges(object);
+    Some(ObjectCode { out, inputs, folds, object: oi, sections, last: None })
+}
+
 /// Apply an object's hints but those in folded atoms, and return how many
 /// changed code.
 fn apply_object(out: ImageMut<'_>, inputs: &HintInputs, oi: ObjectId, object: &MachoObject, folds: &Folds) -> usize {
-    if object.optimization_hints.is_empty() || !any_within(inputs, oi, object) {
-        return 0;
+    match object_code(out, inputs, oi, object, folds) {
+        Some(mut code) => carry_out_all(&mut code, &object.optimization_hints),
+        None => 0,
     }
-    let sections = code_ranges(object);
-    let mut code = ObjectCode { out, inputs, folds, object: oi, sections, last: None };
-    carry_out_all(&mut code, &object.optimization_hints)
 }
 
 #[cfg(test)]
