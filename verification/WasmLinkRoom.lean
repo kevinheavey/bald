@@ -190,6 +190,47 @@ theorem data_recounted {n : Nat} {short long rest : ByteArray} {ds : Array Data}
   simp only [ByteArray.size_append, beq_iff_eq] at h2 ⊢
   omega
 
+private theorem stands_of_spelled {b : ByteArray} {p : Nat} {s : List UInt8} (h : Spelled b p s) (le : p ≤ b.size) : At b p s.toByteArray := by
+  induction s generalizing p with
+  | nil =>
+    refine ⟨b.extract 0 p, b.extract p b.size, ?_, by simp; omega⟩
+    simp only [List.toByteArray_nil, ByteArray.append_empty, ByteArray.extract_append_extract]
+    simp [Nat.max_eq_right le]
+  | cons c cs ih =>
+    obtain ⟨⟨lt, e⟩, rest⟩ := h
+    obtain ⟨pre, post, same, size⟩ := ih rest lt
+    have split : (c :: cs).toByteArray = single c ++ cs.toByteArray := by apply ByteArray.ext; simp [single]
+    have cut : pre = b.extract 0 p ++ single c := by
+      have : pre = b.extract 0 (p+1) := by rw [same, ByteArray.append_assoc, ← size, ByteArray.extract_append_eq_left rfl]
+      rw [this, ← e]
+      apply ByteArray.ext
+      simp only [ByteArray.data_extract, ByteArray.data_append, single, List.data_toByteArray]
+      apply Array.ext'
+      have lt' : p < b.data.size := lt
+      simp only [Array.toList_extract, Array.toList_append, List.extract_eq_take_drop, List.drop_zero, Nat.sub_zero]
+      rw [List.take_add_one]
+      simp only [Array.getElem?_toList, Array.getElem?_eq_getElem lt']
+      rfl
+    refine ⟨b.extract 0 p, post, ?_, by simp; omega⟩
+    rw [split, ← ByteArray.append_assoc, ← cut]
+    exact same
+
+/-- The number of data segments, and what follows it. -/
+theorem counted_data {c : ByteArray} {ds : Array Data} (h : dataSection.get c = .ok ds) :
+    ∃ n short rest, Reads Codec.u32.get short n ∧ c = short ++ rest ∧ getUnsigned 32 c 0 = .ok (n, short.size) := by
+  unfold dataSection Codec.block Codec.vec at h
+  obtain ⟨⟨v, stop⟩, h, _⟩ := bind_ok.mp h
+  simp only [Bind.bind] at h
+  split at h
+  · rename_i n q read
+    have read : getUnsigned 32 c 0 = .ok (n, q) := read
+    obtain ⟨fits, k, pos, le, rfl, bound, spelled⟩ := (getUnsigned_iff 32 (by decide) _ _ _ _).mp read
+    obtain ⟨pre, rest, same, size⟩ := stands_of_spelled spelled (Nat.zero_le _)
+    obtain rfl : pre = .empty := ByteArray.size_eq_zero_iff.mp size
+    refine ⟨n, (padded k n).toByteArray, rest, fun b p a => ?_, by simpa using same, by simpa using read⟩
+    exact (getUnsigned_iff 32 (by decide) _ _ _ _).mpr ⟨fits, k, pos, le, by simp, bound, Frame.spelled_at a⟩
+  · cases h
+
 /-! ## Files with room -/
 
 def roomName : String := "bald.room"
