@@ -257,7 +257,9 @@ theorem arrange_ok {T : Type} (clone : core.clone.Clone T) (same : ∀ x y, clon
     obtain ⟨z, c, d⟩ := moves j i hj
     refine ⟨y, a, ?_⟩
     rw [b, c, ← d, at_]
-  · obtain ⟨p, hp⟩ := mem i (by have := (List.getElem?_eq_some_iff.mp hi).1; omega)
+  · change places1.val[i]? = some x at hi
+    change places1.val[j]? = some x at hj
+    obtain ⟨p, hp⟩ := mem i (by have := (List.getElem?_eq_some_iff.mp hi).1; omega)
     obtain ⟨q, hq⟩ := mem j (by have := (List.getElem?_eq_some_iff.mp hj).1; omega)
     obtain ⟨y, a, b⟩ := puts p i hp
     obtain ⟨z, c, d⟩ := puts q j hq
@@ -314,7 +316,7 @@ theorem add_ok {n : Nat} {order : alloc.vec.Vec Std.U32} {seen : Slice Bool} (h 
     have list : nums order1.val = nums order.val ++ [i.val] := by simp [nums, push]
     refine ⟨⟨by simp [core.mem.replace, put, h.size], ?_, fun j => ?_⟩, by simp [list], fun j hj => by simp [list, hj]⟩
     · rw [list]
-      exact List.nodup_append.mpr ⟨h.once, by simp, by simpa using fun a ha e => out (e ▸ ha)⟩
+      exact List.nodup_append.mpr ⟨h.once, by simp, fun a ha b hb e => out (by rw [← List.mem_singleton.mp hb, ← e]; exact ha)⟩
     · simp only [core.mem.replace, put, marked, list, List.mem_append, List.mem_singleton]
       exact Or.comm
 
@@ -382,9 +384,8 @@ theorem reorder_ok (imports : alloc.vec.Vec bald_wasm_object.object.Import) (ref
     unfold got_order.reorder_loop2.body
     by_cases more : r.start.val < r.end.val
     · obtain ⟨⟨o, r'⟩, step, rfl, next, last⟩ := Wasm.Cut.returned (core.iter.range.IteratorRange.next_U32_some_spec r more)
-      rw [step]
       refine Gives.step fun ⟨o1, r1⟩ eq => ?_
-      cases ok_inj eq
+      cases ok_inj (step.symm.trans eq)
       refine Gives.step fun ⟨s, back⟩ borrow => Gives.step fun ⟨order2, s1⟩ added => Gives.ret ?_
       obtain ⟨view, give⟩ := lent borrow
       obtain ⟨a, b, keep⟩ := add_ok (view ▸ h : Seen _ _ s.val) r.start _ added
@@ -394,9 +395,8 @@ theorem reorder_ok (imports : alloc.vec.Vec bald_wasm_object.object.Import) (ref
       · exact keep j (done j l small)
       · subst l; exact b
     · obtain ⟨⟨o, r'⟩, step, rfl, _⟩ := Wasm.Cut.returned (core.iter.range.IteratorRange.next_U32_none_spec r (by omega))
-      rw [step]
       refine Gives.step fun ⟨o1, r1⟩ eq => ?_
-      cases ok_inj eq
+      cases ok_inj (step.symm.trans eq)
       refine Gives.ret ((List.perm_ext_iff_of_nodup h.once List.nodup_range).mpr fun j => ?_)
       rw [List.mem_range]
       constructor
@@ -406,16 +406,20 @@ theorem reorder_ok (imports : alloc.vec.Vec bald_wasm_object.object.Import) (ref
       · intro lt
         exact done j (by rw [ends, c] at more; omega) lt
   refine Gives.step fun it iter => Gives.step fun e enum => Gives.step fun ⟨b, _⟩ alike => ?_
-  dsimp only
-  split
-  · exact Gives.ret ⟨fun _ => rfl, nofun⟩
-  · refine Gives.step fun ⟨places, moved⟩ put => Gives.ret ⟨nofun, fun p e => ?_⟩
+  cases b with
+  | true => exact Gives.ret ⟨fun _ => rfl, nofun⟩
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    refine Gives.step fun ⟨places, moved⟩ put => Gives.ret ⟨nofun, fun p e => ?_⟩
     cases e
     refine arrange_ok _ (fun x y copied => ?_) imports _ ?_ small _ put
-    · sorry
+    · obtain ⟨m, n, t⟩ := x
+      exact (ok_inj (copied : (ok ⟨m, n, t⟩ : Result bald_wasm_object.object.Import) = ok y)).symm
     · rw [deref]; exact h3
 
 #print axioms intern_ok
+#print axioms places_ok
+#print axioms moved_ok
 #print axioms arrange_ok
 #print axioms add_ok
 #print axioms reorder_ok

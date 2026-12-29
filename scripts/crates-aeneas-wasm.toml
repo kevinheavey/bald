@@ -292,7 +292,7 @@ roots = ["crate::numbers::intern", "crate::numbers::arrange", "crate::got_order:
 include = ["bald_wasm_got_module::_::of", "bald_wasm_got_module::GotModule", "bald_wasm_object::object::Import", "bald_wasm_object::object::_::clone"]
 labels = true
 cases = "WasmPlacesCases"
-modules = { Straight = [], PartialLoop = ["returns"], WasmCut = [] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["intern_ok", "places_ok", "moved_ok", "arrange_ok", "add_ok", "reorder_ok"] }
 
 [wasm-import-names.models]
 # A hash table is the list of its entries. Hashing never runs.
