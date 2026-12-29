@@ -68,17 +68,11 @@ pub fn rewrite(
     if tls.is_some() || !state.tls_alignments.is_empty() {
         state.tls_alignments.retain(|&(object, _)| !state.in_patch.contains(&(object as usize)));
         for ((oi, object), layout) in objects.iter().zip(layouts) {
-            let alignment = layout
-                .placed
-                .iter()
-                .filter(|p| {
-                    let name = object.section_name_at(p.section);
-                    bald_coff_types::section_family::is_tls(name)
-                })
-                .map(|p| bald_coff_types::align_of_characteristics(object.sections[p.section].characteristics))
-                .max()
-                .unwrap_or(0)
-                .min(8192);
+            let alignment = bald_pe_tls_alignment::largest(layout.placed.len(), |index| {
+                let section = layout.placed[index].section;
+                bald_coff_types::section_family::is_tls(object.section_name_at(section))
+                    .then(|| object.sections[section].characteristics)
+            });
             if alignment != 0 {
                 state.tls_alignments.push((*oi as u32, alignment as u16));
             }
@@ -91,10 +85,9 @@ pub fn rewrite(
         let at = state.file_offset(rva, len).ok_or("the TLS directory is outside the image")?;
         image.read(at, len as usize).ok_or("the TLS directory is truncated")?;
         if template {
-            let alignment = state.tls_alignments.iter().map(|&(_, a)| a).max().unwrap_or(0);
-            let bits = if alignment == 0 { 0 } else { (alignment.trailing_zeros() + 1) << 20 };
+            let alignments: Vec<_> = state.tls_alignments.iter().map(|&(_, a)| u64::from(a)).collect();
             let field = at + if pe32 { 20 } else { 36 };
-            let flags = (read32(image, field)? & !bald_coff_types::IMAGE_SCN_ALIGN_MASK) | bits;
+            let flags = bald_pe_tls_alignment::characteristics(read32(image, field)?, &alignments);
             write(image, field, &flags.to_le_bytes())?;
         }
         directory::<9>(image, headers, rva, len as u32)?;

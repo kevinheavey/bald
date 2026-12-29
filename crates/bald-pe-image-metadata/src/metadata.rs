@@ -301,25 +301,19 @@ fn set_tls_alignment(
             if !object.has_sections(SectionFamilies::TLS) {
                 return 0;
             }
-            placements
-                .iter()
-                .zip(&object.sections)
-                .enumerate()
-                .filter(|(index, (placement, _))| {
-                    let name = object.section_name_at(*index);
-                    !placement.dropped() && !placement.folded && bald_coff_types::section_family::is_tls(name)
-                })
-                .map(|(_, (_, header))| bald_coff_types::align_of_characteristics(header.characteristics))
-                .max()
-                .unwrap_or(0)
-                .min(8192)
+            bald_pe_tls_alignment::largest(placements.len().min(object.sections.len()), |index| {
+                let placement = &placements[index];
+                let counts = !placement.dropped()
+                    && !placement.folded
+                    && bald_coff_types::section_family::is_tls(object.section_name_at(index));
+                counts.then(|| object.sections[index].characteristics)
+            })
         })
         .collect();
     if record {
         let nonzero = alignments.iter().enumerate().filter(|&(_, &alignment)| alignment != 0);
         providers.extend(nonzero.map(|(oi, &alignment)| (oi as u32, alignment as u16)));
     }
-    let align = alignments.into_iter().max().unwrap_or(0).min(8192);
     let section = &prepared.outsecs[directory.out.index()];
     // `tls_directory` has already bounded the directory by the section's
     // initialized bytes; never patch beyond them into a neighbour.
@@ -333,9 +327,8 @@ fn set_tls_alignment(
     let Some(field) = file.get_mut(at..at + 4) else {
         return providers;
     };
-    let bits = if align == 0 { 0 } else { (align.trailing_zeros() + 1) << 20 };
     let value = u32::from_le_bytes(field.try_into().unwrap());
-    let value = (value & !bald_coff_types::IMAGE_SCN_ALIGN_MASK) | bits;
+    let value = bald_pe_tls_alignment::characteristics(value, &alignments);
     field.copy_from_slice(&value.to_le_bytes());
     providers
 }

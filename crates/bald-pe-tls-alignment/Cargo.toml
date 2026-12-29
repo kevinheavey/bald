@@ -1,0 +1,15 @@
+[package]
+name = "bald-pe-tls-alignment"
+version = "1.0.0"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff-types.workspace = true
+
+[lints]
+workspace = true

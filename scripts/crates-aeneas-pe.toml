@@ -461,6 +461,12 @@ PeRelocDiscarded = ["width_entry", "clear_follows"]
 PeRelocGnu = ["form_entry", "gnu_follows"]
 PeRelocThunk = ["range_follows", "absolute_follows", "jump_follows", "branch_bits", "branch_offset_fits"]
 
+[pe-tls-alignment]
+roots = ["crate::largest", "crate::characteristics"]
+include = ["bald_coff_types::_"]
+cases = "TlsAlignmentCases"
+modules = { Straight = [], TlsAlignment = ["largest_covers", "characteristics_cover"], PeTlsStage = ["enough"] }
+
 [pe-image-metadata]
 roots = ["crate::exceptions::write"]
 include = ["bald_binary_read::endian::_"]

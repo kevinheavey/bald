@@ -3938,7 +3938,7 @@ Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#s
 
 1. `Rowed` and `Clear` for [the table of exception rows](pe-link-claim.md#exception-rows). They need from D where `.pdata` sections are before the sort, from C their fields, and from E that a
    row stays with its function. The stage follows from them for x64 and ARM64.
-2. `set_tls_alignment` for the alignment that [`threaded_stage`](pe-link-claim.md#tables-of-the-c-runtime) needs, and `Registered` for the handlers of i386.
+2. `Registered` for the handlers of i386, and which sections `set_tls_alignment` counts. The rest of [thread-local storage](pe-link-claim.md#tables-of-the-c-runtime) is proved.
 3. `Link.Follows` for lists of functions, given the order from D.
 4. The rest of `build_inputs` in [bald-pe-resources](../crates/bald-pe-resources/src/resources.rs). [The reader, the merge and the writer of the trees are proved](pe-link-claim.md#resources). Left are the data that
    relocations lead to, the code that joins the three, and the object around the tree.

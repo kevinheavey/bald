@@ -377,10 +377,13 @@ On 2026-12-29 a check of the finished files found `Rowed` true for all 186 files
 
 - `threaded_stage` in [PeLinkThreaded](../verification/PeLinkThreaded.lean): thread-local data are in the template (`Threaded`). It takes the stages of liveness, places and contents, and
   the directory. The loader reads the two ends that the fields of `_tls_used` ask for (`lead_word`), and the order of the table puts every section between them.
-  It assumes that the alignment in the directory is enough (`enough`), that parts have addresses above zero (`positive`), and that the image fits the address space (`room`).
+  It assumes that the alignment in the directory is enough, that parts have addresses above zero (`positive`), and that the image fits the address space (`room`).
   [PeLinkMembers](../verification/PeLinkMembers.lean) says which sections are members of a table (`tables_mem`).
 
-Nobody has proved yet that Bald writes enough alignment (`set_tls_alignment`), or `Registered` of [`Security`](../crates/bald-pe-security/src/lib.rs).
+- `enough` in [PeTlsStage](../verification/aeneas/PeTlsStage.lean): it is, for each section that [`largest`](../crates/bald-pe-tls-alignment/src/lib.rs) counted, if `characteristics` wrote the
+  field. Full links and relinks use the same two functions. `counted` is left: that `set_tls_alignment` passes each placed thread-local section of each object to them.
+
+Nobody has proved yet `Registered` of [`Security`](../crates/bald-pe-security/src/lib.rs).
 
 ### Places
 

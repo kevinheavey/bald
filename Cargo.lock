@@ -20758,6 +20758,7 @@ dependencies = [
  "bald-pe-image-layout",
  "bald-pe-locations",
  "bald-pe-resolve-target",
+ "bald-pe-tls-alignment",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
@@ -21416,6 +21417,7 @@ dependencies = [
  "bald-pe-incr-place",
  "bald-pe-incr-state",
  "bald-pe-incr-tables",
+ "bald-pe-tls-alignment",
  "bald-relink-reason",
 ]
 
@@ -23341,6 +23343,13 @@ dependencies = [
  "bald-pe-driver-types",
  "bald-pe-msvc-inputs",
  "bald-rayon",
+]
+
+[[package]]
+name = "bald-pe-tls-alignment"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-types",
 ]
 
 [[package]]
