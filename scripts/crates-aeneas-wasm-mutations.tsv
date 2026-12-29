@@ -140,3 +140,8 @@ OnceBase	wasm-runtime	src/runtime.rs	&& !tls_set;	&& tls_set;	some [65, 192, 0, 
 OncePublish	wasm-runtime	src/runtime.rs	i32(body, 2);	i32(body, 1);	some [32, 0, 65, 2]	some [32, 0, 65, 1]	WasmRuntimeCode	init_memory_reads
 OnceWake	wasm-runtime	src/runtime.rs	atomic::<0>(body);	atomic::<0x17>(body);	some [254, 0, 2, 0]	some [254, 23, 2, 0]	WasmRuntimeCode	init_memory_reads
 OnceDrop	wasm-runtime	src/runtime.rs	if !segment.tls	if segment.tls	some [252, 9, 0, 11]	some [252, 9, 1, 11]	WasmRuntimeCode	init_memory_reads
+WinnerFirst	wasm-resolution	src/winner.rs	if after > before {	if after >= before {	some (some 0)	some (some 1)	WasmWinner	ordinary_exact
+WinnerStrong	wasm-resolution	src/winner.rs	after == 2 && !rules.multiple	after == 2 && rules.multiple	some none	some (some 0)	WasmWinner	ordinary_exact
+WinnerGone	wasm-resolution	src/winner.rs	if objects[new.0].discarded(	if !objects[new.0].discarded(	some 1	some 0	WasmWinner	record_exact
+WinnerKept	wasm-resolution	src/winner.rs	rank(symbol) >= rank(other)	rank(symbol) > rank(other)	some true	some false	WasmWinner	keep_exact
+WinnerDropped	wasm-resolution	src/winner.rs	&& !objects[r.0].discarded(symbol)	&& objects[r.0].discarded(symbol)	some true	some false	WasmWinner	keep_exact

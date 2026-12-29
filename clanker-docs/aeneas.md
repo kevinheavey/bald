@@ -2356,6 +2356,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmReplayMeaning](../verification/aeneas/WasmReplayMeaning.lean): Bald reads files, and loads archive members, in the
   Lean linker's order. [What it says and assumes](wasm-link-claim.md#the-order-of-the-files). A structure that holds a `dyn Fn` lives in a
   higher universe, so [WasmReplay](../verification/aeneas/WasmReplay.lean) has its own `bind_ok`, and `folds` and `walks` for loops over slices.
+- [WasmWins](../verification/aeneas/WasmWins.lean) and [WasmWinner](../verification/aeneas/WasmWinner.lean): Bald picks the Lean
+  linker's [definition of each name](wasm-link-claim.md#the-definition-of-each-name).
 - [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
   written as `tableType` writes them, and a file's moved type section as
   `funcType.vec` writes the renamed types. When only used types are kept, each

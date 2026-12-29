@@ -28116,6 +28116,7 @@ dependencies = [
  "bald-wasm-parse",
  "bald-wasm-replay-variants",
  "bald-wasm-reports",
+ "bald-wasm-resolution",
  "bald-wasm-select",
  "bald-wasm-signature-variants",
  "bald-wasm-symbol-ranks",
@@ -29542,6 +29543,7 @@ dependencies = [
  "bald-wasm-binary",
  "bald-wasm-definitions",
  "bald-wasm-object",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

@@ -1,6 +1,7 @@
 use super::*;
 use bald_wasm_binary::binary::{blob, name, section, uint};
 use bald_wasm_inputs::inputs::{ArchivePool, EagerInputs};
+use bald_wasm_resolution::winner::record_definition;
 
 #[test]
 fn parallel_definition_buckets_preserve_winners_and_conflict_fallback() {
@@ -59,7 +60,7 @@ fn parallel_definition_buckets_preserve_winners_and_conflict_fallback() {
         let mut slots = Vec::new();
         let complete = objects.iter().enumerate().all(|(oi, object)| {
             object.symbols.iter().enumerate().all(|(si, symbol)| {
-                record_definition(&mut slots, names.find(symbol.name).unwrap(), &objects, &opts, &lto, (oi, si))
+                record_definition(&mut slots, names.find(symbol.name).unwrap(), &objects, rules(&opts, &lto), (oi, si))
                     .is_some()
             })
         });
@@ -68,11 +69,10 @@ fn parallel_definition_buckets_preserve_winners_and_conflict_fallback() {
             let defs = Definitions::Interned { names, slots };
             assert_eq!(defs.iter().map(|(&k, &v)| (k, v)).collect::<BTreeMap<_, _>>(), expected.clone().unwrap(),);
         }
-        let bitcode = (&lto.winning_bitcode, lto.generated.as_slice());
+        let rules = rules(&opts, &lto);
         for threads in [1, 2, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-            let parallel =
-                bald_test_support_par::par(|par| parallel_definitions(par, &objects, &active, &opts, bitcode, &pool));
+            let parallel = bald_test_support_par::par(|par| parallel_definitions(par, &objects, &active, rules, &pool));
             assert_eq!(
                 parallel.as_ref().map(|defs| defs.iter().map(|(&k, &v)| (k, v)).collect::<BTreeMap<_, _>>()),
                 expected,

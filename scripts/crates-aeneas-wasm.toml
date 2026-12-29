@@ -134,7 +134,7 @@ include = ["bald_wasm_load_order_types::_", "bald_wasm_load_symbols::_"]
 arbitrary = true
 cases = "WasmReplayCases"
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?" }
-modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"] }
+modules = { Straight = [], PartialLoop = [], WasmReplay = ["order_exact"], WasmReplayMeaning = ["order_right"], WasmWins = ["wins", "definitions_right"] }
 
 # The numbers that go into the fields of code and data, and the loop that stores them.
 [wasm-patch]
@@ -221,3 +221,10 @@ fun lengths value => do
     let sizes ← alloc.vec.FromIteratorVec.iterToList coreitertraitscollectIntoIteratorT1UsizeClause1_IntoIterInst.iteratorInst it []
     ok (sizes.map fun n => List.replicate n.val value)"""
 "bald_ragged_table.RaggedTable.Insts.CoreOpsIndexIndexMutUsizeSlice.index_mut" = "fun t i => match t[i.val]? with | some r => if h : r.length ≤ Usize.max then ok (Slice.from r h, fun s => t.set i.val s.val) else fail .panic | none => fail .panic"
+
+[wasm-resolution]
+roots = ["crate::winner::ordinary_winner", "crate::winner::record_definition", "crate::winner::keep_first_definitions"]
+include = ["bald_wasm_object::object::_"]
+arbitrary = true
+cases = "WasmWinnerCases"
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmWinner = ["ordinary_exact", "record_exact", "keep_exact", "winner_right"] }

@@ -1,13 +1,10 @@
-use crate::{
-    Options,
-    object::{Object, Symbol},
-};
+use crate::{Options, object::Object};
 use anyhow::{Result, ensure};
 use bald_input_archive::display_name as member;
 use bald_wasm_binary::Ref;
 use bald_wasm_definitions::definitions::Definitions;
 use bald_wasm_object::object::ComdatKind;
-use bald_wasm_resolution::link::same_function_type;
+use bald_wasm_resolution::winner::{Rules, ordinary_winner, rank};
 use hashbrown::{HashMap, HashSet};
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
@@ -125,8 +122,7 @@ pub fn definitions<'a>(
             && pool.current_num_threads() > 1
             && !opts.relocatable()
             && objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024
-    }) && let Some(defs) =
-        { parallel_definitions(par, objects, active, opts, (&lto.winning_bitcode, &lto.generated), pool) }
+    }) && let Some(defs) = { parallel_definitions(par, objects, active, rules(opts, lto), pool) }
     {
         return Ok((defs, BTreeMap::new()));
     }
@@ -165,103 +161,16 @@ pub fn definitions<'a>(
     Ok((defs, variants))
 }
 
-// Ordinary selection has no diagnostic side effects. Exceptional conflicts
-// retry the ordered variant/diagnostic pass after all workers finish.
-fn ordinary_winner(
-    objects: &[Object<'_>],
-    opts: &Options,
-    bitcode: (&HashSet<String>, &[usize]),
-    old: Ref,
-    new: Ref,
-) -> Option<Ref> {
-    let prev = &objects[old.0].symbols[old.1];
-    let symbol = &objects[new.0].symbols[new.1];
-    if prev.kind != symbol.kind || (symbol.kind == 0 && !same_function_type(objects, old, new).unwrap_or(false)) {
-        return None;
-    }
-    if bitcode.0.contains(symbol.name) {
-        let new_lto = bitcode.1.contains(&new.0);
-        let old_lto = bitcode.1.contains(&old.0);
-        if new_lto != old_lto {
-            return Some(if new_lto { new } else { old });
-        }
-    }
-    if !prev.weak() && !symbol.weak() && !prev.common() && !symbol.common() && !opts.allow_multiple_definition {
-        return None;
-    }
-    Some(if rank(symbol) > rank(prev) { new } else { old })
-}
-
-/// As in wasm-ld, a definition met first keeps its name against an equally
-/// strong one listed before it: one in a member that its own object, still
-/// being parsed, extracted (see load_order::Order::first_definitions).
-pub fn keep_first_definitions<'a>(
-    objects: &[Object<'a>],
-    lto: &crate::lto::Lto,
-    defs: &mut Definitions<'a>,
-    first: &[Ref],
-) {
-    for &r in first {
-        let symbol = &objects[r.0].symbols[r.1];
-        let Some(&current) = defs.get(symbol.name) else {
-            continue;
-        };
-        let other = &objects[current.0].symbols[current.1];
-        if current != r
-            && other.kind == symbol.kind
-            && rank(symbol) >= rank(other)
-            && !objects[r.0].discarded(symbol)
-            && !lto.winning_bitcode.contains(symbol.name)
-            && (symbol.kind != 0 || same_function_type(objects, r, current).unwrap_or(false))
-        {
-            defs.insert(symbol.name, r);
-        }
-    }
-}
-
-/// Definition strength: weak < common < strong.
-fn rank(s: &Symbol) -> u8 {
-    if s.weak() {
-        0
-    } else if s.common() {
-        1
-    } else {
-        2
-    }
-}
-
-// Archive closure supplies the same definitions in input order as the final
-// selection pass. Reuse its name IDs, but defer all exceptional diagnostics to
-// the full pass so signature conflicts keep their diagnostic precedence.
-pub fn record_definition<'a>(
-    slots: &mut Vec<Option<(&'a str, Ref)>>,
-    id: usize,
-    objects: &[Object<'a>],
-    opts: &Options,
-    lto: &crate::lto::Lto,
-    new: Ref,
-) -> Option<()> {
-    if objects[new.0].discarded(&objects[new.0].symbols[new.1]) {
-        return Some(());
-    }
-    if slots.len() <= id {
-        slots.resize(id + 1, None);
-    }
-    match &mut slots[id] {
-        Some((_, old)) => {
-            *old = ordinary_winner(objects, opts, (&lto.winning_bitcode, &lto.generated), *old, new)?;
-        }
-        slot @ None => *slot = Some((objects[new.0].symbols[new.1].name, new)),
-    }
-    Some(())
+/// What decides between definitions in this link.
+pub fn rules<'x>(opts: &Options, lto: &'x crate::lto::Lto<'_>) -> Rules<'x> {
+    Rules { multiple: opts.allow_multiple_definition, bitcode: &lto.winning_bitcode, generated: &lto.generated }
 }
 
 fn parallel_definitions<'a>(
     par: &bald_par::Par,
     objects: &[Object<'a>],
     active: &[bool],
-    opts: &Options,
-    bitcode: (&HashSet<String>, &[usize]),
+    rules: Rules<'_>,
     pool: &rayon::ThreadPool,
 ) -> Option<Definitions<'a>> {
     use rayon::prelude::*;
@@ -322,7 +231,7 @@ fn parallel_definitions<'a>(
                         let name = objects[r.0].symbols[r.1].name;
                         match table.raw_entry_mut().from_key_hashed_nocheck(hash, name) {
                             hashbrown::hash_map::RawEntryMut::Occupied(mut entry) => {
-                                let winner = ordinary_winner(objects, opts, bitcode, *entry.get(), r)?;
+                                let winner = ordinary_winner(objects, rules, *entry.get(), r)?;
                                 entry.insert(winner);
                             }
                             hashbrown::hash_map::RawEntryMut::Vacant(entry) => {
@@ -389,9 +298,7 @@ fn select_definitions<'a, Retry: Copy>(
             let (pi, ps) = *entry.get();
             let prev = &objects[pi].symbols[ps];
             if let Pass::Ordinary(retry) = pass {
-                let Some(winner) =
-                    ordinary_winner(objects, opts, (&lto.winning_bitcode, &lto.generated), (pi, ps), (oi, si))
-                else {
+                let Some(winner) = ordinary_winner(objects, rules(opts, lto), (pi, ps), (oi, si)) else {
                     return Ok(ControlFlow::Break(retry));
                 };
                 entry.insert(winner);
