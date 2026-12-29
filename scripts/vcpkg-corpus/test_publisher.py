@@ -1,5 +1,6 @@
 """Run with python3 scripts/vcpkg-corpus/test_publisher.py."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -7,6 +8,22 @@ import unittest
 from unittest.mock import patch
 
 import publisher as pub
+
+
+class Copyright(unittest.TestCase):
+    def installed(self, portfile):
+        with tempfile.TemporaryDirectory() as temp:
+            place = Path(temp, "ports", "some")
+            place.mkdir(parents=True)
+            (place / "vcpkg.json").write_text(json.dumps({"name": "some", "version": "1"}))
+            (place / "portfile.cmake").write_text(portfile)
+            (place / "terms").write_text("the terms")
+            return pub.dataset.licences.copyright_text(temp, "some", temp)
+
+    def test_configure_file(self):
+        copy = 'configure_file("${CURRENT_PORT_DIR}/terms" ${CURRENT_PACKAGES_DIR}/share/%s COPYONLY)'
+        self.assertEqual(self.installed(copy % "${PORT}/copyright"), ("the terms", []))
+        self.assertEqual(self.installed(copy % "${PORT}/usage"), (None, ["no copyright text"]))
 
 
 class Publisher(unittest.TestCase):
