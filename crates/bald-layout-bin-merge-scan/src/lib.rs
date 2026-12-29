@@ -753,6 +753,23 @@ pub fn scan_merge_sections_dispatch<'link>(
         )
         .map(ScannedSectionsAny::Large)
     } else {
+        // A bad estimate can only change how soon we compute the second hash.
+        let estimate = || {
+            let sections = merge_inputs.iter().map(|section| {
+                let obj = files[section.file().index()];
+                let at = section.section().index();
+                let h = &obj.sections[at];
+                let load = move || {
+                    if h.sh_flags & SHF_STRINGS != 0 && h.sh_entsize == 1 && obj.section_geometry(at).0 == h.sh_size {
+                        obj.section_bytes(at).ok()
+                    } else {
+                        None
+                    }
+                };
+                (h.sh_size as usize, load)
+            });
+            parts::estimate_strings(bytes as usize, sections)
+        };
         scan_merge_sections::<SMALL_MERGE_SHARDS, SMALL_MERGE_OFFSETS>(
             par,
             storage,
@@ -760,7 +777,7 @@ pub fn scan_merge_sections_dispatch<'link>(
             files,
             merge_inputs,
             naming,
-            false,
+            policy.second_hash_for_small(bytes, estimate),
         )
         .map(ScannedSectionsAny::Small)
     }

@@ -4,6 +4,43 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Computing both hashes in a dense string scan (2026-12-29)
+
+[Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+records compact events in `compiler/link_ops.ren` and widens them
+only if the IDs require it. In Bald, the extra field already fits in
+the scan record. The question is when to compute it. Hashing strings
+a second time in shard order can fetch the same cache lines repeatedly.
+
+On x86-64, for a small-shard merge between 1 MiB inclusive and 6 MiB
+exclusive, estimate the string count from 43 windows of 1 KiB each.
+In a test with short and long strings, 16 windows repeatedly sampled
+the same part of each block. The prime count avoided that pattern.
+Neither choice guarantees a representative sample.
+
+Count terminators in byte strings only. At an estimate of 65,536 or
+more, compute the second hash while scanning. This can save a pass
+over the string data. Keep choosing the comparison from the actual
+fragment count and size, including when a cached scan comes from a
+denser link. In particular, keep exact comparison for long, mostly
+unique inputs in the small shards.
+
+On Linux x86-64, CPUs 0–5, each comparison used 160 pairs across
+10 copies of each release build with fresh outputs and empty caches.
+Elapsed times include the compiler driver on prebuilt objects. For
+GCC Ninja with `-O0 -g` and `-Og -g`, the geometric means of paired
+time ratios fell by 3.3% and 3.8% in GNU mode and 2.57% and 2.15% in
+LLD mode. For yaml-cpp with `-Og -g` and `-O2 -g` the reductions were
+2.6% and 3.4% in GNU mode and 3.0% and 1.4% in LLD mode.
+Across 23 builds the reduction was 0.84% in GNU mode and 0.83% in
+LLD mode. Clang Ninja and RE2 showed no clear improvement.
+
+Sampling also costs time. In a separate synthetic test with periodic
+clusters of short strings, one 5 MiB input took 1.2% longer with
+six workers and LLD mode over 96 pairs. With one worker it took
+0.6% less time. The estimate affects when to hash, so an unusual
+distribution can change the cost without changing the result.
+
 ## Checking for duplicate GNU hash keys in one pass (2026-12-29)
 
 [Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)

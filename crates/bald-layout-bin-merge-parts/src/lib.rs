@@ -19,6 +19,49 @@ use std::ops::Range;
 pub const SPLIT: usize = 2 << 20;
 const PART: usize = 512 << 10;
 
+/// Estimate how many byte strings a merge contains. Sample 43
+/// equally spaced windows across the whole input, so large sections
+/// contribute in proportion to their size. Leave small and non-string
+/// sections in the byte count but give them no estimated terminators.
+/// An incomplete sample returns zero. This estimate guides the timing
+/// of the second hash only. The real fragment count still selects the
+/// comparison method.
+#[inline]
+pub fn estimate_strings<'a, F>(bytes: usize, sections: impl Iterator<Item = (usize, F)>) -> usize
+where
+    F: FnOnce() -> Option<&'a [u8]>,
+{
+    // A prime number of intervals avoids sampling the same position in
+    // every block when both the input size and the block size are powers of two.
+    const WINDOWS: usize = 43;
+    const SAMPLE: usize = 1024;
+    let stride = bytes / WINDOWS;
+    if stride < SAMPLE {
+        return 0;
+    }
+    let mut next = stride / 2;
+    let mut samples = 0;
+    let mut zeros = 0usize;
+    for (size, load) in sections {
+        if next < size {
+            let section = load().filter(|s| s.len() == size && size >= SAMPLE);
+            while next < size {
+                if let Some(data) = section {
+                    let start = next.saturating_sub(SAMPLE / 2).min(size - SAMPLE);
+                    zeros += memchr::memchr_iter(0, &data[start..start + SAMPLE]).count();
+                }
+                samples += 1;
+                if samples == WINDOWS {
+                    return ((zeros as u64).saturating_mul(bytes as u64) / (SAMPLE * WINDOWS) as u64) as usize;
+                }
+                next = next.saturating_add(stride);
+            }
+        }
+        next -= size;
+    }
+    0
+}
+
 /// Cut NUL-terminated strings into ranges of whole strings, about `part`
 /// bytes each.
 fn cut(strings: &[u8], part: usize) -> Vec<Range<usize>> {
@@ -225,6 +268,68 @@ pub fn consistent<const OFFSETS: usize>(scan: &ScanSec<'_, OFFSETS>, section_len
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estimate_probes_the_middle_of_each_window() {
+        let mut bytes = [1u8; 43 * 4096];
+        for window in bytes.chunks_mut(4096) {
+            // The neighboring zeros catch a one-byte drift between sections.
+            window[1535] = 0;
+            window[2048] = 0;
+            window[2560] = 0;
+        }
+        let one = std::iter::once((bytes.len(), || Some(&bytes[..])));
+        assert_eq!(estimate_strings(bytes.len(), one), 172);
+        let parts = bytes.chunks(4096).map(|p| (p.len(), move || Some(p)));
+        assert_eq!(estimate_strings(bytes.len(), parts), 172);
+        let zeros = [0u8; 1024];
+        let parts = std::iter::repeat_n((1024, || Some(&zeros[..])), 43);
+        assert_eq!(estimate_strings(44032, parts), 44032);
+    }
+
+    #[test]
+    fn estimate_skips_unprobed_and_missing_sections() {
+        let zeros = [0u8; 4096];
+        let parts = (0..43).flat_map(|i| [0, 1, 2].map(move |k| (i, k))).map(|(i, k)| {
+            let size = if k == 1 { 2048 } else { 1024 };
+            let data = &zeros[..];
+            (size, move || {
+                assert_eq!(k, 1);
+                match i {
+                    0 => None,
+                    1 => Some(&data[..0]),
+                    _ => Some(&data[..size]),
+                }
+            })
+        });
+        assert_eq!(estimate_strings(43 * 4096, parts), 41 * 4096);
+        let tiny = std::iter::repeat_n((512, || Some(&zeros[..512])), 86);
+        assert_eq!(estimate_strings(86 * 512, tiny), 0);
+        let incomplete = std::iter::repeat_n((1024, || Some(&zeros[..1024])), 42);
+        assert_eq!(estimate_strings(43 * 1024, incomplete), 0);
+        let missing = std::iter::once((512, || None));
+        assert_eq!(estimate_strings(512, missing), 0);
+    }
+
+    #[test]
+    fn estimate_spreads_samples_across_repeating_blocks() {
+        // Include a tail shorter than one interval in the extrapolation.
+        let mut bytes = vec![0u8; (1 << 20) + 17];
+        let one = std::iter::once((bytes.len(), || Some(&bytes[..])));
+        assert_eq!(estimate_strings(bytes.len(), one), bytes.len());
+
+        // With sixteen samples, each would land in the densest
+        // kilobyte of a 64 KiB block.
+        bytes.truncate(1 << 20);
+        bytes.fill(b'a');
+        for block in bytes.chunks_mut(1 << 16) {
+            for i in ((1 << 15) - 512..(1 << 15) + 512).step_by(8) {
+                block[i] = 0;
+            }
+        }
+        let one = std::iter::once((bytes.len(), || Some(&bytes[..])));
+        assert!(estimate_strings(bytes.len(), one) < 65_536);
+    }
 
     fn strings() -> Vec<u8> {
         let mut data = vec![0, 0];
