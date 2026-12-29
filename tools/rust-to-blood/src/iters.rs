@@ -76,6 +76,8 @@ pub enum Src<'tcx> {
     },
     Calls {
         step: Clo<'tcx>,
+        /// The iterator, for a `next` that is written out.
+        given: Vec<(String, Ty<'tcx>)>,
     },
     Chain(Box<Pipe<'tcx>>, Box<Pipe<'tcx>>),
     Zip(Box<Pipe<'tcx>>, Box<Pipe<'tcx>>),
@@ -522,6 +524,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = self.tr.ty(of, span)?;
             self.temp("iter", &shown, &value)
         };
+        if self.tr.moves_lent(def) && !self.tr.recurs(def) {
+            let given = vec![(place, sig.inputs()[0])];
+            let src = Src::Calls { step: Clo::Item { def, args }, given };
+            return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: true });
+        }
         let next = self.tr.lone_instance(def, args, span)?;
         self.calls.insert(next.clone());
         Ok(Pipe {
@@ -777,7 +784,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "iter::from_fn" => {
                 let step = self.closure_of(args[0])?;
-                with(Src::Calls { step })
+                with(Src::Calls { step, given: Vec::new() })
             }
             "iter::zip" => self.zip(args[0], args[1], item)?,
             "Iterator::rev" => {
@@ -1285,9 +1292,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let hint = if i + 1 == count { hint } else { "x" };
             match stage {
                 Stage::Map(clo, to) => {
-                    let text = self.apply(clo, vec![(item, t)], span)?;
+                    let text = self.apply(clo, vec![(item.clone(), t)], span)?;
+                    let whole = text == item && self.is_path(&text) && self.tr.adt_is(t.peel_refs(), "String");
                     t = *to;
-                    item = self.hold(&text, t, hint, span)?;
+                    item = if whole && t.is_ref() && t.peel_refs().is_str() {
+                        // It is the text itself, of which a list can keep only a view.
+                        self.temp("text", "view str", &text)
+                    } else {
+                        self.hold(&text, t, hint, span)?
+                    };
                 }
                 Stage::Array(n, to) => {
                     let piece = self.hold(&item, t, "piece", span)?;
@@ -1558,8 +1571,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("{state} = {next}"));
                 Ok(name)
             }
-            Src::Calls { step } if !from_back => {
-                let text = self.apply(step, Vec::new(), span)?;
+            Src::Calls { step, given } if !from_back => {
+                let text = self.apply(step, given.clone(), span)?;
                 if let Some(next) =
                     text.strip_prefix("move ").filter(|n| crate::exprs::is_name(n) && self.tr.holds_view(t))
                 {
@@ -2085,6 +2098,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let pat = &subpatterns[0].pattern;
         let scopes = self.scopes_of(whole);
         let pipe = self.into_pipe_any(args[0])?;
+        let pipe = self.marked(pipe, some.body, span)?;
         let item = pipe.item;
         let hint = name_of(pat);
         let vars = self.vars.clone();

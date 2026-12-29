@@ -763,6 +763,25 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         Ok(Some(match name {
             "RangeInclusive::contains" => return self.inclusive_contains(args, span),
+            "ControlFlow::is_break" | "ControlFlow::is_continue" => {
+                let x = self.steady(args[0])?;
+                format!("{} is .{}(_)", atom(&x), if name.ends_with("break") { "Break" } else { "Continue" })
+            }
+            "ControlFlow::continue_value" | "ControlFlow::break_value" => {
+                let (good, bad) =
+                    if name.starts_with("ControlFlow::c") { ("Continue", "Break") } else { ("Break", "Continue") };
+                let text = self.val(args[0])?;
+                let item = crate::models::generic_first(output);
+                let text = self.fork(
+                    &text,
+                    (good, "v"),
+                    |cx, v| Ok(format!(".Some({})", cx.passed(v, item))),
+                    (bad, "_"),
+                    |_, _| Ok(".None".into()),
+                )?;
+                let shown = self.tr.ty(output, span)?;
+                self.kept("found", &shown, &text, output)
+            }
             "str::split_at_checked" | "slice::split_at_checked" => {
                 let texts = texts!();
                 let of = self.et(args[0]);
@@ -855,6 +874,10 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let texts = texts!();
                 let find = if name.ends_with("::memchr") { "find_byte_opt" } else { "rfind_byte" };
                 format!("std.bytes.{find}({}, {})", texts[1], unsuffixed(&texts[0]))
+            }
+            "memchr::memchr2" => {
+                let texts = texts!();
+                format!("std.bytes.find_any2({}, {}, {})", texts[2], unsuffixed(&texts[0]), unsuffixed(&texts[1]))
             }
             "CStr::from_bytes_until_nul" => {
                 let texts = texts!();
