@@ -24,6 +24,7 @@ mod fields;
 mod fmt;
 mod found;
 mod gaps;
+mod guards;
 mod hashing;
 mod host;
 mod ints;
@@ -41,6 +42,7 @@ mod regions;
 mod replaced;
 mod shared;
 mod threads;
+mod times;
 mod tr;
 mod utf16;
 
@@ -111,7 +113,13 @@ impl Callbacks for Translate {
         let src = self.out.join("src");
         std::fs::create_dir_all(&src).unwrap();
         let name = self.package.clone();
-        let ffi = if tr.runs_children() || tr.uses("std.os.Libc") { ", ffi: Ffi {}" } else { "" };
+        let ffi = if tr.uses("rs.Mode") {
+            ", ffi: Ffi { symbols: [\"chmod\"] }"
+        } else if tr.runs_children() || tr.uses("std.os.Libc") {
+            ", ffi: Ffi {}"
+        } else {
+            ""
+        };
         write(
             &self.out.join("package.blood"),
             &format!("Package {{ name: \"{name}\", entry: \"{name}.main\"{ffi} }}\n"),

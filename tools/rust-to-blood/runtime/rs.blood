@@ -807,11 +807,18 @@ pub struct Metadata {
     size: u64
     modified: i64
     mode: u32
+    changed: i64
+    inode: u64
+    device: u64
+    links: u64
 }
 
 fn metadata_of(move r: Result<std.sys.Stat, std.sys.IoError>) -> Result<Metadata, IoError> {
     match r {
-        .Ok(s) => .Ok(Metadata { kind: s.kind, size: s.len, modified: s.modified.ns, mode: s.mode.to_u32() })
+        .Ok(s) => .Ok(Metadata {
+            kind: s.kind, size: s.len, modified: s.modified.ns, mode: s.mode.to_u32()
+            changed: s.changed.ns, inode: s.inode, device: s.dev, links: s.nlink
+        })
         .Err(e) => .Err(io_error(e))
     }
 }
@@ -959,6 +966,17 @@ pub fn IoError.code(e: IoError) -> Option<i32> {
 }
 
 pub enum VarError { NotPresent, NotUnicode(Vec<u8>) }
+
+pub fn VarError.debug(mut out: str, e: VarError) {
+    match e {
+        .NotPresent => std.text.push(mut out, "NotPresent")
+        .NotUnicode(b) => {
+            std.text.push(mut out, "NotUnicode(")
+            push_debug_name(mut out, b)
+            std.text.push(mut out, ")")
+        }
+    }
+}
 
 pub fn env_var(name: str) -> Result<str, VarError> needs { std.sys.Env } {
     match var_os(name) {
@@ -1610,6 +1628,290 @@ pub fn NamedTempFile.drop(mut t: NamedTempFile) needs { std.sys.Fs } {
 
 /// `TempDir::close`, which says whether the directory could be removed.
 pub fn TempDir.close(move t: TempDir) -> Result<(), IoError> needs { std.sys.Fs } { remove_dir_all(PathBuf.view(t.path)) }
+
+// Times and more about files
+
+/// `t.duration_since(from)`, which fails with the time that `from` is later.
+pub fn duration_since(t: i64, from: i64) -> Result<u64, SystemTimeError> {
+    if t >= from { .Ok(t.wrapping_sub(from).to_u64()) } else { .Err(SystemTimeError { ahead: from.wrapping_sub(t).to_u64() }) }
+}
+
+@derive(Copy, Eq)
+pub struct SystemTimeError { ahead: u64 }
+
+pub fn SystemTimeError.debug(mut out: str, e: SystemTimeError) {
+    std.text.push(mut out, "SystemTimeError(")
+    push_duration(mut out, e.ahead)
+    std.text.push(mut out, ")")
+}
+
+/// `{:?}` of a duration.
+pub fn push_duration(mut out: str, ns: u64) {
+    let (each, unit): (u64, str) = if ns >= 1000000000 {
+        (1000000000, "s")
+    } else if ns >= 1000000 {
+        (1000000, "ms")
+    } else if ns >= 1000 {
+        (1000, "µs")
+    } else {
+        (1, "ns")
+    }
+    std.text.push_u64(mut out, ns / each)
+    let rest = ns % each
+    if rest > 0 { std.text.push(mut out, ".") }
+    let digit = each / 10
+    while rest > 0 {
+        std.text.push_u64(mut out, rest / digit)
+        rest = rest % digit
+        digit = digit / 10
+    }
+    std.text.push(mut out, unit)
+}
+
+/// `{:?}` of a `SystemTime`.
+pub fn push_time(mut out: str, t: i64) {
+    std.text.push(mut out, "SystemTime { tv_sec: ${t.div_floor(1000000000)}, tv_nsec: ${t.rem_floor(1000000000)} }")
+}
+
+pub fn Metadata.debug(mut _out: str, _m: Metadata) { panic<()>("the text of a file's metadata is not translated") }
+
+fn time_out_of_range<T>() -> T { panic<T>("a time outside the years 1677 to 2262 is not translated") }
+
+/// `t + by`
+pub fn later(t: i64, by: u64) -> i64 {
+    if by > std.i64.MAX.to_u64() || t > std.i64.MAX - by.to_i64() { return time_out_of_range<i64>() }
+    t + by.to_i64()
+}
+
+/// `t - by`
+pub fn earlier(t: i64, by: u64) -> i64 {
+    if by > std.i64.MAX.to_u64() || t < std.i64.MIN + by.to_i64() { return time_out_of_range<i64>() }
+    t - by.to_i64()
+}
+
+fn too_long() -> u64 { panic<u64>("a duration of over 584 years is not translated") }
+
+/// `a + b` of durations
+pub fn duration_sum(a: u64, b: u64) -> u64 { if a > std.u64.MAX - b { too_long() } else { a + b } }
+
+/// `a * b` of a duration
+pub fn duration_times(a: u64, b: u32) -> u64 { if b > 0 && a > std.u64.MAX / b.to_u64() { too_long() } else { a * b.to_u64() } }
+
+/// `a - b` of durations
+pub fn duration_less(a: u64, b: u64) -> u64 {
+    if a < b { panic<()>("overflow when subtracting durations") }
+    a - b
+}
+
+/// `a / b` of a duration
+pub fn duration_part(a: u64, b: u32) -> u64 {
+    if b == 0 { panic<()>("divide by zero error when dividing duration by scalar") }
+    a / b.to_u64()
+}
+
+/// `Duration::new`
+pub fn duration(seconds: u64, more: u32) -> u64 {
+    duration_sum(nanoseconds(seconds, 1000000000), more.to_u64())
+}
+
+pub fn symlink_metadata(p: [u8]) -> Result<Metadata, IoError> needs { std.sys.Fs } {
+    if has_nul(p) { return nul_in_name<Metadata>() }
+    let r: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat_os(os_path(p))
+    metadata_of(move r)
+}
+
+pub fn hard_link(from: [u8], to: [u8]) -> Result<(), IoError> needs { std.sys.Fs } {
+    if has_nul(from) || has_nul(to) { return nul_in_name<()>() }
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.link_os(os_path(from), os_path(to))
+    io_result(move r)
+}
+
+pub fn File.set_modified(f: File, t: i64) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.set_times_fd(fd, .Omit, .At { value: std.time.Timestamp { ns: t } })
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+@derive(Copy)
+pub struct FileTimes {
+    accessed: std.sys.FileTime = .Omit
+    modified: std.sys.FileTime = .Omit
+}
+
+pub fn File.set_times(f: File, times: FileTimes) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.set_times_fd(fd, times.accessed, times.modified)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+pub fn File.set_permissions(f: File, mode: u32) -> Result<(), IoError> needs { std.os.Libc } {
+    let r: Result<(), std.os.Errno> = try std.os.fchmod(f.fd, mode)
+    match r {
+        .Ok(_) => .Ok(())
+        .Err(e) => .Err(.Os(e.code))
+    }
+}
+
+pub fn File.sync_all(f: File) -> Result<(), IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let r: Result<(), std.sys.IoError> = try std.sys.Fs.sync(fd, .Stable)
+    let _ = std.os.into_raw(move fd)
+    io_result(move r)
+}
+
+/// One read, which may stop short.
+pub fn File.read_at(f: File, mut out: [u8], at: u64) -> Result<u64, IoError> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(f.fd)
+    let some = std.bytes.Bytes.new()
+    let r: Result<u64, std.sys.IoError> = try std.sys.Fs.read_at(fd, at, out.len(), mut some)
+    let _ = std.os.into_raw(move fd)
+    match r {
+        .Ok(n) => {
+            let got = std.bytes.Bytes.into_vec(move some)
+            for i in 0..n { out[i] = got[i] }
+            .Ok(n)
+        }
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+/// One read from the cursor, which may stop short.
+pub fn File.read(f: File, mut out: [u8]) -> Result<u64, IoError> needs { std.sys.Fs } {
+    if out.len() == 0 { return .Ok(0) }
+    let fd = std.os.from_raw(f.fd)
+    let some = std.bytes.Bytes.new()
+    let r: Result<u64, std.sys.IoError> = try std.sys.Fs.read_some_max(fd, mut some, out.len())
+    let _ = std.os.into_raw(move fd)
+    match r {
+        .Ok(n) => {
+            let got = std.bytes.Bytes.into_vec(move some)
+            for i in 0..n { out[i] = got[i] }
+            .Ok(n)
+        }
+        .Err(e) => .Err(io_error(e))
+    }
+}
+
+/// `tempfile::tempfile`: a file that has lost its name.
+pub fn unnamed_file() -> Result<File, IoError> needs { std.sys.Fs, std.sys.Env } {
+    let made = NamedTempFile.new()
+    match move made {
+        .Ok(t) => {
+            let gone = remove_file(PathBuf.view(t.path))
+            if gone is .Err(e) {
+                let e = e.clone()
+                NamedTempFile.drop(mut t)
+                return .Err(move e)
+            }
+            t.path = PathBuf.new([])
+            .Ok(move t.file)
+        }
+        .Err(e) => .Err(move e)
+    }
+}
+
+pub struct OpenOptions {
+    read: bool = false
+    write: bool = false
+    append: bool = false
+    truncate: bool = false
+    create: bool = false
+    create_new: bool = false
+    mode: u32 = 438
+    custom_flags: i32 = 0
+}
+
+pub fn OpenOptions.open(o: OpenOptions, p: [u8]) -> Result<File, IoError> needs { std.os.Libc } {
+    if has_nul(p) { return nul_in_name<File>() }
+    let makes = o.truncate || o.create || o.create_new
+    if !(o.read || o.write || o.append) || makes && !(o.write || o.append) || o.append && o.truncate && !o.create_new {
+        panic<()>("options that Rust refuses to open a file with are not translated")
+    }
+    let flags: i32 = if o.write || o.append {
+        if o.read { std.os.O_RDWR } else { std.os.O_WRONLY }
+    } else {
+        std.os.O_RDONLY
+    }
+    if o.append { flags = flags | std.os.O_APPEND }
+    if o.create_new {
+        flags = flags | std.os.O_CREAT | std.os.O_EXCL
+    } else {
+        if o.create { flags = flags | std.os.O_CREAT }
+        if o.truncate { flags = flags | std.os.O_TRUNC }
+    }
+    // Without the bits of the access mode, as in Rust.
+    let r: Result<std.os.Fd, std.os.Errno> = try std.os.open_bytes(p, flags | (o.custom_flags & ~3), o.mode)
+    match move r {
+        .Ok(fd) => .Ok(File { fd: std.os.into_raw(move fd) })
+        .Err(e) => .Err(.Os(e.code))
+    }
+}
+
+/// `std::path::absolute`, which looks at no file.
+pub fn absolute(p: [u8]) -> Result<PathBuf, IoError> needs { std.sys.Fs } {
+    if p.len() == 0 { return .Err(.Message(.InvalidInput, "cannot make an empty path absolute")) }
+    let out = PathBuf.new([])
+    if !Path.has_root(p) {
+        match current_dir() {
+            .Ok(d) => { out = d }
+            .Err(e) => { return .Err(e.clone()) }
+        }
+    } else if p.len() > 1 && p[1] == '/' && (p.len() == 2 || p[2] != '/') {
+        // POSIX leaves the meaning of two slashes open, so they stay.
+        out = PathBuf.new(b"//")
+    } else {
+        out = PathBuf.new(b"/")
+    }
+    let at: u64 = 0
+    while Path.next(mut at, p) is .Some(c) {
+        match c {
+            .ParentDir => PathBuf.push(mut out, b"..")
+            .Normal(name) => PathBuf.push(mut out, name)
+            _ => {}
+        }
+    }
+    if p[p.len() - 1] == '/' { PathBuf.push(mut out, []) }
+    .Ok(out)
+}
+
+/// `{:?}` of a command: a line for a shell.
+pub fn Command.debug(mut out: str, c: Command) {
+    if c.dir is .Some(d) {
+        std.text.push(mut out, "cd ")
+        push_debug_name(mut out, PathBuf.view(d))
+        std.text.push(mut out, " && ")
+    }
+    let vars: std.BTreeMap<Vec<u8>, Option<Vec<u8>>> = std.BTreeMap.new()
+    for (key, value) in c.vars { let _ = vars.insert(key.clone(), value.clone()) }
+    if c.clear {
+        std.text.push(mut out, "env -i ")
+    } else {
+        let any = false
+        for (key, value) in vars.entries_cloned() {
+            if value is .None {
+                if !any { std.text.push(mut out, "env ") }
+                any = true
+                std.text.push(mut out, "-u ")
+                std.text.push(mut out, lossy(key))
+                std.text.push(mut out, " ")
+            }
+        }
+    }
+    for (key, value) in vars.entries_cloned() {
+        if value is .Some(v) {
+            std.text.push(mut out, lossy(key))
+            std.text.push(mut out, "=")
+            push_debug_name(mut out, v)
+            std.text.push(mut out, " ")
+        }
+    }
+    for i in 0..c.argv.len() {
+        if i > 0 { std.text.push(mut out, " ") }
+        push_debug_name(mut out, c.argv[i])
+    }
+}
 
 // Slices and vectors
 

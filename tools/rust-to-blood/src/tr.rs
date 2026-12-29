@@ -748,9 +748,6 @@ impl<'tcx> Tr<'tcx> {
         if def.is_union() {
             return no(tcx.def_span(def.did()), "a union");
         }
-        if def.destructor(tcx).is_some() {
-            return no(tcx.def_span(def.did()), "a `Drop` implementation");
-        }
         let mut name = self.base[&def.did()].clone();
         let mut suffix = String::new();
         for arg in args.iter() {
@@ -980,7 +977,8 @@ impl<'tcx> Tr<'tcx> {
                             .filter(|t| !self.adt_is(*t, "Global"))
                             .all(|t| self.structural_(t, tr, two, around))
                     }
-                    "std::marker::PhantomData" | "std::num::ParseIntError" | "std::time::SystemTime" => true,
+                    "std::marker::PhantomData" | "std::num::ParseIntError" => true,
+                    "std::time::SystemTime" | "std::time::Duration" | "std::time::Instant" => true,
                     _ => false,
                 }
             }
@@ -1164,6 +1162,9 @@ impl<'tcx> Tr<'tcx> {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
             _ => {}
+        }
+        if let Some(text) = self.constant_time(value, span)? {
+            return Ok(text);
         }
         let parts: Vec<ty::Value<'tcx>> = value.to_branch().iter().map(|c| c.to_value()).collect();
         Ok(match t.kind() {
@@ -1437,9 +1438,10 @@ impl<'tcx> Tr<'tcx> {
             format!("// Runs one test or benchmark by name.\nnamespace {}\n\npub fn main() -> u8 {{\n", self.package);
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
+        let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{child}{libc}{mode} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

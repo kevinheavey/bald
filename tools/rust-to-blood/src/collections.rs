@@ -217,7 +217,7 @@ impl<'tcx> Tr<'tcx> {
                 (self.adt_is(t, "Vec") || item.is_slice() || item.is_str()) && self.has_order(item)
             }
             ty::Adt(_, args) if self.adt_is(t, "Reverse") => self.has_order(args.type_at(0)),
-            ty::Adt(..) if self.adt_is(t, "String") || self.named(t).is_some() => true,
+            ty::Adt(..) if self.adt_is(t, "String") || self.named(t).is_some() || self.is_time(t) => true,
             ty::Adt(def, _) if def.did().is_local() => self.derived_eq(t) && self.derived_ord(t),
             _ => false,
         }
