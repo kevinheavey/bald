@@ -106,27 +106,30 @@ structure ObjectFile where
 
 def propertyName := ".note.gnu.property"
 
-/-- Read the feature word. Properties are padded to the size of an address. -/
-private def featureBits (m : Machine) (b : ByteArray) (property start size : Nat) : Nat := Id.run do
-  let number := m.read
-  let w := m.word
-  let mut p := start
-  let stop := start+size
-  -- A section can hold several notes, as after `ld -r`.
-  for _ in [:size/16+1] do
-    if p+16 > stop then return 0
-    let names := number b p 4
-    let desc := number b (p+4) 4
-    let body := p+12+(names+3)/4*4
-    if number b (p+8) 4 == 5 && names == 4 && number b (p+12) 4 == 0x00554e47 then
-      let mut q := body
-      for _ in [:desc/w+1] do
-        if q+8 > body+desc then break
-        let len := number b (q+4) 4
-        if number b q 4 == property && len == 4 then return number b (q+8) 4
-        q := q+8+(len+w-1)/w*w
-    p := body+(desc+w-1)/w*w
-  return 0
+/-- The bits of the feature property in the properties from `q` to `stop`, each padded to `w` bytes. -/
+def featureProperties (number : Nat → Nat) (w property stop : Nat) : Nat → Nat → Nat
+  | 0, _ => 0
+  | fuel+1, q =>
+    if q+8 > stop then 0 else
+      let len := number (q+4)
+      (if number q == property && len == 4 then number (q+8) else 0) ||| featureProperties number w property stop fuel (q+8+(len+w-1)/w*w)
+
+/-- Those of all notes from `p` to `stop`. A section can hold several, as after `ld -r`, and the file has the bits of each. -/
+def featureNotes (number : Nat → Nat) (w property stop : Nat) : Nat → Nat → Nat
+  | 0, _ => 0
+  | fuel+1, p =>
+    if p+16 > stop then 0 else
+      let names := number p
+      let desc := number (p+4)
+      -- Name and descriptor are padded as the section is aligned.
+      let body := p+(12+names+w-1)/w*w
+      (if number (p+8) == 5 && names == 4 && number (p+12) == 0x00554e47 then
+        featureProperties number w property (body+desc) (desc/8+1) body else 0) |||
+      featureNotes number w property stop fuel (body+(desc+w-1)/w*w)
+
+/-- Read the feature bits of a section. Properties are padded to the size of an address. -/
+def featureBits (m : Machine) (b : ByteArray) (property start size : Nat) : Nat :=
+  featureNotes (m.read b · 4) m.word property (start+size) (size/8+1) start
 
 /-- The relocation tables of each section. -/
 def relocTables (f : FileInfo) : Std.HashMap Nat (Array Section) :=
