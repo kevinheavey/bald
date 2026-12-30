@@ -7,13 +7,12 @@ namespace WasmReachCases
 
 /-- Nothing that an example reaches uses these types. -/
 instance types : Foreign Unit where
-  type0 _ := Unit
+  type0 := Unit
   type1 := Unit
-  type2 := Unit
-  type3 _ _ _ := Unit
-  type4 := Unit
+  type2 _ _ _ := Unit
+  type3 := Unit
+  type4 _ _ _ _ := Unit
   type5 _ _ _ _ := Unit
-  type6 _ _ _ _ := Unit
 
 /-- Some value of a type, field by field. -/
 macro "any" : tactic => `(tactic| repeat' first | exact () | exact default | exact false | exact none | exact 0#usize | exact Slice.new _ | exact Nat.zero_le _ | constructor!)

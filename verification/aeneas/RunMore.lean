@@ -43,14 +43,14 @@ theorem divide {ty : UScalarTy} {a b : Nat} {ha hb} (h : b ≠ 0) : (UScalar.ofN
 theorem max32 : core.num.U32.MAX = UScalar.ofNatCore (ty := .U32) 4294967295 (by decide) := by
   apply UScalar.eq_of_val_eq; rw [UScalar.ofNatCore_val_eq]; rfl
 
-theorem halfBy {i a : Nat} {hi ha} (h : i < 64) : (UScalar.ofNatCore (ty := .U64) a ha >>> UScalar.ofNatCore (ty := .U32) i hi : Result Std.U64) =
+theorem halfBy {t : UScalarTy} {i a : Nat} {hi ha} (h : i < 64) : (UScalar.ofNatCore (ty := .U64) a ha >>> UScalar.ofNatCore (ty := t) i hi : Result Std.U64) =
     ok (num .U64 (a / 2^i) (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) ha)) := by
-  obtain ⟨m, run, is, -⟩ := Straight.result (UScalar.ShiftRight_spec (num .U64 a ha) (UScalar.ofNatCore (ty := .U32) i hi) (by rw [UScalar.ofNatCore_val_eq]; exact h))
+  obtain ⟨m, run, is, -⟩ := Straight.result (UScalar.ShiftRight_spec (num .U64 a ha) (UScalar.ofNatCore (ty := t) i hi) (by rw [UScalar.ofNatCore_val_eq]; exact h))
   rw [run]
   exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, Nat.shiftRight_eq_div_pow]))
-theorem doubleBy {i a : Nat} {hi ha} (h : i < 64) (small : a * 2^i ≤ 18446744073709551615) : (UScalar.ofNatCore (ty := .U64) a ha <<< UScalar.ofNatCore (ty := .U32) i hi : Result Std.U64) =
+theorem doubleBy {t : UScalarTy} {i a : Nat} {hi ha} (h : i < 64) (small : a * 2^i ≤ 18446744073709551615) : (UScalar.ofNatCore (ty := .U64) a ha <<< UScalar.ofNatCore (ty := t) i hi : Result Std.U64) =
     ok (num .U64 (a * 2^i) (Nat.lt_succ_of_le small)) := by
-  obtain ⟨m, run, is, -⟩ := Straight.result (UScalar.ShiftLeft_spec (num .U64 a ha) (UScalar.ofNatCore (ty := .U32) i hi) _ (by rw [UScalar.ofNatCore_val_eq]; exact h) rfl)
+  obtain ⟨m, run, is, -⟩ := Straight.result (UScalar.ShiftLeft_spec (num .U64 a ha) (UScalar.ofNatCore (ty := t) i hi) _ (by rw [UScalar.ofNatCore_val_eq]; exact h) rfl)
   rw [run]
   refine congrArg ok (UScalar.eq_of_val_eq ?_)
   rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, Nat.shiftLeft_eq]

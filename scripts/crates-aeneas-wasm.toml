@@ -220,7 +220,7 @@ include = ["bald_wasm_object::object::Object", "bald_wasm_object::object::Chunk"
 arbitrary = true
 cases = "WasmNamesCases"
 models = { "core.num.U8.is_ascii_alphanumeric" = "fun b => ok (decide (48 ≤ b.val ∧ b.val ≤ 57 ∨ 65 ≤ b.val ∧ b.val ≤ 90 ∨ 97 ≤ b.val ∧ b.val ≤ 122))" }
-modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [], WasmNames = ["names_exact", "names_granted"], WasmMade = ["identifier_exact", "bounded_exact", "called_right", "defines_exact", "bounds_right", "fixed_made", "heap_named", "section_named"] }
+modules = { Straight = [], PartialLoop = [], ParseRun = [], WasmNamesCases = [], WasmNames = ["names_exact", "names_granted"], WasmRun = [], RunForward = [], WasmNamesExample = ["right"], WasmMade = ["identifier_exact", "bounded_exact", "called_right", "defines_exact", "bounds_right", "fixed_made", "heap_named", "section_named"] }
 
 # Object files. `WasmLinkParse` says in plain terms what each part reads.
 [wasm-parse]
@@ -262,12 +262,13 @@ modules = { WasmParseNumber = ["unsigned_reference", "signed_reference"], WasmPa
 
 # Everything that the roots of a module lead to stays.
 [wasm-gc-walk]
+parallel = true
 roots = ["crate::constructor::runs", "crate::reach::reach", "crate::reach::members", "crate::roots::symbols", "crate::roots::files", "bald_wasm_reachability::worker::work", "bald_wasm_reachability::worker::seed"]
 include = ["bald_wasm_reachability::worker::_", "bald_wasm_object::_", "bald_ragged_table::_", "bald_wasm_values::_"]
 labels = true
 arbitrary = true
 cases = "WasmReachCases"
-modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "asked_exact", "runs_exact"], WasmReachRuns = ["runs_ok", "runs_counted"], WasmReachCases = [], WasmReachWitness = ["walked", "begun"], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmReachSaid = ["reads_said"], WasmReachSmall = ["call_read"], WasmShareWitness = ["board_contract", "shared_walk"] }
+modules = { Straight = [], PartialLoop = [], WasmReachEdges = ["relocs_exact"], WasmReachMarks = ["insert_exact", "set_exact"], WasmReachStep = ["expand_exact"], WasmReachDrain = ["drain_exact"], WasmReachRoots = ["discarded_ok", "root_file_exact"], WasmReachWalk = ["reach_exact"], WasmReachFiles = ["files_exact"], WasmReachFlags = ["root_exact", "symbols_exact"], WasmReachMembers = ["contains_held", "walk_exact", "members_exact"], WasmReachBegin = ["begin_exact"], WasmShareWorker = ["work_exact"], WasmShareJoin = ["jobs_exact", "job_exact", "seed_exact"], WasmReachRecords = ["reached_exact"], WasmReachFlagged = ["flagged_exact", "asked_exact", "runs_exact"], WasmReachRuns = ["runs_ok", "runs_counted"], WasmReachCases = [], ParLaws = [], WasmRun = [], RunForward = [], RunMore = [], WasmReachLink = ["walked_link"], LinkBytes = [], WasmValueOf = [], PlainObject = [], WasmReachSaid = ["reads_said"], WasmReachSmall = ["call_read"], WasmShareWitness = ["board_contract"], WasmShareLink = ["jobs_link"] }
 
 [wasm-gc-walk.models]
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
