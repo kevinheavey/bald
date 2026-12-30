@@ -207,4 +207,5 @@ theorem platform_ok {w : String} {b : Slice Std.U8} (t : b.val = bytes w) {n : N
     refine ⟨_,platform_name b full (letter b 12#u32 (t.trans e) h2) (fun _ k => by cases k),fun r k => same _ m r ?_⟩
     rw [← k,first,t]
   · cases h
+#print axioms platform_ok
 end bald_args_macho_words

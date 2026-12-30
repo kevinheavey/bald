@@ -7,7 +7,7 @@ open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
-variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
+variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
 /-- The options that this proves. The proofs about files, numbers and platforms are elsewhere. -/
 def kept : List String := ["-syslibroot","-L","-F","-o","-bundle_loader","-dylib_install_name","-install_name","-client_name","-rpath","-u","-U","-e"]
@@ -106,4 +106,5 @@ theorem kept_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Mean
     shared_run [u.full (by simpa using full),bald_args_common.EntryPoint.set_explicit,core.convert.IntoFrom.into,show alloc.string.String.Insts.CoreConvertFromShared0Str.from b = ok x from u]
     settled
     exact .inl ⟨rfl,{ M with entry := rfl },c⟩
+#print axioms kept_ok
 end bald_args_macho_words

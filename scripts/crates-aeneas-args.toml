@@ -358,14 +358,15 @@ modules = { IteratorIndex = [], DriverParseFront = ["grammar", "gnuFlags", "notI
 
 [args-macho-words]
 seconds = 300
-roots = ["crate::read"]
-include = ["bald_args_parse_macho::setting::_", "bald_args_parse_macho::library::_", "bald_args_parse_macho::dylib_versions::_", "bald_args_macho_switches::_", "bald_args_macho::_", "bald_args_state::_", "bald_args_common::_", "bald_args_lto::backend_option", "bald_args_values::required_value", "bald_args_output_mode::_", "bald_args_brackets::_", "bald_args_values::macho::_", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable", "bald_args_threads::_", "bald_native_argv::Parse", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::auto_radix_digits", "bald_balanced_order_types::CompressionSection"]
+roots = ["crate::read", "{impl core::default::Default for bald_args_state::InputState}::default", "{impl core::default::Default for bald_args_state::CommonState}::default", "{impl core::default::Default for bald_args_state::ElfLinkState}::default", "{impl core::default::Default for bald_args_state::ElfDynamicState}::default", "{impl core::default::Default for bald_args_macho::MachoArgs}::default", "{impl core::default::Default for bald_args_parse_macho::dylib_versions::DylibVersions}::default", "{impl core::iter::traits::iterator::Iterator for crate::Rest<_>}::next", "{impl crate::Place for crate::Rest<_>}::place"]
+include = ["bald_args_parse_macho::setting::_", "bald_args_parse_macho::library::_", "bald_args_parse_macho::dylib_versions::_", "bald_args_macho_switches::_", "bald_args_macho::_", "bald_args_state::_", "bald_args_common::_", "bald_args_lto::backend_option", "bald_args_values::required_value", "bald_args_output_mode::_", "bald_args_brackets::_", "bald_args_values::macho::_", "bald_args_elf::_::default", "bald_args_elf_formats::relocation_packing::_::default", "bald_args_exports::_::default", "bald_balanced_order_types::_::default", "bald_args_elf::_::is_pie", "bald_args_elf::_::is_shared", "bald_args_elf::_::is_relocatable", "bald_args_threads::_", "bald_native_argv::Parse", "bald_native_argv::_::operand", "bald_native_argv::_::word_bytes", "bald_native_argv::FILE", "bald_native_argv::OPTION_WORD", "bald_args_spelling::numbers::llvm_unsigned", "bald_args_spelling::auto_radix_digits", "bald_balanced_order_types::CompressionSection"]
 types = ["bald_args_diagnostics.Diagnostics", "bald_version_script.VersionScript", "bald_version_script.DynamicList", "bald_script_name.Name", "bald_symbol_pattern.bytes.BytePattern", "bald_args_unresolved.DiagnosticPolicy", "bald_args_unresolved.UnresolvedPolicy", "bald_version_script.CheckedText", "bald_script_decls.MemoryAttributes", "bald_script_sections.Sections", "bald_script_expr.AssignId"]
 functions = ["bald_args_diagnostics.Diagnostics.silence", "bald_args_diagnostics.Diagnostics.set_demangle", "bald_symbol_pattern.bytes.BytePattern.parse", "bald_script_name.Name.Insts.CoreConvertFromShared0Str.from"]
 cases = "MachoWordsCases"
-modules = { MachoWords = ["words_ok"] }
 
 [args-macho-words.models]
+"std.path.PathBuf.Insts.CoreDefaultDefault.default" = "ok []"
+"bald_par.Mutex.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
 "core.option.Option.get_or_insert_default" = "fun o => do let x ← (match o with | some x => ok x | none => defaultDefaultInst.default); ok (x, some)"
 "P.Insts.CoreOpsFunctionFnOnceTupleMError.call_once" = "fun f x => f x"
 "bald_error.implementation.anyhow_context" = "fun _ _ => ok ()"
@@ -377,3 +378,26 @@ modules = { MachoWords = ["words_ok"] }
 "bald_native_argv.is_token" = "fail"
 "bald_native_argv.native_path" = "fail"
 "P.Insts.CoreOpsFunctionFnOnceTupleVecU8ResultPathBufString.call_once" = ": (alloc.vec.Vec Std.U8 → Result (core.result.Result std.path.PathBuf String)) → alloc.vec.Vec Std.U8 → Result (core.result.Result std.path.PathBuf String) := fun f x => f x"
+
+[args-macho-words.modules]
+LiteralText = []
+Straight = []
+ParseRun = []
+CliText = []
+LoopRounds = []
+ParseLoops = []
+MachoWordsMeans = []
+MachoWordsSkips = []
+MachoWordsText = []
+MachoWordsHandlers = []
+MachoWordsFlags = ["flag_ok"]
+MachoWordsValues = ["kept_ok"]
+MachoWordsNumbers = ["version_ok"]
+MachoWordsHex = ["size_ok"]
+MachoWordsPlatform = ["platform_ok"]
+MachoWordsRead = ["parsed_ok"]
+MachoWordsRest = ["platform_word"]
+MachoWordsLibraries = ["library_word", "force_load", "named_word"]
+MachoWordsJoined = ["level_word"]
+MachoWordsQuiet = ["quiet_word"]
+MachoWords = ["words_ok"]

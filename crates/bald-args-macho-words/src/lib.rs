@@ -11,17 +11,17 @@ use bald_args_threads::{Grammar, Request};
 use bald_args_values::required_value;
 use std::path::PathBuf;
 
-/// The words from `at` on.
+/// The words from `at` on. Generic so that the proofs, which can't have a slice of strings, include it.
 #[derive(Clone, Copy)]
-struct Rest<'words, 'arg> {
-    words: &'words [&'arg str],
+struct Rest<'words, T> {
+    words: &'words [T],
     at: usize,
 }
 
-impl<'arg> Iterator for Rest<'_, 'arg> {
-    type Item = &'arg str;
+impl<T: Copy> Iterator for Rest<'_, T> {
+    type Item = T;
 
-    fn next(&mut self) -> Option<&'arg str> {
+    fn next(&mut self) -> Option<T> {
         if self.at < self.words.len() {
             let word = self.words[self.at];
             self.at += 1;
@@ -32,12 +32,12 @@ impl<'arg> Iterator for Rest<'_, 'arg> {
     }
 }
 
-/// How many words an iterator has gone past. The proofs need a type that hides the slice.
+/// How many words an iterator has gone past.
 trait Place {
     fn place(&self) -> usize;
 }
 
-impl Place for Rest<'_, '_> {
+impl<T> Place for Rest<'_, T> {
     fn place(&self) -> usize {
         self.at
     }

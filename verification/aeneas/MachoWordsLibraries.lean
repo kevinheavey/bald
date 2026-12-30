@@ -7,7 +7,7 @@ open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
-variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
+variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
 theorem Asked.move {passed up passed' up' : List Std.Usize} {n : Nat} {x : Input} {l : MachoLink.Loading} {w : Bool} (h : Asked passed up n x l w)
     (a : (∃ i ∈ passed', i.val = n) ↔ ∃ i ∈ passed, i.val = n) (b : (∃ i ∈ up', i.val = n) ↔ ∃ i ∈ up, i.val = n) : Asked passed' up' n x l w :=
@@ -365,19 +365,26 @@ theorem apart {p x : String} {names : List String} (other : p ++ x ∉ MachoLink
   · exact other h
 
 /-- What is left for `joined`. -/
-theorem ran_joined {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
-    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames) (b : w ∉ libraryNames)
-    (no : bald_args_parse_macho.setting.optimize a s.common s.macho = ok (false,s.macho)) (none_ : Use.parse a = ok none)
+theorem ran_last {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
+    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames)
+    (no : bald_args_parse_macho.setting.optimize a s.common s.macho = ok (false,s.macho))
+    (no' : bald_args_parse_macho.library.take it a i s.input s.macho = ok (.Ok false,s.input,i,s.macho))
     {r : Out σ I} (run : s.on it a i d = ok r) :
     ∃ q, joined a s.input s.common s.dynamic s.macho = ok q ∧ r = (.Ok q.1,q.2.1,q.2.2.1,s.versions,i,s.link,q.2.2.2.1,q.2.2.2.2) := by
   obtain ⟨x,n,e⟩ := e
   obtain ⟨p,q,u⟩ := dashed (e ▸ t) n
   simp only [State.on,word] at run
   simp only [p,q,u,bind_ok,bind_tc_ok,shared_skips it i a d s (t.not h)] at run
-  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l),no,
-    library_skips it i a s (t.not b) none_] at run
+  simp [core.result.Result.Insts.CoreOpsTry.branch,versions_skip it i a s.versions (t.not k),setting_skips it i a s.common s.macho (t.not l),no,no'] at run
   peel run with z ze
   exact ⟨_,ze,(given run).symm⟩
+
+theorem ran_joined {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w ∉ sharedNames) (k : w ∉ versionNames)
+    (l : w ∉ switchNames ++ ownNames ++ minimumNames ++ ignoredNames ++ refusedNames) (b : w ∉ libraryNames)
+    (no : bald_args_parse_macho.setting.optimize a s.common s.macho = ok (false,s.macho)) (none_ : Use.parse a = ok none)
+    {r : Out σ I} (run : s.on it a i d = ok r) :
+    ∃ q, joined a s.input s.common s.dynamic s.macho = ok q ∧ r = (.Ok q.1,q.2.1,q.2.2.1,s.versions,i,s.link,q.2.2.2.1,q.2.2.2.2) :=
+  ran_last it i d s t e h k l no (library_skips it i a s (t.not b) none_) run
 
 theorem dashes {p x : String} (h : ("-".toList.isPrefixOf p.toList && decide (p ≠ "-")) = true) : Option_ (p ++ x) := by
   obtain ⟨y,n,e⟩ := option h
@@ -385,6 +392,11 @@ theorem dashes {p x : String} (h : ("-".toList.isPrefixOf p.toList && decide (p 
   have := congrArg String.toList k
   simp at this
   exact String.toList_inj.mp (by simpa using this.1)
+
+theorem lazy_ascii : ∀ c ∈ ['-','l','a','z','y'], c.val.toNat < 128 := by
+  intro c m
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at m
+  rcases m with rfl|rfl|rfl|rfl|rfl <;> decide
 
 /-- The options with a library's name in the same word. -/
 theorem named_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m0 s o) {p x : String} {l : MachoLink.Loading} (k : (p,l) ∈ MachoLink.Options.joinedLibraries)
@@ -426,7 +438,11 @@ theorem named_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
       simp only [CliText.bytes,toStr_bytes,text_iff.mp t,ok.injEq]
       cases y : (bytes "-lazy").isPrefixOf (bytes ("-l" ++ x)) with
       | false => rfl
-      | true => rw [ascii_prefix (p := "-lazy".toList) (by decide) (by rw [String.ofList_toList]; exact y)] at n2; cases n2
+      | true =>
+        have l : "-lazy" = String.ofList ['-','l','a','z','y'] := by decide +kernel
+        rw [l] at y n2
+        rw [String.toList_ofList,ascii_prefix lazy_ascii y] at n2
+        cases n2
     have hidden : ¬ a = toStr "-load_hidden" (small (by decide +kernel)) := by
       rintro rfl
       exact n3 (t.eq (text_iff.mpr (toStr_bytes _ _)))
@@ -442,5 +458,7 @@ theorem named_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Mean
     rw [← given e]
     obtain ⟨x1,x2,x3,x4⟩ := input_ok s M xe
     exact .inl ⟨rfl,push_ok s M ve (.inr rfl) (by rw [x2]; rfl) x3 x4 fun _ _ _ b => ⟨x1,b⟩,c⟩
-
+#print axioms library_word
+#print axioms force_load
+#print axioms named_word
 end bald_args_macho_words

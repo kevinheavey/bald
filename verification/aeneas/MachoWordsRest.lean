@@ -8,7 +8,7 @@ open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
-variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
+variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
 theorem platform_word {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Means m0 s o) {called low sdk : String} {p : MachoLink.Platform}
     (h : MachoLink.Options.readPlatform called low sdk = .ok p) (v : o.target p true = .ok o') {a : Str} (t : Text a "-platform_version") {ws : List String}
@@ -81,5 +81,5 @@ theorem pair_word {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means
   · setting_run [u.owned]
     pushing
     exact .inl ⟨rfl,{ M with },c⟩
-
+#print axioms platform_word
 end bald_args_macho_words

@@ -214,5 +214,5 @@ theorem size_ok {w : String} {n : Nat} (h : MachoLink.Options.hexadecimal w = .o
     by_cases top : (⟨m.bv >>> 63⟩ : Std.U64) = 0#u64
     · exact ⟨some m,by simp [top],fun _ e => by cases e; exact mv⟩
     · exact ⟨none,by simp [top],fun _ e => by cases e⟩
-
+#print axioms size_ok
 end bald_args_macho_words

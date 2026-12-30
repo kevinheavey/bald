@@ -7,7 +7,7 @@ open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
-variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
+variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
 open Lean Parser.Tactic in
 macro "output_to" w:str : tactic => `(tactic| (
@@ -77,4 +77,5 @@ theorem flag_ok {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m
     exact .inl ⟨rfl,{ M with dylibsFirst := rfl },c⟩
   · setting_to { s.macho with search_dylibs_first := false }
     exact .inl ⟨rfl,{ M with dylibsFirst := rfl },c⟩
+#print axioms flag_ok
 end bald_args_macho_words

@@ -382,5 +382,5 @@ theorem version_ok {w : String} {n : Nat} (h : readVersion w = .ok n) {s : Slice
     obtain ⟨v,v1,v2⟩ := l rfl (by rw [r0]; exact fits.2.1) (by rw [r1]; exact fits.2.2.1) (by rw [r2]; exact fits.2.2.2)
     exact ⟨v,((LoopRounds.more (x := (a,0#usize,0#usize)) go1).trans (LoopRounds.more (x := (a.set 0#usize m,k,p)) go2)).trans
       (LoopRounds.last (x := ((a.set 0#usize m).set k m',k',p')) v1),by rw [v2,r0,r1,r2]; exact h⟩
-
+#print axioms version_ok
 end bald_args_macho_words

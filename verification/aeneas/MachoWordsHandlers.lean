@@ -10,9 +10,13 @@ set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
 
+/-- Where the iterator is at the end, which the proof about all words chooses. -/
+class Ends (I : Type) where
+  at_ : I → Prop
+
 /-- The words that an iterator still gives. -/
-def Sees {I : Type} (it : core.iter.traits.iterator.Iterator I Str) : I → List String → Prop
-  | i, [] => ∃ j, it.next i = ok (none,j)
+def Sees {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) : I → List String → Prop
+  | i, [] => Ends.at_ i ∧ ∃ j, it.next i = ok (none,j)
   | i, w::ws => ∃ a j, it.next i = ok (some a,j) ∧ Text a w ∧ Sees it j ws
 
 abbrev Out (σ : Type) [Foreign σ] (I : Type) :=
@@ -21,7 +25,7 @@ abbrev Out (σ : Type) [Foreign σ] (I : Type) :=
 def Out.state {I : Type} (r : Out σ I) : State σ := ⟨r.2.1,r.2.2.1,r.2.2.2.2.2.1,r.2.2.2.2.2.2.1,r.2.2.2.2.2.2.2,r.2.2.2.1⟩
 
 /-- Bald read an option as the Lean linker does, or refuses it. -/
-def Reads {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (m : MachoArgs (σ := σ)) (o : MachoLink.Options) (ws : List String) (r : Out σ I) : Prop :=
+def Reads {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (m : MachoArgs (σ := σ)) (o : MachoLink.Options) (ws : List String) (r : Out σ I) : Prop :=
   r.1 = .Ok true ∧ Means m r.state o ∧ Sees it r.2.2.2.2.1 ws ∨ ∃ e, r.1 = .Err e
 
 abbrev State.on {I : Type} (s : State σ) (it : core.iter.traits.iterator.Iterator I Str) (a : Str) (i : I)
@@ -31,7 +35,7 @@ theorem given {α : Type} {x y : α} (h : ok x = ok y) : x = y := by simpa using
 
 theorem small {w : String} (h : w.toByteArray.size ≤ 64) : w.toByteArray.size ≤ U32.max := h.trans (by rw [U32.max_eq]; omega)
 
-variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
+variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
 /-- A word that starts with a dash and goes on. -/
 def Option_ (w : String) : Prop := ∃ x, x ≠ "" ∧ w = "-" ++ x

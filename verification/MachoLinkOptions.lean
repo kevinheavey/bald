@@ -242,7 +242,7 @@ def joined (o : Options) (arg : String) (rest : List String) : Result (Options �
     | none, some x => .ok ({ o with frameworks := o.frameworks ++ [x] },rest)
     | none, none =>
       -- How hard to try for a small output. Clang passes its own level.
-      if (after "-O" arg).any (·.isNat) || (after "--threads=" arg).isSome then .ok (o,rest)
+      if (after "-O" arg).any (decimal ·.toList |>.isSome) || (after "--threads=" arg).isSome then .ok (o,rest)
       else .error s!"unsupported option {arg}"
 
 /-- Take in the first arguments. -/

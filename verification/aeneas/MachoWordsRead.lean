@@ -9,7 +9,7 @@ open bald_args_parse_macho.dylib_versions
 set_option linter.unusedSimpArgs false
 set_option maxRecDepth 8000
 variable {σ : Type} [Foreign σ]
-variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
+variable {I : Type} [Ends I] (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
 theorem deployment {b : Str} {x : String} (u : Text b x) {n : Nat} (h : MachoLink.Read.readVersion x = .ok n) :
     ∃ v, bald_args_values.macho.parse_deployment_version b = ok (.Ok v) ∧ v.val = n := by
@@ -313,5 +313,5 @@ theorem parsed_ok {m0 : MachoArgs (σ := σ)} {o o' : MachoLink.Options} (M : Me
     rcases f3 with rfl | rfl
     · exact .inl ⟨rfl,{ M with platform := f2, syntax_ := rfl },c⟩
     · exact .inl ⟨rfl,{ M with platform := f2, syntax_ := rfl },c⟩
-
+#print axioms parsed_ok
 end bald_args_macho_words

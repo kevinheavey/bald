@@ -7,6 +7,14 @@ use bald_error::implementation::{anyhow_context as context_literal, anyhow_conte
 use bald_symbol_pattern::bytes::BytePattern;
 use std::path::PathBuf;
 
+/// Go past the arguments of an option.
+fn leave_out<'arg, I: Iterator<Item = &'arg str>>(count: usize, arg: &str, argv: &mut I) -> Result<()> {
+    for _ in 0..count {
+        required_value(argv, arg)?;
+    }
+    Ok(())
+}
+
 pub fn take<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
     argv: &mut I,
@@ -110,9 +118,7 @@ pub fn take<'arg, I: Iterator<Item = &'arg str>>(
                 return Ok(true);
             }
             if let Some((count, why)) = option_policy::ignored(arg) {
-                for _ in 0..count {
-                    required_value(argv, arg)?;
-                }
+                leave_out(count, arg, argv)?;
                 macho.warnings.push(format!("option {arg} is ignored by bald: {why}"));
                 return Ok(true);
             }

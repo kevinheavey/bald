@@ -19,7 +19,7 @@ inductive Takes (o : Options) : String → List String → Options → List Stri
       Takes o (word ++ x) rest (o.request (.named x false loading)) rest
   | directory {x rest} : x ≠ "" → Takes o ("-L" ++ x) rest { o with libraries := o.libraries ++ [x] } rest
   | framework {x rest} : x ≠ "" → Takes o ("-F" ++ x) rest { o with frameworks := o.frameworks ++ [x] } rest
-  | level {x rest} : x.isNat = true → Takes o ("-O" ++ x) rest o rest
+  | level {x rest} : (Read.decimal x.toList).isSome = true → Takes o ("-O" ++ x) rest o rest
   | threads {x rest} : Takes o ("--threads=" ++ x) rest o rest
 
 theorem lookup_mem {α : Type} : ∀ {xs : List (String × α)} {k : String} {v : α}, xs.lookup k = some v → (k,v) ∈ xs
