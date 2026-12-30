@@ -194,9 +194,17 @@ theorem home_ok {y : Nlist64} {p : bald_macho_ids.InputSectionId} {u}
 
 theorem deref_same {T : Type} (v : alloc.vec.Vec T) : v.deref.val = v.val := by simp [alloc.vec.Vec.deref]
 
+/-- What goes from the tables into the object as it is. -/
+structure Carried (t : Tables) (o : MachoObject) : Prop where
+  options : o.linker_options = t.linker_options
+  hints : o.optimization_hints = t.optimization_hints
+  codes : o.data_in_code = t.data_in_code
+  platform : o.platform = t.platform
+  minimum : o.minimum_os = t.minimum_os
+
 theorem tail_ok {nm : Str} {d : Slice Std.U8} {o : MachoObject} (h : parse_bytes_impl (σ := σ) nm d = ok (.Ok o)) :
     ∃ hdr t, read_tables (σ := σ) nm d = ok (.Ok (hdr,t)) ∧ o.data = d ∧ o.cputype = hdr.cputype ∧ o.cpusubtype = hdr.cpusubtype ∧ o.flags = hdr.flags ∧
-      o.sections = t.sections ∧ o.symbols = t.symbols ∧ (o.strtab_off,o.strtab_len) = t.strings ∧
+      o.sections = t.sections ∧ o.symbols = t.symbols ∧ (o.strtab_off,o.strtab_len) = t.strings ∧ Carried t o ∧
       List.Forall₂ (fun (y : Nlist64) (p : bald_macho_ids.InputSectionId) => UScalar.val p = y.n_sect.val - 1) t.symbols.val o.sym_sect.val := by
   unfold parse_bytes_impl at h
   peel h with r read
@@ -225,7 +233,7 @@ theorem tail_ok {nm : Str} {d : Slice Std.U8} {o : MachoObject} (h : parse_bytes
   peel h with v made
   repeat (replace h := bind_ok.mp h; obtain ⟨_,_,h⟩ := h)
   cases same h
-  refine ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,?_⟩
+  refine ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,⟨rfl,rfl,rfl,rfl,rfl⟩,?_⟩
   have each := CollectRuns.collected (f := ()) (fun _ _ _ _ => rfl) (core.iter.traits.iterator.Iterator.Yields.ofSlice _ 0) made
   rw [List.drop_zero] at each
   refine (deref_same t.symbols ▸ each).imp fun y p e => home_ok e
@@ -255,7 +263,7 @@ theorem tables_ok {nm : Str} {d : Slice Std.U8} {hdr : MachHeader64} {t : Tables
   cases same h
   exact ⟨t1,s2,head,commands,slots,rfl⟩
 
-theorem fresh_ok {t : Tables} (h : Tables.Insts.CoreDefaultDefault.default (σ := σ) = ok t) :
+theorem fresh_ok {t : Tables} (h : Tables.Insts.CoreDefaultDefault.default = ok t) :
     t.sections.val = [] ∧ t.reserved1.val = [] ∧ t.symbols.val = [] ∧ t.indirect = none := by
   unfold Tables.Insts.CoreDefaultDefault.default at h
   peel h with a ha
@@ -334,7 +342,7 @@ structure Ready (o : MachoObject) : Prop where
 
 theorem parse_both (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoObject} {path : String} {f : MachoLink.ObjectFile} (h : parse_bytes_impl (σ := σ) nm d = ok (.Ok o))
     (lean : MachoLink.ObjectFile.parse path (bytes d.val) = .ok f) : (held o).Means f ∧ Ready o := by
-  obtain ⟨hdr,t,h,e1,e2,e3,e4,e5,e6,e7,e8⟩ := tail_ok h
+  obtain ⟨hdr,t,h,e1,e2,e3,e4,e5,e6,e7,_,e8⟩ := tail_ok h
   obtain ⟨t1,s',head_,commands,slots,rfl⟩ := tables_ok h
   obtain ⟨head,parts,rows,indirect,all⟩ := MachoLink.Bald.parsed lean
   obtain ⟨cpu,subtype,_,_,_,magic,hc,hs,known,_,_,_,_,_,hf⟩ := MachoLink.Read.header_walk all.header

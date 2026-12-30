@@ -2917,6 +2917,7 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
 - [MachoInputWhole](../verification/aeneas/MachoInputWhole.lean), from `bald-macho-input` and the crates that it reads with: the sections, relocations and
   symbols of an object are the ones that the Lean linker reads ([what differs](macho-link-claim.md#reading-objects)). The proofs read a successful run backwards
   ([ParseRun](../verification/aeneas/ParseRun.lean)): each step of the Rust has succeeded and so has each step of the Lean linker, so refusals need no theorem.
+  [MachoInputOthers](../verification/aeneas/MachoInputOthers.lean) does the same for hints, options, data in code and platforms.
   Aeneas took too long for the whole parser in one function. Now each load command and each check has its own, which made parsing 0.4 % cheaper.
 - [MachoCutSplit](../verification/aeneas/MachoCutSplit.lean), from `bald-macho-atoms` and `bald-macho-atom-cut`: the pieces that Bald cuts the sections of an object into are
   [runs of the Lean linker's](macho-link-claim.md#cutting-sections-into-pieces) (`read_split_ok`). For the cutting (`cut_ok` in MachoCutWhole) the offsets don't matter, and each step

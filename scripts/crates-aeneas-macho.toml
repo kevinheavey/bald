@@ -472,6 +472,7 @@ MachoRelocApply = ["apply_is"]
 
 # Reading object files and cutting their sections into pieces. `MachoLinkBaldFile` says what an object stands for, `MachoLinkBaldPieces` what the pieces are. The bytes of a record and its layout are related by `Pods`.
 [macho-atoms]
+uses = ["binary-read"]
 arbitrary = true
 labels = true
 roots = ["bald_macho_input::parse_bytes_impl", "crate::split_object"]
@@ -492,15 +493,20 @@ RecordSize = []
 MachoInputWitness = ["pods"]
 MachoInputCommands = ["commands_ok"]
 MachoInputNames = ["name_kept"]
+MachoInputNumbers = ["uleb_ok"]
 MachoInputSections = ["section_pushed"]
 MachoInputSymbols = ["symbols_ok"]
 MachoInputTables = ["command_ok"]
+MachoInputHints = ["decode_ok"]
+MachoInputOptions = ["option_ok"]
+MachoInputRest = ["command_did"]
 MachoInputSlots = ["relocation_ok"]
 MachoInputFound = ["pointers_ok"]
 MachoInputPointers = ["add_slots_ok"]
 MachoInputHeld = ["section_ok"]
 CollectOnce = []
 MachoInputWhole = ["parse_ok", "parse_ready"]
+MachoInputOthers = ["parse_rest_ok"]
 MachoCutLoops = []
 MachoCutFind = ["piece_at_ok"]
 MachoCutNumber = ["order_ok", "number_ok"]
@@ -537,6 +543,10 @@ MachoCutSplit = ["offsets_ok", "kept_ok", "read_split_ok"]
 "memchr_1.memchr.memchr_iter" = "fun x s => ok ((List.range s.val.length).filterMap fun i => if s.val[i]? = some x then some ⟨BitVec.ofNat _ i⟩ else none)"
 "memchr_1.memchr.Memchr.Insts.CoreIterTraitsIteratorIteratorUsize.next" = "fun l => ok (l.head?, l.tail)"
 "alloc.slice.Slice.sort_by_key" = "core.slice.Slice.sort_unstable_by_key coreopsfunctionFnMutFTupleShared0TKInst corecmpOrdInst"
+"U8.Insts.CoreConvertTryFromU32TryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 8 then .Ok (UScalar.ofNatCore x.val (by simpa using h)) else .Err ())"
+"U8.Insts.CoreConvertTryFromU64TryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 8 then .Ok (UScalar.ofNatCore x.val (by simpa using h)) else .Err ())"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
+"Pair.Insts.CoreDefaultDefault.default" = "do let a ← defaultDefaultInst.default; let b ← defaultDefaultInst1.default; ok (a, b)"
 
 # What the exports of a link are, before the trie. The names of symbols and the patterns of export lists are parameters.
 [macho-exports]

@@ -6,14 +6,6 @@ open Aeneas Aeneas.Std Result ParseRun
 namespace MachoCut
 variable {T : Type}
 
-/-- Take a step that returns a pair off a run. -/
-macro "two " h:ident " with " x:ident y:ident e:ident : tactic =>
-  `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident; obtain ⟨⟨$x:ident,$y:ident⟩,$e:ident,$h:ident⟩ := $h:ident; try dsimp only at $h:ident))
-
-/-- The same for three values. -/
-macro "three " h:ident " with " x:ident y:ident z:ident e:ident : tactic =>
-  `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident; obtain ⟨⟨$x:ident,$y:ident,$z:ident⟩,$e:ident,$h:ident⟩ := $h:ident; try dsimp only at $h:ident))
-
 theorem entry {s : Slice T} {i : Std.Usize} {x} (h : Slice.index_usize s i = ok x) : s.val[i.val]? = some x := by
   unfold Slice.index_usize at h
   split at h

@@ -33,16 +33,14 @@ unsafe def readRun {T : Type} (pod : bytemuck.anybitpattern.AnyBitPattern T) (s 
       u32 s 48,u32 s 52,u32 s 56,u32 s 60,u32 s 64,u32 s 68,u32 s 72,u32 s 76⟩ : DysymtabCommand))
   | "bald_macho_types.Nlist64" => ok (unsafeCast (⟨u32 s 0,u8 s 4,u8 s 5,u16 s 6,u64 s 8⟩ : Nlist64))
   | "bald_macho_types.RelocationInfo" => ok (unsafeCast (⟨i32 s 0,u32 s 4⟩ : RelocationInfo))
+  | "bald_macho_types.LinkeditDataCommand" => ok (unsafeCast (⟨u32 s 0,u32 s 4,u32 s 8,u32 s 12⟩ : LinkeditDataCommand))
+  | "bald_macho_types.BuildVersionCommand" => ok (unsafeCast (⟨u32 s 0,u32 s 4,u32 s 8,u32 s 12,u32 s 16,u32 s 20⟩ : BuildVersionCommand))
   | _ => fail .undef
 
 @[implemented_by readRun]
 def read {T : Type} (_ : bytemuck.anybitpattern.AnyBitPattern T) (_ : Slice Std.U8) : Result T := fail .undef
 
 def size (_ : Type) : Result Std.Usize := ok 80#usize
-def pair {A B : Type} (a : core.default.Default A) (b : core.default.Default B) : Result (A × B) := do
-  let x ← a.default
-  let y ← b.default
-  ok (x,y)
 def unsigned (x : Std.I32) : Result (core.result.Result Std.U64 core.num.error.TryFromIntError) := ok (if x.val < 0 then .Err () else .Ok ⟨x.bv.setWidth 64⟩)
 def find (b : Std.U8) (s : Slice Std.U8) : Result (Option Std.Usize) :=
   if h : s.val.findIdx (· == b) < s.val.length then ok (some (.ofNatCore (s.val.findIdx (· == b)) (by have := s.property; scalar_tac))) else ok none
@@ -56,7 +54,6 @@ instance : Calls Unit := by
   all_goals first
     | exact size
     | exact read
-    | exact pair
     | exact find
     | exact unsigned
     | exact fun (r : bald_macho_references.References) _ _ => ok r
@@ -105,11 +102,13 @@ def slice (l : List Std.U8) : Slice Std.U8 := if h : l.length ≤ Std.Usize.max 
 
 def file : Slice Std.U8 := slice (sample.map fun v => ⟨BitVec.ofNat _ v⟩)
 
-def run : Except String MachoObject :=
-  match (parse_bytes_impl (σ := Unit) (.from [] (by scalar_tac)) file).match with
+def parse (s : Slice Std.U8) : Except String MachoObject :=
+  match (parse_bytes_impl (σ := Unit) (.from [] (by scalar_tac)) s).match with
   | .ok (.Ok o) => .ok o
   | .ok (.Err _) => .error "refused"
   | _ => .error "failed"
+def run : Except String MachoObject := parse file
+
 /-- Something of what Bald keeps, if it accepts the object. -/
 def seen {A : Type} (f : MachoObject → A) : Option A := match run with
   | .ok o => some (f o)
@@ -143,6 +142,31 @@ def InputCleared := InputInitial
 def InputLocal : Option (List (Int × Nat)) := section_ 3 records
 def InputKinds := InputLocal
 def InputFlags : Option Nat := seen (·.flags.val)
+
+/-! ## Commands without sections
+
+A number is also read from 80 bytes, so these commands have 96. -/
+
+def object (cpu subtype : Nat) (commands : List (List Nat)) (data : List Nat) : Option MachoObject :=
+  let all := commands.flatMap fun c => c ++ zeros (96-c.length)
+  let b := word 0xfeedfacf ++ word cpu ++ word subtype ++ word 1 ++ word commands.length ++ word all.length ++ zeros 8 ++ all ++ data ++ zeros 80
+  match parse (slice (b.map fun v => ⟨BitVec.ofNat _ v⟩)) with
+  | .ok o => some o
+  | .error _ => none
+
+/-- Two platforms, two commands that add arguments, five hints and two ranges of data. The second hint has too many addresses, and nobody knows the fourth one's kind. -/
+def others : Option MachoObject := object 0x0100000c 0
+  [word 0x32 ++ word 96 ++ word 1 ++ word 0xb0000 ++ word 0xc0000,word 0x2d ++ word 96 ++ word 2 ++ named "-framework\x00Foo\x00" 15,word 0x2d ++ word 96 ++ word 0,
+    word 0x2e ++ word 96 ++ word 608 ++ word 24,word 0x29 ++ word 96 ++ word 632 ++ word 16,word 0x32 ++ word 96 ++ word 6 ++ word 0xe0000 ++ word 0xe0001]
+  ([7,2,200,1,4] ++ [1,3,0,4,8] ++ [8,2,16,20] ++ [9,1,0] ++ zeros 7 ++ word 8 ++ le 2 4 ++ le 2 1 ++ word 16 ++ le 2 8 ++ le 2 3)
+
+def InputWords : Option (List (List String)) := others.map fun o => o.linker_options.val.map fun (a : alloc.vec.Vec String) => a.val
+def InputHints : Option (List (Nat × List Nat)) := others.map fun o => o.optimization_hints.val.map fun h => (h.kind.val,h.args.val.map (·.val))
+def InputNumber := InputHints
+def InputRanges : Option (Nat × Nat) := others.map fun o => (o.data_in_code.1.val,o.data_in_code.2.val)
+def InputLast : Option (Nat × Nat) := others.map fun o => (o.platform.val,o.minimum_os.val)
+/-- The command for iOS on an Intel processor means its simulator. -/
+def InputDevice : Option (Nat × Nat) := (object 0x01000007 3 [word 0x25 ++ word 96 ++ word 0xc0000 ++ word 0xd0000] []).map fun o => (o.platform.val,o.minimum_os.val)
 
 /-! ## Cutting
 

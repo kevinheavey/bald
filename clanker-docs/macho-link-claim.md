@@ -252,7 +252,12 @@ holds and all reads return. In [MachoInputCases](../verification/aeneas/MachoInp
 On 2026-12-29 a temporary build of Bald and the Lean linker agreed about 793 objects of Clang (C, C++, Objective-C and assembly) and Rust for both processors, with 84,462 fixups and
 26,188 symbols. Neither refused an object that the other accepted.
 
-Not proved yet: hints, linker options, data in code and platforms.
+`parse_rest_ok` in [MachoInputOthers](../verification/aeneas/MachoInputOthers.lean) says the same about linker options, data in code, optimization hints and the platform
+([`Rest.Means`](../verification/MachoLinkBaldRest.lean)). Bald differs in three ways:
+
+- **Hints.** Bald only keeps those that it can use, with a known kind and the right number of addresses.
+- **Options.** Bald leaves out a command without arguments.
+- **Platforms.** A file can have several. Bald's record has the last one, and the driver looks for the others in the file.
 
 ### Cutting sections into pieces
 

@@ -9,6 +9,15 @@ open Stub (field unsigned)
 namespace MachoInput
 variable {σ : Type} [Foreign σ] [Calls σ]
 
+/-- Take a step that returns a pair off a run. -/
+macro "two " h:ident " with " x:ident y:ident e:ident : tactic =>
+  `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident; obtain ⟨⟨$x:ident,$y:ident⟩,$e:ident,$h:ident⟩ := $h:ident; try dsimp only at $h:ident))
+
+/-- The same for three values. -/
+macro "three " h:ident " with " x:ident y:ident z:ident e:ident : tactic =>
+  `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident; obtain ⟨⟨$x:ident,$y:ident,$z:ident⟩,$e:ident,$h:ident⟩ := $h:ident; try dsimp only at $h:ident))
+
+
 /-- The number of `n` bytes at `p`. -/
 def num (l : List Std.U8) (p n : Nat) : Nat := unsigned (field l p n)
 
@@ -91,6 +100,8 @@ structure Pods (σ : Type) [Foreign σ] [Calls σ] : Prop where
   dysymtab : Pod σ DysymtabCommand.Insts.BytemuckPodPod 80 fun l t => t.indirectsymoff.val = num l 56 4 ∧ t.nindirectsyms.val = num l 60 4
   row : Pod σ Nlist64.Insts.BytemuckPodPod 16 RowOf
   reloc : Pod σ RelocationInfo.Insts.BytemuckPodPod 8 RelocOf
+  linked : Pod σ LinkeditDataCommand.Insts.BytemuckPodPod 16 fun l c => c.dataoff.val = num l 8 4 ∧ c.datasize.val = num l 12 4
+  build : Pod σ BuildVersionCommand.Insts.BytemuckPodPod 24 fun l c => c.platform.val = num l 8 4 ∧ c.minos.val = num l 12 4
   word : Pod σ U32.Insts.BytemuckPodPod 4 fun l x => x.val = num l 0 4
   wide : Pod σ U64.Insts.BytemuckPodPod 8 fun l x => x.val = num l 0 8
 
