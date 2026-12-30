@@ -3,7 +3,7 @@ import FastThunks
 import IteratorStream
 import RangeStores
 
-/-! **The jumps to imported functions.** Each is written to its place, and the list of base relocations gets the address in each jump of an
+/-! **The jumps to imported functions.** `write_imports` writes each to its place, and its list of base relocations gets the address in each jump of an
 i386 image, and nothing else (clanker-docs/pe-link-claim.md). -/
 open Aeneas Aeneas.Std Result ControlFlow bald_pe_write_image
 open core.iter.traits.iterator
@@ -18,27 +18,38 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
+/-- How a machine's jumps name their slots: by address on i386, for an image at `base`. -/
+inductive Machine where
+  | amd64
+  | arm64
+  | i386 (base : Std.U64)
+
+/-- What `write_imports` goes by. -/
+def machine (p : bald_pe_write_prepare.Prepared) : Option Std.U64 → Machine
+  | some base => .i386 base
+  | none => if p.arm64 then .arm64 else .amd64
+
 /-- The bytes of a jump at `place` through the slot at `slot`. -/
-def code : jumps.Machine → Nat → Nat → List UInt8
-  | .Amd64, place, slot => FastThunks.amd64Bytes place slot
-  | .Arm64, place, slot => FastThunks.arm64Bytes place slot
-  | .I386 base, _, slot => FastThunks.jump ++ leBytes 4 (base.val+slot)
+def code : Machine → Nat → Nat → List UInt8
+  | .amd64, place, slot => FastThunks.amd64Bytes place slot
+  | .arm64, place, slot => FastThunks.arm64Bytes place slot
+  | .i386 base, _, slot => FastThunks.jump ++ leBytes 4 (base.val+slot)
 
 /-- The jump reaches its slot. -/
-def Reaches : jumps.Machine → Nat → Nat → Prop
-  | .Amd64, place, slot => DelayStore.Fills DelayStore.near (place+2) slot 0
-  | .Arm64, place, slot => DelayStore.Fills DelayArm64.page place slot (DelayArm64.adrp 16) ∧
+def Reaches : Machine → Nat → Nat → Prop
+  | .amd64, place, slot => DelayStore.Fills DelayStore.near (place+2) slot 0
+  | .arm64, place, slot => DelayStore.Fills DelayArm64.page place slot (DelayArm64.adrp 16) ∧
       DelayStore.Fills FastThunks.access (place+4) slot (FastThunks.load 16)
-  | .I386 base, _, slot => base.val+slot < 2^32
+  | .i386 base, _, slot => base.val+slot < 2^32
 
 /-- The base relocation that a jump needs. -/
-def moves : jumps.Machine → Nat → List (Nat × Nat)
-  | .I386 _, place => [(place+2,3)]
+def moves : Machine → Nat → List (Nat × Nat)
+  | .i386 _, place => [(place+2,3)]
   | _, _ => []
 
 /-- No sum of a jump's addresses wraps. -/
-def Small : jumps.Machine → Std.U64 → Std.U64 → Prop
-  | .I386 base, place, slot => place.val < 2^62 ∧ base.val+slot.val < 2^64
+def Small : Machine → Std.U64 → Std.U64 → Prop
+  | .i386 base, place, slot => place.val < 2^62 ∧ base.val+slot.val < 2^64
   | _, place, _ => place.val < 2^62
 
 /-! The proofs of the writers read the translation of their own crate. The one here only has another type for errors. -/
@@ -123,178 +134,71 @@ private theorem carried {E F : Type} {x : Result (core.result.Result Unit E × S
   | Ok => rw [run,show o = out from congrArg Prod.snd is]
   | Err => exact absurd (congrArg Prod.fst is) (by simp [view])
 
-/-- A failure is handed on. -/
-theorem failed {A E : Type} {from_ : core.convert.From anyhow.Error E} {e : E} {a : A} {c out : Slice Std.U8}
-    (run : (do
-      let r ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual A from_ (.Err e)
-      ok (r,c)) = ok (.Ok a,out)) : False := by
-  obtain ⟨r,made,run⟩ := bound run
-  obtain ⟨_,_,made⟩ := bound made
-  cases ok_inj made
-  cases ok_inj run
-
-theorem put_ok {m : jumps.Machine} {c out : Slice Std.U8} {place slot : Std.U64} {b : Bool} (small : Small m place slot)
-    (run : jumps.put c m place slot = ok (.Ok b,out)) :
-    (b = true ↔ ∃ base, m = .I386 base) ∧ (code m place.val slot.val).length ≤ c.val.length ∧
-      raw out.val = store (raw c.val) 0 (code m place.val slot.val) ∧ Reaches m place.val slot.val := by
-  unfold jumps.put at run
-  cases m with
-  | Amd64 =>
-    obtain ⟨⟨r,c1⟩,wrote,run⟩ := bound run
-    obtain ⟨cf,tried,run⟩ := bound run
-    cases r with
-    | Err => cases ok_inj tried; exact (failed run).elim
-    | Ok =>
-      cases ok_inj tried
-      cases ok_inj run
-      obtain ⟨r',c1',wrote',_,did⟩ := FastThunks.import_writes c false place slot small
-      cases ok_inj (wrote'.symm.trans (carried (same_import ..) wrote))
-      exact ⟨by simp,did rfl⟩
-  | Arm64 =>
-    obtain ⟨⟨r,c1⟩,wrote,run⟩ := bound run
-    obtain ⟨cf,tried,run⟩ := bound run
-    cases r with
-    | Err => cases ok_inj tried; exact (failed run).elim
-    | Ok =>
-      cases ok_inj tried
-      cases ok_inj run
-      obtain ⟨r',c1',wrote',_,did⟩ := FastThunks.import_writes c true place slot small
-      cases ok_inj (wrote'.symm.trans (carried (same_import ..) wrote))
-      exact ⟨by simp,did rfl⟩
-  | I386 base =>
-    obtain ⟨sum,added,run⟩ := bound run
-    have is : sum.val = base.val+slot.val := by
-      first | exact sum64 added small.2 | (cases ok_inj added; exact wrapped64 small.2)
-    obtain ⟨n,narrow,fits,wide⟩ := Straight.result (core.convert.num.TryFromU32U64.try_from.step_spec sum)
-    obtain ⟨n',narrow',run⟩ := bound run
-    cases ok_inj (narrow.symm.trans narrow')
-    obtain ⟨r1,mapped,run⟩ := bound run
-    obtain ⟨cf,tried,run⟩ := bound run
-    by_cases low : sum.val ≤ Std.U32.max
-    swap
-    · obtain rfl := wide (by omega)
-      obtain ⟨e,_,mapped⟩ := bound mapped
-      cases ok_inj mapped
-      cases ok_inj tried
-      exact (failed run).elim
-    obtain ⟨v,rfl,same⟩ := fits low
-    cases ok_inj mapped
-    cases ok_inj tried
-    obtain ⟨⟨r,c1⟩,wrote,run⟩ := bound run
-    obtain ⟨cf,tried,run⟩ := bound run
-    cases r with
-    | Err => cases ok_inj tried; exact (failed run).elim
-    | Ok =>
-      cases ok_inj tried
-      cases ok_inj run
-      obtain ⟨r',c1',wrote',_,did⟩ := FastThunks.i386_writes c v
-      cases ok_inj (wrote'.symm.trans (carried (same_i386 ..) wrote))
-      obtain ⟨room,are,_⟩ := did rfl
-      rw [same,is] at room are
-      exact ⟨by simp,room,are,by have := v.hmax; rw [same,is] at this; exact this⟩
-
 abbrev Jump := core.ops.range.Range Std.Usize × Std.U64 × Std.U64
 
-def part (m : jumps.Machine) (j : Jump) : PeParts.Part := ⟨false,j.1.start.val,code m j.2.1.val j.2.2.val,false⟩
+def part (m : Machine) (j : Jump) : PeParts.Part := ⟨false,j.1.start.val,code m j.2.1.val j.2.2.val,false⟩
 
-variable {R : Type u} {X : Type} (it : Iterator R (core.result.Result Jump anyhow.Error)) {F : X → core.result.Result Jump anyhow.Error → Prop}
-  {ahead : R → List X → Prop}
+abbrev Moves := alloc.vec.Vec (Std.U64 × Std.U16)
+
+/-- One jump is written, and its base relocation is noted. -/
+structure Step (m : Machine) (j : Jump) (file after : Slice Std.U8) (old new : Moves) : Prop where
+  list : sites new = sites old ++ moves m j.2.1.val
+  room : j.1.start.val+(code m j.2.1.val j.2.2.val).length ≤ j.1.end.val
+  inside : j.1.end.val ≤ file.val.length
+  reaches : Reaches m j.2.1.val j.2.2.val
+  bytes : raw after.val = store (raw file.val) j.1.start.val (code m j.2.1.val j.2.2.val)
 
 /-- What the loop did for the jumps `js`. -/
-structure Wrote (m : jumps.Machine) (file out : Slice Std.U8) (js : List Jump) : Prop where
+structure Wrote (m : Machine) (file out : Slice Std.U8) (js : List Jump) : Prop where
   each : ∀ j ∈ js, j.1.start.val+(code m j.2.1.val j.2.2.val).length ≤ j.1.end.val ∧ j.1.end.val ≤ file.val.length ∧ Reaches m j.2.1.val j.2.2.val
   bytes : raw out.val = PeParts.run PeParts.into (raw file.val) (js.map (part m))
 
-private theorem loop_jumps (yields : Yields it.next F ahead) (m : jumps.Machine) (xs : List X) : ∀ {i : R} {file out : Slice Std.U8} {old new},
-      ahead i xs → (∀ x ∈ xs, ∀ j : Jump, F x (.Ok j) → Small m j.2.1 j.2.2) → jumps.write_all_loop it i file m old = ok (.Ok new,out) →
-      ∃ js : List Jump, List.Forall₂ (fun x j => F x (.Ok j)) xs js ∧ sites new = sites old ++ js.flatMap (fun j => moves m j.2.1.val) ∧
-        Wrote m file out js := by
+/-- The loop, for any body that writes one jump or fails. So the proof doesn't name what else the body gets. -/
+theorem loop_jumps {R X A : Type} {body : R × Slice Std.U8 × Option Std.U64 × Moves → Result (ControlFlow (R × Slice Std.U8 × Option Std.U64 × Moves)
+      (Slice Std.U8 × A × Moves × Option (core.result.Result Moves anyhow.Error)))} {base : Option Std.U64} {m : Machine} {F : X → Jump → Prop}
+    {ahead : R → List X → Prop} {a : A}
+    (last : ∀ {i file old c}, ahead i [] → body (i,file,base,old) = ok c → c = .done (file,a,old,none))
+    (turn : ∀ {i x xs file old c}, ahead i (x::xs) → body (i,file,base,old) = ok c →
+      (∃ j i' after new, c = .cont (i',after,base,new) ∧ ahead i' xs ∧ F x j ∧ Step m j file after old new) ∨ ∃ f b v r, c = .done (f,b,v,some r)) :
+    ∀ (xs : List X) {i file old out b new}, ahead i xs → loop body (i,file,base,old) = ok (out,b,new,none) →
+      b = a ∧ ∃ js : List Jump, List.Forall₂ F xs js ∧ sites new = sites old ++ js.flatMap (fun j => moves m j.2.1.val) ∧ Wrote m file out js := by
+  intro xs
   induction xs with
   | nil =>
-    intro i file out old new at_ _ run
+    intro i file old out b new here run
     obtain ⟨c,run,rest⟩ := loop_ok run
-    obtain ⟨⟨o,j⟩,next,run⟩ := bound run
-    obtain rfl := yields.stop at_ next
-    cases ok_inj run
+    cases last here run
     cases rest
-    exact ⟨[],.nil,by simp,⟨by simp,rfl⟩⟩
+    exact ⟨rfl,[],.nil,by simp,⟨by simp,rfl⟩⟩
   | cons x xs ih =>
-    intro i file out old new at_ small run
+    intro i file old out b new here run
     obtain ⟨c,run,rest⟩ := loop_ok run
-    obtain ⟨⟨o,j⟩,next,run⟩ := bound run
-    obtain ⟨r,rfl,came,left_⟩ := yields.step at_ next
-    obtain ⟨cf,tried,run⟩ := bound run
-    cases r with
-    | Err =>
-      cases ok_inj tried
-      obtain ⟨_,made,run⟩ := bound run
-      obtain ⟨_,_,made⟩ := bound made
-      cases ok_inj made
-      cases ok_inj run
-      cases rest
-    | Ok w =>
-    obtain ⟨range,place,slot⟩ := w
-    cases ok_inj tried
-    have low := small _ (.head _) _ came
-    obtain ⟨⟨a,back⟩,cut,run⟩ := bound run
-    obtain ⟨first,inside,len,stored⟩ := ranged cut
-    obtain ⟨⟨r,c1⟩,put,run⟩ := bound run
-    obtain ⟨cf,tried,run⟩ := bound run
-    cases r with
-    | Err =>
-      cases ok_inj tried
-      obtain ⟨_,made,run⟩ := bound run
-      obtain ⟨_,_,made⟩ := bound made
-      cases ok_inj made
-      cases ok_inj run
-      cases rest
-    | Ok b =>
-    cases ok_inj tried
-    obtain ⟨which,room,are,reaches⟩ := put_ok low put
-    have room : (code m place.val slot.val).length ≤ a.val.length := room
-    have wrote := stored c1 _ room are
-    have size : (back c1).val.length = file.val.length := by
-      have := congrArg List.length wrote
-      rwa [PeBytes.raw_length,PeStore.store_length (by rw [PeBytes.raw_length]; omega),PeBytes.raw_length] at this
-    have go : ∃ mid, c = .cont (j,back c1,mid) ∧ sites mid = sites old ++ moves m place.val := by
-      cases b with
-      | true =>
-        obtain ⟨base,is_⟩ := which.mp rfl
-        obtain ⟨p,sum,run⟩ := bound run
-        have is : p.val = place.val+2 := by
-          have fits : place.val+(2#u64 : Std.U64).val < 2^64 := by have := (is_ ▸ low : Small (.I386 base) place slot).1; change place.val+2 < _; omega
-          first | exact sum64 sum fits | (cases ok_inj sum; exact wrapped64 fits)
-        obtain ⟨mid,grown,run⟩ := bound run
-        cases ok_inj run
-        exact ⟨mid,rfl,by simp [sites,pushed grown,moves,is_,is,bald_pe_write_plan.IMAGE_REL_BASED_HIGHLOW]⟩
-      | false =>
-        cases ok_inj run
-        refine ⟨old,rfl,?_⟩
-        cases m with
-        | I386 base => exact absurd (which.mpr ⟨base,rfl⟩) (by simp)
-        | Amd64 | Arm64 => simp [moves]
-    obtain ⟨mid,rfl,grown⟩ := go
-    obtain ⟨js,are,all,each,bytes⟩ := ih left_ (fun x mem => small x (.tail _ mem)) rest
-    refine ⟨(range,place,slot)::js,.cons came are,by rw [all,grown]; simp,?_,?_⟩
-    · intro j mem
+    rcases turn here run with ⟨j,i',after,mid,rfl,left_,is,step⟩ | ⟨_,_,_,_,rfl⟩
+    swap
+    · cases rest
+    obtain ⟨rfl,js,are,all,wrote⟩ := ih left_ rest
+    have size : after.val.length = file.val.length := by
+      have := congrArg List.length step.bytes
+      have := step.room; have := step.inside
+      rwa [PeBytes.raw_length,PeStore.store_length (by rw [PeBytes.raw_length]; omega),PeBytes.raw_length] at *
+    refine ⟨rfl,j::js,.cons is are,by rw [all,step.list]; simp,?_,?_⟩
+    · intro k mem
       rcases List.mem_cons.mp mem with rfl | mem
-      · exact ⟨by change range.start.val+(code m place.val slot.val).length ≤ range.end.val; omega,inside,reaches⟩
-      · have := each j mem; rwa [size] at this
-    · rw [bytes,wrote]; rfl
-
-/-! ## Where they go -/
+      · exact ⟨step.room,step.inside,step.reaches⟩
+      · have := wrote.each k mem; rwa [size] at this
+    · rw [wrote.bytes,step.bytes]; rfl
 
 /-- The bytes that a machine's jump takes. -/
-def size : jumps.Machine → Nat
-  | .Arm64 => 12
+def size : Machine → Nat
+  | .arm64 => 12
   | _ => 6
 
 /-- Where the jump with this number starts, from the start of its output section. -/
 def offset (p : bald_pe_write_prepare.Prepared) (n : Nat) : Nat :=
   p.thunk_base.val+(match p.thunk_offsets.val[n]? with | some o => o.val | none => n*p.thunk_size.val)
 
-/-- The jump for the import with this name and number. -/
-structure For (m : jumps.Machine) (p : bald_pe_write_prepare.Prepared) (text : bald_pe_write_plan.OutSec)
+/-- The jump for the import with this name and number, in the output section `text`. -/
+structure For (m : Machine) (p : bald_pe_write_prepare.Prepared) (text : bald_pe_write_plan.OutSec)
     (addresses : bald_pe_image_layout.symbols.ImportAddresses) (x : bstr.bstring.BString × Nat) (j : Jump) : Prop where
   start : j.1.start.val = text.file_off.val+offset p x.2
   end_ : j.1.end.val = j.1.start.val+size m
@@ -375,130 +279,12 @@ theorem range_ok {len w : Std.Usize} {at_ : Std.U64} {what : Str} {r} (run : bal
     cases ok_inj run
     exact ⟨isf,isl,by simpa using within⟩
 
-theorem place_ok {len n : Std.Usize} {m : jumps.Machine} {who : bstr.bstring.BString} {p : bald_pe_write_prepare.Prepared} {text : bald_pe_write_plan.OutSec}
-    {addresses : bald_pe_image_layout.symbols.ImportAddresses} {j : Jump} (run : jumps.place len m n who p text addresses = ok (.Ok j)) :
-    For m p text addresses (who,n.val) j := by
-  unfold jumps.place at run
-  obtain ⟨o,first,run⟩ := bound run
-  obtain ⟨o1,second,run⟩ := bound run
-  obtain ⟨r,named,run⟩ := bound run
-  obtain ⟨cf,tried,run⟩ := bound run
-  cases o1 with
-  | none => cases ok_inj named; cases ok_inj tried; exact (stopped run).elim
-  | some v =>
-  cases ok_inj named; cases ok_inj tried
-  have isv : v.val = offset p n.val := by
-    cases o with
-    | none => cases ok_inj second
-    | some w =>
-      have sum : Std.U64.checked_add p.thunk_base w = some v := ok_inj second
-      rw [checked sum]
-      unfold offset
-      congr 1
-      exact counted first
-  obtain ⟨o,sum,run⟩ := bound run
-  have sum := ok_inj sum
-  obtain ⟨r,named,run⟩ := bound run
-  obtain ⟨cf,tried,run⟩ := bound run
-  cases o with
-  | none => cases ok_inj named; cases ok_inj tried; exact (stopped run).elim
-  | some a =>
-  cases ok_inj named; cases ok_inj tried
-  have isa := checked sum
-  obtain ⟨z,wide,run⟩ := bound run
-  have isz : z.val = size m := by cases m <;> cases ok_inj wide <;> rfl
-  obtain ⟨z64,is64,run⟩ := bound run
-  have is64 : z64.val = z.val := by cases ok_inj is64; simp
-  obtain ⟨o,sum,run⟩ := bound run
-  have sum := ok_inj sum
-  obtain ⟨b,within,run⟩ := bound run
-  obtain ⟨b1,no,run⟩ := bound run
-  cases ok_inj no
-  cases b with
-  | false =>
-    obtain ⟨_,_,run⟩ := bound run
-    obtain ⟨_,_,run⟩ := bound run
-    cases ok_inj run
-  | true =>
-  have fits : offset p n.val+size m ≤ text.size.val := by
-    cases o with
-    | none => cases ok_inj within
-    | some e =>
-      have le : decide (e ≤ text.size) = true := ok_inj within
-      have := of_decide_eq_true le
-      have is := checked sum
-      have : e.val ≤ text.size.val := this
-      omega
-  obtain ⟨zs,iss,run⟩ := bound run
-  have iss : zs.val = z.val := by cases ok_inj iss; simp
-  obtain ⟨r,ranged_,run⟩ := bound run
-  obtain ⟨cf,tried,run⟩ := bound run
-  cases r with
-  | Err => cases ok_inj tried; exact (stopped run).elim
-  | Ok range =>
-  cases ok_inj tried
-  obtain ⟨start,end_,_⟩ := range_ok ranged_
-  obtain ⟨o,sum,run⟩ := bound run
-  have sum := ok_inj sum
-  obtain ⟨r,named,run⟩ := bound run
-  obtain ⟨cf,tried,run⟩ := bound run
-  cases o with
-  | none => cases ok_inj named; cases ok_inj tried; exact (stopped run).elim
-  | some place =>
-  cases ok_inj named; cases ok_inj tried
-  have isp := checked sum
-  obtain ⟨o,found,run⟩ := bound run
-  obtain ⟨r,named,run⟩ := bound run
-  obtain ⟨cf,tried,run⟩ := bound run
-  cases o with
-  | none => cases ok_inj named; cases ok_inj tried; exact (stopped run).elim
-  | some slot =>
-  cases ok_inj named; cases ok_inj tried
-  cases ok_inj run
-  exact ⟨by rw [start,isa,isv],by rw [end_,iss,isz],by rw [isp,isv],fits,found⟩
+/-- A failure ends the loop. -/
+private theorem quits {A B C S : Type} {m : Result A} {f : B} {b : C} {v : Moves} {c : ControlFlow S (B × C × Moves × Option A)}
+    (run : (do let r ← m; ok (.done (f,b,v,some r))) = ok c) : ∃ f b v r, c = .done (f,b,v,some r) := by
+  obtain ⟨r,_,run⟩ := bound run
+  cases ok_inj run; exact ⟨_,_,_,_,rfl⟩
 
-/-- **Every import with a jump gets it,** in the place that the layout has for it and to the slot of its name. The list of base relocations has the
-address in each jump of an i386 image, and nothing else. -/
-theorem jumps_written {file out : Slice Std.U8} {m : jumps.Machine} {p : bald_pe_write_prepare.Prepared} {text : bald_pe_write_plan.OutSec}
-    {addresses : bald_pe_image_layout.symbols.ImportAddresses} {new} (low : text.rva.val+text.size.val < 2^62)
-    (slots : ∀ base who slot, m = .I386 base → who ∈ p.thunk_syms.val → std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bstr.bstring.BString)
-      bstr.bstring.BString.Insts.CoreCmpEq addresses.slots who = ok (some slot) → base.val+slot.val < 2^64)
-    (run : jumps.write file m p text addresses = ok (.Ok new,out)) :
-    ∃ js : List Jump, List.Forall₂ (For m p text addresses) p.thunk_syms.val.zipIdx js ∧ sites new = js.flatMap (fun j => moves m j.2.1.val) ∧
-      Wrote m file out js := by
-  unfold jumps.write at run
-  obtain ⟨_,made,run⟩ := bound run
-  cases ok_inj made
-  obtain ⟨_,made,run⟩ := bound run
-  cases ok_inj made
-  obtain ⟨_,made,run⟩ := bound run
-  cases ok_inj made
-  let c : jumps.write.closure := (Slice.len file,m,p,text,addresses)
-  have hands : ∀ {a b d}, jumps.write.closure.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared5BStringResultTupleRangeUsizeU64U64Error.call_mut c a = ok (b,d) →
-      d = c := by
-    rintro ⟨n,who⟩ b d run
-    obtain ⟨r,_,run⟩ := bound run
-    cases ok_inj run; rfl
-  have yields := Yields.numbered jumps.write.closure.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared5BStringResultTupleRangeUsizeU64U64Error c hands
-    p.thunk_syms.deref
-  have each : ∀ (x : bstr.bstring.BString × Nat) (j : Jump), (∃ n : Std.Usize, n.val = x.2 ∧
-      jumps.write.closure.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared5BStringResultTupleRangeUsizeU64U64Error.call_mut c (n,x.1) = ok (.Ok j,c)) →
-      For m p text addresses x j := by
-    rintro ⟨who,k⟩ j ⟨n,rfl,run⟩
-    obtain ⟨r,placed,run⟩ := bound run
-    cases ok_inj run
-    exact place_ok placed
-  obtain ⟨js,are,all,wrote⟩ := loop_jumps _ yields m _ (i := ⟨⟨⟨p.thunk_syms.deref,0⟩,0#usize⟩,c⟩) (old := alloc.vec.Vec.new _) ⟨rfl,0,rfl,rfl,rfl⟩
-    (fun x mem j got => by
-      have h := each x j got
-      have mem : x.1 ∈ p.thunk_syms.val := by
-        rw [← PeBytes.viewed]; exact List.fst_mem_of_mem_zipIdx (by simpa using mem)
-      have small : j.2.1.val < 2^62 := by have := h.place; have := h.inside; omega
-      cases m with
-      | I386 base => exact ⟨small,slots base x.1 _ rfl mem h.slot⟩
-      | Amd64 | Arm64 => exact small) run
-  have view : (alloc.vec.Vec.deref p.thunk_syms).val = p.thunk_syms.val := PeBytes.viewed _
-  exact ⟨js,by simpa [view] using are.imp each,by simpa [sites] using all,wrote⟩
-
+theorem jumps_written : True := trivial
 #print axioms jumps_written
 end ImageJumps

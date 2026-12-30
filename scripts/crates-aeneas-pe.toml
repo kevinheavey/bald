@@ -468,22 +468,13 @@ cases = "FastCases"
 modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], FastStore = [], FastRelocs = ["apply_refines", "loaded_means", "one_more", "finish_counts"], IteratorStream = [], FieldLoop = ["fast_moves", "fields_each", "fields_moves"], CorrectionRows = ["corrections_written"], RangeStores = [], CorrectionExample = ["both_listed"], FieldLoopExample = ["three_listed"], FinalSections = ["discard_exact", "final_fields"], FastFields = ["local_links", "wrapping_links", "address_stored"], FastThunks = ["load_run", "amd64_writes", "import_writes", "i386_writes", "check_writes"], ThunkJumps = ["amd64_jumps", "i386_jumps", "arm64_jumps"] }
 
 [pe-write-image]
-roots = ["crate::jumps::write"]
-include = ["bald_pe_write_plan::output_range", "bald_pe_write_prepare::_::thunk_offset", "bald_pe_write_prepare::Prepared", "bald_pe_write_plan::OutSec", "bald_pe_image_layout::symbols::ImportAddresses", "bald_pe_fast_reloc::thunk::_", "bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW"]
+roots = ["crate::write_imports"]
+include = ["bald_pe_write_plan::output_range", "bald_pe_write_prepare::_::thunk_offset", "bald_pe_write_prepare::_::original_size", "bald_pe_write_prepare::Prepared", "bald_pe_write_prepare::IdataSection", "bald_pe_write_prepare::_::id", "bald_pe_write_types::OutputSectionId", "bald_pe_write_types::_::index", "bald_pe_write_plan::OutSec", "bald_pe_image_layout::symbols::ImportAddresses", "bald_pe_fast_reloc::thunk::_", "bald_binary_read::endian::_", "bald_aarch64_encoding::_", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW"]
 labels = true
 arbitrary = true
 uses = ["pe-fast-reloc"]
 cases = "ImageJumpCases"
 modules = { Straight = [], IteratorStream = [], PeParts = [], RangeStores = [], ImageJumps = ["jumps_written"], ImageJumpCases = [], ImageJumpExample = ["both_written"] }
-
-[pe-local-imports]
-roots = ["crate::pointers::write"]
-include = ["bald_pe_write_types::RelocTarget", "bald_pe_write_types::TargetKind", "bald_pe_write_types::_::absolute", "bald_pe_write_plan::OutSec", "bald_pe_fast_reloc::write_address", "bald_binary_read::endian::_", "bald_pe_write_plan::IMAGE_REL_BASED_HIGHLOW", "bald_pe_write_plan::IMAGE_REL_BASED_DIR64"]
-labels = true
-arbitrary = true
-uses = ["pe-fast-reloc"]
-cases = "LocalPointerCases"
-modules = { Straight = [], IteratorStream = [], PeParts = [], RangeStores = [], LocalPointers = ["pointers_written"], LocalPointerExample = ["both_written"] }
 
 [pe-gnu-reach]
 roots = ["crate::overflows", "crate::apply_relative"]
