@@ -219,6 +219,37 @@ def kind_of(path):
     return next((kind for start, kind in KINDS.items() if head.startswith(start)), "text" if b"\0" not in head else None)
 
 
+def members(data):
+    """The name and contents of each member of an archive but its indexes."""
+    at = 8
+    while at+60 <= len(data):
+        name, size = data[at:at+16].rstrip(), int(data[at+48:at+58])
+        if name not in (b"/", b"//", b"/<ECSYMBOLS>/", b"/<XFGHASHMAP>/"):
+            yield name, data[at+60:at+60+size]
+        at += 60+size+size % 2
+
+
+def only_names(member):
+    """Whether an archive's member is one of those that a linker makes for each DLL: names and tables, without code."""
+    if member[:4] == b"\0\0\xff\xff" and member[4:6] == b"\0\0":
+        return True
+    count, end = int.from_bytes(member[2:4], "little"), 20+int.from_bytes(member[16:18], "little")
+    return bool(count) and all(member[at:at+8].rstrip(b"\0") in (b".debug$S", b".idata$2", b".idata$3", b".idata$4", b".idata$5", b".idata$6")
+                               for at in range(end, end+40*count, 40))
+
+
+def look(path, theirs, parts):
+    """What is wrong with a file by itself."""
+    if not kind_of(path):
+        return ["is neither an object, a library, a resource, a type database nor text"]
+    data = path.read_bytes()
+    wrong = ["is a file of Microsoft's"] if path.name in theirs or path.name in parts and not only_names(data) else []
+    if data.startswith(b"!<arch>\n"):
+        wrong += [f"has Microsoft's {name.decode('latin-1')}" for name, member in members(data)
+                  if not only_names(member) and hashlib.sha256(member).hexdigest() in parts]
+    return wrong
+
+
 def open_port(tree, port, capture, texts=False):
     """What `licences.about` says of a port, and why its files must stay out, if they must. With `texts` they need a copyright text, too."""
     about = licences.about(tree, port)
@@ -233,10 +264,11 @@ def open_port(tree, port, capture, texts=False):
 
 def chosen(tree, triplets=(), texts=False):
     """The units that may be published, by triplet and port, the captured file for each hash, and rows for what is left out."""
-    (machines, theirs, _), (best, tests) = microsoft(), captured()
+    (machines, theirs, parts), (best, tests) = microsoft(), captured()
     left_out, kept, wanted = [("triplet", "port", "links", "reason")], {}, {}
     port_in = lru_cache(None)(lambda port, capture: open_port(tree, port, capture, texts))
     ports_of = lru_cache(None)(lambda path: licences.built_from(path.read_bytes()))
+    wrong_in = lru_cache(None)(lambda path: look(path, theirs, parts))
     for (triplet, port), count in sorted(tests.items()):
         left_out.append((triplet, port, count, "links nothing but CMake's test of the compiler"))
     # The capture itself leaves out ports that must stay out, so only their results tell of them.
@@ -268,6 +300,8 @@ def chosen(tree, triplets=(), texts=False):
                 reason = f"not a link's input: {', '.join(strange)}"
             elif own := [name for name, sha in files.items() if sha in theirs]:
                 reason = f"Microsoft's: {', '.join(own)}"
+            elif own := [f"{name} {wrong_in(path)[0]}" for name, path in paths.items() if wrong_in(path)]:
+                reason = f"not only the port's: {', '.join(own)}"
             elif unknown := [name for name in link["system"] if plain(name) not in system]:
                 reason = f"needs files that probe:system does not list: {', '.join(unknown)}"
             else:

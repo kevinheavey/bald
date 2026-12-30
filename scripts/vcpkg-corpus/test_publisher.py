@@ -42,6 +42,22 @@ class Copyright(unittest.TestCase):
             self.assertIsNone(dataset.open_port("", "some", None, texts=True)[1])
 
 
+class Microsoft(unittest.TestCase):
+    def test_members_are_known(self):
+        dataset = pub.dataset
+        theirs = b"\x64\x86\1\0" + b"\0" * 16 + b".text\0\0\0" + b"\0" * 32 + b"code"
+        own = theirs + b" of the port"
+        def library(*members):
+            return b"!<arch>\n" + b"".join(b"/%-15d" % n + b" " * 32 + b"%-10d`\n" % len(m) + m + b"\n" * (len(m) % 2) for n, m in enumerate(members))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp, "some.lib")
+            parts = {hashlib.sha256(theirs).hexdigest()}
+            path.write_bytes(library(own))
+            self.assertEqual(dataset.look(path, set(), parts), [])
+            path.write_bytes(library(own, theirs))
+            self.assertEqual(dataset.look(path, set(), parts), ["has Microsoft's /1"])
+
+
 class Publisher(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
