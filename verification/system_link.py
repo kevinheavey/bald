@@ -545,20 +545,16 @@ def tentative(bench, where):
         run("ar", "rcs", str(where/"libx.a"), str(where/"member.o"))
         for flags in ((), ("-pie",), ("-shared",)):
             for other, own in ((("gnu", ()), ("lld", ("--flavor", "ld.lld")))):
-                if other == "gnu" and flags == ("-shared",) and "x = 7" in code:
-                    # GNU ld exports the number with the type and size of the variable. We refuse that (`Fate.borrowed`).
-                    p = subprocess.run([linkers["reference"], "-o", str(where/"out"), *flags, str(where/"main.o"), str(where/"libx.a")],
-                                       text=True, capture_output=True)
-                    require(p.returncode and "x is a number without a size" in p.stderr, p)
-                    continue
                 got = []
                 for command in ([linkers[other]], [linkers["reference"], *own]):
                     out = where/"out"
                     run(*command, "-o", str(out), "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", *flags,
                         str(where/"main.o"), str(where/"libx.a"))
-                    got.append(bool(re.search(r"\b[1-9]\d* loaded$|OBJECT .* loaded$", run("readelf", "-sW", str(out)), re.M)))
+                    # The loader also has to find the same variable, or a number (`x = 7`) with the type and size of the variable.
+                    x = [r.split()[2:5] for r in run("readelf", "-W", "--dyn-syms", str(out)).splitlines() if r.endswith(" x")]
+                    got.append((bool(re.search(r"\b[1-9]\d* loaded$|OBJECT .* loaded$", run("readelf", "-sW", str(out)), re.M)), x))
                 require(got[0] == got[1], (i, code, flags, other, got))
-                seen.add((other, got[0]))
+                seen.add((other, got[0][0]))
     require(seen == {("gnu", True), ("gnu", False), ("lld", False)}, seen)
 
 

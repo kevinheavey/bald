@@ -83,12 +83,24 @@ private def importRow (p : Plan) (k : Key) : Row :=
       if canon then .key k else .none,s.version.map (l,·),none,false⟩
   | _ => ⟨base,if strong p k then 1 else 2,0,0,0,.none,none,none,false⟩
 
+/-- GNU ld gives a plain number (`v=5`) the type and size that the name has in the other files, but not in a definition that comes later. -/
+private def given (p : Plan) (name : String) (f : Nat) : Nat × Nat :=
+  let r := p.link.source
+  let own := r.files.toList.zipIdx.flatMap fun (a,g) => a.symbols.toList.filter fun y =>
+    y.binding != 0 && (definedNames y.name).contains name && !(f < g && y.location != .undefined && y.location != .common)
+  let theirs := r.libraries.toList.flatMap fun l => l.symbols.toList.filter fun y => y.defined && !y.hidden && y.name == name
+  let kinds := own.map (·.kind) ++ theirs.map (·.kind)
+  let sizes := own.map (·.size) ++ theirs.map (·.size)
+  let common := (own.filter (·.location == .common)).foldl (fun n y => max n y.size) 0
+  ((kinds.find? fun k => k == 1 || k == 2).getD 0,if common != 0 then common else (sizes.find? (· != 0)).getD 0)
+
 private def exportRow (p : Plan) (k : Key) : Row :=
   match p.link.definition k with
-  | some (_,s) =>
+  | some (f,s) =>
     -- An indirect function is published at its PLT entry, so that every
     -- module sees the same address.
-    ⟨(splitVersion s.name).1,s.binding,if s.kind == 10 && !p.dynamic k then 2 else s.kind,p.visibility k+s.other,s.size,.key k,
+    let (kind,size) := if !p.options.lazy && s.location == .absolute && s.kind == 0 && s.size == 0 then given p (splitVersion s.name).1 f else (s.kind,s.size)
+    ⟨(splitVersion s.name).1,s.binding,if s.kind == 10 && !p.dynamic k then 2 else kind,p.visibility k+s.other,size,.key k,
       none,ownVersion p k,true⟩
   | none =>
     -- A symbol that a script defines.

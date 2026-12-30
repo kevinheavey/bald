@@ -252,24 +252,12 @@ def Fate.stray (x : Fate) (atoms : List Atom) : Option String :=
       | _ => false
     if ends || excluded then some g.name else none
 
-/-- An exported number (`v=5`) without a type and a size, beside tentative storage or a library's variable of the same name. GNU ld exports the number
-with their type and size, Bald with some of it. Such a symbol is no variable, so we do not link it. -/
-def Fate.borrowed (x : Fate) : Option String :=
-  let r := x.link.source
-  ((exported x.options x.link).filterMap (r.globals[·]?)).findSome? fun g => match g.owner with
-    | .regular f i =>
-      let s := r.files[f]!.symbols[i]!
-      if s.location == .absolute && s.kind == 0 && s.size == 0 && (r.files.any (fun f => f.symbols.any fun y => y.binding != 0 && y.name == g.name && y.size != 0) ||
-          r.libraries.any fun l => l.symbols.any fun y => y.defined && y.name == g.name && (y.size != 0 || y.kind != 0)) then some g.name else none
-    | _ => none
-
 /-- What GNU ld refuses once files and sections are chosen. The loader only runs the .preinit_array of the program, and
 the libraries of a program have to find all names that they need. LLD allows both. -/
 def early (fate : Fate) (atoms : List Atom) : Result Unit := do
   let _ ← ({options := fate.options, link := fate.link, atoms := atoms.toArray} : Plan).traces
   if !fate.options.lazy then
     if let some name := fate.stray atoms then throw s!"{name} belongs to a section that is not in the output"
-    if let some name := fate.borrowed then throw s!"{name} is a number without a size, and a variable elsewhere"
   if fate.options.lazy then
     if let some g := fate.forsaken atoms then throw s!"{g.name}: limit of a section that nothing uses"
   if fate.options.lazy && !fate.options.loose.getD (fate.options.kind == .shared) then

@@ -75,6 +75,9 @@ def exportTag (c : Case) (k : Key) : Option (String × Bool) :=
 def Lent (c : Case) (k : Key) (r : NameRow) : Prop := (∃ e, c.place k = .layout e) ∧ (defined c k).1 ∈ SystemLink.limits ∧
   ∃ l ∈ c.link.source.libraries, ∃ y ∈ l.symbols, y.defined = true ∧ y.name = (defined c k).1 ∧ y.kind = r.kind ∧ y.size = r.size
 
+/-- A plain number (`v=5`) can have the type and size of a variable or function of the same name elsewhere. -/
+def Given (c : Case) (k : Key) (r : NameRow) : Prop := (∃ n, c.place k = .absolute n) ∧ (defined c k).2.2.1 = 0 ∧ r.kind ≤ 2 ∧ c.indirect k = false
+
 /-- All that `Case.exportsName` says about a row. -/
 structure Exported (c : Case) (k : Key) (r : NameRow) : Prop where
   name : r.name = letters (defined c k).1
@@ -83,8 +86,8 @@ structure Exported (c : Case) (k : Key) (r : NameRow) : Prop where
   place : r.place ≠ 0
   /-- Where the file moves, exactly the rows for plain numbers say SHN_ABS. -/
   moving : c.view.kind ≠ 2 → r.kind ≠ 6 → (r.place = 0xfff1 ↔ ∃ n, c.place k = .absolute n)
-  kind : r.kind = (defined c k).2.2.1 ∨ c.indirect k = true ∧ (r.kind = 2 ∨ r.kind = 10) ∨ Lent c k r
-  size : c.indirect k = true ∨ r.size = (defined c k).2.2.2 ∨ Lent c k r
+  kind : r.kind = (defined c k).2.2.1 ∨ c.indirect k = true ∧ (r.kind = 2 ∨ r.kind = 10) ∨ Lent c k r ∨ Given c k r
+  size : c.indirect k = true ∨ r.size = (defined c k).2.2.2 ∨ Lent c k r ∨ Given c k r
   leads : Leads c k r
 
 theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsName k row = true) : Exported c k (nameRow c.bytes row) ∧
@@ -154,9 +157,16 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
       · rename_i other_
         simp only [Option.bind_eq_some_iff,guard_some] at ok
         obtain ⟨_,shape,ok⟩ := ok
-        have shape : Lent c k (nameRow c.bytes row) ∨ (size = (defined c k).2.2.2 ∨ c.indirect k = true ∧ size = 0) ∧
+        have shape : (Lent c k (nameRow c.bytes row) ∨ Given c k (nameRow c.bytes row)) ∨ (size = (defined c k).2.2.2 ∨ c.indirect k = true ∧ size = 0) ∧
             (info % 16 = (defined c k).2.2.1 ∨ c.indirect k = true ∧ info % 16 = 2) := by
-          refine shape.imp (fun lent => ?_) id
+          refine shape.imp (fun either => ?_) id
+          rcases either with lent | ⟨⟨⟨⟨⟨⟨number,none_⟩,_⟩,few⟩,own⟩,_⟩,_⟩
+          case inr =>
+            refine .inr ⟨?_,none_,by rw [b2]; exact of_decide_eq_true few,by simpa using own⟩
+            split at number
+            · exact ⟨_,‹_›⟩
+            · cases number
+          left
           obtain ⟨⟨layout,limit⟩,from_⟩ := lent
           refine ⟨?_,List.contains_iff_mem.mp limit,?_⟩
           · split at layout
