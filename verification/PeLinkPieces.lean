@@ -5,6 +5,18 @@ loader reads one import for each. See clanker-docs/pe-link-claim.md. -/
 namespace PeLink
 open CoreLink Relr
 
+private theorem value_append (xs ys : List Nat) : value (xs ++ ys) = value xs+256^xs.length*value ys := by
+  induction xs with
+  | nil => simp [value]
+  | cons x xs ih => simp only [List.cons_append,value,ih,List.length_cons,Nat.pow_succ]; rw [Nat.mul_add,Nat.add_assoc,Nat.mul_comm (256^xs.length) 256,Nat.mul_assoc]
+
+theorem number_split (m : Mapped) (a n k : Nat) : m.number a (n+k) = m.number a n+256^n*m.number (a+n) k := by
+  unfold Mapped.number
+  have : Store.read m.byte a (n+k) = Store.read m.byte a n ++ Store.read m.byte (a+n) k := by
+    simp [Store.read,List.range_add,Nat.add_assoc,Function.comp_def]
+  rw [this,value_append]
+  simp [Store.read]
+
 /-- The rows that a reader found, one by one. -/
 theorem Rows.at {α : Type} {one : Nat → α → Prop} {last : Nat → Prop} {stride : Nat} : ∀ {xs : List α} {a : Nat}, Rows one last stride a xs →
     last (a+stride*xs.length) ∧ (∀ k < xs.length, ¬last (a+stride*k)) ∧ ∀ k x, xs[k]? = some x → one (a+stride*k) x

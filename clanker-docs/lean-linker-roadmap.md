@@ -3837,7 +3837,9 @@ random DLLs test them.
 **Next:**
 
 1. Which definitions `--export-all-symbols` exports (`add_all_symbols`, and the filter in `bald-pe-auto-export`), `--kill-at`, and the decorated names of targets (`stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
-2. What `imported` takes from the layout: the bytes of tables and code are at the addresses that they were made for.
+2. What `imported` takes from the layout. That a table in the file gives the claim's view its imports and exports is proved
+   ([ImportLoaded](../verification/aeneas/ImportLoaded.lean), [ExportLoaded](../verification/aeneas/ExportLoaded.lean), with [PeLinkLoaded](../verification/PeLinkLoaded.lean) for any
+   linker). Open: that Bald copies the table to that place and sets the directory, and the same for the code.
 3. Import libraries of the older kind: that Bald puts the pieces of a DLL next to each other (`Pieces`, with stream 147). The rows that it adds behind them are proved
    ([ImportMixed](../verification/aeneas/ImportMixed.lean)), but not the code that makes room for them (`merge_traditional_imports`).
    Proved: the key that Bald sorts them by keeps a DLL's pieces together, the front first and the end last ([PeImportKey](../verification/aeneas/PeImportKey.lean)), and pieces that

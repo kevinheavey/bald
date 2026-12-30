@@ -64,7 +64,7 @@ include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_", 
 opaque = ["bstr::impls::bstr::_::deref", "crate::_::hash"]
 parallel = true
 cases = "ImportCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"], PartialLoop = [], ParseRun = [], MapLooks = [], ParLaws = [], RunPacking = [], AlignUp = [], SpelledOrder = [], ImportSizes = ["tables_ok"], MutWalk = [], Comparisons = [], ImportGroups = ["joined_ok", "group_ok"], ImportPlaces = ["imports_ok", "names_ok"], ImportArranged = ["libraries_ok", "plan_at_ok"], TableCells = [], ImportLayout = ["table_clear"], ImportMoved = ["moved_ok", "hints_ok", "library_ok", "aligned_ok"], ImportPlanned = ["planned", "loads", "planned_reads", "aligned_reads"], ImportGranted = ["planned_grants"], ImportMixed = ["mixed_planned", "mixed_reads", "behind"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ImportStore = [], ImportWrites = ["row_run", "entry_run", "name_run"], ImportRead = [], ImportTable = [], ImportTables = ["write_total", "write_reads", "write_apart_reads", "write_into_reads"], PartialLoop = [], ParseRun = [], MapLooks = [], ParLaws = [], RunPacking = [], AlignUp = [], SpelledOrder = [], ImportSizes = ["tables_ok"], MutWalk = [], Comparisons = [], ImportGroups = ["joined_ok", "group_ok"], ImportPlaces = ["imports_ok", "names_ok"], ImportArranged = ["libraries_ok", "plan_at_ok"], TableCells = [], ImportLayout = ["table_clear"], ImportMoved = ["moved_ok", "hints_ok", "library_ok", "aligned_ok"], ImportPlanned = ["planned", "loads", "planned_reads", "aligned_reads"], ImportGranted = ["planned_grants"], ImportMixed = ["mixed_planned", "mixed_reads", "behind"], ImportLoaded = ["table_loads", "mixed_loads"] }
 
 [pe-import.models]
 "bstr.bstr.BStr" = "Slice Std.U8"
@@ -156,7 +156,7 @@ include = ["bstr::bstring::_", "bstr::impls::_", "bald_binary_read::endian::_"]
 opaque = ["crate::malformed", "crate::repeated_ordinal", "crate::unresolved", "crate::far"]
 parallel = true
 cases = "ExportCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"], ExportLayout = ["laid_room", "laid_clear"], PartialLoop = [], ParseRun = [], MapRun = [], ExportSlots = ["after_ok", "range_ok", "slots_ok"], SpelledOrder = [], ExportNames = ["named_ok", "names_ok", "repeats_ok"], ExportPlan = ["forwards_ok", "plan_ok"], ExportRead = ["strings_ok", "addresses_ok", "table_reads", "found_rows"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], ExportStore = [], ExportWrites = ["names_run", "functions_run"], ExportEncode = ["encode_run"], ExportTables = ["encode_total", "encode_reads"], ExportLayout = ["laid_room", "laid_clear"], PartialLoop = [], ParseRun = [], MapRun = [], ExportSlots = ["after_ok", "range_ok", "slots_ok"], SpelledOrder = [], ExportNames = ["named_ok", "names_ok", "repeats_ok"], ExportPlan = ["forwards_ok", "plan_ok"], ExportRead = ["strings_ok", "addresses_ok", "table_reads", "found_rows"], ExportLoaded = ["table_loads"] }
 
 [pe-export.models]
 "alloc.rcs.arc.Arc" = "T"

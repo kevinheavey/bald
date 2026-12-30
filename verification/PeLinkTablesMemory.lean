@@ -199,6 +199,28 @@ theorem list_ok {m : Memory} {read : Nat → Result (Option α)} {stride a : Nat
     (stop : read (a+stride*xs.length) = .ok none) : m.list read stride a = .ok xs :=
   listing_ok hf row stop
 
+private theorem listing_rows {read : Nat → Result (Option α)} {stride : Nat} : ∀ {fuel a : Nat} {xs : List α}, listing read stride fuel a = .ok xs →
+    (∀ k (h : k < xs.length), read (a+stride*k) = .ok (some xs[k])) ∧ read (a+stride*xs.length) = .ok none
+  | 0, a, xs, h => by simp [listing] at h
+  | fuel+1, a, xs, h => by
+    unfold listing at h
+    obtain ⟨o,here,h⟩ := bind_ok.mp h
+    cases o with
+    | none => cases h; exact ⟨fun k lt => absurd lt (by simp),by simpa using here⟩
+    | some x =>
+      obtain ⟨ys,rest,h⟩ := bind_ok.mp h
+      cases h
+      obtain ⟨each,stop⟩ := listing_rows rest
+      have next (k : Nat) : a+stride*(k+1) = a+stride+stride*k := by rw [Nat.mul_succ]; omega
+      refine ⟨fun k lt => ?_,by rw [List.length_cons,next]; exact stop⟩
+      cases k with
+      | zero => simpa using here
+      | succ k => rw [next]; simpa using each k (by simpa using lt)
+
+/-- What a list says of each row, and of the end. -/
+theorem list_rows {m : Memory} {read : Nat → Result (Option α)} {stride a : Nat} {xs : List α} (h : m.list read stride a = .ok xs) :
+    (∀ k (h : k < xs.length), read (a+stride*k) = .ok (some xs[k])) ∧ read (a+stride*xs.length) = .ok none := listing_rows h
+
 /-- `list_ok` for rows that were written one after another. -/
 theorem list_held {m : Memory} {read : Nat → Result (Option α)} {enc : β → List UInt8}
     {out : β → α} {last : List UInt8} {stride a : Nat} {xs : List β} (wide : 0 < stride)

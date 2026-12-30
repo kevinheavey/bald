@@ -40,18 +40,6 @@ theorem holds_rva {x : Output} {a w v : Nat} {F : Field} {g : Reloc.Formula} {fi
   · rw [calls] at h; cases h
   · rw [calls] at h; cases h
 
-private theorem value_append (xs ys : List Nat) : value (xs ++ ys) = value xs+256^xs.length*value ys := by
-  induction xs with
-  | nil => simp [value]
-  | cons x xs ih => simp only [List.cons_append,value,ih,List.length_cons,Nat.pow_succ]; rw [Nat.mul_add,Nat.add_assoc,Nat.mul_comm (256^xs.length) 256,Nat.mul_assoc]
-
-theorem number_split (m : Mapped) (a n k : Nat) : m.number a (n+k) = m.number a n+256^n*m.number (a+n) k := by
-  unfold Mapped.number
-  have : Store.read m.byte a (n+k) = Store.read m.byte a n ++ Store.read m.byte (a+n) k := by
-    simp [Store.read,List.range_add,Nat.add_assoc,Function.comp_def]
-  rw [this,value_append]
-  simp [Store.read]
-
 section
 variable {l : Link} {x : Output} {im : Image} {b : ByteArray}
 
