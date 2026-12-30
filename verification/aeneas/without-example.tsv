@@ -122,9 +122,6 @@ pe	coff-tail-merge	TailOrder	TailOrder.compared	146
 pe	coff-tail-merge	TailOrder	TailOrder.keyed	146
 pe	coff-tail-merge	TailPack	TailPack.packed	146
 pe	coff-tail-merge	TailPack	TailPack.shared	146
-pe	pe-definition-types	ModuleNames	ModuleNames.image_exact	144
-pe	pe-definition-types	ModuleNames	ModuleNames.output_exact	144
-pe	pe-definition-types	ModuleSizes	ModuleSizes.merge_exact	144
 pe	pe-delay-import	DelayGranted	DelayGranted.planned_grants	143
 pe	pe-delay-import	DelayLists	DelayLists.unwind_refines	143
 pe	pe-delay-import	LateCode	LateCode.late_ok	143

@@ -437,7 +437,7 @@ modules = { Straight = [], IteratorStream = [], AutoBase = ["base_exact", "auto_
 roots = ["crate::override_sizes", "crate::ModuleDefinition::merge", "crate::DefinitionSize::declared", "crate::DefinitionSize::image", "crate::ModuleDefinition::output_name", "crate::ModuleDefinition::image_name"]
 include = ["bstr::bstring::_", "bstr::impls::_"]
 cases = "ModuleFileCases"
-modules = { Straight = [], StubBytes = [], ModuleSizes = ["override_exact", "said_exact", "used_exact", "merge_exact"], ModuleNames = ["name_exact", "output_exact", "image_exact"] }
+modules = { Straight = [], StubBytes = [], ModuleSizes = ["override_exact", "said_exact", "used_exact", "merge_exact"], ModuleNames = ["name_exact", "output_exact", "image_exact"], ModuleExamples = ["merged", "output"] }
 
 [pe-incr-gaps]
 roots = ["crate::FreeGap::eligible", "crate::reuse::Request::can_reuse", "crate::Gaps::take_from", "{impl crate::GapQueue for alloc::vec::Vec<crate::FreeGap>}::take", "{impl crate::GapQueue for alloc::vec::Vec<crate::FreeGap>}::put_back"]
