@@ -16,7 +16,6 @@ bald-version-wildcards.workspace = true
 bald-version-script-parse.workspace = true
 bstr.workspace = true
 bald-version-script-quoted.workspace = true
-bald-version-collating.workspace = true
 bald-byte-search.workspace = true
 bald-error.workspace = true
 bald-symbol-pattern.workspace = true

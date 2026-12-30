@@ -76,11 +76,6 @@ impl DynamicList {
     pub fn add_str_for(&mut self, pattern: &str, lld: bool) -> bald_error_core::Result<()> {
         self.add(if lld {
             Pattern::parse_lld(pattern).map_err(|error| message(ErrorKind::InvalidInput, error))?
-        } else if bald_version_collating::needed(pattern) {
-            let mut tokens = [Tok::Word(pattern.as_bytes().into())];
-            bald_version_collating::normalize(&mut tokens);
-            let Tok::Word(word) = &tokens[0] else { unreachable!() };
-            Pattern::parse_bytes(word, false).map_err(|error| message(ErrorKind::InvalidInput, error))?
         } else {
             Pattern::parse(pattern)
         });
@@ -390,9 +385,6 @@ impl VersionScript {
         dynamic_list: bool,
         lld: bool,
     ) -> Result<VersionScript, ParseError> {
-        if !lld && bald_version_collating::needed_bytes(text) {
-            bald_version_collating::normalize(&mut toks);
-        }
         let toks = bald_version_script_exact::ExactWords::new(&mut toks, lld);
         let mut p = Parser::new(toks, dynamic_list, lld);
         let mut nodes = Vec::new();
@@ -487,9 +479,6 @@ impl VersionScript {
             Tok::RBrace,
             Tok::Semi,
         ]);
-        if !self.lld {
-            bald_version_collating::normalize(&mut tokens);
-        }
         self.append_tokenized(b"", tokens)
     }
     pub fn has_named_version(&self) -> bool {
