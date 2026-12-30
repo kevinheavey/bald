@@ -20202,6 +20202,7 @@ dependencies = [
  "bald-pe-definition-types",
  "bald-pe-driver-directives",
  "bald-pe-export-request",
+ "bald-pe-image-base",
  "bald-pe-warning",
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -20681,7 +20682,9 @@ name = "bald-pe-gnu-symbols"
 version = "2.0.0"
 dependencies = [
  "bald-coff",
+ "bald-coff-types",
  "bald-par",
+ "bald-pe-image-base",
  "bald-pe-image-layout",
  "bald-pe-image-metadata",
  "bald-pe-write-plan",
@@ -20804,6 +20807,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-image-base"
+version = "1.0.0"
+
+[[package]]
 name = "bald-pe-image-buf"
 version = "4.2.0"
 dependencies = [
@@ -20837,6 +20844,7 @@ dependencies = [
  "bald-error",
  "bald-par",
  "bald-pe-arm64ec-names",
+ "bald-pe-image-base",
  "bald-pe-local-rvas",
  "bald-pe-locations",
  "bald-pe-names",
@@ -21897,6 +21905,7 @@ dependencies = [
  "bald-input-cache-manifest",
  "bald-input-storage",
  "bald-par",
+ "bald-pe-image-base",
  "bald-pe-incr-archive",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
@@ -21917,6 +21926,7 @@ dependencies = [
  "bald-pdb-incremental-state",
  "bald-pe-comdat",
  "bald-pe-guid-policy",
+ "bald-pe-image-base",
  "bald-pe-incr-absolute",
  "bald-pe-incr-dependencies",
  "bald-pe-incr-export-state",
@@ -22352,6 +22362,7 @@ dependencies = [
  "bald-coff-types",
  "bald-input-cache-state",
  "bald-par",
+ "bald-pe-image-base",
  "bald-pe-incr-model",
  "bald-pe-incr-place",
  "bald-pe-incr-record-types",
@@ -23898,6 +23909,7 @@ dependencies = [
  "bald-pe-export-request",
  "bald-pe-externals",
  "bald-pe-gnu-import-order",
+ "bald-pe-image-base",
  "bald-pe-import",
  "bald-pe-import-selection",
  "bald-pe-names",

@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-coff-types.workspace = true
+bald-pe-image-base.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 bald-coff.workspace = true

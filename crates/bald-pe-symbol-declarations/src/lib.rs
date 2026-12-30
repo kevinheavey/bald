@@ -119,7 +119,9 @@ pub fn collect<'a>(
     let references = References(externals, objects);
     let list = |names: [&[u8]; 2]| names.iter().any(|&name| weak_names.contains(name) || references.any(name));
     for name in [&b"__image_base__"[..], b"___ImageBase"] {
-        header_refs |= if references.exactly(name) { header(name) } else { 0 };
+        // GNU ld's counts instead of a file's definition.
+        let replaced = weak_lists && (defined.contains_key(name) || absolutes.contains(name));
+        header_refs |= if replaced || references.exactly(name) { header(name) } else { 0 };
     }
     // i386 spells the C names with one more underscore.
     if !leading_underscore && !objects.iter().any(|o| o.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386) {

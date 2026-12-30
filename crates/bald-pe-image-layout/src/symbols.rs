@@ -365,7 +365,12 @@ pub fn resolve_with_synthetics<'a>(
                 })
                 .collect()
         };
+        // GNU ld's own lists count even then.
+        let made = |own: &Def| options.gnu_ld && own.source().is_none();
         for name in names {
+            if symbols.definitions.get(name).is_some_and(made) {
+                continue;
+            }
             symbols.override_input(name);
             symbols.definitions.remove(name);
         }
@@ -411,7 +416,7 @@ pub fn resolve_with_synthetics<'a>(
         if !symbols.definitions.contains_key(name)
             && !symbols.absolutes.contains_key(name)
             && !prepared.forced_imports.contains(name)
-            && !is_image_base_alias(name, prepared)
+            && !bald_pe_image_base::is_alias(name, prepared.symbols.alias_limit(), |name| prepared.symbols.alias_target(name))
             // Missing CodeView PCH providers are diagnosed by the PDB writer.
             && !name.starts_with(b"__@@_PchSym_")
             // An ARM64EC link's `/ENTRY:f` names `#f` too, as lld-link's entry root aliases them.
@@ -660,21 +665,6 @@ fn entry_users<'a>(objects: &'a [CoffObject<'_>]) -> Vec<(usize, &'a [u8])> {
         object.directive_values(DirectiveOption::Entry).map(move |value| (at, value))
     };
     objects.iter().enumerate().flat_map(entries).collect()
-}
-
-// Header addresses have no output section and therefore no Def entry.
-// Only otherwise unresolved /INCLUDE roots need this bounded alias walk.
-fn is_image_base_alias<'a>(mut name: &'a [u8], prepared: &Prepared<'a>) -> bool {
-    for _ in 0..=prepared.symbols.alias_limit() {
-        if name == b"__ImageBase" {
-            return true;
-        }
-        let Some(next) = prepared.symbols.alias_target(name) else {
-            break;
-        };
-        name = next;
-    }
-    false
 }
 
 fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<'a>, mingw: bool, gnu: bool) {

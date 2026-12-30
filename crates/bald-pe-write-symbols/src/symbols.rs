@@ -182,11 +182,15 @@ pub fn plan<'a>(
             directive_aliases.retain(|&(from, _)| !imported.contains(from));
         }
     }
-    let weak_aliases = choices.ordered;
+    let mut weak_aliases = choices.ordered;
     let local_weak = choices.local;
     let mut coff_weak_by_source = choices.names;
     for (name, function) in bald_pe_arm64ec_aliases::x64_aliases(objects) {
         coff_weak_by_source.entry(name).or_insert(function);
+    }
+    if gnu_ld && header_refs != 0 {
+        coff_weak_by_source.retain(|name, _| !bald_pe_image_base::is_symbol(name));
+        weak_aliases.retain(|(name, _)| !bald_pe_image_base::is_symbol(name));
     }
     if header_refs & 1 != 0 {
         directive_aliases.push((b"__image_base__", b"__ImageBase"));

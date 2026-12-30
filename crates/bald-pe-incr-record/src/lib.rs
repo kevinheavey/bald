@@ -2,11 +2,12 @@ pub mod fallback;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL};
 use bald_par::ParIteratorExt;
+use bald_pe_image_base::is_symbol as is_image_base;
 use bald_pe_incr_model::{ObjectDetail, ObjectOrigin, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_record_types::Inputs;
 use bald_pe_incr_referenced::fx;
 use bald_pe_incr_state::state::{State, name_key};
-use bald_pe_write_plan::{Def, NO_RVA, image_base::is_symbol as is_image_base};
+use bald_pe_write_plan::{Def, NO_RVA};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> {

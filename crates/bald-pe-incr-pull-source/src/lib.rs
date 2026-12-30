@@ -194,18 +194,24 @@ fn keeps_bounds(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)
 }
 
 /// Whether the patch's `objects` first define the `__buildid` that a full link
-/// points at the image's GUID: a patch would leave them their own.
+/// points at the image's GUID, where a patch would leave them their own, or
+/// define a name of the image base, whose uses don't say that they need one.
 fn keeps_build_id(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) -> Result<(), String> {
     let i386 = state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     let build_id: &[u8] = if i386 { b"___buildid" } else { b"__buildid" };
-    let defines = |object: &bald_coff::CoffObject<'_>| {
+    let defines = |object: &bald_coff::CoffObject<'_>, wanted: &dyn Fn(&[u8]) -> bool| {
         object.symbols.iter().any(|symbol| {
             symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                 && symbol.section_number != 0
-                && object.symbol_name(&symbol) == build_id
+                && wanted(object.symbol_name(&symbol))
         })
     };
-    match objects.iter().find(|(_, object)| defines(object)) {
+    if let Some((_, object)) =
+        objects.iter().find(|(_, object)| defines(object, &|name| bald_pe_image_base::is_symbol(name)))
+    {
+        return Err(format!("{} defines a name of the image base", object.name));
+    }
+    match objects.iter().find(|(_, object)| defines(object, &|name| name == build_id)) {
         Some((_, object)) if state.resolve(build_id).is_none() => {
             Err(format!("{} defines `__buildid`, which a full link points at the GUID", object.name))
         }

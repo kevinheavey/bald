@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-image-base.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-pe-incr-weak-placement.workspace = true

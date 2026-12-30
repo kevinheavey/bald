@@ -95,7 +95,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, states: &[ObjectStat
     };
     for (key, rows) in groups {
         let name = spellings.remove(&key)?;
-        let strong = bald_pe_write_plan::image_base::is_symbol(&name)
+        let strong = bald_pe_image_base::is_symbol(&name)
             || absolutes.contains(&key)
             || inputs.definitions.get(name.as_slice()).is_some_and(|def| {
                 def.source().is_none_or(|(oi, si)| {

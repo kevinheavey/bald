@@ -1960,3 +1960,74 @@ fn gnu_resource_merge_keeps_names_differing_in_case() {
     let spellings = [0, 1].map(|entry| half((word(names + 16 + entry * 8) & 0x7fff_ffff) + 2));
     assert_eq!(spellings, [u16::from(b'A'), u16::from(b'a')], "in the order of a binary search");
 }
+
+/// GNU ld has the names of its headers before it reads any file, so it asks no
+/// library for one, and gives them and the bounds of its script their value
+/// whatever a file defines. LLD does the latter with the bounds of `.data` and
+/// `.bss`. Bald let the file's definition count until 2026-12.
+#[test]
+fn names_of_the_linker_replace_the_ones_of_files() {
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+    let triple = "x86_64-w64-mingw32";
+    let base = 0x1_4000_0000;
+    for (flavor, name, asked, own) in [
+        ("ld.bfd", "__ImageBase", false, false),
+        ("ld.bfd", "__image_base__", false, false),
+        ("ld.bfd", "__subsystem__", false, false),
+        ("ld.bfd", "__data_start__", true, false),
+        ("ld.bfd", "__bss_end__", true, false),
+        ("ld.bfd", "___crt_xc_start__", true, false),
+        ("ld.bfd", "etext", true, true),
+        ("ld.lld", "__ImageBase", true, true),
+        ("ld.lld", "__subsystem__", true, true),
+        ("ld.lld", "__data_start__", true, false),
+        ("ld.lld", "__bss_end__", true, false),
+    ] {
+        let main = format!(
+            ".text\n.globl main\nmain: ret\n.section .ref,\"dr\"\n.quad {name}\n.data\n.quad 5\n.bss\n.zero 8\n"
+        );
+        t.assemble("main", triple, &main);
+        for binding in [".globl", ".weak"] {
+            // These two count instead of a weak definition.
+            let own = own && (binding == ".globl" || !matches!(name, "etext" | "__ImageBase"));
+            let member = format!("{binding} {name}\n.section .own,\"dr\"\n.quad 1\n{name}: .quad 0x1122334455667788\n");
+            t.assemble("member", triple, &member);
+            let _ = std::fs::remove_file(t.path("libm.a"));
+            run(command_in("llvm-ar", t.path("")).args(["rcs", "libm.a", "member.obj"]));
+            for given in ["member.obj", "libm.a"] {
+                let case = format!("{flavor}, {binding} {name} in {given}");
+                run(uncached_in(bald_executable(), t.path("")).args([
+                    "-flavor",
+                    flavor,
+                    "--no-fork",
+                    "-m",
+                    "i386pep",
+                    "-e",
+                    "main",
+                    "-o",
+                    "o.exe",
+                    "main.obj",
+                    given,
+                ]));
+                let exe = t.path("o.exe");
+                let loaded = bald_test_support_pe::pe::pe_has_section(&exe, b".own");
+                assert_eq!(loaded, given == "member.obj" || asked, "{case}");
+                let value = bald_test_support_pe::pe::pe_section_bytes(&exe, b".ref")[..8].try_into().unwrap();
+                let value = u64::from_le_bytes(value);
+                let file = loaded.then(|| base + bald_test_support_pe::pe::pe_section(&exe, b".own").0 + 8);
+                assert_eq!(Some(value) == file, own, "{case}: {value:#x}");
+                match name {
+                    "__ImageBase" | "__image_base__" if !own => assert_eq!(value, base, "{case}"),
+                    "__subsystem__" if !own => assert_eq!(value, 3, "{case}"),
+                    _ => {}
+                }
+            }
+        }
+    }
+    // Only `--defsym` can set a header's name.
+    t.assemble("main", triple, ".text\n.globl main\nmain: ret\n.section .ref,\"dr\"\n.quad __subsystem__\n");
+    run(uncached_in(bald_executable(), t.path(""))
+        .args(["-flavor", "ld.bfd", "--no-fork", "-m", "i386pep", "-e", "main", "-o", "o.exe", "main.obj"])
+        .args(["--defsym", "__subsystem__=0x77"]));
+    assert_eq!(bald_test_support_pe::pe::pe_section_bytes(&t.path("o.exe"), b".ref")[0], 0x77);
+}

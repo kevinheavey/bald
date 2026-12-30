@@ -230,3 +230,50 @@ fn a_bss_with_only_commons_keeps_its_bounds() {
         assert_eq!(listed_like_fresh(&t, "ld.bfd", inputs, &edits, &names), 2, "{inputs:?}");
     }
 }
+
+/// A relink sees that a file begins or stops to define a name of the linker's.
+#[test]
+fn a_file_that_begins_to_define_a_name_of_the_linker() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
+    let base = 0x1_4000_0000;
+    let mut patches = 0;
+    for (flavor, name) in [
+        ("ld.lld", "__ImageBase"),
+        ("ld.lld", "__data_start__"),
+        ("ld.bfd", "__ImageBase"),
+        ("ld.bfd", "__data_start__"),
+        ("ld.bfd", "__subsystem__"),
+    ] {
+        t.assemble(
+            "entry",
+            TRIPLE,
+            &format!(".text\n.globl entry\nentry: ret\n.section .ref,\"dw\"\n.quad {name}\n.data\n.quad 5\n"),
+        );
+        let plain = ".section .own,\"dw\"\n.quad 1,2\n";
+        let taken = format!(".section .own,\"dw\"\n.globl {name}\n.quad 1\n{name}: .quad 2\n");
+        let cache = t.path(&format!("cache-{flavor}-{name}"));
+        for (step, source) in [plain, &taken, plain, &taken].into_iter().enumerate() {
+            t.assemble("edited", TRIPLE, source);
+            let [warm, fresh] = [("warm.exe", cache.as_os_str()), ("fresh.exe", "0".as_ref())].map(|(image, cache)| {
+                let output = command_in(bald_executable(), t.path(""))
+                    .args(["-flavor", flavor, "--no-fork", "--stats", "--incremental", "-m", "i386pep"])
+                    .args(["-e", "entry", "-o", image, "entry.obj", "edited.obj"])
+                    .env("BALD_CACHE", cache)
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "{}", stderr(&output));
+                patches += usize::from(stderr(&output).contains("patch-link"));
+                let section = |name| bald_test_support_pe::pe::pe_section(&t.path(image), name);
+                let value = u64::from_le_bytes(section(b".ref").1[..8].try_into().unwrap());
+                (value == base + section(b".own").0 + 8, if value > base { base } else { value })
+            });
+            assert_eq!(warm, fresh, "{flavor} {name} {step}");
+            assert_eq!(
+                warm.0,
+                flavor == "ld.lld" && name == "__ImageBase" && source == taken,
+                "{flavor} {name} {step}"
+            );
+        }
+    }
+    assert!(patches > 0, "every relink was a full link");
+}

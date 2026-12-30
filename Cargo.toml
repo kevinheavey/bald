@@ -198,6 +198,7 @@ bald-pe-gnu-import-order = { path = "crates/bald-pe-gnu-import-order", version =
 bald-pe-guard-counts = { version = "1.0.0", path = "crates/bald-pe-guard-counts" }
 bald-pe-guard-rows = { path = "crates/bald-pe-guard-rows", version = "1.0.0" }
 bald-pe-import-selection = { version = "3.0.0", path = "crates/bald-pe-import-selection" }
+bald-pe-image-base = { path = "crates/bald-pe-image-base", version = "1.0.0" }
 bald-pe-image-pdb = { path = "crates/bald-pe-image-pdb", version = "1.0.0" }
 bald-pe-pdb-prepared = { path = "crates/bald-pe-pdb-prepared", version = "3.0.0" }
 bald-pe-pdb-rows = { path = "crates/bald-pe-pdb-rows", version = "4.0.0" }

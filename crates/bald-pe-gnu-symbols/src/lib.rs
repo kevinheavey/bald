@@ -2,8 +2,10 @@
 //! image: section bounds (`__data_start__`, `__bss_end__`, `__IAT_start__`,
 //! the `.CRT` and `.tls` markers, ...) and header settings as absolute
 //! values (`__major_os_version__`, `__dll__`, ...). `__end__` stays
-//! undefined: GNU ld discards the empty section that would hold it. A
-//! definition from the inputs or from bald itself takes precedence.
+//! undefined: GNU ld discards the empty section that would hold it. As in GNU
+//! ld, they count instead of what a file defines. Only `--defsym` can set a
+//! header value, and a script of the user's leaves the section bounds to files.
+//! So does an image without the section, which GNU ld refuses to link then.
 
 use bald_coff::CoffObject;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
@@ -50,6 +52,13 @@ pub fn define_all<'a>(
     } else if opts.mingw_section_names && !prepared.i386 {
         mingw_bounds(par, symbols, objects, prepared);
     }
+}
+
+/// Let `definition` count instead of any other of `name`.
+fn replace<'a>(symbols: &mut Symbols<'a>, name: &'a [u8], definition: Def) {
+    symbols.override_input(name);
+    symbols.absolutes.remove(name);
+    symbols.replace_definition(name, definition);
 }
 
 fn mingw_bounds<'a>(
@@ -114,8 +123,9 @@ fn mingw_bounds<'a>(
             (at, at, id)
         });
         if let Some((lo, hi, out)) = range.or(fallback) {
-            symbols.definitions.insert_if_absent(start, Def::synthetic(lo, out));
-            symbols.definitions.insert_if_absent(end, Def::synthetic(hi, out));
+            // LLD's own values count too, whatever a file defines.
+            replace(symbols, start, Def::synthetic(lo, out));
+            replace(symbols, end, Def::synthetic(hi, out));
         }
     }
 }
@@ -260,9 +270,20 @@ fn define<'a>(
         }
     }
     for (name, rva, out) in defined {
-        if !symbols.absolutes.contains_key(name) {
+        let provided = opts.script_sections.is_some() || matches!(name, b"etext" | b"_etext");
+        if !provided {
+            replace(symbols, name, Def::synthetic(rva, out));
+        } else if !symbols.absolutes.contains_key(name) {
             symbols.definitions.insert_if_absent(name, Def::synthetic(rva, out));
         }
+    }
+    let command = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name));
+    let commanded =
+        |name: &[u8]| command.is_some_and(|o| o.symbols.iter().any(|symbol| o.symbol_name(&symbol) == name));
+    for name in bald_pe_image_base::gnu_header_names(prepared.i386).filter(|name| !commanded(name)) {
+        symbols.override_input(name);
+        symbols.definitions.remove(name);
+        symbols.absolutes.remove(name);
     }
     // The header settings, as the emulation defines them.
     let characteristics = u64::from(opts.image.dll_characteristics)
@@ -288,9 +309,7 @@ fn define<'a>(
         (b"__size_of_heap_reserve__", opts.image.heap_reserve),
         (b"__size_of_heap_commit__", opts.image.heap_commit),
     ] {
-        if !symbols.definitions.contains_key(name) {
-            symbols.absolutes.entry(name).or_insert(value);
-        }
+        symbols.absolutes.entry(name).or_insert(value);
     }
 }
 

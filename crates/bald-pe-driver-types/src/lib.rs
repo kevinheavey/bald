@@ -152,10 +152,15 @@ impl<'view> LinkRequest<'view, '_> {
     /// GNU ld: the names a script or an implicit script assigns, which
     /// open_input_bfds folds before choosing archive members that follow, so
     /// no member is extracted to define them. PROVIDE is left out: it defines
-    /// a name only if something already refers to it there.
-    pub fn script_definitions(&self, implicit: &[bald_script_expr::Assign], gnu: bool) -> Vec<Vec<u8>> {
-        let assigned = self.script_assignments(implicit).filter(|a| gnu && !a.provide && !a.is_dot());
-        assigned.map(|a| a.name.as_bytes().to_vec()).collect()
+    /// a name only if something already refers to it there. The names of
+    /// header fields are always defined.
+    pub fn script_definitions(&self, implicit: &[bald_script_expr::Assign], gnu: bool, i386: bool) -> Vec<Vec<u8>> {
+        if !gnu {
+            return Vec::new();
+        }
+        let assigned = self.script_assignments(implicit).filter(|a| !a.provide && !a.is_dot());
+        let header = bald_pe_image_base::gnu_header_names(i386).map(<[u8]>::to_vec);
+        header.chain(assigned.map(|a| a.name.as_bytes().to_vec())).collect()
     }
 
     /// GNU ld: the names whose values those assignments read and no script
