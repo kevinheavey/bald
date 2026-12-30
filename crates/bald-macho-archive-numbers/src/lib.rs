@@ -4,85 +4,57 @@
 //! Every thread inserts into one table, which keeps the first definition of
 //! each name whatever the order; counting the first definitions before each
 //! one then gives the same IDs as numbering the names one by one.
+pub mod table;
 use anyhow::Result;
 use bald_macho_load_types::ArchiveName;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use table::{EMPTY, Name, Slots, entry, find, insert, number};
 
 /// Definitions below which one thread numbers the names as fast as many.
 const FEW: usize = 1 << 14;
-const EMPTY: u64 = u64::MAX;
 /// Definitions between those whose member `Definitions` keeps.
 const BLOCK: usize = 64;
 
-/// By open addressing with linear probing, the upper half of each name's hash
-/// above a number: the place of a definition while threads insert, then the
-/// name's ID.
-struct Table(Vec<AtomicU64>);
-
-fn entry(hash: u64, number: usize) -> u64 {
-    hash >> 32 << 32 | number as u64
+impl Name for ArchiveName<'_> {
+    #[inline]
+    fn hash(self) -> u64 {
+        self.raw_hash()
+    }
+    #[inline]
+    fn is(self, other: Self) -> bool {
+        self == other
+    }
 }
 
-fn number(entry: u64) -> usize {
-    entry as u32 as usize
+/// The slots while threads insert. All ordering is relaxed: what the numbers
+/// stand for was written before, and joining the threads publishes the slots.
+struct Shared<'t>(&'t [AtomicU64]);
+
+impl Slots for Shared<'_> {
+    #[inline]
+    fn count(&self) -> usize {
+        self.0.len()
+    }
+    #[inline]
+    fn load(&mut self, slot: usize) -> u64 {
+        self.0[slot].load(Relaxed)
+    }
+    #[inline]
+    fn claim(&mut self, slot: usize, new: u64) -> u64 {
+        match self.0[slot].compare_exchange(EMPTY, new, Relaxed, Relaxed) {
+            Ok(held) | Err(held) => held,
+        }
+    }
+    #[inline]
+    fn lower(&mut self, slot: usize, new: u64) {
+        self.0[slot].fetch_min(new, Relaxed);
+    }
 }
 
-impl Table {
-    /// A table that `count` names leave a free slot in.
-    fn new(par: &bald_par::Par, count: usize) -> Self {
-        let slots = (count + count / 16 + 1).next_power_of_two();
-        Self(par.into_iter(0..slots).with_min_len(1 << 14).map(|_| AtomicU64::new(EMPTY)).collect())
-    }
-
-    fn next(&self, slot: usize) -> usize {
-        (slot + 1) & (self.0.len() - 1)
-    }
-
-    /// The slot of `name`, which gets `place` unless it holds a lower number.
-    /// `is` says whether the name with a number is `name`. All ordering is
-    /// relaxed: what the numbers stand for was written before, and joining
-    /// the threads publishes the slots.
-    fn insert(&self, name: &ArchiveName<'_>, place: usize, is: impl Fn(usize) -> bool) -> usize {
-        let hash = name.raw_hash();
-        let new = entry(hash, place);
-        let mut slot = hash as usize & (self.0.len() - 1);
-        loop {
-            let mut held = self.0[slot].load(Relaxed);
-            if held == EMPTY {
-                match self.0[slot].compare_exchange(EMPTY, new, Relaxed, Relaxed) {
-                    Ok(_) => return slot,
-                    Err(other) => held = other,
-                }
-            }
-            if held >> 32 == hash >> 32 && is(number(held)) {
-                if new < held {
-                    self.0[slot].fetch_min(new, Relaxed);
-                }
-                return slot;
-            }
-            slot = self.next(slot);
-        }
-    }
-
-    fn number_at(&self, slot: usize) -> usize {
-        number(self.0[slot].load(Relaxed))
-    }
-
-    fn find(&self, name: &ArchiveName<'_>, is: impl Fn(usize) -> bool) -> Option<usize> {
-        let hash = name.raw_hash();
-        let mut slot = hash as usize & (self.0.len() - 1);
-        loop {
-            let held = self.0[slot].load(Relaxed);
-            if held == EMPTY {
-                return None;
-            }
-            if held >> 32 == hash >> 32 && is(number(held)) {
-                return Some(number(held));
-            }
-            slot = self.next(slot);
-        }
-    }
+/// The slots of a table that `count` names leave a free one in.
+fn slots(count: usize) -> usize {
+    (count + count / 16 + 1).next_power_of_two()
 }
 
 /// Every member's definitions, one after another.
@@ -126,18 +98,18 @@ impl<'m, 'a> Definitions<'m, 'a> {
 /// The IDs of each member's definitions.
 pub struct Defined {
     starts: Vec<u32>,
-    ids: Vec<AtomicU32>,
+    ids: Vec<u32>,
 }
 
 impl Defined {
     pub fn of(&self, member: usize) -> impl Iterator<Item = usize> + '_ {
         let range = self.starts[member] as usize..self.starts[member + 1] as usize;
-        self.ids[range].iter().map(|id| id.load(Relaxed) as usize)
+        self.ids[range].iter().map(|&id| id as usize)
     }
 }
 
 pub struct Numbers<'a> {
-    table: Table,
+    slots: Vec<u64>,
     /// Every ID's name.
     pub names: Vec<ArchiveName<'a>>,
     /// Every ID's first member defining it.
@@ -149,17 +121,20 @@ impl<'a> Numbers<'a> {
     pub fn new(par: &bald_par::Par, members: &[&[ArchiveName<'a>]]) -> Result<Self> {
         let definitions = Definitions::new(members)?;
         let count = definitions.count();
-        let table = Table::new(par, count);
+        if count < FEW || rayon::current_num_threads() == 1 {
+            return Ok(Self::one_by_one(members, definitions.starts));
+        }
+        let table: Vec<AtomicU64> =
+            par.into_iter(0..slots(count)).with_min_len(1 << 14).map(|_| AtomicU64::new(EMPTY)).collect();
+        let number_at = |slot: usize| number(table[slot].load(Relaxed));
         // At first the slot of each definition's name. Each entry has one
         // writer at a time, and joining the threads publishes it.
         let ids = bytemuck::allocation::zeroed_vec::<AtomicU32>(count);
-        if count < FEW || rayon::current_num_threads() == 1 {
-            return Ok(Self::one_by_one(members, table, Defined { starts: definitions.starts, ids }));
-        }
         let places = |member: usize| (definitions.starts[member] as usize..).zip(members[member]);
         par.into_iter(0..members.len()).for_each(|member| {
-            for (place, name) in places(member) {
-                let slot = table.insert(name, place, |other| definitions.name(other) == name);
+            for (place, &name) in places(member) {
+                let slot =
+                    insert(&mut Shared(&table), name.raw_hash(), place, |other| *definitions.name(other) == name);
                 ids[place].store(slot as u32, Relaxed);
             }
         });
@@ -167,7 +142,7 @@ impl<'a> Numbers<'a> {
         let firsts = |member: usize| {
             places(member).filter_map(|(place, name)| {
                 let slot = ids[place].load(Relaxed) as usize;
-                (table.number_at(slot) == place).then_some((slot, name))
+                (number_at(slot) == place).then_some((slot, name))
             })
         };
         let mut bases: Vec<usize> = par.into_iter(0..members.len()).map(|member| firsts(member).count()).collect();
@@ -183,37 +158,30 @@ impl<'a> Numbers<'a> {
             .flat_map_iter(|member| {
                 let table = &table;
                 (bases[member]..).zip(firsts(member)).map(move |(id, (slot, &name))| {
-                    table.0[slot].store(entry(name.raw_hash(), id), Relaxed);
+                    table[slot].store(entry(name.raw_hash(), id), Relaxed);
                     (name, member)
                 })
             })
             .unzip();
         par.iter(&ids).with_min_len(1 << 12).for_each(|id| {
-            id.store(table.number_at(id.load(Relaxed) as usize) as u32, Relaxed);
+            id.store(number_at(id.load(Relaxed) as usize) as u32, Relaxed);
         });
-        Ok(Self { table, names, definers, defined: Defined { starts: definitions.starts, ids } })
+        let slots = table.into_iter().map(AtomicU64::into_inner).collect();
+        let ids = ids.into_iter().map(AtomicU32::into_inner).collect();
+        Ok(Self { slots, names, definers, defined: Defined { starts: definitions.starts, ids } })
     }
 
-    fn one_by_one(members: &[&[ArchiveName<'a>]], table: Table, mut defined: Defined) -> Self {
-        let (mut names, mut definers) = (Vec::<ArchiveName<'a>>::new(), Vec::new());
-        let definitions =
-            members.iter().enumerate().flat_map(|(index, member)| member.iter().map(move |name| (index, name)));
-        for ((index, name), to) in definitions.zip(&mut defined.ids) {
-            let next = names.len();
-            let id = table.number_at(table.insert(name, next, |id| names[id] == *name));
-            if id == next {
-                names.push(*name);
-                definers.push(index);
-            }
-            *to.get_mut() = id as u32;
-        }
-        Self { table, names, definers, defined }
+    /// The same on one thread.
+    fn one_by_one(members: &[&[ArchiveName<'a>]], starts: Vec<u32>) -> Self {
+        let count = starts[members.len()] as usize;
+        let table::Numbered { slots, names, definers, ids } = table::number_all(members, slots(count), count);
+        Self { slots, names, definers, defined: Defined { starts, ids } }
     }
 
     /// The ID of a name that some member defines.
     #[inline]
     pub fn id(&self, name: &ArchiveName<'_>) -> Option<usize> {
-        self.table.find(name, |id| self.names[id] == *name)
+        find(&self.slots, name.raw_hash(), |id| self.names[id] == *name)
     }
 }
 
@@ -228,8 +196,7 @@ fn shards_number_names_as_one_pass_does() {
     assert!(slots >= FEW);
     bald_test_support_par::par(|par| {
         let starts = Definitions::new(&members).unwrap().starts;
-        let ids = (0..slots).map(|_| AtomicU32::new(0)).collect();
-        let one = Numbers::one_by_one(&members, Table::new(par, slots), Defined { starts, ids });
+        let one = Numbers::one_by_one(&members, starts);
         let many = Numbers::new(par, &members).unwrap();
         assert!(one.names == many.names);
         assert_eq!(one.definers, many.definers);

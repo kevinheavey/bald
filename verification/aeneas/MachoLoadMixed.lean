@@ -31,33 +31,11 @@ theorem gathered : ∀ (cs : List Candidate) (acc : Pool Task × List (List Task
     · simp [gather,a,members,blocks]
     · simp [gather,a,members,blocks]
 
-theorem mem_firsts {n : String} : ∀ (ns seen : List String), n ∈ seen ∨ n ∈ ns → n ∈ seen ++ firsts seen ns := by
-  intro ns
-  induction ns with
-  | nil => intro seen h; simpa [firsts] using h
-  | cons a ns ih =>
-    intro seen h
-    unfold firsts
-    split
-    · rename_i old
-      refine ih seen ?_
-      rcases h with h | h
-      · exact .inl h
-      · rcases List.mem_cons.mp h with rfl | h
-        · exact .inl old
-        · exact .inr h
-    · have := ih (seen ++ [a]) (by simp only [List.mem_append,List.mem_singleton]; rcases h with h | h
-                                   · exact .inl (.inl h)
-                                   · rcases List.mem_cons.mp h with rfl | h
-                                     · exact .inl (.inr rfl)
-                                     · exact .inr h)
-      simpa using this
-
 variable {r : Resolved} {e z : List Candidate}
 
 theorem numbered {x : String × Nat × Nat} (h : x ∈ offers z) : ∃ i, (setting r e z).number x.1 = some i := by
   have mem : x.1 ∈ names z := by
-    have := mem_firsts ((offers z).map (·.1)) [] (.inr (List.mem_map_of_mem h))
+    have := (MachoNameTable.mem_firsts ((offers z).map (·.1)) []).mpr (.inr (List.mem_map_of_mem h))
     simpa [names] using this
   exact Option.isSome_iff_exists.mp (by change ((names z).idxOf? x.1).isSome = true; simpa using mem)
 
@@ -115,7 +93,7 @@ theorem member_same (sorted : (offers z).Pairwise fun a b => a.2.2 ≤ b.2.2) {m
       · rw [split'] at sorted
         have := (List.pairwise_append.mp (List.pairwise_append.mp (List.pairwise_append.mp sorted).1).1).2.2 y (old h) x (by simp)
         exact this
-      · rw [first h]; exact Nat.le_refl _
+      · exact first h ▸ Nat.le_refl _
     rw [List.map_cons,List.cons_append,List.filterMap_cons_some (f := fun o : Offer Claim => (setting r e z).number o.name) num]
     by_cases lib : provided r o.name y.2.2 = true
     · have none_ : (setting r e z).w.definer i = none := by rw [definer,ite_eq_left lib]

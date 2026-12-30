@@ -279,7 +279,20 @@ The steps:
 3. [MachoLoadRun](../verification/aeneas/MachoLoadRun.lean) and [MachoLoadMixed](../verification/aeneas/MachoLoadMixed.lean) apply that to command lines.
 
 They assume that archives come in the order of their places, that a name's number leads to the first member that defines it, unless an earlier library has the name, and that no member replaces a tentative name
-(`Rules.overrides`). Not proved: that the driver gives them such names and numbers (`extract_archive_members_in`, `bald_macho_archive_numbers`).
+(`Rules.overrides`).
+
+[bald-macho-archive-numbers](../crates/bald-macho-archive-numbers/src/table.rs) gives the names those numbers, in a hash table. That is proved too:
+
+- [MachoNameNumbers](../verification/aeneas/MachoNameNumbers.lean): on one thread, `number_all` numbers names in the order in which they come first, and knows the first member of each (`number_all_is`).
+  `find` finds the number of a name, or that it has none (`fits_find`).
+- [MachoNameWorld](../verification/aeneas/MachoNameWorld.lean): these are the numbers, definers and definitions of the world above, if Bald reads the same names from a member as the Lean linker (`Reads`).
+- Links with 16,384 definitions in archives and several threads fill one table together. [MachoNameInsert](../verification/aeneas/MachoNameInsert.lean) proves `insert` for any order of the threads'
+  steps. What it takes from Rust's atomics is in `Contract`: a load may see an older number, but a slot keeps its name. So in the end each name has one slot, with the place of its first definition (`threads_is`).
+
+Not proved yet:
+
+- the passes after that, in which threads turn places into numbers. A unit test compares them with one thread (`shards_number_names_as_one_pass_does`);
+- that the driver passes these numbers on (`extract_archive_members_in`), and that names have the hash of their bytes (`SymbolName`).
 
 ### Optimization hints
 

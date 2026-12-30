@@ -3745,7 +3745,8 @@ the first of a link: it needs no other stage.
 
 **Next:** stage A, selection. [Which archive members are loaded, and in what order](macho-link-claim.md#loading-archive-members) is proved for `extract` and `ordered::extract` (`link_is`, `mixed_is`).
 
-1. The driver gives them the names of the files: `extract_archive_members_in` in `bald-macho-driver-archive` and `Numbers` in `bald-macho-archive-numbers`, whose threads share a table. A test or a model has to stand for those threads.
+1. The driver gives them the names of the files: `extract_archive_members_in` in `bald-macho-driver-archive`. [Their numbers are proved](macho-link-claim.md#loading-archive-members), also for threads that share a table, except for the
+   passes in which threads turn places into numbers. Next: what `Defined::of` returns, the lookups, names that a library has (`Shadow`), and calls by `_objc_msgSend$`.
 2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`.
 3. `defined_symbols` in `bald-macho-symbol-plan` chooses the first strong definition of a name, else the first weak one, and `common_symbols` the largest tentative one. That and aliases give `Selected.Fits.names`.
 

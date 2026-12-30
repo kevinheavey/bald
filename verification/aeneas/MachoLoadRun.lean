@@ -1,30 +1,14 @@
 import MachoLoadWalk
+import MachoNameTable
 
 /-! The order of the files in an image of the Lean linker, by `World.loads`, for a command line on which no object follows an archive. -/
 open CoreLink MachoLink
 namespace MachoLoadRun
 open MachoLoading (World mark go_step go_append)
 open MachoLoadWalk
+open MachoNameTable (firsts firsts_nodup)
 
 /-! ## The numbers of names -/
-
-/-- The names that are not in `seen`, in the order in which they come first. -/
-def firsts (seen : List String) : List String → List String
-  | [] => []
-  | n::ns => if n ∈ seen then firsts seen ns else n :: firsts (seen ++ [n]) ns
-
-theorem firsts_nodup : ∀ (ns seen : List String), seen.Nodup → (seen ++ firsts seen ns).Nodup := by
-  intro ns
-  induction ns with
-  | nil => intro seen h; simpa [firsts] using h
-  | cons n ns ih =>
-    intro seen h
-    unfold firsts
-    split
-    · exact ih seen h
-    · rename_i new
-      have := ih (seen ++ [n]) (List.nodup_append.mpr ⟨h,by simp,by simp; exact fun a ha e => new (e ▸ ha)⟩)
-      simpa using this
 
 theorem idx_split {l r : List String} {n : String} (new : n ∉ l) : (l ++ n::r).idxOf? n = some l.length := by
   induction l with

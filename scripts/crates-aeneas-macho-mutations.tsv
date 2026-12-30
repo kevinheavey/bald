@@ -228,6 +228,13 @@ CutPart	macho-atom-cut	src/lib.rs	sec.offset + start as u32	sec.offset	some [(25
 CutBuild	macho-atom-cut	src/lib.rs	if pieces[si].len() == 1 {	if pieces[si].len() <= 2 {	some [(256, 8, 0), (264, 8, 8), (272, 8, 16), (280, 8, 24), (288, 16, 32), (304, 8, 48), (312, 8, 56), (320, 8, 64), (328, 8, 72)]	some [(256, 8, 0), (264, 8, 8), (272, 8, 16), (280, 24, 24), (304, 16, 48), (320, 8, 64), (328, 8, 72)]	MachoCutBuild	rebuild_ok
 CutPlace	macho-atom-cut	src/lib.rs	sym.n_value.saturating_sub(base)	sym.n_value.saturating_sub(base + 8)	some [1, 4]	some [0, 4]	MachoCutPlace	place_ok
 CutWhole	macho-atom-cut	src/lib.rs	if names_section[si] {	if !names_section[si] {	some [[], [], [], [(0, 3)], [(8, 1), (0, 2)], [(0, 1)], [(0, 1)], [(0, 8), (0, 9)], []]	some [[], [], [], [(0, 1)], [(8, 1), (0, 1)], [(0, 1)], [(0, 1)], [(0, 4), (0, 5)], []]	MachoCutWhole	cut_ok
+NameMember	macho-archive-numbers	src/table.rs	to.definers.push(member);	to.definers.push(next);	some ([0, 1, 2], [1, 1, 2], [0, 1, 2, 0])	some ([0, 1, 2], [0, 1, 2], [0, 1, 2, 0])	MachoNameNumbers	step_is
+NameEach	macho-archive-numbers	src/table.rs	to.ids.push(id as u32);	to.ids.push(next as u32);	some ([0, 1], [0, 1], [0, 1, 0])	some ([0, 1], [0, 1], [0, 1, 2])	MachoNameNumbers	step_is
+NameHash	macho-archive-numbers	src/table.rs	hash >> 32 << 32 | number	hash >> 33 << 33 | number	some ([0], [0], [0, 0])	some ([0, 0], [0, 1], [0, 1])	MachoNameInsert	entry_is
+NameFound	macho-archive-numbers	src/table.rs	return Some(number(held));	return Some(slot);	some (some 1)	some (some 2)	MachoNameNumbers	find_is
+NameNone	macho-archive-numbers	src/table.rs	return None;	return Some(0);	some none	some (some 0)	MachoNameNumbers	find_is
+NameLower	macho-archive-numbers	src/table.rs	if new < held {	if new > held {	some 0	some 1	MachoNameInsert	settle_is
+NameWrite	macho-archive-numbers	src/table.rs	if new < self[slot] {	if new > self[slot] {	some 0	some 1	MachoNameNumbers	contract
 LoadNow	macho-driver-selection	src/lib.rs	if id <= self.last	if id >= self.last	some [(1, 1), (2, 0)]	some [(2, 0), (0, 1), (1, 2)]	MachoLoadRising	refer_is
 LoadForced	macho-driver-selection	src/lib.rs	last: usize::MAX,	last: 0,	some [(1, 1), (2, 0)]	some [(0, 1), (2, 0), (1, 2)]	MachoLoadAll	extract_is
 LoadDefined	macho-driver-selection	src/lib.rs	if self.defined[id] || 	if !self.defined[id] || 	some []	some [(0, 0)]	MachoLoadNames	pull_is

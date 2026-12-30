@@ -183,9 +183,26 @@ MachoLoadAll = ["forced_is", "extract_is"]
 MachoLoadListed = ["lawful", "ordered_is"]
 MachoLoadExample = ["archives", "lines"]
 MachoLoadWalk = ["go_is"]
+MachoNameTable = []
 MachoLoadRun = ["files_are"]
 MachoLoadMixed = ["run_is"]
 MachoLoadLink = ["link_is", "mixed_is"]
+
+[macho-archive-numbers]
+roots = ["crate::table::number_all", "crate::table::insert", "crate::table::find"]
+cases = "MachoNameCases"
+
+[macho-archive-numbers.modules]
+Straight = []
+LoopRounds = []
+IteratorStream = []
+MachoNameTable = ["entered_all"]
+MachoNameInsert = ["entry_is", "settle_is", "insert_is"]
+MachoNameNumbers = ["contract", "step_is", "number_all_is", "find_is", "fits_find", "threads_is"]
+MachoLoading = []
+MachoLoadWalk = []
+MachoLoadRun = []
+MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.
