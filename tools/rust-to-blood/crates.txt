@@ -284,6 +284,7 @@ bald-macho-incremental-fits
 bald-macho-indirect-slots
 bald-macho-init-offsets
 bald-macho-known-addresses
+bald-macho-layout
 bald-macho-lib
 bald-macho-link-util
 bald-macho-live
@@ -346,6 +347,7 @@ bald-parallel-reads
 bald-patch-ledger
 bald-pauth-relr
 bald-pdb-incremental-frames
+bald-pdb-linker
 bald-pdb-model
 bald-pdb-msf-write
 bald-pdb-sections
@@ -368,6 +370,7 @@ bald-pe-definition-dotted
 bald-pe-definition-types
 bald-pe-driver-load
 bald-pe-driver-search
+bald-pe-extract-fresh
 bald-pe-fast-reloc
 bald-pe-icf-refine
 bald-pe-icf-types
@@ -534,6 +537,7 @@ bald-wasm-section-rank
 bald-wasm-shared
 bald-wasm-signature-variants
 bald-wasm-stubs
+bald-wasm-symbol-ranks
 bald-wasm-type-check
 bald-wasm-unresolved
 bald-wasm-values
