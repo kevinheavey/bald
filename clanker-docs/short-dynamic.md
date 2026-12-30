@@ -136,6 +136,11 @@ The work on the proof shows where the detailed description is too weak. It accep
 One gap is only in the statement. `Means` has a list of the names that the layout defines, with their addresses, and lets it leave out `_end` if no object refers to it, although the file can export it.
 The checker lists all exported ones and refuses a wrong address, and so does `Agree.honest`.
 
+Open: other streams are changing the detailed description, and in rare cases this one may then answer differently. Nobody has compared the two yet for
+- exported types and sizes that come from a library's symbol of that name, and names that a program may leave unexported because every library has them as the other kind, function or variable ([stream 143](lean-linker-roadmap.md));
+- operations on 32 bits with an address from 2 to 4 GiB, loads with relocation 9, and a thread-local access as the last code of a segment ([stream 135](lean-linker-roadmap.md)), which also changes the list of instructions here;
+- COMMON storage and a weak variable of a library ([stream 148](lean-linker-roadmap.md)): this description refuses right files of such links until `replacer` follows. The rule is in stream 158 of the roadmap.
+
 The detailed description refuses all others of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
 one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts. The same
 holds for a library that exports a constant in a section which linkers divide, as with `-fmerge-all-constants`.
