@@ -363,6 +363,9 @@ On 2026-12-30 that held in all 181 links of the corpus that the Lean linker acce
 the alias is a strong definition, for Bald it is as weak as its target, and for LLD the other definition always wins. Two files with the same alias are an error only for the Lean linker. No compiler makes such
 objects, so the claim keeps the Lean linker's rule.
 
+A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in
+[MachoProvide](../verification/aeneas/MachoProvide.lean) proves that Bald and the Lean linker take the same library, if they go through the same exports in the same order.
+
 Not proved yet: that Bald's tables (`NameMap`) hold what the steps say, with the header and the names of libraries (`Tables`), that it adds the aliases of objects to the list, and that it ignores labels of constants and what
 is in `__LLVM` (`ignored_label`).
 

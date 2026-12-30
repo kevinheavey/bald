@@ -3757,8 +3757,8 @@ the first of a link: it needs no other stage.
 1. The driver gives them the names of the files. [What it has to pass is stated in names](macho-link-claim.md#loading-archive-members) (`driver_is`, `driver_line`), and their numbers are proved. Left are the iterators in
    `extract_archive_members_in` that make these lists, `Shadow`, and the threads' last passes.
 2. `load_overrides` loads members for tentative names (`Choosing.improve`). `extract_is` covers its part of `extract`.
-3. `resolve` in `bald-macho-symbol-plan`. [What each name means is proved](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to `Selected.Fits.names`. Left is that Bald's tables hold what the steps
-   say (`MachoNamesRight.Tables`): `NameMap::from_distinct`, the Mach header and imports.
+3. `resolve` in `bald-macho-symbol-plan`. [What each name means is proved](macho-link-claim.md#which-definition-a-name-has), from the rows of the objects to `Selected.Fits.names`, and which library a name comes from. Left is
+   that Bald's tables hold what the steps say (`MachoNamesRight.Tables`): `NameMap::from_distinct`, the Mach header, the order of libraries in `plan_with_previous`, and names of `-bundle_loader`.
 
 **The other stages.** Each needs only its own statement in [MachoLinkStages](../verification/MachoLinkStages.lean). They meet in the records of [MachoLinkBald](../verification/MachoLinkBald.lean): `Selected` for
 what is read and chosen, `Assigned` for addresses. D to H are streams 150 to 154, and B is stream 155. C is not started.

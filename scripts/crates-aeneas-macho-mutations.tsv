@@ -160,6 +160,9 @@ MainStart	macho-commands	src/lib.rs	&entry.to_le_bytes()	&segments.entry_addr.to
 Rest	macho-commands	src/lib.rs	if offset != commands_end {	if offset > commands_end {	none	some 1500	MachoCommandWhole	commands_written
 FatSubtype	macho-fat	src/lib.rs	if subtype & !CPU_SUBTYPE_MASK == want.subtype {	if subtype == want.subtype {	some 49	some 48	MachoFatChoice	choose_exact
 FatFirst	macho-fat	src/lib.rs	if fallback.is_none() {	if fallback.is_none() || index != 0 {	some 48	some 49	MachoFatChoice	choose_exact
+ProvideStrong	macho-dylib-plan	src/provide.rs	if weak {	if !weak {	some (some 2)	some (some 1)	MachoProvide	offer_is
+ProvideFirst	macho-dylib-plan	src/provide.rs	} else if !weak && providers.unmark(name) {	} else if !weak || providers.unmark(name) {	some (some 1)	some (some 2)	MachoProvide	offer_is
+ProvideWeak	macho-dylib-plan	src/provide.rs	!weak && providers.unmark(name)	weak && providers.unmark(name)	some (some 1)	some (some 2)	MachoProvide	offer_is
 DylibReexport	macho-dylib-plan	src/lib.rs	&& !dylib_use.needed && !dylib_use.reexport	&& !dylib_use.needed	some false	some true	MachoDylibKeep	drops_exact
 DylibSwap	macho-dylib-plan	src/lib.rs	rows.swap(kept, index);	rows.swap(index, index);	some [2, 3]	some [1, 2]	MachoDylibKeep	keep_exact
 DylibPlaces	macho-dylib-plan	src/lib.rs	next += 1;	next += 2;	some [some 0, none, some 1]	some [some 0, none, some 2]	MachoDylibKeep	renumber_exact

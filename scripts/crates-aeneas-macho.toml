@@ -346,9 +346,9 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 
 [macho-dylib-plan]
 include = ["bald_macho_core::DylibUse", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::DylibUse}::_", "bald_macho_core::{impl core::default::Default for bald_macho_core::DylibUse}::_", "bald_macho_dylib::MachoDylib", "bald_macho_dylib::{impl core::default::Default for bald_macho_dylib::MachoDylib}::_", "bald_macho_ids::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_types::PreviousDylib"]
-roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::fulfil", "crate::leaving", "crate::renumber", "crate::remove"]
+roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::fulfil", "crate::leaving", "crate::renumber", "crate::remove", "crate::provide::offer"]
 cases = "MachoDylibCases"
-modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibReach = ["spread_all"], MachoDylibHomes = ["provides_is", "fulfil_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoLibraryStage = ["spread_rows", "list_is", "libraries_right", "places_right"] }
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibReach = ["spread_all"], MachoDylibHomes = ["provides_is", "fulfil_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoProvide = ["offer_is", "offers_are", "library_is"], MachoLibraryStage = ["spread_rows", "list_is", "libraries_right", "places_right"] }
 arbitrary = true
 
 [macho-dylib-plan.models]

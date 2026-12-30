@@ -1,3 +1,4 @@
+pub mod provide;
 use bald_macho_core::DylibUse;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_ids::DylibOrdinal;
@@ -104,36 +105,20 @@ pub fn plan_with_previous(
             std::mem::take(&mut dylib.exports)
         })
         .collect();
-    // A weak export is only a default: ld resolves a name to a later dylib's
-    // strong export in preference, where dyld would otherwise coalesce to the
-    // first dylib's copy. `weak_choice` holds names whose chosen dylib
-    // exports them weak.
     let weak_exports: Vec<FxHashSet<&[u8]>> =
         dylibs.iter().map(|dylib| dylib.weak_exports.iter().map(Vec::as_slice).collect()).collect();
-    let mut weak_choice: NameSet = NameSet::default();
+    let mut found = Found { import_ordinal: &mut import_ordinal, weak_choice: NameSet::default() };
     for position in 0..exports.len() {
         let index = order.as_ref().map_or(position, |order| order[position]);
         let exports = &exports[index];
-        let ordinal = DylibOrdinal::from_load_command_index_unchecked(index);
         let weak = &weak_exports[index];
         for name in exports {
             let id = names.intern_unchecked(name);
             let is_weak = !weak.is_empty() && weak.contains(name.as_slice());
-            match import_ordinal.entry(id) {
-                bald_macho_name_map::Entry::Vacant(slot) => {
-                    slot.insert(ordinal);
-                    if is_weak {
-                        weak_choice.insert(id);
-                    }
-                }
-                bald_macho_name_map::Entry::Occupied(mut slot) => {
-                    if !is_weak && weak_choice.remove(&id) {
-                        slot.insert(ordinal);
-                    }
-                }
-            }
+            provide::offer(&mut found, id, index, is_weak);
         }
     }
+    let weak_choice = found.weak_choice;
     // The loader is searched first. As with a dylib, its weak export keeps
     // the search going, and a later strong export wins.
     let loader = DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE));
@@ -150,6 +135,31 @@ pub fn plan_with_previous(
         import_ordinal.entry(names.intern_unchecked(name.as_bytes())).or_insert(flat);
     }
     Plan { dylibs, uses, previous, import_ordinal }
+}
+
+/// The library of each name, and those names that it has weak.
+struct Found<'a> {
+    import_ordinal: &'a mut NameMap<DylibOrdinal>,
+    weak_choice: NameSet,
+}
+
+impl provide::Providers<NameId> for Found<'_> {
+    #[inline]
+    fn has(&mut self, name: NameId) -> bool {
+        self.import_ordinal.contains_key(&name)
+    }
+    #[inline]
+    fn set(&mut self, name: NameId, library: usize) {
+        self.import_ordinal.insert(name, DylibOrdinal::from_load_command_index_unchecked(library));
+    }
+    #[inline]
+    fn mark(&mut self, name: NameId) {
+        self.weak_choice.insert(name);
+    }
+    #[inline]
+    fn unmark(&mut self, name: NameId) -> bool {
+        self.weak_choice.remove(&name)
+    }
 }
 
 /// The libraries with one load command for each install name.
