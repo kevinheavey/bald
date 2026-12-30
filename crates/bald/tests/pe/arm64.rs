@@ -1358,6 +1358,32 @@ fn arm64ec_check_thunks_reach_a_far_aliased_helper() {
     run(bald_msvc("#main", &exe).args(["/machine:arm64ec", "/opt:noref"]).args([&code, &library, &config]));
 }
 
+/// The import address tables at the start of an ARM64EC image's `.rdata` move
+/// its other contents by a multiple of their alignment, also past a page.
+#[test]
+fn arm64ec_import_tables_keep_the_alignment_of_rdata() {
+    let Some(t) = P::with_tools() else { return };
+    if !has("llvm-lib") {
+        eprintln!("skipping: llvm-lib is not available");
+        return;
+    }
+    let config = arm64ec_config(&t);
+    let helper = t.assemble("helper", "arm64ec-windows", ICALL_HELPER);
+    let code = t.assemble(
+        "code",
+        "arm64ec-windows",
+        ".text\n.globl \"#main\"\n.p2align 2\n\"#main\": bl \"#i0\"\nret\n\
+         .section .rdata,\"dr\"\n.p2align 13\n.quad 0x1122334455667788\n",
+    );
+    let library = arm64ec_imports(&t, 1);
+    let exe = t.path("aligned.exe");
+    run(bald_msvc("#main", &exe).args(["/machine:arm64ec", "/opt:noref"]).args([&code, &helper, &library, &config]));
+    let (rdata, bytes) = pe_section(&exe, b".rdata");
+    let at = bytes.windows(8).position(|word| word == 0x1122334455667788u64.to_le_bytes()).unwrap() as u64;
+    assert!(at >= 4096, "the import tables come first");
+    assert_eq!((rdata + at) % 8192, 0);
+}
+
 /// x64 code's `__imp_f` is `f`'s entry in the import address table, not the
 /// auxiliary one ARM64EC code reads: that is what `/guard:cf` lists where an
 /// x64 object takes the import's address.

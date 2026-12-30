@@ -322,8 +322,15 @@ fn chroot_reuses_native_foreign_formats() {
         let dir = &bald_test_support_drivers::scratch_dir();
         let root = dir.join("root");
         std::fs::create_dir_all(root.join("scratch")).unwrap();
+        // Another file has the input's name outside the root.
+        let input = dir.join("input.o");
+        let rooted = root.join(input.strip_prefix("/").unwrap());
+        let rooted = rooted.parent().unwrap();
+        std::fs::create_dir_all(rooted).unwrap();
         let triple = if macho { "x86_64-apple-macos11" } else { "x86_64-pc-windows-msvc" };
         let name = if macho { "_entry" } else { "entry" };
+        let code = |value: u32| format!(".text\n.globl {name}\n{name}: mov ${value},%eax; ret\n");
+        compile(dir, triple, "input", &code(5));
         let root_option = format!("--chroot={}", root.display());
         let mut args = vec!["--no-fork", "--stats", "--incremental", &root_option];
         if macho {
@@ -343,10 +350,10 @@ fn chroot_reuses_native_foreign_formats() {
         } else {
             args.extend(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/timestamp:0"]);
         }
-        args.push("/input.o");
+        args.push(input.to_str().unwrap());
         for (i, value) in [7, 7, 9, 9].into_iter().enumerate() {
             if i == 0 || i == 2 {
-                compile(&root, triple, "input", &format!(".text\n.globl {name}\n{name}: mov ${value},%eax; ret\n"));
+                compile(rooted, triple, "input", &code(value));
             }
             let log = checked(
                 crate::support::bald_in(dir).args(&args).args(["-o", "/out"]).env("BALD_CACHE", dir.join("cache")),
@@ -356,9 +363,10 @@ fn chroot_reuses_native_foreign_formats() {
             }
             if i == 2 {
                 // With no patch snapshot, Mach-O now lays out this input
-                // directly. The next unchanged link must still hit.
-                let planned = if macho { "macho-layout:" } else { "incremental replan:" };
-                assert!(log.contains("patch-link:") || log.contains(planned), "{triple}: {log}");
+                // directly, and PE doesn't patch under a root. The next
+                // unchanged link must still hit.
+                let full = if macho { "macho-layout:" } else { "a PE link under a root is not patched" };
+                assert!(log.contains("patch-link:") || log.contains(full), "{triple}: {log}");
             }
             checked(crate::support::bald_in(dir).args(&args).args(["-o", "/scratch/out"]).env("BALD_CACHE", "0"));
             assert!(std::fs::read(root.join("out")).unwrap() == std::fs::read(root.join("scratch/out")).unwrap());
