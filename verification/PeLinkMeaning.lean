@@ -796,45 +796,27 @@ structure Link.Listed (l : Link) (x : Output) (im : Image) (name : String) (ms :
 
 /-! ## Exports -/
 
-/-- Libraries whose definitions no DLL exports on its own. -/
-def runtimeLibraries : List String :=
-  ["builtins","profile"].flatMap (fun n => ["-x86_64","-i386","-aarch64","-arm"].map (s!"libclang_rt.{n}" ++ ·)) ++
-  "libc++ libc++abi libclang_rt.builtins libclang_rt.profile libcygwin libflang_rt.runtime libg2c libgcc libgcc_s libgcj libmingw32 \
-   libmingwex libmsvcrt libmsvcrt-os libmsys-2.0 libobjc libpthread libstdc++ libsupc++ libucrt libucrtapp libucrtbase libunwind \
-   libwinpthread libgcc_eh libmoldname libkernel32".splitOn " "
-
-def startupObjects : List String :=
-  "crt0.o crt1.o crt1u.o crt2.o crt2u.o crtbegin.o crtend.o dllcrt1.o dllcrt2.o gcrt0.o gcrt1.o gcrt2.o".splitOn " "
-
-/-- Definitions that belong to the linker or the C runtime. -/
-def runtimeNames : List String :=
-  "DllEntryPoint DllMain DllMainCRTStartup __NULL_IMPORT_DESCRIPTOR __chpe_metadata __dso_handle _fmode _impure_ptr _load_config_used \
-   _pei386_runtime_relocator do_pseudo_reloc environ impure_ptr".splitOn " "
-
 namespace Link
 variable (l : Link)
 
 /-- Whether a DLL exports the definitions of its own objects. MinGW does so unless something else is exported. -/
 def exportsAll : Bool := l.options.exportAll || l.options.job.style == .gnu && l.options.library && l.options.exports.isEmpty
 
-/-- A global definition that such a DLL has to export. The rule is LLD's. -/
+/-- A name as a DLL exports it. -/
+def bare (name : String) : String := if l.options.machine = .i386 && name.startsWith "_" then (name.drop 1).toString else name
+
+/-- A global definition that such a DLL has to export, by the rule of the linker. What a library for importing defines is none of it. -/
 def isAutomatic (name : String) (f k : Nat) : Bool :=
   (l.object? f).any fun o => (o.symbols[k]?).any fun s =>
     let m := l.options.machine
-    let file := (o.path.splitOn "/").getLast!
+    let reserved := Reserved.of m l.options.bfd
     -- A member of an archive is `libx.a(member.o)`.
-    let (library,member) := match file.splitOn "(" with
-      | [a,b] => (((a.splitOn ".a").headD a),(b.dropEnd 1).toString)
-      | _ => ("",file)
-    f != 0 && s.isGlobal && (match s.location with | .inside n => !l.resolved.discarded f o n | _ => false) &&
-      !runtimeNames.any (fun n => name == m.decorate n || (m == .i386 && name.startsWith (m.decorate n ++ "@"))) &&
-      !l.options.excluded.any (fun n => name == m.decorate n) &&
-      !([".","__IMPORT_DESCRIPTOR_","__builtin_","__imp_","__nm_","__os_arm64x_","__profc_","__profd_","__profvp_","__rtti_"].any (name.startsWith ·)) &&
-      !name.endsWith "_NULL_THUNK_DATA" && !name.endsWith "_iname" && !((l.resolved.table.find? ("__imp_" ++ name)).any (·.chosen.isSome)) &&
-      if library != "" then !runtimeLibraries.contains library else !startupObjects.contains member
-
-/-- A name as a DLL exports it. -/
-def bare (name : String) : String := if l.options.machine = .i386 && name.startsWith "_" then (name.drop 1).toString else name
+    let kept := match ((o.path.splitOn "/").getLast!).splitOn "(" with
+      | [archive,_] => reserved.keeps archive
+      | parts => reserved.objects.contains parts.head!
+    f != 0 && s.isGlobal && (match s.location with | .inside n => !l.resolved.discarded f o n | .common => true | _ => false) &&
+      !["__imp_","__IMPORT_DESCRIPTOR_","__NULL_IMPORT_DESCRIPTOR"].any (name.startsWith ·) && !((l.resolved.table.find? ("__imp_" ++ name)).any (·.chosen.isSome)) &&
+      !reserved.has (if l.options.bfd then l.bare name else name) && !l.options.excluded.any (fun n => name == m.decorate n) && !kept
 
 /-- The definitions that nobody has to name. -/
 def automatic : List Ask :=

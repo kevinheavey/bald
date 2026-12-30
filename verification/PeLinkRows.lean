@@ -29,4 +29,17 @@ structure Row.Grants (r : Row) (w : Wish) : Prop where
   ordinal : w.ordinal.all (· == r.ordinal) = true
   target : r.target = if w.forward then .inl w.target else .inr w.target
 
+/-- The wishes of a DLL that exports definitions which nobody named, `own`. A request with the name of one comes before it, but if `replace` holds,
+those that only an object made are forgotten. -/
+def joined (replace : Bool) (chosen own : List Wish) : List Wish :=
+  let left := chosen.filter fun w => !(replace && w.directive && own.any (·.name == w.name))
+  left ++ own.filter fun o => !left.any (·.name == o.name)
+
+/-- A wish without what only import libraries need. -/
+def unmarked (w : Wish) : Wish := {w with marks := []}
+
+theorem joined_unmarked (replace : Bool) (chosen own : List Wish) :
+    (joined replace chosen own).map unmarked = joined replace (chosen.map unmarked) (own.map unmarked) := by
+  simp [joined,List.filter_map,List.any_filter,List.any_map,Function.comp_def,unmarked]
+
 end PeLink.Meaning

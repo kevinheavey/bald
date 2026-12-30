@@ -1,8 +1,8 @@
 import WasmNamed
 import PartialLoop
 
-/-! The numbers of the names that each archive member offers (`bald_wasm_archive_index::intern`). -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_archive_index ParseRun
+/-! The numbers of the names that each archive member offers (`bald_wasm_archive_rounds::offers::intern`). -/
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.offers ParseRun
 namespace WasmOffers
 open WasmNamed (Made Spells push_exact input_exact)
 abbrev Names := bald_wasm_names.names.Names

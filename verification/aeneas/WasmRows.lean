@@ -2,7 +2,7 @@ import WasmReorder
 
 /-! The rows by which the archive replay knows a file's symbols (`bald_wasm_resolution::rows::record`): one for each symbol that other
 files see, in their order. -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution ParseRun
 namespace WasmRows
 open WasmWinner (Object index_slice index_vec index_mut_vec)
 open WasmPermute (next_enum)

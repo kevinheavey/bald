@@ -13,4 +13,12 @@ def NameOrder := match (do let a ← name_key (named false); let b ← name_key 
   | .ok o => some o
   | _ => none
 
+private def byte (b : Std.U8) : Slice Std.U8 := .from [b] (by simp; scalar_tac)
+
+/-- The key of the import `3` of the DLL `2` in the archive `1`. -/
+def ImportKeyRole : Option (List Nat) := match (import_key.import_key (byte 1#u8) (byte 2#u8) 1#u8 (byte 3#u8)).match with
+  | .ok k => some (k.val.map fun b => b.val)
+  | _ => none
+def ImportKeyDll := ImportKeyRole
+
 end PeNameCases

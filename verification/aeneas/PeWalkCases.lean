@@ -34,23 +34,25 @@ def PeVisitGives := visited.map fun t => (t.1.length, t.2.map List.length)
 
 /-! ## A section -/
 
-/-- An object is its symbols here, and nothing else of it matters. -/
+/-- An object is its symbols here, and nothing else of it matters. A table of names is its lookup. -/
 instance types : Foreign Unit where
   type0 := List bald_coff_types.Symbol
   type1 := Unit
   type2 := Nat
   type3 := Unit
-  type4 _ := Unit
+  type4 V := List Nat → Option V
 
-/-- The name of a symbol is its value, and leads to that section of object 1. -/
+/-- The name of a symbol is its value, a name with an ID leads to that section of object 2, and section 1 has the name `.tls`. -/
 instance calls : Calls Unit where
   function0 _ s := ok (slice [⟨BitVec.ofNat 8 s.value.val⟩])
   function1 _ i := ok (if i.val = 1 then slice [46#u8, 116#u8, 108#u8, 115#u8] else slice [46#u8, 105#u8])
   function2 _ _ := ok false
   function3 key _ := ok (slice [⟨BitVec.ofNat 8 key⟩])
-  function4 _ n := ok (n.val.head?.map fun b => ref 1 b.val)
-  function5 (object : List bald_coff_types.Symbol) i := ok object[i.val]?
-  function6 _ id _ _ := ok (some (ref 2 id.val))
+  function4 _ m n := ok (m (n.val.map (·.val)))
+  function5 d := ok d
+  function6 _ _ _ _ _ := ok none
+  function7 (object : List bald_coff_types.Symbol) i := ok object[i.val]?
+  function8 _ id _ _ := ok (some (ref 2 id.val))
 
 def symbol (value place class_ : Nat) : bald_coff_types.Symbol :=
   ⟨.repeat _ 0#u8, 0#u32, number value, ⟨BitVec.ofNat 32 place⟩, 0#u16, ⟨BitVec.ofNat 8 class_⟩, 0#u8⟩
@@ -66,7 +68,7 @@ def graph : walk.Graph (σ := Unit) where
   kept := slice [vec [true, true, false, true, true]]
   roles := slice [vec [none, none, some (.Leader (7 : Nat) ()), some (.Associative (number 0)), some (.LocalOnlyAssociative (number 0))]]
   bindings := {
-    definitions := ()
+    definitions := ⟨fun n => n.head?.map fun b => .Section (ref 1 b) 0#u32, vec [], none⟩
     weak := ⟨[]⟩
     alternate := ⟨[]⟩
     imports := ⟨[]⟩
@@ -154,6 +156,42 @@ def named := [slice [46#u8, 106#u8, 99#u8, 114#u8], slice [46#u8, 67#u8, 82#u8, 
   slice [46#u8, 116#u8, 101#u8, 120#u8, 116#u8]].map fun n => get (bald_pe_gnu_reach.keep.section n false)
 def PeKeepWhole := named
 def PeKeepBegins := named
+
+/-! ## Names -/
+
+def byte (n : Nat) : Slice Std.U8 := slice [⟨BitVec.ofNat 8 n⟩]
+def pointer (n : Nat) : Slice Std.U8 := slice [95#u8, 95#u8, 105#u8, 109#u8, 112#u8, 95#u8, ⟨BitVec.ofNat 8 n⟩]
+
+/-- Name 1 is in section 5, name 2 in none, and name 3 is a number for one object and in section 6 for another. A weak one leads to 1 and an
+alternate one to that. Names 6 and 7 lead to each other. Name 8 is code of a DLL, and 9 data of one. A long chain begins at 10. -/
+def links : bald_pe_gc_bindings.Bindings (σ := Unit) where
+  definitions := ⟨fun n => match n with
+    | [1] => some (.Section (ref 1 5) 0#u32)
+    | [2] => some .Common
+    | [3] => some (.Alternatives 0#usize)
+    | _ => none, vec [vec [.Absolute 7#u64, .Section (ref 1 6) 0#u32]], none⟩
+  weak := ⟨[(byte 4, byte 1)]⟩
+  alternate := ⟨[(byte 5, byte 4), (byte 6, byte 7), (byte 7, byte 6), (byte 8, byte 1), (byte 9, byte 3), (byte 30, byte 1)] ++
+    (List.range 20).map fun n => (byte (n + 10), byte (n + 11))⟩
+  imports := ⟨[(byte 8, true), (byte 9, false)]⟩
+  symbol_ids := vec []
+  ends := ()
+
+def leads (n : Slice Std.U8) : Option (Option Nat) := (get (bald_pe_gc_bindings.Bindings.resolve links n)).map fun r => r.map (·.section.val)
+
+/-- A name that is defined, a weak one, an alternate one, one that leads to itself, code and data of DLLs, and pointers to 1 and 9. -/
+def PeBindCode := [byte 1, byte 2, byte 3, byte 4, byte 5, byte 6, byte 8, byte 9, pointer 1, pointer 9].map leads
+def PeBindWeak := PeBindCode
+def PeBindPointer := PeBindCode
+
+/-- The long chain. -/
+def PeChainLong := leads (byte 10)
+
+/-- What `end` keeps of a short one. -/
+def PeChainKept := (get (bald_pe_names.chains.end (Shared0T.Insts.CoreMarkerCopy (Slice Std.U8)) (Slice.Insts.CoreCmpEq core.cmp.EqU8)
+  (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash) (core.option.Option.Insts.CoreMarkerCopy bald_pe_write_types.InputSectionRef.Insts.CoreMarkerCopy)
+  { FnMutInst := { FnOnceInst := { call_once := bald_pe_gc_bindings.Bindings.step }, call_mut := fun b n => do let r ← bald_pe_gc_bindings.Bindings.step b n; ok (r, b) },
+    call := bald_pe_gc_bindings.Bindings.step } ⟨[]⟩ (byte 5) none links)).map fun t => t.2.entries.map fun p => (p.1.val.map (·.val), p.2.map (·.section.val))
 
 end PeWalkCases
 

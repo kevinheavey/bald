@@ -1,4 +1,4 @@
-#![forbid(unsafe_code)]
+//! The names that archive members offer.
 use anyhow::Result;
 use bald_archive_providers::IdMemberOrder;
 use bald_wasm_archive::archive::Lazy;

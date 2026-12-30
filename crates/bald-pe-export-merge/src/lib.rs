@@ -2,6 +2,8 @@
 //! of GNU ld, and the ordinal of each. `verification/aeneas/ChosenExports.lean`
 //! proves these the same as the rules of the claim about PE links.
 
+pub mod automatic;
+
 use anyhow::{Result, anyhow};
 use bald_pe_export as export;
 use bald_pe_export_request::{AssignedExport, ExportNumbering, ExportRequest};

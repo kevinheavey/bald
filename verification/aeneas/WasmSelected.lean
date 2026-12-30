@@ -2,14 +2,14 @@ import WasmChosen
 import WasmLinkBald
 
 /-! What archive resolution selects, as `WasmLink.Meaning.Selected` has it for the later stages. Definitions of the linker's own come later. -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds
 open WasmChosen (Spelled)
 open WasmReplay (Setting seenOf isGlobal)
 open WasmWinner (Object Row symbol?)
 open WasmLink.Meaning (Selected Held Link)
 namespace WasmSelected
 set_option linter.unusedSectionVars false
-variable {σ : Type} [bald_wasm_archive_resolve.Foreign σ] [bald_wasm_archive_resolve.Calls σ]
+variable {σ : Type} [bald_wasm_archive_rounds.Foreign σ] [bald_wasm_archive_rounds.Calls σ]
 
 /-- The kinds of symbols by their number in a file. -/
 def kindOf (k : Nat) : WasmLink.SymbolKind := match k with | 0 => .func | 1 => .data | 2 => .global | 3 => .section_ | 4 => .tag | _ => .table

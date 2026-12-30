@@ -1,6 +1,6 @@
 import PeWalkRun
 import PeWalkStart
-import PeLinkWalked
+import PeBindSearch
 
 /-! The walk of Bald's Rust is closed in the sense of the claim (`Walked.Closed`), from which the stage `Keeps` follows. `Reads` says how its
 objects, symbols and names are read as those of the claim. That is for the readers of objects and for selection to prove. -/
@@ -14,19 +14,29 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 def At (m : Ref) (o n : Nat) : Prop := (object m).val = o ∧ (number m).val = n
 
 /-- Row `i` of an object's symbols, as Bald counts them, is the symbol `y` of the claim. -/
-structure Row {I : Type} (g : Setting σ I) (w : Walked) (o : Std.Usize) (i : Std.Usize) (y : PeLink.Symbol) : Prop where
+structure Row {I : Type} (g : Setting σ I) (o : Std.Usize) (i : Std.Usize) (y : PeLink.Symbol) : Prop where
   known : ∃ object y' r, g.graph.objects.val[o.val]? = some object ∧ walk.symbol object i = ok (some y') ∧ walk.id (idsOf g.graph o) i = ok r ∧
     /- Others can see it: it has an ID, or its class or its place says so. -/
     (y.isGlobal = true → r = none → y'.storage_class.val = 2 ∨ y'.section_number.val ≤ 0) ∧
     (y.isGlobal = false → r = none ∧ y'.storage_class.val ≠ 2 ∧ ∀ t : Nat, y.location = .inside t → y'.section_number.val = t+1)
-  /-- Its name leads to the same section. -/
-  leads : y.isGlobal = true → ∀ k, Edge g.graph o i (.name k) → ∀ r, w.name y.name = some r → ∃ m, g.leads k = some m ∧ At m r.1 r.2
+  /-- The walk follows its name, by its ID as well. -/
+  leads : y.isGlobal = true → ∀ k, Edge g.graph o i (.name k) → ∃ n, PeParts.spelled n.val = y.name ∧
+    bald_pe_gc_bindings.Bindings.resolve g.graph.bindings n = ok (g.leads k)
+
+/-- **What the walk's search finds is what the model says**, if both read the same tables. -/
+theorem found {b : bald_pe_gc_bindings.Bindings (σ := σ)} {T : PeLink.Meaning.Lookup} (tables : PeBindSearch.Tables b T) {w : Walked}
+    (names : ∀ n, T.Finds n (w.name n)) {n : Slice Std.U8} {o : Option Ref} (run : bald_pe_gc_bindings.Bindings.resolve b n = ok o) {r : Nat × Nat}
+    (is : w.name (PeParts.spelled n.val) = some r) : ∃ m, o = some m ∧ m.object.val = r.1 ∧ m.section.val = r.2 := by
+  have same := (PeBindSearch.resolve_finds tables run).unique (names _)
+  rw [is] at same
+  obtain ⟨m, rfl, rfl⟩ := Option.map_eq_some_iff.mp same
+  exact ⟨m, rfl, rfl, rfl⟩
 
 /-- **How the Rust's tables are read.** -/
 structure Reads {I : Type} (g : Setting σ I) (x : Selected) (w : Walked) : Prop where
   /-- Each relocation is for the symbol that the claim's is for. -/
   fields : ∀ (m : Ref) (o n : Nat) (b : PeLink.ObjectFile) (s : PeLink.Section) (y : PeLink.Symbol), At m o n → x.file o = some b → b.sections[n]? = some s →
-    ∀ q ∈ s.fixups.toList, b.symbols[q.target]? = some y → ∃ i ∈ g.indices m, Row g w (object m) i y
+    ∀ q ∈ s.fixups.toList, b.symbols[q.target]? = some y → ∃ i ∈ g.indices m, Row g (object m) i y
   /-- The sections that selection kept. -/
   chosen : ∀ (o : Std.Usize) (t : Nat), w.chosen o.val t = true → ∃ kept, g.graph.kept.val[o.val]? = some kept ∧ kept.val[t]? = some true
   /-- The role of a section says what it goes with. -/
@@ -66,11 +76,20 @@ theorem object_lt (m : Ref) : (object m).val < 2^32 := by
   have := m.object.hBounds
   simp [object]; scalar_tac
 
+omit [Foreign σ] [Calls σ] in
+theorem at_numbers {m : Ref} {o n : Nat} (ho : m.object.val = o) (hn : m.section.val = n) : At m o n := by
+  have wide : 2^32 ≤ 2^System.Platform.numBits := by rcases System.Platform.numBits_eq with e | e <;> rw [e] ; decide
+  have low (a : Std.U32) : (UScalar.cast .Usize a : Std.Usize).val = a.val := by
+    simp only [UScalar.cast_val_eq, UScalarTy.numBits]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (by have := a.hBounds; scalar_tac) wide)
+  exact ⟨(low _).trans ho, (low _).trans hn⟩
+
 variable {I S : Type} {g : Setting σ I} {marks : Std.Usize → walk.Marks S} {log : S → Asked} {notes : S → List (Std.Usize × Std.Usize)}
   {start : List Ref} {jobs : List (Job S)} {x : Selected} {w : Walked}
 
 /-- **Bald's walk is closed.** The scope has to start with the roots and with the sections of the names that are asked for. -/
 theorem walk_closed (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (scope : Scope g marks log start jobs) (reads : Reads g x w)
+    {T : PeLink.Meaning.Lookup} (tables : PeBindSearch.Tables g.graph.bindings T) (finds : ∀ n, T.Finds n (w.name n))
     (reached : ∀ o n, w.reached o n = true ↔ ∃ m, At m o n ∧ Reached log start jobs m)
     (roots : ∀ o n, w.chosen o n = true → w.root o n = true → ∃ m ∈ start, At m o n)
     (names : ∀ «name» ∈ w.asked, ∀ r, w.name «name» = some r → ∃ m ∈ start, At m r.1 r.2) : w.Closed x where
@@ -96,8 +115,9 @@ theorem walk_closed (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (s
       | some k => exact ⟨_, .id rfl hk⟩
       | none => exact ⟨_, .shared rfl hk ho hy' (global others rfl)⟩
     obtain ⟨k, edge⟩ := edge
-    obtain ⟨u, leads, at'⟩ := row.leads others k edge r to_
-    exact (reached _ _).mpr ⟨u, at', closed.2.1 k (.relocation hi edge) u leads⟩
+    obtain ⟨t, spells, run⟩ := row.leads others k edge
+    obtain ⟨u, leads, ho, hn⟩ := found tables finds run (by rw [spells]; exact to_)
+    exact (reached _ _).mpr ⟨u, at_numbers ho hn, closed.2.1 k (.relocation hi edge) u leads⟩
   local_ o b n s y t hb hs stays q mem hy own inside chosen := by
     obtain ⟨m, at_, there⟩ := (reached o n).mp stays
     obtain ⟨i, hi, row⟩ := reads.fields m o n b s y at_ hb hs q mem hy
@@ -112,6 +132,17 @@ theorem walk_closed (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (s
     obtain ⟨u, ref, at'⟩ := ref_ok (o := object m) (t := t') (object_lt m) (by omega)
     refine (reached _ _).mpr ⟨u, by rw [← at_.1, ← same]; exact at', (scope_exact good l scope there).1 u (.relocation hi ?_)⟩
     exact .own rfl hk ho hy' class_ (by rw [same]; exact place) hkept (by rw [same]; exact here) ref
+
+/-- **The walk notes each symbol that a section it reached refers to.** The plan of imports reads those notes (`Referred`) in place of the
+relocations. -/
+theorem walk_refers (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (scope : Scope g marks log start jobs) (reads : Reads g x w)
+    (reached : ∀ o n, w.reached o n = true ↔ ∃ m, At m o n ∧ Reached log start jobs m) {o n : Nat} {b : PeLink.ObjectFile} {s : PeLink.Section}
+    (file : x.file o = some b) (section_ : b.sections[n]? = some s) (stays : w.reached o n = true) {q} (mem : q ∈ s.fixups.toList) {y : PeLink.Symbol}
+    (symbol : b.symbols[q.target]? = some y) : ∃ (o' i : Std.Usize), o'.val = o ∧ Row g o' i y ∧ ∃ j ∈ jobs, (o', i) ∈ notes j.last := by
+  obtain ⟨m, at_, there⟩ := (reached o n).mp stays
+  obtain ⟨i, hi, row⟩ := reads.fields m o n b s y at_ file section_ q mem symbol
+  obtain ⟨j, hj, all⟩ := (scope_exact good l scope there).2.2
+  exact ⟨object m, i, at_.1, row, j, hj, all i hi⟩
 
 /-! ## The start -/
 
@@ -129,9 +160,9 @@ structure Began {I : Type} (g : Setting σ I) (gnu : Option Bool) (asked : List 
 
 /-- The walk starts with the section of each name. -/
 theorem Began.names {I : Type} {g : Setting σ I} {gnu : Option Bool} {asked : List (Slice Std.U8)} {begun : List Ref} (h : Began g gnu asked begun)
-    {n : Slice Std.U8} (mem : n ∈ asked) {t : Ref} (leads : gc.Bindings.resolve g.graph.bindings n = ok (some t)) : t ∈ begun := by
+    {n : Slice Std.U8} (mem : n ∈ asked) : ∃ o, bald_pe_gc_bindings.Bindings.resolve g.graph.bindings n = ok o ∧ ∀ t, o = some t → t ∈ begun := by
   obtain ⟨first, last, rfl, _, N, R, inst, reach, set, names, r, honest, yields, before, run⟩ := h.ran
-  exact (PeWalkStart.queue_exact honest yields before run).2 n mem t leads
+  exact (PeWalkStart.queue_exact honest yields before run).2 n mem
 
 /-- The walk starts with a section that selection kept if it has no role, or a name that GNU ld's scripts keep. -/
 theorem Began.section {I : Type} {g : Setting σ I} {gnu : Option Bool} {asked : List (Slice Std.U8)} {begun : List Ref} (h : Began g gnu asked begun)
@@ -222,10 +253,12 @@ theorem walk_keeps (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (sc
     /- What the parts of the model are: the sections reached, those that the walk starts with, and the names that it asks for. -/
     (reached : ∀ o n, w.reached o n = true ↔ ∃ m, At m o n ∧ Reached log start jobs m)
     (roots : ∀ o n, w.root o n = true ↔ ∃ m ∈ start, At m o n) (names : w.asked = asked.map fun n => PeParts.spelled n.val)
-    (finds : ∀ n ∈ asked, ∀ r, w.name (PeParts.spelled n.val) = some r → ∃ t, gc.Bindings.resolve g.graph.bindings n = ok (some t) ∧ At t r.1 r.2)
+    /- What its tables of names have, and what the rows mean. -/
+    {T : PeLink.Meaning.Lookup} (tables : PeBindSearch.Tables g.graph.bindings T) (finds : ∀ n, T.Finds n (w.name n))
+    (rows : T.Fits x fun r => (w.least x counts).chosen r.1 r.2 = true ∧ (w.least x counts).root r.1 r.2 = true ∨ w.spared r.1 r.2 = true)
     (roles : Roles g w x link kept) (collect : link.options.job.collect = true) (sees : (w.least x counts).Sees x link kept)
     (counted : ∀ f i o n s, link.Bare x kept f i o n s → link.fixed s = true → counts i n = true)
-    (agrees : (w.least x counts).Agrees x) (whole : (w.least x counts).Whole x) (planned : m.Planned x (w.least x counts) link.options.machine)
+    (whole : (w.least x counts).Whole x) (planned : m.Planned x (w.least x counts) link.options.machine)
     (hx : x.Fits link) (hm : m.Fits x link kept)
     (plain : ∀ «name» ∈ link.wanted, ∀ h, x.names «name» = some h → h.filled link.options.machine = false)
     (ends : ∀ o n s, link.Needed kept 0 o n s → link.Used kept (tableName link.options.job s.name) → m.own n = true)
@@ -235,14 +268,16 @@ theorem walk_keeps (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (sc
     fun f i o n s bare fixed => by
       have there := (roots i n).mpr (fixed_starts began roles collect bare (sees.chosen f i o n s bare) fixed)
       simp [Walked.least, there, counted f i o n s bare fixed]
-  refine ⟨(w.least_closed x counts).keeps agrees whole planned hx hm knows plain ends known apart means rowed, fun _ _ h => (walk_closed good l scope reads
+  refine ⟨(w.least_closed x counts).keeps (Lookup.agrees finds rows) whole planned hx hm knows plain ends known apart means rowed, fun _ _ h => (walk_closed good l scope reads tables finds
     reached (fun o n _ root => (roots o n).mp root) (fun n mem r to_ => ?_)).least counts h⟩
   rw [names] at mem
   obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
-  obtain ⟨t, leads, at_⟩ := finds k hk r to_
-  exact ⟨t, began.names hk leads, at_⟩
+  obtain ⟨o, run, there⟩ := began.names hk
+  obtain ⟨t, e, ho, hn⟩ := found tables finds run to_
+  exact ⟨t, there t e, at_numbers ho hn⟩
 
 #print axioms walk_closed
+#print axioms walk_refers
 #print axioms Began.section
 #print axioms fixed_starts
 #print axioms Asks.wanted

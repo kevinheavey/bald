@@ -21,7 +21,8 @@ use only declarations of the files that it imports.
 `#returns "Gen" #models "f"` after that is about the translations `Gen` with models of foreign functions. A model can say that
 its function always fails, for one that no proved call reaches. If one reaches it after all, then a theorem about the caller
 that assumes that it returns says nothing. This prints `never FILE:THEOREM FUNCTION MODEL` for each theorem of the files whose
-statement mentions a function that fails on every path because of a model, and `partly` for one that can reach such a model.
+statement mentions a function that fails on every path because of a model, and `partly` for one that can reach such a model, or
+a function that Aeneas's library leaves out. It prints `unfinished FUNCTION` if it takes too long to find out.
 -/
 
 open Lean Elab Command
@@ -163,8 +164,8 @@ partial def mentions (env : Environment) (translated : NameSet) (home : NameSet)
     | _ => pure ()
   return seen
 
-/-- The models with which one of these functions can fail, on some path. This also follows the instances and closures that it hands on. -/
-partial def reached (env : Environment) (translated stop : NameSet) (from_ : Name) : NameSet := Id.run do
+/-- The functions of `lacking` that this one can run. This also follows the instances and closures that it hands on. -/
+partial def reached (env : Environment) (translated lacking : NameSet) (from_ : Name) : NameSet := Id.run do
   let mut seen : NameSet := {}
   let mut found : NameSet := {}
   let mut todo := #[from_]
@@ -173,9 +174,147 @@ partial def reached (env : Environment) (translated stop : NameSet) (from_ : Nam
     todo := todo.pop
     if seen.contains n || !translated.contains n then continue
     seen := seen.insert n
-    if stop.contains n then found := found.insert n else
-      if let some value := (env.find? n).bind (·.value?) then todo := todo ++ value.getUsedConstants
+    if lacking.contains n then found := found.insert n
+    if let some value := (env.find? n).bind (·.value?) then todo := todo ++ value.getUsedConstants
   return found
+
+/-! Aeneas's library can also leave out what a function does. It then fails with `undef`, always. A trait method can do so for some types only:
+an iterator that has no `size_hint` in the library gets one that fails. No name tells such a method from others, so this resolves each
+call to its instance, also inside functions that get the instance from their caller. -/
+
+/-- Whether this value is `undef` for all arguments. -/
+partial def undefined (e : Expr) : MetaM Bool := do
+  let e := e.consumeMData.headBeta
+  if e.isLambda then return ← lambdaTelescope e fun _ b => undefined b
+  let some error := e.getAppArgs[1]? | return false
+  return e.isAppOf `Aeneas.Std.Result.fail && error.isConstOf `Aeneas.Std.Error.undef
+
+/-- What the library leaves out: functions, and methods of some instances. -/
+structure Gaps where
+  functions : NameSet := {}
+  methods : NameSet := {}
+  /-- The traits with such a method, and those that lead to one of them. -/
+  traits : NameSet := {}
+  /-- The constants that lead to one of these functions or methods. -/
+  leads : NameMap Bool := {}
+  /-- What was found in functions with given instances. -/
+  found : Std.HashMap Expr NameSet := {}
+
+abbrev GapM := StateT Gaps MetaM
+
+/-- Whether this constant can call something that the library leaves out for some type. -/
+partial def leadsTo (c : Name) : GapM Bool := do
+  let s ← get
+  if s.functions.contains c || s.methods.contains c then return true
+  if let some known := s.leads.find? c then return known
+  modify fun s => { s with leads := s.leads.insert c false }
+  let some value := (← getEnv).find? c |>.bind (·.value?) | return false
+  let mut leads := false
+  for used in value.getUsedConstants do if ← leadsTo used then leads := true
+  modify fun s => { s with leads := s.leads.insert c leads }
+  return leads
+
+/-- Look through the library and the translation, where `models` always fail. -/
+def findGaps (translated : Array Name) (models : NameSet) : MetaM Gaps := do
+  let env ← getEnv
+  let mut gaps : Gaps := { functions := models }
+  let mut structures := #[]
+  let mut defined := #[]
+  for h : i in [0:env.header.moduleNames.size] do
+    unless `Aeneas.Std |>.isPrefixOf env.header.moduleNames[i] do continue
+    for c in env.header.moduleData[i]!.constNames do
+      if c.isInternalDetail then continue
+      match env.find? c with
+      | some (.inductInfo _) => if isStructure env c then structures := structures.push c
+      | some (.defnInfo d) =>
+        defined := defined.push d.value
+        if d.value.getUsedConstants.contains `Aeneas.Std.Error.undef then
+          if ← undefined d.value then gaps := { gaps with functions := gaps.functions.insert c }
+      | _ => pure ()
+  for n in translated do
+    if n.isInternalDetail then continue
+    if let some (.defnInfo d) := env.find? n then defined := defined.push d.value
+  for value in defined do
+    unless value.getUsedConstants.any fun c => c == `Aeneas.Std.Error.undef || gaps.functions.contains c do continue
+    let functions := gaps.functions
+    let methods ← lambdaTelescope value fun _ b => do
+      let .const f _ := b.getAppFn | return #[]
+      let some (.ctorInfo info) := env.find? f | return #[]
+      unless isStructure env info.induct do return #[]
+      let names := getStructureFields env info.induct
+      let mut found := #[]
+      for h : k in [0:names.size] do
+        let some value := b.getAppArgs[info.numParams + k]? | continue
+        if value.getAppFn.constName?.any functions.contains || (← undefined value) then found := found.push (info.induct,info.induct ++ names[k])
+      return found
+    for (trait_,method) in methods do
+      gaps := { gaps with methods := gaps.methods.insert method, traits := gaps.traits.insert trait_ }
+  structures := structures ++ translated.filter (isStructure env ·)
+  repeat
+    let before := gaps.traits
+    for c in structures do
+      if gaps.traits.contains c then continue
+      let some (.inductInfo i) := env.find? c | continue
+      for f in i.ctors do
+        if ((env.find? f).map (·.type.getUsedConstants)).getD #[] |>.any gaps.traits.contains then
+          gaps := { gaps with traits := gaps.traits.insert c }
+    if gaps.traits.size == before.size then break
+  return gaps
+
+/-- Whether `e` mentions a constant that leads to a gap. Most code does not. -/
+def mayLack (e : Expr) : GapM Bool := do
+  for c in e.getUsedConstants do if ← leadsTo c then return true
+  return false
+
+/-- What the library leaves out of the calls in `e`. -/
+partial def gapsOf (e : Expr) : GapM NameSet := do
+  let join (a b : NameSet) := b.foldl (·.insert ·) a
+  unless ← mayLack e do return {}
+  let e := e.consumeMData.headBeta
+  let isInstance (type : Expr) : GapM Bool := do
+    return (← whnfR type).getAppFn.constName?.any (← get).traits.contains
+  match e with
+  | .lam .. => return ← lambdaTelescope e fun _ b => gapsOf b
+  | .letE x t v b _ =>
+    if ← isInstance t then return ← gapsOf (b.instantiate1 v)
+    return join (← gapsOf v) (← withLetDecl x t v fun y => gapsOf (b.instantiate1 y))
+  | .proj .. | .app .. | .const .. => pure ()
+  | _ => return {}
+  let mut found : NameSet := {}
+  let s ← get
+  -- An instance only matters where one of its methods is called.
+  for a in e.getAppArgs do
+    if ← mayLack a then
+      unless ← isInstance (← inferType a) do found := join found (← gapsOf a)
+  let .const c _ := e.getAppFn | do
+    if let some value ← field? e then return join found (← gapsOf value)
+    return found
+  if s.functions.contains c then return found.insert c
+  if s.methods.contains c then
+    let some value ← field? e | return found
+    if value.getAppFn.constName?.any s.functions.contains || (← undefined value) then
+      let some info ← getProjectionFnInfo? c | return found
+      let owner := e.getAppArgs[info.numParams]!.getAppFn.constName?
+      return found.insert <| (owner.getD .anonymous) ++ .mkSimple c.getString!
+    return join found (← gapsOf value)
+  unless ← leadsTo c do return found
+  if (← getProjectionFnInfo? c).isSome then
+    let some value ← field? e | return found
+    return join found (← gapsOf value)
+  -- Only what the instances say can differ from what the function has by itself.
+  let mut known := #[]
+  for a in e.getAppArgs do
+    let type ← whnfR (← inferType a)
+    if type.isSort then known := known.push a
+    else if let .const t _ := type.getAppFn then
+      if s.traits.contains t && !a.isFVar then known := known.push a
+  if known.all fun a => a.isSort || !(a.getAppFn.isConst) then return found
+  let key := mkAppN (.const c []) known
+  if let some old := s.found[key]? then return join found old
+  let some value ← delta? e.consumeMData | return found
+  let inner ← gapsOf value.headBeta
+  modify fun s => { s with found := s.found.insert key inner }
+  return join found inner
 
 /-- Print the theorems of `proofs` that mention a function of `translated` which never returns because of one of these models. -/
 def reportReturns (translated : Array Name) (proofs : Array (Name × Name)) (items : Array String) : MetaM Unit := do
@@ -193,13 +332,29 @@ def reportReturns (translated : Array Name) (proofs : Array (Name × Name)) (ite
     if let some m := why then unless m.isAnonymous do bad := bad.insert n m
   -- Nothing calls a hash function: the models of hash maps are lists.
   let stop := NameSet.ofArray <| models.filter fun m => bad.contains m && !(m.toString.splitOn "Hash").length > 1 && !(m.toString.splitOn "Fmt").length > 1
+  let mut gaps ← withCurrHeartbeats <| tryCatchRuntimeEx (findGaps translated stop) fun _ => do
+    IO.println "unfinished all"
+    return { functions := stop }
+  let mut left : NameMap NameSet := {}
+  for n in translated do
+    if n.isInternalDetail then continue
+    let some (.defnInfo d) := env.find? n | continue
+    -- Whoever calls a method of an instance counts, not the instance.
+    if stop.contains n || (← forallTelescope d.type fun _ t => return t.getAppFn.constName?.any gaps.traits.contains) then continue
+    let look : MetaM (Option (NameSet × Gaps)) := do return some (← (gapsOf d.value).run gaps)
+    let some (found,next) ← withCurrHeartbeats <| tryCatchRuntimeEx look fun _ => pure none
+      | IO.println s!"unfinished {n}"
+    gaps := next
+    unless found.isEmpty do left := left.insert n found
   let home := NameSet.ofArray (proofs.map (·.1))
   for (n, file) in proofs do
     let some (.thmInfo t) := env.find? n | continue
     if n.isInternalDetail then continue
     for f in mentions env isTranslated home t.type do
       if let some m := bad.find? f then IO.println s!"never {file}:{privateToUserName n} {f} {m}"
-      else for m in reached env isTranslated stop f do IO.println s!"partly {file}:{privateToUserName n} {f} {m}"
+      else
+        for g in reached env isTranslated (NameSet.ofList (left.toList.map (·.1))) f do
+          for m in (left.find? g).getD {} do IO.println s!"partly {file}:{privateToUserName n} {g} {m}"
 
 def libraries : List Name := [`Init,`Std,`Lean,`Mathlib,`Batteries,`Aeneas,`Aesop,`Qq]
 
@@ -424,7 +579,7 @@ def writeGraph (home : NameMap Name) (own : Array (Name × Name)) (path : String
 
 end Returns
 
-syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? (" #returns " str+ " #models " str+)? (" #graph " str)? : command
+syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? (" #returns " str+ " #models " str*)? (" #graph " str)? : command
 
 @[command_elab checkFiles]
 def elabCheckFiles : CommandElab := fun stx => do

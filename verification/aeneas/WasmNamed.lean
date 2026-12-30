@@ -1,8 +1,8 @@
-import WasmArchiveResolve
+import WasmArchiveRounds
 import ParseRun
 
 /-! Bald gives each name one number (`bald_wasm_names::names::Names`), and keeps it. -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_names ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_names ParseRun
 namespace WasmNamed
 variable {σ : Type} [Foreign σ] [Calls σ]
 

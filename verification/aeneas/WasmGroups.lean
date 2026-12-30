@@ -2,7 +2,7 @@ import WasmWinner
 
 /-! Which object keeps each COMDAT group (`bald_wasm_resolution::comdat`): the first with the group, as in the Lean linker. This is
 about functions, data, globals and tags. Custom sections in groups are left out. -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution ParseRun
 open bald_wasm_object.object (Object Chunk Comdat ComdatKind Custom)
 namespace WasmGroups
 open WasmWinner (Each index_slice index_mut_vec)

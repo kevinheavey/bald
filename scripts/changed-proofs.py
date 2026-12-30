@@ -372,7 +372,9 @@ def suite_reads(text, known, crates):
     words = [word for part in re.findall(r"[\w/{},.-]+", text) for word in braces(part)]
     named = {word.replace("_", "-") for word in re.findall(r"\bbald[-_][\w-]+", text)}
     named |= {f"bald-{word}" for word in re.findall(r"^\s*translate \w+ ([\w-]+)", text, re.M)}
-    names = {end for word in words for stem in [word.removesuffix(".lean")]
+    # A directory for a translation can have the name of a proof.
+    made = {word for line in re.findall(r"(?:\bmkdir|-dest)((?: +[\w-]+)+)", text) for word in line.split()}
+    names = {end for word in words if word not in made for stem in [word.removesuffix(".lean")]
              for end in [stem, stem.partition("/")[2], stem.rpartition("/")[2]] if end in known}
     files = closure(names, known) | {f"scripts/{word}" for word in re.findall(r"[\w-]+\.(?:sh|py)", text)}
     files |= {path for path in re.findall(r"verification/[\w./-]+", text)}

@@ -228,6 +228,18 @@ CutPart	macho-atom-cut	src/lib.rs	sec.offset + start as u32	sec.offset	some [(25
 CutBuild	macho-atom-cut	src/lib.rs	if pieces[si].len() == 1 {	if pieces[si].len() <= 2 {	some [(256, 8, 0), (264, 8, 8), (272, 8, 16), (280, 8, 24), (288, 16, 32), (304, 8, 48), (312, 8, 56), (320, 8, 64), (328, 8, 72)]	some [(256, 8, 0), (264, 8, 8), (272, 8, 16), (280, 24, 24), (304, 16, 48), (320, 8, 64), (328, 8, 72)]	MachoCutBuild	rebuild_ok
 CutPlace	macho-atom-cut	src/lib.rs	sym.n_value.saturating_sub(base)	sym.n_value.saturating_sub(base + 8)	some [1, 4]	some [0, 4]	MachoCutPlace	place_ok
 CutWhole	macho-atom-cut	src/lib.rs	if names_section[si] {	if !names_section[si] {	some [[], [], [], [(0, 3)], [(8, 1), (0, 2)], [(0, 1)], [(0, 1)], [(0, 8), (0, 9)], []]	some [[], [], [], [(0, 1)], [(8, 1), (0, 1)], [(0, 1)], [(0, 1)], [(0, 4), (0, 5)], []]	MachoCutWhole	cut_ok
+ChooseStrong	macho-symbol-plan	src/choose.rs	least(chosen, name, position | LATER);	least(chosen, name, position | 0);	some ([some (1, 5), none], false, [7, 0])	some ([some (0, 3), none], false, [7, 0])	MachoNameChoice	offer_is
+ChooseLeast	macho-symbol-plan	src/choose.rs	if number < table.load(name) {	if number > table.load(name) {	some ([none, some (0, 7)], false, [0, 6])	some ([none, none], false, [0, 6])	MachoNameChoice	least_is
+ChooseFirst	macho-symbol-plan	src/choose.rs	if first != position {	if first == position {	some ([some (0, 1)], false, [1, 0])	some ([none], false, [1, 0])	MachoNameChoice	choice_is
+ChooseTwice	macho-symbol-plan	src/choose.rs	kinds.set(name, STRONG) & STRONG	kinds.set(name, STRONG) & WEAK	some ([some (0, 1), none], true, [1, 0])	some ([some (0, 1), none], false, [1, 0])	MachoNameChoice	offer_is
+ChooseKinds	macho-symbol-plan	src/choose.rs	if kind & !kinds.load(name)	if kind & kinds.load(name)	some ([some (0, 1), none], false, [6, 0])	some ([some (0, 1), none], false, [0, 0])	MachoNameChoice	offer_is
+ChoosePlace	macho-symbol-plan	src/choose.rs	(object as u64) << 32	(object as u64) << 31	some 4294967298	some 2147483650	MachoNameChoice	position_is
+KindNumber	macho-symbol-plan	src/choose.rs	(symbol.is_defined_sect() || symbol.is_absolute())	(symbol.is_defined_sect() && symbol.is_absolute())	some true	some false	MachoNameKinds	defines_is
+KindHidden	macho-symbol-plan	src/choose.rs	symbol.n_desc & N_WEAK_REF != 0 ||	symbol.n_desc & N_WEAK_REF == 0 ||	some 2	some 6	MachoNameKinds	kind_is
+TentativeSize	macho-symbol-plan	src/tentative.rs	if new.size >= all.size {	if new.size <= all.size {	some (8, 4, true)	some (4, 4, false)	MachoTentative	add_is
+TentativeAlign	macho-symbol-plan	src/tentative.rs	if new.align > all.align {	if new.align < all.align {	some (8, 4, true)	some (8, 3, true)	MachoTentative	add_is
+TentativeCap	macho-symbol-plan	src/tentative.rs	if own < cap {	if own > cap {	some 15	some 17	MachoTentative	alignment_is
+TentativePower	macho-symbol-plan	src/tentative.rs	size.saturating_sub(1)	size.saturating_sub(0)	some 4	some 5	MachoTentative	alignment_is
 NameMember	macho-archive-numbers	src/table.rs	to.definers.push(member);	to.definers.push(member + next);	some ([0, 1, 2], [1, 1, 2], [0, 1, 2, 0])	some ([0, 1, 2], [1, 2, 4], [0, 1, 2, 0])	MachoNameNumbers	step_is
 NameEach	macho-archive-numbers	src/table.rs	to.ids.push(id as u32);	to.ids.push(next as u32);	some ([0, 1], [0, 1], [0, 1, 0])	some ([0, 1], [0, 1], [0, 1, 2])	MachoNameNumbers	step_is
 NameHash	macho-archive-numbers	src/table.rs	hash >> 32 << 32 | number	hash >> 33 << 33 | number	some ([0], [0], [0, 0])	some ([0, 0], [0, 1], [0, 1])	MachoNameInsert	entry_is

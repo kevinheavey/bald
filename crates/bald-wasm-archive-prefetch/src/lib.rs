@@ -1,10 +1,33 @@
 #![forbid(unsafe_code)]
 use anyhow::Result;
 use bald_wasm_archive::archive::{Lazy, pending::Pending};
-use bald_wasm_inputs::inputs::PARSE_MIN_BYTES;
+use bald_wasm_inputs::inputs::{ArchivePool, PARSE_MIN_BYTES};
 use bald_wasm_object::object::Object;
 use bald_wasm_options::Options;
 use hashbrown::HashSet;
+/// The pool to parse members in ahead of their selection, if that can pay.
+pub fn pool<'x>(
+    pool: Option<&'x ArchivePool>,
+    opts: &Options,
+    bitcode_inputs: usize,
+    lazy: &[Lazy<'_>],
+) -> Option<&'x ArchivePool> {
+    pool.filter(|pool| {
+        pool.current_num_threads() > 1
+            && opts.wrap.is_empty()
+            && bitcode_inputs == 0
+            && lazy.iter().all(|m| !bald_llvm_lto::is_bitcode(m.bytes))
+            // If even a batch of the largest member cannot meet the byte
+            // threshold, do not repeatedly collect and sort a tiny frontier.
+            && lazy
+                .iter()
+                .map(|m| m.bytes.len())
+                .max()
+                .unwrap_or(0)
+                .saturating_mul(pool.current_num_threads().saturating_mul(2))
+                >= PARSE_MIN_BYTES
+    })
+}
 pub struct Prefetch<'view, 'scope, 'a> {
     /// The parse pool and the scope its jobs run in, when parsing is parallel.
     pub parallel: Option<(&'view rayon::ThreadPool, bald_par::ScopeFifo<'view, 'scope>)>,

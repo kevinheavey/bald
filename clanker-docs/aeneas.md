@@ -2294,8 +2294,10 @@ One of them proves the whole crate as shipped. The others prove only the modules
   equal by `rfl`, unless its types are generated structures.
 - `[models]` defines foreign items. All `anyhow` errors are the same value.
   `"fail"` marks an item that no proof reaches. The script refuses a theorem whose statement mentions a function that fails on
-  every path because of such a model: "if it returns" would be true of nothing. With `--partly` it also lists the audited theorems about
-  functions that can reach one on some path. These say nothing about the inputs that lead there. An entry can instead leave foreign
+  every path because of such a model: "if it returns" would be true of nothing. It also prints a line `Partly` for each audited theorem about
+  a function that can reach one on some path, or something that Aeneas's library leaves out: such a theorem says nothing about the inputs
+  that lead there. The library lacks some unchecked accesses, and `size_hint` of iterators such as those of slices, where it always fails with `undef`.
+  A gap that shows only with the instance that a theorem itself gives to a generic function is not found. An entry can instead leave foreign
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
 - `opaque` names items of the crate itself whose bodies stay out of the translation, for
@@ -2391,6 +2393,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   [What it says and assumes](pe-link-claim.md#what-stays). It is a way to prove parallel marking without an order of steps: `visit` and `expand` take
   the marks and the scope as traits, whose answers the proof leaves open, and [PeWalkMarks](../verification/aeneas/PeWalkMarks.lean) needs only that whoever
   sets a mark first queues the section, and that a mark is found set only if somebody set it.
+- [PeNameChains](../verification/aeneas/PeNameChains.lean): `chains::end` and `Ends::follow` of `bald-pe-names` find the end of a chain of aliases, for keys and
+  steps of any kind, and what they remember of names passed is right. A name that comes up twice leads to itself, and so has no end.
 - [WasmTypeMerge](../verification/aeneas/WasmTypeMerge.lean): the output's type
   table gives every type the index that the reference's `intern` and `mergeFile`
   give it, and fails only past a million types.
@@ -3011,6 +3015,8 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
   `.rdata` and moved a little to stay aligned (`align_tables`). They assume that names have no zero byte, that no symbol is listed twice, and that the
   image ends below 2 GiB. Tables that go between those of an import library of the older kind (`plan_mixed`), and detached address tables for ARM64EC, are not covered.
   `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) says it in the words of [the PE claim](pe-link-claim.md#stages).
+- [PeImportKey](../verification/aeneas/PeImportKey.lean): what Bald sorts the pieces of MinGW's older import libraries by. Between two pieces of a DLL are only pieces of
+  the same one, by role: the front, the imports, then the end (`together`). It assumes that no name has a zero byte. The sorts that use the key are not covered.
 - [ExportTables](../verification/aeneas/ExportTables.lean): a loader reads the DLL's
   name and each export's ordinal, names and address or forwarder back from
   the export table. [ExportRead](../verification/aeneas/ExportRead.lean) adds the planner (`table_reads`):
@@ -3019,7 +3025,10 @@ and memory of the [PE reference](link-pe.md), whose loader then reads what Bald 
 - [ChosenExports](../verification/aeneas/ChosenExports.lean): those entries are what [the PE claim](pe-link-claim.md#exports-that-are-asked-for-twice)
   leaves of all requests. There is one for each wish, with its name, target and number, and none for anything else, by the rules of
   LLD (`windows_ok`) and of GNU ld (`gnu_ok`). `windows_ok` assumes that the claim tells apart requests that Bald tells apart, which `plain_faithful` shows for requests without
-  other names, as on x86-64. `gnu_ok` assumes that no request has `== name`. What `--export-all-symbols` and `--kill-at` do is not covered.
+  other names, as on x86-64. `gnu_ok` assumes that no request has `== name`. What `--kill-at` does is not covered.
+  [ChosenAutomatic](../verification/aeneas/ChosenAutomatic.lean) adds definitions that nobody named, as `--export-all-symbols` does (`windows_all`, `gnu_all`). The first
+  definition with a name gets it, unless a request has it that doesn't give way. LLD lets those give way that only an object made (`only_objects_ok`). It assumes that no request
+  has another name in the table, and that one name leads to one symbol. Which definitions these are, `add_all_symbols` decides, and nothing is proved about that yet.
 - [FastRelocs](../verification/aeneas/FastRelocs.lean): the short path for
   relocations that touch only their field writes the reference's value and
   records its base relocation, or changes nothing and leaves the field to the full path. The short form

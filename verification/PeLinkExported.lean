@@ -86,6 +86,54 @@ theorem planned_gnu {l : Link} {rows : List Row} {asks : List Ask}
 theorem asked_plain {l : Link} (h : l.exportsAll = false) : l.asked = l.options.exports := by
   simp [Link.asked,Link.automatic,h]
 
+/-- What a DLL is asked for if it exports definitions that nobody named. -/
+theorem asked_wishes (l : Link) : l.asked.map Ask.wish = joined (!l.options.bfd) (l.options.exports.map Ask.wish) (l.automatic.map Ask.wish) := by
+  have named (b : List Ask) (n : String) : (Std.HashSet.ofList (b.map (·.name))).contains n = (b.map Ask.wish).any (·.name == n) := by
+    rw [Std.HashSet.contains_ofList]
+    exact Bool.eq_iff_iff.mpr (by simp [Ask.wish])
+  unfold Link.asked joined
+  dsimp only
+  have kept : (l.options.exports.filter fun a => !(a.directive && (if l.options.bfd then ∅ else Std.HashSet.ofList (l.automatic.map (·.name))).contains a.name)).map Ask.wish =
+      (l.options.exports.map Ask.wish).filter fun w => !(!l.options.bfd && w.directive && (l.automatic.map Ask.wish).any (·.name == w.name)) := by
+    rw [List.filter_map]
+    congr 1
+    refine List.filter_congr fun a _ => ?_
+    simp only [Function.comp_apply,← named]
+    cases l.options.bfd <;> simp [Ask.wish]
+  rw [List.map_append,kept]
+  congr 1
+  rw [List.filter_map]
+  congr 1
+  refine List.filter_congr fun a _ => ?_
+  simp only [Function.comp_apply,named,kept]
+  rfl
+
+/-- **A DLL that exports every definition**: rows for the requests that are left and for the definitions that the claim lists, whatever their order,
+are what the command asks for. -/
+theorem planned_all {l : Link} {rows : List Row} {chosen own : List Link.Wish} (named : ∀ a ∈ l.asked, ∀ n, a.target ≠ .inl (.address n))
+    (merged : ∀ w, w ∈ chosen.map unmarked ↔ w ∈ (l.options.exports.map Ask.wish).map unmarked)
+    (listed : ∀ w, w ∈ own.map unmarked ↔ w ∈ (l.automatic.map Ask.wish).map unmarked)
+    (all : ∀ w ∈ joined (!l.options.bfd) chosen own, ∃ r ∈ rows, r.Grants {w with directive := false})
+    (only : ∀ r ∈ rows, ∃ w ∈ joined (!l.options.bfd) chosen own, r.Grants {w with directive := false}) : Planned l rows := by
+  have same (w : Link.Wish) : w ∈ (joined (!l.options.bfd) chosen own).map unmarked ↔ w ∈ (l.asked.map Ask.wish).map unmarked := by
+    rw [asked_wishes,joined_unmarked,joined_unmarked]
+    simp only [joined,List.mem_append,List.mem_filter,merged,listed,Bool.not_eq_true',List.any_eq_false,Bool.and_eq_false_iff]
+  refine planned_grants named (fun w mem => ?_) fun r mem => ?_
+  · obtain ⟨v,mv,is⟩ := List.mem_map.mp ((same _).mpr (List.mem_map_of_mem mem))
+    simp only [unmarked,Link.Wish.mk.injEq] at is
+    obtain ⟨one,two,three,four,five,_⟩ := is
+    obtain ⟨r,there,grants⟩ := all v mv
+    refine ⟨r,there,grants.name.trans one,grants.nameless.trans five,four ▸ grants.ordinal,?_⟩
+    rw [← two,← three]
+    exact grants.target
+  · obtain ⟨v,mv,grants⟩ := only r mem
+    obtain ⟨w,mw,is⟩ := List.mem_map.mp ((same _).mp (List.mem_map_of_mem mv))
+    simp only [unmarked,Link.Wish.mk.injEq] at is
+    obtain ⟨one,two,three,four,five,_⟩ := is
+    refine ⟨w,mw,grants.name.trans one.symm,grants.nameless.trans five.symm,four ▸ grants.ordinal,?_⟩
+    rw [two,three]
+    exact grants.target
+
 /-- The addresses of the symbols that rows lead to are those of the definitions. -/
 def Reached (l : Link) (im : Image) (rows : List Row) (place : String → Nat) : Prop :=
   ∀ r ∈ rows, ∀ s, r.target = .inr s → ∃ t offset, l.named s = .ok (.place t offset) ∧ im.reach t offset = some (place s)

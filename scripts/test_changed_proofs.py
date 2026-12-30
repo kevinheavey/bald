@@ -202,6 +202,15 @@ enum Other {
         self.assertLessEqual({"bald-wasm-partial-patch", "bald-wasm-object"}, read)
         self.assertIn("scripts/wasm-reuse-aeneas-mutations.tsv", files)
 
+    def test_directories_of_suites(self):
+        """A directory that a script makes for a translation can have the name of a proof, which it does not read."""
+        script = load()
+        known = {"Target": "verification/aeneas/Target.lean", "Proof": "verification/aeneas/Proof.lean"}
+        script.closure = lambda names, known: {known[name] for name in names}
+        text = "mkdir -p Target\naeneas -dest Target target.llbc\ncompile Target/{Types,Funs}.lean Proof.lean\n"
+        self.assertEqual(script.suite_reads(text, known, set())[1], {known["Proof"]})
+        self.assertEqual(script.suite_reads(text + "compile Target.lean\n", known, set())[1], set(known.values()))
+
     def test_image_suites(self):
         """Each names the programs that it runs, with the modules and the linker that these read."""
         script = load()

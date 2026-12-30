@@ -6,7 +6,7 @@ import WasmWins
 /-! What the proofs about selection say together: Bald's table of definitions is what the Lean linker chose. The replay's side is
 `WasmReplay.Setting.Found`, which speaks of files. The rest of Bald speaks of objects, first in the order in which it read them and then in
 wasm-ld's. -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds bald_wasm_archive_rounds.bald_wasm_resolution
 open WasmWinner (Each Object Row row Records Native Counts definers force strength KeepsFirst Named Typed symbol? winner_right)
 open WasmGroups (Place groupedOf Grouped lostOf members Tidy Marked Same Settled Has)
 open WasmReorder (Syms symsOf callsOf Call plain)
@@ -16,7 +16,7 @@ set_option linter.unusedSectionVars false
 -- The overflow modes differ in some steps.
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-variable {σ : Type} [bald_wasm_archive_resolve.Foreign σ] [bald_wasm_archive_resolve.Calls σ]
+variable {σ : Type} [bald_wasm_archive_rounds.Foreign σ] [bald_wasm_archive_rounds.Calls σ]
 
 /-- The same name in Bald and in Lean. -/
 def Spelled (z : Str) (n : String) : Prop := z.val.map (·.val) = n.toUTF8.data.toList.map UInt8.toNat

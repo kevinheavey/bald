@@ -1239,6 +1239,7 @@ bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "40.1
 bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "23.0.0" }
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "29.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
+bald-pe-gc-bindings = { path = "crates/bald-pe-gc-bindings", version = "1.0.0" }
 bald-pe-gc-definitions = { path = "crates/bald-pe-gc-definitions", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "33.0.0" }
 bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "28.0.0" }
@@ -1686,10 +1687,10 @@ bald-source-lines = { path = "crates/bald-source-lines", version = "3.0.0" }
 bald-version-wildcards = { path = "crates/bald-version-wildcards", version = "2.2.0" }
 bald-vfs-overlay = { path = "crates/bald-vfs-overlay", version = "1.0.1" }
 bald-wasm-archive = { path = "crates/bald-wasm-archive", version = "6.0.0" }
-bald-wasm-archive-index = { path = "crates/bald-wasm-archive-index", version = "5.0.0" }
 bald-wasm-archive-lto = { path = "crates/bald-wasm-archive-lto", version = "3.0.0" }
 bald-wasm-archive-prefetch = { path = "crates/bald-wasm-archive-prefetch", version = "5.0.0" }
 bald-wasm-archive-resolve = { path = "crates/bald-wasm-archive-resolve", version = "3.0.0" }
+bald-wasm-archive-rounds = { path = "crates/bald-wasm-archive-rounds", version = "1.0.0" }
 bald-wasm-args = { path = "crates/bald-wasm-args", version = "10.0.0" }
 bald-wasm-binary = { path = "crates/bald-wasm-binary", version = "8.2.0" }
 bald-wasm-code-relocs = { path = "crates/bald-wasm-code-relocs", version = "14.0.0" }

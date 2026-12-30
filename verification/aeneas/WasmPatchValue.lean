@@ -25,8 +25,8 @@ theorem map_or_ok {o : Option Std.U32} {n w : Std.U64}
 def Step (p : Patcher) (object : Nat → Nat) (oi : Std.Usize) (r : bald_wasm_object.object.Reloc) (t : Key) (n w : Std.U64)
     (d : Option Std.Usize) : Role → Prop
   | .global => w.val = ((records p object).got (row t)).getD n.val
-  | .slot => r.kind.val ∈ [1, 2, 18, 19] ∧ Patcher.slot p r.kind t n false = ok (.Ok w)
-  | .slotFromBase => r.kind.val ∈ [12, 24] ∧ Patcher.slot p r.kind t n false = ok (.Ok w)
+  | .slot => r.kind.val ∈ [1, 2, 18, 19] ∧ Patcher.slot p r.kind n false = ok (.Ok w)
+  | .slotFromBase => r.kind.val ∈ [12, 24] ∧ Patcher.slot p r.kind n false = ok (.Ok w)
   | .address | .fromBase | .fromThread | .fromHere => Patcher.address p oi r t n d false = ok (.Ok w)
   | _ => w = n
 
@@ -367,7 +367,7 @@ theorem value_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {d : Optio
     refine ⟨w.val, ?_, low_nat _⟩
     simp [own nofun, still (by simp [k]) (by simp [k]) (by simp [k])]
   | slot =>
-    obtain ⟨m, hm, low⟩ := slot_ok (object := object) false (by simpa using slot.mp rfl) step.2
+    obtain ⟨m, hm, low⟩ := slot_ok (object := object) (t := t) false (by simpa using slot.mp rfl) step.2
     refine ⟨m, ?_, low⟩
     have k := slot.mp rfl
     have a : (decide (f.encoding = .fixed) && (records p object).pic && (d.map (·.val)).isNone) = false := by
@@ -379,7 +379,7 @@ theorem value_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {d : Optio
     simp only [Records.slotField, a, some_, zeroed, Bool.false_eq_true, ite_false, own nofun, dyn, Bool.false_and]
     exact hm
   | slotFromBase =>
-    obtain ⟨m, hm, low⟩ := slot_ok (object := object) true (by simpa using fromSlot.mp rfl) step.2
+    obtain ⟨m, hm, low⟩ := slot_ok (object := object) (t := t) true (by simpa using fromSlot.mp rfl) step.2
     refine ⟨m, ?_, low⟩
     have k := fromSlot.mp rfl
     have fixed : f.encoding ≠ .fixed := by

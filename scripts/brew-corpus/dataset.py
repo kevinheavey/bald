@@ -93,8 +93,13 @@ def source_path(info):
     return ROOT/"sources"/f"{source['checksum'][:24]}-{name}"
 
 
+def address(url):
+    """Where a source is. Apache's addresses in Homebrew are those of a page that offers mirrors."""
+    return re.sub(r"^https://www\.apache\.org/dyn/closer\.(?:lua|cgi)\?(?:.*&)?path=/?([^&]+).*", r"https://archive.apache.org/dist/\1", url)
+
+
 def fetch_source(info):
-    """Download a formula's source archive. The problem, or None."""
+    """Download a formula's source archive. The problem, or None. A failure that may pass is an error: left out for it, a formula would go unnoticed."""
     source = info["source"] or {}
     if not re.fullmatch("[0-9a-f]{64}", source.get("checksum") or ""):
         return "its source has no checksum"
@@ -102,10 +107,10 @@ def fetch_source(info):
     if path.exists():
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
-    problem, part = None, path.with_name(f".{path.name}.{os.getpid()}")
-    for attempt in range(5):
+    problem, gone, part = None, True, path.with_name(f".{path.name}.{os.getpid()}")
+    for attempt in range(7):
         try:
-            request = urllib.request.Request(source["url"], headers={"User-Agent": "link-corpus"})
+            request = urllib.request.Request(address(source["url"]), headers={"User-Agent": "link-corpus"})
             digest = hashlib.sha256()
             with urllib.request.urlopen(request, timeout=120) as answer, open(part, "wb") as file:
                 while data := answer.read(1 << 20):
@@ -114,13 +119,16 @@ def fetch_source(info):
             if digest.hexdigest() == source["checksum"]:
                 part.replace(path)
                 return None
-            problem = "its source has another checksum"
+            problem, gone = "its source has another checksum", True
         except Exception as error:      # also what http.client raises for an answer that is cut off
             problem = f"its source cannot be downloaded: {error}"
-            if getattr(error, "code", 0) in (401, 403, 404, 410):
+            if gone := getattr(error, "code", 0) in (401, 403, 404, 410):
                 break
         time.sleep(2**attempt)
     part.unlink(missing_ok=True)
+    if not gone:
+        raise SystemExit(f"{info['name']}: {problem}")
+    print(f"{info['name']}: {problem}", flush=True)
     return problem
 
 
@@ -138,7 +146,7 @@ def licence_text(info):
                 continue
             if not parts or len(parts) > 2 or len(parts) == 2 and not re.fullmatch("licen[cs]es?|legal|docs?", parts[0], re.I):
                 continue
-            main = LICENCE_FILE.match(parts[-1]) or len(parts) == 2 and re.match("licen[cs]es?$", parts[0], re.I)
+            main = LICENCE_FILE.match(parts[-1].removeprefix(f"{info['name']}-")) or len(parts) == 2 and re.match("licen[cs]es?$", parts[0], re.I)
             if (main or OTHER_TEXT.match(parts[-1])) and not re.search(r"\.(c|h|cpp|py|sh|cmake|in|png|svg|js)$", parts[-1], re.I):
                 data = file.read(2 << 20)
                 if b"\0" not in data and data.strip():

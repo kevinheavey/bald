@@ -120,7 +120,7 @@ def share (j : Job) (r : Resolved) : Result (Job × Resolved) := do
   let merged ← mergeExports j.bfd whole j.exports
   for name in merged.dropped do
     require (((r.table.find? name).bind (·.chosen)).isSome) s!"undefined symbol {name}, which an export that does not count leads to"
-  let own := if all then exportAll j.target j.unexported j.privates r else #[]
+  let own := if all then exportAll j.target j.bfd j.unexported j.privates r else #[]
   -- LLD forgets what only an object says of a definition that is exported anyway.
   let replaced := if j.bfd then ∅ else Std.HashSet.ofList (own.toList.map (·.name))
   let chosen := merged.chosen.filter fun e => !(e.directive && replaced.contains e.name)

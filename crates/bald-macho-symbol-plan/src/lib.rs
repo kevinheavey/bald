@@ -1,12 +1,15 @@
+pub mod choose;
+pub mod tentative;
 use anyhow::Result;
 use bald_macho_core::Def;
 use bald_macho_ids::{DylibOrdinal, InputSymbolId, ObjectId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
-use bald_macho_name_map::{NameMap, NameSet};
+use bald_macho_name_map::{Entry, NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames, diagnostic_symbol};
 use bald_macho_types::N_WEAK_REF;
 use bald_symbol_pattern::bytes::{BytePattern, PatternSet};
+use choose::{PRIVATE, STRONG, VISIBLE, WEAK, position};
 use rustc_hash::FxHashSet;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
 
@@ -159,15 +162,6 @@ struct Definitions {
     repeated: Option<Vec<Vec<usize>>>,
 }
 
-/// Some definition is not weak.
-const STRONG: u8 = 1;
-/// Some definition is weak.
-const WEAK: u8 = 2;
-/// Some weak definition is neither private extern nor auto-hidden.
-const VISIBLE: u8 = 4;
-/// Some weak definition is private extern.
-const PRIVATE: u8 = 8;
-
 /// What the definitions of each name are, by `NameId`.
 struct WeakNames(Vec<AtomicU8>);
 
@@ -211,6 +205,32 @@ fn is_hidden(bits: &AtomicU8) -> bool {
     bits.load(Relaxed) & (STRONG | WEAK | VISIBLE) == WEAK
 }
 
+/// What threads keep of each name. All ordering is relaxed: joining the
+/// threads publishes what they stored.
+struct Shared<'t, T>(&'t [T]);
+
+impl choose::Least for Shared<'_, AtomicU64> {
+    #[inline]
+    fn load(&mut self, name: usize) -> u64 {
+        self.0[name].load(Relaxed)
+    }
+    #[inline]
+    fn lower(&mut self, name: usize, number: u64) {
+        self.0[name].fetch_min(number, Relaxed);
+    }
+}
+
+impl choose::Kinds for Shared<'_, AtomicU8> {
+    #[inline]
+    fn load(&mut self, name: usize) -> u8 {
+        self.0[name].load(Relaxed)
+    }
+    #[inline]
+    fn set(&mut self, name: usize, bits: u8) -> u8 {
+        self.0[name].fetch_or(bits, Relaxed)
+    }
+}
+
 /// The names one object defines for the image.
 type Defined = Vec<(NameId, Def)>;
 
@@ -238,10 +258,8 @@ fn defined_symbols(
             });
             (object.symbols.iter().enumerate())
                 .filter(|(index, symbol)| {
-                    !symbol.is_stab()
+                    choose::defines(symbol)
                         && !object.is_lto_weak_loser(*index)
-                        && symbol.is_ext()
-                        && (symbol.is_defined_sect() || symbol.is_absolute())
                         && (!special || !symbol.is_defined_sect() || !ignored_label(object, *index))
                 })
                 .map(|(symbol_index, _)| symbol_index)
@@ -249,49 +267,21 @@ fn defined_symbols(
         })
         .collect();
     // Each name's first definition and the one it is bound to, the least by
-    // position, where every weak one comes after every strong one. All
-    // ordering is relaxed: joining the threads publishes what they stored.
+    // position, where every weak one comes after every strong one.
     let ids = || par.into_iter(0..name_count).with_min_len(1 << 14);
     let table = || -> Vec<AtomicU64> { ids().map(|_| AtomicU64::new(u64::MAX)).collect() };
     let (first, chosen) = (table(), table());
     let kinds: Vec<AtomicU8> = ids().map(|_| AtomicU8::new(0)).collect();
-    let position = |object: usize, symbol: usize| (object as u64) << 32 | symbol as u64;
-    let least = |least: &AtomicU64, position: u64| {
-        // Most copies lose, and need no exclusive hold of the entry.
-        if position < least.load(Relaxed) {
-            least.fetch_min(position, Relaxed);
-        }
-    };
     let repeated = AtomicBool::new(false);
     par.iter(objects).zip(&per_object).enumerate().for_each(|(object_index, (object, list))| {
         for &symbol_index in list {
             let symbol = &object.symbols[symbol_index];
             let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index)).index();
-            let kind = if symbol.is_weak_def() {
-                // A weak copy is hidden if private extern or auto-hidden.
-                let auto = symbol.n_desc & N_WEAK_REF != 0
-                    || (object.name_start(symbol) == b'l'
-                        && symbol.n_desc & bald_macho_types::REFERENCED_DYNAMICALLY == 0);
-                WEAK | if symbol.is_private_ext() {
-                    PRIVATE
-                } else if auto {
-                    0
-                } else {
-                    VISIBLE
-                }
-            } else {
-                STRONG
-            };
-            if kind == STRONG {
-                if kinds[name].fetch_or(STRONG, Relaxed) & STRONG != 0 {
-                    repeated.store(true, Relaxed);
-                }
-            } else if kind & !kinds[name].load(Relaxed) != 0 {
-                kinds[name].fetch_or(kind, Relaxed);
+            let kind = choose::kind(symbol, || object.name_start(symbol));
+            let least = (&mut Shared(&first), &mut Shared(&chosen));
+            if choose::offer(least, &mut Shared(&kinds), name, kind, position(object_index, symbol_index)) {
+                repeated.store(true, Relaxed);
             }
-            let position = position(object_index, symbol_index);
-            least(&first[name], position);
-            least(&chosen[name], if kind == STRONG { position } else { position | 1 << 63 });
         }
     });
     let (entries, absolute): (Vec<Defined>, Vec<Vec<NameId>>) = (par.iter(&per_object).enumerate())
@@ -299,11 +289,13 @@ fn defined_symbols(
             let (mut entries, mut absolute) = (Vec::new(), Vec::new());
             for &symbol_index in list {
                 let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-                if first[name.index()].load(Relaxed) != position(object_index, symbol_index) {
+                let (first, chosen) = (&first[name.index()], &chosen[name.index()]);
+                let position = position(object_index, symbol_index);
+                let Some((object_index, symbol_index)) =
+                    choose::choice(first.load(Relaxed), chosen.load(Relaxed), position)
+                else {
                     continue;
-                }
-                let chosen = chosen[name.index()].load(Relaxed) & !(1 << 63);
-                let (object_index, symbol_index) = ((chosen >> 32) as usize, chosen as u32 as usize);
+                };
                 let object = &objects[object_index];
                 let symbol = &object.symbols[symbol_index];
                 let definition = if symbol.is_absolute() {
@@ -373,14 +365,7 @@ fn common_symbols(
                         (
                             name,
                             symbol.n_value,
-                            // As ld64: one without an alignment of its
-                            // own is aligned to its size, up to a cap.
-                            match symbol.comm_align() {
-                                0 => (symbol.n_value.checked_next_power_of_two())
-                                    .map_or(64, |size| size.trailing_zeros() as u8)
-                                    .min(max_default_align),
-                                align => align as u8,
-                            },
+                            tentative::alignment(symbol.n_value, symbol.comm_align() as u8, max_default_align),
                             symbol.is_private_ext(),
                         )
                     })
@@ -392,13 +377,10 @@ fn common_symbols(
     for (object, found) in found.into_iter().enumerate() {
         for (name, size, align, private) in found {
             let definition = CommonDefinition { size, align: u32::from(align), private, object };
-            let entry = commons.entry(name).or_insert(definition);
-            if definition.size >= entry.size {
-                entry.private = definition.private;
-                entry.object = definition.object;
+            match commons.entry(name) {
+                Entry::Occupied(mut all) => tentative::add(all.get_mut(), definition),
+                Entry::Vacant(entry) => _ = entry.insert(definition),
             }
-            entry.size = entry.size.max(definition.size);
-            entry.align = entry.align.max(definition.align);
         }
     }
     commons

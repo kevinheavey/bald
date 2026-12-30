@@ -36,6 +36,8 @@ class Copyright(unittest.TestCase):
             fetch.return_value = {"sha": "timed out"}
             with self.assertRaises(SystemExit):
                 dataset.open_port("", "some", None, texts=True)
+            fetch.return_value = {"sha": "https://example.org/a: another SHA-512, 12..."}
+            self.assertIn("another SHA-512", dataset.open_port("", "some", None, texts=True)[1])
             text.return_value = ("the terms", [])
             self.assertIsNone(dataset.open_port("", "some", None, texts=True)[1])
 

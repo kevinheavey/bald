@@ -46,7 +46,7 @@ structure Read (r : Rules K) (ks : List K) (xs : List Nat) (base : Nat → Optio
     | none => a ≤ n ∧ n+x.size ≤ a+r.size (key f s)
     | some (j, _) => ∃ b, base j = some b ∧ b ≤ n ∧ n+x.size ≤ b+r.length j
   /-- Different segments of files are different ones here. -/
-  apart : ∀ f s g t, key f s ∈ ks → key g t ∈ ks → key f s = key g t → (f, s) = (g, t)
+  apart : ∀ f s g t, (l.segment? f s).isSome = true → (l.segment? g t).isSome = true → key f s ∈ ks → key g t ∈ ks → key f s = key g t → (f, s) = (g, t)
   /-- Only strings are merged. -/
   strings : ∀ f s a, key f s ∈ ks → (r.pool? (key f s)).isSome = true → l.segment? f s = some a → Segment.strings a.1 = true
   whole : ∀ f s p, (im.at (.data f s p)).isSome = true → ∀ a, l.segment? f s = some a → Segment.strings a.1 = false → p = 0
@@ -115,7 +115,7 @@ theorem laid {n e base ks xs rows key} {l : Link} {im : Image} (h : Placing r n 
     cases p1 : r.pool? (key f s) with
     | none =>
       cases p2 : r.pool? (key g t) with
-      | none => rw [p1, p2] at same; injection same with same; exact absurd (read.apart _ _ _ _ m1 m2 same) ne
+      | none => rw [p1, p2] at same; injection same with same; exact absurd (read.apart _ _ _ _ (by simp [ha]) (by simp [hb]) m1 m2 same) ne
       | some _ => rw [p1, p2] at same; cases same
     | some _ =>
       cases p2 : r.pool? (key g t) with

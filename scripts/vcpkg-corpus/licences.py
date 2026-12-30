@@ -281,6 +281,8 @@ class Portfile:
 
     def repository(self, arguments, url):
         groups = {key: value[0] for key, value in grouped(arguments).items() if value}
+        if "SHA512" not in groups:
+            return      # only for vcpkg's --head
         self.values[groups["OUT_SOURCE_PATH"]] = self.source([url(groups)], groups["SHA512"])
 
     def on_vcpkg_from_github(self, arguments):
@@ -323,6 +325,10 @@ def cached(source, cache):
     return Path(cache) / f"{source['sha512'][:24]}-{re.sub(r'[^\w.+-]', '_', name)}"
 
 
+# Some servers refuse the name that Python gives itself.
+AGENT = {"User-Agent": "link-corpus"}
+
+
 def fetch(source, cache, attempts=4):
     """Download a source. The problem, or None. A refusal is final: no mirror and no second attempt."""
     path, problem = cached(source, cache), None
@@ -334,7 +340,7 @@ def fetch(source, cache, attempts=4):
             for attempt in range(attempts):
                 try:
                     digest = hashlib.sha512()
-                    with urllib.request.urlopen(url, timeout=120) as answer, open(part, "wb") as file:
+                    with urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=120) as answer, open(part, "wb") as file:
                         while data := answer.read(CHUNK):
                             digest.update(data)
                             file.write(data)
@@ -353,6 +359,11 @@ def fetch(source, cache, attempts=4):
         return problem
     finally:
         part.unlink(missing_ok=True)
+
+
+def lasting(problem):
+    """Whether a problem of `fetch` will be there the next time, too."""
+    return bool(re.search(r"another SHA-512|HTTP Error (401|403|404|410)", problem))
 
 
 def fetch_sources(sources, cache, workers=4):

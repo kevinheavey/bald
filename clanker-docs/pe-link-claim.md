@@ -96,6 +96,10 @@ If options, definition files and objects ask for several exports by one name, on
   in another DLL replaces a symbol. The last is Bald's rule and that of Microsoft's linker, by what Bald's authors wrote. LLD 23 keeps the symbol, so the claim calls its file wrong there.
 - **GNU `ld`:** A request that repeats name, target and number changes nothing, whatever flags it has. All others count together: the first target by its spelling, the last number and every flag. The command line comes before the objects. It can't read numbers in directives, nor what comes after them, and exports the name without. The claim refuses `name == other`, with which GNU `ld` exports `other`.
 - **`--export-all-symbols`** doesn't add an export whose name was asked for. LLD forgets what only an object says of a name that it exports anyway.
+- **Definitions that nobody named** are exported unless they belong to the runtime, by a rule for LLD and one for GNU `ld`
+  ([PeLinkReserved](../verification/PeLinkReserved.lean)). GNU `ld` exports what `libwinpthread.a` defines, and LLD doesn't. Until 2026-12-29 the claim had a list of its own. It
+  called every C++ DLL wrong that was linked with `-static` and named no exports, since all linkers export what `libgcc_eh.a` defines. It also missed tentative definitions
+  and wanted the `_head_` names of import libraries. `unnamed` in [pe_link_claim.py](../verification/pe_link_claim.py) tests this.
 - **The DLL's name** in the export table is that of the file. Only GNU `ld` takes the one after `LIBRARY`, if both are given.
 
 [pe_link_exports.py](../verification/pe_link_exports.py) compares Bald with the claim on random DLLs. On 2026-12-29 the claim followed none of these rules, and called right files of Bald, LLD and GNU ld wrong.
@@ -105,6 +109,8 @@ If options, definition files and objects ask for several exports by one name, on
 GCC compiles `if (f) return f(1);` with a weak `f` to a direct `call f` on x64. If nothing defines `f`, the call never runs, and address zero is out
 of its reach. LLD, GNU ld and Bald write the low 32 bits of the distance, and `Field.Holds` accepts exactly these, only in a direct call or jump. The target of such a call
 isn't part of the claim. `lea` and `mov` of the name must still hold the right value, since the test of the address depends on it. The Lean linker follows the same rule (`Plan.rule`).
+Whether something defines `f` counts for the whole link. GNU `ld` doesn't take a weak definition for a weak reference that comes first, so then even the file with the definition calls null.
+Bald refused that until 2026-12-30.
 If a file defines the name as zero, the call could run, so [the claim leaves such a link out](#which-links). On ARM64, LLD and Bald send such a call through a stub, which the claim refuses. Clang doesn't write
 such calls, and no ARM64 GCC was at hand to see what it does. On i386 every distance fits.
 
@@ -246,6 +252,9 @@ image has no address for it. The layers:
 - [PeWalkStart](../verification/aeneas/PeWalkStart.lean): what the walk starts with, by [start.rs](../crates/bald-pe-section-gc/src/start.rs). `sections` gives each
   section of an object that has no COMDAT role or, for GNU `ld`, a name that its scripts keep. `queue` adds the sections of names, and `fixed` has those
   that every link asks for. [PeKeepNames](../verification/aeneas/PeKeepNames.lean) proves that Bald's list of names for GNU `ld` has all of the claim's (`scriptKeeps`).
+- [PeLinkLookup](../verification/PeLinkLookup.lean), plain Lean: the search for a name in the walk's tables (`Lookup.Finds`). It finds the section that the
+  link means (`Lookup.agrees`) if each row is right. [PeBindSearch](../verification/aeneas/PeBindSearch.lean) proves that `Bindings::resolve` does this
+  search, and [PeNameChains](../verification/aeneas/PeNameChains.lean) that it finds the end of any chain of names, also of a long one, whose ends it remembers.
 
 What it assumes:
 
@@ -254,7 +263,8 @@ What it assumes:
 - **Parts of the start** (`Began`, `Asks`): `retain_reachable` calls `sections` for each object and `queue` for all names, with those of `fixed`, the exports and
   `/include` among them. The driver puts the function that loads DLLs late there. For ARM64EC, which the claim doesn't have, the walk runs again
   for the entry thunks.
-- **Names** (`Agrees`): the walk looks names up in a table of its own, before the link gives them their meaning. Both have to find the same section.
+- **Rows of names** (`Lookup.Fits`): the walk looks names up in tables of its own, before the link gives them their meaning. A definition has to be in the section
+  that the name means, and a weak or alternate name has to mean what it leads to. A symbol's ID has to stand for its name.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
 - **Selection** (`Roles`, `Sees`, `Whole`): which COMDAT copies count, that a section in no group has no role, what goes with what, and that nothing refers
   to a local symbol of a copy that lost. This is only about lists of the C runtime that are in use and rows of functions that stay: Bald drops others
@@ -263,9 +273,9 @@ What it assumes:
 - **Inputs** (`Apart`, `Rowed`, `Means`): no code needs the place of exception rows or resources, rows are written with addresses of sections, and what is
   used is defined. Bald reports undefined names after the walk.
 
-A patched Bald printed its start, marks, roles and names on 2026-12-30, for the 232 real links of the corpus and 914 random ones. The assumptions about the
-start, marks, tables, exception rows and inputs held in all of them. In `Agrees`, `names` held wherever a kept section refers to a section by name (about 160,000 references in
-the real links). Not compared are `Agrees.cells` and the numbers of `Reads`.
+A patched Bald printed its start, marks, roles, names and tables on 2026-12-30, for the 236 real links of the corpus and 914 random ones. The assumptions about the
+start, marks, tables, exception rows and inputs held in all of them, and so did `Lookup.Fits`: for about 37,000 names in the real links that mean a section, 48 of which are
+found through others. In the random ones it was 455 of 5,400. Not compared are the numbers of `Reads`.
 
 **`ld --gc-sections` keeps less.** GNU ld drops a section that nothing refers to, also if it belongs to a table that the program made itself, such as `.fuzz$b`
 beside a used `.fuzz$a`. Bald does the same under the name `ld`. The claim wanted all members or none until 2026-12-29, and so called GNU ld's own
@@ -493,9 +503,9 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |
 | Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
-| Imports | `bald_pe_import::plan` and `write`, `bald_pe_delay_import::plan_for` and `write` | [The tables from the needed imports](../verification/aeneas/ImportGranted.lean), also for [delayed DLLs](../verification/aeneas/DelayGranted.lean), [which there are](../verification/aeneas/NeededGranted.lean), [what the jumps](../verification/aeneas/ThunkJumps.lean) and [the code for delayed DLLs](../verification/aeneas/LateCode.lean) do, and [how the stage follows](../verification/PeLinkImported.lean) (`imported`). None for the uses that lead to an import |
+| Imports | `bald_pe_import::plan` and `write`, `bald_pe_delay_import::plan_for` and `write` | [The tables from the needed imports](../verification/aeneas/ImportGranted.lean), also for [delayed DLLs](../verification/aeneas/DelayGranted.lean), [which there are](../verification/aeneas/NeededGranted.lean), [what the jumps](../verification/aeneas/ThunkJumps.lean) and [the code for delayed DLLs](../verification/aeneas/LateCode.lean) do, and [how the stage follows](../verification/PeLinkImported.lean) (`imported`), also [for MinGW's older libraries](../verification/PeLinkOlder.lean) (`older_imported`). None for the uses that lead to an import |
 | Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
-| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean), and [which entries there are](../verification/aeneas/ChosenExports.lean). Not yet `--export-all-symbols`, `--kill-at`, and how targets are spelled |
+| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean), and [which entries there are](../verification/aeneas/ChosenExports.lean), also with [definitions that nobody named](../verification/aeneas/ChosenAutomatic.lean). Not yet which definitions these are, `--kill-at`, and how targets are spelled |
 | Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs), `tree::write` | [Reading the trees, merging them and writing the result](#resources). Not yet the code between |
 | Headers | [`write_headers`](../crates/bald-pe-write-headers/src/lib.rs) | [The stage](../verification/aeneas/PeHeaderStage.lean) |
 

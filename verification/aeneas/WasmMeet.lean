@@ -1,8 +1,8 @@
 import WasmChosen
 import WasmNamed
 
-/-! How archive resolution numbers the names of a file's symbols (`bald_wasm_archive_resolve::meet`). -/
-open Aeneas Aeneas.Std Result bald_wasm_archive_resolve ParseRun
+/-! How archive resolution numbers the names of a file's symbols (`bald_wasm_archive_rounds::meet`). -/
+open Aeneas Aeneas.Std Result bald_wasm_archive_rounds ParseRun
 namespace WasmMeet
 open WasmNamed (Made Spells Interned intern_exact input_exact)
 open WasmRows (seen undefined seenOf)
@@ -11,7 +11,7 @@ set_option linter.unusedSectionVars false
 -- The overflow modes differ in one step.
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-variable {σ : Type} [bald_wasm_archive_resolve.Foreign σ] [bald_wasm_archive_resolve.Calls σ]
+variable {σ : Type} [bald_wasm_archive_rounds.Foreign σ] [bald_wasm_archive_rounds.Calls σ]
 abbrev Object := WasmWinner.Object
 
 /-- The names that symbols from `k` on define for other files. -/
