@@ -412,7 +412,7 @@ private theorem mapped {α β : Type} {as : Array α} {f : Nat → α → Result
   exact (go as.size 0 (Nat.add_zero _) #[] bs rfl ok).2 k a (Nat.zero_le _) at_
 
 /-- The atoms of a section cover it. -/
-theorem divided {f : ObjectFile} {atoms : Array (Array Atom)} (ok : f.divide = .ok atoms) {k : Nat} {s : Section} (at_ : f.sections[k]? = some s) :
+theorem atoms_divided {f : ObjectFile} {atoms : Array (Array Atom)} (ok : f.divide = .ok atoms) {k : Nat} {s : Section} (at_ : f.sections[k]? = some s) :
     ∃ as, atoms[k]? = some as ∧ Tiles s.size 0 (as.toList.map fun a => (a.start,a.size)) := by
   have ok := label_ok ok
   obtain ⟨rows,_,ok⟩ := bind_ok.mp ok
@@ -440,7 +440,7 @@ theorem located_atom {r : Resolved} {x : Pieces} (lists : Pieces.Lists r r.files
   cases h
   obtain ⟨atoms',ok,same⟩ := lists.atoms f g (Array.getElem?_eq_some_iff.mp hg).1 hg
   cases ha.symm.trans same
-  obtain ⟨as',there,tiles⟩ := divided ok hs
+  obtain ⟨as',there,tiles⟩ := atoms_divided ok hs
   cases has.symm.trans there
   refine ⟨g,s,atoms,as,j,a,hg,hs,ok,has,tiles,hj,haj,Nat.le_of_not_lt low,?_,lists.loaded f k m g s hg hs (by rw [hf]; exact hm)⟩
   refine lists.each f k m g s atoms hg hs ha (by rw [hf]; exact hm) j a ?_
@@ -579,7 +579,7 @@ theorem points {r : Resolved} {x : Pieces} {sel : Selected} {w : Walked} (lists 
   cases file.symm.trans file'
   obtain ⟨atoms',ok,same⟩ := lists.atoms f g lt file
   cases ha.symm.trans same
-  obtain ⟨as,has_,tiles⟩ := divided ok hs
+  obtain ⟨as,has_,tiles⟩ := atoms_divided ok hs
   have hj : as[j]? = some a := by
     rw [Array.getElem!_eq_getD,Array.getD_eq_getD_getElem?,has_] at hj
     exact hj
@@ -1042,7 +1042,7 @@ theorem has_one (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size l
   obtain ⟨k,m0,j0,g,s,atoms,a,inside,file,hs,ha,hf,hj,_,rfl⟩ := lists.only t p f at_ own
   obtain ⟨atoms',ok,same⟩ := lists.atoms f g inside file
   cases ha.symm.trans same
-  obtain ⟨as,has_,tiles⟩ := divided ok hs
+  obtain ⟨as,has_,tiles⟩ := atoms_divided ok hs
   have hj : as[j0]? = some a := by
     rw [Array.getElem!_eq_getD,Array.getD_eq_getD_getElem?,has_] at hj
     exact hj
@@ -1102,7 +1102,7 @@ theorem has_some (lists : Pieces.Lists l.job.resolved l.job.resolved.files.size 
   obtain ⟨k,m0,j0,g,s,atoms,a,inside,file,hs,ha,hf,hj,_,rfl⟩ := lists.only t p f at_ own
   obtain ⟨atoms',ok,same⟩ := lists.atoms f g inside file
   cases ha.symm.trans same
-  obtain ⟨as,has_,tiles⟩ := divided ok hs
+  obtain ⟨as,has_,tiles⟩ := atoms_divided ok hs
   have hj : as[j0]? = some a := by
     rw [Array.getElem!_eq_getD,Array.getD_eq_getD_getElem?,has_] at hj
     exact hj

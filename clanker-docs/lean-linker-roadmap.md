@@ -243,7 +243,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
-| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved | Now |
+| [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved. Then visibility, versions and version scripts for [ELF](#elf-first) | ELF first |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Keep every proof passing on `main`, repair those that no longer match Bald and make them last | Now |
 | [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Finished |
@@ -3205,8 +3205,8 @@ indirect function with different addresses, in static Rust programs. It also fou
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   By LLD's rules (`--flavor ld.lld`), the order in which LLD reads the names of one library [is missing](short-dynamic.md#differences-between-linkers).
   Check the search for a placement and the clauses against more real programs.
-- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries. [Requests.names](../verification/ShortRequestNames.lean) now follows under the search and loader premises in [short-dynamic](short-dynamic.md).
-  Discharge those premises, cover the remaining exports including selection and honesty, then copies and runs.
+- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries. [Requests.names](../verification/ShortLoaderConditionProofs.lean) follows from the settled names and [tested conditions](short-dynamic.md#what-the-proof-assumes).
+  Cover the remaining exports including selection and honesty, then copies and runs.
   Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
   Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
 - **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and
@@ -3230,7 +3230,10 @@ Prove that the detailed description ([`Means`](link-claim.md#what-a-file-has-to-
 and for shared libraries, as [`Short.links`](short-program.md#the-output-file) does for programs without one. This finishes a part of
 [stream 119](#stream-119-a-short-description-of-a-correct-program), whose rules apply here too.
 
-1. Discharge the premises of `Loaded.request_names` that [short-dynamic](short-dynamic.md) lists.
+`Requests.names` and `Orders` are proved for a file, from the settled names on (`names_settled`, `orders_checked`). What they assume besides `Means`
+[can be tested](short-dynamic.md#what-the-proof-assumes), and `ShortLoaderExample` meets all of it. Left are:
+
+1. The rest of `Requests` as one theorem. The parts are in `ShortRequestsProofs`.
 2. The exports: that every name that has to be exported is, and that no other is.
 3. Copied variables, then the step to `runs`, and one theorem that joins all parts for a whole file.
 4. The step from the words of a command, as `asked_correct` has it for programs without a loader. LLD's rules after GNU ld's.
@@ -3359,8 +3362,11 @@ input section reaches its target, for every kind of x86-64 output.
 The same for one stub of an indirect function, if its word has the right relocation.
 
 **Next**
-1. That the file has the `R_X86_64_IRELATIVE` relocations. [IpltRecords](../verification/aeneas/IpltRecords.lean) proves that each is for the word of its stub and names the resolver. The loops that
-   write them (`write_iplt` in two crates) are not translated, and the list of resolvers belongs to 123.
+1. That the file has the `R_X86_64_IRELATIVE` relocations. If the loader applies them (stream 151), `write_iplt` in `bald-output-dyn-relocs` puts one for each resolver after those
+   of the PLT and changes no other byte, and the claim reads them from the file as it should ([LoaderIplt](../verification/aeneas/LoaderIplt.lean), `written`, `kept`, `listed`). This is about
+   Bald's own loop, for x86-64, with the places of the sections given. [IpltRecords](../verification/aeneas/IpltRecords.lean) says what each does for its stub. Next: those that go to
+   `.rela.dyn` (`write_dynamic`), and `Proper` of `LoaderRows` for them. Stream 149 has static programs (`write_iplt` in `bald-output-synthetic`) and proves that each resolver is that of an indirect function
+   in an input.
 2. The words of the GOT and their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`). `GotWords` already says what each way of filling
    a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), but not that the
    writers put it into the file. `TlsRecords` has the relocations of thread-local entries.
@@ -3555,14 +3561,26 @@ COMDAT groups go to the first file with them (`groups_right`, `regroups_right`),
 [Together](../verification/aeneas/WasmChosen.lean) they say that Bald's table of definitions is the Lean linker's (`chosen_right`, `nobody_right`).
 [Its records](wasm-link-claim.md#balds-records) are read in one way by all streams (`WasmLinkBald`), and real links fit that reading.
 
-**Next:** the rest of selection, which ends in `Selected.Fits`.
+**Stopped on 2026-12-30** for [ELF](#elf-first). What `main` has is described here. More is proved on the branch `claude/stream-131-next`, but about a Bald that was
+rewritten for the proofs, so it isn't on `main`. Its theorem `given_right` gives `Selected.Fits` for links with archive members, and `objects_fit` does for links that search no
+library, both without bitcode, `--wrap`, shared libraries and stub libraries. Next:
+
+1. Wait for stream 157's changes to the fork, which translate the original steps of `archive_resolve`. Then move `WasmStepsNative`, `WasmSetting`, `WasmFollow`, `WasmFits` and `WasmGiven` over to the
+   original code. Don't land the Rust of that branch: the steps on `Run`, `bald-wasm-archive-replay`, `bald-wasm-input-queue`, `follow` and `table`, `meet_definition` and the new `made::object`.
+2. The names that the linker makes itself (`WasmMadeNames`) and the order of the inputs (`WasmQueue`) need `bald_wasm_gc_roots::prepare` and `bald_wasm_load::load::run`. Today's fork refuses both
+   ("Breaks to outer loops", "Could not match the contexts"). Stream 157 has the errors.
+3. Then `Job.Selects`. Still assumed: files agree on the kind and type of a name (`typed`, `data`), and the code between the steps hands on what it gets.
+
+Two rewrites from before the rule are on `main`, and could be undone once the fork takes the original: the loop of `archive_resolve` as `rounds` over the trait `Steps`, and the replay
+in `load_order.rs` without a constant for traces.
 
 The rows of symbols that the replay reads are right (`rows_right`, `shows_right`), and an object is active exactly if its file is in the link (`active_right`). So are
 the numbers of their names (`met_exact`), the names that each archive member offers (`offers_exact`), and the object that each member gets (`admit_exact`). Together
 they are what the proof of the order asks for (`good`), and what Bald selects fits the Lean linker's link as far as files go (`selected_right`). The names of
 data that Bald defines itself are among those that the claim lets it define (`bounds_right`). The loop that loads members is a function of its own (`rounds`), which keeps all of this
 [true](wasm-link-claim.md#the-definition-of-each-name) whichever members its steps choose (`rounds_right`), and then Bald arranges the objects and their definitions as the replayed order
-says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-each-name) meets the hypotheses of all these theorems (`linked`, `ordered`). Open: what those steps do (`Native`), the ways in which
+says (`arrange_right`). [One small link](wasm-link-claim.md#the-definition-of-each-name) meets the hypotheses of all these theorems (`linked`, `ordered`).
+`linked`, `ready` and `section_named` assume that Bald's functions return on their inputs, which only a test shows so far, so these three are still listed as without an example. Open: what those steps do (`Native`), the ways in which
 `archive_resolve` can go around the replay or the table of definitions, that no other definition of the linker's own is added, and the order of the inputs. With that, `Job.Selects`.
 
 **The other stages.** Each needs only its own statement in [WasmLinkStages](../verification/WasmLinkStages.lean). Streams 134 to 140 have the others.
@@ -4367,16 +4385,30 @@ Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-clai
 ## Stream 155: Mach-O liveness
 
 Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that kept things need is kept, with and without `-dead_strip`.
-[The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. The code is `bald-macho-live` and `bald-macho-live-roots`.
+[The table of stream 141](#stream-141-the-claim-for-mach-o) says what it takes as given. The code is `bald-macho-live`, `bald-macho-live-roots` and `bald-macho-unwind-graph`.
+The session is on ELF now ([live sections](#elf-first)).
 
-1. **Done:** the walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` ([What stays](macho-link-claim.md#what-stays)). The assumptions held in all real links of the corpus.
-2. `UnwindEdges` (`bald_macho_unwind_graph::add_edges`) includes `Link.handlers`: `Starts.handlers`. Done for functions with compact records: `Walked.Closed.compact`. Left: functions with a record in
-   `__eh_frame` (`index_eh_frame`), and that sorting relocations keeps the first at each address (`Orders`).
-3. **Done:** the walk starts with the claim's `Link.root` and `Job.asked`: `Starts.roots` and `Starts.asked`. Of five differences, two were mistakes of Bald and are corrected: it drops neither data with a second
-   name nor local symbols with `REFERENCED_DYNAMICALLY`. For the others the claim asked too much, as [measurements](macho-link-claim.md#what-stays) of Apple's linkers show, and is narrowed. Left: the assumptions
-   about files (`Fits`) from `CutFrom` and `Held.Means`.
-4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
-5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
+**Proved** ([What stays](macho-link-claim.md#what-stays)), with examples for all of it:
+
+- The walk marks everything that marked atoms refer to, in parallel, and from that follows `Keeps` (`kept_all`). The assumptions held in all real links of the corpus.
+- The walk starts with the claim's `Link.root` and `Job.asked` (`Starts.roots`, `Starts.asked`), and each name leads it to the atom with the definition that the link chooses (`Agrees.leads`).
+- A kept function with a compact unwind record keeps its exception table and personality function (`Walked.Closed.compact`, one half of `Starts.handlers`).
+- What the walk takes as given of an object (`Parts.Reads`) follows from what is proved of reading and cutting it (`reads_of`).
+
+**Next**, in this order:
+
+1. Functions with a record in `__eh_frame`, the other half of `Starts.handlers`. Branch `claude/stream-155-frames` has most of it, compiled in both overflow modes:
+   `Walked.Closed.framed` and `Walked.Closed.handlers` in `MachoLinkFramed.lean` give the stage from what the walk does (`Walked.Follows`) and what Bald has of each record (`Framed`).
+   `turn` in `MachoUnwindFrames.lean` says what one turn of the loop in `index_eh_frame` does: the relocations of a record and of its CIE go to its function. Missing are:
+   - the loop over all records from `turn` (`Reads`, `Chain` and `Follows` there are meant for its statement; keep in the invariant that the map has each earlier CIE with its relocations),
+   - that `bald_eh_frame_read` gives the records in the bytes, as `next_record` in [UnwindFrames](../verification/aeneas/UnwindFrames.lean) proves in another entry,
+   - `Walked.Follows` from `Frames` in [MachoLiveStep](../verification/aeneas/MachoLiveStep.lean), as `unwinds` does it for compact records,
+   - `Framed` from `ObjectFile.explicit` and `implicit_pairs` of `bald-macho-eh-prune`, which gives fields without relocations a pair,
+   - mutants and an example. [The small link](macho-link-claim.md#a-small-link) has two such records.
+2. `read_walk_ok` (`MachoCutReads.lean` on that branch): `reads_of` for Bald's Rust. It is a corollary of `read_split_ok` and waits for an example of that one, which stream 150 owes.
+3. That sorting relocations keeps the first at each address (`Orders`). `ordered_relocations` needs models for `is_sorted_by` and `chunk_by`.
+4. `Agrees.crosses` from `other_is` (stream 151), `Agrees.common`, `Agrees.made` and `Plain`. [What the walk assumes](macho-link-claim.md#what-stays) says what they mean.
+5. The other assumptions about files (`Fits` in [MachoLinkRooted](../verification/MachoLinkRooted.lean), `Knows` in [MachoLiveStage](../verification/aeneas/MachoLiveStage.lean)) from `CutFrom` and `Held.Means`.
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).
 
 **Done when** `Keeps` is proved of Bald's Rust from `Selected.Fits`, and its hypotheses hold on the real links of the Mach-O tests.

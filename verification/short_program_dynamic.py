@@ -140,7 +140,7 @@ class Links:
     """The library and programs of all linkers. A program runs with the library of the same linker."""
 
     def __init__(self, test, d):
-        self.test, self.d = test, d
+        self.test, self.d, self.answers = test, d, Counter()
         (d / "provider.c").write_text(PROVIDER)
         (d / "provider.map").write_text(SCRIPT)
         (d / "program.c").write_text(PROGRAM)
@@ -157,9 +157,18 @@ class Links:
             words = self.test.words(*words)
             p = run(self.test.main, "--command", path, *words, cwd=self.d, ok=False)
             assert p.returncode == 0, (path, p.stdout, p.stderr)
+            self.agree(path, words)
             return linker, (path, words)
         with ThreadPoolExecutor(4) as pool:
             return dict(pool.map(one, [linker for linker in self.test.linkers if linker in (linkers or self.test.linkers)]))
+
+    def agree(self, path, words):
+        """What the proof about requests assumes of the inputs holds for the file, if the checker of the detailed description finds places in it."""
+        if self.test.agree and words[0] == "ld.bfd":
+            answer = run(self.test.agree, "--file", path, *words, cwd=self.d, ok=False).stdout.strip()
+            # The description has the names of --defsym in a file of their own, and the proof leaves them out.
+            assert answer == ("otherwise: objects" if any("defsym" in w for w in words) else "alike") or answer.startswith("unknown"), (path, answer, words)
+            self.answers[answer.split(":")[0]] += 1
 
     def provider(self, *options, directory="lib", flags=()):
         """The library, in a directory for each linker."""

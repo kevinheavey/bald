@@ -351,6 +351,7 @@ of Bald's pieces is a run of the Lean linker's. `bald_macho_atoms` proposes the 
 - Each piece has its part of the contents, and an alignment that fits its address.
 - Its relocations are the Lean linker's fixups in its range, in the same order (`piece_fixups`). One that named a section names the piece with the same address.
 - Every symbol goes to the piece that has its address.
+- An empty section has one piece.
 
 Two offsets are exceptions in `Atomic`:
 
@@ -523,10 +524,12 @@ What it assumes:
 - **Rayon and atomics** (`Runs`, `Logged`): a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk`, `Shared`, `Spawner` and `Waking` connect the
   proved functions with them, and are read, not proved.
 - **The start** (`Starts`): the walk starts with the claim's roots and what the command asks for, which is mostly proved, see below. `UnwindEdges` has the personality function and exception table of each
-  function, which is not.
+  function, which is proved for functions with compact records.
 - **Names** (`Agrees`): an alias of tentative storage has to use its name, and an offset that leads from one string to another has to be known (`additional_target`). That each name leads
   to the atom with its definition (`Agrees.leads`) is proved, see below.
-- **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. Most of it is what `CutFrom` and `piece_fixups` say about [cutting](#cutting-sections-into-pieces).
+- **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. `reads_of` in [MachoLinkWalkedReads](../verification/MachoLinkWalkedReads.lean) proves for each object
+  (`Parts.Reads`) that this follows from what is proved of [reading and cutting](#cutting-sections-into-pieces), although Bald then merges `__objc_imageinfo` and completes `__eh_frame` (`Merged`). It assumes that
+  no alias is local, that no zero-filled section over 2 GiB is cut in an object without `MH_SUBSECTIONS_VIA_SYMBOLS`, and what the next item says about empty atoms.
 - **Unusual references** (`Reads`, `Plain`): nothing refers to unwind records, no record leads to an empty atom at the end of a section, and `S_ATTR_LIVE_SUPPORT` isn't on something that refers to
   a selector stub or an alias of tentative storage.
 

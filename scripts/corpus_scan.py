@@ -21,7 +21,8 @@ PATTERNS = {
 }
 # GitHub's Windows machines have the one user and Tart's guests the other, and Boost.Spirit's headers are in boost/spirit/home/classic.
 # The library HiGHS has functions such as Highs_getStringOptionValue, and a GitHub token starts with ghs_.
-KNOWN = re.compile(rb"[Hh]ighs_[A-Za-z0-9]+|[A-Za-z]:[\\/]+[Uu]sers[\\/]+runneradmin[\\/]|/home/classic/|/Users/admin/")
+# ZLMediaKit's src/Rtmp/Rtmp.cpp has a server's handshake as numbers, with the address of that server's author, which no search for text finds.
+KNOWN = re.compile(rb"[Hh]ighs_[A-Za-z0-9]+|simple-rtmp-server-winlin-\w+@126\.com(?:mediaki)?|[A-Za-z]:[\\/]+[Uu]sers[\\/]+runneradmin[\\/]|/home/classic/|/Users/admin/")
 DOMAINS = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
 # One of each, so that a pattern that finds nothing is known to work.
 PLANTED = {"address": "some.one@mail.example.org", "token": "ghp_"+"a1B2"*9, "key": "-----BEGIN RSA PRIVATE KEY-----", "environment": "GITHUB_ACTOR=someone",

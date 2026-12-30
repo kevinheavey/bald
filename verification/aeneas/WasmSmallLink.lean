@@ -1,4 +1,5 @@
 import WasmModel
+import WasmSmallFiles
 
 /-! A small link, on which the theorems about selection are shown to say something: `main` calls `f`, which only an archive member defines, and
 another object has a function in a COMDAT group. So one member is loaded, and the linker has names that the command's files don't define. -/
@@ -103,16 +104,6 @@ def caller : Object := object (vec [function main_ 0#u32 1#u32,function f_ 0x10#
 def inline : Object := object (vec [function g_ 1#u32 0#u32]) (vec []) (vec [⟨g_,vec [(.Function,0#u32)],false⟩])
 /-- The member of the archive. -/
 def callee : Object := object (vec [function f_ 0#u32 0#u32]) (vec []) (vec [])
-
-/-! ## The files as the Lean linker has them -/
-
-def module (imports : Array WasmLink.Import) : WasmLink.Module := {types := #[⟨[],[]⟩], imports := imports, functions := #[⟨0,⟨#[]⟩⟩]}
-def file (imports : Array WasmLink.Import) (symbols : Array WasmLink.Symbol) (comdats : List WasmLink.Comdat) : WasmLink.ObjectFile :=
-  {(default : WasmLink.ObjectFile) with module := module imports, symbols := symbols, code := #[#[]], comdats := comdats}
-
-def caller' : WasmLink.ObjectFile := file #[⟨"env","f",.func 0⟩] #[⟨"main",.func,.index 1,none,0⟩,⟨"f",.func,.undefined,some 0,0x10⟩] []
-def inline' : WasmLink.ObjectFile := file #[] #[⟨"g",.func,.index 0,none,1⟩] [⟨"g",[.func 0]⟩]
-def callee' : WasmLink.ObjectFile := file #[] #[⟨"f",.func,.index 0,none,0⟩] []
 
 theorem spelled_main : Spelled main_ "main" := by unfold Spelled; decide +kernel
 theorem spelled_f : Spelled f_ "f" := by unfold Spelled; decide +kernel
@@ -262,21 +253,6 @@ def context (rows : Slice (Slice Std.Usize)) : state.Context where
 /-- The archive comes before the objects in the command, so wasm-ld reads the member while it reads `main`, and puts it before. -/
 def order : arrange.Arrangement := ⟨slice [0#usize,2#usize,1#usize],slice [2#usize,0#usize,1#usize],slice []⟩
 
-/-- What the Lean linker selects. -/
-def small : WasmLink.Meaning.Link where
-  options := default
-  files := #[caller',callee',inline']
-  listed := [1,0,2]
-  direct := [0,2]
-  groups := ({} : Std.HashMap String Nat).insertIfNew "g" 2
-  chosen := ((({} : Std.HashMap String WasmLink.Meaning.Row).insert "g" (2,0)).insert "f" (1,0)).insert "main" (0,0)
-
-/-- The files by the numbers of Bald's objects. -/
-def files (f : Nat) : WasmLink.ObjectFile := match f with
-  | 0 => caller'
-  | 1 => inline'
-  | _ => callee'
-
 /-- The first member that defines a name. -/
 def provider (rows : List (Slice Std.Usize)) (id : Nat) : Option Nat :=
   (List.range rows.length).find? fun m => (((rows[m]?).map fun s => s.val.map (·.val)).getD []).contains id
@@ -317,40 +293,6 @@ theorem scanned (m : Nat) (l) (h : [library][m]? = some l) : List.Forall₂ Spel
     rw [show ((WasmReplay.seenOf callee').filter isDefinition).map (·.name) = ["f"] by decide +kernel]
     simpa [WasmOffers.namesOf,library] using spelled_f
   | m+1 => cases h
-
-theorem once (f : Nat) : ((WasmReplay.seenOf (files f)).filter isDefinition).Pairwise (·.name ≠ ·.name) := by
-  match f with
-  | 0 => decide +kernel
-  | 1 => decide +kernel
-  | _+2 => show ((WasmReplay.seenOf callee').filter isDefinition).Pairwise _; decide +kernel
-
-/-- Only one file has a group. -/
-theorem agree (e f : Nat) (le : e < 3) (lf : f < 3) (ne : e ≠ f) : WasmReplay.Agree (files e) (files f) := by
-  have none_ : ∀ s ∈ WasmReplay.seenOf (files e), e ≠ 1 → groupsOf (files e) s = [] := by
-    intro s _ h
-    match e with
-    | 0 => simp [groupsOf,files,caller',file]; split <;> simp
-    | 1 => exact absurd rfl h
-    | _+2 => simp [groupsOf,files,callee',file]; split <;> simp
-  have lone : f ≠ 1 → (files f).comdats = [] := by
-    intro h
-    match f with
-    | 0 => rfl
-    | 1 => exact absurd rfl h
-    | _+2 => rfl
-  constructor
-  · intro s ms g mg ⟨c,mc,_⟩
-    by_cases h : e = 1
-    · rw [lone (fun x => ne (h.trans x.symm))] at mc; cases mc
-    · rw [none_ s ms h] at mg; cases mg
-  · intro s ms t mt _ ⟨g,mg⟩ ⟨g',mg'⟩
-    by_cases h : e = 1
-    · have : groupsOf (files f) t = [] := by
-        unfold groupsOf
-        rw [lone (fun x => ne (h.trans x.symm))]
-        split <;> simp
-      rw [this] at mg'; cases mg'
-    · rw [none_ s ms h] at mg; cases mg
 
 theorem two (f : Nat) (o : Object) (h : (vec [caller,inline]).val[f]? = some o) : Stands (files f) o ∧ Read (files f) o := by
   rw [vec_val] at h
@@ -440,15 +382,6 @@ theorem defined {id e i b : Nat} {sy : WasmLink.Symbol} (h : (setting st5 rows.v
     | 0 => cases hs; exact .inr (.inr ⟨rfl,rfl⟩)
     | _+1 => cases hs
   | _+3 => cases hb
-
-theorem chosen_ (z : String) : small.chosen[z]? = if z = "main" then some (0,0) else if z = "f" then some (1,0) else if z = "g" then some (2,0) else none := by
-  unfold small
-  simp only [Std.HashMap.getElem?_insert,beq_iff_eq,Std.HashMap.getElem?_empty,eq_comm (a := z)]
-
-theorem groups_ (z : String) : small.groups[z]? = if z = "g" then some 2 else none := by
-  unfold small
-  rw [Std.HashMap.getElem?_insertIfNew]
-  simp [eq_comm (a := z)]
 
 /-- **The link is what the replay should find.** -/
 theorem found : (setting st5 rows.val).Found small [0,2,1] [2,0,1] [] where

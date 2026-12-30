@@ -340,7 +340,7 @@ end
 #print axioms called_right
 #print axioms defines_exact
 #print axioms bounds_right
+#print axioms section_named
 #print axioms fixed_made
 #print axioms heap_named
-#print axioms section_named
 end WasmMade

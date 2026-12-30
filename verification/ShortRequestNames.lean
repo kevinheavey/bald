@@ -15,41 +15,68 @@ structure RequestMarks (x : Inputs) (r : Request) (c : Case) : Prop extends Name
     InputInsists x r (letters n) →
     ∃ k g, c.link.source.index[n]? = some k ∧ c.link.source.globals[k]? = some g ∧ g.name = n ∧ g.firm = true
 
+/-- A plan has the options of the command, but with the path of the loader where the command leaves it to the linker. -/
+def Completed (c : Case) (o : SystemLink.Options) : Prop := ∃ loader, loader.isNone = o.interp.isNone ∧ c.options = {o with interp := loader}
+
 /-- The search supplies the marks, including the index bound needed before reading a global.
-The separate wanted bit (a request by a library) is still a premise. -/
-theorem request_marks {inputs : List SystemLink.Input} {fate : SystemLink.Fate} {index : Std.HashMap String Nat}
-    (ok : SystemLink.settleNames c.options inputs = .ok (fate,index)) (source : c.link.source = fate.link.source)
+The names that a library needs come from the search, too. -/
+theorem request_marks {o : SystemLink.Options} (options : Completed c o) {inputs : List SystemLink.Input} {fate : SystemLink.Fate} {index : Std.HashMap String Nat}
+    (ok : SystemLink.settleNames o inputs = .ok (fate,index)) (source : c.link.source = fate.link.source)
     (strict : c.options.tolerant = false ∧ c.options.ignored = []) :
-    ∃ m files ch es, SystemLink.Searched c.options inputs files ∧ (SystemLink.asking c.options m).Chooses files ch es ∧
+    ∃ first script m files ch es, SystemLink.resolve o (SystemLink.supplied o inputs) = .ok (first,script) ∧ first.files = ch.files ∧ SystemLink.Searched c.options inputs files ∧ (SystemLink.asking c.options m).Chooses files ch es ∧
     c.link.source.libraries = ch.libraries ∧
-    ∀ {x : Inputs} {r : Request}, RequestObjects x ch →
+    (∀ (n : String) (k : Nat), c.link.source.index[n]? = some k → (∀ moves, c.link.source.globals[k]!.owner ≠ .layout moves) →
+      n ∉ c.options.definitions.map (·.name) → LedTo c ch n k) ∧
+    ∀ {x : Inputs} {r : Request}, RequestObjects x ch.files →
       (∀ o ∈ plainObjects x, ∀ s ∈ o.symbols, s.common = true → s.bind ≠ 2) →
       (∀ n, letters n ∈ r.asked → n ∈ (SystemLink.request c.options).wanted) →
-      (∀ i s, c.view.symbol c.bytes i = some s → (nameRow c.bytes i).place = 0 →
+      (∀ i s, i < c.places.count → c.view.symbol c.bytes i = some s → (nameRow c.bytes i).place = 0 →
         ∀ n ∈ (ofLetters s.name :: s.version.toList.map fun v => ofLetters s.name ++ "@" ++ ofLetters v.2),
           n ∈ (SystemLink.request c.options).wanted → letters n ∈ r.asked) →
-      (∀ (n : String) (k : Nat), c.link.source.index[n]? = some k → c.link.source.globals[k]!.wanted = true →
-        ∃ l ∈ c.link.source.libraries.toList, ∃ y ∈ l.symbols, y.defined = false ∧ y.binding ≠ 2 ∧ y.wanted = n) →
-      Agree SharedAlike (libraries x) c.link.source.libraries.toList → c.shared = r.shared →
+      SameLibraries SharedAlike (libraries x) c.link.source.libraries.toList → c.shared = r.shared →
       (c.options.defs = true ↔ "defs" ∈ r.settings) → RequestMarks x r c := by
-  obtain ⟨m,files,ch,es,searched,chosen,libraries_,indexed,unexcused,both⟩ := firm_from ok strict
-  refine ⟨m,files,ch,es,searched,chosen,by rw [source,libraries_],?_⟩
-  intro x r objects_ storage roots command wanted libs shared defs
+  obtain ⟨loader,named,options⟩ := options
+  have same : SystemLink.request c.options = SystemLink.request o ∧ (∀ m, SystemLink.asking c.options m = SystemLink.asking o m) ∧
+      (∀ files, SystemLink.Searched c.options inputs files = SystemLink.Searched o inputs files) ∧ c.options.definitions = o.definitions ∧
+      c.options.tolerant = o.tolerant ∧ c.options.ignored = o.ignored := by
+    have one : SystemLink.request {o with interp := loader} = SystemLink.request o := by
+      unfold SystemLink.request SystemLink.Options.static
+      dsimp only
+      rw [named]
+      rfl
+    rw [options]
+    exact ⟨one,fun m => by unfold SystemLink.asking; rw [one],fun _ => rfl,rfl,rfl,rfl⟩
+  obtain ⟨e1,e2,e3,e4,e5,e6⟩ := same
+  rw [e5,e6] at strict
+  obtain ⟨first,script,m,files,ch,es,resolved,files_,searched,chosen,libraries_,indexed,unexcused,needs,owners,both⟩ := firm_from ok strict
+  refine ⟨first,script,m,files,ch,es,resolved,files_,by rw [e3]; exact searched,by rw [e2]; exact chosen,by rw [source,libraries_],fun n k at_ placed free => ?_,?_⟩
+  · rw [source] at at_ placed
+    obtain ⟨g,row,rfl⟩ := indexed n k at_
+    rw [getElem!_def,row] at placed
+    exact led_to (by rw [source]; exact row) placed (owners k g row placed (by rw [← e4]; exact free))
+  intro x r objects_ storage roots command libs shared defs
+  rw [e1] at roots command
   obtain ⟨forward,back⟩ := both objects_ storage
-  refine ⟨⟨?_,?_,wanted,libs,shared,defs⟩,?_⟩
-  · rintro i s row_ open_ n mem ⟨k,at_,firm,_⟩
+  refine ⟨⟨?_,?_,?_,libs,shared,defs⟩,?_⟩
+  · rintro i s inside row_ open_ n mem ⟨k,at_,firm,_⟩
     rw [source] at at_ firm
     obtain ⟨g,row,rfl⟩ := indexed n k at_
     rw [getElem!_def,row] at firm
-    exact (forward k g row firm).imp_left (command i s row_ open_ _ mem)
+    exact (forward k g row firm).imp_left (command i s inside row_ open_ _ mem)
   · intro n k at_
     rw [source] at at_ ⊢
     obtain ⟨g,row,_⟩ := indexed n k at_
     rw [getElem!_def,row]
     exact unexcused k g row
+  · intro n k at_ wants
+    rw [source] at at_ wants
+    obtain ⟨g,row,rfl⟩ := indexed n k at_
+    rw [getElem!_def,row] at wants
+    rw [source,libraries_]
+    exact needs k g row wants
   · intro n free only insists
     rw [source]
-    exact back n free only (Or.imp_left (roots n) insists)
+    exact back n (by rw [← e4]; exact free) only (Or.imp_left (roots n) insists)
 
 /-- If a library supplies the request, its row answers either to the bare name
 or to that name followed by its own version. -/
@@ -121,16 +148,14 @@ theorem asked_base {n b : Name} {v : Option Version} (a : asked x r [] n = some 
 A versioned reference must have a supplier. When a version is recorded, the provider
 must agree too, since the detailed comparison includes its soname. -/
 structure WeakSearch (x : Inputs) (c : Case) (n : String) (s : SystemLink.View.Symbol)
-    (ch : Choosing) (es : List Entered) : Prop where
+    (ch : Choosing) : Prop where
   free : n ∉ c.options.definitions.map (·.name)
   only : OnlyRefers x (letters n)
   own : ownDefinition x (letters n) = none
   plain : supplied x (letters n) = none → splitName (letters n) = (letters n,none)
   bare : ∀ o t, supplied x (letters n) = some (o,t) → 64 ∉ t.name
-  script : n ∉ (SystemLink.request c.options).assigned
-  objects_ : ∀ a b lost, Entered.object a b lost ∈ es → ∀ o ∈ (a.summary lost).offers, o.name ≠ n
-  same : Agree (Answers n (SystemLink.request c.options).supplied) (libraries x) (es.filterMap Entered.library?)
-  outside : n ∉ (SystemLink.request c.options).supplied.supplied
+  /-- `supplied_same` and `supplied_single` prove it from the search. -/
+  supply : SuppliedAlike n (SystemLink.request c.options).supplied x ch
   leads : ∀ k, c.link.source.index[n]? = some k → LedTo c ch n k
   library : ∀ l j lib, ch.owner n = (.shared l j,false) → ch.libraries[l]? = some lib →
     ∀ v ∈ s.version, lib.symbols[j]!.version.map letters = some v.2 → v.1 = letters lib.soname
@@ -143,11 +168,10 @@ theorem Loaded.request_names (h : Loaded c moves) (ok : c.requests = true) (vers
     (bounds : ∀ e ∈ entries c.bytes, e.symbol ≠ 0 → e.kind ≠ 5 → e.symbol < c.places.count)
     (ordinary : ∀ i < c.places.count, (nameRow c.bytes i).place = 0 →
       64 ∉ (nameRow c.bytes i).name ∧ ∀ a ∈ (nameRow c.bytes i).name, a < 256)
-    (marks : RequestMarks x r c) {files : List SystemLink.Input} {ch : Choosing} {es : List Entered}
-    (chosen : (SystemLink.request c.options).Chooses files ch es) (libs : c.link.source.libraries = ch.libraries)
-    (search : ∀ i s, c.view.symbol c.bytes i = some s → (nameRow c.bytes i).place = 0 → (nameRow c.bytes i).bind = 2 →
+    (marks : RequestMarks x r c) {ch : Choosing} (libs : c.link.source.libraries = ch.libraries)
+    (search : ∀ i s, i < c.places.count → c.view.symbol c.bytes i = some s → (nameRow c.bytes i).place = 0 → (nameRow c.bytes i).bind = 2 →
       ∀ n, InputInsists x r n → (splitName n).1 = s.name →
-        letters (ofLetters n) = n ∧ WeakSearch x c (ofLetters n) s ch es) :
+        letters (ofLetters n) = n ∧ WeakSearch x c (ofLetters n) s ch) :
     ∀ e ∈ entries c.bytes, let q := nameRow c.bytes e.symbol
     e.symbol = 0 ∨ e.kind = 5 ∨ q.place ≠ 0 ∧ (∃ t ∈ tables c.bytes, e.symbol ∈ t q.name) ∨ q.place = 0 ∧ q.visibility = 0 ∧
       (q.bind = 2 ∧ (∀ n, InputInsists x r n → asked x r [] n ≠ some (q.name,q.version)) ∨ q.bind ≠ 2 ∧
@@ -169,14 +193,14 @@ theorem Loaded.request_names (h : Loaded c moves) (ok : c.requests = true) (vers
       intro n insists asks
       obtain ⟨s,at_,name,why,_,_⟩ := h.requested ok loaded mem zero inside open_
       rcases why with ⟨_,no⟩ | ⟨strong,_⟩
-      · obtain ⟨exact_,facts⟩ := search _ s at_ open_ weak n insists ((asked_base asks).trans name.symm)
+      · obtain ⟨exact_,facts⟩ := search _ s inside at_ open_ weak n insists ((asked_base asks).trans name.symm)
         rw [← exact_] at insists asks
         have firm := marks.required _ facts.free facts.only insists
         have spelled := requested_spelling (s := s) facts.own facts.plain facts.bare
           (by rw [asks,name,h.requested_version versions_ close once low inside open_ at_])
         rw [exact_] at spelled
-        exact h.weak_row versions_ close once low inside open_ at_ (fun f => no ⟨_,spelled,f⟩) firm chosen
-          facts.script facts.objects_ facts.same facts.outside facts.leads libs facts.library facts.plain facts.own asks
+        exact h.weak_row versions_ close once low inside open_ at_ (fun f => no ⟨_,spelled,f⟩) firm
+          facts.supply facts.leads libs facts.library facts.plain facts.own asks
       · exact absurd weak strong
     · exact .inr strong
   · exact .inl ⟨open_,h.defined_found hash tagged readable inside open_⟩
