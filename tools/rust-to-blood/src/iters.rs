@@ -2837,6 +2837,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn collect(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
+        let item = pipe_element(self.source_item(&pipe));
+        let referred = match &pipe.src {
+            Src::Slice { base, .. } if self.tr.refers(t) && !item.is_str() && !self.tr.is_copy(item) => {
+                Some(base.clone()).filter(|base| self.is_path(base))
+            }
+            _ => None,
+        };
+        let list = self.collect_all(pipe, t, span)?;
+        self.referred.extend(referred);
+        Ok(list)
+    }
+
+    fn collect_all(&mut self, pipe: Pipe<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let ty::Adt(def, args) = t.kind() else { return no(span, format!("collecting into `{t}`")) };
         let name = self.tr.tcx.item_name(def.did()).to_string();
         let item = pipe.item;
@@ -2868,13 +2881,6 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let _ = good_text;
             failure = format!("match move {failure} {{\n.Some(f) => f\n.None => .{some}(move {result})\n}}");
             return Ok(format!("move {}", self.temp("collected", &shown, &failure)));
-        }
-        if let Src::Slice { base, .. } = &pipe.src
-            && self.tr.refers(t)
-            && !self.tr.is_copy(pipe_element(self.source_item(&pipe)))
-            && self.is_path(base)
-        {
-            self.referred.insert(base.clone());
         }
         if name == "Vec"
             && pipe.stages.is_empty()
