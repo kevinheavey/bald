@@ -510,6 +510,35 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
+    /// Whether a `&str` variable is later given text that `from_utf8` checked. That is a copy in Blood,
+    /// which may end before the variable, so the variable has a copy of its own.
+    pub fn takes_checked(&self, var: rustc_hir::HirId) -> bool {
+        self.thir.exprs.iter().any(|e| match &e.kind {
+            thir::ExprKind::Assign { lhs, rhs } => {
+                self.et(*lhs).is_ref()
+                    && self.et(*lhs).peel_refs().is_str()
+                    && matches!(self.thir[self.peel(*lhs)].kind, thir::ExprKind::VarRef { id } if id.0 == var)
+                    && self.is_checked_text(*rhs)
+            }
+            _ => false,
+        })
+    }
+
+    pub fn is_checked_var(&self, e: ExprId) -> bool {
+        matches!(self.thir[self.peel(e)].kind, thir::ExprKind::VarRef { id } if self.takes_checked(id.0))
+    }
+
+    fn is_checked_text(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            thir::ExprKind::Call { fun, args, .. } => {
+                let ty::FnDef(def, _) = self.et(*fun).kind() else { return false };
+                self.tr.path(*def) == "std::str::from_utf8" || args.first().is_some_and(|&a| self.is_checked_text(a))
+            }
+            thir::ExprKind::Match { scrutinee, .. } => self.is_checked_text(*scrutinee),
+            _ => false,
+        }
+    }
+
     /// What to bind to a text that `gives_static_text` is about: a view of a copy if it is in an `Option`.
     pub fn kept_text(&mut self, value: &str, t: Ty<'tcx>) -> Option<String> {
         if t.is_ref() {

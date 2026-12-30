@@ -1249,7 +1249,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                     Ok(value)
                 })?;
-                let value = if !value.starts_with('"') && self.is_owned_text(*lhs) {
+                let value = if !value.starts_with('"') && (self.is_owned_text(*lhs) || self.is_checked_var(*lhs)) {
                     format!("rs.own_text({value})")
                 } else if self.is_owned_list(*lhs) {
                     format!("std.slice.to_vec({value})")
@@ -2053,7 +2053,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let value = self.val(init)?;
         if let Some((name, mode, var)) = binding
             && !value.starts_with('"')
-            && self.gives_static_text(init)
+            && (self.gives_static_text(init) || self.takes_checked(var))
             && let Some(value) = self.kept_text(&value, t)
         {
             if !t.is_ref() {

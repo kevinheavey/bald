@@ -164,6 +164,18 @@ pub fn choose(e: &mut Expr) {
     }
 }
 
+/// The text of each round is still looked at in the next one.
+pub fn words(mut bytes: &[u8]) -> (String, usize) {
+    let mut n = 0;
+    let mut w = std::str::from_utf8(bytes).unwrap_or("");
+    while w.starts_with('x') {
+        n += w.len();
+        bytes = &bytes[1..];
+        w = std::str::from_utf8(bytes).unwrap_or("none");
+    }
+    (w.to_owned(), n)
+}
+
 /// The new value is looked at before the arm ends, which the translator can't follow.
 pub fn seen_after(e: &mut Expr) -> bool {
     match e {
@@ -240,4 +252,11 @@ fn asks() {
     let mut e = Expr::Cond(num(0), num(1), num(2));
     choose(&mut e);
     assert_eq!(e, Expr::Neg(num(2)));
+}
+
+#[test]
+fn rounds() {
+    assert_eq!(words(b"xxab"), ("ab".into(), 7));
+    assert_eq!(words(b"x\xff"), (String::new(), 0));
+    assert_eq!(words(b""), (String::new(), 0));
 }
