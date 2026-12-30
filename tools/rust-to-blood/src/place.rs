@@ -2,7 +2,7 @@
 //! address, but C gives one back. An address by itself is refused: what Rust shares may be a copy here,
 //! which the distance notices.
 use crate::exprs::Cx;
-use crate::tr::R;
+use crate::tr::{R, no};
 use rustc_middle::mir::BinOp;
 use rustc_middle::thir::{ExprId, ExprKind};
 use rustc_middle::ty;
@@ -42,8 +42,22 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.distance_of(&[part, whole]).map(|d| Some(d.0))
     }
 
+    /// Whether this is what a `Cow` derefs to.
+    fn in_cow(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => self.in_cow(*arg),
+            ExprKind::Call { args, .. } => {
+                args.first().is_some_and(|&a| self.tr.cow_of(self.et(a).peel_refs()).is_some())
+            }
+            _ => false,
+        }
+    }
+
     /// Between two slices of bytes, and what a third expression gives.
     fn distance_of(&mut self, given: &[ExprId]) -> R<(String, Option<String>)> {
+        if let Some(e) = given[..2].iter().find(|&&e| self.in_cow(e)) {
+            return no(self.span(*e), "where the text of a `Cow` lies, which is always a copy in Blood");
+        }
         let texts = self.operands(given, |cx, i, e| match i {
             2 => cx.val(e),
             _ if cx.tr.adt_is(cx.et(e).peel_refs(), "Vec") => cx.place(e).map(|v| format!("{v}[..]")),

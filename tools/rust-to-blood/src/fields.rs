@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 
+use rustc_abi::{FIRST_VARIANT, VariantIdx};
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{self, ExprId};
@@ -16,6 +17,7 @@ use rustc_middle::ty::{self, Ty, TypeVisitableExt};
 use rustc_span::Span;
 
 use crate::exprs::{Cx, Var};
+use crate::pats::is_mut_ref;
 use crate::tr::{R, Tr, field_name, no};
 
 /// The struct types that a value has or can have in it, each with the places that its `&mut`
@@ -56,10 +58,11 @@ impl<'tcx> Tr<'tcx> {
             return vec![(0, "lent".into(), of)];
         }
         let ty::Adt(def, args) = t.peel_refs().kind() else { return Vec::new() };
-        if !def.did().is_local() || !def.is_struct() {
+        if !def.did().is_local() {
             return Vec::new();
         }
-        let fields = def.non_enum_variant().fields.iter().enumerate();
+        let Some(variant) = self.lent_variant(*def) else { return Vec::new() };
+        let fields = def.variant(variant).fields.iter().enumerate();
         fields
             .filter_map(|(i, f)| {
                 let t = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
@@ -69,6 +72,18 @@ impl<'tcx> Tr<'tcx> {
                 plain.then(|| (i, field_name(f), *of))
             })
             .collect()
+    }
+
+    /// The only variant of a type that can have `&mut` fields. In an enum they have names, and
+    /// other fields beside them.
+    pub fn lent_variant(&self, def: ty::AdtDef<'tcx>) -> Option<VariantIdx> {
+        if def.is_struct() {
+            return Some(FIRST_VARIANT);
+        }
+        let lent = |f: &ty::FieldDef| is_mut_ref(self.tcx.type_of(f.did).instantiate_identity().skip_norm_wip());
+        let mut with = def.variants().iter_enumerated().filter(|(_, v)| v.fields.iter().any(lent));
+        let (Some((at, variant)), None) = (with.next(), with.next()) else { return None };
+        (def.is_enum() && variant.ctor_kind().is_none() && !variant.fields.iter().all(lent)).then_some(at)
     }
 
     /// Whether a value of this type has such a struct in it, or is a closure that returns one.
@@ -368,7 +383,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         self.with_sources(|cx| {
             let text = cx.arg(e, t)?;
-            let Some(source) = cx.source().filter(|_| !cx.is_path(&text) && cx.places_of(&text).is_none()) else {
+            // `Kind.Variant` looks like a place.
+            let kind = cx.tr.ty(t.peel_refs(), cx.span(e)).ok();
+            let made = kind.is_some_and(|k| text.strip_prefix(&k).is_some_and(|v| v.starts_with('.')));
+            let named = cx.is_path(&text) && !made;
+            let Some(source) = cx.source().filter(|_| !named && cx.places_of(&text).is_none()) else {
                 return Ok(text);
             };
             if text.starts_with("mut ") || text.starts_with("move ") {
@@ -430,6 +449,64 @@ impl<'tcx> Cx<'_, 'tcx> {
     pub fn lent_field(&mut self, value: &str, t: Ty<'tcx>, index: usize, span: Span) -> R<Option<String>> {
         let Some(at) = self.tr.lent_fields(t).iter().position(|f| f.0 == index) else { return Ok(None) };
         self.lent_to(value, t, at, span).map(Some)
+    }
+
+    /// Whether this is a pattern for an enum with `&mut` fields that changes nothing else of it.
+    pub fn reads_lent_variant(&self, pat: &thir::Pat<'tcx>, t: Ty<'tcx>) -> bool {
+        let (pat, t) = crate::pats::deref(pat, t);
+        let thir::PatKind::Variant { adt_def, variant_index, subpatterns, .. } = &pat.kind else { return false };
+        if !adt_def.did().is_local() || !adt_def.is_enum() || self.tr.lent_variant(*adt_def) != Some(*variant_index) {
+            return false;
+        }
+        let lent = self.tr.lent_fields(t);
+        subpatterns.iter().filter(|sub| lent.iter().all(|l| l.0 != sub.field.as_usize())).all(|sub| {
+            let mut read = true;
+            sub.pattern.walk_always(|p| {
+                if let thir::PatKind::Binding { var, ty, .. } = &p.kind {
+                    read &= !is_mut_ref(self.mono(*ty)) || self.only_read(var.0);
+                }
+            });
+            read
+        })
+    }
+
+    /// The name in a pattern for the `&mut` field of the enum at `place` stands for what that refers to.
+    pub fn bind_lent_part(&mut self, pat: &thir::Pat<'tcx>, place: &str, t: Ty<'tcx>, index: usize) -> R<bool> {
+        let span = pat.span.source_callsite();
+        let Some(at) = self.tr.lent_fields(t).iter().position(|f| f.0 == index) else { return Ok(false) };
+        match &pat.kind {
+            thir::PatKind::Wild => {}
+            thir::PatKind::Binding { var, subpattern: None, .. } => {
+                let lent = self.lent_to(place, t, at, span)?;
+                self.vars.insert(var.0, Var::Text(lent));
+            }
+            _ => return no(span, "a pattern for what a `&mut` in an enum refers to"),
+        }
+        Ok(true)
+    }
+
+    /// Places for a variant that has none of the `&mut` fields. Nothing reads them.
+    pub fn no_places(&mut self, t: Ty<'tcx>, span: Span) -> R<()> {
+        let mut list = Vec::new();
+        for (_, name, of) in self.tr.lent_fields(t) {
+            let (shown, empty) = (self.tr.ty(of, span)?, self.empty_value(of, span)?);
+            let key = format!("no {name} of {t}");
+            if !self.tables.contains_key(&key) {
+                let name = self.fresh(&format!("no_{name}"));
+                self.tops.push(format!("let {name}: {shown} = {empty}"));
+                self.tables.insert(key.clone(), name);
+            }
+            list.push(self.tables[&key].clone());
+        }
+        self.made_with(t, list);
+        Ok(())
+    }
+
+    fn empty_value(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        match t.kind() {
+            ty::Adt(def, _) if def.did().is_local() && def.is_enum() => self.empty_variant(t, span),
+            _ => self.zero(t, span),
+        }
     }
 
     /// Note that a struct was made whose `&mut` fields refer to `list`.

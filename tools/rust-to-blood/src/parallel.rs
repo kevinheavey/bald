@@ -110,10 +110,14 @@ impl<'tcx> Tr<'tcx> {
     /// The trait of all parallel iterators, if `t` is one.
     fn parallel_trait(&self, t: Ty<'tcx>) -> Option<DefId> {
         let ty::Adt(def, _) = t.kind() else { return None };
+        let of = |id: &DefId| self.tcx.item_name(*id).as_str() == "ParallelIterator";
+        if self.is_runs(t) {
+            let rayon = self.tcx.crates(()).iter().find(|c| self.tcx.crate_name(**c).as_str() == "rayon")?;
+            return self.tcx.traits(*rayon).iter().copied().find(of);
+        }
         if !self.is_rayon(def.did().krate) {
             return None;
         }
-        let of = |id: &DefId| self.tcx.item_name(*id).as_str() == "ParallelIterator";
         let found = self.tcx.traits(def.did().krate).iter().copied().find(of)?;
         let holds = self.tcx.all_impls(found).any(|i| {
             matches!(self.tcx.type_of(i).instantiate_identity().skip_norm_wip().kind(), ty::Adt(of, _) if of.did() == def.did())

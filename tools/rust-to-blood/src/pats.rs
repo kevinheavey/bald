@@ -251,10 +251,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let variant = adt_def.variant(*variant_index);
                 let args = self.mono(*args);
                 let mut parts: Vec<Option<String>> = vec![None; variant.fields.len()];
+                let lends = adt_def.did().is_local()
+                    && adt_def.is_enum()
+                    && self.tr.lent_variant(*adt_def) == Some(*variant_index);
+                let whole = self.asked.clone();
                 if !self.tr.adt_is(t, "Option") {
                     self.asked.clear();
                 }
                 for sub in subpatterns {
+                    if lends && self.bind_lent_part(&sub.pattern, &whole, t, sub.field.as_usize())? {
+                        continue;
+                    }
                     let field = &variant.fields[sub.field];
                     let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
                     let text = self.pattern_text(&sub.pattern, t, out)?;
@@ -580,7 +587,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // A function in it is only called.
         let of = self.et(scrutinee).peel_refs();
         let calls = !self.tr.function_places(of).is_empty() && self.tr.all_beside(of);
-        !self.reading && !calls && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
+        !self.reading
+            && !calls
+            && !self.reads_lent_variant(pat, self.et(scrutinee))
+            && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
     }
 
     /// Whether a condition needs the form of `match` that `if_let` writes.

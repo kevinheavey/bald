@@ -273,6 +273,7 @@ impl<'tcx> Tr<'tcx> {
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
             ty::Adt(..) if self.adt_is(t, "String") || self.adt_is(t, "Discriminant") => true,
+            ty::Adt(..) if self.cow_of(t).is_some_and(|t| t.is_str()) => true,
             ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
             ty::Adt(def, _) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
@@ -610,6 +611,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let x = x.trim_start_matches("move ").to_owned();
         if text(given, self) && (text(key, self) || self.tr.adt_is(key, "Box") && generic_first(key).is_str()) {
             return Ok(x);
+        }
+        if text(given, self) && self.tr.cow_of(key).is_some_and(|t| t.is_str()) {
+            return Ok(format!("rs.CowStr.Borrowed({x})"));
         }
         let list = |t: Ty<'tcx>, cx: &Self| match t.kind() {
             ty::Slice(item) => Some(*item),

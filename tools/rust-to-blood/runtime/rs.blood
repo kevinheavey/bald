@@ -2498,10 +2498,17 @@ pub fn split_by(s: view str, separator: u32 -> bool, limit: u64) -> Vec<view str
     out
 }
 
-@derive(Eq)
 pub enum CowStr {
     Borrowed(str)
     Owned(str)
+}
+
+impl std.Eq for CowStr {
+    fn eq(a: CowStr, b: CowStr) -> bool { CowStr.view(a) == CowStr.view(b) }
+}
+
+impl std.Hash for CowStr {
+    fn hash(c: CowStr) -> u64 { CowStr.view(c).hash() }
 }
 
 pub fn CowStr.view(c: CowStr) -> view str {
@@ -5025,4 +5032,14 @@ pub fn AhoCorasick.next_overlapping(mut s: AhoSearch, a: AhoCorasick, text: [u8]
     let p = a.found[s.node][s.i]
     s.i += 1
     .Some(AhoMatch { pattern: p, start: s.at - a.lens[p], end: s.at })
+}
+
+/// What the runs of `bald_parallel_write` must have between two of their boundaries.
+pub fn check_run(from: u64, to: u64, len: u64) {
+    if to < from {
+        panic<()>("assertion `left == right` failed: wrong run length\n  left: None\n right: Some(${len})")
+    }
+    if to - from != len {
+        panic<()>("assertion `left == right` failed: wrong run length\n  left: Some(${to - from})\n right: Some(${len})")
+    }
 }

@@ -2252,6 +2252,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let (Some(other), false) = (other, discard) {
             self.say_slice(&mut yes, then);
             self.say_slice(&mut no_, other);
+            if self.in_closure && self.et(then).is_adt() | matches!(self.et(then).kind(), ty::Tuple(_)) {
+                // Blood lets no view of a checked text out of a branch in a closure.
+                for lines in [&mut yes, &mut no_] {
+                    let value = lines.last().cloned().unwrap_or_default();
+                    self.checked_before(lines, &value);
+                }
+            }
         }
         Ok(self.finish_if(text, yes, no_, discard))
     }
@@ -3058,6 +3065,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.adt_is(t, "Option") && !self.tr.function_places(t).is_empty() {
             return self.maybe_function(adt.fields.iter().next().map(|f| f.expr), t, span);
         }
+        if let (Some(side), Some((single, _))) = (self.tr.side, self.tr.two_ways(t)) {
+            return self.side_of(adt, single, side, span);
+        }
         if self.tr.adt_is(t, "FxBuildHasher") {
             return Ok("()".into());
         }
@@ -3066,7 +3076,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let given = self.given_fields(adt)?;
         let ids: Vec<_> = given.iter().map(|f| f.expr).collect();
-        let lent: Vec<usize> = self.tr.lent_fields(t).into_iter().map(|f| f.0).collect();
+        let mut lent: Vec<usize> = self.tr.lent_fields(t).into_iter().map(|f| f.0).collect();
+        if !lent.is_empty()
+            && adt.adt_def.did().is_local()
+            && self.tr.lent_variant(adt.adt_def) != Some(adt.variant_index)
+        {
+            self.no_places(t, span)?;
+            lent.clear();
+        }
         let functions = !self.tr.function_places(t).is_empty();
         let texts = self.operands_in_order(&ids, |cx, i, e| {
             if functions && cx.tr.is_callable(cx.et(e)) {
@@ -4520,7 +4537,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         {
             return self.object_call(found, found_args, args, span);
         }
-        if found.is_local() && !self.derived(found) {
+        let forwards =
+            Some(def) == self.tr.tcx.lang_items().next_fn() && self.tr.two_ways(generic.type_at(0)).is_some();
+        if found.is_local() && !self.derived(found) && !forwards {
             return self.call_local(found, found_args, args, span);
         }
         self.std_call(e, def, generic, args)
@@ -4554,7 +4573,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || self.tr.runs_thread(def, sig.inputs())
             || self.tr.lends_locked(def, generic)
             || self.tr.stores_given(&sig) && !self.tr.recurs(def);
-        let bound = bound || self.wants_expansion(def, &sig);
+        let bound = bound || self.wants_expansion(def, &sig) || self.picks_apart(def, &sig);
         let bound = bound
             || !self.tr.recurs(def)
                 && (self.seems_lent(def, &sig, args, span)

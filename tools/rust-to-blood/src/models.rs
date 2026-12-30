@@ -432,9 +432,28 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Err(refused) = self.cloneable(t, span) {
                     return self.clone_parts(x, t, span)?.ok_or(refused);
                 }
+                if x.trim_start_matches('(').starts_with("match (if ") && x.contains("{ Option<view ") {
+                    // What a lookup finds. The clone of a view is a view.
+                    let shown = self.tr.ty(t, span)?;
+                    let found = self.temp("found", &format!("view {shown}"), x);
+                    return Ok(format!("{found}.to_owned()"));
+                }
                 Ok(self.copy_of(x))
             }
         }
+    }
+
+    /// Copies of items with views in them, one by one: Blood ties those that a helper adds to the
+    /// list that they come from.
+    fn extend_views(&mut self, to: &str, from: &str, item: Ty<'tcx>, span: Span) -> R<()> {
+        let shown = self.tr.ty(item, span)?;
+        let from = if self.is_path(from) { from.to_owned() } else { self.temp("part", &format!("[{shown}]"), from) };
+        let (x, value) = (self.fresh("x"), self.fresh("value"));
+        self.push(format!(
+            "for {x} in {from} {}",
+            braces(&[format!("let {value}: {shown} = {x}"), format!("{to}.push({value})")])
+        ));
+        Ok(())
     }
 
     /// Blood clones by structure, so a `Clone` written by hand must be called.
@@ -2872,6 +2891,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if self.tr.is_copy(item) {
                         let text = if source.is_ref() { self.val(args[1])? } else { self.place(args[1])? };
                         let bytes = item == self.tr.tcx.types.u8;
+                        if self.tr.refers(item) {
+                            self.extend_views(&place, &text, item, span)?;
+                            return Ok("()".into());
+                        }
                         return Ok(extend(bytes, &place, &self.sliced(bytes, &text)));
                     }
                 }
@@ -3120,6 +3143,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "Vec::append" => {
                 let a = texts!();
+                let of = item(self, args[0]);
+                if self.tr.is_copy(of) && self.tr.refers(of) {
+                    // Blood swaps no value with a view in it.
+                    self.extend_views(&a[0], &a[1], of, span)?;
+                    return unit(self, format!("{} = []", a[1]));
+                }
                 return unit(self, format!("{}.append_move(std.mem.replace(mut {}, []))", a[0], a[1]));
             }
             "Vec::extend_from_within" => {
@@ -3141,6 +3170,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         // Literals of different lengths are one type only where it is said.
                         a[1] = self.temp("bytes", "[u8]", &a[1]);
                     }
+                }
+                let of = item(self, args[0]);
+                if self.tr.is_copy(of) && self.tr.refers(of) {
+                    self.extend_views(&a[0], &a[1], of, span)?;
+                    return Ok(Some("()".into()));
                 }
                 return unit(self, extend(bytes, &a[0], &self.sliced(bytes, &a[1])));
             }

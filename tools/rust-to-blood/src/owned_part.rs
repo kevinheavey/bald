@@ -172,7 +172,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// A value of an enum that holds nothing.
-    fn empty_variant(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+    pub fn empty_variant(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let ty::Adt(def, args) = *t.kind() else { return no(span, "changing a part of this value") };
         for (index, variant) in def.variants().iter_enumerated() {
             let types = variant.fields.iter().map(|f| f.ty(self.tr.tcx, args));

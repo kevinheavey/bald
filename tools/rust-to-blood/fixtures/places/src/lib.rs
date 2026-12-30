@@ -87,3 +87,11 @@ fn alone(data: &[u8]) -> usize {
 fn an_address() {
     assert!(alone(b"ab") < 8);
 }
+
+/// Blood's `Cow` has a copy, which lies elsewhere.
+#[test]
+fn of_a_cow() {
+    let bytes = b"abc";
+    let part = std::borrow::Cow::Borrowed(&bytes[1..]);
+    assert_eq!(part.as_ptr() as usize - bytes.as_ptr() as usize, 1);
+}

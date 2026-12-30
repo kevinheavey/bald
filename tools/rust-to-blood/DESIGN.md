@@ -249,9 +249,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `&mut &T` chosen by a `match` is a number: it is read by a copy of the view, and the one write goes to the place itself. Other uses are refused | Blood takes the view for one of the struct with the places | P |
 | `if c { (Some(a), None) } else { (None, Some(b)) }` with iterators is both iterators, one of which stops at once | Blood has no type for either, and nothing shows until an item is asked for | B, P |
 | The `simd` feature of `bald-coff-directives` is left off | It needs `fearless_simd`; the crate has the plain path for this, with the same result | C |
-| `AhoCorasick::find_overlapping_iter` is the usual automaton in the runtime, with its matches in the crate's order: by end, then the longest | Blood's std searches for one text at a time | B, C, P |
-| `try_cast_slice(bytes).map_or_else(\|_\| copy, Cow::Borrowed)` always takes the copy; other casts that must be aligned are refused | Rust doesn't say where bytes lie, so the program is right either way. Only whether it is borrowed can tell | B, C, P |
-| The distance between the addresses of two slices of bytes is asked of C, and stops the program if the one doesn't begin in the other. An address by itself is refused | Blood shows no address, and what Rust shares may be a copy here | B, P |
+| The places that the `&mut` fields of an enum refer to go beside it, as for a struct; another variant gets empty ones, which nothing reads | Blood has no fields that refer to something that changes | B |
+| `bald_parallel_write::Runs` is a loop over the runs, after its check of their lengths. A `Vec<Vec<&T>>` that a function only goes over is lent, and its items are copied | Blood's tasks can't each fill a part of one list. The views in a list that was given away end with it | B, P |
+| An enum of two iterators, one an `Option`'s, whose `next` only asks the one in it, is both, one after the other, of which one gives nothing | Blood has no value for an iterator; one that does more in `next` is refused | B |
+| `Cow<str>` is equal and hashes by its text, and where that text lies is refused | It is always a copy in Blood | B, P |
 
 ## Rejected alternatives
 
