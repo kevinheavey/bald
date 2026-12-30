@@ -1,6 +1,8 @@
 import WasmGiven
 import WasmSmallFits
 import WasmSmallFollowed
+import WasmTabledFits
+import WasmTabledSaid
 
 /-! The small link with its archive, from the rounds that load the member over the replayed order to the names that Bald defines itself. Every hypothesis of `given_right` is
 proved for it. -/
@@ -70,7 +72,26 @@ theorem fitted_replayed {v d} (run : whole = ok (v,d)) : ∃ file order parsed n
       | _+3 => cases ho
   exact ⟨_,_,parsed,_,e,fits⟩
 
+/-- The files of this link need no reference to the table of functions, so it is the same with the references that Bald would add, and what it selects fits both. -/
+theorem fitted_tabled {v d} (run : whole = ok (v,d)) : ∃ order parsed n, ∃ l : WasmLink.Meaning.Link, l = {small with files := small.files.map WasmTabledSaid.completed} ∧
+    (WasmFits.whole v.val (look d) order parsed n).Fits l ∧ (WasmFits.whole v.val (look d) order parsed n).Fits small := by
+  obtain ⟨_,order,parsed,n,_,fits⟩ := fitted_replayed run
+  have same_ : {small with files := small.files.map WasmTabledSaid.completed} = small := by
+    have each : ∀ o ∈ small.files, WasmTabledSaid.completed o = o := by
+      intro o m
+      unfold WasmTabledSaid.completed
+      refine dite_eq_right fun ⟨k,h⟩ => ?_
+      have := h.other
+      simp only [small,List.mem_toArray,List.mem_cons,List.not_mem_nil,or_false] at m
+      rcases m with rfl | rfl | rfl <;> exact absurd this (by decide +kernel)
+    have : small.files.map WasmTabledSaid.completed = small.files := by
+      refine (Array.map_congr_left each).trans ?_
+      simp
+    rw [this]
+  exact ⟨order,parsed,n,_,rfl,same_.symm ▸ fits,WasmReplay.Tabled.fits_so WasmTabledSaid.adds (same_.symm ▸ fits) WasmSmallOrder.agreed⟩
+
 -- There is such a run. The member's object comes first, and Bald's own last.
 #guard (match whole.match with | .ok (v,d) => v.val.length == 4 && look d WasmSmallLink.f_ == some (0,0) && look d WasmSmallLink.main_ == some (1,0) && (look d (toStr "__heap_end")).map (·.1) == some 3 | _ => false)
 #print axioms fitted_replayed
+#print axioms fitted_tabled
 end WasmSmallReplayed

@@ -483,8 +483,14 @@ It is about the states of the steps that a link can have (`ours`), which each st
 [steps](../crates/bald-wasm-archive-resolve/src/archive_resolve/steps.rs) in a link without bitcode, `--wrap` and rejected groups (`Quiet`), whatever members they choose. That covers stub libraries. The parser owes that the object of
 a member stands for its file, also if another thread parsed it ahead (`Parses`). The reader of archives owes that the names which it finds in a member are those that the file defines for others (`scanned`).
 
-Two premises are about files, and hold for what compilers make: no file has two COMDAT groups of one name (`Tidy.names`), and Bald adds no symbol of its own to an object (`Read.size`). It adds one if a
-file has several tables but no symbol for `__indirect_function_table`, which LLVM leaves out in some links with LTO and assembly. **Open:** that this reference does no harm.
+One premise is about files, and holds for what compilers make: no file has two COMDAT groups of one name (`Tidy.names`).
+Bald adds a reference to `__indirect_function_table` to a file that has several tables but no symbol for that one, which LLVM leaves out in some links with LTO and assembly. The Lean linker doesn't,
+and the proofs ask for objects with exactly the symbols of their files (`Read.size`). So for such a link they are about its files with the reference (`completed`), and this does no harm:
+
+- Bald's object stands for the completed file (`completed_said` in [WasmTabledSaid](../verification/aeneas/WasmTabledSaid.lean)). The parser owes that it adds the reference to each file that lacks it.
+- The Lean linker selects the same files and definitions from the completed files, if none of them defines the table (`links_so` in [WasmTabled](../verification/aeneas/WasmTabled.lean)).
+- `Selected.Fits` for the completed files gives `Selected.Fits` for those of the command (`fits_so` in [WasmTabledFits](../verification/aeneas/WasmTabledFits.lean)).
+
 The reader also owes that a new object has no rejected groups (`Tidy.unrejected`). Only the choice of COMDAT groups for bitcode adds some.
 
 **Arranging the objects.** [`arrange`](../crates/bald-wasm-archive-rounds/src/arrange.rs) takes the replayed order and leaves out the objects of unreached members, decides on the COMDAT groups again

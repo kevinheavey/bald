@@ -493,13 +493,13 @@ theorem stands_said [Calls σ] {file : ObjectFile} {o : Object} {numbers} (good 
       | data => exact absurd k (item_kind ok_ d).1
       | section_ => exact absurd k (item_kind ok_ d).2
 
-/-- The rest of it, if Bald has no symbol to add. -/
-theorem read_said {file : ObjectFile} {o : Object} {numbers} (good : WellFormed file) (h : Says file (said o) numbers)
-    (all : ∀ i, ¬ WasmLink.Plain.Unsymboled file i) : Read file o := by
-  have size : o.symbols.val.length = file.symbols.size := by
-    have := (h.same_symbols all).1
-    exact (List.length_map _).symm.trans (this.trans _root_.Array.length_toList)
-  refine ⟨size,?_,?_,?_⟩
+/-- What `Read` says beyond the number of symbols. -/
+theorem most_said {file : ObjectFile} {o : Object} {numbers} (good : WellFormed file) (h : Says file (said o) numbers) :
+    (∀ (i : Nat) sy s, file.symbols[i]? = some sy → o.symbols.val[i]? = some s →
+      (s.kind.val = 3 ↔ sy.kind = .section_) ∧ (WasmRows.undefined s = true ↔ sy.definition = .undefined) ∧ (sy.definition = .undefined → isGlobal sy = true)) ∧
+    (∀ (i : Nat) sy s, file.symbols[i]? = some sy → o.symbols.val[i]? = some s → s.kind.val = 4 → groupsOf file sy = []) ∧
+    ∀ p : WasmGroups.Place, p.1 ≠ .Custom ∧ p.1 ≠ .Tag → WasmGroups.groupedOf o p ≠ some true := by
+  refine ⟨?_,?_,?_⟩
   · intro i x s hx hs
     obtain ⟨s',hs',is⟩ := symbol_at h hx
     cases hs.symm.trans hs'
@@ -555,6 +555,15 @@ theorem read_said {file : ObjectFile} {o : Object} {numbers} (good : WellFormed 
     | Data => exact no data e
     | Global => exact no globals_ e
     | _ => cases e
+
+/-- The rest of it, if Bald has no symbol to add. -/
+theorem read_said {file : ObjectFile} {o : Object} {numbers} (good : WellFormed file) (h : Says file (said o) numbers)
+    (all : ∀ i, ¬ WasmLink.Plain.Unsymboled file i) : Read file o := by
+  have size : o.symbols.val.length = file.symbols.size := by
+    have := (h.same_symbols all).1
+    exact (List.length_map _).symm.trans (this.trans _root_.Array.length_toList)
+  obtain ⟨a,b,c⟩ := most_said good h
+  exact ⟨size,a,b,c⟩
 
 #print axioms held_said
 #print axioms stands_said
