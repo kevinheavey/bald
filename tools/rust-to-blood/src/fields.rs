@@ -64,6 +64,7 @@ impl<'tcx> Tr<'tcx> {
         let part = |t: Ty<'tcx>, seen: &mut _| self.is_function_ref(t) || self.carries_(t, seen);
         match t.kind() {
             ty::Ref(_, t, _) => self.carries_(*t, seen),
+            ty::Dynamic(..) => !self.object_functions(t).is_empty(),
             ty::Slice(t) | ty::Array(t, _) => part(*t, seen),
             ty::Tuple(ts) => ts.iter().any(|t| part(t, seen)),
             ty::Closure(_, args) => self.carries_(args.as_closure().sig().output().skip_binder(), seen),
@@ -223,7 +224,18 @@ impl<'tcx> Tr<'tcx> {
 
     /// The Blood name of a function that is not called with arguments beside its own.
     pub fn lone_instance(&mut self, def: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<String> {
-        if self.signature(def, args).inputs().iter().any(|&t| self.carries(t) || self.perhaps(t).is_some()) {
+        if self.signature(def, args).inputs().iter().any(|&t| self.carries(t)) {
+            return no(span, "this use of a function that takes a struct with a `&mut` field");
+        }
+        self.beside_receiver(def, args, span)
+    }
+
+    /// The same for a function that is given what goes beside its first argument.
+    pub fn beside_receiver(&mut self, def: DefId, args: ty::GenericArgsRef<'tcx>, span: Span) -> R<String> {
+        let sig = self.signature(def, args);
+        if sig.inputs().iter().skip(1).any(|&t| self.carries(t))
+            || sig.inputs().iter().any(|&t| self.perhaps(t).is_some())
+        {
             return no(span, "this use of a function that takes a struct with a `&mut` field");
         }
         // Such functions are written out where they are called, and here is no call.

@@ -1128,6 +1128,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 if textual(t) && !textual(out) {
                     format!("rs.bytes({})", a[0])
+                } else if t.boxed_ty().is_some_and(|t| t.is_sized(self.tr.tcx, self.tr.env())) && self.is_path(&a[0]) {
+                    self.opened.get(&a[0]).cloned().unwrap_or_else(|| format!("{}.view()", a[0]))
                 } else if (self.is_view(&a[0]) || a[0].ends_with('?')) && self.tr.adt_is(t, "Vec") {
                     format!("{}[..]", a[0])
                 } else {
@@ -2059,7 +2061,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && !result
                     && text.contains('.')
                     && !self.is_param(root)
-                    && self.output().is_some_and(|t| self.tr.refers(t))
+                    && (self.items.contains(root) || self.output().is_some_and(|t| self.tr.refers(t)))
                     && !self.tr.holds_view(item)
                 {
                     // Blood takes what an arm finds in a part of a view for the arm's own.
@@ -2099,6 +2101,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             _ if method == "as_deref"
                                 && item.boxed_ty().is_some_and(|t| t.is_sized(cx.tr.tcx, cx.tr.env())) =>
                             {
+                                if cx.keeps_views {
+                                    // See `pattern_name`.
+                                    let shown = cx.tr.ty(item, span)?;
+                                    let within = cx.temp("within", &format!("view {shown}"), v);
+                                    return Ok(format!(".{good}({within}.view())"));
+                                }
                                 format!("{v}.view()")
                             }
                             _ => v.to_owned(),
@@ -2133,6 +2141,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // Blood knows the type of such arms only from a variable.
             let shown = self.tr.ty(whole, span)?;
             subject = self.temp("found", &shown, &subject);
+        }
+        if !result && self.tr.is_viewed(item, span) {
+            self.see_view(&format!("{subject}?"));
         }
         let give = |cx: &Self, v: &str, t: Ty<'tcx>| match t.kind() {
             // Views given back by both arms are named, not copied.
@@ -2559,6 +2570,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = self.span(e);
         let t = self.et(e);
         let name = self.std_name(def);
+        if name == "slice::iter" && self.tr.unread_slice(t).is_some() {
+            return self.unread_iter(args[0]);
+        }
         if let Some(text) = self.rayon_call(&name, def, args, t, span)? {
             return Ok(text);
         }
@@ -2844,7 +2858,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 // `&x.name[..]`
                 let field = a[1].split_once("[..").filter(|(field, end)| *end == format!("{field}.len()]"));
                 let field = field.map_or(a[1].as_str(), |(field, _)| field);
-                let x = if list && field.contains('.') && self.is_path(field) {
+                let vec = of.peel_refs().is_slice() && self.tr.adt_is(self.listed_in(args[1]), "Vec");
+                let x = if list && (vec || field.contains('.')) && self.is_path(field) {
                     // Blood takes a field for what it owns, not for a view of that.
                     let shown = self.tr.ty(of, span)?;
                     self.temp("part", &shown, field)

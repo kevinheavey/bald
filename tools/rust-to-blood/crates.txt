@@ -49,6 +49,7 @@ bald-elf-ppc32
 bald-elf-property-read
 bald-elf-reloc-names
 bald-elf-relr
+bald-elf-replace-arch
 bald-elf-replace-first-copy
 bald-elf-replace-reloc-riscv64
 bald-elf-replace-relr
@@ -63,8 +64,10 @@ bald-elf64-view
 bald-env
 bald-error
 bald-error-core
+bald-fast-relink-plan
 bald-file-ranges
 bald-folded-sections
+bald-gc-edges
 bald-gcc-lto-policy
 bald-gcc-options
 bald-graph-components
@@ -106,6 +109,7 @@ bald-macho-incr-chain-imports
 bald-macho-incr-ranges
 bald-macho-incr-symtab-stale
 bald-macho-incr-tables
+bald-macho-incr-thunks
 bald-macho-known-addresses
 bald-macho-live
 bald-macho-read
@@ -125,8 +129,10 @@ bald-msvc-reader
 bald-msvc-syntax
 bald-name-routes
 bald-output-apply-aarch64
+bald-output-apply-aarch64-auth
 bald-output-apply-aarch64-rare
 bald-output-apply-arm
+bald-output-apply-sh4
 bald-output-apply-util
 bald-output-eh-reloc
 bald-output-prepare
@@ -167,6 +173,7 @@ bald-riscv-isa-implications
 bald-script-clause-policy
 bald-script-decls
 bald-script-env
+bald-script-expr
 bald-script-name
 bald-script-name-lex
 bald-script-number

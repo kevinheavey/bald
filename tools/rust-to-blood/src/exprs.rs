@@ -109,6 +109,12 @@ pub struct Cx<'a, 'tcx> {
     pub expanding: Vec<DefId>,
     /// Functions that expanded closures were given as arguments.
     pub output: Option<Ty<'tcx>>,
+    /// See `pats::tried_again`.
+    pub tried_again: std::collections::HashSet<Span>,
+    /// The parameters that are lists of copies.
+    pub copied_lists: Vec<String>,
+    /// Whether the function can put views into something of its caller's.
+    pub keeps_views: bool,
     /// `mut` bindings of a condition; its body starts with copies of them.
     pub pending_copies: Vec<(rustc_hir::HirId, String, Ty<'tcx>)>,
     /// Variables that hold a `&mut [T]`, by their text `base[from..to]`: `from` and `to` are variables.
@@ -259,6 +265,7 @@ fn written<'tcx>(
     let span = cx.tr.tcx.def_span(def);
     cx.at = span;
     cx.output = Some(sig.output());
+    cx.keeps_views = cx.tr.stores_views(sig.inputs());
     cx.check_drops(true)?;
     let mut params = Vec::new();
     let mut starts = Vec::new();
@@ -288,10 +295,27 @@ fn written<'tcx>(
             continue;
         }
         let shown = cx.fresh(&hint);
+        if let Some(of) = cx.tr.owned_option(def.to_def_id(), &sig, i) {
+            let (own, lent) = cx.owned_param(&shown, of, t, span)?;
+            params.push(format!("move {shown}: {own}"));
+            names.push(shown);
+            if let Some(pat) = &param.pat {
+                match pat.kind {
+                    thir::PatKind::Binding { mode: b, var, subpattern: None, .. } if b.1.is_not() => {
+                        cx.vars.insert(var.0, Var::Text(lent));
+                    }
+                    _ => starts.push((pat.clone(), lent, t)),
+                }
+            }
+            continue;
+        }
         let (mode, mut text) = match cx.tr.perhaps(t) {
             Some(_) => ("", "bool".to_owned()),
             None => cx.param(t, span)?,
         };
+        if stores && cx.copies_list(def.to_def_id(), sig.inputs(), i) {
+            text = cx.copied_list_type(&shown);
+        }
         if stores && text == "view str" && cx.tr.only_looked_at(def.to_def_id(), i) {
             // Blood would take it that a `view` gets into what the function was lent.
             text = "str".into();
@@ -353,6 +377,7 @@ fn written<'tcx>(
     };
     let mut lines = std::mem::take(&mut cx.out);
     let mut own = cx.body(body, false)?;
+    cx.with_copies(&mut own);
     crate::gaps::given_back(&mut own);
     cx.part_params(&mut own, span)?;
     cx.read_lent(&mut own);
@@ -512,6 +537,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             needs: BTreeSet::new(),
             expanding: Vec::new(),
             output: None,
+            keeps_views: false,
+            copied_lists: Vec::new(),
+            tried_again: Default::default(),
             pending_copies: Vec::new(),
             windows: HashMap::new(),
             items: HashSet::new(),
@@ -685,6 +713,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             needs: self.needs.clone(),
             expanding: self.expanding.clone(),
             output: self.output,
+            keeps_views: self.keeps_views,
+            copied_lists: self.copied_lists.clone(),
+            tried_again: self.tried_again.clone(),
             pending_copies: self.pending_copies.clone(),
             windows: self.windows.clone(),
             items: self.items.clone(),
@@ -1461,6 +1492,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.bind_perhaps(pat, init)?
             || self.bind_lazy(pat, init, pat.span)?
             || self.bind_rows(pat, init)?
+            || self.bind_chosen_iter(pat, init)?
             || self.bind_carried(pat, init)?
         {
             return Ok(());
@@ -1687,7 +1719,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     && mode.0 != rustc_ast::ByRef::No
                     && self.is_path(text)
                     && !text.contains('[')
-                    && text.split_once('.').is_some_and(|(of, _)| self.items.contains(of));
+                    && text.split_once('.').is_some_and(|(of, _)| self.items.contains(of))
+                    // It also takes one that a function may keep for a view of the loop's variable.
+                    && !(self.keeps_views && matches!(t.kind(), ty::Adt(..)) && shown.starts_with("view "));
                 // `|&x|`: Blood makes no `Ok(x)` of a view.
                 let copied = self.is_view(text) && matches!(t.kind(), ty::Tuple(_) | ty::Adt(..)) && self.tr.is_copy(t);
                 let made = (part || self.items.contains(text) && !copied) && mode.1.is_not();
@@ -3926,7 +3960,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     pub fn copy_of(&self, text: &str) -> String {
-        format!("{}.{}()", atom(text), if self.views.contains(text) { "to_owned" } else { "clone" })
+        format!(
+            "{}.{}()",
+            atom(text),
+            if self.views.contains(text) || text.ends_with(".view()") { "to_owned" } else { "clone" }
+        )
     }
 
     /// An argument text with the mode that its type asks for.
@@ -4062,6 +4100,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.calls.insert(name.clone());
         let inputs = sig.inputs().to_vec();
         let mut texts = self.operands(args, |cx, i, e| cx.struct_arg(e, inputs[i]))?;
+        for (i, text) in texts.iter_mut().enumerate() {
+            if let Some(of) = self.tr.owned_option(def, &sig, i) {
+                *text = self.owned_argument(text, of, span)?;
+            }
+            if self.copies_list(def, &inputs, i) {
+                self.copied_list_argument(text, span)?;
+            }
+        }
         let views = |t: Ty<'tcx>, cx: &Self| t.is_ref() || cx.tr.holds_view(t);
         // Blood takes a result that lives for ever for a view of what the function may change.
         let lasts = !self.tr.recurs(def)

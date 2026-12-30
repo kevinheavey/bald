@@ -62,6 +62,8 @@ fn template(method: &str, t: &str) -> Option<(String, String, String)> {
             let edge = if signed { format!(" || a == {min} && b == -1") } else { String::new() };
             made(two, option, format!("if b == 0{edge} {{ .None }} else {{ .Some(a {op} b) }}"))
         }
+        "wrapping_div" if signed => made(two, same, "if b == -1 { -a } else { a / b }".into()),
+        "wrapping_rem" if signed => made(two, same, "if b == -1 { 0 } else { a % b }".into()),
         "checked_neg" if signed => made(one, option, format!("if a == {min} {{ .None }} else {{ .Some(-a) }}")),
         "checked_neg" => made(one, option, "if a == 0 { .Some(0) } else { .None }".into()),
         "checked_shl" | "checked_shr" => {
