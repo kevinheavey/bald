@@ -89,6 +89,44 @@ cases = "DirectiveCases"
 "P.Insts.CoreOpsFunctionFnOnceTupleSharedABCow.call_once" = "fun f x => f x"
 "memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
 
+[coff-directive-option]
+roots = ["crate::DirectiveOption::of", "crate::DirectiveOption::mask", "crate::DirectiveKinds::of", "crate::DirectiveKinds::positions"]
+modules = { Straight = [], LoopRounds = [], ByteText = [], DirectiveNames = ["known_exact", "kind_exact", "lookup_exact"], DirectiveNameExample = ["third"] }
+cases = "DirectiveNameCases"
+
+[coff-directive-option.models]
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
+"core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint" = "fun _ => fail .undef"
+
+[pe-export-request]
+roots = ["crate::parse_export"]
+include = ["bald_args_spelling::auto_radix_digits", "bald_pe_write_types::ExportTarget", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_"]
+modules = { Straight = [], StubBytes = [], ByteText = [], CliText = [], LiteralText = [], WordText = [], OwnedText = [], OrdinalWords = ["ordinal_exact"], ExportWords = ["names_exact", "attribute_exact", "attributes_exact", "request_exact"], LoopRounds = [], ExportWordExample = ["exported"] }
+cases = "ExportWordCases"
+
+[pe-export-request.models]
+"core.num.U16.from_str_radix" = "fun s r => do let v ← core.num.U64.from_str_radix s r; ok (match v with | .Ok n => if h : n.val < 2^16 then .Ok (.ofNatCore n.val h) else .Err ⟨.PosOverflow⟩ | .Err e => .Err e)"
+"bstr.bstring.BString" = "alloc.vec.Vec Std.U8"
+"bald_pe_export_request.ExportRequest" = "arbitrary"
+"bstr.bstring.BString.Insts.CoreConvertFromSharedASliceU8.from" = "fun s => alloc.slice.Slice.to_vec core.clone.CloneU8 s"
+"bstr.bstring.BString.Insts.CoreCloneClone.clone" = "fun v => ok v"
+"bstr.bstring.BString.Insts.CoreFmtDisplay.fmt" = "fail"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"anyhow.Error.Insts.AnyhowContextExtStdError.ext_context" = "fun _ _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
+"bald_error.unsupported" = "fun _ => ok ()"
+"core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
+"core.str.error.Utf8Error" = "Unit"
+"core.str.error.Utf8Error.Insts.CoreFmtDebug.fmt" = "fail"
+"core.str.error.Utf8Error.Insts.CoreFmtDisplay.fmt" = "fail"
+"Shared0Slice.Insts.CoreDefaultDefault.default" = "ok (Slice.new T)"
+"core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun s t => ok (decide (s.val.map core.str.lowerAscii = t.val.map core.str.lowerAscii))"
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"memchr_1.memchr.memrchr" = "fun x s => ok (if h : s.val.reverse.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.length - 1 - s.val.reverse.findIdx (· == x)) (by have := s.property; scalar_tac)) else none)"
+"memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
+
 [pe-directory-merge]
 roots = ["crate::place_alias", "crate::pack"]
 include = ["bald_pe_write_plan::OutSec", "bald_arithmetic::_"]

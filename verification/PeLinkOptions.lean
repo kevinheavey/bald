@@ -132,28 +132,6 @@ def Job.weaks (j : Job) : WeakRule :=
   | .gnu => if j.bfd then .first else .defined
   | .microsoft => if j.visual then .alias else if j.mingw then .defined else .single
 
-def digitOf (c : Char) : Option Nat :=
-  if '0' ≤ c && c ≤ '9' then some (c.toNat-48)
-  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat-87)
-  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat-55) else none
-
-def inBase (b : Nat) (cs : List Char) : Option Nat :=
-  if cs.isEmpty then none else
-    cs.foldlM (fun n c => (digitOf c).bind fun d => if d < b then some (n*b+d) else none) 0
-
-/-- As in C, with a prefix for hexadecimal and octal numbers. -/
-def number (s : String) : Result Nat :=
-  let read := match s.toList with
-    | '0'::'x'::cs | '0'::'X'::cs => inBase 16 cs
-    | '0'::c::cs => inBase 8 (c::cs)
-    | cs => inBase 10 cs
-  match read with
-  | some n => .ok n
-  | none => .error s!"invalid number {s}"
-
-/-- The parts of a word between a character. -/
-def fields (s : String) (c : Char) : List String := (s.toList.splitOn c).map String.ofList
-
 /-- `RESERVE[,COMMIT]`. -/
 def readSizes (old : Nat × Nat) (s : String) : Result (Nat × Nat) := do
   match fields s ',' with

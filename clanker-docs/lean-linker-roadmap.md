@@ -3828,7 +3828,7 @@ what is read and chosen, `Assigned` for addresses. Streams 143 to 149 have the o
 | E. [Liveness](#stream-148-pe-liveness) | `Keeps` | `Selected.Fits` | The walk, its start, its search for names and the COMDAT roles of an object are proved. Left: what the rows of its tables mean (`Lookup.Fits`) | Medium |
 | F. [Selection](#stream-144-pe-selection) | `Call.load`, `Gathered.clashes` | H: what a file says. It gives `Selected.Fits.names` | The order of loading in `bald-pe-extract-queue`, then weak and COMDAT definitions | Large |
 | G. [Tables, exceptions and resources](#stream-149-pe-tables-exceptions-and-resources) | `Tabled`, `Excepted`, `Resourced` | `Selected.Fits`, `Assigned.Fits`, D's order in tables, C's bytes | The rows of `.pdata`, then `_tls_used` and the load configuration | Medium |
-| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries and how `.drectve` is cut into options. Next what each of those options means, and definition files | Large |
+| H. [Reading](#stream-145-reading-pe-links) | Arguments, libraries and objects | Nothing. It gives `Selected.Fits.same` and `Means` of the headers | Header options of `lld-link`, and the sections, symbols, relocations, COMDAT groups and weak names of objects are done, and so are members of libraries, how `.drectve` is cut into options, and exports. Next the other options of `.drectve`, and definition files | Large |
 
 F and H decide what the records of the others mean. A and B gain most from what is proved.
 
@@ -3941,9 +3941,9 @@ The other stages take for granted that Bald's records say what is in the command
 **Done:** the header options of `lld-link` and `link.exe`, one by one and as a whole command, and what the driver makes of them together with definition files and `.drectve`.
 [The claim's document](pe-link-claim.md#from-the-command-to-the-headers) says what that takes for granted.
 
-**Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records and the headers of libraries](pe-link-claim.md#reading-a-library), for each file that both accept. [How `.drectve` is cut into options](pe-link-claim.md#reading-drectve).
+**Done:** [the symbols, sections, contents, relocations, COMDAT groups and weak names of an object](pe-link-claim.md#reading-an-object), and [import records and the headers of libraries](pe-link-claim.md#reading-a-library), for each file that both accept. [How `.drectve` is cut into options, and what `/export` asks for](pe-link-claim.md#reading-drectve).
 
-**Next:** what each option of `.drectve` means, and definition files.
+**Next:** the other options of `.drectve`, and definition files.
 Then the options of `ld.lld` and GNU ld.
 
 **It gives** `Means` in [PeHeaderStage](../verification/aeneas/PeHeaderStage.lean) and `Selected.Fits.same` in [PeLinkBald](../verification/PeLinkBald.lean): that a file in Bald's list has the sections and symbols of the claim's.

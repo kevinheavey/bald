@@ -7,6 +7,33 @@ module definition files. -/
 namespace PeLink.Link
 open CoreLink
 
+/-! ### Numbers -/
+
+def digitOf (c : Char) : Option Nat :=
+  if '0' ≤ c && c ≤ '9' then some (c.toNat-48)
+  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat-87)
+  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat-55) else none
+
+def inBase (b : Nat) (cs : List Char) : Option Nat :=
+  if cs.isEmpty then none else
+    cs.foldlM (fun n c => (digitOf c).bind fun d => if d < b then some (n*b+d) else none) 0
+
+/-- As in C, with a prefix for hexadecimal and octal numbers. -/
+def number (s : String) : Result Nat :=
+  let read := match s.toList with
+    | '0'::'x'::cs | '0'::'X'::cs => inBase 16 cs
+    | '0'::c::cs => inBase 8 (c::cs)
+    | cs => inBase 10 cs
+  match read with
+  | some n => .ok n
+  | none => .error s!"invalid number {s}"
+
+/-- The parts of a word between a character. -/
+def fields (s : String) (c : Char) : List String := (s.toList.splitOn c).map String.ofList
+
+/-- An ordinal, once it is read. -/
+def ordinalOf (s : String) (n : Nat) : Result Nat := if 0 < n && n < 65536 then .ok n else .error s!"invalid ordinal {s}"
+
 /-- One request to export something. -/
 structure Offered where
   /-- What importers call it. -/
@@ -49,10 +76,10 @@ def decorate (e : Offered) (m : Machine) (gnu directive : Bool) : Offered :=
     { e with link, symbol := if e.forward.isSome then "" else full e.symbol
              name := if link.startsWith "_" && (gnu || !link.contains '@') then (link.drop 1).toString else link }
 
-def number (e : Offered) (s : String) : Result Offered :=
-  match s.toNat? with
-  | some n => if s.toList.all Char.isDigit && 0 < n && n < 65536 then .ok { e with ordinal := some n } else .error s!"invalid ordinal {s}"
-  | none => .error s!"invalid ordinal {s}"
+/-- `read` is how the number is written. Nothing reads one after NONAME. -/
+def number (e : Offered) (read : String → Result Nat) (s : String) : Result Offered := do
+  require (!e.nameless) s!"an ordinal after NONAME for export {e.name}"
+  return { e with ordinal := some (← ordinalOf s (← read s)) }
 
 /-- A word after the name. None if it is not one of these. -/
 def word (e : Offered) (s : String) : Option Offered :=
@@ -78,7 +105,7 @@ def parse (s : String) : Result Offered := do
     | [name,symbol] => pure (of name (some symbol))
     | _ => throw s!"invalid export {s}"
   let e ← rest.foldlM (init := e) fun e w =>
-    if w.startsWith "@" then e.number (w.drop 1).toString else
+    if w.startsWith "@" then e.number Link.number (w.drop 1).toString else
       match e.word w with
       | some e => .ok e
       | none => .error s!"unsupported export {s}"
@@ -168,38 +195,8 @@ private def bare (s : String) : String := if s.startsWith "\"" then (s.drop 1).t
 /-- Whether a word can be a name. -/
 private def isWord (s : String) : Bool := !["=","==",","].contains s
 
-/-- The words after an export's name. An `@` that no number follows begins the next name. -/
-private def attributes (e : Offered) : Nat → List String → Result (Offered × List String)
-  | 0, ws => .ok (e,ws)
-  | fuel+1, ws =>
-    match ws with
-    | "@"::n::ws => do attributes (← e.number n) fuel ws
-    | "=="::_ => .error s!"unsupported other name for export {e.name}"
-    | w::rest =>
-      if w.startsWith "@" && ((w.drop 1).toString.toList.head?.any Char.isDigit) then do attributes (← e.number (w.drop 1).toString) fuel rest
-      else match e.word w with
-        | some e => attributes e fuel rest
-        | none => .ok (e,ws)
-    | [] => .ok (e,[])
-
-private def offers (d : Definition) : Nat → List String → Result (Definition × List String)
-  | 0, ws => .ok (d,ws)
-  | fuel+1, ws =>
-    match ws with
-    | [] => .ok (d,[])
-    | name::rest =>
-      if keywords.contains name then .ok (d,ws)
-      else if !isWord name then .error s!"unexpected {name}"
-      else do
-        let (symbol,rest) ← match rest with
-          | "="::s::rest => if isWord s then pure (some (named (bare s)),rest) else throw s!"unexpected {s}"
-          | "="::[] => throw s!"export {name} stands for nothing"
-          | _ => pure (none,rest)
-        let (e,rest) ← attributes (.of (named (bare name)) symbol) (rest.length+1) rest
-        offers { d with exports := addExport d.exports (← e.check) } fuel rest
-
 /-- As in C, but for the prefix `0X`, which GNU ld does not read. -/
-private def number (s : String) : Result Nat :=
+def number (s : String) : Result Nat :=
   let digits := fun (b : Nat) (cs : List Char) => cs.foldlM (init := 0) fun n c =>
     let d := if c.isDigit then c.toNat-48 else if 'a' ≤ c && c ≤ 'f' then c.toNat-87 else if 'A' ≤ c && c ≤ 'F' then c.toNat-55 else b
     if d < b then some (n*b+d) else none
@@ -212,35 +209,68 @@ private def number (s : String) : Result Nat :=
   | some n => .ok n
   | none => .error s!"invalid number {s}"
 
-private def decimal (s : String) : Result Nat := match s.toNat? with
+def decimal (s : String) : Result Nat := match s.toNat? with
   | some n => .ok n
   | none => .error s!"invalid number {s}"
+
+/-- GNU ld reads ordinals as in C, too, but LLD doesn't. -/
+def ordinals (bfd : Bool) : String → Result Nat := if bfd then number else decimal
+
+/-- The words after an export's name. An `@` that no number follows begins the next name. -/
+private def attributes (bfd : Bool) (e : Offered) : Nat → List String → Result (Offered × List String)
+  | 0, ws => .ok (e,ws)
+  | fuel+1, ws =>
+    match ws with
+    | "@"::n::ws => do attributes bfd (← e.number (ordinals bfd) n) fuel ws
+    | "=="::_ => .error s!"unsupported other name for export {e.name}"
+    | w::rest =>
+      if w.startsWith "@" && ((w.drop 1).toString.toList.head?.any Char.isDigit) then do attributes bfd (← e.number (ordinals bfd) (w.drop 1).toString) fuel rest
+      else match e.word w with
+        | some e => attributes bfd e fuel rest
+        | none => .ok (e,ws)
+    | [] => .ok (e,[])
+
+private def offers (bfd : Bool) (d : Definition) : Nat → List String → Result (Definition × List String)
+  | 0, ws => .ok (d,ws)
+  | fuel+1, ws =>
+    match ws with
+    | [] => .ok (d,[])
+    | name::rest =>
+      if keywords.contains name then .ok (d,ws)
+      else if !isWord name then .error s!"unexpected {name}"
+      else do
+        let (symbol,rest) ← match rest with
+          | "="::s::rest => if isWord s then pure (some (named (bare s)),rest) else throw s!"unexpected {s}"
+          | "="::[] => throw s!"export {name} stands for nothing"
+          | _ => pure (none,rest)
+        let (e,rest) ← attributes bfd (.of (named (bare name)) symbol) (rest.length+1) rest
+        offers bfd { d with exports := addExport d.exports (← e.check) } fuel rest
 
 private def sizes : List String → Result ((Nat × Option Nat) × List String)
   | a::","::b::ws => do return ((← number a,some (← number b)),ws)
   | a::ws => do return ((← number a,none),ws)
   | [] => .error "missing size"
 
-private def statements (d : Definition) : Nat → List String → Result Definition
+private def statements (bfd : Bool) (d : Definition) : Nat → List String → Result Definition
   | 0, _ => .error "the file is too long"
   | fuel+1, ws =>
     match ws with
     | [] => .ok d
     | "EXPORTS"::ws => do
-      let (d,ws) ← offers d (ws.length+1) ws
-      statements d fuel ws
+      let (d,ws) ← offers bfd d (ws.length+1) ws
+      statements bfd d fuel ws
     | "HEAPSIZE"::ws => do
       let (n,ws) ← sizes ws
-      statements { d with heap := some n } fuel ws
+      statements bfd { d with heap := some n } fuel ws
     | "STACKSIZE"::ws => do
       let (n,ws) ← sizes ws
-      statements { d with stack := some n } fuel ws
+      statements bfd { d with stack := some n } fuel ws
     | "VERSION"::v::ws => do
       let version ← match v.splitOn "." with
         | [a] => do pure (← decimal a,0)
         | [a,b] => do pure (← decimal a,← decimal b)
         | _ => throw s!"invalid version {v}"
-      statements { d with version := some version } fuel ws
+      statements bfd { d with version := some version } fuel ws
     | kind::ws =>
       if kind != "LIBRARY" && kind != "NAME" then .error s!"unsupported statement {kind}" else do
         if ws.head? == some "BASE" then throw s!"{kind} needs a name before BASE"
@@ -252,12 +282,13 @@ private def statements (d : Definition) : Nat → List String → Result Definit
               ({ d with name := some (if name.contains '.' then name else name ++ if kind == "NAME" then ".exe" else ".dll") },rest)
           | [] => (d,ws)
         match ws with
-        | "BASE"::"="::n::ws => do statements { d with base := some (← number n) } fuel ws
-        | ws => statements d fuel ws
+        | "BASE"::"="::n::ws => do statements bfd { d with base := some (← number n) } fuel ws
+        | ws => statements bfd d fuel ws
 
-def parse (text : String) : Result Definition := do
+/-- `bfd` as GNU ld reads it, and not LLD. -/
+def parse (text : String) (bfd : Bool := false) : Result Definition := do
   let words := (← scan [] [] text.toList).reverse
-  statements {} (words.length+1) words
+  statements bfd {} (words.length+1) words
 
 end Definition
 end PeLink.Link

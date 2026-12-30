@@ -580,14 +580,40 @@ def directives(root):
             (work / "main.o").write_bytes(coff(*parts))
             expect(work, f"two texts by {path} as {parts}", passes, "app.dll", args, called)
             count += not passes
-    # A word that is no option, which LLD refuses.
-    (work / "main.o").write_bytes(coff(" xexport:f "))
-    if subprocess.run([LINKERS["lld"], *lld], cwd=work, capture_output=True).returncode != 1:
-        ERRORS.append("LLD takes a word without a slash for an option")
-    result = subprocess.run([REPLAY, "app.dll", "lld-link", *lld], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    if result.returncode != 1 or "unsupported directive" not in result.stdout:
-        ERRORS.append(f"the Lean linker takes a word without a slash for an option: {result.stdout}")
-    return f"directives: {len(calls)} links accepted, {count} rejected for other objects"
+    # A word that is no option, a number after NONAME, and one that is not octal. LLD refuses them.
+    for text, reason in ("xexport:f", "unsupported directive"), ("/export:f,noname,@1", "after NONAME"), ("/export:f,@08", "invalid number"):
+        (work / "main.o").write_bytes(coff(f" {text} "))
+        if subprocess.run([LINKERS["lld"], *lld], cwd=work, capture_output=True).returncode != 1:
+            ERRORS.append(f"LLD reads {text}")
+        result = subprocess.run([REPLAY, "app.dll", "lld-link", *lld], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode != 1 or reason not in result.stdout:
+            ERRORS.append(f"the Lean linker reads {text}: {result.stdout}")
+    # Ordinals are written as in C in `/export`, and in definition files for GNU ld but not for LLD.
+    accepted = len(calls)
+    for called, path, args in calls:
+        if called == "lld-link":
+            write = lambda n: (work / "main.o").write_bytes(coff(f" /export:f,@{n} "))
+        else:
+            (work / "main.o").write_bytes(coff())
+            write = lambda n: (work / "main.def").write_text(f"EXPORTS\nf @{n}\n")
+            args = [*args, "main.def"]
+        write("010")
+        run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+        same, other = ("10", "8") if called == "ld.lld" else ("8", "10")
+        for number, passes in ("010", True), (same, True), (other, False):
+            write(number)
+            expect(work, f"ordinal 010 by {path} as {number}", passes, "app.dll", args, called)
+            accepted, count = accepted + passes, count + (not passes)
+    # A target with a dot is in another DLL, wherever the dot is. Bald refuses one in front of a name without another.
+    for called, path, args in calls:
+        if called == "lld-link":
+            (work / "main.o").write_bytes(coff(" /export:f=.a.b "))
+            run(path, *args, where=work, env={**os.environ, "BALD_CACHE": "0"})
+            expect(work, f"a forwarder by {path}", True, "app.dll", args, called)
+            (work / "main.o").write_bytes(coff(" /export:f "))
+            expect(work, f"a forwarder by {path} as an export", False, "app.dll", args, called)
+            accepted, count = accepted + 1, count + 1
+    return f"directives: {accepted} links accepted, {count} rejected for other objects"
 
 
 def folds(root):

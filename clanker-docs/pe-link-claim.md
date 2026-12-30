@@ -391,13 +391,20 @@ take a member for an object, or both for an import record.
 What is left:
 
 - The loop over the headers in `bald_coff_archive::walk`, which also reads the symbol index, and thin archives.
-- What each option of a `.drectve` section means, once it is cut out as below. Definition files.
+- What the options of a `.drectve` section other than exports and those about the headers mean. Definition files.
+- `-export` in the objects of a MinGW link, which Bald reads with other code.
 
 ### Reading `.drectve`
 
 An object can ask for exports, libraries and more in the text of a `.drectve` section. `options_exact` in [DirectiveReads](../verification/aeneas/DirectiveReads.lean) says that `bald_coff_directives` finds the options in a text that the
 Lean linker finds, in the same order and each with the same name and value. It asks nothing of the text. [DirectiveTokens](../verification/aeneas/DirectiveTokens.lean) does one word: Bald goes over whole runs of bytes and copies
 a word only if quotation marks need it, and the Lean linker goes one character at a time. The proof is about Bald's plain search for the end of a run. A test compares the one with SSE2 to it.
+
+Bald looks for some kinds of options in every object, so it keeps a table with the kind of each. `kind_exact` in [DirectiveNames](../verification/aeneas/DirectiveNames.lean) says that a name means the option with that name in lower case, as
+in the Lean linker, and `lookup_exact` that a search gives the place and kind of each option that was asked for, in order.
+
+`request_exact` in [ExportWords](../verification/aeneas/ExportWords.lean) is about the value of `/export`: if both take it, they agree on the name, the symbol or the name in another DLL that it stands for, the ordinal, whether it has only that, and
+`DATA`, `CONSTANT` and `PRIVATE`. The Lean linker takes no `EXPORTAS`. Ordinals can have the prefixes of C there, `@010` is 8 ([OrdinalWords](../verification/aeneas/OrdinalWords.lean)). In a definition file that is so for GNU ld, and LLD reads 10.
 
 If an object has several such sections, LLD obeys only the last and GNU ld only the first (`ObjectFile.words`). That Bald does so is tested, not proved.
 
