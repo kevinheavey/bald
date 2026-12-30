@@ -159,6 +159,9 @@ UnwindSpans = ["spans_run"]
 UnwindPrune = ["keep_cies_run", "pack_run", "grow_run", "repoint_run"]
 UnwindPruned = ["pruned"]
 UnwindAccepted = ["spans_read"]
+UnwindPrunedExample = ["holds", "read_alike"]
+UnwindTableExample = ["regular_", "compressed_", "compacted_", "winner_", "linked_"]
+UnwindPadExample = ["padded_"]
 UnwindHeld = ["leads_iff"]
 UnwindSuits = ["suits"]
 
@@ -302,7 +305,7 @@ MachoTrieExport = ["export_flags", "payload_exports", "terminal_bytes", "append_
 roots = ["crate::implicit::Ordinal::section", "crate::implicit::Field::decode", "crate::implicit::Field::pair", "crate::implicit::containing", "crate::implicit::subtractor", "crate::implicit::check_ordinals"]
 include = ["bald_macho_types::_"]
 cases = "FramePairCases"
-modules = { Straight = [], FramePair = ["check_ordinals_iff", "section_ordinal", "containing_exact", "decode_exact", "pair_exact", "subtractor_kind"] }
+modules = { Straight = [], FramePair = ["check_ordinals_iff", "section_ordinal", "containing_exact", "decode_exact", "pair_exact", "subtractor_kind"], FramePairExample = ["found"] }
 
 [macho-incr-exports]
 uses = ["binary-read"]

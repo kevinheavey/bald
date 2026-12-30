@@ -294,7 +294,7 @@ theorem compressed_written (es : Slice Item) (personalities : Slice Std.U32) (fi
           (made fs common ps personalities.val finish).length < 2^32 ∧
           raw out.val = made fs common ps personalities.val finish)) ∨
       (∃ why, r = .Err why) ∧ (¬ Increasing finish.val es.val ∨
-        ∃ fs common ps, Folded x86 es.val fs ∧ Divides (common.map (·.val)) fs ps ∧
+        ∃ fs common ps, Folded x86 es.val fs ∧ Divides (common.map (·.val)) fs ps ∧ common.length ≤ 127 ∧
           2^32 ≤ (made fs common ps personalities.val finish).length)) := by
   obtain ⟨r,checked,is⟩ := UnwindRegular.order es finish
   rcases is with ⟨rfl,sorted⟩ | ⟨⟨why,rfl⟩,unsorted⟩
@@ -331,7 +331,7 @@ theorem compressed_written (es : Slice Item) (personalities : Slice Std.U32) (fi
               (made fs common ps personalities.val finish).length < 2^32 ∧
               raw out.val = made fs common ps personalities.val finish)) ∨
           (∃ why, r = .Err why) ∧ (¬ Increasing finish.val es.val ∨
-            ∃ fs common ps, Folded x86 es.val fs ∧ Divides (common.map (·.val)) fs ps ∧
+            ∃ fs common ps, Folded x86 es.val fs ∧ Divides (common.map (·.val)) fs ps ∧ common.length ≤ 127 ∧
               2^32 ≤ (made fs common ps personalities.val finish).length)) := by
       obtain ⟨r,run,is⟩ := UnwindTable.table_written (alloc.vec.Vec.deref fs) common (alloc.vec.Vec.deref ps) personalities finish
         (by rw [deref_val,deref_val]; exact good) few (by rw [deref_val]; exact UnwindRegular.few order)
@@ -339,7 +339,7 @@ theorem compressed_written (es : Slice Item) (personalities : Slice Std.U32) (fi
       refine ⟨r,run,?_⟩
       rcases is with ⟨small,out,rfl,is⟩ | ⟨large,rfl⟩
       · exact .inl ⟨out,rfl,sorted,fun h => absurd h none,fun _ => ⟨_,_,_,folded,good,few,small,is⟩⟩
-      · exact .inr ⟨⟨_,rfl⟩,.inr ⟨_,_,_,folded,good,large⟩⟩
+      · exact .inr ⟨⟨_,rfl⟩,.inr ⟨_,_,_,folded,good,few,large⟩⟩
     obtain ⟨b1,mostly⟩ := mostly_dwarf (alloc.vec.Vec.deref fs) x86
     cases b1 with
     | true =>

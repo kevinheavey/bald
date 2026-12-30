@@ -46,7 +46,6 @@ macho	macho-dyld	MachoTableReads	MachoTableReads.weak_right	152
 macho	macho-dylib	MachoDylibRead	MachoDylibRead.read_dylib_ok	150
 macho	macho-dylib-plan	MachoProvide	MachoProvide.library_is	141
 macho	macho-dylib-plan	MachoProvide	MachoProvide.loaded_is	141
-macho	macho-eh-prune	FramePair	bald_macho_eh_prune.containing_exact	153
 macho	macho-exports	MachoOfferList	MachoOfferList.collected	152
 macho	macho-exports	MachoOfferStage	MachoOfferStage.listed	152
 macho	macho-fat	MachoFatChoice	MachoFatChoice.choose_reference	150
@@ -107,16 +106,7 @@ macho	macho-trie-node	MachoTrieExport	MachoTrieExport.append_node	152
 macho	macho-trie-node	MachoTrieExport	MachoTrieExport.payload_exports	152
 macho	macho-trie-node	MachoTrieLayout	MachoTrieLayout.lay_out	152
 macho	macho-trie-node	MachoTrieWhole	MachoTrieWhole.trie_reads	152
-macho	macho-unwind-write	UnwindAccepted	UnwindAccepted.spans_read	153
-macho	macho-unwind-write	UnwindCompressed	UnwindCompressed.compressed_reads	153
-macho	macho-unwind-write	UnwindEncoding	UnwindEncoding.linked_loads	153
-macho	macho-unwind-write	UnwindFinish	UnwindFinish.compacted	153
 macho	macho-unwind-write	UnwindImage	UnwindImage.unwinding	153
-macho	macho-unwind-write	UnwindMerge	UnwindMerge.winner	153
-macho	macho-unwind-write	UnwindPad	UnwindPad.padded	153
-macho	macho-unwind-write	UnwindPruned	UnwindPruned.pruned	153
-macho	macho-unwind-write	UnwindRegular	UnwindRegular.regular_reads	153
-macho	macho-unwind-write	UnwindRegular	UnwindRegular.regular_sized	153
 macho	macho-unwind-write	UnwindSuits	UnwindSuits.suits	153
 pe	bucket-sort	SortFew	SortFew.sort_by_few_stable	147
 pe	bucket-sort	SortScatter	SortScatter.scatter_ok	147
