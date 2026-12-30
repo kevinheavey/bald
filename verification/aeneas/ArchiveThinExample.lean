@@ -66,7 +66,7 @@ theorem one_table : OneTable octets := by
   rw [alone p hp a,alone q hq b]
 
 /-- **Both find the paths `a.o` and `l.a`,** and take the member at 68 of the second. -/
-theorem both : ∃ a b, CoreLink.Archive.read (bytes data.val) = .ok [a,b] ∧ a.name.toList.map Char.toNat = ascii "a.o" ∧ nums file_.name.val = ascii "a.o" ∧
+theorem paths_same : ∃ a b, CoreLink.Archive.read (bytes data.val) = .ok [a,b] ∧ a.name.toList.map Char.toNat = ascii "a.o" ∧ nums file_.name.val = ascii "a.o" ∧
     b.name.toList.map Char.toNat = ascii "l.a" ∧ nums member_.name.val = ascii "l.a" ∧ origin_.val = 68 ∧ b.inner = some 68 := by
   refine ⟨_,_,lean_,?_⟩
   have members : found.members.val = [(78#usize,2#usize),(138#usize,3#usize)] := by decide +kernel
@@ -94,5 +94,5 @@ theorem both : ∃ a b, CoreLink.Archive.read (bytes data.val) = .ok [a,b] ∧ a
   have k := two.known table field2 _ (by decide +kernel) origin__run [53] ([54,56]++List.replicate 11 32) (by rw [data_]; decide +kernel) (by decide) (by decide)
     ⟨[54,56],_,rfl,by decide,by decide,fun c m => (List.mem_replicate.mp m).2⟩ (by rw [show value ([54,56]++List.replicate 11 32) = 68 by decide +kernel]; scalar_tac)
   exact ⟨a.1,a.2,b.1,b.2,by simpa using k,rfl⟩
-#print axioms both
+#print axioms paths_same
 end ArchiveThinExample
