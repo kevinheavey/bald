@@ -247,7 +247,7 @@ def job (len : Std.Usize) : Option (Option (Nat × Nat × Nat)) :=
   | .ok (.Ok j) => some (j.map fun j => (j.file.start.val,j.file.end.val,j.rva.val))
   | _ => none
 
-def PlaceFile := job 1024#usize
+def PlaceFile := job 2048#usize
 def PlaceMemory := job 1024#usize
 /-- The file ends before the section does. -/
 def PlaceEnd := (job 532#usize,job 531#usize)
