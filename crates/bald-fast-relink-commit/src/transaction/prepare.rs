@@ -3,7 +3,7 @@ use crate::{
     patched_identity, write_cache_rename_fields, write_code_root, write_note_time, write_patch_fields,
     write_repair_fields,
 };
-use bald_fast_relink_plan::{CacheRenamePlan, FastPatchPlan, ForeignChanges, NullUpdatePlan};
+use bald_fast_relink_plan::{CacheRenamePlan, CacheUpdatePlan, FastPatchPlan, ForeignChanges, NullUpdatePlan};
 use bald_input_cache_format::CacheHeader;
 use std::{io, path::Path};
 
@@ -11,6 +11,9 @@ pub(crate) struct PreparedNull<'c>(Transaction<'c>);
 
 impl<'c> Transaction<'c> {
     pub(crate) fn prepare_null(mut self, plan: &NullUpdatePlan) -> Option<PreparedNull<'c>> {
+        // Inputs restored with new times or renamed all repair their fields
+        // here: 32,000 renamed objects took 2.1 s with a `pwrite` for each.
+        self.map_for(field_owners(plan));
         let valid = write_repair_fields(plan, &mut |at, bytes| self.write(at, bytes))
             && plan
                 .rename
@@ -26,10 +29,8 @@ impl<'c> Transaction<'c> {
             return None;
         }
         // Keep the established small-batch writes; the paired crossover sweep
-        // starts the mapped route at 64 patched files.
-        if bald_performance_policy::fast_relink::PRODUCTION.mapped_commit(plan.output.files.len()) {
-            self.map();
-        }
+        // starts the mapped route at 64 files.
+        self.map_for(plan.output.files.len() + field_owners(&plan.cache));
         let fields_valid =
             write_repair_fields(&plan.cache, &mut |offset, bytes| self.write(offset, bytes))
                 && write_patch_fields(&plan.output, &mut |offset, bytes| self.write(offset, bytes))
@@ -58,12 +59,7 @@ impl<'c> Transaction<'c> {
         // A Rust build renames every codegen unit's object, which repairs
         // each one's times and rewrites its path: hundreds of fields, one
         // `pwrite` each, 2.4 ms of a 25 ms ripgrep re-place.
-        let renamed = plan.cache.rename.as_ref().map_or(0, |rename| rename.writes.len());
-        if bald_performance_policy::fast_relink::PRODUCTION
-            .mapped_commit(plan.files.len() + plan.cache.repairs.len() + renamed)
-        {
-            self.map();
-        }
+        self.map_for(plan.files.len() + field_owners(&plan.cache));
         let mut write = |offset, bytes: &[u8]| self.write(offset, bytes);
         let mut fields_valid = write_repair_fields(&plan.cache, &mut write);
         for input in &plan.files {
@@ -84,6 +80,11 @@ impl<'c> Transaction<'c> {
         }
         ReadyToSeal(self).with_elf_state(revision)
     }
+}
+
+/// The inputs whose times or paths the plan rewrites; one with both counts twice.
+fn field_owners(plan: &CacheUpdatePlan) -> usize {
+    plan.repairs.len() + plan.rename.as_ref().map_or(0, |rename| rename.writes.len())
 }
 
 impl PreparedNull<'_> {
@@ -118,11 +119,13 @@ impl<'c> Disowned<'c> {
     }
 
     pub fn repair_notes(mut self, repairs: &[(usize, Vec<u8>)]) -> Option<RepairedNotes<'c>> {
+        self.0.map_for(repairs.len());
         let mut valid = true;
         for (at, bytes) in repairs {
             valid &= self.0.write(*at, bytes);
         }
         valid &= self.0.reseal_notes();
+        self.0.unmap();
         valid.then_some(RepairedNotes(self.0))
     }
 }

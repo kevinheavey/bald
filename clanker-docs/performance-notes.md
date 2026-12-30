@@ -14389,3 +14389,8 @@ with libc++ 18 link with 0.3 to 1.6% fewer instructions (callgrind, one thread).
 A Mach-O relink with thousands of changed objects, as after an edit of a common header, found each one's recorded file and
 object by scanning the lists of all of them. The first relink of 30,000 small objects with 3,750 of them changed took 1.83 s where a
 full link took 0.36. From the fifth lookup on, both lists are now indexed by name (`ByName`), and it takes 0.38 s.
+
+A relink whose inputs all have new names or times but the old contents, as after a move of the build directory or a fresh
+checkout, wrote each recorded field with a `pwrite` of its own. Only relinks that patched the output mapped the cache for many
+fields. Null relinks, the repairs before a PE edit, and patches of few inputs with many repairs now do so from 64 inputs, too. With 32,000 objects renamed, an ELF relink
+went from 2.08 to 0.30 s (full link 0.4) and a Wasm one from 1.34 to 0.28 (0.7). With 30,000 touched, ELF went from 0.6 to 0.18 s.
