@@ -38,5 +38,36 @@ theorem leads : ∃ r o y z w, Resolved.Built r ∧ Weakly r "w" "f" 0 1 o y z w
   obtain ⟨o,y,z,w,h⟩ := weakly_chosen built silent chosen rfl
   exact ⟨r,o,y,z,w,built,h⟩
 
+/-! ## Two weak definitions -/
+
+namespace Twice
+
+def n : Symbol := ⟨"n",.undefined,0,105,false,some ⟨1,4⟩⟩
+def a : Symbol := ⟨"a",.undefined,0,2,false,none⟩
+def n' : Symbol := ⟨"n",.undefined,0,105,false,some ⟨1,3⟩⟩
+def b : Symbol := ⟨"b",.undefined,0,2,false,none⟩
+def first : ObjectFile := ⟨"a.obj",some .x64,#[],#[n,a],[],0,#[]⟩
+def second : ObjectFile := ⟨"b.obj",some .x64,#[],#[n',b],[],0,#[]⟩
+def empty : Resolved := {weaks := .alias}
+
+theorem summary1 (l : Std.HashSet Nat) : first.summary l = ⟨"a.obj",#[⟨"n",0,.fallback (some "a") false 4⟩],#[⟨"a",1,true,true⟩]⟩ := by
+  simp [ObjectFile.summary,ObjectFile.offer,first,n,a,Symbol.isGlobal,Symbol.needs,List.range_succ,Option.filter]
+theorem summary2 (l : Std.HashSet Nat) : second.summary l = ⟨"b.obj",#[⟨"n",0,.fallback (some "b") false 3⟩],#[⟨"b",1,true,true⟩]⟩ := by
+  simp [ObjectFile.summary,ObjectFile.offer,second,n',b,Symbol.isGlobal,Symbol.needs,List.range_succ,Option.filter]
+
+theorem loaded : ∃ r1 r, empty.load (.object first) = .ok r1 ∧ r1.load (.object second) = .ok r ∧ r.files = #[.object first,.object second] ∧ r.own = false ∧ r.lax = false ∧
+    r.weaks = .alias ∧ (r.table.find? "n").bind (·.chosen) = some ⟨1,0,.fallback (some "b") false 3⟩ := by
+  have none1 : first.values "include" = [] := by simp [ObjectFile.values,ObjectFile.words,first]
+  have none2 : second.values "include" = [] := by simp [ObjectFile.values,ObjectFile.words,second]
+  have one : ∃ r1, empty.load (.object first) = .ok r1 ∧ r1 = {empty with files := #[.object first], table := ⟨#["a.obj"],#[⟨"n",some ⟨0,0,.fallback (some "a") false 4⟩,false,false⟩,⟨"a",none,true,true⟩],(({} : Std.HashMap String Nat).insert "n" 0).insert "a" 1⟩} := by
+    simp [Resolved.load,empty,summary1,none1,Resolved.ask,Table.add,Table.need,Table.put,Table.define,Table.demand,bind,Except.bind,pure,Except.pure]
+  obtain ⟨r1,ran1,rfl⟩ := one
+  refine ⟨_,exists_and_left.mpr ⟨ran1,?_⟩⟩
+  simp [Resolved.load,empty,summary2,none2,Resolved.ask,Table.add,Table.need,Table.put,Table.define,Table.demand,Table.find?,Std.HashMap.getElem_insert,Resolved.join,Claim.join,
+    WeakRule.join,bind,Except.bind,pure,Except.pure]
+
+end Twice
+
 #print axioms leads
+#print axioms Twice.loaded
 end PeLinkChosenExample

@@ -296,10 +296,8 @@ theorem spelt : ∀ a b, seen a = seen b → (seen a).isSome = true → a.fallba
         · cases e
     · rename_i y; simp [x,y] at some_
 
-/-- **Bald's table and the Lean linker agree on this link:** `n` stands for `b`, since a library's default for it (3) wins over an anti-dependency (4). -/
-theorem agreed (par : bald_par.Par) : ∃ s, Selection.insert_groups false start par objects groups false records = ok s ∧ find s.names n1.name = some n2.fallback := by
-  obtain ⟨s,run,_⟩ := sorted par
-  have ready : Ready (σ := Unit) start records code := ⟨code_is,.inl rfl⟩
+/-- What Bald hears of the name `n`. -/
+theorem heard_n : named n1.name (heard objects start.msvc code (groups.val.map (·.val)).flatten) = [n1,n2] := by
   have short : ∀ a ∈ flat, a.name.val.length < 6 := by
     intro a ma
     simp only [flat,List.mem_cons,List.not_mem_nil,or_false] at ma
@@ -311,20 +309,24 @@ theorem agreed (par : bald_par.Par) : ∃ s, Selection.insert_groups false start
       have := congrArg (fun s : Bytes => s.val) (w.trans e)
       simp [n1,bytes,alloc.vec.Vec.deref] at this
     · rw [no_prefix (short a ma)] at w; cases ok_injective w
-  have all : named n1.name (heard objects start.msvc code (groups.val.map (·.val)).flatten) = [n1,n2] := by
-    have nf : f1.name ≠ n1.name := fun e => by have := congrArg (fun s : Bytes => s.val) e; simp [f1,n1,bytes] at this
-    have nm : m1.name ≠ n1.name := fun e => by have := congrArg (fun s : Bytes => s.val) e; simp [m1,n1,bytes] at this
-    rw [named_heard,flat_is]
-    have : named n1.name flat = [n1,n2] := by simp [named,flat,nf,nm,show n2.name = n1.name from rfl]
-    rw [this]
-    exact List.filter_eq_self.mpr fun a ma => by
-      have w : ¬Skips objects start.msvc code a := by
-        rcases List.mem_cons.mp ma with rfl | ma
-        · exact heard_ _ (by simp [flat]) rfl
-        · obtain rfl := List.mem_singleton.mp ma; exact heard_ _ (by simp [flat]) rfl
-      simp [w]
+  have nf : f1.name ≠ n1.name := fun e => by have := congrArg (fun s : Bytes => s.val) e; simp [f1,n1,bytes] at this
+  have nm : m1.name ≠ n1.name := fun e => by have := congrArg (fun s : Bytes => s.val) e; simp [m1,n1,bytes] at this
+  rw [named_heard,flat_is]
+  have : named n1.name flat = [n1,n2] := by simp [named,flat,nf,nm,show n2.name = n1.name from rfl]
+  rw [this]
+  exact List.filter_eq_self.mpr fun a ma => by
+    have w : ¬Skips objects start.msvc code a := by
+      rcases List.mem_cons.mp ma with rfl | ma
+      · exact heard_ _ (by simp [flat]) rfl
+      · obtain rfl := List.mem_singleton.mp ma; exact heard_ _ (by simp [flat]) rfl
+    simp [w]
+
+/-- **Bald's table and the Lean linker agree on this link:** `n` stands for `b`, since a library's default for it (3) wins over an anti-dependency (4). -/
+theorem agreed (par : bald_par.Par) : ∃ s, Selection.insert_groups false start par objects groups false records = ok s ∧ find s.names n1.name = some n2.fallback := by
+  obtain ⟨s,run,_⟩ := sorted par
+  have ready : Ready (σ := Unit) start records code := ⟨code_is,.inl rfl⟩
   refine ⟨s,run,names_chosen (rule := .alias) (seen := seen) (m := "n") (r := n2) rfl ready (empty_kept rfl rfl rfl rfl (by simp [start])) (thins par)
-    (fun a _ o e => (ok_injective e).symm) run ⟨rfl,rfl,rfl⟩ spelt all (by simp) ?_⟩
+    (fun a _ o e => (ok_injective e).symm) run ⟨rfl,rfl,rfl⟩ spelt heard_n (by simp) ?_⟩
   simp [chooses,PeLink.WeakRule.join,claimed,n1,n2]
   rfl
 #print axioms agreed

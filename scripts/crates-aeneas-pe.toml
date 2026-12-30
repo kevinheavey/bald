@@ -880,7 +880,7 @@ include = ["bald_coff::CoffObject", "bald_coff_types::Symbol", "bald_coff_types:
 arbitrary = true
 parallel = true
 cases = "PeWeakCases"
-modules = { Straight = [], PartialLoop = [], PeWeakTables = ["first_ok"], PeWeakKept = ["insert_keeps"], PeWeakRule = ["chooses_same"], PeWeakLists = ["insert_imported_ok"], ParLaws = [], PeWeakThin = [], PeWeakAll = ["choice_is", "insert_groups_ok", "names_chosen"], IteratorIndex = [], PartialPicks = [], PeWeakRead = ["at_ok", "objects_ok"], PeWeakExample = ["agreed"] }
+modules = { Straight = [], PartialLoop = [], PeWeakTables = ["first_ok"], PeWeakKept = ["insert_keeps"], PeWeakRule = ["chooses_same"], PeWeakLists = ["insert_imported_ok"], ParLaws = [], PeWeakThin = [], PeWeakAll = ["choice_is", "insert_groups_ok", "names_chosen"], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], SpelledOrder = [], PeWeakClaim = ["row_counts", "weak_table"], IteratorIndex = [], PartialPicks = [], PeWeakRead = ["at_ok", "objects_ok"], PeWeakExample = ["agreed"], PeWeakClaimExample = ["counts"] }
 
 [pe-weak.models]
 # The first call computes the value, and all pass the same function.

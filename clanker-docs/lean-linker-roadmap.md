@@ -3960,7 +3960,7 @@ All leave out ARM64EC. For MinGW's `ld.lld` nobody may define a fallback's name 
   `thin_same` proves that this changes nothing. `stop_anti_chains` ends aliases to a name that is only an anti-dependency. Proofs for rewritten versions of both are on the branch `claude/stream-144-waits-for-157`;
 - that `symbol_index`, `weak_external` and `symbol_name` give what is in the file (stream 145 has the last two), and what `nonzero_definitions` finds;
 - the order of the names in `ordered`, which the output's symbols follow;
-- `Lookup.Fits.weak` and `.alternate` for the garbage collector ([stream 148](#stream-148-pe-liveness)).
+- what this means for the garbage collector, alternate names, and weak names in links called `ld` ([stream 148](#stream-148-pe-liveness)).
 
 **The order for GNU `ld`** (`bald_pe_extract_scan`): it reads an archive's index from front to back, and again while the members that it loaded ask for more. So of several members with a name, a member
 gets the next one after itself, and only if there is none an earlier one. Until 2026-12-30 Bald took the first one always, and a static DLL with `std::thread` had 73 objects fewer than GNU `ld`'s. On thousands of random
@@ -4031,9 +4031,9 @@ symbol that a live section refers to (`walk_refers`), which stream 143 needs. Wh
 
 **Next:**
 
-1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`), and so is what a
-   weak row means if it has the fallback that counts (`Lookup.weak_rows` in `PeLinkFallback`). Stream 144 proves which fallback `bald_pe_weak::Selection` chooses. Left are the
-   aliases of all files as the claim's table has them, `stop_anti_chains` ([stream 157](#shared-parts)), and alternate names.
+1. `Lookup.Fits`: what the rows of the walk's tables mean. What it puts there for definitions, imports and dropped pointers is proved (`PeBindRows`), and that a
+   weak row has the fallback that counts in the link (`weak_table` in `PeWeakClaim`), if Bald hears the weak definitions that the claim has. Left are that reading, alternate names,
+   links called `ld`, and `stop_anti_chains` ([stream 157](#shared-parts)).
 2. `Graded`: that the choice among COMDAT copies leaves roles as they are, except for copies that lost. Stream 144 has that choice (`select_comdats`).
 3. `Read` in `PeWalkRoles`, from what stream 145 proves of the reader. That a definition without a leader names its group after the section is proved
    (`PeLed`), if no symbol leads the section (`Alone`).

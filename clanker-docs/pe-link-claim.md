@@ -275,8 +275,8 @@ image has no address for it. The layers:
   link means (`Lookup.agrees`) if each row is right. [PeBindSearch](../verification/aeneas/PeBindSearch.lean) proves that `Bindings::resolve` does this
   search, and [PeNameChains](../verification/aeneas/PeNameChains.lean) that it finds the end of any chain of names, also of a long one, whose ends it remembers.
 - [PeLinkFallback](../verification/PeLinkFallback.lean), plain Lean: a weak name means what its fallback means (`Weakly.means`). So the rows for weak names are right if
-  each has the fallback of the definition that counts (`Lookup.weak_rows`), which [PeWeakAll](../verification/aeneas/PeWeakAll.lean) proves of `bald_pe_weak::Selection`
-  up to the assumptions there.
+  each has the fallback of the definition that counts (`Lookup.weak_rows`). [PeWeakClaim](../verification/aeneas/PeWeakClaim.lean) proves this of the table that
+  `bald_pe_weak::Selection` makes (`weak_table`), for links that aren't called `ld`, if the aliases of a name are the weak definitions that the claim has of it (`Tells`).
 - [PeLinkChosen](../verification/PeLinkChosen.lean), plain Lean: for a name that nothing defines, the Lean linker's choice is the contest between its weak definitions in
   the order of the files (`Resolved.Built.weighs`), and the winner leads to its fallback by name (`weakly_chosen`). The files that it makes for `/alternatename` take part.
 - [PeBindRows](../verification/aeneas/PeBindRows.lean): what `retain_reachable` puts in those tables. A symbol defines its name in a section only if selection kept
