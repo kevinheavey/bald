@@ -105,6 +105,9 @@ If options, definition files and objects ask for several exports by one name, on
     library.
   - LLD exports everything that members of `--whole-archive` libraries define, also of the runtime.
   - `--exclude-libs` is GNU `ld`'s alone. It takes exact file names, or `ALL` in upper or lower case. Only GNU `ld` splits `--exclude-symbols` at colons.
+  - **Absolute symbols** are not exported. GNU `ld` exports them, with an address that is their value only if the DLL stays at its base. The claim calls such a file wrong. Bald as `ld`
+    [leaves out those whose value is no address of the DLL](compatibility.md#dlls-and-exports), but exports the others as GNU `ld` does: all on i386, where addresses wrap around, and on x64 those
+    above a base below 4 GiB. The claim calls these files of Bald wrong too.
   - Bald leaves out names like `__os_arm64x_…`, which linkers define for ARM64EC. LLD exports them, so the claim calls its file wrong if a program has such a name.
 
   The claim had the first three wrong until 2026-12-30, and Bald the ones of GNU `ld`. `shared` in pe_link_claim.py now compares GNU `ld`, LLD, Bald and the Lean linker on every name that the rules

@@ -26,6 +26,7 @@ pub struct ExportOptions<'a> {
     pub all_symbols: bool,
     pub filter: bald_pe_auto_export::filter::AutoExportFilter<'a>,
     pub dll_name: &'a [u8],
+    pub image_base: u64,
     pub stdcall: bald_pe_write_types::StdcallExports,
 }
 
@@ -194,9 +195,9 @@ pub fn plan(
                 &mut requests,
                 (objects, placements),
                 commons,
-                opts.filter,
+                (opts.filter, opts.image_base),
                 (i386, lld_kills),
-                &mut replace_directives,
+                (&mut replace_directives, &mut warnings),
             );
         } else {
             add_all_symbols::<false>(
@@ -204,9 +205,9 @@ pub fn plan(
                 &mut requests,
                 (objects, placements),
                 commons,
-                opts.filter,
+                (opts.filter, opts.image_base),
                 (i386, lld_kills),
-                &mut replace_directives,
+                (&mut replace_directives, &mut warnings),
             );
         }
     }
@@ -241,9 +242,9 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
     requests: &mut FxHashMap<BString, ExportRequest>,
     (objects, placements): (&'a [CoffObject<'_>], &[Placements]),
     commons: &FxHashMap<&[u8], u64>,
-    filter: bald_pe_auto_export::filter::AutoExportFilter<'_>,
+    (filter, image_base): (bald_pe_auto_export::filter::AutoExportFilter<'_>, u64),
     (i386, lld_kills): (bool, bool),
-    replace_directives: &mut rustc_hash::FxHashSet<BString>,
+    (replace_directives, warnings): (&mut rustc_hash::FxHashSet<BString>, &mut Vec<bald_pe_warning::Warning>),
 ) {
     // A symbol an import library defines comes with its `__imp_` pointer: it
     // is the DLL's import, not its export. GNU --exclude-libs also needs the
@@ -285,9 +286,10 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
         let imported: rustc_hash::FxHashSet<Vec<u8>> = imported.into_iter().flatten().collect();
         (imported, rustc_hash::FxHashSet::default())
     };
-    // Each object's names to export, and whether they are data.
+    // Each object's names to export, whether they are data, and the value of an absolute symbol that is no address of
+    // the image.
     let exported = |(object_index, object): (usize, &'a CoffObject<'_>)| {
-        let mut exported: Vec<(&'a [u8], bool)> = Vec::new();
+        let mut exported: Vec<(&'a [u8], bool, Option<u32>)> = Vec::new();
         // GNU auto-export visits input definitions, not linker assignments.
         if object_index == 0 && !filter.lld && bald_coff_types::SyntheticObject::Defsym.is(&object.name) {
             return exported;
@@ -333,7 +335,11 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
             {
                 continue;
             }
-            exported.push((symbol_name, data));
+            // An i386 address wraps around.
+            let reachable = i386
+                || symbol.section_number != bald_coff_types::IMAGE_SYM_ABSOLUTE
+                || u64::from(symbol.value).checked_sub(image_base).is_some();
+            exported.push((symbol_name, data, (!reachable).then_some(symbol.value)));
         }
         exported
     };
@@ -341,7 +347,7 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
     // Definitions whose names `--kill-at` cuts.
     let mut whole = FxHashMap::default();
     for (object, exported) in objects.iter().zip(exported) {
-        for (symbol_name, data) in exported {
+        for (symbol_name, data, unreachable) in exported {
             let c_name = c_name(symbol_name, i386);
             let target = BString::from(symbol_name);
             // An ARM64EC function exports by its plain name (`#f` as `f`).
@@ -349,6 +355,15 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
                 .then(|| bald_pe_arm64ec_names::demangled(c_name))
                 .flatten();
             let name = plain.map_or_else(|| BString::from(c_name), BString::from);
+            if let Some(value) = unreachable {
+                // GNU ld exports a useless address. An export by name of such a symbol is an error.
+                if !requests.contains_key(&name) {
+                    warnings.push(
+                        format!("not exporting absolute symbol `{name}`: {value:#x} is no address of the DLL").into(),
+                    );
+                }
+                continue;
+            }
             if lld_kills {
                 add_automatic(&mut whole, &mut Default::default(), name, target, data);
             } else {

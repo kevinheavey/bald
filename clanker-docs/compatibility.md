@@ -2082,6 +2082,9 @@ prefix and takes three bytes when replaced by a NOP.
 - A `.def` file's `foo == bar`: under lld-link it renames only the import
   library's name, as lld-link 23 does; GNU-style links follow GNU ld (the
   table lists `bar`), but sort the name table as the loader requires.
+- Deliberate difference: as GNU `ld`, a DLL that exports every definition leaves out an absolute symbol whose value is no address
+  of the DLL (`.set x, 0x1234` on x64), with a warning. GNU `ld` exports a useless address, which can lie outside of the DLL. An
+  export of such a symbol by name is an error. LLD leaves all absolute symbols out and says nothing, and so does Bald as `ld.lld`.
 
 ### Options
 

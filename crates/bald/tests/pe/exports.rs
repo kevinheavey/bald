@@ -2140,6 +2140,52 @@ fn gnu_auto_exports_include_absolute_definitions() {
     }
 }
 
+/// GNU ld exports an absolute symbol that nobody asked for even if its value is no address of the DLL, and the export is
+/// useless. Bald leaves it out and says so, and as ld.lld leaves all of them out as LLD does. By name it is an error.
+#[test]
+fn gnu_auto_exports_leave_out_absolute_symbols_that_are_no_address() {
+    let Some(t) = P::with_tools() else { return };
+    let object = t.path("absolute-far.o");
+    let assemble = |code: &str| {
+        let source = t.path("absolute-far.s");
+        fs::write(&source, format!(".globl far_value\n.set far_value,0x1234\n.text\n.globl entry\nentry: {code}\n"))
+            .unwrap();
+        run(Command::new("clang").args(["--target=x86_64-w64-windows-gnu", "-c"]).arg(&source).arg("-o").arg(&object));
+    };
+    assemble("ret");
+    let definition = write_fixture(t.path("absolute-far.def"), "EXPORTS\nfar_value\n");
+    let warning = "not exporting absolute symbol `far_value`: 0x1234 is no address of the DLL";
+    let link = |name: &str, incremental: bool, more: &[&Path]| {
+        let dll = t.path(&format!("absolute-far-{name}.dll"));
+        let linker = bald_test_support_base::bald_as(&t.path(""), name);
+        let out = Command::new(linker)
+            .args(["--no-fork", "-m", "i386pep", "--shared", "-e", "entry", "-o"])
+            .args([&dll, &object])
+            .args(more)
+            .env("BALD_INCREMENTAL", if incremental { "1" } else { "0" })
+            .output()
+            .unwrap();
+        (out, dll)
+    };
+    for (name, warnings) in [("ld", 1), ("ld.lld", 0)] {
+        for (step, incremental) in [("fresh", false), ("first", true), ("same", true), ("changed", true)] {
+            if step == "changed" {
+                assemble("nop; ret");
+            }
+            let (out, dll) = link(name, incremental, &[]);
+            let text = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{name} {step}: {text}");
+            assert_eq!(text.matches(warning).count(), warnings, "{name} {step}: {text}");
+            let dump = readobj(&["--coff-exports"], &dll);
+            assert!(dump.contains("Name: entry") && !dump.contains("far_value"), "{name} {step}: {dump}");
+        }
+        let (out, _) = link(name, false, &[&definition]);
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && !text.contains(warning), "{name}: {text}");
+        assert!(text.contains("exported symbol `far_value`: absolute address 0x1234"), "{name}: {text}");
+    }
+}
+
 /// PE32+ export safety applies to GNU-style exports too; PE32 retains wrapping.
 #[test]
 fn gnu_absolute_exports_preserve_the_target_address_contract() {

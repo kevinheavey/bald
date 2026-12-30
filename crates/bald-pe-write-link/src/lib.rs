@@ -199,6 +199,7 @@ where
             no_default_excludes: opts.no_default_excludes,
         },
         dll_name: &opts.image.dll_name,
+        image_base: opts.image.base,
         stdcall: opts.stdcall,
     };
     let mut prepare = |par: &bald_par::Par| {

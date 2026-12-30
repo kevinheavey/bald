@@ -132,6 +132,7 @@ pub fn rewrite(
         all_symbols: false,
         filter: bald_pe_auto_export::filter::AutoExportFilter { lld: true, ..Default::default() },
         dll_name: &exports.dll_name,
+        image_base: 0,
         stdcall: bald_pe_write_types::StdcallExports {
             kill_at: false,
             add_alias: false,
