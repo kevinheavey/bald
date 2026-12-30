@@ -596,6 +596,10 @@ impl<'tcx> Cx<'_, 'tcx> {
             let parts = parts.iter().zip(ts.iter()).map(|(x, t)| self.table_item(x, t, span)).collect::<R<Vec<_>>>()?;
             return Ok(format!("({})", parts.join(", ")));
         }
+        if t.is_ref() && self.tr.is_record(t.peel_refs()) && self.is_path(x) {
+            // The table has a value of its own.
+            return Ok(format!("{x}.clone()"));
+        }
         Ok(unsuffixed(&self.passed(x, t)))
     }
 

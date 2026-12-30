@@ -2083,6 +2083,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             {
                 return Ok(Some(format!("rs.list_view({})", self.steady(args[0])?)));
             }
+            "as_deref" if !result && self.tr.shared_of(item).is_some() && self.tr.sole_of(item).is_none() => {
+                return Ok(Some(format!("rs.Arc.lent({})", self.steady(args[0])?)));
+            }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
                 if method == "as_slice" {

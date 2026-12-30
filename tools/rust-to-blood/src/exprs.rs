@@ -95,6 +95,8 @@ pub struct Cx<'a, 'tcx> {
     pub returns: Option<u32>,
     /// Cells that are an `Option` here.
     pub open_cells: HashSet<String>,
+    /// The variables with cells in them that always refer to the same.
+    pub cell_roots: HashSet<String>,
     /// Where the errors go of functions that give an iterator inside a value.
     pub failures: Vec<(u32, crate::carried::Fail<'tcx>)>,
     pub in_closure: bool,
@@ -590,6 +592,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             asked: String::new(),
             scope: None,
             open_cells: HashSet::new(),
+            cell_roots: HashSet::new(),
             failures: Vec::new(),
         }
     }
@@ -794,6 +797,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             asked: self.asked.clone(),
             scope: self.scope.clone(),
             open_cells: self.open_cells.clone(),
+            cell_roots: self.cell_roots.clone(),
             failures: self.failures.clone(),
         })
     }
@@ -2366,7 +2370,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut kept = false;
         let mut leaving = Vec::new();
         for (i, &e) in es.iter().enumerate() {
+            let part = self.made + 1;
             let (lines, text) = self.buffer(|cx| f(cx, i, e))?;
+            self.always_run(part);
             if !lines.is_empty() {
                 for (j, earlier) in texts.iter_mut().enumerate() {
                     let t = self.et(es[j]);

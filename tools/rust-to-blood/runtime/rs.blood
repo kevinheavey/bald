@@ -4556,6 +4556,15 @@ pub fn RefCell.replace<T: std.Storable>(cell: RefCell<T>, move value: T) -> T {
 /// For `hold`.
 pub fn RefCell.once<T>(cell: RefCell<T>) -> Once<T> { Once<T> { raw: std.cell.Cell.new(cell.raw) } }
 
+}
+
+/// `Option::as_deref` of an `Option<Arc<T>>`.
+pub fn Arc.lent<T>(x: Option<Arc<T>>) -> Option<view T> from { x } {
+    if x is .None { return .None }
+    let own: view Arc<T> = payload<Arc<T>>(x)
+    .Some(own.value.view())
+}
+
 /// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
 /// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.
 pub struct Lock<T> { raw: std.cell.Cell<u64> }
