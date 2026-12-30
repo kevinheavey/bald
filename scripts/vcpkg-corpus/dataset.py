@@ -485,7 +485,7 @@ def main():
     one = commands.add_parser("publish", help="write the captures here to a dataset's directory; new objects go to new packs")
     one.add_argument("directory", type=Path)
     one.add_argument("--upload", action="store_true", help=f"then check it, add it to {CORPUS.folder}/ on Hugging Face, which is public, and pin the new revision")
-    one = commands.add_parser("check", help="look for Microsoft's files, secrets and personal data in a dataset's directory")
+    one = commands.add_parser("check", help="look for damaged files and for Microsoft's in a dataset's directory")
     one.add_argument("directory", type=Path)
     options = parser.parse_args()
     if options.command == "fetch":

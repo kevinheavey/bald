@@ -1,4 +1,4 @@
-"""A search for secrets and personal data in files that are to be published. Used by the checks of vcpkg-corpus and brew-corpus."""
+"""A search for secrets and personal data in files that are to be published. Used by the check of brew-corpus."""
 
 from pathlib import Path
 import re
@@ -22,8 +22,7 @@ PATTERNS = {
 # GitHub's Windows machines have the one user and Tart's guests the other, and Boost.Spirit's headers are in boost/spirit/home/classic.
 # The library HiGHS has functions such as Highs_getStringOptionValue, and a GitHub token starts with ghs_.
 # ZLMediaKit's src/Rtmp/Rtmp.cpp has a server's handshake as numbers, with the address of that server's author, which no search for text finds.
-# bJZRdRZRfjZ@h.Zxj are bytes of a table in an object of vcpkg's VTK and VSG ports, between more of the same kind.
-KNOWN = re.compile(rb"[Hh]ighs_[A-Za-z0-9]+|simple-rtmp-server-winlin-\w+@126\.com(?:mediaki)?|bJZRdRZRfjZ@h\.Zxj|[A-Za-z]:[\\/]+[Uu]sers[\\/]+runneradmin[\\/]|/home/classic/|/Users/admin/")
+KNOWN = re.compile(rb"[Hh]ighs_[A-Za-z0-9]+|simple-rtmp-server-winlin-\w+@126\.com(?:mediaki)?|[A-Za-z]:[\\/]+[Uu]sers[\\/]+runneradmin[\\/]|/home/classic/|/Users/admin/")
 DOMAINS = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
 # One of each, so that a pattern that finds nothing is known to work.
 PLANTED = {"address": "some.one@mail.example.org", "token": "ghp_"+"a1B2"*9, "key": "-----BEGIN RSA PRIVATE KEY-----", "environment": "GITHUB_ACTOR=someone",

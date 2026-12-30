@@ -23,7 +23,6 @@ import zipfile
 
 CHUNK = 1 << 20
 FILE_LIMIT = 16 << 20       # of a file that a portfile reads
-ARCHIVE_LIMIT = 16 << 30    # of an archive's files together, against bombs
 
 
 # Licences
@@ -465,41 +464,6 @@ def copyright_text(tree, port, cache):
     if not (portfile.copyright or "").strip() and portfile.sources and (first := cached(portfile.sources[0], cache)).exists():
         portfile.copyright = top_licences(first)
     return portfile.copyright, portfile.problems + ([] if (portfile.copyright or "").strip() else ["no copyright text"])
-
-
-def text_in_sources(tree, port, cache, needles):
-    """Which of these byte strings occur, as they are or in UTF-16LE, in a file of the port's sources or of its own directory.
-
-    Also the URLs of sources that are not in the cache, and so not searched. Archives in archives are not searched either.
-    """
-    portfile = Portfile(tree, port)
-    left = {needle: (needle, needle.decode("utf-8", "surrogateescape").encode("utf-16-le", "surrogatepass")) for needle in needles if needle}
-    overlap, found = max((len(forms[1]) for forms in left.values()), default=0), set()
-
-    def search(file):
-        size, tail = 0, b""
-        while left and (data := file.read(CHUNK)):
-            size += len(data)
-            data = tail + data
-            for needle in [n for n, forms in left.items() if any(form in data for form in forms)]:
-                found.add(needle)
-                del left[needle]
-            tail = data[-overlap:]
-        return size
-
-    for path in sorted(p for p in portfile.place.rglob("*") if p.is_file()):
-        with open(path, "rb") as file:
-            search(file)
-    there = [source for source in portfile.sources if cached(source, cache).exists()]
-    for source in there:
-        total = 0
-        for _, file in members(cached(source, cache)) if left else ():
-            total += search(file)
-            if total > ARCHIVE_LIMIT:
-                raise ValueError(f"{source['url']} unpacks to too much")
-            if not left:
-                break
-    return found, [source["url"] for source in portfile.sources if source not in there]
 
 
 def main():

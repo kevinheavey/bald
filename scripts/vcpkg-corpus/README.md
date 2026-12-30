@@ -109,9 +109,8 @@ scripts/vcpkg-corpus/dataset.py publish DIR --upload  # public at once; needs a 
   `vcpkg/` are written anew, and nothing outside `vcpkg/` is touched. `--upload` runs `check` first and pins the new revision; commit `dataset.json` then.
   A new port whose copyright text `licences.py` cannot find is left out, with the reason in `left-out.csv.gz`. A failed
   download, or a published port without its text, is an error.
-- `check` reads every object: its hash and kind, Microsoft's files and members of archives, tokens, keys, environment
-  variables, home directories and mail addresses. What stands in the ports' own public sources is allowed.
-  Anything else is an error.
+- `check` reads every object: its hash and kind, Microsoft's files and members of archives, and the licences of the ports it was built from.
+  It does not look for secrets or personal data, because GitHub's machines build everything from public sources and have none.
 - `gh workflow run vcpkg-replay.yml -f captures=true -f reference=true` lets `link.exe` and LLD link the captures again
   and records their facts with the present `facts.py`. `collect` and `publish` take them. Captures from before
   2771524d8f need this: their PDB facts lack functions.

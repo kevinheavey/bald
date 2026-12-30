@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y btrfs-progs ripgrep zstd
+      - run: sudo apt-get update && sudo apt-get install -y btrfs-progs zstd
       # The captures of one run can be over 100 GB when unpacked, more than the disk has. They compress about seven times.
       - name: Make a compressed place for the captures
         run: |
