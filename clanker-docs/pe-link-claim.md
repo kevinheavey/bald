@@ -513,7 +513,7 @@ Each function of Bald only has to be shown to be such a step. The theorems about
 | `OutSec::append_section`: `/merge`, directories that go to `.rdata`, lists of constructors | `merge` | `section_ok`, `Behind.merge` |
 | `OutSec::insert`: import descriptors and slots in the middle of `.idata`, the word in front of a list of constructors, ARM64 range thunks, data ahead of zero storage | `shift`, then `give` | `insert_ok`, `Between.step` |
 | `pack` in `repack_native`, for a section whose new place is worse aligned | `repack` | [`pack_ok`](../verification/aeneas/PePack.lean), `Packs.step` |
-| `arrange`: GNU mode sorts native and generated import descriptors, which have one size | `exchange` | Not yet |
+| `arrange`: GNU mode sorts native and generated import descriptors, which have one size | `exchange` | [`deal_ok`](../verification/aeneas/PeDeal.lean): the descriptors and their places stay the same, only who has which changes |
 | ICF: a copy gets the place of its class's most aligned member | `fold` | [`folds_ok`](../verification/aeneas/PeFolds.lean): it is in the same class and at least as aligned. Assumed: that `strongest` finds the largest alignment of each class (`Strongest`). Threads write to the same words there, which Lean's translation has no meaning for. Not yet: that a class has only read-only sections of one size |
 | `place_in_order` and `place_empty` give the addresses | the end | [`addresses_ok`](../verification/aeneas/PeAddresses.lean) |
 

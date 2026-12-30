@@ -29,6 +29,7 @@ RankNone	pe-section-order	src/import_role.rs	1 + sorted.partition_point	sorted.p
 RankApart	pe-section-order	src/import_role.rs	before * 3 +	before * 2 +	[1, 8, 7, 5]	[1, 6, 5, 4]	PeImportRole	ranks_ok
 MoveUp	pe-placements	src/lib.rs	placement.off >= from {	placement.off > from {	some [3, 12, 4]	some [3, 4, 4]	PeMoves	shift_ok
 MoveOver	pe-placements	src/lib.rs	!placement.dropped() && placement.out == from {	!placement.dropped() && placement.out != from {	some [(1, 3), (0, 9)]	some [(0, 11), (2, 1)]	PeMoves	join_ok
+MoveDeal	pe-gnu-import-order	src/lib.rs	dealt.push((thing, place));	dealt.push((thing, place / 2));	some [(8, 20), (7, 40)]	some [(8, 10), (7, 20)]	PeDeal	deal_ok
 FoldBest	pe-icf-refine	src/lib.rs	best => *class = !(best as u32),	best => *class = best as u32,	some [1, 1, 2]	some [4294967294, 4294967294, 2]	PeFolds	represent_ok
 FoldRows	pe-icf-refine	src/lib.rs	nodes[classes[i] as usize].input;	nodes[classes[0] as usize].input;	some [(0, 1)]	some [(0, 1), (2, 1)]	PeFolds	rows_ok
 MoveSend	pe-placements	src/lib.rs	let (out, by) = moved[placement.out.index()];	let (out, by) = moved[0];	some [(0, 4), (0, 10)]	some [(0, 4), (0, 1)]	PeMoves	send_ok
