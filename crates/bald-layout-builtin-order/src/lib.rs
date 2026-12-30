@@ -162,17 +162,19 @@ fn key_for<const LLD: bool>(section: &OutputSection, machine: u16) -> (u32, bool
 
 /// LLD places explicitly addressed alloc sections before its ordinary ranks.
 pub fn address_first(outsecs: &[OutputSection], order: &mut [OutputSectionId], starts: &[(String, u64)]) {
-    if !order.iter().any(|&id| {
-        outsecs[id].flags & SHF_ALLOC != 0
-            && starts.iter().any(|(name, _)| name.as_bytes() == outsecs[id].name.as_ref())
-    }) {
+    // The first address of a name counts. Each of thousands of sections can have one.
+    let starts: rustc_hash::FxHashMap<&[u8], u64> =
+        starts.iter().rev().map(|(name, address)| (name.as_bytes(), *address)).collect();
+    let address = |id: OutputSectionId| {
+        let section = &outsecs[id];
+        (section.flags & SHF_ALLOC != 0).then(|| starts.get(section.name.as_ref()).copied()).flatten()
+    };
+    if !order.iter().any(|&id| address(id).is_some()) {
         return;
     }
-    order.sort_by_key(|&id| {
+    order.sort_by_cached_key(|&id| {
         let section = &outsecs[id];
-        let address = starts.iter().find_map(|(name, addr)| {
-            (section.flags & SHF_ALLOC != 0 && name.as_bytes() == section.name.as_ref()).then_some(*addr)
-        });
+        let address = address(id);
         (
             section.flags & SHF_ALLOC == 0,
             address.is_none(),

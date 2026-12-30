@@ -23,6 +23,7 @@ bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-user-placement.workspace = true
 bald-script-decls.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

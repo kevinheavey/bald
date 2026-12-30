@@ -96,14 +96,12 @@ fn placed_segments(
         && order.iter().any(|&i| outsecs[i].size != 0 && outsecs[i].perm_for(true) == (PF_R | PF_X));
     let mut segment_perm = PF_R;
     let orders = Default::default();
+    let starts = bald_layout_builtin_segments::starts::Starts::new(section_start);
     for (pos, &i) in order.iter().enumerate() {
         // Non-alloc sections (a strict suffix, by rank) join no segment.
         if outsecs[i].flags & SHF_ALLOC == 0
             || !lld && magic == bald_args_elf::Magic::NMagic && outsecs[i].size == 0
-            || !lld
-                && scriptless
-                && outsecs[i].size == 0
-                && section_start.iter().any(|(name, _)| name.as_bytes() == outsecs[i].name.as_ref())
+            || !lld && scriptless && outsecs[i].size == 0 && starts.address(&outsecs[i].name).is_some()
         {
             continue;
         }
@@ -127,15 +125,11 @@ fn placed_segments(
         });
         // A section placed by hand starts its own LOAD segment even when its permissions match the previous one.
         let name = &outsecs[i].name;
-        let placed = section_start.iter().any(|(n, _)| n.as_bytes() == name.as_ref())
-            || inherited.iter().any(|&(position, _)| position == pos);
+        let placed = starts.address(name).is_some() || inherited.iter().any(|&(position, _)| position == pos);
         let coalesce_text = text_at_base
             && name.as_ref() == b".text"
             && bald_layout_user_placement::coalesce_text_prefix(&mut segments, outsecs, order, section_start);
-        let resumes = std::mem::replace(
-            &mut after_orphan,
-            !lld && bald_layout_builtin_segments::orphan_placement(name, section_start),
-        );
+        let resumes = std::mem::replace(&mut after_orphan, !lld && starts.orphan(name));
         if one_segment {
             let after_bss = gnu_insert.is_some()
                 && !bald_layout_insert_contract::empty_marker(gnu_insert, &outsecs[i])

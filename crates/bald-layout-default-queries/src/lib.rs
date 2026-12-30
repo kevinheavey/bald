@@ -152,11 +152,10 @@ pub fn data_ends(
 /// symbols and relocations still use the requested section address.
 #[cold]
 pub fn place_empty_starts(outputs: &mut [bald_layout_merge_types::OutputSection], starts: &[(String, u64)]) {
-    for (name, address) in starts {
-        for output in outputs
-            .iter_mut()
-            .filter(|output| output.size == 0 && !output.inputs.unique() && output.name.as_ref() == name.as_bytes())
-        {
+    let starts: rustc_hash::FxHashMap<&[u8], u64> =
+        starts.iter().map(|(name, address)| (name.as_bytes(), *address)).collect();
+    for output in outputs.iter_mut().filter(|output| output.size == 0 && !output.inputs.unique()) {
+        if let Some(address) = starts.get(output.name.as_ref()) {
             output.addr = *address;
             output.lma = bald_address_domains::Lma::at_vma(*address);
         }

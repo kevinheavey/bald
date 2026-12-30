@@ -107,6 +107,7 @@ fn general(
         store_relro_zeros(outsecs);
     }
     let rules = ordinary::rules(opts);
+    let starts = bald_layout_builtin_segments::starts::Starts::new(section_start);
     for osec in &mut *outsecs {
         large_code |= osec.flags & (0x1000_0000 | SHF_EXECINSTR) == 0x1000_0000 | SHF_EXECINSTR;
         osec.rank = user_placement::large_data_rank(control, &osec.name, move_large_data)
@@ -132,7 +133,7 @@ fn general(
             && script.is_none()
             && !osec.inputs.unique()
             && osec.flags & SHF_ALLOC != 0
-            && bald_layout_builtin_segments::orphan_placement(&osec.name, section_start)
+            && starts.orphan(&osec.name)
         {
             osec.rank = 99;
         }

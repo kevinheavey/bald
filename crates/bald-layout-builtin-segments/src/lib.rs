@@ -1,3 +1,5 @@
+pub mod starts;
+
 use anyhow::{Context as _, Result};
 use bald_args_elf::Magic;
 use bald_arithmetic::{Pow2Alignment, align_up_pow2 as align_up, checked_align_up_pow2 as checked_align_up};
@@ -11,6 +13,7 @@ use bald_layout_insert_contract::{DATA_START_ORDER, Orders, default_order, outpu
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
 use bald_layout_user_placement as user_placement;
+use starts::Starts;
 #[cold]
 pub fn empty_starts(
     starts: &[(String, u64)],
@@ -219,6 +222,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
     } else {
         Vec::new()
     };
+    let starts = Starts::new(section_start);
     let placed: Vec<Option<u64>> = (0..segments.len())
         .map(|seg_idx| {
             let first_name = &outsecs[order[segments[seg_idx].first].index()].name;
@@ -231,12 +235,10 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                         .filter(|_| !relative(&outsecs[order[segments[seg_idx].first]]))
                 })
                 .or_else(|| {
-                    section_start.iter().find_map(|(name, addr)| {
-                        if !control.ld_lld && outsecs[order[segments[seg_idx].first]].inputs.unique() {
-                            return None;
-                        }
-                        (name.as_bytes() == first_name.as_ref()).then_some(*addr)
-                    })
+                    if !control.ld_lld && outsecs[order[segments[seg_idx].first]].inputs.unique() {
+                        return None;
+                    }
+                    starts.address(first_name)
                 })
                 .or_else(|| {
                     inherited
@@ -256,7 +258,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             !address_first
                 && !(script_addresses.is_some() && outsecs[order[segments[seg_idx].first]].script_index().is_some())
                 && placed[seg_idx].is_some()
-                && orphan_placement(&outsecs[order[segments[seg_idx].first].index()].name, section_start)
+                && starts.orphan(&outsecs[order[segments[seg_idx].first].index()].name)
         })
         .collect();
     let low = user_placement::low_segments(&placed, &detached, *base, control.ld_lld);
@@ -560,9 +562,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 // GNU ld drops an empty section together with its address.
                 if (address_first || !control.ld_lld && magic != Magic::Normal && outsecs[sec].size != 0)
                     && position > seg.first
-                    && let Some(address) = section_start
-                        .iter()
-                        .find_map(|(name, address)| (name.as_bytes() == outsecs[sec].name.as_ref()).then_some(*address))
+                    && let Some(address) = starts.address(&outsecs[sec].name)
                 {
                     let gap = address
                         .checked_sub(*vaddr)
@@ -626,8 +626,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 }
                 writable_prefix |= section.size != 0 && section.flags & SHF_WRITE != 0;
                 let section = &mut outsecs[sec];
-                let exact =
-                    !control.ld_lld && section_start.iter().any(|(name, _)| name.as_bytes() == section.name.as_ref());
+                let exact = !control.ld_lld && starts.address(&section.name).is_some();
                 let prefix =
                     if exact || !has_lazy_header(section) { 0 } else { plain::lazy_header(section, got_plt_header) };
                 let prefix_contiguous = prefix != 0 && (relro_start.is_none() || prev_relro && *relro_end == *vaddr);

@@ -6076,6 +6076,7 @@ dependencies = [
  "bald-par",
  "bald-script-expr",
  "bald-script-name",
+ "rustc-hash",
 ]
 
 [[package]]

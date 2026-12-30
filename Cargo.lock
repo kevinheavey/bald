@@ -8698,6 +8698,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-par",
  "bald-resolve-types",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -9629,6 +9630,7 @@ dependencies = [
  "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-section-init",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -9669,6 +9671,7 @@ dependencies = [
  "bald-script-inserts",
  "bald-script-sections",
  "bald-test-support-output-section",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -26465,6 +26468,7 @@ dependencies = [
  "bald-par",
  "bald-script-expr",
  "bald-script-name",
+ "rustc-hash",
 ]
 
 [[package]]

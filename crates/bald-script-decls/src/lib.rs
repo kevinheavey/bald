@@ -409,14 +409,15 @@ pub fn late_header_load(phdrs: &[PhdrDecl]) -> Option<&PhdrDecl> {
 /// what `SEGMENT_START("text-segment", ...)` reads.
 #[derive(Debug, Default, Clone)]
 pub struct AddressOverrides {
-    pub sections: Vec<(String, u64)>,
+    /// By the name of the section: a script asks for each of its own.
+    pub sections: rustc_hash::FxHashMap<Vec<u8>, u64>,
     pub segments: Vec<(String, u64)>,
 }
 
 impl AddressOverrides {
     /// The address the command line gives this output section.
     pub fn section(&self, name: &[u8]) -> Option<u64> {
-        (self.sections.iter().rev()).find(|(n, _)| n.as_bytes() == name).map(|&(_, address)| address)
+        self.sections.get(name).copied()
     }
 
     /// The value `SEGMENT_START(name, ...)` takes from the command line.

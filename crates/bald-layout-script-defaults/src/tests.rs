@@ -164,7 +164,7 @@ fn absent_default_address_overrides_affect_only_the_sizing_cursor() {
         (Arch::X86, 0x403001, 0x403004, 0x402004),
     ] {
         let mut overrides = script.overrides().clone();
-        overrides.sections = vec![(".bss".into(), address)];
+        overrides.sections = [(b".bss".to_vec(), address)].into_iter().collect();
         script.set_overrides(overrides);
         let cursor = super::positional(&script, &outputs.secs, &[text, data], (arch, 0x1000, false)).unwrap();
         assert_eq!(cursor.tail.value, tail);

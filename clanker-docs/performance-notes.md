@@ -14398,3 +14398,8 @@ went from 2.08 to 0.30 s (full link 0.4) and a Wasm one from 1.34 to 0.28 (0.7).
 A Mach-O relink compared every renamed or touched object by mapping it, since the hash without debug sections could not be taken
 piece by piece (`bald-fast-relink-rehash`). The threads then waited for each other to map and unmap: 32,000 renamed objects took
 2.07 s, a full link 0.36 to 0.43. Objects of up to 256 KB are now read whole into the storage that each thread keeps: 0.33 s.
+
+`--section-start` was quadratic in the number of options and of output sections: about ten passes of the layout scanned the list
+for each section. Most now look names up in a table (`Starts`). Parsing and `headers_apart` still scan it, as proofs cover that code.
+With 16,000 sections, each with an address of its own, an LLD-mode link went from 1.83 to 0.53 s (0.36 with a script) and one in GNU
+mode from 3.40 to 1.26 (0.35). LLD 18 takes 0.18.

@@ -10,14 +10,15 @@ pub fn groups(
     page: u64,
     section_start: &[(String, u64)],
 ) -> Vec<Segment> {
+    let starts = bald_layout_builtin_segments::starts::Starts::new(section_start);
     let mut result: Vec<Segment> = Vec::with_capacity(original.len());
     for &(start, end, flags) in original {
         let first = &outputs[order[start]];
         let merge = result.last().is_some_and(|previous| {
             let last = &outputs[order[previous.last]];
             let end = last.addr.saturating_add(last.size);
-            !bald_layout_builtin_segments::orphan_placement(&first.name, section_start)
-                && !bald_layout_builtin_segments::orphan_placement(&last.name, section_start)
+            !starts.orphan(&first.name)
+                && !starts.orphan(&last.name)
                 && previous.last + 1 == start
                 && first.addr >= end
                 && first.addr < align_up(end, page).saturating_add(page)
