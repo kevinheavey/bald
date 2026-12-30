@@ -18,6 +18,10 @@ theorem plain {s : bald_wasm_object.object.Symbol} (h : s.flags = symbol.flags) 
   have none_ : (0#u32 &&& 16#u32 : Std.U32) = 0#u32 := by decide
   rw [h, zero, none_]; simp [lift]
 
+#guard match (tables.define (one file) types refs 3#u32 (vec [table]) []).match with
+  | .ok (.Ok _, _) => true
+  | _ => false
+
 /-- **The last symbol of `file` has a number that the first one doesn't have,** as they are different tables. -/
 theorem defined {r} (run : tables.define (one file) types refs 3#u32 (vec [table]) [] = ok (.Ok (), r)) : ¬ ∃ v, held r.2 (0#usize, 0#usize) = some v ∧ held r.2 (0#usize, 3#usize) = some v := by
   rintro ⟨v, a, b⟩
@@ -26,12 +30,20 @@ theorem defined {r} (run : tables.define (one file) types refs 3#u32 (vec [table
     ⟨file, _, rfl, rfl, rfl, plain rfl, rfl⟩ ⟨file, _, rfl, rfl, rfl, plain rfl, rfl⟩ a b
   exact absurd this (by decide)
 
+#guard match (tables.define_imports (one user) types refs none (vec [(import_ (toStr "f"), table)]) []).match with
+  | .ok (.Ok _, _) => true
+  | _ => false
+
 /-- **The second and the third import of `user` are different.** -/
 theorem imported {r} (run : tables.define_imports (one user) types refs none (vec [(import_ (toStr "f"), table)]) [] = ok (.Ok (), r)) :
     ¬ ∃ x, r.1.val[1]? = some x ∧ r.1.val[2]? = some x := by
   rintro ⟨x, px, qx⟩
   obtain ⟨_, places, symbols, numbered⟩ := WasmTableImports.imports_ok (one user) types refs none (vec [(import_ (toStr "f"), table)]) [] (by change 1+4 < 2^32; decide) _ run rfl
   exact absurd (numbered.shapes (Nat.le_refl 1) (by change 1 ≤ 2; decide) px qx rfl) (by decide)
+
+#guard match (tables.Tables.layout (one both) (.from [(0#usize, 0#usize), (0#usize, 1#usize)] (by simp; scalar_tac)) types none (some (false, table)) false).match with
+  | .ok (.Ok _) => true
+  | _ => false
 
 /-- **The table of functions has the number after that of the own table,** and the symbol for it has this number. -/
 theorem laid {t} (run : tables.Tables.layout (one both) (.from [(0#usize, 0#usize), (0#usize, 1#usize)] (by simp; scalar_tac)) types none (some (false, table)) false = ok (.Ok t)) :

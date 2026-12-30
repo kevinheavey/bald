@@ -9,6 +9,10 @@ open Aeneas Aeneas.Std Result bald_wasm_values
 open WasmSlotCases (lengths items told)
 namespace WasmNumberingExample
 
+#guard match ((do let t ← values.TableIndices.new (.from [9#u64, 1000#u64, 8#u64] (by simp; scalar_tac)) 5#u64; values.TableIndices.get t 1000#u64)).match with
+  | .ok _ => true
+  | _ => false
+
 /-- **The second of three functions has the second entry.** The first is 5. -/
 theorem entry {x} (run : (do let t ← values.TableIndices.new (.from [9#u64, 1000#u64, 8#u64] (by simp; scalar_tac)) 5#u64; values.TableIndices.get t 1000#u64) = ok x) :
     ∃ n : Std.U64, x = some n ∧ n.val = 6 := by
@@ -16,6 +20,13 @@ theorem entry {x} (run : (do let t ← values.TableIndices.new (.from [9#u64, 10
   obtain ⟨f, gets, s⟩ := WasmSlots.slots_ok (by simp) (by simp) t run
   obtain ⟨n, is, value⟩ := s.here 1 1000#u64 (by simp) (by simp)
   exact ⟨n, (WasmSlots.ok_inj ((gets _).symm.trans ask)).symm.trans is, by simpa using value⟩
+
+#guard match ((do
+      let a ← numbers.Entries.add ⟨alloc.vec.Vec.new Std.U64, ([] : List Std.U64)⟩ 9#u64
+      let b ← numbers.Entries.add a 7#u64
+      numbers.Entries.add b 9#u64)).match with
+  | .ok _ => true
+  | _ => false
 
 /-- **A function that comes twice has one entry.** -/
 theorem twice {c : numbers.Entries} (run : (do
@@ -31,6 +42,15 @@ theorem twice {c : numbers.Entries} (run : (do
   simp at a_
   simp [a_] at b_
   simpa [b_] using c_
+
+#guard match ((do
+      let t ← values.IndexedValuesU32.numbered (core.iter.traits.collect.IntoIteratorVec Std.Usize)
+        (core.iter.traits.collect.IntoIteratorVec (Std.Usize × Std.Usize)) lengths items 4#u32
+      let x ← values.IndexedValues.get t (1#usize, 1#usize)
+      let y ← values.IndexedValues.get t (0#usize, 1#usize)
+      ok (x, y))).match with
+  | .ok _ => true
+  | _ => false
 
 /-- **The third of three items has number 6,** as the first has 4, and an item that isn't in the list has none. -/
 theorem numbered {x y} (run : (do
@@ -52,6 +72,14 @@ theorem numbered {x y} (run : (do
 
 /-- Two symbols of one object and one of another, none with a value. -/
 def symbols : values.SymbolValues := ⟨[[core.num.U64.MAX, core.num.U64.MAX], [core.num.U64.MAX]], none⟩
+
+#guard match ((do
+      let (_, v) ← values.SymbolValues.insert symbols (0#usize, 1#usize) core.num.U64.MAX
+      let x ← values.SymbolValues.get v (0#usize, 1#usize)
+      let y ← values.SymbolValues.get v (1#usize, 0#usize)
+      ok (x, y))).match with
+  | .ok _ => true
+  | _ => false
 
 /-- **A symbol can have the largest number, which stands for none in the table.** -/
 theorem largest {x y} (run : (do
@@ -109,6 +137,10 @@ theorem homes : WasmOwnAddresses.Homes supplied.entries gone globals := by
     | 1 => cases at_; exact ⟨8#u32, by simp [globals], by simp [supplied], rfl⟩
     | p+2 => simp at at_
 
+#guard match (numbers.AddressGlobals.add told globals (2#usize, 0#usize) (gone (2#usize, 0#usize))).match with
+  | .ok _ => true
+  | _ => false
+
 /-- **Two symbols that are the same missing thing have one global,** and a defined one has another. -/
 theorem addresses {g} (run : numbers.AddressGlobals.add told globals (2#usize, 0#usize) (gone (2#usize, 0#usize)) = ok g) :
     ((2#usize, 0#usize), 7#u32) ∈ g.of.entries ∧ ((2#usize, 0#usize), 8#u32) ∉ g.of.entries := by
@@ -120,6 +152,10 @@ theorem addresses {g} (run : numbers.AddressGlobals.add told globals (2#usize, 0
   subst same
   refine ⟨mem, fun other => ?_⟩
   cases h.one mem other
+
+#guard match (numbers.AddressGlobals.new supplied 7#u32).match with
+  | .ok _ => true
+  | _ => false
 
 /-- The loader's globals alone, before any is added. -/
 theorem started {g} (run : numbers.AddressGlobals.new supplied 7#u32 = ok g) : ((1#usize, 1#usize), 1#u32) ∈ g.of.entries :=

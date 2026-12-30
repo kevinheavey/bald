@@ -925,9 +925,9 @@ shows. It has a copy of the conditions, so change both together:
 - **Links with two empty sections of one name at the same offset are left out**, for example two objects that each have an empty `.data`. Most objects of an assembler have one, so this is most ordinary links.
   `BinDelivers.Kept.once` asks that all stored inputs are different parts, but `StoreInput.Place` doesn't say which file an input is from, so the two are equal. `ArrangeWitness` has no such pair.
   The branch `claude/stream-147-source` repairs it: `StoreInput.Item` gets the file and the section (`source`), and `EmptyTwins` is an example. The entries `layout-bin-serial` and `layout-note-groups` are proved
-  there in both overflow modes. Their mutants haven't run with it. Left to do: give the field a value in `DriverClassifiedFeeds`, `DriverNoInterpreterPair` and `DriverPcHostsFiles`, where items are
-  written out (the roadmap session agreed to these one-line edits), and compile the 111 `Driver*` modules that build on `StoreInput` before and after. No catalog has them, and they need about 1,000 other modules, among
-  them the translations of `check-aeneas.sh --control`.
+  there in both overflow modes. Their mutants haven't run with it. The branch `claude/stream-133-source` adds the field's values in `DriverClassifiedFeeds`, `DriverNoInterpreterPair` and `DriverPcHostsFiles`, and
+  entries of the `driver` catalog for the `Driver*` modules that build on `StoreInput`. Left to do: prove these entries. The first run stopped because `DriverPcCombine` imports `DriverPcCombineMir`, which only
+  a script that no job runs makes.
 - Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`). A section of the binners gets
   `SHF_ALLOC` or `SHF_TLS` later only from such a part (`Made.marks`). One without inputs of the binners has both as its part has them (`added`).
 - COMMON symbols go to the output section called `.bss` (`commons`). This is `common_output` in
@@ -3754,7 +3754,7 @@ In LLD mode `.bss` isn't set aside, so the copies lie behind its inputs. `Layout
 
 **Paused on 2026-12-30.** Every theorem of this part has an example. To go on:
 
-1. Land the branch `claude/stream-147-source`, so that [links with two empty sections of one name](#stream-10-rust-equivalence) aren't left out.
+1. Land the branches `claude/stream-147-source` and `claude/stream-133-source`, so that [links with two empty sections of one name](#stream-10-rust-equivalence) aren't left out.
 2. The rows of the table that say "open" or "not stated", `gnu_text::sort` first.
 3. One theorem that gets `SectionCourse.Course` from the calls of the driver, with `place_after` as its only assumption, and that Bald's table has the inputs where `Stands` says.
 
@@ -3864,8 +3864,8 @@ The list goes to the streams in the table under "ELF first". That night `lean-pr
 
 No job compiled 103 modules that aren't the driver's. All but one of those tried on 2026-12-30 still held, and that one was left over from a proof that is gone.
 Most are in a catalog now, in entries that only join the proofs of others. [unchecked.txt](../verification/aeneas/unchecked.txt) lists the rest, among them
-the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 1,088 modules of
-the driver (`Driver*`). [check-proof-modules.py](../scripts/check-proof-modules.py) keeps new modules off it.
+the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 1,032 modules of
+the driver (`Driver*`): most need programs that only scripts of theirs make, such as `driver_command_init.py` and `check-driver-post-edit.sh`, which no job runs either. [check-proof-modules.py](../scripts/check-proof-modules.py) keeps new modules off it.
 
 An example now has to prove that its functions return, or run them in a `#guard`. A witness for the PLT had only assumed it, for a function that always failed.
 
@@ -3880,7 +3880,8 @@ An example now has to prove that its functions return, or run them in a `#guard`
 
 Someone else's unfinished proof isn't yours to repair: tell them if you can, and look again later.
 
-3. Give the modules of `unchecked.txt` a job, first those of the incremental links. Compile the driver's once to see how many still hold.
+3. Give the modules of `unchecked.txt` a job, first those of the incremental links. For the driver's, run its scripts first: `check-driver-post-edit.sh` failed on 2026-12-30, and
+   `check-driver-parse-front.py`, `check-quiet-required.sh`, `check-quiet-lto.sh`, `check-version-rules122.py` and about 30 programs in `verification/` (`driver_*.py`, `bind_*.py`, `parse_origin.py`) haven't been tried.
 4. Find a reason or a model for each line without a reason in [without-meaning.tsv](../verification/aeneas/without-meaning.tsv).
 
 **Ongoing** as long as others change `main`: failures there are repaired quickly, every module is in a catalog, and the lists of theorems without an example or without a meaning are empty.

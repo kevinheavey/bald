@@ -98,6 +98,11 @@ theorem places_ok {T I F : Type} (inst : core.iter.traits.collect.IntoIterator T
     rw [dite_eq_right is] at h
     cases h
 
+#guard match (layout (core.iter.traits.collect.IntoIteratorVec Std.Usize) WasmFunctionCases.second WasmFunctionCases.chunks WasmFunctionCases.lengths 4#u32 false
+    (some ()) WasmFunctionExample.«prefix»).match with
+  | .ok _ => true
+  | _ => false
+
 /-- **Function 1 of the second object has a number, and function 0 has none,** as it isn't in the list. -/
 theorem read {r} (run : layout (core.iter.traits.collect.IntoIteratorVec Std.Usize) WasmFunctionCases.second WasmFunctionCases.chunks WasmFunctionCases.lengths 4#u32 false
     (some ()) WasmFunctionExample.«prefix» = ok r) : (number r.2.ids (1, 1)).isSome = true ∧ (number r.2.ids (1, 0)).isSome = false := by

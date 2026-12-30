@@ -60,7 +60,9 @@ CHAIN = ROOT / "scripts/aeneas-chain.lean"
 LISTED = SRC / "without-example.tsv"
 # What the theorems of an entry leave open, since the runs reach something without a meaning, with the stream that looks after it and the reason.
 OPEN_RUNS = SRC / "without-meaning.tsv"
-FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
+FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink", "driver"]
+# The lists of theorems without an example or a meaning leave these catalogs out.
+UNLISTED = {"driver"}
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
 TOOLCHAIN = "nightly-2026-11-25"
 AXIOMS = re.compile(r"(?:does not depend on any axioms|depends on axioms: "
@@ -72,13 +74,15 @@ FORBIDDEN = re.compile(r"(?:^|\s)(?:axiom|opaque|sorry|admit|native_decide|bv_de
 
 def borrow(crates):
     """Put the entries that these use from other catalogs, written FORMAT/ENTRY, in front of them."""
-    found = {}
+    found, read = {}, {}
     for name, crate in crates.items():
         for used in crate.get("uses", []):
             form, _, entry = used.rpartition("/")
             if form:
-                others = catalog(None if form == "shared" else form)[0]
-                for other in [*others[entry]["uses"], entry]:
+                others = read.get(form) or read.setdefault(form, catalog(None if form == "shared" else form)[0])
+                deep = [*others[entry]["uses"], entry]
+                # Proofs that an entry shares with another name that one's translation.
+                for other in [*(others[one]["like"] for one in deep if "like" in others[one]), *deep]:
                     if other in crates or found.setdefault(other, others[other] | {"borrowed": form})["borrowed"] != form:
                         raise ValueError(f"{name} uses {used}, but two catalogs have an entry {other}")
         crate["uses"] = [used.rpartition("/")[2] for used in crate.get("uses", [])]
@@ -1349,7 +1353,7 @@ def stray_lines(form, crates):
 def check_examples(form, name, path):
     """Compare the theorems of an entry that have no example with those listed. Return what is wrong."""
     listed = [line.split("\t") for line in LISTED.read_text().splitlines()[1:]]
-    if form not in {row[0] for row in listed}:
+    if form in UNLISTED:
         return []
     spec = importlib.util.spec_from_file_location("unshown", ROOT / "scripts/unshown.py")
     unshown = importlib.util.module_from_spec(spec)
@@ -1374,6 +1378,8 @@ def check_examples(form, name, path):
 def check_meanings(form, entries, partly):
     """Compare what the theorems of these entries leave open with what is listed: pairs of an entry and an item without a meaning.
     `partly` has a function that leads there for each theorem."""
+    if form in UNLISTED:
+        return []
     listed = {tuple(line.split("\t")[1:3]) for line in OPEN_RUNS.read_text().splitlines()[1:] if line.split("\t")[0] == form}
     now = defaultdict(list)
     for name in entries:

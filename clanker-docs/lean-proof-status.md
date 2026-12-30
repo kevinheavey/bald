@@ -2,6 +2,10 @@
 
 Audited origin/main at `b5c0bcecc20d299b5fae0fc3f899d6b100758651`. **The [whole-link claim](link-claim.md) is open for production Bald.** Main has a complete singleton model and conditional proofs through named output. The proof still needs selection, layout, committed bytes and meaning from the same Rust execution.
 
+**No CI job compiles 39 of the modules named below.** They held when they landed, but a later change can have broken them.
+[unchecked.txt](../verification/aeneas/unchecked.txt) lists them, with the other modules that no job compiles. Compile a module before you rest on it.
+Three of them no longer hold, `DriverBindOrigins`, `DriverScanPrograms` and `DriverScanProgramsResult`: they rest on `DriverProductionParseScan`, which the branch `claude/stream-139-elf` repairs.
+
 ## GNU pilot and next target
 
 1. [DriverGnuDomain.Domain](../verification/DriverGnuDomain.lean) covers `.driver "ld.bfd"`, `-static [-s] -z noexecstack -o out` and 1–64 direct object occurrences. The raw checks admit repeats and some malformed objects. [parsed, parity](../verification/DriverStripParity.lean) fix the reference command. Bare `bald` searches lazily. `.gnu` starts after selection.

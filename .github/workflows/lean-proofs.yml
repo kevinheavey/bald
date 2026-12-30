@@ -37,6 +37,8 @@ jobs:
         run: scripts/check-proof-plan.sh
       - name: Check that some job compiles every proof module
         run: scripts/check-proof-modules.py --all
+      - name: Check the links and fields of the ELF inventory
+        run: python3 scripts/check-lean-proof-status.py
 
   relr-theorem:
     if: github.event.action != 'closed'

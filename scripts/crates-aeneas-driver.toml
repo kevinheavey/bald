@@ -1,0 +1,59 @@
+# The driver's proofs that lean-proof-status.md names and that need no translation of their own, proved by
+# scripts/check-crates-aeneas.py --format driver. Each entry joins proofs of the ELF catalog, which checks
+# their mutations. See scripts/crates-aeneas-wasm.toml for the keys.
+
+[driver-command-root-gnu]
+uses = ["elf/args"]
+modules = { DriverProductionCommand = [], DriverProductionCommandOpen = [], DriverProductionRootBald = [], DriverCommandRoot = [], DriverCommandRootGNU = ["selection", "materialize", "gnu"] }
+
+[driver-diag-closed]
+uses = ["elf/resolve-shard-state", "elf/resolve-bind-undefined", "elf/undefined-diagnose"]
+modules = { ParModel = [], ParLaws = [], DriverDiagLive = [], DriverDiagLiveUse = [], DriverPositiveDiagCandidates = [], DriverPositiveDiag = [], DriverProductionRefusalRun = [], DriverProductionRefusal = [], DriverProductionRefusalRoot = [], DriverProductionEligibilityTables = [], DriverDiagClosedGate = [], DriverResolvedHomeSlots = [], DriverResolvedHomeWalk = [], DriverResolvedHomeSettle = [], DriverResolvedHomeSources = [], DriverResolvedHome = [], DriverResolvedStrongWalk = [], DriverResolvedStrongVisits = [], DriverResolvedStrongFinish = [], DriverResolvedStrongOwner = [], DriverResolvedStrongHomes = [], DriverResolvedStrong = [], DriverProductionEligibilityDomain = [], DriverDiagClosedWalk = [], DriverDiagClosed = ["transport", "diagnose", "driver"] }
+
+[driver-pc-hosts]
+uses = ["elf/elf-stack-policy", "elf/layout-assign-addresses", "elf/layout-note-groups"]
+modules = { DriverPcHostsLookup = [], DriverPcHostsStore = [], DriverPcHostsPlace = [], DriverPcWritableInputs = [], DriverPcWritableStep = [], DriverPcWritableLoop = [], DriverRoutePages = [], DriverPcWritableGroups = [], DriverPcWritableLayout = [], DriverRoutePagesLayout = [], DriverPcWritableFile = [], DriverPcWritablePrune = [], ParModel = [], ParLaws = [], DriverAddressPassSections = [], DriverAddressPassSettings = [], DriverAddressPass = [], DriverAddressPassRoute = [], DriverRoutePagesAssign = [], DriverPcWritableAssign = [], DriverPcWritableRoute = [], DriverPcWritableOrder = [], DriverPcWritablePair = [], DriverPcHostsNames = [], DriverPcHostsFiles = [], DriverPcHostsSerial = [], DriverPcHostsVector = [], DriverPcHostsGeometry = [], DriverPcHostsSizes = [], DriverPcHostsDrop = [], DriverRoutePagesHeaders = [], DriverPcWritableHeaders = [], DriverPcHosts = ["Run.bytes", "finish", "Run.pc_coverage", "pc_hosts"] }
+
+[driver-pc-writable-pair]
+uses = ["elf/elf-stack-policy", "elf/layout-assign-addresses", "elf/layout-note-groups"]
+modules = { DriverPcWritableInputs = [], DriverPcWritableStep = [], DriverPcWritableLoop = [], DriverRoutePages = [], DriverPcWritableGroups = [], DriverPcWritableLayout = [], DriverRoutePagesLayout = [], DriverPcWritableFile = [], DriverPcWritablePrune = [], ParModel = [], ParLaws = [], DriverAddressPassSections = [], DriverAddressPassSettings = [], DriverAddressPass = [], DriverAddressPassRoute = [], DriverRoutePagesAssign = [], DriverPcWritableAssign = [], DriverPcWritableRoute = [], DriverPcWritableOrder = [], DriverPcWritablePair = ["pc_coverage", "concrete", "exampleHosts", "writable", "inputs", "site_ok", "batch", "pc_pair"] }
+
+[driver-placed-commit-command]
+uses = ["elf/args"]
+modules = { DriverPlacedCommitCommand = ["command"] }
+
+[driver-production-apart]
+uses = ["elf/output-notes", "elf/layout-default-addresses", "elf/layout-section-overlap"]
+modules = { ParModel = [], ParLaws = [], DriverProductionApartLayout = [], DriverProductionApartDirectory = [], DriverProductionApartRooms = [], DriverProductionApart = ["Writes.aligned", "reachedOwnership", "Run.part", "partStores", "Source.owns", "Writes.facts", "Writes.ownership", "apart"] }
+
+[driver-production-command-claim]
+uses = ["elf/args"]
+modules = { DriverProductionCommand = [], DriverProductionCommandClaim = ["agrees", "claim"] }
+
+[driver-production-command-finish]
+uses = ["elf/args"]
+modules = { DriverProductionCommand = [], DriverProductionCommandFinish = ["finish", "handedPolicy"] }
+
+[driver-production-command-open]
+uses = ["elf/args"]
+modules = { DriverProductionCommand = [], DriverProductionCommandOpen = ["binary", "straight", "ordered", "openAll", "arguments", "openInputs"] }
+
+[driver-production-extent]
+uses = ["elf/output-notes"]
+modules = { AlignUp = [], DriverProductionExtentPlan = [], DriverProductionExtentMap = [], DriverProductionExtent = ["measured", "bounds", "openBound", "written"] }
+
+[driver-production-headers-open]
+uses = ["elf/output-notes"]
+modules = { DriverProductionHeaders = [], DriverProductionHeadersOpen = ["Execution.read", "execute", "opened", "staticWrite"] }
+
+[driver-production-refusal-root]
+uses = ["elf/output-apply-types", "elf/undefined-diagnose"]
+modules = { ParModel = [], ParLaws = [], DriverDiagLive = [], DriverDiagLiveUse = [], DriverPositiveDiagCandidates = [], DriverPositiveDiag = [], DriverProductionRefusalRun = [], DriverProductionRefusal = [], DriverProductionRefusalRoot = ["atSite", "rootRefusal", "rootPasses"] }
+
+[driver-production-root-bald]
+uses = ["elf/output-apply-types"]
+modules = { DriverProductionRootBald = ["atObject", "sameProgram", "stampSymbol", "stampReads", "stampIndexed", "reading", "reached"] }
+
+[driver-scan-uses]
+uses = ["elf/resolve-bind-undefined", "elf/reloc", "elf/reloc-scan-x86-64"]
+modules = { DriverProductionFlags = [], DriverScanUsesFlags = [], DriverScanDirectStep = [], DriverScanSeeds = [], DriverProductionFlagsScan = [], DriverScanDirectRows = [], DriverScanDirect = [], DriverScanUsesTable = [], DriverResolvedHomeSlots = [], DriverResolvedHomeWalk = [], DriverResolvedHomeSettle = [], DriverResolvedHomeSources = [], DriverResolvedHome = [], DriverResolvedStrongWalk = [], DriverResolvedStrongVisits = [], DriverResolvedStrongFinish = [], DriverResolvedStrongOwner = [], DriverResolvedStrongHomes = [], DriverResolvedStrong = [], DriverScanUsesRows = [], DriverScanUsesReference = [], DriverScanUses = ["fromWalk", "forScan", "pc32"] }

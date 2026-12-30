@@ -195,24 +195,32 @@ jobs:
           - {formats: wasm, shard: 1/3}
           - {formats: wasm, shard: 2/3}
           - {formats: wasm, shard: 3/3}
-          - {formats: args relink elf, shard: 1/18}
-          - {formats: args relink elf, shard: 2/18}
-          - {formats: args relink elf, shard: 3/18}
-          - {formats: args relink elf, shard: 4/18}
-          - {formats: args relink elf, shard: 5/18}
-          - {formats: args relink elf, shard: 6/18}
-          - {formats: args relink elf, shard: 7/18}
-          - {formats: args relink elf, shard: 8/18}
-          - {formats: args relink elf, shard: 9/18}
-          - {formats: args relink elf, shard: 10/18}
-          - {formats: args relink elf, shard: 11/18}
-          - {formats: args relink elf, shard: 12/18}
-          - {formats: args relink elf, shard: 13/18}
-          - {formats: args relink elf, shard: 14/18}
-          - {formats: args relink elf, shard: 15/18}
-          - {formats: args relink elf, shard: 16/18}
-          - {formats: args relink elf, shard: 17/18}
-          - {formats: args relink elf, shard: 18/18}
+          - {formats: args relink elf, shard: 1/22}
+          - {formats: args relink elf, shard: 2/22}
+          - {formats: args relink elf, shard: 3/22}
+          - {formats: args relink elf, shard: 4/22}
+          - {formats: args relink elf, shard: 5/22}
+          - {formats: args relink elf, shard: 6/22}
+          - {formats: args relink elf, shard: 7/22}
+          - {formats: args relink elf, shard: 8/22}
+          - {formats: args relink elf, shard: 9/22}
+          - {formats: args relink elf, shard: 10/22}
+          - {formats: args relink elf, shard: 11/22}
+          - {formats: args relink elf, shard: 12/22}
+          - {formats: args relink elf, shard: 13/22}
+          - {formats: args relink elf, shard: 14/22}
+          - {formats: args relink elf, shard: 15/22}
+          - {formats: args relink elf, shard: 16/22}
+          - {formats: args relink elf, shard: 17/22}
+          - {formats: args relink elf, shard: 18/22}
+          - {formats: args relink elf, shard: 19/22}
+          - {formats: args relink elf, shard: 20/22}
+          - {formats: args relink elf, shard: 21/22}
+          - {formats: args relink elf, shard: 22/22}
+          - {formats: driver, shard: 1/4}
+          - {formats: driver, shard: 2/4}
+          - {formats: driver, shard: 3/4}
+          - {formats: driver, shard: 4/4}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     container:
@@ -252,6 +260,34 @@ jobs:
           export BALD_LEAN_MODULES="$RUNNER_TEMP/lean-modules"
           scripts/check-crates-aeneas.py "${args[@]}" "$RUNNER_TEMP/aeneas"
 
+  # All modules of the Lean linkers that need nothing translated.
+  reference-modules:
+    needs: start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
+    env:
+      CHARON_TOOLCHAIN_IS_IN_PATH: '1'
+      OPAMJOBS: 3
+      LEAN_NUM_THREADS: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          rust-toolchain: 'false'
+          disable-host-core-handler: 'false'
+          packages: opam elan libgmp-dev m4 rsync zstd
+      - uses: ./.github/actions/aeneas
+      - name: Compile the modules that need no translation
+        run: BALD_LEAN_MODULES="$RUNNER_TEMP/lean-modules" scripts/check-reference-modules.py
+
   wasm-inputs:
     needs: start
     runs-on: ubuntu-24.04
@@ -280,6 +316,8 @@ jobs:
         run: scripts/check-wasm-width-aeneas.sh "$RUNNER_TEMP/aeneas"
       - name: Verify WebAssembly memory limits and diagnostic order in both overflow modes
         run: scripts/check-wasm-limits-aeneas.sh "$RUNNER_TEMP/aeneas"
+      - name: Verify which version a script gives a symbol, in both overflow modes
+        run: scripts/check-version-rules-aeneas.sh "$RUNNER_TEMP/aeneas"
 
   wasm-output:
     needs: start

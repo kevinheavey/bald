@@ -35,6 +35,10 @@ theorem sound : Sound strings where
     | 0 => cases h
     | j+1 => cases h
 
+#guard match (place.segments (slice [file]) data starts strings none 1030#u64).match with
+  | .ok (.Ok _, _) => true
+  | _ => false
+
 /-- **The second segment, of 3 bytes, is aligned to 8 and inside the data.** -/
 theorem second {p s'} (run : place.segments (slice [file]) data starts strings none 1030#u64 = ok (.Ok p, s')) :
     ∃ x : Std.U64, look p.addresses (0#usize, 1#usize) = some (some x) ∧ x.val % 8 = 0 ∧ 1030 ≤ x.val ∧ x.val+3 ≤ p.«end».val := by

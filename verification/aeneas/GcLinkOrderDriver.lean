@@ -58,7 +58,7 @@ theorem Inputs.sized (h : Inputs w raw us b) (l : Linking x d raw us m b opt i p
 omit [bald_gc_start_stop.Calls υ] in
 /-- Discharge the field from the scheduled construction, independently of
 any evidence for marking, the marker tables or the sweep. -/
-theorem Inputs.orders (h : Inputs w raw us b) (l : Linking x d raw us m b opt i ps)
+theorem Inputs.link_orders (h : Inputs w raw us b) (l : Linking x d raw us m b opt i ps)
     (schedule : Scheduled w.objs w.orders) :
     ∀ G, G ∈ w.orders ↔ ∃ (fi : Aeneas.Std.Usize) (obj : GcFile τ),
       w.objs[fi.val]? = some obj ∧ link_order_group fi obj = .ok (some G) := by
@@ -79,7 +79,7 @@ theorem Inputs.link (h : Inputs w raw us b) (l : Linking x d raw us m b opt i ps
     Nat.mod_eq_of_lt small
   constructor
   · rintro ⟨g,mem,k⟩
-    obtain ⟨fi,obj,here,ran⟩ := (h.orders l schedule g).mp mem
+    obtain ⟨fi,obj,here,ran⟩ := (h.link_orders l schedule g).mp mem
     have low := (List.getElem?_eq_some_iff.mp here).choose
     obtain ⟨old,f,holds,q⟩ := h.listed l here
     have size := (tables holds.2).2.1
@@ -113,7 +113,7 @@ theorem Inputs.link (h : Inputs w raw us b) (l : Linking x d raw us m b opt i ps
       exact Prod.ext (by rw [← same,← owner']) (by rw [← dep])⟩
     cases r with
     | none => cases pair
-    | some g => exact ⟨g,(h.orders l schedule g).mpr ⟨fi,_,by rw [fi_eq]; exact here,call⟩,kept_pairs.mpr pair⟩
+    | some g => exact ⟨g,(h.link_orders l schedule g).mpr ⟨fi,_,by rw [fi_eq]; exact here,call⟩,kept_pairs.mpr pair⟩
 
 /-- The actual constructor with the file and link-order fields filled.
 Its remaining arguments are inferred from GcDriven.mk, so a new driver
@@ -122,7 +122,7 @@ abbrev Inputs.assemble (h : Inputs w raw us b) (l : Linking x d raw us m b opt i
     (schedule : Scheduled w.objs w.orders) (words : List (List Nat)) (live : Nat → Nat → Bool) :=
   GcDriven.mk (w := w) (raw := raw) (us := us) (b := b) (words := words) (live := live)
     (twins := h.twins) (indexed := h.indexed) (few := h.few) (files := h.files)
-    (orders := h.orders l schedule)
+    (orders := h.link_orders l schedule)
 
 /-- Leave the remaining fields to the driver. The continuation can use the
 membership theorem when proving the least-mark equation as well. -/
@@ -134,7 +134,7 @@ structure Run (w : GcWork τ υ) (raw : List ByteArray) (us : List (Parsed σ)) 
 
 theorem Run.driven {words live} (h : Run w raw us b words live) (l : Linking x d raw us m b opt i ps) :
     GcDriven w raw us b words live :=
-  h.finish (h.toInputs.orders l h.schedule)
+  h.finish (h.toInputs.link_orders l h.schedule)
 
 /-- The same command and no-GC path as GcDrives. -/
 def Drives (τ υ : Type) [bald_gc_mark.Foreign τ] [bald_gc_mark.Calls τ] [bald_gc_start_stop.Foreign υ] [bald_gc_start_stop.Calls υ] (s : Stages σ) : Prop :=
@@ -166,7 +166,7 @@ theorem Drives.sound {s : Stages σ} (h : Drives τ υ s) {files args d x xs raw
   GcDrives.sound h.drives asks readable read bind arguments extracted reading bound ran aside
 
 #print axioms Inputs.sized
-#print axioms Inputs.orders
+#print axioms Inputs.link_orders
 #print axioms Inputs.link
 #print axioms Inputs.assemble
 #print axioms Run.driven

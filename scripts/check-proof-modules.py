@@ -2,7 +2,7 @@
 """Check that every proof module is compiled by a catalog, a script or a workflow.
 
 A module that nothing compiles can stop holding without anyone noticing. A module counts as compiled if a
-catalog lists it, if a script or workflow names it, or if such a module imports it. This takes a name in a
+catalog lists it, if a workflow or a script that one runs names it, or if such a module imports it. This takes a name in a
 comment for a use, so it finds modules that were forgotten, not ones that were taken out on purpose.
 
   scripts/check-proof-modules.py            compare the modules that differ from origin/main with
@@ -11,6 +11,7 @@ comment for a use, so it finds modules that were forgotten, not ones that were t
   scripts/check-proof-modules.py --remove   take out of the list what is compiled or gone by now
 """
 
+import importlib.util
 import re
 import subprocess
 import sys
@@ -41,6 +42,24 @@ def named(text):
             tuple(re.findall(r"\b([A-Z][a-z]\w{2,})\*\.lean", text)))
 
 
+def reached(workflows, scripts):
+    """The texts of the workflows and of all scripts that they name, some through others. `scripts` has each by its path."""
+    known = {}
+    for path in scripts:
+        known.setdefault(path.name, []).append(path)
+        if path.suffix == ".py":
+            known.setdefault(path.stem, []).append(path)
+    texts, seen, todo = list(workflows), set(), list(workflows)
+    while todo:
+        for word in set(re.findall(r"[\w-]+(?:\.py|\.sh)?", todo.pop())):
+            for path in known.get(word, []):
+                if path not in seen:
+                    seen.add(path)
+                    texts.append(scripts[path])
+                    todo.append(scripts[path])
+    return texts
+
+
 def unchecked(sources, scripts, catalogs):
     """The modules that nothing compiles. `sources` has the text of each."""
     words, starts = set(), FORMATS
@@ -60,6 +79,17 @@ def unchecked(sources, scripts, catalogs):
     return sorted(set(sources) - seen)
 
 
+def plain_modules(scripts):
+    """What check-reference-modules.py compiles, if CI runs it."""
+    path = ROOT / "scripts/check-reference-modules.py"
+    if path.read_text() not in scripts:
+        return []
+    spec = importlib.util.spec_from_file_location("reference_modules", path)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script.plain_modules()[0]
+
+
 def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
@@ -75,9 +105,11 @@ def main():
     files = git("ls-files", "-co", "--exclude-standard", "--", "verification", "scripts", ".github/workflows").splitlines()
     paths = [path for path in map(ROOT.joinpath, files) if path.exists()]
     sources = {path.stem: path.read_text() for path in paths if path.suffix == ".lean" and ROOT / "verification" in path.parents}
-    scripts = [path.read_text() for path in paths if path != Path(__file__).resolve() and (
-        path.suffix in {".sh", ".yml"} or path.suffix == ".py" and path.parent in {ROOT / "scripts", ROOT / "verification"})]
+    scripts = {path: path.read_text() for path in paths if path != Path(__file__).resolve() and (
+        path.suffix == ".sh" or path.suffix == ".py" and path.parent in {ROOT / "scripts", ROOT / "verification"})}
+    scripts = reached([path.read_text() for path in paths if path.suffix == ".yml"], scripts)
     catalogs = [tomllib.loads(path.read_text()) for path in paths if path.match("scripts/crates-aeneas*.toml")]
+    catalogs.append({"plain": {"modules": plain_modules(scripts)}})
     now, lines = set(unchecked(sources, scripts, catalogs)), LISTED.read_text().splitlines()
     listed = {line for line in lines if line and not line.startswith("#")}
     if "--remove" in sys.argv[1:]:

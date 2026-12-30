@@ -191,6 +191,11 @@ def before(rev, path):
                           check=True, text=True, errors="replace").stdout
 
 
+def exists(rev, path):
+    return bool(subprocess.run(["git", "-C", REPO or ROOT, "ls-tree", "--name-only", rev, "--", f":/{path}"],
+                               stdout=subprocess.PIPE, check=True, text=True).stdout)
+
+
 def dependencies():
     """Each crate of the workspace, with those that it depends on at any distance."""
     direct = {}
@@ -525,8 +530,11 @@ def catalogs_for(known, crates):
 def entries(catalogs, change):
     for form, stem, models, rows, reading, current in catalogs:
         manifest, mutations = f"{stem}.toml", f"{stem}-mutations.tsv"
-        old = tomllib.loads(before(change.rev, manifest)) if manifest in change.files else None
-        previous = set(before(change.rev, mutations).splitlines()) if mutations in change.files else rows
+        if manifest in change.files and not exists(change.rev, manifest):
+            old, previous = {}, set()
+        else:
+            old = tomllib.loads(before(change.rev, manifest)) if manifest in change.files else None
+            previous = set(before(change.rev, mutations).splitlines()) if mutations in change.files else rows
         shared = ["shared models"] * (old is not None and models != old.pop("models", {}))
         types = [path for path in ["verification/aeneas/SharedTypes.lean"] if path in change.files]
         edited = {line.split("\t")[1] for line in rows ^ previous}

@@ -49,6 +49,11 @@ theorem counted_ok {T I Q J : Type} (sizes : core.iter.traits.collect.IntoIterat
       exact List.mem_map.mpr ⟨k, mem, rfl⟩
     · rfl
 
+#guard match (values.IndexedValuesU32.numbered (core.iter.traits.collect.IntoIteratorVec Std.Usize)
+    (core.iter.traits.collect.IntoIteratorVec Key) WasmSlotCases.lengths WasmSlotCases.items 4#u32).match with
+  | .ok _ => true
+  | _ => false
+
 /-- **The third of three items is number 6 by its row,** and a row beyond the list has no number. -/
 theorem read {t} (run : values.IndexedValuesU32.numbered (core.iter.traits.collect.IntoIteratorVec Std.Usize)
     (core.iter.traits.collect.IntoIteratorVec Key) WasmSlotCases.lengths WasmSlotCases.items 4#u32 = ok t) :

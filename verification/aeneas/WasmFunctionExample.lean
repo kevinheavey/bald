@@ -12,6 +12,10 @@ namespace WasmFunctionExample
 /-- Four imports, and one missing function. The linker makes all that it can. -/
 def «prefix» : FunctionPrefix := ⟨4#u32, true, true, 0#usize, 1#u32, true, some (.Shared 8#u64), true⟩
 
+#guard match (WasmFunctionIds.layout (core.iter.traits.collect.IntoIteratorVec Std.Usize) second chunks lengths 4#u32 false (some ()) «prefix»).match with
+  | .ok _ => true
+  | _ => false
+
 /-- **The function that adapts a signature has a number, and what calls the constructors has another.** -/
 theorem numbered {r} (run : WasmFunctionIds.layout (core.iter.traits.collect.IntoIteratorVec Std.Usize) second chunks lengths 4#u32 false (some ()) «prefix» = ok r) :
     ∃ x y : Std.U32, r.1.1.ctors_id = some x ∧ WasmFunctionIds.look r.2.ids (1#usize, 1#usize) = some (some y) ∧ x ≠ y := by
@@ -28,6 +32,14 @@ theorem numbered {r} (run : WasmFunctionIds.layout (core.iter.traits.collect.Int
 /-- Data at 1 KiB, a stack after it, and a page of memory with 16-bit addresses. -/
 def edges : Edges := ⟨1024#u64, 2000#u64, 2000#u64, 3000#u64, 3008#u64, 65536#u64, 65536#u64, 65535#u64⟩
 
+#guard match (Edges.of edges .HeapBase).match with
+  | .ok (some _) => true
+  | _ => false
+
+#guard match (Edges.of edges .HeapEnd).match with
+  | .ok (some _) => true
+  | _ => false
+
 /-- **The end of memory is one after the last address, so its name stands for 0.** The heap starts where it does. -/
 theorem named {a b} (first : Edges.of edges .HeapBase = ok (some a)) (last : Edges.of edges .HeapEnd = ok (some b)) : a = 3008#u64 ∧ b.val = 0 := by
   have ok_ := WasmNamedEdges.edges_ok edges 16 rfl (by decide) (by decide)
@@ -37,6 +49,11 @@ theorem named {a b} (first : Edges.of edges .HeapBase = ok (some a)) (last : Edg
 def values : bald_wasm_memory_types.bald_wasm_values.values.SymbolValues := ⟨[[0#u64, 9#u64, 8#u64, 11#u64, 9#u64]], none⟩
 def symbols : Slice (Std.Usize × Std.Usize) :=
   .from [(0#usize, 0#usize), (0#usize, 1#usize), (0#usize, 2#usize), (0#usize, 3#usize), (0#usize, 4#usize)] (by simp; scalar_tac)
+
+#guard match (ProvisionalFunctions.move_symbols ⟨9#u32, some 10#u32, 7#u32⟩ ⟨some 4#u32, some 5#u32, 0#usize, 6#u32, none, none, none, none, 0#u32⟩ 2#u32
+    (.from [WasmFunctionCases.file] (by simp; scalar_tac)) symbols [[some 20#u32, some 21#u32]] values).match with
+  | .ok _ => true
+  | _ => false
 
 /-- **Data at address 9 stays there,** though what calls the constructors had number 9 and moves. -/
 theorem moved {w} (run : ProvisionalFunctions.move_symbols ⟨9#u32, some 10#u32, 7#u32⟩ ⟨some 4#u32, some 5#u32, 0#usize, 6#u32, none, none, none, none, 0#u32⟩ 2#u32

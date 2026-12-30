@@ -19,6 +19,14 @@ elf	arm-exidx	ExidxRows	ExidxRows.same_program	later
 elf	atomic-write	PublishOnce	PublishOnce.exchanged	133
 elf	atomic-write	PublishOnce	PublishOnce.fallback	133
 elf	atomic-write	PublishOnce	PublishOnce.irregular	133
+elf	cache-answers	CacheAnswers	bald_input_parse.CacheAnswers.answers	130
+elf	cache-answers	CacheAnswers	bald_input_parse.CacheAnswers.fit	130
+elf	cache-answers	CacheAnswers	bald_input_parse.CacheAnswers.request_of_handed	130
+elf	cache-answers	CacheAnswersObject	bald_input_parse.CacheAnswers.object_step	130
+elf	cache-history	CacheAnswersHistory	bald_input_parse.CacheAnswers.Chronological.Trace.history	130
+elf	cache-history	CacheAnswersHistory	bald_input_parse.CacheAnswers.Chronological.observed_of_request	130
+elf	cache-history	CacheAnswersHistoryObject	bald_input_parse.CacheAnswers.Chronological.cache_holds	130
+elf	cache-history	CacheAnswersHistoryObject	bald_input_parse.CacheAnswers.Chronological.object_step	130
 elf	dynamic	DsoDistinct	bald_dynamic.bald_dso_definitions.exact_gives	150
 elf	dynamic	DsoFirst	bald_dynamic.first_answer	150
 elf	dynamic	DsoListedKeys	bald_dynamic.Read.keys	150
@@ -36,10 +44,14 @@ elf	gc-edges	GcRows	BaldStage.Reads.uses	155
 elf	gc-edges	LiveWitness	BaldStage.marks_met	155
 elf	gc-edges	Walk	Walk.closure	155
 elf	gc-edges	Walk	Walk.refused	155
+elf	gc-link-order	GcLinkOrderDriver	BaldStage.GcLinkOrder.Drives.sound	130
+elf	gc-link-order	GcLinkOrderDriver	BaldStage.GcLinkOrder.Inputs.link	130
 elf	got-reach	GotRewrite	Got.Rewrite.classified	152
 elf	got-reach	GotRewrite	Got.Rewrite.rewrite_exact	152
 elf	got-reach	GotScan	Got.Scan.legacy_exact	152
 elf	got-reach	GotScan	Got.Scan.scan_covers	152
+elf	header-fits	HeaderFits125Driver	HeaderFits125.pie	130
+elf	header-fits	HeaderFits125Finished	HeaderFits125.delivered	130
 elf	input-cache-index	DecodedRows	DecodedRows.collect_exact	later
 elf	input-cache-index	DecodedRows	DecodedRows.fill_exact	later
 elf	input-cache-index	RepeatedPaths	RepeatedPaths.replace_exact	later
@@ -53,7 +65,10 @@ elf	input-parse	DriverObjectIdBridgeOrdinary	bald_input_parse.DriverObjectIdBrid
 elf	input-parse	DriverObjectIdBridgeRows	bald_input_parse.DriverObjectIdBridge.recorded_at	driver
 elf	input-parse	GroupShards	bald_input_parse.sharded	139
 elf	input-parse	ParseReads	bald_input_parse.object_file_reads	139
+elf	input-parse	ParseSymbols	bald_input_parse.tables_ok	132
 elf	input-parse	ReaderFile	bald_input_parse.object_file_relocations	139
+elf	input-parse	ReaderSlots	bald_input_parse.reader_ok	132
+elf	input-parse	ReturnsObject	bald_input_parse.object_returns	132
 elf	input-parse	RowCheck	bald_input_parse.checked_rows	139
 elf	input-parse	WalkScan	bald_input_parse.member_supplies	139
 elf	iplt-table	DriverIpltRelaSites	DriverIpltRela.listed	driver
@@ -83,15 +98,15 @@ elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.all_from	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.copy_seated	143
 elf	layout-dyn-gnu-order	SeatedSymbols	SeatedSymbols.seated	143
 elf	layout-dyn-imports	ImportEntries	ImportEntries.one_address	143
+elf	layout-linker-names	AddressedStage	AddressedStage.addressed	see layout-note-groups
+elf	layout-linker-names	EdgeParts	EdgeParts.rests	see layout-note-groups
+elf	layout-linker-names	EdgeParts	EdgeParts.sits	see layout-note-groups
+elf	layout-linker-names	PlacedNames	PlacedNames.placed	see layout-note-groups
 elf	layout-local-value	LocalStage	LocalStage.value	see layout-assign-values
 elf	layout-symbol-range	NamedBounds	NamedBounds.spans	see layout-bin-serial
 elf	layout-symbol-range	RowFollows	RowFollows.follows_row	see layout-bin-serial
 elf	layout-symbol-range	RowFollows	RowFollows.requested	see layout-bin-serial
 elf	layout-symbol-range	RowFollows	RowFollows.row_leads	see layout-bin-serial
-elf	layout-linker-names	AddressedStage	AddressedStage.addressed	see layout-note-groups
-elf	layout-linker-names	EdgeParts	EdgeParts.rests	see layout-note-groups
-elf	layout-linker-names	EdgeParts	EdgeParts.sits	see layout-note-groups
-elf	layout-linker-names	PlacedNames	PlacedNames.placed	see layout-note-groups
 elf	lto-control	PrefixFields	bald_lto_control.companions_join_their_replacement	133
 elf	output-apply-eh	FrameBare	FrameBare.bare	153
 elf	output-apply-eh	FrameHeadless	FrameHeadless.marked	153
@@ -397,3 +412,27 @@ shared	riscv-encoding	RiscvBranch	RiscvBranch.set_rvc_branch_field	later
 shared	riscv-encoding	RiscvBranch	RiscvBranch.set_rvc_jump_field	later
 shared	veneer-ranges	VeneerOwner	VeneerOwner.isolated_alone	later
 shared	veneer-ranges	VeneerOwner	VeneerOwner.local_target	later
+wasm	wasm-archive-rounds	WasmSmallLink	WasmSmallLink.driven	guard
+wasm	wasm-archive-rounds	WasmSmallLink	WasmSmallLink.followed	guard
+wasm	wasm-archive-rounds	WasmSmallLink	WasmSmallLink.moved	guard
+wasm	wasm-archive-rounds	WasmSmallLink	WasmSmallLink.noted	guard
+wasm	wasm-archive-rounds	WasmSmallOrder	WasmSmallOrder.ordered	guard
+wasm	wasm-load-order	WasmReplayExample	WasmReplayExample.ordered	guard
+wasm	wasm-memory-layout	WasmPlaceExample	WasmPlace.Example.second	guard
+wasm	wasm-memory-types	WasmFunctionExample	WasmFunctionExample.moved	guard
+wasm	wasm-memory-types	WasmFunctionExample	WasmFunctionExample.named	guard
+wasm	wasm-memory-types	WasmFunctionExample	WasmFunctionExample.numbered	guard
+wasm	wasm-memory-types	WasmFunctionRows	WasmFunctionRows.placed	guard
+wasm	wasm-memory-values	WasmSymbolExample	WasmSymbolExample.global	guard
+wasm	wasm-memory-values	WasmSymbolExample	WasmSymbolExample.symbols	guard
+wasm	wasm-tables	WasmTableExample	WasmTableExample.defined	guard
+wasm	wasm-tables	WasmTableExample	WasmTableExample.imported	guard
+wasm	wasm-tables	WasmTableExample	WasmTableExample.laid	guard
+wasm	wasm-tables	WasmTableRows	WasmTableRows.read	guard
+wasm	wasm-values	WasmNumberRows	WasmNumberRows.read	guard
+wasm	wasm-values	WasmNumberingExample	WasmNumberingExample.addresses	guard
+wasm	wasm-values	WasmNumberingExample	WasmNumberingExample.entry	guard
+wasm	wasm-values	WasmNumberingExample	WasmNumberingExample.largest	guard
+wasm	wasm-values	WasmNumberingExample	WasmNumberingExample.numbered	guard
+wasm	wasm-values	WasmNumberingExample	WasmNumberingExample.started	guard
+wasm	wasm-values	WasmNumberingExample	WasmNumberingExample.twice	guard

@@ -24,7 +24,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PROOFS = ROOT / "verification"
 CLAIMS = [ROOT / "clanker-docs" / name for name in ("claim-stages.md", "link-claim.md")]
-FORMATS = ["shared", "elf", "relink", "pe", "args", "macho", "wasm"]
+FORMATS = ["shared", "elf", "relink", "pe", "args", "macho", "wasm", "driver"]
 # These prove something only if a function returns.
 PARTIAL = {"Every", "Gives", "Passed"}
 # Stream 130 takes the theorems whose commits name no stream.
