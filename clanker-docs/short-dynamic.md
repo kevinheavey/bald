@@ -45,7 +45,9 @@ It reaches 1,534 lines of code and 497 of comments, static programs included.
 - [ShortLoaderConditionProofs](../verification/ShortLoaderConditionProofs.lean) derives this clause for a file (`Loaded.names_settled`), and all of `Orders` (`Loaded.orders_checked`).
   It starts from the names that the Lean linker settled (`settleNames`) and the conditions of the detailed description. The search itself says which names a
   library needs, which library supplies a name, and that no object defines it. Only [conditions that a program tests](#what-the-proof-assumes) remain.
-- [ShortLoaderExample](../verification/ShortLoaderExample.lean) has a real file that meets all premises of `names_settled` at once: a PIE with a loader that calls a function of a
+- [ShortRequestProofs](../verification/ShortRequestProofs.lean) joins all clauses of `Requests` (`Loaded.requests_`): the loader, the libraries in the order of the command, the names, versions,
+  search paths and flags. The linker's choice about optional names (`unasked`, `cleared`) is a parameter, since `runs` has to fit it.
+- [ShortLoaderExample](../verification/ShortLoaderExample.lean) has a real file that meets all premises of both theorems at once: a PIE with a loader that calls a function of a
   shared library.
 - [ShortSeenProofs](../verification/ShortSeenProofs.lean): both give a name the same visibility, the strictest one that any object asks for (`seen_same`).
 - [ShortTextProofs](../verification/ShortTextProofs.lean): the row of an exported name with a plain name has the name, version, binding and visibility that the short description asks for
@@ -73,12 +75,14 @@ These are the conditions besides the detailed description. A file that breaks on
 | `plain rows` | There is a table of names whose first row can be read. No name that the file asks for has an `@`. | Linkers put the version into its own table. |
 | `plain versions` | Each version has a number of its own, from 2 on, and the name of a version that the file defines is right behind its record. | Linkers count from 2, and write the records so. |
 | `optional names` | If the file has an optional request for a name, and an input insists on another version of this name, then no object defines that one. At most one library has it, and the layout gives it no address. | Few programs use two versions of one name. |
+| `Agree.dynamicSettings` and `sameVersions` | The loader, soname, run paths and `-z` settings are those of the command, and the short rules know them. The libraries have the same names and versions. | Both read them from the same words and bytes. |
 | `objects`, `libraries` and others of `Agree.parts` | The Lean linker and the short rules have the same objects, libraries, names of `-u`, `-shared` and `-z defs`. A command can name a library twice. | Both read them from the same bytes. |
 
 The checker of the detailed description prints the first three as `unusual`, and [ShortAgreeMain](../verification/ShortAgreeMain.lean) tests the others with `--file`.
 For the 535 compiler commands of `link_reference_covered.py --dynamic`, in C, C++ and Rust, the checker accepts 1,441 files of GNU ld, LLD and Bald in GNU mode, and none breaks one of the
-first three. The others hold for all 800 files of GNU ld and Bald that `--file` can test. It can't test 248 more: for 232 the short rules
-leave out an option such as `--sort-common`, for 11 the checker finds no places, and 5 the Lean linker refuses. The proof leaves out `--defsym`, since the description has its names in a file of their own.
+first three. The others hold for 744 of the 1,052 files of GNU ld and Bald.
+For 60, the description has no meaning for the command or the proof leaves it out: 36 have `extern "C++"` in a version script, 20 a `-z` option such as `muldefs`, and 4 `--defsym`, whose names
+the description has in a file of their own. The program can't test the other 248: for 232 the short rules leave out an option such as `--sort-common`, for 11 the checker finds no places, and 5 the Lean linker refuses.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 

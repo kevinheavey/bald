@@ -1,6 +1,6 @@
 import ShortAgree
 import ShortCheckDynamic
-import ShortLoaderAgree
+import ShortRequestAgree
 import SystemLinkMeaningFind
 import LinkReferenceCommand
 import LinkReferenceSystem
@@ -8,7 +8,7 @@ import LinkReferenceSystem
 /-! `ShortAgreeMain ld.bfd WORD...` tests that the Lean linker and the short rules read a linker's command alike. The answer is `alike`, `otherwise` with exit
 status 1, or `outside` if `Short.Agree.asked_correct` is not about such a command.
 
-`ShortAgreeMain --file FILE ld.bfd WORD...` tests what `Short.Loaded.names_settled` assumes about the inputs of a file with a loader. The answers are the same, and
+`ShortAgreeMain --file FILE ld.bfd WORD...` tests what `Short.Loaded.requests_` assumes about the inputs and the command of a file with a loader. The answers are the same, and
 `unknown` with exit status 2 if the checker finds no places in the file. -/
 open Short LinkReference LinkReference.Command
 
@@ -37,7 +37,7 @@ def premises (path : String) (words : List String) : IO (List String) := do
   let c : SystemLink.Meaning.Case := ⟨p.grown [],w,← IO.ofExcept (SystemLink.Meaning.File.open b w.startup)⟩
   let (first,_) ← IO.ofExcept (SystemLink.resolve own (SystemLink.supplied own inputs))
   let t := quick x r
-  return (([("a loader",c.loaded),("missing names",!c.options.tolerant && c.options.ignored.isEmpty),("optional names",c.separated x t)] ++ Agree.parts x r c first.files t.rows).filter (!·.2)).map (·.1)
+  return (([("a loader",c.loaded),("missing names",!c.options.tolerant && c.options.ignored.isEmpty),("optional names",c.separated x t)] ++ Agree.parts x r c first.files t.rows ++ Agree.dynamicSettings r c ++ [("versions of libraries",Agree.sameVersions x c)]).filter (!·.2)).map (·.1)
 
 def main (words : List String) : IO UInt32 := do
   try

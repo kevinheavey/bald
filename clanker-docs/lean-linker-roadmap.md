@@ -3238,13 +3238,16 @@ Prove that the detailed description ([`Means`](link-claim.md#what-a-file-has-to-
 and for shared libraries, as [`Short.links`](short-program.md#the-output-file) does for programs without one. This finishes a part of
 [stream 119](#stream-119-a-short-description-of-a-correct-program), whose rules apply here too.
 
-`Requests.names` and `Orders` are proved for a file, from the settled names on (`names_settled`, `orders_checked`). What they assume besides `Means`
+`Requests` and `Orders` are proved for a file, from the settled names on (`requests_`, `orders_checked`). What they assume besides `Means`
 [can be tested](short-dynamic.md#what-the-proof-assumes), and `ShortLoaderExample` meets all of it. Left are:
 
-1. The rest of `Requests` as one theorem. The parts are in `ShortRequestsProofs`.
-2. The exports: that every name that has to be exported is, and that no other is.
-3. Copied variables, then the step to `runs`, and one theorem that joins all parts for a whole file.
-4. The step from the words of a command, as `asked_correct` has it for programs without a loader. LLD's rules after GNU ld's.
+1. The exports: that every name that has to be exported is, and that no other is. What one row says is proved (`Loaded.presents`, `complete_row`, `complete_explicit`). Missing are:
+   - which definition wins in a link with libraries: `Wins (objects x)` against the owner that the search chose. `owner_same` and `joined` have this for links without libraries, and
+     COMMON storage that gives way to a library (`yields`) is new. `SuppliedAlike` has the names that no object defines.
+   - `offers` and `wantedOutside` against `SystemLink.exported`, for `complete`. The version script part is `tagged_same`.
+   - every other defined row, for `honest`: `mine`, `alias` and `incidental` in `Case.requests` against the four cases of the clause.
+2. Copied variables, then the step to `runs`, and one theorem that joins all parts for a whole file.
+3. The step from the words of a command, as `asked_correct` has it for programs without a loader. LLD's rules after GNU ld's.
 
 If the proof shows that the detailed description accepts a file that doesn't run, repair the description, with a file in the tests that only the
 new condition refuses, and tell the streams whose proofs about Bald rest on it. If a premise stays, a checker has to be able to test it on a file, and the document says why

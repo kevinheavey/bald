@@ -1,7 +1,7 @@
 import SystemImportMeans
-import ShortLoaderAgreeProofs
+import ShortRequestProofs
 
-/-! A real file that meets all premises of `names_settled` at once: a PIE with a loader that calls `f` of a shared library. The Lean linker made it
+/-! A real file that meets all premises of `requests_` and `orders_checked` at once: a PIE with a loader that calls `f` of a shared library. The Lean linker made it
 (`SystemImport`), and it means what its command asks for (`SystemImport.means`). -/
 namespace SystemImport
 open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink LinkEvaluate LinkReference.Equivalence
@@ -60,16 +60,26 @@ theorem same_so : (so == so) = true := beq_self_eq_true so
 attribute [local cbv_eval] same_so in
 theorem linked_ : Short.Agree.link shortInputs shortRequest case first.files = true := by unfold shortInputs; decide_cbv
 
-/-- The clause `names` of `Requests` holds for this file. -/
-theorem names_ : ∀ e ∈ Short.entries file, let q := Short.nameRow file e.symbol
-    e.symbol = 0 ∨ e.kind = 5 ∨ q.place ≠ 0 ∧ (∃ t ∈ Short.tables file, e.symbol ∈ t q.name) ∨ q.place = 0 ∧ q.visibility = 0 ∧
-      (q.bind = 2 ∧ (∀ n, Short.InputInsists shortInputs shortRequest n → Short.asked shortInputs shortRequest [] n ≠ some (q.name,q.version)) ∨ q.bind ≠ 2 ∧
-        (∃ n, Short.InputInsists shortInputs shortRequest n ∧ (Short.splitName n).1 = q.name) ∧
-          ((Short.supplied shortInputs (q.version.elim q.name fun v => Short.versioned q.name v.2)).isSome = true ∨
-            shortRequest.shared = true ∧ "defs" ∉ shortRequest.settings ∧ q.version = none ∨ Short.Idle shortInputs shortRequest file e)) :=
-  loaded_.names_settled ordered_ tables_ completed_ settles rfl strict_ separated_ resolves (Short.Agree.link_sound linked_)
+theorem directed_ : Short.DirectedCase case := ⟨ok_directory,ok_manners,ok_understood,ok_anchored⟩
+theorem settings_ : ∀ t ∈ Short.Agree.dynamicSettings shortRequest case, t.2 = true := by
+  have : (Short.Agree.dynamicSettings shortRequest case).all (·.2) = true := by decide_cbv
+  exact List.all_eq_true.mp this
+theorem versioned_ : Short.Agree.sameVersions shortInputs case = true := by unfold shortInputs; decide_cbv
+theorem took_ : ∀ o ∈ Short.libraries shortInputs, o.member = true → o.needed ∈ Short.neededNames case.bytes := by
+  have : ((Short.libraries shortInputs).all fun o => !o.member) = true := by unfold shortInputs; decide_cbv
+  intro o mo yes
+  have := List.all_eq_true.mp this o mo
+  rw [yes] at this
+  cases this
 
-/-- That isn't about nothing: the file has an entry for the name `f`, which it doesn't define. -/
+/-- The file asks the loader for what the command asks for. No name is optional here, so the linker had nothing to decide. -/
+theorem requests_ : Short.Requests shortInputs shortRequest file {} :=
+  loaded_.requests_ ordered_ directed_ tables_ completed_ settles rfl strict_ separated_ resolves (Short.Agree.link_sound linked_)
+    (Short.Agree.dynamicSettings_sound settings_) versioned_ took_ (fun _ no => nomatch no) (fun _ no => nomatch no)
+
+theorem orders_ : Short.Orders file := loaded_.orders_checked ordered_ tables_
+
+/-- The clause about names isn't empty: the file has an entry for the name `f`, which it doesn't define. -/
 theorem asks_f : ∃ e ∈ Short.entries file, e.symbol ≠ 0 ∧ (Short.nameRow file e.symbol).name = Short.ascii "f" ∧ (Short.nameRow file e.symbol).place = 0 := by
   have : (Short.entries file).any (fun e => e.symbol != 0 && (Short.nameRow file e.symbol).name == Short.ascii "f" && (Short.nameRow file e.symbol).place == 0) = true := by decide_cbv
   obtain ⟨e,mem,ok⟩ := List.any_eq_true.mp this
