@@ -99,44 +99,49 @@ def names (n : Node) (weak : String) (objc : String → String) : Result (List L
 def known (n : Node) (allowed : List String) : Result Unit := do
   for key in ← n.keys do require (allowed.contains key) s!"unknown key {key}"
 
+/-- The platforms that a name in versions 1 to 3 stands for. -/
+def stubPlatforms : String → Result (List Nat)
+  | "zippered" => return [1,6]
+  | "macosx" => return [1]
+  | "iosmac" => return [6]
+  | s => match platformNames.lookup s with
+    | some id => return [id]
+    | none => throw s!"unknown platform {s}"
+
+/-- These versions never name simulators, which only these architectures used. -/
+def stubPlatform (arch : String) (p : Nat) : Nat := if ["i386","x86_64","x86_64h"].contains arch && 2 ≤ p && p ≤ 4 then p+5 else p
+
+/-- The targets that a list of architectures stands for. -/
+def readArchs (platforms : List Nat) (n : Node) : Result (List Slice) := do
+  require (n.get? "archs").isSome "missing archs"
+  let archs ← n.strings "archs"
+  require (archs.all (!·.toList.contains '-')) "invalid architecture"
+  return archs.flatMap fun arch => platforms.map fun p => (arch,stubPlatform arch p)
+
+/-- An entry of versions 1 to 3 has names, libraries and clients. -/
+def oldEntry (v : Nat) (platforms : List Nat) (e : Node) : Result (For LibraryExport × For String × For String) := do
+  let clients := if v == 1 then "allowed-clients" else "allowable-clients"
+  known e (["archs","re-exports",clients,"symbols","objc-classes","objc-ivars","weak-def-symbols","thread-local-symbols"]++
+    (if v == 3 then ["objc-eh-types"] else []))
+  let targets ← readArchs platforms e
+  return (⟨some targets,← names e "weak-def-symbols" (bare v)⟩,⟨some targets,← e.strings "re-exports"⟩,⟨some targets,← e.strings clients⟩)
+
 /-- Versions 1 to 3 list architectures, and one platform for the whole file. -/
 def readOld (v : Nat) (n : Node) : Result Stub := do
   known n (["archs","platform","install-name","current-version","compatibility-version","exports","objc-constraint"]++
     (if v ≥ 2 then ["uuids","flags","parent-umbrella","undefineds"] else [])++
     (if v ≤ 2 then ["swift-version"] else ["swift-abi-version"]))
   let some platform := n.get? "platform" | throw "missing platform"
-  let platform ← platform.string "platform"
-  let platforms ← match platform with
-    | "zippered" => pure [1,6]
-    | "macosx" => pure [1]
-    | "iosmac" => pure [6]
-    | _ => match platformNames.lookup platform with
-      | some id => pure [id]
-      | none => throw s!"unknown platform {platform}"
-  let targets := fun (n : Node) => do
-    let archs ← n.strings "archs"
-    return archs.flatMap fun arch => platforms.map fun p =>
-      -- These versions never name simulators, which only these architectures used.
-      (arch,if ["i386","x86_64","x86_64h"].contains arch && 2 ≤ p && p ≤ 4 then p+5 else p)
-  let clients := if v == 1 then "allowed-clients" else "allowable-clients"
-  let mut exports := []
-  let mut reexports := []
-  let mut allowed := []
-  for e in ← n.items "exports" do
-    known e (["archs","re-exports",clients,"symbols","objc-classes","objc-ivars","weak-def-symbols",
-      "thread-local-symbols"]++(if v == 3 then ["objc-eh-types"] else []))
-    let slices ← targets e
-    exports := ⟨some slices,← names e "weak-def-symbols" (bare v)⟩ :: exports
-    reexports := ⟨some slices,← e.strings "re-exports"⟩ :: reexports
-    allowed := ⟨some slices,← e.strings clients⟩ :: allowed
+  let platforms ← stubPlatforms (← platform.string "platform")
+  let entries ← (← n.items "exports").mapM (oldEntry v platforms)
   let some install := n.get? "install-name" | throw "missing install-name"
   let umbrella ← match n.get? "parent-umbrella" with
     | none | some (.text "") => pure []
     | some u => pure [⟨none,[← u.string "parent-umbrella"]⟩]
   return {
     installName := ← install.string "install-name", current := ← version n "current-version"
-    compatibility := ← version n "compatibility-version", targets := (← targets n).map (·,0)
-    exports := exports.reverse, reexports := reexports.reverse, clients := allowed.reverse, umbrella }
+    compatibility := ← version n "compatibility-version", targets := (← readArchs platforms n).map (·,0)
+    exports := entries.map (·.1), reexports := entries.map (·.2.1), clients := entries.map (·.2.2), umbrella }
 
 def readTargets (n : Node) : Result (Option (List Slice)) := do
   if (n.get? "targets").isNone then return none
