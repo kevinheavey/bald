@@ -396,6 +396,50 @@ example : ({subsystem := some 3} : Headings).Ends .x64 false {PeLink.Link.Style.
     machine := some .x64, subsystem := some 3, base := 0x140000000} := by
   constructor <;> first | rfl | decide
 
+/-- Settings to start from. -/
+private instance : Inhabited Pe := ⟨by
+  repeat' first
+    | exact false | exact "" | exact none | exact alloc.vec.Vec.new _ | exact 0#u8 | exact 0#u16 | exact 0#u32 | exact 0#u64
+    | constructor!⟩
+
+/-- lld-link with `/subsystem:console`. -/
+def example_options : Pe :=
+  let pe : Pe := default
+  {pe with
+    lld_link := true, subsystem := some 3#u16
+    header := {pe.header with allow_bind := true, allow_isolation := true, stack_reserve := 0x100000#u64, stack_commit := 0x1000#u64}}
+
+/-- A program for x64 that knows about terminal servers. -/
+def example_request : Request :=
+  { personality := .Coff, machine := 0x8664#u16, entry := "", dll_name := [], subsystem := 3#u16, dll := false, command_dll := false,
+    exports := false, base := none, auto_base := none, definition := none,
+    directives := ⟨none,none,none,none,none⟩, file_characteristics := 0#u16, dll_characteristics := 0x8000#u16 }
+
+/-- The headers of that program. -/
+theorem settled_example : ∃ image wide, settle example_options example_request = ok (image,wide) ∧
+    Written (all example_options example_request) example_request image :=
+  settled _ _ rfl rfl
+
+open PeLink.Meaning in
+/-- The claim's link for the same command. -/
+def example_link : PeLink.Meaning.Link :=
+  let h := all example_options example_request
+  let l : PeLink.Meaning.Link := default
+  {l with options := {l.options with
+    library := false, based := false
+    job := {l.options.job with
+      style := .microsoft, machine := some .x64, subsystem := some 3, version := h.version, base := 0x140000000, stack := h.stack, heap := h.heap
+      sectionAlign := h.sectionAlign, fileAlign := h.fileAlign, fixed := h.fixed, large := h.large, protections := h.final .x64}}}
+
+theorem asked_example : ∃ image wide, settle example_options example_request = ok (image,wide) ∧ example_link.Base image.base.val ∧
+    example_link.Subsystem image.subsystem.val ∧ example_link.Stack (image.stack_reserve.val,image.stack_commit.val) := by
+  obtain ⟨image,wide,run,written⟩ := settled_example
+  have h := asked_for (l := example_link) written
+    ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,by decide +kernel,by intro e; cases e⟩ rfl rfl (by intro e; cases e) rfl ⟨rfl,rfl⟩ rfl (by decide +kernel)
+  exact ⟨image,wide,run,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1⟩
+
 #print axioms settled
 #print axioms asked_for
+#print axioms settled_example
+#print axioms asked_example
 end PeSettle

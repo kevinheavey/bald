@@ -67,6 +67,14 @@ theorem single_exact (pe : Pe) (on : Bool) (arg : Str) (after : Pe)
     (try rcases member with member | member) <;> (try subst member) <;> unfold header_switch <;>
     simp [LiteralText.toStr_inj]
 
+theorem chain_example (pe : Pe) : header_switch (toStr "--no-dynamicbase") pe = ok (true,Request.dynamicBase.apply false pe) :=
+  chain_exact pe .dynamicBase false _ (by simp [Request.spellings])
+
+theorem single_example (pe : Pe) : header_switch (toStr "--no-seh") pe = ok (true,{pe with no_seh := true}) :=
+  single_exact pe true _ _ ⟨([toStr "--no-seh"],{pe with no_seh := true}),by simp [single],by simp,rfl⟩
+
 #print axioms chain_exact
 #print axioms single_exact
+#print axioms chain_example
+#print axioms single_example
 end PeHeaderSwitch

@@ -242,7 +242,7 @@ modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [],
 [driver-options-trie]
 roots = ["crate::transition", "crate::exact", "crate::lookup"]
 cases = "TrieCases"
-modules = { IteratorStream = [], CliText = [], Straight = [], CliTrieEdge = [], CliTrieExact = [], CliTrieChoice = [], CliTrieLookup = ["recognize"], CliTriePolicy = ["exactWins"] }
+modules = { IteratorStream = [], CliText = [], Straight = [], CliTrieEdge = [], CliTrieExact = [], CliTrieChoice = [], CliTrieLookup = ["recognize", "recognize_example"], CliTriePolicy = ["exactWins", "wins_example"] }
 
 [elf-replace-spans]
 roots = ["crate::Spans::new", "crate::Spans::contains", "crate::before_end", "crate::Occupied::union", "crate::owner_conflict", "crate::holds_from", "crate::holding", "crate::last_eligible"]

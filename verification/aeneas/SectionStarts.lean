@@ -520,6 +520,27 @@ theorem refused (lld : Bool) (l : ElfLayoutState) (s : ShortSection) (r : core.r
   obtain ⟨l',run,_⟩ := short_step lld l s r room
   exact ⟨l',run⟩
 
+/-- A layout to which no option has given an address. -/
+def bare (l : ElfLayoutState (σ := σ)) : ElfLayoutState (σ := σ) :=
+  {l with
+    args := {l.args with section_start := .new _, control := {l.args.control with short_segment_starts := Array.make 3#usize [none,none,none]}}
+    short_address_errors := Array.make 3#usize [none,none,none]}
+
+/-- `-Ttext=0x2000 --section-start=.text=0x1000 -Tdata=x`, where LLD takes the short option and refuses the last. -/
+theorem starts_example (l : ElfLayoutState (σ := σ)) (e : InvalidSectionAddress) : ∃ l' l'',
+    [Start.short .Text (.Ok 0x2000#u64),.named ".text" 0x1000#u64,.short .Data (.Err e)].foldlM (Start.apply true) (bare l) = ok l' ∧
+      look l'.args.section_start.val ".text" = some 0x2000#u64 ∧ l'.check_short_section_starts = ok (.Err e,l'') := by
+  have few : ".text".toByteArray.size = 5 := by decide +kernel
+  obtain ⟨l',l'',run,places,check⟩ := addresses true
+    [Start.short .Text (.Ok 0x2000#u64),.named ".text" 0x1000#u64,.short .Data (.Err e)] (bare l) ⟨rfl,rfl,rfl⟩
+    (by
+      intro sect a mem
+      have mem : sect = ".text" ∧ a = 0x1000#u64 := by simpa using mem
+      rw [mem.1,few]; scalar_tac)
+    (by simp; scalar_tac)
+  exact ⟨l',l'',run,(places ".text").trans rfl,check.trans rfl⟩
+
 #print axioms addresses
 #print axioms refused
+#print axioms starts_example
 end bald_args_state

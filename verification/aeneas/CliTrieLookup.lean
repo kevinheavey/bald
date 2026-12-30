@@ -90,6 +90,27 @@ theorem recognize (ns : Slice Node) (s : Str) (coff : Bool) {n : Node} {tail} (h
   rw [id] at proof
   exact proof
 
-#print axioms recognize
+def example_root : Node := (0#u16,0#u16,0#u8,0#u8,0#u8,0#u8)
 
+/-- `-a` takes a joined value, and `-ab` is a complete name. -/
+def example_nodes : List Node := ((List.replicate 99 example_root).set 45 (1#u16,0#u16,0#u8,0#u8,0#u8,0#u8)
+  |>.set 97 (46#u16,0#u16,0#u8,1#u8,0#u8,0#u8)).set 98 (98#u16,0#u16,1#u8,0#u8,0#u8,0#u8)
+
+def example_table : Slice Node := .from example_nodes (by simp only [example_nodes,List.length_set,List.length_replicate]; scalar_tac)
+
+/-- `-ax` is the short option with a value, and `-ab` the complete name. -/
+theorem recognize_example : (∃ m, lookup example_table (toStr "-ax") false = ok m ∧ records m 0 (some true)) ∧
+    ∃ m, lookup example_table (toStr "-ab") false = ok m ∧ records m 0 (some false) := by
+  have nodes : example_table.val = example_root :: example_nodes.tail := by
+    rw [example_table,Slice.from_val]; rfl
+  obtain ⟨m,run,is⟩ := recognize example_table (toStr "-ax") false nodes
+  obtain ⟨m',run',is'⟩ := recognize example_table (toStr "-ab") false nodes
+  have all : example_table.val = example_nodes := by rw [example_table,Slice.from_val]
+  rw [all] at is is'
+  have one : best example_nodes false (doubleDash (toStr "-ax")) 0 0 example_root 0 (Slice.val (toStr "-ax")) = some true := by decide +kernel
+  have two : best example_nodes false (doubleDash (toStr "-ab")) 0 0 example_root 0 (Slice.val (toStr "-ab")) = some false := by decide +kernel
+  exact ⟨⟨m,run,one ▸ is 0⟩,m',run',two ▸ is' 0⟩
+
+#print axioms recognize
+#print axioms recognize_example
 end CliTrie

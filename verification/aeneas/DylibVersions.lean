@@ -231,7 +231,55 @@ theorem recognized {read} (reads : Reads read) (requests : DylibVersions) (state
               Target.confirms_macho,Detector.read,core.option.PartialEqOption.eq,
               InputFormat.Insts.CoreCmpPartialEqInputFormat.eq,Discriminant.read_discriminant,InputFormat.read_discriminant]
 
+end bald_args_parse_macho
+
+-- Outside of the variables above.
+namespace bald_args_parse_macho
+open dylib_versions bald_args_macho bald_args_output_mode bald_input_format
+
+/-- Only `1` is a version. -/
+local instance : Foreign Unit where
+  type0 := Unit
+  type1 := Unit
+  type2 := Unit
+  type3 := Unit
+  type4 := Unit
+  type5 := Unit
+  type6 := Unit
+  type7 := Unit
+  type8 := Unit
+  type9 := Unit
+  type10 := Unit
+  type11 := Unit
+  type12 := Unit
+  type13 := Unit
+  type14 := Unit
+  type15 := Unit
+  type16 := Unit
+  type17 := Unit
+  function0 word := ok (if word = toStr "1" then .Ok 0x10000#u32 else .Err ())
+  function1 _ := ok ()
+
+/-- `-current_version 1` in a command that Mach-O's own options mark. -/
+theorem recognized_example (state : bald_args_state.ParseState) (found : Detector) (driver : bald_driver_options.Driver) :
+    (do let (target,first) ← Target.unless_known none found
+        let (target,second) ← Target.for_driver target driver
+        let (result,state',target) ← DylibVersions.settle (.Ok ⟨none,some ⟨.Current,toStr "1"⟩⟩)
+          {state with common := {state.common with mode := .Lld ⟨false,false,false⟩}} target
+        ok (result,state',first (second target))) =
+      ok (.Ok (),{state with
+        common := {state.common with mode := .Lld ⟨false,false,false⟩}
+        macho := {state.macho with compatibility_version := none, current_version := some 0x10000#u32}},none) := by
+  have reads : Reads fun word => if word = toStr "1" then some 0x10000#u32 else none := by
+    intro word
+    refine ⟨_,rfl,?_⟩
+    by_cases h : word = toStr "1" <;> simp [h]
+  refine (recognized reads (.Ok ⟨none,some ⟨.Current,toStr "1"⟩⟩) {state with common := {state.common with mode := .Lld ⟨false,false,false⟩}}
+    (relocatable := false) (by simp [OutputMode.relocatable,OutputMode.requests]) none found driver).trans ?_
+  simp [recognized_,finished,valued]
+
 #print axioms taken
 #print axioms latest
 #print axioms recognized
+#print axioms recognized_example
 end bald_args_parse_macho

@@ -160,5 +160,14 @@ theorem padding_exact (slot : bald_args_pe.FunctionPadding) (operand : Option St
         · rw [ite_eq_right (by simpa using lt)]
           rw [stored]; simp only [core.option.Option.and_then,small,dite_eq_right lt,bind_ok,bind_tc_ok]
 
+/-- `/functionpadmin:0x10` -/
+theorem padding_example : ∃ count : Std.U32, count.val = 16 ∧
+    set_function_padding .MachineDefault (some (toStr "0x10")) = ok (.Ok (),.Bytes count) := by
+  have h := padding_exact .MachineDefault (some (toStr "0x10")) (by rintro _ ⟨⟩; exact ascii_edges _ _)
+  have full : toStr "0x10" ≠ toStr "" := by decide +kernel
+  have sixteen : (number (code (toStr "0x10"))).filter (· < 2 ^ 32) = some 16 := by decide +kernel
+  simpa only [full,ite_false,sixteen] using h
+
 #print axioms padding_exact
+#print axioms padding_example
 end PePadding

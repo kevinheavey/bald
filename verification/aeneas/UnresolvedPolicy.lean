@@ -110,7 +110,20 @@ theorem checked (p : UnresolvedPolicy) (a : Asked) (h : Records p a) (kind : Out
       Unresolved.checks_shlib_undefined,Unresolved.ignores_shared_libs,Unresolved.with_shlib_undefined,
       OutputKind.is_shared,OutputKind.is_relocatable,same,asks,Preference.reports]
 
+/-- `-z defs --allow-shlib-undefined` for a shared library -/
+theorem checked_example : ∃ p, [Switch.defs,.libraries true].foldlM apply (⟨.Inherit,.Inherit⟩ : UnresolvedPolicy) = ok p ∧
+    (do let r ← p.resolve false
+        let mode ← ResolvedPolicy.mode r
+        let libraries ← ResolvedPolicy.libraries r
+        let defs ← ResolvedPolicy.no_undefined r
+        let objects ← Unresolved.checks_object_undefined mode .Shared defs
+        let shared ← Unresolved.checks_shlib_undefined mode .Shared (libraries matches .Ignore) (libraries matches .Report)
+        ok (objects,shared)) = ok (true,false) := by
+  obtain ⟨p,run,records⟩ := history [.defs,.libraries true]
+  exact ⟨p,run,checked p _ records .Shared false⟩
+
 #print axioms switched
 #print axioms history
 #print axioms checked
+#print axioms checked_example
 end bald_args_unresolved

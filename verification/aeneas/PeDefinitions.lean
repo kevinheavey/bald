@@ -1,3 +1,4 @@
+import Evaluate
 import PeDriverLoad
 import Straight
 
@@ -132,5 +133,23 @@ theorem directives_exact (gnu : Bool) (files : List (Definition × Origin)) (com
       rw [dite_eq_right room] at run
       simp at run
 
+private instance : Inhabited Definition := ⟨by
+  repeat' first | exact none | exact false | exact alloc.vec.Vec.new _ | constructor!⟩
+
+/-- A definition file with one directive. -/
+def example_file (directive : String) : Definition := {(default : Definition) with directives := .from [directive] (by simp; scalar_tac)}
+
+/-- One file among the inputs and two of `/DEF:`. -/
+def example_files : List (Definition × Origin) := [(example_file "a",.Positional),(example_file "b",.DefOption),(example_file "c",.DefOption)]
+
+run_def example_merged : merge true example_files
+
+run_def example_after : append_definition_directives (.from ["d"] (by simp; scalar_tac)) example_merged
+
+theorem directives_example : example_after.val = ["d","b","c"] := by
+  rw [directives_exact true example_files _ example_after example_merged example_merged_run example_after_run]
+  simp [directives,example_files,positional,example_file]
+
 #print axioms directives_exact
+#print axioms directives_example
 end PeDefinitions

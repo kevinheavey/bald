@@ -41,7 +41,20 @@ theorem mark_is_dropped (bytes : alloc.vec.Vec Std.U8) (gnu infer : Bool) (wide 
   obtain rfl : x = rest := by cases x; cases rest; exact congrArg _ (Slice.ext _ _ xv)
   simp only [all,yes,decide_true,ite_true,cut,bind_ok,uncurry]
 
+/-- A mark, then `-o`. -/
+theorem mark_example (gnu infer : Bool) : ∃ bytes rest : alloc.vec.Vec Std.U8, bytes.val = mark8 ++ rest.val ∧ rest.val = [45#u8,111#u8] ∧
+    bald_response_bytes.read (σ := σ) bytes gnu infer = utf8 rest gnu infer := by
+  let bytes : alloc.vec.Vec Std.U8 := .from (mark8 ++ [45#u8,111#u8]) (by simp [mark8]; scalar_tac)
+  let rest : alloc.vec.Vec Std.U8 := .from [45#u8,111#u8] (by simp; scalar_tac)
+  have is : bytes.val = mark8 ++ rest.val := by simp [bytes,rest]
+  refine ⟨bytes,rest,is,by simp [rest],(mark_is_dropped bytes gnu infer ?_).2 rest is⟩
+  intro mark m
+  simp only [marks16,List.mem_cons,List.not_mem_nil,or_false] at m
+  rw [is]
+  rcases m with rfl | rfl <;> simp [mark8,List.cons_prefix_cons]
+
 end CliResponse.Extracted
 
 open CliResponse.Extracted
 #print axioms mark_is_dropped
+#print axioms mark_example

@@ -648,5 +648,17 @@ theorem contract (lld : Bool) (start : InputState) (fresh : start.inputs.val = [
     obtain ⟨w,done,h⟩ := done
     simp [done,verdict_exact h count some_]
 
+/-- `--push-state -Bstatic -l:a --pop-state -l:b -z defs --noinhibit-exec` -/
+theorem contract_example (start : InputState) (settings : link_mode.Settings) (kind : bald_args_common.InputKind) :
+    (do let mode ← OutputMode.new false
+        let after ← run false ⟨mode,settings,⟨.Inherit,.Inherit⟩,⟨.Error,false⟩,false,false,{start with inputs := .new _, link_static := false},.new _⟩
+          [.push,.archive,.library kind,.pop,.library kind,.defs,.keep]
+        match after with
+        | none => ok none
+        | some w => verdict false w 1#u64) =
+      ok (some { kind := .Executable, archives := [true,false], reports := [true,true], written := (true,true) }) :=
+  (contract false {start with inputs := .new _, link_static := false} ⟨rfl,rfl⟩ settings _ (by simp; scalar_tac) 1#u64 (by simp)).trans rfl
+
 #print axioms contract
+#print axioms contract_example
 end bald_args_parse_a

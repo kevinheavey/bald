@@ -85,6 +85,38 @@ theorem plugin_exact (option : Str) (wrapper : Bool) (parts : Str × Option Str)
   · rfl
   · exact (Straight.pass rfl _).trans ((Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl))
 
+theorem dropped_example : ignore_mingw_plugin_option (toStr "thinlto-index-only=list") = ok (.Ok true) :=
+  index_dropped (σ := σ) _ (.inr (List.isPrefixOf_iff_prefix.mp (by decide +kernel)))
+
+end PePluginOption
+
+-- Outside of the variables above.
+namespace PePluginOption
+
+/-- Nothing is GCC's wrapper. -/
+local instance : Foreign Unit where
+  function0 _ := ok false
+
+theorem split_example : bald_args_pe.split_value (toStr "jobs=4") '=' = ok (toStr "jobs",some (toStr "4")) := by
+  obtain ⟨v,run,is⟩ := CliText.split (toStr "jobs=4") '=' 61#u8 (by decide +kernel)
+  have parts : partition 61#u8 (bytes (toStr "jobs=4")) = some (bytes (toStr "jobs"),bytes (toStr "4")) := by decide +kernel
+  rw [parts] at is
+  obtain ⟨⟨a,b⟩,rfl,eq⟩ := Option.map_eq_some_iff.mp is
+  simp only [Prod.mk.injEq] at eq
+  unfold bald_args_pe.split_value
+  refine (Straight.pass run _).trans ?_
+  rw [CliText.same.mpr eq.1,CliText.same.mpr eq.2]
+  rfl
+
+theorem plugin_example : ignore_mingw_plugin_option (toStr "jobs=4") = ok (.Ok false) := by
+  rw [plugin_exact (toStr "jobs=4") false _ ?_ rfl split_example]
+  · congr 1
+    rw [ite_eq_left (by decide +kernel)]
+  · rw [← List.isPrefixOf_iff_prefix]
+    decide +kernel
+
 #print axioms index_dropped
 #print axioms plugin_exact
+#print axioms dropped_example
+#print axioms plugin_example
 end PePluginOption

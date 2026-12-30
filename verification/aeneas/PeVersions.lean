@@ -70,5 +70,13 @@ theorem history_exact (pe : bald_args_pe.PeArgs) (history : List Event) (first :
     · cases c' : history.any Event.numeric <;> cases which <;>
         simp_all [Event.apply,Event.major,Event.minor,Event.numeric,mingw.VersionComponent.set]
 
+/-- `--subsystem windows:10.0 --minor-subsystem-version 2` -/
+theorem history_example (pe : bald_args_pe.PeArgs) : ∃ after,
+    [Event.subsystem (some 10#u16) (some 0#u16),.component .SubsystemMinor 2#u16].foldlM Event.apply {pe with header := {pe.header with
+      mingw_version_components := false, subsystem_version := (6#u16,0#u16), mingw_subsystem_version := (6#u16,0#u16)}} = ok after ∧
+      after.header.subsystem_version = (10#u16,2#u16) :=
+  history_exact _ _ (6#u16,0#u16) rfl ⟨rfl,rfl⟩
+
 #print axioms history_exact
+#print axioms history_example
 end PeVersions

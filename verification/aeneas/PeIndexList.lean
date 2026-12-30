@@ -84,5 +84,12 @@ theorem last_list (tuning : bald_llvm_lto_types.Tuning) (fresh : tuning.thin_lto
         | none => dsimp only; rw [is]; unfold mode; cases listed options <;> rfl
         | some file => by_cases e : file = [] <;> simp [e,mode]
 
+/-- `/thinlto-index-only:list /thinlto-index-only` -/
+theorem list_example (tuning : bald_llvm_lto_types.Tuning) : ∃ after thin,
+    [some [108#u8,105#u8,115#u8,116#u8],none].foldlM (fun t o => request_index o t) {tuning with thin_lto := none} = ok after ∧
+      after.thin_lto = some thin ∧ thin.index_only = .List [108#u8,105#u8,115#u8,116#u8] :=
+  last_list _ rfl _ (by simp)
+
 #print axioms last_list
+#print axioms list_example
 end PeIndexList

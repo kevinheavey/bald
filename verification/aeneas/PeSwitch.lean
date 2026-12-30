@@ -68,6 +68,17 @@ theorem switch_keeps (pe : Pe) (word : Str) (value : Option Str) (r : core.resul
   | vis e k => simp only [b] at run; split_ifs at run <;> simp_all
   | div => simp only [b] at run; split_ifs at run <;> simp_all
 
+/-- `/fixed:No` -/
+theorem switch_example (pe : Pe) : switch (toStr "fixed") (some (toStr "No")) pe = ok (.Ok true,{pe with fixed := false}) :=
+  switch_exact pe false _ _ _ (by simp [table]) (by decide +kernel)
+
+/-- `/driver` is another option. -/
+theorem keeps_example (pe : Pe) : ∃ r after, switch (toStr "driver") none pe = ok (r,after) ∧ after = pe := by
+  have run : switch (toStr "driver") none pe = ok (.Ok false,pe) := by unfold switch; simp [LiteralText.toStr_inj]
+  exact ⟨_,_,run,switch_keeps pe _ _ _ _ run (by simp)⟩
+
 #print axioms switch_exact
 #print axioms switch_keeps
+#print axioms switch_example
+#print axioms keeps_example
 end PeSwitch

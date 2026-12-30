@@ -114,7 +114,11 @@ theorem resolved (s : Selection) (other : s ≠ .Random) : s.resolve = ok (match
     | .Invalid e => .Err e) := by
   cases s <;> first | rfl | exact absurd rfl other
 
+theorem resolved_example : Selection.resolve (σ := σ) (.Selected (.Hash .Sha1)) = ok (.Ok (some (.Hash .Sha1))) :=
+  resolved _ (by simp)
+
 #print axioms replaced
 #print axioms random_filled
 #print axioms resolved
+#print axioms resolved_example
 end bald_args_build_id

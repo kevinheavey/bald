@@ -781,7 +781,39 @@ theorem Holds.start (pe : Pe) (base : Option Std.U64) : Holds pe base ⟨none,no
   heap := by unfold Sized; rw [ite_eq_left ⟨pe.header.heap_reserve.bv.isLt,pe.header.heap_commit.bv.isLt⟩]; exact ⟨rfl,rfl⟩
   rest := rfl
 
+def example_words : List Word := [
+  ⟨toStr "/machine:x64","machine",by rw [U32.max_eq]; decide +kernel,some (toStr "x64")⟩,
+  ⟨toStr "/stack:0x200000","stack",by rw [U32.max_eq]; decide +kernel,some (toStr "0x200000")⟩,
+  ⟨toStr "/fixed","fixed",by rw [U32.max_eq]; decide +kernel,none⟩]
+
+/-- `/machine:x64 /stack:0x200000 /fixed` -/
+theorem command_example (pe : Pe) : ∃ t : Pe × Option Std.U64 × Errors,
+    let pe : Pe := {pe with header := {pe.header with
+      stack_reserve := 0x100000#u64, stack_commit := 0x1000#u64, heap_reserve := 0x100000#u64, heap_commit := 0x1000#u64}}
+    example_words.foldlM step (pe,none,⟨none,none⟩) = ok t ∧
+      Has t {told pe none with machine := some 0x8664, stack := (0x200000,0x1000), fixed := true} := by
+  let pe : Pe := {pe with header := {pe.header with
+    stack_reserve := 0x100000#u64, stack_commit := 0x1000#u64, heap_reserve := 0x100000#u64, heap_commit := 0x1000#u64}}
+  have start : Has (pe,none,⟨none,none⟩) (told pe none) := by
+    have small : Small (0x100000,0x1000) := by unfold Small; decide
+    refine ⟨?_,?_,rfl⟩ <;> exact (ite_eq_left small).mpr ⟨rfl,rfl⟩
+  obtain ⟨t,run,has,_⟩ := command_exact (words := example_words) (values := [some "x64",some "0x200000",none]) (by
+    unfold example_words
+    exact .cons ⟨by decide +kernel,WordText.Spells.literal _ _,by rw [U32.max_eq]; decide +kernel⟩ (.cons ⟨by decide +kernel,WordText.Spells.literal _ _,by rw [U32.max_eq]; decide +kernel⟩
+      (.cons ⟨by decide +kernel,trivial⟩ .nil))) start (h' := {told pe none with machine := some 0x8664, stack := (0x200000,0x1000), fixed := true}) (by
+        have one (h : Headings) : h.take "machine" (some "x64") = some {h with machine := some 0x8664} := by
+          have low : "x64".toLower = "x64" := by decide +kernel
+          simp [PeLink.Meaning.Headings.take,low]
+        have two (h : Headings) : h.take "stack" (some "0x200000") = some {h with stack := (0x200000,0x1000)} := by
+          have size : (PeLink.Link.readSizes (0,0x1000) "0x200000").toOption = some (0x200000,0x1000) := by decide +kernel
+          simp only [PeLink.Meaning.Headings.take,size,Option.map_some]
+        have three (h : Headings) : h.take "fixed" none = some {h with fixed := true} := rfl
+        simp only [example_words,List.zip_cons_cons,List.zip_nil_right,List.foldlM_cons,List.foldlM_nil,one,two,three,Option.bind_eq_bind,Option.bind_some]
+        rfl)
+  exact ⟨t,run,has⟩
+
 #print axioms option_exact
 #print axioms choice_exact
 #print axioms command_exact
+#print axioms command_example
 end PeOptions

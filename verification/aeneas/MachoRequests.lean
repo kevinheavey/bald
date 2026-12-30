@@ -112,6 +112,12 @@ theorem help_exact {I : Type} (words : core.iter.traits.iterator.Iterator I Str)
   cases h : macho.ld64_syntax <;> cases o : macho.output_option <;>
     simp [bald_args_macho_switches.take,MachoArgs.uses_macho_options,h,o,core.option.Option.is_some]
 
+/-- `-flat_namespace -undefined suppress -twolevel_namespace` -/
+theorem independent_example (s : State) : ∃ t, [Switch.flat true,.undefined false .Suppress,.flat false].foldlM
+    (apply [toStr "main.o"] none) ({s.1 with warnings := .new _},s.2) = ok t ∧ t.1.flat_namespace = false ∧ t.1.undefined = .Suppress :=
+  ⟨_,independent _ none _ rfl _,rfl,rfl⟩
+
 #print axioms independent
 #print axioms help_exact
+#print axioms independent_example
 end bald_args_parse_macho

@@ -297,7 +297,39 @@ theorem rejected (it : Iterator I (core.result.Result Unit E)) (di : Iterator D 
         simp only [List.isEmpty_cons,Bool.false_eq_true,ite_false,ite_eq_right c,e]
         simp [core.option.Option.unwrap_or]
 
+/-- Items of a list, and a callback that keeps the errors. -/
+def items (T : Type) : Iterator (List T) T := { next := fun l => ok (l.head?,l.tail) }
+
+theorem items_yield {T : Type} : ∀ l : List T, (items T).Yields l l
+  | [] => .nil rfl
+  | _ :: l => .cons rfl (items_yield l)
+
+def keep : core.ops.function.FnMut (List Nat) Nat Unit where
+  FnOnceInst := { call_once := fun _ _ => ok () }
+  call_mut := fun l e => ok ((),l ++ [e])
+
+/-- With a limit of two, the third error is not reported. -/
+theorem early_example : finish (items _) keep [.Ok (),.Err 1,.Err 2,.Err 3,.Ok ()] 2#usize [] = ok (some (.LimitAfter 2)) := by
+  have run : Leads (items (core.result.Result Unit Nat)) [.Ok (),.Err 1,.Err 2,.Err 3,.Ok ()] [.Ok (),.Err 1,.Err 2,.Err 3] :=
+    .cons rfl (.cons rfl (.cons rfl (.cons rfl .nil)))
+  have errors : [core.result.Result.Ok (),.Err 1,.Err 2,.Err 3].filterMap error = [1,2,3] := rfl
+  rw [finish_early _ keep _ _ 2#usize [] run (by simp) (by rw [errors]; simp),errors]
+  simp [conclude,say,keep]
+
+/-- A donor with an error stands between a good and a bad input. -/
+theorem rejected_example : (do let t ← finish_rejected (items _) (items _) keep (.BeforeInputs 1) [.Ok (),.Err 3] [(1#usize,.Err 2)] 0#usize []; ok (some t)) =
+    ok (some (.Error 3)) := by
+  have h := rejected (items _) (items _) keep [(false,.Ok ()),(true,.Err 2),(false,.Err 3)] [.Ok (),.Err 3] [(1#usize,.Err 2)] [(1#usize,.Err 2)]
+    0#usize [] (.BeforeInputs 1) (items_yield _) (items_yield _) rfl (by simp [plain]; scalar_tac)
+  have errors : (([(false,.Ok ()),(true,.Err 2),(false,.Err 3)] : List (Operand Nat)).map (·.2)).filterMap error = [2,3] := rfl
+  rw [h]
+  dsimp only
+  rw [errors]
+  simp [conclude,say,keep]
+
 #print axioms finish_exact
 #print axioms finish_early
 #print axioms rejected
+#print axioms early_example
+#print axioms rejected_example
 end bald_args_diagnostics.input_errors

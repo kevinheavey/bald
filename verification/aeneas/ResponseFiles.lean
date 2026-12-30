@@ -261,8 +261,26 @@ theorem written_word_reads_back (windows gnu : Bool) (word : Slice Std.U8) (rest
   rw [shape,List.length_append,List.length_singleton,Nat.add_sub_cancel,List.append_assoc,List.drop_left]
   rfl
 
+/-- `a "b` as Bald writes it, before another line. -/
+theorem written_example : ∃ (word bytes : Slice Std.U8) (written : alloc.vec.Vec Std.U8), word.val = [97#u8,32#u8,34#u8,98#u8] ∧
+    write_argument (alloc.vec.Vec.new Std.U8) word false = ok written ∧ bytes.val = written.val ++ [120#u8] ∧
+    ∃ stop v, read_word false true bytes (alloc.vec.Vec.new Std.U8) = ok (stop,v) ∧ v.val = word.val ∧ bytes.val.drop stop.val = [10#u8,120#u8] := by
+  let word : Slice Std.U8 := .from [97#u8,32#u8,34#u8,98#u8] (by simp; scalar_tac)
+  have is : word.val = [97#u8,32#u8,34#u8,98#u8] := by simp [word]
+  have big : 100 ≤ Std.Usize.max := by scalar_tac
+  have none_ : (alloc.vec.Vec.new Std.U8).val.length = 0 := rfl
+  have few : (frame false word.val).length ≤ 20 := by rw [is]; decide +kernel
+  obtain ⟨written,wrote,text⟩ := write_exact (alloc.vec.Vec.new Std.U8) word false (by rw [none_]; omega)
+  have text : written.val = frame false word.val := by simpa using text
+  let bytes : Slice Std.U8 := .from (written.val ++ [120#u8]) (by rw [text,List.length_append,List.length_singleton]; omega)
+  have all : bytes.val = written.val ++ [120#u8] := by simp [bytes]
+  have long : bytes.val.length ≤ 21 := by rw [all,text,List.length_append,List.length_singleton]; omega
+  refine ⟨word,bytes,written,is,wrote,all,?_⟩
+  simpa using written_word_reads_back false true word [120#u8] bytes (alloc.vec.Vec.new Std.U8) written wrote (by omega) all (by omega) (by rw [none_]; omega)
+
 end CliResponse.Extracted
 
 open CliResponse.Extracted
 #print axioms write_exact
 #print axioms written_word_reads_back
+#print axioms written_example
