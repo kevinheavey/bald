@@ -167,7 +167,7 @@ The driver is `link_unique` in [bald-macho-link](../crates/bald-macho-link/src/l
 | Stage | Functions of Bald | Theorems |
 | --- | --- | --- |
 | Arguments | `bald_args_parse_macho`, `bald_macho_driver_ld64` | [Single options](../scripts/crates-aeneas-macho.toml). None says that the result is that of `Options.parse` |
-| Reading | `bald_args_macho_words`, `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_syntax` | [The command line](#reading-the-command-line), [sections, relocations and symbols of objects](#reading-objects), [paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
+| Reading | `bald_args_macho_words`, `bald_macho_input`, `bald_macho_dylib`, `bald_macho_tbd_lines` | [The command line](#reading-the-command-line), [archives](#reading-archives), [dylibs](#reading-dylibs), [text stubs](#reading-text-stubs), [sections, relocations and symbols of objects](#reading-objects), [paired relocations](../verification/aeneas/MachoRelocPairs.lean), [universal files](../verification/aeneas/MachoFatChoice.lean) |
 | Selection | `bald_macho_driver_selection::extract`, `ordered::extract`, `bald_macho_archive_tentative`, `bald_macho_symbol_plan::resolve` | [Which archive members are loaded, and in what order](#loading-archive-members) |
 | Liveness | [`bald_macho_live::compute`](../crates/bald-macho-live/src/lib.rs), [the walk](../crates/bald-macho-live/src/walk.rs), `bald_macho_atoms` | [The walk](#what-stays) with `-dead_strip`, in parallel. Not yet what it starts with |
 | Addresses | `bald_macho_section_merge::merge`, `bald_macho_layout::layout` | None |
@@ -347,6 +347,38 @@ The proof led to a correction. Bald left out a member whose name only starts lik
 
 On 2026-12-30 both readers agreed about 68 archives, with the 54 libraries that Rust has for both processors: places, sizes, sums of the contents and names of 1,993 members.
 For 8,037 archives of this and other systems, Bald found the same members before and after the change, except in the ones written to show the mistake.
+
+### Reading text stubs
+
+A `.tbd` file describes a dylib in text, often with the libraries that it passes on. [bald-macho-tbd-lines](../crates/bald-macho-tbd-lines/src/lib.rs) reads the layout that Apple's tools write
+in versions 1 to 4, line by line. It gives up on anything else, such as comments, escapes or lists in another form, and the older reader for all of YAML takes the file.
+
+`stub_ok` in [TbdRead](../verification/aeneas/TbdRead.lean) says about the Rust: if this reader takes a stub and the Lean linker's `Library.readStub` accepts it too, they find the same libraries in
+the same order (`SameFile`). That covers the install names, versions, exported names with those of weak definitions and thread-local variables, the libraries passed on, and the clients and
+umbrella of the first library. Bald keeps only the names that the link asks for. [TbdExample](../verification/aeneas/TbdExample.lean) applies it to a small stub that the kernel reads.
+
+The proof goes through three descriptions of the text:
+
+1. **Lines.** `line_ok` in [TbdLines](../verification/aeneas/TbdLines.lean): Bald's reader and the Lean linker's lexer find the same keys, values and list entries.
+2. **Tree.** `grow_ok` in [MachoLinkBaldStubTree](../verification/MachoLinkBaldStubTree.lean): these are the tree that the Lean linker parses, with no key twice.
+3. **Meaning.** `run_says` in [MachoLinkBaldStubMeans](../verification/MachoLinkBaldStubMeans.lean) says what Bald has found, as a function of the tree. `choose_four` and `choose_old` in
+   [MachoLinkBaldStubFour](../verification/MachoLinkBaldStubFour.lean) and [MachoLinkBaldStubOld](../verification/MachoLinkBaldStubOld.lean) compare that with the Lean linker's library.
+
+What the theorem leaves out:
+
+- stubs that go to the older reader, and those of version 5, which are JSON.
+- what follows: the driver's record of a dylib, and which of the libraries in the file are passed on.
+- an empty list of clients. Bald takes it as a rule that nobody may link the library directly unless told to, and the Lean linker as no rule. Apple's tools write none.
+- `parse_deployment_version`, which `Versions` assumes to read versions as the Lean linker does. `deployment` in [MachoWordsRead](../verification/aeneas/MachoWordsRead.lean) proves that for the command line.
+
+The proof led to these corrections:
+
+- Bald: if an older stub names a parent umbrella, or one of version 4 names them for some targets only, Bald takes the right one. It ignored the first and the targets of the second.
+- The Lean linker: an architecture with a dash and an entry without architectures are errors in versions 1 to 3, as in LLVM. The clients of any target may link the library, and Mac Catalyst takes what is for
+  macOS only from libraries that the command doesn't name.
+
+The new reader needs 31 % fewer instructions for a stub of 2.7 MB, and 38 % fewer for one with 300 documents. On 2026-12-30 both linkers agreed about 400 random stubs of all versions for three targets,
+wherever both accept them.
 
 ### Cutting sections into pieces
 

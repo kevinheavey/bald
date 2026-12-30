@@ -57,6 +57,16 @@ theorem sub_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is
   change (2^UScalarTy.Usize.numBits-b+a)%2^UScalarTy.Usize.numBits = n
   rw [show 2^UScalarTy.Usize.numBits-b+a = n+2^UScalarTy.Usize.numBits by omega,Nat.add_mod_right,Nat.mod_eq_of_lt small]
 
+/-- A difference that is checked. -/
+theorem less_ (x y : Usize) (a b n : Nat) (one : x.val = a) (two : y.val = b) (is : a = b+n) (small : n < 2^UScalarTy.Usize.numBits) :
+    (⟨BitVec.ofNat _ (x.val-y.val)⟩ : Usize) = ⟨⟨n,small⟩⟩ := by
+  have e : x.val-y.val = n := by omega
+  rw [e]
+  congr 1
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt small
+
 theorem some_ {α : Type} {m : Result α} {a : α} (h : m = ok a) : Option.ofResult m = some a := by rw [h]; simp [Option.ofResult]
 theorem none_ {α : Type} {m : Result α} {e : Aeneas.Std.Error} (h : m = fail e) : Option.ofResult m = none := by rw [h]; simp [Option.ofResult]
 theorem yes {α : Type} {c : Prop} [Decidable c] {a b r : α} (h : c) (k : a = r) : (if c then a else b) = r := by rw [ite_eq_left h,k]
@@ -236,6 +246,13 @@ def sized? (e : Expr) : Option (Name × Array Expr) := do
   let fn ← e.getAppFn.constName?
   if fn == ``UScalar.cast then
     return ← if args.size == 3 && (args[0]!.isConstOf ``UScalarTy.Usize || args[1]!.isConstOf ``UScalarTy.Usize) then some (fn,args) else none
+  -- The checked difference has the numbers in it.
+  if fn == ``UScalar.mk then
+    if args.size != 2 || !args[0]!.isConstOf ``UScalarTy.Usize || !args[1]!.isAppOfArity ``BitVec.ofNat 2 then none
+    let d := args[1]!.appArg!
+    if !d.isAppOfArity ``HSub.hSub 6 then none
+    let number := fun (e : Expr) => if e.isAppOfArity ``UScalar.val 2 then some e.appArg! else none
+    return (``less_,#[← number d.appFn!.appArg!,← number d.appArg!])
   -- `FromUsizeU16.from` is a cast too.
   if let .str (.str _ kind) "from" := fn then
     if args.size == 1 && kind.startsWith "FromUsize" then
@@ -320,7 +337,7 @@ partial def uncast (e : Expr) : MetaM (Expr × Option Expr) := do
           let some a' := a.nat? | unreachable!
           let some b' := b.nat? | unreachable!
           let n := if rule == ``add_ then a'+b' else if rule == ``mul_ then a'*b' else a'-b'
-          let is ← if rule == ``sub_ then mkEq a (← mkAppM ``HAdd.hAdd #[b,mkNatLit n]) else mkEq (← mkAppM (if rule == ``add_ then ``HAdd.hAdd else ``HMul.hMul) #[a,b]) (mkNatLit n)
+          let is ← if rule == ``sub_ || rule == ``less_ then mkEq a (← mkAppM ``HAdd.hAdd #[b,mkNatLit n]) else mkEq (← mkAppM (if rule == ``add_ then ``HAdd.hAdd else ``HMul.hMul) #[a,b]) (mkNatLit n)
           pure (mkAppN (mkConst rule) #[x,y,a,b,mkNatLit n,one,two,← aside (← mkDecideProof is),← aside (← bound size (mkNatLit n))])
       let some (_,_,v) := (← instantiateMVars (← inferType q)).eq? | unreachable!
       pure (v,q)

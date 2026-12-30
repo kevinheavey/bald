@@ -653,7 +653,6 @@ theorem item_ok {t : Slice Std.U8} (clean : Clean t.val) {i : Std.Usize} (le : i
   · rw [m2]; exact fun e => p3 (Option.some.inj e)
   · rw [m2,value_plain isp clean' (fun m => (m5 _ (List.mem_cons_of_mem _ m)).2.2 rfl) (fun _ => ⟨fun m => (m5 _ (List.mem_cons_of_mem _ m)).1 rfl,fun m => (m5 _ (List.mem_cons_of_mem _ m)).2.1 rfl⟩)
       (by rcases m4 with h | h | h; exact .inr ⟨rfl,.inl h⟩; exact .inr ⟨rfl,.inr h⟩; exact .inl h),at1,word,t3]
-#print axioms item_ok
 
 /-- `next` leads from `s` to `s'` by way of these words. -/
 def Steps {S : Type} (next : S → String → S → Prop) : S → List String → S → Prop
@@ -748,5 +747,4 @@ theorem items_ok {t : Slice Std.U8} (clean : Clean t.val) {d : Nat} {S R : Type}
           simp only [show sep 93#u8 = false from by decide,Bool.false_eq_true,ite_false,raw_cons,u93] at lean
           simp only [List.reverse_cons,List.append_assoc,List.singleton_append] at lean ⊢
           exact lean
-#print axioms items_ok
 end bald_macho_tbd_lines

@@ -300,5 +300,5 @@ theorem stub_ok {K : Type} {keeper : Keep K} {keep : K} {asked rt} (asks : Asks 
   subst ss_
   have := kept_same k (fun s' m => by cases m; exact doc.root) (.cons (c2 l x) all2)
   simpa using this
-
+#print axioms stub_ok
 end bald_macho_tbd_lines
