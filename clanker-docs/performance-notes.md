@@ -4,6 +4,23 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Keep the lookup tag intact for archive groups (2026-12-30)
+
+The GNU group tracker split names across 64 tables using six bits
+that hashbrown also uses in its seven-bit control byte on 64-bit
+hosts. Within one table only one tag bit could vary. Pick the table
+from the middle of the hash so the low bits still choose a bucket
+and all seven high bits can reject unrelated names. The numbers in
+these tables are private to the tracker. Input order and full name
+comparisons still decide which names are new.
+
+On Linux x86-64, user instructions for a fresh one-worker GNU link
+fell by 1.8% for a release build of cargo-nextest and 1.2% for debug
+builds of cargo-machete and resvg. For a group with 65,536 references,
+the reduction was 6.2% with the defining archive first and 7.3% with
+it last. Linking the same objects without the group changed by less
+than 0.2%.
+
 ## Index repeated dependency lookups on long GNU command lines (2026-12-30)
 
 When many shared libraries also name each other, even checking the
