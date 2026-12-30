@@ -3,6 +3,7 @@ import MachoWordsRead
 /-! Files, libraries and frameworks. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
+open RustText
 open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false
@@ -138,67 +139,6 @@ theorem use_ok {m0 : MachoArgs (σ := σ)} {o : MachoLink.Options} (M : Means m0
     · exact ⟨fun _ => rfl,fun _ => c⟩
 
 open bald_args_macho_settings.library
-
-/-- Only an ASCII character has its byte first. -/
-theorem first_byte {w : String} {k : Char} (small_ : k.val.toNat < 128) (h : (bytes w).head? = (bytes (String.singleton k)).head?) :
-    ∃ x, w = String.singleton k ++ x := by
-  have v (c : Char) : bytes (String.singleton c) = (String.utf8EncodeChar c).map fun b => ⟨b.toBitVec⟩ := by
-    simp [bytes,String.toByteArray_singleton,List.utf8Encode_singleton]
-  have num (n m : Nat) (b : n < 256) (b' : m < 256) (e : (⟨(UInt8.ofNat n).toBitVec⟩ : Std.U8) = ⟨(UInt8.ofNat m).toBitVec⟩) : n = m := by
-    have := congrArg UScalar.val e
-    simp only [UScalar.val] at this
-    have q (n : Nat) (b : n < 256) : (UInt8.ofNat n).toBitVec.toNat = n := by simp; omega
-    rw [q n b,q m b'] at this; exact this
-  have right : (bytes (String.singleton k)).head? = some ⟨(UInt8.ofNat k.val.toNat).toBitVec⟩ := by
-    rw [v]
-    unfold String.utf8EncodeChar
-    simp only
-    rw [ite_eq_left (by omega)]
-    rfl
-  rw [right] at h
-  cases e : w.toList with
-  | nil =>
-    have : w = "" := String.toList_inj.mp e
-    subst this; cases h
-  | cons c cs =>
-    have e' : w = String.singleton c ++ String.ofList cs := String.toList_inj.mp (by simp [e])
-    rw [e',bytes_append,v] at h
-    have : c.val.toNat = k.val.toNat := by
-      unfold String.utf8EncodeChar at h
-      simp only at h
-      split at h
-      · simp only [List.map_cons,List.cons_append,List.head?_cons,Option.some.injEq] at h
-        exact num _ _ (by omega) (by omega) h
-      split at h
-      · simp only [List.map_cons,List.cons_append,List.head?_cons,Option.some.injEq] at h
-        have := num _ _ (by omega) (by omega) h; omega
-      split at h
-      · simp only [List.map_cons,List.cons_append,List.head?_cons,Option.some.injEq] at h
-        have := num _ _ (by omega) (by omega) h; omega
-      · simp only [List.map_cons,List.cons_append,List.head?_cons,Option.some.injEq] at h
-        have := num _ _ (by omega) (by omega) h; omega
-    have : c = k := Char.ext (UInt32.toNat_inj.mp this)
-    subst this
-    exact ⟨_,e'⟩
-
-theorem ascii_prefix : ∀ {p : List Char} {w : String}, (∀ c ∈ p, c.val.toNat < 128) → (bytes (String.ofList p)).isPrefixOf (bytes w) = true → p.isPrefixOf w.toList = true
-  | [], _, _, _ => by simp
-  | c::cs, w, a, h => by
-    have e : String.ofList (c::cs) = String.singleton c ++ String.ofList cs := String.toList_inj.mp (by simp)
-    obtain ⟨r,h⟩ := List.isPrefixOf_iff_prefix.mp h
-    have one : bytes (String.singleton c) ≠ [] := fun k => by
-      have : String.singleton c = "" := bytes_inj (k.trans rfl)
-      have := congrArg String.toList this
-      simp at this
-    have hd : (bytes w).head? = (bytes (String.singleton c)).head? := by
-      rw [← h,e,bytes_append,List.append_assoc]
-      cases q : bytes (String.singleton c) with
-      | nil => exact absurd q one
-      | cons => rfl
-    obtain ⟨x,rfl⟩ := first_byte (a c List.mem_cons_self) hd
-    rw [e,bytes_append,bytes_append,List.append_assoc,List.append_cancel_left_eq] at h
-    have := ascii_prefix (fun c m => a c (List.mem_cons_of_mem _ m)) (List.isPrefixOf_iff_prefix.mpr ⟨r,h⟩)
-    simp [this]
 
 /-- Only a dash has its byte first. -/
 theorem dash_first {w : String} (h : (bytes w).head? = some 45#u8) : "-".toList.isPrefixOf w.toList = true := by

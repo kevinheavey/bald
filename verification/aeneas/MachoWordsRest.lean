@@ -4,6 +4,7 @@ import MachoWordsFlags
 /-! The other options: those with two or three arguments, those that change nothing, and those for libraries. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
+open RustText
 open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false

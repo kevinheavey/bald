@@ -7,6 +7,7 @@ import LoopRounds
 /-! Bald reads the words of an ld64 command line as the Lean linker does. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
+open RustText
 open bald_args_state bald_args_common bald_args_macho
 open bald_args_parse_macho.dylib_versions (DylibVersions)
 set_option linter.unusedSimpArgs false

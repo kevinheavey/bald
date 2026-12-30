@@ -5,6 +5,7 @@ use bald_input_load::{InputContext, mmap_input_meta};
 use bald_input_storage::par_collect_ok;
 use bald_llvm_lto::native::NativeInput;
 use bald_macho_archive_tentative::{ROUNDS, load_overrides};
+use bald_macho_autolink::Asked;
 use bald_macho_core::Arch;
 use bald_macho_driver_archive::{extract_archive_members_in, load_archive};
 use bald_macho_driver_lto::run_lto;
@@ -831,22 +832,11 @@ fn add_autolinked_libraries<'link>(
     while !wanted.is_empty() && !request.options.ignore_auto_link {
         let objects = state.objects.len();
         for option in std::mem::take(&mut wanted) {
-            let mut words = option.iter();
-            while let Some(flag) = words.next() {
-                // As ld64, warn of any other option (a dropped -weak_framework links strong).
-                let unknown =
-                    || diagnostics.warn(format_args!("unknown linker option ignored: '{}'", option.join(" ")));
-                let (name, framework) = if flag == "-framework" {
-                    let Some(name) = words.next() else {
-                        unknown();
-                        break;
-                    };
-                    (name.as_str(), true)
-                } else if let Some(name) = flag.strip_prefix("-l") {
-                    (name, false)
-                } else {
-                    unknown();
-                    break;
+            let (asked, unknown) = bald_macho_autolink::requests(&option);
+            for asked in asked {
+                let (name, framework) = match asked {
+                    Asked::Library(name) => (name, false),
+                    Asked::Framework(name) => (name, true),
                 };
                 if skip(name) {
                     continue;
@@ -861,7 +851,7 @@ fn add_autolinked_libraries<'link>(
                     let spelled = if framework { "framework" } else { "library" };
                     missing.push(format!(
                         "auto-linked {spelled} not found for {}",
-                        if framework { format!("-framework {name}") } else { flag.clone() }
+                        if framework { format!("-framework {name}") } else { format!("-l{name}") }
                     ));
                     continue;
                 };
@@ -891,6 +881,10 @@ fn add_autolinked_libraries<'link>(
                     dylib_options.insert(path, (!framework, name.to_owned()));
                 }
                 add_loaded_input(state, loaded);
+            }
+            // As ld64, warn of any other option (a dropped -weak_framework links strong).
+            if unknown {
+                diagnostics.warn(format_args!("unknown linker option ignored: '{}'", option.join(" ")));
             }
         }
         wanted = options(&state.objects[objects..]);

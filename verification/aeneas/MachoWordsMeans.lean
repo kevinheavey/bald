@@ -1,19 +1,13 @@
 import ArgsMachoWords
-import LiteralText
+import RustText
 import MachoLinkBaldOptions
 
 /-! What the state of Bald's option parser stands for among the options of the Lean linker. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
-open bald_args_state bald_args_common bald_args_macho
+open RustText bald_args_state bald_args_common bald_args_macho
 open bald_args_parse_macho.dylib_versions (DylibVersions Fields Operand)
 variable {σ : Type} [Foreign σ]
-
-/-- A word as Rust reads it. -/
-def Text (a : Str) (w : String) : Prop := alloc.string.String.Insts.CoreConvertFromShared0Str.from a = ok w
-
-/-- The bytes of a text. -/
-def bytes (w : String) : List Std.U8 := w.toByteArray.data.toList.map fun b => ⟨b.toBitVec⟩
 
 structure State (σ : Type) [Foreign σ] where
   input : InputState

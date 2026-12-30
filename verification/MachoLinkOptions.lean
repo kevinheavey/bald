@@ -303,15 +303,13 @@ def settle (o : Options) : Result Options := do
 
 def parse (args : List String) : Result Options := do settle (← ({} : Options).from_ args.length args)
 
-/-- The options of an LC_LINKER_OPTION, which can only ask for libraries. -/
-def requests_ (args : List String) : Result (Array Request) := do
-  let rec go : Nat → List String → Options → Result Options
-    | _, [], o => .ok o
-    | 0, arg::_, _ => .error s!"unexpected argument {arg}"
-    | fuel+1, arg::rest, o => do
-      let some (o,rest) ← o.libraryOption arg rest | throw s!"unsupported option {arg} in an object"
-      go fuel rest o
-  return (← go args.length args {}).requests
+/-- The words of an LC_LINKER_OPTION. ld64 and LLD also know only these two options there. -/
+def requests_ : List String → Result (List Request)
+  | [] => .ok []
+  | "-framework"::name::rest => (requests_ rest).map (.framework name .regular :: ·)
+  | arg::rest => match after "-l" arg with
+    | some name => (requests_ rest).map (.named name false .regular :: ·)
+    | none => .error s!"unsupported option {arg} in an object"
 
 /-! Patterns of names -/
 

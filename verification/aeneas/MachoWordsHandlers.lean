@@ -4,6 +4,7 @@ import ParseRun
 /-! How Bald reads one word, once it is known which handler takes it. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
+open RustText
 open bald_args_state bald_args_common bald_args_macho
 open bald_args_parse_macho.dylib_versions (DylibVersions)
 set_option linter.unusedSimpArgs false
@@ -32,8 +33,6 @@ abbrev State.on {I : Type} (s : State σ) (it : core.iter.traits.iterator.Iterat
     (d : bald_args_diagnostics.Diagnostics (σ := σ)) : Result (Out σ I) := word it a i d s.input s.common s.link s.dynamic s.macho s.versions
 
 theorem given {α : Type} {x y : α} (h : ok x = ok y) : x = y := by simpa using h
-
-theorem small {w : String} (h : w.toByteArray.size ≤ 64) : w.toByteArray.size ≤ U32.max := h.trans (by rw [U32.max_eq]; omega)
 
 variable {I : Type} (it : core.iter.traits.iterator.Iterator I Str) (i : I) (d : bald_args_diagnostics.Diagnostics (σ := σ)) (s : State σ)
 
@@ -221,9 +220,7 @@ theorem ran_library {a : Str} {w : String} (t : Text a w) (e : Option_ w) (h : w
 theorem taken {b flag : Str} {j : I} (n : it.next i = ok (some b,j)) : bald_args_values.required_value it i flag = ok (.Ok b,j) := by
   simp [bald_args_values.required_value,n,core.option.Option.ok_or_else]
 
-theorem Text.owned {a : Str} {w : String} (t : Text a w) : Str.Insts.AllocBorrowToOwnedString.to_owned a = ok w := t
-
-theorem Text.path {a : Str} {w : String} (t : Text a w) :
+theorem _root_.RustText.Text.path {a : Str} {w : String} (t : Text a w) :
     std.path.PathBuf.Insts.CoreConvertFromShared0T.from Str.Insts.CoreConvertAsRefOsStr a = ok (bytes w) := by
   simp [std.path.PathBuf.Insts.CoreConvertFromShared0T.from,Str.Insts.CoreConvertAsRefOsStr.as_ref,text_iff.mp t]
 
@@ -240,11 +237,6 @@ theorem needed {b : Bool} {e : String} {α : Type} {x : CoreLink.Result α} {y :
   cases b with
   | true => exact ⟨rfl,h⟩
   | false => cases h
-
-theorem Text.full {a : Str} {w : String} (t : Text a w) (n : w ≠ "") : core.str.Str.is_empty a = ok false := by
-  have : Slice.val a ≠ [] := fun e => n (bytes_inj ((text_iff.mp t).symm.trans e))
-  simp only [core.str.Str.is_empty,ok.injEq]
-  simpa using this
 
 /-- `frameworks` adds one folder. What it keeps for ELF is not in question here. -/
 theorem frameworks_ok {a : Str} {x : String} (u : Text a x) {c : CommonState (σ := σ)} {y : ElfDynamicState (σ := σ)} {m : MachoArgs (σ := σ)} {q}

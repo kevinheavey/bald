@@ -5,6 +5,7 @@ import ParseLoops
 /-! Numbers and versions in options. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
+open RustText
 open MachoLink.Read (decimal fields readVersion)
 open bald_args_macho_numbers
 set_option linter.unusedSimpArgs false
@@ -60,38 +61,6 @@ theorem decimal_some {cs : List Char} {n : Nat} (h : decimal cs = some n) : cs �
   · rename_i k; exact ⟨by simpa using k,h⟩
 
 /-! Sums in either overflow mode. -/
-
-theorem adds {ty} (x y : UScalar ty) (h : x.val + y.val < 2^ty.numBits) : ∃ z : UScalar ty, x + y = ok z ∧ UScalar.wrapping_add x y = z ∧ z.val = x.val + y.val := by
-  have v : (UScalar.wrapping_add x y).val = x.val + y.val := by
-    rw [UScalar.wrapping_add_val_eq]; exact Nat.mod_eq_of_lt (by simpa [UScalar.size] using h)
-  refine ⟨_,?_,rfl,v⟩
-  have := UScalar.add_equiv x y
-  cases e : x + y <;> simp [e] at this
-  · congr 1; exact UScalar.eq_of_val_eq (this.2.1.trans v.symm)
-  · omega
-
-theorem subs {ty} (x y : UScalar ty) (h : y.val ≤ x.val) : ∃ z : UScalar ty, x - y = ok z ∧ UScalar.wrapping_sub x y = z ∧ z.val = x.val - y.val := by
-  have := x.hBounds
-  have v : (UScalar.wrapping_sub x y).val = x.val - y.val := by
-    rw [UScalar.wrapping_sub_val_eq]
-    simp only [UScalar.size]
-    rw [show x.val + (2^ty.numBits - y.val) = (x.val - y.val) + 2^ty.numBits by omega,Nat.add_mod_right]
-    exact Nat.mod_eq_of_lt (by omega)
-  refine ⟨_,?_,rfl,v⟩
-  have := UScalar.sub_equiv x y
-  cases e : x - y <;> simp [e] at this
-  · congr 1; exact UScalar.eq_of_val_eq (by omega)
-  · omega
-
-theorem muls {ty} (x y : UScalar ty) (h : x.val * y.val < 2^ty.numBits) : ∃ z : UScalar ty, x * y = ok z ∧ UScalar.wrapping_mul x y = z ∧ z.val = x.val * y.val := by
-  have v : (UScalar.wrapping_mul x y).val = x.val * y.val := by
-    rw [UScalar.wrapping_mul_val_eq]; exact Nat.mod_eq_of_lt (by simpa [UScalar.size] using h)
-  refine ⟨_,?_,rfl,v⟩
-  have := UScalar.mul_equiv x y
-  rw [show UScalar.mul x y = x * y from rfl] at this
-  cases e : x * y <;> simp [e] at this
-  · congr 1; exact UScalar.eq_of_val_eq (this.2.1.trans v.symm)
-  · simp only [UScalar.max] at this; omega
 
 /-- The next digit of a number that fits. -/
 theorem digit_step (value : Std.U32) (c : Char) (d : 48 ≤ c.toNat ∧ c.toNat ≤ 57) (small : value.val < 2^17) :

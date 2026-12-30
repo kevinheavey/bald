@@ -3,6 +3,7 @@ import MachoWordsNumbers
 /-! Hexadecimal numbers in options. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
+open RustText
 open MachoLink.Options (after)
 open bald_args_macho_settings.setting
 set_option linter.unusedSimpArgs false

@@ -3,6 +3,7 @@ import MachoWordsHandlers
 /-! Options without an argument. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
+open RustText
 open bald_args_state bald_args_common bald_args_macho
 set_option linter.unusedSimpArgs false
 set_option linter.unusedSectionVars false

@@ -3,6 +3,7 @@ import MachoWordsHex
 /-! Platforms in options. -/
 open Aeneas Aeneas.Std Result
 namespace bald_args_macho_words
+open RustText
 open MachoLink.Read (decimal platformNames)
 open bald_args_macho_numbers bald_args_macho
 set_option linter.unusedSimpArgs false

@@ -851,3 +851,11 @@ MachoDylibRead = ["read_dylib_ok"]
 "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
 "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
 "memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+
+[macho-autolink]
+roots = ["crate::requests"]
+modules = { LiteralText = [], Straight = [], ParseRun = [], CliText = [], RustText = [], LoopRounds = [], AutolinkRequests = ["requests_ok"] }
+cases = "AutolinkCases"
+
+[macho-autolink.models]
+"alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "fun s t => ok (decide (alloc.string.String.bytes s = t.val))"
