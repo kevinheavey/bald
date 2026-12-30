@@ -137,22 +137,22 @@ inductive Item (arm : Bool) (find : Names N E) (asks : section.Link L N E) (link
       Item arm find asks link sites place Kept Noted data x (Wanted id c s (fixup f pcrel target))
   /-- A difference to a symbol. -/
   | apart {a : Std.I64} {m : Info} {names : N} {c : Context} {s : Site} {i : Nat} {from_ : MachoLink.Target} {ends : difference.Ends}
-      {behind : Std.I128} {other : Int → Option Int} {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
+      {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
       (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok n) (names_ : asks.second link m = ok names)
-      (refuses : Refuses asks link Noted x.reloc none) (known_ : asks.ends link x.reloc m = ok (.Ok (ends,behind)))
+      (refuses : Refuses asks link Noted x.reloc none) (known_ : asks.ends link x.reloc m = ok (.Ok ends))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val n.val from_ (.symbol i) a.val) = true)
       (room : p.val + n.val ≤ data.val.length) (from_is : MachoRelocDifference.Subtrahend c from_ ends.from ends.from_input)
-      (to_is : MachoRelocDifference.Minuend find names c i behind.val other ends.to)
+      (to_is : MachoRelocDifference.Minuend find names asks link x.reloc m c i ends.to)
       (near : ∀ h : Std.I64, h.val = MachoRelocDifference.held data p.val n.val →
-        -2 ^ 63 ≤ MachoRelocDifference.sum h a ends ∧ MachoRelocDifference.sum h a ends + behind.val < 2 ^ 63) (back : 0 ≤ behind.val) :
+        -2 ^ 63 ≤ MachoRelocDifference.sum h a ends ∧ MachoRelocDifference.sum h a ends < 2 ^ 63) :
       Item arm find asks link sites place Kept Noted data x (Wanted id c s (MachoRelocDifference.pair p.val n.val from_ (.symbol i) a.val))
   /-- A difference to a place in a section. -/
   | within {a : Std.I64} {m : Info} {names : N} {c : Context} {s : Site} {i : Nat} {base : Std.U64} {from_ : MachoLink.Target}
-      {ends : difference.Ends} {behind : Std.I128} {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
+      {ends : difference.Ends} {p n : Std.Usize} (paired : x.pairing = .Subtrahend (some m))
       (added : (if arm then PairedRelocation.addend x else ok 0#i64) = ok a) (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p)
       (wide : bald_macho_types.RelocationInfo.field_width x.reloc = ok n) (names_ : asks.second link m = ok names)
-      (refuses : Refuses asks link Noted x.reloc none) (known_ : asks.ends link x.reloc m = ok (.Ok (ends,behind)))
+      (refuses : Refuses asks link Noted x.reloc none) (known_ : asks.ends link x.reloc m = ok (.Ok ends))
       (legal : MachoLink.Reloc.legal c.arch (MachoRelocDifference.pair p.val n.val from_ (.section_ i) a.val) = true)
       (room : p.val + n.val ≤ data.val.length) (from_is : MachoRelocDifference.Subtrahend c from_ ends.from ends.from_input)
       (to_is : Section find names c i base) (run : find.address names = ok (.Ok ends.to)) :
@@ -198,20 +198,20 @@ theorem Item.meets (h : Item arm find asks link sites place Kept Noted data x w)
       refine ⟨y,next,v,?_,kept,.inr does⟩
       unfold filled
       simp only [Bool.false_eq_true,ite_false,asked now ⟨size,fresh⟩,run,bind_ok,uncurry]
-  | @apart a m names c s i from_ ends behind other p n paired added at_ wide names_ refuses known_ legal room from_is to_is near back =>
-    refine pair_meets paired added at_ wide names_ refuses span (.inr ⟨_,_,known_,fun now size fresh => ?_⟩)
+  | @apart a m names c s i from_ ends p n paired added at_ wide names_ refuses known_ legal room from_is to_is near =>
+    refine pair_meets paired added at_ wide names_ refuses span (.inr ⟨_,known_,fun now size fresh => ?_⟩)
     have whole : word now.val p.val n.val = word data.val p.val n.val := (show Fresh c _ now data from ⟨size,fresh⟩).word (Nat.le_refl _)
     have held : MachoRelocDifference.held now p.val n.val = MachoRelocDifference.held data p.val n.val := by
       unfold MachoRelocDifference.held; rw [whole]
     change ∃ y next, _ ∧ Does now next y (applyVia id c s _ (bytes now.val))
     rw [applyVia_id]
     rw [← held] at near
-    exact MachoRelocDifference.difference_symbol legal (by rw [size]; exact room) from_is to_is near back
-  | @within a m names c s i base from_ ends behind p n paired added at_ wide names_ refuses known_ legal room from_is to_is run =>
-    refine pair_meets paired added at_ wide names_ refuses span (.inr ⟨_,_,known_,fun now size fresh => ?_⟩)
+    exact MachoRelocDifference.difference_symbol at_ wide legal (by rw [size]; exact room) from_is to_is near
+  | @within a m names c s i base from_ ends p n paired added at_ wide names_ refuses known_ legal room from_is to_is run =>
+    refine pair_meets paired added at_ wide names_ refuses span (.inr ⟨_,known_,fun now size fresh => ?_⟩)
     change ∃ y next, _ ∧ Does now next y (applyVia id c s _ (bytes now.val))
     rw [applyVia_id]
-    exact MachoRelocDifference.difference_section legal (by rw [size]; exact room) from_is to_is run
+    exact MachoRelocDifference.difference_section at_ wide legal (by rw [size]; exact room) from_is to_is run
 
 /-- **The relocations of a section.** `items` are the entries of its table, and `wants` what the claim wants of the fields, which share no
 byte. Bald reports an error, or leaves the bytes that the claim computes from those of the object file, except in the pointers that dyld

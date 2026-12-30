@@ -748,22 +748,32 @@ theorem reach_exists (lists : Pieces.Lists l.job.resolved l.job.resolved.files.s
   have other : ∀ {f i a z}, l.pieces.other l.job.resolved f i a = some z → z.1 < l.pieces.all.size := by
     intro f i a z h
     unfold Pieces.other at h
-    obtain ⟨g,_,h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨s,_,h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨⟨own,to⟩,string,h⟩ := Option.bind_eq_some_iff.mp h
+    cases to with
+    | none => cases h
+    | some z' =>
+    simp only [Option.bind_eq_bind,Option.bind_some] at h
     split at h
-    · obtain ⟨u,_,h⟩ := Option.bind_eq_some_iff.mp h
-      split at h
-      · cases h
-      dsimp only [Option.pure_def,Option.bind_eq_bind,Option.bind_some] at h
-      split at h
-      · cases h
-      obtain ⟨_,_,h⟩ := Option.bind_eq_some_iff.mp h
-      obtain ⟨b,at_,h⟩ := Option.bind_eq_some_iff.mp h
-      split at h
-      · cases h
-      cases h
-      exact locate at_
     · cases h
+    have h : z' = z := Option.some.inj h
+    subst h
+    unfold Pieces.string at string
+    obtain ⟨g,_,string⟩ := Option.bind_eq_some_iff.mp string
+    obtain ⟨s,_,string⟩ := Option.bind_eq_some_iff.mp string
+    split at string
+    · obtain ⟨u,_,string⟩ := Option.bind_eq_some_iff.mp string
+      split at string
+      · cases string
+      dsimp only [Option.pure_def,Option.bind_eq_bind,Option.bind_some] at string
+      obtain ⟨b,at_,string⟩ := Option.bind_eq_some_iff.mp string
+      split at string
+      · cases string; have low := locate at_; exact low
+      · simp only [Option.some.injEq,Prod.mk.injEq] at string
+        obtain ⟨_,string⟩ := string
+        split at string
+        · cases string
+        · exact locate string
+    · cases string
   unfold Pieces.reach at h
   split at h
   · split at h
@@ -775,6 +785,8 @@ theorem reach_exists (lists : Pieces.Lists l.job.resolved l.job.resolved.files.s
       unfold Pieces.apart at apart
       split at apart
       · cases apart
+      split at apart
+      · rename_i found; cases apart; exact other found
       · obtain ⟨_,found,rfl⟩ := Option.map_eq_some_iff.mp apart; exact other found
     · obtain ⟨_,found,rfl⟩ := Option.map_eq_some_iff.mp h; exact of_ found
 

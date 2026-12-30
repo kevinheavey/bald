@@ -312,12 +312,41 @@ mod tests {
         }
     }
 
+    /// The symbol of a difference plus the first number went to the second.
+    #[derive(Clone, Copy)]
+    struct Moved(i64, i128);
+
+    impl section::Link<Local, ()> for Moved {
+        fn check(self, _: RelocationInfo) -> Result<(), ()> {
+            unreachable!()
+        }
+        fn ends(self, _: RelocationInfo, _: RelocationInfo) -> Result<difference::Ends, ()> {
+            unreachable!()
+        }
+        fn apart(self, _: RelocationInfo, _: RelocationInfo, addend: i64) -> Option<i128> {
+            (addend == self.0).then_some(self.1)
+        }
+        fn second(self, _: RelocationInfo) -> Local {
+            unreachable!()
+        }
+        fn unpaired(self) {}
+        fn refuse(self, _: &mut [u8], _: RelocationInfo, _: Option<u64>, _: Failure<()>) -> Result<(), ()> {
+            unreachable!()
+        }
+    }
+
+    /// An entry for a field of 2 to the power of `length` bytes.
+    fn half(length: u32) -> RelocationInfo {
+        RelocationInfo { r_address: 0, r_info: length << 25 }
+    }
+
     #[test]
     fn differences_must_fit_their_field() {
-        let store = |width, to, from| {
+        let store = |width: u32, to, from| {
             let mut out = (-8i64).to_le_bytes();
             let ends = difference::Ends { to, from, from_input: 0 };
-            difference::store(&mut out, 0, width, ends, 0, 0, &Local::default()).map(|()| out)
+            let entry = half(width.ilog2());
+            difference::store(&mut out, Moved(0, 0), entry, entry, ends, 0, &Local::default()).map(|()| out)
         };
         assert_eq!(store(4, 0x120, 0x100).unwrap()[..4], 0x18u32.to_le_bytes());
         assert_eq!(store(4, 1 << 40, 0), Err(Failure::Overflow((1 << 40) - 8)));
@@ -330,11 +359,12 @@ mod tests {
     /// another place.
     #[test]
     fn the_addend_of_a_difference_starts_at_the_section() {
-        let names = Local { address: 0x1000, apart: Some((-0x30, 0x5000)), ..Local::default() };
         let ends = difference::Ends { to: 0x1000, from: 0x800, from_input: 0x30 };
-        let mut out = (-0x30i64).to_le_bytes();
-        difference::store(&mut out, 0, 8, ends, 0, 0, &names).unwrap();
-        assert_eq!(u64::from_le_bytes(out), 0x800);
+        for (moved, distance) in [(Moved(-0x30, 0x5000), 0x800), (Moved(4, 0x5000), 0x4800)] {
+            let mut out = (-0x30i64 + if distance == 0x800 { 0 } else { 4 }).to_le_bytes();
+            difference::store(&mut out, moved, half(3), half(3), ends, 0, &Local::default()).unwrap();
+            assert_eq!(u64::from_le_bytes(out), distance);
+        }
     }
 
     /// The field states the slot's address, so the symbol's cannot replace it.

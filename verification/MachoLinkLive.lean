@@ -214,6 +214,19 @@ def ends (f : ObjectFile) (q : Fixup) (source stored : Nat) : List (Target × In
 
 def isStrings (s : Section) : Bool := s.type == 2
 
+/-- The string that a symbol is in, and where an offset from it leads: `none` if no string of the section is there. The end of the string itself
+is in that string. This is only about a symbol that no other file's definition can replace. -/
+def Pieces.string (x : Pieces) (r : Resolved) (file i : Nat) (addend : Int) : Option (Nat × Option (Nat × Nat)) := do
+  let f ← r.files[file]?
+  let s ← f.symbols[i]?
+  let .inside k := s.location | none
+  if !isStrings (← f.sections[k]?) || s.external && (f.arch == .x64 || s.desc &&& 0x80 != 0) then none
+  let own ← x.locate r file k s.value
+  let to := (own.2 : Int)+addend
+  if addend == 0 || to == x.all[own.1]!.size then return (own.1,some (own.1,to.toNat))
+  let to := (s.value : Int)+addend
+  return (own.1,if to < 0 then none else x.locate r file k to.toNat)
+
 /-- Another string of the file, which an offset from a symbol leads to, and where it leads in it. Strings are pieces of their own, so the image
 can have them apart.
 
@@ -224,15 +237,9 @@ definition. On x86-64, Apple's linker does that for all external symbols.
 A relocation can also name the section and an address in it. That can only mean the string which starts there, or at the end of the section
 the last one. Compilers name the symbol when there is an offset. -/
 def Pieces.other (x : Pieces) (r : Resolved) (file i : Nat) (addend : Int) : Option (Nat × Nat) := do
-  let f ← r.files[file]?
-  let s ← f.symbols[i]?
-  let .inside k := s.location | none
-  if !isStrings (← f.sections[k]?) || s.external && (f.arch == .x64 || s.desc &&& 0x80 != 0) then none
-  let to := (s.value : Int)+addend
-  if addend == 0 || to < 0 then none
-  let own ← x.locate r file k s.value
-  let other ← x.locate r file k to.toNat
-  if other.1 == own.1 || own.2+addend == x.all[own.1]!.size then none
+  let (own,to) ← x.string r file i addend
+  let other ← to
+  if other.1 == own then none
   return other
 
 /-- How far the field of a difference lies behind the symbol that is taken away, in the same piece. -/
@@ -246,13 +253,45 @@ def Piece.behind (p : Piece) (f : ObjectFile) (q : Fixup) : Nat :=
     | none => 0
   | _ => 0
 
+/-- An offset that stays in the symbol's own string. -/
+def Pieces.stays (x : Pieces) (r : Resolved) (file i : Nat) (addend : Int) : Bool :=
+  (x.string r file i addend).any fun (own,to) => to.any (·.1 == own)
+
 /-- The same for a difference. An assembler states `name - .` as the distance from the last symbol before the field, so the addend is less by
 the way to there (`behind`). The object doesn't say which one is meant. If one of them leaves the string where it is, that is the one, since
-then nobody asked for another string. Else it is the distance from the field. -/
+then nobody asked for another string. Else it is the distance from the field, if that leads to a string at all. -/
 def Pieces.apart (x : Pieces) (r : Resolved) (file i behind : Nat) (addend : Int) : Option (Nat × Int) :=
-  match x.other r file i addend with
-  | none => none
-  | some _ => (x.other r file i (addend+behind)).map fun p => (p.1,p.2-behind)
+  if x.stays r file i addend || x.stays r file i (addend+behind) then none
+  else match x.other r file i (addend+behind) with
+    | some p => some (p.1,p.2-behind)
+    | none => (x.other r file i addend).map fun p => (p.1,p.2)
+
+/-- Without an offset, a symbol leads to itself. -/
+theorem Pieces.apart_start (x : Pieces) (r : Resolved) (file i behind : Nat) : x.apart r file i behind 0 = none := by
+  have whole : (∀ a, x.string r file i a = none) ∨ x.stays r file i 0 = true := by
+    unfold Pieces.stays Pieces.string
+    cases e : r.files[file]? with
+    | none => exact .inl fun _ => rfl
+    | some f =>
+      cases e' : f.symbols[i]? with
+      | none => exact .inl fun _ => by simp [e']
+      | some s =>
+        cases h : s.location with
+        | inside k =>
+          cases k' : f.sections[k]? with
+          | none => exact .inl fun _ => by simp [e',h,k']
+          | some q =>
+            cases o : x.locate r file k s.value with
+            | none => exact .inl fun _ => by simp [e',h,k',o]
+            | some own =>
+              by_cases g : (!isStrings q || s.external && (f.arch == .x64 || s.desc &&& 0x80 != 0)) = true
+              · exact .inl fun _ => by simp only [Option.bind_eq_bind,Option.bind_some,e',h,k',g,ite_true,Option.bind_none]
+              · exact .inr (by simp only [Option.bind_eq_bind,Option.bind_some,e',h,k',o,g]; simp)
+        | _ => exact .inl fun _ => by simp [e',h]
+  unfold Pieces.apart
+  rcases whole with none_ | stays
+  · simp [Pieces.other,none_]
+  · simp [stays]
 
 /-- The piece that one end leads to, if it is in this image, and how far from its start. -/
 def Pieces.reach (x : Pieces) (r : Resolved) (file behind : Nat) : Target × Int → Option (Nat × Int)

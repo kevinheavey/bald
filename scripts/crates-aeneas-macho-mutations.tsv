@@ -201,16 +201,16 @@ MachoImmediate	macho-reloc	macho-reloc-field:src/x86_64.rs	X86_64_RELOC_SIGNED_4
 MachoLeaOpcode	macho-reloc	macho-reloc-field:src/x86_64.rs	const LEA: u8 = 0x8d;	const LEA: u8 = 0x8c;	some 50695496	some 50695240	MachoRelocX64	relaxes
 MachoFieldPlace	macho-reloc	macho-reloc-field:src/x86_64.rs	i128::from(input) + 4 + i128::from(addend)	i128::from(input) + i128::from(addend)	some 8	some 4	MachoRelocX64Aim	section_exact
 MachoSectionEnd	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(explicit) + i128::from(ends.from_input)	i128::from(explicit)	some 4096	some 4048	MachoRelocDifference	ends_symbol
-MachoFieldBehind	macho-reloc	macho-reloc-field:src/difference.rs	i128::from(target) - behind - from	i128::from(target) - from	some 8192	some 8196	MachoRelocDifference	ends_symbol
+MachoFieldBehind	macho-reloc	src/lib.rs	input)?) - i128::from(less))	input)?))	some 16397	some 16401	MachoRelocApart	minus_is
 MachoTableAddend	macho-reloc	macho-reloc-field:src/section.rs	if ARM64 { paired.addend() } else { 0 }	if ARM64 { 0 } else { paired.addend() }	some 2483028994	some 2483028992	MachoRelocSection	relocates
 MachoTablePlace	macho-reloc	macho-reloc-field:src/section.rs	place: self.output + reloc.r_address as u64	place: self.output	some 10664528313847907328	some 10664528318142874624	MachoRelocTable	placed_is
 MachoTableRefused	macho-reloc	macho-reloc-field:src/section.rs	Err(failure) => link.refuse(out, reloc, Some(fixup.place), failure),	Err(_) => Ok(()),	none	some 2483027968	MachoRelocEach	single_meets
 MachoTableSecond	macho-reloc	macho-reloc-field:src/section.rs	link.ends(from, to)?	link.ends(to, from)?	some 8192	some 0	MachoRelocEach	pair_meets
-MachoTableHalf	macho-reloc	macho-reloc-field:src/section.rs	out, from.r_address as usize,	out, 0,	some 35184372088832	some 8192	MachoRelocEach	pair_meets
+MachoTableHalf	macho-reloc	macho-reloc-field:src/difference.rs	(from.r_address as usize, from.field_width())	(0, from.field_width())	some 35184372088832	some 8192	MachoRelocEach	pair_meets
 MachoLastSymbol	macho-reloc	src/lib.rs	symbol.is_none() || last.symbol != symbol	symbol.is_none() || last.symbol.is_none()	some 0	some 1	MachoRelocSites	new_is
 MachoKnownChoice	macho-reloc	macho-known-addresses:src/lib.rs	!(symbol.is_weak_def() && symbol.is_ext())	!(symbol.is_weak_def() && !symbol.is_ext())	some 36864	some 16420	MachoKnown	known_symbol
 MachoSlotName	macho-reloc	src/lib.rs	|| sym.is_absolute()) && !sym.is_ext()	|| sym.is_absolute()) && sym.is_ext()	some 20480	some 0	MachoRelocLookups	symbol_law
-MachoFieldDistance	macho-reloc	src/lib.rs	place - i128::from(symbol.n_value)	i128::from(symbol.n_value) - place	some 4	some 0	MachoRelocEnds	ends_law
+MachoFieldDistance	macho-reloc	macho-reloc-target:src/liveness.rs	place - symbol.n_value	symbol.n_value - source.addr	some 4	some 2	MachoRelocApart	distance_is
 MachoThreadChoice	macho-reloc	macho-reloc-target:src/lib.rs	        && entry.is_ext()	        && !entry.is_ext()	some false	some true	MachoTargets	definition_is
 MachoThreadHeader	macho-reloc	src/lib.rs	kind == Some(bald_macho_types::S_THREAD_LOCAL_VARIABLES)	kind.is_none_or(|kind| kind == bald_macho_types::S_THREAD_LOCAL_VARIABLES)	some false	some true	MachoRelocThreads	valid_is
 MachoPairAddend	macho-reloc	macho-read:src/pairs.rs	value: reloc.arm64_addend()	value: i64::from(reloc.symbolnum())	some [(1, -16, false)]	some [(1, 16777200, false)]	MachoRelocPairs	pairs_exact
@@ -218,10 +218,13 @@ MachoPairHalf	macho-reloc	macho-read:src/pairs.rs	self.after_subtractor = true;	
 MachoTargetOffset	macho-reloc	macho-reloc-target:src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals
 MachoLiteralEnd	macho-reloc	macho-reloc-target:src/lib.rs	target > start + i128::from(section.size)	target >= start + i128::from(section.size)	some true	some false	MachoTargets	literal_is
 MachoOwnCopy	macho-reloc	macho-reloc-target:src/lib.rs	own_reloc_target(target_context, oi, to)?	reloc_target(target_context, oi, to)?	some 16420	some 36864	MachoTargets	ends_symbols
-MachoStringEnd	macho-reloc	macho-reloc-target:src/liveness.rs	target - piece.addr > piece.size	target - piece.addr >= piece.size	some none	some (some 1)	MachoRelocStrings	other_is
-MachoStringRun	macho-reloc	macho-reloc-target:src/liveness.rs	end + 1 == rest.len()	end < rest.len()	some (some 2)	some none	MachoRelocStrings	other_is
+MachoStringEnd	macho-reloc	macho-reloc-target:src/liveness.rs	target - piece.addr < piece.size ||	target - piece.addr <= piece.size ||	some (some 2)	some none	MachoRelocStrings	other_is
+MachoStringRun	macho-reloc	macho-reloc-target:src/liveness.rs	(from, target.max(1) - 1)	(from, target)	some none	some (some 1)	MachoRelocStrings	other_is
 MachoStringLast	macho-reloc	macho-reloc-target:src/liveness.rs	target - other.addr > other.size	target - other.addr >= other.size	some (some 2)	some none	MachoRelocStrings	other_is
-MachoStringPlace	macho-reloc	src/lib.rs	Some(start + (value - object.sections[string.index()].addr))	Some(start)	some 16401	some 16400	MachoRelocApart	plus_is
+MachoStringPlace	macho-reloc	src/lib.rs	Some(start + (input - self.objects[oi.index()].sections[piece.index()].addr))	Some(start)	some 16401	some 16400	MachoRelocApart	plus_is
+MachoDifferenceField	macho-reloc	macho-reloc-target:src/liveness.rs	return Some((string, here, behind));	return Some((string, here, 0));	some (some (2, 264, 4))	some (some (2, 264, 0))	MachoRelocStrings	difference_is
+MachoDifferenceAtom	macho-reloc	src/lib.rs	distance = 0;	distance = 1;	some 16451	some 16399	MachoRelocApart	minus_is
+MachoAtomPlace	macho-reloc	macho-reloc-target:src/lib.rs	.is_none_or(|&at| at > place)	.is_none_or(|&at| at >= place)	some false	some true	MachoAtomStarts	atom_is
 MachoRouteUse	macho-reloc	src/lib.rs	if !self.routes {	if self.routes {	some 20480	some 28672	MachoRelocAsks	route_is
 MachoNotedOverflow	macho-reloc	src/lib.rs	context.overflows.add(section, r, what);	let _ = what;	none	some true	MachoRelocAsks	refusal_is
 MachoSectionPlace	macho-reloc	src/lib.rs	.addr + pl.offset, input: sec.addr	.addr, input: sec.addr	some 2483033080	some 2483033088	MachoRelocApply	apply_is

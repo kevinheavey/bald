@@ -87,9 +87,9 @@ theorem pair_meets {a : Std.I64} {m : bald_macho_types.RelocationInfo} {p n : St
     (at_ : lift (IScalar.hcast .Usize x.reloc.r_address) = ok p) (width : bald_macho_types.RelocationInfo.field_width x.reloc = ok n)
     (second : asks.second link m = ok names) (refuses : Refuses asks link Noted x.reloc none)
     (own : ∀ j, Span p.val n.val j → w.touches j)
-    (goes : (∃ e, asks.ends link x.reloc m = ok (.Err e)) ∨ ∃ ends behind, asks.ends link x.reloc m = ok (.Ok (ends,behind)) ∧
+    (goes : (∃ e, asks.ends link x.reloc m = ok (.Err e)) ∨ ∃ ends, asks.ends link x.reloc m = ok (.Ok ends) ∧
       ∀ now : Slice Std.U8, now.val.length = data.val.length → (∀ j, w.touches j → (bytes now.val).data[j]? = (bytes data.val).data[j]?) →
-        ∃ y next, difference.store find now p n ends a behind names = ok (y,next) ∧ Does now next y (w.out (bytes now.val))) :
+        ∃ y next, difference.store find asks now link x.reloc m ends a names = ok (y,next) ∧ Does now next y (w.out (bytes now.val))) :
     Meets (one arm find asks link sites place) Kept Noted data x w := by
   intro now v kept size fresh
   have start : one arm find asks link sites place now v x = (do
@@ -97,22 +97,22 @@ theorem pair_meets {a : Std.I64} {m : bald_macho_types.RelocationInfo} {p n : St
       ok (r,next,v)) := by
     unfold one; simp only [added,paired,bind_ok]
   rw [start]
-  rcases goes with ⟨e,ends⟩ | ⟨ends,behind,given,goes⟩
+  rcases goes with ⟨e,ends⟩ | ⟨ends,given,goes⟩
   · refine .inr ⟨.Err e,now,v,?_,kept,nofun⟩
     simp only [section.pair,ends,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from,bind_tc_ok,uncurry]
   · obtain ⟨y,next,run,does⟩ := goes now size fresh
-    have near := difference_near (find := find) now p n ends a behind names _ run
+    have near := difference_near (find := find) now at_ width ends a names _ run
     cases y with
     | Ok _ =>
       refine .inr ⟨.Ok (),next,v,?_,kept,fun _ => .inr does⟩
-      simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,at_,width,uncurry,run]
+      simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,uncurry,run]
     | Err e =>
       rcases refuses next e with ⟨no,failed⟩ | ⟨r,said,noted⟩
       · refine .inl ⟨no,?_⟩
-        simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,at_,width,uncurry,run,failed,bind_fail]
+        simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,uncurry,run,failed,bind_fail]
       refine .inr ⟨r,next,v,?_,kept,fun h => .inl ⟨noted h,Near.frame near own⟩⟩
-      simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,at_,width,uncurry,run,said]
+      simp only [section.pair,given,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,second,uncurry,run,said]
 
 #print axioms single_meets
 #print axioms pair_meets

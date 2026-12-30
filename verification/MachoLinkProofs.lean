@@ -551,11 +551,7 @@ theorem load_exact {f : Field} (mem : f ∈ x.fields) (arch : x.job.arch = .x64)
 omit H ok h l in
 /-- Without an offset, a symbol leads to itself. -/
 theorem context_start (file behind i : Nat) : (x.context file behind).apart i 0 = none := by
-  have : x.plan.pieces.other x.job.resolved file i 0 = none := by
-    simp only [Pieces.other,Option.bind_eq_bind,Option.bind_eq_none_iff]
-    intros
-    split <;> simp
-  simp [context,Pieces.apart,this]
+  simp [context,Pieces.apart_start]
 
 /-- **A call arrives at its symbol**, or at the symbol's stub. The instruction
 names that address, or a thunk whose code jumps there. `text` says that the call is
