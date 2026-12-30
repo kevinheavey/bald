@@ -261,7 +261,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [146](#stream-146-pe-contents) | Prove that Bald fills in the contents of a PE file as the claim asks | Now |
 | [147](#stream-147-pe-places) | Prove that Bald places the sections of a PE file as the claim asks | Stopped for [ELF](#elf-first) |
 | [148](#stream-148-pe-liveness) | Prove that Bald keeps everything that a PE file needs | Stopped for ELF: [winners of names and COMDAT groups](#elf-winners-common-and-comdat-groups) |
-| [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
+| [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Paused. The finished proof for PE on `claude/stream-149-families` waits for 157 |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
 | [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Stopped for [ELF](#elf-first) |
@@ -3450,9 +3450,14 @@ The same for one stub of an indirect function, if its word has the right relocat
    sections (`slots_apart` in [GotApart](../verification/GotApart.lean)). `names of the linker`
    follows from the layout ([ImageStageEdges](../verification/ImageStageEdges.lean)), and what other streams have to supply for it is `Edged`. `startup routines` follows from the
    layout, the no-ops that Bald writes and the tags for the loader ([CodeFillRoutines](../verification/aeneas/CodeFillRoutines.lean), `joined`). Next for it: that `write_gaps` in `bald-output-code-fill` finds all
-   gaps. It finds those between two files in the middle of a long function with callbacks, so only `FileFill::add` and `serial_gaps` could be proved as they stand. [StartupTable](../verification/StartupTable.lean) has `startup relocations` of a static program
-   from the rows that Bald writes. `protection` follows from the layout, too ([ImageStageProtected](../verification/ImageStageProtected.lean)), once the loader's words are in
+   gaps. It finds those between two files in the middle of a long function with callbacks, so only `FileFill::add` and `serial_gaps` could be proved as they stand. [StartupTable](../verification/StartupTable.lean) has `startup relocations` of a static program,
+   if its table of resolvers has the right rows (`Calls`). That Bald writes these is not proved yet. `protection` follows from the layout, too ([ImageStageProtected](../verification/ImageStageProtected.lean)), once the loader's words are in
    the tables that the layout made for them (`Shielded`).
+7. **A hole in the claim** (found by 158, not repaired): [exported limits such as `_end` can have a wrong address](link-claim.md#what-it-does-not-say) if no object refers to them. The repair that we would choose: a predicate
+   for the same places as `Means`, that each row of `.dynsym` which defines a name of `limits` has an address that is right for it. `Agree.edge` in `ShortExportAgree` (158) is that test. `Shows` in
+   `LinkReferenceSystemEquivalence` would then ask for a stronger form of `Means`, which has this predicate inside its `∃` and implies the old one. So `Means` and the proofs about it stay, and only those that conclude `Shows`
+   need more: the reference's own (`reference_system_for`), the join, and the exports of 143. `__start_*` and `__stop_*` need the same. Add a damaged file like that of the example to
+   `verification/system_link_meaning.py`. 143 and 158 have to know, since `ShortServeProofs` and `ShortCompleteProofs` use `incidental` and `edges`.
 
 ## Stream 127: unwinding and startup
 
@@ -4389,7 +4394,16 @@ Since 2026-12-30 this stream works on [ELF names](#elf-first). Visibility and ve
 ## Stream 149: PE tables, exceptions and resources
 
 Stages `Tabled`, `Excepted` and `Resourced` of [the PE claim](pe-link-claim.md#stages). [The table of stream 142](#stream-142-the-claim-for-pecoff) says what it takes as given.
-Paused since 2026-12-30, when [ELF became the focus](#elf-first).
+Paused since 2026-12-30, when [ELF became the focus](#elf-first). This session then took a part of ELF, which paused on the same day:
+
+- **On `main`:** `startup routines`, `names of the linker` and `protection` of [stream 126](#stream-126-contents) follow from what the layout stage states and from the assumptions that each theorem names. That Bald's layout
+  meets that stage is for 147 and 156. For static programs, what `.rela.iplt` has to hold (`StartupTable.Calls`) gives `startup relocations`, `written words` and `resolvers`. For the PLT, the unwind records that Bald adds are
+  right once the layout has settled. That Bald writes such a table and settles the layout is not proved ([stream 127](#stream-127-unwinding-and-startup), "Next" 2 and 4).
+- **Waits for the Aeneas fork** (157 has a reduced program or a command for each), in this order: `write_iplt` in `bald-output-synthetic` and `static_ifunc::write` in `bald-output-dyn`, which give `StartupTable.Calls`; `finish` in
+  `bald-layout-assign-finish`, which gives `ResolverHome.own` for each resolver; `settle` in `bald-layout-settle`, which gives `FrameReused.Settled`; `gnu_value` and `table_value` in `bald-layout-linker-names`, for `__rela_iplt_start` and `__rela_iplt_end`.
+- **Next after that:** `write_gaps` in `bald-output-code-fill` ([stream 126](#stream-126-contents), 6), and the hole in the claim (7 there).
+
+Of its branches, only `claude/stream-149-families` has something that `main` lacks and that somebody needs. See below.
 
 **Proved** about Bald's code, given places and contents:
 

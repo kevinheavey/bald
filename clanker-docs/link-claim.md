@@ -156,6 +156,18 @@ The short form of the claim refuses two definitions of a name even if they are t
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine. The system stages take them, and the comparison checks them.
   For scripts there is [a statement of its own](#with-a-linker-script), which no stage of Bald has to meet yet.
+- **Too weak:** whether an exported `_end`, `_edata`, `__bss_start` or another limit of the image has the right address if no object of the link refers to it. `Case.edges` checks the names in `Places.edge`, and `Means`
+  lets us choose the places, so that list can leave the name out. `Case.incidental` then accepts the row of `.dynsym` by its name alone. It accepts rows of kind 0 named `__start_*` and `__stop_*` in the same way.
+  Example, with GNU ld 2.42:
+
+  ```
+  e.c: extern char _end[]; int inside(void *p) { return (char *)p < _end; }
+  m.c: int inside(void *); int g[100]; int main(void) { return inside(&g[50]) ? 7 : 1; }
+  gcc -shared -fPIC e.c -o libe.so; gcc -c -fPIE m.c; gcc -pie m.o ./libe.so -Wl,-E -o x
+  ```
+
+  `x` returns 7. With 300 less in the value of `_end` in `.dynsym` it returns 1. The checker lists all exported limits itself, so it refuses that file. That `Means` allows it follows from reading the definitions, and is not
+  proved in Lean. [The repair that we would choose](lean-linker-roadmap.md#stream-126-contents) is not made yet.
 - What stands in `System.beyond`, five kinds of links. Real commands hardly have four of them, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
   explains. The others are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
 
