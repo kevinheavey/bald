@@ -199,7 +199,7 @@ into one theorem about a `Stages`:
 
 - `sound`: the same sections, symbols and names (`object_file_reads`) and the same relocations of loaded sections (`object_file_relocations`, which needs `Unmarked`).
 - `indexed`: the length and hash of each global's name, and the section groups (`object_file_names`, `object_file_groups`), for files under 4 GiB.
-- `complete`: `object_file` accepts what the Lean linker reads and what isn't `Malformed` (`object_accepts`).
+- `complete`: `object_file` accepts what the Lean linker reads and what isn't `Malformed` (`object_accepts`). [LLD mode](#objects-in-lld-mode) has a longer list (`object_accepts_any`).
 
 [Malformed](../verification/LinkReferenceMalformed.lean) lists 21 kinds of objects that Bald may refuse although the Lean linker links them. For a nonempty chosen object, `Excused.damaged` also covers failure of the older reader. In that case `Unfit` holds vacuously.
 Refusal of the listed faults by Bald is only tested, for all but the size
@@ -286,7 +286,7 @@ The theorems about Bald's Rust mostly assume GNU mode (`lld = false`). On 2026-1
 | Stage | In LLD mode | Assumes GNU mode |
 | --- | --- | --- |
 | Options (128) | | all of `CommandClaim`, through `Plain` (`More.flavor`) |
-| Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), [relocations](../verification/aeneas/ReaderFile.lean) (`object_file_relocations_any`) and [groups](../verification/aeneas/GroupTables.lean) (`object_file_groups_any`), [under two conditions](#objects-in-lld-mode) | that the parser accepts what it should (`object_accepts`) |
+| Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), [relocations](../verification/aeneas/ReaderFile.lean) (`object_file_relocations_any`) and [groups](../verification/aeneas/GroupTables.lean) (`object_file_groups_any`), [under two conditions](#objects-in-lld-mode). [What the parser accepts](../verification/aeneas/ObjectParses.lean) (`object_accepts_any`) | |
 | Libraries (121) | the definitions of a library (`Read` in `DsoLibrary`) | the names that it needs, and so `sound` and `complete` |
 | Selection (122) | version rules for a finite family of scripts (`VersionRuleJoin`) | archives (`scan_loads`), the library of a name (`same_library`), names of the linker (`MarkedNames`) |
 | Slots (123) | names of one resolver (`one_slot_lld`) | which undefined names are reported (`CollectedUses`) |
@@ -304,6 +304,25 @@ The theorems about LLD mode leave out two kinds of objects. Of 11,749 objects of
 
 LLD's rules also accept a RELA table with another entry size, or linked to another symbol table. The theorems cover these. Its list of groups includes those without a word,
 but the parser then refuses the object, so both modes keep the same groups (`listing_same`).
+
+**What Bald may refuse.** [Refusal](../verification/LinkReferenceRefusal.lean) lists it for both modes, and `object_accepts_any` proves that Bald's parser accepts every other object
+that the Lean linker reads. In LLD mode the list has everything in `Malformed` and five more reasons, which follow LLD's own checks:
+
+- an alignment that is no power of two (GNU mode rounds it down)
+- a symbol with a binding from 3 to 9
+- a tentative definition whose alignment is no power of two below 4 GiB
+- a table of versions in a file without a symbol table
+- a section group with another entry size than 4, a partial word, no word, or other flags than 0 and 1
+
+A global symbol among the local ones is `mixed` in both modes, although GNU mode accepts it if it comes before the first global one. REL tables are on the list (`implicit`), although Bald reads them in LLD mode:
+the proof doesn't cover that reader.
+
+None of 27,555 objects of glibc, GCC, LLVM and Rust's toolchains meets one of the five. [The test](../verification/link_reference_malformed.py) damages objects one field at a time,
+and Bald refuses only what is on the list of its mode. LLD refuses what is only on the list of LLD mode too, with two exceptions that no compiler writes: it doesn't look at the alignment
+of sections that get no place in the output, such as `.symtab`, and it accepts versions without symbols.
+
+`object_accepts_any` needs one more condition in LLD mode (`NoVersions`): Bald's search finds no `@` in a string table. It also assumes of the decoders in LLD mode what was assumed in GNU mode: they expand every stream that the Lean linker
+expands to at most 4 GiB. LLD mode has a decoder of its own, so this is one more assumption.
 
 ## Stack traces
 

@@ -130,7 +130,7 @@ variable {bit : Bool → Bool → Bool} {reason : Slice Std.U8 → Shdr → Prop
 include note
 
 theorem step_bit {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y} {k}
-    (gnu : policy.lld = false) (at_ : Before l k it) (seen : Tracks bit reason names l.val s)
+    (at_ : Before l k it) (seen : Tracks bit reason names l.val s)
     (h : walk_sections_loop.body nm d e l names policy it back s ns = ok y) :
     (∃ it' back' s' ns', y = .cont (it',back',s',ns') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Tracks bit reason names l.val s') ∨
       ∃ z, y = .done z ∧ ∀ t, z = .Ok (.Object t) → Tracks bit reason names l.val t := by
@@ -152,58 +152,59 @@ theorem step_bit {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y}
       exact .inr ⟨_,rfl,fun t e => by cases e; exact (residual bad).elim⟩
   · peel h with ahead _a
     peel h with _u _p
-    replace h := (tested h).resolve_left fun ⟨yes,_⟩ => by rw [gnu] at yes; cases yes
-    obtain ⟨_,h⟩ := h
-    peel h with low _l
-    peel h with bits _b
     obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
-    · cases same h
-      exact .inr ⟨_,rfl,fun _ e => by cases e⟩
-    peel h with off _c
-    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
-    · peel h with err' _e
-      cases same h
-      exact .inr ⟨_,rfl,fun _ e => by cases e⟩
-    peel h with top _m
-    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
-    · peel h with err' _e
-      cases same h
-      exact .inr ⟨_,rfl,fun _ e => by cases e⟩
-    peel h with low' _l
-    peel h with bits' _b
-    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
-    · peel h with err' _e
-      cases same h
-      exact .inr ⟨_,rfl,fun _ e => by cases e⟩
-    peel h with nm' named
-    peel h with r measured
-    obtain ⟨r,ns',back'⟩ := r
-    peel h with c go
-    obtain ⟨u,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
-    case inr =>
-      peel h with r bad
-      cases same h
-      exact .inr ⟨_,rfl,fun t e => by cases e; exact (residual bad).elim⟩
-    peel h with r noted
-    obtain ⟨b,s'⟩ := r
-    obtain ⟨_,h⟩ | ⟨no,h⟩ := tested h
-    · cases same h
-      exact .inr ⟨_,rfl,fun _ e => by cases e⟩
-    obtain rfl : b = false := by simpa using no
-    peel h with inside _in
-    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
-    · cases same h
-      refine .inl ⟨_,_,_,_,rfl,(List.getElem?_eq_some_iff.mp here).1,at',fun yes => ?_⟩
-      exact (note noted named yes).elim seen fun found => ⟨x,List.mem_of_getElem? here,found⟩
-    · peel h with err' _e
-      cases same h
-      exact .inr ⟨_,rfl,fun _ e => by cases e⟩
+    on_goal 2 =>
+      peel h with low _l
+      peel h with bits _b
+      obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+      · cases same h
+        exact .inr ⟨_,rfl,fun _ e => by cases e⟩
+    all_goals
+      peel h with off _c
+      obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+      · peel h with err' _e
+        cases same h
+        exact .inr ⟨_,rfl,fun _ e => by cases e⟩
+      peel h with top _m
+      obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+      · peel h with err' _e
+        cases same h
+        exact .inr ⟨_,rfl,fun _ e => by cases e⟩
+      peel h with low' _l
+      peel h with bits' _b
+      obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+      · peel h with err' _e
+        cases same h
+        exact .inr ⟨_,rfl,fun _ e => by cases e⟩
+      peel h with nm' named
+      peel h with r measured
+      obtain ⟨r,ns',back'⟩ := r
+      peel h with c go
+      obtain ⟨u,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
+      case inr =>
+        peel h with r bad
+        cases same h
+        exact .inr ⟨_,rfl,fun t e => by cases e; exact (residual bad).elim⟩
+      peel h with r noted
+      obtain ⟨b,s'⟩ := r
+      obtain ⟨_,h⟩ | ⟨no,h⟩ := tested h
+      · cases same h
+        exact .inr ⟨_,rfl,fun _ e => by cases e⟩
+      obtain rfl : b = false := by simpa using no
+      peel h with inside _in
+      obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+      · cases same h
+        refine .inl ⟨_,_,_,_,rfl,(List.getElem?_eq_some_iff.mp here).1,at',fun yes => ?_⟩
+        exact (note noted named yes).elim seen fun found => ⟨x,List.mem_of_getElem? here,found⟩
+      · peel h with err' _e
+        cases same h
+        exact .inr ⟨_,rfl,fun _ e => by cases e⟩
 
 variable (initial : bit false false = false)
 include initial
 
 omit [Calls σ] in
-theorem walk_bit {storage} {nm : Str} {headers policy z} (gnu : policy.lld = false)
+theorem walk_bit {storage} {nm : Str} {headers policy z}
     (h : walk_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z))) : Tracks bit reason headers.shstrtab headers.sections.val z := by
   unfold walk_sections at h
   peel h with a _a
@@ -234,7 +235,7 @@ theorem walk_bit {storage} {nm : Str} {headers policy z} (gnu : policy.lld = fal
       (fun r => ∀ t, r = .Ok (.Object t) → Tracks bit reason headers.shstrtab headers.sections.val t) ?_ ?_ _ _
       ⟨⟨0,⟨rfl,rfl⟩⟩,fun yes => (Bool.false_ne_true (initial.symm.trans yes)).elim⟩ h z rfl
     · rintro ⟨it,back,s,ns⟩ y ⟨⟨k,at_⟩,seen⟩ run
-      obtain ⟨it',back',s',ns',e,lt,at',seen'⟩ | ⟨_,e,_⟩ := step_bit note gnu at_ seen run
+      obtain ⟨it',back',s',ns',e,lt,at',seen'⟩ | ⟨_,e,_⟩ := step_bit note at_ seen run
       · cases e
         refine ⟨⟨⟨k+1,at'⟩,seen'⟩,?_⟩
         dsimp only at at_ ⊢
@@ -243,14 +244,14 @@ theorem walk_bit {storage} {nm : Str} {headers policy z} (gnu : policy.lld = fal
         omega
       · cases e
     · rintro ⟨it,back,s,ns⟩ y ⟨⟨k,at_⟩,seen⟩ run
-      obtain ⟨_,_,_,_,e,_⟩ | ⟨_,e,found⟩ := step_bit note gnu at_ seen run
+      obtain ⟨_,_,_,_,e,_⟩ | ⟨_,e,found⟩ := step_bit note at_ seen run
       · cases e
       · cases e
         exact found
 
 omit [Calls σ] in
 /-- The same for the whole scan, which may repair the alignments first. -/
-theorem scan_bit {storage} {nm : Str} {headers headers' policy z} (gnu : policy.lld = false)
+theorem scan_bit {storage} {nm : Str} {headers headers' policy z}
     (h : scan_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z),headers')) :
     Tracks bit reason headers'.shstrtab headers'.sections.val z := by
   unfold scan_sections at h
@@ -262,7 +263,7 @@ theorem scan_bit {storage} {nm : Str} {headers headers' policy z} (gnu : policy.
       peel h with p e
       cases same e
       cases same h
-      exact walk_bit note initial gnu walk
+      exact walk_bit note initial walk
     | Lto =>
       peel h with p e
       cases same e
@@ -275,7 +276,7 @@ theorem scan_bit {storage} {nm : Str} {headers headers' policy z} (gnu : policy.
       peel h with l norm
       peel h with r walk
       cases same h
-      exact walk_bit note initial gnu walk
+      exact walk_bit note initial walk
   · peel h with r bad
     cases same h
     exact (residual bad).elim
@@ -284,10 +285,10 @@ end
 
 omit [Calls σ] in
 /-- The same for the whole scan, which may repair the alignments first. -/
-theorem scan_lto {storage} {nm : Str} {headers headers' policy z} (gnu : policy.lld = false)
+theorem scan_lto {storage} {nm : Str} {headers headers' policy z}
     (h : scan_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z),headers')) :
     Noted headers'.shstrtab headers'.sections.val z := by
-  refine scan_bit (bit := fun lto _ => lto) (reason := Gcc) ?_ ?_ gnu h
+  refine scan_bit (bit := fun lto _ => lto) (reason := Gcc) ?_ ?_ h
   · intro s t i x nm p names noted named yes
     exact (note_lto noted yes).imp id (name_drop named)
   · rfl

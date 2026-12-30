@@ -216,6 +216,8 @@ CopiedWords	input-parse	input-parse-groups:src/lib.rs	out[i] = u32::from_le_byte
 FilledSlots	input-parse	input-storage:src/lib.rs	slot.write(make(index)?);	slot.write(make(count - 1 - index)?);	some [0, 1, 2]	some [2, 1, 0]	GroupFill	filled
 EarlyLocal	input-parse	input-parse-tables:src/lib.rs	(i >= self.first_global && local	(i + 1 >= self.first_global && local	[some false, some true]	[some true, some true]	ParseSymbolErrors	check_refuses
 LastMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as usize >= sections - 2	some false	some true	GroupErrors	missing_yes
+GroupFlags	input-parse	input-groups:src/lib.rs	Some(0 | bald_elf_types::GRP_COMDAT) => Ok(()),	Some(bald_elf_types::GRP_COMDAT) => Ok(()),	[true, true]	[false, true]	GroupErrors	group_check
+KnownBinding	input-parse	input-policy:src/lib.rs	(3..10).contains(&symbol.binding())	(2..10).contains(&symbol.binding())	[true, true, true]	[true, true, false]	ParseSymbolErrors	tables_refuse
 CachedRow	input-parse	input-parse-groups:src/lib.rs	rows.get(n).copied()	rows.get(n / 2).copied()	some (some 2)	some (some 1)	GroupRead	group_same
 SlimMarker	input-parse	src/lib.rs	        && has_lto	        && !has_lto	some true	some false	ParseSlim	slim_refuses
 MissingSignature	input-parse	input-parse-groups:src/lib.rs	if index >= symbols.symbols.len()	if index > symbols.symbols.len()	some false	none	ReturnsGroups	signature_returns

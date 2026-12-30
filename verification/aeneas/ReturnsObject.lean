@@ -29,7 +29,7 @@ variable {σ : Type} [Foreign σ] [Calls σ] [Quiet σ]
 theorem comdats_returns {o : Object (σ := σ)} {ids : Slice SectionId} {record} (ids_ : Ids σ)
     (globals : o.symbols.symbols.val.length ≤ o.symbols.first_global.val + o.globals.val.length)
     (names : ∀ x ∈ o.headers.sections.val, x.sh_name.val < o.headers.shstrtab.val.length)
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok false)
+    {lld : Bool} (mode : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok lld)
     (few : o.headers.sections.val.length < 4294967296)
     (fits : ∀ x ∈ o.headers.sections.val, x.sh_type.val = 17 → x.sh_size.val ≤ o.headers.data.val.length)
     (groups : ∀ id ∈ ids.val, ∃ x, o.headers.sections.val[id.val]? = some x ∧ x.sh_type.val = 17)
@@ -43,13 +43,13 @@ theorem comdats_returns {o : Object (σ := σ)} {ids : Slice SectionId} {record}
   unfold comdat_tables
   refine step value fun _ _ => ?_
   refine either (fun _ => by through) (fun _ => ?_)
-  refine step ⟨_,gnu⟩ fun b flag => ?_
-  cases same (flag.symm.trans gnu)
+  refine step ⟨_,mode⟩ fun b flag => ?_
+  cases same (flag.symm.trans mode)
   refine step (places_returns fits groups roomy) fun r listed => ?_
   obtain ⟨ps,words⟩ := r
   have placed := places_ok fits groups' roomy listed
   have plain : (alloc.vec.Vec.deref ps).val = ps.val := by simp [alloc.vec.Vec.deref]
-  have placed' : Listing o.headers.data.val o.headers.sections.val false ids.val (alloc.vec.Vec.deref ps).val words.val := by
+  have placed' : Listing o.headers.data.val o.headers.sections.val lld ids.val (alloc.vec.Vec.deref ps).val words.val := by
     rw [plain]; exact placed
   refine step (copies_returns fits groups placed') fun kept copied => ?_
   obtain ⟨_,right⟩ := copies_ok fits groups' placed' copied
@@ -65,7 +65,7 @@ theorem comdats_returns {o : Object (σ := σ)} {ids : Slice SectionId} {record}
       rw [placed.sections] at this
       exact (List.mem_filter.mp this).1
     obtain ⟨x,get,_⟩ := groups _ chosen
-    refine ⟨ps.val[n.val],?_,read_returns globals names gnu get fun start e => ?_⟩
+    refine ⟨ps.val[n.val],?_,read_returns globals names mode get fun start e => ?_⟩
     · simp only [alloc.vec.Vec.index]
       have lt' : n.val < ps.slice.val.length := by rwa [alloc.vec.Vec.val] at lt
       obtain ⟨r,run⟩ := slot_there (s := ps.slice) (i := n) lt'
@@ -180,6 +180,15 @@ theorem rows_enough {keys} {t : SymbolTables} {lookup ready m} (metas : Metas ke
   | fresh _ rows => exact this (Nat.le_of_eq rows.length_eq)
 
 omit [Foreign σ] [Calls σ] [Quiet σ] in
+theorem symtab_returns {nm : Str} {l : Slice Shdr} : Returns (bald_input_policy.missing_symtab nm l) := by
+  unfold bald_input_policy.missing_symtab
+  refine step value fun it start => ?_
+  cases same start
+  refine step (any_returns (fun _ _ _ _ => rfl) fun _ _ => ⟨_,rfl⟩) fun r _ => ?_
+  obtain ⟨b,_⟩ := r
+  exact either (fun _ => by through) fun _ => value
+
+omit [Foreign σ] [Calls σ] [Quiet σ] in
 theorem policy_returns {a b} : Returns (LtoPolicy.Insts.CoreCmpPartialEqLtoPolicy.eq a b) := by
   unfold LtoPolicy.Insts.CoreCmpPartialEqLtoPolicy.eq
   cases a <;> cases b <;> through
@@ -195,8 +204,9 @@ theorem unmarked_wide {d : Slice Std.U8} (unmarked : Relr.Elf.bytes (bytes d.val
   rfl)
 
 /-- The contents phase needs no foreign calls when the reference rules out all rewrite triggers. -/
-theorem object_returns_of_sections [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
-    (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
+theorem object_returns_by [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+    {lld : Bool} (mode : options.lld = lld) (stored : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok lld)
+    (named : lld = true → NoVersions σ d f) (explicit_ : lld = true → ∀ s ∈ f.sections, s.kind ≠ 9)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
@@ -251,7 +261,7 @@ theorem object_returns_of_sections [QuietTables σ] [QuietClasses σ] (layouts :
       omega
   dsimp only
   go probe _p by called
-  go r scan_ by exact scan_sections_returns gnu one (by omega) (by omega) short_
+  go r scan_ by exact scan_sections_returns one (by omega) (by omega) short_
   obtain ⟨r,hs'⟩ := r
   dsimp only [Std.uncurry]
   go cf go_ by called
@@ -273,132 +283,168 @@ theorem object_returns_of_sections [QuietTables σ] [QuietClasses σ] (layouts :
       rw [bytes_size,← k,← a,← b] at this
       omega
     dsimp only
-    with_reducible_and_instances refine either (fun yes => ?_) (fun _ => ?_)
-    · rw [gnu] at yes; cases yes
-    rw [gnu]
-    go r symbols by exact symbol_tables_returns layouts seen
-    go cf go_ by called
-    obtain ⟨t,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
-    case inr => dsimp only; called
-    have syms := tables_ok layouts (by
-      dsimp only
-      rw [headers.ehdr.machine,field_field _ _ _ _ _ (by omega),← LinkFields.number_unsigned _ _ _ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega)]
-      exact plain.machine) (by
-      intro y mem kind
-      dsimp only at mem ⊢
-      rw [headers.data]
-      exact sized y mem (by omega)) seen symbols
-    have syms : SymbolsOf d l.val scan t := by
-      have := syms
-      dsimp only at this
-      rwa [headers.data] at this
-    have names : Inside t.strtab t.symbols.val := by
-      intro x mem
-      obtain ⟨k,get⟩ := List.mem_iff_getElem?.mp mem
-      exact ((names_inside ok_ agree seen syms).2 k x get).1
-    have measured_ : scan.names.lengths.val.length = l.val.length := (scan_named gnu short_ scan_).2
-    have found : scan.groups.val.map (·.val) = (List.range l.val.length).filter fun i => (l.val[i]?).any (·.sh_type.val == 17) :=
-      seen.groups (by dsimp only; omega)
-    have some_ : scan.groups.val.length ≤ l.val.length := by
-      rw [← List.length_map (·.val),found]
-      exact (List.length_filter_le _ _).trans (by simp)
-    have plain_ : (alloc.vec.Vec.deref scan.groups).val = scan.groups.val := by simp [alloc.vec.Vec.deref]
-    go slim _s by called
-    go r _r by exact slim_returns names
-    go cf go_ by called
-    obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
-    case inr => dsimp only; called
-    go r relocs by
-      rw [headers.data]
-      refine relocations_returns relas_ gnu_ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine
-        (unmarked_wide unmarked) ?_ ?_
-      · exact (Nat.mul_le_mul_right _ (by omega)).trans roomy
-      · have := seen.enough
-        rwa [List.take_length] at this
-    go cf go_ by called
-    obtain ⟨p,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
-    case inr => dsimp only; called
-    go sf _f by called
-    go i1 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_WIDENED_ELF32])
-    go r _r by
-      rcases contents with quiet | clear
-      · exact contents_returns
-      · rw [ParsePlain.bypass]
-        · exact value
-        · exact ParsePlain.scan_plain gnu headers tables one clear scan_
-    go cf go_ by called
-    obtain ⟨dec,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
-    case inr => dsimp only; called
-    go key key_ by called
-    go cr _c by called
-    go lookup looked by called
-    go on _o by called
-    go lens _l by unfold bald_input_section_classify.MeasuredNames.impl.lengths; exact value
-    go lengths _n by unfold core.bool.Bool.then_some; split <;> exact value
-    go gsym named by
-      refine metadata_returns names syms.first fun hs' lengths' row eq some_ => ?_
-      unfold core.bool.Bool.then_some at _n
-      split at _n <;> cases same _n
-      · cases eq
-        refine standalone_returns some_ ?_
-        simp only [bald_input_section_classify.MeasuredNames.impl.lengths] at _l
-        cases same _l
-        exact measured_
-      · cases eq
-    have metas := metas_ok named
-    have rows := rows_enough metas fun c there => full ⟨_,_,usable_keyless key_,looked⟩ there
-    go codes _v by called
-    go sigs _w by
-      unfold cached_signatures core.option.Option.map
-      split
-      · refine step ?_ fun _ _ => value
-        simp only [cached_signatures.closure.Insts.CoreOpsFunctionFnOnceTupleCachedTablesShared1SliceGsymMeta.call_once]
-        exact value
-      · exact value
-    go r listed by
-      refine comdats_returns ids_ rows (fun x mem => by have := checked x mem; unfold Checked at this; exact Nat.lt_of_lt_of_eq this.1 (by simp)) gnu_ (by dsimp only; omega) ?_ ?_ ?_ ?_
-      · intro x mem kind
+    rw [mode]
+    with_reducible_and_instances refine either (fun _ => ?_) (fun _ => ?_)
+    on_goal 1 =>
+      with_reducible_and_instances refine either (fun _ => ?_) (fun _ => ?_)
+      on_goal 1 =>
+        go r _r by exact symtab_returns
+        go cf go_ by called
+        cases cf
+        case Break => dsimp only; called
+    all_goals
+      go r symbols by exact symbol_tables_returns layouts (fun on => (named on).unversioned headers.data agree) seen
+      go cf go_ by called
+      obtain ⟨t,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
+      case inr => dsimp only; called
+      have syms := tables_any layouts (by
+        dsimp only
+        rw [headers.ehdr.machine,field_field _ _ _ _ _ (by omega),← LinkFields.number_unsigned _ _ _ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega)]
+        exact plain.machine) (by
+        intro y mem kind
         dsimp only at mem ⊢
         rw [headers.data]
-        exact sized x mem (by omega)
-      · intro id mem
-        dsimp only
-        have : id.val ∈ scan.groups.val.map (·.val) := List.mem_map_of_mem (by rwa [plain_] at mem)
-        rw [found] at this
-        obtain ⟨here,kind⟩ := List.mem_filter.mp this
-        have lt : id.val < l.val.length := List.mem_range.mp here
-        rw [List.getElem?_eq_getElem lt] at kind
-        exact ⟨_,List.getElem?_eq_getElem lt,by simpa using kind⟩
-      · rw [plain_]
-        omega
-      · rw [plain_]
-        dsimp only
+        exact sized y mem (by omega)) seen (fun on => .inr ((named on).unversioned headers.data agree)) symbols
+      have syms : SymbolsOf d l.val scan t := by
+        have := syms
+        dsimp only at this
+        rwa [headers.data] at this
+      have names : Inside t.strtab t.symbols.val := by
+        intro x mem
+        obtain ⟨k,get⟩ := List.mem_iff_getElem?.mp mem
+        exact ((names_inside ok_ agree seen syms).2 k x get).1
+      have measured_ : scan.names.lengths.val.length = l.val.length := (scan_named short_ scan_).2
+      have found : scan.groups.val.map (·.val) = (List.range l.val.length).filter fun i => (l.val[i]?).any (·.sh_type.val == 17) :=
+        seen.groups (by dsimp only; omega)
+      have some_ : scan.groups.val.length ≤ l.val.length := by
+        rw [← List.length_map (·.val),found]
+        exact (List.length_filter_le _ _).trans (by simp)
+      have plain_ : (alloc.vec.Vec.deref scan.groups).val = scan.groups.val := by simp [alloc.vec.Vec.deref]
+      go slim _s by called
+      go r _r by exact slim_returns names
+      go cf go_ by called
+      obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
+      case inr => dsimp only; called
+      go r relocs by
         rw [headers.data]
-        exact Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) roomy
-    go cf go_ by called
-    obtain ⟨ct,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
-    case inr => dsimp only; called
-    go r classes by
-      obtain ⟨is,long⟩ := scan_named gnu short_ scan_
-      refine classify_returns (fun i inside => ?_) (by rw [is,long])
-      obtain ⟨_,_,_,_,_,_,there⟩ := reader_ok gnu_ (by omega) (fun none_ j x here kind => by
-        have := seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
-        unfold IsTable at kind
-        omega) relocs
-      unfold Returns
-      exact there i (by rwa [is] at inside)
-    go cf go_ by called
-    obtain ⟨c,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
-    case inr => dsimp only; called
-    go i2 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_OSABI])
-    iterate 5 go _x _y by called
-    go _x _y by
-      exact specified (group_bytes_ok (by
-        have := (classify_sized classes)
-        rwa [(scan_named gnu short_ scan_).1] at this) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
-    go _x _y by called
-    go i3 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_TRANSCODED_MSB])
-    through
+        refine relocations_returns relas_ (fun x mem nine => ?_) (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine
+          (unmarked_wide unmarked) ?_ ?_
+        · cases lld with
+          | false => exact stored
+          | true =>
+            obtain ⟨j,at_⟩ := List.mem_iff_getElem?.mp mem
+            obtain ⟨s,there,_,kind,_⟩ := agree.rows _ _ at_
+            exact absurd (by omega) (explicit_ rfl s (Array.mem_of_getElem? there))
+        · exact (Nat.mul_le_mul_right _ (by omega)).trans roomy
+        · have := seen.enough
+          rwa [List.take_length] at this
+      go cf go_ by called
+      obtain ⟨p,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
+      case inr => dsimp only; called
+      go sf _f by called
+      go i1 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_WIDENED_ELF32])
+      go r _r by
+        rcases contents with quiet | clear
+        · exact contents_returns
+        · rw [ParsePlain.bypass]
+          · exact value
+          · exact ParsePlain.scan_plain headers tables one clear scan_
+      go cf go_ by called
+      obtain ⟨dec,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
+      case inr => dsimp only; called
+      go key key_ by called
+      go cr _c by called
+      go lookup looked by called
+      go on _o by called
+      go lens _l by unfold bald_input_section_classify.MeasuredNames.impl.lengths; exact value
+      go lengths _n by unfold core.bool.Bool.then_some; split <;> exact value
+      go gsym named by
+        refine metadata_returns names syms.first fun hs' lengths' row eq some_ => ?_
+        unfold core.bool.Bool.then_some at _n
+        split at _n <;> cases same _n
+        · cases eq
+          refine standalone_returns some_ ?_
+          simp only [bald_input_section_classify.MeasuredNames.impl.lengths] at _l
+          cases same _l
+          exact measured_
+        · cases eq
+      have metas := metas_ok named
+      have rows := rows_enough metas fun c there => full ⟨_,_,usable_keyless key_,looked⟩ there
+      go codes _v by called
+      go sigs _w by
+        unfold cached_signatures core.option.Option.map
+        split
+        · refine step ?_ fun _ _ => value
+          simp only [cached_signatures.closure.Insts.CoreOpsFunctionFnOnceTupleCachedTablesShared1SliceGsymMeta.call_once]
+          exact value
+        · exact value
+      go r listed by
+        refine comdats_returns ids_ rows (fun x mem => by have := checked x mem; unfold Checked at this; exact Nat.lt_of_lt_of_eq this.1 (by simp)) stored (by dsimp only; omega) ?_ ?_ ?_ ?_
+        · intro x mem kind
+          dsimp only at mem ⊢
+          rw [headers.data]
+          exact sized x mem (by omega)
+        · intro id mem
+          dsimp only
+          have : id.val ∈ scan.groups.val.map (·.val) := List.mem_map_of_mem (by rwa [plain_] at mem)
+          rw [found] at this
+          obtain ⟨here,kind⟩ := List.mem_filter.mp this
+          have lt : id.val < l.val.length := List.mem_range.mp here
+          rw [List.getElem?_eq_getElem lt] at kind
+          exact ⟨_,List.getElem?_eq_getElem lt,by simpa using kind⟩
+        · rw [plain_]
+          omega
+        · rw [plain_]
+          dsimp only
+          rw [headers.data]
+          exact Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) roomy
+      go cf go_ by called
+      obtain ⟨ct,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
+      case inr => dsimp only; called
+      go r classes by
+        obtain ⟨is,long⟩ := scan_named short_ scan_
+        refine classify_returns (fun i inside => ?_) (by rw [is,long])
+        obtain ⟨_,_,_,_,_,_,there⟩ := reader_by (fun off => off ▸ stored) (by omega) (fun none_ j x here kind => by
+          have := seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
+          unfold IsTable at kind
+          omega) relocs
+        unfold Returns
+        exact there i (by rwa [is] at inside)
+      go cf go_ by called
+      obtain ⟨c,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
+      case inr => dsimp only; called
+      go i2 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_OSABI])
+      iterate 5 go _x _y by called
+      go _x _y by
+        exact specified (group_bytes_ok (by
+          have := (classify_sized classes)
+          rwa [(scan_named short_ scan_).1] at this) (comdats_inside ids_ (by dsimp only; omega) listed))
+      go _x _y by called
+      go i3 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_TRANSCODED_MSB])
+      through
+
+/-- The same in GNU mode. -/
+theorem object_returns_of_sections [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+    (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
+    (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
+    (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
+      (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
+    (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1)
+    (contents : QuietContents σ ∨ plainSections (bytes d.val) f = true) :
+    Returns (object_file (σ := σ) par storage nm d options) :=
+  object_returns_by layouts relas_ ids_ gnu gnu_ nofun nofun short roomy full ok_ unmarked contents
+
+/-- The parser returns in both modes for every file that the reference reads and that has no mark of a file converted from ELF32. In LLD mode
+this leaves out files with versions in names and with REL tables. -/
+theorem object_returns_any [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+    {lld : Bool} (mode : options.lld = lld) (stored : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok lld)
+    (named : lld = true → NoVersions σ d f) (explicit_ : lld = true → ∀ s ∈ f.sections, s.kind ≠ 9)
+    (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
+    (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
+      (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
+    (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) :
+    Returns (object_file (σ := σ) par storage nm d options) :=
+  object_returns_by layouts relas_ ids_ mode stored named explicit_ short roomy full ok_ unmarked (.inl inferInstance)
 
 /-- In GNU mode the parser returns for every file that the reference reads and that has no mark of a file converted from ELF32: it does not panic and it
 ends. `Quiet`, `QuietTables`, `QuietClasses`
@@ -413,4 +459,5 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
   object_returns_of_sections layouts relas_ ids_ gnu gnu_ short roomy full ok_ unmarked (.inl inferInstance)
 
 #print axioms object_returns
+#print axioms object_returns_any
 end bald_input_parse

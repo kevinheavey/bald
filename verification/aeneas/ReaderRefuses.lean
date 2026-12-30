@@ -94,19 +94,19 @@ theorem mapped_each {α β : Type} {g : α → ResultOf β} : ∀ {xs : List α}
     · exact ⟨y,hy⟩
     · exact mapped_each tail x' mem
 
-theorem addends_unread [Quiet σ] {st d} {target : Shdr} {xs : alloc.vec.Vec Rela} {e}
-    (run : decoded.addends (σ := σ) st d target 62#u16 false xs = ok (.Err e)) : Unread d target st xs.val := by
-  obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := target) (xs := xs)
+theorem addends_unread [Quiet σ] {lld st d} {target : Shdr} {xs : alloc.vec.Vec Rela} {e}
+    (run : decoded.addends (σ := σ) st d target 62#u16 lld xs = ok (.Err e)) : Unread d target st xs.val := by
+  obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (lld := lld) (st := st) (d := d) (target := target) (xs := xs)
     (fun _ => owner_returns) Quiet.stream
   cases same (again.symm.trans run)
   exact done_
 
 open LinkReference.Equivalence (label Restored packed) in
 /-- What the parser did with a compressed section that is not damaged. -/
-theorem unpacked {st} {d : Slice Std.U8} {target : Shdr} {f : FileInfo} {i : Nat} {s : Section} (aim : f.sections[i]? = some s) (kind : target.sh_type.val = s.kind)
+theorem unpacked {lld st} {d : Slice Std.U8} {target : Shdr} {f : FileInfo} {i : Nat} {s : Section} (aim : f.sections[i]? = some s) (kind : target.sh_type.val = s.kind)
     (flags : target.sh_flags.val = s.flags) (start : target.sh_offset.val = s.start) (size : target.sh_size.val = s.size) (some_ : s.kind ≠ 0)
     (flag : s.flags &&& 0x800 ≠ 0) {raw r} (cut : bald_binary_read.slice_u64 d target.sh_offset target.sh_size = ok (some raw)) (fine : ¬Malformed (bytes d.val) f)
-    (run : bald_input_decompress.decompress_section (σ := σ) st raw target false false false = ok r) :
+    (run : bald_input_decompress.decompress_section (σ := σ) st raw target false false lld = ok r) :
     Restored (LinkReference.Equivalence.filled (bytes d.val) s (label (bytes d.val) f s)) ∧ ∃ w a o, Sound w ∧ w.size.val = number (bytes raw.val) 8 8 ∧
       bald_input_decompress.Stream.decode (σ := σ) w = ok o ∧ r = match o with | .Ok v => .Ok (v.deref,a) | .Err e => .Err e := by
   have in_ : s ∈ f.sections := Array.mem_of_getElem? aim
@@ -115,7 +115,7 @@ theorem unpacked {st} {d : Slice Std.U8} {target : Shdr} {f : FileInfo} {i : Nat
   have not8 := flagged_holds flag good
   obtain ⟨_,whole⟩ := slice64_ok cut
   have data : bytes raw.val = _ := congrArg bytes whole
-  have streamed := flagged_streamed (legacy := false) (lld := false) rfl kind flags flag
+  have streamed := flagged_streamed (legacy := false) (lld := lld) kind flags flag
     (by rw [data,start,size,← LinkFields.bytes_extract]; simp [LinkReference.Equivalence.filled,not8,some_]) good
   refine ⟨good,?_⟩
   unfold bald_input_decompress.decompress_section at run
@@ -385,12 +385,12 @@ theorem table_chosen {b : ByteArray} {f : FileInfo} {l : List Shdr} {scan : Sect
     exact ⟨i,rfl,by omega⟩
 
 /-- **An error of the relocation reader means that the object is malformed.** -/
-theorem relocations_refuse [Quiet σ] (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {d : Slice Std.U8} (blames : Blames σ)
+theorem relocations_refuse [Quiet σ] {lld : Bool} (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {d : Slice Std.U8} (blames : Blames σ)
     {par storage nm} {f : FileInfo} {sections : Slice Shdr} {scan : SectionScan} {t : SymbolTables} {e}
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
+    (gnu : lld = false → bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (agree : Agree sections.val f) (seen : Seen sections.val sections.val.length scan)
     (syms : SymbolsOf d sections.val scan t) (short : d.val.length < 2^32) (small : sections.val.length < 2^32)
-    (h : parse_with_mode (σ := σ) par storage nm d sections (t.symbols.len,scan.symtab) scan.relocation_tables false = ok (.Err e)) :
+    (h : parse_with_mode (σ := σ) par storage nm d sections (t.symbols.len,scan.symtab) scan.relocation_tables lld = ok (.Err e)) :
     Malformed (bytes d.val) f := by
   by_cases marks : Relr.Elf.bytes (bytes d.val) 14 = 2 ∨ Relr.Elf.bytes (bytes d.val) 15 = 1
   · exact .marked marks
@@ -406,8 +406,10 @@ theorem relocations_refuse [Quiet σ] (relas_ : Casts σ bald_elf_abi.Rela.Insts
   rw [bytes_size] at room
   have some_ := (header_of ok_).1.count
   unfold parse_with_mode at h
-  replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-  obtain ⟨_,h⟩ := h
+  replace h : parse_impl (σ := σ) lld par storage nm d sections (t.symbols.len,scan.symtab) scan.relocation_tables = ok (.Err e) := by
+    obtain ⟨on,h⟩ | ⟨off,h⟩ := tested h
+    · rw [on]; exact h
+    · rw [show lld = false by simpa using off]; exact h
   unfold parse_impl at h
   dsimp only at h
   peel h with slots made

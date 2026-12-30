@@ -1,4 +1,5 @@
 import Straight
+import LinkReferenceRefusal
 import ParseHeadErrors
 
 /-! What the parser refuses in the symbol table. -/
@@ -7,7 +8,7 @@ namespace bald_input_parse
 open Stub (field unsigned)
 open Relr.Elf (number)
 open Relr.Elf.Objects (readInfoAs FileInfo Section)
-open LinkReference.Equivalence (Malformed Enclosed)
+open LinkReference.Equivalence (Malformed Enclosed Refusal)
 open bald_elf_abi (Shdr Sym)
 open bald_input_parse_tables
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -156,97 +157,160 @@ def Faulty (names : Slice Std.U8) (ext : Slice Std.U32) (first count k : Nat) (x
   (x.st_shndx.val = 0xffff ∧ ∀ v, ext.val[k]? = some v → count ≤ v.val) ∨
   (x.st_shndx.val < 0xff00 ∧ x.st_shndx.val ≠ 0 ∧ count ≤ x.st_shndx.val)
 
-theorem check_refuses {rules : SymbolRules} {nm : Str} {i : Std.Usize} {x} {f g : SymbolFacts} {e}
-    (h : SymbolRules.check false rules nm i x f = ok (.Err e,g)) :
-    Faulty rules.strtab rules.shndx_ext rules.first_global.val rules.sections.val i.val x := by
-  unfold SymbolRules.check at h
-  replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
+/-- What only LLD refuses: a global symbol before the first one, a binding that the specification does not have, and a
+tentative definition with an alignment that is no power of two. -/
+def Strict (first k : Nat) (x : Sym) : Prop :=
+  (k ≠ 0 ∧ k < first ∧ x.st_info.val / 16 ≠ 0) ∨
+  (3 ≤ x.st_info.val / 16 ∧ x.st_info.val / 16 < 10) ∨
+  (x.st_shndx.val = 0xfff2 ∧ ∀ n < 32, x.st_value.val ≠ 2^n)
+
+/-- The range that `symbol` refuses. -/
+theorem bindings_ok {b : Std.U8} (h : core.ops.range.Range.contains core.cmp.PartialOrdU8 core.cmp.PartialOrdU8 core.cmp.PartialOrdU8
+    { start := 3#u8, «end» := 10#u8 } b = ok true) : 3 ≤ b.val ∧ b.val < 10 := by
+  by_cases low : 3 ≤ b.val
+  · refine ⟨low,?_⟩
+    simpa [core.ops.range.Range.contains,core.cmp.impls.PartialOrdU8.le,core.cmp.impls.PartialOrdU8.lt,Nat.not_lt.mpr low] using h
+  · simp [core.ops.range.Range.contains,core.cmp.impls.PartialOrdU8.le,core.cmp.impls.PartialOrdU8.lt,Nat.not_le.mp low] at h
+
+theorem policy_refuses {nm : Str} {x : Sym} {e} (h : bald_input_policy.symbol nm x = ok (.Err e)) (first k : Nat) : Strict first k x := by
+  unfold bald_input_policy.symbol at h
+  peel h with b bind
+  have b_ := binding_ok bind
+  peel h with c ranged
+  obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
+  · subst yes
+    have both := bindings_ok ranged
+    rw [b_] at both
+    exact .inr (.inl both)
+  obtain ⟨common_,h⟩ | ⟨_,h⟩ := tested h
+  case inr => cases same h
+  refine .inr (.inr ⟨by rw [common_]; simp [bald_elf_types.SHN_COMMON],fun n small is => ?_⟩)
+  peel h with p power
+  have power : decide (x.st_value.val.isPowerOfTwo) = p := by simpa [core.num.U64.is_power_of_two,UScalar.is_power_of_two] using power
+  have two : x.st_value.val.isPowerOfTwo := ⟨n,is⟩
+  have yes : p = true := by rw [← power]; exact decide_eq_true two
+  subst yes
+  replace h := (tested h).resolve_right fun ⟨no,_⟩ => no rfl
   obtain ⟨_,h⟩ := h
+  peel h with top max
+  obtain ⟨big,_⟩ | ⟨_,h⟩ := tested h
+  case inr => cases same h
+  rw [← same max] at big
+  have : (core.convert.num.FromU64U32.from core.num.U32.MAX).val < x.st_value.val := big
+  rw [show (core.convert.num.FromU64U32.from core.num.U32.MAX).val = 4294967295 by decide,is] at this
+  have := Nat.pow_le_pow_right (n := 2) (by omega) (show n ≤ 31 by omega)
+  omega
+
+/-- `check` refuses a symbol only for these faults. -/
+theorem check_refuses_any {lld : Bool} {rules : SymbolRules} {nm : Str} {i : Std.Usize} {x} {f g : SymbolFacts} {e}
+    (h : SymbolRules.check lld rules nm i x f = ok (.Err e,g)) :
+    Faulty rules.strtab rules.shndx_ext rules.first_global.val rules.sections.val i.val x ∨ (lld = true ∧ Strict rules.first_global.val i.val x) := by
+  unfold SymbolRules.check at h
   have local_ {b : Std.U8} (l : b = bald_elf_types.STB_LOCAL) : b.val = 0 := by rw [l]; simp [bald_elf_types.STB_LOCAL]
   have first_ (no : (i != 0#usize) = true) : i.val ≠ 0 := by
     have : ¬i = 0#usize := by simpa using no
     scalar_tac
-  peel h with sf _sf
-  peel h with b wrong
-  obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
-  · subst yes
-    refine .inl ?_
-    unfold SymbolRules.misplaced at wrong
-    peel wrong with b bind
-    obtain ⟨some_,wrong⟩ | ⟨_,wrong⟩ := tested wrong
-    · obtain ⟨past,wrong⟩ | ⟨_,wrong⟩ := tested wrong
-      · obtain ⟨l,_⟩ | ⟨_,wrong⟩ := tested wrong
-        · exact ⟨first_ some_,past,by rw [← binding_ok bind]; exact local_ l⟩
-        · simp at wrong
-      · simp at wrong
-    · cases same wrong
-  peel h with n cast
-  obtain ⟨far,_⟩ | ⟨_,h⟩ := tested h
-  · refine .inr (.inl ?_)
-    rw [← same cast] at far
-    have : rules.strtab.val.length ≤ (UScalar.cast .Usize x.st_name : Usize).val := far
-    rwa [widened] at this
-  peel h with b1 wrong
-  obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
-  · subst yes
-    refine .inr (.inr (.inl ?_))
-    unfold SymbolRules.local_common at wrong
-    obtain ⟨_,wrong⟩ | ⟨_,wrong⟩ := tested wrong
-    case inr => cases same wrong
-    obtain ⟨some_,wrong⟩ | ⟨_,wrong⟩ := tested wrong
-    case inr => cases same wrong
-    peel wrong with b bind
-    obtain ⟨l,wrong⟩ | ⟨_,wrong⟩ := tested wrong
-    case inr => cases same wrong
-    refine ⟨first_ some_,by rw [← binding_ok bind]; exact local_ l,?_⟩
-    obtain ⟨c,_⟩ | ⟨_,wrong⟩ := tested wrong
-    · exact .inl (by rw [c]; simp [bald_elf_types.SHN_COMMON])
-    · unfold SymbolRules.large_common at wrong
-      obtain ⟨c,_⟩ | ⟨_,wrong⟩ := tested wrong
-      · exact .inr (by rw [c]; rfl)
-      · cases same wrong
-  peel h with b2 wrong
-  obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
-  · subst yes
-    refine .inr (.inr (.inr ?_))
-    unfold SymbolRules.outside at wrong
-    obtain ⟨c,wrong⟩ | ⟨_,wrong⟩ := tested wrong
-    · refine .inl ⟨by rw [c]; simp [bald_elf_types.SHN_XINDEX],fun v there => ?_⟩
-      peel wrong with o get
-      cases got get
-      rw [there] at wrong
-      simp only [core.option.Option.is_none_or,
-        SymbolRules.outside.closure.Insts.CoreOpsFunctionFnOnceTupleShared3U32Bool.call_once] at wrong
-      peel wrong with w cast
-      rw [← same cast] at wrong
-      have : rules.sections.val ≤ (UScalar.cast .Usize v : Usize).val := by simpa using wrong
+  obtain ⟨on,h⟩ | ⟨_,h⟩ := tested h
+  on_goal 1 =>
+    peel h with r asked
+    peel h with cf go
+    obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
+    case inr => exact .inr ⟨on,policy_refuses asked _ _⟩
+  all_goals
+    peel h with sf _sf
+    peel h with b wrong
+    obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
+    · subst yes
+      unfold SymbolRules.misplaced at wrong
+      peel wrong with b bind
+      obtain ⟨some_,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+      case inr => cases same wrong
+      have early (wrong : (if lld = true then if i < rules.first_global then ok (decide ¬b = bald_elf_types.STB_LOCAL) else ok false else ok false) = ok true) :
+          lld = true ∧ Strict rules.first_global.val i.val x := by
+        obtain ⟨on,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+        case inr => cases same wrong
+        obtain ⟨before,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+        case inr => cases same wrong
+        refine ⟨on,.inl ⟨first_ some_,before,fun zero => ?_⟩⟩
+        have : b = bald_elf_types.STB_LOCAL := UScalar.eq_of_val_eq (by rw [binding_ok bind,zero]; simp [bald_elf_types.STB_LOCAL])
+        simp [this] at wrong
+      obtain ⟨past,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+      case inr => exact .inr (early wrong)
+      obtain ⟨l,_⟩ | ⟨_,wrong⟩ := tested wrong
+      case inr => exact .inr (early wrong)
+      exact .inl (.inl ⟨first_ some_,past,by rw [← binding_ok bind]; exact local_ l⟩)
+    peel h with n cast
+    obtain ⟨far,_⟩ | ⟨_,h⟩ := tested h
+    · refine .inl (.inr (.inl ?_))
+      rw [← same cast] at far
+      have : rules.strtab.val.length ≤ (UScalar.cast .Usize x.st_name : Usize).val := far
       rwa [widened] at this
-    · obtain ⟨low,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+    peel h with b1 wrong
+    obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
+    · subst yes
+      refine .inl (.inr (.inr (.inl ?_)))
+      unfold SymbolRules.local_common at wrong
+      obtain ⟨_,wrong⟩ | ⟨_,wrong⟩ := tested wrong
       case inr => cases same wrong
       obtain ⟨some_,wrong⟩ | ⟨_,wrong⟩ := tested wrong
       case inr => cases same wrong
-      refine .inr ⟨?_,?_,?_⟩
-      · have : x.st_shndx.val < (bald_elf_types.SHN_LORESERVE).val := low
-        simpa [bald_elf_types.SHN_LORESERVE] using this
-      · intro zero
-        have : x.st_shndx = bald_elf_types.SHN_UNDEF := UScalar.eq_of_val_eq (by rw [zero]; simp [bald_elf_types.SHN_UNDEF])
-        rw [this] at some_
-        simp at some_
-      · peel wrong with w cast
+      peel wrong with b bind
+      obtain ⟨l,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+      case inr => cases same wrong
+      refine ⟨first_ some_,by rw [← binding_ok bind]; exact local_ l,?_⟩
+      obtain ⟨c,_⟩ | ⟨_,wrong⟩ := tested wrong
+      · exact .inl (by rw [c]; simp [bald_elf_types.SHN_COMMON])
+      · unfold SymbolRules.large_common at wrong
+        obtain ⟨c,_⟩ | ⟨_,wrong⟩ := tested wrong
+        · exact .inr (by rw [c]; rfl)
+        · cases same wrong
+    peel h with b2 wrong
+    obtain ⟨yes,_⟩ | ⟨_,h⟩ := tested h
+    · subst yes
+      refine .inl (.inr (.inr (.inr ?_)))
+      unfold SymbolRules.outside at wrong
+      obtain ⟨c,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+      · refine .inl ⟨by rw [c]; simp [bald_elf_types.SHN_XINDEX],fun v there => ?_⟩
+        peel wrong with o get
+        cases got get
+        rw [there] at wrong
+        simp only [core.option.Option.is_none_or,
+          SymbolRules.outside.closure.Insts.CoreOpsFunctionFnOnceTupleShared3U32Bool.call_once] at wrong
+        peel wrong with w cast
         rw [← same cast] at wrong
-        have : rules.sections.val ≤ (UScalar.cast .Usize x.st_shndx : Usize).val := by simpa using wrong
-        rwa [UScalar.cast_val_eq,Nat.mod_eq_of_lt (by scalar_tac)] at this
-  peel h with g1 _n
-  cases same h
+        have : rules.sections.val ≤ (UScalar.cast .Usize v : Usize).val := by simpa using wrong
+        rwa [widened] at this
+      · obtain ⟨low,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+        case inr => cases same wrong
+        obtain ⟨some_,wrong⟩ | ⟨_,wrong⟩ := tested wrong
+        case inr => cases same wrong
+        refine .inr ⟨?_,?_,?_⟩
+        · have : x.st_shndx.val < (bald_elf_types.SHN_LORESERVE).val := low
+          simpa [bald_elf_types.SHN_LORESERVE] using this
+        · intro zero
+          have : x.st_shndx = bald_elf_types.SHN_UNDEF := UScalar.eq_of_val_eq (by rw [zero]; simp [bald_elf_types.SHN_UNDEF])
+          rw [this] at some_
+          simp at some_
+        · peel wrong with w cast
+          rw [← same cast] at wrong
+          have : rules.sections.val ≤ (UScalar.cast .Usize x.st_shndx : Usize).val := by simpa using wrong
+          rwa [UScalar.cast_val_eq,Nat.mod_eq_of_lt (by scalar_tac)] at this
+    peel h with g1 _n
+    cases same h
+
+theorem check_refuses {rules : SymbolRules} {nm : Str} {i : Std.Usize} {x} {f g : SymbolFacts} {e}
+    (h : SymbolRules.check false rules nm i x f = ok (.Err e,g)) :
+    Faulty rules.strtab rules.shndx_ext rules.first_global.val rules.sections.val i.val x :=
+  (check_refuses_any h).resolve_right fun no => by cases no.1
 
 #print axioms check_refuses
 
 theorem symbols_refuse {nm : Str} {names ext first count m bits it f g r} {l : Slice Sym} (at_ : Before l 0 it)
-    (h : parse_symbol_tables_loop0 (σ := σ) false it nm names ext f first count m bits = ok (g,some r)) :
-    ∃ (k : Nat) (x : Sym), l.val[k]? = some x ∧ Faulty names ext first.val count.val k x := by
+    {lld : Bool} (h : parse_symbol_tables_loop0 (σ := σ) lld it nm names ext f first count m bits = ok (g,some r)) :
+    ∃ (k : Nat) (x : Sym), l.val[k]? = some x ∧ (Faulty names ext first.val count.val k x ∨ (lld = true ∧ Strict first.val k x)) := by
   unfold parse_symbol_tables_loop0 at h
   refine loop_ok (fun p => ∃ k, Before l k p.1) (fun p => l.val.length - p.1.count.val)
-    (fun z => ∀ r, z.2 = some r → ∃ (k : Nat) (x : Sym), l.val[k]? = some x ∧ Faulty names ext first.val count.val k x)
+    (fun z => ∀ r, z.2 = some r → ∃ (k : Nat) (x : Sym), l.val[k]? = some x ∧ (Faulty names ext first.val count.val k x ∨ (lld = true ∧ Strict first.val k x)))
     ?_ ?_ _ _ ⟨0,at_⟩ h r rfl
   · rintro ⟨it,f⟩ y ⟨k,at_⟩ step
     unfold parse_symbol_tables_loop0.body at step
@@ -280,7 +344,7 @@ theorem symbols_refuse {nm : Str} {names ext first count m bits it f g r} {l : S
     peel step with c go
     obtain ⟨v,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
     · cases same step
-    · exact fun _ _ => ⟨k,x,here,pos ▸ check_refuses check⟩
+    · exact fun _ _ => ⟨k,x,here,pos ▸ check_refuses_any check⟩
 
 omit [Foreign σ] [Calls σ] in
 /-- The reference takes only section numbers below the number of sections. -/
@@ -385,17 +449,73 @@ theorem faulty_malformed {d : Slice Std.U8} {f : FileInfo} {st : Section} {extra
     rw [tables.1] at high
     omega
 
-/-- Reading the symbols returns an error only for a malformed object. -/
+omit [Foreign σ] [Calls σ] in
+/-- The list of LLD mode names what only LLD refuses. -/
+theorem strict_refusal {d : Slice Std.U8} {f : FileInfo} {st : Section} {raw : List Sym} {k : Nat} {x : Sym}
+    (tables : LinkObjects.Tables (bytes d.val) f) (kind : number (bytes d.val) 16 2 = 1)
+    (table : f.sections[f.table]? = some st) (numbered : f.table ≠ 0)
+    (many : raw.length = f.symbols.size) (rows : Table 24 SymOf d.val st.start raw)
+    (here : raw[k]? = some x) (bad : Strict st.info k x) : Refusal true (bytes d.val) f := by
+  have lt : k < f.symbols.size := by rw [← many]; exact (List.getElem?_eq_some_iff.mp here).1
+  have there := Array.getElem?_eq_getElem lt
+  have member : f.symbols[k] ∈ f.symbols := Array.getElem_mem lt
+  generalize f.symbols[k] = s at there member
+  have row := rows.row k x here
+  have room := rows.fits
+  have fits : st.start + k*24 + 24 ≤ d.val.length := by
+    have : k*24 + 24 ≤ raw.length*24 := by omega
+    omega
+  obtain ⟨st',strings',get',_,_,gets,_,srow,_⟩ := tables.symbol there
+  cases table.symm.trans get'
+  unfold LinkObjects.SymbolRow at srow
+  dsimp only at srow
+  generalize st.start + k*24 = p at srow row fits
+  obtain ⟨_,spelled,ix,info,_,value_,_⟩ := srow
+  have rawIndex := row.sect.trans (cell fits (by decide))
+  have info_ : x.st_info.val = s.info := (row.info.trans (cell fits (by decide))).trans info.symm
+  have value_ : x.st_value.val = s.value := (row.value.trans (cell fits (by decide))).trans value_.symm
+  obtain ⟨some_,before,global⟩ | ⟨low,high⟩ | ⟨common_,odd⟩ := bad
+  · refine .malformed (.mixed numbered ?_)
+    by_contra yes
+    have yes : LinkObjects.orderedBindings f = true := by simpa using yes
+    unfold LinkObjects.orderedBindings LinkObjects.firstNonlocal at yes
+    rw [table] at yes
+    simp only [Option.map_some,Option.getD_some,Bool.and_eq_true] at yes
+    have := List.all_eq_true.mp yes.2 (k,s)
+      (List.mem_indexed_iff_getElem?.mpr (by rw [Array.getElem?_toList]; exact there))
+    simp only [beq_iff_eq] at this
+    have other : s.binding ≠ 0 := by rw [Relr.Elf.Objects.Symbol.binding,← info_]; exact global
+    simp [before,other] at this
+  · exact .binding rfl member (by rw [Relr.Elf.Objects.Symbol.binding,← info_]; exact low) (by rw [Relr.Elf.Objects.Symbol.binding,← info_]; exact high)
+  · refine .common rfl member ?_ (fun n small => by rw [← value_]; exact odd n small)
+    have ix := tables.index ix
+    rw [kind,ite_eq_left (by rfl)] at ix
+    obtain ⟨extra',ix',res⟩ := ix
+    rw [← rawIndex,common_] at res
+    obtain ⟨_,_,_⟩ | ⟨_,_⟩ | ⟨_,eq⟩ := resolved res
+    · omega
+    · omega
+    · rw [eq]; simp [LinkIndex.inputCommon]
+
+/-- What follows in the parser returns no error. -/
+local macro "settled " h:ident : tactic => `(tactic| repeat' first
+  | cases same $h
+  | (replace $h := bind_ok.mp $h; obtain ⟨_,_,$h⟩ := $h)
+  | split at $h:ident)
+
+/-- Reading the symbols returns an error only for a malformed object, or for one that LLD refuses in LLD mode. -/
 theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Headers} {scan rows e} {d : Slice Std.U8} {f}
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (data : hs.data = d) (agree : Agree hs.sections.val f)
     (seen : Seen hs.sections.val hs.sections.val.length scan)
-    (h : symbol_tables (σ := σ) par storage nm hs scan false rows = ok (.Err e)) : Malformed (bytes d.val) f := by
+    {lld : Bool} (h : symbol_tables (σ := σ) par storage nm hs scan lld rows = ok (.Err e)) : Refusal lld (bytes d.val) f := by
   obtain ⟨head,chosen,_⟩ := header_of ok_
   have tables := LinkObjects.tables ok_
   have small := d.property
   unfold symbol_tables at h
-  replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-  obtain ⟨_,h⟩ := h
+  replace h : parse_symbol_tables (σ := σ) lld par storage nm hs scan rows = ok (.Err e) := by
+    obtain ⟨on,h⟩ | ⟨off,h⟩ := tested h
+    · rw [on]; exact h
+    · rw [show lld = false by simpa using off]; exact h
   unfold parse_symbol_tables at h
   peel h with e1 _1
   peel h with e2 _2
@@ -410,9 +530,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
     dsimp only at h
     peel h with r _r
     peel h with v _v
-    replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-    obtain ⟨_,h⟩ := h
-    cases same h
+    settled h
   | some i =>
     rw [table] at h
     dsimp only at h
@@ -484,7 +602,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
     peel h with fg cast
     cases same cast
     obtain ⟨past,_⟩ | ⟨_,h⟩ := tested h
-    · refine .mixed numbered ?_
+    · refine .malformed (.mixed numbered ?_)
       have past : (UScalar.cast .Usize q : Usize).val < (UScalar.cast .Usize x.sh_info : Usize).val := past
       rw [narrowed (by omega),widened,times,info_] at past
       unfold LinkObjects.orderedBindings LinkObjects.firstNonlocal
@@ -497,22 +615,24 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
         (strings_ : StringsAt hs.data hs.sections.val x.sh_link.val names)
         (extended : ∀ t, extra = some t → raw.val.length ≤ ext.val.length ∧ Table 4 (fun l x => x.val = unsigned l) d.val t.start ext.val)
         (at0 : Before raw 0 it) {found' : SymbolFacts}
-        (walk : parse_symbol_tables_loop0 (σ := σ) false it nm names ext found' (UScalar.cast .Usize x.sh_info) hs.sections.len m bits = ok (g,some r)) :
-        Malformed (bytes d.val) f := by
+        (walk : parse_symbol_tables_loop0 (σ := σ) lld it nm names ext found' (UScalar.cast .Usize x.sh_info) hs.sections.len m bits = ok (g,some r)) :
+        Refusal lld (bytes d.val) f := by
       obtain ⟨k,y,there,bad⟩ := symbols_refuse at0 walk
       rw [widened,info_,show hs.sections.len.val = f.sections.size from agree.count] at bad
-      refine faulty_malformed tables head.relocatable table_ numbered more (len.trans rfl) tab ?_ extended there bad
+      obtain bad | ⟨rfl,bad⟩ := bad
+      case inr => exact strict_refusal tables head.relocatable table_ numbered (len.trans rfl) tab there bad
+      refine .malformed (faulty_malformed tables head.relocatable table_ numbered more (len.trans rfl) tab ?_ extended there bad)
       obtain ⟨w,got_,_,inside,which⟩ := strings_
       obtain ⟨s,gets',_,_,a,b,_⟩ := agree.rows _ _ got_
       rw [link_] at gets'
       rw [data,a,b] at inside which
       exact ⟨s,gets',which.imp (fun h => ⟨h.1,inside⟩) And.left⟩
     -- The names themselves.
-    have named {i : Std.Usize} {e} (i_ : i.val = x.sh_link.val) (h : symbol_names nm hs i = ok (.Err e)) : Malformed (bytes d.val) f := by
+    have named {i : Std.Usize} {e} (i_ : i.val = x.sh_link.val) (h : symbol_names nm hs i = ok (.Err e)) : Refusal lld (bytes d.val) f := by
       have gets' : f.sections[i.val]? = some strings := by rw [i_,link_]; exact gets
       obtain ⟨some_,open_⟩ := names_refuse agree gets' strkind (by rw [data]; exact fits') h
       rw [data] at open_
-      exact .symbolNames numbered table_ gets some_ open_
+      exact .malformed (.symbolNames numbered table_ gets some_ open_)
     cases ext : scan.shndx_ext with
     | none =>
       rw [ext] at h
@@ -556,9 +676,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
         peel h with b2 _b2
         peel h with r _all
         peel h with v _v
-        replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-        obtain ⟨_,h⟩ := h
-        cases same h
+        settled h
     | some p =>
       obtain ⟨j,link⟩ := p
       rw [ext] at h
@@ -626,9 +744,7 @@ theorem tables_refuse (layouts : Layouts σ) {par storage} {nm : Str} {hs : Head
         peel h with b2 _b2
         peel h with r _all
         peel h with v _v
-        replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
-        obtain ⟨_,h⟩ := h
-        cases same h
+        settled h
 
 #print axioms tables_refuse
 

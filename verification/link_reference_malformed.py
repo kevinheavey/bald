@@ -1,4 +1,4 @@
-"""Damage objects one field at a time. Whatever Bald's parser refuses has to be malformed for a listed reason."""
+"""Damage objects one field at a time. Whatever Bald's parser refuses has to be listed, in GNU mode and in LLD mode."""
 
 import argparse
 from collections import Counter
@@ -197,14 +197,37 @@ def cases():
     for index in (0xfff2, 0xff02):
         struct.pack_into("<H", common, rows[".symtab"][1][4]+24+6, index)
         yield f"common/{index:#x}", bytearray(common)
+    # What only LLD refuses: bindings and alignments of tentative definitions, and versions without symbols.
+    base = build("base", BASE)
+    _, rows = sections(base)
+    table = rows[".symtab"][1]
+    for at in range(table[4], table[4]+table[5], 24):
+        _, info, _, index, value, _ = struct.unpack_from("<IBBHQQ", base, at)
+        if info >> 4 == 1:
+            for binding in range(2, 16):
+                copy = bytearray(base)
+                copy[at+4] = binding << 4 | info & 15
+                yield f"binding/{at}={binding}", copy
+        if index == 0xfff2:
+            for align in (0, 1, 3, 12, 1 << 31, 1 << 32, 1 << 40):
+                copy = bytearray(base)
+                struct.pack_into("<Q", copy, at+8, align)
+                yield f"tentative/{align:#x}", copy
+    for kind in (0x6ffffffe, 0x6fffffff):
+        copy = bytearray(Path("stripped.o").read_bytes())
+        start, rows = sections(copy)
+        struct.pack_into("<I", copy, start+64*rows[".foo"][0]+4, kind)
+        yield f"versions/{kind:#x}", copy
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checker", type=Path, help="LinkReferenceMalformedMain")
     parser.add_argument("--bald", type=Path, required=True)
+    parser.add_argument("--lld", type=Path, required=True)
     args = parser.parse_args()
-    checker, bald = args.checker.resolve(), args.bald.resolve()
+    # Bald tells its mode from this option, and LLD from its own name.
+    checker, bald, lld = args.checker.resolve(), args.bald.resolve(), args.lld.absolute()
     with tempfile.TemporaryDirectory() as directory:
         os.chdir(directory)
         names = []
@@ -214,28 +237,46 @@ def main():
         listed = subprocess.run([checker], input="".join(f"{i}.case\n" for i in range(len(names))),
                                 text=True, capture_output=True, check=True).stdout.splitlines()
 
-        def refused(i):
-            p = subprocess.run([bald, "--flavor", "ld.bfd", "-e", "0", "-o", f"{i}.out", f"{i}.case"],
-                               text=True, capture_output=True, errors="replace", timeout=60)
+        def run(i, *command):
+            p = subprocess.run([*command, "-e", "0", "-o", f"{i}.out", f"{i}.case"], text=True, capture_output=True, errors="replace", timeout=60)
             Path(f"{i}.out").unlink(missing_ok=True)
-            require(p.returncode in (0, 1), (names[i], p.returncode, p.stderr))
+            return p
+
+        def refused(flavor, i):
+            p = run(i, bald, "--flavor", flavor)
+            require(p.returncode in (0, 1), (names[i], flavor, p.returncode, p.stderr))
             return p.returncode == 1 and any(text in p.stderr for text in PARSER) and p.stderr
 
-        found = Counter()
         read = [i for i, line in enumerate(listed) if line.split()[0] == "read"]
         require(len(listed) == len(names) and len(read) > len(names)//2, (len(names), len(read)))
-        with ThreadPoolExecutor(min(os.cpu_count() or 4, 4)) as pool:
-            for i, error in zip(read, pool.map(refused, read)):
-                reasons = listed[i].split()[1:]
-                require(reasons or not error, (names[i], error))
-                if error and len(reasons) == 1:
-                    found[reasons[0]] += 1
         # A test that refuses nothing would show nothing. Only `huge` needs a file of 4 GiB.
-        expected = {"marked", "sectionNames", "nameless", "unnamed", "alignment", "symbolNames", "mixed", "localCommon", "slim", "order",
-                    "target", "shared", "unlinked", "implicit", "stride", "compact", "outside", "signature", "member", "contents"}
-        require(set(found) == expected, sorted(expected ^ set(found)))
+        malformed = {"marked", "sectionNames", "nameless", "unnamed", "alignment", "symbolNames", "mixed", "localCommon", "slim", "order",
+                     "target", "shared", "unlinked", "implicit", "stride", "compact", "outside", "signature", "member", "contents"}
+        stricter = {"lld:alignment", "lld:binding", "lld:common", "lld:versions", "lld:group"}
+        # LLD mode reads REL tables, and RELA tables that link to other symbols. An alignment from 4 GiB on has two reasons there.
+        expected = {"ld.bfd": malformed, "ld.lld": (malformed | stricter)-{"alignment", "implicit", "unlinked"}}
+        totals = []
+        with ThreadPoolExecutor(min(os.cpu_count() or 4, 4)) as pool:
+            for flavor in expected:
+                found = Counter()
+                alone = []
+                for i, error in zip(read, pool.map(lambda i: refused(flavor, i), read)):
+                    reasons = [r for r in listed[i].split()[1:] if flavor == "ld.lld" or not r.startswith("lld:")]
+                    require(reasons or not error, (names[i], flavor, error))
+                    if error and len(reasons) == 1:
+                        found[reasons[0]] += 1
+                        if reasons[0] in stricter:
+                            alone.append(i)
+                require(set(found) == expected[flavor], (flavor, sorted(expected[flavor] ^ set(found))))
+                totals.append(f"{found.total()} refused by {flavor}'s rules for one listed reason")
+            # LLD refuses these as well, except for two kinds that no compiler writes: an odd alignment of a section without a place
+            # in the output, and versions without symbols.
+            unplaced = "", ".group", ".note.GNU-stack", ".rela.data", ".rela.text._start", ".shstrtab", ".strtab", ".symtab"
+            for i, p in zip(alone, pool.map(lambda i: run(i, lld), alone)):
+                strict = listed[i].split()[1] == "lld:versions" or names[i].split("=")[0].partition("/")[2] in [f"{s}.align" for s in unplaced]
+                require(p.returncode == (0 if strict else 1), (names[i], listed[i], p.returncode))
         os.chdir("/")
-    print(f"Malformed objects: {len(read)} files, {found.total()} refused for one listed reason")
+    print(f"Malformed objects: {len(read)} files, {', '.join(totals)}")
 
 
 if __name__ == "__main__":

@@ -166,9 +166,20 @@ theorem words_returns {o : Object (σ := σ)} {x p kept} (held : Held kept x p) 
       | exact ParseRun.wrapped (m := kept.len) sum (by rw [count]; exact fits)
     exact step (range (by dsimp only; omega) (by dsimp only; omega)) fun _ _ => value
 
+omit [Calls σ] [Quiet σ] in
+theorem group_check_returns {nm : Str} {i : Std.Usize} {a b : Std.U64} {o : Option Std.U32} : Returns (bald_input_groups.check nm i (a,b) o) := by
+  unfold bald_input_groups.check bald_input_groups.check.closure.Insts.CoreOpsFunctionFnTupleStringResultTupleError.call
+  dsimp only
+  refine either (fun _ => by through) (fun _ => ?_)
+  obtain ⟨m,eq⟩ := specified (UScalar.rem_spec b (y := 4#u64) (by decide))
+  refine step ⟨m,eq⟩ fun _ _ => either (fun _ => by through) (fun _ => ?_)
+  cases o with
+  | none => through
+  | some v => dsimp only; split <;> through
+
 theorem read_returns {o : Object (σ := σ)} {n p kept x} (globals : o.symbols.symbols.val.length ≤ o.symbols.first_global.val + o.globals.val.length)
     (names : ∀ x ∈ o.headers.sections.val, x.sh_name.val < o.headers.shstrtab.val.length)
-    (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok false)
+    {lld : Bool} (mode : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) o.storage = ok lld)
     (here : o.headers.sections.val[p.section.val]? = some x) (held : Held kept x p) : Returns (read_group (σ := σ) o n p kept) := by
   obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp here
   unfold read_group
@@ -183,23 +194,28 @@ theorem read_returns {o : Object (σ := σ)} {n p kept x} (globals : o.symbols.s
   cases cf with
   | Break _ => through
   | Continue w =>
-    refine step ⟨_,gnu⟩ fun b flag => ?_
-    cases same (flag.symm.trans gnu)
-    refine either (fun no => by cases no) (fun _ => ?_)
-    refine step (by unfold core.slice.Slice.split_first; split <;> exact value) fun o1 _ => ?_
-    cases o1 with
-    | none => through
-    | some q =>
-      obtain ⟨flags,members⟩ := q
-      refine step (missing_returns (by simp; omega)) fun _ _ => ?_
-      refine either (fun _ => by through) (fun _ => ?_)
-      refine step value fun _ _ => step (signature_returns globals names) fun r _ => step branch fun cf _ => ?_
+    refine step ⟨_,mode⟩ fun b _ => ?_
+    refine either (fun _ => ?_) (fun _ => ?_)
+    on_goal 1 =>
+      refine step value fun _ _ => step value fun _ _ => step group_check_returns fun _ _ => step branch fun cf _ => ?_
       cases cf with
       | Break _ => through
-      | Continue m =>
-        refine step (Quiet.cast_ids _) fun _ _ => step value fun _ _ => ?_
-        refine step (by first | exact minus (by simp [bald_input_types.NAME_SHARDS]) | exact value) fun _ _ => ?_
-        exact step value fun _ _ => step value fun _ _ => step value fun _ _ => value
+      | Continue _ => ?_
+    all_goals
+      refine step (by unfold core.slice.Slice.split_first; split <;> exact value) fun o1 _ => ?_
+      cases o1 with
+      | none => through
+      | some q =>
+        obtain ⟨flags,members⟩ := q
+        refine step (missing_returns (by simp; omega)) fun _ _ => ?_
+        refine either (fun _ => by through) (fun _ => ?_)
+        refine step value fun _ _ => step (signature_returns globals names) fun r _ => step branch fun cf _ => ?_
+        cases cf with
+        | Break _ => through
+        | Continue m =>
+          refine step (Quiet.cast_ids _) fun _ _ => step value fun _ _ => ?_
+          refine step (by first | exact minus (by simp [bald_input_types.NAME_SHARDS]) | exact value) fun _ _ => ?_
+          exact step value fun _ _ => step value fun _ _ => step value fun _ _ => value
 
 #print axioms signature_returns
 end bald_input_parse
