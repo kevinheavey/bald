@@ -45,7 +45,7 @@ inductive ClashesFor (inv : Invocation) (files : Files) (args : List String) : P
       p.plan.lacks (p.link.key a.file r.symbol) = true → ClashesFor inv files args
 
 /-- The last stage adds symbols and debug information behind the program, moves the section headers and fills in the build ID. -/
-def Shows (p : Selection) (b : ByteArray) : Prop := ∃ own, LinkFinish.Extends own b ∧ Means p own
+def Shows (p : Selection) (b : ByteArray) : Prop := ∃ own, LinkFinish.Extends own b ∧ Tells p own
 
 /-- A relocation of a section that is not loaded uses the symbol of a mergeable section for a place outside of it. The size counts without compression.
 An addend is the number in its 64 bits here, so one before the section is a large one. -/

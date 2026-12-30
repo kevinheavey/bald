@@ -31,7 +31,7 @@ theorem returned (h : Raw d) (r : DriverStripPair.Request) {p b}
   subst p b
   have ok := checked r
   have right := SystemLink.Meaning.means_of_failures ok
-  exact ⟨ok,right,_,.inl rfl,right⟩
+  exact ⟨ok,right,_,.inl rfl,SystemLink.Meaning.tells_of_failures ok rfl⟩
 
 /-- On the two ordinary commands, disable identify only after checking
 the width of the selected setting. The fixture's other build-ID choices

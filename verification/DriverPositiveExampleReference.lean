@@ -63,7 +63,7 @@ theorem opens_own : File.open own places.startup = .ok opened := by rw [startup_
 theorem emits_means : SystemLink.Meaning.emit image (System.named inputs image.plan.link) = .ok own := by
   refine emits_fine emits_ (v := view) (by rw [image_machine,← file_is]; exact views) ?_
   rw [image_program,layout_same]
-  exact no_failures opens_own (by rw [case_is]; exact all_right)
+  exact no_faults (no_failures opens_own (by rw [case_is]; exact all_right)) opens_own (Case.bounded_started opens_own rfl)
 theorem kept_job : go j1.retained files = .ok j1 := by
   unfold Command.Job.retained
   have : (!j1.given.contains "--retain-symbols-file") = true := by kernel_rfl

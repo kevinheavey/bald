@@ -228,6 +228,13 @@ theorem correct : Correct (driven calls) meanings where
     intro c mem _
     rw [same] at mem
     exact good.right c mem
+  limits files args p extra kept x t l b f ready written bytes opened := by
+    cases (scans x).symm.trans ready.scanned
+    cases (writes x _ l).symm.trans written
+    obtain ⟨⟨_,_,good⟩,same,_⟩ := ready.chose.knows
+    cases good.opened.symm.trans opened
+    rw [same]
+    exact good.bounded
   completes := {
     place := fun _ _ _ _ _ _ _ _ _ => .inl rfl
     write := fun _ _ _ _ _ x t l _ => .inl (by rw [writes]; rfl)

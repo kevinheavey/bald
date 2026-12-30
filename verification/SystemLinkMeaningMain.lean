@@ -1,3 +1,4 @@
+import SystemLinkMeaningLimits
 import SystemLinkMeaningMap
 import ShortLoaderConditions
 import SystemLinkMeaningScriptFind
@@ -24,7 +25,7 @@ open Scripted (mergesInto)
 the program there, `FILE.parts` can have the sections of the linker's map. With `mapped`, only the map counts. -/
 def locate (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) (b : ByteArray) (mapped : Bool := false) : IO (Result (Places × List Section)) := do
   let searched : Result Places := do return found (← Compare.run (Compare.unloaded x b) b freedom) p
-  if !mapped then if let .ok w := searched then if let .ok [] := failures p w b then return .ok (w,[])
+  if !mapped then if let .ok w := searched then if let .ok [] := faults p w b then return .ok (w,[])
   let parts := path ++ ".parts"
   if !(← System.FilePath.pathExists parts) then return searched.map (·,[])
   let parts := Parts.read (← IO.FS.readFile parts)
@@ -72,7 +73,8 @@ example : withMap (.ok (.noRun ["sections"] "section .text")) (.ok (.checked ["s
 
 /-- The conditions that fail. If there are none, also those under which the short description follows. -/
 def diagnose (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result Diagnosis := do
-  let failed ← failures p w b extra
+  -- A script can put `_end` anywhere.
+  let failed ← if p.options.script.isSome then failures p w b extra else faults p w b extra
   let c : Case := ⟨p.grown extra,w,← File.open b w.startup⟩
   if let some src := p.options.script then
     if !Supported src then return .checked failed
@@ -104,7 +106,7 @@ def judgeCopies (x : Image) (p : Selection) (freedom : Compare.Freedom) (good : 
   | .error e => return paths.map (·,.error e)
   | .ok (w,extra) => paths.mapM fun (path : String) => do
     let b ← IO.FS.readBinFile path
-    return (path,if p.options.script.isSome then (diagnose p w b extra).map Diagnosis.report else failures p w b extra)
+    return (path,if p.options.script.isSome then (diagnose p w b extra).map Diagnosis.report else faults p w b extra)
 
 /-- All lists of rooms with these addresses that the statements accept one by one. -/
 def Case.ways (c : Case) (x : Scripted.Context) (left : List Scripted.Member) (known : List Nat) (names : List String) :
@@ -177,7 +179,7 @@ def flips (x : Image) (p : Selection) (freedom : Compare.Freedom) (seed count : 
     let at_ := seed / 2^20 % stop
     let bit := seed / 2^10 % 8
     let changed := b.set! at_ (b[at_]! ^^^ (2^bit).toUInt8)
-    let ours := match failures p w changed with
+    let ours := match faults p w changed with
       | .ok [] => none
       | .ok reasons => some (", ".intercalate reasons)
       | .error e => some e
