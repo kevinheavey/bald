@@ -857,10 +857,10 @@ def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) :
   | "__wasm_init_memory" => ∃ start, out.start = some start ∧ Leads out start n
   | "__wasm_init_memory_flag" => (boot? out).map (·.flag) = some (some ⟨homeBase out, n⟩)
   | "__indirect_function_table" => n = im.table
-  -- Allocators use the memory from here on, or up to here.
+  -- Allocators use the memory from here on, or up to here. The end of 4 GiB is 0.
   | "__heap_base" => n ≤ memorySize out ∧ (∀ top, im.stackTop = some top → top ≤ n) ∧
       ∀ t a s, im.at t = some a → l.span? t a = some s → s.start+s.size ≤ n
-  | "__heap_end" => n = memorySize out
+  | "__heap_end" => n = memorySize out%2^addressBits out
   | "__data_end" => ∀ t a s, im.at t = some a → l.span? t a = some s → s.start+s.size ≤ n
   | "__global_base" => ∀ t a s, im.at t = some a → l.span? t a = some s → n ≤ s.start
   | "__rodata_start" => ∀ t a s, im.at t = some a → l.readOnly t = true →

@@ -208,6 +208,8 @@ def options(work):
     run(CLANG, "--target=wasm32", "-O1", "-c", source, "-o", work / "empty.o")
     (work / "globals.s").write_text(GLOBALS)
     run(CLANG, "--target=wasm32", "-mreference-types", "-mmutable-globals", "-c", work / "globals.s", "-o", work / "globals.o")
+    source.write_text("extern char __heap_end; char *end = &__heap_end, *before = &__heap_end - 8;\n")
+    run(CLANG, "--target=wasm32", "-O1", "-c", source, "-o", work / "end.o")
     common = ["--no-entry", "--allow-undefined", "--export-dynamic"]
     pic = ["--experimental-pic", work / "pic.o"]
     cases = (
@@ -218,6 +220,8 @@ def options(work):
         ["--import-memory=here,store", "--import-memory", work / "main.o"], ["--import-memory", "--import-memory=here,store", work / "main.o"],
         ["--export-memory=store", "--export-memory", work / "main.o"], ["--export-memory", "--export-memory=store", work / "main.o"],
         ["--initial-memory=0", work / "main.o"], ["--initial-memory=1048576", "--initial-memory=0", work / "main.o"],
+        # As an address, the end of this memory is 0.
+        [f"--initial-memory={1 << 32}", "--export=__heap_end", "--export=end", "--export=before", work / "end.o"],
         ["--export=number", "--export=get", work / "globals.o"])
     for i, case in enumerate(cases):
         spaces = {}

@@ -525,6 +525,8 @@ Given, but not proved yet: every segment in the list exists and has an alignment
 [WasmEdges](../verification/aeneas/WasmEdges.lean) says that the stack is at the start of memory or behind the data (`stack_ok`), and that the heap starts behind the stack,
 the data and the room that is kept for more data (`heap_ok`). [WasmNamedEdges](../verification/aeneas/WasmNamedEdges.lean) says which address each of the linker's own names
 stands for (`edges_ok`). If memory is full to its last address, then the heap starts at 0, and `edges_ok` doesn't cover that.
+`sizes_named` in [LimitClaim](../verification/aeneas/LimitClaim.lean) gives what the claim asks of `__heap_end` and `__wasm_first_page_end`. As an address, the end of 4 GiB is 0:
+wasm-ld and Bald say so, and the claim did not until 2026-12-30.
 
 `Laid.marks` in [WasmLinkNumbered](../verification/WasmLinkNumbered.lean) derives `marks` of `Numbers` from this, without Rust. `__rodata_start` and
 `__rodata_end` depend on the data.
@@ -568,6 +570,21 @@ of them can come from the proof of one function of Bald:
 | `table`, `low` | Left. The first is about old objects without table symbols, the second about `--global-base` and `--table-base` |
 
 The names of places are apart from that: `Named`, which `edges_ok` gives.
+
+### From startup code to the stage
+
+[WasmLinkStarted](../verification/WasmLinkStarted.lean) proves stage `Starting` from what the start function, the relocator and `__wasm_init_tls` do, which is proved of
+[bald-wasm-runtime](../crates/bald-wasm-runtime/src/runtime.rs). `starting_shared` is for memory that threads share, and `starting_alone` for all other modules. Bald owes this,
+which is about the numbers that its writers get:
+
+| Left | What it says | What there is |
+| --- | --- | --- |
+| `Block.Ready`, `Laid`, `Block.Copies` | The pieces of memory and the block of thread-locals are those of the module's data, one after another | `segments_ok` and `join_ok` place them. Left: that `image::append` numbers and passes them so |
+| `Home.Loaded`, `Opens`, `Relocates`, `Quiet` | The start function sets only globals of the linker's own, and the relocator stores where the files have addresses | `opens_sets`. Left: that the lists of `image::append` are these |
+| `start`, `code` | The start function, and what it calls, are at the numbers that others have for them | `number_ok` numbers them. `inlined_two` joins two of them |
+| `Owned.names` | The other names of the linker's own | Constructors (`call_constructors_made`), globals (`made_ok`), the size of memory (`sizes_named`), bounds of sections (`Run.walk`, `encloses_strings`). Left: `__dso_handle`, `__heap_base`, and that there are no others |
+| `Owned.commands` | Wrapped commands | `command_made`, given its numbers |
+| `Owned.written`, `Owned.block` | An imported memory is written as a whole, and thread-locals are in the block | `written_ok` and `block_ok` |
 
 ## What is assumed
 

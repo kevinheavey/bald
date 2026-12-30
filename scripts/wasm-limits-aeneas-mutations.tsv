@@ -9,6 +9,7 @@ LimitPages	limits	.min(u64::from(u32::MAX))	.max(u64::from(u32::MAX))	some (.bad
 LimitLast	limits	if initial > encodable	if initial >= encodable	some (.pass 4294967295#u64 none .Byte false false)	some (.bad [.InitialTooLarge 4294967295#u64])
 LimitList	limits	if errors.is_empty()	if !errors.is_empty()	some (.bad [.InitialTooLarge 4294967295#u64])	some (.bad [])
 LimitFormat	limits	&& limit < initial	&& limit > initial	some (.bad [.InitialExceedsMaximum])	some (.pass 17179869185#u64 (some 17179869184#u64) .Byte true true)
+LimitBytes	limits	self.initial.wrapping_mul(self.page.bytes())	self.initial.wrapping_mul(self.page.bytes() - 1)	some (65536#u64,65536#u64)	some (65535#u64,65536#u64)
 ArgSet	limits	self.operands[operand as usize] = Some(value);	if self.get(operand).is_none() { self.operands[operand as usize] = Some(value); }	some (.pass false 9 none none false)	some (.bad [.number .InitialHeap [120]])
 ArgFixed	limits	self.fixed = true;	self.fixed = false;	some (.pass false 0 none none true)	some (.pass false 0 none none false)
 ArgPlus	limits	if !text.starts_with('+')	if !text.starts_with('!')	some (.bad [.number .InitialHeap [43,49]])	some (.pass false 1 none none false)

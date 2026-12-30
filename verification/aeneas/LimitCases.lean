@@ -39,6 +39,9 @@ def LimitPages := run ⟨.Byte,0#u64,none,.Automatic⟩ 4294967296#u64 false fal
 def LimitLast := run ⟨.Byte,0#u64,none,.Automatic⟩ 4294967295#u64 false false false
 def LimitList := LimitPages
 def LimitFormat := run ⟨.Byte,0#u64,none,.Automatic⟩ 17179869185#u64 true true true
+def LimitBytes := match (sizes ⟨1#u64,.Unbounded,.Standard,false⟩).match with
+  | .ok s => some s
+  | _ => none
 
 end Wasm.LimitCases
 open Wasm.LimitCases

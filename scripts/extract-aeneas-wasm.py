@@ -101,7 +101,7 @@ fn visit(slots: &mut [(u64, u64)], end: &mut u64) -> Result<(), &'static str> {
         if not derive.startswith("#[derive("):
             raise ValueError(f"missing derives for {sig}")
         types += derive + "\n" + decl
-    wire = module("bald_wasm_memory_policy", types + item(policy, "impl MemoryType {"))
+    wire = module("bald_wasm_memory_policy", types + item(policy, "impl PageSize {") + item(policy, "impl MemoryType {"))
     wire += module("bald_binary_write", item(writer, "pub fn write_uleb128("))
     wire += item(binary, "pub fn uint(") + item(binary, "pub fn memory_type(")
     return {"names": names, "extent": extent, "memory": powers, "wire": wire}

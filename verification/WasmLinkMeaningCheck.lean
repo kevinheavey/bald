@@ -326,7 +326,7 @@ def Link.checkMade (l : Link) (out : Module) (memory : ByteArray) (im : Image) (
     require (n ≤ memorySize out) "outside memory"
     require (im.stackTop.all (· ≤ n)) "inside the stack"
     require ((l.spans im).all fun s => s.start+s.size ≤ n) "inside data"
-  | "__heap_end" => require (n = memorySize out) s!"{n} is not the end of memory"
+  | "__heap_end" => require (n = memorySize out%2^addressBits out) s!"{n} is not the end of memory"
   | "__data_end" => require ((l.spans im).all fun s => s.start+s.size ≤ n) "inside data"
   | "__global_base" => require ((l.spans im).all fun s => n ≤ s.start) "after data"
   | "__rodata_start" => require ((l.readOnlySpans im).all fun s => n ≤ s.start) "after read-only data"

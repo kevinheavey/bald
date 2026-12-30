@@ -16,7 +16,7 @@ theorem edges_ok (e : Edges) (bits : Nat) (limit : e.address_limit.val = 2^bits-
       | .StackLow => a = e.stack_bottom
       | .StackHigh => a = e.stack_top
       | .FirstPageEnd => a = e.first_page_end
-      | .HeapEnd => a.val ≤ e.heap_end.val
+      | .HeapEnd => a.val = e.heap_end.val%2^bits
       | .RodataStart | .RodataEnd => False := by
   have low : ∀ x : Std.U64, x.val ≤ e.address_limit.val → x &&& e.address_limit = x := by
     intro x h
@@ -30,8 +30,7 @@ theorem edges_ok (e : Edges) (bits : Nat) (limit : e.address_limit.val = 2^bits-
   case HeapEnd =>
     refine Gives.step fun i c => Gives.ret fun a eq => ?_
     cases eq
-    rw [← (by simpa [lift] using c : _ = i), UScalar.val_and]
-    exact Nat.and_le_left
+    rw [← (by simpa [lift] using c : _ = i), UScalar.val_and, limit, Nat.and_two_pow_sub_one_eq_mod]
   all_goals exact Gives.ret fun a eq => by cases eq; try rfl
 
 #print axioms edges_ok

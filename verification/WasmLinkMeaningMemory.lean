@@ -76,9 +76,21 @@ theorem storeWrite_read {memory w a} (ha : a < memory.data.size) :
   · rw [readByte_eq]; rfl
   · rfl
 
-/-- The whole memory of a module when it starts. -/
+/-- Where the last of some writes ends. -/
+def lastEnd (all : List Write) : Nat := all.foldr (fun w n => max (w.start+w.size) n) 0
+
+/-- The memory of a module when it starts, up to where the module writes. After that, `readByte` gives zeros. -/
 def startMemory (m : Module) : ByteArray :=
-  (writes m).foldr storeWrite (zeros (memorySize m) (.emptyWithCapacity (memorySize m)))
+  let size := min (memorySize m) (lastEnd (writes m))
+  (writes m).foldr storeWrite (zeros size (.emptyWithCapacity size))
+
+theorem lastEnd_read {all : List Write} {a : Nat} (ha : lastEnd all ≤ a) : all.findSome? (·.byte? a) = none := by
+  induction all with
+  | nil => rfl
+  | cons w rest ih =>
+    have ha : max (w.start+w.size) (lastEnd rest) ≤ a := ha
+    rw [List.findSome?_cons, Write.byte?, ite_eq_right (by omega)]
+    exact ih (by omega)
 
 theorem foldr_size {all : List Write} {memory : ByteArray} :
     (all.foldr storeWrite memory).data.size = memory.data.size := by
@@ -96,10 +108,16 @@ theorem foldr_read {all : List Write} {memory : ByteArray} {a} (ha : a < memory.
     cases w.byte? a <;> rfl
 
 theorem startMemory_read {m a} (ha : a < memorySize m) : readByte (startMemory m) a = byteAt m a := by
-  have hz : a < (zeros (memorySize m) (.emptyWithCapacity (memorySize m))).data.size := by
-    rw [zeros_size]; exact Nat.lt_of_lt_of_le ha (Nat.le_add_left ..)
-  rw [readByte_eq, startMemory, foldr_read hz, zeros_read (b := .emptyWithCapacity (memorySize m)) fun i => congrArg (Option.getD · 0) (Array.getElem?_empty (i := i))]
-  rfl
+  let size := min (memorySize m) (lastEnd (writes m))
+  have there : (zeros size (.emptyWithCapacity size)).data.size = size := by rw [zeros_size]; exact Nat.zero_add _
+  have zero := zeros_read (n := size) (b := .emptyWithCapacity size) (fun i => congrArg (Option.getD · 0) (Array.getElem?_empty (i := i))) a
+  rw [readByte_eq]
+  by_cases h : a < size
+  · exact (foldr_read (by rwa [there])).trans (by rw [zero]; rfl)
+  · have none_ : (writes m).findSome? (·.byte? a) = none := lastEnd_read (by simp only [size] at h; omega)
+    have out : (startMemory m).data[a]? = none := Array.getElem?_eq_none (by
+      rw [startMemory, foldr_size, there]; exact Nat.not_lt.mp h)
+    rw [out, byteAt, none_]
 
 /-- `size` bytes from address `n`. -/
 def readBytes (memory : ByteArray) (n size : Nat) : Bytes :=
