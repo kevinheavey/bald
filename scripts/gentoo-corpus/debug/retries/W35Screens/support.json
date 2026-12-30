@@ -1,0 +1,54 @@
+{
+  "app-text/iso-codes-4.20.1": [
+    "app-text/iso-codes/iso-codes-4.20.1-3.gpkg.tar",
+    "9db03e673ebd2e1420fb5eb83cdaec1a06cb48833192cf14ead75422d13213f0"
+  ],
+  "app-text/yelp-tools-42.1-r1": [
+    "app-text/yelp-tools/yelp-tools-42.1-r1-11.gpkg.tar",
+    "72f80c0ffd9d17dc5d5cbcb62b576e85f0c761a0853ef1ea13df06a64a4bb855"
+  ],
+  "dev-libs/gobject-introspection-common-1.86.0": [
+    "dev-libs/gobject-introspection-common/gobject-introspection-common-1.86.0-1.gpkg.tar",
+    "1a4152ec91cef16a36ccbc73000c4a2b39609d14874f587515d860e5f02f3846"
+  ],
+  "dev-python/docutils-0.23": [
+    "dev-python/docutils/docutils-0.23-4.gpkg.tar",
+    "f3dc14b62f10f393c4d2701ce6845062ccfcdde1668040bbe546b739ea75c6bf"
+  ],
+  "dev-util/glib-utils-2.88.4": [
+    "dev-util/glib-utils/glib-utils-2.88.4-1.gpkg.tar",
+    "b708b35e156a44578e1b4fbb443daa45115324fad5731c8ee52a38b8d2fb0853"
+  ],
+  "dev-util/gtk-doc-1.36.1": [
+    "dev-util/gtk-doc/gtk-doc-1.36.1-3.gpkg.tar",
+    "064567cc83e2b15fc6da8a4e1fa87c1d75b3c1e51f15b8894989337848e19657"
+  ],
+  "dev-util/itstool-2.0.7_p20250326": [
+    "dev-util/itstool/itstool-2.0.7_p20250326-9.gpkg.tar",
+    "2542ea351216cb8b680d4fa3d6a0205359e3b57eb2b2bdfe6c4a65a3a5376392"
+  ],
+  "gnome-base/gsettings-desktop-schemas-50.1": [
+    "gnome-base/gsettings-desktop-schemas/gsettings-desktop-schemas-50.1-2.gpkg.tar",
+    "28255e0ff671408f3d53219f43772a460d53708ed572251697832c5b62354486"
+  ],
+  "gnome-extra/yelp-xsl-49.0": [
+    "gnome-extra/yelp-xsl/yelp-xsl-49.0-3.gpkg.tar",
+    "fa99bfe1e8b4237ec0201287fad07d295a84e7ab8949322bbc70bf0270ccbd77"
+  ],
+  "mate-base/mate-common-1.28.0": [
+    "mate-base/mate-common/mate-common-1.28.0-1.gpkg.tar",
+    "3b98c0e6bb49d420332b8d3fce196cc9e630eb71c4b5a73c897deadcaf2fdcc2"
+  ],
+  "x11-base/xorg-proto-2025.1": [
+    "x11-base/xorg-proto/xorg-proto-2025.1-3.gpkg.tar",
+    "ec35c16b504606f83065e1c8d212a625e20f9356e1bd68db206f64037e2f6926"
+  ],
+  "x11-misc/shared-mime-info-2.5.1": [
+    "x11-misc/shared-mime-info/shared-mime-info-2.5.1-2.gpkg.tar",
+    "25b28548ec18965cc8d4eddce4afd9e07c95884e4ab8c8badc46c90776256c61"
+  ],
+  "x11-misc/xkeyboard-config-2.48": [
+    "x11-misc/xkeyboard-config/xkeyboard-config-2.48-3.gpkg.tar",
+    "3f3d15399856893a8083dabfb72bf1da33765b6237200ca04a1c51d3d7cd3358"
+  ]
+}
