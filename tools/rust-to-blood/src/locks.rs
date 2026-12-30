@@ -137,6 +137,10 @@ impl<'tcx> Tr<'tcx> {
             return false;
         }
         seen.push(def);
+        // A trait's method may have none.
+        if self.tcx.hir_maybe_body_owned_by(id).is_none() {
+            return false;
+        }
         let Ok((thir, _)) = self.tcx.thir_body(id) else { return false };
         let thir = thir.borrow();
         thir.exprs.iter().any(|e| {

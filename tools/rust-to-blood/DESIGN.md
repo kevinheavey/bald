@@ -224,6 +224,9 @@ the same result in both languages. A crate whose tests are missing or all ignore
 is not counted. [T]
 
 A function that depends on its caller, and has none in its crate, must be
-translated as part of another crate whose package builds, and that crate's own
-translated code must lead to it: one whose caller is refused does not count.
-Whether a test runs it there is not checked.
+translated with the types of a call in another crate. If that call is in
+translated code, the function is part of that crate's package, which must build.
+If the caller is refused, what it calls goes into a package of its own, with the
+types that rustc gives for the call. Either way Blood must accept the function
+and all that it calls. Whether a test runs it is not checked, and nothing runs
+one whose callers are all refused, so `check.py` counts those crates apart too.

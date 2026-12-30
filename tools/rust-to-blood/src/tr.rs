@@ -115,7 +115,7 @@ pub struct Tr<'tcx> {
     /// Functions and closures whose body was translated at least once.
     pub translated: HashSet<LocalDefId>,
     /// The functions whose body is part of each instance.
-    bodies: HashMap<String, Vec<LocalDefId>>,
+    pub bodies: HashMap<String, Vec<LocalDefId>>,
     /// The function that each Blood function was written for.
     written_for: Vec<(String, DefId)>,
     /// The dependencies that are modules here.
@@ -130,6 +130,8 @@ pub struct Tr<'tcx> {
     base: HashMap<DefId, String>,
     /// Functions that exist only where they are called.
     expanded: Vec<String>,
+    /// The same functions.
+    pub left_out: Vec<DefId>,
     copies: HashMap<DefId, bool>,
     /// See `moves_lent`.
     pub moved: HashMap<DefId, bool>,
@@ -141,7 +143,7 @@ pub struct Tr<'tcx> {
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
     taken: HashSet<String>,
-    instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
+    pub instances: HashMap<(DefId, GenericArgsRef<'tcx>), String>,
     queue: VecDeque<(LocalDefId, GenericArgsRef<'tcx>, String)>,
     types: HashMap<(DefId, GenericArgsRef<'tcx>), R<String>>,
     pub type_text: BTreeMap<String, String>,
@@ -189,6 +191,7 @@ impl<'tcx> Tr<'tcx> {
             functions: HashSet::new(),
             base: HashMap::new(),
             expanded: Vec::new(),
+            left_out: Vec::new(),
             copies: HashMap::new(),
             moved: HashMap::new(),
             once_lent: HashMap::new(),
@@ -328,6 +331,7 @@ impl<'tcx> Tr<'tcx> {
             if self.expands(&sig) || made || self.copies_text(id.to_def_id()) || self.moves_lent(id.to_def_id()) {
                 let path = self.path(id.to_def_id());
                 self.expanded.push(path);
+                self.left_out.push(id.to_def_id());
                 continue;
             }
             self.instance(id.to_def_id(), args);
@@ -1256,6 +1260,11 @@ impl<'tcx> Tr<'tcx> {
         self.drop_failed();
     }
 
+    /// Whether a function waits to be translated.
+    pub fn is_asked(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
     /// The next function to translate; what the methods of a `dyn` stand for comes last.
     fn next(&mut self) -> Option<(LocalDefId, GenericArgsRef<'tcx>, String)> {
         while self.queue.is_empty() && self.fill_objects() {}
@@ -1308,10 +1317,17 @@ impl<'tcx> Tr<'tcx> {
             left.extend(next.filter(|&n| calls.contains_key(n) && led.insert(n)));
         }
         (led.into_iter().filter_map(|name| self.bodies.get(name)).flatten())
-            .filter(|&&id| self.is_merged(id) && matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn))
-            .map(|&id| self.tcx.sess.source_map().span_to_diagnostic_string(self.tcx.def_span(id).shrink_to_lo()))
-            .map(|at| at.rsplitn(4, ':').last().unwrap().to_owned())
+            .filter_map(|&id| self.merged_place(id))
             .collect()
+    }
+
+    /// The file and line of a function of a dependency.
+    pub fn merged_place(&self, id: LocalDefId) -> Option<String> {
+        if !self.is_merged(id) || !matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn) {
+            return None;
+        }
+        let at = self.tcx.sess.source_map().span_to_diagnostic_string(self.tcx.def_span(id).shrink_to_lo());
+        Some(at.rsplitn(4, ':').last().unwrap().to_owned())
     }
 
     /// By Blood function: the place and name of the function that it was written for.

@@ -10,16 +10,18 @@ import sys
 import tempfile
 from pathlib import Path
 
-from check import ENV, HERE, run, rust_binaries
+from check import ENV, HERE, blood_check, run, rust_binaries
 from mutants import verdicts
 
 # Each would give a value that can change a second owner, or miss a `Clone` written by hand.
 OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed derived derived_list derived_unwrapped lent_tree owned_tree".split()
 # Each could show the order of a hash table or heap.
 ORDER = "takes takes_deep ties loose unsorted early found looped pushes counts cells deep_cells prints numbered some read_first sometimes lent picky turns last_wins heap_list heap_first given chained".split()
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "left": ["mixed"], "array_keys": ["lowest", "entered", "after", "printed"], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "once": ["nested", "pair", "with_index", "compared", "shown", "copied", "on_a_thread", "changed", "borrowed"], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "crossed", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "kept": [], "stored": ["old_view"], "parts": ["none", "tree"], "hooks": ["signed", "each"], "threads": ["beside", "run", "run", "size_not_known", "named", "caught", "shared"], "compared": ["by_five", "hashed_five"], "units": ["shown", "a_fixed_order", "early", "from_second"], "wide": [], "hashes": ["a_map_by_text", "borrow", "found_by_text_only", "changed_and_added"], "lending": ["put_back", "taken", "tool"], "guards": [], "times": [], "functions": ["chosen", "choice"], "searched": ["early"], "twins": ["keyed", "counted", "changed"], "rows": ["given_away", "rows_twice", "rows_sometimes", "rows_with_more", "given", "pushed", "collected", "replaced"], "fallible": ["early", "converted"], "perhaps": [], "parallel": ["some_even", "float_sum", "thread", "in_section", "held"], "locks": ["a_reference_in_it", "a_guard_that_moves"], "scopes": ["order_in_a_list", "looks_at_the_sum", "two_kinds", "uses_the_old_value", "prints", "prints", "takes_a_value", "changes_a_variable", "joined_sometimes", "failure_looked_at", "starts", "scope_given_away"], "maps": ["written", "gathered", "last", "owners"], "names": [], "turned": [], "lazy": [], "records": ["size_hint"], "bytes": [], "pods": [], "flow": [], "marks": ["chained", "numbered", "counted", "loose"], "copies": [], "dynamic": [], "boxed": ["moved_part"], "sole": ["two_owners"], "retained": ["in_a_loop", "in_an_iterator", "address", "a_cell", "a_weak_owner", "hashed", "shared"], "cells": ["matched"], "buffered": [], "readers": ["room", "shrunk"], "keys": ["hash", "queues"], "messages": ["padded"], "routes": [], "searches": [], "unmade": ["anonymous"], "tables": ["listed", "counted"], "plain": ["aligned"], "crates": [], "unordered": ["lent", "mixed", "peeked", "stops", "last", "less", "counted"], "carried": ["chosen", "either", "commands", "sooner"], "kept_alive": [], "packed": [], "asks": [], "kinds": ["shown"], "sharded": []}
-# The crate that `merged` depends on, and what its build sets.
-SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "left": ["mixed"], "array_keys": ["lowest", "entered", "after", "printed"], "lent": [], "lent_field": [], "beside": [], "found": [], "entries": [], "behind": [], "asked": [], "processes": [], "shared": [], "once": ["nested", "pair", "with_index", "compared", "shown", "copied", "on_a_thread", "changed", "borrowed"], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["copies", "every_char", "held_last", "crossed", "sell_in_order", "a_reference_in_a_map"], "collections": [], "looked_up": [], "order": ORDER, "kept": [], "stored": ["old_view"], "parts": ["none", "tree"], "hooks": ["signed", "each"], "threads": ["beside", "run", "run", "size_not_known", "named", "caught", "shared"], "compared": ["by_five", "hashed_five"], "units": ["shown", "a_fixed_order", "early", "from_second"], "wide": [], "hashes": ["a_map_by_text", "borrow", "found_by_text_only", "changed_and_added"], "lending": ["put_back", "taken", "tool"], "guards": [], "times": [], "functions": ["chosen", "choice"], "searched": ["early"], "twins": ["keyed", "counted", "changed"], "rows": ["given_away", "rows_twice", "rows_sometimes", "rows_with_more", "given", "pushed", "collected", "replaced"], "fallible": ["early", "converted"], "perhaps": [], "parallel": ["some_even", "float_sum", "thread", "in_section", "held"], "locks": ["a_reference_in_it", "a_guard_that_moves"], "scopes": ["order_in_a_list", "looks_at_the_sum", "two_kinds", "uses_the_old_value", "prints", "prints", "takes_a_value", "changes_a_variable", "joined_sometimes", "failure_looked_at", "starts", "scope_given_away"], "maps": ["written", "gathered", "last", "owners"], "names": [], "turned": [], "lazy": [], "records": ["size_hint"], "bytes": [], "pods": [], "flow": [], "marks": ["chained", "numbered", "counted", "loose"], "copies": [], "dynamic": [], "boxed": ["moved_part"], "sole": ["two_owners"], "retained": ["in_a_loop", "in_an_iterator", "address", "a_cell", "a_weak_owner", "hashed", "shared"], "cells": ["matched"], "buffered": [], "readers": ["room", "shrunk"], "keys": ["hash", "queues"], "messages": ["padded"], "routes": [], "searches": [], "unmade": ["anonymous"], "tables": ["listed", "counted"], "plain": ["aligned"], "crates": [], "unordered": ["lent", "mixed", "peeked", "stops", "last", "less", "counted"], "carried": ["chosen", "either", "commands", "sooner"], "kept_alive": [], "packed": [], "asks": [], "kinds": ["shown"], "sharded": [], "callers": ["refused", "lends", "generic"]}
+# The functions of `callers_dep` that `check.py` counts, though all their callers are refused or written out.
+CALLED = ["behind", "first", "last", "twice"]
+# The crates that `merged` and `callers` depend on, and what their build sets.
+SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"}), "callers_dep": ([], {})}
 
 
 def dependency(directory, name):
@@ -35,6 +37,12 @@ def dependency(directory, name):
     return [f"--extern={name}={library}"], ["--merge", source, *settings]
 
 
+def named_at(places):
+    """The names of the functions at these places."""
+    lines = [Path(path).read_text().splitlines()[int(line) - 1] for path, line in (p.rsplit(":", 1) for p in places)]
+    return sorted(re.search(r"fn (\w+)", line)[1] for line in lines)
+
+
 def main():
     built = run(["cargo", "build", "--release"], 1200, cwd=HERE, env=ENV | {"CARGO_INCREMENTAL": "0"})
     if built.returncode:
@@ -47,8 +55,8 @@ def main():
             root = Path(directory) / name
             shutil.copytree(HERE / "fixtures" / name, root)
             more = (), ()
-            if name == "merged":
-                more = dependency(directory, "merged_dep")
+            if name in ("merged", "callers"):
+                more = dependency(directory, f"{name}_dep")
             if name in ("errors", "asked"):
                 anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
                 more = [["--extern", anyhow]] * 2
@@ -62,12 +70,13 @@ def main():
                 given = rust_binaries(crates.split())[1]
                 wanted = [a for crate in crates.split() for a in given[crate] if a.startswith((*names, "dependency="))]
                 more = [[x for a in wanted for x in ("-L" if a.startswith("dependency=") else "--extern", a)]] * 2
-            verdict, why = verdicts(root, (1,) if name in ("owners", "once", "left", "array_keys", "gaps", "order", "hashes", "compared", "units", "hooks", "threads", "stored", "parts", "lending", "functions", "searched", "twins", "rows", "fallible", "parallel", "locks", "scopes", "maps", "marks", "boxed", "sole", "retained", "cells", "readers", "unmade", "kinds", "messages", "keys", "tables", "plain", "unordered", "carried") else (4,) if expected else (0,), *more)
+            verdict, why = verdicts(root, (1,) if name in ("owners", "once", "left", "array_keys", "gaps", "order", "hashes", "compared", "units", "hooks", "threads", "stored", "parts", "lending", "functions", "searched", "twins", "rows", "fallible", "parallel", "locks", "scopes", "maps", "marks", "boxed", "sole", "retained", "cells", "readers", "unmade", "kinds", "messages", "keys", "tables", "plain", "unordered", "carried", "callers") else (4,) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"
             lines = re.findall(rf"/{name}/src/lib\.rs:(\d+):", refused.read_text()) if refused.exists() else []
             reported = [re.findall(r"^ *(?:pub )?fn (\w+)", "\n".join(source[: int(line)]), re.M)[-1] for line in lines]
-        good = verdict == "both pass" and sorted(reported) == sorted(expected)
+            called = named_at(blood_check(root / "out/callers")[1]) if name == "callers" else CALLED
+        good = verdict == "both pass" and sorted(reported) == sorted(expected) and called == CALLED
         failed |= not good
         print(f"{'ok' if good else 'FAILED'}  {name}  {verdict} {why} reported: {reported}")
     sys.exit(failed)
