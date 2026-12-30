@@ -134,6 +134,7 @@ RelocKind	wasm-parse	wasm-reloc-field:src/lib.rs	symbol <= 2	symbol < 2	some ([(
 RelocWide	wasm-parse	wasm-object:src/object/relocations.rs	addend: addend.try_into().ok()?	addend: addend as i32	none	some ([(5, 1, -2147483648)], [(0, 0, 0), (0, 0, 1)], false)	WasmParseRelocs	narrow_encodes
 SectionBodies	wasm-parse	wasm-object-sections:src/lib.rs	let start = s.pos as u32;	let start = s.pos as u32 + 1;	some [(2, 2), (5, 4)]	some [(3, 2), (6, 4)]	WasmParseSections	bodies_read
 SectionSegments	wasm-parse	wasm-object-sections:src/lib.rs	o.passive.push(flags == 1);	o.passive.push(flags != 0);	some ([6, 9, 16], [false, true, false])	some ([6, 9, 16], [false, true, true])	WasmParseSections	segments_read
+SectionAddress	wasm-parse	wasm-object-sections:src/lib.rs	s.pos = start;	let _ = start;	some [9]	none	WasmParseExpression	offset_meets
 InfoThread	wasm-parse	wasm-object-sections:src/lib.rs	let tls = flags & 2 != 0	let tls = flags & 1 != 0	some [(3, false, true, false)]	some [(3, false, false, false)]	WasmParseSections	infos_read
 InfoRetain	wasm-parse	wasm-object-sections:src/lib.rs	info.flags & 4 != 0	info.flags & 8 != 0	some [(3, false, false, true)]	some [(3, false, false, false)]	WasmParseSections	infos_read
 InfoStrings	wasm-parse	wasm-object-sections:src/lib.rs	info.flags & 1 != 0	info.flags & 2 != 0	some [(3, true, false, false)]	some [(3, false, false, false)]	WasmParseSections	infos_read

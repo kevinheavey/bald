@@ -138,49 +138,6 @@ theorem constant_reads (r : Reader) (wide : Bool) : Reads r (Codec.signed (if wi
     · rintro _ ⟨e,s,rfl⟩
       exact ⟨_,(Straight.pass rfl _).trans ((Straight.pass (passed e) _).trans rfl),_,_,rfl⟩
 
-theorem offset_reads (r : Reader) (wide : Bool) : Within r WasmLink.Tables.expr.get (fun _ _ => True) (bald_wasm_object_sections.data_offset r wide) := by
-  unfold bald_wasm_object_sections.data_offset
-  obtain ⟨x,run,⟨r1,_,same1,read1,c,rfl,rfl⟩ | ⟨-,e,s,rfl⟩⟩ := byte_reads r
-  case inr => exact Within.no.as ((Straight.pass run _).trans ((Straight.pass rfl _).trans ((Straight.pass (passed e) _).trans rfl)))
-  refine Within.as ?_ ((Straight.pass run _).trans (Straight.pass rfl _))
-  dsimp only
-  obtain ⟨op,at1⟩ := byte_there read1
-  have code : (if wide then ok 66#u8 else ok 65#u8 : Result Std.U8) = ok (if wide then 66#u8 else 65#u8) := by cases wide <;> rfl
-  refine Within.as ?_ ((Straight.pass code _).trans (Straight.pass (not_ok _) _))
-  by_cases same : c = if wide then 66#u8 else 65#u8
-  case neg =>
-    refine Within.as ?_ (ite_eq_left (by rw [decide_eq_false same]; rfl))
-    refine Within.as (run := ok (.Err (),r1)) Within.no ?_
-    exact (Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl)
-  refine Within.as ?_ (ite_eq_right (by rw [decide_eq_true same]; simp))
-  obtain ⟨x,run,⟨r2,n,same2,read2,v,rfl,-⟩ | ⟨-,e,s,rfl⟩⟩ := constant_reads r1 wide
-  case inr => exact Within.no.as ((Straight.pass run _).trans ((Straight.pass rfl _).trans ((Straight.pass (passed e) _).trans rfl)))
-  refine Within.as ?_ ((Straight.pass run _).trans (Straight.pass rfl _))
-  dsimp only
-  obtain ⟨x,run,⟨r3,_,same3,read3,k,rfl,rfl⟩ | ⟨-,e,s,rfl⟩⟩ := byte_reads r2
-  case inr => exact Within.no.as ((Straight.pass run _).trans ((Straight.pass rfl _).trans ((Straight.pass (passed e) _).trans rfl)))
-  refine Within.as ?_ ((Straight.pass run _).trans (Straight.pass rfl _))
-  dsimp only
-  refine Within.as ?_ (Straight.pass (not_ok _) _)
-  by_cases last : k = 11#u8
-  case neg =>
-    refine Within.as ?_ (ite_eq_left (by rw [decide_eq_false last]; rfl))
-    refine Within.as (run := ok (.Err (),r3)) Within.no ?_
-    exact (Straight.pass rfl _).trans ((Straight.pass rfl _).trans rfl)
-  refine Within.as ?_ (ite_eq_right (by rw [decide_eq_true last]; simp))
-  obtain ⟨at3,r3v⟩ := byte_there read3
-  rw [input,same1] at read2
-  rw [input,same2,same1] at at3
-  rw [(byte_there read1).2] at read2
-  subst last
-  obtain ⟨e,read⟩ := offset_ok (wide := wide) (op.trans (by rw [same]; cases wide <;> rfl)) read2 at3
-  refine ⟨_,rfl,fun v r' h => ?_⟩
-  cases h
-  exact ⟨by rw [same3,same2,same1],e,by rw [r3v]; exact read,trivial⟩
-
-theorem offset_meets (r : Reader) (wide : Bool) : Meets r WasmLink.Tables.expr.get (Gives fun _ _ => True) Fails (bald_wasm_object_sections.data_offset r wide) :=
-  (offset_reads r wide).meets
-
 /-- A number of one byte. -/
 theorem short_number {b : ByteArray} {p q : Nat} {c : UInt8} (h : Get.byte b p = .ok (c,q)) (small : c.toNat < 128) :
     Codec.u32.get b p = .ok (c.toNat,q) := by
