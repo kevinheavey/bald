@@ -89,6 +89,16 @@ too. Its member can bring other things, such as a constructor. A definition in a
 duplicate ([#31950](https://github.com/llvm/llvm-project/issues/31950)). Bald leaves the member out, and so the claim does (`Resolved.choose`), for all names but `ld`. If something
 else needs the member too, all linkers refuse. If both definitions are in COMDAT groups, or are the same number, there is no duplicate, and the member stays.
 
+**Copies of a COMDAT group.** `Claim.join` says which of two copies stays when their groups follow different rules:
+
+- **GNU `ld`** keeps the first copy whatever the rules are, and only warns if they differ. It refuses a second copy if one of them is `one_only`.
+- **LLD** refuses two different rules, but takes `any` with `largest`, and with MinGW `any` with `same_size`. A larger copy that wins against another rule has the rule `largest` from
+  then on, and one that stays keeps its own. So the order of three copies can matter. It compares only the contents for `same_contents`, not the checksums.
+
+A section that loses takes its other names along (`ObjectFile.losers`). If a later copy wins, those of the first one stay, and a name that both have is a duplicate.
+`copies` in [pe_link_claim.py](../verification/pe_link_claim.py) compares LLD, GNU `ld`, Bald and the Lean linker on all pairs of rules and on three copies.
+Until 2026-12-30 the Lean linker took the larger copy as `ld` too, and refused many of these links. Nobody has compared this with Microsoft's linker.
+
 ### Exports that are asked for twice
 
 If options, definition files and objects ask for several exports by one name, only one counts. [PeLinkMerging](../verification/PeLinkMerging.lean) has the rules, for the claim and for the Lean linker:

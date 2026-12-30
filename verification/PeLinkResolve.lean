@@ -17,7 +17,7 @@ def Symbol.isGlobal (s : Symbol) : Bool := s.storage == 2 || s.storage == 105
 inductive Claim where
   | regular
   /-- The leader of a COMDAT group, with what its selection compares. -/
-  | comdat (selection : Selection) (data : ByteArray) (size length checksum : Nat)
+  | comdat (selection : Selection) (data : ByteArray) (size length : Nat)
   | common (size : Nat)
   | absolute (value : Nat)
   /-- From a short import record. -/
@@ -37,8 +37,8 @@ def WeakRule.join (rule : WeakRule) (name : String) (old new : Option String × 
   | .single => if same || new.2.2 == 4 then .ok false else if old.2.2 == 4 then .ok true else clash
   | .alias => if new.2.2 != 3 then .ok false else if old.2.2 == 4 then .ok true else if same then .ok false else clash
 
-/-- The first definition stands unless the newcomer is a larger member of
-a `largest` group or a larger tentative one. Anything defined beats tentative
+/-- The first definition stands unless the newcomer is a larger tentative one or, except for GNU ld, a larger member of
+a `largest` group. Anything defined beats tentative
 storage, and an object's own definition beats an import. Every other
 definition beats a fallback, but as in LLD none is loaded from a library
 once there is a fallback. -/
@@ -50,15 +50,18 @@ def Claim.join (rule : WeakRule) : Join Claim := fun name old new =>
     return (replace,if replace then new else old)
   | _, .fallback .. => .ok (false,old)
   | .fallback .., _ => .ok (true,new)
-  | .comdat s a n k c, .comdat t b m l d =>
-    -- Clang lets a group of the C++ library be any copy, where GCC asks for equal sizes.
-    let mixed := [s,t].contains .any && ([s,t].contains .largest || [s,t].contains .sameSize)
+  | .comdat s a n k, .comdat t b m l =>
+    -- GNU ld keeps the first copy, and only warns if they differ.
+    if rule == .first then if [s,t].contains .noDuplicates then clash else .ok (false,old) else
+    -- Clang lets a group of the C++ library be any copy, where GCC asks for equal sizes. LLD allows that only with MinGW.
+    let mixed := [s,t].contains .any && ([s,t].contains .largest || rule == .defined && [s,t].contains .sameSize)
     if s != t && !mixed then .error s!"COMDAT groups of {name} disagree" else
     match s, t with
     | .noDuplicates, _ => clash
-    | .sameSize, _ | _, .sameSize => if n == m || k == l then .ok (false,old) else clash
-    | .exactMatch, _ => if n == m && c == d && a == b then .ok (false,old) else clash
-    | .largest, _ | _, .largest => .ok (n < m,if n < m then new else old)
+    | .sameSize, _ | _, .sameSize => if n == m || rule == .defined && k == l then .ok (false,old) else clash
+    | .exactMatch, _ => if n == m && a == b then .ok (false,old) else clash
+    -- As in LLD, a copy that wins this way has the rule `largest` from then on. One that stays has its own.
+    | .largest, _ | _, .largest => .ok (n < m,if n < m then .comdat .largest b m l else old)
     | .newest, _ => .error s!"COMDAT group of {name} asks for the newest file"
     | _, _ => .ok (false,old)
   | .common n, .common m => .ok (n < m,if n < m then new else old)
@@ -82,15 +85,17 @@ def ObjectFile.leads (o : ObjectFile) (k : Nat) : Option Comdat :=
   | .inside n => ((o.sections[n]?).bind (·.comdat)).filter (·.leader == some k)
   | _ => none
 
-/-- Sections of groups that lost to an earlier file, `largest` groups apart,
-since a later file can still win one of those. -/
-def ObjectFile.losers (o : ObjectFile) (t : Table Claim) : HashSet Nat := Id.run do
+/-- What a group competes with. -/
+def ObjectFile.copy (o : ObjectFile) (n : Nat) (c : Comdat) : Claim := let x := o.sections[n]!; .comdat c.selection x.data x.size c.length
+
+/-- Sections of groups that lose to the copy of an earlier file. -/
+def ObjectFile.losers (o : ObjectFile) (join : Join Claim) (t : Table Claim) : HashSet Nat := Id.run do
   let mut out := {}
   for n in [:o.sections.size] do
     if let some c := o.sections[n]!.comdat then
       if let some k := c.leader then
         let s := o.symbols[k]!
-        if s.isGlobal && c.selection != .largest && ((t.find? s.name).bind (·.chosen)).any (fun d => d.claim matches .comdat ..) then
+        if s.isGlobal && ((t.find? s.name).bind (·.chosen)).any (fun d => d.claim matches .comdat .. && !(join s.name d.claim (o.copy n c) matches .ok (true,_))) then
           out := out.insert n
   return out
 
@@ -110,8 +115,7 @@ def ObjectFile.offer (o : ObjectFile) (lost : HashSet Nat) (k : Nat) : Option (O
   | .debug => none
   | .inside n =>
     if let some c := o.leads k then
-      let x := o.sections[n]!
-      some ⟨s.name,k,.comdat c.selection x.data x.size c.length c.checksum⟩
+      some ⟨s.name,k,o.copy n c⟩
     else if lost.contains n then none else some ⟨s.name,k,.regular⟩
 
 /-- Whether a symbol needs a definition from elsewhere. -/
@@ -191,7 +195,7 @@ def ask (r : Resolved) (names : List String) : Result Resolved := do
 
 def load (r : Resolved) : Input → Result Resolved
   | .object f => do
-    let table ← r.table.add r.join (f.summary (f.losers r.table))
+    let table ← r.table.add r.join (f.summary (f.losers r.join r.table))
     ask {r with table, files := r.files.push (.object f)} (f.values "include")
   | .import f => return {r with table := ← r.table.add r.join f.summary, files := r.files.push (.import f)}
   | .other path reason => .error s!"{path}: {reason}"
@@ -566,7 +570,7 @@ def isAutomatic (r : Resolved) (file row : Nat) : Bool :=
 a name that an earlier one has defined too, and nothing says which of them counts. -/
 def clash (r : Resolved) : Option String :=
   match (r.files.toList.drop (if r.own then 1 else 0)).foldlM (init := ({} : Table Claim)) (fun t => fun
-    | .object o => t.add (Claim.join r.weaks) (o.summary (o.losers t))
+    | .object o => t.add (Claim.join r.weaks) (o.summary (o.losers (Claim.join r.weaks) t))
     | .import i => t.add (Claim.join r.weaks) i.summary) with
   | .ok _ => none
   | .error e => some e

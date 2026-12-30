@@ -815,8 +815,8 @@ inductive Setting.Describes (g : Setting) (L : Nat → Prop) (libs : Std.HashMap
       (needs : r.needs = []) (libraries : r.libraries = []) (bans : r.bans = []) (fallbacks : r.fallbacks = []) : g.Describes L libs (.import i) r
 
 /-- The names of COMDAT groups that lost are defined already. -/
-def Kept (t : Table Claim) : Input → Prop
-  | .object o => ∀ n ∈ (o.summary {}).offers.toList.map (·.name), n ∈ (o.summary (o.losers t)).offers.toList.map (·.name) ∨ Has t n = true
+def Kept (join : Join Claim) (t : Table Claim) : Input → Prop
+  | .object o => ∀ n ∈ (o.summary {}).offers.toList.map (·.name), n ∈ (o.summary (o.losers join t)).offers.toList.map (·.name) ∨ Has t n = true
   | _ => True
 
 theorem summary_offers (o : ObjectFile) (lost : Std.HashSet Nat) :
@@ -967,7 +967,7 @@ theorem wanted_same {banned : Nat → Bool} {known : List (Option String)} (name
 /-- **A file is loaded.** -/
 theorem Sim.load (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names, g.spell a = g.spell b → a = b) {s : State} {c d : Choosing}
     {pool : Pool Task} {work : List Task} (h : Sim g M L libs s c pool work) {x : Input} {r : Reads} (is : g.Describes L libs x r)
-    (kept : Kept c.resolved.table x) {asked : List Nat} (ok : c.load x = .ok (d,asked)) :
+    (kept : Kept c.resolved.join c.resolved.table x) {asked : List Nat} (ok : c.load x = .ok (d,asked)) :
     Sim g M L libs (s.take r) d (pool.take asked).1 (work ++ (pool.take asked).2) := by
   obtain ⟨res,loads,ok⟩ := bind_ok.mp ok
   have defined : Pooled g M L (r.defines.foldl State.define s) pool work := by
@@ -1045,12 +1045,12 @@ theorem Sim.load (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names,
     obtain ⟨v,need,asks⟩ := bind_ok.mp asks
     cases asks
     cases ok
-    obtain ⟨names,pull⟩ := summary_demands o (o.losers c.resolved.table)
+    obtain ⟨names,pull⟩ := summary_demands o (o.losers c.resolved.join c.resolved.table)
     obtain ⟨e,has,asks⟩ := add_names pull h.named.exact_ add
     obtain ⟨e',_,has',asks'⟩ := need_names (by simp) e need
     have named := h.named.taken spells (r := r) (u := v) small e' (fun n => by
         rw [has',has]
-        have : n ∈ (o.summary (o.losers c.resolved.table)).offers.toList.map (·.name) → n ∈ r.defines.map g.spell :=
+        have : n ∈ (o.summary (o.losers c.resolved.join c.resolved.table)).offers.toList.map (·.name) → n ∈ r.defines.map g.spell :=
           fun m => (defines n).mp (summary_offers o _ n m)
         have back := fun m => kept n ((defines n).mpr m)
         cases t : Has c.resolved.table n with
@@ -1097,13 +1097,13 @@ theorem loop_keeps {β : Type} {P : β → Prop} {f : Nat → β → Id (ForInSt
     exact ih (fun n m => each n (List.mem_cons_of_mem _ m)) good'
 
 /-- What `losers` says of a section. -/
-theorem losers_mem {o : ObjectFile} {t : Table Claim} {n : Nat} (h : (o.losers t).contains n = true) :
+theorem losers_mem {o : ObjectFile} {join : Join Claim} {t : Table Claim} {n : Nat} (h : (o.losers join t).contains n = true) :
     n < o.sections.size ∧ ∃ c k, o.sections[n]!.comdat = some c ∧ c.leader = some k ∧ (o.symbols[k]!).isGlobal = true ∧
       ((t.find? (o.symbols[k]!).name).bind (·.chosen)).any (fun d => d.claim matches .comdat ..) = true := by
   let P : Std.HashSet Nat → Prop := fun out => ∀ n, out.contains n = true → n < o.sections.size ∧ ∃ c k, o.sections[n]!.comdat = some c ∧
     c.leader = some k ∧ (o.symbols[k]!).isGlobal = true ∧
       ((t.find? (o.symbols[k]!).name).bind (·.chosen)).any (fun d => d.claim matches .comdat ..) = true
-  suffices P (o.losers t) from this n h
+  suffices P (o.losers join t) from this n h
   unfold ObjectFile.losers
   simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size,Nat.sub_zero,Nat.add_sub_cancel,Nat.div_one]
   refine loop_keeps (P := P) (fun a mem out good => ?_) (fun n m => by simp at m)
@@ -1121,27 +1121,32 @@ theorem losers_mem {o : ObjectFile} {t : Table Claim} {n : Nat} (h : (o.losers t
         refine ⟨_,rfl,fun n m => ?_⟩
         rw [Std.HashSet.contains_insert,Bool.or_eq_true,beq_iff_eq] at m
         rcases m with rfl | m
-        · exact ⟨small,c,k,hc,hk,yes.1.1,yes.2⟩
+        · refine ⟨small,c,k,hc,hk,yes.1,?_⟩
+          obtain ⟨d,hd,is⟩ := (Option.any_eq_true ..).mp yes.2
+          simp only [Bool.and_eq_true] at is
+          exact (Option.any_eq_true ..).mpr ⟨d,hd,is.1⟩
         · exact good n m
       · exact ⟨out,rfl,good⟩
 
-/-- Joining two claims gives one of them. -/
+/-- What joining two claims gives: the old one if that stays, and else what the new one is, but for the rule of its group. -/
+def Either (old new : Claim) (b : Bool) (c : Claim) : Prop := if b then c = new ∨ (new matches .comdat ..) = true else c = old
+
 theorem join_either (rule : WeakRule) (n : String) (old new : Claim) {b : Bool} {c : Claim} (h : Claim.join rule n old new = .ok (b,c)) :
-    c = if b then new else old := by
+    Either old new b c := by
   unfold Claim.join at h
   dsimp only at h
   split at h
   · obtain ⟨r,_,h⟩ := bind_ok.mp h
-    cases h; rfl
+    cases h; cases b <;> simp [Either]
   all_goals
     repeat' split at h
     all_goals first
       | (cases h; done)
-      | (cases h; rfl)
-      | (cases h; split <;> simp_all <;> (exfalso; omega))
+      | (cases h; simp [Either]; done)
+      | (cases h; unfold Either; split <;> simp_all <;> (exfalso; omega))
 
 theorem lax_either (rule : WeakRule) (n : String) (old new : Claim) {b : Bool} {c : Claim} (h : Claim.lax rule n old new = .ok (b,c)) :
-    c = if b then new else old := by
+    Either old new b c := by
   unfold Claim.lax at h
   split at h
   · rename_i eq; cases h; exact join_either rule n old new eq
@@ -1244,14 +1249,14 @@ def Agree (a b : ObjectFile) : Prop := ∀ (n : Nat) (c : Comdat) (k k' : Nat), 
     ∀ (j : Nat) (s : Symbol), a.symbols[j]? = some s → s.isGlobal = true → s.location = .inside n → s.name ∈ (b.summary {}).offers.toList.map (·.name)
 
 /-- Names of groups that lost have a definition, if the files agree and what they define is in the table. -/
-theorem kept_of {files : Array Loaded} {t : Table Claim} {o : ObjectFile} (led : ∀ n g, t.find? n = some g → Led files n g)
+theorem kept_of {files : Array Loaded} {join : Join Claim} {t : Table Claim} {o : ObjectFile} (led : ∀ n g, t.find? n = some g → Led files n g)
     (agree : ∀ b, .object b ∈ files → Agree o b)
-    (has : ∀ b, .object b ∈ files → ∀ n ∈ (b.summary {}).offers.toList.map (·.name), Has t n = true) : Kept t (.object o) := by
+    (has : ∀ b, .object b ∈ files → ∀ n ∈ (b.summary {}).offers.toList.map (·.name), Has t n = true) : Kept join t (.object o) := by
   intro n mem
   simp only [ObjectFile.summary,List.mem_map,List.mem_filterMap] at mem ⊢
   obtain ⟨x,⟨k,small,is⟩,rfl⟩ := mem
   obtain ⟨s,hs,name,isGlobal⟩ := offer_name is
-  cases there : o.offer (o.losers t) k with
+  cases there : o.offer (o.losers join t) k with
   | some y =>
     obtain ⟨s',hs',name',_⟩ := offer_name there
     cases hs.symm.trans hs'
@@ -1278,7 +1283,7 @@ theorem led_add {rule : Bool × WeakRule} {files : Array Loaded} {t u : Table Cl
   have before : ∀ n g, t.find? n = some g → Led (files.push f) n g := fun n g is ch hch claims => by
     obtain ⟨o,file,leads⟩ := led n g is ch hch claims
     exact ⟨o,by rw [Array.getElem?_push_lt (Array.getElem?_eq_some_iff.mp file).1]; simpa using (Array.getElem?_eq_some_iff.mp file).2,leads⟩
-  have either : ∀ {n old new b c}, (if rule.1 then Claim.lax rule.2 else Claim.join rule.2) n old new = .ok (b,c) → c = if b then new else old := by
+  have either : ∀ {n old new b c}, (if rule.1 then Claim.lax rule.2 else Claim.join rule.2) n old new = .ok (b,c) → Either old new b c := by
     intro n old new b c h
     split at h
     · exact lax_either _ _ _ _ h
@@ -1300,10 +1305,10 @@ theorem led_add {rule : Bool × WeakRule} {files : Array Loaded} {t u : Table Cl
         · cases h
         · rename_i replace claim joined
           cases h
-          cases either joined
+          have either := either joined
           cases replace with
-          | true => cases hch; exact mine claims
-          | false => cases hch; exact good c hc claims) (t := {t with files := t.files.push s.path}) exact before one
+          | true => cases hch; exact mine (either.elim (fun e => e ▸ claims) id)
+          | false => cases hch; cases (show claim = c.claim from either); exact good c hc claims) (t := {t with files := t.files.push s.path}) exact before one
   exact (puts_keep (Good := Led (files.push f)) (fun x g g' h => by cases h; rfl) (fun n ch h => by cases h)
     (fun x _ g g' good h => by cases h; exact good) ev good two).2
 
@@ -1342,7 +1347,7 @@ theorem Filed.ask {r t : Resolved} {names : List String} (h : Filed P r) (exact 
     (fun x _ g g' good h => by cases h; exact good) exact h.led need).2
 
 theorem Filed.load {r t : Resolved} {x : Input} (h : Filed P r) (exact : r.table.Exact) (own : ∀ o, x = .object o → P o)
-    (kept : Kept r.table x) (ok : r.load x = .ok t) : ∃ f, asLoaded x = some f ∧ t.files = r.files.push f ∧ Filed P t := by
+    (kept : Kept r.join r.table x) (ok : r.load x = .ok t) : ∃ f, asLoaded x = some f ∧ t.files = r.files.push f ∧ Filed P t := by
   have rule : r.join = if (r.lax,r.weaks).1 then Claim.lax (r.lax,r.weaks).2 else Claim.join (r.lax,r.weaks).2 := rfl
   cases x with
   | other | archive => cases ok
@@ -1420,7 +1425,7 @@ theorem drains_same (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.nam
         d.resolved.files.toList = base ++ g.loads (js ++ [j]) := by
     intro s js j x rd c d pool work base asked is describes sim filed same ok
     have own : ∀ o, x = .object o → P o := fun o e => inputs j o (e ▸ is)
-    have kept : Kept c.resolved.table x := by
+    have kept : Kept c.resolved.join c.resolved.table x := by
       cases x with
       | object o => exact kept_of filed.led (fun b m => agree o b (own o rfl) (filed.among b m)) filed.has
       | _ => trivial
@@ -1547,7 +1552,7 @@ theorem Sim.alias (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names
     (needed : s.needed a = true) (closed : s.closed a = false) (none_ : s.provider a = none) (ne : b ≠ a) {asked : List Nat}
     (ok : c.load (.object (alternate (g.spell a,g.spell b))) = .ok (d,asked)) :
     Sim g M L libs (s.alias a b) d (pool.take asked).1 (work ++ (pool.take asked).2) := by
-  have kept : Kept c.resolved.table (.object (alternate (g.spell a,g.spell b))) := by
+  have kept : Kept c.resolved.join c.resolved.table (.object (alternate (g.spell a,g.spell b))) := by
     intro n mem
     refine .inl ?_
     simp [ObjectFile.summary,alternate,List.range_succ,ObjectFile.offer,Symbol.isGlobal] at mem ⊢
@@ -1671,7 +1676,7 @@ theorem Sim.pass (placed : g.Placed) (spells : ∀ a < g.names, ∀ b < g.names,
       obtain ⟨p1,p2,p3,p4⟩ := picks inv p List.mem_cons_self ready
       have sim' := sim.alias placed spells sa sb p1 p2 p3 p4 one
       obtain ⟨r,loads,rest'⟩ := bind_ok.mp one
-      have kept : Kept c.resolved.table (.object (alternate (g.spell p.1,g.spell p.2))) := by
+      have kept : Kept c.resolved.join c.resolved.table (.object (alternate (g.spell p.1,g.spell p.2))) := by
         intro n mem
         refine .inl ?_
         simp [ObjectFile.summary,alternate,List.range_succ,ObjectFile.offer,Symbol.isGlobal] at mem ⊢

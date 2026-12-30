@@ -876,7 +876,7 @@ labels = true
 arbitrary = true
 parallel = true
 cases = "PeComdatCases"
-modules = { Straight = [], PartialLoop = [], EachMut = [], PeComdatFollow = ["follow_ok"], PeComdatCases = [], WasmRun = [], RunForward = [], RunMore = [], PeComdatExample = ["followed"] }
+modules = { Straight = [], PartialLoop = [], EachMut = [], PeComdatFollow = ["follow_ok"], PeComdatCases = [], WasmRun = [], RunForward = [], RunMore = [], PeComdatExample = ["followed"], PeComdatMerge = ["merge_ok"], PeComdatMergeExample = ["compared"] }
 
 [pe-comdat-select.models]
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
