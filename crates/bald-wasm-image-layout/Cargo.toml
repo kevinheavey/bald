@@ -15,7 +15,6 @@ bald-wasm-select.workspace = true
 bald-wasm-memory-types.workspace = true
 bald-wasm-output-kind.workspace = true
 bald-wasm-import-names.workspace = true
-bald-input-archive.workspace = true
 bald-wasm-incr-fingerprint.workspace = true
 bald-wasm-customs.workspace = true
 bald-wasm-linker-code.workspace = true
