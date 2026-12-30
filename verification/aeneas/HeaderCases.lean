@@ -62,4 +62,23 @@ def flags (pe32 : Bool) (size : Std.U8) (n : Nat) (h : n + 6 ≤ Std.Usize.max) 
 def FlagsSize := flags true 0x37#u8 60 (by scalar_tac)
 def FlagsPlace := flags false 0x50#u8 80 (by scalar_tac)
 
+/-! ### The finished image -/
+
+/-- The hash is always 0x01020304. -/
+instance : Foreign Unit := ⟨fun _ => ok 0x01020304#u128⟩
+
+/-- 128 bytes with the PE header at 8. -/
+def finished : Slice Std.U8 := .from (List.replicate 60 0#u8 ++ 8#u8 :: List.replicate 67 0#u8) (by simp; scalar_tac)
+
+/-- The bytes that aren't zero, with their places. -/
+def nonzero (r : Result (Slice Std.U8)) : Option (List (Nat × Nat)) :=
+  match r.match with
+  | .ok file => some ((file.val.zipIdx.map fun (x,i) => (i,x.val)).filter fun p => p.2 ≠ 0)
+  | _ => none
+
+def summed := write_checksum .alone finished
+def stamped := write_reproducible_timestamp finished (.from [100#usize] (by simp; scalar_tac))
+def SealSum := nonzero summed
+def SealStamp := nonzero stamped
+
 end HeaderCases
