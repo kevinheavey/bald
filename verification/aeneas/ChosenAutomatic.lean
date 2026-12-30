@@ -559,6 +559,17 @@ theorem windows_all {marks : ExportRequest → List String} {requests : alloc.ve
     refine ⟨⟨r,mr,by rw [called (List.mem_of_mem_take mr),is,e]⟩,fun x mx same_ => no x mx ?_⟩
     rw [same_name,e,← same_,called (List.mem_of_mem_drop mx)]
 
+/-- What GNU ld's rules leave of the requests. -/
+theorem gnu_has {requests : alloc.vec.Vec ExportRequest} {n : Std.Usize} {w w' m} (plain : ∀ r ∈ requests.val, ChosenGnu.other r = none)
+    (merged : merge_gnu_requests requests n w = ok (.Ok m,w')) : Has m (ChosenGnu.wishes requests.val n.val) := by
+  obtain ⟨once,called,all,none_else,_⟩ := ChosenGnu.gnu_merged plain merged
+  refine ⟨once,called,fun w mem => ?_,fun k r at_ => ?_⟩
+  · obtain ⟨e,me,is⟩ := all w mem
+    exact ⟨_,e.2,(held_iff once).mpr ⟨e,me,rfl,rfl⟩,(congrArg shown is).trans rfl⟩
+  · obtain ⟨e,me,_,rfl⟩ := (held_iff once).mp at_
+    obtain ⟨w,mw,is⟩ := none_else e me
+    exact ⟨w,mw,(congrArg shown is).trans rfl⟩
+
 /-- **The same with GNU ld's rules**, where nothing gives way. -/
 theorem gnu_all {requests : alloc.vec.Vec ExportRequest} {n : Std.Usize} {w w' m s m' s' numbered entries}
     {ds : List (Name × Name × Bool)} (plain : ∀ r ∈ requests.val, ChosenGnu.other r = none) (merged : merge_gnu_requests requests n w = ok (.Ok m,w'))
@@ -566,20 +577,13 @@ theorem gnu_all {requests : alloc.vec.Vec ExportRequest} {n : Std.Usize} {w w' m
     (counted : assign_ordinals m' true = ok (.Ok numbered)) (table : table_entries numbered.deref = ok entries) :
     (∀ x ∈ joined false (ChosenGnu.wishes requests.val n.val) (ds.map own), ∃ r ∈ entries.val.map ChosenExports.row, r.Grants {x with directive := false}) ∧
       ∀ r ∈ entries.val.map ChosenExports.row, ∃ x ∈ joined false (ChosenGnu.wishes requests.val n.val) (ds.map own), r.Grants {x with directive := false} := by
-  obtain ⟨once,called,all,none_else⟩ := ChosenGnu.gnu_merged plain merged
-  have has : Has m (ChosenGnu.wishes requests.val n.val) := by
-    refine ⟨once,called,fun w mem => ?_,fun k r at_ => ?_⟩
-    · obtain ⟨e,me,is⟩ := all w mem
-      exact ⟨_,e.2,(held_iff once).mpr ⟨e,me,rfl,rfl⟩,(congrArg shown is).trans rfl⟩
-    · obtain ⟨e,me,_,rfl⟩ := (held_iff once).mp at_
-      obtain ⟨w,mw,is⟩ := none_else e me
-      exact ⟨w,mw,(congrArg shown is).trans rfl⟩
-  exact rows_ok (joined_ok has ran single fun w _ => by simp [none_]) counted table
+  exact rows_ok (joined_ok (gnu_has plain merged) ran single fun w _ => by simp [none_]) counted table
 
 #print axioms only_objects_ok
 #print axioms add_ok
 #print axioms adds_ok
 #print axioms joined_ok
 #print axioms windows_all
+#print axioms gnu_has
 #print axioms gnu_all
 end ChosenAutomatic

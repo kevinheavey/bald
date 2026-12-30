@@ -101,6 +101,12 @@ If options, definition files and objects ask for several exports by one name, on
   ([PeLinkReserved](../verification/PeLinkReserved.lean)). GNU `ld` exports what `libwinpthread.a` defines, and LLD doesn't. Until 2026-12-29 the claim had a list of its own. It
   called every C++ DLL wrong that was linked with `-static` and named no exports, since all linkers export what `libgcc_eh.a` defines. It also missed tentative definitions
   and wanted the `_head_` names of import libraries. `unnamed` in [pe_link_claim.py](../verification/pe_link_claim.py) tests this.
+- **`--kill-at`** cuts names (`cut`), and several exports can then get one name, such as `f@4` and `f@8`. **LLD** cuts at the first `@` before it merges the requests, and only on
+  i386. **GNU `ld`** cuts at the last `@` for every machine, after merging. It exports the first by the spelling of the names before, so `x` counts and not `x@4`. The claim uses
+  this order for LLD's definitions that nobody named too (`cutNamed`). LLD's own order there is that of a hash table, so **the claim can call LLD's file wrong if two such
+  functions share a name**. GNU `ld` leaves some names twice if three or more are the same, which the claim refuses. It also joins their numbers and flags, which the claim and Bald don't do.
+  Names of C++ stay whole, although LLD cuts them. Until 2026-12-30 the claim let a plain name win with LLD, always cut at the first `@`, and asked for every one of several definitions with
+  one name, which no file can have. Bald went by the order of a hash table. `cut` in [pe_link_claim.py](../verification/pe_link_claim.py) tests this.
 - **The DLL's name** in the export table is that of the file. Only GNU `ld` takes the one after `LIBRARY`, if both are given.
 
 [pe_link_exports.py](../verification/pe_link_exports.py) compares Bald with the claim on random DLLs. On 2026-12-29 the claim followed none of these rules, and called right files of Bald, LLD and GNU ld wrong.
@@ -597,7 +603,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |
 | Imports | `bald_pe_import::plan` and `write`, `bald_pe_delay_import::plan_for` and `write` | [The tables from the needed imports](../verification/aeneas/ImportGranted.lean), also for [delayed DLLs](../verification/aeneas/DelayGranted.lean), [which there are](../verification/aeneas/NeededGranted.lean), [what the jumps](../verification/aeneas/ThunkJumps.lean) and [the code for delayed DLLs](../verification/aeneas/LateCode.lean) do, and [how the stage follows](../verification/PeLinkImported.lean) (`imported`), also [for MinGW's older libraries](../verification/PeLinkOlder.lean) (`older_imported`). None for the uses that lead to an import |
 | Exceptions, tables | `exceptions::write` and `tls` in [bald-pe-image-metadata](../crates/bald-pe-image-metadata/src/metadata.rs) | [The order of the rows](#exception-rows). [Rows of delayed DLLs](../verification/aeneas/DelayLists.lean) |
-| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean), and [which entries there are](../verification/aeneas/ChosenExports.lean), also with [definitions that nobody named](../verification/aeneas/ChosenAutomatic.lean). Not yet which definitions these are, `--kill-at`, and how targets are spelled |
+| Exports | `bald_pe_write_exports::plan`, `bald_pe_export::encode` | [The table from its entries](../verification/aeneas/ExportRead.lean), and [which entries there are](../verification/aeneas/ChosenExports.lean), also with [definitions that nobody named](../verification/aeneas/ChosenAutomatic.lean) and [with `--kill-at`](../verification/aeneas/ChosenKillAt.lean). Not yet which definitions these are, and how targets are spelled |
 | Resources | [`build_inputs`](../crates/bald-pe-resources/src/resources.rs), `tree::write` | [Reading the trees, merging them and writing the result](#resources). Not yet the code between |
 | Headers | [`write_headers`](../crates/bald-pe-write-headers/src/lib.rs) | [The stage](../verification/aeneas/PeHeaderStage.lean) |
 

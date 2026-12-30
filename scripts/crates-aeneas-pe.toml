@@ -237,13 +237,13 @@ where
 "far" = "fun _ => ok ()"
 
 [pe-export-merge]
-roots = ["crate::merge_requests", "crate::merge_gnu_requests", "crate::assign_ordinals", "crate::table_entries", "crate::automatic::only_objects", "crate::automatic::add_automatic"]
+roots = ["crate::merge_requests", "crate::merge_gnu_requests", "crate::assign_ordinals", "crate::table_entries", "crate::automatic::only_objects", "crate::automatic::add_automatic", "crate::kill_at::cut", "crate::kill_at::cut_requests", "crate::kill_at::cut_merged"]
 include = ["bald_pe_export_request::_", "bald_pe_write_types::ExportRenames", "bald_pe_write_types::_", "bstr::bstring::_", "bstr::impls::_"]
 opaque = ["bstr::impls::bstr::_::deref", "crate::repeated", "crate::repeated_ordinal", "crate::repeated_gnu", "crate::other_ordinal", "crate::claimed_ordinal", "crate::no_ordinal"]
 parallel = true
 labels = true
 cases = "ChosenCases"
-modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], Comparisons = [], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"], ChosenAutomatic = ["only_objects_ok", "add_ok", "adds_ok", "joined_ok", "windows_all", "gnu_all"] }
+modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts = [], PartialLoop = [], ParseRun = [], SpelledOrder = ["order_eq", "order_lt", "spelled_inj"], ChosenRequest = ["request_eq", "request_clone", "table_name", "ordinal_ok"], MapLooks = [], ChosenMaps = ["insert_ok", "get_mut_ok"], ChosenFate = ["fate_ok", "plain_faithful"], ChosenMerge = ["without_repeats_ok", "merge_loop", "copy_ok", "windows_merged"], Comparisons = [], ChosenOrder = ["text_order", "name_order"], ChosenNumbers = ["assigned_ok", "numbers_ok", "entries_ok"], GnuMerging = ["gnu_standing", "fresh_map"], ChosenGnu = ["key_ok", "dedup_ok", "first_ok", "retain_ok", "sort_ok", "weight_rank", "same_key", "join_ok", "join_loop", "gnu_merged"], ChosenExports = ["windows_ok", "gnu_ok"], ChosenAutomatic = ["only_objects_ok", "add_ok", "adds_ok", "joined_ok", "windows_all", "gnu_has", "gnu_all"], ChosenKillAt = ["cut_ok", "cut_requests_ok", "cut_merged_ok", "has_cut", "windows_cut", "definitions_cut", "gnu_single", "gnu_cut"] }
 
 [pe-export-merge.models]
 "bstr.bstr.BStr" = "Slice Std.U8"

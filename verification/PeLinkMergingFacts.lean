@@ -320,4 +320,128 @@ theorem distinct_filter [DecidableEq α] (l : List α) (p : α → Bool) : ∀ s
       · exact ih _
       · rw [List.filter_cons_of_neg keep,ih,List.filter_cons_of_neg keep]
 
+/-! ## Names that are cut -/
+
+private theorem firstNamed_go (a : α) : ∀ (l out : List α) (seen : Std.HashSet String),
+    a ∈ (l.foldl (init := (out,seen)) fun (out,seen) a =>
+      if seen.contains (view a).name then (out,seen) else (a :: out,seen.insert (view a).name)).1 ↔
+      a ∈ out ∨ seen.contains (view a).name = false ∧ standing view (view a).name l = some a := by
+  intro l
+  induction l with
+  | nil => simp [standing]
+  | cons b l ih =>
+    intro out seen
+    rw [List.foldl_cons]
+    by_cases old : seen.contains (view b).name = true
+    · simp only [old,ite_true]
+      rw [ih]
+      by_cases same : (view b).name = (view a).name
+      · rw [same] at old
+        simp [old]
+      · rw [behind view same]
+    · simp only [old,ite_false,Bool.false_eq_true]
+      rw [ih]
+      by_cases same : (view b).name = (view a).name
+      · rw [ahead view same,← same]
+        have : (seen.insert (view b).name).contains (view b).name = true := by simp
+        simp only [this,Bool.true_eq_false,false_and,or_false,List.mem_cons,Option.some.injEq]
+        have old : seen.contains (view b).name = false := by simpa using old
+        simp only [old,true_and]
+        exact ⟨fun h => h.elim (fun h => .inr h.symm) .inl,fun h => h.elim .inr fun h => .inl h.symm⟩
+      · rw [behind view same]
+        have : (seen.insert (view b).name).contains (view a).name = seen.contains (view a).name := by
+          rw [Std.HashSet.contains_insert]
+          simp [same]
+        rw [this,List.mem_cons]
+        have : a ≠ b := fun h => same (by rw [h])
+        simp [this]
+
+/-- What is left are those that come first with their name. -/
+theorem firstNamed_mem {l : List α} {a : α} : a ∈ firstNamed view l ↔ standing view (view a).name l = some a := by
+  unfold firstNamed
+  rw [List.mem_reverse,firstNamed_go]
+  simp
+
+/-- **Of several with one cut name the least name before counts**, if a name says all. -/
+theorem cutNamed_mem {rename : α → α} {l : List α} (single : ∀ a ∈ l, ∀ b ∈ l, (view a).name = (view b).name → a = b) {w : α} :
+    w ∈ cutNamed view rename l ↔ ∃ v ∈ l, w = rename v ∧ ∀ u ∈ l, (view (rename u)).name = (view (rename v)).name → (view v).name ≤ (view u).name := by
+  unfold cutNamed
+  rw [firstNamed_mem]
+  have sorted : (l.mergeSort fun a b => decide ((view a).name ≤ (view b).name)).Pairwise fun a b => (view a).name ≤ (view b).name :=
+    (List.pairwise_mergeSort (le := fun a b => decide ((view a).name ≤ (view b).name)) (fun a b c h k => by simpa using Std.le_trans (by simpa using h) (by simpa using k))
+      (fun a b => by simpa using Std.le_total (a := (view a).name) (b := (view b).name)) l).imp fun h => by simpa using h
+  have mem (a : α) : a ∈ (l.mergeSort fun a b => decide ((view a).name ≤ (view b).name)) ↔ a ∈ l := List.mem_mergeSort
+  generalize (l.mergeSort fun a b => decide ((view a).name ≤ (view b).name)) = s at sorted mem
+  -- The first in the sorted list is the least.
+  have least : ∀ {s : List α}, s.Pairwise (fun a b => (view a).name ≤ (view b).name) → ∀ {n : String} {w : α}, standing view n (s.map rename) = some w →
+      ∃ v ∈ s, w = rename v ∧ (view w).name = n ∧ ∀ u ∈ s, (view (rename u)).name = n → (view v).name ≤ (view u).name := by
+    intro s h
+    induction h with
+    | nil => intro n w found; cases found
+    | @cons a s first rest ih =>
+      intro n w found
+      rw [List.map_cons] at found
+      by_cases same : (view (rename a)).name = n
+      · rw [ahead view same,Option.some.injEq] at found
+        subst found
+        refine ⟨a,List.mem_cons_self,rfl,same,fun u mu _ => ?_⟩
+        rcases List.mem_cons.mp mu with rfl | mu
+        · exact Std.le_refl _
+        · exact first u mu
+      · rw [behind view same] at found
+        obtain ⟨v,mv,is,at_,low⟩ := ih found
+        refine ⟨v,List.mem_cons_of_mem _ mv,is,at_,fun u mu e => ?_⟩
+        rcases List.mem_cons.mp mu with rfl | mu
+        · exact absurd e same
+        · exact low u mu e
+  constructor
+  · intro found
+    obtain ⟨v,mv,is,_,low⟩ := least sorted found
+    exact ⟨v,(mem v).mp mv,is,fun u mu e => low u ((mem u).mpr mu) (by rw [e,is])⟩
+  · rintro ⟨v,mv,rfl,low⟩
+    cases found : standing view (view (rename v)).name (s.map rename) with
+    | none =>
+      unfold standing at found
+      rw [List.find?_eq_none] at found
+      exact absurd (by simp) (found _ (List.mem_map_of_mem ((mem v).mpr mv)))
+    | some w =>
+      obtain ⟨v',mv',rfl,at_,low'⟩ := least sorted found
+      have one := low v' ((mem v').mp mv') at_
+      have two := low' v ((mem v).mpr mv) rfl
+      rw [single v' ((mem v').mp mv') v mv (Std.le_antisymm two one)]
+
+theorem cutNamed_sub {rename : α → α} {l : List α} {w : α} (h : w ∈ cutNamed view rename l) : ∃ v ∈ l, w = rename v := by
+  obtain ⟨v,mem,rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some ((firstNamed_mem view).mp h))
+  exact ⟨v,List.mem_mergeSort.mp mem,rfl⟩
+
+/-- Cutting looks at nothing but names. -/
+theorem cutNamed_map {β : Type} {view' : β → Wish} {rename : α → α} {rename' : β → β} {l : List α} (f : α → β) (called : ∀ a, (view' (f a)).name = (view a).name)
+    (same : ∀ a, f (rename a) = rename' (f a)) : (cutNamed view rename l).map f = cutNamed view' rename' (l.map f) := by
+  have go : ∀ (l out : List α) (seen : Std.HashSet String),
+      (l.foldl (init := (out,seen)) fun (out,seen) a =>
+        if seen.contains (view a).name then (out,seen) else (a :: out,seen.insert (view a).name)).1.map f =
+      ((l.map f).foldl (init := (out.map f,seen)) fun (out,seen) (a : β) =>
+        if seen.contains (view' a).name then (out,seen) else (a :: out,seen.insert (view' a).name)).1 := by
+    intro l
+    induction l with
+    | nil => intro _ _; rfl
+    | cons a l ih =>
+      intro out seen
+      rw [List.map_cons,List.foldl_cons,List.foldl_cons]
+      dsimp only
+      rw [called]
+      split
+      · exact ih _ _
+      · exact ih _ _
+  unfold cutNamed firstNamed
+  rw [List.map_reverse,go]
+  congr 2
+  rw [List.map_nil,List.map_map]
+  have : f ∘ rename = rename' ∘ f := funext same
+  rw [this,← List.map_map,List.map_mergeSort (r := fun a b => decide ((view a).name ≤ (view b).name)) (s := fun a b => decide ((view' a).name ≤ (view' b).name)) (f := f)
+      fun _ _ _ _ => by rw [called,called]]
+
+/-- A wish with a cut name. -/
+def Wish.cut (last : Bool) (w : Wish) : Wish := {w with name := PeLink.Link.cut last w.name}
+
 end PeLink.Link

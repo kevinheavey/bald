@@ -3,6 +3,7 @@
 //! proves these the same as the rules of the claim about PE links.
 
 pub mod automatic;
+pub mod kill_at;
 
 use anyhow::{Result, anyhow};
 use bald_pe_export as export;

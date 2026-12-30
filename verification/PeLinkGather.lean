@@ -97,6 +97,7 @@ def exported (j : Job) : List String := j.exports.toList.filterMap fun e => if e
 /-- What importers write for an i386 function has the size of its arguments, even
 if the export or, with `--kill-at`, its name does not. -/
 private def spelled (j : Job) (r : Resolved) (e : Offered) : Offered :=
+  let e := if j.killAt && (j.bfd || j.target == .i386) then {e with name := cut j.bfd e.name} else e
   if j.target != .i386 || e.forward.isSome then e else
     let link := do
       let (f,k) ← r.named e.symbol
@@ -107,8 +108,7 @@ private def spelled (j : Job) (r : Resolved) (e : Offered) : Offered :=
       -- A `__fastcall` function starts with `@` in place of the underscore.
       else if isStdcall ("@" ++ (e.symbol.drop 1).toString) s.name then some ("@" ++ (e.link.drop 1).toString ++ size)
       else none
-    let e := { e with link := link.getD e.link }
-    if j.killAt then { e with name := Offered.killAt e.name } else e
+    { e with link := link.getD e.link }
 
 /-- Settle what is exported, and keep it in the image. -/
 def share (j : Job) (r : Resolved) : Result (Job × Resolved) := do
@@ -117,17 +117,20 @@ def share (j : Job) (r : Resolved) : Result (Job × Resolved) := do
     let (f,k) ← r.named name
     let .object o ← r.files[f]? | none
     return (← o.symbols[k]?).name : Option String).getD name
-  let merged ← mergeExports j.bfd whole j.exports
+  -- LLD cuts names for `--kill-at` before it merges the requests, and GNU ld at the end.
+  let cuts := j.killAt && !j.bfd
+  let merged ← mergeExports j.bfd whole (if cuts then j.exports.map (spelled j r) else j.exports)
   for name in merged.dropped do
     require (((r.table.find? name).bind (·.chosen)).isSome) s!"undefined symbol {name}, which an export that does not count leads to"
-  let own := if all then exportAll j.target j.bfd j.unexported j.privates r else #[]
+  let own := if all then (exportAll j.target j.bfd j.unexported j.privates r).toList else []
+  let own := if cuts then cutNamed Offered.wish (spelled j r) own else own
   -- LLD forgets what only an object says of a definition that is exported anyway.
-  let replaced := if j.bfd then ∅ else Std.HashSet.ofList (own.toList.map (·.name))
+  let replaced := if j.bfd then ∅ else Std.HashSet.ofList (own.map (·.name))
   let chosen := merged.chosen.filter fun e => !(e.directive && replaced.contains e.name)
-  let chosen := renamed Offered.wish (spelled j r) chosen
   let named := Std.HashSet.ofList (chosen.map (·.name))
-  let more := (renamed Offered.wish (spelled j r) own.toList).toArray.filter fun e => !named.contains e.name
-  let j := {j with exports := ← numberExports (chosen.toArray ++ more)}
+  let all := chosen ++ own.filter fun e => !named.contains e.name
+  let all := if cuts then all else if j.killAt then cutNamed Offered.wish (spelled j r) all else all.map (spelled j r)
+  let j := {j with exports := ← numberExports all.toArray}
   return (j,{r with roots := exported j ++ r.roots})
 
 /-- Choices that `gatherFrom` leaves to its caller. Without

@@ -74,3 +74,30 @@ fn reverse_sorted_duplicates_are_numbered_by_name_with_stdcall_renames() {
         ]
     );
 }
+
+/// GNU ld goes by the order of the names before, and lld-link by that of the requests.
+#[test]
+fn functions_that_kill_at_gives_one_name_leave_the_first() {
+    let names = ["z@8", "x@4", "z@4", "x", "@z@8", "w@@4"];
+    for msvc in [false, true] {
+        for reversed in [false, true] {
+            let mut input = names.map(|name| request(name.into())).to_vec();
+            if reversed {
+                input.reverse();
+            }
+            let stdcall = StdcallExports { kill_at: true, msvc, mingw: msvc, ..Default::default() };
+            let result = bald_test_support_par::par(|par| {
+                plan(par, (&[], &[]), &FxHashMap::default(), options(&input, stdcall), true, input.clone(), false)
+            })
+            .unwrap();
+            let left: Vec<_> =
+                result.requests.iter().map(|r| (r.name.to_string(), r.target_name().to_string())).collect();
+            let expected = match (msvc, reversed) {
+                (false, _) => [("w@", "w@@4"), ("x", "x"), ("z", "@z@8")],
+                (true, false) => [("w", "w@@4"), ("x", "x@4"), ("z", "z@8")],
+                (true, true) => [("w", "w@@4"), ("x", "x"), ("z", "@z@8")],
+            };
+            assert_eq!(left, expected.map(|(name, target)| (name.to_owned(), target.to_owned())), "{msvc} {reversed}");
+        }
+    }
+}

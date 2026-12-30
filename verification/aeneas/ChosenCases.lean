@@ -99,4 +99,32 @@ def UnnamedWay := unnamed
 def UnnamedOnce := unnamed
 def UnnamedTarget := unnamed
 
+/-- What `--kill-at` leaves of names. -/
+private def cut (names : List String) (last : Bool) : List String := names.map fun s => match (kill_at.cut (word s).bytes.deref last).match with
+  | .ok out => String.ofList (out.val.map fun b => Char.ofNat b.val)
+  | _ => "fails"
+/-- LLD cuts at the first `@`, and GNU ld at the last. -/
+def KillLast := cut ["w@@4"] true ++ cut ["w@@4"] false
+/-- Names of C++ stay. -/
+def KillCxx := cut ["?f@@Y"] false
+/-- `__fastcall` functions have one in front. -/
+def KillFast := cut ["@f@8"] false
+
+/-- LLD cuts the requests. -/
+def KillRequests := match (kill_at.cut_requests (vector [request "f@@4" "x"])).match with
+  | .ok l => match (merge_requests l 0#usize (.new _) (.new _)).match with
+    | .ok (r,_,_) => listed r false
+    | _ => none
+  | _ => none
+/-- GNU ld cuts what is left of them. -/
+private def killed (l : List ExportRequest) := match (merge_gnu_requests (vector l) 0#usize none).match with
+  | .ok (.Ok m,_) => match (kill_at.cut_merged m true).match with
+    | .ok m => listed (.Ok m) true
+    | _ => none
+  | _ => none
+/-- The least name before counts. -/
+def KillOrder := killed [request "f@8" "a",request "f@4" "b"]
+def KillMerged := killed [request "w@@4" "a"]
+def KillStays := killed [request "f@4" "a"]
+
 end ChosenCases

@@ -3824,6 +3824,8 @@ Those entries are the ones that the claim asks for: `windows_ok` for the rules o
 `planned_windows` and `planned_gnu` of PeLinkExported make `Planned` out of them, if Bald reads the same requests as the claim.
 For DLLs that export every definition, `windows_all` and `gnu_all` in [ChosenAutomatic](../verification/aeneas/ChosenAutomatic.lean) do the same, and `planned_all` of PeLinkExported gives
 `Planned` if Bald finds the definitions of `Link.automatic`.
+With `--kill-at`, [ChosenKillAt](../verification/aeneas/ChosenKillAt.lean) proves the names that are left and which export counts if several get one name, and `planned_cut` of
+PeLinkExported makes `Planned` out of it for GNU `ld`.
 
 For imports, `planned_grants` in [ImportGranted](../verification/aeneas/ImportGranted.lean) proves that Bald's plan and table give a loader exactly the imports in the list of needed ones, each in its own slot.
 `planned_grants` in [DelayGranted](../verification/aeneas/DelayGranted.lean) proves the same for DLLs that are loaded late.
@@ -3840,7 +3842,7 @@ random DLLs test them.
 
 **Next:**
 
-1. Which definitions `--export-all-symbols` exports (`add_all_symbols`, and the filter in `bald-pe-auto-export`), `--kill-at`, and the decorated names of targets (`stdcall_names`, `decorate_targets` in `bald-pe-write-exports`).
+1. Which definitions `--export-all-symbols` exports (`add_all_symbols`, and the filter in `bald-pe-auto-export`), and the decorated names of targets (`decorate_targets` in `bald-pe-write-exports`).
 2. What `imported` takes from the layout. That a table in the file gives the claim's view its imports and exports is proved
    ([ImportLoaded](../verification/aeneas/ImportLoaded.lean), [ExportLoaded](../verification/aeneas/ExportLoaded.lean), with [PeLinkLoaded](../verification/PeLinkLoaded.lean) for any
    linker). Open: that Bald copies the table to that place and sets the directory, and the same for the code.

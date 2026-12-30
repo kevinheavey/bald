@@ -78,12 +78,25 @@ def repeated (all : List α) : Option Nat :=
   let numbers := all.filterMap fun a => (view a).ordinal
   numbers.zipIdx.findSome? fun (n,i) => if (numbers.take i).contains n then some n else none
 
-/-- `rename` gives names that another export can have already. That one stays, and of several new ones the first. -/
-def renamed (rename : α → α) (all : List α) : List α :=
-  let name := fun (a : α) => (view a).name
-  let kept := Std.HashSet.ofList ((all.filter fun a => name (rename a) == name a).map name)
-  (all.foldl (init := (([] : List α),kept)) fun (out,seen) a =>
-    let b := rename a
-    if name b == name a then (b :: out,seen) else if seen.contains (name b) then (out,seen) else (b :: out,seen.insert (name b))).1.reverse
+/-! ### `--kill-at` -/
+
+/-- What `--kill-at` leaves of a name. LLD cuts at the first `@`, and GNU ld at the `last`. The `@` in front of a `__fastcall` function goes too, and
+names of C++ stay whole. -/
+def cut (last : Bool) (name : String) : String :=
+  let all := name.toList
+  if all.head? = some '?' then name else
+    let bare := if all.head? = some '@' then all.tail else all
+    let left := if last && bare.contains '@' then (bare.reverse.dropWhile (· != '@')).tail.reverse else bare.takeWhile (· != '@')
+    if left.isEmpty then name else String.ofList left
+
+/-- The first one for each name. -/
+def firstNamed (all : List α) : List α :=
+  (all.foldl (init := (([] : List α),(∅ : Std.HashSet String))) fun (out,seen) a =>
+    if seen.contains (view a).name then (out,seen) else (a :: out,seen.insert (view a).name)).1.reverse
+
+/-- `rename` cuts the name. If several get one name, the first counts, in the order of the names before. This is GNU ld's rule for all exports. LLD has
+it for definitions that nobody named, except that its order is that of a hash table. It cuts the names of requests before it merges them. -/
+def cutNamed (rename : α → α) (all : List α) : List α :=
+  firstNamed view ((all.mergeSort fun a b => decide ((view a).name ≤ (view b).name)).map rename)
 
 end PeLink.Link

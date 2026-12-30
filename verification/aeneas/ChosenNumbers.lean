@@ -125,7 +125,7 @@ private theorem counted_ok {it gnu} {rs : alloc.vec.Vec ExportRequest} {claimed 
         rintro _ ⟨⟩
 
 /-- The requests of a map in some order. -/
-private theorem collected {m : HashMap Name ExportRequest} {vs v}
+theorem collected {m : HashMap Name ExportRequest} {vs v}
     (one : std.collections.hash.map.HashMap.into_values m = ok vs)
     (made : core.iter.traits.iterator.Iterator.collect.default (std.collections.hash.map.IntoValues.Insts.CoreIterTraitsIteratorIterator
       Name ExportRequest alloc.alloc.Global) (core.iter.traits.collect.FromIteratorVec ExportRequest) vs = ok v) :

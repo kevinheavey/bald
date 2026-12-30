@@ -475,7 +475,7 @@ private def strip (w : Wish) : Wish := {w with directive := false}
 theorem gnu_merged {requests : alloc.vec.Vec ExportRequest} {n : Std.Usize} {w m w'} (plain : ∀ r ∈ requests.val, other r = none)
     (ran : merge_gnu_requests requests n w = ok (.Ok m,w')) : Once m ∧ (∀ k r, held m k = some r → listed r = k) ∧
       (∀ x ∈ wishes requests.val n.val, ∃ e ∈ m.entries, seen e.2 = {x with directive := false}) ∧
-      ∀ e ∈ m.entries, ∃ x ∈ wishes requests.val n.val, seen e.2 = {x with directive := false} := by
+      (∀ e ∈ m.entries, ∃ x ∈ wishes requests.val n.val, seen e.2 = {x with directive := false}) ∧ ∀ e ∈ m.entries, other e.2 = none := by
   unfold merge_gnu_requests at ran
   obtain ⟨n',least,ran⟩ := bound ran
   have least : n'.val = min n.val requests.val.length := by
@@ -571,7 +571,8 @@ theorem gnu_merged {requests : alloc.vec.Vec ExportRequest} {n : Std.Usize} {w m
       exact Bool.eq_iff_iff.mpr (by simpa [wish,named_plain (members r mem)] using ⟨congrArg spelled,SpelledOrder.spelled_inj⟩)
     rw [by_name_,lists,List.filter_map]
     rfl
-  refine ⟨left_.once,fun k r at_ => (named_plain (left_.plain k r at_).2).trans (left_.plain k r at_).1,fun x mem => ?_,fun e mem => ?_⟩
+  refine ⟨left_.once,fun k r at_ => (named_plain (left_.plain k r at_).2).trans (left_.plain k r at_).1,fun x mem => ?_,fun e mem => ?_,
+    fun e mem => (left_.plain _ _ ((held_iff left_.once).mpr ⟨e,mem,rfl,rfl⟩)).2⟩
   · -- The name of a wish is that of a request.
     have stood := (standing_iff id single (n := x.name)).mpr ⟨mem,rfl⟩
     obtain ⟨k,called⟩ : ∃ k, x.name = spelled k := by

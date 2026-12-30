@@ -9,7 +9,7 @@ A `Row` is one export of the plan, with a name, a number and what it leads to. `
 planner is proved to return such rows, and its writer to store them, so the two meet in `exported_rows`. -/
 namespace PeLink.Meaning
 open CoreLink
-open PeLink.Link (mergeWindows mergeGnu windows_wishes gnu_wishes)
+open PeLink.Link (mergeWindows mergeGnu windows_wishes gnu_wishes cutNamed firstNamed cutNamed_map cutNamed_mem Wish.cut)
 
 /-- A row is what `a` asks for. -/
 structure Row.Answers (r : Row) (a : Ask) : Prop where
@@ -83,15 +83,19 @@ theorem planned_gnu {l : Link} {rows : List Row} {asks : List Ask}
     exact ⟨_,List.mem_map_of_mem asked,grants.name,grants.nameless,grants.ordinal,grants.target⟩
 
 /-- Without `--export-all-symbols` the command asks for what the options and the objects say. -/
-theorem asked_plain {l : Link} (h : l.exportsAll = false) : l.asked = l.options.exports := by
-  simp [Link.asked,Link.automatic,h]
+theorem wanting_plain {l : Link} (h : l.exportsAll = false) : l.wanting = l.options.exports := by
+  have none_ : l.automatic = [] := by unfold Link.automatic; split <;> simp [Link.definitions,h,cutNamed,firstNamed]
+  simp [Link.wanting,none_]
+
+/-- Unless GNU ld cuts names, that is all. -/
+theorem asked_whole {l : Link} (h : (l.options.bfd && l.options.job.killAt) = false) : l.asked = l.wanting := by simp [Link.asked,h]
 
 /-- What a DLL is asked for if it exports definitions that nobody named. -/
-theorem asked_wishes (l : Link) : l.asked.map Ask.wish = joined (!l.options.bfd) (l.options.exports.map Ask.wish) (l.automatic.map Ask.wish) := by
+theorem asked_wishes (l : Link) : l.wanting.map Ask.wish = joined (!l.options.bfd) (l.options.exports.map Ask.wish) (l.automatic.map Ask.wish) := by
   have named (b : List Ask) (n : String) : (Std.HashSet.ofList (b.map (·.name))).contains n = (b.map Ask.wish).any (·.name == n) := by
     rw [Std.HashSet.contains_ofList]
     exact Bool.eq_iff_iff.mpr (by simp [Ask.wish])
-  unfold Link.asked joined
+  unfold Link.wanting joined
   dsimp only
   have kept : (l.options.exports.filter fun a => !(a.directive && (if l.options.bfd then ∅ else Std.HashSet.ofList (l.automatic.map (·.name))).contains a.name)).map Ask.wish =
       (l.options.exports.map Ask.wish).filter fun w => !(!l.options.bfd && w.directive && (l.automatic.map Ask.wish).any (·.name == w.name)) := by
@@ -108,16 +112,24 @@ theorem asked_wishes (l : Link) : l.asked.map Ask.wish = joined (!l.options.bfd)
   simp only [Function.comp_apply,named,kept]
   rfl
 
-/-- **A DLL that exports every definition**: rows for the requests that are left and for the definitions that the claim lists, whatever their order,
-are what the command asks for. -/
-theorem planned_all {l : Link} {rows : List Row} {chosen own : List Link.Wish} (named : ∀ a ∈ l.asked, ∀ n, a.target ≠ .inl (.address n))
-    (merged : ∀ w, w ∈ chosen.map unmarked ↔ w ∈ (l.options.exports.map Ask.wish).map unmarked)
-    (listed : ∀ w, w ∈ own.map unmarked ↔ w ∈ (l.automatic.map Ask.wish).map unmarked)
-    (all : ∀ w ∈ joined (!l.options.bfd) chosen own, ∃ r ∈ rows, r.Grants {w with directive := false})
-    (only : ∀ r ∈ rows, ∃ w ∈ joined (!l.options.bfd) chosen own, r.Grants {w with directive := false}) : Planned l rows := by
-  have same (w : Link.Wish) : w ∈ (joined (!l.options.bfd) chosen own).map unmarked ↔ w ∈ (l.asked.map Ask.wish).map unmarked := by
-    rw [asked_wishes,joined_unmarked,joined_unmarked]
-    simp only [joined,List.mem_append,List.mem_filter,merged,listed,Bool.not_eq_true',List.any_eq_false,Bool.and_eq_false_iff]
+/-- Lists that say the same say the same of cut names too. -/
+theorem cut_same {last : Bool} {A B : List Link.Wish} (single : ∀ a ∈ A.map unmarked, ∀ b ∈ A.map unmarked, a.name = b.name → a = b)
+    (same : ∀ w, w ∈ A.map unmarked ↔ w ∈ B.map unmarked) (w : Link.Wish) :
+    w ∈ (cutNamed id (Wish.cut last) A).map unmarked ↔ w ∈ (cutNamed id (Wish.cut last) B).map unmarked := by
+  rw [cutNamed_map (view' := id) (rename' := Wish.cut last) id unmarked (fun _ => rfl) (fun _ => rfl),
+    cutNamed_map (view' := id) (rename' := Wish.cut last) id unmarked (fun _ => rfl) (fun _ => rfl),cutNamed_mem id single,
+    cutNamed_mem id fun a ma b mb => single a ((same a).mpr ma) b ((same b).mpr mb)]
+  simp only [same]
+
+/-- The names of definitions after LLD cut them. -/
+theorem automatic_cut {l : Link} (cuts : l.options.cuts = true) : l.automatic.map Ask.wish = cutNamed id (Wish.cut false) (l.definitions.map Ask.wish) := by
+  unfold Link.automatic
+  rw [ite_eq_left cuts]
+  exact cutNamed_map _ _ (fun _ => rfl) fun _ => rfl
+
+private theorem planned_same {l : Link} {rows : List Row} {W : List Link.Wish} (named : ∀ a ∈ l.asked, ∀ n, a.target ≠ .inl (.address n))
+    (same : ∀ w, w ∈ W.map unmarked ↔ w ∈ (l.asked.map Ask.wish).map unmarked)
+    (all : ∀ w ∈ W, ∃ r ∈ rows, r.Grants {w with directive := false}) (only : ∀ r ∈ rows, ∃ w ∈ W, r.Grants {w with directive := false}) : Planned l rows := by
   refine planned_grants named (fun w mem => ?_) fun r mem => ?_
   · obtain ⟨v,mv,is⟩ := List.mem_map.mp ((same _).mpr (List.mem_map_of_mem mem))
     simp only [unmarked,Link.Wish.mk.injEq] at is
@@ -133,6 +145,40 @@ theorem planned_all {l : Link} {rows : List Row} {chosen own : List Link.Wish} (
     refine ⟨w,mw,grants.name.trans one.symm,grants.nameless.trans five.symm,four ▸ grants.ordinal,?_⟩
     rw [two,three]
     exact grants.target
+
+private theorem wanting_same {l : Link} {chosen own : List Link.Wish}
+    (merged : ∀ w, w ∈ chosen.map unmarked ↔ w ∈ (l.options.exports.map Ask.wish).map unmarked)
+    (listed : ∀ w, w ∈ own.map unmarked ↔ w ∈ (l.automatic.map Ask.wish).map unmarked) (w : Link.Wish) :
+    w ∈ (joined (!l.options.bfd) chosen own).map unmarked ↔ w ∈ (l.wanting.map Ask.wish).map unmarked := by
+  rw [asked_wishes,joined_unmarked,joined_unmarked]
+  simp only [joined,List.mem_append,List.mem_filter,merged,listed,Bool.not_eq_true',List.any_eq_false,Bool.and_eq_false_iff]
+
+/-- **A DLL that exports every definition**: rows for the requests that are left and for the definitions that the claim lists, whatever their order,
+are what the command asks for. -/
+theorem planned_all {l : Link} {rows : List Row} {chosen own : List Link.Wish} (named : ∀ a ∈ l.asked, ∀ n, a.target ≠ .inl (.address n))
+    (whole : (l.options.bfd && l.options.job.killAt) = false)
+    (merged : ∀ w, w ∈ chosen.map unmarked ↔ w ∈ (l.options.exports.map Ask.wish).map unmarked)
+    (listed : ∀ w, w ∈ own.map unmarked ↔ w ∈ (l.automatic.map Ask.wish).map unmarked)
+    (all : ∀ w ∈ joined (!l.options.bfd) chosen own, ∃ r ∈ rows, r.Grants {w with directive := false})
+    (only : ∀ r ∈ rows, ∃ w ∈ joined (!l.options.bfd) chosen own, r.Grants {w with directive := false}) : Planned l rows :=
+  planned_same named (fun w => by rw [asked_whole whole]; exact wanting_same merged listed w) all only
+
+/-- **The same if GNU ld cuts the names.** -/
+theorem planned_cut {l : Link} {rows : List Row} {chosen own : List Link.Wish} (named : ∀ a ∈ l.asked, ∀ n, a.target ≠ .inl (.address n))
+    (cuts : (l.options.bfd && l.options.job.killAt) = true)
+    (single : ∀ a ∈ (joined false chosen own).map unmarked, ∀ b ∈ (joined false chosen own).map unmarked, a.name = b.name → a = b)
+    (merged : ∀ w, w ∈ chosen.map unmarked ↔ w ∈ (l.options.exports.map Ask.wish).map unmarked)
+    (listed : ∀ w, w ∈ own.map unmarked ↔ w ∈ (l.automatic.map Ask.wish).map unmarked)
+    (all : ∀ w ∈ cutNamed id (Wish.cut true) (joined false chosen own), ∃ r ∈ rows, r.Grants {w with directive := false})
+    (only : ∀ r ∈ rows, ∃ w ∈ cutNamed id (Wish.cut true) (joined false chosen own), r.Grants {w with directive := false}) : Planned l rows := by
+  have bfd : (!l.options.bfd) = false := by simp only [Bool.and_eq_true] at cuts; simp [cuts.1]
+  refine planned_same named (fun w => ?_) all only
+  have : l.asked.map Ask.wish = cutNamed id (Wish.cut true) (l.wanting.map Ask.wish) := by
+    unfold Link.asked
+    rw [ite_eq_left cuts]
+    exact cutNamed_map _ _ (fun _ => rfl) fun _ => rfl
+  rw [this]
+  exact cut_same single (fun w => by have := wanting_same merged listed w; rwa [bfd] at this) w
 
 /-- The addresses of the symbols that rows lead to are those of the definitions. -/
 def Reached (l : Link) (im : Image) (rows : List Row) (place : String → Nat) : Prop :=

@@ -68,6 +68,9 @@ structure Options where
 /-- The machine of the output, once the inputs are read. -/
 def Options.machine (o : Options) : Machine := o.job.target
 
+/-- LLD's `--kill-at`, which only i386 has. It cuts the names of requests before it merges them. GNU ld cuts names at the end (`Link.asked`). -/
+def Options.cuts (o : Options) : Bool := !o.bfd && o.job.killAt && o.machine == .i386
+
 /-! ## Exports -/
 
 private def readOrdinal (s : String) : Result Nat := match s.toNat? with
@@ -373,10 +376,10 @@ def Options.gather [Disk m] (o : Options) (lax : Bool := false) : m Gathered := 
   let more := (slots ++ asked ++ helper).filter (!known ·)
   let final ← if more.isEmpty then pure first else gatherWith rules own {o.job with roots := o.job.roots ++ more.toArray}
   let exports := all.exports.map fun a =>
-    {a.plain o.job.style all.machine with target := a.target.map id spell}
+    let a := a.plain o.job.style all.machine
+    {a with name := if all.cuts then cut false a.name else a.name, target := a.target.map id spell}
   let exports := if o.bfd then (mergeGnu Ask.wish (fun a r => {a with ordinal := r.ordinal, nameless := r.nameless}) exports).chosen else
     (mergeWindows Ask.wish ({· with directive := false}) exports).chosen
-  let exports := if o.job.killAt && all.machine == .i386 then renamed Ask.wish (fun a => {a with name := Offered.killAt a.name}) exports else exports
   let job := if o.library && !o.based then
       {final.job with base := if final.job.target = .i386 then 0x10000000 else 0x180000000} else final.job
   let job ← Disk.lift (movable job (all.library || !exports.isEmpty || all.exportAll))
