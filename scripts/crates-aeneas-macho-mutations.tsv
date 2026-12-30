@@ -181,7 +181,8 @@ MachoLastSymbol	macho-reloc	src/lib.rs	symbol.is_none() || last.symbol != symbol
 MachoKnownChoice	macho-reloc	macho-known-addresses:src/lib.rs	!(symbol.is_weak_def() && symbol.is_ext())	!(symbol.is_weak_def() && !symbol.is_ext())	some 36864	some 16420	MachoKnown	known_symbol
 MachoSlotName	macho-reloc	src/lib.rs	|| sym.is_absolute()) && !sym.is_ext()	|| sym.is_absolute()) && sym.is_ext()	some 20480	some 0	MachoRelocLookups	symbol_law
 MachoFieldDistance	macho-reloc	src/lib.rs	place - i128::from(symbol.n_value)	i128::from(symbol.n_value) - place	some 4	some 0	MachoRelocEnds	ends_law
-MachoThreadChoice	macho-reloc	src/lib.rs	let def = if entry.is_weak_def() {	let def = if entry.is_absolute() {	some false	some true	MachoRelocThreads	valid_is
+MachoThreadChoice	macho-reloc	macho-reloc-target:src/lib.rs	        && entry.is_ext()	        && !entry.is_ext()	some false	some true	MachoTargets	definition_is
+MachoThreadHeader	macho-reloc	src/lib.rs	kind == Some(bald_macho_types::S_THREAD_LOCAL_VARIABLES)	kind.is_none_or(|kind| kind == bald_macho_types::S_THREAD_LOCAL_VARIABLES)	some false	some true	MachoRelocThreads	valid_is
 MachoPairAddend	macho-reloc	macho-read:src/pairs.rs	value: reloc.arm64_addend()	value: i64::from(reloc.symbolnum())	some [(1, -16, false)]	some [(1, 16777200, false)]	MachoRelocPairs	pairs_exact
 MachoPairHalf	macho-reloc	macho-read:src/pairs.rs	self.after_subtractor = true;	self.after_subtractor = arm64;	some [(0, 0, false), (1, 0, true)]	some [(0, 0, false), (1, 0, false)]	MachoRelocPairs	pairs_exact
 MachoTargetOffset	macho-reloc	macho-reloc-target:src/lib.rs	os.addr + pl.offset + (value - in_sec.addr)	os.addr + (value - in_sec.addr)	some 16420	some 16388	MachoTargets	finals

@@ -328,6 +328,10 @@ def MachoThreadChoice : Option Bool := observed do
   match r with
   | .Ok _ => ok true
   | .Err _ => ok false
+/-- The Mach header, which is in no section. -/
+def MachoThreadHeader : Option Bool := observed do
+  let c ← context 0x13#u32
+  RelocContext.is_tlv_definition c (.Common 0#u64)
 end
 
 end MachoRelocCases

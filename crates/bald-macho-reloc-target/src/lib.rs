@@ -182,28 +182,40 @@ pub struct RelocTargetContext<'a> {
     pub demangle: bool,
 }
 
+/// What a symbol of `object` stands for: the object's own definition, unless
+/// it has none or, for a global weak one, another file's was chosen.
+#[inline]
+pub fn definition(
+    object: &MachoObject,
+    id: ObjectId,
+    symbol: SymbolId,
+    object_names: &ObjectNames,
+    globals: &NameMap<Def>,
+) -> Option<Def> {
+    let entry = &object.symbols[symbol.index()];
+    if entry.is_absolute() {
+        return Some(Def::Absolute { value: entry.n_value });
+    }
+    if !entry.is_defined_sect() {
+        return globals.get(&object_names.get(InputSymbolId::new(id, symbol))).copied();
+    }
+    if entry.is_weak_def()
+        && entry.is_ext()
+        && let Some(&chosen) = globals.get(&object_names.get(InputSymbolId::new(id, symbol)))
+    {
+        return Some(chosen);
+    }
+    Some(Def::Section { obj: id, sect: object.sym_sect[symbol.index()], value: entry.n_value })
+}
+
 pub fn reloc_target(context: &RelocTargetContext<'_>, oi: ObjectId, r: RelocationInfo) -> Result<u64> {
     let RelocTargetContext { out_secs, placements, objects, object_names, globals, demangle } = context;
     let obj = &objects[oi.index()];
     if r.is_extern() {
         let symbol_id = SymbolId::from_raw(r.symbolnum());
         let sym = &obj.symbols[symbol_id.index()];
-        if sym.is_absolute() {
-            return Ok(sym.n_value);
-        }
-        if sym.is_defined_sect() {
-            if sym.is_weak_def()
-                && sym.is_ext()
-                && let Some(&def) = globals.get(&object_names.get(InputSymbolId::new(oi, symbol_id)))
-            {
-                return Ok(final_addr(out_secs, placements, objects, def));
-            }
-            let def = Def::Section { obj: oi, sect: obj.sym_sect[symbol_id.index()], value: sym.n_value };
-            return Ok(final_addr(out_secs, placements, objects, def));
-        }
-        let name = object_names.get(InputSymbolId::new(oi, symbol_id));
-        match globals.get(&name) {
-            Some(&def) => Ok(final_addr(out_secs, placements, objects, def)),
+        match definition(obj, oi, symbol_id, object_names, globals) {
+            Some(def) => Ok(final_addr(out_secs, placements, objects, def)),
             // Undefined names are reported before layout: this one is a
             // dylib's, or left for dyld to look up.
             None => Err(bald_error::resolution(format!(
