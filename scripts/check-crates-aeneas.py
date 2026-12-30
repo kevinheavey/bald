@@ -797,6 +797,8 @@ class Shared:
 
     def __init__(self, out, crates={}):
         self.lock, self.verdicts, self.crates = threading.Lock(), {}, crates
+        # What the theorems leave out, as printed.
+        self.partly = set()
         # Jobs wait for each other, so this limits the processes and not the threads.
         self.slots = threading.Semaphore(PROCESSES)
         self.build, self.references = None, set()
@@ -1029,9 +1031,8 @@ class Mode:
             # The entry's own models, and those of the translations that it uses.
             entries = [crate, *(self.shared.crates[used] for used in crate["uses"])]
             models = dict.fromkeys(item for entry in entries for item, body in entry["models"].items() if FAILS.search(body))
-            if models:
-                generated = [file.rstrip("!") for file in files[:1]] + [generated_name(used) for used in crate["uses"]]
-                report += f" #returns{quoted(generated)} #models{quoted(models)}"
+            generated = [file.rstrip("!") for file in files[:1]] + [generated_name(used) for used in crate["uses"]]
+            report += f" #returns{quoted(generated)} #models{quoted(models)}"
         if theorems is not None and (graph := self.tools.get("graph")):
             report += f' #graph "{graph}/{cwd.parent.name}.tsv"'
         (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
@@ -1156,18 +1157,22 @@ class Mode:
                 code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)
                 found += lines
             if code:
-                raise ValueError(f"the proofs of {name} failed\n{found if alone else separate}")
+                raise ValueError(f"the proofs of {name} failed\n{found if separate in found else separate}")
         report += found
         if never := re.findall(r"^never \S+:(\S+) (\S+) (\S+)$", report, re.M):
             raise ValueError("\n".join(f"{theorem} is about {function}, which never returns, since the model of {model} always fails"
                                        for theorem, function, model in never)
                              + f"\nReplace the model for {name}, or give it the value \"arbitrary\"")
-        if self.tools.get("partly") and self.checks:
-            # Whether the hypotheses lead to such a model is for a reader to find out.
-            audited = {theorem for theorems in crate["modules"].values() for theorem in theorems}
-            for theorem, function, model in sorted(set(re.findall(r"^partly \S+:(\S+) (\S+) (\S+)$", report, re.M))):
-                if any(theorem == own or theorem.endswith(f".{own}") for own in audited):
-                    print(f"{name}: {theorem} is about {function}, which can reach the model of {model}", flush=True)
+        for function in re.findall(r"^unfinished (\S+)$", report, re.M):
+            print(f"Partly {name}: it takes too long to find out whether {function} calls something without a meaning", flush=True)
+        # Whether the hypotheses lead to such a model is for a reader to find out.
+        audited = {theorem for theorems in crate["modules"].values() for theorem in theorems}
+        for theorem, function, model in sorted(set(re.findall(r"^partly \S+:(\S+) (\S+) (\S+)$", report, re.M))):
+            line = f"Partly {name}: {theorem} says nothing about runs in which {function} gets to {model}, which has no meaning"
+            # Both modes find most of them.
+            if any(theorem == own or theorem.endswith(f".{own}") for own in audited) and line not in self.shared.partly:
+                self.shared.partly.add(line)
+                print(line, flush=True)
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
             unused[theorem].setdefault(module, []).append((int(first), int(last)))
         # Lean breaks the line of a report about a long name.
@@ -1369,8 +1374,6 @@ def main():
     parser.add_argument("--check", action="store_true", help="validate the catalogs (all without --format) and run no tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
     parser.add_argument("--keep-going", action="store_true", help="after a failure, check the other crates and edits as well")
-    parser.add_argument("--partly", action="store_true",
-                        help="also list the audited theorems about functions that can reach a model that always fails")
     parser.add_argument("--graph", type=Path, metavar="DIR",
                         help="write to this new directory what each theorem assumes and uses, for unshown.py. This checks only "
                              "the clean proofs, with overflow checks")
@@ -1421,7 +1424,6 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
-    found["partly"] = args.partly
     if args.graph:
         if len(catalogs) > 1:
             parser.error("--graph takes one catalog at a time")

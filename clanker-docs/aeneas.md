@@ -2294,8 +2294,10 @@ One of them proves the whole crate as shipped. The others prove only the modules
   equal by `rfl`, unless its types are generated structures.
 - `[models]` defines foreign items. All `anyhow` errors are the same value.
   `"fail"` marks an item that no proof reaches. The script refuses a theorem whose statement mentions a function that fails on
-  every path because of such a model: "if it returns" would be true of nothing. With `--partly` it also lists the audited theorems about
-  functions that can reach one on some path. These say nothing about the inputs that lead there. An entry can instead leave foreign
+  every path because of such a model: "if it returns" would be true of nothing. It also prints a line `Partly` for each audited theorem about
+  a function that can reach one on some path, or something that Aeneas's library leaves out: such a theorem says nothing about the inputs
+  that lead there. The library lacks some unchecked accesses, and `size_hint` of iterators such as those of slices, where it always fails with `undef`.
+  A gap that shows only with the instance that a theorem itself gives to a generic function is not found. An entry can instead leave foreign
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
 - `opaque` names items of the crate itself whose bodies stay out of the translation, for
