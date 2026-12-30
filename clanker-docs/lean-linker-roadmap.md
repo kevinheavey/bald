@@ -247,7 +247,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
 | [133](#stream-133-proofs-that-keep-passing) | Keep every proof passing on `main`, repair those that no longer match Bald and make them last | Now |
 | [134](#stream-134-valid-webassembly-modules) | Prove that valid files give a valid WebAssembly module | Finished |
-| [135](#stream-135-webassembly-code-and-data) | Prove that Bald fills in the code and data of a WebAssembly module as the claim asks | Now |
+| [135](#stream-135-webassembly-code-and-data) | Prove that Bald fills in the code and data of a WebAssembly module as the claim asks, and [the fields of ELF sections](#stream-135-fields-of-elf-sections) | Paused |
 | [136](#stream-136-webassembly-sections) | Prove that Bald writes the imports, exports, tables and limits that the claim asks for | Now |
 | [137](#stream-137-webassembly-liveness) | Prove that Bald keeps everything that a WebAssembly module needs | Now |
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Paused for ELF |
@@ -3474,7 +3474,7 @@ The same for one stub of an indirect function, if its word has the right relocat
 3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions, and
    that Bald writes the fields whose instruction stays (`FieldsWritten`), and right code where it does without a word of the GOT (`GotRight`) or uses a cheaper access to a
    thread-local variable (`ThreadWritten`). For whole sections, `All.right` of `SectionRight` gives `Case.holds` for what the loop over the relocations leaves. `program_section` of `WholeSection` does so from Bald's tables and the layout alone, for programs and shared libraries with plain fields, merged constants, calls, words for the loader, uses of the GOT, and all accesses to thread-local variables. By `program_decided` of `WholeStops`, a value that doesn't fit stops the link, except in fields of 8 and 16 bits. Next, by the session of
-   [stream 135](#elf-first): [what that still assumes](claim-stages.md#contents), which is mostly that Bald's tables have the right addresses (`Slots.Enough` of 123, places of 125); then sections that Bald
+   [stream 135](#stream-135-fields-of-elf-sections): [what that still assumes](claim-stages.md#contents), which is mostly that Bald's tables have the right addresses (`Slots.Enough` of 123, places of 125); then sections that Bald
    relocates in parts, and references to discarded sections.
 4. `write_x86_64` in `bald-output-dyn-tables` calls the proved writer of the PLT, and `write_iplt` in `bald-output-synthetic` writes the stubs. Both keep a writable borrow of `ImageMut<'_>` in a
    structure or closure, which waits for stream 157. That the code reaches the words is
@@ -3889,6 +3889,35 @@ their places. The loop that shortens each function, in a crate where Aeneas can 
 Aeneas can't translate a loop over `Object::relocs` yet. Then prove it with these theorems, and land both together.
 
 **Done when** both stages are proved about Bald, given the numbers.
+
+### Stream 135: fields of ELF sections
+
+Paused on 2026-12-30. This is the part of `Contents` about code and data of the inputs, for x86-64 in GNU mode ([the theorems and their files](claim-stages.md#contents)).
+
+**Proved:** `program_decided` in [WholeStops](../verification/aeneas/WholeStops.lean). For a section of a program or a shared library, the loop over its relocations either stops with an error, or `Case.holds` accepts
+the section. That covers plain fields, merged constants, calls, uses of the GOT, words for the loader and accesses to thread-local variables, changed or not. `new_whole` in
+[ApplyImage](../verification/aeneas/ApplyImage.lean) has the state that `Section::new` builds from the layout's tables.
+
+**What it takes as given** (`Held` in [WholeSection](../verification/aeneas/WholeSection.lean) and the structure of each kind of record):
+
+- The addresses in Bald's table are those of the layout (`here`, `block`, `thread`), from 125. For merged constants they are those of the right pieces (`fragments`), from 84.
+- Each word of the GOT, each descriptor and each entry of the PLT does what it is for (`words`, `threads`, `filled`, `entry`, `sent`), from 123 and 146. [GotFilled](../verification/aeneas/GotFilled.lean)
+  proves this for the words that Bald writes.
+- The loader changes only words that a relocation of the section names (`writes`, `entries`), and gives them their addresses (`pointers`), from 151.
+- The file has the bytes that the loop leaves (`bytes`): no later writer changes them.
+- Fields of 8 and 16 bits have values that fit, and the code is none of [the rare forms](claim-stages.md#contents) that the claim doesn't accept (`Fine`).
+
+**Next**, in this order:
+
+1. Take the assumptions about the GOT from Bald's table. `claude/stream-135-got` has it in `WholeSlots`: if each entry of the table does what it is for (`Served`), then `words`, `threads` and `filled` hold.
+   These theorems are proved. Open is one lemma of its example (`no_globals` in `SharedExample`), and the module isn't in the catalog yet. Then prove `Served` from `GotFilled`.
+2. Sections that Bald relocates in parts. `parts::split` divides code sections of at least 64 MiB with 2^18 relocations or more, and sections that aren't loaded with 2^17 or more. The theorems are about one part
+   from offset 0 (`S.base = 0`). They need any offset, and that the parts share no byte (`code_part` checks it). `parts::apply` collects writable slices in a vector, and nobody has tried to translate that.
+3. References to discarded sections (`absent` in `row.rs`), sections that lose bytes or have a flipped branch, and `apply` itself, which reads the relocations and makes the caches around the loop.
+4. LLD mode: [what it changes](claim-stages.md#contents). `Whole.gnu` is where the theorems assume GNU mode.
+
+25 theorems of this stream have no example yet ([without-example.tsv](../verification/aeneas/without-example.tsv)). They belong to the older, intermediate form for freestanding links, not to this one,
+and are left for later: they need an example of a whole freestanding link, or go away with that form.
 
 ## Stream 136: WebAssembly sections
 

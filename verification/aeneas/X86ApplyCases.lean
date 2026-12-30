@@ -117,6 +117,20 @@ def LibraryBlock : Option Int := match (tls.dtp_base (library 21#u32)).match wit
   | .ok b => some b.val
   | _ => none
 
+set_option linter.unusedTactic false in
+/-- What a shared library has for the loader. -/
+def shared : bald_output_apply_types.DynamicLayout (σ := Model) := {(by repeat' (first | exact () | exact none | exact false | exact [] | exact 0#usize | exact 0#u64 | exact 0#u32 | exact 0#u16 | exact 0#u8 | exact 0#i64 | exact 0#i32 | exact Slice.from [] (by simp) | exact alloc.vec.Vec.new _ | exact "" | constructor!) : bald_output_apply_types.DynamicLayout (σ := Model)) with shared := true}
+
+/-- `Section::new` keeps the layout for the loader of a shared library. -/
+def LibraryLoader : Option Bool := match (find_dynamic {calling.layout with dynamic := some shared}).match with
+  | .ok d => some d.isSome
+  | _ => none
+
+/-- A local symbol is no global one. -/
+def LibraryGlobal : Option Bool := match (library 4#u32).global.match with
+  | .ok g => some g.isNone
+  | _ => none
+
 /-- A distance of 4 GiB doesn't fit, and the link stops. -/
 def OffsetRange : Option Bool := match (tls.put_i32 false (section_ [0, 0, 0, 0]) (library 19#u32) 0x100000000#i64 (toStr "")).match with
   | .ok (.Ok _, _) => some true
