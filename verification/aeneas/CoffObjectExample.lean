@@ -43,5 +43,14 @@ theorem both : ∃ o h rows old new, PeLink.readObject "a" (bytes data.val) = .o
   obtain ⟨h,rows,old,new,all⟩ := CoffReads.object_exact (by rw [show data.val = wholeBytes from Slice.from_val ..]; decide +kernel) headers_run symbols_run object_run lean
   exact ⟨o,h,rows,old,new,lean,all⟩
 
+run_def listed : CoffObject.symbol_index object
+
+/-- The index that `Symbols::index` makes of its symbols, since one of them declares a section. The only external symbol is in row 0. -/
+theorem second_index : object.symbols.index = none ∧ listed.externals.val.map (·.index.val) = [0] ∧
+    ∃ rows : _root_.Array PeLink.Row, CoffIndex.Lists rows.toList (CoffTable.shown listed) := by
+  obtain ⟨_,_,rows,_,_,_,all⟩ := both
+  exact ⟨rfl,by decide +kernel,rows,all.index _ listed_run⟩
+
 #print axioms both
+#print axioms second_index
 end CoffObjectExample

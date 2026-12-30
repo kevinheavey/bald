@@ -4186,7 +4186,7 @@ All leave out ARM64EC. For MinGW's `ld.lld` nobody may define a fallback's name 
 
 - two places that Aeneas doesn't translate yet ([stream 157](#shared-parts)). `distinct` leaves out aliases that only repeat another one, from 4,096 aliases on: `Thins` assumes that it leaves out no others, and
   `thin_same` proves that this changes nothing. `stop_anti_chains` ends aliases to a name that is only an anti-dependency. Proofs for rewritten versions of both are on the branch `claude/stream-144-waits-for-157`;
-- that `symbol_index`, `weak_external` and `symbol_name` give what is in the file (stream 145 has it in `object_exact`, the first for objects in which no symbol declares a section), and what `nonzero_definitions` finds;
+- that `symbol_index`, `weak_external` and `symbol_name` give what is in the file (stream 145 has all three in `object_exact`), and what `nonzero_definitions` finds;
 - the order of the names in `ordered`, which the output's symbols follow;
 - what this means for the garbage collector ([stream 148](#stream-148-pe-liveness)).
 

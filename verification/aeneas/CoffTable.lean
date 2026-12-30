@@ -36,7 +36,7 @@ theorem mapped {I T F U : Type} {it : core.iter.traits.iterator.Iterator I T} {i
 
 /-- To change one, Bald first decodes all. -/
 theorem change_exact {s : symbols.Symbols} {n : Nat} {g : Nat → bald_coff_types.Symbol} (r : Reads s n g) (top : n ≤ Std.Usize.max) :
-    ∃ v back_, symbols.Symbols.change s = ok (v,back_) ∧ v.val.length = n ∧ (∀ i < n, v.val[i]? = some (g i)) ∧ ∀ w, (back_ w).table = .Changed w := by
+    ∃ v back_, symbols.Symbols.change s = ok (v,back_) ∧ v.val.length = n ∧ (∀ i < n, v.val[i]? = some (g i)) ∧ ∀ w, (back_ w).table = .Changed w ∧ (back_ w).index = none := by
   obtain ⟨l,len,lv⟩ := r.len
   unfold symbols.Symbols.change
   cases kind : s.table with
@@ -58,12 +58,12 @@ theorem change_exact {s : symbols.Symbols} {n : Nat} {g : Nat → bald_coff_type
       exact this
     rw [are'] at mapped_
     obtain ⟨v,run,vv⟩ := mapped_.collect (by simp; exact top)
-    refine ⟨v,fun w => ⟨.Changed w,none,none⟩,?_,by rw [vv]; simp,fun i lt => ?_,fun _ => rfl⟩
+    refine ⟨v,fun w => ⟨.Changed w,none,none⟩,?_,by rw [vv]; simp,fun i lt => ?_,fun _ => ⟨rfl,rfl⟩⟩
     · rw [kind] at len' run
       simp only [bald_par.Once.Insts.CoreDefaultDefault.default,symbols.Symbols.iter,len',core.iter.traits.iterator.Iterator.map.default,run,bind_ok,bind_tc_ok]
     · rw [vv,List.getElem?_map,List.getElem?_range' (by omega)]; simp
   | Changed v =>
-    refine ⟨v,_,by simp only [bald_par.Once.Insts.CoreDefaultDefault.default,bind_ok,bind_tc_ok]; rfl,?_,fun i lt => ?_,fun _ => rfl⟩
+    refine ⟨v,_,by simp only [bald_par.Once.Insts.CoreDefaultDefault.default,bind_ok,bind_tc_ok]; rfl,?_,fun i lt => ?_,fun _ => ⟨rfl,rfl⟩⟩
     · rw [← lv]
       unfold symbols.Symbols.len at len
       rw [kind] at len
@@ -97,12 +97,12 @@ theorem put_other : ∀ (ds : List (Std.Usize × bald_coff_types.Symbol)) (g : N
 
 theorem patched {n : Nat} (top : n ≤ Std.Usize.max) : ∀ (ds : List (Std.Usize × bald_coff_types.Symbol)) (it : alloc.vec.into_iter.IntoIter (Std.Usize × bald_coff_types.Symbol))
     (s : symbols.Symbols) (g : Nat → bald_coff_types.Symbol), (core.iter.traits.iterator.IteratorVecIntoIter _).Yields it ds → Reads s n g → (∀ d ∈ ds, d.1.val < n) →
-    ∃ t : symbols.Symbols, ParsedHeaders.decode_symbols_loop0_loop0 it s = ok (t.table,t.index,t.comdats) ∧ Reads t n (put g ds) ∧ (ds = [] → t = s)
+    ∃ t : symbols.Symbols, ParsedHeaders.decode_symbols_loop0_loop0 it s = ok (t.table,t.index,t.comdats) ∧ Reads t n (put g ds) ∧ (ds = [] → t = s) ∧ (ds ≠ [] → t.index = none)
   | [], it, s, g, all, r, _ => by
     cases all with
     | @nil _ t stop =>
     have stop : alloc.vec.into_iter.IteratorIntoIter.next it = ok (none,t) := stop
-    refine ⟨s,?_,r,fun _ => rfl⟩
+    refine ⟨s,?_,r,fun _ => rfl,fun no => absurd rfl no⟩
     unfold ParsedHeaders.decode_symbols_loop0_loop0
     refine LoopRounds.last ?_
     simp only [ParsedHeaders.decode_symbols_loop0_loop0.body,stop,bind_ok,bind_tc_ok,uncurry_apply_pair]
@@ -120,14 +120,18 @@ theorem patched {n : Nat} (top : n ≤ Std.Usize.max) : ∀ (ds : List (Std.Usiz
     subst same
     have wv : (v.set d.1 d.2).val = v.val.set d.1.val d.2 := by simp
     have next : Reads (back_ (v.set d.1 d.2)) n (fun k => if k = d.1.val then d.2 else g k) := by
-      refine changed _ (table _) ?_ fun i hi => ?_
+      refine changed _ (table _).1 ?_ fun i hi => ?_
       · rw [wv,List.length_set,len]
       · rw [wv,List.getElem?_set]
         by_cases here : d.1.val = i
         · rw [ite_eq_left here,ite_eq_left (by omega),ite_eq_left here.symm]
         · rw [ite_eq_right here,ite_eq_right fun e => here e.symm]; exact at_ i hi
-    obtain ⟨u,run',ru,_⟩ := patched top ds t _ _ rest next fun x hx => inside x (List.mem_cons_of_mem _ hx)
-    refine ⟨u,?_,ru,fun e => by cases e⟩
+    obtain ⟨u,run',ru,none_,some_⟩ := patched top ds t _ _ rest next fun x hx => inside x (List.mem_cons_of_mem _ hx)
+    refine ⟨u,?_,ru,fun e => (List.cons_ne_nil _ _ e).elim,fun _ => ?_⟩
+    rotate_left
+    · rcases ds with _ | ⟨e,ds⟩
+      · rw [none_ rfl]; exact (table _).2
+      · exact some_ (by simp)
     rw [← run']
     unfold ParsedHeaders.decode_symbols_loop0_loop0
     refine LoopRounds.more ?_
@@ -199,8 +203,8 @@ structure Known (data : Slice Std.U8) (h : PeLink.Header) (rows : List PeLink.Ro
     (∃ t, symbols.Symbols.at s i = ok t ∧ Moved data h r (old.length+j) t) ∧ ∃ x, new[j]? = some x ∧ Declared r x
   /-- The definitions of COMDAT sections. Bald looks again if a symbol declares a section. -/
   comdats : (∀ r ∈ rows, r.declares = false) → ∃ defs, s.comdats = some defs ∧ defs.val.map seen = rows.foldl (track data h fun i => (old[i]?.map comdat).getD false) []
-  /-- The index that parsing leaves. `Symbols::index` makes another later if a symbol declares a section. -/
-  index : (∀ r ∈ rows, r.declares = false) → ∃ x : SymbolIndex, s.index = some x ∧ CoffIndex.Lists rows (shown x)
+  /-- The index that parsing leaves, if no symbol declares a section. -/
+  index : ∀ x : SymbolIndex, s.index = some x → CoffIndex.Lists rows (shown x)
 
 private theorem all_known {n : Nat} {s : symbols.Symbols} (len : ∃ l, symbols.Symbols.len s = ok l ∧ l.val = n)
     (at_ : ∀ i : Std.Usize, i.val < n → ∃ t, symbols.Symbols.at s i = ok t) : ∃ g, Reads s n g := by
@@ -270,7 +274,7 @@ theorem finished {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk
   obtain ⟨count,names,moved⟩ := slots_at sym (asc.filter _) slots
   obtain ⟨it,entered,all⟩ : ∃ it, alloc.vec.IntoIteratorVec.into_iter w.declared = ok it ∧
       (core.iter.traits.iterator.IteratorVecIntoIter _).Yields it w.declared.val := ⟨_,rfl,.ofVec _⟩
-  obtain ⟨t,run,rt,same⟩ := patched top w.declared.val it s sym all reads (fun d hd => by
+  obtain ⟨t,run,rt,same,gone⟩ := patched top w.declared.val it s sym all reads (fun d hd => by
     obtain ⟨r,hr,e⟩ := names d hd
     rw [e]; exact (inside r (List.mem_filter.mp hr).1).1)
   have kept (none_ : ∀ r ∈ rows, r.declares = false) : t = s := by
@@ -280,7 +284,7 @@ theorem finished {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk
     rcases hd : w.declared.val with _ | ⟨d,ds⟩
     · rfl
     · rw [hd] at slots; cases new <;> exact slots.elim
-  refine ⟨t,?_,rt.len,?_,?_,count,?_,fun none_ => ?_,fun none_ => ?_⟩
+  refine ⟨t,?_,rt.len,?_,?_,count,?_,fun none_ => ?_,fun x is => ?_⟩
   · unfold Walk.run ParsedHeaders.decode_symbols_loop0
     refine LoopRounds.last ?_
     have out : ¬ w.place < f.nsym := by rw [UScalar.lt_equiv,g.nsym]; omega
@@ -316,8 +320,212 @@ theorem finished {data : Slice Std.U8} {h : PeLink.Header} {f : Fixed} {w : Walk
     exact ⟨⟨_,rt.at_ i (by rw [is]; exact (inside r mem.1).1),by rw [is]; exact m⟩,x,hx,dx⟩
   · rw [kept none_]
     exact ⟨defs,rfl,by rw [dv]; exact tracked⟩
-  · rw [kept none_]
-    exact ⟨index,rfl,by rw [same_,listed]; exact CoffIndex.lists_all rows⟩
+  · by_cases none_ : w.declared.val = []
+    · rw [same none_] at is
+      cases is
+      rw [same_,listed]; exact CoffIndex.lists_all rows
+    · rw [gone none_] at is; cases is
+
+/-! ### The index that is made later -/
+
+/-- One symbol after the other. `k` is the number of the first. -/
+def _root_.CoffIndex.Says.syms : CoffIndex.Says → Nat → List bald_coff_types.Symbol → CoffIndex.Says
+  | i, _, [] => i
+  | i, k, t :: ts => (i.add k t.storage_class.val t.section_number.val t.value.val t.sym_type.val).syms (k+1) ts
+
+theorem syms_more (ts : List bald_coff_types.Symbol) (t : bald_coff_types.Symbol) : ∀ (i : CoffIndex.Says) (k : Nat),
+    i.syms k (ts ++ [t]) = (i.syms k ts).add (k+ts.length) t.storage_class.val t.section_number.val t.value.val t.sym_type.val := by
+  induction ts with
+  | nil => intro i k; rfl
+  | cons s ts ih => intro i k; simp only [List.cons_append,CoffIndex.Says.syms,ih,List.length_cons]; rw [show k+1+ts.length = k+(ts.length+1) by omega]
+
+/-- `SymbolIndex::of` goes through all symbols that an iterator yields. -/
+theorem of_says {I : Type} (inst : core.iter.traits.collect.IntoIterator I bald_coff_types.Symbol I) {it : I} {ts : List bald_coff_types.Symbol} (all : inst.iteratorInst.Yields it ts) :
+    ∀ (k : Std.U32) (x : Indexer), k.val+ts.length+1 < 2^32 → PartialLoop.Gives (SymbolIndex.of_loop inst ⟨⟨k⟩,it⟩ x) fun y => CoffIndex.view y = (CoffIndex.view x).syms k.val ts := by
+  have forward (k : Std.U32) (lt : k.val+1 < 2^32) : ∃ n : Std.U32, n.val = k.val+1 ∧
+      core.ops.range.RangeFrom.Insts.CoreIterTraitsIteratorIterator.next core.iter.range.StepU32 ⟨k⟩ = ok (some k,⟨n⟩) := by
+    refine ⟨UScalar.ofNatCore (k.val+1) (by simpa using lt),by simp,?_⟩
+    unfold core.ops.range.RangeFrom.Insts.CoreIterTraitsIteratorIterator.next
+    have : k.val+(1#usize).val ≤ UScalar.max .U32 := by
+      have : UScalar.max .U32 = 2^32-1 := by simp [UScalar.max,Std.U32.max,Std.U32.numBits]
+      rw [this]; show k.val+1 ≤ _; omega
+    simp only [core.iter.range.StepU32,core.iter.range.UScalarStep,core.iter.range.UScalarStep.forward_checked]
+    rw [dite_eq_left this,bind_ok]; rfl
+  induction all with
+  | @nil i j stop =>
+    intro k x small y run
+    obtain ⟨n,_,step⟩ := forward k (by simp at small; omega)
+    have body_ : SymbolIndex.of_loop.body inst ⟨⟨k⟩,i⟩ x = ok (.done x) := by
+      simp only [SymbolIndex.of_loop.body,core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,step,stop,bind_ok,bind_tc_ok,uncurry_apply_pair]
+    unfold SymbolIndex.of_loop at run
+    rw [LoopRounds.last body_] at run
+    simp only [Result.ok.injEq] at run
+    rw [run]; rfl
+  | @cons i j t ts step _ ih =>
+    intro k x small y run
+    obtain ⟨n,nv,forth⟩ := forward k (by omega)
+    have body_ : SymbolIndex.of_loop.body inst ⟨⟨k⟩,i⟩ x = (do let x' ← Indexer.note x k t; ok (.cont (⟨⟨n⟩,j⟩,x'))) := by
+      simp only [SymbolIndex.of_loop.body,core.iter.adapters.zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,forth,step,bind_ok,bind_tc_ok,uncurry_apply_pair]
+    unfold SymbolIndex.of_loop at run
+    rw [loop.eq_1] at run
+    obtain ⟨r,once_,run⟩ := PartialLoop.bound run
+    dsimp only at once_
+    rw [body_] at once_
+    obtain ⟨x',noted,once_⟩ := PartialLoop.bound once_
+    simp only [Result.ok.injEq] at once_
+    subst once_
+    rw [ih n x' (by simp at small; omega) y run,CoffIndex.note_says noted,nv]; rfl
+
+/-- In a list whose places ascend, one row more. -/
+theorem one_more {r : PeLink.Row} : ∀ {rows : List PeLink.Row}, rows.Pairwise (·.place < ·.place) → r ∈ rows →
+    (rows.filter fun x => decide (x.place < r.place+1)) = (rows.filter fun x => decide (x.place < r.place)) ++ [r]
+  | x :: rows, asc, hr => by
+    obtain ⟨low,asc⟩ := List.pairwise_cons.mp asc
+    rcases List.mem_cons.mp hr with rfl | hr
+    · have none_ (k : Nat) (le : k ≤ r.place+1) : (rows.filter fun x => decide (x.place < k)) = [] :=
+        List.filter_eq_nil_iff.mpr fun y hy => by have := low y hy; simp; omega
+      rw [List.filter_cons_of_pos (by simp),List.filter_cons_of_neg (by simp),none_ _ (Nat.le_refl _),none_ _ (by omega)]; rfl
+    · have := low r hr
+      rw [List.filter_cons_of_pos (by simp; omega),List.filter_cons_of_pos (by simpa using this),one_more asc hr]; rfl
+
+/-- **The index that `Symbols::index` makes lists the same as the one that parsing leaves**, also if a symbol declares a section. -/
+theorem index_again {data : Slice Std.U8} {h : PeLink.Header} {rows : List PeLink.Row} {s : symbols.Symbols} {old new : List bald_coff_types.SectionHeader}
+    (known : Known data h rows s old new) (chain : PeLink.Chain (bytes data.val) h 0 rows) (few : h.rows+1 < 2^32) :
+    PartialLoop.Gives (symbols.Symbols.index.closure.Insts.CoreOpsFunctionFnOnceTupleSymbolIndex.call_once s ()) fun x => CoffIndex.Lists rows (shown x) := by
+  have top : h.rows ≤ Std.Usize.max := by scalar_tac
+  -- What each symbol says.
+  have blank : ∃ p, bald_coff_types.Symbol.placeholder = ok p ∧ p.storage_class.val = 0 := ⟨_,by unfold bald_coff_types.Symbol.placeholder; rfl,rfl⟩
+  obtain ⟨p,blank,zero⟩ := blank
+  have each (i : Std.Usize) (lt : i.val < h.rows) : ∃ t, symbols.Symbols.at s i = ok t := by
+    by_cases some_ : ∃ r ∈ rows, r.place = i.val
+    · obtain ⟨r,hr,is⟩ := some_
+      cases kind : r.declares with
+      | false => obtain ⟨t,run,_⟩ := known.plain r hr kind i is.symm; exact ⟨t,run⟩
+      | true =>
+        obtain ⟨j,hj⟩ := List.getElem?_of_mem (List.mem_filter.mpr ⟨hr,kind⟩)
+        obtain ⟨⟨t,run,_⟩,_⟩ := known.declares j r hj i is.symm; exact ⟨t,run⟩
+    · exact ⟨p,(known.aux i lt fun r hr e => some_ ⟨r,hr,e⟩).trans blank⟩
+  obtain ⟨g,reads⟩ := all_known known.len each
+  have asc := ascending chain
+  have below (r : PeLink.Row) (hr : r ∈ rows) : r.place < h.rows := by
+    have : ∀ (rows : List PeLink.Row) (place : Nat), PeLink.Chain (bytes data.val) h place rows → ∀ r ∈ rows, r.place < h.rows := by
+      intro rows
+      induction rows with
+      | nil => intro _ _ r hr; cases hr
+      | cons r rows ih =>
+        rintro place ⟨lt,_,is,_,rest⟩ x hx
+        rcases List.mem_cons.mp hx with rfl | hx
+        · omega
+        · exact ih _ rest x hx
+    exact this rows 0 chain r hr
+  -- The rows before `k` give the index of the symbols before `k`.
+  have upto : ∀ k ≤ h.rows, CoffIndex.Lists (rows.filter fun r => decide (r.place < k)) (CoffIndex.Says.syms {} 0 ((List.range k).map g)) := by
+    intro k
+    induction k with
+    | zero => intro _; simpa [CoffIndex.Says.syms] using CoffIndex.lists_all []
+    | succ k ih =>
+      intro le
+      have ih := ih (by omega)
+      obtain ⟨i,iv⟩ : ∃ i : Std.Usize, i.val = k := ⟨Usize.ofNatCore k (by scalar_tac),by simp⟩
+      have here := reads.at_ i (by omega)
+      rw [iv] at here
+      rw [List.range_succ,List.map_append,List.map_singleton,syms_more,List.length_map,List.length_range,Nat.zero_add]
+      by_cases some_ : ∃ r ∈ rows, r.place = k
+      · obtain ⟨r,hr,is⟩ := some_
+        have more : (rows.filter fun x => decide (x.place < k+1)) = (rows.filter fun x => decide (x.place < k)) ++ [r] := by
+          rw [← is]; exact one_more asc hr
+        rw [more]
+        have added := ih.step r
+        unfold CoffIndex.Says.row at added
+        have one {t : bald_coff_types.Symbol} (run : symbols.Symbols.at s i = ok t) : g k = t := by
+          have := here.symm.trans run
+          simpa using this
+        cases kind : r.declares with
+        | false =>
+          obtain ⟨t,run,same⟩ := known.plain r hr kind i (by omega)
+          rw [kind,is] at added
+          rw [one run,same.storage,same.sect,same.value,same.type]; exact added
+        | true =>
+          obtain ⟨j,hj⟩ := List.getElem?_of_mem (List.mem_filter.mpr ⟨hr,kind⟩)
+          obtain ⟨⟨t,run,u,m,same,moved,mv⟩,_⟩ := known.declares j r hj i (by omega)
+          obtain ⟨st,_⟩ : r.storage = 104 ∧ r.sect = 0 := by simpa [PeLink.Row.declares] using kind
+          rw [kind] at added
+          have nothing (i : CoffIndex.Says) : i.add k u.storage_class.val m.val 0 u.sym_type.val = i := by
+            have : m.val ≠ 0 := by omega
+            rw [same.storage,st]; simp [CoffIndex.Says.add,this]
+          rw [one run,moved]
+          exact (nothing _).symm ▸ added
+      · have more : (rows.filter fun x => decide (x.place < k+1)) = rows.filter fun x => decide (x.place < k) :=
+          List.filter_congr fun x hx => decide_eq_decide.mpr ⟨fun lt => by have : x.place ≠ k := fun e => some_ ⟨x,hx,e⟩; omega,fun lt => by omega⟩
+        rw [more]
+        have : g k = p := by
+          have := here.symm.trans ((known.aux i (by omega) fun r hr e => some_ ⟨r,hr,by omega⟩).trans blank)
+          simpa using this
+        rw [this]
+        have nothing (i : CoffIndex.Says) (sect : Int) (v t : Nat) : i.add k 0 sect v t = i := by simp [CoffIndex.Says.add]
+        rw [zero,nothing]; exact ih
+  -- The iterator yields them all.
+  obtain ⟨l,len,lv⟩ := reads.len
+  obtain ⟨xs,yields,are⟩ := core.iter.traits.iterator.Iterator.Yields.range 0#usize l
+  have inside : ∀ x ∈ xs, x.val < h.rows := by
+    intro x hx
+    have : x.val ∈ xs.map UScalar.val := List.mem_map_of_mem hx
+    rw [are] at this
+    simp at this; omega
+  have syms := mapped yields symbols.Symbols.iter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeSymbol s (fun i => g i.val) (fun x hx => by
+    simp only [symbols.Symbols.iter.closure.Insts.CoreOpsFunctionFnMutTupleUsizeSymbol.call_mut,reads.at_ x (inside x hx),bind_ok,bind_tc_ok])
+  have are' : xs.map (fun i => g i.val) = (List.range h.rows).map g := by
+    have := congrArg (List.map g) are
+    rw [List.map_map] at this
+    rw [List.range_eq_range',← lv]
+    exact this
+  rw [are'] at syms
+  unfold symbols.Symbols.index.closure.Insts.CoreOpsFunctionFnOnceTupleSymbolIndex.call_once
+  simp only [symbols.Symbols.iter,len,core.iter.traits.iterator.Iterator.map.default,bind_ok,bind_tc_ok]
+  unfold SymbolIndex.of
+  refine PartialLoop.Gives.step fun fresh made => PartialLoop.Gives.step fun z zipped => PartialLoop.Gives.step fun last looped => ?_
+  have fresh_ : CoffIndex.view fresh = {} := by
+    simp only [Indexer.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,bind_ok,bind_tc_ok,Result.ok.injEq] at made
+    subst made; simp [CoffIndex.view]
+  have zipped : z = ⟨⟨0#u32⟩,⟨⟨0#usize,l⟩,s⟩⟩ := by simpa [core.iter.traits.iterator.Iterator.zip.trait_default,core.iter.traits.iterator.Iterator.zip.default] using zipped.symm
+  subst zipped
+  have all_ := of_says (core.iter.traits.collect.IntoIterator.Blanket _) syms 0#u32 fresh (by simp; omega) last looped
+  intro x done_
+  have : shown x = CoffIndex.view last := by
+    simp only [Indexer.finish,core.convert.IntoFrom.into,core.convert.FromBoxSliceVec,alloc.vec.FromBoxSliceVec.from,bind_ok,bind_tc_ok,Result.ok.injEq] at done_
+    subst done_; rfl
+  rw [this,all_,fresh_]
+  have all := upto h.rows (Nat.le_refl _)
+  rwa [List.filter_eq_self.mpr fun r hr => by simpa using below r hr] at all
+
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
+/-- **What Bald's index of the symbols lists**, whenever it is made. -/
+theorem index_lists {data : Slice Std.U8} {h : PeLink.Header} {rows : List PeLink.Row} {s : symbols.Symbols} {old new : List bald_coff_types.SectionHeader}
+    (known : Known data h rows s old new) (chain : PeLink.Chain (bytes data.val) h 0 rows) (few : h.rows+1 < 2^32) :
+    PartialLoop.Gives (symbols.Symbols.impl.index s) fun x => CoffIndex.Lists rows (shown x) := by
+  intro x run
+  unfold symbols.Symbols.impl.index bald_par.Once.get_or_init at run
+  -- Debug builds make another one to compare.
+  have made (y : SymbolIndex) (none_ : s.index = none) (first : symbols.Symbols.index.closure.Insts.CoreOpsFunctionFnOnceTupleSymbolIndex.call_once s () = ok y) :
+    CoffIndex.Lists rows (shown y) := index_again known chain few y first
+  cases kind : s.index with
+  | some z =>
+    rw [kind] at run
+    repeat (obtain ⟨_,_,run⟩ := PartialLoop.bound run)
+    simp_all only [Result.ok.injEq]
+    subst_vars
+    exact known.index _ kind
+  | none =>
+    rw [kind] at run
+    first
+    | exact made x kind run
+    | obtain ⟨y,first_,run⟩ := PartialLoop.bound run
+      repeat (obtain ⟨_,_,run⟩ := PartialLoop.bound run)
+      simp only [Result.ok.injEq] at run
+      exact run ▸ made y kind first_
 
 #print axioms finished
+#print axioms index_again
+#print axioms index_lists
 end CoffTable

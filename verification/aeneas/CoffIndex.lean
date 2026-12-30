@@ -97,7 +97,7 @@ theorem note_says {x y : Indexer} {at_ : Std.U32} {s : bald_coff_types.Symbol} (
       rw [here]
       simp [Says.add,view,ext,weak]
 
-/-- The index of the rows of the Lean linker, if nothing declares a section. -/
+/-- The index of the rows of the Lean linker. A symbol that declares a section is not in it. -/
 structure Lists (rows : List PeLink.Row) (i : Says) : Prop where
   externals : i.externals = (rows.filter (·.storage == 2)).map fun r => (r.place,r.value,r.sect,r.type)
   weaks : i.weaks = (rows.filter (·.storage == 105)).map (·.place)
@@ -109,26 +109,27 @@ structure Lists (rows : List PeLink.Row) (i : Says) : Prop where
 
 def Says.row (i : Says) (r : PeLink.Row) : Says := if r.declares then i else i.add r.place r.storage r.sect r.value r.type
 
+theorem Lists.step {rows : List PeLink.Row} {i : Says} (l : Lists rows i) (r : PeLink.Row) : Lists (rows ++ [r]) (i.row r) := by
+  obtain ⟨a,b,c,d,e⟩ := l
+  unfold Says.row
+  cases kind : r.declares with
+  | true =>
+    obtain ⟨st,se⟩ : r.storage = 104 ∧ r.sect = 0 := by simpa [PeLink.Row.declares] using kind
+    refine ⟨?_,?_,?_,?_,?_⟩ <;> simp [a,b,c,d,e,st,se,kind]
+  | false =>
+    refine ⟨?_,?_,?_,?_,?_⟩
+    · by_cases h : r.storage = 2 <;> simp [Says.add,a,h]
+    · by_cases h : r.storage = 105 <;> simp [Says.add,b,h]
+    · by_cases h : r.storage = 2 <;> by_cases k : r.sect = 0 <;> by_cases m : r.value = 0 <;> simp [Says.add,c,h,k,m]
+    · by_cases h : r.storage = 2 <;> by_cases k : r.sect = 0 <;> by_cases m : r.value = 0 <;> simp [Says.add,d,h,k,m]
+    · by_cases h : r.storage = 2 <;> by_cases k : r.sect = 0 <;> by_cases m : r.storage = 105 <;> by_cases n : r.storage = 0 <;> simp [Says.add,e,h,k,m,n,kind]
+
 theorem lists_all (rows : List PeLink.Row) : Lists rows (rows.foldl Says.row {}) := by
-  have step {rows : List PeLink.Row} {i : Says} (l : Lists rows i) (r : PeLink.Row) : Lists (rows ++ [r]) (i.row r) := by
-    obtain ⟨a,b,c,d,e⟩ := l
-    unfold Says.row
-    cases kind : r.declares with
-    | true =>
-      obtain ⟨st,se⟩ : r.storage = 104 ∧ r.sect = 0 := by simpa [PeLink.Row.declares] using kind
-      refine ⟨?_,?_,?_,?_,?_⟩ <;> simp [a,b,c,d,e,st,se,kind]
-    | false =>
-      refine ⟨?_,?_,?_,?_,?_⟩
-      · by_cases h : r.storage = 2 <;> simp [Says.add,a,h]
-      · by_cases h : r.storage = 105 <;> simp [Says.add,b,h]
-      · by_cases h : r.storage = 2 <;> by_cases k : r.sect = 0 <;> by_cases m : r.value = 0 <;> simp [Says.add,c,h,k,m]
-      · by_cases h : r.storage = 2 <;> by_cases k : r.sect = 0 <;> by_cases m : r.value = 0 <;> simp [Says.add,d,h,k,m]
-      · by_cases h : r.storage = 2 <;> by_cases k : r.sect = 0 <;> by_cases m : r.storage = 105 <;> by_cases n : r.storage = 0 <;> simp [Says.add,e,h,k,m,n,kind]
   have all : ∀ (more done_ : List PeLink.Row) (i : Says), Lists done_ i → Lists (done_ ++ more) (more.foldl Says.row i) := by
     intro more
     induction more with
     | nil => intro done_ i l; simpa using l
-    | cons r more ih => intro done_ i l; simpa using ih _ _ (step l r)
+    | cons r more ih => intro done_ i l; simpa using ih _ _ (l.step r)
   simpa using all rows [] {} ⟨rfl,rfl,rfl,rfl,rfl⟩
 
 #print axioms note_says

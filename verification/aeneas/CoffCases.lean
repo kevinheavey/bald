@@ -141,6 +141,12 @@ def index : Option (List Nat × List Nat × List Nat × Bool) := value do
 def IndexUndefined := index
 def IndexWeak := index
 
+/-- The rows of the external symbols of the first object, whose index is made again. -/
+def IndexAgain : Option (List Nat) := value do
+  let o ← parsed whole
+  let x ← CoffObject.symbol_index o
+  ok (x.externals.val.map (·.index.val))
+
 /-- The digit `b` of base 64. -/
 def Base64Digit : Option (Option Nat) := value do
   let o ← bald_coff_types.sections.base64_digit 98#u8

@@ -125,6 +125,8 @@ structure Object (data : Slice Std.U8) (obj : CoffObject) (o : PeLink.ObjectFile
   /-- The rows of the file, which are the symbols of the Lean linker. -/
   reads : o.Reads (bytes data.val) h rows
   symbols : Known data h rows.toList obj.symbols old new
+  /-- What `symbol_index` lists of them. -/
+  index : ∀ x, CoffObject.symbol_index obj = ok x → CoffIndex.Lists rows.toList (CoffTable.shown x)
   headers : Sections.list obj.sections = old ++ new
   count : old.length = h.sections
   /-- Bald's list of COMDAT definitions, which it makes again later if a symbol declares a section. -/
@@ -232,7 +234,7 @@ theorem object_exact {name_ path : String} {data : Slice Std.U8} {p q : ParsedHe
   have symbols_ : obj.symbols = s := symbols_
   have oldlen := g.sections
   refine ⟨h,rows,Sections.list p.sections,new,?_⟩
-  refine { data_ := d, machine := ?_, reads, symbols := by rw [symbols_]; exact known, headers := by rw [sections_,cl], count := g.sections, comdats := ?_, groups := ?_, weaks := ?_, sections := ?_, declared_ := ?_ }
+  refine { data_ := d, machine := ?_, reads, symbols := by rw [symbols_]; exact known, index := fun x run => by unfold CoffObject.symbol_index at run; rw [symbols_] at run; exact CoffTable.index_lists known reads.chain (by omega) x run, headers := by rw [sections_,cl], count := g.sections, comdats := ?_, groups := ?_, weaks := ?_, sections := ?_, declared_ := ?_ }
   · rw [show obj.header = p.header from header_,reads.machine]; exact same.machine
   · intro none_
     obtain ⟨defs,is,all⟩ := known.comdats fun r hr => none_ r (Array.mem_toList_iff.mp hr)
