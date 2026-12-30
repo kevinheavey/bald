@@ -45,11 +45,9 @@ theorem chunk_at {α : Type} {o : Object} {l : List Chunk} {items : List α} {al
   obtain ⟨c, here, e⟩ := Option.map_eq_some_iff.mp one
   exact ⟨c, here, by simpa [List.getElem_zip] using e⟩
 
-/-- **What the walk needs to know of the objects.** Bald's list `objs` has the file `f` of the link at `object f`. No function or segment has the offset of a
-section, which only debug information has. -/
+/-- **What the walk needs to know of the objects.** Bald's list `objs` has the file `f` of the link at `object f`. -/
 theorem reads_said {objs : List Object} {l : Link} {object : Nat → Nat}
-    (files : ∀ (f : Nat) file, l.files[f]? = some file → WasmLink.WellFormed file ∧ ∃ o numbers, objs[object f]? = some o ∧ Says file (said o) numbers)
-    (places : ∀ file ∈ l.files, ∀ fs ∈ file.code.toList ++ file.data.toList, ∀ fx ∈ fs, fx.kind ≠ 9) : WasmReach.Reads objs l object where
+    (files : ∀ (f : Nat) file, l.files[f]? = some file → WasmLink.WellFormed file ∧ ∃ o numbers, objs[object f]? = some o ∧ Says file (said o) numbers) : WasmReach.Reads objs l object where
   code := by
     intro f i file n fixups at_ own fields
     obtain ⟨good, o, numbers, there, held⟩ := files f file at_
@@ -64,8 +62,7 @@ theorem reads_said {objs : List Object} {l : Link} {object : Nat → Nat}
     rw [ite_eq_right up] at own found
     cases own
     obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Function) fs => WasmLink.Plain.chunk x.body fs) held.code (by simpa using good.code.symm) (by simpa using found)
-    exact ⟨o, c, there, here, fun fx mem j target => targets_said (congrArg (·.fixups) same) mem
-      (places file (_root_.Array.mem_of_getElem? at_) fs (List.mem_append_left _ (by simpa using _root_.Array.mem_of_getElem? found)) fx (by simpa using mem)) target⟩
+    exact ⟨o, c, there, here, fun fx mem kind j target => targets_said (congrArg (·.fixups) same) mem kind target⟩
   data := by
     intro f s p fixups fields
     simp only [WasmLink.Meaning.Link.fields?, WasmLink.Meaning.Link.segment?, Option.bind_eq_bind, Option.bind_eq_some_iff] at fields
@@ -83,8 +80,7 @@ theorem reads_said {objs : List Object} {l : Link} {object : Nat → Nat}
       have := good.data
       simp; omega
     obtain ⟨c, here, same⟩ := chunk_at (say := fun (x : WasmLink.Data × WasmLink.Segment) fs => WasmLink.Plain.segment x.1 x.2 fs) held.data sizes (by simpa using found)
-    exact ⟨o, c, there, here, fun fx mem j target => targets_said (congrArg (·.fixups) same) mem
-      (places file (_root_.Array.mem_of_getElem? at_) fs (List.mem_append_right _ (by simpa using _root_.Array.mem_of_getElem? found)) fx (by simpa using mem)) target⟩
+    exact ⟨o, c, there, here, fun fx mem kind j target => targets_said (congrArg (·.fixups) same) mem kind target⟩
 
 #print axioms reads_said
 end WasmReachSaid

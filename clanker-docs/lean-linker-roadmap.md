@@ -3665,12 +3665,12 @@ asks for, and that the bytes decode to the module. New theorems about these sect
 Stage `Keeps` of [the WebAssembly claim](wasm-link-claim.md#stages): everything that kept things need is kept.
 
 **Proved:** closed marks give the stage (`Closed.keeps`), also in terms of Bald's rows (`Reached.closed`), and [the ordered walk](wasm-link-claim.md#what-stays) closes its marks (`walk_exact`, `reached_exact`),
-if Bald's objects have the relocations of their files (`Reads`, for stream 139). The walk starts with the exports that flags and options ask for, and
+if Bald's objects have the relocations of their files (`Reads`). [Reading objects gives that](../verification/aeneas/WasmReachSaid.lean) (`reads_said`). The walk starts with the exports that flags and options ask for, and
 with what each file keeps (`begin_exact`, `flagged_exact`). A file with anything live has its constructors run (`runs_exact`). The names in
 `--entry` and `--export` lead to marked definitions (`asked_exact`), and names that nothing defines are refused (`names_granted`). [The parallel walk](wasm-link-claim.md#what-stays) of large links
 marks what the ordered one would (`jobs_exact`).
 
-**Next:** the premises that the other streams owe: `Reads`, `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131). Then join them.
+**Next:** the premises that the other streams owe: `Numbered` and `Mirrors` (139), `Owns` and those of `asked_exact` (131). Then join them.
 
 **Done when** the stage is proved about Bald, given the chosen files and definitions.
 
