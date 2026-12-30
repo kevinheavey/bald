@@ -36,8 +36,6 @@ struct Run<'a> {
     frames: u64,
 }
 
-const ATTRIBUTES: u32 = macho::S_ATTR_PURE_INSTRUCTIONS | macho::S_ATTR_SOME_INSTRUCTIONS;
-
 /// What [`super::merge`] places without an order file or a profile. `None`
 /// when the inputs need its one-by-one pass: sections of different types in
 /// one output section, huge ones, or an error to report.
@@ -94,21 +92,19 @@ pub fn merge(
     par.iter_mut(&mut output).zip(&members).zip(&counts).with_max_len(1).try_for_each(|((out, groups), &count)| {
         let roomy = incremental && !bounded.contains(&(out.segname.as_str(), out.sectname.as_str()));
         out.parts.reserve_exact(count);
-        let mut end = 0u64;
         for row in groups.iter().flat_map(|group| &group.rows) {
-            let mask = (1u64 << row.align_pow2) - 1;
-            let offset = end.checked_add(u64::from(row.modulus).wrapping_sub(end) & mask)?;
             let slot = if roomy {
                 bald_macho_core::incremental_atom_slot(&out.segname, &out.sectname, row.flags, row.size, slack)
             } else {
                 row.size
             };
-            end = offset.checked_add(slot)?;
-            out.align_pow2 = out.align_pow2.max(u32::from(row.align_pow2));
-            out.flags |= row.flags & ATTRIBUTES;
-            out.parts.push((row.atom, offset));
+            let seat = super::Seat {
+                modulus: u64::from(row.modulus),
+                align_pow2: u32::from(row.align_pow2),
+                flags: row.flags,
+            };
+            super::append(out, row.atom, seat, slot)?;
         }
-        out.extent = end.into();
         Some(())
     })?;
 

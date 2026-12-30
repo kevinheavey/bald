@@ -139,6 +139,11 @@ PageMoved	macho-incr-chain-pages	src/grow.rs	} else if info != 0 && info >= end 
 X22	macho-patch-saved	src/lib.rs	while let Some((index, members)) = log.pop() {	while let Some((index, members)) = if log.is_empty() { None } else { Some(log.remove(0)) } {	some "a"	some "b"	MachoSavedRecords	undo_exact
 X23	macho-patch-saved	src/lib.rs	rows.push((member.name.clone(), member.content, sections));	rows.push((member.name.clone(), 0, sections));	some 7	some 0	MachoSavedRecords	saved_exact
 MAC1	macho-linkedit	src/lib.rs	jobs.push((None, file_end - at));	jobs.push((None, file_end - at - 1));	some 8	some 7	MachoLinkeditPlan	plan_exact
+SeatModulus	macho-section-merge	src/lib.rs	seat.modulus.wrapping_sub(end) & mask	0u64.wrapping_sub(end) & mask	some (10, 15, 3)	some (8, 13, 3)	MachoAppend	append_keeps
+SeatRoom	macho-section-merge	src/lib.rs	offset.checked_add(slot)?.into()	end.checked_add(slot)?.into()	some (10, 15, 3)	some (10, 8, 3)	MachoAppend	append_keeps
+SeatAlign	macho-section-merge	src/lib.rs	out.align_pow2 = out.align_pow2.max(seat.align_pow2);	out.align_pow2 = seat.align_pow2.min(out.align_pow2);	some (10, 15, 3)	some (10, 15, 1)	MachoAppend	append_keeps
+StackBehind	macho-layout	src/lib.rs	end = addr.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;	end = end.checked_add(section.extent.allocated()).ok_or(Misfit::End)?;	some ([4097, 4112, 4116], 4123, 4115)	some ([4097, 4112, 4106], 4112, 4105)	MachoStack	stack_is
+StackFilled	macho-layout	src/lib.rs	if !section.zerofill {	if section.zerofill {	some ([4097, 4112, 4116], 4123, 4115)	some ([4097, 4112, 4116], 4123, 4123)	MachoStack	stack_is
 X101	macho-linkedit	src/lib.rs	let strtab = tail.max(strings_at).checked_next_multiple_of(8).ok_or("string-table")?;	let strtab = tail.max(strings_at);	some 16	some 9	MachoLinkeditPlace	place_exact
 X113	macho-commands	src/lib.rs	section.extent.visible()	section.extent.allocated()	some 7	some 10	MachoSegmentCommand	row_exact
 RpathSize	macho-commands	macho-core:src/lib.rs	checked_next_multiple_of(8)	checked_next_multiple_of(4)	some 24	some 20	MachoRpath	size_exact
