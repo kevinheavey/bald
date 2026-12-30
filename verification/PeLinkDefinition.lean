@@ -45,9 +45,9 @@ def lex : Nat → List Char → Result (List Token)
       let (word,cs) := (c::cs).span (!stops ·)
       return .word (String.ofList word) false :: (← lex fuel cs)
 
-/-- Words that begin a statement. LLD knows only the first six. -/
+/-- Words that begin a statement. LLD knows only EXPORTS, LIBRARY, NAME, STACKSIZE, HEAPSIZE and VERSION. -/
 def statements : List String :=
-  ["NAME","LIBRARY","EXPORTS","HEAPSIZE","STACKSIZE","VERSION","SECTIONS","SEGMENTS","IMPORTS","DESCRIPTION","CODE","DATA","STUB","EXETYPE",
+  ["SECTIONS","SEGMENTS","EXPORTS","LIBRARY","NAME","STACKSIZE","HEAPSIZE","VERSION","IMPORTS","DESCRIPTION","CODE","DATA","STUB","EXETYPE",
    "EXCLUDE_SYMBOLS"]
 
 /-- `DATA` says something about an export if it comes after `EXPORTS`. -/

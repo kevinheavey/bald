@@ -39,7 +39,7 @@ theorem ends_iff (b : Std.U8) : ends b = decide (b.val = 32 ∨ b.val = 9 ∨ b.
 
 /-- A loop with a number that counts up and a table. -/
 private theorem counts {α : Type} {body : α × Std.Usize → Result (ControlFlow (α × Std.Usize) α)} (P : Nat → α → Prop) (top : Nat)
-    (more : ∀ t (k : Std.Usize), k.val < top → P k.val t → ∃ t' k', body (t,k) = ok (.cont (t',k')) ∧ k'.val = k.val+1 ∧ P (k.val+1) t')
+    (more : ∀ t (k : Std.Usize), k.val < top → P k.val t → ∃ s, body (t,k) = ok (.cont s) ∧ s.2.val = k.val+1 ∧ P (k.val+1) s.1)
     (last : ∀ t (k : Std.Usize), k.val = top → body (t,k) = ok (.done t)) :
     ∀ n t (k : Std.Usize), top-k.val = n → k.val ≤ top → P k.val t → ∃ t', loop body (t,k) = ok t' ∧ P top t' := by
   intro n
@@ -50,17 +50,24 @@ private theorem counts {α : Type} {body : α × Std.Usize → Result (ControlFl
     exact ⟨t,LoopRounds.last (last t k this),this ▸ p⟩
   | succ n ih =>
     intro t k e le p
-    obtain ⟨t',k',run,kv,p'⟩ := more t k (by omega) p
+    obtain ⟨⟨t',k'⟩,run,kv,p'⟩ := more t k (by omega) p
+    dsimp only at kv p'
     obtain ⟨t'',rest,q⟩ := ih t' k' (by omega) (by omega) (by rw [kv]; exact p')
     exact ⟨t'',by rw [LoopRounds.more run]; exact rest,q⟩
 
 /-- The same, as a goal about a table that is not known yet. -/
 private theorem counted {α : Type} {body : α × Std.Usize → Result (ControlFlow (α × Std.Usize) α)} (P : Nat → α → Prop) (top : Nat) {Q : α → Prop} {t : α} {k : Std.Usize}
     (start : k.val = 0) (first : P 0 t) (done_ : ∀ t, P top t → Q t)
-    (more : ∀ t (k : Std.Usize), k.val < top → P k.val t → ∃ t' k', body (t,k) = ok (.cont (t',k')) ∧ k'.val = k.val+1 ∧ P (k.val+1) t')
+    (more : ∀ t (k : Std.Usize), k.val < top → P k.val t → ∃ s, body (t,k) = ok (.cont s) ∧ s.2.val = k.val+1 ∧ P (k.val+1) s.1)
     (last : ∀ t (k : Std.Usize), k.val = top → body (t,k) = ok (.done t)) : ∃ t', loop body (t,k) = ok t' ∧ Q t' := by
   obtain ⟨t',run,p⟩ := counts P top more last _ t k rfl (by omega) (by rw [start]; exact first)
   exact ⟨t',run,done_ t' p⟩
+
+private theorem cont_then {α σ β : Type} {m : Result α} {f : α → Result (ControlFlow σ β)} (R : α → Prop) {Q : σ → Prop} (h : ∃ x, m = ok x ∧ R x)
+    (next : ∀ x, R x → ∃ s, f x = ok (.cont s) ∧ Q s) : ∃ s, (m >>= f) = ok (.cont s) ∧ Q s := by
+  obtain ⟨x,run,r⟩ := h
+  obtain ⟨s,then_,q⟩ := next x r
+  exact ⟨s,by rw [Straight.pass run]; exact then_,q⟩
 
 /-- What the first row of the table has at a byte. -/
 private def held (t : Array (Array Bool 256#usize) 2#usize) (b : Nat) : Option Bool := (t.val[0]?).bind fun row => row.val[b]?
@@ -122,69 +129,67 @@ theorem table_exact : ∃ t row, WORD_END = ok t ∧ Array.index_usize t 0#usize
     open_loops
     dsimp only
     refine counted (fun k t => k = 0 ∨ Filled 256 t) 2 rfl (.inl rfl) (fun t p => p.resolve_left (by decide)) (fun t f lt p => ?_) (fun t k e => ?_)
-    · have inner : ∃ t', WORD_END_loop0_loop0 t f 0#usize = ok t' ∧ Filled 256 t' := by
-        open_loops
-        refine counted (fun k t => (f.val = 0 → Filled k t) ∧ (f.val = 1 → Filled 256 t)) 256 rfl ⟨fun _ b lt => absurd lt (by simp),fun e => p.resolve_left (by omega)⟩
-          (fun t q => ?_) (fun t k lt p => ?_) (fun t k e => ?_)
-        · rcases (by omega : f.val = 0 ∨ f.val = 1) with h | h; exacts [q.1 h,q.2 h]
-        · open_round
-          have here : k < 256#usize := by simpa [UScalar.lt_equiv] using lt
-          obtain ⟨k',k1,k2,kv⟩ := Straight.plusSize k 1#usize (by scalar_tac)
-          have small : (UScalar.cast .U8 k : Std.U8).val = k.val := by rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by simpa using lt)
-          rcases (by omega : f.val = 0 ∨ f.val = 1) with z | z
-          · have no : ¬ f = 1#usize := fun e => by rw [e] at z; simp at z
-            obtain ⟨row,back,row',a1,a2,a3⟩ := marked (t := t) (f := f) (by omega) lt (ends (UScalar.cast .U8 k))
-            have filled : Filled (k.val+1) (back row') := by
-              intro b lt'
-              rw [a3]
-              by_cases y : b = k.val
-              · rw [ite_eq_left ⟨z,y⟩,y,ends,small]
-              · rw [ite_eq_right (fun h => y h.2)]; exact p.1 z b (by omega)
-            refine ⟨back row',k',?_,kv,fun _ => filled,fun e => absurd e (by omega)⟩
-            simp only [here,ite_true,lift,separator_exact,no,decide_false,Bool.false_eq_true,ite_false,a1,k1,k2,bind_ok,bind_tc_ok,uncurry_apply_pair]
-            generalize UScalar.cast .U8 k = i at *
-            by_cases w : i.val = 32 ∨ i.val = 9 ∨ i.val = 13 ∨ i.val = 10 ∨ i.val = 11
-            · have : ends i = true := by rw [ends_iff,decide_eq_true_eq]; omega
-              rw [this] at a2
-              simp only [w,decide_true,ite_true,a2,bind_ok,bind_tc_ok]
-            · simp only [w,decide_false,Bool.false_eq_true,ite_false]
-              split
-              iterate 3 (rw [show ends _ = true from rfl] at a2; simp only [a2,bind_ok,bind_tc_ok])
-              rename_i h1 h2 h3
-              have : ends i = false := by
-                rw [ends_iff,decide_eq_false_iff_not]
-                have h1 : i.val ≠ 61 := fun e => h1 (UScalar.eq_of_val_eq e)
-                have h2 : i.val ≠ 44 := fun e => h2 (UScalar.eq_of_val_eq e)
-                have h3 : i.val ≠ 59 := fun e => h3 (UScalar.eq_of_val_eq e)
-                omega
-              rw [this] at a2
-              simp only [a2,bind_ok,bind_tc_ok]
-          · have yes : f = 1#usize := UScalar.eq_of_val_eq z
-            obtain ⟨s1,e1⟩ := separator_some (UScalar.cast .U8 k)
-            obtain ⟨s2,e2⟩ := word_some (UScalar.cast .U8 k)
-            have fin (v : Bool) : ∃ t' k', (do
-                let (a,back) ← Array.index_mut_usize t f
-                let a1 ← Array.update a k v
-                let b ← k + 1#usize
-                (ok (ControlFlow.cont (back a1,b)) : Result (ControlFlow _ (Array (Array Bool 256#usize) 2#usize)))) = ok (.cont (t',k')) ∧ k'.val = k.val+1 ∧ (f.val = 0 → Filled (k.val+1) t') ∧ (f.val = 1 → Filled 256 t') := by
-              obtain ⟨row,back,row',a1,a2,a3⟩ := marked (t := t) (f := f) (by omega) lt v
-              refine ⟨back row',k',by simp only [a1,a2,k1,bind_ok,bind_tc_ok,uncurry_apply_pair],kv,fun e => absurd e (by omega),fun _ b lt => ?_⟩
-              rw [a3,ite_eq_right (fun h => by omega)]
-              exact p.2 z b lt
-            simp only [k1,bind_ok,bind_tc_ok] at fin
-            rw [yes] at fin ⊢
-            simp only [here,ite_true,lift,decide_true,e1,e2,k1,k2,bind_ok,bind_tc_ok]
-            repeat' split
-            all_goals (simp only [bind_ok,bind_tc_ok]; exact fin _)
-        · have : ¬ k < 256#usize := by simp [UScalar.lt_equiv,e]
-          open_round
-          simp [this]
-      obtain ⟨t',run,q⟩ := inner
+    · have here : f < 2#usize := by simpa [UScalar.lt_equiv] using lt
       obtain ⟨g,g1,g2,gv⟩ := Straight.plusSize f 1#usize (by scalar_tac)
-      refine ⟨t',g,?_,gv,.inr q⟩
-      have : f < 2#usize := by simpa [UScalar.lt_equiv] using lt
       open_round
-      simp only [this,ite_true,run,g1,g2,lift,bind_ok,bind_tc_ok]
+      simp only [here,ite_true]
+      refine cont_then (Filled 256) ?_ fun t' q => ⟨(t',g),by simp only [g1,g2,lift,bind_ok,bind_tc_ok],gv,.inr q⟩
+      open_loops
+      refine counted (fun k t => (f.val = 0 → Filled k t) ∧ (f.val = 1 → Filled 256 t)) 256 rfl ⟨fun _ b lt => absurd lt (by simp),fun e => p.resolve_left (by omega)⟩
+        (fun t q => ?_) (fun t k lt p => ?_) (fun t k e => ?_)
+      · rcases (by omega : f.val = 0 ∨ f.val = 1) with h | h; exacts [q.1 h,q.2 h]
+      · open_round
+        have here : k < 256#usize := by simpa [UScalar.lt_equiv] using lt
+        obtain ⟨k',k1,k2,kv⟩ := Straight.plusSize k 1#usize (by scalar_tac)
+        have small : (UScalar.cast .U8 k : Std.U8).val = k.val := by rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by simpa using lt)
+        rcases (by omega : f.val = 0 ∨ f.val = 1) with z | z
+        · have no : ¬ f = 1#usize := fun e => by rw [e] at z; simp at z
+          obtain ⟨row,back,row',a1,a2,a3⟩ := marked (t := t) (f := f) (by omega) lt (ends (UScalar.cast .U8 k))
+          have filled : Filled (k.val+1) (back row') := by
+            intro b lt'
+            rw [a3]
+            by_cases y : b = k.val
+            · rw [ite_eq_left ⟨z,y⟩,y,ends,small]
+            · rw [ite_eq_right (fun h => y h.2)]; exact p.1 z b (by omega)
+          refine ⟨(back row',k'),?_,kv,fun _ => filled,fun e => absurd e (by omega)⟩
+          simp only [here,ite_true,lift,separator_exact,no,decide_false,Bool.false_eq_true,ite_false,a1,k1,k2,bind_ok,bind_tc_ok,uncurry_apply_pair]
+          generalize UScalar.cast .U8 k = i at *
+          by_cases w : i.val = 32 ∨ i.val = 9 ∨ i.val = 13 ∨ i.val = 10 ∨ i.val = 11
+          · have : ends i = true := by rw [ends_iff,decide_eq_true_eq]; omega
+            rw [this] at a2
+            simp only [w,decide_true,ite_true,a2,bind_ok,bind_tc_ok]
+          · simp only [w,decide_false,Bool.false_eq_true,ite_false]
+            split
+            iterate 3 (rw [show ends _ = true from rfl] at a2; simp only [a2,bind_ok,bind_tc_ok])
+            rename_i h1 h2 h3
+            have : ends i = false := by
+              rw [ends_iff,decide_eq_false_iff_not]
+              have h1 : i.val ≠ 61 := fun e => h1 (UScalar.eq_of_val_eq e)
+              have h2 : i.val ≠ 44 := fun e => h2 (UScalar.eq_of_val_eq e)
+              have h3 : i.val ≠ 59 := fun e => h3 (UScalar.eq_of_val_eq e)
+              omega
+            rw [this] at a2
+            simp only [a2,bind_ok,bind_tc_ok]
+        · have yes : f = 1#usize := UScalar.eq_of_val_eq z
+          obtain ⟨s1,e1⟩ := separator_some (UScalar.cast .U8 k)
+          obtain ⟨s2,e2⟩ := word_some (UScalar.cast .U8 k)
+          have fin (v : Bool) : ∃ s, (do
+              let (a,back) ← Array.index_mut_usize t f
+              let a1 ← Array.update a k v
+              let b ← k + 1#usize
+              (ok (ControlFlow.cont (back a1,b)) : Result (ControlFlow _ (Array (Array Bool 256#usize) 2#usize)))) = ok (.cont s) ∧ s.2.val = k.val+1 ∧ (f.val = 0 → Filled (k.val+1) s.1) ∧ (f.val = 1 → Filled 256 s.1) := by
+            obtain ⟨row,back,row',a1,a2,a3⟩ := marked (t := t) (f := f) (by omega) lt v
+            refine ⟨(back row',k'),by simp only [a1,a2,k1,bind_ok,bind_tc_ok,uncurry_apply_pair],kv,fun e => absurd e (by omega),fun _ b lt => ?_⟩
+            rw [a3,ite_eq_right (fun h => by omega)]
+            exact p.2 z b lt
+          simp only [k1,bind_ok,bind_tc_ok] at fin
+          rw [yes] at fin ⊢
+          simp only [here,ite_true,lift,decide_true,e1,e2,k1,k2,bind_ok,bind_tc_ok]
+          repeat' split
+          all_goals (simp only [bind_ok,bind_tc_ok]; exact fin _)
+      · have : ¬ k < 256#usize := by simp [UScalar.lt_equiv,e]
+        open_round
+        simp [this]
     · have : ¬ k < 2#usize := by simp [UScalar.lt_equiv,e]
       open_round
       simp [this]
@@ -413,8 +418,11 @@ local macro "to_quote" l:ident : tactic => `(tactic| (
     open_round
     simp only [outside,ite_false]))
 
-theorem round_exact (source : Str) (l : Slice Std.U8) (n : Std.Usize) (old : Tokens) (start : Std.Usize) (lt : start.val < l.val.length) :
-    Post (Round l.val start.val old) (lex_line_loop0.body false source l l n old start) := by
+/-- The loop over a line, and what one round of it does. -/
+theorem rounds_exact (source : Str) (l : Slice Std.U8) : ∃ body, (∀ n, lex_line false source n l = loop body (n,alloc.vec.Vec.new _,0#usize)) ∧
+    (∀ (n : Std.Usize) (old : Tokens) (start : Std.Usize), start.val < l.val.length → Post (Round l.val start.val old) (body (n,old,start))) ∧
+    ∀ (n : Std.Usize) (old : Tokens) (start : Std.Usize), ¬ start < l.len → body (n,old,start) = ok (.done (.Ok (old,start,n))) := by
+  refine ⟨_,fun n => by unfold lex_line; open_loops; rfl,fun n old start lt => ?_,fun n old start out => by open_round; simp only [out,ite_false]⟩
   open_round
   have here : start < l.len := by simpa [UScalar.lt_equiv] using lt
   obtain ⟨b,read,bv⟩ := Straight.result (Slice.index_usize_spec l start lt)
@@ -603,16 +611,18 @@ private theorem Went.trans {l : List Std.U8} {a b c : Nat} {x y z : List (Std.Us
   rw [List.map_append,List.append_assoc]
   exact h3 _ (k3 ts t)
 
-private theorem all_rounds (source : Str) (l : Slice Std.U8) : ∀ size (n : Std.Usize) (old : Tokens) (start : Std.Usize), l.val.length-start.val = size →
+private theorem all_rounds {l : Slice Std.U8} {body} (round : ∀ (n : Std.Usize) (old : Tokens) (start : Std.Usize), start.val < l.val.length → Post (Round l.val start.val old) (body (n,old,start)))
+    (stop : ∀ (n : Std.Usize) (old : Tokens) (start : Std.Usize), ¬ start < l.len → body (n,old,start) = ok (.done (.Ok (old,start,n)))) :
+    ∀ size (n : Std.Usize) (old : Tokens) (start : Std.Usize), l.val.length-start.val = size →
     start.val < l.val.length → Post (fun r => match r with | .Ok (new,e,_) => Went l.val start.val old.val new.val e.val | .Err _ => True)
-      (loop (fun (n,old,start) => lex_line_loop0.body false source l l n old start) (n,old,start)) := by
+      (loop body (n,old,start)) := by
   intro size
   induction size using Nat.strong_induction_on with
   | _ size ih =>
     intro n old start eq lt r run
     rw [loop.eq_1] at run
     obtain ⟨step,ran,run⟩ := back run
-    have good := round_exact source l n old start lt step ran
+    have good := round n old start lt step ran
     match step with
     | .done r' =>
       have : r' = r := by simpa using run
@@ -622,17 +632,14 @@ private theorem all_rounds (source : Str) (l : Slice Std.U8) : ∀ size (n : Std
       | .Ok (new,e,_) => exact good
     | .cont (n',old',start') =>
       have good : Went l.val start.val old.val old'.val start'.val := good
-      have run : loop (fun (n,old,start) => lex_line_loop0.body false source l l n old start) (n',old',start') = ok r := run
+      have run : loop body (n',old',start') = ok r := run
       by_cases last : start'.val < l.val.length
       · have := ih _ (by have := good.1; omega) n' old' start' rfl last r run
         match r, this with
         | .Err _, _ => trivial
         | .Ok (new,e,_), rest => exact good.trans rest
       · have out : ¬ start' < l.len := by simpa [UScalar.lt_equiv] using last
-        have stop : lex_line_loop0.body false source l l n' old' start' = ok (.done (.Ok (old',start',n'))) := by
-          open_round
-          simp only [out,ite_false]
-        rw [LoopRounds.last stop] at run
+        rw [LoopRounds.last (stop n' old' start' out)] at run
         have : core.result.Result.Ok (old',start',n') = r := by simpa using run
         subst this
         exact good
@@ -645,13 +652,14 @@ theorem line_exact {source : Str} {l : Slice Std.U8} {n m : Std.Usize} {tokens :
     cases h : l.val with
     | nil => exact absurd h some_
     | cons _ _ => simp
-  have good : Went l.val 0 [] tokens.val e.val := all_rounds source l _ n (alloc.vec.Vec.new _) 0#usize rfl lt _ run
+  obtain ⟨body,opened,round,stop⟩ := rounds_exact source l
+  rw [opened] at run
+  have good : Went l.val 0 [] tokens.val e.val := all_rounds round stop _ n (alloc.vec.Vec.new _) 0#usize rfl lt _ run
   obtain ⟨a,b,more,is,h⟩ := good
   refine ⟨a,b,fun ts t => ?_⟩
   have := h ts t
   rw [is]; simpa using this
 #print axioms line_exact
 
-#print axioms round_exact
 
 end DefinitionTokens
