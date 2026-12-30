@@ -317,4 +317,5 @@ theorem index_ok {d f : Slice Std.U8} {p start size : Std.Usize} {short b} (h : 
           cases e'
           exact ⟨_,e7,fun _ _ le' => absurd le' le⟩
 
+#print axioms index_ok
 end ArchiveEntry

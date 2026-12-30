@@ -305,4 +305,5 @@ theorem decimal_ok {s : Slice Std.U8} {v} (h : bald_ar.decimal_field s = ok (som
     rw [e,hn]; simp [nums]
 
 #print axioms decimal_ok
+#print axioms next_ok
 end ArchiveFields

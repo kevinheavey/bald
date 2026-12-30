@@ -108,6 +108,25 @@ def Own (name : List Nat) : Prop := ∃ front ws, name = front ++ ws ∧ Blank w
 /-- The names of an index in the header itself. -/
 def Short8 (name : List Nat) : Prop := ascii "__.SYMDEF" <+: name
 
+/-- What trimming leaves doesn't end with whitespace. -/
+theorem last_kept (s : String) (l : List Char) (c : Char) (h : s.trimAsciiEnd.toString.toList = l ++ [c]) : c.isWhitespace = false := by
+  let t := s.toSlice
+  let q := t.skipSuffixWhile Char.isWhitespace
+  have h : (t.sliceTo q).copy.toList = l ++ [c] := h
+  by_cases z : q = t.startPos
+  · rw [z] at h; simp at h
+  have := (q.splits_prev_right z).eq_left q.splits
+  rw [← this] at h
+  simp only [String.toList_push,String.append_singleton] at h
+  have := List.append_inj_right' h rfl
+  have last := String.Slice.apply_skipSuffixWhile_bool_eq_false (p := Char.isWhitespace) (s := t) (h := z)
+  simp only [List.cons.injEq,and_true] at this
+  rw [← this]; exact last
+
+/-- The 16 bytes hold a name, perhaps a slash after it, and then only whitespace. -/
+def Spelt (field : List Nat) (name : String) : Prop := ∃ ws, Blank ws ∧
+  (field = name.toList.map Char.toNat ++ 47 :: ws ∨ (field = name.toList.map Char.toNat ++ ws ∧ ∀ l c, name.toList.map Char.toNat = l ++ [c] → c ≠ 32))
+
 /-- What the header at `p` says. -/
 inductive Says (b : ByteArray) (names : Option ByteArray) (p size : Nat) (s : Step) : Prop
   | own (kind : Own (slice b p 16)) (none_ : s.entry = none)
@@ -118,7 +137,7 @@ inductive Says (b : ByteArray) (names : Option ByteArray) (p size : Nat) (s : St
   /-- A position in the table of long names. -/
   | long (kind : (slice b p 16).head? = some 47) (digit : ∃ c, (slice b p 16)[1]? = some c ∧ 48 ≤ c ∧ c < 58) (some_ : names ≠ none) (same : s.names = names)
       (name : String) (entry : s.entry = if p == 8 && bsdIndex name then none else some ⟨name,p,some (b.extract (p+60) (p+60+size)),none⟩)
-  | short (kind : (slice b p 16).head? ≠ some 47) (other : (slice b p 16).take 3 ≠ ascii "#1/") (same : s.names = names) (name : String) (front : Short8 (slice b p 16) ∨ bsdIndex name = false)
+  | short (kind : (slice b p 16).head? ≠ some 47) (other : (slice b p 16).take 3 ≠ ascii "#1/") (same : s.names = names) (name : String) (spelt : Spelt (slice b p 16) name) (front : Short8 (slice b p 16) ∨ bsdIndex name = false)
       (sure : ∀ x ∈ ["__.SYMDEF       ","__.SYMDEF/      ","__.SYMDEF SORTED"], slice b p 16 = ascii x → bsdIndex name = true)
       (entry : s.entry = if p == 8 && bsdIndex name then none else some ⟨name,p,some (b.extract (p+60) (p+60+size)),none⟩)
 
@@ -239,7 +258,22 @@ theorem step_says {b : ByteArray} {names : Option ByteArray} {p : Nat} {s : Step
             rw [String.dropPrefix?_eq_dropPrefix?_toSlice,String.Slice.dropPrefix?_eq_none_iff,← String.startsWith_eq_startsWith_toSlice] at e
             have : raw.startsWith "/" = true := String.startsWith_string_iff.mpr ⟨rest,by rw [r,Char.toNat_inj.mp (show c.toNat = '/'.toNat from eq)]; rfl⟩
             rw [this] at e; cases e
-        refine .short no_slash ?_ rfl _ ?_ ?_ rfl
+        have spelt : Spelt (slice b p 16) (raw.dropSuffix "/").toString := by
+          refine ⟨ws.map Char.toNat,blank,?_⟩
+          rcases slash_end raw with e | e
+          · right
+            rw [← e]
+            refine ⟨codes.symm,fun l c shape space => ?_⟩
+            obtain ⟨l',t,both,_,shape'⟩ := List.map_eq_append_iff.mp shape
+            obtain ⟨c',rfl,c_⟩ := List.map_eq_singleton_iff.mp shape'
+            rw [← raw_] at both
+            have := last_kept _ _ _ both
+            rw [Char.toNat_inj.mp (show c'.toNat = ' '.toNat by rw [c_,space]; rfl)] at this
+            cases this
+          · left
+            rw [← codes,e]
+            simp
+        refine .short no_slash ?_ rfl _ spelt ?_ ?_ rfl
         · intro eq
           have three : ∃ more, raw.toList = "#1/".toList ++ more := by
             rw [← codes] at eq

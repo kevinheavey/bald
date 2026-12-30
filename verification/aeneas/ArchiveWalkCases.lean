@@ -29,5 +29,6 @@ def ArchiveEven := sample
 def ArchiveDigits := sample
 def ArchiveFirst := sample
 def ArchiveInside := sample
+def ArchiveName := sample
 
 end ArchiveWalkCases
