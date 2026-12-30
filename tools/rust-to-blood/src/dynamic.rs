@@ -2,7 +2,7 @@
 //!
 //! A `&dyn Fn` is a function parameter of Blood, as a closure of a known type is.
 use crate::exprs::{Clo, Cx, braces, is_name};
-use crate::tr::{FnOut, R, Tr, no};
+use crate::tr::{FnOut, R, Tr, field_name, no};
 use rustc_middle::thir::{ExprId, ExprKind};
 use rustc_middle::ty::{self, GenericArgsRef, Ty};
 use rustc_span::Span;
@@ -69,6 +69,27 @@ impl<'tcx> Tr<'tcx> {
     /// Whether this is a reference to a `dyn Fn` or a `Box` of one.
     pub fn is_function_ref(&self, t: Ty<'tcx>) -> bool {
         self.function_ref(t).is_some()
+    }
+
+    /// The part of a value with a function in it that its `deref` gives, as `.part`. Blood loses
+    /// track of the functions that would be passed beside the value.
+    pub fn deref_part(&self, t: Ty<'tcx>) -> Option<String> {
+        if !self.names_local(t) || self.function_places(t).is_empty() {
+            return None;
+        }
+        let found = self.trait_impl(t, self.tcx.lang_items().deref_trait(), None)?;
+        let method = self.tcx.associated_items(found).in_definition_order().find(|i| i.is_fn())?.def_id.as_local()?;
+        let (thir, body) = self.tcx.thir_body(method).ok()?;
+        let thir = thir.borrow();
+        let target = thir[body].ty.peel_refs();
+        let mut e = crate::collections::bare(&thir, body);
+        let ExprKind::Field { lhs, name, .. } = thir[e].kind else { return None };
+        // One field of `self` itself, not what a pointer there leads to.
+        let of = thir[e].ty;
+        e = crate::collections::bare(&thir, lhs);
+        let whole = matches!(thir[e].kind, ExprKind::VarRef { .. }) && of == target;
+        let ty::Adt(def, _) = t.kind() else { return None };
+        whole.then(|| format!(".{}", field_name(&def.non_enum_variant().fields[name])))
     }
 
     /// Where a value has a `&dyn Fn`, which is passed beside it: the part, and the type of the function.

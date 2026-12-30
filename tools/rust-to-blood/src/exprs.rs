@@ -3365,6 +3365,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     return Ok(Some(place));
                 }
+                if !path.ends_with("mut")
+                    && let Some(part) = self.tr.deref_part(t)
+                {
+                    return Ok(Some(format!("{}{part}", atom(&self.place(args[0])?))));
+                }
                 if ["Vec", "String", "Mmap"].iter().any(|n| self.tr.adt_is(t, n)) {
                     if path.ends_with("mut") {
                         return self.mut_place(args[0]).map(Some);
@@ -3384,7 +3389,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
  if !["core", "alloc", "std"].contains(&cx.tr.tcx.crate_name(def.krate).as_str())))
                     };
                     if self.tr.adt_is(t, "Vec") && !self.is_path(&place) && asked(self) {
-                        let shown = format!("view {}", self.tr.ty(t, span)?);
+                        let mut made = self.peel(args[0]);
+                        while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[made].kind {
+                            made = self.peel(*arg);
+                        }
+                        let view = if self.et(made).is_ref() { "view " } else { "" };
+                        let shown = format!("{view}{}", self.tr.ty(t, span)?);
                         return Ok(Some(format!("{}[..]", self.temp("list", &shown, &place))));
                     }
                     let vector = self.is_view(&place) && !self.tr.adt_is(t, "String");

@@ -206,3 +206,104 @@ fn many_parts() {
     assert_eq!(firsts(&rows), (412, vec![2, 5, 101]));
     assert_eq!(firsts(&rows[1..2]), (102, vec![100]));
 }
+
+/// A table whose keys are references, and a list from `?`.
+pub struct Image<'a> {
+    text: &'a [u8],
+    table: Option<usize>,
+    row: Row,
+}
+#[derive(Default)]
+pub struct Row {
+    dynamic: Option<Dynamic>,
+    sizes: Vec<u32>,
+}
+pub struct Dynamic {
+    list: Vec<(u64, u64)>,
+}
+impl Dynamic {
+    fn get(&self, tag: u64) -> Option<(u64, u64)> {
+        self.list.iter().copied().find(|r| r.0 == tag)
+    }
+}
+impl std::ops::Deref for Image<'_> {
+    type Target = Row;
+    fn deref(&self) -> &Row {
+        &self.row
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Symbol {
+    name: u32,
+    plain: bool,
+}
+impl<'a> Image<'a> {
+    fn symbols(&self, table: usize) -> Option<Vec<Symbol>> {
+        (table > 0)
+            .then(|| (0..self.sizes.len()).map(|i| Symbol { name: i as u32, plain: self.sizes[i] > 1 }).collect())
+    }
+    fn name(&self, s: Symbol) -> Option<&'a [u8]> {
+        let at = s.name as usize;
+        self.text.get(at..at + 1)
+    }
+    pub fn unbound(&self, wanted: impl Fn(&[u8]) -> bool) -> Option<HashSet<&'a [u8]>> {
+        let table = self.table?;
+        let mut found: HashMap<&[u8], Option<u32>> = HashMap::default();
+        for (index, symbol) in self.symbols(table)?.iter().enumerate().skip(1) {
+            if let Some(name) = self.name(*symbol)
+                && wanted(name)
+            {
+                found.entry(name).and_modify(|only| *only = None).or_insert(symbol.plain.then_some(index as u32));
+            }
+        }
+        let mut free: HashSet<u32> = found.values().copied().flatten().collect();
+        if free.is_empty() {
+            return None;
+        }
+        let skipped = self.dynamic.as_ref()?.get(7).map(|(_, at)| at);
+        free.remove(&(skipped? as u32));
+        found.retain(|_, index| index.is_some_and(|index| free.contains(&index)));
+        (!found.is_empty()).then(|| found.into_keys().collect())
+    }
+    pub fn has(&self, name: &[u8]) -> bool {
+        self.unbound(|other| other == name).is_some()
+    }
+    pub fn at(&self) -> Option<u64> {
+        self.dynamic.as_ref().and_then(|d| d.get(7)).map(|(_, at)| at)
+    }
+}
+#[test]
+fn names_that_stay() {
+    let row = Row { dynamic: Some(Dynamic { list: vec![(1, 2), (7, 3)] }), sizes: vec![2, 2, 0, 5, 9, 9] };
+    let mut image = Image { text: b"xabcdd", table: Some(1), row };
+    assert_eq!(image.at(), Some(3));
+    let mut all: Vec<_> = image.unbound(|_| true).unwrap_or_default().into_iter().collect();
+    all.sort();
+    assert_eq!(all, [b"a"]);
+    assert_eq!([&b"a"[..], b"b", b"c", b"d", b"x"].map(|n| image.has(n)), [true, false, false, false, false]);
+    image.table = Some(0);
+    assert!(image.unbound(|_| true).is_none());
+}
+#[test]
+fn keeps_by_reference() {
+    let words = ["a", "bb", "ccc", "dd"];
+    let mut set: HashSet<&str> = words.into_iter().collect();
+    set.retain(|w| w.len() == 2);
+    assert!(set.len() == 2 && set.contains("bb") && !set.contains("a"));
+    let mut map: HashMap<&str, usize> = words.iter().map(|w| (*w, w.len())).collect();
+    map.retain(|w, n| {
+        *n += 1;
+        *n > 2 && !w.starts_with('d')
+    });
+    assert_eq!((map.len(), map.get("bb"), map.get("ccc"), map.get("dd")), (2, Some(&3), Some(&4), None));
+}
+
+#[test]
+fn joined_lists() {
+    let names: Vec<Vec<u8>> = vec![b"ab".to_vec(), Vec::new(), b"c".to_vec()];
+    assert_eq!(names.join(&0), b"ab\0\0c");
+    assert_eq!(names[..1].join(&7), b"ab");
+    assert_eq!(names.join(&b", "[..]), b"ab, , c");
+    let parts: [&[u32]; 2] = [&[1, 2], &[3]];
+    assert_eq!((parts.join(&9), names[..0].join(&1).len()), (vec![1, 2, 9, 3], 0));
+}
