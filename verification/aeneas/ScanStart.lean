@@ -288,7 +288,9 @@ theorem scan_loads (w : Inputs members lists m raise a start reg told us place u
 nothing waits. In the translation the table is the same value throughout, as in `ScanRounds`. -/
 theorem scan_run {E : Type} (extract : core.ops.function.FnMut E (Std.Usize × Option (Slice Std.U8 × bald_resolve_extract_types.WhyReferrer)) Unit)
     {d d' : bald_resolve_extract_drain.DrainState (σ := σ)} {zero head' : Std.Usize} {e e' : E} (order : ScanVisits.ScanOrder)
-    (plain : ∀ {scan1 s0 v k i s1 q}, Rounds members names d.definitions m rename d.read_definitions raise d.lazy ⟨d.queue.len,d.chosen,d.queue,d.causes,d.live,scan1⟩ d.lazy s0 →
+    (plain : ∀ {scan0 scan1 s0 v k i s1 q}, Held order scan0.pending [] →
+      bald_resolve_extract_drain.wait_for_first_visits d.lazy d.chosen d.queue.deref d.causes.deref d.live scan0 zero = ok scan1 →
+      Rounds members names d.definitions m rename d.read_definitions raise d.lazy ⟨d.queue.len,d.chosen,d.queue,d.causes,d.live,scan1⟩ d.lazy s0 →
       Turn members m d.read_definitions d.lazy s0 v k i true s1 → s1.queue.val[i.val]? = some q → q.upgrade_common = false)
     (fits : ∀ i defs refs, ServeScan.listOf d.definitions i = ok (some (defs,refs)) → ScanAppend.Fits d.lazy refs) (still : ∀ row, raise d.lazy row d.lazy)
     (run : bald_resolve_extract_drain.settle_in_scan_order members names extract d m rename zero e = ok (.Ok (),d',head',e')) :
@@ -310,7 +312,7 @@ theorem scan_run {E : Type} (extract : core.ops.function.FnMut E (Std.Usize × O
   obtain ⟨rfl,rest⟩ := Prod.mk.inj (ok_inj run)
   obtain ⟨rfl,_⟩ := Prod.mk.inj rest
   obtain ⟨s',rounds,flags,u,end_⟩ := ScanRounds.loop_rounds members names extract d.definitions m rename d.read_definitions raise (s := ⟨d.queue.len,d.chosen,d.queue,d.causes,d.live,scan1⟩)
-    plain fits still loop_ rfl
+    (plain ⟨good,by rw [none_]; exact .refl _,by simp⟩ first_) fits still loop_ rfl
   exact ⟨_,scan1,s',⟨good,by rw [none_]; exact .refl _,by simp⟩,ScanNames.new_exact h2,first_,rounds,flags.symm,u,end_⟩
 #print axioms scan_run
 #print axioms starts

@@ -6,7 +6,7 @@ namespace FocusLibrariesCases
 
 private def nothing {T : Type} : alloc.vec.Vec T := alloc.vec.Vec.new T
 
-private def seen : FirstSeen := ⟨nothing,nothing,nothing,false,nothing,nothing,nothing,⟨[]⟩⟩
+def seen : FirstSeen := ⟨nothing,nothing,nothing,false,nothing,nothing,nothing,⟨[]⟩⟩
 
 def EachLibrary : Option (Nat × Nat) :=
   match (focus .alone seen (Array.make 2#usize [nothing,nothing]).to_slice (Array.repeat 0#usize false).to_slice).match with

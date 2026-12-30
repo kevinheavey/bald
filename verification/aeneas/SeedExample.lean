@@ -1,0 +1,196 @@
+import SeedCollect
+import EagerTells
+import TableLookup
+import EvaluateRules
+import EvaluateSorts
+
+/-! An object with one symbol, an undefined `a`, which the member of an archive behind it defines. The reference goes to the queue, and the
+events of the named files have it. -/
+open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
+namespace SeedExample
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+
+private theorem ok_is {T : Type} {x y : T} (h : (ok x : Result T) = ok y) : y = x := by simpa using h.symm
+abbrev Text := Slice Std.U8
+def vec {T : Type} (l : List T) (h : l.length ≤ 100 := by decide) : alloc.vec.Vec T := alloc.vec.Vec.from l (by scalar_tac)
+def list {T : Type} (l : List T) (h : l.length ≤ 100 := by decide) : Slice T := .from l (by scalar_tac)
+def a : Text := list [97#u8]
+instance : Foreign Unit := by constructor <;> intros <;> exact Unit
+abbrev MemberIndex := bald_resolve_lazy_providers.MemberIndex
+def mem (n : Std.U32) (h : n.val ≠ 0 := by decide) : MemberIndex := ⟨⟨n, by scalar_tac⟩⟩
+@[instance_reducible] instance : Calls Unit := by
+  constructor <;> first
+  | exact fun (_ : Text) (_ : Std.U32) => ok a
+  | exact fun _ (_ : Text) (_ : Std.U32) => ok (a,0#u64,1#u64)
+  | exact fun (_ : bald_input_types.ObjectFile (σ := Unit)) => ok (list [⟨1#u32,0#u32,0#u64,1#u64⟩] : Slice bald_input_facts.member.GsymMeta)
+  | exact fun (c : bald_resolve_extract_chosen.Chosen (σ := Unit)) (_ : Std.Usize) => ok c
+  | exact fun {_} _ (c : bald_resolve_extract_chosen.Chosen (σ := Unit)) _ _ _ => ok c
+  | exact fun (_ : bald_resolve_lazy_table.EntryRef) (_ : bald_resolve_lazy_table.LazyTable) => ok (.None,mem 3#u32,some (mem 3#u32))
+  | exact fun (i : Std.Usize) => (ok (UScalar.cast .U32 i : Std.U32) : Result bald_input_types.FileId)
+  | exact fun x => ok x
+  | (intros; first | exact ok none | exact ok () | exact ok (.Ok ()) | exact ok false | exact ok 0#usize | exact fail .undef)
+def asks : bald_elf_abi.Sym := ⟨1#u32,0x10#u8,0#u8,0#u16,0#u64,0#u64⟩
+def object_ : bald_input_types.ObjectFile (σ := Unit) := by
+  constructor
+  case symbols => exact list [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,asks]
+  case strtab => exact list [0#u8,97#u8,0#u8]
+  case first_global => exact 1#usize
+  case «name» => exact toStr ""
+  case comdat_offsets => exact Array.repeat _ 0#u32
+  all_goals first | exact () | exact none | exact false | exact list [] | exact 0#u16 | exact 0#u32 | exact 0#u64 | exact 0#usize
+abbrev LazyTable := bald_resolve_lazy_table.LazyTable
+def pair : bald_resolve_lazy_buffers.StatePair := ⟨(0#u8,id),(0#u8,id)⟩
+def order : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder :=
+  ⟨vec [4#u32, 4#u32, 4#u32], none, vec [], vec [0#u32, 1#u32, 1#u32], false, false, false, false⟩
+/-- The number of the name in the table. -/
+def first_ : bald_resolve_lazy_table.EntryRef := ⟨⟨⟨4#usize,by scalar_tac⟩⟩,()⟩
+/-- The archives define the name in input 2. -/
+def table : LazyTable where
+  default_guards := ⟨[]⟩
+  default_plain := ⟨[]⟩
+  plain_versions := ⟨[]⟩
+  queries := none
+  slots := ⟨vec [pair], vec [some ⟨mem 3#u32, some (mem 3#u32)⟩]⟩
+  shards := vec [[⟨1#u64,first_.ordinal,1#u32⟩]]
+  key_ranges := none
+  shard_mask := 0#usize
+  bloom := vec [1#u64]
+  providers := ⟨[]⟩
+  later_definers := none
+  order := order
+theorem may_ : table.may_contain 0#u64 = ok true := by
+  unfold bald_resolve_lazy_table.LazyTable.may_contain
+  exact (Straight.pass TableLookup.first_slot _).trans ((Straight.pass (x := 1#u64) rfl _).trans ((Straight.pass (x := 1#u64) rfl _).trans rfl))
+run_def metas : bald_input_types.ObjectFile.gsym_meta_all object_
+run_def seed0 : (bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default)
+def names : core.ops.function.Fn Unit Text (Option Text) := ⟨⟨⟨fun _ _ => ok none⟩, fun f _ => ok (none, f)⟩, fun _ _ => ok none⟩
+theorem key_ : first_.ordinal.key = ok 1#usize := by
+  obtain ⟨k,run,is⟩ := ProviderPick.key_exact first_
+  exact run.trans (congrArg ok (UScalar.eq_of_val_eq is))
+run_def seed1 : (bald_resolve_extract_seed_inputs.scan_symbols (σ := Unit) false () 0#usize object_ table ⟨0#usize,1#usize⟩ seed0) using may_, key_
+theorem collected : bald_resolve_extract_seed_inputs.collect_object_seed (σ := Unit) false names .alone () 0#usize object_ table () false seed0 = ok seed1 := by
+  obtain ⟨n,size,much⟩ := SeedCollect.chunk_exact
+  unfold bald_resolve_extract_seed_inputs.collect_object_seed
+  refine (Straight.pass (x := 1#usize) rfl _).trans ?_
+  refine (Straight.pass rfl _).trans ?_
+  refine (Straight.pass (x := 1#usize) (by first | (obtain ⟨z,run,is⟩ := Straight.result (Std.Usize.sub_spec (x := 2#usize) (y := 1#usize) (by decide)); exact run.trans (congrArg ok (UScalar.eq_of_val_eq (by have := is.1; simp at this ⊢; omega)))) | exact congrArg ok (Evaluate.sub_ object_.symbols.len 1#usize 2 1 1 rfl rfl rfl (by rcases System.Platform.numBits_eq with h | h <;> (show 1 < 2^System.Platform.numBits; rw [h]; decide)))) _).trans ?_
+  refine (Straight.pass size _).trans ?_
+  refine (ite_eq_left (by change (1 : Nat) ≤ n.val; omega)).trans ?_
+  exact seed1_run
+run_def hashed : bald_input_types.ObjectFile.sym_name_hashed2_at object_ () 1#usize
+theorem known : SeedRows.Object_ (σ := Unit) () object_ where
+  plain := by simp [object_,list,asks]
+  room := by change 2 + 2^15 ≤ _; scalar_tac
+  hashed metadata run fg first := by
+    obtain rfl : metas = metadata := by simpa using metas_run.symm.trans run
+    intro i j m at_ is s here
+    match h : i.val with
+    | 0 =>
+      rw [h] at at_; cases at_
+      obtain rfl : j = 1#usize := UScalar.eq_of_val_eq (by rw [is,h,first]; rfl)
+      exact ⟨_,_,hashed_run⟩
+    | n+1 => rw [h] at at_; cases at_
+/-- **The reference is in the queue**, and it is all that the symbols add. It leads to input 2. -/
+theorem queued : ∃ qss, seed1.queue.val = qss.flatten ∧ List.Forall₂ (SeedRows.Global table () object_ 0#usize 1) [0] qss ∧
+    seed1.queue.val.map (fun q => q.fallback.inner.val.val) = [3] := by
+  obtain ⟨_,qss,all,each⟩ := SeedCollect.seeds_exact known collected
+  exact ⟨qss,all,each,by decide⟩
+
+/-! The events of the named files: the object, and a member of an archive behind it. -/
+open LinkResolve (Object Place)
+def user : Object := ⟨[],[],[],some 0,[],[],[],[⟨1,false⟩],{}⟩
+def giver : Object := ⟨[],[⟨1,0,0,1,0,0,none⟩],[],some 1,[],[],[],[],{}⟩
+def two : bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder :=
+  ⟨vec [4#u32,4#u32],none,vec [],vec [0#u32,1#u32],false,false,false,false⟩
+def archives : DrainRun.Archives where
+  base := {table with order := two}
+  file i := if i = 0 then some user else if i = 1 then some giver else none
+  member i := if i = 1 then some giver else none
+  entry k := if k = 1 then some first_ else none
+def spot (i : Nat) : Place := if i = 0 then ⟨0,0,0⟩ else ⟨0,1,0⟩
+def place (o : Object) : Place := if o = user then ⟨0,0,0⟩ else ⟨0,1,0⟩
+/-- `true` stands for the object. -/
+def input : bald_resolve_extract_types.ExtractionInput Bool where
+  group_input_kept _ := ok false
+  group_event_pass _ := ok 0#u32
+  is_plugin_input _ := ok false
+  grouped _ := ok false
+  extraction_view f := ok (if f then .Object object_ else .Summary (toStr "") (list []) (.Ready (list [.StrongDef a])) (list []) true)
+  unfiltered_view _ := fail .undef
+  extraction_queries_complete _ := ok true
+  archive_name_len _ := ok 0#u32
+  rank _ := ok 0#u32
+  read_until _ := ok 0#u32
+def files : Slice Bool := list [true,false]
+run_def events : bald_resolve_group_growing.eager.collect input names .alone files two none ()
+
+theorem kinds : EagerList.Static input files.val where
+  kinds f _ w view := by
+    cases f
+    · obtain rfl := ok_is view
+      exact .inr (.inl ⟨_,_,_,_,rfl⟩)
+    · obtain rfl := ok_is view
+      exact .inl ⟨_,rfl⟩
+  first _ _ p run := ok_is run
+theorem speaks : EagerTells.Speaks names () (fun _ => 1) object_ user where
+  asks d m := by
+    have : DrainRun.hard user = [⟨user,⟨1,false⟩,false⟩] := by decide +kernel
+    rw [this] at m
+    obtain rfl := List.mem_singleton.mp m
+    exact ⟨asks,by simp [EagerTells.globals,object_,list],rfl,fun _ _ _ _ => rfl⟩
+  strong _ _ _ _ _ _ _ := ⟨⟨user,⟨1,false⟩,false⟩,by decide +kernel,rfl⟩
+  gives s m no := by
+    have : s = asks := by simpa [EagerTells.globals,object_,list] using m
+    subst this; cases no
+theorem named : EagerTells.Named_ input names () (fun _ => 1) archives [] [user] files.val where
+  size := rfl
+  object i f obj at_ view := by
+    match i with
+    | 0 =>
+      cases at_
+      obtain rfl : object_ = obj := by simpa [input] using view
+      exact ⟨user,rfl,by simp,by simp,speaks⟩
+    | 1 => cases at_; simp [input] at view
+    | _+2 => simp [files,list] at at_
+  archived i f _ _ _ _ _ at_ view p file := by
+    match i with
+    | 0 => cases at_; simp [input] at view
+    | 1 => obtain rfl : giver = p := by simpa [archives] using file
+           decide
+    | _+2 => simp [files,list] at at_
+  library i f _ _ at_ view := by cases f <;> simp [input] at view
+  within i p file := by
+    change i < 2
+    by_contra no
+    simp [archives,show i ≠ 0 by omega,show i ≠ 1 by omega] at file
+  all p m _ := ⟨0,by obtain rfl := List.mem_singleton.mp m; rfl⟩
+  one i j p hi hj := by
+    have at_ {k} (h : archives.file k = some p) : k = 0 ∧ p = user ∨ k = 1 ∧ p = giver := by
+      by_cases h0 : k = 0
+      · subst h0; exact .inl ⟨rfl,(Option.some.inj h).symm⟩
+      · by_cases h1 : k = 1
+        · subst h1; exact .inr ⟨rfl,(Option.some.inj h).symm⟩
+        · simp [archives,h0,h1] at h
+    have apart : user ≠ giver := by decide
+    rcases at_ hi with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ <;> rcases at_ hj with ⟨rfl,e⟩ | ⟨rfl,e⟩ <;> first | rfl | exact absurd e apart | exact absurd e.symm apart
+theorem placed : ScanVisits.Placed two (fun _ => 2) spot := by
+  have each (i : Nat) (h : i < two.rank.val.length) : i = 0 ∨ i = 1 := by change i < 2 at h; omega
+  constructor
+  · rfl
+  · intro i h; rcases each i h with rfl | rfl <;> decide
+  all_goals
+    intro i j hi hj
+    rcases each i hi with rfl | rfl <;> rcases each j hj with rfl | rfl <;> decide
+theorem located (i : Nat) (p : Object) (file : archives.file i = some p) : spot i = place p := by
+  by_cases h0 : i = 0
+  · subst h0; cases file; rfl
+  · by_cases h1 : i = 1
+    · subst h1; cases file; rfl
+    · simp [archives,h0,h1] at file
+/-- **The list has the event of the object**, and none of the member. -/
+theorem listed : ∃ files' tale, GroupTells.Listed (fun _ => 1) archives [] [user] place events files' (EagerList.visitOf two) tale :=
+  EagerTells.eager_listed kinds named (size := fun _ => 2) (pl := spot) placed located events_run
+#print axioms queued
+#print axioms listed
+end SeedExample
