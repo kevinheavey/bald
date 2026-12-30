@@ -340,10 +340,7 @@ wasm	wasm-runtime	WasmRuntimeValid	WasmRuntimeCode.init_bss_valid	140
 wasm	wasm-runtime	WasmRuntimeValid	WasmRuntimeCode.init_memory_valid	140
 wasm	wasm-runtime	WasmRuntimeValid	WasmRuntimeCode.init_tls_valid	140
 wasm	wasm-runtime	WasmRuntimeValid	WasmRuntimeCode.start_valid	140
-wasm	wasm-segments	WasmSegmentMove	WasmData.combined_ok	135
-wasm	wasm-segments	WasmSegmentMove	WasmData.emit_movable_ok	135
 wasm	wasm-segments	WasmSegmentName	WasmSegmentName.name_kept	140
-wasm	wasm-segments	WasmSegmentWrite	WasmData.emit_ok	135
 wasm	wasm-strings	MergeStringPieces	MergeStrings.piece_ok	138
 wasm	wasm-strings	MergeStringPools	MergeStrings.start_ok	138
 wasm	wasm-strings	MergeStringPools	MergeStrings.unplaced	138

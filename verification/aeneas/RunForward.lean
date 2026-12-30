@@ -340,6 +340,19 @@ theorem half {i : Std.I32} {ha} (h : 0 ≤ i.val ∧ i.val < 64) : (num .U64 a h
   rw [run]
   exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, Nat.shiftRight_eq_div_pow]))
 
+theorem double {i : Std.I32} {ha} (h : 0 ≤ i.val ∧ i.val < 64) (small : a * 2^i.val.toNat ≤ 18446744073709551615) : (num .U64 a ha <<< i : Result Std.U64) =
+    ok (num .U64 (a * 2^i.val.toNat) (Nat.lt_succ_of_le small)) := by
+  obtain ⟨m, run, is, -⟩ := Straight.result (UScalar.ShiftLeft_IScalar_spec (num .U64 a ha) i _ h.1 h.2 rfl)
+  rw [run]
+  refine congrArg ok (UScalar.eq_of_val_eq ?_)
+  rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, Nat.shiftLeft_eq]
+  exact Nat.mod_eq_of_lt (by rw [show UScalar.size .U64 = 18446744073709551616 by simp [Std.U64.size, Std.U64.numBits]]; exact Nat.lt_succ_of_le small)
+
+theorem signed_half {x : Std.I64} {i : Std.I32} (h : 0 ≤ i.val ∧ i.val < 64) : (x >>> i : Result Std.I64) = ok ⟨x.bv.sshiftRight i.toNat⟩ :=
+  Straight.sar x i ⟨h.1, by show i.val.toNat < 64; omega⟩
+theorem signed_half' {x : Std.I32} {i : Std.I32} (h : 0 ≤ i.val ∧ i.val < 32) : (x >>> i : Result Std.I32) = ok ⟨x.bv.sshiftRight i.toNat⟩ :=
+  Straight.sar x i ⟨h.1, by show i.val.toNat < 32; omega⟩
+
 theorem rest_ {ha hb} (h : b ≠ 0) : (num ty a ha % num ty b hb : Result (UScalar ty)) = ok (num ty (a%b) (Nat.lt_of_le_of_lt (Nat.mod_le _ _) ha)) := by
   obtain ⟨m, run, is⟩ := Straight.result (UScalar.rem_spec (num ty a ha) (y := num ty b hb) (by rw [UScalar.ofNatCore_val_eq]; exact h))
   rw [run]
@@ -353,7 +366,8 @@ open Lean Meta Simp in
 /-- Arithmetic on numbers of a fixed width, which evaluation does. -/
 def fixed (e : Expr) : SimpM Step := do
   let some f := e.getAppFn.constName? | return .continue
-  unless [`wrapping_add, `wrapping_sub, `wrapping_mul, `wrapping_shr, `wrapping_shl, `hcast, `cast, `from_le_bytes].any (f.getString! == ·.toString) do return .continue
+  unless [`wrapping_add, `wrapping_sub, `wrapping_mul, `wrapping_shr, `wrapping_shl, `hcast, `cast, `from_le_bytes, `hOr, `hAnd, `hXor].any (f.getString! == ·.toString) ||
+    (`Aeneas.Std.core.convert.num).isPrefixOf f do return .continue
   let e ← instantiateMVars e
   if e.hasFVar || e.hasMVar then return .continue
   let t ← withDefault <| whnfR (← inferType e)
@@ -374,7 +388,7 @@ theorem compare_more (h : b < a) : compare a b = .gt := Nat.compare_eq_gt.mpr h
 
 /-- What `forward` uses in every program. -/
 macro "forward" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  simp [↓next, ↓next', ↓pair, ↓wait, ↓turn, opens, pure_ok, fits_max, lt_max, fits_usize, slice_clone, place, half, RunForward.checked_add, RunForward.checked_sub, U64.max_eq, U32.max_eq, Std.Usize.checked_add, Std.Usize.checked_sub, Std.U64.checked_add, Std.U64.checked_sub, rest_, least, words, List.findIdx?_cons, List.findIdx?_nil, list_clone, shift, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, Slice.set, Slice.setAtNat, vec_new, alloc.vec.Vec.with_capacity, RunForward.fill, vec_val, slice_next, wrapping_add', wrapping_sub', core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, WasmRun.unroll, bind_ok, lift, RunForward.add, RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num,
+  simp [↓next, ↓next', ↓pair, ↓wait, ↓turn, opens, pure_ok, fits_max, lt_max, fits_usize, slice_clone, place, half, double, signed_half, signed_half', RunForward.checked_add, RunForward.checked_sub, U64.max_eq, U32.max_eq, Std.Usize.checked_add, Std.Usize.checked_sub, Std.U64.checked_add, Std.U64.checked_sub, Std.U32.checked_add, Std.U32.checked_sub, rest_, least, words, List.findIdx?_cons, List.findIdx?_nil, list_clone, shift, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, Slice.set, Slice.setAtNat, vec_new, alloc.vec.Vec.with_capacity, RunForward.fill, vec_val, slice_next, wrapping_add', wrapping_sub', core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, WasmRun.unroll, bind_ok, lift, RunForward.add, RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num,
     Slice.from_val, Slice.len, Usize.ofNatCore, U32.ofNatCore, U64.ofNatCore, core.num.Usize.saturating_sub, word, little,
     - Std.Usize.wrapping_sub_val_eq, - Std.Usize.wrapping_add_val_eq, - UScalar.wrapping_add_val_eq, - UScalar.wrapping_sub_val_eq,
     core.slice.index.SliceIndexRangeFromUsizeSlice.index, core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut, core.array.Array.index_mut, Array.to_slice, Array.from_slice,
