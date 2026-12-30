@@ -53,12 +53,12 @@ pub struct LayoutOptions<'a> {
     pub platform_version: (u32, u32, u32),
 }
 
-pub struct LayoutRequest<'a> {
+pub struct LayoutRequest<'a, 'b> {
     pub output: &'a Path,
     pub options: LayoutOptions<'a>,
     pub objects: &'a [MachoObject<'a>],
     pub dylibs: &'a [MachoDylib],
-    pub out_secs: &'a mut [OutSec],
+    pub out_secs: &'b mut [OutSec],
     pub arch: Arch,
     pub page: u64,
     pub mode: OutputMode,
@@ -100,9 +100,17 @@ fn layout_reserve(section: &OutSec, arch: Arch) -> u64 {
 }
 
 /// Lay out the output sections and compute the image segment boundaries.
-pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
+pub fn layout(request: LayoutRequest<'_, '_>) -> Result<ImageLayout> {
     let LayoutRequest { output, options: opts, objects, dylibs, out_secs, arch, page, mode } = request;
     let base = opts.header.base_for(mode, arch);
+    let string_commands: &[(u32, String)] = &opts.header.string_commands;
+    let protections = opts.header.segment_protections;
+    let umbrella = opts.header.umbrella;
+    let arm64e = matches!(arch, Arch::Arm64)
+        && opts.header.cpu_subtype.map_or_else(
+            || objects.iter().any(|o| o.cpusubtype & 0x00FF_FFFF == CPU_SUBTYPE_ARM64E),
+            |subtype| subtype & 0x00FF_FFFF == CPU_SUBTYPE_ARM64E,
+        );
     let dylib = mode.is_dylib_like();
     let bundle = mode.is_bundle();
     let dynamic_exe = mode.is_dynamic_executable();
@@ -322,11 +330,11 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         } else {
             LINKEDIT_DATA_CMD_SIZE // LC_CODE_SIGNATURE
         },
-        match opts.header.umbrella {
+        match umbrella {
             Some(umbrella) if dylib => command_string_size::<12>(umbrella.len(), "umbrella name")?,
             _ => 0,
         },
-        (opts.header.string_commands.iter()).try_fold(0u32, |total, (_, string)| {
+        string_commands.iter().try_fold(0u32, |total, (_, string)| {
             let size = command_string_size::<12>(string.len(), "load-command string")?;
             checked_command_sum(total, size, "Mach-O string load commands exceed u32")
         })?,
@@ -337,11 +345,6 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
     // arm64e is a cpusubtype of arm64, taken from the inputs; the high byte
     // carries the pointer-auth ABI version and is masked off. Any object
     // settles it: a link mixing arm64 and arm64e is already rejected.
-    let arm64e = matches!(arch, Arch::Arm64)
-        && opts.header.cpu_subtype.map_or_else(
-            || objects.iter().any(|o| o.cpusubtype & 0x00FF_FFFF == CPU_SUBTYPE_ARM64E),
-            |subtype| subtype & 0x00FF_FFFF == CPU_SUBTYPE_ARM64E,
-        );
     // arm64e's authenticated pointers exist only as chained fixups, which
     // replace LC_DYLD_INFO_ONLY with two linkedit_data_commands.
     let chained = mode.dyld().filter(|_| arch.is_64() && (opts.chained_fixups || arm64e));
@@ -497,7 +500,7 @@ pub fn layout(request: LayoutRequest<'_>) -> Result<ImageLayout> {
         fileoff = fileoff.checked_add(filesize).context("Mach-O data-segment file offset exceeds u64")?;
     }
     // First -segprot wins, including __DATA_CONST overrides, as in LLD.
-    for (name, mx, ip) in opts.header.segment_protections.iter().rev() {
+    for (name, mx, ip) in protections.iter().rev() {
         for sg in data_segs.iter_mut().filter(|s| &s.name == name) {
             sg.maxprot = *mx;
             sg.initprot = *ip;
