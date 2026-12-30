@@ -147,21 +147,23 @@ inductive Line where
 def Line.indent : Line → Nat
   | dash n | row n .. | item n _ => n
 
+/-- A value that nothing follows on its line, and the next line. -/
+def readWhole (size : Nat) (b : Bytes) : Result (Node × Bytes) := do
+  let (value,r) ← readValue size 8 false b
+  let some r := ends r | throw s!"unexpected text after a value: {spelled (r.take 40)}"
+  return (value,r)
+
 /-- What follows the dashes of a line, and the next line. -/
 def readContent (size indent : Nat) (b : Bytes) : Result (Line × Bytes) := do
-  let whole := fun b => do
-    let (value,r) ← readValue size 8 false b
-    let some r := ends r | throw s!"unexpected text after a value: {spelled (r.take 40)}"
-    return (value,r)
   match ← readKey b with
   | none => do
-    let (value,r) ← whole b
+    let (value,r) ← readWhole size b
     return (.item indent value,r)
   | some (key,r) =>
     match ends r with
     | some r => return (.row indent key none,r)
     | none => do
-      let (value,r) ← whole (r.dropWhile space)
+      let (value,r) ← readWhole size (r.dropWhile space)
       return (.row indent key (some value),r)
 
 /-- How many spaces there are, added to `n`. -/

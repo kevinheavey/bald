@@ -53,8 +53,9 @@ fn plain(byte: u8) -> bool {
 
 /// The offset past the quoted text that starts at `at`. It has no escapes and ends on its line.
 fn quoted(text: &[u8], at: usize) -> Option<usize> {
-    let end = at + 1 + memchr::memchr(text[at], &text[at + 1..])?;
-    if end == at + 1 || memchr::memchr2(b'\\', b'\n', &text[at + 1..end]).is_some() {
+    let start = at + 1;
+    let end = start + memchr::memchr(text[at], &text[start..])?;
+    if end == start || memchr::memchr2(b'\\', b'\n', &text[start..end]).is_some() {
         return None;
     }
     Some(end + 1)

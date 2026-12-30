@@ -882,6 +882,37 @@ MachoDylibRead = ["read_dylib_ok"]
 "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
 "memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
 
+[macho-tbd-lines]
+roots = ["crate::read"]
+include = ["bald_macho_tbd_syntax::schema::known", "bald_macho_tbd_syntax::schema::symbol", "bald_macho_tbd_syntax::schema::Section", "bald_macho_tbd_syntax::schema::_::of", "bald_macho_tbd_syntax::schema::SymbolKey", "bald_args_macho_numbers::_"]
+cases = "TbdCases"
+
+[macho-tbd-lines.models]
+"anyhow.Error" = "Unit"
+"bald_error.implementation.message" = "fun _ => ok ()"
+"alloc.string.String.new" = "ok \"\""
+"core.num.U8.is_ascii_lowercase" = "fun b => ok (97 ≤ b.val && b.val ≤ 122)"
+"core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.index" = "fun r s => if h : r.start.val ≤ r.«end».val ∧ Str.boundary s r.start.val ∧ Str.boundary s r.«end».val then ok (Slice.from (((Slice.val s).drop r.start.val).take (r.«end».val-r.start.val)) (by rw [List.length_take,List.length_drop]; have := Slice.length_ineq s; omega)) else fail .panic"
+# The reader has no use for these.
+"core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.get" = "fail"
+"core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_mut" = "fail"
+"core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked" = "fail"
+"core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.get_unchecked_mut" = "fail"
+"core.ops.range.RangeUsize.Insts.CoreSliceIndexSliceIndexStrStr.index_mut" = "fail"
+"memchr_1.memchr.memchr" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"memchr_1.memchr.memchr2" = "fun x y s => ok (if h : s.val.findIdx (fun b => b == x || b == y) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y) (by have := h.le.trans s.property; scalar_tac)) else none)"
+"memchr_1.memchr.memchr3" = "fun x y z s => ok (if h : s.val.findIdx (fun b => b == x || b == y || b == z) < s.val.length then some (Usize.ofNatCore (s.val.findIdx fun b => b == x || b == y || b == z) (by have := h.le.trans s.property; scalar_tac)) else none)"
+
+[macho-tbd-lines.modules]
+LiteralText = []
+Straight = []
+ParseRun = []
+CliText = []
+RustText = []
+LoopRounds = []
+SliceScan = []
+TbdScan = ["item_ok"]
+
 [macho-autolink]
 # For RunForward, which runs parallel code too.
 parallel = true

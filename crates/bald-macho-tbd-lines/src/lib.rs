@@ -274,25 +274,26 @@ impl Document {
         if byte == b'\n' {
             return Some(start + 1);
         }
-        let dash = byte == b'-';
-        if start == at && !dash {
+        if start == at && byte != b'-' {
             return self.row(stub, want, text, at);
         }
         let section = self.section?;
-        if !dash {
+        if byte != b'-' {
             if !self.open || start - at != self.column {
                 return None;
             }
             return self.field(stub, want, keep, section, text, start);
         }
-        if *bytes.get(start + 1)? != b' ' || (self.open && start - at != self.dash) {
+        let dash = start - at;
+        let start = start + 1;
+        if *bytes.get(start)? != b' ' || (self.open && dash != self.dash) {
             return None;
         }
         self.live = self.library_applies()?;
         self.clients = true;
         self.first = true;
-        self.dash = start - at;
-        let start = spaces(bytes, start + 1);
+        self.dash = dash;
+        let start = spaces(bytes, start);
         self.open = true;
         self.column = start - at;
         self.field(stub, want, keep, section, text, start)
@@ -302,10 +303,11 @@ impl Document {
 /// The version of the format that a document says it has, and the start of the next line.
 fn header(text: &str, at: usize) -> Option<(u32, usize)> {
     let bytes = text.as_bytes();
-    if let Some(next) = line_end(bytes, at + 3) {
+    let tag = at + 3;
+    if let Some(next) = line_end(bytes, tag) {
         return Some((1, next));
     }
-    let start = spaces(bytes, at + 3);
+    let start = spaces(bytes, tag);
     let stop = start + memchr::memchr(b'\n', &bytes[start..])?;
     let version = match &text[start..stop] {
         "!tapi-tbd" => 4,

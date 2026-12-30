@@ -421,3 +421,4 @@ LiveTaken	macho-live-roots	src/lib.rs	leads(name).is_none()	leads(name).is_some(
 LiveWhole	macho-live-roots	src/lib.rs	&& !cut_by_structure(section)	&& cut_by_structure(section)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 0), (0, 2), (0, 3), (0, 4), (0, 5)], [5], true)	some ([(0, 0), (5, 7), (5, 8), (0, 4), (0, 3), (0, 2)], [5], true)	MachoLiveRooted	whole
 AutolinkKind	macho-autolink	src/lib.rs	found.push(Asked::Library(name));	found.push(Asked::Framework(name));	some ([(false, [122]), (true, [67])], false)	some ([(true, [122]), (true, [67])], false)	AutolinkRequests	requests_ok
 AutolinkEnd	macho-autolink	src/lib.rs	if at == words.len() {	if at + 1 == words.len() {	some ([(false, [122]), (true, [67])], false)	some ([(false, [122])], true)	AutolinkRequests	requests_ok
+TbdTrim	macho-tbd-lines	src/scan.rs	text[end - 1] == b' '	text[end - 1] == b'_'	some (["_a", "_b", "_w"], ["_w"], 1)	some (["_a ", "_b ", "_w "], ["_w "], 1)	TbdScan	item_ok
