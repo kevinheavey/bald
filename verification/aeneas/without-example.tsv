@@ -23,7 +23,6 @@ pe	pe-section-offsets	PeOffsetsTurn	PeOffsetsTurn.Turns.steps	147
 pe	pe-section-offsets	PeOffsetsTurn	PeOffsetsTurn.in_turn	147
 pe	pe-section-order	PeNameSort	PeNameSort.names_ordered	147
 pe	pe-section-order	PeNameSort	PeNameSort.sort_names_ok	147
-pe	pe-write-headers	LoadFlags	LoadFlags.flags_exact	147
 pe	pe-write-plan	PeAppend	PeAppend.Behind.give	147
 pe	pe-write-plan	PeAppend	PeAppend.Behind.merge	147
 pe	pe-write-plan	PeAppend	PeAppend.Between.step	147
