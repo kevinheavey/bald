@@ -60,7 +60,7 @@ roots = ["crate::write_value", "crate::write_global", "crate::concrete", "crate:
 include = ["bald_binary_write::_"]
 uses = ["binary-write"]
 cases = "WasmValueCases"
-modules = { WasmValues = ["write_value_put", "write_global_put", "concrete_refers", "remap_value_renames"] }
+modules = { WasmValues = ["write_value_put", "write_global_put", "concrete_refers", "remap_value_renames"], WasmValuesExample = ["renamed", "written"] }
 
 [wasm-binary]
 roots = ["crate::binary::uint", "crate::binary::sint", "crate::binary::blob", "crate::binary::name", "crate::binary::section", "crate::binary::memory_type", "crate::binary::uint_bytes", "crate::binary::Pointer::expression"]
@@ -74,21 +74,21 @@ roots = ["crate::types::Group::new", "crate::types::InputTypes::shifted_section"
 include = ["bald_wasm_value_types::_", "bald_wasm_rec_types::_", "bald_wasm_binary::_", "bald_binary_write::_"]
 uses = ["binary-write", "wasm-value-types", "wasm-binary"]
 cases = "WasmTypeCases"
-modules = { WasmTypeKeys = ["key_inj"], WasmTypeGroups = ["value_put", "encode_group_put"], WasmTypeMerge = ["names_shifted", "group_new_holds", "write_key_put", "intern_stands", "intern_input_merges"], WasmTypeWriters = ["table_type_put", "shifted_section_put", "flat_order_ordered", "register_ordered", "complete_ordered", "retain_in_order_moves"] }
+modules = { WasmTypeKeys = ["key_inj"], WasmTypeGroups = ["value_put", "encode_group_put"], WasmTypeMerge = ["names_shifted", "group_new_holds", "write_key_put", "intern_stands", "intern_input_merges"], WasmTypeWriters = ["table_type_put", "shifted_section_put", "flat_order_ordered", "register_ordered", "complete_ordered", "retain_in_order_moves"], WasmTypesExample = ["shifted", "merged", "reordered", "table_written"] }
 
 [wasm-index-sections]
 roots = ["crate::types", "crate::imports", "crate::indices", "crate::tables", "crate::memory", "crate::tags", "crate::initializer", "crate::global_value", "crate::global", "crate::exports", "crate::globals", "crate::table_functions", "crate::declared_functions", "crate::dylink::sizes", "crate::dylink::names", "crate::dylink::exports", "crate::dylink::imports"]
 include = ["bald_wasm_value_types::_", "bald_wasm_types::_", "bald_wasm_binary::_", "bald_binary_write::_", "bald_wasm_memory_policy::_"]
 uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types"]
 cases = "WasmSectionCases"
-modules = { WasmSections = ["import_put", "types_put", "imports_put", "indices_put", "tables_put", "memory_put", "tags_put", "initializer_put", "global_value_put", "global_put", "globals_put", "exports_put", "table_functions_put", "declared_functions_put", "dylink_sizes_put", "dylink_names_put", "dylink_exports_put", "dylink_imports_put"] }
+modules = { WasmSections = ["import_put", "types_put", "imports_put", "indices_put", "tables_put", "memory_put", "tags_put", "initializer_put", "global_value_put", "global_put", "globals_put", "exports_put", "table_functions_put", "declared_functions_put", "dylink_sizes_put", "dylink_names_put", "dylink_exports_put", "dylink_imports_put"], WasmSectionsExample = ["imports_", "tags_", "tables_", "types_written", "globals_", "exports_", "elements_", "initializer_", "names_", "flags_", "optional_"] }
 
 [wasm-const-expr]
 roots = ["crate::_::write"]
 include = ["bald_wasm_value_types::_", "bald_wasm_binary::_", "bald_binary_write::_"]
 uses = ["binary-write", "wasm-value-types", "wasm-binary", "wasm-types", "wasm-index-sections"]
 cases = "WasmElementCases"
-modules = { WasmElements = ["expression_put", "element_put"] }
+modules = { WasmElements = ["expression_put", "element_put"], WasmElementsExample = ["written"] }
 
 [wasm-room]
 roots = ["crate::padded", "crate::reserve", "crate::data_start"]
@@ -401,7 +401,7 @@ roots = ["crate::got_order::reorder", "crate::type_import_order::merge"]
 include = ["bald_wasm_values::numbers::arrange", "bald_wasm_got_module::_::of", "bald_wasm_got_module::GotModule", "bald_wasm_object::object::Import", "bald_wasm_object::object::_::clone"]
 labels = true
 cases = "WasmPlacesCases"
-modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places_ok", "moved_ok", "arrange_ok", "add_ok", "reorder_ok"], ParseRun = [], WasmImportOrder = ["merge_ok"] }
+modules = { Straight = [], PartialLoop = [], WasmCut = [], WasmPlaces = ["places_ok", "moved_ok", "arrange_ok", "add_ok", "reorder_ok"], ParseRun = [], WasmImportOrder = ["merge_ok"], WasmImportOrderExample = ["ordered"] }
 
 # Table entries, and the numbers of the module's own globals and tags.
 [wasm-values]
