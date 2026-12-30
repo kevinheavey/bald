@@ -149,6 +149,8 @@ pub struct Tr<'tcx> {
     /// Whether a function shares out work.
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
+    /// Whether a field has a lock without a Blood form in it.
+    pub closed: std::cell::RefCell<HashMap<DefId, bool>>,
     /// The functions that cells and lists of structs keep.
     pub stored: Rc<OnceCell<Vec<Ty<'tcx>>>>,
     taken: HashSet<String>,
@@ -213,6 +215,7 @@ impl<'tcx> Tr<'tcx> {
             once_lent: HashMap::new(),
             map_lent: Default::default(),
             pointed: Rc::default(),
+            closed: Default::default(),
             stored: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),

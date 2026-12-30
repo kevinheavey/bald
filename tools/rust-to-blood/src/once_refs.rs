@@ -63,7 +63,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Ref(_, t, _) => self.nests_views(*t, inside),
             ty::Slice(item) | ty::Array(item, _) => self.refers(*item) && inside || self.nests_views(*item, true),
             ty::Tuple(ts) => ts.iter().any(|t| self.nests_views(t, inside)),
-            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+            ty::Adt(def, args) if def.did().is_local() => self.kept_fields(*def).any(|f| {
                 let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 of != t && self.nests_views(of, inside)
             }),

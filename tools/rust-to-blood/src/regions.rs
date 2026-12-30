@@ -253,7 +253,7 @@ impl<'tcx> Tr<'tcx> {
             // Blood has the array itself.
             ty::Ref(_, of, _) if of.is_array() => self.has_array_of(*of, items),
             ty::Tuple(ts) => ts.iter().any(|t| self.has_array_of(t, items)),
-            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+            ty::Adt(def, args) if def.did().is_local() => self.kept_fields(*def).any(|f| {
                 let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 self.has_array_of(field, items)
             }),
@@ -271,7 +271,7 @@ impl<'tcx> Tr<'tcx> {
             ty::FnPtr(..) | ty::Closure(..) => true,
             ty::Ref(_, of, _) | ty::Slice(of) | ty::Array(of, _) => self.keeps_function(*of, seen),
             ty::Tuple(ts) => ts.iter().any(|t| self.keeps_function(t, seen)),
-            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+            ty::Adt(def, args) if def.did().is_local() => self.kept_fields(*def).any(|f| {
                 let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
                 self.keeps_function(field, seen)
             }),

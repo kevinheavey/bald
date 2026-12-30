@@ -47,6 +47,97 @@ fn looked_up(map: &FragMap, at: u64) -> Option<u64> {
     map.map_offset(at).ok()
 }
 
+use bald_par::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static MADE: AtomicUsize = AtomicUsize::new(0);
+
+/// Locks of what refers to something or must be closed.
+pub struct Job<'a> {
+    name: &'a str,
+    seen: Mutex<Vec<&'a str>>,
+    shards: [Mutex<Vec<&'a [u8]>>; 4],
+    log: std::sync::Mutex<Option<std::fs::File>>,
+    extra: Option<Box<Mutex<Vec<&'a str>>>>,
+}
+
+impl<'a> Job<'a> {
+    fn new(name: &'a str) -> Self {
+        Self {
+            name,
+            seen: Mutex::new(Vec::new()),
+            shards: std::array::from_fn(|_| Mutex::new(Vec::new())),
+            log: std::sync::Mutex::new(None),
+            extra: None,
+        }
+    }
+}
+
+fn see(job: &Job<'static>) -> usize {
+    job.seen.with(|seen| {
+        seen.push("a");
+        seen.len()
+    })
+}
+
+fn parts(job: Job<'static>) -> usize {
+    let Job { name, seen, .. } = job;
+    name.len() + seen.into_inner().len()
+}
+
+fn begun(name: &'static str) -> Job<'static> {
+    let mut job = Job::new(name);
+    job.seen = Mutex::new(vec![name]);
+    job
+}
+
+fn filled(name: &'static str) -> Job<'static> {
+    Job { seen: Mutex::new(vec![name]), ..Job::new(name) }
+}
+
+fn borrowed<'a, 'b>(job: &'b Job<'a>) -> &'b Mutex<Vec<&'a str>> {
+    &job.seen
+}
+
+#[derive(Debug, Default)]
+struct Shown {
+    names: std::sync::Mutex<Vec<&'static str>>,
+}
+
+fn shown(s: &Shown) -> String {
+    format!("{s:?}")
+}
+
+/// Its `Default` and `new` do something, and so does its end.
+struct Counted(#[allow(dead_code)] &'static str);
+
+impl Counted {
+    fn new() -> Self {
+        MADE.fetch_add(1, Ordering::Relaxed);
+        Self("")
+    }
+}
+
+impl Default for Counted {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+struct Noticed<'a>(#[allow(dead_code)] Mutex<(Counted, Option<&'a str>)>);
+
+fn noticed() -> Noticed<'static> {
+    Noticed(Mutex::new((Counted::new(), None)))
+}
+
+fn noticed_default() -> Noticed<'static> {
+    Noticed(Default::default())
+}
+
+fn tail<'a>(job: &Job<'a>) -> &'a str {
+    &job.name[1..]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,5 +171,25 @@ mod tests {
         let rows = [row(0, 4)];
         assert_eq!(bytes(&[map(&storage, &rows, 1)]), 4);
         assert_eq!(looked_up(&map(&storage, &rows, 1), 2), Some(102));
+    }
+
+    #[test]
+    fn locks() {
+        let jobs = [Job::new("first"), Job::new("second")];
+        assert_eq!(jobs.iter().map(tail).collect::<Vec<_>>(), ["irst", "econd"]);
+        let job = jobs.into_iter().last().unwrap();
+        assert_eq!(tail(&job), "econd");
+    }
+
+    #[test]
+    fn looks_into_a_lock() {
+        assert_eq!(see(&Job::new("a")), 1);
+        assert_eq!(parts(Job::new("abc")), 3);
+        assert_eq!(parts(begun("abc")), 4);
+        assert_eq!(parts(filled("abc")), 4);
+        assert_eq!(borrowed(&begun("abc")).with(|seen| seen.len()), 1);
+        assert!(shown(&Shown::default()).contains("[]"));
+        let _made = (noticed(), noticed_default());
+        assert_eq!(MADE.load(Ordering::Relaxed), 2);
     }
 }
