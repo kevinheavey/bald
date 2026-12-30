@@ -275,6 +275,7 @@ fn written<'tcx>(
     cx.output = Some(sig.output());
     cx.keeps_views = cx.tr.stores_views(sig.inputs());
     cx.check_drops(true)?;
+    cx.check_guards()?;
     let mut params = Vec::new();
     let mut starts = Vec::new();
     let stores = cx.tr.stores_views(sig.inputs());
@@ -1315,6 +1316,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.discard(*expr)?;
                     self.close(open, held, None)?;
                 }
+                thir::StmtKind::Let { .. } if self.cell_guard(*stmt)? => {}
                 thir::StmtKind::Let { initializer, .. } if self.opens_section(*initializer)? => {
                     let outer = std::mem::take(&mut self.calls);
                     section.get_or_insert_with(BTreeSet::new).extend(outer);
@@ -1325,6 +1327,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     if self.held.len() > held {
                         return no(block.span, "a `borrow_mut` that is kept");
                     }
+                    self.check_else(open, *else_block, None, block.span)?;
+                    self.end_cells(open);
                     self.end_let(open);
                     self.end_lent(pattern, open);
                     self.note_loan(&mut loans, pattern, open);
@@ -1996,6 +2000,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Control flow
 
     pub fn if_(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
+        let open = self.refills.len();
+        let done = self.if_else(cond, then, other, discard)?;
+        self.check_else(open, None, other, self.span(cond))?;
+        Ok(done)
+    }
+
+    fn if_else(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
         if let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind
             && self.is_entry(*expr)
         {
@@ -2020,8 +2031,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(done) = self.if_let(cond, then, other, discard)? {
             return Ok(done);
         }
-        let vars = self.vars.clone();
-        let open = self.refills.len();
+        let (vars, open) = (self.vars.clone(), self.refills.len());
         let (lines, text) = if self.takes_out(cond) { (Vec::new(), None) } else { self.buffer(|cx| cx.cond(cond))? };
         let text = match text {
             Some(text) => {
@@ -2031,6 +2041,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // The condition needs statements between its parts.
             None => {
                 self.vars = vars;
+                self.refills.truncate(open);
                 return self.stepped_if(cond, then, other, discard);
             }
         };
@@ -2209,7 +2220,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn settled(&mut self, e: ExprId) -> R<String> {
         let (open, held) = (self.refills.len(), self.held.len());
         let text = self.val(e)?;
-        if !self.drops || self.refills.len() == open {
+        let guard = |r: &(usize, String)| crate::locks::guard_in(&r.1).is_some();
+        if self.refills.len() == open
+            || !self.drops && !self.borrows_cells(open) && !self.refills[open..].iter().any(guard)
+        {
             return Ok(text);
         }
         Ok(self.close(open, held, Some((text, e)))?.unwrap())
@@ -2230,7 +2244,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             && !value
             && self.is_plain_break(other)
         {
-            let (vars, pending) = (self.vars.clone(), self.pending_copies.len());
+            let (vars, pending, open) = (self.vars.clone(), self.pending_copies.len(), self.refills.len());
             let (lines, text) = self.buffer(|cx| if cx.takes_out(cond) { Ok(None) } else { cx.cond(cond) })?;
             if let (true, Some(text)) = (lines.is_empty(), text) {
                 let head = match self.emptied(&text, cond, span) {
@@ -2252,6 +2266,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             self.vars = vars;
             self.pending_copies.truncate(pending);
+            self.refills.truncate(open);
         }
         let text = self.enclosed("loop", targets.0, targets.1, shown.as_deref(), |cx| {
             let lines = cx.body(body, true)?;
@@ -2849,7 +2864,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let vars = std::mem::replace(&mut self.vars, vars);
         let (uses, exits) = (std::mem::take(&mut self.uses), std::mem::take(&mut self.exits));
         let splits = std::mem::take(&mut self.splits);
-        let done = self.check_drops(false).and_then(|()| f(self));
+        let done = self.check_drops(false).and_then(|()| self.check_guards()).and_then(|()| f(self));
         (self.uses, self.exits, self.splits) = (uses, exits, splits);
         self.thir = thir;
         self.args = args;
@@ -3339,6 +3354,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(Some(if vector { format!("{place}[..]") } else { place }));
                 }
                 if self.tr.adt_is(t, "MutexGuard") {
+                    if let Some(name) = self.passing_guard(args[0])? {
+                        return Ok(Some(name));
+                    }
                     return self.place(args[0]).map(Some);
                 }
                 if self.tr.is_anyhow(t) {

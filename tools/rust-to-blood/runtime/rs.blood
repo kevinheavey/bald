@@ -4480,6 +4480,9 @@ pub fn Held.back<T: std.Storable>(mut h: Held<T>) {
     if std.mem.replace(mut h.value, .None) is .Some(v) { std.hot.box_put<T>(h.raw, move v) }
 }
 
+/// The end of a `RefCell::borrow`.
+pub fn Held.put<T: std.Storable>(mut h: Held<T>) { Held.back<T>(mut h) }
+
 pub fn Held.view<T>(h: Held<T>) -> view T from { h } {
     match h.value {
         .Some(v) => v
@@ -4525,6 +4528,33 @@ pub fn look<T>(x: Option<T>) -> Option<view T> from { x } {
         .None => .None
     }
 }
+
+/// A `RefCell` that changes through a reference, or that an `Rc` shares: the number of a `std.hot` box with
+/// its value. A copy is the same cell. Boxes are left as those of `Once` are.
+pub struct RefCell<T> { raw: u64 }
+
+pub fn RefCell.new<T: std.Storable>(move value: T) -> RefCell<T> {
+    RefCell<T> { raw: std.hot.box_new<T>(move value) }
+}
+
+/// The value, which is out of the cell until the end of the borrow.
+pub fn RefCell.out<T: std.Storable>(cell: RefCell<T>) -> T {
+    match std.hot.try_box_take<T>(cell.raw) {
+        .Some(v) => v
+        .None => panic<T>("RefCell already borrowed")
+    }
+}
+
+pub fn RefCell.put<T: std.Storable>(cell: RefCell<T>, move value: T) { std.hot.box_put<T>(cell.raw, move value) }
+
+pub fn RefCell.replace<T: std.Storable>(cell: RefCell<T>, move value: T) -> T {
+    let old: T = RefCell.out<T>(cell)
+    RefCell.put<T>(cell, move value)
+    move old
+}
+
+/// For `hold`.
+pub fn RefCell.once<T>(cell: RefCell<T>) -> Once<T> { Once<T> { raw: std.cell.Cell.new(cell.raw) } }
 
 /// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
 /// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.
@@ -4721,15 +4751,6 @@ pub fn Part.after(mut p: Part, m: SharedMap, from: u64, len: u64) {
     Part.range(mut p, m, from, if from <= all { from + len } else { all })
 }
 
-/// `f64::total_cmp`: the order of the bits, where those of a negative number count down.
-pub fn total_cmp(a: f64, b: f64) -> Ordering {
-    let x: i64 = std.f64.to_bits(a).to_i64()
-    let y: i64 = std.f64.to_bits(b).to_i64()
-    if x < 0 { x = x ^ std.i64.MAX }
-    if y < 0 { y = y ^ std.i64.MAX }
-    if x < y { .Less } else if x > y { .Greater } else { .Equal }
-}
-
 /// `aho_corasick`'s packed search for many texts.
 pub struct Searcher {
     texts: Vec<Vec<u8>>
@@ -4807,4 +4828,13 @@ pub fn fill_random(mut into: [u8]) -> Result<(), RandomError> needs { std.sys.Ra
         }
         .Err(e) => .Err(RandomError { code: e.code })
     }
+}
+
+/// `f64::total_cmp`: the order of the bits, where those of a negative number count down.
+pub fn total_cmp(a: f64, b: f64) -> Ordering {
+    let x: i64 = std.f64.to_bits(a).to_i64()
+    let y: i64 = std.f64.to_bits(b).to_i64()
+    if x < 0 { x = x ^ std.i64.MAX }
+    if y < 0 { y = y ^ std.i64.MAX }
+    if x < y { .Less } else if x > y { .Greater } else { .Equal }
 }
