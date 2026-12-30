@@ -13,11 +13,11 @@ bald-macho-aliases.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true
+bald-macho-types.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
-bald-macho-types.workspace = true
 bald-test-support-par.workspace = true
 
 [lints]

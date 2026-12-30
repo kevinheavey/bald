@@ -4070,7 +4070,7 @@ Stage `Keeps` of [the Mach-O claim](macho-link-claim.md#stages): everything that
 3. `bald_macho_live_roots::collect` has the claim's `Link.root` and `Job.asked`: `Starts.asked` and `Starts.roots`. The claim keeps four rare things that Bald drops if nothing refers to them:
    sections of the types 0xd and 0x15 (LLD drops the first as well), sections such as `__objc_classrefs` in objects without `MH_SUBSECTIONS_VIA_SYMBOLS`, local symbols with `REFERENCED_DYNAMICALLY`, and the atom
    of an exported weak definition that lost, if it has another name. Each needs a decision or a fix.
-4. `Definitions` leads to the definition that a name has in the link: `Agrees.leads`. [Which definition a name has](macho-link-claim.md#which-definition-a-name-has) is the same question for the final table.
+4. **Done:** each name leads the walk to the atom with the definition that the link chooses (`leads_is`): `Agrees.leads`.
 5. `Reads` from `CutFrom` and `Held.Means`, and `Agrees.crosses` from `other_is` (stream 151).
 6. Without `-dead_strip`, nothing but weak copies and literals is left out (`bald-macho-coalesce`).
 

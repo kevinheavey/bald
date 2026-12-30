@@ -1,7 +1,9 @@
 //! The definition that each external name of a dead-stripped link refers to.
-use bald_macho_ids::{AtomId, InputSymbolId};
+use bald_macho_aliases::settle::{Meanings, Parked, settle};
+use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_types::{N_EXT, N_SECT, N_STAB, N_TYPE, N_WEAK_DEF, Nlist64};
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -16,36 +18,18 @@ pub struct Definitions {
 }
 
 impl Definitions {
+    /// Let each alias lead to what its name does. The ends of chains that lead to no atom, as cycles do, have none.
     pub fn add_aliases(&mut self, aliases: &[(String, String)], names: &NameTable) {
-        // Resolve chains in either input order. Cycles and missing targets
-        // remain undefined; symbol resolution diagnoses them if live.
         let aliases = bald_macho_aliases::known(aliases, names);
-        for _ in 0..aliases.len() {
-            let mut changed = false;
-            for (real, alias) in &aliases {
-                if let Some(target) = self.targets[real.index()]
-                    && self.targets[alias.index()] != Some(target)
-                {
-                    self.targets[alias.index()] = Some(target);
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
+        // An alias replaces a weak definition of its name, as a strong one does.
+        for (_, alias) in &aliases {
+            self.targets[alias.index()] = None;
         }
+        settle(&aliases, (0..aliases.len()).collect(), self, &mut Parked::default());
     }
 
     pub fn from_selected(targets: Vec<Option<(AtomId, bool)>>) -> Self {
         Self { targets }
-    }
-
-    fn push(&mut self, name: NameId, atom: AtomId, weak: bool) {
-        match self.targets[name.index()] {
-            None => self.targets[name.index()] = Some((atom, weak)),
-            Some((_, true)) if !weak => self.targets[name.index()] = Some((atom, weak)),
-            Some(_) => {}
-        }
     }
 
     pub fn get(&self, name: NameId) -> Option<&[AtomId]> {
@@ -69,6 +53,102 @@ impl Definitions {
     }
 }
 
+impl Meanings<NameId> for Definitions {
+    fn follow(&mut self, alias: NameId, real: NameId) -> bool {
+        let target = self.targets[real.index()];
+        if target.is_some() {
+            self.targets[alias.index()] = target;
+        }
+        target.is_some()
+    }
+}
+
+/// A number for each name that is only lowered.
+trait Least {
+    /// Give the name this number, which leads to `atom`, if it is lower.
+    fn lower(&mut self, name: usize, number: u64, atom: AtomId);
+}
+
+/// The atoms of the least numbers, on a thread that goes through the positions in order.
+struct Own<'t>(&'t mut [Option<(AtomId, bool)>]);
+
+impl Least for Own<'_> {
+    #[inline(always)]
+    fn lower(&mut self, name: usize, number: u64, atom: AtomId) {
+        let weak = number & LATER != 0;
+        let known = &mut self.0[name];
+        if better(*known, weak) {
+            *known = Some((atom, weak));
+        }
+    }
+}
+
+/// Whether a definition has a lower number than the one so far, which has an earlier position.
+#[inline(always)]
+fn better(known: Option<(AtomId, bool)>, weak: bool) -> bool {
+    match known {
+        None => true,
+        Some((_, was)) => was && !weak,
+    }
+}
+
+struct Shared<'t>(&'t [AtomicU64]);
+
+impl Least for Shared<'_> {
+    #[inline(always)]
+    fn lower(&mut self, name: usize, number: u64, _: AtomId) {
+        // Most copies of a definition lose, and need no exclusive hold of the entry.
+        if number < self.0[name].load(Relaxed) {
+            self.0[name].fetch_min(number, Relaxed);
+        }
+    }
+}
+
+/// Set in the position of a weak definition, which so comes after every strong one.
+const LATER: u64 = 1 << 63;
+
+/// Offer the names that object number `at` defines in its atoms, each with the position of its definition.
+#[inline(always)]
+fn offer(object: &MachoObject, at: usize, names: &ObjectNames, table: &mut impl Least) {
+    for index in 0..object.symbols.len() {
+        offer_row(object, at, index, names, table);
+    }
+}
+
+#[inline(always)]
+fn offer_row(object: &MachoObject, at: usize, index: usize, names: &ObjectNames, table: &mut impl Least) {
+    let symbol = &object.symbols[index];
+    if let Some(section) = defines(object, index, symbol) {
+        let name = names.get(InputSymbolId::from_indices_unchecked(at, index));
+        let later = if symbol.n_desc & N_WEAK_DEF != 0 { LATER } else { 0 };
+        let atom = AtomId::from_indices_unchecked(at, section.index());
+        table.lower(name.index(), later | (at as u64) << 32 | index as u64, atom);
+    }
+}
+
+/// The atom in which an object defines the name of its symbol `index`.
+#[inline(always)]
+fn defines(object: &MachoObject, index: usize, symbol: &Nlist64) -> Option<InputSectionId> {
+    // No row for debuggers, but one that is external and in a section.
+    if symbol.n_type & (N_STAB | N_TYPE | N_EXT) != N_SECT | N_EXT {
+        return None;
+    }
+    let section = object.sym_sect[index];
+    (section.index() < object.sections.len() && !object.is_lto_weak_loser(index)).then_some(section)
+}
+
+/// The atom of the definition at a position, and whether it is weak.
+#[inline(always)]
+fn target(objects: &[MachoObject], position: u64) -> Option<(AtomId, bool)> {
+    if position == u64::MAX {
+        return None;
+    }
+    let place = position & !LATER;
+    let object = (place >> 32) as usize;
+    let section = objects[object].sym_sect[place as u32 as usize];
+    Some((AtomId::from_indices_unchecked(object, section.index()), position != place))
+}
+
 pub fn definitions(
     par: &bald_par::Par,
     objects: &[MachoObject],
@@ -78,56 +158,18 @@ pub fn definitions(
     // Name IDs are already contiguous within the link; indexing them directly
     // avoids hashing for every definition and every reached named relocation.
     if rayon::current_num_threads() == 1 {
-        let mut definitions = Definitions { targets: vec![None; names.len()] };
-        for (object_index, object) in objects.iter().enumerate() {
-            for symbol_index in defined(object) {
-                let symbol = InputSymbolId::from_indices_unchecked(object_index, symbol_index);
-                let atom = AtomId::new(symbol.object(), object.sym_sect[symbol_index]);
-                definitions.push(object_names.get(symbol), atom, object.symbols[symbol_index].is_weak_def());
-            }
+        let mut targets = vec![None; names.len()];
+        for (at, object) in objects.iter().enumerate() {
+            offer(object, at, object_names, &mut Own(&mut targets));
         }
-        return definitions;
+        return Definitions { targets };
     }
-    // The least key is the first strong definition, else the first weak one.
-    let chosen: Vec<AtomicU64> =
+    let least: Vec<AtomicU64> =
         par.into_iter(0..names.len()).with_min_len(1 << 14).map(|_| AtomicU64::new(u64::MAX)).collect();
-    par.iter(objects).enumerate().for_each(|(object_index, object)| {
-        for symbol_index in defined(object) {
-            let weak = u64::from(object.symbols[symbol_index].is_weak_def());
-            let key = weak << 63 | (object_index as u64) << 32 | symbol_index as u64;
-            let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-            let chosen = &chosen[name.index()];
-            if key < chosen.load(Relaxed) {
-                chosen.fetch_min(key, Relaxed);
-            }
-        }
-    });
-    let targets = par
-        .into_iter(chosen)
-        .with_min_len(1 << 12)
-        .map(|chosen| {
-            let key = chosen.into_inner();
-            (key != u64::MAX).then(|| {
-                let object = (key << 1 >> 33) as usize;
-                let section = objects[object].sym_sect[key as u32 as usize];
-                (AtomId::from_indices_unchecked(object, section.index()), key >> 63 != 0)
-            })
-        })
-        .collect();
+    par.iter(objects).enumerate().for_each(|(at, object)| offer(object, at, object_names, &mut Shared(&least)));
+    let targets =
+        par.into_iter(least).with_min_len(1 << 12).map(|position| target(objects, position.into_inner())).collect();
     Definitions { targets }
-}
-
-/// The external symbols that `object` defines in its atoms.
-fn defined(object: &MachoObject) -> impl Iterator<Item = usize> {
-    (object.symbols.iter().enumerate())
-        .filter(|&(index, symbol)| {
-            !symbol.is_stab()
-                && symbol.is_ext()
-                && symbol.is_defined_sect()
-                && !object.is_lto_weak_loser(index)
-                && object.sym_sect[index].index() < object.sections.len()
-        })
-        .map(|(index, _)| index)
 }
 
 pub fn add_objc_dispatcher(
@@ -154,8 +196,7 @@ pub fn add_objc_dispatcher(
 
 #[test]
 fn every_thread_count_chooses_the_same_definitions() {
-    use bald_macho_ids::InputSectionId;
-    use bald_macho_types::{CPU_TYPE_ARM64, N_EXT, N_SECT, N_WEAK_DEF, Nlist64};
+    use bald_macho_types::CPU_TYPE_ARM64;
     let mut names = NameTable::default();
     let ids: Vec<NameId> = (0..50).map(|index| names.intern_unchecked(format!("_{index}").as_bytes())).collect();
     let mut rows = bald_macho_names::ObjectNamesBuilder::default();
@@ -189,20 +230,36 @@ fn every_thread_count_chooses_the_same_definitions() {
 
 #[test]
 fn a_name_keeps_the_definition_resolution_chooses() {
-    let mut definitions = Definitions { targets: vec![None; 3] };
     let mut names = NameTable::with_capacity(4);
     let [empty, strong, weak, missing] = [b"a", b"b", b"c", b"d"].map(|s| names.intern_unchecked(s));
-    let [a, b, c] = [(0, 1), (1, 0), (2, 0)].map(|(o, s)| AtomId::from_indices_unchecked(o, s));
-    definitions.push(strong, a, false);
-    definitions.push(strong, b, true);
-    assert_eq!(definitions.get(strong), Some([a].as_slice()));
-    // The first weak copy, until a strong definition replaces it.
-    definitions.push(weak, b, true);
-    definitions.push(weak, a, true);
-    assert_eq!(definitions.get(weak), Some([b].as_slice()));
-    definitions.push(weak, c, false);
-    definitions.push(weak, a, true);
-    assert_eq!(definitions.get(weak), Some([c].as_slice()));
+    let atom = |object, section| AtomId::from_indices_unchecked(object, section);
+    let mut definitions = Definitions { targets: vec![None; 3] };
+    let mut table = Own(&mut definitions.targets);
+    for (name, position, object) in [
+        (strong, 0, 0),
+        (strong, LATER | 1 << 32, 1),
+        // The first weak copy, until a strong definition replaces it.
+        (weak, LATER | 1, 0),
+        (weak, LATER | 1 << 32 | 1, 1),
+        (weak, 2 << 32, 2),
+        (weak, 2 << 32 | 1, 0),
+    ] {
+        table.lower(name.index(), position, atom(object, 7));
+    }
+    assert_eq!(definitions.get(strong), Some([atom(0, 7)].as_slice()));
+    assert_eq!(definitions.get(weak), Some([atom(2, 7)].as_slice()));
+    assert_eq!([strong, weak].map(|name| definitions.is_weak(name)), [false; 2]);
     assert_eq!(definitions.get(empty), Some([].as_slice()));
     assert_eq!(definitions.get(missing), None);
+    let weak = Definitions::from_selected(vec![None, Some((atom(0, 7), true))]);
+    assert!(weak.is_weak(strong));
+
+    // Chains in either order. A cycle leads nowhere, and an alias replaces a weak definition.
+    let more = ["e", "f", "g", "h"].map(|name| names.intern_unchecked(name.as_bytes()));
+    definitions.targets.resize(names.len(), None);
+    definitions.targets[more[0].index()] = Some((atom(5, 5), true));
+    definitions.targets[more[2].index()] = Some((atom(5, 5), true));
+    let pairs = [("e", "f"), ("b", "e"), ("h", "g"), ("g", "h")].map(|(real, name)| (real.to_owned(), name.to_owned()));
+    definitions.add_aliases(&pairs, &names);
+    assert_eq!(more.map(|name| definitions.leads(name)), [Some(atom(0, 7)), Some(atom(0, 7)), None, None]);
 }

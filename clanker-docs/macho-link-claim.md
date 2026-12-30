@@ -406,8 +406,8 @@ What it assumes:
 - **Rayon and atomics** (`Runs`, `Logged`): a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk`, `Shared`, `Spawner` and `Waking` connect the
   proved functions with them, and are read, not proved.
 - **The start** (`Starts`): `bald_macho_live_roots::collect` gives the claim's roots and what the command asks for, and `UnwindEdges` the personality function and exception table of each function.
-- **Names** (`Agrees`): the walk looks names up in a table of its own (`Definitions`). It has to lead to the definition that the name has in the link, an alias of tentative storage has to use its name,
-  and an offset that leads from one string to another has to be known (`additional_target`).
+- **Names** (`Agrees`): an alias of tentative storage has to use its name, and an offset that leads from one string to another has to be known (`additional_target`). That each name leads
+  to the atom with its definition (`Agrees.leads`) is proved, see below.
 - **Reading and cutting** (`Reads`, `Knows`): the atoms, records and symbols are those of the files. Most of it is what `CutFrom` and `piece_fixups` say about [cutting](#cutting-sections-into-pieces).
 - **Unusual references** (`Reads`, `Plain`): nothing refers to unwind records, no record leads to an empty atom at the end of a section, and `S_ATTR_LIVE_SUPPORT` isn't on something that refers to
   a selector stub or an alias of tentative storage.
@@ -420,10 +420,20 @@ A patched Bald printed its atoms, records, marks and names on 2026-12-30, and a 
 - Bald has put `__objc_imageinfo` of all objects into one section by then.
 - Rust's `compiler_builtins` has symbols at the end of a section, which have an empty atom in Bald and none in the Lean linker. That broke two assumptions.
 
+**The walk's own table of names.** The walk looks names up before the link gives them their meaning, in [bald-macho-live-definitions](../crates/bald-macho-live-definitions/src/lib.rs). `leads_is` in
+[MachoLiveNames](../verification/aeneas/MachoLiveNames.lean) proves that this leads to the same definitions. Each object offers the names that it defines in its atoms, with numbers that put all strong
+definitions before the weak ones (`offer_exact` in [MachoLiveNamed](../verification/aeneas/MachoLiveNamed.lean)). The least number of a name wins. Several threads keep it in an atomic and look
+up its atom in the end (`target_exact`). One thread keeps only the atom, since the first strong definition, or else the first weak one, has the least number (`first_is`). Among the definitions in sections, the least is the one that [the link's table](#which-definition-a-name-has) has, if that is in a section (`chosen_is`). Aliases go through the same `settle`
+as the link's. `leads_is` assumes what the proof of the link's table does, and:
+
+- that the least number stays (`Table`), which is what an atomic minimum does, and that `settle` keeps the meanings and the waiting aliases as its two parameters should (`Settled`). Both are read, not proved;
+- that the walk's objects stand for the files (`Stands`). `shares_is` proves from it that they offer exactly the link's definitions in sections;
+- that no name leads to an empty atom at the end of a section.
+
 A walk's worker used to take the definitions of a name out of a shared table. Now names have marks as atoms do, which is as fast. Sections marked `S_ATTR_LIVE_SUPPORT` are tried once more at the
 end, and also stay if they use a name that is only used elsewhere, such as tentative storage.
 
-Not proved yet: the start, the table of names, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+Not proved yet: the start, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 

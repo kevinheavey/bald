@@ -256,7 +256,7 @@ MachoNameChoice = ["least_is", "offer_is", "firsts_are", "chosen_are", "repeated
 MachoNameChosen = ["chosen_same"]
 MachoNameKinds = ["defines_is", "kind_is"]
 MachoTentative = ["alignment_is", "add_is", "all_is"]
-MachoNamesRight = ["right_is"]
+MachoNamesRight = ["bound_is", "right_is"]
 MachoNamesListed = ["listed_is"]
 IteratorStream = []
 MachoGlobals = ["displace_is", "headers_are", "drop_is", "table_is"]
@@ -684,6 +684,16 @@ modules = { Straight = [], PartialLoop = [], ParLaws = [], ParFold = [], Iterato
 "anyhow.Error" = "Unit"
 "core.option.Option.get_or_insert_with" = "fun o f => do let x ← (match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()); ok (x, fun y => some y)"
 "alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
+
+# The walk's own table of names has the definitions that the link chooses.
+[macho-live-definitions]
+arbitrary = true
+roots = ["crate::offer", "crate::better", "crate::target", "crate::_::leads"]
+opaque = ["bald_macho_input::_::is_lto_weak_loser"]
+include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::_::index"]
+cases = "MachoLiveNameCases"
+modules = { Straight = [], PartialLoop = [], MachoLiveNameCases = [], MachoLiveNamed = ["offer_exact", "better_exact", "first_is", "target_exact"], MachoLiveNames = ["shares_is", "chosen_is", "leads_is"] }
+uses = ["macho-symbol-plan"]
 
 # Everything that the roots of a link lead to stays.
 [macho-live]
