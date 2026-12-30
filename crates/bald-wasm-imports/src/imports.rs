@@ -634,7 +634,9 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
             let s = &objects[r.0].symbols[r.1];
             s.undefined()
                 && match s.kind {
-                    0 => values.get(&r).is_some() && from_loader(s.name),
+                    // In PIC output, a hidden function that a library
+                    // supplies gets a table entry of this module's.
+                    0 => values.get(&r).is_some() && from_loader(s.name) && !(opts.pic() && traits(0, s)),
                     1 => dynamic_got.contains_key(&r),
                     _ => false,
                 }

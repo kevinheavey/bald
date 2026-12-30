@@ -468,6 +468,37 @@ fn pic_data_has_no_relative_pointers_outside_the_module() {
     t.link(&[missing], &["--no-entry", "--no-gc-sections"], Linker::Bald);
 }
 
+/// Nor has code a field for that distance. Bald put the absolute address
+/// there, to which the code adds `__memory_base`. wasm-ld still does.
+#[test]
+fn pic_code_has_no_offsets_to_absolute_symbols() {
+    let Some(t) = W::new() else { return };
+    let symbols = cat(&[b"\x01\x01\x80\x04", &name("fixed"), b"\0\x80\x20\0"]);
+    let absolute = write_fixture(
+        t.path("fixed.o"),
+        cat(&[MAGIC, &section(0, &cat(&[&name("linking"), b"\x02", &section(8, &symbols)]))]),
+    );
+    let read = |base: &str, field: &str| {
+        t.asm(
+            &format!("offset_{base}"),
+            &format!(
+                ".globaltype {base}, i32, immutable\n.section .text.result,\"\",@\n.globl result\n.type result,@function\n\
+                 result:\n.functype result () -> (i32)\nglobal.get {base}\ni32.const fixed@{field}\ni32.add\nend_function\n"
+            ),
+        )
+    };
+    let code = read("__memory_base", "MBREL");
+    for mode in ["--shared", "--pie"] {
+        let inputs = [code.clone(), absolute.clone()];
+        let out = t.try_link(Linker::Bald, &inputs, &[mode, "--export=result"], &t.path("offset.wasm"));
+        assert!(!out.ok(), "{mode}");
+        assert!(out.stderr.contains("a symbol with a fixed address is at no fixed distance"), "{mode}: {}", out.stderr);
+    }
+    // The base is zero in other output.
+    let out = t.link(&[code, absolute], &["--export=result"], Linker::Bald);
+    assert_eq!(execute_with(&out, "e.result()", "{}"), json!(0x1000));
+}
+
 /// A list of functions with an attribute is no debug information: an offset
 /// there is that of the definition that replaced a weak one, as in wasm-ld.
 #[test]

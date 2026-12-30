@@ -155,6 +155,13 @@ def movable : Patcher := { link with
   opts := { link.opts with module := { link.opts.module with kind := .Shared }, threading := .SharedMemory }
   inputs := ⟨vec [{ file with data := vec [{ chunk with relocs := ⟨5#usize, 7#usize⟩ }, { chunk with relocs := ⟨5#usize, 6#usize⟩, tls := true }] }],
     slice [vec [9#u32]], vec [true]⟩ }
+/-- There, an offset from the base of memory to the variable, and to a symbol with a fixed address instead of it. -/
+def offset (flags : Std.U32) : Option (Option Nat) :=
+  let symbols := vec [symbol, { symbol with kind := 1#u8, index := 0#u32, flags }]
+  (get (Patcher.value { movable with inputs := ⟨vec [{ file with symbols }], slice [vec [9#u32]], vec [true]⟩ } 0#usize ⟨11#u8, 0#usize, 1#u32, 0#i64⟩ none)).map fun
+    | .Ok v => some v.val
+    | .Err _ => none
+def PatchFixed := (offset 0#u32, offset 512#u32)
 def bases : stores.Bases := ⟨8#u32, 9#u32, 3#usize, false⟩
 
 def target (symbol : Std.Usize) : Option (List Nat) :=

@@ -14,7 +14,7 @@ def imported : core.ops.function.Fn Unit WasmAsksFound.Row Bool := { WasmAsksCas
 
 theorem names_ (k : Std.U8) (n : Std.U32) : (names (row k n)).val = n.val := Std.U32.cast_Usize_val_eq n
 
-theorem known (k : Std.U8) (n : Std.U32) : Known imported () false 0#usize (row k n) := ⟨fun _ => ⟨rfl, rfl⟩, fun _ _ => rfl⟩
+theorem known (k : Std.U8) (n : Std.U32) : Known imported () false 0#usize (row k n) := ⟨fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
 /-- Its addresses are its own. -/
 theorem tells : Tells imported () link 0 0#usize := by
@@ -34,7 +34,7 @@ theorem tells : Tells imported () link 0 0#usize := by
 theorem answered : (link.options.movable = false ∧ (Encoding.sleb ≠ .fixed → ∀ t offset, link.address 0 1 false = .ok (.thing t offset) → t.isLoaderAddress = false)) ∧
     ∀ t offset, link.address 0 0 true = .ok (.thing t offset) → t.isLoaderAddress = false :=
   ⟨stored_ok (i := 1) (format := ⟨.sleb, 32⟩) (role := .address) (known 4#u8 1#u32) (fun h => by cases h) rfl tells (names_ _ _) rfl rfl,
-    reaches_ok (i := 0) (format := ⟨.sleb, 32⟩) (known 12#u8 0#u32) rfl tells (names_ _ _) rfl rfl⟩
+    reaches_ok (i := 0) (format := ⟨.sleb, 32⟩) (known 12#u8 0#u32) tells (names_ _ _) rfl⟩
 
 #print axioms answered
 end WasmAsksAnswersExample

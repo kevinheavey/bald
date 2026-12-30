@@ -3667,20 +3667,22 @@ Stages `Code` and `Data` of [the WebAssembly claim](wasm-link-claim.md#stages): 
   [These assume](wasm-link-claim.md#balds-functions) that each segment is in one group.
 - Each of these theorems [has an example](wasm-link-claim.md#balds-functions). Most use one small program ([WasmLinkSmall](../verification/WasmLinkSmall.lean)).
 
-**Next:**
+**Paused on 2026-12-30** for [ELF](#elf-first). Next, when this goes on ([who owes what](wasm-link-claim.md#balds-functions)):
 
 1. Take apart the assumptions of the two stages with their owners: `Files` and `Fillable` ([stream 139](#stream-139-reading-webassembly-links)), and
    `Listed`, `Found` and `Bounded` ([stream 138](#stream-138-webassembly-numbers)).
 2. Bodies whose segment indices change (`rewrite_code`). [The claim leaves out such links](wasm-link-claim.md#which-links) until segments have numbers of their own in it.
 3. Every field that the patcher fills has a claim (`Read.claims` in [WasmPatchContents](../verification/aeneas/WasmPatchContents.lean)). `Keeps` doesn't say so.
    [`wasm_link_fields.py`](../verification/wasm_link_fields.py) checks it for each relocation type and kind of symbol. `Link.claimed` proves it from the files, types that
-   agree and `Answers`: what is left to ask of each reference. `WasmAsksFound` proves Bald's checks of addresses. [Open](wasm-link-claim.md#balds-functions): the steps from those to
-   `Answers`, and that `imports::run` refuses undefined names.
+   agree and `Answers`: what is left to ask of each reference. What the patcher refuses gives much of that (`Records.Fits.offset`), and `WasmAsksFound`
+   proves Bald's checks of addresses. [Open](wasm-link-claim.md#balds-functions): the steps from those to `Answers`, which need what the closures of
+   `imports::run` mean, and that it refuses undefined names. [Stream 136](#stream-136-webassembly-sections) was cutting that function up. Start with `Answers.own`: `loaded_ok` has it, once `reach` is known.
 
 With shared memory, `__wasm_init_memory` copies the segments. That code is part of [stream 140](#stream-140-webassembly-startup-and-custom-sections).
 Left out so far: padding for incremental links, data fields that hold a place in the code section, and `--compress-relocations`. For the last, `rewrite_ok` and
 `Records.Fits.contents_short` prove that a shortened body has the contents that the claim asks for, and `finished_stage` that `emit` puts finished bodies in
-their places. The loop that shortens each function, in a crate where Aeneas can see it, is on `claude/stream-135-compress` and waits for [stream 157](#shared-parts).
+their places. The loop that shortens each function, in a crate where Aeneas can see it, is on `claude/stream-135-compress` and waits for [stream 157](#shared-parts):
+Aeneas can't translate a loop over `Object::relocs` yet. Then prove it with these theorems, and land both together.
 
 **Done when** both stages are proved about Bald, given the numbers.
 

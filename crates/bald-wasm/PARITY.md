@@ -457,9 +457,13 @@ as well as numeric diagnostics and information requests.
   code that takes a thread-local variable's offset in this module's own TLS
   block (`-fPIC` code for a variable it also defines `inline`, with the
   library first), so the access reads other data. Bald rejects the link. For a
-  function's `R_WASM_TABLE_INDEX_REL_*` relocation, which compilers emit only
-  for hidden symbols, wasm-ld writes a null address or reports an error; Bald
-  gives the imported function a slot in the module's own table.
+  hidden function's `R_WASM_TABLE_INDEX_REL_*` relocation, wasm-ld writes a null
+  address or reports an error; Bald gives the imported function a slot in the
+  module's own table. If the function isn't hidden, Bald reports an error, as
+  other modules see another address. Compilers don't emit that.
+- **Module-relative code for an absolute symbol.** In PIC output wasm-ld 23
+  writes the symbol's address, to which the code adds `__memory_base`. Bald
+  rejects the link. LLVM emits no absolute symbols.
 - **Relative table index of a missing function.** In an executable,
   `__table_base` plus the `R_WASM_TABLE_INDEX_REL_*` field of a hidden weak
   function that nothing defines is null. wasm-ld 23 writes 0 in the field, and the sum

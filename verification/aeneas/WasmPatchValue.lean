@@ -112,7 +112,7 @@ theorem value_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {d : Optio
     have k6 : r.kind.val = 6 := by simpa [UScalar.eq_equiv] using k6
     cases ok_inj htg
     cases type.mpr k6
-    simp only [lift, bind_ok] at h1
+    simp only [lift, Std.bind_ok] at h1
     obtain ⟨rows, hrows, h2⟩ := bind_ok_ex h1
     have : rows = p.inputs.rows := by simpa [bald_wasm_object.numbering.FinalInputs.impl.rows, eq_comm] using hrows
     subst this
@@ -130,7 +130,7 @@ theorem value_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {d : Optio
   have k6 : r.kind.val ≠ 6 := by simpa [UScalar.eq_equiv] using k6
   cases ok_inj htg
   have nt : role ≠ .type := fun e => k6 (type.mp e)
-  simp only [lift, bind_ok] at h1
+  simp only [lift, Std.bind_ok] at h1
   obtain ⟨t, ht, h2⟩ := bind_ok_ex h1
   have goes : (records p object).resolve (oi.val, r.index.val) = row t := by
     have : key (oi.val, r.index.val) = (oi, UScalar.cast .Usize r.index) := by
@@ -166,9 +166,9 @@ theorem value_ok {oi : Std.Usize} {r : bald_wasm_object.object.Reloc} {d : Optio
   have isFunc : ((records p object).symbol (row t)).func = decide (s.kind.val = 0) := by rw [sym]; rfl
   obtain ⟨q, hq, h8⟩ := bind_ok_ex h7
   cases q with
-  | Err e => simp only [branch_err, bind_ok] at h8; exact (residual _ _ h8).elim
+  | Err e => simp only [branch_err, Std.bind_ok] at h8; exact (residual _ _ h8).elim
   | Ok zero =>
-  simp only [branch_ok, bind_ok] at h8
+  simp only [branch_ok, Std.bind_ok] at h8
   have stored := loaded_ok (object := object) hq
   have fetch : ∀ {k : Nat}, k ∈ [2, 5, 16, 19] ↔ k ∈ [2, 19] ∨ k ∈ [5, 16] := by intro k; simp; omega
   have zeroed : (records p object).loaded (row t) role (f.encoding = .fixed) d.isSome = zero ∧
