@@ -360,6 +360,8 @@ PointerPlace	macho-link-util	src/lib.rs	let address = start + r.r_address as u64
 PointerOptional	macho-link-util	src/lib.rs	weak: input.weak_imports.contains(&name),	weak: !input.weak_imports.contains(&name),	some [true]	some [false]	MachoPointerFound	found
 PointerSpot	macho-link-util	src/lib.rs	Ok(Some((seg, address - segment.vmaddr)))	Ok(Some((seg, address - input.image_base)))	some [(2, 32), (2, 48), (2, 56)]	some [(2, 32800), (2, 32816), (2, 32824)]	MachoPointerSpots	spot_is
 PointerMoves	macho-link-util	src/lib.rs	Need::Own => input.no_pie || holds_descriptors(sec),	Need::Own => input.no_pie || !holds_descriptors(sec),	some 3	some 0	MachoPointerRows	row_right
+PointerField	macho-link-util	src/lib.rs	let offset = r.r_address as usize;	let offset = r.r_address as usize + 8;	some [5]	some [0]	MachoPointerAddend	stored_is
+PointerAddend	macho-link-util	src/lib.rs	Ok(stored.wrapping_add(paired.addend()))	{ let _ = stored; Ok(paired.addend()) }	some [5]	some [0]	MachoPointerSame	same_of
 SlotSlides	macho-finish-dyld	src/lib.rs	if !shared.contains(&address) {	if !shared.contains(&address) || address != 0 {	some 5	some 6	MachoSlotRows	slide_threads_is
 SlotSegment	macho-finish-dyld	src/lib.rs	self.text.index() + 1 + index	self.text.index() + index	some true	some false	MachoSlotRows	find_is
 SlotThreads	macho-finish-dyld	src/lib.rs	start + (index.index() * 8) as u64	start + index.index() as u64	some true	some false	MachoSlotNamed	threads_is
@@ -370,7 +372,7 @@ SlotEverywhere	macho-finish-dyld	src/lib.rs	row.dylib_ordinal = weak_lookup;	row
 SlotStart	macho-finish-dyld	src/lib.rs	slots.globals(got_names, got_addr, 	slots.globals(got_names, got_addr + tlvp_addr, 	some true	some false	MachoSlotPlan	plan_is
 SlotSigned	macho-finish-dyld	src/lib.rs	let signed_slots = if layout.arm64e {	let signed_slots = if !layout.arm64e {	some 0	some 1	MachoSlotPlan	plan_is
 ChainNumbers	macho-finish-dyld	src/lib.rs	.or_insert(ImportId::new(next as u32))	.or_insert(ImportId::new(0))	some ["_a", "_b", "_a"]	some ["_a", "_a", "_a"]	MachoSlotFixups	planned_is
-ChainNext	macho-finish-dyld	src/lib.rs	rebase.seg_off - base;	rebase.seg_off + 4 - base;	some 8	some 12	MachoSlotFixups	planned_is
+ChainNext	macho-finish-dyld	src/lib.rs	rebase.seg_off - base;	rebase.seg_off + 4 - base;	some 8	none	MachoSlotFixups	planned_is
 ChainTarget	macho-finish-dyld	src/lib.rs	target.wrapping_sub(base)	target	some 16384	some 81920	MachoSlotChained	chained_read
 ChainSegments	macho-finish-dyld	src/lib.rs	if text_segment.index() != 0 {	if text_segment.index() > 1 {	some 5	some 4	MachoSlotChained	chained_spans_is
 StartSort	macho-init-offsets	src/lib.rs	relocations.sort_by_key(|relocation| relocation.r_address);	relocations.sort_by_key(|relocation| relocation.r_info);	some [[1, 0], [3]]	none	MachoStartRead	functions_is

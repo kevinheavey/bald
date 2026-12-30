@@ -4101,7 +4101,8 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 
 **Next:**
 
-1. `Same` and `Named` from what stream 150 proves about objects.
+1. That Bald's relocations stand for the claim's pointers is proved from [what reading, selection and layout say](macho-link-claim.md#pointers-for-dyld) (`MachoPointerSame.same_of`).
+   Left are its inputs: the names (`Named`), what the link finds for symbols (`Sound`), and where cut sections go (`Lies`).
 2. The entry point in `Starting`, with stream 154.
 
 **Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.

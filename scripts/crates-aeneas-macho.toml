@@ -736,7 +736,7 @@ include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutS
 arbitrary = true
 shared = true
 cases = "MachoPointerCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = ["first_place"], MachoPointerFound = ["found"], MachoPointerSpots = ["spot_is"], MachoPointerNeeds = ["need_symbol"], MachoPointerRows = ["row_right"], MachoPointerStage = ["table_right"], MachoPointerCases = [], LoopRounds = [], RunSteps = [], ParFlat = [], MachoTwoPointers = [], MachoPointerPairs = ["finds", "others"], MachoPointerExample = ["righted", "found_both"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], PartialLoop = [], ParLaws = [], ParFold = [], IteratorIndex = [], PartialPicks = [], ParPicks = ["first_place"], MachoPointerFound = ["found"], MachoPointerSpots = ["spot_is"], MachoPointerNeeds = ["need_symbol"], MachoPointerRows = ["row_right"], MachoPointerStage = ["table_right"], MachoPointerCases = [], LoopRounds = [], RunSteps = [], ParFlat = [], MachoTwoPointers = [], MachoPointerPairs = ["finds", "others"], MachoPointerExample = ["righted", "found_both"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], WideInts = [], MachoPointerAddend = ["stored_is"], MachoPointerSame = ["same_of"], MachoSameExample = ["stands"] }
 
 [macho-link-util.models]
 "bald_input_copy_hash.Plans" = "Unit"
