@@ -1922,6 +1922,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // Of a parameter, Blood takes a view in one field for one of the others too.
             let shown = self.tr.ty(t, span)?;
             let own = self.temp(&name, &shown, &format!("move {name}"));
+            self.same_places(&name, &own);
             return self.bind(pat, &own, t);
         }
         let binding = match &pat.kind {
