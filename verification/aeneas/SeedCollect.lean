@@ -21,7 +21,7 @@ private theorem joined {T : Type} {a b : alloc.vec.Vec T} {p} (run : alloc.vec.V
   exact ParLaws.vec_val made
 
 theorem append_adds {seed part seed' : Seed} (run : bald_resolve_extract_seed_inputs.FileSeed.append_symbol_hits seed part = ok seed') :
-    Gets seed seed' ⟨part.queue.val, part.shadows.val⟩ := by
+    Gets seed seed' ⟨part.queue.val, part.shadows.val, part.definitions.val⟩ := by
   unfold bald_resolve_extract_seed_inputs.FileSeed.append_symbol_hits at run
   -- With overflow checks, a comparison of the two traces comes first.
   first
@@ -31,18 +31,20 @@ theorem append_adds {seed part seed' : Seed} (run : bald_resolve_extract_seed_in
        obtain ⟨⟨_, _⟩, h1, run⟩ := bound run
        have h1 := joined h1)
   obtain ⟨⟨_, _⟩, _, run⟩ := bound run
-  obtain ⟨⟨_, _⟩, _, run⟩ := bound run
+  obtain ⟨⟨_, _⟩, h3, run⟩ := bound run
+  have h3 := joined h3
   obtain ⟨⟨_, _⟩, _, run⟩ := bound run
   obtain ⟨⟨_, _⟩, h2, run⟩ := bound run
   have h2 := joined h2
   repeat (obtain ⟨_, _, run⟩ := bound run)
   cases ok_inj run
-  exact ⟨rfl, h1, h2⟩
+  exact ⟨rfl, h1, h2, h3⟩
 
 theorem append_loop : ∀ {parts : List Seed} {it : alloc.vec.into_iter.IntoIter Seed}, it.val = parts →
     ∀ {v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r}, bald_resolve_extract_seed_inputs.collect_object_seed_loop1 it v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 = ok r →
-      r.2.2.2.2.2.1 = b1 ∧ r.2.2.2.2.2.2.1.val = v3.val ++ (Added.all (parts.map fun p => ⟨p.queue.val, p.shadows.val⟩)).queue ∧
-        r.2.2.2.2.2.2.2.2.1.val = v5.val ++ (Added.all (parts.map fun p => ⟨p.queue.val, p.shadows.val⟩)).names := by
+      r.2.2.2.2.2.1 = b1 ∧ r.2.2.2.2.2.2.1.val = v3.val ++ (Added.all (parts.map fun p => ⟨p.queue.val, p.shadows.val, p.definitions.val⟩)).queue ∧
+        r.2.2.2.2.2.2.2.2.1.val = v5.val ++ (Added.all (parts.map fun p => ⟨p.queue.val, p.shadows.val, p.definitions.val⟩)).names ∧
+        r.2.1.val = v1.val ++ (Added.all (parts.map fun p => ⟨p.queue.val, p.shadows.val, p.definitions.val⟩)).raises := by
   intro parts
   induction parts with
   | nil =>
@@ -58,7 +60,7 @@ theorem append_loop : ∀ {parts : List Seed} {it : alloc.vec.into_iter.IntoIter
       cases ok_inj one
       have rest : _ = r := rest
       subst rest
-      exact ⟨rfl, by simp [Added.all], by simp [Added.all]⟩
+      exact ⟨rfl, by simp [Added.all], by simp [Added.all], by simp [Added.all]⟩
     · rename_i h; rw [show it.val = [] from e] at h; cases h
   | cons p parts ih =>
     intro it e v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r run
@@ -79,46 +81,47 @@ theorem append_loop : ∀ {parts : List Seed} {it : alloc.vec.into_iter.IntoIter
       cases ok_inj nx
       obtain ⟨seed, add, one⟩ := bound one
       cases ok_inj one
-      obtain ⟨a2, a1, a3⟩ := append_adds add
+      obtain ⟨a2, a1, a3, a4⟩ := append_adds add
       have next := @ih _ e'
       unfold bald_resolve_extract_seed_inputs.collect_object_seed_loop1 at next
-      obtain ⟨b1, b2, b3⟩ := next rest
-      refine ⟨b1.trans a2, ?_, ?_⟩
+      obtain ⟨b1, b2, b3, b4⟩ := next rest
+      refine ⟨b1.trans a2, ?_, ?_, ?_⟩
       · rw [b2, a1, ← h1]; simp [Added.all]
       · rw [b3, a3, ← h1]; simp [Added.all]
+      · rw [b4, a4, ← h1]; simp [Added.all]
 
 /-- Default versions of an object (`foo@@V`) are definitions, and queue nothing. -/
 theorem default_versions {t : LazyTable} {keys : Keys} {obj : ObjectFile (σ := σ)} {file : Std.Usize} {seed seed' : Seed}
-    (run : bald_resolve_extract_seed_inputs.define_default_versions (σ := σ) keys file obj t seed = ok seed') : ∃ es, Gets seed seed' ⟨[], es⟩ := by
+    (run : bald_resolve_extract_seed_inputs.define_default_versions (σ := σ) keys file obj t seed = ok seed') : ∃ es ds, Gets seed seed' ⟨[], es, ds⟩ := by
   unfold bald_resolve_extract_seed_inputs.define_default_versions at run
   obtain ⟨it, _, run⟩ := bound run
   obtain ⟨r, loop_, run⟩ := bound run
-  have kept : r.2.2.2.2.2.1 = seed.trace ∧ r.2.2.2.2.2.2.1.val = seed.queue.val ∧ ∃ es, r.2.2.2.2.2.2.2.2.1.val = seed.shadows.val ++ es := by
+  have kept : r.2.2.2.2.2.1 = seed.trace ∧ r.2.2.2.2.2.2.1.val = seed.queue.val ∧ (∃ es, r.2.2.2.2.2.2.2.2.1.val = seed.shadows.val ++ es) ∧ ∃ ds, r.2.1.val = seed.definitions.val ++ ds := by
     clear run
     unfold bald_resolve_extract_seed_inputs.define_default_versions_loop at loop_
-    refine PartialLoop.returns (inv := fun x => x.2.2.2.2.2.2.1 = seed.trace ∧ x.2.2.2.2.2.2.2.1.val = seed.queue.val ∧ ∃ es, x.2.2.2.2.2.2.2.2.2.1.val = seed.shadows.val ++ es)
-      (post := fun r => r.2.2.2.2.2.1 = seed.trace ∧ r.2.2.2.2.2.2.1.val = seed.queue.val ∧ ∃ es, r.2.2.2.2.2.2.2.2.1.val = seed.shadows.val ++ es) ?_ ⟨rfl, rfl, [], by simp⟩ loop_
+    refine PartialLoop.returns (inv := fun x => x.2.2.2.2.2.2.1 = seed.trace ∧ x.2.2.2.2.2.2.2.1.val = seed.queue.val ∧ (∃ es, x.2.2.2.2.2.2.2.2.2.1.val = seed.shadows.val ++ es) ∧ ∃ ds, x.2.2.1.val = seed.definitions.val ++ ds)
+      (post := fun r => r.2.2.2.2.2.1 = seed.trace ∧ r.2.2.2.2.2.2.1.val = seed.queue.val ∧ (∃ es, r.2.2.2.2.2.2.2.2.1.val = seed.shadows.val ++ es) ∧ ∃ ds, r.2.1.val = seed.definitions.val ++ ds) ?_ ⟨rfl, rfl, ⟨[], by simp⟩, [], by simp⟩ loop_
     clear loop_
-    rintro ⟨it, v, v1, v2, o, b, b1, v3, v4, v5, v6, v7, b2, b3, v8, v9, v10⟩ c ⟨h1, h2, es, h3⟩ one
-    dsimp only at h1 h2 h3 one
+    rintro ⟨it, v, v1, v2, o, b, b1, v3, v4, v5, v6, v7, b2, b3, v8, v9, v10⟩ c ⟨h1, h2, ⟨es, h3⟩, ds, h4⟩ one
+    dsimp only at h1 h2 h3 h4 one
     unfold bald_resolve_extract_seed_inputs.define_default_versions_loop.body at one
     obtain ⟨⟨next, it'⟩, _, one⟩ := bound one
     cases next with
-    | none => cases ok_inj one; exact ⟨h1, h2, es, h3⟩
+    | none => cases ok_inj one; exact ⟨h1, h2, ⟨es, h3⟩, ds, h4⟩
     | some p =>
       obtain ⟨found, _, one⟩ := bound one
       cases found with
-      | none => cases ok_inj one; exact ⟨h1, h2, es, h3⟩
+      | none => cases ok_inj one; exact ⟨h1, h2, ⟨es, h3⟩, ds, h4⟩
       | some e =>
         obtain ⟨_, _, one⟩ := bound one
         obtain ⟨_, _, one⟩ := bound one
         obtain ⟨s, def_, one⟩ := bound one
         cases ok_inj one
-        obtain ⟨_, _, _, _, a1, a2, a3⟩ := SeedRows.define_marks def_
-        exact ⟨a1.trans h1, by rw [a2, h2]; simp, _, by rw [a3, h3, List.append_assoc]⟩
+        obtain ⟨_, _, _, _, _, _, a1, a2, a3, a4⟩ := SeedRows.define_marks def_
+        exact ⟨a1.trans h1, by rw [a2, h2]; simp, ⟨_, by rw [a3, h3, List.append_assoc]⟩, _, by rw [a4, h4, List.append_assoc]⟩
   cases ok_inj run
-  obtain ⟨h1, h2, es, h3⟩ := kept
-  exact ⟨es, h1, by simp [h2], h3⟩
+  obtain ⟨h1, h2, ⟨es, h3⟩, ds, h4⟩ := kept
+  exact ⟨es, ds, h1, by simp [h2], h3, h4⟩
 
 /-- The chunks of `n` numbers below `g`. -/
 theorem chunks_join {P : Nat → Added → Prop} {n g k : Nat} (pos : 0 < n) (all : g ≤ k * n) {parts : List Added}
@@ -172,28 +175,28 @@ theorem chunk_exact : ∃ n : Std.Usize, bald_resolve_extract_seed_inputs.SEED_C
     show 1 <<< 15 % 2 ^ System.Platform.numBits = 2^15
     rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
 
-/-- **An object's references to names in the archives are all queued, and its definitions of names whose first member comes before it are noted**, in
-the order of its symbols. Default versions come first. The link has no `--wrap`. -/
+/-- **An object's references to names in the archives are all queued. Its definitions of names whose first member comes before it are noted, and the others
+are to go into the table**, all in the order of its symbols. Default versions come first. The link has no `--wrap`. -/
 theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))} {rename : R} {par} {t : LazyTable} {keys : Keys} {obj : ObjectFile (σ := σ)}
     (known : Object_ keys obj) {file : Std.Usize} {seed seed' : Seed}
     (run : bald_resolve_extract_seed_inputs.collect_object_seed (σ := σ) false names par keys file obj t rename false seed = ok seed') :
-    ∃ es qss, Gets seed seed' ⟨(Added.all qss).queue, es ++ (Added.all qss).names⟩ ∧ (obj.versioned_globals = false → es = []) ∧
+    ∃ es ds qss, Gets seed seed' ⟨(Added.all qss).queue, es ++ (Added.all qss).names, ds ++ (Added.all qss).raises⟩ ∧ (obj.versioned_globals = false → es = [] ∧ ds = []) ∧
       List.Forall₂ (Global t keys obj file (first obj)) (List.range (obj.symbols.val.length - first obj)) qss := by
   unfold bald_resolve_extract_seed_inputs.collect_object_seed at run
   have run := (Straight.pass rfl _).symm.trans run
   obtain ⟨r, head, run⟩ := bound run
   obtain ⟨v, v1, v2, o, tw, tr, v3, v4, v5, v6, v7, b, b1, v8, v9, v10⟩ := r
-  have kept : tr = seed.trace ∧ v3.val = seed.queue.val ∧ ∃ es, v5.val = seed.shadows.val ++ es ∧ (obj.versioned_globals = false → es = []) := by
+  have kept : tr = seed.trace ∧ v3.val = seed.queue.val ∧ ∃ es ds, v5.val = seed.shadows.val ++ es ∧ v1.val = seed.definitions.val ++ ds ∧ (obj.versioned_globals = false → es = [] ∧ ds = []) := by
     clear run
     split at head
     · rename_i versioned
       obtain ⟨s, versions, head⟩ := bound head
       cases ok_inj head
-      obtain ⟨es, h1, h2, h3⟩ := default_versions versions
-      exact ⟨h1, by simpa using h2, es, h3, fun h => by rw [h] at versioned; cases versioned⟩
+      obtain ⟨es, ds, h1, h2, h3, h4⟩ := default_versions versions
+      exact ⟨h1, by simpa using h2, es, ds, h3, h4, fun h => by rw [h] at versioned; cases versioned⟩
     · cases ok_inj head
-      exact ⟨rfl, rfl, [], by simp, fun _ => rfl⟩
-  obtain ⟨rfl, own, es, behind, plain⟩ := kept
+      exact ⟨rfl, rfl, [], [], by simp, by simp, fun _ => ⟨rfl, rfl⟩⟩
+  obtain ⟨rfl, own, es, ds, behind, ahead, plain⟩ := kept
   dsimp only at run
   simp only [Bool.false_eq_true, ite_false] at run
   have fg := SeedRows.first_exact obj
@@ -210,9 +213,9 @@ theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (O
   by_cases small : g ≤ n
   · have run := (ite_eq_left small).symm.trans run
     have zero : (0#usize : Std.Usize).val = 0 := rfl
-    obtain ⟨qss, ⟨h1, h2, h3⟩, each⟩ := SeedRows.scanned known (by rw [zero]; omega) (by omega) run
+    obtain ⟨qss, ⟨h1, h2, h3, h4⟩, each⟩ := SeedRows.scanned known (by rw [zero]; omega) (by omega) run
     rw [zero, eg, Nat.sub_zero, ← List.range_eq_range'] at each
-    exact ⟨es, qss, ⟨h1, by rw [h2, own], by rw [h3, behind, List.append_assoc]⟩, plain, each⟩
+    exact ⟨es, ds, qss, ⟨h1, by rw [h2, own], by rw [h3, behind, List.append_assoc], by rw [h4, ahead, List.append_assoc]⟩, plain, each⟩
   · have run := (ite_eq_right small).symm.trans run
     have en : n.val = 2^15 := by
       obtain ⟨_, is, e⟩ := chunk_exact
@@ -229,10 +232,10 @@ theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (O
     obtain ⟨chunks, collected, run⟩ := bound run
     have run := (Straight.pass rfl _).symm.trans run
     obtain ⟨r, loop_, run⟩ := bound run
-    obtain ⟨a1, a2, a3⟩ := append_loop rfl loop_
+    obtain ⟨a1, a2, a3, a4⟩ := append_loop rfl loop_
     cases ok_inj run
-    refine ⟨es, ?_⟩
-    have pieces := AppendRuns.each_back (P := fun i (s : Seed) => ∃ qss, (⟨s.queue.val, s.shadows.val⟩ : Added) = Added.all qss ∧
+    refine ⟨es, ds, ?_⟩
+    have pieces := AppendRuns.each_back (P := fun i (s : Seed) => ∃ qss, (⟨s.queue.val, s.shadows.val, s.definitions.val⟩ : Added) = Added.all qss ∧
         List.Forall₂ (Global t keys obj file (first obj)) (List.range' (i.val * n.val) (min ((i.val + 1) * n.val) g.val - i.val * n.val)) qss)
       (ParLaws.collect_map (ParLaws.gives_numbers par ⟨0#usize, k⟩) _ _ collected) fun i mem s call => by
         first
@@ -253,9 +256,9 @@ theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (O
               let i6 ← lift (core.cmp.impls.OrdUsize.min i5 g)
               bald_resolve_extract_seed_inputs.scan_symbols (σ := σ) false keys file obj t ⟨i3, i6⟩ { fs with track_weak := tw, trace := seed.trace }) = ok s := call
         obtain ⟨fs, start, call⟩ := bound call
-        have empty : fs.queue.val = [] ∧ fs.shadows.val = [] := by
+        have empty : fs.queue.val = [] ∧ fs.shadows.val = [] ∧ fs.definitions.val = [] := by
           unfold bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default at start
-          obtain ⟨_, _, start⟩ := bound start
+          obtain ⟨ds, no_definition, start⟩ := bound start
           obtain ⟨n, none', start⟩ := bound start
           obtain ⟨_, _, start⟩ := bound start
           obtain ⟨_, _, start⟩ := bound start
@@ -267,7 +270,8 @@ theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (O
           cases ok_inj start
           cases ok_inj (show ok (alloc.vec.Vec.new _) = ok q from none_)
           cases ok_inj (show ok (alloc.vec.Vec.new _) = ok n from none')
-          exact ⟨rfl, rfl⟩
+          cases ok_inj (show ok (alloc.vec.Vec.new _) = ok ds from no_definition)
+          exact ⟨rfl, rfl, rfl⟩
         obtain ⟨n', size', call⟩ := bound call
         cases ok_inj (size.symm.trans size')
         obtain ⟨lo, h3, call⟩ := bound call
@@ -302,16 +306,16 @@ theorem seeds_exact {R : Type} {names : core.ops.function.Fn R (Slice Std.U8) (O
           rw [e6, e5, e3]
           change (i.val + 1) * n.val ≤ _ at this
           omega
-        obtain ⟨qss, ⟨_, h, h'⟩, each⟩ := SeedRows.scanned known reach (by omega) call
+        obtain ⟨qss, ⟨_, h, h', h''⟩, each⟩ := SeedRows.scanned known reach (by omega) call
         rw [e6, e3, e5] at each
-        exact ⟨qss, by rw [h, h']; simp [empty.1, empty.2], each⟩
-    obtain ⟨qss, h, each⟩ := chunks_join (P := Global t keys obj file (first obj)) (n := n.val) (g := g.val) (k := k.val) pos many (parts := chunks.val.map fun s => ⟨s.queue.val, s.shadows.val⟩) (by
+        exact ⟨qss, by rw [h, h', h'']; simp [empty.1, empty.2.1, empty.2.2], each⟩
+    obtain ⟨qss, h, each⟩ := chunks_join (P := Global t keys obj file (first obj)) (n := n.val) (g := g.val) (k := k.val) pos many (parts := chunks.val.map fun s => ⟨s.queue.val, s.shadows.val, s.definitions.val⟩) (by
       have items : List.range k.val = (rayon.range.IterUsize.items ⟨0#usize, k⟩).map (·.val) := by
         refine List.ext_getElem (by simp [rayon.range.IterUsize.items]) fun m h1 h2 => ?_
         simp [rayon.range.IterUsize.items]
       rw [items, List.forall₂_map_left_iff, List.forall₂_map_right_iff]
       exact pieces)
-    rw [h] at a2 a3
-    exact ⟨qss, ⟨a1, by rw [a2, own], by rw [a3, behind, List.append_assoc]⟩, plain, eg ▸ each⟩
+    rw [h] at a2 a3 a4
+    exact ⟨qss, ⟨a1, by rw [a2, own], by rw [a3, behind, List.append_assoc], by rw [a4, ahead, List.append_assoc]⟩, plain, eg ▸ each⟩
 #print axioms seeds_exact
 end SeedCollect
