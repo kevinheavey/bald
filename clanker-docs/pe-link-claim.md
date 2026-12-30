@@ -369,6 +369,7 @@ the same commands, and the checker has to accept each file. It found rules that 
 
 `object_exact` in [CoffReads](../verification/aeneas/CoffReads.lean) is about the three steps of [`CoffObject::parse`](../crates/bald-coff/src/lib.rs), for ordinary objects and for those with 32-bit section
 numbers (`/bigobj`): if both Bald and `readObject` accept a file of less than 4 GiB, they have read the same (`Object`).
+[CoffObjectExample](../verification/aeneas/CoffObjectExample.lean) runs both on a small one with a long section name, a relocation, an auxiliary record and a declared section.
 
 - **Header:** the same machine and number of sections.
 - **Symbols** (`Known`): each symbol of the Lean linker is at its row in Bald's table, with the same name, value, section and storage class. The rows between them are marked as auxiliary.

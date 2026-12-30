@@ -37,7 +37,6 @@ macho	macho-unwind-write	UnwindImage	UnwindImage.unwinding	153
 macho	macho-unwind-write	UnwindSuits	UnwindSuits.suits	153
 pe	bucket-sort	SortFew	SortFew.sort_by_few_stable	147
 pe	bucket-sort	SortScatter	SortScatter.scatter_ok	147
-pe	coff	CoffReads	CoffReads.object_exact	145
 pe	pe-directory-merge	PePack	PePack.Packs.step	147
 pe	pe-image-relocations	FieldSection	FieldSection.section_filled	146
 pe	pe-image-relocations	FieldSection	FieldSection.section_wrote	146
