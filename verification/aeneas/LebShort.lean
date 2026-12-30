@@ -130,5 +130,21 @@ theorem uleb128_2_or_3_agrees (bytes : Slice Std.U8) (p : Std.Usize) (h : p.val 
     refine (ite_eq_right past).trans ((ite_eq_left enough).trans ((Straight.pass third _).trans ?_))
     exact ite_eq_right (show ¬ (s.val[2]'(by omega)) < 128#u8 from f)
 
+/-- 300 in two bytes, which another byte follows. -/
+def three_hundred : Slice Std.U8 := .from [0xac#u8,2#u8,0x80#u8] (by simp; scalar_tac)
+
+theorem three_hundred_read : ∃ v n, leb128.uleb128_2_or_3 three_hundred 0#usize = ok (some (v,n)) ∧ v.val = 300 ∧ n.val = 2 := by
+  have is : three_hundred.val = [0xac#u8,2#u8,0x80#u8] := Slice.from_val ..
+  obtain ⟨o,run,found⟩ := uleb128_2_or_3_agrees three_hundred 0#usize (by simp [is]) (by simp [is])
+  have read : decoded false (three_hundred.val.drop (0#usize : Std.Usize).val) = (.number 300,2) := by rw [is]; rfl
+  rw [read] at found
+  cases o with
+  | none => exact absurd (found 300 2 rfl) (by decide)
+  | some x =>
+    obtain ⟨v,n⟩ := x
+    simp only [Prod.mk.injEq,Outcome.number.injEq] at found
+    exact ⟨v,n,run,by omega,found.1.2.symm⟩
+
 #print axioms uleb128_2_or_3_agrees
+#print axioms three_hundred_read
 end bald_binary_read

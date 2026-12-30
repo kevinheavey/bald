@@ -160,7 +160,6 @@ pe	pe-write-plan	PeAppend	PeAppend.Behind.merge	147
 pe	pe-write-plan	PeAppend	PeAppend.Between.step	147
 pe	pe-write-plan	PeAppend	PeAppend.insert_ok	147
 pe	pe-write-plan	PeAppend	PeAppend.section_ok	147
-wasm	binary-read	LebShort	bald_binary_read.uleb128_2_or_3_agrees	139
 wasm	string-tail	EndShareTable	EndShareWrite.lay_out_only	140
 wasm	wasm-archive-resolve	WasmAdmitted	WasmAdmitted.admit_exact	131
 wasm	wasm-archive-resolve	WasmAdmitted	WasmAdmitted.start	131
@@ -245,7 +244,6 @@ wasm	wasm-memory-values	WasmRangeNamed	WasmRange.bounds_within	140
 wasm	wasm-memory-values	WasmRangeNamed	WasmRange.read_only_ok	140
 wasm	wasm-parse	WasmParseLinking	WasmParse.linking_held	139
 wasm	wasm-parse	WasmParseModule	WasmParse.sections_read	139
-wasm	wasm-parse	WasmParseObject	WasmParse.laid_fresh	139
 wasm	wasm-parse	WasmParseRelocated	WasmParse.object_relocations	139
 wasm	wasm-patch	WasmPatchMention	WasmPatch.patch_ok	140
 wasm	wasm-patch	WasmPatchStores	WasmPatch.apart_ok	140

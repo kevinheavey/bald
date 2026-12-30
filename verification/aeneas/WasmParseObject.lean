@@ -145,6 +145,27 @@ theorem laid_fresh {α : Type} {bytes_ : α → ByteArray} {chunks : Slice Part}
     simp only [List.get_eq_getElem] at start size
     omega
 
+def lone (start : Std.U32) (bytes : Slice Std.U8) : Part where
+  bytes := bytes
+  start := start
+  alignment_and_flags := 0#u8
+  retain := false
+  relocs := ⟨0#usize,0#usize⟩
+  grouped := false
+  discarded := false
+  tls := false
+
+def two : Slice Part :=
+  .from [lone 2#u32 (.from [0#u8,11#u8] (by simp; scalar_tac)),lone 5#u32 (.from [0#u8,1#u8,11#u8] (by simp; scalar_tac))] (by simp; scalar_tac)
+
+/-- Two function bodies in a section of eight bytes, each after its size. -/
+theorem two_laid : Laid two := by
+  refine laid_fresh (bytes_ := id) (ws := [(2,⟨#[0,11]⟩),(5,⟨#[0,1,11]⟩)]) ?_ (by decide) (q := 8) (by decide) (by scalar_tac)
+  unfold two
+  rw [Slice.from_val]
+  exact .cons ⟨rfl,rfl,by unfold lone; dsimp only; rw [Slice.from_val]; decide⟩ (.cons ⟨rfl,rfl,by unfold lone; dsimp only; rw [Slice.from_val]; decide⟩ .nil)
+
 #print axioms object_symbols
 #print axioms laid_fresh
+#print axioms two_laid
 end WasmParse
