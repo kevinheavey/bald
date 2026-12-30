@@ -568,7 +568,18 @@ its personality function if that has no name for other files, for all records of
 that the names of sections tell which ones have records. The walk itself follows personality functions with a name for other files.
 In [an example](../verification/aeneas/MachoUnwindEdgesExample.lean) three functions have records, and all of it holds.
 
-Not proved yet: that these edges are the claim's `Link.handlers`, DWARF frames, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
+From that, `Walked.Closed.compact` in [MachoLinkHandlers](../verification/MachoLinkHandlers.lean) proves for each kept function with a compact record that the walk keeps what the claim's `Link.handlers`
+says. It takes three facts about Bald (`Walked.Unwinds`) and three about the link:
+
+- `edged` in [MachoUnwindEdged](../verification/aeneas/MachoUnwindEdged.lean) proves that the edges are those of the records (`Edged`). It assumes that `__eh_frame`, whose turn is next, only adds edges;
+- `unwinds` in [MachoLiveUnwinds](../verification/aeneas/MachoLiveUnwinds.lean) proves that the walk follows the edges and uses all names of personality functions in a section with records;
+- such a section has to be a root, which it is as part of `__LD` (`root_by_name`, read and not translated);
+- Bald has all records of a section in one piece (`UnwindTable`). `table_of` proves the rest of that from `CutFrom`;
+- compilers write one pointer in each field, about a place in a section (`Pointers`, `Pieces.Tidy`), and addresses in an object are below 2^63.
+
+All of it holds in [a link](../verification/MachoLinkUnwindLink.lean) of `_main` and `own`, where each has a personality function and one an exception table.
+
+Not proved yet: DWARF frames, and links without `-dead_strip`, where only weak copies and literals are left out (`bald-macho-coalesce`).
 
 ### Optimization hints
 

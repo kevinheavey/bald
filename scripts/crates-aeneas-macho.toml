@@ -877,7 +877,7 @@ roots = ["crate::add_compact_unwind_edges"]
 opaque = ["crate::scattered_targets", "crate::ordered_relocations", "bald_macho_input::_::is_section"]
 include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras"]
 cases = "MachoUnwindEdgeCases"
-modules = { Straight = [], PartialLoop = [], WasmRun = [], RunForward = [], MachoUnwindEdgeCases = [], MachoUnwindEdges = ["edges_exact"], MachoUnwindEdgesExample = ["kept"] }
+modules = { Straight = [], PartialLoop = [], WasmRun = [], RunForward = [], MachoUnwindEdgeCases = [], MachoUnwindEdges = ["edges_exact"], MachoUnwindEdgesExample = ["kept"], MachoUnwindEdged = ["edged"], MachoUnwindEdgedExample = ["made"] }
 
 [macho-unwind-graph.models]
 "alloc.borrow.Cow.Insts.CoreConvertAsRef.as_ref" = "fun c => match c with | .Borrowed b => ok b | .Owned o => ToOwnedInst.coreborrowBorrowInst.borrow o"
@@ -891,7 +891,7 @@ roots = ["crate::walk::visit", "crate::walk::settle", "crate::graph::_::expand",
 opaque = ["bald_macho_atom_lookup::_::section_containing", "bald_macho_reloc_target::liveness::additional_target", "bald_macho_reloc_target::liveness::arm_scattered_target", "bald_macho_reloc_target::liveness::other_string", "bald_macho_input::_::is_section"]
 include = ["bald_macho_types::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::SectionExtras", "bald_macho_input::_::reloc_value", "bald_macho_input::_::reloc_values", "bald_ragged_table::RaggedTable", "bald_ragged_table::_::index", "bald_ragged_table::_::row", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::_::index", "bald_macho_read::pairs::_", "bald_macho_live_definitions::Definitions", "bald_macho_live_definitions::_::leads", "bald_macho_unwind_graph::NamedEdges", "bald_macho_unwind_graph::NamedRow", "bald_macho_unwind_graph::NamedLink", "bald_macho_unwind_graph::_::first", "bald_macho_unwind_graph::_::next", "bald_macho_reloc_target::liveness::has_implicit_addend"]
 cases = "MachoLiveCases"
-modules = { Straight = [], PartialLoop = [], MachoLiveCases = [], MachoLiveVisit = ["visit_exact"], MachoLiveSettle = ["settle_exact"], PeWalkMarks = [], MachoLiveRecords = ["next_exact"], MachoLiveStep = ["refer_exact", "expand_exact"], MachoLiveRun = ["work_closed", "walk_exact", "asked_exact", "settled"], MachoLiveStage = ["refers", "closes", "kept_all"], WasmRun = [], RunForward = [], MachoLiveStageExample = ["holds"] }
+modules = { Straight = [], PartialLoop = [], MachoLiveCases = [], MachoLiveVisit = ["visit_exact"], MachoLiveSettle = ["settle_exact"], PeWalkMarks = [], MachoLiveRecords = ["next_exact"], MachoLiveStep = ["refer_exact", "expand_exact"], MachoLiveRun = ["work_closed", "walk_exact", "asked_exact", "settled"], MachoLiveStage = ["refers", "closes", "kept_all"], WasmRun = [], RunForward = [], MachoLiveStageExample = ["holds"], MachoLiveUnwinds = ["unwinds"], MachoLiveUnwindsExample = ["records_walked"] }
 
 [macho-live.models]
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (Nat.le_trans (by simp) v.property), .from (v.val.take i.val) (Nat.le_trans (by simp) v.property)) else fail .panic"
