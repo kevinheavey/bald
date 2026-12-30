@@ -72,7 +72,7 @@ theorem adds_want {r : bald_coff_types.Reloc} {site : Std.U64} {moves out : Move
     rw [ite_eq_right h]
     split at run
     · rename_i h; rw [ite_eq_left h]; exact pushed run
-    · rename_i h; rw [ite_eq_right h]; cases ok_inj run; simp
+    · rename_i h; rw [ite_eq_right h]; cases LoopTurns.ok_inj run; simp
 
 theorem address_runs {file : Slice Std.U8} {k : Std.Usize} {site a : Std.U64} {moves : Moves} (here : k.val+8 ≤ file.val.length) (room : moves.val.length < Std.Usize.max) :
     ∃ out moves', apply_fast (.Address64 a) file k site moves = ok (true,out,moves') ∧ out.val.length = file.val.length ∧ moves'.val.length = moves.val.length+1 := by
@@ -143,12 +143,12 @@ theorem three_listed : ∃ file' moves, fields.apply_fields caller over () () fi
   obtain ⟨more,are,which⟩ := fields_moves (good := fun _ => True) (ready := Ready) (want := want) caller () over counts
     (by
       intro s r s' a _ found
-      cases ok_inj found
+      cases LoopTurns.ok_inj found
       exact ⟨trivial,wide _⟩)
     (fun _ r r' a _ kind h => by unfold Ready at *; rw [kind]; exact h)
     (by
       intro s r a f _ is short no site
-      have short := ok_inj short
+      have short := LoopTurns.ok_inj short
       by_cases one : a.val = 1
       · rw [ite_eq_left one] at short
         subst short
@@ -158,8 +158,8 @@ theorem three_listed : ∃ file' moves, fields.apply_fields caller over () () fi
         exact absurd short.symm no)
     (by
       intro s r s' a n site file moves file' moves' _ is run
-      obtain ⟨w,added,run⟩ := bound (show Std.bind (adds r site moves) _ = _ from run)
-      cases ok_inj run
+      obtain ⟨w,added,run⟩ := LoopTurns.bound (show Std.bind (adds r site moves) _ = _ from run)
+      cases LoopTurns.ok_inj run
       exact ⟨trivial,fun _ _ h => h,adds_want added⟩)
     (listed relocs) trivial run
   refine ⟨file',moves,run,fun e => ?_⟩
