@@ -500,7 +500,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   bytes are atomics, so `scan_loads` is about rounds between which the table changes (`Rounds`). It assumes that there is no linker
   script, and in `Calm` that `GroupPasses`
   skips no visit that the scan takes, that no named file has a deferred COMMON symbol, and that no open reference of a loaded member
-  leads back to an archive that GNU ld has passed for good. It says nothing about the references that `take_late_references` puts aside.
+  leads back to an archive that GNU ld has passed for good. It says nothing about the references that `take_late_references` puts aside,
+  which are those whose provider the scan has passed for good ([split_exact, ordered_stays](../verification/aeneas/LateRefs.lean)).
   Without a script the archive walk (`MapWalk`) then [holds back nothing](../verification/aeneas/ScanScript.lean), and what `Chosen` notes
   for LLD and for messages [changes no choice](../verification/aeneas/PickNotes.lean).
 - **Named files between and behind archives.** Since 30 December 2026 `scan_loads` and `tracked_loads` cover libraries and objects that come behind an archive
