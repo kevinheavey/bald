@@ -158,8 +158,9 @@ theorem byte_exact {x : Image} {b : ByteArray} (h : Facts x b) {p : Placed} (mem
     (b.extract (p.addr-x.start) (p.addr-x.start+p.data.size)).data[j]? = p.data.data[j]? := by
   rw [← wipe_outside _ _ _ out,h.copied p mem stored,wipe_outside _ _ _ out]
 
+/-- Copies of COMDAT groups and weak names compete as in LLD with `/lldmingw`, which takes objects of all compilers. -/
 def link (base : Nat) (collect : Bool) (inputs : List Input) (roots : List String) : Result Image := do
-  let r ← Resolved.run {inputs, includes := roots}
+  let r ← Resolved.run {inputs, includes := roots, weaks := .defined}
   if let name::_ := r.table.undefined then throw s!"undefined symbol {name}"
   arrange base r (r.live collect)
 
