@@ -68,5 +68,14 @@ theorem served : ∃ chosen', ∃ queue : alloc.vec.Vec SeedNeeds.Entry, ∃ cau
   obtain ⟨c,queue,causes,begun,kept,all⟩ := LateLoop.whole_exact members names extract () () false (d := busy) rfl ⟨rfl,rfl⟩ drained_run
   exact ⟨c,queue,causes,begun,kept.trans rfl,fun W => all W,by decide⟩
 
+/-! The split of the queue in GNU ld's order of visits. -/
+/-- A reference that comes after the first provider, whose group the scan reads again if `again`. -/
+def behind (again : Bool) : bald_resolve_extract_queue.QueueEntry := ⟨first_,none,mem 3#u32,false,true,again,false,false,false,false,false⟩
+run_def split : bald_resolve_extract_drain.take_late_references (vec [behind false,behind true]) (vec []) false true
+/-- The one whose provider the scan has passed for good leaves the queue. -/
+theorem one_stays : split.2.2.val = [behind true] := (LateRefs.split_exact split_run).1.trans (by simp [LateRefs.goes,behind,vec])
+theorem stays_right : ∀ q ∈ split.2.2.val, q.after_provider = true → q.in_group = true := LateRefs.ordered_stays split_run
+
+#print axioms one_stays
 #print axioms served
 end SeedExample
