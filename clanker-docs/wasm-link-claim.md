@@ -249,7 +249,7 @@ theorems about whole links too.
 | `Filling` ([WasmLinkFilled](../verification/WasmLinkFilled.lean)) | `Keeps` and `Numbers` hold, the files are `Fillable`, each field that the patcher finds a number for has a claim, and `Bounded` | Liveness, numbers, reading; the claims are open (below) |
 | `Files` ([WasmPatchFiles](../verification/aeneas/WasmPatchFiles.lean)), `Copies` | Bald's objects have the bodies and segments of the files, with their relocations | Reading |
 | `Laid` | The patcher's tables mean what `Records.Fits` says | Selection and numbers (`Records.Reads.fits`) |
-| `Listed`, `Typed` | A function's number is its place in `emit`'s list. The file has the function and its type, and so does the module | Numbers, sections |
+| `Listed`, `Typed` | A function's number is its place in `emit`'s list. The file has the function and its type, and so does the module | `listed_of` in [WasmCodeListed](../verification/aeneas/WasmCodeListed.lean) gives `Listed` from `places_ok` in [WasmFunctionRows](../verification/aeneas/WasmFunctionRows.lean), if `emit` gets the list that layout numbered. Sections owe `Typed` |
 | `Found` | `join` looks up the addresses of the claim, and has each kept segment, or the pool with its string | Numbers, and `merge_ok` for pools |
 | `Roomy` | Data lies inside memory, and a movable module's memory has the alignment of its segments | Limits and numbers |
 

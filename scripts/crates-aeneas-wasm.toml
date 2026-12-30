@@ -522,7 +522,7 @@ labels = true
 arbitrary = true
 parallel = true
 cases = "WasmFunctionCases"
-modules = { WasmCut = [], OverflowMode = [], Straight = [], PartialLoop = [], KeyedSort = [], WasmFunctionSpace = [], WasmFunctionIds = ["renumber_ok", "prioritize_ok", "number_ok", "new_ok", "layout_ok"], WasmNamedEdges = ["edges_ok"], WasmFunctionMoves = ["moved_ok", "moves_ok"], WasmFunctionCases = [], WasmFunctionExample = ["numbered", "named", "moved"], WasmFunctionRows = ["rows_ok", "read"] }
+modules = { WasmCut = [], OverflowMode = [], Straight = [], PartialLoop = [], KeyedSort = [], WasmFunctionSpace = [], WasmFunctionIds = ["renumber_ok", "prioritize_ok", "number_ok", "new_ok", "layout_ok"], WasmNamedEdges = ["edges_ok"], WasmFunctionMoves = ["moved_ok", "moves_ok"], WasmFunctionCases = [], WasmFunctionExample = ["numbered", "named", "moved"], WasmFunctionRows = ["rows_ok", "places_ok", "read", "placed"] }
 
 [wasm-memory-types.models]
 "P.Insts.CoreOpsFunctionFnOnceTupleU32U64.call_once" = ": (Std.U32 → Result Std.U64) → Std.U32 → Result Std.U64 := fun f x => f x"
@@ -720,7 +720,7 @@ parallel = true
 models = { "core.slice.Slice.last" = "fun s => ok s.val.getLast?", "alloc.vec.Vec.try_reserve" = "fun v _ => ok (.Ok (), v)", "core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())" }
 opaque = ["crate::room", "crate::padding", "crate::_::rewrite", "crate::_::names_segments", "bald_wasm_patch::Patcher", "bald_wasm_segments::segments::Output"]
 cases = "WasmBodyCases"
-modules = { Straight = [], ParLaws = [], WasmRun = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = [], WasmCodeStage = ["code_stage"], WasmCodeShort = ["emit_finished", "finished_stage"], RunForward = [], WasmCodeExample = ["placed"], WasmCodeShortExample = ["shortened"] }
+modules = { Straight = [], ParLaws = [], WasmRun = [], WasmBodyFill = ["fill_ok"], WasmBodyShare = ["share_ok"], WasmBodyCode = ["code_bodies_ok"], WasmBodySection = ["emit_ok"], WasmCodePlaced = [], WasmCodeStage = ["code_stage"], WasmCodeShort = ["emit_finished", "finished_stage"], RunForward = [], WasmCodeExample = ["placed"], WasmCodeShortExample = ["shortened"], WasmCodeListed = ["listed_of", "small_listed"] }
 
 # How data segments are written, and all of them as one in a movable module.
 [wasm-segments]
