@@ -345,7 +345,6 @@ wasm	wasm-segments	WasmSegmentMove	WasmData.emit_movable_ok	135
 wasm	wasm-segments	WasmSegmentName	WasmSegmentName.name_kept	140
 wasm	wasm-segments	WasmSegmentWrite	WasmData.emit_ok	135
 wasm	wasm-strings	MergeStringPieces	MergeStrings.piece_ok	138
-wasm	wasm-strings	MergeStringPools	MergeStrings.pools_ok	135
 wasm	wasm-strings	MergeStringPools	MergeStrings.start_ok	138
 wasm	wasm-strings	MergeStringPools	MergeStrings.unplaced	138
 wasm	wasm-tables	WasmTableImports	WasmTableImports.Numbered.shapes	138

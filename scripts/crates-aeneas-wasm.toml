@@ -777,7 +777,7 @@ labels = true
 arbitrary = true
 parallel = true
 cases = "MergeStringCases"
-modules = { Straight = [], PartialLoop = [], ParLaws = [], WasmRun = [], ParseRun = [], CollectOnce = [], CollectRuns = [], MergeStringParts = ["find_ok", "number_ok"], MergeStringAll = ["merge_ok"], MergeStringIndex = ["index_ok"], MergeStringPools = ["pools_ok", "unplaced", "start_ok", "address_ok"], LinkBytes = [], MergeStringPieces = ["piece_ok"] }
+modules = { Straight = [], PartialLoop = [], ParLaws = [], WasmRun = [], ParseRun = [], CollectOnce = [], CollectRuns = [], MergeStringParts = ["find_ok", "number_ok"], MergeStringAll = ["merge_ok"], MergeStringIndex = ["index_ok"], MergeStringPools = ["pools_ok", "unplaced", "start_ok", "address_ok"], LinkBytes = [], MergeStringPieces = ["piece_ok"], RunForward = [], WasmStringExample = ["found"] }
 [wasm-strings.models]
 # As in wasm-values.
 "Usize.Insts.CoreHashHash.hash" = "fail"

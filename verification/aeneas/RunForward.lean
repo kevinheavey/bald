@@ -54,6 +54,20 @@ def keeps : List Lean.Name := [``Aeneas.Std.Result.ok, ``Aeneas.Std.Result.fail,
   ``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod, ``HShiftLeft.hShiftLeft, ``HShiftRight.hShiftRight, ``Pure.pure]
 
 open Lean Meta Simp in
+/-- Rewrite with this equation, whatever has to be unfolded to see that it is about `e`. -/
+def apply (eqn : Name) (e : Expr) : SimpM Step := do
+  let r ← mkConstWithFreshMVarLevels eqn
+  let (xs, _, type) ← forallMetaTelescope (← inferType r)
+  let some (_, lhs, rhs) := type.eq? | return .continue
+  let extra := e.getAppNumArgs - lhs.getAppNumArgs
+  unless ← withDefault <| isDefEq lhs (e.stripArgsN extra) do return .continue
+  let rest := e.getAppArgs.extract (e.getAppNumArgs - extra) e.getAppNumArgs
+  let mut proof := mkAppN r xs
+  for x in rest do proof ← mkCongrFun proof x
+  let expr := (mkAppN (← instantiateMVars rhs) rest).headBeta
+  return .visit { expr, proof? := some (← instantiateMVars proof) }
+
+open Lean Meta Simp in
 /-- Any other function that returns a `Result` is unfolded, and a function that a trait has is looked up. -/
 def opened (e : Expr) : SimpM Step := do
   let e ← instantiateMVars e
@@ -71,16 +85,7 @@ def opened (e : Expr) : SimpM Step := do
     let expr := (mkAppN field (args.extract (info.numParams+1) args.size)).headBeta
     return .visit { expr, proof? := some (← mkExpectedTypeHint (← mkEqRefl e) (← mkEq e expr)) }
   let some eqn ← if f == ``alloc.vec.into_iter.IteratorIntoIter.next then pure (some ``next_ok) else getUnfoldEqnFor? f (nonRec := true) | return .continue
-  let r ← mkConstWithFreshMVarLevels eqn
-  let (xs, _, type) ← forallMetaTelescope (← inferType r)
-  let some (_, lhs, rhs) := type.eq? | return .continue
-  let extra := e.getAppNumArgs - lhs.getAppNumArgs
-  unless ← withDefault <| isDefEq lhs (e.stripArgsN extra) do return .continue
-  let rest := e.getAppArgs.extract (e.getAppNumArgs - extra) e.getAppNumArgs
-  let mut proof := mkAppN r xs
-  for x in rest do proof ← mkCongrFun proof x
-  let expr := (mkAppN (← instantiateMVars rhs) rest).headBeta
-  return .visit { expr, proof? := some (← instantiateMVars proof) }
+  apply eqn e
 
 theorem round {α β : Type} {body : α → Result (ControlFlow α β)} {x y : α} (h : x = y) :
     loop body x = (body y >>= fun r => match r with | .cont y => loop body y | .done z => ok z) := h ▸ WasmRun.unroll body x
@@ -111,6 +116,12 @@ def pairs (e : Expr) : SimpM Step := do
   return .visit { expr := f.beta #[a, b], proof? := some proof }
 
 simproc_decl pair (uncurry _ _) := pairs
+
+theorem slice_at {α : Type} {l : List α} {h : l.length ≤ Std.Usize.max} {n : Nat} {lt} : (Slice.from l h)[n]'lt = l[n]'(by simpa using lt) := by
+  show (Slice.from l h).val[n]'lt = _
+  simp [Slice.from_val]
+
+simproc_decl place ((Slice.from _ _)[_]) := RunForward.apply ``slice_at
 
 open Lean Meta Simp in
 /-- A choice that is still open: its branches are left alone, as they can hold a loop. -/
@@ -183,9 +194,37 @@ theorem difference {ha hb} (h : b ≤ a) : (num .Usize a ha - num .Usize b hb : 
     rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq])
   exact ⟨by rw [run, this], by rw [wrapped, this]⟩
 
-theorem add {ha hb} (h : a+b ≤ 4294967295) : (num .Usize a ha + num .Usize b hb : Result Std.Usize) = ok (num .Usize (a+b) (below_two h)) := (sum h).1
+theorem below {n : Nat} (h : n ≤ UScalar.max ty) : n < 2^ty.numBits := by
+  have := Nat.one_le_two_pow (n := ty.numBits)
+  simp only [UScalar.max] at h
+  omega
+
+theorem add {ha hb} (h : a+b ≤ UScalar.max ty) : (num ty a ha + num ty b hb : Result (UScalar ty)) = ok (num ty (a+b) (below h)) := by
+  obtain ⟨z, run, is⟩ := Straight.result (UScalar.add_spec (x := num ty a ha) (y := num ty b hb) (by
+    rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]; exact h))
+  rw [run]
+  exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]))
+
+theorem checked_add {ha hb} (h : a+b ≤ UScalar.max ty) : core.num.checked_add_UScalar (num ty a ha) (num ty b hb) = some (num ty (a+b) (below h)) := by
+  have := core.num.checked_add_UScalar_bv_spec (num ty a ha) (num ty b hb)
+  rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq] at this
+  split at this
+  · next z e => rw [e]; exact congrArg some (UScalar.eq_of_val_eq (by rw [this.2.1, UScalar.ofNatCore_val_eq]))
+  · omega
+
+theorem checked_sub {ha hb} (h : b ≤ a) : core.num.checked_sub_UScalar (num ty a ha) (num ty b hb) = some (num ty (a-b) (by omega)) := by
+  have := core.num.checked_sub_UScalar_bv_spec (num ty a ha) (num ty b hb)
+  rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq] at this
+  split at this
+  · next z e => rw [e]; exact congrArg some (UScalar.eq_of_val_eq (by rw [this.2.1, UScalar.ofNatCore_val_eq]))
+  · omega
+
 theorem wrapping_add {ha hb} (h : a+b ≤ 4294967295) : Std.Usize.wrapping_add (num .Usize a ha) (num .Usize b hb) = num .Usize (a+b) (below_two h) := (sum h).2
-theorem sub {ha hb} (h : b ≤ a) : (num .Usize a ha - num .Usize b hb : Result Std.Usize) = ok (num .Usize (a-b) (by omega)) := (difference h).1
+theorem sub {ha hb} (h : b ≤ a) : (num ty a ha - num ty b hb : Result (UScalar ty)) = ok (num ty (a-b) (by omega)) := by
+  obtain ⟨z, run, is, -⟩ := Straight.result (UScalar.sub_spec (x := num ty a ha) (y := num ty b hb) (by
+    rw [UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]; exact h))
+  rw [run]
+  exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]))
 theorem wrapping_sub {ha hb} (h : b ≤ a) : Std.Usize.wrapping_sub (num .Usize a ha) (num .Usize b hb) = num .Usize (a-b) (by omega) := (difference h).2
 
 theorem saturating_sub {ha hb} : UScalar.saturating_sub (num ty a ha) (num ty b hb) = num ty (a-b) (by omega) := by
@@ -234,6 +273,16 @@ theorem word (a : Array Std.U8 8#usize) : core.num.U64.from_le_bytes a = num .U6
   rw [UScalar.ofNatCore_val_eq, ← little_bits]
   simp only [core.num.U64.from_le_bytes, UScalar.val, BitVec.toNat_cast]
 
+theorem list_clone {α : Type} {clone : α → Result α} (h : ∀ x, clone x = ok x) : ∀ l : List α, List.clone clone l = ok ⟨l, rfl⟩
+  | [] => rfl
+  | x :: l => by
+    have ih := list_clone h l
+    unfold List.clone at ih ⊢
+    rw [List.mapM_with_length, ih, bind_tc_ok]
+    dsimp only
+    rw [h, bind_tc_ok]
+    rfl
+
 theorem slice_clone {α : Type} {s : Slice α} {clone : α → Result α} (h : ∀ x, clone x = ok x) : Slice.clone clone s = ok s := by
   obtain ⟨a, run, rfl⟩ := Straight.result (Slice.clone_spec (clone := clone) (s := s) fun x _ => h x)
   exact run
@@ -270,8 +319,6 @@ theorem fill {α : Type} {inst : core.clone.Clone α} {s : Slice α} {v : α} (h
 
 theorem vec_new {α : Type} : alloc.vec.Vec.new α = ⟨.from [] (Nat.zero_le _)⟩ := rfl
 
-theorem fits_u32 {n : Nat} (h : n ≤ 4294967295) : (n ≤ Std.U32.max) = True := eq_true (by scalar_tac)
-
 theorem cast {to_ : UScalarTy} {ha} (h : a < 2^to_.numBits) : UScalar.cast to_ (num ty a ha) = num to_ a h := by
   apply UScalar.eq_of_val_eq
   rw [UScalar.cast_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, Nat.mod_eq_of_lt h]
@@ -280,12 +327,54 @@ theorem cast_size {ha} (h : a ≤ 4294967295) : UScalar.cast .Usize (num ty a ha
 theorem cast_word {ha} (h : a ≤ 4294967295) : UScalar.cast .U64 (num ty a ha) = num .U64 a (by show _ < 2^64; omega) := cast _
 theorem cast_half {ha} (h : a ≤ 4294967295) : UScalar.cast .U32 (num ty a ha) = num .U32 a (by show _ < 2^32; omega) := cast _
 
+theorem shift {i : Std.I32} (h : 0 ≤ i.val ∧ i.val < 32) : (1#usize <<< i : Result Std.Usize) = ok (num .Usize (2^i.val.toNat) (below_two (by
+    have : 2^i.val.toNat ≤ 2^31 := Nat.pow_le_pow_right (by decide) (by omega)
+    omega))) := by
+  obtain ⟨m, run, is⟩ := Straight.sizeOne i ⟨h.1, by show i.val.toNat < 32; omega⟩
+  rw [run]
+  exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq]))
+
+theorem half {i : Std.I32} {ha} (h : 0 ≤ i.val ∧ i.val < 64) : (num .U64 a ha >>> i : Result Std.U64) =
+    ok (num .U64 (a / 2^i.val.toNat) (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) ha)) := by
+  obtain ⟨m, run, is, -⟩ := Straight.result (UScalar.ShiftRight_IScalar_spec (num .U64 a ha) i h.1 h.2)
+  rw [run]
+  exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, Nat.shiftRight_eq_div_pow]))
+
+theorem rest_ {ha hb} (h : b ≠ 0) : (num ty a ha % num ty b hb : Result (UScalar ty)) = ok (num ty (a%b) (Nat.lt_of_le_of_lt (Nat.mod_le _ _) ha)) := by
+  obtain ⟨m, run, is⟩ := Straight.result (UScalar.rem_spec (num ty a ha) (y := num ty b hb) (by rw [UScalar.ofNatCore_val_eq]; exact h))
+  rw [run]
+  exact congrArg ok (UScalar.eq_of_val_eq (by rw [is, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq, UScalar.ofNatCore_val_eq]))
+
+theorem least {n : Nat} (h : n ≤ 4294967295) : min n Std.Usize.max = n := Nat.min_eq_left (fits h)
+
+theorem valued {x : UScalar ty} {n : Nat} (h : x.val = n) (lt : n < 2^ty.numBits) : x = num ty n lt := UScalar.eq_of_val_eq (by rw [h, UScalar.ofNatCore_val_eq])
+
+open Lean Meta Simp in
+/-- Arithmetic on numbers of a fixed width, which evaluation does. -/
+def fixed (e : Expr) : SimpM Step := do
+  let some f := e.getAppFn.constName? | return .continue
+  unless [`wrapping_add, `wrapping_sub, `wrapping_mul, `wrapping_shr, `wrapping_shl, `hcast, `cast, `from_le_bytes].any (f.getString! == ·.toString) do return .continue
+  let e ← instantiateMVars e
+  if e.hasFVar || e.hasMVar then return .continue
+  let t ← withDefault <| whnfR (← inferType e)
+  let_expr Aeneas.Std.UScalar ty := t | return .continue
+  unless [``UScalarTy.U8, ``UScalarTy.U16, ``UScalarTy.U32, ``UScalarTy.U64].any ty.isConstOf do return .continue
+  let val ← mkAppM ``UScalar.val #[e]
+  let some n ← withDefault <| do (return (← whnf val).rawNatLit?) | return .continue
+  let lit := mkNatLit n
+  let same ← mkExpectedTypeHint (← mkEqRefl val) (← mkEq val lit)
+  let lt ← mkDecideProof (← mkAppM ``LT.lt #[lit, ← mkAppM ``HPow.hPow #[mkNatLit 2, ← mkAppM ``UScalarTy.numBits #[ty]]])
+  let proof ← mkAppOptM ``valued #[ty, e, lit, same, lt]
+  return .visit { expr := ← mkAppOptM ``num #[ty, lit, lt], proof? := some proof }
+
+simproc_decl words (_) := fixed
+
 theorem compare_less (h : a < b) : compare a b = .lt := Nat.compare_eq_lt.mpr h
 theorem compare_more (h : b < a) : compare a b = .gt := Nat.compare_eq_gt.mpr h
 
 /-- What `forward` uses in every program. -/
 macro "forward" "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  simp [↓next, ↓next', ↓pair, ↓wait, ↓turn, opens, pure_ok, fits_max, lt_max, fits_usize, slice_clone, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, Slice.set, Slice.setAtNat, vec_new, alloc.vec.Vec.with_capacity, fits_u32, RunForward.fill, vec_val, slice_next, wrapping_add', wrapping_sub', core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, WasmRun.unroll, bind_ok, lift, RunForward.add, RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num,
+  simp [↓next, ↓next', ↓pair, ↓wait, ↓turn, opens, pure_ok, fits_max, lt_max, fits_usize, slice_clone, place, half, RunForward.checked_add, RunForward.checked_sub, U64.max_eq, U32.max_eq, Std.Usize.checked_add, Std.Usize.checked_sub, Std.U64.checked_add, Std.U64.checked_sub, rest_, least, words, List.findIdx?_cons, List.findIdx?_nil, list_clone, shift, compare_less, compare_more, alloc.vec.Vec.deref_mut, cast_size, cast_word, cast_half, Slice.set, Slice.setAtNat, vec_new, alloc.vec.Vec.with_capacity, RunForward.fill, vec_val, slice_next, wrapping_add', wrapping_sub', core.num.Usize.wrapping_add, core.num.Usize.wrapping_sub, alloc.vec.Vec.deref, alloc.vec.Vec.from, WasmRun.unroll, bind_ok, lift, RunForward.add, RunForward.wrapping_add, RunForward.sub, RunForward.wrapping_sub, RunForward.saturating_sub, same_num, less_num, le_num,
     Slice.from_val, Slice.len, Usize.ofNatCore, U32.ofNatCore, U64.ofNatCore, core.num.Usize.saturating_sub, word, little,
     - Std.Usize.wrapping_sub_val_eq, - Std.Usize.wrapping_add_val_eq, - UScalar.wrapping_add_val_eq, - UScalar.wrapping_sub_val_eq,
     core.slice.index.SliceIndexRangeFromUsizeSlice.index, core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut, core.array.Array.index_mut, Array.to_slice, Array.from_slice,
