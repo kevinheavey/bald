@@ -147,20 +147,7 @@ theorem looks : TableLookup.Looks archives searched spell (fun _ => 0#u64) [part
     rw [this]; rfl
   lit k e _ := by
     unfold bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.may_contain
-    have small : (6#i32 : Std.I32).toNat < UScalarTy.Usize.numBits := by
-      show 6 < System.Platform.numBits
-      rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
-    have slot : bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.bloom_slot (0#u64) = ok (0#usize, 1#u64) := by
-      unfold bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.bloom_slot
-      refine (Straight.pass (x := 0#u64) (by first | exact (Straight.shr _ _ (by decide)).trans rfl | rfl) _).trans ?_
-      refine (Straight.pass (x := 0#usize) (congrArg ok (UScalar.eq_of_val_eq (by simp))) _).trans ?_
-      refine (Straight.pass (x := 0#usize) (by first | exact (Straight.shr _ _ ⟨by decide, small⟩).trans (congrArg ok (UScalar.eq_of_val_eq (by show (0#System.Platform.numBits >>> (_ : Nat) : BitVec _).toNat = 0; simp))) | exact congrArg ok (UScalar.eq_of_val_eq (by show (0#System.Platform.numBits >>> (_ : Nat) : BitVec _).toNat = 0; simp))) _).trans ?_
-      refine (Straight.pass (x := 0#usize) (congrArg ok (UScalar.eq_of_val_eq (by simp))) _).trans ?_
-      have zero : (UScalar.cast .U32 (0#usize) : Std.U32) = 0#u32 := UScalar.eq_of_val_eq (by simp)
-      first
-        | exact (Straight.pass (x := 1#u64) rfl _).trans rfl
-        | exact (Straight.pass (x := 1#u64) (congrArg ok ((Straight.shlU64By _ _ (by rw [zero]; decide)).trans (UScalar.eq_of_val_eq (by rw [zero]; rfl)))) _).trans rfl
-    refine (Straight.pass slot _).trans ?_
+    refine (Straight.pass TableLookup.first_slot _).trans ?_
     refine (Straight.pass (x := 1#u64) (by rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, searched, vec]) _).trans ?_
     exact (Straight.pass (x := 1#u64) rfl _).trans rfl
 #print axioms looks

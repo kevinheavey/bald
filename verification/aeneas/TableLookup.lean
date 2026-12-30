@@ -94,5 +94,24 @@ theorem lookup_exact {a : Archives} {t : LazyTable} {spell : Nat → Key} {hash 
       cases ok_inj (show ok (⟨x.ordinal, ()⟩ : EntryRef) = ok y from made_)
       cases ok_inj run
       exact ((entries _).mpr ⟨x, List.mem_of_find?_eq_some hit, by simpa using List.find?_some hit, rfl⟩).symm
+-- The two builds need different tactics.
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
+/-- The hash zero has the first bit of the filter. -/
+theorem first_slot : bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.bloom_slot (0#u64) = ok (0#usize, 1#u64) := by
+  have small : (6#i32 : Std.I32).toNat < UScalarTy.Usize.numBits := by
+    show 6 < System.Platform.numBits
+    rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+  unfold bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.bloom_slot
+  refine (Straight.pass (x := 0#u64) (by first | exact (Straight.shr _ _ (by decide)).trans rfl | rfl) _).trans ?_
+  refine (Straight.pass (x := 0#usize) (congrArg ok (UScalar.eq_of_val_eq (by simp))) _).trans ?_
+  refine (Straight.pass (x := 0#usize) (by first | exact (Straight.shr _ _ ⟨by decide, small⟩).trans (congrArg ok (UScalar.eq_of_val_eq (by show (0#System.Platform.numBits >>> (_ : Nat) : BitVec _).toNat = 0; simp))) | exact congrArg ok (UScalar.eq_of_val_eq (by show (0#System.Platform.numBits >>> (_ : Nat) : BitVec _).toNat = 0; simp))) _).trans ?_
+  refine (Straight.pass (x := 0#usize) (congrArg ok (UScalar.eq_of_val_eq (by simp))) _).trans ?_
+  have zero : (UScalar.cast .U32 (0#usize) : Std.U32) = 0#u32 := UScalar.eq_of_val_eq (by simp)
+  first
+    | exact (Straight.pass (x := 1#u64) rfl _).trans rfl
+    | exact (Straight.pass (x := 1#u64) (congrArg ok ((Straight.shlU64By _ _ (by rw [zero]; decide)).trans (UScalar.eq_of_val_eq (by rw [zero]; rfl)))) _).trans rfl
+
+#print axioms first_slot
 #print axioms lookup_exact
 end TableLookup
