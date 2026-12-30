@@ -208,6 +208,28 @@ theorem Lists.ordered {folded : List (InputSectionRef × InputSectionRef)} {call
   rw [List.pairwise_map] at after ⊢
   exact after
 
+/-- **No section is there twice,** nor out of order, if the lists of the objects follow one another: `lists[o]` has only sections of object `o`. -/
+theorem all_ordered : ∀ {lists : List (List InputSectionRef)} {first : Nat}, (∀ l ∈ lists, l.Pairwise Before) →
+    (∀ (o : Nat) (l : List InputSectionRef), lists[o]? = some l → ∀ i ∈ l, i.object.val = first+o) → lists.flatten.Pairwise Before
+  | [], _, _, _ => .nil
+  | l :: lists, first, each, own => by
+    rw [List.flatten_cons,List.pairwise_append]
+    refine ⟨each l (by simp),all_ordered (first := first+1) (fun m h => each m (by simp [h])) (fun o m h i hi => ?_),fun a ha b hb => ?_⟩
+    · have := own (o+1) m (by simpa using h) i hi; omega
+    · obtain ⟨m,hm,hb⟩ := List.mem_flatten.mp hb
+      obtain ⟨o,h⟩ := List.mem_iff_getElem?.mp hm
+      have one := own 0 l (by simp) a ha
+      have two := own (o+1) m (by simpa using h) b hb
+      exact .inl (by omega)
+
+/-- So whatever sorts them, each number stands for one section. This is what `Turns.steps` asks for. -/
+theorem once {all sorted : List InputSectionRef} (h : all.Pairwise Before) (same : sorted.Perm all) {i j : Nat} (hi : i < sorted.length) (hj : j < sorted.length)
+    (e : sorted[i] = sorted[j]) : i = j := by
+  have nodup : sorted.Nodup := same.nodup_iff.mpr (h.imp fun {a b} l same_ => by subst same_; exact Before.irrefl _ l)
+  exact (List.Nodup.getElem_inj_iff nodup).mp e
+
+#print axioms all_ordered
+#print axioms once
 #print axioms folds_ok
 #print axioms Lists.ordered
 #print axioms add_ok

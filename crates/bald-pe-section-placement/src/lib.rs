@@ -110,41 +110,20 @@ pub fn place_with_roots<'a>(
         .map(|&(input, out, _)| {
             let object = input.object().index();
             let section = input.section().index();
-            let sh = &objects[object].sections[section];
-            let align = sh.contribution_alignment(guard_cf && aligned[object][section]);
-            let group = if gnu_idata == Some(out) {
-                match objects[object].section_name_at(section) {
-                    b".idata$4" => 1,
-                    b".idata$5" => 2,
-                    _ => 0,
-                }
-            } else {
-                0
-            };
-            // `/FUNCTIONPADMIN`: room for a hot patch's jump ahead of the code.
-            let padding = if sh.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 {
-                objects[object].hotpatch_padding
-            } else {
-                0
-            } + ec_padded
-                .as_ref()
-                .filter(|padded| padded.contains_key(&input))
-                .map_or(0, |_| bald_pe_arm64ec_thunks::OFFSET_SIZE as u32);
-            let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
-            let reserved = if slotted[object] {
-                bald_pe_write_plan::incremental_slot(&objects[object], section)
-            } else if incremental {
-                bald_pe_write_plan::cold_slot(&objects[object], section)
-            } else {
-                u64::from(sh.contribution_size())
-            };
-            Needs {
-                align: align.trailing_zeros() as u8,
-                group,
-                padding,
-                reserved,
-                raw: !uninitialized && sh.size_of_raw_data != 0,
-            }
+            needs_of(
+                &objects[object],
+                section,
+                guard_cf && aligned[object][section],
+                gnu_idata == Some(out),
+                ec_padded.as_ref().is_some_and(|padded| padded.contains_key(&input)),
+                if slotted[object] {
+                    Room::Slot
+                } else if incremental {
+                    Room::Cold
+                } else {
+                    Room::Exact
+                },
+            )
         })
         .collect();
     // Offsets follow in order into one dense vector; written to the
@@ -186,6 +165,58 @@ pub fn place_with_roots<'a>(
         attribute_conflicts(&mut plan);
     }
     Ok(plan)
+}
+
+/// How much room a section gets.
+#[derive(Clone, Copy)]
+enum Room {
+    /// What it has.
+    Exact,
+    /// More, to grow in an incremental relink of its object.
+    Slot,
+    /// What `/INCREMENTAL` gives a section of any other object.
+    Cold,
+}
+
+/// What a section asks for in its output section: `guarded` if Guard CF
+/// aligns it, `imports` if that is the one with GNU import tables, and
+/// `entry_thunk` if the offset of one goes ahead of it.
+fn needs_of(
+    object: &CoffObject<'_>,
+    section: usize,
+    guarded: bool,
+    imports: bool,
+    entry_thunk: bool,
+    room: Room,
+) -> Needs {
+    let sh = &object.sections[section];
+    let align = sh.contribution_alignment(guarded);
+    let group = if imports {
+        match object.section_name_at(section) {
+            b".idata$4" => 1,
+            b".idata$5" => 2,
+            _ => 0,
+        }
+    } else {
+        0
+    };
+    // `/FUNCTIONPADMIN`: room for a hot patch's jump ahead of the code.
+    let hotpatch =
+        if sh.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE != 0 { object.hotpatch_padding } else { 0 };
+    let padding = hotpatch + if entry_thunk { bald_pe_arm64ec_thunks::OFFSET_SIZE as u32 } else { 0 };
+    let uninitialized = sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0;
+    let reserved = match room {
+        Room::Slot => bald_pe_write_plan::incremental_slot(object, section),
+        Room::Cold => bald_pe_write_plan::cold_slot(object, section),
+        Room::Exact => u64::from(sh.contribution_size()),
+    };
+    Needs {
+        align: align.trailing_zeros() as u8,
+        group,
+        padding,
+        reserved,
+        raw: !uninitialized && sh.size_of_raw_data != 0,
+    }
 }
 
 /// link.exe's LNK4078: input sections of one name with different attributes

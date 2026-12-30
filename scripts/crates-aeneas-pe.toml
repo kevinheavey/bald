@@ -223,6 +223,23 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], LoopRounds = [], Offse
 "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
 
+[pe-section-placement]
+arbitrary = true
+roots = ["crate::needs_of"]
+include = ["bald_coff::CoffObject", "bald_coff::_::section_name_at", "bald_coff_types::_", "bald_incremental_slots::_", "bald_pe_write_plan::incremental_slot", "bald_pe_write_plan::cold_slot", "bald_pe_write_plan::slot_eligible", "bald_pe_section_offsets::Needs", "bald_pe_arm64ec_thunks::OFFSET_SIZE"]
+cases = "NeedCases"
+modules = { Straight = [], PartialLoop = [], SliceParts = [], LowestBit = [], PeNeeds = ["same_align", "needs_ok"], NeedExample = ["read"] }
+
+# Nothing that a section asks for comes from the fields that have no content here. How an object keeps its sections and their names stays arbitrary.
+[pe-section-placement.models]
+"bald_par.Once" = "Unit"
+"bald_input_origin.Origin" = "Unit"
+"bald_coff_index.symbols.Symbols" = "Unit"
+"bald_coff_index.long_names.LongNames" = "Unit"
+"bald_coff_index.ahead.Ahead" = "Unit"
+"bald_coff_directive_option.DirectiveKinds" = "Unit"
+"bald_coff.SectionNotes" = "Unit"
+
 [pe-gnu-import-order]
 parallel = true
 roots = ["crate::deal"]
@@ -321,7 +338,7 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts =
 roots = ["crate::output_of", "crate::_::add"]
 include = ["bald_pe_write_types::_", "bald_coff_types::subsection::_", "bald_pe_write_plan::canonical", "bald_pe_section_order::name_key"]
 cases = "OutputNameCases"
-modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"], PeListed = ["folds_ok", "add_ok"], ListedExample = ["added", "in_order"] }
+modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"], PeListed = ["folds_ok", "add_ok", "all_ordered", "once"], ListedExample = ["added", "in_order", "apart"] }
 
 [pe-section-discovery.models]
 "core.slice.Slice.split_off_first" = "fun s => ok (s.val.head?, .from s.val.tail (by have := s.property; simp; omega))"

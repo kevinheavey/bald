@@ -33,6 +33,19 @@ theorem added : Gives (before.add last false) (Lists folded ([first,second]++[(l
 
 theorem in_order : (before.contributions.val.map (·.1)).Pairwise Before := lists.ordered (by simp [first,second,Before,at_])
 
+/-- Two sections of one object and one of the next, which a sort moves to the front. -/
+def second_ : InputSectionRef := ⟨1#u32,1#u32⟩
+theorem all : [[at_ 1#u32,at_ 4#u32],[second_]].flatten.Pairwise Before :=
+  all_ordered (first := 0) (by simp [Before,at_,second_]) fun o l h i m => by
+    match o with
+    | 0 => cases h; simp [at_] at m; rcases m with rfl | rfl <;> rfl
+    | 1 => cases h; simp at m; subst m; rfl
+    | o+2 => cases h
+
+theorem apart : 1 = 1 :=
+  once all (sorted := [second_,at_ 1#u32,at_ 4#u32]) (List.perm_append_comm (l₁ := [second_]) (l₂ := [at_ 1#u32,at_ 4#u32])) (i := 1) (j := 1) (by simp) (by simp) rfl
+
+#print axioms apart
 #print axioms added
 #print axioms in_order
 end ListedExample
