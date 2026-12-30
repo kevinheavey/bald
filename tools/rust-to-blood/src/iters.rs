@@ -126,6 +126,9 @@ pub enum Stage<'tcx> {
     Enumerate(String, bool),
     Skip(String),
     Take(String),
+    /// The first part of a `zip`, which ends before an item that the second one lacks. No name if
+    /// that is so without a count of what is left: a parallel iterator goes by the numbers of both.
+    Together(String),
     TakeWhile(Clo<'tcx>, String),
     SkipWhile(Clo<'tcx>, String),
     MapWhile(Clo<'tcx>, Ty<'tcx>),
@@ -196,14 +199,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             ExprKind::Block { block } => {
                 let b = &thir[*block];
-                for stmt in &b.stmts {
-                    match &thir[*stmt].kind {
-                        thir::StmtKind::Expr { expr, .. } => self.discard(*expr)?,
-                        thir::StmtKind::Let { pattern, initializer, else_block, .. } => {
-                            self.let_(pattern, *initializer, *else_block)?
-                        }
-                    }
-                }
+                self.statements(&b.stmts, b.span)?;
                 let Some(tail) = b.expr else { return no(span, "an iterator") };
                 return self.pipeline(tail);
             }
@@ -925,13 +921,27 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn zip_acts(&mut self, pipe: &Pipe<'tcx>) -> bool {
         match &pipe.src {
             Src::Zip(a, b) => {
-                let acts = |cx: &mut Self, s: &Stage<'tcx>| match s {
-                    Stage::Map(clo, _) | Stage::Inspect(clo) => cx.closure_acts(clo),
-                    _ => false,
+                let first = match a.stages.last() {
+                    // Rust reads these by position, whatever uses them.
+                    Some(Stage::Together(left)) if !left.is_empty() => false,
+                    Some(Stage::Together(_)) => self.items_act(a, false),
+                    _ => self.items_act(a, true),
                 };
-                a.stages.iter().any(|s| acts(self, s)) || self.zip_acts(a) || self.zip_acts(b)
+                first || self.zip_acts(b)
             }
             Src::Chain(a, b) => self.zip_acts(a) || self.zip_acts(b),
+            _ => false,
+        }
+    }
+
+    /// Whether a closure that gives the items of an iterator changes something or, if that is asked, can panic.
+    pub fn items_act(&mut self, pipe: &Pipe<'tcx>, panics: bool) -> bool {
+        pipe.stages.iter().any(|s| match s {
+            Stage::Map(clo, _) | Stage::Inspect(clo) => self.closure_acts(clo) || panics && self.closure_can_panic(clo),
+            _ => false,
+        }) || match &pipe.src {
+            Src::Zip(a, b) | Src::Chain(a, b) => self.items_act(a, panics) || self.items_act(b, panics),
+            Src::Peek { inner, .. } | Src::Flat(inner, _) => self.items_act(inner, panics),
             _ => false,
         }
     }
@@ -939,7 +949,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn zip(&mut self, a: ExprId, b: ExprId, item: Ty<'tcx>) -> R<Pipe<'tcx>> {
         let mut first = self.pipeline(a)?;
         self.pin_before(&mut first, b, self.span(b))?;
-        let second = self.into_pipe_any(b)?;
+        let mut second = self.into_pipe_any(b)?;
+        self.end_together(&mut first, &mut second, [self.et(a), self.et(b)], self.span(b))?;
         Ok(Pipe { src: Src::Zip(Box::new(first), Box::new(second)), stages: Vec::new(), item, from: item, live: false })
     }
 
@@ -1169,6 +1180,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("{vec}.reverse()"));
             }
             Src::Zip(a, b) => {
+                a.stages.retain(|s| !matches!(s, Stage::Together(_)));
                 let (x, y) = (self.length(a)?, self.length(b)?);
                 let (Some(x), Some(y)) = (x, y) else { return no(span, "reversing this `zip`") };
                 if x != y {
@@ -1195,6 +1207,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     | Stage::Cloned
                     | Stage::Lent
                     | Stage::Enumerate(..)
+                    | Stage::Together(_)
                     | Stage::Inspect(_)
             )
         }) {
@@ -1475,7 +1488,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     item = self.hold(&item, t, hint, span)?;
                     self.push(format!("if {left} > 0 {}", braces(&lines)));
                 }
-                Stage::Take(left) => self.push(format!("{left} -= 1")),
+                Stage::Together(left) if left.is_empty() => {}
+                Stage::Take(left) | Stage::Together(left) => self.push(format!("{left} -= 1")),
                 Stage::TakeWhile(clo, ended) => {
                     item = self.hold(&item, t, hint, span)?;
                     let by_ref = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, t);
@@ -1557,7 +1571,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn heads(&mut self, pipe: &Pipe<'tcx>, done: Target, span: Span) -> R<()> {
         for stage in &pipe.stages {
             match stage {
-                Stage::Take(left) => self.leave_if(&format!("{left} == 0"), done, false, span)?,
+                Stage::Together(left) if left.is_empty() => {}
+                Stage::Take(left) | Stage::Together(left) => {
+                    self.leave_if(&format!("{left} == 0"), done, false, span)?
+                }
                 Stage::TakeWhile(_, ended) if !ended.is_empty() => self.leave_if(ended, done, false, span)?,
                 _ => {}
             }
@@ -1790,8 +1807,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         | Stage::Cloned
                         | Stage::Lent
                         | Stage::Inspect(_)
+                        | Stage::Together(_)
                 )
         }) {
+            self.heads(pipe, done, span)?;
             let item = self.step(pipe, done, false, span)?;
             let t = self.source_item(pipe);
             return Ok(self.through(pipe, item, t, done, done, "x", span)?.0);
@@ -1821,6 +1840,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             cx.empty_breaks(|cx| {
                 cx.heads(pipe, done, span)?;
                 let item = cx.step(pipe, done, from_back, span)?;
+                let counted;
+                let pipe = if from_back {
+                    counted = cx.counted_back(pipe, span)?;
+                    &counted
+                } else {
+                    pipe
+                };
                 let t = cx.source_item(pipe);
                 let (item, _) = cx.through(pipe, item, t, skip, done, "x", span)?;
                 let item = cx.passed(&item, given);
@@ -1831,6 +1857,33 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.fresh("next");
         self.push(format!("let {name}: Option<{shown}> = {text}"));
         Ok(if self.tr.is_copy(pipe.item) || pipe.item.is_ref() { name } else { format!("move {name}") })
+    }
+
+    /// The stages for an item that was just taken from the back.
+    fn counted_back(&mut self, pipe: &Pipe<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+        let mut pipe = pipe.clone();
+        for at in 0..pipe.stages.len() {
+            match &pipe.stages[at] {
+                Stage::Enumerate(var, false) => {
+                    // Its number is that of all items before it.
+                    let before = Pipe { stages: pipe.stages[..at].to_vec(), ..pipe.clone() };
+                    let Some(left) = self.length(&before)? else {
+                        return no(span, "`next_back` of an `enumerate` without a length");
+                    };
+                    let index = self.temp("index", "u64", &format!("{var} + {left}"));
+                    pipe.stages[at] = Stage::Enumerate(index, false);
+                }
+                Stage::Enumerate(_, true)
+                | Stage::Skip(_)
+                | Stage::Take(_)
+                | Stage::SkipWhile(..)
+                | Stage::StepBy(..) => {
+                    return no(span, "`next_back` of an iterator that counts its items");
+                }
+                _ => {}
+            }
+        }
+        Ok(pipe)
     }
 
     /// Within `f`, a bare `break` that leaves the loop gives `.None`.
@@ -1852,7 +1905,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         span: Span,
         body: Body<'_, 'a, 'tcx>,
     ) -> R<()> {
-        if continues.is_none() && breaks.is_empty() && self.zip_acts(&pipe) {
+        let folds = continues.is_none() && breaks.is_empty();
+        if folds && self.zip_acts(&pipe) {
             return no(span, "a `zip` whose first part changes something for each item");
         }
         let mut pipe = pipe;
@@ -2154,6 +2208,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     Some(clo) => cx.flat_inner(clo, item, outer.item, span)?,
                     None => cx.item_pipe(item, outer.item, span)?,
                 };
+                if folds && cx.zip_acts(&inner) {
+                    return no(span, "a `zip` whose first part changes something for each item");
+                }
                 cx.each(inner, Vec::new(), Some(skip), hint_, span, &mut |cx, item| {
                     let (item, _) = cx.through(&pipe, item, t, skip, done, hint, span)?;
                     body(cx, item)?;
@@ -2476,6 +2533,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if !pipe.live
                     && let Some(text) = self.length(&pipe)?
                     && pipe.stages.is_empty()
+                    && !self.items_act(&pipe, true)
                 {
                     return Ok(Some(text));
                 }
@@ -2745,23 +2803,38 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "eq" | "ne" => {
                 let mut other = self.into_pipe_any(args[1])?;
                 let theirs = other.item;
-                self.settle(&mut other)?;
-                let same = self.temp("same", "bool", "true");
-                let end = self.made();
-                self.each(pipe, vec![end], None, "x", span, &mut |cx, x| {
-                    let x = cx.hold(&x, item, "x", span)?;
-                    let next = cx.pull(&other, false, span)?;
-                    let y = cx.fresh("y");
-                    let (mut lines, ()) = cx.buffer(|cx| cx.leave(end, false, None, span))?;
-                    lines.insert(0, format!("{same} = false"));
-                    cx.push(format!("let .Some({y}) = {next} else {}", braces(&lines)));
-                    let equal = cx.equal(item, theirs, &x, &y, span)?;
-                    cx.push(format!("if {} {}", negated(&equal), braces(&lines)));
-                    Ok(())
+                let alike = self.lengths_first(&mut pipe, &mut other, args, span)?;
+                let (lines, same) = self.buffer(|cx| {
+                    cx.settle(&mut other)?;
+                    let same = cx.temp("same", "bool", "true");
+                    let end = cx.made();
+                    cx.each(pipe, vec![end], None, "x", span, &mut |cx, x| {
+                        let x = cx.hold(&x, item, "x", span)?;
+                        let next = cx.pull(&other, false, span)?;
+                        let y = cx.fresh("y");
+                        let (mut lines, ()) = cx.buffer(|cx| cx.leave(end, false, None, span))?;
+                        lines.insert(0, format!("{same} = false"));
+                        cx.push(format!("let .Some({y}) = {next} else {}", braces(&lines)));
+                        let equal = cx.equal(item, theirs, &x, &y, span)?;
+                        cx.push(format!("if {} {}", negated(&equal), braces(&lines)));
+                        Ok(())
+                    })?;
+                    let (mut lines, next) = cx.buffer(|cx| cx.pull(&other, false, span))?;
+                    lines.push(format!("{same} = {next} is .None"));
+                    cx.push(format!("if {same} {}", braces(&lines)));
+                    Ok(same)
                 })?;
-                let (mut lines, next) = self.buffer(|cx| cx.pull(&other, false, span))?;
-                lines.push(format!("{same} = {next} is .None"));
-                self.push(format!("if {same} {}", braces(&lines)));
+                let same = match alike {
+                    None => {
+                        self.out.extend(lines);
+                        same
+                    }
+                    Some(alike) => {
+                        let equal = self.temp("equal", "bool", &alike);
+                        self.push(format!("if {equal} {{\n{}\n{equal} = {same}\n}}", lines.join("\n")));
+                        equal
+                    }
+                };
                 if method == "eq" { same } else { format!("!{same}") }
             }
             "is_sorted" | "is_sorted_by_key" => {

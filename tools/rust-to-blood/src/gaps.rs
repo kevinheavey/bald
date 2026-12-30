@@ -748,7 +748,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let open = self.refills.len();
         for block in blocks {
-            self.statements(&thir[block].stmts)?;
+            self.statements(&thir[block].stmts, thir[block].span)?;
         }
         let found = self.mut_lookup(last)?;
         if self.refills.len() != open {

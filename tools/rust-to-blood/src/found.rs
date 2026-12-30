@@ -12,7 +12,7 @@ use rustc_ast::ByRef;
 use rustc_hir::HirId;
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::visit::{Visitor, walk_expr};
-use rustc_middle::thir::{Block, Expr, ExprId, ExprKind, Pat, PatKind, StmtKind, Thir};
+use rustc_middle::thir::{Expr, ExprId, ExprKind, Pat, PatKind, StmtId, StmtKind, Thir};
 use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 use std::collections::HashSet;
@@ -428,15 +428,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
-    /// Put back what nothing after the first `done` statements of a block can refer to.
-    pub fn end_loans(&mut self, loans: &mut Vec<Loan>, block: &Block, done: usize) {
+    /// Put back what nothing in the rest of a block can refer to.
+    pub fn end_loans(&mut self, loans: &mut Vec<Loan>, after: &[StmtId], tail: Option<ExprId>) {
         while let Some(loan) = loans.last() {
             let thir = self.thir.clone();
             let mut later = Mentions { thir: &thir, vars: &loan.vars, found: false };
-            for stmt in &block.stmts[done..] {
+            for stmt in after {
                 later.visit_stmt(&thir[*stmt]);
             }
-            if let Some(e) = block.expr {
+            if let Some(e) = tail {
                 later.visit_expr(&thir[e]);
             }
             if later.found {

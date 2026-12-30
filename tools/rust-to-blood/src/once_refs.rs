@@ -327,7 +327,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let cell = self.cell_place(look.cell, span)?;
         let (lines, ()) = self.buffer(|cx| {
             let (open, held) = (cx.refills.len(), cx.held.len());
-            cx.statements(&look.stmts)?;
+            cx.statements(&look.stmts, span)?;
             cx.close(open, held, None).map(|_| ())
         })?;
         let empty = match self.open_cells.contains(&cell) {

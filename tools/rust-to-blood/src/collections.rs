@@ -1447,9 +1447,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             match stage {
                 Stage::Map(clo, _) | Stage::Filter(clo) | Stage::FilterMap(clo, _) | Stage::MapWhile(clo, _)
                     if copied(clo, self) => {}
-                Stage::Enumerate(at, _) | Stage::Skip(at) | Stage::Take(at) | Stage::StepBy(at, _) => {
-                    found.push((at, "u64".to_owned()))
-                }
+                Stage::Together(left) if left.is_empty() => {}
+                Stage::Enumerate(at, _)
+                | Stage::Skip(at)
+                | Stage::Take(at)
+                | Stage::Together(at)
+                | Stage::StepBy(at, _) => found.push((at, "u64".to_owned())),
                 Stage::TakeWhile(clo, is) | Stage::SkipWhile(clo, is) if copied(clo, self) => {
                     found.push((is, "bool".to_owned()))
                 }
@@ -1583,6 +1586,7 @@ fn same_items<'tcx>(a: &Pipe<'tcx>, b: &Pipe<'tcx>) -> bool {
             (Stage::Wide, Stage::Wide)
             | (Stage::Cloned, Stage::Cloned)
             | (Stage::Lent, Stage::Lent)
+            | (Stage::Together(_), Stage::Together(_))
             | (Stage::Present(_), Stage::Present(_)) => true,
             _ => false,
         });

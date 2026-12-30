@@ -10,10 +10,12 @@ extern crate rustc_ast;
 extern crate rustc_attr_ir;
 extern crate rustc_driver;
 extern crate rustc_hir;
+extern crate rustc_infer;
 extern crate rustc_interface;
 extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
+extern crate rustc_trait_selection;
 
 mod aho;
 mod any;
@@ -98,6 +100,7 @@ mod turns;
 mod twins;
 mod utf16;
 mod writers;
+mod zips;
 
 use rustc_attr_ir::AttributeKind;
 use rustc_driver::{Callbacks, Compilation};

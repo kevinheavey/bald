@@ -97,6 +97,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | A `RefCell` borrow is refused where another one could conflict before it ends, by the scope that rustc gives its temporary | Rust panics there, Blood has no count of borrows | R, P |
 | `if let` and `let` with an `else` are refused where their value makes a temporary with a `Drop` | Rust drops it before the `else`, a Blood drop stands at the end of a block | R, P |
 | What an iterator goes over is evaluated where it is made if that could panic and its items could stay unread | Rust evaluates it there, a Blood loop only when it starts | R, P |
+| A function that is written out in its caller is refused if a value with a `Drop` is left at its end | Its drop would come after more of the caller | R, P |
 | A closure that `std` sorts or searches with is refused if it holds a cell or a `&mut` | Blood compares other pairs, and another number of them | P |
 | `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if owners are counted, which is refused, or if the content can change, for which only a clone is refused | B, P |
 | An `Arc<T>` or `Rc<T>` of what must be closed is a `T`, and a clone of one is refused | With one owner, it ends when its content does | B, P |
@@ -166,7 +167,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | What a loop or a kept iterator goes over gets a name if it is found by something that changes meanwhile | Rust finds it once, and a loop that counts would find it again | R, P |
 | An index that changes something, or that a call gives where a name is bound to the place, gets a name | A place can be read more than once | P |
 | The functions for `Debug`, equality and order are made per Rust type if a `char` or path is in it | Blood has the same type for a `u32` or list, which looks and compares differently | P |
-| `collect`, `sum` and so on of a `zip` whose first part changes something is refused | Whether Rust evaluates one item more of it depends on what uses the `zip` | P |
+| `collect`, `sum` and so on of a `zip` whose first part changes something or can panic is refused, unless both parts are read by position | Whether Rust evaluates one item more of it depends on what uses the `zip` | R, P |
+| Where both parts of a `zip` have `TrustedRandomAccess`, which rustc tells, the first one ends before the item that the second one lacks | `std` reads them by position, and evaluates no item more | R, P |
+| `eq` of two iterators with `TrustedLen` compares the lengths before any item, where evaluating the items shows or can panic | `std` does | R, P |
+| `next_back` of an iterator that skips, takes or steps with a count is refused | The count is for items from the front | P |
 | `mem::swap` and `mem::replace` of `&mut` variables are refused | Such a name is a place in Blood, so the values would be swapped | P |
 | Text checked in a loop and kept after it stays rejected | Blood has no view of bytes as text, so the checked text is a copy that ends with the loop's turn | P |
 | A name from a pattern in a condition is a copy or a view of its own where its place, or a variable or index on the way there, can change later | Rust finds the place once, when it matches | R |
@@ -190,7 +194,7 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `&&mut T` is read as `&T` | Nothing changes behind a shared reference | R |
 | `iter_mut().find(f)` as a place, and `and_then` with a lookup in its closure, are loops and `if`s that keep the index | Blood has no `mut` reference as a value | P |
 | A `&mut` that a `match` or `if` gives runs its arms as statements, which keep the indices, if all arms lead to one place but for these. Otherwise it is refused | Then the place has a name, and nothing is copied | P |
-| The index of a `&mut v[i]` in a variable is checked where that is made, unless the next line uses it first | The variable is only a name for the place in Blood; Rust panics there even if it is never used | R, T |
+| The index of a `&mut v[i]` in a variable, a value or for a closure is checked where that is made, unless the next line uses it first | The variable is only a name for the place in Blood; Rust panics there even if it is never used | R, T |
 | An enum can carry structs with a `&mut` field if each struct refers to one place only | The places are known then, whichever variant it is | P |
 | `collect` into a type of the crates is a call of its `from_iter`, written out | That is what Rust calls, and Blood has no type for the iterator | R, P |
 | `f(x)?`, where a function of the crate gives a `Result<&mut T, E>`, is written out in the caller, if both have the same error | The same; the function's early errors become the caller's `return` | P |
