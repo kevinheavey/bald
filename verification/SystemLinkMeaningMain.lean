@@ -1,5 +1,5 @@
 import SystemLinkMeaningMap
-import ShortConditions
+import ShortLoaderConditions
 import SystemLinkMeaningScriptFind
 import LinkReferenceDriver
 import LinkReferenceAssertionWords
@@ -80,7 +80,7 @@ def diagnose (p : Selection) (w : Places) (b : ByteArray) (extra : List Section 
     | .error e => return .noRun failed e
     | .ok run => return .checked (← failuresOf p src w run b extra)
   if !failed.isEmpty then return .checked failed
-  return .checked ((Case.unusual c).map ("unusual "++·))
+  return .checked ((Case.unusual c ++ (Case.asking c).filterMap fun t => if t.2 then none else some t.1).map ("unusual "++·))
 
 def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) : IO (Result (List String)) := do
   -- The search looks for constants in memory that the program can write, too. The check decides whether they may be there.

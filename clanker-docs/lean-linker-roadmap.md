@@ -3205,8 +3205,8 @@ indirect function with different addresses, in static Rust programs. It also fou
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   By LLD's rules (`--flavor ld.lld`), the order in which LLD reads the names of one library [is missing](short-dynamic.md#differences-between-linkers).
   Check the search for a placement and the clauses against more real programs.
-- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries. [Requests.names](../verification/ShortRequestNames.lean) now follows under the search and loader premises in [short-dynamic](short-dynamic.md).
-  Discharge those premises, cover the remaining exports including selection and honesty, then copies and runs.
+- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries. [Requests.names](../verification/ShortLoaderConditionProofs.lean) follows from the settled names and [tested conditions](short-dynamic.md#what-the-proof-assumes).
+  Cover the remaining exports including selection and honesty, then copies and runs.
   Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
   Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
 - **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and
@@ -3230,7 +3230,10 @@ Prove that the detailed description ([`Means`](link-claim.md#what-a-file-has-to-
 and for shared libraries, as [`Short.links`](short-program.md#the-output-file) does for programs without one. This finishes a part of
 [stream 119](#stream-119-a-short-description-of-a-correct-program), whose rules apply here too.
 
-1. Discharge the premises of `Loaded.request_names` that [short-dynamic](short-dynamic.md) lists.
+`Requests.names` and `Orders` are proved for a file, from the settled names on (`names_settled`, `orders_checked`). What they assume besides `Means`
+[can be tested](short-dynamic.md#what-the-proof-assumes), and `ShortLoaderExample` meets all of it. Left are:
+
+1. The rest of `Requests` as one theorem. The parts are in `ShortRequestsProofs`.
 2. The exports: that every name that has to be exported is, and that no other is.
 3. Copied variables, then the step to `runs`, and one theorem that joins all parts for a whole file.
 4. The step from the words of a command, as `asked_correct` has it for programs without a loader. LLD's rules after GNU ld's.

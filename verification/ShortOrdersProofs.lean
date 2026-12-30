@@ -17,7 +17,8 @@ structure TidyFile (c : Case) : Prop where
   /-- The loader ignores what other headers have in the file. -/
   sizes : ∀ h ∈ headers c.bytes, h.kind ∉ [1,2,3,4,6,7,0x6474e550,0x6474e553] → h.stored ≤ h.size
   /-- A header of an unknown kind has nothing in the file, or it is in memory too. -/
-  kinds : ∀ h ∈ headers c.bytes, h.stored = 0 ∨ h.kind = 1 ∨ [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains h.kind = true
+  kinds : ∀ h ∈ headers c.bytes, h.stored = 0 ∨ h.kind = 1 ∨ [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains h.kind = true ∨
+    ∃ l ∈ loads c.bytes, l.address ≤ h.address ∧ h.address+h.stored ≤ l.address+l.stored ∧ h.offset+l.address = l.offset+h.address
   /-- The count of rows is a choice of the detailed one. Without rows, it says nothing about their size, or about the first one. -/
   count : c.places.count ≠ 0
   dynamic : Short.tags c.bytes ≠ []
@@ -166,7 +167,7 @@ theorem headed (h : Loaded c moves) (o : OrderedCase c) (t : TidyFile c) : ∀ g
       simp only [List.contains_iff_mem,List.mem_cons,List.not_mem_nil,or_false] at one known
       omega
   refine ⟨fits,notes,?_⟩
-  rcases t.kinds g mem with none_ | load | kind
+  rcases t.kinds g mem with none_ | load | kind | there
   · exact .inl none_
   · exact .inr ⟨g,mem_loads.mpr ⟨mem,load⟩,Nat.le_refl _,Nat.le_refl _,rfl⟩
   · simp only [kind,Bool.not_true,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at near
@@ -174,6 +175,7 @@ theorem headed (h : Loaded c moves) (o : OrderedCase c) (t : TidyFile c) : ∀ g
     · exact .inl none_
     · obtain ⟨l,ml,low,_,high,_,at_⟩ := offset_header r near
       exact .inr ⟨l,ml,low,high,by omega⟩
+  · exact .inr there
 
 /-- All of `Orders`. -/
 theorem orders (h : Loaded c moves) (o : OrderedCase c) (t : TidyFile c) : Orders c.bytes := by
