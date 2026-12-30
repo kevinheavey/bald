@@ -2,6 +2,10 @@
 # scripts/check-crates-aeneas.py --format driver. Each entry joins proofs of the ELF catalog, which checks
 # their mutations. See scripts/crates-aeneas-wasm.toml for the keys.
 
+[driver-bind-origins]
+uses = ["elf/input-parse", "elf/resolve-shard-state", "elf/resolve-shards"]
+modules = { ParModel = [], ParLaws = [], DriverProductionParseScan = [], DriverProductionParse = [], DriverProductionCarryRows = [], DriverProductionCarryLookup = [], DriverProductionCarry = [], DriverProductionMaterializeRoutes = [], IteratorStream = [], DriverProductionMaterializeZip = [], DriverProductionMaterialize = [], DriverProductionRootBald = [], DriverReadJoin = [], DriverReadJoinBatch = [], DriverProductionNames = [], DriverProductionNamesRows = [], DriverProductionNamesBind = [], DriverBindOriginsRead = [], DriverProductionDuplicateWalk = [], DriverProductionDuplicateSink = [], DriverProductionDuplicate = [], DriverBindOriginsWalk = [], DriverBindOriginsScatter = [], DriverBindOrigins = ["all_offers", "covers", "batch_twice", "Numbering.listed", "lookup", "one", "twice"] }
+
 [driver-command-root-gnu]
 uses = ["elf/args"]
 modules = { DriverProductionCommand = [], DriverProductionCommandOpen = [], DriverProductionRootBald = [], DriverCommandRoot = [], DriverCommandRootGNU = ["selection", "materialize", "gnu"] }

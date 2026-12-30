@@ -3,7 +3,7 @@
 Run python3 verification/driver_eager_population.py from the pinned checkout.
 Only the normal path through the named guards is projected. A missed guard,
 external failure or unsupported arm gives none, not a Rust error claim.
-Like driver_settle_extract.py, this trusts rustc, the projection, standard
+Like the check of settle_extract, this trusts rustc, the projection, standard
 containers, Try, moves, normal drops, no unwinding and successful allocation.
 The Rayon zip is interpreted pointwise for disjoint slots. We only prove its
 success when every action succeeds without writing. The projection restricts
@@ -13,6 +13,7 @@ are inputs, including the closure environment. Timer::exclude runs its
 closure once. Calls fix the other arguments and abstract helper results.
 No proof here of prefix reachability, choice of the loaded wrapper, or
 the implementations of selection, reporting and materialization.
+It compiles DriverEagerPopulation and DriverEagerPopulation{Types,Controls,Intake}.
 """
 import argparse
 import os

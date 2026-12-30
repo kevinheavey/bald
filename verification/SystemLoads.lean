@@ -74,10 +74,10 @@ structure Firm (num : String → Nat) (base : Summary Claim) (needs : List Deman
   firm : (∀ x ∈ base.offers, x.claim.tentative = false) ∧ ∀ m, mine m → ∀ x ∈ m.summary.offers, x.claim.tentative = false
   strict : ∀ d ∈ needs, d.strict = true
   /-- GNU ld is more careful with a library of `--as-needed` than with an archive: a reference that needs a definition in the same output doesn't count, and one of another library doesn't if
-  a library already names this one as its dependency. No name of such a library is wanted in only this way. -/
+  the loader already finds this one through the others. No name of such a library is wanted in only this way. -/
   spare : ∀ l s, mine (.shared l false s) → ∀ x ∈ s.offers,
     (∀ g a t tidy, mine (.object g a t) → Tidy.run g = .ok tidy → ∀ y ∈ tidy.symbols, (y.location == .undefined) = true → y.visibility ≠ 0 → y.name ≠ x.name) ∧
-    ∀ k a t, mine (.shared k a t) → l.soname ∈ k.needed → ∀ k' a' t', mine (.shared k' a' t') → ∀ d ∈ t'.demands, d.name ≠ x.name
+    ∀ ks, (∀ k ∈ ks, ∃ a t, mine (.shared k a t)) → l.named ks = true → ∀ k a t, mine (.shared k a t) → ∀ d ∈ t.demands, d.name ≠ x.name
   /-- No two libraries have the same SONAME. -/
   sonames : ∀ l always s l' always' s', mine (.shared l always s) → mine (.shared l' always' s') → l.soname = l'.soname → obj (.shared l always s) = obj (.shared l' always' s')
   /-- If a section is dropped, since another file has its COMDAT group, then one of the files so far has each name that it defines. -/
@@ -216,39 +216,40 @@ private theorem fresh_name {es : List Entered} {ms : List Candidate} (f : Firm n
 private theorem spare_reason {c : Choosing} {es : List Entered} {ms : List Candidate} (f : Firm num base needs start obj mine supplied) (h : c.History base needs es)
     (pairs : Choosing.Pairs Choosing.Enters ms es) (all : ∀ m ∈ ms, mine m) {lib : SharedFile} {s : Summary Claim} (own : mine (.shared lib false s)) {x : Offer Claim} (hx : x ∈ s.offers)
     (open_ : Choosing.Open base needs es x.name) :
-    ((∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = x.name ∧ d.strict = true) ∨ ∀ l ∈ es.filterMap Entered.library?, lib.soname ∉ l.needed) ∧ ¬Choosing.Sheltered es x.name := by
+    ((∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = x.name ∧ d.strict = true) ∨ lib.named (es.filterMap Entered.library?) = false) ∧ ¬Choosing.Sheltered es x.name := by
   obtain ⟨sheltered,behind⟩ := f.spare lib s own x hx
   constructor
-  · by_cases none_ : ∀ l ∈ es.filterMap Entered.library?, lib.soname ∉ l.needed
-    · exact .inr none_
-    · simp only [Classical.not_forall,Classical.not_not] at none_
-      obtain ⟨l,hl,named⟩ := none_
-      obtain ⟨e,he,is⟩ := List.mem_filterMap.mp hl
-      obtain ⟨n,hn,enters⟩ := Choosing.Pairs.mem_right pairs he
-      cases e with
-      | object => cases is
-      | shared k t =>
-        cases is
-        cases n with
-        | object => cases enters
-        | shared l' a' s' =>
-          obtain ⟨rfl,rfl⟩ := enters
-          obtain ⟨_,d,hd,name_,pulls⟩ := open_
-          refine .inl ⟨d,hd,name_,?_⟩
-          rcases hd with hd | ⟨e,he,hd⟩
-          · exact f.strict d hd
-          · obtain ⟨n',hn',enters⟩ := Choosing.Pairs.mem_right pairs he
-            cases e with
-            | object g tidy lost =>
-              obtain ⟨i,_,asks⟩ := ((g.summary_exact lost).2 d).mp hd
-              simp only [ObjectFile.Asks] at asks
-              grind
-            | shared k t =>
-              cases n' with
-              | object => cases enters
-              | shared k' a t' =>
-                obtain ⟨rfl,rfl⟩ := enters
-                exact absurd name_ (behind _ _ _ (all _ hn) named _ _ _ (all _ hn') d hd)
+  · cases named : lib.named (es.filterMap Entered.library?) with
+    | false => exact .inr rfl
+    | true =>
+      have own' : ∀ k ∈ es.filterMap Entered.library?, ∃ a t, mine (.shared k a t) := fun k hk => by
+        obtain ⟨e,he,is⟩ := List.mem_filterMap.mp hk
+        obtain ⟨n,hn,enters⟩ := Choosing.Pairs.mem_right pairs he
+        cases e with
+        | object => cases is
+        | shared k t =>
+          cases is
+          cases n with
+          | object => cases enters
+          | shared l' a' s' =>
+            obtain ⟨rfl,rfl⟩ := enters
+            exact ⟨_,_,all _ hn⟩
+      obtain ⟨_,d,hd,name_,pulls⟩ := open_
+      refine .inl ⟨d,hd,name_,?_⟩
+      rcases hd with hd | ⟨e,he,hd⟩
+      · exact f.strict d hd
+      · obtain ⟨n',hn',enters⟩ := Choosing.Pairs.mem_right pairs he
+        cases e with
+        | object g tidy lost =>
+          obtain ⟨i,_,asks⟩ := ((g.summary_exact lost).2 d).mp hd
+          simp only [ObjectFile.Asks] at asks
+          grind
+        | shared k t =>
+          cases n' with
+          | object => cases enters
+          | shared k' a t' =>
+            obtain ⟨rfl,rfl⟩ := enters
+            exact absurd name_ (behind _ own' named _ _ _ (all _ hn') d hd)
   · rintro ⟨g,hg,y,hy,undefined,visibility,same⟩
     obtain ⟨e,he,is⟩ := List.mem_filterMap.mp hg
     obtain ⟨n,hn,enters⟩ := Choosing.Pairs.mem_right pairs he
@@ -284,7 +285,7 @@ theorem mirrors (f : Firm num base needs start obj mine supplied) : Mirrors Choo
       obtain rfl : always = false := lazy_
       rw [← open_pull f.one (plain all) provided asked (f.says _ own)]
       constructor
-      · rintro (⟨_,x,hx,_,n,a,leads⟩ | ⟨_,no | ⟨x,hx,open_,_⟩⟩)
+      · rintro (⟨_,x,hx,_,⟨n,a,leads⟩,_⟩ | ⟨_,no | ⟨x,hx,open_,_⟩⟩)
         · cases never_common f pairs all leads
         · cases no
         · exact ⟨x,hx,open_⟩

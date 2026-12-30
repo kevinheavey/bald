@@ -2,9 +2,8 @@
 
 Audited origin/main at `b5c0bcecc20d299b5fae0fc3f899d6b100758651`. **The [whole-link claim](link-claim.md) is open for production Bald.** Main has a complete singleton model and conditional proofs through named output. The proof still needs selection, layout, committed bytes and meaning from the same Rust execution.
 
-**No CI job compiles 39 of the modules named below.** They held when they landed, but a later change can have broken them.
+**No CI job compiles 36 of the modules named below.** They held when they landed, but a later change can have broken them.
 [unchecked.txt](../verification/aeneas/unchecked.txt) lists them, with the other modules that no job compiles. Compile a module before you rest on it.
-Three of them no longer hold, `DriverBindOrigins`, `DriverScanPrograms` and `DriverScanProgramsResult`: they rest on `DriverProductionParseScan`, which the branch `claude/stream-139-elf` repairs.
 
 ## GNU pilot and next target
 
@@ -148,6 +147,7 @@ The [native runtime](../crates/bald-native-runtime/src/lib.rs) calls [complete_l
 | Obligation | Owner | Evidence and scope | Residual premise and next step |
 |---|---|---|---|
 | [Correct.owes, Stage.selection, Stage.slots](../verification/ClaimStages.lean) | 120 / 122–123 | **Unconditional** [selection, slots](../verification/DriverOwesJoin.lean) for every pipeline and meaning. They own no final conditions. | SelectClaim and ScanClaim remain substantive. [StaticLate.owes](../verification/DriverStaticLate.lean) needs an open and StaticLate for every Ready write to close the other five. |
+| [Correct.limits](../verification/ClaimStages.lean) | 124 / 125 | **Unconditional** [Limits.started](../verification/ClaimStages.lean) for static programs without a loader, which have no such rows. | Prove for the other files that an exported limit such as `_end`, which the command does not ask for, has the right address. |
 | [Stage.layout](../verification/ClaimStages.lean) | 125 | M [owesLayout, replay](../verification/DriverPairHeadersReplay.lean) cover the fixed image. R [witness](../verification/DriverDataWritten.lean) reaches Means and readback with separate code and data. | Derive all eight layout conditions on Bald’s placements. |
 | [Stage.tables](../verification/ClaimStages.lean) | 124 | C [delivers](../verification/DriverStaticTableJoin.lean) handles static tables. StaticLate permits ordered constructors with an empty startup relocation interval. M [populated, contents](../verification/DriverStartArrayPairTests.lean). | Derive bounds and array order from production placement. Dynamic [Case.delivers](../verification/TablesStageProofs.lean) still needs Says and Given. |
 | [TablesClaim.sound, TablesClaim.apart, TablesClaim.complete](../verification/TablesStage.lean) | 124 | C [tags_right](../verification/aeneas/ClaimedTags.lean) under Read, Tells and no packed size. | Construct Wanted and rows. Prove Fits, exterior preservation, Says and success for fitting rooms including a dynamic room. |

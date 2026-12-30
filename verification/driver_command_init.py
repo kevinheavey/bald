@@ -6,6 +6,7 @@ Trust pinned rustc dev MIR, Charon/Aeneas, these normal-path projections,
 Rust library moves, borrowing, deref, Option, Try and empty Vec semantics.
 None means outside the projected path. No claim about unwind, allocation
 failure, selector/argv preparation, environment capture or parser execution.
+It compiles DriverCommandInit and DriverCommandInit{Words,Chroot,Slash,Emulation,Types,Controls}.
 """
 import argparse
 import os

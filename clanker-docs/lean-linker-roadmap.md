@@ -3896,8 +3896,11 @@ The list goes to the streams in the table under "ELF first". That night `lean-pr
 
 No job compiled 103 modules that aren't the driver's. All but one of those tried on 2026-12-30 still held, and that one was left over from a proof that is gone.
 Most are in a catalog now, in entries that only join the proofs of others. [unchecked.txt](../verification/aeneas/unchecked.txt) lists the rest, among them
-the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 1,032 modules of
-the driver (`Driver*`): most need programs that only scripts of theirs make, such as `driver_command_init.py` and `check-driver-post-edit.sh`, which no job runs either. [check-proof-modules.py](../scripts/check-proof-modules.py) keeps new modules off it.
+the last steps of the incremental links, which need the translations of `check-aeneas.sh --reference` as well as those of the `relink` catalog. It also has 1005 modules of
+the driver (`Driver*`): many need programs that only scripts of theirs make, such as `check-driver-post-edit.sh`, which no job runs either. [check-proof-modules.py](../scripts/check-proof-modules.py) keeps new modules off it.
+
+The last run of the day, on 52251d0cdf with the work of all streams, found four breaks in proofs and tests, all from changes of that day that crossed: [`aeneas.yml`](https://github.com/kevinheavey/bald/actions/runs/52834335076)
+and [`lean-proofs.yml`](https://github.com/kevinheavey/bald/actions/runs/52834338072). `Firm` in [SystemLoads](../verification/SystemLoads.lean) now also covers a library that the loader finds through one that is left out.
 
 An example now has to prove that its functions return, or run them in a `#guard`. A witness for the PLT had only assumed it, for a function that always failed.
 
@@ -3914,6 +3917,7 @@ Someone else's unfinished proof isn't yours to repair: tell them if you can, and
 
 3. Give the modules of `unchecked.txt` a job, first those of the incremental links. For the driver's, run its scripts first: `check-driver-post-edit.sh` failed on 2026-12-30, and
    `check-driver-parse-front.py`, `check-quiet-required.sh`, `check-quiet-lto.sh`, `check-version-rules122.py` and about 30 programs in `verification/` (`driver_*.py`, `bind_*.py`, `parse_origin.py`) haven't been tried.
+   `driver_command_init.py` and `driver_eager_population.py` pass, and CI runs them.
 4. Find a reason or a model for each line without a reason in [without-meaning.tsv](../verification/aeneas/without-meaning.tsv).
 
 **Ongoing** as long as others change `main`: failures there are repaired quickly, every module is in a catalog, and the lists of theorems without an example or without a meaning are empty.

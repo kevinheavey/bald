@@ -523,7 +523,7 @@ the files:
 So to Apple's linkers, an alias is a strong definition. To LLD it is as weak as its target and comes after everything else. Bald follows LLD if it is called `ld64.lld`, and otherwise Apple's linkers
 (`Rule` in [strength.rs](../crates/bald-macho-aliases/src/strength.rs)). The Lean linker can follow either (`Rules.aliasStrong`, `Job.yields`) and takes LLD's rule by itself. [The test](../verification/macho_link_claim.py) goes
 through the table for Bald under both names, the Lean linker and LLD. Where the alias gives way,
-LLD also leaves out the code of its weak target, so that the target's name leads to other code. Before, Bald let the first of a weak definition and an alias with a weak target win, whatever it was called, took two aliases of
+LLD 18 also leaves out the code of its weak target (23.1.5 keeps it), so that the target's name leads to other code. Before, Bald let the first of a weak definition and an alias with a weak target win, whatever it was called, took two aliases of
 a weak target, and refused an alias together with tentative storage. The Lean linker had Apple's rule only.
 
 A name that no file defines comes from the first library that doesn't have it weak, or else from the first one that has it. `library_is` in

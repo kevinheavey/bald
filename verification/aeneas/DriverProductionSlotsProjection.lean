@@ -45,7 +45,7 @@ def kind : bald_reloc_scan_x86_64.bald_layout_types.ImportKind →
   | .NotextDirect => .NotextDirect
   | .PltAddress => .PltAddress
 
-/-- The finish extraction makes the filter opaque. Instantiate its type
+/-- The finish extraction hides what the filter is. Instantiate its type
 with the actual scanner filter, even though finish discards that field. -/
 inductive FilterModel : Type
 instance : bald_reloc_scan_loop.Foreign FilterModel :=

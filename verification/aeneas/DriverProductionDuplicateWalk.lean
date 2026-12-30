@@ -79,6 +79,12 @@ def Reports (inputs : Inputs (σ := σ)) (hears : Report (σ := σ) R) (errors :
     hears.report r g f j collision = ok r' →
     errors r' = if suppressed inputs g.def f.val j.val then errors r else errors r ++ [true]
 
+/-- What the visits keep true of one name, as in ShardWalk. -/
+private def Kept (inst : Table (σ := σ) T) (inputs : Inputs (σ := σ)) (on : Contents) (shows : T → Nat → Option (Global (σ := σ)))
+    (Inv : T → Option Nat → List Place → Prop) (Does : Place → Global (σ := σ) → Global (σ := σ) → Prop)
+    (shown : Nat → Option (Global (σ := σ))) (done : List Place) (ids : List Nat) (n : Nat) : Prop :=
+  Settles inputs on shown done ids n ∧ Trail inst inputs on shows Inv Does n done (shown n)
+
 private def Recorded (hears : Report (σ := σ) R) (errors : R → List Bool)
     (r₀ : R) (ids : List Nat) (r : R) : Prop :=
   Heard hears r₀ ids r ∧ (ids = [] ∨ true ∈ errors r)
@@ -95,12 +101,12 @@ private theorem recordedVisit (laws : LawfulFor Does inst on shows Inv)
     {excludes : Bool} (leaves : excludes = on.leaves f.val) {t : T} {done : List Place}
     (inv : Inv t (some f.val) done) (new : (f.val,a.val) ∉ done)
     (among : Among inputs on (done ++ [(f.val,a.val)])) {ids : List Nat}
-    (good : ∀ n, Settles inputs on (shows t) done ids n)
+    (good : ∀ n, Kept inst inputs on shows Inv Does (shows t) done ids n)
     {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R} (heard : Recorded hears errors r0 ids r)
     {out : T × Slice Std.U32 × ShardNotes × R}
     (ran : visit inst hears inputs (f,file) a (maskOf inputs f.val,excludes) t s notes r = ok out) :
     ∃ ids', Inv out.1 (some f.val) (done ++ [(f.val,a.val)]) ∧
-      (∀ n, Settles inputs on (shows out.1) (done ++ [(f.val,a.val)]) ids' n) ∧
+      (∀ n, Kept inst inputs on shows Inv Does (shows out.1) (done ++ [(f.val,a.val)]) ids' n) ∧
       Recorded hears errors r0 ids' out.2.2.2 := by
   have plain : Plain inputs on := fun l => by rw [regular.gnu] at l; cases l
   obtain ⟨ids',inv',good',heard'⟩ := visit_exact laws steady plain few readf leaves inv new among good heard.1 ran
@@ -139,11 +145,11 @@ private theorem fileLoop (laws : LawfulFor Does inst on shows Inv) (steady : Ste
     (left : hi.val - lo.val = n) {t : T} {done : List Place} (inv : Inv t (some f.val) done)
     (new : ∀ p ∈ done, p.1 < f.val ∨ p.1 = f.val ∧ p.2 < lo.val)
     (among : Among inputs on (done ++ spots f.val lo.val hi.val)) {ids : List Nat}
-    (good : ∀ n, Settles inputs on (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
+    (good : ∀ n, Kept inst inputs on shows Inv Does (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
     (heard : Recorded hears errors r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
     (ran : symbols_loop inst hears inputs f file ⟨lo,hi⟩ t s notes r (maskOf inputs f.val) excludes = ok out) :
     ∃ ids', Inv out.1 (some f.val) (done ++ spots f.val lo.val hi.val) ∧
-      (∀ n, Settles inputs on (shows out.1) (done ++ spots f.val lo.val hi.val) ids' n) ∧ Recorded hears errors r0 ids' out.2.2.2 := by
+      (∀ n, Kept inst inputs on shows Inv Does (shows out.1) (done ++ spots f.val lo.val hi.val) ids' n) ∧ Recorded hears errors r0 ids' out.2.2.2 := by
   induction n generalizing lo t done ids s notes r with
   | zero =>
     have none_ : ¬ lo.val < hi.val := by omega
@@ -186,11 +192,11 @@ private theorem fileLoop (laws : LawfulFor Does inst on shows Inv) (steady : Ste
 private theorem oneFile (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (regular : Regular inputs on) (reports : Reports inputs hears errors) (few : inputs.files.val.length ≤ 2^32)
     {f : Std.Usize} {t : T} {cur : Option Nat} {done : List Place} (inv : Inv t cur done) (new : ∀ p ∈ done, p.1 < f.val)
     (among : Among inputs on (done ++ spots f.val (on.span f.val).1 (on.span f.val).2)) {ids : List Nat}
-    (good : ∀ n, Settles inputs on (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
+    (good : ∀ n, Kept inst inputs on shows Inv Does (shows t) done ids n) {s : Slice Std.U32} {notes : ShardNotes} {r0 r : R}
     (heard : Recorded hears errors r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
     (ran : walk_file inst hears inputs f t s notes r = ok out) :
     ∃ ids', Inv out.1 (some f.val) (done ++ spots f.val (on.span f.val).1 (on.span f.val).2) ∧
-      (∀ n, Settles inputs on (shows out.1) (done ++ spots f.val (on.span f.val).1 (on.span f.val).2) ids' n) ∧
+      (∀ n, Kept inst inputs on shows Inv Does (shows out.1) (done ++ spots f.val (on.span f.val).1 (on.span f.val).2) ids' n) ∧
       Recorded hears errors r0 ids' out.2.2.2 := by
   obtain ⟨⟨⟨lo,hi⟩,t1⟩,went,ran⟩ := walk_bound ran
   obtain ⟨span,shown,inv⟩ := laws.enter _ _ _ _ _ _ inv went
@@ -220,10 +226,10 @@ private theorem oneFile (laws : LawfulFor Does inst on shows Inv) (steady : Stea
 
 private theorem shardLoop (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (regular : Regular inputs on) (reports : Reports inputs hears errors) (few : inputs.files.val.length ≤ 2^32)
     (n : Nat) {lo hi : Std.Usize} (left : hi.val - lo.val = n) (order : lo.val ≤ hi.val) (last : hi.val = inputs.files.val.length) {t : T} {cur : Option Nat} (inv : Inv t cur (places on lo.val))
-    {ids : List Nat} (good : ∀ n, Settles inputs on (shows t) (places on lo.val) ids n) {s : Slice Std.U32} {notes : ShardNotes}
+    {ids : List Nat} (good : ∀ n, Kept inst inputs on shows Inv Does (shows t) (places on lo.val) ids n) {s : Slice Std.U32} {notes : ShardNotes}
     {r0 r : R} (heard : Recorded hears errors r0 ids r) {out : T × Slice Std.U32 × ShardNotes × R}
     (ran : walk_shard_loop inst hears inputs ⟨lo,hi⟩ inputs.policy t s notes r = ok out) :
-    ∃ ids', (∀ n, Settles inputs on (shows out.1) (places on hi.val) ids' n) ∧ Recorded hears errors r0 ids' out.2.2.2 ∧
+    ∃ ids', (∀ n, Kept inst inputs on shows Inv Does (shows out.1) (places on hi.val) ids' n) ∧ Recorded hears errors r0 ids' out.2.2.2 ∧
       ∃ cur', Inv out.1 cur' (places on hi.val) := by
   induction n generalizing lo t cur ids s notes r with
   | zero =>
@@ -263,9 +269,9 @@ private theorem shardLoop (laws : LawfulFor Does inst on shows Inv) (steady : St
 private theorem recordedWalk (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (regular : Regular inputs on) (reports : Reports inputs hears errors) (few : inputs.files.val.length ≤ 2^32)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) :
-    ∃ ids, (∀ n, Settles inputs on (shows out.1) (places on inputs.files.val.length) ids n) ∧ Recorded hears errors r ids out.2.2.2 ∧
+    ∃ ids, (∀ n, Kept inst inputs on shows Inv Does (shows out.1) (places on inputs.files.val.length) ids n) ∧ Recorded hears errors r ids out.2.2.2 ∧
       ∃ cur, Inv out.1 cur (places on inputs.files.val.length) :=
-  shardLoop laws steady regular reports few _ rfl (Nat.zero_le _) (by simp) inv (fun n => .inl ⟨by simp [places],empty n,by simp⟩) ⟨.nil,.inl rfl⟩ ran
+  shardLoop laws steady regular reports few _ rfl (Nat.zero_le _) (by simp) inv (fun n => ⟨.inl ⟨by simp [places],empty n,by simp⟩,by rw [empty]; exact .nil⟩) ⟨.nil,.inl rfl⟩ ran
 
 /-- Collision detection needs neither the load order of weak symbols nor
 alignment hypotheses on COMMON. Track only whether a strong row was seen. -/
@@ -318,7 +324,7 @@ theorem duplicate (laws : LawfulFor Does inst on shows Inv) (steady : Steady Doe
     true ∈ errors out.2.2.2 := by
   obtain ⟨ids,good,⟨_,recorded⟩,_⟩ := recordedWalk laws steady regular reports few inv empty ran
   rcases recorded with rfl | dirty
-  · rcases good n with ⟨none_,_⟩ | ⟨_,_,clash,_,_,steps,reported,_⟩
+  · rcases (good n).1 with ⟨none_,_⟩ | ⟨_,_,clash,_,_,steps,reported,_⟩
     · have gone : ((places on inputs.files.val.length).filter fun p => nameAt on p == n) = [] :=
         List.filter_eq_nil_iff.mpr fun p m => by simp [none_ p m]
       simp [symbolsOf,gone] at two

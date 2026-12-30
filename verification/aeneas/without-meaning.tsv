@@ -4,6 +4,8 @@ elf	args	bald_args.bald_native_argv.Parse.bytes	133
 elf	args	bald_args.bald_native_argv.Parse.joined_bytes	133	
 elf	args	bald_args.bald_native_argv.is_token	133	Only for an argument that is not UTF-8.
 elf	args	bald_args.bald_native_argv.native_path	133	
+elf	cache-answers	bald_input_parse.core.fmt.Formatter.debug_c_like_enum_write_str	133	As in input-parse
+elf	cache-history	bald_input_parse.core.fmt.Formatter.debug_c_like_enum_write_str	133	As in input-parse
 elf	eh-frame	bald_eh_frame_collect.anyhow.Error.Insts.CoreConvertFrom.from	133	
 elf	eh-frame	bald_eh_frame_collect.bald_error.unsupported	133	Only for 64-bit records.
 elf	eh-frame-collect	bald_eh_frame_collect.anyhow.Error.Insts.CoreConvertFrom.from	133	

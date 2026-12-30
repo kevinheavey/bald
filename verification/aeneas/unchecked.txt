@@ -29,15 +29,6 @@ LinkOccGuardOperands
 LinkOccGuardRows
 ParseOrigin
 ParseOriginCases
-ReaderFlagsBits
-ReaderFlagsFile
-ReaderFlagsNote
-ReaderFlagsObject
-ReaderFlagsWalk
-ReaderJoin79
-ReaderJoin79Controls
-ReaderJoin79Model
-ReaderJoin79Stage
 
 # Proofs of the ELF driver, not checked by CI.
 DriverAddressPassCommand
@@ -65,11 +56,7 @@ DriverBindNumberingFresh
 DriverBindNumberingNames
 DriverBindNumberingOne
 DriverBindNumberingWalk
-DriverBindOrigins
 DriverBindOriginsControls
-DriverBindOriginsRead
-DriverBindOriginsScatter
-DriverBindOriginsWalk
 DriverBindRegions
 DriverBindRegionsCalls
 DriverBindRegionsControls
@@ -136,12 +123,6 @@ DriverColdIntake
 DriverColdIntakeControls
 DriverColdIntakeLoad
 DriverColdIntakeRun
-DriverCommandInit
-DriverCommandInitChroot
-DriverCommandInitControls
-DriverCommandInitEmulation
-DriverCommandInitSlash
-DriverCommandInitTypes
 DriverCommandReady
 DriverCommandReadyControls
 DriverCommandReadyDefaults
@@ -191,9 +172,6 @@ DriverDriveSitesSetup
 DriverEagerOriginBridge
 DriverEagerOriginControls
 DriverEagerOriginDirect
-DriverEagerPopulation
-DriverEagerPopulationControls
-DriverEagerPopulationIntake
 DriverEagerSelected
 DriverEagerSelectedCaller
 DriverEagerSelectedControls
@@ -708,10 +686,7 @@ DriverProductionApartControls
 DriverProductionApartPieces
 DriverProductionApplyTablesControls
 DriverProductionApplyValueControls
-DriverProductionCarry
 DriverProductionCarryControls
-DriverProductionCarryLookup
-DriverProductionCarryRows
 DriverProductionCommandControls
 DriverProductionCommandScript
 DriverProductionDeferred
@@ -740,17 +715,9 @@ DriverProductionFramesCollect
 DriverProductionFramesControls
 DriverProductionFramesPacked
 DriverProductionFramesWriter
-DriverProductionMaterialize
 DriverProductionMaterializeControls
-DriverProductionMaterializeRoutes
-DriverProductionMaterializeZip
-DriverProductionNames
-DriverProductionNamesBind
 DriverProductionNamesControls
-DriverProductionNamesRows
-DriverProductionParse
 DriverProductionParseCases
-DriverProductionParseScan
 DriverProductionRefusalControls
 DriverProductionRetry
 DriverProductionRetryControls
@@ -802,9 +769,6 @@ DriverRawGroupsResolution
 DriverRawGroupsSections
 DriverReadIdentity
 DriverReadIdentityControls
-DriverReadIdentityOrder
-DriverReadJoin
-DriverReadJoinBatch
 DriverReadJoinChecks
 DriverReadJoinControls
 DriverReadJoinGNU

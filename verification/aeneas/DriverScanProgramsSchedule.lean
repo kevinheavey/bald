@@ -54,7 +54,7 @@ theorem staticAt (c : Columns p s) (flags : Built ρ s files res)
 
 variable [Calls σ]
 
-/-- ScanTargets is opaque here. Its Rust indices method returns
+/-- ScanTargets is not translated here. Its Rust indices method returns
 0..len. Use the reader contract only at targets actually enumerated. -/
 def Sections (p : BaldStage.Program σ) (s : Plan σ) : Prop :=
   ∀ i < p.files.length, ∀ t, s.targets.val[i]? = some t →

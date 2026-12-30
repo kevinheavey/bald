@@ -2,7 +2,7 @@ import DriverScanProgramsJobs
 import BindFinish
 
 /-! Rule out Dynamic throughout the finished definition column, including
-unreferenced globals. A successful opaque bind alone says nothing about
+unreferenced globals. A successful bind that is not translated says nothing about
 that column. Use the translated order.settle and the merged walk contract.
 Keep Dynamic intact across type families, including its source. -/
 open Aeneas Aeneas.Std Result bald_resolve_assign

@@ -63,11 +63,15 @@ elf	input-parse	CacheJoin	bald_input_parse.object_gives	139
 elf	input-parse	ContentsRefuse	bald_input_parse.loaded_kept	139
 elf	input-parse	DriverObjectIdBridgeOrdinary	bald_input_parse.DriverObjectIdBridge.ordinary	driver
 elf	input-parse	DriverObjectIdBridgeRows	bald_input_parse.DriverObjectIdBridge.recorded_at	driver
-elf	input-parse	GroupShards	bald_input_parse.sharded	139
-elf	input-parse	ParseReads	bald_input_parse.object_file_reads	139
+elf	input-parse	DriverProductionCarry	bald_input_parse.DriverProductionCarry.reads	130
+elf	input-parse	DriverProductionCarry	bald_input_parse.DriverProductionCarry.stored_rows	130
+elf	input-parse	DriverProductionMaterialize	DriverProductionMaterialize.eager	130
+elf	input-parse	DriverProductionMaterialize	DriverProductionMaterialize.parser_error	130
+elf	input-parse	DriverProductionRootBald	LinkReference.Equivalence.DriverProductionRoot.Bald.reached	130
+elf	input-parse	DriverProductionRootBald	LinkReference.Equivalence.DriverProductionRoot.Bald.reading	130
 elf	input-parse	ParseSymbols	bald_input_parse.tables_ok	132
-elf	input-parse	ReaderFile	bald_input_parse.object_file_relocations	139
-elf	input-parse	ReaderSlots	bald_input_parse.reader_ok	132
+elf	input-parse	ReaderJoin79Controls	LinkReference.Equivalence.ReaderJoin79.Controls.requests	130
+elf	input-parse	ReaderWhole	LinkReference.Equivalence.ReaderWhole.returned	139
 elf	input-parse	ReturnsObject	bald_input_parse.object_returns	132
 elf	input-parse	RowCheck	bald_input_parse.checked_rows	139
 elf	input-parse	WalkScan	bald_input_parse.member_supplies	139
@@ -87,6 +91,7 @@ elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.finishe
 elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.names_of_placed	138
 elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.rested_of_section	138
 elf	layout-bin-merge-finish	MergeStageNames	bald_layout_bin_merge_finish.rested_of_shelves	138
+elf	layout-bin-merge-names	MergeNamesExample	bald_layout_bin_merge_names.Two.fits	138
 elf	layout-builtin-reuse	DriverHeaderPolicy	DriverHeaderPolicy.ordinary	driver
 elf	layout-dyn	LayoutSeats	LayoutSeats.Makes.seats	143
 elf	layout-dyn	LayoutSeats	LayoutSeats.copies	143
@@ -192,6 +197,9 @@ elf	resolve-dso-types	DefinedTypes	DefinedTypes.all_types	150
 elf	resolve-extract-types	DriverEagerSelection	LinkReference.Equivalence.DriverEagerSelection.dso_excluded	driver
 elf	resolve-extract-types	DriverEagerSelection	LinkReference.Equivalence.DriverEagerSelection.eager_exact	driver
 elf	resolve-lazy-table	DriverLazyLimitWitness	DriverLazyLimit.sharp	driver
+elf	resolve-leaves	BindLeaves	bald_resolve_walk.walk_mask	130
+elf	resolve-leaves	BindLeavesWalk	bald_resolve_walk.DirectHeaders.skips	130
+elf	resolve-leaves	BindLeavesWalk	bald_resolve_walk.DirectHeaders.winner	130
 elf	resolve-names	NumberedNames	bald_resolve_names.Counted.split	148
 elf	resolve-names	NumberedNames	bald_resolve_names.numbered	148
 elf	resolve-names	NumberedNames	bald_resolve_names.one_global	148

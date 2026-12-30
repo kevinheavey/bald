@@ -51,7 +51,9 @@ def reached(workflows, scripts):
             known.setdefault(path.stem, []).append(path)
     texts, seen, todo = list(workflows), set(), list(workflows)
     while todo:
-        for word in set(re.findall(r"[\w-]+(?:\.py|\.sh)?", todo.pop())):
+        text = todo.pop()
+        # A Python script counts if it is run or imported. Its bare name is often a function's, too.
+        for word in {*re.findall(r"[\w-]+\.(?:py|sh)\b", text), *re.findall(r"^\s*(?:import|from)\s+(\w+)", text, re.M)}:
             for path in known.get(word, []):
                 if path not in seen:
                     seen.add(path)

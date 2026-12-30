@@ -17,7 +17,7 @@ def c : ObjectFile := text "c.o" ["_start"] ["f"]
 def g : ObjectFile := text "lib.a(g.o)" ["g"] ["s"]
 def f : ObjectFile := text "lib.a(f.o)" ["f"] ["g","h"]
 def u : ObjectFile := text "lib.a(u.o)" ["u"] ["v"]
-def library (name defined : String) : SharedFile := ⟨name,.x86,name,[],#[⟨defined,none,false,1,2,0,true,false,0,1,false,1,false⟩],[],[],none,0,false⟩
+def library (name defined : String) : SharedFile := ⟨name,.x86,name,[],#[⟨defined,none,false,1,2,0,true,false,0,1,false,1,false⟩],[],[],none,0,false,[]⟩
 def d : SharedFile := library "libd.so" "h"
 def e : SharedFile := library "libe.so" "h"
 def s : SharedFile := library "libs.so" "s"
@@ -96,14 +96,20 @@ theorem firm {x : Choosing} (ok : q.choose inputs = .ok x) : Firm number q.base 
     simp only [Bool.and_eq_true,Array.all_eq_true',List.all_eq_true,Bool.not_eq_true'] at h
     exact ⟨h.1,fun m hm => h.2 m (mem_kept ok hm)⟩
   strict := by decide_cbv
-  spare l t _ y _ := by
-    refine ⟨fun k a t tidy own ran z hz undefined visibility => ?_,fun k a t own named => ?_⟩
+  spare l t mine_ y _ := by
+    refine ⟨fun k a t tidy own ran z hz undefined visibility => ?_,fun ks owns named => ?_⟩
     · have := List.all_eq_true.mp no_groups k (one_file (mem_kept ok own))
       rw [ran] at this
       simp only [Bool.and_eq_true,Array.all_eq_true',Bool.or_eq_true] at this
       have := this.2 z hz
       simp_all
-    · have := mem_kept ok own
+    · have is := mem_kept ok mine_
+      simp only [files,List.mem_cons,Candidate.shared.injEq,reduceCtorEq,List.not_mem_nil,or_false,false_or,false_and,and_false,true_and,Bool.false_eq_true] at is
+      obtain ⟨rfl,_⟩ := is
+      simp only [SharedFile.named,show SystemLoads.s.before = [] from rfl,List.foldl_nil,List.contains_nil,Bool.or_false,List.any_eq_true] at named
+      obtain ⟨k,hk,named⟩ := named
+      obtain ⟨a,t,own⟩ := owns k hk
+      have := mem_kept ok own
       simp only [files,List.mem_cons,Candidate.shared.injEq,reduceCtorEq,List.not_mem_nil,or_false,false_or] at this
       rcases this with ⟨rfl,_⟩ | ⟨rfl,_⟩ <;> simp [d,SystemLoads.s,library] at named
   sonames l a t l' a' t' one two same := by

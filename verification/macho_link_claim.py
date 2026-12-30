@@ -415,8 +415,8 @@ def object_aliases(work):
                         ERRORS.append(f"{what}: {r.stdout or 'no error'}")
                     continue
                 found = verdict("out", args, where, "bald" if name.startswith("Bald") else name)
-                # With an alias that gives way, LLD also leaves out the code of the weak target.
-                if name == "LLD" and not expected[rule]:
+                # With an alias that gives way, LLD 18 also leaves out the code of the weak target. LLD 23.1.5 keeps it.
+                if name == "LLD" and not expected[rule] and found != "right":
                     if "(ltmp0, _a) overlap" not in found and "(ltmp0, _t) overlap" not in found:
                         ERRORS.append(f"{what}: {found}")
                     continue
