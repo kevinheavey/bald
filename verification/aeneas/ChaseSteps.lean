@@ -1,7 +1,7 @@
 import ChaseWaiting
 
 /-! The steps before the chase: following the records of a group once, and the table of the records that wait. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_unwind bald_gc_unwind.chase
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_unwind bald_gc_unwind.chase
 open ScanFrames ChaseWaiting
 namespace ChaseSteps
 set_option linter.unusedSimpArgs false

@@ -2,7 +2,7 @@ import PartialLoop
 import ScanFrames
 
 /-! What GC's scan of a section leaves alone: a property of the sink that the calls of one part keep still holds after it. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open PartialLoop
 namespace QuietScan
 set_option linter.unusedSimpArgs false

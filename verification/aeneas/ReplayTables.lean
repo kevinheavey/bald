@@ -1,7 +1,7 @@
 import WriterTables
 
 /-! A parallel scan notes what each chunk of sections finds, and `replay` appends that to the tables of the file. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_gc_section_scan (Chunk)
 open bald_gc_pre (Writers)
 open bald_gc_pre.directory (OffsetWriter)

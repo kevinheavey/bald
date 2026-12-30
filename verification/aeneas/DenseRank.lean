@@ -5,7 +5,7 @@ import MarkHot
 
 /-! GC gives each symbol that some edge refers to a slot in a table without gaps. The slot
 is the number of such symbols before it, which a table of prefix counts yields. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_pre
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_pre
 open GcEdgeWord
 namespace DenseRank
 set_option linter.unusedSimpArgs false

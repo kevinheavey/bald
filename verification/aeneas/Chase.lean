@@ -1,8 +1,8 @@
-import GcClosure
+import GcMark
 import Straight
 
 /-! One worker of the drain hands over every section that it does not expand. -/
-open Aeneas Aeneas.Std Result bald_gc_closure
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure
 open bald_input_types (InputSectionId)
 namespace Chase
 set_option linter.unusedSimpArgs false

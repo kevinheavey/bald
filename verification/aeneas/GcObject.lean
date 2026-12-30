@@ -3,10 +3,10 @@ import GcRings
 /-! Stage 82: section GC reads the parsed files of stage 79. Aeneas translates a type once for each crate, so that the two are related field by field. -/
 namespace BaldStage
 open LinkObjects LinkReference Relr.Elf Relr.Elf.Objects
-open bald_gc_closure (GcGraphView)
+open bald_gc_mark.bald_gc_closure (GcGraphView)
 open SymbolEdge (homeOf home target)
 open GraphEdges ScanSection
-variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [bald_gc_closure.Foreign τ]
+variable {σ : Type} [bald_output_apply_types.Foreign σ] {τ : Type} [bald_gc_mark.Foreign τ]
 
 /-- The same parsed file in the two translations, as far as section GC reads its tables. -/
 structure Twin (u : bald_output_apply_types.bald_input_types.ObjectFile (σ := σ)) (obj : GcFile τ) : Prop where

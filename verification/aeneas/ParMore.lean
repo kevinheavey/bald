@@ -2,7 +2,7 @@ module
 public import ParModel
 @[expose] public section
 
-/-! What few translations need of Rayon and `bald_par` beside `ParModel`: `flat_map_iter`, `fold`, the collection of a set
+/-! What few translations need of Rayon and `bald_par` beside `ParModel`: `flat_map_iter`, `fold`, a `join` that writes, the collection of a set
 and a look into a cell.
 `scripts/check-crates-aeneas.py` imports this module only into a translation that uses one of its names, so a change here
 leaves the other entries alone. -/
@@ -70,3 +70,10 @@ def Usize.Insts.RayonRangePrivateIndexedRangeInteger : rayon.range.IndexedIntege
 
 def rayon.range.Iter.Insts.RayonIterIndexedParallelIterator {T : Type} (inst : rayon.range.IndexedInteger T) :
     rayon.iter.IndexedParallelIterator (rayon.range.Iter T) T := ⟨rayon.range.Iter.Insts.RayonIterParallelIterator inst.toInteger⟩
+
+/-- `join` whose second job writes through a `&mut` borrow that its closure captures. The job returns the closure with what it wrote. -/
+def bald_par.Par.join.wrote {A F G : Type} (first : core.ops.function.FnOnce F Par A) (second : G → Par → Result G) (par : Par) (f : F) (g : G) :
+    Result ((A × Unit) × G) := do
+  let a ← first.call_once f (par.child 0)
+  let g ← second g (par.child 1)
+  ok ((a,()),g)

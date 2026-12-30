@@ -4,7 +4,7 @@ import LiveMark
 
 /-! Which sections refer to a marker such as __start_x: first the dense index that a file's edges give each
 marker, then the edges with one of these indices. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_pre.markers
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_pre.markers
 open ScanFrames (split round indexed next_)
 open GcEdgeWord
 namespace MarkerRefs

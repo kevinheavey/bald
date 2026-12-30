@@ -2,7 +2,7 @@ import ScanFrames
 
 /-! The symbols that each CIE refers to, in one flat list with the start of each run. An FDE finds the run
 of its CIE by binary search. -/
-open Aeneas Aeneas.Std Result bald_gc_closure bald_gc_section_scan
+open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_mark.bald_gc_closure bald_gc_section_scan
 open ScanFrames
 namespace CieSymbols
 set_option linter.unusedSimpArgs false

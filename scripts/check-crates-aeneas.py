@@ -763,6 +763,8 @@ def bind_parallel(path):
                   r"rayon\.iter\.map\.Map\.Insts\.RayonIterParallelIterator\s", r"\1.lent\2bald_par.Lent.mk ", text)
     # Aeneas also expects borrows back from `enumerate` on shared borrows of `&mut` borrows. There are none.
     text = re.sub(r"let \((\w+), _\)( ←\s+rayon\.iter\.IndexedParallelIterator\.enumerate\.default\s+\(rayon\.slice\.Iter\.Insts\.)", r"let \1\2", text)
+    # A second job of `join` that writes to what its closure captures by `&mut` returns the closure.
+    text = re.sub(r"(let \(\(\w+, _\), \w+\) ←\s+bald_par\.Par\.join)(\s+)(\S+)\s+(\S+) ", r"\1.wrote\2\3\2\4.call_once ", text)
     if re.search(r"\bfor_each(?:_par)?\.default\s+\((?:bald_par\.ParIteratorExt\.Blanket\s+\()?"
                  r"(?:rayon\.iter\.enumerate\.Enumerate\.Insts\.\w+\s+\()?rayon\.vec\.IntoIter\.", text) and ".into_iter.lent " in text:
         text = re.sub(r"(?=^namespace )", "attribute [local instance] bald_par.lendsVec\n\n", text, count=1, flags=re.M)
