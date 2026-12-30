@@ -77,14 +77,5 @@ pub(super) fn apply(objects: &[CoffObject<'_>], contributions: &mut [Contributio
         return;
     }
     let name = |input: InputSectionRef| objects[input.object().index()].section_name_at(input.section().index());
-    let mut start = 0;
-    while start < contributions.len() {
-        let (first, out, _) = contributions[start];
-        let mut end = start + 1;
-        while end < contributions.len() && contributions[end].1 == out && name(contributions[end].0) == name(first) {
-            end += 1;
-        }
-        contributions[start..end].sort_by_key(|&(input, _, _)| ranks.get(&input).copied().unwrap_or(usize::MAX));
-        start = end;
-    }
+    super::rank_within_names(contributions, name, |input| ranks.get(&input).copied().unwrap_or(usize::MAX));
 }

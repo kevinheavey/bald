@@ -114,13 +114,8 @@ pub(super) fn order(
     }
     // Keep explicit `$` ordering and data contribution order intact. Within a
     // full section name, profile nodes lead and untouched nodes retain order.
-    for group in contributions.chunk_by_mut(|a, b| {
-        a.1 == b.1
-            && objects[a.0.object().index()].section_name_at(a.0.section().index())
-                == objects[b.0.object().index()].section_name_at(b.0.section().index())
-    }) {
-        group.sort_by_key(|(input, _, _)| nodes.get(input).map_or(usize::MAX, |n| ranks[n.index()]));
-    }
+    let name = |input: InputSectionRef| objects[input.object().index()].section_name_at(input.section().index());
+    super::rank_within_names(contributions, name, |input| nodes.get(&input).map_or(usize::MAX, |n| ranks[n.index()]));
     Ok(())
 }
 
