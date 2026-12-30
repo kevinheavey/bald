@@ -496,6 +496,9 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if self.tr.adt_is(t, "PodCastError") && spec.plain() => {
                     Some(format!("rs.PodCastError.text({x})"))
                 }
+                ty::Adt(..) if self.tr.is_random_error(t) && spec.plain() => {
+                    Some(format!("\"OS Error: ${{{x}.code}}\""))
+                }
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
                     Some("\"out of range integral type conversion attempted\"".into())
                 }
@@ -676,7 +679,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             ),
             ty::Tuple(ts) if ts.is_empty() => format!("std.text.push(mut {out}, \"()\")"),
             ty::Adt(..) if self.tr.is_anyhow(t) => format!("rs.Error.debug(mut {out}, {x}, {alternate})"),
-            ty::Adt(..) if self.tr.adt_is(t, "String") => format!("rs.push_debug(mut {out}, {x})"),
+            ty::Adt(..) if self.tr.adt_is(t, "String") || t.boxed_ty().is_some_and(|t| t.is_str()) => {
+                format!("rs.push_debug(mut {out}, {x})")
+            }
             ty::Adt(_, args) if self.tr.adt_is(t, "NonZero") => {
                 return self.debug_line(x, args.type_at(0), alternate, out, span);
             }
@@ -711,8 +716,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(..) if self.tr.adt_is(t, "DecodeUtf16Error") => {
                 format!("rs.DecodeUtf16Error.debug(mut {out}, {x}, {alternate})")
             }
-            ty::Adt(..) if self.tr.adt_is(t, "RefCell") => {
-                return no(span, "`Debug` of a `RefCell`");
+            ty::Adt(..) if self.tr.is_random_error(t) => format!("rs.RandomError.debug(mut {out}, {x}, {alternate})"),
+            ty::Adt(..) if self.tr.adt_is(t, "RefCell") || self.tr.adt_is(t, "Discriminant") => {
+                return no(span, format!("`Debug` of a `{t}`"));
             }
             ty::Adt(..) if self.tr.adt_is(t, "Ordering") => format!("std.text.push(mut {out}, rs.ordering_text({x}))"),
             _ => {
