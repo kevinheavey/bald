@@ -2907,7 +2907,8 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   [MachoCommandWriter](../verification/aeneas/MachoCommandWriter.lean) and
   [MachoCommandHeader](../verification/aeneas/MachoCommandHeader.lean).
   [MachoHeaderStage](../verification/aeneas/MachoHeaderStage.lean) goes on to
-  [the claim about links](macho-link-claim.md#header-and-load-commands). It is about 64-bit images that dyld loads, without the
+  [the claim about links](macho-link-claim.md#header-and-load-commands), and [MachoReadableStage](../verification/aeneas/MachoReadableStage.lean) proves that
+  [the file can be read](macho-link-claim.md#reading-the-file). Both are about 64-bit images that dyld loads, without the
   options in `Plain`.
 - [MachoRpath](../verification/aeneas/MachoRpath.lean), from `bald-macho-core`: the command for a run
   path of any bytes has the reserved size and the reference's bytes.

@@ -1,5 +1,6 @@
 import Straight
 import MachoLinkedit
+import MachoLinkBaldReadable
 
 /-! Where the tables of `__LINKEDIT` go. -/
 open Aeneas Aeneas.Std Result
@@ -157,6 +158,53 @@ theorem place_exact (start : Std.U32) (sizes : Array Std.U32 9#usize) (least str
     rw [← z11]
     exact ⟨_,rfl,v11.hBounds,places v11⟩
 
+/-- **The tables follow one another**, from the start of `__LINKEDIT` to the end of the file, whatever is left free for the signature. With one, that starts
+at a multiple of sixteen. This is what the header's proof asks for (`Sound.tables` in `MachoReadableStage`). -/
+theorem place_follows {start : Std.U32} {sizes : Array Std.U32 9#usize} {least strings : Std.U32} {signed : Bool} {a : Array Std.U32 11#usize}
+    (run : place start sizes least strings signed = ok (.Ok a)) {signature : Nat} (none_ : signed = false → signature = 0) :
+    ∃ (at_ : List Nat) (names last : Nat), a.val.map (·.val) = at_ ++ [names,last] ∧ at_.length = 9 ∧ (signed = true → last%16 = 0) ∧
+      MachoLink.Loads.Follow start.val (at_.zip (sizes.val.map (·.val)) ++ [(names,strings.val)] ++ (if signed then [(last,signature)] else [])) (last+signature) ∧
+      names ≤ last ∧ ∀ x ∈ at_, x ≤ last := by
+  obtain ⟨r,again,is⟩ := place_exact start sizes least strings signed
+  rw [run] at again
+  obtain rfl : core.result.Result.Ok a = r := by simpa using again
+  obtain ⟨_,is⟩ := is
+  have long : (sizes.val.map (·.val)).length = 9 := by simp
+  generalize sizes.val.map (·.val) = l at *
+  match l, long with
+  | [s0,s1,s2,s3,s4,s5,s6,s7,s8], _ =>
+    have over8 (x : Nat) : x ≤ up 8 x := by unfold up; omega
+    have over16 (x : Nat) : x ≤ up 16 x := by unfold up; omega
+    have low := over8 (max (tail start.val [s0,s1,s2,s3,s4,s5,s6,s7,s8]) least.val)
+    refine ⟨_,_,_,is,rfl,?_,?_,?_,?_⟩
+    · rintro rfl
+      show up 16 _%16 = 0
+      unfold up; omega
+    · simp only [tail,List.sum_cons,List.sum_nil] at low
+      have run_ : MachoLink.Loads.Follow start.val ((behind start.val [s0,s1,s2,s3,s4,s5,s6,s7]).zip [s0,s1,s2,s3,s4,s5,s6,s7,s8] ++
+          ((stringsAt start.val [s0,s1,s2,s3,s4,s5,s6,s7,s8] least.val,strings.val) ::
+            (if signed then [(end_ start.val [s0,s1,s2,s3,s4,s5,s6,s7,s8] least.val strings.val signed,signature)] else [])))
+          (end_ start.val [s0,s1,s2,s3,s4,s5,s6,s7,s8] least.val strings.val signed+signature) := by
+        refine .inr ⟨Nat.le_refl _,.inr ⟨Nat.le_refl _,.inr ⟨Nat.le_refl _,.inr ⟨Nat.le_refl _,.inr ⟨Nat.le_refl _,.inr ⟨Nat.le_refl _,.inr ⟨Nat.le_refl _,
+          .inr ⟨Nat.le_refl _,.inr ⟨Nat.le_refl _,.inr ⟨?_,?_⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+        · simp only [stringsAt,tail,List.sum_cons,List.sum_nil]; omega
+        · cases signed with
+          | true => exact .inr ⟨over16 _,Nat.le_refl _⟩
+          | false => rw [none_ rfl]; exact Nat.le_refl _
+      simpa using run_
+    · unfold end_; split
+      · exact Nat.le_trans (Nat.le_add_right _ _) (over16 _)
+      · exact Nat.le_add_right _ _
+    · have names : tail start.val [s0,s1,s2,s3,s4,s5,s6,s7,s8] ≤ end_ start.val [s0,s1,s2,s3,s4,s5,s6,s7,s8] least.val strings.val signed := by
+        have : tail start.val [s0,s1,s2,s3,s4,s5,s6,s7,s8] ≤ stringsAt start.val [s0,s1,s2,s3,s4,s5,s6,s7,s8] least.val := by unfold stringsAt; omega
+        unfold end_; split
+        · exact Nat.le_trans this (Nat.le_trans (Nat.le_add_right _ _) (over16 _))
+        · omega
+      simp only [tail,List.sum_cons,List.sum_nil] at names
+      intro x hx
+      simp only [behind,List.take,List.mem_cons,List.not_mem_nil,or_false] at hx
+      omega
+
 /-- The tables that are written are the payload's, each at its own offset. -/
 theorem pieces_exact (l : LinkeditLayout) (p : LinkeditPayload) : ∃ a, LinkeditLayout.pieces l p = ok a ∧
     a.val.map (fun x => (x.1.val,x.2)) = [(l.rebase.val,p.rebase),(l.bind.val,p.bind),(l.weak_bind.val,p.weak_bind),(l.chained.val,p.chained),
@@ -167,6 +215,7 @@ theorem pieces_exact (l : LinkeditLayout) (p : LinkeditPayload) : ∃ a, Linkedi
   exact ⟨_,rfl,by simp [Array.make]⟩
 
 #print axioms place_exact
+#print axioms place_follows
 #print axioms pieces_exact
 
 end MachoLinkeditPlace

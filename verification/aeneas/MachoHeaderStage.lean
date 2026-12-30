@@ -266,31 +266,43 @@ theorem kinds {m : bald_macho_core.OutputMode} (loaded : Loaded m) {k : MachoLin
     isProgram m = (k == .program) ∧ isDylib m = (k == .library) := by
   cases m <;> cases k <;> first | exact absurd rfl loaded | exact ⟨rfl,rfl⟩ | (exact absurd h (by decide))
 
-/-- **Bald's header does what the claim asks for.** Whatever UUID and signature the file gets, `x` is what the system finds in it. -/
-theorem header_asked {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
+/-- **What the file starts with**, whatever UUID and signature it gets: the commands of `commandsOf`, whose numbers fit. -/
+theorem written_holds {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
     {l : MachoLink.Meaning.Link} (m : Stands c sections.val text_out.val l) (run : write_commands out c sections text_out = ok (.Ok (),out')) : ∃ flags,
+      (∀ k ∈ [2,7,15,16,20,21,22,23], MachoLink.Image.bit flags k = flagged c.header sections.val k) ∧
       let all := commandsOf c sections.val text_out.val flags
-      ∀ {u rest : List UInt8} {b : ByteArray} {x : MachoLink.Meaning.Seen}, Stamped (uuidAt all) u (octets out'.val) rest b → MachoLink.Meaning.Readable x b →
-        l.Asked x ∧ x.view.dependencies.toList = (librariesOf c.header).map fun y => ⟨MachoLink.Image.letters y.name,y.loading,y.current,y.compatibility⟩ := by
+      ∀ {u rest : List UInt8} {b : ByteArray}, Stamped (uuidAt all) u (octets out'.val) rest b →
+        ({all with uuid := u} : Commands).Good ∧ MachoLink.Tables.Holds b 0 ({all with uuid := u} : Commands).bytes := by
   obtain ⟨flags,wrote,size,bits,small,count,_⟩ := commands_written m.ready run
-  refine ⟨flags,?_⟩
-  intro all u rest b x stamped readable
+  refine ⟨flags,bits,?_⟩
+  intro all u rest b stamped
   have few : (MachoLink.Loads.bytes all.loads).length < 2^32 := by
     have : all.bytes.length = 32+(MachoLink.Loads.bytes all.loads).length := by
       simp [Commands.bytes,MachoLink.Loads.file,MachoLink.Loads.fields_length,MachoLink.Loads.widths]
     have := size; have := c.segments.sizeofcmds.hBounds
     scalar_tac
   have g := good m small stamped.long count few
-  have p := m.ready.plain
+  refine ⟨g,?_⟩
   obtain ⟨marked,at_⟩ := stamp all stamped.long (by rfl)
-  have holds : MachoLink.Tables.Holds b 0 ({all with uuid := u} : Commands).bytes := by
-    have at_ : uuidAt all+16 ≤ (commandsOf c sections.val text_out.val flags).bytes.length := at_
-    have whole : b.data.toList = ({all with uuid := u} : Commands).bytes ++ ((octets out.val).drop all.bytes.length ++ rest) := by
-      rw [stamped.file,wrote,List.take_append_of_le_length (by omega),List.drop_append_of_le_length at_,marked]
-      simp only [List.append_assoc]; rfl
-    have : b = MachoLink.Tables.file b.data.toList := by simp [MachoLink.Tables.file]
-    rw [this,whole]
-    exact (MachoLink.Tables.holds_append.mp (MachoLink.Tables.holds_file _)).1
+  have at_ : uuidAt all+16 ≤ (commandsOf c sections.val text_out.val flags).bytes.length := at_
+  have whole : b.data.toList = ({all with uuid := u} : Commands).bytes ++ ((octets out.val).drop all.bytes.length ++ rest) := by
+    rw [stamped.file,wrote,List.take_append_of_le_length (by omega),List.drop_append_of_le_length at_,marked]
+    simp only [List.append_assoc]; rfl
+  have : b = MachoLink.Tables.file b.data.toList := by simp [MachoLink.Tables.file]
+  rw [this,whole]
+  exact (MachoLink.Tables.holds_append.mp (MachoLink.Tables.holds_file _)).1
+
+/-- **Bald's header does what the claim asks for.** Whatever UUID and signature the file gets, `x` is what the system finds in it. -/
+theorem header_asked {out out' : Slice Std.U8} {c : CommandInputs} {sections : Slice bald_macho_core.OutSec} {text_out : Slice Std.U32}
+    {l : MachoLink.Meaning.Link} (m : Stands c sections.val text_out.val l) (run : write_commands out c sections text_out = ok (.Ok (),out')) : ∃ flags,
+      let all := commandsOf c sections.val text_out.val flags
+      ∀ {u rest : List UInt8} {b : ByteArray} {x : MachoLink.Meaning.Seen}, Stamped (uuidAt all) u (octets out'.val) rest b → MachoLink.Meaning.Readable x b →
+        l.Asked x ∧ x.view.dependencies.toList = (librariesOf c.header).map fun y => ⟨MachoLink.Image.letters y.name,y.loading,y.current,y.compatibility⟩ := by
+  obtain ⟨flags,bits,all'⟩ := written_holds m run
+  refine ⟨flags,?_⟩
+  intro all u rest b x stamped readable
+  obtain ⟨g,holds⟩ := all' stamped
+  have p := m.ready.plain
   obtain ⟨program,dylib⟩ := kinds p.loaded m.kind
   have flag (k) (h : k ∈ [2,7,15,16,20,21,22,23]) := bits k h
   have fits : ({all with uuid := u} : Commands).Fits l := {

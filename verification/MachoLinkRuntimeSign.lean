@@ -36,7 +36,7 @@ def Directory.hash (d : Directory) (b : ByteArray) (i : Nat) : ByteArray :=
 def Directory.Admits (d : Directory) (b : ByteArray) (p : Nat) : Prop :=
   p < d.limit ∧ p/d.page < d.count ∧ d.hash b (p/d.page) = sha256 (d.bytes b (p/d.page))
 
-private def readDirectory (b : ByteArray) (h : Header) (at_ size : Nat) : Result Directory := do
+def readDirectory (b : ByteArray) (h : Header) (at_ size : Nat) : Result Directory := do
   require (88 ≤ size && big b at_ 4 == 0xfade0c02) "invalid code directory"
   let length := big b (at_+4) 4
   require (88 ≤ length && length ≤ size) "code directory outside the signature"
@@ -94,7 +94,7 @@ structure Directory.Valid (d : Directory) (b : ByteArray) (h : Header) (blob : B
   /-- Nothing follows the signature, so no loaded byte lacks a hash but its own. -/
   final : blob.offset+blob.size = b.size
 
-private theorem Directory.pages {d : Directory} {b : ByteArray} (page : 0 < d.page)
+theorem Directory.pages {d : Directory} {b : ByteArray} (page : 0 < d.page)
     (count : d.count = (d.limit+d.page-1)/d.page)
     (ok : ∀ i, i < d.count → d.hash b i = sha256 (d.bytes b i)) {p : Nat} (lt : p < d.limit) :
     d.Admits b p := by

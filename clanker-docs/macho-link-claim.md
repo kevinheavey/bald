@@ -441,7 +441,7 @@ libraries in the image are those of the writer's list, in its order and with its
 - `stamp`: a file with another UUID is still right. Bald fills that in when it signs.
 
 It assumes `Stands`: the writer gets the kind, platform, name, versions, run paths and flags of the command, sections are listed under the segment that they
-name, and names have no zero byte. The file has to be `Readable`. Options that the claim leaves out are left out here as well (`Plain`).
+name, and names have no zero byte. The file has to be [`Readable`](#reading-the-file). Options that the claim leaves out are left out here as well (`Plain`).
 
 One case is left out (`Stands.own`): Intel images for simulators before iOS and tvOS 13 and watchOS 6 name the device's platform. Bald and LLD both do that,
 and the claim calls it wrong.
@@ -493,6 +493,29 @@ place in the table. `write_is` in [MachoStartWrite](../verification/aeneas/Macho
 - Layout puts the tables into `__init_offsets` one after the other, and nothing changes that section later.
 
 Without that option Bald keeps the pointers, and the stage follows from the one about pointers (`kept_right` in [MachoLinkStarted](../verification/MachoLinkStarted.lean)).
+
+### Reading the file
+
+`header_readable` in [MachoReadableStage](../verification/aeneas/MachoReadableStage.lean) proves the stage `Readable` about the same `write_commands`: dyld, the
+kernel and the unwinder can read the file, and find in it what the writer's input says. The claim has two readers for load commands, one that checks
+images for dyld and one for the kernel, the unwinder and debuggers. Both find the same (`Commands.read_view` and `Commands.runtime_read`).
+
+[MachoLinkBaldReadable](../verification/MachoLinkBaldReadable.lean) sorts what `Readable` asks for by who owes it (`Commands.readable`):
+
+| Condition | About | Who shows it |
+| --- | --- | --- |
+| `Marked` | Flags, entry point, and name of a dylib | Proved (`marked`) |
+| `Guarded` | What a program may do with its memory | Proved (`guarded`), given that of segments with data (`Sound.access`) and that nothing lies on the first page |
+| `Closed` | Tables lie one behind the other in `__LINKEDIT`, which ends the file | Proved (`closed`). `place_follows` in [MachoLinkeditPlace](../verification/aeneas/MachoLinkeditPlace.lean) gives the places |
+| `Used.signature` | The kernel accepts each page | Proved for `encode` in [bald-macho-sign](../crates/bald-macho-sign/src/lib.rs) (`signature_accepted` in [MachoSealAccepted](../verification/aeneas/MachoSealAccepted.lean)) |
+| `Laid` | Segments and sections are apart, on pages, and in the file | Addresses |
+| `Listed` | Pointers, exports, symbols, stubs and initializers | Fields, and pointers and startup |
+| The rest of `Used` | Unwind rows, function starts and thread-local variables | Unwinding, and pointers and startup |
+
+On 2026-12-30 all 179 images that Bald makes for the [programs](../verification/macho_link_programs.py) met `Sound`, `Marked` and `Closed`.
+
+Not proved: that the numbers get from `LinkeditLayout` to the writer and to the signer, that `paired_page_hashes` hashes pages as `page_hashes` does, and that
+`write_uuid` finds the UUID's place.
 
 ### Libraries
 

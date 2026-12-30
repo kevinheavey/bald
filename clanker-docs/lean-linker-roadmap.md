@@ -4035,11 +4035,13 @@ Stages `Asked`, `Libraries` and `Readable` of [the Mach-O claim](macho-link-clai
 - [The header and all load commands](macho-link-claim.md#header-and-load-commands) are as `Asked` wants, given what the writer's input stands for (`header_asked`).
 - [The libraries](macho-link-claim.md#libraries) are as `Libraries` wants, apart from three kinds of links where the claim may have to change (`libraries_right`).
   A library's place in the image is the one that `Assigned.Written` asks for (`places_right`).
+- [The file can be read](macho-link-claim.md#reading-the-file), as `Readable` wants (`header_readable`), given what the stages for addresses and tables owe. The kernel accepts the
+  signature (`signature_accepted`).
 
 **Next:**
 
 1. Agree with stream 141 on those three cases, then drop the assumptions `Alone` and `Agrees`. The fourth: a library that is both weak and re-exported. The claim takes the last option, Bald and LLD re-export it.
-2. `Readable`, which is about the whole file: places in `__LINKEDIT` and the signature are proved, and the other stages give what it says of tables.
+2. [What is left of `Readable`](macho-link-claim.md#reading-the-file) between Bald's crates: page hashes in pairs, the UUID's place, and who passes the numbers on.
 
 **Done when** the three stages and the libraries of `Assigned.Written` are proved about Bald, given what the table lists.
 
