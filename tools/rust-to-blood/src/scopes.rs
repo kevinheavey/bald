@@ -98,7 +98,7 @@ impl<'tcx> Tr<'tcx> {
                 .extend(def.all_fields().map(|f| self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args)))),
             ty::Adt(def, args) => match self.path(def.did()).as_str() {
                 "std::sync::atomic::Atomic" => most = Shares::Changes,
-                "std::sync::Mutex" => {
+                "std::sync::Mutex" if self.cell_lock(t).is_none() => {
                     most = Shares::Changes;
                     parts.push(args.type_at(0));
                 }

@@ -75,7 +75,8 @@ impl<'tcx> Tr<'tcx> {
         let first = args.type_at(0);
         Ok(Some(match name {
             "BTreeMap" | "BTreeSet" => {
-                if !self.has_order(first) {
+                let array = self.is_array_key(first);
+                if !array && !self.has_order(first) {
                     return no(span, format!("a tree ordered by `{first}`"));
                 }
                 if self.changes(t) {
@@ -85,7 +86,7 @@ impl<'tcx> Tr<'tcx> {
                 if self.holds_twin(first) {
                     return no(span, format!("a tree ordered by `{first}`"));
                 }
-                let key = self.kept(first, span)?;
+                let key = if array { self.array_key(first, span)? } else { self.kept(first, span)? };
                 if name == "BTreeSet" {
                     format!("std.BTreeSet<{key}>")
                 } else {
@@ -517,6 +518,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             return Ok(format!("{name} {{ key: {} }}", x.trim_start_matches("move ")));
         }
+        if tree && self.tr.is_array_key(key) {
+            if given.peel_refs() != key {
+                return no(span, format!("finding a `{key}` by a `{given}`"));
+            }
+            return Ok(self.own_array(x.trim_start_matches("move "), key, span)?.unwrap());
+        }
         let (given, key) = (given.peel_refs(), key.peel_refs());
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
         let x = x.trim_start_matches("move ").to_owned();
@@ -588,7 +595,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         if !tree && self.tr.table_key(key, span)?.is_some() {
             return self.sought_key(x.to_owned(), given, key, tree, span);
         }
-        self.to_keep(tree, x, given, span)
+        match if tree { self.own_array(x, given, span)? } else { None } {
+            Some(text) => Ok(text),
+            None => self.to_keep(tree, x, given, span),
+        }
     }
 
     pub fn empty_collection(&self, t: Ty<'tcx>) -> Option<&'static str> {
@@ -685,6 +695,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             Part::Keys => ("keys", "std.BTreeMap.keys_cloned"),
             Part::Values => ("values", "rs.tree_values"),
         };
+        let name = if part == Part::Entries && !map { "items" } else { hint };
+        if part != Part::Values
+            && let Some(list) = self.listed_arrays(tree, args.type_at(0), name, span)?
+        {
+            return self.tree_items(hint, &list, item, map && part == Part::Entries, t.is_ref(), span);
+        }
         self.tree_items(hint, &format!("{call}({tree})"), item, map && part == Part::Entries, t.is_ref(), span)
     }
 
@@ -764,6 +780,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 return self.range_pipe(&range, Some(args[1]), span).map(Some);
             }
             "BTreeSet::difference" | "BTreeSet::intersection" => {
+                self.no_array_key(t, name, span)?;
                 let sets = self.operands(args, |cx, _, e| cx.steady(e))?;
                 let of = generic_first(t.peel_refs());
                 if self.tr.ty(t, span)? != self.tr.ty(self.et(args[1]), span)? {
@@ -815,6 +832,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let t = self.et(args[0]).peel_refs();
         let map = self.tr.adt_is(t, "BTreeMap");
         let key = generic_first(t);
+        self.no_array_key(t, "a range", span)?;
         let tree = self.steady(args[0])?;
         let ends = self.range_bounds(args[1], key, span)?;
         let kind = if map { "tree" } else { "set" };
@@ -1028,6 +1046,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             cx.push(line);
             Ok(Some("()".to_owned()))
         };
+        if !matches!(
+            method,
+            "len" | "is_empty" | "clear" | "insert" | "contains_key" | "contains" | "get" | "index" | "remove"
+        ) {
+            self.no_array_key(of, name, span)?;
+        }
         Ok(Some(match (method, kind) {
             ("len" | "is_empty", _) => format!("{owner}.{method}({})", self.place(first)?),
             ("clear", _) => {
@@ -1173,9 +1197,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// `insert` as a statement, which gives nothing back.
     pub fn fill_tree(&mut self, args: &[ExprId], span: Span) -> R<()> {
         let mut texts = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
-        for (x, &e) in texts.iter_mut().zip(args).skip(1) {
+        for (i, (x, &e)) in texts.iter_mut().zip(args).enumerate().skip(1) {
             let given = self.et(e);
-            *x = self.own(x, given, span)?;
+            *x = if i == 1 { self.key_to_keep(true, x, given, given, span)? } else { self.own(x, given, span)? };
         }
         self.push(format!("std.BTreeMap.insert(mut {}, {}, {})", texts[0], texts[1], texts[2]));
         Ok(())

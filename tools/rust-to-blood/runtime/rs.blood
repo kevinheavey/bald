@@ -1179,6 +1179,15 @@ pub fn File.set_len(f: File, len: u64) -> Result<(), IoError> needs { std.sys.Fs
     io_result(move r)
 }
 
+/// Blood's own way to do this is private. The number is Linux's `F_DUPFD_CLOEXEC`.
+pub fn File.try_clone(f: File) -> Result<File, IoError> needs { std.os.Libc } {
+    let r: Result<i32, std.os.Errno> = try std.os.Libc.fcntl(f.fd, 1030, 3)
+    match r {
+        .Ok(fd) => .Ok(File { fd: fd })
+        .Err(e) => .Err(.Os(e.code))
+    }
+}
+
 pub fn File.lock(f: File) -> Result<(), IoError> needs { std.sys.Fs } {
     let fd = std.os.from_raw(f.fd)
     let r: Result<(), std.sys.IoError> = try std.sys.Fs.lock(fd, .Exclusive)
@@ -1418,6 +1427,70 @@ pub fn join_paths(parts: [Vec<u8>]) -> Result<Vec<u8>, JoinPathsError> {
 pub fn exit<T>(code: i32) -> T needs { std.sys.Process } {
     std.sys.Process.exit((code & 255).to_u8())
     unreachable<T>()
+}
+
+/// A `BufWriter`. Blood has none of a file.
+pub struct BufWriter {
+    to: File
+    /// Whether the file is dropped elsewhere.
+    lent: bool
+    held: Vec<u8>
+    room: u64
+}
+
+pub fn BufWriter.new(move to: File, lent: bool, room: u64) -> BufWriter {
+    BufWriter { to: move to, lent: lent, held: [], room: room }
+}
+
+pub fn BufWriter.take(mut w: BufWriter) -> BufWriter {
+    let held = std.mem.replace(mut w.held, [])
+    BufWriter { to: File.take(mut w.to), lent: w.lent, held: move held, room: w.room }
+}
+
+pub fn BufWriter.drop(mut w: BufWriter) needs { std.sys.Fs, std.os.Libc } {
+    if w.to.fd < 0 { return }
+    let _ = BufWriter.flush(mut w)
+    if w.lent { w.to.fd = -1 } else { File.drop(mut w.to) }
+}
+
+pub fn BufWriter.debug(mut _out: str, _w: BufWriter) { panic<()>("the text of a writer is not translated") }
+
+/// An error leaves what the file did not take.
+pub fn BufWriter.flush(mut w: BufWriter) -> Result<(), IoError> needs { std.os.Libc } {
+    let done: u64 = 0
+    let result: Result<(), IoError> = .Ok(())
+    while done < w.held.len() {
+        let r: Result<i64, std.os.Errno> = try std.os.Libc.write(w.to.fd, w.held[done..])
+        match r {
+            .Ok(n) => {
+                if n == 0 {
+                    result = .Err(.Message(.WriteZero, "failed to write the buffered data"))
+                    break
+                }
+                done += n.to_u64()
+            }
+            .Err(e) => {
+                if e.code != std.os.EINTR {
+                    result = .Err(.Os(e.code))
+                    break
+                }
+            }
+        }
+    }
+    w.held.drop_front(done)
+    result
+}
+
+pub fn BufWriter.write_all(mut w: BufWriter, bytes: [u8]) -> Result<(), IoError> needs { std.sys.Fs, std.os.Libc } {
+    if bytes.len() > w.room - w.held.len() {
+        match BufWriter.flush(mut w) {
+            .Ok(_) => {}
+            .Err(e) => { return .Err(move e) }
+        }
+    }
+    if bytes.len() >= w.room { return File.write_all(w.to, bytes) }
+    w.held.push_bytes(bytes)
+    .Ok(())
 }
 
 pub struct Stdout {}
@@ -2113,14 +2186,16 @@ pub fn insert<T>(mut v: Vec<T>, i: u64, move x: T) {
 pub fn drain<T>(mut v: Vec<T>, from: u64, to: u64) -> Vec<T> {
     if from > to { panic<()>("slice index starts at $from but ends at $to") }
     if to > v.len() { panic<()>("range end index $to out of range for slice of length ${v.len()}") }
-    let kept: Vec<T> = Vec.with_capacity(v.len() - (to - from))
-    let out: Vec<T> = Vec.with_capacity(to - from)
-    let i: u64 = 0
-    for x in move v {
-        if i >= from && i < to { out.push(x) } else { kept.push(x) }
-        i += 1
+    let rest: Vec<T> = Vec.with_capacity(v.len() - to)
+    while v.len() > to {
+        if v.try_pop() is .Some(x) { rest.push(x) }
     }
-    v = move kept
+    let out: Vec<T> = Vec.with_capacity(to - from)
+    while v.len() > from {
+        if v.try_pop() is .Some(x) { out.push(x) }
+    }
+    out.reverse()
+    while rest.try_pop() is .Some(x) { v.push(x) }
     out
 }
 
@@ -2891,7 +2966,7 @@ pub fn trim_end_matches(s: str, cut: u32 -> bool) -> view str {
 }
 
 pub fn truncate_text(mut s: str, len: u64) {
-    if len < s.len() { s = s[0..len].to_owned() }
+    if len < s.len() { s = s[0..len].clone() }
 }
 
 pub fn pop_char(mut s: str) -> Option<u32> {
@@ -3773,6 +3848,20 @@ pub fn Arc.into_value<T>(move x: Arc<T>) -> T {
     Box.take(mut x.value)
 }
 
+/// An `Arc` of a map as an `Arc<dyn AsRef<[u8]>>`.
+pub fn SharedMap.to_vec(m: SharedMap) -> Vec<u8> {
+    std.hot.with_box<Vec<u8>, Vec<u8>>(m.raw, |v: Vec<u8>| -> Vec<u8> { std.slice.to_vec(v[..]) })
+}
+
+/// `Option::as_ref`.
+@inline
+pub fn as_ref<T>(x: Option<T>) -> Option<view T> {
+    match x {
+        .Some(v) => .Some(v)
+        .None => .None
+    }
+}
+
 /// `OnceCell::set` and `OnceLock::set`
 pub fn once_set<T: std.Copy + std.Storable>(cell: std.cell.Cell<Option<T>>, value: T) -> Result<(), T> {
     if cell.get() is .Some(_) { return .Err(value) }
@@ -4147,6 +4236,45 @@ pub fn Held.look<T>(h: Held<T>) -> Option<view T> from { h } {
         .Some(v) => .Some(v)
         .None => .None
     }
+}
+
+/// A `Mutex` that no other thread sees: has the number of a `std.hot` box with its value, 0 for
+/// `None`, or the greatest number while a guard has the value. Boxes are left as those of `Once` are.
+pub struct Lock<T> { raw: std.cell.Cell<u64> }
+
+pub fn Lock.new<T: std.Storable>(move value: Option<T>) -> Lock<T> {
+    let made = Lock<T> { raw: std.cell.Cell.new(std.u64.MAX) }
+    Lock.back<T>(made, move value)
+    move made
+}
+
+pub fn Lock.is_held<T>(lock: Lock<T>) -> bool { lock.raw.get() == std.u64.MAX }
+
+/// Rust waits for ever if the thread has the lock already.
+pub fn Lock.take<T: std.Storable>(lock: Lock<T>) -> Option<T> {
+    let raw = lock.raw.get()
+    if raw == std.u64.MAX { panic<()>("a lock that its own thread holds") }
+    lock.raw.set(std.u64.MAX)
+    if raw == 0 { .None } else { .Some(std.hot.box_into_inner<T>(raw)) }
+}
+
+/// One of a lock whose value is no `Option`.
+pub fn Lock.value<T: std.Storable>(lock: Lock<T>) -> T {
+    match Lock.take<T>(lock) {
+        .Some(v) => v
+        .None => unreachable<T>()
+    }
+}
+
+pub fn Lock.into_option<T: std.Storable>(move lock: Lock<T>) -> Option<T> { Lock.take<T>(lock) }
+
+pub fn Lock.into_inner<T: std.Storable>(move lock: Lock<T>) -> T { Lock.value<T>(lock) }
+
+pub fn Lock.back<T: std.Storable>(lock: Lock<T>, move value: Option<T>) {
+    lock.raw.set(match move value {
+        .Some(v) => std.hot.box_new<T>(move v)
+        .None => 0
+    })
 }
 
 /// The hashers of `twox_hash`, which give the same for all that was written as for its parts.

@@ -40,6 +40,13 @@ pub fn is_mut_ref(t: Ty<'_>) -> bool {
     t.ref_mutability() == Some(ty::Mutability::Mut)
 }
 
+fn view_of_box(t: Ty<'_>) -> bool {
+    t.is_ref()
+        && t.peel_refs()
+            .boxed_ty()
+            .is_some_and(|of| !of.is_slice() && !of.is_str() && !matches!(of.kind(), ty::Dynamic(..)))
+}
+
 pub fn irrefutable(pat: &Pat<'_>) -> bool {
     match &pat.kind {
         PatKind::Wild | PatKind::Binding { subpattern: None, .. } => true,
@@ -48,6 +55,13 @@ pub fn irrefutable(pat: &Pat<'_>) -> bool {
         PatKind::Array { prefix, slice: None, suffix } if suffix.is_empty() => prefix.iter().all(irrefutable),
         _ => false,
     }
+}
+
+fn borrows(pat: &Pat<'_>) -> bool {
+    let mut found = false;
+    let by_reference = |p: &Pat<'_>| matches!(p.kind, PatKind::Binding { mode, .. } if mode.0 != rustc_hir::ByRef::No);
+    pat.walk_always(|p| found |= by_reference(p));
+    found
 }
 
 pub fn binds(pat: &Pat<'_>) -> bool {
@@ -97,7 +111,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return known.1.clone();
         }
         let shown = self.fresh(name);
-        out.binds.push((var, shown.clone(), t, mutable));
+        // Blood lends what is in a box for longer than an arm only from variables for
+        // a view of the box and one of what is in it.
+        let again = view_of_box(t) && self.output().is_some_and(|t| self.tr.refers(t));
+        out.binds.push((var, shown.clone(), t, mutable || again));
         shown
     }
 
@@ -105,6 +122,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let span = pat.span.source_callsite();
         Ok(match &pat.kind {
             PatKind::Wild => "_".into(),
+            PatKind::Binding { var, .. } if self.tr.dyn_signature(self.tr.called_type(t)).is_some() => {
+                let Some(clo) = self.function_at(&self.asked) else {
+                    return no(span, "a function that is not known here");
+                };
+                self.vars.insert(var.0, Var::Closure(clo));
+                "_".into()
+            }
             PatKind::Binding { name, mode, var, ty, subpattern, .. } => {
                 let ty = self.mono(*ty);
                 if is_mut_ref(ty) && !self.reading && !self.only_read(var.0) {
@@ -117,6 +141,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     ty
                 };
                 let shown = self.pattern_name(var.0, name.as_str(), ty, mode.1.is_mut(), out);
+                self.known_by(&shown);
                 if let Some(sub) = subpattern {
                     let conds = self.probe(sub, &shown, t, out)?;
                     out.conds.extend(conds);
@@ -139,7 +164,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let mut parts = vec!["_".to_owned(); ts.len()];
                     for sub in subpatterns {
                         let i = sub.field.as_usize();
-                        parts[i] = self.pattern_text(&sub.pattern, ts[i], out)?;
+                        parts[i] = self.part_text(&sub.pattern, ts[i], out, &i.to_string())?;
                     }
                     format!("({})", parts.join(", "))
                 }
@@ -148,7 +173,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let mut parts = Vec::new();
                     for sub in subpatterns {
                         let (field, t) = self.field(t, sub.field.as_usize(), span)?;
-                        let text = self.pattern_text(&sub.pattern, t, out)?;
+                        let text = self.part_text(&sub.pattern, t, out, &field)?;
                         if text != "_" {
                             parts.push(if text == field { field } else { format!("{field}: {text}") });
                         }
@@ -169,10 +194,16 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let variant = adt_def.variant(*variant_index);
                 let args = self.mono(*args);
                 let mut parts: Vec<Option<String>> = vec![None; variant.fields.len()];
+                if !self.tr.adt_is(t, "Option") {
+                    self.asked.clear();
+                }
                 for sub in subpatterns {
                     let field = &variant.fields[sub.field];
                     let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
                     let text = self.pattern_text(&sub.pattern, t, out)?;
+                    if self.tr.has_boxed_once(t) && borrows(&sub.pattern) {
+                        return no(span, format!("a pattern that refers to a `{t}`, a cell that Blood would copy"));
+                    }
                     parts[sub.field.as_usize()] = Some(text).filter(|t| t != "_");
                 }
                 let name = variant_name(variant);
@@ -231,11 +262,39 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         })
     }
 
+    /// The same for the value in `text`, of which a function in an `Option` is known.
+    fn pattern_for(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, text: &str) -> R<Tested<'tcx>> {
+        self.asked = text.to_owned();
+        let done = self.pattern(pat, t);
+        self.asked.clear();
+        done
+    }
+
+    /// The text for a part of what `asked` names.
+    fn part_text(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>, part: &str) -> R<String> {
+        let whole = self.asked.clone();
+        if !whole.is_empty() {
+            self.asked.push_str(&format!(".{part}"));
+        }
+        let done = self.pattern_text(pat, t, out);
+        self.asked = whole;
+        done
+    }
+
+    /// The functions in what a pattern is asked about belong to this name.
+    fn known_by(&mut self, name: &str) {
+        if !self.asked.is_empty() {
+            let asked = self.asked.clone();
+            self.same_function(&asked, name);
+        }
+    }
+
     /// Bind the whole value and test it in the guard.
     fn guarded(&mut self, pat: &Pat<'tcx>, t: Ty<'tcx>, out: &mut Tested<'tcx>) -> R<String> {
         let name = self.fresh(if matches!(t.kind(), ty::Slice(_) | ty::Array(..)) { "items" } else { "n" });
         self.fixed.insert(name.clone());
         let before = out.binds.len();
+        self.known_by(&name);
         let conds = self.probe(pat, &name, t, out)?;
         if out.binds[before..]
             .iter()
@@ -278,7 +337,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             PatKind::Variant { .. } => {
                 let mut inner = Tested { binds: std::mem::take(&mut out.binds), ..Tested::default() };
-                let shown = self.pattern_text(pat, t, &mut inner)?;
+                let outer = std::mem::replace(&mut self.asked, text.to_owned());
+                let shown = self.pattern_text(pat, t, &mut inner);
+                self.asked = outer;
+                let shown = shown?;
                 out.binds = inner.binds;
                 conds.push(format!("{text} is {shown}"));
                 conds.extend(inner.conds);
@@ -385,7 +447,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Whether matching this binds `&mut` into a value that has to be taken out.
     pub fn subject_is_mut(&self, pat: &Pat<'tcx>, scrutinee: ExprId) -> bool {
-        !self.reading && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
+        // A function in it is only called.
+        let of = self.et(scrutinee).peel_refs();
+        let calls = !self.tr.function_places(of).is_empty() && self.tr.all_beside(of);
+        !self.reading && !calls && (is_mut_ref(self.et(scrutinee)) && !self.reads_parts(pat) || self.lends_mut(pat))
     }
 
     /// Whether a condition needs the form of `match` that `if_let` writes.
@@ -619,6 +684,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             rustc_hir::MatchSource::ForLoopDesugar => return self.for_loop(e).map(|()| String::new()),
             _ => {}
         }
+        self.match_arms(e, scrutinee, arms, false, discard)
+    }
+
+    /// `partly` if other arms come before these.
+    pub fn match_arms(
+        &mut self,
+        e: ExprId,
+        scrutinee: ExprId,
+        arms: &[thir::ArmId],
+        partly: bool,
+        discard: bool,
+    ) -> R<String> {
+        let span = self.span(e);
+        let thir = self.thir.clone();
         let t = self.et(scrutinee);
         if arms.is_empty() {
             return no(span, "a `match` without arms");
@@ -686,6 +765,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
             return self.chain(scrutinee, &arms, discard, &shown, span);
         }
+        let split = if moves && !mutable && self.guard_nests(arms) {
+            None
+        } else if moves && !mutable {
+            self.split_arms(scrutinee, arms)?
+        } else {
+            None
+        };
+        let (arms, tail) = split.as_ref().map_or((arms, None), |(head, tail)| (head.as_slice(), Some(tail)));
         // Alternatives that need a guard and bind get an arm each.
         let mut list: Vec<(&Pat<'tcx>, &thir::Arm<'tcx>)> = Vec::new();
         for &a in arms {
@@ -695,17 +782,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 _ => list.push((&arm.pattern, arm)),
             }
         }
-        let nested = if moves && !dropped { self.nested_last(&list) } else { None };
+        let nested = if moves && !dropped && tail.is_none() { self.nested_last(&list) } else { None };
         let mut count = list.len();
         let mut texts = Vec::new();
         // Blood cannot leave a value whole in one arm and take it apart in the next.
         let mut nested_text = None;
-        if let (Some(sub), Subject::Value(_)) = (nested, &subject) {
+        if let (Some(sub), Subject::Value(text)) = (nested, &subject) {
             let ((_, last), (pat, a)) = (list.pop().unwrap(), list.pop().unwrap());
             count = list.len() + 1;
             let vars = self.vars.clone();
             let (pat, t) = deref(pat, t);
-            let tested = self.pattern(pat, t)?;
+            let tested = self.pattern_for(pat, t, text)?;
             let guard = self.guard(a.guard.unwrap())?;
             let mut yes = self.changeable(&tested.binds, a.span)?;
             yes.extend(self.body(a.body, discard)?);
@@ -723,20 +810,20 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let mut guarded = false;
         let deep = list.iter().any(|(pat, _)| tests_inside(pat));
         for (i, (pat, a)) in list.into_iter().enumerate() {
-            let last = i + 1 == count && a.guard.is_none();
+            let last = i + 1 == count && a.guard.is_none() && tail.is_none();
             let vars = self.vars.clone();
             let (mut text, mut conds, lines);
             match &subject {
-                Subject::Value(_) => {
+                Subject::Value(whole) => {
                     let (pat, t) = deref(pat, t);
-                    let mut tested = self.pattern(pat, t)?;
+                    let mut tested = self.pattern_for(pat, t, whole)?;
                     let whole =
                         if a.guard.is_none() && deep { self.in_parts(&mut tested, a.span)? } else { Vec::new() };
                     (text, conds) = (tested.text, tested.conds);
                     if last {
                         // Rust has shown that whatever comes here matches.
                         conds.clear();
-                        if guarded && tested.binds.is_empty() {
+                        if (guarded || partly) && tested.binds.is_empty() {
                             text = "_".into();
                         }
                     }
@@ -778,11 +865,29 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             texts.push(arm(&shown, lines, value));
         }
         texts.extend(nested_text);
+        let last = arms.last().map(|&a| &thir[a]);
+        if partly
+            && tail.is_none()
+            && last.is_some_and(|a| a.guard.is_none() && binds(&a.pattern) && !irrefutable(&a.pattern))
+        {
+            let of = self.et(e);
+            let shown = if discard || of.is_never() { "()".to_owned() } else { self.tr.ty(of, span)? };
+            texts.push(format!("_ => rs.panic<{shown}>(\"unreachable\")"));
+        }
+        if let Some(tail) = tail {
+            texts.push(self.left_arm(&subject, (e, scrutinee), tail, discard)?);
+        }
         let head = match &subject {
             Subject::Value(text) => header(text),
             Subject::Mut(place, t) => self.taken_whole(place, *t, span)?,
         };
         Ok(format!("match {head} {{\n{}\n}}", texts.join("\n")))
+    }
+
+    /// See `nested_last`.
+    fn guard_nests(&self, arms: &[thir::ArmId]) -> bool {
+        let list: Vec<_> = arms.iter().map(|&a| (&*self.thir[a].pattern, &self.thir[a])).collect();
+        self.nested_last(&list).is_some()
     }
 
     /// Whether the last arm is what a guarded arm before it leaves: the same variant, whose
@@ -916,6 +1021,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let value = if lent { name.clone() } else { self.passed(name, *t) };
                 lines.push(format!("let {local}: {shown} = {value}"));
                 self.same_places(name, &local);
+                if view_of_box(*t) && !self.is_mutable(*var) {
+                    let of = t.peel_refs().boxed_ty().unwrap();
+                    let within = self.fresh(&base);
+                    lines.push(format!("let {within}: view {} = {local}.view()", self.tr.ty(of, span)?));
+                    self.see_view(&within);
+                    self.opened.insert(local.clone(), within);
+                }
                 self.vars.insert(*var, Var::Text(local));
             }
         }
@@ -1016,7 +1128,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let direct = matches!(pat.kind, PatKind::Variant { .. })
             || matches!(&pat.kind, PatKind::Or { pats } if pats.iter().all(|p| matches!(p.kind, PatKind::Variant { .. })));
         let (shown, conds, binds) = if direct {
-            let tested = self.pattern(pat, t)?;
+            let tested = self.pattern_for(pat, t, &text)?;
             let subject = if text.starts_with("if ") || text.starts_with("(if ") || text.starts_with("match ") {
                 let shown = self.tr.ty(self.et(e), span)?;
                 self.temp("whole", &shown, &text)
@@ -1089,7 +1201,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let text = self.take_let(
             pat,
             *expr,
-            value,
+            (value, self.is_left(*expr, &[self.span(then)])),
             |cx| cx.body(then, discard),
             |cx| match other {
                 Some(e) => cx.body(e, discard),
@@ -1108,7 +1220,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         &mut self,
         pat: &Pat<'tcx>,
         e: ExprId,
-        value: bool,
+        (value, left): (bool, bool),
         yes: impl FnOnce(&mut Self) -> R<Vec<String>>,
         no_: impl FnOnce(&mut Self) -> R<Vec<String>>,
     ) -> R<String> {
@@ -1120,7 +1232,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match subject {
             Subject::Value(text) => {
                 let (pat, t) = deref(pat, t);
-                let tested = self.pattern(pat, t)?;
+                let tested = self.pattern_for(pat, t, &text)?;
                 if self.is_view(&format!("{text}?")) {
                     tested.binds.iter().filter(|b| b.2.is_ref()).for_each(|b| self.see_view(&b.1));
                 }
@@ -1134,7 +1246,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 lines.extend(yes(self)?);
                 first = arm(&shown, lines, value);
                 self.vars = vars;
-                second = arm("_", no_(self)?, value);
+                let back = if left && self.moves(pat) { self.put_back_left(&text, e)? } else { None };
+                let mut lines = no_(self)?;
+                let (rest, back) = back.map_or(("_".to_owned(), None), |(rest, back)| (rest, Some(back)));
+                lines.splice(0..0, back);
+                second = arm(&rest, lines, value);
                 head = header(&text);
             }
             Subject::Mut(place, t) => {
@@ -1199,7 +1315,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         // The names must not be visible in the `else` block.
         let vars = self.vars.clone();
         let (pat, t) = deref(pat, t);
-        let tested = self.pattern(pat, t)?;
+        let tested = self.pattern_for(pat, t, &text)?;
         let after = std::mem::replace(&mut self.vars, vars);
         let mut types = Vec::new();
         for b in &tested.binds {
@@ -1212,12 +1328,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let never = std::mem::replace(&mut self.never, shown.clone());
         let done = self.buffer(|cx| cx.block(other, true));
         self.never = never;
-        let (lines, _) = done?;
+        let (mut lines, _) = done?;
+        let back = if moves && self.is_left(init, &[]) { self.put_back_left(&text, init)? } else { None };
+        let rest = back.as_ref().map_or("_".to_owned(), |b| b.0.clone());
+        lines.splice(0..0, back.map(|b| b.1));
         self.vars = after;
         let last = lines.last().and_then(|l| l.lines().last()).unwrap_or("").to_owned();
         let leaves = ["return", "break", "continue"].iter().any(|k| last.starts_with(k));
         let direct = matches!(pat.kind, PatKind::Variant { .. });
-        if leaves && direct && tested.conds.is_empty() {
+        if leaves && direct && tested.conds.is_empty() && rest == "_" {
             self.push(format!("let {} = {} else {}", tested.text, header(&text), braces(&lines)));
             for (b, shown) in tested.binds.iter().zip(&types) {
                 if shown.starts_with("view ") {
@@ -1242,7 +1361,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let given: Vec<_> = tested.binds.iter().map(|b| self.passed(&b.1, b.2)).collect();
                 format!("({})", given.join(", "))
             };
-            let other = arm("_", lines, !tested.binds.is_empty());
+            let other = arm(&rest, lines, !tested.binds.is_empty());
             let found = format!("match {} {{\n{test} => {given}\n{other}\n}}", header(&text));
             // An item of a list has only its place for a name.
             let hint = |b: &str| if crate::exprs::is_name(b) { b.to_owned() } else { "part".to_owned() };
@@ -1319,7 +1438,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             || !option && self.tr.adt_is(output, "Result") && args.type_at(1) == out.type_at(1);
         let arms = ["(match ", "match "].iter().any(|m| text.starts_with(m));
         let bare = arms && ["=> .Some(", "=> .None", "=> .Ok(", "=> .Err("].iter().any(|v| text.contains(v));
-        if bare || crate::models::bare_choice(&text) {
+        if bare || text.starts_with("std.mem.replace(") || crate::models::bare_choice(&text) {
             // Blood knows the type of such arms only from a variable.
             let shown = self.tr.ty(t, span)?;
             text = self.temp("found", &shown, &text);
@@ -1358,6 +1477,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         };
         if discard {
             return Ok(if args.type_at(0).is_unit() && !same { result } else { format!("let _ = {result}") });
+        }
+        if option && self.tr.maybe_signature(t).is_none() && !self.tr.function_places(t).is_empty() {
+            let shown = self.tr.ty(args.type_at(0), span)?;
+            let name = self.temp("asked", &shown, &result);
+            self.same_function(&text, &name);
+            return Ok(name);
         }
         Ok(result)
     }

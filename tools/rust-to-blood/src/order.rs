@@ -602,3 +602,18 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(Pipe { src: Src::Table(Box::new(src)), stages: Vec::new(), item, from: item, live: false })
     }
 }
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether a variable is assigned after this expression, or a `Copy` one is changed in another way.
+    pub fn assigned_after(&self, var: HirId, e: ExprId, copy: bool) -> bool {
+        self.thir.exprs.iter_enumerated().any(|(id, found)| {
+            let place = match found.kind {
+                ExprKind::Assign { lhs, .. } => lhs,
+                ExprKind::AssignOp { lhs, .. } if copy => lhs,
+                ExprKind::Borrow { borrow_kind: rustc_middle::mir::BorrowKind::Mut { .. }, arg } if copy => arg,
+                _ => return false,
+            };
+            id.as_usize() > e.as_usize() && root(&self.thir, place) == Some(var)
+        })
+    }
+}
