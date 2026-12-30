@@ -499,9 +499,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if self.tr.is_random_error(t) && spec.plain() => {
                     Some(format!("\"OS Error: ${{{x}.code}}\""))
                 }
-                ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
-                    Some("\"out of range integral type conversion attempted\"".into())
-                }
+                ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => Some(format!("rs.TryFromIntError.text({x})")),
                 _ => None,
             };
             if let Some(text) = text {
@@ -699,7 +697,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 format!("std.text.push(mut {out}, rs.PodCastError.text({x}))")
             }
             ty::Adt(..) if self.tr.adt_is(t, "TryFromIntError") => {
-                format!("std.text.push(mut {out}, \"TryFromIntError(())\")")
+                format!("rs.TryFromIntError.debug(mut {out}, {x}, {alternate})")
             }
             ty::Adt(..) if self.tr.adt_is(t, "TryFromSliceError") => {
                 format!("std.text.push(mut {out}, \"TryFromSliceError(())\")")

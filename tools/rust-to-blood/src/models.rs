@@ -305,6 +305,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 self.push(format!("if !({cond}) {{ rs.panic<()>({message}) }}"));
                 Some(place)
             }
+            "Cow::to_mut" => Some(self.cow_place(args[0], span)?),
             "Option::get_or_insert" | "Option::get_or_insert_with" | "Option::insert" => {
                 let place = self.fill(&name, args, span)?;
                 let item = generic_first(self.et(args[0]).peel_refs());
@@ -1046,10 +1047,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     } else {
                         format!("({back}) == {x}")
                     };
+                    let below =
+                        if matches!(from.kind(), ty::Int(_)) { format!("{x}.hi < 0") } else { "false".to_owned() };
                     return Ok(self.temp(
                         "narrow",
                         &shown,
-                        &format!("if {same} {{ .Ok({low}) }} else {{ .Err(rs.TryFromIntError {{}}) }}"),
+                        &format!("if {same} {{ .Ok({low}) }} else {{ .Err(rs.TryFromIntError {{ below: {below} }}) }}"),
                     ));
                 }
                 if let (Some(from), Some(to)) = (self.int_name(from), self.int_name(to)) {
@@ -2232,7 +2235,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Some(match method {
             "unwrap" | "expect" if !result => {
                 let message = if method == "expect" { Some(self.view(args[1])?) } else { None };
-                if !item.is_ref() {
+                // In a loop, Blood takes views that come out of a function for some that leave the turn.
+                if !item.is_ref() && !(!self.loops.is_empty() && self.tr.holds_view(item)) {
                     return Ok(Some(match message {
                         Some(m) => format!("rs.expect({subject}, {m})"),
                         None => format!("rs.unwrap({subject})"),
@@ -2307,6 +2311,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let name = self.temp("list", &shown, &text);
                     self.see_view(&name);
                     name
+                } else if other.starts_with('"') && output.is_ref() {
+                    // Blood takes the literal for a `str` that is owned where a call lends the result.
+                    self.temp("text", &shown, &text)
                 } else {
                     text
                 }
@@ -2718,7 +2725,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         match owner {
             "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator"
-                if self.tr.is_iterator(self.et(args[0])) || !matches!(method.as_str(), "len" | "is_empty") =>
+                if self.tr.is_iterator(self.et(args[0]).peel_refs())
+                    || !matches!(method.as_str(), "len" | "is_empty") =>
             {
                 if self.tr.is_iterator(t) {
                     return no(span, "an iterator as a value");

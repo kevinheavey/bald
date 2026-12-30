@@ -215,6 +215,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let method = name.rsplit("::").next().unwrap();
         Ok(Some(match (name, args) {
             ("BStr::new" | "ByteSlice::as_bstr" | "ByteSlice::as_bytes" | "BString::as_slice", &[x]) => {
+                if self.is_no_bytes(x) {
+                    return Ok(Some(self.no_bytes()));
+                }
                 self.seen_bytes(x)?
             }
             ("DerefMut::deref_mut", &[x]) => self.mut_place(x)?,

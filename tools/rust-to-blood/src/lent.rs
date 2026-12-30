@@ -169,11 +169,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             let views = self.tr.holds_view(item)
                 && !(self.tr.is_copy(item) && choice.places.iter().all(|p| is_name(p) && !self.in_param(p)));
             let copies = item.is_slice() && self.tr.is_copy(item.builtin_index().unwrap());
-            if item.is_ref() || views || !item.is_sized(self.tr.tcx, self.tr.env()) && !copies {
+            let turned = item.ref_mutability() == Some(ty::Mutability::Not) && self.only_turned(var, init);
+            if item.is_ref() && !turned || views && !turned || !item.is_sized(self.tr.tcx, self.tr.env()) && !copies {
                 return no(span, format!("a choice between places of type `{item}`"));
             }
             let shown = self.tr.ty(item, span)?;
-            let slices = shown.starts_with('[');
+            let slices = shown.starts_with('[') && !turned;
             let places: Vec<(usize, String)> =
                 choice.places.iter().cloned().enumerate().filter(|(n, _)| choice.of_part.contains(&(i, *n))).collect();
             if !self.tr.is_copy(item) && !slices {
@@ -212,6 +213,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                 )
                 .collect();
             let lent = self.temp(name.as_str(), &shown, &format!("match {part} {{\n{}\n}}", arms.join("\n")));
+            if turned {
+                self.fixed.insert(lent.clone());
+                self.see_view(&lent);
+                self.vars.insert(var, Var::Text(lent));
+                self.turned.insert(var, (part, places));
+                continue;
+            }
             for (n, place) in &places {
                 self.keep_lent(if slices {
                     format!("if {part} == {n} {{ std.slice.copy_from(mut {place}, {lent}) }}")
@@ -221,6 +229,61 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             self.vars.insert(var, Var::Text(lent));
         }
+        Ok(true)
+    }
+
+    /// Whether a `&mut &T` is read, and then only written: to the place that was chosen, as Blood takes
+    /// what it refers to for a view of the struct with that place.
+    fn only_turned(&self, var: rustc_hir::HirId, init: ExprId) -> bool {
+        let thir = &self.thir;
+        let names = |e: ExprId| matches!(&thir[self.peel(e)].kind, ExprKind::VarRef { id } if id.0 == var);
+        let looks = |e: ExprId| matches!(&thir[self.peel(e)].kind, ExprKind::Deref { arg } if names(*arg));
+        let mut writes = Vec::new();
+        let (mut all, mut through) = (0, 0);
+        for (_, e) in thir.exprs.iter_enumerated() {
+            match &e.kind {
+                ExprKind::VarRef { id } if id.0 == var => all += 1,
+                ExprKind::Deref { arg } if names(*arg) => through += 1,
+                ExprKind::Assign { lhs, .. } if looks(*lhs) => writes.push(e.span.source_callsite()),
+                ExprKind::Borrow { arg, borrow_kind: rustc_middle::mir::BorrowKind::Mut { .. } } if looks(*arg) => {
+                    return false;
+                }
+                ExprKind::Closure(made) => {
+                    let captures = self.tr.tcx.closure_captures(made.closure_id);
+                    if captures.iter().any(|c| c.get_root_variable() == var) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let [write] = writes[..] else { return false };
+        let made = self.span(init);
+        let again = thir.exprs.iter().any(|e| {
+            let at = e.span.source_callsite();
+            matches!(e.kind, ExprKind::Loop { .. }) && at.contains(write) && !at.contains(made)
+        });
+        let late = thir.exprs.iter().any(|e| {
+            matches!(&e.kind, ExprKind::VarRef { id } if id.0 == var) && e.span.source_callsite().lo() >= write.hi()
+        });
+        all == through && !again && !late
+    }
+
+    /// `*x = y` for such an `x`.
+    pub fn assign_turned(&mut self, lhs: ExprId, rhs: ExprId) -> R<bool> {
+        let ExprKind::Deref { arg } = self.thir[self.peel(lhs)].kind else { return Ok(false) };
+        let ExprKind::VarRef { id } = &self.thir[self.peel(arg)].kind else { return Ok(false) };
+        let Some((chosen, places)) = self.turned.get(&id.0).cloned() else { return Ok(false) };
+        let (t, span) = (self.et(rhs), self.span(rhs));
+        let value = self.val(rhs)?;
+        let value = self.hold(&value, t, "value", span)?;
+        let sets: Vec<_> = (places.iter().enumerate())
+            .map(|(at, (n, place))| match at + 1 == places.len() {
+                true => format!("{{ {place} = {value} }}"),
+                false => format!("if {chosen} == {n} {{ {place} = {value} }}"),
+            })
+            .collect();
+        self.push(sets.join(" else "));
         Ok(true)
     }
 

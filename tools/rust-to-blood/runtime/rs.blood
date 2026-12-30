@@ -56,7 +56,9 @@ pub enum ParseIntError {
 }
 
 @derive(Copy, Eq)
-pub struct TryFromIntError {}
+pub struct TryFromIntError {
+    below: bool
+}
 
 @derive(Copy, Eq)
 pub struct TryFromSliceError {}
@@ -1185,7 +1187,7 @@ pub fn File.metadata(f: File) -> Result<Metadata, IoError> needs { std.sys.Fs } 
 }
 
 pub fn File.set_len(f: File, len: u64) -> Result<(), IoError> needs { std.sys.Fs } {
-    if len > 9223372036854775807 { return .Err(.Message(.InvalidInput, "out of range integral type conversion attempted")) }
+    if len > 9223372036854775807 { return .Err(.Message(.InvalidInput, "number too large to fit in target type")) }
     let fd = std.os.from_raw(f.fd)
     let r: Result<(), std.sys.IoError> = try std.sys.Fs.truncate(fd, len)
     let _ = std.os.into_raw(move fd)
@@ -2545,6 +2547,19 @@ pub fn ParseIntError.text(e: ParseIntError) -> str {
         .NegOverflow => "number too small to fit in target type"
         .Zero => "number would be zero for non-zero type"
     }
+}
+
+pub fn TryFromIntError.text(e: TryFromIntError) -> str {
+    if e.below { "number too small to fit in target type" } else { "number too large to fit in target type" }
+}
+
+pub fn TryFromIntError.debug(mut out: str, e: TryFromIntError, alternate: bool) {
+    let kind: view str = if e.below { "NegOverflow" } else { "PosOverflow" }
+    std.text.push(mut out, "TryFromIntError(")
+    if alternate { std.text.push(mut out, "\n    ") }
+    std.text.push(mut out, kind)
+    if alternate { std.text.push(mut out, ",\n") }
+    std.text.push(mut out, ")")
 }
 
 pub fn ParseIntError.debug(mut out: str, e: ParseIntError) {

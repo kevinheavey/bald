@@ -10,6 +10,7 @@ bald-args-brackets
 bald-args-build-id
 bald-args-gnu-clusters
 bald-args-last-wins
+bald-args-macho
 bald-args-threads
 bald-args-words
 bald-args-z-switches
@@ -20,6 +21,7 @@ bald-balanced-partition
 bald-binary-write
 bald-build-runtime
 bald-bumpalloc-classes
+bald-c2
 bald-cache-output-identity
 bald-cache-output-metadata
 bald-chroot
@@ -27,7 +29,11 @@ bald-code-addresses
 bald-code-rewrite
 bald-codeview-incremental
 bald-codeview-types
+bald-coff
+bald-coff-archive
 bald-coff-directive-option
+bald-coff-directives
+bald-coff-index
 bald-coff-types
 bald-ctf-validate
 bald-driver-options
@@ -190,6 +196,7 @@ bald-pdb-type-facts
 bald-pe-archive-offers
 bald-pe-arm64ec-names
 bald-pe-asan-libs
+bald-pe-common-chunks
 bald-pe-fast-reloc
 bald-pe-icf-types
 bald-pe-incr-collected
@@ -199,13 +206,16 @@ bald-pe-incr-place-aliases
 bald-pe-incr-placed
 bald-pe-incr-pseudo-patch
 bald-pe-incr-sections
+bald-pe-incr-select
 bald-pe-incr-unwinds
 bald-pe-library-machine
 bald-pe-output-field
 bald-pe-reloc-field
 bald-pe-resource-values
 bald-pe-resources
+bald-pe-symbol-declarations
 bald-pe-warning
+bald-pe-write-reloc
 bald-performance-policy
 bald-pool-policy
 bald-pressure-stall

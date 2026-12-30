@@ -180,7 +180,9 @@ fn try_from(from: &str, to: &str) -> String {
     if tests.is_empty() {
         format!(".Ok({value})")
     } else {
-        format!("if {} {{ .Err(rs.TryFromIntError {{}}) }} else {{ .Ok({value}) }}", tests.join(" || "))
+        // The error says at which end the number is out.
+        let below = if tests.len() == 2 { &tests[0] } else { &(low < least).to_string() };
+        format!("if {} {{ .Err(rs.TryFromIntError {{ below: {below} }}) }} else {{ .Ok({value}) }}", tests.join(" || "))
     }
 }
 

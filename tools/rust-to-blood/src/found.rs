@@ -51,7 +51,7 @@ const LOOKS: &[&str] = &[
 ];
 
 /// A pattern for a place that is already behind its reference.
-fn behind<'a, 'tcx>(mut pat: &'a Pat<'tcx>, t: Ty<'tcx>) -> (&'a Pat<'tcx>, Ty<'tcx>) {
+pub fn behind<'a, 'tcx>(mut pat: &'a Pat<'tcx>, t: Ty<'tcx>) -> (&'a Pat<'tcx>, Ty<'tcx>) {
     while let (PatKind::Deref { subpattern, .. }, false) = (&pat.kind, t.is_ref()) {
         pat = subpattern;
     }

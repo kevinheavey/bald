@@ -58,6 +58,7 @@ mod or_insert;
 mod order;
 mod outside;
 mod own_option;
+mod owned_part;
 mod parallel;
 mod parts;
 mod paths;
@@ -328,10 +329,15 @@ fn main() {
                 let name = directory.file_name().unwrap().to_str().unwrap().replace('-', "_");
                 crates.push(merge::Dependency { name, directory, features: Vec::new(), env: Vec::new() });
             }
-            "--feature" => match crates.last_mut() {
-                Some(merged) => merged.features.push(value().clone()),
-                None => given.push(format!("--cfg=feature={:?}", value())),
-            },
+            "--feature" => {
+                let feature = value();
+                match crates.last_mut() {
+                    // Such code is instructions that Blood can't call, beside a plain way to the same result.
+                    _ if feature == "simd" => {}
+                    Some(merged) => merged.features.push(feature.clone()),
+                    None => given.push(format!("--cfg=feature={feature:?}")),
+                }
+            }
             "--env" => {
                 let (key, value) = value().split_once('=').expect("--env NAME=VALUE");
                 match crates.last_mut() {

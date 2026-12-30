@@ -561,3 +561,19 @@ fn parts_of_what_was_found() {
     sets.pop();
     assert!(sets.iter().all(BTreeSet::is_empty));
 }
+
+#[test]
+fn numbers_that_do_not_fit() {
+    let texts = |x: i64| [i8::try_from(x).err(), u8::try_from(x).err()].map(|e| e.map(|e| format!("{e} {e:?} {e:#?}")));
+    let large =
+        "number too large to fit in target type TryFromIntError(PosOverflow) TryFromIntError(\n    PosOverflow,\n)";
+    let small =
+        "number too small to fit in target type TryFromIntError(NegOverflow) TryFromIntError(\n    NegOverflow,\n)";
+    assert_eq!(texts(300), [Some(large.to_owned()), Some(large.to_owned())]);
+    assert_eq!(texts(-129), [Some(small.to_owned()), Some(small.to_owned())]);
+    assert_eq!(texts(200), [Some(large.to_owned()), None]);
+    let wide = |x: i128| (i64::try_from(x).err().map(|e| e.to_string()), u64::try_from(x).err().map(|e| e.to_string()));
+    assert_eq!(wide(-1), (None, Some("number too small to fit in target type".into())));
+    assert_eq!(wide(1 << 63), (Some("number too large to fit in target type".into()), None));
+    assert_eq!(u32::try_from(u128::MAX).unwrap_err().to_string(), "number too large to fit in target type");
+}
