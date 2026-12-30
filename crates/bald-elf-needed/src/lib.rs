@@ -226,9 +226,10 @@ fn search<'link>(
         let found = match seen.get(&(name, place.clone())) {
             Some(&found) => found,
             // One a library on the line answers to (by soname, or by the
-            // name it was given) is not looked for.
+            // name it was given) is not looked for. Check the names
+            // first. For copied dependencies, retained walks the line.
             None if (dsos.iter())
-                .any(|dso| retained(dso) && (dso.soname.as_slice() == name || dso.name.as_bytes() == name)) =>
+                .any(|dso| (dso.soname.as_slice() == name || dso.name.as_bytes() == name) && retained(dso)) =>
             {
                 Found::Line
             }
