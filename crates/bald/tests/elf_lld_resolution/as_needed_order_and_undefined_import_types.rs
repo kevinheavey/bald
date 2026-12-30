@@ -40,7 +40,7 @@ fn lld_repeated_as_needed_library_keeps_its_first_position() {
 }
 
 #[test]
-fn lld_common_does_not_retain_an_as_needed_provider() {
+fn as_needed_retains_the_library_when_it_supplies_the_common_storage() {
     let Some((t, linkers)) = setup() else { return };
     let provider = t.obj(
         "common-provider",
@@ -48,15 +48,34 @@ fn lld_common_does_not_retain_an_as_needed_provider() {
          .data\n.globl common\n.type common,@object\n.size common,4\ncommon:.long 9\n",
     );
     t.link_to_ok(&linkers[0], "provider.so", &["-shared", &provider], false);
-    let main = t.obj(
-        "common-consumer",
-        ".text\n.globl _start\n.weak foo\n_start: mov foo@GOTPCREL(%rip),%rax\nret\n.comm common,4,4\n",
-    );
-    for linker in &linkers {
-        t.link_to_ok(linker, "image", &["--as-needed", "provider.so", &main], false);
-        assert!(!read(&t, &["-dW"]).contains("NEEDED"), "{}", linker.display());
-        t.link_to_ok(linker, "image", &["--as-needed", "-u", "foo", "provider.so", &main], false);
-        assert!(read(&t, &["-dW"]).contains("provider.so"), "a real strong request retains the library");
+    // LLD allocates COMMON in the output. Bald takes the initialized definition
+    // from the library if it has room for the entire variable (LLD #73693).
+    let [lld, bald] = &linkers;
+    for size in [4, 8] {
+        let main = t.obj(
+            &format!("common-consumer-{size}"),
+            &format!(
+                ".text\n.globl _start\n.weak foo\n_start: mov foo@GOTPCREL(%rip),%rax\nret\n.comm common,{size},4\n"
+            ),
+        );
+        for (linker, imported) in [(lld, false), (bald, size == 4)] {
+            t.link_to_ok(linker, "image", &["--as-needed", "provider.so", &main], false);
+            let dynamic = read(&t, &["-dW"]);
+            assert_eq!(dynamic.contains("[provider.so]"), imported, "{} {size}: {dynamic}", linker.display());
+            let symbols = read(&t, &["--dyn-syms", "-W"]);
+            let common = symbols
+                .lines()
+                .find(|row| row.split_whitespace().next_back() == Some("common"))
+                .expect("common in .dynsym");
+            assert_eq!(
+                common.split_whitespace().nth(6) == Some("UND"),
+                imported,
+                "{} {size}: {common}",
+                linker.display()
+            );
+            t.link_to_ok(linker, "image", &["--as-needed", "-u", "foo", "provider.so", &main], false);
+            assert!(read(&t, &["-dW"]).contains("[provider.so]"), "a strong request retains the library");
+        }
     }
 }
 
