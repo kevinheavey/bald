@@ -78,7 +78,9 @@ bald-elf-reloc-names
 bald-elf-relr
 bald-elf-replace-arch
 bald-elf-replace-arrays
+bald-elf-replace-filter
 bald-elf-replace-first-copy
+bald-elf-replace-headers
 bald-elf-replace-imports-naming
 bald-elf-replace-localized
 bald-elf-replace-merged
@@ -130,6 +132,7 @@ bald-incremental-slots
 bald-indexed-names
 bald-input-archive
 bald-input-cache-check
+bald-input-cache-image
 bald-input-cache-lookup
 bald-input-cache-merge-scan
 bald-input-errors
@@ -139,8 +142,11 @@ bald-input-fingerprint-branches
 bald-input-generation-note
 bald-input-groups
 bald-input-largest-first
+bald-input-patch-compare
+bald-input-patch-relocs
 bald-input-policy
 bald-input-section-classify
+bald-input-selection
 bald-input-shared
 bald-input-window-proof
 bald-iplt-table
@@ -165,9 +171,12 @@ bald-layout-dyn-options
 bald-layout-file-overlap
 bald-layout-gnu-notes
 bald-layout-input-placement
+bald-layout-partial-sections
 bald-layout-script-groups
 bald-layout-script-phdr-members
 bald-layout-section-overlap
+bald-layout-segment-numbers
+bald-layout-shared-pages
 bald-layout-unloaded
 bald-library-script
 bald-library-target
@@ -181,11 +190,13 @@ bald-llvm-irsymtab-check
 bald-llvm-locate
 bald-llvm-string-set
 bald-lto-control
+bald-lto-request
 bald-macho-arm
 bald-macho-atom-pieces
 bald-macho-chain-encoding
 bald-macho-copy-shape
 bald-macho-driver-selection
+bald-macho-dylib-merge
 bald-macho-export-trie
 bald-macho-ids
 bald-macho-incr-chain-imports
@@ -298,7 +309,9 @@ bald-reloc-recovery-records
 bald-reloc-scan-ppc64-calls
 bald-reloc-scan-tls-rescan
 bald-reloc-scan-x86-64-classes
+bald-reloc-wire
 bald-repeats
+bald-reproduce-archive
 bald-resolve-extract-pipeline
 bald-resolve-group-libraries
 bald-resolve-group-prepared
@@ -331,6 +344,7 @@ bald-sha256
 bald-shared-prefix
 bald-size-readers
 bald-stack-work
+bald-symbol-list
 bald-symbol-pattern
 bald-test-support-eh-frame
 bald-test-support-lto
@@ -349,7 +363,10 @@ bald-veneer-moves
 bald-veneer-pads
 bald-wasm-binary
 bald-wasm-compress
+bald-wasm-data-order
+bald-wasm-dwarf
 bald-wasm-image-layout
+bald-wasm-import-identities
 bald-wasm-imports
 bald-wasm-index-sections
 bald-wasm-lib

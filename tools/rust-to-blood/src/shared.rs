@@ -348,6 +348,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         if own && body.starts_with("a.") {
             return Ok(Some(format!("{}.{method}({})", texts[0], texts[1..].join(", "))));
         }
+        let name = self.atomic_function(method, &shown)?;
+        Ok(Some(format!("{name}({})", texts.join(", "))))
+    }
+
+    /// The function that has the operation in it.
+    pub fn atomic_function(&mut self, method: &str, shown: &str) -> R<String> {
+        let (given, body) = atomic_body(method).unwrap();
         let result = match method {
             "store" => String::new(),
             "compare_exchange" => format!(" -> Result<{shown}, {shown}>"),
@@ -371,7 +378,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 })
             })?;
         self.calls.insert(name.clone());
-        Ok(Some(format!("{name}({})", texts.join(", "))))
+        Ok(name)
     }
 
     fn once_call(

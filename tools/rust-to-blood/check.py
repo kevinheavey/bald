@@ -165,7 +165,8 @@ def externs(crate, libraries, builds):
     merged, others, queue = set(), set(), named(crate, True)
     while queue:
         name = queue.pop()
-        if name == crate or name in merged:
+        # What only another platform needs isn't built.
+        if name == crate or name in merged or name.replace("-", "_") not in libraries:
             continue
         if translatable(name, builds):
             merged.add(name)

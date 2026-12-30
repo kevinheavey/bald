@@ -1,0 +1,8 @@
+
+// Only in packages that call them.
+
+/// The C library's functions, whose last bits differ from those of `std.f64`.
+pub extern service Libm {
+    fn pow(x: f64, y: f64) -> f64 = "pow";
+    fn log2(x: f64) -> f64 = "log2";
+}

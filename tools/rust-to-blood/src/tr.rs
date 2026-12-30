@@ -525,10 +525,17 @@ impl<'tcx> Tr<'tcx> {
                 self.closure_lends(t)
                     || self.closure_gives_view(t) && self.refers(sig.output())
                     || self.closure_takes_lent(t)
+                    || self.closure_moves(t)
                     || self.closure_changes_view(t)
                     || moves_view(t)
                     || self.takes_function(t)
             })
+    }
+
+    /// Whether this is a closure that gives away what it captures. Blood lets no closure do that.
+    fn closure_moves(&self, t: Ty<'tcx>) -> bool {
+        let ty::Closure(_, args) = t.kind() else { return false };
+        args.as_closure().kind_ty().to_opt_closure_kind() == Some(ty::ClosureKind::FnOnce)
     }
 
     /// Whether this is a closure or function that returns a `&mut`.
@@ -673,7 +680,9 @@ impl<'tcx> Tr<'tcx> {
             .filter_map(|e| match &e.kind {
                 rustc_middle::thir::ExprKind::Call { ty, .. } => match ty.kind() {
                     // A `deref` that a crate wrote may be such a function.
-                    ty::FnDef(def, args) if self.tcx.trait_of_assoc(*def).is_some() => {
+                    ty::FnDef(def, args)
+                        if self.tcx.trait_of_assoc(*def).is_some() && self.tcx.item_name(*def).as_str() == "deref" =>
+                    {
                         let args = args.no_bound_vars()?;
                         let found = ty::Instance::try_resolve(self.tcx, env, *def, args).ok().flatten();
                         Some(found.map_or(*def, |i| i.def_id()))
@@ -718,6 +727,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Ref(_, of, ty::Mutability::Mut) => {
                 self.holds_view(*of) || self.lent_fields(*of).iter().any(|f| self.holds_view(f.2.peel_refs()))
             }
+            ty::Tuple(parts) => self.stores_views(parts),
             _ => false,
         })
     }
@@ -1302,7 +1312,16 @@ impl<'tcx> Tr<'tcx> {
                 inputs.push(format!("{mode}{shown}"));
             }
         }
-        Ok(format!("fn({}) -> {}", inputs.join(", "), self.ty(sig.output(), span)?))
+        Ok(format!("fn({}) -> {}", inputs.join(", "), self.given_type(sig.output(), span)?))
+    }
+
+    /// What a function value gives. Blood lets it give no view of a range in its argument, which is copied.
+    pub fn given_type(&mut self, output: Ty<'tcx>, span: Span) -> R<String> {
+        self.ty(if self.gives_range(output) { output.peel_refs() } else { output }, span)
+    }
+
+    pub fn gives_range(&self, output: Ty<'tcx>) -> bool {
+        output.is_ref() && self.adt_is(output.peel_refs(), "Range")
     }
 
     pub fn known_helper(&self, key: &str) -> Option<String> {
@@ -1456,6 +1475,9 @@ impl<'tcx> Tr<'tcx> {
             }
             ty::Float(ty::FloatTy::F64) => {
                 return Ok(format!("std.f64.from_bits(0x{:x})", value.valtree.to_leaf().to_bits_unchecked()));
+            }
+            ty::Float(ty::FloatTy::F32) => {
+                return Ok(format!("std.f32.from_bits(0x{:x})", value.valtree.to_leaf().to_bits_unchecked()));
             }
             ty::Float(_) | ty::RawPtr(..) | ty::FnPtr(..) => return no(span, format!("a constant with a `{t}`")),
             ty::Pat(inner, _) => {
@@ -1812,11 +1834,12 @@ impl<'tcx> Tr<'tcx> {
         let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         let mode = if self.uses("rs.Mode") { ", rs.Mode" } else { "" };
         let place = if self.uses(crate::place::PLACE) { ", rs.Place" } else { "" };
+        let libm = if self.uses(crate::libm::LIBM) { ", rs.Libm" } else { "" };
         let threads = if self.uses("std.sys.Threads") { ", std.sys.Threads.Live" } else { "" };
         let arena = if self.uses("std.mem.Arena") { ", std.mem.Arena" } else { "" };
         let tasks = if self.uses("std.tasks.Tasks") { ", std.tasks.PoolTasks" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{place}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{threads}{tasks}{child}{libc}{mode}{place}{libm}{arena} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

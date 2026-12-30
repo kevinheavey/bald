@@ -375,7 +375,7 @@ impl<'tcx> Cx<'_, 'tcx> {
 }
 
 /// The error type of a `Result`.
-fn error_of(t: Ty<'_>) -> Option<Ty<'_>> {
+pub fn error_of(t: Ty<'_>) -> Option<Ty<'_>> {
     let ty::Adt(_, args) = t.kind() else { return None };
     args.types().nth(1)
 }

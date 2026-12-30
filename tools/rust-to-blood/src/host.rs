@@ -292,6 +292,9 @@ impl Tr<'_> {
         if self.uses(crate::place::PLACE) {
             text.push_str(include_str!("../runtime/place.blood"));
         }
+        if self.uses(crate::libm::LIBM) {
+            text.push_str(include_str!("../runtime/libm.blood"));
+        }
         if self.cause_name.is_empty() {
             return text;
         }

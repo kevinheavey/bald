@@ -1,6 +1,8 @@
 //! `FxHasher` and XXH3, whose results Bald keeps and compares.
 use crate::exprs::Cx;
 use crate::tr::{R, Tr, no};
+use rustc_hir::def::DefKind;
+use rustc_hir::def_id::{DefId, LocalDefId};
 use rustc_middle::thir::ExprId;
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, Ty};
@@ -14,6 +16,27 @@ impl<'tcx> Tr<'tcx> {
 }
 
 impl<'a, 'tcx> Cx<'a, 'tcx> {
+    /// The body of `bald_name_table::keyed::Keys::get`. Rust draws the keys once in each process and
+    /// keeps them in a static, which Blood doesn't have. Here they are always the same: the first bits
+    /// of the fractions of the square roots of 2, 3 and 5. So the hash gives no protection against names
+    /// that were made to have the same one.
+    pub fn fixed_keys(&mut self, def: LocalDefId, keys: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let tcx = self.tr.tcx;
+        let named = |def: DefId, name: &str| self.tr.full_path(def) == name;
+        let ty::Adt(of, _) = keys.kind() else { return Ok(None) };
+        if tcx.item_name(def).as_str() != "get" || !named(of.did(), "bald_name_table::keyed::Keys") {
+            return Ok(None);
+        }
+        // Nothing else calls it.
+        let drawn = tcx
+            .hir_crate_items(())
+            .definitions()
+            .find(|&d| tcx.def_kind(d) == DefKind::Fn && named(d.to_def_id(), "bald_name_table::keyed::draw"));
+        self.tr.translated.extend(drawn);
+        let shown = self.tr.ty(keys, span)?;
+        Ok(Some(format!("{shown} {{ f0: [0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b] }}")))
+    }
+
     pub fn hash_call(&mut self, name: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
         // Without a secret, only a short input has a hash.
         if name == "Hasher::oneshot_with_seed_and_secret" && self.tr.ty(output, span)? == "Result<rs.U128, ()>" {

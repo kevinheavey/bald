@@ -246,22 +246,43 @@ impl<'tcx> Cx<'_, 'tcx> {
         let Some((cond, place)) = self.mut_lookup(args[0])? else { return no(span, "`map` on this lookup") };
         let clo = self.closure_of(args[1])?;
         let (lines, ()) = self.buffer(|cx| {
-            let Clo::Inline { def, args: generic, env } = &clo else {
-                return no(span, "a function that returns `&mut`");
-            };
-            let (thir, body) = thir_of(cx.tr, *def)?;
-            if has_return(&thir) {
-                return no(span, "a `&mut` that a closure returns early");
-            }
-            let part = cx.inside(thir, generic, (**env).clone(), |cx| {
-                if let Some(pat) = cx.thir.clone().params.iter().nth(1).and_then(|p| p.pat.as_ref()) {
-                    cx.bind(pat, &place, by_mut)?;
-                }
-                cx.mut_place(body)
-            })?;
+            let part = cx.mapped_place(&clo, &place, by_mut, span)?;
             cx.sought(&part, sought, span)
         })?;
         self.push(format!("if {cond} {}", braces(&lines)));
+        Ok(())
+    }
+
+    /// The place that a closure refers to when it is given `text`.
+    fn mapped_place(&mut self, clo: &Clo<'tcx>, text: &str, t: Ty<'tcx>, span: Span) -> R<String> {
+        let Clo::Inline { def, args: generic, env } = clo else { return no(span, "a function that returns `&mut`") };
+        let (thir, body) = thir_of(self.tr, *def)?;
+        if has_return(&thir) {
+            return no(span, "a `&mut` that a closure returns early");
+        }
+        self.inside(thir, generic, (**env).clone(), |cx| {
+            if let Some(pat) = cx.thir.clone().params.iter().nth(1).and_then(|p| p.pat.as_ref()) {
+                cx.bind(pat, text, t)?;
+            }
+            cx.mut_place(body)
+        })
+    }
+
+    /// `at.map(|i| &mut list[i])`
+    pub fn seek_known(&mut self, args: &[ExprId], sought: &mut Sought, span: Span) -> R<()> {
+        let of = generic_first(self.et(args[0]));
+        if !self.tr.is_copy(of) || crate::order::holds_mut(self.et(args[0])) {
+            return no(span, "this way to make an `Option<&mut T>`");
+        }
+        let given = self.view(args[0])?;
+        let clo = self.closure_of(args[1])?;
+        let name = self.fresh("known");
+        self.fixed.insert(name.clone());
+        let (lines, ()) = self.buffer(|cx| {
+            let place = cx.mapped_place(&clo, &name, of, span)?;
+            cx.sought(&place, sought, span)
+        })?;
+        self.push(format!("if {given} is .Some({name}) {}", braces(&lines)));
         Ok(())
     }
 
