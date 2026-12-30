@@ -1,4 +1,5 @@
 import MergeStringAll
+import MergeStringIndex
 
 /-! `Strings::merge` and `Strings::address`: each segment's strings are in the pool of its group, and an offset in a string leads to the same place there. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_wasm_strings
@@ -16,10 +17,6 @@ abbrev Key := Std.Usize × Std.Usize
 /-- What `merge_ok` says of a segment and its rows. -/
 def RowsOf (bytes : List Std.U8) (segment : List Std.U8) (rows : Part) : Prop :=
   ∃ ts, Split segment ts ∧ rows.val.map (·.1.val) = starts 0 ts ∧ List.Forall₂ (fun x t => Holds bytes (x : Std.U64 × Std.U64).2.val t) rows.val ts
-
-/-- The index is a map, however it is stored. -/
-def Mapped : Prop := ∀ (i j : strings.PieceIndex) (k : Key) (v : Std.Usize), strings.PieceIndex.insert i k v = ok j →
-  ∀ k', strings.PieceIndex.get j k' = if k' = k then ok (some v) else strings.PieceIndex.get i k'
 
 theorem contents_ok : ∀ (inputs : List (Key × Slice Std.U8)) {iter : core.slice.iter.Iter (Key × Slice Std.U8)} {contents contents' : alloc.vec.Vec (Slice Std.U8)},
     (core.iter.traits.iterator.IteratorSliceIter _).Yields iter inputs → strings.Strings.merge_loop0_loop0 iter contents = ok (contents', none) →
@@ -119,7 +116,7 @@ theorem stops_ok : ∀ (inputs : List (Key × Slice Std.U8)) {iter : core.slice.
       exact ih yields run
 
 /-- The rows go to `pieces`, and the index says where. -/
-theorem pieces_ok (law : Mapped (σ := σ)) {pool : Std.Usize} : ∀ (inputs : List (Key × Slice Std.U8)) (rows : List Part)
+theorem pieces_ok {pool : Std.Usize} : ∀ (inputs : List (Key × Slice Std.U8)) (rows : List Part)
     {iter : core.iter.adapters.zip.Zip (alloc.vec.into_iter.IntoIter (Key × Slice Std.U8)) (alloc.vec.into_iter.IntoIter Part)}
     {i i' : strings.PieceIndex} {ps ps' : alloc.vec.Vec strings.Pieces}, alloc.vec.Vec.val iter.fst = inputs → alloc.vec.Vec.val iter.snd = rows →
     inputs.length = rows.length → strings.Strings.merge_loop0_loop1 iter i ps pool = ok (i', ps') →
@@ -183,7 +180,7 @@ theorem pieces_ok (law : Mapped (σ := σ)) {pool : Std.Usize} : ∀ (inputs : L
     unbind hx with size, h3
     unbind hx with ps1, h4
     cases same hx
-    have here := law _ _ _ _ h2
+    have here := index_ok _ _ _ _ h2
     obtain ⟨new, grown, count, others, found⟩ := ih rows tail tail' (by simpa using len) run
     refine ⟨⟨pool, row, size⟩ :: new, by rw [grown, pushed h4]; simp, by simp [count], fun k no => ?_, fun nodup n k s r one two => ?_⟩
     · rw [others k (fun x mem => no x (List.mem_cons_of_mem _ mem)), here, ite_eq_right fun e => no (key, bytes) (by simp) e.symm]
@@ -211,7 +208,7 @@ def Pooled (s : strings.Strings) (j : Nat) (g : Group) : Prop :=
 def Pure (s : strings.Strings) (j : Nat) (g : Group) : Prop :=
   ∃ pool ns, s.pools.val[j]? = some pool ∧ pool.bytes.val = joined ns ∧ ∀ n ∈ ns, ∃ x ∈ g.2.val, ∃ ts, Split x.2.val ts ∧ n ∈ ts
 
-theorem pools_loop (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : Option bald_par.Par} : ∀ (gs : List Group) {v : alloc.vec.Vec strings.Pool}
+theorem pools_loop (laid : LaysOut (σ := σ)) {par : Option bald_par.Par} : ∀ (gs : List Group) {v : alloc.vec.Vec strings.Pool}
     {i : strings.PieceIndex} {ps : alloc.vec.Vec strings.Pieces} {s : strings.Strings},
     strings.Strings.merge_loop0 gs par v i ps = ok (.Ok s) → (gs.flatMap (·.2.val.map (·.1))).Nodup →
     ∃ pools pieces, s.pools.val = v.val ++ pools ∧ s.pieces.val = ps.val ++ pieces ∧ pools.length = gs.length ∧
@@ -280,7 +277,7 @@ theorem pools_loop (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : 
     have len : inputs.val.length = offsets.val.length := by simpa using merged.length_eq
     rw [List.flatMap_cons, List.nodup_append] at nodup
     obtain ⟨own, theirs, apart⟩ := nodup
-    obtain ⟨new, grown, count, others, found⟩ := pieces_ok law inputs.val offsets.val rfl rfl len h7
+    obtain ⟨new, grown, count, others, found⟩ := pieces_ok inputs.val offsets.val rfl rfl len h7
     obtain ⟨pools, pieces, a, b, c, d, e⟩ := ih run theirs
     have a : s.pools.val = v.val ++ ⟨text, bytes, none⟩ :: pools := by rw [a, pushed h9]; simp
     refine ⟨⟨text, bytes, none⟩ :: pools, new ++ pieces, a, by rw [b, grown]; simp, by simp [c], fun k no => ?_, fun j g at_ => ?_⟩
@@ -312,15 +309,33 @@ theorem pools_loop (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : 
           rw [four]; exact this
 
 /-- **Every segment is in the pool of its group.** Each is in one group, and once. Nothing else is in the pool. -/
-theorem pools_ok (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : Option bald_par.Par} {groups : alloc.collections.btree.map.BTreeMap Str (alloc.vec.Vec (Key × Slice Std.U8)) alloc.alloc.Global}
+theorem pools_ok (laid : LaysOut (σ := σ)) {par : Option bald_par.Par} {groups : alloc.collections.btree.map.BTreeMap Str (alloc.vec.Vec (Key × Slice Std.U8)) alloc.alloc.Global}
     {s : strings.Strings} (run : strings.Strings.merge par groups = ok (.Ok s)) (once : (groups.entries.flatMap (·.2.val.map (·.1))).Nodup) :
     s.pools.val.length = groups.entries.length ∧ ∀ j g, groups.entries[j]? = some g → Pooled s j g ∧ Pure s j g := by
   unfold strings.Strings.merge at run
   unbind run with i, h1
   unbind run with it, h2
   cases same h2
-  obtain ⟨pools, pieces, a, -, c, -, e⟩ := pools_loop laid law groups.entries run once
+  obtain ⟨pools, pieces, a, -, c, -, e⟩ := pools_loop laid groups.entries run once
   exact ⟨by rw [a]; simpa using c, fun j g at_ => by simpa using e j g at_⟩
+
+/-- **A segment starts inside its pool,** where its first string is. -/
+theorem start_ok {s : strings.Strings} {j : Nat} {g : Group} (h : Pooled s j g) {key : Key} {segment : Slice Std.U8} (mem : (key, segment) ∈ g.2.val)
+    (some_ : segment.val ≠ []) : ∃ (at_ : Std.Usize) (p : strings.Pieces) (pool : strings.Pool) (row : Std.U64 × Std.U64),
+      strings.PieceIndex.get s.index key = ok (some at_) ∧ s.pieces.val[at_.val]? = some p ∧ p.pool.val = j ∧ s.pools.val[j]? = some pool ∧
+        p.offsets.val[0]? = some row ∧ row.2.val < pool.bytes.val.length := by
+  obtain ⟨pool, there, -, all⟩ := h
+  obtain ⟨at_, p, found, piece, is, -, ts, split, -, holds⟩ := all key segment mem
+  cases ts with
+  | nil => exact absurd split.all some_
+  | cons t ts =>
+    generalize rows : p.offsets.val = l at holds
+    cases holds with
+    | cons first _ =>
+      refine ⟨at_, p, pool, _, found, piece, is, there, by rw [rows]; rfl, ?_⟩
+      have := congrArg List.length first
+      simp only [List.length_take, List.length_drop, List.length_append, List.length_cons, List.length_nil] at this
+      omega
 
 /-- Where string `j` starts. -/
 theorem starts_at (a : Nat) (ts : List Text) (j : Nat) (lt : j < ts.length) : (starts a ts)[j]? = some (a+(joined (ts.take j)).length) := by
@@ -441,6 +456,7 @@ theorem address_ok {s : strings.Strings} {key : Key} {at_ : Std.Usize} {p : stri
   exact ⟨target, i3, held, (same run).symm, by omega⟩
 
 #print axioms pools_ok
+#print axioms start_ok
 #print axioms address_ok
 
 end MergeStrings

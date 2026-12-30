@@ -237,7 +237,7 @@ Three kinds of body are left out: those that name data or element segments, whos
   a segment that no pool has, it is where the input has it (`alone_placed`). `pooled_placed` needs that the pool holds the string at that place (`Holds`).
   `holds_row` gets this from the rows that `merge` returns, with [WasmLinkStrings](../verification/WasmLinkStrings.lean) for the claim's side.
 - [MergeStringAll](../verification/aeneas/MergeStringAll.lean): `bald_wasm_strings::merge` finds every string of every segment and returns a place where the merged
-  bytes hold it, on any schedule (`merge_ok`). [MergeStringPools](../verification/aeneas/MergeStringPools.lean): each segment is in the pool of its group (`pools_ok`), and an offset
+  bytes hold it, on any schedule (`merge_ok`). [MergeStringPools](../verification/aeneas/MergeStringPools.lean): each segment is in the pool of its group (`pools_ok`) and starts inside it (`start_ok`), and an offset
   in a string leads to the same place of that string in the pool (`address_ok`). That offset may be the string's zero.
 - [EndShareTable](../verification/aeneas/EndShareTable.lean): `bald_string_tail::lay_out` puts each name with a zero after it where it says (`lay_out_ok`). Names may share
   their ends. That the result is as short as it could be is not proved.
@@ -245,7 +245,6 @@ Three kinds of body are left out: those that name data or element segments, whos
 These proofs about strings assume:
 
 - `LaysOut` in `merge_ok` is what `lay_out_wide` and `lay_out_only` prove for a 64-bit host. Each translation has its own copy of the types.
-- `Mapped`: `PieceIndex` is a map. It stores them in two ways, and neither is proved.
 - Each segment is in one group, once.
 - `Honest`: the workers of `lay_out` leave in the table what they wrote there. `UninitVec` is unsafe Rust, which Aeneas doesn't translate.
 
@@ -497,7 +496,9 @@ hypotheses.
 `grouped` in [WasmDataGroups](../verification/aeneas/WasmDataGroups.lean) is about `by_output_segment`, which orders the list first. It only moves the segments, its
 boundaries span the list, and the segments between two boundaries are all those with one name that are thread-local, or all that are not, in the order of the list.
 
-Given, but not proved yet: every segment in the list exists and has an alignment below 2^64, and strings start inside their pool. Links with a saved plan (`replan`) are left out.
+That strings start inside their pool (`Sound`) is proved as `start_ok` in [MergeStringPools](../verification/aeneas/MergeStringPools.lean), about its own copy of the types.
+
+Given, but not proved yet: every segment in the list exists and has an alignment below 2^64. Links with a saved plan (`replan`) are left out.
 
 ### The stack, the heap and the names of these places
 

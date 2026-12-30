@@ -328,3 +328,5 @@ RangeSection	wasm-memory-values	src/range.rs	|| name.is_empty() || tls {	|| name
 RangeBound	wasm-memory-values	src/range.rs	            if first {	            if !first {	some 3	some 5	WasmRange	bound_exact
 SegmentName	wasm-segments	src/segments.rs	is_some_and(|s| s.starts_with('.'))	is_some_and(|s| s.starts_with('_'))	some [46, 100, 97, 116, 97]	some [46, 100, 97, 116, 97, 46, 120]	WasmSegmentName	name_ok
 EntryTwice	wasm-values	src/numbers.rs	if self.known.insert(function) {	if !self.known.insert(function) {	some [9, 7]	some [9]	WasmSlots	add_ok
+IndexDense	wasm-strings	src/strings.rs	NonZeroUsize::new(index + 1).unwrap()	NonZeroUsize::new(index + 2).unwrap()	[some [some 5, none], some [some 5, none]]	[some [some 6, none], some [some 5, none]]	MergeStringIndex	index_ok
+IndexSparse	wasm-strings	src/strings.rs	                values.insert(key, index);	                values.insert((key.1, key.0), index);	[some [some 5, none], some [some 5, none]]	[some [some 5, none], some [none, none]]	MergeStringIndex	index_ok
