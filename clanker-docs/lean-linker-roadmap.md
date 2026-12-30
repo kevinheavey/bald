@@ -3427,16 +3427,20 @@ The same for one stub of an indirect function, if its word has the right relocat
 1. That the file has the `R_X86_64_IRELATIVE` relocations. If the loader applies them (stream 151), `write_iplt` in `bald-output-dyn-relocs` puts one for each resolver after those
    of the PLT and changes no other byte, and the claim reads them from the file as it should ([LoaderIplt](../verification/aeneas/LoaderIplt.lean), `written`, `kept`, `listed`). This is about
    Bald's own loop, for x86-64, with the places of the sections given. [IpltRecords](../verification/aeneas/IpltRecords.lean) says what each does for its stub. Without a table for
-   the PLT they go to `.rela.dyn` in the same way ([LoaderIfunc](../verification/aeneas/LoaderIfunc.lean), `written_dyn`, `kept_dyn`). Next: the relocations by name
-   (`write_imports_and_ifuncs`), and `Proper` of `LoaderRows` for all of them. Stream 149 has static programs (`write_iplt` in `bald-output-synthetic`) and proves that each resolver is that of an indirect function
+   the PLT they go to `.rela.dyn` in the same way ([LoaderIfunc](../verification/aeneas/LoaderIfunc.lean), `written_dyn`, `kept_dyn`).
+   For the relocations by name, `write_imports_and_ifuncs` writes `R_X86_64_GLOB_DAT` for each GOT word of a name that the loader finds, and `R_X86_64_COPY` for each copied variable and
+   for each other name of it that needs one ([LoaderImports](../verification/aeneas/LoaderImports.lean), `by_name`; the claim reads them as meant, `LoaderRead`). [RelaTable](../verification/aeneas/RelaTable.lean) has a lemma for
+   any such loop. Next: the other writers of `.rela.dyn` in the same way, and `Proper` of `LoaderRows` for all of them. Stream 149 has static programs (`write_iplt` in `bald-output-synthetic`) and proves that each resolver is that of an indirect function
    in an input.
 2. The words of the GOT and their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`). `GotWords` already says what each way of filling
    a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), but not that the
    writers put it into the file. `TlsRecords` has the relocations of thread-local entries.
    [GotStores](../verification/aeneas/GotStores.lean) has the numbers that `got::write` in `bald-output-content-tables` stores, and joins them with `GotWords` for programs at a fixed address.
    [GotFilled](../verification/aeneas/GotFilled.lean) joins both parts, for thread-local entries of every kind of output and for addresses that move with the file, also by the packed table.
-   [PackedSlots](../verification/aeneas/PackedSlots.lean) proves which words are in the packed table: those that move and have no other relocation. Next: the relocations by name
-   (`R_X86_64_GLOB_DAT`), and `Packed` of `GotFilled` from the encoder's proof (`RelrLoader`). The loops that write the words are not translated.
+   [PackedSlots](../verification/aeneas/PackedSlots.lean) proves which words are in the packed table: those that move and have no other relocation. `write_relr` writes the table of
+   the encoder into `.relr.dyn`, with padding behind it, and the claim's reader gets all addresses back ([LoaderPackedRead](../verification/aeneas/LoaderPackedRead.lean), `in_file`). It refuses a
+   section that a retry of the layout kept although no address was left, which a loader would accept. Next: `Packed` of `GotFilled` from this and from the list of addresses that `bald-relr-collect`
+   gives the encoder. The loops that write the words are not translated.
    The quick way to write 64 or more addresses (`write_addresses`) is proved on `claude/stream-146-got`: each word gets the number of its entry, and nothing else changes. To land, it waits for
    [stream 157](#shared-parts) to translate `context` on an option with a writable borrow. The rest of `got::write` fails with an internal error of Aeneas, which 157 has too.
    That it writes nothing if the loader fills the whole table is right ([GotSpan](../verification/aeneas/GotSpan.lean)).

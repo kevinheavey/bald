@@ -62,4 +62,40 @@ def moved (own : Bool) : Option (List (Nat × Nat)) := match (write_ifunc_record
 def LoaderIfuncAll := moved true
 /-- The table of the PLT has them. -/
 def LoaderIfuncOwn := moved false
+
+/-! The relocations by name: two GOT words, a copy, one that repeats it, and two more names of the variable, of which the second needs a copy of its own. -/
+open bald_got_key bald_layout_types in
+def named : Option (List (Nat × Nat)) :=
+  let word (g : Std.U32) : GotEntry := .Addr (.Global g)
+  let copy (duplicate : Bool) : CopyRelocation := { (by blank : CopyRelocation) with global := 2#u32, duplicate, address := 0x6000#u64 }
+  let second (own : Bool) : CopyAlias := { (by blank : CopyAlias) with index := 4#u32, copy_record := own }
+  let layout := { layout with got := { layout.got with offsets := ⟨[(word 0#u32,0#u64),(word 1#u32,8#u64)]⟩ } }
+  let dynamic := { dynamic with glob_dat := slice [0#u32,1#u32], copies := slice [copy false,copy true], copy_aliases := slice [second false,second true], dynsym_map := .Dense (.from [1#u32,2#u32,3#u32] (by scalar_tac)) }
+  match (write_imports_and_ifuncs out (by blank) layout dynamic 16#usize).match with
+  | .ok (.Ok (),out,_) => some (out.bytes.ptr.val.foldr (fun b l => match l with | (c,n) :: l => if c = b.val then (c,n+1) :: l else (b.val,1) :: (c,n) :: l | [] => [(b.val,1)]) [])
+  | _ => none
+/-- Both words. -/
+def LoaderImportsWord := named
+/-- One copy. -/
+def LoaderImportsTwice := named
+/-- One more name. -/
+def LoaderImportsAlias := named
+/-- The type of a copy, below the number of its symbol. -/
+def LoaderImportsKind : Option Nat := match (write_imports_and_ifuncs.closure_2.Insts.CoreOpsFunctionFnPairU64U64Rela.call (σ := Unit) .X86_64 (0x6000#u64,3#u64)).match with
+  | .ok r => some (r.r_info.val%2^32)
+  | _ => none
+
+/-- The packed table, from 16 on, with room for `n` words: an address, a bitmap, and 1 for each word that is left. -/
+def packed (n : Std.U64) : Option (List (Nat × Nat)) :=
+  let table : bald_layout_merge_types.OutputSection := { plt with sh_type := 19#u32, size := n }
+  let layout := { layout with outsecs := slice [table] (by simp) }
+  match (write_relr { out with bytes := { out.bytes with len := 160#usize } } layout { dynamic with relr_dyn_sec := some 0#u32 } (some (slice [0x4000#u64,3#u64]))).match with
+  | .ok (.Ok (),out) => some (out.bytes.ptr.val.foldr (fun b l => match l with | (c,n) :: l => if c = b.val then (c,n+1) :: l else (b.val,1) :: (c,n) :: l | [] => [(b.val,1)]) [])
+  | _ => none
+/-- The word behind the last one. -/
+def LoaderPackedPad := packed 24#u64
+/-- The words follow each other. -/
+def LoaderPackedNext := packed 16#u64
+/-- A full table. -/
+def LoaderPackedRoom := packed 16#u64
 end LoaderIpltCases
