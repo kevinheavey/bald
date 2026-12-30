@@ -154,6 +154,9 @@ impl<'tcx> Tr<'tcx> {
     /// The type of the function without the references and boxes around it.
     pub fn called_type(&self, t: Ty<'tcx>) -> Ty<'tcx> {
         let t = t.peel_refs();
+        if self.is_stored_function(t) {
+            return t;
+        }
         t.boxed_ty().filter(|t| self.is_callable(*t)).map_or(t, |t| self.called_type(t))
     }
 

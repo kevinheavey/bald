@@ -3,10 +3,11 @@
 //! Blood shows no value's bytes, so functions written for each type read and
 //! write its fields where rustc's layout has them, in little-endian order as on
 //! every system that Bald is built for. The bytes are a copy. Whether bytes are
-//! aligned for a type can't be known in Blood, so a cast that asks is refused.
-use crate::exprs::{Cx, atom, braces};
+//! aligned for a type can't be known in Blood, so a cast that asks is refused,
+//! unless the program has a copy ready for bytes that are not.
+use crate::exprs::{Clo, Cx, atom, braces};
 use crate::tr::{FnOut, R, Tr, no, unsuffixed};
-use rustc_middle::thir::ExprId;
+use rustc_middle::thir::{ExprId, ExprKind, PatKind};
 use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, GenericArgsRef, Ty};
 use rustc_span::Span;
@@ -223,6 +224,46 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(format!("{out}[..]"))
     }
 
+    /// The copy in `try_cast_slice(bytes).map_or_else(|_| copy, Cow::Borrowed)`. Where Rust puts bytes is
+    /// not said, so the program is right with a copy too, and only `matches!(x, Cow::Borrowed(_))` tells.
+    pub fn copied_unaligned(&mut self, args: &[ExprId]) -> R<Option<Clo<'tcx>>> {
+        let thir = self.thir.clone();
+        let ExprKind::Call { fun, args: given, .. } = &thir[self.peel(args[0])].kind else { return Ok(None) };
+        let ty::FnDef(def, generic) = *self.et(*fun).kind() else { return Ok(None) };
+        if !self.tr.path(def).starts_with("bytemuck::") || !self.tr.path(def).ends_with("::try_cast_slice") {
+            return Ok(None);
+        }
+        let generic = generic.no_bound_vars().unwrap();
+        let span = self.span(args[0]);
+        let align = |cx: &Self, i: usize| cx.tr.size_align(generic.type_at(i), span).map(|s| s.1);
+        let borrowed =
+            matches!(self.et(args[2]).kind(), ty::FnDef(def, _) if self.tr.path(*def).ends_with("Cow::Borrowed"));
+        let ignores = match &thir[self.peel(args[1])].kind {
+            ExprKind::Closure(c) => {
+                let (closure, _) = crate::exprs::thir_of(self.tr, c.closure_id)?;
+                let last = closure.params.iter().last().and_then(|p| p.pat.as_ref());
+                last.is_some_and(|p| matches!(p.kind, PatKind::Wild))
+            }
+            _ => false,
+        };
+        if align(self, 1)? <= align(self, 0)? || !borrowed || !ignores || !self.is_variable(given[0]) {
+            return Ok(None);
+        }
+        self.closure_of(args[1]).map(Some)
+    }
+
+    pub fn unaligned_read(&mut self, to: Ty<'tcx>, bytes: &str, span: Span) -> R<String> {
+        let bytes = if self.is_path(bytes) { bytes.to_owned() } else { self.temp("bytes", "[u8]", bytes) };
+        let size = self.tr.size_align(to, span)?.0;
+        let read = self.read_pod(to, &bytes, "0", span)?;
+        self.push(format!("if {bytes}.len() != {size} {{ rs.panic<()>(\"pod_read_unaligned>SizeMismatch\") }}"));
+        Ok(read)
+    }
+
+    fn is_variable(&self, e: ExprId) -> bool {
+        matches!(self.thir[self.uncoerced(e)].kind, ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. })
+    }
+
     /// Calls of `bytemuck`.
     pub fn pod_call(
         &mut self,
@@ -248,15 +289,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             "pod_read_unaligned" | "try_pod_read_unaligned" => {
                 let to = generic.type_at(0);
                 let bytes = self.val(args[0])?;
+                if method == "pod_read_unaligned" {
+                    return self.unaligned_read(to, &bytes, span).map(Some);
+                }
                 let bytes = if self.is_path(&bytes) { bytes } else { self.temp("bytes", "[u8]", &bytes) };
                 let size = self.tr.size_align(to, span)?.0;
                 let read = self.read_pod(to, &bytes, "0", span)?;
-                if method == "pod_read_unaligned" {
-                    self.push(format!(
-                        "if {bytes}.len() != {size} {{ rs.panic<()>(\"pod_read_unaligned>SizeMismatch\") }}"
-                    ));
-                    return Ok(Some(read));
-                }
                 let shown = self.tr.ty(t, span)?;
                 let text = format!("if {bytes}.len() == {size} {{ .Ok({read}) }} else {{ .Err(.SizeMismatch) }}");
                 self.temp("read", &shown, &text)
@@ -305,14 +343,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let items =
                     if self.is_path(&items) { items } else { self.temp("items", &format!("[{shown}]"), &items) };
                 let made = if from == to {
-                    items
+                    items.clone()
                 } else {
                     let bytes = self.bytes_of_items(&items, from, span)?;
                     let bytes = bytes.trim_end_matches("[..]").to_owned();
-                    if from_size % to_size != 0 {
-                        if method == "try_cast_slice" {
-                            return no(span, "a cast of a slice that may leave a rest");
-                        }
+                    if from_size % to_size != 0 && method != "try_cast_slice" {
                         self.push(format!(
                             "if {bytes}.len() % {to_size} != 0 {{ rs.panic<()>(\"{method}>OutputSliceWouldHaveSlop\") }}"
                         ));
@@ -333,7 +368,18 @@ impl<'tcx> Cx<'_, 'tcx> {
                 };
                 if method == "try_cast_slice" {
                     let shown = self.tr.ty(t, span)?;
-                    self.temp("cast", &shown, &format!(".Ok({made})"))
+                    let made = if from_size % to_size != 0 {
+                        let slop = "rs.PodCastError.OutputSliceWouldHaveSlop";
+                        let size = if from == self.tr.tcx.types.u8 {
+                            format!("{items}.len()")
+                        } else {
+                            format!("{items}.len() * {from_size}")
+                        };
+                        format!("if {} % {to_size} != 0 {{ .Err({slop}) }} else {{ .Ok({made}) }}", atom(&size))
+                    } else {
+                        format!(".Ok({made})")
+                    };
+                    self.temp("cast", &shown, &made)
                 } else {
                     made
                 }

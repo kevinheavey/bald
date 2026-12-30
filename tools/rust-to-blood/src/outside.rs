@@ -20,7 +20,7 @@ pub fn outside_type(path: &str) -> Option<&'static str> {
         "getrandom::Error" => "rs.RandomError",
         "twox_hash::XxHash3_64" | "twox_hash::XxHash3_128" => "rs.XxHash3",
         "twox_hash::xxhash3_64::RawHasher" | "twox_hash::xxhash3_128::RawHasher" => "rs.XxHash3",
-        _ => return crate::searchers::searcher_type(path),
+        _ => return crate::searchers::searcher_type(path).or_else(|| crate::aho::aho_type(path)),
     })
 }
 
@@ -38,7 +38,7 @@ impl<'tcx> Tr<'tcx> {
 
 impl<'tcx> Cx<'_, 'tcx> {
     /// The bytes of an argument that is anything with `AsRef<[u8]>`.
-    fn seen_bytes(&mut self, e: ExprId) -> R<String> {
+    pub fn seen_bytes(&mut self, e: ExprId) -> R<String> {
         let of = self.et(e).peel_refs();
         if !of.is_str() && !self.tr.adt_is(of, "String") && self.tr.named(of).is_none() {
             return self.view(e);
@@ -65,11 +65,15 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Some(text) = self.pod_call(&path, generic, args, t, span)? {
             return Ok(Some(text));
         }
+        if path.starts_with("aho_corasick::") && !path.starts_with("aho_corasick::packed::") {
+            return self.aho_call(&name, args, t, span);
+        }
         if path.starts_with("memchr::") {
             return self.memchr_call(&path, args, span).map(Some);
         }
         if path.starts_with("aho_corasick::") {
-            return self.searcher_call(&path, args, span).map(Some);
+            let made = self.aho_call(&name, args, t, span)?;
+            return made.map_or_else(|| self.searcher_call(&path, args, span), Ok).map(Some);
         }
         if path.starts_with("twox_hash::")
             || of.is_some_and(|t| matches!(self.tr.ty(t, span).as_deref(), Ok("rs.XxHash3")))
@@ -125,6 +129,9 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// The iterators of `memchr`.
     pub fn outside_source(&mut self, name: &str, args: &[ExprId]) -> R<Option<Src<'tcx>>> {
+        if name == "AhoCorasick::find_overlapping_iter" {
+            return self.aho_source(args).map(Some);
+        }
         let finder = name == "Finder::find_iter";
         if !finder
             && !matches!(
@@ -216,6 +223,22 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(Some(match (name, args) {
             ("BStr::new" | "ByteSlice::as_bstr" | "ByteSlice::as_bytes" | "BString::as_slice", &[x]) => {
                 self.seen_bytes(x)?
+            }
+            ("ByteSlice::find" | "ByteSlice::rfind" | "ByteSlice::contains_str", &[x, part])
+                if self.et(part).is_ref() =>
+            {
+                let texts = self.operands(&[x, part], |cx, _, e| cx.seen_bytes(e))?;
+                let (x, part) = (&texts[0], &texts[1]);
+                match method {
+                    "find" => format!("rs.find_bytes({x}, {part})"),
+                    "rfind" => format!("std.bytes.rfind({x}, {part})"),
+                    _ => format!("(rs.find_bytes({x}, {part}) is .Some(_))"),
+                }
+            }
+            ("ByteSlice::find_byte" | "ByteSlice::rfind_byte", &[x, byte]) => {
+                let texts = self.operands(&[x, byte], |cx, i, e| if i == 0 { cx.seen_bytes(e) } else { cx.val(e) })?;
+                let of = if method == "find_byte" { "find_byte_opt" } else { "rfind_byte" };
+                format!("std.bytes.{of}({}, {})", texts[0], unsuffixed(&texts[1]))
             }
             ("DerefMut::deref_mut", &[x]) => self.mut_place(x)?,
             (_, &[parts]) if method == "concat" => {

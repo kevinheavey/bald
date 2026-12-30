@@ -29,7 +29,7 @@ impl<'tcx> Tr<'tcx> {
     pub fn table_type(&mut self, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         let Some(item) = self.table_item_type(t) else { return Ok(None) };
         let ty::Adt(_, args) = t.kind() else { unreachable!() };
-        if args.types().nth(1).is_some_and(|a| !self.adt_is(a, "Global")) {
+        if args.types().nth(1).is_some_and(|a| !self.adt_is(a, "Global") && !self.is_arena_alloc(a)) {
             return no(span, "a hash table with an allocator of its own");
         }
         if self.dropped(item) != Dropped::Never {
@@ -268,10 +268,21 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Calls on tables and their entries.
     pub fn table_call(&mut self, name: &str, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         if self.tr.table_item_type(t).is_some()
-            && matches!(name, "HashTable::new" | "HashTable::with_capacity" | "Default::default")
+            && matches!(
+                name,
+                "HashTable::new"
+                    | "HashTable::with_capacity"
+                    | "HashTable::new_in"
+                    | "HashTable::with_capacity_in"
+                    | "Default::default"
+            )
         {
             self.tr.ty(t, span)?;
             for &arg in args {
+                if name.ends_with("_in") && arg == *args.last().unwrap() {
+                    self.arena_alloc(arg)?;
+                    continue;
+                }
                 if self.effects(arg) {
                     let size = self.val(arg)?;
                     self.push(format!("let _ = {size}"));

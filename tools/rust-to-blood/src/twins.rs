@@ -137,6 +137,10 @@ impl<'tcx> Tr<'tcx> {
             calls.insert(name.clone());
             return Ok(format!("{name}({x})"));
         }
+        // Blood's lists and maps hold these themselves.
+        if self.is_record(of) {
+            return self.copied(x, of, keep, calls, span);
+        }
         let path = self.named(of) == Some(Named::Path);
         Ok(match of.kind() {
             ty::Str if keep => format!("rs.own_text({x})"),

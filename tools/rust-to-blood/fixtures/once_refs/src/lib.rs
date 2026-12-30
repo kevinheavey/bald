@@ -237,6 +237,36 @@ fn results() {
     assert_eq!(bad.count(), Err("1234567890"));
 }
 
+/// References to structs with references.
+pub struct Records<'a> {
+    symbols: Vec<Symbol<'a>>,
+    by_name: OnceLock<HashMap<&'a [u8], &'a Symbol<'a>>>,
+    long: OnceCell<Vec<&'a Symbol<'a>>>,
+}
+impl<'a> Records<'a> {
+    pub fn find(&'a self, name: &[u8]) -> Option<(&'a [u8], u32)> {
+        let map = self.by_name.get_or_init(|| self.symbols.iter().map(|s| (s.name, s)).collect());
+        map.get(name).map(|s| (s.name, s.at))
+    }
+    pub fn known(&self) -> Option<usize> {
+        self.by_name.get().map(|map| map.len())
+    }
+    pub fn long(&'a self) -> u32 {
+        let long = self.long.get_or_init(|| self.symbols.iter().filter(|s| s.name.len() > 2).collect());
+        long.iter().map(|s| s.at * s.name.len() as u32).sum()
+    }
+}
+#[test]
+fn records() {
+    let symbols =
+        [("ab", 1), ("cde", 2), ("ab", 3), ("fghi", 4)].map(|(name, at)| Symbol { name: name.as_bytes(), at });
+    let table = Records { symbols: symbols.to_vec(), by_name: OnceLock::new(), long: OnceCell::new() };
+    assert_eq!(table.known(), None);
+    assert_eq!(table.find(b"ab"), Some((&b"ab"[..], 3)));
+    assert_eq!((table.find(b"cde"), table.find(b"x")), (Some((&b"cde"[..], 2)), None));
+    assert_eq!((table.known(), table.long(), table.long()), (Some(3), 22, 22));
+}
+
 /// A cell that looks before it fills, as Bald's own are.
 pub struct Once<T>(OnceLock<T>);
 impl<T> Once<T> {
