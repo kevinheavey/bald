@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result bald_gc_mark bald_gc_state bald_par RunForward
 open bald_input_types (InputSectionId ObjectFile)
 namespace SweptFilesExample
 
-local instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+local instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 abbrev header (flags : Std.U64) (link : Std.U32) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,flags,0#u64,0#u64,8#u64,link,0#u32,8#u64,0#u64⟩
 abbrev slice {α : Type} (l : List α) (h : l.length ≤ 100 := by decide) : Slice α := .from l (h.trans (by scalar_tac))

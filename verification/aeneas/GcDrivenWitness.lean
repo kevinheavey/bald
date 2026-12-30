@@ -119,8 +119,8 @@ private theorem unread (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], Section
 /-! Bald's tables for it. -/
 
 instance : bald_output_apply_types.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun _ => ok (.new _)⟩
-private instance : bald_gc_mark.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
-private instance : bald_gc_start_stop.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+private instance : bald_gc_mark.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+private instance : bald_gc_start_stop.Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 private instance : bald_gc_start_stop.Calls Unit := ⟨fun _ => ok (.new _),fun s _ => ok s⟩
 
 /-- The headers of the seven sections, for each translation. -/
@@ -153,19 +153,34 @@ private def obj : GcFile Unit :=
 
 /-- The tables of relocations. The other functions that this translation leaves out are not needed. -/
 private instance : bald_gc_mark.Calls Unit where
-  function0 _ _ _ _ := ok (.new _) -- drain_pre
-  function1 _ _ _ _ := ok ()
-  function2 _ _ := ok none
-  function3 _ _ _ := ok ()
-  function4 := ok
-  function5 _ _ _ _ := ok (.Ok ())
-  function6 _ t _ := ok (t,(0#u32,0#u64))
-  function7 _ i := ok (.Ok (.Full (if i = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _)))
-  function8 _ := ok true
-  function9 _ _ := fail .undef
-  function10 _ _ := fail .undef
-  function11 _ := ok false -- LinkStorage.lld_input_validation
-  function12 s _ := ok s
+  function0 := by intros; exact fail .undef -- fmt
+  function1 := by intros; exact fail .undef -- fmt
+  function2 := by intros; exact fail .undef -- ext_context
+  function3 := by intros; exact fail .undef -- ext_context
+  function4 := by intros; exact fail .undef -- with_context
+  function5 := by intros; exact fail .undef -- decode_for
+  function6 _ _ _ _ := ok (.new _) -- drain_pre
+  function7 _ _ _ _ := ok ()
+  function8 _ _ := ok none
+  function9 _ _ _ := ok ()
+  function10 := by intros; exact fail .undef -- cast_slice
+  function11 := fail .undef -- has_popcnt
+  function12 _ := ok false -- LinkStorage.lld_input_validation
+  function13 := by intros; exact fail .undef -- section_name
+  function14 := ok
+  function15 _ _ _ _ := ok (.Ok ())
+  function16 _ t _ := ok (t,(0#u32,0#u64))
+  function17 := by intros; exact fail .undef -- get
+  function18 _ := ok true
+  function19 := fail .undef -- current_num_threads
+  function20 _ i := ok (.Ok (.Full (if i = 1#usize then .from [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] (by simp; scalar_tac) else .new _)))
+  function21 _ _ := fail .undef
+  function22 _ _ := fail .undef
+  function23 s _ := ok s
+  function24 := by intros; exact fail .undef -- record_gcpre
+  function25 := by intros; exact fail .undef -- gcpre
+  function26 := by intros; exact fail .undef -- read
+  function27 := by intros; exact fail .undef -- par_collect_ok
 
 private def bound : Binding Unit where
   globals := [⟨(),0#u32,.Section ⟨0#u32,2#u32⟩,0#u8,0#u8,0#u8,0#u8,.None,false,false,default⟩]
