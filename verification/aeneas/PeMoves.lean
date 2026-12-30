@@ -21,23 +21,23 @@ def Joined (source target : Std.U32) (by_ : Nat) (p q : Placement) : Prop :=
 
 private theorem ok_inj {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
 
-private theorem dropped (p : Placement) : ∃ b, p.dropped = ok b ∧ (b = true ↔ ¬Kept p) := by
+theorem dropped (p : Placement) : ∃ b, p.dropped = ok b ∧ (b = true ↔ ¬Kept p) := by
   unfold Placement.dropped Kept
   cases h : p.disposition
   · exact ⟨false,by simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_pe_write_plan.Disposition.Insts.CoreCmpPartialEqDisposition.eq],by simp⟩
   all_goals exact ⟨true,by simp [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_pe_write_plan.Disposition.Insts.CoreCmpPartialEqDisposition.eq]; decide,by simp⟩
 
-private theorem added {a b x : Std.U64} (h : Std.U64.checked_add a b = some x) : x.val = a.val+b.val := by
+theorem added {a b x : Std.U64} (h : Std.U64.checked_add a b = some x) : x.val = a.val+b.val := by
   have s := Std.U64.checked_add_bv_spec a b
   rw [h] at s
   exact s.2.1
 
-private theorem gave_up {e : Option Never} {r : Option Unit} (h : core.option.FromResidual.from_residual Unit e = ok r) : r ≠ some () := by
+theorem gave_up {e : Option Never} {r : Option Unit} (h : core.option.FromResidual.from_residual Unit e = ok r) : r ≠ some () := by
   cases e with
   | some n => cases n
   | none => rintro rfl; simp [core.option.FromResidual.from_residual] at h
 
-private theorem went_on {α : Type} {o : Option α} {x : α} (h : core.option.Try.branch o = ok (.Continue x)) : o = some x := by
+theorem went_on {α : Type} {o : Option α} {x : α} (h : core.option.Try.branch o = ok (.Continue x)) : o = some x := by
   cases o <;> simp_all [core.option.Try.branch]
 
 /-- **All behind a place goes up.** -/
