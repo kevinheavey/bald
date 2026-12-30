@@ -310,10 +310,10 @@ modules = { Straight = [], StubBytes = [], PeBytes = [], PeStore = [], PeParts =
 "core.slice.ascii.SliceU8.eq_ignore_ascii_case" = "fun a b => ok (decide (a.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val) = b.val.map (fun c => if 65 ≤ c.val ∧ c.val ≤ 90 then c.val + 32 else c.val)))"
 
 [pe-section-discovery]
-roots = ["crate::output_of"]
-include = ["bald_coff_types::subsection::_", "bald_pe_write_plan::canonical", "bald_pe_section_order::name_key"]
+roots = ["crate::output_of", "crate::_::add"]
+include = ["bald_pe_write_types::_", "bald_coff_types::subsection::_", "bald_pe_write_plan::canonical", "bald_pe_section_order::name_key"]
 cases = "OutputNameCases"
-modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"] }
+modules = { Straight = [], PartialLoop = [], SliceParts = [], PeOutputNames = ["keyed_ok"], PeListed = ["folds_ok", "add_ok"] }
 
 [pe-icf-refine]
 roots = ["crate::represent", "crate::rows"]

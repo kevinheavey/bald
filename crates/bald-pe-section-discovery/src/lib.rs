@@ -6,7 +6,7 @@ use bald_coff_types::{
 use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::Placements;
 use bald_pe_section_order::name_key;
-use bald_pe_section_plan::{Discovered, attributes::standard_characteristics};
+use bald_pe_section_plan::{Contribution, Discovered, attributes::standard_characteristics};
 use bald_pe_write_plan::{OutSec, Placement, canonical};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
 use rayon::prelude::*;
@@ -105,15 +105,13 @@ pub fn discover<'a>(
             // allocate a second table; the common path hashes no extra flags.
             let mut variants: FxHashMap<(&'a [u8], u32), OutputSectionId> = FxHashMap::default();
             let mut names = Vec::new();
-            let mut contributions = Vec::new();
+            let mut listed = Listed::new(folds.of_object(oi));
             // Most sections of a C++ object are copies that lost: visit only the rest.
             let mut pl = bald_pe_placements::Builder::new(o.sections.len());
             let mut delay_descriptor = false;
-            let mut long_names = Vec::new();
             let import_member = !demanded.is_empty()
                 && o.sections.iter().enumerate().any(|(si, _)| o.section_name_at(si) == b".idata$5")
                 && o.origin.source(&o.name).with_native_parts(|_, member| member.is_some());
-            let mut folded = folds.of_object(oi);
             let kept = &comdat_kept[oi][..];
             let selected = selected.map(|selected| &selected[oi][..]);
             for (si, sh) in o.sections.iter().enumerate() {
@@ -198,15 +196,7 @@ pub fn discover<'a>(
                 os.align = os.align.max(a);
                 pl.place(si, Placement { out: idx, ..Placement::default() });
                 let input = InputSectionRef::from_indices_unchecked(oi, si);
-                while folded.first().is_some_and(|&(removed, _)| removed < input) {
-                    folded.split_off_first();
-                }
-                if folded.first().is_none_or(|&(removed, _)| removed != input) {
-                    if name.len() > 8 && !long_names.contains(&key) {
-                        long_names.push(key);
-                    }
-                    contributions.push((input, idx, key));
-                }
+                listed.add((input, idx, key), name.len() > 8);
             }
             let delay = if delay_descriptor {
                 let mut families = Vec::new();
@@ -226,7 +216,7 @@ pub fn discover<'a>(
             } else {
                 Vec::new()
             };
-            (outsecs, names, pl.finish(), (contributions, long_names), delay)
+            (outsecs, names, pl.finish(), (listed.contributions, listed.long_names), delay)
         })
         .collect();
     // Old dlltool delay slots must stay writable. Discover their symbol
@@ -331,6 +321,46 @@ pub fn discover<'a>(
     let contributions = bald_parallel_write::runs::collect(runs, |at| starts[at]);
 
     Discovered { outsecs, out_index, placements, contributions, long_names }
+}
+
+/// The contributions of an object, but for those that identical-code folding
+/// removed, and the keys of those with a name longer than a key.
+struct Listed<'f> {
+    folded: &'f [(InputSectionRef, InputSectionRef)],
+    contributions: Vec<Contribution>,
+    long_names: Vec<u64>,
+}
+
+impl<'f> Listed<'f> {
+    fn new(folded: &'f [(InputSectionRef, InputSectionRef)]) -> Self {
+        Self { folded, contributions: Vec::new(), long_names: Vec::new() }
+    }
+
+    /// The next section. They come in order, as `folded` is.
+    fn add(&mut self, contribution: Contribution, long: bool) {
+        let (input, _, key) = contribution;
+        if self.folds(input) {
+            return;
+        }
+        if long && !self.long_names.contains(&key) {
+            self.long_names.push(key);
+        }
+        self.contributions.push(contribution);
+    }
+
+    /// Whether another section takes the place of `input`.
+    fn folds(&mut self, input: InputSectionRef) -> bool {
+        while let [(removed, _), rest @ ..] = self.folded {
+            if *removed > input {
+                return false;
+            }
+            self.folded = rest;
+            if *removed == input {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// What an object's contributions gave: its output sections, their names,
