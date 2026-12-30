@@ -145,7 +145,7 @@ compile_modules() {
         DriverAuditExcusedControls \
         DriverCopyGapsExamples \
         DriverNoChangeBytesTests DriverNoGotAliasExamples \
-        DriverStartupWordsTests StartupTableExample DriverVisibilityFitControls \
+        DriverStartupWordsTests StartupTableExample DriverVisibilityFitControls SelectionVisibleExample \
         DriverReplayTailControls \
         DriverLayoutBundleControls \
         DriverDomainOpenControls DriverDomainNamesTests DriverBssBoundaryTests DriverDomainRelaControls DriverFinishTraceExample DriverStaticLateTests \

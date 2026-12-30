@@ -115,25 +115,39 @@ theorem noted_strictest (log : List Note) (n : String) : Strictest (fun w => ∃
   refine (strictest_fold (asks := fun (m : Note) w => m.visibility = w) (fun m h => (h.add m.visibility).congr fun u _ => by rw [eq_comm]) _ strictest_none).congr fun w _ => ?_
   simp only [false_or,List.mem_filter,beq_iff_eq,and_assoc]
 
+/-- --exclude-libs hides this symbol: its archive is named, and the definition stays. For LLD it also has to win. -/
+def conceals (c : Choosing) (f i : Nat) : Bool :=
+  let file := c.files[f]!
+  let s := file.symbols[i]!
+  file.withheld && s.location != .undefined && !file.loses c.dropped[f]! s &&
+    (!c.strictest || ((c.owner ((SystemLink.definedNames s.name).headD s.name)).1 matches .common ..) || (c.owner ((SystemLink.definedNames s.name).headD s.name)).1 == .regular f i)
+
+/-- What a symbol without a version makes the Lean linker note. -/
+private theorem one_note {ch : Choosing} (plain : ∀ f ∈ ch.files, ∀ s ∈ f.symbols, s.binding ≠ 0 → s.name.splitOn "@" = [s.name]) {f i : Nat}
+    (lt : f < ch.files.size) (li : i < ch.files[f]!.symbols.size) (global : ch.files[f]!.symbols[i]!.binding ≠ 0) : ch.mentions f i =
+      [⟨ch.files[f]!.symbols[i]!.name,ch.files[f]!.symbols[i]!.location == .undefined && ch.files[f]!.symbols[i]!.binding != 2 || ch.files[f]!.symbols[i]!.location == .common,true,false,
+        ch.machine.variant ch.files[f]!.symbols[i]!.other,if ch.overruled f i then 0 else if conceals ch f i then SystemLink.strict ch.files[f]!.symbols[i]!.visibility 2
+          else ch.files[f]!.symbols[i]!.visibility⟩] := by
+  have mf : ch.files[f]! ∈ ch.files := by rw [getElem!_pos _ f lt]; exact Array.getElem_mem lt
+  have ms : ch.files[f]!.symbols[i]! ∈ ch.files[f]!.symbols := by rw [getElem!_pos ch.files[f]!.symbols i li]; exact Array.getElem_mem li
+  have names := plain _ mf _ ms global
+  have reference := (plain_names names).1
+  have definition : SystemLink.definedNames ch.files[f]!.symbols[i]!.name = [ch.files[f]!.symbols[i]!.name] := by unfold SystemLink.definedNames; rw [names]
+  change (ch.files[f]!.symbols[i]!.notes ch.machine ch.files[f]! ch.dropped[f]!).map (fun n =>
+    {n with visibility := (if ch.overruled f i then 0 else if conceals ch f i then SystemLink.strict n.visibility 2 else n.visibility)}) = _
+  generalize conceals ch f i = c
+  unfold SystemLink.InputSymbol.notes
+  simp only [reference,definition]
+  rw [ite_eq_right (by simpa using global)]
+  split <;> simp
+
 /-- What a symbol of an object says about the visibility of its name. GNU ld doesn't listen to a definition that loses with --allow-multiple-definition
-(`overruled`). No option hides the names of an archive. -/
-theorem noted_heard {ch : Choosing} {roots : List String} {n : String} {w : Nat} (some_ : w ≠ 0) (shown : ∀ f ∈ ch.files, f.withheld = false)
-    (plain : ∀ f ∈ ch.files, ∀ s ∈ f.symbols, s.name.splitOn "@" = [s.name]) (order : ∀ f, Loaded.object f ∈ ch.order → f < ch.files.size) :
+(`overruled`). No option hides one of these symbols. -/
+theorem noted_heard {ch : Choosing} {roots : List String} {n : String} {w : Nat} (some_ : w ≠ 0)
+    (clear : ∀ f i, Mentioned ch n f i → ch.files[f]!.symbols[i]!.name = n → ch.overruled f i = false → conceals ch f i = false)
+    (plain : ∀ f ∈ ch.files, ∀ s ∈ f.symbols, s.binding ≠ 0 → s.name.splitOn "@" = [s.name]) (order : ∀ f, Loaded.object f ∈ ch.order → f < ch.files.size) :
     (∃ m ∈ Resolved.notes ch roots, m.name = n ∧ m.visibility = w) ↔
       ∃ f i, Mentioned ch n f i ∧ ch.files[f]!.symbols[i]!.name = n ∧ ch.files[f]!.symbols[i]!.visibility = w ∧ ch.overruled f i = false := by
-  have one : ∀ f i, f < ch.files.size → i < ch.files[f]!.symbols.size → ch.files[f]!.symbols[i]!.binding ≠ 0 → ch.mentions f i =
-      [⟨ch.files[f]!.symbols[i]!.name,ch.files[f]!.symbols[i]!.location == .undefined && ch.files[f]!.symbols[i]!.binding != 2 || ch.files[f]!.symbols[i]!.location == .common,true,false,
-        ch.machine.variant ch.files[f]!.symbols[i]!.other,if ch.overruled f i then 0 else ch.files[f]!.symbols[i]!.visibility⟩] := by
-    intro f i lt li global
-    have mf : ch.files[f]! ∈ ch.files := by rw [getElem!_pos _ f lt]; exact Array.getElem_mem lt
-    have ms : ch.files[f]!.symbols[i]! ∈ ch.files[f]!.symbols := by rw [getElem!_pos ch.files[f]!.symbols i li]; exact Array.getElem_mem li
-    have names := plain _ mf _ ms
-    have reference := (plain_names names).1
-    have definition : SystemLink.definedNames ch.files[f]!.symbols[i]!.name = [ch.files[f]!.symbols[i]!.name] := by unfold SystemLink.definedNames; rw [names]
-    unfold Choosing.mentions SystemLink.InputSymbol.notes
-    simp only [shown _ mf,Bool.false_and,Bool.false_eq_true,ite_false,reference,definition]
-    rw [ite_eq_right (by simpa using global)]
-    split <;> simp
   constructor
   · rintro ⟨m,mem,name,seen⟩
     rcases List.mem_append.mp mem with mem | mem
@@ -154,25 +168,48 @@ theorem noted_heard {ch : Choosing} {roots : List String} {n : String} {w : Nat}
           intro z
           unfold Choosing.mentions SystemLink.InputSymbol.notes at mem
           simp [z] at mem
-        rw [one f i (order f ml) (by omega) global] at mem
+        rw [one_note plain (order f ml) (by omega) global] at mem
         cases List.mem_singleton.mp mem
         dsimp only at name seen
-        split at seen
-        · exact absurd seen.symm some_
-        · exact ⟨f,i,⟨ml,by omega,global⟩,name,seen,by simp_all⟩
+        have there : Mentioned ch n f i := ⟨ml,by omega,global⟩
+        cases over : ch.overruled f i with
+        | true => rw [over] at seen; exact absurd seen.symm some_
+        | false =>
+          rw [over,clear f i there name over] at seen
+          exact ⟨f,i,there,name,seen,over⟩
   · rintro ⟨f,i,there,name,seen,heard⟩
-    have mem := List.mem_singleton_self (a := (⟨ch.files[f]!.symbols[i]!.name,ch.files[f]!.symbols[i]!.location == .undefined && ch.files[f]!.symbols[i]!.binding != 2 ||
-      ch.files[f]!.symbols[i]!.location == .common,true,false,ch.machine.variant ch.files[f]!.symbols[i]!.other,if ch.overruled f i then 0 else ch.files[f]!.symbols[i]!.visibility⟩ : Note))
-    rw [← one f i (order f there.file) there.symbol.2 there.global] at mem
-    refine ⟨_,List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,Array.mem_toList_iff.mpr there.file,List.mem_flatMap.mpr ⟨i,?_,mem⟩⟩),name,by rw [heard]; exact seen⟩
-    rw [List.mem_range'_1]; have := there.symbol; omega
+    refine ⟨_,List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,Array.mem_toList_iff.mpr there.file,List.mem_flatMap.mpr ⟨i,?_,by
+      rw [one_note plain (order f there.file) there.symbol.2 there.global]; exact List.mem_singleton_self _⟩⟩),name,?_⟩
+    · rw [List.mem_range'_1]; have := there.symbol; omega
+    · dsimp only
+      rw [heard,clear f i there name heard]; exact seen
+
+/-- If a name stays visible to other modules, no option hides a symbol with it. -/
+theorem noted_open {ch : Choosing} {roots : List String} {n : String} (visible : noted (Resolved.notes ch roots) n = 0 ∨ noted (Resolved.notes ch roots) n = 3)
+    (plain : ∀ f ∈ ch.files, ∀ s ∈ f.symbols, s.binding ≠ 0 → s.name.splitOn "@" = [s.name]) (order : ∀ f, Loaded.object f ∈ ch.order → f < ch.files.size)
+    {f i : Nat} (there : Mentioned ch n f i) (name : ch.files[f]!.symbols[i]!.name = n) (heard : ch.overruled f i = false) : conceals ch f i = false := by
+  rw [Bool.eq_false_iff]
+  intro yes
+  have low : SystemLink.strict ch.files[f]!.symbols[i]!.visibility 2 ≠ 0 ∧ SystemLink.strict ch.files[f]!.symbols[i]!.visibility 2 ≤ 2 := by
+    unfold SystemLink.strict; split
+    · decide
+    · next h => simp at h ⊢; omega
+  have says : ∃ m ∈ Resolved.notes ch roots, m.name = n ∧ m.visibility = SystemLink.strict ch.files[f]!.symbols[i]!.visibility 2 := by
+    refine ⟨_,List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,Array.mem_toList_iff.mpr there.file,List.mem_flatMap.mpr ⟨i,?_,by
+      rw [one_note plain (order f there.file) there.symbol.2 there.global]; exact List.mem_singleton_self _⟩⟩),name,?_⟩
+    · rw [List.mem_range'_1]; have := there.symbol; omega
+    · dsimp only; rw [heard,yes]; rfl
+  have least := (noted_strictest (Resolved.notes ch roots) n).2 _ says low.1
+  omega
 
 /-- What a symbol of an object says about the visibility of its name. No option hides the names of an archive or keeps the first of several definitions. -/
 theorem noted_seen {ch : Choosing} {roots : List String} {n : String} {w : Nat} (some_ : w ≠ 0) (first : ch.multiple = false) (shown : ∀ f ∈ ch.files, f.withheld = false)
-    (plain : ∀ f ∈ ch.files, ∀ s ∈ f.symbols, s.name.splitOn "@" = [s.name]) (order : ∀ f, Loaded.object f ∈ ch.order → f < ch.files.size) :
+    (plain : ∀ f ∈ ch.files, ∀ s ∈ f.symbols, s.binding ≠ 0 → s.name.splitOn "@" = [s.name]) (order : ∀ f, Loaded.object f ∈ ch.order → f < ch.files.size) :
     (∃ m ∈ Resolved.notes ch roots, m.name = n ∧ m.visibility = w) ↔
       ∃ f i, Mentioned ch n f i ∧ ch.files[f]!.symbols[i]!.name = n ∧ ch.files[f]!.symbols[i]!.visibility = w := by
-  rw [noted_heard some_ shown plain order]
+  rw [noted_heard some_ (fun f i there _ _ => by
+    have : ch.files[f]!.withheld = false := shown _ (by rw [getElem!_pos _ f (order f there.file)]; exact Array.getElem_mem _)
+    simp [conceals,this]) plain order]
   refine exists_congr fun f => exists_congr fun i => and_congr Iff.rfl (and_congr Iff.rfl ⟨(·.1),fun h => ⟨h,?_⟩⟩)
   simp [Choosing.overruled,first]
 
@@ -186,8 +223,8 @@ theorem seen_same {x : Inputs} (gnu : ∀ o ∈ plainObjects x, o.lld = false) {
     intro o mo
     obtain ⟨f,lt,rfl⟩ := Array.mem_iff_getElem.mp mo
     exact ⟨f,same.size ▸ lt,(getElem!_pos _ f lt).symm⟩
-  have plain : ∀ f ∈ ch.files, ∀ s ∈ f.symbols, s.name.splitOn "@" = [s.name] := by
-    intro g mg s ms
+  have plain : ∀ f ∈ ch.files, ∀ s ∈ f.symbols, s.binding ≠ 0 → s.name.splitOn "@" = [s.name] := by
+    intro g mg s ms _
     obtain ⟨f,lt,rfl⟩ := Array.mem_iff_getElem.mp mg
     obtain ⟨i,li,rfl⟩ := Array.mem_iff_getElem.mp ms
     have := (same.same f (same.size ▸ lt)).plain i (by rw [getElem!_pos ch.files f lt]; exact li)

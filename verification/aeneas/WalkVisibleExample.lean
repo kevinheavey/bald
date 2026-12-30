@@ -24,7 +24,7 @@ theorem apart_ : (bald_resolve_types.UniqueState.NONE = bald_resolve_types.Uniqu
     simp [bald_resolve_types.UniqueState.NONE,bald_resolve_types.UniqueState.SELECTED] at e)) (by decide)
 
 theorem runs : ∃ out g, walk_shard SymbolStepCases.table reports inputs none (list []) nothing [] = ok out ∧ out.1 = some g ∧ g.rank = 3#u8 := by
-  forward [walk_shard,SymbolStepCases.table,reports,inputs,list,file,reference,weak,strong,nothing,fresh,binds,binds',apart_,Std.U32.rMax,
+  forward [walk_shard,SymbolStepCases.table,reports,inputs,list,file,reference,weak,strong,nothing,SymbolStepCases.fresh,binds,binds',apart_,Std.U32.rMax,
     bald_elf_abi.SHN_ABS,bald_elf_abi.SHN_COMMON,bald_elf_abi.SHN_UNDEF,bald_elf_types.SHF_EXCLUDE,bald_elf_types.SHF_TLS,bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_UNDEF,bald_elf_types.SHN_XINDEX,bald_elf_types.STB_GNU_UNIQUE,bald_elf_types.STB_WEAK,bald_elf_types.STT_NOTYPE,bald_elf_types.STT_TLS,bald_resolve_types.RANK_COMMON,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_UNDEF,bald_resolve_types.RANK_WEAK,bald_resolve_types.StrongReference.FILE_BASE,bald_resolve_types.TLS_COMMON,bald_resolve_types.TLS_PLAIN_REFERENCE,bald_resolve_types.TLS_REFERENCE]
 
 /-- Each file has one symbol, and all have the name 0. -/
@@ -85,7 +85,7 @@ theorem bit_ : (1#u64 <<< 3#usize : Result Std.U64) = ok 8#u64 := by
 
 theorem region_runs : ∃ out g, walk_shard (bald_resolve_walk.table table_ 0#usize 10#u32 false false) reports walked ⟨⟨list [],list [],0#usize⟩,cells,ready⟩
     (list []) nothing [] = ok out ∧ (out.1.cells.val[3]?).join = some g ∧ g.visibility = 2#u8 := by
-  forward [cells,ready,top,lower,word_,place_,bit_,core.sync.atomic.AtomicU64Align8U64.load,walked,table_,names,here,bald_resolve_walk.table,makes,list,file,reference,weak,strong,nothing,fresh,binds,binds',apart_,Std.U32.rMax,
+  forward [cells,ready,top,lower,word_,place_,bit_,core.sync.atomic.AtomicU64Align8U64.load,walked,table_,names,here,bald_resolve_walk.table,makes,list,file,reference,weak,strong,nothing,SymbolStepCases.fresh,binds,binds',apart_,Std.U32.rMax,
     bald_elf_abi.SHN_ABS,bald_elf_abi.SHN_COMMON,bald_elf_abi.SHN_UNDEF,bald_elf_types.SHF_EXCLUDE,bald_elf_types.SHF_TLS,bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_UNDEF,bald_elf_types.SHN_XINDEX,bald_elf_types.STB_GNU_UNIQUE,bald_elf_types.STB_WEAK,bald_elf_types.STT_NOTYPE,bald_elf_types.STT_TLS,bald_resolve_types.RANK_COMMON,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_UNDEF,bald_resolve_types.RANK_WEAK,bald_resolve_types.StrongReference.FILE_BASE,bald_resolve_types.TLS_COMMON,bald_resolve_types.TLS_PLAIN_REFERENCE,bald_resolve_types.TLS_REFERENCE]
 
 /-- **The third name of the shard is hidden**, since its symbol is. -/
