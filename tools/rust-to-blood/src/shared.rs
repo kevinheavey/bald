@@ -39,6 +39,8 @@ const PLAIN: &[&str] = &[
     "std::rc::Rc",
     "memmap2::Mmap",
     "memchr::memmem::Finder",
+    "aho_corasick::packed::Searcher",
+    "hashbrown::HashTable",
     "bstr::BString",
 ];
 

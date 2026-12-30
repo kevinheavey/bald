@@ -62,6 +62,7 @@ mod replaced;
 mod room;
 mod scopes;
 mod searched;
+mod searchers;
 mod shared;
 mod statics;
 mod tables;
