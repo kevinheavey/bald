@@ -533,6 +533,11 @@ theorem owed : FieldLanded.Owed link out 1 0 4100 part output_ place.off.val job
 
 theorem same : bytes data.val = part.data := rfl
 
+/-- **A file with the section where Bald puts it has it where the claim wants it.** -/
+theorem finished : Landed link out 1 0 4100 part (bytes after.val) region :=
+  FieldLanded.landed (FieldPlace.job_placed placed) (sec := output_) rfl (rows := slice [header]) (row := header) (data := data) (by with_unfolding_all rfl)
+    (by simp [Slice.index_usize,slice]) (by with_unfolding_all rfl) same owed
+
 /-- **What Bald leaves in the section's range is what the claim asks for.** No base relocation is needed. -/
 theorem written : ∃ file, FieldCopied.Leaves output inputs job false 0#usize 0#usize object false work work file ∧
     CoreLink.Patch.Filled link.span (fun q old v => link.lists 1 q = true ∨ ∃ m, selected.Leads assigned link 1 q m ∧ Computed link out {} 1 4100 q m old v)
@@ -622,5 +627,6 @@ theorem counted : ∃ u, near.target out image 1 offset = .ok (u,none) ∧ u.ori
 
 #print axioms means
 #print axioms written
+#print axioms finished
 #print axioms counted
 end FieldExample

@@ -289,7 +289,7 @@ def Leaves (output : bald_parallel_write.SharedMut Std.U8) (inputs : relocations
 
 /-- **What `apply_section` leaves in the place of a section**, whose bytes are `source`: these bytes, the one address of a small section, or its fields. `file` is what is in the
 slice at the end. Debug information adds nothing to the list of base relocations, and waits for later if `stage` is set. -/
-theorem section_wrote {output : bald_parallel_write.SharedMut Std.U8} {inputs : relocations.RelocationInputs} {job : relocations.SectionJob} {before after : relocations.Work}
+theorem apply_wrote {output : bald_parallel_write.SharedMut Std.U8} {inputs : relocations.RelocationInputs} {job : relocations.SectionJob} {before after : relocations.Work}
     {stage : Bool} (fresh : Fresh before.state.slots) (run : relocations.apply_section output inputs job before stage = ok (.Ok (),after)) :
     ∃ oi si object kept dwarf, Of job.input oi si ∧ Slice.index_usize inputs.objects oi = ok object ∧ bald_coff.CoffObject.is_kept_dwarf object si = ok kept ∧
       (kept = false → dwarf = false) ∧ (dwarf = true → after.applied.base_relocations = before.applied.base_relocations) ∧
@@ -366,6 +366,6 @@ theorem section_wrote {output : bald_parallel_write.SharedMut Std.U8} {inputs : 
         suffices is : ∃ file f, Written _ _ _ _ _ _ _ _ _ _ _ f from let ⟨file,f,is⟩ := is; ⟨file,.inr (.inr ⟨f,is⟩)⟩
         loop_over run22
 
-#print axioms section_wrote
+#print axioms apply_wrote
 #print axioms import_wrote
 end FieldCopied

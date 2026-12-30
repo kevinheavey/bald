@@ -91,7 +91,7 @@ theorem filled {l : Link} {out : Output} {im : Image} {g : Nat} {output : bald_p
       CoreLink.Patch.Filled l.span (fun q old v => Computed l out im g job.rva.val q (mean q) old v) qs data (bytes file.val)) ∧
     after.applied.base_relocations.val.map (fun e => (e.1.val,e.2.val)) = before.applied.base_relocations.val.map (fun e => (e.1.val,e.2.val)) ++
       qs.flatMap fun q => FieldSection.needs l job.rva.val q (mean q) := by
-  obtain ⟨oi,si,object,kept,dwarf,of,at_,keeps,loads,_,left_⟩ := FieldCopied.section_wrote fresh run
+  obtain ⟨oi,si,object,kept,dwarf,of,at_,keeps,loads,_,left_⟩ := FieldCopied.apply_wrote fresh run
   obtain ⟨unloaded,given⟩ := means _ _ _ of at_
   clear means
   cases WriteRun.ok_inj (unloaded.symm.trans keeps)
