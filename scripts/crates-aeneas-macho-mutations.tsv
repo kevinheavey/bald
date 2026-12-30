@@ -354,6 +354,8 @@ PointerPlace	macho-link-util	src/lib.rs	let address = start + r.r_address as u64
 PointerOptional	macho-link-util	src/lib.rs	weak: input.weak_imports.contains(&name),	weak: !input.weak_imports.contains(&name),	some [true]	some [false]	MachoPointerFound	found
 PointerSpot	macho-link-util	src/lib.rs	Ok(Some((seg, address - segment.vmaddr)))	Ok(Some((seg, address - input.image_base)))	some [(2, 32), (2, 48), (2, 56)]	some [(2, 32800), (2, 32816), (2, 32824)]	MachoPointerSpots	spot_is
 PointerMoves	macho-link-util	src/lib.rs	Need::Own => input.no_pie || holds_descriptors(sec),	Need::Own => input.no_pie || !holds_descriptors(sec),	some 3	some 0	MachoPointerRows	row_right
+PointerField	macho-link-util	src/lib.rs	let offset = r.r_address as usize;	let offset = r.r_address as usize + 8;	some [5]	some [0]	MachoPointerAddend	stored_is
+PointerAddend	macho-link-util	src/lib.rs	Ok(stored.wrapping_add(paired.addend()))	{ let _ = stored; Ok(paired.addend()) }	some [5]	some [0]	MachoPointerSame	same_of
 SlotSlides	macho-finish-dyld	src/lib.rs	if !shared.contains(&address) {	if !shared.contains(&address) || address != 0 {	some 5	some 6	MachoSlotRows	slide_threads_is
 SlotSegment	macho-finish-dyld	src/lib.rs	self.text.index() + 1 + index	self.text.index() + index	some true	some false	MachoSlotRows	find_is
 SlotThreads	macho-finish-dyld	src/lib.rs	start + (index.index() * 8) as u64	start + index.index() as u64	some true	some false	MachoSlotNamed	threads_is

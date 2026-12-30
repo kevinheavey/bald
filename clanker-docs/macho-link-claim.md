@@ -720,8 +720,10 @@ from there to the claim. Taken as given:
 - For chains, segments follow each other in memory and in the file (`Arranged`). Each pointer is in the file. Relocation has put the address of its definition there (`Told`), and nothing changes it
   after the chains are written.
 - Each name has one number, and a weak definition of this image has no library (`Tables.one`, `Tables.mine`). Only arm64e has signed pointers.
-- Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that. Of equal
-  constants in several objects, Bald reads one, and the others ask for the same.
+- Bald's relocations stand for the claim's fields (`Same`). `same_of` in [MachoPointerSame](../verification/aeneas/MachoPointerSame.lean) derives this from three things: what reading and cutting
+  prove of each object (`Stood`, mostly `MachoLink.Bald.Cuts`), what the link finds for its sections and symbols (`Sound`), and where layout puts the sections (`Lies`).
+  [MachoLinkBaldSites](../verification/MachoLinkBaldSites.lean) finds the cut section of each pointer. Of equal constants in several objects, Bald reads one, and the others ask for the same.
+- Bald's tables stand for the names (`Named`, `Tables`). Reading and selection owe that.
 - Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
 - A pointer that dyld only moves is for a definition that no other image replaces (`Settled`). Where an alias stands for itself, the explanation of the image has to say so.
 
@@ -729,7 +731,7 @@ The conditions fit real links: on 546 images (programs of the corpus and random 
 229 initializers. Links with `--icf=all` weren't checked, because the Lean linker doesn't support that option.
 
 Small examples show that the assumptions hold together. In `righted` in [MachoPointerExample](../verification/aeneas/MachoPointerExample.lean), `collect_pointers` runs on an object with a pointer to
-another library and one to itself. In `finished` in [MachoSlotExample](../verification/aeneas/MachoSlotExample.lean), `plan` runs on such a library with a cell, and dyld finds in the file what the claim
+another library and one to itself. `stands` in [MachoSameExample](../verification/aeneas/MachoSameExample.lean) applies `same_of` to the same object. In `finished` in [MachoSlotExample](../verification/aeneas/MachoSlotExample.lean), `plan` runs on such a library with a cell, and dyld finds in the file what the claim
 asks for. That one uses the older tables. For chains, `chained` in [MachoChainedExample](../verification/aeneas/MachoChainedExample.lean) runs `chain_segment` on a segment with two pointers.
 
 ### Exports

@@ -4413,7 +4413,8 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 
 1. `Encoder`: that dyld finds in the chains what bald-macho-chained was given. [The proof exists](macho-link-claim.md#pointers-for-dyld) for another form of its code, and waits until Aeneas can translate `build_impl`
    ([stream 157](#shared-parts)).
-2. `Same` and `Named` from what stream 150 proves about objects.
+2. That Bald's relocations stand for the claim's pointers is proved from [what reading, selection and layout say](macho-link-claim.md#pointers-for-dyld) (`MachoPointerSame.same_of`).
+   Left are its inputs: the names (`Named`), what the link finds for symbols (`Sound`), and where cut sections go (`Lies`).
 3. The entry point in `Starting`, with stream 154.
 
 **Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.

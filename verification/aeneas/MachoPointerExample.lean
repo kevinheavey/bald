@@ -681,7 +681,7 @@ theorem spots : spotOf 0x8010#u64 first = 0x8010 ∧ spotOf 0x8010#u64 second = 
 
 /-- An image without a file, which this stage doesn't read. -/
 def seen_ : Seen := ⟨.empty,{ (default : MachoLink.View) with arch := .arm64 },default,{},#[]⟩
-def places : Nat → Piece × Nat × MachoLink.Fixup → Prop := fun _ _ => False
+def places : Nat → MachoLink.Piece × Nat × MachoLink.Fixup → Prop := fun _ _ => False
 
 theorem same_ : Same input x link seen_ placed places where
   fits := fits
