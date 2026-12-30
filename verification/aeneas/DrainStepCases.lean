@@ -557,6 +557,19 @@ def Marked : Option (Nat × Nat) :=
   | .ok r => some r
   | _ => none
 
+/-- How strong a strong and a weak definition of input 0 are, which comes before all archives. -/
+def Raised : Option (List Nat) :=
+  let table := {Providers.table with slots := ⟨alloc.vec.Vec.from [References.pair 0#u8,References.pair 0#u8] (by scalar_tac),Providers.table.slots.metadata⟩}
+  let strong (d : bald_resolve_lazy_table.Definition) : Nat := match d with | .None => 0 | .Weak => 1 | .Common => 2 | .Real => 3
+  let told (info : Std.U8) : Result (List Nat) := do
+    let none_ ← bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default
+    let seed ← bald_resolve_extract_seed_inputs.record_object_hit false table 0#usize ⟨0#u32,info,0#u8,1#u16,0#u64,0#u64⟩ text
+      (References.entry 8#usize false false).entry none_
+    ok (seed.definitions.val.map fun d => strong d.state)
+  match (do ok ((← told 0x10#u8) ++ (← told 0x20#u8))).match with
+  | .ok r => some r
+  | _ => none
+
 /-- Which of an object, an archive with two members, another archive in its group and a later input stand in a group with an archive. -/
 def Grouped : Option (List Bool) :=
   let number (l : List Std.U32) (h : l.length ≤ Usize.max := by scalar_tac) : alloc.vec.Vec Std.U32 := alloc.vec.Vec.from l h
@@ -660,6 +673,7 @@ abbrev LookShard := Queue.Found
 abbrev SeedWeak := Queue.Seeded
 abbrev SeedAppend := Queue.Chained
 abbrev SeedBehind := Queue.Marked
+abbrev SeedStrong := Queue.Raised
 abbrev ScanGroups := Queue.Grouped
 abbrev ShadeLeast := Queue.Written
 abbrev ShadeLane := Queue.Walked

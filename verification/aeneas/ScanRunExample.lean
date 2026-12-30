@@ -19,7 +19,8 @@ private theorem stays {scan0 scan1 : Scan} {s0 s1 : Kept} {v k i b} (empty : Sca
     ¬Turn members () nothing idle.lazy s0 v k i b s1 := by
   obtain ⟨rows,each,queued⟩ := ScanFirst.first_exact _ _ _ first_
   cases (show List.Forall₂ _ [] rows from each)
-  rw [← none_queued queued rfl] at empty
+  have same : scan1.pending = scan0.pending := none_queued queued rfl
+  rw [← same] at empty
   suffices ∀ {t t' s s'}, Rounds members names none () () nothing (fun t _ t' => t = t') t s t' s' → ScanTurn.Held order s.scan.pending [] → s' = s by
     rw [this rounds empty]
     rintro ⟨⟨_,_,_,pop,_⟩,_⟩

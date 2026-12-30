@@ -72,7 +72,8 @@ theorem key_ : first_.ordinal.key = ok 1#usize := by
   obtain ⟨k,run,is⟩ := ProviderPick.key_exact first_
   exact run.trans (congrArg ok (UScalar.eq_of_val_eq is))
 run_def seed1 : (bald_resolve_extract_seed_inputs.scan_symbols (σ := Unit) false () 5#usize both table ⟨0#usize,2#usize⟩ seed0) using may_, key_
-theorem collected : bald_resolve_extract_seed_inputs.collect_object_seed (σ := Unit) false names .alone () 5#usize both table () false seed0 = ok seed1 := by
+theorem collected_at {file : Std.Usize} {seed} (run : bald_resolve_extract_seed_inputs.scan_symbols (σ := Unit) false () file both table ⟨0#usize,2#usize⟩ seed0 = ok seed) :
+    bald_resolve_extract_seed_inputs.collect_object_seed (σ := Unit) false names .alone () file both table () false seed0 = ok seed := by
   obtain ⟨n,size,much⟩ := SeedCollect.chunk_exact
   unfold bald_resolve_extract_seed_inputs.collect_object_seed
   refine (Straight.pass (x := 1#usize) rfl _).trans ?_
@@ -80,7 +81,8 @@ theorem collected : bald_resolve_extract_seed_inputs.collect_object_seed (σ := 
   refine (Straight.pass (x := 2#usize) (by first | (obtain ⟨z,run,is⟩ := Straight.result (Std.Usize.sub_spec (x := 3#usize) (y := 1#usize) (by decide)); exact run.trans (congrArg ok (UScalar.eq_of_val_eq (by have := is.1; simp at this ⊢; omega)))) | exact congrArg ok (Evaluate.sub_ both.symbols.len 1#usize 3 1 2 rfl rfl rfl (by rcases System.Platform.numBits_eq with h | h <;> (show 2 < 2^System.Platform.numBits; rw [h]; decide)))) _).trans ?_
   refine (Straight.pass size _).trans ?_
   refine (ite_eq_left (by change (2 : Nat) ≤ n.val; omega)).trans ?_
-  exact seed1_run
+  exact run
+theorem collected : bald_resolve_extract_seed_inputs.collect_object_seed (σ := Unit) false names .alone () 5#usize both table () false seed0 = ok seed1 := collected_at seed1_run
 run_def hashed : bald_input_types.ObjectFile.sym_name_hashed2_at both () 1#usize
 theorem known : SeedRows.Object_ (σ := Unit) () both where
   plain := by simp [both,list,asks]
@@ -97,8 +99,8 @@ theorem known : SeedRows.Object_ (σ := Unit) () both where
 /-- **The reference is in the queue**, and leads to input 2. **The definition is noted**, because the object is input 5, behind the archive. -/
 theorem queued : ∃ qss, seed1.queue.val = (SeedRows.Added.all qss).queue ∧ seed1.shadows.val = (SeedRows.Added.all qss).names ∧
     List.Forall₂ (SeedRows.Global table () both 5#usize 1) [0,1] qss ∧ seed1.queue.val.map (fun q => q.fallback.inner.val.val) = [3] ∧ seed1.shadows.val = [first_] := by
-  obtain ⟨es,qss,gets,plain,each⟩ := SeedCollect.seeds_exact known collected
-  obtain rfl := plain rfl
+  obtain ⟨es,ds,qss,gets,plain,each⟩ := SeedCollect.seeds_exact known collected
+  obtain ⟨rfl,rfl⟩ := plain rfl
   exact ⟨qss,gets.queue,gets.names,each,by decide,rfl⟩
 
 /-! The events of the named files: the object, and a member of an archive behind it. -/
@@ -199,7 +201,8 @@ theorem listed : ∃ files' tale, GroupTells.Listed (fun _ => 1) archives [] [us
 /-! The names that the object notes. -/
 run_def defined : bald_input_types.ObjectFile.sym_name_hashed2_at both () 2#usize
 run_def looked : table.entry 0#u64 1#u64 a.len using may_
-run_def index_ : (mem 3#u32).index
+run_def matched : first_.as_match table using key_
+run_def index_ : matched.member.index
 
 theorem reads_a {j : Std.Usize} {n h c} (read : bald_input_types.ObjectFile.sym_name_hashed2_at both () j = ok (n,h,c)) : n = a ∧ h = 0#u64 ∧ c = 1#u64 := by
   unfold bald_input_types.ObjectFile.sym_name_hashed2_at at read
@@ -224,14 +227,30 @@ theorem finds : SeedNames.Finds {archives with base := table} table () (fun _ =>
 
 /-- **The object is input 5 and defines `a`, whose first member is input 2.** So it notes the name. -/
 theorem noted : ∃ f ∈ seed1.shadows.val, ProviderPick.label f = ProviderPick.label first_ := by
-  refine (SeedNames.notes_exact known rfl finds (fun k l e f hk hl _ => ?_) (by decide) collected (k := 1) (e := first_) rfl (found := ⟨(0#u8,id),mem 3#u32⟩) rfl index__run).mpr
+  refine (SeedNames.notes_exact known rfl finds (fun k l e f hk hl _ => ?_) (by decide) collected (k := 1) (e := first_) rfl  matched_run index__run).mpr
     ⟨⟨_,⟨2#usize,_,_,_,_,by decide,rfl,by decide,defined_run,rfl⟩,rfl⟩,by decide⟩
   have : ∀ {k e}, archives.entry k = some e → k = 1 := fun {k e} h => by
     by_contra no
     simp [archives,no] at h
   exact (this hk).trans (this hl).symm
 
+/-! The same object as input 0, before the archives. -/
+run_def seed2 : (bald_resolve_extract_seed_inputs.scan_symbols (σ := Unit) false () 0#usize both table ⟨0#usize,2#usize⟩ seed0) using may_, key_
+/-- **Its definition goes into the table**, as a strong one. -/
+theorem raised : ∃ d ∈ seed2.definitions.val, d.state = .Real := by
+  obtain ⟨rows,is,made,which⟩ := SeedNames.raises_exact known rfl finds (fun k l e hk hl => by
+    have both : ∀ {k e}, archives.entry k = some e → k = 1 := fun {k e} h => by
+      by_contra no
+      simp [archives,no] at h
+    exact (both hk).trans (both hl).symm) (by decide) (collected_at seed2_run)
+  obtain ⟨r,mr,_,strong⟩ := (which (k := 1) (e := first_) rfl  matched_run index__run .Real).mpr
+    ⟨⟨_,⟨2#usize,_,_,_,_,by decide,rfl,by decide,defined_run,rfl,rfl⟩,rfl⟩,by decide⟩
+  obtain ⟨found,_,new⟩ := made r mr
+  refine ⟨r.2.2,by rw [is]; exact List.mem_map_of_mem mr,?_⟩
+  rw [← strong,ok_is new]
+
 #print axioms noted
+#print axioms raised
 #print axioms queued
 #print axioms listed
 end SeedExample

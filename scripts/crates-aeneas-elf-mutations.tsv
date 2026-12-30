@@ -893,7 +893,8 @@ EagerWeak	resolve-extract-pipeline	resolve-group-growing:src/eager.rs	if weak { 
 EagerKeep	resolve-extract-pipeline	resolve-group-growing:src/eager.rs	    if keep(&name) {	    if !keep(&name) {	some 1	some 0	EagerRows	object_exact
 SeedWeak	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if symbol.binding() != STB_WEAK {	if symbol.binding() == STB_WEAK {	some (1,0)	some (0,1)	SeedRows	scanned
 SeedAppend	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	self.queue.append(&mut part.queue);	self.names.append(&mut part.names);	some [4,8]	some [4]	SeedCollect	seeds_exact
-SeedBehind	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if file_index < target_match.member.index() {	if file_index > target_match.member.index() {	some (0,1)	some (1,0)	SeedNames	notes_exact
+SeedBehind	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if file_index < target_match.member.index() {	if file_index > target_match.member.index() {	some (0, 1)	some (1, 0)	SeedNames	notes_exact
+SeedStrong	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	DefinitionSeed::new(target_match, state)	DefinitionSeed::new(target_match, Definition::Weak)	some [3, 1]	some [1, 1]	SeedNames	raises_exact
 ScanGroups	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	(start > 0 && self.rank[start as usize - 1] == rank)	(start > 0 && self.rank[start as usize - 1] != rank)	some [false, true, true, true, false]	some [false, true, true, false, true]	ScanGrouped	grouped_exact
 ShadeLeast	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	*first = (*first).min(input);	*first = (*first).max(input);	some [(5, [3, 4])]	some [(5, [18446744073709551615, 18446744073709551615])]	ShadeNotes	one_noted
 ShadeLane	resolve-extract-pipeline	resolve-extract-shadows:src/lib.rs	(key, input, true)	(key, input, false)	some [(5, 2, false), (5, 1, true)]	some [(5, 2, false), (5, 1, false)]	ShadeNotes	grouped_yields
