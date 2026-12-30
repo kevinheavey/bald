@@ -55,3 +55,9 @@ SHA-256 of each static CSV. All CSVs retain the input schema.
 The offline planner trusts the supplied inventory. It does not fetch or
 verify archives, run captures or infer completion from public replay evidence.
 Run `python3 scripts/gentoo-corpus/debug/test_queue_plan.py` for local tests.
+
+For the debug production workflow, [select_debug.py](select_debug.py)
+supplies the exact inventory revision to the planner. For manual planning
+use `--revision` with that full dataset commit. The original default is
+retained for older ledgers. Every receipt uses the revision bound to the
+ledger's manifest. See the [runbook](README.md) for dispatch and recovery.
