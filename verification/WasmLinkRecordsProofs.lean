@@ -94,7 +94,7 @@ private theorem pointer_cases {l im f here fx role i kind base near c}
     | true =>
       simp only [ite_true] at h3
       obtain ⟨_, a, h3⟩ := bind_ok.mp h3
-      exact .inr (.inl ⟨t, offset, hx, by simpa using require_ok.mp a, nofun, rest _ h3⟩)
+      exact .inr (.inl ⟨t, offset, hx, by simpa using (Bool.and_eq_true_iff.mp (require_ok.mp a)).1, nofun, rest _ h3⟩)
   | number a =>
     obtain ⟨_, b, h3⟩ := bind_ok.mp h3
     have b := require_ok.mp b

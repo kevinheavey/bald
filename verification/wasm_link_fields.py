@@ -73,6 +73,8 @@ def pair(item):
     unknown = kind in (21, 25) and symbol == "value"
     if not found["bald"].startswith(("right", "outside", "refused")) and found["bald"] != found["lean"] and not unknown:
         ERRORS.append(f"type {kind} with {symbol}, {mode}: {found}")
+    if found["bald"] == "refused" and found["lean"] != "refused":
+        ERRORS.append(f"type {kind} with {symbol}, {mode}: only Bald refuses it")
     return found["bald"].split(":")[0]
 
 
@@ -172,6 +174,42 @@ def hidden(work):
         ERRORS.append(f"hidden function: {found}")
 
 
+HERE = """
+.section .data.p,"",@
+.globl p
+.type p,@object
+.p2align 2
+p:
+  .int32 x-p
+  .size p, 4
+"""
+
+
+def refused(work):
+    """What every linker refuses, each with a similar link that they accept."""
+    library = ["-shared", *PIC, "--no-gc-sections"]
+    hidden_, missing = PLAIN.replace(".globl x", ".hidden x\n.globl x"), ".weak x\n"
+    offset = READS.format(read=OFFSET)
+    # A loader may replace `x` in a library, and nothing is at a null offset from the base of thread-locals.
+    cases = (("replaceable", library, PLAIN + HERE, True), ("own", library, hidden_ + HERE, False), ("bound", [*library, "-Bsymbolic"], PLAIN + HERE, False),
+             ("missing", ["--export=get"], missing + offset, True), ("defined", ["--export=get"], THREAD + offset, False))
+    for name, options, text, wrong in cases:
+        (work / f"{name}.s").write_text(text + FEATURES)
+        run(CLANG, "--target=wasm32", "-matomics", "-mbulk-memory", "-c", work / f"{name}.s", "-o", work / f"{name}.o")
+        args = ["--no-entry", *options, work / f"{name}.o"]
+        for linker in ALL:
+            # LLD has no relative pointers in movable modules.
+            if linker == "lld" and name in ("own", "bound"):
+                continue
+            output = work / f"{name}.{linker}.wasm"
+            made = subprocess.run([ALL[linker], *map(str, args), "-o", output], text=True, capture_output=True)
+            if made.returncode < 0 or (made.returncode > 0) != wrong:
+                ERRORS.append(f"{name}: {linker} {'accepts' if wrong else 'refuses'} it: {made.stderr[:200]}")
+            elif not wrong and (found := verdict(output, args)) != "right":
+                ERRORS.append(f"{name}, {linker}: {found}")
+    print(f"{len(cases)} links that are refused or like those")
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
@@ -179,6 +217,7 @@ def main():
         null(work)
         marks(work)
         hidden(work)
+        refused(work)
     for error in ERRORS[:40]:
         print("error:", error)
     raise SystemExit(len(ERRORS) > 0)

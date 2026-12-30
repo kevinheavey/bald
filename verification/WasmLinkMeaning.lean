@@ -272,6 +272,10 @@ def Link.replaceable (l : Link) (name : String) : Option Symbol :=
       | .data segment _ _ => l.options.shared || !l.threadLocal (.data r.1 segment 0)
       | _ => true
 
+/-- Whether a loader may give a symbol the address of another module's definition. -/
+def Link.yields (l : Link) (s : Symbol) : Bool :=
+  !Symbol.isLocal s && !l.options.symbolic && (l.replaceable (l.options.means s.name)).any (·.kind = s.kind)
+
 /-- What uses of a definition that is not data go to. As in wasm-ld, only a weak one leaves
 the choice to the loader. -/
 def Link.used (l : Link) (f i : Nat) (t : Thing) : Thing :=
@@ -447,7 +451,8 @@ where
     match ← l.address f i near with
     | .thing t offset =>
       if near then
-        require (!t.isLoaderAddress) s!"relative address of {s.name}, which another module supplies"
+        -- A pointer that counts from its own place stays as it is, wherever the loader finds the symbol.
+        require (!t.isLoaderAddress && !(role = .fromHere && l.yields s)) s!"relative address of {s.name}, which another module supplies"
       else if l.options.movable || t.isLoaderAddress then
         let here ← must here s!"relocation of type {fx.kind} cannot be used against symbol `{s.name}`; recompile with -fPIC"
         return .stored (here+fx.offset) (l.vacated im t) (offset+fx.addend)
@@ -470,7 +475,8 @@ where
       -- Zero is null in a pointer that counts from its own place.
       if role = .fromHere then return .number 0
       -- Code adds `__table_base` to a relative slot, and must then find null.
-      require (base = 0 ∧ (!l.options.shared ∨ role ≠ .fromThread) ∨ kind = .func) s!"relative address of missing {s.name}"
+      -- No offset from the base of thread-locals is null.
+      require (base = 0 ∧ role ≠ .fromThread ∨ kind = .func) s!"relative address of missing {s.name}"
       .ok (.number (-base))
 
 /-- The thing that a claim is about. -/
