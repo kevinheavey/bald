@@ -213,3 +213,15 @@ fn a_slice_of_nothing() {
     assert_eq!(blob(b"xyz"), b"yz");
     assert_eq!(blob(b"yz"), b"");
 }
+
+fn identity(x: u128) -> (std::num::NonZeroU128, bool) {
+    let x = std::num::NonZeroU128::new(x);
+    (x.unwrap_or(std::num::NonZeroU128::MIN), x.is_some())
+}
+
+#[test]
+fn wide_numbers_that_are_not_zero() {
+    let wide = identity(1 << 100);
+    assert_eq!((wide.0.get(), wide.1), (1 << 100, true));
+    assert_eq!((identity(0).0.get(), identity(0).1), (1, false));
+}

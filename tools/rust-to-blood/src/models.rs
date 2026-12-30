@@ -960,7 +960,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let t = self.tr.ty(ts[0], span)?;
                         self.temp("x", &t, &a[0])
                     };
-                    self.temp("nonzero", &shown, &format!("if {x} == 0 {{ .None }} else {{ .Some({x}) }}"))
+                    let zero =
+                        if self.is_wide(ts[0]) { format!("({})", self.tr.scalar(ts[0], 0)) } else { "0".to_owned() };
+                    self.temp("nonzero", &shown, &format!("if {x} == {zero} {{ .None }} else {{ .Some({x}) }}"))
                 }
                 "trailing_zeros" | "leading_zeros" | "ilog2" | "checked_add" | "is_power_of_two" if t.is_some() => {
                     return self.int_call(method, generic, a, ts, output, span);
