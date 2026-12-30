@@ -42,6 +42,10 @@ So a program that needs a name which nothing defines has no right image, and a l
 - Unwind programs may end in more `DW_CFA_nop`.
 - Whether a name is visible if its largest tentative definitions have one size, and only some are hidden (`Claim.mixed`). Apple's linker follows the first of them, LLD and
   Bald the last. The Lean linker hides the name. If the sizes differ, all follow the largest (`c-common-hidden`).
+- What dyld is asked for if a file uses an alias of a definition here (`Link.via`). The Lean linker asks for the definition. Bald and LLD ask for the alias by its own name, or not at
+  all if it is hidden. They differ only if the definition is weak and another image has one of either name.
+- Whether a program with `-dead_strip` exports a number that nothing uses (`Link.idle`). Bald and LLD leave it out.
+- Whether a program exports a weak number with a name that Rust makes up. No image can replace a number.
 - Symbol tables, as far as dyld doesn't read them. So `-x` and `-S` say nothing here, and neither do lists of data in code.
 
 Linkers for macOS differ on what some commands select. `Selects` allows each way (`Rules`):
@@ -409,7 +413,7 @@ from there to the claim. Taken as given:
   [MachoChainedSegment](../verification/aeneas/MachoChainedSegment.lean) of each segment. The table of imports in front of the chains isn't proved.
 - Bald's relocations stand for the claim's fields (`Same`), and its tables for the names (`Named`, `Tables`). Reading and selection owe that.
 - Layout says which symbol each cell is for (`Added`). The bytes of pointers are those of the stage `Fields` (`Stored`).
-- No pointer goes to an alias of a weak definition that images share (`Stands.plain`). Bald and LLD ask dyld for the alias there, and the claim wants the name of the definition.
+- A pointer that dyld only moves is for a definition that no other image replaces (`Settled`). Where an alias stands for itself, the explanation of the image has to say so.
 
 The conditions fit real links: on 546 images (programs of the corpus and random links), the rows that Bald uses were compared with the claim's, and all agreed. That was 10,104 pointers, 4,368 cells and
 229 initializers. Links with `--icf=all` weren't checked, because the Lean linker doesn't support that option.
@@ -421,8 +425,7 @@ With it, `exports_right` in [MachoLinkExported](../verification/MachoLinkExporte
 
 - Reading and selection owe what the tables hold (`Offering.Fits`, `Announced`), and that the trie reads back, which is proved for the trie itself.
 - `add_aliases` adds a row for each alias of a row and no other (`Added`).
-- No weak absolute symbol has a name of Rust's. Bald keeps those out of programs, and the claim allows it only for other weak definitions.
-- With `-dead_strip`, an absolute symbol that nothing uses isn't exported, as in LLD. The claim wants it, so `Offering.Fits.numbers` leaves such links out.
+- The table of definitions has each number that something uses (`Offering.Fits.numbers`, with `Link.idle`).
 
 [MachoOfferWitness](../verification/aeneas/MachoOfferWitness.lean) has a small link where all of this holds together.
 

@@ -90,6 +90,11 @@ def Key.Is (x : Selected) (l : Link) : Key → Referent → Prop
   | .name n, r => r = l.job.resolved.named n
   | .own o k, r => ∃ f i, x.object f = some o ∧ x.row o k = some i ∧ r = .own f i
 
+/-- The alias that a key is for, if any. -/
+def Key.via (l : Link) : Key → Option String
+  | .name n => l.itself n
+  | .own .. => none
+
 /-- **How the places stand for an image.** The layout owes this. Pieces are what the claim cuts the files into, and what `im.at` has of them is where Bald put it.
 Bald can keep more, such as strings that nothing uses, or have it in another form (`__eh_frame`, initializers). Pieces without bytes are left out, since they
 have no address of their own. -/
@@ -103,9 +108,9 @@ structure Assigned.Fits (a : Assigned) (x : Selected) (l : Link) (im : Image) : 
 
 /-- **How cells, stubs and libraries stand for what is in the file.** Who writes them owes this. -/
 structure Assigned.Written (a : Assigned) (x : Selected) (l : Link) (s : Seen) (im : Image) : Prop where
-  slots : ∀ k r c, a.slot k = some c → k.Is x l r → l.Cell s im r c
-  threads : ∀ k r c, a.thread k = some c → k.Is x l r → l.Cell s im r c
-  stubs : ∀ n c, a.stub n = some c → l.Leads s im (l.job.resolved.named n) 3 c
+  slots : ∀ k r c, a.slot k = some c → k.Is x l r → l.Cell s im r c (k.via l)
+  threads : ∀ k r c, a.thread k = some c → k.Is x l r → l.Cell s im r c (k.via l)
+  stubs : ∀ n c, a.stub n = some c → l.Leads s im (l.job.resolved.named n) 3 c (l.itself n)
   libraries : ∀ k n, a.library k = some n → ∃ (y : Linked) (d : Dependency), l.job.linked[k]? = some y ∧ s.view.dependencies[n]? = some d ∧
     d.installName = y.library.installName
 

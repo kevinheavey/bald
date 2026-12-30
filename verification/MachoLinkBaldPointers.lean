@@ -27,13 +27,14 @@ structure Stands (x : Selected) (l : Link) (f i : Nat) (r : Read.Row) : Prop whe
   global : r.external = true → l.job.resolved.referent f i = .global (l.job.resolved.follow r.name)
   /-- Something that is kept refers to it. -/
   kept : r.external = true → ¬ x.dropped r.name
-  /-- No pointer goes to an alias of a definition that images share. -/
-  plain : r.external = true → (l.job.shared r.name || l.job.shared (l.job.resolved.follow r.name)) = true → l.job.resolved.follow r.name = r.name
+
+/-- Whether other images may replace what a name stands for here. An alias has a mark of its own for that, and is as weak as its target. -/
+def shares (l : Link) (name : String) : Bool := (l.job.resolved.chosen (l.job.resolved.follow name)).any (·.claim.weak) && l.job.visible name
 
 /-- **The table of names gives the order that the claim wants**, unless the symbol is a number. -/
 theorem orderBy_is {x : Selected} {l : Link} (fits : x.Fits l) {f i : Nat} {r : Read.Row} (h : Stands x l f i r)
     (home : (∃ p, l.job.resolved.home (l.job.resolved.referent f i) = .outside p) ∨ ∃ im base a, l.address im base (l.job.resolved.referent f i) = some a)
-    (addend : Int) : orderBy x l.job.shared l.job.resolved.follow (some r) addend = some (orderOf l (l.job.resolved.referent f i) addend) := by
+    (addend : Int) : orderBy x (shares l) l.job.resolved.follow (some r) addend = some (orderOf l (l.job.resolved.referent f i) addend (l.via f i)) := by
   obtain ⟨p,s,file,sym,read⟩ := h.symbol
   obtain ⟨o,obj⟩ := h.object
   obtain ⟨name,_,ext,_,_,abs,ins,_⟩ := Read.readSymbol_is read
@@ -74,22 +75,34 @@ theorem orderBy_is {x : Selected} {l : Link} (fits : x.Fits l) {f i : Nat} {r : 
     · rw [name] at dropped; exact absurd dropped (h.kept e)
     rw [name] at is
     rw [refers] at means constant ⊢
-    have plain := h.plain e
     have inner (no : ∀ p, l.job.resolved.home (.global (l.job.resolved.follow r.name)) ≠ .outside p)
-        (order : orderBy x l.job.shared l.job.resolved.follow (some r) addend = some (if l.job.shared r.name then .share r.name addend else .slide)) :
-        orderBy x l.job.shared l.job.resolved.follow (some r) addend = some (orderOf l (.global (l.job.resolved.follow r.name)) addend) := by
-      have wants : orderOf l (.global (l.job.resolved.follow r.name)) addend =
-          if l.job.shared (l.job.resolved.follow r.name) then .share (l.job.resolved.follow r.name) addend else .slide := by
+        (order : orderBy x (shares l) l.job.resolved.follow (some r) addend = some (if shares l r.name then .share r.name addend else .slide)) :
+        orderBy x (shares l) l.job.resolved.follow (some r) addend = some (orderOf l (.global (l.job.resolved.follow r.name)) addend (l.via f i)) := by
+      have file_ : l.job.resolved.files[f]? = some p := file
+      have wants : orderOf l (.global (l.job.resolved.follow r.name)) addend (l.via f i) =
+          if l.shared (.global (l.job.resolved.follow r.name)) (l.via f i) then .share ((l.via f i).getD (l.job.resolved.follow r.name)) addend else .slide := by
         unfold orderOf
         cases at_ : l.job.resolved.home (.global (l.job.resolved.follow r.name)) <;> first
           | exact absurd at_ (no _)
           | simp only [at_]
       rw [order,wants]
-      cases a : l.job.shared r.name <;> cases b : l.job.shared (l.job.resolved.follow r.name) <;> simp only [a,b,Bool.or_self,Bool.or_true,Bool.or_false] at plain
-      · rfl
-      · rw [plain (by simp),a] at b; cases b
-      · rw [plain (by simp),a] at b; cases b
-      · rw [plain (by simp)]
+      cases alias : l.job.resolved.aliased r.name with
+      | none =>
+        have via : l.via f i = none := by
+          simp [Link.via,Link.itself,Link.files,file_,sym,name,alias]
+        rw [via,follow_self alias]
+        simp [Link.shared,Job.shared,shares,follow_self alias]
+      | some t =>
+        have via : l.via f i = some r.name := by
+          have missing := present
+          rw [refers] at missing
+          simp only [Link.via,Link.itself,Link.files,file_,Option.bind_eq_bind,Option.bind_some,sym,name,alias,ext.trans e,refers,Resolved.named]
+          cases at_ : l.job.resolved.home (.global (l.job.resolved.follow r.name)) <;> first
+            | exact absurd at_ (no _)
+            | exact absurd at_ missing
+            | simp
+        rw [via]
+        simp [Link.shared,shares]
     cases m with
     | place a b => obtain ⟨g,k,_,at_⟩ := means; exact inner (by rw [at_]; simp) (by simp [orderBy,e,is])
     | number v => exact absurd means (constant v)

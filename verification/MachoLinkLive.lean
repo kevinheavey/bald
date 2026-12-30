@@ -323,7 +323,7 @@ def lost (j : Job) (p : Piece) : Bool :=
     !names.isEmpty && names.all fun (i,s) => (j.resolved.chosen s.name).any fun c => c.file != file || c.symbol != i
 
 /-- REFERENCED_DYNAMICALLY, or `.no_dead_strip`. -/
-private def pinned (s : Symbol) : Bool := s.kept || s.desc &&& 0x10 != 0
+def pinned (s : Symbol) : Bool := s.kept || s.desc &&& 0x10 != 0
 
 /-- Whether a piece stays although nothing refers to it. A frame record never does. -/
 def root (j : Job) (p : Piece) : Bool :=

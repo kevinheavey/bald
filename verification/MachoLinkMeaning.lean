@@ -183,6 +183,8 @@ structure Choice where
   slot : Option Nat := none
   stub : Option Nat := none
   thread : Option Nat := none
+  /-- Whether an alias stands for itself here, and not for its target. -/
+  renamed : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 /-- One way to explain a file. -/
@@ -209,10 +211,22 @@ variable (l : Link)
 
 def files : Array ObjectFile := l.job.resolved.files
 
-/-- Whether dyld may replace the definition by another image's. -/
-def shared : Referent → Bool
-  | .global name => l.job.shared name
-  | .own .. => false
+/-- The name itself, if it is an alias of a definition here. Linkers may ask dyld for either name. -/
+def itself (name : String) : Option String :=
+  let r := l.job.resolved
+  if (r.aliased name).isSome && !((r.home (r.named name)) matches .outside _ | .missing) then some name else none
+
+/-- The same for the name that a symbol has in its file. -/
+def via (file i : Nat) : Option String := do
+  let s ← (l.files[file]?).bind (·.symbols[i]?)
+  if s.external && l.job.resolved.referent file i == l.job.resolved.named s.name then l.itself s.name else none
+
+/-- Whether dyld may replace the definition by another image's. `via` is the alias that it is asked for, if any. -/
+def shared (r : Referent) (via : Option String := none) : Bool :=
+  match r, via with
+  | .global name, some n => (l.job.resolved.chosen name).any (·.claim.weak) && l.job.visible n
+  | .global name, none => l.job.shared name
+  | .own .., _ => false
 
 /-- Whether the program can start without the name. -/
 def optional (name : String) : Bool :=
@@ -221,9 +235,9 @@ def optional (name : String) : Bool :=
     | _ => false
 
 /-- What the relocation formulas need to know about a symbol. `base` is the address of the Mach header. -/
-def resolve (im : Image) (base : Nat) (c : Choice) (r : Referent) : Option Reloc.Resolved :=
+def resolve (im : Image) (base : Nat) (c : Choice) (r : Referent) (via : Option String := none) : Option Reloc.Resolved :=
   let made : Reloc.Resolved := {
-    home := .outside, coalesced := l.shared r
+    home := .outside, coalesced := l.shared r via
     stub := c.stub.map Int.ofNat, slot := c.slot.map Int.ofNat, thread := c.thread.map Int.ofNat }
   match l.job.resolved.home r with
   | .missing => none
@@ -259,7 +273,7 @@ def here (address : Int) : Word :=
 
 /-- The ways to make dyld store the address of a symbol plus an addend. A definition that images share comes from the
 search through all of them. Older systems have to be told of the one to use otherwise as well. -/
-def asks (im : Image) (base : Nat) (r : Referent) (addend : Int) : List Words :=
+def asks (im : Image) (base : Nat) (r : Referent) (addend : Int) (via : Option String := none) : List Words :=
   match r, l.job.resolved.home r with
   | .global name, .outside p =>
     let plain := Word.name (l.supplier p) name addend (l.optional name)
@@ -269,8 +283,10 @@ def asks (im : Image) (base : Nat) (r : Referent) (addend : Int) : List Words :=
     | none => []
     | some a =>
       let own := here (a+addend)
-      match r, l.shared r with
-      | .global name, true => [[(0,.name .weak name addend false)],[(0,own),(1,.name .weak name addend false)]]
+      match r, l.shared r via with
+      | .global name, true =>
+        let name := via.getD name
+        [[(0,.name .weak name addend false)],[(0,own),(1,.name .weak name addend false)]]
       | _, _ => [[(0,own)]]
 
 /-- A pointer whose symbol dyld looks up at the first call. Until then it leads to code that asks for that. -/
@@ -281,19 +297,19 @@ def late (r : Referent) : Words → Bool
   | _ => false
 
 /-- A cell holds what a symbol means: its address, or the number that an absolute symbol stands for. -/
-def Cell (x : Seen) (im : Image) (r : Referent) (a : Nat) : Prop :=
+def Cell (x : Seen) (im : Image) (r : Referent) (a : Nat) (via : Option String := none) : Prop :=
   x.cells a = true ∧ match l.job.resolved.home r with
     | .absolute v => x.words a = [] ∧ x.number a 8 = some (v%2^64)
-    | _ => x.words a ∈ l.asks im x.view.base r 0
+    | _ => x.words a ∈ l.asks im x.view.base r 0 via
 
-instance (x : Seen) (im : Image) (r : Referent) (a : Nat) : Decidable (l.Cell x im r a) := by
+instance (x : Seen) (im : Image) (r : Referent) (a : Nat) (via) : Decidable (l.Cell x im r a via) := by
   unfold Cell; split <;> infer_instance
 
 /-- The same for the cell of a stub, which can be a lazy one. -/
-def Late (x : Seen) (im : Image) (r : Referent) (a : Nat) : Prop :=
-  l.Cell x im r a ∨ x.cells a = true ∧ l.late r (x.words a) = true
+def Late (x : Seen) (im : Image) (r : Referent) (a : Nat) (via : Option String := none) : Prop :=
+  l.Cell x im r a via ∨ x.cells a = true ∧ l.late r (x.words a) = true
 
-instance (x : Seen) (im : Image) (r : Referent) (a : Nat) : Decidable (l.Late x im r a) := inferInstanceAs (Decidable (_ ∨ _))
+instance (x : Seen) (im : Image) (r : Referent) (a : Nat) (via) : Decidable (l.Late x im r a via) := inferInstanceAs (Decidable (_ ∨ _))
 
 /-- Where a single arm64 `b` goes. -/
 def jump (x : Seen) (a : Nat) : Option Nat := do
@@ -305,29 +321,30 @@ def jump (x : Seen) (a : Nat) : Option Nat := do
 
 /-- A call of an address arrives at the symbol: directly unless dyld may replace the definition,
 through a stub that jumps to the address in a cell, or after a thunk. -/
-def Leads (x : Seen) (im : Image) (r : Referent) : Nat → Nat → Prop
+def Leads (x : Seen) (im : Image) (r : Referent) (hops a : Nat) (via : Option String := none) : Prop :=
+  match hops, a with
   | 0, _ => False
   | hops+1, a =>
-    (l.address im x.view.base r = some a ∧ l.shared r = false) ∨
-    (∃ at_ ∈ x.view.position a 6, ∃ c ∈ stubSlot x.bytes x.view.arch a at_, c.2 = none ∧ l.Late x im r c.1) ∨
-    (∃ at_ ∈ x.view.position a Layout.thunkSize, ∃ t ∈ Thunks.target x.bytes a at_, x.view.arch ≠ .x64 ∧ Leads x im r hops t) ∨
-    (∃ t ∈ jump x a, Leads x im r hops t)
+    (l.address im x.view.base r = some a ∧ l.shared r via = false) ∨
+    (∃ at_ ∈ x.view.position a 6, ∃ c ∈ stubSlot x.bytes x.view.arch a at_, c.2 = none ∧ l.Late x im r c.1 via) ∨
+    (∃ at_ ∈ x.view.position a Layout.thunkSize, ∃ t ∈ Thunks.target x.bytes a at_, x.view.arch ≠ .x64 ∧ Leads x im r hops t via) ∨
+    (∃ t ∈ jump x a, Leads x im r hops t via)
 
-instance decLeads (x : Seen) (im : Image) (r : Referent) : ∀ n a, Decidable (l.Leads x im r n a)
+instance decLeads (x : Seen) (im : Image) (r : Referent) (via : Option String) : ∀ n a, Decidable (l.Leads x im r n a via)
   | 0, _ => .isFalse id
   | n+1, a =>
-    have := decLeads x im r n
+    have := decLeads x im r via n
     by unfold Leads; exact inferInstance
 
 /-- What a choice has to be for the symbol of a fixup. -/
-structure Choice.Fits (l : Link) (x : Seen) (im : Image) (r : Referent) (call : Bool) (c : Choice) : Prop where
-  slot : ∀ a ∈ c.slot, l.Cell x im r a
-  thread : ∀ a ∈ c.thread, l.Cell x im r a
-  stub : ∀ a ∈ c.stub, l.Leads x im r 3 a
+structure Choice.Fits (l : Link) (x : Seen) (im : Image) (r : Referent) (via : Option String) (call : Bool) (c : Choice) : Prop where
+  slot : ∀ a ∈ c.slot, l.Cell x im r a via
+  thread : ∀ a ∈ c.thread, l.Cell x im r a via
+  stub : ∀ a ∈ c.stub, l.Leads x im r 3 a via
   /-- A call of a definition that dyld may replace has to ask for the one in use. -/
-  asks : call = true → l.shared r = true → c.stub.isSome = true
+  asks : call = true → l.shared r via = true → c.stub.isSome = true
 
-instance (x : Seen) (im : Image) (r : Referent) (call : Bool) (c : Choice) : Decidable (Choice.Fits l x im r call c) :=
+instance (x : Seen) (im : Image) (r : Referent) (via) (call : Bool) (c : Choice) : Decidable (Choice.Fits l x im r via call c) :=
   decidable_of_iff (_ ∧ _ ∧ _ ∧ _) ⟨fun h => ⟨h.1,h.2.1,h.2.2.1,h.2.2.2⟩,fun h => ⟨h.slot,h.thread,h.stub,h.asks⟩⟩
 
 end Link
@@ -337,10 +354,13 @@ end Link
 namespace Link
 variable (l : Link)
 
+/-- The alias that a choice is about. -/
+def aliased (c : Choice) (file i : Nat) : Option String := if c.renamed then l.via file i else none
+
 /-- Where everything went, for a field with this choice, so far `behind` the symbol that it is counted from. -/
 def context (x : Seen) (im : Image) (file : Nat) (c : Choice) (behind : Nat) : Reloc.Context where
   arch := l.job.arch
-  symbol := fun i => l.resolve im x.view.base c (l.job.resolved.referent file i)
+  symbol := fun i => l.resolve im x.view.base c (l.job.resolved.referent file i) (l.aliased c file i)
   start := fun k => ((l.files[file]?).bind (·.sections[k]?)).elim 0 (Int.ofNat ·.address)
   inside := fun k a => if a < 0 then none else
     ((l.pieces.locate l.job.resolved file k a.toNat).bind im.spot).map Int.ofNat
@@ -356,7 +376,9 @@ def wanted (im : Image) (base file : Nat) : Reloc.Output → Option (List Words)
   | .store _ => none
   | .pointer p => match p.to with
     | .here a => some [[(0,here a)]]
-    | .bound i addend => some (l.asks im base (l.job.resolved.referent file i) addend)
+    | .bound i addend =>
+      let r := l.job.resolved.referent file i
+      some (l.asks im base r addend ++ if (l.via file i).isSome then l.asks im base r addend (l.via file i) else [])
 
 /-- The symbol of a fixup that is not a difference. -/
 def symbolOf (q : Fixup) : Option Nat :=
@@ -516,7 +538,8 @@ def fixed (x : Seen) (a : Nat) : Option Int :=
 def Cells (x : Seen) (im : Image) : Prop :=
   ∀ i a, im.at i = some a → let p := l.pieces.all[i]!
     ∀ file ∈ p.file, ∀ y ∈ p.fixups.toList.zipIdx, (∀ t ∈ l.leadsTo p file y.1, (im.at t).isSome = true) ∧
-      ∀ s ∈ symbolOf y.1, Choice.Fits l x im (l.job.resolved.referent file s) (l.calls y.1) (im.choice i y.2)
+      ∀ s ∈ symbolOf y.1, let c := im.choice i y.2
+        Choice.Fits l x im (l.job.resolved.referent file s) (l.aliased c file s) (l.calls y.1) c
 
 /-- **Fields.** Each relocation can be carried out. `outputs` says what then has to be in the field. -/
 def Fields (x : Seen) (im : Image) : Prop := ∀ i a, im.at i = some a → ∃ outs, l.outputs x im i a = .ok outs
@@ -540,12 +563,12 @@ def uses (im : Image) : List String :=
     | .own .. => none
   ((List.range l.pieces.all.size).flatMap fun i => if (im.at i).isNone then [] else
     let p := l.pieces.all[i]!
-    p.file.toList.flatMap fun file => p.fixups.toList.flatMap fun q => (q.target :: q.kind.minus.toList).filterMap fun
-      | .symbol k => name (l.job.resolved.referent file k)
-      | _ => none) ++
-  ((l.runs 9 ++ l.runs 0xa).filterMap fun f => match f.2.2.target with
-    | .symbol k => name (l.job.resolved.referent f.2.1 k)
-    | _ => none) ++
+    p.file.toList.flatMap fun file => p.fixups.toList.flatMap fun q => (q.target :: q.kind.minus.toList).flatMap fun
+      | .symbol k => (name (l.job.resolved.referent file k)).toList ++ (l.via file k).toList
+      | _ => []) ++
+  ((l.runs 9 ++ l.runs 0xa).flatMap fun f => match f.2.2.target with
+    | .symbol k => (name (l.job.resolved.referent f.2.1 k)).toList ++ (l.via f.2.1 k).toList
+    | _ => []) ++
   l.pieces.functions.toList.filterMap fun f => f.personality.bind name
 
 /-- **Pointers.** dyld is asked for the addresses that the fields need. -/
@@ -669,9 +692,9 @@ def called (x : Seen) (type : Nat) : List Words :=
 
 /-- The words that ask for the function of an initializer. -/
 def starts (x : Seen) (im : Image) (f : Piece × Nat × Fixup) : List Words :=
-  match l.field x im f.1 f.2.1 0 f.2.2 {} with
-  | .ok out => (l.wanted im x.view.base f.2.1 out).getD []
-  | .error _ => []
+  [false,true].flatMap fun renamed => match l.field x im f.1 f.2.1 0 f.2.2 { renamed } with
+    | .ok out => (l.wanted im x.view.base f.2.1 out).getD []
+    | .error _ => []
 
 /-- `__init_offsets` can't ask dyld for a name. If another image's definition may replace the function, its entry leads there like a call. -/
 def Through (x : Seen) (im : Image) (f : Piece × Nat × Fixup) : Words → Prop
@@ -741,11 +764,19 @@ def headerName : String := "__mh_execute_header"
 /-- Whether an export leads to another library. -/
 def isPassed (e : Export) : Bool := e.target matches .reexport ..
 
+/-- Whether a program with `-dead_strip` can do without a number, since neither its code nor the command uses the name. -/
+def idle (im : Image) (name : String) : Bool :=
+  let r := l.job.resolved
+  l.job.options.collect && !l.job.keeps && !(l.uses im).contains name && !((Job.roots l.job.options).map r.follow).contains name &&
+    (r.aliased name).isNone && (r.chosen name).any fun c => ((l.files[c.file]?).bind (·.symbols[c.symbol]?)).any (!Job.pinned ·)
+
 /-- **Exports.** Other images find the names that the command says, and what these mean here. -/
 structure Exports (x : Seen) (im : Image) : Prop where
-  /-- Nothing looks for names that Rust makes up in a program. -/
+  /-- Nothing looks for names that Rust makes up in a program. A weak definition may still replace those of other images, but not if
+  it is a number. -/
   offered : ∀ g ∈ l.job.resolved.table.globals.toList, l.job.visible g.name = true → ∀ e ∈ l.offer x im g,
-    (∃ f ∈ x.view.exports.toList, f.name = e.name) ∨ x.view.kind = 2 ∧ e.weak = false ∧ View.mangled e.name = true
+    (∃ f ∈ x.view.exports.toList, f.name = e.name) ∨ x.view.kind = 2 ∧ (e.weak = false ∨ (e.target matches .absolute _) = true) ∧ View.mangled e.name = true ∨
+      (e.target matches .absolute _) = true ∧ l.idle im g.name = true
   true_ : ∀ e ∈ x.view.exports.toList, l.passes x e ∨
     (e.name = headerName ∧ x.view.kind = 2 ∧ e.target = .regular x.view.base) ∨
     ∃ g ∈ l.job.resolved.table.find? e.name, l.job.perhaps g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e

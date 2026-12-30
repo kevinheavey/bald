@@ -4,7 +4,7 @@ import MachoLinkBaldStage
 /-! The rows that Bald collects for the pointers in the inputs are those that the claim about Mach-O links wants. -/
 open Aeneas Aeneas.Std Result bald_macho_link_util
 open MachoPointerFound MachoPointerSpots MachoPointerRows
-open MachoLink.Bald (Selected Order Field Site Requests Pointed orderBy order Stands)
+open MachoLink.Bald (Selected Order Field Site Requests Pointed orderBy order Stands shares)
 open MachoLink (Piece Fixup)
 open MachoLink.Meaning (Link Seen Image)
 namespace MachoPointerStage
@@ -17,7 +17,7 @@ abbrev spotOf (start : Std.U64) (p : bald_macho_read.pairs.PairedRelocation) : N
 /-- What reading says of a pointer: its target, its addend, and the kind of section that it is in. -/
 structure Read (input : PointerInputs) (x : Selected) (l : Link) (o : Std.Usize) (obj : bald_macho_input.MachoObject)
     (sec : bald_macho_input.MachoSection) (start : Std.U64) (p : bald_macho_read.pairs.PairedRelocation) (file : Nat) (q : MachoLink.Fixup) (stored : Nat) : Prop where
-  target : ∃ target, Target input x l.job.shared l.job.resolved.follow o obj p.reloc target ∧
+  target : ∃ target, Target input x (shares l) l.job.resolved.follow o obj p.reloc target ∧
     (match q.target with
       | .section_ _ => target = none
       | .symbol i => ∃ r, target = some r ∧ Stands x l file i r) ∧
@@ -82,8 +82,8 @@ theorem home_of {l : Link} {s : Seen} {im : Image} {places} {z file : Nat} {q : 
   generalize y.to = t at asks
   cases asks with
   | section_ e => rw [target] at e; cases e
-  | symbol e at_ _ => rw [target] at e; cases e; exact .inr ⟨_,_,_,at_⟩
-  | «name» e why => rw [target] at e; cases e; exact why.imp_right fun ⟨⟨a,at_⟩,_⟩ => ⟨_,_,a,at_⟩
+  | symbol e at_ => rw [target] at e; cases e; exact .inr ⟨_,_,_,at_⟩
+  | «name» e why => rw [target] at e; cases e; exact why.imp_right fun ⟨a,at_⟩ => ⟨_,_,a,at_⟩
 
 /-- What the rows of the inputs have to do with the claim. -/
 structure Right (input : PointerInputs) (out : DataPointers) (x : Selected) (l : Link) (s : Seen) (im : Image) (places : Nat → Piece × Nat × Fixup → Prop) : Prop where
@@ -118,7 +118,7 @@ theorem table_right {par : bald_par.Par} {input : PointerInputs} {out : DataPoin
     obtain ⟨r,makes',has⟩ := gives.all o k j obj' sec' start' p' trivial place'
     obtain ⟨target,names,is,descriptor⟩ := read.target
     have fits := row_right same.laid makes' names read.arch same.pie read.addend (same.sized _ _ _ _ _ _ _ place').1 (same.sized _ _ _ _ _ _ _ place').2 descriptor
-    have wants : orderBy x l.job.shared l.job.resolved.follow target (MachoLink.Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend) =
+    have wants : orderBy x (shares l) l.job.resolved.follow target (MachoLink.Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend) =
         some (order l file stored q) := by
       cases e : q.target with
       | section_ n => rw [e] at is; rw [is]; simp [orderBy,order,e]

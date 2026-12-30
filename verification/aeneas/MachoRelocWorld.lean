@@ -106,8 +106,8 @@ def Lands (C : RelocContext) (d : Option Def) : MachoLink.Reloc.Home → Prop
 
 /-- **The definition of a symbol.** What Bald takes is what the claim resolves the symbol to. The stub that passes on a selector has its own table. -/
 theorem home_is (tables : Tables C w) (same : Same C w o f i.val y id p s) (obj : C.objects.val[o.val]? = some x) (sym : x.symbols.val[i.val]? = some y)
-    (sect : type y = 7 → ∃ q, x.sym_sect.val[i.val]? = some q) (plain : shared y → ∀ n, w.sel.names s.name ≠ some (.selector n)) {c : Choice}
-    {d : MachoLink.Reloc.Resolved} (known : w.l.resolve w.im w.seen.view.base c (w.l.job.resolved.referent f i.val) = some d) :
+    (sect : type y = 7 → ∃ q, x.sym_sect.val[i.val]? = some q) (plain : shared y → ∀ n, w.sel.names s.name ≠ some (.selector n)) {c : Choice} {via}
+    {d : MachoLink.Reloc.Resolved} (known : w.l.resolve w.im w.seen.view.base c (w.l.job.resolved.referent f i.val) via = some d) :
     ∃ t, MachoTargets.Takes (targets C) x o i y id t ∧ Lands C t d.home ∧
       (d.home = .outside ↔ type y ≠ 7 ∧ type y ≠ 1 ∧ ∃ origin, w.sel.names (w.text id) = some (.import_ origin)) ∧
       ∀ v, t = some v → (MachoRelocThreads.Threaded C v ↔ d.descriptor = true) := by
@@ -210,8 +210,8 @@ theorem home_is (tables : Tables C w) (same : Same C w o f i.val y id p s) (obj 
     | selector n => cases v <;> exact stands.elim
     | import_ origin => cases v <;> exact stands.elim
 
-theorem import_is (tables : Tables C w) (same : Same C w o f i.val y id p s) (out : shared y) {c : Choice} {d : MachoLink.Reloc.Resolved}
-    (known : w.l.resolve w.im w.seen.view.base c (w.l.job.resolved.referent f i.val) = some d) :
+theorem import_is (tables : Tables C w) (same : Same C w o f i.val y id p s) (out : shared y) {c : Choice} {via} {d : MachoLink.Reloc.Resolved}
+    (known : w.l.resolve w.im w.seen.view.base c (w.l.job.resolved.referent f i.val) via = some d) :
     d.home = .outside ↔ ∃ origin, w.sel.names s.name = some (.import_ origin) := by
   obtain ⟨-,-,-,-,home⟩ := MachoLink.Bald.resolve_is known
   have found : w.l.job.resolved.home (w.l.job.resolved.referent f i.val) ≠ .missing := fun h => by rw [h] at home; exact home
@@ -264,7 +264,8 @@ theorem answers_is (tables : Tables C w) (cells : Cells C w) (same : Same C w o 
       | _ => u = none)
     (start : (w.l.context w.seen w.im f (w.given.choice (MachoLink.Bald.key s o.val i.val)) behind).apart i.val 0 = none) :
     MachoRelocLookups.Answers C o i y id r (w.l.context w.seen w.im f (w.given.choice (MachoLink.Bald.key s o.val i.val)) behind) i.val d reach addend := by
-  have resolve : w.l.resolve w.im w.seen.view.base (w.given.choice (MachoLink.Bald.key s o.val i.val)) (w.l.job.resolved.referent f i.val) = some d := known
+  have resolve : w.l.resolve w.im w.seen.view.base (w.given.choice (MachoLink.Bald.key s o.val i.val)) (w.l.job.resolved.referent f i.val)
+      (w.l.aliased (w.given.choice (MachoLink.Bald.key s o.val i.val)) f i.val) = some d := known
   have sect : type y = 7 → ∃ q, x.sym_sect.val[i.val]? = some q := fun seven => by obtain ⟨k,_,has,_⟩ := row.inside seven; exact ⟨k,has⟩
   obtain ⟨t,takes,lands,outside,threads⟩ := home_is tables same row.object row.entry sect plain resolve
   obtain ⟨-,stub_,slot_,thread_,-⟩ := MachoLink.Bald.resolve_is resolve

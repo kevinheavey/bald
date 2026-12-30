@@ -8,15 +8,14 @@ open CoreLink MachoLink.Meaning
 inductive Asks (l : Link) (x : Seen) (im : Image) (file : Nat) (stored : Nat) (q : Fixup) : Reloc.Pointee → Prop
   /-- An address of this image that dyld only moves with it. -/
   | section_ {k v} : q.target = .section_ k → Asks l x im file stored q (.here v)
-  | symbol {i a} : q.target = .symbol i → l.address im x.view.base (l.job.resolved.referent file i) = some a →
-      l.shared (l.job.resolved.referent file i) = false → Asks l x im file stored q (.here v)
+  | symbol {i a} : q.target = .symbol i → l.address im x.view.base (l.job.resolved.referent file i) = some a → Asks l x im file stored q (.here v)
   /-- A name. -/
   | name {i} : q.target = .symbol i → (∃ p, l.job.resolved.home (l.job.resolved.referent file i) = .outside p) ∨
-        (∃ a, l.address im x.view.base (l.job.resolved.referent file i) = some a) ∧ l.shared (l.job.resolved.referent file i) = true →
+        (∃ a, l.address im x.view.base (l.job.resolved.referent file i) = some a) →
       Asks l x im file stored q (.bound i (Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend))
 
-theorem home_is {l : Link} {im : Image} {base : Nat} {c : Choice} {r : Referent} {d : Reloc.Resolved} (h : l.resolve im base c r = some d) :
-    d.coalesced = l.shared r ∧ (d.home = .outside ↔ ∃ p, l.job.resolved.home r = .outside p) ∧
+theorem home_is {l : Link} {im : Image} {base : Nat} {c : Choice} {r : Referent} {via} {d : Reloc.Resolved} (h : l.resolve im base c r via = some d) :
+    (d.home = .outside ↔ ∃ p, l.job.resolved.home r = .outside p) ∧
       ∀ a, d.home = .image a → l.address im base r = some a.toNat := by
   unfold Link.address
   unfold Link.resolve at h ⊢
@@ -116,11 +115,11 @@ theorem pointer_is {l : Link} {x : Seen} {im : Image} {p : Piece} {file a : Nat}
         split at aimed
         · rename_i d found
           obtain ⟨_,_,aimed⟩ := bind_ok.mp aimed
-          obtain ⟨shared,outside,here_⟩ := home_is found
+          obtain ⟨outside,here_⟩ := home_is found
           have done (n : Int) (e : (pure (r',Reloc.Aim.bound i n) : Result (Reloc.Rule × Reloc.Aim)) = .ok (r,aim))
               (n_is : r' = r → n = Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend)
               (why : (∃ p, l.job.resolved.home (l.job.resolved.referent file i) = .outside p) ∨
-                (∃ a, l.address im x.view.base (l.job.resolved.referent file i) = some a) ∧ l.shared (l.job.resolved.referent file i) = true) :
+                ∃ a, l.address im x.view.base (l.job.resolved.referent file i) = some a) :
               q.kind.code = 0 ∧ Asks l x im file stored q y.to := by
             cases e
             rcases to with ⟨_,_,e,to⟩ | ⟨_,_,_,e,_⟩ <;> cases e
@@ -145,14 +144,12 @@ theorem pointer_is {l : Link} {x : Seen} {im : Image} {p : Piece} {file a : Nat}
           · rename_i home
             have at_ := here_ _ home
             split at aimed
-            · rename_i co
-              exact done _ aimed sum (.inr ⟨⟨_,at_⟩,shared.symm.trans co⟩)
-            · rename_i co
-              cases aimed
+            · exact done _ aimed sum (.inr ⟨_,at_⟩)
+            · cases aimed
               rcases to with ⟨_,_,e,_⟩ | ⟨_,_,w,_,to⟩
               · cases e
               · rw [to]
-                exact ⟨(code rfl).1,.symbol target at_ (by rw [← shared]; simpa using co)⟩
+                exact ⟨(code rfl).1,.symbol target at_⟩
           · rename_i other₁ other₂ other₃
             cases home : d.home with
             | image a => exact absurd home (other₃ 8 a form)
@@ -187,25 +184,26 @@ def Order.words (l : Link) (chained : Bool) (stored : Int) : Order → Words
     let weak := Word.name .weak name addend false
     if chained then [(0,weak)] else [(0,Link.here stored),(1,weak)]
 
-/-- What Bald asks for a pointer to a symbol. The exported weak definitions are the ones that other images may replace. -/
-def orderOf (l : Link) (r : Referent) (addend : Int) : Order :=
+/-- What Bald asks for a pointer to a symbol, which is called `via` there if that is an alias. The exported weak definitions are the ones
+that other images may replace. -/
+def orderOf (l : Link) (r : Referent) (addend : Int) (via : Option String := none) : Order :=
   match r with
   | .own .. => .slide
   | .global name => match l.job.resolved.home (.global name) with
     | .outside _ => .bind name addend
-    | _ => if l.job.shared name then .share name addend else .slide
+    | _ => if l.shared r via then .share (via.getD name) addend else .slide
 
 /-- The same for the field `q` of a file, which holds `stored` in that file. -/
 def order (l : Link) (file : Nat) (stored : Nat) (q : Fixup) : Order :=
   match q.target with
   | .section_ _ => .slide
-  | .symbol i => orderOf l (l.job.resolved.referent file i) (Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend)
+  | .symbol i => orderOf l (l.job.resolved.referent file i) (Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend) (l.via file i)
 
 /-- **That stores the address of the symbol**, as the claim asks for it. -/
-theorem orderOf_asks {l : Link} {im : Image} {base : Nat} {r : Referent} {addend : Int} {chained : Bool} {now : Int}
+theorem orderOf_asks {l : Link} {im : Image} {base : Nat} {r : Referent} {via} {addend : Int} {chained : Bool} {now : Int}
     (outside : ∀ f i p, l.job.resolved.home (.own f i) ≠ .outside p)
     (known : (∃ p, l.job.resolved.home r = .outside p) ∨ ∃ a : Nat, l.address im base r = some a ∧ now = a+addend) :
-    (orderOf l r addend).words l chained now ∈ l.asks im base r addend := by
+    (orderOf l r addend via).words l chained now ∈ l.asks im base r addend via := by
   rcases known with ⟨p,home⟩ | ⟨a,at_,here_⟩
   · cases r with
     | own f k => exact absurd home (outside _ _ _)
@@ -225,14 +223,18 @@ theorem orderOf_asks {l : Link} {im : Image} {base : Nat} {r : Referent} {addend
       split
       · rename_i e _ home; cases e; exact absurd home (inner _)
       · rw [at_]
-        cases share : l.job.shared name <;> cases chained <;> simp [Link.shared,share,Order.words,here_]
+        cases share : l.shared (.global name) via <;> cases chained <;> simp [Order.words,here_]
+
+/-- A pointer that dyld only moves with the image is for a definition that no other replaces. `via` decides that if the symbol is an alias. -/
+def Settled (l : Link) (file : Nat) (q : Fixup) (y : Reloc.Pointer) : Prop :=
+  ∀ k v, q.target = .symbol k → y.to = .here v → l.shared (l.job.resolved.referent file k) (l.via file k) = false
 
 /-- **That is what the claim wants for the field.** `now` is what the image holds, with the formula of the field carried out. -/
 theorem order_right {l : Link} {x : Seen} {im : Image} {file stored : Nat} {q : Fixup} {y : Reloc.Pointer} {chained : Bool} {now : Int}
     (asks : Asks l x im file stored q y.to) (outside : ∀ f i p, l.job.resolved.home (.own f i) ≠ .outside p)
     (holds : ∀ v, y.to = .here v → now = v)
-    (own : ∀ i a, q.target = .symbol i → l.address im x.view.base (l.job.resolved.referent file i) = some a →
-      now = a+(Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend)) :
+    (own : ∀ i n a, q.target = .symbol i → y.to = .bound i n → l.address im x.view.base (l.job.resolved.referent file i) = some a →
+      now = a+(Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend)) (settled : Settled l file q y) :
     ∃ ws, l.wanted im x.view.base file (.pointer y) = some ws ∧ (order l file stored q).words l chained now ∈ ws := by
   cases to : y.to with
   | here v =>
@@ -243,7 +245,8 @@ theorem order_right {l : Link} {x : Seen} {im : Image} {file stored : Nat} {q : 
     suffices order l file stored q = .slide by simp [this,Order.words]
     cases asks with
     | section_ target => simp [order,target]
-    | @symbol _ i a target at_ no =>
+    | @symbol _ i a target at_ =>
+      have no := settled i _ target to
       simp only [order,target]
       cases r : l.job.resolved.referent file i with
       | own => rfl
@@ -254,20 +257,23 @@ theorem order_right {l : Link} {x : Seen} {im : Image} {file stored : Nat} {q : 
         split
         · rename_i home
           simp [Link.address,Link.resolve,home] at at_
-        · rw [ite_eq_right (by simpa [Link.shared] using no)]
+        · rw [ite_eq_right (by simp [no])]
   | bound i addend =>
     rw [to] at asks
-    refine ⟨l.asks im x.view.base (l.job.resolved.referent file i) addend,by simp only [Link.wanted,to],?_⟩
+    refine ⟨_,by simp only [Link.wanted,to]; rfl,?_⟩
     cases asks with
     | name target why =>
       simp only [order,target]
-      refine orderOf_asks outside (why.imp_right fun ⟨⟨a,at_⟩,_⟩ => ⟨a,at_,own i a target at_⟩)
+      have := orderOf_asks (via := l.via file i) (chained := chained) outside (why.imp_right fun ⟨a,at_⟩ => ⟨a,at_,own i _ a target to at_⟩)
+      cases via : l.via file i with
+      | none => rw [via] at this; exact List.mem_append_left _ this
+      | some n => rw [via] at this; exact List.mem_append_right _ this
 
 /-- What a cell for a symbol needs: a request to dyld, or the number of an absolute symbol. -/
-structure Celled (l : Link) (x : Seen) (im : Image) (now : Nat → Int) (rows : List (Nat × Order)) (r : Referent) (z : Nat) : Prop where
+structure Celled (l : Link) (x : Seen) (im : Image) (now : Nat → Int) (rows : List (Nat × Order)) (r : Referent) (via : Option String) (z : Nat) : Prop where
   cell : x.cells z = true
   known : (∃ v, l.job.resolved.home r = .absolute v ∧ x.words z = [] ∧ x.number z 8 = some (v%2^64)) ∨
-    (∀ v, l.job.resolved.home r ≠ .absolute v) ∧ (z,orderOf l r 0) ∈ rows ∧
+    (∀ v, l.job.resolved.home r ≠ .absolute v) ∧ (z,orderOf l r 0 via) ∈ rows ∧
       ((∃ p, l.job.resolved.home r = .outside p) ∨ ∃ a : Nat, l.address im x.view.base r = some a ∧ now z = a)
 
 /-- A field of a piece that dyld fills in, at `z`. -/
@@ -281,7 +287,8 @@ structure Field (l : Link) (x : Seen) (im : Image) (i : Nat) (z : Nat) (file : N
 the image. `places` says where the layout put their entries. -/
 inductive Site (l : Link) (x : Seen) (im : Image) (places : Nat → Piece × Nat × Fixup → Prop) (z file : Nat) (q : Fixup) (y : Reloc.Pointer) (stored : Nat) : Prop where
   | field {i} (is : Field l x im i z file q y stored)
-  | entry {p} (at_ : places z (p,file,q)) (runs : (p,file,q) ∈ l.runs 9 ++ l.runs 0xa) (run : l.field x im p file 0 q {} = .ok (.pointer y))
+  | entry {p} (at_ : places z (p,file,q)) (runs : (p,file,q) ∈ l.runs 9 ++ l.runs 0xa) {renamed} (run : l.field x im p file 0 q { renamed } = .ok (.pointer y))
+      (settled : Settled l file q y)
       (stored : CoreLink.field p.data q.offset 8 = .ok stored)
 
 theorem Site.run {l : Link} {x : Seen} {im : Image} {places z file q y stored} (h : Site l x im places z file q y stored) :
@@ -290,14 +297,15 @@ theorem Site.run {l : Link} {x : Seen} {im : Image} {places z file q y stored} (
   | field is =>
     obtain ⟨a,_,_,_,c,_,_,run⟩ := is.kept
     exact ⟨_,a,c,run,is.stored⟩
-  | entry _ _ run stored => exact ⟨_,0,{},run,stored⟩
+  | entry _ _ run _ stored => exact ⟨_,0,_,run,stored⟩
 
 /-- **The rows that Bald plans**, each with its address. `now` is what the image holds. -/
 structure Planned (l : Link) (x : Seen) (im : Image) (chained : Bool) (now : Nat → Int) (rows : List (Nat × Order)) : Prop where
   /-- Each field that is a pointer has its row, and the image holds what the field's formula says. -/
   fields : ∀ i z file q y stored, Field l x im i z file q y stored → (z,order l file stored q) ∈ rows ∧ (∀ v, y.to = .here v → now z = v) ∧
-    ∀ s a, q.target = .symbol s → l.address im x.view.base (l.job.resolved.referent file s) = some a →
+    ∀ s n a, q.target = .symbol s → y.to = .bound s n → l.address im x.view.base (l.job.resolved.referent file s) = some a →
       now z = a+(Reloc.implicit l.job.arch 0 (.number 8) stored+q.addend)
+  settled : ∀ i z file q y stored, Field l x im i z file q y stored → Settled l file q y
   /-- A row that touches a piece is for a field of that piece. -/
   only : ∀ z o, (z,o) ∈ rows → ∀ i a, im.at i = some a → a < z+8 → z < a+l.pieces.all[i]!.size → ∃ file q y stored, Field l x im i z file q y stored
   /-- dyld reads these rows, and no others. -/
@@ -372,7 +380,7 @@ theorem filled_right {l : Link} {x : Seen} {im : Image} {chained : Bool} {now : 
         have field : Field l x im i (a+y.1.offset) file y.1 p stored :=
           ⟨⟨a,at_,rfl,n,_,List.mem_iff_getElem?.mpr ⟨n,by simp [hq]⟩,rfl,run⟩,f,get⟩
         obtain ⟨row,holds,own⟩ := h.fields _ _ _ _ _ _ field
-        obtain ⟨ws',wants',right⟩ := order_right (chained := chained) asks outside holds own
+        obtain ⟨ws',wants',right⟩ := order_right (chained := chained) asks outside holds own (h.settled _ _ _ _ _ _ field)
         rw [wants] at wants'
         cases wants'
         rw [h.words _ _ row]; exact right
@@ -395,7 +403,7 @@ theorem filled_right {l : Link} {x : Seen} {im : Image} {chained : Bool} {now : 
 
 /-- **A cell holds what its symbol means.** -/
 theorem cell_right {l : Link} {x : Seen} {im : Image} {chained : Bool} {now : Nat → Int} {rows : List (Nat × Order)} (h : Planned l x im chained now rows)
-    (outside : ∀ f i p, l.job.resolved.home (.own f i) ≠ .outside p) {r : Referent} {z : Nat} (c : Celled l x im now rows r z) : l.Cell x im r z := by
+    (outside : ∀ f i p, l.job.resolved.home (.own f i) ≠ .outside p) {r : Referent} {via} {z : Nat} (c : Celled l x im now rows r via z) : l.Cell x im r z via := by
   refine ⟨c.cell,?_⟩
   rcases c.known with ⟨v,home,words,number⟩ | ⟨other,row,known⟩
   · rw [home]; exact ⟨words,number⟩

@@ -132,9 +132,9 @@ structure Offering.Fits (t : Offering) (x : Selected) (l : Link) (im : Image) : 
   /-- The table of definitions has the chosen one. -/
   winners : ∀ (f o k i : Nat) (r : Read.Row), x.object f = some o → x.row o k = some i → t.rows o k = some r → r.external = true → r.kind = 0xe →
     (x.names r.name = some (.place o r.value) ↔ ∃ c, l.job.resolved.chosen r.name = some c ∧ c.file = f ∧ c.symbol = i)
-  /-- An absolute symbol is the only definition of its name. -/
+  /-- An absolute symbol is the only definition of its name. Bald drops it if nothing uses it and `-dead_strip` allows that. -/
   numbers : ∀ (f o k i : Nat) (r : Read.Row), x.object f = some o → x.row o k = some i → t.rows o k = some r → r.external = true → r.kind = 2 →
-    x.defines r.name = true ∧ ∃ c, l.job.resolved.chosen r.name = some c ∧ c.file = f ∧ c.symbol = i ∧ c.claim.hidden = r.hides
+    (x.defines r.name = true ∨ l.idle im r.name = true) ∧ ∃ c, l.job.resolved.chosen r.name = some c ∧ c.file = f ∧ c.symbol = i ∧ c.claim.hidden = r.hides
   commons : ∀ name c s, l.job.resolved.chosen name = some c → l.symbol? c.file c.symbol = some s → (∃ a b, s.location = .common a b) →
     t.storage name = (l.pieces.of l.job.resolved (.common name)).bind im.spot ∧ t.common name = if c.claim.hidden then none else t.storage name
   onlyCommons : ∀ name a, t.storage name = some a ∨ t.common name = some a → ∃ c s, l.job.resolved.chosen name = some c ∧
@@ -298,7 +298,7 @@ theorem Offering.Fits.is_chosen (h : t.Fits x l im) (chosen : l.Chosen) (exact :
     obtain rfl := Option.some.inj (sym'.symm.trans sym)
     exact ⟨c,_,mem,sym,claim,named,by obtain ⟨_,_,loc⟩ := loc; simp [loc],.inr ⟨⟨a,at_,rfl⟩,loc⟩⟩
 
-private theorem follow_self {r : Resolved} {name : String} (h : r.aliased name = none) : r.follow name = name := by
+theorem follow_self {r : Resolved} {name : String} (h : r.aliased name = none) : r.follow name = name := by
   unfold Resolved.follow
   cases r.table.globals.size with
   | zero => rfl
@@ -428,7 +428,11 @@ theorem Offering.Fits.lists_true (h : t.Fits x l im) (chosen : l.Chosen) (exact 
 theorem Offering.Fits.lists_all (h : t.Fits x l im) (chosen : l.Chosen) (exact : l.job.resolved.table.Exact)
     (noResolver : ∀ f ∈ l.files.toList, f.resolvers = #[])
     {g : Global Claim} (mem : g ∈ l.job.resolved.table.globals.toList) (visible : l.job.visible g.name = true) {e : Export}
-    (offer : l.offer seen im g = some e) : ∃ e', t.Lists x e' ∧ picked l.job.options e'.name = true ∧ e'.name = e.name ∧ Link.Same e e' := by
+    (offer : l.offer seen im g = some e) : (∃ e', t.Lists x e' ∧ picked l.job.options e'.name = true ∧ e'.name = e.name ∧ Link.Same e e') ∨
+      (e.target matches .absolute _) = true ∧ l.idle im g.name = true := by
+  by_cases idle : (e.target matches .absolute _) = true ∧ l.idle im g.name = true
+  · exact .inr idle
+  refine .inl ?_
   -- Something is found, so there is a definition.
   obtain ⟨c,some_⟩ : ∃ c, g.chosen = some c := by
     cases some_ : g.chosen with
@@ -487,7 +491,7 @@ theorem Offering.Fits.lists_all (h : t.Fits x l im) (chosen : l.Chosen) (exact :
       | alias n => exact absurd loc (noAlias n)
     obtain ⟨k,r,_,num,row,_,found⟩ := h.offer (seen := seen) some_ mem' sym claim obj noResolver plain noAlias
     rw [found] at offer
-    obtain ⟨y,meant,_⟩ := Option.map_eq_some_iff.mp offer
+    obtain ⟨y,meant,made⟩ := Option.map_eq_some_iff.mp offer
     have stab := h.plain _ _ _ _ num row
     obtain ⟨f,p,i,q,obj',_,num',_,symq,read⟩ := h.symbol row stab
     obtain rfl := h.apart _ _ _ obj' obj
@@ -525,7 +529,10 @@ theorem Offering.Fits.lists_all (h : t.Fits x l im) (chosen : l.Chosen) (exact :
             rw [shown,hid] at this
             simp [← this]
       · split
-        · exact (h.numbers _ _ _ _ _ obj num row ext' ‹_›).1
+        · rename_i kind
+          refine (h.numbers _ _ _ _ _ obj num row ext' kind).1.resolve_right fun unused => idle ⟨?_,by rw [← name']; exact unused⟩
+          simp only [Offering.meant,kind,ite_true] at meant
+          rw [← made,← Option.some.inj meant]
         · rename_i other
           have kind : r.kind = 0xe := by
             rcases located with loc | loc
@@ -553,19 +560,17 @@ structure Offering.Listed (t : Offering) (x : Selected) (l : Link) (seen : Seen)
 
 /-- **The export stage.** If dyld finds the rows of that list, it finds what the command asks for. -/
 theorem exports_right (h : t.Fits x l im) (chosen : l.Chosen) (exact : l.job.resolved.table.Exact) (noResolver : ∀ f ∈ l.files.toList, f.resolvers = #[])
-    (odd : ∀ g e, l.offer seen im g = some e → e.weak = true → (e.target matches .absolute _) = true → View.mangled e.name = false)
     {rows : List Export} (listed : t.Listed x l seen rows) (found : ∀ e, e ∈ seen.view.exports.toList ↔ e ∈ rows) : l.Exports seen im where
   offered g mem visible e offer := by
-    obtain ⟨e',lists,pick,name,same⟩ := h.lists_all chosen exact noResolver mem visible offer
+    obtain ⟨e',lists,pick,name,same⟩ | idle := h.lists_all chosen exact noResolver mem visible offer
+    case inr => exact .inr (.inr idle)
     rcases listed.all e' lists pick with ⟨f,there,is⟩ | ⟨kind,weak,made⟩
     · exact .inl ⟨f,(found f).mpr there,is.trans name⟩
     · rw [name] at made
-      refine .inr ⟨kind,?_,made⟩
+      refine .inr (.inl ⟨kind,?_,made⟩)
       rcases same with rfl | ⟨abs,_⟩
-      · exact weak
-      · cases w : e.weak with
-        | false => rfl
-        | true => rw [odd g e offer w abs] at made; cases made
+      · exact .inl weak
+      · exact .inr abs
   true_ e mem := by
     rcases listed.only e ((found e).mp mem) with ⟨lists,pick⟩ | header | passes
     · obtain ⟨g,find,visible,offer⟩ := h.lists_true chosen exact noResolver lists pick

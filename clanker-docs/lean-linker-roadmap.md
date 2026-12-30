@@ -4000,7 +4000,6 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 2. `add_aliases` in `bald-macho-exports`.
 3. `Same` and `Named` from what stream 150 proves about objects.
 4. The entry point in `Starting`, with stream 154.
-5. Agree with stream 141 on aliases of shared definitions, and on absolute symbols that nothing uses or that are weak.
 
 **Done when** the three stages and the cells of `Assigned.Written` are proved about Bald, given what the table lists.
 

@@ -47,15 +47,16 @@ theorem pointers_right {par : bald_par.Par} {input : DyldInput} {out : DyldPlan}
     (rooms : ∀ text size, text.val ≤ 1 → bald_macho_core.Arch.ptr_size input.mode.arch = ok size → Rooms input text size ∧
       ∀ z o, (z,o) ∈ cells input size → Inside (segmentsOf input text) z)
     {x : Selected} {l : Link} {b : ByteArray} {v : View} {c : MachoLink.Runtime.Contents} {im : Image} {now : Nat → Int} {weak : String → Bool}
-    {own : List (Nat × Order)} {cs : List (Nat × Referent)}
+    {own : List (Nat × Order)} {cs : List (Nat × Referent × Option String)}
     {places : Nat → Piece × Nat × Fixup → Prop} (plain : l.job.arch ≠ .arm64e) (outside : ∀ f i p, l.job.resolved.home (.own f i) ≠ .outside p)
     (tables : ∀ libraries, librariesOf input = ok libraries → Tables input l v libraries weak)
     (inputs : ∀ text libraries p, text.val ≤ 1 → librariesOf input = ok libraries →
       bald_macho_link_util.collect_pointers par (pointersFor input text libraries) = ok (.Ok p) → Inputs input (segmentsOf input text) libraries x l (seen b v c) im places p)
     (added : ∀ size, bald_macho_core.Arch.ptr_size input.mode.arch = ok size → Added x l (seen b v c) im places now (cells input size) own cs)
     (stored : Stored l (seen b v c) im places now) (holds : ∀ text, text.val ≤ 1 → Holds par input v now text out.fixups) :
-    l.Pointers (seen b v c) im ∧ (∀ z r, (z,r) ∈ cs → l.Cell (seen b v c) im r z) ∧ ∀ z f, places z f → f ∈ l.runs 9 ++ l.runs 0xa →
-      (∃ y stored, l.field (seen b v c) im f.1 f.2.1 0 f.2.2 {} = .ok (.pointer y) ∧ CoreLink.field f.1.data f.2.2.offset 8 = .ok stored) →
+    l.Pointers (seen b v c) im ∧ (∀ z r via, (z,r,via) ∈ cs → l.Cell (seen b v c) im r z via) ∧ ∀ z f, places z f → f ∈ l.runs 9 ++ l.runs 0xa →
+      (∃ renamed y stored, l.field (seen b v c) im f.1 f.2.1 0 f.2.2 { renamed } = .ok (.pointer y) ∧ MachoLink.Bald.Settled l f.2.1 f.2.2 y ∧
+        CoreLink.field f.1.data f.2.2.offset 8 = .ok stored) →
       (seen b v c).words z ∈ l.starts (seen b v c) im f := by
   obtain ⟨text,signed,libraries,size,p,q,binds,low,libs,size_,merged,encoded⟩ := plan_is run dyld flat fun text size h h' => (rooms text size h h').1
   obtain ⟨_,inside⟩ := rooms text size low size_
