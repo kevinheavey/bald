@@ -138,3 +138,25 @@ fn with_other_types() {
     keep("ab", &mut words);
     assert_eq!(words, ["ab", "ab"]);
 }
+
+/// Only `eq` is written for texts, so `ne` is the one of the trait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Tag([u8; 2]);
+impl PartialEq<str> for Tag {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other.as_bytes()
+    }
+}
+impl PartialEq<Tag> for str {
+    fn eq(&self, other: &Tag) -> bool {
+        other == self
+    }
+}
+#[test]
+fn a_type_and_a_text() {
+    let (ab, texts) = (Tag(*b"ab"), ["ab", "ac", "abc", ""]);
+    assert!(texts.map(|t| ab == *t) == [true, false, false, false]);
+    assert!(texts.map(|t| ab != *t) == [false, true, true, true]);
+    assert!(texts.map(|t| *t != ab) == [false, true, true, true]);
+    assert!(ab != Tag(*b"ac"));
+}

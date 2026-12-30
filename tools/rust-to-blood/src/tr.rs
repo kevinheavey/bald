@@ -135,6 +135,8 @@ pub struct Tr<'tcx> {
     pub moved: HashMap<DefId, bool>,
     /// See `lends_once`.
     pub once_lent: HashMap<DefId, bool>,
+    /// Those of them that refer to a shared map.
+    pub map_lent: HashSet<DefId>,
     /// Whether a function shares out work.
     pub sharing: std::cell::RefCell<HashMap<DefId, bool>>,
     pub pointed: Rc<OnceCell<HashSet<DefId>>>,
@@ -181,6 +183,7 @@ impl<'tcx> Tr<'tcx> {
             copies: HashMap::new(),
             moved: HashMap::new(),
             once_lent: HashMap::new(),
+            map_lent: Default::default(),
             pointed: Rc::default(),
             taken: HashSet::new(),
             instances: HashMap::new(),
@@ -420,7 +423,9 @@ impl<'tcx> Tr<'tcx> {
         {
             return false;
         }
-        self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= 32)
+        // Blood makes no view of an array from a slice, so the records of file formats fit too.
+        let most = if matches!(t.kind(), ty::Array(item, _) if item.is_scalar()) { 64 } else { 32 };
+        self.tcx.layout_of(self.env().as_query_input(t)).is_ok_and(|l| l.size.bytes() <= most)
     }
 
     /// Whether this is a `Vec` or slice of `&mut [T]`.
@@ -696,6 +701,7 @@ impl<'tcx> Tr<'tcx> {
                 format!("[Vec<{}>]", self.ty(of.peel_refs().builtin_index().unwrap(), span)?)
             }
             ty::Slice(t) => format!("[{}]", self.ty(*t, span)?),
+            ty::Adt(..) if self.named(t) == Some(crate::paths::Named::BStr) => "[u8]".into(),
             ty::Ref(_, t, ty::Mutability::Not) => match t.kind() {
                 ty::Str => "view str".into(),
                 ty::Dynamic(..) if self.is_dyn_error(*t) => self.ty(*t, span)?,
@@ -720,6 +726,9 @@ impl<'tcx> Tr<'tcx> {
     }
 
     fn std_adt(&mut self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>, span: Span) -> R<String> {
+        if let Some(shown) = self.writer_type(t, span)? {
+            return Ok(shown);
+        }
         let path = self.path(def.did());
         let one = |tr: &mut Self| tr.ty(args.type_at(0), span);
         if let Some(text) = self.shared_type(t, &path, args, span)? {
@@ -728,6 +737,7 @@ impl<'tcx> Tr<'tcx> {
         Ok(match path.as_str() {
             "std::option::Option" => format!("Option<{}>", one(self)?),
             "std::result::Result" => format!("Result<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
+            "std::ops::ControlFlow" => format!("rs.ControlFlow<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::string::String" => "str".into(),
             // Only this list refers to them, so it owns them.
             "std::vec::Vec" if self.is_rows(t) => {
@@ -786,7 +796,6 @@ impl<'tcx> Tr<'tcx> {
             "std::cmp::Reverse" => format!("std.Reverse<{}>", one(self)?),
             _ if let Some(shown) = self.collection_type(t, span)? => shown,
             _ if let Some(shown) = self.rayon_type(&path) => shown.into(),
-            _ if let Some(shown) = self.writer_type(t, span)? => shown,
             _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
@@ -974,7 +983,7 @@ impl<'tcx> Tr<'tcx> {
                 // A tree holds copies, and a writer to a lent file its number.
                 ty::Adt(_, args) => {
                     !self.is_tree(t)
-                        && self.buffered(t).is_none()
+                        && !self.is_writer(t)
                         && args.types().any(|t| t.is_ref() || self.holds_view_(t, seen))
                 }
                 _ => false,
@@ -1037,8 +1046,10 @@ impl<'tcx> Tr<'tcx> {
                 match path.as_str() {
                     "std::string::String" | "std::cmp::Ordering" => two || path.ends_with("Ordering"),
                     "std::path::PathBuf" | "std::ffi::OsString" | "std::ffi::OsStr" | "std::io::ErrorKind" => two,
+                    "bstr::BString" | "bstr::BStr" => two,
                     "std::option::Option"
                     | "std::result::Result"
+                    | "std::ops::ControlFlow"
                     | "std::vec::Vec"
                     | "std::boxed::Box"
                     | "std::num::NonZero"

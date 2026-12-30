@@ -1,7 +1,7 @@
 //! What depends on how a key is hashed.
 use rustc_hash::{FxBuildHasher, FxHasher};
 use std::borrow::Borrow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hash, Hasher};
 
 /// What rustc-hash gives for all of `every_branch`.
@@ -86,6 +86,31 @@ fn found_by_text() {
     assert!(names.contains(&Name::new("data")) && names.len() == 3);
     assert!(names.remove(&Name::new("text")) && !names.remove(&Name::new("text")));
     assert!(!names.contains("text") && !names.is_empty());
+}
+
+#[test]
+fn a_text_in_the_key() {
+    let mut pairs: HashMap<(Name, Name), u32> = HashMap::new();
+    let at = |a, b| (Name::new(a), Name::new(b));
+    for (i, (a, b)) in
+        [("text", "a"), ("text", "b"), ("texta", ""), ("text", "a"), ("", "texta")].into_iter().enumerate()
+    {
+        *pairs.entry(at(a, b)).or_insert(10) += i as u32;
+    }
+    assert_eq!((pairs.len(), pairs[&at("text", "a")], pairs.get(&at("", "texta"))), (4, 13, Some(&14)));
+    assert_eq!(pairs.get(&at("a", "text")), None);
+    assert_eq!((pairs.remove(&at("texta", "")), pairs.len()), (Some(12), 3));
+    let mut named: HashMap<Name, u32> = HashMap::new();
+    named.insert(Name::new("data"), 1);
+    named.insert(Name::new("text"), 2);
+    named.insert(Name::new("data"), 3);
+    assert_eq!((named.len(), named.get(&Name::new("data")), named.get(&Name::new("dat"))), (2, Some(&3), None));
+}
+
+#[test]
+fn a_map_by_text() {
+    let named = HashMap::from([(Name::new("data"), 1), (Name::new("text"), 2)]);
+    assert_eq!((named.get("text"), named.get("tex"), named.contains_key("data")), (Some(&2), None, true));
 }
 
 type Names = hashbrown::HashMap<Box<[u8]>, u32, rustc_hash::FxBuildHasher>;
