@@ -395,11 +395,34 @@ fun lengths value => do
 "bald_macho_input.MachoSection.is_section" = "fun s k => bald_macho_types.SectionKind.is k s.sectname"
 "bald_macho_section_name.SectionName.field" = "fun s => ok (Array.make 16#usize (s.val.take 16 ++ List.replicate (16 - s.val.length) 0#u8) (by simp; omega))"
 
+# Only the order of sections depends on `sort_by_key`, which any order of the keys gives.
 [macho-layout]
-include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_", "bald_arithmetic::_"]
-roots = ["crate::stack"]
-cases = "MachoStackCases"
-modules = { Straight = [], LoopRounds = [], LoopInverse = [], RunPacking = [], AlignUp = [], MachoStack = ["stack_is", "stack_bands", "two_sections"] }
+include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_", "bald_arithmetic::_", "bald_macho_section_renames::const_data"]
+roots = ["crate::adjust", "crate::align_threads", "crate::reserve", "crate::order", "crate::groups", "crate::place"]
+labels = true
+parallel = true
+cases = "MachoLayoutCases"
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], RunPacking = [], AlignUp = [], PartialLoop = [], EachMut = [], ParLaws = [], MachoStack = ["stack_is", "stack_bands", "two_sections"], MachoGroups = ["groups_is"], MachoSpans = ["place_data_is"], MachoGrown = ["adjust_is", "align_is", "reserve_is"], MachoSorted = ["order_is"], MachoPlaced = ["place_is", "all_is", "layout_is"], WasmRun = [], RunForward = [], MachoLayoutExample = ["image"] }
+
+[macho-layout.models]
+"alloc.string.String.as_str" = "alloc.string.String.Insts.CoreOpsDerefDerefStr.deref"
+"alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "alloc.string.String.Insts.CoreCmpPartialEqStr.eq"
+"alloc.string.String.Insts.CoreCmpPartialEqShared0Str.ne" = "alloc.string.String.Insts.CoreCmpPartialEqStr.ne"
+"core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.rposition" = "fail"
+"TupleWVUT.Insts.CoreCmpPartialEqTupleWVUT.eq" = "fail"
+"TupleWVUT.Insts.CoreCmpPartialEqTupleWVUT.ne" = "fail"
+"TupleWVUT.Insts.CoreCmpPartialOrdTupleWVUT.partial_cmp" = "fail"
+"TupleWVUT.Insts.CoreCmpOrd.cmp" = """
+fun x y => do
+    let a ← cmpOrdInst.cmp x.1 y.1
+    if a = .eq then do
+      let b ← cmpOrdInst1.cmp x.2.1 y.2.1
+      if b = .eq then do
+        let c ← cmpOrdInst2.cmp x.2.2.1 y.2.2.1
+        if c = .eq then cmpOrdInst3.cmp x.2.2.2 y.2.2.2 else ok c
+      else ok b
+    else ok a"""
+"alloc.slice.Slice.sort_by_key" = "fun s f => bald_par.sort.stable (fun a b => do let (x, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f a; let (y, _) ← coreopsfunctionFnMutFTupleShared0TKInst.call_mut f b; corecmpOrdInst.cmp x y) s"
 
 [macho-linkedit]
 roots = ["crate::place", "crate::LinkeditLayout::pieces", "crate::plan_append"]

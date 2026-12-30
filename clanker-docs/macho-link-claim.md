@@ -543,12 +543,18 @@ proves what follows for the image: an atom's address leaves the remainder that i
 - `place_folded` puts a folded atom where its representative is, and `place_within` moves an atom that shares only a part of another ([MachoFolded](../verification/aeneas/MachoFolded.lean)).
 - `stack` in [bald-macho-layout](../crates/bald-macho-layout/src/lib.rs) gives the sections of a segment addresses behind each other (`stack_bands` in
   [MachoStack](../verification/aeneas/MachoStack.lean)). `__TEXT` and the segments of data use it.
+- `layout` gives every output section an address (`layout_is` in [MachoPlaced](../verification/aeneas/MachoPlaced.lean)): no two share a byte, each is aligned, the segments lie on pages of their own
+  behind each other with their sections inside, and the atoms keep their seats (`Arranged`). For that, its steps are functions of their own. `adjust`, `align_threads` and `reserve` only make sections
+  larger and more aligned, and rename at most `__DATA` to `__DATA_CONST` ([MachoGrown](../verification/aeneas/MachoGrown.lean)). `order` has every section once
+  ([MachoSorted](../verification/aeneas/MachoSorted.lean)), `groups` puts each into the segment with its name ([MachoGroups](../verification/aeneas/MachoGroups.lean)), and `place` gives the addresses.
+  [MachoLayoutExample](../verification/aeneas/MachoLayoutExample.lean) runs all of them on three sections.
 
 `folded_is` assumes that no representative is folded itself, and `settle_is` that names of sections fit into 16 bytes. In an incremental image, atoms are assumed to be smaller than 2^50 bytes.
 On 2026-12-30, a temporary build of Bald compared this with its tables in all 2,277 links of the Mach-O tests, 168 of them with folds. All fit, and each atom that is kept had a place. With `--icf=all`,
 a function can share the address of one with another distance to an aligned address. The Lean linker doesn't support that option.
 
-Not proved yet: the merge with many threads, that the list has each kept atom, and that the segments follow each other. Then `Laid`, `Places` and `Assigned.Fits` follow.
+Not proved yet: the merge with many threads, that the list has each kept atom, and that what the linker adds between merging and layout leaves the atoms alone. Then `Laid`, `Places` and
+`Assigned.Fits` follow.
 
 ### Header and load commands
 
