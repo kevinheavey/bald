@@ -338,3 +338,5 @@ IndexDense	wasm-strings	src/strings.rs	NonZeroUsize::new(index + 1).unwrap()	Non
 IndexSparse	wasm-strings	src/strings.rs	                values.insert(key, index);	                values.insert((key.1, key.0), index);	[some [some 5, none], some [some 5, none]]	[some [some 5, none], some [none, none]]	MergeStringIndex	index_ok
 AddressFirst	wasm-values	src/numbers.rs	entry.insert(self.first + place)	entry.insert(place)	some ([8, 0, 7, 1, 7, 9], 3)	some ([1, 0, 0, 1, 0, 2], 3)	WasmOwnAddresses	address_ok
 AddressPlace	wasm-values	src/numbers.rs	self.own.len() as u32 - 1	self.own.len() as u32	some ([8, 0, 7, 1, 7, 9], 3)	some ([9, 0, 7, 1, 7, 10], 3)	WasmOwnAddresses	address_ok
+TableSymbol	wasm-tables	src/tables.rs	symbols.insert(s.name, index);	symbols.insert("", index);	some [some 1, some 1, some 2, some 2]	some [some 1, some 2, some 3, some 3]	WasmTableImports	imports_ok
+TableSpelling	wasm-tables	src/tables.rs	spelling(names, s.name, own)	spelling(names, "", own)	some [some 1, some 1, some 2, some 2]	some [some 1, some 1, some 2, some 3]	WasmTableImports	imports_ok
