@@ -78,6 +78,11 @@ theorem same_fast (f) (file : Slice Std.U8) (k : Std.Usize) (site : Std.U64) (m 
     bald_pe_image_relocations.bald_pe_fast_reloc.apply_fast f file k site m = _root_.bald_pe_fast_reloc.apply_fast (short f) file k site m := by
   unfold bald_pe_image_relocations.bald_pe_fast_reloc.apply_fast _root_.bald_pe_fast_reloc.apply_fast
   cases f <;> simp only [short,readI32,readU64,putU32,putI32,putU64] <;> with_unfolding_all rfl
+theorem same_rva (file : Slice Std.U8) (k : Std.Usize) (rva : Std.U64) :
+    bald_pe_image_relocations.bald_pe_fast_reloc.write_local_rva file k rva = _root_.bald_pe_fast_reloc.write_local_rva file k rva := by
+  unfold bald_pe_image_relocations.bald_pe_fast_reloc.write_local_rva _root_.bald_pe_fast_reloc.write_local_rva
+  simp only [readI32,putU32]
+  with_unfolding_all rfl
 
 /-- Where Microsoft's table has a rule, GNU ld's has the same. -/
 theorem same_entry (m : PeLink.Machine) (k : Nat) (h : ∀ s, entry .microsoft m k ≠ .refused s) : entry .gnu m k = entry .microsoft m k := by
