@@ -524,6 +524,7 @@ impl<'tcx> Tr<'tcx> {
     /// Whether a function takes or returns an iterator, or returns a closure.
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
+            || sig.inputs().iter().any(|t| self.keeps_iterator(t.peel_refs()))
             || self.holds_pipe(sig.output())
             || self.lends_table(sig)
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
@@ -792,6 +793,7 @@ impl<'tcx> Tr<'tcx> {
                         && !path.ends_with("TryReserveError")
                         && !path.ends_with("ParseBoolError")
             }
+            ty::Adt(..) => self.keeps_iterator(t),
             _ => false,
         }
     }
@@ -1682,6 +1684,18 @@ impl<'tcx> Tr<'tcx> {
         }))
     }
 
+    /// Whether a struct refers to a list of other than bytes.
+    fn lists_in_fields(&self, t: Ty<'tcx>) -> bool {
+        let ty::Adt(def, args) = t.kind() else { return false };
+        let list = |t: Ty<'tcx>| matches!(t.kind(), ty::Slice(item) if *item != self.tcx.types.u8);
+        def.is_struct()
+            && def.did().is_local()
+            && def.all_fields().any(|f| {
+                let of = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                of.is_ref() && list(of.peel_refs())
+            })
+    }
+
     /// A named constant: a Blood `const` for a plain item, a literal otherwise.
     /// `None` if its type has no constant form, so that its body is used instead.
     pub fn constant(&mut self, def: DefId, args: GenericArgsRef<'tcx>, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
@@ -1740,8 +1754,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Ref(_, inner, _) if inner.is_array() => self.ty(*inner, span)?,
             _ => self.ty(t, span)?,
         };
-        let texts =
-            t.peel_refs().walk().any(|a| a.as_type().is_some_and(|t| t.is_ref())) || self.holds_view(t.peel_refs());
+        let texts = t.peel_refs().walk().any(|a| a.as_type().is_some_and(|t| t.is_ref() || self.holds_view(t)));
         let made = if texts {
             // One with lists in the items of a list can't leave the function that stands for it.
             let lists = |t: Ty<'tcx>| {
@@ -1759,6 +1772,7 @@ impl<'tcx> Tr<'tcx> {
                 item.walk()
                     .filter_map(|a| a.as_type())
                     .any(|t| t.is_ref() && t.peel_refs().builtin_index().is_some_and(|of| of != self.tcx.types.u8))
+                    || self.lists_in_fields(item)
             });
             // Blood has no constant with texts inside.
             let name = self.unique(format!("{}_const", safe(&name.to_lowercase())));

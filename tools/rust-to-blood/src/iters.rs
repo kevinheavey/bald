@@ -23,9 +23,9 @@ pub struct Pipe<'tcx> {
 
 impl Pipe<'_> {
     /// Whether it gives nothing more after its first `None`.
-    fn is_fused(&self) -> bool {
+    pub fn is_fused(&self) -> bool {
         let source = match &self.src {
-            Src::Local { .. } => false,
+            Src::Local { .. } | Src::Fields { .. } => false,
             Src::Zip(a, b) | Src::Chain(a, b) => a.is_fused() && b.is_fused(),
             Src::Peek { inner, .. } => inner.is_fused(),
             _ => true,
@@ -109,6 +109,14 @@ pub enum Src<'tcx> {
         call: String,
         base: String,
     },
+    /// A kept `flat_map`: the outer iterator, and the place in the inner one.
+    Within(Box<Pipe<'tcx>>, Box<crate::kept_iters::Within<'tcx>>),
+    /// A struct of the crate with an iterator in it, and its `next`.
+    Fields {
+        fields: std::rc::Rc<Vec<crate::kept_iters::Kept<'tcx>>>,
+        def: rustc_hir::def_id::DefId,
+        args: ty::GenericArgsRef<'tcx>,
+    },
     /// The items of a hash table, whose order must not be seen.
     Table(Box<Src<'tcx>>),
 }
@@ -191,6 +199,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 return self.pipeline(*arg);
             }
             ExprKind::Call { .. } if let Some(pipe) = self.perhaps_pipe(inner) => return Ok(pipe),
+            ExprKind::Adt(_) if self.tr.keeps_iterator(t) => return self.struct_pipe(inner),
             ExprKind::Match { .. } | ExprKind::Call { .. } if let Some(part) = self.unwrapped(inner)? => {
                 let crate::carried::Part::Pipe(pipe) = part else { return no(span, "an iterator") };
                 return Ok(pipe);
@@ -335,6 +344,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::VarRef { id } => id.0,
             ExprKind::UpvarRef { var_hir_id, .. } => var_hir_id.0,
             ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => return self.pipe_place(*arg),
+            ExprKind::Field { lhs, name, .. } => {
+                let (lhs, name) = (*lhs, name.as_usize());
+                return match self.kept_field(lhs, name)? {
+                    crate::kept_iters::Kept::Pipe(pipe) => Some(pipe),
+                    crate::kept_iters::Kept::Place(_) => None,
+                };
+            }
             _ => return None,
         };
         match self.vars.get(&id) {
@@ -365,6 +381,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             if !matches!(
                 self.thir[inner].kind,
                 ExprKind::Call { .. }
+                    | ExprKind::Adt(_)
                     | ExprKind::Block { .. }
                     | ExprKind::VarRef { .. }
                     | ExprKind::UpvarRef { .. }
@@ -576,7 +593,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let asked = self.et(of).is_ref() && text.starts_with("match ");
         let shown = match shown.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            Some(item) if t.is_ref() => list_of(item, &text),
+            Some(item) if t.is_ref() => {
+                // What a box holds is a `Vec`.
+                if text.strip_suffix(".view()").is_some_and(|x| self.is_path(x)) {
+                    return Ok(self.temp("items", &shown, &format!("{text}[..]")));
+                }
+                list_of(item, &text)
+            }
             // A part of what a box holds, or a match whose arms are views.
             _ if !t.is_ref()
                 && !self.tr.is_copy(t)
@@ -1480,6 +1503,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.settle(a)?;
                     self.settle(b)?;
                 }
+                Src::Flat(outer, _) => {
+                    self.settle(outer)?;
+                    self.settle_flat(pipe)?;
+                }
                 Src::Calls { .. }
                 | Src::Successors { .. }
                 | Src::Peek { .. }
@@ -1835,6 +1862,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let next = self.apply(step, vec![(name.clone(), by_ref)], span)?;
                 self.push(format!("{state} = {next}"));
                 Ok(name)
+            }
+            Src::Within(outer, within) if !from_back => {
+                let found = self.next_within(outer, within, t, span)?;
+                self.taken(&found, done, span)
+            }
+            Src::Fields { .. } if !from_back => {
+                let next = self.next_of_fields(pipe, span)?;
+                self.taken(&next, done, span)
             }
             Src::Calls { step, given } if !from_back => {
                 let text = self.apply(step, given.clone(), span)?;
@@ -2295,6 +2330,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                             let shown = cx.tr.ty(t, span)?;
                             cx.push(format!("let {name}: {shown} = {v}"));
                         }
+                        None if t.is_ref()
+                            && crate::arm_parts::is_local(t.peel_refs())
+                            && value.contains('.')
+                            && cx.is_path(&value)
+                            && (cx.result_keeps() || cx.adds_references()) =>
+                        {
+                            // What such a pattern finds is a view of the variable alone.
+                            let shown = cx.tr.ty(t.peel_refs(), span)?;
+                            cx.push(format!("if {value} is .None {{ break }}"));
+                            cx.push(format!("let {name}: view {shown} = rs.payload({value})"));
+                        }
                         None => cx.push(format!("let .Some({name}) = {value} else {{ break }}")),
                     }
                     cx.heads(&pipe, done, span)?;
@@ -2403,6 +2449,28 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let item = self.item_of(t);
             let src = Src::Local { call: format!("rs.IntoIter.next(mut {place})") };
             return Ok(Pipe { src, stages: Vec::new(), item, from: item, live: false });
+        }
+        if let ty::Adt(def, _) = of.kind()
+            && def.did().is_local()
+        {
+            // The crate's own `into_iter` says what its items are.
+            let into = tcx.lang_items().into_iter_fn().unwrap();
+            let (def, args) = self.resolve(into, tcx.mk_args(&[t.into()]), span)?;
+            if !def.is_local() {
+                return no(span, format!("flattening `{t}`"));
+            }
+            let text = self.hold(&text, t, "whole", span)?;
+            return self.apply_with(&Clo::Item { def, args }, vec![(text, t)], span, |cx, body| cx.into_pipe_any(body));
+        }
+        if let ty::Adt(_, args) = of.kind()
+            && self.tr.adt_is(of, "Range")
+            && !args.type_at(0).is_char()
+            && let Some(number) = self.int_name(args.type_at(0))
+        {
+            let range = self.hold(&text, t, "range", span)?;
+            let (lo, hi) = (format!("{range}.start"), format!("{range}.end"));
+            let src = Src::Range { lo, hi, inclusive: false, t: number, back: false, open: String::new() };
+            return Ok(Pipe { src, stages: Vec::new(), item: args.type_at(0), from: args.type_at(0), live: false });
         }
         let item = match of.kind() {
             ty::Array(item, _) | ty::Slice(item) => *item,

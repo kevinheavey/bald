@@ -126,6 +126,39 @@ impl<'tcx> Cx<'_, 'tcx> {
             })
     }
 
+    /// Whether a call is lent a small variable that its result refers to nothing of, while this
+    /// function returns views. Blood takes the result for a view of the variable, but not of a copy.
+    pub fn passes_by(&self, def: DefId, arg: ExprId, i: usize) -> bool {
+        let sig = self.tr.tcx.fn_sig(def).skip_binder().skip_binder();
+        let of = self.et(arg);
+        let regions = |t: Ty<'tcx>| t.walk().filter_map(|part| part.as_region()).collect::<Vec<_>>();
+        let (given, lent) = (regions(sig.output()), regions(sig.inputs()[i]));
+        of.ref_mutability() == Some(ty::Mutability::Not)
+            && of.peel_refs().is_adt()
+            && self.tr.is_copy(of.peel_refs())
+            && !self.tr.holds_view(of.peel_refs())
+            && matches!(self.thir[self.lent_from(arg)].kind, ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. })
+            && !self.et(self.lent_from(arg)).is_ref()
+            && !given.is_empty()
+            && !lent.iter().any(|r| given.contains(r))
+            && self.output().is_some_and(|t| self.tr.refers(t))
+    }
+
+    /// A cell in what a call returns, as an argument: Blood lends it only from a variable.
+    pub fn lent_cell(&mut self, e: ExprId, text: String, t: Ty<'tcx>) -> R<String> {
+        if !t.is_ref() || !text.contains('(') || !self.tr.holds_cell(t.peel_refs(), &mut Default::default()) {
+            return Ok(text);
+        }
+        let ExprKind::Field { lhs, .. } = self.thir[self.lent_from(e)].kind else { return Ok(text) };
+        let Some((whole, field)) = text.rsplit_once(").") else { return Ok(text) };
+        if !crate::exprs::is_name(field) {
+            return Ok(text);
+        }
+        let shown = self.tr.ty(self.et(lhs), self.span(e))?;
+        let name = self.temp("within", &format!("view {shown}"), &format!("{whole})"));
+        Ok(format!("{name}.{field}"))
+    }
+
     fn has_list(&self, t: Ty<'tcx>) -> bool {
         let of = t.peel_refs();
         match of.kind() {

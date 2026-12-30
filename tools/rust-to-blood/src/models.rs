@@ -141,6 +141,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some((of, end)) = self.end_of_found(e) {
             return self.found_end(of, &end, self.span(e)).map(Some);
         }
+        if let Some(("Iterator::last", args)) = self.lookup_call(e).as_ref().map(|(n, a)| (n.as_str(), a))
+            && let Some((made, of)) = self.lookup_call(args[0])
+            && made == "slice::iter_mut"
+        {
+            let base = self.mut_place(of[0])?;
+            let base = self.settled_place(&base)?;
+            return Ok(Some((format!("{base}.len() > 0"), format!("{base}[{base}.len() - 1]"))));
+        }
         if let Some(end) = self.split_end(e) {
             let base = self.mut_place(self.lookup_call(e).unwrap().1[0])?;
             let base = self.settled_place(&base)?;
@@ -477,6 +485,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Err(refused) = self.cloneable(t, span) {
                     return self.clone_parts(x, t, span)?.ok_or(refused);
                 }
+                self.copied_items.insert(x.to_owned());
                 Ok(self.copy_of(x))
             }
         }
@@ -1366,6 +1375,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Cell::new" => format!("std.cell.Cell.new({})", a[0]),
             "Cell::get" => format!("{}.get()", atom(&a[0])),
             "Cell::set" => format!("{}.set({})", atom(&a[0]), a[1]),
+            "Cell::take" => format!("{}.replace({})", atom(&a[0]), self.default_of(output, span)?),
             "Cell::replace" => format!("{}.replace({})", atom(&a[0]), a[1]),
             "bool::then_some" => {
                 let shown = self.tr.ty(output, span)?;
@@ -2334,6 +2344,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     text
                 };
                 let root = text.split('.').next().unwrap_or("");
+                let cells = method == "as_ref" && !result && self.tr.holds_cell(item, &mut Default::default());
+                if cells && text.contains('.') && !self.tr.holds_view(item) {
+                    return Ok(Some(format!("rs.look({text})")));
+                }
                 let given = self.is_param(root);
                 let kept = !given
                     && (self.items.contains(root)
@@ -3705,7 +3719,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let w = self.view(args[1])?;
                         let of = self.et(args[1]).peel_refs();
                         let by_ref = Ty::new_imm_ref(self.tr.tcx, self.tr.tcx.lifetimes.re_erased, of);
-                        Some(if is_literal(&w) || self.is_path(&w) {
+                        // Blood may forget a variable from inside a branch that a closure reads.
+                        let number = w.strip_suffix("()").and_then(|w| w.rsplit_once(".to_"));
+                        let number = number.is_some_and(|(x, to)| self.is_path(x) && to.starts_with(['u', 'i']));
+                        Some(if is_literal(&w) || self.is_path(&w) || number && of.is_integral() {
                             w
                         } else {
                             let shown = self.tr.ty(by_ref, span)?;
@@ -4068,7 +4085,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             // Text
             "String::push_str" | "Write::write_str" | "Formatter::write_str" => {
                 let out = self.formatter_place(args[0])?;
-                let text = self.val(args[1])?;
+                let mut text = self.val(args[1])?;
+                if text.trim_start_matches('(').starts_with("match ") && text.contains("rs.panic<view str>") {
+                    // Only a variable says that the arms are views.
+                    text = self.temp("text", "view str", &text);
+                }
                 let of = self.et(args[0]).peel_refs();
                 if !self.tr.adt_is(of, "String") && !self.tr.adt_is(of, "Formatter") {
                     return no(span, format!("`{name}` on `{of}`"));

@@ -4023,6 +4023,19 @@ pub fn once_fill<T: std.Copy + std.Storable>(cell: std.cell.Cell<Option<T>>, val
     value
 }
 
+/// `OnceLock::wait` for a cell of one thread. Rust would wait for ever for a value that is not there.
+@inline
+pub fn once_ready<T>(move value: Option<T>) -> T {
+    match move value {
+        .Some(v) => v
+        .None => { never_set<T>() }
+    }
+}
+
+pub fn never_set<T>() -> T {
+    panic<T>("waiting for a value that nothing sets")
+}
+
 /// `insert`, and whether the key was there. Blood can't give back an old value that holds a view.
 pub fn put_over<K: std.Eq + std.Hash, V>(mut m: std.Map<K, V>, move k: K, move v: V) -> bool {
     let had: bool = std.Map.index_of_opt(m, k) is .Some(_)

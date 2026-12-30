@@ -347,6 +347,36 @@ mod tests {
         assert_eq!(shared.get_or_init(|| Some(Arc::from(vec![1u8, 2]))).as_ref().map(|a| a.len()), Some(2));
     }
 
+    struct Rows {
+        rows: [OnceCell<Vec<u32>>; 2],
+        counts: HashMap<u32, OnceCell<u32>>,
+        name: u32,
+    }
+
+    impl Rows {
+        fn row(&self, i: usize) -> Result<&Vec<u32>, u32> {
+            if i > 1 {
+                return Err(9);
+            }
+            Ok(self.rows[i].get_or_init(|| vec![i as u32; 3]))
+        }
+    }
+
+    fn a_row_and_an_entry(all: &mut Rows, i: usize) -> Result<u32, u32> {
+        let mut sum = all.row(i)?.len() as u32;
+        sum += *all.counts.entry(1).or_default().get_or_init(|| 5);
+        Ok(sum + all.name)
+    }
+
+    #[test]
+    fn a_reference_out_of_a_function_and_an_entry() {
+        let mut all = Rows { rows: [OnceCell::new(), OnceCell::new()], counts: HashMap::new(), name: 2 };
+        assert_eq!(a_row_and_an_entry(&mut all, 1), Ok(10));
+        assert_eq!(a_row_and_an_entry(&mut all, 2), Err(9));
+        assert_eq!(all.rows[1].get(), Some(&vec![1, 1, 1]));
+        assert!(all.rows[0].get().is_none());
+    }
+
     #[test]
     fn a_function_that_could_panic() {
         let cell: OnceCell<Vec<u8>> = OnceCell::new();

@@ -143,6 +143,8 @@ pub struct Cx<'a, 'tcx> {
     pub items: HashSet<String>,
     /// The Blood types of such items, if they are structs, and their fields that are arrays.
     pub turns: HashMap<String, (String, Vec<String>)>,
+    /// What `Clone::clone` made owned values of.
+    pub copied_items: HashSet<String>,
     /// Variables that are views of a value.
     pub views: HashSet<String>,
     /// Set while `{:x?}` or `{:X?}` shows a value: whether in capitals.
@@ -440,6 +442,9 @@ fn written<'tcx>(
         return no(span, "a function that returns a reference into a cell");
     }
     cx.place_holders(&mut lines);
+    // These split statements into lines, so nothing that looks for whole ones may come after them.
+    cx.declare_searched(&mut lines);
+    cx.open_values_late(&mut lines);
     lines.splice(0..0, std::mem::take(&mut cx.tops));
     let mut hints = tr_inline(cx.tr, def);
     // Blood inlines a function with a closure only if one place calls the closure.
@@ -626,6 +631,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             windows: HashMap::new(),
             items: HashSet::new(),
             turns: HashMap::new(),
+            copied_items: HashSet::new(),
             views: HashSet::new(),
             hex: None,
             ahead: None,
@@ -888,6 +894,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             windows: self.windows.clone(),
             items: self.items.clone(),
             turns: self.turns.clone(),
+            copied_items: self.copied_items.clone(),
             views: self.views.clone(),
             hex: self.hex,
             ahead: self.ahead.clone(),
@@ -2570,7 +2577,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             None => self.val(*first)?,
         };
         let starts = self.copies(self.span(*first))?;
-        let (mut lines, ()) = self.buffer(|cx| cx.steps(rest, then, value))?;
+        let (mut lines, ()) = self.buffer(|cx| {
+            let open = cx.refills.len();
+            cx.steps(rest, then, value)?;
+            // What a later part took out goes back where that part did not hold: only this block knows of it.
+            cx.put_back(open);
+            Ok(())
+        })?;
         lines.splice(0..0, starts);
         self.push(format!("if {text} {}", braces(&lines)));
         Ok(())
@@ -3817,6 +3830,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let text = self.place_(*lhs)?;
                 Ok(atom(&text))
             }
+            ExprKind::Field { lhs, name, .. }
+                if let Some(crate::kept_iters::Kept::Place(text)) = self.kept_field(*lhs, name.as_usize()) =>
+            {
+                Ok(text)
+            }
             ExprKind::Field { lhs, name, variant_index } => {
                 let t = self.et(*lhs);
                 if t.is_enum() {
@@ -4326,6 +4344,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(self.temp("text", "view str", &text));
         }
         let text = self.whole_list(text, t);
+        let text = self.lent_cell(e, text, t)?;
         Ok(unsuffixed(&text))
     }
 
@@ -4992,6 +5011,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         for (i, (text, &t)) in texts.iter_mut().zip(&inputs).enumerate() {
             if stores && !is_literal(text) && self.tr.is_static_text(def, i) {
                 *text = format!("rs.own_text({text})");
+                continue;
+            }
+            if crate::exprs::is_name(text) && !self.is_param(text) && self.passes_by(def, args[i], i) {
+                text.push_str(".clone()");
                 continue;
             }
             if stores && self.tr.is_copy(t) && self.tr.holds_view(t) || self.tr.gives_back(t, sig.output()) {
