@@ -148,13 +148,13 @@ theorem before : earlier ⟨20#u64,4294967297#u64,0#i64⟩ ⟨28#u64,12884901889
 
 open PreparedFileExample (zeros32 zeros64 zerosEdge divide remainder shifted doubled ones) in
 theorem ran : ∃ pre, precompute (σ := Unit) .alone () () files = ok (.Ok pre) ∧ pre.pinned.val.length = 2 ∧ pre.fde_groups.val.length = 1 ∧
-    pre.fdes.val.map (·.val) = [[],[1#u32,1#u32,3#u32]] := by
+    pre.fdes.val.map (·.val) = [[],[1#u32,1#u32,3#u32]] ∧ pre.referenced.val.map (·.val) = [[8#u64],[8#u64]] := by
   refine ⟨?_,?_,?_⟩
   rotate_left
   · set_option maxRecDepth 100000 in
     forward [before,record_groups.FDE_GROUP,FdeGroup.new,bald_gc_pre.FdeId.from_usize_unchecked,PreparedFileExample.top,PreparedFileExample.words,Items.all,Items.of,Runs.items,Cut.runs,Par.cut,Par.child,zeros32,zeros64,zerosEdge,List.replicate,List.set,divide,bald_elf_types.EM_ARM,bald_elf_types.SHF_ALLOC,bald_elf_types.SHF_GNU_RETAIN,bald_elf_types.SHF_GROUP,bald_elf_types.SHF_LINK_ORDER,bald_elf_types.SHF_MERGE,bald_elf_types.SHN_LORESERVE,bald_elf_types.SHN_UNDEF,bald_elf_types.SHN_XINDEX,bald_elf_types.SHT_NOBITS,bald_elf_types.SHT_NOTE,bald_elf_types.SHT_PROGBITS,remainder,shifted,doubled,ones,files,object,symbol,header,frames,highest,bald_gc_edges.EDGE_INDEX_LIMIT,bald_gc_edges.GcEdge.GLOBAL_BIT,bald_section_class.SHF_GNU_RETAIN,bald_section_class.SectionClass.ALLOC,bald_section_class.SectionClass.COPIED,bald_section_class.SectionClass.EH_FRAME,bald_section_class.SectionClass.GC_NAMED,bald_section_class.SectionClass.GC_PINNED,bald_section_class.SectionClass.MERGE,bald_section_class.SectionClass.NAMED,bald_section_class.SectionClass.SFRAME]
     rfl
-  · exact ⟨by simp [vec_val],by simp [vec_val],by simp [vec_val]⟩
+  · exact ⟨by simp [vec_val],by simp [vec_val],by simp [vec_val],by simp [vec_val]⟩
 
 theorem of_both {P : bald_input_types.ObjectFile → Prop} (h : ∀ k, P (object k)) : ∀ o ∈ files.val, P o := by
   rw [show files.val = [object 17#u8,object 81#u8] by simp [files]]
