@@ -130,3 +130,32 @@ The published revision has 5,131 links of 135 formulae, 2,567 release and 2,564 
 published files, all have the recorded facts with Apple's `ld`. Bald (of 2026-12-26) made every link, and 258 differ, all in one
 way: Apple's output imports `dyld_stub_binder` and Bald's does not. They are exactly the links with Apple's lazy binding, from
 `-no_fixup_chains`. Section sizes, sections, load commands and segment protections are the linker's choice and were not compared.
+
+### Growth to 9,795 links
+
+On 2026-12-30 large C++ programs, plugins that name their host with `-bundle_loader` and LLVM were added. The published revision
+`5dd615ed58` has 9,795 links of 248 formulae in 13.9 GB.
+
+- A plugin's host is a program, which was refused as an input at first. It is kept now, and only for plugins that need it.
+- LLVM was built on the Mac itself and not in a guest (`capture_here.py`), which its owner allowed for this package only. A guest's
+  6 GB of memory and the time limit were too small. Its links need the Mac's own tools (ld-1230.1, SDK 26.1), so a guest does not repeat
+  them exactly: use `replay.py --apple llvm` on the Mac.
+- LLVM has 182 links in each configuration, release for all targets and debug for AArch64 and X86. Left out are links for Intel
+  or universal output and six debug tools that took the Mac's zstd.
+- `faiss` failed to build in both configurations. `fb303` and `proxygen` have no licence at the top of their sources. `pcl` lacks 19 links
+  in each configuration because of the licences of libusb and Qt.
+- A formula's version can change during a run, and then a table of versions made earlier silently leaves out what was built. Compare the
+  number of links before and after packing.
+
+The links added on that day were repeated from the public copy: 2,418 in guests and LLVM's 364 on the Mac. Apple's `ld` gives the
+recorded facts for all. Bald (main of 2026-12-30) makes every link, and these differ:
+
+| Links | Difference |
+|---|---|
+| 211 | only that `dyld_stub_binder` is not imported, as above |
+| 203 of `vtk` | also: shared C++ symbols are recorded as coalesced weak definitions, where Apple's names a library |
+| 14 plugins of `llvm` | imports that Apple's records as from this image, as in 108 links of `gauche` |
+| 6 release programs of `llvm` | a few C++ symbols are exported by only one of the two |
+| 2, `libLLVM-C` | Bald also lists the symbols that are exported again from `libLLVM` |
+
+Only the first is known to be harmless. The causes of the others have not been looked into.
