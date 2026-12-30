@@ -274,11 +274,15 @@ image has no address for it. The layers:
 - [PeLinkLookup](../verification/PeLinkLookup.lean), plain Lean: the search for a name in the walk's tables (`Lookup.Finds`). It finds the section that the
   link means (`Lookup.agrees`) if each row is right. [PeBindSearch](../verification/aeneas/PeBindSearch.lean) proves that `Bindings::resolve` does this
   search, and [PeNameChains](../verification/aeneas/PeNameChains.lean) that it finds the end of any chain of names, also of a long one, whose ends it remembers.
-- [PeLinkFallback](../verification/PeLinkFallback.lean), plain Lean: a weak name means what its fallback means (`Weakly.means`). So the rows for weak names are right if
+- [PeLinkFallback](../verification/PeLinkFallback.lean), plain Lean: a weak name means what its fallback means (`Weakly.same`). So the rows for weak names are right if
   each has the fallback of the definition that counts (`Lookup.weak_rows`). [PeWeakClaim](../verification/aeneas/PeWeakClaim.lean) proves this of the table that
   `bald_pe_weak::Selection` makes (`weak_table`), for links that aren't called `ld`, if the aliases of a name are the weak definitions that the claim has of it (`Tells`).
 - [PeLinkChosen](../verification/PeLinkChosen.lean), plain Lean: for a name that nothing defines, the Lean linker's choice is the contest between its weak definitions in
   the order of the files (`Resolved.Built.weighs`), and the winner leads to its fallback by name (`weakly_chosen`). The files that it makes for `/alternatename` take part.
+- [PeLinkAlternate](../verification/PeLinkAlternate.lean), plain Lean: if a name in use is in none of the walk's other tables, the Lean linker gave it an alternate name, and Bald's
+  row leads on to a name that means the same. So `Lookup.Fits` holds for all rows if Bald has read what the files say (`Lookup.Hears.fits`). This needs that each object of a link
+  comes from the command or is one that the Lean linker makes, which [PeLinkOrigins](../verification/PeLinkOrigins.lean) proves (`Resolved.choose_origins`).
+  [PeAlternateRows](../verification/aeneas/PeAlternateRows.lean) proves that `drop_dead_pointers` keeps the rows that this takes (`keeps_pairs`).
 - [PeBindRows](../verification/aeneas/PeBindRows.lean): what `retain_reachable` puts in those tables. A symbol defines its name in a section only if selection kept
   that and the symbol doesn't lead a copy that was replaced (`define_exact`). Of several definitions the first in a section counts (`add_exact`,
   `section_exact`). The table of imports has the names of all records (`imported_exact`), and an alternate name of a pointer stays only if it leads to
@@ -301,9 +305,9 @@ What it assumes:
 - **Parts of the start** (`Began`, `Asks`): `retain_reachable` calls `sections` for each object and `queue` for all names, with those of `fixed`, the exports and
   `/include` among them. The driver puts the function that loads DLLs late there. For ARM64EC, which the claim doesn't have, the walk runs again
   for the entry thunks.
-- **Rows of names** (`Lookup.Fits`): the walk looks names up in tables of its own, before the link gives them their meaning. A weak or alternate name has to mean
-  what it leads to, and the definitions of a name that count have to be in one section, the one that it means (`first_right`). `NameMap` has to add the
-  definitions of a name in input order, and a symbol's ID has to stand for its name.
+- **Rows of names** (`Lookup.Hears`): the walk looks names up in tables of its own, before the link gives them their meaning. They have to have what the objects and
+  import records say of each name, and each pair of `/alternatename`. The definitions of a name that count have to be in one section, the one that it means
+  (`first_right`). `NameMap` has to add the definitions of a name in input order, and a symbol's ID has to stand for its name. The theorem doesn't cover GNU `ld`'s automatic imports.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
 - **Roles** (`Read`, `Suffixed`): Bald notes the definitions that the Lean linker reads, which `CoffGroups` proves in most cases. LTO
   selected nothing. For a definition that has no leader in the claim, no symbol leads the section for Bald either (`Alone` in `PeLed`). The name of a function leads to its first `.text$` section. In 384 real links that was so for

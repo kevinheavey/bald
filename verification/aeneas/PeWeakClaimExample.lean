@@ -32,32 +32,26 @@ theorem no_zero (x : Alias) (at_ : Slice.index_usize objects x.object = ok objec
   simp [symbol,bald_coff_types.IMAGE_SYM_ABSOLUTE] at abs
 
 /-- **Bald's row for `n` is the one that counts in the link.** -/
-theorem counts (par : bald_par.Par) : ∃ (link : Link) (s : bald_pe_weak.Selection), bald_pe_weak.Selection.insert_groups false start par objects groups false records = ok s ∧
-    find s.names n1.name = some n2.fallback ∧ ∃ f k o y z w, Weakly link.resolved "n" "b" f k o y z w := by
+theorem counts (par : bald_par.Par) : ∃ (r : Resolved) (s : bald_pe_weak.Selection), bald_pe_weak.Selection.insert_groups false start par objects groups false records = ok s ∧
+    find s.names n1.name = some n2.fallback ∧ ∃ f k o y z w, Weakly r "n" "b" f k o y z w := by
   obtain ⟨r1,r,ran1,ran,files,own,lax,weaks,chosen⟩ := loaded
   obtain ⟨s,run,row⟩ := agreed par
-  let link : Link := ⟨{ job := PeLink.Link.Style.microsoft.job },none,r⟩
-  let x : Selected := ⟨fun f => if f < 2 then some f else none,fun _ => none,fun m => if m = "n" then some (.symbol 1 1) else none⟩
   let T : Lookup := ⟨fun _ => none,fun m => if m = "n" then some "b" else none,fun _ => false,fun _ => none⟩
   have built : r.Built := .load (.load (.start false .alias) ran1) ran
-  have rows := weak_table (link := link) (x := x) (T := T) (seen := seen) rfl ⟨code_is,.inl rfl⟩ (empty_kept rfl rfl rfl rfl (by simp [start])) (thins par)
-    (fun a _ o e => (ok_injective e).symm) run (by rw [show link.resolved.weaks = .alias from weaks]; exact ⟨rfl,rfl,rfl⟩) spelt_ built lax
+  have rows := weak_table (r := r) (known := (· = "n")) (T := T) (seen := seen) rfl ⟨code_is,.inl rfl⟩ (empty_kept rfl rfl rfl rfl (by simp [start])) (thins par)
+    (fun a _ o e => (ok_injective e).symm) run (by rw [weaks]; exact ⟨rfl,rfl,rfl⟩) spelt_ built lax
     (fun N m h => by
       simp only [T] at h
       split at h
       · next e => subst e; cases h; exact ⟨n1.name,n2.fallback,spelled_n,row,by simp only [n2,bytes,Slice.from_val]; decide⟩
       · cases h)
-    (fun k v _ _ known => by
-      have is : PeParts.spelled k.val = "n" := by
-        by_cases e : PeParts.spelled k.val = "n"
-        · exact e
-        · simp only [x,e,ite_false] at known; cases known
+    (fun k v _ _ is => by
       have same : k = n1.name := (Slice.eq_iff _ _).mpr (SpelledOrder.spelled_inj (is.trans spelled_n.symm))
       subst same
-      refine ⟨fun h => (by rw [show link.resolved.weaks = .alias from weaks] at h; cases h),?_,?_,_,"b",false,3,by rw [spelled_n]; exact chosen,rfl,rfl,fun _ => ?_⟩
+      refine ⟨fun h => (by rw [weaks] at h; cases h),?_,?_,_,"b",false,3,by rw [spelled_n]; exact chosen,rfl⟩
       · rw [spelled_n]
-        refine ⟨fun g mem => ?_,fun h => by rw [show link.resolved.own = false from own] at h; cases h⟩
-        rw [show link.resolved.files = _ from files] at mem
+        refine ⟨fun g mem => ?_,fun h => by rw [own] at h; cases h⟩
+        rw [files] at mem
         simp only [List.mem_toArray,List.mem_cons,List.not_mem_nil,or_false] at mem
         rcases mem with rfl | rfl
         all_goals
@@ -66,14 +60,13 @@ theorem counts (par : bald_par.Par) : ∃ (link : Link) (s : bald_pe_weak.Select
           | 0 | 1 => cases hs; exact .inl rfl
           | _+2 => simp [first,second] at hs
       · rw [spelled_n,heard_n]
-        have list : link.resolved.weaksOf "n" = [(0,⟨"n",0,.fallback (some "a") false 4⟩),(1,⟨"n",0,.fallback (some "b") false 3⟩)] := by
-          simp [Resolved.weaksOf,show link.resolved.files = _ from files,Loaded.weaksOf,ObjectFile.weaksOf,ObjectFile.weakAt,ObjectFile.stand,first,second,PeLinkChosenExample.Twice.n,PeLinkChosenExample.Twice.n',a,b,Symbol.isGlobal,
+        have list : r.weaksOf "n" = [(0,⟨"n",0,.fallback (some "a") false 4⟩),(1,⟨"n",0,.fallback (some "b") false 3⟩)] := by
+          simp [Resolved.weaksOf,files,Loaded.weaksOf,ObjectFile.weaksOf,ObjectFile.weakAt,ObjectFile.stand,first,second,PeLinkChosenExample.Twice.n,PeLinkChosenExample.Twice.n',a,b,Symbol.isGlobal,
             List.range_succ,List.zipIdx_cons]
         rw [list]
-        exact .cons (by simp [Tells,claimed,seen1,no_zero n1 (indexed (by decide))]; rfl) (.cons (by simp [Tells,claimed,seen2,no_zero n2 (indexed (by decide))]; rfl) .nil)
-      · simp [Resolved.unmet,show link.resolved.weaks = .alias from weaks])
-  obtain ⟨f,k,o,y,z,w,h,_⟩ := rows "n" "b" rfl rfl rfl
-  exact ⟨link,s,run,row,f,k,o,y,z,w,h⟩
+        exact .cons (by simp [Tells,claimed,seen1,no_zero n1 (indexed (by decide))]; rfl) (.cons (by simp [Tells,claimed,seen2,no_zero n2 (indexed (by decide))]; rfl) .nil))
+  obtain ⟨f,k,o,y,z,w,h⟩ := rows "n" "b" rfl rfl rfl
+  exact ⟨r,s,run,row,f,k,o,y,z,w,h⟩
 
 #print axioms counts
 end PeWeakClaimExample

@@ -55,112 +55,43 @@ theorem Weakly.leads (h : Weakly r n m f k o y z w) {d : Nat × Nat} (to_ : r.na
   simp only [h.file,h.symbol,h.shared,h.name,h.weak,hc,Option.bind_some,Option.bind_eq_bind,Bool.not_true,Bool.false_eq_true,ite_false,bne_self_eq_false] at own
   exact Resolved.follow_more own
 
+/-- **So both names mean the same.** -/
+theorem Weakly.same (h : Weakly r n m f k o y z w) {d : Nat × Nat} (to_ : r.named n = some d) : r.named m = some d := by
+  have own := (h.leads to_).1
+  unfold Resolved.definition Resolved.follow at own
+  simp only [h.file,h.fallback,h.shared',h.name',Option.bind_some,Option.bind_eq_bind,Bool.not_true,Bool.false_eq_true,ite_false] at own
+  obtain ⟨c,hc,own⟩ := Option.bind_eq_some_iff.mp own
+  unfold Resolved.named
+  rw [hc]
+  show r.definition c.file c.symbol = some d
+  split at own
+  · exact Resolved.follow_more own
+  · rename_i here
+    -- The fallback is the definition that counts for its name.
+    have here : (c.file,c.symbol) = (f,w.fallback) := by simpa using here
+    obtain ⟨e,e'⟩ := Prod.mk.inj here
+    rw [e,e']
+    exact (h.leads to_).1
+
 variable {x : Selected} {l : Link}
 
-/-- What stands for a place in a section of an object lies in that section for Bald, whatever way it is written. -/
-theorem Sense.Is.within (hx : x.Fits l) {h h' : Sense} {p : Link.Referent} (is : h.Is x l p) (is' : h'.Is x l p) {s : Nat × Nat} (inside : x.within h = some s)
-    (plain : ∀ t, p ≠ .imported t) : x.within h' = some s := by
-  cases h with
-  | symbol a j =>
-    obtain ⟨f,o,y,hf,ho,hy,is⟩ := is
-    obtain ⟨b,o',hb,ho',same⟩ := hx.same f a hf
-    cases ho.symm.trans ho'
-    obtain ⟨u,hu,_,_,kind⟩ := same.symbols j y hy
-    simp only [Selected.within,hb,Option.bind_some,hu] at inside
-    split at inside
-    case h_2 => cases inside
-    rename_i n loc
-    cases inside
-    rcases kind with ⟨e,_,small⟩ | ⟨e,_⟩
-    case inr => rw [loc] at e; cases e
-    have loc := e.symm.trans loc
-    have small := small n loc
-    rw [loc] at is
-    dsimp only at is
-    generalize y.value = v at is
-    -- The place names the file and the section.
-    have only {g m v} (e : p = .place (if (l.slotOf g m).isSome then .slot g m else .part g m) v) : g = f ∧ m = n := by
-      rw [is] at e
-      split at e <;> split at e <;> cases e <;> exact ⟨rfl,rfl⟩
-    cases h' with
-    | symbol a' j' =>
-      obtain ⟨f',o2,z,hf',ho2,hz,is'⟩ := is'
-      split at is'
-      · rw [is] at is'; cases is'
-      · rename_i n' loc'
-        obtain ⟨rfl,rfl⟩ := only is'
-        cases hf.symm.trans hf'
-        cases ho.symm.trans ho2
-        obtain ⟨u',hu',_,_,kind'⟩ := same.symbols j' z hz
-        rcases kind' with ⟨e',_⟩ | ⟨_,_,n2,at_,far⟩
-        · simp only [Selected.within,hb,Option.bind_some,hu',e'.trans loc']
-        · cases loc'.symm.trans at_; omega
-      · exact is'.elim
-    | slot name =>
-      obtain ⟨f',i,hi,_,is'⟩ := is'
-      rw [is] at is'
-      split at is' <;> cases is'
-      simp [Link.object?,hi] at ho
-    | jump name =>
-      obtain ⟨f',i,hi,_,is'⟩ := is'
-      rw [is] at is'
-      split at is' <;> cases is'
-    | data => obtain ⟨t,is',_⟩ := is'; exact (plain t is').elim
-    | cell name =>
-      obtain ⟨f',hc,is'⟩ := is'
-      rw [is] at is'
-      split at is' <;> cases is'
-      rw [(hx.cells _ _ hc).1] at hf; cases hf
-    | number => rw [is] at is'; cases is'
-    | made => rw [is] at is'; split at is' <;> cases is'
-    | own =>
-      rw [is] at is'
-      split at is' <;> cases is'
-      rw [hx.own] at hf; cases hf
-  | data => obtain ⟨t,is,_⟩ := is; exact (plain t is).elim
-  | slot | jump | cell | number | made | own => cases inside
-
-/-- A definition is no data of a DLL that nothing declares. -/
-theorem Link.meaning_plain {g j : Nat} {p : Link.Referent} (means : l.meaning g j = .ok p) (t : Thing) : p ≠ .imported t := by
-  rintro rfl
-  unfold Link.meaning at means
+theorem Weakly.lies (weakly : Weakly l.resolved n m f k o y z w) {s : Nat × Nat} (h : l.Lies x n s) : l.Lies x m s := by
+  obtain ⟨h,p,means,stands,inside⟩ := h
+  refine ⟨h,p,?_,stands,inside⟩
+  unfold Link.named at means ⊢
   split at means
-  · cases means
-  · simp only [bind,Except.bind,pure,Except.pure] at means
-    repeat' split at means
-    all_goals first | cases means | skip
+  · next g j to_ => rw [weakly.same to_]; exact means
   · cases means
 
-/-- **A weak name means what its fallback means**, as `Lookup.Fits.weak` has it. `real` says that what a name means is what it means in the link. -/
-theorem Weakly.means (hx : x.Fits l) (weakly : Weakly l.resolved n m f k o y z w) (is : (x.object f).isSome = true) (met : l.resolved.unmet f w.fallback = false)
-    (real : ∀ {n h s}, x.names n = some h → x.within h = some s → ∃ p, l.named n = .ok p ∧ h.Is x l p) {h : Sense} {s : Nat × Nat}
-    (at_ : x.names n = some h) (inside : x.within h = some s) : ∃ h', x.names m = some h' ∧ x.within h' = some s := by
-  obtain ⟨i,hi⟩ := Option.isSome_iff_exists.mp is
-  obtain ⟨p,means,stands⟩ := real at_ inside
-  have object : l.object? f = some o := by simp [Link.object?,weakly.file]
-  obtain ⟨d,to_,means⟩ : ∃ d, l.resolved.named n = some d ∧ l.meaning d.1 d.2 = .ok p := by
-    unfold Link.named at means
-    split at means
-    · next g j e => exact ⟨_,e,means⟩
-    · cases means
-  have refers : l.referent f w.fallback = .ok p := by
-    unfold Link.referent
-    rw [met,(weakly.leads to_).1]
-    exact means
-  obtain ⟨h',at',stands'⟩ := hx.names f i o w.fallback z p hi object weakly.fallback weakly.shared' refers
-  exact ⟨h',weakly.name' ▸ at',stands.within hx stands' inside (Link.meaning_plain means)⟩
+/-- **The rows for weak names are right** (`Lookup.Fits.weak`), and so are those for alternate names, if each has the fallback of the weak definition that counts
+in the link. The Lean linker reads `/alternatename` as a file with such a definition. -/
+theorem Lookup.weak_rows {row : String → Option String} {stays : Nat × Nat → Prop} {open_ : String → Prop}
+    (table : ∀ n m, open_ n → row n = some m → (∃ s, l.Lies x n s) → ∃ f k o y z w, Weakly l.resolved n m f k o y z w) :
+    ∀ n s m, l.Lies x n s → open_ n → row n = some m → stays s ∨ l.Lies x m s :=
+  fun n s m lies no is => by
+    obtain ⟨_,_,_,_,_,_,weakly⟩ := table n m no is ⟨s,lies⟩
+    exact .inr (weakly.lies lies)
 
-/-- **The rows for weak names are right** (`Lookup.Fits.weak`) if each has the fallback of the weak definition that counts in the link. The proof of
-`bald_pe_weak::Selection` chooses that one (`names_chosen` in PeWeakAll). -/
-theorem Lookup.weak_rows {T : Lookup} {stays : Nat × Nat → Prop} (hx : x.Fits l)
-    (real : ∀ {n h s}, x.names n = some h → x.within h = some s → ∃ p, l.named n = .ok p ∧ h.Is x l p)
-    (table : ∀ n m, T.definition n = none → T.weak n = some m → (x.names n).isSome = true →
-      ∃ f k o y z w, Weakly l.resolved n m f k o y z w ∧ (x.object f).isSome = true ∧ l.resolved.unmet f w.fallback = false) :
-    ∀ n h r m, x.names n = some h → x.within h = some r → T.definition n = none → T.weak n = some m → stays r ∨ ∃ h', x.names m = some h' ∧ x.within h' = some r :=
-  fun n h r m is inside no weak => by
-    obtain ⟨_,_,_,_,_,_,weakly,object,met⟩ := table n m no weak (by rw [is]; rfl)
-    exact .inr (weakly.means hx object met real is inside)
-
-#print axioms Weakly.means
+#print axioms Weakly.lies
 #print axioms Lookup.weak_rows
 end PeLink.Meaning

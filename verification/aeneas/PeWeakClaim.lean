@@ -76,29 +76,27 @@ theorem row_counts {order : Bool} {par : bald_par.Par} {objects : Objects (σ :=
         exact (Slice.eq_iff _ _).mpr (SpelledOrder.spelled_inj this)) all native run,spelt a m seen_⟩
 
 open PeLink.Meaning in
-/-- **What the walk's table of weak names has to say** (`Lookup.weak_rows`). `T` has Bald's table, spelled out. `each` is about the names that Bald has a row
-for and that no table defines: what `row_counts` asks of them. The file of the definition that counts is one that Bald has. -/
+/-- **What the walk's table of weak names has to say** (`Lookup.weak_rows`). `T` has Bald's table, spelled out. `known` are the names that count, and `each` is about
+those of them that Bald has a row for and that no table defines: what `row_counts` asks of them. -/
 theorem weak_table {order : Bool} {par : bald_par.Par} {objects : Objects (σ := σ)} {groups : alloc.vec.Vec (alloc.vec.Vec Alias)} {prefer : Bool} {imports} {code : Code}
     {s s' : Selection} (gnu : s.gnu_ld = false) (ready : Ready s imports code) (empty : Kept objects prefer (fun _ => True) s fun _ => none)
     (thins : Thins par objects) (plain : ∀ a ∈ (groups.val.map (·.val)).flatten, Plain (σ := σ) a)
-    (h : Selection.insert_groups order s par objects groups prefer imports = ok s') {x : Selected} {link : Link} (is : ruled s.last s.msvc prefer link.resolved.weaks)
+    (h : Selection.insert_groups order s par objects groups prefer imports = ok s') {r : PeLink.Resolved} (is : ruled s.last s.msvc prefer r.weaks)
     {seen : Alias → Option String} (spelt : ∀ a, ∀ m, seen a = some m → PeParts.spelled a.fallback.val = m)
-    (built : link.resolved.Built) (strict : link.resolved.lax = false) {T : Lookup}
+    (built : r.Built) (strict : r.lax = false) {T : Lookup} {known : String → Prop}
     (reads : ∀ N m, T.weak N = some m → ∃ n v, PeParts.spelled n.val = N ∧ find s'.names n = some v ∧ PeParts.spelled v.val = m)
-    (each : ∀ n v, T.definition (PeParts.spelled n.val) = none → find s'.names n = some v → (x.names (PeParts.spelled n.val)).isSome = true →
+    (each : ∀ n v, T.definition (PeParts.spelled n.val) = none → find s'.names n = some v → known (PeParts.spelled n.val) →
       let l := named n (heard objects s.msvc code (groups.val.map (·.val)).flatten)
-      (link.resolved.weaks = .defined → ∀ a ∈ l, a.search ≠ anti ∧ ¬Strong objects a) ∧ link.resolved.Silent (PeParts.spelled n.val) ∧
-        List.Forall₂ (Tells objects seen) l (link.resolved.weaksOf (PeParts.spelled n.val)) ∧
-        ∃ d m null search, (link.resolved.table.find? (PeParts.spelled n.val)).bind (·.chosen) = some d ∧ d.claim = .fallback (some m) null search ∧
-          (x.object d.file).isSome = true ∧ ∀ k, link.resolved.unmet d.file k = false) :
-    ∀ N m, T.definition N = none → T.weak N = some m → (x.names N).isSome = true →
-      ∃ f k o y z w, Weakly link.resolved N m f k o y z w ∧ (x.object f).isSome = true ∧ link.resolved.unmet f w.fallback = false := by
+      (r.weaks = .defined → ∀ a ∈ l, a.search ≠ anti ∧ ¬Strong objects a) ∧ r.Silent (PeParts.spelled n.val) ∧
+        List.Forall₂ (Tells objects seen) l (r.weaksOf (PeParts.spelled n.val)) ∧
+        ∃ d m null search, (r.table.find? (PeParts.spelled n.val)).bind (·.chosen) = some d ∧ d.claim = .fallback (some m) null search) :
+    ∀ N m, T.definition N = none → T.weak N = some m → known N → ∃ f k o y z w, Weakly r N m f k o y z w := by
   intro N m none_ weak known
   obtain ⟨n,v,rfl,row,rfl⟩ := reads N m weak
-  obtain ⟨native,silent,told,d,m,null,search,counts,public_,object,met⟩ := each n v none_ row known
+  obtain ⟨native,silent,told,d,m,null,search,counts,public_⟩ := each n v none_ row known
   obtain ⟨⟨v',row',called⟩,o,y,z,w,weakly⟩ := row_counts gnu ready empty thins plain h is spelt rfl native built strict silent told counts public_
   cases row.symm.trans row'
-  exact ⟨_,_,o,y,z,w,called ▸ weakly,object,met _⟩
+  exact ⟨_,_,o,y,z,w,called ▸ weakly⟩
 
 #print axioms row_counts
 #print axioms weak_table
