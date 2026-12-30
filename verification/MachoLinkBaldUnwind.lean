@@ -1,5 +1,6 @@
 import MachoLinkBaldPieces
 import MachoLinkPieces
+import MachoLinkGrown
 
 /-! Compact unwind records in Bald's words. See clanker-docs/macho-link-claim.md. -/
 namespace MachoLink.Bald
@@ -186,7 +187,8 @@ theorem atom_in {atoms : Array Atom} {off j : Nat} {size : Nat} (tiles : Tiles s
 /-- An object of the link, as Bald has it after cutting. -/
 structure Object (l : Resolved) (pcs : Pieces) (file : Nat) (f : ObjectFile) (h : Held) (allowed : Nat → Nat → Prop) (x : Parts) : Prop where
   there : l.files[file]? = some f
-  means : h.Means f
+  /-- Bald's record stands for the file as it was read. After that, the Lean linker gives the records of `__eh_frame` relocations and symbols. -/
+  means : ∃ g : ObjectFile, h.Means g ∧ g.WellFormed ∧ g.Grown f
   well : f.WellFormed
   cut : CutFrom h allowed x
   laid : pcs.Laid l file
@@ -196,6 +198,47 @@ structure Object (l : Resolved) (pcs : Pieces) (file : Nat) (f : ObjectFile) (h 
   wide : ∀ s ∈ f.sections, ∀ y ∈ s.fixups, 0 < y.kind.width
   /-- Addresses in an object are small. -/
   low : ∀ s ∈ f.sections, s.address+s.size < 2^63
+
+/-- The section before the cut. -/
+theorem Object.old {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : Held} {allowed} {x : Parts} (o : Object l pcs file f h allowed x) {k : Nat} {p : Section}
+    (hp : f.sections[k]? = some p) : ∃ s, h.sections[k]? = some s ∧ p.flags = s.flags ∧ p.address = s.address ∧ p.size = s.size ∧ (isFrames p = false → SameSection s p) := by
+  obtain ⟨g,means,_,grown⟩ := o.means
+  have lt : k < g.sections.size := by rw [← grown.count]; exact (Array.getElem?_eq_some_iff.mp hp).1
+  have at_ := Array.getElem?_eq_getElem lt
+  obtain ⟨is,same⟩ := grown.sections k _ p at_ hp
+  have lt' : k < h.sections.length := by rw [← means.count]; exact lt
+  have ss := means.sections k _ _ (List.getElem?_eq_getElem lt') at_
+  refine ⟨_,List.getElem?_eq_getElem lt',by rw [is]; exact ss.flags,by rw [is]; exact ss.address,by rw [is]; exact ss.size,fun plain => ?_⟩
+  rw [same (by rw [is] at plain; exact plain)]; exact ss
+
+theorem Pairs.imp {α β : Type} {R S : α → β → Prop} (to_ : ∀ a b, R a b → S a b) : ∀ {as : List α} {bs : List β}, Pairs R as bs → Pairs S as bs
+  | _, _, .nil => .nil
+  | _, _, .cons here more => .cons (to_ _ _ here) (more.imp to_)
+
+/-- The records of a section of pointers are its fixups. -/
+theorem Object.told {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : Held} {allowed} {x : Parts} (o : Object l pcs file f h allowed x) {k n : Nat} {p : Section}
+    (hp : f.sections[k]? = some p) (used : ¬debug p) (plain : isFrames p = false) (one : x.pieces[k]? = some [(0,p.size,n)]) {rs : List Reloc.Record}
+    (records : x.held.records[n]? = some rs) (pointers : ∀ r ∈ rs, r.code = 0 ∧ r.length = 3 ∧ r.pcrel = false) : Pairs (Told x f p) rs p.fixups.toList := by
+  obtain ⟨g,means,well,grown⟩ := o.means
+  have back : ∀ (j : Nat) t, f.sections[j]? = some t → ∃ u, g.sections[j]? = some u ∧ t.address = u.address ∧ t.size = u.size ∧ (isFrames t = false → t = u) := fun j t ht => by
+    have lt : j < g.sections.size := by rw [← grown.count]; exact (Array.getElem?_eq_some_iff.mp ht).1
+    obtain ⟨is,same⟩ := grown.sections j _ t (Array.getElem?_eq_getElem lt) ht
+    exact ⟨_,Array.getElem?_eq_getElem lt,by rw [is],by rw [is],fun no => same (by rw [is] at no; exact no)⟩
+  obtain ⟨u,hu,_,_,same⟩ := back k p hp
+  obtain rfl := same plain
+  refine (pointers_told o.cut means well hu used one records pointers (o.wide p (Array.mem_of_getElem? hp))).imp fun r y t => ⟨t.offset,t.code,t.minus,t.addend,?_⟩
+  obtain ⟨z,to,at_⟩ := t.target
+  refine ⟨z,to,?_⟩
+  revert at_
+  cases z <;> cases y.target <;> simp only [Same] <;> intro at_
+  · exact at_
+  · exact at_
+  · exact at_
+  · obtain ⟨ps,hps,near⟩ := at_
+    refine ⟨ps,hps,near.imp id fun near v t wanted ht low high => ?_⟩
+    obtain ⟨t',ht',address,size,_⟩ := back _ t ht
+    rw [address] at low high ⊢; rw [size] at high
+    exact near v t' wanted ht' low high
 
 /-- What `locate` finds. -/
 theorem located {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : Held} {allowed} {x : Parts} (o : Object l pcs file f h allowed x) {k v m off : Nat}
@@ -249,7 +292,7 @@ theorem Follow.bounds {size : Nat} : ∀ {p : Nat} {ps : List Piece}, Follow siz
 
 /-- **What the claim finds for a pointer is what Bald's record names.** -/
 theorem reach {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : Held} {allowed} {x : Parts}
-    (o : Object l pcs file f h allowed x) {k0 n0 : Nat} {p : Section} (hp : f.sections[k0]? = some p) (used : ¬debug p)
+    (o : Object l pcs file f h allowed x) {k0 n0 : Nat} {p : Section} (hp : f.sections[k0]? = some p) (used : ¬debug p) (plain : isFrames p = false)
     (one : x.pieces[k0]? = some [(0,p.size,n0)]) {rs : List Reloc.Record} (records : x.held.records[n0]? = some rs) (pointers : Pointers rs)
     -- A pointer to a symbol has no number of its own.
     (bare : ∀ r ∈ rs, r.external = true → field p.data r.offset 8 = .ok 0)
@@ -259,15 +302,11 @@ theorem reach {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : H
       x.pieces[k]? = some ps ∧ (a,b,n) ∈ ps ∧ pcs.all[m]? = some y ∧ y.file = some file ∧ y.section_ = k ∧ y.size ≠ 0 ∧ q.address ≤ y.address ∧ y.address < q.address+q.size ∧
       y.address ≤ v ∧ v ≤ q.address+q.size ∧ off = v-y.address := by
   obtain ⟨y,stored,hy,-,-,read,to⟩ := points
-  have means := o.means
   have cut := o.cut
-  -- The section before the cut.
-  have old : ∀ (k : Nat) (p : Section), f.sections[k]? = some p → ∃ s, h.sections[k]? = some s ∧ SameSection s p := fun k p hp => by
-    have lt : k < h.sections.length := by rw [← means.count]; exact (Array.getElem?_eq_some_iff.mp hp).1
-    exact ⟨_,List.getElem?_eq_getElem lt,means.sections k _ p (List.getElem?_eq_getElem lt) hp⟩
   -- Both read the same number.
   obtain ⟨s0,hs0,read'⟩ : ∃ s0, x.held.sections[n0]? = some s0 ∧ field s0.data i 8 = .ok stored := by
-    obtain ⟨sec,hsec,ss⟩ := old k0 p hp
+    obtain ⟨sec,hsec,_,_,_,ss⟩ := o.old hp
+    have ss := ss plain
     obtain ⟨p',hp',piece⟩ := cut.parts k0 sec _ hsec one _ List.mem_cons_self
     simp only at hp' piece
     refine ⟨p',hp',?_⟩
@@ -286,14 +325,14 @@ theorem reach {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : H
       have whole : p.data.extract 0 p.size = p.data := by rw [← sized]; simp
       rw [is,whole]; exact read
   -- The record is the fixup.
-  have pairs := pointers_told cut means o.well hp used one records pointers.plain (o.wide p (Array.mem_of_getElem? hp))
+  have pairs := o.told hp used plain one records pointers.plain
   have found_ := pairs.found (p := (·.offset)) (q := (·.offset)) (i := i) (fun _ _ h => h.offset) pointers.once
   unfold Section.at at hy
   rw [← Array.find?_toList] at hy
   rw [hy] at found_
   obtain ⟨r,mr,at_i,told,-⟩ := found_
   obtain ⟨s,atoms,j,atom,hs,hatoms,low,hj,hatom,rfl,hall,tiles⟩ := located o found
-  obtain ⟨sec,hsec,ss⟩ := old k s hs
+  obtain ⟨sec,hsec,_,address,size,_⟩ := o.old hs
   have small := o.low s (Array.mem_of_getElem? hs)
   have fits : v ≤ s.address+s.size := by
     obtain ⟨b,hb,_,le⟩ := atomAt_contains hj
@@ -321,7 +360,9 @@ theorem reach {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : H
       simp only [List.getElem?_toArray,at_row] at to'
       cases to'
       obtain ⟨_,row,hrow,stab,_⟩ := numbering_kept at_row
+      obtain ⟨_,means,_,grown⟩ := o.means
       obtain ⟨i',sym,num,hsym,reads⟩ := means.symbols _ row hrow stab
+      have hsym := grown.symbols _ _ hsym
       have : i' = idx := by
         unfold Held.number at num; rw [at_row] at num; exact (Option.some.inj num).symm
       subst this
@@ -359,7 +400,7 @@ theorem reach {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : H
         have homes : r.number < x.home.length := by rw [cut.home.1]; exact (List.getElem?_eq_some_iff.mp hrow).1
         have := cut.home.2 _ row _ hrow stab kind sect (List.getElem?_eq_getElem homes) _ sec (List.getElem?_eq_getElem lt) hsec
         refine ⟨_,_,List.getElem?_eq_getElem lt,⟨row,hrow,kind,List.getElem?_eq_getElem homes,by rw [told.addend]; simp⟩,.inr ?_⟩
-        rw [told.addend,ss.address]
+        rw [told.addend,address]
         simpa using this
       · cases locates
     · rw [ite_eq_right ext] at to'
@@ -379,8 +420,6 @@ theorem reach {l : Resolved} {pcs : Pieces} {file : Nat} {f : ObjectFile} {h : H
         exact this
       · rw [to] at target; cases target
   obtain ⟨nonempty,follow⟩ := cut.follow k sec ps hsec hps
-  have size := ss.size
-  have address := ss.address
   obtain ⟨_,bounds,last⟩ := follow.bounds
   have around : Around ps (v-s.address) n := by
     rcases around with ⟨b,c',rfl⟩ | around
@@ -436,13 +475,13 @@ theorem Which.same {h : Held} {home : List Nat} {r : Reloc.Record} {stored n a n
 
 /-- **Pointers lead to the same place.** Bald leads field `i` to `t` exactly if the claim finds it there. -/
 theorem goes_iff {l : Resolved} {pcs : Pieces} {at_ : Nat → Option Nat} {file : Nat} {f : ObjectFile} {h : Held} {allowed} {x : Parts} {went : Nat → Nat → Prop} {wanted : Nat → Prop}
-    (o : Object l pcs file f h allowed x) (sits : Sits pcs at_ file x went wanted) {k0 n0 : Nat} {p : Section} (hp : f.sections[k0]? = some p) (used : ¬debug p)
+    (o : Object l pcs file f h allowed x) (sits : Sits pcs at_ file x went wanted) {k0 n0 : Nat} {p : Section} (hp : f.sections[k0]? = some p) (used : ¬debug p) (plain : isFrames p = false)
     (one : x.pieces[k0]? = some [(0,p.size,n0)]) {rs : List Reloc.Record} (records : x.held.records[n0]? = some rs) (pointers : Pointers rs)
     (bare : ∀ r ∈ rs, r.external = true → field p.data r.offset 8 = .ok 0)
     {i k v m off c : Nat} (points : p.Points f i k v) (found : pcs.locate l file k v = some (m,off)) (there : at_ m = some c) (want : wanted m) (solid : (pcs.all[m]!).size ≠ 0)
     (inner : ∀ s, f.sections[k]? = some s → v < s.address+s.size ∧ zeroFilled s.flags = false) (t : Nat) :
     Goes x.held x.home went n0 i t ↔ t = c+off := by
-  obtain ⟨s0,r,stored,n,q,ps,a,b,y,hs0,mr,at_i,read,which,hq,hps,mp,hall,file_,sect,some_,low,high,below,top,rfl⟩ := reach o hp used one records pointers bare points found solid inner
+  obtain ⟨s0,r,stored,n,q,ps,a,b,y,hs0,mr,at_i,read,which,hq,hps,mp,hall,file_,sect,some_,low,high,below,top,rfl⟩ := reach o hp used plain one records pointers bare points found solid inner
   constructor
   · rintro ⟨s',rs',r',stored',n',a',q',w,hs',hrs,mr',at_i',read',which',hq',hw,ht,_⟩
     rw [hs0] at hs'; cases hs'

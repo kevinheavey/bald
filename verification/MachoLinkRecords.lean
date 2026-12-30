@@ -129,6 +129,7 @@ def Section.Points (f : ObjectFile) (s : Section) (i k v : Nat) : Prop := ∃ y 
 
 /-- **What a compact record says**, which starts at `c` in section `s` of a file. -/
 structure Pieces.Says (x : Pieces) (r : Resolved) (file : Nat) (f : ObjectFile) (s : Section) (c : Nat) (g : Function) : Prop where
+  own : g.file = file
   function : ∃ k v, s.Points f c k v ∧ x.locate r file k v = some g.place
   length : field s.data (c+8) 4 = .ok g.length
   encoding : ∃ e, field s.data (c+12) 4 = .ok e ∧ g.encoding = e%2^28
@@ -191,7 +192,7 @@ theorem Pieces.says {x : Pieces} {r : Resolved} {file : Nat} {f : ObjectFile} {s
               | _ => throw "an unwind record is about a symbol of another file") | throw "an exception table is not in the output"
           pure (some p)
       return some ({ file, piece, offset, length := ← field s.data (a.start+8) 4, encoding := e%2^28, personality := person, lsda, frame := none } : Function)) = Except.ok (ε := String) (some g) →
-      g.personality = person ∧ g.place = (piece,offset) ∧ g.encoding = e%2^28 ∧ g.frame = none ∧ field s.data (a.start+8) 4 = .ok g.length ∧
+      g.file = file ∧ g.personality = person ∧ g.place = (piece,offset) ∧ g.encoding = e%2^28 ∧ g.frame = none ∧ field s.data (a.start+8) 4 = .ok g.length ∧
         match s.at (a.start+24) with
         | none => g.lsda = none
         | some _ => ∃ k v p, s.Points f (a.start+24) k v ∧ x.locate r file k v = some p ∧ g.lsda = some p := by
@@ -203,7 +204,7 @@ theorem Pieces.says {x : Pieces} {r : Resolved} {file : Nat} {f : ObjectFile} {s
       cases z
       obtain ⟨n,length,run⟩ := bind_ok.mp run
       cases run
-      exact ⟨rfl,rfl,rfl,rfl,length,rfl⟩
+      exact ⟨rfl,rfl,rfl,rfl,rfl,length,rfl⟩
     | some y3 =>
       rw [f3] at run
       obtain ⟨p,place3,run⟩ := bind_ok.mp run
@@ -215,14 +216,14 @@ theorem Pieces.says {x : Pieces} {r : Resolved} {file : Nat} {f : ObjectFile} {s
         cases z
         obtain ⟨n,length,run⟩ := bind_ok.mp run
         cases run
-        exact ⟨rfl,rfl,rfl,rfl,length,k,v,p,points,locate,rfl⟩
+        exact ⟨rfl,rfl,rfl,rfl,rfl,length,k,v,p,points,locate,rfl⟩
   cases f2 : s.at (a.start+16) with
   | none =>
     rw [f2] at run
     obtain ⟨w,_,run⟩ := bind_ok.mp run
     obtain ⟨_,_,run⟩ := bind_ok.mp run
-    obtain ⟨person,at_,code,plain,length,table⟩ := rest none run
-    exact ⟨⟨k0,v0,points0,by rw [locate0,at_]⟩,length,⟨e,encoding,code⟩,by rw [f2]; exact person,table,plain⟩
+    obtain ⟨own,person,at_,code,plain,length,table⟩ := rest none run
+    exact ⟨own,⟨k0,v0,points0,by rw [locate0,at_]⟩,length,⟨e,encoding,code⟩,by rw [f2]; exact person,table,plain⟩
   | some y2 =>
     rw [f2] at run
     simp only [Option.map_some] at run
@@ -232,9 +233,55 @@ theorem Pieces.says {x : Pieces} {r : Resolved} {file : Nat} {f : ObjectFile} {s
       obtain ⟨_,test,run⟩ := bind_ok.mp run
       have test := require_ok.mp test
       simp only [Bool.and_eq_true,beq_iff_eq] at test
-      obtain ⟨person,at_,code,plain,length,table⟩ := rest _ run
-      exact ⟨⟨k0,v0,points0,by rw [locate0,at_]⟩,length,⟨e,encoding,code⟩,by rw [f2]; exact ⟨test.1,by rw [read,test.2],i,to,person⟩,table,plain⟩
+      obtain ⟨own,person,at_,code,plain,length,table⟩ := rest _ run
+      exact ⟨own,⟨k0,v0,points0,by rw [locate0,at_]⟩,length,⟨e,encoding,code⟩,by rw [f2]; exact ⟨test.1,by rw [read,test.2],i,to,person⟩,table,plain⟩
     · cases run
+
+/-- A pointer leads to one place. -/
+theorem Section.Points.same {f : ObjectFile} {s : Section} {i k v k' v' : Nat} (a : s.Points f i k v) (b : s.Points f i k' v') : k = k' ∧ v = v' := by
+  obtain ⟨y,w,hy,_,_,read,to⟩ := a
+  obtain ⟨y',w',hy',_,_,read',to'⟩ := b
+  rw [hy] at hy'; cases hy'
+  rw [read] at read'; cases read'
+  rcases to with ⟨to,rfl⟩ | ⟨j,to,inside,rfl⟩ <;> rcases to' with ⟨to',rfl⟩ | ⟨j',to',inside',rfl⟩ <;> rw [to] at to' <;> cases to'
+  · exact ⟨rfl,rfl⟩
+  · rw [inside] at inside'; cases inside'; exact ⟨rfl,rfl⟩
+
+/-- A record says one thing. -/
+theorem Pieces.Says.same {x : Pieces} {r : Resolved} {file : Nat} {f : ObjectFile} {s : Section} {c : Nat} {g g' : Function} (a : x.Says r file f s c g) (b : x.Says r file f s c g') : g = g' := by
+  have place : g.place = g'.place := by
+    obtain ⟨k,v,p,l⟩ := a.function
+    obtain ⟨k',v',p',l'⟩ := b.function
+    obtain ⟨rfl,rfl⟩ := p.same p'
+    exact Option.some.inj (l.symm.trans l')
+  have length := Except.ok.inj (a.length.symm.trans b.length)
+  have encoding : g.encoding = g'.encoding := by
+    obtain ⟨e,h,is⟩ := a.encoding
+    obtain ⟨e',h',is'⟩ := b.encoding
+    rw [h] at h'; cases h'; rw [is,is']
+  have person : g.personality = g'.personality := by
+    have p := a.person; have q := b.person
+    split at p
+    · next none_ => rw [none_] at q; rw [p,q]
+    · next y some_ =>
+      rw [some_] at q
+      obtain ⟨_,_,j,to,is⟩ := p
+      obtain ⟨_,_,j',to',is'⟩ := q
+      rw [to] at to'; cases to'; rw [is,is']
+  have table : g.lsda = g'.lsda := by
+    have p := a.table; have q := b.table
+    split at p
+    · next none_ => rw [none_] at q; rw [p,q]
+    · next some_ =>
+      rw [some_] at q
+      obtain ⟨k,v,p,to,l,is⟩ := p
+      obtain ⟨k',v',p',to',l',is'⟩ := q
+      obtain ⟨rfl,rfl⟩ := to.same to'
+      rw [is,is',← l,← l']
+  cases g; cases g'
+  simp only [Function.place,Prod.mk.injEq] at place
+  simp only [Function.mk.injEq]
+  exact ⟨a.own.trans b.own.symm,place.1,place.2,length,encoding,person,table,a.plain.trans b.plain.symm⟩
 
 #print axioms Pieces.says
 #print axioms Read.divided

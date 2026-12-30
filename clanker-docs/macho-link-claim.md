@@ -210,9 +210,30 @@ with Rust programs of up to 1,456 functions, also with `-dead_strip` and with `-
 `__eh_frame` by itself, in the 100 images that have one. No part needed another. That day, the objects, addresses and dropped records of Bald were compared with `Known` and `Linked` in the same way, for the same images,
 and also with `-dead_strip --icf=safe`. All fit, apart from the cells, which the first comparison had already confirmed.
 
+**An example.** [`small_unwinds`](../verification/aeneas/UnwindLinkFrames.lean) shows the whole stage for [a small link](#a-small-link), without assumptions: Lean runs `unwind_info` and `frames` on
+input written by hand after what Bald has for this link, however Rayon cuts the work of the former, and gets the bytes of the image. The example found two assumptions that no ordinary link met, although the comparison above had passed. It took the file as
+it was read, but the theorem spoke of the one with the symbols and relocations that the Lean linker adds for `__eh_frame` (`ObjectFile.explicit`), and so of no object that has this section. `Object.means` now
+speaks of the former, and [MachoLinkGrown](../verification/MachoLinkGrown.lean) says what the Lean linker leaves alone. And `Known.once` asked that two records of a function be equal, but nothing said which file they
+belong to, so that no record met it. `Pieces.Says` now does. Both still leave out objects with functions that choose their code at load (`N_SYMBOL_RESOLVER`), whose symbols the Lean linker replaces
+(`ObjectFile.expand`).
+
 The proof found a mistake in Bald: a compact record can name a personality function or an exception table without saying how to unwind (encoding 0). Then
 the unwinder could not get past the function, although `__eh_frame` has its rules. Bald now
 leads the unwinder to `__eh_frame` there. Clang leaves such records out, so ordinary programs didn't have the problem.
+
+### A small link
+
+[MachoLinkExample](../verification/MachoLinkExample.lean) is a whole link to use in examples: a main object with two functions, another object, a library that has a function and a personality function, and the image that Bald makes.
+It has no translated code, so each entry of the catalog can import it.
+
+- `job`, `pieces` and `link` are what the Lean linker makes of the files. `linked` proves the step from `job` to `link`, `keeps` that the image has what it needs (`Link.Keeps`).
+- `image`, `view`, `contents`, `x` and `found` are the file, what is in it, and where each piece went.
+- [MachoLinkExampleParts](../verification/MachoLinkExampleParts.lean) has Bald's records of both objects in plain types (`mainStands`, `workStands`), what their compact records say, and the cell of the personality function.
+- [MachoLinkExampleUnwind](../verification/MachoLinkExampleUnwind.lean) has what the unwinder reads.
+
+`written` computes a value with compiled code, but proves nothing. So nothing says that the image is right or that `job` comes from the files; `MachoLinkClaimMain` confirms that outside of the proofs.
+To prove more about these values, use `cbv`. It takes seconds where the kernel alone (`decide +kernel`, `by_kernel`) takes gigabytes or gets stuck in a hash map. Lookups by name work. For other maps,
+add lemmas such as `Std.HashMap.getD_insert`, as MachoLinkExampleParts does.
 
 ### Bald's records
 

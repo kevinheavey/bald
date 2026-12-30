@@ -13,8 +13,6 @@ macho	macho-linkedit	MachoLinkeditPlan	MachoLinkeditPlan.plan_exact	154
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.section_pair_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.selector_serves	151
 macho	macho-reloc	MachoRelocServes	MachoRelocServes.symbol_pair_serves	151
-macho	macho-unwind-write	UnwindImage	UnwindImage.unwinding	153
-macho	macho-unwind-write	UnwindSuits	UnwindSuits.suits	153
 pe	bucket-sort	SortFew	SortFew.sort_by_few_stable	147
 pe	bucket-sort	SortScatter	SortScatter.scatter_ok	147
 pe	pe-directory-merge	PePack	PePack.Packs.step	147

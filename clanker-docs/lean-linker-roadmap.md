@@ -4130,6 +4130,7 @@ Stage `Unwinding` of [the Mach-O claim](macho-link-claim.md#stages). [The table 
 **Proved:** [the whole stage](macho-link-claim.md#unwinding) for the table that `unwind_info` returns (`UnwindImage.unwinding`), given where Bald put
 sections and cells, and what the finished `__eh_frame` has. Bald's list of the records in that section is proved (`UnwindListed.frames_run`), and so is what it takes from the objects'
 compact records (`UnwindSuits.suits`), given [how it cuts sections and a few facts about compilers' output](macho-link-claim.md#unwinding).
+All theorems have an example. The one for the whole stage is [a small link](macho-link-claim.md#a-small-link), which the other Mach-O streams can use too.
 
 **Next:**
 

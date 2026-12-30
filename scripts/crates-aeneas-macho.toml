@@ -164,6 +164,11 @@ UnwindTableExample = ["regular_", "compressed_", "compacted_", "winner_", "linke
 UnwindPadExample = ["padded_"]
 UnwindHeld = ["leads_iff"]
 UnwindSuits = ["suits"]
+WasmRun = []
+RunForward = []
+UnwindLinkExample = ["small_suits"]
+UnwindLinkRun = ["ran"]
+UnwindLinkFrames = ["small_unwinds"]
 
 [macho-thunks]
 roots = ["crate::encode", "crate::direct"]
