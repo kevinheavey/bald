@@ -4,6 +4,23 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## GDB name grouping in large batches (2026-12-30)
+
+When grouping names for `--gdb-index`, Bald split the batches into
+256 tables using the top byte of the hash. On 64-bit hosts this left
+every name in a table with the same seven-bit hashbrown tag. Select
+the table from the middle of the hash instead. Keep the low bits for
+the bucket, the top seven for the tag and the full spelling for the
+final comparison. The table number stays private to this operation.
+
+With GCC debug objects containing 2,048 distinct types per unit, a
+fresh GNU link of 128 units used 10.1% fewer user instructions on
+Linux x86-64. Over 102 pairs with one worker, elapsed time fell 4.3%.
+Reversing the units gave a 4.5% saving. There was no clear elapsed
+change with six workers or when the units shared the same names.
+Debug builds of cargo-machete and resvg with the option used 1.1%
+fewer instructions in GNU mode.
+
 ## Index repeated dependency lookups on long GNU command lines (2026-12-30)
 
 When many shared libraries also name each other, even checking the

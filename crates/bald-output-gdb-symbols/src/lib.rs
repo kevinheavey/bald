@@ -307,8 +307,8 @@ pub fn collect<'a, U: Units<'a> + ?Sized>(
             // them repeatedly (1% of a libmergedlo debug link).
             let mut occurrences = Vec::with_capacity(*weight + *weight / 4);
             let count = entries(units, range.clone(), cus, types, keys, |hash, mut entry| {
-                // Keep partition bits apart from the table's hash bits.
-                entry.shard = ((hash >> 56) as usize % SHARDS) as u8;
+                // Keep all seven control bits free for hashbrown on 64-bit hosts.
+                entry.shard = ((hash >> 32) as usize % SHARDS) as u8;
                 occurrences.push(entry);
             })?;
             batch.refill(occurrences);
