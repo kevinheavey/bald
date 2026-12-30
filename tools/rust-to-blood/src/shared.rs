@@ -36,6 +36,7 @@ const PLAIN: &[&str] = &[
     "std::time::Instant",
     "std::sync::Arc",
     "std::rc::Rc",
+    "memmap2::Mmap",
 ];
 
 /// Those that change through a shared reference, and that Blood doesn't copy.
@@ -50,7 +51,7 @@ impl<'tcx> Tr<'tcx> {
         if !shared {
             return None;
         }
-        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str())
+        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str() && !self.is_map(*t))
     }
 
     /// `T` of a `OnceCell<T>` or `OnceLock<T>`.
@@ -118,6 +119,9 @@ impl<'tcx> Tr<'tcx> {
         args: GenericArgsRef<'tcx>,
         span: Span,
     ) -> R<Option<String>> {
+        if let Some(name) = self.map_type(t, path) {
+            return Ok(Some(name.into()));
+        }
         if let Some(inner) = self.shared_of(t) {
             if !self.is_plain(inner, &mut HashSet::new()) {
                 return no(

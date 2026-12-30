@@ -5,6 +5,7 @@
 //! is what it looks for, always as its own copy: its type doesn't say whether it is owned.
 use crate::exprs::Cx;
 use crate::iters::Src;
+use crate::paths::Named;
 use crate::tr::{R, Tr, no, unsuffixed};
 use rustc_hir::def_id::DefId;
 use rustc_middle::thir::{ExprId, ExprKind};
@@ -25,7 +26,7 @@ pub fn outside_type(path: &str) -> Option<&'static str> {
 impl<'tcx> Tr<'tcx> {
     /// `BStr` or `BString`.
     pub fn is_byte_text(&self, t: Ty<'tcx>) -> bool {
-        matches!(t.kind(), ty::Adt(def, _) if matches!(self.path(def.did()).as_str(), "bstr::BStr" | "bstr::BString"))
+        matches!(self.named(t), Some(Named::BStr | Named::BString))
     }
 
     /// `[u8]` for the text of `bstr`, and any other type as it is.
@@ -70,7 +71,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         let texts = of.is_some_and(|t| self.tr.is_byte_text(t)) || self.tr.is_byte_text(t.peel_refs());
         if texts || path.starts_with("bstr::") {
-            return self.byte_text_call(&name, args, t, span);
+            return self.byte_text_call(&name, args, span);
         }
         Ok(None)
     }
@@ -203,40 +204,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         }))
     }
 
-    fn byte_text_call(&mut self, name: &str, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+    fn byte_text_call(&mut self, name: &str, args: &[ExprId], span: Span) -> R<Option<String>> {
         let method = name.rsplit("::").next().unwrap();
         Ok(Some(match (name, args) {
-            ("BStr::new", &[x]) => self.seen_bytes(x)?,
-            ("ByteSlice::as_bstr" | "ByteSlice::as_bytes", &[x]) => self.seen_bytes(x)?,
-            ("Deref::deref" | "AsRef::as_ref" | "Borrow::borrow" | "BString::as_slice", &[x]) => {
-                let out = t.peel_refs();
-                // A `&Vec<u8>` is a place.
-                if self.tr.adt_is(out, "Vec") {
-                    return self.place(x).map(Some);
-                }
-                if out != Ty::new_slice(self.tr.tcx, self.tr.tcx.types.u8) && !self.tr.is_byte_text(out) {
-                    return no(span, format!("`{name}` to `{out}`"));
-                }
+            ("BStr::new" | "ByteSlice::as_bstr" | "ByteSlice::as_bytes" | "BString::as_slice", &[x]) => {
                 self.seen_bytes(x)?
             }
             ("DerefMut::deref_mut", &[x]) => self.mut_place(x)?,
-            ("BString::new" | "From::from" | "Into::into" | "ToOwned::to_owned" | "Default::default", _) => {
-                let Some(&x) = args.first() else { return Ok(Some("[]".into())) };
-                let of = self.et(x);
-                if self.tr.adt_is(of, "Vec") || self.tr.is_byte_text(of) {
-                    return self.val(x).map(Some);
-                }
-                if self.tr.adt_is(of, "String") {
-                    let text = self.val(x)?;
-                    let text = self.kept("text", "str", &text, of);
-                    return Ok(Some(format!("std.slice.to_vec(rs.bytes({}))", text.trim_start_matches("move "))));
-                }
-                if !of.is_ref() || !self.tr.adt_is(t, "Vec") && !self.tr.is_byte_text(t) {
-                    return no(span, format!("`{name}` from `{of}` to `{t}`"));
-                }
-                let bytes = self.seen_bytes(x)?;
-                format!("std.slice.to_vec({bytes})")
-            }
             (_, &[parts]) if method == "concat" => {
                 let list = self.peel(parts);
                 let ExprKind::Array { fields } = &self.thir.clone()[list].kind else {

@@ -11,7 +11,7 @@ use crate::tr::{FnOut, R, Tr, no, unsuffixed};
 use rustc_hir::def_id::LocalDefId;
 use rustc_middle::thir::{self, ExprId, ExprKind};
 use rustc_middle::ty::consts::ConstExt;
-use rustc_middle::ty::{self, GenericArgsRef, Ty};
+use rustc_middle::ty::{self, Ty};
 use rustc_span::Span;
 
 /// Without scopes, borrows and blocks that hold only a value.
@@ -148,7 +148,8 @@ impl<'tcx> Tr<'tcx> {
 
     /// The function that lends the text of a type of this crate, which is hashed and found by it.
     /// Blood's sets are found only by their items, and its maps also by what hashes alike.
-    pub fn text_key(&self, t: Ty<'tcx>) -> Option<(LocalDefId, GenericArgsRef<'tcx>)> {
+    /// Besides, the `hash` of the crate that Blood's stands for.
+    pub fn text_key(&self, t: Ty<'tcx>) -> Option<(LocalDefId, LocalDefId)> {
         let tcx = self.tcx;
         if !matches!(t.kind(), ty::Adt(def, _) if def.did().is_local()) || !self.derived_eq(t) {
             return None;
@@ -171,19 +172,20 @@ impl<'tcx> Tr<'tcx> {
             let given = part_of_self(&thir, args[0]);
             given.is_some() && given == part_of_self(&other.borrow(), body)
         };
-        same.then_some((method, ty::List::empty()))
+        same.then_some((method, hash))
     }
 
     /// The function for a copy of that text, and the `Hash` that goes with it.
     pub fn key_text(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         let shown = self.ty(t, span)?;
         let name = format!("{shown}.key_text");
+        let Some((def, hash)) = self.text_key(t) else { return no(span, "a key without a text") };
+        self.translated.insert(hash);
         if self.fns.iter().any(|f| f.name == name) {
             return Ok(name);
         }
-        let Some((def, args)) = self.text_key(t) else { return no(span, "a key without a text") };
         let (thir, body) = thir_of(self, def)?;
-        let mut cx = Cx::new(self, thir, args);
+        let mut cx = Cx::new(self, thir, ty::List::empty());
         let key = cx.fresh("key");
         let Some(thir::PatKind::Binding { var, .. }) =
             cx.thir.clone().params.iter().next().and_then(|p| p.pat.as_ref().map(|p| p.kind.clone()))
@@ -256,10 +258,14 @@ impl<'tcx> Tr<'tcx> {
                 !args.type_at(0).is_ref() && self.has_hash(args.type_at(0), span)?
             }
             ty::Adt(_, args) if self.adt_is(t, "NonZero") => self.has_hash(args.type_at(0), span)?,
-            ty::Adt(..) if self.adt_is(t, "String") || self.is_byte_text(t) => true,
-            ty::Adt(..) if self.named(t) == Some(Named::PathBuf) => true,
+            ty::Adt(..) if self.adt_is(t, "String") => true,
+            ty::Adt(..) if matches!(self.named(t), Some(Named::PathBuf | Named::OsString | Named::BString)) => true,
             ty::Adt(def, args) if def.did().is_local() => {
                 let name = self.ty(t, span)?;
+                if self.text_key(t).is_some() {
+                    self.key_text(t, span)?;
+                    return Ok(true);
+                }
                 if self.hashed.contains(&name) {
                     return Ok(true);
                 }
@@ -291,7 +297,7 @@ impl<'tcx> Tr<'tcx> {
                 ty::Str => Ok("str".into()),
                 ty::Slice(item) if !self.refers(*item) => Ok(format!("Vec<{}>", self.ty(*item, span)?)),
                 ty::Adt(..) if self.named(*of) == Some(Named::Path) => Ok("rs.PathBuf".into()),
-                ty::Adt(..) if self.named(*of) == Some(Named::OsStr) => Ok("Vec<u8>".into()),
+                ty::Adt(..) if self.named(*of).is_some_and(Named::is_bytes) => Ok("Vec<u8>".into()),
                 ty::Dynamic(..) | ty::Slice(_) => no(span, format!("a tree that holds `{t}`")),
                 _ => self.kept(*of, span),
             },
@@ -338,7 +344,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             ty::Adt(..) if self.tr.adt_is(of, "String") => format!("rs.own_text({x})"),
             ty::Slice(_) => format!("std.slice.to_vec({x})"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::Path) => format!("rs.PathBuf.new({x})"),
-            ty::Adt(..) if self.tr.named(of) == Some(Named::OsStr) => format!("std.slice.to_vec({x})"),
+            ty::Adt(..) if self.tr.named(of).is_some_and(Named::is_bytes) => format!("std.slice.to_vec({x})"),
             _ if self.tr.has_twin(of) => {
                 self.tr.twin(of, span)?;
                 self.twin_call(x, of, "keep")
@@ -367,7 +373,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         match of.kind() {
             ty::Slice(_) => format!("{x}[..]"),
             ty::Adt(..) if self.tr.named(of) == Some(Named::Path) => format!("rs.PathBuf.view({x})"),
-            ty::Adt(..) if self.tr.named(of) == Some(Named::OsStr) => format!("{x}[..]"),
+            ty::Adt(..) if self.tr.named(of).is_some_and(Named::is_bytes) => format!("{x}[..]"),
             _ if self.tr.has_twin(of) => self.twin_call(x, of, "lend"),
             _ => x.to_owned(),
         }
@@ -415,7 +421,7 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// A key to look for in a collection of `key`s.
     pub fn sought_key(&mut self, x: String, given: Ty<'tcx>, key: Ty<'tcx>, tree: bool, span: Span) -> R<String> {
-        let (given, key) = (self.tr.bytes_type(given.peel_refs()), self.tr.bytes_type(key.peel_refs()));
+        let (given, key) = (given.peel_refs(), key.peel_refs());
         let text = |t: Ty<'tcx>, cx: &Self| t.is_str() || cx.tr.adt_is(t, "String");
         let x = x.trim_start_matches("move ").to_owned();
         if text(given, self) && (text(key, self) || self.tr.adt_is(key, "Box") && generic_first(key).is_str()) {
@@ -438,7 +444,13 @@ impl<'tcx> Cx<'_, 'tcx> {
         match (self.tr.named(given), self.tr.named(key)) {
             (Some(Named::Path), Some(Named::Path | Named::PathBuf)) => return Ok(format!("rs.PathBuf.new({x})")),
             (Some(Named::PathBuf), Some(Named::PathBuf | Named::Path)) => return Ok(x),
+            (Some(Named::OsStr), Some(Named::OsStr | Named::OsString)) => return Ok(format!("std.slice.to_vec({x})")),
+            (Some(Named::OsString), Some(Named::OsString | Named::OsStr)) => return Ok(x),
             (None, None) => {}
+            (Some(Named::BStr | Named::BString) | None, Some(Named::BStr | Named::BString)) => {
+                let bytes = self.name_bytes(&x, given, span)?;
+                return Ok(format!("std.slice.to_vec({bytes})"));
+            }
             _ => return no(span, format!("finding a `{key}` by a `{given}`")),
         }
         let same = if tree {
@@ -493,9 +505,6 @@ impl<'tcx> Cx<'_, 'tcx> {
         let key = args.type_at(0);
         // `collect` keeps the last of two paths that are equal but not the same, and `insert` the first.
         let last = tree && self.gathered.contains(place) && key.walk().any(|a| self.is_name(a));
-        if !tree && key.walk().any(|a| self.is_name(a)) {
-            return no(span, format!("collecting into `{t}`"));
-        }
         if name.ends_with("Map") {
             let ty::Tuple(ts) = item.kind() else { return no(span, "collecting into a map") };
             let x = self.hold(x, item, "entry", span)?;

@@ -28,6 +28,36 @@ impl<'tcx> Tr<'tcx> {
     }
 }
 
+impl<'tcx> Tr<'tcx> {
+    /// The same for the key of a hash table, which needs no order.
+    pub fn alike(&self, t: Ty<'tcx>) -> bool {
+        match t.kind() {
+            ty::Bool | ty::Char | ty::Str | ty::Uint(_) | ty::Int(_) => true,
+            ty::Ref(_, t, ty::Mutability::Not) | ty::Slice(t) | ty::Array(t, _) => self.alike(*t),
+            ty::Tuple(ts) => ts.iter().all(|t| self.alike(t)),
+            ty::Adt(def, args) if def.did().is_local() => {
+                let found = self.trait_impl(t, self.tcx.lang_items().eq_trait(), Some(t));
+                found.is_some_and(|d| self.tcx.is_automatically_derived(d))
+                    && def.all_fields().all(|f| {
+                        let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                        // One that holds itself is not looked into.
+                        !field.walk().any(|a| a.as_type() == Some(t)) && self.alike(field)
+                    })
+            }
+            ty::Adt(_, args) => match self.path(t.ty_adt_def().unwrap().did()).as_str() {
+                "std::string::String" | "std::ffi::OsString" | "std::ffi::OsStr" | "bstr::BString" | "bstr::BStr" => {
+                    true
+                }
+                "std::option::Option" | "std::vec::Vec" | "std::boxed::Box" | "std::num::NonZero" => {
+                    self.alike(args.type_at(0))
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+
 /// Looks for what a function does besides giving a value.
 pub struct Acts<'t, 'tcx> {
     tr: &'t mut Tr<'tcx>,
@@ -101,8 +131,16 @@ impl<'t, 'tcx> Acts<'t, 'tcx> {
             return true;
         }
         match tcx.crate_name(id.krate).as_str() {
-            "core" | "alloc" | "hashbrown" => false,
-            "std" => !path.starts_with("std::collections::"),
+            "core" | "alloc" | "hashbrown" | "bstr" => false,
+            "std" if path.trim_start_matches('<').starts_with("std::path::") => {
+                // These ask the file system.
+                let last = path.rsplit("::").next().unwrap();
+                ["metadata", "canonicalize", "exists", "is_", "read_", "absolute"].iter().any(|n| last.contains(n))
+            }
+            "std" => {
+                let path = path.trim_start_matches('<');
+                !["std::collections::", "std::ffi::"].iter().any(|start| path.starts_with(start))
+            }
             _ => true,
         }
     }
@@ -488,7 +526,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             _ => None,
         };
         let keys = pairs.filter(|_| pipe.stages.is_empty());
-        let hides = self.loop_hides(pat, body, scopes, keys);
+        let hides = self.marks(body) || self.loop_hides(pat, body, scopes, keys);
         self.opened(pipe, hides, span)
     }
 
@@ -519,6 +557,63 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.opened(pipe, hides, span)
     }
 
+    /// Whether the body of a loop only writes the same into items of a list.
+    fn marks(&mut self, body: ExprId) -> bool {
+        let thir = self.thir.clone();
+        let mut e = self.peel(body);
+        while let ExprKind::Block { block } = &thir[e].kind {
+            e = match (&thir[*block].stmts[..], thir[*block].expr) {
+                ([], Some(e)) => self.peel(e),
+                ([s], None) => match &thir[*s].kind {
+                    thir::StmtKind::Expr { expr, .. } => self.peel(*expr),
+                    _ => return false,
+                },
+                _ => return false,
+            };
+        }
+        let ExprKind::Assign { lhs, rhs } = thir[e].kind else { return false };
+        if !matches!(thir[self.peel(rhs)].kind, ExprKind::Literal { .. }) {
+            return false;
+        }
+        let mut place = self.peel(lhs);
+        if let ExprKind::Deref { arg } = thir[place].kind {
+            place = self.peel(arg);
+        }
+        let (list, index) = match &thir[place].kind {
+            ExprKind::Index { lhs, index } => (*lhs, *index),
+            ExprKind::Call { fun, args, .. } => match *self.et(*fun).kind() {
+                ty::FnDef(def, _)
+                    if self.tr.path(def) == "std::ops::IndexMut::index_mut"
+                        && self.tr.adt_is(self.et(args[0]).peel_refs(), "Vec") =>
+                {
+                    (args[0], args[1])
+                }
+                _ => return false,
+            },
+            _ => return false,
+        };
+        let Some(list) = names(&thir, list) else { return false };
+        self.plain(index, list)
+    }
+
+    /// Whether this only finds a value, and not in `list`.
+    fn plain(&mut self, e: ExprId, list: HirId) -> bool {
+        let thir = self.thir.clone();
+        match &thir[self.peel(e)].kind {
+            ExprKind::VarRef { id } => id.0 != list,
+            ExprKind::Literal { .. } => true,
+            ExprKind::Field { lhs: of, .. }
+            | ExprKind::Deref { arg: of }
+            | ExprKind::Cast { source: of }
+            | ExprKind::Borrow { borrow_kind: rustc_middle::mir::BorrowKind::Shared, arg: of } => self.plain(*of, list),
+            ExprKind::Call { fun, args, .. } => {
+                let of = self.et(*fun);
+                matches!(of.kind(), ty::FnDef(..)) && !self.acts(of) && args.iter().all(|&a| self.plain(a, list))
+            }
+            _ => false,
+        }
+    }
+
     /// An iterator that extends a collection.
     pub fn added(&mut self, pipe: Pipe<'tcx>, into: ExprId, span: Span) -> R<Pipe<'tcx>> {
         if !unordered(&pipe.src) {
@@ -540,8 +635,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             // The keys of a table differ, and of equal ones the last would win.
             "BTreeMap" | "HashMap" => {
                 let whole = matches!(&pipe.src, Src::Table(inside) if matches!(**inside, Src::Zip(..)));
-                whole && pipe.stages.is_empty() && self.tr.exact(args.type_at(0))
+                let key = args.type_at(0);
+                whole
+                    && pipe.stages.is_empty()
+                    && if kind == "HashMap" { self.tr.alike(key) } else { self.tr.exact(key) }
             }
+            "HashSet" => self.tr.alike(args.type_at(0)),
             _ => self.tr.exact(args.type_at(0)),
         }
     }

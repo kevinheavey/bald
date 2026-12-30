@@ -41,6 +41,81 @@ fn gathered(lines: &[String], name: &str) -> bool {
 }
 
 impl<'tcx> Cx<'_, 'tcx> {
+    /// Reads a list that a function is lent by its own name, not by a struct that holds it, where another
+    /// field of the struct changes later: Blood ties what is found by the struct to all of that.
+    pub fn read_lent(&self, own: &mut [String]) {
+        let lines: Vec<&str> = own.iter().flat_map(|l| l.lines()).map(str::trim).collect();
+        let mut read: Vec<(String, String)> = Vec::new();
+        for (at, line) in lines.iter().enumerate() {
+            let Some((name, rest)) = line.strip_prefix("let ").and_then(|l| l.split_once(": ")) else { continue };
+            let Some((shown, value)) = rest.split_once(" = ") else { continue };
+            let Some(fields) = value.strip_prefix(&format!("{shown} {{ ")).and_then(|v| v.strip_suffix(" }")) else {
+                continue;
+            };
+            let after = &lines[at + 1..];
+            let whole = |l: &&str| l.contains(&format!("mut {name}")) || l.starts_with(&format!("{name} = "));
+            let set = |field: &str| after.iter().any(|l| l.starts_with(&format!("{name}.{field} = ")));
+            if after.iter().any(whole) {
+                continue;
+            }
+            let fields: Vec<(&str, &str)> = fields.split(", ").filter_map(|f| f.split_once(": ")).collect();
+            if !fields.iter().any(|(field, _)| set(field)) {
+                continue;
+            }
+            let seen =
+                after.iter().filter_map(|l| l.strip_prefix("let ")?.strip_suffix(&format!(": view {shown} = {name}")));
+            let names: Vec<&str> = seen.chain([name]).collect();
+            for (field, value) in fields {
+                let list = self.params.iter().any(|(p, t)| p == value && t.is_ref() && t.peel_refs().is_slice());
+                if list && self.fixed.contains(value) && !set(field) {
+                    read.extend(names.iter().map(|n| (format!("{n}.{field}"), value.to_owned())));
+                }
+            }
+        }
+        // The same characters in a text must stay.
+        let quoted = |place: &str| own.iter().flat_map(|l| l.lines()).any(|l| l.contains('"') && l.contains(place));
+        read.retain(|(place, _)| !quoted(place));
+        for (place, value) in read {
+            for line in own.iter_mut() {
+                let mut out = String::new();
+                let mut rest = line.as_str();
+                while let Some(at) = rest.find(&place) {
+                    let end = at + place.len();
+                    let part = |c: char| c.is_alphanumeric() || c == '_';
+                    let inside = rest[..at].ends_with(|c| part(c) || c == '.') || rest[end..].starts_with(part);
+                    out += &rest[..at];
+                    out += if inside { &place } else { &value };
+                    rest = &rest[end..];
+                }
+                *line = out + rest;
+            }
+        }
+    }
+
+    /// Owns the text that a `find` in a list of an item of a list gave: Blood ties a view of that to the
+    /// loop. Where the text can leave the function, it must stay a view.
+    pub fn keep_found_text(&mut self, found: &str) {
+        let first = format!("let {found}: Option<view str> = .None");
+        let Some(start) = self.out.iter().rposition(|l| *l == first) else { return };
+        if self.output().is_some_and(|t| self.tr.refers(t)) {
+            return;
+        }
+        let kept = format!("{found} = .Some(");
+        let lines: Vec<&str> = self.out[start..].iter().flat_map(|l| l.lines()).map(str::trim).collect();
+        let given = lines.iter().find_map(|l| l.strip_prefix(&kept)?.strip_suffix(')'));
+        let nested = given.is_some_and(|given| {
+            let owner = lines.iter().find_map(|l| l.strip_prefix(&format!("for {given} in "))?.strip_suffix(" {"));
+            let owner = owner.and_then(|o| o.split_once('.')).map(|(owner, _)| format!("let {owner}: view "));
+            owner.is_some_and(|owner| lines.iter().any(|l| l.starts_with(&owner)))
+        });
+        if let (true, Some(given)) = (nested, given.map(str::to_owned)) {
+            self.out[start] = format!("let {found}: Option<str> = .None");
+            for line in &mut self.out[start + 1..] {
+                *line = line.replace(&format!("{kept}{given})"), &format!("{kept}{given}.clone())"));
+            }
+        }
+    }
+
     /// Note that `name` is an item of a loop over a list of structs.
     pub fn note_turn(&mut self, name: &str, t: Ty<'tcx>, shown: String) {
         let of = t.peel_refs();

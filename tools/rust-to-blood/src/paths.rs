@@ -17,6 +17,16 @@ pub enum Named {
     PathBuf,
     OsStr,
     OsString,
+    /// Those of `bstr`: bytes too, with a `Debug` of their own.
+    BStr,
+    BString,
+}
+
+impl Named {
+    /// Whether Blood has it as `[u8]`.
+    pub fn is_bytes(self) -> bool {
+        matches!(self, Named::OsStr | Named::BStr)
+    }
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -25,15 +35,16 @@ impl<'tcx> Tr<'tcx> {
         Some(match self.path(def.did()).as_str() {
             "std::path::Path" => Named::Path,
             "std::path::PathBuf" => Named::PathBuf,
-            // The text of `bstr` is bytes too, and compares as they do.
-            "std::ffi::OsStr" | "bstr::BStr" => Named::OsStr,
-            "std::ffi::OsString" | "bstr::BString" => Named::OsString,
+            "std::ffi::OsStr" => Named::OsStr,
+            "std::ffi::OsString" => Named::OsString,
+            "bstr::BStr" => Named::BStr,
+            "bstr::BString" => Named::BString,
             _ => return None,
         })
     }
 
     pub fn is_unsized_name(&self, t: Ty<'tcx>) -> bool {
-        matches!(self.named(t), Some(Named::Path | Named::OsStr))
+        matches!(self.named(t), Some(Named::Path | Named::OsStr | Named::BStr))
     }
 
     /// What a `Cow` may borrow.
@@ -88,14 +99,19 @@ impl<'tcx> Cx<'_, 'tcx> {
             return Ok(format!("rs.Component.view({x})"));
         }
         match self.tr.named(of) {
-            Some(Named::Path | Named::OsStr) => Ok(x.to_owned()),
+            Some(Named::Path | Named::OsStr | Named::BStr) => Ok(x.to_owned()),
             Some(Named::PathBuf) => {
                 let x = self.named_value(x, of, span)?;
                 Ok(format!("rs.PathBuf.view({x})"))
             }
-            Some(Named::OsString) => {
+            Some(Named::OsString | Named::BString) => {
                 let x = self.named_value(x, of, span)?;
                 Ok(format!("{x}[..]"))
+            }
+            // Compared with a `BString`, or put into one.
+            None if self.tr.adt_is(of, "Vec") || of.is_slice() || of.is_array() => {
+                let x = self.named_value(x, t, span)?;
+                Ok(if of.is_slice() { x } else { format!("{x}[..]") })
             }
             None => no(span, format!("`{t}` as the name of a file")),
         }
@@ -165,6 +181,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// `PathBuf::from` and `OsString::from`
     pub fn name_from(&mut self, x: &str, from: Ty<'tcx>, to: Ty<'tcx>, span: Span) -> R<String> {
         if from == to {
+            return Ok(x.to_owned());
+        }
+        if self.tr.named(to) == Some(Named::BString) && self.tr.adt_is(from, "Vec") {
             return Ok(x.to_owned());
         }
         let bytes = self.name_bytes(x, from, span)?;
@@ -238,10 +257,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
         if self.tr.named(t).is_some() {
             let bytes = self.name_bytes(x, t, span)?;
-            if self.tr.is_byte_text(t) {
-                return Ok(format!("rs.push_debug_bytes(mut {out}, {bytes})"));
-            }
-            return Ok(format!("rs.push_debug_name(mut {out}, {bytes})"));
+            let what = if matches!(self.tr.named(t), Some(Named::BStr | Named::BString)) { "bytes" } else { "name" };
+            return Ok(format!("rs.push_debug_{what}(mut {out}, {bytes})"));
         }
         Ok(if self.shows_as_host(t) {
             format!("{}.debug(mut {out}, {x})", self.tr.ty(t, span)?)
@@ -298,7 +315,21 @@ impl<'tcx> Cx<'_, 'tcx> {
                 $text
             }};
         }
+        let bytes = matches!(named, Some(Named::BStr | Named::BString));
         Ok(Some(match (owner, method) {
+            // To `Vec<u8>` and `[u8]`, which they are in Blood.
+            ("Deref", "deref") if bytes => self.place(self.borrowed_arg(args[0]))?,
+            ("AsRef" | "Borrow", _) if bytes && self.tr.named(out).is_none() => {
+                if !out.is_slice() {
+                    return no(span, format!("`{name}` to `{output}`"));
+                }
+                self.name_arg(args[0])?
+            }
+            ("BString", "new") | ("Default", "default") if self.tr.named(output) == Some(Named::BString) => "[]".into(),
+            ("BString", "from") => {
+                let x = self.val(args[0])?;
+                self.name_from(&x, self.et(args[0]), output, span)?
+            }
             ("Deref" | "AsRef" | "Borrow", "deref" | "as_ref" | "borrow")
                 if named.is_some() || self.tr.is_unsized_name(out) =>
             {

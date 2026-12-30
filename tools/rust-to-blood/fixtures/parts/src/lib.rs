@@ -384,3 +384,13 @@ mod tests {
         assert_eq!(next_first(&["a", "b", "c"]), ["b", "a", "c", "b", "c"]);
     }
 }
+
+// Blood takes a changed or repeated text for a view of the item it was made from.
+pub fn changed_names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|n| n.replace("a", "b")).chain(names.iter().map(|n| n.repeat(2))).collect()
+}
+
+#[test]
+fn changes_names() {
+    assert_eq!(changed_names(&["aba", "c"]), ["bbb", "c", "abaaba", "cc"]);
+}
