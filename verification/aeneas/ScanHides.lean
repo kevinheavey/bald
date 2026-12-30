@@ -36,6 +36,36 @@ structure First (a : Archives) (start reg : List Object) (place : Object → Pla
   sound : ∀ i, first = some i → ∃ g, a.file i.val = some g ∧ g ∈ reg ∧ g ∉ start ∧ Provides k g
   least : ∀ g ∈ reg, g ∉ start → Provides k g → ∃ i g0, first = some i ∧ a.file i.val = some g0 ∧ (g0 = g ∨ (place g0).Lt (place g))
 
+/-- **The first file of a list that notes the name is `First`**, if the files that note it are the named ones that define it. `dso_shadows` makes its table
+from such a list (SeedShadows), and each file notes the names whose first member comes before it (SeedCollect). -/
+theorem first_files (s : Seated a us place) (found : ∀ o ∈ reg, o ∉ start → ∃ i, a.file i = some o) {k : Nat} {T : Type} {files : List T} {notes : T → Bool}
+    (told : ∀ i f, files[i]? = some f → (notes f = true ↔ ∃ g, a.file i = some g ∧ g ∈ reg ∧ g ∉ start ∧ Provides k g))
+    (within : ∀ i o, a.file i = some o → i < files.length) {first : Option Std.Usize} (is : first.map (·.val) = files.findIdx? notes) :
+    First a start reg place k first where
+  sound i h := by
+    rw [h,Option.map_some] at is
+    obtain ⟨lt,yes,_⟩ := List.findIdx?_eq_some_iff_getElem.mp is.symm
+    exact (told _ _ (List.getElem?_eq_getElem lt)).mp yes
+  least g mg out has := by
+    obtain ⟨j,hj⟩ := found g mg out
+    have lt := within j g hj
+    have yes := (told j _ (List.getElem?_eq_getElem lt)).mpr ⟨g,hj,mg,out,has⟩
+    cases h : files.findIdx? notes with
+    | none =>
+      have := List.findIdx?_eq_none_iff.mp h _ (List.getElem_mem lt)
+      rw [yes] at this; cases this
+    | some i =>
+      obtain ⟨li,yes_i,before⟩ := List.findIdx?_eq_some_iff_getElem.mp h
+      obtain ⟨g0,h0,_⟩ := (told i _ (List.getElem?_eq_getElem li)).mp yes_i
+      rw [h] at is
+      obtain ⟨u,rfl,rfl⟩ := Option.map_eq_some_iff.mp is
+      refine ⟨u,g0,rfl,h0,?_⟩
+      rcases Nat.lt_trichotomy u.val j with less | same | more
+      · exact .inr ((s.index _ _ _ _ h0 hj).mp less)
+      · rw [same] at h0
+        exact .inl (Option.some.inj (h0.symm.trans hj))
+      · exact absurd yes (before j more)
+
 /-- **`hides` leaves out the reference of member `j` to `m` exactly if a named file with the name is read first.** -/
 theorem hid_exact (s : Seated a us place) (within : ∀ i o, a.file i = some o → i < a.base.order.rank.val.length) {d : Demand} (plain : d.upgrade = false) {first : Option Std.Usize}
     (f : First a start reg place d.ref.key first) {j m : Nat} {o : Object} (here : a.file j = some o) (target : a.file m = some (chosen a o d))
@@ -56,5 +86,6 @@ theorem hid_exact (s : Seated a us place) (within : ∀ i o, a.file i = some o �
   · rintro ⟨i,e,before⟩
     obtain ⟨g,hg,mg,out,has⟩ := f.sound i e
     exact ⟨g,mg,out,(provides plain).mpr has,(read_first_places s within hg target here).mp before⟩
+#print axioms first_files
 #print axioms hid_exact
 end ScanLate
