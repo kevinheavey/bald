@@ -147,6 +147,14 @@ and `formed`, which proves that by [PeLinkConfirm.lean](../verification/PeLinkCo
 The kernel can't run the claim's own rules for symbols, since they use hash maps with strings. [PeLinkMirror](../verification/PeLinkMirror.lean) has the same rules without
 them, proved equal.
 
+### Runs without a meaning
+
+A function that reaches a model of `"fail"`, or something that Aeneas's library leaves out, has no value on those runs. A theorem that assumes that the
+function returns then says nothing about them, though it reads as if it did. [without-meaning.tsv](../verification/aeneas/without-meaning.tsv) lists where that
+happens: the entry, the item without a meaning, the stream that looks after it, and the reason why the runs may stay open, such as a link that the claim leaves
+out, or runs that the theorem's hypotheses rule out, which the runner can't see. No reason means that nobody has found one yet. The runner fails for an
+item that isn't listed, and for a listed one that no theorem's function reaches any more. So give it a meaning, and add a line only with a reason.
+
 ### Which proofs a change can break
 
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on
@@ -2356,9 +2364,9 @@ One of them proves the whole crate as shipped. The others prove only the modules
   open namespaces that both entries have.
 - `[models]` defines foreign items. All `anyhow` errors are the same value.
   `"fail"` marks an item that no proof reaches. The script refuses a theorem whose statement mentions a function that fails on
-  every path because of such a model: "if it returns" would be true of nothing. It also prints a line `Partly` for each audited theorem about
-  a function that can reach one on some path, or something that Aeneas's library leaves out: such a theorem says nothing about the inputs
-  that lead there. The library lacks some unchecked accesses, and `size_hint` of a few iterators such as `StepBy` and `Chars`, where it always fails with `undef`.
+  every path because of such a model: "if it returns" would be true of nothing. For a theorem about a function that can reach one on some path, or
+  something that Aeneas's library leaves out, see [runs without a meaning](#runs-without-a-meaning). The library lacks some unchecked accesses, and
+  `size_hint` of a few iterators such as `StepBy` and `Chars`, where it always fails with `undef`.
   A gap that shows only with the instance that a theorem itself gives to a generic function is not found. An entry can instead leave foreign
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
