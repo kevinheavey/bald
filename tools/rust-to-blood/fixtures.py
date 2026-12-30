@@ -52,6 +52,10 @@ def main():
             if name in ("errors", "asked"):
                 anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
                 more = [["--extern", anyhow]] * 2
+            if name == "retained":
+                # A crate that depends on nothing but the storage.
+                _, tool, rust = rust_binaries(["bald-merge-radix"])
+                more = rust["bald-merge-radix"][0], tool["bald-merge-radix"]
             externs = {"parallel": ("bald-par", "rayon="), "hashes": ("bald-layout-script-types", "rustc_hash=", "hashbrown="), "wide": ("bald-input-fingerprint-branches", "twox_hash="), "processes": ("bald-file-ranges", "tempfile="), "guards": ("bald-file-ranges", "tempfile="), "units": ("bald-file-ranges", "tempfile="), "times": ("bald-file-ranges", "tempfile="), "names": ("bald-file-ranges", "tempfile="), "turned": ("bald-file-ranges", "tempfile="), "copies": ("bald-file-ranges", "tempfile="), "buffered": ("bald-file-ranges", "tempfile="), "cells": ("bald-par", "rayon="), "bytes": ("bald-coff-archive", "bstr=", "memchr="), "pods": ("bald-macho-types", "bytemuck="), "maps": ("bald-cache-path-policy", "memmap2=", "tempfile=")}
             if name in externs:
                 crate, *names = externs[name]
