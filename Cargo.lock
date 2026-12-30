@@ -26032,6 +26032,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-script-facts"
+version = "1.0.0"
+dependencies = [
+ "bald-input-types",
+ "bald-resolve-scan-order",
+ "bald-script-expr",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-resolve-script-opening"
 version = "18.0.0"
 dependencies = [
@@ -26045,6 +26055,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
  "bald-resolve-scan-order",
+ "bald-resolve-script-facts",
  "bald-script-expr",
  "bald-script-name",
  "bald-test-support-elf-images",
