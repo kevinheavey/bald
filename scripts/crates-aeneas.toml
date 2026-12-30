@@ -416,7 +416,7 @@ ArchiveThin = ["thin_step"]
 ArchiveOrigin = ["origin_ok", "thin_ok"]
 Evaluate = []
 ArchiveWalkExample = ["both"]
-ArchiveThinExample = ["both"]
+ArchiveThinExample = ["paths_same"]
 
 [archive-walk.models]
 "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
