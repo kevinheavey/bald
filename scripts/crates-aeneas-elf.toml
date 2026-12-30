@@ -1405,6 +1405,26 @@ functions = ["bald_input_types.ObjectFile.section_name"]
 cases = "GnuTextCases"
 modules = { TextNames = ["names_exact"] }
 
+# The inputs that wait while the linker sizes its own bytes in their sections. `place_after` puts them back; it takes tables of mutable borrows, which Aeneas doesn't translate.
+# The names of the linker's own sections stay arbitrary: the theorem holds for every table, and Lean needs more than 13 GB to read this one as Aeneas writes it.
+[layout-bin-hosted]
+labels = true
+roots = ["crate::set_aside"]
+include = ["bald_layout_merge_types::_", "bald_layout_script_types::OutSecs", "bald_layout_bin_types::HostedInputs", "bald_elf_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_"]
+arbitrary = true
+cases = "HostedCases"
+modules = { Straight = [], PartialLoop = [], SliceParts = [], SameBytes = ["same"], HostedAside = ["set_aside_ok"] }
+
+[layout-bin-hosted.models]
+"equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
+"hashbrown_1.map.HashMap.get" = """
+fun m q => m.foldr (fun (k, v) rest => do
+    let same ← equivalentEquivalentInst.equivalent q k
+    if same then ok (some v) else rest) (ok none)"""
+"Box.Insts.CoreCmpPartialEqBox.ne" = "fun x y => corecmpPartialEqInst.ne x y"
+"Box.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"Box.Insts.CoreHashHash.hash" = "corehashHashInst.hash corehashHasherInst"
+
 [layout-common-storage]
 roots = ["crate::pack_checked", "crate::append_block"]
 include = ["bald_arithmetic::_", "bald_input_types::GlobalId", "bald_layout_merge_types::OutputSection", "bald_address_domains::_", "bald_output_section_bits::_"]
