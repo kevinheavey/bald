@@ -1,5 +1,5 @@
 import CodeFill
-import SystemLinkMeaning
+import ImageStageRoutines
 
 /-! `.init` and `.fini` are functions made of pieces from several files, and control runs through the gaps between them. On x86-64, Bald fills these with whole no-ops, also in LLD
 mode, which has traps in the gaps of all other code (`traps`). So the condition `startup routines` of the claim holds if the pieces lie in the order of the inputs and the loader
@@ -73,15 +73,19 @@ theorem falls {title : Slice Std.U8} (routine : Routine title) (lld : Bool) (gap
   · obtain ⟨xs,all,each,few⟩ := pieces gap.val.length
     rw [is,all]; exact run xs each _ few
 
+/-- The loader finds the function by its tag. The startup code of a static program calls it by name. -/
+def Called (c : Case) (tag : Nat) (symbol : String) : Prop :=
+  c.places.startup.isSome = true ∨ c.view.tags.isEmpty = true ∨ match (c.link.source.index[symbol]?).filter fun k => !(c.place k matches .missing | .shared ..), c.view.tags.lookup tag with
+    | some k, some a => c.begins k a = true
+    | none, none => True
+    | _, _ => False
+
 /-- One of the functions in the finished file: its pieces are in the order of the inputs, with nothing but no-ops between two of them, and the tag for the loader leads to its start. -/
 structure Laid (c : Case) (title : String) (tag : Nat) (symbol : String) : Prop where
   parts : ∃ ps, c.parts (·.«name» == title) = some ps ∧ inTurn c.ordered ps = true ∧
     ∀ x ∈ ps.zip (ps.drop 1), let stop := x.1.2+(c.data x.1.1).size
       stop ≤ x.2.2 ∧ ∃ p, c.near stop (x.2.2-stop) = some p ∧ idle (x.2.2-stop) ((List.range (x.2.2-stop)).map fun n => Relr.Elf.bytes c.bytes (p+n)) = true
-  called : c.places.startup.isSome = true ∨ c.view.tags.isEmpty = true ∨ match (c.link.source.index[symbol]?).filter fun k => !(c.place k matches .missing | .shared ..), c.view.tags.lookup tag with
-    | some k, some a => c.begins k a = true
-    | none, none => True
-    | _, _ => False
+  called : Called c tag symbol
 
 /-- **The condition `startup routines`.** -/
 theorem routines {c : Case} (init : Laid c ".init" 12 c.options.init) (fini : Laid c ".fini" 13 c.options.fini) : c.routines = true := by
@@ -112,6 +116,23 @@ theorem routines {c : Case} (init : Laid c ".init" 12 c.options.init) (fini : La
   simp only [List.all_cons,List.all_nil,Bool.and_true]
   exact Bool.and_eq_true_iff.mpr ⟨one init,one fini⟩
 
+/-- **The condition holds for a layout that meets its own**, `startup routines` of `LayoutResult.conditions`, if no-ops fill the gaps between the pieces. 122 keeps all pieces, and
+124 writes the tags for the loader. -/
+theorem joined {c : Case} {kept : SystemLink.Meaning.Section → Bool} {x : SystemLink.Stages.LayoutInput} {l : SystemLink.Stages.LayoutResult} {more : List (Nat × Nat)} (laid : SystemLink.Stages.Laid c kept x l more)
+    (there : ∀ i < c.program.atoms.size, c.program.atoms[i]!.data.size ≠ 0 → c.program.atoms[i]!.data.«name» ∈ [".init",".fini"] → i ∈ SystemLink.Stages.placed c.program kept)
+    (orderly : ∀ i j, i < c.program.atoms.size → j < c.program.atoms.size → c.program.atoms[i]!.file = c.program.atoms[j]!.file →
+      (i < j ↔ c.program.atoms[i]!.data.index < c.program.atoms[j]!.data.index))
+    (gaps : ∀ t ∈ [".init",".fini"], ∀ ps, c.parts (·.«name» == t) = some ps → ∀ y ∈ ps.zip (ps.drop 1), let stop := y.1.2+(c.data y.1.1).size
+      ∃ p, c.near stop (y.2.2-stop) = some p ∧ idle (y.2.2-stop) ((List.range (y.2.2-stop)).map fun n => Relr.Elf.bytes c.bytes (p+n)) = true)
+    (init : Called c 12 c.options.init) (fini : Called c 13 c.options.fini) : c.routines = true := by
+  have parts : ∀ t ∈ [".init",".fini"], ∃ ps, c.parts (·.«name» == t) = some ps ∧ inTurn c.ordered ps = true ∧
+      ∀ y ∈ ps.zip (ps.drop 1), let stop := y.1.2+(c.data y.1.1).size
+        stop ≤ y.2.2 ∧ ∃ p, c.near stop (y.2.2-stop) = some p ∧ idle (y.2.2-stop) ((List.range (y.2.2-stop)).map fun n => Relr.Elf.bytes c.bytes (p+n)) = true := by
+    intro t mem
+    obtain ⟨ps,are,order,next⟩ := SystemLink.Stages.routine_parts laid mem (fun i lt size is => there i lt size (is ▸ mem)) orderly
+    exact ⟨ps,are,order,fun y my => ⟨next y my,gaps t mem ps are y my⟩⟩
+  exact routines ⟨parts _ (by simp),init⟩ ⟨parts _ (by simp),fini⟩
+
 #print axioms falls
-#print axioms routines
+#print axioms joined
 end CodeFillRoutines

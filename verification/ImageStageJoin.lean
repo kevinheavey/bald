@@ -788,7 +788,8 @@ theorem fills_head {p : Piece} {ps : List Piece} {stop : Nat} (h : LayoutRooms.f
   rw [this,none_] at h
   simp at h
 
-private theorem Laid.pair_place (h : Laid c kept x l more) {y : Nat × Piece} {k : Nat} {r : LayoutRoom} {p : Place}
+/-- The address of a piece, and the contribution that it is for. -/
+theorem Laid.pair_place (h : Laid c kept x l more) {y : Nat × Piece} {k : Nat} {r : LayoutRoom} {p : Place}
     (mp : y ∈ l.pairs c.program kept) (same : y.2.room = k) (ir : l.rooms[k]? = some r)
     (ip : l.image.places[k]? = some p) (al : p.addr % r.align = 0) :
     l.address y.2 = p.addr+y.2.offset ∧ p.addr % y.2.align = 0 ∧ y.2.size = (c.data y.1).size ∧ y.2.align = (c.data y.1).align := by
@@ -805,6 +806,27 @@ private theorem Laid.pair_place (h : Laid c kept x l more) {y : Nat × Piece} {k
   · exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero fits.1.1.2) (Nat.dvd_of_mod_eq_zero al))
   · rw [data_source]; exact congrArg LayoutPart.size part
   · rw [data_source]; exact congrArg LayoutPart.align part
+
+/-- The command puts two pieces in the same order as their sections. -/
+theorem Laid.turned (h : Laid c kept x l more) (orderly : ∀ i j, i < c.program.atoms.size → j < c.program.atoms.size → c.program.atoms[i]!.file = c.program.atoms[j]!.file →
+      (i < j ↔ c.program.atoms[i]!.data.index < c.program.atoms[j]!.data.index)) {a b : Nat × Piece} (ma : a ∈ l.pairs c.program kept) (mb : b ∈ l.pairs c.program kept) :
+    c.ordered a.1 b.1 = LayoutRooms.ordered a.2 b.2 := by
+  have pa := h.pair ma
+  have pb := h.pair mb
+  have fa : a.2.file = _ := congrArg LayoutPart.file pa.1
+  have fb : b.2.file = _ := congrArg LayoutPart.file pb.1
+  have xa : a.2.index = _ := congrArg LayoutPart.index pa.1
+  have xb : b.2.index = _ := congrArg LayoutPart.index pb.1
+  have na : a.2.named = _ := congrArg LayoutPart.named pa.1
+  have nb : b.2.named = _ := congrArg LayoutPart.named pb.1
+  simp only [LayoutPart.of] at fa fb xa xb na nb
+  unfold Case.ordered LayoutRooms.ordered
+  rw [fa,fb,xa,xb,na,nb]
+  by_cases same : c.program.atoms[a.1]!.file = c.program.atoms[b.1]!.file
+  · have := orderly a.1 b.1 (mem_placed.mp pa.2.1).1 (mem_placed.mp pb.2.1).1 same
+    simp only [same,beq_self_eq_true,ite_true]
+    exact decide_eq_decide.mpr this
+  · simp [same]
 
 theorem section_ranges (h : Laid c kept x l more) (names : (l.names.map (·.1)).Nodup)
     (orderly : ∀ i j, i < c.program.atoms.size → j < c.program.atoms.size → c.program.atoms[i]!.file = c.program.atoms[j]!.file →
@@ -980,23 +1002,7 @@ theorem section_ranges (h : Laid c kept x l more) (names : (l.names.map (·.1)).
         exact this
       · next t =>
         rw [ite_eq_right t]
-        refine turns _ (fun a ma b mb => ?_) order
-        have pa := h.pair (inside a ma).1
-        have pb := h.pair (inside b mb).1
-        have fa : a.2.file = _ := congrArg LayoutPart.file pa.1
-        have fb : b.2.file = _ := congrArg LayoutPart.file pb.1
-        have xa : a.2.index = _ := congrArg LayoutPart.index pa.1
-        have xb : b.2.index = _ := congrArg LayoutPart.index pb.1
-        have na : a.2.named = _ := congrArg LayoutPart.named pa.1
-        have nb : b.2.named = _ := congrArg LayoutPart.named pb.1
-        simp only [LayoutPart.of] at fa fb xa xb na nb
-        unfold Case.ordered LayoutRooms.ordered
-        rw [fa,fb,xa,xb,na,nb]
-        by_cases same : c.program.atoms[a.1]!.file = c.program.atoms[b.1]!.file
-        · have := orderly a.1 b.1 (mem_placed.mp pa.2.1).1 (mem_placed.mp pb.2.1).1 same
-          simp only [same,beq_self_eq_true,ite_true]
-          exact decide_eq_decide.mpr this
-        · simp [same]
+        exact turns _ (fun a ma b mb => h.turned orderly (inside a ma).1 (inside b mb).1) order
 
 /-- GCC's tables between its own symbols. 122 keeps all parts or none, and nobody merges them. -/
 theorem startup_tables (h : Laid c kept x l more)

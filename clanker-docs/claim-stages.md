@@ -749,9 +749,10 @@ has a file that meets these assumptions, and all conditions of the stage (`all_c
 loader can write, a resolver of this file) and the dynamic section names the tables (`Tables`), the conditions `written words` and `resolvers` hold, and `Spots.Named`.
 
 [CodeFillRoutines](../verification/aeneas/CodeFillRoutines.lean) is about the condition `startup routines`: `.init` and `.fini` are made of pieces from several files, and control runs through the gaps
-between them. Bald fills each gap with whole no-ops that the claim accepts (`falls`), also in LLD mode, which has traps in the gaps of all other code. So the condition holds (`routines`) if the pieces
-are in the order of the inputs, all bytes between two of them are such a gap, and the tags for the loader lead to the symbols of the two functions (`Laid`). The first is left for 125, the last for 124.
-Also left: that `write_gaps` in `bald-output-code-fill` finds exactly these gaps. [The example](../verification/aeneas/CodeFillExample.lean) has two pieces of `.init`.
+between them. Bald fills each gap with whole no-ops that the claim accepts (`falls`), also in LLD mode, which has traps in the gaps of all other code. If the layout meets its own condition of that name, the
+pieces are in the order of the inputs and none overlaps the next ([ImageStageRoutines](../verification/ImageStageRoutines.lean), `routine_parts`). So the condition holds (`joined`) if no-ops fill all bytes between two
+pieces, and the tags for the loader lead to the symbols of the two functions (`Called`). Left for 125: that Bald's layout meets its condition. Left for 124: the tags.
+Also left: that `write_gaps` in `bald-output-code-fill` finds exactly these gaps. [The example](../verification/aeneas/CodeFillExample.lean) is a static program with two pieces of `.init`.
 
 [StartupTable](../verification/StartupTable.lean) is about static programs at a fixed address, which have no loader. If `.rela.iplt` has only `R_X86_64_IRELATIVE` rows from
 `__rela_iplt_start` to `__rela_iplt_end`, each for a writable word and with a resolver of the inputs (`Calls`), the conditions `startup relocations`, `written words` and `resolvers` hold, and the

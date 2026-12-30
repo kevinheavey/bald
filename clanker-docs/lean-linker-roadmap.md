@@ -3448,8 +3448,8 @@ The same for one stub of an indirect function, if its word has the right relocat
 6. The other conditions of 126. `LoaderRows` has `written words` and `resolvers`, once each relocation is in order. For `processor features`, `PropertyFold`
    has the merged bits, but not the reading of the notes or the note that Bald writes. `GOT words` follows from the places of the
    sections (`slots_apart` in [GotApart](../verification/GotApart.lean)). `names of the linker`
-   follows from the layout ([ImageStageEdges](../verification/ImageStageEdges.lean)), and what other streams have to supply for it is `Edged`. For `startup routines`, [CodeFillRoutines](../verification/aeneas/CodeFillRoutines.lean) has the
-   gaps between the pieces. [StartupTable](../verification/StartupTable.lean) has `startup relocations` of a static program
+   follows from the layout ([ImageStageEdges](../verification/ImageStageEdges.lean)), and what other streams have to supply for it is `Edged`. `startup routines` follows from the
+   layout, the no-ops that Bald writes and the tags for the loader ([CodeFillRoutines](../verification/aeneas/CodeFillRoutines.lean), `joined`). Next for it: that `write_gaps` finds all gaps. [StartupTable](../verification/StartupTable.lean) has `startup relocations` of a static program
    from the rows that Bald writes. Not begun: `protection`.
 
 ## Stream 127: unwinding and startup
