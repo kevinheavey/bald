@@ -342,6 +342,9 @@ the same commands, and the checker has to accept each file. It found rules that 
 `collected` gets the second one from smaller parts: each section adds what its fields need, everything else in the list is elsewhere (slots, jumps, tables), and `Lone`, which says that no two fields
 at one address disagree. Places that overlap are only those that ICF has folded.
 
+`swept_collected` joins the sections: the list is right if Bald goes through all sections whose fields count, one copy of each that ICF has folded (`Sweeps`), and each adds `Link.adds` for its fields.
+`section_filled` in [FieldSection](../verification/aeneas/FieldSection.lean) proves the latter for one section. That `relocations::apply` goes through these sections is not proved, and `Sweeps` hasn't been compared with real links.
+
 **What a section adds** is the loop in [`apply_fields`](../crates/bald-pe-fast-reloc/src/fields.rs), which `apply_section` calls. [FieldLoop](../verification/aeneas/FieldLoop.lean) proves of it:
 
 - Each relocation is done once and in order, by a short form or by the caller (`fields_each`). This also serves the stage of contents.
