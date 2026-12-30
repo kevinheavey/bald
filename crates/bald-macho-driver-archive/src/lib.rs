@@ -21,7 +21,8 @@ pub fn extract_archive_members<'link>(
     demangle: bool,
     link_roots: &[&[u8]],
 ) -> Result<Vec<ArchiveMember<'link>>> {
-    extract_archive_members_in(par, objects, (members, &[]), why_load, demangle, link_roots, (None, None))
+    let run = extract_archive_members_in(par, objects, (members, &[]), why_load, demangle, link_roots, (None, None));
+    run.map(|(remaining, _)| remaining)
 }
 
 /// Whether a member may not be loaded for a name: a dylib before its
@@ -41,7 +42,8 @@ const TOGETHER: usize = 8;
 type ArchiveOrder = FxHashMap<usize, (usize, usize)>;
 
 /// Load the members that the objects need, and first those at the places
-/// `forced`, unless the inputs have an order. Returns the others.
+/// `forced`, unless the inputs have an order. Returns the others, and without
+/// an order the places of the loaded ones as they were in `members`.
 pub fn extract_archive_members_in<'link>(
     par: &bald_par::Par,
     objects: &mut Vec<macho_input::MachoObject<'link>>,
@@ -50,10 +52,10 @@ pub fn extract_archive_members_in<'link>(
     demangle: bool,
     link_roots: &[&[u8]],
     (shadow, order): (Option<Shadow<'_>>, Option<&ArchiveOrder>),
-) -> Result<Vec<ArchiveMember<'link>>> {
+) -> Result<(Vec<ArchiveMember<'link>>, Vec<usize>)> {
     if members.is_empty() {
         keep_places(objects)?;
-        return Ok(members);
+        return Ok((members, Vec::new()));
     }
     let eager = objects.len();
     // The place of each input on the command line, and the order to read them in.
@@ -229,6 +231,7 @@ pub fn extract_archive_members_in<'link>(
     let mut members: Vec<_> = members.into_iter().map(Some).collect();
     let mut parsed: Vec<_> = parsed.into_iter().map(bald_par::Once::into_inner).collect();
     let mut suffix_places = Vec::new();
+    let mut loaded = Vec::new();
     let (selected, interleaved) = match load_order {
         Selection::Suffix(mut handles) => {
             // Keep the objects in the order they were read, which decides
@@ -243,7 +246,9 @@ pub fn extract_archive_members_in<'link>(
             }
             // An error is reported for the first member read that has one.
             objects.reserve(handles.len());
+            loaded.reserve_exact(handles.len());
             for handle in handles {
+                loaded.push(handle.member());
                 objects.push(match parsed[handle.member()].take() {
                     Some(object) => {
                         members[handle.member()] = None;
@@ -275,13 +280,13 @@ pub fn extract_archive_members_in<'link>(
             object.layout_order = ordinals[node];
             object
         }));
-        return Ok(remaining);
+        return Ok((remaining, loaded));
     }
     for (object, place) in objects[eager..].iter_mut().zip(suffix_places) {
         object.layout_order = place;
     }
     keep_places(objects)?;
-    Ok(remaining)
+    Ok((remaining, loaded))
 }
 
 /// Place the objects that have no `layout_order` yet after the others, and

@@ -351,7 +351,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
     rw [Nat.zero_add,k,← comes.headers.file.machine,is,bald_elf_types.EM_PPC] at m
     exact absurd m (by decide)
   have kept := comes.kept notPower
-  let file : SharedFile := ⟨path,.x86,soname,needed,symbols,defs',SharedFile.protected_ .x86 (bytes d.val),runpath,0,false⟩
+  let file : SharedFile := ⟨path,.x86,soname,needed,symbols,defs',SharedFile.protected_ .x86 (bytes d.val),runpath,0,false,[]⟩
   -- Each name that leads to a definition has a record, which is about the first symbol with the name or about the definition of a version.
   have leads (k : Slice Std.U8) (clean : 0#u8 ∉ k.val) (i : Nat) (found : named s.lookup k.val = some i) :
       ∃ d grows replaces align, u.definition k = ok (some d) ∧ u.enlarges_common d = ok grows ∧ u.displaces_common d = ok replaces ∧ u.copy_alignment d = ok align ∧

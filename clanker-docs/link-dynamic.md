@@ -196,6 +196,11 @@ for a resolver whose result depends on how often it ran, and has resolvers that 
   are an error.
 - Tentative definitions (`-fcommon`) get the largest size and the largest alignment that any object asks for.
   GNU ld loads an archive member that initializes one. LLD keeps the tentative definition.
+  An `--as-needed` library that initializes one stays, too, unless an object wants the name hidden or protected.
+- If a library's data replaces a tentative definition and an object also has a weak definition of the name, GNU ld makes no copy of the variable in an executable
+  and stops with "unresolvable relocation". The Lean linker and Bald make it, and the program and the library share the variable.
+- An object that wants a name hidden or protected keeps a library's data from replacing a tentative definition if it comes before the library, but only in GNU ld and Bald. The Lean linker reports
+  that the hidden symbol is defined in the library. If the object comes after both, all three stop with an error.
 - An unversioned weak reference can stay undefined. Its GOT word is then zero, and the code has to test for that.
   A strong reference to the same name in another object makes the import strong.
 - `STB_GNU_UNIQUE`, which GCC uses for C++ inline variables, keeps its binding, and the file gets the GNU OS/ABI

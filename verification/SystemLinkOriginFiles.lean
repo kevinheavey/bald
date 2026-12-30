@@ -50,16 +50,17 @@ private theorem objects_go : ∀ xs : List Input, Input.objects.go xs = xs.flatM
 
 mutual
 /-- The places of the libraries make no difference to the objects. -/
-private theorem place_objects : ∀ (n : Nat) (x : Input), (x.place n).2.objects = x.objects
-  | _, .object _ | _, .shared .. | _, .archive .. | _, .behind _ | _, .asks _ => rfl
-  | n, .group items => by
+private theorem place_objects : ∀ (n : Nat) (x : Input) (before : List (String × List String)), (x.place n before).2.objects = x.objects
+  | _, .object _, _ | _, .shared .., _ | _, .archive .., _ | _, .behind _, _ | _, .asks _, _ => by simp only [Input.place,Input.objects]
+  | n, .group items, before => by
     simp only [Input.place,Input.objects,objects_go]
-    exact Input.placeAll_objects n items
-theorem Input.placeAll_objects : ∀ (n : Nat) (xs : List Input), (Input.placeAll n xs).2.flatMap Input.objects = xs.flatMap Input.objects
-  | _, [] => rfl
-  | n, x::xs => by
+    exact Input.placeAll_objects n items before
+theorem Input.placeAll_objects : ∀ (n : Nat) (xs : List Input) (before : List (String × List String) := []),
+    (Input.placeAll n xs before).2.flatMap Input.objects = xs.flatMap Input.objects
+  | _, [], _ => by simp only [Input.placeAll,List.flatMap_nil]
+  | n, x::xs, before => by
     simp only [Input.placeAll,List.flatMap_cons]
-    rw [place_objects n x,Input.placeAll_objects _ xs]
+    rw [place_objects n x before,Input.placeAll_objects _ xs _]
 end
 
 theorem Input.Has.listed {supplied : Outlook} {i : Input} {f : ObjectFile} {always : Bool} {s : CoreLink.Summary Claim}

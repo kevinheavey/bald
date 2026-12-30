@@ -527,6 +527,37 @@ def sheltered(bench, where):
             require(seen[0] == seen[1], (other, use, seen))
             counts.add((use, len(seen[0])))
     require({("plain", 1), ("hidden", 0), ("protected", 0)} <= counts, counts)
+    # The same if the object has a COMMON symbol, which the library's data would replace.
+    run("gcc", "-x", "assembler", "-c", "-", "-o", str(where/"common.o"), source=".comm __start_probes,8,8\n")
+    counts = set()
+    for use in ("plain", "hidden", "protected"):
+        seen = []
+        for who in ("gnu", "reference"):
+            run(linkers[who], "-shared", str(where/(use+".o")), str(where/"common.o"), "--as-needed", str(where/"libprobes.so"), "-o", str(where/"out"))
+            seen.append(re.findall(r"NEEDED.*\[(.*)\]", run("readelf", "-dW", str(where/"out"))))
+        require(seen[0] == seen[1], (use, seen))
+        counts.add((use, len(seen[0])))
+    require(counts == {("plain", 1), ("hidden", 0), ("protected", 0)}, counts)
+
+
+def expected(bench, where):
+    """GNU ld leaves out a library that only another library needs, if the loader finds it through the others, even through one that is left out."""
+    def make(name, code, *needs):
+        run("gcc", "-shared", "-fPIC", "-nostdlib", f"-Wl,-soname,{name},--no-as-needed", "-o", str(where/name), "-x", "c", "-", "-x", "none",
+            *(str(where/n) for n in needs), source=code)
+    make("libC.so", "int s(void) {return 3;}")
+    make("libB.so", "int b(void) {return 2;}", "libC.so")
+    make("libA.so", "int s(void); int a(void) {return s();}", "libB.so")
+    run("gcc", "-x", "assembler", "-c", "-", "-o", str(where/"main.o"), source=".globl _start\n_start: ret\n.data\n.quad a\n")
+    kept = []
+    for names in itertools.permutations(("libA.so", "libB.so", "libC.so")):
+        seen = []
+        for who in ("gnu", "reference"):
+            run(bench.linkers[who], "-shared", str(where/"main.o"), "--as-needed", *(str(where/n) for n in names), "-o", str(where/"out"))
+            seen.append(re.findall(r"NEEDED.*\[(.*)\]", run("readelf", "-dW", str(where/"out"))))
+        require(seen[0] == seen[1], (names, seen))
+        kept.append(len(seen[0]))
+    require(set(kept) == {1, 2}, kept)
 
 
 def tentative(bench, where):
@@ -783,7 +814,7 @@ def drive(collect, what):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, sheltered, tentative, behind, nested, marked, versions,
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, sheltered, expected, tentative, behind, nested, marked, versions,
                                      aliases, repairs, refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):

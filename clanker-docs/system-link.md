@@ -339,7 +339,8 @@ A program also loads the libraries that its libraries need. The two linkers trea
   With `--allow-shlib-undefined` or for a shared object, it does not look for them.
 - **LLD** never looks for other files. But every library of the command counts for both purposes, even one that `--as-needed` drops.
 
-Neither linker adds such a library to DT_NEEDED or takes a definition from it for an object.
+Neither linker adds such a library to DT_NEEDED or takes a definition from it for an object. In LLD's mode, a weak reference to a name of
+a library that `--as-needed` drops stays null, even if a later library has the name.
 
 [The search](../verification/LinkReferenceNeeded.lean) goes through the directories of `-rpath-link`, `-rpath` and the DT_RUNPATH or
 DT_RPATH of the library that needs the other one, then through the usual directories. `-L` does not count. A file that is no library for

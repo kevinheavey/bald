@@ -201,14 +201,14 @@ theorem firm_from {o : Options} {inputs : List SystemLink.Input} {fate : SystemL
       -- What a library needs, and which one the finished link takes for a name.
       (∀ (k : Nat) g, fate.link.source.globals[k]? = some g → g.wanted = true →
         ∃ l ∈ ch.libraries.toList, ∃ y ∈ l.symbols, y.defined = false ∧ y.binding ≠ 2 ∧ y.wanted = g.name) ∧
-      (∀ (k : Nat) g, fate.link.source.globals[k]? = some g → (∀ moves, g.owner ≠ .layout moves) → g.name ∉ o.definitions.map (·.name) →
+      (∀ (k : Nat) g, fate.link.source.globals[k]? = some g → (∀ moves, g.owner ≠ .layout moves) → g.name ∉ o.definitions.map (·.name) → ¬SystemLink.Forgone o ch g →
         ∀ l j, g.owner = .shared l j ↔ (ch.owner g.name).1 = .shared l j) ∧
       ∀ {x : Inputs}, RequestObjects x ch.files → (∀ o ∈ plainObjects x, ∀ s ∈ o.symbols, s.common = true → s.bind ≠ 2) →
         (∀ (k : Nat) (g : SystemLink.Global), fate.link.source.globals[k]? = some g → g.firm = true → g.name ∈ (SystemLink.request o).wanted ∨ Needs x (letters g.name)) ∧
         ∀ n : String, n ∉ o.definitions.map (·.name) → OnlyRefers x (letters n) → n ∈ (SystemLink.request o).wanted ∨ Needs x (letters n) →
           ∃ k g, fate.link.source.index[n]? = some k ∧ fate.link.source.globals[k]? = some g ∧ g.name = n ∧ g.firm = true := by
   obtain ⟨r,script,m,files,ch,es,log,resolved,files_,searched,chosen,libs,⟨marks,exact_,seen⟩,all⟩ := SystemLink.settleNames_resolved ok
-  refine ⟨r,script,m,files,ch,es,resolved,files_,searched,chosen,libs,exact_,?_,fun k g row wants => ?_,fun k g row placed free l j => ?_,fun same storage => ⟨fun k g at_ firm => ?_,fun n free only needs => ?_⟩⟩
+  refine ⟨r,script,m,files,ch,es,resolved,files_,searched,chosen,libs,exact_,?_,fun k g row wants => ?_,fun k g row placed free bound l j => ?_,fun same storage => ⟨fun k g at_ firm => ?_,fun n free only needs => ?_⟩⟩
   · intro k g row
     apply Bool.eq_false_iff.mpr
     intro yes
@@ -223,7 +223,7 @@ theorem firm_from {o : Options} {inputs : List SystemLink.Input} {fate : SystemL
       rw [getElem!_neg ch.libraries l no] at my
       exact absurd my (Array.not_mem_empty _)
     exact ⟨_,Array.mem_toList_iff.mpr (by rw [getElem!_pos ch.libraries l lt]; exact Array.getElem_mem lt),y,my,rest⟩
-  · exact (all k g row).shared placed free l j
+  · exact (all k g row).shared placed free bound l j
   · have settled := all k g at_
     unfold SystemLink.Global.firm at firm
     rcases Bool.or_eq_true_iff.mp firm with strong | excused

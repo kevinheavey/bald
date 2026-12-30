@@ -28,7 +28,7 @@ def two : ObjectFile := { (default : ObjectFile) with
   comdats := [⟨"k",[2]⟩] }
 
 /-- It defines `p` and also `f`, which the objects have. -/
-def library : SharedFile := ⟨"libp.so",.x86,"libp.so",[],#[⟨"p",none,false,1,2,0,true,false,0,1,false,1,false⟩,⟨"f",none,false,1,2,0,true,false,8,1,false,1,false⟩],[],[],none,0,false⟩
+def library : SharedFile := ⟨"libp.so",.x86,"libp.so",[],#[⟨"p",none,false,1,2,0,true,false,0,1,false,1,false⟩,⟨"f",none,false,1,2,0,true,false,8,1,false,1,false⟩],[],[],none,0,false,[]⟩
 
 def request : Request := {}
 

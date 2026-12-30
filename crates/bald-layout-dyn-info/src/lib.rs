@@ -101,7 +101,14 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
         });
     let mut dynsym_undef_overrides = overrides::undef_overrides(resolution, &effective_dynamic);
     if !options.lld && !dsos.is_empty() {
-        overrides::gnu_export_overrides(par, files, dsos, resolution, &exports, &mut dynsym_undef_overrides);
+        overrides::gnu_export_overrides(
+            par,
+            files,
+            (dsos, &retained_dsos),
+            resolution,
+            &exports,
+            &mut dynsym_undef_overrides,
+        );
     }
     if !options.lld {
         overrides::gnu_common_overrides(files, resolution, &exports, &mut dynsym_undef_overrides);

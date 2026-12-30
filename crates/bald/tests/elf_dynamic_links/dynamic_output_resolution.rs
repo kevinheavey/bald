@@ -222,3 +222,51 @@ fn gnu_regular_definition_over_an_earlier_library_keeps_its_type_and_size() {
     assert_eq!(dynsym_entry(&dir.join("w.so"), "b"), entry("8", "OBJECT", "WEAK"));
     assert_eq!(dynsym_entry(&dir.join("g.so"), "b"), entry("8", "FUNC", "GLOBAL"));
 }
+
+/// GNU ld 2.42 turns a library's IFUNC type into FUNC, and forgets a library that `--as-needed` drops. With the IFUNC type,
+/// the loader would call the program's variable as a resolver: "creates an unsatisfiable circular dependency".
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn gnu_weak_export_does_not_take_the_ifunc_type_of_an_earlier_library() {
+    let Some(ref dir) = ScratchDir::with_tools(&["cc", "llvm-mc", "llvm-readelf"]) else { return };
+    let ifunc = ".globl v\n.type v,@gnu_indirect_function\nv: lea f(%rip),%rax\nret\nf: ret\n";
+    assemble(dir, "x86_64-linux-gnu", "first", ifunc);
+    assemble(dir, "x86_64-linux-gnu", "plain", ".globl v\n.data\nv: .quad 1\n");
+    for name in ["first", "plain"] {
+        linked(
+            dir,
+            "ld",
+            &["-shared", &format!("{name}.o"), "-soname", &format!("{name}.so"), "-o", &format!("{name}.so")],
+        );
+    }
+    let compiled = |args: &[&str], name: &str, source: &str| {
+        std::fs::write(dir.join(format!("{name}.c")), source).unwrap();
+        let out = Command::new("cc").current_dir(dir).args(args).arg(format!("{name}.c")).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    compiled(&["-shared", "-fPIC", "-o", "user.so"], "user", "extern int v[]; int get(void) { return v[0]; }");
+    compiled(
+        &["-c", "-fPIE"],
+        "main",
+        "__attribute__((weak)) int v[2] = {5, 6}; int get(void); int main(void) { return get() == 5 ? 0 : 1; }",
+    );
+    let linker = bald_test_support_base::bald_as(dir, "ld.bfd");
+    let prefix = format!("-B{}", linker.parent().unwrap().display());
+    for (library, needed, kind) in [
+        ("./first.so", "-Wl,--no-as-needed", "FUNC"),
+        ("./first.so", "-Wl,--as-needed", "OBJECT"),
+        ("./plain.so", "-Wl,--no-as-needed", "OBJECT"),
+    ] {
+        let out = Command::new("cc")
+            .current_dir(dir)
+            .args([&prefix, "-fuse-ld=bfd", "-pie", needed, library, "main.o", "./user.so", "-Wl,-rpath,."])
+            .args(["-o", "main"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let entry = dynsym_entry(&dir.join("main"), "v").unwrap();
+        assert_eq!((entry.0.as_str(), entry.1.as_str()), ("8", kind), "{library} {needed}");
+        let ran = Command::new("./main").current_dir(dir).output().unwrap();
+        assert!(ran.status.success(), "{library} {needed}: {}", String::from_utf8_lossy(&ran.stderr));
+    }
+}

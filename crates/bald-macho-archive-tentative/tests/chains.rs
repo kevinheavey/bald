@@ -1,3 +1,4 @@
+use bald_macho_archive_tentative::line::Line;
 use bald_macho_archive_tentative::{ROUNDS, load_overrides};
 use bald_macho_driver_archive::extract_archive_members_in;
 use bald_macho_input::parse_bytes;
@@ -67,8 +68,10 @@ fn load(inputs: &[(String, Vec<u8>)], lazy: bool, interleaved: bool, wait: usize
         let mut extract = |objects: &mut Vec<_>, members, forced: &[usize]| {
             extract_archive_members_in(par, objects, (members, forced), false, false, &[], (None, order))
         };
-        let remaining = extract(&mut objects, members.collect(), &[])?;
-        load_overrides(par, &mut objects, remaining, (order, wait), &mut extract)
+        let mut line = Line::default();
+        let (remaining, places) = extract(&mut objects, members.collect(), &[])?;
+        line.note(1, places);
+        load_overrides(par, &mut objects, remaining, (order, wait), &mut line, &mut extract)
     })
     .unwrap();
     let objects = objects.iter().map(|object| (object.name.clone(), object.layout_order)).collect();
@@ -136,4 +139,42 @@ fn a_long_chain_loads_every_member() {
     let (objects, remaining) = load(&inputs, false, false, ROUNDS);
     assert!(remaining.is_empty());
     assert!(objects.iter().map(|(name, _)| name).eq(inputs.iter().map(|(name, _)| name)));
+}
+
+/// With a member loaded for a tentative name, all members have the order of the command line, whichever needs which.
+#[test]
+fn members_have_the_order_of_the_command_line() {
+    let symbols = |defined: &str, kind, needs: &[(&str, Kind)]| {
+        let needs = needs.iter().map(|&(name, kind)| (name.to_owned(), kind));
+        object(&std::iter::once((defined.to_owned(), kind)).chain(needs).collect::<Vec<_>>())
+    };
+    let members = [
+        ("data", symbols("_v", Kind::Data, &[("_need", Kind::Undefined), ("_w", Kind::Common)])),
+        ("need", symbols("_need", Kind::Code, &[])),
+        ("early", symbols("_early", Kind::Code, &[])),
+        ("spare", symbols("_spare", Kind::Code, &[])),
+        ("other", symbols("_w", Kind::Data, &[("_early", Kind::Undefined)])),
+        ("used", symbols("_used", Kind::Code, &[])),
+    ];
+    let main = object(&[("_v".to_owned(), Kind::Common), ("_used".to_owned(), Kind::Undefined)]);
+    for turn in 0..members.len() {
+        for reversed in [false, true] {
+            let mut order: Vec<_> = members.iter().collect();
+            order.rotate_left(turn);
+            if reversed {
+                order.reverse();
+            }
+            let mut inputs = vec![("main.o".to_owned(), main.clone())];
+            for (at, (name, bytes)) in order.iter().enumerate() {
+                inputs.push((format!("lib{}.a({name}.o)", at / 3), bytes.clone()));
+            }
+            for wait in [1, 2, ROUNDS] {
+                let (mut objects, remaining) = load(&inputs, false, false, wait);
+                assert_eq!(remaining.len(), 1);
+                objects.sort_by_key(|(_, place)| *place);
+                let line = inputs.iter().map(|(name, _)| name).filter(|name| !remaining.contains(name));
+                assert!(objects.iter().map(|(name, _)| name).eq(line), "{objects:?}");
+            }
+        }
+    }
 }

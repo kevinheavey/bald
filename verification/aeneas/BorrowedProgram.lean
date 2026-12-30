@@ -65,7 +65,7 @@ def code : Contribution := ⟨1,".text",1,6,16,48,0,0,⟨(text.map UInt8.ofNat).
 def object : ObjectFile := {path := "a.o", machine := .x86, flags := 0, sections := #[default,code],
                             symbols := #[default,⟨"f",1,0,0,.undefined,0,0,0⟩,⟨"x",1,6,0,.undefined,0,0,0⟩,⟨"__tls_get_addr",0,0,0,.undefined,0,0,0⟩], comdats := [], groups := [],
                             features := 0, markers := default, execStack := false, bytes := .empty, cuts := #[]}
-def library : SharedFile := ⟨"libf.so",.x86,"libf.so",[],#[⟨"f",none,false,1,2,0,true,false,0x1000,1,false,1,false⟩,⟨"x",none,false,1,6,0,true,false,0,8,false,8,false⟩],[],[],none,0,false⟩
+def library : SharedFile := ⟨"libf.so",.x86,"libf.so",[],#[⟨"f",none,false,1,2,0,true,false,0x1000,1,false,1,false⟩,⟨"x",none,false,1,6,0,true,false,0,8,false,8,false⟩],[],[],none,0,false,[]⟩
 def resolved : Resolved := {files := #[object], names := #[#[none,some 0,some 1,none]], globals := #[⟨"f",.shared 0 0,false,true,true,false,false,0,false⟩,⟨"x",.shared 0 1,false,true,true,false,false,0,false⟩],
                             libraries := #[library]}
 def program : Selection := {options := {(default : Options) with kind := .pie}, atoms := #[⟨0,code⟩], link := ⟨resolved,#[2]⟩}

@@ -251,7 +251,7 @@ private theorem traced (opts : Ordinary o) (search : (request o).choose xs = .ok
     cases localize
     have no : ∀ l, Thunk.add o' l = l := by simp [o',Thunk.add,opts.x86,Thunk.branches]
     rw [no]
-    exact allocated (r := r1.surround o.lazy xs) ⟨h.files,h.rows⟩
+    exact allocated (r := r1.beside o.lazy xs) (by rw [Resolved.beside_gnu r1 opts.gnu xs]; exact ⟨h.files,h.rows⟩)
   change Traced c last.link.source
   refine ⟨fun f lt => by rw [kept.files]; exact start.files f lt,fun i g row f j own => ?_⟩
   obtain ⟨a,atA,same,change⟩ := kept.globals row

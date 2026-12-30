@@ -1696,8 +1696,8 @@ fn a_patch_does_not_keep_a_member_loaded_for_a_lost_common() {
     assert!(!names.iter().any(|(name, _)| name == "_extra" || name == "_shared"), "{names:?}");
 }
 
-/// A member loaded for its data under a tentative name comes after those that
-/// it loads, and a patch keeps that order of initializers.
+/// A member loaded for its data under a tentative name has its place on the
+/// command line, and a patch keeps that order of initializers.
 #[test]
 fn initializers_of_a_member_loaded_for_a_tentative_name_keep_their_order() {
     use bald_test_support_macho::image::{section, symbol_table};
@@ -1729,10 +1729,10 @@ fn initializers_of_a_member_loaded_for_a_tentative_name_keep_their_order() {
             .collect::<Vec<_>>()
     };
     let (out, _) = link_incremental(&p, &[&main, &archive(1)], true);
-    assert_eq!(order(&out), ["_ctor_need", "_ctor_data"]);
+    assert_eq!(order(&out), ["_ctor_data", "_ctor_need"]);
     p.settle();
     let out = p.expect_patch(&[&main, &archive(2)], true);
-    assert_eq!(order(&out), ["_ctor_need", "_ctor_data"]);
+    assert_eq!(order(&out), ["_ctor_data", "_ctor_need"]);
 }
 
 /// An absolute symbol whose value changes: other objects hold the old value

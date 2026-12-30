@@ -2,17 +2,20 @@
 use anyhow::Result;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::ArchiveMember;
+use line::Line;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
 mod follow;
+pub mod line;
 
-/// Loads the members at these places first, if inputs have no order, and what the objects need. Returns the others.
+/// Loads the members at these places first, if inputs have no order, and what the objects need. Returns the others,
+/// and the places of the loaded ones, unless inputs have an order.
 type Extract<'f, 'link> = dyn FnMut(
         &mut Vec<macho_input::MachoObject<'link>>,
         Vec<ArchiveMember<'link>>,
         &[usize],
-    ) -> Result<Vec<ArchiveMember<'link>>>
+    ) -> Result<(Vec<ArchiveMember<'link>>, Vec<usize>)>
     + 'f;
 
 /// The rounds that are all that real libraries need.
@@ -24,6 +27,9 @@ pub const ROUNDS: usize = 8;
 /// and overrides the common. What the member needs is then resolved again.
 /// Returns the members still not loaded.
 ///
+/// ld64.lld loads no such members. Apple's new linker places all files as on
+/// the command line, so a link that loads one has that order.
+///
 /// `order` is the place of each input on the command line, if `extract` goes
 /// by it. `wait` is the rounds, each a pass over the link, before the members
 /// are indexed: [`ROUNDS`], but in tests.
@@ -32,12 +38,19 @@ pub fn load_overrides<'link>(
     objects: &mut Vec<macho_input::MachoObject<'link>>,
     mut remaining: Vec<ArchiveMember<'link>>,
     (order, mut wait): (Option<&follow::Order>, usize),
+    line: &mut Line,
     extract: &mut Extract<'_, 'link>,
 ) -> Result<Vec<ArchiveMember<'link>>> {
     // A few rounds are all that real libraries need. After that many, index
     // the members, to follow a long chain without a pass over the link for
     // each of its links.
     let mut rounds = 0;
+    let mut extract = |objects: &mut Vec<_>, members, forced: &[usize], line: &mut Line| {
+        let first = objects.len();
+        let (remaining, places) = extract(objects, members, forced)?;
+        line.note(first, places);
+        Ok::<_, anyhow::Error>(remaining)
+    };
     loop {
         if rounds == wait {
             rounds = 0;
@@ -47,12 +60,14 @@ pub fn load_overrides<'link>(
             }
             if !chosen.is_empty() {
                 let first = objects.len();
+                line.overridden = true;
+                line.note(first, chosen.clone());
                 remaining = load(objects, remaining, chosen)?;
                 // Extraction kept the order of each round's objects.
                 if order.is_some() {
                     objects[first..].iter_mut().for_each(|object| object.layout_order = 1);
                 }
-                remaining = extract(objects, remaining, &[])?;
+                remaining = extract(objects, remaining, &[], line)?;
             }
         }
         rounds += 1;
@@ -69,7 +84,7 @@ pub fn load_overrides<'link>(
             .collect();
         let commons: FxHashSet<&[u8]> = commons.into_iter().flatten().collect();
         if commons.is_empty() {
-            return Ok(remaining);
+            break;
         }
         // Which commons each member defines, found in parallel; the ordered
         // pass below narrows them as members are chosen. A common no member
@@ -80,7 +95,7 @@ pub fn load_overrides<'link>(
             .collect();
         let mut wanted: FxHashSet<&[u8]> = offered.iter().flatten().copied().collect();
         if wanted.is_empty() {
-            return Ok(remaining);
+            break;
         }
         let defined: Vec<Vec<&[u8]>> = par
             .iter(objects.as_slice())
@@ -120,17 +135,20 @@ pub fn load_overrides<'link>(
             }
         }
         if chosen.is_empty() {
-            return Ok(remaining);
+            break;
         }
-        // Without an order on the command line, they are placed as any member
-        // that is loaded: after those that they load.
+        line.overridden = true;
         remaining = if order.is_some() {
             let left = load(objects, remaining, chosen)?;
-            extract(objects, left, &[])?
+            extract(objects, left, &[], line)?
         } else {
-            extract(objects, remaining, &chosen)?
+            extract(objects, remaining, &chosen, line)?
         };
     }
+    if order.is_none() {
+        line.place(objects, remaining.len())?;
+    }
+    Ok(remaining)
 }
 
 /// Move the chosen members to the objects, in that order. Returns the others.

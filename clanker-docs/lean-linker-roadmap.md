@@ -253,7 +253,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [138](#stream-138-webassembly-numbers) | Prove that Bald numbers functions, globals and types and places memory as the claim asks | Paused for ELF |
 | [139](#stream-139-reading-webassembly-links) | Prove that Bald reads the command line, archives and objects of a WebAssembly link as the Lean linker does. Each section of an object and its relocations are proved | Paused for [ELF](#elf-first). The whole object and the scan of archive members wait for 157 |
 | [140](#stream-140-webassembly-startup-and-custom-sections) | Prove the startup code and custom sections of a WebAssembly module | Stopped for [ELF](#elf-first). Custom sections wait for 157 |
-| [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated. The stage about optimization hints is proved, and selection from the files to the names | Paused for ELF |
+| [141](#stream-141-the-claim-for-mach-o) | Prove that a Mach-O link by Bald is correct. [The claim](macho-link-claim.md) and its stages are stated. The stage about optimization hints is proved, and selection from the files to the names. For ELF: [which libraries stay](#which-libraries-stay-with---as-needed) | Paused |
 | [142](#stream-142-the-claim-for-pecoff) | Prove that a PE/COFF link by Bald is correct. [The claim](pe-link-claim.md) and its stages are stated, and the headers stage is proved | Paused. Base relocations wait for 157. A fix for the fork is ready to be merged |
 | [143](#stream-143-pe-imports-and-exports) | Prove that Bald writes the imports and exports that a PE link asks for | Now |
 | [144](#stream-144-pe-selection) | Prove that Bald loads the library members that GNU ld loads, with libraries in between, for [ELF](#elf-first). [Where it stands](#stream-10-rust-equivalence) ("Assumptions about the archive drain"). Before that, the members and definitions that the PE claim asks for | [Paused](#where-stream-144-stopped) on 30 December 2026. Parts wait for 157 |
@@ -2778,9 +2778,6 @@ In these cases the new theorem says something else, because the linker does. Ask
 - `Pie.reachable`: a program publishes what any library of the link mentions. The older command also followed libraries that only
   other libraries name.
 
-The linker still differs from LLD in one case: LLD also exports a program's definitions that only a dropped --as-needed library
-mentions, as Bald does.
-
 ## Stream 113: faults that other streams found
 
 Streams 9 and 73 reported six faults on 2026-12-23. A stream that finds another one can add it here.
@@ -3249,7 +3246,9 @@ Bald calls it only if a file has a name with `@`, or for `--defsym`, `--just-sym
 ### Which libraries stay with `--as-needed`
 
 In GNU mode. The Lean linker keeps a library exactly if there is a reason for it when its turn comes (`Choosing.admitted` in [SystemLinkLibraryProofs](../verification/SystemLinkLibraryProofs.lean)): the command names it without
-`--as-needed`, it defines a name that a file so far needs and none has, or it has data for tentative storage. A name that only other libraries need doesn't count if a library that stays names this one in DT_NEEDED.
+`--as-needed`, it defines a name that a file so far needs and none has, or it has data for tentative storage. A name that only other libraries need doesn't count if the loader finds this one through the others.
+
+**Now:** paused on 2026-12-30. Steps 1 and 3 are proved and on `main`, and nothing waits on a branch. Next is step 2, which needs two functions that Aeneas doesn't translate yet. Step 4 needs nothing else, and exports come after step 5.
 
 Bald binds all names first. Then `select_needed` in [`selection.rs`](../crates/bald-layout-dyn-select/src/selection.rs) goes through the libraries again and keeps in `DemandState` what is needed at that point. To prove, in this order:
 
@@ -3257,12 +3256,17 @@ Bald binds all names first. Then `select_needed` in [`selection.rs`](../crates/b
    Whether a kept library provides the name is a premise until step 2.
    Comparing the two rules showed a mistake of Bald's, now corrected: tentative storage counted as supplied if any kept library has data for it, not only the one whose definition is in force. With `libf.so libd.so common.o --as-needed libe.so`,
    where `libf.so` has the name as a function, Bald left `libe.so` out, unlike GNU ld and the Lean linker.
-2. What keeping a library does: `retain_direct_dso` and `mark_available_dsos` translate. `keep_library` and `is_provided` don't: Aeneas stops with an internal error at the closure that `Definitions::provides` returns, and `keep_library` asks in parallel.
+2. What keeping a library does: `retain_direct_dso` and `mark_available_dsos` translate. `is_provided` doesn't: Aeneas stops with an internal error where a returned closure holds another one whose type has a lifetime, as in `Definitions::provides`.
+   `keep_library` stops at the same place, perhaps for the same reason, and asks in parallel. Stream 157 has a small program for the first.
    `record_strong_references` and `apply_definitions_before` need the type `Global` of `bald-resolve-types`, but nothing else stops them so far.
-3. That the demands for a name after some events are what the Lean linker's table says of it after the same files. This is where 1 and 2 meet `Reason`.
+3. Done: that Bald's facts about a name after some files are what the Lean linker's table says of it, so that both want the same libraries (`serves_iff` in [SystemLinkWanted](../verification/SystemLinkWanted.lean)). An object that wants a name hidden or
+   protected counts as one that defines it. A link must have each name at most once in a library. The theorem is about Lean definitions: `Known.arrive` for an event, which [WantedRule](../verification/aeneas/WantedRule.lean) ties to the Rust of step 1,
+   `Known.keep` for a library, which step 2 has to prove of the Rust, and `events` for what a file does, which step 4 has to prove.
 4. That the events are those of the files, in their order: `collect_initial_demands`, and the history of tentative and weak definitions.
 5. The walk around it all, with groups that repeat: `walk_occurrences`, `groups::walk` and `required` in [`bald-dso-group-rescan`](../crates/bald-dso-group-rescan/src/lib.rs). Aeneas rejects `apply_regular_before` ("enumerations with several
-   variants") and a loop of `walk_occurrences` ("projected shared borrow"). Both go to stream 157 as small programs.
+   variants"), for which stream 157 has a small program, and a loop of `walk_occurrences` ("projected shared borrow"), which hasn't been made smaller yet.
+   One difference is known: with `--as-needed --start-group libB.so libC.so libA.so --end-group`, where `libA.so` needs `libB.so` and that needs `libC.so`, GNU ld and the Lean linker keep `libC.so` if `libA.so` uses a name of it. Bald leaves it out,
+   since `libA.so` makes `libB.so` available in the first round. In GNU ld a library that is left out only passes on what a library in front of it asks for (`SharedFile.named`). The loader finds the library in both cases.
 
 ## Stream 119: a short description of a correct program
 
@@ -3336,7 +3340,7 @@ and for shared libraries, as [`Short.links`](short-program.md#the-output-file) d
 - What `exports_checked` and `copied_` assume about definitions is only tested on each file: both descriptions chose the same ones, and export the same ones. So a change of the rule about COMMON
   storage doesn't break these proofs.
 - `Object.fills` and `replacer` say that only a global variable of a library takes the place of COMMON storage. GNU ld and Bald also take a weak one without a version, if the library was read before any storage
-  for the name and code that stays reaches the name without the GOT. Stream 148 measured this and will teach it to the Lean linker, and the short description has to follow in the same change, with tests in `replaced_storage`.
+  for the name and code that stays reaches the name without the GOT. Stream 148 measured this and will teach it to the Lean linker, and the short description has to follow in the same change, with tests in `replaced_storage`. Until then it refuses right files of such links (GNU ld's rules only; `storage_and_weak_variables` in link_mode_differences.py will have them). The rule for `replacer`: the library is the first that offers the plain name and is read before every object with such storage; the variable has no version and is no function, ifunc or thread-local; the name has default visibility in all objects; and a section that stays after `--gc-sections` has a PC8/16/32/64, 64 or 8/16/32/32S relocation to it and isn't writable. Relocations count as the object has them. The copy's size is that of the storage (GNU ld, Bald) or the larger of the two (the Lean linker).
 
 If the proof shows that the detailed description accepts a file that doesn't run, repair the description, with a file in the tests that only the
 new condition refuses, and tell the streams whose proofs about Bald rest on it. If a premise stays, a checker has to be able to test it on a file, and the document says why
@@ -3804,6 +3808,14 @@ describes. Leave their modules (`Driver*` and those that the inventory names) to
   Bald [accepts every object](claim-stages.md#objects-in-lld-mode) that the Lean linker reads and that isn't on a list (`object_accepts_any`).
 - [The claim about shared libraries as inputs](claim-stages.md#shared-libraries-in-lld-mode) holds in LLD mode, too, for libraries as linkers write them (`claim_any`).
 - An undefined name gets [the same library](claim-stages.md#the-library-of-a-name-in-lld-mode) in both linkers, before `--as-needed` drops any (`same_library_any`).
+
+Paused on 2026-12-30. Everything is on `main`, no branch is left. The last run of [stream 133](#stream-133-proofs-that-keep-passing) has to cover what this stream didn't run:
+
+- After `Resolved.forgo` in `SystemLink.lean`: `--static`, `--dynamic` and the catalog entries that import that file. All 193 modules of `verification/` that depend on it and need no generated module compile,
+  and no entry uses a definition or statement that changed.
+- The mutants of `dynamic`, `dso-first-definition`, `resolve-bind-undefined` and `elf-finish-resolution` with today's proofs. Those of `input-parse` stopped after 31 rejections, with no survivor.
+- An older run at 7f23ea60a0 rejected all mutants of `pe`, `macho`, `args-types` and `args-pe-gnu`, and of these ELF entries: `elf-hash`, `input-name`, `input-parse`, `layout-builtin-step`, `layout-segments`, `output-apply-types`,
+  `output-dyn-entry`, `output-dyn-meta`, `output-dyn-tags`, `output-header-layout`, `output-notes`, `output-program-headers` and `output-section-headers`. The other 35 of its 48 ELF entries didn't finish.
 
 **Next:**
 

@@ -324,7 +324,21 @@ structure SharedFile where
   place : Nat := 0
   /-- The command only wants it if something uses it. -/
   optional : Bool := false
+  /-- The libraries in front of it in the command: the SONAME of each, and those that it needs. -/
+  before : List (String × List String) := []
   deriving Inhabited
+
+/-- Whether GNU ld expects the loader to find this library because of others: a library of the link names it in DT_NEEDED, or one in front of it
+does that is left out, but that the loader finds in the same way. -/
+def SharedFile.named (kept : List SharedFile) (lib : SharedFile) : Bool :=
+  let found := lib.before.foldl (init := []) fun names (soname,needed) =>
+    if kept.any (·.soname == soname) || names.contains soname then names ++ needed else names
+  kept.any (·.needed.contains lib.soname) || found.contains lib.soname
+
+/-- The order of the libraries does not matter. -/
+theorem SharedFile.named_perm {a b : List SharedFile} (h : a.Perm b) (lib : SharedFile) : lib.named a = lib.named b := by
+  unfold named
+  simp only [h.any_eq]
 
 def nameText (b : ByteArray) (table : Section) (at_ : Nat) : Result String := do
   return ofLetters (← nameAt b table at_)
@@ -431,7 +445,7 @@ def SharedFile.read (path name : String) (b : ByteArray) : Result SharedFile := 
   let f ← machine.format.readInfo 3 machine.code b 11
   let (soname,needed,runpath) ← identity machine name b f
   let (symbols,versions) ← contents machine b f
-  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b,runpath,0,false⟩
+  return ⟨path,machine,soname,needed,symbols,versions,protected_ machine b,runpath,0,false,[]⟩
 
 def isElf (b : ByteArray) : Bool := Relr.Elf.number b 0 4 == 0x464c457f
 

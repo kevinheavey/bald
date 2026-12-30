@@ -336,7 +336,11 @@ In both modes, Bald binds an ordinary name that no object defines to the first l
 - If only the command asks for the name, and the definition of the library is weak, the import may stay weak. In GNU mode it doesn't.
 
 The example that meets all conditions ([LinkWitness](../verification/aeneas/LinkWitness.lean)) is in GNU mode.
-What happens after `--as-needed` is still open: LLD binds a weak reference only once, and leaves it unresolved if that library is dropped (`selected_metadata`).
+What happens to Bald's binding after `--as-needed` is still open (`selected_metadata`). LLD binds a name only once: a weak reference finds nothing if the first library that supplies the name is left out,
+even if a later one has it. Bald does the same, and since 2026-12-30 the Lean linker, too (`Resolved.forgo`, `Settled.owner`).
+
+A library's initialized variable takes the place of a COMMON one in LLD mode, too, unlike in LLD ([compatibility](compatibility.md), LLD #73693).
+So Bald and the Lean linker keep the library with `--as-needed`, even if no section refers to the variable. Bald dropped it then until 2026-12-30.
 
 ## Stack traces
 

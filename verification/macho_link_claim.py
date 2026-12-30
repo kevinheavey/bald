@@ -675,7 +675,8 @@ def main():
         libraries(Path(directory))
         zeros(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
-            found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
+            # In 21096, Bald once ran the initializers of a member that it loads for a tentative name too early.
+            found = list(pool.map(one, ((root, seed) for seed in sorted({21096, *range(first, first + count)}))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")
     for what, n in Counter(known for _, known in found if known).items():
         print(f"{n} times LLD {what}")

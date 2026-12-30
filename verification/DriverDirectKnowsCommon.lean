@@ -76,19 +76,20 @@ private theorem owners (plain : Plain o)
   rw [← DriverDirectChoose.search (q := asking o m) plain.machine plain.script] at chosen
   obtain ⟨es,h,_⟩ := SystemLink.Request.choose_chooses chosen
   obtain ⟨_,noted,_⟩ := (request o).collect_noted c
-  have start := Resolved.finish_revised (defs := []) (spare := fun _ => True)
+  have start := Resolved.finish_revised (lazy := false) (defs := []) (spare := fun _ => True)
     (request o) ((request o).collect c)
   have indexed : ((request o).collect c).Indexed := fun name j hj => (noted.index name j).mp hj
-  have next := Resolved.adjust_revised (o := {o with interp := none}) (defs := [])
+  have next := Resolved.adjust_revised (lazy := false) (o := {o with interp := none}) (defs := [])
     (spare := fun _ => True) (by simp [plain.defs]) (fun _ _ => trivial)
     (start.index indexed) adjust
   refine ⟨m,c,es,h,h.settings.2.trans plain.machine,Array.toList_inj.mp (direct.trans files.symm),?_⟩
   rcases (start.trans next).globals k g row with ⟨b,hb,change⟩ | ⟨new,_⟩
-  · rcases change.owner with ⟨same,weak⟩ | layout | new
+  · rcases change.owner with ⟨same,weak⟩ | layout | new | ⟨no,_⟩
     · left
       rw [change.name,same,weak,(noted.marks hb).1]
     · exact .inr layout
     · cases new
+    · cases no
   · cases new
 
 theorem regularOwner (ok : DriverDirectChoose.names DriverDirectChoose.options fs = .ok r)

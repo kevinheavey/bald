@@ -163,13 +163,36 @@ def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := d
 def Options.loader (o : Options) (r : Resolved) : Option String :=
   if !o.lazy && o.kind == .exec && r.libraries.isEmpty then none else o.interp
 
+/-- For each name, the place of the first library that --as-needed left out and that supplies it. -/
+def Resolved.passed (libraries : List SharedFile) : HashMap String Nat :=
+  libraries.foldl (init := {}) fun places l => if !l.optional then places else
+    l.symbols.foldl (init := places) fun places s =>
+      let add := fun (places : HashMap String Nat) (name : String) => places.insert name (min l.place (places.getD name l.place))
+      if !s.defined then places else
+        let places := if s.hidden then places else add places s.name
+        match s.version with
+        | some v => add places (s.name ++ "@" ++ v)
+        | none => places
+
+/-- LLD binds a name once, to the first library that supplies it. A weak reference finds nothing if --as-needed leaves that library
+out, even if a later library has the name. -/
+def Resolved.forgo (places : HashMap String Nat) (libraries : Array SharedFile) (g : Global) : Global :=
+  match g.owner with
+  | .shared n _ => if g.regular && !g.strong && (places[g.name]?).any (· < libraries[n]!.place) then {g with owner := .undefined} else g
+  | _ => g
+
+/-- Note the libraries that count although they are left out, and for LLD the names that are lost with them. -/
+def Resolved.beside (r : Resolved) (lld : Bool) (inputs : List Input) : Resolved :=
+  let outside := r.around lld inputs
+  {r with outside, globals := if lld then r.globals.map (Resolved.forgo (Resolved.passed outside) r.libraries) else r.globals}
+
 /-- The files, names and options that the rest of the link works with. -/
 def settleNames (o : Options) (inputs : List Input) : Result (Fate × HashMap String Nat) := do
   let (r,script) ← resolve o (supplied o inputs)
   let o := {o with script, interp := o.loader r}
   let r ← r.adjust o
   let _ ← closed o inputs r
-  let r ← (r.surround o.lazy inputs).localize o
+  let r ← (r.beside o.lazy inputs).localize o
   return (Fate.make o (Thunk.add o (Linkage.make r)),r.index)
 
 /-- The sections of the output, ready to be placed. -/

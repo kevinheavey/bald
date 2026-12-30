@@ -23,15 +23,25 @@ inductive Input where
   | asks (name : String)
   deriving Inhabited
 
+/-- The libraries of an input, for those behind it: the SONAME of each, and what it needs. -/
+def Input.rows : Input → List (String × List String)
+  | .shared lib _ => [(lib.soname,lib.needed)]
+  | .group items => go items
+  | _ => []
+where go : List Input → List (String × List String)
+  | [] => []
+  | .shared lib _ :: xs => (lib.soname,lib.needed) :: go xs
+  | _ :: xs => go xs
+
 mutual
-/-- Number the libraries, from `n`. -/
-def Input.place (n : Nat) : Input → Nat × Input
-  | .shared lib asNeeded => (n+1,.shared {lib with place := n, optional := asNeeded} asNeeded)
-  | .group items => let (n,items) := Input.placeAll n items; (n,.group items)
+/-- Number the libraries, from `n`, and tell each which ones are in front of it. -/
+def Input.place (n : Nat) (x : Input) (before : List (String × List String) := []) : Nat × Input := match x with
+  | .shared lib asNeeded => (n+1,.shared {lib with place := n, optional := asNeeded, before} asNeeded)
+  | .group items => let (n,items) := Input.placeAll n items before; (n,.group items)
   | x => (n,x)
-def Input.placeAll (n : Nat) : List Input → Nat × List Input
+def Input.placeAll (n : Nat) (xs : List Input) (before : List (String × List String) := []) : Nat × List Input := match xs with
   | [] => (n,[])
-  | x::xs => let (n,x) := x.place n; let (n,xs) := Input.placeAll n xs; (n,x::xs)
+  | x::xs => let (n,y) := x.place n before; let (n,xs) := Input.placeAll n xs (before ++ x.rows); (n,y::xs)
 end
 
 inductive Owner where
@@ -286,11 +296,11 @@ def sheltered (c : Choosing) (name : String) : Bool :=
 
 /-- GNU ld keeps an --as-needed library when it defines a name that is
 strongly referenced at this point. A reference from another library
-counts only if that library does not name this dependency itself. -/
+counts only if the loader does not find this one through the others. -/
 def wants (c : Choosing) : Candidate → Bool
   | .object _ always s => always || c.table.wants s
   | .shared lib always s =>
-    let named := c.libraries.any (·.needed.contains lib.soname)
+    let named := lib.named c.libraries.toList
     !c.libraries.any (·.soname == lib.soname) && (always ||
       s.offers.any fun o => (c.table.find? o.name).any fun g => g.missing && (g.strict || !named) && !c.sheltered o.name)
 
@@ -334,12 +344,13 @@ def load (c : Choosing) : Candidate → Result Choosing
                    libraries := c.libraries.push lib}
 
 /-- GNU ld also loads an archive member or an --as-needed library that initializes
-a tentative definition. A weak definition or a function does not count. -/
+a tentative definition. A weak definition or a function does not count, and a
+library does not if a file wants the name from the same output. -/
 def initializes (c : Choosing) : Candidate → Bool
   | .object f _ s => s.offers.any fun o => o.claim == .regular false && f.symbols[o.symbol]!.kind != 2 &&
     ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common ..)
   | .shared lib _ s => !c.libraries.any (·.soname == lib.soname) && s.offers.any fun o => o.claim == .shared .replaces &&
-    ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common _ _ false)
+    ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common _ _ false) && !c.sheltered o.name
 
 def search : Search Choosing Candidate := ⟨fun c x => c.initializes x || c.wants x,load⟩
 

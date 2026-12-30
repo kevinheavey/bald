@@ -136,6 +136,11 @@ The work on the proof shows where the detailed description is too weak. It accep
 One gap is only in the statement. `Means` has a list of the names that the layout defines, with their addresses, and lets it leave out `_end` if no object refers to it, although the file can export it.
 The checker lists all exported ones and refuses a wrong address, and so does `Agree.honest`.
 
+Open: other streams are changing the detailed description, and in rare cases this one may then answer differently. Nobody has compared the two yet for
+- exported types and sizes that come from a library's symbol of that name, and names that a program may leave unexported because every library has them as the other kind, function or variable ([stream 143](lean-linker-roadmap.md));
+- operations on 32 bits with an address from 2 to 4 GiB, loads with relocation 9, and a thread-local access as the last code of a segment ([stream 135](lean-linker-roadmap.md)), which also changes the list of instructions here;
+- COMMON storage and a weak variable of a library ([stream 148](lean-linker-roadmap.md)): this description refuses right files of such links until `replacer` follows. The rule is in stream 158 of the roadmap.
+
 The detailed description refuses all others of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
 one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts. The same
 holds for a library that exports a constant in a section which linkers divide, as with `-fmerge-all-constants`.
@@ -246,7 +251,7 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
   right, or the test names the reason: a fault or limit in this document. `part_missing` compares what the three do with a missing weak name: it is zero in a program that is
   linked without any library, and otherwise the loader looks for it. The Lean linker doesn't follow LLD's `-pie -z dynamic-undefined-weak` without a library, which leaves the name to the loader (`Plan.exempt`).
   `part_named` has the visibility of `--defsym x=y`, which only GNU ld takes from `y`, COMMON storage for a variable that a library has too, and the binding of `__wrap_f`.
-  `part_renamed` has 800 random commands with `--wrap` and libraries. All 274 files of the Lean linker are right, and so are 283 of Bald and 153 of LLD. The test names the reason for each of the others.
+  `part_renamed` has 800 random commands with `--wrap` and libraries. All 274 files of the Lean linker are right, and so are 283 of Bald and 153 of LLD. The test names the reason for each of the others. How Bald selects members depends on whether a CPU core runs two threads, so the numbers are from one kind of host; link 614 failed only on the other until Bald checked again whether `__wrap_f` is defined.
 - **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 139 of them. The description
   accepts 101 files, has no meaning for the options of 32, and refuses 6 because of the faults of GNU ld below.
 - **COMMON storage and libraries:** 13 orders of storage, a weak definition and two libraries that have the same variable, each with and without `--as-needed`, are linked, run and judged.

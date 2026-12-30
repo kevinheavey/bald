@@ -132,16 +132,17 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
   rw [name] at before
   -- No library had it, so it is as it was.
   have same : g.owner = p.owner := moved.elim id fun h => h.elim (fun ⟨_,_,un,limit⟩ => by rw [name,there un] at limit; cases limit) fun ⟨l,s,shared,_⟩ => by
-    rcases before with ⟨e,_⟩ | ⟨_,_,_,_,_,e,_⟩ | ⟨m,e⟩ | e
+    rcases before with ⟨e,_⟩ | ⟨_,_,_,_,_,e,_⟩ | ⟨m,e⟩ | e | ⟨_,_,e,_⟩
     · have := congrArg Prod.fst e
       rw [own,shared] at this; cases this
     · rw [shared] at e; cases e
     · rw [shared] at e; cases e
     · exact absurd e none_
+    · rw [shared] at e; cases e
   have back : g = p := by rw [eq,same]
   subst back
   rw [← trimmed.files] at before
-  rcases before with ⟨eq,no⟩ | ⟨n',a',f,i,own2,at_,row,first,sect⟩ | ⟨m,e⟩ | e
+  rcases before with ⟨eq,no⟩ | ⟨n',a',f,i,own2,at_,row,first,sect⟩ | ⟨m,e⟩ | e | ⟨_,_,_,_,_,e⟩
   · exact absurd (by rw [← own,← eq]) (no n a)
   · rw [own] at own2; cases own2
     rw [← link] at row sect hg
@@ -177,6 +178,7 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
       rwa [atom,fit.align,data] at this
   · exact absurd e (free m)
   · exact absurd e none_
+  · rw [own] at e; cases e
 
 /-! ## Weak references -/
 
