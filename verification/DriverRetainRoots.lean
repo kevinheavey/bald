@@ -39,7 +39,7 @@ theorem kept (fits : ch.Fits p) (mem : a ∈ p.atoms) (size : a.data.size ≠ 0)
         rw [Chosen.known,HashSet.ofArray_eq_ofList,HashSet.contains_ofList,List.contains_iff_mem,
           Array.mem_toList_iff,Array.mem_map]
         exact ⟨a,mem,rfl⟩
-      exact .inr ⟨k,.inl hk,.inl (by simp [Chosen.target,loc,known])⟩)
+      exact .inr ⟨k,.inl (.inl hk),.inl (by simp [Chosen.target,loc,known])⟩)
   simpa [Chosen.keeps] using keep
 
 /-- Slots.source may restore original code bytes. Only the SHF_MERGE bit

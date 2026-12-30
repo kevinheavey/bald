@@ -58,7 +58,7 @@ theorem binding (a : Input p g j n i) (b : Bound p k) (fits : ch.Fits p) :
   have loc : p.link.place k = .inside f n p.link.source.files[f]!.symbols[s]!.value := by
     simp [Linkage.place,Linkage.definition,b.global,owner,a.location]
   have root : k ∈ Chosen.roots p := by simp [Chosen.roots,a.entry,b.lookup]
-  have used : k ∈ ch.used p := List.mem_filter.mpr ⟨List.mem_append_left _ root,b.global⟩
+  have used : k ∈ ch.used p := List.mem_filter.mpr ⟨List.mem_append_left _ (List.mem_append_left _ root),b.global⟩
   refine ⟨loc,?_,mem_placed.mpr ⟨a.atom,?_,a.wholePart⟩⟩
   · simpa [Chosen.home,Chosen.homeIn,Chosen.called,Linkage.name,b.global,b.name,loc,a.ordinary]
       using fits.home used
@@ -75,7 +75,7 @@ theorem binding (a : Input p g j n i) (b : Bound p k) (fits : ch.Fits p) :
   unfold Chosen.lost at empty
   have keep := List.filter_eq_nil_iff.mp empty (f,n) (by
     simp only [List.mem_append,List.mem_flatMap]
-    exact .inr ⟨k,.inl root,.inl target⟩)
+    exact .inr ⟨k,.inl (.inl root),.inl target⟩)
   simpa [Chosen.keeps] using keep
 
 variable {c : Case} {x : LayoutInput} {l : LayoutResult} {more : List (Nat × Nat)}

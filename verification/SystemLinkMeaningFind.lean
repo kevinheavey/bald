@@ -48,7 +48,7 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
         -- A call through the GOT can become a direct one, which doesn't show the address of the function.
         else if r.code != 4 && !([9,41].contains r.code && r.offset ≥ 2 && Relr.Elf.bytes d.data (r.offset-2) == 0xff) && c.calls a k true then out := out.insertIfNew ((g,n),off) a
   -- Other modules can find a constant or an indirect function that no reference here leads to.
-  for k in if c.loaded then exported c.options c.link else [] do
+  for k in if c.loaded then exportable c.options c.link else [] do
     let .inside g n off := c.place k | continue
     let s := c.link.source.files[g]!.sections[n]!
     let some y := (c.places.row[k]?).bind (c.view.symbol c.bytes) | continue
@@ -76,7 +76,7 @@ def ofAgreement {x : Image} {b : ByteArray} {f : Option Compare.Folding} (a : Co
 
 /-- The same with the places of merged constants. -/
 def found {x : Image} {b : ByteArray} {f : Option Compare.Folding} (a : Compare.Agreement x b f) (p : Selection) : Places :=
-  let w := ofAgreement a p
+  let w := (ofAgreement a p).paired
   match File.open b w.startup with
   | .ok file => {w with spot := spots ⟨p,w,file⟩}
   | .error _ => w

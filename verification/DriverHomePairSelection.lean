@@ -38,7 +38,10 @@ theorem uses : c.uses program = if c.keeps program (0,1) then [(0,pc32)] else []
 theorem used : c.used program =
     if c.keeps program (0,1) then [entry,target] else [entry] := by
   have roots : Chosen.roots program = [entry] := by cbv
-  rw [Chosen.used,roots,uses]
+  have offered : c.offered program = [] := by
+    have static : program.options.static = true := by kernel_rfl
+    simp [Chosen.offered,exportable,exportedFor,static]
+  rw [Chosen.used,roots,offered,uses]
   split <;> kernel_rfl
 
 theorem passes (report : c.homes = binding.homes) :
@@ -86,7 +89,7 @@ theorem live : report.keeps program (0,1) = true := by
 theorem fits : report.Fits program := by
   have static : program.options.static = true := by kernel_rfl
   have exports : report.misexported program = [] := by
-    simp [Chosen.misexported,exported,static,show report.exports = {} from rfl]
+    simp [Chosen.misexported,exported,exportable,exportedFor,static,show report.exports = {} from rfl]
   have defs : (report.moved program).isEmpty = true :=
     congrArg Prod.snd (Option.some.inj (passes report rfl))
   have all : (report.conditions program).all Prod.snd = true := by

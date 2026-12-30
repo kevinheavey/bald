@@ -31,7 +31,7 @@ theorem RootUse.kept (u : RootUse p a r) (fits : c.Fits p) :
     (List.getElem_mem (l := c.conditions p) (n := 5) (by simp [Chosen.conditions]))
   have keep := List.filter_eq_nil_iff.mp (List.isEmpty_iff.mp empty) (a.file,a.data.index) (by
     simp only [List.mem_append,List.mem_flatMap]
-    exact .inr ⟨k,.inl root,.inl target⟩)
+    exact .inr ⟨k,.inl (.inl root),.inl target⟩)
   simpa [Chosen.keeps] using keep
 
 theorem RootUse.used (u : RootUse p a r) (fits : c.Fits p) :

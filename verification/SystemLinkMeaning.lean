@@ -1179,11 +1179,6 @@ def exposes (k : Key) (a : Nat) : Bool := c.stands k a 0 true || !c.indirect k &
     mergeable d && (c.equal (g,n) d off a || off == d.size && 0 < off && 0 < a && c.equal (g,n) d (off-1) (a-1))
   | _ => false
 
-/-- The types and sizes that the inputs give symbols of this name. -/
-def namesakes (name : String) : List (Nat × Nat) :=
-  (c.link.source.files.toList.flatMap fun f => (f.symbols.toList.filter fun y => y.binding != 0 && (definedNames y.name).contains name).map fun y => (y.kind,y.size)) ++
-    c.link.source.libraries.toList.flatMap fun l => (l.symbols.toList.filter (·.name == name)).map fun y => (y.kind,y.size)
-
 /-- What another module finds under an exported name. -/
 def exportsName (k : Key) (row : Nat) : Bool := (do
   let s ← c.view.symbol c.bytes row
@@ -1204,13 +1199,15 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   if own && info%16 == 10 then
     let .inside g n off := c.place k | none
     return c.home (g,n) off == some s.value
-  -- GNU ld exports a limit of the image like the variable of a library with the same name.
-  let lent := (c.place k matches .layout _) && limits.contains name && c.link.source.libraries.any fun l =>
+  -- GNU ld exports a limit of the image or of a section like the variable of a library with the same name.
+  let lent := (c.place k matches .layout _) && lends name && c.link.source.libraries.any fun l =>
     l.symbols.any fun y => y.defined && y.name == name && y.kind == info%16 && y.size == size
-  -- It exports a plain number (`v=5`) with the type and size of a variable or function of the same name elsewhere, and Bald with some of it.
-  let given := (c.place k matches .absolute _) && kind == 0 && extent == 0 && info%16 ≤ 2 && !own &&
-    (size == 0 || (c.namesakes name).any (·.2 == size)) && (info%16 == 0 || (c.namesakes name).any (·.1 == info%16))
-  guard (lent || given || (size == extent || own && size == 0) && (info%16 == kind || own && info%16 == 2))
+  -- It gives a definition without a type or a size, such as a plain number (`v=5`), those of a variable or function of the same name elsewhere, and a weak one
+  -- the type. Bald does some of this. No definition gets the type of an indirect function, which the loader would call.
+  let typed := info%16 == kind || own && info%16 == 2 || (kind == 0 || binding == 2 && kind ≤ 2) && !own && info%16 ≤ 2 &&
+    (c.link.source.namesakes name).any fun (n,_) => (if n == 10 then 2 else n) == info%16
+  let sized := size == extent || own && size == 0 || extent == 0 && !own && (c.link.source.namesakes name).any (·.2 == size)
+  guard (lent || sized && typed)
   match c.place k with
   | .inside g n off =>
     let d := c.link.source.files[g]!.sections[n]!
@@ -1222,7 +1219,9 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   | _ => none).getD false
 
 /-- The file defines each name that others can use. A program without a loader has no others. -/
-def exports : Bool := !c.loaded || (exported c.options c.link).all fun k => (c.places.row[k]?).any (c.exportsName k)
+def exports : Bool := !c.loaded || (exported c.options c.link).all (fun k => (c.places.row[k]?).any (c.exportsName k)) &&
+  -- What the file can export besides has to be right, too.
+  (exportable c.options c.link).all fun k => (c.places.row[k]?).all (c.exportsName k)
 
 /-- Names that linkers export without being asked: some limits of the image, one symbol for each version (an absolute zero
 with this version, as GNU ld writes it), and symbols of sections that no loader maps. -/
@@ -1263,7 +1262,7 @@ def requests : Bool :=
     -- GNU ld can leave requests for names that nothing uses. They store zero.
     if nameless e then e.row == 0 else (c.view.symbol c.bytes e.row).any (!·.defined) else
   c.view.entries.all (fun e => !nameless e || e.row == 0) &&
-  let mine := (exported c.options c.link).foldl (fun s k => (c.places.row[k]?).elim s s.insert) (∅ : HashSet Nat)
+  let mine := (exportable c.options c.link).foldl (fun s k => (c.places.row[k]?).elim s s.insert) (∅ : HashSet Nat)
   let asked := c.view.entries.foldl (fun s e => s.insert e.row) (∅ : HashSet Nat)
   let index := c.link.source.index
   let provided := c.provided

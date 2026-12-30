@@ -27,12 +27,12 @@ def quick (x : Inputs) (r : Short.Request) : Lookups :=
 def fast (x : Inputs) (r : Short.Request) (c : SystemLink.Meaning.Case) : Agree.Exporting :=
   let t := Check.names x r
   let listed := Std.HashSet.ofList (SystemLink.exported c.options c.link)
-  let keys : Std.HashMap Nat Nat := (SystemLink.exported c.options c.link).foldl (fun s k => (c.places.row[k]?).elim s fun j => s.insertIfNew j k) {}
+  let keys : Std.HashMap Nat Nat := (SystemLink.exportable c.options c.link).foldl (fun s k => (c.places.row[k]?).elim s fun j => s.insertIfNew j k) {}
   let winners : Std.HashMap Short.Name (List (Nat × Nat)) := t.own.globals.fold (fun s n (_,p) => s.alter (splitName n).1 fun ps => some (p :: ps.getD [])) {}
   let rows : Std.HashMap Short.Name (List NameRow) := .ofList (t.libraries.toList.map fun (o,rs) => (o.needed,rs.toList))
   {objects := t.own.x
    wins := fun o i => (t.own.globals[t.own.x[o]!.symbols[i]!.name]?).any fun (_,p,j) => o == p && i == j
-   offers := t.shown, wanted := t.wanted, visibility := fun n => t.visibilities.getD n 0, mentioned := t.known
+   offers := t.shown, wanted := t.wanted, required := t.required, visibility := fun n => t.visibilities.getD n 0, mentioned := t.known
    supplied := fun n => (t.supplied[n]?).map fun (i,q) => (t.libraries[i]!.1,q)
    collects := r.collect && !r.shared, listed := listed.contains
    winners := fun n => winners.getD n [], defined := t.own.globals.contains, behind := t.behind, key := (keys[·]?)

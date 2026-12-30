@@ -1,5 +1,6 @@
 import SelectionStage
 import VersionLocalize
+import SystemLinkChosenProofs
 
 /-! A selection after localization. This checks the conclusion required of
 a chosen report, without asserting that a Rust link has produced it. -/
@@ -29,7 +30,7 @@ theorem reported {p : Selection} {c : Chosen} {extra : List Section}
     v = p.plan.visibility k % 4 := by
   have ok : (c.shown (p.grown extra)).isEmpty = true :=
     fits _ (List.getElem_mem (l := c.conditions (p.grown extra)) (n := 3) (by simp [Chosen.conditions]))
-  have found := List.filter_eq_nil_iff.mp (List.isEmpty_iff.mp ok) k mem
+  have found := List.filter_eq_nil_iff.mp (List.isEmpty_iff.mp ok) k (exported_exportable mem)
   change ¬ (c.visibility[p.link.name k]?).any (· != p.plan.visibility k % 4) = true at found
   simpa [seen] using found
 
@@ -75,14 +76,16 @@ def report (nondefault : Bool) (visibility : Nat) : Chosen :=
    visibility := ({} : HashMap String Nat).insert "n@V" visibility,
    exports := .ofList [("n",some ("V",nondefault))]}
 
-theorem exported_keys : exported options selected.link = [0] := by
-  change exported options ⟨source,#[1]⟩ = [0]
-  unfold exported
+theorem exportable_keys : exportable options selected.link = [0] := by
+  change exportable options ⟨source,#[1]⟩ = [0]
+  unfold exportable exportedFor
   have one : List.range source.globals.size = [0] := rfl
   simp only [show options.static = false from rfl,Bool.false_eq_true,↓reduceIte,one,List.filter_cons,List.filter_nil]
   apply ite_eq_left
   change (true && (!CoreLink.Split.has "n@V" '@' || "n@V" == "n@V") && true) = true
   simp
+
+theorem exported_keys : exported options selected.link = [0] := exportable_keys
 
 theorem export_key : Chosen.exportOf selected 0 = ("n",some ("V",true)) := by
   change ((splitVersion "n@V").1,(ownVersion selected.plan 0).filter (!·.1.isEmpty)) = _
@@ -103,30 +106,36 @@ theorem roots : Chosen.roots selected = [0] := by
   rw [exported_keys]
   simp [source]
 
+theorem offered : (report true 3).offered selected = [0] := by
+  unfold Chosen.offered
+  rw [show exportable selected.options selected.link = [0] from exportable_keys,List.filter_cons,export_key]
+  simp [report]
+
 theorem fits : (report true 3).Fits selected := by
   have files : (report true 3).sameFiles selected = true := by
     simp [Chosen.sameFiles,selected,source,obj,Chosen.added,Chosen.numbered,report]
   have home : (report true 3).moved selected = [] := by
     unfold Chosen.moved Chosen.used
-    rw [roots]
-    simp only [show (report true 3).uses selected = [] from rfl,List.map_nil,List.append_nil,
+    rw [roots,offered]
+    simp only [show (report true 3).uses selected = [] from rfl,List.map_nil,List.append_nil,List.cons_append,List.nil_append,
       List.filter_cons,List.filter_nil,show selected.link.isGlobal 0 = true from rfl,↓reduceIte]
-    apply ite_eq_right
-    change ¬ ((report true 3).homes["n@V"]? != some (.absolute 7)) = true
-    simp [report]
+    have same : ((report true 3).homes[selected.link.name 0]? != some (Chosen.homeIn selected (Chosen.units selected) 0)) = false := by
+      change ((report true 3).homes["n@V"]? != some (.absolute 7)) = false
+      simp [report]
+    simp only [same,Bool.false_eq_true,↓reduceIte]
   have shown : (report true 3).shown selected = [] := by
     unfold Chosen.shown
-    rw [show exported selected.options selected.link = [0] from exported_keys,List.filter_cons]
+    rw [show exportable selected.options selected.link = [0] from exportable_keys,List.filter_cons]
     apply ite_eq_right
     change ¬ ((report true 3).visibility["n@V"]?).any (· != 3) = true
     simp [report]
   have exports : (report true 3).misexported selected = [] := by
     unfold Chosen.misexported
-    rw [show exported selected.options selected.link = [0] from exported_keys,List.map_cons,export_key]
+    rw [show exported selected.options selected.link = [0] from exported_keys,show exportable selected.options selected.link = [0] from exportable_keys,List.map_cons,export_key]
     simp [report,List.filter_eq_nil_iff]
   have lost : (report true 3).lost selected = [] := by
     unfold Chosen.lost
-    rw [roots]
+    rw [roots,offered]
     rfl
   have libs : (report true 3).sameLibraries selected = true := by decide +kernel
   simp [Chosen.Fits,Chosen.conditions,files,home,shown,exports,lost,libs]

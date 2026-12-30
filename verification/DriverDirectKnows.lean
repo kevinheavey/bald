@@ -70,7 +70,8 @@ def required (p : Selection) : List Key :=
 theorem used (h : Exact x p) : (seen x).used p = required p := by
   obtain ⟨same,uses⟩ := retention h
   rw [same.identity] at uses
-  rw [Chosen.used,uses]
+  have offered : (seen x).offered p = [] := by simp [Chosen.offered,show (seen x).exports = {} from rfl]
+  rw [Chosen.used,offered,uses,List.append_nil]
   rfl
 
 /-- Compare the six rows. Only the definitions row needs binding facts. -/
@@ -90,9 +91,9 @@ theorem fits (domain : Domain disk (argv strip paths))
       List.filter_eq_self.mpr fun s mem => regularName (DriverDomainOpen.directOfDomain domain s mem).1
     rw [reportOrder domain run,names,keep]
   have loaded := (DriverNoLibChoice.exactLoads (p := p) libs (seen x)).mpr rfl
-  have vis : (seen x).shown p = [] := by simp [Chosen.shown,exported,static]
+  have vis : (seen x).shown p = [] := by simp [Chosen.shown,exportable,exportedFor,static]
   have exports : (seen x).misexported p = [] := by
-    simp [Chosen.misexported,exported,static,show (seen x).exports = {} from rfl]
+    simp [Chosen.misexported,exported,exportable,exportedFor,static,show (seen x).exports = {} from rfl]
   have defs := definitions run h.files (fun u mem => (all u mem).1) (by
     intro k mem
     apply evidence ok (fun u hu => noCommon (all u hu).2.2.1 (all u hu).2.2.2)

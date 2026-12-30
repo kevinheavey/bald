@@ -63,12 +63,15 @@ def Leads (c : Case) (k : Key) (r : NameRow) : Prop := match c.place k with
   | .layout _ => c.places.edge[c.label k]? = some r.value
   | _ => False
 
-/-- GNU ld can give a limit of the image, such as `end`, the type and size of a variable of a library with the same name. -/
-def Lent (c : Case) (k : Key) (r : NameRow) : Prop := (∃ e, c.place k = .layout e) ∧ (defined c k).1 ∈ SystemLink.limits ∧
+/-- GNU ld can give a limit of the image or of a section, such as `end`, the type and size of a variable of a library with the same name. -/
+def Lent (c : Case) (k : Key) (r : NameRow) : Prop := (∃ e, c.place k = .layout e) ∧ SystemLink.lends (defined c k).1 = true ∧
   ∃ l ∈ c.link.source.libraries, ∃ y ∈ l.symbols, y.defined = true ∧ y.name = (defined c k).1 ∧ y.kind = r.kind ∧ y.size = r.size
 
-/-- A plain number (`v=5`) can have the type and size of a variable or function of the same name elsewhere. -/
-def Given (c : Case) (k : Key) (r : NameRow) : Prop := (∃ n, c.place k = .absolute n) ∧ (defined c k).2.2.1 = 0 ∧ r.kind ≤ 2 ∧ c.indirect k = false
+/-- A definition without a type, such as a plain number (`v=5`), or a weak one can have that of a variable or function of the same name elsewhere. -/
+def Typed (c : Case) (k : Key) (r : NameRow) : Prop := ((defined c k).2.2.1 = 0 ∨ (defined c k).2.1 = 2 ∧ (defined c k).2.2.1 ≤ 2) ∧ r.kind ≤ 2 ∧ c.indirect k = false
+
+/-- One without a size can have a size from there. -/
+def Sized (c : Case) (k : Key) : Prop := (defined c k).2.2.2 = 0 ∧ c.indirect k = false
 
 /-- All that `Case.exportsName` says about a row. -/
 structure Exported (c : Case) (k : Key) (r : NameRow) : Prop where
@@ -78,8 +81,8 @@ structure Exported (c : Case) (k : Key) (r : NameRow) : Prop where
   place : r.place ≠ 0
   /-- Where the file moves, exactly the rows for plain numbers say SHN_ABS. -/
   moving : c.view.kind ≠ 2 → r.kind ≠ 6 → (r.place = 0xfff1 ↔ ∃ n, c.place k = .absolute n)
-  kind : r.kind = (defined c k).2.2.1 ∨ c.indirect k = true ∧ (r.kind = 2 ∨ r.kind = 10) ∨ Lent c k r ∨ Given c k r
-  size : c.indirect k = true ∨ r.size = (defined c k).2.2.2 ∨ Lent c k r ∨ Given c k r
+  kind : r.kind = (defined c k).2.2.1 ∨ c.indirect k = true ∧ (r.kind = 2 ∨ r.kind = 10) ∨ Lent c k r ∨ Typed c k r
+  size : c.indirect k = true ∨ r.size = (defined c k).2.2.2 ∨ Lent c k r ∨ Sized c k
   leads : Leads c k r
 
 theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsName k row = true) : Exported c k (nameRow c.bytes row) ∧
@@ -149,18 +152,12 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
       · rename_i other_
         simp only [Option.bind_eq_some_iff,guard_some] at ok
         obtain ⟨_,shape,ok⟩ := ok
-        have shape : (Lent c k (nameRow c.bytes row) ∨ Given c k (nameRow c.bytes row)) ∨ (size = (defined c k).2.2.2 ∨ c.indirect k = true ∧ size = 0) ∧
-            (info % 16 = (defined c k).2.2.1 ∨ c.indirect k = true ∧ info % 16 = 2) := by
-          refine shape.imp (fun either => ?_) id
-          rcases either with lent | ⟨⟨⟨⟨⟨⟨number,none_⟩,_⟩,few⟩,own⟩,_⟩,_⟩
-          case inr =>
-            refine .inr ⟨?_,none_,by rw [b2]; exact of_decide_eq_true few,by simpa using own⟩
-            split at number
-            · exact ⟨_,‹_›⟩
-            · cases number
-          left
+        have shape : Lent c k (nameRow c.bytes row) ∨ ((size = (defined c k).2.2.2 ∨ c.indirect k = true ∧ size = 0) ∨ Sized c k) ∧
+            ((info % 16 = (defined c k).2.2.1 ∨ c.indirect k = true ∧ info % 16 = 2) ∨ Typed c k (nameRow c.bytes row)) := by
+          refine shape.imp (fun lent => ?_) (And.imp (Or.imp_right fun given => ⟨given.1.1,by simpa using given.1.2⟩)
+            (Or.imp_right fun given => ⟨given.1.1.1.imp_right (And.imp_right of_decide_eq_true),by rw [b2]; exact of_decide_eq_true given.1.2,by simpa using given.1.1.2⟩))
           obtain ⟨⟨layout,limit⟩,from_⟩ := lent
-          refine ⟨?_,List.contains_iff_mem.mp limit,?_⟩
+          refine ⟨?_,limit,?_⟩
           · split at layout
             · exact ⟨_,‹_›⟩
             · cases layout
@@ -169,14 +166,16 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
             exact ⟨l,ml,y,my,rest.1.1.1,rest.1.1.2,rest.1.2.trans b2.symm,rest.2.trans b4.symm⟩
         have not_ : ¬ (c.indirect k = true ∧ (nameRow c.bytes row).kind = 10) := by rw [b2]; exact other_
         refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,moving,?_,?_,?_⟩
-        · rcases shape with lent | ⟨_,sort | ⟨own,two⟩⟩
-          · exact .inr (.inr lent)
+        · rcases shape with lent | ⟨_,(sort | ⟨own,two⟩) | given⟩
+          · exact .inr (.inr (.inl lent))
           · exact .inl (b2.trans sort)
           · exact .inr (.inl ⟨own,.inl (b2.trans two)⟩)
-        · rcases shape with lent | ⟨same | ⟨own,_⟩,_⟩
-          · exact .inr (.inr lent)
+          · exact .inr (.inr (.inr given))
+        · rcases shape with lent | ⟨(same | ⟨own,_⟩) | given,_⟩
+          · exact .inr (.inr (.inl lent))
           · exact .inr (.inl (b4.trans same))
           · exact .inl own
+          · exact .inr (.inr (.inr given))
         · unfold Leads
           split at ok
           · rename_i g n off inside

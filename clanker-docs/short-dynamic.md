@@ -23,7 +23,7 @@ loader finds. Nor are `Starts` and `late` joined with the rest, although single 
 
 - [ShortVersionProofs](../verification/ShortVersionProofs.lean): both descriptions read the same versions from the records of DT_VERNEED and DT_VERDEF, and find the same version for a row.
 - [ShortExportProofs](../verification/ShortExportProofs.lean): what the row of an exported name says: name, version, binding, visibility, kind, size, and where it leads. GNU ld can give
-  a limit of the image such as `end` the type and size of a variable of a library (`Lent`).
+  a limit of the image such as `end` the type and size of a variable of a library (`Lent`), and a definition without a type or a size, or a weak one, those of the same name elsewhere (`Typed`, `Sized`).
 - [ShortScriptProofs](../verification/ShortScriptProofs.lean): both descriptions read the same words and rules from a version script, and give a definition with a plain name the same version. This is
   for scripts of ASCII characters, in GNU mode.
 - [ShortOrdersProofs](../verification/ShortOrdersProofs.lean): all of `Orders` (`Loaded.orders`), apart from what `TidyFile` lists because the detailed description doesn't say it: only known tags, no
@@ -181,7 +181,7 @@ A program or shared library is right if, for some placement of its sections:
 5. **Late calls.** If a function is bound at its first call, the code that runs until then gives the loader the number of the right entry. The word stays writable, and the
    loader finds the words of the GOT that it needs for itself.
 6. **Exports.** Each hash table leads to each exported name with its version, address, kind, size, binding and visibility, and to nothing else.
-   A library exports what visibility and the version script allow. A program exports what its libraries mention, and what `-E` or a dynamic list asks for.
+   A library exports what visibility and the version script allow. A program exports what its libraries mention ([with a choice](link-claim.md) if they have the name only as the other kind, function or data), and what `-E` or a dynamic list asks for.
 7. **Threads.** Each way to find a thread-local variable gives its place: a call of `__tls_get_addr`, a descriptor, or a distance from the thread pointer. A library can use such a distance
    if the loader fills it in and the file says so (DF_STATIC_TLS). A distance that the linker fixed is wrong there, since the library's block can be anywhere.
 8. **Constructors and destructors.** The loader is given the functions `_init` and `_fini` and the rows of constructors and destructors, complete and in order.

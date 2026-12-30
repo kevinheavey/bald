@@ -567,7 +567,7 @@ already open. That Bald opens the same files with the same options belongs to 12
 - The same objects and the same libraries. The order of the objects can differ: in a group of archives, Bald puts a member that is loaded later beside the others of
   its archive, and GNU ld and the Lean linker put it last. So the statement identifies a file by its name, and by a number if several files have the same.
 - The same definition for each name that a kept relocation, an unwind record of kept code, the entry point, `-u` or an export uses. Other names can differ.
-- The same exports. Some more are allowed, such as `_end` (`incidental`).
+- The same exports. Some more are allowed, such as `_end` (`incidental`), and a name that [every library has as the other kind](link-claim.md) (`exportable`).
 - Which sections stay is Bald's choice. They only have to include what the loader runs, the definitions of the names above, and all that the kept
   sections and their unwind records refer to. A section `x` belongs to that if a kept section uses `__start_x`, and of `.tm_clone_table` all parts stay or none. `Fits.home` and `Fits.closed` say this in the form that the later stages need.
 - With `--gc-sections`, Bald can keep more sections than the Lean linker. `Chosen.Claim` then says that Bald keeps the program with some of the sections that `Selection.allows` permits, and that its choice
@@ -981,7 +981,7 @@ What it takes from other stages:
 
 | Field of `Wanted` | Contents | From |
 | --- | --- | --- |
-| `offers` | The exported names: version, binding, visibility, kind and size. The value, and whether it moves with the image or stays | 122. The value from 125, or from 123 if a PLT entry stands for an indirect function |
+| `offers` | The exported names: version, binding, visibility, kind and size (always those of the definition, though `Means` allows a weak one the type of a library's). The value, and whether it moves with the image or stays | 122. The value from 125, or from 123 if a PLT entry stands for an indirect function |
 | `copies` | The variables that the loader copies, under all names that the library gives them, and which of these need a version | 123, with addresses from 125 |
 | `requests` | The names that relocations ask for, whether the file can do without them, and the PLT entry that is the address of a function for all files | 122 and 123 |
 | `versions`, `features`, `others` | The versions to define, versions to need without a symbol, and global names in sections that no loader maps | 122 |

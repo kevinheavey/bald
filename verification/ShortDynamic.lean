@@ -90,12 +90,25 @@ def Symbol.settled (x : Inputs) (i : Nat) (s : Symbol) : Symbol := if s.bind ≠
 /-- The files whose sections go into the output. -/
 def objects (x : Inputs) : Inputs := (plainObjects x).mapIdx fun i o => {o with symbols := o.symbols.map (·.settled x i)}
 
-/-- A library refers to the name or defines it, so it has to see the program's definition. `n` is the name in the object file, perhaps with a version. -/
-def mentioned (x : Inputs) (n : Name) : Bool :=
+/-- A library has such a row for the name. `n` is the name in the object file, perhaps with a version. -/
+def spoken (x : Inputs) (counts : Object → NameRow → Bool) (n : Name) : Bool :=
   let names := match splitName n with
     | (base,none) => [base]
     | (base,some (v,default)) => versioned base v :: if default then [base] else []
-  (libraries x).any fun o => o.rows.any fun r => r.bind != 0 && r.names.any names.contains
+  (libraries x).any fun o => o.rows.any fun r => r.bind != 0 && counts o r && r.names.any names.contains
+
+/-- A library refers to the name or defines it, so it may see the program's definition. -/
+def mentioned (x : Inputs) (n : Name) : Bool := spoken x (fun _ _ => true) n
+
+/-- One type is that of a function and the other that of data. -/
+def otherKind (a b : Nat) : Bool := a != 0 && b != 0 && (a == 2 || a == 10) != (b == 2 || b == 10)
+
+/-- The row can stand for something of type `kind`. For LLD each can. -/
+def NameRow.suits (kind : Nat) (o : Object) (r : NameRow) : Bool := o.lld || r.place == 0 || !otherKind r.kind kind
+
+/-- A library has to see the program's definition of type `kind`. If each has only a function of this name and the program a variable, or the other way around,
+GNU ld decides by the order of the files. -/
+def mustShow (x : Inputs) (kind : Nat) (n : Name) : Bool := spoken x (NameRow.suits kind) n
 
 /-- A library of the command needs one that the command doesn't have. Linkers differ in whether they look for it. -/
 def behind (x : Inputs) : Bool := (libraries x).any fun o => (tags o.bytes).any fun t => t.1 == 1 && !((libraries x).map (·.needed)).contains (string o.bytes t.2)
@@ -208,8 +221,14 @@ def listed (n : Name) : Bool := (ruleFor ((readRules c.lists).getD []) n).isSome
 def offers (n : Name) : Option (Option Version × Bool) :=
   if visibility x n = 0 ∨ visibility x n = 3 then (ownDefinition x n).bind fun d => tagged c d.2 else none
 
-/-- Other files have to find the definition: every one of a library, and those of a program that its libraries mention or that the command asks for. -/
-def wantedOutside (n : Name) : Bool := c.shared || c.exports || listed c n || c.shown.any (fits · n) || (ownDefinition x n).any fun d => mentioned x d.2
+/-- Other files find the definition: every one of a library, and those of a program that the command asks for or that its libraries make it show. -/
+def outside (known : Nat → Name → Bool) (n : Name) : Bool := c.shared || c.exports || listed c n || c.shown.any (fits · n) || (ownDefinition x n).any fun d => known d.1 d.2
+
+/-- Other files may find it. -/
+def wantedOutside (n : Name) : Bool := outside x c (fun _ => mentioned x) n
+
+/-- They have to. -/
+def requiredOutside (n : Name) : Bool := outside x c (mustShow x) n
 
 /-- A library uses its own definition, whatever others define. For an indirect function or a thread-local variable, the options leave this
 to the linker, since GNU ld doesn't follow them there. `unasked` has its choice. -/
@@ -302,18 +321,18 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   -- In a file that moves, SHN_ABS says that the value doesn't.
   (num b 16 2 = 3 → r.kind ≠ 6 → (r.place = 0xfff1 ↔ t matches .number _)) ∧
   -- `--defsym` can name a thread-local variable.
-  if s.kind = 6 ∨ s.same.isSome = true ∧ r.kind = 6 then r.kind = 6 ∧ (s.same.isSome = true ∨ r.size = s.size) ∧ a = (template (headers b)).elim 0 (·.address)+r.value
+  if s.kind = 6 ∨ s.same.isSome = true ∧ r.kind = 6 then r.kind = 6 ∧ (s.same.isSome = true ∨ r.size = s.size ∨ s.size = 0) ∧ a = (template (headers b)).elim 0 (·.address)+r.value
   -- An indirect function that has a second address is an ordinary function there, under all of its names.
   else if s.kind = 10 then (match l.stub a with
     | none => r.kind = 10 ∧ r.value = a
     | some p => r.kind = 2 ∧ r.value = p)
-  -- A linker can take the type and size from a library if the object has none.
+  -- A linker can take the type and size from a library if the object has none, and the type if the definition is weak.
   else r.value = a ∧ (s.kind = 0 ∧ r.kind ≤ 2 ∨
     if s.common then
       -- COMMON storage grows to the size of a library's variable. Nothing else is there.
       r.kind = 1 ∧ (commonSize y s.name).1 ≤ r.size ∧ (∀ d ∈ supplied x s.name, (d.1.lld = true ∨ d.2.bind = 1) → d.2.kind = 1 → d.2.size ≤ r.size) ∧
       ∀ d ∈ l.data y, d.1 = a ∨ d.1+d.2.1 ≤ a ∨ a+r.size ≤ d.1
-    else r.kind = s.kind ∧ r.size = s.size)
+    else (r.kind = s.kind ∨ s.bind = 2 ∧ s.kind ≤ 2 ∧ r.kind ≤ 2) ∧ (r.size = s.size ∨ s.size = 0))
 
 /-- The definition is in a section that takes no memory, such as Rust's metadata. Then the row for its name says nothing. -/
 def Unloaded (o i : Nat) : Prop := match (objects x)[o]!.symbols[i]!.target o with
@@ -336,7 +355,7 @@ structure Exports : Prop where
   alike : tables b ≠ [] ∧ ∀ t ∈ tables b, ∀ u ∈ tables b, ∀ n, ∀ i ∈ t n, (nameRow b i).place ≠ 0 ∨ (nameRow b i).value ≠ 0 → i ∈ u n
   /-- With `--gc-sections`, a program can leave out what only `-E` or a list asks for. -/
   complete : ∀ o i, Wins (objects x) o i → let s := (objects x)[o]!.symbols[i]!
-    (offers x c s.name).isSome = true → wantedOutside x c s.name = true →
+    (offers x c s.name).isSome = true → requiredOutside x c s.name = true →
       (∃ t ∈ tables b, ∃ j ∈ t (splitName s.name).1, Presents x c b l o i (nameRow b j)) ∨ Unloaded x o i ∨
       c.collect = true ∧ c.shared = false ∧ (ownDefinition x s.name).all (fun d => !mentioned x d.2) = true ∧ (o,s.place) ∉ l.kept
   honest : ∀ t ∈ tables b, ∀ n, ∀ j ∈ t n, let r := nameRow b j

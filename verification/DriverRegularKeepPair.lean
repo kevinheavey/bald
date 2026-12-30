@@ -69,7 +69,7 @@ theorem fits : (observed pair base).Fits program := by
   let c := observed pair base
   have static : program.options.static = true := by kernel_rfl
   have exports : c.misexported program = [] := by
-    simp [Chosen.misexported,exported,static,show c.exports = {} from rfl]
+    simp [Chosen.misexported,exported,exportable,exportedFor,static,show c.exports = {} from rfl]
   have defs : (c.moved program).isEmpty = true := by
     have h := DriverHomePair.passes c rfl
     exact congrArg Prod.snd (Option.some.inj h)

@@ -45,7 +45,7 @@ def offer (k : Key) (entered : Bool) : Option Offer := (c.worth k entered).map f
     moves := c.view.kind != 2 && !(c.place k matches .absolute _), fixed := c.view.kind != 2 && (c.place k matches .absolute _) }
 
 /-- The exported names with their symbols. -/
-def offered : List (Offer × Nat) := (exported c.options c.link).filterMap fun k => do
+def offered : List (Offer × Nat) := (exportable c.options c.link).filterMap fun k => do
   let row ← c.places.row[k]?
   let (info,_,_) ← c.view.attributes c.bytes row
   return (← c.offer k (c.indirect k && info%16 == 2),row)
@@ -94,7 +94,7 @@ def leading : Nat := match c.view.tags.lookup 7, c.view.tags.lookup 8 with
 
 /-- The versions that the file defines: those of the script and, in a program, those of its symbols. -/
 def defines : List (List Nat) :=
-  let used := (exported c.options c.link).filterMap fun k => ((ownVersion c.plan k).map fun t => letters t.1).filter (· != [])
+  let used := ((exportable c.options c.link).filter fun k => (c.places.row[k]?).isSome).filterMap fun k => ((ownVersion c.plan k).map fun t => letters t.1).filter (· != [])
   (c.options.versions.nodes.map (·.name) ++ used).eraseDups.filter (· != [])
 
 def wanted : Wanted × Rows :=

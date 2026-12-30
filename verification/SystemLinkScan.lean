@@ -80,12 +80,24 @@ def Resolved.Known (r : Resolved) (lld : Bool) (n : String) : Prop :=
 def mentioned (lld : Bool) (r : Resolved) : HashSet String :=
   .ofList ((r.libraries.toList ++ r.outside).flatMap fun l => l.symbols.toList.flatMap (·.mentions lld))
 
-/-- Regular definitions in the dynamic symbol table. -/
-def exported (o : Options) (l : Linkage) : List Key :=
+/-- One is the type of a function and the other that of data. A symbol without a type is neither. -/
+def otherKind (a b : Nat) : Bool := a != 0 && b != 0 && (a == 2 || a == 10) != (b == 2 || b == 10)
+
+/-- A library around the program refers to this name, or has a definition of it that can be of the same kind as one of the type `kind`. -/
+def Resolved.Shares (r : Resolved) (kind : Nat) (n : String) : Prop :=
+  ∃ lib, (lib ∈ r.libraries ∨ lib ∈ r.outside) ∧ ∃ s ∈ lib.symbols, n ∈ s.mentions false ∧ (s.defined = true → otherKind s.kind kind = false)
+
+/-- All such names. -/
+def suited (r : Resolved) (kind : Nat) : HashSet String :=
+  .ofList ((r.libraries.toList ++ r.outside).flatMap fun l => l.symbols.toList.flatMap fun s =>
+    if s.defined && otherKind s.kind kind then [] else s.mentions false)
+
+/-- Regular definitions that can be in the dynamic symbol table, if `used` has the names that a library makes a program export. It gets the type of the definition. -/
+def exportedFor (o : Options) (l : Linkage) (used : Nat → HashSet String) : List Key :=
   if o.static then [] else
-  let used := mentioned o.lazy l.source
   (List.range l.source.globals.size).filter fun k =>
     let g := l.source.globals[k]!
+    let used := used (((l.definition k).map (·.2.kind)).getD 0)
     (g.visibility == 0 || g.visibility == 3) &&
       (match l.place k with
         -- GNU ld also exports symbols of sections that are not in memory. Nothing can use them.
@@ -100,6 +112,24 @@ def exported (o : Options) (l : Linkage) : List Key :=
         -- For GNU ld, `x@@V` also answers to `x@V`.
         !o.lazy && ((l.definition k).any fun (_,s) => (definedNames s.name).any used.contains) ||
         o.exportData && (l.definition k).any (fun (_,s) => isData o s.kind) || listed o g.name)
+
+/-- The definitions that others may find: those that some library mentions. -/
+def exportable (o : Options) (l : Linkage) : List Key :=
+  let all := mentioned o.lazy l.source
+  exportedFor o l fun _ => all
+
+/-- The definitions that others have to find. If all libraries with the name have it as the other kind, a function where the program has data or the other way around,
+GNU ld exports it only in some orders of the files: not if the program's definition comes first or is tentative, and not if the library's has a version. We leave it out.
+A library then uses its own function, and does not land in a variable of the program. LLD exports the name in any case. -/
+def exported (o : Options) (l : Linkage) : List Key :=
+  if o.lazy then exportable o l else
+    let (all,functions,data) := (mentioned false l.source,suited l.source 2,suited l.source 1)
+    exportedFor o l fun kind => if kind == 0 then all else if kind == 2 || kind == 10 then functions else data
+
+/-- The types and sizes that the inputs give symbols of this name. -/
+def Resolved.namesakes (r : Resolved) (name : String) : List (Nat × Nat) :=
+  (r.files.toList.flatMap fun f => (f.symbols.toList.filter fun y => y.binding != 0 && (definedNames y.name).contains name).map fun y => (y.kind,y.size)) ++
+    r.libraries.toList.flatMap fun l => (l.symbols.toList.filter (·.name == name)).map fun y => (y.kind,y.size)
 
 structure Plan where
   options : Options

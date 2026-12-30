@@ -122,12 +122,12 @@ theorem exported_resolver {k : Key} {r : NameRow} (e : Exported c k r) (sort_ : 
   rw [place] at leads
   dsimp only at leads
   have known : r.kind = 10 ∨ c.indirect k = true ∧ r.kind = 2 := by
-    rcases e.kind with same | ⟨own,two | ten⟩ | ⟨⟨_,layout⟩,_⟩ | ⟨⟨_,layout⟩,_⟩
+    rcases e.kind with same | ⟨own,two | ten⟩ | ⟨⟨_,layout⟩,_⟩ | ⟨few,_⟩
     · exact .inl (same.trans sort_)
     · exact .inr ⟨own,two⟩
     · exact .inl ten
     · rw [place] at layout; cases layout
-    · rw [place] at layout; cases layout
+    · rw [sort_] at few; omega
   have thread : ¬(c.link.source.files[g']!.sections[n]!).tls = true := by rw [code.1]; decide
   rcases known with ten | ⟨own,two⟩
   · have at_ : c.home (g',n) off = some r.value := by
@@ -183,7 +183,7 @@ theorem Loaded.presents (h : Loaded c moves) {r : Request} {o i : Nat} {k : Key}
     (flat : ∀ q, (origin_ c q).tls = true → Case.mergeable (origin_ c q) = false ∧ common q = none)
     (direct : (objects x)[o]!.symbols[i]!.kind ≠ 10 → c.indirect k = false)
     (resolver : (objects x)[o]!.symbols[i]!.kind = 10 → ∃ g n off f, Resolver l c common k (nameRow c.bytes row) g n off f)
-    (storage : let s := (objects x)[o]!.symbols[i]!; s.common = true → s.kind = 1 ∧ (commonSize (objects x) s.name).1 ≤ (nameRow c.bytes row).size ∧
+    (storage : let s := (objects x)[o]!.symbols[i]!; s.common = true → s.bind ≠ 2 ∧ s.kind = 1 ∧ (commonSize (objects x) s.name).1 ≤ (nameRow c.bytes row).size ∧
       (∀ d ∈ supplied x s.name, (d.1.lld = true ∨ d.2.bind = 1) → d.2.kind = 1 → d.2.size ≤ (nameRow c.bytes row).size) ∧
       ∀ e ∈ l.data (objects x), e.1 = l.address (objects x) (s.target o) ∨ e.1+e.2.1 ≤ l.address (objects x) (s.target o) ∨
         l.address (objects x) (s.target o)+(nameRow c.bytes row).size ≤ e.1) : Presents x r c.bytes l o i (nameRow c.bytes row) := by
@@ -250,45 +250,45 @@ theorem Loaded.presents (h : Loaded c moves) {r : Request} {o i : Nat} {k : Key}
       rw [at_]
       exact exported_resolver e (by rw [sort_,kinds,ten]) z.place z.home z.code z.kind z.stub z.lone
     · have own := direct ten
-      by_cases bare : Given c k (nameRow c.bytes row)
-      · have zero : s.kind = 0 := by rw [← kinds,← sort_]; exact bare.2.1
-        rw [ite_eq_right (by rw [plain]; simp [zero]),ite_eq_right ten]
-        rcases (exported_place (g := .fixed c.bytes []) ad e.leads lt meets known own block flat).2 with ⟨yes,_⟩ | ⟨_,at_⟩
-        · have := threads.mp yes; omega
-        · exact ⟨at_,.inl ⟨zero,bare.2.2.1⟩⟩
-      have sort_ : (nameRow c.bytes row).kind = s.kind := by
+      have weak : (defined c k).2.1 = s.bind := by rw [facts]; exact binding
+      have sort_ : (nameRow c.bytes row).kind = s.kind ∨ (s.kind = 0 ∨ s.bind = 2 ∧ s.kind ≤ 2) ∧ (nameRow c.bytes row).kind ≤ 2 := by
         rcases e.kind with same | ⟨no,_⟩ | ⟨layout,_⟩ | given
-        · exact same.trans (sort_.trans kinds)
+        · exact .inl (same.trans (sort_.trans kinds))
         · rw [own] at no; cases no
         · exact absurd layout placed
-        · exact absurd given bare
-      have extent : (nameRow c.bytes row).size = y.size := by
+        · obtain ⟨few,two,_⟩ := given
+          rw [sort_,kinds,weak] at few
+          exact .inr ⟨few,two⟩
+      have extent : (nameRow c.bytes row).size = y.size ∨ y.size = 0 := by
         rcases e.size with no | same | ⟨layout,_⟩ | given
         · rw [own] at no; cases no
-        · exact same.trans extent
+        · exact .inl (same.trans extent)
         · exact absurd layout placed
-        · exact absurd given bare
+        · exact .inr (extent.symm.trans given.1)
       have place := (exported_place (g := .fixed c.bytes []) ad e.leads lt meets known own block flat).2
       by_cases six : s.kind = 6
       · rw [ite_eq_left (.inl six)]
         rcases place with ⟨_,at_⟩ | ⟨no,_⟩
-        · refine ⟨sort_.trans six,.inr ?_,at_⟩
-          refine extent.trans (sizes ?_)
+        · refine ⟨by omega,.inr ?_,at_⟩
+          rw [← sizes ?_]
+          · exact extent
           cases common_ : s.common with
           | false => rfl
-          | true => have := (storage common_).1; omega
+          | true => have := (storage common_).2.1; omega
         · exact absurd (threads.mpr six) no
       · rw [ite_eq_right (by rw [plain]; simp [six]),ite_eq_right ten]
         rcases place with ⟨yes,_⟩ | ⟨_,at_⟩
         · exact absurd (threads.mp yes) six
-        · refine ⟨at_,.inr ?_⟩
+        · by_cases zero : s.kind = 0 ∧ (nameRow c.bytes row).kind ≤ 2
+          · exact ⟨at_,.inl zero⟩
+          refine ⟨at_,.inr ?_⟩
           split
           · rename_i common_
-            obtain ⟨one,rest⟩ := storage common_
+            obtain ⟨two,one,rest⟩ := storage common_
             rw [name] at rest
-            exact ⟨sort_.trans one,rest⟩
+            exact ⟨by omega,rest⟩
           · rename_i no
-            exact ⟨sort_,extent.trans (sizes (by simpa using no))⟩
+            exact ⟨by omega,sizes (by simpa using no) ▸ extent⟩
 
 /-- **Each name that the Lean linker exports has a row that the loader finds.** So the clause `Exports.complete` holds for a definition of which `presents` speaks. That the Lean linker
 exports what the short description asks for is a premise. -/
@@ -299,8 +299,8 @@ theorem Loaded.complete_row (h : Loaded c moves) (hash : c.hashed = true) (tagge
     ∃ t ∈ tables c.bytes, ∃ j ∈ t base, Presents x r c.bytes l o i (nameRow c.bytes j) := by
   unfold Case.exports at ok
   rw [loaded] at ok
-  simp only [Bool.not_true,Bool.false_or,List.all_eq_true] at ok
-  obtain ⟨j,at_,shown⟩ := any_some (ok k listed)
+  simp only [Bool.not_true,Bool.false_or,Bool.and_eq_true,List.all_eq_true] at ok
+  obtain ⟨j,at_,shown⟩ := any_some (ok.1 k listed)
   obtain ⟨says,name⟩ := presents j at_ shown
   have place := (h.exported_row shown).1.place
   obtain ⟨t,mt,there⟩ := h.defined_found hash tagged readable (inside j at_) place

@@ -3226,10 +3226,15 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 Bald calls it only if a file has a name with `@`, or for `--defsym`, `--just-symbols` and similar (`may_version` in [bald-resolve-run](../crates/bald-resolve-run/src/lib.rs)). The same holds for
 `simple` in `bald-resolve-dso-commons`, about tentative storage that meets a library's definition. The rest of that crate has not been tried.
 
-**Where the claim is false today.** A library in the link defines a name that the linker can make itself. Bald does what GNU ld does. Proofs leave these links out until the changes land:
-- `end`, `edata`, `etext`, `_etext`, `__etext` and `__executable_start` are exported, which `incidental` does not allow. Stream 120 changes it.
-- `__start_x`, `__stop_x`, `__tdata_start`, the bounds of the constructor arrays, `__rela_iplt_start` and `__GNU_EH_FRAME_HDR`: the Lean linker differs in some kinds of output. Stream 129 has them.
-- SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
+**Links where the claim was false.** A library in the link defines a name that the linker can make itself. Stream 143 linked 23 such names in 4,488 small links of all kinds, and compared Bald and GNU ld with the claim:
+- `end`, `edata`, `etext`, `_etext`, `__etext`, `__executable_start`, `__start_x` and `__stop_x`: the file exports the linker's own ones with the type and size of the library's variable. The claim allows this (`lends`).
+- `__rela_iplt_start` and `__rela_iplt_end`: a program with a loader has no list between them, and can use one without the other. The claim then gives both the same address (`Places.paired`).
+- No difference for `__tdata_start`, `__GNU_EH_FRAME_HDR` and the bounds of the constructor arrays.
+- SHF_LINK_ORDER sections whose owner lost its COMDAT group: all linkers drop them, and in 360 links the claim agrees.
+
+In `system_link_meaning.py`, `limits` and `other_kinds` keep links of each sort. What stays refused, or differs on purpose:
+- The library defines `__ehdr_start`: GNU ld takes the library's, but LLD, Bald and the Lean linker their own.
+- A library refers to a name that the linker hides. Bald and the Lean linker refuse the link. GNU ld makes a program that doesn't start.
 
 **Next**
 1. Replace `SameGlobal` in [ImportedLibraries](../verification/aeneas/ImportedLibraries.lean) by types that both entries share, once stream 75 has them.

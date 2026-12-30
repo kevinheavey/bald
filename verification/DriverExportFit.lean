@@ -12,7 +12,7 @@ variable {p : Selection} {c : Chosen} {x : Export}
 theorem discrepancy :
     x ∈ c.misexported p ↔
       (x ∈ (exported p.options p.link).map (Chosen.exportOf p) ∧ x ∉ c.exports) ∨
-      (x ∈ c.exports ∧ x ∉ (exported p.options p.link).map (Chosen.exportOf p) ∧
+      (x ∈ c.exports ∧ x ∉ (exportable p.options p.link).map (Chosen.exportOf p) ∧
         Chosen.incidental p x = false) := by
   simp [Chosen.misexported,HashSet.mem_toList,HashSet.mem_ofList,
     HashSet.contains_eq_false_iff_not_mem]
@@ -21,7 +21,7 @@ theorem discrepancy :
 symbols when the actual selection witnesses them. -/
 theorem static_discrepancy (fixed : p.options.static = true) :
     x ∈ c.misexported p ↔ x ∈ c.exports ∧ Chosen.incidental p x = false := by
-  simp [discrepancy,exported,fixed]
+  simp [discrepancy,exported,exportable,exportedFor,fixed]
 
 theorem no_exports (fixed : p.options.static = true) (empty : c.exports = {}) :
     c.misexported p = [] := by

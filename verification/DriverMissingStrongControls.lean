@@ -21,9 +21,11 @@ theorem fits : report.Fits program := by
   apply List.all_eq_true.mp
   have exports : (exported program.options program.link).map (Chosen.exportOf program) =
       [("_start",none),("f",none)] := by cbv
+  have possible : (exportable program.options program.link).map (Chosen.exportOf program) =
+      [("_start",none),("f",none)] := by cbv
   have same : report.misexported program = [] := by
     unfold Chosen.misexported
-    rw [exports]
+    rw [exports,possible]
     change report.exports.toList.filter (fun x => !report.exports.contains x) ++
       report.exports.toList.filter (fun x => !report.exports.contains x && !Chosen.incidental program x) = []
     apply List.append_eq_nil_iff.mpr

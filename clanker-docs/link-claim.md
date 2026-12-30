@@ -151,6 +151,12 @@ The first run found contradictions in GNU mode, too. Now there is none:
   definition (`Plan.idle`), so a linker may refuse the link, as the Lean linker does, or not.
 - GNU ld exports a plain number (`v=5`, without a type and a size) with the type and size that the name has in another file: tentative storage, an earlier weak definition or a library. The Lean linker does the same.
   Bald does so only for tentative storage, and sometimes takes the size alone from a library. Nothing uses them for a number, so the claim allows both. LLD and Bald in its mode export the number as it is.
+  The claim allows the same for every definition without a type or a size, and for the type of a weak one. None gets the type of an indirect function, since the loader would call it.
+- A program and a library define the same name, one as a function and the other as data. The claim lets the file export the program's definition or not, if every library that has the name has it as the other kind and nothing else asks
+  for the export: no `-E`, dynamic list or library that refers to the name (`exported` and `exportable` in [SystemLinkScan](../verification/SystemLinkScan.lean)). A symbol without a type is of neither kind. The reason: without the export the library keeps
+  using its own function instead of landing in a variable of the program, and GNU ld decides by the order of the files. It does not export if the program's definition comes first or is tentative (COMMON), or if the library's has a version. Otherwise it does.
+  That is from all 576 pairs of kinds, bindings and orders of one program and one library, linked with GNU ld 2.42. Bald does the same there. With three files it differs in two orders:
+  function in a library, then COMMON, then a definition; and definition, then the name with a version in a library as a function and in another as data. There GNU ld leaves out an export that the claim asks for. LLD always exports, so for LLD the claim asks for it. The Lean linker leaves the export out in GNU mode.
 - The Lean linker now drops a section with `SHF_LINK_ORDER` in spite of its `__start_x`, has no `__rel_iplt_start` on x86-64, and refuses names that GNU ld gives a useless
   value (`Fate.stray`): limits of a section that is not loaded or went away, and definitions in excluded sections.
 

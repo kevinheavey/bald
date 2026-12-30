@@ -7,15 +7,15 @@ open SystemLink SystemLink.Meaning SystemLink.Stages
 open DriverVisibilityFit (RegularRows)
 variable {p : Selection} {c : Chosen} {log : List Note}
 
-/-- **No exported name has another visibility than in the Lean linker**, if objects define all of them and Bald gives each name that the notes leave visible the visibility
+/-- **No name that can be exported has another visibility than in the Lean linker**, if objects define all of them and Bald gives each name that the notes leave visible the visibility
 that they ask for (`BindFinish.visible_exact`). `DriverVisibilityFit.choice` has the notes and `rows` of a link. -/
 theorem shown_open (rows : RegularRows p log) (agree : ∀ (n : String) v, c.visibility[n]? = some v → noted log n = 0 ∨ noted log n = 3 → v = noted log n)
-    (regular : ∀ k ∈ exported p.options p.link, ∃ f i, p.link.source.globals[k]!.owner = .regular f i) : c.shown p = [] := by
+    (regular : ∀ k ∈ exportable p.options p.link, ∃ f i, p.link.source.globals[k]!.owner = .regular f i) : c.shown p = [] := by
   apply List.eq_nil_iff_forall_not_mem.mpr
   intro k mem
   obtain ⟨key,bad⟩ := List.mem_filter.mp mem
   obtain ⟨f,i,owner⟩ := regular k key
-  unfold exported at key
+  unfold exportable exportedFor at key
   split at key
   · cases key
   obtain ⟨range,check⟩ := List.mem_filter.mp key

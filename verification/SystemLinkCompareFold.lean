@@ -39,7 +39,7 @@ def Folding.unique (f : Folding) (p : Plan) : HashSet (Nat × Nat) := Id.run do
       if s < file.symbols.size then
         if let some x := place (l.key i s) then
           if !ignored x then out := out.insert x
-  for k in exported p.options l do
+  for k in exportable p.options l do
     if let some x := place k then
       if !ignored x then out := out.insert x
   for name in f.keep do

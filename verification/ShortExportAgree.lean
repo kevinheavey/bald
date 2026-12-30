@@ -53,6 +53,7 @@ structure Exporting where
   wins : Nat → Nat → Bool
   offers : Name → Option (Option Version × Bool)
   wanted : Name → Bool
+  required : Name → Bool
   visibility : Name → Nat
   /-- A library mentions the definition of the name. -/
   mentioned : Name → Bool
@@ -83,6 +84,7 @@ def exporting (x : Inputs) (r : Request) (c : Case) : Exporting where
   wins := wins (objects x)
   offers := offers x r
   wanted := wantedOutside x r
+  required := requiredOutside x r
   visibility := visibility x
   mentioned := fun n => (ownDefinition x n).any fun d => mentioned x d.2
   supplied := supplied x
@@ -92,7 +94,7 @@ def exporting (x : Inputs) (r : Request) (c : Case) : Exporting where
     wins (objects x) o i && (splitName (objects x)[o]!.symbols[i]!.name).1 == n).map (o,·)
   defined := fun n => (ownDefinition x n).isSome
   behind := behind x
-  key := fun j => (SystemLink.exported c.options c.link).find? fun k => c.places.row[k]? == some j
+  key := fun j => (SystemLink.exportable c.options c.link).find? fun k => c.places.row[k]? == some j
   copies := (entries c.bytes).filter (·.kind == 5)
   rows := Object.rows
 
@@ -117,7 +119,7 @@ def stands (o i : Nat) (k : Key) : Bool :=
   let thread := match s.target o with | .inside g n _ => c.link.source.files[g]!.sections[n]!.tls | _ => false
   (c.link.definition k).any (fun (_,y) => y.binding == s.bind && y.kind == s.kind && if s.common then
       -- COMMON storage has the size that the objects ask for, and that is enough for the variable of a library.
-      !s.absolute && s.kind == 1 && y.size != 0 && (commonSize t.objects s.name).1 == y.size && (t.supplied s.name).all (fun d => !(d.1.lld || d.2.bind == 1) || d.2.kind != 1 || d.2.size ≤ y.size)
+      s.bind != 2 && !s.absolute && s.kind == 1 && y.size != 0 && (commonSize t.objects s.name).1 == y.size && (t.supplied s.name).all (fun d => !(d.1.lld || d.2.bind == 1) || d.2.kind != 1 || d.2.size ≤ y.size)
     else y.size == s.size) &&
     s.name == letters (c.label k) && s.same.isNone && meets common (c.place k) (s.target o) && thread == (s.kind == 6) && (splitName s.name).1 == letters (Loaded.defined c k).1 &&
     k == c.link.key o i && o < c.link.source.files.size && i < c.link.source.files[o]!.symbols.size && (s.kind != 10 || resolver c k) &&
@@ -134,7 +136,7 @@ def unloaded (o i : Nat) : Bool := match t.objects[o]!.symbols[i]!.target o with
 def exports (o i : Nat) : Bool :=
   let s := t.objects[o]!.symbols[i]!
   let k := c.link.key o i
-  s.same.isNone && (s.bind == 0 || s.place == 0) || !(t.offers s.name).isSome || !t.wanted s.name || !t.wins o i ||
+  s.same.isNone && (s.bind == 0 || s.place == 0) || !(t.offers s.name).isSome || !t.required s.name || !t.wins o i ||
     unloaded t o i ||
     t.collects && !t.mentioned s.name && !present c t.objects (o,s.place) || t.listed k && (c.places.row[k]?).all (· < c.places.count) && stands t c common o i k
 

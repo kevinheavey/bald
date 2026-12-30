@@ -141,11 +141,11 @@ theorem fits_iff (h : Selected p) (r : Regular p) (out : Report p c) :
     simp [homes k hk]
   have libs : c.sameLibraries p = true := by
     simp [Chosen.sameLibraries,out.libraries,Resolved.loads,r.libraries]
-  have vis : c.shown p = [] := by simp [Chosen.shown,exported,r.static]
+  have vis : c.shown p = [] := by simp [Chosen.shown,exportable,exportedFor,r.static]
   have exp : c.misexported p = [] := by
     unfold Chosen.misexported
     rw [out.exports]
-    simp [exported,r.static]
+    simp [exported,exportable,exportedFor,r.static]
   have kept := lost (p := p) (c := c) fun _ mem => retained h r out mem
   simp [Chosen.Fits,Chosen.conditions,sameFiles r out,libs,defs,vis,exp,kept]
 

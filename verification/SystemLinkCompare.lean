@@ -1308,11 +1308,15 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     let size := number c.b (p+16) 8
     let relay := size != own.size && own.kind == 2 && (relayAt c.b c.still s.value).any (·.size == size)
     require (bytes c.b (p+4)/16 == own.binding) s!"different binding of {describe c k}"
-    -- GNU ld exports a limit of the image like the variable of a library with the same name.
-    let named := (x.plan.place k matches .layout _) && limits.contains (ofLetters want.name) && x.plan.link.source.libraries.any fun l =>
+    -- GNU ld exports a limit of the image or of a section like the variable of a library with the same name.
+    let named := (x.plan.place k matches .layout _) && lends (ofLetters want.name) && x.plan.link.source.libraries.any fun l =>
       l.symbols.any fun y => y.defined && y.name == ofLetters want.name && y.kind == kind && y.size == size
-    require (named && bytes c.b (p+5) % 4 == own.visibility % 4 ||
-        (kind == own.kind || c.indirect k && kind == 10) && bytes c.b (p+5) % 4 == own.visibility % 4 && (size == own.size || relay || !plain && size == 0))
+    -- It gives a definition without a type or a size those of the same name elsewhere, and a weak one the type.
+    let theirs := fun (_ : Unit) => if c.indirect k then [] else x.plan.link.source.namesakes (ofLetters want.name)
+    let typed := kind == own.kind || c.indirect k && kind == 10 || (own.kind == 0 || own.binding == 2 && own.kind ≤ 2) && kind ≤ 2 &&
+      (theirs ()).any fun (n,_) => (if n == 10 then 2 else n) == kind
+    let sized := size == own.size || relay || !plain && size == 0 || own.size == 0 && (theirs ()).any (·.2 == size)
+    require (named && bytes c.b (p+5) % 4 == own.visibility % 4 || typed && bytes c.b (p+5) % 4 == own.visibility % 4 && sized)
       s!"different type or size of {describe c k}"
     if let .inside f n off := x.plan.place k then
       if let some i := c.atoms[(f,n)]? then
@@ -1320,6 +1324,13 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
         if mergeable d then require (off < d.size && c.same d off s.value) s!"different contents of {describe c k}"
     out := out ++ if plain then (start k s.value true relay).toArray else #[]
     if x.plan.place k matches .layout _ || !plain then out := out.push (← c.direct k s.value 0)
+  -- What the file exports although we don't. Only the check of `Means` says whether it is right.
+  for k in exportable x.plan.options x.plan.link do
+    if x.tables.rowOf.contains k then continue
+    let (name,tag) := spareExport x.plan k
+    for i in c.rows.getD name [] do
+      if let some s := (c.v.symbol c.b i).filter fun s => s.defined && s.tag == tag then
+        out := out ++ (start k s.value true false).toArray
   if x.plan.options.kind != .shared then
     let entry := x.plan.link.source.index[x.plan.options.entry.getD "_start"]?
     if let some k := entry then out := out ++ (start k c.v.start false false).toArray
