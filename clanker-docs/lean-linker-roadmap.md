@@ -2162,7 +2162,7 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   `example_scans` meets all conditions of `file_scanned` with one file. No example meets those of `scan_complete_of`: `Understood` contains a whole run of the
   reference on a command and its files, which nobody has evaluated in the kernel.
 
-**Stream 84, now** (session of stream 138): `merged_of_calls` in [MergeStageCalls](../verification/aeneas/MergeStageCalls.lean) proves `Merged` from the calls of
+**Stream 84, paused** since 2026-12-30 (session of stream 138). Everything that is proved is on `main`. `merged_of_calls` in [MergeStageCalls](../verification/aeneas/MergeStageCalls.lean) proves `Merged` from the calls of
 `merge_names`, `dedup_named` and `finish_merge_dedup`, one after another, whether Bald compares the bytes of strings or their hashes. `merged_of_grouped_calls` does the same for
 the route of giant links, with `scan` and `dedup_grouped` in place of `dedup_named`. [MergeCallsExample](../verification/aeneas/MergeCallsExample.lean) and
 [MergeGroupedExample](../verification/aeneas/MergeGroupedExample.lean) meet all their assumptions with [an object](../verification/MergeStageExample.lean) of two equal constants, and the checker runs the calls.
@@ -2173,6 +2173,7 @@ What they assume besides:
   (`grouped_of_files` in [MergeStageGiant](../verification/aeneas/MergeStageGiant.lean)),
 - of the parts of the reference, that they have the permissions of the output sections (`Shown`). That they are Bald's sections, with the same bytes and alignment, and one for each,
   follows from `parts_of_files` and `once_of_files` in [MergeStageInputs](../verification/aeneas/MergeStageInputs.lean), if `is_mergeable` accepted them (`Merges`),
+  no relocation table names them, not even an empty one, and Bald expanded no compressed section of the file while parsing it (`SameFile.plain`),
 - of the driver, that it places the merge inputs as listed and keeps the finished sections or makes them larger (`Collected`, `laid`),
 - that no section is GNU MBIND,
 - that no two strings of the link have the same hashes, if Bald compares those.
@@ -2182,9 +2183,15 @@ keeps their order, that the shards of a name do not overlap, that two results ei
 and have equal bytes, and that a relocation is given the place of the fragment it points into.
 
 **Next**
-- Prove `Scanned_` from the scans: `scan_merge_sections_dispatch` in `bald-layout-bin-merge-scan` cuts each section, finds equal ones (`group_equal`) and counts the fragments.
+- Prove `Scanned_` from the scans (begun on `claude/stream-138-scan`, whose catalog entry translates the scan as far as Aeneas goes. It waits for stream 157: a closure of another crate
+  that adds with a check, as in `b34e05d171` on `claude/stream-138-reduced`): `scan_merge_sections_dispatch` in `bald-layout-bin-merge-scan` cuts each section, finds equal ones (`group_equal`) and counts the fragments.
   [MergeSplit](../verification/aeneas/MergeSplit.lean) to [MergeParallel](../verification/aeneas/MergeParallel.lean) and [MergeEqual](../verification/aeneas/MergeEqual.lean) have its parts.
-- Prove `ReadHeaders` in [MergeStageFiles](../verification/aeneas/MergeStageFiles.lean) from the driver: `mergeable_exact` gives `Merges`, and `collect_merge_inputs` should list each section once.
+- Prove `ReadHeaders` in [MergeStageFiles](../verification/aeneas/MergeStageFiles.lean) from the driver. `collect_merge_inputs` lists each section once that has the class for merging
+  (`listed` in [CollectedInputs](../verification/aeneas/CollectedInputs.lean)), if the words of a file have different sections. `Walk::decide` gives this class only to a section
+  of whole read-only entries that has no relocations (`decided` in [DecidedMerge](../verification/aeneas/DecidedMerge.lean)). What is left is the loop between them, `prepass_file`, which waits for stream
+  157: Aeneas stops at two vectors of borrows of which one isn't returned, if the loop can also return early, and at a write through `&mut self` where `self` is an enum of two mutable slices
+  (`ActiveBuffer::push`). What is also left is the step from `Accepts` to `Merges`: that both translations read the same file, that a section without relocations is named by
+  no table, and what the parser checks (that the section lies in the file).
   That the headers are those of the sections is proved (`read_header_sound`).
 - Tables that are left for later: only names that are not loaded have those (`RouteLeaves.ready`), and `Merged` is about loaded sections. Their rows (`expand_results` with the
   bases of the shards, in `deferred_tables`) matter for `.comment` and the debug sections.
@@ -4002,7 +4009,9 @@ tags](wasm-link-claim.md#table-entries-and-the-modules-own-globals-and-tags).
 [The stage follows](wasm-link-claim.md#from-these-numbers-to-the-stage) from facts about the plain record `Assigned` (`Given`). A table there says which function of Bald
 gives each fact, and which are left.
 
-**Paused** since 2026-12-30: the session works on [merged sections of ELF links](#elf-first). Nothing is half done, and all theorems are on `main`.
+**Paused** since 2026-12-30. Nothing is half done, and all theorems are on `main`. Of the branches `claude/stream-138*`, three hold something that `main` lacks:
+`-reduced` and `-taken` (below), and `-strings`, with a proof that every name reads back from a table of strings. That one is about a rewritten `bald-string-tail`, so it has to be
+moved to the original code. `-scan` is for [merged sections of ELF links](#elf-first).
 
 **Waits for stream 157.** Once the fork is fixed, these functions translate, and what they owe can be proved. The programs are in `crates/bald-wasm-memory-values/src/reduced.rs` on
 `claude/stream-138-reduced`, which is not for `main`. Aeneas rejects a closure that captures something which holds a borrow in a closure or an iterator of its own (`own` is the smallest).
