@@ -112,7 +112,7 @@ modules = { Straight = [], RangeTree = ["find_hits", "build_tree", "overlapping"
 [x86-retpoline]
 roots = ["crate::write_x86_64_entry", "crate::x86_64_lazy_slot"]
 cases = "RetpolineEntryCases"
-modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "unbound"] }
+modules = { Straight = [], StubBytes = [], RetpolineEntry = ["bound", "lazy", "unbound"], RetpolineEntryExample = ["bound_written", "lazy_written"] }
 
 [icf-prefilter]
 roots = ["crate::duplicates::Counters::new", "crate::duplicates::Counters::insert", "crate::duplicates::Counters::repeated"]

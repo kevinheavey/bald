@@ -241,7 +241,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
-| [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
+| [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Paused: `link_enough` is proved, Bald's own tables are [not connected to it yet](#stream-123-slots) |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
 | [131](#stream-131-the-claim-for-webassembly) | Prove that a WebAssembly link by Bald is correct. [The claim](wasm-link-claim.md) and its stages are stated, and the order in which Bald reads files is proved. Then visibility, versions and version scripts for [ELF](#elf-first) | ELF first |
 | [132](#stream-132-the-claim-in-lld-mode) | Extend the ELF claim to LLD mode, which Bald uses by default | Now |
@@ -264,7 +264,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [149](#stream-149-pe-tables-exceptions-and-resources) | Prove that a PE file by Bald has the right exception rows, thread-local data, load configuration and resources | Now |
 | [150](#stream-150-reading-mach-o-links) | Prove that Bald reads the command line, archives, objects and stubs of a Mach-O link as the Lean linker does | Now |
 | [151](#stream-151-mach-o-fields) | Prove that Bald fills in the relocated fields, stubs and bytes of a Mach-O image as the claim asks. The words of optimization hints and the loop over a section's relocations are done | Paused for ELF. Three finished commits wait for 157 |
-| [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Now |
+| [152](#stream-152-mach-o-pointers-exports-and-startup) | Prove that a Mach-O image by Bald has the pointers, exports and initializers that the claim asks for | Stopped for [ELF](#elf-first) |
 | [153](#stream-153-mach-o-unwinding) | Prove that the unwinder finds the right record of each function in a Mach-O image by Bald | Stopped for [ELF](#elf-first) |
 | [154](#stream-154-mach-o-header-and-libraries) | Prove that Bald writes the header, libraries and load commands that a Mach-O link asks for | Finished |
 | [155](#stream-155-mach-o-liveness) | Prove that Bald keeps everything that a Mach-O image needs | Now |
@@ -2121,7 +2121,7 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - `program_section` and `library_section` say what a section of an executable and of a shared library
   [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. If the tables of the link hold
-  these notes, each relocation reaches its target (`program_served`, `library_served`). That they do (which slots relocations
+  these notes, the slots are [enough for the link](claim-stages.md#slots) (`link_enough`). That they do (which slots relocations
   share, copies, dynamic relocations) belongs to stream 123. `frame_notes` says what `.eh_frame` notes.
 - Prove `ScanClaim`. `refuses_of` in [RefusedUses](../verification/aeneas/RefusedUses.lean) derives `refuses` from stages 79 to 82 and one fact about Bald (`reports`):
   it refuses a link if a relocation of a loaded section that it keeps uses a name without a definition (`Unmet`). `diagnose_live_undefined` in `bald-undefined-diagnose` does so
@@ -3107,6 +3107,11 @@ leaves out those that it should ([SiteWitness](../verification/aeneas/SiteWitnes
 ([SharesWitness](../verification/aeneas/SharesWitness.lean)). Two names of one origin, each with a slot, get one
 ([SlotUnionWitness](../verification/aeneas/SlotUnionWitness.lean)).
 
+Since 2026-12-30 each audited theorem of this stream has an example in its own entry, except `scans_of_tables` of the relocation scan, which is about all stages before it.
+[ThreadFile](../verification/aeneas/ThreadFile.lean) is a small library that the Lean linker opens, with every kind of word for thread-local variables and a stub for an IFUNC. The examples about such
+words and stubs use it. Writing them showed that `program_section` and `program_served` left out most relocations of a program: for a symbol of the image, `Asked.own` demanded that it is thread-local,
+whatever the type of the relocation. It demands this now only for the types that are about thread-local variables, as Bald does.
+
 **IFUNC allocation and coverage.** [IfuncProjection](../verification/aeneas/IfuncProjection.lean) projects the translated table into
 [IfuncCanonical](../verification/IfuncCanonical.lean). Its global pass models the lazy definition index, including the owner test in LLD
 mode and the last insertion in the supplied set order. The script stack terminates even with cycles. It preserves earlier canonical
@@ -3136,9 +3141,21 @@ and service for other relocation rules. An accepted PC32 and PLT32 pair meets `E
 - The output sections are complete before the tables: every bound name has a section of this name (`Names`), and no INSERT script adds descriptions.
 
 **Next**
-1. Connect the Rust owner and alias walks to the canonicalization model, and prove the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
-2. That the tables of slots have as many entries as their sections have room for.
-3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
+
+Work on this stream paused on 2026-12-30, with no proof half done on `main`. `link_enough` joins the scans of all files with the tables of the link, and says
+[what is still assumed](claim-stages.md#slots). Bald's own tables aren't connected to it yet. In this order comes next:
+1. **`Filed` from Bald's tables**, part by part. Scan and tables are translated apart, so each has its own types for the same things. The branch `claude/stream-152-tables` has drafts, which
+   compile but have no example yet and are in no catalog:
+   - `SlotNotes.lean` says in plain types what a file notes, and when the tables of a link hold it (`Held`). `ScanPlain.lean` derives `Filed` from that (`filed_of`).
+   - `SlotWords.lean`: the words of the GOT that `link_merged` gives, with the slots of the IFUNCs, are all that the files ask for (`words_held`). It takes as given that an IFUNC which
+     `merge_files` leaves out has a slot.
+   - Not begun: calls and fixed addresses from `tables`, IFUNCs from `afterAliases`, and the words for the loader. `RecoveredDirect` is an outcome in `ImportKinds` where the loader fills a
+     field in place of a copy. `Filed` asks for a fixed address there, so it needs another case.
+2. The rows of `.eh_frame`, from `frame_notes`.
+3. An example for `scans_of_tables`, the last theorem of this stream in [without-example.tsv](../verification/aeneas/without-example.tsv). It needs files on which all stages before the scan agree.
+4. Connect the Rust owner and alias walks to the canonicalization model, and prove the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
+5. That the tables of slots have as many entries as their sections have room for.
+6. `Slots.Claim` of stream 120: `Matched` from the stages of objects and names, and that Bald refuses no link that the reference accepts.
 
 ## Stream 122: selection
 
@@ -4455,11 +4472,11 @@ Stages `Pointers`, `Exports` and `Starting` of [the Mach-O claim](macho-link-cla
 - [Which names it exports](macho-link-claim.md#exports), with addresses and flags (`listed`, `exports_right`), also under aliases (`MachoOfferChains.added`).
 - [Which initializers it takes](macho-link-claim.md#initializers), in what order, and that dyld runs them so from the offsets that it writes (`initializers_right`).
 
-**Stopped here on 2026-12-30** for [ELF](#elf-first). In this order comes next:
+**Stopped here on 2026-12-30** for [ELF](#elf-first). Two branches have what can't land. In this order comes next:
 
-1. **`Encoder`**: that dyld finds in the chains what bald-macho-chained was given. `pointers_right` assumes it for chained fixups. Aeneas can't translate `build_impl` yet, and
+1. **`Encoder`**: that dyld finds in the chains what bald-macho-chained was given. `pointers_right` assumes it for chained fixups, so for them it is not a proof about the finished file. Aeneas can't translate `build_impl` yet, and
    [stream 157](#shared-parts) has small programs for the four reasons. The branch `claude/stream-152-waits-for-157` has the proof for another form of that code
-   (`describe_reads` in `MachoChainedWhole.lean`, from `MachoChainedPlan.lean`, `MachoChainedSpread.lean`, `MachoChainedTable.lean` and `MachoChainedReads.lean`). Move it to `build_impl`.
+   (`describe_reads` in `MachoChainedWhole.lean`, from `MachoChainedPlan.lean`, `MachoChainedSpread.lean`, `MachoChainedTable.lean` and `MachoChainedReads.lean`). Move it to `build_impl`, without the changes in `crates/`.
 2. **The inputs of `same_of`**, which proves from [what reading, selection and layout say](macho-link-claim.md#pointers-for-dyld) that Bald's relocations stand for the claim's pointers:
    the names (`Named`), what the link finds for symbols (`Sound`), and where cut sections go (`Lies`). `MachoRelocRead` and `MachoRelocPlaced` of stream 151 have parts of the last one.
 3. **The entry point** in `Starting`. `resolve` in bald-macho-link-image chooses it: the program's own definition, or a library's stub. It has to be translated as it is. The branch

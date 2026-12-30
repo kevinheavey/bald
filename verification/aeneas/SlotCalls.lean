@@ -225,24 +225,7 @@ theorem site_full {z : bald_reloc_scan_loop.Site} (at_ : Site_ z s) (own : m.opt
     simp only [(kind_exact c).1,(kind_exact c).2,lift,call,weak,shift.1,shift.2,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true,
       show (8#u8 ||| 4#u8 : Std.U8) = 12#u8 from by decide,class_,rid,rewrites,on,ri,wi,at_.file,at_.row]
 
-/-- So a reference through the GOT to a symbol that the loader binds notes the use of the symbol and the slot with its address. -/
-theorem site_address {z : bald_reloc_scan_loop.Site} (at_ : Site_ z s) (l : Loaded m s g) (c : Std.U8) (class_ : c &&& 12#u8 ≠ 0#u8)
-    (call : kind c &&& bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_MASK ≠ bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_PLTCALL)
-    (type_ : s.rtype.val ∈ kept ++ relaxed) (small : z.shndx.val < 2^32 ∧ z.index.val < 2^32) (text : X86Section) (a d : Demands) {n : Std.Usize}
-    (need : ∀ id, full_need s g text a id = ok (.Ok n,d)) (space : d.got.val.length < Std.Usize.max) :
-    ∃ v, v.val = d.got.val ++ [.Addr (.Global g)] ∧
-      X86.site m c z text a = ok (.Ok 0#usize,{d with got := v, relaxable_got := d.relaxable_got || decide (s.rtype.val ∈ relaxed)}) := by
-  have wider : s.rtype.val ∈ (kept ++ relaxed) ++ offsets ++ 19 :: 20 :: descriptors := List.mem_append_left _ (List.mem_append_left _ type_)
-  obtain ⟨id,run,_⟩ := site_full at_ l.own c class_ call wider small text a
-  obtain ⟨v,is,slot⟩ := address_slot l text d space type_
-  refine ⟨v,is,?_⟩
-  have away : s.rtype.val ∉ [19,20] := by
-    have : ∀ n ∈ kept ++ relaxed, n ∉ [19,20] := by decide
-    exact this _ type_
-  rw [run (.inr away),(full_slot l text a id wider).2 n d (need id),slot]
-
 #print axioms full_slot
 #print axioms call_slot
 #print axioms site_full
-#print axioms site_address
 end Scan.Slots

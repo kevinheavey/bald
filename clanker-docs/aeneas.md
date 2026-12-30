@@ -623,6 +623,10 @@ The following properties are checked by the suite.
   rewrites for a library's variable (`slot_kinds` leaves it out); and distances to an IFUNC that another module can define.
   [ScanSizes](../verification/aeneas/ScanSizes.lean): a field with the size of a symbol (`size_ready`). The loader writes it if it binds the symbol, except in the
   cases that `sizeUses` lists. `size_served` in `ScanServes` says that this is enough, except for the size of a copied variable in LLD mode.
+  [ScanSlots](../verification/aeneas/ScanSlots.lean) and [ScanEnough](../verification/aeneas/ScanEnough.lean) go from there to
+  [the whole link](claim-stages.md#slots) (`link_enough`), with a library and a program that meet all assumptions
+  ([EnoughExample](../verification/aeneas/EnoughExample.lean)). `Holds` asked for a PLT entry that stands for an IFUNC even if code only calls it. The new theorem asks for it only
+  if some relocation needs the address.
   [EhNotes](../verification/aeneas/EhNotes.lean): what the scan of `.eh_frame` adds (`frame_notes`), which `file_notes` assumes of it. `Framed` lists what
   each relocation asks for: a slot for a load from the GOT, a fixed address for a library's symbol, and a word for the loader if GNU mode leaves an address in a
   position-independent image as it is. The scan looks at sixteen relocations at a time and skips only those that ask for nothing

@@ -96,7 +96,7 @@ def addressUses (cx : FileCx) (writes fn : Bool) (t : Nat) : List ImportKind := 
 /-- The uses and slots of a relocation of an executable, and whether it consumes the next one. Only a 64-bit word waits for the loader. -/
 inductive Asked (pie : Bool) (cx : FileCx) (text : X86Section) (rows : Relocations) (i : Std.Usize) (r : bald_elf_abi.Rela) : List (Id × ImportKind) → List GotEntry → Std.Usize → Prop
   /-- The linker settles a field with the address of a symbol of its own, and rewrites an access to a thread-local one. -/
-  | own : Home cx (row r).symbol → (∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n) →
+  | own : Home cx (row r).symbol → ((row r).code ∈ Scan.Static.alone → ∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n) →
       (row r).code ∈ plain ∨ Single (nats text.bytes) (row r) → Asked pie cx text rows i r [] [] 0#usize
   | own_call (y) : Home cx (row r).symbol → (∀ j : Std.Usize, j.val = i.val + 1 → Relocations.get rows j = ok (some y)) →
       Call (nats text.bytes) cx.obj (row r) (row y) → Asked pie cx text rows i r [] [] 1#usize
@@ -610,7 +610,7 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
       refine ⟨a',?_,still⟩
       rcases h with h | h
       · exact ordinary x c z text a a' program home weak noted (low h)
-      · refine tls_access x own c z text a a' program home weak noted (high ?_) ⟨small.1,low_⟩ (fun _ => own') inside room h
+      · refine tls_access x own c z text a a' program home weak noted (high ?_) ⟨small.1,low_⟩ own' inside room h
         rcases h with ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩ <;> rw [h] <;> decide
     | own_call y home after h =>
       refine ⟨a',tls_call x c z text a a' program home weak noted (high ?_) ⟨small.1,low_⟩ up y after inside room h,still⟩
