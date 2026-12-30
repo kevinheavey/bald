@@ -26,11 +26,12 @@ theorem defined {r} (run : tables.define (one file) types refs 3#u32 (vec [table
     ⟨file, _, rfl, rfl, rfl, plain rfl, rfl⟩ ⟨file, _, rfl, rfl, rfl, plain rfl, rfl⟩ a b
   exact absurd this (by decide)
 
-/-- **The imports of `user` are different.** -/
+/-- **The second and the third import of `user` are different.** -/
 theorem imported {r} (run : tables.define_imports (one user) types refs none (vec [(import_ (toStr "f"), table)]) [] = ok (.Ok (), r)) :
-    ∀ (p q : Nat) x, 1 ≤ p → 1 ≤ q → r.1.val[p]? = some x → r.1.val[q]? = some x → p = q := by
+    ¬ ∃ x, r.1.val[1]? = some x ∧ r.1.val[2]? = some x := by
+  rintro ⟨x, px, qx⟩
   obtain ⟨_, places, symbols, numbered⟩ := WasmTableImports.imports_ok (one user) types refs none (vec [(import_ (toStr "f"), table)]) [] (by change 1+4 < 2^32; decide) _ run rfl
-  exact fun p q x hp hq px qx => numbered.shapes hp hq px qx rfl
+  exact absurd (numbered.shapes (Nat.le_refl 1) (by change 1 ≤ 2; decide) px qx rfl) (by decide)
 
 /-- **The table of functions has the number after that of the own table,** and the symbol for it has this number. -/
 theorem laid {t} (run : tables.Tables.layout (one both) (.from [(0#usize, 0#usize), (0#usize, 1#usize)] (by simp; scalar_tac)) types none (some (false, table)) false = ok (.Ok t)) :

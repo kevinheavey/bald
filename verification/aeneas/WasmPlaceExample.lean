@@ -1,5 +1,6 @@
 import WasmPlaceCases
 import WasmPlaceAll
+import WasmSegmentNumbers
 
 /-! The segments of `WasmPlaceCases.file`, for which all that `segments_ok` assumes holds. That `segments` returns is observed: the checker runs it. -/
 open Aeneas Aeneas.Std Result bald_wasm_memory_layout
@@ -55,5 +56,37 @@ theorem second {p s'} (run : place.segments (slice [file]) data starts strings n
     exact ⟨aligned, inside⟩
   · cases pooled
 
+/-- Two segments of one object, of 5 bytes and of 4 that are aligned to 8. -/
+def two : Rules Key where
+  align k := if k.2 = 0#usize then 0 else 3
+  size k := if k.2 = 0#usize then 5 else 4
+  pool? _ := none
+  length _ := 0
+
+theorem placed : Placing two 1024 (fun _ => none) [(0#usize, 0#usize), (0#usize, 1#usize)] [1024, 1032] 1036 (fun _ => none)
+    [(.own (0#usize, 0#usize), 1024, 5), (.own (0#usize, 1#usize), 1032, 4)] :=
+  .own rfl (by simp [Least, two]) (.own rfl (by simp [Least, two]) .nil)
+
+theorem puts : Puts [[none, none]] [(0#usize, 0#usize), (0#usize, 1#usize)] [1024, 1032] [[some 1024#u64, some 1032#u64]] :=
+  .cons (set_put (t := [[none, none]]) (k := (0#usize, 0#usize)) (a := 1024#u64) rfl (by decide))
+    (.cons (set_put (t := [[some 1024#u64, none]]) (k := (0#usize, 1#usize)) (a := 1032#u64) rfl (by decide)) .nil)
+
+/-- **The table has the address of the second segment and of no third one.** -/
+theorem numbered : ∃ i : Nat, ([(0, 0), (0, 1)] : List (Nat × Nat))[i]? = some (0, 1) ∧ [1024, 1032][i]? = some 1032 := by
+  refine (segments_given placed puts ?_ (by decide) ?_).2.2 (0, 1) 1032 rfl
+  · intro k a h
+    unfold look at h
+    generalize k.1.val = i, k.2.val = j at h
+    match i, j with
+    | 0, 0 | 0, 1 => cases h
+    | 0, j+2 => simp at h
+    | i+1, _ => simp at h
+  · intro o i a h
+    match o, i with
+    | 0, 0 | 0, 1 => exact ⟨Nat.zero_le _, by scalar_tac⟩
+    | 0, i+2 => simp at h
+    | o+1, _ => simp at h
+
 #print axioms second
+#print axioms numbered
 end WasmPlace.Example
