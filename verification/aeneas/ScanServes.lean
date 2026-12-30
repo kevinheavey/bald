@@ -92,6 +92,25 @@ theorem Same.known (same : Same p a n text r) (h : Single (nats text.bytes) (row
   simp only [same.code,same.offset,before_]
   rcases h with ⟨c,h⟩ | ⟨c,h⟩ | ⟨c,h⟩ | ⟨c,h⟩ | ⟨c,h⟩ <;> rw [c] <;> exact h
 
+/-- The code of such an access goes on behind its field. -/
+theorem call_inside {l : List Nat} {obj : bald_input_types.ObjectFile} {x y : LinkCrel.Record} (h : Call l obj x y) : x.offset + 4 ≤ l.length := by
+  obtain ⟨f,c,h,_⟩ := h
+  have some_ : after l x.offset 15 ≠ [] := by
+    intro none_
+    rcases h with ⟨_,h⟩ | ⟨_,h⟩
+    · unfold gd at h
+      rw [none_] at h
+      simp only [Option.filter_eq_some_iff] at h
+      have := h.1
+      simp [gdForm,largeCall] at this
+    · unfold ld at h
+      rw [none_] at h
+      simp only [Option.filter_eq_some_iff] at h
+      have := h.1
+      simp [ldForm,largeCall] at this
+  by_contra out
+  exact some_ (by unfold after; rw [List.drop_eq_nil_of_le (by omega)]; rfl)
+
 theorem Same.known_call (same : Same p a n text r) {obj : bald_input_types.ObjectFile} {y : LinkCrel.Record} (h : Call (nats text.bytes) obj (row r) y)
     (inside : (row r).offset + 4 ≤ (nats text.bytes).length) : simpler (source p a) (source p a).relocs[n]! = true := by
   obtain ⟨f,c,h,_⟩ := h
@@ -151,9 +170,9 @@ structure Agree (p : Selection) (cx : FileCx) (r : bald_elf_abi.Rela) (k : Key) 
   missing : ∀ g, Names cx r g → Missing cx g → p.plan.place k = .missing
   ifunc : indirect p k = true → cx.has_ifuncs = true ∧ (ifuncAt cx r).isSome = true
 
-/-- The tables of the whole link hold what this relocation notes. A name with a fixed address has a copy or a PLT entry that stands for it, and code can call either. -/
+/-- The tables of the whole link hold what this relocation notes. Code can call a function through a PLT entry, or at its address if that is fixed, known apart from the load address, or zero. -/
 structure Holds (p : Selection) (s : Slots) (k : Key) (filled : Bool) (r : bald_elf_abi.Rela) (uses : List (Id × ImportKind)) (new : List GotEntry) (named : List GotTarget) : Prop where
-  calls : ∀ g, (g,.PltCall) ∈ uses → s.calls.contains k = true ∨ s.fixed.contains k = true
+  calls : ∀ g, (g,.PltCall) ∈ uses → reached p s k = true
   fixed : ∀ g, (g,.Direct) ∈ uses → s.fixed.contains k = true
   /-- The loader fills a word with an address, unless the address is a constant. -/
   word : (row r).code = 1 → (∃ g, (g,.AbsRef) ∈ uses) ∨ p.plan.moves k = true ∨ indirect p k = true ∧ p.options.kind.pic = true →
@@ -274,7 +293,7 @@ theorem program_served (same : Same p a n text r) (is : program p = true) {cx : 
     (holds : Holds p s (p.link.key a.file (source p a).relocs[n]!.symbol) (s.filled.contains ((a.file,a.data.index),(source p a).relocs[n]!.offset)) r uses new
       (if cx.has_ifuncs then ifuncsOf cx r else []))
     (changed : ∀ q, (X86.rule (row r).code).bind (·.value.slot) = some q → (∀ e ∈ new, slotKind e ≠ some q) → changes (a.file,a.data.index) n = true)
-    (wide : pie = true → (row r).code ∉ narrow) (some_ : (row r).code ≠ 0) (inside : (row r).offset + 4 ≤ text.bytes.val.length)
+    (wide : pie = true → (row r).code ∉ narrow) (some_ : (row r).code ≠ 0)
     (asked : Asked pie cx text rows i r uses new m) : serves p s changes a n = true := by
   have way_ (v : SystemLink.Value) (h : (X86.rule (row r).code).map (·.value) = some v) := serves_way (p := p) (s := s) (changes := changes) (a := a) (n := n) (v := v) (by rw [same.code]; exact h)
   have code := same.code
@@ -331,7 +350,7 @@ theorem program_served (same : Same p a n text r) (is : program p = true) {cx : 
         simp only [way,on,known,is,free,Bool.not_false,Bool.true_or,Bool.or_true,Bool.true_and]
   | own_call y home _ h =>
     have free := agree.home home
-    have known := same.known_call h (by simpa [nats] using inside)
+    have known := same.known_call h (call_inside ‹Call _ _ _ _›)
     obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := h
     all_goals
       have on := changed _ (by rw [h]; rfl) (fun e m => absurd m (List.not_mem_nil))
@@ -350,11 +369,9 @@ theorem program_served (same : Same p a n text r) (is : program p = true) {cx : 
       simp only [List.mem_cons,List.not_mem_nil,or_false] at h
       rcases h with h | h | h | h | h | h | h | h | h <;> rw [h] <;> simp [addressUses,asks,wants,Imports.slots,threads]
     have call (h : (row r).code ∈ [4,31]) : reached p s k = true := by
-      have : s.calls.contains k = true ∨ s.fixed.contains k = true := by
-        refine holds.calls g ?_
-        simp only [List.mem_cons,List.not_mem_nil,or_false] at h
-        rcases h with h | h <;> rw [h] <;> simp [addressUses,asks,wants,Imports.slots,threads]
-      exact reached_by this
+      refine holds.calls g ?_
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+      rcases h with h | h <;> rw [h] <;> simp [addressUses,asks,wants,Imports.slots,threads]
     have noind : indirect p k = false := by simp [indirect,on]
     rcases type_ with h | h | h | h | h | h | h | h | h | h | h | h | h | h
     · value way_ at h
@@ -381,7 +398,7 @@ theorem program_served (same : Same p a n text r) (is : program p = true) {cx : 
            have mv : p.plan.moves k = false := by simp [SystemLink.Plan.moves,Selection.plan,fixed_]
            cases q' : absent p k <;> simp [way,on,fixed_,q,q',noind,mv])
   | @plt g names bound_ type_ =>
-    have q := reached_by (p := p) (holds.calls g (by simp))
+    have q := (holds.calls g (by simp))
     simp only [List.mem_cons,List.not_mem_nil,or_false] at type_
     rcases type_ with h | h
     all_goals
@@ -416,7 +433,7 @@ theorem program_served (same : Same p a n text r) (is : program p = true) {cx : 
       first
         | (simp [way] at q ⊢; simp [q])
   | @call g y names bound_ h _ _ same_ =>
-    have known := same.known_call same_ (by simpa [nats] using inside)
+    have known := same.known_call same_ (call_inside ‹Call _ _ _ _›)
     have on := changed .general (by rw [h]; rfl) (fun e m => by simp only [List.mem_singleton] at m; subst m; simp [slotKind])
     have q := holds.slots (.TpOff (.Global g)) (by simp) .threadOffset rfl
     value way_ at h
@@ -425,9 +442,9 @@ theorem program_served (same : Same p a n text r) (is : program p = true) {cx : 
 
 /-- The call after a general-dynamic or local-dynamic access of a program goes with it. -/
 theorem call_served (is : program p = true) (same : Same p a n text r) {obj : bald_input_types.ObjectFile} {y : LinkCrel.Record}
-    (inside : (row r).offset + 4 ≤ text.bytes.val.length) (h : Call (nats text.bytes) obj (row r) y) (changed : changes (a.file,a.data.index) n = true)
+    (h : Call (nats text.bytes) obj (row r) y) (changed : changes (a.file,a.data.index) n = true)
     (name_ : p.link.name (p.link.key a.file (source p a).relocs[n+1]!.symbol) = "__tls_get_addr") : serves p s changes a (n+1) = true := by
-  have known := same.known_call h (by simpa [nats] using inside)
+  have known := same.known_call h (call_inside h)
   have which : (source p a).relocs[n]!.code = 19 ∨ (source p a).relocs[n]!.code = 20 := by
     rw [same.code]
     obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := h
@@ -489,7 +506,7 @@ theorem library_served (same : Same p a n text r) {cx : FileCx} {uses new late}
     · value way_ at h
       simp [way,word_ h (.inl ⟨g,by simp [h]⟩)]
     all_goals
-      have q := reached_by (p := p) (holds.calls g (by simp [h]))
+      have q := (holds.calls g (by simp [h]))
       value way_ at h
       simp only [way,q]
   | distance names bound_ _ _ h => exact absurd (by rw [h]; decide) (near (agree.shared _ names bound_))

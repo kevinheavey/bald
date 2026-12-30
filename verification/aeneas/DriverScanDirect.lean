@@ -70,7 +70,7 @@ theorem Use.agree (use : Use cx r) {k : Key} {file section_ off : Nat}
 theorem Use.asked (use : Use cx r) (pc : (row r).code = 2) :
     Asked false cx text rows i r [] [] 0#usize := by
   refine .own use.home ?_ (.inl (by rw [pc]; decide))
-  intro n idx y found
+  intro _ n idx y found
   obtain ⟨z,at_,undef⟩ := use.symbol
   rw [idx,at_] at found
   cases found
@@ -142,7 +142,7 @@ theorem served {q : Plan} {n file section_ off : Nat}
   refine ⟨got,pc,by rw [original]; exact present,same,agree,inside,asked,?_⟩
   intro slots changes
   refine program_served same (by unfold Slots.program; rw [exe]; rfl) agree
-    (by rw [exe]; rfl) ?_ ?_ (by simp) (by omega) inside asked
+    (by rw [exe]; rfl) ?_ ?_ (by simp) (by omega) asked
   · constructor
     · simp
     · simp

@@ -7,7 +7,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | Stage | Statement | Test | State |
 | --- | --- | --- | --- |
 | Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Repaired and proved. [Still assumed](#shared-libraries-as-inputs) and tested: that `join_runs` puts the runs behind each other and returns if each name has a symbol, that `Records` keeps one value for each symbol, and that `MapCell` keeps its first map |
-| Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
+| Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | `Enough` [proved](#slots) if the tables of the link hold what the scans note |
 | Dynamic tables (124) | `TablesClaim` in [TablesStage](../verification/TablesStage.lean) | [tables_stage.py](../verification/tables_stage.py) | Ready to prove |
 | Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Ready to prove |
 | Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
@@ -509,10 +509,20 @@ to its target. It does not mention the Lean linker's plan, because a linker can 
 A linker can also change an instruction so that it needs no slot. `changes` says for which relocations Bald does that. The others need theirs. The later stage that
 writes the instructions uses the same function, so scan and writer cannot disagree. The code before a relocation limits what may change (`changeable`, `simpler`).
 
-`Slots.Claim` says that the slots are enough whenever the scan succeeds, and that it succeeds if the Lean linker accepts all relocations. Stream 86's
-`program_section` and `library_section` already say which uses and slots each relocation adds, and `program_served` and `library_served` that these give `serves`. What is left is that the tables of the whole link hold them,
-and that one slot serves all relocations of the same kind and name. What is proved about Bald's tables of slots, and the small links
-that meet the assumptions of those theorems, stand under [stream 123](lean-linker-roadmap.md#stream-123-slots).
+`Slots.Claim` says that the slots are enough whenever the scan succeeds, and that it succeeds if the Lean linker accepts all relocations.
+
+`link_enough` in [ScanEnough](../verification/aeneas/ScanEnough.lean) proves `Enough` for programs at fixed addresses, position-independent programs and shared libraries. Each scan ends without an
+error, and its notes are enough if these assumptions hold:
+- `Filed` in [ScanSlots](../verification/aeneas/ScanSlots.lean): the tables of the link ([SlotTables](../verification/SlotTables.lean)) hold every word, PLT entry, copy and IFUNC that a file notes, unless a call can go to the function itself,
+  and each word that waits for the loader is filled, or its value is known when linking (`Settled`). Not proved yet: Bald's tables, which have [theorems of their own](lean-linker-roadmap.md#stream-123-slots), have to be connected to it.
+- `Matched`: Bald and the reference see the same relocations, bytes and symbols, and the linker changes each instruction whose slot is not noted. The first part follows from the stages of
+  objects and names, the second from the stage that writes contents.
+- `Run.Ready`: a section of the file goes into the output as its place says. `program_section` and `library_section` prove the loop over its rows.
+- In a library, `Distant`: no distance goes to a symbol that the loader binds, which the reference refuses (`no_distance`).
+
+Two links without anything assumed meet all of this ([EnoughExample](../verification/aeneas/EnoughExample.lean)): a library that calls a function, loads an address from the GOT and has a word for the loader, and a program that
+calls an IFUNC, computes its address and has a word with the address of its own variable. Not covered: a field in read-only data that gets the size of a copy in LLD mode, and `.eh_frame`, whose notes
+(`frame_notes`) are stated in another form.
 
 The scan's own result can't be printed without a change to Bald, so the test reads the slots from finished files: the words in the sections of the GOT, the entries in the
 sections of the PLT, and the loader's relocations. The sections that a file keeps and their addresses come from the linker's map, so sections that the program cannot reach

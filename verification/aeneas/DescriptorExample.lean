@@ -32,7 +32,7 @@ theorem descriptor_right : ∃ c : Case, File.open c.bytes none = .ok c.file ∧
   simp only [facts,Bool.and_eq_true,beq_iff_eq] at all
   obtain ⟨⟨⟨⟨machine,entries⟩,writes⟩,block⟩,place_⟩ := all
   have by_ {a code addend : Nat} (mem : (⟨a,code,0,addend⟩ : Entry) ∈ [(⟨0x11e8,36,0,8⟩ : Entry),⟨0x11f8,16,0,0⟩]) : GotWords.By (case f) a code 0 addend := by
-    refine GotWords.listed (c := case f) (e := ⟨a,code,0,addend⟩) machine (by rw [show (case f).view.entries = _ from entries]; exact mem) fun x other _ => ?_
+    refine GotWords.row_listed (c := case f) (e := ⟨a,code,0,addend⟩) machine (by rw [show (case f).view.entries = _ from entries]; exact mem) fun x other _ => ?_
     rw [show (case f).view.entries = _ from entries] at other
     simp only [List.mem_cons,List.not_mem_nil,or_false] at other
     rcases other with rfl | rfl <;> decide
