@@ -274,7 +274,7 @@ theorem join_ok {I : Type} {it : Iterator I (Std.U64 × Std.U64)} {cs : List (St
       exact ⟨rfl, nofun⟩
     | true =>
       cases same h4
-      refine ⟨fun _ _ => ⟨by simp, by simp, fun _ => rfl, by simp⟩, fun _ => ?_⟩
+      refine ⟨fun _ _ => ⟨by simp, by simp, fun _ => rfl, by simp, by simp⟩, fun _ => ?_⟩
       have none_ : none_ = decide (pools.length = 0) := (same h2).symm
       subst none_
       split at h3

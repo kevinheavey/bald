@@ -539,6 +539,10 @@ A section in which only some segments have strings is left out.
 of them (`Threads`). With `grouped`, there is only one such segment, and `block_ok` in [WasmPlaceBlock](../verification/aeneas/WasmPlaceBlock.lean) gives `Begins.block`.
 It assumes that `__tls_base`, `__tls_size` and `__tls_align` are taken from this place.
 
+**Imported memory** can hold anything where the module does not write, so Bald stores zeros too. `written_ok` in
+[WasmDataWritten](../verification/aeneas/WasmDataWritten.lean) gives `Begins.written`: each input is in a stored segment if its zeros may not be left out (`static_covers`), or the
+start function fills shared memory with it (`shared_covers`).
+
 ### From these numbers to the stage
 
 `numbers` in [WasmNumbers](../verification/aeneas/WasmNumbers.lean) proves stage `Numbers` from `Given`, which has only facts about the plain record `Assigned`. So each

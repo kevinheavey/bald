@@ -517,6 +517,22 @@ theorem Block.Ready.begins {out : Module} {im : Image} {h : Home} {flag : Nat} {
   obtain ⟨l, l', boot⟩ := ready.boot_after opens start there code
   exact ⟨_, boot, laid.passive, named⟩
 
+/-- Shared memory gets each piece as a whole, from the thread that fills it. -/
+theorem Block.Ready.writes {out : Module} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n : Nat} {body : Bytes}
+    {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (opens : Opens out h pre sets)
+    (start : out.start = some n) (there : functionAt out n = some (⟨[], []⟩, body)) (code : inlined? out body = some (pre ++ b.startOps h flag pieces)) :
+    writes out = ((pieces.map (·.store out)).reverse.map Store.write) := by
+  obtain ⟨l1, l2, boot⟩ := ready.boot_after opens start there code
+  have none_ : actives out = [] := by
+    unfold actives
+    refine List.filterMap_eq_nil_iff.mpr fun d m => ?_
+    have := laid.passive d (Array.mem_toList_iff.mp (List.mem_reverse.mp m))
+    split
+    · rename_i e is; exact absurd is (this _ _)
+    · rfl
+  unfold WasmLink.Meaning.writes
+  simp only [laid.shared, ite_true, boot, Option.map_some, Option.getD_some, none_, List.append_nil]
+
 /-- **Each new thread gets its thread-locals**, as the first one has them. -/
 theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {flag : Nat} {b : Block} {pieces : List Chunk} {n k : Nat} {body body' : Bytes}
     {pre : List Op} {sets : List (Nat × Address)} (ready : b.Ready out h flag pieces) (laid : Laid out b pieces) (opens : Opens out h pre sets)
@@ -529,16 +545,7 @@ theorem Block.Ready.setsUp {l : Link} {out : Module} {im : Image} {h : Home} {fl
     (named : 0 < b.size → im.at (.made "__tls_base") = some b.global) (stored : ∀ s ∈ b.stores, l.StoredIn im (b.base+s.1)) :
     l.SetsUp out im k := by
   obtain ⟨l1, l2, boot⟩ := ready.boot_after opens start there code
-  have none_ : actives out = [] := by
-    unfold actives
-    refine List.filterMap_eq_nil_iff.mpr fun d m => ?_
-    have := laid.passive d (Array.mem_toList_iff.mp (List.mem_reverse.mp m))
-    split
-    · rename_i e is; exact absurd is (this _ _)
-    · rfl
-  have filled : writes out = ((pieces.map (·.store out)).reverse.map Store.write) := by
-    unfold writes
-    simp only [laid.shared, ite_true, boot, Option.map_some, Option.getD_some, none_, List.append_nil]
+  have filled := ready.writes laid opens start there code
   have good : b.Good out (threadFrame out im) h.wide (dropped pieces) pieces := by
     refine ⟨ready.home.wide, by simp [threadFrame, size], small, fun p m => ⟨(ready.pointers p m).1, by have := (ready.pointers p m).2; omega⟩, ?_, stores, apart⟩
     intro p m local_ s is
