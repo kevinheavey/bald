@@ -7,6 +7,17 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 open PeQueue (State Member Asked)
 set_option linter.unusedSectionVars false
 
+theorem loud_ok {rounds : bald_pe_extract_fresh.rounds.Rounds} (fresh : bald_pe_extract_fresh.rounds.Rounds.Insts.CoreDefaultDefault.default = ok rounds) :
+    rounds.quiet = false := by
+  unfold bald_pe_extract_fresh.rounds.Rounds.Insts.CoreDefaultDefault.default at fresh
+  obtain ⟨_,_,fresh⟩ := bind_ok.mp fresh
+  obtain ⟨_,_,fresh⟩ := bind_ok.mp fresh
+  obtain ⟨_,_,fresh⟩ := bind_ok.mp fresh
+  obtain ⟨_,e,fresh⟩ := bind_ok.mp fresh
+  cases same e
+  cases same fresh
+  rfl
+
 /-- The fallbacks of the files, in the order of their names' spelling. -/
 def sorted (key : Nat → List Nat) (s : State) : List (Nat × Nat) := s.declared.mergeSort fun a b => !decide (key b.1 < key a.1)
 
@@ -135,15 +146,7 @@ theorem rounds_ok (wide : System.Platform.numBits = 64) {spot : Place} {key : Na
   unfold Drain.settle at h
   dsimp only at h
   obtain ⟨rounds0,fresh,h⟩ := bind_ok.mp h
-  have loud : rounds0.quiet = false := by
-    unfold bald_pe_extract_fresh.rounds.Rounds.Insts.CoreDefaultDefault.default at fresh
-    obtain ⟨_,_,fresh⟩ := bind_ok.mp fresh
-    obtain ⟨_,_,fresh⟩ := bind_ok.mp fresh
-    obtain ⟨_,_,fresh⟩ := bind_ok.mp fresh
-    obtain ⟨_,e,fresh⟩ := bind_ok.mp fresh
-    cases same e
-    cases same fresh
-    rfl
+  have loud := loud_ok fresh
   obtain ⟨⟨r1,d1,q1,hs1,b1⟩,ran,h⟩ := bind_ok.mp h
   cases same h
   unfold Drain.settle_loop at ran

@@ -1,5 +1,5 @@
 import PeWalkRun
-import PeWalkRows
+import PeWalkStart
 import PeLinkWalked
 
 /-! The walk of Bald's Rust is closed in the sense of the claim (`Walked.Closed`), from which the stage `Keeps` follows. `Reads` says how its
@@ -113,23 +113,138 @@ theorem walk_closed (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (s
     refine (reached _ _).mpr ⟨u, by rw [← at_.1, ← same]; exact at', (scope_exact good l scope there).1 u (.relocation hi ?_)⟩
     exact .own rfl hk ho hy' class_ (by rw [same]; exact place) hkept (by rw [same]; exact here) ref
 
+/-! ## The start -/
+
+/-- **How `retain_reachable` starts the walk**: with the roots of each object, then with the sections of the names that it asks for. `gnu` is
+what it passes on about GNU `ld`, and `asked` all of the names, in one chain. -/
+structure Began {I : Type} (g : Setting σ I) (gnu : Option Bool) (asked : List (Slice Std.U8)) (begun : List Ref) : Prop where
+  ran : ∃ first last : alloc.vec.Vec Ref, last.val = begun ∧
+    (∀ (o : Std.Usize) object kept roles, g.graph.objects.val[o.val]? = some object → g.graph.kept.val[o.val]? = some kept → g.graph.roles.val[o.val]? = some roles →
+      ∃ (F : Type) (inst : core.ops.function.Fn F Std.Usize Bool) (also : F) (out : alloc.vec.Vec Ref),
+        bald_pe_section_gc.start.sections inst o object kept.deref roles.deref gnu also = ok out ∧ ∀ m ∈ out.val, m ∈ first.val) ∧
+    /- `reach` marks as `Walk::reach` does, and before the names only the roots are marked. -/
+    ∃ (N R : Type) (inst : core.iter.traits.iterator.Iterator N (Slice Std.U8)) (reach : core.ops.function.FnMut R Ref Bool) (set : R → Ref → Prop)
+      (names : N) (r : R), (∀ r t b r', reach.call_mut r t = ok (b, r') → (b = false → set r t) ∧ ∀ u, set r' u → set r u ∨ u = t) ∧
+        Yields inst names asked ∧ (∀ u, set r u → u ∈ first.val) ∧ bald_pe_section_gc.start.queue inst reach names g.graph.bindings r first = ok last
+
+/-- The walk starts with the section of each name. -/
+theorem Began.names {I : Type} {g : Setting σ I} {gnu : Option Bool} {asked : List (Slice Std.U8)} {begun : List Ref} (h : Began g gnu asked begun)
+    {n : Slice Std.U8} (mem : n ∈ asked) {t : Ref} (leads : gc.Bindings.resolve g.graph.bindings n = ok (some t)) : t ∈ begun := by
+  obtain ⟨first, last, rfl, _, N, R, inst, reach, set, names, r, honest, yields, before, run⟩ := h.ran
+  exact (PeWalkStart.queue_exact honest yields before run).2 n mem t leads
+
+/-- The walk starts with a section that selection kept if it has no role, or a name that GNU ld's scripts keep. -/
+theorem Began.section {I : Type} {g : Setting σ I} {gnu : Option Bool} {asked : List (Slice Std.U8)} {begun : List Ref} (h : Began g gnu asked begun)
+    {o : Std.Usize} {n : Nat} {object} {kept roles} (ho : g.graph.objects.val[o.val]? = some object) (hk : g.graph.kept.val[o.val]? = some kept)
+    (hr : g.graph.roles.val[o.val]? = some roles) {role} (chosen : kept.val[n]? = some true) (at_ : roles.val[n]? = some role)
+    (stays : gnu = none ∧ role = none ∨ gnu = some false ∧ ∀ (si : Std.Usize) t, si.val = n → bald_coff.CoffObject.section_name_at object si = ok t →
+      PeLink.Meaning.scriptKeeps (PeParts.spelled t.val) = true) (small : o.val < 2^32 ∧ n < 2^32) : ∃ m ∈ begun, At m o.val n := by
+  obtain ⟨first, last, rfl, roots, N, R, inst, reach, set, names, r, honest, yields, before, run⟩ := h.ran
+  obtain ⟨F, inst', also, out, ran, sub⟩ := roots o object kept roles ho hk hr
+  obtain ⟨si, b, rfl, asks, there⟩ := PeWalkStart.sections_exact ran (i := n) (role := role) (by simp only [alloc.vec.Vec.deref, Slice.from_val]; exact at_)
+    (by simp only [alloc.vec.Vec.deref, Slice.from_val]; exact chosen)
+  have yes : b = true := by
+    unfold bald_pe_section_gc.start.stays at asks
+    rcases stays with ⟨rfl, rfl⟩ | ⟨rfl, named⟩
+    · exact (ok_injective asks).symm
+    · obtain ⟨t, ht, asks⟩ := PartialLoop.bound asks
+      exact PeKeepNames.keeps asks (named si t rfl ht)
+  obtain ⟨m, mem, ref⟩ := there yes
+  obtain ⟨m', ref', at'⟩ := ref_ok small.1 small.2
+  cases ok_injective (ref.symm.trans ref')
+  exact ⟨m, (PeWalkStart.queue_exact honest yields before run).1 m (sub m mem), at'⟩
+
+open PeLink.Meaning in
+/-- **What selection and the reader of objects owe** for the sections that stay without a reference. -/
+structure Roles {I : Type} (g : Setting σ I) (w : Walked) (x : Selected) (l : PeLink.Meaning.Link) (stays : Thing → Bool) : Prop where
+  /-- Bald has the object, with a role for each section. One that is in no group has none. -/
+  role : ∀ f i o n s, l.Bare x stays f i o n s → w.chosen i n = true → ∃ (o' : Std.Usize) (object : _) (kept : _) (roles : _) (role : _), o'.val = i ∧ i < 2^32 ∧ n < 2^32 ∧
+    g.graph.objects.val[i]? = some object ∧ g.graph.kept.val[i]? = some kept ∧ g.graph.roles.val[i]? = some roles ∧ kept.val[n]? = some true ∧
+    roles.val[n]? = some role ∧ (s.flags &&& 0x1000 = 0 → role = none) ∧
+    ∀ (si : Std.Usize) t, si.val = n → bald_coff.CoffObject.section_name_at object si = ok t → PeParts.spelled t.val = s.name
+
+open PeLink.Meaning in
+/-- **Whatever has to stay without a reference in the claim is in the start.** The walk runs only with `/opt:ref` or `--gc-sections`. -/
+theorem fixed_starts {I : Type} {g : Setting σ I} {w : Walked} {x : Selected} {l : PeLink.Meaning.Link} {asked : List (Slice Std.U8)} {begun : List Ref}
+    (h : Began g (if l.options.bfd then some false else none) asked begun) {stays : Thing → Bool} (roles : Roles g w x l stays) (collect : l.options.job.collect = true)
+    {f i o n s} (bare : l.Bare x stays f i o n s) (chosen : w.chosen i n = true) (fixed : l.fixed s = true) : ∃ m ∈ begun, At m i n := by
+  obtain ⟨o', object, kept, roles, role, rfl, small, small', ho, hk, hr, here, at_, plain, called⟩ := roles.role f i o n s bare chosen
+  simp only [Link.fixed, collect, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at fixed
+  refine h.section ho hk hr here at_ ?_ ⟨small, small'⟩
+  cases bfd : l.options.bfd with
+  | false => exact .inl ⟨by simp, plain fixed.1⟩
+  | true =>
+    refine .inr ⟨by simp, fun si t e ht => ?_⟩
+    rw [called si t e ht]
+    simpa [bfd] using fixed.2
+
+/-- **The names that `retain_reachable` asks for** have those of `fixed`, the exports, and those of `/include`, where the driver puts the function
+that loads a DLL late. -/
+structure Asks (l : PeLink.Meaning.Link) (asked : List (Slice Std.U8)) : Prop where
+  fixed : ∃ entry names, bald_pe_section_gc.start.fixed entry (l.options.machine == .i386) = ok names ∧ (∀ n ∈ names.val, n ∈ asked) ∧
+    ∀ «name», l.entry = some «name» → PeParts.spelled entry.val = «name»
+  exports : ∀ a ∈ l.asked, ∀ «name», a.target = .inr «name» → ∃ n ∈ asked, PeParts.spelled n.val = «name»
+  helper : l.options.delayed ≠ [] → ∃ n ∈ asked, PeParts.spelled n.val = l.options.helper
+
+open PeLink.Meaning in
+/-- The names that a command asks for in the claim are among them. -/
+theorem Asks.wanted {l : PeLink.Meaning.Link} {asked : List (Slice Std.U8)} (h : Asks l asked) :
+    ∀ «name» ∈ l.wanted, «name» ∈ asked.map fun n => PeParts.spelled n.val := by
+  obtain ⟨entry, fixed, run, first, at_⟩ := h.fixed
+  have names := PeWalkStart.fixed_exact run
+  have three : ∀ «name» ∈ [PeParts.spelled entry.val, l.threads, l.config], «name» ∈ asked.map fun n => PeParts.spelled n.val := by
+    intro n mem
+    rw [show [PeParts.spelled entry.val, l.threads, l.config] = _ from names.symm] at mem
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+    exact List.mem_map_of_mem (first k hk)
+  intro n mem
+  simp only [Link.wanted, List.mem_append, Option.mem_toList, List.mem_filterMap] at mem
+  rcases mem with ((mem | ⟨a, ha, e⟩) | mem) | mem
+  · exact three n (by simp [at_ n mem])
+  · obtain ⟨k, hk, rfl⟩ := h.exports a ha n (by cases h : a.target <;> simp_all)
+    exact List.mem_map_of_mem hk
+  · refine three n ?_
+    unfold Link.directories at mem
+    split at mem <;> simp_all
+  · split at mem
+    · cases mem
+    · rename_i some_
+      obtain ⟨k, hk, e⟩ := h.helper (by simpa using some_)
+      rw [List.mem_singleton.mp mem, ← e]
+      exact List.mem_map_of_mem hk
+
 open PeLink.Meaning in
 /-- **The stage `Keeps` for Bald's walk.** What stays is what the roots lead to (`Walked.least`), and Bald has reached all of it. `counts` leaves out
 roots that nothing needs, such as call frame records. The other assumptions are for the streams that read files, choose names and plan slots. -/
 theorem walk_keeps (good : g.Good) (l : ∀ o, Logged (marks o) o log notes) (scope : Scope g marks log start jobs) (reads : Reads g x w)
+    {counts : Nat → Nat → Bool} {link : PeLink.Meaning.Link} {kept : Thing → Bool} {m : Marked} {asked : List (Slice Std.U8)}
+    (began : Began g (if link.options.bfd then some false else none) asked start) (asks : Asks link asked)
+    /- What the parts of the model are: the sections reached, those that the walk starts with, and the names that it asks for. -/
     (reached : ∀ o n, w.reached o n = true ↔ ∃ m, At m o n ∧ Reached log start jobs m)
-    (roots : ∀ o n, w.chosen o n = true → w.root o n = true → ∃ m ∈ start, At m o n)
-    (names : ∀ «name» ∈ w.asked, ∀ r, w.name «name» = some r → ∃ m ∈ start, At m r.1 r.2)
-    {counts : Nat → Nat → Bool} {link : PeLink.Meaning.Link} {kept : Thing → Bool} {m : Marked}
+    (roots : ∀ o n, w.root o n = true ↔ ∃ m ∈ start, At m o n) (names : w.asked = asked.map fun n => PeParts.spelled n.val)
+    (finds : ∀ n ∈ asked, ∀ r, w.name (PeParts.spelled n.val) = some r → ∃ t, gc.Bindings.resolve g.graph.bindings n = ok (some t) ∧ At t r.1 r.2)
+    (roles : Roles g w x link kept) (collect : link.options.job.collect = true) (sees : (w.least x counts).Sees x link kept)
+    (counted : ∀ f i o n s, link.Bare x kept f i o n s → link.fixed s = true → counts i n = true)
     (agrees : (w.least x counts).Agrees x) (whole : (w.least x counts).Whole x) (planned : m.Planned x (w.least x counts) link.options.machine)
-    (hx : x.Fits link) (hm : m.Fits x link kept) (knows : (w.least x counts).Knows x link kept)
+    (hx : x.Fits link) (hm : m.Fits x link kept)
     (plain : ∀ «name» ∈ link.wanted, ∀ h, x.names «name» = some h → h.filled link.options.machine = false)
     (ends : ∀ o n s, link.Needed kept 0 o n s → link.Used kept (tableName link.options.job s.name) → m.own n = true)
     (known : link.Known x) (apart : link.Apart) (means : link.Means kept) (rowed : link.Rowed) :
-    Keeps link kept ∧ ∀ o n, (w.least x counts).reached o n = true → w.reached o n = true :=
-  ⟨(w.least_closed x counts).keeps agrees whole planned hx hm knows plain ends known apart means rowed,
-    fun _ _ h => (walk_closed good l scope reads reached roots names).least counts h⟩
+    Keeps link kept ∧ ∀ o n, (w.least x counts).reached o n = true → w.reached o n = true := by
+  have knows : (w.least x counts).Knows x link kept := sees.knows hx hm planned (by rw [show (w.least x counts).asked = _ from names]; exact asks.wanted)
+    fun f i o n s bare fixed => by
+      have there := (roots i n).mpr (fixed_starts began roles collect bare (sees.chosen f i o n s bare) fixed)
+      simp [Walked.least, there, counted f i o n s bare fixed]
+  refine ⟨(w.least_closed x counts).keeps agrees whole planned hx hm knows plain ends known apart means rowed, fun _ _ h => (walk_closed good l scope reads
+    reached (fun o n _ root => (roots o n).mp root) (fun n mem r to_ => ?_)).least counts h⟩
+  rw [names] at mem
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨t, leads, at_⟩ := finds k hk r to_
+  exact ⟨t, began.names hk leads, at_⟩
 
 #print axioms walk_closed
+#print axioms Began.section
+#print axioms fixed_starts
+#print axioms Asks.wanted
 #print axioms walk_keeps
 end PeWalkStage

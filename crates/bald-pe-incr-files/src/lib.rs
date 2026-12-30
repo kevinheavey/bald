@@ -321,14 +321,17 @@ pub struct ResourceInputs {
 /// Record the full link's `ResourceInputs` from its `.res` `files`, unless
 /// it `merged` resource objects or an embedded manifest into them.
 pub fn note_resources(
-    cache: bald_input_cache_state::CacheRead<'_>,
+    context: &InputContext<'_>,
     files: &[(PathBuf, &[u8])],
     merged: bool,
     (machine, dll, lld_mingw): (u16, bool, bool),
 ) {
     let paths: Vec<String> = files.iter().filter_map(|(path, _)| path.to_str().map(str::to_owned)).collect();
-    let usable = !merged && !files.is_empty() && paths.len() == files.len() && files.iter().all(|(p, _)| p.is_file());
-    save_resources(cache, usable.then_some(&ResourceInputs { machine, dll, lld_mingw, paths }));
+    let usable = !merged
+        && !files.is_empty()
+        && paths.len() == files.len()
+        && files.iter().all(|(p, _)| context.resolve(p).is_file());
+    save_resources(context.cache_read(), usable.then_some(&ResourceInputs { machine, dll, lld_mingw, paths }));
 }
 
 fn save_resources(cache: bald_input_cache_state::CacheRead<'_>, inputs: Option<&ResourceInputs>) {

@@ -78,17 +78,26 @@ variable (l : Link)
 def spans (im : Image) : List Span :=
   (List.range im.place.size).filterMap fun i => (im.at i).bind fun a =>
     let p := l.pieces.all[i]!
-    if p.size = 0 then none else some ⟨a,p.size,i,constant p⟩
+    if p.size = 0 then none else some ⟨a,p.size,i,l.shares i⟩
 
 theorem spans_mem {im : Image} {i a : Nat} (h : im.at i = some a) (big : l.pieces.all[i]!.size ≠ 0) :
-    (⟨a,l.pieces.all[i]!.size,i,constant l.pieces.all[i]!⟩ : Span) ∈ l.spans im := by
+    (⟨a,l.pieces.all[i]!.size,i,l.shares i⟩ : Span) ∈ l.spans im := by
   refine List.mem_filterMap.mpr ⟨i,List.mem_range.mpr ?_,by simp [h,big]⟩
   by_cases lt : i < im.place.size
   · exact lt
   · simp [Image.at,Array.getElem?_eq_none (Nat.le_of_not_lt lt)] at h
 
+/-- A piece, for messages. -/
+def show_ (i : Nat) : String :=
+  let p := l.pieces.all[i]!
+  let file := p.file.elim "common" fun f => ((l.files[f]?).elim "" (·.path))
+  let names := match p.file with
+    | some f => p.symbols.toList.filterMap fun k => (l.files[f]?).bind fun f => (f.symbols[k]?).map fun (s : Symbol) => s.name
+    | none => []
+  s!"{file}: {p.segment},{p.name}+{p.start} ({", ".intercalate (names.take 2)})"
+
 def checkApart (im : Image) : Result (PLift (∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j →
-    May l.pieces.all[i]! l.pieces.all[j]! a c)) :=
+    l.May i j a c)) :=
   let spans := l.spans im
   let sorted := spans.mergeSort fun s t => s.start ≤ t.start
   if h : sweep 0 0 sorted = true then .ok ⟨by
@@ -118,18 +127,9 @@ def checkApart (im : Image) : Result (PLift (∀ i j a c, im.at i = some a → i
       · exact .inl (.inr (.inr (.inr far)))
       · exact .inr ⟨y,x⟩⟩
   else .error <| ((sorted.zip (sorted.drop 1)).find? fun (s,t) => t.start < s.start+s.size && !(s.constant && t.constant)).elim
-    "pieces overlap" fun (s,t) => s!"pieces {s.piece} and {t.piece} overlap at {t.start}"
+    "pieces overlap" fun (s,t) => s!"{l.show_ s.piece} and {l.show_ t.piece} overlap at {t.start}"
 
 /-! ### Contents -/
-
-/-- A piece, for messages. -/
-def show_ (i : Nat) : String :=
-  let p := l.pieces.all[i]!
-  let file := p.file.elim "common" fun f => ((l.files[f]?).elim "" (·.path))
-  let names := match p.file with
-    | some f => p.symbols.toList.filterMap fun k => (l.files[f]?).bind fun f => (f.symbols[k]?).map fun (s : Symbol) => s.name
-    | none => []
-  s!"{file}: {p.segment},{p.name}+{p.start} ({", ".intercalate (names.take 2)})"
 
 /-- The addresses of pointers, by page. -/
 structure Buckets (ps : List Pointer) where
@@ -275,7 +275,7 @@ def checkExports (x : Seen) (im : Image) : Result (PLift (l.Exports x im)) := do
     names.contains e.name = true ∨ x.view.kind = 2 ∧ e.weak = false ∧ View.mangled e.name = true) fun g => s!"{g.name} is not exported"
   let ⟨true_⟩ ← needAll x.view.exports.toList (fun e => l.passes x e ∨
     (e.name = headerName ∧ x.view.kind = 2 ∧ e.target = .regular x.view.base) ∨
-    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.visible g.name = true ∧ l.offer x im g = some e) fun e =>
+    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.perhaps g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e) fun e =>
       s!"the export {repr e} is not {repr ((l.job.resolved.table.find? e.name).bind (l.offer x im))}"
   let ⟨passed⟩ ← needAll l.job.reexports (fun r => names.contains r.1 = true) fun r => s!"{r.1} is not passed on"
   let ⟨replaces⟩ ← needAll x.view.exports.toList (fun e => e.weak = false → isPassed e = false →
@@ -326,6 +326,19 @@ def checkChosen : Result (PLift l.Chosen) := do
     rw [getElem!_pos l.job.resolved.files f lf,getElem!_pos l.job.resolved.files[f].symbols k lk] at this
     exact this lk yes,honest,follows⟩
 
+def checkUsed (x : Seen) (im : Image) : Result (PLift (∀ q ∈ x.view.pointers.toList, ∀ o name addend, q.word = .bind o name addend false →
+    q.stage.rank ≠ 1 → name ∈ l.uses im ∨ name = "dyld_stub_binder" ∧ ∃ p ∈ x.view.pointers.toList, p.stage.rank = 2)) := do
+  let used := HashSet.ofList (l.uses im)
+  let lazy := x.view.pointers.toList.any (·.stage.rank == 2)
+  let ⟨ok⟩ ← needAll x.view.pointers.toList (fun q => (match q.word with
+    | .bind _ name _ false => q.stage.rank == 1 || used.contains name || name == "dyld_stub_binder" && lazy
+    | _ => true) = true) fun q => s!"dyld needs {repr q.word} at {q.address}, but nothing uses it"
+  return ⟨fun q hq o name addend is start => by
+    have := ok q hq
+    rw [is] at this
+    simpa only [used,lazy,beq_iff_eq,start,Bool.or_eq_true,false_or,Bool.and_eq_true,HashSet.contains_ofList,List.contains_iff_mem,
+      List.any_eq_true,or_assoc] using this⟩
+
 /-- Check one way to explain an image. -/
 def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
   let ⟨chosen⟩ ← l.checkChosen
@@ -351,6 +364,7 @@ def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
   let ⟨cells⟩ ← checkEach places _ fun y => label s!"{l.show_ y.1} at {y.2}" (l.checkCells x im y.1)
   let buckets := buckets x.view.pointers.toList
   let ⟨contents⟩ ← checkEach places _ fun y => label s!"{l.show_ y.1} at {y.2}" (l.checkPiece x buckets im y.1 y.2)
+  let ⟨used⟩ ← l.checkUsed x im
   let ⟨unwinding⟩ ← checkEach l.pieces.functions.toList _ (l.checkFunction x im)
   let ⟨starting⟩ ← l.checkStarting x im
   let ⟨exports⟩ ← l.checkExports x im
@@ -374,10 +388,10 @@ def check (x : Seen) (im : Image) : Result (PLift (l.Explains x im)) := do
     places := ⟨fun _ => .rfl,fun i a h => placed _ (listed i a h),apart⟩
     cells
     fields := fun i a h => let ⟨outs,ok,_⟩ := contents _ (listed i a h); ⟨outs,ok⟩
-    pointers := fun i a outs h ok => by
+    pointers := ⟨fun i a outs h ok => by
       obtain ⟨_,again,filled,_⟩ := contents _ (listed i a h)
       cases ok.symm.trans again
-      exact filled
+      exact filled,used⟩
     bytes := fun i a outs h ok => by
       obtain ⟨_,again,_,d,hd,bytes,_⟩ := contents _ (listed i a h)
       cases ok.symm.trans again

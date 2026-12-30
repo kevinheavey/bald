@@ -242,8 +242,8 @@ theorem substitute_built {names : List (String × String)} {c d : Choosing} {ask
       exact ih (load_built h he) hf
     · exact ih h ok
 
-private theorem substituteReady_built {names : List (String × String)} {c d : Choosing} {asked : List Nat} (h : c.resolved.Built)
-    (ok : c.substituteReady names = .ok (d,asked)) : d.resolved.Built := by
+private theorem substituteReady_built {there : Choosing → String → Bool} {names : List (String × String)} {c d : Choosing} {asked : List Nat} (h : c.resolved.Built)
+    (ok : c.substituteReady there names = .ok (d,asked)) : d.resolved.Built := by
   induction names generalizing c asked with
   | nil => cases ok; exact h
   | cons a as ih =>
@@ -266,7 +266,7 @@ private theorem supply_built {file : String → ObjectFile} {names : List String
     exact ih (load_built h he) hf
 
 private theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : List Nat) (h : c.resolved.Built)
-    (ok : Choosing.walk.step c t = .ok (d,asked)) : d.resolved.Built := by
+    (ok : c.step t = .ok (d,asked)) : d.resolved.Built := by
   cases t with
   | load x => exact load_built h ok
   | offer => cases ok; exact h
@@ -275,20 +275,17 @@ private theorem step_built (c : Choosing) (t : Task) (d : Choosing) (asked : Lis
     obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
     cases ok
     exact .ask h hr
-  | alternates last =>
-    cases last
-    · obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
-      obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
-      cases ok
-      exact substitute_built (substituteReady_built h one) two
-    · obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
-      obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
-      cases ok
-      exact substitute_built (substitute_built h one) two
-  | ready => exact substituteReady_built h ok
+  | offered names =>
+    obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact .ask h hr
+  | ready | chains =>
+    obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+    exact substituteReady_built h ok
+  | guesses => exact substitute_built h ok
   | automatic => refine supply_built ?_ ok; exact .other h _ _ _
   | own =>
-    simp only [Choosing.walk,Choosing.step] at ok
+    simp only [Choosing.step] at ok
     split at ok
     · rename_i first
       obtain ⟨r,hr,ok⟩ := bind_ok.mp ok
@@ -301,25 +298,24 @@ theorem walk_built {c d : Choosing} {pool rest : Pool Task} {work : List Task} (
     (ok : Choosing.walk.run c pool work = .ok (d,rest)) : d.resolved.Built :=
   Walk.run_keep (P := fun c => c.resolved.Built) ok step_built h
 
-theorem settle_built {fuel : Nat} {c : Choosing} {pool : Pool Task} {r : Resolved} (h : c.resolved.Built)
-    (ok : c.settle fuel pool = .ok r) : r.Built := by
-  induction fuel generalizing c pool with
+theorem settle_built {offered : List String} {fuel : Nat} {last : Bool} {c : Choosing} {pool : Pool Task} {work : List Task} {r : Resolved}
+    (h : c.resolved.Built) (ok : c.settle offered fuel last pool work = .ok r) : r.Built := by
+  induction fuel generalizing c pool work last with
   | zero => cases ok
   | succ fuel ih =>
-    obtain ⟨⟨_,_⟩,he,ok⟩ := bind_ok.mp ok
-    obtain ⟨⟨_,_⟩,hd,ok⟩ := bind_ok.mp ok
-    have := walk_built (walk_built h he) hd
+    obtain ⟨⟨d,_⟩,round,ok⟩ := bind_ok.mp ok
+    have built := step_built _ _ _ _ h round
     dsimp only at ok
     split at ok
-    · exact ih this ok
-    · obtain ⟨⟨_,_⟩,he,ok⟩ := bind_ok.mp ok
-      have := walk_built this he
+    · obtain ⟨⟨_,_⟩,ran,ok⟩ := bind_ok.mp ok
+      cases ok
+      exact walk_built built ran
+    · obtain ⟨⟨e,_⟩,asks,ok⟩ := bind_ok.mp ok
+      have built := step_built _ _ _ _ built asks
       dsimp only at ok
-      split at ok
-      · exact ih this ok
-      · obtain ⟨⟨_,_⟩,he,ok⟩ := bind_ok.mp ok
-        cases ok
-        exact walk_built this he
+      split at ok <;>
+      · obtain ⟨⟨_,_⟩,ran,ok⟩ := bind_ok.mp ok
+        exact ih (walk_built built ran) ok
 
 theorem Resolved.run_built {q : Request} {r : Resolved} (ok : Resolved.run q = .ok r) : r.Built := by
   obtain ⟨first,own,ok⟩ := bind_ok.mp ok
@@ -330,8 +326,7 @@ theorem Resolved.run_built {q : Request} {r : Resolved} (ok : Resolved.run q = .
   obtain ⟨⟨_,_⟩,one,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,two,ok⟩ := bind_ok.mp ok
   obtain ⟨⟨_,_⟩,three,ok⟩ := bind_ok.mp ok
-  obtain ⟨⟨_,_⟩,four,ok⟩ := bind_ok.mp ok
-  exact settle_built (walk_built (walk_built (walk_built (walk_built start one) two) three) four) ok
+  exact settle_built (step_built _ _ _ _ (walk_built (walk_built start one) two) three) ok
 
 theorem Resolved.choose_built {fuel : Nat} {q : Request} {r : Resolved} (ok : Resolved.choose q fuel = .ok r) : r.Built := by
   induction fuel generalizing q with

@@ -243,21 +243,28 @@ image has no address for it. The layers:
 - [PeWalkRun](../verification/aeneas/PeWalkRun.lean): when the jobs of a scope have ended, the marks are closed (`scope_exact`), for the translated `visit` and
   `expand` and any number of workers. What a worker hears from the marks is arbitrary, except that a mark is found set only if a worker set it or
   it was set before. That is enough, so the proof needs no order of the steps. [PeWalkRows](../verification/aeneas/PeWalkRows.lean) proves the list of associated sections.
+- [PeWalkStart](../verification/aeneas/PeWalkStart.lean): what the walk starts with, by [start.rs](../crates/bald-pe-section-gc/src/start.rs). `sections` gives each
+  section of an object that has no COMDAT role or, for GNU `ld`, a name that its scripts keep. `queue` adds the sections of names, and `fixed` has those
+  that every link asks for. [PeKeepNames](../verification/aeneas/PeKeepNames.lean) proves that Bald's list of names for GNU `ld` has all of the claim's (`scriptKeeps`).
 
 What it assumes:
 
 - **Rayon and atomics:** a scope runs each of its jobs to the end, and of those that set a mark, one alone hears that it is new. `Walk::take`,
   `Shared` and `Spawner` connect the proved functions with them, and are read, not proved.
-- **The start** (`roots`, `names`): `retain_reachable` starts the walk with all roots and with the sections of the names that the command asks for. Next to prove.
+- **Parts of the start** (`Began`, `Asks`): `retain_reachable` calls `sections` for each object and `queue` for all names, with those of `fixed`, the exports and
+  `/include` among them. The driver puts the function that loads DLLs late there. For ARM64EC, which the claim doesn't have, the walk runs again
+  for the entry thunks.
 - **Names** (`Agrees`): the walk looks names up in a table of its own, before the link gives them their meaning. Both have to find the same section.
 - **Reading** (`Reads`, `Fits`, `Known`): the objects, symbols and roles are those of the files.
-- **Selection** (`Knows`, `Whole`): which COMDAT copies count, and that nothing refers to a local symbol of one that lost.
+- **Selection** (`Roles`, `Sees`, `Whole`): which COMDAT copies count, that a section in no group has no role, what goes with what, and that nothing refers
+  to a local symbol of a copy that lost. This is only about lists of the C runtime that are in use and rows of functions that stay: Bald drops others
+  whole, such as the tables of control flow guard.
 - **Places for names** (`Planned`): slots, jumps, pointers and tentative storage for the names in use.
 - **Inputs** (`Apart`, `Rowed`, `Means`): no code needs the place of exception rows or resources, rows are written with addresses of sections, and what is
   used is defined. Bald reports undefined names after the walk.
 
-A patched Bald printed its marks and names on 2026-12-29, for the 232 real links of the corpus and 574 random ones. The assumptions about marks,
-tables, exception rows and inputs held in all of them. In `Agrees`, `names` held wherever a kept section refers to a section by name (about 160,000 references in
+A patched Bald printed its start, marks, roles and names on 2026-12-30, for the 232 real links of the corpus and 914 random ones. The assumptions about the
+start, marks, tables, exception rows and inputs held in all of them. In `Agrees`, `names` held wherever a kept section refers to a section by name (about 160,000 references in
 the real links). Not compared are `Agrees.cells` and the numbers of `Reads`.
 
 **`ld --gc-sections` keeps less.** GNU ld drops a section that nothing refers to, also if it belongs to a table that the program made itself, such as `.fuzz$b`
@@ -482,7 +489,7 @@ The driver is `link_inner` in [bald-pe-driver](../crates/bald-pe-driver/src/lib.
 | --- | --- | --- |
 | Selection | `bald_pe_driver_load::load`, which calls [`walk_with_optional`](../crates/bald-pe-extract-queue/src/lib.rs), `bald_pe_weak::Selection` and `bald_pe_comdat_select::select_comdats` | [Options](aeneas.md) one by one (`Pe*` in [the catalog of arguments](../scripts/crates-aeneas-args.toml)). [Header options](#from-the-command-to-the-headers) as the Lean linker reads them. None for the choice of files or definitions |
 | Places | `bald_pe_section_placement::place`, [`offsets_by_output`](../crates/bald-pe-section-offsets/src/lib.rs), [`place_in_order`](../crates/bald-pe-image-section-layout/src/addresses.rs) | [Offsets](../verification/aeneas/PeOffsetsSound.lean), [addresses](../verification/aeneas/PeAddresses.lean) and [what is left](#places). [Numbers of sections](../verification/aeneas/SectionNumbers.lean) and [the section at an address](../verification/aeneas/SectionAt.lean) |
-| Liveness | [`retain_reachable`](../crates/bald-pe-section-gc/src/gc.rs) and [the walk](../crates/bald-pe-section-gc/src/walk.rs) | [The walk](#what-stays), in parallel. Not its start yet |
+| Liveness | [`retain_reachable`](../crates/bald-pe-section-gc/src/gc.rs) and [the walk](../crates/bald-pe-section-gc/src/walk.rs) | [The walk](#what-stays), in parallel, and what it starts with |
 | Contents | [`apply_section`](../crates/bald-pe-image-relocations/src/relocations.rs), `bald_pe_resolve_target::resolve_target`, `bald_pe_reloc_field::apply` | [Each relocation type](../verification/aeneas/PeRelocApply.lean): formula, range and bytes. [Fast forms](../verification/aeneas/FastRelocs.lean) and [jumps](../verification/aeneas/FastThunks.lean) |
 | Base relocations | `apply_section`, `bald_pe_write_reloc::build_reloc` | [A loader finds exactly the places in the list](../verification/aeneas/BaseBlocks.lean). [What the list has to be](#base-relocations) |
 | Corrections | `bald_pe_pseudo_reloc::Table` | [The rows in the file](../verification/aeneas/CorrectionRows.lean), not their choice. [The range of a field](../verification/aeneas/PseudoField.lean) |

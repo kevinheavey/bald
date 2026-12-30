@@ -373,4 +373,66 @@ def Finder.between {rs : List Record} (x : Finder rs) (start stop : Nat) : List 
   let n := x.frames.size
   (x.upTo stop (bisect (fun i => x.frames[i]!.start) start (n-1) n 0 n)).filter fun f => start < f.val.start
 
+theorem unique_sublist : ∀ fs, (unique fs).Sublist fs
+  | [] => .refl _
+  | [_] => .refl _
+  | a :: b :: rest => by
+    unfold unique
+    split
+    · exact .cons _ (unique_sublist (b :: rest))
+    · exact .cons_cons _ (unique_sublist (b :: rest))
+
+theorem sorted_ascending (rs : List Record) : (sorted rs).Pairwise fun a b => a.start ≤ b.start := by
+  refine List.Pairwise.sublist (unique_sublist _) ?_
+  have := List.pairwise_mergeSort (le := fun a b : Frame => decide (a.start ≤ b.start))
+    (fun a b c => by simp only [decide_eq_true_eq]; omega) (fun a b => by simp only [Bool.or_eq_true,decide_eq_true_eq]; omega)
+    (rs.filterMap (·.frame))
+  exact this.imp fun h => of_decide_eq_true h
+
+theorem Finder.new_frames {rs : List Record} {x : Finder rs} (h : Finder.new rs = .ok x) : x.frames = (sorted rs).toArray := by
+  unfold Finder.new at h
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  cases h; rfl
+
+private theorem Finder.upTo_has {rs : List Record} (x : Finder rs) {stop : Nat}
+    (sorted : ∀ i j (hi : i < x.frames.size) (hj : j < x.frames.size), i ≤ j → x.frames[i].start ≤ x.frames[j].start) {j : Nat}
+    (hj : j < x.frames.size) (below : x.frames[j].start < stop) : ∀ n i, x.frames.size-i = n → i ≤ j → ∃ g ∈ x.upTo stop i, g.val = x.frames[j] := by
+  intro n
+  induction n with
+  | zero => intros; omega
+  | succ n ih =>
+    intro i size le
+    have hi : i < x.frames.size := by omega
+    unfold Finder.upTo
+    have := sorted i j hi hj le
+    simp only [hi,↓reduceDIte,show x.frames[i].start < stop by omega,↓reduceIte]
+    by_cases here : i = j
+    · subst here; exact ⟨_,List.mem_cons_self,rfl⟩
+    · obtain ⟨g,mem,is⟩ := ih (i+1) (by omega) (by omega)
+      exact ⟨g,List.mem_cons_of_mem _ mem,is⟩
+
+/-- No frame that starts between the two addresses is missing. -/
+theorem Finder.between_has {rs : List Record} {x : Finder rs} (new : Finder.new rs = .ok x) {start stop : Nat} {g : Frame}
+    (mem : some g ∈ rs.map (·.frame)) (low : start < g.start) (high : g.start < stop) : ∃ f ∈ x.between start stop, f.val = g := by
+  have frames := x.new_frames new
+  have sorted : ∀ i j (hi : i < x.frames.size) (hj : j < x.frames.size), i ≤ j → x.frames[i].start ≤ x.frames[j].start := by
+    intro i j hi hj le
+    rcases Nat.lt_or_eq_of_le le with lt | rfl
+    · have := List.pairwise_iff_getElem.mp (sorted_ascending rs) i j (by simpa [frames] using hi) (by simpa [frames] using hj) lt
+      simpa [frames] using this
+    · exact Nat.le_refl _
+  obtain ⟨j,hj,is⟩ := List.mem_iff_getElem.mp (mem_sorted mem)
+  have hj : j < x.frames.size := by simpa [frames] using hj
+  have is : x.frames[j] = g := by simpa [frames] using is
+  have before : bisect (fun i => x.frames[i]!.start) start (x.frames.size-1) x.frames.size 0 x.frames.size ≤ j := by
+    refine Nat.le_of_not_lt fun lt => ?_
+    have := bisect_below (key := fun i => x.frames[i]!.start) (q := start) (last := x.frames.size-1) (fun i k le lt => by
+        simpa [show i < x.frames.size by omega,show k < x.frames.size by omega] using sorted i k (by omega) (by omega) le)
+      x.frames.size 0 x.frames.size (by omega) (by simp) j lt
+    simp only [getElem!_pos x.frames j hj,is] at this
+    omega
+  obtain ⟨f,inside,same⟩ := x.upTo_has sorted hj (stop := stop) (by rw [is]; exact high) _ _ rfl before
+  refine ⟨f,List.mem_filter.mpr ⟨inside,?_⟩,same.trans is⟩
+  rw [same,is]; exact decide_eq_true low
+
 end MachoLink.Runtime.Frames

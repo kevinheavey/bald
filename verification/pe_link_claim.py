@@ -318,6 +318,62 @@ def fallback(work, what):
             ERRORS.append(f"{name}, a fallback that is used {what}: {result}")
 
 
+# Which members of a library are loaded, in order: the code that uses names, more options, and the members with what each returns.
+# LLD leaves a name undefined if only a chain of alternate names would help it, where Bald and `link.exe` follow the chain (LLD #159669).
+ORDERS = {
+    "an optional name before what a member needs": ("", "", "start _load_config_used two", False),
+    "alternate names": ("aa zz", "aa=one zz=two", "one two", False),
+    "alternate names by their own order": ("aa zz", "aa=two zz=one", "two one", False),
+    "a chain after an alternate that is there": ("aa zz", "aa=mid mid=one zz=two", "two one", True),
+    "two chains": ("aa zz", "aa=mid mid=one zz=nid nid=two", "one two", True),
+    "a chain that ends at a member with an alternate of its own": ("aa", "aa=bb bb=cc cc=dd", "cc", True),
+    "the same alternate twice": ("aa", "aa=cc aa=cc", "cc", False),
+}
+
+
+def ordered(work, what):
+    """Linkers must load the same members in the same order."""
+    uses, alternates, members, chain = ORDERS[what]
+    known = {name: 0x51 + 3 * k for k, name in enumerate(("start", "one", "two", "cc", "dd", "_load_config_used"))}
+    call = lambda names: " + ".join(f"{n}()" for n in names) or "0"
+    declare = lambda names: "".join(f"int {n}(void); " for n in names)
+    for name, number in known.items():
+        needs = ["two"] if name == "start" else []
+        body = f"int {name}(void) {{ return {number}; }}" if name != "_load_config_used" else CONFIG % name + f"int unused(void) {{ return {number}; }}"
+        if name == "start":
+            body = f"int start(void) {{ return two() ^ {number}; }}"
+        (work / f"{name}.c").write_text(declare(needs) + body)
+    used = uses.split()
+    (work / "main.c").write_text(declare(used) + (f"int start(void) {{ return {call(used)}; }}" if used else "int idle(void) { return 1; }"))
+    for name in ("main", *known):
+        run(CLANG, "--target=x86_64-pc-windows-msvc", "-O1", "-c", f"{name}.c", "-o", f"{name}.o", where=work)
+    # `start` is in the library only if the program does not have it.
+    run(AR, "rcs", "members.lib", *(f"{name}.o" for name in known if name != ("start" if used else "") and (name in members.split() or name != "_load_config_used")),
+        where=work)
+    args = ["/entry:start", "/subsystem:console", "/opt:noref", "/out:out.exe", "main.o", "members.lib", *(f"/alternatename:{a}" for a in alternates.split())]
+    wanted = [known[name] for name in members.split()]
+    for name, linker in (("lld", LLD / "lld-link"), ("bald", BALD / "lld-link"), ("lean", LEAN / "PeLinkMain")):
+        (work / name).mkdir()
+        program = work / name / "lld-link"
+        program.symlink_to(linker.resolve())
+        (work / "out.exe").unlink(missing_ok=True)
+        made = subprocess.run([program, *args], cwd=work, env={**os.environ, "BALD_CACHE": "0"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if made.returncode:
+            if name != "lld" or not chain:
+                ERRORS.append(f"{name}, {what}: refused")
+            continue
+        data = (work / "out.exe").read_bytes()
+        # `mov eax, number` or `xor eax, number`.
+        places = {number: min((at for at in (data.find(code + bytes([number, *end])) for code, end in ((b"\xb8", b"\0\0\0"), (b"\x83\xf0", b""))) if at >= 0), default=None)
+                  for number in known.values()}
+        found = sorted((number for number, at in places.items() if at is not None), key=places.get)
+        if found != wanted:
+            ERRORS.append(f"{name}, {what}: loaded {found} instead of {wanted}")
+        result = verdict(work, "out.exe", "lld-link", args)
+        if result != "right":
+            ERRORS.append(f"{name}, {what}: {result}")
+
+
 # Names that the linkers define themselves, and the styles and machines that have them.
 OWN = [("ld.lld", "x64", n) for n in ("__ImageBase", "__image_base__", "__CTOR_LIST__", "__DTOR_LIST__", "__RUNTIME_PSEUDO_RELOC_LIST__",
                                       "__RUNTIME_PSEUDO_RELOC_LIST_END__")]
@@ -581,6 +637,9 @@ def main():
         for i, what in enumerate(FALLBACKS):
             (root / f"fallback{i}").mkdir()
             fallback(root / f"fallback{i}", what)
+        for i, what in enumerate(ORDERS):
+            (root / f"order{i}").mkdir()
+            ordered(root / f"order{i}", what)
         for i, (said, found) in enumerate(BANS.items()):
             (root / f"ban{i}").mkdir()
             banned(root / f"ban{i}", said, found)

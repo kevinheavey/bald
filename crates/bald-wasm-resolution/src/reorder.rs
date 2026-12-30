@@ -5,6 +5,17 @@ use bald_wasm_binary::Ref;
 use bald_wasm_load_symbols::Symbols;
 use hashbrown::HashMap;
 
+/// Put the object of an archive member behind the others. It is active.
+pub fn admit<T>(
+    (objects, active, members): (&mut Vec<T>, &mut Vec<bool>, &mut [Option<usize>]),
+    member: usize,
+    object: T,
+) {
+    members[member] = Some(objects.len());
+    objects.push(object);
+    active.push(true);
+}
+
 /// Leave out the objects of members that wasm-ld doesn't extract.
 pub fn activate(active: &mut [bool], members: &[Option<usize>], unreached: &[usize]) {
     for &object in members {

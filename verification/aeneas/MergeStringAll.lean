@@ -15,8 +15,9 @@ open WasmRun CollectRuns
 /-- What `lay_out` does, which the translation of `string-tail` shows. -/
 def LaysOut : Prop := ∀ par (names : Slice (Slice Std.U8)) (bytes : alloc.vec.Vec Std.U8) (offsets : alloc.vec.Vec Std.U64),
   bald_string_tail.lay_out par names 0#usize = ok (bytes, offsets) →
-  ∀ (i : Nat) (n : Slice Std.U8), names.val[i]? = some n → ∃ o : Std.U64, offsets.val[i]? = some o ∧
-    (bytes.val.drop o.val).take (n.val.length+1) = n.val ++ [0#u8]
+  (∀ (i : Nat) (n : Slice Std.U8), names.val[i]? = some n → ∃ o : Std.U64, offsets.val[i]? = some o ∧
+    (bytes.val.drop o.val).take (n.val.length+1) = n.val ++ [0#u8]) ∧
+  ∃ ns, (∀ n ∈ ns, ∃ s ∈ names.val, s.val = n) ∧ bytes.val = joined ns
 
 /-- The bytes at `o` are this string and a zero. -/
 def Holds (bytes : List Std.U8) (o : Nat) (t : Text) : Prop := (bytes.drop o).take (t.length+1) = t ++ [0#u8]
@@ -376,8 +377,8 @@ theorem firsts_ok : ∀ (tables : List Table) {iter : core.slice.iter.Iter Table
     {strings strings' : alloc.vec.Vec (Slice Std.U8)}, (core.iter.traits.iterator.IteratorSliceIter _).Yields iter tables →
     merge.merge_loop1 iter first strings = ok (first', strings') →
     ∃ new more, first'.val = first.val ++ new ∧ strings'.val = strings.val ++ more ∧ new.length = tables.length ∧
-      ∀ (s : Nat) (t : Table), tables[s]? = some t → ∃ a, new[s]? = some a ∧
-        ∀ (i : Nat) x, t.1.val[i]? = some x → strings'.val[a.val+i]? = some x := by
+      (∀ (s : Nat) (t : Table), tables[s]? = some t → ∃ a, new[s]? = some a ∧
+        ∀ (i : Nat) x, t.1.val[i]? = some x → strings'.val[a.val+i]? = some x) ∧ ∀ x ∈ more, ∃ t ∈ tables, x ∈ t.1.val := by
   intro tables
   induction tables with
   | nil =>
@@ -391,7 +392,7 @@ theorem firsts_ok : ∀ (tables : List Table) {iter : core.slice.iter.Iter Table
     rw [show core.slice.iter.IteratorSliceIter.next iter = _ from stop, bind_ok] at hx
     cases same hx
     cases same run
-    exact ⟨[], [], by simp, by simp, rfl, by simp⟩
+    exact ⟨[], [], by simp, by simp, rfl, by simp, by simp⟩
   | cons t tables ih =>
     intro iter first first' strings strings' yields run
     cases yields with | cons next_ yields =>
@@ -414,8 +415,13 @@ theorem firsts_ok : ∀ (tables : List Table) {iter : core.slice.iter.Iter Table
       have := core.iter.traits.iterator.Iterator.Yields.ofSlice (alloc.vec.Vec.deref uniq) 0
       rw [List.drop_zero, show (alloc.vec.Vec.deref uniq).val = uniq.val from Slice.from_val _ _] at this
       exact extend_ok this h2
-    obtain ⟨new, more, a, b, c, d⟩ := ih yields run
-    refine ⟨alloc.vec.Vec.len strings :: new, uniq.val ++ more, by rw [a, pushed h1]; simp, by rw [b, more1]; simp, by simp [c], fun s t at_ => ?_⟩
+    obtain ⟨new, more, a, b, c, d, own⟩ := ih yields run
+    refine ⟨alloc.vec.Vec.len strings :: new, uniq.val ++ more, by rw [a, pushed h1]; simp, by rw [b, more1]; simp, by simp [c], fun s t at_ => ?_, fun x mem => ?_⟩
+    rotate_left
+    · rcases List.mem_append.mp mem with mem | mem
+      · exact ⟨_, List.mem_cons_self, mem⟩
+      · obtain ⟨t, tm, xm⟩ := own x mem
+        exact ⟨t, List.mem_cons_of_mem _ tm, xm⟩
     cases s with
     | zero =>
       cases at_
@@ -604,6 +610,23 @@ theorem input_ok {bytes input : List Std.U8} {g : List merge.Batch} {p : List Pa
     · rw [List.map_cons, List.flatten_cons]
       exact List.rel_append holds holds'
 
+/-- The strings of a batch are strings of its input. -/
+theorem Cuts.strings {input : List Std.U8} : ∀ {g : List merge.Batch} {a : Nat}, Cuts input a g → (∀ b ∈ g, ∃ ts, Split b.bytes.val ts) →
+    ∃ us, Split (input.drop a) us ∧ ∀ b ∈ g, ∀ ts, Split b.bytes.val ts → ∀ t ∈ ts, t ∈ us := by
+  intro g
+  induction g with
+  | nil => intro a c _; exact ⟨[], ⟨by rw [List.drop_eq_nil_of_le c]; rfl, by simp⟩, by simp⟩
+  | cons b bs ih =>
+    intro a c each
+    obtain ⟨-, here, -, rest⟩ := c
+    obtain ⟨us, split, all⟩ := ih rest fun b mem => each b (List.mem_cons_of_mem _ mem)
+    obtain ⟨ts, own⟩ := each b List.mem_cons_self
+    refine ⟨ts ++ us, here ▸ own.append split, fun b' mem ts' split' t tm => ?_⟩
+    rcases List.mem_cons.mp mem with rfl | mem
+    · rw [split'.unique own] at tm
+      exact List.mem_append_left _ tm
+    · exact List.mem_append_right _ (all b' mem ts' split' t tm)
+
 theorem Cuts.fits {input : List Std.U8} : ∀ {g : List merge.Batch} {a : Nat}, Cuts input a g → ∀ b ∈ g, b.start.val+b.bytes.val.length ≤ input.length
   | b :: bs, a, ⟨start, _, le, rest⟩, c, mem => by
     rcases List.mem_cons.mp mem with rfl | mem
@@ -657,11 +680,12 @@ theorem listed_ok {I T : Type} {it : core.iter.traits.iterator.Iterator I T} {i 
 theorem below_max (x : Std.Usize) : x.val ≤ Std.Usize.max := by scalar_tac
 
 /-- **What `merge` returns.** Each input is strings with a zero after each. For each string there is a row with the place where it starts
-in the input and one where the merged bytes hold it, in order. -/
+in the input and one where the merged bytes hold it, in order. The merged bytes consist of strings of the inputs. -/
 theorem merge_ok (laid : LaysOut (σ := σ)) {par : Option bald_par.Par} {inputs : Slice (Slice Std.U8)}
     {bytes : alloc.vec.Vec Std.U8} {offsets : alloc.vec.Vec Part} (run : merge.merge par inputs = ok (bytes, offsets)) :
     List.Forall₂ (fun (i : Slice Std.U8) (rows : Part) => ∃ ts, Split i.val ts ∧ rows.val.map (·.1.val) = starts 0 ts ∧
-      List.Forall₂ (fun x t => Holds bytes.val (x : Std.U64 × Std.U64).2.val t) rows.val ts) inputs.val offsets.val := by
+      List.Forall₂ (fun x t => Holds bytes.val (x : Std.U64 × Std.U64).2.val t) rows.val ts) inputs.val offsets.val ∧
+    ∃ ns, bytes.val = joined ns ∧ ∀ n ∈ ns, ∃ i ∈ inputs.val, ∃ ts, Split i.val ts ∧ n ∈ ts := by
   unfold merge.merge at run
   dsimp only at run
   unbind run with shards, h1
@@ -731,7 +755,7 @@ theorem merge_ok (laid : LaysOut (σ := σ)) {par : Option bald_par.Par} {inputs
     cases same h
     exact ⟨rfl, h'⟩) h6
   have many : tables.val.length = shards.val := by rw [← uniques.length_eq, v_, length_]
-  obtain ⟨new, more, first_, strings_, count, joined_⟩ := firsts_ok tables.val (over tables) h11
+  obtain ⟨new, more, first_, strings_, count, joined_, taken⟩ := firsts_ok tables.val (over tables) h11
   have first_ : first.val = new := by rw [first_]; simp [alloc.vec.Vec.with_capacity]
   -- The parts.
   obtain ⟨ps, numbers, ps_⟩ := counted (.ofVec found) 0#usize (by have := found.property; simp)
@@ -785,7 +809,7 @@ theorem merge_ok (laid : LaysOut (σ := σ)) {par : Option bald_par.Par} {inputs
         rw [List.getElem?_range' (by rw [← many]; simpa using lt)] at this
         simpa using this
       obtain ⟨uni, ids⟩ := t
-      have rows := shard_ok uniq
+      have rows := (shard_ok uniq).1
       have li : i < ids.val.length := by rw [rows.length_eq]; exact lf
       obtain ⟨r, r_, names⟩ := (List.forall₂_iff_get.mp rows).2 i li lf
       simp only [List.get_eq_getElem] at r_ names
@@ -795,10 +819,43 @@ theorem merge_ok (laid : LaysOut (σ := σ)) {par : Option bald_par.Par} {inputs
       obtain ⟨x, xi, rfl⟩ := nm
       obtain ⟨a, one, two⟩ := joined_ s _ at_
       have placed_ := two id.val x xi
-      obtain ⟨o, three, four⟩ := laid par (alloc.vec.Vec.deref strings) bytes placed h12 (a.val+id.val) x (by rw [whole]; exact placed_)
+      obtain ⟨o, three, four⟩ := (laid par (alloc.vec.Vec.deref strings) bytes placed h12).1 (a.val+id.val) x (by rw [whole]; exact placed_)
       exact ⟨a, o, (by rw [first_]; exact one), three, four⟩
     obtain ⟨x, y⟩ := part_ok known good part
     exact ⟨ts, split, x, y⟩
+  -- Where the merged strings are from.
+  have sources : ∃ ns, bytes.val = joined ns ∧ ∀ n ∈ ns, ∃ i ∈ inputs.val, ∃ ts, Split i.val ts ∧ n ∈ ts := by
+    obtain ⟨ns, from_, is⟩ := (laid par (alloc.vec.Vec.deref strings) bytes placed h12).2
+    refine ⟨ns, is, fun n mem => ?_⟩
+    obtain ⟨x, xm, rfl⟩ := from_ n mem
+    rw [whole, strings_] at xm
+    obtain ⟨t, tm, xt⟩ := taken x (by simpa [alloc.vec.Vec.with_capacity] using xm)
+    obtain ⟨s, ls, rfl⟩ := List.mem_iff_getElem.mp tm
+    have lv : s < v.val.length := by rw [uniques.length_eq]; exact ls
+    have uniq := (List.forall₂_iff_get.mp uniques).2 s lv ls
+    obtain ⟨f, fm, r, r_, named⟩ := (shard_ok (strings := (tables.val[s]).1) (ids := (tables.val[s]).2) uniq).2 x xt
+    obtain ⟨j, lf, rfl⟩ := List.mem_iff_getElem.mp fm
+    have lb : j < batches.val.length := by rw [finds.length_eq]; exact lf
+    have bm : batches.val[j] ∈ groups.flatten := by rw [← batches_]; exact List.getElem_mem lb
+    obtain ⟨g, gm, bg⟩ := List.mem_flatten.mp bm
+    obtain ⟨k, lk, rfl⟩ := List.mem_iff_getElem.mp gm
+    have li : k < inputs.val.length := by rw [cuts.length_eq]; exact lk
+    have cut := (List.forall₂_iff_get.mp cuts).2 k li lk
+    have fits : batches.val[j].start.val+batches.val[j].bytes.val.length ≤ Std.Usize.max := Nat.le_trans (cut.fits _ bg) (Slice.property _)
+    obtain ⟨ts, split, -, -, -, each⟩ := find_ok few fits ((List.forall₂_iff_get.mp finds).2 j lb lf)
+    have mem : x.val ∈ ts := by
+      rw [each _ r r_] at named
+      unfold select at named
+      obtain ⟨p, pm, is⟩ := List.mem_map.mp named
+      exact is ▸ (List.of_mem_zip (List.mem_filter.mp pm).1).2
+    obtain ⟨us, split', all⟩ := cut.strings fun b mem => by
+      have mem : b ∈ batches.val := by rw [batches_]; exact List.mem_flatten.mpr ⟨_, gm, mem⟩
+      obtain ⟨i, lt, rfl⟩ := List.mem_iff_getElem.mp mem
+      obtain ⟨ts, split, -⟩ := (List.forall₂_iff_get.mp right).2 i lt (by rw [← right.length_eq]; exact lt)
+      exact ⟨ts, split⟩
+    rw [List.drop_zero] at split'
+    exact ⟨_, List.getElem_mem li, us, split', all _ bg ts split _ mem⟩
+  refine ⟨?_, sources⟩
   -- The parts of each input.
   obtain ⟨news, offsets_, qs, all_, sizes, flats⟩ := regroup_ok groups rfl (by rw [es_]; rfl) h19
   have offsets_ : offsets.val = news := by rw [offsets_]; simp [alloc.vec.Vec.with_capacity]

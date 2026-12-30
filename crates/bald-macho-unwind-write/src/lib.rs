@@ -1,18 +1,17 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use bald_binary_read::{read_u32_le, read_u64_le};
-use bald_error::implementation::integer_context as int_context;
 use bald_macho_name_map::NameMap;
 use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_macho_core::{Arch64, Def, Imports, MachoPlacements, OutSec};
-use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, OutputSectionId, PersonalityId, SymbolId};
-use bald_macho_input::MachoObject;
+use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, OutputSectionId, PersonalityId, SymbolId};
+use bald_macho_input::{MachoObject, MachoSection, PointerSymbols};
 use bald_macho_names::{ObjectNames, SymbolKey};
 use bald_macho_reloc_target::section_out_addr;
 use bald_macho_types::{
-    RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS, UNWIND_ARM64_MODE_DWARF,
+    Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS, UNWIND_ARM64_MODE_DWARF,
     UNWIND_DWARF_OFFSET_MASK, UNWIND_HAS_LSDA, UNWIND_IS_NOT_FUNCTION_START, UNWIND_MODE_MASK, UNWIND_PERSONALITY_MASK,
     UNWIND_PERSONALITY_SHIFT, UNWIND_X86_64_MODE_DWARF,
 };
@@ -30,10 +29,16 @@ struct CuResolver<'a> {
 }
 
 impl CuResolver<'_> {
+    /// The relocation of the field at `field_off`. No section is as large as `i64` allows.
+    #[inline(always)]
+    fn relocation(&self, field_off: usize) -> Option<&RelocationInfo> {
+        self.relocations.get(&(field_off as i64))
+    }
+
     /// The atom a field's relocation reaches.
     fn atom(&self, field_off: usize) -> Option<InputSectionId> {
         let obj = &self.objects[self.object_index.index()];
-        let r = *self.relocations.get(&i64::try_from(field_off).ok()?)?;
+        let r = self.relocation(field_off)?;
         if r.is_extern() {
             obj.sym_sect.get(r.symbolnum() as usize).copied()
         } else {
@@ -43,18 +48,16 @@ impl CuResolver<'_> {
 
     /// The atom of the function a record names, if it ends at `end`, the
     /// image offset the function does.
-    fn fills(&self, field_off: usize, end: u64) -> Option<bald_macho_ids::AtomId> {
+    fn fills(&self, field_off: usize, end: u64) -> Option<AtomId> {
         let atom = self.atom(field_off)?;
         let size = self.objects[self.object_index.index()].sections.get(atom.index())?.size;
         let start = section_out_addr(self.out_secs, self.placements, self.object_index, atom)?;
-        (start.checked_add(size)?.checked_sub(self.base)? == end)
-            .then_some(bald_macho_ids::AtomId::new(self.object_index, atom))
+        (start.checked_add(size)?.checked_sub(self.base)? == end).then_some(AtomId::new(self.object_index, atom))
     }
 
     fn resolve(&self, field_off: usize) -> Option<u64> {
         let obj = &self.objects[self.object_index.index()];
-        let field_off_i64 = i64::try_from(field_off).ok()?;
-        let r = *self.relocations.get(&field_off_i64)?;
+        let r = self.relocation(field_off)?;
         if r.is_extern() {
             let symbol_id = SymbolId::from_raw(r.symbolnum());
             let sym = obj.symbols.get(symbol_id.index())?;
@@ -79,7 +82,7 @@ impl CuResolver<'_> {
     /// the field is not such a reference.
     fn global(&self, field_off: usize, globals: &NameMap<Def>, object_names: &ObjectNames) -> Result<Option<u64>> {
         let obj = &self.objects[self.object_index.index()];
-        let Some(r) = i64::try_from(field_off).ok().and_then(|field| self.relocations.get(&field)) else {
+        let Some(r) = self.relocation(field_off) else {
             return Ok(None);
         };
         let symbol_id = SymbolId::from_raw(r.symbolnum());
@@ -102,12 +105,18 @@ impl CuResolver<'_> {
         };
         match resolved {
             Some(offset) => Ok(Some(offset)),
-            None => bail!(
-                "{}: compact-unwind LSDA {} is not defined in a section of the image",
-                obj.name,
-                String::from_utf8_lossy(obj.sym_name(symbol))
-            ),
+            None => Err(self.undefined_lsda(symbol)),
         }
+    }
+
+    #[cold]
+    fn undefined_lsda(&self, symbol: &Nlist64) -> anyhow::Error {
+        let obj = &self.objects[self.object_index.index()];
+        anyhow::anyhow!(
+            "{}: compact-unwind LSDA {} is not defined in a section of the image",
+            obj.name,
+            String::from_utf8_lossy(obj.sym_name(symbol))
+        )
     }
 }
 
@@ -124,10 +133,13 @@ fn dwarf_mode(arch: Arch64) -> u32 {
 /// whether there is an LSDA.
 #[inline(always)]
 fn linked(encoding: u32, personality: u32, lsda: bool) -> u32 {
-    let kept = encoding & !(UNWIND_IS_NOT_FUNCTION_START | UNWIND_HAS_LSDA | UNWIND_PERSONALITY_MASK);
+    let kept = encoding & RULES;
     let lsda = if lsda { UNWIND_HAS_LSDA } else { 0 };
     kept | (personality << UNWIND_PERSONALITY_SHIFT) | lsda
 }
+
+/// The bits of an encoding that say how to unwind.
+const RULES: u32 = !(UNWIND_IS_NOT_FUNCTION_START | UNWIND_HAS_LSDA | UNWIND_PERSONALITY_MASK);
 
 /// `encoding`, which defers to the FDE at `offset` in `__eh_frame`: its low
 /// 24 bits, which the compiler leaves zero, hold the offset.
@@ -161,41 +173,86 @@ pub struct UnwindInfoInputs<'a> {
     /// Fold runs and write compressed pages, as `bald_macho_unwind_bound::counts` sizes the
     /// section for; regular pages otherwise, which a patch can read back.
     pub compressed: bool,
-    /// Where the room of an atom ends, in an image that keeps some after
-    /// its code: only padding lies between, so a function that fills its
-    /// atom ends there, which the next function's start replaces. `None`
-    /// where something else may follow the code.
-    pub room_end: Option<&'a (dyn Fn(bald_macho_ids::AtomId) -> Option<u64> + Sync)>,
+    pub room: Room<'a>,
+}
+
+/// Where the room of an atom ends, in an image that keeps some after its
+/// code: only padding lies between, so a function that fills its atom ends
+/// there, which the next function's start replaces.
+#[derive(Clone, Copy)]
+pub enum Room<'a> {
+    /// Something else may follow the code.
+    Unknown,
+    /// Each atom's reaches up to the next one in its output section, if
+    /// that is `ordered`. Branch thunks follow those in `islands`.
+    Placed { ordered: &'a [bool], islands: &'a FxHashSet<AtomId> },
+    /// The address where it ends, for the atoms that have any.
+    Slots(&'a FxHashMap<AtomId, u64>),
+}
+
+impl UnwindInfoInputs<'_> {
+    fn room_end(&self, atom: AtomId) -> Option<u64> {
+        match self.room {
+            Room::Unknown => None,
+            Room::Placed { ordered, islands } => {
+                let placement = self.placements.get(atom)?;
+                let section = &self.out_secs[placement.out_sec.index()];
+                if !ordered[placement.out_sec.index()] || islands.contains(&atom) {
+                    return None;
+                }
+                let next = section.parts.partition_point(|&(_, offset)| offset <= placement.offset);
+                section.addr.checked_add(section.parts.get(next)?.1)
+            }
+            Room::Slots(ends) => ends.get(&atom).copied(),
+        }
+    }
 }
 
 /// The `__unwind_info` section from every object's `__compact_unwind`
 /// records, which must fit what its output section reserves.
 pub fn unwind_info(par: &bald_par::Par, inputs: &UnwindInfoInputs<'_>) -> Result<Vec<u8>> {
-    let &UnwindInfoInputs { unwind_sec, out_secs, objects, .. } = inputs;
     let personalities = personalities(inputs)?;
-    // Each object's records resolve independently; concatenating them in
-    // object order keeps the stable sort and first-wins dedup below exact.
-    let per_object =
-        par.iter(objects).enumerate().map(|(oi, _)| object_entries(inputs, oi)).collect::<Result<Vec<_>>>()?;
-    let end_off = per_object.iter().map(|(_, end)| *end).max().unwrap_or(0);
-    let mut entries: Vec<UnwindEntry> = Vec::with_capacity(per_object.iter().map(|(entries, _)| entries.len()).sum());
-    for (object, _) in per_object {
-        drop_met_end(&mut entries, object.first());
-        entries.extend(object);
-    }
+    let (entries, end_off) = all_entries(par, inputs)?;
     let (entries, end_off) = complete_entries(par, inputs, entries, end_off);
     let blob = if inputs.compressed {
         encode_compressed(&entries, &personalities, end_off, inputs.arch == Arch64::X86_64)?
     } else {
         encode(&entries, &personalities, end_off)?
     };
-    let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
-    let reserved = usize::try_from(section.extent.allocated())
-        .map_err(|e| int_context(e, "Mach-O unwind output size exceeds usize"))?;
-    if blob.len() > reserved {
-        bail!("Mach-O unwind section reserved {reserved} bytes, but encoding produced {}", blob.len());
-    }
+    check_reserve(inputs, blob.len())?;
     Ok(blob)
+}
+
+/// The entries of all objects, and where the last function ends.
+fn all_entries(par: &Par, inputs: &UnwindInfoInputs<'_>) -> Result<(Vec<UnwindEntry>, u32)> {
+    // Each object's records resolve independently; concatenating them in
+    // object order keeps the stable sort and first-wins dedup below exact.
+    let per_object =
+        par.iter(inputs.objects).enumerate().map(|(oi, _)| object_entries(inputs, oi)).collect::<Result<Vec<_>>>()?;
+    let mut count = 0;
+    for (entries, _) in &per_object {
+        count += entries.len();
+    }
+    let mut all: Vec<UnwindEntry> = Vec::with_capacity(count);
+    let mut end_off = 0u32;
+    for (entries, end) in per_object {
+        end_off = end_off.max(end);
+        drop_met_end(&mut all, entries.first());
+        all.extend(entries);
+    }
+    Ok((all, end_off))
+}
+
+/// Whether the section has room for `len` bytes.
+fn check_reserve(inputs: &UnwindInfoInputs<'_>, len: usize) -> Result<()> {
+    let Some(section) = inputs.out_secs.get(inputs.unwind_sec.index()) else {
+        bail!("Mach-O unwind output-section index is out of range");
+    };
+    let reserved = section.extent.allocated();
+    if len as u64 > reserved {
+        bail!("Mach-O unwind section reserved {reserved} bytes, but encoding produced {len}");
+    }
+    Ok(())
 }
 
 /// Whether an entry says anything: encoding 0 without an LSDA is "no
@@ -220,20 +277,29 @@ fn entry_key(entry: &UnwindEntry) -> u64 {
     (u64::from(entry.func_off) << 1) | u64::from(is_empty(entry))
 }
 
+/// How many entries [`mostly_repeats`] looks at.
+const SAMPLE: usize = 256;
+
+/// Whether entries from all over a long list often have the same key.
+fn mostly_repeats(entries: &[UnwindEntry]) -> bool {
+    let step = entries.len() / SAMPLE;
+    let mut seen = FxHashSet::default();
+    let mut at = 0;
+    for _ in 0..SAMPLE {
+        seen.insert(entry_key(&entries[at]));
+        at += step;
+    }
+    seen.len() <= SAMPLE / 4 * 3
+}
+
 fn sort_entries(par: &Par, entries: &mut Vec<UnwindEntry>) {
     // ICF can leave thousands of records for just a few addresses. Remove
     // repeated keys before sorting, keeping exactly the first entry for each
     // key, as the stable sort would. Sample first so ordinary lists pay only
     // a bounded check instead of allocating a hash set for every function.
-    if entries.len() >= 1024 {
+    if entries.len() >= 1024 && mostly_repeats(entries) {
         let mut seen = FxHashSet::default();
-        for entry in entries.iter().step_by(entries.len() / 256).take(256) {
-            seen.insert(entry_key(entry));
-        }
-        if seen.len() <= 192 {
-            seen.clear();
-            entries.retain(|entry| seen.insert(entry_key(entry)));
-        }
+        entries.retain(|entry| seen.insert(entry_key(entry)));
     }
     // Stable, so the first entry for each key still leads its run.
     par.sort_by_key(entries, entry_key);
@@ -261,22 +327,28 @@ fn complete_entries(
     // equivalent unwind, so keep the first.
     sort_entries(par, &mut entries);
     if !inputs.fde_offsets.is_empty() {
-        let mut remaining = entries.as_slice();
+        let mut next = 0;
         let mut added = Vec::new();
-        add_dwarf_entries(inputs, &mut added, &mut end_off, |func_off| {
-            while let Some((entry, rest)) = remaining.split_first() {
-                if entry.func_off >= func_off {
-                    return entry.func_off == func_off && !is_empty(entry);
-                }
-                remaining = rest;
-            }
-            false
-        });
+        add_dwarf_entries(inputs, &mut added, &mut end_off, |func_off| has_entry(&entries, &mut next, func_off));
         if !added.is_empty() {
             entries = merge(par, entries, added);
         }
     }
     finish(entries, end_off)
+}
+
+/// Whether a function at `func_off` has an entry of its own in the sorted `entries`. Those before `next` are at
+/// lower offsets.
+#[inline(always)]
+fn has_entry(entries: &[UnwindEntry], next: &mut usize, func_off: u32) -> bool {
+    while *next < entries.len() {
+        let entry = &entries[*next];
+        if entry.func_off >= func_off {
+            return entry.func_off == func_off && !is_empty(entry);
+        }
+        *next += 1;
+    }
+    false
 }
 
 /// As [`complete_entries`] of `kept` followed by `added`, where `kept`,
@@ -331,7 +403,8 @@ fn merge(par: &Par, kept: Vec<UnwindEntry>, mut added: Vec<UnwindEntry>) -> Vec<
         let mut kept = kept;
         let mut end = kept.len();
         kept.resize(end + added.len(), added[0]);
-        for (i, entry) in added.into_iter().enumerate().rev() {
+        while let Some(entry) = added.pop() {
+            let i = added.len();
             let key = entry_key(&entry);
             let at = kept[..end].partition_point(|old| entry_key(old) <= key);
             kept.copy_within(at..end, at + i + 1);
@@ -450,159 +523,305 @@ fn personalities(inputs: &UnwindInfoInputs<'_>) -> Result<Vec<u32>> {
             SymbolKey::Local(symbol) => imports.local_got_symbol.get(symbol),
         };
         if let Some(&slot) = slot {
-            let personality =
-                personalities.get_mut(i.index()).context("Mach-O compact-unwind personality index is out of range")?;
-            let offset = slot.checked_sub(base).context("Mach-O compact-unwind personality precedes the image base")?;
-            *personality = u32::try_from(offset)
-                .map_err(|error| int_context(error, "Mach-O compact-unwind personality offset exceeds u32"))?;
+            let Some(offset) = slot.checked_sub(base) else {
+                bail!("Mach-O compact-unwind personality precedes the image base");
+            };
+            let Ok(offset) = u32::try_from(offset) else {
+                bail!("Mach-O compact-unwind personality offset exceeds u32");
+            };
+            let Some(personality) = personalities.get_mut(i.index()) else {
+                bail!("Mach-O compact-unwind personality index is out of range");
+            };
+            *personality = offset;
         }
     }
     Ok(personalities)
 }
 
+/// The functions' frames by address, and where the last search ended.
+struct Frames<'a> {
+    fdes: &'a [Fde],
+    next: usize,
+}
+
+impl Frames<'_> {
+    /// The offset of the function's FDE. An object's functions and their
+    /// FDEs are mostly in the same order, and far apart in the search.
+    #[inline(always)]
+    fn offset(&mut self, address: u64) -> Option<u32> {
+        let index = match self.fdes.get(self.next) {
+            Some(fde) if fde.address == address => self.next,
+            _ => self.fdes.binary_search_by_key(&address, |fde| fde.address).ok()?,
+        };
+        self.next = index + 1;
+        Some(self.fdes[index].offset)
+    }
+}
+
+/// The size of a `__compact_unwind` record: its function, length, encoding,
+/// personality and LSDA.
+const RECORD: usize = 32;
+
+impl CuResolver<'_> {
+    /// The personality that the record at `at` names: its index from one in
+    /// `indices`, or zero.
+    #[inline(always)]
+    fn personality(
+        &self,
+        at: usize,
+        indices: &FxHashMap<SymbolKey, PersonalityId>,
+        object_names: &ObjectNames,
+        pointer_symbols: &mut PointerSymbols,
+    ) -> Result<u32> {
+        let Some(r) = self.relocation(at + 16) else {
+            return Ok(0);
+        };
+        // A personality defined in this object may be named by section; it
+        // is the external symbol at that address.
+        let object = &self.objects[self.object_index.index()];
+        let Some(symbol_id) = pointer_symbols.find(object, self.bytes, r) else {
+            return Err(self.unnamed_personality(at));
+        };
+        let symbol = InputSymbolId::new(self.object_index, symbol_id);
+        let external = object.symbols[symbol_id.index()].is_ext();
+        let Some(&index) = indices.get(&SymbolKey::new(object_names.get(symbol), symbol, external)) else {
+            return Ok(0);
+        };
+        let index = index.get();
+        if index >= UNWIND_PERSONALITY_MASK >> UNWIND_PERSONALITY_SHIFT {
+            bail!("Mach-O compact unwind supports at most three personalities");
+        }
+        Ok(index + 1)
+    }
+
+    #[cold]
+    fn unnamed_personality(&self, at: usize) -> anyhow::Error {
+        anyhow::anyhow!(
+            "{}: compact-unwind record {} names its personality by section, at an address no symbol is defined at",
+            self.objects[self.object_index.index()].name,
+            at / RECORD
+        )
+    }
+
+    /// The image offset of the exception table that the record at `at`
+    /// names, which another object may define.
+    #[inline(always)]
+    fn lsda(&self, at: usize, globals: &NameMap<Def>, object_names: &ObjectNames) -> Result<Option<u32>> {
+        let offset = match self.resolve(at + 24) {
+            Some(offset) => offset,
+            None => match self.global(at + 24, globals, object_names)? {
+                Some(offset) => offset,
+                None => return Ok(None),
+            },
+        };
+        match u32::try_from(offset) {
+            Ok(offset) => Ok(Some(offset)),
+            Err(_) => bail!("Mach-O compact-unwind LSDA offset exceeds u32"),
+        }
+    }
+
+    #[cold]
+    fn no_frame(&self, address: u64) -> anyhow::Error {
+        anyhow::anyhow!(
+            "{}: no __eh_frame FDE for DWARF compact-unwind function at {address:#x}",
+            self.objects[self.object_index.index()].name
+        )
+    }
+
+    /// Whether the record's function is folded. It takes the record of the
+    /// atom it folds into: its own would describe other code (a losing weak
+    /// copy's) at that address.
+    #[inline(always)]
+    fn is_folded(&self, folds: Option<&bald_macho_folds::Folds>, at: usize) -> bool {
+        let Some(folds) = folds else {
+            return false;
+        };
+        if folds.is_empty() {
+            return false;
+        }
+        match self.atom(at) {
+            Some(atom) => folds.contains_key(&AtomId::new(self.object_index, atom)),
+            None => false,
+        }
+    }
+
+    /// `encoding` names a personality or an LSDA, but not how to unwind. The
+    /// unwinder would stop there, so it goes to the function's FDE, if any.
+    #[cold]
+    fn without_rules(&self, arch: Arch64, encoding: u32, func_off: u64, frames: &mut Frames<'_>) -> u32 {
+        let Some(address) = func_off.checked_add(self.base) else {
+            return encoding;
+        };
+        match frames.offset(address) {
+            Some(offset) => deferred(encoding | dwarf_mode(arch), offset),
+            None => encoding,
+        }
+    }
+
+    /// `encoding` with the record's personality and whether it has an LSDA.
+    /// A DWARF-mode one also gets the offset of the function's FDE.
+    #[inline(always)]
+    fn encoding(
+        &self,
+        arch: Arch64,
+        encoding: u32,
+        personality: u32,
+        lsda: bool,
+        func_off: u64,
+        frames: &mut Frames<'_>,
+    ) -> Result<u32> {
+        let encoding = linked(encoding, personality, lsda);
+        if encoding & UNWIND_MODE_MASK != dwarf_mode(arch) {
+            if encoding & RULES == 0 && encoding != 0 {
+                return Ok(self.without_rules(arch, encoding, func_off, frames));
+            }
+            return Ok(encoding);
+        }
+        let Some(address) = func_off.checked_add(self.base) else {
+            bail!("Mach-O compact-unwind function address overflows u64");
+        };
+        match frames.offset(address) {
+            Some(offset) => Ok(deferred(encoding, offset)),
+            None => Err(self.no_frame(address)),
+        }
+    }
+
+    /// Where the entry after the function of the record at `at` goes, which
+    /// ends at `end`: past the room that its atom has.
+    #[inline(always)]
+    fn boundary(&self, inputs: &UnwindInfoInputs<'_>, at: usize, end: u32) -> u32 {
+        if let Room::Unknown = inputs.room {
+            return end;
+        }
+        let Some(atom) = self.fills(at, u64::from(end)) else {
+            return end;
+        };
+        let Some(room) = inputs.room_end(atom) else {
+            return end;
+        };
+        let Some(room) = room.checked_sub(self.base) else {
+            return end;
+        };
+        match u32::try_from(room) {
+            Ok(room) => end.max(room),
+            Err(_) => end,
+        }
+    }
+
+    /// The entry of the record at `at` and the one that ends its function,
+    /// unless no entry of the image is this record's.
+    #[inline(always)]
+    fn entry(
+        &self,
+        inputs: &UnwindInfoInputs<'_>,
+        at: usize,
+        frames: &mut Frames<'_>,
+        pointer_symbols: &mut PointerSymbols,
+    ) -> Result<Option<[UnwindEntry; 2]>> {
+        if self.is_folded(inputs.folds, at) {
+            return Ok(None);
+        }
+        let Some(func_off) = self.resolve(at) else {
+            return Ok(None);
+        };
+        let Some(length) = read_u32_le(self.bytes, at + 8) else {
+            bail!("truncated __compact_unwind record");
+        };
+        // An empty function has no pc to look up: at its address another
+        // function begins, whose own entry must be the one found.
+        if length == 0 {
+            return Ok(None);
+        }
+        let Some(encoding) = read_u32_le(self.bytes, at + 12) else {
+            bail!("truncated __compact_unwind record");
+        };
+        let personality = self.personality(at, inputs.personality_indices, inputs.object_names, pointer_symbols)?;
+        let lsda_off = self.lsda(at, inputs.globals, inputs.object_names)?;
+        let encoding = self.encoding(inputs.arch, encoding, personality, lsda_off.is_some(), func_off, frames)?;
+        let Ok(func_off) = u32::try_from(func_off) else {
+            bail!("Mach-O compact-unwind function offset exceeds u32");
+        };
+        let Some([entry, end]) = (UnwindEntry { func_off, encoding, lsda_off }).with_end(length) else {
+            bail!("Mach-O compact-unwind function end exceeds u32");
+        };
+        let end = UnwindEntry { func_off: self.boundary(inputs, at, end.func_off), ..end };
+        Ok(Some([entry, end]))
+    }
+
+    /// Add what the record at `at` says to `found`.
+    #[inline(always)]
+    fn add(&self, inputs: &UnwindInfoInputs<'_>, at: usize, found: &mut Found<'_>) -> Result<()> {
+        let Some([entry, end]) = self.entry(inputs, at, &mut found.frames, &mut found.pointer_symbols)? else {
+            return Ok(());
+        };
+        found.end_off = found.end_off.max(end.func_off);
+        drop_met_end(&mut found.entries, Some(&entry));
+        found.entries.push(entry);
+        found.entries.push(end);
+        Ok(())
+    }
+}
+
+/// The entries of an object so far, and where its last function ends.
+struct Found<'a> {
+    entries: Vec<UnwindEntry>,
+    end_off: u32,
+    frames: Frames<'a>,
+    pointer_symbols: PointerSymbols,
+}
+
+/// A section's relocations by the offsets of their fields. The last one of a field counts.
+fn by_offset(relocations: &[RelocationInfo]) -> FxHashMap<i64, RelocationInfo> {
+    let mut found = FxHashMap::with_capacity_and_hasher(relocations.len(), rustc_hash::FxBuildHasher);
+    for relocation in relocations {
+        found.insert(i64::from(relocation.r_address), *relocation);
+    }
+    found
+}
+
 /// Object `oi`'s unwind entries, from its `__compact_unwind` records, and
 /// where its last function ends.
 pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<UnwindEntry>, u32)> {
-    let &UnwindInfoInputs {
-        arch,
-        out_secs,
-        placements,
-        objects,
-        object_names,
-        personality_indices: pers_idx,
-        fde_offsets: fde_at,
-        base,
-        folds,
-        globals,
-        ..
-    } = inputs;
-    let obj = &objects[oi];
-    let mut entries: Vec<UnwindEntry> = Vec::new();
-    let mut end_off = 0u32;
-    let mut pointer_symbol = obj.pointer_symbols();
-    let mut next_fde = 0;
-    for sec in &obj.sections {
-        if !sec.is_section(bald_macho_types::SectionKind::CompactUnwind) {
-            continue;
-        }
-        let cu = obj.section_bytes(sec);
-        let reloc_at: FxHashMap<i64, RelocationInfo> =
-            sec.relocs.iter().map(|r| (i64::from(r.r_address), *r)).collect();
-        let resolver = CuResolver {
-            out_secs,
-            placements,
-            objects,
-            object_index: ObjectId::from_usize_unchecked(oi),
-            bytes: cu,
-            relocations: &reloc_at,
-            base,
-        };
-        let n = usize::try_from(sec.size / 32)
-            .map_err(|error| int_context(error, "Mach-O compact-unwind record count exceeds usize"))?;
-        for e in 0..n {
-            let bebase = e.checked_mul(32).context("Mach-O compact-unwind record offset overflows usize")?;
-            // A folded function takes the record of the atom it folds into:
-            // its own would describe other code (a losing weak copy's) at
-            // that address.
-            if let Some(folds) = folds.filter(|folds| !folds.is_empty())
-                && resolver.atom(bebase).is_some_and(|atom| {
-                    folds.contains_key(&bald_macho_ids::AtomId::new(ObjectId::from_usize_unchecked(oi), atom))
-                })
-            {
-                continue;
-            }
-            let Some(func_off) = resolver.resolve(bebase) else {
-                continue;
-            };
-            let Some(length) = read_u32_le(cu, bebase + 8) else {
-                bail!("truncated __compact_unwind record");
-            };
-            // An empty function has no pc to look up: at its address another
-            // function begins, whose own entry must be the one found.
-            if length == 0 {
-                continue;
-            }
-            let Some(encoding) = read_u32_le(cu, bebase + 12) else {
-                bail!("truncated __compact_unwind record");
-            };
-            // Personality (field +16): its index from one, in the encoding.
-            let mut personality_number = 0;
-            let personality_field = bebase
-                .checked_add(16)
-                .and_then(|offset| i64::try_from(offset).ok())
-                .context("Mach-O compact-unwind personality field exceeds i64")?;
-            let personality = reloc_at.get(&personality_field);
-            if let Some(r) = personality {
-                // A personality defined in this object may be named by
-                // section; it is the external symbol at that address.
-                let Some(symbol_id) = pointer_symbol(cu, r) else {
-                    bail!(
-                        "{}: compact-unwind record {e} names its personality by section, at an \
-                         address no symbol is defined at",
-                        obj.name
-                    );
-                };
-                let name = object_names.get(InputSymbolId::new(ObjectId::from_usize_unchecked(oi), symbol_id));
-                let input_symbol = InputSymbolId::new(ObjectId::from_usize_unchecked(oi), symbol_id);
-                let key = SymbolKey::new(name, input_symbol, obj.symbols[symbol_id.index()].is_ext());
-                if let Some(&pi) = pers_idx.get(&key) {
-                    let pi =
-                        pi.get().checked_add(1).context("Mach-O compact-unwind personality index overflows u32")?;
-                    if pi > UNWIND_PERSONALITY_MASK >> UNWIND_PERSONALITY_SHIFT {
-                        bail!("Mach-O compact unwind supports at most three personalities");
-                    }
-                    personality_number = pi;
-                }
-            }
-            // LSDA (field +24): image offset of the exception table, which
-            // another object may define.
-            let lsda_field = bebase.checked_add(24).context("Mach-O compact-unwind LSDA field overflows usize")?;
-            let lsda_off = match resolver.resolve(lsda_field) {
-                Some(offset) => Some(offset),
-                None => resolver.global(lsda_field, globals, object_names)?,
-            };
-            let lsda_off =
-                lsda_off.map(u32::try_from).transpose().context("Mach-O compact-unwind LSDA offset exceeds u32")?;
-            let mut encoding = linked(encoding, personality_number, lsda_off.is_some());
-            // A DWARF-mode entry defers to an FDE.
-            if encoding & UNWIND_MODE_MASK == dwarf_mode(arch) {
-                let function_address =
-                    func_off.checked_add(base).context("Mach-O compact-unwind function address overflows u64")?;
-                // An object's functions and their FDEs are mostly in the same
-                // order, and far apart in the search.
-                let found = match fde_at.get(next_fde) {
-                    Some(fde) if fde.address == function_address => Some(next_fde),
-                    _ => fde_at.binary_search_by_key(&function_address, |fde| fde.address).ok(),
-                };
-                next_fde = found.map_or(next_fde, |index| index + 1);
-                let found = found.map(|index| fde_at[index].offset);
-                let Some(o) = found else {
-                    bail!(
-                        "{}: no __eh_frame FDE for DWARF compact-unwind function at {:#x}",
-                        obj.name,
-                        function_address
-                    );
-                };
-                encoding = deferred(encoding, o);
-            }
-            let func_off = u32::try_from(func_off)
-                .map_err(|error| int_context(error, "Mach-O compact-unwind function offset exceeds u32"))?;
-            let [entry, mut boundary] = UnwindEntry { func_off, encoding, lsda_off }
-                .with_end(length)
-                .context("Mach-O compact-unwind function end exceeds u32")?;
-            if let Some(room_end) = inputs.room_end
-                && let Some(end) = resolver.fills(bebase, u64::from(boundary.func_off)).and_then(room_end)
-                && let Some(end) = end.checked_sub(base).and_then(|end| u32::try_from(end).ok())
-            {
-                boundary.func_off = boundary.func_off.max(end);
-            }
-            end_off = end_off.max(boundary.func_off);
-            drop_met_end(&mut entries, Some(&entry));
-            entries.push(entry);
-            entries.push(boundary);
+    let mut found = Found {
+        entries: Vec::new(),
+        end_off: 0,
+        frames: Frames { fdes: inputs.fde_offsets, next: 0 },
+        pointer_symbols: PointerSymbols::default(),
+    };
+    for section in &inputs.objects[oi].sections {
+        if section.is_section(bald_macho_types::SectionKind::CompactUnwind) {
+            section_entries(inputs, oi, section, &mut found)?;
         }
     }
-    Ok((entries, end_off))
+    Ok((found.entries, found.end_off))
+}
+
+/// Add what the records in one `__compact_unwind` section of object `oi` say.
+fn section_entries(
+    inputs: &UnwindInfoInputs<'_>,
+    oi: usize,
+    section: &MachoSection,
+    found: &mut Found<'_>,
+) -> Result<()> {
+    let relocations = by_offset(&section.relocs);
+    let resolver = CuResolver {
+        out_secs: inputs.out_secs,
+        placements: inputs.placements,
+        objects: inputs.objects,
+        object_index: ObjectId::from_usize_unchecked(oi),
+        bytes: inputs.objects[oi].section_bytes(section),
+        relocations: &relocations,
+        base: inputs.base,
+    };
+    let Ok(size) = usize::try_from(section.size) else {
+        bail!("Mach-O compact-unwind section size exceeds usize");
+    };
+    let mut at = 0;
+    for _ in 0..size / RECORD {
+        resolver.add(inputs, at, found)?;
+        at += RECORD;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

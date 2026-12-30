@@ -286,7 +286,7 @@ The theorems about Bald's Rust mostly assume GNU mode (`lld = false`). On 2026-1
 | Stage | In LLD mode | Assumes GNU mode |
 | --- | --- | --- |
 | Options (128) | | all of `CommandClaim`, through `Plain` (`More.flavor`) |
-| Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), if no name has a version: LLD's rules shorten references such as `f@@V`. None of 2,556 objects of glibc, libstdc++, libgcc and Rust's `std` has one | relocations (`object_file_relocations`), groups (`object_file_groups`), and that the parser accepts what it should (`object_accepts`) |
+| Objects (79) | [sections, symbols and names](../verification/aeneas/ParseReads.lean) (`object_file_reads_any`, `object_file_names_any`), [relocations](../verification/aeneas/ReaderFile.lean) (`object_file_relocations_any`) and [groups](../verification/aeneas/GroupTables.lean) (`object_file_groups_any`), [under two conditions](#objects-in-lld-mode) | that the parser accepts what it should (`object_accepts`) |
 | Libraries (121) | the definitions of a library (`Read` in `DsoLibrary`) | the names that it needs, and so `sound` and `complete` |
 | Selection (122) | version rules for a finite family of scripts (`VersionRuleJoin`) | archives (`scan_loads`), the library of a name (`same_library`), names of the linker (`MarkedNames`) |
 | Slots (123) | names of one resolver (`one_slot_lld`) | which undefined names are reported (`CollectedUses`) |
@@ -294,6 +294,16 @@ The theorems about Bald's Rust mostly assume GNU mode (`lld = false`). On 2026-1
 | Layout (125) | program headers (`HeaderKinds`) | the order and addresses (`LayoutOrdinary`). LLD mode takes `bald_layout_builtin_segments::layout`, which Aeneas doesn't finish |
 | Contents (126) | how a relocation changes code (`GotForms`, `ApplyTlsModule`) | the whole image (`ApplyImage`, `ApplyStatic`) |
 | Unwinding (127) | | which records stay (`FrameFile`, `FrameTrack`) and their sizes (`FrameSizes`) |
+
+### Objects in LLD mode
+
+The theorems about LLD mode leave out two kinds of objects. Of 11,749 objects of glibc, libstdc++, libgcc and Rust's toolchains, one is among them.
+
+- A name has a version (`versioned_globals`). LLD's rules shorten references such as `f@@V`. The one object is glibc's `libmcheck.a`, which refers to `__malloc_initialize_hook@GLIBC_2.2.5`.
+- A REL table relocates a loaded section (`Explicit`). LLD and Bald in its mode read it, GNU ld refuses it, and compilers write RELA for x86-64. The function that decodes it (`decoded::implicit`) isn't translated.
+
+LLD's rules also accept a RELA table with another entry size, or linked to another symbol table. The theorems cover these. Its list of groups includes those without a word,
+but the parser then refuses the object, so both modes keep the same groups (`listing_same`).
 
 ## Stack traces
 

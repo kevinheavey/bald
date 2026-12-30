@@ -88,14 +88,12 @@ pub struct Offers<'x> {
 impl<'x> Offers<'x> {
     /// `definitions` is [`Input::definitions`].
     pub fn new(order: &'x Order, definitions: &'x [&'x [usize]]) -> Self {
-        let mut whole = std::collections::HashSet::new();
+        let mut whole = vec![false; definitions.len()];
         let mut stopped = std::collections::HashMap::new();
         for &(member, trigger) in &order.extractions {
             match trigger {
-                None => {
-                    whole.insert(member);
-                }
-                Some(trigger) if !whole.contains(&member) => {
+                None => whole[member] = true,
+                Some(trigger) if !whole[member] => {
                     stopped.insert(member, trigger);
                 }
                 Some(_) => {}

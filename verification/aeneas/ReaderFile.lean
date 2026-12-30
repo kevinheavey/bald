@@ -10,7 +10,7 @@ open Relr.Elf (number)
 open Relr.Elf.Objects (Section FileInfo readInfoAs)
 variable {σ : Type} [Foreign σ] [Calls σ] {τ : Type} [bald_output_apply_types.Foreign τ]
 
-theorem machine_ok {d : Slice Std.U8} {m} (h : MachineOf d m) (fits : 20 ≤ d.val.length) (x86 : number (bytes d.val) 18 2 = 62) :
+theorem machine_ok {lld} {d : Slice Std.U8} {m} (h : MachineBy lld d m) (fits : 20 ≤ d.val.length) (x86 : number (bytes d.val) 18 2 = 62) :
     m = 62#u16 := by
   obtain ⟨o,cut,word⟩ := h
   simp only [core.slice.Slice.get,core.slice.index.SliceIndexRangeUsizeSlice.get] at cut
@@ -128,21 +128,25 @@ def Beside (a : bald_input_types.ObjectFile (σ := σ)) (rows : Nat → List bal
   ∀ (i : Std.Usize) x, a.sections.val[i.val]? = some x → Loaded x →
     ∃ r, bald_input_types.ObjectFile.relas_for (σ := σ) a i = ok (.Ok r) ∧ ∀ l, Listed r l → rows i.val = l.map rela
 
-/-- **Bald reads the relocations of an x86-64 object as the reference does.** -/
-theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf)
-    {par storage options} {nm : Str} {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false)
-    (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
+/-- No REL table relocates a section that the loader maps. GNU ld refuses such an object, and so does Bald in its mode. LLD reads it. Compilers write RELA or CREL for x86-64. -/
+def Explicit (f : FileInfo) : Prop := ∀ t ∈ f.sections.toList, t.kind = 9 → ∀ s ∈ f.sections.toList, s.index = t.info → s.flags &&& 2 = 0
+
+/-- **Bald reads the relocations of an x86-64 object as the reference does**, in either mode and so by default. LLD's rules are for objects without versions
+in their names, as in `object_file_reads_any`, and without REL tables of loaded sections. -/
+theorem object_file_relocations_any (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf)
+    {par storage options} {nm : Str} {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (mode : options.lld = true → a.versioned_globals = false)
+    (gnu : options.lld = false → bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false) (explicit : options.lld = true → Explicit f)
     (unmarked : Relr.Elf.bytes (bytes d.val) 14 ≠ 2 ∧ Relr.Elf.bytes (bytes d.val) 15 ≠ 1)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file) (beside : Beside a u.rows)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : BaldStage.Reads u (bytes d.val) f := by
-  obtain ⟨hs,scan,t,o,⟨p,relocs,isRelas,isLazy⟩,_⟩ := object_run layouts gnu run ok_
+  obtain ⟨hs,scan,t,o,⟨p,relocs,isRelas,isLazy⟩,_⟩ := object_stores_any layouts mode run ok_
   have tables := LinkObjects.tables ok_
   have head := (header_of ok_).1
-  refine ⟨object_file_reads layouts gnu run same_ ok_,fun s mem loaded plain rs is_ => ?_⟩
+  refine ⟨object_file_reads_any layouts mode run same_ ok_,fun s mem loaded plain rs is_ => ?_⟩
   have len : a.sections.val.length = f.sections.size := by
     rw [← o.repaired.length_eq]; exact (rows_agree o.headers tables).1
   have few : a.sections.val.length < 2^32 := by rw [len]; exact tables.2.1
-  obtain ⟨q,data,sections_,machine,all,later,_⟩ := reader_ok gnu_ few (fun none_ j x here is => by
+  obtain ⟨q,data,sections_,machine,all,later,_⟩ := reader_by gnu few (fun none_ j x here is => by
     have := o.seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
     unfold IsTable at is
     omega) relocs
@@ -173,10 +177,20 @@ theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_e
       rfl)) (fun x at_ one => unmarked.2 (by
       obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp at_
       rw [byte_at lt,e,one]
-      rfl)) (machine_ok machine (by have := head.size; rw [bytes_size] at this; omega) head.machine) all heads len ok_ mem loaded plain is found_ is_
+      rfl)) (machine_ok machine (by have := head.size; rw [bytes_size] at this; omega) head.machine) all heads len ok_ mem loaded plain is (fun yes t there nine e => loaded (explicit yes t there nine s mem e.symm)) found_ is_
   rw [← is,listed l known,← eq,List.map_map]
   rfl
 
+/-- The same in GNU mode, for every object. -/
+theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf)
+    {par storage options} {nm : Str} {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false)
+    (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
+    (unmarked : Relr.Elf.bytes (bytes d.val) 14 ≠ 2 ∧ Relr.Elf.bytes (bytes d.val) 15 ≠ 1)
+    (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file) (beside : Beside a u.rows)
+    (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : BaldStage.Reads u (bytes d.val) f :=
+  object_file_relocations_any layouts relas_ (fun yes => by rw [gnu] at yes; cases yes) (fun _ => gnu_) (fun yes => by rw [gnu] at yes; cases yes) unmarked run same_ beside ok_
+
 #print axioms object_file_relocations
+#print axioms object_file_relocations_any
 
 end bald_input_parse

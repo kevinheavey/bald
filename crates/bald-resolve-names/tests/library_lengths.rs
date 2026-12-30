@@ -122,3 +122,69 @@ fn a_frequent_length_falls_back_to_the_index() {
     let lookup = names.filter_by_shard(|_| 5, |_| 5, |hash, name| names.find(5, hash, 5, name.len()));
     assert_eq!(lookup(&[0; 10]), None);
 }
+
+#[test]
+fn batch_lookup_filters_before_routing_and_falls_back_for_aliases() {
+    use std::cell::Cell;
+    let storage = LinkStorage::new();
+    let mut names = NameIndex::new(vec![Shard::new_in(ArenaAlloc::new(&storage))], None);
+    let long = [b'q'; 259];
+    let spellings: &[&[u8]] = &[b"", b"x", b"one", b"two", b"foo@@V", b"\xff", &long];
+    let confirm = |name: &[u8]| name.iter().fold(0u64, |code, b| code.wrapping_mul(251).wrapping_add(u64::from(*b)));
+    let spelling = |i: usize| spellings.get(i).copied();
+    let routed = Cell::new(0);
+    let route = |_: &[u8]| {
+        routed.set(routed.get() + 1);
+        0
+    };
+    for (i, name) in spellings.iter().enumerate() {
+        names.insert_new(0, confirm(name), name.len(), i as u32);
+    }
+    {
+        let lookup = names.batch_lookup(spelling, route, |_| 0, confirm, |i| i as usize);
+        for (i, name) in spellings.iter().enumerate() {
+            assert_eq!(lookup(name), Some(i));
+        }
+        let before = routed.get();
+        assert_eq!(lookup(b"xxx"), None);
+        assert_eq!(lookup(b"zz"), None);
+        assert_eq!(routed.get(), before);
+    }
+    for alias in [b"foo".as_slice(), b"second"] {
+        names.insert_new(0, confirm(alias), alias.len(), 4);
+        {
+            let lookup = names.batch_lookup(spelling, route, |_| 0, confirm, |i| i);
+            assert_eq!(lookup(alias), Some(4));
+            assert_eq!(lookup(spellings[4]), Some(4));
+        }
+        names.remove_mapped(0, confirm(alias), 4);
+    }
+    names.insert_new(0, confirm(b"missing"), 7, 99);
+    assert_eq!(names.batch_lookup(spelling, route, |_| 0, confirm, |i| i)(b"missing"), Some(99));
+}
+
+#[test]
+fn a_large_batch_index_limits_the_names_revisited() {
+    use std::cell::Cell;
+    let storage = LinkStorage::new();
+    let mut names = NameIndex::new(vec![Shard::new_in(ArenaAlloc::new(&storage))], None);
+    let long = vec![b'q'; 65537];
+    let calls = Cell::new(0);
+    let spelling = |_: usize| Some(long.as_slice());
+    let confirm = |_: &[u8]| {
+        calls.set(calls.get() + 1);
+        0
+    };
+    names.insert_new(0, 0, long.len(), 0);
+    {
+        let lookup = names.batch_lookup(spelling, |_| 0, |_| 0, confirm, |i| i);
+        assert_eq!(calls.get(), 0);
+        assert_eq!(lookup(&long), Some(0));
+        assert_eq!(calls.get(), 1);
+    }
+    for i in 1..=1024 {
+        names.insert_new(0, i, 1, i as u32);
+    }
+    let too_many = |_: usize| panic!("should not read names");
+    assert_eq!(names.batch_lookup(too_many, |_| 0, |_| 0, confirm, |i| i)(&long), Some(0));
+}

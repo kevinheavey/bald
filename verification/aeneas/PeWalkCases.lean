@@ -1,6 +1,7 @@
 import PeSectionGc
 
-/-! What the walk does in small examples: a worker with a section that leads to many, and a section with one relocation of each kind. -/
+/-! What the walk does in small examples: a worker with a section that leads to many, a section with one relocation of each kind, and an object
+with one root under each name of the linker. -/
 open Aeneas Aeneas.Std Result bald_pe_section_gc
 namespace PeWalkCases
 
@@ -44,11 +45,12 @@ instance types : Foreign Unit where
 /-- The name of a symbol is its value, and leads to that section of object 1. -/
 instance calls : Calls Unit where
   function0 _ s := ok (slice [⟨BitVec.ofNat 8 s.value.val⟩])
-  function1 _ _ := ok false
-  function2 key _ := ok (slice [⟨BitVec.ofNat 8 key⟩])
-  function3 _ n := ok (n.val.head?.map fun b => ref 1 b.val)
-  function4 (object : List bald_coff_types.Symbol) i := ok object[i.val]?
-  function5 _ id _ _ := ok (some (ref 2 id.val))
+  function1 _ i := ok (if i.val = 1 then slice [46#u8, 116#u8, 108#u8, 115#u8] else slice [46#u8, 105#u8])
+  function2 _ _ := ok false
+  function3 key _ := ok (slice [⟨BitVec.ofNat 8 key⟩])
+  function4 _ n := ok (n.val.head?.map fun b => ref 1 b.val)
+  function5 (object : List bald_coff_types.Symbol) i := ok object[i.val]?
+  function6 _ id _ _ := ok (some (ref 2 id.val))
 
 def symbol (value place class_ : Nat) : bald_coff_types.Symbol :=
   ⟨.repeat _ 0#u8, 0#u32, number value, ⟨BitVec.ofNat 32 place⟩, 0#u16, ⟨BitVec.ofNat 8 class_⟩, 0#u8⟩
@@ -114,6 +116,44 @@ def rows := get (walk.children (slice [true, true, false, true, true])
 
 /-- The sections that go with others, by those. -/
 def PeWalkRows := rows.map fun v => v.val.map fun p => (p.1.val, p.2.val)
+
+/-! ## The start -/
+
+/-- A closure that is never true. -/
+def never : core.ops.function.Fn Unit Std.Usize Bool where
+  FnMutInst := { FnOnceInst := { call_once := fun _ _ => ok false }, call_mut := fun _ _ => ok (false, ()) }
+  call _ _ := ok false
+
+/-- Section 0 is in no group, section 1 has the name `.tls`, and selection did not keep section 2. -/
+def begun (gnu : Option Bool) := get (start.sections never 0#usize object (slice [true, true, false, true])
+  (slice [none, some (.Leader (7 : Nat) ()), none, some (.Associative (number 0))] : Slice (Option (bald_pe_comdat.Comdat (σ := Unit)))) gnu ())
+
+/-- What stays without a reference under the names of LLD. -/
+def PeStartKept := (begun none).map fun v => v.val.map (·.section.val)
+def PeStartRole := PeStartKept
+/-- The same for GNU ld. -/
+def PeStartName := (begun (some false)).map fun v => v.val.map (·.section.val)
+
+/-- How long the names are that every link asks for on i386. -/
+def PeStartFixed := (get (start.fixed (slice [7#u8]) true)).map fun a => a.val.map (·.val.length)
+
+def texts : core.iter.traits.iterator.Iterator (List (Slice Std.U8)) (Slice Std.U8) where
+  next l := ok (l.head?, l.tail)
+
+/-- It writes down what it reaches. -/
+def reach : core.ops.function.FnMut (List Nat) Ref Bool where
+  FnOnceInst := { call_once := fun _ _ => ok true }
+  call_mut seen r := ok (!seen.contains r.section.val, r.section.val :: seen)
+
+/-- Two names, the first of them twice, and one that leads nowhere. -/
+def PeStartQueue := (get (start.queue texts reach [slice [5#u8], slice [6#u8], slice [], slice [5#u8]] graph.bindings [9]
+  (vec [ref 0 9]))).map fun v => v.val.map (·.section.val)
+
+/-- `.jcr`, `.CRT$XIU` and `.text`. -/
+def named := [slice [46#u8, 106#u8, 99#u8, 114#u8], slice [46#u8, 67#u8, 82#u8, 84#u8, 36#u8, 88#u8, 73#u8, 85#u8],
+  slice [46#u8, 116#u8, 101#u8, 120#u8, 116#u8]].map fun n => get (bald_pe_gnu_reach.keep.section n false)
+def PeKeepWhole := named
+def PeKeepBegins := named
 
 end PeWalkCases
 

@@ -207,12 +207,16 @@ def Pooled (s : strings.Strings) (j : Nat) (g : Group) : Prop :=
     strings.PieceIndex.get s.index key = ok (some at_) ∧ s.pieces.val[at_.val]? = some p ∧ p.pool.val = j ∧ p.size.val = seg.val.length ∧
       RowsOf pool.bytes.val seg.val p.offsets
 
+/-- A pool consists of strings of its group. -/
+def Pure (s : strings.Strings) (j : Nat) (g : Group) : Prop :=
+  ∃ pool ns, s.pools.val[j]? = some pool ∧ pool.bytes.val = joined ns ∧ ∀ n ∈ ns, ∃ x ∈ g.2.val, ∃ ts, Split x.2.val ts ∧ n ∈ ts
+
 theorem pools_loop (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : Option bald_par.Par} : ∀ (gs : List Group) {v : alloc.vec.Vec strings.Pool}
     {i : strings.PieceIndex} {ps : alloc.vec.Vec strings.Pieces} {s : strings.Strings},
     strings.Strings.merge_loop0 gs par v i ps = ok (.Ok s) → (gs.flatMap (·.2.val.map (·.1))).Nodup →
     ∃ pools pieces, s.pools.val = v.val ++ pools ∧ s.pieces.val = ps.val ++ pieces ∧ pools.length = gs.length ∧
       (∀ k, k ∉ gs.flatMap (·.2.val.map (·.1)) → strings.PieceIndex.get s.index k = strings.PieceIndex.get i k) ∧
-      ∀ j g, gs[j]? = some g → Pooled s (v.val.length+j) g := by
+      ∀ j g, gs[j]? = some g → Pooled s (v.val.length+j) g ∧ Pure s (v.val.length+j) g := by
   intro gs
   induction gs with
   | nil =>
@@ -271,8 +275,8 @@ theorem pools_loop (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : 
       have := core.iter.traits.iterator.Iterator.Yields.ofSlice (alloc.vec.Vec.deref inputs) 0
       rwa [List.drop_zero, show (alloc.vec.Vec.deref inputs).val = inputs.val from Slice.from_val _ _] at this
     have contents_ : contents.val = inputs.val.map (·.2) := by rw [contents_ok inputs.val over h3]; simp [alloc.vec.Vec.with_capacity]
-    have merged := merge_ok laid h4
-    rw [show (alloc.vec.Vec.deref contents).val = contents.val from Slice.from_val _ _, contents_] at merged
+    obtain ⟨merged, sources⟩ := merge_ok laid h4
+    rw [show (alloc.vec.Vec.deref contents).val = contents.val from Slice.from_val _ _, contents_] at merged sources
     have len : inputs.val.length = offsets.val.length := by simpa using merged.length_eq
     rw [List.flatMap_cons, List.nodup_append] at nodup
     obtain ⟨own, theirs, apart⟩ := nodup
@@ -289,6 +293,13 @@ theorem pools_loop (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : 
         rwa [show v1.val.length+j = v.val.length+(j+1) by rw [pushed h9]; simp; omega] at this
       | zero =>
         cases at_
+        constructor
+        rotate_left
+        · obtain ⟨ns, is, own⟩ := sources
+          refine ⟨⟨text, bytes, none⟩, ns, by rw [a]; simp, is, fun n mem => ?_⟩
+          obtain ⟨_, im, rest⟩ := own n mem
+          obtain ⟨x, xm, rfl⟩ := List.mem_map.mp im
+          exact ⟨x, xm, rest⟩
         refine ⟨⟨text, bytes, none⟩, by rw [a]; simp, rfl, fun key seg mem => ?_⟩
         obtain ⟨n, ln, is⟩ := List.mem_iff_getElem.mp mem
         have ln' : n < offsets.val.length := by rw [← len]; exact ln
@@ -300,10 +311,10 @@ theorem pools_loop (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : 
           simp only [List.get_eq_getElem, List.getElem_map, is] at this
           rw [four]; exact this
 
-/-- **Every segment is in the pool of its group.** Each is in one group, and once. -/
+/-- **Every segment is in the pool of its group.** Each is in one group, and once. Nothing else is in the pool. -/
 theorem pools_ok (laid : LaysOut (σ := σ)) (law : Mapped (σ := σ)) {par : Option bald_par.Par} {groups : alloc.collections.btree.map.BTreeMap Str (alloc.vec.Vec (Key × Slice Std.U8)) alloc.alloc.Global}
     {s : strings.Strings} (run : strings.Strings.merge par groups = ok (.Ok s)) (once : (groups.entries.flatMap (·.2.val.map (·.1))).Nodup) :
-    s.pools.val.length = groups.entries.length ∧ ∀ j g, groups.entries[j]? = some g → Pooled s j g := by
+    s.pools.val.length = groups.entries.length ∧ ∀ j g, groups.entries[j]? = some g → Pooled s j g ∧ Pure s j g := by
   unfold strings.Strings.merge at run
   unbind run with i, h1
   unbind run with it, h2

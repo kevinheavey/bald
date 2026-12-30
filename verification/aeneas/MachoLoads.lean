@@ -12,22 +12,35 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 
-variable {D F L I : Type} {many : core.iter.traits.collect.IntoIterator D Std.Usize I} {call : core.ops.function.Fn F Std.Usize D}
+variable {N D F L I : Type} {means : N → MachoLoading.State → Pool Task → Prop} {inst : bald_macho_driver_selection.Names N} {many : core.iter.traits.collect.IntoIterator D Std.Usize I} {call : core.ops.function.Fn F Std.Usize D}
   {tell : core.ops.function.FnMut L (Std.Usize × Option Std.Usize) Unit}
-  {w : World} {names members : Nat} {s : MachoLoading.State} {left : Pool Task} {n : Names}
+  {w : World} {names members : Nat} {s : MachoLoading.State} {left : Pool Task}
 
 theorem define_loop_is {v : alloc.vec.Vec Bool} {f : Nat → Bool} {it : I} {ids : List Std.Usize} (read : Reads many.iteratorInst.next it ids) :
-    Flags v names f → (∀ id ∈ ids, id.val < names) → ∃ v', Names.define_loop many it v = ok v' ∧
+    Flags v names f → (∀ id ∈ ids, id.val < names) → ∃ v', Known.define_loop many it v = ok v' ∧
       Flags v' names (fun i => decide (i ∈ ids.map (·.val)) || f i) := by
   induction read generalizing v f with
-  | nil stop => exact fun h _ => ⟨v,LoopRounds.last (by simp only [Names.define_loop.body,stop,lift,bind_ok,bind_tc_ok]; rfl),h.same fun i _ => by simp⟩
+  | nil stop => exact fun h _ => ⟨v,LoopRounds.last (by simp only [Known.define_loop.body,stop,lift,bind_ok,bind_tc_ok]; rfl),h.same fun i _ => by simp⟩
   | @cons i j x xs step _ ih =>
     intro h small
     obtain ⟨y,run,h'⟩ := h.put (small x (by simp))
     obtain ⟨v',go,fl⟩ := ih h' fun id m => small id (by simp [m])
     refine ⟨v',(LoopRounds.more ?_).trans go,fl.same fun i _ => ?_⟩
-    · simp only [Names.define_loop.body,step,run,lift,bind_ok,bind_tc_ok,uncurry]
+    · simp only [Known.define_loop.body,step,run,lift,bind_ok,bind_tc_ok,uncurry]
     · by_cases a : i = x.val <;> by_cases b : i ∈ xs.map (·.val) <;> simp_all [mark]
+
+/-- What a loop needs of the names, in whatever way they are kept. `means` says when they stand for a state. -/
+structure Lawful (inst : bald_macho_driver_selection.Names N) (w : World) (names members : Nat) (means : N → MachoLoading.State → Pool Task → Prop) : Prop where
+  define : ∀ {T J : Type} (many : core.iter.traits.collect.IntoIterator T Std.Usize J) {n s left} (m : Nat) {t : T} {it : J} {ids : List Std.Usize},
+    means n s left → many.into_iter t = ok it → Reads many.iteratorInst.next it ids → ids.map (·.val) = w.defines m → (∀ id ∈ ids, id.val < names) →
+    ∃ n', inst.define many n t = ok n' ∧ means n' (w.step s (.start m)).1 left
+  refer : ∀ {n s left} {id : Std.Usize}, means n s left → id.val < names → ∃ o n', inst.refer n id = ok (o,n') ∧
+    means n' (w.step s (.refer id.val)).1 (left.take (w.step s (.refer id.val)).2).1 ∧
+    match o with
+    | none => left.take (w.step s (.refer id.val)).2 = (left,[])
+    | some m => m.val < members ∧ (left.take (w.step s (.refer id.val)).2).2 = w.work m.val ∧ left.work? m.val = some (w.work m.val) ∧
+        (left.take (w.step s (.refer id.val)).2).1.work? m.val = none
+  finish : ∀ {n s left} (m : Nat), means n s left → means n (w.step s (.finish m)).1 left
 
 /-- What Bald gives to `extract`, for the world `w`. -/
 structure Given (many : core.iter.traits.collect.IntoIterator D Std.Usize I) (call : core.ops.function.Fn F Std.Usize D)
@@ -45,11 +58,11 @@ def rest (w : World) (x : Selected × Std.Usize) : List Task := ((w.refers x.1.m
 def todo (w : World) (stack : List (Selected × Std.Usize)) : List Task := stack.reverse.flatMap (rest w)
 
 /-- `k` is where the walk is. `soon` are members that Bald loads next. -/
-structure Fits (w : World) (names members : Nat) (refs : Slice (alloc.vec.Vec Std.Usize)) (f : F) (soon : List Nat) (s : MachoLoading.State)
-    (left : Pool Task) (k : Walk F L) : Prop where
+structure Fits (means : N → MachoLoading.State → Pool Task → Prop) (w : World) (names members : Nat) (refs : Slice (alloc.vec.Vec Std.Usize)) (f : F) (soon : List Nat) (s : MachoLoading.State)
+    (left : Pool Task) (k : Walk N F L) : Prop where
   refs : k.undefined = refs
   given : k.defined = f
-  holds : Holds w names members s left k.names
+  means : means k.names s left
   read : k.read.val = s.loaded.length
   placed : k.ordered.val.map (·.member.val) = s.placed
   /-- `read` is the member's place in the order of loading. -/
@@ -59,8 +72,9 @@ structure Fits (w : World) (names members : Nat) (refs : Slice (alloc.vec.Vec St
   once : s.loaded.Nodup
   gone : ∀ m ∈ s.loaded, m < members ∧ left.work? m = none ∧ m ∉ soon
   soon : ∀ m ∈ soon, left.work? m = none
+  apart : ((k.ordered.val ++ k.stack.val.map (·.1)).map (·.read.val)).Nodup
 
-theorem Fits.few {refs f soon} {k : Walk F L} (h : Fits w names members refs f soon s left k) {m : Nat} (lt : m < members) (new : m ∉ s.loaded) :
+theorem Fits.few {refs f soon} {k : Walk N F L} (h : Fits means w names members refs f soon s left k) {m : Nat} (lt : m < members) (new : m ∉ s.loaded) :
     s.loaded.length < members := by
   have : (m :: s.loaded).length ≤ (List.range members).length := by
     refine List.Subperm.length_le (List.subperm_of_subset (List.nodup_cons.mpr ⟨new,h.once⟩) fun x hx => ?_)
@@ -69,26 +83,25 @@ theorem Fits.few {refs f soon} {k : Walk F L} (h : Fits w names members refs f s
     · exact List.mem_range.mpr (h.gone x hx).1
   simpa using this
 
-theorem load_is {refs f soon} {k : Walk F L} (g : Given many call tell w names members refs f) (h : Fits w names members refs f soon s left k)
+theorem load_is {refs f soon} {k : Walk N F L} (law : Lawful inst w names members means) (g : Given many call tell w names members refs f) (h : Fits means w names members refs f soon s left k)
     {m : Std.Usize} (why : Option Std.Usize) (lt : m.val < members) (gone : left.work? m.val = none) (new : m.val ∉ s.loaded) (now : m.val ∉ soon) :
-    ∃ k', Walk.load many call tell k m why = ok k' ∧ k'.names.pending = k.names.pending ∧
+    ∃ k', Walk.load inst many call tell k m why = ok k' ∧
       todo w k'.stack.val = (w.refers m.val).map .refer ++ [.finish m.val] ++ todo w k.stack.val ∧
-      Fits w names members refs f soon (w.step s (.start m.val)).1 left k' := by
+      Fits means w names members refs f soon (w.step s (.start m.val)).1 left k' := by
   obtain ⟨l',told⟩ := g.tells k.loaded (m,why)
   obtain ⟨t,it,ids,given,into,read,are,small⟩ := g.defines m lt
-  obtain ⟨v',go,flags⟩ := define_loop_is (many := many) read h.holds.defined small
+  obtain ⟨n',go,means'⟩ := law.define many m.val h.means into read are small
   have few := h.few lt new
   have cap : members ≤ Std.Usize.max := by rw [← g.size]; exact refs.property
   obtain ⟨st,push,stv⟩ := Straight.result (alloc.vec.Vec.push_spec k.stack (({ member := m, read := k.read } : Selected),0#usize) (by have := h.count; omega))
   obtain ⟨r',run,run',rv⟩ := Straight.plusSize k.read 1#usize (by have := h.read; scalar_tac)
   have rv : r'.val = k.read.val+1 := rv
-  refine ⟨{ k with loaded := l', names := { k.names with defined := v' }, stack := st, read := r' },?_,rfl,?_,?_⟩
-  · simp only [Walk.load,told,h.given,given,Names.define,into,go,push,run,run',lift,bind_ok,bind_tc_ok]
+  refine ⟨{ k with loaded := l', names := n', stack := st, read := r' },?_,?_,?_⟩
+  · simp only [Walk.load,told,h.given,given,go,push,run,run',lift,bind_ok,bind_tc_ok]
     rfl
   · simp only [stv,todo,List.reverse_append,List.reverse_cons,List.reverse_nil,List.nil_append,List.cons_append,List.flatMap_cons,rest]
     rfl
-  · refine ⟨h.refs,h.given,⟨h.holds.count,h.holds.definers,h.holds.able,?_,h.holds.pulled,h.holds.work,h.holds.room⟩,?_,h.placed,?_,?_,?_,?_,?_,h.soon⟩
-    · exact flags.same fun i _ => by simp only [World.step,are]
+  · refine ⟨h.refs,h.given,means',?_,h.placed,?_,?_,?_,?_,?_,h.soon,?_⟩
     · simp [World.step,rv,h.read]
     · intro x hx
       simp only [stv,List.map_append,← List.append_assoc,List.mem_append,List.map_cons,List.map_nil,List.mem_singleton] at hx
@@ -110,45 +123,23 @@ theorem load_is {refs f soon} {k : Walk F L} (g : Given many call tell w names m
       rcases hx with hx | rfl
       · exact h.gone x hx
       · exact ⟨lt,gone,now⟩
-
-theorem _root_.MachoLoadNames.Waiting.started {v : alloc.vec.Vec Std.U64} {r : Nat} (h : Waiting w names s left v r) (m : Nat) :
-    Waiting w names (w.step s (.start m)).1 left v r :=
-  ⟨h.1,fun i lt le want => (h.2 i lt le want).imp_right fun d a ha => d a (asks_start m i a ha)⟩
-
-theorem _root_.MachoLoadNames.Waiting.finished {v : alloc.vec.Vec Std.U64} {r : Nat} (h : Waiting w names s left v r) (m : Nat) :
-    Waiting w names (w.step s (.finish m)).1 left v r := h
-
-/-- A name that is registered already is settled by its own request. -/
-theorem _root_.MachoLoadNames.Waiting.referred {v : alloc.vec.Vec Std.U64} {r : Nat} (h : Waiting w names s left v r) (i : Nat) :
-    Waiting w names (w.step s (.refer i)).1 (left.take (w.asks s i)).1 v r := by
-  refine ⟨fun j on => ?_,fun j lt le want => ?_⟩
-  · obtain ⟨a,b,c⟩ := h.1 j on
-    exact ⟨a,b,by simp [World.step,mark,c]⟩
-  · by_cases e : j = i
-    · subst e; exact .inr (settled_self (w := w) (s := s) (left := left) j)
-    · exact (h.2 j lt le (by simpa [World.step,mark,e] using want)).imp_right fun d => d.taken
-
-theorem _root_.MachoLoadNames.Waiting.waited {v v' : alloc.vec.Vec Std.U64} {r : Nat} (h : Waiting w names s left v r) {i : Nat} (lt : i < names) (le : r ≤ i)
-    (now : ∀ j, waits v' j = (decide (j = i) || waits v j)) : Waiting w names (w.step s (.refer i)).1 left v' r := by
-  refine ⟨fun j on => ?_,fun j lj lej want => ?_⟩
-  · rw [now,Bool.or_eq_true,decide_eq_true_eq] at on
-    rcases on with rfl | on
-    · exact ⟨lt,le,by simp [World.step,mark]⟩
-    · obtain ⟨a,b,c⟩ := h.1 j on
-      exact ⟨a,b,by simp [World.step,mark,c]⟩
-  · by_cases e : j = i
-    · exact .inl (by rw [now]; simp [e])
-    · refine (h.2 j lj lej (by simpa [World.step,mark,e] using want)).imp_left fun on => ?_
-      rw [now,on,Bool.or_true]
+    · simp only [stv,List.map_append,← List.append_assoc,List.map_cons,List.map_nil]
+      rw [← List.map_append]
+      refine List.nodup_append.mpr ⟨h.apart,by simp,fun a ha b hb e => ?_⟩
+      obtain ⟨x,hx,rfl⟩ := List.mem_map.mp ha
+      obtain rfl := List.mem_singleton.mp hb
+      have := (List.getElem?_eq_some_iff.mp (h.reads x hx)).1
+      have := h.read
+      omega
 
 /-- The same after a change of the names and the innermost place. -/
-theorem Fits.next {refs f soon} {k : Walk F L} (h : Fits w names members refs f soon s left k) {t : MachoLoading.State} {left' : Pool Task}
-    {n : Names} {st : alloc.vec.Vec (Selected × Std.Usize)} {before : List (Selected × Std.Usize)} {x y : Selected × Std.Usize}
-    (loaded : t.loaded = s.loaded) (placed : t.placed = s.placed) (hold : Holds w names members t left' n)
+theorem Fits.next {refs f soon} {k : Walk N F L} (h : Fits means w names members refs f soon s left k) {t : MachoLoading.State} {left' : Pool Task}
+    {n : N} {st : alloc.vec.Vec (Selected × Std.Usize)} {before : List (Selected × Std.Usize)} {x y : Selected × Std.Usize}
+    (loaded : t.loaded = s.loaded) (placed : t.placed = s.placed) (hold : means n t left')
     (less : ∀ m, left.work? m = none → left'.work? m = none) (is : k.stack.val = before ++ [x]) (is' : st.val = before ++ [y]) (same : y.1 = x.1)
     (fine : y.2.val ≤ (w.refers y.1.member.val).length) :
-    Fits w names members refs f soon t left' { k with names := n, stack := st } := by
-  refine ⟨h.refs,h.given,hold,by rw [loaded]; exact h.read,by rw [placed]; exact h.placed,fun z hz => ?_,fun z hz => ?_,?_,by rw [loaded]; exact h.once,?_,fun m hm => less m (h.soon m hm)⟩
+    Fits means w names members refs f soon t left' { k with names := n, stack := st } := by
+  refine ⟨h.refs,h.given,hold,by rw [loaded]; exact h.read,by rw [placed]; exact h.placed,fun z hz => ?_,fun z hz => ?_,?_,by rw [loaded]; exact h.once,?_,fun m hm => less m (h.soon m hm),?_⟩
   · rw [loaded]; refine h.reads z ?_
     simpa [is,is',same] using hz
   · simp only [is',List.mem_append,List.mem_singleton] at hz
@@ -157,16 +148,17 @@ theorem Fits.next {refs f soon} {k : Walk F L} (h : Fits w names members refs f 
     · exact ⟨by rw [same]; exact (h.stack x (by rw [is]; simp)).1,fine⟩
   · rw [loaded,placed,h.count,is,is']; simp
   · rw [loaded]; exact fun m hm => ⟨(h.gone m hm).1,less m (h.gone m hm).2.1,(h.gone m hm).2.2⟩
+  · simpa [is,is',same] using h.apart
 
 /-- `follow` as a walk that starts and ends with the same kind of state. -/
-def loops (many : core.iter.traits.collect.IntoIterator D Std.Usize I) (call : core.ops.function.Fn F Std.Usize D)
-    (tell : core.ops.function.FnMut L (Std.Usize × Option Std.Usize) Unit) (k : Walk F L) (top : Std.Usize) :=
-  Walk.follow_loop many call tell k.undefined k.defined k.loaded k.names k.stack k.read k.ordered top
+def loops (inst : bald_macho_driver_selection.Names N) (many : core.iter.traits.collect.IntoIterator D Std.Usize I) (call : core.ops.function.Fn F Std.Usize D)
+    (tell : core.ops.function.FnMut L (Std.Usize × Option Std.Usize) Unit) (k : Walk N F L) :=
+  Walk.follow_loop inst many call tell k.undefined k.defined k.loaded k.names k.stack k.read k.ordered
 
 /-- One round of `follow`, with the stack as a list. `plus` is the sum with or without an overflow check. -/
-theorem round (k : Walk F L) (top : Std.Usize) {before : List (Selected × Std.Usize)} {x : Selected × Std.Usize} (is : k.stack.val = before ++ [x]) :
+theorem round (k : Walk N F L) {before : List (Selected × Std.Usize)} {x : Selected × Std.Usize} (is : k.stack.val = before ++ [x]) :
     ∃ plus : Result Std.Usize, (∀ next, x.2 + 1#usize = ok next → Std.Usize.wrapping_add x.2 1#usize = next → plus = ok next) ∧
-    Walk.follow_loop.body many call tell top k.undefined k.defined k.loaded k.names k.stack k.read k.ordered = (do
+    Walk.follow_loop.body inst many call tell k.undefined k.defined k.loaded k.names k.stack k.read k.ordered = (do
       let references ← Slice.index_usize k.undefined x.1.member
       if x.2 = alloc.vec.Vec.len references then do
         let done_ ← alloc.vec.Vec.push k.ordered x.1
@@ -174,12 +166,12 @@ theorem round (k : Walk F L) (top : Std.Usize) {before : List (Selected × Std.U
       else do
         let id ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) references x.2
         let next ← plus
-        let (o,n) ← Names.refer k.names id top
+        let (o,n) ← inst.refer k.names id
         let st : alloc.vec.Vec (Selected × Std.Usize) := .from (before ++ [(x.1,next)]) (by have := k.stack.property; rw [is] at this; simpa using this)
         match o with
         | none => ok (.cont (k.undefined,k.defined,k.loaded,n,st,k.read,k.ordered))
         | some member => do
-          let k' ← Walk.load many call tell { k with names := n, stack := st } member (some id)
+          let k' ← Walk.load inst many call tell { k with names := n, stack := st } member (some id)
           ok (.cont (k'.undefined,k'.defined,k'.loaded,k'.names,k'.stack,k'.read,k'.ordered))) := by
   have last : k.stack.slice.val.getLast? = some x := by change k.stack.val.getLast? = _; rw [is]; simp
   have put (y : Selected × Std.Usize) (h h') : ({ slice := .from (k.stack.slice.val.set (k.stack.slice.val.length-1) y) h } : alloc.vec.Vec (Selected × Std.Usize)) =
@@ -199,49 +191,16 @@ theorem round (k : Walk F L) (top : Std.Usize) {before : List (Selected × Std.U
   | exact ⟨x.2 + 1#usize,fun _ h _ => h,rfl⟩
   | exact ⟨ok (Std.Usize.wrapping_add x.2 1#usize),fun _ _ h => congrArg ok h,by simp only [bind_ok,bind_tc_ok]; rfl⟩
 
-/-- `refer` is the walk's step for a reference. -/
-theorem refer_is {top id : Std.Usize} {r : Nat} (h : Holds w names members s left n) (wait : Waiting w names s left n.pending r)
-    (low : r ≤ top.val+1) (known : s.registered id.val = decide (id.val ≤ top.val)) (lt : id.val < names) :
-    ∃ o n', Names.refer n id top = ok (o,n') ∧ n'.pending.val.length = n.pending.val.length ∧
-      Holds w names members (w.step s (.refer id.val)).1 (left.take (w.step s (.refer id.val)).2).1 n' ∧
-      Waiting w names (w.step s (.refer id.val)).1 (left.take (w.step s (.refer id.val)).2).1 n'.pending r ∧
-      match o with
-      | none => left.take (w.step s (.refer id.val)).2 = (left,[])
-      | some m => m.val < members ∧ (left.take (w.step s (.refer id.val)).2).2 = w.work m.val ∧ left.work? m.val = some (w.work m.val) ∧
-          (left.take (w.step s (.refer id.val)).2).1.work? m.val = none := by
-  have asked : (w.step s (.refer id.val)).2 = if id.val ≤ top.val then w.asks s id.val else [] := by simp only [World.step,known,decide_eq_true_eq]
-  unfold Names.refer
-  by_cases le : id.val ≤ top.val
-  · have le' : id ≤ top := le
-    rw [asked,ite_eq_left le,ite_eq_left le']
-    obtain ⟨o,n',run,same,hold,found⟩ := pull_is h lt
-    refine ⟨o,n',run,by rw [same],hold.frame (v := n'.pending) (fun _ => rfl) rfl,by rw [same]; exact wait.referred id.val,?_⟩
-    match o with
-    | none => exact found.1
-    | some m =>
-      obtain ⟨small,asks,there⟩ := found
-      refine ⟨small,?_,there,?_⟩
-      · rw [asks,CoreLink.Pool.take]; simp only [there]; simp [CoreLink.Pool.take]
-      · rw [asks,CoreLink.Pool.take]; simp only [there]; simp [CoreLink.Pool.take,CoreLink.Pool.work?_taken]
-  · have le' : ¬ id ≤ top := le
-    rw [asked,ite_eq_right le,ite_eq_right le']
-    obtain ⟨v,run,size,now⟩ := wait_is n (id := id) (by have := h.room; omega)
-    refine ⟨none,_,by simp only [run,lift,bind_ok,bind_tc_ok],size,h.frame (fun _ => rfl) size,?_,rfl⟩
-    exact wait.waited lt (by omega) now
-
 theorem todo_push (stack : List (Selected × Std.Usize)) (x : Selected × Std.Usize) : todo w (stack ++ [x]) = rest w x ++ todo w stack := by
   simp [todo]
 
-theorem follow_is {refs f soon} {top : Std.Usize} {r : Nat} (g : Given many call tell w names members refs f) (low : r ≤ top.val+1)
-    {s : MachoLoading.State} {left : Pool Task} {k : Walk F L} (h : Fits w names members refs f soon s left k)
-    (wait : Waiting w names s left k.names.pending r) (known : ∀ i < names, s.registered i = decide (i ≤ top.val)) :
+theorem follow_is {refs f soon} (law : Lawful inst w names members means) (g : Given many call tell w names members refs f)
+    {s : MachoLoading.State} {left : Pool Task} {k : Walk N F L} (h : Fits means w names members refs f soon s left k) :
     ∃ t left' k', w.walk.go s left (todo w k.stack.val) [] = .ok (t,left') ∧ k'.stack.val = [] ∧
-      loops many call tell k top = ok (k'.undefined,k'.defined,k'.loaded,k'.names.definers,k'.names.defined,k'.names.pending,k'.names.pulled,
-        k'.read,k'.ordered,k'.stack) ∧ k'.names.pending.val.length = k.names.pending.val.length ∧ t.registered = s.registered ∧
-      (∀ m, left.work? m = none → left'.work? m = none) ∧
-      Fits w names members refs f soon t left' k' ∧ Waiting w names t left' k'.names.pending r := by
+      loops inst many call tell k = ok (k'.undefined,k'.defined,k'.loaded,k'.names,k'.read,k'.ordered,k'.stack) ∧ t.registered = s.registered ∧
+      Fits means w names members refs f soon t left' k' := by
   rcases List.eq_nil_or_concat k.stack.val with empty | ⟨before,x,is⟩
-  · refine ⟨s,left,k,by rw [empty]; simp [todo,CoreLink.Walk.go],empty,LoopRounds.last ?_,rfl,rfl,fun _ h => h,h,wait⟩
+  · refine ⟨s,left,k,by rw [empty]; simp [todo,CoreLink.Walk.go],empty,LoopRounds.last ?_,rfl,h⟩
     have : k.stack.slice.val.getLast? = none := by change k.stack.val.getLast? = none; rw [empty]; rfl
     unfold Walk.follow_loop.body
     simp only [alloc.vec.Vec.deref_mut,core.slice.Slice.last_mut,lift,bind_ok,bind_tc_ok,uncurry,this]
@@ -251,7 +210,7 @@ theorem follow_is {refs f soon} {top : Std.Usize} {r : Nat} (g : Given many call
   have read : Slice.index_usize k.undefined x.1.member = ok v := by simp [Slice.index_usize,h.refs,at_]
   obtain ⟨are,ids⟩ := g.refers _ _ at_
   have size : (w.refers x.1.member.val).length = v.val.length := by rw [← are,List.length_map]
-  obtain ⟨plus,adds,body⟩ := round (many := many) (call := call) (tell := tell) k top is
+  obtain ⟨plus,adds,body⟩ := round (inst := inst) (many := many) (call := call) (tell := tell) k is
   rw [read] at body
   simp only [lift,bind_ok,bind_tc_ok] at body
   rw [is,todo_push]
@@ -269,8 +228,8 @@ theorem follow_is {refs f soon} {top : Std.Usize} {r : Nat} (g : Given many call
     rw [push] at body
     simp only [lift,bind_ok,bind_tc_ok] at body
     have shorter : before.length ≤ Std.Usize.max := by have := k.stack.property; rw [is] at this; simp at this; omega
-    have h' : Fits w names members refs f soon (w.step s (.finish x.1.member.val)).1 left { k with stack := .from before shorter, ordered := done_ } := by
-      refine ⟨h.refs,h.given,h.holds.frame (v := k.names.pending) (fun _ => rfl) rfl,h.read,?_,fun y hy => ?_,fun y hy => ?_,?_,h.once,h.gone,h.soon⟩
+    have h' : Fits means w names members refs f soon (w.step s (.finish x.1.member.val)).1 left { k with stack := .from before shorter, ordered := done_ } := by
+      refine ⟨h.refs,h.given,law.finish _ h.means,h.read,?_,fun y hy => ?_,fun y hy => ?_,?_,h.once,h.gone,h.soon,?_⟩
       · simp [dv,h.placed,World.step]
       · refine h.reads y ?_
         simp only [dv,alloc.vec.Vec.from_val,is,List.mem_append,List.mem_singleton,List.map_append,List.map_cons,List.map_nil] at hy ⊢
@@ -278,8 +237,11 @@ theorem follow_is {refs f soon} {top : Std.Usize} {r : Nat} (g : Given many call
       · exact h.stack y (by rw [is]; simp only [alloc.vec.Vec.from_val] at hy; simp [hy])
       · rw [is] at this
         simp only [World.step,alloc.vec.Vec.from_val,List.length_append,List.length_singleton] at this ⊢; omega
-    obtain ⟨t,left',k',go,empty,run,same,reg,less,fits,waits_⟩ := follow_is g low h' (wait.finished _) known
-    refine ⟨t,left',k',?_,empty,(LoopRounds.more body).trans run,same,reg,less,fits,waits_⟩
+      · refine (List.Perm.nodup_iff ?_).mp h.apart
+        simp only [dv,alloc.vec.Vec.from_val,is,List.map_append,List.map_cons,List.map_nil,List.append_assoc]
+        exact List.Perm.append_left _ List.perm_append_comm
+    obtain ⟨t,left',k',go,empty,run,reg,fits⟩ := follow_is law g h'
+    refine ⟨t,left',k',?_,empty,(LoopRounds.more body).trans run,reg,fits⟩
     rw [over,List.singleton_append,go_step]
     rw [alloc.vec.Vec.from_val] at go; exact go
   · rw [ite_eq_right end_] at body
@@ -295,7 +257,7 @@ theorem follow_is {refs f soon} {top : Std.Usize} {r : Nat} (g : Given many call
       obtain ⟨lt,eq⟩ := List.getElem?_eq_some_iff.mp this
       simp only [rest,nv]
       rw [List.drop_eq_getElem_cons lt,eq]; rfl
-    obtain ⟨o,n',refer,size',hold,wait',found⟩ := refer_is h.holds wait low (known _ small_id) small_id
+    obtain ⟨o,n',refer,hold,found⟩ := law.refer h.means small_id
     simp only [alloc.vec.Vec.index_slice_index,alloc.vec.Vec.index_usize,alloc.vec.Vec.getElem?_Nat_eq,at_id,adds next run run',refer,lift,bind_ok,bind_tc_ok,uncurry] at body
     have longer : (before ++ [(x.1,next)]).length ≤ Std.Usize.max := by have := k.stack.property; rw [is] at this; simpa using this
     have less : ∀ m, left.work? m = none → (left.take (w.step s (.refer id.val)).2).1.work? m = none := fun m gone => by
@@ -305,18 +267,18 @@ theorem follow_is {refs f soon} {top : Std.Usize} {r : Nat} (g : Given many call
     rw [over,List.cons_append,go_step]
     match o with
     | none =>
-      rw [found] at h' wait' ⊢
-      obtain ⟨t,left',k',go,empty,run,same,reg,less',fits,waits_⟩ := follow_is g low h' wait' known
-      refine ⟨t,left',k',?_,empty,(LoopRounds.more body).trans run,same.trans size',reg,less',fits,waits_⟩
+      rw [found] at h' ⊢
+      obtain ⟨t,left',k',go,empty,run,reg,fits⟩ := follow_is law g h'
+      refine ⟨t,left',k',?_,empty,(LoopRounds.more body).trans run,reg,fits⟩
       rw [List.nil_append,← todo_push]; simpa using go
     | some m =>
       obtain ⟨lt,work,there,gone⟩ := found
       have new : m.val ∉ s.loaded := fun hm => by have := (h.gone _ hm).2.1; rw [there] at this; cases this
       have new' : m.val ∉ soon := fun hm => by have := h.soon _ hm; rw [there] at this; cases this
-      obtain ⟨k2,load,pend,front,fits2⟩ := load_is g h' (some id) lt gone new new'
+      obtain ⟨k2,load,front,fits2⟩ := load_is law g h' (some id) lt gone new new'
       simp only [load,lift,bind_ok,bind_tc_ok] at body
-      obtain ⟨t,left',k',go,empty,run,same,reg,less',fits,waits_⟩ := follow_is g low fits2 (by rw [pend]; exact wait'.started m.val) known
-      refine ⟨t,left',k',?_,empty,(LoopRounds.more body).trans run,same.trans (by rw [pend]; exact size'),reg,fun a ha => less' a (less a ha),fits,waits_⟩
+      obtain ⟨t,left',k',go,empty,run,reg,fits⟩ := follow_is law g fits2
+      refine ⟨t,left',k',?_,empty,(LoopRounds.more body).trans run,reg,fits⟩
       rw [work,World.work,List.cons_append,go_step,← go,front]
       simp [World.step,CoreLink.Pool.take,todo_push]
 termination_by (left.left,(todo w k.stack.val).length)
@@ -328,6 +290,37 @@ decreasing_by
     · exact lt
     · rw [eq] at work; simp [World.work] at work
 
-#print axioms refer_is
+/-- Load one member and all that it needs. -/
+theorem one_is {refs f soon} (law : Lawful inst w names members means) (g : Given many call tell w names members refs f) {k : Walk N F L}
+    (h : Fits means w names members refs f soon s left k) (empty : k.stack.val = [])
+    {m : Std.Usize} (why : Option Std.Usize) (lt : m.val < members) (gone : left.work? m.val = none) (new : m.val ∉ s.loaded) (now : m.val ∉ soon)
+    (rest : List Task) :
+    ∃ t left' k', w.walk.go s left (w.work m.val ++ rest) [] = w.walk.go t left' rest [] ∧
+      (∃ k1, Walk.load inst many call tell k m why = ok k1 ∧ Walk.follow inst many call tell k1 = ok k') ∧ k'.stack.val = [] ∧
+      t.registered = s.registered ∧ Fits means w names members refs f soon t left' k' := by
+  obtain ⟨k1,load,front,fits⟩ := load_is law g h why lt gone new now
+  obtain ⟨t,left',k',go,empty',run,reg,fits'⟩ := follow_is law g fits
+  refine ⟨t,left',k',?_,⟨k1,load,?_⟩,empty',reg,fits'⟩
+  · rw [front,empty] at go
+    rw [World.work,List.cons_append,go_step]
+    have : todo w [] = [] := rfl
+    rw [this,List.append_nil] at go
+    change w.walk.go (w.step s (.start m.val)).1 left ([] ++ (_ ++ rest)) [] = _
+    rw [List.nil_append,MachoLoading.go_append rfl,go]; rfl
+  · unfold loops at run
+    simp only [Walk.follow,run,lift,bind_ok,bind_tc_ok,uncurry]
+
+/-- The names and the pool can come to mean something else between two members. -/
+theorem Fits.change {refs f soon soon'} {k : Walk N F L} (h : Fits means w names members refs f soon s left k) {t : MachoLoading.State} {left' : Pool Task}
+    {means' : N → MachoLoading.State → Pool Task → Prop} {n : N} (m : means' n t left') (loaded : t.loaded = s.loaded) (placed : t.placed = s.placed)
+    (less : ∀ a, left.work? a = none → left'.work? a = none) (fewer : ∀ a ∈ soon', a ∈ soon) : Fits means' w names members refs f soon' t left' { k with names := n } := by
+  refine ⟨h.refs,h.given,m,?_,?_,?_,h.stack,?_,?_,?_,fun a ha => less a (h.soon a (fewer a ha)),h.apart⟩
+  · rw [loaded]; exact h.read
+  · rw [placed]; exact h.placed
+  · rw [loaded]; exact h.reads
+  · rw [loaded,placed]; exact h.count
+  · rw [loaded]; exact h.once
+  · rw [loaded]; exact fun a ha => ⟨(h.gone a ha).1,less a (h.gone a ha).2.1,fun x => (h.gone a ha).2.2 (fewer a x)⟩
+
 #print axioms follow_is
 end MachoLoads

@@ -1,7 +1,7 @@
 import MachoInputFound
 
 /-! The sections of pointers of a whole object. -/
-open Aeneas Aeneas.Std Result bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open bald_macho_types (RelocationInfo)
 open bald_macho_indirect_slots (Object)
 namespace MachoInput
@@ -35,7 +35,7 @@ def Slotted (σ : Type) [Foreign σ] [Calls σ] (o : Object) (reserved1 : Std.U3
   (s' = s ∧ (s.size.val = 0 ∨ pointers s.flags.val = false)) ∨
   s.size.val ≠ 0 ∧ pointers s.flags.val = true ∧ ∃ sc r relocs back, sc.flags = s.flags ∧ sc.size = s.size ∧ sc.offset = s.offset ∧ sc.reserved1 = reserved1 ∧
     bald_macho_indirect_slots.synthesize (σ := σ) o sc s.relocs none = ok (.Ok r,relocs,back) ∧
-    ∃ extras, s' = { s with relocs, extras } ∧ (r = none → extras = none) ∧ (∀ w, r = some w → ∃ x, extras = some x ∧ x.rewritten = some w)
+    ∃ extras, s' = { s with relocs, extras } ∧ (r = none → extras = none) ∧ (∀ w, r = some w → ∃ x, extras = some x ∧ x.rewritten = some w ∧ x.reloc_values.val = [])
 
 abbrev Both := core.iter.adapters.zip.Zip (core.slice.iter.IterMut MachoSection) (core.slice.iter.Iter Std.U32)
 
@@ -183,7 +183,15 @@ theorem pointers_loop {nm : Str} {d : Slice Std.U8} {a n : Std.U32} {count : Std
             cases same extra
             peel made with x0 made1
             cases same made
-            exact ⟨e,_,rfl,goes (.inr ⟨some_,by rw [← kind,yes],_,some bytes_,v,_,rfl,rfl,rfl,rfl,run,_,rfl,(fun e => by cases e),(fun w e => ⟨_,rfl,by cases e; rfl⟩)⟩) all⟩
+            have none_ : se.reloc_values.val = [] := by
+              have made1 : SectionExtras.Insts.CoreDefaultDefault.default = ok se := made1
+              unfold SectionExtras.Insts.CoreDefaultDefault.default at made1
+              peel made1 with v0 e0
+              peel made1 with o0 e1
+              cases same made1
+              cases same e0
+              simp [alloc.vec.Vec.new]
+            exact ⟨e,_,rfl,goes (.inr ⟨some_,by rw [← kind,yes],_,some bytes_,v,_,rfl,rfl,rfl,rfl,run,some { se with rewritten := some bytes_ },rfl,(fun e => by cases e),(fun w e => ⟨_,rfl,by cases e; rfl,none_⟩)⟩) all⟩
         · peel step with r1 back_
           cases same step
           cases same h

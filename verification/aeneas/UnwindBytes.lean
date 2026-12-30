@@ -1,10 +1,10 @@
 import LeFields
 import MachoLinkTablesUnwindPages
-import MachoUnwindTable
+import MachoUnwindWrite
 
 /-! What the writers of the unwind table append, as the reference's bytes,
 and loops over a slice's items. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_table
+open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_write bald_macho_unwind_table
 open MachoLink.Tables.Unwinding (Stored bytes bytes_cons)
 namespace UnwindBytes
 

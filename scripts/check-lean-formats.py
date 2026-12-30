@@ -8,7 +8,7 @@ runs the tests from the root of the checkout. It gives them these variables:
   LEAN_PATH  the directory of compiled modules and commands
   LLD_DIR    the pinned LLD as `ld.lld`, `lld-link`, `wasm-ld` and `ld64.lld`
   BALD_DIR   Bald under the same names, built from this checkout. `ld.lld` is
-             the PE linker. Set it beforehand to use another build.
+             the PE linker, and Bald is also there as `ld`. Set it beforehand to use another build.
 
 Clang takes either linker directory with `-fuse-ld=lld -B`. Ubuntu's MinGW GCC
 ignores both options and runs GNU ld, so take its link command from `gcc -###`.
@@ -73,7 +73,8 @@ def build_bald(formats, out):
     # Without LTO, which these links leave out, the build needs no LLVM.
     subprocess.run(["cargo", "build", "--quiet", "--locked", "--no-default-features", *packages], cwd=ROOT, check=True)
     for f in formats:
-        for name in LINKERS[f]:
+        # Under GNU ld's name, Bald links PE files as that does.
+        for name in (*LINKERS[f], *(("ld",) if f == "pe" else ())):
             (out / name).symlink_to(Path(json.loads(metadata)["target_directory"], "debug", f"bald-{f}"))
 
 

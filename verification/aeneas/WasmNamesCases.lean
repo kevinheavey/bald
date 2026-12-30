@@ -29,4 +29,11 @@ def NamesQueued := queued
 /-- But not of a name that the linker makes. -/
 def NamesSettled := queued
 
+def answer (m : Result Bool) : Option Bool := match m.match with | .ok b => some b | _ => none
+
+/-- C code can't name a section with a dot. -/
+def MadeName := answer (made.identifier (toStr "a.b"))
+/-- A program that a loader places has an end of its data. -/
+def MadeKind := answer (made.defines .DataEnd true false)
+
 end WasmNamesCases

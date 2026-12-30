@@ -192,9 +192,69 @@ pub struct NameIndex<'link> {
     pub keyed: Option<KeyedNames<'link>>,
 }
 
+/// Use the two ends of a name even if it is too short for a word load.
+/// Overlapping samples and lengths 256 apart only admit more lookups.
+#[inline]
+fn sample_bit(name: &[u8]) -> u64 {
+    let first = u32::from(name.first().copied().unwrap_or_default());
+    let last = u32::from(name.last().copied().unwrap_or_default());
+    1u64.wrapping_shl(first ^ (last * 13))
+}
+
 impl<'link> NameIndex<'link> {
     pub fn new(maps: Vec<Shard>, keyed: Option<KeyedNames<'link>>) -> Self {
         Self { maps, keyed }
+    }
+
+    /// Look up a batch of library names, ruling out more names by
+    /// spelling if the index is small. The global name at an index may
+    /// be different from an alias pointing to it. Only use the spelling
+    /// filter when every entry agrees with the name under its identity
+    /// check. Route, shard and confirm must match those used for insertion.
+    pub fn batch_lookup<'a, T: 'a>(
+        &'a self,
+        spelling: impl Fn(usize) -> Option<&'link [u8]>,
+        route: impl Fn(&[u8]) -> u64 + 'a,
+        shard: impl Fn(u64) -> usize + Copy + 'a,
+        confirm: impl Fn(&[u8]) -> u64 + 'a,
+        convert: impl Fn(u32) -> T + 'a,
+    ) -> impl Fn(&[u8]) -> Option<T> + 'a {
+        let samples = self.samples(spelling, &confirm);
+        let find = self.filter_by_shard(route, shard, move |hash, name| {
+            self.find(shard(hash), hash, confirm(name), name.len()).map(&convert)
+        });
+        move |name| {
+            if let Some(bits) = &samples {
+                let set = bits[name.len() & 255];
+                if set == 0 || set & sample_bit(name) == 0 {
+                    return None;
+                }
+            }
+            find(name)
+        }
+    }
+
+    /// Bound both the number of entries and the bytes read again for
+    /// confirmation. An archive key can have no entry in these shards.
+    fn samples(
+        &self,
+        spelling: impl Fn(usize) -> Option<&'link [u8]>,
+        confirm: impl Fn(&[u8]) -> u64,
+    ) -> Option<Box<[u64; 256]>> {
+        if self.keyed.is_some() || self.maps.iter().map(Shard::len).sum::<usize>() > 1024 {
+            return None;
+        }
+        let mut budget = 64 * 1024usize;
+        let mut bits = Box::new([0; 256]);
+        for entry in self.maps.iter().flat_map(|map| map.iter()) {
+            let name = spelling(entry.global_index() as usize)?;
+            budget = budget.checked_sub(name.len())?;
+            if !entry.matches(confirm(name), name.len()) {
+                return None;
+            }
+            bits[name.len() & 255] |= sample_bit(name);
+        }
+        Some(bits)
     }
 
     /// Avoid hashing lengths absent from a small name index. Take the

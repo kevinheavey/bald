@@ -1,7 +1,7 @@
 import WasmPermute
 
 /-! The table of definitions follows the objects into another order (`bald_wasm_resolution::reorder`). -/
-open Aeneas Aeneas.Std Result bald_wasm_resolution ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution ParseRun
 namespace WasmReorder
 open WasmWinner (Each Object Row row Table winnerOf Records Native Counts definers records force best learn)
 open WasmPermute (Layout next_enum)

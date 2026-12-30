@@ -9,6 +9,7 @@
 "Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fail"
 "U64.Insts.CoreOpsArithDivNonZeroU64NonZeroU64InnerU64.div" = "fun x y => do let d ← core.num.nonzero.NonZero.get core.num.nonzero.ZeroablePrimitiveU64 y; x / d"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"alloc.string.String.Insts.CoreDefaultDefault.default" = "ok \"\""
 # A byte that starts a UTF-8 character, or either end of the string.
 "core.str.Str.is_char_boundary" = "fun s i => ok (match s.val[i.val]? with | some b => i.val == 0 || b.val < 128 || 192 ≤ b.val | none => i.val == s.val.length)"
 
@@ -33,38 +34,114 @@ roots = ["crate::pack", "crate::pack_arm64e", "crate::split_link", "crate::join_
 cases = "MachoChainCases"
 modules = { Straight = [], OrFields = [], MachoOctets = [], MachoChainWords = ["plain", "arm64e"], MachoChainLinks = ["kept", "stride", "relinked", "linked"], MachoChainImports = ["put"], MachoChainFormat = ["widen"], MachoChainRecord = ["put_segment"], MachoChainTable = ["segments_table"], MachoChainWhole = ["write_table"], MachoChainRead = ["laid_reads"], MachoChainPatchRows = ["read", "strength"], MachoChainRelink = ["link_page"], MachoChainReplace = ["replace_imports"], MachoChainAuth = ["decoded"] }
 
-[macho-unwind-table]
-roots = ["crate::regular", "crate::compressed", "crate::regular_size", "crate::UnwindEntry::with_end"]
-include = ["bald_macho_types::_"]
-cases = "UnwindTableCases"
+[macho-unwind-write]
+parallel = true
+opaque = ["crate::_::unnamed_personality", "crate::_::undefined_lsda", "crate::_::no_frame"]
+roots = ["crate::unwind_info", "bald_macho_unwind_table::regular_size", "bald_macho_unwind::pad_contribution_gaps", "bald_macho_unwind::encoded_size", "bald_macho_unwind::read_encoded", "bald_macho_unwind::symbol_offset"]
+include = ["bald_macho_types::_", "bald_macho_unwind::_", "bald_macho_unwind_table::_", "bald_macho_reloc_target::section_out_addr", "bald_macho_core::OutSec", "bald_macho_core::Def", "bald_macho_core::Arch64", "bald_macho_core::{impl core::cmp::PartialEq<_> for bald_macho_core::Arch64}::eq", "bald_macho_core::Imports", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::_::allocated", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::PointerSymbols", "bald_macho_input::_::default", "bald_macho_input::_::find", "bald_macho_input::_::known", "bald_macho_input::_::pointed", "bald_macho_input::_::section_bytes", "bald_macho_input::_::is_section", "bald_macho_input::_::rewritten", "bald_macho_input::_::is_zerofill", "bald_macho_input::_::sect_type", "bald_ragged_table::_", "bald_binary_read::_", "bald_macho_names::SymbolKey", "bald_macho_names::NameId", "bald_macho_names::_::new", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::SymbolKey}::eq", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::SymbolKey}::_", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::eq", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_"]
+cases = "MachoUnwindCases"
+functions = ["bald_macho_input.MachoObject.symbol_at"]
 
-[macho-unwind-table.modules]
+[macho-unwind-write.models]
+"bald_macho_section_name.SectionName.Insts.CoreCmpPartialEqShared0Str.eq" = "fun a b => core.str.traits.PartialEqStr.eq a b"
+"bald_macho_section_name.SectionName.Insts.CoreOpsDerefDerefStr.deref" = "ok"
+"Usize.Insts.CoreConvertTryFromI32TryFromIntError.try_from" = "fun x => ok (if h : 0 ≤ x.val then .Ok (Usize.ofNatCore x.val.toNat (by scalar_tac)) else .Err ())"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+"std.collections.hash.map.HashMapKVRandomStateGlobal.new" = "ok ⟨[]⟩"
+"P.Insts.CoreOpsFunctionFnOnceTupleHashMapKVRandomStateGlobal.call_once" = "fun f _ => f"
+"Str.Insts.CoreFmtDebug.fmt" = "fail"
+"alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"P.Insts.CoreOpsFunctionFnOnceTupleMError.call_once" = "fun f x => f x"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"CuResolver.undefined_lsda" = "fun _ _ => ok ()"
+"CuResolver.no_frame" = "fun _ _ => ok ()"
+"CuResolver.unnamed_personality" = "fun _ _ => ok ()"
+"core.slice.Slice.copy_within" = """
+fun s r at_ => do
+    let first ← opsrangeRangeBoundsRUsizeInst.start_bound r
+    let last ← opsrangeRangeBoundsRUsizeInst.end_bound r
+    match first, last with
+    | .Included lo, .Excluded hi =>
+      if lo.val ≤ hi.val ∧ hi.val ≤ s.val.length ∧ at_.val + (hi.val - lo.val) ≤ s.val.length then
+        ok (.from (s.val.setSlice! at_.val ((s.val.take hi.val).drop lo.val)) (by simp))
+      else fail .panic
+    | _, _ => fail .undef"""
+"core.option.Option.zip" = "fun a b => ok (match a, b with | some x, some y => some (x, y) | _, _ => none)"
+"core.slice.Slice.last" = "fun s => ok s.val.getLast?"
+"core.iter.traits.iterator.Iterator.max.default" = """
+fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
+    ({ FnOnceInst := { call_once := fun _ p => step p.1 p.2 }, call_mut := fun s p => do let a ← step p.1 p.2; ok (a, s) } :
+      core.ops.function.FnMut Unit (Option Clause0_Item × Clause0_Item) (Option Clause0_Item)) it none ()
+where
+  step (best : Option Clause0_Item) (x : Clause0_Item) : Result (Option Clause0_Item) := match best with
+  | none => ok (some x)
+  | some b => do
+    let o ← cmpOrdInst.cmp b x
+    ok (some (if o = .gt then b else x))"""
+"std.collections.hash.map.Entry.or_insert_with" = "fun e f => match e with | .Vacant e => do let v ← coreopsfunctionFnOnceFTupleVInst.call_once f (); ok (v, fun v => .Occupied ⟨(e.key, v) :: e.entries, 0⟩) | .Occupied e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => .Occupied ⟨e.entries.set e.place (k, v), e.place⟩)"
+"anyhow.Error" = "Unit"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"I64.Insts.CoreHashHash.hash" = "fail"
+"std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher" = "fun _ _ => ok ⟨[]⟩"
+# The newest entry of a key comes first, and that is the one that `get` finds.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.Iter" = "List (K × V)"
+"SharedAHashMap.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAKSharedAVIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next" = "fun h => ok (h.head?, h.tail)"
+# Tables by name or symbol are what they answer.
+"bald_macho_name_map.NameMap" = "Std.U32 → Option V"
+"bald_macho_name_map.NameMap.get" = "fun table n => ok (table n)"
+"bald_macho_name_map.NameSet" = "Unit"
+"bald_macho_names.ObjectNames" = "bald_macho_ids.InputSymbolId → Std.U32"
+"bald_macho_names.ObjectNames.get" = "fun names symbol => ok (names symbol)"
+"bald_macho_folds.Folds" = "bald_macho_ids.AtomId → Bool"
+"bald_macho_folds.Folds.is_empty" = "fun _ => ok false"
+"bald_macho_folds.Folds.contains_key" = "fun folds atom => ok (folds atom)"
+"bald_input_copy_hash.Plans" = "Unit"
+"bald_macho_references.References" = "Unit"
+"bald_macho_section_name.SectionName" = "Str"
+
+[macho-unwind-write.modules]
 Straight = []
 StubBytes = []
 LeFields = []
+LinkBytes = []
+LinkFields = []
 UnwindBytes = []
 UnwindTable = ["table_written"]
 UnwindRegular = ["regular_written", "regular_reads", "regular_sized"]
 UnwindPlan = ["pages_divide"]
 UnwindCompressed = ["compressed_written", "compressed_reads"]
 UnwindEnd = ["ended"]
-
-[macho-unwind-write]
-roots = ["crate::merge_prefix", "crate::keep", "crate::entry_key", "crate::compact", "crate::linked", "crate::deferred"]
-include = ["bald_macho_types::_"]
-cases = "UnwindMergeCases"
-
-[macho-unwind-write.modules]
-Straight = []
+UnwindPad = ["padded"]
+FrameValue = ["value_read", "size_read", "symbol_placed"]
 UnwindMerge = ["keep_run", "prefix_run", "complete", "ordered", "winner"]
 UnwindFinish = ["compacted"]
 UnwindEncoding = ["linked_loads", "deferred_finds"]
-
-[macho-unwind]
-roots = ["crate::pad_contribution_gaps", "crate::encoded_size", "crate::read_encoded", "crate::symbol_offset"]
-include = ["bald_binary_read::_", "bald_macho_types::_"]
-cases = "UnwindPadCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], UnwindPad = ["padded"], LinkBytes = [], LinkFields = [], FrameValue = ["value_read", "size_read", "symbol_placed"] }
+LoopRounds = []
+PartialLoop = []
+UnwindSort = ["sorted_run"]
+UnwindMerging = ["merge_run"]
+UnwindAdded = ["has_entry_run", "added_run"]
+UnwindComplete = ["complete_run"]
+UnwindRecord = ["encoding_run"]
+UnwindFields = ["resolve_run", "resolve_none", "lsda_run"]
+UnwindPerson = ["personality_run"]
+UnwindEntry = ["entry_run"]
+UnwindObject = ["object_run", "all_run"]
+UnwindBlob = ["regular_shows", "compressed_shows"]
+UnwindNames = ["names_run"]
+UnwindWhole = ["whole_run"]
+UnwindStage = []
+UnwindFits = ["unwinding"]
 
 [macho-thunks]
 roots = ["crate::encode", "crate::direct"]
@@ -91,9 +168,41 @@ modules = { Straight = [], WideInts = [], LoopRounds = [], MachoHintWords = ["sa
 "bald_macho_section_name.SectionName" = "Str"
 
 [macho-driver-selection]
-roots = ["crate::extract"]
+roots = ["crate::extract", "crate::ordered::extract"]
 cases = "MachoLoadCases"
-modules = { Straight = [], MachoLoading = [], IteratorStream = [], LoopRounds = [], MachoLoadNames = ["pull_is", "wait_is", "register_is"], MachoLoads = ["refer_is", "follow_is"], MachoLoadAll = ["forced_is", "extract_is"], MachoLoadExample = ["archives"], MachoLoadWalk = ["go_is"], MachoLoadRun = ["files_are"], MachoLoadLink = ["link_is"] }
+
+[macho-driver-selection.modules]
+Straight = []
+MachoLoading = []
+IteratorStream = []
+LoopRounds = []
+MachoLoadNames = ["pull_is", "wait_is", "register_is"]
+MachoLoads = ["follow_is"]
+MachoLoadRising = ["refer_is"]
+MachoLoadAll = ["forced_is", "extract_is"]
+MachoLoadListed = ["lawful", "ordered_is"]
+MachoLoadExample = ["archives", "lines"]
+MachoLoadWalk = ["go_is"]
+MachoNameTable = []
+MachoLoadRun = ["files_are"]
+MachoLoadMixed = ["run_is"]
+MachoLoadLink = ["link_is", "mixed_is"]
+
+[macho-archive-numbers]
+roots = ["crate::table::number_all", "crate::table::insert", "crate::table::find"]
+cases = "MachoNameCases"
+
+[macho-archive-numbers.modules]
+Straight = []
+LoopRounds = []
+IteratorStream = []
+MachoNameTable = ["entered_all"]
+MachoNameInsert = ["entry_is", "settle_is", "insert_is"]
+MachoNameNumbers = ["contract", "step_is", "number_all_is", "find_is", "fits_find", "threads_is"]
+MachoLoading = []
+MachoLoadWalk = []
+MachoLoadRun = []
+MachoNameWorld = ["names_are", "definers_are", "defines_are"]
 
 # Hashes come from another crate and stay a parameter. The proofs assume that
 # they are SHA-256.
@@ -211,16 +320,27 @@ cases = "MachoFatCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], MachoFatWords = [], MachoFatChoice = ["choose_exact", "choose_reference", "wanted_exact"] }
 
 [macho-dylib-plan]
-include = ["bald_macho_core::DylibUse"]
-roots = ["crate::drops", "crate::renumber", "crate::keep"]
+include = ["bald_macho_core::DylibUse", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::DylibUse}::_", "bald_macho_core::{impl core::default::Default for bald_macho_core::DylibUse}::_", "bald_macho_dylib::MachoDylib", "bald_macho_dylib::{impl core::default::Default for bald_macho_dylib::MachoDylib}::_", "bald_macho_ids::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::NameSet", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_name_map::_::contains", "bald_macho_names::NameId", "bald_macho_names::_::index"]
+roots = ["crate::combine", "crate::spread_weak", "crate::unused", "crate::weaken_optional", "crate::leaving", "crate::renumber", "crate::remove"]
 cases = "MachoDylibCases"
-modules = { Straight = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"] }
+modules = { Straight = [], LoopRounds = [], LoopInverse = [], IteratorStream = [], MachoDylibKeep = ["drops_exact", "keep_exact", "renumber_exact", "aligned"], MachoDylibCombine = ["combine_is"], MachoDylibSpread = ["spread_is"], MachoDylibUses = ["from_is", "unused_is", "weaken_is"], MachoDylibLeave = ["leaving_is", "remove_is"], MachoLibraryStage = ["list_is", "libraries_right"] }
+arbitrary = true
+
+[macho-dylib-plan.models]
+"Shared0U64.Insts.CoreOpsBitShrUsizeU64.shr" = "fun x n => x >>> n"
+"alloc.string.String.Insts.CoreCmpPartialEqShared0Str.eq" = "fun s t => do let b ← alloc.string.String.Insts.CoreBorrowBorrowStr.borrow s; ok (decide (b.val = t.val))"
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+"alloc.string.String.Insts.CoreDefaultDefault.default" = "ok \"\""
+"alloc.vec.Vec.append" = "fun v w => if h : (v.val ++ w.val).length ≤ Usize.max then ok (alloc.vec.Vec.from (v.val ++ w.val) h, alloc.vec.Vec.new T) else fail .panic"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.OccupiedEntry.get" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (_, v) => ok v"
 
 [macho-commands]
 include = ["bald_macho_types::_", "bald_macho_core::_", "bald_macho_ids::_"]
 roots = ["crate::put_segment_with_sects", "crate::write_commands"]
 cases = "MachoCommandCases"
-modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "header_asked"] }
+modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], StubBytes = [], LoopRounds = [], LoopInverse = [], MachoRpath = ["size_exact", "rpath_exact", "rpath_reference"], MachoSegmentWords = [], MachoSegmentCommand = ["row_exact", "segment_exact", "segment_reference"], IteratorStream = [], MachoCommandPuts = ["library_did", "runpath_did", "name_did"], MachoCommandSegments = ["section_did", "page_zero_did", "segments_did"], MachoCommandWriter = ["present_is", "table_did", "dyld_did", "symbols_did", "identity_did", "libraries_did", "dependencies_did", "version_did", "uuid_did", "program_did"], MachoCommandHeader = ["flags_say", "count_is", "header_did"], MachoCommandWhole = ["count_loads", "commands_written"], MachoHeaderStage = ["good", "target_is", "stamp", "header_asked"] }
 
 [macho-commands.models]
 "bald_symbol_pattern.bytes.BytePattern" = "Unit"
@@ -320,16 +440,16 @@ MachoRelocThreads = ["threaded_is", "valid_is"]
 "bald_macho_thunks.route" = "fun islands _ thunks branch place target => ok (thunks.2 branch place target, islands)"
 "bald_macho_thunks.Islands" = "Unit"
 
-# Object files. `MachoLinkBaldFile` says what the result stands for. The bytes of a record and its layout are related by `Pods`.
-[macho-input]
+# Reading object files and cutting their sections into pieces. `MachoLinkBaldFile` says what an object stands for, `MachoLinkBaldPieces` what the pieces are. The bytes of a record and its layout are related by `Pods`.
+[macho-atom-cut]
 arbitrary = true
 labels = true
-roots = ["crate::parse_bytes_impl"]
-include = ["bald_macho_types::_", "bald_macho_read::_", "bald_binary_read::_", "bald_macho_section_name::_", "bald_macho_ids::_", "bald_macho_indirect_slots::_", "bald_macho_references::_", "bald_macho_object_checks::_"]
+roots = ["bald_macho_input::parse_bytes_impl", "crate::cut"]
+include = ["bald_macho_input::_", "bald_macho_atom_pieces::_", "bald_macho_types::_", "bald_macho_read::_", "bald_binary_read::_", "bald_macho_section_name::_", "bald_macho_ids::_", "bald_macho_indirect_slots::_", "bald_macho_references::_", "bald_macho_object_checks::_"]
 opaque = ["bald_macho_object_checks::faulty_symbol", "bald_macho_object_checks::bad_name", "bald_macho_object_checks::misaligned", "bald_macho_object_checks::uneven_unwind", "bald_macho_indirect_slots::out_of_range", "bald_macho_read::relocations::normalize_arm", "bald_macho_read::relocations::invalid_shape", "bald_macho_read::relocations::invalid_pair", "bald_macho_references::_::note"]
 cases = "MachoInputCases"
 
-[macho-input.modules]
+[macho-atom-cut.modules]
 Straight = []
 StubBytes = []
 LeFields = []
@@ -349,9 +469,21 @@ MachoInputSlots = ["relocation_ok"]
 MachoInputFound = ["pointers_ok"]
 MachoInputPointers = ["add_slots_ok"]
 MachoInputHeld = ["section_ok"]
-MachoInputWhole = ["parse_ok"]
+CollectOnce = []
+MachoInputWhole = ["parse_ok", "parse_ready"]
+MachoCutLoops = []
+MachoCutFind = ["piece_at_ok"]
+MachoCutNumber = ["order_ok", "number_ok"]
+MachoCutNames = ["address_ok"]
+MachoCutRetarget = ["retarget_ok"]
+MachoCutProtect = ["protect_ok"]
+MachoCutShare = ["distribute_ok"]
+MachoCutPart = ["part_ok"]
+MachoCutBuild = ["rebuild_ok"]
+MachoCutPlace = ["place_ok"]
+MachoCutWhole = ["cut_ok", "read_cut_ok"]
 
-[macho-input.models]
+[macho-atom-cut.models]
 "anyhow.Error" = "Unit"
 "core.str.error.Utf8Error" = "Unit"
 "core.str.converts.from_utf8" = "fun s => ok (if (Str.utf8 s).validateUTF8 then .Ok s else .Err ())"
@@ -364,3 +496,5 @@ MachoInputWhole = ["parse_ok"]
 "I32.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 31 then .Ok (IScalar.ofIntCore x.val ⟨by simp, by simpa using h⟩) else .Err ())"
 "alloc.vec.Vec.append" = "fun v w => if h : (v.val ++ w.val).length ≤ Usize.max then ok (alloc.vec.Vec.from (v.val ++ w.val) h, alloc.vec.Vec.new T) else fail .panic"
 "core.option.Option.get_or_insert_with" = "fun o f => do let x ← (match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()); ok (x, some)"
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun _ _ => coredefaultDefaultInst.default"

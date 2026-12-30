@@ -4,6 +4,41 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reject shared-library misses at the GNU Bloom filter (2026-12-29)
+
+When a link asks many libraries about one name, most can rule it
+out with the Bloom filter in `.gnu.hash`. Return at that point,
+before constructing the iterator over a bucket. Use a mask for a
+power-of-two word count. Other accepted sizes keep the remainder
+calculation. A possible hit still needs the name and version checks.
+
+On Linux x86-64 at `6ba0ec8d68`, this reduced user instructions
+in GNU mode by 7.4% on the OpenCV video capture example, 4.3%
+on FFmpeg and ffprobe and 4.2% on gdalinfo. These are five runs
+per executable with prebuilt inputs, release builds without debug
+info, one worker, no fork, no cache and no incremental linking.
+On LLD-mode FFmpeg and Surf the difference was under 1%.
+
+## Check both ends of export names before hashing (2026-12-29)
+
+A small program can link against libraries with tens of thousands
+of symbols. Length alone lets many of them through. For each length
+modulo 256, mark a bit chosen by the first and last bytes of a
+program name. Overlapping bits can only send more names to the
+ordinary lookup. The index may contain aliases. Use this filter
+only if every entry agrees with its global's name under the index's
+identity check. Keep the existing lookup for indexes with archive
+keys, more than 1,024 entries or over 64 KiB of names to check.
+
+With prebuilt FFmpeg and ffprobe inputs, the GNU driver commands
+retired 7.6% and 7.3% fewer user-mode instructions respectively.
+In LLD mode, the same links used 3.3% and 4.0% fewer. These local
+Linux counts used five repetitions per executable, one worker,
+no fork, no cache or incremental linking and release builds without
+debug info at `638a1bf455`. The two builds also produced identical
+executables and dependency files on 48 tests of exports with one
+and six workers, including aliases, versions and large indexes.
+
 ## Reuse successful library searches within a link (2026-12-29)
 
 Some compiler drivers pass the same `-l` option many times. Each

@@ -47,7 +47,7 @@ theorem finish {names : Slice (Slice Std.U8)} (honest : Honest (σ := σ)) {par 
     {i : Nat} {n : Slice Std.U8} (at_ : names.val[i]? = some n) :
     ∃ o : Std.U64, offsets.val[i]? = some o ∧ start.val ≤ o.val ∧ (bytes.val.drop o.val).take (n.val.length+1) = n.val ++ [0#u8] := by
   have count : sorted.val.length = names.val.length := by simpa using ids.length_eq
-  obtain ⟨front, rest, size, whole, each⟩ := pack_ok honest (by omega) run
+  obtain ⟨front, size, whole, each⟩ := pack_ok honest (by omega) run
   have mem : i ∈ sorted.val.map (·.2.val) := ids.mem_iff.mpr (List.mem_range.mpr (List.getElem?_eq_some_iff.mp at_).1)
   obtain ⟨k, mem', rfl⟩ := List.mem_map.mp mem
   obtain ⟨j, lt, here⟩ := List.mem_iff_getElem.mp mem'
@@ -66,8 +66,8 @@ theorem finish {names : Slice (Slice Std.U8)} (honest : Honest (σ := σ)) {par 
     have := congrArg List.length text
     simp only [List.length_take, List.length_drop, List.length_append, List.length_singleton] at this
     omega
-  rw [whole, List.append_assoc, value, show start.val+total-1-n.val.length = front.length+(total-1-n.val.length) by omega, ← List.drop_drop,
-    List.drop_left, List.drop_append_of_le_length (by omega), List.take_append_of_le_length (by rw [List.length_drop]; omega), text]
+  rw [whole, value, show start.val+total-1-n.val.length = front.length+(total-1-n.val.length) by omega, ← List.drop_drop,
+    List.drop_left, text]
 
 theorem same_map {α β γ : Type} {R : α → β → Prop} {f : α → γ} {g : β → γ} {xs : List α} {ys : List β} (h : List.Forall₂ R xs ys) :
     (∀ x ∈ xs, ∀ y, R x y → g y = f x) → ys.map g = xs.map f := by
@@ -90,12 +90,10 @@ theorem ids_ok {names : Slice (Slice Std.U8)} {s out : Slice Key} (ids : s.val.m
   rw [ids] at this
   exact List.mem_range.mp this
 
-/-- **`lay_out`:** each name is in the bytes at its offset, with a zero after it. -/
-theorem lay_out_ok (honest : Honest (σ := σ)) {par : Option bald_par.Par} {names : Slice (Slice Std.U8)} {start : Std.Usize}
-    (small : names.val.length+2^14 ≤ Std.Usize.max)
-    {bytes : alloc.vec.Vec Std.U8} {offsets : alloc.vec.Vec Std.U64} (run : lay_out par names start = ok (bytes, offsets))
-    {i : Nat} {n : Slice Std.U8} (at_ : names.val[i]? = some n) :
-    ∃ o : Std.U64, offsets.val[i]? = some o ∧ start.val ≤ o.val ∧ (bytes.val.drop o.val).take (n.val.length+1) = n.val ++ [0#u8] := by
+/-- `lay_out` packs all names in some order. -/
+theorem lay_out_packs {par : Option bald_par.Par} {names : Slice (Slice Std.U8)} {start : Std.Usize}
+    {bytes : alloc.vec.Vec Std.U8} {offsets : alloc.vec.Vec Std.U64} (run : lay_out par names start = ok (bytes, offsets)) :
+    ∃ sorted, (sorted.val.map (·.2.val)).Perm (List.range names.val.length) ∧ pack par names sorted start = ok (bytes, offsets) := by
   unfold lay_out at run
   unbind run with r, h1
   unbind run with count, h2
@@ -105,7 +103,7 @@ theorem lay_out_ok (honest : Honest (σ := σ)) {par : Option bald_par.Par} {nam
     · cases same h2; exact is
     · simp [core.result.Result.expect] at h2
   have deref_ : (alloc.vec.Vec.deref sorted).val = sorted.val := Slice.from_val _ _
-  refine finish honest small (sorted := alloc.vec.Vec.deref sorted) ?_ run at_
+  refine ⟨alloc.vec.Vec.deref sorted, ?_, run⟩
   rw [deref_]
   cases par with
   | none =>
@@ -185,6 +183,40 @@ theorem lay_out_ok (honest : Honest (σ := σ)) {par : Option bald_par.Par} {nam
     rw [lifted h13, UScalar.cast_val_eq]
     exact Nat.mod_eq_of_lt low
 
+/-- **`lay_out`:** each name is in the bytes at its offset, with a zero after it. -/
+theorem lay_out_ok (honest : Honest (σ := σ)) {par : Option bald_par.Par} {names : Slice (Slice Std.U8)} {start : Std.Usize}
+    (small : names.val.length+2^14 ≤ Std.Usize.max)
+    {bytes : alloc.vec.Vec Std.U8} {offsets : alloc.vec.Vec Std.U64} (run : lay_out par names start = ok (bytes, offsets))
+    {i : Nat} {n : Slice Std.U8} (at_ : names.val[i]? = some n) :
+    ∃ o : Std.U64, offsets.val[i]? = some o ∧ start.val ≤ o.val ∧ (bytes.val.drop o.val).take (n.val.length+1) = n.val ++ [0#u8] := by
+  obtain ⟨sorted, ids, run⟩ := lay_out_packs run
+  exact finish honest small ids run at_
+
+theorem packed_names (before : Option (List Std.U8)) (ls : List (List Std.U8)) :
+    ∃ ns : List (List Std.U8), (∀ n ∈ ns, n ∈ ls) ∧ packed 0#u8 before ls = (ns.map (· ++ [0#u8])).flatten := by
+  induction ls generalizing before with
+  | nil => exact ⟨[], by simp, rfl⟩
+  | cons l ls ih =>
+    obtain ⟨ns, from_, is⟩ := ih (some l)
+    rw [packed, is]
+    split
+    · exact ⟨l :: ns, fun n mem => (List.mem_cons.mp mem).elim (fun e => e ▸ List.mem_cons_self) fun mem => List.mem_cons_of_mem _ (from_ n mem), by simp⟩
+    · exact ⟨ns, fun n mem => List.mem_cons_of_mem _ (from_ n mem), by simp⟩
+
+/-- **Nothing else is in the table:** after `start` bytes, it consists of some of the names, with a zero after each. -/
+theorem lay_out_only (honest : Honest (σ := σ)) {par : Option bald_par.Par} {names : Slice (Slice Std.U8)} {start : Std.Usize}
+    (small : names.val.length+2^14 ≤ Std.Usize.max)
+    {bytes : alloc.vec.Vec Std.U8} {offsets : alloc.vec.Vec Std.U64} (run : lay_out par names start = ok (bytes, offsets)) :
+    ∃ (front : List Std.U8) (ns : List (List Std.U8)), front.length = start.val ∧ (∀ n ∈ ns, ∃ s ∈ names.val, s.val = n) ∧ bytes.val = front ++ (ns.map (· ++ [0#u8])).flatten := by
+  obtain ⟨sorted, ids, run⟩ := lay_out_packs run
+  have count : sorted.val.length = names.val.length := by simpa using ids.length_eq
+  obtain ⟨front, size, whole, -⟩ := pack_ok honest (by omega) run
+  obtain ⟨ns, from_, is⟩ := packed_names none (lines names sorted)
+  refine ⟨front, ns, size, fun n mem => ?_, by rw [whole, is]⟩
+  obtain ⟨k, km, rfl⟩ := List.mem_map.mp (from_ n mem)
+  have : k.2.val < names.val.length := List.mem_range.mp (ids.mem_iff.mp (List.mem_map_of_mem km))
+  exact ⟨_, List.getElem_mem this, by simp [List.getElem?_eq_getElem this]⟩
+
 /-- On a 64-bit host no table is too long, as `lay_out` stops at 2^32 names. -/
 theorem lay_out_wide (honest : Honest (σ := σ)) (wide : 2^32+2^14 ≤ Std.Usize.max) {par : Option bald_par.Par} {names : Slice (Slice Std.U8)} {start : Std.Usize}
     {bytes : alloc.vec.Vec Std.U8} {offsets : alloc.vec.Vec Std.U64} (run : lay_out par names start = ok (bytes, offsets))
@@ -202,6 +234,7 @@ theorem lay_out_wide (honest : Honest (σ := σ)) (wide : 2^32+2^14 ≤ Std.Usiz
   exact lay_out_ok honest (by omega) run at_
 
 #print axioms lay_out_ok
+#print axioms lay_out_only
 #print axioms lay_out_wide
 
 end EndShareWrite

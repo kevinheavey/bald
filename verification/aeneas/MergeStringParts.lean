@@ -31,6 +31,25 @@ theorem Split.append {a b : List Std.U8} {xs ys : List Text} (h : Split a xs) (k
     · exact h.whole t mem
     · exact k.whole t mem⟩
 
+theorem first_zero : ∀ {x y r r' : List Std.U8}, 0#u8 ∉ x → 0#u8 ∉ y → x ++ 0#u8 :: r = y ++ 0#u8 :: r' → x = y ∧ r = r'
+  | [], [], _, _, _, _, e => ⟨rfl, (List.cons.inj e).2⟩
+  | [], b :: y, _, _, _, no, e => absurd ((List.cons.inj e).1 ▸ List.mem_cons_self) no
+  | a :: x, [], _, _, no, _, e => absurd ((List.cons.inj e).1 ▸ List.mem_cons_self) no
+  | a :: x, b :: y, _, _, h, k, e => by
+    have both := List.cons.inj e
+    have rest := first_zero (fun m => h (List.mem_cons_of_mem _ m)) (fun m => k (List.mem_cons_of_mem _ m)) both.2
+    exact ⟨by rw [both.1, rest.1], rest.2⟩
+
+/-- Bytes are strings in one way only. -/
+theorem Split.unique : ∀ {xs ys : List Text} {b : List Std.U8}, Split b xs → Split b ys → xs = ys
+  | [], [], _, _, _ => rfl
+  | [], y :: ys, _, h, k => by have := h.all.symm.trans k.all; simp [joined] at this
+  | x :: xs, [], _, h, k => by have := h.all.symm.trans k.all; simp [joined] at this
+  | x :: xs, y :: ys, _, h, k => by
+    have same : x ++ 0#u8 :: joined xs = y ++ 0#u8 :: joined ys := by simpa [joined] using h.all.symm.trans k.all
+    obtain ⟨rfl, rest⟩ := first_zero (h.whole x List.mem_cons_self) (k.whole y List.mem_cons_self) same
+    rw [Split.unique (b := joined xs) ⟨rfl, fun t m => h.whole t (List.mem_cons_of_mem _ m)⟩ ⟨rest, fun t m => k.whole t (List.mem_cons_of_mem _ m)⟩]
+
 theorem nul_ok {s : Slice Std.U8} {r} (h : bald_input_name.find_nul s = ok r) {n : Std.Usize} (is : r = some n) :
     n.val < s.val.length ∧ s.val[n.val]? = some 0#u8 ∧ 0#u8 ∉ s.val.take n.val := by
   unfold bald_input_name.find_nul at h
@@ -306,12 +325,12 @@ theorem split_ok {hash : Std.U64} {strings : alloc.vec.Vec (Slice Std.U8)} {stri
   rw [i1_] at at_
   exact ⟨s1, at_, List.map_injective_iff.mpr (fun _ _ h => UScalar.eq_of_val_eq h) equal⟩
 
-/-- **`number` gives each string of a batch the number of an equal one.** -/
+/-- **`number` gives each string of a batch the number of an equal one.** What it adds to the list is from the batch. -/
 theorem number_ok : ∀ (xs : List (Std.U64 × Slice Std.U8)) {iter : core.slice.iter.Iter (Std.U64 × Slice Std.U8)}
     {table table' : Rows} {strings strings' : alloc.vec.Vec (Slice Std.U8)} {ids ids' : alloc.vec.Vec Std.U32},
     (core.iter.traits.iterator.IteratorSliceIter _).Yields iter xs → merge.number_loop iter table strings ids = ok (ids', strings', table') →
     ∃ new more, ids'.val = ids.val ++ new ∧ strings'.val = strings.val ++ more ∧
-      List.Forall₂ (fun id x => Names strings'.val id x.2.val) new xs := by
+      List.Forall₂ (fun id x => Names strings'.val id x.2.val) new xs ∧ ∀ s ∈ more, ∃ x ∈ xs, x.2 = s := by
   intro xs
   induction xs with
   | nil =>
@@ -325,7 +344,7 @@ theorem number_ok : ∀ (xs : List (Std.U64 × Slice Std.U8)) {iter : core.slice
     rw [show core.slice.iter.IteratorSliceIter.next iter = _ from stop, bind_ok] at hx
     cases same hx
     cases same run
-    exact ⟨[], [], by simp, by simp, .nil⟩
+    exact ⟨[], [], by simp, by simp, .nil, by simp⟩
   | cons x xs ih =>
     intro iter table table' strings strings' ids ids' yields run
     cases yields with | cons next_ yields =>
@@ -352,7 +371,7 @@ theorem number_ok : ∀ (xs : List (Std.U64 × Slice Std.U8)) {iter : core.slice
       rcases WasmRun.small h2 with ⟨y, rfl, is⟩ | rfl
       · cases same h3; exact is
       · simp [core.result.Result.expect] at h3
-    have one : ∃ more, strings1.val = strings.val ++ more ∧ Names strings1.val id string.val := by
+    have one : ∃ more, strings1.val = strings.val ++ more ∧ Names strings1.val id string.val ∧ ∀ s ∈ more, s = string := by
       unfold hashbrown_1.table.HashTable.entry at h1
       unbind h1 with found, h8
       cases found with
@@ -369,7 +388,7 @@ theorem number_ok : ∀ (xs : List (Std.U64 × Slice Std.U8)) {iter : core.slice
         split at h6
         · next e => rw [← e] at new_is; omega
         · cases same h6
-          exact ⟨[], by simp, s, at_, is⟩
+          exact ⟨[], by simp, ⟨s, at_, is⟩, by simp⟩
       | none =>
         cases same h1
         unfold hashbrown_1.table.Entry.or_insert at h4
@@ -377,12 +396,16 @@ theorem number_ok : ∀ (xs : List (Std.U64 × Slice Std.U8)) {iter : core.slice
         unfold hashbrown_1.table.OccupiedEntry.get at h5
         cases same h5
         rw [ite_eq_left rfl] at h6
-        refine ⟨[string], pushed h6, string, ?_, rfl⟩
+        refine ⟨[string], pushed h6, ⟨string, ?_, rfl⟩, by simp⟩
         rw [pushed h6, new_is]; simp
-    obtain ⟨more, grown, named⟩ := one
-    obtain ⟨news, mores, a, b, c⟩ := ih yields run
-    refine ⟨id :: news, more ++ mores, by rw [a, pushed h7]; simp, by rw [b, grown]; simp, .cons ?_ c⟩
-    rw [b]; exact named.grow
+    obtain ⟨more, grown, named, own⟩ := one
+    obtain ⟨news, mores, a, b, c, d⟩ := ih yields run
+    refine ⟨id :: news, more ++ mores, by rw [a, pushed h7]; simp, by rw [b, grown]; simp, .cons ?_ c, fun s mem => ?_⟩
+    · rw [b]; exact named.grow
+    · rcases List.mem_append.mp mem with mem | mem
+      · exact ⟨_, List.mem_cons_self, (own s mem).symm⟩
+      · obtain ⟨x, xm, is⟩ := d s mem
+        exact ⟨x, List.mem_cons_of_mem _ xm, is⟩
 
 /-- **`unique` does so for every batch,** with one list of strings. -/
 theorem unique_loop_ok {I T F : Type} {it : core.iter.traits.iterator.Iterator I T} {fn : core.ops.function.FnMut F T (Slice (Std.U64 × Slice Std.U8))} {f : F}
@@ -391,7 +414,8 @@ theorem unique_loop_ok {I T F : Type} {it : core.iter.traits.iterator.Iterator I
         merge.unique_loop (core.iter.traits.iterator.IteratorMap it fn) ⟨iter, f⟩ table strings ids = ok (strings', ids') →
       ∃ new more, ids'.val = ids.val ++ new ∧ strings'.val = strings.val ++ more ∧
         List.Forall₂ (fun (row : alloc.vec.Vec Std.U32) (x : T) => ∃ b, fn.call_mut f x = ok (b, f) ∧
-          List.Forall₂ (fun id x => Names strings'.val id x.2.val) row.val b.val) new bs := by
+          List.Forall₂ (fun id x => Names strings'.val id x.2.val) row.val b.val) new bs ∧
+        ∀ s ∈ more, ∃ x ∈ bs, ∃ b, fn.call_mut f x = ok (b, f) ∧ ∃ y ∈ b.val, y.2 = s := by
   intro bs
   induction bs with
   | nil =>
@@ -407,7 +431,7 @@ theorem unique_loop_ok {I T F : Type} {it : core.iter.traits.iterator.Iterator I
       rw [stop, bind_ok]; rfl, bind_ok] at hx
     cases same hx
     cases same run
-    exact ⟨[], [], by simp, by simp, .nil⟩
+    exact ⟨[], [], by simp, by simp, .nil, by simp⟩
   | cons b bs ih =>
     intro iter table strings strings' ids ids' yields run
     cases yields with | cons next_ yields =>
@@ -434,18 +458,23 @@ theorem unique_loop_ok {I T F : Type} {it : core.iter.traits.iterator.Iterator I
     unbind h1 with it1, h3
     change (ok _ : Result _) = _ at h3
     cases same h3
-    obtain ⟨new, more, a, b', c⟩ := number_ok batch.val (by simpa using core.iter.traits.iterator.Iterator.Yields.ofSlice batch 0) h1
-    obtain ⟨news, mores, d, e, f⟩ := ih yields run
-    refine ⟨v :: news, more ++ mores, by rw [d, pushed h2]; simp, by rw [e, b']; simp, .cons ⟨batch, called, ?_⟩ f⟩
-    have a : v.val = new := by rw [a]; simp [alloc.vec.Vec.with_capacity]
-    rw [a, e]
-    exact c.imp fun id x h => h.grow
+    obtain ⟨new, more, a, b', c, own⟩ := number_ok batch.val (by simpa using core.iter.traits.iterator.Iterator.Yields.ofSlice batch 0) h1
+    obtain ⟨news, mores, d, e, f, g⟩ := ih yields run
+    refine ⟨v :: news, more ++ mores, by rw [d, pushed h2]; simp, by rw [e, b']; simp, .cons ⟨batch, called, ?_⟩ f, fun s mem => ?_⟩
+    · have a : v.val = new := by rw [a]; simp [alloc.vec.Vec.with_capacity]
+      rw [a, e]
+      exact c.imp fun id x h => h.grow
+    · rcases List.mem_append.mp mem with mem | mem
+      · exact ⟨b, List.mem_cons_self, batch, called, own s mem⟩
+      · obtain ⟨x, xm, rest⟩ := g s mem
+        exact ⟨x, List.mem_cons_of_mem _ xm, rest⟩
 
 /-- **All about one shard:** its distinct strings, and for each batch the numbers of its strings. -/
 theorem shard_ok {found : alloc.vec.Vec merge.Found} {shard : Std.Usize} {strings ids}
     (run : merge.merge.closure_1.Insts.CoreOpsFunctionFnTupleUsizePairVecShared3SliceU8VecVecU32.call found shard = ok (strings, ids)) :
     List.Forall₂ (fun (row : alloc.vec.Vec Std.U32) (f : merge.Found) => ∃ r, f.shards.val[shard.val]? = some r ∧
-      List.Forall₂ (Names strings.val) row.val (texts r)) ids.val found.val := by
+      List.Forall₂ (Names strings.val) row.val (texts r)) ids.val found.val ∧
+    ∀ s ∈ strings.val, ∃ f ∈ found.val, ∃ r, f.shards.val[shard.val]? = some r ∧ s.val ∈ texts r := by
   unfold merge.merge.closure_1.Insts.CoreOpsFunctionFnTupleUsizePairVecShared3SliceU8VecVecU32.call at run
   dsimp only at run
   unbind run with it, h1
@@ -456,7 +485,7 @@ theorem shard_ok {found : alloc.vec.Vec merge.Found} {shard : Std.Usize} {string
   cases same h2
   unfold merge.unique at run
   unbind run with table, h3
-  obtain ⟨new, more', a, -, c⟩ := unique_loop_ok (fun x y f' h => by
+  obtain ⟨new, more', a, all_, c, own⟩ := unique_loop_ok (fun x y f' h => by
     change merge.merge.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared6FoundShared8SlicePairU64Shared9SliceU8.call_mut _ _ = _ at h
     unfold merge.merge.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared6FoundShared8SlicePairU64Shared9SliceU8.call_mut at h
     unbind h with v, h5
@@ -466,6 +495,22 @@ theorem shard_ok {found : alloc.vec.Vec merge.Found} {shard : Std.Usize} {string
       have := core.iter.traits.iterator.Iterator.Yields.ofSlice (alloc.vec.Vec.deref found) 0
       rwa [List.drop_zero, show (alloc.vec.Vec.deref found).val = found.val from Slice.from_val _ _] at this) run
   have a : ids.val = new := by rw [a]; simp [alloc.vec.Vec.with_capacity]
+  -- What the closure reads: the strings of this shard.
+  have read : ∀ (f : merge.Found) b f', merge.merge.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared6FoundShared8SlicePairU64Shared9SliceU8.call_mut shard f = ok (b, f') →
+      ∃ v, f.shards.val[shard.val]? = some v ∧ b.val = v.val := by
+    intro f b f' called
+    unfold merge.merge.closure_1.closure.Insts.CoreOpsFunctionFnMutTupleShared6FoundShared8SlicePairU64Shared9SliceU8.call_mut at called
+    unbind called with v, h5
+    unbind called with s, h6
+    cases same called
+    exact ⟨v, index_at h5, by rw [← same h6]; exact Slice.from_val _ _⟩
+  constructor
+  rotate_left
+  · intro s mem
+    rw [all_] at mem
+    obtain ⟨f, fm, b, called, y, ym, rfl⟩ := own s (by simpa using mem)
+    obtain ⟨v, at_, is⟩ := read f b _ called
+    exact ⟨f, fm, v, at_, List.mem_map.mpr ⟨y, is ▸ ym, rfl⟩⟩
   rw [a]
   refine c.imp fun row f h => ?_
   obtain ⟨b, called, names⟩ := h

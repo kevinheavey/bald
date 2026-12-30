@@ -562,7 +562,7 @@ the name. `Spared.Means` lets the name lead there, so Bald can keep that section
 What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-catalog). The rest of `ParseClaim`:
 
 * `relocations`: [object_file_relocations](../verification/aeneas/ReaderFile.lean) proves all of `Reads` for every object that both
-  programs read, in GNU mode. For a loaded section, `relas_for` returns the rows of the one table that names it, in the
+  programs read, in GNU mode, and `object_file_relocations_any` [nearly so in LLD mode](claim-stages.md#objects-in-lld-mode). For a loaded section, `relas_for` returns the rows of the one table that names it, in the
   order of the file. [ReaderSlots](../verification/aeneas/ReaderSlots.lean) follows the reader over the headers: no second table takes a slot,
   and only tables of sections that are not loaded are left for later. [ReaderRows](../verification/aeneas/ReaderRows.lean) compares the
   rows with those of the file's own tables. The reference expands CREL only in its edited copy of the file.
@@ -574,7 +574,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   translation. It exists for [a name of any length](../verification/aeneas/NameTotal.lean) and depends on nothing but its bytes and the keys of the link
   ([names_hold](../verification/aeneas/ParseIndexed.lean)). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
-  4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. A relink cache or an archive scan can supply the rows instead.
+  4 GiB in GNU mode, and `object_file_groups_any` says it for LLD mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. A relink cache or an archive scan can supply the rows instead.
   * For a cache, [CacheJoin](../verification/aeneas/CacheJoin.lean) proves that the rows are right (`cache_holds`): what a link records for an object is right for the
     bytes that it read, also if it took the rows from the cache of the link before it. Two things are assumed.
     `CacheAnswers` is about Bald's code: rows come from the record of a file with this path, size, modification time and stamp (inode and change time), with the hash keys of

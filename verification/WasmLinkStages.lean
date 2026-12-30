@@ -89,7 +89,7 @@ structure Limited (s : Settings) (l : Link) (im : Image) (m : Module) : Prop whe
   width : (memory? m).map (·.wide) = some l.options.wide
   movable : isMovable m = l.options.movable
   data : ∀ d ∈ m.data, d.placement = .passive ∨ Lands m (fun _ => memorySize m) d.bytes.size d.placement
-  elements : ∀ e ∈ m.elements, Lands m (tableSize m) e.items.size e.placement
+  elements : ∀ e ∈ m.elements, Idle e ∨ Lands m (tableSize m) e.items.size e.placement
   initial : ∀ n, s.initialMemory = some n → leastMemory m = n
   heap : ∀ n, s.initialHeap = n → ∀ t ∈ im.stackTop.toList, t+n ≤ leastMemory m
   stack : s.options.movable = false → im.stackTop.isSome = true ∧ s.options.stackSize ≤ leastMemory m

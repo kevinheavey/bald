@@ -699,11 +699,11 @@ impl<'link> Resolution<'link> {
         lookup_gidx(&self.shards, self.name_hash_keys, name)
     }
 
-    /// Like `lookup_idx`, with a length filter shared by an entire batch of library names.
+    /// Share the filters for one batch of library names.
     pub fn batch_lookup(&self) -> impl Fn(&[u8]) -> Option<GlobalId> + '_ {
-        self.shards.filter_by_shard(name_hash, shard_of_hash, |hash, name| {
-            self.lookup_hashed(hash, name_confirm(self.name_hash_keys, name), name.len())
-        })
+        let spelling = |i: usize| self.globals.get(i).map(Global::name);
+        let confirm = |name: &[u8]| name_confirm(self.name_hash_keys, name);
+        self.shards.batch_lookup(spelling, name_hash, shard_of_hash, confirm, GlobalId::from_u32)
     }
     /// `lookup_idx` with the route and keyed identity computed under `name_hash_keys`, as in `GsymMeta`.
     #[inline]

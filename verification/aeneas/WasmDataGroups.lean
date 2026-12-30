@@ -426,14 +426,17 @@ theorem scatter_ok {order : List Nat} {members : alloc.vec.Vec Std.U32} {size : 
         subst this
         rw [ite_eq_left rfl, ite_eq_left (by rw [long, ← same, place]; omega), here]
 
+open Classical in
 /-- **Data in groups.** `out` has the elements of `src`, `starts` runs from 0 to their number, and between one start and the next are
-elements with one key. -/
+all elements with one key, in the order of `src`. No other place between two starts has them. -/
 structure Grouped {T : Type} (inst : KeyOf T) (f : T) (src out : List Ref) (starts : List Nat) : Prop where
   perm : out.Perm src
   first : starts.head? = some 0
   last : starts.getLast? = some src.length
   sorted : starts.Pairwise (· ≤ ·)
   alike : ∀ k a b : Nat, starts[k]? = some a → starts[k+1]? = some b → ∃ key, ∀ p r, a ≤ p → p < b → out[p]? = some r → inst.call f r = ok key
+  keyed : ∀ r ∈ src, ∃ key, inst.call f r = ok key ∧ ∃ k a b : Nat, starts[k]? = some a ∧ starts[k+1]? = some b ∧
+    (out.drop a).take (b-a) = src.filter fun r => inst.call f r = ok key
 
 theorem order_ok {T : Type} (inst : KeyOf T) (segments : alloc.vec.Vec (Std.U8 × Std.Usize)) (small : segments.val.length ≤ Std.U32.max)
     (ranks : ∀ s ∈ segments.val, s.1.val < 5) :
@@ -511,7 +514,7 @@ theorem grouped {T : Type} (inst : KeyOf T) (f : T) (data : Slice Ref) (small : 
       (∀ i g : Nat, (nums members)[i]? = some g → out[place (nums ordered) (nums members) i g]? = data.val[i]?) →
       Grouped inst f data.val out (starts2.val.map (·.val)) := by
     intro out size put
-    refine ⟨WasmScatter.perm m.size size (fun g h => o.mem.mpr (m.inside g h)) put, by rw [starts_are, List.range_succ_eq_map]; simp [edge], ?_, ?_, ?_⟩
+    refine ⟨WasmScatter.perm m.size size (fun g h => o.mem.mpr (m.inside g h)) put, by rw [starts_are, List.range_succ_eq_map]; simp [edge], ?_, ?_, ?_, ?_⟩
     · rw [starts_are, List.range_succ]; simp [o.total, m.size]
     · rw [starts_are, List.pairwise_map]
       refine List.pairwise_lt_range.imp fun {a b} lt => ?_
@@ -538,6 +541,29 @@ theorem grouped {T : Type} (inst : KeyOf T) (f : T) (data : Slice Ref) (small : 
       subst this
       have : key' = key := Option.some.inj (named.symm.trans known)
       rw [called, this]
+    · intro r mem
+      classical
+      obtain ⟨i, here⟩ := List.mem_iff_getElem?.mp mem
+      have lt := (List.getElem?_eq_some_iff.mp here).1
+      obtain ⟨g, member⟩ : ∃ g, (nums members)[i]? = some g := ⟨_, List.getElem?_eq_getElem (by rw [m.size]; exact lt)⟩
+      obtain ⟨r', key, here', called, known⟩ := m.named i _ member
+      cases here.symm.trans here'
+      obtain ⟨k, at_⟩ := List.mem_iff_getElem?.mp (o.mem.mpr (m.inside _ (List.mem_of_getElem? member)))
+      have lk := (List.getElem?_eq_some_iff.mp at_).1
+      refine ⟨key, called, k, edge (nums ordered) (nums members) k, edge (nums ordered) (nums members) (k+1), ?_, ?_, ?_⟩
+      · rw [starts_are, List.getElem?_map, List.getElem?_range (by omega)]; rfl
+      · rw [starts_are, List.getElem?_map, List.getElem?_range (by omega)]; rfl
+      rw [WasmScatter.edge_succ at_, Nat.add_sub_cancel_left, WasmScatter.whole o.once m.size put at_]
+      refine WasmScatter.members_filter m.size fun j h x a b => ?_
+      obtain ⟨x', key', b', called', known'⟩ := m.named j h a
+      cases b.symm.trans b'
+      constructor
+      · rintro rfl
+        rw [called', Option.some.inj (known'.symm.trans known)]
+      · intro same
+        have : key' = key := by rw [called'] at same; exact ok_inj' same
+        rw [this] at known'
+        exact (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp known').1 m.once).mp (known'.trans known.symm)
   cases stays with
   | true =>
     refine Gives.ret (finish data.val rfl fun i g at_ => ?_)

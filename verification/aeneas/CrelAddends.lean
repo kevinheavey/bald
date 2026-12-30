@@ -376,12 +376,12 @@ theorem joined_rows {d : Slice Std.U8} {s : Section} {xs : List Rela} {rs0 : Lis
       exact .cons (first _ _ one zero few word) (ih (fun r mem => bare_ r (List.mem_cons_of_mem _ mem)) rest rest_)
 
 /-- The parser adds the addends that the reference finds in the contents. -/
-theorem addends_ok {d : Slice Std.U8} {target : Shdr} {s : Section} {storage rows m} {xs : alloc.vec.Vec Rela} {rs0 : List Record}
+theorem addends_ok {lld} {d : Slice Std.U8} {target : Shdr} {s : Section} {storage rows m} {xs : alloc.vec.Vec Rela} {rs0 : List Record}
     (kind : target.sh_type.val = s.kind) (flags : target.sh_flags.val = s.flags) (start : target.sh_offset.val = s.start) (size : target.sh_size.val = s.size)
     (plain : s.flags &&& 0x800 = 0) (nobits : s.kind ≠ 8 ∨ rs0 = [])
     (native : ∀ x, d.val[14]? = some x → x ≠ 2#u8) (little : ∀ x, d.val[5]? = some x → x ≠ 2#u8)
     (same_ : List.Forall₂ Same xs.val rs0) (bare_ : ∀ r ∈ rs0, r.addend = 0 ∧ r.code < 2^32)
-    (h : decoded.addends (σ := σ) storage d target 62#u16 false xs = ok (.Ok (rows,m))) :
+    (h : decoded.addends (σ := σ) storage d target 62#u16 lld xs = ok (.Ok (rows,m))) :
     ∀ rs, rs0.mapM (fun r => do return {r with addend := ← implicitWord (bytes d.val) s r}) = .ok rs →
       ∃ l, rows = .Full l ∧ List.Forall₂ Same l.val rs := by
   unfold decoded.addends at h

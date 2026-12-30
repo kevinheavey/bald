@@ -1,7 +1,7 @@
-import MachoUnwindTable
+import MachoUnwindWrite
 
 /-! The row that stops a function's unwind rules at its end. -/
-open Aeneas Aeneas.Std Result bald_macho_unwind_table
+open Aeneas Aeneas.Std Result bald_macho_unwind_write bald_macho_unwind_table
 namespace UnwindEnd
 
 /-- An entry and an empty one at the function's end, unless the end needs more than 32 bits. -/

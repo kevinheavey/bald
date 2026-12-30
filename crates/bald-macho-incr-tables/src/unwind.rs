@@ -127,7 +127,7 @@ pub fn rewrite(
         base,
         folds: None,
         compressed: false,
-        room_end: Some(&|atom| slots.get(&atom).copied()),
+        room: bald_macho_unwind_write::Room::Slots(&slots),
     };
     // What a patch leaves in the room it freed (nothing, or a thunk) has no
     // unwind information, nor has the function before it any to lend.

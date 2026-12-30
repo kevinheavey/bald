@@ -745,6 +745,11 @@ def mark_edited(text, name):
     return text
 
 
+def without_lints(manifest):
+    """The manifest of a crate under mutation. The workspace denies warnings, but an edit may leave a variable unused."""
+    return re.sub(r"^\[lints[.\]].*\n(?:(?!\[).*\n?)*", "", manifest, flags=re.M)
+
+
 def workspace(package, root):
     """A manifest and lock file for one crate of the workspace and all that it can depend on."""
     manifest, lock = (root / "Cargo.toml").read_text(), (root / "Cargo.lock").read_text()
@@ -955,7 +960,7 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_image(cwd / f"{module}.lean")
-        if name in {"dynamic", "input-parse", "macho-input"}:
+        if name in {"dynamic", "input-parse", "macho-atom-cut"}:
             bind_cast_tags(path)
         if crate.get("zeroed"):
             bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
@@ -1207,8 +1212,7 @@ class Mode:
         manifest, path = copy / "Cargo.toml", copy / file
         shipped = {path: path.read_text() for path in (manifest, path)}
         path.write_text(shipped[path].replace(row["before"], row["after"]))
-        # Without the lints of the workspace, which deny warnings.
-        manifest.write_text(re.sub(r"^\[lints[.\]].*\n(?:(?!\[).*\n?)*", "", mark_edited(shipped[manifest], source), flags=re.M))
+        manifest.write_text(mark_edited(without_lints(shipped[manifest]), source))
         try:
             self.extract(name, crate, cwd, edited=source)
         finally:

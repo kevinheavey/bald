@@ -19,8 +19,8 @@ def Decoded (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (rows : R
   ∃ bytes crel, bald_binary_read.slice_u64 q.data t.header.sh_offset t.header.sh_size = ok (some bytes) ∧
     bald_elf_crel.CrelTable.parse bytes = ok (.Ok crel) ∧
     ((∃ x m, bald_elf_crel.CrelTable.explicit crel = ok (some x) ∧ decoded.retained q.storage crel = ok (.Ok (rows,m))) ∨
-      (bald_elf_crel.CrelTable.explicit crel = ok none ∧ ∃ xs m, bald_elf_crel.CrelTable.decode crel = ok (.Ok xs) ∧
-        decoded.addends q.storage q.data t.target_header q.machine false xs = ok (.Ok (rows,m))))
+      (bald_elf_crel.CrelTable.explicit crel = ok none ∧ ∃ lld xs m, bald_elf_crel.CrelTable.decode crel = ok (.Ok xs) ∧
+        decoded.addends q.storage q.data t.target_header q.machine lld xs = ok (.Ok (rows,m))))
 
 theorem kept_ok {α C F : Type} {i1 : anyhow.context.ext.StdError anyhow.Error} {i2 : core.fmt.Display C} {i3 : core.ops.function.FnOnce F Unit C}
     {r : core.result.Result α anyhow.Error} {f : F} {x}
@@ -67,9 +67,9 @@ theorem not_wide {d : Slice Std.U8} {o elf32} (wide : Wide d)
     rw [← same marked]
     simpa [core.cmp.impls.PartialEqU8.eq,bald_elf_types.ELFCLASS32] using other
 
-theorem crel_table_gives {q : Inputs (σ := σ)} {t : bald_input_relocations.Table} {f : Found} {l : Later (σ := σ)} {r rows}
+theorem crel_table_gives {lld} {q : Inputs (σ := σ)} {t : bald_input_relocations.Table} {f : Found} {l : Later (σ := σ)} {r rows}
     (wide : Wide q.data) (scanned : t.graph_source = true)
-    (h : crel_table (σ := σ) false q t f l = ok (.Ok rows,r)) : Decoded q t rows := by
+    (h : crel_table (σ := σ) lld q t f l = ok (.Ok rows,r)) : Decoded q t rows := by
   unfold crel_table at h
   peel h with o there
   peel h with r named
@@ -108,7 +108,7 @@ theorem crel_table_gives {q : Inputs (σ := σ)} {t : bald_input_relocations.Tab
     unfold core.result.Result.and_then at made
     cases r4 with
     | Err e => cases same made
-    | Ok xs => exact ⟨bytes,crel,there,parsed,.inr ⟨form,xs,_,raw,made⟩⟩
+    | Ok xs => exact ⟨bytes,crel,there,parsed,.inr ⟨form,_,xs,_,raw,made⟩⟩
   | some x =>
     replace h := (tested h).resolve_right fun ⟨no,_⟩ => by simp at no
     obtain ⟨_,h⟩ := h
@@ -284,15 +284,17 @@ theorem loaded_of {x : Shdr} {s : Section} (head : Head x s) (loaded : s.flags &
   simp [head.flags] at this
   exact loaded this
 
-/-- **The rows of a loaded section** are those of the file's own tables. The section may not be compressed, because the reference refuses that. -/
-theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {relas rows}
+/-- **The rows of a loaded section** are those of the file's own tables. The section may not be compressed, because the reference refuses that.
+With LLD's rules, it may not have a REL table. No x86-64 compiler writes one, and GNU ld refuses it. -/
+theorem relocations_match {lld} (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {relas rows}
     {f : FileInfo} {s : Section} {i : Std.Usize}
     (native : ∀ x, q.data.val[14]? = some x → x ≠ 2#u8) (wide : Wide q.data) (machine : q.machine = 62#u16)
-    (tables_ : Tables q relas)
+    (tables_ : TablesBy lld q relas)
     (heads : ∀ (i : Nat) x, q.sections.val[i]? = some x → ∃ s, f.sections[i]? = some s ∧ s.index = i ∧ Head x s)
     (len : q.sections.val.length = f.sections.size)
     (read : Relr.Elf.Objects.readInfoAs 8 1 (LinkBytes.bytes q.data.val) = .ok f)
     (mem : s ∈ f.sections.toList) (loaded : s.flags &&& 2 ≠ 0) (plain : s.flags &&& 0x800 = 0) (at_ : i.val = s.index)
+    (explicit : lld = true → ∀ t ∈ f.sections.toList, t.kind = 9 → t.info ≠ s.index)
     (h : bald_input_relocations.RelaTables.get relas i = ok rows) {rs} (is_ : LinkReference.Edited.rowsFor (LinkBytes.bytes q.data.val) f s = some rs) :
     ∃ l, Listed rows l ∧ l.map as_record = rs := by
   have raws := LinkObjects.tables read
@@ -352,7 +354,7 @@ theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
       | some r => rw [List.mapM_cons,e] at is_; simpa using is_
     unfold LinkReference.Edited.rowsIn at is_
     cases (at_.trans index ▸ hx : q.sections.val[i.val]? = some x).symm.trans target_
-    rcases gives target with ⟨kind,records_⟩ | ⟨no4,no9,scanned,f1,l1,r1,run⟩
+    rcases gives target with ⟨kind,records_⟩ | ⟨no4,no9,scanned,f1,l1,r1,run⟩ | ⟨yes,nine⟩
     · rw [head_] at kind records_
       obtain ⟨l,listed,count,_,each⟩ := records_rows layout records_
       have kind : o.kind = 4 := heady.kind ▸ kind
@@ -388,7 +390,7 @@ theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
         simp only [kind,beq_self_eq_true,ite_true] at decoded_
         obtain ⟨_,_,h⟩ := LinkObjects.bind_read decoded_
         exact h
-      rcases forms with ⟨x,m,form,kept⟩ | ⟨form,xs,m,raw,kept⟩
+      rcases forms with ⟨x,m,form,kept⟩ | ⟨form,_,xs,m,raw,kept⟩
       · obtain ⟨t,same_,yes,-,l,listed,each⟩ := retained_ok parsed kept
         cases decoded_.symm.trans same_
         cases hold (yes.trans (explicit_of form))
@@ -406,6 +408,9 @@ theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
           simp [Stub.unsigned] at one
         obtain ⟨l,rfl,each⟩ := addends_ok head.kind head.flags head.start head.size plain nobits native little each (fun r mem => ⟨(bare same_ r mem).1 no,(bare same_ r mem).2⟩) kept rs (find no plain)
         exact ⟨l.val,rfl,as_record_same each (codes (find no plain) fun r mem => (bare same_ r mem).2)⟩
+    · refine (explicit yes o (List.mem_iff_getElem?.mpr ⟨j,by rw [Array.getElem?_toList]; exact ho⟩) ?_ ?_).elim
+      · rw [← heady.kind,← head_]; exact nine
+      · rw [← heady.info,dest,at_]
 
 #print axioms relocations_match
 

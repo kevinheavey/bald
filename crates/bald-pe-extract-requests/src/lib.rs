@@ -18,8 +18,9 @@ type Member = (usize, u64);
 /// both in COMDATs or both as the same number. link.exe, reading objects
 /// first, leaves the member out.
 /// `bitcode` gives the names of an object's bitcode and which of them it
-/// defines, as its summary does not tell whether a definition is weak and
-/// whether it is in a COMDAT: lld-link replaces a weak one outside COMDATs.
+/// defines, as its summary does not tell whether a definition is weak or
+/// common and whether it is in a COMDAT: lld-link replaces a weak or common
+/// one outside COMDATs.
 pub fn duplicates<'o, 'a: 'o>(
     par: &bald_par::Par,
     suspects: impl Iterator<Item = (Member, usize)>,
@@ -59,8 +60,8 @@ pub fn duplicates<'o, 'a: 'o>(
         .collect()
 }
 
-/// Is told a name and, if it is defined, whether that is weak and whether it
-/// is in a COMDAT.
+/// Is told a name and, if it is defined, whether that gives way to another
+/// definition (weak or common) and whether it is in a COMDAT.
 pub type BitcodeNames<'f> = dyn FnMut(&[u8], Option<(bool, bool)>) + 'f;
 
 /// How an object defines a name.

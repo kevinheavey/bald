@@ -1,9 +1,9 @@
 import LinkFields
-import MachoInput
+import MachoAtomCut
 import MachoLinkReadObject
 
 /-! A small object that Bald's reader and the Lean linker's take apart. -/
-open Aeneas Aeneas.Std Result bald_macho_input bald_macho_types
+open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input bald_macho_types
 namespace MachoInputCases
 
 /-! ## The functions that the translation leaves open
@@ -44,8 +44,6 @@ def pair {A B : Type} (a : core.default.Default A) (b : core.default.Default B) 
   let y ← b.default
   ok (x,y)
 def unsigned (x : Std.I32) : Result (core.result.Result Std.U64 core.num.error.TryFromIntError) := ok (if x.val < 0 then .Err () else .Ok ⟨x.bv.setWidth 64⟩)
-def fresh {T : Type} (inst : core.default.Default T) : Result T := inst.default
-def called {T : Type} (_ : core.default.Default T) (f : Result T) (_ : Unit) : Result T := f
 def find (b : Std.U8) (s : Slice Std.U8) : Result (Option Std.Usize) :=
   if h : s.val.findIdx (· == b) < s.val.length then ok (some (.ofNatCore (s.val.findIdx (· == b)) (by have := s.property; scalar_tac))) else ok none
 
@@ -60,9 +58,7 @@ instance : Calls Unit := by
     | exact read
     | exact pair
     | exact find
-    | exact fresh
     | exact unsigned
-    | exact called
     | exact fun (r : bald_macho_references.References) _ _ => ok r
     | exact fun (_ : Slice Std.U8) => ok 0#u64
     | exact fun _ => ok ()
@@ -147,5 +143,62 @@ def InputCleared := InputInitial
 def InputLocal : Option (List (Int × Nat)) := section_ 3 records
 def InputKinds := InputLocal
 def InputFlags : Option Nat := seen (·.flags.val)
+
+/-! ## Cutting
+
+Another object, which has a section for each way that relocations go to pieces. -/
+
+/-- A pointer to a section, as a record. -/
+def pointer (place number : Nat) : RelocationInfo := ⟨⟨BitVec.ofNat _ place⟩,⟨BitVec.ofNat _ (info number 3 0 false false)⟩⟩
+
+def part_ (address size offset flags : Nat) (relocs : List RelocationInfo) : MachoSection :=
+  { segname := .make 16#usize (List.replicate 16 0#u8) (by simp), sectname := .make 16#usize (List.replicate 16 0#u8) (by simp), addr := ⟨BitVec.ofNat _ address⟩, size := ⟨BitVec.ofNat _ size⟩,
+    offset := ⟨BitVec.ofNat _ offset⟩, align_pow2 := 3#u32, alignment_offset := 0#u64, flags := ⟨BitVec.ofNat _ flags⟩, input_section := 0#u32,
+    relocs := if h : relocs.length ≤ Std.Usize.max then .from relocs h else alloc.vec.Vec.new _, extras := none }
+
+def vec {A : Type} (l : List A) : alloc.vec.Vec A := if h : l.length ≤ Std.Usize.max then .from l h else alloc.vec.Vec.new _
+
+/-- The object after it is cut. -/
+def after (cputype : Std.I32) (contents : List Nat) (sections : List MachoSection) (cuts : List (List Nat)) (symbols : List (Nat × Nat)) : Option MachoObject :=
+  match run with
+  | .error _ => none
+  | .ok o =>
+    let o := { o with
+      cputype, data := slice (contents.map fun v => ⟨BitVec.ofNat _ v⟩), sections := alloc.vec.Vec.new _
+      symbols := vec (symbols.map fun (sect,value) => ⟨0#u32,0xf#u8,⟨BitVec.ofNat _ sect⟩,0#u16,⟨BitVec.ofNat _ value⟩⟩)
+      sym_sect := vec (symbols.map fun (sect,_) => ⟨BitVec.ofNat _ (sect-1)⟩) }
+    let keep : Slice Bool := if h : (sections.map fun _ => false).length ≤ Std.Usize.max then .from (sections.map fun _ => false) h else .from [] (by scalar_tac)
+    match (cut o (vec sections) keep (vec (cuts.map fun c => vec (c.map fun v => ⟨BitVec.ofNat _ v⟩)))).match with
+    | .ok o => some o
+    | _ => none
+
+/-- Three pieces that pointers lead to, a section whose relocations descend, one whose relocations ascend, and a difference, which leaves its section whole. -/
+def pieces : Option MachoObject := after 0x0100000c#i32
+  (zeros 24 ++ le 8 276 ++ le 8 264 ++ le 8 256 ++ zeros 16 ++ le 8 4 ++ zeros 8)
+  [part_ 256 24 0 0 [],part_ 280 24 24 0 [pointer 16 1,pointer 8 1,pointer 0 1],part_ 304 16 48 0 [pointer 0 1,pointer 8 1],
+    part_ 320 8 64 0 [⟨0#i32,⟨BitVec.ofNat _ (info 4 3 1 false false)⟩⟩,pointer 0 5],part_ 328 8 72 0 []]
+  [[16,8],[8],[8],[],[4]] [(1,264),(2,303)]
+
+/-- An x86-64 instruction that has one byte after its distance. -/
+def distance : Option MachoObject := after 0x01000007#i32 (zeros 16 ++ le 4 (2^32-13) ++ zeros 4)
+  [part_ 256 16 0 0 [],part_ 272 8 16 0 [⟨0#i32,⟨BitVec.ofNat _ (info 1 2 6 false true)⟩⟩]] [[8],[]] []
+
+def places (o : MachoObject) : List (Nat × Nat × Nat) := o.sections.val.map fun s => (s.addr.val,s.size.val,s.offset.val)
+/-- For each piece, the place of each of its relocations and the number that it names. -/
+def named_ (o : MachoObject) : List (List (Int × Nat)) := o.sections.val.map fun s => s.relocs.val.map fun (r : RelocationInfo) => (r.r_address.val,r.r_info.val % 2^24)
+
+def CutOrder := pieces.map places
+def CutNumber := pieces.map places
+def CutPart := pieces.map places
+def CutBuild := pieces.map places
+def CutHalf := pieces.map places
+def CutFind := pieces.map named_
+def CutRetarget := pieces.map named_
+def CutRuns := pieces.map named_
+def CutSingly := pieces.map named_
+def CutWhole := pieces.map named_
+def CutNames := distance.map named_
+def CutProtect := distance.map places
+def CutPlace : Option (List Nat) := pieces.map fun o => o.sym_sect.val.map fun p => UScalar.val p
 
 end MachoInputCases

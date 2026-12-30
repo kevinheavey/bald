@@ -446,6 +446,104 @@ def numbered(work):
     print("2 commands with code that names segments by number")
 
 
+def references(work):
+    """Code that refers to a function that no table has. The module declares it in a segment that fills no table."""
+    code = assembly("in_table", "local.get 0") + assembly("entry", "call named\n nop\n nop\n i32.const in_table")
+    (work / "a.s").write_text(".functype named () -> ()\n.functype in_table (i32) -> (i32)\n" + code)
+    (work / "b.c").write_text("int seen; void named(void) { seen = 1; }")
+    run(CLANG, "--target=wasm32", "-mreference-types", "-c", work / "a.s", "-o", work / "a.o")
+    run(CLANG, "--target=wasm32", "-mreference-types", "-O1", "-c", work / "b.c", "-o", work / "b.o")
+    # Clang 18 has no `ref.func`, so make one from the call, then `ref.is_null` and `drop`.
+    before, after = (work / "a.o").read_bytes().split(b"\x01\x01\x41")
+    call = len(before) - 6
+    if before[call] != 0x10:
+        ERRORS.append("ref.func: other code than expected")
+    referring = lambda rest: before[:call] + b"\xd2" + before[call + 1:] + rest + b"\x41" + after
+    (work / "a.o").write_bytes(referring(b"\xd1\x1a"))
+    args = ["--no-entry", "--export=entry", work / "a.o", work / "b.o"]
+    # wasm-ld declares nothing, so engines refuse its module, and the Lean linker doesn't link this.
+    output = work / "bald.wasm"
+    run(ALL["bald"], *args, "-o", output)
+    if (found := verdict(output, args)) != "right":
+        ERRORS.append(f"ref.func: {found}")
+    data = output.read_bytes()
+    if data[sections(data)[9][0]] != 2:
+        ERRORS.append("ref.func: expected a segment for the table and one that declares")
+    # One table, of functions, with both limits.
+    if (table := data[slice(*sections(data)[4])]) != b"\x01\x70\x01\x02\x02":
+        ERRORS.append(f"ref.func: another table than expected: {table.hex()}")
+    small = work / "small.wasm"
+    small.write_bytes(with_section(data, 4, lambda c: c[:3] + b"\x01\x01"))
+    if "functions outside the table" not in (found := verdict(small, args)):
+        ERRORS.append(f"a table that is too small: {found}")
+    # The function would leave a number behind. No linker looks at that.
+    (work / "a.o").write_bytes(referring(b"\xd1\x01"))
+    run(ALL["bald"], *args, "-o", output)
+    if "an input is not valid" not in (found := verdict(output, args)):
+        ERRORS.append(f"an object that is not valid: {found}")
+    print("a function that no table has")
+
+
+# Tables of strings, which linkers may merge, between `__start_` and `__stop_`.
+BOUNDED = """
+.section .text.main{i},"",@
+.globl main{i}
+.type main{i},@function
+main{i}:
+  .functype main{i} () -> (i32)
+  i32.const __stop_table
+  i32.const __start_table
+  i32.sub
+  end_function
+.section table,"S",@
+.Lnames{i}:
+  .asciz "{first}"
+  .asciz "{second}"
+  .size .Lnames{i}, {size}
+.section .data.use{i},"",@
+.globl use{i}
+use{i}:
+  .int32 .Lnames{i}
+  .size use{i}, 4
+"""
+
+
+def bounded(work):
+    """What `__start_` and `__stop_` bound: strings that several files share, and not the thread-locals in a section of the same name."""
+    files = []
+    for i, (first, second) in enumerate((("hello", "!"), ("lo", "world"), ("world", "hello"))):
+        source, object_ = work / f"strings{i}.s", work / f"strings{i}.o"
+        source.write_text(BOUNDED.format(i=i, first=first, second=second, size=len(first + second) + 2))
+        run(CLANG, "--target=wasm32", "-c", source, "-o", object_)
+        files += [object_, f"--export=main{i}", f"--export=use{i}"]
+    (work / "threads.c").write_text('''
+extern int __start_table[], __stop_table[];
+__attribute__((section("table"))) _Thread_local int mine = 3;
+int count(void) { return __stop_table - __start_table + mine; }
+''')
+    (work / "plain.c").write_text('__attribute__((section("table"))) int one = 1, two = 2;\n')
+    for name in ("threads", "plain"):
+        run(CLANG, "--target=wasm32", "-matomics", "-mbulk-memory", "-O1", "-c", work / f"{name}.c", "-o", work / f"{name}.o")
+    mixed = ["--export=count", "--export=one", work / "threads.o", work / "plain.o"]
+    commands = 0
+    for args in (*([*files, *options] for options in product(("-O0", "-O1", "-O2"), ("--gc-sections", "--no-gc-sections"))), mixed,
+                 [*mixed, "--no-gc-sections"]):
+        args = ["--no-entry", *args]
+        commands += 1
+        for linker, path in ALL.items():
+            output = work / f"{linker}.wasm"
+            run(path, *args, "-o", output)
+            if (found := verdict(output, args)) != "right":
+                ERRORS.append(f"{linker}, bounds of a section {args[-2:]}: {found}")
+            elif files[0] in args:
+                # Only the bounds lead to this string.
+                data = output.read_bytes()
+                output.write_bytes(replaced(data, data.index(b"!\0"), b"?"))
+                if "a string is missing" not in (found := verdict(output, args)):
+                    ERRORS.append(f"{linker}, another string between the bounds: {found}")
+    print(f"{commands} commands with bounds of sections")
+
+
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 150
     with tempfile.TemporaryDirectory() as directory:
@@ -460,8 +558,12 @@ def main():
         described(root / "described")
         (root / "numbered").mkdir()
         numbered(root / "numbered")
+        (root / "bounded").mkdir()
+        bounded(root / "bounded")
         (root / "threads").mkdir()
         threads(root / "threads")
+        (root / "references").mkdir()
+        references(root / "references")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = Counter(pool.map(one, ((root, seed) for seed in range(count))))
     print(f"random links: {dict(found)}")

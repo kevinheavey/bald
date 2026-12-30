@@ -1,7 +1,8 @@
 import MachoInputHeld
+import CollectOnce
 
 /-! **Bald's record of an object stands for the Lean linker's.** -/
-open Aeneas Aeneas.Std Result bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open bald_macho_types (Nlist64 RelocationInfo Section64 MachHeader64)
 open MachoLink.Bald (Held SameSection joined debug)
@@ -161,9 +162,42 @@ theorem rows_same {d : List Std.U8} {start n p size : Nat} {ys : List Nlist64} (
 
 /-! ## Everything together -/
 
+/-- The section of a symbol, whose number counts from one. -/
+theorem home_ok {y : Nlist64} {p : bald_macho_ids.InputSectionId} {u}
+    (h : parse_bytes_impl.closure_2.Insts.CoreOpsFunctionFnMutTupleShared1Nlist64InputSectionId.call_mut () y = ok (p,u)) : UScalar.val p = y.n_sect.val - 1 := by
+  simp only [parse_bytes_impl.closure_2.Insts.CoreOpsFunctionFnMutTupleShared1Nlist64InputSectionId.call_mut] at h
+  peel h with i less
+  peel h with i1 wide
+  peel h with q made
+  cases same h
+  have high := y.n_sect.hBounds
+  simp only [UScalarTy.numBits] at high
+  have i_ : i.val = y.n_sect.val - 1 := by
+    rw [← same less]
+    change (BitVec.ofNat 8 (max 0 (y.n_sect.val - 1))).toNat = _
+    rw [BitVec.toNat_ofNat,Nat.mod_eq_of_lt (by omega)]
+    omega
+  have i1_ : i1.val = i.val := by rw [← same wide]; simp
+  have narrow : (UScalar.cast .U32 i1 : Std.U32).val = i1.val := by
+    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by simp only [UScalarTy.numBits]; omega)
+  rw [← i_,← i1_]
+  unfold bald_macho_ids.InputSectionId.from_usize_unchecked at made
+  first
+  | (peel made with i2 cast_
+     cases same made
+     rw [← same cast_]; exact narrow)
+  | (peel made with lim c1
+     peel made with u fits
+     peel made with i2 cast_
+     cases same made
+     rw [← same cast_]; exact narrow)
+
+theorem deref_same {T : Type} (v : alloc.vec.Vec T) : v.deref.val = v.val := by simp [alloc.vec.Vec.deref]
+
 theorem tail_ok {nm : Str} {d : Slice Std.U8} {o : MachoObject} (h : parse_bytes_impl (σ := σ) nm d = ok (.Ok o)) :
     ∃ hdr t, read_tables (σ := σ) nm d = ok (.Ok (hdr,t)) ∧ o.data = d ∧ o.cputype = hdr.cputype ∧ o.cpusubtype = hdr.cpusubtype ∧ o.flags = hdr.flags ∧
-      o.sections = t.sections ∧ o.symbols = t.symbols ∧ (o.strtab_off,o.strtab_len) = t.strings := by
+      o.sections = t.sections ∧ o.symbols = t.symbols ∧ (o.strtab_off,o.strtab_len) = t.strings ∧
+      List.Forall₂ (fun (y : Nlist64) (p : bald_macho_ids.InputSectionId) => UScalar.val p = y.n_sect.val - 1) t.symbols.val o.sym_sect.val := by
   unfold parse_bytes_impl at h
   peel h with r read
   pass h with v e
@@ -182,9 +216,19 @@ theorem tail_ok {nm : Str} {d : Slice Std.U8} {o : MachoObject} (h : parse_bytes
   pass h with kinds _a
   peel h with r6 _a
   pass h with references _a
+  peel h with names _a
+  peel h with empty _a
+  peel h with i3 start
+  cases same start
+  peel h with m start
+  cases same start
+  peel h with v made
   repeat (replace h := bind_ok.mp h; obtain ⟨_,_,h⟩ := h)
   cases same h
-  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  refine ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,?_⟩
+  have each := CollectRuns.collected (f := ()) (fun _ _ _ _ => rfl) (core.iter.traits.iterator.Iterator.Yields.ofSlice _ 0) made
+  rw [List.drop_zero] at each
+  refine (deref_same t.symbols ▸ each).imp fun y p e => home_ok e
 
 theorem tables_ok {nm : Str} {d : Slice Std.U8} {hdr : MachHeader64} {t : Tables} (h : read_tables (σ := σ) nm d = ok (.Ok (hdr,t))) :
     ∃ (t1 : Tables) (s' : Slice MachoSection), bald_macho_read.read_header (σ := σ) d = ok (.Ok hdr) ∧ read_commands (σ := σ) nm d hdr = ok (.Ok t1) ∧
@@ -282,10 +326,15 @@ theorem indirect_same (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {hdr : Mach
     rw [e1,e2]
     exact slice_bytes lean
 
-/-- **What Bald reads from an object stands for what the Lean linker reads from it,** if both accept the file. -/
-theorem parse_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoObject} {path : String} {f : MachoLink.ObjectFile} (h : parse_bytes_impl (σ := σ) nm d = ok (.Ok o))
-    (lean : MachoLink.ObjectFile.parse path (bytes d.val) = .ok f) : (held o).Means f := by
-  obtain ⟨hdr,t,h,e1,e2,e3,e4,e5,e6,e7⟩ := tail_ok h
+/-- What the steps after the parser use of an object. -/
+structure Ready (o : MachoObject) : Prop where
+  arch : ∃ arch, MachoLink.Read.archOf o.cputype.bv.toNat o.cpusubtype.bv.toNat = some arch
+  sections : ∀ s ∈ o.sections.val, Orderly o.data.val s
+  places : List.Forall₂ (fun (y : Nlist64) (p : bald_macho_ids.InputSectionId) => UScalar.val p = y.n_sect.val - 1) o.symbols.val o.sym_sect.val
+
+theorem parse_both (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoObject} {path : String} {f : MachoLink.ObjectFile} (h : parse_bytes_impl (σ := σ) nm d = ok (.Ok o))
+    (lean : MachoLink.ObjectFile.parse path (bytes d.val) = .ok f) : (held o).Means f ∧ Ready o := by
+  obtain ⟨hdr,t,h,e1,e2,e3,e4,e5,e6,e7,e8⟩ := tail_ok h
   obtain ⟨t1,s',head_,commands,slots,rfl⟩ := tables_ok h
   obtain ⟨head,parts,rows,indirect,all⟩ := MachoLink.Bald.parsed lean
   obtain ⟨cpu,subtype,_,_,_,magic,hc,hs,known,_,_,_,_,_,hf⟩ := MachoLink.Read.header_walk all.header
@@ -369,7 +418,18 @@ theorem parse_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoObject
   have there (k : Nat) (y : MachoSection) (hy : s'.val[k]? = some y) : ∃ x, t1.sections.val[k]? = some x :=
     ⟨_,List.getElem?_eq_getElem (by rw [← count]; exact (List.getElem?_eq_some_iff.mp hy).1)⟩
   have total : f.sections.size = parts.size := by simpa using all.sections.1
-  refine ⟨by rw [all.arch,b5],?_,?_,?_,?_,?_,by rw [b1]; exact all.total⟩
+  have ready : Ready o := by
+    refine ⟨⟨head.arch,by rw [e2,e3,is.cputype,is.cpusubtype,← field_num hc,← field_num hs]; exact known⟩,fun y m => ?_,by rw [e6]; exact e8⟩
+    rw [e5] at m
+    obtain ⟨k,hy⟩ := List.mem_iff_getElem?.mp m
+    have hy : s'.val[k]? = some y := hy
+    obtain ⟨x,hx⟩ := there k y hy
+    obtain ⟨hd,sc,⟨q,start,cnt⟩,h1,h2,h3,h4,h5,h6⟩ := p3 k x hx
+    obtain ⟨p,_,run⟩ := all.sections.2 k q start cnt (by simpa using h5)
+    rw [e1]
+    exact orderly_ok h2 h1 h3 (slotted k x y _ hx hy h4) h6 run (by rw [o1]) o2
+  refine ⟨?_,ready⟩
+  refine ⟨by rw [all.arch,b5],?_,?_,by rw [b2,b3]; simp,?_,?_,?_,by rw [b1]; exact all.total⟩
   · rw [all.atoms,held,e4,is.flags,← field_num hf]
   · rw [total,b4]; simp
   · intro k s p hs hp
@@ -410,6 +470,15 @@ theorem parse_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoObject
       rcases slotted n x y _ hx hy' h4 with ⟨rfl,_⟩ | ⟨_,_,_,_,_,_,_,_,_,_,_,_,rfl,_⟩ <;> exact ⟨rfl,rfl⟩
     simp only [same_.address,same_.size,sectionOf,place,and_self]
 
+/-- **What Bald reads from an object stands for what the Lean linker reads from it,** if both accept the file. -/
+theorem parse_ok (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoObject} {path : String} {f : MachoLink.ObjectFile} (h : parse_bytes_impl (σ := σ) nm d = ok (.Ok o))
+    (lean : MachoLink.ObjectFile.parse path (bytes d.val) = .ok f) : (held o).Means f := (parse_both pods h lean).1
+
+/-- The object is ready to be cut. -/
+theorem parse_ready (pods : Pods σ) {nm : Str} {d : Slice Std.U8} {o : MachoObject} {path : String} {f : MachoLink.ObjectFile} (h : parse_bytes_impl (σ := σ) nm d = ok (.Ok o))
+    (lean : MachoLink.ObjectFile.parse path (bytes d.val) = .ok f) : Ready o := (parse_both pods h lean).2
+
 #print axioms parse_ok
+#print axioms parse_ready
 
 end MachoInput

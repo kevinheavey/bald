@@ -139,10 +139,10 @@ def isMade (o : Options) : SymbolKind → String → Bool
   | .table, n => n == tableName
   | _, _ => false
 
-/-- Segments with a given name, in the order that programs walk them. -/
+/-- Segments with a given name, in the order that programs walk them. Thread-locals have their own block whatever their names are. -/
 def Link.section_ (l : Link) (name : String) : List (Nat × Nat) :=
   l.listed.flatMap fun f => ((l.files[f]?.map (·.segments.toList)).getD []).zipIdx.filterMap
-    fun (s, i) => if s.name = name ∧ l.keeps f (.data i) then some (f, i) else none
+    fun (s, i) => if s.name = name ∧ s.flags &&& 2 = 0 ∧ l.keeps f (.data i) then some (f, i) else none
 
 /-- Names that the linker defines in this link if no input does. The bounds of a section that no input has are
 left to a loader, if there is one. -/
@@ -595,7 +595,7 @@ def Link.constructors (l : Link) : List Row :=
 /-- Whether a constructor runs, given the live files and what else the module has. A file that is not live keeps none of its own. But if its
 constructor is a name for a function that the module has anyway, as when files share an inline one, then the function runs for this file too. -/
 def Link.runs (l : Link) (live : List Nat) (kept : Thing → Bool) (r : Row) : Bool :=
-  live.contains r.1 || match l.callee r.1 r.2 with
+  live.contains r.1 || match l.referent r.1 r.2 with
     | .ok (.thing (.func f i) _) => kept (.func f i)
     | _ => false
 
@@ -783,11 +783,32 @@ inductive Walk (l : Link) (im : Image) : Nat → List (Nat × Nat) → Nat → P
       im.at (.data f s 0) = some n → n = (a+2^info.align-1)/2^info.align*2^info.align →
       Walk l im (n+bytes.size) rest b → Walk l im a ((f, s) :: rest) b
 
+/-- Whether a segment consists of strings. -/
+def Link.hasStrings (l : Link) (p : Nat × Nat) : Bool := (l.segment? p.1 p.2).any fun (info, _, _) => Segment.strings info
+
+/-- Memory holds a string of segment `p` at `n`, or the whole segment if it isn't one of strings. -/
+def Link.Holds (l : Link) (out : Module) (im : Image) (p : Nat × Nat) (n size : Nat) : Prop :=
+  ∃ info bytes fixups, l.segment? p.1 p.2 = some (info, bytes, fixups) ∧
+    if Segment.strings info then ∃ q < bytes.size, pieceStart true bytes q = q ∧ size = pieceSize true bytes q ∧
+      ∀ i < size, byteAt out (n+i) = bytes.get! (q+i)
+    else im.at (.data p.1 p.2 0) = some n ∧ size = bytes.size
+
+/-- `Encloses` is for segments of which some have strings. Linkers may share these and put them in any order, but all of
+them are between `a` and `b`, and besides them only zeros. -/
+structure Link.Encloses (l : Link) (out : Module) (im : Image) (segments : List (Nat × Nat)) (a b : Nat) : Prop where
+  order : a ≤ b
+  within : ∀ p ∈ segments, ∀ q n x, im.at (.data p.1 p.2 q) = some n → l.span? (.data p.1 p.2 q) n = some x → a ≤ n ∧ n+x.size ≤ b
+  strings : ∀ p ∈ segments, ∀ info bytes fixups, l.segment? p.1 p.2 = some (info, bytes, fixups) → Segment.strings info = true →
+    ∀ q < bytes.size, pieceStart true bytes q = q → ∃ n, a ≤ n ∧ n+pieceSize true bytes q ≤ b ∧
+      ∀ i < pieceSize true bytes q, byteAt out (n+i) = bytes.get! (q+i)
+  only : ∀ x, a ≤ x → x < b → byteAt out x ≠ 0 → ∃ p ∈ segments, ∃ n size, a ≤ n ∧ n ≤ x ∧ x < n+size ∧ n+size ≤ b ∧ l.Holds out im p n size
+
 /-- `__start_` and `__stop_` bound the segments with one name: those that
 have to stay and any others that the link has kept, which are the placed ones. -/
-def Link.Bounds (l : Link) (im : Image) (name : String) (a b : Nat) : Prop :=
+def Link.Bounds (l : Link) (out : Module) (im : Image) (name : String) (a b : Nat) : Prop :=
   (∀ p ∈ l.section_ name, l.retains im.live p = true → im.places p = true) ∧
-    Walk l im a ((l.section_ name).filter im.places) b
+    if ((l.section_ name).filter im.places).any l.hasStrings then l.Encloses out im ((l.section_ name).filter im.places) a b
+    else Walk l im a ((l.section_ name).filter im.places) b
 
 /-- The address in the output that code may store to for the sake of a field. -/
 def Claim.at? : Claim → Option Nat
@@ -849,10 +870,10 @@ def Link.Made (l : Link) (out : Module) (im : Image) (n : Nat) (name : String) :
   | _ =>
     if name.startsWith "__start_" then
       ∃ stop, im.at (.made ("__stop_" ++ name.drop 8)) = some stop ∧
-        l.Bounds im (name.drop 8).toString n stop
+        l.Bounds out im (name.drop 8).toString n stop
     else if name.startsWith "__stop_" then
       ∃ start, im.at (.made ("__start_" ++ name.drop 7)) = some start ∧
-        l.Bounds im (name.drop 7).toString start n
+        l.Bounds out im (name.drop 7).toString start n
     else False
 
 /-- The code of an exported command. -/

@@ -2,7 +2,7 @@ import MachoInputNames
 import MachoInputCommands
 
 /-! Sections and their relocation records. -/
-open Aeneas Aeneas.Std Result bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 open bald_macho_object_checks (natural_alignment)
 open bald_macho_types (Section64 RelocationInfo)

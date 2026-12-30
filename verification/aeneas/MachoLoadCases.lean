@@ -40,4 +40,17 @@ def LoadIdle := loads (few [0#usize,1#usize]) [few [0#usize],few [1#usize]] (few
 /-- The 34th name. -/
 def LoadBit := loads (few (List.replicate 33 0#usize ++ [1#usize])) [few [],few [33#usize]] (few [list [],list []]) (few []) (few [33#usize]) (few [])
 
+/-! Two archive members and two objects. The first member defines name 0, and the second names 1 and 2. The first object asks for 2, and the second for 0. -/
+
+def ordered (order roots : List Std.Usize) (h : order.length ≤ 64 := by decide) (h' : roots.length ≤ 64 := by decide) : Option (List Nat) :=
+  match (ordered.extract log ⟨few [0#usize,1#usize,1#usize],few [list [0#usize],list [1#usize,2#usize],list [],list []],
+    few [list [],list [],list [2#usize],list [0#usize]],few order h,few [false,false,true,true]⟩ (few roots h') []).match with
+  | .ok v => some (v.val.map (·.val))
+  | _ => none
+
+/-- The object comes after the archive, or before it. -/
+def LoadBack := ordered [1#usize,2#usize] []
+def LoadAhead := ordered [2#usize,1#usize] []
+def LoadLate := ordered [1#usize,2#usize] []
+def LoadPlace := ordered [3#usize,0#usize,1#usize,2#usize] [1#usize]
 end MachoLoadCases

@@ -14,6 +14,7 @@ bald-wasm-memory-types.workspace = true
 bald-wasm-room.workspace = true
 bald-wasm-values.workspace = true
 anyhow.workspace = true
+hashbrown.workspace = true
 
 [lints]
 workspace = true

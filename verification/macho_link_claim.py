@@ -225,10 +225,14 @@ int main(int n, char **v) { seen[n & 3]++; printf("%s %d", word, tentative++); r
 def damage(work):
     """Images that dyld accepts, but that are not what the command says."""
     (work / "main.c").write_text(SOURCE)
+    (work / "other.c").write_text('int puts(const char *); int other(void) { return puts("other"); }')
+    (work / "early.c").write_text("""int puts(const char *); __attribute__((constructor, weak)) void early(void) { puts("early"); }
+__attribute__((constructor)) static void late(void) { puts("late"); } int main(void) { return 0; }""")
+    (work / "number.c").write_text(r'__asm__(".globl _number\n.weak_definition _number\n_number = 5"); __attribute__((visibility("hidden"))) int hidden(void) { return 1; } int main(void) { return 0; }')
     for arch, minimum in (("arm64", "13.0"), ("x86_64", "13.0"), ("arm64", "11.0"), ("x86_64", "11.0")):
         where = work / f"{arch}-{minimum}"
         where.mkdir()
-        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", work / "main.c", cwd=where)
+        must("clang", f"--target={arch}-apple-macos{minimum}", "-w", "-O1", "-c", *(work / f"{n}.c" for n in ("main", "other", "early", "number")), cwd=where)
         base = ["-arch", arch, "-platform_version", "macos", minimum, minimum, "-syslibroot", SDK, "main.o", "-lSystem"]
         for name, linker in LINKERS.items():
             args = [*base, "-no_adhoc_codesign", "-o", name]
@@ -240,6 +244,21 @@ def damage(work):
                               (["-stack_size", "0x100000"], "wrong entry point")):
                 if not re.search(why, found := verdict(name, [*args, *more], where)):
                     ERRORS.append(f"{arch}, {name} with {more}: expected {why}, got {found}")
+            # An import that dyld cannot do without, for code that is not in the command.
+            must(linker, *args, "other.o", cwd=where)
+            if not re.search('"_puts" .* nothing uses it', found := verdict(name, args, where)):
+                ERRORS.append(f"{arch}, {name} with another object: {found}")
+            # LLD always runs its own weak constructor if __init_offsets lists it, and exports a number as if it were an address.
+            # A hidden definition can't be exported, so it need not stay.
+            for source, lld in (("early", "right" if minimum == "11.0" else "initializers run in another way"),
+                                ("number", "symbol _number is not exported at 5")):
+                weak = [f"{source}.o" if a == "main.o" else a for a in args]
+                if source == "number":
+                    weak += ["-dead_strip", "-exported_symbol", "_hidden", "-exported_symbol", "_number"]
+                must(linker, *weak, cwd=where)
+                if (lld if name == "lld" else "right") not in (found := verdict(name, weak, where)):
+                    ERRORS.append(f"{arch} {minimum}, {name} with a weak {source}: {found}")
+            must(linker, *args, cwd=where)
             *missed, last = must(REPLAY, 1200, name, *args, cwd=where).splitlines()
             if loud := [line for line in missed if not QUIET.match(line) and (name != "lld" or "__stub_helper" not in line)]:
                 ERRORS.append(f"{arch} {minimum}, {name}: nobody notices {loud}")
@@ -249,12 +268,98 @@ def damage(work):
             print(f"{arch} {minimum} {name}: {last}")
 
 
+FUNCTIONS = "".join(f"__attribute__((noinline{more})) {kind} int {name}(int x) {{ __asm__(\"\"); return x * 7 + 3; }}\n" for kind, name, more in (
+    ("static", "one", ""), ("static", "two", ""), ("", "three", ',visibility("hidden")'), ("", "four", ""), ("", "five", "")))
+
+
+def folding(work):
+    """Functions that do the same may share an address if nobody can tell, or if they are Swift's, and otherwise not."""
+    for arch in "arm64", "x86_64":
+        for kind, compared, swift in ("called", False, False), ("compared", True, False), ("swift", True, True):
+            where = work / f"fold-{arch}-{kind}"
+            where.mkdir()
+            names = "".join(f'extern int {name}(int) __asm__("_$s4main{name}");\n' for name in ("one", "two", "three")) if swift else ""
+            (where / "main.c").write_text(names.replace("extern", "static", 2) + FUNCTIONS + (
+                "int (*volatile p)(int) = one; int (*volatile q)(int) = three;\n" if compared else "int (*volatile p)(int);\n") +
+                f"int main(int n, char **v) {{ return one(n) + two(n) + three(n) + four(n) + five(n){' + (two == p)' * compared}; }}")
+            must("clang", f"--target={arch}-apple-macos13.0", "-O1", "-c", "main.c", cwd=where)
+            args = ["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "main.o", "-lSystem", "-o", "out"]
+            for more, why in (["-O2"], "^right"), (["--icf=all"], "_(\\$s4main)?three.*_four.* overlap"):
+                must(LINKERS["bald"], *args, *more, cwd=where)
+                addresses = len({line.split()[0] for line in must("llvm-nm", "out", cwd=where).splitlines()
+                                 if re.search("(one|two|three|four|five)$", line)})
+                folds = not compared or swift or more != ["-O2"]
+                if not re.search(why, found := verdict("out", args, where)) or (addresses < 5) != folds:
+                    ERRORS.append(f"{arch}, functions {kind}, {more}: {addresses} addresses, {found}")
+
+
+CATCHES = """
+extern "C" int puts(const char *); __attribute__((noinline)) void may(int x) { if (x > 3) throw x; }
+static __attribute__((noinline)) int one(int x) { try { may(x); } catch (int y) { return y; } return 1; }
+static __attribute__((noinline)) int two(int x) { try { may(x); } catch (int y) { return y; } return 1; }
+int main(int n, char **) { return one(n) + two(n); }
+"""
+# Swift aligns all strings of a file together. Equal ones can come from a file that doesn't.
+STRINGS = """
+.section __TEXT,__cstring,cstring_literals
+.p2align 4
+l_a: .asciz "a string that takes up more room than sixteen"
+l_b: .asciz ""
+.section __DATA,__data
+.p2align 3
+.globl _t
+_t: .quad l_a, l_b
+.subsections_via_symbols
+"""
+FIRST = 'extern const char *t[]; int printf(const char *, ...); int main(void) { printf("%s", t[1]); return printf("ab", ""); }'
+
+
+def merging(work):
+    """Merged functions with exception tables, and strings that are aligned differently in each file."""
+    for arch in "arm64", "x86_64":
+        where = work / f"merge-{arch}"
+        where.mkdir()
+        for name, source in (("catches.cc", CATCHES), ("strings.s", STRINGS), ("first.c", FIRST)):
+            (where / name).write_text(source)
+            must("clang", f"--target={arch}-apple-macos13.0", "-O1", "-w", "-c", name, cwd=where)
+        for objects in ["catches.o", "-lc++"], ["first.o", "strings.o"], ["strings.o", "first.o"]:
+            args = ["-arch", arch, "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, *objects, "-lSystem", "-o", "out"]
+            must(LINKERS["bald"], *args, "-O2", cwd=where)
+            if (found := verdict("out", args, where)) != "right":
+                ERRORS.append(f"{arch}, {objects}: {found}")
+
+
+def tentative(work):
+    """Of tentative definitions, the larger one says whether a name is hidden. Linkers differ on those of one size."""
+    where = work / "tentative"
+    where.mkdir()
+    for size in 4, 8:
+        for hidden in "", ".private_extern _v; ":
+            (where / "unit.s").write_text(f".comm _v,{size},2; {hidden}")
+            must("clang", "--target=x86_64-apple-macos13.0", "-c", "unit.s", "-o", f"{'hidden' if hidden else 'seen'}{size}.o", cwd=where)
+
+    def command(a, b):
+        return ["-arch", "x86_64", "-platform_version", "macos", "13.0", "13.0", "-syslibroot", SDK, "-dylib", a, b, "-lSystem", "-o", "out"]
+    for made, args, why in [(("hidden4.o", "seen8.o"),) * 2 + ("right",), (("seen8.o", "hidden4.o"),) * 2 + ("right",),
+                            (("hidden8.o", "seen4.o"),) * 2 + ("right",), (("seen4.o", "hidden8.o"),) * 2 + ("right",),
+                            (("hidden4.o", "seen4.o"),) * 2 + ("right",), (("seen4.o", "hidden4.o"),) * 2 + ("right",),
+                            (("seen8.o", "hidden4.o"), ("hidden8.o", "seen4.o"), "the export .*_v"),
+                            (("hidden8.o", "seen4.o"), ("seen8.o", "hidden4.o"), "_v is not exported")]:
+        for name, linker in LINKERS.items():
+            must(linker, *command(*made), cwd=where)
+            if not re.search(why, found := verdict("out", command(*args), where)):
+                ERRORS.append(f"{name}, tentative {made} as {args}: {found}")
+
+
 def main():
     count, first = [*map(int, sys.argv[1:]), *(150, 0)[len(sys.argv) - 1:]][:2]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(os.environ.get("KEEP", directory))
         (Path(directory) / "damage").mkdir()
         damage(Path(directory) / "damage")
+        folding(Path(directory))
+        merging(Path(directory))
+        tentative(Path(directory))
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             found = list(pool.map(one, ((root, seed) for seed in range(first, first + count))))
     print(f"random links: {dict(Counter(r for r, _ in found))}")

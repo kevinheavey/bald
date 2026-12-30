@@ -87,11 +87,9 @@ private theorem Tables.alone {t : Tables} (compact : t.compact = none) (d : Fram
   simp only [Tables.find,compact,Option.bind_none,d.scan mem covers]
   rfl
 
-private def Tables.compactRows (t : Tables) (x : Compact.Index) (compact : t.compact = some x)
-    (d : Frames.Disjoint t.frames) : Result (List {r : Row // t.Finds r}) := do
-  let ⟨o⟩ ← x.check
-  let finder ← Frames.Finder.new t.frames
-  let rows ← x.all.attach.mapM fun
+/-- What the check reports for one row of the table. -/
+private def Tables.rowsOf (t : Tables) (x : Compact.Index) (compact : t.compact = some x) (d : Frames.Disjoint t.frames)
+    (o : x.Ordered) (finder : Frames.Finder t.frames) : {r : Option Row // r ∈ x.all} → Result (List {r : Row // t.Finds r})
     | ⟨none,_⟩ => throw "a row of __unwind_info names a missing encoding, personality or exception table"
     | ⟨some r,mem⟩ =>
       if defers : mode r.found.encoding = t.dwarf then
@@ -106,6 +104,12 @@ private def Tables.compactRows (t : Tables) (x : Compact.Index) (compact : t.com
               else none
           else return [first]
       else return [⟨r,Tables.direct compact o mem defers⟩]
+
+private def Tables.compactRows (t : Tables) (x : Compact.Index) (compact : t.compact = some x)
+    (d : Frames.Disjoint t.frames) : Result (List {r : Row // t.Finds r}) := do
+  let ⟨o⟩ ← x.check
+  let finder ← Frames.Finder.new t.frames
+  let rows ← x.all.attach.mapM (t.rowsOf x compact d o finder)
   return rows.flatten
 
 /-- Whether a pointer leads to a function, here or in another image. -/
@@ -177,6 +181,99 @@ where
         obtain ⟨s,_,rfl⟩ := List.mem_map.mp mem
         exact s.property,
       fun f mem => matched_mem _ _ reach f (Frames.mem_sorted mem)⟩,sound⟩
+
+/-- What the unwinder learns from a frame that a row with this encoding defers to. -/
+def Frames.Frame.found (g : Frames.Frame) (encoding : Nat) : Found := ⟨g.start,encoding,g.personality,g.lsda,some g.program⟩
+
+/-- The rows have everything that the tables say. `Unwinding` alone would let some be missing. -/
+structure Tables.Reported (t : Tables) (rows : List Row) : Prop where
+  disjoint : Frames.Disjoint t.frames
+  direct : ∀ x, t.compact = some x → ∀ r, some r ∈ x.all → mode r.found.encoding ≠ t.dwarf → r ∈ rows
+  /-- A row that defers to a frame. If it names none, it also speaks for the frames of the functions after it. -/
+  deferred : ∀ x, t.compact = some x → ∀ r, some r ∈ x.all → mode r.found.encoding = t.dwarf →
+    ∃ g, Frames.lookup t.frames (r.found.encoding%2^24) r.found.start = some g ∧ g.start = r.found.start ∧
+      ⟨g.found r.found.encoding,min r.stop g.stop⟩ ∈ rows ∧
+      (r.found.encoding%2^24 = 0 → ∀ g, some g ∈ t.frames.map (·.frame) → r.found.start < g.start → g.start < r.stop →
+        ⟨g.found r.found.encoding,min r.stop g.stop⟩ ∈ rows)
+  alone : t.compact = none → ∀ g, some g ∈ t.frames.map (·.frame) → ⟨g.found (t.dwarf*2^24),g.stop⟩ ∈ rows
+
+private theorem Tables.compactRows_has {t : Tables} {x : Compact.Index} {compact : t.compact = some x} {d : Frames.Disjoint t.frames}
+    {rows : List {r : Row // t.Finds r}} (h : t.compactRows x compact d = .ok rows) : t.Reported (rows.map (·.val)) := by
+  unfold Tables.compactRows at h
+  obtain ⟨⟨o⟩,_,h⟩ := bind_ok.mp h
+  obtain ⟨finder,new,h⟩ := bind_ok.mp h
+  obtain ⟨parts,made,h⟩ := bind_ok.mp h
+  cases h
+  -- What is made of one row.
+  have each : ∀ {l : List {r : Option Row // r ∈ x.all}} {parts}, l.mapM (Tables.rowsOf t x compact d o finder) = .ok parts →
+      ∀ r ∈ l, ∃ part ∈ parts, Tables.rowsOf t x compact d o finder r = .ok part := by
+    intro l
+    induction l with
+    | nil => intro parts _ r mem; cases mem
+    | cons a l ih =>
+      intro parts h r mem
+      rw [List.mapM_cons] at h
+      obtain ⟨part,one,h⟩ := bind_ok.mp h
+      obtain ⟨rest,more,h⟩ := bind_ok.mp h
+      cases h
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨part,List.mem_cons_self,one⟩
+      · obtain ⟨part',mem',is⟩ := ih more r mem
+        exact ⟨part',List.mem_cons_of_mem _ mem',is⟩
+  have whole : ∀ {part}, part ∈ parts → ∀ r ∈ part, r.val ∈ parts.flatten.map (·.val) := fun mem r inside =>
+    List.mem_map.mpr ⟨r,List.mem_flatten.mpr ⟨_,mem,inside⟩,rfl⟩
+  refine ⟨d,fun y hy r mem other => ?_,fun y hy r mem defers => ?_,fun none_ => by simp [none_] at compact⟩
+  · obtain rfl : x = y := Option.some.inj (compact.symm.trans hy)
+    obtain ⟨part,inside,is⟩ := each made ⟨some r,mem⟩ (List.mem_attach _ _)
+    simp only [Tables.rowsOf,dite_eq_right other] at is
+    cases is
+    exact whole inside _ List.mem_cons_self
+  · obtain rfl : x = y := Option.some.inj (compact.symm.trans hy)
+    obtain ⟨part,inside,is⟩ := each made ⟨some r,mem⟩ (List.mem_attach _ _)
+    simp only [Tables.rowsOf,dite_eq_left defers] at is
+    split at is
+    · cases is
+    · next g hit _ =>
+      obtain ⟨⟨start⟩,_,is⟩ := bind_ok.mp is
+      refine ⟨g,hit,start,?_⟩
+      split at is
+      · next zero =>
+        cases is
+        refine ⟨whole inside _ List.mem_cons_self,fun _ k mem low high => ?_⟩
+        obtain ⟨f,between,rfl⟩ := Frames.Finder.between_has new mem low high
+        refine whole inside ⟨_,Tables.searched compact o d ‹_› defers zero f.property (Nat.le_of_lt low)⟩ (List.mem_cons_of_mem _ ?_)
+        exact List.mem_filterMap.mpr ⟨f,between,by simp only [dite_eq_left (Nat.le_of_lt low)]⟩
+      · next nonzero =>
+        cases is
+        exact ⟨whole inside _ List.mem_cons_self,fun zero => absurd zero nonzero⟩
+
+/-- An image that passes the check is reported with all rows. -/
+theorem Unwinding.check_has {b : ByteArray} {h : Header} {pointers : List Pointer} {y : {rows : List Row // Unwinding b h pointers rows}}
+    (ok : Unwinding.check b h pointers = .ok y) : ∃ t, Tables.read b h = .ok t ∧ t.Reported y.val := by
+  unfold Unwinding.check at ok
+  split at ok
+  · cases ok
+  · next t read =>
+    refine ⟨t,read,?_⟩
+    have fin : ∀ {rows : List {r : Row // t.Finds r}}, Unwinding.check.finish b h pointers read rows = .ok y → y.val = rows.map (·.val) := by
+      intro rows ok
+      unfold Unwinding.check.finish at ok
+      obtain ⟨⟨sound⟩,_,ok⟩ := bind_ok.mp ok
+      dsimp only at ok
+      split at ok
+      · cases ok; rfl
+      · cases ok
+    obtain ⟨⟨order⟩,_,ok⟩ := bind_ok.mp ok
+    dsimp only at ok
+    split at ok
+    · next x compact =>
+      obtain ⟨rows,made,ok⟩ := bind_ok.mp ok
+      rw [fin ok]
+      exact Tables.compactRows_has made
+    · next compact =>
+      rw [fin ok]
+      refine ⟨Frames.disjoint order,fun x h => by simp [compact] at h,fun x h => by simp [compact] at h,fun _ g mem => ?_⟩
+      exact List.mem_map.mpr ⟨_,List.mem_map.mpr ⟨⟨g,Frames.mem_sorted mem⟩,List.mem_attach _ _,rfl⟩,rfl⟩
 
 def Compact.Row.view (r : Row) : Unwind := ⟨r.found.start,r.found.encoding,r.found.personality,r.found.lsda⟩
 

@@ -26,6 +26,29 @@ theorem eq_key_ok {a b : Key} (h : eq_key.partialEqInst.eq a b = ok true) : a = 
     core.cmp.impls.PartialEqBool.eq, bind_tc_ok] at h
   split at h <;> simp_all
 
+theorem ne_key_ok {a b : Key} (h : eq_key.partialEqInst.eq a b = ok false) : a ≠ b := by
+  obtain ⟨s, x⟩ := a
+  rintro rfl
+  simp [eq_key, Pair.Insts.CoreCmpEq, Pair.Insts.CoreCmpPartialEqPair, core.tuple.PartialEqPair.eq, Shared0A.Insts.CoreCmpEq,
+    Str.Insts.CoreCmpEq, Bool.Insts.CoreCmpEq, core.cmp.impls.PartialEqShared.eq, core.str.traits.PartialEqStr.eq,
+    core.cmp.impls.PartialEqBool.eq] at h
+
+/-- A key that is not found is not there. -/
+theorem split_none {k : Key} : ∀ {m l : Map}, hashbrown_1.map.HashMap.entry.split eq_key k l m = ok none → ∀ e ∈ m, e.1 ≠ k := by
+  intro m
+  induction m with
+  | nil => intro l _ e mem; simp at mem
+  | cons x rest ih =>
+    intro l h e mem
+    unfold hashbrown_1.map.HashMap.entry.split at h
+    obtain ⟨same, one, h⟩ := bound h
+    cases same with
+    | true => simp at h
+    | false =>
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact (ne_key_ok one).symm
+      · exact ih (by simpa using h) e mem
+
 theorem split_ok {k : Key} : ∀ {m l : Map} {found}, hashbrown_1.map.HashMap.entry.split eq_key k l m = ok found →
     ∀ e, found = some e → e.1 ++ e.2.1 :: e.2.2 = l ++ m ∧ e.2.1.1 = k := by
   intro m
@@ -78,16 +101,17 @@ structure Members {T : Type} (inst : KeyOf T) (f : T) (data : List Ref) (n : Nat
   counts : ∀ (j : Nat) s, segments[j]? = some s → s.2.val = ids.count j
   inside : ∀ g ∈ ids, g < segments.length
   named : ∀ (i g : Nat), ids[i]? = some g → ∃ r k, data[i]? = some r ∧ inst.call f r = ok k ∧ keys[g]? = some k
+  once : keys.Nodup
 
 theorem members_ok {T : Type} (inst : KeyOf T) (f : T) (data : Slice Ref) (small : data.val.length ≤ Std.U32.max) :
     Gives (data_order.by_output_segment_loop0 inst ⟨data, 0⟩ f [] (alloc.vec.Vec.new _) (alloc.vec.Vec.new _)) fun r =>
       ∃ keys, Members inst f data.val data.val.length r.1.val (nums r.2) keys := by
   unfold data_order.by_output_segment_loop0
   refine Gives.loops (inv := fun x => x.1.slice = data ∧ x.1.i ≤ data.val.length ∧ ∃ keys, Members inst f data.val x.1.i x.2.2.1.val (nums x.2.2.2) keys ∧
-    ∀ e ∈ (x.2.1 : Map), keys[e.2.val]? = some e.1) ?_
-    ⟨rfl, Nat.zero_le _, [], ⟨rfl, rfl, Nat.le_refl _, by simp, by simp, by simp [nums], by simp [nums]⟩, by simp⟩
-  rintro ⟨it, map, segments, members⟩ ⟨slice, le, keys, m, known⟩
-  simp only at slice le m known
+    (∀ e ∈ (x.2.1 : Map), keys[e.2.val]? = some e.1) ∧ ∀ k ∈ keys, ∃ e ∈ (x.2.1 : Map), e.1 = k) ?_
+    ⟨rfl, Nat.zero_le _, [], ⟨rfl, rfl, Nat.le_refl _, by simp, by simp, by simp [nums], by simp [nums], .nil⟩, by simp, by simp⟩
+  rintro ⟨it, map, segments, members⟩ ⟨slice, le, keys, m, known, every⟩
+  simp only at slice le m known every
   unfold data_order.by_output_segment_loop0.body
   refine Gives.step fun ⟨o, it'⟩ next => ?_
   obtain ⟨slice', ends, more⟩ := next_element _ next
@@ -109,7 +133,7 @@ theorem members_ok {T : Type} (inst : KeyOf T) (f : T) (data : Slice Ref) (small
     have after : ∃ keys1 : List Key, (∀ (i : Nat) k, keys[i]? = some k → keys1[i]? = some k) ∧ keys1.length = segments1.val.length ∧
         segments1.val.length ≤ it.i+1 ∧ keys1[id.val]? = some (s, b) ∧ (∀ e ∈ (map1 : Map), keys1[e.2.val]? = some e.1) ∧
         (∀ s ∈ segments1.val, s.1.val < 5) ∧ segments.val.length ≤ segments1.val.length ∧
-        ∀ (j : Nat) s, segments1.val[j]? = some s → s.2.val = (nums members).count j := by
+        (∀ (j : Nat) s, segments1.val[j]? = some s → s.2.val = (nums members).count j) ∧ keys1.Nodup ∧ ∀ k ∈ keys1, ∃ e ∈ (map1 : Map), e.1 = k := by
       unfold hashbrown_1.map.HashMap.entry at entry
       obtain ⟨found, look, entry⟩ := bound entry
       cases found with
@@ -122,11 +146,13 @@ theorem members_ok {T : Type} (inst : KeyOf T) (f : T) (data : Slice Ref) (small
         obtain ⟨rfl, rfl, rfl⟩ := arm
         simp only [List.nil_append] at whole
         simp only at is
-        refine ⟨keys, fun _ _ h => h, m.groups, Nat.le_succ_of_le m.few, ?_, ?_, m.ranks, Nat.le_refl _, m.counts⟩
+        refine ⟨keys, fun _ _ h => h, m.groups, Nat.le_succ_of_le m.few, ?_, ?_, m.ranks, Nat.le_refl _, m.counts, m.once, ?_⟩
         · rw [← is]
           exact known x (whole ▸ by simp)
         · rw [whole]
           exact known
+        · rw [whole]
+          exact every
       | none =>
         have entry := (by simpa using entry : _ = e ∧ _ = back)
         obtain ⟨rfl, rfl⟩ := entry
@@ -153,7 +179,7 @@ theorem members_ok {T : Type} (inst : KeyOf T) (f : T) (data : Slice Ref) (small
           rw [List.getElem?_append_left lt, h]
         have fresh : (keys ++ [(s, b)])[id1.val]? = some (s, b) := by
           rw [value, ← m.groups]; simp
-        refine ⟨keys ++ [(s, b)], old, by simp [push, m.groups], by simp [push]; omega, fresh, ?_, ?_, by simp [push], ?_⟩
+        refine ⟨keys ++ [(s, b)], old, by simp [push, m.groups], by simp [push]; omega, fresh, ?_, ?_, by simp [push], ?_, ?_, ?_⟩
         · intro e h
           rcases List.mem_cons.mp h with rfl | h
           · exact fresh
@@ -177,7 +203,17 @@ theorem members_ok {T : Type} (inst : KeyOf T) (f : T) (data : Slice Ref) (small
             · intro mem
               have := m.inside j mem
               omega
-    obtain ⟨keys1, old, groups, few, is, known, ranks, grown, counts⟩ := after
+        · have out := split_none look
+          refine List.nodup_append.mpr ⟨m.once, List.nodup_singleton _, fun x hx y hy => ?_⟩
+          obtain ⟨e, he, rfl⟩ := every x hx
+          rw [List.mem_singleton.mp hy]
+          exact out e he
+        · intro k hk
+          rcases List.mem_append.mp hk with hk | hk
+          · obtain ⟨e, he, is⟩ := every k hk
+            exact ⟨e, List.mem_cons_of_mem _ he, is⟩
+          · exact ⟨_, List.mem_cons_self, (List.mem_singleton.mp hk).symm⟩
+    obtain ⟨keys1, old, groups, few, is, known, ranks, grown, counts, once, every⟩ := after
     clear arm entry
     refine Gives.step fun i2 cast => ?_
     have cast := (by simpa [lift] using cast : _ = i2)
@@ -196,7 +232,7 @@ theorem members_ok {T : Type} (inst : KeyOf T) (f : T) (data : Slice Ref) (small
       rw [one_more (x := n) (by rw [was]; omega) (by first | exact .inl plus | exact .inr plus), was]
     have ids : nums members1 = nums members ++ [id.val] := by simp [nums, push]
     refine ⟨slice'.trans slice, by rw [moved]; exact lt, keys1, ⟨by rw [ids, moved]; simp [m.size], by simp [put, groups], by rw [put, List.length_set, moved]; exact few,
-      ?_, ?_, ?_, ?_⟩, known⟩
+      ?_, ?_, ?_, ?_, once⟩, known, every⟩
     · intro x h
       rw [put] at h
       rcases List.mem_or_eq_of_mem_set h with h | rfl

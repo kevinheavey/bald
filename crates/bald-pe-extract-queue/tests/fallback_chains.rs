@@ -49,11 +49,8 @@ fn fallback_chains_load_what_they_end_at() {
         let names = 2 + random(12);
         let undefined: Vec<_> = (0..names).filter(|_| random(3) == 0).collect();
         let provided: Vec<_> = (0..names).filter(|_| random(4) == 0).collect();
-        // Some names have two fallbacks, and some chains are cycles.
-        let alternates: Vec<_> = (0..random(2 * names))
-            .map(|_| (random(names), random(names)))
-            .filter(|(from, _)| !provided.contains(from))
-            .collect();
+        // Some names have two fallbacks, some have one that they don't need, and some chains are cycles.
+        let alternates: Vec<_> = (0..random(2 * names)).map(|_| (random(names), random(names))).collect();
         let mut expected: Vec<u64> = (undefined.iter())
             .filter_map(|&name| {
                 let mut name = name;

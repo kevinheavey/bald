@@ -30,10 +30,13 @@ theorem low28 (e : Std.U32) : (e &&& 268435455#u32).val = e.val % 2^28 := by
   rw [UScalar.val_and]; exact Nat.and_two_pow_sub_one_eq_mod e.val 28
 
 /-- The encoding's fields, for a personality's number up to three. -/
+theorem rules_value : RULES = 268435455#u32 := by
+  unfold RULES
+  rw [startBit,lsdaBit,personalityBits]
+  exact UScalar.eq_of_val_eq (by decide)
+
 theorem linked_value (e p : Std.U32) (lsda : Bool) (three : p.val ≤ 3) : ∃ r, linked e p lsda = ok r ∧
     r.val = e.val % 2^28 + 2^28 * p.val + 2^30 * lsda.toNat := by
-  have mask : ~~~ (2147483648#u32 ||| 1073741824#u32 ||| 805306368#u32 : Std.U32) = 268435455#u32 :=
-    UScalar.eq_of_val_eq (by decide)
   have shift : p <<< 28#u32 = ok ⟨p.bv <<< (28 : Nat)⟩ := Straight.shlBy p 28#u32 (by decide)
   let s : Std.U32 := ⟨p.bv <<< (28 : Nat)⟩
   have iss : s.val = 2^28 * p.val := by
@@ -50,7 +53,7 @@ theorem linked_value (e p : Std.U32) (lsda : Bool) (three : p.val ≤ 3) : ∃ r
     rw [UScalar.val_or,two,isb,Nat.lor_comm,← Nat.two_pow_add_eq_or_of_lt (by omega)]; omega
   refine ⟨_,?_,three'⟩
   have choice : (if lsda then ok 1073741824#u32 else ok 0#u32) = ok b := by cases lsda <;> rfl
-  simp only [linked,startBit,lsdaBit,personalityBits,personalityShift,lift,step_eq,bind_ok,mask,choice,shift,shlBy28]
+  simp only [linked,rules_value,lsdaBit,personalityShift,lift,step_eq,bind_ok,choice,shift,shlBy28]
   rfl
 
 theorem fields {r low p b : Nat} (l : low < 2^28) (three : p ≤ 3) (one : b ≤ 1) (is : r = low + 2^28 * p + 2^30 * b) :
@@ -79,7 +82,7 @@ theorem linked_loads (e p : Std.U32) (lsda : Option Nat) (three : p.val ≤ 3) (
 and LSDA. The unwinder starts at the given record if its offset fits, and
 otherwise reads them all. -/
 theorem deferred_finds (e o : Std.U32) : ∃ r, deferred e o = ok r ∧ r.val / 2^24 = e.val / 2^24 ∧
-    mode r.val = mode e.val ∧ ∀ records pc, MachoLink.Runtime.Frames.lookup records (r.val % 2^24) pc =
+    r.val % 2^24 = (if o.val < 2^24 then o.val else 0) ∧ mode r.val = mode e.val ∧ ∀ records pc, MachoLink.Runtime.Frames.lookup records (r.val % 2^24) pc =
       if o.val < 2^24 then MachoLink.Runtime.Frames.lookup records o.val pc
       else MachoLink.Runtime.Frames.scan records pc := by
   have mask : ~~~ (16777215#u32 : Std.U32) = 4278190080#u32 := UScalar.eq_of_val_eq (by decide)
@@ -113,7 +116,8 @@ theorem deferred_finds (e o : Std.U32) : ∃ r, deferred e o = ok r ∧ r.val / 
       simp only [this,ite_false,h,fits]
   have value : ((e &&& 4278190080#u32) ||| h).val = 2^24 * (e.val / 2^24) + h.val := by
     rw [UScalar.val_or,high,← Nat.two_pow_add_eq_or_of_lt small]
-  refine ⟨(e &&& 4278190080#u32) ||| h,?_,by omega,?_,?_⟩
+  have low : h.val = if o.val < 2^24 then o.val else 0 := by simp only [h]; split <;> rfl
+  refine ⟨(e &&& 4278190080#u32) ||| h,?_,by omega,by rw [← low]; omega,?_,?_⟩
   · simp only [deferred,offsetBits,lift,step_eq,bind_ok,mask,hint]
   · simp only [mode]; omega
   · intro records pc

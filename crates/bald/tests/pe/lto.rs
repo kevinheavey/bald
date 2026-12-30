@@ -505,6 +505,31 @@ fn a_later_weak_bitcode_definition_does_not_cancel_a_queued_member() {
     }
 }
 
+/// Common symbols share one place, so a later one does not cancel a queued
+/// member either, in bitcode as in native objects.
+#[test]
+fn a_later_common_symbol_in_bitcode_does_not_cancel_a_queued_member() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let source = "int shared[4]; __attribute__((used)) int marker = 0x5a5a5a5a;";
+    let common = |stem: &str, source: &str, mode: &str| {
+        t.cc_flags(target, &format!("{stem}.c"), source, &[mode, "-fcommon", "-O2"])
+    };
+    let entry = common("entry", "extern int shared[]; int entry(void){return shared[0];}", "-fno-lto");
+    for mode in ["-fno-lto", "-flto", "-flto=thin"] {
+        let members = archive(&t, "members", &[&common("member", source, mode)], false);
+        for later in ["int shared[4];", "int shared[4] = {42};"] {
+            let later = common("later", later, mode);
+            run(command(&t, &library, "x64").args([&entry, &members, &later]));
+            let data = pe_section_bytes(&t.path("app.exe"), b".data");
+            assert!(data.windows(4).any(|word| word == [0x5a; 4]), "{mode}: the member was left out");
+        }
+    }
+}
+
 /// A strong definition in one bitcode file and an inline copy in another are
 /// duplicates, as they are in native objects.
 #[test]

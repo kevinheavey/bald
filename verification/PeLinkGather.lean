@@ -298,7 +298,7 @@ def gatherGnu [Disk m] (j : Job) : m Gathered := do
   let known := fun n => (first.resolved.table.find? n).any (·.chosen.isSome)
   let more := (exported first.job).filter (!known ·)
   let last ← orAgain more.isEmpty first (gatherBfd (rules lenient) added {j with roots := j.roots ++ more.toArray})
-  let r ← Disk.lift (({resolved := last.resolved, automatic := j.automatic, target := last.job.target} : Choosing).settle 1024 #[])
+  let r ← Disk.lift (({resolved := last.resolved, automatic := j.automatic, target := last.job.target} : Choosing).settle [] 1024 false #[] [])
   let (k,r) ← Disk.lift (share last.job r)
   return ⟨k,last.entry,r⟩
 

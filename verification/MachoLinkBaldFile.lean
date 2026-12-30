@@ -210,6 +210,7 @@ structure Held.Means (h : Held) (f : ObjectFile) : Prop where
   arch : f.arch = h.arch
   atoms : f.atoms = h.atoms
   count : f.sections.size = h.sections.length
+  records : h.records.length = h.sections.length
   sections : ∀ (n : Nat) (s p : Section), h.sections[n]? = some s → f.sections[n]? = some p → SameSection s p
   /-- Joined, the records are the fixups, in the same order. -/
   fixups : ∀ (n : Nat) (rs : List Reloc.Record) (p : Section), h.records[n]? = some rs → f.sections[n]? = some p → ¬debug p →

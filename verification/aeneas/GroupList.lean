@@ -104,14 +104,48 @@ theorem group_headers {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.Obj
     rw [kind]
     simpa using this
 
-/-- Bald keeps the groups that the reference reads, in the same order. `each_` stands for the loop of `comdat_tables`. -/
+/-- If all groups are read, the list has the same ones in both modes: LLD keeps a group without a word in the list, but then refuses the object. -/
+theorem listing_same (layouts : Layouts σ) (ids_ : Ids σ) {o : Object (σ := σ)} {lld ids} {ps : alloc.vec.Vec Place} {words : Std.Usize} {kept : Slice Std.U32} {gs}
+    (few : o.headers.sections.val.length < 4294967296)
+    (fits : ∀ x ∈ o.headers.sections.val, x.sh_type.val = 17 → x.sh_size.val ≤ o.headers.data.val.length)
+    (groups : ∀ id ∈ ids, ∀ x, o.headers.sections.val[id.val]? = some x → x.sh_type.val = 17)
+    (placed : Listing o.headers.data.val o.headers.sections.val lld ids ps.val words.val)
+    (copied : copies (σ := σ) o.storage o.headers (alloc.vec.Vec.deref ps) words = ok kept)
+    (each_ : List.Forall₂ (fun p g => ∃ n row, ps.val[Std.UScalar.val n]? = some p ∧ read_group o n p kept = ok (.Ok (g,row))) ps.val gs) :
+    Listing o.headers.data.val o.headers.sections.val false ids ps.val words.val := by
+  have plain : (alloc.vec.Vec.deref ps).val = ps.val := by simp [alloc.vec.Vec.deref]
+  refine ⟨?_,placed.spaced,placed.stored⟩
+  rw [placed.sections]
+  refine List.filter_congr fun id mem => ?_
+  cases lld with
+  | false => rfl
+  | true =>
+    have there : id ∈ ps.val.map (·.section) := by
+      rw [placed.sections]; exact List.mem_filter.mpr ⟨mem,rfl⟩
+    obtain ⟨p,inside,rfl⟩ := List.mem_map.mp there
+    obtain ⟨i,lt,is⟩ := List.mem_iff_getElem.mp inside
+    rw [List.forall₂_iff_get] at each_
+    obtain ⟨n,row,_,run⟩ := each_.2 i lt (by rw [← each_.1]; exact lt)
+    simp only [List.get_eq_getElem,is] at run
+    obtain ⟨j,x,w,number_,at_,read,keep⟩ := read_group_ok ids_ few run
+    rw [number_ok number_] at at_
+    have words_ := words_of (ps := alloc.vec.Vec.deref ps) layouts fits groups (by rw [plain]; exact placed) copied (by rw [plain]; exact inside) at_ read
+    obtain ⟨v,first,_⟩ := keep.flag
+    have some_ : 0 < w.val.length := (List.getElem?_eq_some_iff.mp first).1
+    have count := words_.1
+    simp only [wordsIn,at_,Option.map_some,Option.getD_some,Bool.true_or,Bool.false_or]
+    symm
+    simp only [bne_iff_ne]
+    omega
+
+/-- Bald keeps the groups that the reference reads, in the same order, in either mode. `each_` stands for the loop of `comdat_tables`. -/
 theorem groups_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.ObjectFile (σ := σ)}
     {u : BaldStage.Parsed τ} {o : Object (σ := σ)} (layouts : Layouts σ) (ids_ : Ids σ) (law : Names look o.keys) (ob : ObjectOf d hs scan t a)
     (same_ : Carried a u.file) (reads : BaldStage.ReadsTables u (bytes d.val) f) (small : d.val.length < 4294967296) (feeds : Feeds o d a t)
-    {ids : Slice SectionId} {ps words kept gs}
+    {lld} {ids : Slice SectionId} {ps words kept gs}
     (walked : ids.val = scan.groups.val)
     (roomy : ids.val.length * d.val.length ≤ Std.Usize.max)
-    (listed : places (σ := σ) o.headers ids false = ok (ps,words))
+    (listed : places (σ := σ) o.headers ids lld = ok (ps,words))
     (copied : copies (σ := σ) o.storage o.headers (alloc.vec.Vec.deref ps) words = ok kept)
     (cached : ∀ (n : Std.Usize) id x, (wanted o.headers.sections.val false ids.val)[n.val]? = some id → o.headers.sections.val[id.val]? = some x →
       Cached o n (UScalar.cast .Usize x.sh_info))
@@ -132,7 +166,11 @@ theorem groups_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {
   obtain ⟨fits,groups⟩ := group_headers ob reads.read small
   rw [← feeds.sections,← feeds.data] at fits
   rw [← walked,← feeds.sections] at groups
-  have placed := places_ok fits groups (by rw [feeds.data]; exact roomy) listed
+  have few : o.headers.sections.val.length < 4294967296 := by
+    rw [feeds.sections,← ob.repaired.length_eq]
+    have := ob.headers.sections.fits
+    omega
+  have placed := listing_same layouts ids_ few fits groups (places_ok fits groups (by rw [feeds.data]; exact roomy) listed) copied each_
   have count : o.headers.sections.val.length = f.sections.toList.length := by
     rw [feeds.sections,← ob.repaired.length_eq,(rows_agree ob.headers tables).1,Array.length_toList]
   have numbers : ps.val.map (·.section.val) =
@@ -168,10 +206,7 @@ theorem groups_same {look : BaldStage.Lookup} {d : Slice Std.U8} {hs f scan t} {
   have there := beside.2 i lt' rt
   simp only [List.get_eq_getElem] at run nth there ⊢
   have mem : ps.val[i] ∈ ps.val := List.getElem_mem lt'
-  obtain ⟨j,x,w,number_,at_,_⟩ := read_group_ok ids_ (by
-    rw [feeds.sections,← ob.repaired.length_eq]
-    have := ob.headers.sections.fits
-    omega) run
+  obtain ⟨j,x,w,number_,at_,_⟩ := read_group_ok ids_ few run
   have j_ := number_ok number_
   refine group_same ids_ law ob same_ reads small feeds run number_ (by rw [j_,← Array.getElem?_toList]; exact there)
     (fun x get => cached n _ x (by rw [← placed.sections,List.getElem?_map,nth]; rfl) (by rw [← j_]; exact get)) fun x w get read => ?_

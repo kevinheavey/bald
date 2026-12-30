@@ -6905,6 +6905,7 @@ dependencies = [
  "bald-wasm-archive",
  "bald-wasm-definitions",
  "bald-wasm-inputs",
+ "bald-wasm-load-symbols",
  "bald-wasm-lto",
  "bald-wasm-names",
  "bald-wasm-object",
@@ -6944,7 +6945,6 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-llvm-string-set",
- "bald-llvm-wasm-metadata",
  "bald-par",
  "bald-rayon",
  "bald-timing",
@@ -7846,6 +7846,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-room",
  "bald-wasm-values",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

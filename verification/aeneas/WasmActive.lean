@@ -1,7 +1,7 @@
 import WasmPermute
 
 /-! Which objects are in the link once the replay is done (`bald_wasm_resolution::reorder::activate`). -/
-open Aeneas Aeneas.Std Result bald_wasm_resolution ParseRun
+open Aeneas Aeneas.Std Result bald_wasm_archive_resolve bald_wasm_archive_resolve.bald_wasm_resolution ParseRun
 namespace WasmActive
 open WasmWinner (index_slice)
 variable {σ : Type} [Foreign σ] [Calls σ]

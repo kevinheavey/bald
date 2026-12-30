@@ -1,4 +1,4 @@
-use crate::meet::{Learned, Meeting};
+use crate::meet::{Known, Learned, Meeting, record};
 use anyhow::Result;
 use bald_wasm_archive::archive::Lazy;
 use bald_wasm_archive::archive::pending::{Pending, scoped};
@@ -11,8 +11,9 @@ use bald_wasm_options::Options;
 use bald_wasm_parse::parse;
 use bald_wasm_reports::reports;
 use bald_wasm_resolution::comdat::{reselect_comdats, select_comdats};
-use bald_wasm_resolution::reorder::{self, activate, permute, positions, record_suspensions, replay_definitions};
-use bald_wasm_resolution::rows::record;
+use bald_wasm_resolution::reorder::{
+    self, activate, admit, permute, positions, record_suspensions, replay_definitions,
+};
 use bald_wasm_resolution::winner::keep_first_definitions;
 use bald_wasm_select::select::{definitions, rules};
 use bald_wasm_wrap::wrap;
@@ -102,22 +103,22 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
         .collect();
     let mut processed = 0;
     let mut comdats = HashSet::new();
-    let mut native = bald_archive_extract::IdState::new(0)?;
+    let native = bald_archive_extract::IdState::new(0)?;
     // Bind preinterned IDs to the single parsed object that proved them.
     struct Providers<'a> {
         object: usize,
         ids: &'a [usize],
     }
     let mut preinterned: Option<Providers<'_>> = None;
-    let mut retained_definitions = (!opts.relocatable()
+    let slots = (!opts.relocatable()
         && opts.wrap.is_empty()
         && lto.input_count() == 0
         && lazy.iter().all(|member| member.is_native()))
     .then(|| Vec::with_capacity(names.symbol_count()));
     let exports = !opts.exports.is_empty() || !opts.export_if_defined.is_empty();
     let ordered_exports = opts.export_all || opts.export_dynamic || opts.shared() || exports;
-    let mut learned = Learned { ordered_exports, ..Learned::default() };
-    let mut waiting_stubs = bald_wasm_archive_lto::stubs::Waiting::new(&stubs);
+    let learned = Learned { ordered_exports, ..Learned::default() };
+    let waiting_stubs = bald_wasm_archive_lto::stubs::Waiting::new(&stubs);
     let mut stub_requests = Vec::new();
     let record_lazy_data = !lazy.is_empty() && opts.import_dynamic() && !opts.pic();
     let mut dtors_checked = false;
@@ -130,6 +131,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
     let mut wrappers = wrap::Wrappers::default();
     let mut needed: HashSet<_> = opts.undefined.iter().map(|n| names.intern(n)).collect();
     needed.extend(optional_roots.iter().copied());
+    let mut known = Known { names, native, needed, waiting_stubs, slots, learned, provided: 0 };
     let mut queue = bald_archive_providers::IdProviderQueue::default();
     let mut referenced_cursor = 0;
     let mut roots_cursor = 0;
@@ -199,84 +201,83 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 break (defs, variants, duplicate_warnings, HashSet::new());
             }
             for (i, o) in objects.iter().enumerate().skip(processed).filter(|(i, _)| active[*i]) {
-                bald_wasm_archive_lto::stubs::inherit(&mut stubs, &mut waiting_stubs, o);
-                let provided = preinterned.as_ref().filter(|p| p.object == i).map(|p| p.ids.iter());
-                let mut meeting = Meeting {
+                bald_wasm_archive_lto::stubs::inherit(&mut stubs, &mut known.waiting_stubs, o);
+                let provided = preinterned.as_ref().filter(|p| p.object == i).map(|p| p.ids);
+                let meeting = Meeting {
                     objects: &objects,
                     object: i,
-                    names: &mut names,
-                    native: &mut native,
-                    needed: &mut needed,
                     stubs: &stubs,
-                    waiting_stubs: &mut waiting_stubs,
                     record_lazy_data,
                     lazy_names,
                     eager,
                     extraction: &extraction,
                     lazy_positions: &lazy_positions,
                     provided,
-                    slots: &mut retained_definitions,
-                    learned: &mut learned,
                     rules: rules(opts, &lto),
                 };
-                record(&mut symbol_ids, &objects, i, &mut meeting)?;
+                record(&mut symbol_ids, &meeting, &mut known)?;
             }
             processed = objects.len();
             preinterned = None;
             let unresolved = |n: usize, names: &bald_wasm_names::names::Names<'_>| {
-                !native.is_defined(n)
+                !known.native.is_defined(n)
                     && (shared_definitions.is_empty() || !shared_definitions.contains_key(names.get(n)))
             };
             let ready = incremental_needed && queue.exact() && runtime.needed.is_empty();
             if ready && (bitcode_settled || !lto.dirty()) {
                 // Definitions leave the frontier as they are added. Admit only
                 // new references, and select without rescanning the frontier.
-                let bitcode = lto.new_references(&mut names, &mut needed)?;
-                let fresh: Vec<_> = roots[roots_cursor..].iter().map(|n| names.intern(n)).collect();
+                let bitcode = lto.new_references(&mut known.names, &mut known.needed)?;
+                let fresh: Vec<_> = roots[roots_cursor..].iter().map(|n| known.names.intern(n)).collect();
                 roots_cursor = roots.len();
-                for &id in bitcode.iter().chain(&learned.referenced[referenced_cursor..]).chain(&fresh) {
+                for &id in bitcode.iter().chain(&known.learned.referenced[referenced_cursor..]).chain(&fresh) {
                     let defined = lto.dirty() && lto.has_extraction_definition(id);
-                    if !defined && unresolved(id, &names) && needed.insert(id) {
+                    if !defined && unresolved(id, &known.names) && known.needed.insert(id) {
                         queue.push(&extraction, id);
                     }
                 }
-                waiting_stubs.note(
-                    bitcode.into_iter().chain(learned.referenced[referenced_cursor..].iter().copied()).chain(fresh),
+                known.waiting_stubs.note(
+                    bitcode
+                        .into_iter()
+                        .chain(known.learned.referenced[referenced_cursor..].iter().copied())
+                        .chain(fresh),
                 );
-                referenced_cursor = learned.referenced.len();
+                referenced_cursor = known.learned.referenced.len();
             } else {
-                waiting_stubs.rescan();
+                known.waiting_stubs.rescan();
                 if incremental_needed {
-                    needed.extend(learned.referenced[referenced_cursor..].iter().copied());
-                    referenced_cursor = learned.referenced.len();
-                    needed.extend(roots[roots_cursor..].iter().map(|n| names.intern(n)));
+                    known.needed.extend(known.learned.referenced[referenced_cursor..].iter().copied());
+                    referenced_cursor = known.learned.referenced.len();
+                    known.needed.extend(roots[roots_cursor..].iter().map(|n| known.names.intern(n)));
                     roots_cursor = roots.len();
                 } else {
-                    needed.clear();
-                    needed.extend(learned.referenced.iter().copied());
-                    needed.extend(roots.iter().chain(&opts.undefined).map(|n| names.intern(n)));
-                    needed.extend(optional_roots.iter().copied());
+                    known.needed.clear();
+                    known.needed.extend(known.learned.referenced.iter().copied());
+                    known.needed.extend(roots.iter().chain(&opts.undefined).map(|n| known.names.intern(n)));
+                    known.needed.extend(optional_roots.iter().copied());
                 }
-                needed.extend(runtime.needed.iter().copied());
-                lto.extend_needed(&mut names, &mut needed)?;
+                known.needed.extend(runtime.needed.iter().copied());
+                lto.extend_needed(&mut known.names, &mut known.needed)?;
                 if !incremental_needed {
-                    wrap::needed(wraps.names(), &mut names, &mut needed);
+                    wrap::needed(wraps.names(), &mut known.names, &mut known.needed);
                 }
                 // Selected bitcode can define what wrapping references, as it
                 // can any other name above; no member is selected for it.
                 let wrapping = !wraps.names().is_empty();
-                needed.retain(|&n| unresolved(n, &names) && !(wrapping && lto.has_extraction_definition(n)));
-                queue.rebuild(&extraction, &needed);
+                known
+                    .needed
+                    .retain(|&n| unresolved(n, &known.names) && !(wrapping && lto.has_extraction_definition(n)));
+                queue.rebuild(&extraction, &known.needed);
             }
             bitcode_settled = lto.dirty();
             bald_wasm_archive_lto::stubs::activate(
-                (&mut stubs, &mut waiting_stubs),
+                (&mut stubs, &mut known.waiting_stubs),
                 wraps.names(),
-                (&learned.weak_stubs, &lto, &shared_definitions),
+                (&known.learned.weak_stubs, &lto, &shared_definitions),
                 (&mut roots, &mut stub_requests),
-                &mut names,
-                &native,
-                &mut needed,
+                &mut known.names,
+                &known.native,
+                &mut known.needed,
                 &extraction,
                 &mut queue,
             );
@@ -288,27 +289,28 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     selected_for[member] = Some(id);
                     Some(member)
                 }
-                None => (queue.select(&mut extraction, |id| needed.contains(&id))).inspect(|&member| {
-                    selected_for[member] = (member_definitions[member].iter().copied()).find(|id| needed.contains(id));
+                None => (queue.select(&mut extraction, |id| known.needed.contains(&id))).inspect(|&member| {
+                    selected_for[member] =
+                        (member_definitions[member].iter().copied()).find(|id| known.needed.contains(id));
                 }),
             };
             bald_wasm_archive_prefetch::prefetch(bald_wasm_archive_prefetch::Prefetch {
                 parallel,
                 opts,
                 lazy: &lazy,
-                needed: &needed,
+                needed: &known.needed,
                 extraction: &extraction,
                 selected_member,
                 parsed_members: &mut parsed_members,
                 queue: &mut queue,
             });
             if let Some(index) = selected_member {
-                waiting_stubs.note(member_definitions[index].iter().copied());
+                known.waiting_stubs.note(member_definitions[index].iter().copied());
                 let member = &mut lazy[index];
                 if opts.why_extract.is_some() {
                     let symbol = match forced {
-                        Some((_, id)) => names.get(id),
-                        None => member.definitions().find(|n| needed.contains(&names.intern(n))).unwrap(),
+                        Some((_, id)) => known.names.get(id),
+                        None => member.definitions().find(|n| known.needed.contains(&known.names.intern(n))).unwrap(),
                     }
                     .to_owned();
                     let (inputs, positions) = (lto.named_inputs(), &bitcode_positions);
@@ -328,13 +330,11 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
 
                     if object.comdats.is_empty() && opts.wrap.is_empty() {
                         // The parsed member has exactly the scanned definitions.
-                        native.add_definitions(member_definitions[index].iter().copied())?;
-                        member_definitions[index].iter().for_each(|id| _ = needed.remove(id));
+                        known.native.add_definitions(member_definitions[index].iter().copied())?;
+                        member_definitions[index].iter().for_each(|id| _ = known.needed.remove(id));
                         preinterned = Some(Providers { object: objects.len(), ids: member_definitions[index] });
                     }
-                    member_objects[index] = Some(objects.len());
-                    objects.push(object);
-                    active.push(true);
+                    admit((&mut objects, &mut active, &mut member_objects), index, object);
                     if !lto.generated.is_empty()
                         && objects
                             .last()
@@ -353,36 +353,36 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 reports::record(opts, &mut report_order, index, selected_for[index]);
             } else if !dtors_checked {
                 dtors_checked = true;
-                if opts.command_dtors(learned.ctors_used || lto.has_symbol("__wasm_call_ctors"))
-                    && names.find("__wasm_call_dtors").is_some()
+                if opts.command_dtors(known.learned.ctors_used || lto.has_symbol("__wasm_call_ctors"))
+                    && known.names.find("__wasm_call_dtors").is_some()
                 {
                     roots.push("__wasm_call_dtors".into());
                 }
             } else if wraps.next(|name| {
                 // As in wasm-ld, a name only -u or --export asks for has no
                 // symbol to wrap: an input must reference, define or offer it.
-                names.find(name).is_some_and(|id| extraction.first_unselected_provider(&id).is_some())
+                known.names.find(name).is_some_and(|id| extraction.first_unselected_provider(&id).is_some())
                     || lto.has_symbol(name)
                     || shared_definitions.contains_key(name)
                     || globals.contains(&objects, &active, name)
             }) {
                 let defined = |id| lto.dirty() && lto.has_extraction_definition(id);
-                for id in wrappers
-                    .decide(wraps.names(), &mut names, &mut needed, |id, names| !defined(id) && unresolved(id, names))
-                {
+                for id in wrappers.decide(wraps.names(), &mut known.names, &mut known.needed, |id, names| {
+                    !defined(id) && unresolved(id, names)
+                }) {
                     queue.push(&extraction, id);
                 }
             } else {
                 let variants =
                     bald_wasm_replay_variants::signature_variants(&objects, &symbol_ids, lto.input_count() > 0)?;
                 let (met, met_names) = if lto.dirty() {
-                    bald_wasm_replay_variants::met_variants(&objects, &symbol_ids, &lto, &names)?
+                    bald_wasm_replay_variants::met_variants(&objects, &symbol_ids, &lto, &known.names)?
                 } else {
                     Default::default()
                 };
                 let sources = Sources {
                     opts,
-                    names: &names,
+                    names: &known.names,
                     eager,
                     positions: &lazy_positions,
                     definitions: &member_definitions,
@@ -408,7 +408,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     let (first_met, order) = first_met(&sources, &active, &lto);
                     let shared_weak =
                         bald_wasm_archive_lto::shared::bitcode_names(&lto, &objects, &active, &order.shared_weak);
-                    let met = bald_wasm_replay_variants::met_verdicts(&order, &objects, &lto, &names);
+                    let met = bald_wasm_replay_variants::met_verdicts(&order, &objects, &lto, &known.names);
                     if !order.unselected.is_empty() {
                         unselected.extend(order.unselected.into_iter().rev());
                         continue;
@@ -444,9 +444,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                             active: &mut active,
                             lazy: &lazy,
                             lto: &mut lto,
-                            names: &mut names,
-                            native: &mut native,
-                            referenced: &mut learned.referenced,
+                            names: &mut known.names,
+                            native: &mut known.native,
+                            referenced: &mut known.learned.referenced,
                             processed: &mut processed,
                             comdats: &mut comdats,
                             extraction: &extraction,
@@ -476,8 +476,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 // when a referenced name defined here is also lazy.
                 let contested = || {
                     lto.input_count() > 0
-                        || (learned.referenced.iter()).any(|&id| {
-                            (native.is_defined(id) || shared_definitions.contains_key(names.get(id)))
+                        || (known.learned.referenced.iter()).any(|&id| {
+                            (known.native.is_defined(id) || shared_definitions.contains_key(known.names.get(id)))
                                 && extraction.first_unselected_provider(&id).is_some()
                         })
                 };
@@ -486,14 +486,14 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 let lazy_constraints = || {
                     (objects.iter().zip(&active)).any(|(o, &a)| {
                         a && o.import_constraints.iter().any(|&si| {
-                            (names.find(o.symbols[si].name))
+                            (known.names.find(o.symbols[si].name))
                                 .is_some_and(|id| extraction.first_unselected_provider(&id).is_some())
                         })
                     })
                 };
                 if (!shared_definitions.is_empty()
                     || member_objects.iter().any(Option::is_some)
-                    || (learned.ordered_exports && learned.lazy_symbol_order)
+                    || (known.learned.ordered_exports && known.learned.lazy_symbol_order)
                     || contested()
                     || !opts.trace_symbols.is_empty()
                     || lazy_constraints())
@@ -512,11 +512,11 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         unselected: &mut unselected,
                         unreached: &mut unreached,
                     })
-                    && let Some(slots) = &mut retained_definitions
+                    && let Some(slots) = &mut known.slots
                     && replay_definitions(
                         slots,
                         &order,
-                        learned.duplicate_definitions || rebound,
+                        known.learned.duplicate_definitions || rebound,
                         &symbol_ids,
                         &objects,
                         &active,
@@ -524,7 +524,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                     )
                     .is_none()
                 {
-                    retained_definitions = None;
+                    known.slots = None;
                 }
                 if !unselected.is_empty() {
                     unselected.reverse();
@@ -533,9 +533,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 if !unreached.is_empty() {
                     unreached.iter().for_each(|&member| extraction.deselect(member));
                     extraction_rows.retain(|(member, _)| !unreached.contains(member));
-                    retained_definitions = None;
+                    known.slots = None;
                 }
-                let mut lazy_data: HashSet<_> = (learned.weak_data)
+                let mut lazy_data: HashSet<_> = (known.learned.weak_data)
                     .iter()
                     .filter(|(id, _)| extraction.first_unselected_provider(id).is_some())
                     .map(|&(_, name)| name)
@@ -556,8 +556,8 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 }
                 let mut duplicate_warnings = Vec::new();
                 met_bitcode.clone_from(&bitcode_met.0);
-                if let Some(slots) = retained_definitions {
-                    let mut defs = Definitions::Interned { names, slots };
+                if let Some(slots) = known.slots {
+                    let mut defs = Definitions::Interned { names: known.names, slots };
                     keep_first_definitions(&objects, rules(opts, &lto), &mut defs, &first_definitions);
                     break (defs, BTreeMap::new(), duplicate_warnings, lazy_data);
                 }
@@ -710,32 +710,7 @@ fn replay(
     // Replay those roots here so all definitions in their selected members
     // precede generated references to sibling libcalls.
     roots.extend_from_slice(sources.runtime_roots);
-    // Bitcode symbols in libLTO's order; names nothing else spells cannot
-    // extract a member. `spelled` collects bitcode definitions of such names,
-    // given IDs after the interned ones, when asked.
-    let mut bitcode = bald_wasm_load_symbols::Symbols::default();
-    let mut spelled_ids = HashMap::new();
-    for (file, symbols) in lto.input_symbols().enumerate() {
-        let mut file_symbols = bitcode.start(file);
-        for (index, (name, flags)) in symbols.iter().enumerate() {
-            let weak = matches!(flags & 0x700, 0x300 | 0x500);
-            let definition = !matches!(flags & 0x700, 0x400 | 0x500);
-            let id = match std::str::from_utf8(name).ok().and_then(|name| names.find(name)) {
-                Some(id) => id,
-                None if definition && let Some(spelled) = spelled.as_deref_mut() => {
-                    let next = names.symbol_count() + spelled.len();
-                    *spelled_ids.entry(name.as_ref()).or_insert_with(|| {
-                        spelled.push(String::from_utf8_lossy(name).into_owned());
-                        next
-                    })
-                }
-                None => continue,
-            };
-            let grouped = definition && flags & bald_llvm_wasm_metadata::wasm_metadata::COMDAT != 0;
-            let symbol = bald_wasm_load_symbols::Symbol::new(id, index, definition);
-            file_symbols.push(symbol.with_weak(weak).with_grouped(grouped));
-        }
-    }
+    let bitcode = bald_wasm_archive_lto::order::symbols(lto, names, spelled.as_deref_mut());
     let libraries: Vec<_> = (shared.1.iter())
         .map(|(at, defined)| (*at, defined.iter().filter_map(|name| names.find(name)).collect()))
         .collect();

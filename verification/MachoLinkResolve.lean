@@ -25,6 +25,8 @@ structure Claim where
   weak : Bool := false
   /-- No other image can see it. -/
   hidden : Bool := false
+  /-- Of the largest tentative definitions, only some are hidden. Apple's linker follows the first of them, LLD and Bald the last. -/
+  mixed : Bool := false
   deriving Repr, Inhabited, DecidableEq
 
 /-- The alignment that a file left to the linker, as ld64 chooses it. -/
@@ -34,12 +36,13 @@ def commonAlign (size align : Nat) : Nat :=
 
 /-- A definition beats tentative storage and a strong definition beats a
 weak one. Of two alike, tentative ones become the larger and the first weak one
-stands. It stays hidden only if both are. -/
+stands. A weak one stays hidden only if both are. A tentative one is as hidden as the larger, or as either if they have one size. -/
 def Claim.join : Join Claim := fun name old new =>
   match old.common, new.common with
   | some (n,a), some (m,b) =>
-    let hidden := old.hidden && new.hidden
-    .ok (n < m,{ old with common := some (max n m,max a b), hidden })
+    let common := some (max n m,max a b)
+    .ok (n < m,if n < m then { new with common } else if m < n then { old with common } else
+      { old with common, hidden := old.hidden || new.hidden, mixed := old.mixed || new.mixed || old.hidden != new.hidden })
   | some _, none => .ok (true,new)
   | none, some _ => .ok (false,old)
   | none, none =>

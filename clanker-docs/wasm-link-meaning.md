@@ -79,6 +79,8 @@ does anything else, the module is refused. The start function may also clear mem
   `Link.replaceable` says which: those that the module exports, unless `-Bsymbolic` is given. Without shared memory,
   thread-locals are not among them, as a loader cannot tell their addresses.
 - The bounds `__start_x` and `__stop_x` of a section with nothing in the module may be left to the loader, as wasm-ld does.
+- If segments `x` consist of strings, linkers may merge these. Then `__start_x` to `__stop_x` covers each of the strings and nothing else but zeros, in any order
+  (`Link.Encloses`). A thread-local segment `x` is not between the bounds, since it is part of the threads' block.
 - A name that a shared library on the command line supplies takes the place of a weak definition.
 
 `global_exact` draws out what this means for code that reads an address from a global. That the loader puts the right
@@ -151,6 +153,7 @@ and on the flag becoming 2 after everything else is written. A thread that runs 
 - A loaded archive member with nothing live in it keeps no constructor of its own. But if it lists a function that the module has anyway, as when it shares
   an `inline` constructor with a live file, wasm-ld runs that function for the member too: it checks whether the function is live, not the file.
   `Link.runs` says so, and Bald does the same since 2026-12-29.
+  The function may also come from a shared library. wasm-ld then calls its import once for each member that lists it.
 - An `inline` function can be a constructor in one file and an ordinary function in another. The file that keeps the COMDAT group may be the one that
   does not list it. A list of constructors names functions, so each entry runs what the link chose for the name, also if its own copy was discarded, and
   two entries run it twice (`Link.lists`). Only a local function goes with its group. A missing weak constructor traps.

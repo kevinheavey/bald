@@ -646,7 +646,7 @@ fn select_bitcode_archive_members<'link>(
         &eager,
         &roots.iter().filter_map(|root| names.find(root)).collect::<Vec<_>>(),
         names.len(),
-    )?;
+    );
     let mut selected_ir = Vec::new();
     for ((name, input), &selected) in std::mem::take(&mut state.bitcode_members).into_iter().zip(&selected) {
         if selected.is_some() {

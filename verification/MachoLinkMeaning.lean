@@ -99,6 +99,8 @@ structure Link where
   strict : HashSet String
   /-- For each piece the optimization hints about instructions in it, by their offsets. -/
   hints : Array (List (Nat × List Nat))
+  /-- Functions and exception tables that can share an address with others, since nobody can tell. -/
+  unseen : HashSet Nat
   deriving Inhabited
 
 /-- Share out the hints of all files among the pieces. A linker cannot use one about several pieces. -/
@@ -115,9 +117,51 @@ def hintsOf (j : Job) (pieces : Pieces) : Array (List (Nat × List Nat)) := Id.r
           out := out.modify i ((kind,offsets) :: ·)
   return out
 
+/-- A definition that the link may hide, since its compiler needs no address of its own for it: N_WEAK_DEF with N_WEAK_REF, from C++ templates
+and inline functions. Swift promises an address of its own only to functions that Objective-C calls. -/
+def _root_.MachoLink.Symbol.anonymous (s : Symbol) : Bool :=
+  s.desc &&& 0xc0 == 0xc0 && !s.hidden || s.name.startsWith "_$s" && !s.name.endsWith "To"
+
+/-- Functions that other images do not see, and whose address nothing takes but calls. Linkers for macOS make one of several that do
+the same. These then have one unwind record, and so one exception table. -/
+def unseenOf (j : Job) (pieces : Pieces) : HashSet Nat := Id.run do
+  let r := j.resolved
+  -- Names of which some definition isn't anonymous.
+  let mut named : HashSet String := {}
+  let mut free : HashSet Nat := {}
+  let mut seen : HashSet Nat := {}
+  for f in r.files do
+    for s in f.symbols do
+      if let .inside _ := s.location then
+        if s.external && !s.anonymous then named := named.insert s.name
+  for f in r.files, file in [0:r.files.size] do
+    for s in f.symbols do
+      if let .inside k := s.location then
+        if let some (i,_) := pieces.locate r file k s.value then
+          if s.external && !named.contains s.name then free := free.insert i
+          if s.external && !s.hidden && s.desc &&& 0xc0 != 0xc0 then seen := seen.insert i
+  for p in pieces.all do
+    if let some file := p.file then
+      if p.isFrame || p.segment == "__DWARF" then continue
+      for q in p.fixups do
+        if ((Reloc.rule j.arch q.kind).map (·.reach)) = some .call then continue
+        -- A label of the compiler stands for the function that it is in.
+        let (own,label) := match q.target with
+          | .symbol k => match r.referent file k with
+            | .global name => (named.contains name,false)
+            | .own f k => match (r.files[f]?).bind (·.symbols[k]?) with
+              | some s => (!s.anonymous && !s.name.startsWith "l",s.name.startsWith "l")
+              | none => (true,false)
+          | .section_ _ => (false,true)
+        for e in ends r.files[file]! q (p.address+q.offset) ((CoreLink.field p.data q.offset q.kind.width).toOption.getD 0) do
+          if let some (i,_) := pieces.reach r file e then
+            if own || label && !free.contains i then seen := seen.insert i
+  return HashSet.ofList ((List.range pieces.all.size).filter fun i =>
+    (pieces.all[i]!.flags &&& 0x80000400 != 0 || pieces.all[i]!.name == "__gcc_except_tab") && !seen.contains i)
+
 def Link.make (j : Job) : Result Link := do
   let pieces ← Pieces.make j.resolved
-  return ⟨j,pieces,j.strict,hintsOf j pieces⟩
+  return ⟨j,pieces,j.strict,hintsOf j pieces,unseenOf j pieces⟩
 
 /-- A definition that no other file can have as well: neither weak nor tentative. -/
 def _root_.MachoLink.Symbol.strong (s : Symbol) : Bool := s.claim.any fun c => !c.weak && c.common.isNone
@@ -487,9 +531,36 @@ structure Filled (x : Seen) (im : Image) (p : Piece) (a : Nat) (outs : List Relo
   pointers : ∀ y ∈ p.fixups.toList.zip outs, ∀ file ∈ p.file, ∀ ws ∈ l.wanted im x.view.base file y.2, x.words (a+y.1.offset) ∈ ws
   alone : ∀ q ∈ x.view.pointers.toList, a < q.address+8 → q.address < a+p.size → ∃ o ∈ filled outs, q.address = a+o
 
-/-- **Pointers.** dyld is asked for the addresses that the fields need, and for no others there. -/
-def Pointers (x : Seen) (im : Image) : Prop :=
-  ∀ i a outs, im.at i = some a → l.outputs x im i a = .ok outs → l.Filled x im l.pieces.all[i]! a outs
+/-- Functions that run at load, or for type 10 at exit, as the inputs order them. -/
+def runs (type : Nat) : List (Piece × Nat × Fixup) :=
+  l.pieces.all.toList.flatMap fun p => match p.file with
+    | some file => if p.flags%256 == type && !l.job.lost p then
+        (p.fixups.toList.mergeSort fun a b => a.offset ≤ b.offset).map (p,file,·) else []
+    | none => []
+
+/-- The names that kept pieces, initializers and the unwind records of functions refer to. -/
+def uses (im : Image) : List String :=
+  let name (r : Referent) : Option String := match r with
+    | .global name => some name
+    | .own .. => none
+  ((List.range l.pieces.all.size).flatMap fun i => if (im.at i).isNone then [] else
+    let p := l.pieces.all[i]!
+    p.file.toList.flatMap fun file => p.fixups.toList.flatMap fun q => (q.target :: q.kind.minus.toList).filterMap fun
+      | .symbol k => name (l.job.resolved.referent file k)
+      | _ => none) ++
+  ((l.runs 9 ++ l.runs 0xa).filterMap fun f => match f.2.2.target with
+    | .symbol k => name (l.job.resolved.referent f.2.1 k)
+    | _ => none) ++
+  l.pieces.functions.toList.filterMap fun f => f.personality.bind name
+
+/-- **Pointers.** dyld is asked for the addresses that the fields need. -/
+structure Pointers (x : Seen) (im : Image) : Prop where
+  /-- In each piece it fills in those, and nothing else. -/
+  pieces : ∀ i a outs, im.at i = some a → l.outputs x im i a = .ok outs → l.Filled x im l.pieces.all[i]! a outs
+  /-- Without a name that it needs at the start, dyld ends the program. So something has to use that name. Pointers that dyld
+  fills in at the first call need its function for that. -/
+  used : ∀ q ∈ x.view.pointers.toList, ∀ o name addend, q.word = .bind o name addend false → q.stage.rank ≠ 1 →
+    name ∈ l.uses im ∨ name = "dyld_stub_binder" ∧ ∃ p ∈ x.view.pointers.toList, p.stage.rank = 2
 
 /-- Memory from `a` holds the bytes `d`, or zeros if there are none. -/
 def Holds (x : Seen) (i a : Nat) (outs : List Reloc.Output) (d : ByteArray) : Prop :=
@@ -570,29 +641,30 @@ def names (p : Piece) : List (String × String) :=
 /-- What matters of a section's type: zeros, functions to run at load and at exit, and the three kinds of thread-local sections. -/
 def kindOf (flags : Nat) : Nat := if [9,0xa,0x11,0x12,0x13].contains (flags%256) then flags%256 else 0
 
+/-- What the address of a piece has to have in common with the one in its file. A string in the middle of an aligned section is only
+known to be aligned as far as its offset there. -/
+def seat (p : Piece) : Nat := if p.flags%256 == 2 then Nat.gcd p.start (max p.align 1) else max p.align 1
+
 /-- A piece at an address is in a section for it. -/
 structure Placed (sections : List OutputSection) (p : Piece) (a : Nat) : Prop where
-  aligned : a%max p.align 1 = p.start%max p.align 1
+  aligned : a%seat p = p.start%seat p
   inside : ∃ s ∈ sections, s.address ≤ a ∧ a+p.size ≤ s.address+s.size ∧ (s.segment,s.name) ∈ names p ∧
     (kindOf s.flags = kindOf p.flags ∨ p.size = 0) ∧ (p.flags &&& 0x80000400 ≠ 0 → s.code = true)
 
-/-- Whether two pieces may have bytes in common. -/
-def May (p q : Piece) (a c : Nat) : Prop := Apart a p.size c q.size ∨ constant p = true ∧ constant q = true
+/-- Whether a piece may have bytes in common with others: constants, and functions whose address nobody can tell. Each still has to be right. -/
+def shares (i : Nat) : Bool := constant l.pieces.all[i]! || l.unseen.contains i
+
+/-- Whether two pieces may be at these addresses. -/
+def May (i j a c : Nat) : Prop :=
+  Apart a l.pieces.all[i]!.size c l.pieces.all[j]!.size ∨ l.shares i = true ∧ l.shares j = true
 
 /-- **Addresses.** Exactly the kept pieces have one, in a section for them and apart from each other. -/
 structure Places (kept : Nat → Prop) (sections : List OutputSection) (im : Image) : Prop where
   all : ∀ i, (im.at i).isSome = true ↔ kept i
   placed : ∀ i a, im.at i = some a → Placed sections l.pieces.all[i]! a
-  apart : ∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j → May l.pieces.all[i]! l.pieces.all[j]! a c
+  apart : ∀ i j a c, im.at i = some a → im.at j = some c → i ≠ j → l.May i j a c
 
 /-! ## Startup -/
-
-/-- Functions that run at load, or for type 10 at exit, as the inputs order them. -/
-def runs (type : Nat) : List (Piece × Nat × Fixup) :=
-  l.pieces.all.toList.flatMap fun p => match p.file with
-    | some file => if p.flags%256 == type && !l.job.lost p then
-        (p.fixups.toList.mergeSort fun a b => a.offset ≤ b.offset).map (p,file,·) else []
-    | none => []
 
 /-- What dyld calls at load, or for type 10 at exit, in order. -/
 def called (x : Seen) (type : Nat) : List Words :=
@@ -605,6 +677,15 @@ def starts (x : Seen) (im : Image) (f : Piece × Nat × Fixup) : List Words :=
   match l.field x im f.1 f.2.1 0 f.2.2 {} with
   | .ok out => (l.wanted im x.view.base f.2.1 out).getD []
   | .error _ => []
+
+/-- `__init_offsets` can't ask dyld for a name. If another image's definition may replace the function, its entry leads there like a call. -/
+def Through (x : Seen) (im : Image) (f : Piece × Nat × Fixup) : Words → Prop
+  | [(0,.here a 0)] => f.2.2.addend = 0 ∧ (CoreLink.field f.1.data f.2.2.offset 8).toOption = some 0 ∧
+      ∃ k ∈ symbolOf f.2.2, l.Leads x im (l.job.resolved.referent f.2.1 k) 3 a
+  | _ => False
+
+instance (x : Seen) (im : Image) (f : Piece × Nat × Fixup) (ws : Words) : Decidable (l.Through x im f ws) := by
+  unfold Through; split <;> infer_instance
 
 /-- Two lists agree member by member. -/
 def Along (r : α → β → Prop) : List α → List β → Prop
@@ -624,7 +705,7 @@ structure Starting (x : Seen) (im : Image) : Prop where
     | some (.main a stack) => l.job.options.kind = .program ∧ stack = l.job.options.stack ∧
       l.Leads x im (l.job.resolved.named l.job.options.entry) 3 a
     | some (.thread _) => False
-  begins : Along (fun f ws => ws ∈ l.starts x im f) (l.runs 9) (called x 9)
+  begins : Along (fun f ws => ws ∈ l.starts x im f ∨ l.Through x im f ws) (l.runs 9) (called x 9)
   ends : Along (fun f ws => ws ∈ l.starts x im f) (l.runs 0xa) (called x 0xa)
 
 /-! ## Names for other images -/
@@ -645,6 +726,11 @@ def offer (x : Seen) (im : Image) (g : Global Claim) : Option Export := do
       | some f => .resolver a.toNat f
       | none => if thread then .threadLocal a.toNat else .regular a.toNat,weak⟩
   | _ => let _ := c; none
+
+/-- Whether an export is the one offered. No image can replace a number, so that one needs no mark for a weak definition. -/
+def Same (o e : Export) : Prop := e = o ∨ (o.target matches .absolute _) = true ∧ e = { o with weak := false }
+
+instance (o e : Export) : Decidable (Same o e) := inferInstanceAs (Decidable (_ ∨ _))
 
 /-- The same for a name that this image passes on. -/
 def passes (x : Seen) (e : Export) : Prop :=
@@ -667,7 +753,7 @@ structure Exports (x : Seen) (im : Image) : Prop where
     (∃ f ∈ x.view.exports.toList, f.name = e.name) ∨ x.view.kind = 2 ∧ e.weak = false ∧ View.mangled e.name = true
   true_ : ∀ e ∈ x.view.exports.toList, l.passes x e ∨
     (e.name = headerName ∧ x.view.kind = 2 ∧ e.target = .regular x.view.base) ∨
-    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.visible g.name = true ∧ l.offer x im g = some e
+    ∃ g ∈ l.job.resolved.table.find? e.name, l.job.perhaps g.name = true ∧ ∃ o ∈ l.offer x im g, Same o e
   passed : ∀ r ∈ l.job.reexports, ∃ e ∈ x.view.exports.toList, e.name = r.1
   /-- dyld learns which definitions here replace a library's weak ones. -/
   replaces : ∀ e ∈ x.view.exports.toList, e.weak = false → isPassed e = false →
@@ -735,7 +821,9 @@ structure Libraries (x : Seen) : Prop where
     (x.view.dependencies[k]?.any fun d => d.installName == y.library.installName) = true →
     let uses := x.view.imports.filter (·.2.1 == .library k)
     uses = [] ∨ (uses.all (·.2.2) = (x.view.dependencies[k]?.any (·.loading == .weak)))
-  order : (x.view.dependencies.toList.map fun d => l.job.linked.toList.findIdx (·.library.installName == d.installName)).Pairwise (· < ·)
+  /-- Nothing says how to order those that only objects ask for. -/
+  order : ((x.view.dependencies.toList.map fun d => l.job.linked.toList.findIdx (·.library.installName == d.installName)).filter
+    fun k => !(l.job.linked[k]?).any (·.implicit)).Pairwise (· < ·)
 
 /-! ## The whole file -/
 

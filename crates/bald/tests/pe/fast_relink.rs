@@ -2466,11 +2466,15 @@ fn an_unreferenced_name_in_an_empty_section_keeps_no_boundary() {
 
 /// A one-resource `.res` file: RCDATA 1, US English, holding `data`.
 fn resource_file(data: &[u8]) -> Vec<u8> {
+    resource_with_id(1, data)
+}
+
+fn resource_with_id(id: u16, data: &[u8]) -> Vec<u8> {
     let mut out = vec![0, 0, 0, 0, 32, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0];
     out.resize(32, 0);
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out.extend_from_slice(&32u32.to_le_bytes());
-    for value in [0xffff, 10, 0xffff, 1] {
+    for value in [0xffff, 10, 0xffff, id] {
         out.extend_from_slice(&u16::to_le_bytes(value));
     }
     out.extend_from_slice(&0u32.to_le_bytes());
@@ -2511,6 +2515,44 @@ fn a_changed_res_input_patches() {
     assert_patched(&link_replacing(&t, &o, &extra), "a changed .res input");
     assert_eq!(first_resource(&t.path("app.exe")), b"version 4.5.4 candidate");
     assert_exit(&t, 42);
+}
+
+/// Rebuilding a resource section reads the untouched files again.
+#[test]
+fn a_changed_resource_keeps_the_other_resource_under_chroot() {
+    let Some(t) = P::with_tools() else { return };
+    let root = t.path("root");
+    fs::create_dir(&root).unwrap();
+    let entry = t.cc("entry.s", ".text\n.globl entry\nentry: ret\n");
+    fs::copy(entry, root.join("entry.obj")).unwrap();
+    fs::write(root.join("other.res"), resource_with_id(2, b"unchanged")).unwrap();
+    let link = |output: &str, cache: &Path| {
+        run_link(
+            Command::new(bald_executable())
+                .current_dir(t.path(""))
+                .arg(format!("--chroot={}", root.display()))
+                .args([
+                    "--no-fork",
+                    "--stats",
+                    "--incremental",
+                    "/nodefaultlib",
+                    "/entry:entry",
+                    "/subsystem:console",
+                    "/timestamp:0",
+                ])
+                .args(["/entry.obj", "/changed.res", "/other.res", "-o", output])
+                .env("BALD_CACHE", cache),
+        )
+    };
+    fs::write(root.join("changed.res"), resource_file(b"original")).unwrap();
+    let cache = t.path("cache");
+    link("/out", &cache);
+    fs::write(root.join("changed.res"), resource_file(b"new data")).unwrap();
+    assert_patched(&link("/out", &cache), "one rooted resource changed");
+    link("/fresh", Path::new("0"));
+    assert_eq!(first_resource(&root.join("out")), b"new data");
+    assert!(fs::read(root.join("out")).unwrap() == fs::read(root.join("fresh")).unwrap());
+    assert!(null(&link("/out", &cache)));
 }
 
 /// The image's header names where the resource directory starts. Resources

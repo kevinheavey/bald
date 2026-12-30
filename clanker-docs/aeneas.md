@@ -166,6 +166,9 @@ more things keep a catalog short:
   for the shipped one. An edit in another crate than the translated one still
   goes through Cargo. Lints don't apply to the edited crate, so an edit may leave
   a variable unused.
+- `scripts/check-mutants.py` compiles the edits that are new or whose file changed, without
+  Charon or Lean. The full pre-commit check runs it, since CI makes the edits only
+  after a push.
 - `--format A --format B` checks catalogs in turn with one build of the workspace,
   which takes minutes on a CI machine.
 - At most four processes run at once, but more jobs than that may wait for each
@@ -2393,6 +2396,9 @@ and [LeFields](../verification/aeneas/LeFields.lean).
   give it, and fails only past a million types.
 - [WasmPlaceAll](../verification/aeneas/WasmPlaceAll.lean): Bald's data segments are aligned, one after another and apart, with merged
   strings in pools. [More](wasm-link-claim.md#where-bald-places-data).
+- [WasmRange](../verification/aeneas/WasmRange.lean): `__start_x` and `__stop_x` are the first start and the last end of the section's segments. `ranges` takes
+  the segments as an iterator and where each one is as a closure, so the proof needs nothing about objects or pools.
+  [More](wasm-link-claim.md#the-stack-the-heap-and-the-names-of-these-places).
 - [WasmReplayMeaning](../verification/aeneas/WasmReplayMeaning.lean): Bald reads files, and loads archive members, in the
   Lean linker's order. [What it says and assumes](wasm-link-claim.md#the-order-of-the-files). A structure that holds a `dyn Fn` lives in a
   higher universe, so [WasmReplay](../verification/aeneas/WasmReplay.lean) has its own `bind_ok`, and `folds` and `walks` for loops over slices.
@@ -2402,7 +2408,15 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 - [WasmPermute](../verification/aeneas/WasmPermute.lean): a permutation carried out in place by following its cycles, for any two slices.
   [WasmReorder](../verification/aeneas/WasmReorder.lean) and [WasmFirsts](../verification/aeneas/WasmFirsts.lean): the table of definitions
   follows. The second derives what `hashbrown` maps do from the model in the catalog (`inserts`, `finds`).
+- [WasmNamed](../verification/aeneas/WasmNamed.lean): an interner over a `hashbrown` table, or several of them (`Made`, `Interned`). In the catalog's
+  model an entry is only found by the hash that it was given. [WasmOffers](../verification/aeneas/WasmOffers.lean): lists put one after another in
+  one `Vec`, and cut apart again.
+- [WasmMeet](../verification/aeneas/WasmMeet.lean): the numbers of a file's names. A trait that is implemented for a structure with `&mut` fields has a wrong
+  type in Lean. So `Numbers` has its state as an associated type and passes it on its own. A function that hands two `&mut` parameters on returns them in another
+  order than one that is generic over the state, unless the state comes first.
 - [WasmChosen](../verification/aeneas/WasmChosen.lean): the results about selection in one theorem, over two translations (`uses`).
+- [WasmRounds](../verification/aeneas/WasmRounds.lean): invariants of a loop that is too large to translate, with one theorem for each step.
+  [WasmSelected](../verification/aeneas/WasmSelected.lean): the result in the terms of the later stages.
 - [WasmTypeWriters](../verification/aeneas/WasmTypeWriters.lean): table types are
   written as `tableType` writes them, and a file's moved type section as
   `funcType.vec` writes the renamed types. When only used types are kept, each
@@ -2420,6 +2434,8 @@ and [LeFields](../verification/aeneas/LeFields.lean).
 
 - [WasmLinkerOrder](../verification/aeneas/WasmLinkerOrder.lean): Bald runs the constructors that `Link.running` lists, by priority and
   then in the order of the files. The theorem takes any iterator of files and any closure that says what a symbol stands for.
+  [WasmReachRuns](../verification/aeneas/WasmReachRuns.lean) is about the closure that `walk` passes: it finds a function for the symbols that `Link.lists` and
+  `Link.runs` count (`runs_counted`). `Sources` lists what that takes from the reader of objects and from selection.
 - [WasmLinkerBodies](../verification/aeneas/WasmLinkerBodies.lean): the body of `__wasm_call_ctors` reads back (`ops?`) as one call of each
   constructor and a `drop` for each result, and that of an exported command as what `Link.IsCommand` asks for. For another function that a linker writes,
   show with `Puts` that its bytes are the `Op.code` of some instructions: `ops_code` in [WasmLinkWritten](../verification/WasmLinkWritten.lean) says that these are read back.
@@ -2466,6 +2482,9 @@ from the types that it returns.
   goes elsewhere. If the table is large enough, each segment that fills a table fits in it (`WasmImportSpaces.table_size` has the size). The entries start at `__table_base` or at `--table-base`. Left out are modules with 64-bit memory that take `__table_base32` from a loader, which the claim doesn't know.
 - [WasmGlobalSpace](../verification/aeneas/WasmGlobalSpace.lean)`.global_placed`: a global that Bald copies is the one of its file, and its number counts imports, the linker's own
   globals and those copied before it. `Reads` says what the reader of objects and relocations owe.
+- [WasmSectionTidy](../verification/aeneas/WasmSectionTidy.lean): the globals that Bald makes itself (`made_valid`) and its two segments (`taken_valid`, `declared_valid`) obey
+  the typing rules of WebAssembly, if functions are in range and the table is one for functions. [WasmLinkTidy](../verification/WasmLinkTidy.lean) has the part without Rust, also
+  for other linkers.
 - [WasmFileWhole](../verification/aeneas/WasmFileWhole.lean)`.file_encoded`: stage `Encoded` for Bald's file, given the start from `WasmPrefixSteps.emit_laid`, what the code and data
   sections read as (stream 135), and that custom sections are appended as such (stream 140). Links that stream more than 1 MiB of data to the file don't join
   the sections in memory, so the theorem doesn't cover them.
@@ -2873,6 +2892,8 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   out the private tail. In a 32-bit image a number that needs more bits is refused. For 64 bits,
   these are the bytes of `segmentRecords` in the reference, which has no 32-bit images. The
   theorem assumes that the records' names were cut to 16 bytes.
+- The libraries that an image loads, from `bald-macho-dylib-plan`: one for each install name, which of them are weak, and which
+  are left out. [The claim about links](macho-link-claim.md#libraries) lists the theorems.
 - The whole header, from the same crate. If `write_commands` succeeds, the file starts with the header and the load commands
   that its input asks for, and keeps all other bytes (`commands_written` in
   [MachoCommandWhole](../verification/aeneas/MachoCommandWhole.lean)). The modules before it have one theorem for each writer:
@@ -2892,6 +2913,10 @@ and [crates-aeneas-macho-mutations.tsv](../scripts/crates-aeneas-macho-mutations
   symbols of an object are the ones that the Lean linker reads ([what differs](macho-link-claim.md#reading-objects)). The proofs read a successful run backwards
   ([ParseRun](../verification/aeneas/ParseRun.lean)): each step of the Rust has succeeded and so has each step of the Lean linker, so refusals need no theorem.
   Aeneas took too long for the whole parser in one function. Now each load command and each check has its own, which made parsing 0.4 % cheaper.
+- [MachoCutWhole](../verification/aeneas/MachoCutWhole.lean), from `bald-macho-atom-cut`: for any proposed offsets, the pieces that Bald cuts the sections of an object into are
+  [runs of the Lean linker's](macho-link-claim.md#cutting-sections-into-pieces) (`read_cut_ok`). Each step has a module: `order` and `number` (MachoCutNumber), `protect`, `retarget`,
+  the two ways to give out relocations (MachoCutShare), `rebuild` and `place_symbols`. [MachoCutLoops](../verification/aeneas/MachoCutLoops.lean) has the general lemmas about loops over
+  `iter_mut` (`Walked`). `number` stops at 2^24 pieces, so no theorem needs an assumption about their number.
 - [MachoFatChoice](../verification/aeneas/MachoFatChoice.lean), from `bald-macho-fat`: which slice of a
   universal file a link takes, for any number of slices that lie in the file. The reference reads
   the same bytes for it.
@@ -3172,8 +3197,19 @@ within the end of the code.
   reads back the entries left after folding, and every address finds the
   rules that it had before.
 
-The entries themselves, from `bald-macho-unwind-write`:
+The entries themselves, from `bald-macho-unwind-write`. These theorems are about any link that Bald accepts:
 
+- [UnwindFits](../verification/aeneas/UnwindFits.lean): the unwinder finds the record of each function in the finished image, as the stage `Unwinding` of
+  [the claim](macho-link-claim.md#unwinding) asks (`unwinding`). `Fits` is what the steps before owe: where sections and cells are, what the compact records of the
+  objects say, and the records of the finished `__eh_frame`. It holds on [real links](macho-link-claim.md#unwinding).
+- [UnwindWhole](../verification/aeneas/UnwindWhole.lean): `unwind_info` returns a table in which a lookup finds each function's own entry: that of its compact record,
+  or else one that leads to its record in `__eh_frame` (`whole_run`). An entry without any rules only stands if there is neither.
+- [UnwindFields](../verification/aeneas/UnwindFields.lean) and [UnwindPerson](../verification/aeneas/UnwindPerson.lean): the function, exception table and
+  personality function of a compact record, from its relocations and the object's symbols. The symbols that Bald keeps for later records change nothing.
+  [UnwindEntry](../verification/aeneas/UnwindEntry.lean) and [UnwindObject](../verification/aeneas/UnwindObject.lean) put a record's fields together, then those of all objects.
+- [UnwindSort](../verification/aeneas/UnwindSort.lean), [UnwindAdded](../verification/aeneas/UnwindAdded.lean), [UnwindMerging](../verification/aeneas/UnwindMerging.lean) and
+  [UnwindComplete](../verification/aeneas/UnwindComplete.lean): `complete_entries` sorts the entries, adds those of functions that only have a record in `__eh_frame`,
+  and at each address keeps the one that counts.
 - [UnwindMerge](../verification/aeneas/UnwindMerge.lean): kept and added compact
   unwind entries merge in the order of a stable sort, for any number of entries. The first entry at each address is a
   function if there is one.
@@ -3204,11 +3240,8 @@ The frames themselves, also from `bald-macho-unwind`:
 
 These functions of the same part have no theorem yet. Tests cover them:
 
-- `write_unwind_info`, `object_entries`, `complete_entries`, `complete_added` and
-  `personalities` in `bald-macho-unwind-write` collect the entries and pass them to
-  the proved functions. They use `FxHashMap`, `dyn Fn`, Rayon's sort and the types of
-  the whole link, which Aeneas does not translate. No theorem says that they find
-  every entry. `UnwindFinish` assumes that its input is sorted.
+- `complete_added` in `bald-macho-unwind-write` adds the entries of changed functions to an old table. Only its parts are proved.
+- `symbol_at` in `bald-macho-input` finds the symbol at an address. `UnwindPerson` holds for any answers that it gives.
 - `publish_table` in `bald-macho-incr-tables` copies the proved table into an
   image, and `pad_frames` in `bald-macho-incr-clear` pads a patched one. Both work on an
   `Overlay` of a mapped file. `pad_frames` writes the CIE that `UnwindPad` covers, but has its

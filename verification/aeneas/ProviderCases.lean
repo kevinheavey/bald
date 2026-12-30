@@ -51,6 +51,8 @@ def ProviderDomain := grouped (zeros 1) distinct
 def ProviderOutside := entered distinct 2
 def ProviderTwice := entered shared 2
 def ProviderSingle := choice ((order single [false,false,true]).first_unselected_provider 0#usize)
+/-- No member defines the last name. -/
+def ProviderFirst := choice ((order single [true,true,true]).first_provider 2#usize)
 def ProviderOrder := choice ((order several [false,false,false]).first_unselected_provider 1#usize)
 def ProviderSelect :=
   match ((order several [false,false,false]).select_member 1#usize).match with | .ok (b,o) => some (b,o.selected.val) | _ => none

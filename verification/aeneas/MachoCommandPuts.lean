@@ -1,7 +1,7 @@
 import MachoSegmentWords
 import MachoRpath
 import MachoLinkLoads
-import LoopRounds
+import LoopInverse
 
 /-! What the parts of Bald's writer of load commands leave in the file, if they return: the bytes so far, more behind them, and nothing else changed. -/
 open Aeneas Aeneas.Std Result
@@ -11,6 +11,7 @@ open MachoOctets (octets step)
 open MachoWriteAt (word32 word64)
 open bald_macho_commands
 namespace MachoCommandPuts
+export LoopInverse (got rounds)
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
@@ -86,28 +87,6 @@ theorem put_did {z out off d} (h : On z out off d) {b : Slice Std.U8} {out' off'
 def words (l : List Std.U32) : List (Nat × Nat) := l.map fun x => (4,x.val)
 
 theorem fields_append (a b : List (Nat × Nat)) : fields (a ++ b) = fields a ++ fields b := by simp [fields]
-
-/-- What a loop leaves if each round keeps an invariant and gets closer to the end. -/
-theorem rounds {α β : Type} {body : α → Result (ControlFlow α β)} {keeps : α → Prop} {left : α → Nat} {post : β → Prop}
-    (go : ∀ x y, keeps x → body x = ok (.cont y) → keeps y ∧ left y < left x) (stop : ∀ x r, keeps x → body x = ok (.done r) → post r) :
-    ∀ x r, keeps x → loop body x = ok r → post r := by
-  intro x
-  induction n : left x using Nat.strongRecOn generalizing x with
-  | _ n ih =>
-    intro r k run
-    cases first : body x with
-    | ret c =>
-      cases c with
-      | done q =>
-        rw [LoopRounds.last first] at run
-        obtain rfl : q = r := by simpa using run
-        exact stop _ _ k first
-      | cont y =>
-        rw [LoopRounds.more first] at run
-        obtain ⟨k',less⟩ := go _ _ k first
-        exact ih (left y) (n ▸ less) y rfl r k' run
-    | vis => rw [loop.eq_def,first] at run; simp at run
-    | div => rw [loop.eq_def,first] at run; simp at run
 
 /-- A loop that writes the bytes of each item. `it n` is the iterator before item `n`, and `good r out off` says that the loop ended well. -/
 theorem each {ι β γ : Type} {z d} {l : List γ} {bytes : γ → List UInt8} {it : Nat → ι} {good : β → Slice Std.U8 → Std.Usize → Prop}
@@ -285,7 +264,6 @@ theorem zeros_did {z out off d} (h : On z out off d) {n : Std.Usize} {out' off'}
 
 /-! ## Commands with a name -/
 
-theorem got {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
 
 
 /-- A `?` on a value and on an error. -/

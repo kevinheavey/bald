@@ -13,11 +13,13 @@ open CoreLink
 /-! ## A right module -/
 
 /-- An object file as a linker takes it. Globals that hold addresses are as wide as addresses, though Clang 18 declares those of
-the GOT with 32 bits for wasm64 too. -/
+the GOT with 32 bits for wasm64 too. Code may refer to every function, as it's the linker that has to declare them. -/
 def linked (m : Module) : Module :=
-  {m with imports := m.imports.map fun i => match i.item with
+  let imports := m.imports.map fun i => match i.item with
     | .global g => if i.module.startsWith "GOT." then {i with item := .global {g with type := pointerType m}} else i
-    | _ => i}
+    | _ => i
+  let functions := (Meaning.importsOf m Meaning.isFunc).size+m.functions.size
+  {m with imports, elements := m.elements.push ⟨.declared, Tables.functionType, (Array.range functions).map Tables.functionRef⟩}
 
 /-- Each index of something that a linker renumbers has a relocation in each function, which names what stands there. Without one, a
 linker cannot know that a number is an index. -/

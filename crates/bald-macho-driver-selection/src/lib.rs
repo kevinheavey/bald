@@ -1,4 +1,5 @@
 //! Register lazy names in input order and resolve loaded members immediately.
+pub mod ordered;
 
 /// Issued once per member by the first successful insertion into `pulled`.
 /// The handle travels down the reference stack until all dependencies finish.
@@ -24,24 +25,33 @@ impl Selected {
     }
 }
 
-/// The names that members define, by ID. An ID is the place of the name's first definition.
-struct Names<'a> {
+/// What the walk asks about names.
+trait Names {
+    fn define(&mut self, names: impl IntoIterator<Item = usize>);
+    /// The member that a reference to the name loads now, if any.
+    fn refer(&mut self, id: usize) -> Option<usize>;
+}
+
+/// The names that members define, by ID.
+struct Known<'a> {
     /// The first member that defines each name, or `usize::MAX`.
     definers: &'a [usize],
     defined: Vec<bool>,
-    /// A bit for each name that will load its member once it is registered.
-    pending: Vec<u64>,
     pulled: Vec<bool>,
 }
 
-impl Names<'_> {
+impl<'a> Known<'a> {
+    fn new(definers: &'a [usize], pulled: Vec<bool>) -> Self {
+        Self { definers, defined: vec![false; definers.len()], pulled }
+    }
+
     fn define(&mut self, names: impl IntoIterator<Item = usize>) {
         for id in names {
             self.defined[id] = true;
         }
     }
 
-    /// The member that has to be loaded now for the name, if any.
+    /// The member that has to be loaded for the name, if any.
     fn pull(&mut self, id: usize) -> Option<usize> {
         let member = self.definers[id];
         if self.defined[id] || member == usize::MAX || self.pulled[member] {
@@ -50,17 +60,18 @@ impl Names<'_> {
         self.pulled[member] = true;
         Some(member)
     }
+}
 
-    /// The same for a reference while the names up to `registered` are known.
-    /// Another name loads its member later.
-    fn refer(&mut self, id: usize, registered: usize) -> Option<usize> {
-        if id <= registered {
-            return self.pull(id);
-        }
-        self.wait(id);
-        None
-    }
+/// Names that are registered in the order of their IDs.
+struct Rising<'a> {
+    known: Known<'a>,
+    /// A bit for each name that will load its member once it is registered.
+    pending: Vec<u64>,
+    /// The last registered name.
+    last: usize,
+}
 
+impl Rising<'_> {
     fn wait(&mut self, id: usize) {
         self.pending[id / 64] |= 1 << (id % 64);
     }
@@ -76,10 +87,25 @@ impl Names<'_> {
             }
             self.pending[*word] = bits & (bits - 1);
             let id = *word * 64 + bits.trailing_zeros() as usize;
-            if let Some(member) = self.pull(id) {
+            if let Some(member) = self.known.pull(id) {
+                self.last = id;
                 return Some((member, id));
             }
         }
+        None
+    }
+}
+
+impl Names for Rising<'_> {
+    fn define(&mut self, names: impl IntoIterator<Item = usize>) {
+        self.known.define(names);
+    }
+
+    fn refer(&mut self, id: usize) -> Option<usize> {
+        if id <= self.last {
+            return self.known.pull(id);
+        }
+        self.wait(id);
         None
     }
 }
@@ -95,18 +121,18 @@ pub struct Inputs<'a> {
     pub forced: &'a [usize],
 }
 
-struct Walk<'a, F, L> {
+struct Walk<'a, N, F, L> {
     undefined: &'a [Vec<usize>],
     defined: F,
     loaded: L,
-    names: Names<'a>,
+    names: N,
     /// Loaded members whose references aren't all done, and how many are.
     stack: Vec<(Selected, usize)>,
     read: usize,
     ordered: Vec<Selected>,
 }
 
-impl<D: IntoIterator<Item = usize>, F: Fn(usize) -> D, L: FnMut(usize, Option<usize>)> Walk<'_, F, L> {
+impl<N: Names, D: IntoIterator<Item = usize>, F: Fn(usize) -> D, L: FnMut(usize, Option<usize>)> Walk<'_, N, F, L> {
     fn load(&mut self, member: usize, reason: Option<usize>) {
         (self.loaded)(member, reason);
         self.names.define((self.defined)(member));
@@ -114,9 +140,8 @@ impl<D: IntoIterator<Item = usize>, F: Fn(usize) -> D, L: FnMut(usize, Option<us
         self.read += 1;
     }
 
-    /// Load what the references of the loaded members ask for, with the names
-    /// up to `registered`.
-    fn follow(&mut self, registered: usize) {
+    /// Load what the references of the loaded members ask for.
+    fn follow(&mut self) {
         while let Some((selected, next)) = self.stack.last_mut() {
             let references = &self.undefined[selected.member];
             if *next == references.len() {
@@ -125,7 +150,7 @@ impl<D: IntoIterator<Item = usize>, F: Fn(usize) -> D, L: FnMut(usize, Option<us
             }
             let id = references[*next];
             *next += 1;
-            if let Some(member) = self.names.refer(id, registered) {
+            if let Some(member) = self.names.refer(id) {
                 self.load(member, Some(id));
             }
         }
@@ -144,32 +169,29 @@ pub fn extract<D: IntoIterator<Item = usize>>(
     defined: impl Fn(usize) -> D,
     loaded: impl FnMut(usize, Option<usize>),
 ) -> Vec<Selected> {
-    let count = input.definers.len();
-    let mut names = Names {
-        definers: input.definers,
-        defined: vec![false; count],
-        pending: vec![0; count.div_ceil(64)],
-        pulled: vec![false; input.undefined.len()],
+    let mut names = Rising {
+        known: Known::new(input.definers, vec![false; input.undefined.len()]),
+        pending: vec![0; input.definers.len().div_ceil(64)],
+        last: usize::MAX,
     };
-    names.define(eager);
+    names.known.define(eager);
     for id in roots {
         names.wait(id);
     }
     // None of them is loaded for a reference of another.
     for &member in input.forced {
-        names.pulled[member] = true;
+        names.known.pulled[member] = true;
     }
     let mut walk =
         Walk { undefined: input.undefined, defined, loaded, names, stack: Vec::new(), read: 0, ordered: Vec::new() };
     for &member in input.forced {
         walk.load(member, None);
-        walk.follow(usize::MAX);
+        walk.follow();
     }
     let mut word = 0;
     while let Some((member, id)) = walk.names.register(&mut word) {
         walk.load(member, Some(id));
-        // The names registered so far are those up to this one.
-        walk.follow(id);
+        walk.follow();
     }
     walk.ordered
 }

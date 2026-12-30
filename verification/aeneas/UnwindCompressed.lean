@@ -2,7 +2,7 @@ import UnwindPlan
 
 /-! The compressed encoder: the reference reads back a table of the entries
 left after folding, where every address finds the rules that it had. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_table UnwindBytes UnwindTable
+open Aeneas Aeneas.Std Result ControlFlow bald_macho_unwind_write bald_macho_unwind_table UnwindBytes UnwindTable
 open MachoLink (Unwind)
 open MachoLink.Tables (file readUnwind)
 open MachoLink.Tables.Unwinding (Stored hasLsda load)
@@ -290,7 +290,7 @@ the entries left by folding, in pages that hold them all. -/
 theorem compressed_written (es : Slice Item) (personalities : Slice Std.U32) (finish : Std.U32) (x86 : Bool) :
     ∃ r, compressed es personalities finish x86 = ok r ∧
       ((∃ out, r = .Ok out ∧ Increasing finish.val es.val ∧ (es.val = [] → out.val = []) ∧
-        (es.val ≠ [] → ∃ fs common ps, Folded x86 es.val fs ∧ Divides (common.map (·.val)) fs ps ∧
+        (es.val ≠ [] → ∃ fs common ps, Folded x86 es.val fs ∧ Divides (common.map (·.val)) fs ps ∧ common.length ≤ 127 ∧
           (made fs common ps personalities.val finish).length < 2^32 ∧
           raw out.val = made fs common ps personalities.val finish)) ∨
       (∃ why, r = .Err why) ∧ (¬ Increasing finish.val es.val ∨
@@ -321,12 +321,13 @@ theorem compressed_written (es : Slice Item) (personalities : Slice Std.U32) (fi
       have more : core.slice.Slice.is_empty es = ok false := by simp [core.slice.Slice.is_empty,none]
       refine (Straight.pass checked _).trans ((Straight.pass
         (x := core.ops.control_flow.ControlFlow.Continue ()) rfl _).trans ((Straight.pass more _).trans ?_))
-      exact (ite_eq_right Bool.false_ne_true).trans ((Straight.pass folding _).trans h)
+      refine (ite_eq_right Bool.false_ne_true).trans ((Straight.pass folding _).trans ?_)
+      simpa only [ite_self,Std.bind_pure,_root_.bind_pure,step_eq] using h
     have finishing (common : Slice Std.U32) (ps : alloc.vec.Vec write.Page) (few : common.val.length ≤ 127)
         (good : Divides (common.val.map (·.val)) fs.val ps.val) :
         ∃ r, write.write (alloc.vec.Vec.deref fs) common (alloc.vec.Vec.deref ps) personalities finish = ok r ∧
           ((∃ out, r = .Ok out ∧ Increasing finish.val es.val ∧ (es.val = [] → out.val = []) ∧
-            (es.val ≠ [] → ∃ fs common ps, Folded x86 es.val fs ∧ Divides (common.map (·.val)) fs ps ∧
+            (es.val ≠ [] → ∃ fs common ps, Folded x86 es.val fs ∧ Divides (common.map (·.val)) fs ps ∧ common.length ≤ 127 ∧
               (made fs common ps personalities.val finish).length < 2^32 ∧
               raw out.val = made fs common ps personalities.val finish)) ∨
           (∃ why, r = .Err why) ∧ (¬ Increasing finish.val es.val ∨
@@ -337,7 +338,7 @@ theorem compressed_written (es : Slice Item) (personalities : Slice Std.U32) (fi
       rw [deref_val,deref_val] at is
       refine ⟨r,run,?_⟩
       rcases is with ⟨small,out,rfl,is⟩ | ⟨large,rfl⟩
-      · exact .inl ⟨out,rfl,sorted,fun h => absurd h none,fun _ => ⟨_,_,_,folded,good,small,is⟩⟩
+      · exact .inl ⟨out,rfl,sorted,fun h => absurd h none,fun _ => ⟨_,_,_,folded,good,few,small,is⟩⟩
       · exact .inr ⟨⟨_,rfl⟩,.inr ⟨_,_,_,folded,good,large⟩⟩
     obtain ⟨b1,mostly⟩ := mostly_dwarf (alloc.vec.Vec.deref fs) x86
     cases b1 with
@@ -412,7 +413,7 @@ theorem compressed_reads {es : Slice Item} {personalities : Slice Std.U32} {fini
   subst e
   rcases is with ⟨o,same,sorted,_,table⟩ | ⟨⟨why,bad⟩,_⟩
   · cases same
-    obtain ⟨fs,common,ps,folded,good,small,is⟩ := table some
+    obtain ⟨fs,common,ps,folded,good,_,small,is⟩ := table some
     obtain ⟨rows',loaded'⟩ := mapM_sublist (folded.sublist.map entry) loaded
     refine ⟨fs,rows',loaded',?_,folded.serves sorted.1⟩
     rw [is]

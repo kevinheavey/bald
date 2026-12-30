@@ -36,13 +36,13 @@ mod optimization_hint_tests {
         let external = N_SECT | bald_macho_types::N_EXT;
         obj.symbols = vec![sym(N_SECT, 1), sym(external, 1), sym(external, 1), sym(N_SECT, 2)];
         obj.sym_sect = [1, 1, 1, 2].map(|n| InputSectionId::from_macho_ordinal(n).unwrap()).to_vec();
-        let mut lookup = obj.pointer_symbols();
+        let mut lookup = bald_macho_input::PointerSymbols::default();
         let reloc = |info: u32| RelocationInfo { r_address: 0, r_info: (3 << 25) | info };
         for _ in 0..2 {
-            assert_eq!(lookup(&42u64.to_le_bytes(), &reloc(1)), Some(SymbolId::from_raw(1)));
-            assert_eq!(lookup(&42u64.to_le_bytes(), &reloc(2)), Some(SymbolId::from_raw(3)));
-            assert_eq!(lookup(&43u64.to_le_bytes(), &reloc(1)), None);
-            assert_eq!(lookup(&[], &reloc(2 | (1 << 27))), Some(SymbolId::from_raw(2)));
+            assert_eq!(lookup.find(&obj, &42u64.to_le_bytes(), &reloc(1)), Some(SymbolId::from_raw(1)));
+            assert_eq!(lookup.find(&obj, &42u64.to_le_bytes(), &reloc(2)), Some(SymbolId::from_raw(3)));
+            assert_eq!(lookup.find(&obj, &43u64.to_le_bytes(), &reloc(1)), None);
+            assert_eq!(lookup.find(&obj, &[], &reloc(2 | (1 << 27))), Some(SymbolId::from_raw(2)));
         }
     }
 

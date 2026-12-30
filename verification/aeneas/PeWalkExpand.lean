@@ -130,7 +130,7 @@ theorem children_exact (l : Logged marks here log noted) {leads : Key → Option
       exact UScalar.eq_of_val_eq ((wide p).trans same)
 
 /-- What an iterator gives, one after the other. -/
-inductive Yields {I : Type} (inst : core.iter.traits.iterator.Iterator I Std.Usize) : I → List Std.Usize → Prop
+inductive Yields {I T : Type} (inst : core.iter.traits.iterator.Iterator I T) : I → List T → Prop
   | nil {a a'} (next : inst.next a = ok (none, a')) : Yields inst a []
   | cons {a a' i is} (next : inst.next a = ok (some i, a')) (rest : Yields inst a' is) : Yields inst a (i :: is)
 

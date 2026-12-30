@@ -1,7 +1,7 @@
 import MachoInputBytes
 
 /-! Names that end at the first NUL. -/
-open Aeneas Aeneas.Std Result bald_macho_input LinkBytes ParseRun ControlFlow
+open Aeneas Aeneas.Std Result bald_macho_atom_cut bald_macho_input LinkBytes ParseRun ControlFlow
 open Stub (field unsigned)
 namespace MachoInput
 

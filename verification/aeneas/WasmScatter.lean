@@ -155,6 +155,76 @@ theorem inside {α : Type} {order ids : List Nat} {src out : List α} (once : or
   rw [← put i g at_, place, edge_start ids once h, eq]
   congr 1; omega
 
+/-- The elements of a group, in their order. -/
+def members {α : Type} (ids : List Nat) (src : List α) (g : Nat) : List α := ((ids.zip src).filter fun r => r.1 == g).map (·.2)
+
+theorem members_length {α : Type} {ids : List Nat} {g : Nat} : ∀ {src : List α}, ids.length = src.length → (members ids src g).length = ids.count g := by
+  induction ids with
+  | nil => intro src _; simp [members]
+  | cons x rest ih =>
+    intro src len
+    cases src with
+    | nil => simp at len
+    | cons y src =>
+      have := ih (src := src) (by simpa using len)
+      by_cases is : x = g <;> simp_all [members]
+
+theorem members_at {α : Type} {ids : List Nat} {g : Nat} : ∀ {src : List α} {i : Nat}, ids.length = src.length → ids[i]? = some g →
+    (members ids src g)[(ids.take i).count g]? = src[i]? := by
+  induction ids with
+  | nil => intro src i _ h; simp at h
+  | cons x rest ih =>
+    intro src i len h
+    cases src with
+    | nil => simp at len
+    | cons y src =>
+      cases i with
+      | zero =>
+        have : x = g := by simpa using h
+        subst this
+        simp [members]
+      | succ i =>
+        have := ih (src := src) (i := i) (by simpa using len) (by simpa using h)
+        by_cases is : x = g
+        · subst is
+          simp only [members, List.zip_cons_cons, List.filter_cons, beq_self_eq_true, ite_true, List.map_cons, List.take_succ_cons, List.count_cons_self,
+            List.getElem?_cons_succ] at this ⊢
+          exact this
+        · simp only [members, List.zip_cons_cons, List.filter_cons, beq_iff_eq, is, ite_false, List.take_succ_cons, List.getElem?_cons_succ] at this ⊢
+          rw [List.count_cons_of_ne is]
+          exact this
+
+theorem members_filter {α : Type} {g : Nat} {P : α → Prop} [DecidablePred P] : ∀ {ids : List Nat} {src : List α}, ids.length = src.length →
+    (∀ (i h : Nat) x, ids[i]? = some h → src[i]? = some x → (h = g ↔ P x)) → members ids src g = src.filter P := by
+  intro ids
+  induction ids with
+  | nil => intro src len _; cases src <;> simp_all [members]
+  | cons y rest ih =>
+    intro src len all
+    cases src with
+    | nil => simp at len
+    | cons x src =>
+      have := ih (src := src) (by simpa using len) fun i h x a b => all (i+1) h x (by simpa using a) (by simpa using b)
+      have here := all 0 y x (by simp) (by simp)
+      unfold members at this ⊢
+      by_cases is : y = g
+      · simp [is, here.mp is, this]
+      · have no : ¬P x := fun p => is (here.mpr p)
+        simp [is, no, this]
+
+/-- **Between the bounds of a group is all of it, in the order of `src`.** -/
+theorem whole {α : Type} {order ids : List Nat} {src out : List α} (once : order.Nodup) (len : ids.length = src.length)
+    (put : ∀ i g : Nat, ids[i]? = some g → out[place order ids i g]? = src[i]?) {k g : Nat} (h : order[k]? = some g) :
+    (out.drop (edge order ids k)).take (ids.count g) = members ids src g := by
+  apply List.ext_getElem?
+  intro m
+  rw [List.getElem?_take, List.getElem?_drop]
+  split
+  · next lt =>
+    obtain ⟨i, at_, eq⟩ := nth lt
+    rw [← eq, members_at len at_, ← put i g at_, place, edge_start ids once h]
+  · next ge => rw [List.getElem?_eq_none (by rw [members_length len]; omega)]
+
 /-- The last edge is the number of elements. -/
 theorem total {order ids : List Nat} (once : order.Nodup) (all : ∀ g ∈ ids, g ∈ order) : edge order ids order.length = ids.length := by
   unfold edge
@@ -182,5 +252,6 @@ theorem total {order ids : List Nat} (once : order.Nodup) (all : ∀ g ∈ ids, 
 
 #print axioms perm
 #print axioms inside
+#print axioms whole
 #print axioms total
 end WasmScatter

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod made;
 mod names;
 use anyhow::{Result, bail, ensure};
 use bald_input_archive::display_name as member;
@@ -282,14 +283,6 @@ pub fn prepare<'ctx, 'a>(
     }
     let address_limit = if memory64 { u64::MAX } else { u64::from(u32::MAX) };
     use bald_wasm_options::LinkerSymbol as L;
-    // PIC code finds its heap and stack through the embedder, and a shared
-    // library's data ends nowhere fixed. Current wasm-ld bounds the
-    // read-only data outside shared libraries.
-    let defined = |symbol| match symbol {
-        L::HeapBase | L::HeapEnd | L::StackLow | L::StackHigh | L::GlobalBase => !opts.pic(),
-        L::DataEnd | L::RodataStart | L::RodataEnd => !opts.shared(),
-        L::DsoHandle | L::FirstPageEnd => true,
-    };
     let mut linker_names: BTreeSet<String> = [
         L::HeapBase,
         L::HeapEnd,
@@ -303,24 +296,15 @@ pub fn prepare<'ctx, 'a>(
         L::RodataEnd,
     ]
     .into_iter()
-    .filter(|&symbol| defined(symbol))
+    .filter(|&symbol| made::defines(symbol, opts.pic(), opts.shared()))
     .map(|symbol| symbol.name().to_owned())
     .collect();
     let mut section_bounds = HashMap::new();
-    for (_, object) in objects.iter().enumerate().filter(|(i, _)| active[*i]) {
-        // Thread-local inputs all go to `.tdata`, as in wasm-ld, so their
-        // input names bound nothing.
-        for (section, _) in object.data_names.iter().zip(&object.data).filter(|(_, d)| !d.tls) {
-            if !section.is_empty()
-                && section.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-                && !section.as_bytes()[0].is_ascii_digit()
-            {
-                for prefix in ["__start_", "__stop_"] {
-                    let symbol = format!("{prefix}{section}");
-                    linker_names.insert(symbol.clone());
-                    section_bounds.insert(symbol, *section);
-                }
-            }
+    for section in made::bounded(&objects, &active) {
+        for prefix in ["__start_", "__stop_"] {
+            let symbol = format!("{prefix}{section}");
+            linker_names.insert(symbol.clone());
+            section_bounds.insert(symbol, section);
         }
     }
     linker_names.retain(|name| !defs.contains_key(name.as_str()));

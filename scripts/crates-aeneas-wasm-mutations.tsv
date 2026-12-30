@@ -159,6 +159,7 @@ ShareEnd	wasm-gc-walk	wasm-reachability:src/worker.rs	if found.is_empty() {	if !
 ShareSpawn	wasm-gc-walk	wasm-reachability:src/worker.rs	shared.spawn(found.split_off(found.len() / 2));	found.clear();	some [[(0, 2)]]	some []	WasmShareWorker	work_exact
 ShareFailed	wasm-gc-walk	wasm-reachability:src/worker.rs	if !expand(shared, objects, r, found) {	if expand(shared, objects, r, found) {	some true	some false	WasmShareWorker	work_exact
 ShareSeed	wasm-gc-walk	wasm-reachability:src/worker.rs	enqueue(shared, objects, r, &mut found);	if found.is_empty() { enqueue(shared, objects, r, &mut found); }	some [(0, 0), (1, 0)]	some [(0, 0)]	WasmShareJoin	seed_exact
+ReachRuns	wasm-gc-walk	src/constructor.rs	if live || stays(	if live && stays(	[some true, some true, some false]	[some false, some false, some false]	WasmReachRuns	runs_ok
 NamesQueued	wasm-gc-roots	src/names.rs	queue.push(r);	queue.clear();	some [0, 2]	some []	WasmNames	names_exact
 NamesSettled	wasm-gc-roots	src/names.rs	if naming.settled(name) {	if !naming.settled(name) {	some [0, 2]	some [1]	WasmNames	names_exact
 CommandLocal	wasm-linker-code	src/lib.rs	uint(&mut code, parameter);	uint(&mut code, parameter ^ 1);	some [0, 32, 0, 32, 1, 16, 9, 11]	some [0, 32, 1, 32, 0, 16, 9, 11]	WasmLinkerBodies	command_reads
@@ -202,16 +203,16 @@ OnceBase	wasm-runtime	src/runtime.rs	&& !tls_set;	&& tls_set;	some [65, 192, 0, 
 OncePublish	wasm-runtime	src/runtime.rs	i32(body, 2);	i32(body, 1);	some [32, 0, 65, 2]	some [32, 0, 65, 1]	WasmRuntimeCode	init_memory_reads
 OnceWake	wasm-runtime	src/runtime.rs	atomic::<0>(body);	atomic::<0x17>(body);	some [254, 0, 2, 0]	some [254, 23, 2, 0]	WasmRuntimeCode	init_memory_reads
 OnceDrop	wasm-runtime	src/runtime.rs	if !segment.tls	if segment.tls	some [252, 9, 0, 11]	some [252, 9, 1, 11]	WasmRuntimeCode	init_memory_reads
-WinnerFirst	wasm-resolution	src/winner.rs	if after > before {	if after >= before {	some (some 0)	some (some 1)	WasmWinner	ordinary_exact
-WinnerStrong	wasm-resolution	src/winner.rs	after == 2 && !rules.multiple	after == 2 && rules.multiple	some none	some (some 0)	WasmWinner	ordinary_exact
-WinnerGone	wasm-resolution	src/winner.rs	if objects[new.0].discarded(	if !objects[new.0].discarded(	some 1	some 0	WasmWinner	record_exact
-WinnerKept	wasm-resolution	src/winner.rs	rank(symbol) >= rank(other)	rank(symbol) > rank(other)	some true	some false	WasmWinner	keep_exact
-WinnerDropped	wasm-resolution	src/winner.rs	&& !objects[r.0].discarded(symbol)	&& objects[r.0].discarded(symbol)	some true	some false	WasmWinner	keep_exact
-GroupsKept	wasm-resolution	src/comdat.rs	(true, !kept);	(true, kept);	some [false, false, false]	some [true, false, false]	WasmGroups	groups_right
-GroupsTag	wasm-resolution	src/comdat.rs	[index - tags] = !kept	[index - tags] = kept	some [false, false, false]	some [false, false, true]	WasmGroups	groups_right
-GroupsRefused	wasm-resolution	src/comdat.rs	!rejected.contains(	rejected.contains(	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
-GroupsReset	wasm-resolution	src/comdat.rs	 chunk.discarded = false;	 chunk.discarded = true;	some [false, false, false]	some [false, true, false]	WasmGroups	groups_right
-GroupsActive	wasm-resolution	src/comdat.rs	if active &&	if !active &&	some [true, true, true]	some [false, false, false]	WasmGroups	groups_right
+WinnerFirst	wasm-archive-resolve	wasm-resolution:src/winner.rs	if after > before {	if after >= before {	some (some 0)	some (some 1)	WasmWinner	ordinary_exact
+WinnerStrong	wasm-archive-resolve	wasm-resolution:src/winner.rs	after == 2 && !rules.multiple	after == 2 && rules.multiple	some none	some (some 0)	WasmWinner	ordinary_exact
+WinnerGone	wasm-archive-resolve	wasm-resolution:src/winner.rs	if objects[new.0].discarded(	if !objects[new.0].discarded(	some 1	some 0	WasmWinner	record_exact
+WinnerKept	wasm-archive-resolve	wasm-resolution:src/winner.rs	rank(symbol) >= rank(other)	rank(symbol) > rank(other)	some true	some false	WasmWinner	keep_exact
+WinnerDropped	wasm-archive-resolve	wasm-resolution:src/winner.rs	&& !objects[r.0].discarded(symbol)	&& objects[r.0].discarded(symbol)	some true	some false	WasmWinner	keep_exact
+GroupsKept	wasm-archive-resolve	wasm-resolution:src/comdat.rs	(true, !kept);	(true, kept);	some [false, false, false]	some [true, false, false]	WasmGroups	groups_right
+GroupsTag	wasm-archive-resolve	wasm-resolution:src/comdat.rs	[index - tags] = !kept	[index - tags] = kept	some [false, false, false]	some [false, false, true]	WasmGroups	groups_right
+GroupsRefused	wasm-archive-resolve	wasm-resolution:src/comdat.rs	!rejected.contains(	rejected.contains(	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
+GroupsReset	wasm-archive-resolve	wasm-resolution:src/comdat.rs	 chunk.discarded = false;	 chunk.discarded = true;	some [false, false, false]	some [false, true, false]	WasmGroups	groups_right
+GroupsActive	wasm-archive-resolve	wasm-resolution:src/comdat.rs	if active &&	if !active &&	some [true, true, true]	some [false, false, false]	WasmGroups	groups_right
 LoadGlobal	wasm-runtime	src/runtime.rs	uint(body, *index);	uint(body, *index ^ 1);	some [36, 3]	some [36, 2]	WasmRuntimeLoad	apply_relocations_reads
 LoadWidth	wasm-runtime	src/runtime.rs	emit_stores(&mut body, stores, base, memory64)	emit_stores(&mut body, stores, base, !memory64)	some [65, 8, 35, 1, 106]	some [66, 8, 35, 1, 124]	WasmRuntimeLoad	apply_relocations_reads
 LoadClear	wasm-runtime	src/runtime.rs	if segment.index.is_none() {	if segment.index.is_some() {	some [65, 204, 0, 35, 1]	some [65, 32, 35, 1, 106]	WasmRuntimeLoad	init_bss_reads
@@ -276,21 +277,18 @@ EdgeHeap	wasm-memory-layout	src/lib.rs	let end = self.top.max(reserved);	let end
 EdgeRoom	wasm-memory-layout	src/lib.rs	if first || pic { 0 }	if first || !pic { 0 }	some (1056, 1104, 1120)	some (0, 48, 1120)	WasmEdges	stack_ok
 EdgeName	wasm-memory-types	src/lib.rs	LinkerSymbol::StackLow => Some(self.stack_bottom)	LinkerSymbol::StackLow => Some(self.stack_top)	some [some 3008, some 0, some 2000, some 1024, some 2000, some 3000, some 1024, some 65536, none]	some [some 3008, some 0, some 2000, some 1024, some 3000, some 3000, some 1024, some 65536, none]	WasmNamedEdges	edges_ok
 EdgeWrap	wasm-memory-types	src/lib.rs	Some(self.data_end & self.address_limit)	Some(self.data_end & (self.address_limit >> 6))	some [some 3008, some 0, some 2000, some 1024, some 2000, some 3000, some 1024, some 65536, none]	some [some 3008, some 0, some 976, some 1024, some 2000, some 3000, some 1024, some 65536, none]	WasmNamedEdges	edges_ok
-GroupsTaken	wasm-resolution	src/comdat.rs	selected.insert(group.name);	selected.insert(group.name) && false;	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
-GroupsAgain	wasm-resolution	src/comdat.rs	    if changed {	    if !changed {	some [false, false, false]	some [true, true, true]	WasmGroups	regroups_right
-ReorderCycle	wasm-resolution	src/reorder.rs	            index = source;	            index = start;	some [30, 10, 20]	some [20, 10, 30]	WasmPermute	permute_exact
-ReorderPlace	wasm-resolution	src/reorder.rs	position[object] = index;	position[index] = object;	some [1, 2, 0]	some [2, 0, 1]	WasmPermute	positions_exact
-ReorderMoves	wasm-resolution	src/reorder.rs	&& definition == (old	&& definition != (old	some [0]	some [1]	WasmReorder	follows
-ReorderAgain	wasm-resolution	src/reorder.rs	if active[index] {	if !active[index] {	some 1	some 0	WasmReorder	follows
-FirstsScan	wasm-resolution	src/reorder.rs	|symbol| symbol.definition && symbol.id	|symbol| !symbol.definition && symbol.id	some [7]	some [5]	WasmFirsts	firsts_right
-FirstsRepeat	wasm-resolution	src/reorder.rs	!= Some(file)	== Some(file)	some [7]	some []	WasmFirsts	firsts_right
-ResolveLocal	wasm-resolution	src/link.rs	if s.local() { r }	if !s.local() { r }	some (0, 1)	some (1, 0)	WasmChosen	resolve_exact
-DiscardedChunk	wasm-resolution	wasm-object:src/object.rs	.is_some_and(|chunk| chunk.discarded)	.is_some_and(|chunk| chunk.grouped)	some true	some false	WasmChosen	discarded_is
-DiscardedTag	wasm-resolution	wasm-object:src/object.rs	self.discarded_tags[s.index as usize - self.tag_imports.len()]	!self.discarded_tags[s.index as usize - self.tag_imports.len()]	some true	some false	WasmChosen	discarded_is
+GroupsTaken	wasm-archive-resolve	wasm-resolution:src/comdat.rs	selected.insert(group.name);	selected.insert(group.name) && false;	some [false, false, false]	some [true, false, true]	WasmGroups	groups_right
+GroupsAgain	wasm-archive-resolve	wasm-resolution:src/comdat.rs	    if changed {	    if !changed {	some [false, false, false]	some [true, true, true]	WasmGroups	regroups_right
+ReorderCycle	wasm-archive-resolve	wasm-resolution:src/reorder.rs	            index = source;	            index = start;	some [30, 10, 20]	some [20, 10, 30]	WasmPermute	permute_exact
+ReorderPlace	wasm-archive-resolve	wasm-resolution:src/reorder.rs	position[object] = index;	position[index] = object;	some [1, 2, 0]	some [2, 0, 1]	WasmPermute	positions_exact
+ReorderMoves	wasm-archive-resolve	wasm-resolution:src/reorder.rs	&& definition == (old	&& definition != (old	some [0]	some [1]	WasmReorder	follows
+ReorderAgain	wasm-archive-resolve	wasm-resolution:src/reorder.rs	if active[index] {	if !active[index] {	some 1	some 0	WasmReorder	follows
+FirstsScan	wasm-archive-resolve	wasm-resolution:src/reorder.rs	|symbol| symbol.definition && symbol.id	|symbol| !symbol.definition && symbol.id	some [7]	some [5]	WasmFirsts	firsts_right
+FirstsRepeat	wasm-archive-resolve	wasm-resolution:src/reorder.rs	!= Some(file)	== Some(file)	some [7]	some []	WasmFirsts	firsts_right
+ResolveLocal	wasm-archive-resolve	wasm-resolution:src/link.rs	if s.local() { r }	if !s.local() { r }	some (0, 1)	some (1, 0)	WasmChosen	resolve_exact
+DiscardedChunk	wasm-archive-resolve	wasm-object:src/object.rs	.is_some_and(|chunk| chunk.discarded)	.is_some_and(|chunk| chunk.grouped)	some true	some false	WasmChosen	discarded_is
+DiscardedTag	wasm-archive-resolve	wasm-object:src/object.rs	self.discarded_tags[s.index as usize - self.tag_imports.len()]	!self.discarded_tags[s.index as usize - self.tag_imports.len()]	some true	some false	WasmChosen	discarded_is
 ReplayLeft	wasm-load-order	src/load_order.rs	&& progress[object] == Parse::Unplaced	&& progress[object] != Parse::Unplaced	some [1]	some [0]	WasmReplay	order_exact
-Activate	wasm-resolution	src/reorder.rs	            active[object] = false;	            active[object] = true;	some [true, false]	some [true, true]	WasmActive	activate_exact
-RowsLocal	wasm-resolution	src/rows.rs	!symbol.local() && symbol.kind != 3	symbol.local() && symbol.kind != 3	some [0]	some [1]	WasmRows	rows_exact
-RowsUndefined	wasm-resolution	src/rows.rs	Row::new(id, index, false)	Row::new(id, index, true)	some [(0, false)]	some [(0, true)]	WasmRows	rows_exact
 TailPlace	string-tail	src/lib.rs	let offset = base + used - 1 - name.len();	let offset = base + used - name.len();	(some ([0, 0, 99, 0, 120, 97, 98, 0], [5, 6, 7, 4, 6, 2]), some ([0, 0, 99, 0, 120, 97, 98, 0], [5, 6, 7, 4, 6, 2]))	(none, none)	EndShareWrite	fill_ok
 TailShare	string-tail	src/lib.rs	!name(at - 1).ends_with(name(at))	!name(at).ends_with(name(at - 1))	(some ([0, 0, 99, 0, 120, 97, 98, 0], [5, 6, 7, 4, 6, 2]), some ([0, 0, 99, 0, 120, 97, 98, 0], [5, 6, 7, 4, 6, 2]))	(none, none)	EndShareWrite	fill_ok
 TailZero	string-tail	src/lib.rs	room[used - 1].write(0);	room[used - 1].write(1);	(some ([0, 0, 99, 0, 120, 97, 98, 0], [5, 6, 7, 4, 6, 2]), some ([0, 0, 99, 0, 120, 97, 98, 0], [5, 6, 7, 4, 6, 2]))	(some ([0, 0, 99, 1, 120, 97, 98, 1], [5, 6, 7, 4, 6, 2]), some ([0, 0, 99, 1, 120, 97, 98, 1], [5, 6, 7, 4, 6, 2]))	EndShareWrite	fill_ok
@@ -306,3 +304,21 @@ PoolOffset	wasm-strings	src/strings.rs	+ target + (offset - start))	+ target + (
 PoolRow	wasm-strings	src/strings.rs	|(start, _)| *start <= offset	|(start, _)| *start < offset	some ([[97, 0, 98, 98, 0], [99, 0]], [some 100, some 103, some 105, none, some 103, some 200, none])	some ([[97, 0, 98, 98, 0], [99, 0]], [none, some 103, some 105, none, some 103, none, none])	MergeStringPools	address_ok
 TableBase	wasm-tables	src/tables.rs	values.insert(r, base + place);	values.insert(r, base / 2 + place);	some [some 4, some 4, none, some 5]	some [some 2, some 2, none, some 3]	WasmTablePlaces	define_ok
 TableKey	wasm-tables	src/tables.rs	(r.0, s.index), || ty)	(r.1, s.index), || ty)	some [some 4, some 4, none, some 5]	some [some 4, some 5, none, some 6]	WasmTablePlaces	define_ok
+Activate	wasm-archive-resolve	wasm-resolution:src/reorder.rs	            active[object] = false;	            active[object] = true;	some [true, false]	some [true, true]	WasmActive	activate_exact
+RowsLocal	wasm-archive-resolve	wasm-resolution:src/rows.rs	!symbol.local() && symbol.kind != 3	symbol.local() && symbol.kind != 3	some [0]	some [1]	WasmRows	rows_exact
+RowsUndefined	wasm-archive-resolve	wasm-resolution:src/rows.rs	Row::new(id, index, false)	Row::new(id, index, true)	some [(0, false)]	some [(0, true)]	WasmRows	rows_exact
+GroupsMember	wasm-archive-resolve	wasm-resolution:src/comdat.rs	(true, !kept);	(false, !kept);	some [true, false]	some [false, false]	WasmGroups	grouped_right
+GroupedChunk	wasm-archive-resolve	wasm-object:src/object.rs	.is_some_and(|chunk| chunk.grouped)	.is_some_and(|chunk| chunk.discarded)	some false	some true	WasmChosen	grouped_is
+NamesTwice	wasm-archive-resolve	wasm-names:src/names.rs	*self.values[entry.id] == *name	*self.values[entry.id] != *name	some [0, 0]	some [0, 1]	WasmNamed	input_exact
+NamesNumber	wasm-archive-resolve	wasm-names:src/names.rs	let id = self.values.len();	let id = 0;	some [0, 1]	some [0, 0]	WasmNamed	input_exact
+OffersLength	wasm-archive-resolve	wasm-archive-index:src/lib.rs	lengths.push(ids.len() - start);	lengths.push(start);	some [1, 1]	some [0, 1]	WasmOffers	number_exact
+OffersCut	wasm-archive-resolve	wasm-archive-index:src/lib.rs	        start = end;	        start = length;	some [[1, 2], [3, 4], [5, 6]]	none	WasmOffers	cut_exact
+AdmitPlace	wasm-archive-resolve	wasm-resolution:src/reorder.rs	members[member] = Some(objects.len());	members[member] = Some(member);	some [some 1, none]	some [some 0, none]	WasmAdmitted	admit_exact
+MeetName	wasm-archive-resolve	src/meet.rs	known.names.intern(symbol.name);	known.names.intern("");	some [0, 1]	some [0, 0]	WasmMeet	met_exact
+MeetOffered	wasm-archive-resolve	src/meet.rs	provided.get(known.provided)	provided.first()	some [5, 6]	some [5, 5]	WasmMeet	met_exact
+MadeName	wasm-gc-roots	src/made.rs	*byte != b'_'	*byte != b'.'	some false	some true	WasmMade	identifier_exact
+MadeKind	wasm-gc-roots	src/made.rs	L::RodataEnd => !shared	L::RodataEnd => !shared && !pic	some true	some false	WasmMade	defines_exact
+RangeAround	wasm-memory-values	src/range.rs	if last > end {	if last < end {	some (some (8, 20))	some (some (8, 12))	WasmRange	ranges_exact
+RangeSection	wasm-memory-values	src/range.rs	|| name.is_empty() || tls {	|| name.is_empty() {	some (some (8, 20))	some (some (8, 28))	WasmRange	ranges_exact
+RangeBound	wasm-memory-values	src/range.rs	            if first {	            if !first {	some 3	some 5	WasmRange	bound_exact
+SegmentName	wasm-segments	src/segments.rs	is_some_and(|s| s.starts_with('.'))	is_some_and(|s| s.starts_with('_'))	some [46, 100, 97, 116, 97]	some [46, 100, 97, 116, 97, 46, 120]	WasmSegmentName	name_ok
